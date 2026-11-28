@@ -1304,7 +1304,9 @@ Deno.test("StoreTransferLineInput: every key is required; oos is an answer, null
   assertEquals(ok({ ...line, oos: { uid: OOS } }), true, "one record's flagged units");
   const { oos: _, ...noOos } = line;
   assertEquals(ok(noOos), false, "oos must be present, even as null");
-  assertEquals(ok({ ...line, oos: { uid: OOS, reason: "cleaning" } }), false, "the client names the record, nothing else");
+  // The client names the record, nothing else: anything beside `uid` is stripped, never read.
+  const named = StoreTransferLineInput.safeParse({ ...line, oos: { uid: OOS, reason: "cleaning" } });
+  assertEquals(named.success && named.data.oos, { uid: OOS }, "the client names the record, nothing else");
   assertEquals(ok({ ...line, to: LOC_A }), false, "a line moves units to a DIFFERENT location");
   assertEquals(ok({ ...line, quantity: 0 }), false);
 });
@@ -1696,4 +1698,13 @@ Deno.test("return_to_supplier: not a manual type", () => {
   const r = CreateTransactionInput.safeParse({ type: "return_to_supplier" });
   assert(!r.success);
   assert(r.error.issues.some((i) => i.path.join(".") === "type"));
+});
+
+Deno.test("a transfer line STRIPS an unknown key, as every input does (core CLAUDE.md § Document vs input schemas)", () => {
+  const line = { from: LOC_A, to: LOC_B, quantity: 2, oos: null, unknown_key: 1 };
+  const parsed = StoreTransferLineInput.safeParse(line);
+  assertEquals(parsed.success, true, "an unknown key is not a refusal");
+  assertEquals(parsed.success && "unknown_key" in parsed.data, false, "and it does not survive the parse");
+  const nested = StoreTransferLineInput.safeParse({ ...line, oos: { uid: OOS, extra: true } });
+  assertEquals(nested.success && nested.data.oos !== null && "extra" in nested.data.oos, false, "nor inside oos");
 });

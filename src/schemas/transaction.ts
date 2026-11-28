@@ -2988,9 +2988,9 @@ export interface StoreTransferLineInputType {
    * write. Absent is an ordinary transfer, which may not take units a live
    * booking holds staged beyond the location's free quantity.
    *
-   * ⚠️ **Release order:** the api release that reads it must be live in prod
-   * before the manager sends it — this line is a `z.strictObject`, so an older
-   * api REFUSES the key rather than stripping it.
+   * The line is a `z.object` (an input strips unknown keys) since the ruling-65a
+   * window; before it, it was a `z.strictObject`, which is why this key needed
+   * the api first.
    */
   uid_booking?: string;
   /**
@@ -2999,9 +2999,10 @@ export interface StoreTransferLineInputType {
    * say whose staged units moved. The api stamps it on the `transfer` as
    * `path_source_item`. Only with `uid_booking`.
    *
-   * ⚠️ **Release order: the api first.** This line is a `z.strictObject`, so an
-   * api that does not know the key REFUSES it; the manager sends it only once
-   * the api that reads it is live in prod. Until then the api takes the
+   * ⚠️ **Release order: the api first, this once.** The api deployed before the
+   * ruling-65a window parses this line as a `z.strictObject` and REFUSES the
+   * key; the line strips unknown keys from the release that reads it, so only
+   * that first send waits on the api. An api that does not receive it takes the
    * booking's only row on its fulfillment, or its owner row
    * (`chooseBookingOwner`) when two rows share it.
    */
@@ -3009,11 +3010,11 @@ export interface StoreTransferLineInputType {
 }
 
 /** Zod schema for {@link StoreTransferLineInputType}. */
-export const StoreTransferLineInput: z.ZodType<StoreTransferLineInputType> = z.strictObject({
+export const StoreTransferLineInput: z.ZodType<StoreTransferLineInputType> = z.object({
   from: FirestoreId,
   to: FirestoreId,
   quantity: z.number().int().positive(),
-  oos: z.strictObject({ uid: OutOfServiceId }).nullable(),
+  oos: z.object({ uid: OutOfServiceId }).nullable(),
   units: UnitSet.optional(),
   uid_booking: BookingId.optional(),
   path_source_item: z.array(ItemUid).min(1).optional(),
