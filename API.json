@@ -1491,7 +1491,7 @@
         {
           "kind": "interface",
           "name": "CreateOutOfServiceInputType",
-          "declaration": "interface CreateOutOfServiceInputType {\n  uid_product: string;\n  reason: OOSReasonType;\n  quantity: number;\n  dates: typeLiteral;\n  sources?: DocSourceType[];\n  uuid_session: string;\n  allocations?: MovementAllocationInputType[];\n  destination?: OOSDestinationInputType | null;\n  supplier?: typeLiteral | null;\n  units?: number[];\n}",
+          "declaration": "interface CreateOutOfServiceInputType {\n  uid_product: string;\n  reason: OOSReasonType;\n  quantity: number;\n  dates: typeLiteral;\n  sources?: DocSourceType[];\n  uuid_session: string;\n  allocations?: MovementAllocationInputType[];\n  destination?: OOSDestinationInputType | null;\n  supplier?: typeLiteral | null;\n  units?: number[];\n  path_source_item?: string[];\n}",
           "doc": "Input for creating an out-of-service record."
         },
         {
@@ -6447,7 +6447,7 @@
         {
           "kind": "interface",
           "name": "StoreTransferLineInputType",
-          "declaration": "interface StoreTransferLineInputType {\n  from: string;\n  to: string;\n  quantity: number;\n  oos: typeLiteral | null;\n  units?: number[];\n  uid_booking?: string;\n}",
+          "declaration": "interface StoreTransferLineInputType {\n  from: string;\n  to: string;\n  quantity: number;\n  oos: typeLiteral | null;\n  units?: number[];\n  uid_booking?: string;\n  path_source_item?: string[];\n}",
           "doc": "One line of a transfer: `quantity` units leave location `from` for location\n`to`. `oos` says WHICH units:\n\n - `null` — units that are in service;\n - `{ uid }` — THAT out-of-service record's flagged units, which travel with\n   their flag. The server writes them as a `transfer {r → r}` naming the\n   record in `sources[]`, checks the record has that many flagged units on\n   `from`, and re-derives its `stores[]`.\n\nEvery key is required; `null` is an answer. The client sends the record's\nidentity only — its reason and number are the server's to read."
         },
         {
@@ -13214,7 +13214,7 @@
         {
           "kind": "interface",
           "name": "CreateOutOfServiceInputType",
-          "declaration": "interface CreateOutOfServiceInputType {\n  uid_product: string;\n  reason: OOSReasonType;\n  quantity: number;\n  dates: typeLiteral;\n  sources?: DocSourceType[];\n  uuid_session: string;\n  allocations?: MovementAllocationInputType[];\n  destination?: OOSDestinationInputType | null;\n  supplier?: typeLiteral | null;\n  units?: number[];\n}",
+          "declaration": "interface CreateOutOfServiceInputType {\n  uid_product: string;\n  reason: OOSReasonType;\n  quantity: number;\n  dates: typeLiteral;\n  sources?: DocSourceType[];\n  uuid_session: string;\n  allocations?: MovementAllocationInputType[];\n  destination?: OOSDestinationInputType | null;\n  supplier?: typeLiteral | null;\n  units?: number[];\n  path_source_item?: string[];\n}",
           "doc": "Input for creating an out-of-service record."
         },
         {
@@ -15957,7 +15957,7 @@
         {
           "kind": "interface",
           "name": "StoreTransferLineInputType",
-          "declaration": "interface StoreTransferLineInputType {\n  from: string;\n  to: string;\n  quantity: number;\n  oos: typeLiteral | null;\n  units?: number[];\n  uid_booking?: string;\n}",
+          "declaration": "interface StoreTransferLineInputType {\n  from: string;\n  to: string;\n  quantity: number;\n  oos: typeLiteral | null;\n  units?: number[];\n  uid_booking?: string;\n  path_source_item?: string[];\n}",
           "doc": "One line of a transfer: `quantity` units leave location `from` for location\n`to`. `oos` says WHICH units:\n\n - `null` — units that are in service;\n - `{ uid }` — THAT out-of-service record's flagged units, which travel with\n   their flag. The server writes them as a `transfer {r → r}` naming the\n   record in `sources[]`, checks the record has that many flagged units on\n   `from`, and re-derives its `stores[]`.\n\nEvery key is required; `null` is an answer. The client sends the record's\nidentity only — its reason and number are the server's to read."
         },
         {

@@ -3316,6 +3316,7 @@ interface CreateOutOfServiceInputType {
   destination?: OOSDestinationInputType | null;
   supplier?: typeLiteral | null;
   units?: number[];
+  path_source_item?: string[];
 }
 ```
 
@@ -14385,6 +14386,7 @@ interface StoreTransferLineInputType {
   oos: typeLiteral | null;
   units?: number[];
   uid_booking?: string;
+  path_source_item?: string[];
 }
 ```
 
@@ -28159,6 +28161,7 @@ interface CreateOutOfServiceInputType {
   destination?: OOSDestinationInputType | null;
   supplier?: typeLiteral | null;
   units?: number[];
+  path_source_item?: string[];
 }
 ```
 
@@ -33971,6 +33974,7 @@ interface StoreTransferLineInputType {
   oos: typeLiteral | null;
   units?: number[];
   uid_booking?: string;
+  path_source_item?: string[];
 }
 ```
 

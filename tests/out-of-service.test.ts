@@ -166,6 +166,23 @@ Deno.test("CreateOutOfServiceInput accepts a minimal payload", () => {
   assertEquals(CreateOutOfServiceInput.safeParse(noSession).success, false, "uuid_session is required");
 });
 
+Deno.test("CreateOutOfServiceInput names its order row only with a bookings source (ruling 65a)", () => {
+  const input = {
+    uid_product: "testprod100000000000",
+    reason: "damaged" as const,
+    quantity: 1,
+    dates: { start: "2026-03-01T00:00:00.000-06:00" },
+    uuid_session: "9c2f4a10-6b3d-4e57-8a91-0d5e7c3b2f48",
+  };
+  const row = ["testleg1000000000000", "testprod100000000000"];
+  const sources = [{ collection: "bookings" as const, uid: "testordr100000000000:testprod100000000000:9c2f4a10-6b3d-4e57-8a91-0d5e7c3b2f48" }];
+  assertEquals(CreateOutOfServiceInput.safeParse({ ...input, sources, path_source_item: row }).success, true, "a booking-sourced record naming its row");
+  assertEquals(CreateOutOfServiceInput.safeParse({ ...input, sources }).success, true, "the row is optional");
+  const orphan = CreateOutOfServiceInput.safeParse({ ...input, path_source_item: row });
+  assertEquals(orphan.success, false, "a row with no booking names nothing");
+  assertEquals(orphan.error?.issues.map((i) => i.path.join(".")), ["path_source_item"]);
+});
+
 Deno.test("CreateOutOfServiceInput: allocations must sum to the quantity", () => {
   const base = {
     uid_product: "testprod100000000000",

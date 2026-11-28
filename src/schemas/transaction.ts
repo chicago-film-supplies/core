@@ -2993,6 +2993,19 @@ export interface StoreTransferLineInputType {
    * api REFUSES the key rather than stripping it.
    */
   uid_booking?: string;
+  /**
+   * The ORDER ROW a restage is for (one-document-model ruling 65a): two rows of
+   * one product, leg and kit ancestry share one booking, so the booking cannot
+   * say whose staged units moved. The api stamps it on the `transfer` as
+   * `path_source_item`. Only with `uid_booking`.
+   *
+   * ⚠️ **Release order: the api first.** This line is a `z.strictObject`, so an
+   * api that does not know the key REFUSES it; the manager sends it only once
+   * the api that reads it is live in prod. Until then the api takes the
+   * booking's only row on its fulfillment, or its owner row
+   * (`chooseBookingOwner`) when two rows share it.
+   */
+  path_source_item?: string[];
 }
 
 /** Zod schema for {@link StoreTransferLineInputType}. */
@@ -3003,6 +3016,10 @@ export const StoreTransferLineInput: z.ZodType<StoreTransferLineInputType> = z.s
   oos: z.strictObject({ uid: OutOfServiceId }).nullable(),
   units: UnitSet.optional(),
   uid_booking: BookingId.optional(),
+  path_source_item: z.array(ItemUid).min(1).optional(),
+}).refine((l) => l.path_source_item === undefined || l.uid_booking !== undefined, {
+  message: "path_source_item names the order row a restage is for, so it is sent with uid_booking",
+  path: ["path_source_item"],
 }).refine((l) => l.uid_booking === undefined || l.oos === null, {
   message: "a restage moves a booking's prepped units, never an out-of-service record's",
   path: ["uid_booking"],

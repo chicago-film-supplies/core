@@ -1145,6 +1145,17 @@ Deno.test("CreateStoreTransferInput takes explicit lines", () => {
   );
 });
 
+Deno.test("a restage line names its order row only beside its booking (ruling 65a)", () => {
+  const line = { from: LOC_A, to: LOC_B, quantity: 2, oos: null };
+  const booked = { ...line, uid_booking: BOOKING };
+  assertEquals(StoreTransferLineInput.safeParse({ ...booked, path_source_item: OUTBOUND_ROW }).success, true, "a restage naming its row");
+  assertEquals(StoreTransferLineInput.safeParse(booked).success, true, "the row is optional until the manager sends it");
+  const orphan = StoreTransferLineInput.safeParse({ ...line, path_source_item: OUTBOUND_ROW });
+  assertEquals(orphan.success, false, "a row with no booking names nothing");
+  assertEquals(orphan.error?.issues.map((i) => i.path.join(".")), ["path_source_item"]);
+  assertEquals(StoreTransferLineInput.safeParse({ ...booked, path_source_item: [] }).success, false, "an empty path is no row");
+});
+
 /**
  * core#45 — the scalar quantity must equal Σ allocations at the DOOR.
  *

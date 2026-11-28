@@ -599,6 +599,20 @@ export interface CreateOutOfServiceInputType {
    * too, they partition this list.
    */
   units?: number[];
+  /**
+   * INPUT-ONLY, never stored: the ORDER ROW a booking-sourced record is raised
+   * from (one-document-model ruling 65a). Two rows of one product, leg and kit
+   * ancestry share one booking, so the booking named in `sources` cannot say
+   * whose units these are; the api stamps it on the raising `flag` as
+   * `path_source_item`, and a later reason edit reads the row off that flag
+   * (`planReclassification`). Only with a `bookings` source.
+   *
+   * ⚠️ **Release order:** this input is a `z.object`, so an api that does not
+   * know the key strips it, and the manager may send it first. An api that does
+   * not receive it (an older manager) takes the booking's only row on its
+   * fulfillment, or its owner row (`chooseBookingOwner`) when two rows share it.
+   */
+  path_source_item?: string[];
 }
 
 /** Zod schema for CreateOutOfServiceInput. */
@@ -616,6 +630,7 @@ export const CreateOutOfServiceInput: z.ZodType<CreateOutOfServiceInputType> = z
   destination: OOSDestinationInput.nullable().optional(),
   supplier: z.object({ uid: FirestoreId }).nullable().optional(),
   units: UnitSet.optional(),
+  path_source_item: z.array(ItemUid).min(1).optional(),
 }).refine(
   (t) => !t.allocations || t.quantity === t.allocations.reduce((sum, a) => sum + a.quantity, 0),
   { message: "quantity must equal the sum of per-location allocation quantities", path: ["quantity"] },
@@ -625,6 +640,9 @@ export const CreateOutOfServiceInput: z.ZodType<CreateOutOfServiceInputType> = z
   }
   const issue = allocationUnitsIssue(t.units, t.allocations);
   if (issue !== null) ctx.addIssue({ code: "custom", path: ["allocations"], message: issue });
+  if (t.path_source_item !== undefined && !(t.sources ?? []).some((src) => src.collection === "bookings")) {
+    ctx.addIssue({ code: "custom", path: ["path_source_item"], message: "path_source_item names the order row a booking-sourced record is raised from, so it is sent with a bookings source" });
+  }
 }) as z.ZodType<CreateOutOfServiceInputType>;
 
 /**
