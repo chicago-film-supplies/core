@@ -118,7 +118,7 @@ import {
   type TimeAmount,
 } from "./quantityAccounting.ts";
 import { collectSubstitutionAnchors, sliceSubstitutedFor } from "./substitutions.ts";
-import type { PurchaseLineCustody } from "./bookings-inbound.ts";
+import { type InitiatorLineCustody, NO_LINE_CUSTODY } from "./journal.ts";
 import { billableInitiator, type RemainderInitiators } from "./billing-remainder.ts";
 
 export { countsTime, type TimeAmount };
@@ -1133,12 +1133,14 @@ export interface InitiatorOfferDocuments {
 
 /**
  * One initiator line's custody, side-neutral: `received` is the units custody
- * has MOVED for the line (payable: arrived; receivable: left the shelf for it),
- * `returned` the units no longer away (payable: back with the supplier;
- * receivable: back from the customer). Build the payable map with
- * `custodyBySourceItem`.
+ * has MOVED for the line (payable: arrived; receivable: past the plan,
+ * `prepped` included), `returned` the units no longer away (payable: no longer
+ * owed to the supplier; receivable: physically back, `lost` excluded). Build
+ * either side's map with `custodyBySourceItem(ladder, movements)`
+ * (`utils/journal.ts`): `"inbound"` over a purchase's movements, `"outbound"`
+ * over an order's (ruling 65a, D5).
  */
-export type InitiatorLineCustody = PurchaseLineCustody;
+export type { InitiatorLineCustody };
 
 /** What {@link initiatorActionsFor} needs that the initiator alone does not carry. Every key is required. */
 export interface InitiatorOfferContext<S extends Side> {
@@ -1158,7 +1160,7 @@ export interface InitiatorOfferContext<S extends Side> {
   on_request_units: number;
 }
 
-const NO_CUSTODY: InitiatorLineCustody = Object.freeze({ received: 0, returned: 0 });
+const NO_CUSTODY: InitiatorLineCustody = NO_LINE_CUSTODY;
 
 /** Is a time line's pair still charging at `now`? Its last charge window ends after `now`; with none, its hire runs on. */
 function chargeWindowOpenAt(pair: Pick<PurchaseDestination, "dates"> | undefined, now: string): boolean {

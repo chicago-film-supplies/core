@@ -99,7 +99,7 @@ import type {
   StockUnavailableEntry,
 } from "../schemas/mod.ts";
 import { remainingToReceive } from "./purchases.ts";
-import { lineCustodyAt, type PurchaseLineCustody } from "./bookings-inbound.ts";
+import { type InitiatorLineCustody, lineCustodyAt } from "./journal.ts";
 import { toChicagoEndOfDay, toChicagoInstant, toChicagoStartOfDay } from "./dates.ts";
 import { sumBreakdownKeys } from "./bookings.ts";
 
@@ -472,7 +472,7 @@ export interface StockPurchaseSource {
  * | `sale` (Buy) | its pair's `[delivery_start, +∞)`, kind `inbound` | `quantity − received` |
  *
  * `custody` is each row's received and returned counts, keyed by path joined
- * with `/` (`custodyBySourceItem`, `@cfs/core/utils/bookings-inbound`, or the
+ * with `/` (`custodyBySourceItem("inbound", …)`, `@cfs/core/utils/journal`, or the
  * same numbers off the line's inbound booking when one line holds the grain).
  * It replaced the line buckets `quantity_received` / `quantity_returned` with
  * the arithmetic unchanged (C8, ruling 60), so `api-cloudrun/scripts/audit-stock.ts` reads
@@ -507,7 +507,7 @@ export interface StockPurchaseSource {
 export function supplyFromPurchase(
   p: StockPurchaseSource,
   uidProduct: string,
-  custody: ReadonlyMap<string, PurchaseLineCustody>,
+  custody: ReadonlyMap<string, InitiatorLineCustody>,
 ): StockSupplyEntry[] {
   if (p.status !== "active") return [];
   const entries: StockSupplyEntry[] = [];

@@ -165,6 +165,25 @@ export const CUSTODY_HISTORY_KEYS = [
 ] as const;
 
 /**
+ * The keys an order row's units sit in once custody has MOVED for them: every
+ * history key, `prepped` included, since reserved → prepped is a movement
+ * (owner, 2026-11-28, Q2 of the ruling-65a window). The receivable read-out of
+ * a row's net custody — the outbound twin of `INBOUND_RECEIVED_KEYS`, read by
+ * the initiator billing advisory (`custodyBySourceItem("outbound", …)`).
+ */
+export const OUTBOUND_RECEIVED_KEYS: typeof CUSTODY_HISTORY_KEYS = CUSTODY_HISTORY_KEYS;
+
+/**
+ * The keys an order row's units sit in once they are physically BACK:
+ * returned, or back out of service (`damaged`, `cleaning`, `maintenance`).
+ * ⚠️ **`lost` is excluded** (owner, 2026-11-28, Q2): a lost unit is not back.
+ * This is a read-out for the billing advisory, never a closure rule — a lost
+ * unit does not hold a fulfillment open (`isBookingClosed`). The outbound twin
+ * of `INBOUND_RETURNED_KEYS`.
+ */
+export const OUTBOUND_RETURNED_KEYS = ["returned", "damaged", "cleaning", "maintenance"] as const;
+
+/**
  * The out-of-service keys: a unit back (or not) with a REASON. Each is an
  * `OOSReasonType` and every reason is one of them (pinned below), so a fifth
  * reason cannot arrive without its bucket.

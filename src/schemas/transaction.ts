@@ -250,6 +250,37 @@ export const MOVEMENT_TYPES = [
   // So `custodyRuleForMovement` answers `null` for both, by design.
   "rebook_out",
   "rebook_in",
+  // ── the row-move pair: custody STAYS on its booking and changes ROW ──
+  //
+  // One-document-model ruling 65a as amended (owner, 2026-11-28, D7): a
+  // movement names the document row it acts for (`path_source_item`), and that
+  // is a FACT, never edited. When an edit moves a row inside its grain — a
+  // regroup or a reorder, same product, leg and kit ancestry, so the same
+  // booking — its custody is re-attributed by this pair, in the commit that
+  // moves the row and under the row's sub-session: per custody key `k` the row
+  // holds `n > 0` units of, `row_move_out` `{k → null}` naming the OLD path and
+  // `row_move_in` `{null → k}` naming the NEW one, quantity `n`, on the row's
+  // unchanged booking.
+  //
+  // Nothing moved physically, so no lines, no cost, no ledger effect, and no
+  // units: the booking's unit sets do not change (it is one booking), so a
+  // named unit would only make the unit replay delete and re-add it. The
+  // booking replay nets each pair to zero; the per-row fold (old path −n, new
+  // path +n) is an order-independent sum, so a path a later row re-occupies
+  // (`item.uid` repeats within a document) is harmless.
+  //
+  // 🔴 **Not the rebook pair.** A rebook moves units BETWEEN two bookings
+  // (A's window to B's), and names its counterpart booking in `sources[]`;
+  // this moves the row WITHIN one booking. Rejected alternatives (owner): a
+  // pointer patch of `path_source_item` in place (it edits stored movements),
+  // and one hop movement carrying a `path_source_item_prev` (it makes the
+  // per-row fold order-dependent and adds a field).
+  //
+  // ⚠️ No undo type and no `CUSTODY_RULES` row, as the rebook pair: the inverse
+  // of a move is the move back, and a rule is a `from !== to` step an operator
+  // takes. `receipt_row_move_out` / `receipt_row_move_in` are the inbound twins.
+  "row_move_out",
+  "row_move_in",
   // Custody + ownership + cost.
   "sale",
   "sale_return",
@@ -406,6 +437,14 @@ export const MOVEMENT_TYPES = [
   "subrent_rebook_out",
   "subrent_rebook_in",
   "receive_flag",
+  // The inbound twins of `row_move_out` / `row_move_in` (ruling 65a as amended,
+  // D7): a purchase row moved inside its grain re-attributes its custody on its
+  // unchanged inbound booking. Named for the receipt, the purchase's custody
+  // document the row is read on, as the outbound pair's row is read on the
+  // fulfillment. They replace the in-place re-point of a stored movement's
+  // `path_source_item` (ruling 33's `ROW_MOVE_REPOINT`).
+  "receipt_row_move_out",
+  "receipt_row_move_in",
   // Placement only — nets to zero on ownership and touches no cost.
   "transfer",
   "return_to_service",
@@ -737,15 +776,21 @@ export interface MovementContract {
    * Whether `path_source_item` — the row of the booking's source document the
    * movement acts for — must or must not appear (one-document-model rulings 65
    * and 65a). DERIVED from {@link booking_ladder} when the table is built:
-   * `required` on the inbound ladder, `forbidden` on the outbound ladder and
-   * where no booking is allowed.
+   * `with_booking` on either ladder, `forbidden` where no booking is allowed.
    *
-   * ⚠️ **Outbound reads `forbidden` until Phase 9**, which requires it there
-   * too, in the window that already rewrites every outbound booking and
-   * movement. It is a named column rather than an optional key so the two
-   * ladders' difference is stated in one place, with its reason.
+   * `with_booking` is the {@link custody} column's precedent: the row is
+   * required exactly when `uid_booking` is set. A row belongs to a booking, so
+   * a bookingless `transfer`, `flag` or `sale` (a store transfer, an
+   * out-of-service flag, a counter sale) has none to name, and requiring it
+   * outright on the outbound ladder would refuse all three. Every inbound type
+   * requires a booking, so `with_booking` there is `required` in effect.
+   *
+   * ⭐ **Outbound joined in the ruling-65a window** (2026-11-28,
+   * `api-cloudrun/.claude/plans/outbound-source-item-spec.md` D1), a hard
+   * cutover with its backfill: until then outbound read `forbidden`, so no
+   * per-row custody could be built for an order's lines.
    */
-  source_item: "required" | "forbidden";
+  source_item: "with_booking" | "forbidden";
 }
 
 /**
@@ -867,6 +912,11 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
   // `MovementCustody` allows. No ledger, location or cost effect.
   rebook_out: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
   rebook_in: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
+  // The row-move pair: one-sided custody on ONE booking, nothing physical, and
+  // `units: "forbidden"` because the booking's unit sets do not change. See the
+  // vocabulary.
+  row_move_out: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "forbidden", uncounted: "lineless" },
+  row_move_in: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "forbidden", uncounted: "lineless" },
   // A one-sided line: the units leave both the shelf and ownership, and that is
   // what drops `quantity_held`.
   //
@@ -1065,6 +1115,9 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
   // nothing physically moves.
   subrent_rebook_out: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
   subrent_rebook_in: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
+  // The twins of `row_move_out` / `row_move_in` on the inbound ladder.
+  receipt_row_move_out: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "forbidden", uncounted: "lineless" },
+  receipt_row_move_in: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "forbidden", uncounted: "lineless" },
   // The twin of `flag` on the inbound ladder (ruling 59): a unit received
   // damaged, flagged where it stands on the staging shelf, custody `received →
   // damaged`. In place, always, as `flag` is. Booking required: it is always a
@@ -1319,6 +1372,8 @@ export const INBOUND_LADDER_MOVEMENT_TYPES: readonly ForwardMovementTypeType[] =
   "subrent_rebook_out",
   "subrent_rebook_in",
   "receive_flag",
+  "receipt_row_move_out",
+  "receipt_row_move_in",
 ];
 
 /** {@link MovementContract.booking_ladder} for one forward contract. */
@@ -1330,9 +1385,9 @@ function bookingLadderOf(type: ForwardMovementTypeType, contract: BaseMovementCo
 /** A contract before its `undoes`, `booking_ladder` and `source_item` are filled in. */
 export type BaseMovementContract = Omit<MovementContract, "undoes" | "booking_ladder" | "source_item">;
 
-/** {@link MovementContract.source_item} for a ladder: required on the inbound ladder only, until Phase 9. */
+/** {@link MovementContract.source_item} for a ladder: with its booking on either ladder, forbidden with none. */
 function sourceItemOf(ladder: BookingLadderType | null): MovementContract["source_item"] {
-  return ladder === "inbound" ? "required" : "forbidden";
+  return ladder === null ? "forbidden" : "with_booking";
 }
 
 /** The forward contract mirrored: `places` swapped end for end, every other axis identical. */
@@ -1805,17 +1860,36 @@ export interface Movement {
    * of the movements naming it. Every journal reader that attributes a movement
    * to a row keys on this, never on `uid_product`.
    *
-   * **Required where {@link MovementContract.source_item} says so, absent
-   * everywhere else** — required on the inbound ladder since 7a, outbound
-   * pending Phase 9. The refine below checks it against the booking id: the
-   * path's leg (`path[0]`) is the booking's leg and its row uid is the
-   * booking's product. Renamed from `path_purchase_item` (api-cloudrun#1407),
-   * which every purchase-family movement already carried (prod 434, dev 632 on
-   * 2026-11-11); a bill line keeps that name, because its target is fixed.
+   * **Present exactly when `uid_booking` is** ({@link MovementContract.source_item}
+   * `with_booking`), on both ladders: required on the inbound ladder since 7a,
+   * and on the outbound ladder since the ruling-65a window (2026-11-28). The
+   * refine below checks it against the booking id: the path's leg (`path[0]`)
+   * is the booking's leg and its row uid is the booking's product. ⚠️ It does
+   * NOT check the kit-ancestry hash, and must not start to: 674 prod outbound
+   * movements on DELETED legacy top-level bookings (165 bookings, every one
+   * netting to zero on `CUSTODY_HISTORY_KEYS`) are stamped to a component row
+   * of that product on that leg, which no ancestry hash of a 3-segment id can
+   * name. Optional on the interface for the reason `uid_booking`'s requirement
+   * lives in the refine: it is conditional.
    *
-   * **A POINTER, not a fact** (`journal: "annotation"`): a row's path moves when
-   * its document is reordered, and the document's writer re-points the
-   * movements naming it. Custody and ledger replays never read it.
+   * Outbound expand/contract, recorded so a later census need not re-derive
+   * it (prod `cfs-3100`, 2026-11-28): 25,819 outbound movements, 0 carrying
+   * the key. 24,991 resolve to exactly one fulfillment row (13,169 of them kit
+   * components, 2 on a kept row), 154 sit on 50 bookings two to five rows
+   * share (stamped to the owner row, `chooseBookingOwner`, a stated ruling),
+   * 674 on deleted bookings as above. A hard cutover: this beta requires it,
+   * the api stamps every new movement, and a named migration stamps the stored
+   * ones in `test`, dev and prod right after the api deploys. Renamed from
+   * `path_purchase_item` (api-cloudrun#1407); a bill line keeps that name,
+   * because its target is fixed.
+   *
+   * 🔴 **A FACT, not a pointer** (one-document-model ruling 65a as amended
+   * 2026-11-28, D7): a stored movement's row is never edited. A row whose path
+   * moves inside its grain (a regroup, a reorder) is re-attributed by a
+   * `row_move_out` / `row_move_in` pair (a `receipt_row_move_out` /
+   * `receipt_row_move_in` pair on the inbound ladder) naming the old and the
+   * new path, so the per-row fold stays an order-independent sum. The booking
+   * replay nets each pair to zero; the ledger replay never reads the key.
    */
   path_source_item?: string[];
 
@@ -2124,6 +2198,10 @@ const UNITS_FORBIDDEN_REASON: Partial<Record<MovementTypeType, string>> = {
   reclass_in: "it moves units between two products' rosters, which the twin reclass does by count",
   count_open: "a serialized product's units are placed by its roster's enroll, not by a count boundary",
   count_close: "a serialized product's units are placed by its roster's enroll, not by a count boundary",
+  row_move_out: "it moves a row's custody within ONE booking, whose unit sets do not change",
+  row_move_in: "it moves a row's custody within ONE booking, whose unit sets do not change",
+  receipt_row_move_out: "it moves a row's custody within ONE booking, whose unit sets do not change",
+  receipt_row_move_in: "it moves a row's custody within ONE booking, whose unit sets do not change",
 };
 
 /**
@@ -2438,10 +2516,12 @@ const MovementObject = z.strictObject({
   // `display-columns.test.ts` T9 fails on "every declared column composes a
   // non-empty label".
   supplier: UidNameRef.nullable().optional().meta({ label: "Supplier" }),
-  // Required ⟺ `MovementContract.source_item` — the refine below. See the interface.
+  // Present ⟺ `uid_booking` is (`MovementContract.source_item`) — the refine
+  // below. A fact since ruling 65a's amendment, so no `journal: "annotation"`
+  // tag and `assertMovementPatch` refuses it. See the interface.
   // `seed: false`: `[]` fails `.min(1)`, so a form seed omits the key — the bill
   // item's `path_purchase_item` precedent.
-  path_source_item: z.array(ItemUid).min(1).optional().meta({ seed: false, journal: "annotation" }),
+  path_source_item: z.array(ItemUid).min(1).optional().meta({ seed: false }),
   version: z.int().min(0).default(0),
   created_by: ActorRef.meta({ column: true, label: "Created By" }),
   updated_by: ActorRef.meta({ column: true, label: "Updated By" }),
@@ -2552,11 +2632,12 @@ export const MovementSchema: z.ZodType<Movement> = MovementObject.superRefine(ch
       message: `a "${doc.type}" is not on the inbound ladder and cannot name a purchase in sources[]`,
     });
   }
-  // The ROW it acts for (rulings 65, 65a): required or forbidden by the
-  // contract, and checked against the booking id without reading the booking —
-  // the path's leg is the id's leg and its row uid is the id's product.
+  // The ROW it acts for (rulings 65, 65a): present exactly when the booking is
+  // (`with_booking`), and checked against the booking id without reading the
+  // booking — the path's leg is the id's leg and its row uid is the id's
+  // product. Never the ancestry hash: see the interface.
   const path = doc.path_source_item;
-  if (contract.source_item === "required" && path === undefined) {
+  if (contract.source_item === "with_booking" && doc.uid_booking !== null && path === undefined) {
     ctx.addIssue({
       code: "custom",
       path: ["path_source_item"],
@@ -2567,10 +2648,10 @@ export const MovementSchema: z.ZodType<Movement> = MovementObject.superRefine(ch
     ctx.addIssue({
       code: "custom",
       path: ["path_source_item"],
-      message: `a ${doc.type} does not name a source row: path_source_item is required on the inbound ladder only`,
+      message: `a ${doc.type} names no booking, so it has no source row: path_source_item travels with uid_booking`,
     });
   }
-  if (path !== undefined) {
+  if (path !== undefined && contract.source_item !== "forbidden") {
     if (bookingSegments === null) {
       ctx.addIssue({
         code: "custom",

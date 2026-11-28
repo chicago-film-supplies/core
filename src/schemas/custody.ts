@@ -44,7 +44,7 @@
  * @module
  */
 import { z } from "zod";
-import { BookingId, FirestoreId, OutOfServiceId } from "./_uid.ts";
+import { BookingId, FirestoreId, ItemUid, OutOfServiceId } from "./_uid.ts";
 import { UnitSet } from "./unit.ts";
 import {
   BOOKING_BREAKDOWN_KEYS,
@@ -1001,6 +1001,25 @@ export function isCustomerCustodyStep(
 export interface BookingActionType {
   rule: CustodyRuleId;
   quantity: number;
+  /**
+   * The order ROW this step acts for — its path on the fulfillment (ruling 65a,
+   * `api-cloudrun/.claude/plans/outbound-source-item-spec.md` D2), the twin of
+   * `InboundBookingAction.path_source_item`. Two rows of one product, leg and
+   * kit ancestry share one booking (two groups, or a `splitItem` clone), so the
+   * booking alone cannot say which row's custody moved; every movement the step
+   * writes names it, and each row's custody is the net of its own movements.
+   * Its leg (`path[0]`) and row uid (`path.at(-1)`) must be the booking id's
+   * ({@link BookingActionsInput}); the api also refuses a row its booking does
+   * not span on the fulfillment (`buildBookingId` from the row).
+   *
+   * ⚠️ **Release order: the MANAGER sends it first** (a hard cutover, owner
+   * 2026-11-28). This schema is a `z.object`, so an api older than this field
+   * STRIPS it silently and keeps writing per-booking movements, which is safe
+   * until the api that requires it deploys. Until then a request naming two
+   * rows of one booking is refused by the old slot key (rule only), so the
+   * manager does not send one before the api lands.
+   */
+  path_source_item: string[];
   uid_out_of_service?: string;
   /**
    * Which units this step moves, on a serialized product: a canonical
@@ -1053,6 +1072,7 @@ export interface BookingActionType {
 export const BookingAction: z.ZodType<BookingActionType> = z.object({
   rule: CustodyRuleIdEnum,
   quantity: z.int().min(1),
+  path_source_item: z.array(ItemUid).min(1),
   uid_out_of_service: OutOfServiceId.optional(),
   units: UnitSet.optional(),
   uid_credit_note: FirestoreId.optional(),
@@ -1072,17 +1092,28 @@ export const BookingAction: z.ZodType<BookingActionType> = z.object({
  * Where two actions in one list would write the same movement id. Shared by the
  * wire refine and by `applyCustodyActions`, so the two cannot disagree.
  *
+ * Keyed `{slot}|{row path}`: since ruling 65a a movement's id is minted under
+ * its ROW's sub-session (`{rowSub}|{type}|{booking}`, the inbound
+ * `purchase-item|{path}` precedent), so two rows of one booking take the same
+ * step in one save without colliding, and one row taking it twice still does.
+ * The SLOT, not the rule, because a slot is what an id carries: two rules may
+ * write one movement type (the inbound refine keys `rule|path` because there
+ * the rule is the slot).
+ *
  * The slot is read off the RENTAL arm: a sale's arms are a subset whose
  * movements are distinct per rule, so the rental reading is the stricter one.
  */
-export function duplicateCustodySlots(actions: readonly Pick<BookingActionType, "rule">[]): string[] {
+export function duplicateCustodySlots(
+  actions: readonly Pick<BookingActionType, "rule" | "path_source_item">[],
+): string[] {
   const seen = new Set<string>();
   const dup: string[] = [];
   for (const a of actions) {
     const rule = CUSTODY_RULES.find((r) => r.id === a.rule);
     if (!rule) continue;
-    const slot = custodyMovementSlot(rule, "rental") ?? custodyMovementSlot(rule, "sale");
-    if (slot === null) continue;
+    const movement = custodyMovementSlot(rule, "rental") ?? custodyMovementSlot(rule, "sale");
+    if (movement === null) continue;
+    const slot = `${movement}|${a.path_source_item.join("/")}`;
     if (seen.has(slot)) dup.push(slot);
     seen.add(slot);
   }
@@ -1099,7 +1130,7 @@ export const BookingActions: z.ZodType<BookingActionType[]> = z.array(BookingAct
     for (const slot of duplicateCustodySlots(actions)) {
       ctx.addIssue({
         code: "custom",
-        message: `two actions would write the same "${slot.split(":")[0]}" movement; make them two separate saves`,
+        message: `two actions would write the same "${slot.split(/[:|]/)[0]}" movement for one row; make them two separate saves`,
       });
     }
     let seenForward = false;
@@ -1150,4 +1181,20 @@ export const BookingActionsInput: z.ZodType<BookingActionsInputType> = z.object(
   uid: BookingId,
   version: z.int().min(0),
   actions: BookingActions,
+}).superRefine((input, ctx) => {
+  // Each row is on THIS booking (ruling 65a): its leg is the id's leg and its
+  // row uid the id's item — the movement refine's check, made at the door so a
+  // stray row is a 400 naming the action rather than a movement the write
+  // refuses. The api's fulfillment read is the stronger check (kit ancestry).
+  const [, item, leg] = input.uid.split(":");
+  input.actions.forEach((a, i) => {
+    if (a.path_source_item[0] !== leg || a.path_source_item[a.path_source_item.length - 1] !== item) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["actions", i, "path_source_item"],
+        message: `row ${a.path_source_item.join("/")} is not on booking ${input.uid}: ` +
+          "its leg must be the booking's leg and its row uid the booking's item",
+      });
+    }
+  });
 });

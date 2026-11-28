@@ -69,9 +69,9 @@ import {
   remainingToBill,
   remainingToReceive,
   remainingToReturn,
-  NO_LINE_CUSTODY,
   purchaseItemProduct,
 } from "../src/utils/purchases.ts";
+import { NO_LINE_CUSTODY } from "../src/utils/journal.ts";
 import { purchaseTotals } from "../src/utils/price-document.ts";
 import { billProductLine, billProductLineInput, billServiceLine, purchaseDividerInput, purchaseLineInput } from "./helpers/lines.ts";
 import { apportionCents } from "../src/utils/money.ts";

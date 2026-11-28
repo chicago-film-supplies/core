@@ -9,6 +9,8 @@
 import { assert, assertEquals } from "@std/assert";
 import {
   BookingAction,
+  BookingActions,
+  BookingActionsInput,
   BookingSchema,
   CreateOutOfServiceInput,
   CreateTransactionInput,
@@ -243,11 +245,60 @@ Deno.test("Booking.units: quoted and reserved hold no named units", () => {
 
 // ── BookingAction ────────────────────────────────────────────────────
 
+const LEG = "9c2f4a10-6b3d-4e57-8a91-0d5e7c3b2f48";
+const ITEM = "testprod100000000000";
+const ROW = [LEG, ITEM];
+const GROUP_B = "0199a1f2-3b4c-7d8e-9f01-2345678900ab";
+const OTHER_ROW = [LEG, GROUP_B, ITEM];
+const ACTION_BOOKING = `testordr100000000000:${ITEM}:${LEG}`;
+
 Deno.test("BookingAction: units, when named, are exactly `quantity` and canonical", () => {
-  assert(BookingAction.safeParse({ rule: "prep", quantity: 2, units: [1001, 1002] }).success);
-  assert(BookingAction.safeParse({ rule: "prep", quantity: 2 }).success, "a bulk action names none");
-  assertRefused(BookingAction.safeParse({ rule: "prep", quantity: 3, units: [1001, 1002] }), "exactly `quantity`");
-  assertRefused(BookingAction.safeParse({ rule: "prep", quantity: 2, units: [1002, 1001] }), "ascending");
+  const row = { path_source_item: ROW };
+  assert(BookingAction.safeParse({ rule: "prep", quantity: 2, units: [1001, 1002], ...row }).success);
+  assert(BookingAction.safeParse({ rule: "prep", quantity: 2, ...row }).success, "a bulk action names none");
+  assertRefused(BookingAction.safeParse({ rule: "prep", quantity: 3, units: [1001, 1002], ...row }), "exactly `quantity`");
+  assertRefused(BookingAction.safeParse({ rule: "prep", quantity: 2, units: [1002, 1001], ...row }), "ascending");
+});
+
+Deno.test("BookingAction names its row (ruling 65a): absent or empty is refused", () => {
+  assert(!BookingAction.safeParse({ rule: "prep", quantity: 2 }).success, "no row");
+  assert(!BookingAction.safeParse({ rule: "prep", quantity: 2, path_source_item: [] }).success, "an empty row");
+});
+
+Deno.test("BookingActions: two rows of one booking take one step in one save; one row twice is refused", () => {
+  // The slot is `{movement}|{row}` (D2): two groups' rows of one booking each write
+  // their own movement under their own sub-session.
+  assert(BookingActions.safeParse([
+    { rule: "check_out", quantity: 1, path_source_item: ROW },
+    { rule: "check_out", quantity: 2, path_source_item: OTHER_ROW },
+  ]).success);
+  assertRefused(
+    BookingActions.safeParse([
+      { rule: "check_out", quantity: 1, path_source_item: ROW },
+      { rule: "check_out", quantity: 2, path_source_item: ROW },
+    ]),
+    `same "check_out" movement for one row`,
+  );
+  // Keyed on the SLOT, not the rule: two flag rules into `cleaning` share its reason's slot.
+  assertRefused(
+    BookingActions.safeParse([
+      { rule: "flag_cleaning_returned", quantity: 1, path_source_item: ROW },
+      { rule: "reclassify_damaged_to_cleaning", quantity: 1, path_source_item: ROW },
+    ]),
+    `same "flag" movement for one row`,
+  );
+});
+
+Deno.test("BookingActionsInput: each action's row is on the booking (leg and item)", () => {
+  const input = (path_source_item: string[]) => ({
+    uid: ACTION_BOOKING,
+    version: 0,
+    actions: [{ rule: "prep", quantity: 1, path_source_item }],
+  });
+  assert(BookingActionsInput.safeParse(input(ROW)).success);
+  assert(BookingActionsInput.safeParse(input(OTHER_ROW)).success, "a grouped row on the leg");
+  assertRefused(BookingActionsInput.safeParse(input(["0199a1f2-3b4c-7d8e-9f01-2345678900ac", ITEM])), "not on booking");
+  assertRefused(BookingActionsInput.safeParse(input([LEG, "testprod200000000000"])), "not on booking");
 });
 
 // ── Out-of-service ───────────────────────────────────────────────────

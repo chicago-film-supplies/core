@@ -32,21 +32,14 @@ import { lineMoneyAtCents, statedLine } from "../schemas/_line-money.ts";
 import { billingRowPart } from "./price-document.ts";
 import { componentQuantities, type ComponentRowForWalk } from "./order-lines.ts";
 import { productCountsStock } from "./products.ts";
-import {
-  custodyBySourceItem,
-  derivePurchaseStatus,
-  lineCustodyAt,
-  NO_LINE_CUSTODY,
-  type PurchaseLineCustody,
-} from "./bookings-inbound.ts";
+import { derivePurchaseStatus } from "./bookings-inbound.ts";
+import type { InitiatorLineCustody } from "./journal.ts";
 
 // The custody-only status lives beside its order twin in
 // `utils/bookings-inbound.ts`; re-exported here so a purchase writer finds it in
 // its own namespace. The settlement fold is one function for both sides,
 // `recomputeSettlementTotals("payable", …)` in `utils/invoices.ts` (ruling 44).
 export { derivePurchaseStatus };
-// A line's received and returned counts are custody now (C8), folded beside the inbound ladder.
-export { custodyBySourceItem, lineCustodyAt, NO_LINE_CUSTODY, type PurchaseLineCustody };
 // The mirror authors and the per-arm rules live beside the refine that checks them.
 export {
   deriveQueryByItemTypes,
@@ -225,7 +218,7 @@ export type PurchaseLineCloseOutcome =
  */
 export function purchaseLineCloseOutcome(
   item: PurchaseItem,
-  custody: PurchaseLineCustody,
+  custody: InitiatorLineCustody,
   billedUnits: number,
 ): PurchaseLineCloseOutcome {
   const to = (quantity: number): PurchaseLineCloseOutcome =>
@@ -248,7 +241,7 @@ export function purchaseLineCloseOutcome(
 /** Units of a buy or subrent line still to be received: `quantity − received`, from its row's custody. */
 export function remainingToReceive(
   item: Pick<PurchaseSaleItem, "quantity">,
-  custody: Pick<PurchaseLineCustody, "received">,
+  custody: Pick<InitiatorLineCustody, "received">,
 ): number {
   return item.quantity - custody.received;
 }
@@ -265,7 +258,7 @@ export { remainingToBill } from "./quantityAccounting.ts";
  * returned`, from its row's custody. Bounded by what came in, not by what was
  * ordered — an unreceived unit owes no return.
  */
-export function remainingToReturn(custody: PurchaseLineCustody): number {
+export function remainingToReturn(custody: InitiatorLineCustody): number {
   return custody.received - custody.returned;
 }
 

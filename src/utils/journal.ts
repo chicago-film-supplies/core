@@ -66,7 +66,11 @@ import {
   type ComponentTypeType,
   CUSTODY_HISTORY_KEYS,
   INBOUND_HISTORY_KEYS,
+  INBOUND_RECEIVED_KEYS,
+  INBOUND_RETURNED_KEYS,
   type InboundBreakdown,
+  OUTBOUND_RECEIVED_KEYS,
+  OUTBOUND_RETURNED_KEYS,
   MOVEMENT_CONTRACTS,
   type MovementCustodyType,
   type MovementTypeType,
@@ -360,6 +364,219 @@ export function orphanedCustody<L extends BookingLadderType>(
       state.set(m.uid_booking, net);
     },
   };
+}
+
+// ── Per ROW: custody attributed to the document row a movement names ──
+
+/** A movement as {@link custodyNetBySourceItem} reads it. */
+export interface SourceItemMovement {
+  /** Its type, which decides the LADDER its custody is on ({@link movementLadder}). */
+  type: MovementTypeType;
+  path_source_item?: readonly string[] | null;
+  custody: MovementCustodyType | null;
+  quantity: number;
+}
+
+/**
+ * **Each source row's net custody on one ladder, from the journal** (rulings
+ * 65 and 65a): the net of every movement of that ladder naming the row in
+ * `path_source_item`, per history key, keyed by the path joined with `/`.
+ *
+ * The per-booking replay's rule ({@link custodyByBooking}), applied per row: a
+ * movement adds its quantity to its custody `to` key and takes it from its
+ * `from` key, plan keys contributing nothing. A `reverses` reversal carries its
+ * original's pair swapped and a typed undo the mirrored pair, so both net out
+ * with no sign of their own, and a row-move pair (`row_move_out` /
+ * `row_move_in`, ruling 65a as amended) takes `n` off the old path and puts it
+ * on the new one — an order-independent sum, so a path a later row re-occupies
+ * is harmless. A movement of another ladder, or with no row or no custody, is
+ * skipped.
+ *
+ * 🔴 **The LADDER is a parameter, never inferred from the keys.** Five keys are
+ * spelled on both ladders (`lost`, `damaged`, …), so a fold that took every
+ * movement with a row folded an outbound `lost` as inbound the moment outbound
+ * movements started naming rows. It filters on {@link movementLadder}, the one
+ * way a fold learns a ladder.
+ *
+ * ⚠️ **Pass ONE source document's movements.** A path is a row identity within
+ * one document only (`cfs-items`); the caller scopes the read by
+ * `query_by_sources array-contains {purchases|orders}:{uid}`.
+ */
+export function custodyNetBySourceItem<L extends BookingLadderType>(
+  ladder: L,
+  movements: readonly SourceItemMovement[],
+): Map<string, LadderNet<L>> {
+  const nets = new Map<string, LadderNet<L>>();
+  for (const m of movements) {
+    if (!m.path_source_item || !m.custody || movementLadder(m.type) !== ladder) continue;
+    const key = m.path_source_item.join("/");
+    const net = nets.get(key) ?? emptyNet(ladder);
+    addCustody(net, ladder, m);
+    nets.set(key, net);
+  }
+  return nets;
+}
+
+/**
+ * One initiator line's custody, read off its row's net: how many units have
+ * custody past the plan, and how many are back. On the payable side (a
+ * purchase row) `received` is what arrived and `returned` what is no longer
+ * owed; on the receivable side (an order row) `received` is what custody moved
+ * for and `returned` what is physically back.
+ */
+export interface InitiatorLineCustody {
+  /** Σ the ladder's received keys: `INBOUND_RECEIVED_KEYS` or `OUTBOUND_RECEIVED_KEYS`. */
+  received: number;
+  /** Σ the ladder's returned keys: `INBOUND_RETURNED_KEYS` or `OUTBOUND_RETURNED_KEYS` (`lost` excluded outbound). */
+  returned: number;
+}
+
+/** No custody at all: a line nothing has moved for. */
+export const NO_LINE_CUSTODY: InitiatorLineCustody = Object.freeze({ received: 0, returned: 0 });
+
+/** Each ladder's read-out key sets — the one table {@link lineCustodyOfNet} reads. */
+const READ_OUT_KEYS: Readonly<Record<BookingLadderType, { received: readonly string[]; returned: readonly string[] }>> = {
+  inbound: { received: INBOUND_RECEIVED_KEYS, returned: INBOUND_RETURNED_KEYS },
+  outbound: { received: OUTBOUND_RECEIVED_KEYS, returned: OUTBOUND_RETURNED_KEYS },
+};
+
+/** One row's net custody (or a booking's breakdown) read as {@link InitiatorLineCustody}. */
+export function lineCustodyOfNet<L extends BookingLadderType>(
+  ladder: L,
+  net: Readonly<Partial<Record<string, number>>>,
+): InitiatorLineCustody {
+  const keys = READ_OUT_KEYS[ladder];
+  const sum = (ks: readonly string[]) => ks.reduce((n, k) => n + (net[k] ?? 0), 0);
+  return { received: sum(keys.received), returned: sum(keys.returned) };
+}
+
+/**
+ * **Each source row's custody on one ladder, read out** — {@link custodyNetBySourceItem}
+ * then {@link lineCustodyOfNet}, keyed by the path joined with `/`. The ONE
+ * builder over both ladders (the ruling-65a window, D5): the payable side reads
+ * it for a purchase's rows, the receivable side for an order's.
+ *
+ * ⚠️ **Pass ONE source document's movements** — see {@link custodyNetBySourceItem}.
+ */
+export function custodyBySourceItem(
+  ladder: BookingLadderType,
+  movements: readonly SourceItemMovement[],
+): Map<string, InitiatorLineCustody> {
+  return new Map(
+    [...custodyNetBySourceItem(ladder, movements)].map(([key, net]) => [key, lineCustodyOfNet(ladder, net)]),
+  );
+}
+
+/** One row's custody from a {@link custodyBySourceItem} map — none when no movement names it. */
+export function lineCustodyAt(
+  custody: ReadonlyMap<string, InitiatorLineCustody>,
+  path: readonly string[],
+): InitiatorLineCustody {
+  return custody.get(path.join("/")) ?? NO_LINE_CUSTODY;
+}
+
+/** One row's share of a booking-level quantity, from {@link apportionToRows}. */
+export interface RowShare {
+  path: string[];
+  quantity: number;
+}
+
+/**
+ * Split a booking-level `quantity` of one custody key across the booking's
+ * ROWS by what each row holds at that key (ruling 65a, D4): rows in the order
+ * given, each taking up to its own `held`, and any remainder — custody no row's
+ * history accounts for — on `ownerPath`, the row the fulfillment page shows the
+ * booking's custody on (`chooseBookingOwner`). Rows with a zero share are
+ * dropped; the shares always sum to `quantity`.
+ *
+ * The giving half of a grain carry, a repoint or an order-revert release moves
+ * each row's OWN live custody this way, so a two-row booking writes one
+ * movement per row whose quantities sum to the booking's.
+ *
+ * @param rows - the booking's rows, each with its live per-row custody at the
+ *   key (`custodyNetBySourceItem(...).get(path)[key]`, floored at 0 here)
+ */
+export function apportionToRows(
+  quantity: number,
+  rows: readonly { path: readonly string[]; held: number }[],
+  ownerPath: readonly string[],
+): RowShare[] {
+  if (!Number.isInteger(quantity) || quantity < 0) throw new Error(`apportionToRows: ${quantity} is not a whole count`);
+  const shares = new Map<string, RowShare>();
+  let left = quantity;
+  for (const row of rows) {
+    if (left === 0) break;
+    const take = Math.min(left, Math.max(0, row.held));
+    if (take === 0) continue;
+    const key = row.path.join("/");
+    const share = shares.get(key) ?? { path: [...row.path], quantity: 0 };
+    share.quantity += take;
+    shares.set(key, share);
+    left -= take;
+  }
+  if (left > 0) {
+    const key = ownerPath.join("/");
+    const share = shares.get(key) ?? { path: [...ownerPath], quantity: 0 };
+    share.quantity += left;
+    shares.set(key, share);
+  }
+  return [...shares.values()];
+}
+
+/** The row-move movement types of each ladder (ruling 65a as amended, D7). */
+export const ROW_MOVE_TYPES: Readonly<Record<BookingLadderType, { out: MovementTypeType; in: MovementTypeType }>> = {
+  outbound: { out: "row_move_out", in: "row_move_in" },
+  inbound: { out: "receipt_row_move_out", in: "receipt_row_move_in" },
+};
+
+/** One half of a row-move pair: a movement the writer stamps on the row's booking. */
+export interface RowMoveHalf {
+  type: MovementTypeType;
+  /** The custody key k the row holds, on the half's one side. */
+  custody: MovementCustodyType;
+  quantity: number;
+  /** The OLD path on the out half, the NEW path on the in half. */
+  path_source_item: string[];
+}
+
+/**
+ * **The row-move pairs a write posts** (ruling 65a as amended, owner
+ * 2026-11-28, D7): for each row whose path moves INSIDE its booking grain, and
+ * each custody key `k` of `ladder` it holds `n > 0` units of, an out half
+ * `{k → null}` naming the old path and an in half `{null → k}` naming the new
+ * one, quantity `n`. Outs first, so the out half takes the lower number. The
+ * ONE author for both ladders: the order and fulfillment writers pass
+ * `"outbound"`, the purchase writer `"inbound"`.
+ *
+ * Every half belongs on the moved row's own (unchanged) booking under the row's
+ * sub-session; the caller stamps both. A move between two paths of DIFFERENT
+ * grains is not a row move (a removal plus an add): the caller filters it out
+ * first, as `assertMovesKeepTheirGrain` refuses it on the purchase side. A row
+ * holding nothing writes nothing, and so does a no-op move (`from` = `to`).
+ *
+ * @param nets - each row's net custody BEFORE the write
+ *   ({@link custodyNetBySourceItem} over the document's movements)
+ */
+export function rowMovePairs<L extends BookingLadderType>(
+  ladder: L,
+  moves: readonly { from: readonly string[]; to: readonly string[] }[],
+  nets: ReadonlyMap<string, LadderNet<L>>,
+): RowMoveHalf[] {
+  const types = ROW_MOVE_TYPES[ladder];
+  const outs: RowMoveHalf[] = [];
+  const ins: RowMoveHalf[] = [];
+  for (const { from, to } of moves) {
+    if (from.join("/") === to.join("/")) continue;
+    const net = nets.get(from.join("/"));
+    if (net === undefined) continue;
+    for (const k of ladderHistoryKeys(ladder)) {
+      const n = net[k];
+      if (!(n > 0)) continue;
+      outs.push({ type: types.out, custody: { from: k, to: null }, quantity: n, path_source_item: [...from] });
+      ins.push({ type: types.in, custody: { from: null, to: k }, quantity: n, path_source_item: [...to] });
+    }
+  }
+  return [...outs, ...ins];
 }
 
 /** Each booking's named units per history key of one ladder, as the journal leaves them. */

@@ -17,7 +17,6 @@ import {
 import {
   applyInboundCustodyActions,
   calculateInboundBreakdown,
-  custodyBySourceItem,
   inboundBookingIdFor,
   isReceiveDamagedMark,
   receiveDamagedReasonRefusal,
@@ -29,14 +28,25 @@ import {
   inboundReceived,
   inboundReturned,
   isInboundBookingClosed,
-  lineCustodyAt,
-  NO_LINE_CUSTODY,
-  type SourceItemMovement,
   sumInboundBreakdown,
 } from "../src/utils/bookings-inbound.ts";
 import { derivePurchaseStatus as viaPurchases } from "../src/utils/purchases.ts";
 import { CustodyRefusal } from "../src/utils/custody.ts";
-import { firstNegativePrefix } from "../src/utils/journal.ts";
+import {
+  apportionToRows,
+  custodyBySourceItem,
+  custodyByBooking,
+  custodyNetBySourceItem,
+  firstNegativePrefix,
+  foldJournal,
+  type JournalMovement,
+  lineCustodyAt,
+  lineCustodyOfNet,
+  NO_LINE_CUSTODY,
+  rowMovePairs,
+  type SourceItemMovement,
+} from "../src/utils/journal.ts";
+import type { MovementTypeType } from "../src/schemas/mod.ts";
 
 const bd = (over: Partial<InboundBreakdown>): InboundBreakdown => ({ ...emptyInboundBreakdown(), ...over });
 const bk = (type: InboundBookingTypeType, over: Partial<InboundBreakdown>, uid = "b1") => ({
@@ -156,7 +166,8 @@ const step = (
   to: string | null,
   quantity: number,
   path: string[] | undefined = ROW,
-): SourceItemMovement => ({ path_source_item: path, custody: { from, to } as SourceItemMovement["custody"], quantity });
+  type: MovementTypeType = "put_away",
+): SourceItemMovement => ({ type, path_source_item: path, custody: { from, to } as SourceItemMovement["custody"], quantity });
 
 Deno.test("custodyBySourceItem: each row's net custody, read as received and returned", () => {
   const journal = [
@@ -168,7 +179,7 @@ Deno.test("custodyBySourceItem: each row's net custody, read as received and ret
     step("ordered", "received", 4, OTHER),
     step("received", "ordered", 1, OTHER), // an undone receipt
   ];
-  const custody = custodyBySourceItem(journal);
+  const custody = custodyBySourceItem("inbound", journal);
   assertEquals(lineCustodyAt(custody, ROW), { received: 3, returned: 2 });
   assertEquals(lineCustodyAt(custody, OTHER), { received: 3, returned: 0 });
   // A row nothing names has nothing.
@@ -176,7 +187,7 @@ Deno.test("custodyBySourceItem: each row's net custody, read as received and ret
 });
 
 Deno.test("custodyBySourceItem: a row-less or custody-less movement is skipped, and a damage flag on arrival counts once", () => {
-  const custody = custodyBySourceItem([
+  const custody = custodyBySourceItem("inbound", [
     step("ordered", "received", 2),
     step("received", "damaged", 1), // receive_flag {none → damaged}
     { ...step("ordered", "received", 9), path_source_item: undefined },
@@ -190,8 +201,134 @@ Deno.test("custodyBySourceItem agrees with the booking it replays, for a row tha
   // own replay does, so on a one-row grain the two answers are one number.
   const journal = [step("ordered", "received", 5), step("received", "stocked", 4), step("stocked", "sent_back", 2)];
   const booking = bd({ ordered: 0, received: 1, stocked: 2, sent_back: 2 });
-  assertEquals(lineCustodyAt(custodyBySourceItem(journal), ROW), inboundCustodyCounts(booking));
+  assertEquals(lineCustodyAt(custodyBySourceItem("inbound", journal), ROW), inboundCustodyCounts(booking));
   assert(inboundReturned(booking) <= inboundReceived(booking));
+});
+
+// ── the same builder on the OUTBOUND ladder (ruling 65a, D5) ──
+
+/** An outbound step: a custody movement on an order row. */
+const out = (from: string | null, to: string | null, quantity: number, path: string[] = ROW, type: MovementTypeType = "check_out") =>
+  step(from, to, quantity, path, type);
+
+Deno.test("custodyBySourceItem: an outbound row's received is every history key, returned excludes lost (Q2)", () => {
+  const journal = [
+    out("reserved", "prepped", 5, ROW, "prep"),
+    out("prepped", "out", 5),
+    out("out", "returned", 2, ROW, "check_in"),
+    out("out", "damaged", 1, ROW, "mark_damaged"),
+    out("out", "lost", 1, ROW, "mark_lost"),
+    out("reserved", "prepped", 2, OTHER, "prep"), // prepped only: custody moved, nothing back
+  ];
+  const custody = custodyBySourceItem("outbound", journal);
+  assertEquals(lineCustodyAt(custody, ROW), { received: 5, returned: 3 }, "lost is not back");
+  assertEquals(lineCustodyAt(custody, OTHER), { received: 2, returned: 0 }, "prepped counts as received");
+});
+
+Deno.test("custodyBySourceItem folds ONE ladder: an outbound lost never reads as inbound, nor the reverse", () => {
+  // `lost` and `damaged` are spelled on both ladders; the type decides.
+  const journal = [
+    out("out", "lost", 2, ROW, "mark_lost"),
+    step("stocked", "lost", 1, ROW, "return_to_supplier"),
+  ];
+  assertEquals(custodyNetBySourceItem("outbound", journal).get(ROW.join("/"))?.lost, 2);
+  assertEquals(custodyNetBySourceItem("inbound", journal).get(ROW.join("/"))?.lost, 1);
+});
+
+Deno.test("custodyBySourceItem: a row-move pair re-attributes custody, and the booking replay nets it to zero (D7)", () => {
+  const MOVED = [LEG, "0199a1f2-3b4c-7d8e-9f01-2345678900ab", "testprod100000000000"];
+  const journal = [
+    out("reserved", "prepped", 3, ROW, "prep"),
+    out("prepped", "out", 3),
+    // The row regrouped: its 3 `out` units follow it.
+    out("out", null, 3, ROW, "row_move_out"),
+    out(null, "out", 3, MOVED, "row_move_in"),
+  ];
+  const nets = custodyNetBySourceItem("outbound", journal);
+  assertEquals(nets.get(ROW.join("/"))?.out, 0);
+  assertEquals(nets.get(MOVED.join("/"))?.out, 3);
+  // Order-independent: the pair folded in either order leaves the same per-row sums.
+  const reversed = custodyNetBySourceItem("outbound", [...journal].reverse());
+  assertEquals(reversed.get(MOVED.join("/")), nets.get(MOVED.join("/")));
+  // The booking (one subject) is unchanged by the pair.
+  const booking = "testordr100000000000:testprod100000000000:" + LEG;
+  const asJournal: JournalMovement[] = journal.map((m, i) => ({
+    uid: `s|${m.type}|${i}`,
+    type: m.type,
+    uid_booking: booking,
+    custody: m.custody,
+    quantity: m.quantity,
+    units: [],
+    date: "2026-11-28T09:00:00.000-06:00",
+    number: i,
+  }));
+  const [byBooking] = foldJournal(asJournal, [custodyByBooking("outbound")] as const);
+  assertEquals(byBooking.get(booking)?.out, 3);
+});
+
+Deno.test("custodyBySourceItem agrees with the outbound booking it replays, for a row that holds its grain alone", () => {
+  const journal = [
+    out("reserved", "prepped", 4, ROW, "prep"),
+    out("prepped", "out", 4),
+    out("out", "returned", 3, ROW, "check_in"),
+    out("returned", "cleaning", 1, ROW, "flag"),
+  ];
+  const booking = { quoted: 0, reserved: 0, prepped: 0, out: 1, returned: 2, lost: 0, damaged: 0, cleaning: 1, maintenance: 0 };
+  assertEquals(lineCustodyAt(custodyBySourceItem("outbound", journal), ROW), lineCustodyOfNet("outbound", booking));
+  assertEquals(lineCustodyAt(custodyBySourceItem("outbound", journal), [LEG, "x"]), NO_LINE_CUSTODY);
+});
+
+Deno.test("apportionToRows: each row gives up to what it holds, the owner takes any remainder, shares sum to the quantity", () => {
+  const A = [LEG, "g1", "testprod100000000000"];
+  const B = [LEG, "g2", "testprod100000000000"];
+  assertEquals(apportionToRows(5, [{ path: A, held: 2 }, { path: B, held: 3 }], A), [
+    { path: A, quantity: 2 },
+    { path: B, quantity: 3 },
+  ]);
+  // More than the rows' history accounts for: the owner row takes the rest.
+  assertEquals(apportionToRows(6, [{ path: A, held: 2 }, { path: B, held: 3 }], B), [
+    { path: A, quantity: 2 },
+    { path: B, quantity: 4 },
+  ]);
+  // A negative or empty row gives nothing; with no rows it all lands on the owner.
+  assertEquals(apportionToRows(2, [{ path: A, held: -1 }], B), [{ path: B, quantity: 2 }]);
+  assertEquals(apportionToRows(0, [{ path: A, held: 2 }], A), []);
+});
+
+Deno.test("rowMovePairs: per moved row and held key, an out naming the old path and an in naming the new, outs first (D7)", () => {
+  const OLD = [LEG, "g1", "testprod100000000000"];
+  const NEW = [LEG, "g2", "testprod100000000000"];
+  const nets = custodyNetBySourceItem("outbound", [
+    out("reserved", "prepped", 4, OLD, "prep"),
+    out("prepped", "out", 4, OLD),
+    out("out", "returned", 1, OLD, "check_in"),
+  ]);
+  const halves = rowMovePairs("outbound", [{ from: OLD, to: NEW }], nets);
+  assertEquals(halves.map((h) => [h.type, h.custody.from, h.custody.to, h.quantity, h.path_source_item.join("/")]), [
+    ["row_move_out", "out", null, 3, OLD.join("/")],
+    ["row_move_out", "returned", null, 1, OLD.join("/")],
+    ["row_move_in", null, "out", 3, NEW.join("/")],
+    ["row_move_in", null, "returned", 1, NEW.join("/")],
+  ]);
+  // Applied, the pairs leave every unit on the new path and none on the old.
+  const after = custodyNetBySourceItem("outbound", [
+    out("reserved", "prepped", 4, OLD, "prep"),
+    out("prepped", "out", 4, OLD),
+    out("out", "returned", 1, OLD, "check_in"),
+    ...halves.map((h) => ({ ...h })),
+  ]);
+  assertEquals(lineCustodyOfNet("outbound", after.get(OLD.join("/"))!), NO_LINE_CUSTODY);
+  assertEquals(after.get(NEW.join("/"))?.out, 3);
+  // A swap of two same-product rows is two pairs; a row holding nothing, or a no-op move, writes none.
+  assertEquals(rowMovePairs("outbound", [{ from: OLD, to: OLD }, { from: [LEG, "x"], to: NEW }], nets), []);
+  const swap = rowMovePairs("outbound", [{ from: OLD, to: NEW }, { from: NEW, to: OLD }], nets);
+  assertEquals(swap.length, 4, "NEW held nothing before the write, so only OLD's two keys move");
+  // The inbound twin types.
+  const inNets = custodyNetBySourceItem("inbound", [step("ordered", "received", 2, OLD)]);
+  assertEquals(rowMovePairs("inbound", [{ from: OLD, to: NEW }], inNets).map((h) => h.type), [
+    "receipt_row_move_out",
+    "receipt_row_move_in",
+  ]);
 });
 
 // ── applyInboundCustodyActions (W3, the inbound lever's pure half) ──

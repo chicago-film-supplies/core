@@ -109,6 +109,13 @@ export interface CustodyTransition {
   service: { from: OOSReasonType | null; to: OOSReasonType | null } | null;
   /** The units the action named, ascending; `[]` when it named none. */
   units: number[];
+  /**
+   * The row the action named (`BookingAction.path_source_item`, ruling 65a),
+   * which every movement the transition writes carries. `null` from a server
+   * DELTA ({@link decomposeCustodyDelta}), which names no row: its caller states
+   * the row, or splits the delta per row first.
+   */
+  path_source_item: string[] | null;
 }
 
 /** The arm a booking type takes under a rule, or `null`: the type may not take it. */
@@ -206,7 +213,7 @@ export function applyCustodyActions(
   const dup = duplicateCustodySlots(actions);
   if (dup.length > 0) {
     throw new CustodyRefusal(
-      `two actions would write the same "${dup[0].split(":")[0]}" movement; make them two separate saves`,
+      `two actions would write the same "${dup[0].split(/[:|]/)[0]}" movement for one row; make them two separate saves`,
     );
   }
   const breakdown = fullBookingBreakdown(booking.breakdown);
@@ -276,6 +283,7 @@ export function applyCustodyActions(
         quantity: action.quantity,
         service: serviceFor(rule),
         units: action.units ? [...action.units] : [],
+        path_source_item: [...action.path_source_item],
       });
     }
   }
@@ -612,17 +620,21 @@ export function expandCustodyOffer(
   booking: CustodyBooking,
   offer: Pick<CustodyOffer, "rule">,
   quantity: number,
+  path: readonly string[],
   units?: readonly number[],
 ): BookingActionType[] {
+  // Every action names the ROW the offer is for (ruling 65a): the offer is made
+  // per row, so its `[prep, check_out]` pair acts for that one row.
+  const path_source_item = [...path];
   if (units === undefined) {
     if (offer.rule === "check_out") {
       const toPrep = Math.max(0, quantity - booking.breakdown.prepped);
       return [
-        ...(toPrep > 0 ? [{ rule: "prep" as const, quantity: toPrep }] : []),
-        { rule: "check_out", quantity },
+        ...(toPrep > 0 ? [{ rule: "prep" as const, quantity: toPrep, path_source_item }] : []),
+        { rule: "check_out", quantity, path_source_item },
       ];
     }
-    return [{ rule: offer.rule, quantity }];
+    return [{ rule: offer.rule, quantity, path_source_item }];
   }
   const picked = [...units].sort((a, b) => a - b);
   if (offer.rule === "check_out") {
@@ -632,12 +644,12 @@ export function expandCustodyOffer(
     const viaUntracked = Math.min(untrackedPrepped, shelf.length);
     const toPrep = shelf.slice(viaUntracked);
     return [
-      ...(toPrep.length > 0 ? [{ rule: "prep" as const, quantity: toPrep.length, units: toPrep }] : []),
-      { rule: "check_out", quantity, units: picked },
+      ...(toPrep.length > 0 ? [{ rule: "prep" as const, quantity: toPrep.length, units: toPrep, path_source_item }] : []),
+      { rule: "check_out", quantity, units: picked, path_source_item },
     ];
   }
-  if (offer.rule === "unprep" && picked.length === 0) return [{ rule: "unprep", quantity }];
-  return [{ rule: offer.rule, quantity, units: picked }];
+  if (offer.rule === "unprep" && picked.length === 0) return [{ rule: "unprep", quantity, path_source_item }];
+  return [{ rule: offer.rule, quantity, units: picked, path_source_item }];
 }
 
 // ── decomposing a delta ──────────────────────────────────────────────
@@ -831,6 +843,8 @@ export function decomposeCustodyDelta(
         // A delta names no units; the api refuses a delta row on a seeded
         // serialized product (serial-tracking D3).
         units: [],
+        // Nor a row: the caller states it (ruling 65a).
+        path_source_item: null,
       });
     }
   }
@@ -1500,6 +1514,11 @@ export type ReclassificationPlan =
  *
  * `booking` is the owning booking for a `booking`-owned record and `null`
  * otherwise. The record's VERSION is the api's precondition, not this rule.
+ *
+ * `path_source_item` is the order ROW a booking-owned record was raised from
+ * (ruling 65a, D4): the `flag` moves that row's custody, so it names it. The
+ * manager's record entry holds it and sends it. Ignored on a standalone record,
+ * whose flag names no booking; a booking-owned edit without one is refused.
  */
 export function planReclassification(args: {
   record: Pick<OutOfService, "number" | "reason" | "status" | "quantity" | "breakdown" | "units">;
@@ -1507,6 +1526,7 @@ export function planReclassification(args: {
   booking: Pick<Booking, "type" | "name" | "breakdown"> | null;
   to: OOSReasonType;
   uncounted: boolean;
+  path_source_item: readonly string[] | null;
 }): ReclassificationPlan {
   const { record, owner, booking, to, uncounted } = args;
   const label = `out-of-service record #${record.number}`;
@@ -1556,6 +1576,11 @@ export function planReclassification(args: {
       );
     }
   }
+  if (owner === "booking" && args.path_source_item === null) {
+    return refuse(
+      `Cannot change the reason of ${label}: it was raised from a booking, so the edit names the order row it came from.`,
+    );
+  }
   const rule = custodyRule(`reclassify_${from}_to_${to}` as CustodyRuleId);
   return {
     ok: true,
@@ -1567,6 +1592,7 @@ export function planReclassification(args: {
       quantity: flagged,
       service: serviceFor(rule),
       units: record.units?.flagged ?? [],
+      path_source_item: owner === "booking" && args.path_source_item !== null ? [...args.path_source_item] : null,
     },
     split: !uncounted && flagged < record.quantity,
   };

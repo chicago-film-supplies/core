@@ -818,9 +818,9 @@ const GRAIN_CARRY_APPORTIONS: EnforcementRef = {
 
 const GRAIN_CARRY_JOURNAL: EnforcementRef = {
   kind: "test",
-  ref: `${GRAIN_CARRY_TESTS}::the carry journals a rebook pair per bucket that replays every booking (#1204)`,
+  ref: `${GRAIN_CARRY_TESTS}::the carry journals a rebook pair per row and bucket that replays every booking (#1204)`,
   clause:
-    "per bucket, a lineless rebook_out on each booking that fell and a rebook_in on each that rose, each bucket in its own sub-session, netting to exactly the change in every booking's breakdown",
+    "per (row, bucket), a lineless rebook_out on each booking that fell and a rebook_in on each that rose, each naming its row and under that row's sub-session, netting to exactly the change in every booking's breakdown; a two-row booking writes one movement per row, summing to the grain's",
   gates: true,
 };
 
@@ -848,13 +848,44 @@ const grainCarryRules: CollectionRule[] = [
     target: "transactions",
     mode: "co-write",
     invariant:
-      "What the carry moves is journaled as the rental extension's pair, per bucket: a lineless `rebook_out` (custody {bucket → null}) on each booking whose bucket fell and a `rebook_in` ({null → bucket}) on each whose bucket rose, each bucket in its own sub-session (a movement id is {session}|{type}|{booking}), outs numbered before ins. No lines, no ledger effect. A bucket that does not net to zero across the grain is a thrown error, never journaled, since the carry creates no custody.",
+      "What the carry moves is journaled as the rental extension's pair, per (row, bucket) (ruling 65a): a lineless `rebook_out` (custody {bucket → null}) on each booking whose bucket fell, naming the source ROW and moving that row's live custody (`custodyNetBySourceItem`), and a `rebook_in` ({null → bucket}) on each whose bucket rose, naming the target row. Each (row, bucket) has its own sub-session under the row's (a movement id is {rowSub}|{type}|{booking}), outs numbered before ins. No lines, no ledger effect. A bucket that does not net to zero across the grain is a thrown error, never journaled, since the carry creates no custody.",
     enforced_by: [GRAIN_CARRY_JOURNAL],
     transaction: "update-order",
     fields: [
       { source: ["uid_product"], target: ["uid_product"] },
       { source: ["uid"], target: ["uid_booking"] },
-      { source: ["breakdown"], target: ["quantity"], transform: "the bucket's change on that booking" },
+      { source: ["breakdown"], target: ["quantity"], transform: "the bucket's change on that row of that booking" },
+    ],
+  },
+];
+
+// ── a row moving INSIDE its grain (ruling 65a as amended, owner 2026-11-28, D7) ──
+//
+// A regroup moves a row's path while its product, leg and kit ancestry, and
+// so its booking, stay put. The movements naming the old path are FACTS and
+// are never edited; the row's custody is re-attributed by a row-move pair.
+
+const ROW_MOVE_PAIR: EnforcementRef = {
+  kind: "assertion",
+  ref: "api-cloudrun/src/services/orders.ts::updateOrder",
+  clause:
+    "the writer pairs the stored and next rows (`pairItemsAcrossRebuild`, never `movedRowMap`, which refuses a move onto a path that existed before), reads the order's movements as a claimed range only when the move set is non-empty, and before its first write posts, per moved row and per custody key it holds n > 0 of, a `row_move_out` {k → null} naming the old path and a `row_move_in` {null → k} naming the new one, on the row's unchanged booking under the row's sub-session; no stored movement is edited (`assertMovementPatch` refuses `path_source_item`)",
+  gates: true,
+};
+
+const rowMoveRules: CollectionRule[] = [
+  {
+    id: "update-order:order-to-row-moves",
+    source: "fulfillments",
+    target: "transactions",
+    mode: "co-write",
+    invariant:
+      "An order row that MOVES within its booking grain (a regroup: same product, leg and kit ancestry, so the same booking) takes its custody with it: in the commit that moves the row, per custody key k the row holds n > 0 units of (`custodyNetBySourceItem(\"outbound\", the order's movements)`), a lineless `row_move_out` (custody {k → null}, quantity n, `path_source_item` the OLD path) and `row_move_in` ({null → k}, n, the NEW path), on the row's booking, under the row's sub-session. No lines, cost, units or ledger effect: nothing moved physically. The booking replay nets each pair to zero; the per-row fold moves the units, order-independently, so a swap of two same-product rows is two pairs in one session and a path a later row re-occupies is harmless. A move that changes the grain (another leg, another kit ancestry) is a removal plus an add and keeps custody on the kept booking: no pair. No stored movement is ever edited (`path_source_item` is a fact).",
+    enforced_by: [ROW_MOVE_PAIR],
+    trigger: "a fulfillment row holding custody changes path within its booking grain",
+    fields: [
+      { source: ["items", "path"], target: ["path_source_item"], transform: "the old path on row_move_out, the new path on row_move_in" },
+      { source: [], target: ["quantity"], transform: "n, the units the row holds at key k (custodyNetBySourceItem)" },
     ],
   },
 ];
@@ -886,12 +917,12 @@ const custodyTransferRules: CollectionRule[] = [
     target: "transactions",
     mode: "co-write",
     invariant:
-      "Custody moving BETWEEN bookings is journaled, decided by `planCustodyTransfer` (`@cfs/core/utils/custody`): a complete-order grain carry or repoint as a lineless `rebook_out` {bucket → null} on each booking that gives units and a `rebook_in` {null → bucket} on each that takes them; a substitution's prepped units as an `unprep` on X and a `prep` on Y. Each (kind, bucket) has its own sub-session, outs numbered first. A transfer that does not net to zero per custody bucket, moves anything but prepped across products, or names tracked units is refused, never journaled.",
+      "Custody moving BETWEEN bookings is journaled, decided by `planCustodyTransfer` (`@cfs/core/utils/custody`): a complete-order grain carry or repoint as a lineless `rebook_out` {bucket → null} on each booking that gives units and a `rebook_in` {null → bucket} on each that takes them; a substitution's prepped units as an `unprep` on X and a `prep` on Y. Journaled per ROW (ruling 65a): each movement names its row, the giving half the source row and the taking half the target row (the inbound rebook pair's precedent), and moves that row's live per-row custody, so a two-row booking writes one movement per (row, bucket). Each (kind, row, bucket) has its own sub-session under the row's, outs numbered first. A transfer that does not net to zero per custody bucket, moves anything but prepped across products, or names tracked units is refused, never journaled.",
     enforced_by: [SUBSTITUTION_JOURNALED],
     fields: [
       { source: ["uid_product"], target: ["uid_product"] },
       { source: ["uid"], target: ["uid_booking"] },
-      { source: ["breakdown"], target: ["quantity"], transform: "the bucket's change on that booking" },
+      { source: ["breakdown"], target: ["quantity"], transform: "the bucket's change on that row of that booking" },
     ],
   },
   {
@@ -920,6 +951,7 @@ const updateOrderTransaction: TransactionDefinition = {
     "update-order:grain-carry-to-bookings",
     "update-order:grain-carry-to-transactions",
     "custody-transfer:bookings-to-transactions",
+    "update-order:order-to-row-moves",
     "update-order:bookings-to-order",
     "update-order:ledger-to-bookings",
     ...STOCK_STEPS,
@@ -1446,7 +1478,7 @@ const REBOOK_JOURNAL: EnforcementRef = {
   kind: "test",
   ref: `${RENTAL_EXTENSION_TESTS}::one session holds rebook_out on A and rebook_in on B`,
   clause:
-    "one rebook_out on A's booking and one rebook_in on B's per grain, in one session, rebook_out numbered first, rebook_in naming A in sources[]",
+    "one rebook_out on A's booking naming A's row and one rebook_in on B's naming B's row per moved row, in one session, rebook_out numbered first, rebook_in naming A in sources[]",
   gates: true,
 };
 
@@ -1464,7 +1496,7 @@ const extendRentalRules: CollectionRule[] = [
       {
         source: ["items", "quantity"],
         target: ["breakdown", "out"],
-        transform: "A: out − k; B: out = k (k summed over the moved rows of one grain)",
+        transform: "A: out − k; B: out = k (k summed over the moved rows of one grain; journaled per row, extend-rental:bookings-to-transactions)",
       },
       {
         source: ["destinations", "dates"],
@@ -1479,13 +1511,13 @@ const extendRentalRules: CollectionRule[] = [
     target: "transactions",
     mode: "co-write",
     invariant:
-      "The re-attribution is journaled as a PAIR in one session: `rebook_out` on A's booking (custody {out → null}) and `rebook_in` on B's (custody {null → out}, `sources[]` naming A exactly once). No lines and no ledger effect, since nothing moved physically. On a serialized product both halves name the units, and the roster is folded and written IN the order transaction with the same `foldRosterUnits` the ledger writer runs (a classified exception to serial-tracking D5): `rebook_in` re-points each unit from A to B. `rebook_out` takes the lower number, because every fold orders the journal by `date`, then `number` (`journalOrder`, `@cfs/core/utils/journal`). Ids are `{session}|{type}|{booking}`, so the pair is idempotent under the order write's own retry.",
+      "The re-attribution is journaled per moved ROW as a PAIR in one session (ruling 65a; the subrent extension is the twin): `rebook_out` on A's booking (custody {out → null}, `path_source_item` A's row) and `rebook_in` on B's (custody {null → out}, B's row, `sources[]` naming A exactly once), each under its row's sub-session. No lines and no ledger effect, since nothing moved physically. On a serialized product both halves name the units, and the roster is folded and written IN the order transaction with the same `foldRosterUnits` the ledger writer runs (a classified exception to serial-tracking D5): `rebook_in` re-points each unit from A to B. `rebook_out` takes the lower number, because every fold orders the journal by `date`, then `number` (`journalOrder`, `@cfs/core/utils/journal`). Ids are `{rowSub}|{type}|{booking}`, so the pair is idempotent under the order write's own retry.",
     enforced_by: [REBOOK_JOURNAL, CUSTODY_REPLAY],
     transaction: "extend-rental",
     fields: [
       { source: ["uid_product"], target: ["uid_product"] },
       { source: ["uid"], target: ["uid_booking"] },
-      { source: ["breakdown", "out"], target: ["quantity"], transform: "k, the units re-attributed" },
+      { source: ["breakdown", "out"], target: ["quantity"], transform: "k, the row's units re-attributed" },
       {
         source: [],
         target: ["sources"],
@@ -1538,7 +1570,7 @@ const UNDO_JOURNAL: EnforcementRef = {
   kind: "test",
   ref: `${UNDO_TESTS}::the undo journals rebook_out on B and rebook_in on A`,
   clause:
-    "one rebook_out on B's booking and one rebook_in on A's per grain, in one session, rebook_out numbered first, rebook_in naming B in sources[]",
+    "one rebook_out on B's booking naming B's row and one rebook_in on A's naming A's row per row, in one session, rebook_out numbered first, rebook_in naming B in sources[]",
   gates: true,
 };
 
@@ -1566,13 +1598,13 @@ const undoExtendRentalRules: CollectionRule[] = [
     target: "transactions",
     mode: "co-write",
     invariant:
-      "The return is journaled as the reverse PAIR in one session: `rebook_out` on B's booking (custody {out → null}) and `rebook_in` on A's (custody {null → out}, `sources[]` naming B exactly once). No lines and no ledger effect. On a serialized product both halves name the units and the roster is folded in the order transaction, `rebook_in` re-pointing each unit from B to A. `rebook_out` takes the lower number.",
+      "The return is journaled as the reverse PAIR per row in one session (ruling 65a): `rebook_out` on B's booking (custody {out → null}, B's row) and `rebook_in` on A's (custody {null → out}, the row it merges back onto, `sources[]` naming B exactly once). No lines and no ledger effect. On a serialized product both halves name the units and the roster is folded in the order transaction, `rebook_in` re-pointing each unit from B to A. `rebook_out` takes the lower number.",
     enforced_by: [UNDO_JOURNAL, CUSTODY_REPLAY],
     transaction: "undo-extend-rental",
     fields: [
       { source: ["uid_product"], target: ["uid_product"] },
       { source: ["uid"], target: ["uid_booking"] },
-      { source: ["breakdown", "out"], target: ["quantity"], transform: "k, the units returned to A" },
+      { source: ["breakdown", "out"], target: ["quantity"], transform: "k, the row's units returned to A" },
       { source: [], target: ["sources"], transform: "[{orders}, {bookings: the other leg's}] on both halves" },
     ],
   },
@@ -1605,6 +1637,7 @@ export const orders: PropagationModule = {
     ...createOrderRules,
     ...updateOrderRules,
     ...grainCarryRules,
+    ...rowMoveRules,
     ...custodyTransferRules,
     ...updateBookingRules,
     ...extendRentalRules,

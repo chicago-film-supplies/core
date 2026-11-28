@@ -583,20 +583,30 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // projections (stock campaign P1). A template renders one document and is
   // handed no journal. Listed in UTIL_MODULES only so the drift guard sees its exports.
   journal: [
+    // Write-path halves of ruling 65a (D4, D7): a writer splits a booking's
+    // quantity across its rows and posts row-move pairs; a render does neither.
+    "apportionToRows",
     "classifyInboundReplay",
     "classifyReplay",
     "custodyByBooking",
+    // Each source row's custody, on either ladder (ruling 65a, D5): it needs the
+    // document's MOVEMENTS, which a render is not handed.
+    "custodyBySourceItem",
     "custodyByGrain",
+    "custodyNetBySourceItem",
     // The backdated-step bound (ruling 76): a writer's refusal, never a render.
     "firstNegativePrefix",
     "foldJournal",
     "journalOrder",
     "ladderHistoryKeys",
+    "lineCustodyAt",
+    "lineCustodyOfNet",
     "movementLadder",
     "orphanedCustody",
     "recordOrder",
     "replayCustody",
     "replayOrder",
+    "rowMovePairs",
     "unitOutSpells",
     "unitsByBooking",
   ],
@@ -759,9 +769,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     // The inbound lever's pure half (W3): a write applies custody steps; a render never does.
     "applyInboundCustodyActions",
     "calculateInboundBreakdown",
-    // A line's received and returned counts (C8) need the purchase's MOVEMENTS or
-    // its inbound bookings, neither of which a purchase render is handed.
-    "custodyBySourceItem",
     "deriveInboundBookingStatus",
     "derivePurchaseStatus",
     "inboundCancelRefusal",
@@ -772,7 +779,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     // A record's cause, read off its id (ruling 99): the diff's question, not a render's.
     "isReceivedDamagedRecord",
     "isInboundBookingClosed",
-    "lineCustodyAt",
     "sumInboundBreakdown",
   ],
   "out-of-service": [
@@ -792,7 +798,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "deriveQueryByItemTypes",
     "deriveQueryByOrders",
     "deriveQueryByProducts",
-    "custodyBySourceItem",
     "derivePurchaseStatus",
     "expandPurchaseItems",
     "purchaseItemProduct",
@@ -800,7 +805,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "payableInputUidIssue",
     "payableLineUid",
     "payableLineUidIssue",
-    "lineCustodyAt",
     "remainingToBill",
     "remainingToReceive",
     "remainingToReturn",

@@ -53,16 +53,23 @@ const LEG = BOOKING.split(":")[2];
 const INBOUND_BOOKING = `${PURCHASE}:${PRODUCT}:${LEG}`;
 /** The row of the purchase that booking's units sit on: `[leg, product]` (rulings 65, 65a). */
 const SOURCE_ROW = [LEG, PRODUCT];
+/** The row an OUTBOUND booking spans: `BOOKING`'s leg and its item segment. */
+const OUTBOUND_ROW = [LEG, BOOKING.split(":")[1]];
 
 /**
- * A well-formed movement. One on the INBOUND ladder is built consistent with
- * the row rule: an inbound booking, its purchase in `sources[]` and the row it
- * acts for (`path_source_item`) — unless `over` states that key, so a test of
- * one rule can break exactly that rule and nothing else.
+ * A well-formed movement, built consistent with the row rule: a movement with
+ * a booking names the row it acts for (`path_source_item`, ruling 65a, both
+ * ladders), and one on the INBOUND ladder also names an inbound booking and its
+ * purchase in `sources[]` — unless `over` states that key, so a test of one
+ * rule can break exactly that rule and nothing else.
  */
 function movement(type: MovementTypeType, over: Record<string, unknown> = {}) {
   const doc = movementBase(type, over);
-  if (MOVEMENT_CONTRACTS[type].booking_ladder !== "inbound") return doc;
+  const ladder = MOVEMENT_CONTRACTS[type].booking_ladder;
+  if (ladder === null) return doc;
+  if (ladder === "outbound") {
+    return doc.uid_booking === null || "path_source_item" in over ? doc : { ...doc, path_source_item: OUTBOUND_ROW };
+  }
   const sources = doc.sources as { collection: string }[];
   return {
     ...doc,
@@ -107,6 +114,8 @@ function movementBase(type: MovementTypeType, over: Record<string, unknown> = {}
     // One-sided: each half of the pair is a transition on ONE booking.
     rebook_out: { from: "out", to: null },
     rebook_in: { from: null, to: "out" },
+    row_move_out: { from: "out", to: null },
+    row_move_in: { from: null, to: "out" },
     sale: { from: "prepped", to: "out" },
     sale_return: { from: "out", to: "returned" },
     // A sale's typed reversals and its custody-only losses (decision 5).
@@ -139,6 +148,8 @@ function movementBase(type: MovementTypeType, over: Record<string, unknown> = {}
     put_away_undo: { from: "stocked", to: "received" },
     subrent_rebook_out: { from: "stocked", to: null },
     subrent_rebook_in: { from: null, to: "stocked" },
+    receipt_row_move_out: { from: "stocked", to: null },
+    receipt_row_move_in: { from: null, to: "stocked" },
     receive_flag: { from: "received", to: "damaged" },
     transfer: null,
     return_to_service: null,
@@ -172,6 +183,8 @@ function movementBase(type: MovementTypeType, over: Record<string, unknown> = {}
     mark_maintenance_undo: null,
     rebook_out: null,
     rebook_in: null,
+    row_move_out: null,
+    row_move_in: null,
     sale: null,
     sale_return: null,
     sale_undo: null,
@@ -203,6 +216,8 @@ function movementBase(type: MovementTypeType, over: Record<string, unknown> = {}
     put_away_undo: null,
     subrent_rebook_out: null,
     subrent_rebook_in: null,
+    receipt_row_move_out: null,
+    receipt_row_move_in: null,
     receive_flag: { from: null, to: "damaged" },
     transfer: null,
     return_to_service: null,
@@ -320,7 +335,7 @@ Deno.test("an inbound-ladder movement names exactly ONE purchase: the one its bo
 
 Deno.test("an inbound-ladder movement names the row it acts for, checked against its booking id", () => {
   for (const type of INBOUND_TYPES) {
-    assertEquals(MOVEMENT_CONTRACTS[type].source_item, "required", type);
+    assertEquals(MOVEMENT_CONTRACTS[type].source_item, "with_booking", type);
     assertEquals(issuePaths(movement(type, { path_source_item: undefined })), ["path_source_item"], `${type}: absent`);
     // Another leg, and another product: each is a row the booking does not span.
     assertEquals(
@@ -343,22 +358,65 @@ Deno.test("an inbound-ladder movement names the row it acts for, checked against
   }
 });
 
-Deno.test("an outbound or booking-less movement names no purchase and no row (until Phase 9)", () => {
+Deno.test("an outbound movement names no purchase", () => {
   // Swept over every type rather than one example, so a new type defaults to
   // being checked. Each fixture is otherwise valid, so the ONE issue is the rule.
   for (const type of MOVEMENT_TYPES) {
     if (MOVEMENT_CONTRACTS[type].booking_ladder === "inbound") continue;
-    assertEquals(MOVEMENT_CONTRACTS[type].source_item, "forbidden", type);
     const base = movement(type);
     assertEquals(issuePaths({ ...base, sources: [...(base.sources as unknown[]), atPurchase] }), ["sources"], type);
-    assertEquals(issuePaths({ ...base, path_source_item: SOURCE_ROW }).includes("path_source_item"), true, type);
+  }
+});
+
+Deno.test("an outbound booked movement names the row it acts for, checked against its booking id (ruling 65a)", () => {
+  const OUTBOUND_BOOKED = MOVEMENT_TYPES.filter((t) => MOVEMENT_CONTRACTS[t].booking_ladder === "outbound");
+  // Not vacuous: the ladder holds the custody ladder, the rebook and row-move pairs and the restage.
+  assert(OUTBOUND_BOOKED.length > 20, `${OUTBOUND_BOOKED.length} outbound types`);
+  for (const type of OUTBOUND_BOOKED) {
+    assertEquals(MOVEMENT_CONTRACTS[type].source_item, "with_booking", type);
+    assertEquals(MovementSchema.safeParse(movement(type)).success, true, `${type}: with its row`);
+    // N+1's refusal: a booked outbound movement with no row.
+    assertEquals(issuePaths(movement(type, { path_source_item: undefined })), ["path_source_item"], `${type}: absent`);
+    assertEquals(
+      issuePaths(movement(type, { path_source_item: ["9c2f4a10-6b3d-4e57-8a91-0d5e7c3b2f49", OUTBOUND_ROW[1]] })),
+      ["path_source_item"],
+      `${type}: wrong leg`,
+    );
+    assertEquals(
+      issuePaths(movement(type, { path_source_item: [LEG, "testprod200000000000"] })),
+      ["path_source_item"],
+      `${type}: wrong product`,
+    );
+    // A kit component under a group on that leg is still on the booking, and so
+    // is a component row of a TOP-LEVEL booking: the refine checks leg and
+    // product, never the ancestry hash (the deleted-legacy-booking backfill arm).
+    const kitComponent = [LEG, "0199a1f2-3b4c-7d8e-9f01-2345678900ab", "testkit1000000000000", OUTBOUND_ROW[1]];
+    assertEquals(MovementSchema.safeParse(movement(type, { path_source_item: kitComponent })).success, true, `${type}: kit row`);
+  }
+});
+
+Deno.test("a movement with no booking names no row, on either ladder (ruling 65a: the row travels with uid_booking)", () => {
+  // The optional-booking types (a counter sale, a store transfer) take a
+  // booking or not; with none, a row is refused.
+  const optional = MOVEMENT_TYPES.filter((t) => MOVEMENT_CONTRACTS[t].booking === "optional");
+  assert(optional.includes("sale") && optional.includes("transfer"), optional.join(","));
+  for (const type of optional) {
+    const bookingless = movement(type, { uid_booking: null, custody: null });
+    assertEquals(MovementSchema.safeParse(bookingless).success, true, `${type}: bookingless, no row`);
+    assertEquals(issuePaths({ ...bookingless, path_source_item: OUTBOUND_ROW }), ["path_source_item"], `${type}: bookingless with a row`);
+  }
+  for (const type of MOVEMENT_TYPES) {
+    if (MOVEMENT_CONTRACTS[type].booking !== "forbidden") continue;
+    assertEquals(MOVEMENT_CONTRACTS[type].source_item, "forbidden", type);
+    assertEquals(issuePaths({ ...movement(type), path_source_item: OUTBOUND_ROW }), ["path_source_item"], type);
   }
 });
 
 Deno.test("MOVEMENT_ANNOTATION_KEYS is exactly the keys tagged as annotations", () => {
   // Pinned so a new tag, or a lost one, is a reviewed change: every other key
-  // is an append-only fact (ruling 65a).
-  assertEquals([...MOVEMENT_ANNOTATION_KEYS].sort(), ["path_source_item", "reference", "xero_id"]);
+  // is an append-only fact. `path_source_item` left the set when ruling 65a was
+  // amended (2026-11-28, D7): a row move posts a pair, never a pointer patch.
+  assertEquals([...MOVEMENT_ANNOTATION_KEYS].sort(), ["reference", "xero_id"]);
 });
 
 Deno.test("a stored purchase with an explicit null supplier is REFUSED", () => {
@@ -537,7 +595,7 @@ Deno.test("a sale requires custody when booking-scoped and forbids it when not",
   // Off-the-shelf: no booking, so no custody — the 247 stored order-sourced rows
   // and the manual transaction form both need this to be legal.
   const offShelf = {
-    ...scoped,
+    ...movement("sale", { path_source_item: undefined }),
     uid: `${SESSION}|sale|${PRODUCT}`,
     uid_booking: null,
     custody: null,
@@ -1266,7 +1324,7 @@ function issuePaths(doc: unknown): string[] {
   return r.success ? [] : r.error.issues.map((i) => i.path.join("."));
 }
 
-Deno.test("rule 5: only the twin reclass and the count boundaries forbid units", () => {
+Deno.test("rule 5: only the twin reclass, the count boundaries and the row-move pairs forbid units", () => {
   // A reclass moves units between two products' rosters; a count boundary is
   // not where a serialized product's units are placed (its roster's `enroll`
   // is), so naming one there would place it twice. The subrent types ALLOW
@@ -1274,7 +1332,18 @@ Deno.test("rule 5: only the twin reclass and the count boundaries forbid units",
   // numbered vendor unit's ownership is its open history entry's `supplier`,
   // and its number goes vacant when it goes back.
   const forbidden = MOVEMENT_TYPES.filter((t) => MOVEMENT_CONTRACTS[t].units === "forbidden");
-  assertEquals(forbidden, ["reclass_out", "reclass_in", "count_open", "count_close"]);
+  assertEquals(forbidden.sort(), [
+    "count_close",
+    "count_open",
+    "receipt_row_move_in",
+    "receipt_row_move_out",
+    "reclass_in",
+    "reclass_out",
+    // The row-move pairs (ruling 65a as amended, D7): custody changes ROW
+    // inside one booking, whose unit sets do not change.
+    "row_move_in",
+    "row_move_out",
+  ]);
   for (const t of ["subrent_in", "subrent_out", "return_to_supplier"] as const) {
     assertEquals(MOVEMENT_CONTRACTS[t].units, "allowed", t);
   }

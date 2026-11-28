@@ -76,6 +76,10 @@ const OVERRIDES: Record<string, Record<string, unknown>> = {
   transaction: {
     uid_booking: BOOKING_ID,
     custody: { from: "quoted", to: "prepped" },
+    // The row the booking spans (ruling 65a: present exactly when uid_booking
+    // is) — `BOOKING_ID`'s leg, then its product. A cross-field refine, the
+    // class this entry already absorbs, so it is a key and not a new entry.
+    path_source_item: ["9c2f4a10-6b3d-4e57-8a91-0d5e7c3b2f48", "AAAAAAAAAAAAAAAAAAAA"],
   },
   // ⚠️ **Second entry, added when `path` became required** (api-cloudrun#709).
   // The organization tree's invariant 4 is `query_by_path === path.map(n => uid)`

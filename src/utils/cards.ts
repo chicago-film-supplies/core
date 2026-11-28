@@ -26,7 +26,7 @@ import {
   isKitHeaderLine,
 } from "../schemas/mod.ts";
 import { sumBreakdownKeys, terminalQuantity } from "./bookings.ts";
-import { lineCustodyAt, type PurchaseLineCustody } from "./bookings-inbound.ts";
+import { type InitiatorLineCustody, lineCustodyAt } from "./journal.ts";
 import { remainingToReturn } from "./purchases.ts";
 
 /**
@@ -318,7 +318,7 @@ function subrentItems(purchase: Pick<Purchase, "items">): PurchaseRentalItem[] {
  * purchase's movements (one-document-model C8): the card reads custody, which
  * the purchase line no longer carries.
  */
-export type PurchaseCardCustody = ReadonlyMap<string, PurchaseLineCustody>;
+export type PurchaseCardCustody = ReadonlyMap<string, InitiatorLineCustody>;
 
 /** Does any subrent item hold units received and not yet returned? */
 function unitsInCustody(purchase: Pick<Purchase, "items">, custody: PurchaseCardCustody): boolean {

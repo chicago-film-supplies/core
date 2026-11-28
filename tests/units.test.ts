@@ -116,8 +116,10 @@ function tracked(breakdown: Partial<BookingBreakdown>, units: Partial<BookingUni
   return { type: "rental" as const, quantity, status: "reserved" as const, breakdown: b, units: sets(units) };
 }
 
+/** The row each action acts for (ruling 65a). */
+const ROW = ["9c2f4a10-6b3d-4e57-8a91-0d5e7c3b2f48", "testprod100000000000"];
 const act = (rule: BookingActionType["rule"], units?: number[], quantity = units?.length ?? 1): BookingActionType =>
-  units === undefined ? { rule, quantity } : { rule, quantity, units };
+  units === undefined ? { rule, quantity, path_source_item: ROW } : { rule, quantity, units, path_source_item: ROW };
 
 Deno.test("units fold: each rung moves its named units between sets", () => {
   const r = applyCustodyActions(tracked({ reserved: 3 }), [

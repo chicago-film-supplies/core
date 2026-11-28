@@ -1026,6 +1026,8 @@ export {
   emptyBookingUnitSets,
   BOOKING_PLAN_KEYS,
   CUSTODY_HISTORY_KEYS,
+  OUTBOUND_RECEIVED_KEYS,
+  OUTBOUND_RETURNED_KEYS,
   OUT_OF_SERVICE_KEYS,
   type OutOfServiceKeyType,
   type Booking,

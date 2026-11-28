@@ -11,7 +11,7 @@ import { billLineCreditMoney, billLineCreditParts, purchaseBillingFold } from ".
 import { billingNamesLine } from "../src/utils/quantityAccounting.ts";
 import { billedNetAP } from "./helpers/account.ts";
 import { sliceSubstitutedFor } from "../src/utils/substitutions.ts";
-import type { PurchaseLineCustody } from "../src/utils/bookings-inbound.ts";
+import type { InitiatorLineCustody } from "../src/utils/journal.ts";
 import type { PurchaseBill, PurchaseCredit, PurchaseDestination, PurchaseDocumentItem, PurchaseItem } from "../src/schemas/mod.ts";
 import { priceFormulaRefOf } from "../src/utils/price-formulas.ts";
 import { FIXED, VISION } from "./helpers/formulas.ts";
@@ -63,7 +63,7 @@ const pairFor = (uid: string, end: string | null = null) =>
   ({ uid, dates: { collection_end: end, charge_windows: end === null ? null : [{ start: BEFORE, end }] } }) as unknown as PurchaseDestination;
 /** Row custody (C8): what each fixture line has received and returned, by path. */
 type Got = Record<string, { received: number; returned?: number }>;
-const custodyOf = (got: Got): Map<string, PurchaseLineCustody> =>
+const custodyOf = (got: Got): Map<string, InitiatorLineCustody> =>
   new Map(Object.entries(got).map(([k, v]) => [k, { received: v.received, returned: v.returned ?? 0 }]));
 const ctx = (got: Got = {}, extra: Partial<PurchaseOfferContext> = {}): PurchaseOfferContext =>
   ({ custody: custodyOf(got), now: NOW, bills: [], credits: [], ...extra });
@@ -87,7 +87,7 @@ const InvoiceActionRefusal = DocumentActionRefusal;
 const ACCOUNTING = { formulas: new Map([[FIXED.uid, FIXED], [VISION.uid, VISION]]) as PricingFormulas, holidays: [] };
 type PurchaseActionItem = { type: "sale" | "rental" | "service" | "replacement"; uid: string; path: string[]; quantity: number; price: unknown };
 interface PurchaseOfferContext {
-  custody: Map<string, PurchaseLineCustody>;
+  custody: Map<string, InitiatorLineCustody>;
   now: string;
   bills: PurchaseBill[];
   credits: PurchaseCredit[];
