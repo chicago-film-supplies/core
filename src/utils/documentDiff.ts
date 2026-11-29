@@ -585,8 +585,8 @@ export interface DocumentDiffSources {
   /**
    * Credit notes raised on the invoices passed (`query_by_sources`
    * array-contains-any `invoices:<uid>`). REVERSING lines net out of
-   * `invoiced` exactly as `createOrderInvoiceCoverage` nets them, so the diff
-   * and the coverage menu agree; every issued/applied line is annotated in
+   * `invoiced` exactly as the billing fold nets them for
+   * `initiatorBillingAdvisory`, so the diff and the billing menu agree; every issued/applied line is annotated in
    * {@link DocumentDiffMap.credits}. Absent ⇒ nothing nets and nothing is
    * annotated, silent by design like {@link outOfService}.
    */
