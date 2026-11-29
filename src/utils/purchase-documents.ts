@@ -687,17 +687,48 @@ export function purchaseScopeDivider(purchase: Pick<Purchase, "uid" | "number">)
  * it), so the credit shows the bill's tree. A block's pairs are the bill's own
  * where it authored them, else the purchase's.
  *
+ * **A document-only charge may sit under a leg, in a group the CALLER authors**
+ * (`opts.dividers`; one-document-model ruling 65a D8, owner 2026-11-28): a
+ * supplier's replacement charge goes under the destination divider of the leg
+ * its unit went back on, inside a reason group ("Lost", "Damaged"), as the
+ * receivable seed places a customer's (`manager/src/utils/replacementLines.ts`).
+ * Such a line names its full path, `[purchase uid, leg, group uid, uid]`; the
+ * leg is the purchase's own destination and comes along as any held ancestor
+ * does, and the group comes from `opts.dividers`, placed exactly as a divider
+ * only a bill holds is. Each entry is a `group` at `[purchase uid, leg, uid]`
+ * under a destination the purchase holds; the caller names it, reusing the
+ * same-name group under that leg on the document it is editing so a second
+ * charge joins the first. A charge naming no leg stays at `[purchase uid, uid]`.
+ * Only the unpointed block reads `opts.dividers`: a line copied from a bill row
+ * takes its dividers from that bill.
+ *
  * @throws when a line names a bill `opts.bills` does not carry, or a row that
- *   bill does not hold
+ *   bill does not hold; when an `opts.dividers` entry is not a group directly
+ *   under a destination the purchase holds; or when an unpointed line sits under
+ *   a divider neither the purchase nor `opts.dividers` holds
  */
 export function purchaseDocumentScope(
   purchase: Pick<Purchase, "uid" | "number" | "items" | "destinations">,
   lines: readonly PurchaseDocumentItem[],
-  opts: { bills?: readonly Pick<PurchaseBill, "uid" | "number" | "items" | "destinations">[] } = {},
+  opts: {
+    bills?: readonly Pick<PurchaseBill, "uid" | "number" | "items" | "destinations">[];
+    dividers?: readonly PurchaseDocumentRow[];
+  } = {},
 ): { items: PurchaseDocumentRow[]; destinations: PurchaseDocDestination[] } {
   for (const line of lines) {
     if (line.path[0] !== purchase.uid) {
       throw new Error(`purchaseDocumentScope: line ${line.uid} is not under purchase ${purchase.uid}`);
+    }
+  }
+  for (const divider of opts.dividers ?? []) {
+    const leg = divider.path[1];
+    const underHeldLeg = divider.type === "group" && divider.path.length === 3 && divider.path[0] === purchase.uid &&
+      divider.path[2] === divider.uid &&
+      purchase.items.some((r) => r.type === "destination" && r.path.length === 1 && r.path[0] === leg);
+    if (!underHeldLeg) {
+      throw new Error(
+        `purchaseDocumentScope: divider ${divider.uid} at ${divider.path.join("/")} is not a group directly under a destination purchase ${purchase.uid} holds`,
+      );
     }
   }
   const unpointed = lines.filter((line) => creditLineBillingPointer(line) === null);
@@ -709,7 +740,7 @@ export function purchaseDocumentScope(
     for (const pair of more) if (!pairs.some((p) => p.uid === pair.uid)) pairs.push(pair);
   };
   if (unpointed.length > 0 || byBill.size === 0) {
-    const block = purchaseScopeBlock(purchase, unpointed, null);
+    const block = purchaseScopeBlock(purchase, unpointed, null, opts.dividers ?? []);
     rows.push(...block.rows);
     addPairs(block.pairs);
   }
@@ -744,21 +775,27 @@ function billingDivider(bill: Pick<PurchaseBill, "uid" | "number">): PurchaseDoc
 /**
  * One block of {@link purchaseDocumentScope}: the purchase divider, the dividers
  * above `lines`, the lines, and their pairs, at purchase-relative paths. `bill`
- * is the bill the lines all name, or null for lines naming none.
+ * is the bill the lines all name, or null for lines naming none; `dividers` are
+ * the caller-authored groups an unpointed charge may sit in (validated by the
+ * caller).
  */
 function purchaseScopeBlock(
   purchase: Pick<Purchase, "uid" | "number" | "items" | "destinations">,
   lines: readonly PurchaseDocumentItem[],
   bill: Pick<PurchaseBill, "uid" | "items" | "destinations"> | null,
+  dividers: readonly PurchaseDocumentRow[] = [],
 ): { rows: PurchaseDocumentRow[]; pairs: PurchaseDocDestination[] } {
   const byLocal = new Map<string, PurchaseDocumentItem>();
   const own: PurchaseDocumentItem[] = [];
+  // Lines at a path the purchase does not hold that sit BELOW the purchase
+  // divider: a bill row's line, or an unpointed charge under a leg. Both are
+  // placed under their parent, their dividers from the bill or `dividers`.
   const fromBill: PurchaseDocumentItem[] = [];
   for (const line of lines) {
     const local = line.path.slice(1).join("/");
     const onPurchase = purchase.items.some((r) => r.path.join("/") === local);
     if (onPurchase) byLocal.set(local, line);
-    else if (bill !== null) fromBill.push(line);
+    else if (bill !== null || line.path.length > 2) fromBill.push(line);
     else own.push(line);
   }
   // Every ancestor path of a billed line, so the dividers above it come along.
@@ -774,10 +811,9 @@ function purchaseScopeBlock(
   // a divider only the bill holds is copied from the bill (in path order).
   const authored = new Map<string, PurchaseDocumentRow>();
   const authoredPairs: PurchaseDocDestination[] = [];
+  const sourceRows = new Map((bill !== null ? bill.items : dividers).map((r) => [r.path.join("/"), r]));
   for (const line of fromBill) {
-    if (bill === null) continue;
-    const billRows = new Map(bill.items.map((r) => [r.path.join("/"), r]));
-    if (!billRows.has(line.path.join("/"))) {
+    if (bill !== null && !sourceRows.has(line.path.join("/"))) {
       throw new Error(`purchaseDocumentScope: bill ${bill.uid} holds no row at ${line.path.join("/")}`);
     }
     for (let k = 2; k < line.path.length; k++) {
@@ -787,11 +823,16 @@ function purchaseScopeBlock(
         want(local, true);
         continue;
       }
-      const row = billRows.get(full);
+      const row = sourceRows.get(full);
+      if (bill === null && row === undefined) {
+        throw new Error(
+          `purchaseDocumentScope: charge ${line.uid} sits under ${full}, which neither purchase ${purchase.uid} nor opts.dividers holds`,
+        );
+      }
       if (row === undefined || (row.type !== "destination" && row.type !== "group")) continue;
       if (!authored.has(full)) {
         authored.set(full, row);
-        if (row.type === "destination") {
+        if (row.type === "destination" && bill !== null) {
           const pair = bill.destinations.find((d) => d.uid === row.uid);
           if (pair !== undefined) authoredPairs.push(pair);
         }
@@ -849,12 +890,12 @@ function purchaseScopeBlock(
     }
     place(line);
   }
-  const dividers = new Set(rows.filter((r) => r.type === "destination").map((r) => r.uid));
+  const legs = new Set(rows.filter((r) => r.type === "destination").map((r) => r.uid));
   return {
     rows,
     pairs: [
-      ...purchase.destinations.filter((d) => dividers.has(d.uid)).map((d) => ({ uid_source: purchase.uid, ...d })),
-      ...authoredPairs.filter((d) => dividers.has(d.uid)),
+      ...purchase.destinations.filter((d) => legs.has(d.uid)).map((d) => ({ uid_source: purchase.uid, ...d })),
+      ...authoredPairs.filter((d) => legs.has(d.uid)),
     ],
   };
 }

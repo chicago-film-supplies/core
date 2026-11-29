@@ -54981,6 +54981,21 @@ is copied from the bill. The line goes at the end of its parent's direct lines
 it), so the credit shows the bill's tree. A block's pairs are the bill's own
 where it authored them, else the purchase's.
 
+**A document-only charge may sit under a leg, in a group the CALLER authors**
+(`opts.dividers`; one-document-model ruling 65a D8, owner 2026-11-28): a
+supplier's replacement charge goes under the destination divider of the leg
+its unit went back on, inside a reason group ("Lost", "Damaged"), as the
+receivable seed places a customer's (`manager/src/utils/replacementLines.ts`).
+Such a line names its full path, `[purchase uid, leg, group uid, uid]`; the
+leg is the purchase's own destination and comes along as any held ancestor
+does, and the group comes from `opts.dividers`, placed exactly as a divider
+only a bill holds is. Each entry is a `group` at `[purchase uid, leg, uid]`
+under a destination the purchase holds; the caller names it, reusing the
+same-name group under that leg on the document it is editing so a second
+charge joins the first. A charge naming no leg stays at `[purchase uid, uid]`.
+Only the unpointed block reads `opts.dividers`: a line copied from a bill row
+takes its dividers from that bill.
+
 ### `purchaseInitiator(purchase: Pick<Purchase, "uid" | "items" | "destinations">): AccountedInitiator`
 
 **A purchase as the billing account reads it** (`accountBilling("payable", …)`,

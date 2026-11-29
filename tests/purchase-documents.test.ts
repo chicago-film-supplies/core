@@ -797,6 +797,40 @@ Deno.test("purchaseDocumentScope: a credit line copied from a bill row keeps the
   assertThrows(() => purchaseDocumentScope(purchase, [{ ...credited(y), path: [PURCHASE, DIV, lid(5)] }], { bills: [bill] }), Error, "holds no row");
 });
 
+Deno.test("purchaseDocumentScope: a supplier's charge sits under its leg, in a reason group the caller authors (ruling 65a D8)", () => {
+  const a = buyLine();
+  const G = "9a1b2c3d-0000-4000-8000-0000000000c1";
+  const lost = { uid: G, type: "group" as const, name: "Lost", path: [PURCHASE, DIV, G], description: "" };
+  // A document-only replacement charge: no purchase row, its path under the leg's group.
+  const charge = { ...project(lossLine(), 0, 4), path: [PURCHASE, DIV, G, TWIN] } as PurchaseDocumentItem;
+  const purchase = purchaseDoc([a]);
+  const scope = purchaseDocumentScope(purchase, [project(a, 0, 1), charge], { dividers: [lost] });
+  assertEquals(scope.items.map((r) => [r.type, r.path.join("/")]), [
+    ["purchase", PURCHASE],
+    ["destination", `${PURCHASE}/${DIV}`],
+    // A line directly under the destination stays ahead of the group, or it would read as the group's.
+    ["sale", `${PURCHASE}/${DIV}/${a.uid}`],
+    ["group", `${PURCHASE}/${DIV}/${G}`],
+    ["replacement", `${PURCHASE}/${DIV}/${G}/${TWIN}`],
+  ]);
+  assertEquals(scope.items.find((r) => r.uid === G)!.name, "Lost", "the caller names the reason group");
+  assertEquals(scope.destinations.map((d) => [d.uid_source, d.uid]), [[PURCHASE, DIV]], "the leg's pair is the purchase's");
+  // The placed document is a legal bill: levels, parentage, uniqueness, zero-priced-first.
+  const lines = scope.items.filter((r) => r.type !== "purchase" && r.type !== "destination" && r.type !== "group") as PurchaseDocumentItem[];
+  const parsed = PurchaseBillSchema.safeParse(billDoc(1, lines, { items: scope.items }));
+  assertEquals(parsed.success ? [] : parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`), []);
+
+  // A charge naming no leg stays under the purchase divider, as before.
+  const flat = { ...charge, path: [PURCHASE, TWIN] } as PurchaseDocumentItem;
+  assertEquals(purchaseDocumentScope(purchase, [flat]).items.map((r) => r.path.join("/")), [PURCHASE, `${PURCHASE}/${TWIN}`]);
+
+  // Refusals: a charge under a group nobody passed, and a divider that is not a group under a held leg.
+  assertThrows(() => purchaseDocumentScope(purchase, [charge]), Error, "neither purchase");
+  const offLeg = "9a1b2c3d-0000-4000-8000-0000000000d9";
+  assertThrows(() => purchaseDocumentScope(purchase, [charge], { dividers: [{ ...lost, path: [PURCHASE, offLeg, G] }] }), Error, "not a group directly under");
+  assertThrows(() => purchaseDocumentScope(purchase, [charge], { dividers: [{ ...lost, type: "purchase" }] }), Error, "not a group directly under");
+});
+
 Deno.test("purchaseDocumentScope: a credit naming TWO bills of one purchase line keeps both rows, one per billing divider (Q5)", () => {
   const a = buyLine();
   const purchase = purchaseDoc([a]);
