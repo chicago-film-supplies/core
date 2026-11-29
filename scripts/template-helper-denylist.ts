@@ -263,6 +263,9 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "buildBookingId",
     "buildBookingIdFromSignature",
     "parseBookingId",
+    // A write-path validity check (ruling 65a D8): every refine that pairs a row
+    // with a booking calls it. A rendered document is already valid.
+    "rowOffBookingIssue",
   ],
   orders: [
     // core#130 row 3: collapse/indent keys for an editing table — divider uids,

@@ -1296,7 +1296,7 @@ function inboundRulesMarkdown(): string {
 export interface LossRecordView {
   record: Pick<
     OutOfService,
-    "uid" | "number" | "reason" | "quantity" | "breakdown" | "status" | "canceled_at" | "query_by_sources"
+    "uid" | "number" | "reason" | "quantity" | "breakdown" | "status" | "canceled_at" | "query_by_sources" | "path_source_item"
   >;
   /** The record's mark movement — the movement whose id the record carries — or `null` when none exists. */
   mark: Pick<Movement, "type" | "uid_booking" | "quantity" | "custody" | "lines"> | null;
@@ -1311,6 +1311,7 @@ export interface LossRecordView {
 export type LossUndoRefusalCode =
   | "canceled"
   | "other_booking"
+  | "other_row"
   | "reclassified"
   | "split_sibling"
   | "no_mark"
@@ -1321,8 +1322,8 @@ export type LossUndoRefusalCode =
   | "quantity_mismatch";
 
 /**
- * Why `view`'s record may NOT be consumed by an undo of `reason` on booking
- * `uid_booking`, or `null` when it may — the one rule behind the api's
+ * Why `view`'s record may NOT be consumed by an undo of `reason` on row
+ * `path_source_item` of booking `uid_booking`, or `null` when it may — the one rule behind the api's
  * `assertUndoable` and the manager's revert offer, which had drifted on billed
  * units (gap G11 (e)). Each message names the route that owns the record
  * instead, and is the api's 400 sentence verbatim.
@@ -1342,6 +1343,7 @@ export type LossUndoRefusalCode =
 export function lossUndoRefusal(
   view: LossRecordView,
   uid_booking: string,
+  path_source_item: readonly string[],
   reason: CustodyLossKey,
 ): { code: LossUndoRefusalCode; message: string } | null {
   const { record, mark } = view;
@@ -1353,6 +1355,17 @@ export function lossUndoRefusal(
   }
   if (!record.query_by_sources.includes(`bookings:${uid_booking}`)) {
     return refuse("other_booking", `Cannot undo ${label}: it was not raised from this booking.`);
+  }
+  // The ROW, not just the booking (ruling 65a, D8): two rows can share one
+  // booking, and undoing row B's record on row A would cancel B's loss and
+  // drive A's per-row custody negative. The record states its row.
+  if (record.path_source_item === null || record.path_source_item.join("/") !== path_source_item.join("/")) {
+    return refuse(
+      "other_row",
+      record.path_source_item === null
+        ? `Cannot undo ${label}: it names no row, so no row's undo can consume it; adjust the record itself (${at}).`
+        : `Cannot undo ${label}: it was raised from row ${record.path_source_item.join("/")}, not this one.`,
+    );
   }
   // The record's OWNER, not its mark's booking: a complete-order repoint or
   // grain carry moves the record with the custody, so the mark (immutable
@@ -1435,7 +1448,7 @@ export function lossRecordOrigin(view: LossRecordView): "out" | "returned" | nul
 }
 
 /**
- * How many units each loss-mark undo may take back on one booking — core's
+ * How many units each loss-mark undo may take back on one ROW of a booking — core's
  * {@link CustodyOfferContext.undoable}, read off the booking's records through
  * {@link lossUndoRefusal}, so the menu offers exactly what the api accepts.
  * Replaces the manager's `undoableFromRecords`, which restated the rule and
@@ -1443,13 +1456,14 @@ export function lossRecordOrigin(view: LossRecordView): "out" | "returned" | nul
  */
 export function undoableFromRecords(
   uid_booking: string,
+  path_source_item: readonly string[],
   views: readonly LossRecordView[],
 ): Partial<Record<CustodyRuleId, number>> {
   const out: Partial<Record<CustodyRuleId, number>> = {};
   for (const view of views) {
     const reason = view.record.reason;
     if (!(OUT_OF_SERVICE_KEYS as readonly string[]).includes(reason)) continue;
-    if (lossUndoRefusal(view, uid_booking, reason as CustodyLossKey) !== null) continue;
+    if (lossUndoRefusal(view, uid_booking, path_source_item, reason as CustodyLossKey) !== null) continue;
     const origin = lossRecordOrigin(view);
     if (origin === null) continue;
     const rule = undoRuleFor(reason as CustodyLossKey, origin);
@@ -1515,18 +1529,18 @@ export type ReclassificationPlan =
  * `booking` is the owning booking for a `booking`-owned record and `null`
  * otherwise. The record's VERSION is the api's precondition, not this rule.
  *
- * `path_source_item` is the order ROW a booking-owned record was raised from
- * (ruling 65a, D4): the `flag` moves that row's custody, so it names it. The
- * manager's record entry holds it and sends it. Ignored on a standalone record,
- * whose flag names no booking; a booking-owned edit without one is refused.
+ * The `flag` moves the custody of the ROW a booking-owned record was raised
+ * from (ruling 65a), and names it: the record's own stored
+ * `path_source_item` (D8), which a carry or a row move keeps current. Ignored
+ * on a standalone record, whose flag names no booking; a booking-owned record
+ * naming no row is refused.
  */
 export function planReclassification(args: {
-  record: Pick<OutOfService, "number" | "reason" | "status" | "quantity" | "breakdown" | "units">;
+  record: Pick<OutOfService, "number" | "reason" | "status" | "quantity" | "breakdown" | "units" | "path_source_item">;
   owner: ReturnType<typeof recordOwner>["kind"];
   booking: Pick<Booking, "type" | "name" | "breakdown"> | null;
   to: OOSReasonType;
   uncounted: boolean;
-  path_source_item: readonly string[] | null;
 }): ReclassificationPlan {
   const { record, owner, booking, to, uncounted } = args;
   const label = `out-of-service record #${record.number}`;
@@ -1576,9 +1590,9 @@ export function planReclassification(args: {
       );
     }
   }
-  if (owner === "booking" && args.path_source_item === null) {
+  if (owner === "booking" && record.path_source_item === null) {
     return refuse(
-      `Cannot change the reason of ${label}: it was raised from a booking, so the edit names the order row it came from.`,
+      `Cannot change the reason of ${label}: it was raised from a booking and names no row, so the edit cannot say whose custody it moves.`,
     );
   }
   const rule = custodyRule(`reclassify_${from}_to_${to}` as CustodyRuleId);
@@ -1592,7 +1606,7 @@ export function planReclassification(args: {
       quantity: flagged,
       service: serviceFor(rule),
       units: record.units?.flagged ?? [],
-      path_source_item: owner === "booking" && args.path_source_item !== null ? [...args.path_source_item] : null,
+      path_source_item: owner === "booking" && record.path_source_item !== null ? [...record.path_source_item] : null,
     },
     split: !uncounted && flagged < record.quantity,
   };

@@ -36,6 +36,7 @@ const validOOS = {
   supplier: null,
   sources: [{ collection: "orders", uid: "testorder10000000000", label: "Order #1001" }],
   query_by_sources: ["orders:test-order-1"],
+  path_source_item: null,
   stores: [],
   query_by_uid_store: [],
   query_by_uid_location: [],
@@ -174,13 +175,44 @@ Deno.test("CreateOutOfServiceInput names its order row only with a bookings sour
     dates: { start: "2026-03-01T00:00:00.000-06:00" },
     uuid_session: "9c2f4a10-6b3d-4e57-8a91-0d5e7c3b2f48",
   };
-  const row = ["testleg1000000000000", "testprod100000000000"];
+  const row = ["9c2f4a10-6b3d-4e57-8a91-0d5e7c3b2f48", "testprod100000000000"];
   const sources = [{ collection: "bookings" as const, uid: "testordr100000000000:testprod100000000000:9c2f4a10-6b3d-4e57-8a91-0d5e7c3b2f48" }];
   assertEquals(CreateOutOfServiceInput.safeParse({ ...input, sources, path_source_item: row }).success, true, "a booking-sourced record naming its row");
   assertEquals(CreateOutOfServiceInput.safeParse({ ...input, sources }).success, true, "the row is optional");
   const orphan = CreateOutOfServiceInput.safeParse({ ...input, path_source_item: row });
   assertEquals(orphan.success, false, "a row with no booking names nothing");
   assertEquals(orphan.error?.issues.map((i) => i.path.join(".")), ["path_source_item"]);
+  // Off its booking (another leg) is a 400 at the door, as the stored refine would refuse it.
+  const offLeg = CreateOutOfServiceInput.safeParse({ ...input, sources, path_source_item: ["0d5e7c3b-2f48-4e57-8a91-9c2f4a106b3d", "testprod100000000000"] });
+  assertEquals(offLeg.error?.issues.map((i) => i.path.join(".")), ["path_source_item"]);
+});
+
+Deno.test("OutOfServiceSchema: path_source_item is REQUIRED-nullable and on the record's CAUSE booking (ruling 65a D8)", () => {
+  const LEG = "9c2f4a10-6b3d-4e57-8a91-0d5e7c3b2f48";
+  const OTHER_LEG = "0d5e7c3b-2f48-4e57-8a91-9c2f4a106b3d";
+  const booking = `testorder10000000000:testprod100000000000:${LEG}`;
+  const inbound = `testpurch10000000000:testprod100000000000:${LEG}`;
+  const issues = (doc: Record<string, unknown>) => OutOfServiceSchema.safeParse(doc).error?.issues.map((i) => i.path.join(".")) ?? [];
+  const { path_source_item: _row, ...absent } = validOOS;
+  assertEquals(issues(absent), ["path_source_item"], "absent is a writer that forgot");
+  assertEquals(issues({ ...validOOS, path_source_item: null }), [], "null names no row");
+  const outbound = { ...validOOS, query_by_sources: [`bookings:${booking}`, "orders:testorder10000000000"] };
+  assertEquals(issues({ ...outbound, path_source_item: [LEG, "testprod100000000000"] }), []);
+  assertEquals(issues({ ...outbound, path_source_item: [LEG, "kit00000000000000000", "testprod100000000000"] }), [], "a component row: the hash is never checked");
+  assertEquals(issues({ ...outbound, path_source_item: [OTHER_LEG, "testprod100000000000"] }), ["path_source_item"], "another leg");
+  assertEquals(issues({ ...outbound, path_source_item: [LEG, "otherprod00000000000"] }), ["path_source_item"], "another item");
+  assertEquals(issues({ ...validOOS, path_source_item: [LEG, "testprod100000000000"] }), ["path_source_item"], "no booking to be on");
+  // Received damaged: the cause is the inbound booking. A later settle may append another.
+  const received = { ...validOOS, query_by_sources: ["purchases:testpurch10000000000", `bookings-inbound:${inbound}`] };
+  assertEquals(issues({ ...received, path_source_item: [LEG, "testprod100000000000"] }), []);
+  assertEquals(issues({ ...received, path_source_item: [OTHER_LEG, "testprod100000000000"] }), ["path_source_item"]);
+  // A customer's loss settled back to the supplier: the outbound booking is the cause, and wins.
+  const settled = { ...outbound, query_by_sources: [...outbound.query_by_sources, "purchases:testpurch10000000000", `bookings-inbound:testpurch10000000000:testprod100000000000:${OTHER_LEG}`] };
+  assertEquals(issues({ ...settled, path_source_item: [LEG, "testprod100000000000"] }), []);
+  assertEquals(issues({ ...settled, path_source_item: [OTHER_LEG, "testprod100000000000"] }), ["path_source_item"], "the resolution row is not the cause");
+  // Two outbound bookings named: no single cause.
+  const two = { ...outbound, query_by_sources: [`bookings:${booking}`, `bookings:testorder10000000000:testprod100000000000:${OTHER_LEG}`] };
+  assertEquals(issues({ ...two, path_source_item: [LEG, "testprod100000000000"] }), ["path_source_item"]);
 });
 
 Deno.test("CreateOutOfServiceInput: allocations must sum to the quantity", () => {

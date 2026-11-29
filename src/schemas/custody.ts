@@ -46,6 +46,7 @@
 import { z } from "zod";
 import { BookingId, FirestoreId, ItemUid, OutOfServiceId } from "./_uid.ts";
 import { UnitSet } from "./unit.ts";
+import { rowOffBookingIssue } from "../utils/booking-id.ts";
 import {
   BOOKING_BREAKDOWN_KEYS,
   type BookingBreakdownKeyType,
@@ -1186,15 +1187,8 @@ export const BookingActionsInput: z.ZodType<BookingActionsInputType> = z.object(
   // row uid the id's item — the movement refine's check, made at the door so a
   // stray row is a 400 naming the action rather than a movement the write
   // refuses. The api's fulfillment read is the stronger check (kit ancestry).
-  const [, item, leg] = input.uid.split(":");
   input.actions.forEach((a, i) => {
-    if (a.path_source_item[0] !== leg || a.path_source_item[a.path_source_item.length - 1] !== item) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["actions", i, "path_source_item"],
-        message: `row ${a.path_source_item.join("/")} is not on booking ${input.uid}: ` +
-          "its leg must be the booking's leg and its row uid the booking's item",
-      });
-    }
+    const issue = rowOffBookingIssue(a.path_source_item, input.uid);
+    if (issue !== null) ctx.addIssue({ code: "custom", path: ["actions", i, "path_source_item"], message: issue });
   });
 });

@@ -50,6 +50,7 @@ function record(uid: string, product: string, line: string, quantity: number, ex
     status: "active",
     quantity,
     query_by_sources: [`bookings:${ORDER}:${line}:${PAIR}`, `orders:${ORDER}`],
+    path_source_item: [PAIR, line],
     units: null,
     dates: { start: "2026-03-02T10:00:00.000-06:00" },
     ...extra,
@@ -81,6 +82,27 @@ Deno.test("seed: 7 vests + 1 cone, at the quoted value and else the twin's price
     // The cone line quoted 0, which says nothing — fall back to the twin.
     ["Replacement: Traffic Cone", 1, 4500, PAIR, "cone-r"],
   ]);
+});
+
+Deno.test("seed: two rows of ONE booking quoting different values — the record's row decides (ruling 65a D8)", () => {
+  // The same vest twice on one leg in two groups: one booking, two rows, two quotes.
+  const G1 = "00000000-0000-4000-8000-0000000de511";
+  const G2 = "00000000-0000-4000-8000-0000000de512";
+  const shared = {
+    uid: ORDER,
+    items: [
+      { uid: PAIR, type: "destination", path: [PAIR] },
+      { uid: G1, type: "group", path: [PAIR, G1] },
+      { uid: VEST_LINE, type: "rental", path: [PAIR, G1, VEST_LINE], price: { replacement_cents: 2500 } },
+      { uid: G2, type: "group", path: [PAIR, G2] },
+      { uid: VEST_LINE, type: "rental", path: [PAIR, G2, VEST_LINE], price: { replacement_cents: 4000 } },
+    ],
+  };
+  const onSecond = record("oosVest", "vest", VEST_LINE, 1, { path_source_item: [PAIR, G2, VEST_LINE] });
+  assertEquals(seedReplacementLines(shared, [onSecond], [], products, noUnits).map((s) => [s.base_cents, s.uid_pair]), [[4000, PAIR]]);
+  // Naming no row: the leg still comes off the booking, and no row's quote is chosen for it.
+  const rowless = record("oosVest", "vest", VEST_LINE, 1, { path_source_item: null });
+  assertEquals(seedReplacementLines(shared, [rowless], [], products, noUnits).map((s) => [s.base_cents, s.uid_pair]), [[3000, PAIR]]);
 });
 
 Deno.test("seed: billed units are subtracted, and a void invoice bills nothing", () => {

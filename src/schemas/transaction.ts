@@ -54,6 +54,7 @@ import { BookingId, FirestoreId, ItemUid, MovementId, OutOfServiceId, UnitId, Xe
 import { SerialNumber, UnitNumber, UnitSet } from "./unit.ts";
 import { chicagoInstant } from "./_datetime.ts";
 import { getNodeMeta } from "./zod-walk.ts";
+import { rowOffBookingIssue } from "../utils/booking-id.ts";
 import {
   ActorRef,
   type ActorRefType,
@@ -2652,19 +2653,15 @@ export const MovementSchema: z.ZodType<Movement> = MovementObject.superRefine(ch
     });
   }
   if (path !== undefined && contract.source_item !== "forbidden") {
-    if (bookingSegments === null) {
+    if (doc.uid_booking === null) {
       ctx.addIssue({
         code: "custom",
         path: ["path_source_item"],
         message: "path_source_item names a row of the booking's source, and this movement names no booking",
       });
-    } else if (path[0] !== bookingSegments[2] || path[path.length - 1] !== bookingSegments[1]) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["path_source_item"],
-        message: `row ${path.join("/")} is not on booking ${doc.uid_booking}: ` +
-          `its leg must be the booking's leg and its row uid the booking's product`,
-      });
+    } else {
+      const issue = rowOffBookingIssue(path, doc.uid_booking);
+      if (issue !== null) ctx.addIssue({ code: "custom", path: ["path_source_item"], message: issue });
     }
   }
 }).meta({

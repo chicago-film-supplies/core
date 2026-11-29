@@ -164,6 +164,26 @@ export function parseBookingId(id: string): ParsedBookingId | null {
   return { orderUid, itemUid, destUid, signatureHash: parts.length === 4 ? signatureHash : null };
 }
 
+/**
+ * Why `path` is NOT a row of booking `bookingId`, or `null` when it may be — the
+ * one check behind every refine that pairs a row with a booking (one-document-model
+ * ruling 65a, D8): `MovementSchema`, `BookingActionsInput` and the out-of-service
+ * record. A row is on a booking when its leg (`path[0]`) is the id's leg and its
+ * own uid (`path.at(-1)`) is the id's item. Either ladder: an inbound id has the
+ * same shape (`inboundBookingIdFor`).
+ *
+ * ⚠️ **Never the ancestry hash.** Outbound movements on a deleted booking were
+ * stamped to a component row of a top-level booking (outbound-source-item spec
+ * D6), so checking the signature would refuse rows the backfill wrote. The api's
+ * fulfillment read is the stronger check where one exists.
+ */
+export function rowOffBookingIssue(path: readonly string[], bookingId: string): string | null {
+  const parsed = parseBookingId(bookingId);
+  if (parsed === null) return `booking id ${bookingId} does not parse, so no row can be on it`;
+  if (path[0] === parsed.destUid && path[path.length - 1] === parsed.itemUid) return null;
+  return `row ${path.join("/")} is not on booking ${bookingId}: its leg must be the booking's leg and its row uid the booking's item`;
+}
+
 // ── Synchronous SHA-256 ──────────────────────────────────────────
 //
 // This module sits under `@cfs/core/utils`, which the manager imports into a

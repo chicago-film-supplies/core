@@ -873,6 +873,15 @@ const ROW_MOVE_PAIR: EnforcementRef = {
   gates: true,
 };
 
+/** A record naming a moved row follows it, asserted at the order writer (ruling 65a D8). */
+const RECORD_FOLLOWS_ROW_MOVE: EnforcementRef = {
+  kind: "assertion",
+  ref: "api-cloudrun/src/services/orders.ts::updateOrder",
+  clause:
+    "in the commit that posts a row-move pair, every out-of-service record whose `path_source_item` is the moved row's OLD path (and whose cause booking is the row's booking) is re-pointed to the NEW path from the same old → new map; a record naming an unmoved row, or no row, is not written",
+  gates: true,
+};
+
 const rowMoveRules: CollectionRule[] = [
   {
     id: "update-order:order-to-row-moves",
@@ -886,6 +895,19 @@ const rowMoveRules: CollectionRule[] = [
     fields: [
       { source: ["items", "path"], target: ["path_source_item"], transform: "the old path on row_move_out, the new path on row_move_in" },
       { source: [], target: ["quantity"], transform: "n, the units the row holds at key k (custodyNetBySourceItem)" },
+    ],
+  },
+  {
+    id: "update-order:row-moves-to-out-of-service",
+    source: "fulfillments",
+    target: "out-of-service",
+    mode: "co-write",
+    invariant:
+      "An out-of-service record names the row it was raised from (`path_source_item`, ruling 65a D8), a POINTER that follows its row. When an order row moves within its booking grain, every record naming the OLD path is re-pointed to the NEW one in the same commit, from the writer's old → new path map (`pairItemsAcrossRebuild`) — the map the row-move pair is posted from. A move that changes the grain is a removal plus an add: the custody stays on the kept row, and so does the record, until a carry moves both (`custody-transfer:bookings-to-out-of-service`).",
+    enforced_by: [RECORD_FOLLOWS_ROW_MOVE],
+    trigger: "a fulfillment row a record names changes path within its booking grain",
+    fields: [
+      { source: ["items", "path"], target: ["path_source_item"], transform: "the row's new path, where the record named its old one" },
     ],
   },
 ];
@@ -910,6 +932,15 @@ const REOPEN_DERIVED: EnforcementRef = {
   gates: true,
 };
 
+/** A carried record follows its custody, asserted at the carry writer (ruling 65a D8, api-cloudrun#1313). */
+const RECORD_FOLLOWS_CARRY: EnforcementRef = {
+  kind: "assertion",
+  ref: "api-cloudrun/src/lib/custodyTransferWrite.ts::carriedRecord",
+  clause:
+    "a record whose units a complete-order grain carry or repoint moves from booking X to Y is rewritten in the same write: `bookings:X` → `bookings:Y` in `sources[]` and `query_by_sources`, and `path_source_item` → the TARGET row of the per-(row, bucket) half that moved its units; the mark stays as provenance",
+  gates: true,
+};
+
 const custodyTransferRules: CollectionRule[] = [
   {
     id: "custody-transfer:bookings-to-transactions",
@@ -923,6 +954,20 @@ const custodyTransferRules: CollectionRule[] = [
       { source: ["uid_product"], target: ["uid_product"] },
       { source: ["uid"], target: ["uid_booking"] },
       { source: ["breakdown"], target: ["quantity"], transform: "the bucket's change on that row of that booking" },
+    ],
+  },
+  {
+    id: "custody-transfer:bookings-to-out-of-service",
+    source: "bookings",
+    target: "out-of-service",
+    mode: "co-write",
+    invariant:
+      "A record follows the custody it describes (api-cloudrun#1313; ruling 65a D8). When a complete-order grain carry or repoint moves a record's units from booking X to Y, the same write rewrites the record: `bookings:X` → `bookings:Y` in `sources[]` and `query_by_sources`, and `path_source_item` to the target row of the per-(row, bucket) movement that took its units (`custody-transfer:bookings-to-transactions`). The record's mark movement is provenance and is never rewritten, so a record's OWNER is the booking its sources name (`recordOwner`) and its row is the one it states. A substitution moves prepped units only and never carries a record.",
+    enforced_by: [RECORD_FOLLOWS_CARRY],
+    fields: [
+      { source: ["uid"], target: ["sources", "uid"], transform: "`bookings:` entry X → Y" },
+      { source: ["uid"], target: ["query_by_sources"], transform: "`bookings:X` → `bookings:Y`" },
+      { source: [], target: ["path_source_item"], transform: "the target row of the half that moved the record's units" },
     ],
   },
   {
@@ -951,7 +996,9 @@ const updateOrderTransaction: TransactionDefinition = {
     "update-order:grain-carry-to-bookings",
     "update-order:grain-carry-to-transactions",
     "custody-transfer:bookings-to-transactions",
+    "custody-transfer:bookings-to-out-of-service",
     "update-order:order-to-row-moves",
+    "update-order:row-moves-to-out-of-service",
     "update-order:bookings-to-order",
     "update-order:ledger-to-bookings",
     ...STOCK_STEPS,

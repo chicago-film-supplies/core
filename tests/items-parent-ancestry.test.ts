@@ -301,7 +301,7 @@ Deno.test("adoptOrderDividerStructure: paired and unpaired lines go back under t
 
 // ── seedReplacementLines (bookingSourceOf) ───────────────────────
 
-Deno.test("seedReplacementLines: quotes the replacement value of the copy the booking names", () => {
+Deno.test("seedReplacementLines: quotes the replacement value of the row the record names", () => {
   const PAIR = D;
   const order = {
     uid: ORDER,
@@ -324,6 +324,8 @@ Deno.test("seedReplacementLines: quotes the replacement value of the copy the bo
     status: "active",
     quantity: 1,
     query_by_sources: [`bookings:${ORDER}:${CORD}:${PAIR}:${hash}`, `orders:${ORDER}`],
+    // The record names its ROW (ruling 65a D8): the copy inside the mirror.
+    path_source_item: [PAIR, G, MIRROR, CORD],
     units: null,
     dates: { start: null },
   }], [], products, new Map());

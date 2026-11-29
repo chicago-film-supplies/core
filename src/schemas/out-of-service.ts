@@ -93,6 +93,7 @@ import {
 import { type BookingDestinationRef, BookingDestinationRefSchema } from "./booking.ts";
 import { allocationUnitsIssue, MovementAllocationInput, type MovementAllocationInputType } from "./transaction.ts";
 import { UnitSet } from "./unit.ts";
+import { rowOffBookingIssue } from "../utils/booking-id.ts";
 
 // ── Status ───────────────────────────────────────────────────────
 
@@ -409,6 +410,37 @@ export interface OutOfService {
   supplier: UidNameRefType | null;
   sources: DocSourceType[];
   query_by_sources: string[];
+  /**
+   * The ROW the record was raised from (one-document-model ruling 65a, D8;
+   * core#155): a row of its CAUSE booking's source document, in that source's
+   * path space — the order's (shared with the fulfillment) for a `bookings:`
+   * source, the purchase's (shared with the receipt) for a `bookings-inbound:`
+   * one. `null` names no row: a record sourced to no booking, or one whose
+   * writer was never told which row (a standalone record POSTed without one).
+   *
+   * Two rows of one product, leg and kit ancestry share one booking, so
+   * `sources[]` cannot say whose units these are; without this every reader
+   * guessed (first row, newest record, owner row) and the guesses disagreed.
+   *
+   * ⚠️ **The CAUSE, never the resolution.** When a `bookings:` source is named
+   * the row is on it; otherwise on a `bookings-inbound:` source. A settle's
+   * `purchases:` / `bookings-inbound:` sources name where the units went BACK
+   * (ruling 54), and the settle movement carries that row; this does not move.
+   *
+   * ⚠️ **Three meanings, one name, one path space.** A movement's
+   * `path_source_item` is a FACT (the row it acted for, never edited); a billing
+   * row's is the MOVE pointer (ruling 86); a record's is this cause row, a
+   * POINTER that follows its row: the carry / repoint that moves the record to
+   * a successor booking rewrites it with `sources[]`, and a row moved inside
+   * its grain (D7) re-points it. Its writers are named in the propagation
+   * catalog (`custody-transfer:bookings-to-out-of-service`,
+   * `update-order:row-moves-to-out-of-service`,
+   * `update-purchase:row-moves-to-out-of-service`).
+   *
+   * 🔴 **REQUIRED-nullable, never optional**, as {@link units}: every writer
+   * states it, so an absent key is a writer that forgot, not a record with no row.
+   */
+  path_source_item: string[] | null;
   crms_id?: number | null;
   crms_stock_level_id?: number | null;
   stores: OOSStore[];
@@ -457,6 +489,28 @@ const OOSDatesSchema: z.ZodType<OOSDates> = z.strictObject({
   end_fs: FirestoreTimestamp.nullable(),
 });
 
+/**
+ * Why a record's {@link OutOfService.path_source_item} is not a row of its cause
+ * booking, or `null` when it is (or names none). The cause is the ONE `bookings:`
+ * source when the record has one; otherwise the row must be on one of its
+ * `bookings-inbound:` sources (a unit received damaged, a take-back: born on an
+ * inbound booking, and a later settle may append another).
+ */
+function recordRowIssue(path: readonly string[] | null, queryBySources: readonly string[]): string | null {
+  if (path === null) return null;
+  const outbound = queryBySources.filter((s) => s.startsWith("bookings:")).map((s) => s.slice("bookings:".length));
+  if (outbound.length > 1) {
+    return "a record naming a row names ONE outbound booking in sources[], so the row is on it";
+  }
+  if (outbound.length === 1) return rowOffBookingIssue(path, outbound[0]);
+  const inbound = queryBySources.filter((s) => s.startsWith("bookings-inbound:")).map((s) => s.slice("bookings-inbound:".length));
+  if (inbound.length === 0) {
+    return "path_source_item names a row of the record's cause booking, and sources[] names no booking";
+  }
+  if (inbound.some((id) => rowOffBookingIssue(path, id) === null)) return null;
+  return `row ${path.join("/")} is on none of the record's inbound bookings (${inbound.join(", ")})`;
+}
+
 /** Zod schema for OutOfService. */
 export const OutOfServiceSchema: z.ZodType<OutOfService> = z.strictObject({
   uid: OutOfServiceId,
@@ -486,6 +540,8 @@ export const OutOfServiceSchema: z.ZodType<OutOfService> = z.strictObject({
   // writes a literal `sources: [...]`).
   sources: z.array(DocSource).meta({ label: "Source" }),
   query_by_sources: z.array(z.string()),
+  // Required-nullable — see the interface field's own note. `null` names no row.
+  path_source_item: z.array(ItemUid).min(1).nullable(),
   crms_id: z.int().nullable().optional(),
   crms_stock_level_id: z.int().nullable().optional(),
   stores: z.array(OOSStoreSchema).meta({ label: "Store" }),
@@ -520,6 +576,8 @@ export const OutOfServiceSchema: z.ZodType<OutOfService> = z.strictObject({
       message: "uid_product must mirror product.uid",
     });
   }
+  const rowIssue = recordRowIssue(doc.path_source_item, doc.query_by_sources);
+  if (rowIssue !== null) ctx.addIssue({ code: "custom", path: ["path_source_item"], message: rowIssue });
 }).meta({
   title: "Out of Service Record",
   collection: "out-of-service",
@@ -600,17 +658,18 @@ export interface CreateOutOfServiceInputType {
    */
   units?: number[];
   /**
-   * INPUT-ONLY, never stored: the ORDER ROW a booking-sourced record is raised
-   * from (one-document-model ruling 65a). Two rows of one product, leg and kit
-   * ancestry share one booking, so the booking named in `sources` cannot say
-   * whose units these are; the api stamps it on the raising `flag` as
-   * `path_source_item`, and a later reason edit reads the row off that flag
-   * (`planReclassification`). Only with a `bookings` source.
+   * The ORDER ROW a booking-sourced record is raised from (one-document-model
+   * ruling 65a, D8; core#155): two rows of one product, leg and kit ancestry
+   * share one booking, so the booking named in `sources` cannot say whose units
+   * these are. The api STORES it on the record as
+   * {@link OutOfService.path_source_item}, never on the raising movement: a
+   * POSTed record is standalone and its `flag` / `send_away` names no booking,
+   * so `MovementSchema` refuses a row there. Absent, the record names none
+   * (`null`). Only with a `bookings` source, and on that booking (the stored
+   * refine checks the leg and the item).
    *
-   * ⚠️ **Release order:** this input is a `z.object`, so an api that does not
-   * know the key strips it, and the manager may send it first. An api that does
-   * not receive it (an older manager) takes the booking's only row on its
-   * fulfillment, or its owner row (`chooseBookingOwner`) when two rows share it.
+   * A record raised from a lost one ("From Lost") names the LOST record's row:
+   * it continues that record's story.
    */
   path_source_item?: string[];
 }
@@ -640,8 +699,15 @@ export const CreateOutOfServiceInput: z.ZodType<CreateOutOfServiceInputType> = z
   }
   const issue = allocationUnitsIssue(t.units, t.allocations);
   if (issue !== null) ctx.addIssue({ code: "custom", path: ["allocations"], message: issue });
-  if (t.path_source_item !== undefined && !(t.sources ?? []).some((src) => src.collection === "bookings")) {
-    ctx.addIssue({ code: "custom", path: ["path_source_item"], message: "path_source_item names the order row a booking-sourced record is raised from, so it is sent with a bookings source" });
+  if (t.path_source_item !== undefined) {
+    const bookings = (t.sources ?? []).filter((src) => src.collection === "bookings");
+    if (bookings.length === 0) {
+      ctx.addIssue({ code: "custom", path: ["path_source_item"], message: "path_source_item names the order row a booking-sourced record is raised from, so it is sent with a bookings source" });
+    } else {
+      // The stored record's refine, made at the door so a stray row is a 400.
+      const issue = recordRowIssue(t.path_source_item, bookings.map((src) => `bookings:${src.uid}`));
+      if (issue !== null) ctx.addIssue({ code: "custom", path: ["path_source_item"], message: issue });
+    }
   }
 }) as z.ZodType<CreateOutOfServiceInputType>;
 
@@ -690,6 +756,10 @@ export interface UpdateOutOfServiceInputType {
    * the operator names it; the writer no longer picks "the first row with
    * room". It names the inbound booking the settle moves (`stocked → lost` or
    * `stocked → damaged`).
+   *
+   * ⚠️ The RESOLUTION row, carried by the settle movement — not the record's
+   * stored {@link OutOfService.path_source_item}, which names its CAUSE row and
+   * does not change on a settle.
    */
   path_source_item?: string[];
   /** Client-minted per operator action; names the movements this save writes. */

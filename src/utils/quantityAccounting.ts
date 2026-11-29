@@ -1426,7 +1426,7 @@ export interface InitiatorAccount {
 }
 
 /** What the account reads of an `out-of-service` record. */
-export type DocumentDiffOutOfService = Pick<OutOfService, "uid" | "reason" | "status" | "quantity" | "query_by_sources"> & {
+export type DocumentDiffOutOfService = Pick<OutOfService, "uid" | "reason" | "status" | "quantity" | "query_by_sources" | "path_source_item"> & {
   breakdown: Pick<OutOfService["breakdown"], "returned_to_service">;
 };
 
@@ -1459,7 +1459,11 @@ export function custodyRows(doc: Fulfillment | PurchaseReceipt): Map<string, Cus
 /**
  * **An order's lost/damaged records as the account's input** (decision 9): each
  * billable record's units and what non-void invoices bill it, placed at the row
- * that owns its booking (the order first, then the fulfillment), or `null`.
+ * the record names (`path_source_item`, ruling 65a D8) when that row is on this
+ * order's booking and exists on the order or the fulfillment (a kept row is on
+ * the fulfillment only), else `null` (unplaced). Never a guess: two rows can
+ * share one booking, so "the first row of the booking" placed a record on a
+ * row it was not raised from.
  */
 export function orderOutOfServiceInputs(
   order: Order,
@@ -1472,12 +1476,10 @@ export function orderOutOfServiceInputs(
     (BILLABLE_OOS_REASONS as readonly string[]).includes(r.reason) && r.query_by_sources.includes(orderKey)
   );
   if (billable.length === 0) return [];
-  const rowByBooking = new Map<string, string>();
+  const rows = new Set<string>();
   for (const doc of [order, fulfillment]) {
     if (doc === undefined) continue;
-    for (const { path, bookingId } of bookingIdsByPath(doc as Order)) {
-      if (!rowByBooking.has(bookingId)) rowByBooking.set(bookingId, path.join("/"));
-    }
+    for (const { path } of bookingIdsByPath(doc as Order)) rows.add(path.join("/"));
   }
   const invoicedByRecord = billedOutOfService(
     invoices.filter((i) => i.status !== "void") as ReplacementBillingInvoice[],
@@ -1485,15 +1487,15 @@ export function orderOutOfServiceInputs(
   return billable.map((record) => {
     // ⚠️ Deliberately NOT every terminal bucket (api-cloudrun#1360, D6).
     const fulfilled = record.status === "canceled" ? 0 : record.quantity - record.breakdown.returned_to_service;
-    const bookingId = record.query_by_sources
-      .filter((s) => s.startsWith("bookings:"))
-      .map((s) => s.slice("bookings:".length))
-      .find((id) => parseBookingId(id)?.orderUid === order.uid);
+    const onThisOrder = record.query_by_sources.some((s) =>
+      s.startsWith("bookings:") && parseBookingId(s.slice("bookings:".length))?.orderUid === order.uid
+    );
+    const rel = record.path_source_item?.join("/") ?? null;
     return {
       uid: record.uid,
       fulfilled,
       invoiced: invoicedByRecord.get(record.uid) ?? 0,
-      rel: bookingId === undefined ? null : rowByBooking.get(bookingId) ?? null,
+      rel: onThisOrder && rel !== null && rows.has(rel) ? rel : null,
     };
   });
 }
@@ -1511,9 +1513,14 @@ export function orderOutOfServiceInputs(
  *   expects 0. The cause is read off the record's id ({@link isReceivedDamagedRecord},
  *   ruling 99).
  * - **`invoiced`**: what the non-void bills' lines naming it bill (`out_of_service`, W4R).
- * - **`rel`**: the purchase (then receipt) row owning its inbound booking
- *   (`bookings-inbound:<uid>`, ruling 98), kept only when that id parses to THIS
- *   purchase; else `null` (unplaced).
+ * - **`rel`**: the record's CAUSE row (`path_source_item`, ruling 65a D8) when
+ *   the cause is one of THIS purchase's inbound bookings (a unit received
+ *   damaged, a take-back) and the row exists on the purchase or the receipt.
+ *   A record caused elsewhere (a customer's loss of a subrented unit, settled
+ *   back here) is placed at the purchase row owning the inbound booking its
+ *   settle named (`bookings-inbound:<uid>`, ruling 98) only when exactly ONE row
+ *   owns it: the settle's own row is on its movement, not the record, so two
+ *   rows sharing that booking leave it unplaced (`null`) rather than guessed.
  *
  * A record may also name an order (a customer's loss of a subrented unit); it
  * then surfaces on both initiators, each against its own billing documents.
@@ -1529,12 +1536,19 @@ export function purchaseOutOfServiceInputs(
     (PAYABLE_OOS_REASONS as readonly string[]).includes(r.reason) && r.query_by_sources.includes(purchaseKey)
   );
   if (settled.length === 0) return [];
-  const rowByBooking = new Map<string, string>();
+  // Every row of this purchase (then receipt) by path, and the rows owning each
+  // inbound booking — a SET, so a booking two rows share is visibly ambiguous.
+  const inboundOfRow = new Map<string, string>();
+  const rowsByBooking = new Map<string, Set<string>>();
   for (const items of [purchase.items, receipt?.items ?? []]) {
     for (const row of items as readonly { uid: string; type: string; path: readonly string[] }[]) {
       if (isDividerItemType(row.type)) continue;
+      const rel = row.path.join("/");
       const bookingId = inboundBookingIdFor(purchase.uid, row);
-      if (!rowByBooking.has(bookingId)) rowByBooking.set(bookingId, row.path.join("/"));
+      inboundOfRow.set(rel, bookingId);
+      const owners = rowsByBooking.get(bookingId) ?? new Set<string>();
+      owners.add(rel);
+      rowsByBooking.set(bookingId, owners);
     }
   }
   const billedByRecord = billedOutOfService(bills as unknown as ReplacementBillingInvoice[]);
@@ -1542,15 +1556,25 @@ export function purchaseOutOfServiceInputs(
     const fulfilled = record.status === "canceled" || isReceivedDamagedRecord(record)
       ? 0
       : record.quantity - record.breakdown.returned_to_service;
-    const bookingId = record.query_by_sources
+    const inbound = record.query_by_sources
       .filter((s) => s.startsWith("bookings-inbound:"))
       .map((s) => s.slice("bookings-inbound:".length))
-      .find((id) => parseBookingId(id)?.orderUid === purchase.uid);
+      .filter((id) => parseBookingId(id)?.orderUid === purchase.uid);
+    const causedHere = !record.query_by_sources.some((s) => s.startsWith("bookings:"));
+    const named = record.path_source_item?.join("/") ?? null;
+    let rel: string | null = null;
+    if (causedHere && named !== null) {
+      const bookingOfRow = inboundOfRow.get(named);
+      if (bookingOfRow !== undefined && inbound.includes(bookingOfRow)) rel = named;
+    } else if (!causedHere) {
+      const owners = inbound.length === 1 ? rowsByBooking.get(inbound[0]) : undefined;
+      if (owners !== undefined && owners.size === 1) rel = [...owners][0];
+    }
     return {
       uid: record.uid,
       fulfilled,
       invoiced: billedByRecord.get(record.uid) ?? 0,
-      rel: bookingId === undefined ? null : rowByBooking.get(bookingId) ?? null,
+      rel,
     };
   });
 }

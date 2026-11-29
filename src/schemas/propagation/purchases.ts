@@ -424,6 +424,15 @@ const ROW_MOVE_PAIR: EnforcementRef = {
   gates: true,
 };
 
+/** A record naming a moved purchase row follows it, asserted at the purchase writer (ruling 65a D8, ruling 80). */
+const RECORD_FOLLOWS_PURCHASE_ROW_MOVE: EnforcementRef = {
+  kind: "assertion",
+  ref: "api-cloudrun/src/services/purchases.ts::updatePurchase",
+  clause:
+    "in the commit that posts a receipt row-move pair, every out-of-service record whose `path_source_item` is the moved purchase row's OLD path (and whose cause is that row's inbound booking) is re-pointed to the NEW path from the same old → new map",
+  gates: true,
+};
+
 const updatePurchaseBillRules: CollectionRule[] = [
   {
     id: "update-purchase:purchase-to-row-moves",
@@ -437,6 +446,20 @@ const updatePurchaseBillRules: CollectionRule[] = [
     trigger: "a received, returned or billed purchase row's path changes within its pair",
     fields: [
       { source: ["items", "path"], target: ["path_source_item"], transform: "the old path on receipt_row_move_out, the new path on receipt_row_move_in" },
+    ],
+  },
+  {
+    id: "update-purchase:row-moves-to-out-of-service",
+    source: "purchases",
+    target: "out-of-service",
+    mode: "co-write",
+    invariant:
+      "The payable twin of `update-order:row-moves-to-out-of-service` (ruling 80: the sides stay aligned). A record caused on an inbound booking (a unit received damaged, a take-back) names its purchase row (`path_source_item`, ruling 65a D8); when that row moves within its pair, the record is re-pointed to the new path in the same commit, from the map the receipt row-move pair is posted from. A move that changes the grain is refused while the row holds a receipt, so a record's row never has to follow one.",
+    enforced_by: [RECORD_FOLLOWS_PURCHASE_ROW_MOVE],
+    transaction: "update-purchase",
+    trigger: "a purchase row a record names changes path within its pair",
+    fields: [
+      { source: ["items", "path"], target: ["path_source_item"], transform: "the row's new path, where the record named its old one" },
     ],
   },
   {
@@ -736,6 +759,7 @@ const updatePurchaseTransaction: TransactionDefinition = {
     "cowrite-thread:thread-to-cards",
     "update-purchase:purchase-to-bills",
     "update-purchase:purchase-to-row-moves",
+    "update-purchase:row-moves-to-out-of-service",
   ],
 };
 

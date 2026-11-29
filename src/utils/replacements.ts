@@ -46,7 +46,7 @@
  *
  * @module
  */
-import { componentSignatureHash, parseBookingId } from "./booking-id.ts";
+import { parseBookingId } from "./booking-id.ts";
 import { formatUnitRanges, serialAt } from "./units.ts";
 import { type CatalogRateLike, catalogRateSnapshot } from "./price-formulas.ts";
 import {
@@ -123,6 +123,8 @@ export interface ReplacementSourceRecord {
   status: string;
   quantity: number;
   query_by_sources: readonly string[];
+  /** The order row the record was raised from (ruling 65a D8), or `null` when it names none. */
+  path_source_item: readonly string[] | null;
   /** The units the record names, or `null` when it names none (a bulk product, a historic loss). */
   units: OOSUnitsType | null;
   /** `start` is when the units went out of service — the instant whose serials a line names. */
@@ -285,34 +287,31 @@ export function overbilledOutOfService(
 
 /**
  * The leg a record's unit went out on, and the replacement value the order
- * quoted for its line — both read off the record's FIRST booking source for
- * this order. `uid_pair` is `null` for a record attached to the order with no
- * booking; `quoted` is `null` when the line quoted no replacement value.
+ * quoted for its line — both read off the ROW the record names
+ * (`path_source_item`, ruling 65a D8) when its booking source is on this order.
+ * Two rows of one booking may quote different replacement values, and only the
+ * record's row says which one the customer was told for these units.
+ *
+ * A record on this order's booking that names no row still has its LEG (the
+ * booking id carries it) and quotes nothing: the twin's rate stands, rather
+ * than one of the booking's rows chosen for it. `uid_pair` is `null` for a
+ * record attached to the order with no booking.
  */
 function bookingSourceOf(
   order: ReplacementSourceOrder,
-  record: Pick<ReplacementSourceRecord, "query_by_sources">,
+  record: Pick<ReplacementSourceRecord, "query_by_sources" | "path_source_item">,
 ): { uid_pair: string | null; quoted: number | null } {
-  let uid_pair: string | null = null;
-  let quoted: number | null = null;
-  for (const source of record.query_by_sources) {
-    if (!source.startsWith("bookings:")) continue;
-    const parsed = parseBookingId(source.slice("bookings:".length));
-    if (!parsed || parsed.orderUid !== order.uid) continue;
-    uid_pair = parsed.destUid;
-    // The signature too, not just (uid, leg): one product standalone and inside
-    // a kit on one leg are two bookings and two lines, and only the signature
-    // tells them apart — matching on uid quoted the first copy's replacement
-    // value for the other's record (core#129).
-    const line = order.items.find((i) =>
-      i.uid === parsed.itemUid && i.path[0] === parsed.destUid &&
-      componentSignatureHash(i.path) === parsed.signatureHash
-    );
-    const cents = line?.price?.replacement_cents;
-    if (typeof cents === "number" && cents > 0) quoted = cents;
-    break;
-  }
-  return { uid_pair, quoted };
+  const parsed = record.query_by_sources
+    .filter((source) => source.startsWith("bookings:"))
+    .map((source) => parseBookingId(source.slice("bookings:".length)))
+    .find((p) => p !== null && p.orderUid === order.uid);
+  if (parsed === undefined || parsed === null) return { uid_pair: null, quoted: null };
+  const row = record.path_source_item;
+  if (row === null) return { uid_pair: parsed.destUid, quoted: null };
+  const rel = row.join("/");
+  const line = order.items.find((i) => i.path.join("/") === rel);
+  const cents = line?.price?.replacement_cents;
+  return { uid_pair: row[0], quoted: typeof cents === "number" && cents > 0 ? cents : null };
 }
 
 /** Title-cased reason: "Lost" / "Damaged". */

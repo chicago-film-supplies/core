@@ -2199,6 +2199,8 @@ function payableRecord(mark: "mark_lost" | "receive_flag", quantity: number, ext
     quantity,
     breakdown: { returned_to_service: 0 },
     query_by_sources: [`purchases:${PURCHASE}`, `bookings-inbound:${BUY_BOOKING}`],
+    // Its CAUSE row (ruling 65a D8): the Buy row the inbound booking belongs to.
+    path_source_item: [DIV, lid(2)],
     ...extra,
   } as unknown as DocumentDiffOutOfService;
 }
@@ -2260,6 +2262,19 @@ Deno.test("F12: a record with no `bookings-inbound:` of THIS purchase is unplace
   });
   const diff = computeDocumentDiffs(oosSources([bare, elsewhere, otherPo, cleaning, both]), { kind: "purchase", uid: PURCHASE }, DIFF_CTX);
   assertEquals(oosEntriesOf(diff), { placed: { [BUY_KEY]: ["f1 i0"] }, unplaced: ["f1 i0", "f1 i0"] });
+});
+
+Deno.test("F12 / D8: a record is placed at the row it NAMES; one caused on an order is placed by its settle's booking only when one row owns it", () => {
+  // Caused here, but naming no row: unplaced, never the booking's first row.
+  const rowless = payableRecord("mark_lost", 1, { path_source_item: null });
+  assertEquals(oosEntriesOf(computeDocumentDiffs(oosSources([rowless]), { kind: "purchase", uid: PURCHASE }, DIFF_CTX)), { placed: {}, unplaced: ["f1 i0"] });
+  // A customer's loss of a subrented unit, settled back here: its row is the ORDER's, so the
+  // purchase side reads the settle's inbound booking, which one row owns.
+  const settled = payableRecord("mark_lost", 1, {
+    query_by_sources: [`orders:testorder10000000000`, `bookings:testorder10000000000:${lid(2)}:${DIV}`, `purchases:${PURCHASE}`, `bookings-inbound:${BUY_BOOKING}`],
+    path_source_item: [DIV, lid(2)],
+  });
+  assertEquals(oosEntriesOf(computeDocumentDiffs(oosSources([settled]), { kind: "purchase", uid: PURCHASE }, DIFF_CTX)).placed, { [BUY_KEY]: ["f1 i0"] });
 });
 
 Deno.test("F12: the cause is read off the record's id — a legacy auto-id reads as CFS's watch, and a canceled record owes nothing", () => {

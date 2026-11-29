@@ -1311,6 +1311,7 @@ function lossView(over: {
       status: "active",
       canceled_at: null,
       query_by_sources: ["bookings:b1"],
+      path_source_item: ROW,
     } as LossRecordView["record"],
     mark: over.noMark ? null : {
       type: over.markType ?? (reason === "lost" ? "mark_lost" : from === "returned" ? "flag" : `mark_${reason}` as MovementTypeType),
@@ -1331,7 +1332,7 @@ function lossView(over: {
 
 Deno.test("custody - lossUndoRefusal: one code per refusal, in the api's order, and null when consumable", () => {
   const code = (v: LossRecordView, reason: "lost" | "damaged" | "cleaning" | "maintenance" = "damaged") =>
-    lossUndoRefusal(v, "b1", reason)?.code ?? null;
+    lossUndoRefusal(v, "b1", ROW, reason)?.code ?? null;
   assertEquals(code(lossView()), null);
   assertEquals(code(lossView({ markTo: "cleaning" })), "reclassified");
   assertEquals(code(lossView({ markType: "flag", markFrom: "returned", markTo: "cleaning" }), "damaged"), "reclassified");
@@ -1343,10 +1344,15 @@ Deno.test("custody - lossUndoRefusal: one code per refusal, in the api's order, 
   assertEquals(code(lossView({ billed: null })), null);
   assertEquals(code(lossView({ quantity: 1, markQuantity: 2 })), "split_original");
   assertEquals(code(lossView({ quantity: 3, markQuantity: 2 })), "quantity_mismatch");
-  assertEquals(lossUndoRefusal(lossView(), "b2", "damaged")?.code, "other_booking");
+  assertEquals(lossUndoRefusal(lossView(), "b2", ROW, "damaged")?.code, "other_booking");
+  // Ruling 65a D8: two rows share one booking, so an undo consumes only its own row's record.
+  const otherRow = [ROW[0], "another0000000000000", ROW[1]];
+  assertEquals(lossUndoRefusal(lossView(), "b1", otherRow, "damaged")?.code, "other_row");
+  const rowless = lossView();
+  assertEquals(lossUndoRefusal({ ...rowless, record: { ...rowless.record, path_source_item: null } }, "b1", ROW, "damaged")?.code, "other_row");
   // The api's sentence, verbatim, so the 400 wrapper passes it through.
   assertEquals(
-    lossUndoRefusal(lossView({ billed: 2 }), "b1", "damaged")?.message,
+    lossUndoRefusal(lossView({ billed: 2 }), "b1", ROW, "damaged")?.message,
     "Cannot undo out-of-service record #7: 2 unit(s) of it are billed on an invoice. " +
       "Credit the invoice, then return the units to service through the record (PUT /out-of-service-records/r1).",
   );
@@ -1354,7 +1360,7 @@ Deno.test("custody - lossUndoRefusal: one code per refusal, in the api's order, 
 
 Deno.test("custody - undoableFromRecords: offers exactly what lossUndoRefusal lets through, by origin", () => {
   assertEquals(
-    undoableFromRecords("b1", [
+    undoableFromRecords("b1", ROW, [
       lossView({ quantity: 2 }),
       { ...lossView({ quantity: 1, markFrom: "returned" }), record: { ...lossView().record, uid: "r2", quantity: 1 } },
       lossView({ billed: 1 }),
@@ -1362,27 +1368,30 @@ Deno.test("custody - undoableFromRecords: offers exactly what lossUndoRefusal le
     ]),
     { mark_damaged_undo: 2, flag_damaged_returned_undo: 1, mark_lost_undo: 1 },
   );
+  // The sibling row of the same booking is offered none of them.
+  assertEquals(undoableFromRecords("b1", [ROW[0], "another0000000000000", ROW[1]], [lossView({ quantity: 2 })]), {});
 });
 
 // ── reclassifying a record (gap G3 / G11 (b)) ────────────────────────
 
 Deno.test("custody - planReclassification: the flagged units move, the rest split off, and every api refusal holds", () => {
-  const record = (b: Partial<OOSBreakdown>, over: Partial<{ reason: OOSReasonType; status: string; quantity: number }> = {}) => ({
+  const record = (b: Partial<OOSBreakdown>, over: Partial<{ reason: OOSReasonType; status: string; quantity: number; path_source_item: string[] | null }> = {}) => ({
     number: 4,
     reason: over.reason ?? "damaged" as OOSReasonType,
     status: (over.status ?? "active") as "active",
     quantity: over.quantity ?? 3,
     breakdown: { flagged: 0, away: 0, written_off: 0, returned_to_service: 0, returned_to_supplier: 0, ...b },
     units: null,
+    path_source_item: over.path_source_item === undefined ? ROW : over.path_source_item,
   });
   const rental = { type: "rental" as const, name: "Light", breakdown: bd({ damaged: 3 }) };
-  const ok = planReclassification({ record: record({ flagged: 2, away: 1 }), owner: "booking", booking: rental, to: "cleaning", uncounted: false, path_source_item: ROW });
+  const ok = planReclassification({ record: record({ flagged: 2, away: 1 }), owner: "booking", booking: rental, to: "cleaning", uncounted: false });
   assertEquals(ok.ok && [ok.transition.rule, ok.transition.quantity, ok.split], ["reclassify_damaged_to_cleaning", 2, true]);
   const refused = (args: Parameters<typeof reclassifyRefusal>[0]) => reclassifyRefusal(args) ?? "";
-  const base = { record: record({ flagged: 3 }), owner: "booking" as const, booking: rental, to: "cleaning" as OOSReasonType, uncounted: false, path_source_item: ROW };
+  const base = { record: record({ flagged: 3 }), owner: "booking" as const, booking: rental, to: "cleaning" as OOSReasonType, uncounted: false };
   assertEquals(refused(base), "");
-  // Ruling 65a: the flag moves the row's custody, so a booking-owned edit names the row.
-  assert(refused({ ...base, path_source_item: null }).includes("names the order row"));
+  // Ruling 65a D8: the flag moves the row's custody, read off the RECORD's stored row.
+  assert(refused({ ...base, record: record({ flagged: 3 }, { path_source_item: null }) }).includes("names no row"));
   const named = planReclassification(base);
   assertEquals(named.ok && named.transition.path_source_item, ROW);
   assert(refused({ ...base, record: record({ flagged: 3 }, { status: "complete" }) }).includes("it is complete"));
@@ -1424,8 +1433,8 @@ Deno.test("custody - lossUndoRefusal: a carried record is undoable on its succes
     const v = lossView({ reason: "lost", booking: "x" });
     return { ...v, record: { ...v.record, query_by_sources: ["bookings:b1"] } };
   };
-  assertEquals(lossUndoRefusal(carried(), "b1", "lost"), null);
-  assertEquals(lossUndoRefusal(carried(), "x", "lost")?.code, "other_booking");
+  assertEquals(lossUndoRefusal(carried(), "b1", ROW, "lost"), null);
+  assertEquals(lossUndoRefusal(carried(), "x", ROW, "lost")?.code, "other_booking");
 });
 
 // ── serviceUnitMovesFor: api-cloudrun tests/unit/oosUnits.test.ts, carried over, plus the editor's checks ──

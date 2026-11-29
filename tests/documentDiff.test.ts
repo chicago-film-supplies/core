@@ -1109,6 +1109,7 @@ function oos(uid: string, quantity: number, extra: Record<string, unknown> = {})
   return {
     uid, reason: "lost", status: "active", quantity, breakdown: { returned_to_service: 0 },
     query_by_sources: [`orders:${O}`, `bookings:${O}:${LIGHT}:${D}`],
+    path_source_item: [D, G, LIGHT],
     ...extra,
   } as unknown as DocumentDiffOutOfService;
 }
@@ -1121,12 +1122,11 @@ function invoiceBilling(uidOos: string, quantity: number): Invoice {
   return inv;
 }
 
-Deno.test("documentDiff: a lost record is a quantity entry at the row that owns its booking — and its invoice line is no presence row", () => {
+Deno.test("documentDiff: a lost record is a quantity entry at the row it names — and its invoice line is no presence row", () => {
   const inv = invoiceBilling("oos-1", 1);
   const sources = { orders: [order()], fulfillments: [fulfillment()], invoices: [inv], outOfService: [oos("oos-1", 3)] };
-  // Two of the three lost units are not yet invoiced. The Light at [D, G] and
-  // the one at [D] are the same product on the same leg — ONE grain — so the
-  // record files at the first row in document order.
+  // Two of the three lost units are not yet invoiced. The record names the
+  // Light at [D, G] (ruling 65a D8).
   const entry = ["qty[#2241](o- f3 i1,oos:oos-1)"];
   assertEquals(summary(computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT).lines), { [`${D}/${G}/${LIGHT}`]: entry });
   assertEquals(summary(computeDocumentDiffs(sources, { kind: "fulfillment", uid: O }, CONTEXT).lines), { [`${D}/${G}/${LIGHT}`]: entry });
@@ -1135,6 +1135,20 @@ Deno.test("documentDiff: a lost record is a quantity entry at the row that owns 
   // Fully invoiced: nothing, from any view.
   const all = { ...sources, outOfService: [oos("oos-1", 1)] };
   assertEquals(summary(computeDocumentDiffs(all, { kind: "order", uid: O }, CONTEXT).lines), {});
+});
+
+Deno.test("documentDiff: two rows share one booking, and a record files at the row IT names, never the booking's first (ruling 65a D8)", () => {
+  // The Light at [D, G] and at [D] are the same product on the same leg — ONE
+  // booking. "The first row of the booking" filed every record at [D, G].
+  const inv = invoiceBilling("oos-1", 1);
+  const second = oos("oos-1", 3, { path_source_item: [D, LIGHT] });
+  const sources = { orders: [order()], fulfillments: [fulfillment()], invoices: [inv], outOfService: [second] };
+  assertEquals(summary(computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT).lines), { [`${D}/${LIGHT}`]: ["qty[#2241](o- f3 i1,oos:oos-1)"] });
+  // A record naming no row is unplaced, not guessed.
+  const rowless = oos("oos-1", 3, { path_source_item: null });
+  const diff = computeDocumentDiffs({ ...sources, outOfService: [rowless] }, { kind: "order", uid: O }, CONTEXT);
+  assertEquals(summary(diff.lines), {});
+  assertEquals(diff.unplaced_out_of_service.map((e) => e.uid_out_of_service), ["oos-1"]);
 });
 
 Deno.test("documentDiff: a record's billable units drop what came back, and a canceled record owes nothing", () => {
@@ -1150,7 +1164,7 @@ Deno.test("documentDiff: a record's billable units drop what came back, and a ca
 
 Deno.test("documentDiff: a record no row books is listed as unplaced, never dropped; a cleaning record is not compared", () => {
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
-  const stray = oos("oos-2", 1, { query_by_sources: [`orders:${O}`, `bookings:${O}:prod-gone:${D}`] });
+  const stray = oos("oos-2", 1, { query_by_sources: [`orders:${O}`, `bookings:${O}:prod-gone:${D}`], path_source_item: [D, "prod-gone"] });
   const cleaning = oos("oos-3", 1, { reason: "cleaning" });
   const diff = computeDocumentDiffs({ orders: [order()], invoices: [inv], outOfService: [stray, cleaning] }, { kind: "order", uid: O }, CONTEXT);
   assertEquals(summary(diff.lines), {});

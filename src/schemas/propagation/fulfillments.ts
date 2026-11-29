@@ -205,6 +205,7 @@ const updateFulfillmentItemsTransaction: TransactionDefinition = {
     "update-fulfillment-items:items-self",
     "update-fulfillment-items:fulfillment-to-cards",
     "update-order:order-to-row-moves",
+    "update-order:row-moves-to-out-of-service",
     // A card the edit makes newly derivable mints its thread in the same
     // transaction, exactly as the order writers do.
     "cowrite-thread:cards-to-thread",
@@ -542,6 +543,7 @@ const createFulfillmentExchangeTransaction: TransactionDefinition = {
     "create-fulfillment-exchange:leg-self",
     "create-fulfillment-exchange:fulfillment-to-cards",
     "update-order:order-to-row-moves",
+    "update-order:row-moves-to-out-of-service",
     // A newly derivable trip card mints its thread in the same transaction.
     "cowrite-thread:cards-to-thread",
     "cowrite-thread:thread-to-cards",
