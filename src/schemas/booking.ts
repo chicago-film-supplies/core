@@ -114,9 +114,10 @@ export {
  *   staging is legal and drawn last.
  *
  * ⚠️ **A hard cutover** (owner, 2026-11-29): there is no legacy arm. The
- * stored entries are backfilled in the window that deploys this beta
- * (`api-cloudrun/.claude/plans/staging-per-row-spec.md` § Release order), so a
- * role-and-cap guess at which entries are staged no longer exists anywhere.
+ * stored entries were backfilled in the window that deployed this beta
+ * (2026-11-29, api-cloudrun#1553; the plan is retired, in api-cloudrun's git
+ * history), so a role-and-cap guess at which entries are staged no longer
+ * exists anywhere.
  *
  * The key sits on each entry, not on the booking, because a booking aggregates
  * several rows (`cfs-items`). One (location, path) appears at most once.

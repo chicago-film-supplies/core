@@ -3,7 +3,7 @@
  * the D3 fold (`stagedClaims`), the D2 three-state booking entry and its
  * refines, the D4 roster row, and the D8 inbound twin.
  *
- * Plan: `api-cloudrun/.claude/plans/staging-per-row-spec.md`.
+ * Plan: api-cloudrun#1553 (shipped 2026-11-29; the plan doc is retired, in api-cloudrun's git history).
  */
 import { assert, assertEquals, assertThrows } from "@std/assert";
 import {
