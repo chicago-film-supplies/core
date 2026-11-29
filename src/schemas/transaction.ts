@@ -2994,7 +2994,8 @@ export const ReverseTransactionInput: z.ZodType<ReverseTransactionInputType> = z
  * Every key is required; `null` is an answer. The client sends the record's
  * identity only — its reason and number are the server's to read.
  */
-export interface StoreTransferLineInputType {
+/** The keys every transfer line carries; see {@link StoreTransferLineInputType}. */
+export interface StoreTransferLineBase {
   from: string;
   to: string;
   quantity: number;
@@ -3005,44 +3006,76 @@ export interface StoreTransferLineInputType {
    * flag, as the line's `oos` already says.
    */
   units?: number[];
-  /**
-   * A RESTAGE (api-cloudrun#1302 ruling 9): this booking's prepped units move
-   * between two staging locations (Back → Front → Van) and stay prepped. The
-   * api refuses one unless both ends are staging and the booking holds at least
-   * `quantity` staged at `from`, and moves the booking's `stores` in the same
-   * write. Absent is an ordinary transfer, which may not take units a live
-   * booking holds staged beyond the location's free quantity.
-   *
-   * The line is a `z.object` (an input strips unknown keys) since the ruling-65a
-   * window; before it, it was a `z.strictObject`, which is why this key needed
-   * the api first.
-   */
-  uid_booking?: string;
-  /**
-   * The ORDER ROW a restage is for (one-document-model ruling 65a): two rows of
-   * one product, leg and kit ancestry share one booking, so the booking cannot
-   * say whose staged units moved. The api stamps it on the `transfer` as
-   * `path_source_item`. Only with `uid_booking`.
-   *
-   * REQUIRED with `uid_booking` or `uid_booking_inbound`, and refused without
-   * either (api-cloudrun#1553, D6): a staged claim names its row, so a restage
-   * that did not would have to guess whose claims move. A hard cutover (owner,
-   * 2026-11-29) — the manager sends it from the same window. Optional on the
-   * interface because it is conditional.
-   */
-  path_source_item?: string[];
-  /**
-   * An INBOUND restage (api-cloudrun#1553, staging-per-row D8): a purchase
-   * row's RECEIVED units move between two staging locations and stay received.
-   * The api writes it as a `receipt_transfer` naming this inbound booking and
-   * its purchase. A sibling of `uid_booking` rather than a widened one, because
-   * one booking id grammar serves both collections and a bare id cannot say
-   * which it names (the line's per-collection `oos` key is the precedent).
-   * Exclusive with `uid_booking` and with `oos`; `path_source_item` names the
-   * purchase row.
-   */
-  uid_booking_inbound?: string;
 }
+
+/**
+ * An ORDINARY transfer line: no booking, so no row. Units a live booking holds
+ * staged beyond the location's free quantity are refused by the api.
+ */
+export interface PlainTransferLineInputType extends StoreTransferLineBase {
+  uid_booking?: undefined;
+  uid_booking_inbound?: undefined;
+  path_source_item?: undefined;
+}
+
+/**
+ * A RESTAGE (api-cloudrun#1302 ruling 9): this booking's prepped units move
+ * between two staging locations (Back → Front → Van) and stay prepped. The api
+ * refuses one unless both ends are staging and the ROW holds at least
+ * `quantity` staged at `from`, and moves that row's claim in the same write.
+ *
+ * The line is a `z.object` (an input strips unknown keys) since the ruling-65a
+ * window; before it, it was a `z.strictObject`, which is why `uid_booking`
+ * needed the api first.
+ */
+export interface RestageLineInputType extends StoreTransferLineBase {
+  /** A restage moves a booking's prepped units, never an out-of-service record's. */
+  oos: null;
+  uid_booking: string;
+  /**
+   * The ORDER ROW a restage is for (one-document-model ruling 65a; staging-per-row
+   * D6, api-cloudrun#1553): two rows of one product, leg and kit ancestry share
+   * one booking, so the booking cannot say whose staged claim moved. The api
+   * stamps it on the `transfer` as `path_source_item`. A row of `uid_booking`
+   * (`rowOffBookingIssue`).
+   */
+  path_source_item: string[];
+  uid_booking_inbound?: undefined;
+}
+
+/**
+ * An INBOUND restage (api-cloudrun#1553, staging-per-row D8): a purchase row's
+ * RECEIVED units move between two staging locations and stay received. The api
+ * writes it as a `receipt_transfer` naming this inbound booking and its
+ * purchase. `uid_booking_inbound` is a sibling of `uid_booking` rather than a
+ * widened one, because one booking id grammar serves both collections and a
+ * bare id cannot say which it names (the line's per-collection `oos` key is the
+ * precedent).
+ */
+export interface InboundRestageLineInputType extends StoreTransferLineBase {
+  /** An inbound restage moves a purchase row's received units, never an out-of-service record's. */
+  oos: null;
+  uid_booking_inbound: string;
+  /** The PURCHASE row whose received claim moves; a row of `uid_booking_inbound`. */
+  path_source_item: string[];
+  uid_booking?: undefined;
+}
+
+/**
+ * One line of a transfer — an ordinary move, an outbound restage or an inbound
+ * restage. A UNION so the compiler, not only the api, refuses a restage with no
+ * row, a row with no booking, two bookings, or a restage of an out-of-service
+ * record (staging-per-row, api-cloudrun#1553). Optional `path_source_item`
+ * beside optional `uid_booking` compiled a restage that named no row, and only
+ * the runtime refine refused it.
+ *
+ * {@link StoreTransferLineInput} parses it as ONE `z.object` with refines and is
+ * cast to this type (precedent: `CreateOutOfServiceInput`): the refines are what
+ * make the cast true, and keep the api's plain-language refusals that a
+ * `z.union`'s "invalid input" would lose. `tests/transaction.test.ts` pins both
+ * halves — each excluded shape is refused at runtime AND fails to compile.
+ */
+export type StoreTransferLineInputType = PlainTransferLineInputType | RestageLineInputType | InboundRestageLineInputType;
 
 /** Zod schema for {@link StoreTransferLineInputType}. */
 export const StoreTransferLineInput: z.ZodType<StoreTransferLineInputType> = z.object({
@@ -3078,7 +3111,7 @@ export const StoreTransferLineInput: z.ZodType<StoreTransferLineInputType> = z.o
 }).refine((l) => l.units === undefined || l.units.length === l.quantity, {
   message: "a line that names units names exactly `quantity` of them",
   path: ["units"],
-});
+}) as z.ZodType<StoreTransferLineInputType>;
 
 /** Input for creating a store-to-store transfer. */
 export interface CreateStoreTransferInputType {

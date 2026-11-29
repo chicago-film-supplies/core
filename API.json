@@ -2888,6 +2888,12 @@
         },
         {
           "kind": "interface",
+          "name": "InboundRestageLineInputType",
+          "declaration": "interface InboundRestageLineInputType {\n  oos: null;\n  uid_booking_inbound: string;\n  path_source_item: string[];\n  uid_booking?: undefined;\n}",
+          "doc": "An INBOUND restage (api-cloudrun#1553, staging-per-row D8): a purchase row's\nRECEIVED units move between two staging locations and stay received. The api\nwrites it as a `receipt_transfer` naming this inbound booking and its\npurchase. `uid_booking_inbound` is a sibling of `uid_booking` rather than a\nwidened one, because one booking id grammar serves both collections and a\nbare id cannot say which it names (the line's per-collection `oos` key is the\nprecedent)."
+        },
+        {
+          "kind": "interface",
           "name": "InboundServiceShape",
           "declaration": "interface InboundServiceShape {\n  from: InboundServiceSide;\n  to: InboundServiceSide;\n}",
           "doc": "An inbound row's service axis."
@@ -4627,6 +4633,12 @@
           "doc": "A destination pair as far as {@link unplacedEndpoints} reads it."
         },
         {
+          "kind": "interface",
+          "name": "PlainTransferLineInputType",
+          "declaration": "interface PlainTransferLineInputType {\n  uid_booking?: undefined;\n  uid_booking_inbound?: undefined;\n  path_source_item?: undefined;\n}",
+          "doc": "An ORDINARY transfer line: no booking, so no row. Units a live booking holds\nstaged beyond the location's free quantity are refused by the api."
+        },
+        {
           "kind": "typeAlias",
           "name": "PostingClass",
           "declaration": "type PostingClass = \"revenue\" | \"asset_or_expensed\" | \"cost\" | \"any\";",
@@ -5857,6 +5869,12 @@
           "doc": "Input schema for POST /auth/reset-password."
         },
         {
+          "kind": "interface",
+          "name": "RestageLineInputType",
+          "declaration": "interface RestageLineInputType {\n  oos: null;\n  uid_booking: string;\n  path_source_item: string[];\n  uid_booking_inbound?: undefined;\n}",
+          "doc": "A RESTAGE (api-cloudrun#1302 ruling 9): this booking's prepped units move\nbetween two staging locations (Back → Front → Van) and stay prepped. The api\nrefuses one unless both ends are staging and the ROW holds at least\n`quantity` staged at `from`, and moves that row's claim in the same write.\n\nThe line is a `z.object` (an input strips unknown keys) since the ruling-65a\nwindow; before it, it was a `z.strictObject`, which is why `uid_booking`\nneeded the api first."
+        },
+        {
           "kind": "variable",
           "name": "RestoreQuoteInput",
           "declaration": "const RestoreQuoteInput: z.ZodType<RestoreQuoteInputType>;",
@@ -6451,16 +6469,22 @@
           "doc": "Zod schema for Store."
         },
         {
+          "kind": "interface",
+          "name": "StoreTransferLineBase",
+          "declaration": "interface StoreTransferLineBase {\n  from: string;\n  to: string;\n  quantity: number;\n  oos: typeLiteral | null;\n  units?: number[];\n}",
+          "doc": "The keys every transfer line carries; see {@link StoreTransferLineInputType}."
+        },
+        {
           "kind": "variable",
           "name": "StoreTransferLineInput",
           "declaration": "const StoreTransferLineInput: z.ZodType<StoreTransferLineInputType>;",
           "doc": "Zod schema for {@link StoreTransferLineInputType}."
         },
         {
-          "kind": "interface",
+          "kind": "typeAlias",
           "name": "StoreTransferLineInputType",
-          "declaration": "interface StoreTransferLineInputType {\n  from: string;\n  to: string;\n  quantity: number;\n  oos: typeLiteral | null;\n  units?: number[];\n  uid_booking?: string;\n  path_source_item?: string[];\n  uid_booking_inbound?: string;\n}",
-          "doc": "One line of a transfer: `quantity` units leave location `from` for location\n`to`. `oos` says WHICH units:\n\n - `null` — units that are in service;\n - `{ uid }` — THAT out-of-service record's flagged units, which travel with\n   their flag. The server writes them as a `transfer {r → r}` naming the\n   record in `sources[]`, checks the record has that many flagged units on\n   `from`, and re-derives its `stores[]`.\n\nEvery key is required; `null` is an answer. The client sends the record's\nidentity only — its reason and number are the server's to read."
+          "declaration": "type StoreTransferLineInputType = PlainTransferLineInputType | RestageLineInputType | InboundRestageLineInputType;",
+          "doc": "One line of a transfer — an ordinary move, an outbound restage or an inbound\nrestage. A UNION so the compiler, not only the api, refuses a restage with no\nrow, a row with no booking, two bookings, or a restage of an out-of-service\nrecord (staging-per-row, api-cloudrun#1553). Optional `path_source_item`\nbeside optional `uid_booking` compiled a restage that named no row, and only\nthe runtime refine refused it.\n\n{@link StoreTransferLineInput} parses it as ONE `z.object` with refines and is\ncast to this type (precedent: `CreateOutOfServiceInput`): the refines are what\nmake the cast true, and keep the api's plain-language refusals that a\n`z.union`'s \"invalid input\" would lose. `tests/transaction.test.ts` pins both\nhalves — each excluded shape is refused at runtime AND fails to compile."
         },
         {
           "kind": "typeAlias",
@@ -15833,6 +15857,12 @@
           "doc": "The forward types whose booking is on the INBOUND ladder — the one\ndeclaration {@link MovementContract.booking_ladder} is derived from. An undo\nneeds no entry, because it inherits its forward's. Every type stays on ONE\nladder (ruling 59): a type that ever needs both is a new twin type, decided\nhere at compile time."
         },
         {
+          "kind": "interface",
+          "name": "InboundRestageLineInputType",
+          "declaration": "interface InboundRestageLineInputType {\n  oos: null;\n  uid_booking_inbound: string;\n  path_source_item: string[];\n  uid_booking?: undefined;\n}",
+          "doc": "An INBOUND restage (api-cloudrun#1553, staging-per-row D8): a purchase row's\nRECEIVED units move between two staging locations and stay received. The api\nwrites it as a `receipt_transfer` naming this inbound booking and its\npurchase. `uid_booking_inbound` is a sibling of `uid_booking` rather than a\nwidened one, because one booking id grammar serves both collections and a\nbare id cannot say which it names (the line's per-collection `oos` key is the\nprecedent)."
+        },
+        {
           "kind": "variable",
           "name": "MOVEMENT_ANNOTATION_KEYS",
           "declaration": "const MOVEMENT_ANNOTATION_KEYS: readonly string[];",
@@ -15983,6 +16013,18 @@
           "doc": "One kind of place a unit can occupy."
         },
         {
+          "kind": "interface",
+          "name": "PlainTransferLineInputType",
+          "declaration": "interface PlainTransferLineInputType {\n  uid_booking?: undefined;\n  uid_booking_inbound?: undefined;\n  path_source_item?: undefined;\n}",
+          "doc": "An ORDINARY transfer line: no booking, so no row. Units a live booking holds\nstaged beyond the location's free quantity are refused by the api."
+        },
+        {
+          "kind": "interface",
+          "name": "RestageLineInputType",
+          "declaration": "interface RestageLineInputType {\n  oos: null;\n  uid_booking: string;\n  path_source_item: string[];\n  uid_booking_inbound?: undefined;\n}",
+          "doc": "A RESTAGE (api-cloudrun#1302 ruling 9): this booking's prepped units move\nbetween two staging locations (Back → Front → Van) and stay prepped. The api\nrefuses one unless both ends are staging and the ROW holds at least\n`quantity` staged at `from`, and moves that row's claim in the same write.\n\nThe line is a `z.object` (an input strips unknown keys) since the ruling-65a\nwindow; before it, it was a `z.strictObject`, which is why `uid_booking`\nneeded the api first."
+        },
+        {
           "kind": "variable",
           "name": "ReverseTransactionInput",
           "declaration": "const ReverseTransactionInput: z.ZodType<ReverseTransactionInputType>;",
@@ -16001,16 +16043,22 @@
           "doc": "Every type that moves units into or out of a SUBRENT — custody without\nownership. Each one moves `InventoryLedger.quantity_rented_in` with\n`quantity_held`, names exactly one purchase in `sources[]`, and names its\nsupplier.\n\nThe ONE list: the schema's purchase-source rule and the ledger fold both read\nit, so a type added here reaches both.\n\n⚠️ **The typed undos (7a C3) are members too.** A rewind is a new movement of\nits own type, never a `reverses` reversal, so a list naming only the forwards\nlet `subrent_out_undo` bring units back into `quantity_held` while\n`quantity_rented_in` stayed at 0 — rented units read as OWNED."
         },
         {
+          "kind": "interface",
+          "name": "StoreTransferLineBase",
+          "declaration": "interface StoreTransferLineBase {\n  from: string;\n  to: string;\n  quantity: number;\n  oos: typeLiteral | null;\n  units?: number[];\n}",
+          "doc": "The keys every transfer line carries; see {@link StoreTransferLineInputType}."
+        },
+        {
           "kind": "variable",
           "name": "StoreTransferLineInput",
           "declaration": "const StoreTransferLineInput: z.ZodType<StoreTransferLineInputType>;",
           "doc": "Zod schema for {@link StoreTransferLineInputType}."
         },
         {
-          "kind": "interface",
+          "kind": "typeAlias",
           "name": "StoreTransferLineInputType",
-          "declaration": "interface StoreTransferLineInputType {\n  from: string;\n  to: string;\n  quantity: number;\n  oos: typeLiteral | null;\n  units?: number[];\n  uid_booking?: string;\n  path_source_item?: string[];\n  uid_booking_inbound?: string;\n}",
-          "doc": "One line of a transfer: `quantity` units leave location `from` for location\n`to`. `oos` says WHICH units:\n\n - `null` — units that are in service;\n - `{ uid }` — THAT out-of-service record's flagged units, which travel with\n   their flag. The server writes them as a `transfer {r → r}` naming the\n   record in `sources[]`, checks the record has that many flagged units on\n   `from`, and re-derives its `stores[]`.\n\nEvery key is required; `null` is an answer. The client sends the record's\nidentity only — its reason and number are the server's to read."
+          "declaration": "type StoreTransferLineInputType = PlainTransferLineInputType | RestageLineInputType | InboundRestageLineInputType;",
+          "doc": "One line of a transfer — an ordinary move, an outbound restage or an inbound\nrestage. A UNION so the compiler, not only the api, refuses a restage with no\nrow, a row with no booking, two bookings, or a restage of an out-of-service\nrecord (staging-per-row, api-cloudrun#1553). Optional `path_source_item`\nbeside optional `uid_booking` compiled a restage that named no row, and only\nthe runtime refine refused it.\n\n{@link StoreTransferLineInput} parses it as ONE `z.object` with refines and is\ncast to this type (precedent: `CreateOutOfServiceInput`): the refines are what\nmake the cast true, and keep the api's plain-language refusals that a\n`z.union`'s \"invalid input\" would lose. `tests/transaction.test.ts` pins both\nhalves — each excluded shape is refused at runtime AND fails to compile."
         },
         {
           "kind": "typeAlias",

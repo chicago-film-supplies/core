@@ -23,6 +23,7 @@ import {
   StoreTransferLineInput,
   SUBRENT_MOVEMENT_TYPES,
   type MovementTypeType,
+  type StoreTransferLineInputType,
   UpdateTransactionInput,
 } from "../src/schemas/transaction.ts";
 import { BOOKING_BREAKDOWN_KEYS } from "../src/schemas/booking.ts";
@@ -1158,6 +1159,37 @@ Deno.test("a restage line names its order row, and only beside its booking (ruli
   assertEquals(orphan.success, false, "a row with no booking names nothing");
   assertEquals(orphan.error?.issues.map((i) => i.path.join(".")), ["path_source_item"]);
   assertEquals(StoreTransferLineInput.safeParse({ ...booked, path_source_item: [] }).success, false, "an empty path is no row");
+});
+
+/**
+ * The COMPILE-TIME half of the restage rules (api-cloudrun#1553). The line type
+ * is a union and the schema is one `z.object` cast to it, so the cast is true
+ * only while every shape the union excludes is also refused at runtime. Each
+ * `@ts-expect-error` below fails `deno check` the day its shape compiles again;
+ * each `assertEquals` beside it fails the day the runtime stops refusing it.
+ * Optional `path_source_item` compiled a manager restage that named no row.
+ */
+Deno.test("a restage line's rules are in the TYPE as well as the schema (api-cloudrun#1553)", () => {
+  const base = { from: LOC_A, to: LOC_B, quantity: 2 };
+  const plain: StoreTransferLineInputType = { ...base, oos: null };
+  const restage: StoreTransferLineInputType = { ...base, oos: null, uid_booking: BOOKING, path_source_item: OUTBOUND_ROW };
+  const inbound: StoreTransferLineInputType = { ...base, oos: null, uid_booking_inbound: BOOKING, path_source_item: OUTBOUND_ROW };
+  const refused: Array<[string, StoreTransferLineInputType]> = [
+    // @ts-expect-error a restage names its row
+    ["restage with no row", { ...base, oos: null, uid_booking: BOOKING }],
+    // @ts-expect-error an inbound restage names its row
+    ["inbound restage with no row", { ...base, oos: null, uid_booking_inbound: BOOKING }],
+    // @ts-expect-error a row with no booking names nothing
+    ["row with no booking", { ...base, oos: null, path_source_item: OUTBOUND_ROW }],
+    // @ts-expect-error a restage names ONE booking
+    ["both bookings", { ...base, oos: null, uid_booking: BOOKING, uid_booking_inbound: BOOKING, path_source_item: OUTBOUND_ROW }],
+    // @ts-expect-error a restage never moves an out-of-service record's units
+    ["restage of a record", { ...base, oos: { uid: OOS }, uid_booking: BOOKING, path_source_item: OUTBOUND_ROW }],
+    // @ts-expect-error an inbound restage never moves an out-of-service record's units
+    ["inbound restage of a record", { ...base, oos: { uid: OOS }, uid_booking_inbound: BOOKING, path_source_item: OUTBOUND_ROW }],
+  ];
+  for (const line of [plain, restage, inbound]) assertEquals(StoreTransferLineInput.safeParse(line).success, true);
+  for (const [why, line] of refused) assertEquals(StoreTransferLineInput.safeParse(line).success, false, why);
 });
 
 /**
