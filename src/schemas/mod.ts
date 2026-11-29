@@ -1049,6 +1049,8 @@ export {
   type BulkBookingUpdateResponseType,
   UpdateBookingResponse,
   type UpdateBookingResponseType,
+  StagedFromOtherRow,
+  type StagedFromOtherRowType,
   PrepShortfall,
   type PrepShortfallType,
   ShelfShortfall,

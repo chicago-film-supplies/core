@@ -1260,6 +1260,7 @@ interface BulkBookingUpdateResponseType {
   chunks: number;
   prep_shortfalls?: PrepShortfallType[];
   shelf_shortfalls?: ShelfShortfallType[];
+  staged_from_other_rows?: StagedFromOtherRowType[];
 }
 ```
 
@@ -13983,6 +13984,36 @@ Any collection {@link SIDE_OF_COLLECTION} names.
 type SidedCollection = indexedAccess;
 ```
 
+### `StagedFromOtherRow`
+
+Zod schema for {@link StagedFromOtherRowType}.
+
+```ts
+const StagedFromOtherRow: z.ZodType<StagedFromOtherRowType>;
+```
+
+### `StagedFromOtherRowType`
+
+Units a step drew from ANOTHER row's staged claim on the same booking
+(staging-per-row ruling 2, api-cloudrun#1553). A check-out (or an inbound
+put-away) takes its own row's claims, then the shelf, then other rows' claims
+at one location in ascending row-key order, and the drawn row's claim shrinks.
+Staging warns and never blocks, so this is a warning, never a 400: the
+operator learns that row `from_path_source_item` lost units it had staged.
+
+Both levers carry it: `PUT /fulfillments/{uid}/bookings` and `PUT /bookings/{uid}`
+(outbound `bookings`), and `PUT /purchase-receipts/{uid}/bookings` (`bookings-inbound`).
+
+```ts
+interface StagedFromOtherRowType {
+  uid: string;
+  path_source_item: string[];
+  from_path_source_item: string[];
+  uid_location: string;
+  quantity: number;
+}
+```
+
 ### `StatementDocument`
 
 One saved org-statement PDF.
@@ -16351,6 +16382,7 @@ interface UpdateBookingResponseType {
   oos_records_written: number;
   prep_shortfalls?: PrepShortfallType[];
   shelf_shortfalls?: ShelfShortfallType[];
+  staged_from_other_rows?: StagedFromOtherRowType[];
 }
 ```
 
@@ -22800,6 +22832,7 @@ interface BulkBookingUpdateResponseType {
   chunks: number;
   prep_shortfalls?: PrepShortfallType[];
   shelf_shortfalls?: ShelfShortfallType[];
+  staged_from_other_rows?: StagedFromOtherRowType[];
 }
 ```
 
@@ -23117,6 +23150,36 @@ interface ShelfShortfallType {
 }
 ```
 
+### `StagedFromOtherRow`
+
+Zod schema for {@link StagedFromOtherRowType}.
+
+```ts
+const StagedFromOtherRow: z.ZodType<StagedFromOtherRowType>;
+```
+
+### `StagedFromOtherRowType`
+
+Units a step drew from ANOTHER row's staged claim on the same booking
+(staging-per-row ruling 2, api-cloudrun#1553). A check-out (or an inbound
+put-away) takes its own row's claims, then the shelf, then other rows' claims
+at one location in ascending row-key order, and the drawn row's claim shrinks.
+Staging warns and never blocks, so this is a warning, never a 400: the
+operator learns that row `from_path_source_item` lost units it had staged.
+
+Both levers carry it: `PUT /fulfillments/{uid}/bookings` and `PUT /bookings/{uid}`
+(outbound `bookings`), and `PUT /purchase-receipts/{uid}/bookings` (`bookings-inbound`).
+
+```ts
+interface StagedFromOtherRowType {
+  uid: string;
+  path_source_item: string[];
+  from_path_source_item: string[];
+  uid_location: string;
+  quantity: number;
+}
+```
+
 ### `UpdateBookingInput`
 
 Zod schema for UpdateBookingInput.
@@ -23176,6 +23239,7 @@ interface UpdateBookingResponseType {
   oos_records_written: number;
   prep_shortfalls?: PrepShortfallType[];
   shelf_shortfalls?: ShelfShortfallType[];
+  staged_from_other_rows?: StagedFromOtherRowType[];
 }
 ```
 

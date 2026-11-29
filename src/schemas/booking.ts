@@ -523,6 +523,8 @@ export interface BulkBookingUpdateResponseType {
   prep_shortfalls?: PrepShortfallType[];
   /** See {@link ShelfShortfallType}. Absent when every check-out was covered. */
   shelf_shortfalls?: ShelfShortfallType[];
+  /** See {@link StagedFromOtherRowType}. Absent when no step drew another row's claim. */
+  staged_from_other_rows?: StagedFromOtherRowType[];
 }
 
 /**
@@ -566,6 +568,38 @@ export const PrepShortfall: z.ZodType<PrepShortfallType> = z.object({
   shortfall: z.int().min(1),
 });
 
+/**
+ * Units a step drew from ANOTHER row's staged claim on the same booking
+ * (staging-per-row ruling 2, api-cloudrun#1553). A check-out (or an inbound
+ * put-away) takes its own row's claims, then the shelf, then other rows' claims
+ * at one location in ascending row-key order, and the drawn row's claim shrinks.
+ * Staging warns and never blocks, so this is a warning, never a 400: the
+ * operator learns that row `from_path_source_item` lost units it had staged.
+ *
+ * Both levers carry it: `PUT /fulfillments/{uid}/bookings` and `PUT /bookings/{uid}`
+ * (outbound `bookings`), and `PUT /purchase-receipts/{uid}/bookings` (`bookings-inbound`).
+ */
+export interface StagedFromOtherRowType {
+  /** The booking whose claim was drawn. */
+  uid: string;
+  /** The row the step acted for. */
+  path_source_item: string[];
+  /** The row whose claim shrank. */
+  from_path_source_item: string[];
+  /** The staging location the units left. */
+  uid_location: string;
+  quantity: number;
+}
+
+/** Zod schema for {@link StagedFromOtherRowType}. */
+export const StagedFromOtherRow: z.ZodType<StagedFromOtherRowType> = z.object({
+  uid: BookingId,
+  path_source_item: z.array(ItemUid).min(1),
+  from_path_source_item: z.array(ItemUid).min(1),
+  uid_location: FirestoreId,
+  quantity: z.int().min(1),
+});
+
 export const BulkBookingUpdateResponse: z.ZodType<BulkBookingUpdateResponseType> =
   z.object({
     success: z.boolean(),
@@ -581,6 +615,7 @@ export const BulkBookingUpdateResponse: z.ZodType<BulkBookingUpdateResponseType>
     chunks: z.int().min(0),
     prep_shortfalls: z.array(PrepShortfall).optional(),
     shelf_shortfalls: z.array(ShelfShortfall).optional(),
+    staged_from_other_rows: z.array(StagedFromOtherRow).optional(),
   });
 
 /**
@@ -599,6 +634,8 @@ export interface UpdateBookingResponseType {
   prep_shortfalls?: PrepShortfallType[];
   /** See {@link ShelfShortfallType}. Absent when the check-out was covered. */
   shelf_shortfalls?: ShelfShortfallType[];
+  /** See {@link StagedFromOtherRowType}. Absent when no step drew another row's claim. */
+  staged_from_other_rows?: StagedFromOtherRowType[];
 }
 
 export const UpdateBookingResponse: z.ZodType<UpdateBookingResponseType> = z.object({
@@ -607,6 +644,7 @@ export const UpdateBookingResponse: z.ZodType<UpdateBookingResponseType> = z.obj
   oos_records_written: z.int().min(0),
   prep_shortfalls: z.array(PrepShortfall).optional(),
   shelf_shortfalls: z.array(ShelfShortfall).optional(),
+  staged_from_other_rows: z.array(StagedFromOtherRow).optional(),
 });
 
 /**

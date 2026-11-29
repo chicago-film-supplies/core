@@ -632,3 +632,23 @@ Deno.test("StoreTransferLineInput: uid_booking_inbound is exclusive with uid_boo
     ["lines.0.path_source_item"],
   );
 });
+
+// ── ruling 2's warning on the wire: `staged_from_other_rows` ──
+
+Deno.test("staged_from_other_rows: both booking responses carry it, optional, and refuse an empty draw", async () => {
+  const { BulkBookingUpdateResponse, UpdateBookingResponse } = await import("../src/schemas/mod.ts");
+  const draw = {
+    uid: "ord0000000000000000a:prd0000000000000000a:11111111-1111-4111-8111-111111111111",
+    path_source_item: ["11111111-1111-4111-8111-111111111111", "g0000000000000000001", "prd0000000000000000a"],
+    from_path_source_item: ["11111111-1111-4111-8111-111111111111", "g0000000000000000002", "prd0000000000000000a"],
+    uid_location: "loc0000000000000000a",
+    quantity: 2,
+  };
+  const single = { success: true, version: 3, oos_records_written: 0 };
+  const bulk = { success: true, oos_records_written: 0, results: [], failures: [], chunks: 1 };
+  assert(UpdateBookingResponse.safeParse(single).success, "absent is legal");
+  assertEquals(UpdateBookingResponse.parse({ ...single, staged_from_other_rows: [draw] }).staged_from_other_rows, [draw]);
+  assertEquals(BulkBookingUpdateResponse.parse({ ...bulk, staged_from_other_rows: [draw] }).staged_from_other_rows, [draw]);
+  assert(!UpdateBookingResponse.safeParse({ ...single, staged_from_other_rows: [{ ...draw, quantity: 0 }] }).success);
+  assert(!UpdateBookingResponse.safeParse({ ...single, staged_from_other_rows: [{ ...draw, from_path_source_item: [] }] }).success);
+});
