@@ -796,8 +796,8 @@ export interface MovementContract {
    * outright on the outbound ladder would refuse all three. Every inbound type
    * requires a booking, so `with_booking` there is `required` in effect.
    *
-   * ⭐ **Outbound joined in the ruling-65a window** (2026-11-28,
-   * `api-cloudrun/.claude/plans/outbound-source-item-spec.md` D1), a hard
+   * ⭐ **Outbound joined in the ruling-65a window** (2026-11-28; live in prod
+   * 2026-11-29, api 0.428.0), a hard
    * cutover with its backfill: until then outbound read `forbidden`, so no
    * per-row custody could be built for an order's lines.
    */

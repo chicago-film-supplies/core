@@ -1003,8 +1003,8 @@ export interface BookingActionType {
   rule: CustodyRuleId;
   quantity: number;
   /**
-   * The order ROW this step acts for — its path on the fulfillment (ruling 65a,
-   * `api-cloudrun/.claude/plans/outbound-source-item-spec.md` D2), the twin of
+   * The order ROW this step acts for — its path on the fulfillment (ruling 65a),
+   * the twin of
    * `InboundBookingAction.path_source_item`. Two rows of one product, leg and
    * kit ancestry share one booking (two groups, or a `splitItem` clone), so the
    * booking alone cannot say which row's custody moved; every movement the step
