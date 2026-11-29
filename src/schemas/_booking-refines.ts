@@ -12,6 +12,7 @@
  */
 import type { z } from "zod";
 import { isCollectionLineType } from "./order.ts";
+import { rowOffBookingIssue } from "../utils/booking-id.ts";
 
 /**
  * A booking's collection follows its OWN `type` (api-cloudrun#1154): a `rental`
@@ -94,6 +95,75 @@ export function checkBookingUnitsWithin<B extends string>(
           message: `"${key}" names ${doc.units[key].length} units but holds ${doc.breakdown[key]}`,
         });
       }
+    }
+  };
+}
+
+/** The location entry fields {@link checkStagedClaims} reads. */
+interface StagedClaimEntry {
+  uid_location: string;
+  quantity: number;
+  path_source_item: readonly string[] | null;
+}
+
+/**
+ * A booking's staged CLAIMS (api-cloudrun#1553, staging-per-row D2), checked
+ * over its whole `stores`, on either ladder — the staging key is the ladder's
+ * (`prepped` outbound, `received` inbound; `STAGING_KEY` in
+ * `@cfs/core/utils/journal`):
+ *
+ * - a (location, `path_source_item`) pair appears at most once, a `null` plan
+ *   entry included;
+ * - a claim (an array path) holds at least one unit, since `z.int()` admits
+ *   zero and negatives;
+ * - a claim's path is a row of THIS booking (`rowOffBookingIssue`);
+ * - Σ claims ≤ `breakdown[stageKey]`.
+ *
+ * ⚠️ Holds on a FULL-document parse only. A patch writer is covered by
+ * api-cloudrun scripts/audit-staged-claims.ts (to be created), which also
+ * re-derives each claim from the journal.
+ */
+export function checkStagedClaims<K extends string>(
+  stageKey: K,
+): (
+  doc: {
+    uid: string;
+    breakdown: Record<K, number>;
+    stores: readonly { locations: readonly StagedClaimEntry[] }[];
+  },
+  ctx: z.RefinementCtx,
+) => void {
+  return (doc, ctx) => {
+    const seen = new Set<string>();
+    let claimed = 0;
+    doc.stores.forEach((store, si) => {
+      store.locations.forEach((loc, li) => {
+        const at = ["stores", si, "locations", li];
+        const path = loc.path_source_item;
+        const key = `${loc.uid_location}|${path === null ? "null" : path.join("/")}`;
+        if (seen.has(key)) {
+          ctx.addIssue({
+            code: "custom",
+            path: [...at, "uid_location"],
+            message: `location ${loc.uid_location} appears twice with the same path_source_item`,
+          });
+        }
+        seen.add(key);
+        if (path === null) return;
+        if (loc.quantity < 1) {
+          ctx.addIssue({ code: "custom", path: [...at, "quantity"], message: "a staged claim holds at least one unit" });
+        }
+        const off = rowOffBookingIssue(path, doc.uid);
+        if (off !== null) ctx.addIssue({ code: "custom", path: [...at, "path_source_item"], message: off });
+        claimed += loc.quantity;
+      });
+    });
+    if (claimed > doc.breakdown[stageKey]) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["stores"],
+        message: `the staged claims hold ${claimed} units but "${stageKey}" holds ${doc.breakdown[stageKey]}`,
+      });
     }
   };
 }

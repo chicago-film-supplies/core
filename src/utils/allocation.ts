@@ -26,7 +26,6 @@
 import type {
   Booking,
   BookingStore,
-  LocationRoleType,
   StoreBreakdownEntry,
   StoreBreakdownLocation,
 } from "../schemas/mod.ts";
@@ -35,6 +34,31 @@ import { bookingHoldsStock, intervalsOverlap } from "./stock.ts";
 
 /** Booking breakdown shape — matches Booking["breakdown"] from schema. */
 type BookingBreakdown = Booking["breakdown"];
+
+// ── The query_by mirrors (staging-per-row D1) ─────────────────────
+
+/** The `query_by_*` mirrors of a `stores` / `store_breakdown` array. */
+export interface StoreQueryBy {
+  query_by_uid_store: string[];
+  query_by_uid_location: string[];
+}
+
+/**
+ * The ONE derivation of `query_by_uid_store` / `query_by_uid_location` from a
+ * stores array — the ledger's `store_breakdown`, a booking's `stores`, an
+ * out-of-service record's `stores` (api-cloudrun#1553, D1; it replaced four
+ * copies). Each id once, in first-seen order: a booking location may appear
+ * once per row it holds claims for (`path_source_item`), and an
+ * `array-contains` mirror means "is named", never "how often".
+ */
+export function storeQueryBy(
+  stores: ReadonlyArray<{ uid_store: string; locations: ReadonlyArray<{ uid_location: string }> }>,
+): StoreQueryBy {
+  return {
+    query_by_uid_store: [...new Set(stores.map((s) => s.uid_store))],
+    query_by_uid_location: [...new Set(stores.flatMap((s) => s.locations.map((l) => l.uid_location)))],
+  };
+}
 
 // The deterministic-id builder and the public-summary projection both lived
 // here. Neither survives the interval model: the projection's doc id is now
@@ -169,10 +193,13 @@ export function allocateBookingToStores(
         quantity: storeQuantity,
         // No `default`: a booking's location entry no longer copies the shelf's
         // flag (api-cloudrun#1302 phase 5). The ledger is where it is read.
+        // A PLAN entry (`path_source_item: null`, staging-per-row D2): an
+        // allocator points pickers at shelves and never states a claim.
         locations: result.locations.map((loc) => ({
           uid_location: loc.uid_location,
           name: loc.name,
           quantity: loc.quantity,
+          path_source_item: null,
         })),
       });
 
@@ -180,10 +207,7 @@ export function allocateBookingToStores(
     }
   }
 
-  const query_by_uid_store = stores.map((s) => s.uid_store);
-  const query_by_uid_location = stores.flatMap((s) => s.locations.map((l) => l.uid_location));
-
-  return { stores, query_by_uid_store, query_by_uid_location, shortage: remaining };
+  return { stores, ...storeQueryBy(stores), shortage: remaining };
 }
 
 // ── Booking-aware (netted) allocation (#171) ─────────────────────
@@ -321,45 +345,45 @@ export function allocateBookingWithNetting(
   return allocation;
 }
 
-// ── The staged portion (api-cloudrun#1302 §4, ruling 7) ──────────
+// ── The staged portion (api-cloudrun#1302 §4, ruling 7; per row since api-cloudrun#1553) ──
 
 /**
- * A booking's **staged portion**: the units its `stores` places at STAGING
- * locations, capped at `breakdown.prepped`.
+ * Whether a booking location entry is a row's staged CLAIM (its
+ * `path_source_item` is a path) rather than a PLAN entry (`null`) —
+ * staging-per-row D2.
+ */
+export function isStagedClaim<L extends { path_source_item: readonly string[] | null }>(
+  loc: L,
+): loc is L & { path_source_item: string[] } {
+  return loc.path_source_item !== null;
+}
+
+/**
+ * A booking's **staged portion**: its staged CLAIMS, whatever row they are for
+ * — every `stores` entry whose `path_source_item` is a row (staging-per-row D2).
  *
  * Prep moves units shelf → a staging location, and `booking.stores` is where
- * those units now live (ruling 7). Unlike the rest of `stores`, which is a
- * recomputable PLAN, this part is a physical fact: an order edit must carry it
+ * those units now live (ruling 7). Unlike the plan entries (`null`), which an
+ * allocator recomputes, a claim is a physical fact: an order edit carries it
  * verbatim (like `units`), and only `quantity − staged` is re-allocated. It is
  * also all that `isAllocationAnchor` keeps for the prepped part of a booking.
  *
- * - **The cap**: entries beyond `prepped` are not staged units — they are a
- *   stale plan that happens to name a staging location (an arrival inbox an
- *   allocator drew from as a last resort). Trimmed from the END of the stored
- *   order, so the result is deterministic.
- * - **`roleOf`** answers a location's role; `undefined` (unknown) reads as
- *   storage, so an unresolvable location is re-allocated rather than frozen.
- *   The API reads it off the ledger's `store_breakdown[].locations[].role`,
- *   with a location point-read when the entry has emptied.
+ * ⚠️ **No location role is consulted, and no cap is applied.** Before claims
+ * named rows, a staged unit was GUESSED from the location's role and capped at
+ * `breakdown.prepped`, because plan entries and staged units shared one shape.
+ * The claim is now stated, the schema bounds Σ claims by the staging key
+ * (`checkStagedClaims`), and a plan entry at a staging location — free stock
+ * in staging — is never staged. The hard cutover (owner, 2026-11-29) removed
+ * the guess rather than keeping it as a legacy arm.
  *
  * Returns the staged stores (each `quantity` recomputed) and their total.
  */
 export function stagedPortion(
-  booking: Pick<Booking, "breakdown" | "stores">,
-  roleOf: (uidLocation: string) => LocationRoleType | undefined,
+  booking: Pick<Booking, "stores">,
 ): { stores: BookingStore[]; quantity: number } {
-  let room = Math.max(0, booking.breakdown.prepped ?? 0);
   const stores: BookingStore[] = [];
   for (const store of booking.stores ?? []) {
-    const locations: BookingStore["locations"] = [];
-    for (const loc of store.locations ?? []) {
-      if (room <= 0) break;
-      if (loc.quantity <= 0) continue;
-      if (locationRole({ role: roleOf(loc.uid_location) }) !== "staging") continue;
-      const quantity = Math.min(loc.quantity, room);
-      locations.push({ ...loc, quantity });
-      room -= quantity;
-    }
+    const locations = (store.locations ?? []).filter((l) => isStagedClaim(l) && l.quantity > 0).map((l) => ({ ...l }));
     if (locations.length > 0) {
       stores.push({ ...store, quantity: locations.reduce((n, l) => n + l.quantity, 0), locations });
     }
@@ -367,13 +391,21 @@ export function stagedPortion(
   return { stores, quantity: stores.reduce((n, s) => n + s.quantity, 0) };
 }
 
+/** The identity of a booking location entry: its location and its row state (staging-per-row D2). */
+function locationEntryKey(loc: { uid_location: string; path_source_item: readonly string[] | null }): string {
+  const path = loc.path_source_item;
+  return `${loc.uid_location}|${path === null ? "null" : path.join("/")}`;
+}
+
 /**
- * Merge store allocations into one `stores` array, summing a location named
+ * Merge store allocations into one `stores` array, summing an entry named
  * twice — how a carried staged portion and a fresh allocation of the rest
- * become one booking's `stores`. Store and location order is first-seen, so
- * the staged entries lead. Zero-quantity locations and stores are dropped.
- * Returns the `query_by_*` arrays beside it, derived the way
- * {@link allocateBookingToStores} derives them.
+ * become one booking's `stores`. An entry's identity is its (location,
+ * `path_source_item`) pair (staging-per-row D2): two rows' claims at one
+ * location stay two entries, and a claim never merges into a plan entry.
+ * Store and entry order is first-seen, so the staged entries lead.
+ * Zero-quantity entries and stores are dropped. Returns the `query_by_*`
+ * arrays beside it ({@link storeQueryBy}).
  */
 export function mergeBookingStores(
   ...allocations: ReadonlyArray<readonly BookingStore[]>
@@ -387,7 +419,8 @@ export function mergeBookingStores(
         byStore.set(store.uid_store, into);
       }
       for (const loc of store.locations) {
-        const found = into.locations.find((l) => l.uid_location === loc.uid_location);
+        const key = locationEntryKey(loc);
+        const found = into.locations.find((l) => locationEntryKey(l) === key);
         if (found) found.quantity += loc.quantity;
         else into.locations.push({ ...loc });
       }
@@ -399,9 +432,5 @@ export function mergeBookingStores(
     if (locations.length === 0) continue;
     stores.push({ ...store, locations, quantity: locations.reduce((n, l) => n + l.quantity, 0) });
   }
-  return {
-    stores,
-    query_by_uid_store: stores.map((s) => s.uid_store),
-    query_by_uid_location: stores.flatMap((s) => s.locations.map((l) => l.uid_location)),
-  };
+  return { stores, ...storeQueryBy(stores) };
 }

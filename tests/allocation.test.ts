@@ -203,7 +203,7 @@ Deno.test("buildReservedByLocation: only bookings that actually hold stock contr
     name: "S",
     default: true,
     quantity: 3,
-    locations: [{ uid_location: id("SL"), name: "L", quantity: 3 }],
+    locations: [{ uid_location: id("SL"), name: "L", quantity: 3, path_source_item: null }],
   }];
   // A returned booking can keep a stale `stores` array; `reserved+prepped+out`
   // is the same definition `quantity_booked` uses, so it must contribute 0.
@@ -222,7 +222,7 @@ Deno.test("addAllocationToReserved: accumulates rather than overwrites", () => {
     name: "S",
     default: true,
     quantity: 2,
-    locations: [{ uid_location: id("SL"), name: "L", quantity: 2 }],
+    locations: [{ uid_location: id("SL"), name: "L", quantity: 2, path_source_item: null }],
   }];
   addAllocationToReserved(reserved, stores);
   addAllocationToReserved(reserved, stores);
@@ -300,7 +300,7 @@ const reserving = (qty: number, startMs: number | null, endMs: number | null): R
     name: "Main",
     default: true,
     quantity: qty,
-    locations: [{ uid_location: id("MainA"), name: "A", quantity: qty }],
+    locations: [{ uid_location: id("MainA"), name: "A", quantity: qty, path_source_item: null }],
   }],
   startMs,
   endMs,
@@ -443,41 +443,38 @@ Deno.test("ranking: within a tier, most units first; equal shelves keep their or
   assertEquals([a, c].sort(compareShelves)[0], a, "stable");
 });
 
-const bookingStore = (locations: Array<{ uid: string; quantity: number }>): BookingStore => ({
+const bookingStore = (locations: Array<{ uid: string; quantity: number; path?: string[] }>): BookingStore => ({
   uid_store: id("Main"),
   name: "Main",
   default: true,
   quantity: locations.reduce((n, l) => n + l.quantity, 0),
-  locations: locations.map((l) => ({ uid_location: l.uid, name: l.uid, quantity: l.quantity })),
+  locations: locations.map((l) => ({ uid_location: l.uid, name: l.uid, quantity: l.quantity, path_source_item: l.path ?? null })),
 });
+const ROW = ["leg", "group", "product"];
 const SHELF = id("Shelf");
 const BACK = id("Back");
 const VAN = id("Van");
-const roles = (uid: string) => (uid === BACK || uid === VAN ? "staging" as const : uid === SHELF ? "storage" as const : undefined);
 
-Deno.test("stagedPortion: a part-prepped booking's staged units are its staging entries", () => {
-  // 10 units: 4 prepped (3 in Back, 1 in the Van), 6 reserved on the shelf.
+Deno.test("stagedPortion: a booking's staged units are its CLAIMS (entries naming a row), wherever they stand", () => {
+  // 10 units: 4 prepped and claimed (3 in Back, 1 in the Van), 6 planned on the shelf.
   const booking = {
-    breakdown: { ...heldBreakdown(6), prepped: 4 },
-    stores: [bookingStore([{ uid: SHELF, quantity: 6 }, { uid: BACK, quantity: 3 }, { uid: VAN, quantity: 1 }])],
+    stores: [bookingStore([
+      { uid: SHELF, quantity: 6 },
+      { uid: BACK, quantity: 3, path: ROW },
+      { uid: VAN, quantity: 1, path: ROW },
+    ])],
   };
-  const staged = stagedPortion(booking, roles);
+  const staged = stagedPortion(booking);
   assertEquals(staged.quantity, 4);
   assertEquals(staged.stores[0].locations.map((l) => [l.uid_location, l.quantity]), [[BACK, 3], [VAN, 1]]);
   assertEquals(staged.stores[0].quantity, 4);
 });
 
-Deno.test("stagedPortion: capped at prepped, trimmed from the end; nothing prepped is nothing staged", () => {
+Deno.test("stagedPortion: a PLAN entry at a staging location is free stock in staging, never staged", () => {
+  // Before claims named rows, this was guessed from the role and capped at
+  // `prepped`; the hard cutover (api-cloudrun#1553) removed the guess.
   const stores = [bookingStore([{ uid: BACK, quantity: 3 }, { uid: VAN, quantity: 2 }])];
-  const capped = stagedPortion({ breakdown: { ...heldBreakdown(1), prepped: 4 }, stores }, roles);
-  assertEquals(capped.stores[0].locations.map((l) => [l.uid_location, l.quantity]), [[BACK, 3], [VAN, 1]]);
-  // A reserved booking whose PLAN drew from staging stages nothing.
-  assertEquals(stagedPortion({ breakdown: heldBreakdown(5), stores }, roles), { stores: [], quantity: 0 });
-});
-
-Deno.test("stagedPortion: an unknown location reads as storage, so it is re-allocated, not frozen", () => {
-  const stores = [bookingStore([{ uid: id("Gone"), quantity: 2 }])];
-  assertEquals(stagedPortion({ breakdown: { ...heldBreakdown(0), prepped: 2 }, stores }, roles).quantity, 0);
+  assertEquals(stagedPortion({ stores }), { stores: [], quantity: 0 });
 });
 
 Deno.test("mergeBookingStores: staged entries lead, a location named twice sums, zeros drop", () => {

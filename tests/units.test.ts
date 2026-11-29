@@ -209,6 +209,8 @@ const OTHER_SHELF = fid("shelf2");
 const RECORD = fid("record1");
 const BOOKING = bookingId(fid("order1"), PRODUCT, legUid("leg1"));
 const SESSION = "0b6c5f3e-7a2d-4c1e-9f8a-3d2b1c0e9f8a";
+/** The booking's one row: every booking-scoped movement names it, and a prepped roster entry records it. */
+const ROSTER_ROW = [legUid("leg1"), PRODUCT];
 
 const place = (collection: "locations" | "bookings" | "out-of-service", uid: string) => ({ collection, uid });
 
@@ -234,6 +236,7 @@ function movementFor(t: CustodyTransition, shelf = SHELF): RosterMovement {
     uid: `${SESSION}|${t.type}|${BOOKING}`,
     type: t.type,
     uid_booking: BOOKING,
+    path_source_item: ROSTER_ROW,
     custody: { from: t.from, to: t.to },
     service: t.service,
     lines,
@@ -443,7 +446,7 @@ Deno.test("foldRosterUnits: a terminal rebook accepts a written-off unit, which 
 Deno.test("foldRosterUnits: a terminal rebook refuses a unit the roster holds with a booking — it did not come back", () => {
   const start: RosterUnits = {
     "1001": { state: "out", uid_booking: BOOKING },
-    "1002": { state: "prepped", uid_booking: BOOKING, uid_location: SHELF },
+    "1002": { state: "prepped", uid_booking: BOOKING, path_source_item: ROSTER_ROW, uid_location: SHELF },
     "1003": { state: "unattributed_out" },
   };
   assertThrows(() => foldRosterUnits(start, rebook("rebook_out", [1001], BOOKING, LEG_B, "returned")), RosterFoldError, `out on ${BOOKING}`);
@@ -453,7 +456,7 @@ Deno.test("foldRosterUnits: a terminal rebook refuses a unit the roster holds wi
 });
 
 Deno.test("foldRosterUnits: a rebook of prepped units is refused — only a complete order carries custody this way", () => {
-  const start: RosterUnits = { "1001": { state: "prepped", uid_booking: BOOKING, uid_location: SHELF } };
+  const start: RosterUnits = { "1001": { state: "prepped", uid_booking: BOOKING, path_source_item: ROSTER_ROW, uid_location: SHELF } };
   assertThrows(() => foldRosterUnits(start, rebook("rebook_out", [1001], BOOKING, LEG_B, "prepped")), RosterFoldError, "prepped custody");
   assertThrows(() => foldRosterUnits(start, rebook("rebook_in", [1001], LEG_B, BOOKING, "prepped")), RosterFoldError, "prepped custody");
 });
@@ -749,6 +752,7 @@ function placed(
     uid: `${SESSION}|${type}|${uid_booking ?? "none"}`,
     type,
     uid_booking,
+    ...(uid_booking === null ? {} : { path_source_item: ROSTER_ROW }),
     custody,
     service: null,
     lines: [{ quantity: numbers.length, location: { from: place("locations", from), to: place("locations", to) }, units: numbers }],
@@ -760,12 +764,12 @@ function placed(
 Deno.test("foldRosterUnits: a lined prep stages a unit (prepped@staging), a restage moves it, an unprep shelves it", () => {
   let roster = shelfRoster([1001, 1002]);
   roster = foldRosterUnits(roster, placed("prep", { from: "reserved", to: "prepped" }, [1001], SHELF, STAGING_BACK));
-  assertEquals(roster["1001"], { state: "prepped", uid_booking: BOOKING, uid_location: STAGING_BACK });
+  assertEquals(roster["1001"], { state: "prepped", uid_booking: BOOKING, path_source_item: ROSTER_ROW, uid_location: STAGING_BACK });
   assertEquals(roster["1002"], shelfRoster([1002])["1002"], "the other unit stays on the shelf");
 
   // Restage: a transfer naming the booking. No custody — the unit stays prepped.
   roster = foldRosterUnits(roster, placed("transfer", null, [1001], STAGING_BACK, STAGING_VAN));
-  assertEquals(roster["1001"], { state: "prepped", uid_booking: BOOKING, uid_location: STAGING_VAN });
+  assertEquals(roster["1001"], { state: "prepped", uid_booking: BOOKING, path_source_item: ROSTER_ROW, uid_location: STAGING_VAN });
 
   roster = foldRosterUnits(roster, placed("unprep", { from: "prepped", to: "reserved" }, [1001], STAGING_VAN, SHELF));
   assertEquals(roster["1001"], shelfRoster([1001])["1001"]);

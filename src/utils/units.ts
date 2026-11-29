@@ -285,8 +285,22 @@ export type RosterUnits = Record<string, UnitRosterEntryType>;
 /** The movement fields the fold reads. */
 export type RosterMovement = Pick<
   Movement,
-  "uid" | "type" | "uid_booking" | "custody" | "service" | "lines" | "units" | "sources"
+  "uid" | "type" | "uid_booking" | "custody" | "service" | "lines" | "units" | "sources" | "path_source_item"
 >;
+
+/**
+ * A prepped roster entry on `booking`, naming the movement's row
+ * (api-cloudrun#1553, D4). A movement that preps units for no row is refused:
+ * every booking-scoped movement names its row (`checkMovementContract`), so one
+ * without is a writer bug, never a legacy shape.
+ */
+function preppedEntry(m: RosterMovement, booking: string, uid_location: string, n: number): UnitRosterEntryType {
+  const path = m.path_source_item;
+  if (path === undefined || path === null) {
+    throw new RosterFoldError(`"${m.type}" preps unit ${n} for no row of ${booking} (path_source_item)`, n);
+  }
+  return { state: "prepped", uid_booking: booking, path_source_item: [...path], uid_location };
+}
 
 /**
  * Unflagged shelf units, ascending — optionally on one location. The manager
@@ -422,9 +436,13 @@ function checkSource(m: RosterMovement, n: number, entry: UnitRosterEntryType | 
       throw refuse();
     case "locations":
       // A RESTAGE (a `transfer` naming a booking, api-cloudrun#1302 ruling 9)
-      // moves only that booking's PREPPED units, never shelf stock.
+      // moves only that booking's PREPPED units, never shelf stock — and only
+      // those prepped for the row it names (api-cloudrun#1553, D6).
       if (isRestage(m)) {
-        if (entry.state === "prepped" && entry.uid_booking === m.uid_booking && entry.uid_location === from.uid) return;
+        if (
+          entry.state === "prepped" && entry.uid_booking === m.uid_booking && entry.uid_location === from.uid &&
+          entry.path_source_item.join("/") === (m.path_source_item ?? []).join("/")
+        ) return;
         throw refuse();
       }
       if (
@@ -467,7 +485,7 @@ function destination(
     case "locations": {
       if (m.custody?.to === "prepped" || isRestage(m)) {
         if (m.uid_booking === null) throw new RosterFoldError(`"${m.type}" preps unit ${n} onto no booking`, n);
-        return { state: "prepped", uid_booking: m.uid_booking, uid_location: to.uid };
+        return preppedEntry(m, m.uid_booking, to.uid, n);
       }
       const flag = shelfFlag(m, "to");
       if (flag === null) return { state: "shelf", uid_location: to.uid, flag: null, uid_out_of_service: null };
@@ -550,6 +568,57 @@ function foldRebook(
     if (m.type === "rebook_in") next[String(n)] = { state: "out", uid_booking: m.uid_booking };
   }
   return next;
+}
+
+/**
+ * The outbound row-move pair, when it names units (api-cloudrun#1553, D4): a
+ * row of a serialized booking moved within its grain while holding PREPPED
+ * units. A prepped entry names its row, so the pair re-keys it, as the rebook
+ * pair re-points an `out` unit:
+ *
+ * - `row_move_out` (`{prepped → null}`, the OLD path) only CHECKS that each
+ *   named unit is prepped on the booking — and, where the entry names a row,
+ *   on that row — and changes nothing;
+ * - `row_move_in` (`{null → prepped}`, the NEW path) re-keys each unit to the
+ *   new path, where it stands.
+ *
+ * Any other key names no units: an `out`, returned or flagged unit's roster
+ * entry carries no row, so nothing it records moves. Inbound row moves carry no
+ * units at all (their contract forbids them).
+ */
+function foldRowMove(
+  roster: RosterUnits,
+  next: RosterUnits,
+  m: RosterMovement,
+  once: (n: number) => void,
+): RosterUnits {
+  const isOut = m.type === "row_move_out";
+  const key = isOut ? m.custody?.from : m.custody?.to;
+  if (key !== "prepped") {
+    throw new RosterFoldError(`"${m.type}" names units in ${key ?? "no"} custody; only a prepped row move names units`);
+  }
+  const path = m.path_source_item;
+  if (m.uid_booking === null || path === undefined || path === null) {
+    throw new RosterFoldError(`"${m.type}" names units but no booking row`);
+  }
+  for (const { number: n } of m.units) {
+    once(n);
+    const entry = next[String(n)];
+    if (entry?.state !== "prepped" || entry.uid_booking !== m.uid_booking) {
+      throw new RosterFoldError(`"${m.type}" moves unit ${n}'s row, but the unit is ${describe(entry)}`, n);
+    }
+    if (isOut) {
+      if (entry.path_source_item.join("/") !== path.join("/")) {
+        throw new RosterFoldError(
+          `"${m.type}" moves unit ${n} off row ${path.join("/")}, but it is prepped for row ${entry.path_source_item.join("/")}`,
+          n,
+        );
+      }
+      continue;
+    }
+    next[String(n)] = preppedEntry(m, m.uid_booking, entry.uid_location, n);
+  }
+  return isOut ? roster : next;
 }
 
 /**
@@ -678,6 +747,8 @@ export function foldRosterUnits(roster: RosterUnits, m: RosterMovement): RosterU
 
   if (m.type === "enroll" || m.type === "unenroll") return foldRosterBoundary(next, m, once);
 
+  if (m.type === "row_move_out" || m.type === "row_move_in") return foldRowMove(roster, next, m, once);
+
   // The subrent rebook pair (one-document-model ruling 57): a subrent Extend
   // moves `stocked` units from leg A's INBOUND booking to leg B's. The roster
   // never names an inbound booking — a stocked unit stands on a shelf, at a
@@ -724,7 +795,7 @@ export function foldRosterUnits(roster: RosterUnits, m: RosterMovement): RosterU
         if (entry?.state !== "shelf" || entry.flag !== null || m.uid_booking === null) {
           throw new RosterFoldError(`"${m.type}" preps unit ${n}, but the unit is ${describe(entry)}`, n);
         }
-        next[String(n)] = { state: "prepped", uid_booking: m.uid_booking, uid_location: entry.uid_location };
+        next[String(n)] = preppedEntry(m, m.uid_booking, entry.uid_location, n);
       } else {
         if (entry?.state !== "prepped" || entry.uid_booking !== m.uid_booking) {
           throw new RosterFoldError(`"${m.type}" unpreps unit ${n}, but the unit is ${describe(entry)}`, n);

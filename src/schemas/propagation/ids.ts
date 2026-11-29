@@ -214,6 +214,7 @@ export type RuleId =
   | "update-order:grain-carry-to-transactions"
   | "update-order:order-to-row-moves"
   | "update-order:row-moves-to-out-of-service"
+  | "update-order:row-moves-to-bookings"
   | "custody-transfer:bookings-to-out-of-service"
   | "update-order:ledger-to-bookings"
   | "update-order:fulfillment-to-cards"
@@ -237,6 +238,7 @@ export type RuleId =
   | "update-purchase:purchase-to-bills"
   | "update-purchase:purchase-to-row-moves"
   | "update-purchase:row-moves-to-out-of-service"
+  | "update-purchase:row-moves-to-bookings-inbound"
   | "create-purchase-bill:bill-to-purchase"
   | "create-purchase-bill:bill-to-settlements"
   | "update-purchase-bill:status-to-purchases"
@@ -277,6 +279,7 @@ export type RuleId =
   | "create-store-transfer:transaction-to-locations"
   | "create-store-transfer:transaction-to-out-of-service"
   | "create-store-transfer:transaction-to-bookings"
+  | "create-store-transfer:transaction-to-bookings-inbound"
   // products.ts
   | "create-product:product-to-tags"
   | "create-product:product-to-tracking-categories"

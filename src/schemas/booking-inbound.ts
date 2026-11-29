@@ -41,7 +41,7 @@ import {
   type InboundUnitSetsType,
   InboundUnitSetsSchema,
 } from "./_inbound-breakdown.ts";
-import { checkBookingCollection, checkBookingDelivery, checkBookingUnitsWithin } from "./_booking-refines.ts";
+import { checkBookingCollection, checkBookingDelivery, checkBookingUnitsWithin, checkStagedClaims } from "./_booking-refines.ts";
 import { BOOKING_CORE, type Booking, type BookingStore } from "./booking.ts";
 import type { FirestoreTimestampType } from "./common.ts";
 import { ItemUid } from "./_uid.ts";
@@ -174,6 +174,7 @@ export const InboundBookingSchema: z.ZodType<InboundBooking> = z.strictObject({
   .superRefine(checkBookingCollection)
   .superRefine(checkBookingDelivery)
   .superRefine(checkBookingUnitsWithin(INBOUND_UNIT_BUCKETS))
+  .superRefine(checkStagedClaims("received"))
   .meta({
     title: "InboundBooking",
     collection: "bookings-inbound",

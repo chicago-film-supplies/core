@@ -2463,11 +2463,71 @@ export function locationRole(loc: { role?: LocationRoleType }): LocationRoleType
 }
 
 
-/** A single location within a store breakdown entry. */
-export interface StoreBreakdownLocation {
+// ── One store/location base (api-cloudrun#1553, staging-per-row D1) ────────
+//
+// Three documents say "units at locations of stores": the ledger's
+// `store_breakdown` (physical supply), a booking's `stores` (plan entries and
+// staged claims) and an out-of-service record's `stores` (its flagged units).
+// They share a head — the store's id, name and default flag, then its
+// quantity and locations; each location's id, name and quantity — and differ
+// only in what follows. The head is declared ONCE here and each schema spreads
+// it, so the shared nodes are the same instances (and carry the same
+// `column`/`label` meta) on all three, while each keeps its own key order: the
+// ledger puts `crms_stock_level_id` before `quantity`, which `.extend` (it
+// appends) could not express.
+
+/** What every store-location entry starts with: the ledger's, a booking's, an out-of-service record's. */
+export interface StoreLocationBase {
   uid_location: string;
   name: string;
   quantity: number;
+}
+
+/** What every store entry carries, over its own location type `L`. */
+export interface StoreEntryBase<L extends StoreLocationBase> {
+  uid_store: string;
+  name: string;
+  default: boolean;
+  quantity: number;
+  locations: L[];
+}
+
+/** The display name of a store or location entry — one instance, one column. */
+const STORE_ENTRY_NAME: z.ZodType<string> = z.string().meta({ column: true });
+
+/** The head every store-location schema spreads first: `uid_location`, `name`. */
+export const STORE_LOCATION_HEAD: { uid_location: z.ZodType<string>; name: z.ZodType<string> } = {
+  uid_location: FirestoreId,
+  name: STORE_ENTRY_NAME,
+};
+
+/** The head every store entry schema spreads first: `uid_store`, `name`, `default`. */
+export const STORE_ENTRY_HEAD: {
+  uid_store: z.ZodType<string>;
+  name: z.ZodType<string>;
+  default: z.ZodType<boolean>;
+} = {
+  uid_store: FirestoreId,
+  name: STORE_ENTRY_NAME,
+  default: z.boolean(),
+};
+
+/**
+ * A store or location entry's `quantity`, from each document's own leaf (the
+ * ledger's `z.number().min(0)`, a booking's or record's `z.int()`), labelled
+ * the one way every surface shows it.
+ */
+export function storeQuantityField<Q extends z.ZodType<number>>(leaf: Q): Q {
+  return leaf.meta({ column: true, label: "Quantity" });
+}
+
+/** A store entry's `locations`, over its own location schema. */
+export function storeLocationsField<L extends StoreLocationBase>(location: z.ZodType<L>): z.ZodType<L[]> {
+  return z.array(location).meta({ label: "Location" });
+}
+
+/** A single location within a store breakdown entry. */
+export interface StoreBreakdownLocation extends StoreLocationBase {
   /**
    * Whether this location is one of THIS product's default storage locations —
    * the per-product copy of `locations/{uid}.products[uid_product].default`.
@@ -2488,13 +2548,8 @@ export interface StoreBreakdownLocation {
 }
 
 /** A single store entry in a stock breakdown, containing its locations. */
-export interface StoreBreakdownEntry {
-  uid_store: string;
-  name: string;
-  default: boolean;
+export interface StoreBreakdownEntry extends StoreEntryBase<StoreBreakdownLocation> {
   crms_stock_level_id: number | null;
-  quantity: number;
-  locations: StoreBreakdownLocation[];
 }
 
 /**
@@ -2517,9 +2572,8 @@ export interface StoreBreakdownEntry {
  * stored. Tighten to required — if at all — in a later release.
  */
 export const StoreBreakdownLocationSchema: z.ZodType<StoreBreakdownLocation> = z.strictObject({
-  uid_location: FirestoreId,
-  name: z.string().meta({ column: true }),
-  quantity: z.number().min(0).meta({ column: true, label: "Quantity" }), // physical shelf count — can't go negative
+  ...STORE_LOCATION_HEAD,
+  quantity: storeQuantityField(z.number().min(0)), // physical shelf count — can't go negative
   default: z.boolean(),
   max: z.number().nullable(),
   // Bounded above by `quantity` — a shelf cannot hold more broken units than
@@ -2536,12 +2590,10 @@ export const StoreBreakdownLocationSchema: z.ZodType<StoreBreakdownLocation> = z
 
 /** Zod schema for StoreBreakdownEntry. */
 export const StoreBreakdownEntrySchema: z.ZodType<StoreBreakdownEntry> = z.strictObject({
-  uid_store: FirestoreId,
-  name: z.string().meta({ column: true }),
-  default: z.boolean(),
+  ...STORE_ENTRY_HEAD,
   crms_stock_level_id: z.int().nullable(),
-  quantity: z.number().min(0).meta({ column: true, label: "Quantity" }), // Σ of this store's location quantities — can't go negative
-  locations: z.array(StoreBreakdownLocationSchema).meta({ label: "Location" }),
+  quantity: storeQuantityField(z.number().min(0)), // Σ of this store's location quantities — can't go negative
+  locations: storeLocationsField(StoreBreakdownLocationSchema),
 });
 
 // ── Address ─────────────────────────────────────────────────────────

@@ -86,6 +86,12 @@ import {
   type OOSReasonType,
   OrgSnapshotCore,
   type OrgPathNodeType,
+  STORE_ENTRY_HEAD,
+  STORE_LOCATION_HEAD,
+  type StoreEntryBase,
+  type StoreLocationBase,
+  storeLocationsField,
+  storeQuantityField,
   TimestampFields,
   UidNameRef,
   type UidNameRefType,
@@ -314,22 +320,13 @@ function unitsOverBreakdown(
 }
 
 /** A location within a store affected by an out-of-service record. */
-export interface OOSStoreLocation {
-  uid_location: string;
-  name: string;
-  quantity: number;
+export interface OOSStoreLocation extends StoreLocationBase {
   transactionQuantity: number;
   max?: number | null;
 }
 
 /** A store affected by an out-of-service record. */
-export interface OOSStore {
-  uid_store: string;
-  name: string;
-  default: boolean;
-  quantity: number;
-  locations: OOSStoreLocation[];
-}
+export type OOSStore = StoreEntryBase<OOSStoreLocation>;
 
 /**
  * Date object — booking-style start/end with paired Firestore timestamps.
@@ -455,9 +452,8 @@ export interface OutOfService {
 }
 
 const OOSStoreLocationSchema: z.ZodType<OOSStoreLocation> = z.strictObject({
-  uid_location: FirestoreId,
-  name: z.string().meta({ column: true }),
-  quantity: z.int().meta({ column: true, label: "Quantity" }),
+  ...STORE_LOCATION_HEAD,
+  quantity: storeQuantityField(z.int()),
   transactionQuantity: z.int(),
   max: z.int().nullable().optional(),
 });
@@ -475,11 +471,9 @@ const OOSStoreLocationSchema: z.ZodType<OOSStoreLocation> = z.strictObject({
 // lenient shape), so the staged-input case this default was protecting has no
 // call site anywhere in either repo. Removed rather than split.
 const OOSStoreSchema: z.ZodType<OOSStore> = z.strictObject({
-  uid_store: FirestoreId,
-  name: z.string().meta({ column: true }),
-  default: z.boolean(),
-  quantity: z.int().meta({ column: true, label: "Quantity" }),
-  locations: z.array(OOSStoreLocationSchema).meta({ label: "Location" }),
+  ...STORE_ENTRY_HEAD,
+  quantity: storeQuantityField(z.int()),
+  locations: storeLocationsField(OOSStoreLocationSchema),
 });
 
 const OOSDatesSchema: z.ZodType<OOSDates> = z.strictObject({

@@ -477,6 +477,8 @@ export {
   StoreBreakdownLocationSchema,
   type StoreBreakdownEntry,
   type StoreBreakdownLocation,
+  type StoreEntryBase,
+  type StoreLocationBase,
   LOCATION_ROLES,
   LocationRoleEnum,
   locationRole,

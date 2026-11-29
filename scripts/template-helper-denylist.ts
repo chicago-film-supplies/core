@@ -244,8 +244,10 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "addAllocationToReserved", // netting building block
     "shelfTier", // ranks a ledger location for a pick
     "compareShelves", // ditto, as a sort comparator
-    "stagedPortion", // needs a role resolver over the ledger; a writer's carry-forward
+    "stagedPortion", // a writer's carry-forward of a booking's staged claims
     "mergeBookingStores", // a writer's merge of carried + fresh allocations
+    "storeQueryBy", // a writer's query_by mirror derivation
+    "isStagedClaim", // a writer's read of an entry's claim / plan state
   ],
   // `bookings.uid` construction and DEcomposition — a template renders a
   // document that already carries its own `uid`; it never derives one and
@@ -586,6 +588,14 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // projections (stock campaign P1). A template renders one document and is
   // handed no journal. Listed in UTIL_MODULES only so the drift guard sees its exports.
   journal: [
+    // The staged-claims fold (api-cloudrun#1553, D3): a writer's and the
+    // audit's re-derivation from MOVEMENTS, which a render is not handed. A
+    // render reads the claims already stored on the booking's `stores`.
+    "drawStagedClaims",
+    "finishStagedClaims",
+    "stagedClaims",
+    "startStagedClaims",
+    "stepStagedClaims",
     // Write-path halves of ruling 65a (D4, D7): a writer splits a booking's
     // quantity across its rows and posts row-move pairs; a render does neither.
     "apportionToRows",

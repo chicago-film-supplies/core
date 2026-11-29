@@ -37,6 +37,7 @@ import {
   MOVEMENT_TYPES,
 } from "../schemas/mod.ts";
 import { perUnitCostAt4dp, roundDivHalfUp } from "./money.ts";
+import { storeQueryBy } from "./allocation.ts";
 
 // ── Money ───────────────────────────────────────────────────────────
 
@@ -889,10 +890,8 @@ export function applyMovementToLedger(
   next.quantity_out_of_service = service.quantity_out_of_service;
   next.quantity_in_service = service.quantity_in_service;
 
-  next.query_by_uid_store = next.store_breakdown.map((s) => s.uid_store);
-  next.query_by_uid_location = next.store_breakdown.flatMap((s) =>
-    s.locations.map((l) => l.uid_location)
-  );
+  ({ query_by_uid_store: next.query_by_uid_store, query_by_uid_location: next.query_by_uid_location } =
+    storeQueryBy(next.store_breakdown));
   next.updated_at = now;
 
   return {

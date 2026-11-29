@@ -263,9 +263,12 @@ export const MOVEMENT_TYPES = [
   // `row_move_in` `{null → k}` naming the NEW one, quantity `n`, on the row's
   // unchanged booking.
   //
-  // Nothing moved physically, so no lines, no cost, no ledger effect, and no
-  // units: the booking's unit sets do not change (it is one booking), so a
-  // named unit would only make the unit replay delete and re-add it. The
+  // Nothing moved physically, so no lines, no cost and no ledger effect. The
+  // booking's unit sets do not change (it is one booking). Units appear on a
+  // pair only when its key is `prepped` (api-cloudrun#1553, D4): a prepped
+  // roster entry names its row, so the out half names the row's prepped units
+  // (checked there) and the in half re-keys them to the new path. The unit
+  // replay deletes and re-adds them in one session, netting to nothing. The
   // booking replay nets each pair to zero; the per-row fold (old path −n, new
   // path +n) is an order-independent sum, so a path a later row re-occupies
   // (`item.uid` repeats within a document) is harmless.
@@ -446,6 +449,13 @@ export const MOVEMENT_TYPES = [
   // `path_source_item` (ruling 33's `ROW_MOVE_REPOINT`).
   "receipt_row_move_out",
   "receipt_row_move_in",
+  // The inbound twin of a RESTAGE (api-cloudrun#1553, staging-per-row D8): a
+  // purchase row's RECEIVED units moving between two staging locations, custody
+  // null, naming the inbound booking and its row. A `transfer` cannot name an
+  // inbound booking — it is an outbound-ladder type, and a type that ever needs
+  // both ladders is a new twin (ruling 59). Named for the receipt, as
+  // `receipt_row_move_*` is.
+  "receipt_transfer",
   // Placement only — nets to zero on ownership and touches no cost.
   "transfer",
   "return_to_service",
@@ -916,8 +926,13 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
   // The row-move pair: one-sided custody on ONE booking, nothing physical, and
   // `units: "forbidden"` because the booking's unit sets do not change. See the
   // vocabulary.
-  row_move_out: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "forbidden", uncounted: "lineless" },
-  row_move_in: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "forbidden", uncounted: "lineless" },
+  // Units are ALLOWED on the outbound pair (api-cloudrun#1553, D4) for one
+  // reason: a PREPPED roster entry names its row, so a pair carrying `prepped`
+  // names the row's prepped units and the roster re-keys them to the new path
+  // (`foldRosterUnits`). The booking's unit SETS still do not change — the
+  // booking replay nets each pair to zero. Any other key names none.
+  row_move_out: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
+  row_move_in: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
   // A one-sided line: the units leave both the shelf and ownership, and that is
   // what drops `quantity_held`.
   //
@@ -1119,6 +1134,20 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
   // The twins of `row_move_out` / `row_move_in` on the inbound ladder.
   receipt_row_move_out: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "forbidden", uncounted: "lineless" },
   receipt_row_move_in: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "forbidden", uncounted: "lineless" },
+  // The inbound twin of a restage (staging-per-row D8): received units move
+  // staging → staging and stay received, so custody is forbidden exactly as on
+  // `transfer`. Booking required — a receipt_transfer IS a restage; a plain
+  // move of placed stock is a `transfer`. Service forbidden: a unit received
+  // damaged is flagged, not received, so it is never a staged claim.
+  receipt_transfer: {
+    custody: "forbidden",
+    cost: "forbidden",
+    places: { from: ["locations"], to: ["locations"] },
+    booking: "required",
+    service: "forbidden",
+    units: "allowed",
+    uncounted: "refused",
+  },
   // The twin of `flag` on the inbound ladder (ruling 59): a unit received
   // damaged, flagged where it stands on the staging shelf, custody `received →
   // damaged`. In place, always, as `flag` is. Booking required: it is always a
@@ -1375,6 +1404,7 @@ export const INBOUND_LADDER_MOVEMENT_TYPES: readonly ForwardMovementTypeType[] =
   "receive_flag",
   "receipt_row_move_out",
   "receipt_row_move_in",
+  "receipt_transfer",
 ];
 
 /** {@link MovementContract.booking_ladder} for one forward contract. */
@@ -2199,8 +2229,6 @@ const UNITS_FORBIDDEN_REASON: Partial<Record<MovementTypeType, string>> = {
   reclass_in: "it moves units between two products' rosters, which the twin reclass does by count",
   count_open: "a serialized product's units are placed by its roster's enroll, not by a count boundary",
   count_close: "a serialized product's units are placed by its roster's enroll, not by a count boundary",
-  row_move_out: "it moves a row's custody within ONE booking, whose unit sets do not change",
-  row_move_in: "it moves a row's custody within ONE booking, whose unit sets do not change",
   receipt_row_move_out: "it moves a row's custody within ONE booking, whose unit sets do not change",
   receipt_row_move_in: "it moves a row's custody within ONE booking, whose unit sets do not change",
 };
@@ -2996,14 +3024,24 @@ export interface StoreTransferLineInputType {
    * say whose staged units moved. The api stamps it on the `transfer` as
    * `path_source_item`. Only with `uid_booking`.
    *
-   * ⚠️ **Release order: the api first, this once.** The api deployed before the
-   * ruling-65a window parses this line as a `z.strictObject` and REFUSES the
-   * key; the line strips unknown keys from the release that reads it, so only
-   * that first send waits on the api. An api that does not receive it takes the
-   * booking's only row on its fulfillment, or its owner row
-   * (`chooseBookingOwner`) when two rows share it.
+   * REQUIRED with `uid_booking` or `uid_booking_inbound`, and refused without
+   * either (api-cloudrun#1553, D6): a staged claim names its row, so a restage
+   * that did not would have to guess whose claims move. A hard cutover (owner,
+   * 2026-11-29) — the manager sends it from the same window. Optional on the
+   * interface because it is conditional.
    */
   path_source_item?: string[];
+  /**
+   * An INBOUND restage (api-cloudrun#1553, staging-per-row D8): a purchase
+   * row's RECEIVED units move between two staging locations and stay received.
+   * The api writes it as a `receipt_transfer` naming this inbound booking and
+   * its purchase. A sibling of `uid_booking` rather than a widened one, because
+   * one booking id grammar serves both collections and a bare id cannot say
+   * which it names (the line's per-collection `oos` key is the precedent).
+   * Exclusive with `uid_booking` and with `oos`; `path_source_item` names the
+   * purchase row.
+   */
+  uid_booking_inbound?: string;
 }
 
 /** Zod schema for {@link StoreTransferLineInputType}. */
@@ -3015,12 +3053,25 @@ export const StoreTransferLineInput: z.ZodType<StoreTransferLineInputType> = z.o
   units: UnitSet.optional(),
   uid_booking: BookingId.optional(),
   path_source_item: z.array(ItemUid).min(1).optional(),
-}).refine((l) => l.path_source_item === undefined || l.uid_booking !== undefined, {
-  message: "path_source_item names the order row a restage is for, so it is sent with uid_booking",
+  uid_booking_inbound: BookingId.optional(),
+}).refine((l) => (l.path_source_item === undefined) === (l.uid_booking === undefined && l.uid_booking_inbound === undefined), {
+  message: "a restage names its row: path_source_item travels with uid_booking or uid_booking_inbound, and never without",
+  path: ["path_source_item"],
+}).refine((l) => {
+  const booking = l.uid_booking ?? l.uid_booking_inbound;
+  return l.path_source_item === undefined || booking === undefined || rowOffBookingIssue(l.path_source_item, booking) === null;
+}, {
+  message: "a restage's path_source_item must be a row of the booking it names",
   path: ["path_source_item"],
 }).refine((l) => l.uid_booking === undefined || l.oos === null, {
   message: "a restage moves a booking's prepped units, never an out-of-service record's",
   path: ["uid_booking"],
+}).refine((l) => l.uid_booking_inbound === undefined || l.uid_booking === undefined, {
+  message: "a restage names ONE booking: uid_booking (an order's) or uid_booking_inbound (a purchase's), never both",
+  path: ["uid_booking_inbound"],
+}).refine((l) => l.uid_booking_inbound === undefined || l.oos === null, {
+  message: "an inbound restage moves a purchase row's received units, never an out-of-service record's",
+  path: ["uid_booking_inbound"],
 }).refine((l) => l.from !== l.to, {
   message: "a transfer line moves units to a DIFFERENT location",
   path: ["to"],

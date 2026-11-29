@@ -151,6 +151,8 @@ function movementBase(type: MovementTypeType, over: Record<string, unknown> = {}
     receipt_row_move_out: { from: "stocked", to: null },
     receipt_row_move_in: { from: null, to: "stocked" },
     receive_flag: { from: "received", to: "damaged" },
+    // The inbound restage (staging-per-row D8): custody forbidden, as on `transfer`.
+    receipt_transfer: null,
     transfer: null,
     return_to_service: null,
     // `with_booking`: the fixture attaches a booking, so it names the one
@@ -219,6 +221,7 @@ function movementBase(type: MovementTypeType, over: Record<string, unknown> = {}
     receipt_row_move_out: null,
     receipt_row_move_in: null,
     receive_flag: { from: null, to: "damaged" },
+    receipt_transfer: null,
     transfer: null,
     return_to_service: null,
     flag: { from: null, to: "damaged" },
@@ -1145,11 +1148,12 @@ Deno.test("CreateStoreTransferInput takes explicit lines", () => {
   );
 });
 
-Deno.test("a restage line names its order row only beside its booking (ruling 65a)", () => {
+Deno.test("a restage line names its order row, and only beside its booking (ruling 65a, api-cloudrun#1553)", () => {
   const line = { from: LOC_A, to: LOC_B, quantity: 2, oos: null };
   const booked = { ...line, uid_booking: BOOKING };
   assertEquals(StoreTransferLineInput.safeParse({ ...booked, path_source_item: OUTBOUND_ROW }).success, true, "a restage naming its row");
-  assertEquals(StoreTransferLineInput.safeParse(booked).success, true, "the row is optional until the manager sends it");
+  // Required since api-cloudrun#1553 (D6, a hard cutover): a staged claim names its row.
+  assertEquals(StoreTransferLineInput.safeParse(booked).success, false, "a restage names its row");
   const orphan = StoreTransferLineInput.safeParse({ ...line, path_source_item: OUTBOUND_ROW });
   assertEquals(orphan.success, false, "a row with no booking names nothing");
   assertEquals(orphan.error?.issues.map((i) => i.path.join(".")), ["path_source_item"]);
@@ -1337,7 +1341,7 @@ function issuePaths(doc: unknown): string[] {
   return r.success ? [] : r.error.issues.map((i) => i.path.join("."));
 }
 
-Deno.test("rule 5: only the twin reclass, the count boundaries and the row-move pairs forbid units", () => {
+Deno.test("rule 5: only the twin reclass, the count boundaries and the INBOUND row-move pair forbid units", () => {
   // A reclass moves units between two products' rosters; a count boundary is
   // not where a serialized product's units are placed (its roster's `enroll`
   // is), so naming one there would place it twice. The subrent types ALLOW
@@ -1352,11 +1356,13 @@ Deno.test("rule 5: only the twin reclass, the count boundaries and the row-move 
     "receipt_row_move_out",
     "reclass_in",
     "reclass_out",
-    // The row-move pairs (ruling 65a as amended, D7): custody changes ROW
-    // inside one booking, whose unit sets do not change.
-    "row_move_in",
-    "row_move_out",
   ]);
+  // The OUTBOUND row-move pair allows units since api-cloudrun#1553 (D4): a
+  // prepped roster entry names its row, so a pair carrying `prepped` names the
+  // row's prepped units and `foldRosterUnits` re-keys them. The inbound pair
+  // still forbids them: no inbound roster state names a row.
+  assertEquals(MOVEMENT_CONTRACTS.row_move_out.units, "allowed");
+  assertEquals(MOVEMENT_CONTRACTS.row_move_in.units, "allowed");
   for (const t of ["subrent_in", "subrent_out", "return_to_supplier"] as const) {
     assertEquals(MOVEMENT_CONTRACTS[t].units, "allowed", t);
   }

@@ -2,7 +2,7 @@
  * Booking document schema — Firestore collection: bookings
  */
 import { z } from "zod";
-import { BookingId, FirestoreId } from "./_uid.ts";
+import { BookingId, FirestoreId, ItemUid } from "./_uid.ts";
 import { chicagoInstant } from "./_datetime.ts";
 import {
   BOOKING_UNIT_BUCKETS,
@@ -12,7 +12,7 @@ import {
   BookingUnitSetsSchema,
 } from "./_breakdown.ts";
 import { BookingActions, type BookingActionType } from "./custody.ts";
-import { checkBookingCollection, checkBookingDelivery, checkBookingUnitsWithin } from "./_booking-refines.ts";
+import { checkBookingCollection, checkBookingDelivery, checkBookingUnitsWithin, checkStagedClaims } from "./_booking-refines.ts";
 import {
   Address,
   type AddressType,
@@ -22,6 +22,12 @@ import {
   type FirestoreTimestampType,
   OrgSnapshotCore,
   type OrgPathNodeType,
+  STORE_ENTRY_HEAD,
+  STORE_LOCATION_HEAD,
+  type StoreEntryBase,
+  type StoreLocationBase,
+  storeLocationsField,
+  storeQuantityField,
 } from "./common.ts";
 
 export const BOOKING_STATUSES = [
@@ -93,21 +99,34 @@ export {
   isInboundTerminal,
 } from "./_inbound-breakdown.ts";
 
-/** A specific location within a store allocated for a booking. */
-export interface BookingStoreLocation {
-  uid_location: string;
-  name: string;
-  quantity: number;
+/**
+ * One location entry of a booking's `stores`: a PLAN entry (where the allocator
+ * points pickers) or a staged CLAIM (units pulled for one row of this booking,
+ * sitting at a staging location). `path_source_item` says which
+ * (api-cloudrun#1553, staging-per-row D2), and it is REQUIRED:
+ *
+ * - **an array** — a CLAIM for that row (`path_source_item` is a path of the
+ *   booking's source document, a row of THIS booking: `rowOffBookingIssue`).
+ *   Re-derived from the journal by `stagedClaims` (`@cfs/core/utils/journal`),
+ *   never edited by hand. The ladder's staging key bounds the total:
+ *   Σ claims ≤ `breakdown.prepped` outbound, `breakdown.received` inbound.
+ * - **`null`** — a PLAN entry, whatever the location's role: free stock in
+ *   staging is legal and drawn last.
+ *
+ * ⚠️ **A hard cutover** (owner, 2026-11-29): there is no legacy arm. The
+ * stored entries are backfilled in the window that deploys this beta
+ * (`api-cloudrun/.claude/plans/staging-per-row-spec.md` § Release order), so a
+ * role-and-cap guess at which entries are staged no longer exists anywhere.
+ *
+ * The key sits on each entry, not on the booking, because a booking aggregates
+ * several rows (`cfs-items`). One (location, path) appears at most once.
+ */
+export interface BookingStoreLocation extends StoreLocationBase {
+  path_source_item: string[] | null;
 }
 
 /** A store and its locations assigned to a booking. */
-export interface BookingStore {
-  uid_store: string;
-  name: string;
-  default: boolean;
-  quantity: number;
-  locations: BookingStoreLocation[];
-}
+export type BookingStore = StoreEntryBase<BookingStoreLocation>;
 
 /**
  * Full Firestore document for a booking — an AGGREGATE per
@@ -284,9 +303,10 @@ export const BookingDestinationRefSchema: z.ZodType<BookingDestinationRef> = z.s
 });
 
 const BookingStoreLocationSchema: z.ZodType<BookingStoreLocation> = z.strictObject({
-  uid_location: FirestoreId,
-  name: z.string().meta({ column: true }),
-  quantity: z.int().meta({ column: true, label: "Quantity" }),
+  ...STORE_LOCATION_HEAD,
+  quantity: storeQuantityField(z.int()),
+  // A row's CLAIM, or `null` for a PLAN entry — see the interface.
+  path_source_item: z.array(ItemUid).min(1).nullable(),
 });
 
 /**
@@ -297,11 +317,9 @@ const BookingStoreLocationSchema: z.ZodType<BookingStoreLocation> = z.strictObje
  * be a copy to keep in step for no gain.
  */
 export const BookingStoreSchema: z.ZodType<BookingStore> = z.strictObject({
-  uid_store: FirestoreId,
-  name: z.string().meta({ column: true }),
-  default: z.boolean(),
-  quantity: z.int().meta({ column: true, label: "Quantity" }),
-  locations: z.array(BookingStoreLocationSchema).meta({ label: "Location" }),
+  ...STORE_ENTRY_HEAD,
+  quantity: storeQuantityField(z.int()),
+  locations: storeLocationsField(BookingStoreLocationSchema),
 });
 
 // ── Update input ──────────────────────────────────────────────
@@ -698,7 +716,7 @@ export const BookingSchema: z.ZodType<Booking> = z.strictObject({
   version: BOOKING_CORE.version,
   created_at: BOOKING_CORE.created_at,
   updated_at: BOOKING_CORE.updated_at,
-}).superRefine(checkBookingCollection).superRefine(checkBookingDelivery).superRefine(checkBookingUnitsWithin(BOOKING_UNIT_BUCKETS)).meta({
+}).superRefine(checkBookingCollection).superRefine(checkBookingDelivery).superRefine(checkBookingUnitsWithin(BOOKING_UNIT_BUCKETS)).superRefine(checkStagedClaims("prepped")).meta({
   title: "Booking",
   collection: "bookings",
   displayDefaults: {

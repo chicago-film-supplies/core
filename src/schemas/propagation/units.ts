@@ -43,13 +43,13 @@ const sharedRules: CollectionRule[] = [
         source: ["units"],
         target: ["units"],
         transform:
-          "lineless prep / unprep: an unflagged shelf unit becomes `prepped` on the booking where it stands, and back",
+          "lineless prep / unprep: an unflagged shelf unit becomes `prepped` on the booking where it stands, naming the movement's row (`path_source_item`, api-cloudrun#1553 D4), and back. A revert's release writes IN-PLACE lines L → L at the claimed sites instead, partitioned per row from that row's claims and roster entries, never by position",
       },
       {
         source: ["lines", "units"],
         target: ["units"],
         transform:
-          "per line, by its `to` place: outside → removed; bookings/B → `out` on B; out-of-service/R → `away` at R; locations/L → `prepped` when custody lands in prepped, else `shelf` at L carrying the arrival's flag and the record in `sources[]`",
+          "per line, by its `to` place: outside → removed; bookings/B → `out` on B; out-of-service/R → `away` at R; locations/L → `prepped` on the movement's row when custody lands in prepped, else `shelf` at L carrying the arrival's flag and the record in `sources[]`. An outbound row-move pair carrying `prepped` names the row's prepped units: the out half checks them, the in half re-keys each to the new row (api-cloudrun#1553 D4). A `receipt_transfer` moves unflagged shelf units staging → staging",
       },
     ],
   },

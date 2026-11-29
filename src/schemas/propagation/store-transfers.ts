@@ -146,7 +146,7 @@ const createStoreTransferRules: CollectionRule[] = [
     target: "bookings",
     mode: "co-write",
     invariant:
-      "A RESTAGE — a transfer line naming `uid_booking` (api-cloudrun#1302 ruling 9) — moves that booking's prepped units between two staging locations, and the booking's `stores` is where its staged units live (ruling 7), so the same commit moves the booking's staging entries from the source to the destination. Refused unless both ends are staging and the booking holds at least that many staged at the source; a line with no booking moves no booking.",
+      "A RESTAGE — a transfer line naming `uid_booking` (api-cloudrun#1302 ruling 9) — moves that booking's prepped units between two staging locations, and the booking's `stores` is where its staged units live (ruling 7), so the same commit moves the booking's staged CLAIMS from the source to the destination. Since api-cloudrun#1553 a claim names its row (`stores[].locations[].path_source_item`, D2) and the restage names the row whose claims move (`path_source_item`); the moved claims are RE-DERIVED from `stagedClaims` (`@cfs/core/utils/journal`) over the booking's stored claims plus this movement, never edited by hand. Refused unless both ends are staging and the row holds at least that many claimed at the source; a line with no booking moves no booking.",
     enforced_by: [{
       kind: "test",
       ref:
@@ -160,7 +160,35 @@ const createStoreTransferRules: CollectionRule[] = [
       {
         source: ["lines", "location"],
         target: ["stores", "locations", "quantity"],
-        transform: "−quantity at the line's `from` staging location, +quantity at its `to`",
+        transform: "the row's claims re-derived by `stagedClaims`: −quantity at the line's `from` staging location, +quantity at its `to`, both on the named row",
+      },
+      {
+        source: [],
+        target: ["query_by_uid_location"],
+        transform: "rebuilt from the post-restage stores",
+      },
+    ],
+  },
+  {
+    id: "create-store-transfer:transaction-to-bookings-inbound",
+    source: "transactions",
+    target: "bookings-inbound",
+    mode: "co-write",
+    invariant:
+      "An INBOUND restage — a transfer line naming `uid_booking_inbound` (api-cloudrun#1553, staging-per-row D8) — moves a purchase row's RECEIVED units between two staging locations as one `receipt_transfer` (custody null, the inbound ladder's twin of a restaging `transfer`, naming its purchase in `sources[]` and the row in `path_source_item`). The inbound booking's `stores` holds its received units as claims per row exactly as an outbound booking holds its prepped ones, so the same commit moves that row's claims from the source to the destination, re-derived by `stagedClaims(\"inbound\", …)`. A twin rule rather than a second target on `create-store-transfer:transaction-to-bookings`, because a rule names one collection. Refused unless both ends are staging and the row holds at least that many claimed at the source.",
+    enforced_by: [{
+      kind: "test",
+      ref: "api-cloudrun/tests/integration/bookings/stagingPerRow.test.ts::inbound: an inbound restage names its row",
+      clause:
+        "a line naming uid_booking_inbound writes one receipt_transfer on the inbound ladder and moves the named purchase row's claims from the source staging location to the destination in the transfer's own commit",
+      gates: true,
+    }],
+    transaction: "create-store-transfer",
+    fields: [
+      {
+        source: ["lines", "location"],
+        target: ["stores", "locations", "quantity"],
+        transform: "the row's claims re-derived by `stagedClaims`: −quantity at the line's `from` staging location, +quantity at its `to`",
       },
       {
         source: [],
@@ -180,6 +208,7 @@ const createStoreTransferTransaction: TransactionDefinition = {
     "create-store-transfer:transaction-to-locations",
     "create-store-transfer:transaction-to-out-of-service",
     "create-store-transfer:transaction-to-bookings",
+    "create-store-transfer:transaction-to-bookings-inbound",
     "units:transactions-to-roster",
   ],
 };

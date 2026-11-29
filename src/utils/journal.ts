@@ -65,10 +65,13 @@ import {
   type BookingLadderType,
   type ComponentTypeType,
   CUSTODY_HISTORY_KEYS,
+  type DocSourceType,
   INBOUND_HISTORY_KEYS,
   INBOUND_RECEIVED_KEYS,
   INBOUND_RETURNED_KEYS,
   type InboundBreakdown,
+  locationRole,
+  type LocationRoleType,
   OUTBOUND_RECEIVED_KEYS,
   OUTBOUND_RETURNED_KEYS,
   MOVEMENT_CONTRACTS,
@@ -577,6 +580,370 @@ export function rowMovePairs<L extends BookingLadderType>(
     }
   }
   return [...outs, ...ins];
+}
+
+// ── Staged claims, per row (api-cloudrun#1553, staging-per-row D3) ──
+
+/**
+ * Each ladder's STAGING key: the custody key whose units sit at a staging
+ * location for one row of the booking — `prepped` (pulled for an order) and
+ * `received` (arrived for a purchase, in the inbox). A per-ladder table in the
+ * `Record<BookingLadderType, …>` pattern ({@link ROW_MOVE_TYPES}), and the ONE
+ * place a fold reads it: `INBOUND_STAGE_TWINS` says the same pairing for
+ * DISPLAY and is never read for arithmetic (`tests/staged-claims.test.ts`
+ * asserts the two agree).
+ */
+export const STAGING_KEY: { readonly outbound: "prepped"; readonly inbound: "received" } = {
+  outbound: "prepped",
+  inbound: "received",
+};
+
+/** Each ladder's rebook pair — the halves that may never carry its staging key. */
+const REBOOK_TYPES: Readonly<Record<BookingLadderType, readonly MovementTypeType[]>> = {
+  outbound: ["rebook_out", "rebook_in"],
+  inbound: ["subrent_rebook_out", "subrent_rebook_in"],
+};
+
+/** Each ladder's RESTAGE: a custody-null move of one row's staged units between staging locations. */
+const RESTAGE_TYPE: Readonly<Record<BookingLadderType, MovementTypeType>> = {
+  outbound: "transfer",
+  inbound: "receipt_transfer",
+};
+
+/**
+ * One staged CLAIM: `quantity` units pulled for (arrived for) one ROW of one
+ * booking, sitting at one staging location. The stored form is a booking
+ * location entry whose `path_source_item` is that row (staging-per-row D2).
+ */
+export interface StagedClaim {
+  uid_booking: string;
+  path_source_item: string[];
+  uid_location: string;
+  quantity: number;
+}
+
+/** A movement as {@link stepStagedClaims} reads it — no order fields, so a writer can step movements it is staging. */
+export interface StagedClaimStepMovement {
+  uid: string;
+  type: MovementTypeType;
+  uid_booking: string | null;
+  /** Pairs a row-move's halves: they share the write's stored session. */
+  uuid_session: string;
+  custody: MovementCustodyType | null;
+  path_source_item?: readonly string[] | null;
+  lines: ReadonlyArray<{ quantity: number; location: { from: DocSourceType | null; to: DocSourceType | null } }>;
+}
+
+/** A movement as {@link stagedClaims} reads it: the step fields plus {@link replayOrder}'s. */
+export interface StagedClaimMovement extends StagedClaimStepMovement, ReplayOrdered {}
+
+/**
+ * Units a movement drew from staging beyond the claims there — clamped to
+ * zero rather than refused, because a check-out or a put-away may legitimately
+ * take unclaimed staging stock (a lineless prep's units, a pre-staging
+ * check-out at a location since made staging). The audit reports each one.
+ */
+export interface StagedClaimClamp {
+  movement: string;
+  uid_booking: string;
+  path_source_item: string[];
+  uid_location: string;
+  quantity: number;
+}
+
+/** Units one row's draw took from ANOTHER row's claim at the same location (ruling 2's `staged_from_other_rows`). */
+export interface StagedCrossRowDraw {
+  movement: string;
+  uid_booking: string;
+  /** The row the movement acts for. */
+  path_source_item: string[];
+  /** The row whose claim shrank. */
+  from_path_source_item: string[];
+  uid_location: string;
+  quantity: number;
+}
+
+/** What {@link stagedClaims} (or {@link finishStagedClaims}) returns. */
+export interface StagedClaimsResult {
+  /** Every live claim, sorted by booking, then row, then location. */
+  claims: StagedClaim[];
+  clamped: StagedClaimClamp[];
+  crossRow: StagedCrossRowDraw[];
+  /** Movements that move staged units but name no row, so attribute to none. */
+  unrowed: string[];
+}
+
+/**
+ * A journal the claims fold cannot accept: a rebook half carrying the staging
+ * key (only a COMPLETE order is carried or repointed, so prod holds none and a
+ * new one must fail loudly), or a row-move in half with no out half before it.
+ * The audit catches it per booking, as it catches a `RosterFoldError`.
+ */
+export class StagedClaimsError extends Error {
+  /** The movement the fold refused. */
+  readonly movement: string;
+  constructor(message: string, movement: string) {
+    super(message);
+    this.name = "StagedClaimsError";
+    this.movement = movement;
+  }
+}
+
+/** The running state of a claims fold. Opaque: build it with {@link startStagedClaims}. */
+export interface StagedClaimsState {
+  /** booking → location → row key → claim. */
+  readonly byBooking: Map<string, Map<string, Map<string, StagedClaim>>>;
+  /** `session|booking` → the claims each out half lifted, in out-half order. */
+  readonly pending: Map<string, StagedClaim[][]>;
+  readonly clamped: StagedClaimClamp[];
+  readonly crossRow: StagedCrossRowDraw[];
+  readonly unrowed: string[];
+}
+
+const rowKey = (path: readonly string[]): string => path.join("/");
+
+function claimsAt(state: StagedClaimsState, booking: string, location: string): Map<string, StagedClaim> {
+  let byLoc = state.byBooking.get(booking);
+  if (!byLoc) state.byBooking.set(booking, byLoc = new Map());
+  let byRow = byLoc.get(location);
+  if (!byRow) byLoc.set(location, byRow = new Map());
+  return byRow;
+}
+
+function addClaim(state: StagedClaimsState, booking: string, path: readonly string[], location: string, q: number): void {
+  if (q <= 0) return;
+  const at = claimsAt(state, booking, location);
+  const found = at.get(rowKey(path));
+  if (found) found.quantity += q;
+  else at.set(rowKey(path), { uid_booking: booking, path_source_item: [...path], uid_location: location, quantity: q });
+}
+
+/**
+ * Seed a claims fold with stored claims — a booking's `stores` entries whose
+ * `path_source_item` is an array — or nothing, to fold a whole journal.
+ */
+export function startStagedClaims(seed: readonly StagedClaim[] = []): StagedClaimsState {
+  const state: StagedClaimsState = { byBooking: new Map(), pending: new Map(), clamped: [], crossRow: [], unrowed: [] };
+  for (const c of seed) addClaim(state, c.uid_booking, c.path_source_item, c.uid_location, c.quantity);
+  return state;
+}
+
+/**
+ * Take up to `quantity` claimed units at one location for one row: that row's
+ * own claim first, then — only where `crossRow` — the OTHER rows' claims of the
+ * same booking at that location, in ascending row-key order. The ONE
+ * attribution the fold and a writer share, so a stored claim and its
+ * re-derivation cannot disagree about whose units a draw took (ruling 2).
+ *
+ * Within one location this is the only order that is replayable: the movement
+ * names the location and the acting row, never whose units it took, so a draw
+ * beyond the acting row's claim takes another row's claim before anything
+ * unclaimed. Which LOCATION a check-out draws from (own claims, then shelves,
+ * then other rows' locations) is the writer's choice and is visible in the
+ * lines.
+ *
+ * Returns what was taken per row (the acting row's included) and the remainder
+ * no claim covered.
+ */
+export function drawStagedClaims(
+  state: StagedClaimsState,
+  booking: string,
+  path: readonly string[],
+  location: string,
+  quantity: number,
+  crossRow: boolean,
+): { taken: { path_source_item: string[]; quantity: number }[]; remainder: number } {
+  const at = state.byBooking.get(booking)?.get(location);
+  const taken: { path_source_item: string[]; quantity: number }[] = [];
+  let left = quantity;
+  if (!at) return { taken, remainder: left };
+  const own = rowKey(path);
+  const order = [own, ...(crossRow ? [...at.keys()].filter((k) => k !== own).sort() : [])];
+  for (const key of order) {
+    if (left <= 0) break;
+    const claim = at.get(key);
+    if (!claim) continue;
+    const take = Math.min(left, claim.quantity);
+    claim.quantity -= take;
+    if (claim.quantity === 0) at.delete(key);
+    taken.push({ path_source_item: [...claim.path_source_item], quantity: take });
+    left -= take;
+  }
+  return { taken, remainder: left };
+}
+
+function isStaging(place: DocSourceType | null, roleOf: (uid: string) => LocationRoleType | undefined): place is DocSourceType {
+  return place !== null && place.collection === "locations" && locationRole({ role: roleOf(place.uid) }) === "staging";
+}
+
+/**
+ * Fold ONE movement into a claims state (staging-per-row D3). The caller
+ * supplies the order: {@link stagedClaims} sorts a stored journal by
+ * {@link replayOrder}; a writer steps the movements it is about to commit in
+ * the order it numbers them.
+ *
+ * Only movements of `ladder` ({@link movementLadder}) naming a booking count:
+ *
+ * - **into staging** — a line whose `to` is a staging location, on a movement
+ *   whose custody lands in the staging key: + its quantity on the movement's
+ *   row at that location.
+ * - **out of staging** — a line whose `from` is a staging location, on a
+ *   movement whose custody leaves the staging key: the row's claim there,
+ *   then other rows' ({@link drawStagedClaims}); what no claim covers is
+ *   clamped to zero and reported.
+ * - **a restage** (`transfer` outbound, `receipt_transfer` inbound; custody
+ *   null): the row's OWN claim moves from `from` to `to`, never another row's.
+ * - **a row-move pair** (`ROW_MOVE_TYPES`, custody on the staging key): the
+ *   i-th out half of a (session, booking) lifts ALL of its old row's claims, and
+ *   the i-th in half lands them on its new row — positional, because the halves
+ *   carry no sites. `rowMovePairs` emits outs then ins in move order, and the
+ *   writer numbers them in that order (`tests/staged-claims.test.ts` pins a
+ *   swap).
+ * - **a rebook half carrying the staging key** throws {@link StagedClaimsError}.
+ *
+ * A movement that would move claims but names no row is recorded in
+ * `unrowed` and skipped.
+ */
+export function stepStagedClaims(
+  ladder: BookingLadderType,
+  state: StagedClaimsState,
+  m: StagedClaimStepMovement,
+  roleOf: (uidLocation: string) => LocationRoleType | undefined,
+): void {
+  if (m.uid_booking === null || movementLadder(m.type) !== ladder) return;
+  const booking = m.uid_booking;
+  const key = STAGING_KEY[ladder];
+  const path = m.path_source_item ?? null;
+
+  if (REBOOK_TYPES[ladder].includes(m.type) && (m.custody?.from === key || m.custody?.to === key)) {
+    throw new StagedClaimsError(
+      `"${m.type}" carries "${key}" units, which a rebook cannot carry: only a complete order is carried or repointed`,
+      m.uid,
+    );
+  }
+
+  const rowMove = ROW_MOVE_TYPES[ladder];
+  if (m.type === rowMove.out || m.type === rowMove.in) {
+    const isOut = m.type === rowMove.out;
+    if ((isOut ? m.custody?.from : m.custody?.to) !== key) return;
+    if (path === null) {
+      state.unrowed.push(m.uid);
+      return;
+    }
+    const queueKey = `${m.uuid_session}|${booking}`;
+    const queue = state.pending.get(queueKey) ?? [];
+    if (isOut) {
+      const lifted: StagedClaim[] = [];
+      for (const at of state.byBooking.get(booking)?.values() ?? []) {
+        const claim = at.get(rowKey(path));
+        if (!claim) continue;
+        at.delete(rowKey(path));
+        lifted.push(claim);
+      }
+      queue.push(lifted);
+      state.pending.set(queueKey, queue);
+      return;
+    }
+    const lifted = queue.shift();
+    if (lifted === undefined) {
+      throw new StagedClaimsError(`"${m.type}" on ${booking} has no "${rowMove.out}" before it in its session`, m.uid);
+    }
+    if (queue.length === 0) state.pending.delete(queueKey);
+    for (const c of lifted) addClaim(state, booking, path, c.uid_location, c.quantity);
+    return;
+  }
+
+  const restage = m.type === RESTAGE_TYPE[ladder] && m.custody === null;
+  const into = restage || m.custody?.to === key;
+  const outOf = restage || m.custody?.from === key;
+  if (!into && !outOf) return;
+  const touches = m.lines.some((l) => (outOf && isStaging(l.location.from, roleOf)) || (into && isStaging(l.location.to, roleOf)));
+  if (!touches) return;
+  if (path === null) {
+    state.unrowed.push(m.uid);
+    return;
+  }
+  for (const line of m.lines) {
+    let moving = line.quantity;
+    if (outOf && isStaging(line.location.from, roleOf)) {
+      const from = line.location.from.uid;
+      const drawn = drawStagedClaims(state, booking, path, from, line.quantity, !restage);
+      for (const t of drawn.taken) {
+        if (rowKey(t.path_source_item) === rowKey(path)) continue;
+        state.crossRow.push({
+          movement: m.uid,
+          uid_booking: booking,
+          path_source_item: [...path],
+          from_path_source_item: t.path_source_item,
+          uid_location: from,
+          quantity: t.quantity,
+        });
+      }
+      if (drawn.remainder > 0) {
+        state.clamped.push({
+          movement: m.uid,
+          uid_booking: booking,
+          path_source_item: [...path],
+          uid_location: from,
+          quantity: drawn.remainder,
+        });
+      }
+      // A restage moves only what the row held at its source.
+      if (restage) moving = line.quantity - drawn.remainder;
+    }
+    if (into && isStaging(line.location.to, roleOf)) addClaim(state, booking, path, line.location.to.uid, moving);
+  }
+}
+
+/**
+ * The claims a fold leaves, sorted by booking, then row, then location.
+ * Throws {@link StagedClaimsError} when a row-move out half never met its in
+ * half — its claims would otherwise vanish.
+ */
+export function finishStagedClaims(state: StagedClaimsState): StagedClaimsResult {
+  for (const [queueKey, queue] of state.pending) {
+    if (queue.length > 0) {
+      throw new StagedClaimsError(`a row-move out half in ${queueKey} has no in half`, queueKey);
+    }
+  }
+  const claims: StagedClaim[] = [];
+  for (const byLoc of state.byBooking.values()) {
+    for (const byRow of byLoc.values()) {
+      for (const c of byRow.values()) if (c.quantity > 0) claims.push({ ...c, path_source_item: [...c.path_source_item] });
+    }
+  }
+  claims.sort((a, b) =>
+    a.uid_booking.localeCompare(b.uid_booking) ||
+    rowKey(a.path_source_item).localeCompare(rowKey(b.path_source_item)) ||
+    a.uid_location.localeCompare(b.uid_location)
+  );
+  return { claims, clamped: [...state.clamped], crossRow: [...state.crossRow], unrowed: [...state.unrowed] };
+}
+
+/**
+ * **Every booking's staged claims on one ladder, re-derived from the journal**
+ * (api-cloudrun#1553, staging-per-row D3): {@link stepStagedClaims} over
+ * `movements` in {@link replayOrder}, from `seed` (empty for a whole journal).
+ * The input is not mutated or assumed sorted, so a shuffled journal gives the
+ * same answer. Every claim-bearing movement postdates `REBUILD_AT_MS`, where
+ * replay order is record order.
+ *
+ * Writers never edit a claim by hand: they re-derive it this way, and
+ * `api-cloudrun`'s staged-claims audit (to be created) re-derives every
+ * booking's and diffs it against `stores`.
+ *
+ * @param roleOf - a location's role; `undefined` reads as storage
+ *   (`locationRole`), so an unknown location never holds a claim
+ */
+export function stagedClaims(
+  ladder: BookingLadderType,
+  movements: readonly StagedClaimMovement[],
+  roleOf: (uidLocation: string) => LocationRoleType | undefined,
+  seed: readonly StagedClaim[] = [],
+): StagedClaimsResult {
+  const state = startStagedClaims(seed);
+  for (const m of [...movements].sort(replayOrder)) stepStagedClaims(ladder, state, m, roleOf);
+  return finishStagedClaims(state);
 }
 
 /** Each booking's named units per history key of one ladder, as the journal leaves them. */

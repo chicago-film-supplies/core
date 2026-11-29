@@ -433,6 +433,15 @@ const RECORD_FOLLOWS_PURCHASE_ROW_MOVE: EnforcementRef = {
   gates: true,
 };
 
+/** A moved purchase row's received claims follow it, asserted at the purchase writer (api-cloudrun#1553, D8). */
+const INBOUND_CLAIMS_FOLLOW_ROW_MOVE: EnforcementRef = {
+  kind: "test",
+  ref: "api-cloudrun/tests/integration/bookings/stagingPerRow.test.ts::inbound: a purchase regroup re-keys the moved row's received claims",
+  clause:
+    "in the commit that posts a receipt row-move pair, the inbound booking's claims naming the moved purchase row's OLD path are re-keyed to the NEW one, and the inbound booking is rewritten for every row the write moves",
+  gates: true,
+};
+
 const updatePurchaseBillRules: CollectionRule[] = [
   {
     id: "update-purchase:purchase-to-row-moves",
@@ -460,6 +469,21 @@ const updatePurchaseBillRules: CollectionRule[] = [
     trigger: "a purchase row a record names changes path within its pair",
     fields: [
       { source: ["items", "path"], target: ["path_source_item"], transform: "the row's new path, where the record named its old one" },
+    ],
+  },
+  {
+    id: "update-purchase:row-moves-to-bookings-inbound",
+    source: "purchases",
+    target: "bookings-inbound",
+    mode: "co-write",
+    invariant:
+      "The payable twin of `update-order:row-moves-to-bookings` (ruling 80; api-cloudrun#1553, D8). An inbound booking's staged claims — its `received` units in the staging inbox, per purchase row — follow their row: in the commit that posts a receipt row-move pair, every claim naming the moved row's OLD path is re-keyed to the NEW one, at the same location and quantity, from the map the pair is posted from. The inbound booking is rewritten for every row the write moves, claims or not, so a put-away racing the move loses its compare-and-swap.",
+    enforced_by: [INBOUND_CLAIMS_FOLLOW_ROW_MOVE],
+    transaction: "update-purchase",
+    trigger: "a purchase row of an inbound booking changes path within its pair",
+    fields: [
+      { source: ["items", "path"], target: ["stores", "locations", "path_source_item"], transform: "the row's new path, where a claim named its old one" },
+      { source: [], target: ["updated_at"], transform: "stamped on every inbound booking a receipt row-move pair is posted on" },
     ],
   },
   {
@@ -760,6 +784,7 @@ const updatePurchaseTransaction: TransactionDefinition = {
     "update-purchase:purchase-to-bills",
     "update-purchase:purchase-to-row-moves",
     "update-purchase:row-moves-to-out-of-service",
+    "update-purchase:row-moves-to-bookings-inbound",
   ],
 };
 

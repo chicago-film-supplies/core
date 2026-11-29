@@ -35,7 +35,8 @@
  */
 
 import { z } from "zod";
-import { BookingId, FirestoreId, OutOfServiceId } from "./_uid.ts";
+import { BookingId, FirestoreId, ItemUid, OutOfServiceId } from "./_uid.ts";
+import { rowOffBookingIssue } from "../utils/booking-id.ts";
 import { FirestoreTimestamp, type FirestoreTimestampType, OOS_FLAG_REASONS, type OOSFlagReasonType } from "./common.ts";
 
 /** The states a rostered unit can be in. See {@link UnitRosterEntryType}. */
@@ -72,7 +73,21 @@ export type UnitRosterEntryType =
     flag: OOSFlagReasonType | null;
     uid_out_of_service: string | null;
   }
-  | { state: "prepped"; uid_booking: string; uid_location: string }
+  | {
+    state: "prepped";
+    uid_booking: string;
+    /**
+     * The booking ROW the unit was prepped for (api-cloudrun#1553, D4): a
+     * booking aggregates rows, so the booking alone cannot say whose staged
+     * unit this is. A path of the booking's source document, on THIS booking
+     * (`rowOffBookingIssue`); a row move re-keys it (`row_move_in`).
+     * Required: a hard cutover (owner, 2026-11-29) — the stored entries are
+     * backfilled from each unit's latest lined movement in the window that
+     * deploys it.
+     */
+    path_source_item: string[];
+    uid_location: string;
+  }
   | { state: "out"; uid_booking: string }
   | { state: "away"; uid_out_of_service: string }
   | { state: "unattributed_out" };
@@ -90,7 +105,15 @@ export const UnitRosterEntry: z.ZodType<UnitRosterEntryType> = z.discriminatedUn
     message: "a flagged shelf unit names the record that flagged it, and an unflagged one names none",
     path: ["uid_out_of_service"],
   }),
-  z.strictObject({ state: z.literal("prepped"), uid_booking: BookingId, uid_location: FirestoreId }),
+  z.strictObject({
+    state: z.literal("prepped"),
+    uid_booking: BookingId,
+    path_source_item: z.array(ItemUid).min(1),
+    uid_location: FirestoreId,
+  }).superRefine((e, ctx) => {
+    const off = rowOffBookingIssue(e.path_source_item, e.uid_booking);
+    if (off !== null) ctx.addIssue({ code: "custom", path: ["path_source_item"], message: off });
+  }),
   z.strictObject({ state: z.literal("out"), uid_booking: BookingId }),
   z.strictObject({ state: z.literal("away"), uid_out_of_service: OutOfServiceId }),
   z.strictObject({ state: z.literal("unattributed_out") }),

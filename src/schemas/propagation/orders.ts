@@ -479,7 +479,7 @@ const createOrderRules: CollectionRule[] = [
         source: ["store_breakdown"],
         target: ["stores"],
         transform:
-          "allocateBookingToStores() — draws quantity from default store first, then alphabetical",
+          "allocateBookingToStores() — draws quantity from default store first, then alphabetical. Writes PLAN entries (`path_source_item: null`, api-cloudrun#1553 D2); a new booking holds no staged claims.",
       },
       {
         source: ["store_breakdown"],
@@ -725,7 +725,7 @@ const updateOrderRules: CollectionRule[] = [
         source: ["store_breakdown"],
         target: ["stores"],
         transform:
-          "allocateBookingToStores() — only for part-prepped/prepped/active status",
+          "allocateBookingToStores() — only for part-prepped/prepped/active status. Writes PLAN entries (`path_source_item: null`) for the unstaged rest; the staged CLAIMS carried are only those whose `path_source_item` is a row of THIS booking (api-cloudrun#1553 D3), re-derived by `stagedClaims` across a row move, repoint or leg move rather than copied from the stored booking, so a target never carries a claim off another booking's row.",
       },
       { source: ["store_breakdown"], target: ["query_by_uid_store"] },
       { source: ["store_breakdown"], target: ["shortage"] },
@@ -848,7 +848,7 @@ const grainCarryRules: CollectionRule[] = [
     target: "transactions",
     mode: "co-write",
     invariant:
-      "What the carry moves is journaled as the rental extension's pair, per (row, bucket) (ruling 65a): a lineless `rebook_out` (custody {bucket → null}) on each booking whose bucket fell, naming the source ROW and moving that row's live custody (`custodyNetBySourceItem`), and a `rebook_in` ({null → bucket}) on each whose bucket rose, naming the target row. Each (row, bucket) has its own sub-session under the row's (a movement id is {rowSub}|{type}|{booking}), outs numbered before ins. No lines, no ledger effect. A bucket that does not net to zero across the grain is a thrown error, never journaled, since the carry creates no custody.",
+      "What the carry moves is journaled as the rental extension's pair, per (row, bucket) (ruling 65a): a lineless `rebook_out` (custody {bucket → null}) on each booking whose bucket fell, naming the source ROW and moving that row's live custody (`custodyNetBySourceItem`), and a `rebook_in` ({null → bucket}) on each whose bucket rose, naming the target row. Each (row, bucket) has its own sub-session under the row's (a movement id is {rowSub}|{type}|{booking}), outs numbered before ins. No lines, no ledger effect. A bucket that does not net to zero across the grain is a thrown error, never journaled, since the carry creates no custody. A carry never carries PREPPED units — it runs only on a complete order — so it moves no staged claim, and `stagedClaims` refuses a rebook half that carries `prepped` (api-cloudrun#1553 D3a).",
     enforced_by: [GRAIN_CARRY_JOURNAL],
     transaction: "update-order",
     fields: [
@@ -882,6 +882,24 @@ const RECORD_FOLLOWS_ROW_MOVE: EnforcementRef = {
   gates: true,
 };
 
+/** A moved row's staged claims follow it, asserted at each writer that posts a pair (api-cloudrun#1553, D3a). */
+const CLAIMS_FOLLOW_ROW_MOVE: EnforcementRef = {
+  kind: "test",
+  ref: "api-cloudrun/tests/integration/bookings/stagingPerRow.test.ts::a pure regroup keeps the moved row's claims and roster entries on its new path",
+  clause:
+    "in the commit that posts a row-move pair, through each of updateOrder, a fulfillment edit and an exchange create, the booking's claims and the roster's prepped entries for the moved row are re-keyed from the old path to the new one, and a booking whose rows moved is rewritten even when it holds no claims",
+  gates: true,
+};
+
+/** The pairing contract the writers and the fold share — pure, in `@cfs/core/utils/journal`. */
+const CLAIMS_PAIR_BY_POSITION: EnforcementRef = {
+  kind: "test",
+  ref: "core/tests/staged-claims.test.ts::stagedClaims: an equal-quantity row-move swap carries each row's claims to its new path",
+  clause:
+    "the i-th row-move out half of a (session, booking, staging key) pairs with its i-th in half, so a swap of two rows whose claims sit at different sites lands each set on the right row, on both ladders",
+  gates: true,
+};
+
 const rowMoveRules: CollectionRule[] = [
   {
     id: "update-order:order-to-row-moves",
@@ -908,6 +926,20 @@ const rowMoveRules: CollectionRule[] = [
     trigger: "a fulfillment row a record names changes path within its booking grain",
     fields: [
       { source: ["items", "path"], target: ["path_source_item"], transform: "the row's new path, where the record named its old one" },
+    ],
+  },
+  {
+    id: "update-order:row-moves-to-bookings",
+    source: "fulfillments",
+    target: "bookings",
+    mode: "co-write",
+    invariant:
+      "A booking's staged claims (`stores[].locations[]` entries whose `path_source_item` is a row) follow their row (api-cloudrun#1553, D3a): in the commit that posts a row-move pair, every claim naming the moved row's OLD path is re-keyed to the NEW one, at the same location and quantity, from the writer's old → new map — the map the pair is posted from. The out half moves ALL of the row's claims, so nothing chooses sites. The booking is rewritten (`updated_at`) for EVERY row the write moves, claims or not, so a lever action racing the move loses its compare-and-swap and re-reads (ruling 1). On a serialized product the pair carrying `prepped` names the row's prepped units, and the roster's prepped entries are re-keyed by `foldRosterUnits`.",
+    enforced_by: [CLAIMS_FOLLOW_ROW_MOVE, CLAIMS_PAIR_BY_POSITION],
+    trigger: "a fulfillment row of a booking changes path within its booking grain",
+    fields: [
+      { source: ["items", "path"], target: ["stores", "locations", "path_source_item"], transform: "the row's new path, where a claim named its old one" },
+      { source: [], target: ["updated_at"], transform: "stamped on every booking a row-move pair is posted on" },
     ],
   },
 ];
@@ -948,7 +980,7 @@ const custodyTransferRules: CollectionRule[] = [
     target: "transactions",
     mode: "co-write",
     invariant:
-      "Custody moving BETWEEN bookings is journaled, decided by `planCustodyTransfer` (`@cfs/core/utils/custody`): a complete-order grain carry or repoint as a lineless `rebook_out` {bucket → null} on each booking that gives units and a `rebook_in` {null → bucket} on each that takes them; a substitution's prepped units as an `unprep` on X and a `prep` on Y. Journaled per ROW (ruling 65a): each movement names its row, the giving half the source row and the taking half the target row (the inbound rebook pair's precedent), and moves that row's live per-row custody, so a two-row booking writes one movement per (row, bucket). Each (kind, row, bucket) has its own sub-session under the row's, outs numbered first. A transfer that does not net to zero per custody bucket, moves anything but prepped across products, or names tracked units is refused, never journaled.",
+      "Custody moving BETWEEN bookings is journaled, decided by `planCustodyTransfer` (`@cfs/core/utils/custody`): a complete-order grain carry or repoint as a lineless `rebook_out` {bucket → null} on each booking that gives units and a `rebook_in` {null → bucket} on each that takes them; a substitution's prepped units as an `unprep` on X and a `prep` on Y. Journaled per ROW (ruling 65a): each movement names its row, the giving half the source row and the taking half the target row (the inbound rebook pair's precedent), and moves that row's live per-row custody, so a two-row booking writes one movement per (row, bucket). Each (kind, row, bucket) has its own sub-session under the row's, outs numbered first. A transfer that does not net to zero per custody bucket, moves anything but prepped across products, or names tracked units is refused, never journaled. A carry or repoint runs only on a complete order, so neither carries PREPPED units or staged claims; a substitution's prepped units leave X's claims by the `unprep` and land on Y's by the `prep` (api-cloudrun#1553 D3a). A staged substitution that cannot move is refused and kept.",
     enforced_by: [SUBSTITUTION_JOURNALED],
     fields: [
       { source: ["uid_product"], target: ["uid_product"] },
@@ -999,6 +1031,7 @@ const updateOrderTransaction: TransactionDefinition = {
     "custody-transfer:bookings-to-out-of-service",
     "update-order:order-to-row-moves",
     "update-order:row-moves-to-out-of-service",
+    "update-order:row-moves-to-bookings",
     "update-order:bookings-to-order",
     "update-order:ledger-to-bookings",
     ...STOCK_STEPS,
@@ -1126,7 +1159,8 @@ const updateBookingRules: CollectionRule[] = [
       {
         source: ["stores"],
         target: ["stores"],
-        transform: "copied from booking.stores",
+        transform:
+          "re-derived from the record's own journal (where its flagged units stand), never copied from booking.stores — a booking's stores hold plan entries and per-row staged claims (api-cloudrun#1553), neither of which is the record's",
       },
       {
         source: [],

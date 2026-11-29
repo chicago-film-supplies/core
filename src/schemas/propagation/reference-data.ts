@@ -179,6 +179,26 @@ const updateLocationTypeRules: CollectionRule[] = [
 
 // ── Location cascades ───────────────────────────────────────────
 
+
+/**
+ * The ONE field mapping of the three location-rename rules (ledgers, bookings,
+ * out-of-service records; api-cloudrun#1553 D1): they rename one shared entry
+ * shape (`StoreLocationBase`) under each document's own stores key, so the
+ * mapping is declared once and the rules stay three. The writer SPREADS each
+ * entry, so every other key survives — a booking claim's `path_source_item`
+ * above all, which a rebuilt entry would drop.
+ */
+function locationRenameFields(storesKey: "store_breakdown" | "stores"): CollectionRule["fields"] {
+  return [
+    {
+      source: ["name"],
+      target: [storesKey, "locations", "name"],
+      transform:
+        "updates name where uid_location matches within each store's location array, spreading the entry so its other keys (a claim's path_source_item) survive",
+    },
+  ];
+}
+
 const updateLocationRules: CollectionRule[] = [
   {
     id: "update-location:name-to-inventory-ledgers",
@@ -196,14 +216,7 @@ const updateLocationRules: CollectionRule[] = [
         "row `inventory-ledgers←locations` — every store_breakdown[].locations[].name vs locations/{uid}.name",
       gates: true,
     }],
-    fields: [
-      {
-        source: ["name"],
-        target: ["store_breakdown", "locations", "name"],
-        transform:
-          "updates name where uid_location matches within each store's location array",
-      },
-    ],
+    fields: locationRenameFields("store_breakdown"),
   },
   {
     id: "update-location:placement-to-inventory-ledgers",
@@ -260,14 +273,7 @@ const updateLocationRules: CollectionRule[] = [
         "row `bookings←locations`, applying this rule's own status != complete filter; completed bookings are counted separately and never fail",
       gates: true,
     }],
-    fields: [
-      {
-        source: ["name"],
-        target: ["stores", "locations", "name"],
-        transform:
-          "updates name where uid_location matches within each store's location array",
-      },
-    ],
+    fields: locationRenameFields("stores"),
   },
   {
     id: "update-location:name-to-out-of-service",
@@ -285,14 +291,7 @@ const updateLocationRules: CollectionRule[] = [
         "row `out-of-service←locations`, unfiltered by status as this invariant requires. NOT EXERCISED on either env today (2 prod / 8 dev OOS records, none carrying a store)",
       gates: true,
     }],
-    fields: [
-      {
-        source: ["name"],
-        target: ["stores", "locations", "name"],
-        transform:
-          "updates name where uid_location matches within each store's location array",
-      },
-    ],
+    fields: locationRenameFields("stores"),
   },
   {
     id: "update-location:name-to-transactions",

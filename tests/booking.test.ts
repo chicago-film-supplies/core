@@ -72,6 +72,8 @@ Deno.test("BookingSchema validates with stores", () => {
         uid_location: "testloc1000000000000",
         name: "Shelf A",
         quantity: 5,
+        // A PLAN entry (api-cloudrun#1553 D2): an allocator's pick, not a staged claim.
+        path_source_item: null,
       }],
     }],
     query_by_uid_store: ["teststore10000000000"],
