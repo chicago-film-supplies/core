@@ -340,8 +340,8 @@ function isInboundUnitBucket(key: InboundBreakdownKeyType): key is InboundUnitBu
   return INBOUND_UNIT_BUCKET_SET.has(key);
 }
 
-function inboundService(side: InboundServiceSide): OOSReasonType | null {
-  return side === "none" ? null : side;
+function inboundService(axis: InboundServiceSide): OOSReasonType | null {
+  return axis === "none" ? null : axis;
 }
 
 /**

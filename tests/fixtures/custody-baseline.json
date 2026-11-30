@@ -1,0 +1,2256 @@
+{
+ "outbound": {
+  "rental": {
+   "quoted": {
+    "owns": true,
+    "closed": false,
+    "live": 0,
+    "history": false,
+    "status": "quoted",
+    "offers": [],
+    "steps": {
+     "prep": null,
+     "unprep": null,
+     "check_out": null,
+     "check_out_undo": null,
+     "check_in": null,
+     "check_in_undo": null,
+     "mark_lost": null,
+     "mark_lost_undo": null,
+     "mark_damaged": null,
+     "mark_damaged_undo": null,
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "reserved": {
+    "owns": true,
+    "closed": false,
+    "live": 0,
+    "history": false,
+    "status": "reserved",
+    "offers": [
+     {
+      "rule": "prep",
+      "max": 2,
+      "natural": true
+     },
+     {
+      "rule": "check_out",
+      "max": 2,
+      "natural": false
+     }
+    ],
+    "steps": {
+     "prep": {
+      "moved": {
+       "reserved": -1,
+       "prepped": 1
+      },
+      "movements": [
+       "prep"
+      ]
+     },
+     "unprep": null,
+     "check_out": null,
+     "check_out_undo": null,
+     "check_in": null,
+     "check_in_undo": null,
+     "mark_lost": null,
+     "mark_lost_undo": null,
+     "mark_damaged": null,
+     "mark_damaged_undo": null,
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "prepped": {
+    "owns": true,
+    "closed": false,
+    "live": 2,
+    "history": true,
+    "status": "prepped",
+    "offers": [
+     {
+      "rule": "check_out",
+      "max": 2,
+      "natural": true
+     },
+     {
+      "rule": "unprep",
+      "max": 2,
+      "natural": false
+     }
+    ],
+    "steps": {
+     "prep": null,
+     "unprep": {
+      "moved": {
+       "reserved": 1,
+       "prepped": -1
+      },
+      "movements": [
+       "unprep"
+      ]
+     },
+     "check_out": {
+      "moved": {
+       "prepped": -1,
+       "out": 1
+      },
+      "movements": [
+       "check_out"
+      ]
+     },
+     "check_out_undo": null,
+     "check_in": null,
+     "check_in_undo": null,
+     "mark_lost": null,
+     "mark_lost_undo": null,
+     "mark_damaged": null,
+     "mark_damaged_undo": null,
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "out": {
+    "owns": true,
+    "closed": false,
+    "live": 2,
+    "history": true,
+    "status": "active",
+    "offers": [
+     {
+      "rule": "check_in",
+      "max": 2,
+      "natural": true
+     },
+     {
+      "rule": "mark_lost",
+      "max": 2,
+      "natural": false
+     },
+     {
+      "rule": "mark_damaged",
+      "max": 2,
+      "natural": false
+     },
+     {
+      "rule": "mark_cleaning",
+      "max": 2,
+      "natural": false
+     },
+     {
+      "rule": "mark_maintenance",
+      "max": 2,
+      "natural": false
+     },
+     {
+      "rule": "check_out_undo",
+      "max": 2,
+      "natural": false
+     }
+    ],
+    "steps": {
+     "prep": null,
+     "unprep": null,
+     "check_out": null,
+     "check_out_undo": {
+      "moved": {
+       "prepped": 1,
+       "out": -1
+      },
+      "movements": [
+       "check_out_undo"
+      ]
+     },
+     "check_in": {
+      "moved": {
+       "out": -1,
+       "returned": 1
+      },
+      "movements": [
+       "check_in"
+      ]
+     },
+     "check_in_undo": null,
+     "mark_lost": {
+      "moved": {
+       "out": -1,
+       "lost": 1
+      },
+      "movements": [
+       "mark_lost"
+      ]
+     },
+     "mark_lost_undo": null,
+     "mark_damaged": {
+      "moved": {
+       "out": -1,
+       "damaged": 1
+      },
+      "movements": [
+       "mark_damaged"
+      ]
+     },
+     "mark_damaged_undo": null,
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": {
+      "moved": {
+       "out": -1,
+       "cleaning": 1
+      },
+      "movements": [
+       "mark_cleaning"
+      ]
+     },
+     "mark_cleaning_undo": null,
+     "mark_maintenance": {
+      "moved": {
+       "out": -1,
+       "maintenance": 1
+      },
+      "movements": [
+       "mark_maintenance"
+      ]
+     },
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "returned": {
+    "owns": true,
+    "closed": true,
+    "live": 0,
+    "history": true,
+    "status": "complete",
+    "offers": [
+     {
+      "rule": "mark_lost_returned",
+      "max": 2,
+      "natural": false
+     },
+     {
+      "rule": "flag_damaged_returned",
+      "max": 2,
+      "natural": false
+     },
+     {
+      "rule": "flag_cleaning_returned",
+      "max": 2,
+      "natural": false
+     },
+     {
+      "rule": "flag_maintenance_returned",
+      "max": 2,
+      "natural": false
+     },
+     {
+      "rule": "check_in_undo",
+      "max": 2,
+      "natural": false
+     }
+    ],
+    "steps": {
+     "prep": null,
+     "unprep": null,
+     "check_out": null,
+     "check_out_undo": null,
+     "check_in": null,
+     "check_in_undo": {
+      "moved": {
+       "out": 1,
+       "returned": -1
+      },
+      "movements": [
+       "check_in_undo"
+      ]
+     },
+     "mark_lost": null,
+     "mark_lost_undo": null,
+     "mark_damaged": null,
+     "mark_damaged_undo": null,
+     "mark_lost_returned": {
+      "moved": {
+       "returned": -1,
+       "lost": 1
+      },
+      "movements": [
+       "mark_lost"
+      ]
+     },
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": {
+      "moved": {
+       "returned": -1,
+       "damaged": 1
+      },
+      "movements": [
+       "flag"
+      ]
+     },
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": {
+      "moved": {
+       "returned": -1,
+       "cleaning": 1
+      },
+      "movements": [
+       "flag"
+      ]
+     },
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": {
+      "moved": {
+       "returned": -1,
+       "maintenance": 1
+      },
+      "movements": [
+       "flag"
+      ]
+     },
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "lost": {
+    "owns": true,
+    "closed": true,
+    "live": 0,
+    "history": true,
+    "status": "complete",
+    "offers": [
+     {
+      "rule": "mark_lost_undo",
+      "max": 2,
+      "natural": false
+     }
+    ],
+    "steps": {
+     "prep": null,
+     "unprep": null,
+     "check_out": null,
+     "check_out_undo": null,
+     "check_in": null,
+     "check_in_undo": null,
+     "mark_lost": null,
+     "mark_lost_undo": {
+      "moved": {
+       "out": 1,
+       "lost": -1
+      },
+      "movements": [
+       "mark_lost_undo"
+      ]
+     },
+     "mark_damaged": null,
+     "mark_damaged_undo": null,
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": {
+      "moved": {
+       "returned": 1,
+       "lost": -1
+      },
+      "movements": [
+       "mark_lost_undo"
+      ]
+     },
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "damaged": {
+    "owns": true,
+    "closed": true,
+    "live": 0,
+    "history": true,
+    "status": "complete",
+    "offers": [
+     {
+      "rule": "mark_damaged_undo",
+      "max": 2,
+      "natural": false
+     }
+    ],
+    "steps": {
+     "prep": null,
+     "unprep": null,
+     "check_out": null,
+     "check_out_undo": null,
+     "check_in": null,
+     "check_in_undo": null,
+     "mark_lost": null,
+     "mark_lost_undo": null,
+     "mark_damaged": null,
+     "mark_damaged_undo": {
+      "moved": {
+       "out": 1,
+       "damaged": -1
+      },
+      "movements": [
+       "mark_damaged_undo"
+      ]
+     },
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": {
+      "moved": {
+       "returned": 1,
+       "damaged": -1
+      },
+      "movements": [
+       "flag"
+      ]
+     },
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": {
+      "moved": {
+       "damaged": -1,
+       "cleaning": 1
+      },
+      "movements": [
+       "flag"
+      ]
+     },
+     "reclassify_damaged_to_maintenance": {
+      "moved": {
+       "damaged": -1,
+       "maintenance": 1
+      },
+      "movements": [
+       "flag"
+      ]
+     },
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "cleaning": {
+    "owns": true,
+    "closed": true,
+    "live": 0,
+    "history": true,
+    "status": "complete",
+    "offers": [
+     {
+      "rule": "mark_cleaning_undo",
+      "max": 2,
+      "natural": false
+     }
+    ],
+    "steps": {
+     "prep": null,
+     "unprep": null,
+     "check_out": null,
+     "check_out_undo": null,
+     "check_in": null,
+     "check_in_undo": null,
+     "mark_lost": null,
+     "mark_lost_undo": null,
+     "mark_damaged": null,
+     "mark_damaged_undo": null,
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": {
+      "moved": {
+       "out": 1,
+       "cleaning": -1
+      },
+      "movements": [
+       "mark_cleaning_undo"
+      ]
+     },
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": {
+      "moved": {
+       "returned": 1,
+       "cleaning": -1
+      },
+      "movements": [
+       "flag"
+      ]
+     },
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": {
+      "moved": {
+       "damaged": 1,
+       "cleaning": -1
+      },
+      "movements": [
+       "flag"
+      ]
+     },
+     "reclassify_cleaning_to_maintenance": {
+      "moved": {
+       "cleaning": -1,
+       "maintenance": 1
+      },
+      "movements": [
+       "flag"
+      ]
+     },
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "maintenance": {
+    "owns": true,
+    "closed": true,
+    "live": 0,
+    "history": true,
+    "status": "complete",
+    "offers": [
+     {
+      "rule": "mark_maintenance_undo",
+      "max": 2,
+      "natural": false
+     }
+    ],
+    "steps": {
+     "prep": null,
+     "unprep": null,
+     "check_out": null,
+     "check_out_undo": null,
+     "check_in": null,
+     "check_in_undo": null,
+     "mark_lost": null,
+     "mark_lost_undo": null,
+     "mark_damaged": null,
+     "mark_damaged_undo": null,
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": {
+      "moved": {
+       "out": 1,
+       "maintenance": -1
+      },
+      "movements": [
+       "mark_maintenance_undo"
+      ]
+     },
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": {
+      "moved": {
+       "returned": 1,
+       "maintenance": -1
+      },
+      "movements": [
+       "flag"
+      ]
+     },
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": {
+      "moved": {
+       "damaged": 1,
+       "maintenance": -1
+      },
+      "movements": [
+       "flag"
+      ]
+     },
+     "reclassify_maintenance_to_cleaning": {
+      "moved": {
+       "cleaning": 1,
+       "maintenance": -1
+      },
+      "movements": [
+       "flag"
+      ]
+     }
+    }
+   },
+   "reserved+prepped": {
+    "owns": null,
+    "closed": false,
+    "live": 1,
+    "history": true,
+    "status": "part-prepped",
+    "offers": [
+     {
+      "rule": "prep",
+      "max": 1,
+      "natural": true
+     },
+     {
+      "rule": "check_out",
+      "max": 2,
+      "natural": false
+     },
+     {
+      "rule": "unprep",
+      "max": 1,
+      "natural": false
+     }
+    ],
+    "steps": {
+     "prep": {
+      "moved": {
+       "reserved": -1,
+       "prepped": 1
+      },
+      "movements": [
+       "prep"
+      ]
+     },
+     "unprep": {
+      "moved": {
+       "reserved": 1,
+       "prepped": -1
+      },
+      "movements": [
+       "unprep"
+      ]
+     },
+     "check_out": {
+      "moved": {
+       "prepped": -1,
+       "out": 1
+      },
+      "movements": [
+       "check_out"
+      ]
+     },
+     "check_out_undo": null,
+     "check_in": null,
+     "check_in_undo": null,
+     "mark_lost": null,
+     "mark_lost_undo": null,
+     "mark_damaged": null,
+     "mark_damaged_undo": null,
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "out+returned": {
+    "owns": null,
+    "closed": false,
+    "live": 1,
+    "history": true,
+    "status": "active",
+    "offers": [
+     {
+      "rule": "check_in",
+      "max": 1,
+      "natural": true
+     },
+     {
+      "rule": "mark_lost",
+      "max": 1,
+      "natural": false
+     },
+     {
+      "rule": "mark_damaged",
+      "max": 1,
+      "natural": false
+     },
+     {
+      "rule": "mark_lost_returned",
+      "max": 1,
+      "natural": false
+     },
+     {
+      "rule": "flag_damaged_returned",
+      "max": 1,
+      "natural": false
+     },
+     {
+      "rule": "mark_cleaning",
+      "max": 1,
+      "natural": false
+     },
+     {
+      "rule": "flag_cleaning_returned",
+      "max": 1,
+      "natural": false
+     },
+     {
+      "rule": "mark_maintenance",
+      "max": 1,
+      "natural": false
+     },
+     {
+      "rule": "flag_maintenance_returned",
+      "max": 1,
+      "natural": false
+     },
+     {
+      "rule": "check_out_undo",
+      "max": 1,
+      "natural": false
+     },
+     {
+      "rule": "check_in_undo",
+      "max": 1,
+      "natural": false
+     }
+    ],
+    "steps": {
+     "prep": null,
+     "unprep": null,
+     "check_out": null,
+     "check_out_undo": {
+      "moved": {
+       "prepped": 1,
+       "out": -1
+      },
+      "movements": [
+       "check_out_undo"
+      ]
+     },
+     "check_in": {
+      "moved": {
+       "out": -1,
+       "returned": 1
+      },
+      "movements": [
+       "check_in"
+      ]
+     },
+     "check_in_undo": {
+      "moved": {
+       "out": 1,
+       "returned": -1
+      },
+      "movements": [
+       "check_in_undo"
+      ]
+     },
+     "mark_lost": {
+      "moved": {
+       "out": -1,
+       "lost": 1
+      },
+      "movements": [
+       "mark_lost"
+      ]
+     },
+     "mark_lost_undo": null,
+     "mark_damaged": {
+      "moved": {
+       "out": -1,
+       "damaged": 1
+      },
+      "movements": [
+       "mark_damaged"
+      ]
+     },
+     "mark_damaged_undo": null,
+     "mark_lost_returned": {
+      "moved": {
+       "returned": -1,
+       "lost": 1
+      },
+      "movements": [
+       "mark_lost"
+      ]
+     },
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": {
+      "moved": {
+       "returned": -1,
+       "damaged": 1
+      },
+      "movements": [
+       "flag"
+      ]
+     },
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": {
+      "moved": {
+       "out": -1,
+       "cleaning": 1
+      },
+      "movements": [
+       "mark_cleaning"
+      ]
+     },
+     "mark_cleaning_undo": null,
+     "mark_maintenance": {
+      "moved": {
+       "out": -1,
+       "maintenance": 1
+      },
+      "movements": [
+       "mark_maintenance"
+      ]
+     },
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": {
+      "moved": {
+       "returned": -1,
+       "cleaning": 1
+      },
+      "movements": [
+       "flag"
+      ]
+     },
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": {
+      "moved": {
+       "returned": -1,
+       "maintenance": 1
+      },
+      "movements": [
+       "flag"
+      ]
+     },
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   }
+  },
+  "sale": {
+   "quoted": {
+    "owns": true,
+    "closed": false,
+    "live": 0,
+    "history": false,
+    "status": "quoted",
+    "offers": [],
+    "steps": {
+     "prep": null,
+     "unprep": null,
+     "check_out": null,
+     "check_out_undo": null,
+     "check_in": null,
+     "check_in_undo": null,
+     "mark_lost": null,
+     "mark_lost_undo": null,
+     "mark_damaged": null,
+     "mark_damaged_undo": null,
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "reserved": {
+    "owns": true,
+    "closed": false,
+    "live": 0,
+    "history": false,
+    "status": "reserved",
+    "offers": [
+     {
+      "rule": "prep",
+      "max": 2,
+      "natural": true
+     },
+     {
+      "rule": "check_out",
+      "max": 2,
+      "natural": false
+     }
+    ],
+    "steps": {
+     "prep": {
+      "moved": {
+       "reserved": -1,
+       "prepped": 1
+      },
+      "movements": [
+       "prep"
+      ]
+     },
+     "unprep": null,
+     "check_out": null,
+     "check_out_undo": null,
+     "check_in": null,
+     "check_in_undo": null,
+     "mark_lost": null,
+     "mark_lost_undo": null,
+     "mark_damaged": null,
+     "mark_damaged_undo": null,
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "prepped": {
+    "owns": true,
+    "closed": false,
+    "live": 2,
+    "history": true,
+    "status": "prepped",
+    "offers": [
+     {
+      "rule": "check_out",
+      "max": 2,
+      "natural": true
+     },
+     {
+      "rule": "unprep",
+      "max": 2,
+      "natural": false
+     }
+    ],
+    "steps": {
+     "prep": null,
+     "unprep": {
+      "moved": {
+       "reserved": 1,
+       "prepped": -1
+      },
+      "movements": [
+       "unprep"
+      ]
+     },
+     "check_out": {
+      "moved": {
+       "prepped": -1,
+       "out": 1
+      },
+      "movements": [
+       "sale"
+      ]
+     },
+     "check_out_undo": null,
+     "check_in": null,
+     "check_in_undo": null,
+     "mark_lost": null,
+     "mark_lost_undo": null,
+     "mark_damaged": null,
+     "mark_damaged_undo": null,
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "out": {
+    "owns": false,
+    "closed": true,
+    "live": 0,
+    "history": true,
+    "status": "complete",
+    "offers": [
+     {
+      "rule": "check_in",
+      "max": 2,
+      "natural": false
+     },
+     {
+      "rule": "mark_lost",
+      "max": 2,
+      "natural": false
+     },
+     {
+      "rule": "mark_damaged",
+      "max": 2,
+      "natural": false
+     },
+     {
+      "rule": "check_out_undo",
+      "max": 2,
+      "natural": false
+     }
+    ],
+    "steps": {
+     "prep": null,
+     "unprep": null,
+     "check_out": null,
+     "check_out_undo": {
+      "moved": {
+       "prepped": 1,
+       "out": -1
+      },
+      "movements": [
+       "sale_undo"
+      ]
+     },
+     "check_in": {
+      "moved": {
+       "out": -1,
+       "returned": 1
+      },
+      "movements": [
+       "sale_return"
+      ]
+     },
+     "check_in_undo": null,
+     "mark_lost": {
+      "moved": {
+       "out": -1,
+       "lost": 1
+      },
+      "movements": [
+       "sale_lost"
+      ]
+     },
+     "mark_lost_undo": null,
+     "mark_damaged": {
+      "moved": {
+       "out": -1,
+       "damaged": 1
+      },
+      "movements": [
+       "sale_damaged"
+      ]
+     },
+     "mark_damaged_undo": null,
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "returned": {
+    "owns": true,
+    "closed": true,
+    "live": 0,
+    "history": true,
+    "status": "complete",
+    "offers": [
+     {
+      "rule": "check_in_undo",
+      "max": 2,
+      "natural": false
+     }
+    ],
+    "steps": {
+     "prep": null,
+     "unprep": null,
+     "check_out": null,
+     "check_out_undo": null,
+     "check_in": null,
+     "check_in_undo": {
+      "moved": {
+       "out": 1,
+       "returned": -1
+      },
+      "movements": [
+       "sale_return_undo"
+      ]
+     },
+     "mark_lost": null,
+     "mark_lost_undo": null,
+     "mark_damaged": null,
+     "mark_damaged_undo": null,
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "lost": {
+    "owns": false,
+    "closed": true,
+    "live": 0,
+    "history": true,
+    "status": "complete",
+    "offers": [
+     {
+      "rule": "mark_lost_undo",
+      "max": 2,
+      "natural": false
+     }
+    ],
+    "steps": {
+     "prep": null,
+     "unprep": null,
+     "check_out": null,
+     "check_out_undo": null,
+     "check_in": null,
+     "check_in_undo": null,
+     "mark_lost": null,
+     "mark_lost_undo": {
+      "moved": {
+       "out": 1,
+       "lost": -1
+      },
+      "movements": [
+       "sale_lost_undo"
+      ]
+     },
+     "mark_damaged": null,
+     "mark_damaged_undo": null,
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "damaged": {
+    "owns": false,
+    "closed": true,
+    "live": 0,
+    "history": true,
+    "status": "complete",
+    "offers": [
+     {
+      "rule": "mark_damaged_undo",
+      "max": 2,
+      "natural": false
+     }
+    ],
+    "steps": {
+     "prep": null,
+     "unprep": null,
+     "check_out": null,
+     "check_out_undo": null,
+     "check_in": null,
+     "check_in_undo": null,
+     "mark_lost": null,
+     "mark_lost_undo": null,
+     "mark_damaged": null,
+     "mark_damaged_undo": {
+      "moved": {
+       "out": 1,
+       "damaged": -1
+      },
+      "movements": [
+       "sale_damaged_undo"
+      ]
+     },
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "cleaning": {
+    "owns": false,
+    "closed": true,
+    "live": 0,
+    "history": true,
+    "status": "complete",
+    "offers": [],
+    "steps": {
+     "prep": null,
+     "unprep": null,
+     "check_out": null,
+     "check_out_undo": null,
+     "check_in": null,
+     "check_in_undo": null,
+     "mark_lost": null,
+     "mark_lost_undo": null,
+     "mark_damaged": null,
+     "mark_damaged_undo": null,
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "maintenance": {
+    "owns": false,
+    "closed": true,
+    "live": 0,
+    "history": true,
+    "status": "complete",
+    "offers": [],
+    "steps": {
+     "prep": null,
+     "unprep": null,
+     "check_out": null,
+     "check_out_undo": null,
+     "check_in": null,
+     "check_in_undo": null,
+     "mark_lost": null,
+     "mark_lost_undo": null,
+     "mark_damaged": null,
+     "mark_damaged_undo": null,
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "reserved+prepped": {
+    "owns": null,
+    "closed": false,
+    "live": 1,
+    "history": true,
+    "status": "part-prepped",
+    "offers": [
+     {
+      "rule": "prep",
+      "max": 1,
+      "natural": true
+     },
+     {
+      "rule": "check_out",
+      "max": 2,
+      "natural": false
+     },
+     {
+      "rule": "unprep",
+      "max": 1,
+      "natural": false
+     }
+    ],
+    "steps": {
+     "prep": {
+      "moved": {
+       "reserved": -1,
+       "prepped": 1
+      },
+      "movements": [
+       "prep"
+      ]
+     },
+     "unprep": {
+      "moved": {
+       "reserved": 1,
+       "prepped": -1
+      },
+      "movements": [
+       "unprep"
+      ]
+     },
+     "check_out": {
+      "moved": {
+       "prepped": -1,
+       "out": 1
+      },
+      "movements": [
+       "sale"
+      ]
+     },
+     "check_out_undo": null,
+     "check_in": null,
+     "check_in_undo": null,
+     "mark_lost": null,
+     "mark_lost_undo": null,
+     "mark_damaged": null,
+     "mark_damaged_undo": null,
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   },
+   "out+returned": {
+    "owns": null,
+    "closed": true,
+    "live": 0,
+    "history": true,
+    "status": "complete",
+    "offers": [
+     {
+      "rule": "check_in",
+      "max": 1,
+      "natural": false
+     },
+     {
+      "rule": "mark_lost",
+      "max": 1,
+      "natural": false
+     },
+     {
+      "rule": "mark_damaged",
+      "max": 1,
+      "natural": false
+     },
+     {
+      "rule": "check_out_undo",
+      "max": 1,
+      "natural": false
+     },
+     {
+      "rule": "check_in_undo",
+      "max": 1,
+      "natural": false
+     }
+    ],
+    "steps": {
+     "prep": null,
+     "unprep": null,
+     "check_out": null,
+     "check_out_undo": {
+      "moved": {
+       "prepped": 1,
+       "out": -1
+      },
+      "movements": [
+       "sale_undo"
+      ]
+     },
+     "check_in": {
+      "moved": {
+       "out": -1,
+       "returned": 1
+      },
+      "movements": [
+       "sale_return"
+      ]
+     },
+     "check_in_undo": {
+      "moved": {
+       "out": 1,
+       "returned": -1
+      },
+      "movements": [
+       "sale_return_undo"
+      ]
+     },
+     "mark_lost": {
+      "moved": {
+       "out": -1,
+       "lost": 1
+      },
+      "movements": [
+       "sale_lost"
+      ]
+     },
+     "mark_lost_undo": null,
+     "mark_damaged": {
+      "moved": {
+       "out": -1,
+       "damaged": 1
+      },
+      "movements": [
+       "sale_damaged"
+      ]
+     },
+     "mark_damaged_undo": null,
+     "mark_lost_returned": null,
+     "mark_lost_returned_undo": null,
+     "flag_damaged_returned": null,
+     "flag_damaged_returned_undo": null,
+     "mark_cleaning": null,
+     "mark_cleaning_undo": null,
+     "mark_maintenance": null,
+     "mark_maintenance_undo": null,
+     "flag_cleaning_returned": null,
+     "flag_cleaning_returned_undo": null,
+     "flag_maintenance_returned": null,
+     "flag_maintenance_returned_undo": null,
+     "reclassify_damaged_to_cleaning": null,
+     "reclassify_damaged_to_maintenance": null,
+     "reclassify_cleaning_to_damaged": null,
+     "reclassify_cleaning_to_maintenance": null,
+     "reclassify_maintenance_to_damaged": null,
+     "reclassify_maintenance_to_cleaning": null
+    }
+   }
+  }
+ },
+ "inbound": {
+  "sale": {
+   "quoted": {
+    "owns": false,
+    "terminal": false,
+    "live_key": false,
+    "closed": false,
+    "live": 0,
+    "status": "ordered",
+    "steps": {
+     "receive": null,
+     "receive_undo": null,
+     "put_away": null,
+     "put_away_undo": null,
+     "send_back": null,
+     "send_back_undo": null,
+     "settle_lost": null,
+     "settle_lost_undo": null,
+     "settle_damaged": null,
+     "settle_damaged_undo": null,
+     "receive_damaged": null,
+     "receive_damaged_undo": null
+    }
+   },
+   "ordered": {
+    "owns": false,
+    "terminal": false,
+    "live_key": false,
+    "closed": false,
+    "live": 0,
+    "status": "ordered",
+    "steps": {
+     "receive": {
+      "moved": {
+       "ordered": -1,
+       "received": 1
+      },
+      "movements": [
+       "purchase"
+      ]
+     },
+     "receive_undo": null,
+     "put_away": null,
+     "put_away_undo": null,
+     "send_back": null,
+     "send_back_undo": null,
+     "settle_lost": null,
+     "settle_lost_undo": null,
+     "settle_damaged": null,
+     "settle_damaged_undo": null,
+     "receive_damaged": null,
+     "receive_damaged_undo": null
+    }
+   },
+   "transit_inbound": {
+    "owns": false,
+    "terminal": false,
+    "live_key": true,
+    "closed": false,
+    "live": 2,
+    "status": "active",
+    "steps": {
+     "receive": null,
+     "receive_undo": null,
+     "put_away": null,
+     "put_away_undo": null,
+     "send_back": null,
+     "send_back_undo": null,
+     "settle_lost": null,
+     "settle_lost_undo": null,
+     "settle_damaged": null,
+     "settle_damaged_undo": null,
+     "receive_damaged": null,
+     "receive_damaged_undo": null
+    }
+   },
+   "received": {
+    "owns": true,
+    "terminal": false,
+    "live_key": true,
+    "closed": false,
+    "live": 2,
+    "status": "active",
+    "steps": {
+     "receive": null,
+     "receive_undo": {
+      "moved": {
+       "ordered": 1,
+       "received": -1
+      },
+      "movements": [
+       "purchase_undo"
+      ]
+     },
+     "put_away": {
+      "moved": {
+       "received": -1,
+       "stocked": 1
+      },
+      "movements": [
+       "put_away"
+      ]
+     },
+     "put_away_undo": null,
+     "send_back": null,
+     "send_back_undo": null,
+     "settle_lost": null,
+     "settle_lost_undo": null,
+     "settle_damaged": null,
+     "settle_damaged_undo": null,
+     "receive_damaged": {
+      "moved": {
+       "damaged": 1,
+       "received": -1
+      },
+      "movements": [
+       "receive_flag"
+      ]
+     },
+     "receive_damaged_undo": null
+    }
+   },
+   "stocked": {
+    "owns": true,
+    "terminal": true,
+    "live_key": false,
+    "closed": true,
+    "live": 0,
+    "status": "complete",
+    "steps": {
+     "receive": null,
+     "receive_undo": null,
+     "put_away": null,
+     "put_away_undo": {
+      "moved": {
+       "received": 1,
+       "stocked": -1
+      },
+      "movements": [
+       "put_away_undo"
+      ]
+     },
+     "send_back": null,
+     "send_back_undo": null,
+     "settle_lost": null,
+     "settle_lost_undo": null,
+     "settle_damaged": null,
+     "settle_damaged_undo": null,
+     "receive_damaged": null,
+     "receive_damaged_undo": null
+    }
+   },
+   "transit_outbound": {
+    "owns": false,
+    "terminal": false,
+    "live_key": false,
+    "closed": false,
+    "live": 0,
+    "status": "active",
+    "steps": {
+     "receive": null,
+     "receive_undo": null,
+     "put_away": null,
+     "put_away_undo": null,
+     "send_back": null,
+     "send_back_undo": null,
+     "settle_lost": null,
+     "settle_lost_undo": null,
+     "settle_damaged": null,
+     "settle_damaged_undo": null,
+     "receive_damaged": null,
+     "receive_damaged_undo": null
+    }
+   },
+   "sent_back": {
+    "owns": false,
+    "terminal": false,
+    "live_key": false,
+    "closed": false,
+    "live": 0,
+    "status": "active",
+    "steps": {
+     "receive": null,
+     "receive_undo": null,
+     "put_away": null,
+     "put_away_undo": null,
+     "send_back": null,
+     "send_back_undo": null,
+     "settle_lost": null,
+     "settle_lost_undo": null,
+     "settle_damaged": null,
+     "settle_damaged_undo": null,
+     "receive_damaged": null,
+     "receive_damaged_undo": null
+    }
+   },
+   "lost": {
+    "owns": false,
+    "terminal": false,
+    "live_key": false,
+    "closed": false,
+    "live": 0,
+    "status": "active",
+    "steps": {
+     "receive": null,
+     "receive_undo": null,
+     "put_away": null,
+     "put_away_undo": null,
+     "send_back": null,
+     "send_back_undo": null,
+     "settle_lost": null,
+     "settle_lost_undo": null,
+     "settle_damaged": null,
+     "settle_damaged_undo": null,
+     "receive_damaged": null,
+     "receive_damaged_undo": null
+    }
+   },
+   "damaged": {
+    "owns": true,
+    "terminal": true,
+    "live_key": false,
+    "closed": true,
+    "live": 0,
+    "status": "complete",
+    "steps": {
+     "receive": null,
+     "receive_undo": null,
+     "put_away": null,
+     "put_away_undo": null,
+     "send_back": null,
+     "send_back_undo": null,
+     "settle_lost": null,
+     "settle_lost_undo": null,
+     "settle_damaged": null,
+     "settle_damaged_undo": null,
+     "receive_damaged": null,
+     "receive_damaged_undo": {
+      "moved": {
+       "damaged": -1,
+       "received": 1
+      },
+      "movements": [
+       "receive_flag"
+      ]
+     }
+    }
+   },
+   "ordered+received": {
+    "owns": null,
+    "terminal": null,
+    "live_key": null,
+    "closed": false,
+    "live": 1,
+    "status": "active",
+    "steps": {
+     "receive": {
+      "moved": {
+       "ordered": -1,
+       "received": 1
+      },
+      "movements": [
+       "purchase"
+      ]
+     },
+     "receive_undo": {
+      "moved": {
+       "ordered": 1,
+       "received": -1
+      },
+      "movements": [
+       "purchase_undo"
+      ]
+     },
+     "put_away": {
+      "moved": {
+       "received": -1,
+       "stocked": 1
+      },
+      "movements": [
+       "put_away"
+      ]
+     },
+     "put_away_undo": null,
+     "send_back": null,
+     "send_back_undo": null,
+     "settle_lost": null,
+     "settle_lost_undo": null,
+     "settle_damaged": null,
+     "settle_damaged_undo": null,
+     "receive_damaged": {
+      "moved": {
+       "damaged": 1,
+       "received": -1
+      },
+      "movements": [
+       "receive_flag"
+      ]
+     },
+     "receive_damaged_undo": null
+    }
+   }
+  },
+  "rental": {
+   "quoted": {
+    "owns": false,
+    "terminal": false,
+    "live_key": false,
+    "closed": false,
+    "live": 0,
+    "status": "ordered",
+    "steps": {
+     "receive": null,
+     "receive_undo": null,
+     "put_away": null,
+     "put_away_undo": null,
+     "send_back": null,
+     "send_back_undo": null,
+     "settle_lost": null,
+     "settle_lost_undo": null,
+     "settle_damaged": null,
+     "settle_damaged_undo": null,
+     "receive_damaged": null,
+     "receive_damaged_undo": null
+    }
+   },
+   "ordered": {
+    "owns": false,
+    "terminal": false,
+    "live_key": false,
+    "closed": false,
+    "live": 0,
+    "status": "ordered",
+    "steps": {
+     "receive": {
+      "moved": {
+       "ordered": -1,
+       "received": 1
+      },
+      "movements": [
+       "subrent_in"
+      ]
+     },
+     "receive_undo": null,
+     "put_away": null,
+     "put_away_undo": null,
+     "send_back": null,
+     "send_back_undo": null,
+     "settle_lost": null,
+     "settle_lost_undo": null,
+     "settle_damaged": null,
+     "settle_damaged_undo": null,
+     "receive_damaged": null,
+     "receive_damaged_undo": null
+    }
+   },
+   "transit_inbound": {
+    "owns": false,
+    "terminal": false,
+    "live_key": true,
+    "closed": false,
+    "live": 2,
+    "status": "active",
+    "steps": {
+     "receive": null,
+     "receive_undo": null,
+     "put_away": null,
+     "put_away_undo": null,
+     "send_back": null,
+     "send_back_undo": null,
+     "settle_lost": null,
+     "settle_lost_undo": null,
+     "settle_damaged": null,
+     "settle_damaged_undo": null,
+     "receive_damaged": null,
+     "receive_damaged_undo": null
+    }
+   },
+   "received": {
+    "owns": false,
+    "terminal": false,
+    "live_key": true,
+    "closed": false,
+    "live": 2,
+    "status": "active",
+    "steps": {
+     "receive": null,
+     "receive_undo": {
+      "moved": {
+       "ordered": 1,
+       "received": -1
+      },
+      "movements": [
+       "subrent_in_undo"
+      ]
+     },
+     "put_away": {
+      "moved": {
+       "received": -1,
+       "stocked": 1
+      },
+      "movements": [
+       "put_away"
+      ]
+     },
+     "put_away_undo": null,
+     "send_back": null,
+     "send_back_undo": null,
+     "settle_lost": null,
+     "settle_lost_undo": null,
+     "settle_damaged": null,
+     "settle_damaged_undo": null,
+     "receive_damaged": {
+      "moved": {
+       "damaged": 1,
+       "received": -1
+      },
+      "movements": [
+       "receive_flag"
+      ]
+     },
+     "receive_damaged_undo": null
+    }
+   },
+   "stocked": {
+    "owns": false,
+    "terminal": false,
+    "live_key": true,
+    "closed": false,
+    "live": 2,
+    "status": "active",
+    "steps": {
+     "receive": null,
+     "receive_undo": null,
+     "put_away": null,
+     "put_away_undo": {
+      "moved": {
+       "received": 1,
+       "stocked": -1
+      },
+      "movements": [
+       "put_away_undo"
+      ]
+     },
+     "send_back": {
+      "moved": {
+       "sent_back": 1,
+       "stocked": -1
+      },
+      "movements": [
+       "subrent_out"
+      ]
+     },
+     "send_back_undo": null,
+     "settle_lost": {
+      "moved": {
+       "lost": 1,
+       "stocked": -1
+      },
+      "movements": [
+       "return_to_supplier"
+      ]
+     },
+     "settle_lost_undo": null,
+     "settle_damaged": {
+      "moved": {
+       "damaged": 1,
+       "stocked": -1
+      },
+      "movements": [
+       "return_to_supplier"
+      ]
+     },
+     "settle_damaged_undo": null,
+     "receive_damaged": null,
+     "receive_damaged_undo": null
+    }
+   },
+   "transit_outbound": {
+    "owns": false,
+    "terminal": false,
+    "live_key": true,
+    "closed": false,
+    "live": 2,
+    "status": "active",
+    "steps": {
+     "receive": null,
+     "receive_undo": null,
+     "put_away": null,
+     "put_away_undo": null,
+     "send_back": null,
+     "send_back_undo": null,
+     "settle_lost": null,
+     "settle_lost_undo": null,
+     "settle_damaged": null,
+     "settle_damaged_undo": null,
+     "receive_damaged": null,
+     "receive_damaged_undo": null
+    }
+   },
+   "sent_back": {
+    "owns": false,
+    "terminal": true,
+    "live_key": false,
+    "closed": true,
+    "live": 0,
+    "status": "complete",
+    "steps": {
+     "receive": null,
+     "receive_undo": null,
+     "put_away": null,
+     "put_away_undo": null,
+     "send_back": null,
+     "send_back_undo": {
+      "moved": {
+       "sent_back": -1,
+       "stocked": 1
+      },
+      "movements": [
+       "subrent_out_undo"
+      ]
+     },
+     "settle_lost": null,
+     "settle_lost_undo": null,
+     "settle_damaged": null,
+     "settle_damaged_undo": null,
+     "receive_damaged": null,
+     "receive_damaged_undo": null
+    }
+   },
+   "lost": {
+    "owns": false,
+    "terminal": true,
+    "live_key": false,
+    "closed": true,
+    "live": 0,
+    "status": "complete",
+    "steps": {
+     "receive": null,
+     "receive_undo": null,
+     "put_away": null,
+     "put_away_undo": null,
+     "send_back": null,
+     "send_back_undo": null,
+     "settle_lost": null,
+     "settle_lost_undo": {
+      "moved": {
+       "lost": -1,
+       "stocked": 1
+      },
+      "movements": [
+       "return_to_supplier_undo"
+      ]
+     },
+     "settle_damaged": null,
+     "settle_damaged_undo": null,
+     "receive_damaged": null,
+     "receive_damaged_undo": null
+    }
+   },
+   "damaged": {
+    "owns": false,
+    "terminal": true,
+    "live_key": false,
+    "closed": true,
+    "live": 0,
+    "status": "complete",
+    "steps": {
+     "receive": null,
+     "receive_undo": null,
+     "put_away": null,
+     "put_away_undo": null,
+     "send_back": null,
+     "send_back_undo": null,
+     "settle_lost": null,
+     "settle_lost_undo": null,
+     "settle_damaged": null,
+     "settle_damaged_undo": {
+      "moved": {
+       "damaged": -1,
+       "stocked": 1
+      },
+      "movements": [
+       "return_to_supplier_undo"
+      ]
+     },
+     "receive_damaged": null,
+     "receive_damaged_undo": {
+      "moved": {
+       "damaged": -1,
+       "received": 1
+      },
+      "movements": [
+       "receive_flag"
+      ]
+     }
+    }
+   },
+   "ordered+received": {
+    "owns": null,
+    "terminal": null,
+    "live_key": null,
+    "closed": false,
+    "live": 1,
+    "status": "active",
+    "steps": {
+     "receive": {
+      "moved": {
+       "ordered": -1,
+       "received": 1
+      },
+      "movements": [
+       "subrent_in"
+      ]
+     },
+     "receive_undo": {
+      "moved": {
+       "ordered": 1,
+       "received": -1
+      },
+      "movements": [
+       "subrent_in_undo"
+      ]
+     },
+     "put_away": {
+      "moved": {
+       "received": -1,
+       "stocked": 1
+      },
+      "movements": [
+       "put_away"
+      ]
+     },
+     "put_away_undo": null,
+     "send_back": null,
+     "send_back_undo": null,
+     "settle_lost": null,
+     "settle_lost_undo": null,
+     "settle_damaged": null,
+     "settle_damaged_undo": null,
+     "receive_damaged": {
+      "moved": {
+       "damaged": 1,
+       "received": -1
+      },
+      "movements": [
+       "receive_flag"
+      ]
+     },
+     "receive_damaged_undo": null
+    }
+   }
+  }
+ }
+}

@@ -127,8 +127,8 @@ function armFor(rule: CustodyRule, type: Booking["type"]) {
 
 function serviceFor(rule: CustodyRule): CustodyTransition["service"] {
   if (rule.service === null) return null;
-  const side = (s: CustodyServiceSide): OOSReasonType | null => s === "none" ? null : s;
-  return { from: side(rule.service.from), to: side(rule.service.to) };
+  const reasonOf = (s: CustodyServiceSide): OOSReasonType | null => s === "none" ? null : s;
+  return { from: reasonOf(rule.service.from), to: reasonOf(rule.service.to) };
 }
 
 // ── status ───────────────────────────────────────────────────────────
@@ -866,7 +866,7 @@ export function custodyRuleForMovement(
   service: { from: OOSReasonType | null; to: OOSReasonType | null } | null | undefined,
   bookingType: "rental" | "sale",
 ): CustodyRule | null {
-  const matches = (side: CustodyServiceSide, r: OOSReasonType | null) => side === "none" ? r === null : r === side;
+  const matches = (axis: CustodyServiceSide, r: OOSReasonType | null) => axis === "none" ? r === null : r === axis;
   return CUSTODY_RULES.find((rule) => {
     const arm = bookingType === "rental" ? rule.rental : rule.sale;
     if (arm?.movement !== type) return false;
