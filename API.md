@@ -42197,6 +42197,127 @@ custodyGrainKeeps("inbound", bookings, [
 
 **Returns** — Each keeping row's share, by {@link GrainRow.key}
 
+## `@cfs/core/utils/custody-row-sources`
+
+**Why a custody projection's row exists — one classifier for both ladders**
+(custody unification ruling 230; W1 step C8,
+`api-cloudrun/.claude/plans/custody-unification.md`).
+
+The fulfillment (`fulfillmentRowSources`, `utils/fulfillment-items.ts`) and
+the receipt (`receiptRowSources`, `utils/purchase-receipts.ts`) each answer
+"why is this row here when the initiator has no line at its path?" with their
+own union. {@link custodyRowSources} is the one answer, over one vocabulary,
+{@link CUSTODY_ROW_SOURCES}:
+
+| source | the row is | how it is told |
+|---|---|---|
+| `initiator` | the initiator's own custody line | a booking initiator line is at its path |
+| `substitution` | a stand-in Y, or one of its components | a `substituted_for` entry, or at/below an anchor |
+| `exchange` | a unit of a projection-staged exchange | under an exchange pair the INITIATOR does not carry |
+| `kept` | a line an edit removed while its units were live | `quantity_ordered: 0` |
+| `custody_extra` | a line custody added that the initiator lacks | `quantity_ordered: null` (per {@link ROW_SOURCE_RULES}) |
+| `billing_projected` | a billing-only line projected so it reaches custody | a positive `quantity_ordered` (per {@link ROW_SOURCE_RULES}) |
+| `unexplained` | none of these — a finding | — |
+
+**Precedence is the table's order**, top first, on both ladders.
+
+Where the two ladders read a signature differently today, the answer is a
+declared {@link ROW_SOURCE_RULES} cell with its reason, never a branch here.
+
+⚠️ **Built, not switched.** Every caller stays on the two per-side
+classifiers until the W2 cutover renames the vocabulary;
+`tests/custody-row-sources.test.ts` pins this equal to both through a
+literal old→new map.
+
+### `CUSTODY_ROW_SOURCES`
+
+The one row-source vocabulary (ruling 230). Explicit tuple type rather than
+`as const` alone: core#43 is JSR's npm `.d.ts` emit truncating an inferred
+tuple.
+
+```ts
+const CUSTODY_ROW_SOURCES: readonly ["initiator", "substitution", "exchange", "kept", "custody_extra", "billing_projected", "unexplained"];
+```
+
+### `CustodyRowSource`
+
+Why a custody projection's row exists.
+
+```ts
+type CustodyRowSource = indexedAccess;
+```
+
+### `CustodyRowSourceInitiator`
+
+The initiator fields {@link custodyRowSources} reads.
+
+```ts
+interface CustodyRowSourceInitiator {
+  items: ReadonlyArray<typeLiteral>;
+  destinations: ReadonlyArray<typeLiteral>;
+}
+```
+
+### `CustodyRowSourceProjection`
+
+The custody projection fields {@link custodyRowSources} reads.
+
+```ts
+interface CustodyRowSourceProjection {
+  items: ReadonlyArray<T | typeLiteral>;
+  destinations: ReadonlyArray<typeLiteral>;
+}
+```
+
+### `CustodyRowSourceRow`
+
+A custody projection row as the classifier reads it.
+
+```ts
+interface CustodyRowSourceRow {
+  readonly type: string;
+  readonly path: readonly string[];
+  readonly quantity_ordered?: number | null;
+  readonly substituted_for?: readonly MaybeSubstitutedForEntry[] | undefined;
+}
+```
+
+### `ROW_SOURCE_RULES`
+
+**How each side reads a row off its initiator**, where the sides differ:
+
+- `substitution` — whether a `substituted_for` licence exists at all;
+- `unstated_signature` — what a `quantity_ordered: null` row is;
+- `positive_signature` — what a positive `quantity_ordered` with no
+  initiator line is.
+
+Every other step of the classifier is the same on both sides.
+
+```ts
+const ROW_SOURCE_RULES: Sided<RowSourceRuleKey, CustodyRowSource>;
+```
+
+### `RowSourceRuleKey`
+
+The rows the classifier reads whose answer differs by side today.
+
+```ts
+type RowSourceRuleKey = "substitution" | "unstated_signature" | "positive_signature";
+```
+
+### `custodyRowSources(ladder: BookingLadderType, projection: CustodyRowSourceProjection<T>, initiator: CustodyRowSourceInitiator): Map<T, CustodyRowSource>`
+
+Classify every LINE row of a stored custody projection on `ladder` by why it
+exists.
+
+**Parameters**
+
+- `ladder` — The projection's ladder: `outbound` for a fulfillment, `inbound` for a receipt
+- `projection` — The stored fulfillment or receipt
+- `initiator` — The order or purchase it projects
+
+**Returns** — Each line row, by object identity, mapped to its source
+
 ## `@cfs/core/utils/custody-status`
 
 **One status derivation for both ladders and both sides** (custody

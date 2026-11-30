@@ -19836,6 +19836,75 @@
       ]
     },
     {
+      "entrypoint": "@cfs/core/utils/custody-row-sources",
+      "moduleDoc": "**Why a custody projection's row exists — one classifier for both ladders**\n(custody unification ruling 230; W1 step C8,\n`api-cloudrun/.claude/plans/custody-unification.md`).\n\nThe fulfillment (`fulfillmentRowSources`, `utils/fulfillment-items.ts`) and\nthe receipt (`receiptRowSources`, `utils/purchase-receipts.ts`) each answer\n\"why is this row here when the initiator has no line at its path?\" with their\nown union. {@link custodyRowSources} is the one answer, over one vocabulary,\n{@link CUSTODY_ROW_SOURCES}:\n\n| source | the row is | how it is told |\n|---|---|---|\n| `initiator` | the initiator's own custody line | a booking initiator line is at its path |\n| `substitution` | a stand-in Y, or one of its components | a `substituted_for` entry, or at/below an anchor |\n| `exchange` | a unit of a projection-staged exchange | under an exchange pair the INITIATOR does not carry |\n| `kept` | a line an edit removed while its units were live | `quantity_ordered: 0` |\n| `custody_extra` | a line custody added that the initiator lacks | `quantity_ordered: null` (per {@link ROW_SOURCE_RULES}) |\n| `billing_projected` | a billing-only line projected so it reaches custody | a positive `quantity_ordered` (per {@link ROW_SOURCE_RULES}) |\n| `unexplained` | none of these — a finding | — |\n\n**Precedence is the table's order**, top first, on both ladders.\n\nWhere the two ladders read a signature differently today, the answer is a\ndeclared {@link ROW_SOURCE_RULES} cell with its reason, never a branch here.\n\n⚠️ **Built, not switched.** Every caller stays on the two per-side\nclassifiers until the W2 cutover renames the vocabulary;\n`tests/custody-row-sources.test.ts` pins this equal to both through a\nliteral old→new map.",
+      "symbols": [
+        {
+          "kind": "variable",
+          "name": "CUSTODY_ROW_SOURCES",
+          "declaration": "const CUSTODY_ROW_SOURCES: readonly [\"initiator\", \"substitution\", \"exchange\", \"kept\", \"custody_extra\", \"billing_projected\", \"unexplained\"];",
+          "doc": "The one row-source vocabulary (ruling 230). Explicit tuple type rather than\n`as const` alone: core#43 is JSR's npm `.d.ts` emit truncating an inferred\ntuple."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "CustodyRowSource",
+          "declaration": "type CustodyRowSource = indexedAccess;",
+          "doc": "Why a custody projection's row exists."
+        },
+        {
+          "kind": "interface",
+          "name": "CustodyRowSourceInitiator",
+          "declaration": "interface CustodyRowSourceInitiator {\n  items: ReadonlyArray<typeLiteral>;\n  destinations: ReadonlyArray<typeLiteral>;\n}",
+          "doc": "The initiator fields {@link custodyRowSources} reads."
+        },
+        {
+          "kind": "interface",
+          "name": "CustodyRowSourceProjection",
+          "declaration": "interface CustodyRowSourceProjection {\n  items: ReadonlyArray<T | typeLiteral>;\n  destinations: ReadonlyArray<typeLiteral>;\n}",
+          "doc": "The custody projection fields {@link custodyRowSources} reads."
+        },
+        {
+          "kind": "interface",
+          "name": "CustodyRowSourceRow",
+          "declaration": "interface CustodyRowSourceRow {\n  readonly type: string;\n  readonly path: readonly string[];\n  readonly quantity_ordered?: number | null;\n  readonly substituted_for?: readonly MaybeSubstitutedForEntry[] | undefined;\n}",
+          "doc": "A custody projection row as the classifier reads it."
+        },
+        {
+          "kind": "variable",
+          "name": "ROW_SOURCE_RULES",
+          "declaration": "const ROW_SOURCE_RULES: Sided<RowSourceRuleKey, CustodyRowSource>;",
+          "doc": "**How each side reads a row off its initiator**, where the sides differ:\n\n- `substitution` — whether a `substituted_for` licence exists at all;\n- `unstated_signature` — what a `quantity_ordered: null` row is;\n- `positive_signature` — what a positive `quantity_ordered` with no\n  initiator line is.\n\nEvery other step of the classifier is the same on both sides."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "RowSourceRuleKey",
+          "declaration": "type RowSourceRuleKey = \"substitution\" | \"unstated_signature\" | \"positive_signature\";",
+          "doc": "The rows the classifier reads whose answer differs by side today."
+        },
+        {
+          "kind": "function",
+          "name": "custodyRowSources",
+          "signature": "custodyRowSources(ladder: BookingLadderType, projection: CustodyRowSourceProjection<T>, initiator: CustodyRowSourceInitiator): Map<T, CustodyRowSource>",
+          "doc": "Classify every LINE row of a stored custody projection on `ladder` by why it\nexists.",
+          "paramTags": [
+            {
+              "name": "ladder",
+              "doc": "The projection's ladder: `outbound` for a fulfillment, `inbound` for a receipt"
+            },
+            {
+              "name": "projection",
+              "doc": "The stored fulfillment or receipt"
+            },
+            {
+              "name": "initiator",
+              "doc": "The order or purchase it projects"
+            }
+          ],
+          "returnsTag": "Each line row, by object identity, mapped to its source"
+        }
+      ]
+    },
+    {
       "entrypoint": "@cfs/core/utils/custody-status",
       "moduleDoc": "**One status derivation for both ladders and both sides** (custody\nunification rulings 223 and 228, billing ruling 270; W1 step C6,\n`api-cloudrun/.claude/plans/custody-unification.md`).\n\n- {@link deriveLadderStatus} — a booking's status on either ladder, read off\n  its stages: `quoted`, `committed`, `part_staged`, `staged`, `active`,\n  `complete`.\n- {@link deriveInitiatorStatus} — an order's or a purchase's status, read off\n  its bookings where the stored status does not stand: `draft`, `quoted`,\n  `committed`, `active`, `complete`, `canceled`. It is billing ruling 270's\n  pure post-sync step.\n- {@link purchaseLineCoversAt} — `purchaseLineCovers` read off the initiator\n  traits instead of a `canceled` literal (ruling 292).\n\nEvery answer comes from `CUSTODY_LADDERS` (`schemas/custody-ladders.ts`):\nclosure and history from its stage predicates, which statuses stand from\neach status's `plan_stage`, and the two places the sides read a booking set\ndifferently from its {@link INITIATOR_DERIVATION} cells. Nothing here\ncompares a side or a ladder.\n\n⚠️ **Built, not switched.** The stored statuses, the booking breakdown keys\nand every caller stay on `deriveCustodyStatus`, `deriveInboundBookingStatus`,\n`deriveOrderStatus`, `derivePurchaseStatus` and `purchaseLineCovers` until\nthe W2 cutover, which rewrites the vocabulary. `tests/custody-status.test.ts`\npins these equal to them through a literal new→old status map on every\nreachable cell. The map runs new→old because the new vocabulary is FINER on\nthree cells: an inbound booking gains `staged` and `part_staged` (today both\nread `active`), and a purchase gains `committed` (today `active`).",
       "symbols": [
