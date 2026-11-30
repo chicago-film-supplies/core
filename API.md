@@ -1737,11 +1737,14 @@ const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTransitio
 
 Every transition id: `{from}_to_{to}` over the stage vocabulary, a neutral
 name neither ladder owns. `tests/custody-transitions.test.ts` asserts each id
-spells its own `from` and `to`. Explicit tuple type rather than `as const`
+spells its own `from` and `to`. **The tuple's order is the menu order**
+`custodyOffers` (`utils/custody-offers.ts`) lists forward steps and undos in:
+today's `CUSTODY_RULES` order on the outbound ladder, pinned by
+`tests/custody-offers.test.ts`. Explicit tuple type rather than `as const`
 alone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple.
 
 ```ts
-const CUSTODY_TRANSITION_IDS: readonly ["committed_to_staged", "staged_to_committed", "staged_to_held", "held_to_staged", "held_to_ended", "ended_to_held", "held_to_lost", "lost_to_held", "held_to_damaged", "damaged_to_held", "held_to_cleaning", "cleaning_to_held", "held_to_maintenance", "maintenance_to_held", "ended_to_lost", "lost_to_ended", "ended_to_damaged", "damaged_to_ended", "ended_to_cleaning", "cleaning_to_ended", "ended_to_maintenance", "maintenance_to_ended", "damaged_to_cleaning", "damaged_to_maintenance", "cleaning_to_damaged", "cleaning_to_maintenance", "maintenance_to_damaged", "maintenance_to_cleaning", "staged_to_damaged", "damaged_to_staged", "held_to_lost_unrecovered", "lost_unrecovered_to_held"];
+const CUSTODY_TRANSITION_IDS: readonly ["committed_to_staged", "staged_to_committed", "staged_to_held", "held_to_staged", "held_to_ended", "ended_to_held", "held_to_lost", "lost_to_held", "held_to_damaged", "damaged_to_held", "ended_to_lost", "lost_to_ended", "ended_to_damaged", "damaged_to_ended", "held_to_cleaning", "cleaning_to_held", "ended_to_cleaning", "cleaning_to_ended", "held_to_maintenance", "maintenance_to_held", "ended_to_maintenance", "maintenance_to_ended", "damaged_to_cleaning", "damaged_to_maintenance", "cleaning_to_damaged", "cleaning_to_maintenance", "maintenance_to_damaged", "maintenance_to_cleaning", "staged_to_damaged", "damaged_to_staged", "held_to_lost_unrecovered", "lost_unrecovered_to_held"];
 ```
 
 ### `CacheGeocodes`
@@ -7655,6 +7658,7 @@ interface LadderTransition {
   unnamed_units_allowed: boolean;
   wire_extras: readonly TransitionWireExtra[];
   partial_remainder: CustodyTransitionId | null;
+  draws_through: CustodyTransitionId | null;
   description: string;
   enforced_by: EnforcementRef[];
 }
@@ -42196,6 +42200,133 @@ custodyGrainKeeps("inbound", bookings, [
 ```
 
 **Returns** — Each keeping row's share, by {@link GrainRow.key}
+
+## `@cfs/core/utils/custody-offers`
+
+**One offer function for both ladders** (custody unification ruling 219; W1
+step C8, `api-cloudrun/.claude/plans/custody-unification.md`).
+
+What may an operator do next on one booking? Today the outbound ladder
+answers with `custodyActionsFor` (`utils/custody.ts`), and the inbound one
+has no function: the manager's receipt forms send forward steps and
+`undoActionFor` (`manager/src/utils/inboundActions.ts`) offers each journal
+movement's undo. {@link custodyOffers} answers both from `CUSTODY_TRANSITIONS`
+and the booking's stages, so a menu never restates the rule table.
+
+Every number comes off a slot field:
+
+| slot | the offer's `max` |
+|---|---|
+| `wire_allowed: false`, or `wire_pairing` set | not offered: the step is made elsewhere or only beside another |
+| a forward step into staging or the holder (`gatedByStaging`) | `0` unless the context opens staging |
+| `flag_bound: "consumes"` | the unflagged units at `from` |
+| `must_precede_forward` (a loss-mark undo) | the undoable units, capped at `from` |
+| `draws_through` | units at `from` plus units at the drawn-through step's `from` |
+| otherwise | units at `from` |
+
+The NATURAL offer is the forward step along the chain off the first occupied
+stage, from `committed` up, that does not close for the line type.
+
+⚠️ **Undos differ by side today, and that is declared, not branched**
+({@link OFFER_RULES}): an outbound undo is offered per STAGE (the units at its
+`from`), an inbound undo per JOURNAL MOVEMENT (the delivery it takes back).
+
+⚠️ **Built, not switched.** `tests/custody-offers.test.ts` pins the outbound
+arm equal to `custodyActionsFor` on every C1 baseline cell and context, and
+the inbound arm against C1's inbound steps and the manager's undo rule. Rule
+ids stay the wire vocabulary until W2 (ruling 255), so each offer carries
+both its transition id and today's rule.
+
+### `LadderOffer`
+
+One action the UI may offer on a booking.
+
+```ts
+interface LadderOffer {
+  key: string;
+  transition: CustodyTransitionId;
+  rule: string;
+  label: string;
+  section: string;
+  max: number;
+  natural: boolean;
+  direction: "forward" | "undo";
+  movement?: typeLiteral;
+}
+```
+
+### `LadderOfferBooking`
+
+A booking as {@link custodyOffers} reads it.
+
+```ts
+interface LadderOfferBooking {
+  readonly type: LadderLineType<L>;
+  readonly breakdown: LadderBreakdown<L>;
+}
+```
+
+### `LadderOfferContext`
+
+What an offer list needs that the booking alone does not carry.
+
+```ts
+interface LadderOfferContext {
+  canStage: boolean;
+  unflaggedReturned?: number;
+  undoable?: Readonly<Partial<Record<string, number>>>;
+}
+```
+
+### `OFFER_RULES`
+
+**How each side offers an undo**, declared rather than branched.
+
+```ts
+const OFFER_RULES: Sided<OfferRuleKey, UndoGrain>;
+```
+
+### `OfferJournalMovement`
+
+One journal movement on this booking, as the movement-grain undo reads it.
+
+```ts
+interface OfferJournalMovement {
+  readonly uid: string;
+  readonly custody: MovementCustodyType | null;
+  readonly quantity: number;
+  readonly units: ReadonlyArray<typeLiteral>;
+  readonly path_source_item: readonly string[] | null;
+}
+```
+
+### `OfferRuleKey`
+
+The offer questions whose answer differs by side today.
+
+```ts
+type OfferRuleKey = "undo_grain";
+```
+
+### `UndoGrain`
+
+Where a side's undo offers come from.
+
+```ts
+type UndoGrain = "stage" | "movement";
+```
+
+### `custodyOffers(ladder: L, booking: LadderOfferBooking<L>, journal: readonly OfferJournalMovement[], ctx: LadderOfferContext): LadderOffer[]`
+
+Every action the UI may offer on this booking, natural next first, then
+forward in table order, then undos.
+
+**Parameters**
+
+- `ladder` — The booking's ladder
+- `booking` — Its line type and stored breakdown
+- `journal` — The booking's movements, read only on a side whose undos are per movement ({@link OFFER_RULES})
+- `ctx` — What the booking alone does not say
 
 ## `@cfs/core/utils/custody-row-sources`
 

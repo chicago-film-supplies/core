@@ -97,6 +97,9 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
   "custody-edit": [
 
   ],
+  "custody-offers": [
+
+  ],
   "custody-row-sources": [
 
   ],

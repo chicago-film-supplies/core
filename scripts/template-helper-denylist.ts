@@ -801,6 +801,9 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // Why a custody projection's row exists, on both ladders (custody unification W1 C8):
   // the write path's licence check and the drift audit. A template renders rows already kept.
   "custody-row-sources": ["custodyRowSources"],
+  // What an operator may do next on a booking, on both ladders (custody unification W1 C8):
+  // a menu over the lever's rules. A template renders custody that already moved.
+  "custody-offers": ["custodyOffers"],
   // The inbound ladder's write-path derivations (one-document-model 7a, C6–C7):
   // a purchase writer's projection, its finalize's status and the cancel
   // refusal. A template renders a purchase or receipt that already carries them.

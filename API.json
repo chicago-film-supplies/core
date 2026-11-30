@@ -801,8 +801,8 @@
         {
           "kind": "variable",
           "name": "CUSTODY_TRANSITION_IDS",
-          "declaration": "const CUSTODY_TRANSITION_IDS: readonly [\"committed_to_staged\", \"staged_to_committed\", \"staged_to_held\", \"held_to_staged\", \"held_to_ended\", \"ended_to_held\", \"held_to_lost\", \"lost_to_held\", \"held_to_damaged\", \"damaged_to_held\", \"held_to_cleaning\", \"cleaning_to_held\", \"held_to_maintenance\", \"maintenance_to_held\", \"ended_to_lost\", \"lost_to_ended\", \"ended_to_damaged\", \"damaged_to_ended\", \"ended_to_cleaning\", \"cleaning_to_ended\", \"ended_to_maintenance\", \"maintenance_to_ended\", \"damaged_to_cleaning\", \"damaged_to_maintenance\", \"cleaning_to_damaged\", \"cleaning_to_maintenance\", \"maintenance_to_damaged\", \"maintenance_to_cleaning\", \"staged_to_damaged\", \"damaged_to_staged\", \"held_to_lost_unrecovered\", \"lost_unrecovered_to_held\"];",
-          "doc": "Every transition id: `{from}_to_{to}` over the stage vocabulary, a neutral\nname neither ladder owns. `tests/custody-transitions.test.ts` asserts each id\nspells its own `from` and `to`. Explicit tuple type rather than `as const`\nalone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple."
+          "declaration": "const CUSTODY_TRANSITION_IDS: readonly [\"committed_to_staged\", \"staged_to_committed\", \"staged_to_held\", \"held_to_staged\", \"held_to_ended\", \"ended_to_held\", \"held_to_lost\", \"lost_to_held\", \"held_to_damaged\", \"damaged_to_held\", \"ended_to_lost\", \"lost_to_ended\", \"ended_to_damaged\", \"damaged_to_ended\", \"held_to_cleaning\", \"cleaning_to_held\", \"ended_to_cleaning\", \"cleaning_to_ended\", \"held_to_maintenance\", \"maintenance_to_held\", \"ended_to_maintenance\", \"maintenance_to_ended\", \"damaged_to_cleaning\", \"damaged_to_maintenance\", \"cleaning_to_damaged\", \"cleaning_to_maintenance\", \"maintenance_to_damaged\", \"maintenance_to_cleaning\", \"staged_to_damaged\", \"damaged_to_staged\", \"held_to_lost_unrecovered\", \"lost_unrecovered_to_held\"];",
+          "doc": "Every transition id: `{from}_to_{to}` over the stage vocabulary, a neutral\nname neither ladder owns. `tests/custody-transitions.test.ts` asserts each id\nspells its own `from` and `to`. **The tuple's order is the menu order**\n`custodyOffers` (`utils/custody-offers.ts`) lists forward steps and undos in:\ntoday's `CUSTODY_RULES` order on the outbound ladder, pinned by\n`tests/custody-offers.test.ts`. Explicit tuple type rather than `as const`\nalone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple."
         },
         {
           "kind": "interface",
@@ -3453,7 +3453,7 @@
         {
           "kind": "interface",
           "name": "LadderTransition",
-          "declaration": "interface LadderTransition {\n  rule: R;\n  label: string;\n  section: string;\n  arms: typeLiteral;\n  service: typeLiteral | null;\n  billable: boolean;\n  wire_allowed: boolean;\n  wire_pairing: CustodyTransitionId | null;\n  must_precede_forward: boolean;\n  flag_bound: \"consumes\" | \"restores\" | null;\n  unnamed_units_allowed: boolean;\n  wire_extras: readonly TransitionWireExtra[];\n  partial_remainder: CustodyTransitionId | null;\n  description: string;\n  enforced_by: EnforcementRef[];\n}",
+          "declaration": "interface LadderTransition {\n  rule: R;\n  label: string;\n  section: string;\n  arms: typeLiteral;\n  service: typeLiteral | null;\n  billable: boolean;\n  wire_allowed: boolean;\n  wire_pairing: CustodyTransitionId | null;\n  must_precede_forward: boolean;\n  flag_bound: \"consumes\" | \"restores\" | null;\n  unnamed_units_allowed: boolean;\n  wire_extras: readonly TransitionWireExtra[];\n  partial_remainder: CustodyTransitionId | null;\n  draws_through: CustodyTransitionId | null;\n  description: string;\n  enforced_by: EnforcementRef[];\n}",
           "doc": "One ladder's slot on one transition. `R` is that ladder's TODAY wire rule\nid type (deleted at W2)."
         },
         {
@@ -19832,6 +19832,79 @@
           "doc": "**Which rows keep how much of their grain's live custody** after an edit.\nRows are grouped by `bookingId` in the order given (which decides which\ndecreasing row a shortfall lands on first). A grain whose booking is not in\n`storedBookings`, or holds no live custody, keeps nothing.\n\n```ts\ncustodyGrainKeeps(\"inbound\", bookings, [\n  { key: \"a\", bookingId: \"p:x:leg\", before: 4, after: 0 }, // removed\n  { key: \"b\", bookingId: \"p:x:leg\", before: 1, after: 1 }, // stays, covers 1\n]); // a → { share: live − 1, … } when the grain holds `live` > 1 units\n```",
           "paramTags": [],
           "returnsTag": "Each keeping row's share, by {@link GrainRow.key}"
+        }
+      ]
+    },
+    {
+      "entrypoint": "@cfs/core/utils/custody-offers",
+      "moduleDoc": "**One offer function for both ladders** (custody unification ruling 219; W1\nstep C8, `api-cloudrun/.claude/plans/custody-unification.md`).\n\nWhat may an operator do next on one booking? Today the outbound ladder\nanswers with `custodyActionsFor` (`utils/custody.ts`), and the inbound one\nhas no function: the manager's receipt forms send forward steps and\n`undoActionFor` (`manager/src/utils/inboundActions.ts`) offers each journal\nmovement's undo. {@link custodyOffers} answers both from `CUSTODY_TRANSITIONS`\nand the booking's stages, so a menu never restates the rule table.\n\nEvery number comes off a slot field:\n\n| slot | the offer's `max` |\n|---|---|\n| `wire_allowed: false`, or `wire_pairing` set | not offered: the step is made elsewhere or only beside another |\n| a forward step into staging or the holder (`gatedByStaging`) | `0` unless the context opens staging |\n| `flag_bound: \"consumes\"` | the unflagged units at `from` |\n| `must_precede_forward` (a loss-mark undo) | the undoable units, capped at `from` |\n| `draws_through` | units at `from` plus units at the drawn-through step's `from` |\n| otherwise | units at `from` |\n\nThe NATURAL offer is the forward step along the chain off the first occupied\nstage, from `committed` up, that does not close for the line type.\n\n⚠️ **Undos differ by side today, and that is declared, not branched**\n({@link OFFER_RULES}): an outbound undo is offered per STAGE (the units at its\n`from`), an inbound undo per JOURNAL MOVEMENT (the delivery it takes back).\n\n⚠️ **Built, not switched.** `tests/custody-offers.test.ts` pins the outbound\narm equal to `custodyActionsFor` on every C1 baseline cell and context, and\nthe inbound arm against C1's inbound steps and the manager's undo rule. Rule\nids stay the wire vocabulary until W2 (ruling 255), so each offer carries\nboth its transition id and today's rule.",
+      "symbols": [
+        {
+          "kind": "interface",
+          "name": "LadderOffer",
+          "declaration": "interface LadderOffer {\n  key: string;\n  transition: CustodyTransitionId;\n  rule: string;\n  label: string;\n  section: string;\n  max: number;\n  natural: boolean;\n  direction: \"forward\" | \"undo\";\n  movement?: typeLiteral;\n}",
+          "doc": "One action the UI may offer on a booking."
+        },
+        {
+          "kind": "interface",
+          "name": "LadderOfferBooking",
+          "declaration": "interface LadderOfferBooking {\n  readonly type: LadderLineType<L>;\n  readonly breakdown: LadderBreakdown<L>;\n}",
+          "doc": "A booking as {@link custodyOffers} reads it."
+        },
+        {
+          "kind": "interface",
+          "name": "LadderOfferContext",
+          "declaration": "interface LadderOfferContext {\n  canStage: boolean;\n  unflaggedReturned?: number;\n  undoable?: Readonly<Partial<Record<string, number>>>;\n}",
+          "doc": "What an offer list needs that the booking alone does not carry."
+        },
+        {
+          "kind": "variable",
+          "name": "OFFER_RULES",
+          "declaration": "const OFFER_RULES: Sided<OfferRuleKey, UndoGrain>;",
+          "doc": "**How each side offers an undo**, declared rather than branched."
+        },
+        {
+          "kind": "interface",
+          "name": "OfferJournalMovement",
+          "declaration": "interface OfferJournalMovement {\n  readonly uid: string;\n  readonly custody: MovementCustodyType | null;\n  readonly quantity: number;\n  readonly units: ReadonlyArray<typeLiteral>;\n  readonly path_source_item: readonly string[] | null;\n}",
+          "doc": "One journal movement on this booking, as the movement-grain undo reads it."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "OfferRuleKey",
+          "declaration": "type OfferRuleKey = \"undo_grain\";",
+          "doc": "The offer questions whose answer differs by side today."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "UndoGrain",
+          "declaration": "type UndoGrain = \"stage\" | \"movement\";",
+          "doc": "Where a side's undo offers come from."
+        },
+        {
+          "kind": "function",
+          "name": "custodyOffers",
+          "signature": "custodyOffers(ladder: L, booking: LadderOfferBooking<L>, journal: readonly OfferJournalMovement[], ctx: LadderOfferContext): LadderOffer[]",
+          "doc": "Every action the UI may offer on this booking, natural next first, then\nforward in table order, then undos.",
+          "paramTags": [
+            {
+              "name": "ladder",
+              "doc": "The booking's ladder"
+            },
+            {
+              "name": "booking",
+              "doc": "Its line type and stored breakdown"
+            },
+            {
+              "name": "journal",
+              "doc": "The booking's movements, read only on a side whose undos are per movement ({@link OFFER_RULES})"
+            },
+            {
+              "name": "ctx",
+              "doc": "What the booking alone does not say"
+            }
+          ],
+          "returnsTag": null
         }
       ]
     },

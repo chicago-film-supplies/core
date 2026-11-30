@@ -51,7 +51,10 @@ import type { EnforcementRef } from "./propagation/types.ts";
 /**
  * Every transition id: `{from}_to_{to}` over the stage vocabulary, a neutral
  * name neither ladder owns. `tests/custody-transitions.test.ts` asserts each id
- * spells its own `from` and `to`. Explicit tuple type rather than `as const`
+ * spells its own `from` and `to`. **The tuple's order is the menu order**
+ * `custodyOffers` (`utils/custody-offers.ts`) lists forward steps and undos in:
+ * today's `CUSTODY_RULES` order on the outbound ladder, pinned by
+ * `tests/custody-offers.test.ts`. Explicit tuple type rather than `as const`
  * alone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple.
  */
 export const CUSTODY_TRANSITION_IDS: readonly [
@@ -65,16 +68,16 @@ export const CUSTODY_TRANSITION_IDS: readonly [
   "lost_to_held",
   "held_to_damaged",
   "damaged_to_held",
-  "held_to_cleaning",
-  "cleaning_to_held",
-  "held_to_maintenance",
-  "maintenance_to_held",
   "ended_to_lost",
   "lost_to_ended",
   "ended_to_damaged",
   "damaged_to_ended",
+  "held_to_cleaning",
+  "cleaning_to_held",
   "ended_to_cleaning",
   "cleaning_to_ended",
+  "held_to_maintenance",
+  "maintenance_to_held",
   "ended_to_maintenance",
   "maintenance_to_ended",
   "damaged_to_cleaning",
@@ -98,16 +101,16 @@ export const CUSTODY_TRANSITION_IDS: readonly [
   "lost_to_held",
   "held_to_damaged",
   "damaged_to_held",
-  "held_to_cleaning",
-  "cleaning_to_held",
-  "held_to_maintenance",
-  "maintenance_to_held",
   "ended_to_lost",
   "lost_to_ended",
   "ended_to_damaged",
   "damaged_to_ended",
+  "held_to_cleaning",
+  "cleaning_to_held",
   "ended_to_cleaning",
   "cleaning_to_ended",
+  "held_to_maintenance",
+  "maintenance_to_held",
   "ended_to_maintenance",
   "maintenance_to_ended",
   "damaged_to_cleaning",
@@ -211,6 +214,13 @@ export interface LadderTransition<R extends string> {
    * own segment (the api's `applyInSegments` for `receive_damaged_undo`).
    */
   partial_remainder: CustodyTransitionId | null;
+  /**
+   * An OFFER of this step also takes units not yet at its `from`, applying this
+   * transition to them first, in the same request: an outbound check-out preps
+   * reserved units on the way (`expandCustodyOffer`, `custodyOfferSources`).
+   * `null` takes only units already at `from`.
+   */
+  draws_through: CustodyTransitionId | null;
   /** One sentence for a reader, and for the generated rung table. */
   description: string;
   /** What enforces the slot, in the propagation catalog's terms. */
@@ -282,6 +292,7 @@ type SlotDefaults = Pick<
   | "unnamed_units_allowed"
   | "wire_extras"
   | "partial_remainder"
+  | "draws_through"
   | "enforced_by"
 >;
 
@@ -296,6 +307,7 @@ const OUT: SlotDefaults = {
   unnamed_units_allowed: false,
   wire_extras: [],
   partial_remainder: null,
+  draws_through: null,
   enforced_by: [TEST],
 };
 
@@ -385,6 +397,8 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       label: "Check out",
       section: "checkout",
       arms: { rental: arm("check_out"), sale: arm("sale") },
+      // The offer preps still-reserved units on the way (`expandCustodyOffer`).
+      draws_through: "committed_to_staged",
       description: "Send prepped units to the customer. A sale's units leave CFS ownership here.",
     },
     inbound: {
