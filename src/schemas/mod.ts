@@ -91,6 +91,22 @@ export {
 } from "./custody-ladders.ts";
 
 export {
+  CUSTODY_TRANSITION_IDS,
+  CUSTODY_TRANSITIONS,
+  type CustodyTransition,
+  type CustodyTransitionId,
+  inverseTransition,
+  isLadderTransition,
+  type LadderTransition,
+  MOVEMENT_TWINS,
+  type MovementTwin,
+  type TransitionArm,
+  type TransitionNotApplicable,
+  type TransitionServiceAxis,
+  type TransitionWireExtra,
+} from "./custody-transitions.ts";
+
+export {
   type ChosenSideDifference,
   isSideDifference,
   KEPT_SEPARATE,

@@ -1700,6 +1700,26 @@ names.
 const CUSTODY_STAGES: readonly ["quoted", "committed", "transit_to_holder", "staged", "held", "transit_to_owner", "ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
 ```
 
+### `CUSTODY_TRANSITIONS`
+
+**The one rule table** (ruling 221). Order is display order; nothing reads
+position as meaning.
+
+```ts
+const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTransition>>;
+```
+
+### `CUSTODY_TRANSITION_IDS`
+
+Every transition id: `{from}_to_{to}` over the stage vocabulary, a neutral
+name neither ladder owns. `tests/custody-transitions.test.ts` asserts each id
+spells its own `from` and `to`. Explicit tuple type rather than `as const`
+alone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple.
+
+```ts
+const CUSTODY_TRANSITION_IDS: readonly ["committed_to_staged", "staged_to_committed", "staged_to_held", "held_to_staged", "held_to_ended", "ended_to_held", "held_to_lost", "lost_to_held", "held_to_damaged", "damaged_to_held", "held_to_cleaning", "cleaning_to_held", "held_to_maintenance", "maintenance_to_held", "ended_to_lost", "lost_to_ended", "ended_to_damaged", "damaged_to_ended", "ended_to_cleaning", "cleaning_to_ended", "ended_to_maintenance", "maintenance_to_ended", "damaged_to_cleaning", "damaged_to_maintenance", "cleaning_to_damaged", "cleaning_to_maintenance", "maintenance_to_damaged", "maintenance_to_cleaning", "staged_to_damaged", "damaged_to_staged", "held_to_lost_unrecovered", "lost_unrecovered_to_held"];
+```
+
 ### `CacheGeocodes`
 
 Full Firestore document for a cached geocode result.
@@ -4189,6 +4209,7 @@ The table's shape: one entry per ladder, plus the cross-ladder sections.
 interface CustodyLadders {
   outbound: CustodyLadder<OutboundLineType, BookingBreakdownKeyType>;
   inbound: CustodyLadder<InboundLineType, InboundBreakdownKeyType>;
+  twins: Readonly<Record<MovementTypeType, MovementTwin>>;
   kept_separate: Readonly<Record<KeptSeparateId, SideDifference>>;
 }
 ```
@@ -4260,6 +4281,28 @@ One stage name.
 
 ```ts
 type CustodyStage = indexedAccess;
+```
+
+### `CustodyTransition`
+
+One stage transition: its two stages, its direction, and one slot per ladder.
+
+```ts
+interface CustodyTransition {
+  from: CustodyStage;
+  to: CustodyStage;
+  direction: "forward" | "undo";
+  outbound: LadderTransition<CustodyRuleId> | TransitionNotApplicable;
+  inbound: LadderTransition<InboundCustodyRuleId> | TransitionNotApplicable;
+}
+```
+
+### `CustodyTransitionId`
+
+One transition id.
+
+```ts
+type CustodyTransitionId = indexedAccess;
 ```
 
 ### `DESTINATION_LEVELS`
@@ -7503,6 +7546,31 @@ interface LadderStatusTraits {
 }
 ```
 
+### `LadderTransition`
+
+One ladder's slot on one transition. `R` is that ladder's TODAY wire rule
+id type (deleted at W2).
+
+```ts
+interface LadderTransition {
+  rule: R;
+  label: string;
+  section: string;
+  arms: typeLiteral;
+  service: typeLiteral | null;
+  billable: boolean;
+  wire_allowed: boolean;
+  wire_pairing: CustodyTransitionId | null;
+  must_precede_forward: boolean;
+  flag_bound: "consumes" | "restores" | null;
+  unnamed_units_allowed: boolean;
+  wire_extras: readonly TransitionWireExtra[];
+  partial_remainder: CustodyTransitionId | null;
+  description: string;
+  enforced_by: EnforcementRef[];
+}
+```
+
 ### `LeadingDividerGrain`
 
 Which document a {@link leadingDividerViolations} call is judging.
@@ -7983,6 +8051,18 @@ reasoning `checkMovementContract` applies to a `reverses` reversal.
 
 ```ts
 const MOVEMENT_CONTRACTS: Readonly<Record<MovementTypeType, MovementContract>>;
+```
+
+### `MOVEMENT_TWINS`
+
+**Every movement type's twin, or the reason it has none.** Keyed over
+`MOVEMENT_TYPES` today; C5's frozen kind-code table re-keys it (the codes are
+today's type strings, so no value changes). `tests/custody-transitions.test.ts`
+asserts each pair is symmetric and crosses ladders, and each class agrees with
+the contract's `booking_ladder`.
+
+```ts
+const MOVEMENT_TWINS: Readonly<Record<MovementTypeType, MovementTwin>>;
 ```
 
 ### `MOVEMENT_TYPES`
@@ -8538,6 +8618,21 @@ Zod schema for a folded movement session.
 
 ```ts
 const MovementSessionSchema: z.ZodType<MovementSession>;
+```
+
+### `MovementTwin`
+
+One movement type's counterpart on the other ladder.
+
+- `{ twin }` — the other ladder writes this type for the same physical fact.
+  W2 merges each pair into one type (ruling 222; C5 declares the target names).
+- `{ one_ladder }` — only one ladder writes it, on purpose: the cause or the
+  counterparty differs (a `KEPT_SEPARATE` id). Which ladder is the contract's
+  `booking_ladder`, never restated here.
+- `{ no_ladder }` — not a booking movement at all (`booking_ladder: null`).
+
+```ts
+type MovementTwin = typeLiteral | typeLiteral | typeLiteral;
 ```
 
 ### `MovementTypeEnum`
@@ -16197,6 +16292,52 @@ type TransactionStatusType = indexedAccess;
 type TransactionUpdated = EventEnvelope<Movement> & typeLiteral;
 ```
 
+### `TransitionArm`
+
+What one line type does under one step on one ladder.
+
+```ts
+interface TransitionArm {
+  movement: MovementTypeType;
+  slot_key: string;
+  also_writes: readonly MovementTypeType[];
+}
+```
+
+### `TransitionNotApplicable`
+
+Declared absence: the step does not exist on this ladder, and why.
+
+```ts
+interface TransitionNotApplicable {
+  not_applicable: string;
+  removed_by?: string;
+}
+```
+
+### `TransitionServiceAxis`
+
+One side of a step's service axis: in service (`none`) or an out-of-service reason.
+
+```ts
+type TransitionServiceAxis = "none" | OOSReasonType;
+```
+
+### `TransitionWireExtra`
+
+A wire field a refine restricts to named rules. A field no refine restricts
+(`allocations`, an outbound `uid_out_of_service`) is not listed.
+
+- `uid_location` — where a prep puts the units (`BookingAction`);
+- `uid_credit_note` — the refund a sale return names (`BookingAction`; the
+  lever then refuses it on any arm but `sale_return`);
+- `uid_out_of_service` — the record an inbound undo consumes (`InboundBookingAction`);
+- `serial_number` — a serial captured on a unit (`InboundBookingAction`).
+
+```ts
+type TransitionWireExtra = "uid_location" | "uid_credit_note" | "uid_out_of_service" | "serial_number";
+```
+
 ### `TypedLogRecord`
 
 Discriminated union of every typed log record, keyed by the `msg`
@@ -19099,6 +19240,10 @@ Whether CFS OWNS an inbound booking's units in `key` — the inbound twin of
 when it moves units into an owned key, so a Buy receive costs and a Subrent
 receive does not.
 
+### `inverseTransition(id: CustodyTransitionId): CustodyTransitionId`
+
+The inverse of `id`: the reverse transition. Total; the table test proves every reverse exists.
+
 ### `isBillingSettlement(side: S, s: Settlement): s is `
 
 Narrow a settlement to one that settles a billing document of side `side`.
@@ -19314,6 +19459,10 @@ and a flat formula, so that a kit reads the same as it does on an order. It is a
 ROW and not a LINE: it holds no money, posts nothing and receives nothing, so
 {@link purchaseLines} and `purchaseDocumentLines` drop it as they drop a divider.
 A counted parent (a makeup mirror over its adapter) is an ordinary line.
+
+### `isLadderTransition(slot: LadderTransition<R> | TransitionNotApplicable): slot is LadderTransition`
+
+Is `slot` a ladder's arms rather than a declared absence?
 
 ### `isLineItem(item: OrderDocItemType): item is OrderDocLineItemType`
 

@@ -271,6 +271,11 @@ export function isInboundLive(type: InboundBookingTypeType, key: InboundBreakdow
  * them.** They are named relative to CFS, so they will be literally the same
  * two keys on both ladders, but the outbound breakdown gains them only in the
  * Phase 9 window (0b). A `null` here is "no outbound key yet", not "no twin".
+ *
+ * @deprecated Deleted at the custody-unification W2 cutover (rulings 221, 236):
+ * both ladders then share one stage vocabulary (`CUSTODY_STAGES`), so a stage
+ * IS its own twin and the place is read per ladder off `CUSTODY_LADDERS`. Its
+ * readers move with the stored keys; nothing new should read it.
  */
 export const INBOUND_STAGE_TWINS: Readonly<Record<InboundBreakdownKeyType, BookingBreakdownKeyType | null>> = {
   quoted: "quoted",

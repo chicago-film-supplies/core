@@ -781,6 +781,18 @@
           "doc": "**The twelve stored stage names, the same on both ladders** (ruling 220).\nRuling 226's settled-damaged stage joins at the W2 cutover, with the split it\nnames."
         },
         {
+          "kind": "variable",
+          "name": "CUSTODY_TRANSITIONS",
+          "declaration": "const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTransition>>;",
+          "doc": "**The one rule table** (ruling 221). Order is display order; nothing reads\nposition as meaning."
+        },
+        {
+          "kind": "variable",
+          "name": "CUSTODY_TRANSITION_IDS",
+          "declaration": "const CUSTODY_TRANSITION_IDS: readonly [\"committed_to_staged\", \"staged_to_committed\", \"staged_to_held\", \"held_to_staged\", \"held_to_ended\", \"ended_to_held\", \"held_to_lost\", \"lost_to_held\", \"held_to_damaged\", \"damaged_to_held\", \"held_to_cleaning\", \"cleaning_to_held\", \"held_to_maintenance\", \"maintenance_to_held\", \"ended_to_lost\", \"lost_to_ended\", \"ended_to_damaged\", \"damaged_to_ended\", \"ended_to_cleaning\", \"cleaning_to_ended\", \"ended_to_maintenance\", \"maintenance_to_ended\", \"damaged_to_cleaning\", \"damaged_to_maintenance\", \"cleaning_to_damaged\", \"cleaning_to_maintenance\", \"maintenance_to_damaged\", \"maintenance_to_cleaning\", \"staged_to_damaged\", \"damaged_to_staged\", \"held_to_lost_unrecovered\", \"lost_unrecovered_to_held\"];",
+          "doc": "Every transition id: `{from}_to_{to}` over the stage vocabulary, a neutral\nname neither ladder owns. `tests/custody-transitions.test.ts` asserts each id\nspells its own `from` and `to`. Explicit tuple type rather than `as const`\nalone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple."
+        },
+        {
           "kind": "interface",
           "name": "CacheGeocodes",
           "declaration": "interface CacheGeocodes {\n  query: string;\n  coordinates: CoordinatesType | null;\n  mapbox_id: string;\n  address: CacheGeocodesAddress;\n  created_at: FirestoreTimestampType;\n  expiresAt: FirestoreTimestampType;\n}",
@@ -1875,7 +1887,7 @@
         {
           "kind": "interface",
           "name": "CustodyLadders",
-          "declaration": "interface CustodyLadders {\n  outbound: CustodyLadder<OutboundLineType, BookingBreakdownKeyType>;\n  inbound: CustodyLadder<InboundLineType, InboundBreakdownKeyType>;\n  kept_separate: Readonly<Record<KeptSeparateId, SideDifference>>;\n}",
+          "declaration": "interface CustodyLadders {\n  outbound: CustodyLadder<OutboundLineType, BookingBreakdownKeyType>;\n  inbound: CustodyLadder<InboundLineType, InboundBreakdownKeyType>;\n  twins: Readonly<Record<MovementTypeType, MovementTwin>>;\n  kept_separate: Readonly<Record<KeptSeparateId, SideDifference>>;\n}",
           "doc": "The table's shape: one entry per ladder, plus the cross-ladder sections."
         },
         {
@@ -1913,6 +1925,18 @@
           "name": "CustodyStage",
           "declaration": "type CustodyStage = indexedAccess;",
           "doc": "One stage name."
+        },
+        {
+          "kind": "interface",
+          "name": "CustodyTransition",
+          "declaration": "interface CustodyTransition {\n  from: CustodyStage;\n  to: CustodyStage;\n  direction: \"forward\" | \"undo\";\n  outbound: LadderTransition<CustodyRuleId> | TransitionNotApplicable;\n  inbound: LadderTransition<InboundCustodyRuleId> | TransitionNotApplicable;\n}",
+          "doc": "One stage transition: its two stages, its direction, and one slot per ladder."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "CustodyTransitionId",
+          "declaration": "type CustodyTransitionId = indexedAccess;",
+          "doc": "One transition id."
         },
         {
           "kind": "variable",
@@ -3385,6 +3409,12 @@
           "doc": "A ladder status's traits."
         },
         {
+          "kind": "interface",
+          "name": "LadderTransition",
+          "declaration": "interface LadderTransition {\n  rule: R;\n  label: string;\n  section: string;\n  arms: typeLiteral;\n  service: typeLiteral | null;\n  billable: boolean;\n  wire_allowed: boolean;\n  wire_pairing: CustodyTransitionId | null;\n  must_precede_forward: boolean;\n  flag_bound: \"consumes\" | \"restores\" | null;\n  unnamed_units_allowed: boolean;\n  wire_extras: readonly TransitionWireExtra[];\n  partial_remainder: CustodyTransitionId | null;\n  description: string;\n  enforced_by: EnforcementRef[];\n}",
+          "doc": "One ladder's slot on one transition. `R` is that ladder's TODAY wire rule\nid type (deleted at W2)."
+        },
+        {
           "kind": "typeAlias",
           "name": "LeadingDividerGrain",
           "declaration": "type LeadingDividerGrain = \"order\" | \"fulfillment\" | \"invoice\" | \"purchase\" | \"purchase_receipt\" | \"purchase_document\" | \"credit_note\";",
@@ -3626,6 +3656,12 @@
         },
         {
           "kind": "variable",
+          "name": "MOVEMENT_TWINS",
+          "declaration": "const MOVEMENT_TWINS: Readonly<Record<MovementTypeType, MovementTwin>>;",
+          "doc": "**Every movement type's twin, or the reason it has none.** Keyed over\n`MOVEMENT_TYPES` today; C5's frozen kind-code table re-keys it (the codes are\ntoday's type strings, so no value changes). `tests/custody-transitions.test.ts`\nasserts each pair is symmetric and crosses ladders, and each class agrees with\nthe contract's `booking_ladder`."
+        },
+        {
+          "kind": "variable",
           "name": "MOVEMENT_TYPES",
           "declaration": "const MOVEMENT_TYPES: \"prep\" | \"check_out\" | \"check_in\" | \"mark_damaged\" | \"mark_lost\" | \"unprep\" | \"check_out_undo\" | \"check_in_undo\" | \"mark_lost_undo\" | \"mark_damaged_undo\" | \"mark_cleaning\" | \"mark_cleaning_undo\" | \"mark_maintenance\" | \"mark_maintenance_undo\" | \"rebook_out\" | \"rebook_in\" | \"row_move_out\" | \"row_move_in\" | \"sale\" | \"sale_return\" | \"sale_undo\" | \"sale_return_undo\" | \"sale_lost\" | \"sale_lost_undo\" | \"sale_damaged\" | \"sale_damaged_undo\" | \"opening_balance\" | \"purchase\" | \"find\" | \"make\" | \"adjustment_increase\" | \"adjustment_decrease\" | \"trade_in\" | \"write_off\" | \"reclass_out\" | \"reclass_in\" | \"subrent_in\" | \"subrent_out\" | \"return_to_supplier\" | \"purchase_undo\" | \"subrent_in_undo\" | \"subrent_out_undo\" | \"return_to_supplier_undo\" | \"put_away\" | \"put_away_undo\" | \"subrent_rebook_out\" | \"subrent_rebook_in\" | \"receive_flag\" | \"receipt_row_move_out\" | \"receipt_row_move_in\" | \"receipt_transfer\" | \"transfer\" | \"return_to_service\" | \"flag\" | \"send_away\" | \"count_open\" | \"count_close\" | \"enroll\" | \"unenroll\"[];",
           "doc": "Every kind of movement, as ONE classifier. There is deliberately no second\n`kind` field: `type` is required in a strict object and drives\n{@link getTransactionMultiplier}, so a document can never be half-classified.\n\nGrouped by which axes the type carries — see {@link MOVEMENT_CONTRACTS}, which\nis the machine-readable form of the same grouping.\n\n**Removed in the journal migration**, all with zero stored instances in prod\nAND dev, unreachable from `MANUAL_TRANSACTION_TYPES` and\n{@link getDisplayTransactionTypes}: `acquisition`, `disposal`,\n`partial_disposal`, `depreciation_tax`, `depreciation_gaap`. They were the\nonly unclassified branch, which is why `getTransactionMultiplier` used to\nthrow — a live 500 waiting on a type nothing could produce.\n\nAsset depreciation IS on the roadmap. When it lands:\n  - **`depreciation` wants to be ONE type with a `book` field** on the cost\n    object, not `depreciation_tax` + `depreciation_gaap`. As types they double\n    every future cost-only event; as a field the book is one dimension.\n    🔴 **The movement shape does NOT already exist.** This note claimed it\n    did — *\"`lines: []` + a negative `cost`, the same shape a late\n    landed-cost adjustment uses\"* — and that was wrong in three independent\n    ways, each measured (core#75):\n      1. **No contract permits it.** `places: null` means \"lines must be\n         empty\", and the only entries carrying it are the rebook pair\n         (`prep` did until api-cloudrun#1302), whose `cost` is `forbidden`. Every cost-bearing type has `places` set, and\n         `checkMovementContract` then requires at least one line — so\n         `MovementSchema` rejects `lines: []` beside a cost on **every**\n         {@link MOVEMENT_TYPES} member. `places: null` + `cost: \"required\"`\n         is a pairing {@link MOVEMENT_CONTRACTS} has never carried.\n      2. **The fold would ignore it anyway.** `applyMovementToLedger`\n         (`utils/movements.ts`) touches `total_cost_basis_cents` only inside\n         `delta > 0` / `delta < 0`, where `delta` is\n         `movementHeldDelta(lines)`. `lines: []` + $500 leaves the basis at\n         0; the same cost on one `+10` line moves it to 50000.\n      3. **And it could not reach Xero.** `xeroPostingFor`\n         (`utils/movements.ts`) terminals a cost-bearing movement whose lines\n         net to zero as `no_ownership_direction`, deliberately, because a\n         document like that is malformed today.\n    So a cost-only event needs all three gates opened, in one change: a\n    contract entry pairing `places: null` with `cost: \"required\"`, a\n    `delta === 0` arm in the fold — which owes its own decision about\n    `average_unit_cost`, since the basis moves while the quantity does not —\n    and a posting decision that is not derived from an ownership direction\n    there is none of.\n    The \"late landed-cost adjustment\" cited as precedent is not writable\n    today either, by the same mechanism. (1) and (2) are pinned in\n    `tests/movements.test.ts` and (3) in `tests/xero-posting.test.ts`, so the\n    day someone mints the contract entry is the day a pin goes red rather\n    than the day the ledger silently stops moving.\n  - **`disposal` wants to come back as its own type**, even though `write_off`\n    already covers the mechanics (`out-of-service → null` + `cost`). Finance\n    reporting a \"disposals\" line has to tell a disposal from a damage\n    write-off, and inferring that from \"is there an OOS record in `sources[]`\"\n    is inferring cause from effect — the same reason a refund is a credit-note\n    link and not a `total_cost > 0` test.\n  - `acquisition` and `partial_disposal` do NOT come back: the first is\n    `purchase`, and the second is a `disposal` whose quantity is less than\n    what's held. Quantity already says it.\n\n`transfer_increase` / `transfer_decrease` collapsed into a single\n{@link MOVEMENT_CONTRACTS} `transfer`: they existed only because one row could\nnot say \"out of A, into B\", which `location: {from, to}` now says. The\nmigration rewrites the stored pairs."
@@ -3815,6 +3851,12 @@
           "name": "MovementSessionSchema",
           "declaration": "const MovementSessionSchema: z.ZodType<MovementSession>;",
           "doc": "Zod schema for a folded movement session."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "MovementTwin",
+          "declaration": "type MovementTwin = typeLiteral | typeLiteral | typeLiteral;",
+          "doc": "One movement type's counterpart on the other ladder.\n\n- `{ twin }` — the other ladder writes this type for the same physical fact.\n  W2 merges each pair into one type (ruling 222; C5 declares the target names).\n- `{ one_ladder }` — only one ladder writes it, on purpose: the cause or the\n  counterparty differs (a `KEPT_SEPARATE` id). Which ladder is the contract's\n  `booking_ladder`, never restated here.\n- `{ no_ladder }` — not a booking movement at all (`booking_ladder: null`)."
         },
         {
           "kind": "variable",
@@ -7291,6 +7333,30 @@
           "doc": ""
         },
         {
+          "kind": "interface",
+          "name": "TransitionArm",
+          "declaration": "interface TransitionArm {\n  movement: MovementTypeType;\n  slot_key: string;\n  also_writes: readonly MovementTypeType[];\n}",
+          "doc": "What one line type does under one step on one ladder."
+        },
+        {
+          "kind": "interface",
+          "name": "TransitionNotApplicable",
+          "declaration": "interface TransitionNotApplicable {\n  not_applicable: string;\n  removed_by?: string;\n}",
+          "doc": "Declared absence: the step does not exist on this ladder, and why."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "TransitionServiceAxis",
+          "declaration": "type TransitionServiceAxis = \"none\" | OOSReasonType;",
+          "doc": "One side of a step's service axis: in service (`none`) or an out-of-service reason."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "TransitionWireExtra",
+          "declaration": "type TransitionWireExtra = \"uid_location\" | \"uid_credit_note\" | \"uid_out_of_service\" | \"serial_number\";",
+          "doc": "A wire field a refine restricts to named rules. A field no refine restricts\n(`allocations`, an outbound `uid_out_of_service`) is not listed.\n\n- `uid_location` — where a prep puts the units (`BookingAction`);\n- `uid_credit_note` — the refund a sale return names (`BookingAction`; the\n  lever then refuses it on any arm but `sale_return`);\n- `uid_out_of_service` — the record an inbound undo consumes (`InboundBookingAction`);\n- `serial_number` — a serial captured on a unit (`InboundBookingAction`)."
+        },
+        {
           "kind": "typeAlias",
           "name": "TypedLogRecord",
           "declaration": "type TypedLogRecord = ClientLogRecord | DmarcAggregateLogRecord | EmailSendFailedLogRecord | EmailSentLogRecord | LedgerGroupCommitLogRecord | OAuthRefreshLogRecord | PropagationLogRecord | RequestLogRecord | SyncErrorLogRecord | TransactionLogRecord | ValidationErrorLogRecord | AccessControlEventLogRecord | CalendarEventLogRecord | CloudTaskEventLogRecord | DomainEventLogRecord | IntegrationEventLogRecord | McpEventLogRecord | OAuthEventLogRecord | SystemEventLogRecord | TemplateEventLogRecord | TypesenseEventLogRecord | UserSessionEventLogRecord | XeroEventLogRecord;",
@@ -8782,6 +8848,14 @@
         },
         {
           "kind": "function",
+          "name": "inverseTransition",
+          "signature": "inverseTransition(id: CustodyTransitionId): CustodyTransitionId",
+          "doc": "The inverse of `id`: the reverse transition. Total; the table test proves every reverse exists.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "isBillingSettlement",
           "signature": "isBillingSettlement(side: S, s: Settlement): s is ",
           "doc": "Narrow a settlement to one that settles a billing document of side `side`.\nA reader that queried by `billing.uid` already holds only these; one that read\nby `credit.uid` holds refunds too and must filter — a refund folded into a\nbilling document is money from nowhere.",
@@ -8937,6 +9011,14 @@
           "name": "isKitHeaderLine",
           "signature": "isKitHeaderLine(row: object): boolean",
           "doc": "**Is this row a kit header?** A `stock_method: \"none\"` kit parent on a payable\ndocument: stored as a sale or rental row with `ledger_account: null`, no money\nand a flat formula, so that a kit reads the same as it does on an order. It is a\nROW and not a LINE: it holds no money, posts nothing and receives nothing, so\n{@link purchaseLines} and `purchaseDocumentLines` drop it as they drop a divider.\nA counted parent (a makeup mirror over its adapter) is an ordinary line.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "isLadderTransition",
+          "signature": "isLadderTransition(slot: LadderTransition<R> | TransitionNotApplicable): slot is LadderTransition",
+          "doc": "Is `slot` a ladder's arms rather than a declared absence?",
           "paramTags": [],
           "returnsTag": null
         },

@@ -31,12 +31,12 @@
  *
  * Nothing reads it in W1 but the pins. The wire rule tables (`CUSTODY_RULES`,
  * `INBOUND_CUSTODY_RULES`), the stored keys and the status derivations stay as
- * they are until W2 or until their own W1 step (C4 the rule arms and `twins`,
- * C6 the status derivations over {@link LadderStatusTraits} and
+ * they are until W2 or until their own W1 step (C4's `CUSTODY_TRANSITIONS`,
+ * `schemas/custody-transitions.ts`, holds the rule arms beside them; C6 the status derivations over {@link LadderStatusTraits} and
  * {@link InitiatorStatusTraits}).
  *
- * 🔴 **A leaf module with TYPE-ONLY imports** (except the `Sided` registry,
- * itself a leaf): the status traits would otherwise cycle with
+ * 🔴 **A leaf module with TYPE-ONLY imports** (except the `Sided` registry and
+ * the movement twins, themselves leaves): the status traits would otherwise cycle with
  * `schemas/order.ts`. Entries are literal tags, never functions (the
  * `SIDE_CONTRACTS` rule).
  *
@@ -47,7 +47,8 @@ import type { InboundBookingTypeType, InboundBreakdownKeyType } from "./_inbound
 import type { ComponentTypeType, OOSReasonType } from "./common.ts";
 import type { Side } from "./side.ts";
 import { KEPT_SEPARATE, type KeptSeparateId, type SideDifference } from "./sided.ts";
-import type { BookingLadderType, PlaceKindType } from "./transaction.ts";
+import { MOVEMENT_TWINS, type MovementTwin } from "./custody-transitions.ts";
+import type { BookingLadderType, MovementTypeType, PlaceKindType } from "./transaction.ts";
 
 // ── The stage vocabulary (ruling 220) ────────────────────────────────
 
@@ -251,6 +252,11 @@ export interface CustodyLadders {
   outbound: CustodyLadder<OutboundLineType, BookingBreakdownKeyType>;
   /** A purchase's ladder. */
   inbound: CustodyLadder<InboundLineType, InboundBreakdownKeyType>;
+  /**
+   * Every movement type's counterpart on the other ladder, or why it has none
+   * (`MOVEMENT_TWINS`, `schemas/custody-transitions.ts`; ruling 221).
+   */
+  twins: Readonly<Record<MovementTypeType, MovementTwin>>;
   /** Every decision not to unify the sides, with its reason (`KEPT_SEPARATE`, `schemas/sided.ts`). */
   kept_separate: Readonly<Record<KeptSeparateId, SideDifference>>;
 }
@@ -432,6 +438,7 @@ export const CUSTODY_LADDERS: CustodyLadders = {
       canceled: { label: "Canceled", authored: true, creates: null, plan_stage: null, booking_status: null },
     },
   },
+  twins: MOVEMENT_TWINS,
   kept_separate: KEPT_SEPARATE,
 };
 
