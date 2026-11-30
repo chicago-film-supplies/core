@@ -24274,6 +24274,12 @@
       "moduleDoc": "",
       "symbols": [
         {
+          "kind": "typeAlias",
+          "name": "AvailabilityEffect",
+          "declaration": "type AvailabilityEffect = \"demand\" | \"supply\";",
+          "doc": "What a ladder's bookings put into availability: demand (outbound) or supply (inbound)."
+        },
+        {
           "kind": "interface",
           "name": "AvailabilityWindow",
           "declaration": "interface AvailabilityWindow {\n  start: string;\n  end: string;\n}",
@@ -24347,6 +24353,14 @@
         },
         {
           "kind": "function",
+          "name": "availabilityUnits",
+          "signature": "availabilityUnits(ladder: L, type: LadderLineType<L>, stages: StageCounts): number",
+          "doc": "**The one booking reducer's count** (ruling 232): the units of a booking on\n`ladder` that availability counts, with the effect from\n{@link ladderAvailabilityEffect} and the count from that effect's predicate —\n{@link stageDemands} for demand, {@link stageSupplies} for supply.\n\n{@link heldByBooking} is its outbound arm today. The inbound arm is what\nsupply reads once it moves from the purchase line onto the inbound bookings\nat the W2 cutover; until then {@link supplyFromPurchase} reads the same\npredicate through a line's received / returned counts, and the pins show the\ntwo agree.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "availableFrom",
           "signature": "availableFrom(held: number | null, consumed: number): number | null",
           "doc": "`held − consumed`, or `null` (unbounded) when `held` is — the one place the\nuncounted arm of the availability arithmetic is written.",
@@ -24402,7 +24416,7 @@
           "kind": "function",
           "name": "heldByBooking",
           "signature": "heldByBooking(b: StockConsumingBooking): number",
-          "doc": "Units this booking still consumes from **`quantity_held`** — the definition of\n`quantity_booked`, and deliberately narrower than `sumBookingBreakdown`.\n\n`reserved + prepped`, plus `out` **where CFS still owns it** ({@link ownsKey}).\nFor a sale the checkout is also the moment ownership ends: the movement drops\n`quantity_held`, so counting the booking's `out` as well would subtract the\nsame units twice.\n\nNote this excludes `out` **only**, never the whole entry. A 5-unit sale\nbooking with 2 checked out must keep consuming for the other 3, or the\nremainder is handed back as available and oversells — which is why the entry\nstays in the summary rather than being filtered out of it.\n\nSee the module header before making this agree with\n{@link unitsClaimedOnShelves}. It should not.",
+          "doc": "Units this booking still consumes from **`quantity_held`** — the definition of\n`quantity_booked`, and deliberately narrower than `sumBookingBreakdown`.\n\n`reserved + prepped`, plus `out` **where CFS still owns it** — the outbound\narm of the one reducer, {@link availabilityUnits}, counting {@link stageDemands}.\nFor a sale the checkout is also the moment ownership ends: the movement drops\n`quantity_held`, so counting the booking's `out` as well would subtract the\nsame units twice.\n\nNote this excludes `out` **only**, never the whole entry. A 5-unit sale\nbooking with 2 checked out must keep consuming for the other 3, or the\nremainder is handed back as available and oversells — which is why the entry\nstays in the summary rather than being filtered out of it.\n\nSee the module header before making this agree with\n{@link unitsClaimedOnShelves}. It should not.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -24411,6 +24425,14 @@
           "name": "intervalsOverlap",
           "signature": "intervalsOverlap(startMs: number | null, endMs: number | null, windowStartMs: number, windowEndMs: number): boolean",
           "doc": "Does `[startMs, endMs]` overlap `[windowStartMs, windowEndMs]`?\n\nA null bound is open-ended: `start === null` is −∞, `end === null` is +∞. That\nsingle rule covers both an open-ended OOS record and — the load-bearing case —\na pending **sale** booking, which carries no end date because a sold unit does\nnot come back. It must keep consuming stock in every window after its sale\ndate until the booking completes and an operator's `sale` transaction drops\n`quantity_held`. Collapsing a null end to a point (`end = start`) would hand\nthose units back as \"available\" the day after the sale — a live oversell.\n\n⚠️ **A Firestore query CANNOT express this rule**, and that asymmetry has\nalready cost us. An inequality (`where(\"dates.end_fs\", \">=\", start)`) does not\nmatch a null field, so a predicate written to mirror this function silently\ndrops every open-ended interval — measured 2026-08-13 as 80 prod / 73 dev\npending sale bookings invisible to the allocator's netting read\n(api-cloudrun#512). A query needs an explicit `== null` arm; only in-memory\nfiltering can use this function directly.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "ladderAvailabilityEffect",
+          "signature": "ladderAvailabilityEffect(ladder: BookingLadderType): AvailabilityEffect",
+          "doc": "A ladder's availability effect, read off the table: the `creates` trait its\ninitiator statuses share (`tests/stock-predicates.test.ts` asserts they\nagree on every status that creates anything).",
           "paramTags": [],
           "returnsTag": null
         },
@@ -24427,6 +24449,30 @@
           "name": "peakStockConsumption",
           "signature": "peakStockConsumption(stock: StockEngineInput): PeakStockConsumption",
           "doc": "The instant at which this product's units are most consumed **at once** — the\nphysical peak, across all time, with no window named.\n\n`quantity_available < 0` here means the product is oversold *physically*: at\none moment more units are claimed than exist. That is the operator advisory\nsignal (api-cloudrun#510 P4) — the operator, order and CRMS paths deliberately\nnever refuse a claim, so this is what records the fact.\n\n⚠️ **This is NOT \"the worst answer `computeStockAvailability` could give\", and\nthe inequality runs the opposite way to the intuition.** A window's\nconsumption sums every entry *overlapping* it, so it can sum entries that never\ncoexist; an instant's sums only entries live *at* it. Every entry live at an\ninstant inside a window also overlaps that window, so:\n\n```\npeak consumption  ≤  any window's consumption that contains the peak\npeak available    ≥  that window's available\n```\n\nThe witness is the same fixture that forbids a per-day rollup: `held = 2`,\nbookings on days 1–2 and 4–5. Window `[1, 5]` consumes **2** and reports 0\navailable — correct, because no single unit is free for the whole span — while\nthe peak consumes **1** and reports 1 available, also correct, because the\nshop never holds more than one unit out at a time.\n\nSo the two answer different questions and neither bounds the other usefully in\nthe direction one expects:\n\n| | question | a shortage means |\n|---|---|---|\n| {@link computeStockAvailability} | what can I **promise** over this span? | ordinary business — #424's advisory signal, seen on every busy product |\n| {@link peakStockConsumption} | how many units are **out at once**? | a physical impossibility — the units do not exist |\n\n**Log the second, not the first.** A window shortage is routine and alerting on\nit would be pure noise; a physical oversell is the *\"a `reserved` order for 100\nunits of a 2-unit product commits silently\"* case, and it is rare.\n\nEvaluated at candidate points rather than by a sweep with epsilon handling,\nbecause the bounds are closed (`[start, end]`, both inclusive) and an interval\nwith `end: null` never ends. The quantity maximised is `consumption(t) −\nsupply(t)`, which is piecewise constant and RISES only where consumption\nrises (an unavailable entry's start) or supply falls (the millisecond after a\nsupply entry's end) — so a maximum is attained at one of those, or, when any\nentry is open on the left, in the region before every real start, where\nexactly the `start: null` entries are live and no supply is (a supply entry\nalways has a start). All three are candidates below.\n\n⚠️ This used to say coverage \"only ever rises at a start\". That stays true of\nconsumption; with supply in the subtraction, the end of a hire is a rise too.\n\nO(n²) on purpose: `n` is one product's live entries (26 is the corpus max\nacross both environments), and the quadratic form is `intervalsOverlap` applied\ndirectly at each candidate — no boundary arithmetic to get subtly wrong, and no\nsecond definition of what \"live at t\" means.\n\n## The peak is a CONSUMPTION maximum, so it survives an uncounted product\n\nThe search maximises `booked + out_of_service − supplied`, which for a counted\nproduct is the same instant as minimising `available` (`owned` is a constant). For an\nuncounted one (`quantity_held: null`) there is no `available` to minimise, but\nthe busiest instant is still a real answer — it is the per-product demand peak\n— so it is still returned, with `quantity_available: null`. A `null` is never\n`< 0`, so the physical-oversell advisory cannot fire on an uncounted product,\nwhich is correct: there is no count for the demand to exceed.\n\nOn a TIE the earliest candidate wins (strict `>`), exactly as the strict `<`\non `available` did.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "stageClaimsShelf",
+          "signature": "stageClaimsShelf(stage: CustodyStage): boolean",
+          "doc": "**Shelf claim: is a unit at `stage` part of what a booking claims from\n`store_breakdown`?** Type-blind on purpose ({@link unitsClaimedOnShelves}):\nevery chain stage from `committed` up to `ended`, a sale's `held` included\n(an off-chain stage's `chainIndex` is −1, so none counts). Not derived from\nclosure, because closure is per line type and this question is not. See the\nmodule header for why it must differ from {@link stageDemands}.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "stageDemands",
+          "signature": "stageDemands(type: OutboundLineType, stage: CustodyStage): boolean",
+          "doc": "**Demand: does a unit at `stage` consume from `quantity_held`?** The\ndefinition of `quantity_booked` ({@link heldByBooking}). Two clauses:\n\n- **On the chain, `committed` or later.** A `quoted` unit is promised to\n  nobody. An out-of-service stage (`chainIndex` −1) is held out by the\n  record's own interval ({@link oosConsumes}), so counting it here would\n  subtract it twice (P2b ruling 5). ⚠️ In W1 every outbound off-chain stage\n  also closes, so this half is redundant today; it becomes the only guard\n  when ruling 212 opens outbound `lost` at W2.\n- **Not closed** for the line type. This is where the `sale` / `rental` axis\n  enters: a sale ends at `held` (its hand-off is the sale movement, which\n  already dropped `quantity_held`), a rental at `ended`. Ownership is NOT a\n  clause: on every outbound cell an owned open unit and an open unit are the\n  same set (a planted flip of the sale's ownership edge moved no answer),\n  so a clause for it would be one no test can make fail.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "stageSupplies",
+          "signature": "stageSupplies(type: InboundLineType, stage: CustodyStage): boolean",
+          "doc": "**Supply: does a unit at `stage` add to what a window can promise?** One\npredicate for both inbound line types, because both arms fall out of the\nsame two facts:\n\n- **not closed** — a unit sent back, or settled with the supplier, supplies\n  nothing more;\n- **not owned** — an OWNED unit is already in the availability base\n  (`quantity_owned`), so counting it as supply too would count it twice.\n\nSo a **Buy** unit supplies only until CFS takes ownership at receipt (its\n`committed → staged` edge): a receipt moves units from supply into the base\nand leaves `owned + inbound` unchanged. A **Subrent** unit is never owned, so\nit supplies at every stage before it closes, plan units included.\n\n⚠️ **Ruling 293 needs no code here.** Subrent `cleaning`, `maintenance` and\nopen `lost` already state `closes: false` (no stored key reaches them until\nW2), and open `damaged` will once ruling 226 splits inbound `damaged` at W2.\nThey supply then because the table says so; the pins list them as the W2 arm.\n\nLiveness is not a stage question: only an initiator whose status `creates`\nsupply supplies anything ({@link supplyFromPurchase}'s `active` filter).",
           "paramTags": [],
           "returnsTag": null
         },

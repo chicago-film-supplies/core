@@ -185,6 +185,14 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     // `quantity_held` and a fold's consumption, neither of which a render
     // context holds.
     "availableFrom",
+    // The availability predicates and the one reducer (custody unification
+    // C7, ruling 232). Each takes a custody stage, a ladder or a booking's
+    // stage counts, none of which a render context holds.
+    "stageDemands",
+    "stageClaimsShelf",
+    "stageSupplies",
+    "ladderAvailabilityEffect",
+    "availabilityUnits",
   ],
   // The movement-journal fold, denylisted whole — but ⚠️ **the reason is no
   // longer uniform, and the sentence that stood here is stale.** It read "a

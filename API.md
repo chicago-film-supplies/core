@@ -50338,6 +50338,14 @@ once per row it holds claims for (`path_source_item`), and an
 
 ## `@cfs/core/utils/stock`
 
+### `AvailabilityEffect`
+
+What a ladder's bookings put into availability: demand (outbound) or supply (inbound).
+
+```ts
+type AvailabilityEffect = "demand" | "supply";
+```
+
 ### `AvailabilityWindow`
 
 The window an availability question is asked about. Offset-carrying ISO strings.
@@ -50490,6 +50498,19 @@ OOS statuses that no longer hold units out of service.
 const TERMINAL_OOS_STATUSES: ReadonlySet<string>;
 ```
 
+### `availabilityUnits(ladder: L, type: LadderLineType<L>, stages: StageCounts): number`
+
+**The one booking reducer's count** (ruling 232): the units of a booking on
+`ladder` that availability counts, with the effect from
+{@link ladderAvailabilityEffect} and the count from that effect's predicate —
+{@link stageDemands} for demand, {@link stageSupplies} for supply.
+
+{@link heldByBooking} is its outbound arm today. The inbound arm is what
+supply reads once it moves from the purchase line onto the inbound bookings
+at the W2 cutover; until then {@link supplyFromPurchase} reads the same
+predicate through a line's received / returned counts, and the pins show the
+two agree.
+
 ### `availableFrom(held: number | null, consumed: number): number | null`
 
 `held − consumed`, or `null` (unbounded) when `held` is — the one place the
@@ -50585,7 +50606,8 @@ the exact answer; a daily curve does not.
 Units this booking still consumes from **`quantity_held`** — the definition of
 `quantity_booked`, and deliberately narrower than `sumBookingBreakdown`.
 
-`reserved + prepped`, plus `out` **where CFS still owns it** ({@link ownsKey}).
+`reserved + prepped`, plus `out` **where CFS still owns it** — the outbound
+arm of the one reducer, {@link availabilityUnits}, counting {@link stageDemands}.
 For a sale the checkout is also the moment ownership ends: the movement drops
 `quantity_held`, so counting the booking's `out` as well would subtract the
 same units twice.
@@ -50617,6 +50639,12 @@ drops every open-ended interval — measured 2026-08-13 as 80 prod / 73 dev
 pending sale bookings invisible to the allocator's netting read
 (api-cloudrun#512). A query needs an explicit `== null` arm; only in-memory
 filtering can use this function directly.
+
+### `ladderAvailabilityEffect(ladder: BookingLadderType): AvailabilityEffect`
+
+A ladder's availability effect, read off the table: the `creates` trait its
+initiator statuses share (`tests/stock-predicates.test.ts` asserts they
+agree on every status that creates anything).
 
 ### `oosConsumes(o: typeLiteral): number`
 
@@ -50720,6 +50748,57 @@ which is correct: there is no count for the demand to exceed.
 
 On a TIE the earliest candidate wins (strict `>`), exactly as the strict `<`
 on `available` did.
+
+### `stageClaimsShelf(stage: CustodyStage): boolean`
+
+**Shelf claim: is a unit at `stage` part of what a booking claims from
+`store_breakdown`?** Type-blind on purpose ({@link unitsClaimedOnShelves}):
+every chain stage from `committed` up to `ended`, a sale's `held` included
+(an off-chain stage's `chainIndex` is −1, so none counts). Not derived from
+closure, because closure is per line type and this question is not. See the
+module header for why it must differ from {@link stageDemands}.
+
+### `stageDemands(type: OutboundLineType, stage: CustodyStage): boolean`
+
+**Demand: does a unit at `stage` consume from `quantity_held`?** The
+definition of `quantity_booked` ({@link heldByBooking}). Two clauses:
+
+- **On the chain, `committed` or later.** A `quoted` unit is promised to
+  nobody. An out-of-service stage (`chainIndex` −1) is held out by the
+  record's own interval ({@link oosConsumes}), so counting it here would
+  subtract it twice (P2b ruling 5). ⚠️ In W1 every outbound off-chain stage
+  also closes, so this half is redundant today; it becomes the only guard
+  when ruling 212 opens outbound `lost` at W2.
+- **Not closed** for the line type. This is where the `sale` / `rental` axis
+  enters: a sale ends at `held` (its hand-off is the sale movement, which
+  already dropped `quantity_held`), a rental at `ended`. Ownership is NOT a
+  clause: on every outbound cell an owned open unit and an open unit are the
+  same set (a planted flip of the sale's ownership edge moved no answer),
+  so a clause for it would be one no test can make fail.
+
+### `stageSupplies(type: InboundLineType, stage: CustodyStage): boolean`
+
+**Supply: does a unit at `stage` add to what a window can promise?** One
+predicate for both inbound line types, because both arms fall out of the
+same two facts:
+
+- **not closed** — a unit sent back, or settled with the supplier, supplies
+  nothing more;
+- **not owned** — an OWNED unit is already in the availability base
+  (`quantity_owned`), so counting it as supply too would count it twice.
+
+So a **Buy** unit supplies only until CFS takes ownership at receipt (its
+`committed → staged` edge): a receipt moves units from supply into the base
+and leaves `owned + inbound` unchanged. A **Subrent** unit is never owned, so
+it supplies at every stage before it closes, plan units included.
+
+⚠️ **Ruling 293 needs no code here.** Subrent `cleaning`, `maintenance` and
+open `lost` already state `closes: false` (no stored key reaches them until
+W2), and open `damaged` will once ruling 226 splits inbound `damaged` at W2.
+They supply then because the table says so; the pins list them as the W2 arm.
+
+Liveness is not a stage question: only an initiator whose status `creates`
+supply supplies anything ({@link supplyFromPurchase}'s `active` filter).
 
 ### `supplyFromPurchase(p: StockPurchaseSource, uidProduct: string, custody: ReadonlyMap<string, InitiatorLineCustody>): StockSupplyEntry[]`
 

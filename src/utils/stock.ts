@@ -61,9 +61,12 @@
  *
  * {@link heldByBooking} keyed on `type === "sale"` while `isBookingClosed`
  * (`utils/bookings.ts`) keyed on `type === "rental"`, so they disagreed about
- * `service`/`surcharge`. Both now read `ownsKey` (`@cfs/core/schemas`), which
- * settles the split the way `isBookingClosed` had it: a service's `out` is not
- * held (stock campaign P1). No availability answer moved, because **0 of the 15
+ * `service`/`surcharge`. Both came to read `ownsKey` (`@cfs/core/schemas`),
+ * which settles the split the way `isBookingClosed` had it: a service's `out` is
+ * not held (stock campaign P1). Since custody unification C7 it is read off
+ * `CUSTODY_LADDERS` instead, through {@link stageDemands}' closure clause (a
+ * service, like a sale, ends at `held`) — the same set, pinned by
+ * `tests/stock-predicates.test.ts`. No availability answer moved, because **0 of the 15
  * products behind prod's 439 `service` bookings carry an inventory ledger**
  * (measured 2026-08-13) — a ledger exists only for a `rental` or `sale` product,
  * so a service never reaches this function.
@@ -81,7 +84,26 @@
  * `returned > 0`**, i.e. the path has never been exercised end to end, and
  * fulfillment support for it is incomplete (api-cloudrun#513).
  */
-import { isKitHeaderLine, OOS_BREAKDOWN_TERMINAL_KEYS, ownsKey, sumOOSBuckets } from "../schemas/mod.ts";
+import {
+  BOOKING_BREAKDOWN_KEYS,
+  type BookingLadderType,
+  chainIndex,
+  CUSTODY_LADDERS,
+  CUSTODY_STAGES,
+  type CustodyStage,
+  INBOUND_BREAKDOWN_KEYS,
+  INBOUND_RECEIVED_KEYS,
+  INBOUND_RETURNED_KEYS,
+  type InboundBreakdownKeyType,
+  type InboundLineType,
+  isKitHeaderLine,
+  type LadderLineType,
+  OOS_BREAKDOWN_TERMINAL_KEYS,
+  type OutboundLineType,
+  stageCloses,
+  stageOwned,
+  sumOOSBuckets,
+} from "../schemas/mod.ts";
 import type {
   BookingBreakdown,
   BookingBreakdownKeyType,
@@ -98,13 +120,157 @@ import type {
   StockSupplyKindType,
   StockUnavailableEntry,
 } from "../schemas/mod.ts";
-import { remainingToReceive } from "./purchases.ts";
 import { type InitiatorLineCustody, lineCustodyAt } from "./journal.ts";
 import { toChicagoEndOfDay, toChicagoInstant, toChicagoStartOfDay } from "./dates.ts";
 import { sumBreakdownKeys } from "./bookings.ts";
+import type { StageCounts } from "./custody-status.ts";
 
-/** The keys a booking holds units out of `quantity_held` in, before ownership is read. */
-const HELD_KEYS: readonly BookingBreakdownKeyType[] = ["reserved", "prepped", "out"];
+// ── The availability predicates (custody unification ruling 232, W1 step C7) ──
+//
+// Every count availability takes off a booking is ONE of these predicates over
+// the stage vocabulary, DERIVED from `CUSTODY_LADDERS` (`schemas/custody-ladders.ts`)
+// rather than spelled as a key list. `tests/stock-predicates.test.ts` pins each
+// equal to today's key sets on every reachable cell, through the table's
+// old→new key map. ⚠️ The table feeds the reducers through these predicates and
+// nowhere else (ruling 232), so a W2 edit to the table (ruling 212 opening
+// `lost`, ruling 226 splitting inbound `damaged`) reaches availability here,
+// and the pins say which answer moved.
+//
+// | predicate | ladder | counts a stage when it is… |
+// |---|---|---|
+// | {@link stageDemands} | outbound | on the chain, `committed` or later, and not closed |
+// | {@link stageClaimsShelf} | outbound | on the chain, `committed` or later, before `ended` (type-blind) |
+// | {@link stageSupplies} | inbound | not closed and NOT owned |
+// | {@link oosConsumes} | (a record) | an unresolved out-of-service unit |
+//
+// Demand is SUMMED over a window and supply takes its MINIMUM: a declared
+// difference, `KEPT_SEPARATE.availability_sum_vs_min` (`schemas/sided.ts`).
+
+/**
+ * **Demand: does a unit at `stage` consume from `quantity_held`?** The
+ * definition of `quantity_booked` ({@link heldByBooking}). Two clauses:
+ *
+ * - **On the chain, `committed` or later.** A `quoted` unit is promised to
+ *   nobody. An out-of-service stage (`chainIndex` −1) is held out by the
+ *   record's own interval ({@link oosConsumes}), so counting it here would
+ *   subtract it twice (P2b ruling 5). ⚠️ In W1 every outbound off-chain stage
+ *   also closes, so this half is redundant today; it becomes the only guard
+ *   when ruling 212 opens outbound `lost` at W2.
+ * - **Not closed** for the line type. This is where the `sale` / `rental` axis
+ *   enters: a sale ends at `held` (its hand-off is the sale movement, which
+ *   already dropped `quantity_held`), a rental at `ended`. Ownership is NOT a
+ *   clause: on every outbound cell an owned open unit and an open unit are the
+ *   same set (a planted flip of the sale's ownership edge moved no answer),
+ *   so a clause for it would be one no test can make fail.
+ */
+export function stageDemands(type: OutboundLineType, stage: CustodyStage): boolean {
+  return demandsAt("outbound", type, stage);
+}
+
+/** {@link stageDemands}, generic over the ladder so {@link availabilityUnits} needs no cast. */
+function demandsAt<L extends BookingLadderType>(ladder: L, type: LadderLineType<L>, stage: CustodyStage): boolean {
+  return chainIndex(stage) >= chainIndex("committed") && !stageCloses(ladder, type, stage);
+}
+
+/** {@link stageSupplies}, generic over the ladder so {@link availabilityUnits} needs no cast. */
+function suppliesAt<L extends BookingLadderType>(ladder: L, type: LadderLineType<L>, stage: CustodyStage): boolean {
+  return !stageCloses(ladder, type, stage) && !stageOwned(ladder, type, stage);
+}
+
+/**
+ * **Shelf claim: is a unit at `stage` part of what a booking claims from
+ * `store_breakdown`?** Type-blind on purpose ({@link unitsClaimedOnShelves}):
+ * every chain stage from `committed` up to `ended`, a sale's `held` included
+ * (an off-chain stage's `chainIndex` is −1, so none counts). Not derived from
+ * closure, because closure is per line type and this question is not. See the
+ * module header for why it must differ from {@link stageDemands}.
+ */
+export function stageClaimsShelf(stage: CustodyStage): boolean {
+  return chainIndex(stage) >= chainIndex("committed") && chainIndex(stage) < chainIndex("ended");
+}
+
+/**
+ * **Supply: does a unit at `stage` add to what a window can promise?** One
+ * predicate for both inbound line types, because both arms fall out of the
+ * same two facts:
+ *
+ * - **not closed** — a unit sent back, or settled with the supplier, supplies
+ *   nothing more;
+ * - **not owned** — an OWNED unit is already in the availability base
+ *   (`quantity_owned`), so counting it as supply too would count it twice.
+ *
+ * So a **Buy** unit supplies only until CFS takes ownership at receipt (its
+ * `committed → staged` edge): a receipt moves units from supply into the base
+ * and leaves `owned + inbound` unchanged. A **Subrent** unit is never owned, so
+ * it supplies at every stage before it closes, plan units included.
+ *
+ * ⚠️ **Ruling 293 needs no code here.** Subrent `cleaning`, `maintenance` and
+ * open `lost` already state `closes: false` (no stored key reaches them until
+ * W2), and open `damaged` will once ruling 226 splits inbound `damaged` at W2.
+ * They supply then because the table says so; the pins list them as the W2 arm.
+ *
+ * Liveness is not a stage question: only an initiator whose status `creates`
+ * supply supplies anything ({@link supplyFromPurchase}'s `active` filter).
+ */
+export function stageSupplies(type: InboundLineType, stage: CustodyStage): boolean {
+  return suppliesAt("inbound", type, stage);
+}
+
+/** What a ladder's bookings put into availability: demand (outbound) or supply (inbound). */
+export type AvailabilityEffect = "demand" | "supply";
+
+/**
+ * A ladder's availability effect, read off the table: the `creates` trait its
+ * initiator statuses share (`tests/stock-predicates.test.ts` asserts they
+ * agree on every status that creates anything).
+ */
+export function ladderAvailabilityEffect(ladder: BookingLadderType): AvailabilityEffect {
+  const creates = CUSTODY_LADDERS[ladder].initiator_statuses.active.creates;
+  if (creates === null) throw new Error(`the ${ladder} ladder's active status creates nothing`);
+  return creates;
+}
+
+/**
+ * **The one booking reducer's count** (ruling 232): the units of a booking on
+ * `ladder` that availability counts, with the effect from
+ * {@link ladderAvailabilityEffect} and the count from that effect's predicate —
+ * {@link stageDemands} for demand, {@link stageSupplies} for supply.
+ *
+ * {@link heldByBooking} is its outbound arm today. The inbound arm is what
+ * supply reads once it moves from the purchase line onto the inbound bookings
+ * at the W2 cutover; until then {@link supplyFromPurchase} reads the same
+ * predicate through a line's received / returned counts, and the pins show the
+ * two agree.
+ */
+export function availabilityUnits<L extends BookingLadderType>(
+  ladder: L,
+  type: LadderLineType<L>,
+  stages: StageCounts,
+): number {
+  const counts = ladderAvailabilityEffect(ladder) === "demand" ? demandsAt : suppliesAt;
+  let n = 0;
+  for (const stage of CUSTODY_STAGES) {
+    const units = stages[stage] ?? 0;
+    // No `> 0` filter: a sum over the counted stages, exactly as the key sums it replaced.
+    if (units !== 0 && counts(ladder, type, stage)) n += units;
+  }
+  return n;
+}
+
+/**
+ * A stored OUTBOUND breakdown read as stage counts, through the table's
+ * old→new key map. A W1 bridge: after the W2 rewrite the stored keys ARE the
+ * stages.
+ */
+function outboundStages(type: OutboundLineType, breakdown: BookingBreakdown): StageCounts {
+  const map = CUSTODY_LADDERS.outbound.key_map[type];
+  const stages: Partial<Record<CustodyStage, number>> = {};
+  for (const key of BOOKING_BREAKDOWN_KEYS) {
+    const units = breakdown?.[key] ?? 0;
+    if (units !== 0) stages[map[key]] = (stages[map[key]] ?? 0) + units;
+  }
+  return stages;
+}
 
 /** Just enough of a booking to answer either consumption question. */
 export interface StockConsumingBooking {
@@ -116,7 +282,8 @@ export interface StockConsumingBooking {
  * Units this booking still consumes from **`quantity_held`** — the definition of
  * `quantity_booked`, and deliberately narrower than `sumBookingBreakdown`.
  *
- * `reserved + prepped`, plus `out` **where CFS still owns it** ({@link ownsKey}).
+ * `reserved + prepped`, plus `out` **where CFS still owns it** — the outbound
+ * arm of the one reducer, {@link availabilityUnits}, counting {@link stageDemands}.
  * For a sale the checkout is also the moment ownership ends: the movement drops
  * `quantity_held`, so counting the booking's `out` as well would subtract the
  * same units twice.
@@ -132,8 +299,9 @@ export interface StockConsumingBooking {
 export function heldByBooking(b: StockConsumingBooking): number {
   // `cleaning`/`maintenance` are NOT held here, as `damaged` is not: the
   // out-of-service record's flag already holds those units out of stock, so
-  // counting them again would subtract them twice (P2b ruling 5).
-  return sumBreakdownKeys(b.breakdown, HELD_KEYS.filter((k) => ownsKey(b.type, k)));
+  // counting them again would subtract them twice (P2b ruling 5). That is
+  // `stageDemands`' on-the-chain clause.
+  return availabilityUnits("outbound", b.type, outboundStages(b.type, b.breakdown));
 }
 
 /**
@@ -157,11 +325,16 @@ export function heldByBooking(b: StockConsumingBooking): number {
  * re-measuring that — the convergence job may be what is holding it up.
  */
 export function unitsClaimedOnShelves(b: { breakdown: BookingBreakdown }): number {
-  return sumBreakdownKeys(b.breakdown ?? {}, SHELF_CLAIM_KEYS);
+  // Type-blind, and every outbound line type shares one key map (pinned), so
+  // the rental map reads any booking's keys.
+  const stages = outboundStages("rental", b.breakdown);
+  let n = 0;
+  for (const stage of CUSTODY_STAGES) {
+    const units = stages[stage] ?? 0;
+    if (units !== 0 && stageClaimsShelf(stage)) n += units;
+  }
+  return n;
 }
-
-/** The keys a booking claims shelf units in, type-blind: {@link unitsClaimedOnShelves}. */
-const SHELF_CLAIM_KEYS: readonly BookingBreakdownKeyType[] = ["reserved", "prepped", "out"];
 
 /**
  * Units a booking still has to take OFF a shelf — `reserved + prepped`, the
@@ -516,7 +689,7 @@ export function supplyFromPurchase(
     switch (item.type) {
       case "rental": {
         if (item.uid !== uidProduct) break;
-        const quantity = item.quantity - lineCustodyAt(custody, item.path).returned;
+        const quantity = lineSupply("rental", item.quantity, lineCustodyAt(custody, item.path));
         if (quantity <= 0) break;
         const pair = p.destinations.find((d) => d.uid === item.path[0]);
         const start = pair?.dates.delivery_start ?? null;
@@ -529,7 +702,7 @@ export function supplyFromPurchase(
         if (item.uid !== uidProduct) break;
         const start = p.destinations.find((d) => d.uid === item.path[0])?.dates.delivery_start ?? null;
         if (start === null) break;
-        const quantity = remainingToReceive(item, lineCustodyAt(custody, item.path));
+        const quantity = lineSupply("sale", item.quantity, lineCustodyAt(custody, item.path));
         if (quantity > 0) entries.push({ start, end: null, quantity, kind: "inbound" });
         break;
       }
@@ -545,6 +718,52 @@ export function supplyFromPurchase(
     }
   }
   return entries;
+}
+
+/**
+ * A purchase line's custody, as {@link supplyFromPurchase} receives it: three
+ * buckets of inbound keys, read off the row's `received` / `returned` sums
+ * (`INBOUND_RECEIVED_KEYS`, `INBOUND_RETURNED_KEYS`).
+ */
+const SUPPLY_BUCKETS: Readonly<Record<"unreceived" | "kept" | "returned", readonly InboundBreakdownKeyType[]>> = {
+  unreceived: INBOUND_BREAKDOWN_KEYS.filter((k) => !new Set<string>(INBOUND_RECEIVED_KEYS).has(k)),
+  kept: INBOUND_RECEIVED_KEYS.filter((k) => !new Set<string>(INBOUND_RETURNED_KEYS).has(k)),
+  returned: INBOUND_RETURNED_KEYS,
+};
+
+/**
+ * Whether a whole bucket supplies for `type`: {@link stageSupplies} over the
+ * stages its keys map to. 🔴 **Throws when they disagree**: a line's custody
+ * cannot be split inside a bucket, so a mixed bucket means the predicate has
+ * outgrown the line's counts — the W2 cutover's move of supply onto the
+ * inbound bookings, where {@link availabilityUnits} reads every stage.
+ */
+function bucketSupplies(type: InboundLineType, bucket: keyof typeof SUPPLY_BUCKETS): boolean {
+  const map = CUSTODY_LADDERS.inbound.key_map[type];
+  const verdicts = new Set(SUPPLY_BUCKETS[bucket].map((k) => stageSupplies(type, map[k])));
+  if (verdicts.size !== 1) {
+    throw new Error(`supplyFromPurchase: a ${type} line's ${bucket} custody mixes supplying and non-supplying stages`);
+  }
+  return verdicts.has(true);
+}
+
+/**
+ * **A purchase line's supply, read by the supply predicate** (ruling 232):
+ * the units of each custody bucket that {@link stageSupplies} counts. Today
+ * that is `quantity − returned` on a Subrent and `quantity − received` on a Buy
+ * (`remainingToReceive`), and `tests/stock-predicates.test.ts` pins both.
+ */
+function lineSupply(type: InboundLineType, quantity: number, custody: InitiatorLineCustody): number {
+  const units = {
+    unreceived: quantity - custody.received,
+    kept: custody.received - custody.returned,
+    returned: custody.returned,
+  };
+  let n = 0;
+  for (const bucket of ["unreceived", "kept", "returned"] as const) {
+    if (bucketSupplies(type, bucket)) n += units[bucket];
+  }
+  return n;
 }
 
 /** Supply live at the instant `t` — Σ entries whose closed `[start, end]` contains it. */
