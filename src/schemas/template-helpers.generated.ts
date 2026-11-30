@@ -122,7 +122,7 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
 
   ],
   "document-actions": [
-
+    { name: "buildOverbillingCreditsFor", expr: "it.document-actions.buildOverbillingCreditsFor(side, initiator, ctx)", desc: "**The over-billing credits {@link initiatorActionsFor} offers**, over the SAME account (`credit_overbilling` is offered exactly when `notes` is non-empty). The payable over-billing supplier-credit create (one-document-model ruling 119) rebuilds it inside its transaction and caps each line by it, so the server and the menu's preview read one account rather than two built alike.", returns: "OverbillingCredits" },
   ],
   "documentDiff": [
 

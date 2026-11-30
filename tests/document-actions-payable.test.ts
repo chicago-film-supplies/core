@@ -152,7 +152,8 @@ Deno.test("the catalog's payable gaps and side-only entries: each names why, and
   // The baseline at 6e-0b3, which deleted `add_payment` and `record_refund`. A row may be DELETED as its slice lands; adding one fails here.
   const BASELINE: Record<string, string[]> = {
     receivable: ["close_remaining", "close_item"],
-    payable: ["edit_counterparty", "create_replacement_billing", "credit_overbilling"],
+    // `credit_overbilling` deleted by one-document-model 3c (ruling 119): `overbilling_of_purchase` on the supplier-credit push.
+    payable: ["edit_counterparty", "create_replacement_billing"],
   };
   for (const side of ["receivable", "payable"] as const) {
     for (const [id, gap] of Object.entries(cat.ACTION_GAPS[side])) {
@@ -265,6 +266,24 @@ Deno.test("create_billing lines: a flat line's remaining units; an over-billed l
   assertEquals(billLine(offersOf(po([buy({ billed: 1 })])), "b")?.max_quantity, 2);
   assertEquals(billLine(offersOf(po([buy({ billed: 4 })])), "b"), undefined);
   assertEquals(billLine(offersOf(po([buy()], "canceled")), "b"), undefined);
+});
+
+Deno.test("credit_overbilling (payable, ruling 119): offered on an over-billed purchase, its note naming the bill row; not otherwise", () => {
+  // Billed 4 of 3: one unit over-billed on the live bill's row.
+  const over = po([buy({ billed: 4 })]);
+  assert(offer(offersOf(over), "credit_overbilling"), "an over-billed purchase is offered the credit");
+  const bills = billedBills(over.items);
+  const ctxOver = initiatorCtx(ctx({}, { bills }));
+  // The offer the api's guard rebuilds: one note per bill, its line naming the bill row and the over-billed units.
+  const notes = cat.buildOverbillingCreditsFor("payable", asPurchase(over), ctxOver).notes;
+  assertEquals(notes.map((n) => [n.uid_billing, n.lines.map((l) => [l.path_billing_item, l.quantity])]), [["billed", [[[PU, "b"], 1]]]]);
+  // The api asserts the same rule.
+  cat.assertInitiatorAction("payable", asPurchase(over), ctxOver, { action: "credit_overbilling" });
+  // Exactly billed, billed short, and canceled-but-unbilled: nothing over-billed, nothing offered.
+  for (const p of [po([buy({ billed: 3 })]), po([buy({ billed: 1 })]), po([buy()], "canceled")]) {
+    assertEquals(offer(offersOf(p), "credit_overbilling"), undefined);
+    assertThrows(() => cat.assertInitiatorAction("payable", asPurchase(p), initiatorCtx(ctx({}, { bills: billedBills(p.items) })), { action: "credit_overbilling" }), DocumentActionRefusal);
+  }
 });
 
 Deno.test("create_billing lines: a time line offers its open units — nothing is metered until Phase 3", () => {

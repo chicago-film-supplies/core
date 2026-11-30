@@ -1562,6 +1562,29 @@ Deno.test("CreatePurchaseCreditInput: a line names a row of its bill OR a purcha
   assertEquals(issuePaths(CreatePurchaseCreditInput, { ...link, items: [{ path_billing_item: [P, iuid(1)], quantity: 1 }] }), ["items.0.path_billing_item"]);
 });
 
+Deno.test("CreatePurchaseCreditInput: an over-billing credit names bill rows of its purchase, no memo and no charge (ruling 119)", () => {
+  const P = "testpurch10000000000";
+  const base = {
+    mode: "push", uid_billing: "testbillA0000000000a", reason: "supplier_adjustment", date: "2026-10-01T00:00:00.000-05:00",
+    uuid_session: SESSION, overbilling_of_purchase: P,
+  };
+  const issues = (o: Record<string, unknown>) => issuePaths(CreatePurchaseCreditInput, { ...base, ...o });
+  assertEquals(issues({ items: [{ path_billing_item: [P, iuid(1)], quantity: 1 }] }), []);
+  // An unpointed line: the offer names bill rows, so an over-billing line does too.
+  assertEquals(issues({ items: [{ uid_source: P, path_source_item: [iuid(1)], quantity: 1 }] }), ["items.0.path_billing_item"]);
+  // A row of another purchase on the same bill.
+  assertEquals(issues({ items: [{ path_billing_item: ["testpurch20000000000", iuid(1)], quantity: 1 }] }), ["items.0.path_billing_item"]);
+  // The money is the bill row's.
+  assertEquals(issues({ items: [{ path_billing_item: [P, iuid(1)], quantity: 1, price: { stated_cents: 100 } }] }), ["items.0.price"]);
+  assertEquals(
+    issues({ items: [{ path_billing_item: [P, iuid(1)], quantity: 1 }], charge_items: [{ name: "Freight", ledger_account: 5000, amount_cents: 100 }] }),
+    ["charge_items"],
+  );
+  // Without the flag, an ordinary credit keeps every one of those freedoms.
+  const { overbilling_of_purchase: _o, ...plain } = base;
+  assertEquals(issuePaths(CreatePurchaseCreditInput, { ...plain, items: [{ uid_source: P, path_source_item: [iuid(1)], quantity: 1, price: { stated_cents: 100 } }] }), []);
+});
+
 // ── pack expansion (api-cloudrun#1081) ───────────────────────────────
 
 /** A catalog component row, shaped as prod stores them (`path` names the parent chain). */

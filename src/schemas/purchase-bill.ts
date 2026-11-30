@@ -1402,6 +1402,17 @@ export type CreatePurchaseCreditInputType =
     reference?: string | null;
     items: PurchaseCreditItemInputType[];
     charge_items?: PurchaseDocumentChargeItemInputType[];
+    /**
+     * Names the purchase whose OVER-BILLING this credit gives back (one-document-model
+     * ruling 119; AR's `CreateCreditNoteInput.overbilling_of_order`). Turns on the
+     * purchase-level guard: the writer rebuilds `buildOverbillingCreditsFor` inside its
+     * transaction and refuses a line beyond what it offers on this bill's row. So every
+     * line names a bill row and states no memo, and no charge is credited: the money
+     * is the bill row's, sliced (`billLineCreditMoney`), as `priceCreditNote` prices an
+     * invoice row. ⚠️ Opt-in, as on AR: unconditional, it would refuse every ordinary
+     * credit. A pointed line already stores `reverses_billing: true`, so no stamp differs.
+     */
+    overbilling_of_purchase?: string;
     uuid_session: string;
   }
   | {
@@ -1422,6 +1433,7 @@ const pushCreditInput = z.object({
   reference: z.string().max(255).nullable().optional(),
   items: z.array(PurchaseCreditItemInput),
   charge_items: z.array(PurchaseDocumentChargeItemInput).optional(),
+  overbilling_of_purchase: FirestoreId.optional(),
   uuid_session: z.uuid(),
 });
 
@@ -1449,6 +1461,22 @@ export const CreatePurchaseCreditInput: z.ZodType<CreatePurchaseCreditInputType>
   }
   if (c.mode === "push" && c.items.length + (c.charge_items?.length ?? 0) === 0) {
     ctx.addIssue({ code: "custom", path: ["items"], message: "a pushed credit names at least one item or charge item" });
+  }
+  // An over-billing credit gives back billed ROWS at the bill row's money (ruling 119).
+  if (c.mode === "push" && c.overbilling_of_purchase !== undefined) {
+    if ((c.charge_items?.length ?? 0) > 0) {
+      ctx.addIssue({ code: "custom", path: ["charge_items"], message: "an over-billing credit credits billed rows, never a charge" });
+    }
+    c.items.forEach((item, i) => {
+      if (item.path_billing_item === undefined) {
+        ctx.addIssue({ code: "custom", path: ["items", i, "path_billing_item"], message: "an over-billing credit names the bill row it credits" });
+      } else if (item.path_billing_item[0] !== c.overbilling_of_purchase) {
+        ctx.addIssue({ code: "custom", path: ["items", i, "path_billing_item"], message: "the bill row is not on the over-billed purchase" });
+      }
+      if (creditItemMemoCents(item) !== undefined) {
+        ctx.addIssue({ code: "custom", path: ["items", i, "price"], message: "an over-billing credit is priced from the bill row, never a memo" });
+      }
+    });
   }
 }) as z.ZodType<CreatePurchaseCreditInputType>;
 

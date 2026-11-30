@@ -44391,6 +44391,14 @@ invoice line carries no `ledger_account`, so no receivable row is excluded).
 The api's `assertBillingHoldsLines` asks it of the document AS IT WILL BE
 STORED; {@link issueRefusal} asks it of the stored one.
 
+### `buildOverbillingCreditsFor(side: S, initiator: indexedAccess, ctx: InitiatorOfferContext<S>): OverbillingCredits`
+
+**The over-billing credits {@link initiatorActionsFor} offers**, over the SAME
+account (`credit_overbilling` is offered exactly when `notes` is non-empty). The
+payable over-billing supplier-credit create (one-document-model ruling 119)
+rebuilds it inside its transaction and caps each line by it, so the server and
+the menu's preview read one account rather than two built alike.
+
 ### `closeRefusal(side: Side, doc: Pick<OfferBillingCore, "status" | "totals">): string | null`
 
 Why `doc` may not be marked paid at $0, or `null` when it may — one rule for an invoice and a bill.

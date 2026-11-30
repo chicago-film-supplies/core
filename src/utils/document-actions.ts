@@ -112,6 +112,7 @@ import {
   type KeyedBillingRow,
   keyCreditLines,
   type LineAccount,
+  type OverbillingCredits,
   remainingBilling,
   rowCreditedBefore,
   scaleTime,
@@ -253,10 +254,6 @@ export const ACTION_GAPS: Readonly<Record<Side, Readonly<Partial<Record<Document
     create_replacement_billing: {
       reason: "the bill create has no replacement seed from return-to-supplier records",
       removed_by: "6e-0d, the billing page's create mode (rulings 30, 111)",
-    },
-    credit_overbilling: {
-      reason: "supplier over-billing is credited from the bill (ruling 112); no over-billing supplier-credit route exists",
-      removed_by: "the api over-billing supplier-credit route, granted by one-document-model ruling 119 (owner 2026-11-18): it rebuilds `buildOverbillingCredits` inside its transaction, one supplier credit per bill",
     },
   },
 };
@@ -1211,6 +1208,21 @@ export function lineActionKey(action: DocumentActionId, path: readonly string[])
 function initiatorAccount<S extends Side>(side: S, initiator: InitiatorOfferDocuments[S], ctx: InitiatorOfferContext<S>): InitiatorAccount {
   const billable = billableInitiator(side, initiator as RemainderInitiators[S], ctx.now);
   return accountBilling(side, billable as AccountedInitiator, ctx.billing, ctx.credits, ctx.accounting);
+}
+
+/**
+ * **The over-billing credits {@link initiatorActionsFor} offers**, over the SAME
+ * account (`credit_overbilling` is offered exactly when `notes` is non-empty). The
+ * payable over-billing supplier-credit create (one-document-model ruling 119)
+ * rebuilds it inside its transaction and caps each line by it, so the server and
+ * the menu's preview read one account rather than two built alike.
+ */
+export function buildOverbillingCreditsFor<S extends Side>(
+  side: S,
+  initiator: InitiatorOfferDocuments[S],
+  ctx: InitiatorOfferContext<S>,
+): OverbillingCredits {
+  return buildOverbillingCredits(initiatorAccount(side, initiator, ctx));
 }
 
 /**

@@ -21008,6 +21008,14 @@
         },
         {
           "kind": "function",
+          "name": "buildOverbillingCreditsFor",
+          "signature": "buildOverbillingCreditsFor(side: S, initiator: indexedAccess, ctx: InitiatorOfferContext<S>): OverbillingCredits",
+          "doc": "**The over-billing credits {@link initiatorActionsFor} offers**, over the SAME\naccount (`credit_overbilling` is offered exactly when `notes` is non-empty). The\npayable over-billing supplier-credit create (one-document-model ruling 119)\nrebuilds it inside its transaction and caps each line by it, so the server and\nthe menu's preview read one account rather than two built alike.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "closeRefusal",
           "signature": "closeRefusal(side: Side, doc: Pick<OfferBillingCore, \"status\" | \"totals\">): string | null",
           "doc": "Why `doc` may not be marked paid at $0, or `null` when it may — one rule for an invoice and a bill.",
