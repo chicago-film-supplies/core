@@ -2265,6 +2265,18 @@ const ChartOfAccountsSchema: z.ZodType<ChartOfAccounts>;
 type ChartOfAccountsUpdated = EventEnvelope<ChartOfAccounts> & typeLiteral;
 ```
 
+### `ChosenSideDifference`
+
+A chosen difference. It names what removes it only when a ruling schedules that.
+
+```ts
+interface ChosenSideDifference {
+  kind: "business" | "xero_forced";
+  reason: string;
+  removed_by?: string;
+}
+```
+
 ### `ClientAppType`
 
 Identifier for a client application that emits logs.
@@ -7239,6 +7251,36 @@ Allowed values for tax jurisdiction.
 
 ```ts
 type JurisdictionType = indexedAccess;
+```
+
+### `KEPT_SEPARATE`
+
+**Every decision not to unify the two sides, with its reason** — the one
+registry the custody and billing specs share
+(`api-cloudrun/.claude/plans/custody-unification.md` § *`kept_separate`*). These are differences that live
+in BEHAVIOUR rather than in one table cell, so nothing else would record them.
+A new entry is a decision; `tests/sided.test.ts` holds the id list to a
+baseline that only shrinks.
+
+```ts
+const KEPT_SEPARATE: Readonly<Record<KeptSeparateId, SideDifference>>;
+```
+
+### `KEPT_SEPARATE_IDS`
+
+The ids of {@link KEPT_SEPARATE}. Explicit tuple type rather than `as const`
+alone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple.
+
+```ts
+const KEPT_SEPARATE_IDS: readonly ["availability_sum_vs_min", "cause_carrying_movement_types", "no_charge", "service_booking_vs_charge", "buy_removed_after_put_away", "finalize_transaction_shape", "ap_aging_and_statements", "lever_write_contract", "diff_credit_entries"];
+```
+
+### `KeptSeparateId`
+
+One {@link KEPT_SEPARATE_IDS} member.
+
+```ts
+type KeptSeparateId = indexedAccess;
 ```
 
 ### `LEDGER_POSTING_FIELDS`
@@ -13393,6 +13435,21 @@ consumer. What the sides word differently (the reasons and the labels) is
 const SETTLEMENT_CONTRACTS: Readonly<Record<SettlementTypeType, SettlementContract>>;
 ```
 
+### `SETTLEMENT_REASON_CELLS`
+
+**Which reasons each settlement type takes, per side, and their labels** —
+the single source of {@link SideContract.settlement_reasons} (custody P1,
+billing ruling 280). Total over settlement types; a cell per reason legal on
+at least one side. A reason is legal on a side exactly when that side answers
+the cell, so a one-sided cell states WHY the other side refuses it.
+
+Cell order is each side's label order: `SIDE_CONTRACTS` derives its lists in
+this order and the manager lists them so.
+
+```ts
+const SETTLEMENT_REASON_CELLS: Readonly<Record<SettlementTypeType, SettlementReasonCells>>;
+```
+
 ### `SHARED_LINE_TYPES`
 
 The line types BOTH sides carry (owner, 2026-11-07). The receivable side has
@@ -13825,6 +13882,14 @@ Zod schema for {@link SettlementCreditRef}.
 const SettlementCreditRefSchema: z.ZodType<SettlementCreditRef>;
 ```
 
+### `SettlementReasonCells`
+
+One settlement type's reasons: each reason legal on at least one side is a cell, its value the label.
+
+```ts
+type SettlementReasonCells = Readonly<Partial<Record<SettlementReasonType, SidedCell<string>>>>;
+```
+
 ### `SettlementReasonEnum`
 
 Zod schema for SettlementReasonType.
@@ -13952,6 +14017,39 @@ interface SideContract {
 }
 ```
 
+### `SideDifference`
+
+Why two sides differ: a chosen difference or a gap.
+
+```ts
+type SideDifference = ChosenSideDifference | SideGap;
+```
+
+### `SideDifferenceKind`
+
+Why the sides differ:
+
+- `business` — the business is different (a supplier owes CFS no bad debt);
+- `xero_forced` — Xero treats ACCREC and ACCPAY differently and CFS follows it;
+- `gap` — nobody chose it: a route not built, a unification not landed yet.
+  A gap always names what removes it.
+
+```ts
+type SideDifferenceKind = "business" | "xero_forced" | "gap";
+```
+
+### `SideGap`
+
+A difference nobody chose. It must name what removes it.
+
+```ts
+interface SideGap {
+  kind: "gap";
+  reason: string;
+  removed_by: string;
+}
+```
+
 ### `SideSettlement`
 
 A settlement of side `S`: its refs name only that side's collections. A
@@ -13977,12 +14075,76 @@ How a side's lines are taxed:
 type SideTax = "resolved" | "exempt";
 ```
 
+### `Sided`
+
+A table of cells keyed by `K`. Use `Partial<…>` where the key space is a product most of whose members are absent.
+
+```ts
+type Sided = Readonly<Record<K, SidedCell<T>>>;
+```
+
+### `SidedBaselineKey`
+
+One one-sided or gap key of a {@link Sided} table, for the shrink baseline.
+
+```ts
+interface SidedBaselineKey {
+  key: string;
+  kind: SideDifferenceKind;
+  shape: "only" | "differ";
+}
+```
+
+### `SidedCell`
+
+One cell of a {@link Sided} table.
+
+```ts
+type SidedCell = SidedSame<T> | SidedDiffer<T> | SidedOnly<T>;
+```
+
 ### `SidedCollection`
 
 Any collection {@link SIDE_OF_COLLECTION} names.
 
 ```ts
 type SidedCollection = indexedAccess;
+```
+
+### `SidedDiffer`
+
+The sides answer differently.
+
+```ts
+type SidedDiffer = SideDifference & typeLiteral;
+```
+
+### `SidedOnly`
+
+One side answers and the other has nothing.
+
+```ts
+type SidedOnly = SideDifference & typeLiteral;
+```
+
+### `SidedSame`
+
+Both sides answer the same.
+
+```ts
+interface SidedSame {
+  same: T;
+}
+```
+
+### `SidedView`
+
+A per-side view DERIVED from a {@link Sided} table by {@link sidedView}: the
+shape older consumers read (`ACTION_GAPS[side]`). Never hand-written; the
+ratchet counts it.
+
+```ts
+type SidedView = Readonly<Record<Side, T>>;
 ```
 
 ### `StagedFromOtherRow`
@@ -18978,6 +19140,10 @@ Narrows a receipt row to a line (excludes the two dividers).
 ⚠️ Not a key-presence test: the decision is the row's TYPE, as
 `isFulfillmentLineItem`'s is.
 
+### `isSideDifference(cell: SidedCell<T>): cell is `
+
+Is `cell` a difference (differ or only), rather than `same`?
+
 ### `isSideSettlement(side: S, s: Settlement): s is `
 
 Narrow a settlement to side `side` — what a collection scan holding both sides does first.
@@ -19416,6 +19582,20 @@ Is `reason` legal on a `type` row of `side`? One entry answers legality and labe
 (ruling 131). Every row names at least one ref (the contract requires it), so
 this is total over parsed rows; it throws on a row that names none, which
 only an unparsed one can.
+
+### `sidedBaselineKeys(table: Readonly<Partial<Record<string, SidedCell<T>>>>): SidedBaselineKey[]`
+
+The keys of `table` the shrink baseline holds: every one-sided cell and every
+gap. A `differ` cell of a chosen kind is a contract, not a baseline entry.
+
+### `sidedValue(cell: SidedCell<T>, side: Side): T | undefined`
+
+`cell`'s value on `side`, or `undefined` when only the other side answers.
+
+### `sidedView(table: Readonly<Partial<Record<K, SidedCell<T>>>>): SidedView<Partial<Record<K, T>>>`
+
+The per-side view of `table`: for each side, every key that side answers, in
+the table's key order.
 
 ### `sumOOSBuckets(b: Partial<OOSBreakdown>, _: unknown): number`
 
@@ -43913,12 +44093,29 @@ so no caller reads more than its transaction may:
 ### `ACTION_GAPS`
 
 **What each side does not offer YET, because no route performs it** (ruling
-116). Every row names the slice that removes it, and
-`tests/document-actions.test.ts` asserts the table only SHRINKS. An `assert*`
-refuses a gap by its reason.
+116), per side — derived from the `gap` cells of {@link ACTION_OFFER_CELLS}.
+An `assert*` refuses a gap by its reason.
 
 ```ts
-const ACTION_GAPS: Readonly<Record<Side, Readonly<Partial<Record<DocumentActionId, ActionGap>>>>>;
+const ACTION_GAPS: SidedView<Readonly<Partial<Record<DocumentActionId, ActionGap>>>>;
+```
+
+### `ACTION_OFFER_CELLS`
+
+**Every action one side offers and the other does not, keyed by ROLE and
+action, and why** — the one table behind {@link ACTION_GAPS},
+{@link SIDE_ONLY_ACTIONS} and {@link sideOffers} (custody P1, billing rulings
+279–280). Each cell is one-sided (`only`): the side named offers it.
+
+- `kind: "gap"` — the other side does not offer it YET, because no route
+  performs it (ruling 116); it names the slice that removes it.
+- any other kind — a contract difference; nothing removes it by building a
+  route, unless a ruling names one in `removed_by`.
+
+`tests/sided.test.ts` holds every key to a baseline that only shrinks.
+
+```ts
+const ACTION_OFFER_CELLS: Readonly<Partial<Record<ActionOfferKey, SidedCell<true>>>>;
 ```
 
 ### `ACTION_SIDES`
@@ -43938,6 +44135,14 @@ interface ActionGap {
   reason: string;
   removed_by: string;
 }
+```
+
+### `ActionOfferKey`
+
+A cell key of {@link ACTION_OFFER_CELLS}: the role, then the action.
+
+```ts
+type ActionOfferKey = ${[0m[38;5;12mDocumentActionRole[0m}:${[0m[38;5;12mDocumentActionId[0m};
 ```
 
 ### `ActionSide`
@@ -44318,12 +44523,11 @@ interface RemainingBilling {
 
 ### `SIDE_ONLY_ACTIONS`
 
-**The actions a role offers on one side only, keyed by the side that offers
-them, and why** — the contract half of ruling 51's single list of differences.
-Not a gap: nothing removes these by building a route.
+**The actions a role offers on one side only, by design**, per side — derived
+from the non-gap cells of {@link ACTION_OFFER_CELLS}.
 
 ```ts
-const SIDE_ONLY_ACTIONS: Readonly<Record<Side, readonly SideOnlyAction[]>>;
+const SIDE_ONLY_ACTIONS: SidedView<readonly SideOnlyAction[]>;
 ```
 
 ### `SideOnlyAction`
@@ -44556,8 +44760,9 @@ deciding nothing.
 
 ### `sideOffers(side: Side, role: DocumentActionRole, action: DocumentActionId): boolean`
 
-Is `action` offered on `role` of `side`? Its `roles`, less this side's gaps,
-and less an entry some side offers ONLY that this side does not list.
+Is `action` offered on `role` of `side`? Its `roles`, less any
+{@link ACTION_OFFER_CELLS} cell for that role and action that this side does
+not answer.
 
 ### `voidRefusal(side: S, doc: indexedAccess, credits: readonly indexedAccess[], initiators: readonly OfferInitiatorDocuments<S>[]): string | null`
 

@@ -80,6 +80,10 @@ import {
   SETTLEMENT_CONTRACTS,
   SIDE_CONTRACTS,
   type Side,
+  type SidedCell,
+  sidedValue,
+  type SidedView,
+  SIDES,
   type SharedLineType,
 } from "../schemas/mod.ts";
 import {
@@ -229,35 +233,6 @@ export interface ActionGap {
   removed_by: string;
 }
 
-/**
- * **What each side does not offer YET, because no route performs it** (ruling
- * 116). Every row names the slice that removes it, and
- * `tests/document-actions.test.ts` asserts the table only SHRINKS. An `assert*`
- * refuses a gap by its reason.
- */
-export const ACTION_GAPS: Readonly<Record<Side, Readonly<Partial<Record<DocumentActionId, ActionGap>>>>> = {
-  receivable: {
-    close_remaining: {
-      reason: "an order has no close route: its lines are closed by editing their quantities",
-      removed_by: "an order close route (ruling 113); unscheduled",
-    },
-    close_item: {
-      reason: "an order has no line-close route: edit the line's quantity to what custody holds",
-      removed_by: "an order close route (ruling 113); unscheduled",
-    },
-  },
-  payable: {
-    edit_counterparty: {
-      reason: "a bill's supplier cannot be changed: `UpdatePurchaseBillInput` has no `supplier`",
-      removed_by: "Phase 8 (ruling 50)",
-    },
-    create_replacement_billing: {
-      reason: "the bill create has no replacement seed from return-to-supplier records",
-      removed_by: "6e-0d, the billing page's create mode (rulings 30, 111)",
-    },
-  },
-};
-
 /** One action a role offers on ONE side only, BY DESIGN — a contract entry, not a gap. */
 export interface SideOnlyAction {
   action: DocumentActionId;
@@ -265,38 +240,132 @@ export interface SideOnlyAction {
   reason: string;
 }
 
-/**
- * **The actions a role offers on one side only, keyed by the side that offers
- * them, and why** — the contract half of ruling 51's single list of differences.
- * Not a gap: nothing removes these by building a route.
- */
-export const SIDE_ONLY_ACTIONS: Readonly<Record<Side, readonly SideOnlyAction[]>> = {
-  receivable: [
-    {
-      action: "create_service_charge_billing",
-      role: "initiator",
-      reason: "it bills CFS's own on-request charge from `settings/billing`; a supplier states its own charges (ruling 111)",
-    },
-  ],
-  payable: [
-    {
-      action: "add_credit",
-      role: "initiator",
-      reason: "the PO credit entry (ruling 21) for a time line or an unpointed line; it retires once billing-role `add_credit` takes unpointed lines (ruling 112)",
-    },
-  ],
-};
+/** A cell key of {@link ACTION_OFFER_CELLS}: the role, then the action. */
+export type ActionOfferKey = `${DocumentActionRole}:${DocumentActionId}`;
 
 /**
- * Is `action` offered on `role` of `side`? Its `roles`, less this side's gaps,
- * and less an entry some side offers ONLY that this side does not list.
+ * **Every action one side offers and the other does not, keyed by ROLE and
+ * action, and why** — the one table behind {@link ACTION_GAPS},
+ * {@link SIDE_ONLY_ACTIONS} and {@link sideOffers} (custody P1, billing rulings
+ * 279–280). Each cell is one-sided (`only`): the side named offers it.
+ *
+ * - `kind: "gap"` — the other side does not offer it YET, because no route
+ *   performs it (ruling 116); it names the slice that removes it.
+ * - any other kind — a contract difference; nothing removes it by building a
+ *   route, unless a ruling names one in `removed_by`.
+ *
+ * `tests/sided.test.ts` holds every key to a baseline that only shrinks.
+ */
+export const ACTION_OFFER_CELLS: Readonly<Partial<Record<ActionOfferKey, SidedCell<true>>>> = {
+  "initiator:close_remaining": {
+    only: "payable",
+    value: true,
+    kind: "gap",
+    reason: "an order has no close route: its lines are closed by editing their quantities",
+    removed_by: "an order close route (ruling 113; custody ruling 229 builds it on both sides)",
+  },
+  "initiator:close_item": {
+    only: "payable",
+    value: true,
+    kind: "gap",
+    reason: "an order has no line-close route: edit the line's quantity to what custody holds",
+    removed_by: "an order close route (ruling 113; custody ruling 229 builds it on both sides)",
+  },
+  "billing:edit_counterparty": {
+    only: "receivable",
+    value: true,
+    kind: "gap",
+    reason: "a bill's supplier cannot be changed: `UpdatePurchaseBillInput` has no `supplier`",
+    removed_by: "Phase 8 (ruling 50)",
+  },
+  "initiator:create_replacement_billing": {
+    only: "receivable",
+    value: true,
+    kind: "gap",
+    reason: "the bill create has no replacement seed from return-to-supplier records",
+    removed_by: "the custody W2 cutover (billing ruling 279)",
+  },
+  "initiator:create_service_charge_billing": {
+    only: "receivable",
+    value: true,
+    kind: "business",
+    reason: "it bills CFS's own on-request charge from `settings/billing`; a supplier states its own charges (ruling 111)",
+  },
+  "initiator:add_credit": {
+    only: "payable",
+    value: true,
+    kind: "business",
+    reason: "the PO credit entry (ruling 21) for a time line or an unpointed line: an extra offer on the payable initiator, not a missing one on the receivable",
+    removed_by: "billing-role `add_credit` taking unpointed lines (ruling 112)",
+  },
+};
+
+/** The action and role a cell key names. */
+function offerKeyParts(key: string): { role: DocumentActionRole; action: DocumentActionId } {
+  const at = key.indexOf(":");
+  const role = key.slice(0, at);
+  const action = key.slice(at + 1);
+  if (!isDocumentActionRole(role) || !isDocumentActionId(action)) throw new Error(`malformed action offer key: ${key}`);
+  return { role, action };
+}
+
+function isDocumentActionRole(v: string): v is DocumentActionRole {
+  return v === "initiator" || v === "billing" || v === "credit";
+}
+
+function isDocumentActionId(v: string): v is DocumentActionId {
+  return Object.hasOwn(DOCUMENT_ACTIONS, v);
+}
+
+/** The side that does NOT answer a one-sided cell. */
+function otherSide(side: Side): Side {
+  return SIDES[0] === side ? SIDES[1] : SIDES[0];
+}
+
+function actionGapsOf(): SidedView<Readonly<Partial<Record<DocumentActionId, ActionGap>>>> {
+  const receivable: Partial<Record<DocumentActionId, ActionGap>> = {};
+  const payable: Partial<Record<DocumentActionId, ActionGap>> = {};
+  const view = { receivable, payable };
+  for (const [key, cell] of Object.entries(ACTION_OFFER_CELLS)) {
+    if (cell === undefined || !("only" in cell) || cell.kind !== "gap") continue;
+    view[otherSide(cell.only)][offerKeyParts(key).action] = { reason: cell.reason, removed_by: cell.removed_by };
+  }
+  return view;
+}
+
+function sideOnlyActionsOf(): SidedView<readonly SideOnlyAction[]> {
+  const receivable: SideOnlyAction[] = [];
+  const payable: SideOnlyAction[] = [];
+  const view = { receivable, payable };
+  for (const [key, cell] of Object.entries(ACTION_OFFER_CELLS)) {
+    if (cell === undefined || !("only" in cell) || cell.kind === "gap") continue;
+    view[cell.only].push({ ...offerKeyParts(key), reason: cell.reason });
+  }
+  return view;
+}
+
+/**
+ * **What each side does not offer YET, because no route performs it** (ruling
+ * 116), per side — derived from the `gap` cells of {@link ACTION_OFFER_CELLS}.
+ * An `assert*` refuses a gap by its reason.
+ */
+export const ACTION_GAPS: SidedView<Readonly<Partial<Record<DocumentActionId, ActionGap>>>> = actionGapsOf();
+
+/**
+ * **The actions a role offers on one side only, by design**, per side — derived
+ * from the non-gap cells of {@link ACTION_OFFER_CELLS}.
+ */
+export const SIDE_ONLY_ACTIONS: SidedView<readonly SideOnlyAction[]> = sideOnlyActionsOf();
+
+/**
+ * Is `action` offered on `role` of `side`? Its `roles`, less any
+ * {@link ACTION_OFFER_CELLS} cell for that role and action that this side does
+ * not answer.
  */
 export function sideOffers(side: Side, role: DocumentActionRole, action: DocumentActionId): boolean {
   if (!DOCUMENT_ACTIONS[action].roles.includes(role)) return false;
-  if (ACTION_GAPS[side][action] !== undefined) return false;
-  const matches = (entry: SideOnlyAction) => entry.action === action && entry.role === role;
-  const sideOnly = Object.values(SIDE_ONLY_ACTIONS).some((entries) => entries.some(matches));
-  return !sideOnly || SIDE_ONLY_ACTIONS[side].some(matches);
+  const cell = ACTION_OFFER_CELLS[`${role}:${action}`];
+  return cell === undefined || sidedValue(cell, side) !== undefined;
 }
 
 // ── offers ───────────────────────────────────────────────────────────

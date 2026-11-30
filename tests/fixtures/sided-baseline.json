@@ -1,0 +1,141 @@
+{
+ "offers": [
+  "receivable:initiator:create_billing",
+  "receivable:initiator:create_remaining_billing",
+  "receivable:initiator:create_replacement_billing",
+  "receivable:initiator:create_service_charge_billing",
+  "receivable:initiator:credit_overbilling",
+  "receivable:initiator:remove_item",
+  "receivable:initiator:change_basis",
+  "receivable:billing:add_credit",
+  "receivable:billing:issue",
+  "receivable:billing:void",
+  "receivable:billing:close",
+  "receivable:billing:add_payment",
+  "receivable:billing:reverse_settlement",
+  "receivable:billing:edit_items",
+  "receivable:billing:edit_date",
+  "receivable:billing:edit_counterparty",
+  "receivable:billing:push_to_xero",
+  "receivable:billing:allocate_credit",
+  "receivable:credit:allocate_credit",
+  "receivable:credit:void_credit",
+  "receivable:credit:record_refund",
+  "payable:initiator:create_billing",
+  "payable:initiator:create_remaining_billing",
+  "payable:initiator:credit_overbilling",
+  "payable:initiator:close_remaining",
+  "payable:initiator:close_item",
+  "payable:initiator:remove_item",
+  "payable:initiator:change_basis",
+  "payable:initiator:add_credit",
+  "payable:billing:add_credit",
+  "payable:billing:issue",
+  "payable:billing:void",
+  "payable:billing:close",
+  "payable:billing:add_payment",
+  "payable:billing:reverse_settlement",
+  "payable:billing:edit_items",
+  "payable:billing:edit_date",
+  "payable:billing:push_to_xero",
+  "payable:billing:allocate_credit",
+  "payable:credit:allocate_credit",
+  "payable:credit:void_credit",
+  "payable:credit:record_refund"
+ ],
+ "settlement_reasons": {
+  "receivable": {
+   "payment": {
+    "paid": "Payment received",
+    "correction": "Correction",
+    "unspecified": "Unspecified"
+   },
+   "payment_reversal": {
+    "source_retracted": "Source retracted",
+    "correction": "Correction",
+    "unspecified": "Unspecified"
+   },
+   "credit": {
+    "bad_debt": "Bad debt",
+    "early_return": "Early return",
+    "order_adjustment": "Order adjustment",
+    "goodwill": "Goodwill",
+    "correction": "Correction",
+    "unspecified": "Unspecified"
+   },
+   "credit_reversal": {
+    "source_retracted": "Source retracted",
+    "correction": "Correction",
+    "unspecified": "Unspecified"
+   },
+   "void": {
+    "voided": "Invoice voided",
+    "correction": "Correction",
+    "unspecified": "Unspecified"
+   },
+   "void_reversal": {
+    "source_retracted": "Source retracted",
+    "correction": "Correction",
+    "unspecified": "Unspecified"
+   },
+   "closure": {
+    "zero_total": "Zero total",
+    "correction": "Correction"
+   },
+   "closure_reversal": {
+    "source_retracted": "Source retracted",
+    "correction": "Correction"
+   },
+   "refund": {
+    "refunded": "Refunded to customer",
+    "correction": "Correction"
+   },
+   "refund_reversal": {
+    "source_retracted": "Source retracted",
+    "correction": "Correction"
+   }
+  },
+  "payable": {
+   "payment": {
+    "paid": "Payment sent",
+    "correction": "Correction"
+   },
+   "payment_reversal": {
+    "source_retracted": "Source retracted",
+    "correction": "Correction"
+   },
+   "credit": {
+    "supplier_adjustment": "Supplier adjustment",
+    "correction": "Correction"
+   },
+   "credit_reversal": {
+    "source_retracted": "Source retracted",
+    "correction": "Correction"
+   },
+   "void": {
+    "voided": "Bill voided",
+    "correction": "Correction"
+   },
+   "void_reversal": {
+    "source_retracted": "Source retracted",
+    "correction": "Correction"
+   },
+   "closure": {
+    "zero_total": "Zero total",
+    "correction": "Correction"
+   },
+   "closure_reversal": {
+    "source_retracted": "Source retracted",
+    "correction": "Correction"
+   },
+   "refund": {
+    "refunded": "Refunded by supplier",
+    "correction": "Correction"
+   },
+   "refund_reversal": {
+    "source_retracted": "Source retracted",
+    "correction": "Correction"
+   }
+  }
+ }
+}

@@ -50,12 +50,35 @@ export {
   SIDE_OF_COLLECTION,
   type SideCollections,
   type SidedCollection,
+  type SettlementReasonCells,
   type SettlementReasons,
+  SETTLEMENT_REASON_CELLS,
   type XeroLineMoney,
   type SideContract,
   type SideTax,
   SIDES,
 } from "./side.ts";
+
+export {
+  type ChosenSideDifference,
+  isSideDifference,
+  KEPT_SEPARATE,
+  KEPT_SEPARATE_IDS,
+  type KeptSeparateId,
+  type Sided,
+  type SidedBaselineKey,
+  sidedBaselineKeys,
+  type SidedCell,
+  type SidedDiffer,
+  type SidedOnly,
+  type SidedSame,
+  sidedValue,
+  sidedView,
+  type SidedView,
+  type SideDifference,
+  type SideDifferenceKind,
+  type SideGap,
+} from "./sided.ts";
 
 export {
   ContactSchema,

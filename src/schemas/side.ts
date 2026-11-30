@@ -33,6 +33,7 @@
  */
 import type { BookingLadderType } from "./transaction.ts";
 import type { SettlementReasonType, SettlementTypeType } from "./common.ts";
+import { type SidedCell, sidedView } from "./sided.ts";
 
 /** The two sides. */
 export const SIDES: readonly ["receivable", "payable"] = ["receivable", "payable"];
@@ -208,8 +209,130 @@ export interface SideContract {
   custody_ladder: BookingLadderType;
   /** The operator-facing name of each settlement type on this side. */
   settlement_type_labels: Readonly<Record<SettlementTypeType, string>>;
-  /** Which reasons each settlement type takes on this side, and their labels. */
+  /** Which reasons each settlement type takes on this side, and their labels. Derived from {@link SETTLEMENT_REASON_CELLS}. */
   settlement_reasons: SettlementReasons;
+}
+
+// ── settlement reasons, as a Sided table ─────────────────────────────
+
+/** One settlement type's reasons: each reason legal on at least one side is a cell, its value the label. */
+export type SettlementReasonCells = Readonly<Partial<Record<SettlementReasonType, SidedCell<string>>>>;
+
+const DIRECTION =
+  "the money moves the other way: CFS receives a receivable payment or refund and sends a payable one, so the label names the direction";
+const NOUN = "the label names the billing document, an invoice or a bill";
+const UNSPECIFIED =
+  "only receivable history carries it (the 2026 backfill of payments, credits and voids); nothing new writes it, and every payable row has a known reason (api-cloudrun#1210)";
+const REASON_MERGE = "billing ruling 279: `order_adjustment` and `supplier_adjustment` merge into one `adjustment` reason, labelled per side, at W2 (a stored-value rewrite)";
+const PAYABLE_LEGAL = "billing ruling 279: legal on payable from W2";
+
+/**
+ * **Which reasons each settlement type takes, per side, and their labels** —
+ * the single source of {@link SideContract.settlement_reasons} (custody P1,
+ * billing ruling 280). Total over settlement types; a cell per reason legal on
+ * at least one side. A reason is legal on a side exactly when that side answers
+ * the cell, so a one-sided cell states WHY the other side refuses it.
+ *
+ * Cell order is each side's label order: `SIDE_CONTRACTS` derives its lists in
+ * this order and the manager lists them so.
+ */
+export const SETTLEMENT_REASON_CELLS: Readonly<Record<SettlementTypeType, SettlementReasonCells>> = {
+  payment: {
+    paid: { receivable: "Payment received", payable: "Payment sent", kind: "business", reason: DIRECTION },
+    correction: { same: "Correction" },
+    unspecified: { only: "receivable", value: "Unspecified", kind: "business", reason: UNSPECIFIED },
+  },
+  payment_reversal: {
+    source_retracted: { same: "Source retracted" },
+    correction: { same: "Correction" },
+    unspecified: { only: "receivable", value: "Unspecified", kind: "business", reason: UNSPECIFIED },
+  },
+  credit: {
+    bad_debt: {
+      only: "receivable",
+      value: "Bad debt",
+      kind: "business",
+      reason: "bad debt is a customer's unpaid balance written off; a supplier owes CFS no balance of that kind",
+    },
+    early_return: {
+      only: "receivable",
+      value: "Early return",
+      kind: "gap",
+      reason: "a subrent returned early has no supplier-credit reason yet",
+      removed_by: PAYABLE_LEGAL,
+    },
+    order_adjustment: {
+      only: "receivable",
+      value: "Order adjustment",
+      kind: "gap",
+      reason: "the receivable spelling of an adjustment credit",
+      removed_by: REASON_MERGE,
+    },
+    goodwill: {
+      only: "receivable",
+      value: "Goodwill",
+      kind: "gap",
+      reason: "a supplier's goodwill credit has no reason yet",
+      removed_by: PAYABLE_LEGAL,
+    },
+    supplier_adjustment: {
+      only: "payable",
+      value: "Supplier adjustment",
+      kind: "gap",
+      reason: "the payable spelling of an adjustment credit",
+      removed_by: REASON_MERGE,
+    },
+    correction: { same: "Correction" },
+    unspecified: { only: "receivable", value: "Unspecified", kind: "business", reason: UNSPECIFIED },
+  },
+  credit_reversal: {
+    source_retracted: { same: "Source retracted" },
+    correction: { same: "Correction" },
+    unspecified: { only: "receivable", value: "Unspecified", kind: "business", reason: UNSPECIFIED },
+  },
+  void: {
+    voided: { receivable: "Invoice voided", payable: "Bill voided", kind: "business", reason: NOUN },
+    correction: { same: "Correction" },
+    unspecified: { only: "receivable", value: "Unspecified", kind: "business", reason: UNSPECIFIED },
+  },
+  void_reversal: {
+    source_retracted: { same: "Source retracted" },
+    correction: { same: "Correction" },
+    unspecified: { only: "receivable", value: "Unspecified", kind: "business", reason: UNSPECIFIED },
+  },
+  closure: {
+    zero_total: { same: "Zero total" },
+    correction: { same: "Correction" },
+  },
+  closure_reversal: {
+    source_retracted: { same: "Source retracted" },
+    correction: { same: "Correction" },
+  },
+  refund: {
+    refunded: { receivable: "Refunded to customer", payable: "Refunded by supplier", kind: "business", reason: DIRECTION },
+    correction: { same: "Correction" },
+  },
+  refund_reversal: {
+    source_retracted: { same: "Source retracted" },
+    correction: { same: "Correction" },
+  },
+};
+
+/** One side's {@link SettlementReasons}, read off {@link SETTLEMENT_REASON_CELLS}. Spelled per type so the compiler holds it total. */
+function settlementReasonsOf(side: Side): SettlementReasons {
+  const c = SETTLEMENT_REASON_CELLS;
+  return {
+    payment: sidedView(c.payment)[side],
+    payment_reversal: sidedView(c.payment_reversal)[side],
+    credit: sidedView(c.credit)[side],
+    credit_reversal: sidedView(c.credit_reversal)[side],
+    void: sidedView(c.void)[side],
+    void_reversal: sidedView(c.void_reversal)[side],
+    closure: sidedView(c.closure)[side],
+    closure_reversal: sidedView(c.closure_reversal)[side],
+    refund: sidedView(c.refund)[side],
+    refund_reversal: sidedView(c.refund_reversal)[side],
+  };
 }
 
 /**
@@ -245,27 +368,8 @@ export const SIDE_CONTRACTS: Readonly<Record<Side, SideContract>> = {
       refund: "Refunded",
       refund_reversal: "Refund reversed",
     },
-    // `unspecified` is legal only where receivable history carries it (the
-    // 2026 backfill of payments, credits and voids); nothing new writes it.
-    settlement_reasons: {
-      payment: { paid: "Payment received", correction: "Correction", unspecified: "Unspecified" },
-      payment_reversal: { source_retracted: "Source retracted", correction: "Correction", unspecified: "Unspecified" },
-      credit: {
-        bad_debt: "Bad debt",
-        early_return: "Early return",
-        order_adjustment: "Order adjustment",
-        goodwill: "Goodwill",
-        correction: "Correction",
-        unspecified: "Unspecified",
-      },
-      credit_reversal: { source_retracted: "Source retracted", correction: "Correction", unspecified: "Unspecified" },
-      void: { voided: "Invoice voided", correction: "Correction", unspecified: "Unspecified" },
-      void_reversal: { source_retracted: "Source retracted", correction: "Correction", unspecified: "Unspecified" },
-      closure: { zero_total: "Zero total", correction: "Correction" },
-      closure_reversal: { source_retracted: "Source retracted", correction: "Correction" },
-      refund: { refunded: "Refunded to customer", correction: "Correction" },
-      refund_reversal: { source_retracted: "Source retracted", correction: "Correction" },
-    },
+    // Derived from the Sided table: a difference between the sides is a cell with its reason.
+    settlement_reasons: settlementReasonsOf("receivable"),
   },
   payable: {
     line_labels: { sale: "Buy", rental: "Subrent", service: "Charge", replacement: "Replacement" },
@@ -294,19 +398,6 @@ export const SIDE_CONTRACTS: Readonly<Record<Side, SideContract>> = {
       refund: "Supplier refund",
       refund_reversal: "Supplier refund reversed",
     },
-    // No `unspecified`: every payable row has a known reason (the `refund`
-    // ruling, api-cloudrun#1210).
-    settlement_reasons: {
-      payment: { paid: "Payment sent", correction: "Correction" },
-      payment_reversal: { source_retracted: "Source retracted", correction: "Correction" },
-      credit: { supplier_adjustment: "Supplier adjustment", correction: "Correction" },
-      credit_reversal: { source_retracted: "Source retracted", correction: "Correction" },
-      void: { voided: "Bill voided", correction: "Correction" },
-      void_reversal: { source_retracted: "Source retracted", correction: "Correction" },
-      closure: { zero_total: "Zero total", correction: "Correction" },
-      closure_reversal: { source_retracted: "Source retracted", correction: "Correction" },
-      refund: { refunded: "Refunded by supplier", correction: "Correction" },
-      refund_reversal: { source_retracted: "Source retracted", correction: "Correction" },
-    },
+    settlement_reasons: settlementReasonsOf("payable"),
   },
 };

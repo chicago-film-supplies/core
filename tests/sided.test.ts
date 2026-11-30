@@ -1,0 +1,219 @@
+/**
+ * The `Sided` helper (`schemas/sided.ts`, custody-unification P1, billing ruling
+ * 280): its resolvers, the pins that the tables moved onto it answer exactly what
+ * they answered before, ONE shrink-only baseline over every one-sided and gap
+ * key, and the ratchet on bare per-side `Record`s.
+ */
+import { assert, assertEquals } from "@std/assert";
+import {
+  DOCUMENT_ACTION_IDS,
+  KEPT_SEPARATE,
+  KEPT_SEPARATE_IDS,
+  SETTLEMENT_REASON_CELLS,
+  SIDE_CONTRACTS,
+  type SidedCell,
+  sidedBaselineKeys,
+  sidedValue,
+  sidedView,
+  SIDES,
+} from "../src/schemas/mod.ts";
+import { ACTION_GAPS, ACTION_OFFER_CELLS, SIDE_ONLY_ACTIONS, sideOffers } from "../src/utils/document-actions.ts";
+
+/**
+ * Today's answers, captured from the pre-`Sided` functions (core `fa4c8e8e`)
+ * before they moved: every `side:role:action` `sideOffers` granted, and both
+ * sides' `settlement_reasons`. Never regenerate it from the new code.
+ */
+const BASELINE: {
+  offers: string[];
+  settlement_reasons: Record<string, Record<string, Record<string, string>>>;
+} = JSON.parse(await Deno.readTextFile(new URL("./fixtures/sided-baseline.json", import.meta.url)));
+
+// ── the resolvers ────────────────────────────────────────────────────
+
+Deno.test("sidedValue: same answers both sides, differ answers each, only answers one", () => {
+  const same: SidedCell<number> = { same: 1 };
+  const differ: SidedCell<number> = { receivable: 1, payable: 2, kind: "business", reason: "r" };
+  const only: SidedCell<number> = { only: "payable", value: 3, kind: "gap", reason: "r", removed_by: "x" };
+  assertEquals(SIDES.map((s) => sidedValue(same, s)), [1, 1]);
+  assertEquals(SIDES.map((s) => sidedValue(differ, s)), [1, 2]);
+  assertEquals(SIDES.map((s) => sidedValue(only, s)), [undefined, 3]);
+  assertEquals(sidedView({ a: same, b: differ, c: only }), { receivable: { a: 1, b: 1 }, payable: { a: 1, b: 2, c: 3 } });
+});
+
+// ── the equality pins ────────────────────────────────────────────────
+
+Deno.test("sideOffers answers exactly what it answered before ACTION_OFFER_CELLS", () => {
+  const now: string[] = [];
+  for (const side of SIDES) {
+    for (const role of ["initiator", "billing", "credit"] as const) {
+      for (const id of DOCUMENT_ACTION_IDS) if (sideOffers(side, role, id)) now.push(`${side}:${role}:${id}`);
+    }
+  }
+  assertEquals(now, BASELINE.offers);
+});
+
+Deno.test("ACTION_GAPS and SIDE_ONLY_ACTIONS, derived from the cells, keep their pre-Sided rows", () => {
+  assertEquals(Object.keys(ACTION_GAPS.receivable).sort(), ["close_item", "close_remaining"]);
+  assertEquals(Object.keys(ACTION_GAPS.payable).sort(), ["create_replacement_billing", "edit_counterparty"]);
+  assertEquals(SIDE_ONLY_ACTIONS.receivable.map((e) => `${e.role}:${e.action}`), ["initiator:create_service_charge_billing"]);
+  assertEquals(SIDE_ONLY_ACTIONS.payable.map((e) => `${e.role}:${e.action}`), ["initiator:add_credit"]);
+});
+
+Deno.test("SIDE_CONTRACTS.settlement_reasons, derived from SETTLEMENT_REASON_CELLS, equals the pre-Sided lists, key order included", () => {
+  for (const side of SIDES) {
+    // JSON.stringify compares key order too: the manager lists reasons in it.
+    assertEquals(JSON.stringify(SIDE_CONTRACTS[side].settlement_reasons), JSON.stringify(BASELINE.settlement_reasons[side]), side);
+  }
+});
+
+// ── one shrink-only baseline ─────────────────────────────────────────
+
+/**
+ * Every one-sided or gap key across the `Sided` tables, and every
+ * `KEPT_SEPARATE` id (billing ruling 280: one baseline, so a side-only entry is
+ * shrink-checked like a gap). A key may be DELETED when its difference is
+ * unified; ADDING one fails here, and adding it to this list is the decision.
+ */
+const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
+  action_offers: [
+    "initiator:close_remaining",
+    "initiator:close_item",
+    "billing:edit_counterparty",
+    "initiator:create_replacement_billing",
+    "initiator:create_service_charge_billing",
+    "initiator:add_credit",
+  ],
+  settlement_reasons: [
+    "payment:unspecified",
+    "payment_reversal:unspecified",
+    "credit:bad_debt",
+    "credit:early_return",
+    "credit:order_adjustment",
+    "credit:goodwill",
+    "credit:supplier_adjustment",
+    "credit:unspecified",
+    "credit_reversal:unspecified",
+    "void:unspecified",
+    "void_reversal:unspecified",
+  ],
+  kept_separate: [
+    "availability_sum_vs_min",
+    "cause_carrying_movement_types",
+    "no_charge",
+    "service_booking_vs_charge",
+    "buy_removed_after_put_away",
+    "finalize_transaction_shape",
+    "ap_aging_and_statements",
+    "lever_write_contract",
+    "diff_credit_entries",
+  ],
+};
+
+/** The live one-sided and gap keys, per table. */
+function liveOneSidedKeys(): Record<string, string[]> {
+  const settlement: string[] = [];
+  for (const [type, cells] of Object.entries(SETTLEMENT_REASON_CELLS)) {
+    for (const k of sidedBaselineKeys(cells)) settlement.push(`${type}:${k.key}`);
+  }
+  return {
+    action_offers: sidedBaselineKeys(ACTION_OFFER_CELLS).map((k) => k.key),
+    settlement_reasons: settlement,
+    kept_separate: [...KEPT_SEPARATE_IDS],
+  };
+}
+
+Deno.test("Sided: the one-sided and gap keys only SHRINK (one baseline over every table)", () => {
+  const live = liveOneSidedKeys();
+  assertEquals(Object.keys(live).sort(), Object.keys(ONE_SIDED_BASELINE).sort(), "a Sided table joined or left the baseline: list it");
+  for (const [table, keys] of Object.entries(live)) {
+    const added = keys.filter((k) => !ONE_SIDED_BASELINE[table].includes(k));
+    assertEquals(
+      added,
+      [],
+      `${table} gained a one-sided or gap key. Either give both sides an answer (a \`same\` or \`differ\` cell), ` +
+        "or add it to ONE_SIDED_BASELINE here, which is the decision that the sides stay apart",
+    );
+  }
+});
+
+Deno.test("Sided: every difference states its reason, and every gap what removes it", () => {
+  const all: (readonly [string, { kind: string; reason: string; removed_by?: string }])[] = [
+    ...Object.entries(KEPT_SEPARATE),
+    ...Object.entries(ACTION_OFFER_CELLS).flatMap(([k, c]) => (c && !("same" in c) ? [[k, c] as const] : [])),
+    ...Object.entries(SETTLEMENT_REASON_CELLS).flatMap(([t, cells]) =>
+      Object.entries(cells).flatMap(([k, c]) => (c && !("same" in c) ? [[`${t}:${k}`, c] as const] : []))
+    ),
+  ];
+  assert(all.length > 20, `the walk reached only ${all.length} differences`);
+  for (const [key, d] of all) {
+    assert(d.reason.trim().length > 0, `${key}: no reason`);
+    if (d.kind === "gap") assert((d.removed_by ?? "").trim().length > 0, `${key}: a gap must name what removes it`);
+  }
+});
+
+Deno.test("Sided: the baseline check bites on a planted gap", () => {
+  const planted = { ...ACTION_OFFER_CELLS, "billing:void": { only: "receivable", value: true, kind: "gap", reason: "r", removed_by: "x" } } as const;
+  const keys = sidedBaselineKeys(planted).map((k) => k.key);
+  assert(keys.includes("billing:void"));
+  assertEquals(keys.filter((k) => !ONE_SIDED_BASELINE.action_offers.includes(k)), ["billing:void"]);
+});
+
+// ── the ratchet on bare per-side Records ─────────────────────────────
+
+/** A bare per-side table: `Record<Side, …>` or `Record<BookingLadderType, …>`. */
+const BARE_SIDED_RE = /\bRecord<\s*(?:Side|BookingLadderType)\s*,/;
+/** A hand-annotated per-side view. It must be the output of `sidedView` or a derivation over a `Sided` table. */
+const SIDED_VIEW_RE = /\bSidedView</;
+/** The one module allowed both: the helper itself. */
+const SIDED_MODULE = "src/schemas/sided.ts";
+
+/**
+ * The measured counts (2026-11-30, after C2 moved `ACTION_GAPS` and
+ * `SIDE_ONLY_ACTIONS` onto `Sided`). They only FALL: move a table onto `Sided`
+ * and lower the number in the same commit.
+ */
+const BARE_SIDED_COUNT = 11;
+const SIDED_VIEW_COUNT = 4;
+
+/** Code lines (not comment lines) of `content` matching `re`. */
+function codeHits(file: string, content: string, re: RegExp): string[] {
+  return content.split("\n").flatMap((line, i) => {
+    const t = line.trimStart();
+    if (t.startsWith("*") || t.startsWith("//") || t.startsWith("/*")) return [];
+    return re.test(line) ? [`${file}:${i + 1}: ${line.trim()}`] : [];
+  });
+}
+
+async function srcFiles(dir = new URL("../src/", import.meta.url), rel = "src"): Promise<[string, string][]> {
+  const out: [string, string][] = [];
+  for await (const e of Deno.readDir(dir)) {
+    const path = `${rel}/${e.name}`;
+    if (e.isDirectory) out.push(...await srcFiles(new URL(`${e.name}/`, dir), path));
+    else if (e.name.endsWith(".ts")) out.push([path, await Deno.readTextFile(new URL(e.name, dir))]);
+  }
+  return out;
+}
+
+Deno.test("Sided ratchet: the counter sees a planted Record and skips comments", () => {
+  const planted = "const X: Readonly<Record<Side, number>> = {};\n * Record<Side, x> in prose\nconst Y: Record<BookingLadderType, 1> = {};";
+  assertEquals(codeHits("f.ts", planted, BARE_SIDED_RE).length, 2);
+});
+
+Deno.test("Sided ratchet: bare Record<Side, …> / Record<BookingLadderType, …> outside the helper only FALL", async () => {
+  const files = (await srcFiles()).filter(([f]) => f !== SIDED_MODULE);
+  assert(files.length > 100, `the src/ walk reached only ${files.length} files`);
+  const bare = files.flatMap(([f, c]) => codeHits(f, c, BARE_SIDED_RE));
+  assertEquals(
+    bare.length,
+    BARE_SIDED_COUNT,
+    `A bare per-side table outside \`Sided\` (custody P1). A new one goes in a \`Sided\` table, so a ` +
+      `difference between the sides carries its reason; a removed one lowers BARE_SIDED_COUNT. Now:\n${bare.join("\n")}`,
+  );
+  const views = files.flatMap(([f, c]) => codeHits(f, c, SIDED_VIEW_RE));
+  assertEquals(
+    views.length,
+    SIDED_VIEW_COUNT,
+    `A \`SidedView\` is a view DERIVED from a \`Sided\` table, never a hand-written per-side literal. Now:\n${views.join("\n")}`,
+  );
+});

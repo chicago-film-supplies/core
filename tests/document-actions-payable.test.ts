@@ -148,21 +148,8 @@ function assertPurchaseBillAction(b: PurchaseBill, r: OldBillRequest): void {
   }
 }
 
-Deno.test("the catalog's payable gaps and side-only entries: each names why, and the gap table only SHRINKS (ruling 116)", () => {
-  // The baseline at 6e-0b3, which deleted `add_payment` and `record_refund`. A row may be DELETED as its slice lands; adding one fails here.
-  const BASELINE: Record<string, string[]> = {
-    receivable: ["close_remaining", "close_item"],
-    // `credit_overbilling` deleted by one-document-model 3c (ruling 119): `overbilling_of_purchase` on the supplier-credit push.
-    payable: ["edit_counterparty", "create_replacement_billing"],
-  };
-  for (const side of ["receivable", "payable"] as const) {
-    for (const [id, gap] of Object.entries(cat.ACTION_GAPS[side])) {
-      assert(BASELINE[side].includes(id), `${side} gained a gap: ${id}`);
-      assert(gap!.reason.length > 0 && gap!.removed_by.length > 0, id);
-    }
-  }
-  for (const entry of Object.values(cat.SIDE_ONLY_ACTIONS).flat()) assert(entry.reason.length > 0, entry.action);
-});
+// The gaps and side-only entries are cells of `ACTION_OFFER_CELLS`; their one
+// shrink-only baseline is `tests/sided.test.ts`.
 
 Deno.test("purchaseItemClosable: units to arrive, an unbilled charge, a time line's open window; never a subrent with units out", () => {
   // A line is closable exactly when the catalog offers `close_item` on it.
