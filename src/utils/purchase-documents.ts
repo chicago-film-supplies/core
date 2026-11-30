@@ -147,7 +147,7 @@ function substitutedForOf(row: PurchaseDocumentItem): PurchaseDocumentProductIte
  * line whose purchase was not canceled? A line closed to nothing is removed
  * (ruling 47), so every line still present covered what it covered.
  */
-export function purchaseLineCovers(purchase: Pick<Purchase, "status">, item: PurchaseItem): boolean {
+export function purchaseLineCovers(purchase: Pick<Purchase, "status">, item: Pick<PurchaseItem, "type">): boolean {
   return purchase.status !== "canceled" && item.type !== "sale";
 }
 

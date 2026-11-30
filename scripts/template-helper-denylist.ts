@@ -775,6 +775,15 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "serviceBucketBounds",
     "serviceMovesFor",
   ],
+  // The one status derivation (custody unification W1 C6): the status a writer stamps,
+  // read off custody, and which purchase lines count for coverage. A template renders a
+  // document whose status is already stored, as `custody`'s `deriveCustodyStatus` is.
+  "custody-status": [
+    "deriveInitiatorStatus",
+    "deriveLadderStatus",
+    "initiatorStatusStands",
+    "purchaseLineCoversAt",
+  ],
   // The inbound ladder's write-path derivations (one-document-model 7a, C6–C7):
   // a purchase writer's projection, its finalize's status and the cancel
   // refusal. A template renders a purchase or receipt that already carries them.

@@ -94,6 +94,9 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
     { name: "substitutionCapacity", expr: "it.custody.substitutionCapacity(x)", desc: "How many of X's units a substitution may carry onto another product, or why it may carry none — the picker's offer, from the same rule {@link planCustodyTransfer} enforces (decision 1).", returns: "typeLiteral" },
     { name: "undoableFromRecords", expr: "it.custody.undoableFromRecords(uid_booking, path_source_item, views)", desc: "How many units each loss-mark undo may take back on one ROW of a booking — core's {@link CustodyOfferContext.undoable}, read off the booking's records through {@link lossUndoRefusal}, so the menu offers exactly what the api accepts. Replaces the manager's `undoableFromRecords`, which restated the rule and skipped billed units.", returns: "Partial<Record<CustodyRuleId, number>>" },
   ],
+  "custody-status": [
+
+  ],
   "dates": [
     { name: "chargeEnvelope", expr: "it.dates.chargeEnvelope(dates)", desc: "**The span a pair's windows cover**: the first window's start and the last window's end. `null` when the pair has no windows.", returns: "typeLiteral | null" },
     { name: "chargeWindowBusinessDays", expr: "it.dates.chargeWindowBusinessDays(windows, holidays)", desc: "**Each window's business days**, counted in Chicago against `holidays` — a formula-free DISPLAY count (the Five-day week meter counts the same days, but a line's bill is its own `price.counts`, never this).", returns: "number[]" },

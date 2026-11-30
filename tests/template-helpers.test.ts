@@ -80,6 +80,7 @@ import * as outOfServiceUtils from "../src/utils/out-of-service.ts";
 import * as purchaseUtils from "../src/utils/purchases.ts";
 import * as purchaseDocumentUtils from "../src/utils/purchase-documents.ts";
 import * as custodyUtils from "../src/utils/custody.ts";
+import * as custodyStatusUtils from "../src/utils/custody-status.ts";
 import * as documentActionUtils from "../src/utils/document-actions.ts";
 
 import { templateHelpers } from "../src/schemas/template-helpers.generated.ts";
@@ -159,6 +160,10 @@ const UTIL_MODULES: Record<string, Record<string, unknown>> = {
   // question about a write; a template renders one that already happened.
   // Listed so the drift guard sees its exports.
   custody: custodyUtils,
+  // `utils/custody-status.ts` is the one status derivation (custody unification C6):
+  // what a booking's or an initiator's status IS, read off custody. A writer stamps
+  // it; a template renders the stored status. Listed so the drift guard sees its exports.
+  "custody-status": custodyStatusUtils,
   "document-actions": documentActionUtils,
   icons: iconUtils,
   fulfillments: fulfillmentUtils,

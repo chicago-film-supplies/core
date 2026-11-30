@@ -32,8 +32,10 @@
  * Nothing reads it in W1 but the pins. The wire rule tables (`CUSTODY_RULES`,
  * `INBOUND_CUSTODY_RULES`), the stored keys and the status derivations stay as
  * they are until W2 or until their own W1 step (C4's `CUSTODY_TRANSITIONS`,
- * `schemas/custody-transitions.ts`, holds the rule arms beside them; C6 the status derivations over {@link LadderStatusTraits} and
- * {@link InitiatorStatusTraits}).
+ * `schemas/custody-transitions.ts`, holds the rule arms beside them; C6's
+ * `deriveLadderStatus` / `deriveInitiatorStatus`, `utils/custody-status.ts`,
+ * the status derivations over {@link LadderStatusTraits},
+ * {@link InitiatorStatusTraits} and {@link INITIATOR_DERIVATION}).
  *
  * 🔴 **A leaf module with TYPE-ONLY imports** (except the `Sided` registry and
  * the movement twins, themselves leaves): the status traits would otherwise cycle with
@@ -46,7 +48,7 @@ import type { BookingBreakdownKeyType } from "./_breakdown.ts";
 import type { InboundBookingTypeType, InboundBreakdownKeyType } from "./_inbound-breakdown.ts";
 import type { ComponentTypeType, OOSReasonType } from "./common.ts";
 import type { Side } from "./side.ts";
-import { KEPT_SEPARATE, type KeptSeparateId, type SideDifference } from "./sided.ts";
+import { KEPT_SEPARATE, type KeptSeparateId, type Sided, type SideDifference } from "./sided.ts";
 import { MOVEMENT_TWINS, type MovementTwin } from "./custody-transitions.ts";
 import type { BookingLadderType, PlaceKindType } from "./transaction.ts";
 import type { MovementKindCode } from "./movement-kinds.ts";
@@ -260,7 +262,64 @@ export interface CustodyLadders {
   twins: Readonly<Record<MovementKindCode, MovementTwin>>;
   /** Every decision not to unify the sides, with its reason (`KEPT_SEPARATE`, `schemas/sided.ts`). */
   kept_separate: Readonly<Record<KeptSeparateId, SideDifference>>;
+  /** How each side's initiator status reads an empty or kept-only booking set ({@link INITIATOR_DERIVATION}). */
+  initiator_derivation: Sided<InitiatorDerivationCase, InitiatorDerivationRule>;
 }
+
+// ── How an initiator status reads its bookings (ruling 228; C6) ──────
+
+/**
+ * The two booking sets on which the sides derive an initiator status
+ * differently today:
+ *
+ * - `books_nothing` — the initiator has no booking at all;
+ * - `kept_alone` — every booking it has is KEPT (`quantity_ordered: 0`).
+ */
+export type InitiatorDerivationCase = "books_nothing" | "kept_alone";
+
+/**
+ * What a derived (non-standing) initiator status reads on a case:
+ *
+ * - `stands` — the stored status stands: there is no work to read a phase off;
+ * - `complete` — the initiator is complete;
+ * - `counts` — the bookings are read like any others.
+ */
+export type InitiatorDerivationRule = "stands" | "complete" | "counts";
+
+/**
+ * **Today's side differences in reading an initiator's bookings**, as declared
+ * gaps rather than a branch in `deriveInitiatorStatus`
+ * (`@cfs/core/utils/custody-status`). Both are TODAY's meaning (ruling 237):
+ * `deriveOrderStatus` keeps the stored status whenever no booking is one the
+ * order asks for, while `derivePurchaseStatus` completes a purchase that books
+ * nothing (ruling 61) and counts its kept bookings like any other.
+ *
+ * Ruling 228 unifies both at the W2 cutover: ruling 61's auto-complete becomes
+ * the shared rule (`books_nothing` → `complete` on both sides), and kept
+ * bookings never complete an initiator on their own (`kept_alone` → `stands`
+ * on both sides). W2 edits these two cells to `same`, and the shrink baseline
+ * in `tests/sided.test.ts` loses them.
+ */
+export const INITIATOR_DERIVATION: Sided<InitiatorDerivationCase, InitiatorDerivationRule> = {
+  books_nothing: {
+    kind: "gap",
+    receivable: "stands",
+    payable: "complete",
+    reason:
+      "An order that books nothing keeps its stored status (its `complete` can be operator-reached); " +
+      "a purchase that books nothing is complete (ruling 61).",
+    removed_by: "the W2 cutover (ruling 228: ruling 61's auto-complete becomes the shared rule)",
+  },
+  kept_alone: {
+    kind: "gap",
+    receivable: "stands",
+    payable: "counts",
+    reason:
+      "Kept bookings alone never move an order's status (api-cloudrun#1147); " +
+      "a purchase reads its kept inbound bookings like any other.",
+    removed_by: "the W2 cutover (ruling 228: kept bookings never complete an initiator, on both sides)",
+  },
+};
 
 // ── The table ────────────────────────────────────────────────────────
 
@@ -441,6 +500,7 @@ export const CUSTODY_LADDERS: CustodyLadders = {
   },
   twins: MOVEMENT_TWINS,
   kept_separate: KEPT_SEPARATE,
+  initiator_derivation: INITIATOR_DERIVATION,
 };
 
 // Compile-time guards: the vocabulary is the chain plus the off-chain stages, both ways.

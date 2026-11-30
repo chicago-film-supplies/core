@@ -72,6 +72,7 @@
     "./utils/bookings": "./src/utils/bookings.ts",
     "./utils/bookings-inbound": "./src/utils/bookings-inbound.ts",
     "./utils/custody": "./src/utils/custody.ts",
+    "./utils/custody-status": "./src/utils/custody-status.ts",
     "./utils/cards": "./src/utils/cards.ts",
     "./utils/contact-name": "./src/utils/contact-name.ts",
     "./utils/contentHash": "./src/utils/contentHash.ts",

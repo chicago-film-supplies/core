@@ -1899,7 +1899,7 @@
         {
           "kind": "interface",
           "name": "CustodyLadders",
-          "declaration": "interface CustodyLadders {\n  outbound: CustodyLadder<OutboundLineType, BookingBreakdownKeyType>;\n  inbound: CustodyLadder<InboundLineType, InboundBreakdownKeyType>;\n  twins: Readonly<Record<MovementKindCode, MovementTwin>>;\n  kept_separate: Readonly<Record<KeptSeparateId, SideDifference>>;\n}",
+          "declaration": "interface CustodyLadders {\n  outbound: CustodyLadder<OutboundLineType, BookingBreakdownKeyType>;\n  inbound: CustodyLadder<InboundLineType, InboundBreakdownKeyType>;\n  twins: Readonly<Record<MovementKindCode, MovementTwin>>;\n  kept_separate: Readonly<Record<KeptSeparateId, SideDifference>>;\n  initiator_derivation: Sided<InitiatorDerivationCase, InitiatorDerivationRule>;\n}",
           "doc": "The table's shape: one entry per ladder, plus the cross-ladder sections."
         },
         {
@@ -2834,6 +2834,12 @@
         },
         {
           "kind": "variable",
+          "name": "INITIATOR_DERIVATION",
+          "declaration": "const INITIATOR_DERIVATION: Sided<InitiatorDerivationCase, InitiatorDerivationRule>;",
+          "doc": "**Today's side differences in reading an initiator's bookings**, as declared\ngaps rather than a branch in `deriveInitiatorStatus`\n(`@cfs/core/utils/custody-status`). Both are TODAY's meaning (ruling 237):\n`deriveOrderStatus` keeps the stored status whenever no booking is one the\norder asks for, while `derivePurchaseStatus` completes a purchase that books\nnothing (ruling 61) and counts its kept bookings like any other.\n\nRuling 228 unifies both at the W2 cutover: ruling 61's auto-complete becomes\nthe shared rule (`books_nothing` → `complete` on both sides), and kept\nbookings never complete an initiator on their own (`kept_alone` → `stands`\non both sides). W2 edits these two cells to `same`, and the shrink baseline\nin `tests/sided.test.ts` loses them."
+        },
+        {
+          "kind": "variable",
           "name": "INITIATOR_STATUSES",
           "declaration": "const INITIATOR_STATUSES: readonly [\"draft\", \"quoted\", \"committed\", \"active\", \"complete\", \"canceled\"];",
           "doc": "An initiator's status on either side (C6's `deriveInitiatorStatus`)."
@@ -3035,6 +3041,18 @@
           "name": "InclusionTypeType",
           "declaration": "type InclusionTypeType = indexedAccess;",
           "doc": "Allowed values for component inclusion type."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "InitiatorDerivationCase",
+          "declaration": "type InitiatorDerivationCase = \"books_nothing\" | \"kept_alone\";",
+          "doc": "The two booking sets on which the sides derive an initiator status\ndifferently today:\n\n- `books_nothing` — the initiator has no booking at all;\n- `kept_alone` — every booking it has is KEPT (`quantity_ordered: 0`)."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "InitiatorDerivationRule",
+          "declaration": "type InitiatorDerivationRule = \"stands\" | \"complete\" | \"counts\";",
+          "doc": "What a derived (non-standing) initiator status reads on a case:\n\n- `stands` — the stored status stands: there is no work to read a phase off;\n- `complete` — the initiator is complete;\n- `counts` — the bookings are read like any others."
         },
         {
           "kind": "typeAlias",
@@ -19786,6 +19804,62 @@
       ]
     },
     {
+      "entrypoint": "@cfs/core/utils/custody-status",
+      "moduleDoc": "**One status derivation for both ladders and both sides** (custody\nunification rulings 223 and 228, billing ruling 270; W1 step C6,\n`api-cloudrun/.claude/plans/custody-unification.md`).\n\n- {@link deriveLadderStatus} — a booking's status on either ladder, read off\n  its stages: `quoted`, `committed`, `part_staged`, `staged`, `active`,\n  `complete`.\n- {@link deriveInitiatorStatus} — an order's or a purchase's status, read off\n  its bookings where the stored status does not stand: `draft`, `quoted`,\n  `committed`, `active`, `complete`, `canceled`. It is billing ruling 270's\n  pure post-sync step.\n- {@link purchaseLineCoversAt} — `purchaseLineCovers` read off the initiator\n  traits instead of a `canceled` literal (ruling 292).\n\nEvery answer comes from `CUSTODY_LADDERS` (`schemas/custody-ladders.ts`):\nclosure and history from its stage predicates, which statuses stand from\neach status's `plan_stage`, and the two places the sides read a booking set\ndifferently from its {@link INITIATOR_DERIVATION} cells. Nothing here\ncompares a side or a ladder.\n\n⚠️ **Built, not switched.** The stored statuses, the booking breakdown keys\nand every caller stay on `deriveCustodyStatus`, `deriveInboundBookingStatus`,\n`deriveOrderStatus`, `derivePurchaseStatus` and `purchaseLineCovers` until\nthe W2 cutover, which rewrites the vocabulary. `tests/custody-status.test.ts`\npins these equal to them through a literal new→old status map on every\nreachable cell. The map runs new→old because the new vocabulary is FINER on\nthree cells: an inbound booking gains `staged` and `part_staged` (today both\nread `active`), and a purchase gains `committed` (today `active`).",
+      "symbols": [
+        {
+          "kind": "interface",
+          "name": "InitiatorBooking",
+          "declaration": "interface InitiatorBooking {\n  kept: boolean;\n}",
+          "doc": "A booking as {@link deriveInitiatorStatus} reads it: plus whether it is KEPT."
+        },
+        {
+          "kind": "interface",
+          "name": "LadderBooking",
+          "declaration": "interface LadderBooking {\n  type: LadderLineType<L>;\n  stages: StageCounts;\n}",
+          "doc": "A booking as the status derivations read it: its line type and its units per stage."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "StageCounts",
+          "declaration": "type StageCounts = Readonly<Partial<Record<CustodyStage, number>>>;",
+          "doc": "A booking's units per stage, in the stage vocabulary. An absent stage holds none."
+        },
+        {
+          "kind": "function",
+          "name": "deriveInitiatorStatus",
+          "signature": "deriveInitiatorStatus(ladder: L, stored: InitiatorStatus, bookings: ReadonlyArray<InitiatorBooking<L>>): InitiatorStatus",
+          "doc": "**An initiator's status, read off its bookings** (ruling 228, billing ruling\n270), on the side that books on `ladder`.\n\n| stored, bookings | status |\n|---|---|\n| a status that stands ({@link initiatorStatusStands}) | the stored status |\n| no booking | per `INITIATOR_DERIVATION.books_nothing` |\n| only kept bookings | per `INITIATOR_DERIVATION.kept_alone` |\n| every booking closed | `complete` |\n| any unit past staging | `active` |\n| otherwise | `committed` |\n\nSo a complete initiator REOPENS when an edit raises a line, and an active one\nwhose units were all undone reads `committed`. The two cells differ by side\ntoday and are declared gaps that the W2 cutover removes.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "deriveLadderStatus",
+          "signature": "deriveLadderStatus(ladder: L, booking: LadderBooking<L>): LadderStatus",
+          "doc": "**A booking's status on either ladder, read off its stages** (ruling 223).\nTOTAL: every stage mix reads one status, first row that holds.\n\n| stages | status |\n|---|---|\n| no unit in a stage that is still work (`stageCloses`) | `complete` |\n| any unit in history past the ladder's `staging` stage | `active` |\n| every unit at `staging` | `staged` |\n| some unit at `staging` | `part_staged` |\n| some unit `committed` | `committed` |\n| otherwise (only `quoted` is left) | `quoted` |\n\n⚠️ **\"Every unit\" is the stage SUM, not a stored `quantity`.** Today's\n`deriveCustodyStatus` compares `prepped` with `booking.quantity`, which is\ndocumented as Σ breakdown but not refined to it; the two agree on every\npinned cell.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "initiatorStatusStands",
+          "signature": "initiatorStatusStands(ladder: BookingLadderType, status: InitiatorStatus): boolean",
+          "doc": "**Does a stored initiator status stand against its bookings?** A status that\nbooks no committed plan — `draft`, `quoted`, `canceled` — is the operator's\nand stands; a status whose bookings hold committed work (`committed`,\n`active`, `complete`) is read off them, because custody moves it.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "purchaseLineCoversAt",
+          "signature": "purchaseLineCoversAt(status: InitiatorStatus, item: Pick<PurchaseItem, \"type\">): boolean",
+          "doc": "**Does this purchase line COUNT for coverage** at purchase status `status`?\n`purchaseLineCovers` read off the initiator traits (ruling 292): a line\ncounts while its purchase creates supply, so a draft, a quoted (RFQ) or a\ncanceled purchase neither commits cost nor bills. A Buy line (`sale`) never\ncounts, as today.\n\nBuilt beside `purchaseLineCovers` (`utils/purchase-documents.ts`), which\ntakes today's stored status; callers switch at the W2 cutover, when\npurchases gain `draft` and `quoted`.",
+          "paramTags": [],
+          "returnsTag": null
+        }
+      ]
+    },
+    {
       "entrypoint": "@cfs/core/utils/cards",
       "moduleDoc": "Pure helpers over event-card lifecycle. Shared by api-cloudrun (writers\ninside the booking-update transaction) and the manager (optimistic\nclient-side projections in `applyBookingActions`) so both sides agree on\nexactly what `card.status` becomes after a booking write.\n\n```ts\nimport { computeCardStatusFromBookings } from \"@cfs/core/utils/cards\";\n```",
       "symbols": [
@@ -27322,7 +27396,7 @@
         {
           "kind": "function",
           "name": "purchaseLineCovers",
-          "signature": "purchaseLineCovers(purchase: Pick<Purchase, \"status\">, item: PurchaseItem): boolean",
+          "signature": "purchaseLineCovers(purchase: Pick<Purchase, \"status\">, item: Pick<PurchaseItem, \"type\">): boolean",
           "doc": "Does this purchase line COUNT for coverage — a subrent, charge or replacement\nline whose purchase was not canceled? A line closed to nothing is removed\n(ruling 47), so every line still present covered what it covered.",
           "paramTags": [],
           "returnsTag": null

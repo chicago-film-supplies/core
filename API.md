@@ -4235,6 +4235,7 @@ interface CustodyLadders {
   inbound: CustodyLadder<InboundLineType, InboundBreakdownKeyType>;
   twins: Readonly<Record<MovementKindCode, MovementTwin>>;
   kept_separate: Readonly<Record<KeptSeparateId, SideDifference>>;
+  initiator_derivation: Sided<InitiatorDerivationCase, InitiatorDerivationRule>;
 }
 ```
 
@@ -6287,6 +6288,25 @@ the history keys, alphabetized, as `BOOKING_UNIT_BUCKETS` is.
 const INBOUND_UNIT_BUCKETS: "damaged" | "lost" | "received" | "sent_back" | "stocked" | "transit_inbound" | "transit_outbound"[];
 ```
 
+### `INITIATOR_DERIVATION`
+
+**Today's side differences in reading an initiator's bookings**, as declared
+gaps rather than a branch in `deriveInitiatorStatus`
+(`@cfs/core/utils/custody-status`). Both are TODAY's meaning (ruling 237):
+`deriveOrderStatus` keeps the stored status whenever no booking is one the
+order asks for, while `derivePurchaseStatus` completes a purchase that books
+nothing (ruling 61) and counts its kept bookings like any other.
+
+Ruling 228 unifies both at the W2 cutover: ruling 61's auto-complete becomes
+the shared rule (`books_nothing` → `complete` on both sides), and kept
+bookings never complete an initiator on their own (`kept_alone` → `stands`
+on both sides). W2 edits these two cells to `same`, and the shrink baseline
+in `tests/sided.test.ts` loses them.
+
+```ts
+const INITIATOR_DERIVATION: Sided<InitiatorDerivationCase, InitiatorDerivationRule>;
+```
+
 ### `INITIATOR_STATUSES`
 
 An initiator's status on either side (C6's `deriveInitiatorStatus`).
@@ -6719,6 +6739,30 @@ Allowed values for component inclusion type.
 
 ```ts
 type InclusionTypeType = indexedAccess;
+```
+
+### `InitiatorDerivationCase`
+
+The two booking sets on which the sides derive an initiator status
+differently today:
+
+- `books_nothing` — the initiator has no booking at all;
+- `kept_alone` — every booking it has is KEPT (`quantity_ordered: 0`).
+
+```ts
+type InitiatorDerivationCase = "books_nothing" | "kept_alone";
+```
+
+### `InitiatorDerivationRule`
+
+What a derived (non-standing) initiator status reads on a case:
+
+- `stands` — the stored status stands: there is no work to read a phase off;
+- `complete` — the initiator is complete;
+- `counts` — the bookings are read like any others.
+
+```ts
+type InitiatorDerivationRule = "stands" | "complete" | "counts";
 ```
 
 ### `InitiatorStatus`
@@ -42075,6 +42119,122 @@ How many units each loss-mark undo may take back on one ROW of a booking — cor
 Replaces the manager's `undoableFromRecords`, which restated the rule and
 skipped billed units.
 
+## `@cfs/core/utils/custody-status`
+
+**One status derivation for both ladders and both sides** (custody
+unification rulings 223 and 228, billing ruling 270; W1 step C6,
+`api-cloudrun/.claude/plans/custody-unification.md`).
+
+- {@link deriveLadderStatus} — a booking's status on either ladder, read off
+  its stages: `quoted`, `committed`, `part_staged`, `staged`, `active`,
+  `complete`.
+- {@link deriveInitiatorStatus} — an order's or a purchase's status, read off
+  its bookings where the stored status does not stand: `draft`, `quoted`,
+  `committed`, `active`, `complete`, `canceled`. It is billing ruling 270's
+  pure post-sync step.
+- {@link purchaseLineCoversAt} — `purchaseLineCovers` read off the initiator
+  traits instead of a `canceled` literal (ruling 292).
+
+Every answer comes from `CUSTODY_LADDERS` (`schemas/custody-ladders.ts`):
+closure and history from its stage predicates, which statuses stand from
+each status's `plan_stage`, and the two places the sides read a booking set
+differently from its {@link INITIATOR_DERIVATION} cells. Nothing here
+compares a side or a ladder.
+
+⚠️ **Built, not switched.** The stored statuses, the booking breakdown keys
+and every caller stay on `deriveCustodyStatus`, `deriveInboundBookingStatus`,
+`deriveOrderStatus`, `derivePurchaseStatus` and `purchaseLineCovers` until
+the W2 cutover, which rewrites the vocabulary. `tests/custody-status.test.ts`
+pins these equal to them through a literal new→old status map on every
+reachable cell. The map runs new→old because the new vocabulary is FINER on
+three cells: an inbound booking gains `staged` and `part_staged` (today both
+read `active`), and a purchase gains `committed` (today `active`).
+
+### `InitiatorBooking`
+
+A booking as {@link deriveInitiatorStatus} reads it: plus whether it is KEPT.
+
+```ts
+interface InitiatorBooking {
+  kept: boolean;
+}
+```
+
+### `LadderBooking`
+
+A booking as the status derivations read it: its line type and its units per stage.
+
+```ts
+interface LadderBooking {
+  type: LadderLineType<L>;
+  stages: StageCounts;
+}
+```
+
+### `StageCounts`
+
+A booking's units per stage, in the stage vocabulary. An absent stage holds none.
+
+```ts
+type StageCounts = Readonly<Partial<Record<CustodyStage, number>>>;
+```
+
+### `deriveInitiatorStatus(ladder: L, stored: InitiatorStatus, bookings: ReadonlyArray<InitiatorBooking<L>>): InitiatorStatus`
+
+**An initiator's status, read off its bookings** (ruling 228, billing ruling
+270), on the side that books on `ladder`.
+
+| stored, bookings | status |
+|---|---|
+| a status that stands ({@link initiatorStatusStands}) | the stored status |
+| no booking | per `INITIATOR_DERIVATION.books_nothing` |
+| only kept bookings | per `INITIATOR_DERIVATION.kept_alone` |
+| every booking closed | `complete` |
+| any unit past staging | `active` |
+| otherwise | `committed` |
+
+So a complete initiator REOPENS when an edit raises a line, and an active one
+whose units were all undone reads `committed`. The two cells differ by side
+today and are declared gaps that the W2 cutover removes.
+
+### `deriveLadderStatus(ladder: L, booking: LadderBooking<L>): LadderStatus`
+
+**A booking's status on either ladder, read off its stages** (ruling 223).
+TOTAL: every stage mix reads one status, first row that holds.
+
+| stages | status |
+|---|---|
+| no unit in a stage that is still work (`stageCloses`) | `complete` |
+| any unit in history past the ladder's `staging` stage | `active` |
+| every unit at `staging` | `staged` |
+| some unit at `staging` | `part_staged` |
+| some unit `committed` | `committed` |
+| otherwise (only `quoted` is left) | `quoted` |
+
+⚠️ **"Every unit" is the stage SUM, not a stored `quantity`.** Today's
+`deriveCustodyStatus` compares `prepped` with `booking.quantity`, which is
+documented as Σ breakdown but not refined to it; the two agree on every
+pinned cell.
+
+### `initiatorStatusStands(ladder: BookingLadderType, status: InitiatorStatus): boolean`
+
+**Does a stored initiator status stand against its bookings?** A status that
+books no committed plan — `draft`, `quoted`, `canceled` — is the operator's
+and stands; a status whose bookings hold committed work (`committed`,
+`active`, `complete`) is read off them, because custody moves it.
+
+### `purchaseLineCoversAt(status: InitiatorStatus, item: Pick<PurchaseItem, "type">): boolean`
+
+**Does this purchase line COUNT for coverage** at purchase status `status`?
+`purchaseLineCovers` read off the initiator traits (ruling 292): a line
+counts while its purchase creates supply, so a draft, a quoted (RFQ) or a
+canceled purchase neither commits cost nor bills. A Buy line (`sale`) never
+counts, as today.
+
+Built beside `purchaseLineCovers` (`utils/purchase-documents.ts`), which
+takes today's stored status; callers switch at the W2 cutover, when
+purchases gain `draft` and `quoted`.
+
 ## `@cfs/core/utils/cards`
 
 Pure helpers over event-card lifecycle. Shared by api-cloudrun (writers
@@ -56290,7 +56450,7 @@ order line by type, though the fold reads only what both carry, so the one
 cast lives here rather than at every payable caller. Pass the purchase with
 its open hires CLIPPED at the document date when the account must meter them.
 
-### `purchaseLineCovers(purchase: Pick<Purchase, "status">, item: PurchaseItem): boolean`
+### `purchaseLineCovers(purchase: Pick<Purchase, "status">, item: Pick<PurchaseItem, "type">): boolean`
 
 Does this purchase line COUNT for coverage — a subrent, charge or replacement
 line whose purchase was not canceled? A line closed to nothing is removed

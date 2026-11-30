@@ -35,6 +35,7 @@ import {
 import { fullBookingBreakdown, hasCustodyHistory, isBookingClosed, liveCustody } from "../src/utils/bookings.ts";
 import { COMPONENT_TYPES } from "../src/schemas/common.ts";
 import type { CustodyBaseline } from "./helpers/custody-baseline.ts";
+import { NOT_PINNED } from "./helpers/custody-unpinned.ts";
 
 const FIXTURE: CustodyBaseline = JSON.parse(
   await Deno.readTextFile(new URL("./fixtures/custody-baseline.json", import.meta.url)),
@@ -82,16 +83,9 @@ const UNREACHABLE: Readonly<Record<string, readonly string[]>> = {
   "inbound:sale": ["transit_inbound", "transit_outbound", "sent_back", "lost"],
 };
 
-/**
- * The cells NOT pinned, a subset of {@link UNREACHABLE}: where the table states
- * the W2 meaning rather than today's. Every other cell, reachable or not, is
- * pinned. A Buy past `held` (ruling 227's return to vendor) and a settled-lost
- * Buy have no answer today worth freezing: today's predicates refuse to place
- * a Buy there at all.
- */
-const NOT_PINNED: Readonly<Record<string, readonly string[]>> = {
-  "inbound:sale": ["transit_outbound", "sent_back", "lost"],
-};
+// The cells NOT pinned (`NOT_PINNED`, `tests/helpers/custody-unpinned.ts`) are a subset
+// of UNREACHABLE: where the table states the W2 meaning rather than today's. Every
+// other cell, reachable or not, is pinned.
 
 const OUTBOUND_PLAN = ["quoted", "reserved"];
 const INBOUND_PLAN = ["quoted", "ordered"];

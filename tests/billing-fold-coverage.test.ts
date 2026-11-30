@@ -95,12 +95,15 @@ export const SIDE_COMPARISON_RE =
 // `utils/document-actions.ts` joined with the one action catalog (F15 item 3): its side
 // differences are rows of `ACTION_SIDES`, `ACTION_GAPS` and `SIDE_ONLY_ACTIONS`.
 // `utils/line-edit.ts` (ruling 191) joined with its own table, `LINE_EDIT_SIDES`.
+// `utils/custody-status.ts` (custody unification C6) was born side-free: its side differences are
+// `INITIATOR_DERIVATION` cells, read by `sidedValue`.
 const SIDE_FREE_FILES = [
   "utils/quantityAccounting.ts",
   "utils/documentDiff.ts",
   "utils/document-actions.ts",
   "utils/xero-sync.ts",
   "utils/line-edit.ts",
+  "utils/custody-status.ts",
 ];
 
 Deno.test("billingFoldCoverage — the fold and the diff never compare the side", async () => {

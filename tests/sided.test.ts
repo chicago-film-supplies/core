@@ -7,6 +7,7 @@
 import { assert, assertEquals } from "@std/assert";
 import {
   DOCUMENT_ACTION_IDS,
+  INITIATOR_DERIVATION,
   KEPT_SEPARATE,
   KEPT_SEPARATE_IDS,
   SETTLEMENT_REASON_CELLS,
@@ -108,6 +109,8 @@ const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
     "lever_write_contract",
     "diff_credit_entries",
   ],
+  // C6: today's two side differences in reading an initiator's bookings, declared; W2 makes both `same`.
+  initiator_derivation: ["books_nothing", "kept_alone"],
 };
 
 /** The live one-sided and gap keys, per table. */
@@ -120,6 +123,7 @@ function liveOneSidedKeys(): Record<string, string[]> {
     action_offers: sidedBaselineKeys(ACTION_OFFER_CELLS).map((k) => k.key),
     settlement_reasons: settlement,
     kept_separate: [...KEPT_SEPARATE_IDS],
+    initiator_derivation: sidedBaselineKeys(INITIATOR_DERIVATION).map((k) => k.key),
   };
 }
 
