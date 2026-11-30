@@ -43,6 +43,7 @@ import type { CustodyRuleId, InboundCustodyRuleId } from "./custody.ts";
 import type { OOSReasonType } from "./common.ts";
 import type { KeptSeparateId } from "./sided.ts";
 import type { MovementTypeType } from "./transaction.ts";
+import type { MovementKindCode } from "./movement-kinds.ts";
 import type { EnforcementRef } from "./propagation/types.ts";
 
 // ── Ids ──────────────────────────────────────────────────────────────
@@ -913,7 +914,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
  * - `{ no_ladder }` — not a booking movement at all (`booking_ladder: null`).
  */
 export type MovementTwin =
-  | { twin: MovementTypeType; why: string }
+  | { twin: MovementKindCode; why: string }
   | { one_ladder: KeptSeparateId }
   | { no_ladder: string };
 
@@ -925,13 +926,14 @@ const NO_RECORD_EVENT: MovementTwin = NO_LADDER(
 );
 
 /**
- * **Every movement type's twin, or the reason it has none.** Keyed over
- * `MOVEMENT_TYPES` today; C5's frozen kind-code table re-keys it (the codes are
- * today's type strings, so no value changes). `tests/custody-transitions.test.ts`
+ * **Every movement kind code's twin, or the reason it has none.** Keyed over
+ * the frozen kind codes (`MOVEMENT_KIND_CODES`, `schemas/movement-kinds.ts`),
+ * which equal today's type strings, so the re-key in C5 moved no value. Each
+ * twin pair shares one W2 type (`MOVEMENT_KINDS[code].w2_type`). `tests/custody-transitions.test.ts`
  * asserts each pair is symmetric and crosses ladders, and each class agrees with
  * the contract's `booking_ladder`.
  */
-export const MOVEMENT_TWINS: Readonly<Record<MovementTypeType, MovementTwin>> = {
+export const MOVEMENT_TWINS: Readonly<Record<MovementKindCode, MovementTwin>> = {
   // ── twins: one physical fact, written under two names ──
   prep: { twin: "put_away_undo", why: "both move units onto a staging location from a storage shelf (W2 `stage`)" },
   put_away_undo: { twin: "prep", why: "both move units onto a staging location from a storage shelf (W2 `stage`)" },

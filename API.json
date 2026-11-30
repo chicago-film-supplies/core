@@ -260,6 +260,12 @@
         },
         {
           "kind": "variable",
+          "name": "BASIS_SOURCES",
+          "declaration": "const BASIS_SOURCES: readonly [\"weighted_average\", \"stated\", \"line_partition\", \"consume_forwards\", \"zero\", \"forbidden\"];",
+          "doc": "Where a movement's `cost.amount_cents` comes from:\n\n- `weighted_average` — the ledger's average share of the units removed (`costOfUnits`);\n- `stated` — the writer states it and the fold adds it;\n- `line_partition` — a part of the purchase line's money over its received units;\n- `consume_forwards` — exactly what this booking's earlier forwards moved, newest first\n  (`consumeNewestFirst`); the fold relieves it exactly (`reversalReliefCents`);\n- `zero` — the zero is the decision (a return with no refund);\n- `forbidden` — the movement carries no cost."
+        },
+        {
+          "kind": "variable",
           "name": "BILLABLE_ORDER_STATUSES",
           "declaration": "const BILLABLE_ORDER_STATUSES: readonly OrderStatusType[];",
           "doc": "A Xero quote is live for these (`billable`): `{quoted, reserved, active, complete}`."
@@ -323,6 +329,12 @@
           "name": "BaseMovementContract",
           "declaration": "type BaseMovementContract = Omit<MovementContract, \"undoes\" | \"booking_ladder\" | \"source_item\">;",
           "doc": "A contract before its `undoes`, `booking_ladder` and `source_item` are filled in."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "BasisSource",
+          "declaration": "type BasisSource = indexedAccess;",
+          "doc": "One {@link BASIS_SOURCES} member."
         },
         {
           "kind": "variable",
@@ -1887,7 +1899,7 @@
         {
           "kind": "interface",
           "name": "CustodyLadders",
-          "declaration": "interface CustodyLadders {\n  outbound: CustodyLadder<OutboundLineType, BookingBreakdownKeyType>;\n  inbound: CustodyLadder<InboundLineType, InboundBreakdownKeyType>;\n  twins: Readonly<Record<MovementTypeType, MovementTwin>>;\n  kept_separate: Readonly<Record<KeptSeparateId, SideDifference>>;\n}",
+          "declaration": "interface CustodyLadders {\n  outbound: CustodyLadder<OutboundLineType, BookingBreakdownKeyType>;\n  inbound: CustodyLadder<InboundLineType, InboundBreakdownKeyType>;\n  twins: Readonly<Record<MovementKindCode, MovementTwin>>;\n  kept_separate: Readonly<Record<KeptSeparateId, SideDifference>>;\n}",
           "doc": "The table's shape: one entry per ladder, plus the cross-ladder sections."
         },
         {
@@ -1940,6 +1952,12 @@
         },
         {
           "kind": "variable",
+          "name": "DECREASE_OFFSETS",
+          "declaration": "const DECREASE_OFFSETS: readonly [\"inventory_shrink\", \"adjustment_clearing\", \"manual_if_capitalised\"];",
+          "doc": "What a self-posting DECREASE is written down against:\n\n- `inventory_shrink` — expensed (COGS: Inventory Shrink);\n- `adjustment_clearing` — netted through the adjustment clearing account (a reclass);\n- `manual_if_capitalised` — the unit is capitalised (the fleet), so a person posts the\n  disposal: CFS has no depreciation model to clear it with."
+        },
+        {
+          "kind": "variable",
           "name": "DESTINATION_LEVELS",
           "declaration": "const DESTINATION_LEVELS: \"property\" | \"unit\"[];",
           "doc": "The two levels of the destination tree — `DESTINATION_LEVELS[path.length - 1]`.\n\n⚠️ **A PROPERTY is one STREET ADDRESS, not a brand.** `.max(2)` is what makes\na \"Cinespace\" umbrella over three lots unrepresentable, and that is the\nowner's rule 1 rather than a budget: a second street address held as a unit\nwould overwrite the address a driver is actually sent to. The three lots are\nthree properties. See `api-cloudrun/.claude/data/destination-tree/properties.yaml`."
@@ -1979,6 +1997,12 @@
           "name": "DatedRateSchema",
           "declaration": "const DatedRateSchema: z.ZodType<DatedRate>;",
           "doc": "Zod schema for {@link DatedRate}."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "DecreaseOffset",
+          "declaration": "type DecreaseOffset = indexedAccess;",
+          "doc": "One {@link DECREASE_OFFSETS} member."
         },
         {
           "kind": "variable",
@@ -3656,9 +3680,27 @@
         },
         {
           "kind": "variable",
+          "name": "MOVEMENT_KINDS",
+          "declaration": "const MOVEMENT_KINDS: Readonly<Record<MovementKindCode, MovementKind>>;",
+          "doc": "**Every kind code's W2 type and money facts.** A total record over\n{@link MOVEMENT_KIND_CODES}; literal data (the `SIDE_CONTRACTS` rule).\nTransition arms reach their facts through their movement\n(`MOVEMENT_KINDS[arm.movement]`) rather than copying them."
+        },
+        {
+          "kind": "variable",
+          "name": "MOVEMENT_KIND_CODES",
+          "declaration": "const MOVEMENT_KIND_CODES: readonly [\"prep\", \"check_out\", \"check_in\", \"mark_damaged\", \"mark_lost\", \"unprep\", \"check_out_undo\", \"check_in_undo\", \"mark_lost_undo\", \"mark_damaged_undo\", \"mark_cleaning\", \"mark_cleaning_undo\", \"mark_maintenance\", \"mark_maintenance_undo\", \"rebook_out\", \"rebook_in\", \"row_move_out\", \"row_move_in\", \"sale\", \"sale_return\", \"sale_undo\", \"sale_return_undo\", \"sale_lost\", \"sale_lost_undo\", \"sale_damaged\", \"sale_damaged_undo\", \"opening_balance\", \"purchase\", \"find\", \"make\", \"adjustment_increase\", \"adjustment_decrease\", \"trade_in\", \"write_off\", \"reclass_out\", \"reclass_in\", \"subrent_in\", \"subrent_out\", \"return_to_supplier\", \"purchase_undo\", \"subrent_in_undo\", \"subrent_out_undo\", \"return_to_supplier_undo\", \"put_away\", \"put_away_undo\", \"subrent_rebook_out\", \"subrent_rebook_in\", \"receive_flag\", \"receipt_row_move_out\", \"receipt_row_move_in\", \"receipt_transfer\", \"transfer\", \"return_to_service\", \"flag\", \"send_away\", \"count_open\", \"count_close\", \"enroll\", \"unenroll\"];",
+          "doc": "**Every movement kind code, append-only.** Order is the order each code was\nfrozen; a new code is appended, and no code is ever removed or renamed,\nbecause a stored movement id carries it. `tests/movement-kinds.test.ts` pins\nthe table as a prefix of itself against a committed literal.\n\nExplicit tuple type: JSR's npm declaration emit truncates an inferred tuple\n(core#43)."
+        },
+        {
+          "kind": "variable",
+          "name": "MOVEMENT_OWNERSHIPS",
+          "declaration": "const MOVEMENT_OWNERSHIPS: readonly [\"owned\", \"rented\", \"none\"];",
+          "doc": "Whose units a movement moves across CFS's custody boundary: `owned` (CFS's\nown stock; ownership and basis move), `rented` (a supplier's; custody and\n`quantity_rented_in` move, ownership does not), `none` (no line crosses the\nboundary). Replaces `SUBRENT_MOVEMENT_TYPES` in the fold at W2."
+        },
+        {
+          "kind": "variable",
           "name": "MOVEMENT_TWINS",
-          "declaration": "const MOVEMENT_TWINS: Readonly<Record<MovementTypeType, MovementTwin>>;",
-          "doc": "**Every movement type's twin, or the reason it has none.** Keyed over\n`MOVEMENT_TYPES` today; C5's frozen kind-code table re-keys it (the codes are\ntoday's type strings, so no value changes). `tests/custody-transitions.test.ts`\nasserts each pair is symmetric and crosses ladders, and each class agrees with\nthe contract's `booking_ladder`."
+          "declaration": "const MOVEMENT_TWINS: Readonly<Record<MovementKindCode, MovementTwin>>;",
+          "doc": "**Every movement kind code's twin, or the reason it has none.** Keyed over\nthe frozen kind codes (`MOVEMENT_KIND_CODES`, `schemas/movement-kinds.ts`),\nwhich equal today's type strings, so the re-key in C5 moved no value. Each\ntwin pair shares one W2 type (`MOVEMENT_KINDS[code].w2_type`). `tests/custody-transitions.test.ts`\nasserts each pair is symmetric and crosses ladders, and each class agrees with\nthe contract's `booking_ladder`."
         },
         {
           "kind": "variable",
@@ -3787,6 +3829,18 @@
           "doc": "`transactions.uid` for a movement-journal event — the deterministic composite\n`{uuid_session}|{type}|{subject}`, where the subject is a product id (ownership\nevents) or a `BookingId` (custody events).\n\n**The separator is `|`, not `:`, and that is load-bearing.** A `BookingId` is\nitself `a:b:c`, so a colon-joined id would carry 2 colons for a product\nsubject and 4 for a booking one — variable arity that no `split(\":\")` can\ndisambiguate.\n\n**The `type` segment is load-bearing too:** one operator action legitimately\nproduces several event types against one subject (\"return 2, mark 1 damaged\"\nis two picker actions on one booking), so session+subject alone would collide.\nIt is matched loosely here (`[a-z][a-z_]*`) rather than against\n`MOVEMENT_TYPES` — `schemas/transaction.ts` imports this module, so the reverse\ndependency would be a cycle, and the `type` **field** is the authority\nanyway. The id only has to be well-formed and stable.\n\nThis is the sanctioned use of a derived id: it is what makes an append-only\nevent idempotent under the manager's retry-on-409, exactly as the derived\n`bookings` id makes a booking upsert idempotent.\n\n⚠️ The subject arm is `firestoreId | bookingIdTopLevel | bookingIdComponent`.\nThe product/booking split is permanent. Segment 3 of the booking arms carries\nno legacy-address form: a movement's id was re-keyed along with the booking it\nnames, because a movement NAMES its subject rather than recording what that\nsubject's id once was. See the \"`BookingId`'s 3rd segment\" section above."
         },
         {
+          "kind": "interface",
+          "name": "MovementKind",
+          "declaration": "interface MovementKind {\n  w2_type: W2MovementType;\n  ownership: MovementOwnership;\n  basis_source: BasisSource;\n  posting_document: PostingDocument;\n  decrease_offset: typeLiteral;\n  credit_note: typeLiteral | null;\n  why?: string;\n}",
+          "doc": "One kind code's entry in {@link MOVEMENT_KINDS}."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "MovementKindCode",
+          "declaration": "type MovementKindCode = indexedAccess;",
+          "doc": "One {@link MOVEMENT_KIND_CODES} member: the type segment of a movement id."
+        },
+        {
           "kind": "variable",
           "name": "MovementLine",
           "declaration": "const MovementLine: z.ZodType<MovementLineType>;",
@@ -3797,6 +3851,18 @@
           "name": "MovementLineType",
           "declaration": "interface MovementLineType {\n  quantity: number;\n  location: typeLiteral;\n  units?: number[];\n}",
           "doc": "One physical movement of `quantity` units between two places.\n\nA `null` side means \"outside CFS custody\" — for most types that is also\noutside ownership, but a subrent line (`subrent_in`, `subrent_out`, `return_to_supplier`) crosses custody alone\n(the units are the supplier's). Both sides non-null is a move that leaves\n`quantity_held` untouched.\n\nNote `lines[]` is NOT directly queryable — Firestore `array-contains` works on\nscalar arrays, not nested object fields. Query paths come from the flat\n`query_by_*` denorms."
+        },
+        {
+          "kind": "interface",
+          "name": "MovementMoneyFacts",
+          "declaration": "interface MovementMoneyFacts {\n  ownership: MovementOwnership;\n  basis_source: BasisSource;\n  posting_document: PostingDocument;\n  decrease_offset: DecreaseOffset | null;\n}",
+          "doc": "The four money facts W2 stores on every movement."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "MovementOwnership",
+          "declaration": "type MovementOwnership = indexedAccess;",
+          "doc": "One {@link MOVEMENT_OWNERSHIPS} member."
         },
         {
           "kind": "variable",
@@ -4586,6 +4652,12 @@
         },
         {
           "kind": "variable",
+          "name": "POSTING_DOCUMENTS",
+          "declaration": "const POSTING_DOCUMENTS: readonly [\"movement_adjustment\", \"parent_payable\", \"parent_receivable\", \"none\"];",
+          "doc": "Which document carries a movement's money to the ledger:\n\n- `movement_adjustment` — the movement's own adjustment document;\n- `parent_payable` — the purchase's bill or supplier credit, never the movement;\n- `parent_receivable` — the order's invoice (COGS) or the credit note a return names;\n- `none` — nothing posts."
+        },
+        {
+          "kind": "variable",
           "name": "PRE_TAX_ITEM_TYPES",
           "declaration": "const PRE_TAX_ITEM_TYPES: \"rental\" | \"replacement\" | \"sale\" | \"service\" | \"surcharge\"[];",
           "doc": "The {@link PreTaxItemType} members as a runtime enum — the vocabulary of\n`Tax.item_types`, i.e. *which line types a tax covers*.\n\n🔑 **`PreTaxItemType`, not {@link DocLineItemTypeType}, and the difference is\nthe whole point.** `transaction_fee` is `pricing: \"from_total\"`, and\n`calculateItemTax` **throws** `Item is not priceable` on it. Typing the field\nat the pre-tax subset makes *\"a tax that covers transaction fees\"*\nunrepresentable rather than merely absent from a list, and keeps\n{@link ITEM_CONTRACTS} the single author of what is priceable. The\n`destination` / `group` dividers fall out for free.\n\n⚠️ **Written out rather than derived, deliberately** — JSR's npm declaration\nemit truncates a spread inside an `as const` array (core#43), so a\n`[...X] as const` here would publish a different, wrong type to the manager\nonly. `_preTaxParity` below is the mechanism that keeps the hand-written list\nhonest, checked in BOTH directions."
@@ -4835,6 +4907,12 @@
           "name": "PostingClass",
           "declaration": "type PostingClass = \"revenue\" | \"asset_or_expensed\" | \"cost\" | \"any\";",
           "doc": "Which accounts a line of one type may post to (its `ledger_account`):\n\n- `revenue` — `COA_REVENUE_CODES` (the receivable side, today read from `coa_revenue`);\n- `asset_or_expensed` — `COA_ASSET_CODES` plus the temporary\n  `COA_EXPENSED_ASSET_CODES` (a payable `sale`);\n- `cost` — `COA_COST_CODES` (a payable `rental`);\n- `any` — any `COACode` (freight, a fee, a supplier's lost-unit charge)."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "PostingDocument",
+          "declaration": "type PostingDocument = indexedAccess;",
+          "doc": "One {@link POSTING_DOCUMENTS} member."
         },
         {
           "kind": "typeAlias",
@@ -6650,6 +6728,12 @@
         },
         {
           "kind": "typeAlias",
+          "name": "StockProductType",
+          "declaration": "type StockProductType = \"sale\" | \"rental\";",
+          "doc": "The stock-holding product types a cost-bearing movement can name."
+        },
+        {
+          "kind": "typeAlias",
           "name": "StockRecalculated",
           "declaration": "type StockRecalculated = EventEnvelope<Stock> & typeLiteral;",
           "doc": "ONE event, because there is one document. This replaced a\n`stock_summary.recalculated` / `public_stock_summary.recalculated` pair when\n`stock-summaries` and its public twin collapsed into `stock/{P}`: pre-reducing\nthe intervals to anonymous `{start, end, quantity, kind}` removed the reason\nfor a sanitized twin, so one document now serves the operator UI and the\npublic storefront under one security rule."
@@ -8131,6 +8215,18 @@
           "doc": "What every operator void route answers: a bill's, a supplier credit's and a\ncustomer credit note's. `queued`: Xero's limit held the void, NOTHING has\nchanged yet (the route answers 202), and a task runs the same Xero-first void\npast the reset. `version` is the document's after the void, or as it stands\nwhen the void was queued or was a replay of one already done."
         },
         {
+          "kind": "typeAlias",
+          "name": "W2MovementType",
+          "declaration": "type W2MovementType = MovementKindCode | indexedAccess;",
+          "doc": "A movement type as it reads after the W2 rewrite."
+        },
+        {
+          "kind": "variable",
+          "name": "W2_NEW_MOVEMENT_TYPES",
+          "declaration": "const W2_NEW_MOVEMENT_TYPES: readonly [\"stage\", \"unstage\", \"rented_in\", \"rented_out\"];",
+          "doc": "The type names W2 introduces by merging (ruling 222). Every other W2 type\nkeeps a name it has today."
+        },
+        {
           "kind": "interface",
           "name": "WebhookEvent",
           "declaration": "interface WebhookEvent {\n  uid: string;\n  event: string;\n  received: FirestoreTimestampType;\n  expiresAt: FirestoreTimestampType;\n  payload: unknown;\n}",
@@ -8424,6 +8520,14 @@
           "name": "checkMixedBookingGrains",
           "signature": "checkMixedBookingGrains(items: ReadonlyArray<unknown>, ctx: z.RefinementCtx): void",
           "doc": "{@link mixedBookingGrains} as a refinement on the order's `items`.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "checkMovementMoneyFacts",
+          "signature": "checkMovementMoneyFacts(type: MovementTypeType, facts: MovementMoneyFacts, sources: readonly DocSourceType[]): string[]",
+          "doc": "**The refine for stored money facts**, in `checkMovementContract`'s style:\nthe problems with `facts` on a movement of `type` naming `sources`, or `[]`.\nThe product type is not on the movement, so `decrease_offset` is checked to\nbe one the kind allows on SOME stock product.\n\nWhat the contract can still derive is pinned against the contract, so it\nsurvives W2's merges, where one type covers several codes:\n\n- `basis_source` is `forbidden` exactly when the contract forbids a cost;\n- a cost-forbidden movement posts nothing;\n- only a self-posting adjustment names a decrease offset.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -9048,6 +9152,14 @@
         },
         {
           "kind": "function",
+          "name": "isMovementKindCode",
+          "signature": "isMovementKindCode(s: string): s is MovementKindCode",
+          "doc": "Whether `s` is a {@link MovementKindCode}.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "isProductShapedUid",
           "signature": "isProductShapedUid(uid: string): boolean",
           "doc": "Whether an `ItemUid`-shaped `path` segment names a PRODUCT (including a\ncustom product) rather than a structural (destination/group) divider — see\nthe \"`BookingId`'s 4th segment\" section above. A bare `z.uuid()` is always a\ndivider; a `FirestoreId` or a `custom-`-prefixed uid is always a product,\nand the two are distinguishable by this one check because a `FirestoreId`\nnever contains a `-`. This is `core/src/utils/booking-id.ts`'s\n`componentAncestry` filter, exported from the grammar it reads rather than\nfrom the booking-specific module that consumes it.",
@@ -9168,6 +9280,14 @@
           "name": "mixedBookingGrains",
           "signature": "mixedBookingGrains(items: ReadonlyArray<unknown>): MixedBookingGrain[]",
           "doc": "Lines that would consolidate into ONE booking while disagreeing on `type`.\n\nA booking is an aggregate per `(order, product, LEG, component ancestry)`\n(`@cfs/core/utils/booking-id`) and its id carries no type, so two lines of one\nproduct under one destination — in two different GROUPS, which path\nuniqueness allows — with the same product ancestry are one booking. If one is\na `rental` and the other a `sale`, `consolidateItems` keeps whichever came\nfirst and the booking's return leg, stock claim and pick sheet follow that\naccident.\n\nThe manager cannot produce it — a catalog line's type is not editable, and a\ncustom line has its own uid — so this closes it for the API and MCP callers.\n0 of 9,370 booking grains mixed in either project (measured 2026-09-28).\n\nThe grain key mirrors `componentAncestry` exactly: the leg is `path[0]` (an\norder's top divider), the ancestry is `path`'s product-shaped segments minus\nthe line's own.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "movementMoneyFacts",
+          "signature": "movementMoneyFacts(code: MovementKindCode, productType: StockProductType, sources: readonly DocSourceType[]): MovementMoneyFacts",
+          "doc": "**The money facts a writer stamps on a movement** (W2): its kind's entry,\nresolved by the movement's own `sources[]` (a credit note) and its product's\ntype (the decrease offset).",
           "paramTags": [],
           "returnsTag": null
         },
@@ -24827,7 +24947,7 @@
         {
           "kind": "interface",
           "name": "ParsedMovementId",
-          "declaration": "interface ParsedMovementId {\n  uuidSession: string;\n  type: MovementTypeType;\n  subject: string;\n}",
+          "declaration": "interface ParsedMovementId {\n  uuidSession: string;\n  type: MovementKindCode;\n  subject: string;\n}",
           "doc": "A movement id read back into its three segments. @see {@link parseMovementId}"
         },
         {
@@ -25014,7 +25134,7 @@
           "kind": "function",
           "name": "parseMovementId",
           "signature": "parseMovementId(id: string): ParsedMovementId | null",
-          "doc": "**Read a {@link movementId} back**, or `null` for any id not of that shape:\nexactly three non-empty `|`-separated segments whose middle one is a\n{@link MOVEMENT_TYPES} member. A Firestore auto-id (a legacy record minted\nbefore records were keyed on their mark) has no `|` and reads `null`.\n\nReads the TYPE for a caller that has only an id, an out-of-service record's\ncause above all (ruling 99: a record whose id names `receive_flag` was\nreceived damaged). A caller holding the movement itself asks the movement.",
+          "doc": "**Read a {@link movementId} back**, or `null` for any id not of that shape:\nexactly three non-empty `|`-separated segments whose middle one is a\n{@link MOVEMENT_KIND_CODES} member — the frozen code table, never\n`MOVEMENT_TYPES`, so a code W2 merges away still parses (ruling 222).\nA Firestore auto-id (a legacy record minted\nbefore records were keyed on their mark) has no `|` and reads `null`.\n\nReads the TYPE for a caller that has only an id, an out-of-service record's\ncause above all (ruling 99: a record whose id names `receive_flag` was\nreceived damaged). A caller holding the movement itself asks the movement.",
           "paramTags": [
             {
               "name": "id",

@@ -616,6 +616,22 @@ interface AuthoredProductComponent {
 }
 ```
 
+### `BASIS_SOURCES`
+
+Where a movement's `cost.amount_cents` comes from:
+
+- `weighted_average` — the ledger's average share of the units removed (`costOfUnits`);
+- `stated` — the writer states it and the fold adds it;
+- `line_partition` — a part of the purchase line's money over its received units;
+- `consume_forwards` — exactly what this booking's earlier forwards moved, newest first
+  (`consumeNewestFirst`); the fold relieves it exactly (`reversalReliefCents`);
+- `zero` — the zero is the decision (a return with no refund);
+- `forbidden` — the movement carries no cost.
+
+```ts
+const BASIS_SOURCES: readonly ["weighted_average", "stated", "line_partition", "consume_forwards", "zero", "forbidden"];
+```
+
 ### `BILLABLE_ORDER_STATUSES`
 
 A Xero quote is live for these (`billable`): `{quoted, reserved, active, complete}`.
@@ -766,6 +782,14 @@ A contract before its `undoes`, `booking_ladder` and `source_item` are filled in
 
 ```ts
 type BaseMovementContract = Omit<MovementContract, "undoes" | "booking_ladder" | "source_item">;
+```
+
+### `BasisSource`
+
+One {@link BASIS_SOURCES} member.
+
+```ts
+type BasisSource = indexedAccess;
 ```
 
 ### `BilledOutOfServiceList`
@@ -4209,7 +4233,7 @@ The table's shape: one entry per ladder, plus the cross-ladder sections.
 interface CustodyLadders {
   outbound: CustodyLadder<OutboundLineType, BookingBreakdownKeyType>;
   inbound: CustodyLadder<InboundLineType, InboundBreakdownKeyType>;
-  twins: Readonly<Record<MovementTypeType, MovementTwin>>;
+  twins: Readonly<Record<MovementKindCode, MovementTwin>>;
   kept_separate: Readonly<Record<KeptSeparateId, SideDifference>>;
 }
 ```
@@ -4305,6 +4329,19 @@ One transition id.
 type CustodyTransitionId = indexedAccess;
 ```
 
+### `DECREASE_OFFSETS`
+
+What a self-posting DECREASE is written down against:
+
+- `inventory_shrink` — expensed (COGS: Inventory Shrink);
+- `adjustment_clearing` — netted through the adjustment clearing account (a reclass);
+- `manual_if_capitalised` — the unit is capitalised (the fleet), so a person posts the
+  disposal: CFS has no depreciation model to clear it with.
+
+```ts
+const DECREASE_OFFSETS: readonly ["inventory_shrink", "adjustment_clearing", "manual_if_capitalised"];
+```
+
 ### `DESTINATION_LEVELS`
 
 The two levels of the destination tree — `DESTINATION_LEVELS[path.length - 1]`.
@@ -4381,6 +4418,14 @@ Zod schema for {@link DatedRate}.
 
 ```ts
 const DatedRateSchema: z.ZodType<DatedRate>;
+```
+
+### `DecreaseOffset`
+
+One {@link DECREASE_OFFSETS} member.
+
+```ts
+type DecreaseOffset = indexedAccess;
 ```
 
 ### `DeleteTagInput`
@@ -8053,16 +8098,53 @@ reasoning `checkMovementContract` applies to a `reverses` reversal.
 const MOVEMENT_CONTRACTS: Readonly<Record<MovementTypeType, MovementContract>>;
 ```
 
+### `MOVEMENT_KINDS`
+
+**Every kind code's W2 type and money facts.** A total record over
+{@link MOVEMENT_KIND_CODES}; literal data (the `SIDE_CONTRACTS` rule).
+Transition arms reach their facts through their movement
+(`MOVEMENT_KINDS[arm.movement]`) rather than copying them.
+
+```ts
+const MOVEMENT_KINDS: Readonly<Record<MovementKindCode, MovementKind>>;
+```
+
+### `MOVEMENT_KIND_CODES`
+
+**Every movement kind code, append-only.** Order is the order each code was
+frozen; a new code is appended, and no code is ever removed or renamed,
+because a stored movement id carries it. `tests/movement-kinds.test.ts` pins
+the table as a prefix of itself against a committed literal.
+
+Explicit tuple type: JSR's npm declaration emit truncates an inferred tuple
+(core#43).
+
+```ts
+const MOVEMENT_KIND_CODES: readonly ["prep", "check_out", "check_in", "mark_damaged", "mark_lost", "unprep", "check_out_undo", "check_in_undo", "mark_lost_undo", "mark_damaged_undo", "mark_cleaning", "mark_cleaning_undo", "mark_maintenance", "mark_maintenance_undo", "rebook_out", "rebook_in", "row_move_out", "row_move_in", "sale", "sale_return", "sale_undo", "sale_return_undo", "sale_lost", "sale_lost_undo", "sale_damaged", "sale_damaged_undo", "opening_balance", "purchase", "find", "make", "adjustment_increase", "adjustment_decrease", "trade_in", "write_off", "reclass_out", "reclass_in", "subrent_in", "subrent_out", "return_to_supplier", "purchase_undo", "subrent_in_undo", "subrent_out_undo", "return_to_supplier_undo", "put_away", "put_away_undo", "subrent_rebook_out", "subrent_rebook_in", "receive_flag", "receipt_row_move_out", "receipt_row_move_in", "receipt_transfer", "transfer", "return_to_service", "flag", "send_away", "count_open", "count_close", "enroll", "unenroll"];
+```
+
+### `MOVEMENT_OWNERSHIPS`
+
+Whose units a movement moves across CFS's custody boundary: `owned` (CFS's
+own stock; ownership and basis move), `rented` (a supplier's; custody and
+`quantity_rented_in` move, ownership does not), `none` (no line crosses the
+boundary). Replaces `SUBRENT_MOVEMENT_TYPES` in the fold at W2.
+
+```ts
+const MOVEMENT_OWNERSHIPS: readonly ["owned", "rented", "none"];
+```
+
 ### `MOVEMENT_TWINS`
 
-**Every movement type's twin, or the reason it has none.** Keyed over
-`MOVEMENT_TYPES` today; C5's frozen kind-code table re-keys it (the codes are
-today's type strings, so no value changes). `tests/custody-transitions.test.ts`
+**Every movement kind code's twin, or the reason it has none.** Keyed over
+the frozen kind codes (`MOVEMENT_KIND_CODES`, `schemas/movement-kinds.ts`),
+which equal today's type strings, so the re-key in C5 moved no value. Each
+twin pair shares one W2 type (`MOVEMENT_KINDS[code].w2_type`). `tests/custody-transitions.test.ts`
 asserts each pair is symmetric and crosses ladders, and each class agrees with
 the contract's `booking_ladder`.
 
 ```ts
-const MOVEMENT_TWINS: Readonly<Record<MovementTypeType, MovementTwin>>;
+const MOVEMENT_TWINS: Readonly<Record<MovementKindCode, MovementTwin>>;
 ```
 
 ### `MOVEMENT_TYPES`
@@ -8456,6 +8538,30 @@ subject's id once was. See the "`BookingId`'s 3rd segment" section above.
 const MovementId: z.ZodType<string>;
 ```
 
+### `MovementKind`
+
+One kind code's entry in {@link MOVEMENT_KINDS}.
+
+```ts
+interface MovementKind {
+  w2_type: W2MovementType;
+  ownership: MovementOwnership;
+  basis_source: BasisSource;
+  posting_document: PostingDocument;
+  decrease_offset: typeLiteral;
+  credit_note: typeLiteral | null;
+  why?: string;
+}
+```
+
+### `MovementKindCode`
+
+One {@link MOVEMENT_KIND_CODES} member: the type segment of a movement id.
+
+```ts
+type MovementKindCode = indexedAccess;
+```
+
 ### `MovementLine`
 
 Zod schema for one movement line.
@@ -8483,6 +8589,27 @@ interface MovementLineType {
   location: typeLiteral;
   units?: number[];
 }
+```
+
+### `MovementMoneyFacts`
+
+The four money facts W2 stores on every movement.
+
+```ts
+interface MovementMoneyFacts {
+  ownership: MovementOwnership;
+  basis_source: BasisSource;
+  posting_document: PostingDocument;
+  decrease_offset: DecreaseOffset | null;
+}
+```
+
+### `MovementOwnership`
+
+One {@link MOVEMENT_OWNERSHIPS} member.
+
+```ts
+type MovementOwnership = indexedAccess;
 ```
 
 ### `MovementSchema`
@@ -10314,6 +10441,19 @@ The PLAN stages: promised, nothing moved. Every other stage is history.
 const PLAN_STAGES: readonly ["quoted", "committed"];
 ```
 
+### `POSTING_DOCUMENTS`
+
+Which document carries a movement's money to the ledger:
+
+- `movement_adjustment` — the movement's own adjustment document;
+- `parent_payable` — the purchase's bill or supplier credit, never the movement;
+- `parent_receivable` — the order's invoice (COGS) or the credit note a return names;
+- `none` — nothing posts.
+
+```ts
+const POSTING_DOCUMENTS: readonly ["movement_adjustment", "parent_payable", "parent_receivable", "none"];
+```
+
 ### `PRE_TAX_ITEM_TYPES`
 
 The {@link PreTaxItemType} members as a runtime enum — the vocabulary of
@@ -10893,6 +11033,14 @@ Which accounts a line of one type may post to (its `ledger_account`):
 
 ```ts
 type PostingClass = "revenue" | "asset_or_expensed" | "cost" | "any";
+```
+
+### `PostingDocument`
+
+One {@link POSTING_DOCUMENTS} member.
+
+```ts
+type PostingDocument = indexedAccess;
 ```
 
 ### `PostingRole`
@@ -14722,6 +14870,14 @@ Allowed values for inventory stock tracking method.
 type StockMethodType = indexedAccess;
 ```
 
+### `StockProductType`
+
+The stock-holding product types a cost-bearing movement can name.
+
+```ts
+type StockProductType = "sale" | "rental";
+```
+
 ### `StockRecalculated`
 
 ONE event, because there is one document. This replaced a
@@ -18024,6 +18180,23 @@ interface VoidResponseType {
 }
 ```
 
+### `W2MovementType`
+
+A movement type as it reads after the W2 rewrite.
+
+```ts
+type W2MovementType = MovementKindCode | indexedAccess;
+```
+
+### `W2_NEW_MOVEMENT_TYPES`
+
+The type names W2 introduces by merging (ruling 222). Every other W2 type
+keeps a name it has today.
+
+```ts
+const W2_NEW_MOVEMENT_TYPES: readonly ["stage", "unstage", "rented_in", "rented_out"];
+```
+
 ### `WebhookEvent`
 
 An inbound webhook event stored for processing.
@@ -18606,6 +18779,20 @@ alias is retired (ruling 204 R3), so there is no second spelling to agree.
 ### `checkMixedBookingGrains(items: ReadonlyArray<unknown>, ctx: z.RefinementCtx): void`
 
 {@link mixedBookingGrains} as a refinement on the order's `items`.
+
+### `checkMovementMoneyFacts(type: MovementTypeType, facts: MovementMoneyFacts, sources: readonly DocSourceType[]): string[]`
+
+**The refine for stored money facts**, in `checkMovementContract`'s style:
+the problems with `facts` on a movement of `type` naming `sources`, or `[]`.
+The product type is not on the movement, so `decrease_offset` is checked to
+be one the kind allows on SOME stock product.
+
+What the contract can still derive is pinned against the contract, so it
+survives W2's merges, where one type covers several codes:
+
+- `basis_source` is `forbidden` exactly when the contract forbids a cost;
+- a cost-forbidden movement posts nothing;
+- only a self-posting adjustment names a decrease offset.
 
 ### `checkZeroPricedComponents(items: readonly ZeroPricedItemLike[], ctx: z.RefinementCtx): void`
 
@@ -19495,6 +19682,10 @@ breakdown the undos leave.
 Read off the table rather than listed, so the P2b rows joined without an edit
 here; the name predates them.
 
+### `isMovementKindCode(s: string): s is MovementKindCode`
+
+Whether `s` is a {@link MovementKindCode}.
+
 ### `isProductShapedUid(uid: string): boolean`
 
 Whether an `ItemUid`-shaped `path` segment names a PRODUCT (including a
@@ -19647,6 +19838,12 @@ custom line has its own uid — so this closes it for the API and MCP callers.
 The grain key mirrors `componentAncestry` exactly: the leg is `path[0]` (an
 order's top divider), the ancestry is `path`'s product-shaped segments minus
 the line's own.
+
+### `movementMoneyFacts(code: MovementKindCode, productType: StockProductType, sources: readonly DocSourceType[]): MovementMoneyFacts`
+
+**The money facts a writer stamps on a movement** (W2): its kind's entry,
+resolved by the movement's own `sources[]` (a credit note) and its product's
+type (the decrease offset).
 
 ### `oosBucketQuantity(b: Partial<OOSBreakdown>, key: OOSBreakdownKeyType): number`
 
@@ -51416,7 +51613,7 @@ A movement id read back into its three segments. @see {@link parseMovementId}
 ```ts
 interface ParsedMovementId {
   uuidSession: string;
-  type: MovementTypeType;
+  type: MovementKindCode;
   subject: string;
 }
 ```
@@ -51779,7 +51976,9 @@ than silently lopsided.
 
 **Read a {@link movementId} back**, or `null` for any id not of that shape:
 exactly three non-empty `|`-separated segments whose middle one is a
-{@link MOVEMENT_TYPES} member. A Firestore auto-id (a legacy record minted
+{@link MOVEMENT_KIND_CODES} member — the frozen code table, never
+`MOVEMENT_TYPES`, so a code W2 merges away still parses (ruling 222).
+A Firestore auto-id (a legacy record minted
 before records were keyed on their mark) has no `|` and reads `null`.
 
 Reads the TYPE for a caller that has only an id, an out-of-service record's

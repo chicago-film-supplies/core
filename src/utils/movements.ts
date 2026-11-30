@@ -23,6 +23,7 @@ import type {
   Movement,
   MovementLineType,
   COAAssetType,
+  MovementKindCode,
   MovementServiceType,
   MovementTypeType,
   ProductTypeType,
@@ -32,9 +33,9 @@ import type {
 import {
   getTransactionMultiplier,
   hasCosts,
+  isMovementKindCode,
   isSubrentMovementType,
   MOVEMENT_CONTRACTS,
-  MOVEMENT_TYPES,
 } from "../schemas/mod.ts";
 import { perUnitCostAt4dp, roundDivHalfUp } from "./money.ts";
 import { storeQueryBy } from "./allocation.ts";
@@ -164,14 +165,17 @@ export function movementId(uuidSession: string, type: MovementTypeType, subject:
 /** A movement id read back into its three segments. @see {@link parseMovementId} */
 export interface ParsedMovementId {
   uuidSession: string;
-  type: MovementTypeType;
+  /** The kind code — today's type string, frozen; after W2 a merged code is no longer a type. */
+  type: MovementKindCode;
   subject: string;
 }
 
 /**
  * **Read a {@link movementId} back**, or `null` for any id not of that shape:
  * exactly three non-empty `|`-separated segments whose middle one is a
- * {@link MOVEMENT_TYPES} member. A Firestore auto-id (a legacy record minted
+ * {@link MOVEMENT_KIND_CODES} member — the frozen code table, never
+ * `MOVEMENT_TYPES`, so a code W2 merges away still parses (ruling 222).
+ * A Firestore auto-id (a legacy record minted
  * before records were keyed on their mark) has no `|` and reads `null`.
  *
  * Reads the TYPE for a caller that has only an id, an out-of-service record's
@@ -185,8 +189,8 @@ export function parseMovementId(id: string): ParsedMovementId | null {
   const parts = id.split("|");
   if (parts.length !== 3 || parts.some((p) => p.length === 0)) return null;
   const [uuidSession, type, subject] = parts;
-  if (!(MOVEMENT_TYPES as readonly string[]).includes(type)) return null;
-  return { uuidSession, type: type as MovementTypeType, subject };
+  if (!isMovementKindCode(type)) return null;
+  return { uuidSession, type, subject };
 }
 
 // ── Standalone reversal (core#130 row 8) ────────────────────────────

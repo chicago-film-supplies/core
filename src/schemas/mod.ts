@@ -107,6 +107,28 @@ export {
 } from "./custody-transitions.ts";
 
 export {
+  BASIS_SOURCES,
+  type BasisSource,
+  checkMovementMoneyFacts,
+  DECREASE_OFFSETS,
+  type DecreaseOffset,
+  isMovementKindCode,
+  MOVEMENT_KIND_CODES,
+  MOVEMENT_KINDS,
+  MOVEMENT_OWNERSHIPS,
+  type MovementKind,
+  type MovementKindCode,
+  type MovementMoneyFacts,
+  movementMoneyFacts,
+  type MovementOwnership,
+  POSTING_DOCUMENTS,
+  type PostingDocument,
+  type StockProductType,
+  W2_NEW_MOVEMENT_TYPES,
+  type W2MovementType,
+} from "./movement-kinds.ts";
+
+export {
   type ChosenSideDifference,
   isSideDifference,
   KEPT_SEPARATE,

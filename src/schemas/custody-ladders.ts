@@ -48,7 +48,8 @@ import type { ComponentTypeType, OOSReasonType } from "./common.ts";
 import type { Side } from "./side.ts";
 import { KEPT_SEPARATE, type KeptSeparateId, type SideDifference } from "./sided.ts";
 import { MOVEMENT_TWINS, type MovementTwin } from "./custody-transitions.ts";
-import type { BookingLadderType, MovementTypeType, PlaceKindType } from "./transaction.ts";
+import type { BookingLadderType, PlaceKindType } from "./transaction.ts";
+import type { MovementKindCode } from "./movement-kinds.ts";
 
 // ── The stage vocabulary (ruling 220) ────────────────────────────────
 
@@ -256,7 +257,7 @@ export interface CustodyLadders {
    * Every movement type's counterpart on the other ladder, or why it has none
    * (`MOVEMENT_TWINS`, `schemas/custody-transitions.ts`; ruling 221).
    */
-  twins: Readonly<Record<MovementTypeType, MovementTwin>>;
+  twins: Readonly<Record<MovementKindCode, MovementTwin>>;
   /** Every decision not to unify the sides, with its reason (`KEPT_SEPARATE`, `schemas/sided.ts`). */
   kept_separate: Readonly<Record<KeptSeparateId, SideDifference>>;
 }
