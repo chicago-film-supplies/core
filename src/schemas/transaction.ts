@@ -2476,23 +2476,23 @@ function checkMovementService(
   }
 
   m.lines.forEach((line, i) => {
-    for (const side of ["from", "to"] as const) {
-      const kind = placeKind(line.location[side]);
-      const reason = service[side];
+    for (const end of ["from", "to"] as const) {
+      const kind = placeKind(line.location[end]);
+      const reason = service[end];
       if (kind === "out-of-service" && reason === null) {
         ctx.addIssue({
           code: "custom",
-          path: ["service", side],
-          message: `line ${i} is ${side === "from" ? "leaving" : "landing at"} an out-of-service record, ` +
-            `so service.${side} must name the reason its units are counted under`,
+          path: ["service", end],
+          message: `line ${i} is ${end === "from" ? "leaving" : "landing at"} an out-of-service record, ` +
+            `so service.${end} must name the reason its units are counted under`,
         });
       }
       if ((kind === "bookings" || kind === "outside") && reason !== null) {
         ctx.addIssue({
           code: "custom",
-          path: ["service", side],
-          message: `line ${i}'s ${side} is ${kind === "bookings" ? "a booking" : "outside ownership"}, ` +
-            `which is never out of service; service.${side} must be null`,
+          path: ["service", end],
+          message: `line ${i}'s ${end} is ${kind === "bookings" ? "a booking" : "outside ownership"}, ` +
+            `which is never out of service; service.${end} must be null`,
         });
       }
     }

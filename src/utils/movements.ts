@@ -859,12 +859,12 @@ export function applyMovementToLedger(
 
   // ── Placement ──
   for (const line of movement.lines) {
-    for (const side of ["from", "to"] as const) {
-      const source = line.location[side];
+    for (const end of ["from", "to"] as const) {
+      const source = line.location[end];
       if (source === null || source.collection !== "locations") continue;
       const placement = placements.get(source.uid);
       if (!placement) continue;
-      const sign = side === "to" ? 1 : -1;
+      const sign = end === "to" ? 1 : -1;
       const store = upsertStore(next, placement.uid_store);
       const location = upsertLocation(store, source.uid);
       // Refreshed on every touch, not only on create, so a renamed store or a
@@ -881,7 +881,7 @@ export function applyMovementToLedger(
       // The shelf's own out-of-service count moves with a flag on this
       // endpoint — see `endpointServiceReason`. Written only when touched, so
       // `undefined` keeps meaning "never written" (`StoreBreakdownLocationSchema`).
-      if (endpointServiceReason(movement, side, "locations", null) !== null) {
+      if (endpointServiceReason(movement, end, "locations", null) !== null) {
         location.quantity_out_of_service = (location.quantity_out_of_service ?? 0) +
           line.quantity * sign;
       }
@@ -1051,13 +1051,13 @@ export function deriveServiceQuantities(
   let unattributed = 0;
 
   for (const line of movement.lines) {
-    for (const side of ["from", "to"] as const) {
-      const source = line.location[side];
+    for (const end of ["from", "to"] as const) {
+      const source = line.location[end];
       if (source === null) continue;
       const kind = source.collection;
       if (kind !== "locations" && kind !== "out-of-service") continue;
-      const delta = (side === "to" ? 1 : -1) * line.quantity;
-      const endpointReason = endpointServiceReason(movement, side, kind, reason);
+      const delta = (end === "to" ? 1 : -1) * line.quantity;
+      const endpointReason = endpointServiceReason(movement, end, kind, reason);
       if (endpointReason !== null) {
         breakdown = applyOutOfServiceReason(breakdown, endpointReason, delta);
       } else if (kind === "out-of-service") {

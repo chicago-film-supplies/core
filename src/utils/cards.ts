@@ -80,10 +80,10 @@ export interface ParsedEventCardUid {
 export function parseEventCardUid(cardUid: string): ParsedEventCardUid | null {
   const parts = cardUid.split(":");
   if (parts.length !== 3) return null;
-  const [fulfillmentUid, pairUid, side] = parts;
+  const [fulfillmentUid, pairUid, edge] = parts;
   if (!fulfillmentUid || !PAIR_UID.test(pairUid)) return null;
-  if (side !== "start" && side !== "end") return null;
-  return { fulfillmentUid, pairUid, side };
+  if (edge !== "start" && edge !== "end") return null;
+  return { fulfillmentUid, pairUid, side: edge };
 }
 
 /** Subset of `Booking` the formula reads. Keeps the helper dependency-light. */
@@ -140,20 +140,20 @@ export type CardSiblingBooking = Pick<Booking, "type" | "quantity" | "breakdown"
  * If the end-side roll-up has no rental siblings (e.g. a sale/service-only
  * destination), the card resolves to `complete` — there is nothing to collect.
  *
- * @param side       Which card side this is — drives which key set we sum and
+ * @param edge       Which card edge this is — drives which key set we sum and
  *                   which sibling set the caller is expected to have prepared.
  * @param siblings   Bookings filtered to the relevant destination side.
  * @param current    The card's current status — preserved if `blocked` or
  *                   `canceled` so manual overrides aren't clobbered.
  */
 export function computeCardStatusFromBookings(
-  side: CardSide,
+  edge: CardSide,
   siblings: CardSiblingBooking[],
   current: CardStatus,
 ): CardStatus {
   if (current === "blocked" || current === "canceled" || current === "draft") return current;
 
-  if (side === "start") {
+  if (edge === "start") {
     let preDelivery = 0;
     let out = 0;
     for (const b of siblings) {
@@ -165,7 +165,7 @@ export function computeCardStatusFromBookings(
     return "planned";
   }
 
-  // side === "end" — rentals only; sale/service/surcharge have no return event.
+  // edge === "end" — rentals only; sale/service/surcharge have no return event.
   const rentals = siblings.filter((b) => ownsKey(b.type, "out"));
   if (rentals.length === 0) return "complete";
 
@@ -213,12 +213,12 @@ export function computeCardStatusFromBookings(
  * never reports `prep`/`checkout` — unlike the manager's destination-wide
  * `getStageForBookings`, which collapses both sides into one stage.
  *
- * @param side     Which card side — selects the per-side rule + sibling set.
+ * @param edge     Which card edge — selects the per-edge rule + sibling set.
  * @param siblings Bookings filtered to the relevant destination side.
  * @param current  The card's current status — non-actionable statuses null out.
  */
 export function computeCardActionFromBookings(
-  side: CardSide,
+  edge: CardSide,
   siblings: CardSiblingBooking[],
   current: CardStatus,
 ): CardAction | null {
@@ -229,7 +229,7 @@ export function computeCardActionFromBookings(
     return null;
   }
 
-  if (side === "start") {
+  if (edge === "start") {
     let reserved = 0;
     let prepped = 0;
     for (const b of siblings) {
@@ -241,7 +241,7 @@ export function computeCardActionFromBookings(
     return null;
   }
 
-  // side === "end" — rentals only; sale/service/surcharge have no return event.
+  // edge === "end" — rentals only; sale/service/surcharge have no return event.
   let out = 0;
   for (const b of siblings) {
     if (!ownsKey(b.type, "out")) continue;

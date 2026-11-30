@@ -52,6 +52,7 @@ export {
   type SidedCollection,
   type SettlementReasonCells,
   type SettlementReasons,
+  CREDIT_STATES_AMOUNT,
   SETTLEMENT_REASON_CELLS,
   type XeroLineMoney,
   type SideContract,

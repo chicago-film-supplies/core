@@ -282,12 +282,12 @@ const TARGET_BUCKETS: Record<Exclude<FulfillmentStage, "complete">, BookingBreak
  */
 export function bucketsForStageSide(
   stage: FulfillmentStage,
-  side: StageSide,
+  half: StageSide,
 ): BookingBreakdownKeyType[] {
   if (stage === "complete") {
-    return side === "target" ? [...BOOKING_BREAKDOWN_TERMINAL_KEYS] : [];
+    return half === "target" ? [...BOOKING_BREAKDOWN_TERMINAL_KEYS] : [];
   }
-  return side === "source" ? SOURCE_BUCKETS[stage] : TARGET_BUCKETS[stage];
+  return half === "source" ? SOURCE_BUCKETS[stage] : TARGET_BUCKETS[stage];
 }
 
 /**
@@ -298,7 +298,7 @@ export function bucketsForStageSide(
 export function bucketsForBookingSide(
   b: Pick<Booking, "type">,
   stage: FulfillmentStage,
-  side: StageSide,
+  half: StageSide,
 ): BookingBreakdownKeyType[] {
   let source = bucketsForStageSide(stage, "source");
   let target = bucketsForStageSide(stage, "target");
@@ -306,7 +306,7 @@ export function bucketsForBookingSide(
     source = source.filter((k) => k !== "out");
     if (!target.includes("out")) target = ["out", ...target];
   }
-  return side === "source" ? source : target;
+  return half === "source" ? source : target;
 }
 
 /**
@@ -316,9 +316,9 @@ export function bucketsForBookingSide(
 export function qtyOnStageSide(
   b: Pick<Booking, "type" | "breakdown">,
   stage: FulfillmentStage,
-  side: StageSide,
+  half: StageSide,
 ): number {
-  return sumBreakdownKeys(b.breakdown, bucketsForBookingSide(b, stage, side));
+  return sumBreakdownKeys(b.breakdown, bucketsForBookingSide(b, stage, half));
 }
 
 /**

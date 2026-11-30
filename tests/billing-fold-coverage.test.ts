@@ -88,32 +88,28 @@ Deno.test("billingFoldCoverage — the deleted fold names stay deleted in src/",
 
 // ── 2. No side comparison in the fold or the diff ─────────────────────
 
-/** A comparison against the side, by variable or by literal. */
+/**
+ * A comparison against the side, by variable or by literal. A `side` compared
+ * with `null` / `undefined` asks whether a side was found, not which one.
+ */
 export const SIDE_COMPARISON_RE =
-  /\bside\s*[!=]==?|[!=]==?\s*"(?:receivable|payable)"|"(?:receivable|payable)"\s*[!=]==?/;
+  /\bside\s*[!=]==?(?![=\s]*(?:null|undefined)\b)|[!=]==?\s*"(?:receivable|payable)"|"(?:receivable|payable)"\s*[!=]==?/;
 
-// `utils/document-actions.ts` joined with the one action catalog (F15 item 3): its side
-// differences are rows of `ACTION_SIDES`, `ACTION_GAPS` and `SIDE_ONLY_ACTIONS`.
-// `utils/line-edit.ts` (ruling 191) joined with its own table, `LINE_EDIT_SIDES`.
-// `utils/custody-status.ts` (custody unification C6) was born side-free: its side differences are
-// `INITIATOR_DERIVATION` cells, read by `sidedValue`.
-const SIDE_FREE_FILES = [
-  "utils/quantityAccounting.ts",
-  "utils/documentDiff.ts",
-  "utils/document-actions.ts",
-  "utils/xero-sync.ts",
-  "utils/line-edit.ts",
-  "utils/custody-status.ts",
-];
-
-Deno.test("billingFoldCoverage — the fold and the diff never compare the side", async () => {
-  const hits: Hit[] = [];
-  for (const rel of SIDE_FREE_FILES) hits.push(...grepContent(`src/${rel}`, await readSrc(rel), SIDE_COMPARISON_RE));
+// SIDE_FREE_FILES is every file under `src/` (billing ruling 280, custody C9). It grew one
+// file at a time — the fold, the diff, the action catalog (F15), `utils/line-edit.ts`
+// (ruling 191), `utils/custody-status.ts` (C6) — and C9 took the rest, after renaming the
+// variables called `side` that meant another axis (card edge, stage half, movement end,
+// destination half) and making `billingRowCreditMoney`'s memo branch the table entry
+// `CREDIT_STATES_AMOUNT`. The wider discriminators (document kind, collection, Xero type,
+// ladder, side predicates) are a per-file COUNT in `tests/side-branch-ratchet.test.ts`.
+Deno.test("billingFoldCoverage — nothing in src/ compares the side (SIDE_FREE_FILES is all of src/)", async () => {
+  const hits = await grepSrc(SIDE_COMPARISON_RE);
   assertEquals(
     show(hits),
     "",
-    "A side comparison in the fold or the diff (ruling 84). A difference between the sides is an entry " +
-      "in `BILLING_FOLD` / `DIFF_SIDES`, read through the table, never an `if`:\n",
+    "A side comparison in core (rulings 84, 280). A difference between the sides is an entry in a " +
+      "per-side table (`SIDE_CONTRACTS`, a `Sided` cell, `BILLING_FOLD` / `DIFF_SIDES`), read through " +
+      "the table, never an `if`. A variable named `side` that means another axis is renamed:\n",
   );
 });
 
@@ -224,6 +220,8 @@ Deno.test("billingFoldCoverage — the scans bite (non-vacuity)", async () => {
   assertEquals(SIDE_COMPARISON_RE.test('const ap = a.side !== "receivable";'), true, "side RE misses a property compare");
   assertEquals(SIDE_COMPARISON_RE.test('const t = "payable" === s;'), true, "side RE misses a reversed literal compare");
   assertEquals(SIDE_COMPARISON_RE.test("BILLING_FOLD[side].pointerKey"), false, "side RE flags a table read");
+  assertEquals(SIDE_COMPARISON_RE.test("if (side === undefined) throw e;"), false, "side RE flags a not-found test");
+  assertEquals(SIDE_COMPARISON_RE.test("if (side !== null && ok) x();"), false, "side RE flags a null test");
 
   assertEquals(QUANTITY_LITERAL_RE.test('    kind: "quantity",'), true, "quantity RE stopped matching a literal");
   assertEquals(QUANTITY_LITERAL_RE.test('  kind: "quantity";'), false, "quantity RE matches the type member");
@@ -242,7 +240,7 @@ Deno.test("billingFoldCoverage — the scans bite (non-vacuity)", async () => {
   // The scans reach the files they claim to read.
   const qa = await readSrc("utils/quantityAccounting.ts");
   const dd = await readSrc("utils/documentDiff.ts");
-  assertEquals(/export function billedByPath[<(]/.test(qa), true, "the fold moved: re-point SIDE_FREE_FILES");
-  assertEquals(/export function computeDocumentDiffs\(/.test(dd), true, "the diff moved: re-point SIDE_FREE_FILES");
+  assertEquals(/export function billedByPath[<(]/.test(qa), true, "the fold moved: re-point this check");
+  assertEquals(/export function computeDocumentDiffs\(/.test(dd), true, "the diff moved: re-point this check");
   assertEquals((await grepSrc(/\baccountInitiator\b/)).length >= 2, true, "the src/ walk reached nothing");
 });

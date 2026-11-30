@@ -21,7 +21,7 @@
  * Everything that differs between the sides is a row of {@link ACTION_SIDES} (the
  * `BILLING_FOLD` / `DIFF_SIDES` form), each with its reason, or an entry of
  * {@link ACTION_GAPS} / {@link SIDE_ONLY_ACTIONS}. `tests/billing-fold-coverage.test.ts`
- * holds this file to `SIDE_FREE_FILES`, so a `side ===` here fails the suite.
+ * holds all of `src/` to `SIDE_FREE_FILES`, so a `side ===` here fails the suite.
  *
  * ## Rules every caller keeps
  *

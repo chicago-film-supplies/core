@@ -1632,6 +1632,17 @@ totality `INVOICE_STATUS_CONTRACTS` relies on.
 const CREDIT_NOTE_STATUS_CONTRACTS: Readonly<Record<CreditNoteStatusType, CreditNoteStatusContract>>;
 ```
 
+### `CREDIT_STATES_AMOUNT`
+
+**Whether a credit of a billing row may STATE its amount** (billing ruling
+280: `billingRowCreditMoney`'s memo branch, made a table entry). A supplier
+credit is the supplier's document, so CFS records the amount the supplier
+states; a receivable credit note is CFS's own, priced from the row it credits.
+
+```ts
+const CREDIT_STATES_AMOUNT: SidedCell<boolean>;
+```
+
 ### `CUSTODY_HISTORY_KEYS`
 
 Every key but the plan: units something physically happened to — prepped,
@@ -14515,6 +14526,7 @@ interface SideContract {
   custody_ladder: BookingLadderType;
   settlement_type_labels: Readonly<Record<SettlementTypeType, string>>;
   settlement_reasons: SettlementReasons;
+  credit_states_amount: boolean;
 }
 ```
 
@@ -42718,7 +42730,7 @@ list.
   lifecycle from the booking roll-up.
 - Otherwise every status.
 
-### `computeCardActionFromBookings(side: CardSide, siblings: CardSiblingBooking[], current: CardStatus): CardAction | null`
+### `computeCardActionFromBookings(edge: CardSide, siblings: CardSiblingBooking[], current: CardStatus): CardAction | null`
 
 Recompute a card's denormalized **next fulfillment action** from its sibling
 bookings — the value the `CardTile` button shows on surfaces (Dashboard
@@ -42751,7 +42763,7 @@ never reports `prep`/`checkout` — unlike the manager's destination-wide
 
 **Parameters**
 
-- `side` — Which card side — selects the per-side rule + sibling set.
+- `edge` — Which card edge — selects the per-edge rule + sibling set.
 - `siblings` — Bookings filtered to the relevant destination side.
 - `current` — The card's current status — non-actionable statuses null out.
 
@@ -42762,7 +42774,7 @@ in custody, `null` otherwise. Derived from the same buckets as
 {@link computeCardStatusFromPurchase}, so the two cannot disagree about
 whether there is a return to make.
 
-### `computeCardStatusFromBookings(side: CardSide, siblings: CardSiblingBooking[], current: CardStatus): CardStatus`
+### `computeCardStatusFromBookings(edge: CardSide, siblings: CardSiblingBooking[], current: CardStatus): CardStatus`
 
 Recompute an event card's `status` from its sibling bookings on the
 destination it belongs to. Pure function — no Firestore reads.
@@ -42816,7 +42828,7 @@ destination), the card resolves to `complete` — there is nothing to collect.
 
 **Parameters**
 
-- `side` — Which card side this is — drives which key set we sum and
+- `edge` — Which card edge this is — drives which key set we sum and
 which sibling set the caller is expected to have prepared.
 - `siblings` — Bookings filtered to the relevant destination side.
 - `current` — The card's current status — preserved if `blocked` or
@@ -45176,7 +45188,7 @@ both deleted with F15.
 Everything that differs between the sides is a row of {@link ACTION_SIDES} (the
 `BILLING_FOLD` / `DIFF_SIDES` form), each with its reason, or an entry of
 {@link ACTION_GAPS} / {@link SIDE_ONLY_ACTIONS}. `tests/billing-fold-coverage.test.ts`
-holds this file to `SIDE_FREE_FILES`, so a `side ===` here fails the suite.
+holds all of `src/` to `SIDE_FREE_FILES`, so a `side ===` here fails the suite.
 
 ## Rules every caller keeps
 
@@ -50312,13 +50324,13 @@ A named alias for {@link isOrderBookingsClosed}, kept because the picker asks
 the question of an arbitrary SUBSET (one destination's bookings) rather than
 of an order.
 
-### `bucketsForBookingSide(b: Pick<Booking, "type">, stage: FulfillmentStage, side: StageSide): BookingBreakdownKeyType[]`
+### `bucketsForBookingSide(b: Pick<Booking, "type">, stage: FulfillmentStage, half: StageSide): BookingBreakdownKeyType[]`
 
 Per-booking side membership — the type-aware variant. Non-rental `out` is
 terminal, so it moves from the pending side to the done side (matching
 `isBookingClosed`'s rental-only `out` gate in `./bookings.ts`).
 
-### `bucketsForStageSide(stage: FulfillmentStage, side: StageSide): BookingBreakdownKeyType[]`
+### `bucketsForStageSide(stage: FulfillmentStage, half: StageSide): BookingBreakdownKeyType[]`
 
 The type-agnostic buckets belonging to one side of a stage, in display order.
 Used for the section-level fallback label and as the base for the per-booking
@@ -50466,7 +50478,7 @@ otherwise the section is complete.
 
 Destination-agnostic — pass any subset of bookings.
 
-### `qtyOnStageSide(b: Pick<Booking, "type" | "breakdown">, stage: FulfillmentStage, side: StageSide): number`
+### `qtyOnStageSide(b: Pick<Booking, "type" | "breakdown">, stage: FulfillmentStage, half: StageSide): number`
 
 Sum of a booking's qty in the buckets belonging to one side of a stage
 (type-aware). `> 0` means the row appears on that side.

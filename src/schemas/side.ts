@@ -33,7 +33,7 @@
  */
 import type { BookingLadderType } from "./transaction.ts";
 import type { SettlementReasonType, SettlementTypeType } from "./common.ts";
-import { type SidedCell, sidedView } from "./sided.ts";
+import { type SidedCell, sidedValue, sidedView } from "./sided.ts";
 
 /** The two sides. */
 export const SIDES: readonly ["receivable", "payable"] = ["receivable", "payable"];
@@ -211,7 +211,22 @@ export interface SideContract {
   settlement_type_labels: Readonly<Record<SettlementTypeType, string>>;
   /** Which reasons each settlement type takes on this side, and their labels. Derived from {@link SETTLEMENT_REASON_CELLS}. */
   settlement_reasons: SettlementReasons;
+  /** Whether a credit of a billing row may state its own amount (a memo). Derived from {@link CREDIT_STATES_AMOUNT}. */
+  credit_states_amount: boolean;
 }
+
+/**
+ * **Whether a credit of a billing row may STATE its amount** (billing ruling
+ * 280: `billingRowCreditMoney`'s memo branch, made a table entry). A supplier
+ * credit is the supplier's document, so CFS records the amount the supplier
+ * states; a receivable credit note is CFS's own, priced from the row it credits.
+ */
+export const CREDIT_STATES_AMOUNT: SidedCell<boolean> = {
+  receivable: false,
+  payable: true,
+  kind: "business",
+  reason: "a supplier credit is the supplier's document and states what it credits; a receivable credit note is CFS's own and is priced from the row",
+};
 
 // ── settlement reasons, as a Sided table ─────────────────────────────
 
@@ -370,6 +385,7 @@ export const SIDE_CONTRACTS: Readonly<Record<Side, SideContract>> = {
     },
     // Derived from the Sided table: a difference between the sides is a cell with its reason.
     settlement_reasons: settlementReasonsOf("receivable"),
+    credit_states_amount: sidedValue(CREDIT_STATES_AMOUNT, "receivable") ?? false,
   },
   payable: {
     line_labels: { sale: "Buy", rental: "Subrent", service: "Charge", replacement: "Replacement" },
@@ -399,5 +415,6 @@ export const SIDE_CONTRACTS: Readonly<Record<Side, SideContract>> = {
       refund_reversal: "Supplier refund reversed",
     },
     settlement_reasons: settlementReasonsOf("payable"),
+    credit_states_amount: sidedValue(CREDIT_STATES_AMOUNT, "payable") ?? false,
   },
 };

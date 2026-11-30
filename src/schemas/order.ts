@@ -1219,14 +1219,14 @@ export function unplacedEndpoints(
   const needsCollection = hasCollectionLine(items);
   const gaps: UnplacedEndpoint[] = [];
   destinations.forEach((pair, index) => {
-    for (const side of ["delivery", "collection"] as const) {
-      const endpoint = pair[side];
-      if (side === "collection" && endpoint === null) {
-        if (needsCollection) gaps.push({ index, side, field: "endpoint" });
+    for (const half of ["delivery", "collection"] as const) {
+      const endpoint = pair[half];
+      if (half === "collection" && endpoint === null) {
+        if (needsCollection) gaps.push({ index, side: half, field: "endpoint" });
         continue;
       }
       for (const field of ["uid", "address"] as const) {
-        if (endpoint?.[field] == null) gaps.push({ index, side, field });
+        if (endpoint?.[field] == null) gaps.push({ index, side: half, field });
       }
     }
   });

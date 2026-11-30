@@ -1382,7 +1382,9 @@ export function billingRowCreditMoney(args: {
   const whole = billingRowPart(row, 0, row.quantity).net_cents;
   const room = Math.max(0, whole - credited.amount_cents);
   if (memo_cents !== undefined) {
-    if (side !== "payable") throw new RangeError("a credit of a receivable row is priced from the row; it states no amount");
+    if (!SIDE_CONTRACTS[side].credit_states_amount) {
+      throw new RangeError(`a credit of a ${side} row is priced from the row; it states no amount`);
+    }
     if (memo_cents > room) throw new RangeError(`a credit of ${memo_cents} cents exceeds the ${room} cents left on the billing row`);
     return { amount_cents: memo_cents, discount: null, stated_cents: memo_cents, units_from: null };
   }
