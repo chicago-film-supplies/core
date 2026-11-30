@@ -241,6 +241,24 @@ export function computeOrderEditDelta(args: {
       if (grain === undefined || !liveByGrain.has(grain)) continue;
       pushRow(grain, { key: "next" + SEP + key, before: 0, after: next.quantity ?? 0 });
     }
+    // 🔴 Stored rows on NEITHER order cover too, at their stored quantity (core#158):
+    // a row an earlier edit KEPT, a substitute, an exchange unit. They stay on the
+    // fulfillment through this edit, so their units are not uncovered. Without
+    // this, a second edit at a grain an earlier edit already kept on kept the
+    // grain's live custody AGAIN (kept rows of 1 + 3 over 3 live units). The
+    // receipt's keep has covered this way since W0 (ruling 215); ruling 229 makes
+    // it the one rule. A stored-only row's grain is read off its own path, as the
+    // booking writer reads it: the leg is its destination divider, `path[0]`.
+    const onAnOrder = new Set([...prevRows, ...nextRows].map((r) => keyOf(r.path)));
+    for (const row of fulfillmentRows) {
+      if (!("quantity" in row) || typeof row.quantity !== "number" || row.quantity <= 0) continue;
+      const key = keyOf(row.path);
+      const leg = row.path[0];
+      if (onAnOrder.has(key) || leg === undefined) continue;
+      const grain = grainKey(row.uid, leg, componentSignatureHash(row.path));
+      if (!liveByGrain.has(grain)) continue;
+      pushRow(grain, { key: "stored" + SEP + key, before: row.quantity, after: row.quantity });
+    }
 
     const grainBookings = new Map<string, BookingCustodyFacts>();
     for (const id of bookingIdByGrain.values()) {

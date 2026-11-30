@@ -42146,9 +42146,12 @@ the api's `receiptKeep` assembles the receipt's. **Rows follow live custody;
 bookings follow history** on both sides: a booking with history is kept by
 the api's reconcile whatever this says.
 
-⚠️ **What a caller passes as a covering row is the caller's.** The fulfillment
-covers with the NEXT order's rows; the receipt with every row that stays on
-it, its own stored-only rows included. That difference is not decided here.
+**Both callers cover the same way** (ruling 229): every row that stays on the
+projection through the edit covers its grain at its quantity — the next
+initiator's rows, and the projection's own stored-only rows (a row an earlier
+edit kept, a substitute, an exchange unit). Without the second half a grain
+kept on twice over two edits kept its live custody twice (core#158). The
+receipt has covered this way since W0; the fulfillment since core#158.
 
 Pure and db-free.
 

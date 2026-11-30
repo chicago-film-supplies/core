@@ -251,3 +251,32 @@ Deno.test("bookingIdsByPath: every bookable row and the booking it books into �
   // The component's id is the 4-segment form, distinct from the top-level one.
   assertEquals(component === top, false);
 });
+
+Deno.test("🔴 a row an earlier edit KEPT covers its grain on the next edit (core#158)", async (t) => {
+  // One grain, 3 live units, two order rows under two groups: A = 3, B = 2.
+  const a = { uid: A, quantity: 3, group: G1 };
+  const b = { uid: A, quantity: 2, group: G2 };
+  const bookings = [booking(A, { prepped: 3 })];
+  const storedRow = (r: Row, quantity: number, quantity_ordered: number) =>
+    getTestDoc(FulfillmentLineItem, { uid: r.uid, type: "sale", quantity, quantity_ordered, path: pathOf(r) });
+
+  await t.step("edit 1 removes A: B covers 2, A keeps 1", () => {
+    assertEquals(delta(order([a, b]), order([b]), bookings).keepFor(pathOf(a))?.share, 1);
+  });
+
+  await t.step("edit 2 removes B: the kept A covers 1, so B keeps 2 — never 3", () => {
+    const d = delta(order([b]), order([]), bookings, [storedRow(a, 1, 0), storedRow(b, 2, 2)]);
+    assertEquals(d.keepFor(pathOf(b))?.share, 2);
+  });
+
+  await t.step("control: a kept row that already covers every live unit leaves nothing to keep", () => {
+    const d = delta(order([b]), order([]), bookings, [storedRow(a, 3, 0), storedRow(b, 2, 2)]);
+    assertEquals(d.keepFor(pathOf(b)), undefined);
+  });
+
+  await t.step("control: a stored row at ANOTHER grain covers nothing here", () => {
+    const other = { uid: KIT, quantity: 3, group: G1 };
+    const d = delta(order([b]), order([]), bookings, [storedRow(other, 3, 0), storedRow(b, 2, 2)]);
+    assertEquals(d.keepFor(pathOf(b))?.share, 3);
+  });
+});
