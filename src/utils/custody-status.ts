@@ -31,10 +31,12 @@
  * @module
  */
 import {
+  type BookingBreakdownKeyType,
   type BookingLadderType,
   CUSTODY_LADDERS,
   CUSTODY_STAGES,
   type CustodyStage,
+  type InboundBreakdownKeyType,
   INITIATOR_DERIVATION,
   type InitiatorStatus,
   type LadderLineType,
@@ -43,6 +45,7 @@ import {
   sidedValue,
   stageCloses,
   stageIsHistory,
+  stageLive,
 } from "../schemas/mod.ts";
 
 /** A booking's units per stage, in the stage vocabulary. An absent stage holds none. */
@@ -63,6 +66,62 @@ export interface InitiatorBooking<L extends BookingLadderType> extends LadderBoo
    * in place only because units moved on it (api-cloudrun#1147).
    */
   kept: boolean;
+}
+
+/** A stored breakdown key on ladder `L` today: the old side of the ladder's `key_map`. */
+export type LadderBreakdownKey<L extends BookingLadderType> = L extends "outbound" ? BookingBreakdownKeyType
+  : InboundBreakdownKeyType;
+
+/** A stored breakdown on ladder `L`, as today's documents hold it. An absent key holds none. */
+export type LadderBreakdown<L extends BookingLadderType> = Readonly<Partial<Record<LadderBreakdownKey<L>, number>>>;
+
+/**
+ * **A stored breakdown read as stage counts**, through the ladder's hand-written
+ * old→new `key_map` (`CUSTODY_LADDERS[ladder].key_map[type]`). The ONE bridge
+ * from today's keys to the stage vocabulary, so every W1 reader of the table
+ * (availability, live custody, the edit keep) reads a booking the same way.
+ * After the W2 rewrite the stored keys ARE the stages and this is deleted.
+ *
+ * No `> 0` filter: a negative bucket is carried through, as the key sums it
+ * replaces carried it.
+ */
+export function storedStages<L extends BookingLadderType>(
+  ladder: L,
+  type: LadderLineType<L>,
+  breakdown: LadderBreakdown<L> | undefined,
+): StageCounts {
+  const maps: Readonly<Record<string, Readonly<Record<string, CustodyStage>>>> = CUSTODY_LADDERS[ladder].key_map;
+  const map = maps[type];
+  if (map === undefined) throw new Error(`no ${ladder} key map for line type ${type}`);
+  const held: Readonly<Partial<Record<string, number>>> = breakdown ?? {};
+  const stages: Partial<Record<CustodyStage, number>> = {};
+  for (const [key, stage] of Object.entries(map)) {
+    const units = held[key] ?? 0;
+    if (units !== 0) stages[stage] = (stages[stage] ?? 0) + units;
+  }
+  return stages;
+}
+
+/**
+ * **Units a booking holds in LIVE custody, on either ladder**: the sum over the
+ * stages `stageLive` marks live for its line type — past the plan and before the
+ * line type's end. It is `liveCustody` (outbound: `prepped`, plus `out` while CFS
+ * owns it) and `inboundLiveCustody` (inbound: every `isInboundLive` key) read off
+ * the one table, pinned equal to both on every key and line type
+ * (`tests/custody-edit.test.ts`). The edit keep reads it, so a row follows live
+ * custody the same way on both projections (ruling 229).
+ */
+export function ladderLiveCustody<L extends BookingLadderType>(
+  ladder: L,
+  b: { readonly type: LadderLineType<L>; readonly breakdown: LadderBreakdown<L> | undefined },
+): number {
+  const stages = storedStages(ladder, b.type, b.breakdown);
+  let n = 0;
+  for (const stage of CUSTODY_STAGES) {
+    const units = stages[stage] ?? 0;
+    if (units !== 0 && stageLive(ladder, b.type, stage)) n += units;
+  }
+  return n;
 }
 
 function unitsWhere(stages: StageCounts, keep: (stage: CustodyStage) => boolean): number {

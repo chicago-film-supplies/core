@@ -41,7 +41,8 @@
  *
  * Pure and db-free.
  */
-import { grainKeep, type GrainRow, liveCustody } from "./bookings.ts";
+import { custodyGrainKeeps, type CustodyGrainRow } from "./custody-edit.ts";
+import { ladderLiveCustody } from "./custody-status.ts";
 import { buildBookingIdFromSignature, componentSignatureHash, parseBookingId } from "./booking-id.ts";
 import { mapPathsAcrossRebuild } from "./item-pairing.ts";
 import { groupByDestination } from "./orders.ts";
@@ -182,7 +183,7 @@ export function computeOrderEditDelta(args: {
   for (const [id, booking] of storedBookings) {
     const parsed = parseBookingId(id);
     if (parsed === null || parsed.orderUid !== orderUid) continue;
-    const live = liveCustody(booking);
+    const live = ladderLiveCustody("outbound", booking);
     if (live === 0) continue;
     // The id is the grain plus the order, so a grain has exactly one booking.
     const grain = grainKey(parsed.itemUid, parsed.destUid, parsed.signatureHash);
@@ -209,12 +210,12 @@ export function computeOrderEditDelta(args: {
       if ("quantity" in row && typeof row.quantity === "number") storedQty.set(keyOf(row.path), row.quantity);
     }
 
-    const rowsByGrain = new Map<string, GrainRow[]>();
+    // One row list in grain-then-document order; the shared core groups it by booking.
+    const rows: CustodyGrainRow[] = [];
     const sameGrainByKey = new Map<string, boolean>();
-    const pushRow = (grain: string, row: GrainRow) => {
-      const list = rowsByGrain.get(grain);
-      if (list) list.push(row);
-      else rowsByGrain.set(grain, [row]);
+    const pushRow = (grain: string, row: Omit<CustodyGrainRow, "bookingId">) => {
+      const bookingId = bookingIdByGrain.get(grain);
+      if (bookingId !== undefined) rows.push({ ...row, bookingId });
     };
     const consumed = new Set<string>();
     for (const prev of prevRows) {
@@ -241,17 +242,16 @@ export function computeOrderEditDelta(args: {
       pushRow(grain, { key: "next" + SEP + key, before: 0, after: next.quantity ?? 0 });
     }
 
-    for (const [grain, rows] of rowsByGrain) {
-      const live = liveByGrain.get(grain) ?? 0;
-      const bookingId = bookingIdByGrain.get(grain);
-      if (bookingId === undefined) continue;
-      const { byRow } = grainKeep(live, rows);
-      for (const [key, share] of byRow) {
-        const sameGrain = sameGrainByKey.get(key);
-        // Only previous rows decrease, so every share lands on one of them.
-        if (sameGrain === undefined) continue;
-        keeps.set(key, { share, sameGrain, bookingId, live });
-      }
+    const grainBookings = new Map<string, BookingCustodyFacts>();
+    for (const id of bookingIdByGrain.values()) {
+      const booking = storedBookings.get(id);
+      if (booking !== undefined) grainBookings.set(id, booking);
+    }
+    for (const [key, { share, bookingId, live }] of custodyGrainKeeps("outbound", grainBookings, rows)) {
+      const sameGrain = sameGrainByKey.get(key);
+      // Only previous rows decrease, so every share lands on one of them.
+      if (sameGrain === undefined) continue;
+      keeps.set(key, { share, sameGrain, bookingId, live });
     }
   }
 

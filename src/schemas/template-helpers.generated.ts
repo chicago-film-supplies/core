@@ -94,6 +94,9 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
     { name: "substitutionCapacity", expr: "it.custody.substitutionCapacity(x)", desc: "How many of X's units a substitution may carry onto another product, or why it may carry none — the picker's offer, from the same rule {@link planCustodyTransfer} enforces (decision 1).", returns: "typeLiteral" },
     { name: "undoableFromRecords", expr: "it.custody.undoableFromRecords(uid_booking, path_source_item, views)", desc: "How many units each loss-mark undo may take back on one ROW of a booking — core's {@link CustodyOfferContext.undoable}, read off the booking's records through {@link lossUndoRefusal}, so the menu offers exactly what the api accepts. Replaces the manager's `undoableFromRecords`, which restated the rule and skipped billed units.", returns: "Partial<Record<CustodyRuleId, number>>" },
   ],
+  "custody-edit": [
+
+  ],
   "custody-status": [
 
   ],

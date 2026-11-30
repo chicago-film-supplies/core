@@ -19804,6 +19804,38 @@
       ]
     },
     {
+      "entrypoint": "@cfs/core/utils/custody-edit",
+      "moduleDoc": "**The custody keep's one core, for both ladders** (custody unification ruling\n229; W1 step C8, `api-cloudrun/.claude/plans/custody-unification.md`).\n\nAn initiator edit (an order's or a purchase's) never moves custody. Where it\nremoves or shrinks rows whose units are already staged or held, the custody\nprojection (the fulfillment, the receipt) keeps a row for the part the\ninitiator no longer covers. Both projections answer that the same way:\n\n1. group the affected rows by GRAIN — the booking they book into (one\n   `(product, leg, component signature)`, so several rows can share one);\n2. read the grain's LIVE custody off `CUSTODY_LADDERS`\n   ({@link ladderLiveCustody}: past the plan, before the line type's end);\n3. keep only the shortfall the remaining rows leave uncovered, on the rows\n   that decreased (`grainKeep`, `utils/bookings.ts`).\n\n{@link custodyGrainKeeps} is those three steps. `computeOrderEditDelta`\n(`utils/order-edit-delta.ts`) assembles the fulfillment's rows and calls it;\nthe api's `receiptKeep` assembles the receipt's. **Rows follow live custody;\nbookings follow history** on both sides: a booking with history is kept by\nthe api's reconcile whatever this says.\n\n⚠️ **What a caller passes as a covering row is the caller's.** The fulfillment\ncovers with the NEXT order's rows; the receipt with every row that stays on\nit, its own stored-only rows included. That difference is not decided here.\n\nPure and db-free.",
+      "symbols": [
+        {
+          "kind": "interface",
+          "name": "CustodyGrainRow",
+          "declaration": "interface CustodyGrainRow {\n  bookingId: string;\n}",
+          "doc": "One row at a grain, before and after an initiator edit."
+        },
+        {
+          "kind": "interface",
+          "name": "CustodyGrainShare",
+          "declaration": "interface CustodyGrainShare {\n  share: number;\n  bookingId: string;\n  live: number;\n}",
+          "doc": "What one decreasing row keeps of its grain's uncovered live custody."
+        },
+        {
+          "kind": "interface",
+          "name": "LadderCustodyFacts",
+          "declaration": "interface LadderCustodyFacts {\n  readonly type: LadderLineType<L>;\n  readonly breakdown: LadderBreakdown<L>;\n}",
+          "doc": "What {@link custodyGrainKeeps} reads of a stored booking on ladder `L`."
+        },
+        {
+          "kind": "function",
+          "name": "custodyGrainKeeps",
+          "signature": "custodyGrainKeeps(ladder: L, storedBookings: ReadonlyMap<string, LadderCustodyFacts<L>>, rows: readonly CustodyGrainRow[]): Map<string, CustodyGrainShare>",
+          "doc": "**Which rows keep how much of their grain's live custody** after an edit.\nRows are grouped by `bookingId` in the order given (which decides which\ndecreasing row a shortfall lands on first). A grain whose booking is not in\n`storedBookings`, or holds no live custody, keeps nothing.\n\n```ts\ncustodyGrainKeeps(\"inbound\", bookings, [\n  { key: \"a\", bookingId: \"p:x:leg\", before: 4, after: 0 }, // removed\n  { key: \"b\", bookingId: \"p:x:leg\", before: 1, after: 1 }, // stays, covers 1\n]); // a → { share: live − 1, … } when the grain holds `live` > 1 units\n```",
+          "paramTags": [],
+          "returnsTag": "Each keeping row's share, by {@link GrainRow.key}"
+        }
+      ]
+    },
+    {
       "entrypoint": "@cfs/core/utils/custody-status",
       "moduleDoc": "**One status derivation for both ladders and both sides** (custody\nunification rulings 223 and 228, billing ruling 270; W1 step C6,\n`api-cloudrun/.claude/plans/custody-unification.md`).\n\n- {@link deriveLadderStatus} — a booking's status on either ladder, read off\n  its stages: `quoted`, `committed`, `part_staged`, `staged`, `active`,\n  `complete`.\n- {@link deriveInitiatorStatus} — an order's or a purchase's status, read off\n  its bookings where the stored status does not stand: `draft`, `quoted`,\n  `committed`, `active`, `complete`, `canceled`. It is billing ruling 270's\n  pure post-sync step.\n- {@link purchaseLineCoversAt} — `purchaseLineCovers` read off the initiator\n  traits instead of a `canceled` literal (ruling 292).\n\nEvery answer comes from `CUSTODY_LADDERS` (`schemas/custody-ladders.ts`):\nclosure and history from its stage predicates, which statuses stand from\neach status's `plan_stage`, and the two places the sides read a booking set\ndifferently from its {@link INITIATOR_DERIVATION} cells. Nothing here\ncompares a side or a ladder.\n\n⚠️ **Built, not switched.** The stored statuses, the booking breakdown keys\nand every caller stay on `deriveCustodyStatus`, `deriveInboundBookingStatus`,\n`deriveOrderStatus`, `derivePurchaseStatus` and `purchaseLineCovers` until\nthe W2 cutover, which rewrites the vocabulary. `tests/custody-status.test.ts`\npins these equal to them through a literal new→old status map on every\nreachable cell. The map runs new→old because the new vocabulary is FINER on\nthree cells: an inbound booking gains `staged` and `part_staged` (today both\nread `active`), and a purchase gains `committed` (today `active`).",
       "symbols": [
@@ -19818,6 +19850,18 @@
           "name": "LadderBooking",
           "declaration": "interface LadderBooking {\n  type: LadderLineType<L>;\n  stages: StageCounts;\n}",
           "doc": "A booking as the status derivations read it: its line type and its units per stage."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "LadderBreakdown",
+          "declaration": "type LadderBreakdown = Readonly<Partial<Record<LadderBreakdownKey<L>, number>>>;",
+          "doc": "A stored breakdown on ladder `L`, as today's documents hold it. An absent key holds none."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "LadderBreakdownKey",
+          "declaration": "type LadderBreakdownKey = conditional;",
+          "doc": "A stored breakdown key on ladder `L` today: the old side of the ladder's `key_map`."
         },
         {
           "kind": "typeAlias",
@@ -19851,9 +19895,25 @@
         },
         {
           "kind": "function",
+          "name": "ladderLiveCustody",
+          "signature": "ladderLiveCustody(ladder: L, b: typeLiteral): number",
+          "doc": "**Units a booking holds in LIVE custody, on either ladder**: the sum over the\nstages `stageLive` marks live for its line type — past the plan and before the\nline type's end. It is `liveCustody` (outbound: `prepped`, plus `out` while CFS\nowns it) and `inboundLiveCustody` (inbound: every `isInboundLive` key) read off\nthe one table, pinned equal to both on every key and line type\n(`tests/custody-edit.test.ts`). The edit keep reads it, so a row follows live\ncustody the same way on both projections (ruling 229).",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "purchaseLineCoversAt",
           "signature": "purchaseLineCoversAt(status: InitiatorStatus, item: Pick<PurchaseItem, \"type\">): boolean",
           "doc": "**Does this purchase line COUNT for coverage** at purchase status `status`?\n`purchaseLineCovers` read off the initiator traits (ruling 292): a line\ncounts while its purchase creates supply, so a draft, a quoted (RFQ) or a\ncanceled purchase neither commits cost nor bills. A Buy line (`sale`) never\ncounts, as today.\n\nBuilt beside `purchaseLineCovers` (`utils/purchase-documents.ts`), which\ntakes today's stored status; callers switch at the W2 cutover, when\npurchases gain `draft` and `quoted`.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "storedStages",
+          "signature": "storedStages(ladder: L, type: LadderLineType<L>, breakdown: LadderBreakdown<L> | undefined): StageCounts",
+          "doc": "**A stored breakdown read as stage counts**, through the ladder's hand-written\nold→new `key_map` (`CUSTODY_LADDERS[ladder].key_map[type]`). The ONE bridge\nfrom today's keys to the stage vocabulary, so every W1 reader of the table\n(availability, live custody, the edit keep) reads a booking the same way.\nAfter the W2 rewrite the stored keys ARE the stages and this is deleted.\n\nNo `> 0` filter: a negative bucket is carried through, as the key sums it\nreplaces carried it.",
           "paramTags": [],
           "returnsTag": null
         }

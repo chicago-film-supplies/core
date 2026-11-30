@@ -85,7 +85,6 @@
  * fulfillment support for it is incomplete (api-cloudrun#513).
  */
 import {
-  BOOKING_BREAKDOWN_KEYS,
   type BookingLadderType,
   chainIndex,
   CUSTODY_LADDERS,
@@ -123,7 +122,7 @@ import type {
 import { type InitiatorLineCustody, lineCustodyAt } from "./journal.ts";
 import { toChicagoEndOfDay, toChicagoInstant, toChicagoStartOfDay } from "./dates.ts";
 import { sumBreakdownKeys } from "./bookings.ts";
-import type { StageCounts } from "./custody-status.ts";
+import { type StageCounts, storedStages } from "./custody-status.ts";
 
 // ── The availability predicates (custody unification ruling 232, W1 step C7) ──
 //
@@ -257,21 +256,6 @@ export function availabilityUnits<L extends BookingLadderType>(
   return n;
 }
 
-/**
- * A stored OUTBOUND breakdown read as stage counts, through the table's
- * old→new key map. A W1 bridge: after the W2 rewrite the stored keys ARE the
- * stages.
- */
-function outboundStages(type: OutboundLineType, breakdown: BookingBreakdown): StageCounts {
-  const map = CUSTODY_LADDERS.outbound.key_map[type];
-  const stages: Partial<Record<CustodyStage, number>> = {};
-  for (const key of BOOKING_BREAKDOWN_KEYS) {
-    const units = breakdown?.[key] ?? 0;
-    if (units !== 0) stages[map[key]] = (stages[map[key]] ?? 0) + units;
-  }
-  return stages;
-}
-
 /** Just enough of a booking to answer either consumption question. */
 export interface StockConsumingBooking {
   breakdown: BookingBreakdown;
@@ -301,7 +285,7 @@ export function heldByBooking(b: StockConsumingBooking): number {
   // out-of-service record's flag already holds those units out of stock, so
   // counting them again would subtract them twice (P2b ruling 5). That is
   // `stageDemands`' on-the-chain clause.
-  return availabilityUnits("outbound", b.type, outboundStages(b.type, b.breakdown));
+  return availabilityUnits("outbound", b.type, storedStages("outbound", b.type, b.breakdown));
 }
 
 /**
@@ -327,7 +311,7 @@ export function heldByBooking(b: StockConsumingBooking): number {
 export function unitsClaimedOnShelves(b: { breakdown: BookingBreakdown }): number {
   // Type-blind, and every outbound line type shares one key map (pinned), so
   // the rental map reads any booking's keys.
-  const stages = outboundStages("rental", b.breakdown);
+  const stages = storedStages("outbound", "rental", b.breakdown);
   let n = 0;
   for (const stage of CUSTODY_STAGES) {
     const units = stages[stage] ?? 0;

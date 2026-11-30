@@ -790,8 +790,14 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "deriveInitiatorStatus",
     "deriveLadderStatus",
     "initiatorStatusStands",
+    "ladderLiveCustody",
     "purchaseLineCoversAt",
+    "storedStages",
   ],
+  // The custody keep's shared core (custody unification W1 C8): which rows an
+  // initiator edit leaves on a custody projection. A write-path decision; a
+  // template renders the projection it already produced.
+  "custody-edit": ["custodyGrainKeeps"],
   // The inbound ladder's write-path derivations (one-document-model 7a, C6–C7):
   // a purchase writer's projection, its finalize's status and the cancel
   // refusal. A template renders a purchase or receipt that already carries them.
