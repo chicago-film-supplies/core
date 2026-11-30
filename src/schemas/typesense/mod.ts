@@ -69,6 +69,7 @@ export type {
 
 export { bookings } from "./bookings.ts";
 export { bookingsInbound } from "./bookings-inbound.ts";
+export { BOOKINGS_UNIFIED_SOURCES, bookingsUnified } from "./bookings-unified.ts";
 export { cards } from "./cards.ts";
 export { chartOfAccounts } from "./chart-of-accounts.ts";
 export { comments } from "./comments.ts";
@@ -114,6 +115,8 @@ import type { Permission } from "../permissions.ts";
 import type { TypesenseCollectionConfig } from "./types.ts";
 import { bookings } from "./bookings.ts";
 import { bookingsInbound } from "./bookings-inbound.ts";
+import { BOOKINGS_UNIFIED_SOURCES } from "./bookings-unified.ts";
+import type { BookingLadderType } from "../transaction.ts";
 import { cards } from "./cards.ts";
 import { chartOfAccounts } from "./chart-of-accounts.ts";
 import { comments } from "./comments.ts";
@@ -310,3 +313,32 @@ export const SEARCH_PERMISSION_BY_ALIAS: Partial<Record<TypesenseAlias, Permissi
   "users": "users.search",
   "webshop-products": "webshopProducts.search",
 };
+
+/** One ladder's slice of the one bookings index, as a scoped search key sees it. */
+export interface BookingsLadderSearchFilter {
+  ladder: BookingLadderType;
+  /** The `.search` permission whose scoped key embeds {@link filter_by}. */
+  permission: Permission;
+  /** The `filter_by` the key embeds, so a holder sees only this ladder's rows. */
+  filter_by: string;
+}
+
+/**
+ * **Which `.search` permission sees which ladder of the one bookings index**
+ * (custody-unification ruling 239 as revised by 290). The scoped key minted
+ * for each permission embeds its `filter_by`: `bookings.search` sees the
+ * outbound rows and `receipts.search` the inbound ones, exactly the rows each
+ * sees today across two indexes.
+ *
+ * Derived, never restated: each ladder's permission is the one its live index
+ * maps to in {@link SEARCH_PERMISSION_BY_ALIAS}. Built in W1 beside the live
+ * map; api-cloudrun's scoped-key provisioning reads it once W2 rolls the
+ * merged alias (`bookingsUnified`).
+ */
+export const BOOKINGS_LADDER_SEARCH_FILTERS: readonly BookingsLadderSearchFilter[] = BOOKINGS_UNIFIED_SOURCES.map(
+  ({ ladder, config }) => {
+    const permission = SEARCH_PERMISSION_BY_ALIAS[config.alias as TypesenseAlias];
+    if (permission === undefined) throw new Error(`no search permission for "${config.alias}"`);
+    return { ladder, permission, filter_by: `ladder:=${ladder}` };
+  },
+);

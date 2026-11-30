@@ -17027,6 +17027,18 @@
       "moduleDoc": "",
       "symbols": [
         {
+          "kind": "variable",
+          "name": "BOOKINGS_LADDER_SEARCH_FILTERS",
+          "declaration": "const BOOKINGS_LADDER_SEARCH_FILTERS: readonly BookingsLadderSearchFilter[];",
+          "doc": "**Which `.search` permission sees which ladder of the one bookings index**\n(custody-unification ruling 239 as revised by 290). The scoped key minted\nfor each permission embeds its `filter_by`: `bookings.search` sees the\noutbound rows and `receipts.search` the inbound ones, exactly the rows each\nsees today across two indexes.\n\nDerived, never restated: each ladder's permission is the one its live index\nmaps to in {@link SEARCH_PERMISSION_BY_ALIAS}. Built in W1 beside the live\nmap; api-cloudrun's scoped-key provisioning reads it once W2 rolls the\nmerged alias (`bookingsUnified`)."
+        },
+        {
+          "kind": "variable",
+          "name": "BOOKINGS_UNIFIED_SOURCES",
+          "declaration": "const BOOKINGS_UNIFIED_SOURCES: readonly typeLiteral[];",
+          "doc": "The live config each ladder's bookings are indexed under today. The merged\nindex is read off these, so a field either live config gains reaches it."
+        },
+        {
           "kind": "interface",
           "name": "BookingDocument",
           "declaration": "interface BookingDocument {\n  id: string;\n  uid: string;\n  uid_product: string;\n  uid_order: string;\n  number: number;\n  number_str?: string;\n  crms_id?: number;\n  crms_id_str?: string;\n  crms_product_id?: number;\n  crms_product_id_str?: string;\n  status: string;\n  type: string;\n  name: string;\n  subject?: string;\n  organization: typeLiteral;\n  breakdown: typeLiteral;\n  quantity: number;\n  shortage?: number;\n  dates: typeLiteral;\n  destinations?: typeLiteral;\n  stores?: Array<typeLiteral>;\n  uid_destination_delivery?: string;\n  uid_destination_collection?: string | null;\n  created_at?: number;\n  updated_at: number;\n}",
@@ -17037,6 +17049,12 @@
           "name": "BookingsInboundDocument",
           "declaration": "interface BookingsInboundDocument {\n  id: string;\n  uid: string;\n  uid_product: string;\n  source: typeLiteral;\n  number: number;\n  number_str?: string;\n  status: string;\n  type: string;\n  name: string;\n  quantity: number;\n  quantity_ordered: number;\n  breakdown: typeLiteral;\n  dates: typeLiteral;\n  destinations?: typeLiteral;\n  stores?: Array<typeLiteral>;\n  uid_destination_delivery?: string;\n  uid_destination_collection?: string;\n  created_at?: number;\n  updated_at: number;\n}",
           "doc": "An inbound booking as indexed in Typesense (one-document-model 7a): the booking's twin on the supplier ladder."
+        },
+        {
+          "kind": "interface",
+          "name": "BookingsLadderSearchFilter",
+          "declaration": "interface BookingsLadderSearchFilter {\n  ladder: BookingLadderType;\n  permission: Permission;\n  filter_by: string;\n}",
+          "doc": "One ladder's slice of the one bookings index, as a scoped search key sees it."
         },
         {
           "kind": "interface",
@@ -17361,6 +17379,12 @@
           "name": "bookingsInbound",
           "declaration": "const bookingsInbound: TypesenseCollectionConfig;",
           "doc": "Typesense collection config for inbound bookings (one-document-model 7a) —\nthe twin of `bookings` on the supplier ladder, searched on `receipts.search`.\n\nIts own index, never rows in `bookings`: every reader of that alias reads a\nrow as outbound DEMAND (the stock panel's Booked tab, its breakdown columns),\nand an inbound row is a purchase's custody of SUPPLY, on a ladder whose\nshared spellings (`lost`, `damaged`) mean different places. The same reason\nthe documents live in their own collection.\n\n`source.uid` is the purchase. There is no supplier snapshot (C5): a list\nthat needs the supplier joins on the purchase. `breakdown.*` follows\n`INBOUND_BREAKDOWN_KEYS`; `quoted` and the two transit keys are stated at\nzero and nothing writes them yet (rulings 2, 56), so they are declared for\nthe day they move but left out of the default columns."
+        },
+        {
+          "kind": "variable",
+          "name": "bookingsUnified",
+          "declaration": "const bookingsUnified: TypesenseCollectionConfig;",
+          "doc": "**The ONE bookings index, both ladders** (custody-unification rulings 233,\n239 as revised by 290). Built in W1 beside the live `bookings` and\n`bookings-inbound` configs and deliberately NOT in `typesenseSchemas`: the\napi's sync rolls only registered configs, and the stored bookings carry no\n`ladder` and no stage-vocabulary keys until the W2 cutover, whose stage 5.1\nbuilds this collection and moves the `bookings` alias onto it. Then it\nreplaces `bookings`, and `bookings-inbound` retires.\n\nWho sees which rows is the scoped search key's embedded `filter_by` on\n`ladder` ({@link BOOKINGS_LADDER_SEARCH_FILTERS} in `./mod.ts`), never a\nsecond index."
         },
         {
           "kind": "variable",

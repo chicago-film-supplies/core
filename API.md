@@ -35900,6 +35900,32 @@ interface WebshopProductShipping {
 
 ## `@cfs/core/schemas/typesense`
 
+### `BOOKINGS_LADDER_SEARCH_FILTERS`
+
+**Which `.search` permission sees which ladder of the one bookings index**
+(custody-unification ruling 239 as revised by 290). The scoped key minted
+for each permission embeds its `filter_by`: `bookings.search` sees the
+outbound rows and `receipts.search` the inbound ones, exactly the rows each
+sees today across two indexes.
+
+Derived, never restated: each ladder's permission is the one its live index
+maps to in {@link SEARCH_PERMISSION_BY_ALIAS}. Built in W1 beside the live
+map; api-cloudrun's scoped-key provisioning reads it once W2 rolls the
+merged alias (`bookingsUnified`).
+
+```ts
+const BOOKINGS_LADDER_SEARCH_FILTERS: readonly BookingsLadderSearchFilter[];
+```
+
+### `BOOKINGS_UNIFIED_SOURCES`
+
+The live config each ladder's bookings are indexed under today. The merged
+index is read off these, so a field either live config gains reaches it.
+
+```ts
+const BOOKINGS_UNIFIED_SOURCES: readonly typeLiteral[];
+```
+
 ### `BookingDocument`
 
 Typesense document type for bookings.
@@ -35959,6 +35985,18 @@ interface BookingsInboundDocument {
   uid_destination_collection?: string;
   created_at?: number;
   updated_at: number;
+}
+```
+
+### `BookingsLadderSearchFilter`
+
+One ladder's slice of the one bookings index, as a scoped search key sees it.
+
+```ts
+interface BookingsLadderSearchFilter {
+  ladder: BookingLadderType;
+  permission: Permission;
+  filter_by: string;
 }
 ```
 
@@ -37003,6 +37041,24 @@ the day they move but left out of the default columns.
 
 ```ts
 const bookingsInbound: TypesenseCollectionConfig;
+```
+
+### `bookingsUnified`
+
+**The ONE bookings index, both ladders** (custody-unification rulings 233,
+239 as revised by 290). Built in W1 beside the live `bookings` and
+`bookings-inbound` configs and deliberately NOT in `typesenseSchemas`: the
+api's sync rolls only registered configs, and the stored bookings carry no
+`ladder` and no stage-vocabulary keys until the W2 cutover, whose stage 5.1
+builds this collection and moves the `bookings` alias onto it. Then it
+replaces `bookings`, and `bookings-inbound` retires.
+
+Who sees which rows is the scoped search key's embedded `filter_by` on
+`ladder` ({@link BOOKINGS_LADDER_SEARCH_FILTERS} in `./mod.ts`), never a
+second index.
+
+```ts
+const bookingsUnified: TypesenseCollectionConfig;
 ```
 
 ### `cards`
