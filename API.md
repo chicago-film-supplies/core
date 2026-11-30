@@ -1623,6 +1623,15 @@ carried set and the api's custody key lists were each a copy.
 const CUSTODY_HISTORY_KEYS: "prepped" | "out" | "returned" | "lost" | "damaged" | "cleaning" | "maintenance"[];
 ```
 
+### `CUSTODY_LADDERS`
+
+**The one table** (ruling 219). Values are literal tags; the predicates
+below derive from them.
+
+```ts
+const CUSTODY_LADDERS: CustodyLadders;
+```
+
 ### `CUSTODY_PLACE_KINDS`
 
 **Location is a total function**: every owned unit is in exactly one kind of
@@ -1679,6 +1688,16 @@ The manager de-duplicates its menus by these ids, never by a label.
 
 ```ts
 const CUSTODY_RULE_IDS: "prep" | "unprep" | "check_out" | "check_out_undo" | "check_in" | "check_in_undo" | "mark_lost" | "mark_lost_undo" | "mark_damaged" | "mark_damaged_undo" | "mark_lost_returned" | "mark_lost_returned_undo" | "flag_damaged_returned" | "flag_damaged_returned_undo" | "mark_cleaning" | "mark_cleaning_undo" | "mark_maintenance" | "mark_maintenance_undo" | "flag_cleaning_returned" | "flag_cleaning_returned_undo" | "flag_maintenance_returned" | "flag_maintenance_returned_undo" | "reclassify_damaged_to_cleaning" | "reclassify_damaged_to_maintenance" | "reclassify_cleaning_to_damaged" | "reclassify_cleaning_to_maintenance" | "reclassify_maintenance_to_damaged" | "reclassify_maintenance_to_cleaning"[];
+```
+
+### `CUSTODY_STAGES`
+
+**The twelve stored stage names, the same on both ladders** (ruling 220).
+Ruling 226's settled-damaged stage joins at the W2 cutover, with the split it
+names.
+
+```ts
+const CUSTODY_STAGES: readonly ["quoted", "committed", "transit_to_holder", "staged", "held", "transit_to_owner", "ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
 ```
 
 ### `CacheGeocodes`
@@ -2175,6 +2194,14 @@ A collection name valid in a {@link DocSourceType}.
 
 ```ts
 type CfsSourceCollectionType = indexedAccess;
+```
+
+### `ChainStage`
+
+One {@link LADDER_CHAIN} stage.
+
+```ts
+type ChainStage = indexedAccess;
 ```
 
 ### `ChargeWindow`
@@ -4136,6 +4163,36 @@ names. Which ladder is the movement type's `booking_ladder`.
 type CustodyKeyType = BookingBreakdownKeyType | InboundBreakdownKeyType;
 ```
 
+### `CustodyLadder`
+
+One ladder. `T` is its line types, `K` today's stored breakdown keys (the
+old side of {@link key_map}).
+
+```ts
+interface CustodyLadder {
+  side: Side;
+  stages: Readonly<Record<CustodyStage, StageEntry>>;
+  line_types: Readonly<Record<T, LineTypeEntry>>;
+  key_map: Readonly<Record<T, Readonly<Record<K, CustodyStage>>>>;
+  sections: readonly string[];
+  staging: CustodyStage;
+  statuses: Readonly<Record<LadderStatus, LadderStatusTraits>>;
+  initiator_statuses: Readonly<Record<InitiatorStatus, InitiatorStatusTraits>>;
+}
+```
+
+### `CustodyLadders`
+
+The table's shape: one entry per ladder, plus the cross-ladder sections.
+
+```ts
+interface CustodyLadders {
+  outbound: CustodyLadder<OutboundLineType, BookingBreakdownKeyType>;
+  inbound: CustodyLadder<InboundLineType, InboundBreakdownKeyType>;
+  kept_separate: Readonly<Record<KeptSeparateId, SideDifference>>;
+}
+```
+
 ### `CustodyRule`
 
 One legal custody step. Every row moves units between two breakdown keys
@@ -4195,6 +4252,14 @@ One side of a flag row's service axis.
 
 ```ts
 type CustodyServiceSide = "none" | "damaged" | "cleaning" | "maintenance";
+```
+
+### `CustodyStage`
+
+One stage name.
+
+```ts
+type CustodyStage = indexedAccess;
 ```
 
 ### `DESTINATION_LEVELS`
@@ -6134,6 +6199,14 @@ the history keys, alphabetized, as `BOOKING_UNIT_BUCKETS` is.
 const INBOUND_UNIT_BUCKETS: "damaged" | "lost" | "received" | "sent_back" | "stocked" | "transit_inbound" | "transit_outbound"[];
 ```
 
+### `INITIATOR_STATUSES`
+
+An initiator's status on either side (C6's `deriveInitiatorStatus`).
+
+```ts
+const INITIATOR_STATUSES: readonly ["draft", "quoted", "committed", "active", "complete", "canceled"];
+```
+
 ### `INVOICE_FIELD_CLASSES`
 
 The classes a billing document's editable fields fall into, for the freeze
@@ -6468,6 +6541,14 @@ Zod schema for {@link InboundCustodyRuleId}.
 const InboundCustodyRuleIdEnum: z.ZodType<InboundCustodyRuleId>;
 ```
 
+### `InboundLineType`
+
+The inbound ladder's line types: a Buy (`sale`) or a Subrent (`rental`).
+
+```ts
+type InboundLineType = InboundBookingTypeType;
+```
+
 ### `InboundRestageLineInputType`
 
 An INBOUND restage (api-cloudrun#1553, staging-per-row D8): a purchase row's
@@ -6550,6 +6631,30 @@ Allowed values for component inclusion type.
 
 ```ts
 type InclusionTypeType = indexedAccess;
+```
+
+### `InitiatorStatus`
+
+One {@link INITIATOR_STATUSES} member.
+
+```ts
+type InitiatorStatus = indexedAccess;
+```
+
+### `InitiatorStatusTraits`
+
+An initiator status's traits (ruling 228), the shared shape of
+`ORDER_STATUS_TRAITS` and `PURCHASE_STATUS_TRAITS`. Pinned against the
+status derivations at C6, not here.
+
+```ts
+interface InitiatorStatusTraits {
+  label: string;
+  authored: boolean;
+  creates: "demand" | "supply" | null;
+  plan_stage: "quoted" | "committed" | null;
+  booking_status: LadderStatus | null;
+}
 ```
 
 ### `InitiatorTotalsType`
@@ -7283,6 +7388,25 @@ One {@link KEPT_SEPARATE_IDS} member.
 type KeptSeparateId = indexedAccess;
 ```
 
+### `LADDER_CHAIN`
+
+The ladder chain, in order. A unit climbs it; {@link stageCloses} and
+{@link stageLive} read positions on it. Explicit tuple type rather than
+`as const` alone: core#43 is JSR's npm `.d.ts` emit truncating an inferred
+tuple.
+
+```ts
+const LADDER_CHAIN: readonly ["quoted", "committed", "transit_to_holder", "staged", "held", "transit_to_owner", "ended"];
+```
+
+### `LADDER_STATUSES`
+
+A booking's status on either ladder, read off its stages (C6's `deriveLadderStatus`).
+
+```ts
+const LADDER_STATUSES: readonly ["quoted", "committed", "part_staged", "staged", "active", "complete"];
+```
+
 ### `LEDGER_POSTING_FIELDS`
 
 The {@link LedgerPostingCore} keys, for code that copies the posting between grains.
@@ -7351,6 +7475,32 @@ every location written before the field existed.
 
 ```ts
 const LOCATION_ROLES: "storage" | "staging"[];
+```
+
+### `LadderLineType`
+
+A ladder's line type.
+
+```ts
+type LadderLineType = conditional;
+```
+
+### `LadderStatus`
+
+One {@link LADDER_STATUSES} member.
+
+```ts
+type LadderStatus = indexedAccess;
+```
+
+### `LadderStatusTraits`
+
+A ladder status's traits.
+
+```ts
+interface LadderStatusTraits {
+  label: string;
+}
 ```
 
 ### `LeadingDividerGrain`
@@ -7496,6 +7646,20 @@ into `uid_tax_class_override` by that backfill and removed from the schema.
 
 ```ts
 const LineTaxCore: typeLiteral;
+```
+
+### `LineTypeEntry`
+
+One line type's entry on one ladder (ruling 219: per line type).
+
+```ts
+interface LineTypeEntry {
+  label: string;
+  ends_at: ChainStage;
+  owns_initially: boolean;
+  transfers_at: readonly OwnershipEdge[];
+  owns_override: Readonly<Partial<Record<OffChainStage, boolean>>>;
+}
 ```
 
 ### `List`
@@ -8627,6 +8791,16 @@ Zod schema for {@link OAuthRefreshLogRecord}.
 const OAuthRefreshLogRecordSchema: z.ZodType<OAuthRefreshLogRecord>;
 ```
 
+### `OFF_CHAIN_STAGES`
+
+The out-of-service stages: off the chain, each reached from an
+{@link StageEntry.origin} stage on it. `lost_unrecovered` is `lost`'s
+terminal twin (ruling 212).
+
+```ts
+const OFF_CHAIN_STAGES: readonly ["lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
+```
+
 ### `OOSBreakdown`
 
 Per-bucket quantities. Σ ≤ `quantity` — the shortfall is "not yet in effect".
@@ -9052,6 +9226,14 @@ drift from the predicate.
 
 ```ts
 const OWNED_KEYS_BY_TYPE: Readonly<Record<ComponentTypeType, readonly BookingBreakdownKeyType[]>>;
+```
+
+### `OffChainStage`
+
+One {@link OFF_CHAIN_STAGES} stage.
+
+```ts
+type OffChainStage = indexedAccess;
 ```
 
 ### `OosChargeProducts`
@@ -9938,6 +10120,26 @@ const OutOfServiceSchema: z.ZodType<OutOfService>;
 type OutOfServiceUpdated = EventEnvelope<OutOfService> & typeLiteral;
 ```
 
+### `OutboundLineType`
+
+The outbound ladder's line types: an order booking's `type`.
+
+```ts
+type OutboundLineType = ComponentTypeType;
+```
+
+### `OwnershipEdge`
+
+One ownership edge (ruling 224): crossing `from → to` sets whether CFS owns the units.
+
+```ts
+interface OwnershipEdge {
+  from: ChainStage;
+  to: ChainStage;
+  owns: boolean;
+}
+```
+
 ### `PERMISSIONS`
 
 The full catalog of permissions. Adding a new route? Add its permission here first.
@@ -10007,6 +10209,14 @@ since subrents (the {@link SUBRENT_MOVEMENT_TYPES} cross this boundary without o
 
 ```ts
 const PLACE_KINDS: "locations" | "bookings" | "out-of-service" | "outside"[];
+```
+
+### `PLAN_STAGES`
+
+The PLAN stages: promised, nothing moved. Every other stage is history.
+
+```ts
+const PLAN_STAGES: readonly ["quoted", "committed"];
 ```
 
 ### `PRE_TAX_ITEM_TYPES`
@@ -14147,6 +14357,21 @@ ratchet counts it.
 type SidedView = Readonly<Record<Side, T>>;
 ```
 
+### `StageEntry`
+
+One stage's entry on one ladder (ruling 219: per stage name).
+
+```ts
+interface StageEntry {
+  label: string;
+  building_place: readonly PlaceKindType[];
+  closes: boolean | null;
+  reason: OOSReasonType | null;
+  supplier_settles: boolean;
+  origin: ChainStage | null;
+}
+```
+
 ### `StagedFromOtherRow`
 
 Zod schema for {@link StagedFromOtherRowType}.
@@ -18065,6 +18290,10 @@ Read this rather than the column, so the manager cannot offer a button the
 server will 400 — and so a status outside the vocabulary answers `false`
 instead of throwing on an undefined lookup.
 
+### `chainIndex(stage: CustodyStage): number`
+
+A chain stage's position, or -1 for an off-chain stage.
+
 ### `checkCatalogPrice(price: typeLiteral, ctx: z.RefinementCtx): void`
 
 **A catalog price is a formula with dated rates, or a percentage of the
@@ -18877,6 +19106,10 @@ A reader that queried by `billing.uid` already holds only these; one that read
 by `credit.uid` holds refunds too and must filter — a refund folded into a
 billing document is money from nowhere.
 
+### `isChainStage(stage: CustodyStage): stage is ChainStage`
+
+Is `stage` on the chain?
+
 ### `isCollectionLineType(type: unknown): boolean`
 
 Whether a line of this `type` comes back on a collection leg. See {@link hasCollectionLine}.
@@ -19596,6 +19829,28 @@ gap. A `differ` cell of a chosen kind is a contract, not a baseline entry.
 
 The per-side view of `table`: for each side, every key that side answers, in
 the table's key order.
+
+### `stageCloses(ladder: L, type: LadderLineType<L>, stage: CustodyStage): boolean`
+
+**Whether units at `stage` are terminal** — a booking whose units all sit in
+terminal stages is closed. Ordinal on the chain (at or past the line type's
+`ends_at`); the stage's own `closes` off it.
+
+### `stageIsHistory(stage: CustodyStage): boolean`
+
+**Whether units at `stage` are custody history** — anything past the plan.
+
+### `stageLive(ladder: L, type: LadderLineType<L>, stage: CustodyStage): boolean`
+
+**Whether units at `stage` are live custody** — moving, or in a holder's
+hands, and not yet at an end: strictly past the plan and before the line
+type's `ends_at`. Off-chain stages are not live in W1.
+
+### `stageOwned(ladder: L, type: LadderLineType<L>, stage: CustodyStage): boolean`
+
+**Whether CFS owns units at `stage`** (ruling 224): on the chain, the
+initial ownership with each edge applied whose `to` the stage has reached;
+off it, the origin stage's ownership unless the line type overrides it.
 
 ### `sumOOSBuckets(b: Partial<OOSBreakdown>, _: unknown): number`
 

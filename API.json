@@ -752,6 +752,12 @@
         },
         {
           "kind": "variable",
+          "name": "CUSTODY_LADDERS",
+          "declaration": "const CUSTODY_LADDERS: CustodyLadders;",
+          "doc": "**The one table** (ruling 219). Values are literal tags; the predicates\nbelow derive from them."
+        },
+        {
+          "kind": "variable",
           "name": "CUSTODY_PLACE_KINDS",
           "declaration": "const CUSTODY_PLACE_KINDS: Readonly<Record<BookingBreakdownKeyType, readonly PlaceKindType[]>>;",
           "doc": "**Location is a total function**: every owned unit is in exactly one kind of\nplace, determined by its custody key. Consumed by the balance checker (rule 2)\nand by every writer, so the mapping exists once.\n\n`out` is the one key whose place depends on the booking: a rental's units sit\nat the booking until they come back, a sale's units left ownership at the\npoint of sale and are nowhere.\n\n🔴 **`damaged` is a STATE and `lost` is a PLACE, and they are not symmetric\nhowever much the two keys look alike.** A damaged unit is *on a shelf* — it\nis physically present, CFS knows exactly where it is, and it is merely not\navailable; a lost unit is off-shelf and pending a resolution, which is the\nsame shape as `out`. Mapping `damaged` to `out-of-service` said a broken unit\nis nowhere in particular, and it contradicted `write_off`'s own contract\ncomment below — *\"an operator finding a broken unit on a shelf can write it\noff from there\"* — which presupposes exactly what this table denied.\n\n⚠️ So `quantity_out_of_service` can no longer be read off the movement\nENDPOINT alone: a damaged unit never touches an `out-of-service` place. See\n`deriveServiceQuantities`, which carries one term per kind and they are\ndisjoint by construction."
@@ -767,6 +773,12 @@
           "name": "CUSTODY_RULE_IDS",
           "declaration": "const CUSTODY_RULE_IDS: \"prep\" | \"unprep\" | \"check_out\" | \"check_out_undo\" | \"check_in\" | \"check_in_undo\" | \"mark_lost\" | \"mark_lost_undo\" | \"mark_damaged\" | \"mark_damaged_undo\" | \"mark_lost_returned\" | \"mark_lost_returned_undo\" | \"flag_damaged_returned\" | \"flag_damaged_returned_undo\" | \"mark_cleaning\" | \"mark_cleaning_undo\" | \"mark_maintenance\" | \"mark_maintenance_undo\" | \"flag_cleaning_returned\" | \"flag_cleaning_returned_undo\" | \"flag_maintenance_returned\" | \"flag_maintenance_returned_undo\" | \"reclassify_damaged_to_cleaning\" | \"reclassify_damaged_to_maintenance\" | \"reclassify_cleaning_to_damaged\" | \"reclassify_cleaning_to_maintenance\" | \"reclassify_maintenance_to_damaged\" | \"reclassify_maintenance_to_cleaning\"[];",
           "doc": "Every custody rule id. A literal list with its union derived from it, the\nsame spelling as `MOVEMENT_TYPES`: the wire validates against it at runtime,\nand `tests/custody.test.ts` asserts it equals the table's ids in both\ndirections, so a row with no id here and an id with no row both fail.\n\nThe manager de-duplicates its menus by these ids, never by a label."
+        },
+        {
+          "kind": "variable",
+          "name": "CUSTODY_STAGES",
+          "declaration": "const CUSTODY_STAGES: readonly [\"quoted\", \"committed\", \"transit_to_holder\", \"staged\", \"held\", \"transit_to_owner\", \"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\"];",
+          "doc": "**The twelve stored stage names, the same on both ladders** (ruling 220).\nRuling 226's settled-damaged stage joins at the W2 cutover, with the split it\nnames."
         },
         {
           "kind": "interface",
@@ -977,6 +989,12 @@
           "name": "CfsSourceCollectionType",
           "declaration": "type CfsSourceCollectionType = indexedAccess;",
           "doc": "A collection name valid in a {@link DocSourceType}."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "ChainStage",
+          "declaration": "type ChainStage = indexedAccess;",
+          "doc": "One {@link LADDER_CHAIN} stage."
         },
         {
           "kind": "variable",
@@ -1850,6 +1868,18 @@
         },
         {
           "kind": "interface",
+          "name": "CustodyLadder",
+          "declaration": "interface CustodyLadder {\n  side: Side;\n  stages: Readonly<Record<CustodyStage, StageEntry>>;\n  line_types: Readonly<Record<T, LineTypeEntry>>;\n  key_map: Readonly<Record<T, Readonly<Record<K, CustodyStage>>>>;\n  sections: readonly string[];\n  staging: CustodyStage;\n  statuses: Readonly<Record<LadderStatus, LadderStatusTraits>>;\n  initiator_statuses: Readonly<Record<InitiatorStatus, InitiatorStatusTraits>>;\n}",
+          "doc": "One ladder. `T` is its line types, `K` today's stored breakdown keys (the\nold side of {@link key_map})."
+        },
+        {
+          "kind": "interface",
+          "name": "CustodyLadders",
+          "declaration": "interface CustodyLadders {\n  outbound: CustodyLadder<OutboundLineType, BookingBreakdownKeyType>;\n  inbound: CustodyLadder<InboundLineType, InboundBreakdownKeyType>;\n  kept_separate: Readonly<Record<KeptSeparateId, SideDifference>>;\n}",
+          "doc": "The table's shape: one entry per ladder, plus the cross-ladder sections."
+        },
+        {
+          "kind": "interface",
           "name": "CustodyRule",
           "declaration": "interface CustodyRule {\n  id: CustodyRuleId;\n  from: BookingBreakdownKeyType;\n  to: BookingBreakdownKeyType;\n  rental: CustodyArm | null;\n  sale: CustodyArm | null;\n  service: CustodyServiceShape | null;\n  direction: \"forward\" | \"undo\";\n  stage: \"prep\" | \"checkout\" | \"return\" | \"service\";\n  inverse: CustodyRuleId | null;\n  billable: boolean;\n  description: string;\n  enforced_by: EnforcementRef[];\n}",
           "doc": "One legal custody step. Every row moves units between two breakdown keys\n(`from !== to`, asserted by `tests/custody.test.ts`), so its movement carries\n`{from, to}` as its custody pair and sets `uid_booking`."
@@ -1877,6 +1907,12 @@
           "name": "CustodyServiceSide",
           "declaration": "type CustodyServiceSide = \"none\" | \"damaged\" | \"cleaning\" | \"maintenance\";",
           "doc": "One side of a flag row's service axis.\n\n- `none` — in service on that side;\n- `damaged` / `cleaning` / `maintenance` — that flag."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "CustodyStage",
+          "declaration": "type CustodyStage = indexedAccess;",
+          "doc": "One stage name."
         },
         {
           "kind": "variable",
@@ -2750,6 +2786,12 @@
         },
         {
           "kind": "variable",
+          "name": "INITIATOR_STATUSES",
+          "declaration": "const INITIATOR_STATUSES: readonly [\"draft\", \"quoted\", \"committed\", \"active\", \"complete\", \"canceled\"];",
+          "doc": "An initiator's status on either side (C6's `deriveInitiatorStatus`)."
+        },
+        {
+          "kind": "variable",
           "name": "INVOICE_FIELD_CLASSES",
           "declaration": "const INVOICE_FIELD_CLASSES: readonly [\"counterparty\", \"date\", \"line_money\", \"ledger_account\", \"tracking\", \"text\"];",
           "doc": "The classes a billing document's editable fields fall into, for the freeze\nquestion *\"may an operator still change this field?\"* — one list for invoices\nand supplier bills (one-document-model Phase 4).\n\nExplicit tuple type rather than `as const` alone: core#43 is JSR's npm\n`.d.ts` emit truncating an inferred tuple."
@@ -2893,6 +2935,12 @@
           "doc": "Zod schema for {@link InboundCustodyRuleId}."
         },
         {
+          "kind": "typeAlias",
+          "name": "InboundLineType",
+          "declaration": "type InboundLineType = InboundBookingTypeType;",
+          "doc": "The inbound ladder's line types: a Buy (`sale`) or a Subrent (`rental`)."
+        },
+        {
           "kind": "interface",
           "name": "InboundRestageLineInputType",
           "declaration": "interface InboundRestageLineInputType {\n  oos: null;\n  uid_booking_inbound: string;\n  path_source_item: string[];\n  uid_booking?: undefined;\n}",
@@ -2939,6 +2987,18 @@
           "name": "InclusionTypeType",
           "declaration": "type InclusionTypeType = indexedAccess;",
           "doc": "Allowed values for component inclusion type."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "InitiatorStatus",
+          "declaration": "type InitiatorStatus = indexedAccess;",
+          "doc": "One {@link INITIATOR_STATUSES} member."
+        },
+        {
+          "kind": "interface",
+          "name": "InitiatorStatusTraits",
+          "declaration": "interface InitiatorStatusTraits {\n  label: string;\n  authored: boolean;\n  creates: \"demand\" | \"supply\" | null;\n  plan_stage: \"quoted\" | \"committed\" | null;\n  booking_status: LadderStatus | null;\n}",
+          "doc": "An initiator status's traits (ruling 228), the shared shape of\n`ORDER_STATUS_TRAITS` and `PURCHASE_STATUS_TRAITS`. Pinned against the\nstatus derivations at C6, not here."
         },
         {
           "kind": "typeAlias",
@@ -3260,6 +3320,18 @@
         },
         {
           "kind": "variable",
+          "name": "LADDER_CHAIN",
+          "declaration": "const LADDER_CHAIN: readonly [\"quoted\", \"committed\", \"transit_to_holder\", \"staged\", \"held\", \"transit_to_owner\", \"ended\"];",
+          "doc": "The ladder chain, in order. A unit climbs it; {@link stageCloses} and\n{@link stageLive} read positions on it. Explicit tuple type rather than\n`as const` alone: core#43 is JSR's npm `.d.ts` emit truncating an inferred\ntuple."
+        },
+        {
+          "kind": "variable",
+          "name": "LADDER_STATUSES",
+          "declaration": "const LADDER_STATUSES: readonly [\"quoted\", \"committed\", \"part_staged\", \"staged\", \"active\", \"complete\"];",
+          "doc": "A booking's status on either ladder, read off its stages (C6's `deriveLadderStatus`)."
+        },
+        {
+          "kind": "variable",
           "name": "LEDGER_POSTING_FIELDS",
           "declaration": "const LEDGER_POSTING_FIELDS: readonly [\"ledger_account\", \"uid_tracking_category\"];",
           "doc": "The {@link LedgerPostingCore} keys, for code that copies the posting between grains."
@@ -3293,6 +3365,24 @@
           "name": "LOCATION_ROLES",
           "declaration": "const LOCATION_ROLES: \"storage\" | \"staging\"[];",
           "doc": "What a location is FOR (api-cloudrun#1302, ruling 2).\n\n- `storage` — a shelf a product is put away on. A product's default storage\n  locations (`products[].default`) must be `storage`.\n- `staging` — a temporary place for an item: the store's arrivals inbox,\n  a prep area, a loaded vehicle. `store.default_location` (the store's default\n  staging location) must be `staging`.\n\nDeclared here, never inferred from the name, and never from `location_type`\n(prod has no location types). ⚠️ **ABSENT means `storage`**, on this document\nand on the ledger's copy ({@link StoreBreakdownLocation}`.role`) alike — read it\nthrough {@link locationRole}, never as `role === \"storage\"`, which is false for\nevery location written before the field existed."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "LadderLineType",
+          "declaration": "type LadderLineType = conditional;",
+          "doc": "A ladder's line type."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "LadderStatus",
+          "declaration": "type LadderStatus = indexedAccess;",
+          "doc": "One {@link LADDER_STATUSES} member."
+        },
+        {
+          "kind": "interface",
+          "name": "LadderStatusTraits",
+          "declaration": "interface LadderStatusTraits {\n  label: string;\n}",
+          "doc": "A ladder status's traits."
         },
         {
           "kind": "typeAlias",
@@ -3341,6 +3431,12 @@
           "name": "LineTaxCore",
           "declaration": "const LineTaxCore: typeLiteral;",
           "doc": "**The line's tax levers, declared once for the two PRICED grains** — an order\nline and an invoice line (api-cloudrun#993). Not a fulfillment line: it\ncarries no price, so it has nothing to tax.\n\n- `uid_tax_class` — the product's class, snapshotted onto the line.\n- `uid_tax_class_override` — the operator's per-line class; wins over the\n  snapshot (`deriveLineTaxClass`, `utils/tax-classes.ts`).\n\n⭐ **Shared rather than copied, for the reason `LineItemCore` is**: the invoice\nprices its OWN line through the same resolver, so an order line and the\ninvoice line projected from it must carry the same levers under the same\ndeclaration. Spread by both grains directly after {@link LinePostingCore}, which is\nwhere both already declared these keys, so no column moves.\n`tests/item-shape-parity.test.ts` asserts instance identity on both.\n\n`uid_tax_class` is REQUIRED (api-cloudrun#993): every stored priceable line\ncarried it after the 2026-09-15 backfill, the API stamps it on every build,\nand `validateTaxSetup`'s `missing_type_default` keeps the stamp's type-default\nfallback from resolving to nothing. A line built on the client resolves it\nthe same way (`deriveLineTaxClass`). The legacy `taxed_as` key was translated\ninto `uid_tax_class_override` by that backfill and removed from the schema."
+        },
+        {
+          "kind": "interface",
+          "name": "LineTypeEntry",
+          "declaration": "interface LineTypeEntry {\n  label: string;\n  ends_at: ChainStage;\n  owns_initially: boolean;\n  transfers_at: readonly OwnershipEdge[];\n  owns_override: Readonly<Partial<Record<OffChainStage, boolean>>>;\n}",
+          "doc": "One line type's entry on one ladder (ruling 219: per line type)."
         },
         {
           "kind": "interface",
@@ -3823,6 +3919,12 @@
           "doc": "Zod schema for {@link OAuthRefreshLogRecord}."
         },
         {
+          "kind": "variable",
+          "name": "OFF_CHAIN_STAGES",
+          "declaration": "const OFF_CHAIN_STAGES: readonly [\"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\"];",
+          "doc": "The out-of-service stages: off the chain, each reached from an\n{@link StageEntry.origin} stage on it. `lost_unrecovered` is `lost`'s\nterminal twin (ruling 212)."
+        },
+        {
           "kind": "interface",
           "name": "OOSBreakdown",
           "declaration": "interface OOSBreakdown {\n  flagged: number;\n  away: number;\n  written_off: number;\n  returned_to_service: number;\n  returned_to_supplier: number;\n}",
@@ -4049,6 +4151,12 @@
           "name": "OWNED_KEYS_BY_TYPE",
           "declaration": "const OWNED_KEYS_BY_TYPE: Readonly<Record<ComponentTypeType, readonly BookingBreakdownKeyType[]>>;",
           "doc": "{@link ownsKey}, tabulated per booking type in breakdown order — for a reader\nthat wants the key list rather than the predicate. Derived, so it cannot\ndrift from the predicate."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "OffChainStage",
+          "declaration": "type OffChainStage = indexedAccess;",
+          "doc": "One {@link OFF_CHAIN_STAGES} stage."
         },
         {
           "kind": "interface",
@@ -4393,6 +4501,18 @@
           "doc": ""
         },
         {
+          "kind": "typeAlias",
+          "name": "OutboundLineType",
+          "declaration": "type OutboundLineType = ComponentTypeType;",
+          "doc": "The outbound ladder's line types: an order booking's `type`."
+        },
+        {
+          "kind": "interface",
+          "name": "OwnershipEdge",
+          "declaration": "interface OwnershipEdge {\n  from: ChainStage;\n  to: ChainStage;\n  owns: boolean;\n}",
+          "doc": "One ownership edge (ruling 224): crossing `from → to` sets whether CFS owns the units."
+        },
+        {
           "kind": "variable",
           "name": "PERMISSIONS",
           "declaration": "const PERMISSIONS: \"orders.create\" | \"orders.read\" | \"orders.update\" | \"orders.delete\" | \"orders.search\" | \"orders.checkout\" | \"orders.return\" | \"products.create\" | \"products.read\" | \"products.update\" | \"products.delete\" | \"products.search\" | \"webshopProducts.read\" | \"webshopProducts.search\" | \"contacts.create\" | \"contacts.read\" | \"contacts.update\" | \"contacts.delete\" | \"contacts.search\" | \"organizations.create\" | \"organizations.read\" | \"organizations.update\" | \"organizations.delete\" | \"organizations.search\" | \"transactions.create\" | \"transactions.read\" | \"transactions.update\" | \"transactions.delete\" | \"invoices.create\" | \"invoices.read\" | \"invoices.update\" | \"invoices.delete\" | \"invoices.search\" | \"settlements.create\" | \"settlements.read\" | \"settlements.reverse\" | \"creditNotes.create\" | \"creditNotes.read\" | \"creditNotes.update\" | \"creditNotes.void\" | \"creditNotes.search\" | \"quotes.create\" | \"quotes.read\" | \"quotes.update\" | \"quotes.delete\" | \"statements.create\" | \"statements.read\" | \"statements.update\" | \"statements.delete\" | \"locations.create\" | \"locations.read\" | \"locations.update\" | \"locations.delete\" | \"locations.search\" | \"locationTypes.create\" | \"locationTypes.read\" | \"locationTypes.update\" | \"locationTypes.delete\" | \"departmentTypes.create\" | \"departmentTypes.read\" | \"departmentTypes.update\" | \"departmentTypes.delete\" | \"stores.create\" | \"stores.read\" | \"stores.update\" | \"stores.delete\" | \"stores.search\" | \"taxCodes.create\" | \"taxCodes.read\" | \"taxCodes.update\" | \"taxRates.create\" | \"taxRates.read\" | \"taxRates.update\" | \"taxClasses.create\" | \"taxClasses.read\" | \"taxClasses.update\" | \"priceFormulas.create\" | \"priceFormulas.read\" | \"priceFormulas.update\" | \"suppliers.create\" | \"suppliers.read\" | \"suppliers.update\" | \"suppliers.delete\" | \"suppliers.search\" | \"tags.create\" | \"tags.read\" | \"tags.update\" | \"tags.delete\" | \"tags.search\" | \"trackingCategories.create\" | \"trackingCategories.read\" | \"trackingCategories.update\" | \"trackingCategories.delete\" | \"trackingCategories.search\" | \"holidays.create\" | \"holidays.read\" | \"holidays.update\" | \"holidays.delete\" | \"billingSettings.update\" | \"templates.create\" | \"templates.read\" | \"templates.search\" | \"templates.propose\" | \"templates.release\" | \"templates.merge\" | \"templates.rollback\" | \"templates.blessGolden\" | \"templates.archive\" | \"lists.create\" | \"lists.read\" | \"lists.update\" | \"lists.delete\" | \"cards.create\" | \"cards.read\" | \"cards.update\" | \"cards.delete\" | \"cards.search\" | \"recurrences.create\" | \"recurrences.read\" | \"recurrences.update\" | \"recurrences.delete\" | \"bookings.read\" | \"bookings.search\" | \"bookings.update\" | \"chartOfAccounts.read\" | \"chartOfAccounts.search\" | \"dateHelpers.read\" | \"destinations.read\" | \"destinations.search\" | \"destinations.update\" | \"ledgers.read\" | \"fulfillment.read\" | \"fulfillment.search\" | \"fulfillment.update\" | \"fulfillment.reset\" | \"outOfService.create\" | \"outOfService.read\" | \"outOfService.update\" | \"outOfService.delete\" | \"outOfService.search\" | \"purchases.create\" | \"purchases.read\" | \"purchases.search\" | \"purchases.update\" | \"purchases.delete\" | \"bills.create\" | \"bills.read\" | \"bills.update\" | \"bills.delete\" | \"bills.search\" | \"supplierCredits.create\" | \"supplierCredits.read\" | \"supplierCredits.update\" | \"supplierCredits.void\" | \"supplierCredits.search\" | \"receipts.read\" | \"receipts.search\" | \"receipts.update\" | \"receipts.reset\" | \"stockSummaries.read\" | \"typesenseSync.read\" | \"units.create\" | \"units.read\" | \"units.update\" | \"units.activate\" | \"users.read\" | \"users.update\" | \"users.delete\" | \"users.invite\" | \"users.search\" | \"users.assignRoles\" | \"roles.read\" | \"roles.edit\" | \"threads.create\" | \"threads.read\" | \"threads.update\" | \"threads.search\" | \"comments.create\" | \"comments.read\" | \"comments.update\" | \"comments.delete\" | \"comments.moderate\" | \"comments.search\" | \"comments.react\" | \"uploads.sign\" | \"activities.read\" | \"reports.read\" | \"reports.readFinancial\" | \"admin.reindex\" | \"admin.validate\" | \"admin.sync\" | \"admin.previewRole\"[];",
@@ -4415,6 +4535,12 @@
           "name": "PLACE_KINDS",
           "declaration": "const PLACE_KINDS: \"locations\" | \"bookings\" | \"out-of-service\" | \"outside\"[];",
           "doc": "The kinds of place a unit can be in. `\"outside\"` is the absence of a place —\na `null` side of `location`, meaning outside CFS's CUSTODY entirely: the\nsupplier a unit was bought from or is rented from, the customer a unit was\nsold to, the void a write-off sends it to. Ownership is a separate question\nsince subrents (the {@link SUBRENT_MOVEMENT_TYPES} cross this boundary without owning)."
+        },
+        {
+          "kind": "variable",
+          "name": "PLAN_STAGES",
+          "declaration": "const PLAN_STAGES: readonly [\"quoted\", \"committed\"];",
+          "doc": "The PLAN stages: promised, nothing moved. Every other stage is history."
         },
         {
           "kind": "variable",
@@ -6379,6 +6505,12 @@
           "doc": "A per-side view DERIVED from a {@link Sided} table by {@link sidedView}: the\nshape older consumers read (`ACTION_GAPS[side]`). Never hand-written; the\nratchet counts it."
         },
         {
+          "kind": "interface",
+          "name": "StageEntry",
+          "declaration": "interface StageEntry {\n  label: string;\n  building_place: readonly PlaceKindType[];\n  closes: boolean | null;\n  reason: OOSReasonType | null;\n  supplier_settles: boolean;\n  origin: ChainStage | null;\n}",
+          "doc": "One stage's entry on one ladder (ruling 219: per stage name)."
+        },
+        {
           "kind": "variable",
           "name": "StagedFromOtherRow",
           "declaration": "const StagedFromOtherRow: z.ZodType<StagedFromOtherRowType>;",
@@ -8127,6 +8259,14 @@
         },
         {
           "kind": "function",
+          "name": "chainIndex",
+          "signature": "chainIndex(stage: CustodyStage): number",
+          "doc": "A chain stage's position, or -1 for an off-chain stage.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "checkCatalogPrice",
           "signature": "checkCatalogPrice(price: typeLiteral, ctx: z.RefinementCtx): void",
           "doc": "**A catalog price is a formula with dated rates, or a percentage of the\ndocument — exactly one** (D4; the catalog twin of {@link checkLinePrice}).\nThe rates' own ordering rules run here too ({@link checkDatedRates}). That\nevery key the formula names has a row in force is the WRITER's check: the\nformula is another document.",
@@ -8645,6 +8785,14 @@
           "name": "isBillingSettlement",
           "signature": "isBillingSettlement(side: S, s: Settlement): s is ",
           "doc": "Narrow a settlement to one that settles a billing document of side `side`.\nA reader that queried by `billing.uid` already holds only these; one that read\nby `credit.uid` holds refunds too and must filter — a refund folded into a\nbilling document is money from nowhere.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "isChainStage",
+          "signature": "isChainStage(stage: CustodyStage): stage is ChainStage",
+          "doc": "Is `stage` on the chain?",
           "paramTags": [],
           "returnsTag": null
         },
@@ -9224,6 +9372,38 @@
           "name": "sidedView",
           "signature": "sidedView(table: Readonly<Partial<Record<K, SidedCell<T>>>>): SidedView<Partial<Record<K, T>>>",
           "doc": "The per-side view of `table`: for each side, every key that side answers, in\nthe table's key order.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "stageCloses",
+          "signature": "stageCloses(ladder: L, type: LadderLineType<L>, stage: CustodyStage): boolean",
+          "doc": "**Whether units at `stage` are terminal** — a booking whose units all sit in\nterminal stages is closed. Ordinal on the chain (at or past the line type's\n`ends_at`); the stage's own `closes` off it.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "stageIsHistory",
+          "signature": "stageIsHistory(stage: CustodyStage): boolean",
+          "doc": "**Whether units at `stage` are custody history** — anything past the plan.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "stageLive",
+          "signature": "stageLive(ladder: L, type: LadderLineType<L>, stage: CustodyStage): boolean",
+          "doc": "**Whether units at `stage` are live custody** — moving, or in a holder's\nhands, and not yet at an end: strictly past the plan and before the line\ntype's `ends_at`. Off-chain stages are not live in W1.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "stageOwned",
+          "signature": "stageOwned(ladder: L, type: LadderLineType<L>, stage: CustodyStage): boolean",
+          "doc": "**Whether CFS owns units at `stage`** (ruling 224): on the chain, the\ninitial ownership with each edge applied whose `to` the stage has reached;\noff it, the origin stage's ownership unless the line type overrides it.",
           "paramTags": [],
           "returnsTag": null
         },

@@ -60,6 +60,37 @@ export {
 } from "./side.ts";
 
 export {
+  chainIndex,
+  type ChainStage,
+  CUSTODY_LADDERS,
+  CUSTODY_STAGES,
+  type CustodyLadder,
+  type CustodyLadders,
+  type CustodyStage,
+  type InboundLineType,
+  INITIATOR_STATUSES,
+  type InitiatorStatus,
+  type InitiatorStatusTraits,
+  isChainStage,
+  LADDER_CHAIN,
+  LADDER_STATUSES,
+  type LadderLineType,
+  type LadderStatus,
+  type LadderStatusTraits,
+  type LineTypeEntry,
+  OFF_CHAIN_STAGES,
+  type OffChainStage,
+  type OutboundLineType,
+  type OwnershipEdge,
+  PLAN_STAGES,
+  stageCloses,
+  type StageEntry,
+  stageIsHistory,
+  stageLive,
+  stageOwned,
+} from "./custody-ladders.ts";
+
+export {
   type ChosenSideDifference,
   isSideDifference,
   KEPT_SEPARATE,
