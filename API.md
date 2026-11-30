@@ -42223,23 +42223,31 @@ Every number comes off a slot field:
 | `wire_allowed: false`, or `wire_pairing` set | not offered: the step is made elsewhere or only beside another |
 | a forward step into staging or the holder (`gatedByStaging`) | `0` unless the context opens staging |
 | `flag_bound: "consumes"` | the unflagged units at `from` |
-| `must_precede_forward` (a loss-mark undo) | the undoable units, capped at `from` |
 | `draws_through` | units at `from` plus units at the drawn-through step's `from` |
 | otherwise | units at `from` |
 
 The NATURAL offer is the forward step along the chain off the first occupied
 stage, from `committed` up, that does not close for the line type.
 
-⚠️ **Undos differ by side today, and that is declared, not branched**
-({@link OFFER_RULES}): an outbound undo is offered per STAGE (the units at its
-`from`), an inbound undo per JOURNAL MOVEMENT (the delivery it takes back), as
-ruling 219 states. Whether the sides converge is not ruled.
+## Undos are per JOURNAL MOVEMENT, on both ladders (owner, 2026-11-30)
 
-⚠️ **Built, not switched.** `tests/custody-offers.test.ts` pins the outbound
-arm equal to `custodyActionsFor` on every C1 baseline cell and context, and
-the inbound arm against C1's inbound steps and the manager's undo rule. Rule
-ids stay the wire vocabulary until W2 (ruling 255), so each offer carries
-both its transition id and today's rule.
+An undo takes back one recorded step: each forward movement on the booking
+(outside `settle`, and not a step made elsewhere) offers its slot's undo,
+naming the movement's row and units, so a delivery is taken back as it
+arrived and a serialized unit is never picked twice (ruling 75: a rewind is
+the step's typed undo row; ruling 219). Its `max` is the movement's quantity,
+capped at the units still at the stage it moved them TO (a step whose units
+have moved on offers nothing until the later step is undone) and, for a
+loss-mark undo (`must_precede_forward`), at what the records allow
+(`ctx.undoable`; absent, every unit marked off the holder and none off a
+return). Today's outbound menu undoes by STAGE; this replaces it at M1.
+
+⚠️ **Built, not switched.** `tests/custody-offers.test.ts` pins the forward
+offers equal to `custodyActionsFor` on every C1 baseline cell and over a
+sweep, and each outbound stage-undo's capacity equal to the movement undo
+of a movement large enough to hold it. Rule ids stay the wire vocabulary
+until W2 (ruling 255), so each offer carries both its transition id and
+today's rule.
 
 ### `LadderOffer`
 
@@ -42282,14 +42290,6 @@ interface LadderOfferContext {
 }
 ```
 
-### `OFFER_RULES`
-
-**How each side offers an undo**, declared rather than branched.
-
-```ts
-const OFFER_RULES: Sided<OfferRuleKey, UndoGrain>;
-```
-
 ### `OfferJournalMovement`
 
 One journal movement on this booking, as the movement-grain undo reads it.
@@ -42304,22 +42304,6 @@ interface OfferJournalMovement {
 }
 ```
 
-### `OfferRuleKey`
-
-The offer questions whose answer differs by side today.
-
-```ts
-type OfferRuleKey = "undo_grain";
-```
-
-### `UndoGrain`
-
-Where a side's undo offers come from.
-
-```ts
-type UndoGrain = "stage" | "movement";
-```
-
 ### `custodyOffers(ladder: L, booking: LadderOfferBooking<L>, journal: readonly OfferJournalMovement[], ctx: LadderOfferContext): LadderOffer[]`
 
 Every action the UI may offer on this booking, natural next first, then
@@ -42329,7 +42313,7 @@ forward in table order, then undos.
 
 - `ladder` — The booking's ladder
 - `booking` — Its line type and stored breakdown
-- `journal` — The booking's movements, read only on a side whose undos are per movement ({@link OFFER_RULES})
+- `journal` — The booking's movements: each forward one offers its undo
 - `ctx` — What the booking alone does not say
 
 ## `@cfs/core/utils/custody-row-sources`

@@ -20,7 +20,6 @@ import {
 } from "../src/schemas/mod.ts";
 import { ACTION_GAPS, ACTION_OFFER_CELLS, SIDE_ONLY_ACTIONS, sideOffers } from "../src/utils/document-actions.ts";
 import { ROW_SOURCE_RULES } from "../src/utils/custody-row-sources.ts";
-import { OFFER_RULES } from "../src/utils/custody-offers.ts";
 
 /**
  * Today's answers, captured from the pre-`Sided` functions (core `fa4c8e8e`)
@@ -115,8 +114,6 @@ const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
   initiator_derivation: ["books_nothing", "kept_alone"],
   // C8: how each side reads a projection row off its initiator, declared (`utils/custody-row-sources.ts`).
   row_sources: ["substitution", "unstated_signature"],
-  // C8: outbound undoes per stage, inbound per journal movement; not yet ruled (`utils/custody-offers.ts`).
-  offer_rules: ["undo_grain"],
 };
 
 /** The live one-sided and gap keys, per table. */
@@ -131,7 +128,6 @@ function liveOneSidedKeys(): Record<string, string[]> {
     kept_separate: [...KEPT_SEPARATE_IDS],
     initiator_derivation: sidedBaselineKeys(INITIATOR_DERIVATION).map((k) => k.key),
     row_sources: sidedBaselineKeys(ROW_SOURCE_RULES).map((k) => k.key),
-    offer_rules: sidedBaselineKeys(OFFER_RULES).map((k) => k.key),
   };
 }
 
@@ -157,7 +153,6 @@ Deno.test("Sided: every difference states its reason, and every gap what removes
       Object.entries(cells).flatMap(([k, c]) => (c && !("same" in c) ? [[`${t}:${k}`, c] as const] : []))
     ),
     ...Object.entries(ROW_SOURCE_RULES).flatMap(([k, c]) => (!("same" in c) ? [[`row_sources:${k}`, c] as const] : [])),
-    ...Object.entries(OFFER_RULES).flatMap(([k, c]) => (!("same" in c) ? [[`offer_rules:${k}`, c] as const] : [])),
   ];
   assert(all.length > 20, `the walk reached only ${all.length} differences`);
   for (const [key, d] of all) {
