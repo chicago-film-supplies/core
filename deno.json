@@ -138,11 +138,12 @@
     "setup": "deno install && git config core.hooksPath .githooks && deno task fetch-llms-docs",
     "fetch-llms-docs": "deno run --allow-net=zod.dev,docs.deno.com --allow-read --allow-write scripts/fetch-llms-docs.ts",
     "generate-schema-template-fields": "deno run --allow-read --allow-write scripts/generate-schema-template-fields.ts",
+    "generate-custody-doc": "deno run --allow-read --allow-write scripts/generate-custody-doc.ts",
     "generate-template-helpers": "deno run --allow-run --allow-read --allow-write scripts/generate-template-helpers.ts",
     "docs": "deno run --allow-run --allow-read --allow-write scripts/generate-api-docs.ts",
     "docs:check": "deno run --allow-run --allow-read scripts/generate-api-docs.ts --check",
     "check:declarations": "deno run --allow-read --allow-env scripts/check-declarations.ts",
-    "check:generated": "deno run --allow-read scripts/generate-schema-template-fields.ts --stdout | diff -u src/schemas/template-schema-fields.generated.ts - && deno run --allow-run --allow-read scripts/generate-template-helpers.ts --stdout | diff -u src/schemas/template-helpers.generated.ts -",
+    "check:generated": "deno run --allow-read scripts/generate-schema-template-fields.ts --stdout | diff -u src/schemas/template-schema-fields.generated.ts - && deno run --allow-run --allow-read scripts/generate-template-helpers.ts --stdout | diff -u src/schemas/template-helpers.generated.ts - && deno run --allow-read scripts/generate-custody-doc.ts --stdout | diff -u src/schemas/custody.generated.md -",
     "generate-lucide-icons": "deno run --allow-net=registry.npmjs.org --allow-read --allow-write scripts/generate-lucide-icons.ts",
     "audit:citations:inbound": "deno run --allow-read scripts/audit-inbound-citations.ts"
   },
