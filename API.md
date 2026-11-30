@@ -42229,7 +42229,8 @@ stage, from `committed` up, that does not close for the line type.
 
 ⚠️ **Undos differ by side today, and that is declared, not branched**
 ({@link OFFER_RULES}): an outbound undo is offered per STAGE (the units at its
-`from`), an inbound undo per JOURNAL MOVEMENT (the delivery it takes back).
+`from`), an inbound undo per JOURNAL MOVEMENT (the delivery it takes back), as
+ruling 219 states. Whether the sides converge is not ruled.
 
 ⚠️ **Built, not switched.** `tests/custody-offers.test.ts` pins the outbound
 arm equal to `custodyActionsFor` on every C1 baseline cell and context, and

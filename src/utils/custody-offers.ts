@@ -25,7 +25,8 @@
  *
  * ⚠️ **Undos differ by side today, and that is declared, not branched**
  * ({@link OFFER_RULES}): an outbound undo is offered per STAGE (the units at its
- * `from`), an inbound undo per JOURNAL MOVEMENT (the delivery it takes back).
+ * `from`), an inbound undo per JOURNAL MOVEMENT (the delivery it takes back), as
+ * ruling 219 states. Whether the sides converge is not ruled.
  *
  * ⚠️ **Built, not switched.** `tests/custody-offers.test.ts` pins the outbound
  * arm equal to `custodyActionsFor` on every C1 baseline cell and context, and
@@ -73,8 +74,11 @@ export const OFFER_RULES: Sided<OfferRuleKey, UndoGrain> = {
     payable: "movement",
     reason: "The fulfillment row menu undoes by stage (the units at the undo's `from`, net of what records allow). The " +
       "receipt undoes each journal movement as it was recorded, so a delivery is taken back as it arrived and names " +
-      "the row and units it moved (ruling 75: a rewind is the step's undo row, never a movement reversal).",
-    removed_by: "not yet ruled: decide one undo grain with M1, the one custody page (ruling 216)",
+      "the row and units it moved. Ruling 219 states the inbound arm (the one offer function takes the journal because " +
+      "the inbound undo is per movement); ruling 217 puts undos in the row and bulk menus of the one custody page; " +
+      "ruling 75 makes a rewind the step's undo row, never a movement reversal.",
+    removed_by: "unruled: whether the sides converge on one undo grain or keep this as a business difference. Goal 4 " +
+      "and rulings 33 and 80 lean to one grain; decide with M1, the one custody page (rulings 216-217)",
   },
 };
 
