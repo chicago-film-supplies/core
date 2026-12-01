@@ -42527,6 +42527,129 @@ exists.
 
 **Returns** — Each line row, by object identity, mapped to its source
 
+## `@cfs/core/utils/custody-legs`
+
+**A custody document's legs, on either ladder** (custody unification M1b-2,
+ruling 216; owner 2026-12-01).
+
+A fulfillment and a receipt carry the SAME scheme: `destinations[]` pairs
+(`PairCore`: `uid`, `dates`, `delivery`, `collection`) joined to `items[]`
+destination dividers by uid, with group dividers and lines under them. Their
+bookings name a leg the same way too (`{source}:{product}:{leg}[:{sig}]`,
+`buildBookingId` and `inboundBookingIdFor` assemble one grammar). So the walk
+from a document to its legs — which lines sit under which leg, which booking
+each line resolves to, which way the leg's work is going and when it is due —
+is ONE walk, written once here and read by the pick-sheet fold (outbound) and
+by the custody page on both sides.
+
+The leg's DIRECTION is read in stages through the ladder's table, never in
+stored keys: a leg is on its way BACK once nothing on it is still before the
+holder (`quoted`, `committed`, `transit_to_holder`, `staged`) and some unit is
+held at a stage that does not close for its line type. On the outbound ladder
+that is `pickSheetLegDirection` exactly (pinned in
+`tests/custody-legs.test.ts`): a rental `out` is in flight, a sale's `out` is
+terminal. On the inbound ladder it is a Subrent whose units are all in:
+the leg's next step is the send-back.
+
+### `CustodyLeg`
+
+One leg: a destination divider, its pair, its rows and the bookings they resolve to.
+
+```ts
+interface CustodyLeg {
+  uid: string;
+  name: string;
+  index: number;
+  pair: P;
+  lines: CustodyLegLine<I>[];
+  bookings: B[];
+  direction: PickSheetLegType;
+  due_at: string | null;
+}
+```
+
+### `CustodyLegBooking`
+
+A booking as the leg walk reads it: its id, line type and stored breakdown.
+
+```ts
+interface CustodyLegBooking {
+  readonly uid: string;
+  readonly type: LadderLineType<L>;
+  readonly breakdown: LadderBreakdown<L>;
+}
+```
+
+### `CustodyLegDoc`
+
+The document the walk reads: the SOURCE document's uid (its bookings' first segment), its items and pairs.
+
+```ts
+interface CustodyLegDoc {
+  uid: string;
+  items: readonly I[];
+  destinations: readonly P[];
+}
+```
+
+### `CustodyLegItem`
+
+An `items[]` row as the leg walk reads it: a divider, or a line with its quantity.
+
+```ts
+interface CustodyLegItem {
+  uid: string;
+  type: string;
+  name: string;
+  path: string[];
+  quantity?: number;
+}
+```
+
+### `CustodyLegLine`
+
+One row under a leg's divider, and the supplied booking it resolves to.
+
+```ts
+interface CustodyLegLine {
+  item: I;
+  uid_booking: string | null;
+}
+```
+
+### `CustodyLegPair`
+
+A `destinations[]` pair as the leg walk reads it (`PairCore`, both sides).
+
+```ts
+interface CustodyLegPair {
+  uid: string;
+  dates: typeLiteral;
+}
+```
+
+### `custodyLegs(ladder: L, doc: CustodyLegDoc<I, P>, bookings: readonly B[]): CustodyLeg<I, P, B>[]`
+
+Every leg of a custody document, in document order: each destination divider
+that has a pair, the rows under it, and the supplied bookings those rows
+resolve to. A leg whose rows resolve to no booking is still listed, with no
+bookings; a caller that wants only legs with work filters on that.
+
+`bookings` is whatever slice the caller holds (an order's whole membership,
+an open band): a line whose booking is not in it resolves to `null`.
+
+### `legDirection(ladder: L, bookings: readonly Pick<CustodyLegBooking<L>, "type" | "breakdown">[]): PickSheetLegType`
+
+Which way a leg's work is going, from its bookings' custody.
+
+`collection` once nothing on the leg is still before the holder and some
+unit is held at a stage that does not close for its line type; else
+`delivery`. Empty → `delivery`.
+
+### `legDueAt(direction: PickSheetLegType, pair: CustodyLegPair): string | null`
+
+When a leg is next due: its collection start on the way back, its delivery start on the way out, each falling back to the other.
+
 ## `@cfs/core/utils/custody-sections`
 
 ### `LadderSection`
@@ -59805,7 +59928,7 @@ interface PickSheetFoldResult {
 }
 ```
 
-### `bookingOccurrencesByBooking(orderUid: string, items: FulfillmentItemType[], destinations: readonly typeLiteral[]): Map<string, BookingOccurrence[]>`
+### `bookingOccurrencesByBooking(orderUid: string, items: Array<FulfillmentItemType | PurchaseReceiptItemType>, destinations: readonly typeLiteral[]): Map<string, BookingOccurrence[]>`
 
 Every aggregate booking's occurrences in ONE fulfillment, keyed by booking uid.
 
@@ -59827,6 +59950,8 @@ at all.
 
 Exported for the receipt (`MovementSessionItem.owner_path`), so the pick sheet
 and the receipt designate the SAME row rather than deriving ownership twice.
+It reads a purchase receipt's items too: both custody documents share the
+divider scheme and the booking id grammar (custody unification M1b-2).
 
 ### `chooseBookingOwner(occurrences: readonly T[]): T | null`
 

@@ -44,15 +44,13 @@
  *
  * @module
  */
-import type { Booking, Fulfillment, FulfillmentItemType } from "../schemas/mod.ts";
+import type { Booking, Fulfillment, FulfillmentItemType, PurchaseReceiptItemType } from "../schemas/mod.ts";
 import {
   type PickSheetBooking,
   type PickSheetDestination,
   type PickSheetGateType,
   pickSheetGateAdmits,
   type PickSheetItem,
-  pickSheetLegAdmits,
-  pickSheetLegDirection,
   type PickSheetLegType,
   type PickSheetOrder,
   type PickSheetScope,
@@ -61,6 +59,7 @@ import type { OrgPathNodeType } from "../schemas/mod.ts";
 import { buildBookingId } from "./booking-id.ts";
 import { sumBookingsBreakdown } from "./bookings.ts";
 import { getItemSubtreeRange } from "./orders.ts";
+import { custodyLegs, legDirection, legDueAt } from "./custody-legs.ts";
 
 /** What {@link foldPickSheet} produces before any page is clipped. */
 export interface PickSheetFoldResult {
@@ -99,28 +98,6 @@ function bookingUidFor(
   pairUid: string,
 ): string {
   return buildBookingId(orderUid, item, item.path, pairUid);
-}
-
-/**
- * When a leg is next due — the field the sheet is ordered on.
- *
- * ⭐ **The direction is `pickSheetLegDirection`'s, and this function owns only
- * the date selection.** It used to carry the predicate inline — computing the
- * direction and discarding it, keeping just the date it chose. Naming that fact
- * in `schemas/pick-sheet.ts` is what lets a packing list be drawn for one
- * direction; keeping a second copy here is how the two would disagree the first
- * time either was edited.
- *
- * The custody rule itself, and the non-rental-`out` case that makes it subtle,
- * are documented on `pickSheetLegDirection` rather than restated here.
- */
-function dueAtForLeg(
-  pair: { dates: { delivery_start: string | null; collection_start: string | null } },
-  bookings: readonly Booking[],
-): string | null {
-  return pickSheetLegDirection(bookings) === "collection"
-    ? pair.dates.collection_start ?? pair.dates.delivery_start
-    : pair.dates.delivery_start ?? pair.dates.collection_start;
 }
 
 /** Project a booking to what a warehouse document may state — no money. */
@@ -336,19 +313,16 @@ export function foldPickSheet(input: {
       continue;
     }
 
-    const bookingByUid = new Map(orderBookings.map((b) => [b.uid, b]));
     const legs: PickSheetDestination[] = [];
 
-    for (let i = 0; i < fulfillment.items.length; i++) {
-      const divider = fulfillment.items[i];
-      if (divider.type !== "destination") continue;
-
-      const pair = fulfillment.destinations.find((d) => d.uid === divider.uid);
-      if (!pair) continue;
+    // The walk from the document to its legs is `custodyLegs`, the one author
+    // both ladders read (custody unification M1b-2); the sheet's own rules (the
+    // gate, the scope, the complete band, the owners) are applied over it.
+    for (const walked of custodyLegs("outbound", { uid: orderUid, items: fulfillment.items, destinations: fulfillment.destinations }, orderBookings)) {
+      const { pair } = walked;
+      const divider = { uid: walked.uid, name: walked.name };
       if (!pickSheetGateAdmits(pair, gate)) continue;
       if (scope.kind === "destination" && !destinationScopeAdmits(scope, pair.delivery.uid)) continue;
-
-      const { endIndex } = getItemSubtreeRange(fulfillment.items, i);
 
       const items: PickSheetItem[] = [];
       // First-appearance order, deduped: a booking is aggregate per
@@ -368,9 +342,10 @@ export function foldPickSheet(input: {
       // overcount rather than a cross-leg one (api-cloudrun#933).
       const occurrences = new Map<string, BookingOccurrence[]>();
 
-      for (let j = i + 1; j <= endIndex; j++) {
-        const item = fulfillment.items[j];
-        const resolved = bookingUidForItem(orderUid, item, pair, bookingByUid);
+      // `uid_booking` is the line's booking when the membership slice holds it,
+      // `null` for a divider or a line whose booking is not in the slice.
+      const bookingByUid = new Map(walked.bookings.map((b) => [b.uid, b] as const));
+      for (const { item, uid_booking: resolved } of walked.lines) {
         // A complete booking is shown only on an ORDER sheet (core#96); on a
         // work list its line keeps no booking, and says why.
         const complete = resolved !== null && bookingByUid.get(resolved)!.status === "complete";
@@ -411,7 +386,7 @@ export function foldPickSheet(input: {
       // this leg's CUSTODY, so it cannot be asked until `legBookings` is
       // populated. Hoisting it next to `pickSheetGateAdmits` would read the
       // empty set and answer `delivery` for every leg.
-      if (!pickSheetLegAdmits(legBookings, leg)) continue;
+      if (leg !== null && legDirection("outbound", legBookings) !== leg) continue;
 
       stampOwners(items, occurrences);
 
@@ -419,7 +394,7 @@ export function foldPickSheet(input: {
         uid: divider.uid,
         name: divider.name,
         destination: pair,
-        due_at: dueAtForLeg(pair, [...bookingByUid.values()].filter((b) => seen.has(b.uid))),
+        due_at: legDueAt(legDirection("outbound", legBookings), pair),
         quantity: legBookings.reduce((sum, b) => sum + b.quantity, 0),
         breakdown: sumBreakdowns(legBookings),
         bookings: legBookings,
@@ -498,33 +473,6 @@ function samePath(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * The booking a line resolves to, or `null`.
- *
- * `null` for a divider, for a leg whose pair names no delivery endpoint (nothing
- * can be addressed there), and — deliberately — for a line whose booking is not
- * in the membership slice. The slice is the OPEN band, so a `complete` booking
- * reads as no booking here rather than as a closed one, which is what keeps the
- * sheet a list of work rather than a history.
- */
-function bookingUidForItem(
-  orderUid: string,
-  item: FulfillmentItemType,
-  pair: { uid: string; delivery: { uid: string | null } },
-  bookingByUid: ReadonlyMap<string, Booking>,
-): string | null {
-  if (item.type === "destination" || item.type === "group") return null;
-  // ⚠️ **No `delivery.uid === null` guard, deliberately.** This function used to
-  // refuse an endpoint-less leg because the id embedded the delivery uid and so
-  // could not be built. It can be built now, and the refusal has moved upstream
-  // to a stronger place: `Booking.uid_destination_delivery` is a required
-  // `FirestoreId`, so such a booking is unwritable. Refusing here as well would
-  // be a second, weaker copy of that rule — and one that drops real work off a
-  // packing list the day the schema changes.
-  const uid = bookingUidFor(orderUid, item, pair.uid);
-  return bookingByUid.has(uid) ? uid : null;
-}
-
-/**
  * Every aggregate booking's occurrences in ONE fulfillment, keyed by booking uid.
  *
  * The whole-document counterpart to the leg-scoped map {@link foldPickSheet}
@@ -545,12 +493,14 @@ function bookingUidForItem(
  *
  * Exported for the receipt (`MovementSessionItem.owner_path`), so the pick sheet
  * and the receipt designate the SAME row rather than deriving ownership twice.
+ * It reads a purchase receipt's items too: both custody documents share the
+ * divider scheme and the booking id grammar (custody unification M1b-2).
  */
 export function bookingOccurrencesByBooking(
   orderUid: string,
   // Non-readonly to match `getItemSubtreeRange`, which the fold hands the
   // same array. Does not mutate it.
-  items: FulfillmentItemType[],
+  items: Array<FulfillmentItemType | PurchaseReceiptItemType>,
   destinations: readonly { uid: string; delivery: { uid: string | null } }[],
 ): Map<string, BookingOccurrence[]> {
   const out = new Map<string, BookingOccurrence[]>();

@@ -804,6 +804,10 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // What an operator may do next on a booking, on both ladders (custody unification W1 C8):
   // a menu over the lever's rules. A template renders custody that already moved.
   "custody-offers": ["custodyOffers"],
+  // A custody document's legs on both ladders (custody unification M1b-2): the
+  // walk the pick-sheet fold and the custody page share. A template renders the
+  // fold's legs (`PickSheetDestination.due_at`), it never walks a document.
+  "custody-legs": ["custodyLegs", "legDirection", "legDueAt"],
   // The custody page's section model on both ladders (custody unification M1b,
   // ruling 216): which column pairs a ladder draws and where a booking set
   // stands. A page's layout over live bookings; a template renders a document.
