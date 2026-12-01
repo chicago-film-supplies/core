@@ -59910,8 +59910,8 @@ into one namespace would collide rows that are not the same row. See
 ## 🔴 Why this is in `@cfs/core` rather than beside either caller
 
 It had two homes and one rule. `api-cloudrun/src/lib/pickSheetFold.ts` built
-the wire document and `manager/src/utils/pickSheet.ts` built the screen's
-sections — same inputs, same primitives, and the same sentence in both
+the wire document and the manager's pick-sheet wrapper (deleted in custody
+M1b-2; the screen now reads `custodyLegs`) built the screen's sections — same inputs, same primitives, and the same sentence in both
 docblocks. Two copies of a membership rule is how the `||` defect in
 `pickSheetGateAdmits` survived as long as it did, and it is why the screen and
 the printed document could disagree about what is at a destination. There is

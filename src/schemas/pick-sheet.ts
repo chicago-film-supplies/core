@@ -16,10 +16,11 @@
  * repeat because both are read-only inputs — the same contract
  * {@link ./movement-session.ts} states for the journal.
  *
- * ⚠️ **This is NOT the manager's `PickSheetSection`**
- * (`manager/src/utils/pickSheet.ts`), which is a RENDER model: it carries whole
- * `Booking` objects and `Map`s keyed by item path, neither of which crosses a
- * wire. This one is the document a non-realtime caller is handed.
+ * ⚠️ **This is NOT a render model.** The manager's former `PickSheetSection`
+ * (its pick-sheet wrapper, deleted in custody M1b-2 when the fulfillment page
+ * moved onto `custodyLegs`) carried whole `Booking` objects and `Map`s keyed by
+ * item path, neither of which crosses a wire. This one is the document a
+ * non-realtime caller is handed.
  *
  * ⭐ **The owner designation, however, DID cross over** (`beta.381`), and the
  * line it moved is worth knowing: the manager's *representation* of it stayed
