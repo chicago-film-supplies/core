@@ -61,6 +61,9 @@ const INBOUND_KEYS: ReadonlySet<string> = new Set(INBOUND_BREAKDOWN_KEYS);
 const isOutboundKey = (k: string): k is BookingBreakdownKeyType => OUTBOUND_KEYS.has(k);
 const isInboundKey = (k: string): k is InboundBreakdownKeyType => INBOUND_KEYS.has(k);
 
+/** A fixed instant: tests that need an order give each movement its own `number`. */
+const T0 = "2026-11-30T09:00:00.000-06:00";
+
 const pick = (o: { rule: string; max: number; natural: boolean }): FixtureOffer => ({ rule: o.rule, max: o.max, natural: o.natural });
 
 /** A small deterministic PRNG, so a failing sweep reproduces. */
@@ -79,15 +82,15 @@ const UNDO_RULES: ReadonlySet<string> = new Set(CUSTODY_RULES.filter((r) => r.di
 const outboundKeyOf = (stage: string): BookingBreakdownKeyType | undefined =>
   BOOKING_BREAKDOWN_KEYS.find((k) => CUSTODY_LADDERS.outbound.key_map.rental[k] === stage);
 
-/** One movement per outbound forward slot an operator sends, each `quantity` big: the journal that holds every stage undo. */
-function bigJournal(quantity: number): OfferJournalMovement[] {
-  const out: OfferJournalMovement[] = [];
+/** One journal per outbound forward slot an operator sends, each a single `quantity`-big movement alone on its row. */
+function slotJournals(quantity: number): OfferJournalMovement[][] {
+  const out: OfferJournalMovement[][] = [];
   for (const id of CUSTODY_TRANSITION_IDS) {
     const t = CUSTODY_TRANSITIONS[id];
     const from = outboundKeyOf(t.from);
     const to = outboundKeyOf(t.to);
     if (t.direction !== "forward" || from === undefined || to === undefined) continue;
-    out.push({ uid: `m-${id}`, custody: { from, to }, quantity, units: [], path_source_item: ["leg", "row"] });
+    out.push([{ uid: `m-${id}`, custody: { from, to }, quantity, units: [], path_source_item: ["leg", "row"], date: T0, number: 1 }]);
   }
   return out;
 }
@@ -124,10 +127,12 @@ Deno.test("custodyOffers (outbound) equals custodyActionsFor over a sweep: forwa
     const old = custodyActionsFor(booking, { canPrepCheckout: canStage, unflaggedReturned, undoable }).map(pick);
     const ctx = { canStage, unflaggedReturned, undoable };
     const label = JSON.stringify({ type, breakdown, canStage, unflaggedReturned, undoable });
-    const now = custodyOffers("outbound", { type, breakdown }, bigJournal(1000), ctx);
+    const now = custodyOffers("outbound", { type, breakdown }, [], ctx);
     assertEquals(now.filter((o) => o.direction === "forward").map(pick), old.filter((o) => !UNDO_RULES.has(o.rule)), label);
-    // Each stage undo's capacity is the undo of a movement big enough to hold it.
-    const undosNow = new Map(now.filter((o) => o.direction === "undo").map((o) => [o.rule, o.max]));
+    // Each stage undo's capacity is the undo of a movement big enough to hold it, alone on its row.
+    const undosNow = new Map(
+      slotJournals(1000).flatMap((j) => custodyOffers("outbound", { type, breakdown }, j, ctx)).filter((o) => o.direction === "undo").map((o) => [o.rule, o.max]),
+    );
     const undosOld = new Map(old.filter((o) => UNDO_RULES.has(o.rule)).map((o) => [o.rule, o.max]));
     assertEquals(undosNow, undosOld, label);
   }
@@ -178,8 +183,10 @@ Deno.test("custodyOffers (inbound) offers each journal movement's undo by today'
         uid: `m-${r.id}`,
         custody: { from: r.from, to: r.to },
         quantity: 2,
-        units: [{ number: 7 }],
+        units: [{ number: 7 }, { number: 8 }],
         path_source_item: ["leg", "row"],
+        date: T0,
+        number: 1,
       };
       // The manager's rule, plus one fact it never needed to check: the undo applies to this line type at all
       // (C1's applier, at a cell holding units where the step put them; a Buy is never sent back).
@@ -188,7 +195,7 @@ Deno.test("custodyOffers (inbound) offers each journal movement's undo by today'
       const got = custodyOffers("inbound", { type, breakdown }, [m], { canStage: true }).filter((o) => o.movement);
       assertEquals(got.map((o) => o.rule), expected === null ? [] : [expected], `${type} ${r.id}`);
       if (expected !== null) {
-        assertEquals(got[0].movement, { uid: m.uid, units: [7], path_source_item: ["leg", "row"] });
+        assertEquals(got[0].movement, { uid: m.uid, units: [7, 8], path_source_item: ["leg", "row"] });
         assertEquals(got[0].max, 2);
         undos++;
       }
@@ -196,12 +203,85 @@ Deno.test("custodyOffers (inbound) offers each journal movement's undo by today'
   }
   assert(undos > 4, `offered only ${undos} movement undos`);
   // A movement whose units have moved on offers nothing until the later step is undone.
-  const received: OfferJournalMovement = { uid: "m-r", custody: { from: "ordered", to: "received" }, quantity: 2, units: [], path_source_item: ["leg", "row"] };
+  const received: OfferJournalMovement = { uid: "m-r", custody: { from: "ordered", to: "received" }, quantity: 2, units: [], path_source_item: ["leg", "row"], date: T0, number: 1 };
   const movedOn = { ...emptyInboundBreakdown(), stocked: 2 };
   assertEquals(custodyOffers("inbound", { type: "rental", breakdown: movedOn }, [received], { canStage: true }).filter((o) => o.movement), []);
   const partly = { ...emptyInboundBreakdown(), received: 1, stocked: 1 };
   assertEquals(custodyOffers("inbound", { type: "rental", breakdown: partly }, [received], { canStage: true }).filter((o) => o.movement).map((o) => o.max), [1]);
   // A movement naming no row cannot be undone through the lever.
-  const noRow: OfferJournalMovement = { uid: "m", custody: { from: "ordered", to: "received" }, quantity: 1, units: [], path_source_item: [] };
+  const noRow: OfferJournalMovement = { uid: "m", custody: { from: "ordered", to: "received" }, quantity: 1, units: [], path_source_item: [], date: T0, number: 1 };
   assertEquals(custodyOffers("inbound", { type: "rental", breakdown }, [noRow], { canStage: true }).filter((o) => o.movement), []);
+});
+
+// ── Netting over a real journal (owner, 2026-11-30: newest first) ──────────
+//
+// The pins above hold ONE movement per journal, where "the units still at the
+// stage" and "this movement's units" are the same number, so they cannot see
+// an already-undone movement or a shared booking. Every expected value below
+// is worked by hand from the journal, never computed by `custodyOffers`.
+
+/** An outbound movement on `row`, the `n`-th in the journal. */
+function mv(n: number, from: string, to: string, quantity: number, row = "a", units: number[] = []): OfferJournalMovement {
+  return { uid: `m${n}`, custody: { from, to } as OfferJournalMovement["custody"], quantity, units: units.map((number) => ({ number })), path_source_item: ["leg", row], date: T0, number: n };
+}
+
+/** The undo offers as `[key, max]`. */
+const undos = (offers: ReturnType<typeof custodyOffers>) => offers.filter((o) => o.direction === "undo").map((o) => [o.key, o.max] as const);
+
+Deno.test("custodyOffers nets a movement that was already undone: it offers nothing", () => {
+  // prep 5, check out 3, undo that check-out, check out 2 → prepped 3, out 2.
+  const journal = [mv(1, "reserved", "prepped", 5), mv(2, "prepped", "out", 3), mv(3, "out", "prepped", 3), mv(4, "prepped", "out", 2)];
+  const breakdown = fullBookingBreakdown({ prepped: 3, out: 2 });
+  const offers = custodyOffers("outbound", { type: "rental", breakdown }, journal, { canStage: true });
+  // m2 is spent: the 2 units out are m4's. Before the netting m2 also offered 2 (4 for 2 out).
+  assertEquals(undos(offers), [["unprep:m1", 3], ["check_out_undo:m4", 2]]);
+  // The journal's order is read off date and number, never off the array.
+  assertEquals(undos(custodyOffers("outbound", { type: "rental", breakdown }, [...journal].reverse(), { canStage: true })), undos(offers));
+});
+
+Deno.test("custodyOffers hands a stage's units to its movements newest first, each capped at its own quantity", () => {
+  // check out 2, then 3 more, then check in 4 → out 1, returned 4.
+  const journal = [mv(1, "reserved", "prepped", 5), mv(2, "prepped", "out", 2), mv(3, "prepped", "out", 3), mv(4, "out", "returned", 4)];
+  const breakdown = fullBookingBreakdown({ out: 1, returned: 4 });
+  // 1 out: the newest check-out (m3) holds it, m2 none. Nothing prepped: m1 offers nothing.
+  assertEquals(undos(custodyOffers("outbound", { type: "rental", breakdown }, journal, { canStage: true })), [["check_out_undo:m3", 1], ["check_in_undo:m4", 4]]);
+});
+
+Deno.test("custodyOffers caps a movement at what its ROW holds, not the booking", () => {
+  // Rows a and b share the booking. a checks out 2 and returns them; b checks out 3.
+  const journal = [mv(1, "prepped", "out", 2, "a"), mv(2, "prepped", "out", 3, "b"), mv(3, "out", "returned", 2, "a")];
+  const breakdown = fullBookingBreakdown({ out: 3, returned: 2 });
+  // Booking-wide 3 are out, but row a holds none of them.
+  assertEquals(undos(custodyOffers("outbound", { type: "rental", breakdown }, journal, { canStage: true })), [["check_out_undo:m2", 3], ["check_in_undo:m3", 2]]);
+});
+
+Deno.test("custodyOffers caps a row at the booking's stored units where the journal is short", () => {
+  const journal = [mv(1, "prepped", "out", 3, "a"), mv(2, "prepped", "out", 2, "b")];
+  // The stored breakdown wins: 2 out, across both rows, newest first.
+  const breakdown = fullBookingBreakdown({ out: 2 });
+  assertEquals(undos(custodyOffers("outbound", { type: "rental", breakdown }, journal, { canStage: true })), [["check_out_undo:m2", 2]]);
+});
+
+Deno.test("custodyOffers names only a movement's units still at the stage, each claimed by the newest movement that put it there", () => {
+  // Units 1,2,3 checked out, the check-out undone, then unit 2 checked out again.
+  const journal = [mv(1, "prepped", "out", 3, "a", [1, 2, 3]), mv(2, "out", "prepped", 3, "a", [1, 2, 3]), mv(3, "prepped", "out", 1, "a", [2])];
+  const breakdown = fullBookingBreakdown({ prepped: 2, out: 1 });
+  const offers = custodyOffers("outbound", { type: "rental", breakdown }, journal, { canStage: true }).filter((o) => o.direction === "undo");
+  assertEquals(offers.map((o) => [o.key, o.max, o.movement?.units]), [["check_out_undo:m3", 1, [2]]]);
+});
+
+Deno.test("custodyOffers spends a loss-mark undo's records allowance newest first", () => {
+  const journal = [mv(1, "prepped", "out", 3), mv(2, "out", "lost", 1), mv(3, "out", "lost", 1)];
+  const breakdown = fullBookingBreakdown({ out: 1, lost: 2 });
+  // The records allow one undo: the newest mark takes it.
+  assertEquals(
+    undos(custodyOffers("outbound", { type: "rental", breakdown }, journal, { canStage: true, undoable: { mark_lost_undo: 1 } })),
+    [["check_out_undo:m1", 1], ["mark_lost_undo:m3", 1]],
+  );
+});
+
+Deno.test("custodyOffers (inbound) nets the same way: a receipt already undone offers nothing", () => {
+  const journal = [mv(1, "ordered", "received", 4), mv(2, "received", "ordered", 4), mv(3, "ordered", "received", 1)];
+  const breakdown = { ...emptyInboundBreakdown(), ordered: 3, received: 1 };
+  assertEquals(undos(custodyOffers("inbound", { type: "rental", breakdown }, journal, { canStage: true })), [["receive_undo:m3", 1]]);
 });

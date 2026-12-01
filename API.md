@@ -42311,17 +42311,22 @@ An undo takes back one recorded step: each forward movement on the booking
 (outside `settle`, and not a step made elsewhere) offers its slot's undo,
 naming the movement's row and units, so a delivery is taken back as it
 arrived and a serialized unit is never picked twice (ruling 75: a rewind is
-the step's typed undo row; ruling 219). Its `max` is the movement's quantity,
-capped at the units still at the stage it moved them TO (a step whose units
-have moved on offers nothing until the later step is undone) and, for a
-loss-mark undo (`must_precede_forward`), at what the records allow
-(`ctx.undoable`; absent, every unit marked off the holder and none off a
-return). Today's outbound menu undoes by STAGE; this replaces it at M1.
+the step's typed undo row; ruling 219). Its `max` is the share of the units
+its ROW still holds at the stage it moved them TO, handed out NEWEST FIRST
+over the row's movements into that stage (a step already undone, or whose
+units have moved on, offers nothing), capped at its own quantity, the
+booking's stored units there and, for a loss-mark undo
+(`must_precede_forward`), what the records allow (`ctx.undoable`; absent,
+every unit marked off the holder and none off a return). Today's outbound
+menu undoes by STAGE; this replaces it at M1. See `movementUndos`.
 
 ⚠️ **Built, not switched.** `tests/custody-offers.test.ts` pins the forward
 offers equal to `custodyActionsFor` on every C1 baseline cell and over a
 sweep, and each outbound stage-undo's capacity equal to the movement undo
-of a movement large enough to hold it. Rule ids stay the wire vocabulary
+of a movement large enough to hold it (alone on its row), and the netting
+over multi-step journals against hand-worked literals. That second half is
+what the first could not see: on a one-movement journal "the stage's units"
+and "this movement's units" are the same number. Rule ids stay the wire vocabulary
 until W2 (ruling 255), so each offer carries both its transition id and
 today's rule.
 
@@ -42369,6 +42374,8 @@ interface LadderOfferContext {
 ### `OfferJournalMovement`
 
 One journal movement on this booking, as the movement-grain undo reads it.
+`date` and `number` order the journal ({@link journalOrder}), so a caller
+may pass it in any order: an undo nets newest first.
 
 ```ts
 interface OfferJournalMovement {

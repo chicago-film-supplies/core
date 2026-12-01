@@ -28,17 +28,22 @@
  * (outside `settle`, and not a step made elsewhere) offers its slot's undo,
  * naming the movement's row and units, so a delivery is taken back as it
  * arrived and a serialized unit is never picked twice (ruling 75: a rewind is
- * the step's typed undo row; ruling 219). Its `max` is the movement's quantity,
- * capped at the units still at the stage it moved them TO (a step whose units
- * have moved on offers nothing until the later step is undone) and, for a
- * loss-mark undo (`must_precede_forward`), at what the records allow
- * (`ctx.undoable`; absent, every unit marked off the holder and none off a
- * return). Today's outbound menu undoes by STAGE; this replaces it at M1.
+ * the step's typed undo row; ruling 219). Its `max` is the share of the units
+ * its ROW still holds at the stage it moved them TO, handed out NEWEST FIRST
+ * over the row's movements into that stage (a step already undone, or whose
+ * units have moved on, offers nothing), capped at its own quantity, the
+ * booking's stored units there and, for a loss-mark undo
+ * (`must_precede_forward`), what the records allow (`ctx.undoable`; absent,
+ * every unit marked off the holder and none off a return). Today's outbound
+ * menu undoes by STAGE; this replaces it at M1. See `movementUndos`.
  *
  * ⚠️ **Built, not switched.** `tests/custody-offers.test.ts` pins the forward
  * offers equal to `custodyActionsFor` on every C1 baseline cell and over a
  * sweep, and each outbound stage-undo's capacity equal to the movement undo
- * of a movement large enough to hold it. Rule ids stay the wire vocabulary
+ * of a movement large enough to hold it (alone on its row), and the netting
+ * over multi-step journals against hand-worked literals. That second half is
+ * what the first could not see: on a one-movement journal "the stage's units"
+ * and "this movement's units" are the same number. Rule ids stay the wire vocabulary
  * until W2 (ruling 255), so each offer carries both its transition id and
  * today's rule.
  *
@@ -63,6 +68,7 @@ import {
   type TransitionArm,
 } from "../schemas/mod.ts";
 import { type LadderBreakdown, type StageCounts, storedStages } from "./custody-status.ts";
+import { journalOrder, type JournalOrdered } from "./journal.ts";
 
 /** What an offer list needs that the booking alone does not carry. */
 export interface LadderOfferContext {
@@ -82,8 +88,12 @@ export interface LadderOfferContext {
   undoable?: Readonly<Partial<Record<string, number>>>;
 }
 
-/** One journal movement on this booking, as the movement-grain undo reads it. */
-export interface OfferJournalMovement {
+/**
+ * One journal movement on this booking, as the movement-grain undo reads it.
+ * `date` and `number` order the journal ({@link journalOrder}), so a caller
+ * may pass it in any order: an undo nets newest first.
+ */
+export interface OfferJournalMovement extends JournalOrdered {
   readonly uid: string;
   readonly custody: MovementCustodyType | null;
   readonly quantity: number;
@@ -204,8 +214,27 @@ export function custodyOffers<L extends BookingLadderType>(
  * The undos: each journal movement whose custody step is a forward step this
  * ladder's operator may send (`wire_allowed`, outside `settle`: a settle is its
  * out-of-service record's to undo), naming its row, offered as the slot's undo
- * (the reverse transition, itself an undo) for at most the movement's quantity
- * and the units still where it put them. Journal order is kept.
+ * (the reverse transition, itself an undo). Offers come back in journal order.
+ *
+ * 🔴 **A movement offers only the units it still accounts for, netted NEWEST
+ * FIRST** (owner, 2026-11-30). An undo names no movement (ruling 75), so which
+ * forward movement a later undo or a later step took units from is not
+ * recorded; this reads it as the newest. Per (row, stage), the units the ROW
+ * still holds at the stage (its journal net) are handed to the forward
+ * movements INTO that stage newest first, each taking at most its own
+ * quantity. So a movement already undone, or whose units moved on, offers
+ * nothing, and one row's undos never add up to more than the row holds. Three
+ * more budgets are consumed the same way:
+ *
+ * - the booking's stored units at the stage, across every row (the breakdown
+ *   wins where a journal is short);
+ * - a loss-mark undo's records allowance per rule (`ctx.undoable`; absent,
+ *   every unit marked off the holder and none off a return);
+ * - on a serialized product, the movement's own UNITS still at the stage on its
+ *   row, each unit claimed by the newest movement that put it there.
+ *
+ * ⚠️ Units a row received by a row move or a rebook (`{null → k}`) have no
+ * forward movement on the row, so nothing offers their undo here.
  */
 function movementUndos<L extends BookingLadderType>(
   ladder: L,
@@ -215,13 +244,46 @@ function movementUndos<L extends BookingLadderType>(
   ctx: LadderOfferContext,
 ): LadderOffer[] {
   const maps: Readonly<Record<string, Readonly<Record<string, CustodyStage>>>> = CUSTODY_LADDERS[ladder].key_map;
-  const stageOf = (key: string): CustodyStage | undefined => maps[type]?.[key];
-  const out: LadderOffer[] = [];
-  for (const m of journal) {
-    if (m.custody === null || m.custody.from === null || m.custody.to === null) continue;
-    if (m.path_source_item === null || m.path_source_item.length === 0 || m.quantity <= 0) continue;
+  const stageOf = (key: string | null): CustodyStage | undefined => (key === null ? undefined : maps[type]?.[key]);
+  const ordered = [...journal].sort(journalOrder);
+  const rowOf = (m: OfferJournalMovement): string | null =>
+    m.path_source_item === null || m.path_source_item.length === 0 ? null : m.path_source_item.join("/");
+
+  // Each row's net units and named units per stage, folded in journal order.
+  const net = new Map<string, number>();
+  const unitsAt = new Map<string, Set<number>>();
+  const cell = (row: string, stage: CustodyStage) => `${row}|${stage}`;
+  for (const m of ordered) {
+    const row = rowOf(m);
+    if (row === null || m.custody === null) continue;
     const from = stageOf(m.custody.from);
     const to = stageOf(m.custody.to);
+    if (from !== undefined) {
+      net.set(cell(row, from), (net.get(cell(row, from)) ?? 0) - m.quantity);
+      for (const u of m.units) unitsAt.get(cell(row, from))?.delete(u.number);
+    }
+    if (to !== undefined) {
+      net.set(cell(row, to), (net.get(cell(row, to)) ?? 0) + m.quantity);
+      const set = unitsAt.get(cell(row, to)) ?? new Set<number>();
+      for (const u of m.units) set.add(u.number);
+      unitsAt.set(cell(row, to), set);
+    }
+  }
+
+  interface Candidate {
+    m: OfferJournalMovement;
+    row: string;
+    at: CustodyStage;
+    undoId: CustodyTransitionId;
+    undo: LadderTransition<string>;
+  }
+  const candidates: Candidate[] = [];
+  for (const m of ordered) {
+    const row = rowOf(m);
+    if (row === null || m.custody === null || m.quantity <= 0) continue;
+    const from = stageOf(m.custody.from);
+    const to = stageOf(m.custody.to);
+    if (from === undefined || to === undefined) continue;
     const id = CUSTODY_TRANSITION_IDS.find((t) => CUSTODY_TRANSITIONS[t].from === from && CUSTODY_TRANSITIONS[t].to === to);
     if (id === undefined || CUSTODY_TRANSITIONS[id].direction !== "forward") continue;
     const forward = slotOf(ladder, id);
@@ -229,23 +291,52 @@ function movementUndos<L extends BookingLadderType>(
     const undoId = inverseTransition(id);
     const undo = slotOf(ladder, undoId);
     if (undo === null || CUSTODY_TRANSITIONS[undoId].direction !== "undo" || armOf(undo, type) === null) continue;
-    const here = at(stages, CUSTODY_TRANSITIONS[undoId].from);
-    let max = Math.min(m.quantity, here);
-    if (undo.must_precede_forward) {
-      const fallback = CUSTODY_TRANSITIONS[undoId].to === "held" ? here : 0;
-      max = Math.min(max, ctx.undoable === undefined ? fallback : ctx.undoable[undo.rule] ?? 0);
+    candidates.push({ m, row, at: to, undoId, undo });
+  }
+
+  // The budgets, each consumed newest first.
+  const rowLeft = new Map<string, number>();
+  const stageLeft = new Map<CustodyStage, number>();
+  const ruleLeft = new Map<string, number>();
+  const claimed = new Set<string>();
+  const shares = new Map<OfferJournalMovement, { max: number; units: number[] }>();
+  for (const c of [...candidates].reverse()) {
+    const key = cell(c.row, c.at);
+    const here = at(stages, c.at);
+    // A loss-mark undo's records allowance: absent records, every unit marked off the holder and none off a return.
+    const fallback = CUSTODY_TRANSITIONS[c.undoId].to === "held" ? here : 0;
+    const ruleBudget = ruleLeft.get(c.undo.rule) ?? (ctx.undoable === undefined ? fallback : ctx.undoable[c.undo.rule] ?? 0);
+    let max = Math.min(c.m.quantity, Math.max(0, rowLeft.get(key) ?? net.get(key) ?? 0), stageLeft.get(c.at) ?? here);
+    if (c.undo.must_precede_forward) max = Math.min(max, ruleBudget);
+    let units: number[] = [];
+    if (c.m.units.length > 0) {
+      const there = unitsAt.get(key) ?? new Set<number>();
+      const mine = c.m.units.map((u) => u.number).filter((n) => there.has(n) && !claimed.has(`${key}|${n}`)).sort((a, b) => a - b);
+      max = Math.min(max, mine.length);
+      units = mine.slice(0, Math.max(0, max));
+      for (const n of units) claimed.add(`${key}|${n}`);
     }
-    if (max <= 0) continue;
+    max = Math.max(0, max);
+    rowLeft.set(key, Math.max(0, rowLeft.get(key) ?? net.get(key) ?? 0) - max);
+    stageLeft.set(c.at, (stageLeft.get(c.at) ?? here) - max);
+    if (c.undo.must_precede_forward) ruleLeft.set(c.undo.rule, ruleBudget - max);
+    shares.set(c.m, { max, units });
+  }
+
+  const out: LadderOffer[] = [];
+  for (const c of candidates) {
+    const share = shares.get(c.m)!;
+    if (share.max <= 0) continue;
     out.push({
-      key: `${undo.rule}:${m.uid}`,
-      transition: undoId,
-      rule: undo.rule,
-      label: undo.label,
-      section: undo.section,
-      max,
+      key: `${c.undo.rule}:${c.m.uid}`,
+      transition: c.undoId,
+      rule: c.undo.rule,
+      label: c.undo.label,
+      section: c.undo.section,
+      max: share.max,
       natural: false,
       direction: "undo",
-      movement: { uid: m.uid, units: m.units.map((u) => u.number), path_source_item: [...m.path_source_item] },
+      movement: { uid: c.m.uid, units: share.units, path_source_item: [...c.m.path_source_item!] },
     });
   }
   return out;
