@@ -815,6 +815,7 @@ export {
   type UpdatePricingSettingsInput,
   UpdatePricingSettingsInputSchema,
 } from "./pricing-settings.ts";
+export { type TaxCatalogStamp, TaxCatalogStampSchema } from "./tax-catalog-stamp.ts";
 export { type SettingsDocument, SettingsSchema } from "./settings.ts";
 
 export {

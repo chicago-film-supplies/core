@@ -6423,7 +6423,7 @@
         {
           "kind": "typeAlias",
           "name": "SettingsDocument",
-          "declaration": "type SettingsDocument = BillingSettings | PricingSettings;",
+          "declaration": "type SettingsDocument = BillingSettings | PricingSettings | TaxCatalogStamp;",
           "doc": "Any `settings/{uid}` document. Narrow on `uid`."
         },
         {
@@ -7109,6 +7109,18 @@
           "name": "TagUpdated",
           "declaration": "type TagUpdated = EventEnvelope<Tag> & typeLiteral;",
           "doc": ""
+        },
+        {
+          "kind": "interface",
+          "name": "TaxCatalogStamp",
+          "declaration": "interface TaxCatalogStamp {\n  uid: \"tax-catalog\";\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "doc": "The tax catalog version singleton (`settings/tax-catalog`)."
+        },
+        {
+          "kind": "variable",
+          "name": "TaxCatalogStampSchema",
+          "declaration": "const TaxCatalogStampSchema: z.ZodType<TaxCatalogStamp>;",
+          "doc": "Zod schema for TaxCatalogStamp."
         },
         {
           "kind": "interface",

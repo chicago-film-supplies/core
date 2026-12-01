@@ -14257,7 +14257,7 @@ interface SetLocationProductDefaultInputType {
 Any `settings/{uid}` document. Narrow on `uid`.
 
 ```ts
-type SettingsDocument = BillingSettings | PricingSettings;
+type SettingsDocument = BillingSettings | PricingSettings | TaxCatalogStamp;
 ```
 
 ### `SettingsSchema`
@@ -15853,6 +15853,29 @@ const TagSchema: z.ZodType<Tag>;
 
 ```ts
 type TagUpdated = EventEnvelope<Tag> & typeLiteral;
+```
+
+### `TaxCatalogStamp`
+
+The tax catalog version singleton (`settings/tax-catalog`).
+
+```ts
+interface TaxCatalogStamp {
+  uid: "tax-catalog";
+  version: number;
+  created_by: ActorRefType;
+  updated_by: ActorRefType;
+  created_at: FirestoreTimestampType;
+  updated_at: FirestoreTimestampType;
+}
+```
+
+### `TaxCatalogStampSchema`
+
+Zod schema for TaxCatalogStamp.
+
+```ts
+const TaxCatalogStampSchema: z.ZodType<TaxCatalogStamp>;
 ```
 
 ### `TaxClass`
