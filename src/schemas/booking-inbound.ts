@@ -54,6 +54,7 @@ import {
   type MovementUnitInputType,
 } from "./transaction.ts";
 import { type InboundCustodyRuleId, InboundCustodyRuleIdEnum, inboundCustodyRule } from "./custody.ts";
+import { CUSTODY_TRANSITION_IDS, CUSTODY_TRANSITIONS, isLadderTransition } from "./custody-transitions.ts";
 
 /**
  * An inbound booking's status, DERIVED from its breakdown and never sent:
@@ -288,18 +289,41 @@ export const InboundBookingAction: z.ZodType<InboundBookingActionType> = z.objec
 });
 
 /**
- * An ordered list of actions on ONE inbound booking. Each (rule, row) pair at
- * most once: a movement's id is `{session}|{type}|{subject}` under the ROW's
- * sub-session (ruling 65), so a repeat would write one movement twice. Make it
- * two saves, or one action with the summed quantity.
+ * Each inbound rule's movement-id slot, read off its transition's `slot_key`
+ * (`CUSTODY_TRANSITIONS`). The RENTAL arm is read first, as the outbound
+ * `duplicateCustodySlots` does: wherever an inbound rule has both arms they
+ * carry the same slot, and a Subrent-only rule has no sale arm.
+ */
+const INBOUND_SLOT_BY_RULE: ReadonlyMap<InboundCustodyRuleId, string> = new Map(
+  CUSTODY_TRANSITION_IDS.flatMap((id) => {
+    const slot = CUSTODY_TRANSITIONS[id].inbound;
+    if (!isLadderTransition(slot)) return [];
+    const arm = slot.arms.rental ?? slot.arms.sale;
+    return arm === null ? [] : [[slot.rule, arm.slot_key] as const];
+  }),
+);
+
+/**
+ * An ordered list of actions on ONE inbound booking. Each (movement slot, row)
+ * pair at most once: a movement's id is `{session}|{type}|{subject}` under the
+ * ROW's sub-session (ruling 65), so a repeat would write one movement twice.
+ * Keyed on the SLOT, not the rule (core#159): `receive_damaged` and its undo
+ * both write a `receive_flag`, and `settle_damaged` and `settle_lost` both a
+ * `return_to_supplier`. The applier (`applyInboundCustodyActions`) refuses the
+ * same pairs. Make it two saves, or one action with the summed quantity.
  */
 export const InboundBookingActions: z.ZodType<InboundBookingActionType[]> = z.array(InboundBookingAction).min(1).superRefine(
   (actions, ctx) => {
     const seen = new Set<string>();
     actions.forEach((a, i) => {
-      const slot = `${a.rule}|${a.path_source_item.join("/")}`;
+      const movement = INBOUND_SLOT_BY_RULE.get(a.rule) ?? a.rule;
+      const slot = `${movement}|${a.path_source_item.join("/")}`;
       if (seen.has(slot)) {
-        ctx.addIssue({ code: "custom", path: [i], message: `"${a.rule}" is named twice for one row; sum the quantity or make two saves` });
+        ctx.addIssue({
+          code: "custom",
+          path: [i],
+          message: `two actions would write the same "${movement}" movement for one row; sum the quantity or make two saves`,
+        });
       }
       seen.add(slot);
     });

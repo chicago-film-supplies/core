@@ -15,6 +15,7 @@ import {
   schemas,
 } from "../src/schemas/mod.ts";
 import { getTestDoc, type TestDocOptionsWithNow } from "../src/schemas/testing.ts";
+import { INBOUND_CUSTODY_RULE_IDS, inboundCustodyRule } from "../src/schemas/custody.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
 const NOW: TestDocOptionsWithNow = { now: mockTimestamp };
@@ -173,7 +174,7 @@ Deno.test("inbound lever: only a receive captures a serial", () => {
   );
 });
 
-Deno.test("inbound lever: one (rule, row) per booking, and one booking per request", () => {
+Deno.test("inbound lever: one (movement, row) per booking, and one booking per request", () => {
   const twice = [{ rule: "receive", quantity: 1, path_source_item: ROW }, { rule: "receive", quantity: 1, path_source_item: ROW }];
   assert(!InboundBookingActions.safeParse(twice).success, "one row received twice in one save would write one movement id twice");
   const twoRows = [{ rule: "receive", quantity: 1, path_source_item: ROW }, { rule: "receive", quantity: 1, path_source_item: [LEG, "11111111-2222-4333-8444-555555555555", PRODUCT] }];
@@ -183,4 +184,37 @@ Deno.test("inbound lever: one (rule, row) per booking, and one booking per reque
   assert(BulkInboundBookingUpdateInput.safeParse(body).success);
   assert(!BulkInboundBookingUpdateInput.safeParse({ ...body, updates: [update, update] }).success);
   assert(!BulkInboundBookingUpdateInput.safeParse({ ...body, date: "2026-11-12" }).success, "a bare date is refused, as everywhere");
+});
+
+Deno.test("inbound lever: the wire keys a repeat on the MOVEMENT slot, not the rule (core#159)", () => {
+  const OTHER_ROW = [LEG, "11111111-2222-4333-8444-555555555555", PRODUCT];
+  const flagPair = (second: string[]) => [
+    { rule: "receive_damaged", quantity: 1, path_source_item: ROW },
+    { rule: "receive_damaged_undo", quantity: 1, path_source_item: second },
+  ];
+  const oneRow = InboundBookingActions.safeParse(flagPair(ROW));
+  assert(!oneRow.success, "receive_damaged and its undo on one row both write {row}|receive_flag|{booking}");
+  assertEquals(oneRow.error.issues.map((i) => i.message), [
+    'two actions would write the same "receive_flag" movement for one row; sum the quantity or make two saves',
+  ]);
+  assert(InboundBookingActions.safeParse(flagPair(OTHER_ROW)).success, "on two rows they take their own sub-sessions");
+
+  // The wire refuses exactly what the applier refuses: two rules on one row
+  // collide iff a booking type's arms write one movement type. Every pair of
+  // rules, so a new rule sharing a movement is caught here, not at the commit.
+  for (const a of INBOUND_CUSTODY_RULE_IDS) {
+    for (const b of INBOUND_CUSTODY_RULE_IDS) {
+      const [ra, rb] = [inboundCustodyRule(a), inboundCustodyRule(b)];
+      const collides = (["rental", "sale"] as const).some((t) => {
+        const [x, y] = [ra[t], rb[t]];
+        return x !== null && y !== null && x.movement !== null && x.movement === y.movement;
+      });
+      const parsed = InboundBookingActions.safeParse([
+        { rule: a, quantity: 1, path_source_item: ROW },
+        { rule: b, quantity: 1, path_source_item: ROW },
+      ]);
+      const refusedForSlot = !parsed.success && parsed.error.issues.some((i) => i.message.startsWith("two actions would write"));
+      assertEquals(refusedForSlot, collides, `${a} + ${b} on one row`);
+    }
+  }
 });

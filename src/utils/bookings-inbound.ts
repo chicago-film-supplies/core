@@ -352,9 +352,9 @@ function inboundService(axis: InboundServiceSide): OOSReasonType | null {
  * Throws {@link CustodyRefusal} on a rule the booking type may not take (a Buy
  * is never sent back or settled), a non-positive quantity, a short source
  * bucket, or two actions that would write one movement id: an id is
- * `{row sub-session}|{type}|{booking}`, so the slot is (movement type, row) —
- * which is wider than the wire's (rule, row) check, because `receive_damaged`
- * and its undo are both a `receive_flag`. Never clamps.
+ * `{row sub-session}|{type}|{booking}`, so the slot is (movement type, row),
+ * the same key the wire refine (`InboundBookingActions`) checks since core#159:
+ * `receive_damaged` and its undo are both a `receive_flag`. Never clamps.
  *
  * ⚠️ **A settle row is legal HERE.** The wire refuses it (`InboundBookingAction`);
  * the out-of-service record's `return_to_supplier` reaches the lever as an

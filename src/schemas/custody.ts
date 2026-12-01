@@ -1098,8 +1098,9 @@ export const BookingAction: z.ZodType<BookingActionType> = z.object({
  * `purchase-item|{path}` precedent), so two rows of one booking take the same
  * step in one save without colliding, and one row taking it twice still does.
  * The SLOT, not the rule, because a slot is what an id carries: two rules may
- * write one movement type (the inbound refine keys `rule|path` because there
- * the rule is the slot).
+ * write one movement type. The inbound refine (`InboundBookingActions`) keys
+ * the same way, off `CUSTODY_TRANSITIONS`' `slot_key`: there too a rule is not
+ * its slot (`receive_damaged` and its undo are both a `receive_flag`; core#159).
  *
  * The slot is read off the RENTAL arm: a sale's arms are a subset whose
  * movements are distinct per rule, so the rental reading is the stricter one.

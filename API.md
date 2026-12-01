@@ -6487,10 +6487,13 @@ interface InboundBookingActionType {
 
 ### `InboundBookingActions`
 
-An ordered list of actions on ONE inbound booking. Each (rule, row) pair at
-most once: a movement's id is `{session}|{type}|{subject}` under the ROW's
-sub-session (ruling 65), so a repeat would write one movement twice. Make it
-two saves, or one action with the summed quantity.
+An ordered list of actions on ONE inbound booking. Each (movement slot, row)
+pair at most once: a movement's id is `{session}|{type}|{subject}` under the
+ROW's sub-session (ruling 65), so a repeat would write one movement twice.
+Keyed on the SLOT, not the rule (core#159): `receive_damaged` and its undo
+both write a `receive_flag`, and `settle_damaged` and `settle_lost` both a
+`return_to_supplier`. The applier (`applyInboundCustodyActions`) refuses the
+same pairs. Make it two saves, or one action with the summed quantity.
 
 ```ts
 const InboundBookingActions: z.ZodType<InboundBookingActionType[]>;
@@ -19216,8 +19219,9 @@ its ROW's sub-session (`{rowSub}|{type}|{booking}`, the inbound
 `purchase-item|{path}` precedent), so two rows of one booking take the same
 step in one save without colliding, and one row taking it twice still does.
 The SLOT, not the rule, because a slot is what an id carries: two rules may
-write one movement type (the inbound refine keys `rule|path` because there
-the rule is the slot).
+write one movement type. The inbound refine (`InboundBookingActions`) keys
+the same way, off `CUSTODY_TRANSITIONS`' `slot_key`: there too a rule is not
+its slot (`receive_damaged` and its undo are both a `receive_flag`; core#159).
 
 The slot is read off the RENTAL arm: a sale's arms are a subset whose
 movements are distinct per rule, so the rental reading is the stricter one.
@@ -24290,10 +24294,13 @@ interface InboundBookingActionType {
 
 ### `InboundBookingActions`
 
-An ordered list of actions on ONE inbound booking. Each (rule, row) pair at
-most once: a movement's id is `{session}|{type}|{subject}` under the ROW's
-sub-session (ruling 65), so a repeat would write one movement twice. Make it
-two saves, or one action with the summed quantity.
+An ordered list of actions on ONE inbound booking. Each (movement slot, row)
+pair at most once: a movement's id is `{session}|{type}|{subject}` under the
+ROW's sub-session (ruling 65), so a repeat would write one movement twice.
+Keyed on the SLOT, not the rule (core#159): `receive_damaged` and its undo
+both write a `receive_flag`, and `settle_damaged` and `settle_lost` both a
+`return_to_supplier`. The applier (`applyInboundCustodyActions`) refuses the
+same pairs. Make it two saves, or one action with the summed quantity.
 
 ```ts
 const InboundBookingActions: z.ZodType<InboundBookingActionType[]>;
@@ -24721,8 +24728,9 @@ its ROW's sub-session (`{rowSub}|{type}|{booking}`, the inbound
 `purchase-item|{path}` precedent), so two rows of one booking take the same
 step in one save without colliding, and one row taking it twice still does.
 The SLOT, not the rule, because a slot is what an id carries: two rules may
-write one movement type (the inbound refine keys `rule|path` because there
-the rule is the slot).
+write one movement type. The inbound refine (`InboundBookingActions`) keys
+the same way, off `CUSTODY_TRANSITIONS`' `slot_key`: there too a rule is not
+its slot (`receive_damaged` and its undo are both a `receive_flag`; core#159).
 
 The slot is read off the RENTAL arm: a sale's arms are a subset whose
 movements are distinct per rule, so the rental reading is the stricter one.
@@ -41209,9 +41217,9 @@ inbound lever (`PUT /purchase-receipts/{uid}/bookings`, ruling 75).
 Throws {@link CustodyRefusal} on a rule the booking type may not take (a Buy
 is never sent back or settled), a non-positive quantity, a short source
 bucket, or two actions that would write one movement id: an id is
-`{row sub-session}|{type}|{booking}`, so the slot is (movement type, row) —
-which is wider than the wire's (rule, row) check, because `receive_damaged`
-and its undo are both a `receive_flag`. Never clamps.
+`{row sub-session}|{type}|{booking}`, so the slot is (movement type, row),
+the same key the wire refine (`InboundBookingActions`) checks since core#159:
+`receive_damaged` and its undo are both a `receive_flag`. Never clamps.
 
 ⚠️ **A settle row is legal HERE.** The wire refuses it (`InboundBookingAction`);
 the out-of-service record's `return_to_supplier` reaches the lever as an
