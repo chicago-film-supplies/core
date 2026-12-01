@@ -110,6 +110,12 @@ export interface OfferJournalMovement extends JournalOrdered {
    * that holds both halves: pass the document's journal with this set.
    */
   readonly uid_booking?: string | null;
+  /**
+   * Its product. A transfer pairs its halves by session AND product: one order
+   * write (an extension over several grains, a grain carry) puts every grain's
+   * pair in one session. Absent, halves pair by session alone.
+   */
+  readonly uid_product?: string;
 }
 
 /** One action the UI may offer on a booking. */
@@ -269,9 +275,10 @@ interface Holding {
  * one to undo). A row move (`row_move_out` / `row_move_in`) and a rebook (a
  * grain carry, a complete-order repoint, a rental extension and its undo) are
  * written as an out half `{k → null}` and an in half `{null → k}` in one
- * session. The out half takes the cell's OLDEST-held units (the newest stay, as
+ * session (paired per product: one write can carry several grains). The out
+ * half takes the cell's OLDEST-held units (the newest stay, as
  * the netting reads it) and carries their forward movements in a pool keyed by
- * (session, stage); the in half draws on that pool in order, so the carried
+ * (session, product, stage); the in half draws on that pool in order, so the carried
  * movement's undo is offered on the row and booking that now hold the units.
  * An in half the pool cannot explain is held by no movement: it occupies units
  * and offers nothing. A rebook crosses bookings, so pass the DOCUMENT's
@@ -293,7 +300,9 @@ function movementUndos<L extends BookingLadderType>(
   const rowOf = (m: OfferJournalMovement): string | null =>
     !m.path_source_item || m.path_source_item.length === 0 ? null : m.path_source_item.join("/");
   const cell = (b: string, row: string, stage: CustodyStage) => `${b}|${row}|${stage}`;
-  const sessionOf = (m: OfferJournalMovement): string => parseMovementId(m.uid)?.uuidSession ?? m.uid;
+  /** The pool a transfer half pours into or draws from: its session and product, per stage. */
+  const poolOf = (m: OfferJournalMovement, stage: CustodyStage): string =>
+    `${parseMovementId(m.uid)?.uuidSession ?? m.uid}|${m.uid_product ?? ""}|${stage}`;
 
   /** The forward movement an undo would take back, or `null` when this step offers none. */
   const originOf = (m: OfferJournalMovement, id: CustodyTransitionId): UndoOrigin | null => {
@@ -337,7 +346,7 @@ function movementUndos<L extends BookingLadderType>(
       if (to === undefined) {
         // An out half: its units leave the cell oldest-held first, taking their history into the pool.
         let take = m.quantity;
-        const carried = pool.get(`${sessionOf(m)}|${from}`) ?? [];
+        const carried = pool.get(poolOf(m, from)) ?? [];
         for (const { h, has } of heldNow(key)) {
           if (take <= 0) break;
           const part = Math.min(has, take);
@@ -347,7 +356,7 @@ function movementUndos<L extends BookingLadderType>(
           carried.push({ origin: h.origin, qty: part });
         }
         if (take > 0) carried.push({ origin: null, qty: take });
-        pool.set(`${sessionOf(m)}|${from}`, carried);
+        pool.set(poolOf(m, from), carried);
       }
       net.set(key, (net.get(key) ?? 0) - m.quantity);
       for (const u of m.units) unitsAt.get(key)?.delete(u.number);
@@ -357,7 +366,7 @@ function movementUndos<L extends BookingLadderType>(
       if (from === undefined) {
         // An in half: it draws on its session's pool, in order.
         let left = m.quantity;
-        const carried = pool.get(`${sessionOf(m)}|${to}`) ?? [];
+        const carried = pool.get(poolOf(m, to)) ?? [];
         while (left > 0 && carried.length > 0) {
           const head = carried[0];
           const part = Math.min(head.qty, left);

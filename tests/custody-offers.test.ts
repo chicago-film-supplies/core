@@ -375,3 +375,20 @@ Deno.test("custodyOffers names the units a row move carried, on the row that hol
   const offers = custodyOffers("outbound", { type: "rental", breakdown: fullBookingBreakdown({ out: 3 }) }, journal, { canStage: true }).filter((o) => o.direction === "undo");
   assertEquals(offers.map((o) => [o.key, o.max, o.movement?.units]), [["check_out_undo:m1", 1, [1]], ["check_out_undo:m1@leg/b", 2, [2, 3]]]);
 });
+
+Deno.test("custodyOffers pairs a transfer's halves per product: one session can move several grains", () => {
+  // One extension session moves 2 of product P (checked out by m1) and 1 of product Q (checked out by m2).
+  const p = (m: OfferJournalMovement, product: string): OfferJournalMovement => ({ ...m, uid_product: product });
+  const journal = [
+    p(on("AP", mv(1, "prepped", "out", 2)), "P"),
+    p(on("AQ", mv(2, "prepped", "out", 1)), "Q"),
+    p(half(3, "s1", "rebook_out", "out", 2, ["leg", "a"], "AP"), "P"),
+    p(half(4, "s1", "rebook_out", "out", 1, ["leg", "a"], "AQ"), "Q"),
+    p(half(5, "s1", "rebook_in", "out", 1, ["legB", "a"], "BQ"), "Q"),
+    p(half(6, "s1", "rebook_in", "out", 2, ["legB", "a"], "BP"), "P"),
+  ];
+  const ctx = { canStage: true };
+  // Paired by session alone, BQ's in half would draw P's carried check-out first.
+  assertEquals(undos(custodyOffers("outbound", { uid: "BQ", type: "rental", breakdown: fullBookingBreakdown({ out: 1 }) }, journal, ctx)), [["check_out_undo:m2@legB/a", 1]]);
+  assertEquals(undos(custodyOffers("outbound", { uid: "BP", type: "rental", breakdown: fullBookingBreakdown({ out: 2 }) }, journal, ctx)), [["check_out_undo:m1@legB/a", 2]]);
+});

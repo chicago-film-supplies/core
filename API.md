@@ -42389,6 +42389,7 @@ interface OfferJournalMovement {
   readonly units: ReadonlyArray<typeLiteral>;
   readonly path_source_item?: readonly string[] | null;
   readonly uid_booking?: string | null;
+  readonly uid_product?: string;
 }
 ```
 

@@ -19890,7 +19890,7 @@
         {
           "kind": "interface",
           "name": "OfferJournalMovement",
-          "declaration": "interface OfferJournalMovement {\n  readonly uid: string;\n  readonly custody: MovementCustodyType | null;\n  readonly quantity: number;\n  readonly units: ReadonlyArray<typeLiteral>;\n  readonly path_source_item?: readonly string[] | null;\n  readonly uid_booking?: string | null;\n}",
+          "declaration": "interface OfferJournalMovement {\n  readonly uid: string;\n  readonly custody: MovementCustodyType | null;\n  readonly quantity: number;\n  readonly units: ReadonlyArray<typeLiteral>;\n  readonly path_source_item?: readonly string[] | null;\n  readonly uid_booking?: string | null;\n  readonly uid_product?: string;\n}",
           "doc": "One journal movement on this booking, as the movement-grain undo reads it.\n`date` and `number` order the journal ({@link journalOrder}), so a caller\nmay pass it in any order: an undo nets newest first."
         },
         {
