@@ -318,7 +318,7 @@ function movementUndos<L extends BookingLadderType>(
   const unitsAt = new Map<string, Set<number>>();
   const holdings = new Map<string, Holding[]>();
   /** Carried holdings waiting for their in half, per (session, stage). */
-  const pool = new Map<string, Array<{ origin: UndoOrigin | null; qty: number }>>();
+  const pool = new Map<string, Array<{ origin: UndoOrigin | null; qty: number; units: number[] }>>();
 
   const hold = (key: string, h: Holding) => holdings.set(key, [...(holdings.get(key) ?? []), h]);
 
@@ -345,17 +345,24 @@ function movementUndos<L extends BookingLadderType>(
       const key = cell(b, row, from);
       if (to === undefined) {
         // An out half: its units leave the cell oldest-held first, taking their history into the pool.
+        // A half that names no units (a row move off any key but `prepped`: a booking's unit
+        // sets are not per row) still moves the units its holdings put here, so they travel too.
         let take = m.quantity;
         const carried = pool.get(poolOf(m, from)) ?? [];
+        const named = new Set(m.units.map((u) => u.number));
+        const here = unitsAt.get(key) ?? new Set<number>();
         for (const { h, has } of heldNow(key)) {
           if (take <= 0) break;
           const part = Math.min(has, take);
           if (part <= 0) continue;
+          const own = (h.origin?.m.units ?? []).map((u) => u.number).filter((n) => here.has(n) && (named.size === 0 || named.has(n)));
+          const units = own.sort((a, c) => a - c).slice(0, part);
+          if (named.size === 0) for (const n of units) here.delete(n);
           h.qty -= part;
           take -= part;
-          carried.push({ origin: h.origin, qty: part });
+          carried.push({ origin: h.origin, qty: part, units });
         }
-        if (take > 0) carried.push({ origin: null, qty: take });
+        if (take > 0) carried.push({ origin: null, qty: take, units: [] });
         pool.set(poolOf(m, from), carried);
       }
       net.set(key, (net.get(key) ?? 0) - m.quantity);
@@ -367,14 +374,18 @@ function movementUndos<L extends BookingLadderType>(
         // An in half: it draws on its session's pool, in order.
         let left = m.quantity;
         const carried = pool.get(poolOf(m, to)) ?? [];
+        const landing = unitsAt.get(key) ?? new Set<number>();
         while (left > 0 && carried.length > 0) {
           const head = carried[0];
           const part = Math.min(head.qty, left);
           hold(key, { origin: head.origin, qty: part, seq, path: [...m.path_source_item!] });
+          // A half naming its units lands them below; one naming none lands what its out half carried.
+          if (m.units.length === 0) for (const n of head.units.splice(0, part)) landing.add(n);
           head.qty -= part;
           left -= part;
           if (head.qty <= 0) carried.shift();
         }
+        unitsAt.set(key, landing);
         if (left > 0) hold(key, { origin: null, qty: left, seq, path: [...m.path_source_item!] });
       } else {
         // A forward step holds the units it put here; one that offers no undo (a settle, a step made

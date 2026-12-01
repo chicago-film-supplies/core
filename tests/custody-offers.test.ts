@@ -392,3 +392,15 @@ Deno.test("custodyOffers pairs a transfer's halves per product: one session can 
   assertEquals(undos(custodyOffers("outbound", { uid: "BQ", type: "rental", breakdown: fullBookingBreakdown({ out: 1 }) }, journal, ctx)), [["check_out_undo:m2@legB/a", 1]]);
   assertEquals(undos(custodyOffers("outbound", { uid: "BP", type: "rental", breakdown: fullBookingBreakdown({ out: 2 }) }, journal, ctx)), [["check_out_undo:m1@legB/a", 2]]);
 });
+
+Deno.test("custodyOffers carries a serialized row's units across a row move that names none (any key but prepped)", () => {
+  // Units 1,2,3 checked out on row a; the row moves to b while out. The pair names no units:
+  // a booking's unit sets are not per row, so only a `prepped` pair names them.
+  const journal = [
+    mv(1, "prepped", "out", 3, "a", [1, 2, 3]),
+    half(2, "s1", "row_move_out", "out", 3, ["leg", "a"]),
+    half(3, "s1", "row_move_in", "out", 3, ["leg", "b"]),
+  ];
+  const offers = custodyOffers("outbound", { type: "rental", breakdown: fullBookingBreakdown({ out: 3 }) }, journal, { canStage: true }).filter((o) => o.direction === "undo");
+  assertEquals(offers.map((o) => [o.key, o.max, o.movement?.units]), [["check_out_undo:m1@leg/b", 3, [1, 2, 3]]]);
+});
