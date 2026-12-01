@@ -171,3 +171,13 @@ Deno.test("remainingBilling: refused accounts decide nothing; `bills` is the acc
   assertEquals(cat.remainingBilling(refused).refused, true);
   assertEquals(cat.remainingBilling(refused).bills, false);
 });
+
+Deno.test("ACTION_SIDES.trackingReachesXero: a card SPEND keeps its tracking in CFS; every other billing document sends it to Xero (billing ruling 260)", () => {
+  const reaches = cat.ACTION_SIDES.payable.trackingReachesXero;
+  // Xero refuses any edit to a reconciled SPEND; an ACCPAY takes a tracking-only edit.
+  assertEquals(reaches({ origin: "linked", xero_document: "bank_transaction" }), false);
+  assertEquals(reaches({ origin: "linked", xero_document: "invoice" }), true);
+  assertEquals(reaches({ origin: "pushed", xero_document: "invoice" }), true);
+  // An ACCREC has no SPEND twin: an invoice's tracking always reaches Xero.
+  assertEquals(cat.ACTION_SIDES.receivable.trackingReachesXero({}), true);
+});

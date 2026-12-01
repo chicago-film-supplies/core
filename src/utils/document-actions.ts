@@ -168,6 +168,15 @@ export interface ActionSide {
    */
   takesSettlement(doc: object): boolean;
   /**
+   * Does a tracking edit of this billing document reach Xero (billing ruling
+   * 260)? On an ACCPAY or an ACCREC it does: a settled document takes a
+   * tracking-only edit there (`INVOICE_FIELD_FREEZE.tracking`), sent Xero first.
+   * A payable card bill (`xero_document: "bank_transaction"`) is a reconciled
+   * SPEND, and Xero refuses any edit to one, so its tracking is saved in CFS
+   * only and Xero keeps its own.
+   */
+  trackingReachesXero(doc: object): boolean;
+  /**
    * May an operator push a billing document Xero has not got yet? The create
    * idempotency differs (`SIDE_CONTRACTS` list, ruling 51): an invoice `POST`
    * upserts on its number, so an unlinked invoice is pushed by ISSUING it; the
@@ -207,6 +216,7 @@ export const ACTION_SIDES: Readonly<Record<Side, ActionSide>> = {
     nouns: { initiator: "order", billing: "invoice", credit: "credit note" },
     authorship: () => "cfs",
     takesSettlement: () => true,
+    trackingReachesXero: () => true,
     pushCreates: false,
     creditCapsByPool: false,
     creditNeedsScope: false,
@@ -217,6 +227,7 @@ export const ACTION_SIDES: Readonly<Record<Side, ActionSide>> = {
     nouns: { initiator: "purchase", billing: "bill", credit: "supplier credit" },
     authorship: (doc) => (doc as { origin?: string }).origin === "linked" ? "linked" : "pushed",
     takesSettlement: (doc) => (doc as { xero_document?: string }).xero_document === "invoice",
+    trackingReachesXero: (doc) => (doc as { xero_document?: string }).xero_document === "invoice",
     pushCreates: true,
     creditCapsByPool: true,
     creditNeedsScope: true,

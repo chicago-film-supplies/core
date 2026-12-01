@@ -45351,6 +45351,7 @@ interface ActionSide {
   closeWaitsForReturn: boolean;
   authorship(doc: object): BillingAuthorship;
   takesSettlement(doc: object): boolean;
+  trackingReachesXero(doc: object): boolean;
   counterparty(doc: object): string | null;
 }
 ```

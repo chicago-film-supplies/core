@@ -21569,7 +21569,7 @@
         {
           "kind": "interface",
           "name": "ActionSide",
-          "declaration": "interface ActionSide {\n  nouns: Readonly<Record<DocumentActionRole, string>>;\n  pushCreates: boolean;\n  creditCapsByPool: boolean;\n  creditNeedsScope: boolean;\n  closeWaitsForReturn: boolean;\n  authorship(doc: object): BillingAuthorship;\n  takesSettlement(doc: object): boolean;\n  counterparty(doc: object): string | null;\n}",
+          "declaration": "interface ActionSide {\n  nouns: Readonly<Record<DocumentActionRole, string>>;\n  pushCreates: boolean;\n  creditCapsByPool: boolean;\n  creditNeedsScope: boolean;\n  closeWaitsForReturn: boolean;\n  authorship(doc: object): BillingAuthorship;\n  takesSettlement(doc: object): boolean;\n  trackingReachesXero(doc: object): boolean;\n  counterparty(doc: object): string | null;\n}",
           "doc": "**Everything that differs between the sides in the action catalog** — data,\nnever an `if side`, each entry a domain fact with its reason (ruling 51)."
         },
         {
