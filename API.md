@@ -42317,8 +42317,11 @@ over the row's movements into that stage (a step already undone, or whose
 units have moved on, offers nothing), capped at its own quantity, the
 booking's stored units there and, for a loss-mark undo
 (`must_precede_forward`), what the records allow (`ctx.undoable`; absent,
-every unit marked off the holder and none off a return). Today's outbound
-menu undoes by STAGE; this replaces it at M1. See `movementUndos`.
+every unit marked off the holder and none off a return). A row move or a
+rebook carries its units' history, so the step that put them there is
+still the one offered, on the row and booking that hold them now (owner,
+2026-12-01: an undo reverses a mistake). Today's outbound menu undoes by
+STAGE; this replaces it at M1. See `movementUndos`.
 
 ⚠️ **Built, not switched.** `tests/custody-offers.test.ts` pins the forward
 offers equal to `custodyActionsFor` on every C1 baseline cell and over a
@@ -42354,6 +42357,7 @@ A booking as {@link custodyOffers} reads it.
 
 ```ts
 interface LadderOfferBooking {
+  readonly uid?: string;
   readonly type: LadderLineType<L>;
   readonly breakdown: LadderBreakdown<L>;
 }
@@ -42383,7 +42387,8 @@ interface OfferJournalMovement {
   readonly custody: MovementCustodyType | null;
   readonly quantity: number;
   readonly units: ReadonlyArray<typeLiteral>;
-  readonly path_source_item: readonly string[] | null;
+  readonly path_source_item?: readonly string[] | null;
+  readonly uid_booking?: string | null;
 }
 ```
 

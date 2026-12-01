@@ -285,3 +285,93 @@ Deno.test("custodyOffers (inbound) nets the same way: a receipt already undone o
   const breakdown = { ...emptyInboundBreakdown(), ordered: 3, received: 1 };
   assertEquals(undos(custodyOffers("inbound", { type: "rental", breakdown }, journal, { canStage: true })), [["receive_undo:m3", 1]]);
 });
+
+// ── A transfer carries its units' history (owner, 2026-12-01) ──────────────
+//
+// An undo reverses a mistake, so a step's undo follows its units across a row
+// move or a rebook: the out half `{k → null}` and the in half `{null → k}` of one
+// session. Expected values are worked by hand from each journal.
+
+/** One half of a transfer pair, the `n`-th in the journal; its id carries the session. */
+function half(
+  n: number,
+  session: string,
+  type: "row_move_out" | "row_move_in" | "rebook_out" | "rebook_in",
+  stage: string,
+  quantity: number,
+  path: string[],
+  booking?: string,
+  units: number[] = [],
+): OfferJournalMovement {
+  const out = type.endsWith("_out");
+  return {
+    uid: `${session}|${type}|${booking ?? "bk"}`,
+    custody: (out ? { from: stage, to: null } : { from: null, to: stage }) as OfferJournalMovement["custody"],
+    quantity,
+    units: units.map((number) => ({ number })),
+    path_source_item: path,
+    date: T0,
+    number: n,
+    uid_booking: booking,
+  };
+}
+
+/** An outbound forward movement on a named booking. */
+const on = (booking: string, m: OfferJournalMovement, path?: string[]): OfferJournalMovement => ({ ...m, uid_booking: booking, path_source_item: path ?? m.path_source_item });
+
+Deno.test("custodyOffers follows a whole row move: the check-out's undo is offered on the row that holds the units", () => {
+  const journal = [mv(1, "prepped", "out", 3, "a"), half(2, "s1", "row_move_out", "out", 3, ["leg", "a"]), half(3, "s1", "row_move_in", "out", 3, ["leg", "b"])];
+  const offers = custodyOffers("outbound", { type: "rental", breakdown: fullBookingBreakdown({ out: 3 }) }, journal, { canStage: true });
+  // Before: row a's net was 0 and row b's 3 had no forward movement, so nothing was offered.
+  assertEquals(undos(offers), [["check_out_undo:m1@leg/b", 3]]);
+  assertEquals(offers.find((o) => o.direction === "undo")?.movement, { uid: "m1", units: [], path_source_item: ["leg", "b"] });
+});
+
+Deno.test("custodyOffers splits one movement's undo across a partial row move", () => {
+  const journal = [mv(1, "prepped", "out", 3, "a"), half(2, "s1", "row_move_out", "out", 1, ["leg", "a"]), half(3, "s1", "row_move_in", "out", 1, ["leg", "b"])];
+  const offers = custodyOffers("outbound", { type: "rental", breakdown: fullBookingBreakdown({ out: 3 }) }, journal, { canStage: true });
+  assertEquals(undos(offers), [["check_out_undo:m1", 2], ["check_out_undo:m1@leg/b", 1]]);
+});
+
+Deno.test("custodyOffers follows a rebook across bookings (a rental extension), each booking reading the document's journal", () => {
+  // A checks out 3 on its leg; the extension moves 2 to B's leg.
+  const journal = [
+    on("A", mv(1, "prepped", "out", 3)),
+    half(2, "s1", "rebook_out", "out", 2, ["leg", "a"], "A"),
+    half(3, "s1", "rebook_in", "out", 2, ["legB", "a"], "B"),
+  ];
+  const ctx = { canStage: true };
+  assertEquals(undos(custodyOffers("outbound", { uid: "B", type: "rental", breakdown: fullBookingBreakdown({ out: 2 }) }, journal, ctx)), [["check_out_undo:m1@legB/a", 2]]);
+  assertEquals(undos(custodyOffers("outbound", { uid: "A", type: "rental", breakdown: fullBookingBreakdown({ out: 1 }) }, journal, ctx)), [["check_out_undo:m1", 1]]);
+});
+
+Deno.test("custodyOffers restores a movement's whole undo when an extension is undone", () => {
+  const journal = [
+    on("A", mv(1, "prepped", "out", 3)),
+    half(2, "s1", "rebook_out", "out", 2, ["leg", "a"], "A"),
+    half(3, "s1", "rebook_in", "out", 2, ["legB", "a"], "B"),
+    half(4, "s2", "rebook_out", "out", 2, ["legB", "a"], "B"),
+    half(5, "s2", "rebook_in", "out", 2, ["leg", "a"], "A"),
+  ];
+  const ctx = { canStage: true };
+  assertEquals(undos(custodyOffers("outbound", { uid: "A", type: "rental", breakdown: fullBookingBreakdown({ out: 3 }) }, journal, ctx)), [["check_out_undo:m1", 3]]);
+  assertEquals(undos(custodyOffers("outbound", { uid: "B", type: "rental", breakdown: fullBookingBreakdown({}) }, journal, ctx)), []);
+});
+
+Deno.test("custodyOffers holds an unexplained arrival against no movement: an older, spent step does not claim it", () => {
+  // Checked out 3, all 3 back; 2 then arrive out by an in half with no out half behind it.
+  const journal = [mv(1, "prepped", "out", 3), mv(2, "out", "returned", 3), half(3, "x", "rebook_in", "out", 2, ["leg", "a"])];
+  const offers = custodyOffers("outbound", { type: "rental", breakdown: fullBookingBreakdown({ out: 2, returned: 3 }) }, journal, { canStage: true });
+  // Before: the 2 out were handed to m1, whose units had all come back.
+  assertEquals(undos(offers), [["check_in_undo:m2", 3]]);
+});
+
+Deno.test("custodyOffers names the units a row move carried, on the row that holds them", () => {
+  const journal = [
+    mv(1, "prepped", "out", 3, "a", [1, 2, 3]),
+    half(2, "s1", "row_move_out", "out", 2, ["leg", "a"], undefined, [2, 3]),
+    half(3, "s1", "row_move_in", "out", 2, ["leg", "b"], undefined, [2, 3]),
+  ];
+  const offers = custodyOffers("outbound", { type: "rental", breakdown: fullBookingBreakdown({ out: 3 }) }, journal, { canStage: true }).filter((o) => o.direction === "undo");
+  assertEquals(offers.map((o) => [o.key, o.max, o.movement?.units]), [["check_out_undo:m1", 1, [1]], ["check_out_undo:m1@leg/b", 2, [2, 3]]]);
+});
