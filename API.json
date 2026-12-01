@@ -1899,7 +1899,7 @@
         {
           "kind": "interface",
           "name": "CustodyLadder",
-          "declaration": "interface CustodyLadder {\n  side: Side;\n  stages: Readonly<Record<CustodyStage, StageEntry>>;\n  line_types: Readonly<Record<T, LineTypeEntry>>;\n  key_map: Readonly<Record<T, Readonly<Record<K, CustodyStage>>>>;\n  sections: readonly string[];\n  staging: CustodyStage;\n  statuses: Readonly<Record<LadderStatus, LadderStatusTraits>>;\n  initiator_statuses: Readonly<Record<InitiatorStatus, InitiatorStatusTraits>>;\n}",
+          "declaration": "interface CustodyLadder {\n  side: Side;\n  stages: Readonly<Record<CustodyStage, StageEntry>>;\n  line_types: Readonly<Record<T, LineTypeEntry>>;\n  key_map: Readonly<Record<T, Readonly<Record<K, CustodyStage>>>>;\n  sections: readonly string[];\n  section_labels: Readonly<Record<string, string>>;\n  staging: CustodyStage;\n  statuses: Readonly<Record<LadderStatus, LadderStatusTraits>>;\n  initiator_statuses: Readonly<Record<InitiatorStatus, InitiatorStatusTraits>>;\n}",
           "doc": "One ladder. `T` is its line types, `K` today's stored breakdown keys (the\nold side of {@link key_map})."
         },
         {
@@ -19986,6 +19986,112 @@
             }
           ],
           "returnsTag": "Each line row, by object identity, mapped to its source"
+        }
+      ]
+    },
+    {
+      "entrypoint": "@cfs/core/utils/custody-sections",
+      "moduleDoc": "",
+      "symbols": [
+        {
+          "kind": "typeAlias",
+          "name": "LadderSection",
+          "declaration": "type LadderSection = string;",
+          "doc": "Where a set of bookings stands on the page: before any work (`quoted`), at\none work section, or with nothing left to do (`complete`). On the outbound\nladder the values equal `FulfillmentStage`."
+        },
+        {
+          "kind": "variable",
+          "name": "SECTION_COMPLETE",
+          "declaration": "const SECTION_COMPLETE: \"complete\";",
+          "doc": "The page's end with nothing left to do."
+        },
+        {
+          "kind": "variable",
+          "name": "SECTION_QUOTED",
+          "declaration": "const SECTION_QUOTED: \"quoted\";",
+          "doc": "The page's two ends, which are not ladder sections."
+        },
+        {
+          "kind": "interface",
+          "name": "SectionBooking",
+          "declaration": "interface SectionBooking {\n  readonly type: LadderLineType<L>;\n  readonly breakdown: LadderBreakdown<L>;\n}",
+          "doc": "A booking as the section model reads it: its line type and stored breakdown."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "SectionSide",
+          "declaration": "type SectionSide = \"source\" | \"target\";",
+          "doc": "Which side of a section a stage is on: still to do (`source`), or past it (`target`)."
+        },
+        {
+          "kind": "interface",
+          "name": "WorkSection",
+          "declaration": "interface WorkSection {\n  readonly section: string;\n  readonly transition: CustodyTransitionId;\n  readonly from: ChainStage;\n  readonly to: ChainStage;\n  readonly label: string;\n}",
+          "doc": "One work section: a column pair on the custody page."
+        },
+        {
+          "kind": "function",
+          "name": "ladderStages",
+          "signature": "ladderStages(ladder: L, type: LadderLineType<L>): readonly CustodyStage[]",
+          "doc": "**The stages a line type can hold units in on a ladder**, in stage order:\nthe image of its `key_map`. A stage no stored key maps to (an outbound\ntransit stage in W1) holds nothing and draws no cell.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "pageSections",
+          "signature": "pageSections(ladder: BookingLadderType): readonly LadderSection[]",
+          "doc": "Every section a page can stand at, in order: `quoted`, the work sections, `complete`.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "sectionForBookings",
+          "signature": "sectionForBookings(ladder: L, bookings: ReadonlyArray<SectionBooking<L>>): LadderSection",
+          "doc": "**The section a set of bookings stands at**: the first work section, in chain\norder, whose `from` stage still holds open units on some booking; else\n`quoted` while any unit is still quoted; else `complete`.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "sectionLabel",
+          "signature": "sectionLabel(ladder: BookingLadderType, section: LadderSection): string",
+          "doc": "A section's operator-facing name, the page's two ends included.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "stagesOnSide",
+          "signature": "stagesOnSide(ladder: L, type: LadderLineType<L>, section: LadderSection, half: SectionSide): CustodyStage[]",
+          "doc": "**The stages on one side of a section for a line type**, in stage order.\n\n- A stage that CLOSES for the line type (`stageCloses`) is always past every\n  section: a sale's `held` is delivery, not a unit to bring back.\n- Otherwise a work section's pending side is every stage at or before its\n  `from`, and its past side every stage after it (an off-chain stage sits at\n  its origin).\n- `quoted`'s pending side is the plan's first stage alone, and `complete` has\n  none; both ends' past side is the closing stages alone.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "storedKeyOf",
+          "signature": "storedKeyOf(ladder: L, type: LadderLineType<L>, stage: CustodyStage): string | null",
+          "doc": "The stored key a stage is held under for a line type today: the inverse of\nits `key_map`, which is one-to-one. `null` where no stored key maps to it.\nGone at W2, when the stored keys ARE the stages.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "unitsOnSide",
+          "signature": "unitsOnSide(ladder: L, booking: SectionBooking<L>, section: LadderSection, half: SectionSide): number",
+          "doc": "Units a booking holds on one side of a section.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "workSections",
+          "signature": "workSections(ladder: BookingLadderType): readonly WorkSection[]",
+          "doc": "**A ladder's work sections, in chain order.** Each is the one section whose\nslot on a forward chain transition the operator may send (`wire_allowed`).",
+          "paramTags": [],
+          "returnsTag": null
         }
       ]
     },

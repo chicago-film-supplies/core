@@ -75,6 +75,7 @@
     "./utils/custody-edit": "./src/utils/custody-edit.ts",
     "./utils/custody-offers": "./src/utils/custody-offers.ts",
     "./utils/custody-row-sources": "./src/utils/custody-row-sources.ts",
+    "./utils/custody-sections": "./src/utils/custody-sections.ts",
     "./utils/custody-status": "./src/utils/custody-status.ts",
     "./utils/cards": "./src/utils/cards.ts",
     "./utils/contact-name": "./src/utils/contact-name.ts",

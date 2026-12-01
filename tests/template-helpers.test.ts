@@ -84,6 +84,7 @@ import * as custodyStatusUtils from "../src/utils/custody-status.ts";
 import * as custodyEditUtils from "../src/utils/custody-edit.ts";
 import * as custodyRowSourceUtils from "../src/utils/custody-row-sources.ts";
 import * as custodyOfferUtils from "../src/utils/custody-offers.ts";
+import * as custodySectionUtils from "../src/utils/custody-sections.ts";
 import * as documentActionUtils from "../src/utils/document-actions.ts";
 
 import { templateHelpers } from "../src/schemas/template-helpers.generated.ts";
@@ -174,6 +175,7 @@ const UTIL_MODULES: Record<string, Record<string, unknown>> = {
   "custody-row-sources": custodyRowSourceUtils,
   // `utils/custody-offers.ts` (custody unification C8): the booking menu over the lever's rules. Write path only.
   "custody-offers": custodyOfferUtils,
+  "custody-sections": custodySectionUtils,
   "document-actions": documentActionUtils,
   icons: iconUtils,
   fulfillments: fulfillmentUtils,

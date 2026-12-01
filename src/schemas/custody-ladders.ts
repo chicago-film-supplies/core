@@ -236,6 +236,13 @@ export interface CustodyLadder<T extends string, K extends string> {
   key_map: Readonly<Record<T, Readonly<Record<K, CustodyStage>>>>;
   /** The rules' menu groups, in order (ruling 236 names the rule field `section`). */
   sections: readonly string[];
+  /**
+   * Each section's operator-facing name, as the custody page heads its column
+   * pair (Prep / Receive). Total over {@link sections}; the page's two ends,
+   * `quoted` and `complete`, are named by `sectionLabel`
+   * (`utils/custody-sections.ts`).
+   */
+  section_labels: Readonly<Record<string, string>>;
   /** The stage a staging location holds. */
   staging: CustodyStage;
   /** The booking statuses' traits on this ladder. */
@@ -405,6 +412,7 @@ export const CUSTODY_LADDERS: CustodyLadders = {
     },
     key_map: { rental: OUTBOUND_KEYS, sale: OUTBOUND_KEYS, service: OUTBOUND_KEYS, surcharge: OUTBOUND_KEYS },
     sections: ["prep", "checkout", "return", "service"],
+    section_labels: { prep: "Prep", checkout: "Check Out", return: "Return", service: "Service" },
     staging: "staged",
     statuses: {
       quoted: { label: "Quoted" },
@@ -480,6 +488,7 @@ export const CUSTODY_LADDERS: CustodyLadders = {
     },
     key_map: { sale: INBOUND_KEYS, rental: INBOUND_KEYS },
     sections: ["receive", "put_away", "send_back", "settle"],
+    section_labels: { receive: "Receive", put_away: "Put Away", send_back: "Send Back", settle: "Settle" },
     staging: "staged",
     statuses: {
       quoted: { label: "Draft" },

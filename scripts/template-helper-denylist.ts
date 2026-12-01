@@ -804,6 +804,19 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // What an operator may do next on a booking, on both ladders (custody unification W1 C8):
   // a menu over the lever's rules. A template renders custody that already moved.
   "custody-offers": ["custodyOffers"],
+  // The custody page's section model on both ladders (custody unification M1b,
+  // ruling 216): which column pairs a ladder draws and where a booking set
+  // stands. A page's layout over live bookings; a template renders a document.
+  "custody-sections": [
+    "ladderStages",
+    "pageSections",
+    "sectionForBookings",
+    "sectionLabel",
+    "stagesOnSide",
+    "storedKeyOf",
+    "unitsOnSide",
+    "workSections",
+  ],
   // The inbound ladder's write-path derivations (one-document-model 7a, C6–C7):
   // a purchase writer's projection, its finalize's status and the cancel
   // refusal. A template renders a purchase or receipt that already carries them.

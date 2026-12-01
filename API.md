@@ -4233,6 +4233,7 @@ interface CustodyLadder {
   line_types: Readonly<Record<T, LineTypeEntry>>;
   key_map: Readonly<Record<T, Readonly<Record<K, CustodyStage>>>>;
   sections: readonly string[];
+  section_labels: Readonly<Record<string, string>>;
   staging: CustodyStage;
   statuses: Readonly<Record<LadderStatus, LadderStatusTraits>>;
   initiator_statuses: Readonly<Record<InitiatorStatus, InitiatorStatusTraits>>;
@@ -42525,6 +42526,114 @@ exists.
 - `initiator` — The order or purchase it projects
 
 **Returns** — Each line row, by object identity, mapped to its source
+
+## `@cfs/core/utils/custody-sections`
+
+### `LadderSection`
+
+Where a set of bookings stands on the page: before any work (`quoted`), at
+one work section, or with nothing left to do (`complete`). On the outbound
+ladder the values equal `FulfillmentStage`.
+
+```ts
+type LadderSection = string;
+```
+
+### `SECTION_COMPLETE`
+
+The page's end with nothing left to do.
+
+```ts
+const SECTION_COMPLETE: "complete";
+```
+
+### `SECTION_QUOTED`
+
+The page's two ends, which are not ladder sections.
+
+```ts
+const SECTION_QUOTED: "quoted";
+```
+
+### `SectionBooking`
+
+A booking as the section model reads it: its line type and stored breakdown.
+
+```ts
+interface SectionBooking {
+  readonly type: LadderLineType<L>;
+  readonly breakdown: LadderBreakdown<L>;
+}
+```
+
+### `SectionSide`
+
+Which side of a section a stage is on: still to do (`source`), or past it (`target`).
+
+```ts
+type SectionSide = "source" | "target";
+```
+
+### `WorkSection`
+
+One work section: a column pair on the custody page.
+
+```ts
+interface WorkSection {
+  readonly section: string;
+  readonly transition: CustodyTransitionId;
+  readonly from: ChainStage;
+  readonly to: ChainStage;
+  readonly label: string;
+}
+```
+
+### `ladderStages(ladder: L, type: LadderLineType<L>): readonly CustodyStage[]`
+
+**The stages a line type can hold units in on a ladder**, in stage order:
+the image of its `key_map`. A stage no stored key maps to (an outbound
+transit stage in W1) holds nothing and draws no cell.
+
+### `pageSections(ladder: BookingLadderType): readonly LadderSection[]`
+
+Every section a page can stand at, in order: `quoted`, the work sections, `complete`.
+
+### `sectionForBookings(ladder: L, bookings: ReadonlyArray<SectionBooking<L>>): LadderSection`
+
+**The section a set of bookings stands at**: the first work section, in chain
+order, whose `from` stage still holds open units on some booking; else
+`quoted` while any unit is still quoted; else `complete`.
+
+### `sectionLabel(ladder: BookingLadderType, section: LadderSection): string`
+
+A section's operator-facing name, the page's two ends included.
+
+### `stagesOnSide(ladder: L, type: LadderLineType<L>, section: LadderSection, half: SectionSide): CustodyStage[]`
+
+**The stages on one side of a section for a line type**, in stage order.
+
+- A stage that CLOSES for the line type (`stageCloses`) is always past every
+  section: a sale's `held` is delivery, not a unit to bring back.
+- Otherwise a work section's pending side is every stage at or before its
+  `from`, and its past side every stage after it (an off-chain stage sits at
+  its origin).
+- `quoted`'s pending side is the plan's first stage alone, and `complete` has
+  none; both ends' past side is the closing stages alone.
+
+### `storedKeyOf(ladder: L, type: LadderLineType<L>, stage: CustodyStage): string | null`
+
+The stored key a stage is held under for a line type today: the inverse of
+its `key_map`, which is one-to-one. `null` where no stored key maps to it.
+Gone at W2, when the stored keys ARE the stages.
+
+### `unitsOnSide(ladder: L, booking: SectionBooking<L>, section: LadderSection, half: SectionSide): number`
+
+Units a booking holds on one side of a section.
+
+### `workSections(ladder: BookingLadderType): readonly WorkSection[]`
+
+**A ladder's work sections, in chain order.** Each is the one section whose
+slot on a forward chain transition the operator may send (`wire_allowed`).
 
 ## `@cfs/core/utils/custody-status`
 
