@@ -68,7 +68,7 @@ function orderItems(): LineItem[] {
 }
 
 function order(items: LineItem[] = orderItems(), uid = O): Order {
-  return { uid, number: 1001, version: 7, status: "reserved", items, destinations: [structuredClone(PAIR)] } as unknown as Order;
+  return { uid, number: 1001, version: 7, status: "committed", items, destinations: [structuredClone(PAIR)] } as unknown as Order;
 }
 
 /** The fulfillment projection of an order: same paths, no price. */

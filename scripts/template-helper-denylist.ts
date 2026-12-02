@@ -776,7 +776,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "custodyActionsFor",
     "custodyRuleForMovement",
     "decomposeCustodyDelta",
-    "deriveCustodyStatus",
     "expandCustodyOffer",
     "getCustodyRulesMarkdown",
     "serviceBreakdownViolation",
@@ -792,7 +791,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "initiatorStatusStands",
     "ladderLiveCustody",
     "purchaseLineCoversAt",
-    "storedStages",
   ],
   // The custody keep's shared core (custody unification W1 C8): which rows an
   // initiator edit leaves on a custody projection. A write-path decision; a
@@ -812,12 +810,10 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // ruling 216): which column pairs a ladder draws and where a booking set
   // stands. A page's layout over live bookings; a template renders a document.
   "custody-sections": [
-    "ladderStages",
     "pageSections",
     "sectionForBookings",
     "sectionLabel",
     "stagesOnSide",
-    "storedKeyOf",
     "unitsOnSide",
     "workSections",
   ],
@@ -828,7 +824,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     // The inbound lever's pure half (W3): a write applies custody steps; a render never does.
     "applyInboundCustodyActions",
     "calculateInboundBreakdown",
-    "deriveInboundBookingStatus",
     "derivePurchaseStatus",
     "inboundCancelRefusal",
     "inboundCustodyCounts",

@@ -4,11 +4,11 @@
  *
  * Its fields are DERIVED from the two live configs and the stage vocabulary,
  * so these tests pin what the derivation must produce against facts stated
- * elsewhere: the live configs, `CUSTODY_LADDERS`' key maps, and literals for
- * the choices a derivation could silently get wrong.
+ * elsewhere: the live configs, the stage vocabulary, and literals for the
+ * choices a derivation could silently get wrong.
  */
 import { assert, assertEquals } from "@std/assert";
-import { CUSTODY_LADDERS, CUSTODY_STAGES } from "../src/schemas/mod.ts";
+import { CUSTODY_STAGES } from "../src/schemas/mod.ts";
 import {
   BOOKINGS_LADDER_SEARCH_FILTERS,
   BOOKINGS_UNIFIED_SOURCES,
@@ -56,14 +56,12 @@ Deno.test("every non-breakdown field of either live config is in the merged inde
   }
 });
 
-Deno.test("breakdown is exactly the stage vocabulary, in order, and every live key lands on one of its fields", () => {
+Deno.test("breakdown is exactly the stage vocabulary, in order", () => {
+  // Since W2 C10 the stored keys ARE the stages, so this one equality also
+  // says every stored key lands on a field (it needed a walk of each ladder's
+  // key map before).
   const stages = bookingsUnified.schema.fields.filter((f) => f.name.startsWith("breakdown.")).map((f) => f.name.slice(10));
   assertEquals(stages, [...CUSTODY_STAGES]);
-  for (const { ladder } of BOOKINGS_UNIFIED_SOURCES) {
-    for (const map of Object.values(CUSTODY_LADDERS[ladder].key_map)) {
-      for (const stage of Object.values(map as Readonly<Record<string, string>>)) assert(field(`breakdown.${stage}`), stage);
-    }
-  }
   // The required/optional split, as literals (a wrong merge rule moves these).
   for (const s of ["quoted", "committed", "staged", "held", "ended", "damaged"]) assertEquals(field(`breakdown.${s}`)?.optional, undefined, s);
   for (const s of ["cleaning", "maintenance"]) assertEquals(field(`breakdown.${s}`)?.optional, true, s);

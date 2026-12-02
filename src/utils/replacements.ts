@@ -59,13 +59,13 @@ import {
 import { CUSTODY_RULES, OOS_BREAKDOWN_KEYS, oosBucketUnits, OUT_OF_SERVICE_KEYS, type OOSUnitsType, type UnitType } from "../schemas/mod.ts";
 
 /**
- * Whether a unit marked into `reason` off `out` may be billed to the customer:
+ * Whether a unit marked into `reason` off `held` may be billed to the customer:
  * the `billable` flag of that MARK row in `CUSTODY_RULES`. The one source both
  * billing constants below derive from, so the custody table, the offer and the
  * document diff cannot disagree about which reasons are charged.
  */
 function markIsBillable(reason: OOSReasonType): boolean {
-  const mark = CUSTODY_RULES.find((r) => r.direction === "forward" && r.from === "out" && r.to === reason);
+  const mark = CUSTODY_RULES.find((r) => r.direction === "forward" && r.from === "held" && r.to === reason);
   if (!mark) throw new Error(`no custody rule marks units off out into "${reason}"`);
   return mark.billable;
 }

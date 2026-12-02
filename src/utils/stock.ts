@@ -90,10 +90,8 @@ import {
   CUSTODY_LADDERS,
   CUSTODY_STAGES,
   type CustodyStage,
-  INBOUND_BREAKDOWN_KEYS,
   INBOUND_RECEIVED_KEYS,
   INBOUND_RETURNED_KEYS,
-  type InboundBreakdownKeyType,
   type InboundLineType,
   isKitHeaderLine,
   type LadderLineType,
@@ -105,7 +103,6 @@ import {
 } from "../schemas/mod.ts";
 import type {
   BookingBreakdown,
-  BookingBreakdownKeyType,
   BookingStatusType,
   ComponentTypeType,
   FirestoreTimestampType,
@@ -122,7 +119,7 @@ import type {
 import { type InitiatorLineCustody, lineCustodyAt } from "./journal.ts";
 import { toChicagoEndOfDay, toChicagoInstant, toChicagoStartOfDay } from "./dates.ts";
 import { sumBreakdownKeys } from "./bookings.ts";
-import { type StageCounts, storedStages } from "./custody-status.ts";
+import type { StageCounts } from "./custody-status.ts";
 
 // ── The availability predicates (custody unification ruling 232, W1 step C7) ──
 //
@@ -285,7 +282,7 @@ export function heldByBooking(b: StockConsumingBooking): number {
   // out-of-service record's flag already holds those units out of stock, so
   // counting them again would subtract them twice (P2b ruling 5). That is
   // `stageDemands`' on-the-chain clause.
-  return availabilityUnits("outbound", b.type, storedStages("outbound", b.type, b.breakdown));
+  return availabilityUnits("outbound", b.type, b.breakdown);
 }
 
 /**
@@ -298,9 +295,9 @@ export function heldByBooking(b: StockConsumingBooking): number {
  * `stores[].locations[].quantity`, not this number — so this decides *whether*
  * a booking claims, not *how much*.
  *
- * ⚠️ **It includes `out`, and that is not the same statement as
+ * ⚠️ **It includes `held` (then `out`), and that is not the same statement as
  * {@link heldByBooking}'s.** Read the module header for why the two must differ.
- * Whether including `out` is right *here* is a separate, open question: a
+ * Whether including `held` is right *here* is a separate, open question: a
  * check-out removes the units from `store_breakdown`, so a booking whose units
  * have all left arguably claims nothing more. Measured 2026-08-13 across both
  * environments, no live booking over-claims against its shelves (0 of 21
@@ -309,9 +306,9 @@ export function heldByBooking(b: StockConsumingBooking): number {
  * re-measuring that — the convergence job may be what is holding it up.
  */
 export function unitsClaimedOnShelves(b: { breakdown: BookingBreakdown }): number {
-  // Type-blind, and every outbound line type shares one key map (pinned), so
-  // the rental map reads any booking's keys.
-  const stages = storedStages("outbound", "rental", b.breakdown);
+  // Type-blind: the breakdown is keyed by stage since W2 C10, and
+  // `stageClaimsShelf` reads the stage alone.
+  const stages = b.breakdown;
   let n = 0;
   for (const stage of CUSTODY_STAGES) {
     const units = stages[stage] ?? 0;
@@ -331,7 +328,7 @@ export function checkoutUnits(b: { breakdown: BookingBreakdown }): number {
 }
 
 /** The keys {@link checkoutUnits} reads. */
-const CHECKOUT_KEYS: readonly BookingBreakdownKeyType[] = ["reserved", "prepped"];
+const CHECKOUT_KEYS: readonly CustodyStage[] = ["committed", "staged"];
 
 /** One term of {@link availableSetsOf}: an availability answer, or `null` while it has not loaded. */
 export type SetAvailabilityTerm = { quantity_available: number | null } | null;
@@ -706,25 +703,24 @@ export function supplyFromPurchase(
 
 /**
  * A purchase line's custody, as {@link supplyFromPurchase} receives it: three
- * buckets of inbound keys, read off the row's `received` / `returned` sums
+ * buckets of stages, read off the row's `received` / `returned` sums
  * (`INBOUND_RECEIVED_KEYS`, `INBOUND_RETURNED_KEYS`).
  */
-const SUPPLY_BUCKETS: Readonly<Record<"unreceived" | "kept" | "returned", readonly InboundBreakdownKeyType[]>> = {
-  unreceived: INBOUND_BREAKDOWN_KEYS.filter((k) => !new Set<string>(INBOUND_RECEIVED_KEYS).has(k)),
+const SUPPLY_BUCKETS: Readonly<Record<"unreceived" | "kept" | "returned", readonly CustodyStage[]>> = {
+  unreceived: CUSTODY_STAGES.filter((k) => !new Set<string>(INBOUND_RECEIVED_KEYS).has(k)),
   kept: INBOUND_RECEIVED_KEYS.filter((k) => !new Set<string>(INBOUND_RETURNED_KEYS).has(k)),
   returned: INBOUND_RETURNED_KEYS,
 };
 
 /**
- * Whether a whole bucket supplies for `type`: {@link stageSupplies} over the
- * stages its keys map to. 🔴 **Throws when they disagree**: a line's custody
+ * Whether a whole bucket supplies for `type`: {@link stageSupplies} over its
+ * stages. 🔴 **Throws when they disagree**: a line's custody
  * cannot be split inside a bucket, so a mixed bucket means the predicate has
  * outgrown the line's counts — the W2 cutover's move of supply onto the
  * inbound bookings, where {@link availabilityUnits} reads every stage.
  */
 function bucketSupplies(type: InboundLineType, bucket: keyof typeof SUPPLY_BUCKETS): boolean {
-  const map = CUSTODY_LADDERS.inbound.key_map[type];
-  const verdicts = new Set(SUPPLY_BUCKETS[bucket].map((k) => stageSupplies(type, map[k])));
+  const verdicts = new Set(SUPPLY_BUCKETS[bucket].map((stage) => stageSupplies(type, stage)));
   if (verdicts.size !== 1) {
     throw new Error(`supplyFromPurchase: a ${type} line's ${bucket} custody mixes supplying and non-supplying stages`);
   }

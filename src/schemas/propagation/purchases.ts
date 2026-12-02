@@ -4,9 +4,9 @@
  * A purchase is the out-of-service record's shape: a parent document whose
  * HISTORY is the journal. Its receipts are movements naming it in `sources[]` —
  * `purchase` on a buy, `subrent_in` on a subrent — and each moves the line's
- * INBOUND BOOKING (`bookings-inbound`) in the same commit: `ordered → received`
- * on a receipt, `stocked → sent_back` on a `subrent_out` return, `stocked →
- * lost | damaged` on the `return_to_supplier` settles an out-of-service
+ * INBOUND BOOKING (`bookings-inbound`) in the same commit: `committed → staged`
+ * on a receipt, `held → ended` on a `subrent_out` return, `held →
+ * lost_unrecovered | damaged` on the `return_to_supplier` settles an out-of-service
  * record's PUT writes. What a line has received and returned is DERIVED from
  * that custody (one-document-model C8 retired the line buckets
  * `quantity_received` / `quantity_returned`), and what it has billed is the
@@ -103,14 +103,14 @@ const DOC_REF_AUDIT: EnforcementRef = {
 
 /**
  * Returned is bounded by what came in — by the movement contract, now that both
- * are custody (C8): a return or settle moves units OFF `stocked`, which only a
+ * are custody (C8): a return or settle moves units OFF `held`, which only a
  * receipt and a put-away fill.
  */
 const RETURN_BOUNDED: EnforcementRef = {
   kind: "zod",
   ref: "core/src/schemas/transaction.ts::function checkMovementContract",
   clause:
-    "a `subrent_out` moves `stocked → sent_back` and a `return_to_supplier` settles `stocked → lost | damaged` on the inbound ladder, so a unit can only go back once it has come in",
+    "a `subrent_out` moves `held → ended` and a `return_to_supplier` settles `held → lost_unrecovered | damaged` on the inbound ladder, so a unit can only go back once it has come in",
   gates: true,
 };
 
@@ -125,7 +125,7 @@ const SETTLE_MOVES_THE_BOOKING: EnforcementRef = {
   ref:
     "api-cloudrun/tests/integration/purchases/subrents.test.ts::settle — a damaged rented unit and a lost one go back to the supplier from their records, and the PO closes",
   clause:
-    "each settle is one `return_to_supplier` naming the record, the purchase, its supplier, the Subrent row and its inbound booking; the booking moves stocked → lost | damaged in the same commit, the return card follows from the finalize, quantity_rented_in falls and the owned basis does not; lowering the bucket writes the settle's typed undo and restores all three; a settle naming no purchase or row, a Buy row, another product's row, or more than the booking holds stocked is refused",
+    "each settle is one `return_to_supplier` naming the record, the purchase, its supplier, the Subrent row and its inbound booking; the booking moves held → lost_unrecovered | damaged in the same commit, the return card follows from the finalize, quantity_rented_in falls and the owned basis does not; lowering the bucket writes the settle's typed undo and restores all three; a settle naming no purchase or row, a Buy row, another product's row, or more than the booking holds held is refused",
   gates: true,
 };
 
@@ -142,14 +142,14 @@ const settleToInboundBookingRules: CollectionRule[] = [
     target: "bookings-inbound",
     mode: "co-write",
     invariant:
-      "A rise in a record's `returned_to_supplier` settles that many RENTED units on the Subrent row the save names (`uid_purchase` + `path_source_item`, input-only, ruling 65): one `return_to_supplier` naming the record, the purchase (exactly one), its supplier, the row and the row's inbound booking, written in ONE commit with that booking's `settle_lost` (`stocked → lost`) or `settle_damaged` (`stocked → damaged`) step by the record's reason (none for a unit received damaged, ruling 64), through core's `applyInboundCustodyActions`. The purchase, its receipt and its return card follow from the committed booking (`finalize-purchase`). Refused on a row that is not a Subrent of the record's product, on a row with no inbound booking, on a reason the inbound ladder has no key for (cleaning, maintenance), past what the booking holds `stocked`, and past the ledger's `quantity_rented_in`. Lowering the bucket walks back the newest settles with their TYPED undo, `return_to_supplier_undo`, each naming the settle it undoes in sources[] and moving that booking back in the same commit. A settle carries no cost and posts nothing to Xero; what the supplier charges for the unit is a line on its bill.",
+      "A rise in a record's `returned_to_supplier` settles that many RENTED units on the Subrent row the save names (`uid_purchase` + `path_source_item`, input-only, ruling 65): one `return_to_supplier` naming the record, the purchase (exactly one), its supplier, the row and the row's inbound booking, written in ONE commit with that booking's `settle_lost` (`held → lost`) or `settle_damaged` (`held → damaged`) step by the record's reason (none for a unit received damaged, ruling 64), through core's `applyInboundCustodyActions`. The purchase, its receipt and its return card follow from the committed booking (`finalize-purchase`). Refused on a row that is not a Subrent of the record's product, on a row with no inbound booking, on a reason the inbound ladder has no key for (cleaning, maintenance), past what the booking holds `held`, and past the ledger's `quantity_rented_in`. Lowering the bucket walks back the newest settles with their TYPED undo, `return_to_supplier_undo`, each naming the settle it undoes in sources[] and moving that booking back in the same commit. A settle carries no cost and posts nothing to Xero; what the supplier charges for the unit is a line on its bill.",
     enforced_by: [RETURN_BOUNDED, SETTLE_MOVES_THE_BOOKING],
     transaction: "update-out-of-service-record",
     fields: [
       {
         source: ["breakdown", "returned_to_supplier"],
         target: ["breakdown", "lost"],
-        transform: "± the bucket's change off `stocked`, onto `lost` or `damaged` by the record's reason, on the booking of the row the settle names",
+        transform: "± the bucket's change off `held`, onto `lost_unrecovered` or `damaged` by the record's reason, on the booking of the row the settle names",
       },
       {
         source: ["uid"],
@@ -223,7 +223,7 @@ const purchaseCustodyRules: CollectionRule[] = [
     target: "bookings-inbound",
     mode: "co-write",
     invariant:
-      "A purchase's inbound bookings reconcile from its receipt and its lines in the same commit: one booking per (purchase, product, leg, component signature) grain of a Buy or Subrent row (a kit header books nothing), its `quantity` the receipt rows' physical count, `quantity_ordered` the purchase lines', its breakdown `calculateInboundBreakdown` over the purchase status (history carried, the rest `ordered`; none on a canceled purchase). A grain the purchase no longer implies is kept at `quantity_ordered: 0` while it holds custody history and deleted while it is plan only. A Buy and a Subrent of one product on one leg are refused, since they would share a booking.",
+      "A purchase's inbound bookings reconcile from its receipt and its lines in the same commit: one booking per (purchase, product, leg, component signature) grain of a Buy or Subrent row (a kit header books nothing), its `quantity` the receipt rows' physical count, `quantity_ordered` the purchase lines', its breakdown `calculateInboundBreakdown` over the purchase status (history carried, the rest `committed`; none on a canceled purchase). A grain the purchase no longer implies is kept at `quantity_ordered: 0` while it holds custody history and deleted while it is plan only. A Buy and a Subrent of one product on one leg are refused, since they would share a booking.",
     enforced_by: [INBOUND_RECONCILE],
     fields: [
       { source: ["items", "quantity"], target: ["quantity"], transform: "Σ receipt row quantity at the grain; the breakdown follows calculateInboundBreakdown" },
@@ -288,7 +288,7 @@ const updateInboundBookingRules: CollectionRule[] = [
     target: "transactions",
     mode: "co-write",
     invariant:
-      "Every inbound custody step is ONE movement written in the commit that moves the booking: its type is the rule's arm for the booking's line type (`INBOUND_CUSTODY_RULES`), it names the booking in uid_booking, the step's custody pair, the purchase row in path_source_item and the purchase in sources[], and its id is `{row sub-session}|{type}|{booking}`, so a retried request lands on the same movement. A Buy's receipt costs the row's cumulative target less what the journal holds for the row; a `purchase_undo` relieves the basis newest first. The booking's breakdown is the net of its movements (`net[k] === breakdown[k]` over INBOUND_HISTORY_KEYS).",
+      "Every inbound custody step is ONE movement written in the commit that moves the booking: its type is the rule's arm for the booking's line type (`INBOUND_CUSTODY_RULES`), it names the booking in uid_booking, the step's custody pair, the purchase row in path_source_item and the purchase in sources[], and its id is `{row sub-session}|{type}|{booking}`, so a retried request lands on the same movement. A Buy's receipt costs the row's cumulative target less what the journal holds for the row; a `purchase_undo` relieves the basis newest first. The booking's breakdown is the net of its movements (`net[k] === breakdown[k]` over CUSTODY_HISTORY_KEYS).",
     enforced_by: [INBOUND_LEVER],
     transaction: "update-inbound-booking",
     fields: [
@@ -304,7 +304,7 @@ const updateInboundBookingRules: CollectionRule[] = [
     mode: "co-write",
     invariant:
       "A unit received damaged (`receive_damaged`, ruling 80) opens one out-of-service record per step: its id and number are the step's `receive_flag` movement's, its reason `damaged`, its units flagged where the receipt put them (away on an uncounted product), its sources the purchase and the inbound booking (never `bookings:`, which core reads as the outbound owner), its supplier the purchase's, with its default thread. `receive_damaged_undo` cancels the row's open records newest first, whole (or the one `uid_out_of_service` names), and re-opens what it did not undo on a new record under the remainder sub-session, inheriting the oldest consumed record's details and shelf, as the outbound loss undo does (api-cloudrun#1218); a record with resolved units, or one no receipt of this row opened, is a 400. " +
-      "A `damaged` exchange TAKE-BACK (C16, rulings 81-83) is the second writer: received on a `same_trip` exchange line, it first settles X's units received damaged on their own records (no custody step, ruling 64), then flags X's clean `stocked` units in place on a NEW record (a standalone `flag`, sourced to the record and X's inbound booking, never a purchase) and settles that record (`return_to_supplier`, `stocked → damaged`) in the same commit, so no record is born terminal. Every take-back movement names the exchange line's inbound booking in sources[]; the record never does.",
+      "A `damaged` exchange TAKE-BACK (C16, rulings 81-83) is the second writer: received on a `same_trip` exchange line, it first settles X's units received damaged on their own records (no custody step, ruling 64), then flags X's clean `held` units in place on a NEW record (a standalone `flag`, sourced to the record and X's inbound booking, never a purchase) and settles that record (`return_to_supplier`, `held → damaged`) in the same commit, so no record is born terminal. Every take-back movement names the exchange line's inbound booking in sources[]; the record never does.",
     enforced_by: [RECEIVE_DAMAGED_RECORD, EXCHANGE_TAKE_BACK],
     transaction: "update-inbound-booking",
     fields: [
@@ -477,7 +477,7 @@ const updatePurchaseBillRules: CollectionRule[] = [
     target: "bookings-inbound",
     mode: "co-write",
     invariant:
-      "The payable twin of `update-order:row-moves-to-bookings` (ruling 80; api-cloudrun#1553, D8). An inbound booking's staged claims — its `received` units in the staging inbox, per purchase row — follow their row: in the commit that posts a receipt row-move pair, every claim naming the moved row's OLD path is re-keyed to the NEW one, at the same location and quantity, from the map the pair is posted from. The inbound booking is rewritten for every row the write moves, claims or not, so a put-away racing the move loses its compare-and-swap.",
+      "The payable twin of `update-order:row-moves-to-bookings` (ruling 80; api-cloudrun#1553, D8). An inbound booking's staged claims — its `staged` units in the staging inbox, per purchase row — follow their row: in the commit that posts a receipt row-move pair, every claim naming the moved row's OLD path is re-keyed to the NEW one, at the same location and quantity, from the map the pair is posted from. The inbound booking is rewritten for every row the write moves, claims or not, so a put-away racing the move loses its compare-and-swap.",
     enforced_by: [INBOUND_CLAIMS_FOLLOW_ROW_MOVE],
     transaction: "update-purchase",
     trigger: "a purchase row of an inbound booking changes path within its pair",
@@ -805,7 +805,7 @@ const SUBRENT_REBOOK_MOVES_CUSTODY: EnforcementRef = {
   kind: "test",
   ref: `${SUBRENT_EXTENSION_TESTS}::an extension moves stocked custody to leg B, not stock`,
   clause:
-    "A's inbound booking falls by k `stocked` and B's holds `stocked: k`, the receipt keeps no row at quantity_ordered: 0, each row's received count follows its units, and supply holds the physical count",
+    "A's inbound booking falls by k `held` and B's holds `held: k`, the receipt keeps no row at quantity_ordered: 0, each row's received count follows its units, and supply holds the physical count",
   gates: true,
 };
 
@@ -821,7 +821,7 @@ const SUBRENT_UNDO_ROUND_TRIP: EnforcementRef = {
   kind: "test",
   ref: `${SUBRENT_EXTENSION_TESTS}::extend then undo restores the purchase, its bookings and supply`,
   clause:
-    "after an extension and its undo, A's inbound bookings hold the pre-extension stocked counts, B's bookings and pair are gone, and the purchase's rows and quantities equal the pre-extension purchase",
+    "after an extension and its undo, A's inbound bookings hold the pre-extension held counts, B's bookings and pair are gone, and the purchase's rows and quantities equal the pre-extension purchase",
   gates: true,
 };
 
@@ -840,11 +840,11 @@ const extendSubrentRules: CollectionRule[] = [
     target: "bookings-inbound",
     mode: "co-write",
     invariant:
-      "For each inbound booking grain a moved row belongs to, A's booking gives up k units of `stocked` and leg B's (the same grain on the new leg) is created holding `stocked: k`. The rebook is applied to the purchase's stored-booking view and per-row custody BEFORE the floors, the receipt sync and the reconcile read them, so the receipt keeps no `quantity_ordered: 0` row, B's booking carries its units rather than ordering k fresh ones, and the row floors read each row's units where they now stand. k never exceeds A's `stocked` at that grain, and the receipt row must agree with the purchase row. On a serialized product the operator names the units, each in A's `units.stocked`.",
+      "For each inbound booking grain a moved row belongs to, A's booking gives up k units of `held` and leg B's (the same grain on the new leg) is created holding `held: k`. The rebook is applied to the purchase's stored-booking view and per-row custody BEFORE the floors, the receipt sync and the reconcile read them, so the receipt keeps no `quantity_ordered: 0` row, B's booking carries its units rather than ordering k fresh ones, and the row floors read each row's units where they now stand. k never exceeds A's `held` at that grain, and the receipt row must agree with the purchase row. On a serialized product the operator names the units, each in A's `units.held`.",
     enforced_by: [SUBRENT_REBOOK_MOVES_CUSTODY],
     transaction: "extend-subrent",
     fields: [
-      { source: ["items", "quantity"], target: ["breakdown", "stocked"], transform: "A: stocked − k; B: stocked = k" },
+      { source: ["items", "quantity"], target: ["breakdown", "held"], transform: "A: held − k; B: held = k" },
       { source: ["destinations", "dates"], target: ["dates"], transform: "B's booking takes leg B's window: A's delivery, the extension's collection" },
     ],
   },
@@ -854,12 +854,12 @@ const extendSubrentRules: CollectionRule[] = [
     target: "transactions",
     mode: "co-write",
     invariant:
-      "The re-attribution is journaled per moved ROW as a pair in one session: `subrent_rebook_out` on A's booking (custody {stocked → null}, `path_source_item` A's row) and `subrent_rebook_in` on B's ({null → stocked}, B's row, `sources[]` naming A under `bookings-inbound` exactly once). No lines and no ledger effect: nothing moved physically. On a serialized product both halves name the units and the roster is folded in the purchase transaction. The out half takes the lower number.",
+      "The re-attribution is journaled per moved ROW as a pair in one session: `subrent_rebook_out` on A's booking (custody {held → null}, `path_source_item` A's row) and `subrent_rebook_in` on B's ({null → held}, B's row, `sources[]` naming A under `bookings-inbound` exactly once). No lines and no ledger effect: nothing moved physically. On a serialized product both halves name the units and the roster is folded in the purchase transaction. The out half takes the lower number.",
     enforced_by: [SUBRENT_REBOOK_JOURNAL, SUBRENT_CUSTODY_REPLAY],
     transaction: "extend-subrent",
     fields: [
       { source: ["uid"], target: ["uid_booking"] },
-      { source: ["breakdown", "stocked"], target: ["quantity"], transform: "k, the units re-attributed" },
+      { source: ["breakdown", "held"], target: ["quantity"], transform: "k, the units re-attributed" },
       { source: [], target: ["sources"], transform: "[{purchases}, {bookings-inbound: the other leg's}] on both halves" },
     ],
   },
@@ -869,11 +869,11 @@ const extendSubrentRules: CollectionRule[] = [
     target: "bookings-inbound",
     mode: "co-write",
     invariant:
-      "For each inbound booking on leg B, its `stocked` (every unit it holds; nothing else may be non-zero) returns to leg A's booking at the same grain, which gains it or is re-created holding it, and B's falls to zero and is deleted by the reconcile as plan-only. Refused unless B is still exactly what the extension made (only `subrent_rebook_in` on its bookings, nothing sent back or settled since, no live bill billing B). A flat line's money merges back as the sum of A's and B's amounts, the extension charge included.",
+      "For each inbound booking on leg B, its `held` (every unit it holds; nothing else may be non-zero) returns to leg A's booking at the same grain, which gains it or is re-created holding it, and B's falls to zero and is deleted by the reconcile as plan-only. Refused unless B is still exactly what the extension made (only `subrent_rebook_in` on its bookings, nothing sent back or settled since, no live bill billing B). A flat line's money merges back as the sum of A's and B's amounts, the extension charge included.",
     enforced_by: [SUBRENT_UNDO_ROUND_TRIP],
     transaction: "undo-extend-subrent",
     fields: [
-      { source: ["items", "quantity"], target: ["breakdown", "stocked"], transform: "A: stocked + k; B: deleted" },
+      { source: ["items", "quantity"], target: ["breakdown", "held"], transform: "A: held + k; B: deleted" },
     ],
   },
   {
@@ -887,7 +887,7 @@ const extendSubrentRules: CollectionRule[] = [
     transaction: "undo-extend-subrent",
     fields: [
       { source: ["uid"], target: ["uid_booking"] },
-      { source: ["breakdown", "stocked"], target: ["quantity"], transform: "k, the units returned to A" },
+      { source: ["breakdown", "held"], target: ["quantity"], transform: "k, the units returned to A" },
     ],
   },
 ];

@@ -182,7 +182,7 @@ const SIDED_MODULE = "src/schemas/sided.ts";
  * `SIDE_ONLY_ACTIONS` onto `Sided`). They only FALL: move a table onto `Sided`
  * and lower the number in the same commit.
  */
-const BARE_SIDED_COUNT = 11;
+const BARE_SIDED_COUNT = 8;
 const SIDED_VIEW_COUNT = 4;
 
 /** Code lines (not comment lines) of `content` matching `re`. */

@@ -17,12 +17,12 @@ const validBooking = {
   name: "LED Panel",
   number: 1,
   type: "rental",
-  status: "reserved",
+  status: "committed",
   quantity: 5,
   subject: "Event lighting",
   breakdown: {
     ...breakdownBase,
-    reserved: 5,
+    committed: 5,
   },
   dates: {
     ...datesBase,
@@ -147,7 +147,7 @@ Deno.test("BookingSchema rejects invalid type", () => {
 });
 
 Deno.test("BookingSchema accepts part-prepped status", () => {
-  const doc = { ...validBooking, status: "part-prepped" };
+  const doc = { ...validBooking, status: "part_staged" };
   assertEquals(BookingSchema.safeParse(doc).success, true);
 });
 
@@ -160,7 +160,7 @@ Deno.test("BookingSchema rejects additional properties", () => {
 // spelling of the breakdown. One key dropped per case, and the issue must name
 // exactly it — a bare `success: false` could be failing for any reason.
 Deno.test("P2b: every breakdown spelling refuses a breakdown lacking cleaning or maintenance", () => {
-  const nine = { quoted: 0, reserved: 5, prepped: 0, out: 0, returned: 0, lost: 0, damaged: 0, cleaning: 0, maintenance: 0 };
+  const nine = { quoted: 0, committed: 5, staged: 0, held: 0, ended: 0, lost: 0, damaged: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0 };
   const spellings: [string, z.ZodType, (b: Record<string, number>) => unknown, (string | number)[]][] = [
     ["BookingSchema.breakdown", BookingSchema, (b) => ({ ...validBooking, breakdown: b }), ["breakdown"]],
     ["the order roll-up (strict)", breakdownObjectSchema(() => z.number(), "strict"), (b) => b, []],

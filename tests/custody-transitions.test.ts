@@ -18,7 +18,6 @@ import {
   CUSTODY_TRANSITION_IDS,
   CUSTODY_TRANSITIONS,
   type CustodyRule,
-  type CustodyStage,
   type CustodyTransition,
   type CustodyTransitionId,
   custodyMovementSlot,
@@ -38,20 +37,17 @@ import {
 import { applyCustodyActions, type CustodyBooking } from "../src/utils/custody.ts";
 import { applyInboundCustodyActions, type InboundCustodyBooking } from "../src/utils/bookings-inbound.ts";
 import { fullBookingBreakdown } from "../src/utils/bookings.ts";
-import { emptyBookingUnitSets } from "../src/schemas/_breakdown.ts";
-import { emptyInboundBreakdown, emptyInboundUnitSets } from "../src/schemas/_inbound-breakdown.ts";
+import { emptyBookingBreakdown, emptyBookingUnitSets } from "../src/schemas/_breakdown.ts";
 
 type Table = Readonly<Record<CustodyTransitionId, CustodyTransition>>;
 type Ladder = "outbound" | "inbound";
 const LINE_TYPES = ["rental", "sale"] as const;
 
-/** Both ladders' old rows, mapped to stages through each ladder's own key map. */
+/** Both ladders' old rows. Their `from`/`to` are stage names since W2 C10, so they compare directly. */
 const OLD: Record<Ladder, readonly (CustodyRule | InboundCustodyRule)[]> = {
   outbound: CUSTODY_RULES,
   inbound: INBOUND_CUSTODY_RULES,
 };
-const stageOf = (ladder: Ladder, key: string): CustodyStage =>
-  (CUSTODY_LADDERS[ladder].key_map.rental as Readonly<Record<string, CustodyStage>>)[key];
 
 /** Every slot of `table` on `ladder`, with its transition id. */
 function slots(table: Table, ladder: Ladder): { id: CustodyTransitionId; t: CustodyTransition; s: LadderTransition<string> }[] {
@@ -83,8 +79,8 @@ function mappingProblems(table: Table): string[] {
       const want = (k: string, a: unknown, b: unknown) => {
         if (JSON.stringify(a) !== JSON.stringify(b)) problems.push(`${ladder} ${r.id} (${id}) ${k}: ${JSON.stringify(a)} ≠ ${JSON.stringify(b)}`);
       };
-      want("from", t.from, stageOf(ladder, r.from));
-      want("to", t.to, stageOf(ladder, r.to));
+      want("from", t.from, r.from);
+      want("to", t.to, r.to);
       want("direction", t.direction, r.direction);
       const inverseRule = r.inverse === null ? null : ladderSlots.find((x) => x.s.rule === r.inverse)?.id ?? "(no slot)";
       want("inverse", inverseRule, inverseTransition(id));
@@ -192,8 +188,8 @@ Deno.test("custody transitions - flag_bound is the outbound applier's unflagged-
   for (const r of CUSTODY_RULES) {
     const { s } = slots(CUSTODY_TRANSITIONS, "outbound").find((x) => x.s.rule === r.id)!;
     // The two expressions `applyCustodyActions` evaluates (`addsFlag`, and units landing unflagged on `returned`).
-    const consumes = r.from === "returned" && r.service !== null && r.service.from === "none";
-    const restores = r.to === "returned" && r.from !== "returned" && (r.service === null || r.service.to === "none");
+    const consumes = r.from === "ended" && r.service !== null && r.service.from === "none";
+    const restores = r.to === "ended" && r.from !== "ended" && (r.service === null || r.service.to === "none");
     assertEquals(s.flag_bound, consumes ? "consumes" : restores ? "restores" : null, r.id);
   }
   for (const { id, s } of slots(CUSTODY_TRANSITIONS, "inbound")) assertEquals(s.flag_bound, null, id);
@@ -222,8 +218,8 @@ Deno.test("custody transitions - unnamed_units_allowed is what each applier acce
     const { s } = slots(CUSTODY_TRANSITIONS, "inbound").find((x) => x.s.rule === r.id)!;
     const booking: InboundCustodyBooking = {
       type: r.rental !== null ? "rental" : "sale",
-      breakdown: { ...emptyInboundBreakdown(), [r.from]: 1 },
-      units: emptyInboundUnitSets(),
+      breakdown: { ...emptyBookingBreakdown(), [r.from]: 1 },
+      units: emptyBookingUnitSets(),
     };
     let accepted = true;
     try {

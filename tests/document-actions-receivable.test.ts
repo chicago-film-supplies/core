@@ -610,7 +610,7 @@ Deno.test("record_refund: note-level, credit left, capped at the remaining credi
 const order = (status: OfferOrder["status"]): OfferOrder => ({ uid: "ord", number: 1060, status, items: [], destinations: [] });
 
 Deno.test("D7: the three create actions refuse a canceled order, and only that", () => {
-  const statuses: OfferOrder["status"][] = ["draft", "quoted", "reserved", "active", "complete", "canceled"];
+  const statuses: OfferOrder["status"][] = ["draft", "quoted", "committed", "active", "complete", "canceled"];
   for (const status of statuses) {
     const offers = orderInvoiceActionsFor(order(status), { replacement_units: 2, on_request_units: 1 });
     const open = status !== "canceled";

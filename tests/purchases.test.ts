@@ -10,7 +10,7 @@
  */
 import { assert, assertEquals, assertThrows } from "@std/assert";
 import {
-  emptyInboundBreakdown,
+  emptyBookingBreakdown,
   type PurchaseSaleItem,
   ClosePurchaseInput,
   COA_ASSET_CODES,
@@ -359,7 +359,7 @@ function purchase(over: Record<string, unknown> = {}) {
     bills: [],
     credits: [],
     query_by_credits: [],
-    bookings_breakdown: emptyInboundBreakdown(),
+    bookings_breakdown: emptyBookingBreakdown(),
     version: 0,
     created_by: actor,
     updated_by: actor,

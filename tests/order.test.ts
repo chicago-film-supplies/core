@@ -124,7 +124,7 @@ Deno.test("CreateOrderInput: a new order starts in a plan status — never activ
     ],
     subject: "Film shoot",
   });
-  for (const status of ["draft", "quoted", "reserved"]) assertEquals(CreateOrderInput.safeParse(input(status)).success, true, status);
+  for (const status of ["draft", "quoted", "committed"]) assertEquals(CreateOrderInput.safeParse(input(status)).success, true, status);
   for (const status of ["active", "complete", "canceled"]) assertEquals(CreateOrderInput.safeParse(input(status)).success, false, status);
 });
 
@@ -1048,10 +1048,10 @@ import {
 } from "../src/schemas/order.ts";
 
 Deno.test("getOrderStatusTransitions returns the other user statuses for a user status", () => {
-  assertEquals(getOrderStatusTransitions("draft"), ["quoted", "reserved", "canceled"]);
-  assertEquals(getOrderStatusTransitions("quoted"), ["draft", "reserved", "canceled"]);
-  assertEquals(getOrderStatusTransitions("reserved"), ["draft", "quoted", "canceled"]);
-  assertEquals(getOrderStatusTransitions("canceled"), ["draft", "quoted", "reserved"]);
+  assertEquals(getOrderStatusTransitions("draft"), ["quoted", "committed", "canceled"]);
+  assertEquals(getOrderStatusTransitions("quoted"), ["draft", "committed", "canceled"]);
+  assertEquals(getOrderStatusTransitions("committed"), ["draft", "quoted", "canceled"]);
+  assertEquals(getOrderStatusTransitions("canceled"), ["draft", "quoted", "committed"]);
 });
 
 Deno.test("getOrderStatusTransitions: complete has none; active may only be canceled (decision 13)", () => {
@@ -1072,16 +1072,17 @@ Deno.test("order status traits: user and computed statuses partition ORDER_STATU
 Deno.test("order status traits: every derived subset equals the hand-written set it replaced (stock campaign P1)", () => {
   // The literal each consumer spelled by hand, frozen here as the oracle.
   assertEquals([...TERMINAL_ORDER_STATUSES], ["complete", "canceled"]);
-  assertEquals([...REPRICEABLE_ORDER_STATUSES], ["draft", "quoted", "reserved"]);
-  assertEquals([...CARD_BEARING_ORDER_STATUSES], ["quoted", "reserved", "active", "complete"]);
-  assertEquals([...BILLABLE_ORDER_STATUSES], ["quoted", "reserved", "active", "complete"]);
+  assertEquals([...REPRICEABLE_ORDER_STATUSES], ["draft", "quoted", "committed"]);
+  assertEquals([...CARD_BEARING_ORDER_STATUSES], ["quoted", "committed", "active", "complete"]);
+  assertEquals([...BILLABLE_ORDER_STATUSES], ["quoted", "committed", "active", "complete"]);
   assertEquals([...BOOKS_NOTHING_ORDER_STATUSES], ["draft", "canceled"]);
   // api-cloudrun src/lib/stockAllocation.ts and src/lib/stockSummary.ts, verbatim.
   assertEquals({ ...ORDER_STATUS_ALLOCATES_STOCK }, {
-    draft: false, quoted: false, reserved: false, active: true, complete: false, canceled: false,
+    draft: false, quoted: false, committed: false, active: true, complete: false, canceled: false,
   });
+  // Ruling 223: `draft` left the booking statuses at W2 C10, so a draft order books with none.
   assertEquals({ ...ORDER_STATUS_AS_BOOKING_STATUS }, {
-    draft: "draft", quoted: "quoted", reserved: "reserved", active: "active", complete: "complete", canceled: null,
+    draft: null, quoted: "quoted", committed: "committed", active: "active", complete: "complete", canceled: null,
   });
   // A booking-less status has no plan bucket, and vice versa.
   for (const s of ORDER_STATUSES) {
@@ -1096,27 +1097,27 @@ Deno.test("isValidOrderStatusTransition accepts no-op writes", () => {
 });
 
 Deno.test("isValidOrderStatusTransition rejects manual writes into computed statuses", () => {
-  assertEquals(isValidOrderStatusTransition("reserved", "active", "manual"), false);
+  assertEquals(isValidOrderStatusTransition("committed", "active", "manual"), false);
   assertEquals(isValidOrderStatusTransition("draft", "active", "manual"), false);
   assertEquals(isValidOrderStatusTransition("quoted", "complete", "manual"), false);
 });
 
 Deno.test("isValidOrderStatusTransition rejects manual writes out of computed statuses", () => {
-  assertEquals(isValidOrderStatusTransition("active", "reserved", "manual"), false);
+  assertEquals(isValidOrderStatusTransition("active", "committed", "manual"), false);
   assertEquals(isValidOrderStatusTransition("complete", "draft", "manual"), false);
   assertEquals(isValidOrderStatusTransition("complete", "canceled", "manual"), false);
 });
 
 Deno.test("isValidOrderStatusTransition allows propagation writes into computed statuses", () => {
-  assertEquals(isValidOrderStatusTransition("reserved", "active", "propagation"), true);
+  assertEquals(isValidOrderStatusTransition("committed", "active", "propagation"), true);
   assertEquals(isValidOrderStatusTransition("active", "complete", "propagation"), true);
-  assertEquals(isValidOrderStatusTransition("reserved", "complete", "propagation"), true);
+  assertEquals(isValidOrderStatusTransition("committed", "complete", "propagation"), true);
 });
 
 Deno.test("isValidOrderStatusTransition allows manual transitions between user statuses", () => {
   assertEquals(isValidOrderStatusTransition("draft", "quoted", "manual"), true);
-  assertEquals(isValidOrderStatusTransition("quoted", "reserved", "manual"), true);
-  assertEquals(isValidOrderStatusTransition("reserved", "canceled", "manual"), true);
+  assertEquals(isValidOrderStatusTransition("quoted", "committed", "manual"), true);
+  assertEquals(isValidOrderStatusTransition("committed", "canceled", "manual"), true);
 });
 
 // ── Discount rate bounds ──────────────────────────────────────────

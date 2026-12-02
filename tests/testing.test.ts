@@ -75,7 +75,7 @@ const OVERRIDES: Record<string, Record<string, unknown>> = {
   },
   transaction: {
     uid_booking: BOOKING_ID,
-    custody: { from: "quoted", to: "prepped" },
+    custody: { from: "quoted", to: "staged" },
     // The row the booking spans (ruling 65a: present exactly when uid_booking
     // is) — `BOOKING_ID`'s leg, then its product. A cross-field refine, the
     // class this entry already absorbs, so it is a key and not a new entry.

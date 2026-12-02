@@ -58,11 +58,11 @@ export interface BookingDocument {
     crms_id_str?: string;
   };
   breakdown: {
-    out: number;
-    prepped: number;
-    returned: number;
+    held: number;
+    staged: number;
+    ended: number;
     quoted: number;
-    reserved: number;
+    committed: number;
     lost: number;
     damaged: number;
     cleaning?: number;
@@ -1278,13 +1278,13 @@ export interface BookingsInboundDocument {
   quantity_ordered: number;
   breakdown: {
     quoted: number;
-    ordered: number;
-    transit_inbound: number;
-    received: number;
-    stocked: number;
-    transit_outbound: number;
-    sent_back: number;
-    lost: number;
+    committed: number;
+    transit_to_holder: number;
+    staged: number;
+    held: number;
+    transit_to_owner: number;
+    ended: number;
+    lost_unrecovered: number;
     damaged: number;
   };
   dates: { start_fs?: number; end_fs?: number };

@@ -48,12 +48,11 @@ import { BookingId, FirestoreId, ItemUid, OutOfServiceId } from "./_uid.ts";
 import { UnitSet } from "./unit.ts";
 import { rowOffBookingIssue } from "../utils/booking-id.ts";
 import {
-  BOOKING_BREAKDOWN_KEYS,
-  type BookingBreakdownKeyType,
+  CUSTODY_STAGES,
+  type CustodyStage,
   OUT_OF_SERVICE_KEYS,
   type OutOfServiceKeyType,
 } from "./_breakdown.ts";
-import type { InboundBreakdownKeyType } from "./_inbound-breakdown.ts";
 import type { MovementTypeType } from "./transaction.ts";
 import type { EnforcementRef } from "./propagation/types.ts";
 import { COMPONENT_TYPES, type ComponentTypeType, type OOSFlagReasonType } from "./common.ts";
@@ -62,13 +61,14 @@ import { isCollectionLineType } from "./order.ts";
 // ── Ownership ────────────────────────────────────────────────────────
 
 /**
- * The breakdown keys a booking's units reach only by LEAVING the building with
- * the customer: `out`, and every out-of-service key a unit can only reach from
- * `out` or from a return of it. Whether CFS still owns units there depends on
- * whether the line comes back.
+ * The stages a booking's units reach only by LEAVING the building with the
+ * customer: `held`, its way back (`transit_to_owner`), and every out-of-service
+ * stage a unit can only reach from `held` or from a return of it. Whether CFS
+ * still owns units there depends on whether the line comes back. Equal to
+ * `stageOwned("outbound", …)`'s non-owned cells (`tests/custody-stage-table.test.ts`).
  */
-const LEFT_WITH_THE_CUSTOMER: ReadonlySet<BookingBreakdownKeyType> = new Set([
-  "out", "lost", "damaged", "cleaning", "maintenance",
+const LEFT_WITH_THE_CUSTOMER: ReadonlySet<CustodyStage> = new Set([
+  "held", "transit_to_owner", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered",
 ]);
 
 /**
@@ -95,7 +95,7 @@ const LEFT_WITH_THE_CUSTOMER: ReadonlySet<BookingBreakdownKeyType> = new Set([
  * `liveCustody` read it terminal. Neither type carries an inventory ledger, so
  * no availability answer moves; the rule just stops having two answers.
  */
-export function ownsKey(bookingType: string, key: BookingBreakdownKeyType): boolean {
+export function ownsKey(bookingType: string, key: CustodyStage): boolean {
   return isCollectionLineType(bookingType) || !LEFT_WITH_THE_CUSTOMER.has(key);
 }
 
@@ -104,9 +104,9 @@ export function ownsKey(bookingType: string, key: BookingBreakdownKeyType): bool
  * that wants the key list rather than the predicate. Derived, so it cannot
  * drift from the predicate.
  */
-export const OWNED_KEYS_BY_TYPE: Readonly<Record<ComponentTypeType, readonly BookingBreakdownKeyType[]>> = (() => {
-  const table = {} as Record<ComponentTypeType, readonly BookingBreakdownKeyType[]>;
-  for (const t of COMPONENT_TYPES) table[t] = BOOKING_BREAKDOWN_KEYS.filter((k) => ownsKey(t, k));
+export const OWNED_KEYS_BY_TYPE: Readonly<Record<ComponentTypeType, readonly CustodyStage[]>> = (() => {
+  const table = {} as Record<ComponentTypeType, readonly CustodyStage[]>;
+  for (const t of COMPONENT_TYPES) table[t] = CUSTODY_STAGES.filter((k) => ownsKey(t, k));
   return table;
 })();
 
@@ -194,8 +194,8 @@ export interface CustodyServiceShape {
  */
 export interface CustodyRule {
   id: CustodyRuleId;
-  from: BookingBreakdownKeyType;
-  to: BookingBreakdownKeyType;
+  from: CustodyStage;
+  to: CustodyStage;
   /** `null` ⇒ a rental may not take this step. */
   rental: CustodyArm | null;
   /** `null` ⇒ a sale may not take this step. */
@@ -244,8 +244,8 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   // ── the ladder ──
   {
     id: "prep",
-    from: "reserved",
-    to: "prepped",
+    from: "committed",
+    to: "staged",
     rental: { movement: "prep" },
     sale: { movement: "prep" },
     service: null,
@@ -258,8 +258,8 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   },
   {
     id: "unprep",
-    from: "prepped",
-    to: "reserved",
+    from: "staged",
+    to: "committed",
     rental: { movement: "unprep" },
     // Never crosses the ownership boundary, so a sale has no basis question here.
     sale: { movement: "unprep" },
@@ -273,8 +273,8 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   },
   {
     id: "check_out",
-    from: "prepped",
-    to: "out",
+    from: "staged",
+    to: "held",
     rental: { movement: "check_out" },
     sale: { movement: "sale" },
     service: null,
@@ -287,8 +287,8 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   },
   {
     id: "check_out_undo",
-    from: "out",
-    to: "prepped",
+    from: "held",
+    to: "staged",
     rental: { movement: "check_out_undo" },
     // A typed reversal of the sale: ownership comes back with its exact basis.
     sale: { movement: "sale_undo" },
@@ -302,8 +302,8 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   },
   {
     id: "check_in",
-    from: "out",
-    to: "returned",
+    from: "held",
+    to: "ended",
     rental: { movement: "check_in" },
     sale: { movement: "sale_return" },
     service: null,
@@ -316,8 +316,8 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   },
   {
     id: "check_in_undo",
-    from: "returned",
-    to: "out",
+    from: "ended",
+    to: "held",
     rental: { movement: "check_in_undo" },
     // Relieves exactly what the return restored, refunded or not.
     sale: { movement: "sale_return_undo" },
@@ -332,7 +332,7 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   // ── a loss at the customer ──
   {
     id: "mark_lost",
-    from: "out",
+    from: "held",
     to: "lost",
     rental: { movement: "mark_lost" },
     // Ownership left at the sale: custody only, no place and no cost (gap G6).
@@ -348,7 +348,7 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   {
     id: "mark_lost_undo",
     from: "lost",
-    to: "out",
+    to: "held",
     rental: { movement: "mark_lost_undo" },
     sale: { movement: "sale_lost_undo" },
     service: null,
@@ -362,7 +362,7 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   },
   {
     id: "mark_damaged",
-    from: "out",
+    from: "held",
     to: "damaged",
     rental: { movement: "mark_damaged" },
     sale: { movement: "sale_damaged" },
@@ -377,7 +377,7 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   {
     id: "mark_damaged_undo",
     from: "damaged",
-    to: "out",
+    to: "held",
     rental: { movement: "mark_damaged_undo" },
     sale: { movement: "sale_damaged_undo" },
     service: null,
@@ -391,7 +391,7 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   // ── a loss found after the return ──
   {
     id: "mark_lost_returned",
-    from: "returned",
+    from: "ended",
     to: "lost",
     ...RENTAL_ONLY("mark_lost"),
     service: null,
@@ -405,7 +405,7 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   {
     id: "mark_lost_returned_undo",
     from: "lost",
-    to: "returned",
+    to: "ended",
     ...RENTAL_ONLY("mark_lost_undo"),
     service: null,
     direction: "undo",
@@ -417,7 +417,7 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   },
   {
     id: "flag_damaged_returned",
-    from: "returned",
+    from: "ended",
     to: "damaged",
     ...RENTAL_ONLY("flag"),
     service: { from: "none", to: "damaged" },
@@ -431,7 +431,7 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   {
     id: "flag_damaged_returned_undo",
     from: "damaged",
-    to: "returned",
+    to: "ended",
     ...RENTAL_ONLY("flag"),
     service: { from: "damaged", to: "none" },
     direction: "undo",
@@ -444,7 +444,7 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   // ── cleaning and maintenance: the `damaged` rows, once per reason (P2b) ──
   {
     id: "mark_cleaning",
-    from: "out",
+    from: "held",
     to: "cleaning",
     ...RENTAL_ONLY("mark_cleaning"),
     service: null,
@@ -458,7 +458,7 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   {
     id: "mark_cleaning_undo",
     from: "cleaning",
-    to: "out",
+    to: "held",
     ...RENTAL_ONLY("mark_cleaning_undo"),
     service: null,
     direction: "undo",
@@ -470,7 +470,7 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   },
   {
     id: "flag_cleaning_returned",
-    from: "returned",
+    from: "ended",
     to: "cleaning",
     ...RENTAL_ONLY("flag"),
     service: { from: "none", to: "cleaning" },
@@ -484,7 +484,7 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   {
     id: "flag_cleaning_returned_undo",
     from: "cleaning",
-    to: "returned",
+    to: "ended",
     ...RENTAL_ONLY("flag"),
     service: { from: "cleaning", to: "none" },
     direction: "undo",
@@ -496,7 +496,7 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   },
   {
     id: "mark_maintenance",
-    from: "out",
+    from: "held",
     to: "maintenance",
     ...RENTAL_ONLY("mark_maintenance"),
     service: null,
@@ -510,7 +510,7 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   {
     id: "mark_maintenance_undo",
     from: "maintenance",
-    to: "out",
+    to: "held",
     ...RENTAL_ONLY("mark_maintenance_undo"),
     service: null,
     direction: "undo",
@@ -522,7 +522,7 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   },
   {
     id: "flag_maintenance_returned",
-    from: "returned",
+    from: "ended",
     to: "maintenance",
     ...RENTAL_ONLY("flag"),
     service: { from: "none", to: "maintenance" },
@@ -536,7 +536,7 @@ export const CUSTODY_RULES: readonly CustodyRule[] = [
   {
     id: "flag_maintenance_returned_undo",
     from: "maintenance",
-    to: "returned",
+    to: "ended",
     ...RENTAL_ONLY("flag"),
     service: { from: "maintenance", to: "none" },
     direction: "undo",
@@ -692,8 +692,8 @@ export interface InboundServiceShape {
  */
 export interface InboundCustodyRule {
   id: InboundCustodyRuleId;
-  from: InboundBreakdownKeyType;
-  to: InboundBreakdownKeyType;
+  from: CustodyStage;
+  to: CustodyStage;
   /** `null` ⇒ a Subrent may not take this step. */
   rental: CustodyArm | null;
   /** `null` ⇒ a Buy may not take this step. */
@@ -743,8 +743,8 @@ export const INBOUND_CUSTODY_RULES: readonly InboundCustodyRule[] = [
   // ── receive ──
   {
     id: "receive",
-    from: "ordered",
-    to: "received",
+    from: "committed",
+    to: "staged",
     rental: { movement: "subrent_in" },
     sale: { movement: "purchase" },
     service: null,
@@ -756,8 +756,8 @@ export const INBOUND_CUSTODY_RULES: readonly InboundCustodyRule[] = [
   },
   {
     id: "receive_undo",
-    from: "received",
-    to: "ordered",
+    from: "staged",
+    to: "committed",
     rental: { movement: "subrent_in_undo" },
     // A typed reversal of the receipt: the basis it added is relieved exactly.
     sale: { movement: "purchase_undo" },
@@ -770,7 +770,7 @@ export const INBOUND_CUSTODY_RULES: readonly InboundCustodyRule[] = [
   },
   {
     id: "receive_damaged",
-    from: "received",
+    from: "staged",
     to: "damaged",
     rental: { movement: "receive_flag" },
     sale: { movement: "receive_flag" },
@@ -784,7 +784,7 @@ export const INBOUND_CUSTODY_RULES: readonly InboundCustodyRule[] = [
   {
     id: "receive_damaged_undo",
     from: "damaged",
-    to: "received",
+    to: "staged",
     rental: { movement: "receive_flag" },
     sale: { movement: "receive_flag" },
     service: { from: "damaged", to: "none" },
@@ -797,8 +797,8 @@ export const INBOUND_CUSTODY_RULES: readonly InboundCustodyRule[] = [
   // ── put away ──
   {
     id: "put_away",
-    from: "received",
-    to: "stocked",
+    from: "staged",
+    to: "held",
     rental: { movement: "put_away" },
     sale: { movement: "put_away" },
     service: null,
@@ -810,8 +810,8 @@ export const INBOUND_CUSTODY_RULES: readonly InboundCustodyRule[] = [
   },
   {
     id: "put_away_undo",
-    from: "stocked",
-    to: "received",
+    from: "held",
+    to: "staged",
     rental: { movement: "put_away_undo" },
     sale: { movement: "put_away_undo" },
     service: null,
@@ -824,8 +824,8 @@ export const INBOUND_CUSTODY_RULES: readonly InboundCustodyRule[] = [
   // ── send back (a Subrent only) ──
   {
     id: "send_back",
-    from: "stocked",
-    to: "sent_back",
+    from: "held",
+    to: "ended",
     ...SUBRENT_ONLY("subrent_out"),
     service: null,
     direction: "forward",
@@ -836,8 +836,8 @@ export const INBOUND_CUSTODY_RULES: readonly InboundCustodyRule[] = [
   },
   {
     id: "send_back_undo",
-    from: "sent_back",
-    to: "stocked",
+    from: "ended",
+    to: "held",
     ...SUBRENT_ONLY("subrent_out_undo"),
     service: null,
     direction: "undo",
@@ -849,8 +849,8 @@ export const INBOUND_CUSTODY_RULES: readonly InboundCustodyRule[] = [
   // ── settle (a Subrent only) ──
   {
     id: "settle_lost",
-    from: "stocked",
-    to: "lost",
+    from: "held",
+    to: "lost_unrecovered",
     ...SUBRENT_ONLY("return_to_supplier"),
     service: { from: "lost", to: "none" },
     direction: "forward",
@@ -861,8 +861,8 @@ export const INBOUND_CUSTODY_RULES: readonly InboundCustodyRule[] = [
   },
   {
     id: "settle_lost_undo",
-    from: "lost",
-    to: "stocked",
+    from: "lost_unrecovered",
+    to: "held",
     ...SUBRENT_ONLY("return_to_supplier_undo"),
     service: { from: "none", to: "lost" },
     direction: "undo",
@@ -873,7 +873,7 @@ export const INBOUND_CUSTODY_RULES: readonly InboundCustodyRule[] = [
   },
   {
     id: "settle_damaged",
-    from: "stocked",
+    from: "held",
     to: "damaged",
     ...SUBRENT_ONLY("return_to_supplier"),
     service: { from: "damaged", to: "none" },
@@ -886,7 +886,7 @@ export const INBOUND_CUSTODY_RULES: readonly InboundCustodyRule[] = [
   {
     id: "settle_damaged_undo",
     from: "damaged",
-    to: "stocked",
+    to: "held",
     ...SUBRENT_ONLY("return_to_supplier_undo"),
     service: { from: "none", to: "damaged" },
     direction: "undo",
@@ -947,7 +947,7 @@ void _takeBackParity;
  * The out-of-service reason a MARK movement puts units into — `mark_lost` →
  * `lost`, `mark_cleaning` → `cleaning`, … — or `null` for any other type.
  *
- * Read off {@link CUSTODY_RULES}: the forward row off `out` whose rental arm
+ * Read off {@link CUSTODY_RULES}: the forward row off `held` whose rental arm
  * writes `type`. A script that hand-mapped only `mark_damaged`/`mark_lost`
  * attributed every cleaning and maintenance mark to nothing (api-cloudrun
  * `_ledgerReplayRebuild.ts`, gap G15). A `flag` carries its reason on the
@@ -955,7 +955,7 @@ void _takeBackParity;
  */
 export function markReasonOf(type: MovementTypeType): OutOfServiceKeyType | null {
   const rule = CUSTODY_RULES.find((r) =>
-    r.direction === "forward" && r.from === "out" && r.rental?.movement === type && OUT_OF_SERVICE_FROM.has(r.to)
+    r.direction === "forward" && r.from === "held" && r.rental?.movement === type && OUT_OF_SERVICE_FROM.has(r.to)
   );
   return rule ? rule.to as OutOfServiceKeyType : null;
 }
@@ -1166,7 +1166,7 @@ export function isLossUndo(id: CustodyRuleId): boolean {
   return rule !== undefined && rule.direction === "undo" && OUT_OF_SERVICE_FROM.has(rule.from);
 }
 
-const OUT_OF_SERVICE_FROM: ReadonlySet<BookingBreakdownKeyType> = new Set(OUT_OF_SERVICE_KEYS);
+const OUT_OF_SERVICE_FROM: ReadonlySet<CustodyStage> = new Set(OUT_OF_SERVICE_KEYS);
 
 /**
  * One booking's actions in a bulk write — the action-shaped twin of

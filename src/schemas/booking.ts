@@ -30,11 +30,18 @@ import {
   storeQuantityField,
 } from "./common.ts";
 
-export const BOOKING_STATUSES = [
-  "draft", "quoted", "reserved", "part-prepped", "prepped", "active", "complete",
-] as const;
+/**
+ * A booking's status on EITHER ladder (ruling 223): one vocabulary, derived by
+ * one function from the stage table (`deriveLadderStatus`,
+ * `@cfs/core/utils/custody-status`). The labels are the ladder's
+ * (`CUSTODY_LADDERS[l].statuses`). `draft` is not a booking status: a draft
+ * initiator books nothing.
+ */
+export const BOOKING_STATUSES = ["quoted", "committed", "part_staged", "staged", "active", "complete"] as const;
+/** One {@link BOOKING_STATUSES} member. */
 export type BookingStatusType = typeof BOOKING_STATUSES[number];
-const BookingStatus: z.ZodType<BookingStatusType> = z.enum(BOOKING_STATUSES);
+/** Zod enum over {@link BOOKING_STATUSES}. */
+export const BookingStatusEnum: z.ZodType<BookingStatusType> = z.enum(BOOKING_STATUSES);
 
 /**
  * Every booking status but `complete` — the statuses whose booking may still
@@ -53,20 +60,19 @@ export interface BookingDestinationRef {
 }
 
 export {
-  BOOKING_BREAKDOWN_KEYS,
-  BOOKING_BREAKDOWN_LABELS,
   BOOKING_BREAKDOWN_TERMINAL_KEYS,
   type BookingBreakdown,
-  BookingBreakdownKeyEnum,
-  type BookingBreakdownKeyType,
   BookingBreakdownSchema,
   BOOKING_UNIT_BUCKETS,
   type BookingUnitBucketType,
   type BookingUnitSetsType,
   BookingUnitSetsSchema,
-  emptyBookingUnitSets,
-  BOOKING_PLAN_KEYS,
   CUSTODY_HISTORY_KEYS,
+  emptyBookingBreakdown,
+  emptyBookingUnitSets,
+  INBOUND_RECEIVED_KEYS,
+  INBOUND_RETURNED_KEYS,
+  InboundBreakdownSchema,
   OUTBOUND_RECEIVED_KEYS,
   OUTBOUND_RETURNED_KEYS,
   OUT_OF_SERVICE_KEYS,
@@ -74,29 +80,9 @@ export {
 } from "./_breakdown.ts";
 
 export {
-  emptyInboundBreakdown,
   INBOUND_BOOKING_TYPES,
-  INBOUND_BREAKDOWN_KEYS,
-  INBOUND_BREAKDOWN_LABELS,
-  INBOUND_HISTORY_KEYS,
-  INBOUND_PLAN_KEYS,
-  INBOUND_RECEIVED_KEYS,
-  INBOUND_RETURNED_KEYS,
-  INBOUND_STAGE_TWINS,
-  INBOUND_UNIT_BUCKETS,
-  emptyInboundUnitSets,
-  type InboundUnitSetsType,
-  InboundUnitSetsSchema,
   type InboundBookingTypeType,
   InboundBookingTypeEnum,
-  type InboundBreakdown,
-  InboundBreakdownKeyEnum,
-  type InboundBreakdownKeyType,
-  InboundBreakdownSchema,
-  type InboundUnitBucketType,
-  inboundOwnsKey,
-  isInboundLive,
-  isInboundTerminal,
 } from "./_inbound-breakdown.ts";
 
 /**
@@ -726,7 +712,7 @@ export const BookingSchema: z.ZodType<Booking> = z.strictObject({
   name: BOOKING_CORE.name,
   number: z.int().meta({ column: true, label: "#", linkTo: "fulfillmentDetail", serverSortVia: "number" }),
   type: ComponentTypeEnum.meta({ column: true, label: "Type" }),
-  status: BookingStatus.meta({ column: true, label: "Status" }),
+  status: BookingStatusEnum.meta({ column: true, label: "Status" }),
   quantity: BOOKING_CORE.quantity,
   // Optional, not required — see the interface field's own note. No `column`
   // meta on purpose: every stored booking reads it as absent today, and a
@@ -755,7 +741,7 @@ export const BookingSchema: z.ZodType<Booking> = z.strictObject({
   version: BOOKING_CORE.version,
   created_at: BOOKING_CORE.created_at,
   updated_at: BOOKING_CORE.updated_at,
-}).superRefine(checkBookingCollection).superRefine(checkBookingDelivery).superRefine(checkBookingUnitsWithin(BOOKING_UNIT_BUCKETS)).superRefine(checkStagedClaims("prepped")).meta({
+}).superRefine(checkBookingCollection).superRefine(checkBookingDelivery).superRefine(checkBookingUnitsWithin(BOOKING_UNIT_BUCKETS)).superRefine(checkStagedClaims("staged")).meta({
   title: "Booking",
   collection: "bookings",
   displayDefaults: {

@@ -26,7 +26,7 @@ import {
   type StoreTransferLineInputType,
   UpdateTransactionInput,
 } from "../src/schemas/transaction.ts";
-import { BOOKING_BREAKDOWN_KEYS } from "../src/schemas/booking.ts";
+import { CUSTODY_STAGES } from "../src/schemas/mod.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
 const SESSION = "0199a1f2-3b4c-7d8e-9f01-234567890abc";
@@ -97,39 +97,39 @@ function movementBase(type: MovementTypeType, over: Record<string, unknown> = {}
   // declaration. The `forbidden` types carry an explicit null for the same
   // reason: so "no custody" is stated rather than defaulted.
   const custodyFor: Record<MovementTypeType, { from: string | null; to: string | null } | null> = {
-    prep: { from: "reserved", to: "prepped" },
-    check_out: { from: "prepped", to: "out" },
-    check_in: { from: "out", to: "returned" },
-    mark_damaged: { from: "out", to: "damaged" },
-    mark_lost: { from: "out", to: "lost" },
+    prep: { from: "committed", to: "staged" },
+    check_out: { from: "staged", to: "held" },
+    check_in: { from: "held", to: "ended" },
+    mark_damaged: { from: "held", to: "damaged" },
+    mark_lost: { from: "held", to: "lost" },
     // Each the mirror of its forward twin above.
-    unprep: { from: "prepped", to: "reserved" },
-    check_out_undo: { from: "out", to: "prepped" },
-    check_in_undo: { from: "returned", to: "out" },
-    mark_lost_undo: { from: "lost", to: "out" },
-    mark_damaged_undo: { from: "damaged", to: "out" },
-    mark_cleaning: { from: "out", to: "cleaning" },
-    mark_cleaning_undo: { from: "cleaning", to: "out" },
-    mark_maintenance: { from: "out", to: "maintenance" },
-    mark_maintenance_undo: { from: "maintenance", to: "out" },
+    unprep: { from: "staged", to: "committed" },
+    check_out_undo: { from: "held", to: "staged" },
+    check_in_undo: { from: "ended", to: "held" },
+    mark_lost_undo: { from: "lost", to: "held" },
+    mark_damaged_undo: { from: "damaged", to: "held" },
+    mark_cleaning: { from: "held", to: "cleaning" },
+    mark_cleaning_undo: { from: "cleaning", to: "held" },
+    mark_maintenance: { from: "held", to: "maintenance" },
+    mark_maintenance_undo: { from: "maintenance", to: "held" },
     // One-sided: each half of the pair is a transition on ONE booking.
-    rebook_out: { from: "out", to: null },
-    rebook_in: { from: null, to: "out" },
-    row_move_out: { from: "out", to: null },
-    row_move_in: { from: null, to: "out" },
-    sale: { from: "prepped", to: "out" },
-    sale_return: { from: "out", to: "returned" },
+    rebook_out: { from: "held", to: null },
+    rebook_in: { from: null, to: "held" },
+    row_move_out: { from: "held", to: null },
+    row_move_in: { from: null, to: "held" },
+    sale: { from: "staged", to: "held" },
+    sale_return: { from: "held", to: "ended" },
     // A sale's typed reversals and its custody-only losses (decision 5).
-    sale_undo: { from: "out", to: "prepped" },
-    sale_return_undo: { from: "returned", to: "out" },
-    sale_lost: { from: "out", to: "lost" },
-    sale_lost_undo: { from: "lost", to: "out" },
-    sale_damaged: { from: "out", to: "damaged" },
-    sale_damaged_undo: { from: "damaged", to: "out" },
+    sale_undo: { from: "held", to: "staged" },
+    sale_return_undo: { from: "ended", to: "held" },
+    sale_lost: { from: "held", to: "lost" },
+    sale_lost_undo: { from: "lost", to: "held" },
+    sale_damaged: { from: "held", to: "damaged" },
+    sale_damaged_undo: { from: "damaged", to: "held" },
     opening_balance: null,
     // The inbound ladder (7a, C3): a receipt, a send-back and a settle each
     // step the line's inbound booking.
-    purchase: { from: "ordered", to: "received" },
+    purchase: { from: "committed", to: "staged" },
     find: null,
     make: null,
     adjustment_increase: null,
@@ -138,27 +138,27 @@ function movementBase(type: MovementTypeType, over: Record<string, unknown> = {}
     write_off: null,
     reclass_out: null,
     reclass_in: null,
-    subrent_in: { from: "ordered", to: "received" },
-    subrent_out: { from: "stocked", to: "sent_back" },
-    return_to_supplier: { from: "stocked", to: "lost" },
-    purchase_undo: { from: "received", to: "ordered" },
-    subrent_in_undo: { from: "received", to: "ordered" },
-    subrent_out_undo: { from: "sent_back", to: "stocked" },
-    return_to_supplier_undo: { from: "lost", to: "stocked" },
-    put_away: { from: "received", to: "stocked" },
-    put_away_undo: { from: "stocked", to: "received" },
-    subrent_rebook_out: { from: "stocked", to: null },
-    subrent_rebook_in: { from: null, to: "stocked" },
-    receipt_row_move_out: { from: "stocked", to: null },
-    receipt_row_move_in: { from: null, to: "stocked" },
-    receive_flag: { from: "received", to: "damaged" },
+    subrent_in: { from: "committed", to: "staged" },
+    subrent_out: { from: "held", to: "ended" },
+    return_to_supplier: { from: "held", to: "lost_unrecovered" },
+    purchase_undo: { from: "staged", to: "committed" },
+    subrent_in_undo: { from: "staged", to: "committed" },
+    subrent_out_undo: { from: "ended", to: "held" },
+    return_to_supplier_undo: { from: "lost_unrecovered", to: "held" },
+    put_away: { from: "staged", to: "held" },
+    put_away_undo: { from: "held", to: "staged" },
+    subrent_rebook_out: { from: "held", to: null },
+    subrent_rebook_in: { from: null, to: "held" },
+    receipt_row_move_out: { from: "held", to: null },
+    receipt_row_move_in: { from: null, to: "held" },
+    receive_flag: { from: "staged", to: "damaged" },
     // The inbound restage (staging-per-row D8): custody forbidden, as on `transfer`.
     receipt_transfer: null,
     transfer: null,
     return_to_service: null,
     // `with_booking`: the fixture attaches a booking, so it names the one
     // custody change a flag can carry — a damaged return found on the shelf.
-    flag: { from: "returned", to: "damaged" },
+    flag: { from: "ended", to: "damaged" },
     send_away: null,
     count_open: null,
     count_close: null,
@@ -524,7 +524,7 @@ Deno.test("a mark undo's contract is its forward twin's, swapped end for end (ap
 
 Deno.test("mark_lost_undo may return a shelf-sourced loss to its shelf (`lost → returned`)", () => {
   const doc = movement("mark_lost_undo", {
-    custody: { from: "lost", to: "returned" },
+    custody: { from: "lost", to: "ended" },
     lines: [{ quantity: 2, location: { from: atOos, to: at(LOC_A) } }],
   });
   const result = MovementSchema.safeParse(doc);
@@ -570,7 +570,7 @@ Deno.test("a type that requires custody rejects its absence", () => {
 Deno.test("a type that forbids custody rejects its presence", () => {
   for (const type of MOVEMENT_TYPES) {
     if (MOVEMENT_CONTRACTS[type].custody !== "forbidden") continue;
-    const stray = { custody: { from: "prepped", to: "out" } };
+    const stray = { custody: { from: "staged", to: "held" } };
     assertEquals(
       MovementSchema.safeParse(movement(type, stray)).success,
       false,
@@ -607,7 +607,7 @@ Deno.test("a sale requires custody when booking-scoped and forbids it when not",
   };
   assertEquals(MovementSchema.safeParse(offShelf).success, true);
   assertEquals(
-    MovementSchema.safeParse({ ...offShelf, custody: { from: "prepped", to: "out" } }).success,
+    MovementSchema.safeParse({ ...offShelf, custody: { from: "staged", to: "held" } }).success,
     false,
     "custody without a booking has no subject",
   );
@@ -624,7 +624,7 @@ Deno.test("a one-sided custody transition is legal (order-edit case)", () => {
   // An order edit changes the booking's own quantity, moving units out of the
   // breakdown with no matching opposite key.
   const doc = movement("check_out", {
-    custody: { from: "prepped", to: null },
+    custody: { from: "staged", to: null },
     lines: [{ quantity: 2, location: { from: at(LOC_A), to: atBooking } }],
   });
   assertEquals(MovementSchema.safeParse(doc).success, true);
@@ -693,7 +693,7 @@ Deno.test("transfer may name a booking (a restage) and still carries no custody 
   assertEquals(MOVEMENT_CONTRACTS.transfer.booking, "optional");
   assertEquals(MovementSchema.safeParse(movement("transfer")).success, true, "the booking-scoped restage");
   assertEquals(MovementSchema.safeParse(movement("transfer", { uid_booking: null })).success, true, "a plain transfer");
-  const withCustody = movement("transfer", { custody: { from: "prepped", to: "prepped" } });
+  const withCustody = movement("transfer", { custody: { from: "staged", to: "staged" } });
   assertEquals(MovementSchema.safeParse(withCustody).success, false, "custody stays forbidden");
 });
 
@@ -823,7 +823,7 @@ Deno.test("balance rule 2: a line's place must be the kind the type implies", ()
   // check_out is locations → bookings. A line landing at another location is a
   // transfer, not a checkout.
   const wrongTo = movement("check_out", {
-    custody: { from: "prepped", to: null },
+    custody: { from: "staged", to: null },
     lines: [{ quantity: 2, location: { from: at(LOC_A), to: at(LOC_B) } }],
   });
   assertEquals(MovementSchema.safeParse(wrongTo).success, false);
@@ -845,7 +845,7 @@ Deno.test("a DocSource that is not a place is rejected on a line", () => {
 });
 
 Deno.test("balance rule 3: custody and placement must agree on the kind of place", () => {
-  // custody.to "returned" implies a locations doc; the line says the booking.
+  // custody.to "ended" implies a locations doc; the line says the booking.
   const doc = movement("check_in", {
     lines: [{ quantity: 2, location: { from: atBooking, to: atBooking } }],
   });
@@ -861,13 +861,13 @@ Deno.test("a sale drops ownership one-sidedly — that is what drops quantity_he
 });
 
 Deno.test("CUSTODY_PLACE_KINDS covers every breakdown key", () => {
-  const missing = BOOKING_BREAKDOWN_KEYS.filter((k) => !(k in CUSTODY_PLACE_KINDS));
+  const missing = CUSTODY_STAGES.filter((k) => !(k in CUSTODY_PLACE_KINDS));
   assertEquals(missing, [], `no CUSTODY_PLACE_KINDS entry: ${missing.join(", ")}`);
 });
 
 Deno.test("`out` is the one custody key whose place depends on the booking type", () => {
   // A rental's units sit at the booking; a sale's left ownership at the sale.
-  assertEquals([...CUSTODY_PLACE_KINDS.out].sort(), ["bookings", "outside"]);
+  assertEquals([...CUSTODY_PLACE_KINDS.held].sort(), ["bookings", "outside"]);
 });
 
 // ── booking subject ─────────────────────────────────────────────────

@@ -13,11 +13,11 @@
  *
  * Ownership ({@link stageOwned}), closure ({@link stageCloses}), live custody
  * ({@link stageLive}) and history ({@link stageIsHistory}) are DERIVED here, and
- * `tests/custody-ladders.test.ts` pins each equal to today's answers through
- * the hand-written old→new key map ({@link CustodyLadder.key_map}) on every
- * reachable cell: C1's frozen fixture for `rental` / `sale`, and today's
- * predicates for the outbound `service` / `surcharge` types the fixture does
- * not cover.
+ * `tests/custody-ladders.test.ts` pins each equal to the pre-W2 answers on
+ * every reachable cell, reading C1's frozen fixture (`rental` / `sale`) through
+ * the retired-key map in `tests/helpers/custody-baseline.ts` (the table's own
+ * `key_map` left core at W2 C10), and the outbound `service` / `surcharge`
+ * types the fixture does not cover against the bookings predicates.
  *
  * ⚠️ **W1 states TODAY's meaning, not W2's.** Ruling 237: closure, live custody
  * and history switch at the W2 cutover, where ruling 212 changes them anyway
@@ -33,7 +33,7 @@
  * `INBOUND_CUSTODY_RULES`), the stored keys and the status derivations stay as
  * they are until W2 or until their own W1 step (C4's `CUSTODY_TRANSITIONS`,
  * `schemas/custody-transitions.ts`, holds the rule arms beside them; C6's
- * `deriveLadderStatus` / `deriveInitiatorStatus`, `utils/custody-status.ts`,
+ * `deriveBookingStatusType` / `deriveInitiatorStatus`, `utils/custody-status.ts`,
  * the status derivations over {@link LadderStatusTraits},
  * {@link InitiatorStatusTraits} and {@link INITIATOR_DERIVATION}).
  *
@@ -44,8 +44,17 @@
  *
  * @module
  */
-import type { BookingBreakdownKeyType } from "./_breakdown.ts";
-import type { InboundBookingTypeType, InboundBreakdownKeyType } from "./_inbound-breakdown.ts";
+import {
+  type ChainStage,
+  type CustodyStage,
+  INBOUND_STAGE_LABELS,
+  LADDER_CHAIN,
+  type OffChainStage,
+  OUTBOUND_STAGE_LABELS,
+  PLAN_STAGES,
+} from "./_breakdown.ts";
+import type { InboundBookingTypeType } from "./_inbound-breakdown.ts";
+import type { BookingStatusType } from "./booking.ts";
 import type { ComponentTypeType, OOSReasonType } from "./common.ts";
 import type { Side } from "./side.ts";
 import { KEPT_SEPARATE, type KeptSeparateId, type Sided, type SideDifference } from "./sided.ts";
@@ -55,77 +64,23 @@ import type { MovementKindCode } from "./movement-kinds.ts";
 
 // ── The stage vocabulary (ruling 220) ────────────────────────────────
 
-/**
- * The ladder chain, in order. A unit climbs it; {@link stageCloses} and
- * {@link stageLive} read positions on it. Explicit tuple type rather than
- * `as const` alone: core#43 is JSR's npm `.d.ts` emit truncating an inferred
- * tuple.
- */
-export const LADDER_CHAIN: readonly [
-  "quoted",
-  "committed",
-  "transit_to_holder",
-  "staged",
-  "held",
-  "transit_to_owner",
-  "ended",
-] = ["quoted", "committed", "transit_to_holder", "staged", "held", "transit_to_owner", "ended"];
-/** One {@link LADDER_CHAIN} stage. */
-export type ChainStage = typeof LADDER_CHAIN[number];
-
-/**
- * The out-of-service stages: off the chain, each reached from an
- * {@link StageEntry.origin} stage on it. `lost_unrecovered` is `lost`'s
- * terminal twin (ruling 212).
- */
-export const OFF_CHAIN_STAGES: readonly ["lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"] = [
-  "lost",
-  "damaged",
-  "cleaning",
-  "maintenance",
-  "lost_unrecovered",
-];
-/** One {@link OFF_CHAIN_STAGES} stage. */
-export type OffChainStage = typeof OFF_CHAIN_STAGES[number];
-
-/**
- * **The twelve stored stage names, the same on both ladders** (ruling 220).
- * Ruling 226's settled-damaged stage joins at the W2 cutover, with the split it
- * names.
- */
-export const CUSTODY_STAGES: readonly [
-  "quoted",
-  "committed",
-  "transit_to_holder",
-  "staged",
-  "held",
-  "transit_to_owner",
-  "ended",
-  "lost",
-  "damaged",
-  "cleaning",
-  "maintenance",
-  "lost_unrecovered",
-] = [...LADDER_CHAIN, ...OFF_CHAIN_STAGES];
-/** One stage name. */
-export type CustodyStage = typeof CUSTODY_STAGES[number];
-
-/** The PLAN stages: promised, nothing moved. Every other stage is history. */
-export const PLAN_STAGES: readonly ["quoted", "committed"] = ["quoted", "committed"];
+// The stage vocabulary lives in the leaf module `_breakdown.ts`: the stored
+// breakdown keys ARE the stages (W2 step C10), and a value import from here
+// back into that module would be a cycle.
+export {
+  type ChainStage,
+  CUSTODY_STAGES,
+  type CustodyStage,
+  CustodyStageEnum,
+  INBOUND_STAGE_LABELS,
+  LADDER_CHAIN,
+  OFF_CHAIN_STAGES,
+  type OffChainStage,
+  OUTBOUND_STAGE_LABELS,
+  PLAN_STAGES,
+} from "./_breakdown.ts";
 
 // ── Statuses (ruling 228; derived in C6) ─────────────────────────────
-
-/** A booking's status on either ladder, read off its stages (C6's `deriveLadderStatus`). */
-export const LADDER_STATUSES: readonly ["quoted", "committed", "part_staged", "staged", "active", "complete"] = [
-  "quoted",
-  "committed",
-  "part_staged",
-  "staged",
-  "active",
-  "complete",
-];
-/** One {@link LADDER_STATUSES} member. */
-export type LadderStatus = typeof LADDER_STATUSES[number];
 
 /** An initiator's status on either side (C6's `deriveInitiatorStatus`). */
 export const INITIATOR_STATUSES: readonly ["draft", "quoted", "committed", "active", "complete", "canceled"] = [
@@ -160,7 +115,7 @@ export interface InitiatorStatusTraits {
   /** Where a booking's unstarted units sit; `null` books no plan (custody stays). */
   plan_stage: "quoted" | "committed" | null;
   /** The status a fresh booking takes; `null` writes none. */
-  booking_status: LadderStatus | null;
+  booking_status: BookingStatusType | null;
 }
 
 // ── The per-ladder shape ─────────────────────────────────────────────
@@ -217,23 +172,14 @@ export interface LineTypeEntry {
   owns_override: Readonly<Partial<Record<OffChainStage, boolean>>>;
 }
 
-/**
- * One ladder. `T` is its line types, `K` today's stored breakdown keys (the
- * old side of {@link key_map}).
- */
-export interface CustodyLadder<T extends string, K extends string> {
+/** One ladder. `T` is its line types. */
+export interface CustodyLadder<T extends string> {
   /** The side whose documents book on this ladder (tested as a bijection). */
   side: Side;
   /** Every stage, total over {@link CUSTODY_STAGES}. */
   stages: Readonly<Record<CustodyStage, StageEntry>>;
   /** Every line type, total over the ladder's types. */
   line_types: Readonly<Record<T, LineTypeEntry>>;
-  /**
-   * **The hand-written old→new key map, per line type** — today's stored
-   * breakdown key to its stage. The W2 rewrite reuses it, so it is a literal,
-   * never derived.
-   */
-  key_map: Readonly<Record<T, Readonly<Record<K, CustodyStage>>>>;
   /** The rules' menu groups, in order (ruling 236 names the rule field `section`). */
   sections: readonly string[];
   /**
@@ -246,7 +192,7 @@ export interface CustodyLadder<T extends string, K extends string> {
   /** The stage a staging location holds. */
   staging: CustodyStage;
   /** The booking statuses' traits on this ladder. */
-  statuses: Readonly<Record<LadderStatus, LadderStatusTraits>>;
+  statuses: Readonly<Record<BookingStatusType, LadderStatusTraits>>;
   /** The initiator statuses' traits on this ladder's side. */
   initiator_statuses: Readonly<Record<InitiatorStatus, InitiatorStatusTraits>>;
 }
@@ -259,9 +205,9 @@ export type InboundLineType = InboundBookingTypeType;
 /** The table's shape: one entry per ladder, plus the cross-ladder sections. */
 export interface CustodyLadders {
   /** An order's ladder. */
-  outbound: CustodyLadder<OutboundLineType, BookingBreakdownKeyType>;
+  outbound: CustodyLadder<OutboundLineType>;
   /** A purchase's ladder. */
-  inbound: CustodyLadder<InboundLineType, InboundBreakdownKeyType>;
+  inbound: CustodyLadder<InboundLineType>;
   /**
    * Every movement type's counterpart on the other ladder, or why it has none
    * (`MOVEMENT_TWINS`, `schemas/custody-transitions.ts`; ruling 221).
@@ -339,32 +285,6 @@ const OOS = {
   lost_unrecovered: { reason: "lost", origin: "held" },
 } as const;
 
-/** Every outbound line type shares one key map today: the stages are named the same for each. */
-const OUTBOUND_KEYS: Readonly<Record<BookingBreakdownKeyType, CustodyStage>> = {
-  quoted: "quoted",
-  reserved: "committed",
-  prepped: "staged",
-  out: "held",
-  returned: "ended",
-  lost: "lost",
-  damaged: "damaged",
-  cleaning: "cleaning",
-  maintenance: "maintenance",
-};
-
-/** Both inbound line types share one key map today. Today's inbound `lost` is settled, nowhere: ruling 212's `lost_unrecovered`. */
-const INBOUND_KEYS: Readonly<Record<InboundBreakdownKeyType, CustodyStage>> = {
-  quoted: "quoted",
-  ordered: "committed",
-  transit_inbound: "transit_to_holder",
-  received: "staged",
-  stocked: "held",
-  transit_outbound: "transit_to_owner",
-  sent_back: "ended",
-  lost: "lost_unrecovered",
-  damaged: "damaged",
-};
-
 /** A line that leaves CFS ownership at the hand-off and re-enters it only on a return (`ownsKey`'s non-collection arm). */
 const SOLD_OUTBOUND: Omit<LineTypeEntry, "label"> = {
   ends_at: "held",
@@ -384,20 +304,20 @@ export const CUSTODY_LADDERS: CustodyLadders = {
   outbound: {
     side: "receivable",
     stages: {
-      quoted: { label: "Quoted", building_place: ["locations"], closes: null, reason: null, supplier_settles: false, origin: null },
-      committed: { label: "Reserved", building_place: ["locations"], closes: null, reason: null, supplier_settles: false, origin: null },
-      transit_to_holder: { label: "Delivering", building_place: ["bookings", "outside"], closes: null, reason: null, supplier_settles: false, origin: null },
-      staged: { label: "Prepped", building_place: ["locations"], closes: null, reason: null, supplier_settles: false, origin: null },
-      held: { label: "Out", building_place: ["bookings", "outside"], closes: null, reason: null, supplier_settles: false, origin: null },
-      transit_to_owner: { label: "Collecting", building_place: ["bookings", "outside"], closes: null, reason: null, supplier_settles: false, origin: null },
-      ended: { label: "Returned", building_place: ["locations"], closes: null, reason: null, supplier_settles: false, origin: null },
+      quoted: { label: OUTBOUND_STAGE_LABELS.quoted, building_place: ["locations"], closes: null, reason: null, supplier_settles: false, origin: null },
+      committed: { label: OUTBOUND_STAGE_LABELS.committed, building_place: ["locations"], closes: null, reason: null, supplier_settles: false, origin: null },
+      transit_to_holder: { label: OUTBOUND_STAGE_LABELS.transit_to_holder, building_place: ["bookings", "outside"], closes: null, reason: null, supplier_settles: false, origin: null },
+      staged: { label: OUTBOUND_STAGE_LABELS.staged, building_place: ["locations"], closes: null, reason: null, supplier_settles: false, origin: null },
+      held: { label: OUTBOUND_STAGE_LABELS.held, building_place: ["bookings", "outside"], closes: null, reason: null, supplier_settles: false, origin: null },
+      transit_to_owner: { label: OUTBOUND_STAGE_LABELS.transit_to_owner, building_place: ["bookings", "outside"], closes: null, reason: null, supplier_settles: false, origin: null },
+      ended: { label: OUTBOUND_STAGE_LABELS.ended, building_place: ["locations"], closes: null, reason: null, supplier_settles: false, origin: null },
       // W1: an outbound `lost` CLOSES its booking, as today. Ruling 212 opens it at W2.
-      lost: { label: "Lost", building_place: ["out-of-service"], closes: true, supplier_settles: false, ...OOS.lost },
-      damaged: { label: "Damaged", building_place: ["locations"], closes: true, supplier_settles: false, reason: "damaged", origin: "held" },
-      cleaning: { label: "Cleaning", building_place: ["locations"], closes: true, supplier_settles: false, ...OOS.cleaning },
-      maintenance: { label: "Maintenance", building_place: ["locations"], closes: true, supplier_settles: false, ...OOS.maintenance },
+      lost: { label: OUTBOUND_STAGE_LABELS.lost, building_place: ["out-of-service"], closes: true, supplier_settles: false, ...OOS.lost },
+      damaged: { label: OUTBOUND_STAGE_LABELS.damaged, building_place: ["locations"], closes: true, supplier_settles: false, reason: "damaged", origin: "held" },
+      cleaning: { label: OUTBOUND_STAGE_LABELS.cleaning, building_place: ["locations"], closes: true, supplier_settles: false, ...OOS.cleaning },
+      maintenance: { label: OUTBOUND_STAGE_LABELS.maintenance, building_place: ["locations"], closes: true, supplier_settles: false, ...OOS.maintenance },
       lost_unrecovered: {
-        label: "Lost, not recovered",
+        label: OUTBOUND_STAGE_LABELS.lost_unrecovered,
         building_place: ["out-of-service", "outside"],
         closes: true,
         supplier_settles: false,
@@ -410,7 +330,6 @@ export const CUSTODY_LADDERS: CustodyLadders = {
       service: { label: "Service", ...SOLD_OUTBOUND },
       surcharge: { label: "Surcharge", ...SOLD_OUTBOUND },
     },
-    key_map: { rental: OUTBOUND_KEYS, sale: OUTBOUND_KEYS, service: OUTBOUND_KEYS, surcharge: OUTBOUND_KEYS },
     sections: ["prep", "checkout", "return", "service"],
     section_labels: { prep: "Prep", checkout: "Check Out", return: "Return", service: "Service" },
     staging: "staged",
@@ -434,12 +353,12 @@ export const CUSTODY_LADDERS: CustodyLadders = {
   inbound: {
     side: "payable",
     stages: {
-      quoted: { label: "Draft", building_place: ["outside"], closes: null, reason: null, supplier_settles: false, origin: null },
-      committed: { label: "Ordered", building_place: ["outside"], closes: null, reason: null, supplier_settles: false, origin: null },
-      transit_to_holder: { label: "Arriving", building_place: ["outside"], closes: null, reason: null, supplier_settles: false, origin: null },
-      staged: { label: "Received", building_place: ["locations"], closes: null, reason: null, supplier_settles: false, origin: null },
+      quoted: { label: INBOUND_STAGE_LABELS.quoted, building_place: ["outside"], closes: null, reason: null, supplier_settles: false, origin: null },
+      committed: { label: INBOUND_STAGE_LABELS.committed, building_place: ["outside"], closes: null, reason: null, supplier_settles: false, origin: null },
+      transit_to_holder: { label: INBOUND_STAGE_LABELS.transit_to_holder, building_place: ["outside"], closes: null, reason: null, supplier_settles: false, origin: null },
+      staged: { label: INBOUND_STAGE_LABELS.staged, building_place: ["locations"], closes: null, reason: null, supplier_settles: false, origin: null },
       held: {
-        label: "Stocked",
+        label: INBOUND_STAGE_LABELS.held,
         // A stocked unit may go out on an outbound booking or be flagged on a record.
         building_place: ["locations", "bookings", "out-of-service"],
         closes: null,
@@ -447,24 +366,24 @@ export const CUSTODY_LADDERS: CustodyLadders = {
         supplier_settles: false,
         origin: null,
       },
-      transit_to_owner: { label: "Leaving", building_place: ["outside"], closes: null, reason: null, supplier_settles: false, origin: null },
-      ended: { label: "Sent back", building_place: ["outside"], closes: null, reason: null, supplier_settles: false, origin: null },
+      transit_to_owner: { label: INBOUND_STAGE_LABELS.transit_to_owner, building_place: ["outside"], closes: null, reason: null, supplier_settles: false, origin: null },
+      ended: { label: INBOUND_STAGE_LABELS.ended, building_place: ["outside"], closes: null, reason: null, supplier_settles: false, origin: null },
       // W2 stages on this ladder (rulings 212, 226): open, at the record or on the shelf.
-      lost: { label: "Lost", building_place: ["out-of-service"], closes: false, supplier_settles: false, ...OOS.lost },
+      lost: { label: INBOUND_STAGE_LABELS.lost, building_place: ["out-of-service"], closes: false, supplier_settles: false, ...OOS.lost },
       // W1: today's inbound `damaged` — a Buy received broken (on a CFS shelf) or a
       // Subrent unit settled damaged (gone). Ruling 226 splits it at W2.
       damaged: {
-        label: "Damaged",
+        label: INBOUND_STAGE_LABELS.damaged,
         building_place: ["locations", "outside"],
         closes: true,
         supplier_settles: true,
         reason: "damaged",
         origin: "staged",
       },
-      cleaning: { label: "Cleaning", building_place: ["locations"], closes: false, supplier_settles: false, ...OOS.cleaning },
-      maintenance: { label: "Maintenance", building_place: ["locations"], closes: false, supplier_settles: false, ...OOS.maintenance },
+      cleaning: { label: INBOUND_STAGE_LABELS.cleaning, building_place: ["locations"], closes: false, supplier_settles: false, ...OOS.cleaning },
+      maintenance: { label: INBOUND_STAGE_LABELS.maintenance, building_place: ["locations"], closes: false, supplier_settles: false, ...OOS.maintenance },
       lost_unrecovered: {
-        label: "Lost",
+        label: INBOUND_STAGE_LABELS.lost_unrecovered,
         building_place: ["outside"],
         closes: true,
         supplier_settles: true,
@@ -486,7 +405,6 @@ export const CUSTODY_LADDERS: CustodyLadders = {
       },
       rental: { label: "Subrent", ends_at: "ended", owns_initially: false, transfers_at: [], owns_override: {} },
     },
-    key_map: { sale: INBOUND_KEYS, rental: INBOUND_KEYS },
     sections: ["receive", "put_away", "send_back", "settle"],
     section_labels: { receive: "Receive", put_away: "Put Away", send_back: "Send Back", settle: "Settle" },
     staging: "staged",

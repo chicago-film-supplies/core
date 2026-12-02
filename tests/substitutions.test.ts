@@ -443,14 +443,14 @@ Deno.test("exchangeEligibility: a rental with units out, on an original leg with
     { uid: "X", exchange: { uid_pair: "A" }, collection: { uid: "ret" } },
     { uid: "N", exchange: null, collection: null },
   ];
-  const rental = { type: "rental", breakdown: { out: 2 } };
+  const rental = { type: "rental", breakdown: { held: 2 } };
   assertEquals(exchangeEligibility({ booking: rental, leg: { uid: "A", exchange: null }, pairs }), { ok: true, uid_pair: "A", out: 2 });
   // An exchange leg stages against its parent (flat chaining).
   assertEquals(exchangeEligibility({ booking: rental, leg: { uid: "X", exchange: { uid_pair: "A" } }, pairs }), { ok: true, uid_pair: "A", out: 2 });
   const why = (r: ReturnType<typeof exchangeEligibility>) => (r.ok ? "" : r.message);
-  assertEquals(why(exchangeEligibility({ booking: { type: "sale", breakdown: { out: 2 } }, leg: { uid: "A", exchange: null }, pairs })).includes("customer's"), true);
+  assertEquals(why(exchangeEligibility({ booking: { type: "sale", breakdown: { held: 2 } }, leg: { uid: "A", exchange: null }, pairs })).includes("customer's"), true);
   assertEquals(why(exchangeEligibility({ booking: rental, leg: { uid: "N", exchange: null }, pairs })).includes("return trip"), true);
-  assertEquals(why(exchangeEligibility({ booking: { type: "rental", breakdown: { out: 0 } }, leg: { uid: "A", exchange: null }, pairs })).includes("No units are out"), true);
+  assertEquals(why(exchangeEligibility({ booking: { type: "rental", breakdown: { held: 0 } }, leg: { uid: "A", exchange: null }, pairs })).includes("No units are out"), true);
 });
 
 Deno.test("liveSubstitutionAnchors: keeps only anchors whose X the order still carries", () => {

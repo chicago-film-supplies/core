@@ -15,14 +15,12 @@
  */
 import { assertEquals } from "@std/assert";
 import {
-  BOOKING_BREAKDOWN_KEYS,
-  type BookingBreakdownKeyType,
-  emptyInboundBreakdown,
+  CUSTODY_STAGES,
+  type CustodyStage,
+  emptyBookingBreakdown,
   INBOUND_BOOKING_TYPES,
-  INBOUND_BREAKDOWN_KEYS,
   type InboundBookingTypeType,
-  type InboundBreakdown,
-  type InboundBreakdownKeyType,
+  type BookingBreakdown,
 } from "../src/schemas/mod.ts";
 import { COMPONENT_TYPES, type ComponentTypeType } from "../src/schemas/common.ts";
 import { fullBookingBreakdown, grainKeep, type GrainRow, liveCustody } from "../src/utils/bookings.ts";
@@ -32,18 +30,22 @@ import { type CustodyGrainRow, custodyGrainKeeps, type LadderCustodyFacts } from
 
 // ── Today's live keys, as literals ───────────────────────────────────
 
-/** `liveCustody`'s keys: `prepped`, plus `out` where CFS still owns it (a rental). */
-const OUTBOUND_LIVE: Readonly<Record<ComponentTypeType, readonly BookingBreakdownKeyType[]>> = {
-  rental: ["prepped", "out"],
-  sale: ["prepped"],
-  service: ["prepped"],
-  surcharge: ["prepped"],
+/**
+ * `liveCustody`'s stages: today's `prepped`, plus `out` where CFS still owns it
+ * (a rental), and since W2 C10 the transit stages on either side of them: a
+ * rental is live from delivery to collection, any other type until delivered.
+ */
+const OUTBOUND_LIVE: Readonly<Record<ComponentTypeType, readonly CustodyStage[]>> = {
+  rental: ["transit_to_holder", "staged", "held", "transit_to_owner"],
+  sale: ["transit_to_holder", "staged"],
+  service: ["transit_to_holder", "staged"],
+  surcharge: ["transit_to_holder", "staged"],
 };
 
 /** `inboundLiveCustody`'s keys (`isInboundLive`): a Buy arriving or in receiving; a Subrent anywhere in CFS's hands. */
-const INBOUND_LIVE: Readonly<Record<InboundBookingTypeType, readonly InboundBreakdownKeyType[]>> = {
-  sale: ["transit_inbound", "received"],
-  rental: ["transit_inbound", "received", "stocked", "transit_outbound"],
+const INBOUND_LIVE: Readonly<Record<InboundBookingTypeType, readonly CustodyStage[]>> = {
+  sale: ["transit_to_holder", "staged"],
+  rental: ["transit_to_holder", "staged", "held", "transit_to_owner"],
 };
 
 /** A small deterministic PRNG, so a failing sweep reproduces. */
@@ -58,7 +60,7 @@ function rng(seed: number): () => number {
 Deno.test("ladderLiveCustody — every single key on every line type equals today's literal and today's function", async (t) => {
   await t.step("outbound", () => {
     for (const type of COMPONENT_TYPES) {
-      for (const key of BOOKING_BREAKDOWN_KEYS) {
+      for (const key of CUSTODY_STAGES) {
         const breakdown = fullBookingBreakdown({ [key]: 2 });
         const expected = OUTBOUND_LIVE[type].includes(key) ? 2 : 0;
         assertEquals(liveCustody({ type, breakdown }), expected, `literal vs today: outbound ${type} ${key}`);
@@ -68,8 +70,8 @@ Deno.test("ladderLiveCustody — every single key on every line type equals toda
   });
   await t.step("inbound", () => {
     for (const type of INBOUND_BOOKING_TYPES) {
-      for (const key of INBOUND_BREAKDOWN_KEYS) {
-        const breakdown: InboundBreakdown = { ...emptyInboundBreakdown(), [key]: 2 };
+      for (const key of CUSTODY_STAGES) {
+        const breakdown: BookingBreakdown = { ...emptyBookingBreakdown(), [key]: 2 };
         const expected = INBOUND_LIVE[type].includes(key) ? 2 : 0;
         assertEquals(inboundLiveCustody({ type, breakdown }), expected, `literal vs today: inbound ${type} ${key}`);
         assertEquals(ladderLiveCustody("inbound", { type, breakdown }), expected, `inbound ${type} ${key}`);
@@ -83,14 +85,14 @@ Deno.test("ladderLiveCustody — a sweep of mixed breakdowns equals today's func
   const units = () => Math.floor(next() * 4);
   for (let i = 0; i < 2000; i++) {
     const type = COMPONENT_TYPES[i % COMPONENT_TYPES.length];
-    const breakdown = fullBookingBreakdown(Object.fromEntries(BOOKING_BREAKDOWN_KEYS.map((k) => [k, units()])));
+    const breakdown = fullBookingBreakdown(Object.fromEntries(CUSTODY_STAGES.map((k) => [k, units()])));
     assertEquals(ladderLiveCustody("outbound", { type, breakdown }), liveCustody({ type, breakdown }));
   }
   for (let i = 0; i < 2000; i++) {
     const type = INBOUND_BOOKING_TYPES[i % INBOUND_BOOKING_TYPES.length];
-    const breakdown: InboundBreakdown = {
-      ...emptyInboundBreakdown(),
-      ...Object.fromEntries(INBOUND_BREAKDOWN_KEYS.map((k) => [k, units()])),
+    const breakdown: BookingBreakdown = {
+      ...emptyBookingBreakdown(),
+      ...Object.fromEntries(CUSTODY_STAGES.map((k) => [k, units()])),
     };
     assertEquals(ladderLiveCustody("inbound", { type, breakdown }), inboundLiveCustody({ type, breakdown }));
   }
@@ -144,12 +146,12 @@ Deno.test("custodyGrainKeeps — equals today's inbound composition (receiptKeep
       const type = INBOUND_BOOKING_TYPES[Math.floor(next() * INBOUND_BOOKING_TYPES.length)];
       bookings.set(grain, {
         type,
-        breakdown: Object.fromEntries(INBOUND_BREAKDOWN_KEYS.map((k) => [k, Math.floor(next() * 4)])),
+        breakdown: Object.fromEntries(CUSTODY_STAGES.map((k) => [k, Math.floor(next() * 4)])),
       });
     }
     const rows = randomRows(next);
     const fullBookings = new Map(
-      [...bookings].map(([id, b]) => [id, { type: b.type, breakdown: { ...emptyInboundBreakdown(), ...b.breakdown } }]),
+      [...bookings].map(([id, b]) => [id, { type: b.type, breakdown: { ...emptyBookingBreakdown(), ...b.breakdown } }]),
     );
     assertEquals(shares(custodyGrainKeeps("inbound", bookings, rows)), todaysKeeps(inboundLiveCustody, fullBookings, rows));
   }
@@ -163,7 +165,7 @@ Deno.test("custodyGrainKeeps — equals today's outbound composition over a swee
       const type = COMPONENT_TYPES[Math.floor(next() * COMPONENT_TYPES.length)];
       bookings.set(grain, {
         type,
-        breakdown: fullBookingBreakdown(Object.fromEntries(BOOKING_BREAKDOWN_KEYS.map((k) => [k, Math.floor(next() * 4)]))),
+        breakdown: fullBookingBreakdown(Object.fromEntries(CUSTODY_STAGES.map((k) => [k, Math.floor(next() * 4)]))),
       });
     }
     const rows = randomRows(next);
@@ -174,7 +176,7 @@ Deno.test("custodyGrainKeeps — equals today's outbound composition over a swee
 
 Deno.test("custodyGrainKeeps — each share names its grain's booking and live count", () => {
   const bookings = new Map<string, LadderCustodyFacts<"inbound">>([
-    ["p:x:leg", { type: "rental", breakdown: { received: 1, stocked: 2 } }],
+    ["p:x:leg", { type: "rental", breakdown: { staged: 1, held: 2 } }],
   ]);
   const out = custodyGrainKeeps("inbound", bookings, [
     { key: "removed", bookingId: "p:x:leg", before: 4, after: 0 },

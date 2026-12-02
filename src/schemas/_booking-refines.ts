@@ -108,8 +108,8 @@ interface StagedClaimEntry {
 
 /**
  * A booking's staged CLAIMS (api-cloudrun#1553, staging-per-row D2), checked
- * over its whole `stores`, on either ladder — the staging key is the ladder's
- * (`prepped` outbound, `received` inbound; `STAGING_KEY` in
+ * over its whole `stores`, on either ladder — the staging stage is `staged` on
+ * both (ruling 220; `CUSTODY_LADDERS[l].staging`, read by the claims fold in
  * `@cfs/core/utils/journal`):
  *
  * - a (location, `path_source_item`) pair appears at most once, a `null` plan

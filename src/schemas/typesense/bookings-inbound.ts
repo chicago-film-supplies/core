@@ -13,18 +13,18 @@ import { typesenseAddressFields } from "./types.ts";
  *
  * `source.uid` is the purchase. There is no supplier snapshot (C5): a list
  * that needs the supplier joins on the purchase. `breakdown.*` follows
- * `INBOUND_BREAKDOWN_KEYS`; `quoted` and the two transit keys are stated at
+ * `CUSTODY_STAGES`; `quoted` and the two transit keys are stated at
  * zero and nothing writes them yet (rulings 2, 56), so they are declared for
  * the day they move but left out of the default columns.
  */
 export const bookingsInbound: TypesenseCollectionConfig = {
   alias: "bookings-inbound",
-  version: 1,
+  version: 2,
   firestoreCollection: "bookings-inbound",
-  collectionName: "bookings-inbound_v1",
+  collectionName: "bookings-inbound_v2",
   enabled: true,
   schema: {
-    name: "bookings-inbound_v1",
+    name: "bookings-inbound_v2",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -40,13 +40,13 @@ export const bookingsInbound: TypesenseCollectionConfig = {
       { name: "quantity_ordered", type: "int32", sort: true, index: true, facet: false },
       { name: "breakdown", type: "object" },
       { name: "breakdown.quoted", type: "int32", sort: true, index: true, facet: false },
-      { name: "breakdown.ordered", type: "int32", sort: true, index: true, facet: false },
-      { name: "breakdown.transit_inbound", type: "int32", sort: true, index: true, facet: false },
-      { name: "breakdown.received", type: "int32", sort: true, index: true, facet: false },
-      { name: "breakdown.stocked", type: "int32", sort: true, index: true, facet: false },
-      { name: "breakdown.transit_outbound", type: "int32", sort: true, index: true, facet: false },
-      { name: "breakdown.sent_back", type: "int32", sort: true, index: true, facet: false },
-      { name: "breakdown.lost", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.committed", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.transit_to_holder", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.staged", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.held", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.transit_to_owner", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.ended", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.lost_unrecovered", type: "int32", sort: true, index: true, facet: false },
       { name: "breakdown.damaged", type: "int32", sort: true, index: true, facet: false },
       { name: "dates", type: "object" },
       { name: "dates.start_fs", type: "int64", sort: true, index: true, facet: false, optional: true },
@@ -81,10 +81,10 @@ export const bookingsInbound: TypesenseCollectionConfig = {
       "type",
       "status",
       "quantity",
-      "breakdown.ordered",
-      "breakdown.received",
-      "breakdown.stocked",
-      "breakdown.sent_back",
+      "breakdown.committed",
+      "breakdown.staged",
+      "breakdown.held",
+      "breakdown.ended",
       "dates.start_fs",
       "dates.end_fs",
     ],

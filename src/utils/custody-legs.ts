@@ -33,7 +33,7 @@ import {
   stageCloses,
 } from "../schemas/mod.ts";
 import { buildBookingId } from "./booking-id.ts";
-import { type LadderBreakdown, storedStages } from "./custody-status.ts";
+import type { StageCounts } from "./custody-status.ts";
 import { getItemSubtreeRange } from "./orders.ts";
 
 /** An `items[]` row as the leg walk reads it: a divider, or a line with its quantity. */
@@ -55,7 +55,7 @@ export interface CustodyLegPair {
 export interface CustodyLegBooking<L extends BookingLadderType> {
   readonly uid: string;
   readonly type: LadderLineType<L>;
-  readonly breakdown: LadderBreakdown<L>;
+  readonly breakdown: StageCounts;
 }
 
 /** The document the walk reads: the SOURCE document's uid (its bookings' first segment), its items and pairs. */
@@ -112,7 +112,7 @@ export function legDirection<L extends BookingLadderType>(
   let pendingBefore = false;
   let inFlight = false;
   for (const b of bookings) {
-    const stages = storedStages(ladder, b.type, b.breakdown);
+    const stages = b.breakdown ?? {};
     for (const stage of CUSTODY_STAGES) {
       const units = stages[stage] ?? 0;
       if (units <= 0 || !isChainStage(stage)) continue;

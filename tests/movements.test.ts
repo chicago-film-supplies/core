@@ -697,7 +697,7 @@ Deno.test("a damaged unit leaves service WITHOUT leaving its shelf", () => {
   const derived = legacyDerive(
     start,
     [line(3, atBooking, at(LOC_A))],
-    { from: "out", to: "damaged" },
+    { from: "held", to: "damaged" },
     "damaged",
   );
   assertEquals(derived.quantity_out_of_service, 3);
@@ -714,7 +714,7 @@ Deno.test("a clean return moves nothing out of service", () => {
   const derived = legacyDerive(
     start,
     [line(3, atBooking, at(LOC_A))],
-    { from: "out", to: "returned" },
+    { from: "held", to: "ended" },
     null,
   );
   assertEquals(derived.quantity_out_of_service, 0);
@@ -729,13 +729,13 @@ Deno.test("the placement and in-place terms cannot double-count", () => {
   // counted once by placement and a damaged unit once by state, never both.
   const start = ledger({ quantity_held: 10, quantity_in_service: 10 });
   const lost = legacyDerive(start, [line(2, atBooking, atOos)], {
-    from: "out",
+    from: "held",
     to: "lost",
   }, "lost");
   assertEquals(lost.quantity_out_of_service, 2, "placement term only");
 
   const damaged = legacyDerive(start, [line(2, atBooking, at(LOC_A))], {
-    from: "out",
+    from: "held",
     to: "damaged",
   }, "damaged");
   assertEquals(damaged.quantity_out_of_service, 2, "state term only");
@@ -755,7 +755,7 @@ Deno.test("a LEGACY mark_damaged row is counted once, not twice", () => {
   // products as twice as broken as it is.
   const start = ledger({ quantity_held: 10, quantity_in_service: 10 });
   const legacy = legacyDerive(start, [line(4, atBooking, atOos)], {
-    from: "out",
+    from: "held",
     to: "damaged",
   }, "damaged");
   assertEquals(legacy.quantity_out_of_service, 4, "counted by placement, once");
@@ -943,7 +943,7 @@ Deno.test("in_service and out_of_service always partition held", () => {
       reverses: null,
       service: null,
       type: "mark_damaged",
-      custody: { from: "out", to: "damaged" },
+      custody: { from: "held", to: "damaged" },
       quantity: 4,
       lines: [line(4, atBooking, at(LOC_A))],
       cost: null,
@@ -1154,7 +1154,7 @@ Deno.test("🔴 the out-of-service scalar cannot drift from its breakdown", () =
   const healed = legacyDerive(
     drifted,
     [line(1, atBooking, at(LOC_A))],
-    { from: "out", to: "damaged" },
+    { from: "held", to: "damaged" },
     "damaged",
   );
   assertEquals(healed.out_of_service_breakdown.damaged, 2);
@@ -1204,7 +1204,7 @@ Deno.test("uncounted: a sale off a booking leaves the count null and moves no ba
       reverses: null,
       service: null,
       type: "sale",
-      custody: { from: "out", to: null },
+      custody: { from: "held", to: null },
       quantity: 6,
       lines: [line(6, atBooking, null)],
       cost: { amount_cents: 1200, unit_cost: 2, unit_costs_cents: [] },
@@ -1230,7 +1230,7 @@ Deno.test("uncounted: a lost unit is a real out-of-service count, with no in-ser
       reverses: null,
       service: null,
       type: "mark_lost",
-      custody: { from: "out", to: "lost" },
+      custody: { from: "held", to: "lost" },
       quantity: 2,
       lines: [line(2, atBooking, atOos)],
       cost: null,
@@ -1284,11 +1284,11 @@ Deno.test("uncounted: deriveServiceQuantities keeps a null held null, and a coun
 Deno.test("lineless: on an uncounted ledger every ladder step folds to nothing but updated_at", () => {
   const start = uncounted();
   const steps: Array<[MovementTypeType, { from: string | null; to: string | null }]> = [
-    ["check_out", { from: "prepped", to: "out" }],
-    ["check_in", { from: "out", to: "returned" }],
-    ["mark_damaged", { from: "out", to: "damaged" }],
-    ["mark_lost", { from: "out", to: "lost" }],
-    ["sale", { from: "prepped", to: "out" }],
+    ["check_out", { from: "staged", to: "held" }],
+    ["check_in", { from: "held", to: "ended" }],
+    ["mark_damaged", { from: "held", to: "damaged" }],
+    ["mark_lost", { from: "held", to: "lost" }],
+    ["sale", { from: "staged", to: "held" }],
   ];
   for (const [type, custody] of steps) {
     const result = applyMovementToLedger(
@@ -1321,7 +1321,7 @@ Deno.test("lineless: the same document on a COUNTED ledger is reported, so the w
     reverses: null,
     service: null,
     type: "check_out" as const,
-    custody: { from: "prepped", to: "out" } as MovementCustodyType,
+    custody: { from: "staged", to: "held" } as MovementCustodyType,
     quantity: 3,
     lines: [],
     cost: null,
@@ -1345,7 +1345,7 @@ Deno.test("lineless: the same document on a COUNTED ledger is reported, so the w
   // four named exemptions, which only the writer can recognise.
   const prep = applyMovementToLedger(
     counted,
-    { ...lineless, type: "prep", custody: { from: "reserved", to: "prepped" } as MovementCustodyType },
+    { ...lineless, type: "prep", custody: { from: "committed", to: "staged" } as MovementCustodyType },
     placements,
     mockTimestamp,
   );
@@ -1354,7 +1354,7 @@ Deno.test("lineless: the same document on a COUNTED ledger is reported, so the w
   // A rebook has no places at all, so its empty lines are the norm, not a report.
   const rebook = applyMovementToLedger(
     counted,
-    { ...lineless, type: "rebook_out", custody: { from: "out", to: null } as MovementCustodyType },
+    { ...lineless, type: "rebook_out", custody: { from: "held", to: null } as MovementCustodyType },
     placements,
     mockTimestamp,
   );
@@ -1373,7 +1373,7 @@ Deno.test("a typed reversal relieves exactly: a no-refund return's undo relieves
       reverses: null,
       service: null,
       type: "sale_return_undo",
-      custody: { from: "returned", to: "out" },
+      custody: { from: "ended", to: "held" },
       quantity: 1,
       lines: [line(1, at(LOC_A), null)],
       cost: cost(0),
@@ -1391,7 +1391,7 @@ Deno.test("a typed reversal relieves exactly: a no-refund return's undo relieves
       reverses: null,
       service: null,
       type: "sale_return_undo",
-      custody: { from: "returned", to: "out" },
+      custody: { from: "ended", to: "held" },
       quantity: 1,
       lines: [line(1, at(LOC_A), null)],
       cost: cost(-2500),
@@ -1456,13 +1456,13 @@ function roundHalfUpByDefinition(num: bigint, den: bigint): bigint {
 
 Deno.test("consumeNewestFirst: newest first, partial, prior undos respected, and a shortfall refused", () => {
   const forwards = [
-    { id: "old", quantity: 2, amount_cents: 1000, origin: "out" },
-    { id: "new", quantity: 3, amount_cents: 900, origin: "returned" },
+    { id: "old", quantity: 2, amount_cents: 1000, origin: "held" },
+    { id: "new", quantity: 3, amount_cents: 900, origin: "ended" },
   ];
-  assertEquals(consumeNewestFirst(forwards, [], 2), [{ original: "new", quantity: 2, amount_cents: 600, origin: "returned" }]);
+  assertEquals(consumeNewestFirst(forwards, [], 2), [{ original: "new", quantity: 2, amount_cents: 600, origin: "ended" }]);
   assertEquals(consumeNewestFirst(forwards, [{ original: "new", quantity: 2 }], 2), [
-    { original: "new", quantity: 1, amount_cents: 300, origin: "returned" },
-    { original: "old", quantity: 1, amount_cents: 500, origin: "out" },
+    { original: "new", quantity: 1, amount_cents: 300, origin: "ended" },
+    { original: "old", quantity: 1, amount_cents: 500, origin: "held" },
   ]);
   let threw = false;
   try {
@@ -1679,7 +1679,7 @@ Deno.test("the fold stamps a placement's role onto the ledger location; an absen
     reverses: null,
     service: null,
     type: "prep" as const,
-    custody: { from: "reserved", to: "prepped" } as MovementCustodyType,
+    custody: { from: "committed", to: "staged" } as MovementCustodyType,
     quantity: 2,
     lines: [line(2, at(LOC_A), at(LOC_B))],
     cost: null,
@@ -1697,7 +1697,7 @@ Deno.test("the fold stamps a placement's role onto the ledger location; an absen
   assertEquals(InventoryLedgerSchema.safeParse(folded).success, true);
 
   // A caller predating `role` passes none, and cannot erase the stored one.
-  const back = { ...prep, type: "unprep" as const, custody: { from: "prepped", to: "reserved" } as MovementCustodyType, lines: [line(1, at(LOC_B), at(LOC_A))] };
+  const back = { ...prep, type: "unprep" as const, custody: { from: "staged", to: "committed" } as MovementCustodyType, lines: [line(1, at(LOC_B), at(LOC_A))] };
   const again = applyMovementToLedger(folded, back, placements, mockTimestamp).ledger;
   assertEquals(again.store_breakdown[0].locations.find((l) => l.uid_location === LOC_B)?.role, "staging");
 });

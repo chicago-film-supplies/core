@@ -640,64 +640,14 @@ A Xero quote is live for these (`billable`): `{quoted, reserved, active, complet
 const BILLABLE_ORDER_STATUSES: readonly OrderStatusType[];
 ```
 
-### `BOOKING_BREAKDOWN_KEYS`
-
-Every key of the booking custody breakdown, in lifecycle order (which is NOT
-the schema's alphabetical field order — the UI reads left to right).
-
-These live beside the schema rather than in `utils/bookings.ts` because
-schema modules cannot import utils (the dependency runs strictly one way) and
-the movement journal needs the key union to type a custody transition.
-`utils/bookings.ts` re-exports them, so existing importers are unaffected.
-
-```ts
-const BOOKING_BREAKDOWN_KEYS: "quoted" | "reserved" | "prepped" | "out" | "returned" | "lost" | "damaged" | "cleaning" | "maintenance"[];
-```
-
-### `BOOKING_BREAKDOWN_LABELS`
-
-Display label per breakdown bucket — the ONE declaration, read both by the
-`.meta({ column: true, label })` annotations below (which drive every
-collection-table heading) and by the warehouse picker's column headers.
-
-⚠️ **It is declared as a table rather than inline on each `.meta()` because
-the picker had its own copy.** The now-deleted
-`manager/src/utils/fulfillmentStage.ts` carried a hand-written `BUCKET_LABEL`
-restating all seven — which is exactly the drift the repo's *"columns are
-declared, not generated"* rule exists to stop, and the two had diverged on
-`out`: the copy said "Out" and this declaration said "Checked Out".
-
-⭐ **The copy's word is now the canonical one — owner's call, 2026-09-09 — so
-the drift is resolved the other way round from how it was first resolved.**
-"Checked Out" was kept because it pairs with `FULFILLMENT_STAGE_LABELS`, where
-every state here reads as the past participle of an action there (`prep` →
-`Prepped`, `return` → `Returned`, `checkout` → `Checked Out`). `out` no longer
-follows that pattern, and that is the cost of the change rather than an
-oversight: it is the longest heading on the pick sheet, where the shorter
-word buys real width and "Out" reads as a state on its own.
-
-⚠️ **What does NOT change is that there is one declaration.** The lesson of
-the deleted copy was never which word to use — it was that two places spelling
-it is how they diverge. `tests/fulfillment-stage.test.ts` pins this string, so
-a reappearing copy still goes red.
-
-⚠️ Reflection is deliberately NOT the mechanism. `resolveFieldMeta` could
-read these back off the schema, but `BookingBreakdownSchema` is annotated
-`z.ZodType<BookingBreakdown>`, so reaching its shape needs a cast and the
-result is typed `unknown`. A shared literal in the one file that owns the
-declaration is the same guarantee with none of that.
-
-```ts
-const BOOKING_BREAKDOWN_LABELS: Record<keyof BookingBreakdown, string>;
-```
-
 ### `BOOKING_BREAKDOWN_TERMINAL_KEYS`
 
-Keys representing units that have reached a terminal state: back, or out of
-service with a reason. A booking is `complete` when these hold all its units.
+The outbound stages a RENTAL booking is `complete` in: back, or out of
+service. ⚠️ A sold line also closes at `held` (`stageCloses`); this list's
+readers are the outbound section and unit code the custody sections replace.
 
 ```ts
-const BOOKING_BREAKDOWN_TERMINAL_KEYS: "returned" | "lost" | "damaged" | "cleaning" | "maintenance"[];
+const BOOKING_BREAKDOWN_TERMINAL_KEYS: readonly ["ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
 ```
 
 ### `BOOKING_LADDERS`
@@ -712,35 +662,31 @@ direction units travel.
 const BOOKING_LADDERS: "outbound" | "inbound"[];
 ```
 
-### `BOOKING_PLAN_KEYS`
-
-The PLAN keys: what an order asks for before any unit is touched. Every other
-key is custody HISTORY ({@link CUSTODY_HISTORY_KEYS}).
-
-```ts
-const BOOKING_PLAN_KEYS: "quoted" | "reserved"[];
-```
-
 ### `BOOKING_STATUSES`
 
+A booking's status on EITHER ladder (ruling 223): one vocabulary, derived by
+one function from the stage table (`deriveLadderStatus`,
+`@cfs/core/utils/custody-status`). The labels are the ladder's
+(`CUSTODY_LADDERS[l].statuses`). `draft` is not a booking status: a draft
+initiator books nothing.
+
 ```ts
-const BOOKING_STATUSES: "draft" | "quoted" | "reserved" | "part-prepped" | "prepped" | "active" | "complete"[];
+const BOOKING_STATUSES: "quoted" | "committed" | "part_staged" | "staged" | "active" | "complete"[];
 ```
 
 ### `BOOKING_UNIT_BUCKETS`
 
-The breakdown buckets that hold NAMED units on a serialized product's
-booking (`api-cloudrun/.claude/plans/serial-tracking.md` D2). Alphabetical,
-because key order is column order.
+The stages that hold NAMED units on a serialized product's booking
+(`api-cloudrun/.claude/plans/serial-tracking.md` D2), on either ladder: the
+history stages, alphabetical, because key order is column order.
 
-`quoted` and `reserved` are absent on purpose: a reserved unit is a count
-against the shelf, not a particular radio. Units are named from `prep` on.
-
-Every TERMINAL bucket carries a set too, because a shrinking `out` set alone
+`quoted` and `committed` are absent on purpose: a committed unit is a count
+against the shelf, not a particular radio. Units are named from staging on.
+Every terminal stage carries a set too, because a shrinking `held` set alone
 cannot say which units came back and which were lost.
 
 ```ts
-const BOOKING_UNIT_BUCKETS: "cleaning" | "damaged" | "lost" | "maintenance" | "out" | "prepped" | "returned"[];
+const BOOKING_UNIT_BUCKETS: readonly ["cleaning", "damaged", "ended", "held", "lost", "lost_unrecovered", "maintenance", "staged", "transit_to_holder", "transit_to_owner"];
 ```
 
 ### `BOOKS_NOTHING_ORDER_STATUSES`
@@ -989,56 +935,26 @@ interface BookingActionsInputType {
 
 ### `BookingBreakdown`
 
-Per-status quantity breakdown for a booking.
+Per-stage quantity breakdown for a booking, on EITHER ladder: one shape
+keyed by {@link CustodyStage} (W2 step C10; owner 2026-12-02, one shape for
+both ladders). A stage a ladder never reaches stores 0.
 
 ⚠️ It is no longer embedded anywhere in the stock projection. `stock/{P}`'s
-entries are PRE-REDUCED and anonymous — `unavailableFromBooking` folds this
-breakdown down to a single `quantity` — so the breakdown reaches availability
+entries are PRE-REDUCED and anonymous, so the breakdown reaches availability
 as a number and never as a structure.
 
-🔴 **Never add its keys up by name.** A sum spelled `returned + lost +
-damaged` compiled through the arrival of `cleaning` and `maintenance` and
-silently stopped counting them; that pattern is what made the P2b inventory
-long. Sum through `sumBreakdownKeys` (`utils/bookings.ts`), which
+🔴 **Never add its keys up by name.** A sum spelled key by key compiled
+through the arrival of `cleaning` and `maintenance` and silently stopped
+counting them. Sum through `sumBreakdownKeys` (`utils/bookings.ts`), which
 `tests/breakdown-sums.test.ts` enforces.
 
 ```ts
-interface BookingBreakdown {
-  damaged: number;
-  lost: number;
-  out: number;
-  prepped: number;
-  quoted: number;
-  reserved: number;
-  returned: number;
-  cleaning: number;
-  maintenance: number;
-}
-```
-
-### `BookingBreakdownKeyEnum`
-
-Zod enum over the breakdown keys — the custody axis of a movement.
-
-```ts
-const BookingBreakdownKeyEnum: z.ZodType<BookingBreakdownKeyType>;
-```
-
-### `BookingBreakdownKeyType`
-
-One key of the booking lifecycle breakdown.
-
-```ts
-type BookingBreakdownKeyType = indexedAccess;
+type BookingBreakdown = Record<CustodyStage, number>;
 ```
 
 ### `BookingBreakdownSchema`
 
-Zod schema for BookingBreakdown.
-
-⚠️ The keys stay in alphabetical order, NOT lifecycle order: a schema's key
-order is its Firestore-surface column order (`core/CLAUDE.md`), so reordering
-the seven would move every existing breakdown column in the picker.
+Zod schema for an order's booking breakdown: {@link BookingBreakdown} with the outbound headings.
 
 ```ts
 const BookingBreakdownSchema: z.ZodType<BookingBreakdown>;
@@ -1107,7 +1023,17 @@ const BookingSchema: z.ZodType<Booking>;
 type BookingStatusChanged = EventEnvelope<Booking> & typeLiteral;
 ```
 
+### `BookingStatusEnum`
+
+Zod enum over {@link BOOKING_STATUSES}.
+
+```ts
+const BookingStatusEnum: z.ZodType<BookingStatusType>;
+```
+
 ### `BookingStatusType`
+
+One {@link BOOKING_STATUSES} member.
 
 ```ts
 type BookingStatusType = indexedAccess;
@@ -1604,7 +1530,7 @@ const COMPONENT_QUANTITY_DECIMALS: 4;
 The statuses an order may be CREATED in: the plan statuses (stock campaign gap G5).
 
 ```ts
-const CREATE_ORDER_STATUSES: "draft" | "quoted" | "reserved"[];
+const CREATE_ORDER_STATUSES: "draft" | "quoted" | "committed"[];
 ```
 
 ### `CREDIT_NOTE_REASONS`
@@ -1645,17 +1571,14 @@ const CREDIT_STATES_AMOUNT: SidedCell<boolean>;
 
 ### `CUSTODY_HISTORY_KEYS`
 
-Every key but the plan: units something physically happened to — prepped,
-out, back, or out of service. A booking holding any is part of what happened,
-so an order edit keeps it (api-cloudrun#1147), and it is the set a serialized
-booking names units in ({@link BOOKING_UNIT_BUCKETS}, the same keys
-alphabetized — pinned below).
-
-The ONE spelling: `hasCustodyHistory`'s private list, the projection's
-carried set and the api's custody key lists were each a copy.
+Every stage but the plan: units something physically happened to. A booking
+holding any is part of what happened, so an order edit keeps it
+(api-cloudrun#1147), and it is the set a serialized booking names units in
+({@link BOOKING_UNIT_BUCKETS}, the same stages alphabetized — pinned below).
+The same on both ladders.
 
 ```ts
-const CUSTODY_HISTORY_KEYS: "prepped" | "out" | "returned" | "lost" | "damaged" | "cleaning" | "maintenance"[];
+const CUSTODY_HISTORY_KEYS: readonly ["transit_to_holder", "staged", "held", "transit_to_owner", "ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
 ```
 
 ### `CUSTODY_LADDERS`
@@ -1692,7 +1615,7 @@ ENDPOINT alone: a damaged unit never touches an `out-of-service` place. See
 disjoint by construction.
 
 ```ts
-const CUSTODY_PLACE_KINDS: Readonly<Record<BookingBreakdownKeyType, readonly PlaceKindType[]>>;
+const CUSTODY_PLACE_KINDS: Readonly<Record<CustodyStage, readonly PlaceKindType[]>>;
 ```
 
 ### `CUSTODY_RULES`
@@ -1727,9 +1650,9 @@ const CUSTODY_RULE_IDS: "prep" | "unprep" | "check_out" | "check_out_undo" | "ch
 
 ### `CUSTODY_STAGES`
 
-**The twelve stored stage names, the same on both ladders** (ruling 220).
-Ruling 226's settled-damaged stage joins at the W2 cutover, with the split it
-names.
+**The stored stage names, the same on both ladders** (ruling 220): the keys of
+every booking breakdown, order and purchase roll-up, unit set and movement
+custody pair.
 
 ```ts
 const CUSTODY_STAGES: readonly ["quoted", "committed", "transit_to_holder", "staged", "held", "transit_to_owner", "ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
@@ -4204,38 +4127,19 @@ interface CustodyArm {
 }
 ```
 
-### `CustodyKeyEnum`
-
-Zod schema for {@link CustodyKeyType}.
-
-```ts
-const CustodyKeyEnum: z.ZodType<CustodyKeyType>;
-```
-
-### `CustodyKeyType`
-
-A key of either booking ladder's breakdown — what a movement's custody pair
-names. Which ladder is the movement type's `booking_ladder`.
-
-```ts
-type CustodyKeyType = BookingBreakdownKeyType | InboundBreakdownKeyType;
-```
-
 ### `CustodyLadder`
 
-One ladder. `T` is its line types, `K` today's stored breakdown keys (the
-old side of {@link key_map}).
+One ladder. `T` is its line types.
 
 ```ts
 interface CustodyLadder {
   side: Side;
   stages: Readonly<Record<CustodyStage, StageEntry>>;
   line_types: Readonly<Record<T, LineTypeEntry>>;
-  key_map: Readonly<Record<T, Readonly<Record<K, CustodyStage>>>>;
   sections: readonly string[];
   section_labels: Readonly<Record<string, string>>;
   staging: CustodyStage;
-  statuses: Readonly<Record<LadderStatus, LadderStatusTraits>>;
+  statuses: Readonly<Record<BookingStatusType, LadderStatusTraits>>;
   initiator_statuses: Readonly<Record<InitiatorStatus, InitiatorStatusTraits>>;
 }
 ```
@@ -4246,8 +4150,8 @@ The table's shape: one entry per ladder, plus the cross-ladder sections.
 
 ```ts
 interface CustodyLadders {
-  outbound: CustodyLadder<OutboundLineType, BookingBreakdownKeyType>;
-  inbound: CustodyLadder<InboundLineType, InboundBreakdownKeyType>;
+  outbound: CustodyLadder<OutboundLineType>;
+  inbound: CustodyLadder<InboundLineType>;
   twins: Readonly<Record<MovementKindCode, MovementTwin>>;
   kept_separate: Readonly<Record<KeptSeparateId, SideDifference>>;
   initiator_derivation: Sided<InitiatorDerivationCase, InitiatorDerivationRule>;
@@ -4263,8 +4167,8 @@ One legal custody step. Every row moves units between two breakdown keys
 ```ts
 interface CustodyRule {
   id: CustodyRuleId;
-  from: BookingBreakdownKeyType;
-  to: BookingBreakdownKeyType;
+  from: CustodyStage;
+  to: CustodyStage;
   rental: CustodyArm | null;
   sale: CustodyArm | null;
   service: CustodyServiceShape | null;
@@ -4321,6 +4225,14 @@ One stage name.
 
 ```ts
 type CustodyStage = indexedAccess;
+```
+
+### `CustodyStageEnum`
+
+Zod enum over the stages: the custody axis of a movement.
+
+```ts
+const CustodyStageEnum: z.ZodType<CustodyStage>;
 ```
 
 ### `CustodyTransition`
@@ -6123,50 +6035,14 @@ interface HorizonMaterializedData {
 }
 ```
 
-### `INBOUND_BOOKING_STATUSES`
-
-An inbound booking's status, DERIVED from its breakdown and never sent:
-`ordered` while every unit is still plan, `complete` once every unit sits in
-a terminal key for its type (`isInboundTerminal`), else `active`.
-
-⚠️ **Not the outbound vocabulary.** `reserved` / `part-prepped` / `prepped`
-name preparation stages a supplier's units never pass through, and `draft` /
-`quoted` have no writer on this ladder (rulings 2, 56). The default the 7a
-spec took (D6).
-
-```ts
-const INBOUND_BOOKING_STATUSES: "ordered" | "active" | "complete"[];
-```
-
 ### `INBOUND_BOOKING_TYPES`
 
 An inbound booking's `type`: a Buy is a `sale` line, a Subrent a `rental`
-line. Narrower than `ComponentTypeEnum` on purpose, so every predicate below
-is total over it — a `service` (Charge) line moves no units and books nothing.
+line. Narrower than `ComponentTypeEnum` on purpose, so every predicate over
+it is total — a `service` (Charge) line moves no units and books nothing.
 
 ```ts
 const INBOUND_BOOKING_TYPES: "sale" | "rental"[];
-```
-
-### `INBOUND_BREAKDOWN_KEYS`
-
-Every inbound key, in LADDER order (not the schema's alphabetical order).
-
-```ts
-const INBOUND_BREAKDOWN_KEYS: "quoted" | "ordered" | "transit_inbound" | "received" | "stocked" | "transit_outbound" | "sent_back" | "lost" | "damaged"[];
-```
-
-### `INBOUND_BREAKDOWN_LABELS`
-
-Display label per inbound bucket — the one declaration, read by the schema's
-`.meta()` annotations below and by any page that heads a column with one.
-
-⚠️ **Every label is unique, and must stay so.** A table renders one heading
-per key (display rule T9), so two keys sharing "In transit" would render two
-indistinguishable columns. `tests/inbound-breakdown.test.ts` pins it.
-
-```ts
-const INBOUND_BREAKDOWN_LABELS: Record<keyof InboundBreakdown, string>;
 ```
 
 ### `INBOUND_CUSTODY_PLACE_KINDS`
@@ -6186,7 +6062,7 @@ received damaged is on a CFS shelf (`locations`), a settled damaged Subrent
 unit is gone (`outside`).
 
 ```ts
-const INBOUND_CUSTODY_PLACE_KINDS: Readonly<Record<InboundBreakdownKeyType, readonly PlaceKindType[]>>;
+const INBOUND_CUSTODY_PLACE_KINDS: Readonly<Record<CustodyStage, readonly PlaceKindType[]>>;
 ```
 
 ### `INBOUND_CUSTODY_RULES`
@@ -6220,16 +6096,6 @@ outbound wire and into the outbound menus.
 const INBOUND_CUSTODY_RULE_IDS: "receive" | "receive_undo" | "put_away" | "put_away_undo" | "send_back" | "send_back_undo" | "settle_lost" | "settle_lost_undo" | "settle_damaged" | "settle_damaged_undo" | "receive_damaged" | "receive_damaged_undo"[];
 ```
 
-### `INBOUND_HISTORY_KEYS`
-
-Every inbound key but the plan: units something physically happened to. The
-twin of `CUSTODY_HISTORY_KEYS`, and the set the journal replay folds an
-inbound booking over (`net[k] === breakdown[k]`).
-
-```ts
-const INBOUND_HISTORY_KEYS: "transit_inbound" | "received" | "stocked" | "transit_outbound" | "sent_back" | "lost" | "damaged"[];
-```
-
 ### `INBOUND_LADDER_MOVEMENT_TYPES`
 
 The forward types whose booking is on the INBOUND ladder — the one
@@ -6242,65 +6108,34 @@ here at compile time.
 const INBOUND_LADDER_MOVEMENT_TYPES: readonly ForwardMovementTypeType[];
 ```
 
-### `INBOUND_PLAN_KEYS`
-
-The inbound PLAN keys: promised, nothing moved. Every other key is history.
-
-```ts
-const INBOUND_PLAN_KEYS: "quoted" | "ordered"[];
-```
-
 ### `INBOUND_RECEIVED_KEYS`
 
-The keys a unit sits in once it has been RECEIVED: every history key past
-`transit_inbound`. Their sum is what the retired purchase line bucket
-`quantity_received` counted (one-document-model C8, the C12 identity), read
-off a booking or off the net custody of the movements naming one row.
+The stages a purchase row's units sit in once RECEIVED: every history stage
+past `transit_to_holder`. Their sum is what the retired purchase line bucket
+`quantity_received` counted (one-document-model C8, the C12 identity).
 
 ```ts
-const INBOUND_RECEIVED_KEYS: "received" | "stocked" | "transit_outbound" | "sent_back" | "lost" | "damaged"[];
+const INBOUND_RECEIVED_KEYS: readonly ["staged", "held", "transit_to_owner", "ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
 ```
 
 ### `INBOUND_RETURNED_KEYS`
 
-The keys a unit sits in once it is NO LONGER OWED to the supplier: handed
-back, or settled lost or damaged. Their sum is what the retired subrent
-bucket `quantity_returned` counted (the C12 identity), a settled unit
-included (api-cloudrun#1360, D3). ⚠️ On a Buy `damaged` is a unit received
-broken, which CFS owns; nothing reads this sum on a Buy.
+The stages a purchase row's units sit in once NO LONGER OWED to the supplier:
+handed back, or settled lost or damaged. Their sum is what the retired
+subrent bucket `quantity_returned` counted, a settled unit included
+(api-cloudrun#1360, D3). ⚠️ On a Buy `damaged` is a unit received broken,
+which CFS owns; nothing reads this sum on a Buy.
 
 ```ts
-const INBOUND_RETURNED_KEYS: "sent_back" | "lost" | "damaged"[];
+const INBOUND_RETURNED_KEYS: readonly ["ended", "lost_unrecovered", "damaged"];
 ```
 
-### `INBOUND_STAGE_TWINS`
+### `INBOUND_STAGE_LABELS`
 
-Each inbound key's outbound twin BY PLACE — for display and as the shared
-allocator's input, never for arithmetic (the ladders' orders differ; see the
-module docblock).
-
-| inbound | outbound | the shared place |
-|---|---|---|
-| `received` | `prepped` | CFS staging |
-| `stocked` | `returned` | a CFS shelf |
-| `sent_back` | `out` | away from CFS |
-
-⚠️ **The transit keys map to `null` until the outbound breakdown carries
-them.** They are named relative to CFS, so they will be literally the same
-two keys on both ladders, but the outbound breakdown gains them only in the
-Phase 9 window (0b). A `null` here is "no outbound key yet", not "no twin".
+{@link OUTBOUND_STAGE_LABELS}' inbound twin.
 
 ```ts
-const INBOUND_STAGE_TWINS: Readonly<Record<InboundBreakdownKeyType, BookingBreakdownKeyType | null>>;
-```
-
-### `INBOUND_UNIT_BUCKETS`
-
-The buckets that hold NAMED units on a serialized product's inbound booking:
-the history keys, alphabetized, as `BOOKING_UNIT_BUCKETS` is.
-
-```ts
-const INBOUND_UNIT_BUCKETS: "damaged" | "lost" | "received" | "sent_back" | "stocked" | "transit_inbound" | "transit_outbound"[];
+const INBOUND_STAGE_LABELS: Readonly<Record<CustodyStage, string>>;
 ```
 
 ### `INITIATOR_DERIVATION`
@@ -6413,11 +6248,11 @@ interface InboundBooking {
   name: string;
   number: number;
   type: InboundBookingTypeType;
-  status: InboundBookingStatusType;
+  status: BookingStatusType;
   quantity: number;
   quantity_ordered: number;
-  breakdown: InboundBreakdown;
-  units: InboundUnitSetsType | null;
+  breakdown: BookingBreakdown;
+  units: BookingUnitSetsType | null;
   dates: indexedAccess;
   destinations: indexedAccess;
   stores: BookingStore[];
@@ -6529,22 +6364,6 @@ Zod schema for {@link InboundBookingSource}.
 const InboundBookingSourceSchema: z.ZodType<InboundBookingSource>;
 ```
 
-### `InboundBookingStatusEnum`
-
-Zod enum over {@link INBOUND_BOOKING_STATUSES}.
-
-```ts
-const InboundBookingStatusEnum: z.ZodType<InboundBookingStatusType>;
-```
-
-### `InboundBookingStatusType`
-
-One inbound booking status.
-
-```ts
-type InboundBookingStatusType = indexedAccess;
-```
-
 ### `InboundBookingTypeEnum`
 
 Zod enum over {@link INBOUND_BOOKING_TYPES}.
@@ -6581,51 +6400,12 @@ interface InboundBookingUpdateType {
 }
 ```
 
-### `InboundBreakdown`
-
-Per-stage quantity breakdown for an inbound booking (a purchase line's units).
-
-🔴 **Never add its keys up by name** — the same rule, and the same reason, as
-`BookingBreakdown`'s: a sum spelled key by key compiles straight through the
-arrival of a new key and silently stops counting it.
-
-```ts
-interface InboundBreakdown {
-  damaged: number;
-  lost: number;
-  ordered: number;
-  quoted: number;
-  received: number;
-  sent_back: number;
-  stocked: number;
-  transit_inbound: number;
-  transit_outbound: number;
-}
-```
-
-### `InboundBreakdownKeyEnum`
-
-Zod enum over the inbound keys.
-
-```ts
-const InboundBreakdownKeyEnum: z.ZodType<InboundBreakdownKeyType>;
-```
-
-### `InboundBreakdownKeyType`
-
-One key of the inbound breakdown.
-
-```ts
-type InboundBreakdownKeyType = indexedAccess;
-```
-
 ### `InboundBreakdownSchema`
 
-Zod schema for {@link InboundBreakdown}. Keys alphabetical, because a schema's
-key order is its column order (`core/CLAUDE.md`).
+Zod schema for a purchase's booking breakdown: the same shape, with the inbound headings.
 
 ```ts
-const InboundBreakdownSchema: z.ZodType<InboundBreakdown>;
+const InboundBreakdownSchema: z.ZodType<BookingBreakdown>;
 ```
 
 ### `InboundCustodyRule`
@@ -6638,8 +6418,8 @@ take the step (a Buy is never sent back or settled).
 ```ts
 interface InboundCustodyRule {
   id: InboundCustodyRuleId;
-  from: InboundBreakdownKeyType;
-  to: InboundBreakdownKeyType;
+  from: CustodyStage;
+  to: CustodyStage;
   rental: CustodyArm | null;
   sale: CustodyArm | null;
   service: InboundServiceShape | null;
@@ -6716,33 +6496,6 @@ record, never on a shelf.
 type InboundServiceSide = "none" | "lost" | "damaged";
 ```
 
-### `InboundUnitBucketType`
-
-One inbound bucket that holds named units.
-
-```ts
-type InboundUnitBucketType = indexedAccess;
-```
-
-### `InboundUnitSetsSchema`
-
-Zod schema for {@link InboundUnitSetsType} — the outbound builder, over the inbound buckets.
-
-```ts
-const InboundUnitSetsSchema: z.ZodType<InboundUnitSetsType>;
-```
-
-### `InboundUnitSetsType`
-
-Which units sit in each bucket of an inbound booking — the twin of
-`BookingUnitSetsType`, with the same two rules: each set is a canonical
-`UnitSet`, the sets are pairwise disjoint, and `units[k].length ≤
-breakdown[k]` (refined on the booking, which holds both).
-
-```ts
-type InboundUnitSetsType = Record<InboundUnitBucketType, number[]>;
-```
-
 ### `InclusionTypeEnum`
 
 Zod schema for InclusionTypeType.
@@ -6803,7 +6556,7 @@ interface InitiatorStatusTraits {
   authored: boolean;
   creates: "demand" | "supply" | null;
   plan_stage: "quoted" | "committed" | null;
-  booking_status: LadderStatus | null;
+  booking_status: BookingStatusType | null;
 }
 ```
 
@@ -7540,21 +7293,12 @@ type KeptSeparateId = indexedAccess;
 
 ### `LADDER_CHAIN`
 
-The ladder chain, in order. A unit climbs it; {@link stageCloses} and
-{@link stageLive} read positions on it. Explicit tuple type rather than
-`as const` alone: core#43 is JSR's npm `.d.ts` emit truncating an inferred
-tuple.
+The ladder chain, in order. A unit climbs it; `stageCloses` and `stageLive`
+read positions on it. Explicit tuple type rather than `as const` alone:
+core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple.
 
 ```ts
 const LADDER_CHAIN: readonly ["quoted", "committed", "transit_to_holder", "staged", "held", "transit_to_owner", "ended"];
-```
-
-### `LADDER_STATUSES`
-
-A booking's status on either ladder, read off its stages (C6's `deriveLadderStatus`).
-
-```ts
-const LADDER_STATUSES: readonly ["quoted", "committed", "part_staged", "staged", "active", "complete"];
 ```
 
 ### `LEDGER_POSTING_FIELDS`
@@ -7633,14 +7377,6 @@ A ladder's line type.
 
 ```ts
 type LadderLineType = conditional;
-```
-
-### `LadderStatus`
-
-One {@link LADDER_STATUSES} member.
-
-```ts
-type LadderStatus = indexedAccess;
 ```
 
 ### `LadderStatusTraits`
@@ -8554,17 +8290,15 @@ A side may be `null` for a one-sided transition: an order edit that changes
 the booking's own quantity moves units into or out of the breakdown without a
 matching opposite key.
 
-The keys span BOTH ladders (7a, C2): an outbound booking's
-(`BOOKING_BREAKDOWN_KEYS`) or an inbound booking's (`INBOUND_BREAKDOWN_KEYS`).
-Five spellings are shared and mean a different place on each ladder, so the
-schema alone cannot tell which a key is; `checkMovementContract` reads the
-type's {@link MovementContract.booking_ladder} and refuses a key of the other
-ladder.
+The keys are STAGES (`CUSTODY_STAGES`), the same on both ladders (ruling
+220). A stage names a different place on each ladder, so
+`checkMovementContract` reads the type's
+{@link MovementContract.booking_ladder} for the place table.
 
 ```ts
 interface MovementCustodyType {
-  from: CustodyKeyType | null;
-  to: CustodyKeyType | null;
+  from: CustodyStage | null;
+  to: CustodyStage | null;
 }
 ```
 
@@ -9078,9 +8812,8 @@ const OAuthRefreshLogRecordSchema: z.ZodType<OAuthRefreshLogRecord>;
 
 ### `OFF_CHAIN_STAGES`
 
-The out-of-service stages: off the chain, each reached from an
-{@link StageEntry.origin} stage on it. `lost_unrecovered` is `lost`'s
-terminal twin (ruling 212).
+The out-of-service stages: off the chain, each reached from an origin stage
+on it. `lost_unrecovered` is `lost`'s terminal twin (ruling 212).
 
 ```ts
 const OFF_CHAIN_STAGES: readonly ["lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
@@ -9404,7 +9137,7 @@ const ORDER_COMPUTED_STATUSES: "active" | "complete"[];
 ### `ORDER_STATUSES`
 
 ```ts
-const ORDER_STATUSES: "draft" | "quoted" | "reserved" | "active" | "complete" | "canceled"[];
+const ORDER_STATUSES: "draft" | "quoted" | "committed" | "active" | "complete" | "canceled"[];
 ```
 
 ### `ORDER_STATUS_ALLOCATES_STOCK`
@@ -9444,7 +9177,7 @@ Statuses an operator may set directly via UpdateOrderInput.status.
 never accepted from a manual write.
 
 ```ts
-const ORDER_USER_STATUSES: "draft" | "quoted" | "reserved" | "canceled"[];
+const ORDER_USER_STATUSES: "draft" | "quoted" | "committed" | "canceled"[];
 ```
 
 ### `ORG_LEVELS`
@@ -9467,11 +9200,10 @@ const ORG_LEVELS: readonly ["organization", "project", "department"];
 
 ### `OUTBOUND_RECEIVED_KEYS`
 
-The keys an order row's units sit in once custody has MOVED for them: every
-history key, `prepped` included, since reserved → prepped is a movement
-(owner, 2026-11-28, Q2 of the ruling-65a window). The receivable read-out of
-a row's net custody — the outbound twin of `INBOUND_RECEIVED_KEYS`, read by
-the initiator billing advisory (`custodyBySourceItem("outbound", …)`).
+The stages an order row's units sit in once custody has MOVED for them: every
+history stage, since committed → staged is a movement (owner, 2026-11-28, Q2
+of the ruling-65a window). The receivable read-out of a row's net custody,
+read by the initiator billing advisory (`custodyBySourceItem("outbound", …)`).
 
 ```ts
 const OUTBOUND_RECEIVED_KEYS: CUSTODY_HISTORY_KEYS;
@@ -9479,28 +9211,34 @@ const OUTBOUND_RECEIVED_KEYS: CUSTODY_HISTORY_KEYS;
 
 ### `OUTBOUND_RETURNED_KEYS`
 
-The keys an order row's units sit in once they are physically BACK:
-returned, or back out of service (`damaged`, `cleaning`, `maintenance`).
-⚠️ **`lost` is excluded** (owner, 2026-11-28, Q2): a lost unit is not back.
-This is a read-out for the billing advisory, never a closure rule — a lost
-unit does not hold a fulfillment open (`isBookingClosed`). The outbound twin
-of `INBOUND_RETURNED_KEYS`.
+The stages an order row's units sit in once they are physically BACK: ended,
+or back out of service (`damaged`, `cleaning`, `maintenance`).
+⚠️ **`lost` and `lost_unrecovered` are excluded** (owner, 2026-11-28, Q2): a
+lost unit is not back. A read-out for the billing advisory, never a closure
+rule.
 
 ```ts
-const OUTBOUND_RETURNED_KEYS: "returned" | "damaged" | "cleaning" | "maintenance"[];
+const OUTBOUND_RETURNED_KEYS: readonly ["ended", "damaged", "cleaning", "maintenance"];
+```
+
+### `OUTBOUND_STAGE_LABELS`
+
+The stage labels an operator reads on the outbound ladder. `CUSTODY_LADDERS`
+reads them, and so do the breakdown schema's column headings below: one
+declaration per ladder, never a copy (display rule T9 needs each unique).
+
+```ts
+const OUTBOUND_STAGE_LABELS: Readonly<Record<CustodyStage, string>>;
 ```
 
 ### `OUT_OF_SERVICE_KEYS`
 
-The out-of-service keys: a unit back (or not) with a REASON. Each is an
-`OOSReasonType` and every reason is one of them (pinned below), so a fifth
-reason cannot arrive without its bucket.
-
-These are HISTORY on a booking — the condition a unit came back in — and the
-terminal keys are `returned` plus these.
+The out-of-service stages a reason names: a unit back (or not) with a
+REASON. Each is an `OOSReasonType` and every reason is one of them (pinned
+below), so a fifth reason cannot arrive without its stage.
 
 ```ts
-const OUT_OF_SERVICE_KEYS: "lost" | "damaged" | "cleaning" | "maintenance"[];
+const OUT_OF_SERVICE_KEYS: readonly ["lost", "damaged", "cleaning", "maintenance"];
 ```
 
 ### `OWNED_KEYS_BY_TYPE`
@@ -9510,7 +9248,7 @@ that wants the key list rather than the predicate. Derived, so it cannot
 drift from the predicate.
 
 ```ts
-const OWNED_KEYS_BY_TYPE: Readonly<Record<ComponentTypeType, readonly BookingBreakdownKeyType[]>>;
+const OWNED_KEYS_BY_TYPE: Readonly<Record<ComponentTypeType, readonly CustodyStage[]>>;
 ```
 
 ### `OffChainStage`
@@ -10050,7 +9788,7 @@ interface OrderStatusTraits {
   frozen: boolean;
   repriceable: boolean;
   billable: boolean;
-  planBucket: "quoted" | "reserved" | null;
+  planBucket: "quoted" | "committed" | null;
   asBookingStatus: BookingStatusType | null;
   cardBearing: boolean;
   booksNothing: boolean;
@@ -10498,7 +10236,7 @@ const PLACE_KINDS: "locations" | "bookings" | "out-of-service" | "outside"[];
 
 ### `PLAN_STAGES`
 
-The PLAN stages: promised, nothing moved. Every other stage is history.
+The PLAN stages: promised, nothing moved. Every other stage is history ({@link CUSTODY_HISTORY_KEYS}).
 
 ```ts
 const PLAN_STAGES: readonly ["quoted", "committed"];
@@ -11947,7 +11685,7 @@ interface Purchase {
   bills: Array<typeLiteral>;
   credits: Array<typeLiteral>;
   query_by_credits: string[];
-  bookings_breakdown: InboundBreakdown;
+  bookings_breakdown: BookingBreakdown;
   uid_thread?: string;
   version: number;
   created_by: ActorRefType;
@@ -13228,7 +12966,7 @@ a raise on a complete purchase books as ordered work and reopens it.
 ```ts
 interface PurchaseStatusTraits {
   authored: boolean;
-  planBucket: "ordered" | null;
+  planBucket: "committed" | null;
 }
 ```
 
@@ -19250,17 +18988,13 @@ its slot (`receive_damaged` and its undo are both a `receive_flag`; core#159).
 The slot is read off the RENTAL arm: a sale's arms are a subset whose
 movements are distinct per rule, so the rental reading is the stricter one.
 
+### `emptyBookingBreakdown(): BookingBreakdown`
+
+A breakdown with every stage at zero.
+
 ### `emptyBookingUnitSets(): BookingUnitSetsType`
 
 Empty sets in every unit bucket: a seeded booking that names no unit yet.
-
-### `emptyInboundBreakdown(): InboundBreakdown`
-
-A breakdown with every inbound key at zero.
-
-### `emptyInboundUnitSets(): InboundUnitSetsType`
-
-Empty sets in every inbound unit bucket.
 
 ### `enumValues(schema: z.ZodType<T>): T[]`
 
@@ -19506,15 +19240,6 @@ Whether a movement type carries a cost object. Derived from the contract.
 
 The inbound rule with `id`. Total over {@link InboundCustodyRuleId}; the table test proves it.
 
-### `inboundOwnsKey(type: InboundBookingTypeType, key: InboundBreakdownKeyType): boolean`
-
-Whether CFS OWNS an inbound booking's units in `key` — the inbound twin of
-`ownsKey`. A Buy owns from `received` on; a Subrent owns nothing, ever.
-
-⭐ The movement-cost rule reads this: a receive must carry a cost exactly
-when it moves units into an owned key, so a Buy receive costs and a Subrent
-receive does not.
-
 ### `inverseTransition(id: CustodyTransitionId): CustodyTransitionId`
 
 The inverse of `id`: the reverse transition. Total; the table test proves every reverse exists.
@@ -19658,19 +19383,6 @@ Illinois ZIP prefixes are 600–629. Used only as a **cross-check** against the
 region — `audit-order-tax-snapshot.ts` reports a disagreement rather than
 letting either field silently win, because a wrong region and a wrong
 postcode are both live in prod and neither is authoritative.
-
-### `isInboundLive(type: InboundBookingTypeType, key: InboundBreakdownKeyType): boolean`
-
-Whether units in `key` are LIVE custody for an inbound booking of `type` —
-physically moving or in CFS's hands and not yet at an end. The twin of
-`liveCustody`'s key set: a purchase line holding any is refused a cancel
-(`inboundCancelRefusal`, the contract beta).
-
-### `isInboundTerminal(type: InboundBookingTypeType, key: InboundBreakdownKeyType): boolean`
-
-Whether `key` is TERMINAL for an inbound booking of `type`: a booking whose
-units all sit in terminal keys is closed. A Buy ends on a shelf (or damaged);
-a Subrent ends back with the supplier, or settled lost or damaged.
 
 ### `isIntegerSafeLeaf(node: z.ZodType): boolean`
 
@@ -19881,8 +19593,8 @@ predicate can be evaluated at all.
 ⚠️ **One asymmetry, and it is contained rather than absent.** This has no
 `type` axis, so `inFlight` reads any `out > 0` as in flight — including a
 SALE's, which the per-booking predicate excludes (`ownsKey`). On an order that
-is not complete, though, any unit left is either a rental `out` (both read
-`collection`) or pending work — `quoted`, `reserved` or `prepped` — which both
+is not complete, though, any unit left is either a rental `held` (both read
+`collection`) or pending work — `quoted`, `committed` or `staged` — which both
 read as `delivery` first. Counting `quoted` as pending is what closed gap G14
 (stock campaign P1): a sale fully out beside a still-`quoted` rental read
 `collection` here and `delivery` per booking. A complete or canceled order
@@ -19901,7 +19613,7 @@ api-cloudrun#1302 phase 3) or the ledger's copy (where it may still be absent).
 The out-of-service reason a MARK movement puts units into — `mark_lost` →
 `lost`, `mark_cleaning` → `cleaning`, … — or `null` for any other type.
 
-Read off {@link CUSTODY_RULES}: the forward row off `out` whose rental arm
+Read off {@link CUSTODY_RULES}: the forward row off `held` whose rental arm
 writes `type`. A script that hand-mapped only `mark_damaged`/`mark_lost`
 attributed every cleaning and maintenance mark to nothing (api-cloudrun
 `_ledgerReplayRebuild.ts`, gap G15). A `flag` carries its reason on the
@@ -19965,7 +19677,7 @@ The LINE rules of an out-of-service link, as `[path, message]` pairs:
 - the list's shares sum to the line's `quantity`. A line with no `quantity`
   key (the bill's charge input, whose writer stamps 1) passes `quantity`.
 
-### `ownsKey(bookingType: string, key: BookingBreakdownKeyType): boolean`
+### `ownsKey(bookingType: string, key: CustodyStage): boolean`
 
 Whether CFS still OWNS a booking's units in `key` — **the one author of "a
 sale's `out` is no longer CFS's"** (stock campaign, P1).
@@ -20077,10 +19789,10 @@ a worker wants both directions at a place.
 Which way this leg's work is going, from its bookings' custody.
 
 ⚠️ **The predicate is `getStageForBookings(…) === "return"`, spelled out.**
-That ladder is reserved → prepped → rental `out`, so "in flight" means no
-`reserved` and no `prepped` anywhere on the leg plus at least one RENTAL
-holding `out`. `quoted` is checked after `out` there and so does not enter
-here either. **A non-rental `out` is terminal — checkout IS delivery for a
+That ladder is committed → staged → rental `held`, so "in flight" means no
+`committed` and no `staged` anywhere on the leg plus at least one RENTAL
+holding `held`. `quoted` is checked after `held` there and so does not enter
+here either. **A non-rental `held` is terminal — checkout IS delivery for a
 sale** — so it must not pull a leg onto a collection that will never happen.
 
 🔴 **ONE owner, and it lives in a schema module rather than a util** — the
@@ -20095,11 +19807,11 @@ goods went out would derive `collection` and change identity. Use this to
 RESOLVE {@link PickSheet.leg} once, at build time; then read the stamped
 field. Derivation supplies the default; the stamped value is the fact.
 
-### `placeKindsForCustodyKey(ladder: BookingLadderType, key: CustodyKeyType): readonly PlaceKindType[] | null`
+### `placeKindsForCustodyKey(ladder: BookingLadderType, key: CustodyStage): readonly PlaceKindType[]`
 
 The place kinds a custody key implies, from its LADDER's table —
 {@link CUSTODY_PLACE_KINDS} for outbound, {@link INBOUND_CUSTODY_PLACE_KINDS}
-for inbound. `null` for a key the ladder does not have.
+for inbound. Total: every stage exists on both ladders (ruling 220).
 
 ### `priceFormulaBasis(rule: Pick<PriceFormulaRule, "meter">): PriceFormulaBasis`
 
@@ -23264,64 +22976,14 @@ scoped to what it bills, so neither grain attaches {@link checkZeroQuantityCompo
 
 ## `@cfs/core/schemas/booking`
 
-### `BOOKING_BREAKDOWN_KEYS`
-
-Every key of the booking custody breakdown, in lifecycle order (which is NOT
-the schema's alphabetical field order — the UI reads left to right).
-
-These live beside the schema rather than in `utils/bookings.ts` because
-schema modules cannot import utils (the dependency runs strictly one way) and
-the movement journal needs the key union to type a custody transition.
-`utils/bookings.ts` re-exports them, so existing importers are unaffected.
-
-```ts
-const BOOKING_BREAKDOWN_KEYS: "quoted" | "reserved" | "prepped" | "out" | "returned" | "lost" | "damaged" | "cleaning" | "maintenance"[];
-```
-
-### `BOOKING_BREAKDOWN_LABELS`
-
-Display label per breakdown bucket — the ONE declaration, read both by the
-`.meta({ column: true, label })` annotations below (which drive every
-collection-table heading) and by the warehouse picker's column headers.
-
-⚠️ **It is declared as a table rather than inline on each `.meta()` because
-the picker had its own copy.** The now-deleted
-`manager/src/utils/fulfillmentStage.ts` carried a hand-written `BUCKET_LABEL`
-restating all seven — which is exactly the drift the repo's *"columns are
-declared, not generated"* rule exists to stop, and the two had diverged on
-`out`: the copy said "Out" and this declaration said "Checked Out".
-
-⭐ **The copy's word is now the canonical one — owner's call, 2026-09-09 — so
-the drift is resolved the other way round from how it was first resolved.**
-"Checked Out" was kept because it pairs with `FULFILLMENT_STAGE_LABELS`, where
-every state here reads as the past participle of an action there (`prep` →
-`Prepped`, `return` → `Returned`, `checkout` → `Checked Out`). `out` no longer
-follows that pattern, and that is the cost of the change rather than an
-oversight: it is the longest heading on the pick sheet, where the shorter
-word buys real width and "Out" reads as a state on its own.
-
-⚠️ **What does NOT change is that there is one declaration.** The lesson of
-the deleted copy was never which word to use — it was that two places spelling
-it is how they diverge. `tests/fulfillment-stage.test.ts` pins this string, so
-a reappearing copy still goes red.
-
-⚠️ Reflection is deliberately NOT the mechanism. `resolveFieldMeta` could
-read these back off the schema, but `BookingBreakdownSchema` is annotated
-`z.ZodType<BookingBreakdown>`, so reaching its shape needs a cast and the
-result is typed `unknown`. A shared literal in the one file that owns the
-declaration is the same guarantee with none of that.
-
-```ts
-const BOOKING_BREAKDOWN_LABELS: Record<keyof BookingBreakdown, string>;
-```
-
 ### `BOOKING_BREAKDOWN_TERMINAL_KEYS`
 
-Keys representing units that have reached a terminal state: back, or out of
-service with a reason. A booking is `complete` when these hold all its units.
+The outbound stages a RENTAL booking is `complete` in: back, or out of
+service. ⚠️ A sold line also closes at `held` (`stageCloses`); this list's
+readers are the outbound section and unit code the custody sections replace.
 
 ```ts
-const BOOKING_BREAKDOWN_TERMINAL_KEYS: "returned" | "lost" | "damaged" | "cleaning" | "maintenance"[];
+const BOOKING_BREAKDOWN_TERMINAL_KEYS: readonly ["ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
 ```
 
 ### `BOOKING_CORE`
@@ -23354,35 +23016,31 @@ consumer assembles a booking from parts.
 const BOOKING_CORE: typeLiteral;
 ```
 
-### `BOOKING_PLAN_KEYS`
-
-The PLAN keys: what an order asks for before any unit is touched. Every other
-key is custody HISTORY ({@link CUSTODY_HISTORY_KEYS}).
-
-```ts
-const BOOKING_PLAN_KEYS: "quoted" | "reserved"[];
-```
-
 ### `BOOKING_STATUSES`
 
+A booking's status on EITHER ladder (ruling 223): one vocabulary, derived by
+one function from the stage table (`deriveLadderStatus`,
+`@cfs/core/utils/custody-status`). The labels are the ladder's
+(`CUSTODY_LADDERS[l].statuses`). `draft` is not a booking status: a draft
+initiator books nothing.
+
 ```ts
-const BOOKING_STATUSES: "draft" | "quoted" | "reserved" | "part-prepped" | "prepped" | "active" | "complete"[];
+const BOOKING_STATUSES: "quoted" | "committed" | "part_staged" | "staged" | "active" | "complete"[];
 ```
 
 ### `BOOKING_UNIT_BUCKETS`
 
-The breakdown buckets that hold NAMED units on a serialized product's
-booking (`api-cloudrun/.claude/plans/serial-tracking.md` D2). Alphabetical,
-because key order is column order.
+The stages that hold NAMED units on a serialized product's booking
+(`api-cloudrun/.claude/plans/serial-tracking.md` D2), on either ladder: the
+history stages, alphabetical, because key order is column order.
 
-`quoted` and `reserved` are absent on purpose: a reserved unit is a count
-against the shelf, not a particular radio. Units are named from `prep` on.
-
-Every TERMINAL bucket carries a set too, because a shrinking `out` set alone
+`quoted` and `committed` are absent on purpose: a committed unit is a count
+against the shelf, not a particular radio. Units are named from staging on.
+Every terminal stage carries a set too, because a shrinking `held` set alone
 cannot say which units came back and which were lost.
 
 ```ts
-const BOOKING_UNIT_BUCKETS: "cleaning" | "damaged" | "lost" | "maintenance" | "out" | "prepped" | "returned"[];
+const BOOKING_UNIT_BUCKETS: readonly ["cleaning", "damaged", "ended", "held", "lost", "lost_unrecovered", "maintenance", "staged", "transit_to_holder", "transit_to_owner"];
 ```
 
 ### `Booking`
@@ -23449,56 +23107,26 @@ interface Booking {
 
 ### `BookingBreakdown`
 
-Per-status quantity breakdown for a booking.
+Per-stage quantity breakdown for a booking, on EITHER ladder: one shape
+keyed by {@link CustodyStage} (W2 step C10; owner 2026-12-02, one shape for
+both ladders). A stage a ladder never reaches stores 0.
 
 ⚠️ It is no longer embedded anywhere in the stock projection. `stock/{P}`'s
-entries are PRE-REDUCED and anonymous — `unavailableFromBooking` folds this
-breakdown down to a single `quantity` — so the breakdown reaches availability
+entries are PRE-REDUCED and anonymous, so the breakdown reaches availability
 as a number and never as a structure.
 
-🔴 **Never add its keys up by name.** A sum spelled `returned + lost +
-damaged` compiled through the arrival of `cleaning` and `maintenance` and
-silently stopped counting them; that pattern is what made the P2b inventory
-long. Sum through `sumBreakdownKeys` (`utils/bookings.ts`), which
+🔴 **Never add its keys up by name.** A sum spelled key by key compiled
+through the arrival of `cleaning` and `maintenance` and silently stopped
+counting them. Sum through `sumBreakdownKeys` (`utils/bookings.ts`), which
 `tests/breakdown-sums.test.ts` enforces.
 
 ```ts
-interface BookingBreakdown {
-  damaged: number;
-  lost: number;
-  out: number;
-  prepped: number;
-  quoted: number;
-  reserved: number;
-  returned: number;
-  cleaning: number;
-  maintenance: number;
-}
-```
-
-### `BookingBreakdownKeyEnum`
-
-Zod enum over the breakdown keys — the custody axis of a movement.
-
-```ts
-const BookingBreakdownKeyEnum: z.ZodType<BookingBreakdownKeyType>;
-```
-
-### `BookingBreakdownKeyType`
-
-One key of the booking lifecycle breakdown.
-
-```ts
-type BookingBreakdownKeyType = indexedAccess;
+type BookingBreakdown = Record<CustodyStage, number>;
 ```
 
 ### `BookingBreakdownSchema`
 
-Zod schema for BookingBreakdown.
-
-⚠️ The keys stay in alphabetical order, NOT lifecycle order: a schema's key
-order is its Firestore-surface column order (`core/CLAUDE.md`), so reordering
-the seven would move every existing breakdown column in the picker.
+Zod schema for an order's booking breakdown: {@link BookingBreakdown} with the outbound headings.
 
 ```ts
 const BookingBreakdownSchema: z.ZodType<BookingBreakdown>;
@@ -23531,7 +23159,17 @@ Zod schema for Booking.
 const BookingSchema: z.ZodType<Booking>;
 ```
 
+### `BookingStatusEnum`
+
+Zod enum over {@link BOOKING_STATUSES}.
+
+```ts
+const BookingStatusEnum: z.ZodType<BookingStatusType>;
+```
+
 ### `BookingStatusType`
+
+One {@link BOOKING_STATUSES} member.
 
 ```ts
 type BookingStatusType = indexedAccess;
@@ -23709,119 +23347,46 @@ interface BulkBookingUpdateResponseType {
 
 ### `CUSTODY_HISTORY_KEYS`
 
-Every key but the plan: units something physically happened to — prepped,
-out, back, or out of service. A booking holding any is part of what happened,
-so an order edit keeps it (api-cloudrun#1147), and it is the set a serialized
-booking names units in ({@link BOOKING_UNIT_BUCKETS}, the same keys
-alphabetized — pinned below).
-
-The ONE spelling: `hasCustodyHistory`'s private list, the projection's
-carried set and the api's custody key lists were each a copy.
+Every stage but the plan: units something physically happened to. A booking
+holding any is part of what happened, so an order edit keeps it
+(api-cloudrun#1147), and it is the set a serialized booking names units in
+({@link BOOKING_UNIT_BUCKETS}, the same stages alphabetized — pinned below).
+The same on both ladders.
 
 ```ts
-const CUSTODY_HISTORY_KEYS: "prepped" | "out" | "returned" | "lost" | "damaged" | "cleaning" | "maintenance"[];
+const CUSTODY_HISTORY_KEYS: readonly ["transit_to_holder", "staged", "held", "transit_to_owner", "ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
 ```
 
 ### `INBOUND_BOOKING_TYPES`
 
 An inbound booking's `type`: a Buy is a `sale` line, a Subrent a `rental`
-line. Narrower than `ComponentTypeEnum` on purpose, so every predicate below
-is total over it — a `service` (Charge) line moves no units and books nothing.
+line. Narrower than `ComponentTypeEnum` on purpose, so every predicate over
+it is total — a `service` (Charge) line moves no units and books nothing.
 
 ```ts
 const INBOUND_BOOKING_TYPES: "sale" | "rental"[];
 ```
 
-### `INBOUND_BREAKDOWN_KEYS`
-
-Every inbound key, in LADDER order (not the schema's alphabetical order).
-
-```ts
-const INBOUND_BREAKDOWN_KEYS: "quoted" | "ordered" | "transit_inbound" | "received" | "stocked" | "transit_outbound" | "sent_back" | "lost" | "damaged"[];
-```
-
-### `INBOUND_BREAKDOWN_LABELS`
-
-Display label per inbound bucket — the one declaration, read by the schema's
-`.meta()` annotations below and by any page that heads a column with one.
-
-⚠️ **Every label is unique, and must stay so.** A table renders one heading
-per key (display rule T9), so two keys sharing "In transit" would render two
-indistinguishable columns. `tests/inbound-breakdown.test.ts` pins it.
-
-```ts
-const INBOUND_BREAKDOWN_LABELS: Record<keyof InboundBreakdown, string>;
-```
-
-### `INBOUND_HISTORY_KEYS`
-
-Every inbound key but the plan: units something physically happened to. The
-twin of `CUSTODY_HISTORY_KEYS`, and the set the journal replay folds an
-inbound booking over (`net[k] === breakdown[k]`).
-
-```ts
-const INBOUND_HISTORY_KEYS: "transit_inbound" | "received" | "stocked" | "transit_outbound" | "sent_back" | "lost" | "damaged"[];
-```
-
-### `INBOUND_PLAN_KEYS`
-
-The inbound PLAN keys: promised, nothing moved. Every other key is history.
-
-```ts
-const INBOUND_PLAN_KEYS: "quoted" | "ordered"[];
-```
-
 ### `INBOUND_RECEIVED_KEYS`
 
-The keys a unit sits in once it has been RECEIVED: every history key past
-`transit_inbound`. Their sum is what the retired purchase line bucket
-`quantity_received` counted (one-document-model C8, the C12 identity), read
-off a booking or off the net custody of the movements naming one row.
+The stages a purchase row's units sit in once RECEIVED: every history stage
+past `transit_to_holder`. Their sum is what the retired purchase line bucket
+`quantity_received` counted (one-document-model C8, the C12 identity).
 
 ```ts
-const INBOUND_RECEIVED_KEYS: "received" | "stocked" | "transit_outbound" | "sent_back" | "lost" | "damaged"[];
+const INBOUND_RECEIVED_KEYS: readonly ["staged", "held", "transit_to_owner", "ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
 ```
 
 ### `INBOUND_RETURNED_KEYS`
 
-The keys a unit sits in once it is NO LONGER OWED to the supplier: handed
-back, or settled lost or damaged. Their sum is what the retired subrent
-bucket `quantity_returned` counted (the C12 identity), a settled unit
-included (api-cloudrun#1360, D3). ⚠️ On a Buy `damaged` is a unit received
-broken, which CFS owns; nothing reads this sum on a Buy.
+The stages a purchase row's units sit in once NO LONGER OWED to the supplier:
+handed back, or settled lost or damaged. Their sum is what the retired
+subrent bucket `quantity_returned` counted, a settled unit included
+(api-cloudrun#1360, D3). ⚠️ On a Buy `damaged` is a unit received broken,
+which CFS owns; nothing reads this sum on a Buy.
 
 ```ts
-const INBOUND_RETURNED_KEYS: "sent_back" | "lost" | "damaged"[];
-```
-
-### `INBOUND_STAGE_TWINS`
-
-Each inbound key's outbound twin BY PLACE — for display and as the shared
-allocator's input, never for arithmetic (the ladders' orders differ; see the
-module docblock).
-
-| inbound | outbound | the shared place |
-|---|---|---|
-| `received` | `prepped` | CFS staging |
-| `stocked` | `returned` | a CFS shelf |
-| `sent_back` | `out` | away from CFS |
-
-⚠️ **The transit keys map to `null` until the outbound breakdown carries
-them.** They are named relative to CFS, so they will be literally the same
-two keys on both ladders, but the outbound breakdown gains them only in the
-Phase 9 window (0b). A `null` here is "no outbound key yet", not "no twin".
-
-```ts
-const INBOUND_STAGE_TWINS: Readonly<Record<InboundBreakdownKeyType, BookingBreakdownKeyType | null>>;
-```
-
-### `INBOUND_UNIT_BUCKETS`
-
-The buckets that hold NAMED units on a serialized product's inbound booking:
-the history keys, alphabetized, as `BOOKING_UNIT_BUCKETS` is.
-
-```ts
-const INBOUND_UNIT_BUCKETS: "damaged" | "lost" | "received" | "sent_back" | "stocked" | "transit_inbound" | "transit_outbound"[];
+const INBOUND_RETURNED_KEYS: readonly ["ended", "lost_unrecovered", "damaged"];
 ```
 
 ### `InboundBookingTypeEnum`
@@ -23840,78 +23405,12 @@ One inbound booking type.
 type InboundBookingTypeType = indexedAccess;
 ```
 
-### `InboundBreakdown`
-
-Per-stage quantity breakdown for an inbound booking (a purchase line's units).
-
-🔴 **Never add its keys up by name** — the same rule, and the same reason, as
-`BookingBreakdown`'s: a sum spelled key by key compiles straight through the
-arrival of a new key and silently stops counting it.
-
-```ts
-interface InboundBreakdown {
-  damaged: number;
-  lost: number;
-  ordered: number;
-  quoted: number;
-  received: number;
-  sent_back: number;
-  stocked: number;
-  transit_inbound: number;
-  transit_outbound: number;
-}
-```
-
-### `InboundBreakdownKeyEnum`
-
-Zod enum over the inbound keys.
-
-```ts
-const InboundBreakdownKeyEnum: z.ZodType<InboundBreakdownKeyType>;
-```
-
-### `InboundBreakdownKeyType`
-
-One key of the inbound breakdown.
-
-```ts
-type InboundBreakdownKeyType = indexedAccess;
-```
-
 ### `InboundBreakdownSchema`
 
-Zod schema for {@link InboundBreakdown}. Keys alphabetical, because a schema's
-key order is its column order (`core/CLAUDE.md`).
+Zod schema for a purchase's booking breakdown: the same shape, with the inbound headings.
 
 ```ts
-const InboundBreakdownSchema: z.ZodType<InboundBreakdown>;
-```
-
-### `InboundUnitBucketType`
-
-One inbound bucket that holds named units.
-
-```ts
-type InboundUnitBucketType = indexedAccess;
-```
-
-### `InboundUnitSetsSchema`
-
-Zod schema for {@link InboundUnitSetsType} — the outbound builder, over the inbound buckets.
-
-```ts
-const InboundUnitSetsSchema: z.ZodType<InboundUnitSetsType>;
-```
-
-### `InboundUnitSetsType`
-
-Which units sit in each bucket of an inbound booking — the twin of
-`BookingUnitSetsType`, with the same two rules: each set is a canonical
-`UnitSet`, the sets are pairwise disjoint, and `units[k].length ≤
-breakdown[k]` (refined on the booking, which holds both).
-
-```ts
-type InboundUnitSetsType = Record<InboundUnitBucketType, number[]>;
+const InboundBreakdownSchema: z.ZodType<BookingBreakdown>;
 ```
 
 ### `OPEN_BOOKING_STATUSES`
@@ -23929,11 +23428,10 @@ const OPEN_BOOKING_STATUSES: readonly BookingStatusType[];
 
 ### `OUTBOUND_RECEIVED_KEYS`
 
-The keys an order row's units sit in once custody has MOVED for them: every
-history key, `prepped` included, since reserved → prepped is a movement
-(owner, 2026-11-28, Q2 of the ruling-65a window). The receivable read-out of
-a row's net custody — the outbound twin of `INBOUND_RECEIVED_KEYS`, read by
-the initiator billing advisory (`custodyBySourceItem("outbound", …)`).
+The stages an order row's units sit in once custody has MOVED for them: every
+history stage, since committed → staged is a movement (owner, 2026-11-28, Q2
+of the ruling-65a window). The receivable read-out of a row's net custody,
+read by the initiator billing advisory (`custodyBySourceItem("outbound", …)`).
 
 ```ts
 const OUTBOUND_RECEIVED_KEYS: CUSTODY_HISTORY_KEYS;
@@ -23941,28 +23439,24 @@ const OUTBOUND_RECEIVED_KEYS: CUSTODY_HISTORY_KEYS;
 
 ### `OUTBOUND_RETURNED_KEYS`
 
-The keys an order row's units sit in once they are physically BACK:
-returned, or back out of service (`damaged`, `cleaning`, `maintenance`).
-⚠️ **`lost` is excluded** (owner, 2026-11-28, Q2): a lost unit is not back.
-This is a read-out for the billing advisory, never a closure rule — a lost
-unit does not hold a fulfillment open (`isBookingClosed`). The outbound twin
-of `INBOUND_RETURNED_KEYS`.
+The stages an order row's units sit in once they are physically BACK: ended,
+or back out of service (`damaged`, `cleaning`, `maintenance`).
+⚠️ **`lost` and `lost_unrecovered` are excluded** (owner, 2026-11-28, Q2): a
+lost unit is not back. A read-out for the billing advisory, never a closure
+rule.
 
 ```ts
-const OUTBOUND_RETURNED_KEYS: "returned" | "damaged" | "cleaning" | "maintenance"[];
+const OUTBOUND_RETURNED_KEYS: readonly ["ended", "damaged", "cleaning", "maintenance"];
 ```
 
 ### `OUT_OF_SERVICE_KEYS`
 
-The out-of-service keys: a unit back (or not) with a REASON. Each is an
-`OOSReasonType` and every reason is one of them (pinned below), so a fifth
-reason cannot arrive without its bucket.
-
-These are HISTORY on a booking — the condition a unit came back in — and the
-terminal keys are `returned` plus these.
+The out-of-service stages a reason names: a unit back (or not) with a
+REASON. Each is an `OOSReasonType` and every reason is one of them (pinned
+below), so a fifth reason cannot arrive without its stage.
 
 ```ts
-const OUT_OF_SERVICE_KEYS: "lost" | "damaged" | "cleaning" | "maintenance"[];
+const OUT_OF_SERVICE_KEYS: readonly ["lost", "damaged", "cleaning", "maintenance"];
 ```
 
 ### `OutOfServiceKeyType`
@@ -24114,39 +23608,13 @@ interface UpdateBookingResponseType {
 }
 ```
 
+### `emptyBookingBreakdown(): BookingBreakdown`
+
+A breakdown with every stage at zero.
+
 ### `emptyBookingUnitSets(): BookingUnitSetsType`
 
 Empty sets in every unit bucket: a seeded booking that names no unit yet.
-
-### `emptyInboundBreakdown(): InboundBreakdown`
-
-A breakdown with every inbound key at zero.
-
-### `emptyInboundUnitSets(): InboundUnitSetsType`
-
-Empty sets in every inbound unit bucket.
-
-### `inboundOwnsKey(type: InboundBookingTypeType, key: InboundBreakdownKeyType): boolean`
-
-Whether CFS OWNS an inbound booking's units in `key` — the inbound twin of
-`ownsKey`. A Buy owns from `received` on; a Subrent owns nothing, ever.
-
-⭐ The movement-cost rule reads this: a receive must carry a cost exactly
-when it moves units into an owned key, so a Buy receive costs and a Subrent
-receive does not.
-
-### `isInboundLive(type: InboundBookingTypeType, key: InboundBreakdownKeyType): boolean`
-
-Whether units in `key` are LIVE custody for an inbound booking of `type` —
-physically moving or in CFS's hands and not yet at an end. The twin of
-`liveCustody`'s key set: a purchase line holding any is refused a cancel
-(`inboundCancelRefusal`, the contract beta).
-
-### `isInboundTerminal(type: InboundBookingTypeType, key: InboundBreakdownKeyType): boolean`
-
-Whether `key` is TERMINAL for an inbound booking of `type`: a booking whose
-units all sit in terminal keys is closed. A Buy ends on a shelf (or damaged);
-a Subrent ends back with the supplier, or settled lost or damaged.
 
 ## `@cfs/core/schemas/booking-inbound`
 
@@ -24171,7 +23639,7 @@ key by key from `BOOKING_CORE` (`schemas/booking.ts`) and pinned by
   bookings the same field in place of `uid_order`;
 - `number` — the PURCHASE's number;
 - `type` — `sale | rental` only (`InboundBookingTypeEnum`);
-- `status` — `ordered | active | complete` ({@link INBOUND_BOOKING_STATUSES});
+- `status` — the one booking status vocabulary (`BOOKING_STATUSES`, ruling 223);
 - `breakdown` / `units` — the inbound ladder;
 - `quantity_ordered` — REQUIRED: there is no legacy population to forgive.
 
@@ -24212,21 +23680,6 @@ interface BulkInboundBookingUpdateInputType {
 }
 ```
 
-### `INBOUND_BOOKING_STATUSES`
-
-An inbound booking's status, DERIVED from its breakdown and never sent:
-`ordered` while every unit is still plan, `complete` once every unit sits in
-a terminal key for its type (`isInboundTerminal`), else `active`.
-
-⚠️ **Not the outbound vocabulary.** `reserved` / `part-prepped` / `prepped`
-name preparation stages a supplier's units never pass through, and `draft` /
-`quoted` have no writer on this ladder (rulings 2, 56). The default the 7a
-spec took (D6).
-
-```ts
-const INBOUND_BOOKING_STATUSES: "ordered" | "active" | "complete"[];
-```
-
 ### `InboundBooking`
 
 Full Firestore document for an inbound booking — an AGGREGATE per
@@ -24243,11 +23696,11 @@ interface InboundBooking {
   name: string;
   number: number;
   type: InboundBookingTypeType;
-  status: InboundBookingStatusType;
+  status: BookingStatusType;
   quantity: number;
   quantity_ordered: number;
-  breakdown: InboundBreakdown;
-  units: InboundUnitSetsType | null;
+  breakdown: BookingBreakdown;
+  units: BookingUnitSetsType | null;
   dates: indexedAccess;
   destinations: indexedAccess;
   stores: BookingStore[];
@@ -24357,22 +23810,6 @@ Zod schema for {@link InboundBookingSource}.
 
 ```ts
 const InboundBookingSourceSchema: z.ZodType<InboundBookingSource>;
-```
-
-### `InboundBookingStatusEnum`
-
-Zod enum over {@link INBOUND_BOOKING_STATUSES}.
-
-```ts
-const InboundBookingStatusEnum: z.ZodType<InboundBookingStatusType>;
-```
-
-### `InboundBookingStatusType`
-
-One inbound booking status.
-
-```ts
-type InboundBookingStatusType = indexedAccess;
 ```
 
 ### `InboundBookingUpdate`
@@ -24552,8 +23989,8 @@ One legal custody step. Every row moves units between two breakdown keys
 ```ts
 interface CustodyRule {
   id: CustodyRuleId;
-  from: BookingBreakdownKeyType;
-  to: BookingBreakdownKeyType;
+  from: CustodyStage;
+  to: CustodyStage;
   rental: CustodyArm | null;
   sale: CustodyArm | null;
   service: CustodyServiceShape | null;
@@ -24655,8 +24092,8 @@ take the step (a Buy is never sent back or settled).
 ```ts
 interface InboundCustodyRule {
   id: InboundCustodyRuleId;
-  from: InboundBreakdownKeyType;
-  to: InboundBreakdownKeyType;
+  from: CustodyStage;
+  to: CustodyStage;
   rental: CustodyArm | null;
   sale: CustodyArm | null;
   service: InboundServiceShape | null;
@@ -24713,7 +24150,7 @@ that wants the key list rather than the predicate. Derived, so it cannot
 drift from the predicate.
 
 ```ts
-const OWNED_KEYS_BY_TYPE: Readonly<Record<ComponentTypeType, readonly BookingBreakdownKeyType[]>>;
+const OWNED_KEYS_BY_TYPE: Readonly<Record<ComponentTypeType, readonly CustodyStage[]>>;
 ```
 
 ### `TAKE_BACK_ORDER`
@@ -24790,13 +24227,13 @@ here; the name predates them.
 The out-of-service reason a MARK movement puts units into — `mark_lost` →
 `lost`, `mark_cleaning` → `cleaning`, … — or `null` for any other type.
 
-Read off {@link CUSTODY_RULES}: the forward row off `out` whose rental arm
+Read off {@link CUSTODY_RULES}: the forward row off `held` whose rental arm
 writes `type`. A script that hand-mapped only `mark_damaged`/`mark_lost`
 attributed every cleaning and maintenance mark to nothing (api-cloudrun
 `_ledgerReplayRebuild.ts`, gap G15). A `flag` carries its reason on the
 service axis, not here.
 
-### `ownsKey(bookingType: string, key: BookingBreakdownKeyType): boolean`
+### `ownsKey(bookingType: string, key: CustodyStage): boolean`
 
 Whether CFS still OWNS a booking's units in `key` — **the one author of "a
 sale's `out` is no longer CFS's"** (stock campaign, P1).
@@ -27083,7 +26520,7 @@ const CARD_BEARING_ORDER_STATUSES: readonly OrderStatusType[];
 The statuses an order may be CREATED in: the plan statuses (stock campaign gap G5).
 
 ```ts
-const CREATE_ORDER_STATUSES: "draft" | "quoted" | "reserved"[];
+const CREATE_ORDER_STATUSES: "draft" | "quoted" | "committed"[];
 ```
 
 ### `ChargeWindow`
@@ -27658,7 +27095,7 @@ const ORDER_COMPUTED_STATUSES: "active" | "complete"[];
 ### `ORDER_STATUSES`
 
 ```ts
-const ORDER_STATUSES: "draft" | "quoted" | "reserved" | "active" | "complete" | "canceled"[];
+const ORDER_STATUSES: "draft" | "quoted" | "committed" | "active" | "complete" | "canceled"[];
 ```
 
 ### `ORDER_STATUS_ALLOCATES_STOCK`
@@ -27698,7 +27135,7 @@ Statuses an operator may set directly via UpdateOrderInput.status.
 never accepted from a manual write.
 
 ```ts
-const ORDER_USER_STATUSES: "draft" | "quoted" | "reserved" | "canceled"[];
+const ORDER_USER_STATUSES: "draft" | "quoted" | "committed" | "canceled"[];
 ```
 
 ### `Order`
@@ -28177,7 +27614,7 @@ interface OrderStatusTraits {
   frozen: boolean;
   repriceable: boolean;
   billable: boolean;
-  planBucket: "quoted" | "reserved" | null;
+  planBucket: "quoted" | "committed" | null;
   asBookingStatus: BookingStatusType | null;
   cardBearing: boolean;
   booksNothing: boolean;
@@ -31012,7 +30449,7 @@ interface Purchase {
   bills: Array<typeLiteral>;
   credits: Array<typeLiteral>;
   query_by_credits: string[];
-  bookings_breakdown: InboundBreakdown;
+  bookings_breakdown: BookingBreakdown;
   uid_thread?: string;
   version: number;
   created_by: ActorRefType;
@@ -31631,7 +31068,7 @@ a raise on a complete purchase books as ordered work and reopens it.
 ```ts
 interface PurchaseStatusTraits {
   authored: boolean;
-  planBucket: "ordered" | null;
+  planBucket: "committed" | null;
 }
 ```
 
@@ -34347,7 +33784,7 @@ Each answers an independent question about the same physical unit:
 
 | Axis       | Question                              | Lands on                                  |
 |------------|---------------------------------------|-------------------------------------------|
-| `custody`  | How far through this order is it?     | `booking.breakdown` — `BOOKING_BREAKDOWN_KEYS` |
+| `custody`  | How far through this order is it?     | `booking.breakdown` — `CUSTODY_STAGES` |
 | `lines[]`  | Where is it in the warehouse?         | `locations.products[]`; `quantity_held`   |
 | `cost`     | What is it carried at on the books?   | `inventory-ledgers.total_cost_basis`      |
 | `service`  | Is it out of service, and why?        | `out_of_service_breakdown`; per-shelf OOS |
@@ -34433,7 +33870,7 @@ ENDPOINT alone: a damaged unit never touches an `out-of-service` place. See
 disjoint by construction.
 
 ```ts
-const CUSTODY_PLACE_KINDS: Readonly<Record<BookingBreakdownKeyType, readonly PlaceKindType[]>>;
+const CUSTODY_PLACE_KINDS: Readonly<Record<CustodyStage, readonly PlaceKindType[]>>;
 ```
 
 ### `CreateStoreTransferInput`
@@ -34496,23 +33933,6 @@ interface CreateTransactionInputType {
 }
 ```
 
-### `CustodyKeyEnum`
-
-Zod schema for {@link CustodyKeyType}.
-
-```ts
-const CustodyKeyEnum: z.ZodType<CustodyKeyType>;
-```
-
-### `CustodyKeyType`
-
-A key of either booking ladder's breakdown — what a movement's custody pair
-names. Which ladder is the movement type's `booking_ladder`.
-
-```ts
-type CustodyKeyType = BookingBreakdownKeyType | InboundBreakdownKeyType;
-```
-
 ### `ForwardMovementTypeType`
 
 Every movement type that is not an undo.
@@ -34538,7 +33958,7 @@ received damaged is on a CFS shelf (`locations`), a settled damaged Subrent
 unit is gone (`outside`).
 
 ```ts
-const INBOUND_CUSTODY_PLACE_KINDS: Readonly<Record<InboundBreakdownKeyType, readonly PlaceKindType[]>>;
+const INBOUND_CUSTODY_PLACE_KINDS: Readonly<Record<CustodyStage, readonly PlaceKindType[]>>;
 ```
 
 ### `INBOUND_LADDER_MOVEMENT_TYPES`
@@ -34812,17 +34232,15 @@ A side may be `null` for a one-sided transition: an order edit that changes
 the booking's own quantity moves units into or out of the breakdown without a
 matching opposite key.
 
-The keys span BOTH ladders (7a, C2): an outbound booking's
-(`BOOKING_BREAKDOWN_KEYS`) or an inbound booking's (`INBOUND_BREAKDOWN_KEYS`).
-Five spellings are shared and mean a different place on each ladder, so the
-schema alone cannot tell which a key is; `checkMovementContract` reads the
-type's {@link MovementContract.booking_ladder} and refuses a key of the other
-ladder.
+The keys are STAGES (`CUSTODY_STAGES`), the same on both ladders (ruling
+220). A stage names a different place on each ladder, so
+`checkMovementContract` reads the type's
+{@link MovementContract.booking_ladder} for the place table.
 
 ```ts
 interface MovementCustodyType {
-  from: CustodyKeyType | null;
-  to: CustodyKeyType | null;
+  from: CustodyStage | null;
+  to: CustodyStage | null;
 }
 ```
 
@@ -35244,11 +34662,11 @@ Whether a movement type carries a cost object. Derived from the contract.
 
 Whether a movement type is a {@link SUBRENT_MOVEMENT_TYPES} member.
 
-### `placeKindsForCustodyKey(ladder: BookingLadderType, key: CustodyKeyType): readonly PlaceKindType[] | null`
+### `placeKindsForCustodyKey(ladder: BookingLadderType, key: CustodyStage): readonly PlaceKindType[]`
 
 The place kinds a custody key implies, from its LADDER's table —
 {@link CUSTODY_PLACE_KINDS} for outbound, {@link INBOUND_CUSTODY_PLACE_KINDS}
-for inbound. `null` for a key the ladder does not have.
+for inbound. Total: every stage exists on both ladders (ruling 220).
 
 ## `@cfs/core/schemas/unit`
 
@@ -37067,7 +36485,7 @@ the documents live in their own collection.
 
 `source.uid` is the purchase. There is no supplier snapshot (C5): a list
 that needs the supplier joins on the purchase. `breakdown.*` follows
-`INBOUND_BREAKDOWN_KEYS`; `quoted` and the two transit keys are stated at
+`CUSTODY_STAGES`; `quoted` and the two transit keys are stated at
 zero and nothing writes them yet (rulings 2, 56), so they are declared for
 the day they move but left out of the default columns.
 
@@ -40692,80 +40110,14 @@ import {
 } from "@cfs/core/utils/bookings";
 ```
 
-### `BOOKING_BREAKDOWN_KEYS`
-
-Every key of the booking custody breakdown, in lifecycle order (which is NOT
-the schema's alphabetical field order — the UI reads left to right).
-
-These live beside the schema rather than in `utils/bookings.ts` because
-schema modules cannot import utils (the dependency runs strictly one way) and
-the movement journal needs the key union to type a custody transition.
-`utils/bookings.ts` re-exports them, so existing importers are unaffected.
-
-```ts
-const BOOKING_BREAKDOWN_KEYS: "quoted" | "reserved" | "prepped" | "out" | "returned" | "lost" | "damaged" | "cleaning" | "maintenance"[];
-```
-
-### `BOOKING_BREAKDOWN_LABELS`
-
-Display label per breakdown bucket — the ONE declaration, read both by the
-`.meta({ column: true, label })` annotations below (which drive every
-collection-table heading) and by the warehouse picker's column headers.
-
-⚠️ **It is declared as a table rather than inline on each `.meta()` because
-the picker had its own copy.** The now-deleted
-`manager/src/utils/fulfillmentStage.ts` carried a hand-written `BUCKET_LABEL`
-restating all seven — which is exactly the drift the repo's *"columns are
-declared, not generated"* rule exists to stop, and the two had diverged on
-`out`: the copy said "Out" and this declaration said "Checked Out".
-
-⭐ **The copy's word is now the canonical one — owner's call, 2026-09-09 — so
-the drift is resolved the other way round from how it was first resolved.**
-"Checked Out" was kept because it pairs with `FULFILLMENT_STAGE_LABELS`, where
-every state here reads as the past participle of an action there (`prep` →
-`Prepped`, `return` → `Returned`, `checkout` → `Checked Out`). `out` no longer
-follows that pattern, and that is the cost of the change rather than an
-oversight: it is the longest heading on the pick sheet, where the shorter
-word buys real width and "Out" reads as a state on its own.
-
-⚠️ **What does NOT change is that there is one declaration.** The lesson of
-the deleted copy was never which word to use — it was that two places spelling
-it is how they diverge. `tests/fulfillment-stage.test.ts` pins this string, so
-a reappearing copy still goes red.
-
-⚠️ Reflection is deliberately NOT the mechanism. `resolveFieldMeta` could
-read these back off the schema, but `BookingBreakdownSchema` is annotated
-`z.ZodType<BookingBreakdown>`, so reaching its shape needs a cast and the
-result is typed `unknown`. A shared literal in the one file that owns the
-declaration is the same guarantee with none of that.
-
-```ts
-const BOOKING_BREAKDOWN_LABELS: Record<keyof BookingBreakdown, string>;
-```
-
 ### `BOOKING_BREAKDOWN_TERMINAL_KEYS`
 
-Keys representing units that have reached a terminal state: back, or out of
-service with a reason. A booking is `complete` when these hold all its units.
+The outbound stages a RENTAL booking is `complete` in: back, or out of
+service. ⚠️ A sold line also closes at `held` (`stageCloses`); this list's
+readers are the outbound section and unit code the custody sections replace.
 
 ```ts
-const BOOKING_BREAKDOWN_TERMINAL_KEYS: "returned" | "lost" | "damaged" | "cleaning" | "maintenance"[];
-```
-
-### `BookingBreakdownKeyEnum`
-
-Zod enum over the breakdown keys — the custody axis of a movement.
-
-```ts
-const BookingBreakdownKeyEnum: z.ZodType<BookingBreakdownKeyType>;
-```
-
-### `BookingBreakdownKeyType`
-
-One key of the booking lifecycle breakdown.
-
-```ts
-type BookingBreakdownKeyType = indexedAccess;
+const BOOKING_BREAKDOWN_TERMINAL_KEYS: readonly ["ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
 ```
 
 ### `BookingCollection`
@@ -40790,6 +40142,16 @@ interface BookingCollectionPair {
 }
 ```
 
+### `CUSTODY_STAGES`
+
+**The stored stage names, the same on both ladders** (ruling 220): the keys of
+every booking breakdown, order and purchase roll-up, unit set and movement
+custody pair.
+
+```ts
+const CUSTODY_STAGES: readonly ["quoted", "committed", "transit_to_holder", "staged", "held", "transit_to_owner", "ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
+```
+
 ### `CancelBlocker`
 
 One booking that blocks a cancel, and what it still holds.
@@ -40797,9 +40159,25 @@ One booking that blocks a cancel, and what it still holds.
 ```ts
 interface CancelBlocker {
   uid: string;
-  prepped: number;
-  out: number;
+  staged: number;
+  held: number;
 }
+```
+
+### `CustodyStage`
+
+One stage name.
+
+```ts
+type CustodyStage = indexedAccess;
+```
+
+### `CustodyStageEnum`
+
+Zod enum over the stages: the custody axis of a movement.
+
+```ts
+const CustodyStageEnum: z.ZodType<CustodyStage>;
 ```
 
 ### `FullBookingBreakdown`
@@ -40830,6 +40208,16 @@ interface GrainRow {
   before: number;
   after: number;
 }
+```
+
+### `OUTBOUND_STAGE_LABELS`
+
+The stage labels an operator reads on the outbound ladder. `CUSTODY_LADDERS`
+reads them, and so do the breakdown schema's column headings below: one
+declaration per ladder, never a copy (display rule T9 needs each unique).
+
+```ts
+const OUTBOUND_STAGE_LABELS: Readonly<Record<CustodyStage, string>>;
 ```
 
 ### `applyBookingBreakdownDelta(orderBreakdown: indexedAccess, prev: indexedAccess, next: indexedAccess): void`
@@ -40872,7 +40260,7 @@ leave go to the cells with the LARGEST remainder, exactly as
 would for one bucket.
 
 🔴 **Rounding each bucket on its own is NOT enough, and that is why this
-exists.** It conserves each bucket and breaks the recipients: `{ returned: 1,
+exists.** It conserves each bucket and breaks the recipients: `{ ended: 1,
 lost: 1 }` over `[1, 1]` ties every remainder at ½, and an independent
 per-bucket pass gives both units to the first recipient — a booking of 1
 holding 2. Here the remainder pass also respects each recipient's leftover
@@ -40880,12 +40268,12 @@ capacity, and where the greedy order strands a unit, an augmenting path moves
 one earlier choice aside. A solution always exists: the exact fractional
 split is one, so an integral one within floor/ceiling of it does too.
 
-Deterministic: ties break by bucket order (`BOOKING_BREAKDOWN_KEYS`), then by
+Deterministic: ties break by bucket order (`CUSTODY_STAGES`), then by
 recipient index.
 
 ```ts
-apportionBreakdown({ ...emptyBookingsBreakdown(), returned: 96, lost: 4 }, [64, 36]);
-// [{ returned: 61, lost: 3, … }, { returned: 35, lost: 1, … }]
+apportionBreakdown({ ...emptyBookingsBreakdown(), ended: 96, lost: 4 }, [64, 36]);
+// [{ ended: 61, lost: 3, … }, { ended: 35, lost: 1, … }]
 ```
 
 ### `bookingCollectionFor(type: string, pair: BookingCollectionPair): BookingCollection`
@@ -40909,7 +40297,7 @@ takes the DELIVERY address, because `Booking.destinations.collection.uid` is a
 required id; that was every writer's rule before this function existed, and
 it is now confined to the one case that needs it.
 
-### `breakdownQuantity(b: Partial<BookingBreakdown>, key: BookingBreakdownKeyType): number`
+### `breakdownQuantity(b: Partial<BookingBreakdown>, key: CustodyStage): number`
 
 The units in one bucket of a possibly PARTIAL map (a delta, an override, a
 fixture). An absent key reads 0. A stored breakdown states every key
@@ -40927,16 +40315,16 @@ stands and put the rest of the quantity in the status's plan bucket
 | order status | breakdown |
 |---|---|
 | `quoted` | `quoted` = quantity − carried |
-| `reserved` / `active` / `complete` | `reserved` = quantity − carried |
+| `committed` / `active` / `complete` | `committed` = quantity − carried |
 | `draft` / `canceled` | custody kept, no plan (decision 10) |
 | `complete`, a `service`/`surcharge` line | all zeros |
 
 🔴 **`complete` no longer SETTLES a booking.** It used to rewrite a rental to
 `returned = quantity − out-of-service` and a sale to `out = quantity`, which on
-any re-save of a complete order dropped `prepped`/`out`, could drive
-`returned` negative, and erased a sale's returns and losses — custody changing
+any re-save of a complete order dropped `staged`/`held`, could drive
+`ended` negative, and erased a sale's returns and losses — custody changing
 with no movement (gap G3). Now a complete order's stored custody stands, and
-a raise books as `reserved` work, which reopens the order (decision 2). A
+a raise books as `committed` work, which reopens the order (decision 2). A
 settled breakdown for a fixture is a test helper, not a projection.
 
 ⚠️ `draft`/`canceled` used to zero the WHOLE breakdown (gap G7), the last arm
@@ -40944,7 +40332,7 @@ that could drop custody.
 
 ⚠️ `status` is an `OrderStatusType`, **not** a `BookingStatusType`. The two
 vocabularies overlap but are not the same set: an order can be `canceled`
-(a booking cannot) and a booking can be `part-prepped`/`prepped` (an order
+(a booking cannot) and a booking can be `part-prepped`/`staged` (an order
 cannot). The projection is driven by the parent order.
 
 The open bucket is floored at zero — see `openBucket` — so the result sums to
@@ -40954,7 +40342,7 @@ The open bucket is floored at zero — see `openBucket` — so the result sums t
 
 Why an order may not be canceled yet, or `null` when it may (stock campaign
 decision 13). Refused while any booking holds LIVE custody (`liveCustody`:
-`prepped`, plus `out` where CFS still owns it), naming each one — the chain of
+`staged`, plus `held` where CFS still owns it), naming each one — the chain of
 events is respected by returning or undoing those units first, each an
 ordinary custody action with its movement, and only then canceling.
 Returned and out-of-service history stays on kept bookings, as it always has.
@@ -40971,20 +40359,20 @@ its bookings.
 | stored | status |
 |---|---|
 | `draft`, `quoted`, `canceled` | the stored status, always |
-| `reserved`, `active`, `complete`, and no booking the order asks for | the stored status: there is no work to read a phase off |
-| `reserved`, `active`, `complete` | `complete` when every booking is closed (`isBookingClosed`, a kept one included), else `active` when any custody is past the prep shelf, else `reserved` |
+| `committed`, `active`, `complete`, and no booking the order asks for | the stored status: there is no work to read a phase off |
+| `committed`, `active`, `complete` | `complete` when every booking is closed (`isBookingClosed`, a kept one included), else `active` when any custody is past the prep shelf, else `committed` |
 
 So a complete order REOPENS when an edit raises a line (the raise lands
-`reserved` and the order reads `active`), and re-completes when the raise is
-lowered; a `reserved` order whose units went out reads `active` whichever
-writer moved them (census 6 found 11 stuck `reserved` in prod). It absorbs
+`committed` and the order reads `active`), and re-completes when the raise is
+lowered; a `committed` order whose units went out reads `active` whichever
+writer moved them (census 6 found 11 stuck `committed` in prod). It absorbs
 the api's `bookingsCompleteOrder`: a canceled order whose kept bookings close
 stays canceled, and kept bookings alone never complete an order — yet an OPEN
 kept booking still holds one open.
 
 ⚠️ **The "no booking the order asks for" row is load-bearing.** An order of
 only service lines books nothing; without the row every such complete order
-would read `reserved` on its next save.
+would read `committed` on its next save.
 
 ### `emptyBookingsBreakdown(): FullBookingBreakdown`
 
@@ -41022,10 +40410,10 @@ grainKeep(3, [{ key: "a", before: 5, after: 1 }]); // { kept: 2, byRow: a→2 }
 
 ### `hasCustodyHistory(b: Pick<Booking, "breakdown">): boolean`
 
-Whether custody ever moved on a booking: any of `prepped`, `out` or a terminal
+Whether custody ever moved on a booking: any of `staged`, `held` or a terminal
 key. Such a booking is part of what happened, and an order
 edit must not delete it (api-cloudrun#1147, Q4); only a plan-only booking
-(`quoted`/`reserved`) goes with its line.
+(`quoted`/`committed`) goes with its line.
 
 ⚠️ Deliberately wider than {@link liveCustody}: a booking is KEPT on history,
 a fulfillment row on live custody, so a removed line whose units all came
@@ -41033,12 +40421,13 @@ back keeps its booking and loses its row.
 
 ### `isBookingClosed(b: Pick<Booking, "type" | "breakdown">): boolean`
 
-Per-booking closure rule: no unit left in a key that is still work.
+Per-booking closure rule: no unit left at a stage that is still work, read
+off the ladder table ({@link stageCloses}) since W2 C10.
 
-`quoted + reserved + prepped` must be zero, and so must `out` where CFS still
-owns it ({@link ownsKey}): a rental's `out` is in flight and must come back
-(or be marked) first; a sale's `out` is delivered, so a sale can sit fully
-out and be closed.
+The plan and the prep shelf never close, and neither does `held` where CFS
+still owns it: a rental's `held` is in flight and must come back (or be
+marked) first; a sale's `held` is delivered, so a sale can sit fully out and
+be closed. The transit stages close exactly as their neighbours do.
 
 Sale items still expose Return/Lost/Damaged actions in the picker (a sold
 item *can* be returned for credit and lost/damaged-in-transit is real) —
@@ -41064,11 +40453,14 @@ flips to true after applying booking deltas, the order's status is set to
 
 ### `liveCustody(b: Pick<Booking, "type" | "breakdown">): number`
 
-Units a booking physically holds that have not come back: `prepped`, plus
-`out` where CFS still owns it ({@link ownsKey}). A sale's `out` is delivered
-and never comes back, the same split {@link isBookingClosed} makes.
+Units a booking physically holds that have not come back: every stage the
+ladder table calls live ({@link stageLive}) — past the plan and before the
+line type's `ends_at`. On a rental that is `transit_to_holder` through
+`transit_to_owner`; a sale ends at `held` (delivered, never comes back), the
+same split {@link isBookingClosed} makes. Read off the table since W2 C10, as
+`inboundLiveCustody` already was, so the two ladders cannot disagree.
 
-⚠️ **Not `custodyMovedQuantity`.** That counts `returned`/`lost`/`damaged`
+⚠️ **Not `custodyMovedQuantity`.** That counts `ended`/`lost`/`damaged`
 too — it answers "did custody ever move?", which decides whether a booking
 may be DELETED (never, once it has any history — api-cloudrun#1147, Q4).
 This answers "what is still out there?", which decides how much of a removed
@@ -41078,7 +40470,7 @@ or shrunk fulfillment row an order edit must KEEP (decision 3).
 
 Merge a `Partial<breakdown>` over a current breakdown. Missing keys are
 inherited from `current`. Useful for the optimistic UI path: a picker
-types "returned: 1, out: 2" and the manager renders the merged result
+types "ended: 1, held: 2" and the manager renders the merged result
 before the API confirms.
 
 ### `sumBookingBreakdown(b: Partial<BookingBreakdown>): number`
@@ -41099,14 +40491,14 @@ seed `order.bookings_breakdown` at create/update time and to recompute it
 client-side from cached bookings when the order doc isn't authoritative
 yet.
 
-### `sumBreakdownKeys(b: Partial<BookingBreakdown>, keys: readonly BookingBreakdownKeyType[]): number`
+### `sumBreakdownKeys(b: Partial<BookingBreakdown>, keys: readonly CustodyStage[]): number`
 
 Σ of the named buckets — **the ONE place a breakdown is summed.**
 
-🔴 A sum spelled key by key (`b.returned + b.lost + b.damaged`) compiled
+🔴 A sum spelled key by key (`b.ended + b.lost + b.damaged`) compiled
 straight through the arrival of `cleaning` and `maintenance` and stopped
 counting them, in about a dozen places across three repos. Name the KEYS,
-from `BOOKING_BREAKDOWN_KEYS` / `BOOKING_BREAKDOWN_TERMINAL_KEYS` where one
+from `CUSTODY_STAGES` / `BOOKING_BREAKDOWN_TERMINAL_KEYS` where one
 fits, and let this add them. `tests/breakdown-sums.test.ts` refuses a
 named-key sum anywhere else in `src/`.
 
@@ -41157,7 +40549,7 @@ outbound function in `utils/bookings.ts`
 
 ⭐ **Each ladder has its own function; nothing branches on side** (C6). The
 per-type key sets are the predicates in `schemas/_inbound-breakdown.ts`
-(`isInboundTerminal`, `isInboundLive`), never a table keyed here.
+(`stageCloses`, `stageLive` on the inbound ladder), never a table keyed here.
 
 ### `InboundCancelBlocker`
 
@@ -41166,7 +40558,7 @@ One inbound booking that blocks a purchase cancel, and what it still holds.
 ```ts
 interface InboundCancelBlocker {
   uid: string;
-  live: Partial<Record<InboundBreakdownKeyType, number>>;
+  live: Partial<Record<CustodyStage, number>>;
 }
 ```
 
@@ -41176,10 +40568,10 @@ What a list of inbound actions does to a booking — the twin of `CustodyApplica
 
 ```ts
 interface InboundCustodyApplication {
-  breakdown: InboundBreakdown;
-  status: InboundBookingStatusType;
+  breakdown: BookingBreakdown;
+  status: BookingStatusType;
   transitions: InboundCustodyTransition[];
-  units: InboundUnitSetsType | null;
+  units: BookingUnitSetsType | null;
 }
 ```
 
@@ -41199,8 +40591,8 @@ One movement's worth of inbound custody change — the twin of `CustodyTransitio
 interface InboundCustodyTransition {
   rule: InboundCustodyRuleId;
   type: MovementTypeType;
-  from: InboundBreakdownKeyType;
-  to: InboundBreakdownKeyType;
+  from: CustodyStage;
+  to: CustodyStage;
   quantity: number;
   service: typeLiteral | null;
   units: number[];
@@ -41211,8 +40603,9 @@ interface InboundCustodyTransition {
 ### `PAYABLE_OOS_REASONS`
 
 **The out-of-service reasons a supplier settles** (one-document-model F12): the
-reasons the inbound ladder holds as keys (`lost`, `damaged`), i.e. those a
-`return_to_supplier` settle can carry. A purchase compares a record of one of
+reasons of the inbound stages the table marks `supplier_settles`
+(`lost_unrecovered` → `lost`, `damaged`), i.e. those a `return_to_supplier`
+settle can carry. A purchase compares a record of one of
 these against its bills.
 
 ⚠️ Deliberately NOT `BILLABLE_OOS_REASONS` (`utils/replacements.ts`), which
@@ -41256,7 +40649,7 @@ takes units from its source bucket's set, plus — up to that bucket's
 UNTRACKED count — units the booking holds nowhere. An untracked booking may
 name no units.
 
-### `calculateInboundBreakdown(status: PurchaseStatusType, _type: InboundBookingTypeType, quantity: number, existing?: InboundBreakdown): InboundBreakdown`
+### `calculateInboundBreakdown(status: PurchaseStatusType, _type: InboundBookingTypeType, quantity: number, existing?: BookingBreakdown): BookingBreakdown`
 
 Project an inbound booking's breakdown for a PURCHASE status, line type and
 quantity — the twin of `calculateBookingBreakdown`, over
@@ -41277,12 +40670,6 @@ client). A `complete` purchase raised past what came books the raise as
 The open bucket is floored at zero, so the result sums to `max(quantity,
 carried)`: an over-receipt keeps its units, and `quantity` (the PHYSICAL
 number) follows the breakdown rather than the paperwork.
-
-### `deriveInboundBookingStatus(b: Pick<InboundBooking, "type" | "breakdown">): InboundBookingStatusType`
-
-An inbound booking's status, read off its breakdown — never sent:
-`complete` when closed ({@link isInboundBookingClosed}), else `ordered` while
-no unit has left the plan, else `active`.
 
 ### `derivePurchaseStatus(stored: PurchaseStatusType, bookings: ReadonlyArray<Pick<InboundBooking, "type" | "breakdown">>): PurchaseStatusType`
 
@@ -41328,27 +40715,27 @@ Subrent's anywhere in CFS's hands, rented units on a shelf included. They go
 back to the supplier, or the receipt is undone, first, each an ordinary
 custody step with its movement.
 
-### `inboundCustodyCounts(b: InboundBreakdown): InitiatorLineCustody`
+### `inboundCustodyCounts(b: BookingBreakdown): InitiatorLineCustody`
 
 Both counts of one breakdown — a booking's, or a row's net custody.
 
 ### `inboundLiveCustody(b: Pick<InboundBooking, "type" | "breakdown">): number`
 
 Units physically moving or in CFS's hands and not at an end: the
-`isInboundLive` keys for the booking's type. The twin of `liveCustody`.
+`stageLive` stages for the booking's type. The twin of `liveCustody`.
 
-### `inboundReceived(b: InboundBreakdown): number`
+### `inboundReceived(b: BookingBreakdown): number`
 
 Units an inbound breakdown holds as received: Σ {@link INBOUND_RECEIVED_KEYS}.
 
-### `inboundReturned(b: InboundBreakdown): number`
+### `inboundReturned(b: BookingBreakdown): number`
 
 Units an inbound breakdown holds as no longer owed: Σ {@link INBOUND_RETURNED_KEYS}.
 
 ### `isInboundBookingClosed(b: Pick<InboundBooking, "type" | "breakdown">): boolean`
 
 Per-booking closure rule: every unit sits in a TERMINAL key for its type
-(`isInboundTerminal`). A Buy closes on a shelf or damaged; a Subrent once
+(`stageCloses`). A Buy closes on a shelf or damaged; a Subrent once
 every unit is back with its supplier or settled lost or damaged — a rented
 unit on a CFS shelf holds the booking open. A booking holding nothing is
 closed.
@@ -41385,7 +40772,7 @@ Why a received-damaged record's reason cannot change: its units sit in the
 inbound booking's `damaged` key, and the inbound ladder holds no other
 out-of-service reason. One sentence for the api's refusal and the manager's hint.
 
-### `sumInboundBreakdown(b: InboundBreakdown): number`
+### `sumInboundBreakdown(b: BookingBreakdown): number`
 
 Σ of an inbound breakdown, over every key — never spelled key by key.
 
@@ -41485,7 +40872,7 @@ An out-of-service key a delta may lower, and where its mark took the units from.
 ```ts
 interface CustodyLossUndo {
   reason: CustodyLossKey;
-  origin: BookingBreakdownKeyType;
+  origin: CustodyStage;
   quantity: number;
 }
 ```
@@ -41590,7 +40977,7 @@ One bucket's worth of a transfer: its halves, outs before ins, in apply order.
 
 ```ts
 interface CustodyTransferStep {
-  bucket: BookingBreakdownKeyType;
+  bucket: CustodyStage;
   halves: CustodyTransferHalf[];
 }
 ```
@@ -41603,8 +40990,8 @@ One movement's worth of custody change, as the journal will record it.
 interface CustodyTransition {
   rule: CustodyRuleId;
   type: MovementTypeType;
-  from: BookingBreakdownKeyType;
-  to: BookingBreakdownKeyType;
+  from: CustodyStage;
+  to: CustodyStage;
   quantity: number;
   service: typeLiteral | null;
   units: number[];
@@ -41622,7 +41009,7 @@ type ExtensionUndoPlan = typeLiteral | typeLiteral;
 
 ### `INBOUND_REBOOK`
 
-A subrent's extension (ruling 57): `stocked` units, `subrent_rebook_out` / `subrent_rebook_in`.
+A subrent's extension (ruling 57): `subrent_rebook_out` / `subrent_rebook_in`.
 
 ```ts
 const INBOUND_REBOOK: RebookLadder;
@@ -41650,7 +41037,7 @@ type LossUndoRefusalCode = "canceled" | "other_booking" | "other_row" | "reclass
 
 ### `OUTBOUND_REBOOK`
 
-An order's extension: `out` units, `rebook_out` / `rebook_in`.
+An order's extension: `rebook_out` / `rebook_in`.
 
 ```ts
 const OUTBOUND_REBOOK: RebookLadder;
@@ -41673,16 +41060,15 @@ interface RebookBooking {
 
 ### `RebookLadder`
 
-The ladder a rental extension rebooks on. An order's extension moves `out`
-units between outbound bookings with `rebook_out` / `rebook_in`; a subrent's
-(one-document-model ruling 57) moves `stocked` units between inbound bookings
-with their twins `subrent_rebook_out` / `subrent_rebook_in` (ruling 59). The
-rules are the same rules, so they are ONE function over this table, never a
-copy per side; only the held bucket, the movement types and the nouns differ.
+The ladder a rental extension rebooks on. Both move `held` units (ruling
+220): an order's between outbound bookings with `rebook_out` / `rebook_in`,
+a subrent's (one-document-model ruling 57) between inbound bookings with
+their twins `subrent_rebook_out` / `subrent_rebook_in` (ruling 59). The rules
+are the same rules, so they are ONE function over this table, never a copy
+per side; only the movement types and the nouns differ.
 
 ```ts
 interface RebookLadder {
-  held: "out" | "stocked";
   rebookIn: "rebook_in" | "subrent_rebook_in";
   rebookOut: "rebook_out" | "subrent_rebook_out";
   bookingsCollection: "bookings" | "bookings-inbound";
@@ -41824,7 +41210,7 @@ nothing written off or returned to its supplier cannot.
 
 ### `canonicalLossUndos(prev: BookingBreakdown, next: BookingBreakdown): CustodyLossUndo[]`
 
-Every fallen loss unit read as marked off `out` — for PLANNING, where no
+Every fallen loss unit read as marked off `held` — for PLANNING, where no
 record is at hand. The server reads the real origin off each consumed
 record's mark movement.
 
@@ -41837,11 +41223,11 @@ It replaced the alternates vocabulary in `utils/fulfillment-stage.ts`
 (removed in custody-actions P4). Two behaviours
 change, both by owner ruling (2026-09-29):
 
-- **No pre-departure loss.** `reserved`/`prepped` units are never offered
+- **No pre-departure loss.** `committed`/`staged` units are never offered
   Lost or Damaged (gap G1). The fulfillment offers `unprep` plus a shelf
   out-of-service record instead.
 - **Returned units get their own losses and flags** (gap G5): Lost, Damaged,
-  Cleaning and Maintenance off `returned`, so `‹ Out` is no longer the only
+  Cleaning and Maintenance off `ended`, so `‹ Out` is no longer the only
   way to reach them. Since P2b those are the `flag_*_returned` rows.
 
 ### `custodyMovementTypes(bookingType: indexedAccess): MovementTypeType[]`
@@ -41851,9 +41237,9 @@ in table order, each once — read off {@link CUSTODY_RULES}'s arms, so a new
 rule's movement is included without an edit. `[]` for a type that holds no
 stock. The api's `LADDER_MOVEMENT_TYPES` (rental) was a hand-kept copy.
 
-### `custodyOfferSources(rule: CustodyRuleId): BookingBreakdownKeyType[]`
+### `custodyOfferSources(rule: CustodyRuleId): CustodyStage[]`
 
-The breakdown buckets an offer draws from: a `check_out` preps `reserved`
+The breakdown buckets an offer draws from: a `check_out` preps `committed`
 units on the way, so it reads both; every other rule its own `from`. The
 manager's `sourcesOf` restated it.
 
@@ -41863,7 +41249,7 @@ The kind of place each end of a custody movement's lines stands in, or `null`
 when the movement writes no lines (`places: null` — a prep, a rebook).
 
 Each end is the kind its custody key implies (`CUSTODY_PLACE_KINDS`) that the
-movement's contract allows on that side: `out` is a `bookings` place for a
+movement's contract allows on that side: `held` is a `bookings` place for a
 rental and `outside` for a sale, and a `lost` unit stands at its
 `out-of-service` record. A flag is `locations → locations`: in place.
 
@@ -41892,9 +41278,9 @@ residue: the pure delta cannot say where the units go back to.
 ## Pairing order, carried over unchanged
 
 Rises are paired in order of how CONSTRAINED they are, not by direction:
-`reserved` can only be fed by `prepped`, so that pairing is resolved first,
-and only then the contested `prepped`/`out` rises. Take
-`{returned: 2, prepped: 2}` → `{out: 2, reserved: 2}`: forward-first pairs
+`committed` can only be fed by `staged`, so that pairing is resolved first,
+and only then the contested `staged`/`held` rises. Take
+`{ended: 2, staged: 2}` → `{held: 2, committed: 2}`: forward-first pairs
 `prepped → out` and strands `returned → reserved`, while the forced reading
 is `unprep` + `check_in_undo`.
 
@@ -41903,7 +41289,7 @@ implicit prep counted once; a rewind is matched at every depth
 (`returned → reserved` is `check_in_undo`, `check_out_undo`, `unprep`).
 
 ⚠️ **What stays residue is a DECISION, not a gap in this function.**
-`prepped → returned` is a forward multi-hop past `out`, which would record
+`prepped → returned` is a forward multi-hop past `held`, which would record
 units going out and coming back that nobody saw (api-cloudrun#1053); a
 pre-departure key into `lost`/`damaged` has no row at all (gap G1); and a
 sale never takes a shelf loss, a flag, `cleaning` or `maintenance` (P2b ruling
@@ -41911,41 +41297,17 @@ sale never takes a shelf loss, a flag, `cleaning` or `maintenance` (P2b ruling
 (`sale_undo`, `sale_return_undo`, `sale_lost_undo`, `sale_damaged_undo`). A service or surcharge booking holds no
 stock, so its delta is always matched with no steps.
 
-### `deriveCustodyStatus(booking: Pick<Booking, "type" | "breakdown" | "quantity">): indexedAccess`
-
-A booking's status, read off its breakdown — ONE rule for every custody write,
-and TOTAL: every breakdown reads one status, whatever mix of keys it holds.
-
-| breakdown (first row that holds)                       | status         |
-|--------------------------------------------------------|----------------|
-| no unit in a key that is still work (`isBookingClosed`) | `complete`     |
-| any unit past `prepped` (`out` or a terminal key)       | `active`       |
-| prepped = qty                                           | `prepped`      |
-| prepped > 0                                             | `part-prepped` |
-| reserved > 0                                            | `reserved`     |
-| otherwise (only `quoted` is left)                       | `quoted`       |
-
-🔴 **A sale fully `out` reads `complete`** (stock campaign decision 9): its
-units are the customer's (`ownsKey`), so nothing about it is still work. It
-read `active` until P1, while `isBookingClosed` read the same booking closed.
-
-⚠️ **Total, so it no longer takes the stored status.** The old last row,
-"anything else → unchanged", let a rental with units back and units still
-reserved keep whatever status it was written with. Such a booking is
-`active` now: custody moved past prepped and is not settled, which is the
-order-level rule too.
-
 ### `expandCustodyOffer(booking: CustodyBooking, offer: Pick<CustodyOffer, "rule">, quantity: number, path: readonly string[], units?: readonly number[]): BookingActionType[]`
 
 The actions an offer sends for `quantity` units.
 
-Every offer is one action except `check_out` over units still `reserved`:
+Every offer is one action except `check_out` over units still `committed`:
 those are prepped on the way, so the offer sends `[prep, check_out]`. It
 draws the already-prepped units FIRST — the ones on the prep shelf are the
 ones going out — and preps only the shortfall.
 
 **With `units`** (a unit-tracked booking, the operator's pick): a
-`check_out` sends every picked unit the booking holds in `prepped` straight
+`check_out` sends every picked unit the booking holds in `staged` straight
 out, lets up to its UNTRACKED prepped count (a conversion's leftover) go out
 as well, and preps exactly the rest, naming them. An `unprep` with no units
 picked drains an untracked count and names none. This is the manager's
@@ -41962,7 +41324,7 @@ journal does.
 Refused unless:
 - the leg holds bookings, and every movement on them is the `rebook_in` that
   put their units there (a check-in, mark or prep since refuses);
-- every booking on the leg holds nothing but the `out` the order still asks
+- every booking on the leg holds nothing but the `held` the order still asks
   for (`quantity_ordered`), exactly the quantity its `rebook_in`s brought,
   and on a serialized booking exactly the units they named;
 - the `rebook_in`s name bookings on ONE other leg, A, which the order still
@@ -41998,9 +41360,9 @@ B: check_in_undo 5]` against an empty shelf works only because A refills it
 first. Moving such a rewind earlier could refuse a request that passes in row
 order, so it holds its place.
 
-### `lossRecordOrigin(view: LossRecordView): "out" | "returned" | null`
+### `lossRecordOrigin(view: LossRecordView): "held" | "ended" | null`
 
-Where a consumable record's mark took its units from: `out` or `returned`, or `null` when unreadable.
+Where a consumable record's mark took its units from: `held` or `ended`, or `null` when unreadable.
 
 ### `lossUndoRefusal(view: LossRecordView, uid_booking: string, path_source_item: readonly string[], reason: CustodyLossKey): typeLiteral | null`
 
@@ -42039,7 +41401,7 @@ caller minting ids from these reproduces the grain carry's byte for byte. On
 unit-tracked members each half names the units that left or joined the
 bucket, and the two sides must name the same ones.
 
-**Different products** (a substitution): only `prepped` may move, as an
+**Different products** (a substitution): only `staged` may move, as an
 `unprep` `{prepped → reserved}` on each giver and a `prep`
 `{reserved → prepped}` on each taker. Refused when any custody past prepped
 would move, or when a member is unit-tracked (its units cannot be renamed
@@ -42048,7 +41410,7 @@ line.
 
 Refused in both modes when a custody bucket does not net to zero across the
 members: a transfer moves custody, it never creates or destroys it. The plan
-keys (`quoted`, `reserved`) are the order's and are not compared, except
+keys (`quoted`, `committed`) are the order's and are not compared, except
 that a cross-product `unprep`/`prep` lands in them.
 
 ### `planReclassification(args: typeLiteral): ReclassificationPlan`
@@ -42088,7 +41450,7 @@ checks):
 1. the fulfillment row holds what the order row does;
 2. a serialized row names its units, a counted row names none, and a pick
    names each unit once per booking and exactly `quantity` of them;
-3. no more than the booking's `out` extend, and an `extend` never lands on a
+3. no more than the booking's `held` extend, and an `extend` never lands on a
    leg that already holds the booking;
 4. a named unit is out on the booking — or, up to the booking's untracked
    count, one of the roster's `unattributed_out` units (owner, 2026-10-07);
@@ -42284,7 +41646,7 @@ What {@link custodyGrainKeeps} reads of a stored booking on ladder `L`.
 ```ts
 interface LadderCustodyFacts {
   readonly type: LadderLineType<L>;
-  readonly breakdown: LadderBreakdown<L>;
+  readonly breakdown: StageCounts;
 }
 ```
 
@@ -42383,7 +41745,7 @@ A booking as {@link custodyOffers} reads it.
 interface LadderOfferBooking {
   readonly uid?: string;
   readonly type: LadderLineType<L>;
-  readonly breakdown: LadderBreakdown<L>;
+  readonly breakdown: StageCounts;
 }
 ```
 
@@ -42599,7 +41961,7 @@ A booking as the leg walk reads it: its id, line type and stored breakdown.
 interface CustodyLegBooking {
   readonly uid: string;
   readonly type: LadderLineType<L>;
-  readonly breakdown: LadderBreakdown<L>;
+  readonly breakdown: StageCounts;
 }
 ```
 
@@ -42708,7 +42070,7 @@ A booking as the section model reads it: its line type and stored breakdown.
 ```ts
 interface SectionBooking {
   readonly type: LadderLineType<L>;
-  readonly breakdown: LadderBreakdown<L>;
+  readonly breakdown: StageCounts;
 }
 ```
 
@@ -42733,12 +42095,6 @@ interface WorkSection {
   readonly label: string;
 }
 ```
-
-### `ladderStages(ladder: L, type: LadderLineType<L>): readonly CustodyStage[]`
-
-**The stages a line type can hold units in on a ladder**, in stage order:
-the image of its `key_map`. A stage no stored key maps to (an outbound
-transit stage in W1) holds nothing and draws no cell.
 
 ### `pageSections(ladder: BookingLadderType): readonly LadderSection[]`
 
@@ -42765,12 +42121,6 @@ A section's operator-facing name, the page's two ends included.
   its origin).
 - `quoted`'s pending side is the plan's first stage alone, and `complete` has
   none; both ends' past side is the closing stages alone.
-
-### `storedKeyOf(ladder: L, type: LadderLineType<L>, stage: CustodyStage): string | null`
-
-The stored key a stage is held under for a line type today: the inverse of
-its `key_map`, which is one-to-one. `null` where no stored key maps to it.
-Gone at W2, when the stored keys ARE the stages.
 
 ### `unitsOnSide(ladder: L, booking: SectionBooking<L>, section: LadderSection, half: SectionSide): number`
 
@@ -42833,22 +42183,6 @@ interface LadderBooking {
 }
 ```
 
-### `LadderBreakdown`
-
-A stored breakdown on ladder `L`, as today's documents hold it. An absent key holds none.
-
-```ts
-type LadderBreakdown = Readonly<Partial<Record<LadderBreakdownKey<L>, number>>>;
-```
-
-### `LadderBreakdownKey`
-
-A stored breakdown key on ladder `L` today: the old side of the ladder's `key_map`.
-
-```ts
-type LadderBreakdownKey = conditional;
-```
-
 ### `StageCounts`
 
 A booking's units per stage, in the stage vocabulary. An absent stage holds none.
@@ -42875,7 +42209,7 @@ So a complete initiator REOPENS when an edit raises a line, and an active one
 whose units were all undone reads `committed`. The two cells differ by side
 today and are declared gaps that the W2 cutover removes.
 
-### `deriveLadderStatus(ladder: L, booking: LadderBooking<L>): LadderStatus`
+### `deriveLadderStatus(ladder: L, booking: LadderBooking<L>): BookingStatusType`
 
 **A booking's status on either ladder, read off its stages** (ruling 223).
 TOTAL: every stage mix reads one status, first row that holds.
@@ -42922,17 +42256,6 @@ counts, as today.
 Built beside `purchaseLineCovers` (`utils/purchase-documents.ts`), which
 takes today's stored status; callers switch at the W2 cutover, when
 purchases gain `draft` and `quoted`.
-
-### `storedStages(ladder: L, type: LadderLineType<L>, breakdown: LadderBreakdown<L> | undefined): StageCounts`
-
-**A stored breakdown read as stage counts**, through the ladder's hand-written
-old→new `key_map` (`CUSTODY_LADDERS[ladder].key_map[type]`). The ONE bridge
-from today's keys to the stage vocabulary, so every W1 reader of the table
-(availability, live custody, the edit keep) reads a booking the same way.
-After the W2 rewrite the stored keys ARE the stages and this is deleted.
-
-No `> 0` filter: a negative bucket is carried through, as the key sums it
-replaces carried it.
 
 ## `@cfs/core/utils/cards`
 
@@ -43082,7 +42405,7 @@ No sale filter: sale lines are genuinely prepped + checked out on delivery.
   - else `prepped > 0` → `checkout` (prepped, awaiting check-out)
   - else → `null`               (nothing reserved/prepped; quote-only or fully out)
 
-**End side (collection)** — **rentals only** (`ownsKey(b.type, "out")`: the lines that come back),
+**End side (collection)** — **rentals only** (`ownsKey(b.type, "held")`: the lines that come back),
 mirroring the end-card status formula. Sale, service, and surcharge lines
 have no collection event.
   - `out > 0` → `return`        (checked-out rental quantity awaiting return)
@@ -43126,7 +42449,7 @@ Otherwise, applies per-side roll-up rules:
 
 **Start card (delivery)** — the leg's bookings:
   - `pre_delivery = Σ (quoted + reserved + prepped)` — still in the warehouse.
-  - `out          = Σ breakdown.out` — delivery in flight.
+  - `out          = Σ breakdown.held` — delivery in flight.
   - if `pre_delivery === 0`            → `complete` (everything has at least left)
   - else if `out > 0`                  → `active`   (delivery in progress)
   - else                                → `planned`  (nothing has moved yet)
@@ -43136,21 +42459,21 @@ Otherwise, applies per-side roll-up rules:
   warehouse but some legs are still mid-cycle. No live incidence today;
   tracked as a low-priority follow-up, not a code change.
 
-**End card (collection)** — the leg's bookings, filtered to **rentals only** (`ownsKey(b.type, "out")`: the lines that come back). Only a rental has a
-  collection event — checked out (`breakdown.out > 0`) and later returned —
+**End card (collection)** — the leg's bookings, filtered to **rentals only** (`ownsKey(b.type, "held")`: the lines that come back). Only a rental has a
+  collection event — checked out (`breakdown.held > 0`) and later returned —
   so only a rental can drive the card to `complete`. Sale, service, and
   surcharge lines are all excluded:
   - a kept **sale** sits permanently at `out = quantity` (a sale is only
     rarely returned, and then via the fulfillment flow, never via the card);
   - **service** / **surcharge** lines have no return event at all, so their
-    `breakdown.out` is always 0 and they never reach a terminal
+    `breakdown.held` is always 0 and they never reach a terminal
     terminal-key (`BOOKING_BREAKDOWN_TERMINAL_KEYS`) counts.
   Counting any of their `quantity` toward `total` would leave
   `terminal < total` forever and pin the end card `active` after the rentals
   are all back.
   - `terminal  = Σ terminalQuantity(breakdown)` (returned, lost, damaged, cleaning, maintenance)
   - `total     = Σ booking.quantity`
-  - `still_out = Σ breakdown.out`
+  - `still_out = Σ breakdown.held`
   - if `terminal === total`              → `complete` (everything collected/written-off)
   - else if `terminal > 0 || still_out > 0` → `active`   (collection in progress)
   - else                                  → `planned`  (nothing has come back yet)
@@ -49768,7 +49091,7 @@ Every custody projection therefore takes the ladder it folds and SKIPS every
 movement of the other one: {@link custodyByBooking}, {@link custodyByGrain},
 {@link orphanedCustody}, {@link unitsByBooking} and {@link replayCustody}.
 A caller wanting both runs two projections in one {@link foldJournal} pass.
-The inbound identity is the outbound one over `INBOUND_HISTORY_KEYS`, judged
+The inbound identity is the outbound one over `CUSTODY_HISTORY_KEYS`, judged
 by {@link classifyInboundReplay}.
 
 Lifted from api-cloudrun's custodyReplay module (`replayCustody`,
@@ -49799,7 +49122,7 @@ type CustodyNet = LadderNet<"outbound">;
 
 ### `InboundCustodyNet`
 
-Net units per INBOUND custody-history key (`INBOUND_HISTORY_KEYS`).
+Net units per INBOUND custody-history key (`CUSTODY_HISTORY_KEYS`).
 
 ```ts
 type InboundCustodyNet = LadderNet<"inbound">;
@@ -49878,7 +49201,7 @@ covers. The plan keys are not members — they move with the source document's
 status, a planning act with no event.
 
 ```ts
-type LadderHistoryKeyType = conditional;
+type LadderHistoryKeyType = indexedAccess;
 ```
 
 ### `LadderNet`
@@ -49991,20 +49314,6 @@ interface RowShare {
   path: string[];
   quantity: number;
 }
-```
-
-### `STAGING_KEY`
-
-Each ladder's STAGING key: the custody key whose units sit at a staging
-location for one row of the booking — `prepped` (pulled for an order) and
-`received` (arrived for a purchase, in the inbox). A per-ladder table in the
-`Record<BookingLadderType, …>` pattern ({@link ROW_MOVE_TYPES}), and the ONE
-place a fold reads it: `INBOUND_STAGE_TWINS` says the same pairing for
-DISPLAY and is never read for arithmetic (`tests/staged-claims.test.ts`
-asserts the two agree).
-
-```ts
-const STAGING_KEY: typeLiteral;
 ```
 
 ### `SourceItemMovement`
@@ -50196,7 +49505,7 @@ key (`custodyNetBySourceItem(...).get(path)[key]`, floored at 0 here)
 ### `classifyInboundReplay(booking: typeLiteral, events: readonly CustodyEvent[]): typeLiteral`
 
 Judge one INBOUND booking's events against its stored breakdown — the
-outbound identity over `INBOUND_HISTORY_KEYS` (7a, C10).
+outbound identity over `CUSTODY_HISTORY_KEYS` (7a, C10).
 
 - `no_events` — no events and real stored keys: custody the journal never
   recorded. Before the inbound cutover that is a booking the backfill (C12)
@@ -50332,9 +49641,11 @@ sort as time across a DST change. Within one instant the number decides,
 which is what puts a rebook pair's `rebook_out` before its `rebook_in` and a
 reconstructed ladder's legs in the order they happened.
 
-### `ladderHistoryKeys(ladder: L): readonly LadderHistoryKeyType<L>[]`
+### `ladderHistoryKeys(_ladder: L): readonly LadderHistoryKeyType<L>[]`
 
-One ladder's custody-history keys, in its own order.
+One ladder's custody-history keys, in ladder order. Both ladders share the
+stage vocabulary since W2 C10, so `ladder` no longer selects anything; it is
+kept so a call site still states which ladder it reads.
 
 ### `lineCustodyAt(custody: ReadonlyMap<string, InitiatorLineCustody>, path: readonly string[]): InitiatorLineCustody`
 
@@ -50584,14 +49895,14 @@ bucket:
 
 `quoted` is the pre-reservation bucket: it surfaces a booking whose qty is
 still quoted (order status < reserved). Reserving the order moves that qty
-into `reserved` and the booking enters the prep→checkout→return flow.
+into `committed` and the booking enters the prep→checkout→return flow.
 `part-prepped` is a booking *status*, not a bucket — partial prep is encoded
 by `prepped > 0` co-existing with `reserved > 0` on the same booking.
 
-Type-awareness (matches {@link isBookingClosed} in `./bookings.ts`): `out` is
+Type-awareness (matches {@link isBookingClosed} in `./bookings.ts`): `held` is
 in-flight (needs return) only for `rental` bookings. For any other type
-(`sale`, defensively `service`/`surcharge`) `out` is terminal — checkout is
-delivery and the units don't come back, so a non-rental `out` does not hold
+(`sale`, defensively `service`/`surcharge`) `held` is terminal — checkout is
+delivery and the units don't come back, so a non-rental `held` does not hold
 the destination open and renders on the done side. The Return/Lost/Damaged
 actions stay *available* on it (a sold item can be returned for credit / lost
 in transit), just not required for closure.
@@ -50605,7 +49916,7 @@ const FULFILLMENT_STAGES: "quoted" | "prep" | "checkout" | "return" | "complete"
 Display label per stage.
 
 Declared beside the stage enum for the same reason
-`BOOKING_BREAKDOWN_LABELS` is declared beside `BookingBreakdownSchema`: the
+`OUTBOUND_STAGE_LABELS` is declared beside `BookingBreakdownSchema`: the
 model and its display names get one home, so a fifth stage cannot be added
 without naming it.
 
@@ -50626,7 +49937,7 @@ type FulfillmentStage = indexedAccess;
 The bucket a stage's action pulls FROM.
 
 ```ts
-const STAGE_SOURCE: Record<ActionableStage, BookingBreakdownKeyType>;
+const STAGE_SOURCE: Record<ActionableStage, CustodyStage>;
 ```
 
 ### `STAGE_TARGET`
@@ -50634,7 +49945,7 @@ const STAGE_SOURCE: Record<ActionableStage, BookingBreakdownKeyType>;
 The bucket a stage's action pushes INTO.
 
 ```ts
-const STAGE_TARGET: Record<ActionableStage, BookingBreakdownKeyType>;
+const STAGE_TARGET: Record<ActionableStage, CustodyStage>;
 ```
 
 ### `StageSide`
@@ -50657,13 +49968,13 @@ A named alias for {@link isOrderBookingsClosed}, kept because the picker asks
 the question of an arbitrary SUBSET (one destination's bookings) rather than
 of an order.
 
-### `bucketsForBookingSide(b: Pick<Booking, "type">, stage: FulfillmentStage, half: StageSide): BookingBreakdownKeyType[]`
+### `bucketsForBookingSide(b: Pick<Booking, "type">, stage: FulfillmentStage, half: StageSide): CustodyStage[]`
 
-Per-booking side membership — the type-aware variant. Non-rental `out` is
+Per-booking side membership — the type-aware variant. Non-rental `held` is
 terminal, so it moves from the pending side to the done side (matching
-`isBookingClosed`'s rental-only `out` gate in `./bookings.ts`).
+`isBookingClosed`'s rental-only `held` gate in `./bookings.ts`).
 
-### `bucketsForStageSide(stage: FulfillmentStage, half: StageSide): BookingBreakdownKeyType[]`
+### `bucketsForStageSide(stage: FulfillmentStage, half: StageSide): CustodyStage[]`
 
 The type-agnostic buckets belonging to one side of a stage, in display order.
 Used for the section-level fallback label and as the base for the per-booking
@@ -50709,7 +50020,7 @@ that must not fork.
 on its own.** A per-row partial checkout leaves a booking `active` with
 `reserved > 0` — units present, and the server will not take them. Testing
 the breakdown alone would offer exactly that row. `part-prepped` is admitted
-alongside `prepped` because a partial prep is an ordinary state: some units
+alongside `staged` because a partial prep is an ordinary state: some units
 staged, the rest still reserved, and both move.
 
 🔴 **Never a partial.** `checkoutRow` moves `reserved + prepped` wholesale and
@@ -50720,14 +50031,14 @@ quantity input. Peeling units off a line is the per-order path's job
 ### `custodyMovedQuantity(b: Pick<Booking, "type" | "breakdown">): number`
 
 Units of this booking whose custody has left ALLOCATION — everything in
-`prepped`, `out` or a terminal bucket. `> 0` means a warehouse worker has
+`staged`, `held` or a terminal bucket. `> 0` means a warehouse worker has
 physically acted on this booking's stock.
 
 🔴 **This is the freeze predicate for the order → fulfillment cascade
 (api-cloudrun#880), and the boundary it draws is `reserved | prepped`.**
-Quantity still sitting in `quoted` or `reserved` is a *plan* — the order says
+Quantity still sitting in `quoted` or `committed` is a *plan* — the order says
 so, and an order edit is entitled to restate it. Quantity that has reached
-`prepped` or beyond is a *physical fact* about where the goods are, and an
+`staged` or beyond is a *physical fact* about where the goods are, and an
 order edit must not rewrite it. So a row with `custodyMovedQuantity > 0`
 keeps its stored `quantity` and cannot be removed by an order-side change,
 while a row at zero keeps tracking its order.
@@ -50743,9 +50054,9 @@ actually in would silently change which rows freeze.
 ⚠️ **Type-independent, unlike its neighbours, and that is deliberate rather
 than an oversight.** {@link returnableQuantity} and
 {@link bucketsForBookingSide} branch on `outIsInFlight` because they ask
-whether `out` still needs WORK — which a sale's `out` does not. Custody is a
+whether `held` still needs WORK — which a sale's `held` does not. Custody is a
 different question: a sold unit that has gone out the door has moved custody
-every bit as much as a rented one, and it is *less* recoverable. `out` is on
+every bit as much as a rented one, and it is *less* recoverable. `held` is on
 the target side of `prep` for both types, so the branch is a no-op here and
 the function is honest about not needing it.
 
@@ -50784,7 +50095,7 @@ a quantity rather than a predicate), and it looks like this predicate written
 out. It is
 not, and the difference is the `stage` argument: the picker passes the
 SECTION'S CURRENT stage, so its boundary MOVES as the section advances — at
-`checkout` a `prepped` booking is on the source side, at `return` an `out` one
+`checkout` a `staged` booking is on the source side, at `return` an `held` one
 is. That is a column-rendering question. This one fixes the boundary at
 `reserved | prepped` forever, because that is where a plan becomes a physical
 fact. **The manager is therefore not re-deriving this rule, and must not be
@@ -50818,11 +50129,11 @@ Sum of a booking's qty in the buckets belonging to one side of a stage
 
 ### `returnableQuantity(b: Pick<Booking, "type" | "breakdown">): number`
 
-Units of this booking a worker can actually check IN — its `out` quantity,
-but only when `out` is in-flight.
+Units of this booking a worker can actually check IN — its `held` quantity,
+but only when `held` is in-flight.
 
-🔴 **A non-rental `out` is TERMINAL and must never be offered for return.**
-For a `sale`, checkout IS delivery: the units do not come back, and `out` is
+🔴 **A non-rental `held` is TERMINAL and must never be offered for return.**
+For a `sale`, checkout IS delivery: the units do not come back, and `held` is
 where they permanently rest. Offering a sale row on a check-in surface lets a
 worker "return" sold goods, which writes stock back into inventory that was
 never coming — and it is invisible afterwards, because the booking looks
@@ -51592,9 +50903,9 @@ netting: a booking that holds nothing contributes no claim even if a stale
 `stores[].locations[].quantity`, not this number — so this decides *whether*
 a booking claims, not *how much*.
 
-⚠️ **It includes `out`, and that is not the same statement as
+⚠️ **It includes `held` (then `out`), and that is not the same statement as
 {@link heldByBooking}'s.** Read the module header for why the two must differ.
-Whether including `out` is right *here* is a separate, open question: a
+Whether including `held` is right *here* is a separate, open question: a
 check-out removes the units from `store_breakdown`, so a booking whose units
 have all left arguably claims nothing more. Measured 2026-08-13 across both
 environments, no live booking over-claims against its shelves (0 of 21
@@ -51882,7 +51193,7 @@ Whether a line's booking can be EXCHANGED — a unit on set swapped for another
 — and against which leg: the api's staging refusals, which the manager's
 exchange offer did not all check (gap G11 (f)).
 
-- Only a line that comes BACK (`ownsKey(type, "out")`): a sale's out units
+- Only a line that comes BACK (`ownsKey(type, "held")`): a sale's out units
   are the customer's, so there is nothing to take back.
 - Only units that are out.
 - Staged against the ORIGINAL leg: an exchange leg's own parent (flat
@@ -57335,7 +56646,7 @@ The inbound booking fields the receipt derivations read.
 interface ReceiptBookingSource {
   readonly uid: string;
   readonly type: "sale" | "rental";
-  readonly breakdown: Readonly<Record<"ordered" | "transit_inbound" | "received" | "stocked" | "transit_outbound", number>>;
+  readonly breakdown: Readonly<Record<"committed" | "transit_to_holder" | "staged" | "held" | "transit_to_owner", number>>;
   readonly query_by_uid_store: readonly string[];
 }
 ```
@@ -57404,13 +56715,13 @@ bookings, read off each booking's own pair (the booking id's leg segment).
 
 | the booking holds | it is due | at |
 |---|---|---|
-| units `ordered` or `transit_inbound` | to ARRIVE | `delivery_start` |
-| a SUBRENT's units `received`, `stocked` or `transit_outbound` | to go BACK | `collection_start`, else `collection_end` |
+| units `committed` or `transit_to_holder` | to ARRIVE | `delivery_start` |
+| a SUBRENT's units `staged`, `held` or `transit_to_owner` | to go BACK | `collection_start`, else `collection_end` |
 
 The receipt's twin of `deriveNextEventDate` (`utils/orders.ts`), with one
 deliberate difference: the leg is decided PER BOOKING, not from a summed
-breakdown, because the inbound ladder reads one key two ways by type — a
-Buy's `stocked` is terminal, a Subrent's is held for return — so a purchase
+breakdown, because the inbound ladder reads one stage two ways by type — a
+Buy's `held` is terminal, a Subrent's is held for return — so a purchase
 rollup cannot tell a send-back from a finished buy. `collection_start` is the
 hire end; `collection_end` is where supply ends, the later bound.
 
@@ -59526,55 +58837,14 @@ indistinguishable from a small one. It belongs to whatever builds the `doc`,
 which is the same place `PickSheet.missing_order_uids` has to be surfaced
 rather than dropped.
 
-### `BOOKING_BREAKDOWN_KEYS`
+### `CUSTODY_STAGES`
 
-Every key of the booking custody breakdown, in lifecycle order (which is NOT
-the schema's alphabetical field order — the UI reads left to right).
-
-These live beside the schema rather than in `utils/bookings.ts` because
-schema modules cannot import utils (the dependency runs strictly one way) and
-the movement journal needs the key union to type a custody transition.
-`utils/bookings.ts` re-exports them, so existing importers are unaffected.
+**The stored stage names, the same on both ladders** (ruling 220): the keys of
+every booking breakdown, order and purchase roll-up, unit set and movement
+custody pair.
 
 ```ts
-const BOOKING_BREAKDOWN_KEYS: "quoted" | "reserved" | "prepped" | "out" | "returned" | "lost" | "damaged" | "cleaning" | "maintenance"[];
-```
-
-### `BOOKING_BREAKDOWN_LABELS`
-
-Display label per breakdown bucket — the ONE declaration, read both by the
-`.meta({ column: true, label })` annotations below (which drive every
-collection-table heading) and by the warehouse picker's column headers.
-
-⚠️ **It is declared as a table rather than inline on each `.meta()` because
-the picker had its own copy.** The now-deleted
-`manager/src/utils/fulfillmentStage.ts` carried a hand-written `BUCKET_LABEL`
-restating all seven — which is exactly the drift the repo's *"columns are
-declared, not generated"* rule exists to stop, and the two had diverged on
-`out`: the copy said "Out" and this declaration said "Checked Out".
-
-⭐ **The copy's word is now the canonical one — owner's call, 2026-09-09 — so
-the drift is resolved the other way round from how it was first resolved.**
-"Checked Out" was kept because it pairs with `FULFILLMENT_STAGE_LABELS`, where
-every state here reads as the past participle of an action there (`prep` →
-`Prepped`, `return` → `Returned`, `checkout` → `Checked Out`). `out` no longer
-follows that pattern, and that is the cost of the change rather than an
-oversight: it is the longest heading on the pick sheet, where the shorter
-word buys real width and "Out" reads as a state on its own.
-
-⚠️ **What does NOT change is that there is one declaration.** The lesson of
-the deleted copy was never which word to use — it was that two places spelling
-it is how they diverge. `tests/fulfillment-stage.test.ts` pins this string, so
-a reappearing copy still goes red.
-
-⚠️ Reflection is deliberately NOT the mechanism. `resolveFieldMeta` could
-read these back off the schema, but `BookingBreakdownSchema` is annotated
-`z.ZodType<BookingBreakdown>`, so reaching its shape needs a cast and the
-result is typed `unknown`. A shared literal in the one file that owns the
-declaration is the same guarantee with none of that.
-
-```ts
-const BOOKING_BREAKDOWN_LABELS: Record<keyof BookingBreakdown, string>;
+const CUSTODY_STAGES: readonly ["quoted", "committed", "transit_to_holder", "staged", "held", "transit_to_owner", "ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
 ```
 
 ### `ConsolidatedItem`
@@ -59647,6 +58917,16 @@ interface LineItem {
   uid_tax_class?: string | null;
   uid_tax_class_override?: string | null;
 }
+```
+
+### `OUTBOUND_STAGE_LABELS`
+
+The stage labels an operator reads on the outbound ladder. `CUSTODY_LADDERS`
+reads them, and so do the breakdown schema's column headings below: one
+declaration per ladder, never a copy (display rule T9 needs each unique).
+
+```ts
+const OUTBOUND_STAGE_LABELS: Readonly<Record<CustodyStage, string>>;
 ```
 
 ### `PackingListItem`
@@ -59870,7 +59150,7 @@ non-owner has nothing to sum.
 
 ```eta
 <% const b = it.pickSheets.pickSheetLineBooking(dest, row) %>
-<% for (const k of it.pickSheets.BOOKING_BREAKDOWN_KEYS) { %>
+<% for (const k of it.pickSheets.CUSTODY_STAGES) { %>
   <td><%= b ? b.breakdown[k] || "" : "" %></td>
 <% } %>
 ```
@@ -61190,7 +60470,7 @@ and more than `max` units are each REFUSED, never repaired: the picker shows
 the error beside the text rather than guessing what was meant. Every error is
 reported, not just the first.
 
-### `rosterUnitsForBucket(roster: RosterUnits, bucket: BookingBreakdownKeyType, _: unknown): number[]`
+### `rosterUnitsForBucket(roster: RosterUnits, bucket: CustodyStage, _: unknown): number[]`
 
 The roster units an UNTRACKED count in booking bucket `bucket` may be drawn
 from — what a conversion left there physically with no number written down

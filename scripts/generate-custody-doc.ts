@@ -95,7 +95,7 @@ function derivedSection(): string {
   return [
     "## Ownership, closure and live custody",
     "",
-    "Derived from each ladder's ownership edges and closure stage (rulings 219, 224), per line type. `owned`: CFS owns units at that stage. `closes`: units there are done. `live`: units there hold custody an edit must keep. A cell no stored key reaches today is shown as the table derives it; the tests pin the reachable cells (ruling 237).",
+    "Derived from each ladder's ownership edges and closure stage (rulings 219, 224), per line type. `owned`: CFS owns units at that stage. `closes`: units there are done. `live`: units there hold custody an edit must keep. `core/tests/custody-stage-table.test.ts` pins every cell as a hand-written literal (ruling 237).",
     "",
     "### Outbound",
     "",
@@ -104,24 +104,6 @@ function derivedSection(): string {
     "### Inbound",
     "",
     inbound,
-  ].join("\n");
-}
-
-function keyMapSection(): string {
-  const rows: string[][] = [];
-  for (const ladder of ["outbound", "inbound"] as const) {
-    const seen = new Map<string, string>();
-    for (const map of Object.values(CUSTODY_LADDERS[ladder].key_map)) {
-      for (const [key, stage] of Object.entries(map as Readonly<Record<string, string>>)) seen.set(key, stage);
-    }
-    for (const [key, stage] of seen) rows.push([ladder, `\`${key}\``, `\`${stage}\``]);
-  }
-  return [
-    "## Stored keys today → stages",
-    "",
-    "The hand-written old → new map the W2 rewrite reuses. It is the same for every line type of a ladder.",
-    "",
-    table(["ladder", "stored key", "stage"], rows),
   ].join("\n");
 }
 
@@ -211,7 +193,6 @@ export function renderCustodyDoc(): string {
     "",
     derivedSection(),
     "",
-    keyMapSection(),
     "",
     transitionsSection(),
     "",

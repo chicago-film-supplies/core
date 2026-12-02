@@ -1,32 +1,21 @@
 /**
  * Custody unification W1, step C1 (`api-cloudrun/.claude/plans/custody-unification.md`):
- * today's custody answers, FROZEN before any new table lands.
+ * the frozen answers of 2026-11-30, `tests/fixtures/custody-baseline.json`.
  *
- * `tests/fixtures/custody-baseline.json` was captured on 2026-11-30 from
- * `captureCustodyBaseline()` (`tests/helpers/custody-baseline.ts`) at core
- * `94927379`. It holds, per (ladder, line type, stage), ownership, closure,
- * live custody, history, the derived status, the outbound offer menu, and what
- * each rule does to one unit there.
- *
- * The fixture is the oracle. W1's new tables (`CUSTODY_LADDERS`, the transition
- * table, the one status derivation, the one offer function) are pinned against
- * IT through their old→new maps, so a change to the functions it was captured
- * from cannot move the target they are checked against. Never regenerate it to
- * make this pass. When an owner rules a change, state it in a `RULED_CHANGES`
- * table with its reason, as `tests/movement-contract-pins.test.ts` does; anything
- * else that moves is a regression. The W2 cutover retires this file with the
- * functions it reads.
+ * Until W2 C10 this file also re-captured the fixture from the functions it
+ * was taken from and required equality. Those functions were deleted at C10
+ * (the stored keys became the stages), so that half retired with them, as the
+ * plan said it would; the per-cell ownership, closure and live answers it
+ * guarded are now the hand-written literal table in
+ * `tests/custody-stage-table.test.ts` (ruling 237). What stays is the fixture
+ * as frozen DATA for the W1 pins that still read it (offers, statuses, the
+ * reachability measure), and these checks that it can still be read.
  */
-import { assertEquals } from "@std/assert";
-import { captureCustodyBaseline, type CustodyBaseline } from "./helpers/custody-baseline.ts";
+import { assert, assertEquals } from "@std/assert";
+import { CUSTODY_STAGES } from "../src/schemas/mod.ts";
+import { loadCustodyBaseline, RETIRED_KEY_STAGE, shapeStages, stageOfRetired } from "./helpers/custody-baseline.ts";
 
-const fixture = JSON.parse(
-  Deno.readTextFileSync(new URL("./fixtures/custody-baseline.json", import.meta.url)),
-) as CustodyBaseline;
-
-Deno.test("custody baseline: today's functions still produce the frozen answers", () => {
-  assertEquals(JSON.parse(JSON.stringify(captureCustodyBaseline())), fixture);
-});
+const fixture = loadCustodyBaseline();
 
 Deno.test("custody baseline: the enumeration covers both ladders and both line types", () => {
   assertEquals(Object.keys(fixture.outbound).sort(), ["rental", "sale"]);
@@ -38,4 +27,25 @@ Deno.test("custody baseline: the enumeration covers both ladders and both line t
   for (const ladder of [fixture.outbound, fixture.inbound]) {
     for (const cells of Object.values(ladder)) assertEquals(anyStep(cells), true);
   }
+});
+
+Deno.test("custody baseline: every retired key the fixture names maps to a stage, and no two keys of a ladder to one", () => {
+  for (const ladder of ["outbound", "inbound"] as const) {
+    const map = RETIRED_KEY_STAGE[ladder];
+    const stages = Object.values(map);
+    assertEquals(new Set(stages).size, stages.length, `${ladder}: two keys map to one stage`);
+    for (const s of stages) assert((CUSTODY_STAGES as readonly string[]).includes(s), `${ladder}: ${s} is not a stage`);
+    const cellsByType: Record<string, Record<string, { steps: Record<string, { moved: Record<string, number> } | null> }>> = fixture[ladder];
+    for (const cells of Object.values(cellsByType)) {
+      for (const [shape, cell] of Object.entries(cells)) {
+        shapeStages(ladder, shape);
+        for (const step of Object.values(cell.steps)) {
+          if (step !== null) for (const k of Object.keys(step.moved)) stageOfRetired(ladder, k);
+        }
+      }
+    }
+  }
+  // The one entry that is not a rename (inbound `lost` was the settled loss).
+  assertEquals(RETIRED_KEY_STAGE.inbound.lost, "lost_unrecovered");
+  assertEquals(RETIRED_KEY_STAGE.outbound.lost, "lost");
 });

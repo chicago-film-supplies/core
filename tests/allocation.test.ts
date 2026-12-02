@@ -62,16 +62,19 @@ function store(
 const totalAllocated = (stores: BookingStore[]) =>
   stores.reduce((sum, s) => sum + s.locations.reduce((t, l) => t + l.quantity, 0), 0);
 
-const heldBreakdown = (reserved: number): ReservingBooking["breakdown"] => ({
+const heldBreakdown = (committed: number): ReservingBooking["breakdown"] => ({
   cleaning: 0,
   maintenance: 0,
+  transit_to_holder: 0,
+  transit_to_owner: 0,
+  lost_unrecovered: 0,
   damaged: 0,
   lost: 0,
-  out: 0,
-  prepped: 0,
+  held: 0,
+  staged: 0,
   quoted: 0,
-  reserved,
-  returned: 0,
+  committed,
+  ended: 0,
 });
 
 // ── Properties 1, 2, 7: conservation, no over-draw, shortage ─────
@@ -207,7 +210,7 @@ Deno.test("buildReservedByLocation: only bookings that actually hold stock contr
   }];
   // A returned booking can keep a stale `stores` array; `reserved+prepped+out`
   // is the same definition `quantity_booked` uses, so it must contribute 0.
-  const returned: ReservingBooking["breakdown"] = { ...heldBreakdown(0), returned: 3 };
+  const returned: ReservingBooking["breakdown"] = { ...heldBreakdown(0), ended: 3 };
   assertEquals(buildReservedByLocation([{ breakdown: returned, stores }]).size, 0);
   assertEquals(
     buildReservedByLocation([{ breakdown: heldBreakdown(3), stores }]).get(id("SL")),

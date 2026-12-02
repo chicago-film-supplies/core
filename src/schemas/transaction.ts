@@ -14,7 +14,7 @@
  *
  * | Axis       | Question                              | Lands on                                  |
  * |------------|---------------------------------------|-------------------------------------------|
- * | `custody`  | How far through this order is it?     | `booking.breakdown` — `BOOKING_BREAKDOWN_KEYS` |
+ * | `custody`  | How far through this order is it?     | `booking.breakdown` — `CUSTODY_STAGES` |
  * | `lines[]`  | Where is it in the warehouse?         | `locations.products[]`; `quantity_held`   |
  * | `cost`     | What is it carried at on the books?   | `inventory-ledgers.total_cost_basis`      |
  * | `service`  | Is it out of service, and why?        | `out_of_service_breakdown`; per-shelf OOS |
@@ -70,12 +70,7 @@ import {
   UidNameRef,
   type UidNameRefType,
 } from "./common.ts";
-import { BOOKING_BREAKDOWN_KEYS, BookingBreakdownKeyEnum, type BookingBreakdownKeyType } from "./booking.ts";
-import {
-  INBOUND_BREAKDOWN_KEYS,
-  InboundBreakdownKeyEnum,
-  type InboundBreakdownKeyType,
-} from "./_inbound-breakdown.ts";
+import { type CustodyStage, CustodyStageEnum } from "./_breakdown.ts";
 
 // ── Movement types ──────────────────────────────────────────────────
 
@@ -624,18 +619,21 @@ export type PlaceKindType = typeof PLACE_KINDS[number];
  * disjoint by construction.
  */
 export const CUSTODY_PLACE_KINDS: Readonly<
-  Record<BookingBreakdownKeyType, readonly PlaceKindType[]>
+  Record<CustodyStage, readonly PlaceKindType[]>
 > = {
   quoted: ["locations"],
-  reserved: ["locations"],
-  prepped: ["locations"],
-  out: ["bookings", "outside"],
-  returned: ["locations"],
+  committed: ["locations"],
+  transit_to_holder: ["bookings", "outside"],
+  staged: ["locations"],
+  held: ["bookings", "outside"],
+  transit_to_owner: ["bookings", "outside"],
+  ended: ["locations"],
   lost: ["out-of-service"],
   damaged: ["locations"],
   // States on a shelf, like `damaged`: a dirty or worn unit is in the building.
   cleaning: ["locations"],
   maintenance: ["locations"],
+  lost_unrecovered: ["out-of-service", "outside"],
 };
 
 /**
@@ -654,18 +652,21 @@ export const CUSTODY_PLACE_KINDS: Readonly<
  * unit is gone (`outside`).
  */
 export const INBOUND_CUSTODY_PLACE_KINDS: Readonly<
-  Record<InboundBreakdownKeyType, readonly PlaceKindType[]>
+  Record<CustodyStage, readonly PlaceKindType[]>
 > = {
   quoted: ["outside"],
-  ordered: ["outside"],
-  transit_inbound: ["outside"],
-  received: ["locations"],
-  // A stocked unit may go out on an outbound booking or be flagged on a record.
-  stocked: ["locations", "bookings", "out-of-service"],
-  transit_outbound: ["outside"],
-  sent_back: ["outside"],
-  lost: ["outside"],
+  committed: ["outside"],
+  transit_to_holder: ["outside"],
+  staged: ["locations"],
+  // A held unit may go out on an outbound booking or be flagged on a record.
+  held: ["locations", "bookings", "out-of-service"],
+  transit_to_owner: ["outside"],
+  ended: ["outside"],
+  lost: ["out-of-service"],
   damaged: ["locations", "outside"],
+  cleaning: ["locations"],
+  maintenance: ["locations"],
+  lost_unrecovered: ["outside"],
 };
 
 // ── The per-kind contract ───────────────────────────────────────────
@@ -1605,39 +1606,21 @@ export const MovementUnit: z.ZodType<MovementUnitType> = z.strictObject({
  * the booking's own quantity moves units into or out of the breakdown without a
  * matching opposite key.
  *
- * The keys span BOTH ladders (7a, C2): an outbound booking's
- * (`BOOKING_BREAKDOWN_KEYS`) or an inbound booking's (`INBOUND_BREAKDOWN_KEYS`).
- * Five spellings are shared and mean a different place on each ladder, so the
- * schema alone cannot tell which a key is; `checkMovementContract` reads the
- * type's {@link MovementContract.booking_ladder} and refuses a key of the other
- * ladder.
+ * The keys are STAGES (`CUSTODY_STAGES`), the same on both ladders (ruling
+ * 220). A stage names a different place on each ladder, so
+ * `checkMovementContract` reads the type's
+ * {@link MovementContract.booking_ladder} for the place table.
  */
 export interface MovementCustodyType {
-  from: CustodyKeyType | null;
-  to: CustodyKeyType | null;
+  from: CustodyStage | null;
+  to: CustodyStage | null;
 }
 
-/**
- * A key of either booking ladder's breakdown — what a movement's custody pair
- * names. Which ladder is the movement type's `booking_ladder`.
- */
-export type CustodyKeyType = BookingBreakdownKeyType | InboundBreakdownKeyType;
-/** Zod schema for {@link CustodyKeyType}. */
-export const CustodyKeyEnum: z.ZodType<CustodyKeyType> = z.union([
-  BookingBreakdownKeyEnum,
-  InboundBreakdownKeyEnum,
-]);
-
-/** The custody keys of one ladder: what {@link checkMovementContract} admits on a type of it. */
-const LADDER_KEYS: Readonly<Record<BookingLadderType, readonly string[]>> = {
-  outbound: BOOKING_BREAKDOWN_KEYS,
-  inbound: INBOUND_BREAKDOWN_KEYS,
-};
 
 /** Zod schema for a custody transition. */
 export const MovementCustody: z.ZodType<MovementCustodyType> = z.strictObject({
-  from: CustodyKeyEnum.nullable(),
-  to: CustodyKeyEnum.nullable(),
+  from: CustodyStageEnum.nullable(),
+  to: CustodyStageEnum.nullable(),
 }).refine(
   (c) => c.from !== null || c.to !== null,
   { message: "A custody transition must name at least one side" },
@@ -1946,20 +1929,13 @@ function placeKind(source: DocSourceType | null): PlaceKindType {
 /**
  * The place kinds a custody key implies, from its LADDER's table —
  * {@link CUSTODY_PLACE_KINDS} for outbound, {@link INBOUND_CUSTODY_PLACE_KINDS}
- * for inbound. `null` for a key the ladder does not have.
+ * for inbound. Total: every stage exists on both ladders (ruling 220).
  */
 export function placeKindsForCustodyKey(
   ladder: BookingLadderType,
-  key: CustodyKeyType,
-): readonly PlaceKindType[] | null {
-  if (ladder === "inbound") {
-    return (INBOUND_BREAKDOWN_KEYS as readonly string[]).includes(key)
-      ? INBOUND_CUSTODY_PLACE_KINDS[key as InboundBreakdownKeyType]
-      : null;
-  }
-  return (BOOKING_BREAKDOWN_KEYS as readonly string[]).includes(key)
-    ? CUSTODY_PLACE_KINDS[key as BookingBreakdownKeyType]
-    : null;
+  key: CustodyStage,
+): readonly PlaceKindType[] {
+  return ladder === "inbound" ? INBOUND_CUSTODY_PLACE_KINDS[key] : CUSTODY_PLACE_KINDS[key];
 }
 
 /** True when `source` names a real place (not the absence of one). */
@@ -2027,22 +2003,10 @@ function checkMovementContract(m: Movement, ctx: z.RefinementCtx): void {
       message: `"${m.type}" must not carry a custody transition`,
     });
   }
-  // Every custody key belongs to the type's ladder (7a, C2). A shared spelling
-  // (`lost`, `damaged`, `quoted`, the transit keys) is in both lists, which is
-  // why rule 3 below must ALSO read the ladder's own place table.
+  // Every stage exists on both ladders (ruling 220, W2 C10), so no key is
+  // "of the other ladder"; what a stage means is per ladder, which is why rule
+  // 3 below reads the type's ladder's own place table.
   const ladder: BookingLadderType = contract.booking_ladder ?? "outbound";
-  if (m.custody !== null) {
-    for (const side of ["from", "to"] as const) {
-      const key = m.custody[side];
-      if (key !== null && !LADDER_KEYS[ladder].includes(key)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["custody", side],
-          message: `"${m.type}" moves an ${ladder} booking; "${key}" is not a key of that ladder`,
-        });
-      }
-    }
-  }
 
   // ── cost axis ──
   if (contract.cost === "required" && m.cost === null) {
@@ -2135,7 +2099,6 @@ function checkMovementContract(m: Movement, ctx: z.RefinementCtx): void {
       const key = m.custody[side];
       if (key === null) continue;
       const implied = placeKindsForCustodyKey(ladder, key);
-      if (implied === null) continue; // the ladder check above already refused it
       m.lines.forEach((line, i) => {
         const kind = placeKind(line.location[side]);
         if (!implied.includes(kind)) {

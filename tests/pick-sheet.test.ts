@@ -29,12 +29,12 @@ import { isBookingClosed } from "../src/utils/bookings.ts";
 /** A leg's custody, spelled as the seven buckets so a zero is stated. */
 function custody(
   type: "rental" | "sale",
-  over: Partial<Record<"damaged" | "lost" | "out" | "prepped" | "quoted" | "reserved" | "returned", number>>,
+  over: Partial<Record<"damaged" | "lost" | "held" | "staged" | "quoted" | "committed" | "ended", number>>,
 ): PickSheetLegCustody {
   return {
     type,
     breakdown: {
-      damaged: 0, lost: 0, out: 0, prepped: 0, quoted: 0, reserved: 0, returned: 0, cleaning: 0, maintenance: 0,
+      damaged: 0, lost: 0, held: 0, staged: 0, quoted: 0, committed: 0, ended: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0,
       ...over,
     },
   };
@@ -137,18 +137,18 @@ Deno.test("leg: nothing open reads as a DELIVERY, not an empty answer", () => {
 });
 
 Deno.test("leg: a rental holding `out` with nothing earlier is a COLLECTION", () => {
-  assertEquals(pickSheetLegDirection([custody("rental", { out: 3 })]), "collection");
+  assertEquals(pickSheetLegDirection([custody("rental", { held: 3 })]), "collection");
 });
 
 Deno.test("leg: anything `reserved` or `prepped` pulls it back to DELIVERY", () => {
   // "In flight" is the whole leg's state, not any one line's: a part-shipped leg
   // still has outbound work, so the earlier stage wins.
   assertEquals(
-    pickSheetLegDirection([custody("rental", { out: 3 }), custody("rental", { reserved: 1 })]),
+    pickSheetLegDirection([custody("rental", { held: 3 }), custody("rental", { committed: 1 })]),
     "delivery",
   );
   assertEquals(
-    pickSheetLegDirection([custody("rental", { out: 3 }), custody("rental", { prepped: 1 })]),
+    pickSheetLegDirection([custody("rental", { held: 3 }), custody("rental", { staged: 1 })]),
     "delivery",
   );
 });
@@ -156,17 +156,17 @@ Deno.test("leg: anything `reserved` or `prepped` pulls it back to DELIVERY", () 
 Deno.test("leg: a NON-rental `out` is terminal — checkout IS delivery for a sale", () => {
   // 🔴 The subtle one. A sold unit never comes back, so a sale sitting `out`
   // must not pull the leg onto a collection that will never happen. This is the
-  // case a naive `breakdown.out > 0` gets wrong.
-  assertEquals(pickSheetLegDirection([custody("sale", { out: 5 })]), "delivery");
+  // case a naive `breakdown.held > 0` gets wrong.
+  assertEquals(pickSheetLegDirection([custody("sale", { held: 5 })]), "delivery");
   // …and it must not mask a real collection alongside it.
   assertEquals(
-    pickSheetLegDirection([custody("sale", { out: 5 }), custody("rental", { out: 2 })]),
+    pickSheetLegDirection([custody("sale", { held: 5 }), custody("rental", { held: 2 })]),
     "collection",
   );
 });
 
 Deno.test("leg: `quoted` and the terminal buckets do not make a leg in-flight", () => {
-  for (const bucket of ["quoted", "returned", "damaged", "lost"] as const) {
+  for (const bucket of ["quoted", "ended", "damaged", "lost"] as const) {
     assertEquals(
       pickSheetLegDirection([custody("rental", { [bucket]: 4 })]),
       "delivery",
@@ -176,8 +176,8 @@ Deno.test("leg: `quoted` and the terminal buckets do not make a leg in-flight", 
 });
 
 Deno.test("leg: a null filter admits both directions", () => {
-  const outbound = [custody("rental", { reserved: 2 })];
-  const inbound = [custody("rental", { out: 2 })];
+  const outbound = [custody("rental", { committed: 2 })];
+  const inbound = [custody("rental", { held: 2 })];
   assert(pickSheetLegAdmits(outbound, null));
   assert(pickSheetLegAdmits(inbound, null));
   assert(pickSheetLegAdmits(outbound, "delivery"));
@@ -192,17 +192,17 @@ Deno.test("leg: the vocabulary is closed, two-valued, and every member is decida
   // absence of a filter. This is the deliberate asymmetry with PICK_SHEET_GATES.
   assertEquals([...PICK_SHEET_LEGS], ["delivery", "collection"]);
   const produced = new Set<PickSheetLegType>([
-    pickSheetLegDirection([custody("rental", { reserved: 1 })]),
-    pickSheetLegDirection([custody("rental", { out: 1 })]),
+    pickSheetLegDirection([custody("rental", { committed: 1 })]),
+    pickSheetLegDirection([custody("rental", { held: 1 })]),
   ]);
   assertEquals(produced.size, PICK_SHEET_LEGS.length, "every member must be reachable");
 });
 
 /** A rollup breakdown, spelled as the nine buckets so a zero is stated. */
 function breakdown(
-  over: Partial<Record<"damaged" | "lost" | "out" | "prepped" | "quoted" | "reserved" | "returned", number>>,
+  over: Partial<Record<"damaged" | "lost" | "held" | "staged" | "quoted" | "committed" | "ended", number>>,
 ): BookingBreakdown {
-  return { damaged: 0, lost: 0, out: 0, prepped: 0, quoted: 0, reserved: 0, returned: 0, cleaning: 0, maintenance: 0, ...over };
+  return { damaged: 0, lost: 0, held: 0, staged: 0, quoted: 0, committed: 0, ended: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0, ...over };
 }
 
 Deno.test("breakdown leg: agrees with the per-booking predicate over representative custody shapes", () => {
@@ -213,18 +213,18 @@ Deno.test("breakdown leg: agrees with the per-booking predicate over representat
   // own independent test coverage above.
   const cases: Array<[string, PickSheetLegCustody[], BookingBreakdown]> = [
     ["nothing open", [], breakdown({})],
-    ["a rental holding out", [custody("rental", { out: 3 })], breakdown({ out: 3 })],
+    ["a rental holding out", [custody("rental", { held: 3 })], breakdown({ held: 3 })],
     [
       "reserved pulls it back to delivery",
-      [custody("rental", { out: 3 }), custody("rental", { reserved: 1 })],
-      breakdown({ out: 3, reserved: 1 }),
+      [custody("rental", { held: 3 }), custody("rental", { committed: 1 })],
+      breakdown({ held: 3, committed: 1 }),
     ],
     [
       "prepped pulls it back to delivery",
-      [custody("rental", { out: 3 }), custody("rental", { prepped: 1 })],
-      breakdown({ out: 3, prepped: 1 }),
+      [custody("rental", { held: 3 }), custody("rental", { staged: 1 })],
+      breakdown({ held: 3, staged: 1 }),
     ],
-    ["only terminal buckets", [custody("rental", { returned: 4 })], breakdown({ returned: 4 })],
+    ["only terminal buckets", [custody("rental", { ended: 4 })], breakdown({ ended: 4 })],
     ["only quoted", [custody("rental", { quoted: 4 })], breakdown({ quoted: 4 })],
   ];
   for (const [label, bookings, bd] of cases) {
@@ -236,8 +236,8 @@ Deno.test("breakdown leg: DISAGREES on a sale-only `out`, and the disagreement i
   // The rollup has no `type` axis, so it reads ANY `out > 0` as in-flight —
   // including a sale's, which the per-booking predicate correctly excludes
   // (checkout IS delivery for a sale). This is the one documented asymmetry.
-  const bookings = [custody("sale", { out: 5 })];
-  const bd = breakdown({ out: 5 });
+  const bookings = [custody("sale", { held: 5 })];
+  const bd = breakdown({ held: 5 });
   assertEquals(pickSheetLegDirection(bookings), "delivery");
   assertEquals(legDirectionFromBreakdown(bd), "collection");
   // The defence: a non-rental `out` is terminal (`isBookingClosed`,
@@ -246,16 +246,16 @@ Deno.test("breakdown leg: DISAGREES on a sale-only `out`, and the disagreement i
   // and `deriveNextEventDate` returns null for a completed order before this
   // function ever runs. The invariant lives there, not here; this test only
   // pins that the disagreement this depends on is real.
-  const quantity = bd.quoted + bd.reserved + bd.prepped + bd.out + bd.returned + bd.lost + bd.damaged;
-  assertEquals(bd.returned + bd.lost + bd.damaged === quantity, false, "not terminal by the RENTAL rule");
-  assertEquals(bd.out === quantity, true, "terminal by the SALE rule — the order is already complete");
+  const quantity = bd.quoted + bd.committed + bd.staged + bd.held + bd.ended + bd.lost + bd.damaged;
+  assertEquals(bd.ended + bd.lost + bd.damaged === quantity, false, "not terminal by the RENTAL rule");
+  assertEquals(bd.held === quantity, true, "terminal by the SALE rule — the order is already complete");
 });
 
 Deno.test("breakdown leg: agrees with the per-booking rule on EVERY order that is not complete — a sale beside a rental (G14)", () => {
   // Every 9-key breakdown summing to 2, for a sale booking and a rental booking on
   // one leg. Where both bookings are closed the order is complete and
   // `deriveNextEventDate` never asks; everywhere else the two rules must agree.
-  const KEYS = ["quoted", "reserved", "prepped", "out", "returned", "lost", "damaged", "cleaning", "maintenance"] as const;
+  const KEYS = ["quoted", "committed", "staged", "held", "ended", "lost", "damaged", "cleaning", "maintenance"] as const;
   const states: BookingBreakdown[] = [];
   const walk = (i: number, left: number, acc: Partial<BookingBreakdown>) => {
     if (i === KEYS.length) {
@@ -277,7 +277,7 @@ Deno.test("breakdown leg: agrees with the per-booking rule on EVERY order that i
   }
   assert(compared > 1500, `only ${compared} open pairs compared`);
   // The G14 case itself: a sale fully out beside a still-quoted rental.
-  assertEquals(legDirectionFromBreakdown(breakdown({ out: 2, quoted: 1 })), "delivery");
+  assertEquals(legDirectionFromBreakdown(breakdown({ held: 2, quoted: 1 })), "delivery");
 });
 
 Deno.test("schema: `leg` is a required key, so `null` is a STATED both-directions", () => {

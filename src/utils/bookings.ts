@@ -18,7 +18,7 @@ import type {
   AddressType,
   Booking,
   BookingBreakdown,
-  BookingBreakdownKeyType,
+  CustodyStage,
   BookingDestinationRef,
   BookingUnitBucketType,
   BookingUnitSetsType,
@@ -27,13 +27,15 @@ import type {
   OrderStatusType,
 } from "../schemas/mod.ts";
 import {
-  BOOKING_BREAKDOWN_KEYS,
+  CUSTODY_STAGES,
   BOOKING_BREAKDOWN_TERMINAL_KEYS,
   CUSTODY_HISTORY_KEYS,
   emptyBookingUnitSets,
   isCollectionLineType,
   ORDER_STATUS_TRAITS,
   ownsKey,
+  stageCloses,
+  stageLive,
 } from "../schemas/mod.ts";
 
 /**
@@ -45,11 +47,11 @@ import {
  * every existing importer.
  */
 export {
-  BOOKING_BREAKDOWN_KEYS,
-  BOOKING_BREAKDOWN_LABELS,
+  CUSTODY_STAGES,
+  OUTBOUND_STAGE_LABELS,
   BOOKING_BREAKDOWN_TERMINAL_KEYS,
-  BookingBreakdownKeyEnum,
-  type BookingBreakdownKeyType,
+  CustodyStageEnum,
+  type CustodyStage,
 } from "../schemas/mod.ts";
 
 /**
@@ -112,23 +114,23 @@ export type FullBookingBreakdown = Required<BookingBreakdown>;
  * fixture). An absent key reads 0. A stored breakdown states every key
  * (`schemas/_breakdown.ts`), so on one this is a plain lookup.
  */
-export function breakdownQuantity(b: Partial<BookingBreakdown>, key: BookingBreakdownKeyType): number {
+export function breakdownQuantity(b: Partial<BookingBreakdown>, key: CustodyStage): number {
   return b[key] ?? 0;
 }
 
 /**
  * Σ of the named buckets — **the ONE place a breakdown is summed.**
  *
- * 🔴 A sum spelled key by key (`b.returned + b.lost + b.damaged`) compiled
+ * 🔴 A sum spelled key by key (`b.ended + b.lost + b.damaged`) compiled
  * straight through the arrival of `cleaning` and `maintenance` and stopped
  * counting them, in about a dozen places across three repos. Name the KEYS,
- * from `BOOKING_BREAKDOWN_KEYS` / `BOOKING_BREAKDOWN_TERMINAL_KEYS` where one
+ * from `CUSTODY_STAGES` / `BOOKING_BREAKDOWN_TERMINAL_KEYS` where one
  * fits, and let this add them. `tests/breakdown-sums.test.ts` refuses a
  * named-key sum anywhere else in `src/`.
  */
 export function sumBreakdownKeys(
   b: Partial<BookingBreakdown>,
-  keys: readonly BookingBreakdownKeyType[],
+  keys: readonly CustodyStage[],
 ): number {
   let total = 0;
   for (const key of keys) total += breakdownQuantity(b, key);
@@ -143,7 +145,7 @@ export function terminalQuantity(b: Partial<BookingBreakdown>): number {
 /** `b` with every key stated, an absent one as 0 — for a partial map. */
 export function fullBookingBreakdown(b: Partial<BookingBreakdown>): FullBookingBreakdown {
   const full = {} as FullBookingBreakdown;
-  for (const key of BOOKING_BREAKDOWN_KEYS) full[key] = breakdownQuantity(b, key);
+  for (const key of CUSTODY_STAGES) full[key] = breakdownQuantity(b, key);
   return full;
 }
 
@@ -167,13 +169,13 @@ export function emptyBookingsBreakdown(): FullBookingBreakdown {
  * before submitting it through `PUT /bookings/{uid}`.
  */
 export function sumBookingBreakdown(b: Partial<BookingBreakdown>): number {
-  return sumBreakdownKeys(b, BOOKING_BREAKDOWN_KEYS);
+  return sumBreakdownKeys(b, CUSTODY_STAGES);
 }
 
 /**
  * Merge a `Partial<breakdown>` over a current breakdown. Missing keys are
  * inherited from `current`. Useful for the optimistic UI path: a picker
- * types "returned: 1, out: 2" and the manager renders the merged result
+ * types "ended: 1, held: 2" and the manager renders the merged result
  * before the API confirms.
  */
 export function mergeBookingBreakdown(
@@ -182,7 +184,7 @@ export function mergeBookingBreakdown(
 ): Booking["breakdown"] {
   if (!patch) return { ...current };
   const merged = { ...current };
-  for (const key of BOOKING_BREAKDOWN_KEYS) {
+  for (const key of CUSTODY_STAGES) {
     const value = patch[key];
     if (value !== undefined) merged[key] = value;
   }
@@ -203,7 +205,7 @@ export function sumBookingsBreakdown(
 ): FullBookingBreakdown {
   const total = emptyBookingsBreakdown();
   for (const b of bookings) {
-    for (const key of BOOKING_BREAKDOWN_KEYS) total[key] += breakdownQuantity(b.breakdown, key);
+    for (const key of CUSTODY_STAGES) total[key] += breakdownQuantity(b.breakdown, key);
   }
   return total;
 }
@@ -238,7 +240,7 @@ export function applyBookingBreakdownDelta(
   prev: Booking["breakdown"],
   next: Booking["breakdown"],
 ): void {
-  for (const key of BOOKING_BREAKDOWN_KEYS) {
+  for (const key of CUSTODY_STAGES) {
     orderBreakdown[key] += next[key] - prev[key];
   }
 }
@@ -246,15 +248,15 @@ export function applyBookingBreakdownDelta(
 /**
  * Carry the in-flight and terminal progress forward, and put the remainder in
  * one open bucket. The carry set is `prepped + out` plus every terminal key
- * — the previous `quoted` and `reserved` values are intentionally dropped, which
+ * — the previous `quoted` and `committed` values are intentionally dropped, which
  * is what fixes the "two open buckets after a status flip" data corruption that
  * surfaced in opportunity webhook ingestion.
  *
  * 🔴 **The open bucket is FLOORED AT ZERO, so the movement journal wins on
  * committed buckets and the order wins only on open ones.** It was not, and an
  * order edit that shrank a booking below what the warehouse already held
- * balanced the books by writing a NEGATIVE `reserved` — carry 5, quantity 3
- * gave `{prepped: 5, reserved: -2}`, whose sum is 3, so every
+ * balanced the books by writing a NEGATIVE `committed` — carry 5, quantity 3
+ * gave `{staged: 5, committed: -2}`, whose sum is 3, so every
  * `sum(breakdown) === quantity` check passed on it. Nothing in the schema
  * refuses a negative bucket (`z.int()`, not `z.int().min(0)`), and
  * `unavailableFromBooking` folds the breakdown to a single number, so those two
@@ -267,7 +269,7 @@ export function applyBookingBreakdownDelta(
  * asked for in `quantity_ordered`. See `Booking.quantity`'s docblock.
  */
 function openBucket(
-  key: "quoted" | "reserved",
+  key: "quoted" | "committed",
   quantity: number,
   prev: Booking["breakdown"],
 ): Booking["breakdown"] {
@@ -276,7 +278,7 @@ function openBucket(
   return { ...carried, [key]: open };
 }
 
-function pickKeys(b: Partial<BookingBreakdown>, keys: readonly BookingBreakdownKeyType[]): Partial<BookingBreakdown> {
+function pickKeys(b: Partial<BookingBreakdown>, keys: readonly CustodyStage[]): Partial<BookingBreakdown> {
   const out: Partial<BookingBreakdown> = {};
   for (const key of keys) out[key] = breakdownQuantity(b, key);
   return out;
@@ -302,16 +304,16 @@ function keepCustodyOnly(prev: Booking["breakdown"]): Booking["breakdown"] {
  * | order status | breakdown |
  * |---|---|
  * | `quoted` | `quoted` = quantity − carried |
- * | `reserved` / `active` / `complete` | `reserved` = quantity − carried |
+ * | `committed` / `active` / `complete` | `committed` = quantity − carried |
  * | `draft` / `canceled` | custody kept, no plan (decision 10) |
  * | `complete`, a `service`/`surcharge` line | all zeros |
  *
  * 🔴 **`complete` no longer SETTLES a booking.** It used to rewrite a rental to
  * `returned = quantity − out-of-service` and a sale to `out = quantity`, which on
- * any re-save of a complete order dropped `prepped`/`out`, could drive
- * `returned` negative, and erased a sale's returns and losses — custody changing
+ * any re-save of a complete order dropped `staged`/`held`, could drive
+ * `ended` negative, and erased a sale's returns and losses — custody changing
  * with no movement (gap G3). Now a complete order's stored custody stands, and
- * a raise books as `reserved` work, which reopens the order (decision 2). A
+ * a raise books as `committed` work, which reopens the order (decision 2). A
  * settled breakdown for a fixture is a test helper, not a projection.
  *
  * ⚠️ `draft`/`canceled` used to zero the WHOLE breakdown (gap G7), the last arm
@@ -319,7 +321,7 @@ function keepCustodyOnly(prev: Booking["breakdown"]): Booking["breakdown"] {
  *
  * ⚠️ `status` is an `OrderStatusType`, **not** a `BookingStatusType`. The two
  * vocabularies overlap but are not the same set: an order can be `canceled`
- * (a booking cannot) and a booking can be `part-prepped`/`prepped` (an order
+ * (a booking cannot) and a booking can be `part-prepped`/`staged` (an order
  * cannot). The projection is driven by the parent order.
  *
  * The open bucket is floored at zero — see `openBucket` — so the result sums to
@@ -349,31 +351,20 @@ function isStockLineType(type: string): boolean {
 }
 
 /**
- * The keys whose units are still WORK: the plan (`quoted`, `reserved`), the prep
- * shelf, and `out` while CFS still owns it. A booking is closed when none of the
- * keys it owns here holds a unit.
- */
-const OPEN_KEYS: readonly BookingBreakdownKeyType[] = ["quoted", "reserved", "prepped", "out"];
-
-/** The {@link OPEN_KEYS} a booking of `type` owns ({@link ownsKey}). */
-function openKeysFor(type: string): readonly BookingBreakdownKeyType[] {
-  return OPEN_KEYS.filter((k) => ownsKey(type, k));
-}
-
-/**
- * Per-booking closure rule: no unit left in a key that is still work.
+ * Per-booking closure rule: no unit left at a stage that is still work, read
+ * off the ladder table ({@link stageCloses}) since W2 C10.
  *
- * `quoted + reserved + prepped` must be zero, and so must `out` where CFS still
- * owns it ({@link ownsKey}): a rental's `out` is in flight and must come back
- * (or be marked) first; a sale's `out` is delivered, so a sale can sit fully
- * out and be closed.
+ * The plan and the prep shelf never close, and neither does `held` where CFS
+ * still owns it: a rental's `held` is in flight and must come back (or be
+ * marked) first; a sale's `held` is delivered, so a sale can sit fully out and
+ * be closed. The transit stages close exactly as their neighbours do.
  *
  * Sale items still expose Return/Lost/Damaged actions in the picker (a sold
  * item *can* be returned for credit and lost/damaged-in-transit is real) —
  * they're available, just not required for closure.
  */
 export function isBookingClosed(b: Pick<Booking, "type" | "breakdown">): boolean {
-  return sumBreakdownKeys(b.breakdown, openKeysFor(b.type)) === 0;
+  return CUSTODY_STAGES.every((k) => (b.breakdown[k] ?? 0) === 0 || stageCloses("outbound", b.type, k));
 }
 
 /**
@@ -395,28 +386,28 @@ export function isOrderBookingsClosed(
 }
 
 /**
- * Units a booking physically holds that have not come back: `prepped`, plus
- * `out` where CFS still owns it ({@link ownsKey}). A sale's `out` is delivered
- * and never comes back, the same split {@link isBookingClosed} makes.
+ * Units a booking physically holds that have not come back: every stage the
+ * ladder table calls live ({@link stageLive}) — past the plan and before the
+ * line type's `ends_at`. On a rental that is `transit_to_holder` through
+ * `transit_to_owner`; a sale ends at `held` (delivered, never comes back), the
+ * same split {@link isBookingClosed} makes. Read off the table since W2 C10, as
+ * `inboundLiveCustody` already was, so the two ladders cannot disagree.
  *
- * ⚠️ **Not `custodyMovedQuantity`.** That counts `returned`/`lost`/`damaged`
+ * ⚠️ **Not `custodyMovedQuantity`.** That counts `ended`/`lost`/`damaged`
  * too — it answers "did custody ever move?", which decides whether a booking
  * may be DELETED (never, once it has any history — api-cloudrun#1147, Q4).
  * This answers "what is still out there?", which decides how much of a removed
  * or shrunk fulfillment row an order edit must KEEP (decision 3).
  */
 export function liveCustody(b: Pick<Booking, "type" | "breakdown">): number {
-  return sumBreakdownKeys(b.breakdown, LIVE_CUSTODY_KEYS.filter((k) => ownsKey(b.type, k)));
+  return sumBreakdownKeys(b.breakdown, CUSTODY_STAGES.filter((k) => stageLive("outbound", b.type, k)));
 }
 
-/** The keys holding physical custody that has not come back: {@link liveCustody} reads the owned ones. */
-const LIVE_CUSTODY_KEYS: readonly BookingBreakdownKeyType[] = ["prepped", "out"];
-
 /**
- * Whether custody ever moved on a booking: any of `prepped`, `out` or a terminal
+ * Whether custody ever moved on a booking: any of `staged`, `held` or a terminal
  * key. Such a booking is part of what happened, and an order
  * edit must not delete it (api-cloudrun#1147, Q4); only a plan-only booking
- * (`quoted`/`reserved`) goes with its line.
+ * (`quoted`/`committed`) goes with its line.
  *
  * ⚠️ Deliberately wider than {@link liveCustody}: a booking is KEPT on history,
  * a fulfillment row on live custody, so a removed line whose units all came
@@ -440,8 +431,8 @@ export function isKeptBooking(b: Pick<Booking, "quantity_ordered">): boolean {
 /** The order statuses an operator AUTHORS and the bookings never override. */
 const AUTHORED_PHASE_STATUSES: ReadonlySet<OrderStatusType> = new Set(["draft", "quoted", "canceled"]);
 
-/** Keys holding custody PAST the prep shelf: `out` and every terminal key. */
-const PAST_PREP_KEYS: readonly BookingBreakdownKeyType[] = CUSTODY_HISTORY_KEYS.filter((k) => k !== "prepped");
+/** Keys holding custody PAST the prep shelf: `held` and every terminal key. */
+const PAST_PREP_KEYS: readonly CustodyStage[] = CUSTODY_HISTORY_KEYS.filter((k) => k !== "staged");
 
 /**
  * An order's status as `authored ⊕ derived` (stock campaign decision 2): the
@@ -451,20 +442,20 @@ const PAST_PREP_KEYS: readonly BookingBreakdownKeyType[] = CUSTODY_HISTORY_KEYS.
  * | stored | status |
  * |---|---|
  * | `draft`, `quoted`, `canceled` | the stored status, always |
- * | `reserved`, `active`, `complete`, and no booking the order asks for | the stored status: there is no work to read a phase off |
- * | `reserved`, `active`, `complete` | `complete` when every booking is closed (`isBookingClosed`, a kept one included), else `active` when any custody is past the prep shelf, else `reserved` |
+ * | `committed`, `active`, `complete`, and no booking the order asks for | the stored status: there is no work to read a phase off |
+ * | `committed`, `active`, `complete` | `complete` when every booking is closed (`isBookingClosed`, a kept one included), else `active` when any custody is past the prep shelf, else `committed` |
  *
  * So a complete order REOPENS when an edit raises a line (the raise lands
- * `reserved` and the order reads `active`), and re-completes when the raise is
- * lowered; a `reserved` order whose units went out reads `active` whichever
- * writer moved them (census 6 found 11 stuck `reserved` in prod). It absorbs
+ * `committed` and the order reads `active`), and re-completes when the raise is
+ * lowered; a `committed` order whose units went out reads `active` whichever
+ * writer moved them (census 6 found 11 stuck `committed` in prod). It absorbs
  * the api's `bookingsCompleteOrder`: a canceled order whose kept bookings close
  * stays canceled, and kept bookings alone never complete an order — yet an OPEN
  * kept booking still holds one open.
  *
  * ⚠️ **The "no booking the order asks for" row is load-bearing.** An order of
  * only service lines books nothing; without the row every such complete order
- * would read `reserved` on its next save.
+ * would read `committed` on its next save.
  */
 export function deriveOrderStatus(
   stored: OrderStatusType,
@@ -474,22 +465,22 @@ export function deriveOrderStatus(
   if (!bookings.some((b) => !isKeptBooking(b))) return stored;
   if (isOrderBookingsClosed(bookings)) return "complete";
   if (bookings.some((b) => sumBreakdownKeys(b.breakdown, PAST_PREP_KEYS) > 0)) return "active";
-  return "reserved";
+  return "committed";
 }
 
 /** One booking that blocks a cancel, and what it still holds. */
 export interface CancelBlocker {
   uid: string;
   /** Units on the prep shelf: undo with `unprep`. */
-  prepped: number;
+  staged: number;
   /** Units still out that CFS owns: return with `check_in`, or undo with `check_out_undo` then `unprep`. */
-  out: number;
+  held: number;
 }
 
 /**
  * Why an order may not be canceled yet, or `null` when it may (stock campaign
  * decision 13). Refused while any booking holds LIVE custody (`liveCustody`:
- * `prepped`, plus `out` where CFS still owns it), naming each one — the chain of
+ * `staged`, plus `held` where CFS still owns it), naming each one — the chain of
  * events is respected by returning or undoing those units first, each an
  * ordinary custody action with its movement, and only then canceling.
  * Returned and out-of-service history stays on kept bookings, as it always has.
@@ -506,7 +497,7 @@ export function cancelRefusal(
     const live = liveCustody(b);
     if (live === 0) continue;
     units += live;
-    blockers.push({ uid: b.uid, prepped: b.breakdown.prepped, out: ownsKey(b.type, "out") ? b.breakdown.out : 0 });
+    blockers.push({ uid: b.uid, staged: b.breakdown.staged, held: ownsKey(b.type, "held") ? b.breakdown.held : 0 });
   }
   if (blockers.length === 0) return null;
   return {
@@ -587,7 +578,7 @@ export function grainKeep(live: number, rows: readonly GrainRow[]): GrainKeep {
  * would for one bucket.
  *
  * 🔴 **Rounding each bucket on its own is NOT enough, and that is why this
- * exists.** It conserves each bucket and breaks the recipients: `{ returned: 1,
+ * exists.** It conserves each bucket and breaks the recipients: `{ ended: 1,
  * lost: 1 }` over `[1, 1]` ties every remainder at ½, and an independent
  * per-bucket pass gives both units to the first recipient — a booking of 1
  * holding 2. Here the remainder pass also respects each recipient's leftover
@@ -595,12 +586,12 @@ export function grainKeep(live: number, rows: readonly GrainRow[]): GrainKeep {
  * one earlier choice aside. A solution always exists: the exact fractional
  * split is one, so an integral one within floor/ceiling of it does too.
  *
- * Deterministic: ties break by bucket order (`BOOKING_BREAKDOWN_KEYS`), then by
+ * Deterministic: ties break by bucket order (`CUSTODY_STAGES`), then by
  * recipient index.
  *
  * ```ts
- * apportionBreakdown({ ...emptyBookingsBreakdown(), returned: 96, lost: 4 }, [64, 36]);
- * // [{ returned: 61, lost: 3, … }, { returned: 35, lost: 1, … }]
+ * apportionBreakdown({ ...emptyBookingsBreakdown(), ended: 96, lost: 4 }, [64, 36]);
+ * // [{ ended: 61, lost: 3, … }, { ended: 35, lost: 1, … }]
  * ```
  *
  * @throws RangeError when `quantities` is empty or holds anything but a
@@ -619,7 +610,7 @@ export function apportionBreakdown(
     }
   }
   const full = fullBookingBreakdown(breakdown);
-  for (const key of BOOKING_BREAKDOWN_KEYS) {
+  for (const key of CUSTODY_STAGES) {
     if (!Number.isSafeInteger(full[key]) || full[key] < 0) {
       throw new RangeError(`apportionBreakdown needs non-negative integer buckets, got ${key}: ${full[key]}`);
     }
@@ -636,11 +627,11 @@ export function apportionBreakdown(
   const out = quantities.map(() => emptyBookingsBreakdown());
   // Units each recipient still needs, and each bucket still has, after the floors.
   const capacity = [...quantities];
-  const supply = new Map<BookingBreakdownKeyType, number>();
+  const supply = new Map<CustodyStage, number>();
   // A cell eligible for one extra unit: its share had a fractional part. The
   // remainder is kept as the integer numerator over `total`, so it compares exactly.
-  const cells: { key: BookingBreakdownKeyType; k: number; j: number; remainder: number }[] = [];
-  BOOKING_BREAKDOWN_KEYS.forEach((key, k) => {
+  const cells: { key: CustodyStage; k: number; j: number; remainder: number }[] = [];
+  CUSTODY_STAGES.forEach((key, k) => {
     let left = full[key];
     quantities.forEach((q, j) => {
       // BigInt so `bucket × quantity` cannot leave the safe range.
@@ -658,7 +649,7 @@ export function apportionBreakdown(
   // Greedy: the largest remainders first. `extra` records which cells took one.
   cells.sort((a, b) => b.remainder - a.remainder || a.k - b.k || a.j - b.j);
   const extra = new Set<(typeof cells)[number]>();
-  const stranded: BookingBreakdownKeyType[] = [];
+  const stranded: CustodyStage[] = [];
   for (const cell of cells) {
     if ((supply.get(cell.key) ?? 0) === 0 || capacity[cell.j] === 0) continue;
     extra.add(cell);
@@ -671,11 +662,11 @@ export function apportionBreakdown(
   // cell into a recipient, and if that recipient is full, one of its used cells
   // back out to another bucket — until a recipient with spare capacity is hit.
   for (const start of stranded) {
-    const seenBucket = new Set<BookingBreakdownKeyType>([start]);
+    const seenBucket = new Set<CustodyStage>([start]);
     const seenRecipient = new Set<number>();
-    const via = new Map<BookingBreakdownKeyType, (typeof cells)[number]>();
+    const via = new Map<CustodyStage, (typeof cells)[number]>();
     const viaRecipient = new Map<number, (typeof cells)[number]>();
-    const queue: BookingBreakdownKeyType[] = [start];
+    const queue: CustodyStage[] = [start];
     let end: number | null = null;
     search: while (queue.length > 0) {
       const bucket = queue.shift()!;

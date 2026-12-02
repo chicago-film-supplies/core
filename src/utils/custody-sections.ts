@@ -12,12 +12,12 @@
  * Everything here is DERIVED from `CUSTODY_LADDERS` and `CUSTODY_TRANSITIONS`,
  * and pinned equal to the outbound-only model it generalises
  * (`utils/fulfillment-stage.ts`: `bucketsForBookingSide`,
- * `getStageForBookings`, `FULFILLMENT_STAGE_LABELS`) through the ladder's
- * `key_map` on every outbound line type (`tests/custody-sections.test.ts`).
+ * `getStageForBookings`, `FULFILLMENT_STAGE_LABELS`) on every outbound line
+ * type (`tests/custody-sections.test.ts`).
  *
- * It speaks STAGES (`committed`, `staged`, `held`, …), never today's stored
- * keys, so the W2 rewrite of the stored keys changes nothing here; a caller
- * holding a stored breakdown reads it through `storedStages`.
+ * It speaks STAGES (`committed`, `staged`, `held`, …), which since W2 C10 are
+ * also the stored breakdown keys, so a caller holding a stored breakdown reads
+ * its stages directly (ruling 220).
  */
 import {
   type BookingLadderType,
@@ -34,7 +34,7 @@ import {
   type LadderLineType,
   stageCloses,
 } from "../schemas/mod.ts";
-import { type LadderBreakdown, type StageCounts, storedStages } from "./custody-status.ts";
+import type { StageCounts } from "./custody-status.ts";
 
 /** One work section: a column pair on the custody page. */
 export interface WorkSection {
@@ -106,19 +106,6 @@ export function pageSections(ladder: BookingLadderType): readonly LadderSection[
   return [SECTION_QUOTED, ...workSections(ladder).map((s) => s.section), SECTION_COMPLETE];
 }
 
-/**
- * **The stages a line type can hold units in on a ladder**, in stage order:
- * the image of its `key_map`. A stage no stored key maps to (an outbound
- * transit stage in W1) holds nothing and draws no cell.
- */
-export function ladderStages<L extends BookingLadderType>(ladder: L, type: LadderLineType<L>): readonly CustodyStage[] {
-  const maps: Readonly<Record<string, Readonly<Record<string, CustodyStage>>>> = CUSTODY_LADDERS[ladder].key_map;
-  const map = maps[type];
-  if (map === undefined) throw new Error(`no ${ladder} key map for line type ${type}`);
-  const held = new Set(Object.values(map));
-  return CUSTODY_STAGES.filter((s) => held.has(s));
-}
-
 /** A stage's place on the chain: its own, or for an off-chain stage its origin's. */
 function chainPlace(ladder: BookingLadderType, stage: CustodyStage): number {
   if (isChainStage(stage)) return chainIndex(stage);
@@ -144,7 +131,7 @@ export function stagesOnSide<L extends BookingLadderType>(
   section: LadderSection,
   half: SectionSide,
 ): CustodyStage[] {
-  const stages = ladderStages(ladder, type);
+  const stages = CUSTODY_STAGES;
   const closes = (s: CustodyStage) => stageCloses(ladder, type, s);
   if (section === SECTION_QUOTED || section === SECTION_COMPLETE) {
     if (half === "target") return stages.filter(closes);
@@ -160,7 +147,7 @@ export function stagesOnSide<L extends BookingLadderType>(
 /** A booking as the section model reads it: its line type and stored breakdown. */
 export interface SectionBooking<L extends BookingLadderType> {
   readonly type: LadderLineType<L>;
-  readonly breakdown: LadderBreakdown<L>;
+  readonly breakdown: StageCounts;
 }
 
 /** Units a booking holds on one side of a section. */
@@ -170,7 +157,7 @@ export function unitsOnSide<L extends BookingLadderType>(
   section: LadderSection,
   half: SectionSide,
 ): number {
-  const stages: StageCounts = storedStages(ladder, booking.type, booking.breakdown);
+  const stages: StageCounts = booking.breakdown;
   return stagesOnSide(ladder, booking.type, section, half).reduce((n, s) => n + (stages[s] ?? 0), 0);
 }
 
@@ -183,7 +170,7 @@ export function sectionForBookings<L extends BookingLadderType>(
   ladder: L,
   bookings: ReadonlyArray<SectionBooking<L>>,
 ): LadderSection {
-  const read = bookings.map((b) => ({ type: b.type, stages: storedStages(ladder, b.type, b.breakdown) }));
+  const read = bookings.map((b) => ({ type: b.type, stages: b.breakdown }));
   for (const work of workSections(ladder)) {
     if (read.some((b) => (b.stages[work.from] ?? 0) > 0 && !stageCloses(ladder, b.type, work.from))) return work.section;
   }
@@ -191,18 +178,3 @@ export function sectionForBookings<L extends BookingLadderType>(
   return SECTION_COMPLETE;
 }
 
-/**
- * The stored key a stage is held under for a line type today: the inverse of
- * its `key_map`, which is one-to-one. `null` where no stored key maps to it.
- * Gone at W2, when the stored keys ARE the stages.
- */
-export function storedKeyOf<L extends BookingLadderType>(
-  ladder: L,
-  type: LadderLineType<L>,
-  stage: CustodyStage,
-): string | null {
-  const maps: Readonly<Record<string, Readonly<Record<string, CustodyStage>>>> = CUSTODY_LADDERS[ladder].key_map;
-  const map = maps[type];
-  if (map === undefined) throw new Error(`no ${ladder} key map for line type ${type}`);
-  return Object.entries(map).find(([, s]) => s === stage)?.[0] ?? null;
-}

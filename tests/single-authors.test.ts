@@ -392,9 +392,9 @@ const bookingOut = (out: number, unitsOut: number[] | null = null) =>
   new Map([["bA", {
     uid: "bA",
     name: "Chair",
-    breakdown: { out } as never,
+    breakdown: { held: out } as never,
     quantity_ordered: out,
-    units: unitsOut === null ? null : { out: unitsOut } as never,
+    units: unitsOut === null ? null : { held: unitsOut } as never,
   }]]);
 
 Deno.test("row 12: an order row of 10 the warehouse holds 8 of refuses — the manager allowed it", () => {

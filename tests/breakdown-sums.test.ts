@@ -1,7 +1,7 @@
 /**
  * No breakdown is summed key by key anywhere in `src/`.
  *
- * A sum spelled `b.returned + b.lost + b.damaged` compiles through the arrival
+ * A sum spelled `b.ended + b.lost + b.damaged` compiles through the arrival
  * of a new breakdown key and silently stops counting it. When `cleaning` and
  * `maintenance` became booking buckets (api-cloudrun custody-actions P2b,
  * 2026-09-30) that pattern accounted for most of the inventory's SILENT rows:
@@ -20,13 +20,16 @@
  * helpers are what make a new key reach the rest.
  */
 import { assert, assertEquals } from "@std/assert";
+import { CUSTODY_STAGES } from "../src/schemas/mod.ts";
 
 const SRC_DIR = new URL("../src/", import.meta.url);
 
-// Booking keys, then the out-of-service record's (api-cloudrun#1360: a named
-// `written_off + returned_to_service` would silently skip `returned_to_supplier`).
-const KEY =
-  "(?:quoted|reserved|prepped|out|returned|lost|damaged|cleaning|maintenance|flagged|away|written_off|returned_to_service|returned_to_supplier)";
+// Booking stages (read from core, so the scan follows the vocabulary), then the
+// out-of-service record's (api-cloudrun#1360: a named `written_off +
+// returned_to_service` would silently skip `returned_to_supplier`).
+const KEY = `(?:${
+  [...CUSTODY_STAGES, "flagged", "away", "written_off", "returned_to_service", "returned_to_supplier"].join("|")
+})`;
 /** `x.key + y.key` (a member sum), or `key + key` (destructured locals). */
 const NAMED_SUM_RE = new RegExp(
   `(?:\\.${KEY}\\b\\s*\\+\\s*[\\w.\\])]*\\.${KEY}\\b)|(?:(?<![\\w.])${KEY}\\s*\\+\\s*${KEY}\\b)`,
@@ -54,15 +57,15 @@ async function* walk(dir: URL): AsyncGenerator<URL> {
 
 Deno.test("the detector fires on each spelling it claims, and not on prose", () => {
   // Planted, so a regex that stops matching fails here rather than reporting a clean tree.
-  assert(namesABreakdownSum("  const terminal = breakdown.returned + breakdown.lost + breakdown.damaged;"));
-  assert(namesABreakdownSum("preDelivery += b.breakdown.quoted + b.breakdown.reserved;"));
-  assert(namesABreakdownSum("  return prepped + out + returned + lost + damaged > 0;"));
-  assert(namesABreakdownSum("  const carry = prev.prepped + prev.out;"));
+  assert(namesABreakdownSum("  const terminal = breakdown.ended + breakdown.lost + breakdown.damaged;"));
+  assert(namesABreakdownSum("preDelivery += b.breakdown.quoted + b.breakdown.committed;"));
+  assert(namesABreakdownSum("  return staged + held + ended + lost + damaged > 0;"));
+  assert(namesABreakdownSum("  const carry = prev.staged + prev.held;"));
   assert(namesABreakdownSum("  if (breakdown.written_off + breakdown.returned_to_service === quantity) {"));
   assert(namesABreakdownSum("  const held = record.breakdown.flagged + record.breakdown.away;"));
   assert(!namesABreakdownSum(" * `returned + lost + damaged` in a docblock"));
   assert(!namesABreakdownSum('  invariant: "reserved + prepped, PLUS out unless a sale",'));
-  assert(!namesABreakdownSum("  const delta = next.out - prev.out;"));
+  assert(!namesABreakdownSum("  const delta = next.held - prev.held;"));
   assert(!namesABreakdownSum("  total += breakdownQuantity(b, key);"));
 });
 

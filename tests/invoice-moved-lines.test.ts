@@ -296,7 +296,7 @@ function summary(map: DocumentDiffMap["lines"]): Record<string, string[]> {
 
 function documents(scope: InvoiceDocItemType[]) {
   const items = orderItems();
-  const ord = { uid: O, number: 1001, version: 1, status: "reserved", items, destinations: [pair()] } as unknown as Order;
+  const ord = { uid: O, number: 1001, version: 1, status: "committed", items, destinations: [pair()] } as unknown as Order;
   const inv = {
     uid: "inv-1", number: 2241, version: 1, status: "draft", items: [divider, ...scope], destinations: [invoicePair()],
   } as unknown as Invoice;

@@ -17,6 +17,7 @@ import { PURCHASE_PRODUCT_ITEM_TYPES, type PurchaseStatusType } from "../schemas
 import type { OrderDocDatesType } from "../schemas/order.ts";
 import type { FirestoreTimestampType } from "../schemas/common.ts";
 import { parseBookingId } from "./booking-id.ts";
+import { sumBreakdownKeys } from "./bookings.ts";
 
 /**
  * Why a stored receipt LINE row exists — {@link receiptRowSources}.
@@ -113,7 +114,7 @@ export function receiptRowSources<T extends PurchaseReceiptLineItemType>(
 export interface ReceiptBookingSource {
   readonly uid: string;
   readonly type: "sale" | "rental";
-  readonly breakdown: Readonly<Record<"ordered" | "transit_inbound" | "received" | "stocked" | "transit_outbound", number>>;
+  readonly breakdown: Readonly<Record<"committed" | "transit_to_holder" | "staged" | "held" | "transit_to_owner", number>>;
   readonly query_by_uid_store: readonly string[];
 }
 
@@ -128,19 +129,24 @@ export interface ReceiptPairSource {
   >;
 }
 
+/** The stages whose units are still to ARRIVE at CFS. */
+const TO_ARRIVE = ["committed", "transit_to_holder"] as const;
+/** The stages a subrent's units are held in until they go BACK to the supplier. */
+const TO_GO_BACK = ["staged", "held", "transit_to_owner"] as const;
+
 /**
  * When a receipt is next due: the earliest open leg across its inbound
  * bookings, read off each booking's own pair (the booking id's leg segment).
  *
  * | the booking holds | it is due | at |
  * |---|---|---|
- * | units `ordered` or `transit_inbound` | to ARRIVE | `delivery_start` |
- * | a SUBRENT's units `received`, `stocked` or `transit_outbound` | to go BACK | `collection_start`, else `collection_end` |
+ * | units `committed` or `transit_to_holder` | to ARRIVE | `delivery_start` |
+ * | a SUBRENT's units `staged`, `held` or `transit_to_owner` | to go BACK | `collection_start`, else `collection_end` |
  *
  * The receipt's twin of `deriveNextEventDate` (`utils/orders.ts`), with one
  * deliberate difference: the leg is decided PER BOOKING, not from a summed
- * breakdown, because the inbound ladder reads one key two ways by type — a
- * Buy's `stocked` is terminal, a Subrent's is held for return — so a purchase
+ * breakdown, because the inbound ladder reads one stage two ways by type — a
+ * Buy's `held` is terminal, a Subrent's is held for return — so a purchase
  * rollup cannot tell a send-back from a finished buy. `collection_start` is the
  * hire end; `collection_end` is where supply ends, the later bound.
  *
@@ -182,11 +188,11 @@ export function deriveReceiptDueAt(
     // event: its parent's arrival is history, and the family is due back at the
     // parent's collection (owner, 2026-11-13).
     const swap = leg !== undefined && byUid.get(leg)?.exchange != null;
-    if (b.breakdown.ordered + b.breakdown.transit_inbound > 0) {
+    if (sumBreakdownKeys(b.breakdown, TO_ARRIVE) > 0) {
       if (swap) back();
       else consider(d.delivery_start, d.delivery_start_fs);
     }
-    if (b.type === "rental" && b.breakdown.received + b.breakdown.stocked + b.breakdown.transit_outbound > 0) back();
+    if (b.type === "rental" && sumBreakdownKeys(b.breakdown, TO_GO_BACK) > 0) back();
   }
   const won = best as { iso: string; fs: FirestoreTimestampType | null } | null;
   return won === null ? { iso: null, fs: null } : { iso: won.iso, fs: won.fs };

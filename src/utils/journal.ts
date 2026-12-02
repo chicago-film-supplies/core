@@ -51,7 +51,7 @@
  * movement of the other one: {@link custodyByBooking}, {@link custodyByGrain},
  * {@link orphanedCustody}, {@link unitsByBooking} and {@link replayCustody}.
  * A caller wanting both runs two projections in one {@link foldJournal} pass.
- * The inbound identity is the outbound one over `INBOUND_HISTORY_KEYS`, judged
+ * The inbound identity is the outbound one over `CUSTODY_HISTORY_KEYS`, judged
  * by {@link classifyInboundReplay}.
  *
  * Lifted from api-cloudrun's custodyReplay module (`replayCustody`,
@@ -61,15 +61,14 @@
  * @module
  */
 import {
+  CUSTODY_LADDERS,
   type BookingBreakdown,
   type BookingLadderType,
   type ComponentTypeType,
   CUSTODY_HISTORY_KEYS,
   type DocSourceType,
-  INBOUND_HISTORY_KEYS,
   INBOUND_RECEIVED_KEYS,
   INBOUND_RETURNED_KEYS,
-  type InboundBreakdown,
   locationRole,
   type LocationRoleType,
   OUTBOUND_RECEIVED_KEYS,
@@ -193,9 +192,8 @@ export function replayOrder(a: ReplayOrdered, b: ReplayOrdered): number {
  * covers. The plan keys are not members — they move with the source document's
  * status, a planning act with no event.
  */
-export type LadderHistoryKeyType<L extends BookingLadderType> = L extends "inbound"
-  ? typeof INBOUND_HISTORY_KEYS[number]
-  : typeof CUSTODY_HISTORY_KEYS[number];
+// `L` keeps the per-ladder call sites typed; both ladders share one vocabulary since W2 C10.
+export type LadderHistoryKeyType<L extends BookingLadderType> = typeof CUSTODY_HISTORY_KEYS[number];
 
 /** Net units per custody-history key of one ladder, all keys stated. */
 export type LadderNet<L extends BookingLadderType> = Record<LadderHistoryKeyType<L>, number>;
@@ -203,22 +201,19 @@ export type LadderNet<L extends BookingLadderType> = Record<LadderHistoryKeyType
 /** Net units per OUTBOUND custody-history key (`CUSTODY_HISTORY_KEYS`). */
 export type CustodyNet = LadderNet<"outbound">;
 
-/** Net units per INBOUND custody-history key (`INBOUND_HISTORY_KEYS`). */
+/** Net units per INBOUND custody-history key (`CUSTODY_HISTORY_KEYS`). */
 export type InboundCustodyNet = LadderNet<"inbound">;
 
-const HISTORY_KEYS: Readonly<Record<BookingLadderType, readonly string[]>> = {
-  outbound: CUSTODY_HISTORY_KEYS,
-  inbound: INBOUND_HISTORY_KEYS,
-};
+/** The custody-history stages, as a set: one vocabulary for both ladders since W2 C10. */
+const HISTORY_SET: ReadonlySet<string> = new Set(CUSTODY_HISTORY_KEYS);
 
-const HISTORY_SETS: Readonly<Record<BookingLadderType, ReadonlySet<string>>> = {
-  outbound: new Set(CUSTODY_HISTORY_KEYS),
-  inbound: new Set(INBOUND_HISTORY_KEYS),
-};
-
-/** One ladder's custody-history keys, in its own order. */
-export function ladderHistoryKeys<L extends BookingLadderType>(ladder: L): readonly LadderHistoryKeyType<L>[] {
-  return HISTORY_KEYS[ladder] as readonly LadderHistoryKeyType<L>[];
+/**
+ * One ladder's custody-history keys, in ladder order. Both ladders share the
+ * stage vocabulary since W2 C10, so `ladder` no longer selects anything; it is
+ * kept so a call site still states which ladder it reads.
+ */
+export function ladderHistoryKeys<L extends BookingLadderType>(_ladder: L): readonly LadderHistoryKeyType<L>[] {
+  return CUSTODY_HISTORY_KEYS;
 }
 
 /**
@@ -231,24 +226,22 @@ export function movementLadder(type: MovementTypeType): BookingLadderType | null
   return MOVEMENT_CONTRACTS[type].booking_ladder;
 }
 
-function emptyNet<L extends BookingLadderType>(ladder: L): LadderNet<L> {
+function emptyNet<L extends BookingLadderType>(_ladder: L): LadderNet<L> {
   const net: Record<string, number> = {};
-  for (const k of HISTORY_KEYS[ladder]) net[k] = 0;
+  for (const k of CUSTODY_HISTORY_KEYS) net[k] = 0;
   return net as LadderNet<L>;
 }
 
 /**
- * Add one custody pair to a net of `ladder`. A key outside that ladder's
- * history (a plan key) contributes nothing on its end. The caller has already
- * established the pair IS of this ladder.
+ * Add one custody pair to a net. A plan stage contributes nothing on its end.
+ * The caller has already established the pair IS of the net's ladder.
  */
 function addCustody(
   net: Record<string, number>,
-  ladder: BookingLadderType,
   m: { custody: MovementCustodyType | null; quantity: number },
 ): void {
   if (!m.custody) return;
-  const history = HISTORY_SETS[ladder];
+  const history = HISTORY_SET;
   if (m.custody.to !== null && history.has(m.custody.to)) net[m.custody.to] += m.quantity;
   if (m.custody.from !== null && history.has(m.custody.from)) net[m.custody.from] -= m.quantity;
 }
@@ -316,7 +309,7 @@ export function custodyByBooking<L extends BookingLadderType>(
     step(state, m) {
       if (!onLadder(m, ladder)) return;
       const net = state.get(m.uid_booking) ?? emptyNet(ladder);
-      addCustody(net, ladder, m);
+      addCustody(net, m);
       state.set(m.uid_booking, net);
     },
   };
@@ -339,7 +332,7 @@ export function custodyByGrain<L extends BookingLadderType>(
       const p = parseBookingId(m.uid_booking);
       const grain = p === null ? m.uid_booking : `${p.orderUid}:${p.itemUid}:${p.destUid}`;
       const net = state.get(grain) ?? emptyNet(ladder);
-      addCustody(net, ladder, m);
+      addCustody(net, m);
       state.set(grain, net);
     },
   };
@@ -363,7 +356,7 @@ export function orphanedCustody<L extends BookingLadderType>(
     step(state, m) {
       if (!onLadder(m, ladder) || existing.has(m.uid_booking)) return;
       const net = state.get(m.uid_booking) ?? emptyNet(ladder);
-      addCustody(net, ladder, m);
+      addCustody(net, m);
       state.set(m.uid_booking, net);
     },
   };
@@ -414,7 +407,7 @@ export function custodyNetBySourceItem<L extends BookingLadderType>(
     if (!m.path_source_item || !m.custody || movementLadder(m.type) !== ladder) continue;
     const key = m.path_source_item.join("/");
     const net = nets.get(key) ?? emptyNet(ladder);
-    addCustody(net, ladder, m);
+    addCustody(net, m);
     nets.set(key, net);
   }
   return nets;
@@ -584,19 +577,6 @@ export function rowMovePairs<L extends BookingLadderType>(
 
 // ── Staged claims, per row (api-cloudrun#1553, staging-per-row D3) ──
 
-/**
- * Each ladder's STAGING key: the custody key whose units sit at a staging
- * location for one row of the booking — `prepped` (pulled for an order) and
- * `received` (arrived for a purchase, in the inbox). A per-ladder table in the
- * `Record<BookingLadderType, …>` pattern ({@link ROW_MOVE_TYPES}), and the ONE
- * place a fold reads it: `INBOUND_STAGE_TWINS` says the same pairing for
- * DISPLAY and is never read for arithmetic (`tests/staged-claims.test.ts`
- * asserts the two agree).
- */
-export const STAGING_KEY: { readonly outbound: "prepped"; readonly inbound: "received" } = {
-  outbound: "prepped",
-  inbound: "received",
-};
 
 /** Each ladder's rebook pair — the halves that may never carry its staging key. */
 const REBOOK_TYPES: Readonly<Record<BookingLadderType, readonly MovementTypeType[]>> = {
@@ -812,7 +792,7 @@ export function stepStagedClaims(
 ): void {
   if (m.uid_booking === null || movementLadder(m.type) !== ladder) return;
   const booking = m.uid_booking;
-  const key = STAGING_KEY[ladder];
+  const key = CUSTODY_LADDERS[ladder].staging;
   const path = m.path_source_item ?? null;
 
   if (REBOOK_TYPES[ladder].includes(m.type) && (m.custody?.from === key || m.custody?.to === key)) {
@@ -967,7 +947,7 @@ export type UnitSetsByKey<L extends BookingLadderType = "outbound"> = Partial<
 export function unitsByBooking<L extends BookingLadderType>(
   ladder: L,
 ): JournalProjection<Map<string, UnitSetsByKey<L>>> {
-  const history = HISTORY_SETS[ladder];
+  const history = HISTORY_SET;
   return {
     init: () => new Map(),
     step(state, m) {
@@ -1115,7 +1095,7 @@ export function replayCustody<L extends BookingLadderType>(
   ladder: L,
 ): LadderNet<L> {
   const net = emptyNet(ladder);
-  for (const e of events) addCustody(net, ladder, e);
+  for (const e of events) addCustody(net, e);
   return net;
 }
 
@@ -1142,7 +1122,7 @@ export function firstNegativePrefix(events: readonly CustodyEvent[], ladder: Boo
   for (const t of [...byInstant.keys()].sort((a, b) => a - b)) {
     running.push(...byInstant.get(t)!);
     const net: Record<string, number> = replayCustody(running, ladder);
-    if (HISTORY_KEYS[ladder].some((k) => net[k] < 0)) return true;
+    if (CUSTODY_HISTORY_KEYS.some((k) => net[k] < 0)) return true;
   }
   return false;
 }
@@ -1156,12 +1136,12 @@ export function firstNegativePrefix(events: readonly CustodyEvent[], ladder: Boo
  * a new instance is a finding.
  */
 function isUntrackedSaleLoss(deltas: ReplayDeltas): boolean {
-  if (Object.keys(deltas).some((k) => k !== "out" && k !== "lost" && k !== "damaged")) return false;
+  if (Object.keys(deltas).some((k) => k !== "held" && k !== "lost" && k !== "damaged")) return false;
   const short = (["lost", "damaged"] as const).reduce(
     (n, k) => n + (deltas[k] ? deltas[k].stored - deltas[k].replayed : 0),
     0,
   );
-  const long = deltas.out ? deltas.out.replayed - deltas.out.stored : 0;
+  const long = deltas.held ? deltas.held.replayed - deltas.held.stored : 0;
   return short > 0 && short === long;
 }
 
@@ -1199,7 +1179,7 @@ export function classifyReplay(
     return { verdict: orderProducts.has(booking.uid_product) ? "no_events" : "substitution_seeded", deltas };
   }
   if (firstNegativePrefix(events, "outbound")) return { verdict: "partial_history", deltas };
-  if (!ownsKey(booking.type, "out") && isUntrackedSaleLoss(deltas)) return { verdict: "sale_untracked_loss", deltas };
+  if (!ownsKey(booking.type, "held") && isUntrackedSaleLoss(deltas)) return { verdict: "sale_untracked_loss", deltas };
   return { verdict: "diverged", deltas };
 }
 
@@ -1214,7 +1194,7 @@ export type InboundReplayVerdict = Extract<ReplayVerdict, "ok" | "no_events" | "
 
 /**
  * Judge one INBOUND booking's events against its stored breakdown — the
- * outbound identity over `INBOUND_HISTORY_KEYS` (7a, C10).
+ * outbound identity over `CUSTODY_HISTORY_KEYS` (7a, C10).
  *
  * - `no_events` — no events and real stored keys: custody the journal never
  *   recorded. Before the inbound cutover that is a booking the backfill (C12)
@@ -1231,12 +1211,12 @@ export type InboundReplayVerdict = Extract<ReplayVerdict, "ok" | "no_events" | "
  * @param events this booking's events, all on the inbound ladder
  */
 export function classifyInboundReplay(
-  booking: { breakdown: InboundBreakdown },
+  booking: { breakdown: BookingBreakdown },
   events: readonly CustodyEvent[],
 ): { verdict: InboundReplayVerdict; deltas: ReplayDeltas } {
   const net = replayCustody(events, "inbound");
   const deltas: ReplayDeltas = {};
-  for (const key of INBOUND_HISTORY_KEYS) {
+  for (const key of CUSTODY_HISTORY_KEYS) {
     if (net[key] !== booking.breakdown[key]) deltas[key] = { stored: booking.breakdown[key], replayed: net[key] };
   }
   if (Object.keys(deltas).length === 0) return { verdict: "ok", deltas };

@@ -117,7 +117,6 @@ const BASELINE: Readonly<Record<string, number>> = {
   "src/schemas/transaction.ts:collection": 5,
   "src/schemas/transaction.ts:ladder": 2,
   "src/utils/billing-remainder.ts:side_predicate": 1,
-  "src/utils/bookings-inbound.ts:side_predicate": 4,
   "src/utils/bookings.ts:side_predicate": 1,
   "src/utils/custody.ts:ladder": 1,
   "src/utils/documentDiff.ts:collection": 1,
@@ -139,7 +138,7 @@ const BASELINE: Readonly<Record<string, number>> = {
 
 Deno.test("side-branch ratchet: the side predicates are derived from the exports, and there are some", async () => {
   const preds = sidePredicates(await srcFiles());
-  for (const p of ["isInboundLive", "isFulfillableItemType", "isPurchaseCard"]) {
+  for (const p of ["isInboundBookingClosed", "isFulfillableItemType", "isPurchaseCard"]) {
     assert(preds.includes(p), `${p} is not read as a side predicate; the name rule moved: ${preds.join(", ")}`);
   }
   // A ROLE is not a side: billable / billing name what a document does, on both sides.

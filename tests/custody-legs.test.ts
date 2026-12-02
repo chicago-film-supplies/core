@@ -9,9 +9,8 @@
  *   ids are written out as strings, not assembled by `buildBookingId`.
  */
 import { assertEquals } from "@std/assert";
-import { BOOKING_BREAKDOWN_KEYS, type BookingBreakdownKeyType, pickSheetLegDirection } from "../src/schemas/mod.ts";
+import { CUSTODY_STAGES, type CustodyStage, emptyBookingBreakdown, pickSheetLegDirection } from "../src/schemas/mod.ts";
 import { COMPONENT_TYPES } from "../src/schemas/common.ts";
-import type { InboundBreakdownKeyType } from "../src/schemas/_inbound-breakdown.ts";
 import type { Booking, Fulfillment, InboundBooking, PurchaseReceipt } from "../src/schemas/mod.ts";
 import { fullBookingBreakdown } from "../src/utils/bookings.ts";
 import { bookingOccurrencesByBooking } from "../src/utils/pick-sheet-fold.ts";
@@ -26,11 +25,15 @@ const GRP = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const X = "XxXxXxXxXxXxXxXxXxX1";
 const Y = "YyYyYyYyYyYyYyYyYyY2";
 const Z = "ZzZzZzZzZzZzZzZzZzZ3";
+const TRANSIT_PLACEHOLDERS: ReadonlySet<CustodyStage> = new Set(["transit_to_holder", "transit_to_owner"]);
 
 Deno.test("custody legs - outbound legDirection equals pickSheetLegDirection over a sweep of booking sets", () => {
-  // One key held per booking, for one or two bookings of any type.
+  // One key held per booking, for one or two bookings of any type. The transit
+  // stages are left out: placeholders no outbound booking reaches (ruling 308),
+  // which the pick sheet's model has never named.
   const singles = COMPONENT_TYPES.flatMap((type) =>
-    BOOKING_BREAKDOWN_KEYS.map((k: BookingBreakdownKeyType) => ({ type, breakdown: fullBookingBreakdown({ [k]: 1 }) }))
+    CUSTODY_STAGES.filter((k) => !TRANSIT_PLACEHOLDERS.has(k))
+      .map((k: CustodyStage) => ({ type, breakdown: fullBookingBreakdown({ [k]: 1 }) }))
   );
   const sets = [[], ...singles.map((b) => [b]), ...singles.flatMap((a) => singles.map((b) => [a, b]))];
   let collections = 0;
@@ -44,24 +47,21 @@ Deno.test("custody legs - outbound legDirection equals pickSheetLegDirection ove
 });
 
 /** An inbound breakdown holding `units` at the named keys, zero elsewhere. */
-function inbound(held: Partial<Record<InboundBreakdownKeyType, number>>): Record<InboundBreakdownKeyType, number> {
-  return {
-    quoted: 0, ordered: 0, transit_inbound: 0, received: 0, stocked: 0, transit_outbound: 0, sent_back: 0, lost: 0, damaged: 0,
-    ...held,
-  };
+function inbound(held: Partial<Record<CustodyStage, number>>): Record<CustodyStage, number> {
+  return { ...emptyBookingBreakdown(), ...held };
 }
 
 Deno.test("custody legs - inbound direction (hand-written)", () => {
   // A Subrent with every unit stocked: its next step is the send-back.
-  assertEquals(legDirection("inbound", [{ type: "rental", breakdown: inbound({ stocked: 3 }) }]), "collection");
+  assertEquals(legDirection("inbound", [{ type: "rental", breakdown: inbound({ held: 3 }) }]), "collection");
   // Still owed by the supplier: the leg is inbound.
-  assertEquals(legDirection("inbound", [{ type: "rental", breakdown: inbound({ ordered: 1, stocked: 2 }) }]), "delivery");
+  assertEquals(legDirection("inbound", [{ type: "rental", breakdown: inbound({ committed: 1, held: 2 }) }]), "delivery");
   // Received but not put away is still before the holder.
-  assertEquals(legDirection("inbound", [{ type: "rental", breakdown: inbound({ received: 1, stocked: 2 }) }]), "delivery");
+  assertEquals(legDirection("inbound", [{ type: "rental", breakdown: inbound({ staged: 1, held: 2 }) }]), "delivery");
   // A Buy's stocked units are terminal: nothing goes back.
-  assertEquals(legDirection("inbound", [{ type: "sale", breakdown: inbound({ stocked: 4 }) }]), "delivery");
+  assertEquals(legDirection("inbound", [{ type: "sale", breakdown: inbound({ held: 4 }) }]), "delivery");
   // Everything sent back: nothing in flight.
-  assertEquals(legDirection("inbound", [{ type: "rental", breakdown: inbound({ sent_back: 2 }) }]), "delivery");
+  assertEquals(legDirection("inbound", [{ type: "rental", breakdown: inbound({ ended: 2 }) }]), "delivery");
   assertEquals(legDirection("inbound", []), "delivery");
 });
 
@@ -89,8 +89,8 @@ Deno.test("custody legs - a receipt's two legs: rows, resolved bookings, directi
     { uid: LEG_B, dates: { delivery_start: "2026-12-02T09:00:00.000-06:00", collection_start: null } },
   ];
   const bookings = [
-    { uid: `P1:${X}:${LEG_A}`, type: "rental" as const, breakdown: inbound({ stocked: 2 }) },
-    { uid: `P1:${Y}:${LEG_B}`, type: "sale" as const, breakdown: inbound({ ordered: 5 }) },
+    { uid: `P1:${X}:${LEG_A}`, type: "rental" as const, breakdown: inbound({ held: 2 }) },
+    { uid: `P1:${Y}:${LEG_B}`, type: "sale" as const, breakdown: inbound({ committed: 5 }) },
   ];
   const legs = custodyLegs("inbound", { uid: "P1", items, destinations }, bookings);
 

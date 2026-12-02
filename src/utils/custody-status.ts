@@ -31,16 +31,14 @@
  * @module
  */
 import {
-  type BookingBreakdownKeyType,
+  type CustodyStage,
   type BookingLadderType,
   CUSTODY_LADDERS,
   CUSTODY_STAGES,
-  type CustodyStage,
-  type InboundBreakdownKeyType,
   INITIATOR_DERIVATION,
   type InitiatorStatus,
   type LadderLineType,
-  type LadderStatus,
+  type BookingStatusType,
   type PurchaseItem,
   sidedValue,
   stageCloses,
@@ -68,40 +66,6 @@ export interface InitiatorBooking<L extends BookingLadderType> extends LadderBoo
   kept: boolean;
 }
 
-/** A stored breakdown key on ladder `L` today: the old side of the ladder's `key_map`. */
-export type LadderBreakdownKey<L extends BookingLadderType> = L extends "outbound" ? BookingBreakdownKeyType
-  : InboundBreakdownKeyType;
-
-/** A stored breakdown on ladder `L`, as today's documents hold it. An absent key holds none. */
-export type LadderBreakdown<L extends BookingLadderType> = Readonly<Partial<Record<LadderBreakdownKey<L>, number>>>;
-
-/**
- * **A stored breakdown read as stage counts**, through the ladder's hand-written
- * old→new `key_map` (`CUSTODY_LADDERS[ladder].key_map[type]`). The ONE bridge
- * from today's keys to the stage vocabulary, so every W1 reader of the table
- * (availability, live custody, the edit keep) reads a booking the same way.
- * After the W2 rewrite the stored keys ARE the stages and this is deleted.
- *
- * No `> 0` filter: a negative bucket is carried through, as the key sums it
- * replaces carried it.
- */
-export function storedStages<L extends BookingLadderType>(
-  ladder: L,
-  type: LadderLineType<L>,
-  breakdown: LadderBreakdown<L> | undefined,
-): StageCounts {
-  const maps: Readonly<Record<string, Readonly<Record<string, CustodyStage>>>> = CUSTODY_LADDERS[ladder].key_map;
-  const map = maps[type];
-  if (map === undefined) throw new Error(`no ${ladder} key map for line type ${type}`);
-  const held: Readonly<Partial<Record<string, number>>> = breakdown ?? {};
-  const stages: Partial<Record<CustodyStage, number>> = {};
-  for (const [key, stage] of Object.entries(map)) {
-    const units = held[key] ?? 0;
-    if (units !== 0) stages[stage] = (stages[stage] ?? 0) + units;
-  }
-  return stages;
-}
-
 /**
  * **Units a booking holds in LIVE custody, on either ladder**: the sum over the
  * stages `stageLive` marks live for its line type — past the plan and before the
@@ -113,9 +77,9 @@ export function storedStages<L extends BookingLadderType>(
  */
 export function ladderLiveCustody<L extends BookingLadderType>(
   ladder: L,
-  b: { readonly type: LadderLineType<L>; readonly breakdown: LadderBreakdown<L> | undefined },
+  b: { readonly type: LadderLineType<L>; readonly breakdown: StageCounts | undefined },
 ): number {
-  const stages = storedStages(ladder, b.type, b.breakdown);
+  const stages = b.breakdown ?? {};
   let n = 0;
   for (const stage of CUSTODY_STAGES) {
     const units = stages[stage] ?? 0;
@@ -162,7 +126,7 @@ function pastStaging<L extends BookingLadderType>(ladder: L, b: LadderBooking<L>
  * documented as Σ breakdown but not refined to it; the two agree on every
  * pinned cell.
  */
-export function deriveLadderStatus<L extends BookingLadderType>(ladder: L, booking: LadderBooking<L>): LadderStatus {
+export function deriveLadderStatus<L extends BookingLadderType>(ladder: L, booking: LadderBooking<L>): BookingStatusType {
   if (isClosed(ladder, booking)) return "complete";
   if (pastStaging(ladder, booking) > 0) return "active";
   const staging = CUSTODY_LADDERS[ladder].staging;

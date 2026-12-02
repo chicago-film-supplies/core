@@ -743,7 +743,7 @@ export type ExchangeEligibility =
  * — and against which leg: the api's staging refusals, which the manager's
  * exchange offer did not all check (gap G11 (f)).
  *
- * - Only a line that comes BACK (`ownsKey(type, "out")`): a sale's out units
+ * - Only a line that comes BACK (`ownsKey(type, "held")`): a sale's out units
  *   are the customer's, so there is nothing to take back.
  * - Only units that are out.
  * - Staged against the ORIGINAL leg: an exchange leg's own parent (flat
@@ -752,17 +752,17 @@ export type ExchangeEligibility =
  *   come back on it (api-cloudrun#1154).
  */
 export function exchangeEligibility(args: {
-  booking: { type: string; breakdown: { out: number } };
+  booking: { type: string; breakdown: { held: number } };
   /** The leg the line sits on. */
   leg: { uid: string; exchange: { uid_pair: string } | null };
   /** Every pair on the document, to resolve an exchange leg's parent. */
   pairs: ReadonlyArray<{ uid: string; exchange: { uid_pair: string } | null; collection: unknown | null }>;
 }): ExchangeEligibility {
   const { booking, leg, pairs } = args;
-  if (!ownsKey(booking.type, "out")) {
+  if (!ownsKey(booking.type, "held")) {
     return { ok: false, message: `A ${booking.type} line's units are the customer's once out, so there is nothing to exchange.` };
   }
-  if (booking.breakdown.out <= 0) return { ok: false, message: "No units are out on this line to exchange." };
+  if (booking.breakdown.held <= 0) return { ok: false, message: "No units are out on this line to exchange." };
   const root = leg.exchange === null ? leg.uid : leg.exchange.uid_pair;
   const parent = pairs.find((p) => p.uid === root);
   if (!parent || parent.exchange !== null) {
@@ -771,5 +771,5 @@ export function exchangeEligibility(args: {
   if (parent.collection === null) {
     return { ok: false, message: "This leg collects nothing — only a leg with a return trip can stage an exchange." };
   }
-  return { ok: true, uid_pair: root, out: booking.breakdown.out };
+  return { ok: true, uid_pair: root, out: booking.breakdown.held };
 }

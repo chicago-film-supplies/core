@@ -275,23 +275,23 @@ Deno.test("unplacedEndpoints — the refinement as data, so a writer can 400 on 
     // …and a null collection leg beside a rental, which past draft is an `endpoint` gap.
     assertEquals(unplacedEndpoints(status, [{ delivery: unplaced, collection: null }], rental), [], `${status} null leg`);
   }
-  for (const status of ["quoted", "reserved", "issued", "paid"]) {
+  for (const status of ["quoted", "committed", "issued", "paid"]) {
     assertEquals(unplacedEndpoints(status, [{ delivery: unplaced, collection: unplaced }], rental).length, 4, status);
   }
-  assertEquals(unplacedEndpoints("reserved", [{ delivery: placedEndpoint, collection: placedEndpoint }], rental), []);
+  assertEquals(unplacedEndpoints("committed", [{ delivery: placedEndpoint, collection: placedEndpoint }], rental), []);
   assertEquals(
-    unplacedEndpoints("reserved", [{ delivery: placedEndpoint, collection: { uid: "x", address: null } }], rental),
+    unplacedEndpoints("committed", [{ delivery: placedEndpoint, collection: { uid: "x", address: null } }], rental),
     [{ index: 0, side: "collection", field: "address" }],
   );
 });
 
 Deno.test("unplacedEndpoints — a null collection leg is legal exactly when nothing comes back", async (t) => {
   await t.step("no rental: a null leg is no gap, past draft included", () => {
-    assertEquals(unplacedEndpoints("reserved", [{ delivery: placedEndpoint, collection: null }], [{ type: "sale" }]), []);
+    assertEquals(unplacedEndpoints("committed", [{ delivery: placedEndpoint, collection: null }], [{ type: "sale" }]), []);
   });
   await t.step("a rental: a null leg is ONE gap, named `endpoint`, not two halves", () => {
     assertEquals(
-      unplacedEndpoints("reserved", [{ delivery: placedEndpoint, collection: null }], [{ type: "sale" }, { type: "rental" }]),
+      unplacedEndpoints("committed", [{ delivery: placedEndpoint, collection: null }], [{ type: "sale" }, { type: "rental" }]),
       [{ index: 0, side: "collection", field: "endpoint" }],
     );
   });
@@ -301,7 +301,7 @@ Deno.test("unplacedEndpoints — a null collection leg is legal exactly when not
   await t.step("control: an UNPLACED leg on a sales-only document is still two gaps", () => {
     // `null` means "collects nothing"; `{ uid: null, address: null }` means "not
     // picked yet", and past draft that stays refused whatever the items are.
-    assertEquals(unplacedEndpoints("reserved", [{ delivery: placedEndpoint, collection: { uid: null, address: null } }], []).length, 2);
+    assertEquals(unplacedEndpoints("committed", [{ delivery: placedEndpoint, collection: { uid: null, address: null } }], []).length, 2);
   });
 });
 

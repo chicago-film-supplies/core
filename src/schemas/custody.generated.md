@@ -21,11 +21,11 @@ One stored vocabulary for both ladders (ruling 220); the label is the ladder's. 
 | `damaged` | Damaged | Damaged | yes |
 | `cleaning` | Cleaning | Cleaning | yes |
 | `maintenance` | Maintenance | Maintenance | yes |
-| `lost_unrecovered` | Lost, not recovered | Lost | yes |
+| `lost_unrecovered` | Lost, not recovered | Lost, settled | yes |
 
 ## Ownership, closure and live custody
 
-Derived from each ladder's ownership edges and closure stage (rulings 219, 224), per line type. `owned`: CFS owns units at that stage. `closes`: units there are done. `live`: units there hold custody an edit must keep. A cell no stored key reaches today is shown as the table derives it; the tests pin the reachable cells (ruling 237).
+Derived from each ladder's ownership edges and closure stage (rulings 219, 224), per line type. `owned`: CFS owns units at that stage. `closes`: units there are done. `live`: units there hold custody an edit must keep. `core/tests/custody-stage-table.test.ts` pins every cell as a hand-written literal (ruling 237).
 
 ### Outbound
 
@@ -61,30 +61,6 @@ Derived from each ladder's ownership edges and closure stage (rulings 219, 224),
 | `maintenance` | owned | — |
 | `lost_unrecovered` | closes | closes |
 
-## Stored keys today → stages
-
-The hand-written old → new map the W2 rewrite reuses. It is the same for every line type of a ladder.
-
-| ladder | stored key | stage |
-|---|---|---|
-| outbound | `quoted` | `quoted` |
-| outbound | `reserved` | `committed` |
-| outbound | `prepped` | `staged` |
-| outbound | `out` | `held` |
-| outbound | `returned` | `ended` |
-| outbound | `lost` | `lost` |
-| outbound | `damaged` | `damaged` |
-| outbound | `cleaning` | `cleaning` |
-| outbound | `maintenance` | `maintenance` |
-| inbound | `quoted` | `quoted` |
-| inbound | `ordered` | `committed` |
-| inbound | `transit_inbound` | `transit_to_holder` |
-| inbound | `received` | `staged` |
-| inbound | `stocked` | `held` |
-| inbound | `transit_outbound` | `transit_to_owner` |
-| inbound | `sent_back` | `ended` |
-| inbound | `lost` | `lost_unrecovered` |
-| inbound | `damaged` | `damaged` |
 
 ## Transitions
 

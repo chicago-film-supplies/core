@@ -16,20 +16,15 @@
  */
 import { assert, assertEquals } from "@std/assert";
 import {
-  BOOKING_BREAKDOWN_KEYS,
-  type BookingBreakdownKeyType,
   type BookingLadderType,
   CUSTODY_LADDERS,
-  type CustodyStage,
-  emptyInboundBreakdown,
-  INBOUND_BREAKDOWN_KEYS,
-  type InboundBreakdownKeyType,
+  emptyBookingBreakdown,
   type InboundLineType,
   INITIATOR_DERIVATION,
   INITIATOR_STATUSES,
   type InitiatorStatus,
-  LADDER_STATUSES,
-  type LadderStatus,
+  BOOKING_STATUSES,
+  type BookingStatusType,
   ORDER_STATUS_TRAITS,
   ORDER_STATUSES,
   type OrderStatusType,
@@ -42,7 +37,6 @@ import {
 } from "../src/schemas/mod.ts";
 import { deriveOrderStatus, fullBookingBreakdown } from "../src/utils/bookings.ts";
 import { derivePurchaseStatus } from "../src/utils/bookings-inbound.ts";
-import { deriveCustodyStatus } from "../src/utils/custody.ts";
 import {
   deriveInitiatorStatus,
   deriveLadderStatus,
@@ -52,17 +46,15 @@ import {
   type StageCounts,
 } from "../src/utils/custody-status.ts";
 import { purchaseLineCovers } from "../src/utils/purchase-documents.ts";
-import type { CustodyBaseline } from "./helpers/custody-baseline.ts";
+import { loadCustodyBaseline, RETIRED_KEY_STAGE, shapeStages } from "./helpers/custody-baseline.ts";
 import { isUnpinnedShape, NOT_PINNED } from "./helpers/custody-unpinned.ts";
 
-const FIXTURE: CustodyBaseline = JSON.parse(
-  await Deno.readTextFile(new URL("./fixtures/custody-baseline.json", import.meta.url)),
-);
+const FIXTURE = loadCustodyBaseline();
 
 // ── The literal new→old maps ─────────────────────────────────────────
 
 /** A new booking status → today's, per ladder. Hand-written: it is the claim under test. */
-const LADDER_STATUS_TO_OLD: Readonly<Record<BookingLadderType, Readonly<Record<LadderStatus, string>>>> = {
+const LADDER_STATUS_TO_OLD: Readonly<Record<BookingLadderType, Readonly<Record<BookingStatusType, string>>>> = {
   outbound: {
     quoted: "quoted",
     committed: "reserved",
@@ -85,7 +77,7 @@ const LADDER_STATUS_TO_OLD: Readonly<Record<BookingLadderType, Readonly<Record<L
 const ORDER_STATUS_TO_OLD: Readonly<Record<InitiatorStatus, OrderStatusType>> = {
   draft: "draft",
   quoted: "quoted",
-  committed: "reserved",
+  committed: "committed",
   active: "active",
   complete: "complete",
   canceled: "canceled",
@@ -102,7 +94,7 @@ const PURCHASE_STATUS_TO_OLD: Readonly<Record<InitiatorStatus, PurchaseStatusTyp
 };
 
 /** The fixture cells whose NEW status is finer than today's, by literal (ruling 223). */
-const REFINED: Readonly<Record<string, LadderStatus>> = {
+const REFINED: Readonly<Record<string, BookingStatusType>> = {
   "inbound:sale:quoted": "quoted",
   "inbound:sale:ordered": "committed",
   "inbound:sale:received": "staged",
@@ -115,45 +107,14 @@ const REFINED: Readonly<Record<string, LadderStatus>> = {
 
 // ── Shapes ───────────────────────────────────────────────────────────
 
-/** A fixture shape's breakdown: one key at 2 units, or `a+b` at 1 each. */
-function shapeUnits(shape: string): Record<string, number> {
-  const keys = shape.split("+");
-  return Object.fromEntries(keys.map((k) => [k, keys.length === 1 ? 2 : 1]));
-}
-
-const OUTBOUND_SHAPES: readonly string[] = [...BOOKING_BREAKDOWN_KEYS, "reserved+prepped", "out+returned"];
-const INBOUND_SHAPES: readonly string[] = [...INBOUND_BREAKDOWN_KEYS, "ordered+received"];
+/** The C1 shapes, in the fixture's retired keys: one key at 2 units, or `a+b` at 1 each. */
+const OUTBOUND_SHAPES: readonly string[] = [...Object.keys(RETIRED_KEY_STAGE.outbound), "reserved+prepped", "out+returned"];
+const INBOUND_SHAPES: readonly string[] = [...Object.keys(RETIRED_KEY_STAGE.inbound), "ordered+received"];
 const OUTBOUND_TYPES: readonly OutboundLineType[] = ["rental", "sale", "service", "surcharge"];
 const INBOUND_TYPES: readonly InboundLineType[] = ["sale", "rental"];
 
-function isOutboundKey(k: string): k is BookingBreakdownKeyType {
-  return (BOOKING_BREAKDOWN_KEYS as readonly string[]).includes(k);
-}
-function isInboundKey(k: string): k is InboundBreakdownKeyType {
-  return (INBOUND_BREAKDOWN_KEYS as readonly string[]).includes(k);
-}
-
-function outboundStages(type: OutboundLineType, units: Record<string, number>): StageCounts {
-  const map = CUSTODY_LADDERS.outbound.key_map[type];
-  const out: Partial<Record<CustodyStage, number>> = {};
-  for (const [k, n] of Object.entries(units)) {
-    if (!isOutboundKey(k)) throw new Error(`not an outbound key: ${k}`);
-    out[map[k]] = (out[map[k]] ?? 0) + n;
-  }
-  return out;
-}
-
-function inboundStages(type: InboundLineType, units: Record<string, number>): StageCounts {
-  const map = CUSTODY_LADDERS.inbound.key_map[type];
-  const out: Partial<Record<CustodyStage, number>> = {};
-  for (const [k, n] of Object.entries(units)) {
-    if (!isInboundKey(k)) throw new Error(`not an inbound key: ${k}`);
-    out[map[k]] = (out[map[k]] ?? 0) + n;
-  }
-  return out;
-}
-
-// ── deriveLadderStatus ──────────────────────────────────────────────
+const outboundStages = (shape: string): StageCounts => shapeStages("outbound", shape);
+const inboundStages = (shape: string): StageCounts => shapeStages("inbound", shape);
 
 Deno.test("deriveLadderStatus equals C1's frozen statuses through the new→old map (rental/sale, both ladders)", () => {
   let checked = 0;
@@ -161,7 +122,7 @@ Deno.test("deriveLadderStatus equals C1's frozen statuses through the new→old 
   for (const [type, cells] of Object.entries(FIXTURE.outbound)) {
     if (type !== "rental" && type !== "sale") throw new Error(`unexpected outbound fixture type ${type}`);
     for (const [shape, cell] of Object.entries(cells)) {
-      const status = deriveLadderStatus("outbound", { type, stages: outboundStages(type, shapeUnits(shape)) });
+      const status = deriveLadderStatus("outbound", { type, stages: outboundStages(shape) });
       assertEquals(LADDER_STATUS_TO_OLD.outbound[status], cell.status, `outbound ${type} ${shape}: new ${status}`);
       checked++;
     }
@@ -173,7 +134,7 @@ Deno.test("deriveLadderStatus equals C1's frozen statuses through the new→old 
         skipped++;
         continue;
       }
-      const status = deriveLadderStatus("inbound", { type, stages: inboundStages(type, shapeUnits(shape)) });
+      const status = deriveLadderStatus("inbound", { type, stages: inboundStages(shape) });
       assertEquals(LADDER_STATUS_TO_OLD.inbound[status], cell.status, `inbound ${type} ${shape}: new ${status}`);
       const refined = REFINED[`inbound:${type}:${shape}`];
       if (refined !== undefined) assertEquals(status, refined, `inbound ${type} ${shape} is refined`);
@@ -186,17 +147,6 @@ Deno.test("deriveLadderStatus equals C1's frozen statuses through the new→old 
   assertEquals(skipped, Object.values(NOT_PINNED).flat().length);
 });
 
-Deno.test("deriveLadderStatus equals today's deriveCustodyStatus on the outbound service/surcharge types", () => {
-  for (const type of ["service", "surcharge"] as const) {
-    for (const shape of OUTBOUND_SHAPES) {
-      const units = shapeUnits(shape);
-      const today = deriveCustodyStatus({ type, breakdown: fullBookingBreakdown(units), quantity: 2 });
-      const status = deriveLadderStatus("outbound", { type, stages: outboundStages(type, units) });
-      assertEquals(LADDER_STATUS_TO_OLD.outbound[status], today, `${type} ${shape}`);
-    }
-  }
-});
-
 Deno.test("deriveLadderStatus: every refined cell is in the fixture, and the map is onto today's statuses", () => {
   for (const key of Object.keys(REFINED)) {
     const [, type, shape] = key.split(":");
@@ -205,7 +155,7 @@ Deno.test("deriveLadderStatus: every refined cell is in the fixture, and the map
   // Every new status is reached by some pinned cell on each ladder, except inbound `quoted`'s twin
   // reached through the plan key alone: the map is checked, not decorative.
   for (const ladder of ["outbound", "inbound"] as const) {
-    for (const s of LADDER_STATUSES) assert(LADDER_STATUS_TO_OLD[ladder][s] !== undefined);
+    for (const s of BOOKING_STATUSES) assert(LADDER_STATUS_TO_OLD[ladder][s] !== undefined);
   }
   // Empty booking: closed, so complete, on both ladders (today's `isBookingClosed` / `isInboundBookingClosed` agree).
   assertEquals(deriveLadderStatus("outbound", { type: "rental", stages: {} }), "complete");
@@ -223,11 +173,11 @@ function outboundBookings(): Pair<{ type: OutboundLineType; breakdown: ReturnTyp
   const out: Pair<{ type: OutboundLineType; breakdown: ReturnType<typeof fullBookingBreakdown>; quantity_ordered: number }, "outbound">[] = [];
   for (const type of OUTBOUND_TYPES) {
     for (const shape of OUTBOUND_SHAPES) {
-      const units = shapeUnits(shape);
+      const stages = outboundStages(shape);
       for (const kept of [false, true]) {
         out.push({
-          old: { type, breakdown: fullBookingBreakdown(units), quantity_ordered: kept ? 0 : 2 },
-          next: { type, stages: outboundStages(type, units), kept },
+          old: { type, breakdown: fullBookingBreakdown(stages), quantity_ordered: kept ? 0 : 2 },
+          next: { type, stages, kept },
         });
       }
     }
@@ -235,16 +185,16 @@ function outboundBookings(): Pair<{ type: OutboundLineType; breakdown: ReturnTyp
   return out;
 }
 
-function inboundBookings(): Pair<{ type: InboundLineType; breakdown: ReturnType<typeof emptyInboundBreakdown> }, "inbound">[] {
-  const out: Pair<{ type: InboundLineType; breakdown: ReturnType<typeof emptyInboundBreakdown> }, "inbound">[] = [];
+function inboundBookings(): Pair<{ type: InboundLineType; breakdown: ReturnType<typeof emptyBookingBreakdown> }, "inbound">[] {
+  const out: Pair<{ type: InboundLineType; breakdown: ReturnType<typeof emptyBookingBreakdown> }, "inbound">[] = [];
   for (const type of INBOUND_TYPES) {
     for (const shape of INBOUND_SHAPES) {
       if (isUnpinnedShape(`inbound:${type}`, shape)) continue;
-      const units = shapeUnits(shape);
+      const stages = inboundStages(shape);
       for (const kept of [false, true]) {
         out.push({
-          old: { type, breakdown: { ...emptyInboundBreakdown(), ...units } },
-          next: { type, stages: inboundStages(type, units), kept },
+          old: { type, breakdown: { ...emptyBookingBreakdown(), ...stages } },
+          next: { type, stages, kept },
         });
       }
     }
@@ -296,7 +246,7 @@ Deno.test("deriveInitiatorStatus equals today's derivePurchaseStatus on every st
 Deno.test("deriveInitiatorStatus: a purchase whose units are only received reads committed (refined from today's active)", () => {
   const received: InitiatorBooking<"inbound"> = { type: "rental", stages: { staged: 2 }, kept: false };
   assertEquals(deriveInitiatorStatus("inbound", "active", [received]), "committed");
-  assertEquals(derivePurchaseStatus("active", [{ type: "rental", breakdown: { ...emptyInboundBreakdown(), received: 2 } }]), "active");
+  assertEquals(derivePurchaseStatus("active", [{ type: "rental", breakdown: { ...emptyBookingBreakdown(), staged: 2 } }]), "active");
 });
 
 Deno.test("INITIATOR_DERIVATION: both cells are gaps W2 removes, and each side's value is the one the pins above rely on", () => {
@@ -328,23 +278,17 @@ Deno.test("initiator traits: which statuses STAND equals today's on both sides",
 });
 
 Deno.test("initiator traits: receivable equals ORDER_STATUS_TRAITS (authored, plan, booking status, books nothing)", () => {
-  const planToOld = { quoted: "quoted", committed: "reserved" } as const;
+  const planToOld = { quoted: "quoted", committed: "committed" } as const;
   for (const s of INITIATOR_STATUSES) {
     const next = CUSTODY_LADDERS.outbound.initiator_statuses[s];
     const old = ORDER_STATUS_TRAITS[ORDER_STATUS_TO_OLD[s]];
     assertEquals(next.authored, old.authored, `${s} authored`);
     assertEquals(next.plan_stage === null ? null : planToOld[next.plan_stage], old.planBucket, `${s} plan`);
     assertEquals(next.creates === null, old.booksNothing, `${s} creates`);
-    // Ruling 223: `draft` leaves the booking statuses at W2, so a draft order's fresh booking takes none.
-    if (s === "draft") {
-      assertEquals([next.booking_status, old.asBookingStatus], [null, "draft"]);
-      continue;
-    }
-    assertEquals(
-      next.booking_status === null ? null : LADDER_STATUS_TO_OLD.outbound[next.booking_status],
-      old.asBookingStatus,
-      `${s} booking status`,
-    );
+    // Ruling 223: `draft` left the booking statuses at W2 C10, so a draft order's
+    // fresh booking takes none on both sides now (it read `"draft"` before).
+    // Both speak the one booking-status vocabulary since C10, so no map.
+    assertEquals(next.booking_status, old.asBookingStatus, `${s} booking status`);
   }
   assertEquals(Object.keys(ORDER_STATUS_TRAITS).sort(), [...ORDER_STATUSES].sort());
 });
@@ -355,7 +299,7 @@ Deno.test("initiator traits: payable equals PURCHASE_STATUS_TRAITS where a purch
     if (oldStatus === null) continue;
     const next = CUSTODY_LADDERS.inbound.initiator_statuses[s];
     const old = PURCHASE_STATUS_TRAITS[oldStatus];
-    assertEquals(next.plan_stage === null ? null : "ordered", old.planBucket, `${s} plan`);
+    assertEquals(next.plan_stage === null ? null : "committed", old.planBucket, `${s} plan`);
     assertEquals(next.creates === null, old.planBucket === null, `${s} creates`);
     // Ruling 228: `committed` is the operator's confirmation of an RFQ (`quoted`), a step today's
     // purchase lacks, so it is authored while today's `active` it maps to is not.

@@ -1,7 +1,7 @@
 /**
  * The stage-literal comparison ratchet (custody-unification C9, P1).
  *
- * A comparison against a custody stage name by literal (`key === "out"`,
+ * A comparison against a custody stage name by literal (`key === "held"`,
  * `stage !== "received"`) is a place where code decides something about a
  * stage by its SPELLING rather than reading `CUSTODY_LADDERS`. Spellings are
  * the weak point: the same name means different places on the two ladders
@@ -23,14 +23,24 @@
  * Comment lines are skipped.
  */
 import { assert, assertEquals } from "@std/assert";
-import { BOOKING_BREAKDOWN_KEYS, INBOUND_BREAKDOWN_KEYS, LADDER_CHAIN, OFF_CHAIN_STAGES } from "../src/schemas/mod.ts";
+import { CUSTODY_STAGES, LADDER_CHAIN, OFF_CHAIN_STAGES } from "../src/schemas/mod.ts";
 
 const SRC_DIR = new URL("../src/", import.meta.url);
 const COMMENT_LINE_RE = /^\s*(?:\/\/|\*|\/\*)/;
 
+/**
+ * The stored keys W2 step C10 retired, written out by hand because the lists
+ * that declared them are deleted. A comparison with one of these in `src/` can
+ * never match a stored value after the cutover, so it stays counted.
+ */
+const RETIRED_STORED_KEYS: readonly string[] = [
+  "reserved", "prepped", "out", "returned",
+  "ordered", "transit_inbound", "received", "stocked", "transit_outbound", "sent_back",
+];
+
 /** Every stage spelling, old and new, longest first so the alternation never stops at a prefix. */
 export const STAGE_LITERALS: readonly string[] = [
-  ...new Set<string>([...BOOKING_BREAKDOWN_KEYS, ...INBOUND_BREAKDOWN_KEYS, ...LADDER_CHAIN, ...OFF_CHAIN_STAGES]),
+  ...new Set<string>([...CUSTODY_STAGES, ...LADDER_CHAIN, ...OFF_CHAIN_STAGES, ...RETIRED_STORED_KEYS]),
 ].sort((a, b) => b.length - a.length || a.localeCompare(b));
 
 const alt = STAGE_LITERALS.join("|");
@@ -77,7 +87,7 @@ const BASELINE: Readonly<Record<string, number>> = {
 };
 
 Deno.test("stage-literal ratchet: the literal set is the union of the three vocabularies", () => {
-  for (const s of ["reserved", "out", "received", "sent_back", "committed", "held", "lost_unrecovered", "transit_to_owner"]) {
+  for (const s of ["committed", "held", "received", "sent_back", "committed", "held", "lost_unrecovered", "transit_to_owner"]) {
     assert(STAGE_LITERALS.includes(s), `${s} is missing from the derived stage literals`);
   }
 });
@@ -104,12 +114,12 @@ Deno.test("stage-literal ratchet: the counter bites and skips comments (non-vacu
   const planted: [string, string][] = [[
     "f.ts",
     [
-      'if (key === "out" || key === "prepped") a();',
+      'if (key === "held" || key === "staged") a();',
       'const r = "received" !== stage;',
       'if (k === "lost_unrecovered") b();',
-      ' * if (key === "out") — prose',
+      ' * if (key === "held") — prose',
       '// key === "held"',
-      'const o = { out: 1 }; const s = b.breakdown["out"];',
+      'const o = { held: 1 }; const s = b.breakdown["held"];',
       'if (status === "outstanding") c();',
     ].join("\n"),
   ]];

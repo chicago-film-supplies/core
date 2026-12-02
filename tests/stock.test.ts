@@ -43,10 +43,10 @@ import type {
 function bd(p: Partial<BookingBreakdown> = {}): BookingBreakdown {
   return {
     quoted: 0,
-    reserved: 0,
-    prepped: 0,
-    out: 0,
-    returned: 0,
+    committed: 0,
+    staged: 0,
+    held: 0,
+    ended: 0,
     lost: 0,
     damaged: 0,
     ...p,
@@ -59,30 +59,30 @@ const booking = (type: ComponentTypeType, b: Partial<BookingBreakdown>) => ({
 });
 
 Deno.test("heldByBooking: reserved + prepped, plus out for a rental", () => {
-  assertEquals(heldByBooking(booking("rental", { reserved: 2, prepped: 1, out: 3 })), 6);
+  assertEquals(heldByBooking(booking("rental", { committed: 2, staged: 1, held: 3 })), 6);
   // quoted and the terminal buckets never count
   assertEquals(
-    heldByBooking(booking("rental", { quoted: 9, returned: 4, lost: 2, damaged: 1 })),
+    heldByBooking(booking("rental", { quoted: 9, ended: 4, lost: 2, damaged: 1 })),
     0,
   );
 });
 
 Deno.test("heldByBooking: a SALE's out units are excluded — the movement already dropped quantity_held", () => {
-  assertEquals(heldByBooking(booking("sale", { reserved: 2, prepped: 1, out: 3 })), 3);
+  assertEquals(heldByBooking(booking("sale", { committed: 2, staged: 1, held: 3 })), 3);
   // …and only `out` is excluded, never the whole entry: 5 sold, 2 checked out,
   // the other 3 must keep consuming or they are handed back as available.
-  assertEquals(heldByBooking(booking("sale", { reserved: 3, out: 2 })), 3);
+  assertEquals(heldByBooking(booking("sale", { committed: 3, held: 2 })), 3);
 });
 
 Deno.test("unitsClaimedOnShelves: type-blind, and always includes out", () => {
-  assertEquals(unitsClaimedOnShelves(booking("rental", { reserved: 2, prepped: 1, out: 3 })), 6);
-  assertEquals(unitsClaimedOnShelves(booking("sale", { reserved: 2, prepped: 1, out: 3 })), 6);
+  assertEquals(unitsClaimedOnShelves(booking("rental", { committed: 2, staged: 1, held: 3 })), 6);
+  assertEquals(unitsClaimedOnShelves(booking("sale", { committed: 2, staged: 1, held: 3 })), 6);
 });
 
 Deno.test("⚠️ the two definitions DISAGREE on a fully-out sale — do not unify them", () => {
   // The exact booking that separates them. If this ever passes with the two
   // equal, someone has merged them and one of the two consumers is now wrong.
-  const fullyOutSale = booking("sale", { out: 4 });
+  const fullyOutSale = booking("sale", { held: 4 });
 
   assertEquals(heldByBooking(fullyOutSale), 0, "availability: the sale already dropped quantity_held");
   assertEquals(unitsClaimedOnShelves(fullyOutSale), 4, "allocator: the gate is type-blind");
@@ -96,8 +96,8 @@ Deno.test("⚠️ the two definitions DISAGREE on a fully-out sale — do not un
   // divergence is easy to miss: it needs BOTH a sale AND checked-out units.
   for (
     const b of [
-      booking("rental", { reserved: 2, prepped: 1, out: 3 }),
-      booking("sale", { reserved: 2, prepped: 1 }),
+      booking("rental", { committed: 2, staged: 1, held: 3 }),
+      booking("sale", { committed: 2, staged: 1 }),
     ]
   ) {
     assertEquals(heldByBooking(b), unitsClaimedOnShelves(b));
@@ -105,9 +105,9 @@ Deno.test("⚠️ the two definitions DISAGREE on a fully-out sale — do not un
 });
 
 Deno.test("bookingHoldsStock: the shelf-side liveness gate", () => {
-  assert(bookingHoldsStock(booking("rental", { reserved: 1 })));
-  assert(bookingHoldsStock(booking("sale", { out: 1 })), "a fully-out sale is still physically live");
-  assert(!bookingHoldsStock(booking("rental", { quoted: 5, returned: 3, lost: 1 })));
+  assert(bookingHoldsStock(booking("rental", { committed: 1 })));
+  assert(bookingHoldsStock(booking("sale", { held: 1 })), "a fully-out sale is still physically live");
+  assert(!bookingHoldsStock(booking("rental", { quoted: 5, ended: 3, lost: 1 })));
 });
 
 Deno.test("oosConsumes: the units still OUT of service, zero once terminal", () => {
@@ -187,13 +187,13 @@ const D5 = "2026-06-05T00:00:00.000-05:00";
 const src = (
   type: ComponentTypeType,
   b: Partial<BookingBreakdown>,
-  status: StockBookingSource["status"] = "reserved",
+  status: StockBookingSource["status"] = "committed",
   dates: StockBookingSource["dates"] = { start: D1, end: D5 },
 ): StockBookingSource => ({ type, breakdown: bd(b), status, dates });
 
 Deno.test("unavailableFromBooking: one null covers BOTH exits — not live, and holds nothing", () => {
   assertEquals(
-    unavailableFromBooking(src("rental", { reserved: 2 }, "complete")),
+    unavailableFromBooking(src("rental", { committed: 2 }, "complete")),
     null,
     "a completed booking has left the live set",
   );
@@ -203,12 +203,12 @@ Deno.test("unavailableFromBooking: one null covers BOTH exits — not live, and 
     "a quoted booking is live but holds no units",
   );
   assertEquals(
-    unavailableFromBooking(src("sale", { out: 4 })),
+    unavailableFromBooking(src("sale", { held: 4 })),
     null,
     "a fully-out SALE consumes nothing — the sale movement already dropped quantity_held",
   );
 
-  assertEquals(unavailableFromBooking(src("rental", { reserved: 2, out: 3 })), {
+  assertEquals(unavailableFromBooking(src("rental", { committed: 2, held: 3 })), {
     start: D1,
     end: D5,
     quantity: 5,
@@ -220,7 +220,7 @@ Deno.test("⚠️ unavailableFromBooking carries the sale rule — the same book
   // The one shape that separates them, mirrored from the disagreement test
   // above: identical breakdowns, different `type`, different stored quantity.
   // Availability's answer must follow `heldByBooking`, never the shelf gate.
-  const b = { reserved: 1, out: 3 };
+  const b = { committed: 1, held: 3 };
   assertEquals(unavailableFromBooking(src("rental", b))?.quantity, 4);
   assertEquals(unavailableFromBooking(src("sale", b))?.quantity, 1);
 });
@@ -229,7 +229,7 @@ Deno.test("unavailableFromBooking: a null bound is preserved, never coerced to a
   // A pending sale has no end date. Coercing `end: null` to `end = start` hands
   // the units back as available the day after the sale — a live oversell.
   const pendingSale = unavailableFromBooking(
-    src("sale", { reserved: 2 }, "reserved", { start: D1, end: null }),
+    src("sale", { committed: 2 }, "committed", { start: D1, end: null }),
   );
   assertEquals(pendingSale, { start: D1, end: null, quantity: 2, kind: "booking" });
 });
@@ -545,8 +545,8 @@ function randomCase(seed: number) {
   const bookingCount = next(6);
   for (let i = 0; i < bookingCount; i++) {
     const type: ComponentTypeType = next(2) === 0 ? "rental" : "sale";
-    const status = (["quoted", "reserved", "prepped", "active", "complete"] as const)[next(5)];
-    const breakdown = bd({ quoted: next(3), reserved: next(4), prepped: next(3), out: next(4) });
+    const status = (["quoted", "committed", "staged", "active", "complete"] as const)[next(5)];
+    const breakdown = bd({ quoted: next(3), committed: next(4), staged: next(3), held: next(4) });
     const start = next(5) === 0 ? null : dayIso(next(28));
     const end = next(5) === 0 ? null : dayIso(next(28));
     bookings.push({ type, status, breakdown, dates: { start, end } });
@@ -716,8 +716,8 @@ Deno.test("property: nulling quantity_held changes ONLY quantity_available, in b
 });
 
 Deno.test("checkoutUnits: what a booking still takes off a shelf — reserved + prepped", () => {
-  assertEquals(checkoutUnits({ breakdown: bd({ reserved: 2, prepped: 1, out: 4, returned: 3 }) }), 3);
-  assertEquals(unitsClaimedOnShelves({ breakdown: bd({ reserved: 2, prepped: 1, out: 4, returned: 3 }) }), 7);
+  assertEquals(checkoutUnits({ breakdown: bd({ committed: 2, staged: 1, held: 4, ended: 3 }) }), 3);
+  assertEquals(unitsClaimedOnShelves({ breakdown: bd({ committed: 2, staged: 1, held: 4, ended: 3 }) }), 7);
 });
 
 Deno.test("availableSetsOf: min of the parent and floor(component ÷ per-set), null when a term has not loaded", () => {

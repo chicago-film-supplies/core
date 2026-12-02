@@ -108,7 +108,7 @@ export type CardSiblingBooking = Pick<Booking, "type" | "quantity" | "breakdown"
  *
  * **Start card (delivery)** — the leg's bookings:
  *   - `pre_delivery = Σ (quoted + reserved + prepped)` — still in the warehouse.
- *   - `out          = Σ breakdown.out` — delivery in flight.
+ *   - `out          = Σ breakdown.held` — delivery in flight.
  *   - if `pre_delivery === 0`            → `complete` (everything has at least left)
  *   - else if `out > 0`                  → `active`   (delivery in progress)
  *   - else                                → `planned`  (nothing has moved yet)
@@ -118,21 +118,21 @@ export type CardSiblingBooking = Pick<Booking, "type" | "quantity" | "breakdown"
  *   warehouse but some legs are still mid-cycle. No live incidence today;
  *   tracked as a low-priority follow-up, not a code change.
  *
- * **End card (collection)** — the leg's bookings, filtered to **rentals only** (`ownsKey(b.type, "out")`: the lines that come back). Only a rental has a
- *   collection event — checked out (`breakdown.out > 0`) and later returned —
+ * **End card (collection)** — the leg's bookings, filtered to **rentals only** (`ownsKey(b.type, "held")`: the lines that come back). Only a rental has a
+ *   collection event — checked out (`breakdown.held > 0`) and later returned —
  *   so only a rental can drive the card to `complete`. Sale, service, and
  *   surcharge lines are all excluded:
  *   - a kept **sale** sits permanently at `out = quantity` (a sale is only
  *     rarely returned, and then via the fulfillment flow, never via the card);
  *   - **service** / **surcharge** lines have no return event at all, so their
- *     `breakdown.out` is always 0 and they never reach a terminal
+ *     `breakdown.held` is always 0 and they never reach a terminal
  *     terminal-key (`BOOKING_BREAKDOWN_TERMINAL_KEYS`) counts.
  *   Counting any of their `quantity` toward `total` would leave
  *   `terminal < total` forever and pin the end card `active` after the rentals
  *   are all back.
  *   - `terminal  = Σ terminalQuantity(breakdown)` (returned, lost, damaged, cleaning, maintenance)
  *   - `total     = Σ booking.quantity`
- *   - `still_out = Σ breakdown.out`
+ *   - `still_out = Σ breakdown.held`
  *   - if `terminal === total`              → `complete` (everything collected/written-off)
  *   - else if `terminal > 0 || still_out > 0` → `active`   (collection in progress)
  *   - else                                  → `planned`  (nothing has come back yet)
@@ -157,8 +157,8 @@ export function computeCardStatusFromBookings(
     let preDelivery = 0;
     let out = 0;
     for (const b of siblings) {
-      preDelivery += sumBreakdownKeys(b.breakdown, ["quoted", "reserved", "prepped"]);
-      out += b.breakdown.out;
+      preDelivery += sumBreakdownKeys(b.breakdown, ["quoted", "committed", "staged"]);
+      out += b.breakdown.held;
     }
     if (preDelivery === 0) return "complete";
     if (out > 0) return "active";
@@ -166,7 +166,7 @@ export function computeCardStatusFromBookings(
   }
 
   // edge === "end" — rentals only; sale/service/surcharge have no return event.
-  const rentals = siblings.filter((b) => ownsKey(b.type, "out"));
+  const rentals = siblings.filter((b) => ownsKey(b.type, "held"));
   if (rentals.length === 0) return "complete";
 
   let terminal = 0;
@@ -176,7 +176,7 @@ export function computeCardStatusFromBookings(
     // Every terminal key: a collection whose units came back dirty is complete.
     terminal += terminalQuantity(b.breakdown);
     total += b.quantity;
-    stillOut += b.breakdown.out;
+    stillOut += b.breakdown.held;
   }
   if (terminal === total) return "complete";
   if (terminal > 0 || stillOut > 0) return "active";
@@ -202,7 +202,7 @@ export function computeCardStatusFromBookings(
  *   - else `prepped > 0` → `checkout` (prepped, awaiting check-out)
  *   - else → `null`               (nothing reserved/prepped; quote-only or fully out)
  *
- * **End side (collection)** — **rentals only** (`ownsKey(b.type, "out")`: the lines that come back),
+ * **End side (collection)** — **rentals only** (`ownsKey(b.type, "held")`: the lines that come back),
  * mirroring the end-card status formula. Sale, service, and surcharge lines
  * have no collection event.
  *   - `out > 0` → `return`        (checked-out rental quantity awaiting return)
@@ -233,8 +233,8 @@ export function computeCardActionFromBookings(
     let reserved = 0;
     let prepped = 0;
     for (const b of siblings) {
-      reserved += b.breakdown.reserved;
-      prepped += b.breakdown.prepped;
+      reserved += b.breakdown.committed;
+      prepped += b.breakdown.staged;
     }
     if (reserved > 0) return { source: "fulfillment", value: "prep" };
     if (prepped > 0) return { source: "fulfillment", value: "checkout" };
@@ -244,8 +244,8 @@ export function computeCardActionFromBookings(
   // edge === "end" — rentals only; sale/service/surcharge have no return event.
   let out = 0;
   for (const b of siblings) {
-    if (!ownsKey(b.type, "out")) continue;
-    out += b.breakdown.out;
+    if (!ownsKey(b.type, "held")) continue;
+    out += b.breakdown.held;
   }
   if (out > 0) return { source: "fulfillment", value: "return" };
   return null;

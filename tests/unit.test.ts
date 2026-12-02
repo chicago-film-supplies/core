@@ -203,7 +203,7 @@ Deno.test("UnitRoster: keys are unit numbers; an empty roster is valid", () => {
 
 // ── Booking ──────────────────────────────────────────────────────────
 
-const EMPTY_SETS = { cleaning: [], damaged: [], lost: [], maintenance: [], out: [], prepped: [], returned: [] };
+const EMPTY_SETS = { cleaning: [], damaged: [], lost: [], maintenance: [], lost_unrecovered: [], transit_to_holder: [], transit_to_owner: [], held: [], staged: [], ended: [] };
 
 // The flat delivery id mirrors its ref (core#103), a cross-field rule the walker cannot derive.
 const DELIVERY = {
@@ -228,19 +228,19 @@ Deno.test("Booking.units: absent, null and empty sets all parse", () => {
 });
 
 Deno.test("Booking.units: a bucket names at most as many units as it holds", () => {
-  assert(BookingSchema.safeParse(booking({ ...EMPTY_SETS, out: [1001] }, { out: 2 })).success, "fewer = untracked");
-  assertRefused(BookingSchema.safeParse(booking({ ...EMPTY_SETS, out: [1001, 1002] }, { out: 1 })), "names 2 units but holds 1");
+  assert(BookingSchema.safeParse(booking({ ...EMPTY_SETS, held: [1001] }, { held: 2 })).success, "fewer = untracked");
+  assertRefused(BookingSchema.safeParse(booking({ ...EMPTY_SETS, held: [1001, 1002] }, { held: 1 })), "names 2 units but holds 1");
 });
 
 Deno.test("Booking.units: a unit is in one bucket at a time", () => {
   assertRefused(
-    BookingSchema.safeParse(booking({ ...EMPTY_SETS, out: [1001], returned: [1001] }, { out: 1, returned: 1 })),
+    BookingSchema.safeParse(booking({ ...EMPTY_SETS, held: [1001], ended: [1001] }, { held: 1, ended: 1 })),
     "is in both",
   );
 });
 
 Deno.test("Booking.units: quoted and reserved hold no named units", () => {
-  assert(!BookingSchema.safeParse(booking({ ...EMPTY_SETS, reserved: [1001] }, { reserved: 1 })).success);
+  assert(!BookingSchema.safeParse(booking({ ...EMPTY_SETS, committed: [1001] }, { committed: 1 })).success);
 });
 
 // ── BookingAction ────────────────────────────────────────────────────

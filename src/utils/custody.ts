@@ -24,12 +24,12 @@
  * @module
  */
 import {
-  BOOKING_BREAKDOWN_KEYS,
+  CUSTODY_STAGES,
   BOOKING_UNIT_BUCKETS,
   type Booking,
   type BookingActionType,
   type BookingBreakdown,
-  type BookingBreakdownKeyType,
+  type CustodyStage,
   type BookingLadderType,
   type BookingUnitBucketType,
   type BookingUnitSetsType,
@@ -68,13 +68,12 @@ import {
   breakdownQuantity,
   type FullBookingBreakdown,
   fullBookingBreakdown,
-  isBookingClosed,
   sumBreakdownKeys,
-  terminalQuantity,
 } from "./bookings.ts";
 import { parseBookingId } from "./booking-id.ts";
 import { deriveOOSStatus, sumOOSBreakdown } from "./out-of-service.ts";
 import { TERMINAL_OOS_STATUSES } from "./stock.ts";
+import { deriveLadderStatus } from "./custody-status.ts";
 
 /**
  * A booking as the ruleset reads it. `units` is read when present: `null` or
@@ -102,8 +101,8 @@ export class CustodyRefusal extends Error {
 export interface CustodyTransition {
   rule: CustodyRuleId;
   type: MovementTypeType;
-  from: BookingBreakdownKeyType;
-  to: BookingBreakdownKeyType;
+  from: CustodyStage;
+  to: CustodyStage;
   quantity: number;
   /** The flag's service axis; `null` off the flag rows. */
   service: { from: OOSReasonType | null; to: OOSReasonType | null } | null;
@@ -133,40 +132,6 @@ function serviceFor(rule: CustodyRule): CustodyTransition["service"] {
 
 // ── status ───────────────────────────────────────────────────────────
 
-/**
- * A booking's status, read off its breakdown — ONE rule for every custody write,
- * and TOTAL: every breakdown reads one status, whatever mix of keys it holds.
- *
- * | breakdown (first row that holds)                       | status         |
- * |--------------------------------------------------------|----------------|
- * | no unit in a key that is still work (`isBookingClosed`) | `complete`     |
- * | any unit past `prepped` (`out` or a terminal key)       | `active`       |
- * | prepped = qty                                           | `prepped`      |
- * | prepped > 0                                             | `part-prepped` |
- * | reserved > 0                                            | `reserved`     |
- * | otherwise (only `quoted` is left)                       | `quoted`       |
- *
- * 🔴 **A sale fully `out` reads `complete`** (stock campaign decision 9): its
- * units are the customer's (`ownsKey`), so nothing about it is still work. It
- * read `active` until P1, while `isBookingClosed` read the same booking closed.
- *
- * ⚠️ **Total, so it no longer takes the stored status.** The old last row,
- * "anything else → unchanged", let a rental with units back and units still
- * reserved keep whatever status it was written with. Such a booking is
- * `active` now: custody moved past prepped and is not settled, which is the
- * order-level rule too.
- */
-export function deriveCustodyStatus(
-  booking: Pick<Booking, "type" | "breakdown" | "quantity">,
-): Booking["status"] {
-  const b = fullBookingBreakdown(booking.breakdown);
-  if (isBookingClosed({ type: booking.type, breakdown: b })) return "complete";
-  if (b.out > 0 || terminalQuantity(b) > 0) return "active";
-  if (b.prepped > 0) return b.prepped === booking.quantity ? "prepped" : "part-prepped";
-  if (b.reserved > 0) return "reserved";
-  return "quoted";
-}
-
 // ── apply ────────────────────────────────────────────────────────────
 
 /** What a list of actions does to a booking. */
@@ -187,8 +152,8 @@ export interface CustodyApplication {
 export interface CustodyApplyContext {
   /**
    * Returned units carrying no flag, before this save. Bounds the flags a save
-   * may add off `returned` (every `flag_*_returned`). Defaults to
-   * `breakdown.returned`, and is re-checked by the server against the shelves.
+   * may add off `ended` (every `flag_*_returned`). Defaults to
+   * `breakdown.ended`, and is re-checked by the server against the shelves.
    */
   unflaggedReturned?: number;
 }
@@ -218,7 +183,7 @@ export function applyCustodyActions(
   }
   const breakdown = fullBookingBreakdown(booking.breakdown);
   const units = booking.units == null ? null : copyUnitSets(booking.units);
-  let unflagged = Math.min(ctx.unflaggedReturned ?? breakdown.returned, breakdown.returned);
+  let unflagged = Math.min(ctx.unflaggedReturned ?? breakdown.ended, breakdown.ended);
   let seenForward = false;
   const transitions: CustodyTransition[] = [];
 
@@ -267,12 +232,12 @@ export function applyCustodyActions(
     }
     breakdown[rule.from] -= action.quantity;
     breakdown[rule.to] += action.quantity;
-    // Units landing on `returned` with no flag: a check-in, a flag cleared, a
+    // Units landing on `ended` with no flag: a check-in, a flag cleared, a
     // shelf loss undone. Units leaving it take their unflagged share with them.
-    if (rule.to === "returned" && rule.from !== "returned" && (rule.service === null || rule.service.to === "none")) {
+    if (rule.to === "ended" && rule.from !== "ended" && (rule.service === null || rule.service.to === "none")) {
       unflagged += action.quantity;
     }
-    unflagged = Math.min(unflagged, breakdown.returned);
+    unflagged = Math.min(unflagged, breakdown.ended);
 
     if (arm.movement !== null) {
       transitions.push({
@@ -289,15 +254,15 @@ export function applyCustodyActions(
   }
   return {
     breakdown,
-    status: deriveCustodyStatus({ type: booking.type, breakdown, quantity: booking.quantity }),
+    status: deriveLadderStatus("outbound", { type: booking.type, stages: breakdown }),
     transitions,
     units,
   };
 }
 
-const UNIT_BUCKETS: ReadonlySet<BookingBreakdownKeyType> = new Set(BOOKING_UNIT_BUCKETS);
+const UNIT_BUCKETS: ReadonlySet<CustodyStage> = new Set(BOOKING_UNIT_BUCKETS);
 
-function isUnitBucket(key: BookingBreakdownKeyType): key is BookingUnitBucketType {
+function isUnitBucket(key: CustodyStage): key is BookingUnitBucketType {
   return UNIT_BUCKETS.has(key);
 }
 
@@ -319,7 +284,7 @@ function copyUnitSets(sets: BookingUnitSetsType): BookingUnitSetsType {
  *   conversion) — units this booking does not hold anywhere. Those are shelf
  *   or `unattributed_out` units the roster vouches for, which is the server's
  *   check, not this one;
- * - out of `reserved` (a `prep`): units this booking does not hold anywhere;
+ * - out of `committed` (a `prep`): units this booking does not hold anywhere;
  * - nothing at all: only an `unprep` of untracked prepped units, which drains
  *   a count no unit was ever named for. Every other action on a tracked
  *   booking names its units.
@@ -382,7 +347,7 @@ function moveUnits(
 
 /** A row that puts a flag on units carrying none: every `flag_*_returned`. */
 function addsFlag(rule: CustodyRule): boolean {
-  return rule.from === "returned" && rule.service !== null && rule.service.from === "none";
+  return rule.from === "ended" && rule.service !== null && rule.service.from === "none";
 }
 
 // ── the ladder's movements and where they put units ──────────────────
@@ -413,7 +378,7 @@ export interface CustodyPlaces {
  * when the movement writes no lines (`places: null` — a prep, a rebook).
  *
  * Each end is the kind its custody key implies (`CUSTODY_PLACE_KINDS`) that the
- * movement's contract allows on that side: `out` is a `bookings` place for a
+ * movement's contract allows on that side: `held` is a `bookings` place for a
  * rental and `outside` for a sale, and a `lost` unit stands at its
  * `out-of-service` record. A flag is `locations → locations`: in place.
  *
@@ -422,11 +387,11 @@ export interface CustodyPlaces {
  */
 export function custodyPlaces(
   type: MovementTypeType,
-  custody: { from: BookingBreakdownKeyType; to: BookingBreakdownKeyType },
+  custody: { from: CustodyStage; to: CustodyStage },
 ): CustodyPlaces | null {
   const places = MOVEMENT_CONTRACTS[type].places;
   if (places === null) return null;
-  const pick = (key: BookingBreakdownKeyType, allowed: readonly PlaceKindType[]): PlaceKindType => {
+  const pick = (key: CustodyStage, allowed: readonly PlaceKindType[]): PlaceKindType => {
     const kind = CUSTODY_PLACE_KINDS[key].find((k) => allowed.includes(k));
     if (kind === undefined) throw new Error(`"${type}" cannot carry ${key}: none of its places is one ${key} stands in`);
     return kind;
@@ -520,7 +485,7 @@ export interface CustodyOfferContext {
    * billed, written off or returned to service.
    *
    * Absent, every `lost`/`damaged`/`cleaning`/`maintenance` unit is read as
-   * marked off `out` and undoable, which is the reading the delta form always planned with
+   * marked off `held` and undoable, which is the reading the delta form always planned with
    * (`canonicalLossUndos`); the server re-checks against the records.
    */
   undoable?: Partial<Record<CustodyRuleId, number>>;
@@ -534,37 +499,37 @@ export interface CustodyOfferContext {
  * (removed in custody-actions P4). Two behaviours
  * change, both by owner ruling (2026-09-29):
  *
- * - **No pre-departure loss.** `reserved`/`prepped` units are never offered
+ * - **No pre-departure loss.** `committed`/`staged` units are never offered
  *   Lost or Damaged (gap G1). The fulfillment offers `unprep` plus a shelf
  *   out-of-service record instead.
  * - **Returned units get their own losses and flags** (gap G5): Lost, Damaged,
- *   Cleaning and Maintenance off `returned`, so `‹ Out` is no longer the only
+ *   Cleaning and Maintenance off `ended`, so `‹ Out` is no longer the only
  *   way to reach them. Since P2b those are the `flag_*_returned` rows.
  */
 export function custodyActionsFor(booking: CustodyBooking, ctx: CustodyOfferContext): CustodyOffer[] {
   if (booking.type !== "rental" && booking.type !== "sale") return [];
   const b = fullBookingBreakdown(booking.breakdown);
-  const unflagged = Math.min(ctx.unflaggedReturned ?? b.returned, b.returned);
+  const unflagged = Math.min(ctx.unflaggedReturned ?? b.ended, b.ended);
   const undoable: Partial<Record<CustodyRuleId, number>> = ctx.undoable ?? {
     mark_lost_undo: b.lost,
     mark_damaged_undo: b.damaged,
     mark_cleaning_undo: b.cleaning,
     mark_maintenance_undo: b.maintenance,
   };
-  const natural: CustodyRuleId | null = b.reserved > 0
+  const natural: CustodyRuleId | null = b.committed > 0
     ? "prep"
-    : b.prepped > 0
+    : b.staged > 0
     ? "check_out"
-    : b.out > 0 && ownsKey(booking.type, "out")
+    : b.held > 0 && ownsKey(booking.type, "held")
     ? "check_in"
     : null;
 
   const maxFor = (id: CustodyRuleId): number => {
     switch (id) {
       case "prep":
-        return ctx.canPrepCheckout ? b.reserved : 0;
+        return ctx.canPrepCheckout ? b.committed : 0;
       case "check_out":
-        return ctx.canPrepCheckout ? sumBreakdownKeys(b, ["reserved", "prepped"]) : 0;
+        return ctx.canPrepCheckout ? sumBreakdownKeys(b, ["committed", "staged"]) : 0;
     }
     const rule = custodyRule(id);
     if (addsFlag(rule)) return unflagged;
@@ -593,24 +558,24 @@ export function custodyActionsFor(booking: CustodyBooking, ctx: CustodyOfferCont
 }
 
 /**
- * The breakdown buckets an offer draws from: a `check_out` preps `reserved`
+ * The breakdown buckets an offer draws from: a `check_out` preps `committed`
  * units on the way, so it reads both; every other rule its own `from`. The
  * manager's `sourcesOf` restated it.
  */
-export function custodyOfferSources(rule: CustodyRuleId): BookingBreakdownKeyType[] {
-  return rule === "check_out" ? ["reserved", "prepped"] : [custodyRule(rule).from];
+export function custodyOfferSources(rule: CustodyRuleId): CustodyStage[] {
+  return rule === "check_out" ? ["committed", "staged"] : [custodyRule(rule).from];
 }
 
 /**
  * The actions an offer sends for `quantity` units.
  *
- * Every offer is one action except `check_out` over units still `reserved`:
+ * Every offer is one action except `check_out` over units still `committed`:
  * those are prepped on the way, so the offer sends `[prep, check_out]`. It
  * draws the already-prepped units FIRST — the ones on the prep shelf are the
  * ones going out — and preps only the shortfall.
  *
  * **With `units`** (a unit-tracked booking, the operator's pick): a
- * `check_out` sends every picked unit the booking holds in `prepped` straight
+ * `check_out` sends every picked unit the booking holds in `staged` straight
  * out, lets up to its UNTRACKED prepped count (a conversion's leftover) go out
  * as well, and preps exactly the rest, naming them. An `unprep` with no units
  * picked drains an untracked count and names none. This is the manager's
@@ -628,7 +593,7 @@ export function expandCustodyOffer(
   const path_source_item = [...path];
   if (units === undefined) {
     if (offer.rule === "check_out") {
-      const toPrep = Math.max(0, quantity - booking.breakdown.prepped);
+      const toPrep = Math.max(0, quantity - booking.breakdown.staged);
       return [
         ...(toPrep > 0 ? [{ rule: "prep" as const, quantity: toPrep, path_source_item }] : []),
         { rule: "check_out", quantity, path_source_item },
@@ -638,9 +603,9 @@ export function expandCustodyOffer(
   }
   const picked = [...units].sort((a, b) => a - b);
   if (offer.rule === "check_out") {
-    const prepped = new Set(booking.units?.prepped ?? []);
+    const prepped = new Set(booking.units?.staged ?? []);
     const shelf = picked.filter((n) => !prepped.has(n));
-    const untrackedPrepped = Math.max(0, booking.breakdown.prepped - (booking.units?.prepped.length ?? 0));
+    const untrackedPrepped = Math.max(0, booking.breakdown.staged - (booking.units?.staged.length ?? 0));
     const viaUntracked = Math.min(untrackedPrepped, shelf.length);
     const toPrep = shelf.slice(viaUntracked);
     return [
@@ -657,7 +622,7 @@ export function expandCustodyOffer(
 /** An out-of-service key a delta may lower, and where its mark took the units from. */
 export interface CustodyLossUndo {
   reason: CustodyLossKey;
-  origin: BookingBreakdownKeyType;
+  origin: CustodyStage;
   quantity: number;
 }
 
@@ -685,18 +650,18 @@ export interface CustodyDecomposition {
   /** Their movements, merged per step exactly as the journal writes them. */
   transitions: CustodyTransition[];
   /** What no rule could pair: units still to fall and still to rise. Empty when matched. */
-  residue: { falls: Partial<Record<BookingBreakdownKeyType, number>>; rises: Partial<Record<BookingBreakdownKeyType, number>> };
+  residue: { falls: Partial<Record<CustodyStage, number>>; rises: Partial<Record<CustodyStage, number>> };
 }
 
 /** The undo rule for a loss mark of `reason` taken from `origin`. */
-function undoRuleFor(reason: CustodyLossKey, origin: BookingBreakdownKeyType): CustodyRuleId {
-  if (origin === "out") return `mark_${reason}_undo`;
-  if (origin === "returned") return reason === "lost" ? "mark_lost_returned_undo" : `flag_${reason}_returned_undo`;
+function undoRuleFor(reason: CustodyLossKey, origin: CustodyStage): CustodyRuleId {
+  if (origin === "held") return `mark_${reason}_undo`;
+  if (origin === "ended") return reason === "lost" ? "mark_lost_returned_undo" : `flag_${reason}_returned_undo`;
   throw new Error(`a ${reason} mark cannot have come from "${origin}"`);
 }
 
 /**
- * Every fallen loss unit read as marked off `out` — for PLANNING, where no
+ * Every fallen loss unit read as marked off `held` — for PLANNING, where no
  * record is at hand. The server reads the real origin off each consumed
  * record's mark movement.
  */
@@ -704,7 +669,7 @@ export function canonicalLossUndos(prev: BookingBreakdown, next: BookingBreakdow
   const undos: CustodyLossUndo[] = [];
   for (const reason of CUSTODY_LOSS_KEYS) {
     const fall = breakdownQuantity(prev, reason) - breakdownQuantity(next, reason);
-    if (fall > 0) undos.push({ reason, origin: "out", quantity: fall });
+    if (fall > 0) undos.push({ reason, origin: "held", quantity: fall });
   }
   return undos;
 }
@@ -723,9 +688,9 @@ export function canonicalLossUndos(prev: BookingBreakdown, next: BookingBreakdow
  * ## Pairing order, carried over unchanged
  *
  * Rises are paired in order of how CONSTRAINED they are, not by direction:
- * `reserved` can only be fed by `prepped`, so that pairing is resolved first,
- * and only then the contested `prepped`/`out` rises. Take
- * `{returned: 2, prepped: 2}` → `{out: 2, reserved: 2}`: forward-first pairs
+ * `committed` can only be fed by `staged`, so that pairing is resolved first,
+ * and only then the contested `staged`/`held` rises. Take
+ * `{ended: 2, staged: 2}` → `{held: 2, committed: 2}`: forward-first pairs
  * `prepped → out` and strands `returned → reserved`, while the forced reading
  * is `unprep` + `check_in_undo`.
  *
@@ -734,7 +699,7 @@ export function canonicalLossUndos(prev: BookingBreakdown, next: BookingBreakdow
  * (`returned → reserved` is `check_in_undo`, `check_out_undo`, `unprep`).
  *
  * ⚠️ **What stays residue is a DECISION, not a gap in this function.**
- * `prepped → returned` is a forward multi-hop past `out`, which would record
+ * `prepped → returned` is a forward multi-hop past `held`, which would record
  * units going out and coming back that nobody saw (api-cloudrun#1053); a
  * pre-departure key into `lost`/`damaged` has no row at all (gap G1); and a
  * sale never takes a shelf loss, a flag, `cleaning` or `maintenance` (P2b ruling
@@ -771,14 +736,14 @@ export function decomposeCustodyDelta(
   }
   for (const [id, q] of grouped) add(id, q);
 
-  const falls = new Map<BookingBreakdownKeyType, number>();
-  const rises = new Map<BookingBreakdownKeyType, number>();
-  for (const key of BOOKING_BREAKDOWN_KEYS) {
+  const falls = new Map<CustodyStage, number>();
+  const rises = new Map<CustodyStage, number>();
+  for (const key of CUSTODY_STAGES) {
     const delta = breakdownQuantity(next, key) - mid[key];
     if (delta < 0) falls.set(key, -delta);
     else if (delta > 0) rises.set(key, delta);
   }
-  const take = (fallKey: BookingBreakdownKeyType, riseKey: BookingBreakdownKeyType): number => {
+  const take = (fallKey: CustodyStage, riseKey: CustodyStage): number => {
     const taken = Math.min(falls.get(fallKey) ?? 0, rises.get(riseKey) ?? 0);
     if (taken > 0) {
       falls.set(fallKey, (falls.get(fallKey) ?? 0) - taken);
@@ -787,38 +752,38 @@ export function decomposeCustodyDelta(
     return taken;
   };
 
-  const unprepDirect = take("prepped", "reserved");
-  const prepDirect = take("reserved", "prepped");
-  const outFromPrepped = take("prepped", "out");
-  const outFromReserved = take("reserved", "out");
+  const unprepDirect = take("staged", "committed");
+  const prepDirect = take("committed", "staged");
+  const outFromPrepped = take("staged", "held");
+  const outFromReserved = take("committed", "held");
   add("prep", prepDirect + outFromReserved);
   add("check_out", outFromPrepped + outFromReserved);
-  add("check_in", take("out", "returned"));
-  add("mark_damaged", take("out", "damaged"));
-  add("mark_lost", take("out", "lost"));
+  add("check_in", take("held", "ended"));
+  add("mark_damaged", take("held", "damaged"));
+  add("mark_lost", take("held", "lost"));
   // A sale takes no shelf loss, no flag and no cleaning/maintenance (P2b ruling 4).
   if (!isSale) {
-    add("mark_lost_returned", take("returned", "lost"));
-    add("flag_damaged_returned", take("returned", "damaged"));
+    add("mark_lost_returned", take("ended", "lost"));
+    add("flag_damaged_returned", take("ended", "damaged"));
     for (const r of ["cleaning", "maintenance"] as const) {
-      add(`mark_${r}`, take("out", r));
-      add(`flag_${r}_returned`, take("returned", r));
+      add(`mark_${r}`, take("held", r));
+      add(`flag_${r}_returned`, take("ended", r));
     }
     // A fall of one flag reason against a rise of another is a correction on
     // the record, and the booking moves with it (P2b ruling 1).
     for (const rule of CUSTODY_RULES) {
-      if (rule.stage === "service" && rule.from !== "returned" && rule.to !== "returned") {
+      if (rule.stage === "service" && rule.from !== "ended" && rule.to !== "ended") {
         add(rule.id, take(rule.from, rule.to));
       }
     }
   }
 
   // ── rewinds, at every depth, for both types (a sale's are typed reversals) ──
-  const outFromReturned = take("returned", "out");
-  const preppedFromOut = take("out", "prepped");
-  const reservedFromOut = take("out", "reserved");
-  const preppedFromReturned = take("returned", "prepped");
-  const reservedFromReturned = take("returned", "reserved");
+  const outFromReturned = take("ended", "held");
+  const preppedFromOut = take("held", "staged");
+  const reservedFromOut = take("held", "committed");
+  const preppedFromReturned = take("ended", "staged");
+  const reservedFromReturned = take("ended", "committed");
   add("check_in_undo", outFromReturned + preppedFromReturned + reservedFromReturned);
   add("check_out_undo", preppedFromOut + reservedFromOut + preppedFromReturned + reservedFromReturned);
   add("unprep", unprepDirect + reservedFromOut + reservedFromReturned);
@@ -862,7 +827,7 @@ export function decomposeCustodyDelta(
  */
 export function custodyRuleForMovement(
   type: MovementTypeType,
-  custody: { from: BookingBreakdownKeyType | null; to: BookingBreakdownKeyType | null } | null,
+  custody: { from: CustodyStage | null; to: CustodyStage | null } | null,
   service: { from: OOSReasonType | null; to: OOSReasonType | null } | null | undefined,
   bookingType: "rental" | "sale",
 ): CustodyRule | null {
@@ -1389,10 +1354,10 @@ export function lossUndoRefusal(
         `record when its reason changed, so it has no mark of its own to undo; adjust it on the record (${at}).`,
     );
   }
-  // An in-building mark off `returned` is a `flag`; every other mark is its own type.
+  // An in-building mark off `ended` is a `flag`; every other mark is its own type.
   const expectedType = reason === "lost"
     ? "mark_lost"
-    : mark?.type === "flag" && mark.custody?.from === "returned"
+    : mark?.type === "flag" && mark.custody?.from === "ended"
     ? "flag"
     : `mark_${reason}`;
   if (
@@ -1441,10 +1406,10 @@ export function lossUndoRefusal(
   return null;
 }
 
-/** Where a consumable record's mark took its units from: `out` or `returned`, or `null` when unreadable. */
-export function lossRecordOrigin(view: LossRecordView): "out" | "returned" | null {
+/** Where a consumable record's mark took its units from: `held` or `ended`, or `null` when unreadable. */
+export function lossRecordOrigin(view: LossRecordView): "held" | "ended" | null {
   const from = view.mark?.custody?.from;
-  return from === "out" || from === "returned" ? from : null;
+  return from === "held" || from === "ended" ? from : null;
 }
 
 /**
@@ -1559,7 +1524,7 @@ export function planReclassification(args: {
     );
   }
   // Only a line that comes back carries cleaning and maintenance buckets (P2b ruling 4).
-  if (owner === "booking" && (booking === null || !ownsKey(booking.type, "out"))) {
+  if (owner === "booking" && (booking === null || !ownsKey(booking.type, "held"))) {
     return refuse(
       `Cannot change the reason of ${label}: a ${booking?.type ?? "missing"} booking takes no cleaning or maintenance.`,
     );
@@ -1621,16 +1586,14 @@ export function reclassifyRefusal(args: Parameters<typeof planReclassification>[
 // ── undoing a rental extension (api-cloudrun#1235, gap G11 (d)) ──────
 
 /**
- * The ladder a rental extension rebooks on. An order's extension moves `out`
- * units between outbound bookings with `rebook_out` / `rebook_in`; a subrent's
- * (one-document-model ruling 57) moves `stocked` units between inbound bookings
- * with their twins `subrent_rebook_out` / `subrent_rebook_in` (ruling 59). The
- * rules are the same rules, so they are ONE function over this table, never a
- * copy per side; only the held bucket, the movement types and the nouns differ.
+ * The ladder a rental extension rebooks on. Both move `held` units (ruling
+ * 220): an order's between outbound bookings with `rebook_out` / `rebook_in`,
+ * a subrent's (one-document-model ruling 57) between inbound bookings with
+ * their twins `subrent_rebook_out` / `subrent_rebook_in` (ruling 59). The rules
+ * are the same rules, so they are ONE function over this table, never a copy
+ * per side; only the movement types and the nouns differ.
  */
 export interface RebookLadder {
-  /** The bucket an extension moves: what the customer still has, or what CFS still holds from the supplier. */
-  held: "out" | "stocked";
   /** The movement that puts units on the new leg's booking. */
   rebookIn: "rebook_in" | "subrent_rebook_in";
   /** The movement that takes them off the old leg's. */
@@ -1652,9 +1615,8 @@ export interface RebookLadder {
   };
 }
 
-/** An order's extension: `out` units, `rebook_out` / `rebook_in`. */
+/** An order's extension: `rebook_out` / `rebook_in`. */
 export const OUTBOUND_REBOOK: RebookLadder = {
-  held: "out",
   rebookIn: "rebook_in",
   rebookOut: "rebook_out",
   bookingsCollection: "bookings",
@@ -1667,9 +1629,8 @@ export const OUTBOUND_REBOOK: RebookLadder = {
   },
 };
 
-/** A subrent's extension (ruling 57): `stocked` units, `subrent_rebook_out` / `subrent_rebook_in`. */
+/** A subrent's extension (ruling 57): `subrent_rebook_out` / `subrent_rebook_in`. */
 export const INBOUND_REBOOK: RebookLadder = {
-  held: "stocked",
   rebookIn: "subrent_rebook_in",
   rebookOut: "subrent_rebook_out",
   bookingsCollection: "bookings-inbound",
@@ -1690,9 +1651,9 @@ export interface RebookBooking {
   uid: string;
   name: string;
   /** Every key a breakdown carries is summed; the held one is read by name. */
-  breakdown: { readonly out?: number; readonly stocked?: number };
+  breakdown: { readonly held?: number };
   quantity_ordered?: number | null;
-  units: { readonly out?: readonly number[]; readonly stocked?: readonly number[] } | null;
+  units: { readonly held?: readonly number[] } | null;
 }
 
 /** Σ every key of a breakdown, whichever ladder's it is. */
@@ -1723,7 +1684,7 @@ export type ExtensionUndoPlan =
  * Refused unless:
  * - the leg holds bookings, and every movement on them is the `rebook_in` that
  *   put their units there (a check-in, mark or prep since refuses);
- * - every booking on the leg holds nothing but the `out` the order still asks
+ * - every booking on the leg holds nothing but the `held` the order still asks
  *   for (`quantity_ordered`), exactly the quantity its `rebook_in`s brought,
  *   and on a serialized booking exactly the units they named;
  * - the `rebook_in`s name bookings on ONE other leg, A, which the order still
@@ -1771,7 +1732,7 @@ export function extensionUndoRefusal(args: {
 
   let units = 0;
   for (const b of onLeg) {
-    const out = b.breakdown[ladder.held] ?? 0;
+    const out = b.breakdown.held ?? 0;
     const brought = rebooksIn.filter((m) => m.uid_booking === b.uid);
     if (brought.length === 0) {
       if (breakdownTotal(b.breakdown) === 0) continue;
@@ -1786,7 +1747,7 @@ export function extensionUndoRefusal(args: {
     if (quantity !== out) return refuse(`${b.name}: the undo returns ${quantity} of the ${out} ${w.held} on this leg`);
     if (b.units != null) {
       const named = new Set(brought.flatMap((m) => m.units.map((u) => u.number)));
-      const held = b.units[ladder.held] ?? [];
+      const held = b.units.held ?? [];
       if (held.length !== out || held.some((n) => !named.has(n)) || named.size !== out) {
         return refuse(`${b.name}: this leg's units changed since the extension, so it cannot be undone`);
       }
@@ -1816,7 +1777,7 @@ export interface CustodyTransferHalf {
   type: "rebook_out" | "rebook_in" | "unprep" | "prep";
   uid_booking: string;
   quantity: number;
-  custody: { from: BookingBreakdownKeyType | null; to: BookingBreakdownKeyType | null };
+  custody: { from: CustodyStage | null; to: CustodyStage | null };
   /** The booking on the other side, named in the movement's `sources[]`. */
   counterpart: string;
   /** The units it names, ascending; `[]` on a bulk booking. */
@@ -1825,7 +1786,7 @@ export interface CustodyTransferHalf {
 
 /** One bucket's worth of a transfer: its halves, outs before ins, in apply order. */
 export interface CustodyTransferStep {
-  bucket: BookingBreakdownKeyType;
+  bucket: CustodyStage;
   halves: CustodyTransferHalf[];
 }
 
@@ -1848,7 +1809,7 @@ export type CustodyTransferPlan = { ok: true; steps: CustodyTransferStep[] } | {
  * unit-tracked members each half names the units that left or joined the
  * bucket, and the two sides must name the same ones.
  *
- * **Different products** (a substitution): only `prepped` may move, as an
+ * **Different products** (a substitution): only `staged` may move, as an
  * `unprep` `{prepped → reserved}` on each giver and a `prep`
  * `{reserved → prepped}` on each taker. Refused when any custody past prepped
  * would move, or when a member is unit-tracked (its units cannot be renamed
@@ -1857,7 +1818,7 @@ export type CustodyTransferPlan = { ok: true; steps: CustodyTransferStep[] } | {
  *
  * Refused in both modes when a custody bucket does not net to zero across the
  * members: a transfer moves custody, it never creates or destroys it. The plan
- * keys (`quoted`, `reserved`) are the order's and are not compared, except
+ * keys (`quoted`, `committed`) are the order's and are not compared, except
  * that a cross-product `unprep`/`prep` lands in them.
  */
 export function planCustodyTransfer(args: {
@@ -1884,7 +1845,7 @@ export function planCustodyTransfer(args: {
       return refuse(`The ${bucket} units on these bookings change by ${net} in total: a transfer cannot create or remove custody`);
     }
     if (!sameProduct) {
-      if (bucket !== "prepped") {
+      if (bucket !== "staged") {
         return refuse(
           `${deltas[0].m.uid}: ${bucket} units cannot move to another product. Only prepped units move with a substitution; ` +
             "add a line for the rest.",
@@ -1920,14 +1881,14 @@ export function planCustodyTransfer(args: {
       halves.push(
         sameProduct
           ? { type: "rebook_out", uid_booking: g.m.uid, quantity: -g.delta, custody: { from: bucket, to: null }, counterpart: takers[0].m.uid, units: moved(g.m, -1) }
-          : { type: "unprep", uid_booking: g.m.uid, quantity: -g.delta, custody: { from: "prepped", to: "reserved" }, counterpart: takers[0].m.uid, units: [] },
+          : { type: "unprep", uid_booking: g.m.uid, quantity: -g.delta, custody: { from: "staged", to: "committed" }, counterpart: takers[0].m.uid, units: [] },
       );
     }
     for (const t of takers) {
       halves.push(
         sameProduct
           ? { type: "rebook_in", uid_booking: t.m.uid, quantity: t.delta, custody: { from: null, to: bucket }, counterpart: main.uid, units: moved(t.m, 1) }
-          : { type: "prep", uid_booking: t.m.uid, quantity: t.delta, custody: { from: "reserved", to: "prepped" }, counterpart: main.uid, units: [] },
+          : { type: "prep", uid_booking: t.m.uid, quantity: t.delta, custody: { from: "committed", to: "staged" }, counterpart: main.uid, units: [] },
       );
     }
     steps.push({ bucket, halves });
@@ -1942,20 +1903,20 @@ export function planCustodyTransfer(args: {
  */
 export function substitutionCapacity(
   x: Pick<Booking, "uid" | "breakdown"> & Partial<Pick<Booking, "units">>,
-): { prepped: number; refusal: string | null } {
+): { staged: number; refusal: string | null } {
   const b = fullBookingBreakdown(x.breakdown);
-  const past = sumBreakdownKeys(b, CUSTODY_HISTORY_KEYS.filter((k) => k !== "prepped"));
+  const past = sumBreakdownKeys(b, CUSTODY_HISTORY_KEYS.filter((k) => k !== "staged"));
   if (past > 0) {
     return {
-      prepped: 0,
+      staged: 0,
       refusal: `${past} unit(s) are already past the prep shelf (out, back or out of service), so this line cannot be ` +
         "substituted. Add a line for the replacement instead.",
     };
   }
-  if (x.units != null && b.prepped > 0) {
-    return { prepped: 0, refusal: "Its units are tracked by number: unprep them, then prep the substitute's units." };
+  if (x.units != null && b.staged > 0) {
+    return { staged: 0, refusal: "Its units are tracked by number: unprep them, then prep the substitute's units." };
   }
-  return { prepped: b.prepped, refusal: null };
+  return { staged: b.staged, refusal: null };
 }
 
 // ── Rental extension: per-line rebook checks (core#130 row 12) ──────
@@ -2039,7 +2000,7 @@ export interface RebookProblem {
  * 1. the fulfillment row holds what the order row does;
  * 2. a serialized row names its units, a counted row names none, and a pick
  *    names each unit once per booking and exactly `quantity` of them;
- * 3. no more than the booking's `out` extend, and an `extend` never lands on a
+ * 3. no more than the booking's `held` extend, and an `extend` never lands on a
  *    leg that already holds the booking;
  * 4. a named unit is out on the booking — or, up to the booking's untracked
  *    count, one of the roster's `unattributed_out` units (owner, 2026-10-07);
@@ -2076,7 +2037,7 @@ export function rebookProblems(args: {
       });
     }
     if (line.serialized && line.units === undefined) {
-      const stay = ladder.held === "out" ? "stay out" : "stay with CFS";
+      const stay = ladder.words.held === "out" ? "stay out" : "stay with CFS";
       problems.push({ code: "units_required", path, message: `${line.name}: its units are tracked by number — name the units that ${stay}` });
     }
     if (!line.serialized && line.units !== undefined) {
@@ -2105,7 +2066,7 @@ export function rebookProblems(args: {
 
   for (const [from, grain] of grains) {
     const a = args.bookings.get(from)!;
-    const out = a.breakdown[ladder.held] ?? 0;
+    const out = a.breakdown.held ?? 0;
     if (args.kind === "undo") {
       if (breakdownTotal(a.breakdown) !== out || a.quantity_ordered !== out) {
         problems.push({
@@ -2117,7 +2078,7 @@ export function rebookProblems(args: {
       } else if (grain.quantity !== out) {
         problems.push({ code: "undo_partial", uid_booking: a.uid, message: `${a.name}: the undo returns ${grain.quantity} of the ${out} ${w.held} on this leg` });
       } else {
-        const named = a.units?.[ladder.held] ?? [];
+        const named = a.units?.held ?? [];
         if (grain.units !== null && (named.length !== out || named.some((n) => !grain.units!.includes(n)))) {
           problems.push({ code: "undo_units_changed", uid_booking: a.uid, message: `${a.name}: this leg's units changed since the extension, so it cannot be undone` });
         }
@@ -2139,7 +2100,7 @@ export function rebookProblems(args: {
       });
       continue;
     }
-    const aOut = a.units?.[ladder.held] ?? [];
+    const aOut = a.units?.held ?? [];
     const unrecorded = new Set(pool);
     const notOwn = grain.units.filter((n) => !aOut.includes(n));
     const notOut = notOwn.filter((n) => !unrecorded.has(n));

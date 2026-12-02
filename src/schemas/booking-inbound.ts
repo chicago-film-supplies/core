@@ -20,7 +20,7 @@
  *   bookings the same field in place of `uid_order`;
  * - `number` — the PURCHASE's number;
  * - `type` — `sale | rental` only (`InboundBookingTypeEnum`);
- * - `status` — `ordered | active | complete` ({@link INBOUND_BOOKING_STATUSES});
+ * - `status` — the one booking status vocabulary (`BOOKING_STATUSES`, ruling 223);
  * - `breakdown` / `units` — the inbound ladder;
  * - `quantity_ordered` — REQUIRED: there is no legacy population to forgive.
  *
@@ -32,17 +32,16 @@
  */
 import { z } from "zod";
 import { BookingId, FirestoreId, OutOfServiceId } from "./_uid.ts";
+import { type InboundBookingTypeType, InboundBookingTypeEnum } from "./_inbound-breakdown.ts";
 import {
-  type InboundBookingTypeType,
-  InboundBookingTypeEnum,
-  type InboundBreakdown,
+  BOOKING_UNIT_BUCKETS,
+  type BookingBreakdown,
+  type BookingUnitSetsType,
+  BookingUnitSetsSchema,
   InboundBreakdownSchema,
-  INBOUND_UNIT_BUCKETS,
-  type InboundUnitSetsType,
-  InboundUnitSetsSchema,
-} from "./_inbound-breakdown.ts";
+} from "./_breakdown.ts";
 import { checkBookingCollection, checkBookingDelivery, checkBookingUnitsWithin, checkStagedClaims } from "./_booking-refines.ts";
-import { BOOKING_CORE, type Booking, type BookingStore } from "./booking.ts";
+import { BOOKING_CORE, type Booking, BookingStatusEnum, type BookingStatusType, type BookingStore } from "./booking.ts";
 import type { FirestoreTimestampType } from "./common.ts";
 import { ItemUid } from "./_uid.ts";
 import { chicagoInstant } from "./_datetime.ts";
@@ -55,22 +54,6 @@ import {
 } from "./transaction.ts";
 import { type InboundCustodyRuleId, InboundCustodyRuleIdEnum, inboundCustodyRule } from "./custody.ts";
 import { CUSTODY_TRANSITION_IDS, CUSTODY_TRANSITIONS, isLadderTransition } from "./custody-transitions.ts";
-
-/**
- * An inbound booking's status, DERIVED from its breakdown and never sent:
- * `ordered` while every unit is still plan, `complete` once every unit sits in
- * a terminal key for its type (`isInboundTerminal`), else `active`.
- *
- * ⚠️ **Not the outbound vocabulary.** `reserved` / `part-prepped` / `prepped`
- * name preparation stages a supplier's units never pass through, and `draft` /
- * `quoted` have no writer on this ladder (rulings 2, 56). The default the 7a
- * spec took (D6).
- */
-export const INBOUND_BOOKING_STATUSES = ["ordered", "active", "complete"] as const;
-/** One inbound booking status. */
-export type InboundBookingStatusType = typeof INBOUND_BOOKING_STATUSES[number];
-/** Zod enum over {@link INBOUND_BOOKING_STATUSES}. */
-export const InboundBookingStatusEnum: z.ZodType<InboundBookingStatusType> = z.enum(INBOUND_BOOKING_STATUSES);
 
 /**
  * The purchase an inbound booking books — a `DocSource` narrowed to its one
@@ -105,7 +88,7 @@ export interface InboundBooking {
   /** The PURCHASE's number. */
   number: number;
   type: InboundBookingTypeType;
-  status: InboundBookingStatusType;
+  status: BookingStatusType;
   /** The PHYSICAL number — `Σ breakdown`, as on the outbound grain. */
   quantity: number;
   /**
@@ -114,9 +97,9 @@ export interface InboundBooking {
    * knows it. `0` on a KEPT booking (its line was closed to 0 with units in hand).
    */
   quantity_ordered: number;
-  breakdown: InboundBreakdown;
+  breakdown: BookingBreakdown;
   /** Named units per bucket on a serialized product; `null` when not unit-tracked. */
-  units: InboundUnitSetsType | null;
+  units: BookingUnitSetsType | null;
   dates: Booking["dates"];
   destinations: Booking["destinations"];
   stores: BookingStore[];
@@ -154,12 +137,12 @@ export const InboundBookingSchema: z.ZodType<InboundBooking> = z.strictObject({
   // detail when it exists.
   number: z.int().meta({ column: true, label: "#", linkTo: "purchaseDetail", serverSortVia: "number" }),
   type: InboundBookingTypeEnum.meta({ column: true, label: "Type" }),
-  status: InboundBookingStatusEnum.meta({ column: true, label: "Status" }),
+  status: BookingStatusEnum.meta({ column: true, label: "Status" }),
   quantity: BOOKING_CORE.quantity,
   // Not "Ordered": that heading is `breakdown.ordered`'s (display rule T9).
   quantity_ordered: z.int().min(0).meta({ column: true, label: "Quantity ordered" }),
   breakdown: InboundBreakdownSchema,
-  units: InboundUnitSetsSchema.nullable(),
+  units: BookingUnitSetsSchema.nullable(),
   dates: BOOKING_CORE.dates,
   destinations: BOOKING_CORE.destinations,
   stores: BOOKING_CORE.stores,
@@ -174,8 +157,8 @@ export const InboundBookingSchema: z.ZodType<InboundBooking> = z.strictObject({
   .superRefine(checkInboundSource)
   .superRefine(checkBookingCollection)
   .superRefine(checkBookingDelivery)
-  .superRefine(checkBookingUnitsWithin(INBOUND_UNIT_BUCKETS))
-  .superRefine(checkStagedClaims("received"))
+  .superRefine(checkBookingUnitsWithin(BOOKING_UNIT_BUCKETS))
+  .superRefine(checkStagedClaims("staged"))
   .meta({
     title: "InboundBooking",
     collection: "bookings-inbound",

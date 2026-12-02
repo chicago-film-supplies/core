@@ -33,12 +33,12 @@
  */
 import type { BookingLadderType, LadderLineType } from "../schemas/mod.ts";
 import { grainKeep, type GrainRow } from "./bookings.ts";
-import { type LadderBreakdown, ladderLiveCustody } from "./custody-status.ts";
+import { ladderLiveCustody, type StageCounts } from "./custody-status.ts";
 
 /** What {@link custodyGrainKeeps} reads of a stored booking on ladder `L`. */
 export interface LadderCustodyFacts<L extends BookingLadderType> {
   readonly type: LadderLineType<L>;
-  readonly breakdown: LadderBreakdown<L>;
+  readonly breakdown: StageCounts;
 }
 
 /** One row at a grain, before and after an initiator edit. */

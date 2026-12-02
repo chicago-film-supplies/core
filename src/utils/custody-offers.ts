@@ -55,7 +55,6 @@
 import {
   type BookingLadderType,
   chainIndex,
-  CUSTODY_LADDERS,
   CUSTODY_STAGES,
   CUSTODY_TRANSITION_IDS,
   CUSTODY_TRANSITIONS,
@@ -70,7 +69,7 @@ import {
   stageCloses,
   type TransitionArm,
 } from "../schemas/mod.ts";
-import { type LadderBreakdown, type StageCounts, storedStages } from "./custody-status.ts";
+import type { StageCounts } from "./custody-status.ts";
 import { journalOrder, type JournalOrdered } from "./journal.ts";
 import { parseMovementId } from "./movements.ts";
 
@@ -144,7 +143,7 @@ export interface LadderOfferBooking<L extends BookingLadderType> {
   /** Its id: which of a document journal's movements are its own (`OfferJournalMovement.uid_booking`). */
   readonly uid?: string;
   readonly type: LadderLineType<L>;
-  readonly breakdown: LadderBreakdown<L>;
+  readonly breakdown: StageCounts;
 }
 
 /** The ladder's slot on a transition, or `null` where it has none. */
@@ -202,7 +201,7 @@ export function custodyOffers<L extends BookingLadderType>(
   journal: readonly OfferJournalMovement[],
   ctx: LadderOfferContext,
 ): LadderOffer[] {
-  const stages = storedStages(ladder, booking.type, booking.breakdown);
+  const stages = booking.breakdown ?? {};
   const natural = naturalTransition(ladder, booking.type, stages);
   const unflagged = Math.min(ctx.unflaggedReturned ?? at(stages, "ended"), at(stages, "ended"));
 
@@ -292,8 +291,7 @@ function movementUndos<L extends BookingLadderType>(
   ctx: LadderOfferContext,
 ): LadderOffer[] {
   const type = booking.type;
-  const maps: Readonly<Record<string, Readonly<Record<string, CustodyStage>>>> = CUSTODY_LADDERS[ladder].key_map;
-  const stageOf = (key: string | null): CustodyStage | undefined => (key === null ? undefined : maps[type]?.[key]);
+  const stageOf = (key: CustodyStage | null): CustodyStage | undefined => key ?? undefined;
   const ordered = [...journal].sort(journalOrder);
   const self = booking.uid ?? "";
   const bookingOf = (m: OfferJournalMovement): string => m.uid_booking ?? self;

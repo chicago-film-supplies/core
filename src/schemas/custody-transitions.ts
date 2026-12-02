@@ -27,7 +27,7 @@
  * `tests/custody-transitions.test.ts` maps every old row onto exactly one slot
  * and back. `rule` is deleted at W2.
  *
- * ⚠️ **The stages are TODAY's keys mapped through each ladder's `key_map`**, so
+ * ⚠️ **The stages are the stored keys** (one vocabulary since W2 C10), so
  * an outbound loss is `held → lost` and an inbound settle is
  * `held → lost_unrecovered`. Ruling 212 moves the outbound terminal loss to
  * `lost_unrecovered` at W2; that is an edit to this table then.

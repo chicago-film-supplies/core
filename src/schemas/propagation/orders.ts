@@ -201,7 +201,7 @@ const CUSTODY_REPLAY: EnforcementRef = {
   kind: "audit",
   ref: "api-cloudrun/scripts/audit-custody-replay.ts",
   clause:
-    "the `one movement per type per booking, idempotent under replay` half — every booking with a log is reproduced by folding it, over the five FULFILLMENT keys. `quoted`/`reserved` are deliberately out of scope (they follow order status, not a physical event). Exits 1 on any divergence.",
+    "the `one movement per type per booking, idempotent under replay` half — every booking with a log is reproduced by folding it, over the five FULFILLMENT keys. `quoted`/`committed` are deliberately out of scope (they follow order status, not a physical event). Exits 1 on any divergence.",
   gates: true,
 };
 
@@ -256,7 +256,7 @@ const ORDER_ROLLUP_FOLD: EnforcementRef = {
   ref:
     "api-cloudrun/tests/integration/bookings/bookings.test.ts::returns 1 + loses 1 + damages 1 → cowrites two OOS records and auto-completes order",
   clause:
-    "the roll-up + auto-complete half — the anchored step closes every quantity (return + loss + damage) and DOES auto-complete; the sibling step `returns 1 of 3 — order roll-up updated, no OOS, no auto-complete` is the partial return that does not. ⚠️ Both assert ABSOLUTE roll-up values read back off the order (`bookings_breakdown.out === 2`, `.returned === 1`, …), which is what makes them a check on the fold rather than on the delta this ref used to name — a delta-shaped assertion would have passed against either mechanism and told you nothing about which one ran. Covers neither the sibling-bookings READ that feeds the fold nor the `orderChanged` gate that decides whether the order is written at all. Runs in `deno task test` (pre-push), not the hermetic CI gate.",
+    "the roll-up + auto-complete half — the anchored step closes every quantity (return + loss + damage) and DOES auto-complete; the sibling step `returns 1 of 3 — order roll-up updated, no OOS, no auto-complete` is the partial return that does not. ⚠️ Both assert ABSOLUTE roll-up values read back off the order (`bookings_breakdown.held === 2`, `.ended === 1`, …), which is what makes them a check on the fold rather than on the delta this ref used to name — a delta-shaped assertion would have passed against either mechanism and told you nothing about which one ran. Covers neither the sibling-bookings READ that feeds the fold nor the `orderChanged` gate that decides whether the order is written at all. Runs in `deno task test` (pre-push), not the hermetic CI gate.",
   gates: true,
 };
 
@@ -461,7 +461,7 @@ const createOrderRules: CollectionRule[] = [
         source: [],
         target: ["breakdown"],
         transform:
-          "calculateBreakdown(status, type, quantity) — distributes quantity into status buckets (BOOKING_BREAKDOWN_KEYS)",
+          "calculateBreakdown(status, type, quantity) — distributes quantity into status buckets (CUSTODY_STAGES)",
       },
     ],
   },
@@ -665,7 +665,7 @@ const updateOrderRules: CollectionRule[] = [
         source: [],
         target: ["units"],
         transform:
-          "CARRIED FORWARD from the stored booking, never rebuilt — an order edit does not move a unit, and a literal Booking that omitted the field would drop which units are prepped or out",
+          "CARRIED FORWARD from the stored booking, never rebuilt — an order edit does not move a unit, and a literal Booking that omitted the field would drop which units are staged or held",
       },
       { source: ["uid"], target: ["uid_order"] },
       { source: ["number"], target: ["number"] },
@@ -708,7 +708,7 @@ const updateOrderRules: CollectionRule[] = [
         source: [],
         target: ["breakdown"],
         transform:
-          "calculateBreakdown(status, type, quantity) — preserves existing prepped/out and every terminal-key count",
+          "calculateBreakdown(status, type, quantity) — preserves existing staged/held and every terminal-stage count",
       },
     ],
   },
@@ -725,7 +725,7 @@ const updateOrderRules: CollectionRule[] = [
         source: ["store_breakdown"],
         target: ["stores"],
         transform:
-          "allocateBookingToStores() — only for part-prepped/prepped/active status. Writes PLAN entries (`path_source_item: null`) for the unstaged rest; the staged CLAIMS carried are only those whose `path_source_item` is a row of THIS booking (api-cloudrun#1553 D3), re-derived by `stagedClaims` across a row move, repoint or leg move rather than copied from the stored booking, so a target never carries a claim off another booking's row.",
+          "allocateBookingToStores() — only for part_staged/staged/active status. Writes PLAN entries (`path_source_item: null`) for the unstaged rest; the staged CLAIMS carried are only those whose `path_source_item` is a row of THIS booking (api-cloudrun#1553 D3), re-derived by `stagedClaims` across a row move, repoint or leg move rather than copied from the stored booking, so a target never carries a claim off another booking's row.",
       },
       { source: ["store_breakdown"], target: ["query_by_uid_store"] },
       { source: ["store_breakdown"], target: ["shortage"] },
@@ -960,7 +960,7 @@ const REOPEN_DERIVED: EnforcementRef = {
   kind: "test",
   ref: `${CUSTODY_GAPS_TESTS}::G3a: raising a COMPLETE rental's quantity reserves the raise and reopens`,
   clause:
-    "a raise on a complete rental lands reserved on a booking that keeps its stored custody, and the order reads active",
+    "a raise on a complete rental lands committed on a booking that keeps its stored custody, and the order reads active",
   gates: true,
 };
 
@@ -1061,7 +1061,7 @@ const updateBookingRules: CollectionRule[] = [
     source: "bookings",
     target: "bookings",
     mode: "co-write",
-    // The completion identity here used to omit `out`, and that is not a
+    // The completion identity here used to omit `held` (then `out`), and that is not a
     // rounding-off — it is the opposite answer for every non-rental booking. A
     // sold unit does not come back, so checkout IS its terminal state; requiring
     // it to be `returned` would make every sale booking uncloseable. The code's
@@ -1326,7 +1326,7 @@ const updateBookingRules: CollectionRule[] = [
         source: [],
         target: ["status"],
         transform:
-          "complete iff bookings_breakdown.{quoted,reserved,prepped,out} === 0; else active iff bookings_breakdown.out > 0 and prev status === 'reserved'",
+          "complete iff bookings_breakdown.{quoted,committed,staged,held} === 0; else active iff bookings_breakdown.held > 0 and prev status === 'committed'",
       },
     ],
   },
@@ -1384,15 +1384,15 @@ const updateBookingTransaction: TransactionDefinition = {
 // ── bulk-checkout-order / bulk-return-order ───────────────────────
 //
 // Convenience wrappers over N update-booking calls inside one Firestore
-// transaction. POST /orders/{uid}/checkout flips every reserved/prepped
-// booking to active and moves quantities into breakdown.out. POST
+// transaction. POST /orders/{uid}/checkout flips every committed/staged
+// booking to active and moves quantities into breakdown.held. POST
 // /orders/{uid}/return applies caller-supplied returned/lost/damaged
 // deltas per booking.
 
 const bulkCheckoutOrderTransaction: TransactionDefinition = {
   id: "bulk-checkout-order",
   description:
-    "Flip every booking on an order from reserved/prepped to active and move quantities into breakdown.out in one Firestore transaction. Reuses update-booking rules per row, including the per-destination card status recompute.",
+    "Flip every booking on an order from committed/staged to active and move quantities into breakdown.held in one Firestore transaction. Reuses update-booking rules per row, including the per-destination card status recompute.",
   steps: [
     "update-booking:booking-to-self",
     ...STOCK_STEPS,
@@ -1570,14 +1570,14 @@ const extendRentalRules: CollectionRule[] = [
     target: "bookings",
     mode: "co-write",
     invariant:
-      "For each booking grain a moved row belongs to, A's booking gives up k units of `out` and leg B's booking (the same grain on the new leg, `buildBookingIdFromSignature`) is created holding `out: k`. The rebook is applied to the order's stored-booking view BEFORE the order-edit delta, the reconcile, the card gate and the fulfillment sync read it — so the edit keeps no `quantity_ordered: 0` row, B's booking carries its units forward rather than reserving fresh ones, and A at q−k to A's date plus B at k to B's date overlap to exactly q in the stock projection. k never exceeds A's live `out` at that grain. On a serialized product the operator names the units (`lines[].units`, each in A's `units.out`, or — up to A's untracked `out` count — a roster `unattributed_out` unit, as a check-in may name): they leave A's `units.out` and form B's, so the booking unit sets move with the counts.",
+      "For each booking grain a moved row belongs to, A's booking gives up k units of `held` and leg B's booking (the same grain on the new leg, `buildBookingIdFromSignature`) is created holding `held: k`. The rebook is applied to the order's stored-booking view BEFORE the order-edit delta, the reconcile, the card gate and the fulfillment sync read it — so the edit keeps no `quantity_ordered: 0` row, B's booking carries its units forward rather than reserving fresh ones, and A at q−k to A's date plus B at k to B's date overlap to exactly q in the stock projection. k never exceeds A's live `out` at that grain. On a serialized product the operator names the units (`lines[].units`, each in A's `units.out`, or — up to A's untracked `out` count — a roster `unattributed_out` unit, as a check-in may name): they leave A's `units.out` and form B's, so the booking unit sets move with the counts.",
     enforced_by: [REBOOK_MOVES_CUSTODY_NOT_STOCK],
     transaction: "extend-rental",
     fields: [
       {
         source: ["items", "quantity"],
-        target: ["breakdown", "out"],
-        transform: "A: out − k; B: out = k (k summed over the moved rows of one grain; journaled per row, extend-rental:bookings-to-transactions)",
+        target: ["breakdown", "held"],
+        transform: "A: held − k; B: held = k (k summed over the moved rows of one grain; journaled per row, extend-rental:bookings-to-transactions)",
       },
       {
         source: ["destinations", "dates"],
@@ -1598,7 +1598,7 @@ const extendRentalRules: CollectionRule[] = [
     fields: [
       { source: ["uid_product"], target: ["uid_product"] },
       { source: ["uid"], target: ["uid_booking"] },
-      { source: ["breakdown", "out"], target: ["quantity"], transform: "k, the row's units re-attributed" },
+      { source: ["breakdown", "held"], target: ["quantity"], transform: "k, the row's units re-attributed" },
       {
         source: [],
         target: ["sources"],
@@ -1662,14 +1662,14 @@ const undoExtendRentalRules: CollectionRule[] = [
     target: "bookings",
     mode: "co-write",
     invariant:
-      "For each booking on leg B, its `out` (every unit it holds; nothing else may be non-zero) returns to leg A's booking at the same grain: A's booking gains it, or is re-created holding it when the extension had emptied and deleted it, and B's falls to zero and is deleted by the reconcile as plan-only. Applied to the stored-booking view BEFORE the delta, the reconcile, the card gate and the fulfillment sync read it, as for the extension. On a serialized product B's `units.out` joins A's, unattributed units included: they stay written down, on A now.",
+      "For each booking on leg B, its `held` (every unit it holds; nothing else may be non-zero) returns to leg A's booking at the same grain: A's booking gains it, or is re-created holding it when the extension had emptied and deleted it, and B's falls to zero and is deleted by the reconcile as plan-only. Applied to the stored-booking view BEFORE the delta, the reconcile, the card gate and the fulfillment sync read it, as for the extension. On a serialized product B's `units.out` joins A's, unattributed units included: they stay written down, on A now.",
     enforced_by: [UNDO_ROUND_TRIP],
     transaction: "undo-extend-rental",
     fields: [
       {
         source: ["items", "quantity"],
-        target: ["breakdown", "out"],
-        transform: "A: out + k; B: deleted (k = B's out at that grain)",
+        target: ["breakdown", "held"],
+        transform: "A: held + k; B: deleted (k = B's held at that grain)",
       },
     ],
   },
@@ -1685,7 +1685,7 @@ const undoExtendRentalRules: CollectionRule[] = [
     fields: [
       { source: ["uid_product"], target: ["uid_product"] },
       { source: ["uid"], target: ["uid_booking"] },
-      { source: ["breakdown", "out"], target: ["quantity"], transform: "k, the row's units returned to A" },
+      { source: ["breakdown", "held"], target: ["quantity"], transform: "k, the row's units returned to A" },
       { source: [], target: ["sources"], transform: "[{orders}, {bookings: the other leg's}] on both halves" },
     ],
   },

@@ -15,7 +15,7 @@
  */
 import {
   BOOKING_BREAKDOWN_TERMINAL_KEYS,
-  type BookingBreakdownKeyType,
+  type CustodyStage,
   type DocSourceType,
   isCustomerCustodyStep,
   MAX_UNITS_PER_ROSTER,
@@ -337,7 +337,7 @@ export function unflaggedShelfUnits(roster: RosterUnits, uid_location?: string):
  */
 export function rosterUnitsForBucket(
   roster: RosterUnits,
-  bucket: BookingBreakdownKeyType,
+  bucket: CustodyStage,
   scope: { records?: ReadonlySet<string>; location?: string } = {},
 ): number[] {
   const pick = (keep: (e: UnitRosterEntryType) => boolean) =>
@@ -345,11 +345,11 @@ export function rosterUnitsForBucket(
   const atLocation = (e: UnitRosterEntryType) =>
     scope.location === undefined || (e.state === "shelf" && e.uid_location === scope.location);
   switch (bucket) {
-    case "reserved":
-    case "prepped":
-    case "returned":
+    case "committed":
+    case "staged":
+    case "ended":
       return unflaggedShelfUnits(roster, scope.location);
-    case "out":
+    case "held":
       return pick((e) => e.state === "unattributed_out");
     case "lost":
       return pick((e) => e.state === "away" && scope.records?.has(e.uid_out_of_service) === true);
@@ -446,7 +446,7 @@ function checkSource(m: RosterMovement, n: number, entry: UnitRosterEntryType | 
         throw refuse();
       }
       if (
-        entry.state === "prepped" && m.custody?.from === "prepped" &&
+        entry.state === "prepped" && m.custody?.from === "staged" &&
         entry.uid_booking === m.uid_booking && entry.uid_location === from.uid
       ) return;
       if (entry.state === "shelf" && entry.uid_location === from.uid && entry.flag === shelfFlag(m, "from")) return;
@@ -483,7 +483,7 @@ function destination(
     case "out-of-service":
       return { state: "away", uid_out_of_service: to.uid };
     case "locations": {
-      if (m.custody?.to === "prepped" || isRestage(m)) {
+      if (m.custody?.to === "staged" || isRestage(m)) {
         if (m.uid_booking === null) throw new RosterFoldError(`"${m.type}" preps unit ${n} onto no booking`, n);
         return preppedEntry(m, m.uid_booking, to.uid, n);
       }
@@ -537,7 +537,7 @@ function foldRebook(
 ): RosterUnits {
   if (m.uid_booking === null) throw new RosterFoldError(`"${m.type}" names units but no booking`);
   const bucket = m.type === "rebook_out" ? m.custody?.from : m.custody?.to;
-  if (bucket !== "out") {
+  if (bucket !== "held") {
     if (!TERMINAL_BUCKETS.has(bucket ?? "")) {
       throw new RosterFoldError(`"${m.type}" names units in ${bucket ?? "no"} custody, which a rebook cannot carry`);
     }
@@ -594,7 +594,7 @@ function foldRowMove(
 ): RosterUnits {
   const isOut = m.type === "row_move_out";
   const key = isOut ? m.custody?.from : m.custody?.to;
-  if (key !== "prepped") {
+  if (key !== "staged") {
     throw new RosterFoldError(`"${m.type}" names units in ${key ?? "no"} custody; only a prepped row move names units`);
   }
   const path = m.path_source_item;
@@ -783,8 +783,8 @@ export function foldRosterUnits(roster: RosterUnits, m: RosterMovement): RosterU
   }
 
   if (m.lines.length === 0) {
-    const preps = m.custody?.to === "prepped" && m.custody.from === "reserved";
-    const unpreps = m.custody?.from === "prepped" && m.custody.to === "reserved";
+    const preps = m.custody?.to === "staged" && m.custody.from === "committed";
+    const unpreps = m.custody?.from === "staged" && m.custody.to === "committed";
     if (!preps && !unpreps) {
       throw new RosterFoldError(`"${m.type}" names units but moves nothing physically`);
     }

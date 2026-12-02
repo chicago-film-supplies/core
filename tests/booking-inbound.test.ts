@@ -6,10 +6,10 @@
 import { assert, assertEquals } from "@std/assert";
 import {
   BulkInboundBookingUpdateInput,
-  emptyInboundBreakdown,
+  emptyBookingBreakdown,
   InboundBookingAction,
   InboundBookingActions,
-  emptyInboundUnitSets,
+  emptyBookingUnitSets,
   type InboundBooking,
   InboundBookingSchema,
   schemas,
@@ -32,10 +32,10 @@ function buy(): InboundBooking {
     source: { collection: "purchases", uid: PURCHASE },
     uid_product: PRODUCT,
     type: "sale",
-    status: "ordered",
+    status: "committed",
     quantity: 2,
     quantity_ordered: 2,
-    breakdown: { ...emptyInboundBreakdown(), ordered: 2 },
+    breakdown: { ...emptyBookingBreakdown(), committed: 2 },
     destinations: { delivery: { uid: DEST, address: null }, collection: null },
     uid_destination_delivery: DEST,
     uid_destination_collection: null,
@@ -83,34 +83,42 @@ Deno.test("inbound booking: the flat delivery id mirrors the nested ref", () => 
   assertEquals(issues({ ...buy(), uid_destination_delivery: BACK }), "uid_destination_delivery");
 });
 
-Deno.test("inbound booking: a bucket names at most the units it holds, over the INBOUND buckets", () => {
+Deno.test("inbound booking: a bucket names at most the units it holds, over the stage buckets", () => {
   const base = buy();
-  const breakdown = { ...base.breakdown, ordered: 0, stocked: 2 };
-  const ok = { ...base, breakdown, units: { ...emptyInboundUnitSets(), stocked: [1001, 1002] } };
+  const breakdown = { ...base.breakdown, committed: 0, held: 2 };
+  const ok = { ...base, breakdown, units: { ...emptyBookingUnitSets(), held: [1001, 1002] } };
   assertEquals(issues(ok), "");
 
-  const over = { ...ok, units: { ...emptyInboundUnitSets(), stocked: [1001, 1002, 1003] } };
-  assertEquals(issues(over), "units.stocked");
+  const over = { ...ok, units: { ...emptyBookingUnitSets(), held: [1001, 1002, 1003] } };
+  assertEquals(issues(over), "units.held");
 
-  // An outbound bucket name is not an inbound one: the strict unit-sets object refuses it.
-  const outbound = { ...ok, units: { ...emptyInboundUnitSets(), returned: [1001] } };
-  assertEquals(issues(outbound), "units");
+  // One unit-set shape on both ladders (ruling 308): a retired stored key is
+  // not a stage, and the strict unit-sets object refuses it.
+  const retired = { ...ok, units: { ...emptyBookingUnitSets(), stocked: [1001] } };
+  assertEquals(issues(retired), "units");
 });
 
 Deno.test("inbound booking: a unit sits in one bucket at a time", () => {
   const base = buy();
   const doc = {
     ...base,
-    breakdown: { ...base.breakdown, ordered: 0, received: 1, stocked: 1 },
-    units: { ...emptyInboundUnitSets(), received: [1001], stocked: [1001] },
+    breakdown: { ...base.breakdown, committed: 0, staged: 1, held: 1 },
+    units: { ...emptyBookingUnitSets(), staged: [1001], held: [1001] },
   };
-  assertEquals(issues(doc), "units.stocked");
+  // The refine reports the later bucket in the (alphabetical) bucket order.
+  assertEquals(issues(doc), "units.staged");
 });
 
-Deno.test("inbound booking: quantity_ordered is REQUIRED, and the status is not the outbound vocabulary", () => {
+Deno.test("inbound booking: quantity_ordered is REQUIRED, and the status is the ONE booking vocabulary", () => {
   const { quantity_ordered: _drop, ...rest } = buy();
   assertEquals(issues(rest), "quantity_ordered");
-  assertEquals(issues({ ...buy(), status: "reserved" }), "status");
+  // Ruling 223 (W2 C10): one status vocabulary on both ladders. The shared
+  // statuses parse; the retired inbound status and `draft` are refused.
+  for (const status of ["quoted", "committed", "part_staged", "staged", "active", "complete"]) {
+    assertEquals(issues({ ...buy(), status }), "", `${status} is a booking status on the inbound ladder`);
+  }
+  assertEquals(issues({ ...buy(), status: "ordered" }), "status");
+  assertEquals(issues({ ...buy(), status: "draft" }), "status");
   assertEquals(issues({ ...buy(), type: "service" }), "type");
 });
 

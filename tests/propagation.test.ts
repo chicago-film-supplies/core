@@ -242,7 +242,7 @@ function candidates(node: any, seen = new Set<unknown>()): any[] {
   const d = zodDef(node);
   if (ZOD_WRAPPERS.has(d.type)) return candidates(d.innerType, seen);
   if (d.type === "array") return candidates(d.element, seen);
-  if (d.type === "pipe") return [...candidates(d.in, seen), ...candidates(d.out, seen)];
+  if (d.type === "pipe") return [...candidates(d.in, seen), ...candidates(d.held, seen)];
   // A union arm that HAS the field is enough: `items[]` is divider | line, and a
   // line-only field is legitimately absent from the divider arm.
   if (d.type === "union") {

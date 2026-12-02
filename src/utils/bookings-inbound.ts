@@ -7,39 +7,41 @@
  *
  * ⭐ **Each ladder has its own function; nothing branches on side** (C6). The
  * per-type key sets are the predicates in `schemas/_inbound-breakdown.ts`
- * (`isInboundTerminal`, `isInboundLive`), never a table keyed here.
+ * (`stageCloses`, `stageLive` on the inbound ladder), never a table keyed here.
  *
  * @module
  */
 import type { InitiatorLineCustody } from "./journal.ts";
 import {
-  emptyInboundBreakdown,
+  emptyBookingBreakdown,
   type InboundBookingActionType,
   inboundCustodyRule,
   type InboundCustodyRuleId,
   type InboundServiceSide,
-  INBOUND_UNIT_BUCKETS,
-  type InboundUnitBucketType,
-  type InboundUnitSetsType,
+  BOOKING_UNIT_BUCKETS,
+  type BookingUnitBucketType,
+  type BookingUnitSetsType,
   type MovementTypeType,
   type OOSReasonType,
   OUT_OF_SERVICE_KEYS,
-  INBOUND_BREAKDOWN_KEYS,
-  INBOUND_HISTORY_KEYS,
+  CUSTODY_LADDERS,
+  CUSTODY_STAGES,
+  CUSTODY_HISTORY_KEYS,
   INBOUND_RECEIVED_KEYS,
   INBOUND_RETURNED_KEYS,
   type InboundBooking,
-  type InboundBookingStatusType,
+  type BookingStatusType,
   type InboundBookingTypeType,
-  type InboundBreakdown,
-  type InboundBreakdownKeyType,
-  isInboundLive,
-  isInboundTerminal,
+  type BookingBreakdown,
+  type CustodyStage,
   type Movement,
   PURCHASE_STATUS_TRAITS,
+  stageCloses,
+  stageLive,
   type PurchaseStatusType,
 } from "../schemas/mod.ts";
 import { CustodyRefusal } from "./custody.ts";
+import { deriveLadderStatus } from "./custody-status.ts";
 import { parseMovementId } from "./movements.ts";
 import { buildBookingIdFromSignature, componentSignatureHash } from "./booking-id.ts";
 
@@ -66,8 +68,9 @@ export function isReceiveDamagedMark(
 
 /**
  * **The out-of-service reasons a supplier settles** (one-document-model F12): the
- * reasons the inbound ladder holds as keys (`lost`, `damaged`), i.e. those a
- * `return_to_supplier` settle can carry. A purchase compares a record of one of
+ * reasons of the inbound stages the table marks `supplier_settles`
+ * (`lost_unrecovered` → `lost`, `damaged`), i.e. those a `return_to_supplier`
+ * settle can carry. A purchase compares a record of one of
  * these against its bills.
  *
  * ⚠️ Deliberately NOT `BILLABLE_OOS_REASONS` (`utils/replacements.ts`), which
@@ -75,8 +78,11 @@ export function isReceiveDamagedMark(
  * answer different questions, so a cleaning reason becoming customer-billable
  * never reaches the purchase.
  */
-export const PAYABLE_OOS_REASONS: readonly OOSReasonType[] = OUT_OF_SERVICE_KEYS.filter((k) =>
-  (INBOUND_BREAKDOWN_KEYS as readonly string[]).includes(k)
+export const PAYABLE_OOS_REASONS: readonly OOSReasonType[] = OUT_OF_SERVICE_KEYS.filter((reason) =>
+  CUSTODY_STAGES.some((stage) => {
+    const entry = CUSTODY_LADDERS.inbound.stages[stage];
+    return entry.supplier_settles && entry.reason === reason;
+  })
 );
 
 /**
@@ -104,9 +110,9 @@ export function receiveDamagedReasonRefusal(recordNumber: number): string {
 }
 
 /** Σ of an inbound breakdown, over every key — never spelled key by key. */
-export function sumInboundBreakdown(b: InboundBreakdown): number {
+export function sumInboundBreakdown(b: BookingBreakdown): number {
   let n = 0;
-  for (const key of INBOUND_BREAKDOWN_KEYS) n += b[key];
+  for (const key of CUSTODY_STAGES) n += b[key];
   return n;
 }
 
@@ -122,7 +128,7 @@ export function inboundBookingIdFor(purchaseUid: string, row: { uid: string; pat
   return buildBookingIdFromSignature(purchaseUid, row.uid, row.path[0], componentSignatureHash(row.path));
 }
 
-function sumKeys(b: InboundBreakdown, keys: readonly InboundBreakdownKeyType[]): number {
+function sumKeys(b: BookingBreakdown, keys: readonly CustodyStage[]): number {
   let n = 0;
   for (const key of keys) n += b[key];
   return n;
@@ -141,24 +147,24 @@ function sumKeys(b: InboundBreakdown, keys: readonly InboundBreakdownKeyType[]):
  */
 
 /** Units an inbound breakdown holds as received: Σ {@link INBOUND_RECEIVED_KEYS}. */
-export function inboundReceived(b: InboundBreakdown): number {
+export function inboundReceived(b: BookingBreakdown): number {
   return sumKeys(b, INBOUND_RECEIVED_KEYS);
 }
 
 /** Units an inbound breakdown holds as no longer owed: Σ {@link INBOUND_RETURNED_KEYS}. */
-export function inboundReturned(b: InboundBreakdown): number {
+export function inboundReturned(b: BookingBreakdown): number {
   return sumKeys(b, INBOUND_RETURNED_KEYS);
 }
 
 /** Both counts of one breakdown — a booking's, or a row's net custody. */
-export function inboundCustodyCounts(b: InboundBreakdown): InitiatorLineCustody {
+export function inboundCustodyCounts(b: BookingBreakdown): InitiatorLineCustody {
   return { received: inboundReceived(b), returned: inboundReturned(b) };
 }
 
 /** The history keys only, every plan key at zero: what custody a booking has REACHED. */
-function carriedCustody(prev: InboundBreakdown): InboundBreakdown {
-  const out = emptyInboundBreakdown();
-  for (const key of INBOUND_HISTORY_KEYS) out[key] = prev[key];
+function carriedCustody(prev: BookingBreakdown): BookingBreakdown {
+  const out = emptyBookingBreakdown();
+  for (const key of CUSTODY_HISTORY_KEYS) out[key] = prev[key];
   return out;
 }
 
@@ -187,22 +193,22 @@ export function calculateInboundBreakdown(
   status: PurchaseStatusType,
   _type: InboundBookingTypeType,
   quantity: number,
-  existing?: InboundBreakdown,
-): InboundBreakdown {
-  const carried = carriedCustody(existing ?? emptyInboundBreakdown());
+  existing?: BookingBreakdown,
+): BookingBreakdown {
+  const carried = carriedCustody(existing ?? emptyBookingBreakdown());
   const plan = PURCHASE_STATUS_TRAITS[status].planBucket;
   if (plan === null) return carried;
   return { ...carried, [plan]: Math.max(0, quantity - sumInboundBreakdown(carried)) };
 }
 
 /** Keys an inbound booking of `type` still has work in: neither plan-free nor terminal. */
-function openKeysFor(type: InboundBookingTypeType): InboundBreakdownKeyType[] {
-  return INBOUND_BREAKDOWN_KEYS.filter((k) => !isInboundTerminal(type, k));
+function openKeysFor(type: InboundBookingTypeType): CustodyStage[] {
+  return CUSTODY_STAGES.filter((k) => !stageCloses("inbound", type, k));
 }
 
 /**
  * Per-booking closure rule: every unit sits in a TERMINAL key for its type
- * (`isInboundTerminal`). A Buy closes on a shelf or damaged; a Subrent once
+ * (`stageCloses`). A Buy closes on a shelf or damaged; a Subrent once
  * every unit is back with its supplier or settled lost or damaged — a rented
  * unit on a CFS shelf holds the booking open. A booking holding nothing is
  * closed.
@@ -213,22 +219,10 @@ export function isInboundBookingClosed(b: Pick<InboundBooking, "type" | "breakdo
 
 /**
  * Units physically moving or in CFS's hands and not at an end: the
- * `isInboundLive` keys for the booking's type. The twin of `liveCustody`.
+ * `stageLive` stages for the booking's type. The twin of `liveCustody`.
  */
 export function inboundLiveCustody(b: Pick<InboundBooking, "type" | "breakdown">): number {
-  return sumKeys(b.breakdown, INBOUND_BREAKDOWN_KEYS.filter((k) => isInboundLive(b.type, k)));
-}
-
-/**
- * An inbound booking's status, read off its breakdown — never sent:
- * `complete` when closed ({@link isInboundBookingClosed}), else `ordered` while
- * no unit has left the plan, else `active`.
- */
-export function deriveInboundBookingStatus(
-  b: Pick<InboundBooking, "type" | "breakdown">,
-): InboundBookingStatusType {
-  if (isInboundBookingClosed(b)) return "complete";
-  return sumKeys(b.breakdown, INBOUND_HISTORY_KEYS) === 0 ? "ordered" : "active";
+  return sumKeys(b.breakdown, CUSTODY_STAGES.filter((k) => stageLive("inbound", b.type, k)));
 }
 
 /**
@@ -267,8 +261,8 @@ export function derivePurchaseStatus(
 /** One inbound booking that blocks a purchase cancel, and what it still holds. */
 export interface InboundCancelBlocker {
   uid: string;
-  /** Live units per key (`isInboundLive`), zero keys omitted. */
-  live: Partial<Record<InboundBreakdownKeyType, number>>;
+  /** Live units per key (`stageLive`), zero keys omitted. */
+  live: Partial<Record<CustodyStage, number>>;
 }
 
 /**
@@ -285,9 +279,9 @@ export function inboundCancelRefusal(
   const blockers: InboundCancelBlocker[] = [];
   let units = 0;
   for (const b of bookings) {
-    const live: Partial<Record<InboundBreakdownKeyType, number>> = {};
-    for (const key of INBOUND_BREAKDOWN_KEYS) {
-      if (isInboundLive(b.type, key) && b.breakdown[key] > 0) live[key] = b.breakdown[key];
+    const live: Partial<Record<CustodyStage, number>> = {};
+    for (const key of CUSTODY_STAGES) {
+      if (stageLive("inbound", b.type, key) && b.breakdown[key] > 0) live[key] = b.breakdown[key];
     }
     const n = inboundLiveCustody(b);
     if (n === 0) continue;
@@ -313,8 +307,8 @@ export type InboundCustodyBooking =
 export interface InboundCustodyTransition {
   rule: InboundCustodyRuleId;
   type: MovementTypeType;
-  from: InboundBreakdownKeyType;
-  to: InboundBreakdownKeyType;
+  from: CustodyStage;
+  to: CustodyStage;
   quantity: number;
   /** The flag or settle's service axis; `null` off those rows. */
   service: { from: OOSReasonType | null; to: OOSReasonType | null } | null;
@@ -326,17 +320,17 @@ export interface InboundCustodyTransition {
 
 /** What a list of inbound actions does to a booking — the twin of `CustodyApplication`. */
 export interface InboundCustodyApplication {
-  breakdown: InboundBreakdown;
-  status: InboundBookingStatusType;
+  breakdown: BookingBreakdown;
+  status: BookingStatusType;
   /** One per action that writes a movement, in action order (every inbound arm does today). */
   transitions: InboundCustodyTransition[];
   /** The unit sets after the actions, or `null` for a booking that is not unit-tracked. */
-  units: InboundUnitSetsType | null;
+  units: BookingUnitSetsType | null;
 }
 
-const INBOUND_UNIT_BUCKET_SET: ReadonlySet<InboundBreakdownKeyType> = new Set(INBOUND_UNIT_BUCKETS);
+const INBOUND_UNIT_BUCKET_SET: ReadonlySet<CustodyStage> = new Set(BOOKING_UNIT_BUCKETS);
 
-function isInboundUnitBucket(key: InboundBreakdownKeyType): key is InboundUnitBucketType {
+function isInboundUnitBucket(key: CustodyStage): key is BookingUnitBucketType {
   return INBOUND_UNIT_BUCKET_SET.has(key);
 }
 
@@ -371,10 +365,10 @@ export function applyInboundCustodyActions(
   booking: InboundCustodyBooking,
   actions: readonly InboundBookingActionType[],
 ): InboundCustodyApplication {
-  const breakdown: InboundBreakdown = { ...emptyInboundBreakdown(), ...booking.breakdown };
-  const units: InboundUnitSetsType | null = booking.units == null
+  const breakdown: BookingBreakdown = { ...emptyBookingBreakdown(), ...booking.breakdown };
+  const units: BookingUnitSetsType | null = booking.units == null
     ? null
-    : Object.fromEntries(INBOUND_UNIT_BUCKETS.map((k) => [k, [...booking.units![k]]])) as InboundUnitSetsType;
+    : Object.fromEntries(BOOKING_UNIT_BUCKETS.map((k) => [k, [...booking.units![k]]])) as BookingUnitSetsType;
   const slots = new Set<string>();
   const transitions: InboundCustodyTransition[] = [];
 
@@ -423,7 +417,7 @@ export function applyInboundCustodyActions(
   }
   return {
     breakdown,
-    status: deriveInboundBookingStatus({ type: booking.type, breakdown }),
+    status: deriveLadderStatus("inbound", { type: booking.type, stages: breakdown }),
     transitions,
     units,
   };
@@ -431,11 +425,11 @@ export function applyInboundCustodyActions(
 
 /** Fold one action's named units into a tracked inbound booking's sets, BEFORE the breakdown moves. */
 function moveInboundUnits(
-  units: InboundUnitSetsType,
-  breakdown: InboundBreakdown,
+  units: BookingUnitSetsType,
+  breakdown: BookingBreakdown,
   rule: InboundCustodyRuleId,
-  from: InboundBreakdownKeyType,
-  to: InboundBreakdownKeyType,
+  from: CustodyStage,
+  to: CustodyStage,
   quantity: number,
   named: number[] | null,
 ): void {
@@ -444,8 +438,8 @@ function moveInboundUnits(
     if (named[i] <= named[i - 1]) throw new CustodyRefusal(`"${rule}" names its units out of order or twice`);
   }
   if (named.length !== quantity) throw new CustodyRefusal(`"${rule}" moves ${quantity} but names ${named.length} units`);
-  const holder = new Map<number, InboundUnitBucketType>();
-  for (const key of INBOUND_UNIT_BUCKETS) for (const n of units[key]) holder.set(n, key);
+  const holder = new Map<number, BookingUnitBucketType>();
+  for (const key of BOOKING_UNIT_BUCKETS) for (const n of units[key]) holder.set(n, key);
   const untracked = isInboundUnitBucket(from) ? breakdown[from] - units[from].length : 0;
   let drawn = 0;
   for (const n of named) {

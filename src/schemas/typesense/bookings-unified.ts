@@ -1,5 +1,5 @@
 import type { BookingLadderType } from "../transaction.ts";
-import { CUSTODY_LADDERS, CUSTODY_STAGES } from "../custody-ladders.ts";
+import { CUSTODY_STAGES } from "../custody-ladders.ts";
 import { bookings } from "./bookings.ts";
 import { bookingsInbound } from "./bookings-inbound.ts";
 import type { TypesenseCollectionConfig, TypesenseField } from "./types.ts";
@@ -24,10 +24,10 @@ const BREAKDOWN_PREFIX = "breakdown.";
  *   A field both declare must be declared identically apart from `optional`;
  *   it is optional if either says so;
  * - `breakdown.<stage>` for every stage of the stage vocabulary, sortable ints.
- *   A stage is required only when some ladder maps a key to it and every
- *   ladder that does declares that key required: `held` (outbound `out`,
- *   inbound `stocked`) is required, `cleaning` (outbound only, optional today)
- *   is not, and a stage no key reaches yet is optional;
+ *   A stage is required only when some live config indexes it and every
+ *   config that does declares it required: `held` is required, `cleaning`
+ *   (outbound only, optional today) is not, and a stage neither config
+ *   indexes is optional;
  * - `ladder`, a string facet — the field every scoped key filters on.
  */
 function unifiedFields(): TypesenseField[] {
@@ -57,18 +57,16 @@ function unifiedFields(): TypesenseField[] {
     fields.push(both && !optional ? rest : { ...rest, optional: true });
   }
 
-  // Which stages some ladder's live key reaches, and whether every such key is required.
+  // Which stages some live config indexes, and whether every config that does declares it required.
   const reached = new Map<string, boolean>();
-  for (const { ladder, config } of BOOKINGS_UNIFIED_SOURCES) {
-    const live = new Map(
-      config.schema.fields.filter((f) => f.name.startsWith(BREAKDOWN_PREFIX)).map((f) => [f.name.slice(BREAKDOWN_PREFIX.length), f]),
-    );
-    for (const map of Object.values(CUSTODY_LADDERS[ladder].key_map)) {
-      for (const [key, stage] of Object.entries(map as Readonly<Record<string, string>>)) {
-        const f = live.get(key);
-        if (f === undefined) throw new Error(`bookings-unified: ${ladder} key "${key}" has no breakdown field in "${config.alias}"`);
-        reached.set(stage, (reached.get(stage) ?? true) && !(f.optional ?? false));
+  for (const { config } of BOOKINGS_UNIFIED_SOURCES) {
+    for (const f of config.schema.fields) {
+      if (!f.name.startsWith(BREAKDOWN_PREFIX)) continue;
+      const stage = CUSTODY_STAGES.find((s) => f.name === `${BREAKDOWN_PREFIX}${s}`);
+      if (stage === undefined) {
+        throw new Error(`bookings-unified: "${config.alias}" indexes "${f.name}", which is not a stage`);
       }
+      reached.set(stage, (reached.get(stage) ?? true) && !(f.optional ?? false));
     }
   }
   const at = fields.findIndex((f) => f.name === "breakdown");
@@ -86,7 +84,8 @@ function unifiedFields(): TypesenseField[] {
   return fields;
 }
 
-const VERSION = 6;
+// 7: above the live `bookings` config, which went to v6 when its breakdown keys became the stages (W2 C10).
+const VERSION = 7;
 
 /**
  * **The ONE bookings index, both ladders** (custody-unification rulings 233,

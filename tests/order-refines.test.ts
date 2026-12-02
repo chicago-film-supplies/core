@@ -383,7 +383,7 @@ Deno.test("checkStoredEndpoints: a canceled order or fulfillment may leave a leg
       orderWith("canceled", [rentalLine(PARENT)], { delivery: unplaced, collection: unplaced }),
     );
     assertEquals(canceled.success, true, JSON.stringify(canceled.error?.issues));
-    for (const status of ["quoted", "reserved"]) {
+    for (const status of ["quoted", "committed"]) {
       const r = OrderSchema.safeParse(orderWith(status, [rentalLine(PARENT)], { delivery: unplaced, collection: unplaced }));
       assertEquals(refusedAt(r, ADDRESS), true, status);
       assertEquals(refusedAt(r, ["destinations", 0, "collection", "address"]), true, status);
@@ -406,7 +406,7 @@ Deno.test("checkStoredEndpoints: a canceled order or fulfillment may leave a leg
     });
     const canceled = FulfillmentSchema.safeParse(make("canceled"));
     assertEquals(canceled.success, true, JSON.stringify(canceled.error?.issues));
-    for (const status of ["quoted", "reserved"]) {
+    for (const status of ["quoted", "committed"]) {
       assertEquals(refusedAt(FulfillmentSchema.safeParse(make(status)), ADDRESS), true, status);
     }
   });
@@ -414,23 +414,23 @@ Deno.test("checkStoredEndpoints: a canceled order or fulfillment may leave a leg
 
 Deno.test("checkCollectionLegs: the order's leg, flag, dates and windows agree", async (t) => {
   await t.step("controls: a placed rental order, and a dropped sales-only order, are accepted", () => {
-    const placed = OrderSchema.safeParse(orderWith("reserved", [rentalLine(PARENT)]));
+    const placed = OrderSchema.safeParse(orderWith("committed", [rentalLine(PARENT)]));
     assertEquals(placed.success, true, JSON.stringify(placed.error?.issues));
     const dropped = OrderSchema.safeParse(
-      orderWith("reserved", [saleLine(PARENT)], { collection: null, customer_returning: null, dates: droppedDates() }),
+      orderWith("committed", [saleLine(PARENT)], { collection: null, customer_returning: null, dates: droppedDates() }),
     );
     assertEquals(dropped.success, true, JSON.stringify(dropped.error?.issues));
   });
 
   await t.step("a null leg with a flag is refused at the flag", () => {
     const r = OrderSchema.safeParse(
-      orderWith("reserved", [saleLine(PARENT)], { collection: null, customer_returning: true, dates: droppedDates() }),
+      orderWith("committed", [saleLine(PARENT)], { collection: null, customer_returning: true, dates: droppedDates() }),
     );
     assertEquals(refusedAt(r, ["destinations", 0, "customer_returning"]), true);
   });
 
   await t.step("a placed leg with a null flag is refused at the flag", () => {
-    const r = OrderSchema.safeParse(orderWith("reserved", [rentalLine(PARENT)], { customer_returning: null }));
+    const r = OrderSchema.safeParse(orderWith("committed", [rentalLine(PARENT)], { customer_returning: null }));
     assertEquals(refusedAt(r, ["destinations", 0, "customer_returning"]), true);
   });
 
@@ -438,7 +438,7 @@ Deno.test("checkCollectionLegs: the order's leg, flag, dates and windows agree",
     for (const key of ["collection_start", "collection_end", "days_active"] as const) {
       const dates = { ...droppedDates(), [key]: key === "days_active" ? 5 : FRI };
       const r = OrderSchema.safeParse(
-        orderWith("reserved", [saleLine(PARENT)], { collection: null, customer_returning: null, dates }),
+        orderWith("committed", [saleLine(PARENT)], { collection: null, customer_returning: null, dates }),
       );
       assertEquals(refusedAt(r, ["destinations", 0, "dates", key]), true, key);
     }
@@ -446,13 +446,13 @@ Deno.test("checkCollectionLegs: the order's leg, flag, dates and windows agree",
 
   await t.step("a rental with null windows is refused at the windows", () => {
     const r = OrderSchema.safeParse(
-      orderWith("reserved", [rentalLine(PARENT)], { dates: { ...placedDates(), charge_windows: null } }),
+      orderWith("committed", [rentalLine(PARENT)], { dates: { ...placedDates(), charge_windows: null } }),
     );
     assertEquals(refusedAt(r, ["destinations", 0, "charge_windows"]) || refusedAt(r, ["destinations", 0, "dates", "charge_windows"]), true);
   });
 
   await t.step("a sales-only order past draft holding a placed leg and windows is refused at both", () => {
-    for (const status of ["quoted", "reserved", "active", "complete", "canceled"]) {
+    for (const status of ["quoted", "committed", "active", "complete", "canceled"]) {
       const r = OrderSchema.safeParse(orderWith(status, [saleLine(PARENT)]));
       assertEquals(refusedAt(r, ["destinations", 0, "collection"]), true, status);
       assertEquals(refusedAt(r, ["destinations", 0, "dates", "charge_windows"]), true, status);
@@ -461,7 +461,7 @@ Deno.test("checkCollectionLegs: the order's leg, flag, dates and windows agree",
 
   await t.step("…and at the windows alone, when only they survived", () => {
     const r = OrderSchema.safeParse(
-      orderWith("reserved", [saleLine(PARENT)], {
+      orderWith("committed", [saleLine(PARENT)], {
         collection: null,
         customer_returning: null,
         dates: { ...droppedDates(), charge_windows: placedDates().charge_windows },
@@ -488,12 +488,12 @@ Deno.test("checkCollectionLegs: the order's leg, flag, dates and windows agree",
 
 Deno.test("checkStoredEndpoints: a null collection leg is refused past draft only when a rental needs it", async (t) => {
   const nullLeg = { collection: null, customer_returning: null, dates: droppedDates() };
-  await t.step("sales-only, reserved: accepted", () => {
-    const r = OrderSchema.safeParse(orderWith("reserved", [saleLine(PARENT)], nullLeg));
+  await t.step("sales-only, committed: accepted", () => {
+    const r = OrderSchema.safeParse(orderWith("committed", [saleLine(PARENT)], nullLeg));
     assertEquals(refusedAt(r, ["destinations", 0, "collection"]), false, JSON.stringify(r.error?.issues));
   });
-  await t.step("a rental, reserved: refused at the collection leg", () => {
-    const r = OrderSchema.safeParse(orderWith("reserved", [rentalLine(PARENT)], { ...nullLeg, dates: { ...droppedDates(), charge_windows: placedDates().charge_windows } }));
+  await t.step("a rental, committed: refused at the collection leg", () => {
+    const r = OrderSchema.safeParse(orderWith("committed", [rentalLine(PARENT)], { ...nullLeg, dates: { ...droppedDates(), charge_windows: placedDates().charge_windows } }));
     assertEquals(refusedAt(r, ["destinations", 0, "collection"]), true);
   });
   await t.step("a rental, draft: accepted (a draft is still being built)", () => {
@@ -572,18 +572,18 @@ Deno.test("normalizeCollectionLegs: the one author of an order's collection legs
   });
 
   await t.step("past draft, no rental: leg, flag, collection dates and windows are all nulled", () => {
-    const out = normalizeCollectionLegs(doc("reserved", ["destination", "sale"], [pair(other, false, false), pair(other, true, true)]), []);
+    const out = normalizeCollectionLegs(doc("committed", ["destination", "sale"], [pair(other, false, false), pair(other, true, true)]), []);
     assertEquals(out.destinations.map((p) => [p.collection, p.customer_returning]), [[null, null], [null, null]]);
     assertEquals(out.destinations[0].dates, droppedDates());
   });
 
   await t.step("…and it needs no holidays to do it", () => {
-    const out = normalizeCollectionLegs(doc("reserved", ["destination", "sale"], [pair(other, false, false)]), null);
+    const out = normalizeCollectionLegs(doc("committed", ["destination", "sale"], [pair(other, false, false)]), null);
     assertEquals(out.destinations[0].collection, null);
   });
 
   await t.step("a rental on a null leg re-seeds the leg from delivery and the dates via seed_collection", () => {
-    const out = normalizeCollectionLegs(doc("reserved", ["destination", "rental"], [pair(null, false, null), pair(null, true, null)]), []);
+    const out = normalizeCollectionLegs(doc("committed", ["destination", "rental"], [pair(null, false, null), pair(null, true, null)]), []);
     // delivered → Same As Delivery, we collect; in-store pickup → in-store return.
     assertEquals(out.destinations.map((p) => [p.collection, p.customer_returning]), [[leg, false], [leg, true]]);
     // A copy, never the delivery object itself — an edit to one must not move the other.
@@ -596,7 +596,7 @@ Deno.test("normalizeCollectionLegs: the one author of an order's collection legs
   });
 
   await t.step("…but DEFERS while holidays have not loaded: the pair is left exactly as it is", () => {
-    const input = doc("reserved", ["destination", "rental"], [pair(null, false, null)]);
+    const input = doc("committed", ["destination", "rental"], [pair(null, false, null)]);
     assertEquals(normalizeCollectionLegs(input, null) === input, true);
   });
 
@@ -611,15 +611,15 @@ Deno.test("normalizeCollectionLegs: the one author of an order's collection legs
   });
 
   await t.step("nothing to change returns the SAME object", () => {
-    const placed = doc("reserved", ["destination", "rental"], [pair(other, false, false)]);
+    const placed = doc("committed", ["destination", "rental"], [pair(other, false, false)]);
     assertEquals(normalizeCollectionLegs(placed, []) === placed, true);
-    const dropped = doc("reserved", ["destination", "sale"], [pair(null, false, null)]);
+    const dropped = doc("committed", ["destination", "sale"], [pair(null, false, null)]);
     assertEquals(normalizeCollectionLegs(dropped, []) === dropped, true);
   });
 
   await t.step("its output satisfies the stored order schema, past draft, both ways", () => {
     for (const [line, expectLeg] of [[saleLine(PARENT), false], [rentalLine(PARENT), true]] as const) {
-      const input = orderWith("reserved", [line], { collection: null, customer_returning: null, dates: droppedDates() });
+      const input = orderWith("committed", [line], { collection: null, customer_returning: null, dates: droppedDates() });
       const out = normalizeCollectionLegs(input, []);
       assertEquals(out.destinations[0].collection !== null, expectLeg);
       const r = OrderSchema.safeParse(out);

@@ -4,12 +4,12 @@ import { typesenseAddressFields } from "./types.ts";
 /** Typesense collection config for bookings. */
 export const bookings: TypesenseCollectionConfig = {
   alias: "bookings",
-  version: 5,
+  version: 6,
   firestoreCollection: "bookings",
-  collectionName: "bookings_v5",
+  collectionName: "bookings_v6",
   enabled: true,
   schema: {
-    name: "bookings_v5",
+    name: "bookings_v6",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -31,11 +31,11 @@ export const bookings: TypesenseCollectionConfig = {
       { name: "organization.crms_id", type: "int64", optional: true },
       { name: "organization.crms_id_str", type: "string", index: true, sort: false, facet: false, optional: true },
       { name: "breakdown", type: "object" },
-      { name: "breakdown.out", type: "int32", sort: true, index: true, facet: false },
-      { name: "breakdown.prepped", type: "int32", sort: true, index: true, facet: false },
-      { name: "breakdown.returned", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.held", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.staged", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.ended", type: "int32", sort: true, index: true, facet: false },
       { name: "breakdown.quoted", type: "int32", sort: true, index: true, facet: false },
-      { name: "breakdown.reserved", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.committed", type: "int32", sort: true, index: true, facet: false },
       { name: "breakdown.lost", type: "int32", sort: true, index: true, facet: false },
       { name: "breakdown.damaged", type: "int32", sort: true, index: true, facet: false },
       // Optional until the P2b backfill states them on every booking.
@@ -101,9 +101,9 @@ export const bookings: TypesenseCollectionConfig = {
   // per connect. Re-run the probe before changing it.
   pulseShards: 8,
   displayDefaults: {
-    // `breakdown.*` in `BOOKING_BREAKDOWN_KEYS` lifecycle order, and read
+    // `breakdown.*` in `CUSTODY_STAGES` lifecycle order, and read
     // INSTEAD of inferring a stage from `status` — a booking can read
-    // `status: "reserved"` while `breakdown.out` is non-zero, which is exactly
+    // `status: "committed"` while `breakdown.held` is non-zero, which is exactly
     // the split the stock panel's Booked tab exists to show.
     //
     // `quoted` is deliberately absent: `heldByBooking` excludes it, so it is
@@ -115,9 +115,9 @@ export const bookings: TypesenseCollectionConfig = {
       "status",
       "organization.name",
       "quantity",
-      "breakdown.reserved",
-      "breakdown.prepped",
-      "breakdown.out",
+      "breakdown.committed",
+      "breakdown.staged",
+      "breakdown.held",
       "dates.start_fs",
       "dates.end_fs",
     ],

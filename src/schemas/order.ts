@@ -71,7 +71,7 @@ import {
 import { checkFormulaLineMoney, StatedCore } from "./_line-money.ts";
 
 export const ORDER_STATUSES = [
-  "draft", "quoted", "reserved", "active", "complete", "canceled",
+  "draft", "quoted", "committed", "active", "complete", "canceled",
 ] as const;
 export type OrderStatusType = typeof ORDER_STATUSES[number];
 const OrderStatus: z.ZodType<OrderStatusType> = z.enum(ORDER_STATUSES);
@@ -81,11 +81,11 @@ const OrderStatus: z.ZodType<OrderStatusType> = z.enum(ORDER_STATUSES);
  * `active` and `complete` are computed by the booking workflow and are
  * never accepted from a manual write.
  */
-export const ORDER_USER_STATUSES = ["draft", "quoted", "reserved", "canceled"] as const;
+export const ORDER_USER_STATUSES = ["draft", "quoted", "committed", "canceled"] as const;
 export type OrderUserStatusType = typeof ORDER_USER_STATUSES[number];
 
 /** The statuses an order may be CREATED in: the plan statuses (stock campaign gap G5). */
-export const CREATE_ORDER_STATUSES = ["draft", "quoted", "reserved"] as const;
+export const CREATE_ORDER_STATUSES = ["draft", "quoted", "committed"] as const;
 /** One status a create may carry. */
 export type CreateOrderStatusType = typeof CREATE_ORDER_STATUSES[number];
 
@@ -140,7 +140,7 @@ export interface OrderStatusTraits {
   frozen: boolean;
   repriceable: boolean;
   billable: boolean;
-  planBucket: "quoted" | "reserved" | null;
+  planBucket: "quoted" | "committed" | null;
   asBookingStatus: BookingStatusType | null;
   cardBearing: boolean;
   booksNothing: boolean;
@@ -157,23 +157,23 @@ export interface OrderStatusTraits {
 export const ORDER_STATUS_TRAITS: Readonly<Record<OrderStatusType, OrderStatusTraits>> = {
   draft: {
     authored: true, allocates: false, frozen: false, repriceable: true, billable: false,
-    planBucket: null, asBookingStatus: "draft", cardBearing: false, booksNothing: true,
+    planBucket: null, asBookingStatus: null, cardBearing: false, booksNothing: true,
   },
   quoted: {
     authored: true, allocates: false, frozen: false, repriceable: true, billable: true,
     planBucket: "quoted", asBookingStatus: "quoted", cardBearing: true, booksNothing: false,
   },
-  reserved: {
+  committed: {
     authored: true, allocates: false, frozen: false, repriceable: true, billable: true,
-    planBucket: "reserved", asBookingStatus: "reserved", cardBearing: true, booksNothing: false,
+    planBucket: "committed", asBookingStatus: "committed", cardBearing: true, booksNothing: false,
   },
   active: {
     authored: false, allocates: true, frozen: false, repriceable: false, billable: true,
-    planBucket: "reserved", asBookingStatus: "active", cardBearing: true, booksNothing: false,
+    planBucket: "committed", asBookingStatus: "active", cardBearing: true, booksNothing: false,
   },
   complete: {
     authored: false, allocates: false, frozen: true, repriceable: false, billable: true,
-    planBucket: "reserved", asBookingStatus: "complete", cardBearing: true, booksNothing: false,
+    planBucket: "committed", asBookingStatus: "complete", cardBearing: true, booksNothing: false,
   },
   canceled: {
     authored: true, allocates: false, frozen: true, repriceable: false, billable: false,
@@ -190,7 +190,7 @@ function statusesWhere(trait: keyof OrderStatusTraits): OrderStatusType[] {
 export const ORDER_STATUS_ALLOCATES_STOCK: Readonly<Record<OrderStatusType, boolean>> = Object.freeze({
   draft: ORDER_STATUS_TRAITS.draft.allocates,
   quoted: ORDER_STATUS_TRAITS.quoted.allocates,
-  reserved: ORDER_STATUS_TRAITS.reserved.allocates,
+  committed: ORDER_STATUS_TRAITS.committed.allocates,
   active: ORDER_STATUS_TRAITS.active.allocates,
   complete: ORDER_STATUS_TRAITS.complete.allocates,
   canceled: ORDER_STATUS_TRAITS.canceled.allocates,
@@ -204,7 +204,7 @@ export const ORDER_STATUS_AS_BOOKING_STATUS: Readonly<Record<OrderStatusType, Bo
   .freeze({
     draft: ORDER_STATUS_TRAITS.draft.asBookingStatus,
     quoted: ORDER_STATUS_TRAITS.quoted.asBookingStatus,
-    reserved: ORDER_STATUS_TRAITS.reserved.asBookingStatus,
+    committed: ORDER_STATUS_TRAITS.committed.asBookingStatus,
     active: ORDER_STATUS_TRAITS.active.asBookingStatus,
     complete: ORDER_STATUS_TRAITS.complete.asBookingStatus,
     canceled: ORDER_STATUS_TRAITS.canceled.asBookingStatus,
@@ -3111,7 +3111,7 @@ export const OrderSchema: z.ZodType<Order> = z.strictObject({
   query_by_items: z.array(z.string()).meta({ derived: true }),
   query_by_contacts: z.array(z.string()).meta({ derived: true }),
   query_by_dates: z.array(z.string()).meta({ derived: true }),
-  // Derived from `BOOKING_BREAKDOWN_KEYS`, so a new booking key reaches the
+  // Derived from `CUSTODY_STAGES`, so a new booking key reaches the
   // roll-up; no column meta, because the roll-up is not a table column.
   bookings_breakdown: breakdownObjectSchema(() => z.number(), "strict"),
   crms_id: z.int().nullable().meta({ propagate: false }),

@@ -178,7 +178,7 @@ import {
 import { LedgerPostingCore, LineItemCore, LineTaxCore, PayableKitLedgerAccount } from "./_items.ts";
 import { formulaMoneyMismatch, STATED_TOTAL_GROUP, StatedCore } from "./_line-money.ts";
 import { DestinationDividerArm, GroupDividerArm } from "./_dividers.ts";
-import { type InboundBreakdown, InboundBreakdownSchema } from "./_inbound-breakdown.ts";
+import { type BookingBreakdown, InboundBreakdownSchema } from "./_breakdown.ts";
 import { type PostingRole, SIDE_CONTRACTS, type SharedLineType } from "./side.ts";
 import {
   type PriceFormulaBasis,
@@ -226,13 +226,13 @@ export const PurchaseStatusEnum: z.ZodType<PurchaseStatusType> = z.enum(PURCHASE
  */
 export interface PurchaseStatusTraits {
   authored: boolean;
-  planBucket: "ordered" | null;
+  planBucket: "committed" | null;
 }
 
 /** The table. See {@link PurchaseStatusTraits}. */
 export const PURCHASE_STATUS_TRAITS: Readonly<Record<PurchaseStatusType, PurchaseStatusTraits>> = {
-  active: { authored: false, planBucket: "ordered" },
-  complete: { authored: false, planBucket: "ordered" },
+  active: { authored: false, planBucket: "committed" },
+  complete: { authored: false, planBucket: "committed" },
   canceled: { authored: true, planBucket: null },
 };
 
@@ -1396,7 +1396,7 @@ export interface Purchase {
    * Buy, held for return on a Subrent), so no leg rule reads it; the receipt's
    * `due_at` reads the bookings themselves.
    */
-  bookings_breakdown: InboundBreakdown;
+  bookings_breakdown: BookingBreakdown;
   uid_thread?: string;
   version: number;
   created_by: ActorRefType;

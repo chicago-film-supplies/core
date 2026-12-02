@@ -205,7 +205,7 @@ const pair = (uid: string, deliver: number | null, back: number | null, end: num
     collection_end_fs: end === null ? null : fsOf(end),
   },
 });
-const zero = { ordered: 0, transit_inbound: 0, received: 0, stocked: 0, transit_outbound: 0 };
+const zero = { committed: 0, transit_to_holder: 0, staged: 0, held: 0, transit_to_owner: 0 };
 const booking = (type: "sale" | "rental", leg: string, held: Partial<typeof zero>, stores: string[] = []) => ({
   uid: `${PURCHASE_UID}:${PRODUCT}:${leg}`,
   type,
@@ -215,47 +215,47 @@ const booking = (type: "sale" | "rental", leg: string, held: Partial<typeof zero
 const active = (destinations: ReturnType<typeof pair>[]) => ({ status: "active" as const, destinations });
 
 Deno.test("deriveReceiptDueAt: a unit still to arrive is due at its pair's delivery_start", () => {
-  const got = deriveReceiptDueAt(active([pair(LEG, 5, 9)]), [booking("sale", LEG, { ordered: 2 })]);
+  const got = deriveReceiptDueAt(active([pair(LEG, 5, 9)]), [booking("sale", LEG, { committed: 2 })]);
   assertEquals(got, { iso: iso(5), fs: fsOf(5) });
 });
 
-Deno.test("deriveReceiptDueAt: a held SUBRENT is due back at collection_start; a stocked BUY is due nowhere", () => {
+Deno.test("deriveReceiptDueAt: a held SUBRENT is due back at collection_start; a held BUY is due nowhere", () => {
   const dests = [pair(LEG, 5, 9, 12)];
-  assertEquals(deriveReceiptDueAt(active(dests), [booking("rental", LEG, { stocked: 2 })]).iso, iso(9));
+  assertEquals(deriveReceiptDueAt(active(dests), [booking("rental", LEG, { held: 2 })]).iso, iso(9));
   // The same key, a Buy: terminal, so nothing is due — what a summed rollup cannot tell apart.
-  assertEquals(deriveReceiptDueAt(active(dests), [booking("sale", LEG, { stocked: 2 })]), { iso: null, fs: null });
+  assertEquals(deriveReceiptDueAt(active(dests), [booking("sale", LEG, { held: 2 })]), { iso: null, fs: null });
   // No hire end stated: the supply end stands in.
-  assertEquals(deriveReceiptDueAt(active([pair(LEG, 5, null, 12)]), [booking("rental", LEG, { received: 1 })]).iso, iso(12));
+  assertEquals(deriveReceiptDueAt(active([pair(LEG, 5, null, 12)]), [booking("rental", LEG, { staged: 1 })]).iso, iso(12));
 });
 
 Deno.test("deriveReceiptDueAt: the earliest open leg across pairs wins, its _fs from the same pair", () => {
   const dests = [pair(LEG, 20, 25), pair(LEG_B, 8, 14)];
-  const got = deriveReceiptDueAt(active(dests), [booking("sale", LEG, { ordered: 1 }), booking("rental", LEG_B, { stocked: 1 })]);
+  const got = deriveReceiptDueAt(active(dests), [booking("sale", LEG, { committed: 1 }), booking("rental", LEG_B, { held: 1 })]);
   assertEquals(got, { iso: iso(14), fs: fsOf(14) });
 });
 
 Deno.test("deriveReceiptDueAt: an exchange leg's booking is dated by its PARENT leg (C16)", () => {
   // LEG_B is an exchange on LEG; its own window (8 → 14) never drives the date.
   const dests = [pair(LEG, 20, 25), { ...pair(LEG_B, 8, 14), exchange: { uid_pair: LEG } }];
-  assertEquals(deriveReceiptDueAt(active(dests), [booking("rental", LEG_B, { stocked: 1 })]).iso, iso(25));
+  assertEquals(deriveReceiptDueAt(active(dests), [booking("rental", LEG_B, { held: 1 })]).iso, iso(25));
   // A swap unit still to arrive reads the parent's COLLECTION, never its past
   // delivery (owner, 2026-11-13): one due date per leg family.
-  assertEquals(deriveReceiptDueAt(active(dests), [booking("rental", LEG_B, { ordered: 1 })]).iso, iso(25));
+  assertEquals(deriveReceiptDueAt(active(dests), [booking("rental", LEG_B, { committed: 1 })]).iso, iso(25));
   assertEquals(
-    deriveReceiptDueAt(active(dests), [booking("rental", LEG, { stocked: 2 }), booking("rental", LEG_B, { ordered: 1 })]).iso,
+    deriveReceiptDueAt(active(dests), [booking("rental", LEG, { held: 2 }), booking("rental", LEG_B, { committed: 1 })]).iso,
     iso(25),
     "staging a swap does not move the family's due date",
   );
   // A non-exchange leg's to-arrive units still read its own delivery.
-  assertEquals(deriveReceiptDueAt(active(dests), [booking("rental", LEG, { ordered: 1 })]).iso, iso(20));
+  assertEquals(deriveReceiptDueAt(active(dests), [booking("rental", LEG, { committed: 1 })]).iso, iso(20));
   // Without the pair passed, the booking names no pair and is dropped, which is
   // why the writer passes the receipt-authored pairs alongside the purchase's.
-  assertEquals(deriveReceiptDueAt(active([pair(LEG, 20, 25)]), [booking("rental", LEG_B, { stocked: 1 })]).iso, null);
+  assertEquals(deriveReceiptDueAt(active([pair(LEG, 20, 25)]), [booking("rental", LEG_B, { held: 1 })]).iso, null);
 });
 
 Deno.test("deriveReceiptDueAt: null when the purchase is closed, nothing is open, or the pair states no date", () => {
   const dests = [pair(LEG, 5, 9)];
-  const open = [booking("sale", LEG, { ordered: 2 })];
+  const open = [booking("sale", LEG, { committed: 2 })];
   assertEquals(deriveReceiptDueAt({ status: "complete", destinations: dests }, open), { iso: null, fs: null });
   assertEquals(deriveReceiptDueAt({ status: "canceled", destinations: dests }, open), { iso: null, fs: null });
   assertEquals(deriveReceiptDueAt(active(dests), [booking("rental", LEG, {})]), { iso: null, fs: null });

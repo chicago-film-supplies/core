@@ -165,7 +165,7 @@ export {
  * reserved + prepped + out-unless-sale), so a template that adds it as an eighth
  * column is adding a column that double-counts three of the seven.
  */
-export { BOOKING_BREAKDOWN_KEYS, BOOKING_BREAKDOWN_LABELS } from "../schemas/mod.ts";
+export { CUSTODY_STAGES, OUTBOUND_STAGE_LABELS } from "../schemas/mod.ts";
 
 /**
  * The booking whose quantities THIS line may state — or `null`.
@@ -192,7 +192,7 @@ export { BOOKING_BREAKDOWN_KEYS, BOOKING_BREAKDOWN_LABELS } from "../schemas/mod
  *
  * ```eta
  * <% const b = it.pickSheets.pickSheetLineBooking(dest, row) %>
- * <% for (const k of it.pickSheets.BOOKING_BREAKDOWN_KEYS) { %>
+ * <% for (const k of it.pickSheets.CUSTODY_STAGES) { %>
  *   <td><%= b ? b.breakdown[k] || "" : "" %></td>
  * <% } %>
  * ```

@@ -1,7 +1,7 @@
 /**
  * The availability predicates (`utils/stock.ts`, custody unification W1 step
- * C7, ruling 232) equal TODAY's key sets on every reachable cell, through
- * `CUSTODY_LADDERS`' old→new key map.
+ * C7, ruling 232) equal TODAY's key sets on every stage. Since W2 C10 a stored
+ * key IS its stage, so the W1 key map is gone and each literal is keyed by stage.
  *
  * Each predicate is pinned against a hand-written LITERAL of today's keys
  * (the oracle that outlives the code it replaced: `HELD_KEYS` filtered by
@@ -13,20 +13,16 @@
  * and one runs the W2 bridge: the one reducer's inbound arm over a booking
  * equals `supplyFromPurchase` over the line that booking stands for.
  */
-import { assert, assertEquals } from "@std/assert";
+import { assertEquals } from "@std/assert";
 import {
-  BOOKING_BREAKDOWN_KEYS,
+  CUSTODY_STAGES,
   type BookingBreakdown,
-  type BookingBreakdownKeyType,
+  type CustodyStage,
   type BookingLadderType,
   CUSTODY_LADDERS,
-  CUSTODY_STAGES,
-  type CustodyStage,
   INBOUND_BOOKING_TYPES,
-  INBOUND_BREAKDOWN_KEYS,
   INBOUND_RECEIVED_KEYS,
   INBOUND_RETURNED_KEYS,
-  type InboundBreakdownKeyType,
   type InboundLineType,
   INITIATOR_STATUSES,
   KEPT_SEPARATE,
@@ -50,48 +46,39 @@ import type { StageCounts } from "../src/utils/custody-status.ts";
 
 // ── Today's key sets, as literals ────────────────────────────────────
 
-/** `HELD_KEYS` (`reserved`, `prepped`, `out`) filtered by `ownsKey`, per outbound type. */
-const DEMAND_KEYS: Readonly<Record<typeof COMPONENT_TYPES[number], readonly BookingBreakdownKeyType[]>> = {
-  rental: ["reserved", "prepped", "out"],
-  sale: ["reserved", "prepped"],
-  service: ["reserved", "prepped"],
-  surcharge: ["reserved", "prepped"],
+/**
+ * `HELD_KEYS` (`reserved`, `prepped`, `out`) filtered by `ownsKey`, per outbound
+ * type, plus the transit stages around them (W2 C10): on the chain and not
+ * closed. A rental in collection is still out; a sale on its way back is the
+ * customer's.
+ */
+const DEMAND_KEYS: Readonly<Record<typeof COMPONENT_TYPES[number], readonly CustodyStage[]>> = {
+  rental: ["committed", "transit_to_holder", "staged", "held", "transit_to_owner"],
+  sale: ["committed", "transit_to_holder", "staged"],
+  service: ["committed", "transit_to_holder", "staged"],
+  surcharge: ["committed", "transit_to_holder", "staged"],
 };
 
-/** `SHELF_CLAIM_KEYS`, type-blind. */
-const SHELF_KEYS: readonly BookingBreakdownKeyType[] = ["reserved", "prepped", "out"];
+/** `SHELF_CLAIM_KEYS`, type-blind, plus the transit stages between them (W2 C10). */
+const SHELF_KEYS: readonly CustodyStage[] = ["committed", "transit_to_holder", "staged", "held", "transit_to_owner"];
 
 /** The inbound keys that still supply: a Subrent's are all but `INBOUND_RETURNED_KEYS`, a Buy's all but `INBOUND_RECEIVED_KEYS`. */
-const SUPPLY_KEYS: Readonly<Record<InboundLineType, readonly InboundBreakdownKeyType[]>> = {
-  rental: ["quoted", "ordered", "transit_inbound", "received", "stocked", "transit_outbound"],
-  sale: ["quoted", "ordered", "transit_inbound"],
-};
-
 /**
- * Ruling 293's W2 arm: the inbound stages no stored key reaches today. A
- * Subrent unit in cleaning, maintenance or open `lost` still supplies; a Buy
- * unit there is CFS's own stock and does not. (Open `damaged` joins when
- * ruling 226 splits it at W2.)
+ * Ruling 293's W2 arm is folded in: a Subrent unit in `lost`, `cleaning` or
+ * `maintenance` is still owed back and still supplies; a Buy unit there is
+ * CFS's own stock and does not.
  */
-const W2_SUPPLY_ARM: Readonly<Record<InboundLineType, Readonly<Partial<Record<CustodyStage, boolean>>>>> = {
-  rental: { lost: true, cleaning: true, maintenance: true },
-  sale: { lost: false, cleaning: false, maintenance: false },
+const SUPPLY_KEYS: Readonly<Record<InboundLineType, readonly CustodyStage[]>> = {
+  rental: ["quoted", "committed", "transit_to_holder", "staged", "held", "transit_to_owner", "lost", "cleaning", "maintenance"],
+  sale: ["quoted", "committed", "transit_to_holder"],
 };
-
-function inboundStagesReached(): Set<CustodyStage> {
-  const reached = new Set<CustodyStage>();
-  for (const type of INBOUND_BOOKING_TYPES) {
-    for (const key of INBOUND_BREAKDOWN_KEYS) reached.add(CUSTODY_LADDERS.inbound.key_map[type][key]);
-  }
-  return reached;
-}
 
 // ── The predicates, per cell ─────────────────────────────────────────
 
 Deno.test("stageDemands: equals today's held keys per outbound type, on every stored key", () => {
   for (const type of COMPONENT_TYPES) {
-    for (const key of BOOKING_BREAKDOWN_KEYS) {
-      const stage = CUSTODY_LADDERS.outbound.key_map[type][key];
+    for (const key of CUSTODY_STAGES) {
+      const stage = key;
       assertEquals(stageDemands(type, stage), DEMAND_KEYS[type].includes(key), `${type} ${key} (${stage})`);
     }
   }
@@ -99,64 +86,46 @@ Deno.test("stageDemands: equals today's held keys per outbound type, on every st
 
 Deno.test("stageDemands: the literal agrees with today's live ownsKey over the held keys", () => {
   for (const type of COMPONENT_TYPES) {
-    const today = (["reserved", "prepped", "out"] as const).filter((k) => ownsKey(type, k));
+    const today = (["committed", "transit_to_holder", "staged", "held", "transit_to_owner"] as const).filter((k) => ownsKey(type, k));
     assertEquals([...today], [...DEMAND_KEYS[type]], type);
   }
 });
 
 Deno.test("stageClaimsShelf: equals today's shelf-claim keys, type-blind, on every stored key", () => {
   for (const type of COMPONENT_TYPES) {
-    for (const key of BOOKING_BREAKDOWN_KEYS) {
-      const stage = CUSTODY_LADDERS.outbound.key_map[type][key];
+    for (const key of CUSTODY_STAGES) {
+      const stage = key;
       assertEquals(stageClaimsShelf(stage), SHELF_KEYS.includes(key), `${type} ${key} (${stage})`);
     }
   }
 });
 
-Deno.test("unitsClaimedOnShelves reads any type through one map: every outbound type shares it", () => {
-  for (const type of COMPONENT_TYPES) {
-    assertEquals(CUSTODY_LADDERS.outbound.key_map[type], CUSTODY_LADDERS.outbound.key_map.rental, type);
-  }
-});
-
 Deno.test("stageSupplies: equals today's supply keys per inbound type, on every stored key", () => {
   for (const type of INBOUND_BOOKING_TYPES) {
-    for (const key of INBOUND_BREAKDOWN_KEYS) {
-      const stage = CUSTODY_LADDERS.inbound.key_map[type][key];
+    for (const key of CUSTODY_STAGES) {
+      const stage = key;
       assertEquals(stageSupplies(type, stage), SUPPLY_KEYS[type].includes(key), `${type} ${key} (${stage})`);
     }
   }
 });
 
 Deno.test("stageSupplies: the literals are the complements of today's read-out key sets", () => {
-  const not = (set: readonly string[]) => INBOUND_BREAKDOWN_KEYS.filter((k) => !set.includes(k));
+  const not = (set: readonly string[]) => CUSTODY_STAGES.filter((k) => !set.includes(k));
   assertEquals([...SUPPLY_KEYS.rental], not(INBOUND_RETURNED_KEYS), "a Subrent supplies quantity − returned");
   assertEquals([...SUPPLY_KEYS.sale], not(INBOUND_RECEIVED_KEYS), "a Buy supplies quantity − received");
-});
-
-Deno.test("stageSupplies: the W2 arm (ruling 293) on the stages no stored key reaches yet", () => {
-  const reached = inboundStagesReached();
-  for (const type of INBOUND_BOOKING_TYPES) {
-    for (const [stage, supplies] of Object.entries(W2_SUPPLY_ARM[type])) {
-      const s = CUSTODY_STAGES.find((c) => c === stage);
-      assert(s !== undefined, stage);
-      assert(!reached.has(s), `${s} is reachable today: pin it as a W1 cell, not a W2 one`);
-      assertEquals(stageSupplies(type, s), supplies, `${type} ${s}`);
-    }
-  }
 });
 
 Deno.test("each line custody bucket is uniform under the supply predicate (what supplyFromPurchase relies on)", () => {
   const received = new Set<string>(INBOUND_RECEIVED_KEYS);
   const returned = new Set<string>(INBOUND_RETURNED_KEYS);
   const buckets = {
-    unreceived: INBOUND_BREAKDOWN_KEYS.filter((k) => !received.has(k)),
-    kept: INBOUND_BREAKDOWN_KEYS.filter((k) => received.has(k) && !returned.has(k)),
-    returned: INBOUND_BREAKDOWN_KEYS.filter((k) => returned.has(k)),
+    unreceived: CUSTODY_STAGES.filter((k) => !received.has(k)),
+    kept: CUSTODY_STAGES.filter((k) => received.has(k) && !returned.has(k)),
+    ended: CUSTODY_STAGES.filter((k) => returned.has(k)),
   };
   for (const type of INBOUND_BOOKING_TYPES) {
     for (const [name, keys] of Object.entries(buckets)) {
-      const verdicts = new Set(keys.map((k) => stageSupplies(type, CUSTODY_LADDERS.inbound.key_map[type][k])));
+      const verdicts = new Set(keys.map((k) => stageSupplies(type, k)));
       assertEquals(verdicts.size, 1, `${type} ${name} mixes supplying and non-supplying stages`);
     }
   }
@@ -192,12 +161,12 @@ function mulberry32(seed: number): () => number {
 }
 
 function randomOutbound(rand: () => number): BookingBreakdown {
-  const fill: Partial<Record<BookingBreakdownKeyType, number>> = {};
-  for (const key of BOOKING_BREAKDOWN_KEYS) if (rand() < 0.5) fill[key] = Math.floor(rand() * 6);
+  const fill: Partial<Record<CustodyStage, number>> = {};
+  for (const key of CUSTODY_STAGES) if (rand() < 0.5) fill[key] = Math.floor(rand() * 6);
   return fullBookingBreakdown(fill);
 }
 
-const sumKeys = (b: BookingBreakdown, keys: readonly BookingBreakdownKeyType[]) =>
+const sumKeys = (b: BookingBreakdown, keys: readonly CustodyStage[]) =>
   keys.reduce((n, k) => n + (b[k] ?? 0), 0);
 
 Deno.test("heldByBooking and unitsClaimedOnShelves equal the old key sums over 20k random breakdowns", () => {
@@ -240,16 +209,11 @@ Deno.test("the W2 bridge: the reducer's inbound arm over a booking equals supply
   const rand = mulberry32(232_2026);
   for (let i = 0; i < 20_000; i++) {
     const type = INBOUND_BOOKING_TYPES[Math.floor(rand() * INBOUND_BOOKING_TYPES.length)];
-    const net: Partial<Record<InboundBreakdownKeyType, number>> = {};
-    for (const key of INBOUND_BREAKDOWN_KEYS) if (rand() < 0.5) net[key] = Math.floor(rand() * 5);
-    const quantity = INBOUND_BREAKDOWN_KEYS.reduce((n, k) => n + (net[k] ?? 0), 0);
+    const net: Partial<Record<CustodyStage, number>> = {};
+    for (const key of CUSTODY_STAGES) if (rand() < 0.5) net[key] = Math.floor(rand() * 5);
+    const quantity = CUSTODY_STAGES.reduce((n, k) => n + (net[k] ?? 0), 0);
     if (quantity === 0) continue;
-    const stages: Partial<Record<CustodyStage, number>> = {};
-    for (const key of INBOUND_BREAKDOWN_KEYS) {
-      const stage = CUSTODY_LADDERS.inbound.key_map[type][key];
-      stages[stage] = (stages[stage] ?? 0) + (net[key] ?? 0);
-    }
-    const viaBooking = availabilityUnits("inbound", type, stages satisfies StageCounts);
+    const viaBooking = availabilityUnits("inbound", type, net satisfies StageCounts);
     const viaLine = suppliedBy(type, quantity, lineCustodyOfNet("inbound", net));
     assertEquals(viaBooking, viaLine, `${type} ${JSON.stringify(net)}`);
   }
@@ -260,12 +224,7 @@ Deno.test("availabilityUnits' outbound arm IS heldByBooking", () => {
   for (let i = 0; i < 2_000; i++) {
     const type = COMPONENT_TYPES[Math.floor(rand() * COMPONENT_TYPES.length)];
     const breakdown = randomOutbound(rand);
-    const stages: Partial<Record<CustodyStage, number>> = {};
-    for (const key of BOOKING_BREAKDOWN_KEYS) {
-      const stage = CUSTODY_LADDERS.outbound.key_map[type][key];
-      stages[stage] = (stages[stage] ?? 0) + (breakdown[key] ?? 0);
-    }
-    assertEquals(availabilityUnits("outbound", type, stages), heldByBooking({ type, breakdown }));
+    assertEquals(availabilityUnits("outbound", type, breakdown), heldByBooking({ type, breakdown }));
   }
 });
 

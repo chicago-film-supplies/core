@@ -149,7 +149,7 @@ function fulfillment(overrides: Partial<Fulfillment> = {}): Fulfillment {
   return {
     uid: ORDER,
     number: 851,
-    status: "reserved",
+    status: "committed",
     organization: { uid: ORG, path: [{ uid: ORG, name: "20th Television › Pilot", derived: false }] },
     destinations: [pair(LEG_1, STAGE)],
     items: [divider(LEG_1, "Stage 4"), line(CAMERA, "Alexa 35", 2, [LEG_1, CAMERA])],
@@ -174,10 +174,10 @@ interface BookingOpts {
   type?: Booking["type"];
   status?: Booking["status"];
   quantity?: number;
-  reserved?: number;
-  prepped?: number;
-  out?: number;
-  returned?: number;
+  committed?: number;
+  staged?: number;
+  held?: number;
+  ended?: number;
   orgUid?: string;
   /**
    * The delivery/collection ADDRESS the booking records — a different fact
@@ -217,7 +217,7 @@ function booking(productUid: string, legUid: string, opts: BookingOpts = {}): Bo
     name: productUid === CAMERA ? "Alexa 35" : "Sachtler",
     number: 1,
     type: opts.type ?? "rental",
-    status: opts.status ?? "reserved",
+    status: opts.status ?? "committed",
     quantity,
     shortage: 0,
     subject: "Ep 101",
@@ -225,13 +225,16 @@ function booking(productUid: string, legUid: string, opts: BookingOpts = {}): Bo
     breakdown: {
       cleaning: 0,
       maintenance: 0,
+      transit_to_holder: 0,
+      transit_to_owner: 0,
+      lost_unrecovered: 0,
       damaged: 0,
       lost: 0,
-      out: opts.out ?? 0,
-      prepped: opts.prepped ?? 0,
+      held: opts.held ?? 0,
+      staged: opts.staged ?? 0,
       quoted: 0,
-      reserved: opts.reserved ?? (opts.prepped || opts.out || opts.returned ? 0 : quantity),
-      returned: opts.returned ?? 0,
+      committed: opts.committed ?? (opts.staged || opts.held || opts.ended ? 0 : quantity),
+      ended: opts.ended ?? 0,
     },
     dates: {
       start: null,
@@ -508,7 +511,7 @@ Deno.test("fold: two lines on one aggregate booking count its units ONCE", () =>
   );
   assertEquals(leg.bookings.length, 1, "and it is stated once");
   assertEquals(leg.quantity, 2, "N× would read 4");
-  assertEquals(leg.breakdown.reserved, 2);
+  assertEquals(leg.breakdown.committed, 2);
 });
 
 Deno.test("fold: a booking outside the open slice reads as NO booking, not a closed one", () => {
@@ -599,7 +602,7 @@ Deno.test("leg: a `collection` sheet drops a leg still waiting to go out", () =>
     scope: DESTINATION_SCOPE,
     gate: "all",
     leg: "collection",
-    bookings: [booking(CAMERA, LEG_1, { reserved: 2 })],
+    bookings: [booking(CAMERA, LEG_1, { committed: 2 })],
     fulfillments: docs(f),
   });
   assertEquals(orders.length, 0, "a leg with outbound work is not on a collection sheet");
@@ -611,7 +614,7 @@ Deno.test("leg: a `delivery` sheet keeps that same leg", () => {
     scope: DESTINATION_SCOPE,
     gate: "all",
     leg: "delivery",
-    bookings: [booking(CAMERA, LEG_1, { reserved: 2 })],
+    bookings: [booking(CAMERA, LEG_1, { committed: 2 })],
     fulfillments: docs(f),
   });
   assertEquals(orders[0].destinations.map((d) => d.uid), [LEG_1]);
@@ -631,8 +634,8 @@ Deno.test("leg: the two directions PARTITION one sheet, and `null` keeps both", 
   });
   // LEG_1 is still going out; LEG_2 is in flight and therefore coming back.
   const bookings = [
-    booking(CAMERA, LEG_1, { reserved: 2 }),
-    booking(TRIPOD, LEG_2, { quantity: 1, status: "active", out: 1 }),
+    booking(CAMERA, LEG_1, { committed: 2 }),
+    booking(TRIPOD, LEG_2, { quantity: 1, status: "active", held: 1 }),
   ];
   const all = foldPickSheet({ scope: ORG_SCOPE, gate: "all", leg: null, bookings, fulfillments: docs(f) });
   assertEquals(all.orders[0].destinations.map((d) => d.uid), [LEG_1, LEG_2]);
@@ -653,7 +656,7 @@ Deno.test("leg: an order left with NO admitted leg drops off the sheet entirely"
     scope: DESTINATION_SCOPE,
     gate: "all",
     leg: "collection",
-    bookings: [booking(CAMERA, LEG_1, { reserved: 2 })],
+    bookings: [booking(CAMERA, LEG_1, { committed: 2 })],
     fulfillments: docs(f),
   });
   assertEquals(orders, []);
@@ -671,7 +674,7 @@ Deno.test("due_at: a pending leg waits on its DELIVERY date", () => {
     scope: DESTINATION_SCOPE,
     gate: "all",
     leg: null,
-    bookings: [booking(CAMERA, LEG_1, { reserved: 2 })],
+    bookings: [booking(CAMERA, LEG_1, { committed: 2 })],
     fulfillments: docs(f),
   });
   assertEquals(orders[0].destinations[0].due_at, "2026-09-01T09:00:00.000-05:00");
@@ -688,7 +691,7 @@ Deno.test("due_at: a leg fully in flight waits on its COLLECTION date", () => {
     scope: DESTINATION_SCOPE,
     gate: "all",
     leg: null,
-    bookings: [booking(CAMERA, LEG_1, { status: "active", out: 2 })],
+    bookings: [booking(CAMERA, LEG_1, { status: "active", held: 2 })],
     fulfillments: docs(f),
   });
   assertEquals(orders[0].destinations[0].due_at, "2026-09-10T09:00:00.000-05:00");
@@ -711,7 +714,7 @@ Deno.test("due_at: a SALE sitting in `out` is not waiting on a collection", () =
     scope: DESTINATION_SCOPE,
     gate: "all",
     leg: null,
-    bookings: [booking(CAMERA, LEG_1, { type: "sale", status: "active", out: 2 })],
+    bookings: [booking(CAMERA, LEG_1, { type: "sale", status: "active", held: 2 })],
     fulfillments: docs(f),
   });
   assertEquals(orders[0].destinations[0].due_at, "2026-09-01T09:00:00.000-05:00");
@@ -728,7 +731,7 @@ Deno.test("due_at: a partially prepped leg is still waiting to go OUT", () => {
     scope: DESTINATION_SCOPE,
     gate: "all",
     leg: null,
-    bookings: [booking(CAMERA, LEG_1, { status: "part-prepped", prepped: 1, out: 1, quantity: 2 })],
+    bookings: [booking(CAMERA, LEG_1, { status: "part_staged", staged: 1, held: 1, quantity: 2 })],
     fulfillments: docs(f),
   });
   assertEquals(orders[0].destinations[0].due_at, "2026-09-01T09:00:00.000-05:00");
@@ -1376,8 +1379,8 @@ Deno.test("fold: a leg's bookings carry their unit NUMBERS verbatim, and an untr
     destinations: [pair(LEG_1, STAGE)],
     items: [divider(LEG_1, "Stage 4"), line(CAMERA, "Alexa 35", 3, [LEG_1, CAMERA]), line(TRIPOD, "Sachtler", 1, [LEG_1, TRIPOD])],
   });
-  const units = { cleaning: [], damaged: [], lost: [], maintenance: [], out: [1001, 1002], prepped: [1040], returned: [] };
-  const radios = { ...booking(CAMERA, LEG_1, { quantity: 3, prepped: 1, out: 2 }), units };
+  const units = { cleaning: [], damaged: [], lost: [], maintenance: [], lost_unrecovered: [], transit_to_holder: [], transit_to_owner: [], held: [1001, 1002], staged: [1040], ended: [] };
+  const radios = { ...booking(CAMERA, LEG_1, { quantity: 3, staged: 1, held: 2 }), units };
   const { orders } = foldPickSheet({
     scope: DESTINATION_SCOPE,
     gate: "all",
@@ -1418,7 +1421,7 @@ Deno.test("fold: a complete booking's line is marked, and only an ORDER sheet sh
     ],
   });
   const bookings = [
-    booking(CAMERA, LEG_1, { status: "complete", returned: 2 }),
+    booking(CAMERA, LEG_1, { status: "complete", ended: 2 }),
     booking(TRIPOD, LEG_1, { quantity: 1 }),
   ];
   const ORDER_SCOPE: PickSheetScope = { kind: "order", uid: ORDER, name: "Order", uids: [ORDER] };
@@ -1437,10 +1440,10 @@ Deno.test("fold: a complete booking's line is marked, and only an ORDER sheet sh
   const shown = leg.items.find((it) => it.item.uid === CAMERA)!;
   assertEquals([shown.uid_booking !== null, shown.booking_complete], [true, true]);
   assertEquals(leg.quantity, 3);
-  assertEquals(leg.breakdown.returned, 2);
+  assertEquals(leg.breakdown.ended, 2);
 
   // A work list whose leg is all complete drops it; the order sheet keeps it.
-  const done = [booking(CAMERA, LEG_1, { status: "complete", returned: 2 }), booking(TRIPOD, LEG_1, { quantity: 1, status: "complete", returned: 1 })];
+  const done = [booking(CAMERA, LEG_1, { status: "complete", ended: 2 }), booking(TRIPOD, LEG_1, { quantity: 1, status: "complete", ended: 1 })];
   assertEquals(foldPickSheet({ scope: DESTINATION_SCOPE, gate: "all", leg: null, bookings: done, fulfillments: docs(f) }).orders.length, 0);
   assertEquals(foldPickSheet({ scope: ORDER_SCOPE, gate: "all", leg: null, bookings: done, fulfillments: docs(f) }).orders.length, 1);
 });

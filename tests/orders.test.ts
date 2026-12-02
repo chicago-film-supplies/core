@@ -2835,7 +2835,7 @@ Deno.test("deriveOrderDateEnvelope: all-null and empty inputs yield a null envel
 // ── deriveNextEventDate ────────────────────────────────────────────
 
 function bd(over: Partial<BookingBreakdown> = {}): BookingBreakdown {
-  return { damaged: 0, lost: 0, out: 0, prepped: 0, quoted: 0, reserved: 0, returned: 0, cleaning: 0, maintenance: 0, ...over };
+  return { damaged: 0, lost: 0, held: 0, staged: 0, quoted: 0, committed: 0, ended: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0, ...over };
 }
 
 function orderFor(
@@ -2851,7 +2851,7 @@ Deno.test("deriveNextEventDate: a DELIVERY leg reads delivery_start, falling bac
     delivery_start: "2026-03-01T09:00:00.000-06:00", delivery_start_fs: fsTs(11),
     collection_start: "2026-03-10T09:00:00.000-06:00", collection_start_fs: fsTs(12),
   });
-  const result = deriveNextEventDate(orderFor("reserved", bd({ reserved: 1 }), [{ dates }]));
+  const result = deriveNextEventDate(orderFor("committed", bd({ committed: 1 }), [{ dates }]));
   assertEquals(result.iso, "2026-03-01T09:00:00.000-06:00");
   assertEquals(result.fs, fsTs(11));
 
@@ -2859,7 +2859,7 @@ Deno.test("deriveNextEventDate: a DELIVERY leg reads delivery_start, falling bac
     delivery_start: null,
     collection_start: "2026-03-10T09:00:00.000-06:00", collection_start_fs: fsTs(12),
   });
-  const fallback = deriveNextEventDate(orderFor("reserved", bd({ reserved: 1 }), [{ dates: noDelivery }]));
+  const fallback = deriveNextEventDate(orderFor("committed", bd({ committed: 1 }), [{ dates: noDelivery }]));
   assertEquals(fallback.iso, "2026-03-10T09:00:00.000-06:00");
   assertEquals(fallback.fs, fsTs(12));
 });
@@ -2869,7 +2869,7 @@ Deno.test("deriveNextEventDate: a COLLECTION leg reads collection_start, falling
     delivery_start: "2026-03-01T09:00:00.000-06:00", delivery_start_fs: fsTs(21),
     collection_start: "2026-03-10T09:00:00.000-06:00", collection_start_fs: fsTs(22),
   });
-  const result = deriveNextEventDate(orderFor("active", bd({ out: 3 }), [{ dates }]));
+  const result = deriveNextEventDate(orderFor("active", bd({ held: 3 }), [{ dates }]));
   assertEquals(result.iso, "2026-03-10T09:00:00.000-06:00");
   assertEquals(result.fs, fsTs(22));
 
@@ -2877,7 +2877,7 @@ Deno.test("deriveNextEventDate: a COLLECTION leg reads collection_start, falling
     delivery_start: "2026-03-01T09:00:00.000-06:00", delivery_start_fs: fsTs(21),
     collection_start: null,
   });
-  const fallback = deriveNextEventDate(orderFor("active", bd({ out: 3 }), [{ dates: noCollection }]));
+  const fallback = deriveNextEventDate(orderFor("active", bd({ held: 3 }), [{ dates: noCollection }]));
   assertEquals(fallback.iso, "2026-03-01T09:00:00.000-06:00");
   assertEquals(fallback.fs, fsTs(21));
 });
@@ -2886,7 +2886,7 @@ Deno.test("deriveNextEventDate: takes the MINIMUM across destinations, carrying 
   const near = docDates({ delivery_start: "2026-03-05T09:00:00.000-06:00", delivery_start_fs: fsTs(1) });
   const far = docDates({ delivery_start: "2026-03-20T09:00:00.000-06:00", delivery_start_fs: fsTs(2) });
   const result = deriveNextEventDate(
-    orderFor("reserved", bd({ reserved: 1 }), [{ dates: far }, { dates: near }]),
+    orderFor("committed", bd({ committed: 1 }), [{ dates: far }, { dates: near }]),
   );
   assertEquals(result.iso, "2026-03-05T09:00:00.000-06:00");
   assertEquals(result.fs, fsTs(1));
@@ -2895,19 +2895,19 @@ Deno.test("deriveNextEventDate: takes the MINIMUM across destinations, carrying 
 Deno.test("deriveNextEventDate: null on a complete or canceled order, even with live-looking dates", () => {
   const dates = docDates({ delivery_start: "2026-03-01T09:00:00.000-06:00", delivery_start_fs: fsTs(1) });
   for (const status of ["complete", "canceled"] as const) {
-    const result = deriveNextEventDate(orderFor(status, bd({ out: 3 }), [{ dates }]));
+    const result = deriveNextEventDate(orderFor(status, bd({ held: 3 }), [{ dates }]));
     assertEquals(result.iso, null, status);
     assertEquals(result.fs, null, status);
   }
 });
 
 Deno.test("deriveNextEventDate: no destination states the leg's date, or no destinations at all", () => {
-  const empty = deriveNextEventDate(orderFor("reserved", bd({ reserved: 1 }), []));
+  const empty = deriveNextEventDate(orderFor("committed", bd({ committed: 1 }), []));
   assertEquals(empty.iso, null);
   assertEquals(empty.fs, null);
 
   const stateless = deriveNextEventDate(
-    orderFor("reserved", bd({ reserved: 1 }), [{ dates: docDates({ delivery_start: null, collection_start: null }) }]),
+    orderFor("committed", bd({ committed: 1 }), [{ dates: docDates({ delivery_start: null, collection_start: null }) }]),
   );
   assertEquals(stateless.iso, null);
   assertEquals(stateless.fs, null);

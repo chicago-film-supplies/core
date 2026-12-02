@@ -76,11 +76,14 @@ function line(uid: string, quantity: number, path: string[]): Order["items"][num
 const breakdown = (b: Partial<BookingCustodyFacts["breakdown"]>): BookingCustodyFacts["breakdown"] => ({
   cleaning: 0,
   maintenance: 0,
+  transit_to_holder: 0,
+  transit_to_owner: 0,
+  lost_unrecovered: 0,
   quoted: 0,
-  reserved: 0,
-  prepped: 0,
-  out: 0,
-  returned: 0,
+  committed: 0,
+  staged: 0,
+  held: 0,
+  ended: 0,
   lost: 0,
   damaged: 0,
   ...b,
@@ -110,7 +113,7 @@ Deno.test("two rows share a prepped grain: removing either keeps nothing, removi
   const a = { uid: A, quantity: 2, group: G1 };
   const b = { uid: A, quantity: 2, group: G2 };
   const prev = order([a, b]);
-  const bookings = [booking(A, { prepped: 2 })];
+  const bookings = [booking(A, { staged: 2 })];
 
   await t.step("remove the second: the first still covers the prepped units", () => {
     const d = delta(prev, order([a]), bookings);
@@ -132,7 +135,7 @@ Deno.test("two rows share a prepped grain: removing either keeps nothing, removi
 });
 
 Deno.test("a shrink below live custody keeps the difference on the SAME grain", () => {
-  const d = delta(order([{ uid: A, quantity: 5 }]), order([{ uid: A, quantity: 1 }]), [booking(A, { out: 3 })]);
+  const d = delta(order([{ uid: A, quantity: 5 }]), order([{ uid: A, quantity: 1 }]), [booking(A, { held: 3 })]);
   assertEquals(d.keepFor(pathOf({ uid: A, quantity: 5 })), {
     share: 2,
     sameGrain: true,
@@ -145,7 +148,7 @@ Deno.test("a stored fulfillment quantity is the row's BEFORE, over the previous 
   // A picker sent 3 against an order of 2; all 3 are out, and the line is removed.
   const row = { uid: A, quantity: 2 };
   const stored = getTestDoc(FulfillmentLineItem, { uid: A, type: "sale", quantity: 3, path: pathOf(row), zero_priced: null });
-  const d = delta(order([row]), order([]), [booking(A, { out: 3 })], [stored]);
+  const d = delta(order([row]), order([]), [booking(A, { held: 3 })], [stored]);
   assertEquals(d.keepFor(pathOf(row))?.share, 3);
 });
 
@@ -153,7 +156,7 @@ Deno.test("🔴 a row that changes grain keeps its custody at the OLD grain (cus
   await t.step("a leg move", () => {
     const prev = order([{ uid: A, quantity: 2, leg: LEG_1 }]);
     const next = order([{ uid: A, quantity: 2, leg: LEG_2 }]);
-    const d = delta(prev, next, [booking(A, { prepped: 2 })]);
+    const d = delta(prev, next, [booking(A, { staged: 2 })]);
     assertEquals(d.keepFor(pathOf({ uid: A, quantity: 2, leg: LEG_1 }))?.sameGrain, false);
     assertEquals(d.keepFor(pathOf({ uid: A, quantity: 2, leg: LEG_1 }))?.share, 2);
     // Both legs survive, so no pair is kept on the leg's account.
@@ -163,7 +166,7 @@ Deno.test("🔴 a row that changes grain keeps its custody at the OLD grain (cus
   await t.step("a component dragged out of its kit", () => {
     const inKit = { uid: A, quantity: 2, parent: KIT };
     const signature = componentSignatureHash(pathOf(inKit));
-    const d = delta(order([inKit]), order([{ uid: A, quantity: 2 }]), [booking(A, { out: 2 }, { signature })]);
+    const d = delta(order([inKit]), order([{ uid: A, quantity: 2 }]), [booking(A, { held: 2 }, { signature })]);
     assertEquals(d.keepFor(pathOf(inKit)), {
       share: 2,
       sameGrain: false,
@@ -178,7 +181,7 @@ Deno.test("a row the next order ADDS onto a live grain covers it", async (t) => 
   // so it leaves the leg-1 grain; the added leg-1 row is what covers it.
   const prev = order([{ uid: A, quantity: 2, leg: LEG_1 }]);
   const moved = { uid: A, quantity: 2, leg: LEG_2 };
-  const bookings = [booking(A, { prepped: 2 })];
+  const bookings = [booking(A, { staged: 2 })];
 
   await t.step("covered: nothing is kept", () => {
     const next = order([moved, { uid: A, quantity: 2, leg: LEG_1 }], [LEG_2, LEG_1]);
@@ -194,13 +197,13 @@ Deno.test("a row the next order ADDS onto a live grain covers it", async (t) => 
 Deno.test("a removed leg holding live custody is kept; one holding none is not", () => {
   const prev = order([{ uid: A, quantity: 1, leg: LEG_1 }, { uid: A, quantity: 1, leg: LEG_2 }]);
   const next = order([], []);
-  const d = delta(prev, next, [booking(A, { out: 1 }, { leg: LEG_1 }), booking(A, { reserved: 1 }, { leg: LEG_2 })]);
+  const d = delta(prev, next, [booking(A, { held: 1 }, { leg: LEG_1 }), booking(A, { committed: 1 }, { leg: LEG_2 })]);
   assertEquals([...d.keptLegUids], [LEG_1]);
 });
 
 Deno.test("hasLiveCustody asks the stored row's grain, and a row on no order has none", () => {
   const row = { uid: A, quantity: 2 };
-  const d = delta(order([row]), order([]), [booking(A, { prepped: 1 })]);
+  const d = delta(order([row]), order([]), [booking(A, { staged: 1 })]);
   assertEquals(d.hasLiveCustody({ uid: A, path: pathOf(row) }), true);
   const stray = fid("productStray");
   assertEquals(d.hasLiveCustody({ uid: stray, path: [LEG_1, stray] }), false);
@@ -210,25 +213,25 @@ Deno.test("history keeps a BOOKING, live custody keeps a ROW", async (t) => {
   const row = { uid: A, quantity: 2 };
 
   await t.step("all units returned: no row keep, but the booking has history", () => {
-    const [id, facts] = booking(A, { returned: 2 });
+    const [id, facts] = booking(A, { ended: 2 });
     assertEquals(delta(order([row]), order([]), [[id, facts]]).keepFor(pathOf(row)), undefined);
     assertEquals(hasCustodyHistory(facts), true);
   });
 
   await t.step("plan only: no history", () => {
-    assertEquals(hasCustodyHistory(booking(A, { quoted: 1, reserved: 2 })[1]), false);
+    assertEquals(hasCustodyHistory(booking(A, { quoted: 1, committed: 2 })[1]), false);
   });
 
   await t.step("a sale's delivered units are not live", () => {
     const [id] = booking(A, {});
-    const d = delta(order([row]), order([]), [[id, { type: "sale", breakdown: breakdown({ out: 2 }) }]]);
+    const d = delta(order([row]), order([]), [[id, { type: "sale", breakdown: breakdown({ held: 2 }) }]]);
     assertEquals(d.keepFor(pathOf(row)), undefined);
   });
 });
 
 Deno.test("a booking of another order is ignored", () => {
   const row = { uid: A, quantity: 2 };
-  const d = delta(order([row]), order([]), [booking(A, { prepped: 2 }, { orderUid: fid("otherorder") })]);
+  const d = delta(order([row]), order([]), [booking(A, { staged: 2 }, { orderUid: fid("otherorder") })]);
   assertEquals(d.keepFor(pathOf(row)), undefined);
   assertEquals(d.hasLiveCustody({ uid: A, path: pathOf(row) }), false);
 });
@@ -256,7 +259,7 @@ Deno.test("🔴 a row an earlier edit KEPT covers its grain on the next edit (co
   // One grain, 3 live units, two order rows under two groups: A = 3, B = 2.
   const a = { uid: A, quantity: 3, group: G1 };
   const b = { uid: A, quantity: 2, group: G2 };
-  const bookings = [booking(A, { prepped: 3 })];
+  const bookings = [booking(A, { staged: 3 })];
   const storedRow = (r: Row, quantity: number, quantity_ordered: number) =>
     getTestDoc(FulfillmentLineItem, { uid: r.uid, type: "sale", quantity, quantity_ordered, path: pathOf(r) });
 

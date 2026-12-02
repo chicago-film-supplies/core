@@ -1,47 +1,23 @@
 /**
- * Today's custody answers, per (ladder, line type, stage) — the projection
- * `tests/fixtures/custody-baseline.json` froze on 2026-11-30, before custody
- * unification W1 (`api-cloudrun/.claude/plans/custody-unification.md`, step C1).
+ * The C1 baseline (`tests/fixtures/custody-baseline.json`): today's custody
+ * answers per (ladder, line type, stored key), frozen on 2026-11-30 before
+ * custody unification W1 (`api-cloudrun/.claude/plans/custody-unification.md`,
+ * step C1), and its readers' one translation into stages.
  *
- * Every W1 step that builds a new table (`CUSTODY_LADDERS`, the transition
- * table, the one status derivation, the one offer function) pins it against
- * the FIXTURE through its old→new key map, never against these functions,
- * which W2 deletes or changes. `tests/custody-baseline.test.ts` checks that the
- * functions still produce the fixture until then.
+ * The fixture is a frozen literal. It still speaks the RETIRED stored keys
+ * (`reserved`, `prepped`, … ; inbound `ordered`, `received`, …) and the
+ * statuses of the day, and it is never regenerated: the functions it was
+ * captured from were deleted at W2 C10, so nothing could regenerate it. The
+ * W1 pins read it through {@link RETIRED_KEY_STAGE}, the hand-written
+ * old→stage map that used to be `CUSTODY_LADDERS.*.key_map` (its literal
+ * moved to the api's W2 rewrite, A11). Every line type of a ladder shared one
+ * map, so it is keyed by ladder alone.
  *
- * The enumeration is bounded: one booking per stage holding 2 units there,
- * plus the mixed shapes a status needs (part-prepped, out beside returned).
- * Each step is tried at quantity 1 with no context, so a refusal is recorded as
- * `null` with no message (wording is not behaviour).
+ * The one thing that is NOT a rename: inbound `lost` was today's SETTLED loss,
+ * so it maps to `lost_unrecovered`, while inbound `lost` (open) is a stage no
+ * stored key reached before W2.
  */
-import {
-  BOOKING_BREAKDOWN_KEYS,
-  type BookingBreakdown,
-  type BookingBreakdownKeyType,
-  CUSTODY_RULE_IDS,
-  emptyInboundBreakdown,
-  INBOUND_BOOKING_TYPES,
-  INBOUND_BREAKDOWN_KEYS,
-  INBOUND_CUSTODY_RULE_IDS,
-  type InboundBookingTypeType,
-  type InboundBreakdown,
-  type InboundBreakdownKeyType,
-  inboundOwnsKey,
-  isInboundLive,
-  isInboundTerminal,
-  ownsKey,
-} from "../../src/schemas/mod.ts";
-import { fullBookingBreakdown, hasCustodyHistory, isBookingClosed, liveCustody } from "../../src/utils/bookings.ts";
-import { applyCustodyActions, custodyActionsFor, deriveCustodyStatus } from "../../src/utils/custody.ts";
-import {
-  applyInboundCustodyActions,
-  deriveInboundBookingStatus,
-  inboundLiveCustody,
-  isInboundBookingClosed,
-} from "../../src/utils/bookings-inbound.ts";
-
-const ROW = ["leg", "row"];
-const OUTBOUND_TYPES = ["rental", "sale"] as const;
+import type { BookingLadderType, CustodyStage } from "../../src/schemas/mod.ts";
 
 /** One step's result: the keys that moved and the movements written, or `null` when refused. */
 export interface StepResult {
@@ -74,102 +50,61 @@ export interface CustodyBaseline {
   inbound: Record<string, Record<string, InboundCell>>;
 }
 
-function outboundBreakdown(fill: Partial<Record<BookingBreakdownKeyType, number>>): BookingBreakdown {
-  return fullBookingBreakdown(fill);
-}
-
-function diff(before: BookingBreakdown | InboundBreakdown, after: BookingBreakdown | InboundBreakdown): Record<string, number> {
-  const was = new Map<string, number>(Object.entries(before));
-  const moved: Record<string, number> = {};
-  for (const [k, v] of Object.entries(after)) {
-    const d = v - (was.get(k) ?? 0);
-    if (d !== 0) moved[k] = d;
-  }
-  return moved;
-}
-
-/** The shapes each ladder is projected over: one per stage, then the mixed ones a status needs. */
-const OUTBOUND_SHAPES: Record<string, Partial<Record<BookingBreakdownKeyType, number>>> = {
-  ...Object.fromEntries(BOOKING_BREAKDOWN_KEYS.map((k) => [k, { [k]: 2 }])),
-  "reserved+prepped": { reserved: 1, prepped: 1 },
-  "out+returned": { out: 1, returned: 1 },
+/** The retired stored keys, each to the stage it became at W2 (the custody skill's glossary table). */
+export const RETIRED_KEY_STAGE: Readonly<Record<BookingLadderType, Readonly<Record<string, CustodyStage>>>> = {
+  outbound: {
+    quoted: "quoted",
+    reserved: "committed",
+    prepped: "staged",
+    out: "held",
+    returned: "ended",
+    lost: "lost",
+    damaged: "damaged",
+    cleaning: "cleaning",
+    maintenance: "maintenance",
+  },
+  inbound: {
+    quoted: "quoted",
+    ordered: "committed",
+    transit_inbound: "transit_to_holder",
+    received: "staged",
+    stocked: "held",
+    transit_outbound: "transit_to_owner",
+    sent_back: "ended",
+    lost: "lost_unrecovered",
+    damaged: "damaged",
+  },
 };
 
-const INBOUND_SHAPES: Record<string, Partial<Record<InboundBreakdownKeyType, number>>> = {
-  ...Object.fromEntries(INBOUND_BREAKDOWN_KEYS.map((k) => [k, { [k]: 2 }])),
-  "ordered+received": { ordered: 1, received: 1 },
-};
-
-function outboundCell(type: typeof OUTBOUND_TYPES[number], shape: string): OutboundCell {
-  const fill = OUTBOUND_SHAPES[shape];
-  const breakdown = outboundBreakdown(fill);
-  const base = { type, breakdown, quantity: 2 };
-  const booking = { ...base, status: deriveCustodyStatus(base) };
-  const single = Object.keys(fill).length === 1 ? Object.keys(fill)[0] as BookingBreakdownKeyType : null;
-  const steps: Record<string, StepResult | null> = {};
-  for (const rule of CUSTODY_RULE_IDS) {
-    try {
-      const app = applyCustodyActions(booking, [{ rule, quantity: 1, path_source_item: ROW }]);
-      steps[rule] = {
-        moved: diff(breakdown, app.breakdown),
-        movements: app.transitions.map((t) => t.type),
-      };
-    } catch {
-      steps[rule] = null;
-    }
-  }
-  return {
-    owns: single === null ? null : ownsKey(type, single),
-    closed: isBookingClosed(booking),
-    live: liveCustody(booking),
-    history: hasCustodyHistory(booking),
-    status: booking.status,
-    offers: custodyActionsFor(booking, { canPrepCheckout: true }).map((o) => ({
-      rule: o.rule,
-      max: o.max,
-      natural: o.natural,
-    })),
-    steps,
-  };
+/** A retired stored key as its stage; throws on a key the ladder never stored. */
+export function stageOfRetired(ladder: BookingLadderType, key: string): CustodyStage {
+  const stage = RETIRED_KEY_STAGE[ladder][key];
+  if (stage === undefined) throw new Error(`${ladder} never stored a key "${key}"`);
+  return stage;
 }
 
-function inboundCell(type: InboundBookingTypeType, shape: string): InboundCell {
-  const fill = INBOUND_SHAPES[shape];
-  const breakdown: InboundBreakdown = { ...emptyInboundBreakdown(), ...fill };
-  const booking = { type, breakdown };
-  const single = Object.keys(fill).length === 1 ? Object.keys(fill)[0] as InboundBreakdownKeyType : null;
-  const steps: Record<string, StepResult | null> = {};
-  for (const rule of INBOUND_CUSTODY_RULE_IDS) {
-    try {
-      const app = applyInboundCustodyActions(booking, [{ rule, quantity: 1, path_source_item: ROW }]);
-      steps[rule] = {
-        moved: diff(breakdown, app.breakdown),
-        movements: app.transitions.map((t) => t.type),
-      };
-    } catch {
-      steps[rule] = null;
-    }
-  }
-  return {
-    owns: single === null ? null : inboundOwnsKey(type, single),
-    terminal: single === null ? null : isInboundTerminal(type, single),
-    live_key: single === null ? null : isInboundLive(type, single),
-    closed: isInboundBookingClosed(booking),
-    live: inboundLiveCustody(booking),
-    status: deriveInboundBookingStatus(booking),
-    steps,
-  };
+/** The retired key a stage was stored as, to find its fixture cell; `undefined` for a stage no key reached. */
+export function retiredKeyOf(ladder: BookingLadderType, stage: CustodyStage): string | undefined {
+  return Object.entries(RETIRED_KEY_STAGE[ladder]).find(([, s]) => s === stage)?.[0];
 }
 
-/** Project today's functions over the bounded enumeration. */
-export function captureCustodyBaseline(): CustodyBaseline {
-  const outbound: CustodyBaseline["outbound"] = {};
-  for (const type of OUTBOUND_TYPES) {
-    outbound[type] = Object.fromEntries(Object.keys(OUTBOUND_SHAPES).map((s) => [s, outboundCell(type, s)]));
-  }
-  const inbound: CustodyBaseline["inbound"] = {};
-  for (const type of INBOUND_BOOKING_TYPES) {
-    inbound[type] = Object.fromEntries(Object.keys(INBOUND_SHAPES).map((s) => [s, inboundCell(type, s)]));
-  }
-  return { outbound, inbound };
+/** A C1 shape name (one key at 2 units, or `a+b` at 1 each) as stage counts. */
+export function shapeStages(ladder: BookingLadderType, shape: string): Partial<Record<CustodyStage, number>> {
+  const keys = shape.split("+");
+  return Object.fromEntries(keys.map((k) => [stageOfRetired(ladder, k), keys.length === 1 ? 2 : 1]));
+}
+
+/** The single stored key of a one-key shape, as its stage; `null` for a mixed shape. */
+export function singleStage(ladder: BookingLadderType, shape: string): CustodyStage | null {
+  return shape.includes("+") ? null : stageOfRetired(ladder, shape);
+}
+
+/** A recorded step's `moved`, re-keyed to stages. */
+export function movedStages(ladder: BookingLadderType, moved: Record<string, number>): Partial<Record<CustodyStage, number>> {
+  return Object.fromEntries(Object.entries(moved).map(([k, d]) => [stageOfRetired(ladder, k), d]));
+}
+
+/** The frozen fixture, as stored. */
+export function loadCustodyBaseline(): CustodyBaseline {
+  return JSON.parse(Deno.readTextFileSync(new URL("../fixtures/custody-baseline.json", import.meta.url)));
 }

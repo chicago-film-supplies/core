@@ -44,7 +44,7 @@
 import {
   type Booking,
   BOOKING_BREAKDOWN_TERMINAL_KEYS,
-  type BookingBreakdownKeyType,
+  type CustodyStage,
   type Fulfillment,
   ownsKey,
 } from "../schemas/mod.ts";
@@ -63,14 +63,14 @@ import { isOrderBookingsClosed, sumBreakdownKeys } from "./bookings.ts";
  *
  * `quoted` is the pre-reservation bucket: it surfaces a booking whose qty is
  * still quoted (order status < reserved). Reserving the order moves that qty
- * into `reserved` and the booking enters the prep→checkout→return flow.
+ * into `committed` and the booking enters the prep→checkout→return flow.
  * `part-prepped` is a booking *status*, not a bucket — partial prep is encoded
  * by `prepped > 0` co-existing with `reserved > 0` on the same booking.
  *
- * Type-awareness (matches {@link isBookingClosed} in `./bookings.ts`): `out` is
+ * Type-awareness (matches {@link isBookingClosed} in `./bookings.ts`): `held` is
  * in-flight (needs return) only for `rental` bookings. For any other type
- * (`sale`, defensively `service`/`surcharge`) `out` is terminal — checkout is
- * delivery and the units don't come back, so a non-rental `out` does not hold
+ * (`sale`, defensively `service`/`surcharge`) `held` is terminal — checkout is
+ * delivery and the units don't come back, so a non-rental `held` does not hold
  * the destination open and renders on the done side. The Return/Lost/Damaged
  * actions stay *available* on it (a sold item can be returned for credit / lost
  * in transit), just not required for closure.
@@ -99,7 +99,7 @@ export type ActionableStage = Exclude<FulfillmentStage, "quoted" | "complete">;
  * Display label per stage.
  *
  * Declared beside the stage enum for the same reason
- * `BOOKING_BREAKDOWN_LABELS` is declared beside `BookingBreakdownSchema`: the
+ * `OUTBOUND_STAGE_LABELS` is declared beside `BookingBreakdownSchema`: the
  * model and its display names get one home, so a fifth stage cannot be added
  * without naming it.
  */
@@ -112,17 +112,17 @@ export const FULFILLMENT_STAGE_LABELS: Record<FulfillmentStage, string> = {
 };
 
 /** The bucket a stage's action pulls FROM. */
-export const STAGE_SOURCE: Record<ActionableStage, BookingBreakdownKeyType> = {
-  prep: "reserved",
-  checkout: "prepped",
-  return: "out",
+export const STAGE_SOURCE: Record<ActionableStage, CustodyStage> = {
+  prep: "committed",
+  checkout: "staged",
+  return: "held",
 };
 
 /** The bucket a stage's action pushes INTO. */
-export const STAGE_TARGET: Record<ActionableStage, BookingBreakdownKeyType> = {
-  prep: "prepped",
-  checkout: "out",
-  return: "returned",
+export const STAGE_TARGET: Record<ActionableStage, CustodyStage> = {
+  prep: "staged",
+  checkout: "held",
+  return: "ended",
 };
 
 /**
@@ -134,17 +134,17 @@ export const STAGE_TARGET: Record<ActionableStage, BookingBreakdownKeyType> = {
  */
 export type StageSide = "source" | "target";
 
-/** True iff this booking's `out` bucket is in-flight (rental) vs terminal. */
+/** True iff this booking's `held` bucket is in-flight (rental) vs terminal. */
 function outIsInFlight(b: Pick<Booking, "type">): boolean {
-  return ownsKey(b.type, "out");
+  return ownsKey(b.type, "held");
 }
 
 /**
- * Units of this booking a worker can actually check IN — its `out` quantity,
- * but only when `out` is in-flight.
+ * Units of this booking a worker can actually check IN — its `held` quantity,
+ * but only when `held` is in-flight.
  *
- * 🔴 **A non-rental `out` is TERMINAL and must never be offered for return.**
- * For a `sale`, checkout IS delivery: the units do not come back, and `out` is
+ * 🔴 **A non-rental `held` is TERMINAL and must never be offered for return.**
+ * For a `sale`, checkout IS delivery: the units do not come back, and `held` is
  * where they permanently rest. Offering a sale row on a check-in surface lets a
  * worker "return" sold goods, which writes stock back into inventory that was
  * never coming — and it is invisible afterwards, because the booking looks
@@ -159,7 +159,7 @@ function outIsInFlight(b: Pick<Booking, "type">): boolean {
  * them `no_events` and skips them by design.
  */
 export function returnableQuantity(b: Pick<Booking, "type" | "breakdown">): number {
-  return outIsInFlight(b) ? b.breakdown.out : 0;
+  return outIsInFlight(b) ? b.breakdown.held : 0;
 }
 
 /**
@@ -173,7 +173,7 @@ export function returnableQuantity(b: Pick<Booking, "type" | "breakdown">): numb
  * before this existed.
  */
 export function checkoutUnits(b: Pick<Booking, "breakdown">): number {
-  return sumBreakdownKeys(b.breakdown, ["reserved", "prepped"]);
+  return sumBreakdownKeys(b.breakdown, ["committed", "staged"]);
 }
 
 /**
@@ -193,7 +193,7 @@ export function checkoutUnits(b: Pick<Booking, "breakdown">): number {
  * on its own.** A per-row partial checkout leaves a booking `active` with
  * `reserved > 0` — units present, and the server will not take them. Testing
  * the breakdown alone would offer exactly that row. `part-prepped` is admitted
- * alongside `prepped` because a partial prep is an ordinary state: some units
+ * alongside `staged` because a partial prep is an ordinary state: some units
  * staged, the rest still reserved, and both move.
  *
  * 🔴 **Never a partial.** `checkoutRow` moves `reserved + prepped` wholesale and
@@ -202,7 +202,7 @@ export function checkoutUnits(b: Pick<Booking, "breakdown">): number {
  * (`applyBookingActions`), which takes a qty per action.
  */
 export function checkoutableQuantity(b: Pick<Booking, "status" | "breakdown">): number {
-  if (b.status !== "reserved" && b.status !== "prepped" && b.status !== "part-prepped") return 0;
+  if (b.status !== "committed" && b.status !== "staged" && b.status !== "part_staged") return 0;
   return checkoutUnits(b);
 }
 
@@ -219,10 +219,10 @@ export function checkoutableQuantity(b: Pick<Booking, "status" | "breakdown">): 
 export function getStageForBookings(
   bookings: ReadonlyArray<Pick<Booking, "type" | "breakdown">>,
 ): FulfillmentStage {
-  for (const b of bookings) if (b.breakdown.reserved > 0) return "prep";
-  for (const b of bookings) if (b.breakdown.prepped > 0) return "checkout";
-  // Only rental `out` needs a return; non-rental `out` is terminal.
-  for (const b of bookings) if (outIsInFlight(b) && b.breakdown.out > 0) return "return";
+  for (const b of bookings) if (b.breakdown.committed > 0) return "prep";
+  for (const b of bookings) if (b.breakdown.staged > 0) return "checkout";
+  // Only rental `held` needs a return; non-rental `held` is terminal.
+  for (const b of bookings) if (outIsInFlight(b) && b.breakdown.held > 0) return "return";
   // Nothing actionable past reservation; anything still quoted is pre-reserve.
   for (const b of bookings) if (b.breakdown.quoted > 0) return "quoted";
   return "complete";
@@ -259,19 +259,19 @@ export function bookingsComplete(
  * rewrite units that are physically back.
  *
  * These are the type-agnostic base sets; {@link bucketsForBookingSide} applies
- * the per-type override (non-rental `out` → done side).
+ * the per-type override (non-rental `held` → done side).
  */
-const SOURCE_BUCKETS: Record<Exclude<FulfillmentStage, "complete">, BookingBreakdownKeyType[]> = {
+const SOURCE_BUCKETS: Record<Exclude<FulfillmentStage, "complete">, CustodyStage[]> = {
   quoted: ["quoted"],
-  prep: ["quoted", "reserved"],
-  checkout: ["quoted", "reserved", "prepped"],
-  return: ["quoted", "reserved", "prepped", "out"],
+  prep: ["quoted", "committed"],
+  checkout: ["quoted", "committed", "staged"],
+  return: ["quoted", "committed", "staged", "held"],
 };
 
-const TARGET_BUCKETS: Record<Exclude<FulfillmentStage, "complete">, BookingBreakdownKeyType[]> = {
+const TARGET_BUCKETS: Record<Exclude<FulfillmentStage, "complete">, CustodyStage[]> = {
   quoted: [...BOOKING_BREAKDOWN_TERMINAL_KEYS],
-  prep: ["prepped", "out", ...BOOKING_BREAKDOWN_TERMINAL_KEYS],
-  checkout: ["out", ...BOOKING_BREAKDOWN_TERMINAL_KEYS],
+  prep: ["staged", "held", ...BOOKING_BREAKDOWN_TERMINAL_KEYS],
+  checkout: ["held", ...BOOKING_BREAKDOWN_TERMINAL_KEYS],
   return: [...BOOKING_BREAKDOWN_TERMINAL_KEYS],
 };
 
@@ -283,7 +283,7 @@ const TARGET_BUCKETS: Record<Exclude<FulfillmentStage, "complete">, BookingBreak
 export function bucketsForStageSide(
   stage: FulfillmentStage,
   half: StageSide,
-): BookingBreakdownKeyType[] {
+): CustodyStage[] {
   if (stage === "complete") {
     return half === "target" ? [...BOOKING_BREAKDOWN_TERMINAL_KEYS] : [];
   }
@@ -291,20 +291,20 @@ export function bucketsForStageSide(
 }
 
 /**
- * Per-booking side membership — the type-aware variant. Non-rental `out` is
+ * Per-booking side membership — the type-aware variant. Non-rental `held` is
  * terminal, so it moves from the pending side to the done side (matching
- * `isBookingClosed`'s rental-only `out` gate in `./bookings.ts`).
+ * `isBookingClosed`'s rental-only `held` gate in `./bookings.ts`).
  */
 export function bucketsForBookingSide(
   b: Pick<Booking, "type">,
   stage: FulfillmentStage,
   half: StageSide,
-): BookingBreakdownKeyType[] {
+): CustodyStage[] {
   let source = bucketsForStageSide(stage, "source");
   let target = bucketsForStageSide(stage, "target");
   if (!outIsInFlight(b)) {
-    source = source.filter((k) => k !== "out");
-    if (!target.includes("out")) target = ["out", ...target];
+    source = source.filter((k) => k !== "held");
+    if (!target.includes("held")) target = ["held", ...target];
   }
   return half === "source" ? source : target;
 }
@@ -323,14 +323,14 @@ export function qtyOnStageSide(
 
 /**
  * Units of this booking whose custody has left ALLOCATION — everything in
- * `prepped`, `out` or a terminal bucket. `> 0` means a warehouse worker has
+ * `staged`, `held` or a terminal bucket. `> 0` means a warehouse worker has
  * physically acted on this booking's stock.
  *
  * 🔴 **This is the freeze predicate for the order → fulfillment cascade
  * (api-cloudrun#880), and the boundary it draws is `reserved | prepped`.**
- * Quantity still sitting in `quoted` or `reserved` is a *plan* — the order says
+ * Quantity still sitting in `quoted` or `committed` is a *plan* — the order says
  * so, and an order edit is entitled to restate it. Quantity that has reached
- * `prepped` or beyond is a *physical fact* about where the goods are, and an
+ * `staged` or beyond is a *physical fact* about where the goods are, and an
  * order edit must not rewrite it. So a row with `custodyMovedQuantity > 0`
  * keeps its stored `quantity` and cannot be removed by an order-side change,
  * while a row at zero keeps tracking its order.
@@ -346,9 +346,9 @@ export function qtyOnStageSide(
  * ⚠️ **Type-independent, unlike its neighbours, and that is deliberate rather
  * than an oversight.** {@link returnableQuantity} and
  * {@link bucketsForBookingSide} branch on `outIsInFlight` because they ask
- * whether `out` still needs WORK — which a sale's `out` does not. Custody is a
+ * whether `held` still needs WORK — which a sale's `held` does not. Custody is a
  * different question: a sold unit that has gone out the door has moved custody
- * every bit as much as a rented one, and it is *less* recoverable. `out` is on
+ * every bit as much as a rented one, and it is *less* recoverable. `held` is on
  * the target side of `prep` for both types, so the branch is a no-op here and
  * the function is honest about not needing it.
  *
@@ -387,7 +387,7 @@ export function qtyOnStageSide(
  * out. It is
  * not, and the difference is the `stage` argument: the picker passes the
  * SECTION'S CURRENT stage, so its boundary MOVES as the section advances — at
- * `checkout` a `prepped` booking is on the source side, at `return` an `out` one
+ * `checkout` a `staged` booking is on the source side, at `return` an `held` one
  * is. That is a column-rendering question. This one fixes the boundary at
  * `reserved | prepped` forever, because that is where a plan becomes a physical
  * fact. **The manager is therefore not re-deriving this rule, and must not be
@@ -418,5 +418,5 @@ export function custodyMovedQuantity(b: Pick<Booking, "type" | "breakdown">): nu
  * membership test, not an ordinal `>= reserved` comparison.
  */
 export function canPrepCheckout(status: Fulfillment["status"] | undefined): boolean {
-  return status === "reserved" || status === "active";
+  return status === "committed" || status === "active";
 }

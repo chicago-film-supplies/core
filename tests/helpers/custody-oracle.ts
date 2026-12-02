@@ -15,7 +15,7 @@
  */
 import type {
   BookingBreakdown,
-  BookingBreakdownKeyType,
+  CustodyStage,
   ComponentTypeType,
   MovementTypeType,
   OOSBreakdown,
@@ -24,16 +24,16 @@ import type {
 
 export interface OracleTransition {
   type: MovementTypeType;
-  from: BookingBreakdownKeyType;
-  to: BookingBreakdownKeyType;
+  from: CustodyStage;
+  to: CustodyStage;
   quantity: number;
 }
 
 function take(
-  falls: Map<BookingBreakdownKeyType, number>,
-  fallKey: BookingBreakdownKeyType,
-  rises: Map<BookingBreakdownKeyType, number>,
-  riseKey: BookingBreakdownKeyType,
+  falls: Map<CustodyStage, number>,
+  fallKey: CustodyStage,
+  rises: Map<CustodyStage, number>,
+  riseKey: CustodyStage,
 ): number {
   const taken = Math.min(falls.get(fallKey) ?? 0, rises.get(riseKey) ?? 0);
   if (taken > 0) {
@@ -43,15 +43,15 @@ function take(
   return taken;
 }
 
-// The SEVEN keys, deliberately not `BOOKING_BREAKDOWN_KEYS`: this is the api's
+// The SEVEN keys, deliberately not `CUSTODY_STAGES`: this is the api's
 // behaviour frozen before `cleaning`/`maintenance` existed, and the sweep only
 // ever draws breakdowns over these seven.
 const BREAKDOWN_KEYS = [
   "quoted",
-  "reserved",
-  "prepped",
-  "out",
-  "returned",
+  "committed",
+  "staged",
+  "held",
+  "ended",
   "lost",
   "damaged",
 ] as const;
@@ -63,53 +63,53 @@ export function deriveCustodyTransitions(
 ): OracleTransition[] {
   if (bookingType !== "rental" && bookingType !== "sale") return [];
   const isSale = bookingType === "sale";
-  const falls = new Map<BookingBreakdownKeyType, number>();
-  const rises = new Map<BookingBreakdownKeyType, number>();
+  const falls = new Map<CustodyStage, number>();
+  const rises = new Map<CustodyStage, number>();
   for (const key of BREAKDOWN_KEYS) {
     const delta = next[key] - prev[key];
     if (delta < 0) falls.set(key, -delta);
     else if (delta > 0) rises.set(key, delta);
   }
   const transitions: OracleTransition[] = [];
-  const add = (type: MovementTypeType, from: BookingBreakdownKeyType, to: BookingBreakdownKeyType, quantity: number) => {
+  const add = (type: MovementTypeType, from: CustodyStage, to: CustodyStage, quantity: number) => {
     if (quantity > 0) transitions.push({ type, from, to, quantity });
   };
-  const unprepDirect = take(falls, "prepped", rises, "reserved");
-  const prepDirect = take(falls, "reserved", rises, "prepped");
-  const outFromPrepped = take(falls, "prepped", rises, "out");
-  const outFromReserved = take(falls, "reserved", rises, "out");
-  add("prep", "reserved", "prepped", prepDirect + outFromReserved);
-  add(isSale ? "sale" : "check_out", "prepped", "out", outFromPrepped + outFromReserved);
-  add(isSale ? "sale_return" : "check_in", "out", "returned", take(falls, "out", rises, "returned"));
+  const unprepDirect = take(falls, "staged", rises, "committed");
+  const prepDirect = take(falls, "committed", rises, "staged");
+  const outFromPrepped = take(falls, "staged", rises, "held");
+  const outFromReserved = take(falls, "committed", rises, "held");
+  add("prep", "committed", "staged", prepDirect + outFromReserved);
+  add(isSale ? "sale" : "check_out", "staged", "held", outFromPrepped + outFromReserved);
+  add(isSale ? "sale_return" : "check_in", "held", "ended", take(falls, "held", rises, "ended"));
   if (!isSale) {
-    add("mark_damaged", "out", "damaged", take(falls, "out", rises, "damaged"));
-    add("mark_lost", "out", "lost", take(falls, "out", rises, "lost"));
-    add("mark_lost", "returned", "lost", take(falls, "returned", rises, "lost"));
-    add("flag", "returned", "damaged", take(falls, "returned", rises, "damaged"));
+    add("mark_damaged", "held", "damaged", take(falls, "held", rises, "damaged"));
+    add("mark_lost", "held", "lost", take(falls, "held", rises, "lost"));
+    add("mark_lost", "ended", "lost", take(falls, "ended", rises, "lost"));
+    add("flag", "ended", "damaged", take(falls, "ended", rises, "damaged"));
   }
   if (isSale) {
-    add("unprep", "prepped", "reserved", unprepDirect);
+    add("unprep", "staged", "committed", unprepDirect);
     return transitions;
   }
-  const outFromReturned = take(falls, "returned", rises, "out");
-  const preppedFromOut = take(falls, "out", rises, "prepped");
-  const reservedFromOut = take(falls, "out", rises, "reserved");
-  const preppedFromReturned = take(falls, "returned", rises, "prepped");
-  const reservedFromReturned = take(falls, "returned", rises, "reserved");
-  add("check_in_undo", "returned", "out", outFromReturned + preppedFromReturned + reservedFromReturned);
-  add("check_out_undo", "out", "prepped", preppedFromOut + reservedFromOut + preppedFromReturned + reservedFromReturned);
-  add("unprep", "prepped", "reserved", unprepDirect + reservedFromOut + reservedFromReturned);
+  const outFromReturned = take(falls, "ended", rises, "held");
+  const preppedFromOut = take(falls, "held", rises, "staged");
+  const reservedFromOut = take(falls, "held", rises, "committed");
+  const preppedFromReturned = take(falls, "ended", rises, "staged");
+  const reservedFromReturned = take(falls, "ended", rises, "committed");
+  add("check_in_undo", "ended", "held", outFromReturned + preppedFromReturned + reservedFromReturned);
+  add("check_out_undo", "held", "staged", preppedFromOut + reservedFromOut + preppedFromReturned + reservedFromReturned);
+  add("unprep", "staged", "committed", unprepDirect + reservedFromOut + reservedFromReturned);
   return transitions;
 }
 
 export interface OracleLossUndo {
   reason: "lost" | "damaged";
-  origin: BookingBreakdownKeyType;
+  origin: CustodyStage;
   quantity: number;
 }
 
-function undoType(reason: "lost" | "damaged", origin: BookingBreakdownKeyType): MovementTypeType {
-  if (reason === "damaged" && origin === "returned") return "flag";
+function undoType(reason: "lost" | "damaged", origin: CustodyStage): MovementTypeType {
+  if (reason === "damaged" && origin === "ended") return "flag";
   return reason === "lost" ? "mark_lost_undo" : "mark_damaged_undo";
 }
 
@@ -117,7 +117,7 @@ export function canonicalLossUndos(prev: BookingBreakdown, next: BookingBreakdow
   const undos: OracleLossUndo[] = [];
   for (const reason of ["lost", "damaged"] as const) {
     const fall = prev[reason] - next[reason];
-    if (fall > 0) undos.push({ reason, origin: "out", quantity: fall });
+    if (fall > 0) undos.push({ reason, origin: "held", quantity: fall });
   }
   return undos;
 }

@@ -1,30 +1,27 @@
 /**
  * `CUSTODY_LADDERS` (`schemas/custody-ladders.ts`, custody unification W1 step
  * C3): every predicate it derives equals today's answer, read from C1's frozen
- * fixture through the table's own old→new key map, on every REACHABLE cell.
+ * fixture through the retired-key map (`tests/helpers/custody-baseline.ts`;
+ * the table's own `key_map` left core at W2 C10), on every REACHABLE cell.
  * Reachability is measured from the fixture's recorded steps, not asserted.
  */
 import { assert, assertEquals } from "@std/assert";
 import {
-  BOOKING_BREAKDOWN_KEYS,
-  BOOKING_BREAKDOWN_LABELS,
+  CUSTODY_STAGES,
+  OUTBOUND_STAGE_LABELS,
   BOOKING_LADDERS,
-  type BookingBreakdownKeyType,
+  type CustodyStage,
 
   CUSTODY_HISTORY_KEYS,
   CUSTODY_PLACE_KINDS,
-  INBOUND_BREAKDOWN_KEYS,
-  INBOUND_BREAKDOWN_LABELS,
+  INBOUND_STAGE_LABELS,
   INBOUND_CUSTODY_PLACE_KINDS,
-  INBOUND_HISTORY_KEYS,
   ownsKey,
   PLACE_KINDS,
   SIDES,
 } from "../src/schemas/mod.ts";
 import {
   CUSTODY_LADDERS,
-  CUSTODY_STAGES,
-  type CustodyStage,
   KEPT_SEPARATE,
   LADDER_CHAIN,
   stageCloses,
@@ -34,12 +31,10 @@ import {
 } from "../src/schemas/mod.ts";
 import { fullBookingBreakdown, hasCustodyHistory, isBookingClosed, liveCustody } from "../src/utils/bookings.ts";
 import { COMPONENT_TYPES } from "../src/schemas/common.ts";
-import type { CustodyBaseline } from "./helpers/custody-baseline.ts";
+import { loadCustodyBaseline, RETIRED_KEY_STAGE, stageOfRetired } from "./helpers/custody-baseline.ts";
 import { NOT_PINNED } from "./helpers/custody-unpinned.ts";
 
-const FIXTURE: CustodyBaseline = JSON.parse(
-  await Deno.readTextFile(new URL("./fixtures/custody-baseline.json", import.meta.url)),
-);
+const FIXTURE = loadCustodyBaseline();
 
 /** A fixture shape's breakdown: one key at 2 units, or `a+b` at 1 each. */
 function shapeUnits(shape: string): Record<string, number> {
@@ -96,18 +91,16 @@ Deno.test("CUSTODY_LADDERS: the reachable cells are measured, and the unpinned o
   }
   for (const type of ["rental", "sale"] as const) {
     const out = reachable(FIXTURE.outbound[type], OUTBOUND_PLAN);
-    assertEquals(BOOKING_BREAKDOWN_KEYS.filter((k) => !out.has(k)), [...UNREACHABLE[`outbound:${type}`]], `outbound ${type}`);
+    assertEquals(Object.keys(RETIRED_KEY_STAGE.outbound).filter((k) => !out.has(k)), [...UNREACHABLE[`outbound:${type}`]], `outbound ${type}`);
     const inb = reachable(FIXTURE.inbound[type], INBOUND_PLAN);
-    assertEquals(INBOUND_BREAKDOWN_KEYS.filter((k) => !inb.has(k)), [...UNREACHABLE[`inbound:${type}`]], `inbound ${type}`);
+    assertEquals(Object.keys(RETIRED_KEY_STAGE.inbound).filter((k) => !inb.has(k)), [...UNREACHABLE[`inbound:${type}`]], `inbound ${type}`);
   }
 });
 
 Deno.test("CUSTODY_LADDERS: outbound ownership, closure, live custody and history equal C1's fixture on every reachable cell", () => {
-  const ladder = CUSTODY_LADDERS.outbound;
   for (const type of ["rental", "sale"] as const) {
-    const map = ladder.key_map[type];
     for (const [shape, cell] of Object.entries(FIXTURE.outbound[type])) {
-      const units = Object.entries(shapeUnits(shape)).map(([k, n]) => ({ stage: map[k as BookingBreakdownKeyType], n }));
+      const units = Object.entries(shapeUnits(shape)).map(([k, n]) => ({ stage: stageOfRetired("outbound", k), n }));
       const where = `outbound ${type} ${shape}`;
       if (cell.owns !== null) assertEquals(stageOwned("outbound", type, units[0].stage), cell.owns, `${where} owns`);
       assertEquals(units.every((u) => stageCloses("outbound", type, u.stage)), cell.closed, `${where} closed`);
@@ -118,13 +111,11 @@ Deno.test("CUSTODY_LADDERS: outbound ownership, closure, live custody and histor
 });
 
 Deno.test("CUSTODY_LADDERS: inbound ownership, terminality, live keys, closure and live custody equal C1's fixture on every reachable cell", () => {
-  const ladder = CUSTODY_LADDERS.inbound;
   for (const type of ["rental", "sale"] as const) {
-    const map = ladder.key_map[type];
     for (const [shape, cell] of Object.entries(FIXTURE.inbound[type])) {
       const keys = Object.keys(shapeUnits(shape));
       if (keys.some((k) => (NOT_PINNED[`inbound:${type}`] ?? []).includes(k))) continue;
-      const units = Object.entries(shapeUnits(shape)).map(([k, n]) => ({ stage: map[k as keyof typeof map], n }));
+      const units = Object.entries(shapeUnits(shape)).map(([k, n]) => ({ stage: stageOfRetired("inbound", k), n }));
       const where = `inbound ${type} ${shape}`;
       if (cell.owns !== null) assertEquals(stageOwned("inbound", type, units[0].stage), cell.owns, `${where} owns`);
       if (cell.terminal !== null) assertEquals(stageCloses("inbound", type, units[0].stage), cell.terminal, `${where} terminal`);
@@ -136,16 +127,16 @@ Deno.test("CUSTODY_LADDERS: inbound ownership, terminality, live keys, closure a
 });
 
 Deno.test("CUSTODY_LADDERS: a Buy in transit_inbound is live and not owned (ruling 224, pinned explicitly)", () => {
-  const stage = CUSTODY_LADDERS.inbound.key_map.sale.transit_inbound;
+  const stage = stageOfRetired("inbound", "transit_inbound");
   assertEquals(stage, "transit_to_holder");
   assertEquals(stageLive("inbound", "sale", stage), true);
   assertEquals(stageOwned("inbound", "sale", stage), false);
 });
 
-Deno.test("CUSTODY_LADDERS: outbound service and surcharge equal today's predicates on every key (the fixture covers rental and sale only)", () => {
+Deno.test("CUSTODY_LADDERS: outbound service and surcharge equal today's predicates on every stage (the fixture covers rental and sale only)", () => {
   for (const type of COMPONENT_TYPES) {
-    for (const key of BOOKING_BREAKDOWN_KEYS) {
-      const stage = CUSTODY_LADDERS.outbound.key_map[type][key];
+    for (const key of CUSTODY_STAGES) {
+      const stage = key;
       const booking = { type, breakdown: fullBookingBreakdown({ [key]: 2 }) };
       const where = `${type} ${key}`;
       assertEquals(stageOwned("outbound", type, stage), ownsKey(type, key), `${where} owns`);
@@ -156,34 +147,14 @@ Deno.test("CUSTODY_LADDERS: outbound service and surcharge equal today's predica
   }
 });
 
-Deno.test("CUSTODY_LADDERS: the history stages are today's history keys through the map, on both ladders", () => {
-  for (const type of COMPONENT_TYPES) {
-    const map = CUSTODY_LADDERS.outbound.key_map[type];
-    assertEquals(BOOKING_BREAKDOWN_KEYS.filter((k) => stageIsHistory(map[k])), [...CUSTODY_HISTORY_KEYS], type);
-  }
-  for (const type of ["rental", "sale"] as const) {
-    const map = CUSTODY_LADDERS.inbound.key_map[type];
-    assertEquals(INBOUND_BREAKDOWN_KEYS.filter((k) => stageIsHistory(map[k])), [...INBOUND_HISTORY_KEYS], type);
-  }
+Deno.test("CUSTODY_LADDERS: the history stages are the history keys, one vocabulary on both ladders", () => {
+  assertEquals(CUSTODY_STAGES.filter((s) => stageIsHistory(s)), [...CUSTODY_HISTORY_KEYS]);
 });
 
-Deno.test("CUSTODY_LADDERS: each key map is total over today's keys and never maps two keys to one stage", () => {
-  for (const [type, map] of Object.entries(CUSTODY_LADDERS.outbound.key_map)) {
-    assertEquals(Object.keys(map).sort(), [...BOOKING_BREAKDOWN_KEYS].sort(), type);
-    assertEquals(new Set(Object.values(map)).size, BOOKING_BREAKDOWN_KEYS.length, type);
-  }
-  for (const [type, map] of Object.entries(CUSTODY_LADDERS.inbound.key_map)) {
-    assertEquals(Object.keys(map).sort(), [...INBOUND_BREAKDOWN_KEYS].sort(), type);
-    assertEquals(new Set(Object.values(map)).size, INBOUND_BREAKDOWN_KEYS.length, type);
-  }
-});
-
-Deno.test("CUSTODY_LADDERS: every stage's label is today's key label through the map", () => {
-  for (const key of BOOKING_BREAKDOWN_KEYS) {
-    assertEquals(CUSTODY_LADDERS.outbound.stages[CUSTODY_LADDERS.outbound.key_map.rental[key]].label, BOOKING_BREAKDOWN_LABELS[key], key);
-  }
-  for (const key of INBOUND_BREAKDOWN_KEYS) {
-    assertEquals(CUSTODY_LADDERS.inbound.stages[CUSTODY_LADDERS.inbound.key_map.rental[key]].label, INBOUND_BREAKDOWN_LABELS[key], key);
+Deno.test("CUSTODY_LADDERS: every stage's label is the ladder's stage label", () => {
+  for (const stage of CUSTODY_STAGES) {
+    assertEquals(CUSTODY_LADDERS.outbound.stages[stage].label, OUTBOUND_STAGE_LABELS[stage], stage);
+    assertEquals(CUSTODY_LADDERS.inbound.stages[stage].label, INBOUND_STAGE_LABELS[stage], stage);
   }
 });
 
@@ -192,8 +163,8 @@ Deno.test("CUSTODY_LADDERS: building_place is in PLACE_KINDS and contains today'
     const place = CUSTODY_LADDERS[ladder].stages[stage].building_place;
     for (const k of old) assert(place.includes(k as typeof place[number]), `${ladder} ${key} → ${stage}: ${k} not in [${place}]`);
   };
-  for (const key of BOOKING_BREAKDOWN_KEYS) check("outbound", key, CUSTODY_LADDERS.outbound.key_map.rental[key], CUSTODY_PLACE_KINDS[key]);
-  for (const key of INBOUND_BREAKDOWN_KEYS) check("inbound", key, CUSTODY_LADDERS.inbound.key_map.rental[key], INBOUND_CUSTODY_PLACE_KINDS[key]);
+  for (const key of CUSTODY_STAGES) check("outbound", key, key, CUSTODY_PLACE_KINDS[key]);
+  for (const key of CUSTODY_STAGES) check("inbound", key, key, INBOUND_CUSTODY_PLACE_KINDS[key]);
   for (const ladder of BOOKING_LADDERS) {
     for (const stage of CUSTODY_STAGES) {
       const place = CUSTODY_LADDERS[ladder].stages[stage].building_place;

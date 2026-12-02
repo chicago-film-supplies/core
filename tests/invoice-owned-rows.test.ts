@@ -278,7 +278,7 @@ function summary(map: DocumentDiffMap["lines"] | DocumentDiffMap["pairs"]): Reco
 
 Deno.test("🔴 diff: an authored LEG reports once as a pair, its rows suppressed; an authored GROUP reports its lines", () => {
   const items = orderItems();
-  const ord = { uid: O, number: 1001, version: 1, status: "reserved", items, destinations: [pair(D)] } as unknown as Order;
+  const ord = { uid: O, number: 1001, version: 1, status: "committed", items, destinations: [pair(D)] } as unknown as Order;
   const leg = authoredLeg();
   const inv = {
     uid: "inv-1",
