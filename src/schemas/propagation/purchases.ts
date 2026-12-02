@@ -237,11 +237,11 @@ const purchaseCustodyRules: CollectionRule[] = [
     target: "purchases",
     mode: "co-write",
     invariant:
-      "A purchase's `status` and `bookings_breakdown` are read off its inbound bookings in the commit that writes them: `derivePurchaseStatus` (canceled is authored; otherwise complete once every booking is closed, a purchase booking nothing included, rulings 55 and 61) and the bookings' breakdowns summed.",
+      "A purchase's `status` and `bookings_breakdown` are read off its inbound bookings in the commit that writes them: `deriveInitiatorStatus` on the inbound ladder (draft, quoted and canceled are authored; otherwise complete once every booking is closed or the purchase books nothing, active once custody is past receiving, else committed; kept bookings alone never move it; rulings 55, 61 and 228) and the bookings' breakdowns summed.",
     enforced_by: [INBOUND_RECONCILE],
     fields: [
       { source: ["breakdown"], target: ["bookings_breakdown"], transform: "Σ every booking's breakdown" },
-      { source: ["breakdown"], target: ["status"], transform: "derivePurchaseStatus(stored, bookings)" },
+      { source: ["breakdown"], target: ["status"], transform: "deriveInitiatorStatus(\"inbound\", stored, bookings)" },
     ],
   },
 ];

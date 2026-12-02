@@ -101,9 +101,9 @@ export interface LadderStatusTraits {
 }
 
 /**
- * An initiator status's traits (ruling 228), the shared shape of
- * `ORDER_STATUS_TRAITS` and `PURCHASE_STATUS_TRAITS`. Pinned against the
- * status derivations at C6, not here.
+ * An initiator status's traits (ruling 228). The purchase's live only here;
+ * the order's `ORDER_STATUS_TRAITS` carries more and is pinned equal on these
+ * (`tests/custody-status.test.ts`).
  */
 export interface InitiatorStatusTraits {
   /** The operator-facing label on this side. */
@@ -219,11 +219,11 @@ export interface CustodyLadders {
   initiator_derivation: Sided<InitiatorDerivationCase, InitiatorDerivationRule>;
 }
 
-// ── How an initiator status reads its bookings (ruling 228; C6) ──────
+// ── How an initiator status reads its bookings (ruling 228) ──────────
 
 /**
- * The two booking sets on which the sides derive an initiator status
- * differently today:
+ * The two booking sets on which an initiator status cannot be read off custody
+ * phases the usual way:
  *
  * - `books_nothing` — the initiator has no booking at all;
  * - `kept_alone` — every booking it has is KEPT (`quantity_ordered: 0`).
@@ -240,39 +240,91 @@ export type InitiatorDerivationCase = "books_nothing" | "kept_alone";
 export type InitiatorDerivationRule = "stands" | "complete" | "counts";
 
 /**
- * **Today's side differences in reading an initiator's bookings**, as declared
- * gaps rather than a branch in `deriveInitiatorStatus`
- * (`@cfs/core/utils/custody-status`). Both are TODAY's meaning (ruling 237):
- * `deriveOrderStatus` keeps the stored status whenever no booking is one the
- * order asks for, while `derivePurchaseStatus` completes a purchase that books
- * nothing (ruling 61) and counts its kept bookings like any other.
+ * **How an initiator status reads an empty or kept-only booking set**, as
+ * table cells rather than a branch in `deriveInitiatorStatus`
+ * (`@cfs/core/utils/custody-status`). Both sides answer the same since the W2
+ * cutover (ruling 228):
  *
- * Ruling 228 unifies both at the W2 cutover: ruling 61's auto-complete becomes
- * the shared rule (`books_nothing` → `complete` on both sides), and kept
- * bookings never complete an initiator on their own (`kept_alone` → `stands`
- * on both sides). W2 edits these two cells to `same`, and the shrink baseline
- * in `tests/sided.test.ts` loses them.
+ * - `books_nothing` → `complete`: ruling 61's auto-complete is the shared rule.
+ *   An initiator whose committed plan books nothing (fees and surcharges; AP
+ *   Charges) has no custody to wait on.
+ * - `kept_alone` → `stands`: kept bookings never complete an initiator on
+ *   their own (api-cloudrun#1147). A kept booking is custody the operator took
+ *   OUT of the plan, so it says nothing about the plan's phase.
+ *
+ * Until W2 the order kept its stored status on both cases and the purchase
+ * completed on the first and counted kept bookings on the second; those were
+ * declared gaps. A new difference here is a `Sided` cell with its reason.
  */
 export const INITIATOR_DERIVATION: Sided<InitiatorDerivationCase, InitiatorDerivationRule> = {
-  books_nothing: {
-    kind: "gap",
-    receivable: "stands",
-    payable: "complete",
-    reason:
-      "An order that books nothing keeps its stored status (its `complete` can be operator-reached); " +
-      "a purchase that books nothing is complete (ruling 61).",
-    removed_by: "the W2 cutover (ruling 228: ruling 61's auto-complete becomes the shared rule)",
-  },
-  kept_alone: {
-    kind: "gap",
-    receivable: "stands",
-    payable: "counts",
-    reason:
-      "Kept bookings alone never move an order's status (api-cloudrun#1147); " +
-      "a purchase reads its kept inbound bookings like any other.",
-    removed_by: "the W2 cutover (ruling 228: kept bookings never complete an initiator, on both sides)",
-  },
+  books_nothing: { same: "complete" },
+  kept_alone: { same: "stands" },
 };
+
+// ── Which initiator statuses an operator writes (ruling 228) ─────────
+
+/**
+ * The statuses an operator sets directly, on either side: the initiator
+ * statuses whose trait is `authored` on both ladders. `active` and `complete`
+ * are read off the bookings ({@link INITIATOR_COMPUTED_STATUSES}) and never
+ * accepted from a manual write. Pinned against the traits in
+ * `tests/custody-status.test.ts`.
+ */
+export const INITIATOR_USER_STATUSES: readonly ["draft", "quoted", "committed", "canceled"] = [
+  "draft",
+  "quoted",
+  "committed",
+  "canceled",
+];
+/** One {@link INITIATOR_USER_STATUSES} member. */
+export type InitiatorUserStatus = typeof INITIATOR_USER_STATUSES[number];
+
+/**
+ * The statuses an initiator may be CREATED in, on either side: the plan
+ * statuses (stock campaign gap G5; ruling 228 gives a purchase `draft` and an
+ * RFQ's `quoted`). `canceled` is authored but never a create.
+ */
+export const INITIATOR_CREATE_STATUSES: readonly ["draft", "quoted", "committed"] = ["draft", "quoted", "committed"];
+/** One {@link INITIATOR_CREATE_STATUSES} member. */
+export type InitiatorCreateStatus = typeof INITIATOR_CREATE_STATUSES[number];
+
+/** The statuses read off the bookings, never written by an operator: the statuses that are not `authored`. */
+export const INITIATOR_COMPUTED_STATUSES: readonly ["active", "complete"] = ["active", "complete"];
+/** One {@link INITIATOR_COMPUTED_STATUSES} member. */
+export type InitiatorComputedStatus = typeof INITIATOR_COMPUTED_STATUSES[number];
+
+/**
+ * The statuses an operator can move an initiator to from `current`, on either
+ * side: the user-settable set minus the current status.
+ *
+ * From a computed status only ONE manual move exists: `active → canceled`
+ * (stock campaign decision 13, owner 2026-10-08). It is legal as a
+ * TRANSITION; whether this initiator may take it is its cancel refusal's
+ * question (`cancelRefusal` / `inboundCancelRefusal`), which refuses while any
+ * booking still holds live custody. `complete` has none: a complete initiator
+ * reopens through an edit, never a status write.
+ */
+export function initiatorStatusTransitions(current: InitiatorStatus): InitiatorUserStatus[] {
+  if (current === "active") return ["canceled"];
+  if ((INITIATOR_COMPUTED_STATUSES as readonly string[]).includes(current)) return [];
+  return INITIATOR_USER_STATUSES.filter((s) => s !== current);
+}
+
+/**
+ * Server-side gate for an initiator status write, on either side.
+ * `source: "manual"` accepts only {@link initiatorStatusTransitions};
+ * `source: "propagation"` trusts the booking write path that sets `active` or
+ * `complete`.
+ */
+export function isValidInitiatorStatusTransition(
+  prev: InitiatorStatus,
+  next: InitiatorStatus,
+  source: "manual" | "propagation",
+): boolean {
+  if (prev === next) return true;
+  if (source === "propagation") return true;
+  return (initiatorStatusTransitions(prev) as readonly string[]).includes(next);
+}
 
 // ── The table ────────────────────────────────────────────────────────
 

@@ -254,7 +254,7 @@ export function applyCustodyActions(
   }
   return {
     breakdown,
-    status: deriveLadderStatus("outbound", { type: booking.type, stages: breakdown }),
+    status: deriveLadderStatus("outbound", { type: booking.type, breakdown }),
     transitions,
     units,
   };

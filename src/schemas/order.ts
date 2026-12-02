@@ -9,6 +9,7 @@ import { LineItemCore, LinePostingCore, LineTaxCore } from "./_items.ts";
 import { UnitSet } from "./unit.ts";
 import { type BookingBreakdown, breakdownObjectSchema } from "./_breakdown.ts";
 import type { BookingStatusType } from "./booking.ts";
+import { INITIATOR_CREATE_STATUSES, type InitiatorCreateStatus, type InitiatorStatus } from "./custody-ladders.ts";
 import {
   Address,
   AddressInput,
@@ -76,43 +77,17 @@ export const ORDER_STATUSES = [
 export type OrderStatusType = typeof ORDER_STATUSES[number];
 const OrderStatus: z.ZodType<OrderStatusType> = z.enum(ORDER_STATUSES);
 
-/**
- * Statuses an operator may set directly via UpdateOrderInput.status.
- * `active` and `complete` are computed by the booking workflow and are
- * never accepted from a manual write.
+/*
+ * Which of these an operator writes, which a create may carry and which moves
+ * are legal are one rule for both sides since the W2 cutover (ruling 228):
+ * `INITIATOR_USER_STATUSES`, `INITIATOR_CREATE_STATUSES`,
+ * `INITIATOR_COMPUTED_STATUSES`, `initiatorStatusTransitions` and
+ * `isValidInitiatorStatusTransition` (`schemas/custody-ladders.ts`). The order
+ * statuses ARE the initiator statuses, both ways (the guard below).
  */
-export const ORDER_USER_STATUSES = ["draft", "quoted", "committed", "canceled"] as const;
-export type OrderUserStatusType = typeof ORDER_USER_STATUSES[number];
-
-/** The statuses an order may be CREATED in: the plan statuses (stock campaign gap G5). */
-export const CREATE_ORDER_STATUSES = ["draft", "quoted", "committed"] as const;
-/** One status a create may carry. */
-export type CreateOrderStatusType = typeof CREATE_ORDER_STATUSES[number];
-
-/**
- * Statuses derived from booking state — set only by the API's booking write
- * path (reserved → active when a booking moves quantity into out;
- * active → complete when every quantity has reached a terminal state).
- */
-export const ORDER_COMPUTED_STATUSES = ["active", "complete"] as const;
-export type OrderComputedStatusType = typeof ORDER_COMPUTED_STATUSES[number];
-
-/**
- * The statuses an operator can move to from the given current status — the
- * user-settable set minus the current status.
- *
- * From a computed status only ONE manual move exists: `active → canceled`
- * (stock campaign decision 13, owner 2026-10-08). It is legal as a TRANSITION;
- * whether this particular order may take it is `cancelRefusal`'s question
- * (`@cfs/core/utils/orders`), which refuses while any booking still holds
- * units that have to come back or be undone first. `complete` has none: a
- * complete order reopens through an edit, never a status write.
- */
-export function getOrderStatusTransitions(current: OrderStatusType): OrderUserStatusType[] {
-  if (current === "active") return ["canceled"];
-  if ((ORDER_COMPUTED_STATUSES as readonly string[]).includes(current)) return [];
-  return ORDER_USER_STATUSES.filter((s) => s !== current);
-}
+type _Both<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
+const _orderIsInitiator: _Both<OrderStatusType, InitiatorStatus> = true;
+void _orderIsInitiator;
 
 // ── Status traits ───────────────────────────────────────────────────
 
@@ -123,8 +98,8 @@ export function getOrderStatusTransitions(current: OrderStatusType): OrderUserSt
  * api, the manager and scripts had drifted (a "frozen" order meant two
  * different sets in two audits; a card-bearing order meant two in two writers).
  *
- * - `authored` — an operator sets it ({@link ORDER_USER_STATUSES}); otherwise it
- *   is read off the bookings ({@link ORDER_COMPUTED_STATUSES}).
+ * - `authored` — an operator sets it (`INITIATOR_USER_STATUSES`); otherwise it
+ *   is read off the bookings (`INITIATOR_COMPUTED_STATUSES`).
  * - `allocates` — bookings claim specific shelf units (the allocator runs).
  * - `frozen` — the order is finished business: its stored days and taxes stand.
  * - `repriceable` — a tax or rate change may reprice the order's lines.
@@ -150,8 +125,8 @@ export interface OrderStatusTraits {
  * The table. `Record<OrderStatusType, …>`, so a new status is a compile error
  * here rather than a silent fall-through in a dozen sets.
  *
- * ⚠️ **`complete`'s plan bucket is `reserved`** (decision 2): a complete order
- * reopened by a raise books the raise as reserved work, and the order re-derives
+ * ⚠️ **`complete`'s plan bucket is `committed`** (decision 2): a complete order
+ * reopened by a raise books the raise as committed work, and the order re-derives
  * `active`. Its stored custody is kept, never re-projected.
  */
 export const ORDER_STATUS_TRAITS: Readonly<Record<OrderStatusType, OrderStatusTraits>> = {
@@ -213,33 +188,17 @@ export const ORDER_STATUS_AS_BOOKING_STATUS: Readonly<Record<OrderStatusType, Bo
 /** Finished business, `{complete, canceled}` (`frozen`): stored days and taxes stand. */
 export const TERMINAL_ORDER_STATUSES: readonly OrderStatusType[] = statusesWhere("frozen");
 
-/** A tax or rate change may reprice these (`repriceable`): `{draft, quoted, reserved}`. */
+/** A tax or rate change may reprice these (`repriceable`): `{draft, quoted, committed}`. */
 export const REPRICEABLE_ORDER_STATUSES: readonly OrderStatusType[] = statusesWhere("repriceable");
 
-/** These carry live event cards (`cardBearing`): `{quoted, reserved, active, complete}`. */
+/** These carry live event cards (`cardBearing`): `{quoted, committed, active, complete}`. */
 export const CARD_BEARING_ORDER_STATUSES: readonly OrderStatusType[] = statusesWhere("cardBearing");
 
-/** A Xero quote is live for these (`billable`): `{quoted, reserved, active, complete}`. */
+/** A Xero quote is live for these (`billable`): `{quoted, committed, active, complete}`. */
 export const BILLABLE_ORDER_STATUSES: readonly OrderStatusType[] = statusesWhere("billable");
 
 /** The projection keeps no plan for these (`booksNothing`): `{draft, canceled}`. */
 export const BOOKS_NOTHING_ORDER_STATUSES: readonly OrderStatusType[] = statusesWhere("booksNothing");
-
-/**
- * Server-side gate for an order status write. `source: "manual"` rejects
- * writes that move into a computed status or out of a computed status into
- * anything other than the same value (no-op). `source: "propagation"`
- * trusts the booking write path that sets `active` or `complete`.
- */
-export function isValidOrderStatusTransition(
-  prev: OrderStatusType,
-  next: OrderStatusType,
-  source: "manual" | "propagation",
-): boolean {
-  if (prev === next) return true;
-  if (source === "propagation") return true;
-  return (getOrderStatusTransitions(prev) as readonly string[]).includes(next);
-}
 
 // Item type constants imported from common.ts:
 // DOC_LINE_ITEM_TYPES / DocLineItemTypeType — the billable types, the line arm of
@@ -2192,12 +2151,12 @@ export interface CreateOrderInputType {
   uid: string;
   organization: { uid: string };
   /**
-   * A new order starts in a PLAN status: `draft`, `quoted` or `reserved`
-   * ({@link CREATE_ORDER_STATUSES}). `active`/`complete` are read off custody,
+   * A new order starts in a PLAN status: `draft`, `quoted` or `committed`
+   * (`INITIATOR_CREATE_STATUSES`, shared with the purchase). `active`/`complete` are read off custody,
    * which a new order has none of — a create at `complete` minted custody with no
    * movement (stock campaign gap G5) — and a `canceled` create has nothing to cancel.
    */
-  status: CreateOrderStatusType;
+  status: InitiatorCreateStatus;
   /**
    * **The document's only tax lever, and the only exemption channel there is**
    * — `tax_profile` left this input at api-cloudrun#596 item 2, so a create
@@ -2235,7 +2194,7 @@ export interface CreateOrderInputType {
 export const CreateOrderInput: z.ZodType<CreateOrderInputType> = z.object({
   uid: FirestoreId,
   organization: z.object({ uid: FirestoreId }),
-  status: z.enum(CREATE_ORDER_STATUSES),
+  status: z.enum(INITIATOR_CREATE_STATUSES),
   tax_exempt: z.boolean().optional(),
   uid_store: FirestoreId.nullable().optional(),
   destinations: z.array(Destination).min(1, "At least one destination is required"),

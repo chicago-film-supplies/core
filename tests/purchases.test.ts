@@ -486,9 +486,12 @@ Deno.test("PurchaseSchema: the old top-level total_cents is gone, so a stored on
 Deno.test("PurchaseSchema: the status is the inbound bookings', so the document refines none of it (7a, ruling 55)", () => {
   // It used to be refined against the line buckets. It reads another collection
   // now, so a stored `complete` beside unreceived lines parses, as an order's
-  // does beside reserved bookings; derivePurchaseStatus is the authority.
+  // does beside committed bookings; deriveInitiatorStatus is the authority.
   assertEquals(issuePaths(PurchaseSchema, purchase({ status: "complete" })), []);
-  assertEquals(issuePaths(PurchaseSchema, purchase({ status: "draft" })), ["status"]);
+  // Ruling 228: the initiator vocabulary, so a draft and an RFQ are purchases too.
+  assertEquals(issuePaths(PurchaseSchema, purchase({ status: "draft" })), []);
+  assertEquals(issuePaths(PurchaseSchema, purchase({ status: "quoted" })), []);
+  assertEquals(issuePaths(PurchaseSchema, purchase({ status: "reserved" })), ["status"]);
 });
 
 Deno.test("PurchaseSchema: a purchase orders at least one item", () => {
@@ -720,6 +723,7 @@ const endpoint = { uid: null };
 const pairInput = (over: Record<string, unknown> = {}) => ({ uid: PAIR_A, dates: nullDates, delivery: endpoint, collection: null, ...over });
 const createInput = (over: Record<string, unknown> = {}) => ({
   supplier: { uid: SUPPLIER.uid },
+  status: "committed",
   uid_store: "teststore10000000000",
   date: "2026-10-01T00:00:00.000-05:00",
   items: [destRow(), buyInput],
@@ -772,6 +776,21 @@ Deno.test("purchase input: two pairs on one window and a group, parsed through t
   assertEquals(parsed.data.items.map((r) => r.type), ["destination", "group", "sale", "destination", "rental"]);
   assertEquals(parsed.data.destinations.map((d) => d.uid), [PAIR_A, PAIR_B]);
   assertEquals(issuePaths(UpdatePurchaseInput, { version: 0, items, destinations }), []);
+});
+
+Deno.test("purchase input: a create states a plan status, an update may move one (ruling 228, the order's rule)", () => {
+  for (const status of ["draft", "quoted", "committed"]) {
+    assertEquals(issuePaths(CreatePurchaseInput, createInput({ status })), [], status);
+  }
+  // Custody statuses are read off the bookings, and canceled has nothing to cancel.
+  for (const status of ["active", "complete", "canceled"]) {
+    assertEquals(issuePaths(CreatePurchaseInput, createInput({ status })), ["status"], status);
+  }
+  const { status: _omitted, ...noStatus } = createInput();
+  assertEquals(issuePaths(CreatePurchaseInput, noStatus), ["status"]);
+  // The update input takes any status; isValidInitiatorStatusTransition gates the move server-side.
+  assertEquals(issuePaths(UpdatePurchaseInput, { version: 0, status: "quoted" }), []);
+  assertEquals(issuePaths(UpdatePurchaseInput, { version: 0, status: "reserved" }), ["status"]);
 });
 
 Deno.test("purchase input: the whole-array rules, one defect at a time", () => {

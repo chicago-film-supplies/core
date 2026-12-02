@@ -5,7 +5,6 @@ import {
   applyBookingBreakdownDelta,
   calculateBookingBreakdown,
   cancelRefusal,
-  deriveOrderStatus,
   isKeptBooking,
   emptyBookingsBreakdown,
   grainKeep,
@@ -22,6 +21,7 @@ import {
   CUSTODY_STAGES,
 } from "../src/utils/bookings.ts";
 import type { Booking, OrderStatusType } from "../src/schemas/mod.ts";
+import { deriveInitiatorStatus } from "../src/utils/custody-status.ts";
 
 /** A stored breakdown: every key stated, `cleaning`/`maintenance` included. */
 const sample = (overrides: Partial<Booking["breakdown"]> = {}): Booking["breakdown"] => ({
@@ -549,7 +549,7 @@ Deno.test("apportionBreakdown: 100k draws — every bucket conserved, every reci
   assertEquals(naiveBroken > 0, true, "the companion never fired — the corpus does not discriminate");
 });
 
-// ── deriveOrderStatus / cancelRefusal (stock campaign P1, decisions 2 and 13) ──
+// ── an order's status (deriveInitiatorStatus) / cancelRefusal (stock campaign P1, decisions 2 and 13; ruling 228) ──
 
 const orderBk = (
   b: Partial<Booking["breakdown"]>,
@@ -562,43 +562,47 @@ const orderBk = (
   quantity_ordered,
   breakdown: { ...emptyBookingsBreakdown(), ...b },
 });
+const orderStatus = (stored: OrderStatusType, bookings: ReturnType<typeof orderBk>[]) =>
+  deriveInitiatorStatus("outbound", stored, bookings);
 
-Deno.test("deriveOrderStatus: the authored statuses are never overridden by the bookings", () => {
+Deno.test("an order's status: the authored statuses are never overridden by the bookings", () => {
   for (const s of ["draft", "quoted", "canceled"] as const) {
-    assertEquals(deriveOrderStatus(s, [orderBk({ ended: 1 }, 1)]), s);
-    assertEquals(deriveOrderStatus(s, [orderBk({ held: 1 }, 1)]), s);
+    assertEquals(orderStatus(s, [orderBk({ ended: 1 }, 1)]), s);
+    assertEquals(orderStatus(s, [orderBk({ held: 1 }, 1)]), s);
+    assertEquals(orderStatus(s, []), s);
   }
 });
 
-Deno.test("deriveOrderStatus: reserved, active and complete are read off the bookings", () => {
+Deno.test("an order's status: committed, active and complete are read off the bookings", () => {
   for (const s of ["committed", "active", "complete"] as const) {
-    assertEquals(deriveOrderStatus(s, [orderBk({ committed: 2 }, 2)]), "committed", s);
-    assertEquals(deriveOrderStatus(s, [orderBk({ staged: 2 }, 2)]), "committed", s);
-    assertEquals(deriveOrderStatus(s, [orderBk({ held: 1, committed: 1 }, 2)]), "active", s);
-    assertEquals(deriveOrderStatus(s, [orderBk({ ended: 1, committed: 1 }, 2)]), "active", s);
-    assertEquals(deriveOrderStatus(s, [orderBk({ ended: 2 }, 2)]), "complete", s);
+    assertEquals(orderStatus(s, [orderBk({ committed: 2 }, 2)]), "committed", s);
+    assertEquals(orderStatus(s, [orderBk({ staged: 2 }, 2)]), "committed", s);
+    assertEquals(orderStatus(s, [orderBk({ held: 1, committed: 1 }, 2)]), "active", s);
+    assertEquals(orderStatus(s, [orderBk({ ended: 1, committed: 1 }, 2)]), "active", s);
+    assertEquals(orderStatus(s, [orderBk({ ended: 2 }, 2)]), "complete", s);
   }
   // A complete order reopens when an edit raises a line, and re-completes when lowered.
-  assertEquals(deriveOrderStatus("complete", [orderBk({ ended: 2, committed: 1 }, 3)]), "active");
+  assertEquals(orderStatus("complete", [orderBk({ ended: 2, committed: 1 }, 3)]), "active");
   // A fully-out sale is closed (decision 9).
-  assertEquals(deriveOrderStatus("committed", [orderBk({ held: 2 }, 2, "sale")]), "complete");
+  assertEquals(orderStatus("committed", [orderBk({ held: 2 }, 2, "sale")]), "complete");
 });
 
-Deno.test("deriveOrderStatus: kept bookings — the api's bookingsCompleteOrder cases, carried over", () => {
-  // History alone is not work.
-  assertEquals(deriveOrderStatus("active", [orderBk({ ended: 1 }, 0)]), "active");
+Deno.test("an order's status: kept bookings — the api's bookingsCompleteOrder cases, carried over", () => {
+  // History alone is not work: kept bookings alone never move the status (ruling 228, both sides).
+  assertEquals(orderStatus("active", [orderBk({ ended: 1 }, 0)]), "active");
+  assertEquals(orderStatus("complete", [orderBk({ ended: 1 }, 0)]), "complete");
   // An OPEN kept booking still holds the order open; a closed one does not.
-  assertEquals(deriveOrderStatus("active", [orderBk({ ended: 2 }, 2), orderBk({ held: 1 }, 0)]), "active");
-  assertEquals(deriveOrderStatus("active", [orderBk({ ended: 2 }, 2), orderBk({ ended: 1 }, 0)]), "complete");
+  assertEquals(orderStatus("active", [orderBk({ ended: 2 }, 2), orderBk({ held: 1 }, 0)]), "active");
+  assertEquals(orderStatus("active", [orderBk({ ended: 2 }, 2), orderBk({ ended: 1 }, 0)]), "complete");
   // A canceled order whose kept bookings closed stays canceled.
-  assertEquals(deriveOrderStatus("canceled", [orderBk({ ended: 1 }, 0)]), "canceled");
+  assertEquals(orderStatus("canceled", [orderBk({ ended: 1 }, 0)]), "canceled");
 });
 
-Deno.test("deriveOrderStatus: an order with no booking it asks for keeps its stored status", () => {
-  // An order of only service lines books nothing; it must not reopen on a save.
-  assertEquals(deriveOrderStatus("complete", []), "complete");
-  assertEquals(deriveOrderStatus("active", []), "active");
-  assertEquals(deriveOrderStatus("complete", [orderBk({ ended: 1 }, 0)]), "complete");
+Deno.test("an order's status: an order that books nothing is complete (ruling 228: ruling 61 is the shared rule)", () => {
+  // Before W2 the order kept its stored status here; the purchase completed.
+  assertEquals(orderStatus("committed", []), "complete");
+  assertEquals(orderStatus("active", []), "complete");
+  assertEquals(orderStatus("complete", []), "complete");
 });
 
 Deno.test("isKeptBooking is quantity_ordered === 0", () => {

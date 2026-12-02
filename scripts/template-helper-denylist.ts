@@ -824,7 +824,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     // The inbound lever's pure half (W3): a write applies custody steps; a render never does.
     "applyInboundCustodyActions",
     "calculateInboundBreakdown",
-    "derivePurchaseStatus",
     "inboundCancelRefusal",
     "inboundCustodyCounts",
     "inboundLiveCustody",
@@ -852,7 +851,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "deriveQueryByItemTypes",
     "deriveQueryByOrders",
     "deriveQueryByProducts",
-    "derivePurchaseStatus",
     "expandPurchaseItems",
     "purchaseItemProduct",
     // The payable line uid rule (W4K): what a writer keys a line by, and its refines.
@@ -887,7 +885,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "billedPoolCreditMoney",
     "billLineCredited",
     "billLineCreditMoney",
-    "purchaseLineCovers",
     "purchaseLineKey",
     "purchaseBillSharedLineFields",
     "purchaseBillSharedPairFields",

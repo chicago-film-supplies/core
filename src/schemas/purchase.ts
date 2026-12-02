@@ -36,7 +36,7 @@
  *   is no line status.
  * - **A derived status** in the record's vocabulary (`active | complete |
  *   canceled`), custody-only (rulings 55, 56): read off the purchase's INBOUND
- *   bookings by `derivePurchaseStatus` (`@cfs/core/utils/bookings-inbound`), and
+ *   bookings by `deriveInitiatorStatus` (`@cfs/core/utils/custody-status`), and
  *   written by the writer that finalizes them. It reads another collection, so
  *   no document refine can check it, as none checks an order's.
  *
@@ -180,6 +180,7 @@ import { formulaMoneyMismatch, STATED_TOTAL_GROUP, StatedCore } from "./_line-mo
 import { DestinationDividerArm, GroupDividerArm } from "./_dividers.ts";
 import { type BookingBreakdown, InboundBreakdownSchema } from "./_breakdown.ts";
 import { type PostingRole, SIDE_CONTRACTS, type SharedLineType } from "./side.ts";
+import { INITIATOR_CREATE_STATUSES, type InitiatorCreateStatus, type InitiatorStatus } from "./custody-ladders.ts";
 import {
   type PriceFormulaBasis,
   type PriceFormulaRef,
@@ -195,46 +196,43 @@ import {
 // ── Status ───────────────────────────────────────────────────────
 
 /**
- * Never client-set: `canceled` is an operator cancel, and `active` / `complete`
- * are read off the inbound bookings by `derivePurchaseStatus`
- * (`@cfs/core/utils/bookings-inbound`, rulings 55, 56, 61). The out-of-service
- * vocabulary, for the reason `OOS_STATUSES` gives: orders, bookings and cards
- * all say `active` for "in progress".
+ * A purchase's status: the initiator vocabulary, shared with the order since
+ * the W2 cutover (ruling 228), labelled per side
+ * (`CUSTODY_LADDERS.inbound.initiator_statuses`, which also holds its traits).
+ *
+ * - `draft` — being written; books no supply.
+ * - `quoted` — an RFQ: its bookings sit in `quoted`, which supplies nothing.
+ * - `committed` — ordered from the supplier: the plan supplies.
+ * - `active` / `complete` — read off the inbound bookings by
+ *   `deriveInitiatorStatus` (`@cfs/core/utils/custody-status`).
+ * - `canceled` — an operator cancel, refused while custody is live.
+ *
+ * Which an operator writes, which a create may carry and which moves are legal
+ * are `INITIATOR_USER_STATUSES`, `INITIATOR_CREATE_STATUSES` and
+ * `initiatorStatusTransitions` (`schemas/custody-ladders.ts`), one rule for both
+ * sides.
  *
  * Partial progress — some received, some billed — is read off the buckets, not
  * encoded here. A status per stage (`partially_received`, `billed`, …) would be
  * a second rendering of numbers the item already carries.
  */
-export const PURCHASE_STATUSES = ["active", "complete", "canceled"] as const;
+export const PURCHASE_STATUSES: readonly ["draft", "quoted", "committed", "active", "complete", "canceled"] = [
+  "draft",
+  "quoted",
+  "committed",
+  "active",
+  "complete",
+  "canceled",
+];
 /** Allowed purchase statuses. See {@link PURCHASE_STATUSES}. */
 export type PurchaseStatusType = typeof PURCHASE_STATUSES[number];
 /** Zod schema for PurchaseStatusType. */
 export const PurchaseStatusEnum: z.ZodType<PurchaseStatusType> = z.enum(PURCHASE_STATUSES);
 
-/**
- * What a purchase status means for its inbound bookings — the twin of
- * `ORDER_STATUS_TRAITS` (one-document-model 7a, C6), cut to the two traits the
- * inbound ladder reads.
- *
- * - `authored` — an operator sets it; otherwise it is read off the bookings.
- * - `planBucket` — where a booking's unstarted units sit; `null` books no plan
- *   (custody stays, as on a canceled order).
- *
- * `Record<PurchaseStatusType, …>`, so a new status is a compile error here.
- * ⚠️ `complete`'s plan bucket is `ordered`, as a complete order's is `reserved`:
- * a raise on a complete purchase books as ordered work and reopens it.
- */
-export interface PurchaseStatusTraits {
-  authored: boolean;
-  planBucket: "committed" | null;
-}
-
-/** The table. See {@link PurchaseStatusTraits}. */
-export const PURCHASE_STATUS_TRAITS: Readonly<Record<PurchaseStatusType, PurchaseStatusTraits>> = {
-  active: { authored: false, planBucket: "committed" },
-  complete: { authored: false, planBucket: "committed" },
-  canceled: { authored: true, planBucket: null },
-};
+// The purchase statuses ARE the initiator statuses, both ways.
+type _Both<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
+const _purchaseIsInitiator: _Both<PurchaseStatusType, InitiatorStatus> = true;
+void _purchaseIsInitiator;
 
 // ── Item type ────────────────────────────────────────────────────
 
@@ -2055,6 +2053,13 @@ function purchaseRowsIssues(items: readonly PurchaseRowInputType[], ctx: z.Refin
  */
 export interface CreatePurchaseInputType {
   supplier: { uid: string };
+  /**
+   * A new purchase starts in a PLAN status: `draft`, `quoted` (an RFQ) or
+   * `committed` (`INITIATOR_CREATE_STATUSES`, shared with the order; ruling
+   * 228). `active` / `complete` are read off custody, which a new purchase has
+   * none of.
+   */
+  status: InitiatorCreateStatus;
   uid_store: string;
   date: string;
   subject?: string;
@@ -2077,6 +2082,7 @@ export interface CreatePurchaseInputType {
 /** Zod schema for CreatePurchaseInputType. */
 export const CreatePurchaseInput: z.ZodType<CreatePurchaseInputType> = z.object({
   supplier: z.object({ uid: FirestoreId }),
+  status: z.enum(INITIATOR_CREATE_STATUSES),
   uid_store: FirestoreId,
   date: chicagoStartOfDay(),
   subject: z.string().optional(),
@@ -2108,6 +2114,11 @@ export const CreatePurchaseInput: z.ZodType<CreatePurchaseInputType> = z.object(
  * stored pair as it is.
  */
 export interface UpdatePurchaseInputType {
+  /**
+   * A manual status move, gated server-side by
+   * `isValidInitiatorStatusTransition` as the order's is (ruling 228).
+   */
+  status?: PurchaseStatusType;
   date?: string;
   subject?: string;
   reference?: string | null;
@@ -2118,6 +2129,7 @@ export interface UpdatePurchaseInputType {
 
 /** Zod schema for UpdatePurchaseInputType. */
 export const UpdatePurchaseInput: z.ZodType<UpdatePurchaseInputType> = z.object({
+  status: PurchaseStatusEnum.optional(),
   date: chicagoStartOfDay().optional(),
   subject: z.string().optional(),
   reference: z.string().max(200).nullable().optional(),

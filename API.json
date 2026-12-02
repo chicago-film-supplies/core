@@ -268,7 +268,7 @@
           "kind": "variable",
           "name": "BILLABLE_ORDER_STATUSES",
           "declaration": "const BILLABLE_ORDER_STATUSES: readonly OrderStatusType[];",
-          "doc": "A Xero quote is live for these (`billable`): `{quoted, reserved, active, complete}`."
+          "doc": "A Xero quote is live for these (`billable`): `{quoted, committed, active, complete}`."
         },
         {
           "kind": "variable",
@@ -556,7 +556,7 @@
           "kind": "variable",
           "name": "CARD_BEARING_ORDER_STATUSES",
           "declaration": "const CARD_BEARING_ORDER_STATUSES: readonly OrderStatusType[];",
-          "doc": "These carry live event cards (`cardBearing`): `{quoted, reserved, active, complete}`."
+          "doc": "These carry live event cards (`cardBearing`): `{quoted, committed, active, complete}`."
         },
         {
           "kind": "variable",
@@ -713,12 +713,6 @@
           "name": "COMPONENT_QUANTITY_DECIMALS",
           "declaration": "const COMPONENT_QUANTITY_DECIMALS: 4;",
           "doc": "Decimal places a catalog component `quantity` (a per-parent ratio) may carry."
-        },
-        {
-          "kind": "variable",
-          "name": "CREATE_ORDER_STATUSES",
-          "declaration": "const CREATE_ORDER_STATUSES: \"draft\" | \"quoted\" | \"committed\"[];",
-          "doc": "The statuses an order may be CREATED in: the plan statuses (stock campaign gap G5)."
         },
         {
           "kind": "variable",
@@ -1491,14 +1485,8 @@
         {
           "kind": "interface",
           "name": "CreateOrderInputType",
-          "declaration": "interface CreateOrderInputType {\n  uid: string;\n  organization: typeLiteral;\n  status: CreateOrderStatusType;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n}",
+          "declaration": "interface CreateOrderInputType {\n  uid: string;\n  organization: typeLiteral;\n  status: InitiatorCreateStatus;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n}",
           "doc": "Input schema for POST /orders — what the endpoint accepts."
-        },
-        {
-          "kind": "typeAlias",
-          "name": "CreateOrderStatusType",
-          "declaration": "type CreateOrderStatusType = indexedAccess;",
-          "doc": "One status a create may carry."
         },
         {
           "kind": "variable",
@@ -1581,7 +1569,7 @@
         {
           "kind": "interface",
           "name": "CreatePurchaseInputType",
-          "declaration": "interface CreatePurchaseInputType {\n  supplier: typeLiteral;\n  uid_store: string;\n  date: string;\n  subject?: string;\n  reference?: string | null;\n  items: PurchaseRowInputType[];\n  destinations: PurchaseDestinationInputType[];\n  uuid_session: string;\n}",
+          "declaration": "interface CreatePurchaseInputType {\n  supplier: typeLiteral;\n  status: InitiatorCreateStatus;\n  uid_store: string;\n  date: string;\n  subject?: string;\n  reference?: string | null;\n  items: PurchaseRowInputType[];\n  destinations: PurchaseDestinationInputType[];\n  uuid_session: string;\n}",
           "doc": "Input for creating a purchase.\n\n`supplier` is a uid only — the server resolves the name, as\n`CreateTransactionInput.supplier` does, so a snapshot never disagrees with\nits document. `uid_store` is stored as sent. Items of any arm may mix (D3).\n\n⚠️ **`store` → `uid_store` (C8) has no safe order between the API and the\nmanager**: a required key on a stripping input. It ships under the 7a\nwindow's manager freeze."
         },
         {
@@ -2774,15 +2762,33 @@
         },
         {
           "kind": "variable",
+          "name": "INITIATOR_COMPUTED_STATUSES",
+          "declaration": "const INITIATOR_COMPUTED_STATUSES: readonly [\"active\", \"complete\"];",
+          "doc": "The statuses read off the bookings, never written by an operator: the statuses that are not `authored`."
+        },
+        {
+          "kind": "variable",
+          "name": "INITIATOR_CREATE_STATUSES",
+          "declaration": "const INITIATOR_CREATE_STATUSES: readonly [\"draft\", \"quoted\", \"committed\"];",
+          "doc": "The statuses an initiator may be CREATED in, on either side: the plan\nstatuses (stock campaign gap G5; ruling 228 gives a purchase `draft` and an\nRFQ's `quoted`). `canceled` is authored but never a create."
+        },
+        {
+          "kind": "variable",
           "name": "INITIATOR_DERIVATION",
           "declaration": "const INITIATOR_DERIVATION: Sided<InitiatorDerivationCase, InitiatorDerivationRule>;",
-          "doc": "**Today's side differences in reading an initiator's bookings**, as declared\ngaps rather than a branch in `deriveInitiatorStatus`\n(`@cfs/core/utils/custody-status`). Both are TODAY's meaning (ruling 237):\n`deriveOrderStatus` keeps the stored status whenever no booking is one the\norder asks for, while `derivePurchaseStatus` completes a purchase that books\nnothing (ruling 61) and counts its kept bookings like any other.\n\nRuling 228 unifies both at the W2 cutover: ruling 61's auto-complete becomes\nthe shared rule (`books_nothing` → `complete` on both sides), and kept\nbookings never complete an initiator on their own (`kept_alone` → `stands`\non both sides). W2 edits these two cells to `same`, and the shrink baseline\nin `tests/sided.test.ts` loses them."
+          "doc": "**How an initiator status reads an empty or kept-only booking set**, as\ntable cells rather than a branch in `deriveInitiatorStatus`\n(`@cfs/core/utils/custody-status`). Both sides answer the same since the W2\ncutover (ruling 228):\n\n- `books_nothing` → `complete`: ruling 61's auto-complete is the shared rule.\n  An initiator whose committed plan books nothing (fees and surcharges; AP\n  Charges) has no custody to wait on.\n- `kept_alone` → `stands`: kept bookings never complete an initiator on\n  their own (api-cloudrun#1147). A kept booking is custody the operator took\n  OUT of the plan, so it says nothing about the plan's phase.\n\nUntil W2 the order kept its stored status on both cases and the purchase\ncompleted on the first and counted kept bookings on the second; those were\ndeclared gaps. A new difference here is a `Sided` cell with its reason."
         },
         {
           "kind": "variable",
           "name": "INITIATOR_STATUSES",
           "declaration": "const INITIATOR_STATUSES: readonly [\"draft\", \"quoted\", \"committed\", \"active\", \"complete\", \"canceled\"];",
           "doc": "An initiator's status on either side (C6's `deriveInitiatorStatus`)."
+        },
+        {
+          "kind": "variable",
+          "name": "INITIATOR_USER_STATUSES",
+          "declaration": "const INITIATOR_USER_STATUSES: readonly [\"draft\", \"quoted\", \"committed\", \"canceled\"];",
+          "doc": "The statuses an operator sets directly, on either side: the initiator\nstatuses whose trait is `authored` on both ladders. `active` and `complete`\nare read off the bookings ({@link INITIATOR_COMPUTED_STATUSES}) and never\naccepted from a manual write. Pinned against the traits in\n`tests/custody-status.test.ts`."
         },
         {
           "kind": "variable",
@@ -2936,9 +2942,21 @@
         },
         {
           "kind": "typeAlias",
+          "name": "InitiatorComputedStatus",
+          "declaration": "type InitiatorComputedStatus = indexedAccess;",
+          "doc": "One {@link INITIATOR_COMPUTED_STATUSES} member."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "InitiatorCreateStatus",
+          "declaration": "type InitiatorCreateStatus = indexedAccess;",
+          "doc": "One {@link INITIATOR_CREATE_STATUSES} member."
+        },
+        {
+          "kind": "typeAlias",
           "name": "InitiatorDerivationCase",
           "declaration": "type InitiatorDerivationCase = \"books_nothing\" | \"kept_alone\";",
-          "doc": "The two booking sets on which the sides derive an initiator status\ndifferently today:\n\n- `books_nothing` — the initiator has no booking at all;\n- `kept_alone` — every booking it has is KEPT (`quantity_ordered: 0`)."
+          "doc": "The two booking sets on which an initiator status cannot be read off custody\nphases the usual way:\n\n- `books_nothing` — the initiator has no booking at all;\n- `kept_alone` — every booking it has is KEPT (`quantity_ordered: 0`)."
         },
         {
           "kind": "typeAlias",
@@ -2956,13 +2974,19 @@
           "kind": "interface",
           "name": "InitiatorStatusTraits",
           "declaration": "interface InitiatorStatusTraits {\n  label: string;\n  authored: boolean;\n  creates: \"demand\" | \"supply\" | null;\n  plan_stage: \"quoted\" | \"committed\" | null;\n  booking_status: BookingStatusType | null;\n}",
-          "doc": "An initiator status's traits (ruling 228), the shared shape of\n`ORDER_STATUS_TRAITS` and `PURCHASE_STATUS_TRAITS`. Pinned against the\nstatus derivations at C6, not here."
+          "doc": "An initiator status's traits (ruling 228). The purchase's live only here;\nthe order's `ORDER_STATUS_TRAITS` carries more and is pinned equal on these\n(`tests/custody-status.test.ts`)."
         },
         {
           "kind": "typeAlias",
           "name": "InitiatorTotalsType",
           "declaration": "type InitiatorTotalsType = OrderDocTotalsType;",
           "doc": "The initiator's totals, one shape on both sides (one-document-model ruling 33,\nD5): the order's and the purchase's `totals`. On a purchase `taxes` and\n`transaction_fees` are always `[]` (the payable side is exempt and has no fee\nline) and `replacement_total_cents` sums its subrent lines' replacements."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "InitiatorUserStatus",
+          "declaration": "type InitiatorUserStatus = indexedAccess;",
+          "doc": "One {@link INITIATOR_USER_STATUSES} member."
         },
         {
           "kind": "interface",
@@ -4094,12 +4118,6 @@
         },
         {
           "kind": "variable",
-          "name": "ORDER_COMPUTED_STATUSES",
-          "declaration": "const ORDER_COMPUTED_STATUSES: \"active\" | \"complete\"[];",
-          "doc": "Statuses derived from booking state — set only by the API's booking write\npath (reserved → active when a booking moves quantity into out;\nactive → complete when every quantity has reached a terminal state)."
-        },
-        {
-          "kind": "variable",
           "name": "ORDER_STATUSES",
           "declaration": "const ORDER_STATUSES: \"draft\" | \"quoted\" | \"committed\" | \"active\" | \"complete\" | \"canceled\"[];",
           "doc": ""
@@ -4120,13 +4138,7 @@
           "kind": "variable",
           "name": "ORDER_STATUS_TRAITS",
           "declaration": "const ORDER_STATUS_TRAITS: Readonly<Record<OrderStatusType, OrderStatusTraits>>;",
-          "doc": "The table. `Record<OrderStatusType, …>`, so a new status is a compile error\nhere rather than a silent fall-through in a dozen sets.\n\n⚠️ **`complete`'s plan bucket is `reserved`** (decision 2): a complete order\nreopened by a raise books the raise as reserved work, and the order re-derives\n`active`. Its stored custody is kept, never re-projected."
-        },
-        {
-          "kind": "variable",
-          "name": "ORDER_USER_STATUSES",
-          "declaration": "const ORDER_USER_STATUSES: \"draft\" | \"quoted\" | \"committed\" | \"canceled\"[];",
-          "doc": "Statuses an operator may set directly via UpdateOrderInput.status.\n`active` and `complete` are computed by the booking workflow and are\nnever accepted from a manual write."
+          "doc": "The table. `Record<OrderStatusType, …>`, so a new status is a compile error\nhere rather than a silent fall-through in a dozen sets.\n\n⚠️ **`complete`'s plan bucket is `committed`** (decision 2): a complete order\nreopened by a raise books the raise as committed work, and the order re-derives\n`active`. Its stored custody is kept, never re-projected."
         },
         {
           "kind": "variable",
@@ -4186,12 +4198,6 @@
           "kind": "typeAlias",
           "name": "OrderCanceled",
           "declaration": "type OrderCanceled = EventEnvelope<Order> & typeLiteral;",
-          "doc": ""
-        },
-        {
-          "kind": "typeAlias",
-          "name": "OrderComputedStatusType",
-          "declaration": "type OrderComputedStatusType = indexedAccess;",
           "doc": ""
         },
         {
@@ -4366,7 +4372,7 @@
           "kind": "interface",
           "name": "OrderStatusTraits",
           "declaration": "interface OrderStatusTraits {\n  authored: boolean;\n  allocates: boolean;\n  frozen: boolean;\n  repriceable: boolean;\n  billable: boolean;\n  planBucket: \"quoted\" | \"committed\" | null;\n  asBookingStatus: BookingStatusType | null;\n  cardBearing: boolean;\n  booksNothing: boolean;\n}",
-          "doc": "Everything the system decides from an order's status, as ONE row per status\n(stock campaign P1). Every status subset below is DERIVED from this table;\nabout a dozen hand-written `[\"complete\", \"canceled\"]`-style lists across the\napi, the manager and scripts had drifted (a \"frozen\" order meant two\ndifferent sets in two audits; a card-bearing order meant two in two writers).\n\n- `authored` — an operator sets it ({@link ORDER_USER_STATUSES}); otherwise it\n  is read off the bookings ({@link ORDER_COMPUTED_STATUSES}).\n- `allocates` — bookings claim specific shelf units (the allocator runs).\n- `frozen` — the order is finished business: its stored days and taxes stand.\n- `repriceable` — a tax or rate change may reprice the order's lines.\n- `billable` — a Xero quote is live for it.\n- `planBucket` — where a booking's unstarted units sit; `null` books nothing.\n- `asBookingStatus` — the status a fresh booking takes; `null` writes none.\n- `cardBearing` — the order has live event cards.\n- `booksNothing` — the projection keeps no plan for it (custody stays)."
+          "doc": "Everything the system decides from an order's status, as ONE row per status\n(stock campaign P1). Every status subset below is DERIVED from this table;\nabout a dozen hand-written `[\"complete\", \"canceled\"]`-style lists across the\napi, the manager and scripts had drifted (a \"frozen\" order meant two\ndifferent sets in two audits; a card-bearing order meant two in two writers).\n\n- `authored` — an operator sets it (`INITIATOR_USER_STATUSES`); otherwise it\n  is read off the bookings (`INITIATOR_COMPUTED_STATUSES`).\n- `allocates` — bookings claim specific shelf units (the allocator runs).\n- `frozen` — the order is finished business: its stored days and taxes stand.\n- `repriceable` — a tax or rate change may reprice the order's lines.\n- `billable` — a Xero quote is live for it.\n- `planBucket` — where a booking's unstarted units sit; `null` books nothing.\n- `asBookingStatus` — the status a fresh booking takes; `null` writes none.\n- `cardBearing` — the order has live event cards.\n- `booksNothing` — the projection keeps no plan for it (custody stays)."
         },
         {
           "kind": "typeAlias",
@@ -4378,12 +4384,6 @@
           "kind": "typeAlias",
           "name": "OrderUpdated",
           "declaration": "type OrderUpdated = EventEnvelope<Order> & typeLiteral;",
-          "doc": ""
-        },
-        {
-          "kind": "typeAlias",
-          "name": "OrderUserStatusType",
-          "declaration": "type OrderUserStatusType = indexedAccess;",
           "doc": ""
         },
         {
@@ -4611,14 +4611,8 @@
         {
           "kind": "variable",
           "name": "PURCHASE_STATUSES",
-          "declaration": "const PURCHASE_STATUSES: \"active\" | \"complete\" | \"canceled\"[];",
-          "doc": "Never client-set: `canceled` is an operator cancel, and `active` / `complete`\nare read off the inbound bookings by `derivePurchaseStatus`\n(`@cfs/core/utils/bookings-inbound`, rulings 55, 56, 61). The out-of-service\nvocabulary, for the reason `OOS_STATUSES` gives: orders, bookings and cards\nall say `active` for \"in progress\".\n\nPartial progress — some received, some billed — is read off the buckets, not\nencoded here. A status per stage (`partially_received`, `billed`, …) would be\na second rendering of numbers the item already carries."
-        },
-        {
-          "kind": "variable",
-          "name": "PURCHASE_STATUS_TRAITS",
-          "declaration": "const PURCHASE_STATUS_TRAITS: Readonly<Record<PurchaseStatusType, PurchaseStatusTraits>>;",
-          "doc": "The table. See {@link PurchaseStatusTraits}."
+          "declaration": "const PURCHASE_STATUSES: readonly [\"draft\", \"quoted\", \"committed\", \"active\", \"complete\", \"canceled\"];",
+          "doc": "A purchase's status: the initiator vocabulary, shared with the order since\nthe W2 cutover (ruling 228), labelled per side\n(`CUSTODY_LADDERS.inbound.initiator_statuses`, which also holds its traits).\n\n- `draft` — being written; books no supply.\n- `quoted` — an RFQ: its bookings sit in `quoted`, which supplies nothing.\n- `committed` — ordered from the supplier: the plan supplies.\n- `active` / `complete` — read off the inbound bookings by\n  `deriveInitiatorStatus` (`@cfs/core/utils/custody-status`).\n- `canceled` — an operator cancel, refused while custody is live.\n\nWhich an operator writes, which a create may carry and which moves are legal\nare `INITIATOR_USER_STATUSES`, `INITIATOR_CREATE_STATUSES` and\n`initiatorStatusTransitions` (`schemas/custody-ladders.ts`), one rule for both\nsides.\n\nPartial progress — some received, some billed — is read off the buckets, not\nencoded here. A status per stage (`partially_received`, `billed`, …) would be\na second rendering of numbers the item already carries."
         },
         {
           "kind": "typeAlias",
@@ -5791,12 +5785,6 @@
           "doc": "Zod schema for PurchaseStatusType."
         },
         {
-          "kind": "interface",
-          "name": "PurchaseStatusTraits",
-          "declaration": "interface PurchaseStatusTraits {\n  authored: boolean;\n  planBucket: \"committed\" | null;\n}",
-          "doc": "What a purchase status means for its inbound bookings — the twin of\n`ORDER_STATUS_TRAITS` (one-document-model 7a, C6), cut to the two traits the\ninbound ladder reads.\n\n- `authored` — an operator sets it; otherwise it is read off the bookings.\n- `planBucket` — where a booking's unstarted units sit; `null` books no plan\n  (custody stays, as on a canceled order).\n\n`Record<PurchaseStatusType, …>`, so a new status is a compile error here.\n⚠️ `complete`'s plan bucket is `ordered`, as a complete order's is `reserved`:\na raise on a complete purchase books as ordered work and reopens it."
-        },
-        {
           "kind": "typeAlias",
           "name": "PurchaseStatusType",
           "declaration": "type PurchaseStatusType = indexedAccess;",
@@ -5854,7 +5842,7 @@
           "kind": "variable",
           "name": "REPRICEABLE_ORDER_STATUSES",
           "declaration": "const REPRICEABLE_ORDER_STATUSES: readonly OrderStatusType[];",
-          "doc": "A tax or rate change may reprice these (`repriceable`): `{draft, quoted, reserved}`."
+          "doc": "A tax or rate change may reprice these (`repriceable`): `{draft, quoted, committed}`."
         },
         {
           "kind": "variable",
@@ -7851,7 +7839,7 @@
         {
           "kind": "interface",
           "name": "UpdatePurchaseInputType",
-          "declaration": "interface UpdatePurchaseInputType {\n  date?: string;\n  subject?: string;\n  reference?: string | null;\n  items?: PurchaseRowInputType[];\n  destinations?: PurchaseDestinationInputType[];\n  version: number;\n}",
+          "declaration": "interface UpdatePurchaseInputType {\n  status?: PurchaseStatusType;\n  date?: string;\n  subject?: string;\n  reference?: string | null;\n  items?: PurchaseRowInputType[];\n  destinations?: PurchaseDestinationInputType[];\n  version: number;\n}",
           "doc": "Input for amending a purchase — a PATCH.\n\n`items`, when present, is the complete next array of dividers and lines, paired\nwith the stored rows by path (then uid and ancestry, `pairItemsAcrossRebuild`),\nnever by uid alone: a line's uid is its product's. A stored item absent from it is removed — refused once it has any\nreceipt, bill or return. A named item may not change `type`. On a buy the\nwriter refuses to cut `quantity` below what is received or billed, and to\nchange `amount_cents` once it has any receipt or bill: a price that moved\nafter goods or a bill exist is a short close plus a new item, because every\nreceipt already carries its share of the old price. Those are cross-document\nfacts the writer holds, so they are not refined here.\n\n⚠️ **A SUBRENT item's price is not frozen by a receipt**, because its receipts\ncarry no cost (`subrent_in` is cost-forbidden). So on a subrent the writer lets\n`amount_cents` and its pair's `dates.collection_end` move after receipt — a\npaid hire extension — with `quantity` still floored at what is received.\n\n`destinations`, when present, states the listed pairs. Absent keeps every\nstored pair as it is."
         },
         {
@@ -8764,14 +8752,6 @@
         },
         {
           "kind": "function",
-          "name": "getOrderStatusTransitions",
-          "signature": "getOrderStatusTransitions(current: OrderStatusType): OrderUserStatusType[]",
-          "doc": "The statuses an operator can move to from the given current status — the\nuser-settable set minus the current status.\n\nFrom a computed status only ONE manual move exists: `active → canceled`\n(stock campaign decision 13, owner 2026-10-08). It is legal as a TRANSITION;\nwhether this particular order may take it is `cancelRefusal`'s question\n(`@cfs/core/utils/orders`), which refuses while any booking still holds\nunits that have to come back or be undone first. `complete` has none: a\ncomplete order reopens through an edit, never a status write.",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
           "name": "getQueryByNumberFields",
           "signature": "getQueryByNumberFields(alias: string): string",
           "doc": "The `query_by` for a query with no letters in it — the `_str` mirrors, which\ncarry numbers (and rendered money) as searchable text. `\"\"` for an unknown\nalias.",
@@ -8847,6 +8827,14 @@
           "name": "inboundCustodyRule",
           "signature": "inboundCustodyRule(id: InboundCustodyRuleId): InboundCustodyRule",
           "doc": "The inbound rule with `id`. Total over {@link InboundCustodyRuleId}; the table test proves it.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "initiatorStatusTransitions",
+          "signature": "initiatorStatusTransitions(current: InitiatorStatus): InitiatorUserStatus[]",
+          "doc": "The statuses an operator can move an initiator to from `current`, on either\nside: the user-settable set minus the current status.\n\nFrom a computed status only ONE manual move exists: `active → canceled`\n(stock campaign decision 13, owner 2026-10-08). It is legal as a\nTRANSITION; whether this initiator may take it is its cancel refusal's\nquestion (`cancelRefusal` / `inboundCancelRefusal`), which refuses while any\nbooking still holds live custody. `complete` has none: a complete initiator\nreopens through an edit, never a status write.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -9108,9 +9096,9 @@
         },
         {
           "kind": "function",
-          "name": "isValidOrderStatusTransition",
-          "signature": "isValidOrderStatusTransition(prev: OrderStatusType, next: OrderStatusType, source: \"manual\" | \"propagation\"): boolean",
-          "doc": "Server-side gate for an order status write. `source: \"manual\"` rejects\nwrites that move into a computed status or out of a computed status into\nanything other than the same value (no-op). `source: \"propagation\"`\ntrusts the booking write path that sets `active` or `complete`.",
+          "name": "isValidInitiatorStatusTransition",
+          "signature": "isValidInitiatorStatusTransition(prev: InitiatorStatus, next: InitiatorStatus, source: \"manual\" | \"propagation\"): boolean",
+          "doc": "Server-side gate for an initiator status write, on either side.\n`source: \"manual\"` accepts only {@link initiatorStatusTransitions};\n`source: \"propagation\"` trusts the booking write path that sets `active` or\n`complete`.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -12602,7 +12590,7 @@
           "kind": "variable",
           "name": "BILLABLE_ORDER_STATUSES",
           "declaration": "const BILLABLE_ORDER_STATUSES: readonly OrderStatusType[];",
-          "doc": "A Xero quote is live for these (`billable`): `{quoted, reserved, active, complete}`."
+          "doc": "A Xero quote is live for these (`billable`): `{quoted, committed, active, complete}`."
         },
         {
           "kind": "variable",
@@ -12614,13 +12602,7 @@
           "kind": "variable",
           "name": "CARD_BEARING_ORDER_STATUSES",
           "declaration": "const CARD_BEARING_ORDER_STATUSES: readonly OrderStatusType[];",
-          "doc": "These carry live event cards (`cardBearing`): `{quoted, reserved, active, complete}`."
-        },
-        {
-          "kind": "variable",
-          "name": "CREATE_ORDER_STATUSES",
-          "declaration": "const CREATE_ORDER_STATUSES: \"draft\" | \"quoted\" | \"committed\"[];",
-          "doc": "The statuses an order may be CREATED in: the plan statuses (stock campaign gap G5)."
+          "doc": "These carry live event cards (`cardBearing`): `{quoted, committed, active, complete}`."
         },
         {
           "kind": "variable",
@@ -12661,14 +12643,8 @@
         {
           "kind": "interface",
           "name": "CreateOrderInputType",
-          "declaration": "interface CreateOrderInputType {\n  uid: string;\n  organization: typeLiteral;\n  status: CreateOrderStatusType;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n}",
+          "declaration": "interface CreateOrderInputType {\n  uid: string;\n  organization: typeLiteral;\n  status: InitiatorCreateStatus;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n}",
           "doc": "Input schema for POST /orders — what the endpoint accepts."
-        },
-        {
-          "kind": "typeAlias",
-          "name": "CreateOrderStatusType",
-          "declaration": "type CreateOrderStatusType = indexedAccess;",
-          "doc": "One status a create may carry."
         },
         {
           "kind": "variable",
@@ -12888,12 +12864,6 @@
         },
         {
           "kind": "variable",
-          "name": "ORDER_COMPUTED_STATUSES",
-          "declaration": "const ORDER_COMPUTED_STATUSES: \"active\" | \"complete\"[];",
-          "doc": "Statuses derived from booking state — set only by the API's booking write\npath (reserved → active when a booking moves quantity into out;\nactive → complete when every quantity has reached a terminal state)."
-        },
-        {
-          "kind": "variable",
           "name": "ORDER_STATUSES",
           "declaration": "const ORDER_STATUSES: \"draft\" | \"quoted\" | \"committed\" | \"active\" | \"complete\" | \"canceled\"[];",
           "doc": ""
@@ -12914,25 +12884,13 @@
           "kind": "variable",
           "name": "ORDER_STATUS_TRAITS",
           "declaration": "const ORDER_STATUS_TRAITS: Readonly<Record<OrderStatusType, OrderStatusTraits>>;",
-          "doc": "The table. `Record<OrderStatusType, …>`, so a new status is a compile error\nhere rather than a silent fall-through in a dozen sets.\n\n⚠️ **`complete`'s plan bucket is `reserved`** (decision 2): a complete order\nreopened by a raise books the raise as reserved work, and the order re-derives\n`active`. Its stored custody is kept, never re-projected."
-        },
-        {
-          "kind": "variable",
-          "name": "ORDER_USER_STATUSES",
-          "declaration": "const ORDER_USER_STATUSES: \"draft\" | \"quoted\" | \"committed\" | \"canceled\"[];",
-          "doc": "Statuses an operator may set directly via UpdateOrderInput.status.\n`active` and `complete` are computed by the booking workflow and are\nnever accepted from a manual write."
+          "doc": "The table. `Record<OrderStatusType, …>`, so a new status is a compile error\nhere rather than a silent fall-through in a dozen sets.\n\n⚠️ **`complete`'s plan bucket is `committed`** (decision 2): a complete order\nreopened by a raise books the raise as committed work, and the order re-derives\n`active`. Its stored custody is kept, never re-projected."
         },
         {
           "kind": "interface",
           "name": "Order",
           "declaration": "interface Order {\n  uid: string;\n  number: number;\n  status: OrderStatusType;\n  organization: DocumentOrganizationSnapshotType;\n  destinations: DocDestinationType[];\n  items: OrderDocItemType[];\n  tax_exempt?: boolean | null;\n  uid_store?: string | null;\n  totals: OrderDocTotalsType;\n  invoices: Array<typeLiteral>;\n  query_by_invoices: string[];\n  credit_notes: Array<typeLiteral>;\n  query_by_credit_notes: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  bookings_breakdown: BookingBreakdown;\n  crms_id: number | null;\n  crms_status?: string;\n  subject: string;\n  reference: string | null;\n  xero_id: string | null;\n  uid_thread: string;\n  version: number;\n  created_by?: ActorRefType | null;\n  updated_by?: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full order document schema (Firestore document shape).\nUsed for validation before writing to Firestore."
-        },
-        {
-          "kind": "typeAlias",
-          "name": "OrderComputedStatusType",
-          "declaration": "type OrderComputedStatusType = indexedAccess;",
-          "doc": ""
         },
         {
           "kind": "variable",
@@ -13082,18 +13040,12 @@
           "kind": "interface",
           "name": "OrderStatusTraits",
           "declaration": "interface OrderStatusTraits {\n  authored: boolean;\n  allocates: boolean;\n  frozen: boolean;\n  repriceable: boolean;\n  billable: boolean;\n  planBucket: \"quoted\" | \"committed\" | null;\n  asBookingStatus: BookingStatusType | null;\n  cardBearing: boolean;\n  booksNothing: boolean;\n}",
-          "doc": "Everything the system decides from an order's status, as ONE row per status\n(stock campaign P1). Every status subset below is DERIVED from this table;\nabout a dozen hand-written `[\"complete\", \"canceled\"]`-style lists across the\napi, the manager and scripts had drifted (a \"frozen\" order meant two\ndifferent sets in two audits; a card-bearing order meant two in two writers).\n\n- `authored` — an operator sets it ({@link ORDER_USER_STATUSES}); otherwise it\n  is read off the bookings ({@link ORDER_COMPUTED_STATUSES}).\n- `allocates` — bookings claim specific shelf units (the allocator runs).\n- `frozen` — the order is finished business: its stored days and taxes stand.\n- `repriceable` — a tax or rate change may reprice the order's lines.\n- `billable` — a Xero quote is live for it.\n- `planBucket` — where a booking's unstarted units sit; `null` books nothing.\n- `asBookingStatus` — the status a fresh booking takes; `null` writes none.\n- `cardBearing` — the order has live event cards.\n- `booksNothing` — the projection keeps no plan for it (custody stays)."
+          "doc": "Everything the system decides from an order's status, as ONE row per status\n(stock campaign P1). Every status subset below is DERIVED from this table;\nabout a dozen hand-written `[\"complete\", \"canceled\"]`-style lists across the\napi, the manager and scripts had drifted (a \"frozen\" order meant two\ndifferent sets in two audits; a card-bearing order meant two in two writers).\n\n- `authored` — an operator sets it (`INITIATOR_USER_STATUSES`); otherwise it\n  is read off the bookings (`INITIATOR_COMPUTED_STATUSES`).\n- `allocates` — bookings claim specific shelf units (the allocator runs).\n- `frozen` — the order is finished business: its stored days and taxes stand.\n- `repriceable` — a tax or rate change may reprice the order's lines.\n- `billable` — a Xero quote is live for it.\n- `planBucket` — where a booking's unstarted units sit; `null` books nothing.\n- `asBookingStatus` — the status a fresh booking takes; `null` writes none.\n- `cardBearing` — the order has live event cards.\n- `booksNothing` — the projection keeps no plan for it (custody stays)."
         },
         {
           "kind": "typeAlias",
           "name": "OrderStatusType",
           "declaration": "type OrderStatusType = indexedAccess;",
-          "doc": ""
-        },
-        {
-          "kind": "typeAlias",
-          "name": "OrderUserStatusType",
-          "declaration": "type OrderUserStatusType = indexedAccess;",
           "doc": ""
         },
         {
@@ -13136,7 +13088,7 @@
           "kind": "variable",
           "name": "REPRICEABLE_ORDER_STATUSES",
           "declaration": "const REPRICEABLE_ORDER_STATUSES: readonly OrderStatusType[];",
-          "doc": "A tax or rate change may reprice these (`repriceable`): `{draft, quoted, reserved}`."
+          "doc": "A tax or rate change may reprice these (`repriceable`): `{draft, quoted, committed}`."
         },
         {
           "kind": "variable",
@@ -13280,14 +13232,6 @@
         },
         {
           "kind": "function",
-          "name": "getOrderStatusTransitions",
-          "signature": "getOrderStatusTransitions(current: OrderStatusType): OrderUserStatusType[]",
-          "doc": "The statuses an operator can move to from the given current status — the\nuser-settable set minus the current status.\n\nFrom a computed status only ONE manual move exists: `active → canceled`\n(stock campaign decision 13, owner 2026-10-08). It is legal as a TRANSITION;\nwhether this particular order may take it is `cancelRefusal`'s question\n(`@cfs/core/utils/orders`), which refuses while any booking still holds\nunits that have to come back or be undone first. `complete` has none: a\ncomplete order reopens through an edit, never a status write.",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
           "name": "hasCollectionLine",
           "signature": "hasCollectionLine(items: ReadonlyArray<unknown>): boolean",
           "doc": "Whether ANY row of these items comes back on a collection leg — i.e. whether\nthe document needs a collection leg at all.\n\n🔴 **Document-wide, not per pair** (owner, 2026-09-28). A per-pair rule would\nbe a fourth definition of \"needs a collection\" beside the manager's\norder-wide `showCollectionFor`. Evaluated on EACH document's own items: a\nfulfillment keeps a `quantity_ordered: 0` rental while custody is out, and an\ninvoice keeps lines its order dropped, so the three documents can answer\ndifferently and each answer is right for its own document.",
@@ -13315,14 +13259,6 @@
           "name": "isLineItem",
           "signature": "isLineItem(item: OrderDocItemType): item is OrderDocLineItemType",
           "doc": "Type guard that narrows an order doc item to a line item (excludes\ndestination/group dividers). Sound: every non-divider `type` is now backed by\nexactly one shape, so the narrowing cannot hand a caller a `price` of the\nwrong kind.",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
-          "name": "isValidOrderStatusTransition",
-          "signature": "isValidOrderStatusTransition(prev: OrderStatusType, next: OrderStatusType, source: \"manual\" | \"propagation\"): boolean",
-          "doc": "Server-side gate for an order status write. `source: \"manual\"` rejects\nwrites that move into a computed status or out of a computed status into\nanything other than the same value (no-op). `source: \"propagation\"`\ntrusts the booking write path that sets `active` or `complete`.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -14305,7 +14241,7 @@
     },
     {
       "entrypoint": "@cfs/core/schemas/purchase",
-      "moduleDoc": "Purchase document schema — Firestore collection: `purchases`\n\nWhat CFS ORDERED from a supplier: one ITEM per thing ordered, each with the\nquantity and the amount agreed. It moves nothing. api-cloudrun#1210 split a\n`purchase` movement, which used to be the order, the delivery, the bill and\n(through Xero) the debt all at once, into four facts with four homes:\n\n| fact     | home                                                   | moves                         |\n|----------|--------------------------------------------------------|-------------------------------|\n| ordered  | this document                                          | nothing                       |\n| received | `purchase` movements naming it in `sources[]`          | `quantity_held`, basis, units |\n| billed   | `purchase-bills` / `purchase-credits` naming it        | the Xero document             |\n| paid     | `settlements` rows against a bill                      | the bill's `totals`           |\n\nThe owner's real sequence is order → bill → delivery (days or weeks later,\npossibly partial) → payment, and before this document nothing could hold\n\"billed, not received\" — movement #3882 recorded three radios that had not\narrived. Design: api-cloudrun#1210.\n\n## The shape is the out-of-service record's, on purpose\n\n`schemas/out-of-service.ts` is the package's parent-with-movements shape and this\ncopies every part of it:\n\n- **Its receipts name it in `sources[]`** and it finds them through\n  `query_by_sources`. There is no `Movement.purchase` field and no back-list\n  of movement ids here — the HISTORY of a purchase is the journal.\n- **Custody lives on the inbound bookings, not here** (one-document-model\n  C8): what a line has received and returned is DERIVED, per grain from its\n  inbound booking and per row from the movements naming it\n  (`custodyBySourceItem`, `@cfs/core/utils/bookings-inbound`). What a line\n  has BILLED is derived too: the billing fold over its bills and credits\n  (`purchaseBillingFold`, ruling 42). No co-written bucket is left.\n- **A line closed to 0 is removed**, as an order line is (ruling 47); there\n  is no line status.\n- **A derived status** in the record's vocabulary (`active | complete |\n  canceled`), custody-only (rulings 55, 56): read off the purchase's INBOUND\n  bookings by `derivePurchaseStatus` (`@cfs/core/utils/bookings-inbound`), and\n  written by the writer that finalizes them. It reads another collection, so\n  no document refine can check it, as none checks an order's.\n\n## Items take the invoice's shape (api-cloudrun#1407)\n\n`items[]` is discriminated on `type`, the house key for a stored line union\n(`OrderDocItem`, `InvoiceDocItem`), and the ARM is per item — there is no\ndocument-level `kind`, so one purchase may mix arms:\n\n| `type` (label) | what CFS gets | custody | supply | priced |\n|---|---|---|---|---|\n| `sale` (Buy) | ownership | receipts raise `quantity_held` and basis | `inbound` until received | flat |\n| `rental` (Subrent) | units for a hire window | `subrent_in` / `subrent_out`, never owned | `subrent` over `dates` | flat or time |\n| `service` (Charge) | a service with no custody — a carrier line on an owned device, freight, a fee | none | none | flat or time |\n| `replacement` | the supplier billing CFS for its unit lost in CFS's hands | none | none | flat or time |\n\nThe types are the receivable side's, labelled per side (`SIDE_CONTRACTS`,\n`schemas/side.ts`; stored as `buy` / `subrent` / `charge` until the\none-document-model Phase 1 migration). (`usage` and `direct` retired into\n`charge`, and the nested `SubrentBilling` union into the price rule below —\npurchases-as-documents Phase 2.)\n\nEach item carries its own **row identity** (`uid`, and `path` = `[uid]`\nuntil a divider type exists — the writer is its one author), so one product\nmay sit on two items: a buy plus a re-order, or two hire windows. Bills and\ncredits name an item by `path` (`path_source_item`), the way an invoice line\nnames its order line.\n\nEach item also carries its own **posting** — `ledger_account` and\n`uid_tracking_category` (`LedgerPostingCore`), stamped at write rather than\nworked out at push. The account is constrained per type by\n{@link payablePostingIssues}: a sale posts to an inventory asset account\n(`COA_ASSET_CODES`, or a temporary de minimis expense account), a rental to a\nDirect Costs account (`COA_COST_CODES`), a service or replacement to any\naccount. Both are `propagate: true`, so a bill item follows its purchase\nitem's posting until an operator changes it there.\n\n## Money — flat lines state a total, time lines carry rates\n\nEvery item snapshots the formula it is priced by\n(`price.price_formula = { uid, name, basis }`, see {@link PurchaseLinePrice}):\n\n- **flat** — `amount_cents` is what the whole item costs, NET of any supplier\n  discount, integer cents, and `price.rates` is empty. The k-th receipt or\n  bill against an item is priced by the one line-money function\n  (`lineUnitsCents`, `@cfs/core/utils/price-formulas`), which rounds the\n  CUMULATIVE value once, so the partials sum to `amount_cents` exactly with no\n  remainder rule. There is no\n  stored per-unit rate: measured on prod, most buys cost a total that does\n  not divide by their quantity, and no reader needs one (`perUnitCostAt4dp`\n  derives the display rate).\n- **time** — commits nothing on the purchase (`amount_cents` null, money\n  zero); each bill meters it from its\n  destination pair's charge windows as an order line is metered, and bills in\n  parts by COUNTS: never-billed units over their pair, owed time as an\n  extension section (`splitBillTime`, one-document-model 6e-0b2 F5).\n\nEither way the line's `price` carries the money `priceDocument` computes —\nsee {@link PurchaseLinePrice}.\n\nA per-line REFINE ({@link purchaseLineMoneyIssues}) rather than union arms,\nbecause `basis` cuts across all three types; arms would split each in two.\nOver-billing is never refused (D5) — the purchase↔bill diff flags it.\n\nThe purchase's `totals.total_cents` is the COMMITTED amount (owner,\n2026-10-30; the order's `totals` since D5): Σ of the lines' stored money. A\ntime line prices to 0; what was billed against it is its bills' totals.\n\nNo tax is CHARGED on a purchase (owner, 2026-10-05): stock bought for sale or\nrent is bought resale-exempt and the tax is collected from the end user. The\nline still carries a tax class and `taxes: []` — exemption, not absence (see\n{@link PurchaseLinePrice}).\n\nThe document stays one `z.strictObject` with a `superRefine` rather than a\nroot `discriminatedUnion`: no registered document schema has one, and the\ncolumn walker, `getInitialValues`, `getTestDoc` and the stored-defaults walk\nall assume a root object.",
+      "moduleDoc": "Purchase document schema — Firestore collection: `purchases`\n\nWhat CFS ORDERED from a supplier: one ITEM per thing ordered, each with the\nquantity and the amount agreed. It moves nothing. api-cloudrun#1210 split a\n`purchase` movement, which used to be the order, the delivery, the bill and\n(through Xero) the debt all at once, into four facts with four homes:\n\n| fact     | home                                                   | moves                         |\n|----------|--------------------------------------------------------|-------------------------------|\n| ordered  | this document                                          | nothing                       |\n| received | `purchase` movements naming it in `sources[]`          | `quantity_held`, basis, units |\n| billed   | `purchase-bills` / `purchase-credits` naming it        | the Xero document             |\n| paid     | `settlements` rows against a bill                      | the bill's `totals`           |\n\nThe owner's real sequence is order → bill → delivery (days or weeks later,\npossibly partial) → payment, and before this document nothing could hold\n\"billed, not received\" — movement #3882 recorded three radios that had not\narrived. Design: api-cloudrun#1210.\n\n## The shape is the out-of-service record's, on purpose\n\n`schemas/out-of-service.ts` is the package's parent-with-movements shape and this\ncopies every part of it:\n\n- **Its receipts name it in `sources[]`** and it finds them through\n  `query_by_sources`. There is no `Movement.purchase` field and no back-list\n  of movement ids here — the HISTORY of a purchase is the journal.\n- **Custody lives on the inbound bookings, not here** (one-document-model\n  C8): what a line has received and returned is DERIVED, per grain from its\n  inbound booking and per row from the movements naming it\n  (`custodyBySourceItem`, `@cfs/core/utils/bookings-inbound`). What a line\n  has BILLED is derived too: the billing fold over its bills and credits\n  (`purchaseBillingFold`, ruling 42). No co-written bucket is left.\n- **A line closed to 0 is removed**, as an order line is (ruling 47); there\n  is no line status.\n- **A derived status** in the record's vocabulary (`active | complete |\n  canceled`), custody-only (rulings 55, 56): read off the purchase's INBOUND\n  bookings by `deriveInitiatorStatus` (`@cfs/core/utils/custody-status`), and\n  written by the writer that finalizes them. It reads another collection, so\n  no document refine can check it, as none checks an order's.\n\n## Items take the invoice's shape (api-cloudrun#1407)\n\n`items[]` is discriminated on `type`, the house key for a stored line union\n(`OrderDocItem`, `InvoiceDocItem`), and the ARM is per item — there is no\ndocument-level `kind`, so one purchase may mix arms:\n\n| `type` (label) | what CFS gets | custody | supply | priced |\n|---|---|---|---|---|\n| `sale` (Buy) | ownership | receipts raise `quantity_held` and basis | `inbound` until received | flat |\n| `rental` (Subrent) | units for a hire window | `subrent_in` / `subrent_out`, never owned | `subrent` over `dates` | flat or time |\n| `service` (Charge) | a service with no custody — a carrier line on an owned device, freight, a fee | none | none | flat or time |\n| `replacement` | the supplier billing CFS for its unit lost in CFS's hands | none | none | flat or time |\n\nThe types are the receivable side's, labelled per side (`SIDE_CONTRACTS`,\n`schemas/side.ts`; stored as `buy` / `subrent` / `charge` until the\none-document-model Phase 1 migration). (`usage` and `direct` retired into\n`charge`, and the nested `SubrentBilling` union into the price rule below —\npurchases-as-documents Phase 2.)\n\nEach item carries its own **row identity** (`uid`, and `path` = `[uid]`\nuntil a divider type exists — the writer is its one author), so one product\nmay sit on two items: a buy plus a re-order, or two hire windows. Bills and\ncredits name an item by `path` (`path_source_item`), the way an invoice line\nnames its order line.\n\nEach item also carries its own **posting** — `ledger_account` and\n`uid_tracking_category` (`LedgerPostingCore`), stamped at write rather than\nworked out at push. The account is constrained per type by\n{@link payablePostingIssues}: a sale posts to an inventory asset account\n(`COA_ASSET_CODES`, or a temporary de minimis expense account), a rental to a\nDirect Costs account (`COA_COST_CODES`), a service or replacement to any\naccount. Both are `propagate: true`, so a bill item follows its purchase\nitem's posting until an operator changes it there.\n\n## Money — flat lines state a total, time lines carry rates\n\nEvery item snapshots the formula it is priced by\n(`price.price_formula = { uid, name, basis }`, see {@link PurchaseLinePrice}):\n\n- **flat** — `amount_cents` is what the whole item costs, NET of any supplier\n  discount, integer cents, and `price.rates` is empty. The k-th receipt or\n  bill against an item is priced by the one line-money function\n  (`lineUnitsCents`, `@cfs/core/utils/price-formulas`), which rounds the\n  CUMULATIVE value once, so the partials sum to `amount_cents` exactly with no\n  remainder rule. There is no\n  stored per-unit rate: measured on prod, most buys cost a total that does\n  not divide by their quantity, and no reader needs one (`perUnitCostAt4dp`\n  derives the display rate).\n- **time** — commits nothing on the purchase (`amount_cents` null, money\n  zero); each bill meters it from its\n  destination pair's charge windows as an order line is metered, and bills in\n  parts by COUNTS: never-billed units over their pair, owed time as an\n  extension section (`splitBillTime`, one-document-model 6e-0b2 F5).\n\nEither way the line's `price` carries the money `priceDocument` computes —\nsee {@link PurchaseLinePrice}.\n\nA per-line REFINE ({@link purchaseLineMoneyIssues}) rather than union arms,\nbecause `basis` cuts across all three types; arms would split each in two.\nOver-billing is never refused (D5) — the purchase↔bill diff flags it.\n\nThe purchase's `totals.total_cents` is the COMMITTED amount (owner,\n2026-10-30; the order's `totals` since D5): Σ of the lines' stored money. A\ntime line prices to 0; what was billed against it is its bills' totals.\n\nNo tax is CHARGED on a purchase (owner, 2026-10-05): stock bought for sale or\nrent is bought resale-exempt and the tax is collected from the end user. The\nline still carries a tax class and `taxes: []` — exemption, not absence (see\n{@link PurchaseLinePrice}).\n\nThe document stays one `z.strictObject` with a `superRefine` rather than a\nroot `discriminatedUnion`: no registered document schema has one, and the\ncolumn walker, `getInitialValues`, `getTestDoc` and the stored-defaults walk\nall assume a root object.",
       "symbols": [
         {
           "kind": "variable",
@@ -14328,7 +14264,7 @@
         {
           "kind": "interface",
           "name": "CreatePurchaseInputType",
-          "declaration": "interface CreatePurchaseInputType {\n  supplier: typeLiteral;\n  uid_store: string;\n  date: string;\n  subject?: string;\n  reference?: string | null;\n  items: PurchaseRowInputType[];\n  destinations: PurchaseDestinationInputType[];\n  uuid_session: string;\n}",
+          "declaration": "interface CreatePurchaseInputType {\n  supplier: typeLiteral;\n  status: InitiatorCreateStatus;\n  uid_store: string;\n  date: string;\n  subject?: string;\n  reference?: string | null;\n  items: PurchaseRowInputType[];\n  destinations: PurchaseDestinationInputType[];\n  uuid_session: string;\n}",
           "doc": "Input for creating a purchase.\n\n`supplier` is a uid only — the server resolves the name, as\n`CreateTransactionInput.supplier` does, so a snapshot never disagrees with\nits document. `uid_store` is stored as sent. Items of any arm may mix (D3).\n\n⚠️ **`store` → `uid_store` (C8) has no safe order between the API and the\nmanager**: a required key on a stripping input. It ships under the 7a\nwindow's manager freeze."
         },
         {
@@ -14364,14 +14300,8 @@
         {
           "kind": "variable",
           "name": "PURCHASE_STATUSES",
-          "declaration": "const PURCHASE_STATUSES: \"active\" | \"complete\" | \"canceled\"[];",
-          "doc": "Never client-set: `canceled` is an operator cancel, and `active` / `complete`\nare read off the inbound bookings by `derivePurchaseStatus`\n(`@cfs/core/utils/bookings-inbound`, rulings 55, 56, 61). The out-of-service\nvocabulary, for the reason `OOS_STATUSES` gives: orders, bookings and cards\nall say `active` for \"in progress\".\n\nPartial progress — some received, some billed — is read off the buckets, not\nencoded here. A status per stage (`partially_received`, `billed`, …) would be\na second rendering of numbers the item already carries."
-        },
-        {
-          "kind": "variable",
-          "name": "PURCHASE_STATUS_TRAITS",
-          "declaration": "const PURCHASE_STATUS_TRAITS: Readonly<Record<PurchaseStatusType, PurchaseStatusTraits>>;",
-          "doc": "The table. See {@link PurchaseStatusTraits}."
+          "declaration": "const PURCHASE_STATUSES: readonly [\"draft\", \"quoted\", \"committed\", \"active\", \"complete\", \"canceled\"];",
+          "doc": "A purchase's status: the initiator vocabulary, shared with the order since\nthe W2 cutover (ruling 228), labelled per side\n(`CUSTODY_LADDERS.inbound.initiator_statuses`, which also holds its traits).\n\n- `draft` — being written; books no supply.\n- `quoted` — an RFQ: its bookings sit in `quoted`, which supplies nothing.\n- `committed` — ordered from the supplier: the plan supplies.\n- `active` / `complete` — read off the inbound bookings by\n  `deriveInitiatorStatus` (`@cfs/core/utils/custody-status`).\n- `canceled` — an operator cancel, refused while custody is live.\n\nWhich an operator writes, which a create may carry and which moves are legal\nare `INITIATOR_USER_STATUSES`, `INITIATOR_CREATE_STATUSES` and\n`initiatorStatusTransitions` (`schemas/custody-ladders.ts`), one rule for both\nsides.\n\nPartial progress — some received, some billed — is read off the buckets, not\nencoded here. A status per stage (`partially_received`, `billed`, …) would be\na second rendering of numbers the item already carries."
         },
         {
           "kind": "typeAlias",
@@ -14656,12 +14586,6 @@
           "doc": "Zod schema for PurchaseStatusType."
         },
         {
-          "kind": "interface",
-          "name": "PurchaseStatusTraits",
-          "declaration": "interface PurchaseStatusTraits {\n  authored: boolean;\n  planBucket: \"committed\" | null;\n}",
-          "doc": "What a purchase status means for its inbound bookings — the twin of\n`ORDER_STATUS_TRAITS` (one-document-model 7a, C6), cut to the two traits the\ninbound ladder reads.\n\n- `authored` — an operator sets it; otherwise it is read off the bookings.\n- `planBucket` — where a booking's unstarted units sit; `null` books no plan\n  (custody stays, as on a canceled order).\n\n`Record<PurchaseStatusType, …>`, so a new status is a compile error here.\n⚠️ `complete`'s plan bucket is `ordered`, as a complete order's is `reserved`:\na raise on a complete purchase books as ordered work and reopens it."
-        },
-        {
           "kind": "typeAlias",
           "name": "PurchaseStatusType",
           "declaration": "type PurchaseStatusType = indexedAccess;",
@@ -14676,7 +14600,7 @@
         {
           "kind": "interface",
           "name": "UpdatePurchaseInputType",
-          "declaration": "interface UpdatePurchaseInputType {\n  date?: string;\n  subject?: string;\n  reference?: string | null;\n  items?: PurchaseRowInputType[];\n  destinations?: PurchaseDestinationInputType[];\n  version: number;\n}",
+          "declaration": "interface UpdatePurchaseInputType {\n  status?: PurchaseStatusType;\n  date?: string;\n  subject?: string;\n  reference?: string | null;\n  items?: PurchaseRowInputType[];\n  destinations?: PurchaseDestinationInputType[];\n  version: number;\n}",
           "doc": "Input for amending a purchase — a PATCH.\n\n`items`, when present, is the complete next array of dividers and lines, paired\nwith the stored rows by path (then uid and ancestry, `pairItemsAcrossRebuild`),\nnever by uid alone: a line's uid is its product's. A stored item absent from it is removed — refused once it has any\nreceipt, bill or return. A named item may not change `type`. On a buy the\nwriter refuses to cut `quantity` below what is received or billed, and to\nchange `amount_cents` once it has any receipt or bill: a price that moved\nafter goods or a bill exist is a short close plus a new item, because every\nreceipt already carries its share of the old price. Those are cross-document\nfacts the writer holds, so they are not refined here.\n\n⚠️ **A SUBRENT item's price is not frozen by a receipt**, because its receipts\ncarry no cost (`subrent_in` is cost-forbidden). So on a subrent the writer lets\n`amount_cents` and its pair's `dates.collection_end` move after receipt — a\npaid hire extension — with `quantity` still floored at what is received.\n\n`destinations`, when present, states the listed pairs. Absent keeps every\nstored pair as it is."
         },
         {
@@ -18783,14 +18707,6 @@
         },
         {
           "kind": "function",
-          "name": "deriveOrderStatus",
-          "signature": "deriveOrderStatus(stored: OrderStatusType, bookings: ReadonlyArray<Pick<Booking, \"type\" | \"breakdown\" | \"quantity_ordered\">>): OrderStatusType",
-          "doc": "An order's status as `authored ⊕ derived` (stock campaign decision 2): the\noperator's status where the operator owns it, otherwise the phase read off\nits bookings.\n\n| stored | status |\n|---|---|\n| `draft`, `quoted`, `canceled` | the stored status, always |\n| `committed`, `active`, `complete`, and no booking the order asks for | the stored status: there is no work to read a phase off |\n| `committed`, `active`, `complete` | `complete` when every booking is closed (`isBookingClosed`, a kept one included), else `active` when any custody is past the prep shelf, else `committed` |\n\nSo a complete order REOPENS when an edit raises a line (the raise lands\n`committed` and the order reads `active`), and re-completes when the raise is\nlowered; a `committed` order whose units went out reads `active` whichever\nwriter moved them (census 6 found 11 stuck `committed` in prod). It absorbs\nthe api's `bookingsCompleteOrder`: a canceled order whose kept bookings close\nstays canceled, and kept bookings alone never complete an order — yet an OPEN\nkept booking still holds one open.\n\n⚠️ **The \"no booking the order asks for\" row is load-bearing.** An order of\nonly service lines books nothing; without the row every such complete order\nwould read `committed` on its next save.",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
           "name": "emptyBookingsBreakdown",
           "signature": "emptyBookingsBreakdown(): FullBookingBreakdown",
           "doc": "The empty breakdown shape — every key at zero.\n\nUse as the seed for new orders and as the target shape for fresh bookings.\n```ts\nconst order = { ...orderInput, bookings_breakdown: emptyBookingsBreakdown() };\n```",
@@ -18963,15 +18879,7 @@
           "kind": "function",
           "name": "calculateInboundBreakdown",
           "signature": "calculateInboundBreakdown(status: PurchaseStatusType, _type: InboundBookingTypeType, quantity: number, existing?: BookingBreakdown): BookingBreakdown",
-          "doc": "Project an inbound booking's breakdown for a PURCHASE status, line type and\nquantity — the twin of `calculateBookingBreakdown`, over\n{@link PURCHASE_STATUS_TRAITS} as that one reads `ORDER_STATUS_TRAITS`.\n\nONE rule: carry every history key as it stands and put the rest of the\nquantity in the status's plan bucket.\n\n| purchase status | breakdown |\n|---|---|\n| `active` / `complete` | `ordered` = quantity − carried, floored at 0 |\n| `canceled` | custody kept, no plan (the outbound `keepCustodyOnly` arm) |\n\nThere is no `draft` (ruling 56: a purchase being written exists only in the\nclient). A `complete` purchase raised past what came books the raise as\n`ordered`, and the purchase re-derives `active` ({@link derivePurchaseStatus}).\n\nThe open bucket is floored at zero, so the result sums to `max(quantity,\ncarried)`: an over-receipt keeps its units, and `quantity` (the PHYSICAL\nnumber) follows the breakdown rather than the paperwork.",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
-          "name": "derivePurchaseStatus",
-          "signature": "derivePurchaseStatus(stored: PurchaseStatusType, bookings: ReadonlyArray<Pick<InboundBooking, \"type\" | \"breakdown\">>): PurchaseStatusType",
-          "doc": "A purchase's status, custody-only (rulings 55, 56, 61): the operator's\n`canceled` stands; otherwise `complete` when every inbound booking is closed,\nelse `active`. Billing holds nothing open: an unbilled line surfaces through\nthe remaining-to-bill engine and the diff (ruling 42), not here.\n\n| stored | status |\n|---|---|\n| `canceled` | `canceled`, always (an operator cancel, refused while custody is live: {@link inboundCancelRefusal}) |\n| `active` / `complete` | `complete` when every inbound booking is closed, else `active` |\n\n⚠️ **A purchase that books nothing is `complete` (ruling 61)** — a PO of only\nCharge lines, or one whose every line was closed to 0. That is the one\ndeliberate divergence from `deriveOrderStatus`, which keeps the STORED status\nwhen the order books nothing: an order's `complete` can be operator-reached,\na purchase's cannot, so there is no stored value worth keeping.\n\nIts guard that \"kept bookings alone never complete the parent\" collapses here\nby the same ruling: a KEPT inbound booking (`quantity_ordered: 0`, its line\nclosed with units in hand) holds the purchase open exactly while it is open,\nand once closed, a purchase of only kept bookings books nothing.\n\nThe status reads ANOTHER collection, so the writer that finalizes the\npurchase's bookings writes it, as `finalizeOrderBookings` writes an order's.",
+          "doc": "Project an inbound booking's breakdown for a PURCHASE status, line type and\nquantity — the twin of `calculateBookingBreakdown`, over the inbound\ninitiator traits (`CUSTODY_LADDERS.inbound.initiator_statuses`) as that one\nreads `ORDER_STATUS_TRAITS`.\n\nONE rule: carry every history key as it stands and put the rest of the\nquantity in the status's plan bucket.\n\n| purchase status | breakdown |\n|---|---|\n| `quoted` | `quoted` = quantity − carried, floored at 0 (an RFQ supplies nothing) |\n| `committed` / `active` / `complete` | `committed` = quantity − carried, floored at 0 |\n| `draft` / `canceled` | custody kept, no plan (the outbound `keepCustodyOnly` arm) |\n\nA `complete` purchase raised past what came books the raise as `committed`,\nand the purchase re-derives (`deriveInitiatorStatus`).\n\nThe open bucket is floored at zero, so the result sums to `max(quantity,\ncarried)`: an over-receipt keeps its units, and `quantity` (the PHYSICAL\nnumber) follows the breakdown rather than the paperwork.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -19833,19 +19741,19 @@
     },
     {
       "entrypoint": "@cfs/core/utils/custody-status",
-      "moduleDoc": "**One status derivation for both ladders and both sides** (custody\nunification rulings 223 and 228, billing ruling 270; W1 step C6,\n`api-cloudrun/.claude/plans/custody-unification.md`).\n\n- {@link deriveLadderStatus} — a booking's status on either ladder, read off\n  its stages: `quoted`, `committed`, `part_staged`, `staged`, `active`,\n  `complete`.\n- {@link deriveInitiatorStatus} — an order's or a purchase's status, read off\n  its bookings where the stored status does not stand: `draft`, `quoted`,\n  `committed`, `active`, `complete`, `canceled`. It is billing ruling 270's\n  pure post-sync step.\n- {@link purchaseLineCoversAt} — `purchaseLineCovers` read off the initiator\n  traits instead of a `canceled` literal (ruling 292).\n\nEvery answer comes from `CUSTODY_LADDERS` (`schemas/custody-ladders.ts`):\nclosure and history from its stage predicates, which statuses stand from\neach status's `plan_stage`, and the two places the sides read a booking set\ndifferently from its {@link INITIATOR_DERIVATION} cells. Nothing here\ncompares a side or a ladder.\n\n⚠️ **Built, not switched.** The stored statuses, the booking breakdown keys\nand every caller stay on `deriveCustodyStatus`, `deriveInboundBookingStatus`,\n`deriveOrderStatus`, `derivePurchaseStatus` and `purchaseLineCovers` until\nthe W2 cutover, which rewrites the vocabulary. `tests/custody-status.test.ts`\npins these equal to them through a literal new→old status map on every\nreachable cell. The map runs new→old because the new vocabulary is FINER on\nthree cells: an inbound booking gains `staged` and `part_staged` (today both\nread `active`), and a purchase gains `committed` (today `active`).",
+      "moduleDoc": "**One status derivation for both ladders and both sides** (custody\nunification rulings 223 and 228, billing ruling 270).\n\n- {@link deriveLadderStatus} — a booking's status on either ladder, read off\n  its stages: `quoted`, `committed`, `part_staged`, `staged`, `active`,\n  `complete`.\n- {@link deriveInitiatorStatus} — an order's or a purchase's status, read off\n  its bookings where the stored status does not stand: `draft`, `quoted`,\n  `committed`, `active`, `complete`, `canceled`. It is billing ruling 270's\n  pure post-sync step.\n- {@link purchaseLineCoversAt} — whether a purchase line counts for coverage,\n  read off the initiator traits (ruling 292).\n\nEvery answer comes from `CUSTODY_LADDERS` (`schemas/custody-ladders.ts`):\nclosure and history from its stage predicates, which statuses stand from\neach status's `plan_stage`, and the empty and kept-only booking sets from its\n{@link INITIATOR_DERIVATION} cells. Nothing here compares a side or a ladder.\n\nA booking is read as stored: since the W2 cutover its `breakdown` keys ARE\nthe stages. The per-document derivations this replaced (`deriveCustodyStatus`,\n`deriveInboundBookingStatus`, `deriveOrderStatus`, `derivePurchaseStatus`,\n`purchaseLineCovers`) are deleted; `tests/custody-status.test.ts` pins these\nby hand-written literal tables, never against another function.",
       "symbols": [
         {
           "kind": "interface",
           "name": "InitiatorBooking",
-          "declaration": "interface InitiatorBooking {\n  kept: boolean;\n}",
-          "doc": "A booking as {@link deriveInitiatorStatus} reads it: plus whether it is KEPT."
+          "declaration": "interface InitiatorBooking {\n  readonly quantity_ordered?: number;\n}",
+          "doc": "A booking as {@link deriveInitiatorStatus} reads it: plus what its initiator asks for."
         },
         {
           "kind": "interface",
           "name": "LadderBooking",
-          "declaration": "interface LadderBooking {\n  type: LadderLineType<L>;\n  stages: StageCounts;\n}",
-          "doc": "A booking as the status derivations read it: its line type and its units per stage."
+          "declaration": "interface LadderBooking {\n  readonly type: LadderLineType<L>;\n  readonly breakdown: StageCounts;\n}",
+          "doc": "A booking as the status derivations read it: its line type and its units per stage, as stored."
         },
         {
           "kind": "typeAlias",
@@ -19857,7 +19765,7 @@
           "kind": "function",
           "name": "deriveInitiatorStatus",
           "signature": "deriveInitiatorStatus(ladder: L, stored: InitiatorStatus, bookings: ReadonlyArray<InitiatorBooking<L>>): InitiatorStatus",
-          "doc": "**An initiator's status, read off its bookings** (ruling 228, billing ruling\n270), on the side that books on `ladder`.\n\n| stored, bookings | status |\n|---|---|\n| a status that stands ({@link initiatorStatusStands}) | the stored status |\n| no booking | per `INITIATOR_DERIVATION.books_nothing` |\n| only kept bookings | per `INITIATOR_DERIVATION.kept_alone` |\n| every booking closed | `complete` |\n| any unit past staging | `active` |\n| otherwise | `committed` |\n\nSo a complete initiator REOPENS when an edit raises a line, and an active one\nwhose units were all undone reads `committed`. The two cells differ by side\ntoday and are declared gaps that the W2 cutover removes.",
+          "doc": "**An initiator's status, read off its bookings** (ruling 228, billing ruling\n270), on the side that books on `ladder`.\n\n| stored, bookings | status |\n|---|---|\n| a status that stands ({@link initiatorStatusStands}) | the stored status |\n| no booking | per `INITIATOR_DERIVATION.books_nothing` |\n| only kept bookings | per `INITIATOR_DERIVATION.kept_alone` |\n| every booking closed | `complete` |\n| any unit past staging | `active` |\n| otherwise | `committed` |\n\nSo a complete initiator REOPENS when an edit raises a line, and an active one\nwhose units were all undone reads `committed`. Both sides read the two\ntable cells the same (ruling 228): an initiator that books nothing is\n`complete`, and one of only kept bookings keeps its stored status.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -19889,7 +19797,7 @@
           "kind": "function",
           "name": "purchaseLineCoversAt",
           "signature": "purchaseLineCoversAt(status: InitiatorStatus, item: Pick<PurchaseItem, \"type\">): boolean",
-          "doc": "**Does this purchase line COUNT for coverage** at purchase status `status`?\n`purchaseLineCovers` read off the initiator traits (ruling 292): a line\ncounts while its purchase creates supply, so a draft, a quoted (RFQ) or a\ncanceled purchase neither commits cost nor bills. A Buy line (`sale`) never\ncounts, as today.\n\nBuilt beside `purchaseLineCovers` (`utils/purchase-documents.ts`), which\ntakes today's stored status; callers switch at the W2 cutover, when\npurchases gain `draft` and `quoted`.",
+          "doc": "**Does this purchase line COUNT for coverage** at purchase status `status`?\nRead off the initiator traits (ruling 292): a line counts while its\npurchase creates supply, so a draft, a quoted (RFQ) or a canceled purchase\nneither commits cost nor bills. A Buy line (`sale`) never counts.\n\nPurchases gained `draft` and `quoted` at the W2 cutover; before it this\nread a `canceled` literal (`purchaseLineCovers`, deleted).",
           "paramTags": [],
           "returnsTag": null
         }
@@ -27471,14 +27379,6 @@
         },
         {
           "kind": "function",
-          "name": "purchaseLineCovers",
-          "signature": "purchaseLineCovers(purchase: Pick<Purchase, \"status\">, item: Pick<PurchaseItem, \"type\">): boolean",
-          "doc": "Does this purchase line COUNT for coverage — a subrent, charge or replacement\nline whose purchase was not canceled? A line closed to nothing is removed\n(ruling 47), so every line still present covered what it covered.",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
           "name": "purchaseLineKey",
           "signature": "purchaseLineKey(uidPurchase: string, path: readonly string[]): string",
           "doc": "A purchase line's join key — `uid_purchase/...path` — the twin of `purchaseLineKeyOf`.",
@@ -27681,14 +27581,6 @@
             }
           ],
           "returnsTag": "The costed product's uid, or `null` when no line sits above the row"
-        },
-        {
-          "kind": "function",
-          "name": "derivePurchaseStatus",
-          "signature": "derivePurchaseStatus(stored: PurchaseStatusType, bookings: ReadonlyArray<Pick<InboundBooking, \"type\" | \"breakdown\">>): PurchaseStatusType",
-          "doc": "A purchase's status, custody-only (rulings 55, 56, 61): the operator's\n`canceled` stands; otherwise `complete` when every inbound booking is closed,\nelse `active`. Billing holds nothing open: an unbilled line surfaces through\nthe remaining-to-bill engine and the diff (ruling 42), not here.\n\n| stored | status |\n|---|---|\n| `canceled` | `canceled`, always (an operator cancel, refused while custody is live: {@link inboundCancelRefusal}) |\n| `active` / `complete` | `complete` when every inbound booking is closed, else `active` |\n\n⚠️ **A purchase that books nothing is `complete` (ruling 61)** — a PO of only\nCharge lines, or one whose every line was closed to 0. That is the one\ndeliberate divergence from `deriveOrderStatus`, which keeps the STORED status\nwhen the order books nothing: an order's `complete` can be operator-reached,\na purchase's cannot, so there is no stored value worth keeping.\n\nIts guard that \"kept bookings alone never complete the parent\" collapses here\nby the same ruling: a KEPT inbound booking (`quantity_ordered: 0`, its line\nclosed with units in hand) holds the purchase open exactly while it is open,\nand once closed, a purchase of only kept bookings books nothing.\n\nThe status reads ANOTHER collection, so the writer that finalizes the\npurchase's bookings writes it, as `finalizeOrderBookings` writes an order's.",
-          "paramTags": [],
-          "returnsTag": null
         },
         {
           "kind": "function",

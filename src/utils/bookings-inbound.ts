@@ -35,7 +35,6 @@ import {
   type BookingBreakdown,
   type CustodyStage,
   type Movement,
-  PURCHASE_STATUS_TRAITS,
   stageCloses,
   stageLive,
   type PurchaseStatusType,
@@ -170,20 +169,21 @@ function carriedCustody(prev: BookingBreakdown): BookingBreakdown {
 
 /**
  * Project an inbound booking's breakdown for a PURCHASE status, line type and
- * quantity — the twin of `calculateBookingBreakdown`, over
- * {@link PURCHASE_STATUS_TRAITS} as that one reads `ORDER_STATUS_TRAITS`.
+ * quantity — the twin of `calculateBookingBreakdown`, over the inbound
+ * initiator traits (`CUSTODY_LADDERS.inbound.initiator_statuses`) as that one
+ * reads `ORDER_STATUS_TRAITS`.
  *
  * ONE rule: carry every history key as it stands and put the rest of the
  * quantity in the status's plan bucket.
  *
  * | purchase status | breakdown |
  * |---|---|
- * | `active` / `complete` | `ordered` = quantity − carried, floored at 0 |
- * | `canceled` | custody kept, no plan (the outbound `keepCustodyOnly` arm) |
+ * | `quoted` | `quoted` = quantity − carried, floored at 0 (an RFQ supplies nothing) |
+ * | `committed` / `active` / `complete` | `committed` = quantity − carried, floored at 0 |
+ * | `draft` / `canceled` | custody kept, no plan (the outbound `keepCustodyOnly` arm) |
  *
- * There is no `draft` (ruling 56: a purchase being written exists only in the
- * client). A `complete` purchase raised past what came books the raise as
- * `ordered`, and the purchase re-derives `active` ({@link derivePurchaseStatus}).
+ * A `complete` purchase raised past what came books the raise as `committed`,
+ * and the purchase re-derives (`deriveInitiatorStatus`).
  *
  * The open bucket is floored at zero, so the result sums to `max(quantity,
  * carried)`: an over-receipt keeps its units, and `quantity` (the PHYSICAL
@@ -196,7 +196,7 @@ export function calculateInboundBreakdown(
   existing?: BookingBreakdown,
 ): BookingBreakdown {
   const carried = carriedCustody(existing ?? emptyBookingBreakdown());
-  const plan = PURCHASE_STATUS_TRAITS[status].planBucket;
+  const plan = CUSTODY_LADDERS.inbound.initiator_statuses[status].plan_stage;
   if (plan === null) return carried;
   return { ...carried, [plan]: Math.max(0, quantity - sumInboundBreakdown(carried)) };
 }
@@ -223,39 +223,6 @@ export function isInboundBookingClosed(b: Pick<InboundBooking, "type" | "breakdo
  */
 export function inboundLiveCustody(b: Pick<InboundBooking, "type" | "breakdown">): number {
   return sumKeys(b.breakdown, CUSTODY_STAGES.filter((k) => stageLive("inbound", b.type, k)));
-}
-
-/**
- * A purchase's status, custody-only (rulings 55, 56, 61): the operator's
- * `canceled` stands; otherwise `complete` when every inbound booking is closed,
- * else `active`. Billing holds nothing open: an unbilled line surfaces through
- * the remaining-to-bill engine and the diff (ruling 42), not here.
- *
- * | stored | status |
- * |---|---|
- * | `canceled` | `canceled`, always (an operator cancel, refused while custody is live: {@link inboundCancelRefusal}) |
- * | `active` / `complete` | `complete` when every inbound booking is closed, else `active` |
- *
- * ⚠️ **A purchase that books nothing is `complete` (ruling 61)** — a PO of only
- * Charge lines, or one whose every line was closed to 0. That is the one
- * deliberate divergence from `deriveOrderStatus`, which keeps the STORED status
- * when the order books nothing: an order's `complete` can be operator-reached,
- * a purchase's cannot, so there is no stored value worth keeping.
- *
- * Its guard that "kept bookings alone never complete the parent" collapses here
- * by the same ruling: a KEPT inbound booking (`quantity_ordered: 0`, its line
- * closed with units in hand) holds the purchase open exactly while it is open,
- * and once closed, a purchase of only kept bookings books nothing.
- *
- * The status reads ANOTHER collection, so the writer that finalizes the
- * purchase's bookings writes it, as `finalizeOrderBookings` writes an order's.
- */
-export function derivePurchaseStatus(
-  stored: PurchaseStatusType,
-  bookings: ReadonlyArray<Pick<InboundBooking, "type" | "breakdown">>,
-): PurchaseStatusType {
-  if (PURCHASE_STATUS_TRAITS[stored].authored) return stored;
-  return bookings.every(isInboundBookingClosed) ? "complete" : "active";
 }
 
 /** One inbound booking that blocks a purchase cancel, and what it still holds. */
@@ -417,7 +384,7 @@ export function applyInboundCustodyActions(
   }
   return {
     breakdown,
-    status: deriveLadderStatus("inbound", { type: booking.type, stages: breakdown }),
+    status: deriveLadderStatus("inbound", { type: booking.type, breakdown }),
     transitions,
     units,
   };

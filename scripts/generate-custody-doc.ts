@@ -32,6 +32,7 @@ import {
   MOVEMENT_KINDS,
   MOVEMENT_TWINS,
   type SidedCell,
+  sidedValue,
   type TransitionNotApplicable,
   stageCloses,
   stageIsHistory,
@@ -156,9 +157,15 @@ function movementKindsSection(): string {
   ].join("\n");
 }
 
-function sidedRow(id: string, c: SidedCell<unknown>): string[] {
-  if ("same" in c) return [`\`${id}\``, "same", "", ""];
-  return [`\`${id}\``, c.kind, c.reason, "removed_by" in c && c.removed_by ? c.removed_by : ""];
+/** One `Sided` cell as a row: what each side reads, and why they differ when they do. */
+function sidedRow(id: string, c: SidedCell<string>): string[] {
+  const value = (side: "receivable" | "payable") => {
+    const v = sidedValue(c, side);
+    return v === undefined ? "—" : `\`${v}\``;
+  };
+  if ("same" in c) return [`\`${id}\``, value("receivable"), value("payable"), "same", ""];
+  const why = "removed_by" in c && c.removed_by ? `${c.reason} Removed by: ${c.removed_by}` : c.reason;
+  return [`\`${id}\``, value("receivable"), value("payable"), c.kind, why];
 }
 
 function decisionsSection(): string {
@@ -176,7 +183,9 @@ function decisionsSection(): string {
     "",
     "### Reading an initiator's bookings",
     "",
-    table(["case", "kind", "reason", "removed by"], initiator),
+    "What a derived initiator status reads on an empty or kept-only booking set, per side (`INITIATOR_DERIVATION`).",
+    "",
+    table(["case", "receivable", "payable", "kind", "reason"], initiator),
   ].join("\n");
 }
 

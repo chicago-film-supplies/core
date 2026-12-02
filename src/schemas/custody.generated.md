@@ -185,7 +185,9 @@ Every difference between the ladders that stays, with its reason (P1). A `gap` n
 
 ### Reading an initiator's bookings
 
-| case | kind | reason | removed by |
-|---|---|---|---|
-| `books_nothing` | gap | An order that books nothing keeps its stored status (its `complete` can be operator-reached); a purchase that books nothing is complete (ruling 61). | the W2 cutover (ruling 228: ruling 61's auto-complete becomes the shared rule) |
-| `kept_alone` | gap | Kept bookings alone never move an order's status (api-cloudrun#1147); a purchase reads its kept inbound bookings like any other. | the W2 cutover (ruling 228: kept bookings never complete an initiator, on both sides) |
+What a derived initiator status reads on an empty or kept-only booking set, per side (`INITIATOR_DERIVATION`).
+
+| case | receivable | payable | kind | reason |
+|---|---|---|---|---|
+| `books_nothing` | `complete` | `complete` | same |  |
+| `kept_alone` | `stands` | `stands` | same |  |

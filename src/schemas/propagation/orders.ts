@@ -1008,11 +1008,11 @@ const custodyTransferRules: CollectionRule[] = [
     target: "orders",
     mode: "co-write",
     invariant:
-      "An order's status is `authored ⊕ derived` (`deriveOrderStatus`): draft, quoted and canceled are the operator's; otherwise it is the phase its bookings read after the write — complete when every booking it asks for is closed, active when custody is past the prep shelf, else reserved. So an edit that raises a line on a complete order REOPENS it, and lowering the raise re-completes it.",
+      "An order's status is `authored ⊕ derived` (`deriveInitiatorStatus` on the outbound ladder): draft, quoted and canceled are the operator's; otherwise it is the phase its bookings read after the write — complete when every booking is closed or the order books nothing, active when custody is past the prep shelf, else committed; kept bookings alone never move it (ruling 228). So an edit that raises a line on a complete order REOPENS it, and lowering the raise re-completes it.",
     enforced_by: [REOPEN_DERIVED],
     transaction: "update-order",
     fields: [
-      { source: ["breakdown"], target: ["status"], transform: "deriveOrderStatus(stored status, the bookings as written)" },
+      { source: ["breakdown"], target: ["status"], transform: "deriveInitiatorStatus(\"outbound\", stored status, the bookings as written)" },
     ],
   },
 ];

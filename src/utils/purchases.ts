@@ -32,14 +32,12 @@ import { lineMoneyAtCents, statedLine } from "../schemas/_line-money.ts";
 import { billingRowPart } from "./price-document.ts";
 import { componentQuantities, type ComponentRowForWalk } from "./order-lines.ts";
 import { productCountsStock } from "./products.ts";
-import { derivePurchaseStatus } from "./bookings-inbound.ts";
 import type { InitiatorLineCustody } from "./journal.ts";
 
-// The custody-only status lives beside its order twin in
-// `utils/bookings-inbound.ts`; re-exported here so a purchase writer finds it in
-// its own namespace. The settlement fold is one function for both sides,
+// A purchase's status is `deriveInitiatorStatus("inbound", …)`
+// (`utils/custody-status.ts`), one derivation for both sides (ruling 228). The
+// settlement fold is one function for both sides,
 // `recomputeSettlementTotals("payable", …)` in `utils/invoices.ts` (ruling 44).
-export { derivePurchaseStatus };
 // The mirror authors and the per-arm rules live beside the refine that checks them.
 export {
   deriveQueryByItemTypes,

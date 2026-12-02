@@ -12,8 +12,6 @@ import {
   INBOUND_BOOKING_TYPES,
   CUSTODY_STAGES,
   type InboundBookingTypeType,
-  PURCHASE_STATUSES,
-  PURCHASE_STATUS_TRAITS,
 } from "../src/schemas/mod.ts";
 import {
   applyInboundCustodyActions,
@@ -21,7 +19,6 @@ import {
   inboundBookingIdFor,
   isReceiveDamagedMark,
   receiveDamagedReasonRefusal,
-  derivePurchaseStatus,
   inboundCancelRefusal,
   inboundCustodyCounts,
   inboundLiveCustody,
@@ -30,9 +27,8 @@ import {
   isInboundBookingClosed,
   sumInboundBreakdown,
 } from "../src/utils/bookings-inbound.ts";
-import { derivePurchaseStatus as viaPurchases } from "../src/utils/purchases.ts";
 import { CustodyRefusal } from "../src/utils/custody.ts";
-import { deriveLadderStatus } from "../src/utils/custody-status.ts";
+import { deriveInitiatorStatus, deriveLadderStatus } from "../src/utils/custody-status.ts";
 import {
   apportionToRows,
   custodyBySourceItem,
@@ -56,13 +52,16 @@ const bk = (type: InboundBookingTypeType, over: Partial<BookingBreakdown>, uid =
   breakdown: bd(over),
 });
 /** The one status function, on the inbound ladder (ruling 223). */
-const inboundStatus = (b: ReturnType<typeof bk>) => deriveLadderStatus("inbound", { type: b.type, stages: b.breakdown });
+const inboundStatus = (b: ReturnType<typeof bk>) => deriveLadderStatus("inbound", { type: b.type, breakdown: b.breakdown });
 
-Deno.test("PURCHASE_STATUS_TRAITS: total, only canceled authored, and canceled books no plan", () => {
-  assertEquals(Object.keys(PURCHASE_STATUS_TRAITS).sort(), [...PURCHASE_STATUSES].sort());
-  assertEquals(PURCHASE_STATUSES.filter((s) => PURCHASE_STATUS_TRAITS[s].authored), ["canceled"]);
-  assertEquals(PURCHASE_STATUS_TRAITS.canceled.planBucket, null);
-  assertEquals(PURCHASE_STATUS_TRAITS.complete.planBucket, "committed", "a raise on a complete purchase is ordered work");
+Deno.test("calculateInboundBreakdown: a draft books no plan, an RFQ books quoted, a committed purchase books committed (ruling 228)", () => {
+  assertEquals(calculateInboundBreakdown("draft", "sale", 5), bd({}));
+  assertEquals(calculateInboundBreakdown("quoted", "rental", 5), bd({ quoted: 5 }));
+  assertEquals(calculateInboundBreakdown("committed", "rental", 5), bd({ committed: 5 }));
+  // Confirming an RFQ moves the plan, never adds to it.
+  assertEquals(calculateInboundBreakdown("committed", "rental", 5, bd({ quoted: 5 })), bd({ committed: 5 }));
+  // A draft keeps custody that already moved, as canceled does.
+  assertEquals(calculateInboundBreakdown("draft", "sale", 5, bd({ committed: 3, staged: 2 })), bd({ staged: 2 }));
 });
 
 Deno.test("calculateInboundBreakdown: the plan is quantity − carried, floored; custody is carried as it stands", () => {
@@ -103,19 +102,24 @@ Deno.test("deriveLadderStatus (inbound): committed → active → complete, read
   assertEquals(inboundStatus(bk("rental", { ended: 3 })), "complete");
 });
 
-Deno.test("derivePurchaseStatus: custody-only, canceled authored, and a purchase booking nothing is complete (rulings 55, 56, 61)", () => {
-  const open = bk("sale", { committed: 1, held: 1 });
-  const done = bk("sale", { held: 2 });
-  for (const stored of ["active", "complete"] as const) {
-    assertEquals(derivePurchaseStatus(stored, [done, open]), "active", `${stored}: one open booking holds it open`);
-    assertEquals(derivePurchaseStatus(stored, [done]), "complete", `${stored}: every booking closed`);
-    assertEquals(derivePurchaseStatus(stored, []), "complete", `${stored}: books nothing (ruling 61)`);
+Deno.test("a purchase's status (deriveInitiatorStatus, inbound): custody-only, authored statuses stand, booking nothing is complete (rulings 55, 61, 228)", () => {
+  const status = deriveInitiatorStatus;
+  const asked = (b: ReturnType<typeof bk>, quantity_ordered = 1) => ({ ...b, quantity_ordered });
+  const open = asked(bk("sale", { committed: 1, held: 1 }));
+  const done = asked(bk("sale", { held: 2 }));
+  for (const stored of ["committed", "active", "complete"] as const) {
+    assertEquals(status("inbound", stored, [done, open]), "active", `${stored}: one open booking holds it open`);
+    assertEquals(status("inbound", stored, [done]), "complete", `${stored}: every booking closed`);
+    assertEquals(status("inbound", stored, []), "complete", `${stored}: books nothing (ruling 61)`);
   }
-  assertEquals(derivePurchaseStatus("canceled", [open]), "canceled");
-  assertEquals(derivePurchaseStatus("canceled", []), "canceled");
+  for (const stored of ["draft", "quoted", "canceled"] as const) {
+    assertEquals(status("inbound", stored, [open]), stored, `${stored} is the operator's`);
+    assertEquals(status("inbound", stored, []), stored, `${stored} stands on an empty set too`);
+  }
   // PO-92 / PO-93's shape: received in full, never billed. Billing holds nothing open (ruling 55).
-  assertEquals(derivePurchaseStatus("active", [bk("sale", { held: 4 })]), "complete");
-  assertEquals(viaPurchases, derivePurchaseStatus, "@cfs/core/utils/purchases re-exports the one function");
+  assertEquals(status("inbound", "active", [asked(bk("sale", { held: 4 }))]), "complete");
+  // Ruling 228: kept bookings alone never complete a purchase (they counted before W2).
+  assertEquals(status("inbound", "active", [asked(bk("sale", { held: 2 }), 0)]), "active");
 });
 
 Deno.test("inboundLiveCustody and the cancel refusal read the isInboundLive keys per type", () => {

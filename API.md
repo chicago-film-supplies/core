@@ -634,7 +634,7 @@ const BASIS_SOURCES: readonly ["weighted_average", "stated", "line_partition", "
 
 ### `BILLABLE_ORDER_STATUSES`
 
-A Xero quote is live for these (`billable`): `{quoted, reserved, active, complete}`.
+A Xero quote is live for these (`billable`): `{quoted, committed, active, complete}`.
 
 ```ts
 const BILLABLE_ORDER_STATUSES: readonly OrderStatusType[];
@@ -1250,7 +1250,7 @@ interface BulkInboundBookingUpdateInputType {
 
 ### `CARD_BEARING_ORDER_STATUSES`
 
-These carry live event cards (`cardBearing`): `{quoted, reserved, active, complete}`.
+These carry live event cards (`cardBearing`): `{quoted, committed, active, complete}`.
 
 ```ts
 const CARD_BEARING_ORDER_STATUSES: readonly OrderStatusType[];
@@ -1523,14 +1523,6 @@ Decimal places a catalog component `quantity` (a per-parent ratio) may carry.
 
 ```ts
 const COMPONENT_QUANTITY_DECIMALS: 4;
-```
-
-### `CREATE_ORDER_STATUSES`
-
-The statuses an order may be CREATED in: the plan statuses (stock campaign gap G5).
-
-```ts
-const CREATE_ORDER_STATUSES: "draft" | "quoted" | "committed"[];
 ```
 
 ### `CREDIT_NOTE_REASONS`
@@ -3278,7 +3270,7 @@ Input schema for POST /orders — what the endpoint accepts.
 interface CreateOrderInputType {
   uid: string;
   organization: typeLiteral;
-  status: CreateOrderStatusType;
+  status: InitiatorCreateStatus;
   tax_exempt?: boolean;
   uid_store?: string | null;
   destinations: DestinationType[];
@@ -3286,14 +3278,6 @@ interface CreateOrderInputType {
   subject?: string;
   reference?: string | null;
 }
-```
-
-### `CreateOrderStatusType`
-
-One status a create may carry.
-
-```ts
-type CreateOrderStatusType = indexedAccess;
 ```
 
 ### `CreateOrganizationInput`
@@ -3497,6 +3481,7 @@ window's manager freeze.
 ```ts
 interface CreatePurchaseInputType {
   supplier: typeLiteral;
+  status: InitiatorCreateStatus;
   uid_store: string;
   date: string;
   subject?: string;
@@ -6138,20 +6123,41 @@ const INBOUND_RETURNED_KEYS: readonly ["ended", "lost_unrecovered", "damaged"];
 const INBOUND_STAGE_LABELS: Readonly<Record<CustodyStage, string>>;
 ```
 
+### `INITIATOR_COMPUTED_STATUSES`
+
+The statuses read off the bookings, never written by an operator: the statuses that are not `authored`.
+
+```ts
+const INITIATOR_COMPUTED_STATUSES: readonly ["active", "complete"];
+```
+
+### `INITIATOR_CREATE_STATUSES`
+
+The statuses an initiator may be CREATED in, on either side: the plan
+statuses (stock campaign gap G5; ruling 228 gives a purchase `draft` and an
+RFQ's `quoted`). `canceled` is authored but never a create.
+
+```ts
+const INITIATOR_CREATE_STATUSES: readonly ["draft", "quoted", "committed"];
+```
+
 ### `INITIATOR_DERIVATION`
 
-**Today's side differences in reading an initiator's bookings**, as declared
-gaps rather than a branch in `deriveInitiatorStatus`
-(`@cfs/core/utils/custody-status`). Both are TODAY's meaning (ruling 237):
-`deriveOrderStatus` keeps the stored status whenever no booking is one the
-order asks for, while `derivePurchaseStatus` completes a purchase that books
-nothing (ruling 61) and counts its kept bookings like any other.
+**How an initiator status reads an empty or kept-only booking set**, as
+table cells rather than a branch in `deriveInitiatorStatus`
+(`@cfs/core/utils/custody-status`). Both sides answer the same since the W2
+cutover (ruling 228):
 
-Ruling 228 unifies both at the W2 cutover: ruling 61's auto-complete becomes
-the shared rule (`books_nothing` → `complete` on both sides), and kept
-bookings never complete an initiator on their own (`kept_alone` → `stands`
-on both sides). W2 edits these two cells to `same`, and the shrink baseline
-in `tests/sided.test.ts` loses them.
+- `books_nothing` → `complete`: ruling 61's auto-complete is the shared rule.
+  An initiator whose committed plan books nothing (fees and surcharges; AP
+  Charges) has no custody to wait on.
+- `kept_alone` → `stands`: kept bookings never complete an initiator on
+  their own (api-cloudrun#1147). A kept booking is custody the operator took
+  OUT of the plan, so it says nothing about the plan's phase.
+
+Until W2 the order kept its stored status on both cases and the purchase
+completed on the first and counted kept bookings on the second; those were
+declared gaps. A new difference here is a `Sided` cell with its reason.
 
 ```ts
 const INITIATOR_DERIVATION: Sided<InitiatorDerivationCase, InitiatorDerivationRule>;
@@ -6163,6 +6169,18 @@ An initiator's status on either side (C6's `deriveInitiatorStatus`).
 
 ```ts
 const INITIATOR_STATUSES: readonly ["draft", "quoted", "committed", "active", "complete", "canceled"];
+```
+
+### `INITIATOR_USER_STATUSES`
+
+The statuses an operator sets directly, on either side: the initiator
+statuses whose trait is `authored` on both ladders. `active` and `complete`
+are read off the bookings ({@link INITIATOR_COMPUTED_STATUSES}) and never
+accepted from a manual write. Pinned against the traits in
+`tests/custody-status.test.ts`.
+
+```ts
+const INITIATOR_USER_STATUSES: readonly ["draft", "quoted", "committed", "canceled"];
 ```
 
 ### `INVOICE_FIELD_CLASSES`
@@ -6512,10 +6530,26 @@ Allowed values for component inclusion type.
 type InclusionTypeType = indexedAccess;
 ```
 
+### `InitiatorComputedStatus`
+
+One {@link INITIATOR_COMPUTED_STATUSES} member.
+
+```ts
+type InitiatorComputedStatus = indexedAccess;
+```
+
+### `InitiatorCreateStatus`
+
+One {@link INITIATOR_CREATE_STATUSES} member.
+
+```ts
+type InitiatorCreateStatus = indexedAccess;
+```
+
 ### `InitiatorDerivationCase`
 
-The two booking sets on which the sides derive an initiator status
-differently today:
+The two booking sets on which an initiator status cannot be read off custody
+phases the usual way:
 
 - `books_nothing` — the initiator has no booking at all;
 - `kept_alone` — every booking it has is KEPT (`quantity_ordered: 0`).
@@ -6546,9 +6580,9 @@ type InitiatorStatus = indexedAccess;
 
 ### `InitiatorStatusTraits`
 
-An initiator status's traits (ruling 228), the shared shape of
-`ORDER_STATUS_TRAITS` and `PURCHASE_STATUS_TRAITS`. Pinned against the
-status derivations at C6, not here.
+An initiator status's traits (ruling 228). The purchase's live only here;
+the order's `ORDER_STATUS_TRAITS` carries more and is pinned equal on these
+(`tests/custody-status.test.ts`).
 
 ```ts
 interface InitiatorStatusTraits {
@@ -6569,6 +6603,14 @@ line) and `replacement_total_cents` sums its subrent lines' replacements.
 
 ```ts
 type InitiatorTotalsType = OrderDocTotalsType;
+```
+
+### `InitiatorUserStatus`
+
+One {@link INITIATOR_USER_STATUSES} member.
+
+```ts
+type InitiatorUserStatus = indexedAccess;
 ```
 
 ### `InventoryLedger`
@@ -9124,16 +9166,6 @@ a new status is open until someone says otherwise.
 const OPEN_BOOKING_STATUSES: readonly BookingStatusType[];
 ```
 
-### `ORDER_COMPUTED_STATUSES`
-
-Statuses derived from booking state — set only by the API's booking write
-path (reserved → active when a booking moves quantity into out;
-active → complete when every quantity has reached a terminal state).
-
-```ts
-const ORDER_COMPUTED_STATUSES: "active" | "complete"[];
-```
-
 ### `ORDER_STATUSES`
 
 ```ts
@@ -9162,22 +9194,12 @@ const ORDER_STATUS_AS_BOOKING_STATUS: Readonly<Record<OrderStatusType, BookingSt
 The table. `Record<OrderStatusType, …>`, so a new status is a compile error
 here rather than a silent fall-through in a dozen sets.
 
-⚠️ **`complete`'s plan bucket is `reserved`** (decision 2): a complete order
-reopened by a raise books the raise as reserved work, and the order re-derives
+⚠️ **`complete`'s plan bucket is `committed`** (decision 2): a complete order
+reopened by a raise books the raise as committed work, and the order re-derives
 `active`. Its stored custody is kept, never re-projected.
 
 ```ts
 const ORDER_STATUS_TRAITS: Readonly<Record<OrderStatusType, OrderStatusTraits>>;
-```
-
-### `ORDER_USER_STATUSES`
-
-Statuses an operator may set directly via UpdateOrderInput.status.
-`active` and `complete` are computed by the booking workflow and are
-never accepted from a manual write.
-
-```ts
-const ORDER_USER_STATUSES: "draft" | "quoted" | "committed" | "canceled"[];
 ```
 
 ### `ORG_LEVELS`
@@ -9312,12 +9334,6 @@ interface Order {
 
 ```ts
 type OrderCanceled = EventEnvelope<Order> & typeLiteral;
-```
-
-### `OrderComputedStatusType`
-
-```ts
-type OrderComputedStatusType = indexedAccess;
 ```
 
 ### `OrderCreated`
@@ -9770,8 +9786,8 @@ about a dozen hand-written `["complete", "canceled"]`-style lists across the
 api, the manager and scripts had drifted (a "frozen" order meant two
 different sets in two audits; a card-bearing order meant two in two writers).
 
-- `authored` — an operator sets it ({@link ORDER_USER_STATUSES}); otherwise it
-  is read off the bookings ({@link ORDER_COMPUTED_STATUSES}).
+- `authored` — an operator sets it (`INITIATOR_USER_STATUSES`); otherwise it
+  is read off the bookings (`INITIATOR_COMPUTED_STATUSES`).
 - `allocates` — bookings claim specific shelf units (the allocator runs).
 - `frozen` — the order is finished business: its stored days and taxes stand.
 - `repriceable` — a tax or rate change may reprice the order's lines.
@@ -9805,12 +9821,6 @@ type OrderStatusType = indexedAccess;
 
 ```ts
 type OrderUpdated = EventEnvelope<Order> & typeLiteral;
-```
-
-### `OrderUserStatusType`
-
-```ts
-type OrderUserStatusType = indexedAccess;
 ```
 
 ### `OrgLevel`
@@ -10373,26 +10383,28 @@ const PURCHASE_PRODUCT_ITEM_TYPES: readonly ["sale", "rental"];
 
 ### `PURCHASE_STATUSES`
 
-Never client-set: `canceled` is an operator cancel, and `active` / `complete`
-are read off the inbound bookings by `derivePurchaseStatus`
-(`@cfs/core/utils/bookings-inbound`, rulings 55, 56, 61). The out-of-service
-vocabulary, for the reason `OOS_STATUSES` gives: orders, bookings and cards
-all say `active` for "in progress".
+A purchase's status: the initiator vocabulary, shared with the order since
+the W2 cutover (ruling 228), labelled per side
+(`CUSTODY_LADDERS.inbound.initiator_statuses`, which also holds its traits).
+
+- `draft` — being written; books no supply.
+- `quoted` — an RFQ: its bookings sit in `quoted`, which supplies nothing.
+- `committed` — ordered from the supplier: the plan supplies.
+- `active` / `complete` — read off the inbound bookings by
+  `deriveInitiatorStatus` (`@cfs/core/utils/custody-status`).
+- `canceled` — an operator cancel, refused while custody is live.
+
+Which an operator writes, which a create may carry and which moves are legal
+are `INITIATOR_USER_STATUSES`, `INITIATOR_CREATE_STATUSES` and
+`initiatorStatusTransitions` (`schemas/custody-ladders.ts`), one rule for both
+sides.
 
 Partial progress — some received, some billed — is read off the buckets, not
 encoded here. A status per stage (`partially_received`, `billed`, …) would be
 a second rendering of numbers the item already carries.
 
 ```ts
-const PURCHASE_STATUSES: "active" | "complete" | "canceled"[];
-```
-
-### `PURCHASE_STATUS_TRAITS`
-
-The table. See {@link PurchaseStatusTraits}.
-
-```ts
-const PURCHASE_STATUS_TRAITS: Readonly<Record<PurchaseStatusType, PurchaseStatusTraits>>;
+const PURCHASE_STATUSES: readonly ["draft", "quoted", "committed", "active", "complete", "canceled"];
 ```
 
 ### `PairCoreType`
@@ -12949,27 +12961,6 @@ Zod schema for PurchaseStatusType.
 const PurchaseStatusEnum: z.ZodType<PurchaseStatusType>;
 ```
 
-### `PurchaseStatusTraits`
-
-What a purchase status means for its inbound bookings — the twin of
-`ORDER_STATUS_TRAITS` (one-document-model 7a, C6), cut to the two traits the
-inbound ladder reads.
-
-- `authored` — an operator sets it; otherwise it is read off the bookings.
-- `planBucket` — where a booking's unstarted units sit; `null` books no plan
-  (custody stays, as on a canceled order).
-
-`Record<PurchaseStatusType, …>`, so a new status is a compile error here.
-⚠️ `complete`'s plan bucket is `ordered`, as a complete order's is `reserved`:
-a raise on a complete purchase books as ordered work and reopens it.
-
-```ts
-interface PurchaseStatusTraits {
-  authored: boolean;
-  planBucket: "committed" | null;
-}
-```
-
 ### `PurchaseStatusType`
 
 Allowed purchase statuses. See {@link PURCHASE_STATUSES}.
@@ -13073,7 +13064,7 @@ const REACHED_XERO_STATUSES: readonly InvoiceStatusType[];
 
 ### `REPRICEABLE_ORDER_STATUSES`
 
-A tax or rate change may reprice these (`repriceable`): `{draft, quoted, reserved}`.
+A tax or rate change may reprice these (`repriceable`): `{draft, quoted, committed}`.
 
 ```ts
 const REPRICEABLE_ORDER_STATUSES: readonly OrderStatusType[];
@@ -17440,6 +17431,7 @@ stored pair as it is.
 
 ```ts
 interface UpdatePurchaseInputType {
+  status?: PurchaseStatusType;
   date?: string;
   subject?: string;
   reference?: string | null;
@@ -19114,18 +19106,6 @@ Read the metadata registered on a node via `.meta(...)`. Returns `null` when
 no meta has been registered. Does not unwrap — pass the already-unwrapped
 node when reading field-level meta.
 
-### `getOrderStatusTransitions(current: OrderStatusType): OrderUserStatusType[]`
-
-The statuses an operator can move to from the given current status — the
-user-settable set minus the current status.
-
-From a computed status only ONE manual move exists: `active → canceled`
-(stock campaign decision 13, owner 2026-10-08). It is legal as a TRANSITION;
-whether this particular order may take it is `cancelRefusal`'s question
-(`@cfs/core/utils/orders`), which refuses while any booking still holds
-units that have to come back or be undone first. `complete` has none: a
-complete order reopens through an edit, never a status write.
-
 ### `getQueryByNumberFields(alias: string): string`
 
 The `query_by` for a query with no letters in it — the `_str` mirrors, which
@@ -19239,6 +19219,18 @@ Whether a movement type carries a cost object. Derived from the contract.
 ### `inboundCustodyRule(id: InboundCustodyRuleId): InboundCustodyRule`
 
 The inbound rule with `id`. Total over {@link InboundCustodyRuleId}; the table test proves it.
+
+### `initiatorStatusTransitions(current: InitiatorStatus): InitiatorUserStatus[]`
+
+The statuses an operator can move an initiator to from `current`, on either
+side: the user-settable set minus the current status.
+
+From a computed status only ONE manual move exists: `active → canceled`
+(stock campaign decision 13, owner 2026-10-08). It is legal as a
+TRANSITION; whether this initiator may take it is its cancel refusal's
+question (`cancelRefusal` / `inboundCancelRefusal`), which refuses while any
+booking still holds live custody. `complete` has none: a complete initiator
+reopens through an edit, never a status write.
 
 ### `inverseTransition(id: CustodyTransitionId): CustodyTransitionId`
 
@@ -19535,12 +19527,12 @@ standing in for it (a replacement-type product is never a valid alternate).
 Takes a `string` so a product's `type` can be passed as-is; a value outside
 {@link ITEM_TYPES} has no contract and answers `false`.
 
-### `isValidOrderStatusTransition(prev: OrderStatusType, next: OrderStatusType, source: "manual" | "propagation"): boolean`
+### `isValidInitiatorStatusTransition(prev: InitiatorStatus, next: InitiatorStatus, source: "manual" | "propagation"): boolean`
 
-Server-side gate for an order status write. `source: "manual"` rejects
-writes that move into a computed status or out of a computed status into
-anything other than the same value (no-op). `source: "propagation"`
-trusts the booking write path that sets `active` or `complete`.
+Server-side gate for an initiator status write, on either side.
+`source: "manual"` accepts only {@link initiatorStatusTransitions};
+`source: "propagation"` trusts the booking write path that sets `active` or
+`complete`.
 
 ### `itemContract(type: string): ItemContract | undefined`
 
@@ -26493,7 +26485,7 @@ interface UpdateLocationTypeInputType {
 
 ### `BILLABLE_ORDER_STATUSES`
 
-A Xero quote is live for these (`billable`): `{quoted, reserved, active, complete}`.
+A Xero quote is live for these (`billable`): `{quoted, committed, active, complete}`.
 
 ```ts
 const BILLABLE_ORDER_STATUSES: readonly OrderStatusType[];
@@ -26509,18 +26501,10 @@ const BOOKS_NOTHING_ORDER_STATUSES: readonly OrderStatusType[];
 
 ### `CARD_BEARING_ORDER_STATUSES`
 
-These carry live event cards (`cardBearing`): `{quoted, reserved, active, complete}`.
+These carry live event cards (`cardBearing`): `{quoted, committed, active, complete}`.
 
 ```ts
 const CARD_BEARING_ORDER_STATUSES: readonly OrderStatusType[];
-```
-
-### `CREATE_ORDER_STATUSES`
-
-The statuses an order may be CREATED in: the plan statuses (stock campaign gap G5).
-
-```ts
-const CREATE_ORDER_STATUSES: "draft" | "quoted" | "committed"[];
 ```
 
 ### `ChargeWindow`
@@ -26613,7 +26597,7 @@ Input schema for POST /orders — what the endpoint accepts.
 interface CreateOrderInputType {
   uid: string;
   organization: typeLiteral;
-  status: CreateOrderStatusType;
+  status: InitiatorCreateStatus;
   tax_exempt?: boolean;
   uid_store?: string | null;
   destinations: DestinationType[];
@@ -26621,14 +26605,6 @@ interface CreateOrderInputType {
   subject?: string;
   reference?: string | null;
 }
-```
-
-### `CreateOrderStatusType`
-
-One status a create may carry.
-
-```ts
-type CreateOrderStatusType = indexedAccess;
 ```
 
 ### `Destination`
@@ -27082,16 +27058,6 @@ interface MixedBookingGrain {
 }
 ```
 
-### `ORDER_COMPUTED_STATUSES`
-
-Statuses derived from booking state — set only by the API's booking write
-path (reserved → active when a booking moves quantity into out;
-active → complete when every quantity has reached a terminal state).
-
-```ts
-const ORDER_COMPUTED_STATUSES: "active" | "complete"[];
-```
-
 ### `ORDER_STATUSES`
 
 ```ts
@@ -27120,22 +27086,12 @@ const ORDER_STATUS_AS_BOOKING_STATUS: Readonly<Record<OrderStatusType, BookingSt
 The table. `Record<OrderStatusType, …>`, so a new status is a compile error
 here rather than a silent fall-through in a dozen sets.
 
-⚠️ **`complete`'s plan bucket is `reserved`** (decision 2): a complete order
-reopened by a raise books the raise as reserved work, and the order re-derives
+⚠️ **`complete`'s plan bucket is `committed`** (decision 2): a complete order
+reopened by a raise books the raise as committed work, and the order re-derives
 `active`. Its stored custody is kept, never re-projected.
 
 ```ts
 const ORDER_STATUS_TRAITS: Readonly<Record<OrderStatusType, OrderStatusTraits>>;
-```
-
-### `ORDER_USER_STATUSES`
-
-Statuses an operator may set directly via UpdateOrderInput.status.
-`active` and `complete` are computed by the booking workflow and are
-never accepted from a manual write.
-
-```ts
-const ORDER_USER_STATUSES: "draft" | "quoted" | "committed" | "canceled"[];
 ```
 
 ### `Order`
@@ -27174,12 +27130,6 @@ interface Order {
   created_at: FirestoreTimestampType;
   updated_at: FirestoreTimestampType;
 }
-```
-
-### `OrderComputedStatusType`
-
-```ts
-type OrderComputedStatusType = indexedAccess;
 ```
 
 ### `OrderDates`
@@ -27596,8 +27546,8 @@ about a dozen hand-written `["complete", "canceled"]`-style lists across the
 api, the manager and scripts had drifted (a "frozen" order meant two
 different sets in two audits; a card-bearing order meant two in two writers).
 
-- `authored` — an operator sets it ({@link ORDER_USER_STATUSES}); otherwise it
-  is read off the bookings ({@link ORDER_COMPUTED_STATUSES}).
+- `authored` — an operator sets it (`INITIATOR_USER_STATUSES`); otherwise it
+  is read off the bookings (`INITIATOR_COMPUTED_STATUSES`).
 - `allocates` — bookings claim specific shelf units (the allocator runs).
 - `frozen` — the order is finished business: its stored days and taxes stand.
 - `repriceable` — a tax or rate change may reprice the order's lines.
@@ -27625,12 +27575,6 @@ interface OrderStatusTraits {
 
 ```ts
 type OrderStatusType = indexedAccess;
-```
-
-### `OrderUserStatusType`
-
-```ts
-type OrderUserStatusType = indexedAccess;
 ```
 
 ### `PairCore`
@@ -27754,7 +27698,7 @@ interface PriceModifierType {
 
 ### `REPRICEABLE_ORDER_STATUSES`
 
-A tax or rate change may reprice these (`repriceable`): `{draft, quoted, reserved}`.
+A tax or rate change may reprice these (`repriceable`): `{draft, quoted, committed}`.
 
 ```ts
 const REPRICEABLE_ORDER_STATUSES: readonly OrderStatusType[];
@@ -28102,18 +28046,6 @@ same question without a Zod context — the refinement is this function plus an
 {@link destinationJoinViolations}. Read {@link checkExchangedFor} for the three
 rules and why existence is deliberately not one of them.
 
-### `getOrderStatusTransitions(current: OrderStatusType): OrderUserStatusType[]`
-
-The statuses an operator can move to from the given current status — the
-user-settable set minus the current status.
-
-From a computed status only ONE manual move exists: `active → canceled`
-(stock campaign decision 13, owner 2026-10-08). It is legal as a TRANSITION;
-whether this particular order may take it is `cancelRefusal`'s question
-(`@cfs/core/utils/orders`), which refuses while any booking still holds
-units that have to come back or be undone first. `complete` has none: a
-complete order reopens through an edit, never a status write.
-
 ### `hasCollectionLine(items: ReadonlyArray<unknown>): boolean`
 
 Whether ANY row of these items comes back on a collection leg — i.e. whether
@@ -28155,13 +28087,6 @@ Type guard that narrows an order doc item to a line item (excludes
 destination/group dividers). Sound: every non-divider `type` is now backed by
 exactly one shape, so the narrowing cannot hand a caller a `price` of the
 wrong kind.
-
-### `isValidOrderStatusTransition(prev: OrderStatusType, next: OrderStatusType, source: "manual" | "propagation"): boolean`
-
-Server-side gate for an order status write. `source: "manual"` rejects
-writes that move into a computed status or out of a computed status into
-anything other than the same value (no-op). `source: "propagation"`
-trusts the booking write path that sets `active` or `complete`.
 
 ### `leadingDividerViolations(items: ReadonlyArray<unknown>, grain: LeadingDividerGrain, linked: boolean): LeadingDividerViolation[]`
 
@@ -30140,7 +30065,7 @@ copies every part of it:
   is no line status.
 - **A derived status** in the record's vocabulary (`active | complete |
   canceled`), custody-only (rulings 55, 56): read off the purchase's INBOUND
-  bookings by `derivePurchaseStatus` (`@cfs/core/utils/bookings-inbound`), and
+  bookings by `deriveInitiatorStatus` (`@cfs/core/utils/custody-status`), and
   written by the writer that finalizes them. It reads another collection, so
   no document refine can check it, as none checks an order's.
 
@@ -30269,6 +30194,7 @@ window's manager freeze.
 ```ts
 interface CreatePurchaseInputType {
   supplier: typeLiteral;
+  status: InitiatorCreateStatus;
   uid_store: string;
   date: string;
   subject?: string;
@@ -30368,26 +30294,28 @@ const PURCHASE_PRODUCT_ITEM_TYPES: readonly ["sale", "rental"];
 
 ### `PURCHASE_STATUSES`
 
-Never client-set: `canceled` is an operator cancel, and `active` / `complete`
-are read off the inbound bookings by `derivePurchaseStatus`
-(`@cfs/core/utils/bookings-inbound`, rulings 55, 56, 61). The out-of-service
-vocabulary, for the reason `OOS_STATUSES` gives: orders, bookings and cards
-all say `active` for "in progress".
+A purchase's status: the initiator vocabulary, shared with the order since
+the W2 cutover (ruling 228), labelled per side
+(`CUSTODY_LADDERS.inbound.initiator_statuses`, which also holds its traits).
+
+- `draft` — being written; books no supply.
+- `quoted` — an RFQ: its bookings sit in `quoted`, which supplies nothing.
+- `committed` — ordered from the supplier: the plan supplies.
+- `active` / `complete` — read off the inbound bookings by
+  `deriveInitiatorStatus` (`@cfs/core/utils/custody-status`).
+- `canceled` — an operator cancel, refused while custody is live.
+
+Which an operator writes, which a create may carry and which moves are legal
+are `INITIATOR_USER_STATUSES`, `INITIATOR_CREATE_STATUSES` and
+`initiatorStatusTransitions` (`schemas/custody-ladders.ts`), one rule for both
+sides.
 
 Partial progress — some received, some billed — is read off the buckets, not
 encoded here. A status per stage (`partially_received`, `billed`, …) would be
 a second rendering of numbers the item already carries.
 
 ```ts
-const PURCHASE_STATUSES: "active" | "complete" | "canceled"[];
-```
-
-### `PURCHASE_STATUS_TRAITS`
-
-The table. See {@link PurchaseStatusTraits}.
-
-```ts
-const PURCHASE_STATUS_TRAITS: Readonly<Record<PurchaseStatusType, PurchaseStatusTraits>>;
+const PURCHASE_STATUSES: readonly ["draft", "quoted", "committed", "active", "complete", "canceled"];
 ```
 
 ### `PayableDividerType`
@@ -31051,27 +30979,6 @@ Zod schema for PurchaseStatusType.
 const PurchaseStatusEnum: z.ZodType<PurchaseStatusType>;
 ```
 
-### `PurchaseStatusTraits`
-
-What a purchase status means for its inbound bookings — the twin of
-`ORDER_STATUS_TRAITS` (one-document-model 7a, C6), cut to the two traits the
-inbound ladder reads.
-
-- `authored` — an operator sets it; otherwise it is read off the bookings.
-- `planBucket` — where a booking's unstarted units sit; `null` books no plan
-  (custody stays, as on a canceled order).
-
-`Record<PurchaseStatusType, …>`, so a new status is a compile error here.
-⚠️ `complete`'s plan bucket is `ordered`, as a complete order's is `reserved`:
-a raise on a complete purchase books as ordered work and reopens it.
-
-```ts
-interface PurchaseStatusTraits {
-  authored: boolean;
-  planBucket: "committed" | null;
-}
-```
-
 ### `PurchaseStatusType`
 
 Allowed purchase statuses. See {@link PURCHASE_STATUSES}.
@@ -31112,6 +31019,7 @@ stored pair as it is.
 
 ```ts
 interface UpdatePurchaseInputType {
+  status?: PurchaseStatusType;
   date?: string;
   subject?: string;
   reference?: string | null;
@@ -40350,30 +40258,6 @@ Returned and out-of-service history stays on kept bookings, as it always has.
 The api enforces it on the bookings its order write already reads; the
 manager renders its prompt from the same list.
 
-### `deriveOrderStatus(stored: OrderStatusType, bookings: ReadonlyArray<Pick<Booking, "type" | "breakdown" | "quantity_ordered">>): OrderStatusType`
-
-An order's status as `authored ⊕ derived` (stock campaign decision 2): the
-operator's status where the operator owns it, otherwise the phase read off
-its bookings.
-
-| stored | status |
-|---|---|
-| `draft`, `quoted`, `canceled` | the stored status, always |
-| `committed`, `active`, `complete`, and no booking the order asks for | the stored status: there is no work to read a phase off |
-| `committed`, `active`, `complete` | `complete` when every booking is closed (`isBookingClosed`, a kept one included), else `active` when any custody is past the prep shelf, else `committed` |
-
-So a complete order REOPENS when an edit raises a line (the raise lands
-`committed` and the order reads `active`), and re-completes when the raise is
-lowered; a `committed` order whose units went out reads `active` whichever
-writer moved them (census 6 found 11 stuck `committed` in prod). It absorbs
-the api's `bookingsCompleteOrder`: a canceled order whose kept bookings close
-stays canceled, and kept bookings alone never complete an order — yet an OPEN
-kept booking still holds one open.
-
-⚠️ **The "no booking the order asks for" row is load-bearing.** An order of
-only service lines books nothing; without the row every such complete order
-would read `committed` on its next save.
-
 ### `emptyBookingsBreakdown(): FullBookingBreakdown`
 
 The empty breakdown shape — every key at zero.
@@ -40652,50 +40536,25 @@ name no units.
 ### `calculateInboundBreakdown(status: PurchaseStatusType, _type: InboundBookingTypeType, quantity: number, existing?: BookingBreakdown): BookingBreakdown`
 
 Project an inbound booking's breakdown for a PURCHASE status, line type and
-quantity — the twin of `calculateBookingBreakdown`, over
-{@link PURCHASE_STATUS_TRAITS} as that one reads `ORDER_STATUS_TRAITS`.
+quantity — the twin of `calculateBookingBreakdown`, over the inbound
+initiator traits (`CUSTODY_LADDERS.inbound.initiator_statuses`) as that one
+reads `ORDER_STATUS_TRAITS`.
 
 ONE rule: carry every history key as it stands and put the rest of the
 quantity in the status's plan bucket.
 
 | purchase status | breakdown |
 |---|---|
-| `active` / `complete` | `ordered` = quantity − carried, floored at 0 |
-| `canceled` | custody kept, no plan (the outbound `keepCustodyOnly` arm) |
+| `quoted` | `quoted` = quantity − carried, floored at 0 (an RFQ supplies nothing) |
+| `committed` / `active` / `complete` | `committed` = quantity − carried, floored at 0 |
+| `draft` / `canceled` | custody kept, no plan (the outbound `keepCustodyOnly` arm) |
 
-There is no `draft` (ruling 56: a purchase being written exists only in the
-client). A `complete` purchase raised past what came books the raise as
-`ordered`, and the purchase re-derives `active` ({@link derivePurchaseStatus}).
+A `complete` purchase raised past what came books the raise as `committed`,
+and the purchase re-derives (`deriveInitiatorStatus`).
 
 The open bucket is floored at zero, so the result sums to `max(quantity,
 carried)`: an over-receipt keeps its units, and `quantity` (the PHYSICAL
 number) follows the breakdown rather than the paperwork.
-
-### `derivePurchaseStatus(stored: PurchaseStatusType, bookings: ReadonlyArray<Pick<InboundBooking, "type" | "breakdown">>): PurchaseStatusType`
-
-A purchase's status, custody-only (rulings 55, 56, 61): the operator's
-`canceled` stands; otherwise `complete` when every inbound booking is closed,
-else `active`. Billing holds nothing open: an unbilled line surfaces through
-the remaining-to-bill engine and the diff (ruling 42), not here.
-
-| stored | status |
-|---|---|
-| `canceled` | `canceled`, always (an operator cancel, refused while custody is live: {@link inboundCancelRefusal}) |
-| `active` / `complete` | `complete` when every inbound booking is closed, else `active` |
-
-⚠️ **A purchase that books nothing is `complete` (ruling 61)** — a PO of only
-Charge lines, or one whose every line was closed to 0. That is the one
-deliberate divergence from `deriveOrderStatus`, which keeps the STORED status
-when the order books nothing: an order's `complete` can be operator-reached,
-a purchase's cannot, so there is no stored value worth keeping.
-
-Its guard that "kept bookings alone never complete the parent" collapses here
-by the same ruling: a KEPT inbound booking (`quantity_ordered: 0`, its line
-closed with units in hand) holds the purchase open exactly while it is open,
-and once closed, a purchase of only kept bookings books nothing.
-
-The status reads ANOTHER collection, so the writer that finalizes the
-purchase's bookings writes it, as `finalizeOrderBookings` writes an order's.
 
 ### `inboundBookingIdFor(purchaseUid: string, row: typeLiteral): string`
 
@@ -42134,8 +41993,7 @@ slot on a forward chain transition the operator may send (`wire_allowed`).
 ## `@cfs/core/utils/custody-status`
 
 **One status derivation for both ladders and both sides** (custody
-unification rulings 223 and 228, billing ruling 270; W1 step C6,
-`api-cloudrun/.claude/plans/custody-unification.md`).
+unification rulings 223 and 228, billing ruling 270).
 
 - {@link deriveLadderStatus} — a booking's status on either ladder, read off
   its stages: `quoted`, `committed`, `part_staged`, `staged`, `active`,
@@ -42144,42 +42002,38 @@ unification rulings 223 and 228, billing ruling 270; W1 step C6,
   its bookings where the stored status does not stand: `draft`, `quoted`,
   `committed`, `active`, `complete`, `canceled`. It is billing ruling 270's
   pure post-sync step.
-- {@link purchaseLineCoversAt} — `purchaseLineCovers` read off the initiator
-  traits instead of a `canceled` literal (ruling 292).
+- {@link purchaseLineCoversAt} — whether a purchase line counts for coverage,
+  read off the initiator traits (ruling 292).
 
 Every answer comes from `CUSTODY_LADDERS` (`schemas/custody-ladders.ts`):
 closure and history from its stage predicates, which statuses stand from
-each status's `plan_stage`, and the two places the sides read a booking set
-differently from its {@link INITIATOR_DERIVATION} cells. Nothing here
-compares a side or a ladder.
+each status's `plan_stage`, and the empty and kept-only booking sets from its
+{@link INITIATOR_DERIVATION} cells. Nothing here compares a side or a ladder.
 
-⚠️ **Built, not switched.** The stored statuses, the booking breakdown keys
-and every caller stay on `deriveCustodyStatus`, `deriveInboundBookingStatus`,
-`deriveOrderStatus`, `derivePurchaseStatus` and `purchaseLineCovers` until
-the W2 cutover, which rewrites the vocabulary. `tests/custody-status.test.ts`
-pins these equal to them through a literal new→old status map on every
-reachable cell. The map runs new→old because the new vocabulary is FINER on
-three cells: an inbound booking gains `staged` and `part_staged` (today both
-read `active`), and a purchase gains `committed` (today `active`).
+A booking is read as stored: since the W2 cutover its `breakdown` keys ARE
+the stages. The per-document derivations this replaced (`deriveCustodyStatus`,
+`deriveInboundBookingStatus`, `deriveOrderStatus`, `derivePurchaseStatus`,
+`purchaseLineCovers`) are deleted; `tests/custody-status.test.ts` pins these
+by hand-written literal tables, never against another function.
 
 ### `InitiatorBooking`
 
-A booking as {@link deriveInitiatorStatus} reads it: plus whether it is KEPT.
+A booking as {@link deriveInitiatorStatus} reads it: plus what its initiator asks for.
 
 ```ts
 interface InitiatorBooking {
-  kept: boolean;
+  readonly quantity_ordered?: number;
 }
 ```
 
 ### `LadderBooking`
 
-A booking as the status derivations read it: its line type and its units per stage.
+A booking as the status derivations read it: its line type and its units per stage, as stored.
 
 ```ts
 interface LadderBooking {
-  type: LadderLineType<L>;
-  stages: StageCounts;
+  readonly type: LadderLineType<L>;
+  readonly breakdown: StageCounts;
 }
 ```
 
@@ -42206,8 +42060,9 @@ type StageCounts = Readonly<Partial<Record<CustodyStage, number>>>;
 | otherwise | `committed` |
 
 So a complete initiator REOPENS when an edit raises a line, and an active one
-whose units were all undone reads `committed`. The two cells differ by side
-today and are declared gaps that the W2 cutover removes.
+whose units were all undone reads `committed`. Both sides read the two
+table cells the same (ruling 228): an initiator that books nothing is
+`complete`, and one of only kept bookings keeps its stored status.
 
 ### `deriveLadderStatus(ladder: L, booking: LadderBooking<L>): BookingStatusType`
 
@@ -42248,14 +42103,12 @@ custody the same way on both projections (ruling 229).
 ### `purchaseLineCoversAt(status: InitiatorStatus, item: Pick<PurchaseItem, "type">): boolean`
 
 **Does this purchase line COUNT for coverage** at purchase status `status`?
-`purchaseLineCovers` read off the initiator traits (ruling 292): a line
-counts while its purchase creates supply, so a draft, a quoted (RFQ) or a
-canceled purchase neither commits cost nor bills. A Buy line (`sale`) never
-counts, as today.
+Read off the initiator traits (ruling 292): a line counts while its
+purchase creates supply, so a draft, a quoted (RFQ) or a canceled purchase
+neither commits cost nor bills. A Buy line (`sale`) never counts.
 
-Built beside `purchaseLineCovers` (`utils/purchase-documents.ts`), which
-takes today's stored status; callers switch at the W2 cutover, when
-purchases gain `draft` and `quoted`.
+Purchases gained `draft` and `quoted` at the W2 cutover; before it this
+read a `canceled` literal (`purchaseLineCovers`, deleted).
 
 ## `@cfs/core/utils/cards`
 
@@ -56540,12 +56393,6 @@ order line by type, though the fold reads only what both carry, so the one
 cast lives here rather than at every payable caller. Pass the purchase with
 its open hires CLIPPED at the document date when the account must meter them.
 
-### `purchaseLineCovers(purchase: Pick<Purchase, "status">, item: Pick<PurchaseItem, "type">): boolean`
-
-Does this purchase line COUNT for coverage — a subrent, charge or replacement
-line whose purchase was not canceled? A line closed to nothing is removed
-(ruling 47), so every line still present covered what it covered.
-
 ### `purchaseLineKey(uidPurchase: string, path: readonly string[]): string`
 
 A purchase line's join key — `uid_purchase/...path` — the twin of `purchaseLineKeyOf`.
@@ -56912,32 +56759,6 @@ relative to its purchase block (`path.slice(1)`), as the margin fold does.
 - `rows` — Every row of the document (or purchase block) the row sits in
 
 **Returns** — The costed product's uid, or `null` when no line sits above the row
-
-### `derivePurchaseStatus(stored: PurchaseStatusType, bookings: ReadonlyArray<Pick<InboundBooking, "type" | "breakdown">>): PurchaseStatusType`
-
-A purchase's status, custody-only (rulings 55, 56, 61): the operator's
-`canceled` stands; otherwise `complete` when every inbound booking is closed,
-else `active`. Billing holds nothing open: an unbilled line surfaces through
-the remaining-to-bill engine and the diff (ruling 42), not here.
-
-| stored | status |
-|---|---|
-| `canceled` | `canceled`, always (an operator cancel, refused while custody is live: {@link inboundCancelRefusal}) |
-| `active` / `complete` | `complete` when every inbound booking is closed, else `active` |
-
-⚠️ **A purchase that books nothing is `complete` (ruling 61)** — a PO of only
-Charge lines, or one whose every line was closed to 0. That is the one
-deliberate divergence from `deriveOrderStatus`, which keeps the STORED status
-when the order books nothing: an order's `complete` can be operator-reached,
-a purchase's cannot, so there is no stored value worth keeping.
-
-Its guard that "kept bookings alone never complete the parent" collapses here
-by the same ruling: a KEPT inbound booking (`quantity_ordered: 0`, its line
-closed with units in hand) holds the purchase open exactly while it is open,
-and once closed, a purchase of only kept bookings books nothing.
-
-The status reads ANOTHER collection, so the writer that finalizes the
-purchase's bookings writes it, as `finalizeOrderBookings` writes an order's.
 
 ### `deriveQueryByItemTypes(rows: readonly Pick<PurchaseRow, "type">[]): PurchaseItemTypeType[]`
 

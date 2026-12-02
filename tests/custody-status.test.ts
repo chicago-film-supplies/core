@@ -1,52 +1,41 @@
 /**
- * The one status derivation (`utils/custody-status.ts`, custody unification W1
- * step C6) equals today's four, through a LITERAL new→old status map:
+ * The one status derivation (`utils/custody-status.ts`):
  *
  * - `deriveLadderStatus` vs C1's frozen fixture (`rental` / `sale`, both
- *   ladders) and today's `deriveCustodyStatus` for the outbound `service` /
- *   `surcharge` types the fixture does not cover;
- * - `deriveInitiatorStatus` vs today's `deriveOrderStatus` and
- *   `derivePurchaseStatus`, run over every stored status and every booking set
- *   of up to two bookings drawn from the same shapes, kept and not;
- * - `purchaseLineCoversAt` vs `purchaseLineCovers`.
- *
- * The map runs new→old because the new vocabulary is finer on three cells
- * (inbound `staged` / `part_staged`, purchase `committed`); those cells are
- * pinned to their NEW answer by literal, so the refinement is a stated fact.
+ *   ladders) through a LITERAL new→old status map. The new vocabulary is finer
+ *   on two inbound cells (`staged` / `part_staged`, which read `active` before
+ *   W2); those cells are pinned to their NEW answer by literal.
+ * - `deriveInitiatorStatus` against a hand-written LITERAL table (ruling 237),
+ *   run on BOTH ladders with the same expectations: since the W2 cutover the
+ *   two sides read an initiator's bookings the same way (ruling 228), and the
+ *   per-document functions this was once pinned to (`deriveOrderStatus`,
+ *   `derivePurchaseStatus`) are deleted.
+ * - `purchaseLineCoversAt` against a literal table (ruling 292).
  */
 import { assert, assertEquals } from "@std/assert";
 import {
   type BookingLadderType,
   CUSTODY_LADDERS,
-  emptyBookingBreakdown,
-  type InboundLineType,
   INITIATOR_DERIVATION,
+  INITIATOR_COMPUTED_STATUSES,
   INITIATOR_STATUSES,
+  INITIATOR_USER_STATUSES,
+  isSideDifference,
   type InitiatorStatus,
   BOOKING_STATUSES,
   type BookingStatusType,
   ORDER_STATUS_TRAITS,
-  ORDER_STATUSES,
-  type OrderStatusType,
-  type OutboundLineType,
   PURCHASE_ITEM_TYPES,
-  PURCHASE_STATUS_TRAITS,
-  PURCHASE_STATUSES,
-  type PurchaseStatusType,
   sidedValue,
 } from "../src/schemas/mod.ts";
-import { deriveOrderStatus, fullBookingBreakdown } from "../src/utils/bookings.ts";
-import { derivePurchaseStatus } from "../src/utils/bookings-inbound.ts";
 import {
   deriveInitiatorStatus,
   deriveLadderStatus,
-  type InitiatorBooking,
   initiatorStatusStands,
   purchaseLineCoversAt,
   type StageCounts,
 } from "../src/utils/custody-status.ts";
-import { purchaseLineCovers } from "../src/utils/purchase-documents.ts";
-import { loadCustodyBaseline, RETIRED_KEY_STAGE, shapeStages } from "./helpers/custody-baseline.ts";
+import { loadCustodyBaseline, shapeStages } from "./helpers/custody-baseline.ts";
 import { isUnpinnedShape, NOT_PINNED } from "./helpers/custody-unpinned.ts";
 
 const FIXTURE = loadCustodyBaseline();
@@ -73,26 +62,6 @@ const LADDER_STATUS_TO_OLD: Readonly<Record<BookingLadderType, Readonly<Record<B
   },
 };
 
-/** A new order status → today's. One to one. */
-const ORDER_STATUS_TO_OLD: Readonly<Record<InitiatorStatus, OrderStatusType>> = {
-  draft: "draft",
-  quoted: "quoted",
-  committed: "committed",
-  active: "active",
-  complete: "complete",
-  canceled: "canceled",
-};
-
-/** A new purchase status → today's, or `null`: a purchase cannot be draft or quoted until W2. */
-const PURCHASE_STATUS_TO_OLD: Readonly<Record<InitiatorStatus, PurchaseStatusType | null>> = {
-  draft: null,
-  quoted: null,
-  committed: "active",
-  active: "active",
-  complete: "complete",
-  canceled: "canceled",
-};
-
 /** The fixture cells whose NEW status is finer than today's, by literal (ruling 223). */
 const REFINED: Readonly<Record<string, BookingStatusType>> = {
   "inbound:sale:quoted": "quoted",
@@ -107,12 +76,6 @@ const REFINED: Readonly<Record<string, BookingStatusType>> = {
 
 // ── Shapes ───────────────────────────────────────────────────────────
 
-/** The C1 shapes, in the fixture's retired keys: one key at 2 units, or `a+b` at 1 each. */
-const OUTBOUND_SHAPES: readonly string[] = [...Object.keys(RETIRED_KEY_STAGE.outbound), "reserved+prepped", "out+returned"];
-const INBOUND_SHAPES: readonly string[] = [...Object.keys(RETIRED_KEY_STAGE.inbound), "ordered+received"];
-const OUTBOUND_TYPES: readonly OutboundLineType[] = ["rental", "sale", "service", "surcharge"];
-const INBOUND_TYPES: readonly InboundLineType[] = ["sale", "rental"];
-
 const outboundStages = (shape: string): StageCounts => shapeStages("outbound", shape);
 const inboundStages = (shape: string): StageCounts => shapeStages("inbound", shape);
 
@@ -122,7 +85,7 @@ Deno.test("deriveLadderStatus equals C1's frozen statuses through the new→old 
   for (const [type, cells] of Object.entries(FIXTURE.outbound)) {
     if (type !== "rental" && type !== "sale") throw new Error(`unexpected outbound fixture type ${type}`);
     for (const [shape, cell] of Object.entries(cells)) {
-      const status = deriveLadderStatus("outbound", { type, stages: outboundStages(shape) });
+      const status = deriveLadderStatus("outbound", { type, breakdown: outboundStages(shape) });
       assertEquals(LADDER_STATUS_TO_OLD.outbound[status], cell.status, `outbound ${type} ${shape}: new ${status}`);
       checked++;
     }
@@ -134,7 +97,7 @@ Deno.test("deriveLadderStatus equals C1's frozen statuses through the new→old 
         skipped++;
         continue;
       }
-      const status = deriveLadderStatus("inbound", { type, stages: inboundStages(shape) });
+      const status = deriveLadderStatus("inbound", { type, breakdown: inboundStages(shape) });
       assertEquals(LADDER_STATUS_TO_OLD.inbound[status], cell.status, `inbound ${type} ${shape}: new ${status}`);
       const refined = REFINED[`inbound:${type}:${shape}`];
       if (refined !== undefined) assertEquals(status, refined, `inbound ${type} ${shape} is refined`);
@@ -158,173 +121,142 @@ Deno.test("deriveLadderStatus: every refined cell is in the fixture, and the map
     for (const s of BOOKING_STATUSES) assert(LADDER_STATUS_TO_OLD[ladder][s] !== undefined);
   }
   // Empty booking: closed, so complete, on both ladders (today's `isBookingClosed` / `isInboundBookingClosed` agree).
-  assertEquals(deriveLadderStatus("outbound", { type: "rental", stages: {} }), "complete");
-  assertEquals(deriveLadderStatus("inbound", { type: "rental", stages: {} }), "complete");
+  assertEquals(deriveLadderStatus("outbound", { type: "rental", breakdown: {} }), "complete");
+  assertEquals(deriveLadderStatus("inbound", { type: "rental", breakdown: {} }), "complete");
 });
 
-// ── deriveInitiatorStatus ────────────────────────────────────────────
+// ── deriveInitiatorStatus: a literal table, the same on both ladders ──
 
-interface Pair<Old, L extends BookingLadderType> {
-  old: Old;
-  next: InitiatorBooking<L>;
-}
+/** A booking in a {@link SETS} row: a rental's units per stage, and what its initiator asks for. */
+type Row = { breakdown: StageCounts; quantity_ordered: number };
 
-function outboundBookings(): Pair<{ type: OutboundLineType; breakdown: ReturnType<typeof fullBookingBreakdown>; quantity_ordered: number }, "outbound">[] {
-  const out: Pair<{ type: OutboundLineType; breakdown: ReturnType<typeof fullBookingBreakdown>; quantity_ordered: number }, "outbound">[] = [];
-  for (const type of OUTBOUND_TYPES) {
-    for (const shape of OUTBOUND_SHAPES) {
-      const stages = outboundStages(shape);
-      for (const kept of [false, true]) {
-        out.push({
-          old: { type, breakdown: fullBookingBreakdown(stages), quantity_ordered: kept ? 0 : 2 },
-          next: { type, stages, kept },
-        });
+/**
+ * Booking sets of rentals, which close at `ended` and go past staging at
+ * `held` on BOTH ladders, so one expectation serves both.
+ */
+const SETS: Readonly<Record<string, readonly Row[]>> = {
+  "none": [],
+  "plan only": [{ breakdown: { committed: 2 }, quantity_ordered: 2 }],
+  "staged only": [{ breakdown: { staged: 2 }, quantity_ordered: 2 }],
+  "one held": [{ breakdown: { held: 1, committed: 1 }, quantity_ordered: 2 }],
+  "all ended": [{ breakdown: { ended: 2 }, quantity_ordered: 2 }],
+  "kept, ended": [{ breakdown: { ended: 1 }, quantity_ordered: 0 }],
+  "kept, held": [{ breakdown: { held: 1 }, quantity_ordered: 0 }],
+  "ended + kept held": [{ breakdown: { ended: 2 }, quantity_ordered: 2 }, { breakdown: { held: 1 }, quantity_ordered: 0 }],
+  "ended + kept ended": [{ breakdown: { ended: 2 }, quantity_ordered: 2 }, { breakdown: { ended: 1 }, quantity_ordered: 0 }],
+};
+
+/** What a DERIVED status (`committed` / `active` / `complete`) reads on each set. Hand-written: the claim under test. */
+const DERIVED: Readonly<Record<keyof typeof SETS, InitiatorStatus | "stored">> = {
+  "none": "complete", // ruling 228: ruling 61's auto-complete is the shared rule
+  "plan only": "committed",
+  "staged only": "committed",
+  "one held": "active",
+  "all ended": "complete",
+  "kept, ended": "stored", // ruling 228: kept bookings alone never move the status
+  "kept, held": "stored",
+  "ended + kept held": "active", // an OPEN kept booking still holds the initiator open
+  "ended + kept ended": "complete",
+};
+
+Deno.test("deriveInitiatorStatus: the literal table, the same on both ladders", () => {
+  let checked = 0;
+  for (const ladder of ["outbound", "inbound"] as const) {
+    for (const stored of INITIATOR_STATUSES) {
+      for (const [name, rows] of Object.entries(SETS)) {
+        const bookings = rows.map((r) => ({ type: "rental" as const, ...r }));
+        const want = initiatorStatusStands(ladder, stored) ? stored : DERIVED[name] === "stored" ? stored : DERIVED[name];
+        assertEquals(deriveInitiatorStatus(ladder, stored, bookings), want, `${ladder} stored ${stored}, ${name}`);
+        checked++;
       }
     }
   }
-  return out;
-}
-
-function inboundBookings(): Pair<{ type: InboundLineType; breakdown: ReturnType<typeof emptyBookingBreakdown> }, "inbound">[] {
-  const out: Pair<{ type: InboundLineType; breakdown: ReturnType<typeof emptyBookingBreakdown> }, "inbound">[] = [];
-  for (const type of INBOUND_TYPES) {
-    for (const shape of INBOUND_SHAPES) {
-      if (isUnpinnedShape(`inbound:${type}`, shape)) continue;
-      const stages = inboundStages(shape);
-      for (const kept of [false, true]) {
-        out.push({
-          old: { type, breakdown: { ...emptyBookingBreakdown(), ...stages } },
-          next: { type, stages, kept },
-        });
-      }
-    }
-  }
-  return out;
-}
-
-/** Every set of zero, one or two bookings drawn from `pool`, order-insensitive. */
-function bookingSets<T>(pool: readonly T[]): T[][] {
-  const sets: T[][] = [[]];
-  for (let i = 0; i < pool.length; i++) {
-    sets.push([pool[i]]);
-    for (let j = i; j < pool.length; j++) sets.push([pool[i], pool[j]]);
-  }
-  return sets;
-}
-
-Deno.test("deriveInitiatorStatus equals today's deriveOrderStatus on every stored status and booking set", () => {
-  const sets = bookingSets(outboundBookings());
-  let checked = 0;
-  for (const next of INITIATOR_STATUSES) {
-    const stored = ORDER_STATUS_TO_OLD[next];
-    for (const set of sets) {
-      const today = deriveOrderStatus(stored, set.map((p) => p.old));
-      const derived = deriveInitiatorStatus("outbound", next, set.map((p) => p.next));
-      assertEquals(ORDER_STATUS_TO_OLD[derived], today, `stored ${next}, ${JSON.stringify(set.map((p) => p.next))}`);
-      checked++;
-    }
-  }
-  assert(checked > 10_000, `the enumeration reached ${checked} cases`);
+  assertEquals(checked, 2 * INITIATOR_STATUSES.length * Object.keys(SETS).length);
 });
 
-Deno.test("deriveInitiatorStatus equals today's derivePurchaseStatus on every stored status and booking set", () => {
-  const sets = bookingSets(inboundBookings());
-  let checked = 0;
-  for (const next of INITIATOR_STATUSES) {
-    const stored = PURCHASE_STATUS_TO_OLD[next];
-    if (stored === null) continue; // draft and quoted purchases exist only from W2.
-    for (const set of sets) {
-      const today = derivePurchaseStatus(stored, set.map((p) => p.old));
-      const derived = deriveInitiatorStatus("inbound", next, set.map((p) => p.next));
-      assertEquals(PURCHASE_STATUS_TO_OLD[derived], today, `stored ${next}, ${JSON.stringify(set.map((p) => p.next))}`);
-      checked++;
-    }
-  }
-  assert(checked > 1_000, `the enumeration reached ${checked} cases`);
+Deno.test("deriveInitiatorStatus: a purchase whose units are only received reads committed", () => {
+  // Received is the inbound staging stage, as prepped is outbound: nothing has gone past it.
+  assertEquals(deriveInitiatorStatus("inbound", "active", [{ type: "rental", breakdown: { staged: 2 }, quantity_ordered: 2 }]), "committed");
+  // A fully-stocked Buy is closed, as a fully-out sale is.
+  assertEquals(deriveInitiatorStatus("inbound", "committed", [{ type: "sale", breakdown: { held: 2 }, quantity_ordered: 2 }]), "complete");
+  assertEquals(deriveInitiatorStatus("outbound", "committed", [{ type: "sale", breakdown: { held: 2 }, quantity_ordered: 2 }]), "complete");
 });
 
-Deno.test("deriveInitiatorStatus: a purchase whose units are only received reads committed (refined from today's active)", () => {
-  const received: InitiatorBooking<"inbound"> = { type: "rental", stages: { staged: 2 }, kept: false };
-  assertEquals(deriveInitiatorStatus("inbound", "active", [received]), "committed");
-  assertEquals(derivePurchaseStatus("active", [{ type: "rental", breakdown: { ...emptyBookingBreakdown(), staged: 2 } }]), "active");
-});
-
-Deno.test("INITIATOR_DERIVATION: both cells are gaps W2 removes, and each side's value is the one the pins above rely on", () => {
+Deno.test("INITIATOR_DERIVATION: both cells are the same on both sides since W2 (ruling 228)", () => {
   for (const [key, cell] of Object.entries(INITIATOR_DERIVATION)) {
-    assert(!("same" in cell) && cell.kind === "gap", `${key} is a declared gap until W2`);
-    assert("removed_by" in cell && /W2/.test(cell.removed_by ?? ""), `${key} names W2 as what removes it`);
+    assert(!isSideDifference(cell), `${key} is no longer a side difference`);
   }
-  assertEquals(sidedValue(INITIATOR_DERIVATION.books_nothing, "receivable"), "stands");
-  assertEquals(sidedValue(INITIATOR_DERIVATION.books_nothing, "payable"), "complete");
-  assertEquals(sidedValue(INITIATOR_DERIVATION.kept_alone, "receivable"), "stands");
-  assertEquals(sidedValue(INITIATOR_DERIVATION.kept_alone, "payable"), "counts");
+  for (const side of ["receivable", "payable"] as const) {
+    assertEquals(sidedValue(INITIATOR_DERIVATION.books_nothing, side), "complete", side);
+    assertEquals(sidedValue(INITIATOR_DERIVATION.kept_alone, side), "stands", side);
+  }
   assertEquals(CUSTODY_LADDERS.initiator_derivation, INITIATOR_DERIVATION);
 });
 
-// ── The initiator traits, pinned (C3 left them for C6) ──────────────
+// ── The initiator traits ─────────────────────────────────────────────
 
-Deno.test("initiator traits: which statuses STAND equals today's on both sides", () => {
-  // Receivable: deriveOrderStatus's authored phase statuses.
-  const orderStands = INITIATOR_STATUSES.filter((s) => initiatorStatusStands("outbound", s)).map((s) => ORDER_STATUS_TO_OLD[s]);
-  assertEquals(orderStands, ["draft", "quoted", "canceled"]);
-  // Payable: PURCHASE_STATUS_TRAITS.authored on every status a purchase has today.
-  for (const s of INITIATOR_STATUSES) {
-    const old = PURCHASE_STATUS_TO_OLD[s];
-    if (old === null) continue;
-    assertEquals(initiatorStatusStands("inbound", s), PURCHASE_STATUS_TRAITS[old].authored, s);
+Deno.test("initiator traits: draft, quoted and canceled STAND on both ladders", () => {
+  for (const ladder of ["outbound", "inbound"] as const) {
+    assertEquals(INITIATOR_STATUSES.filter((s) => initiatorStatusStands(ladder, s)), ["draft", "quoted", "canceled"], ladder);
   }
-  // A draft or quoted purchase (W2) stands, as the order's does.
-  assert(initiatorStatusStands("inbound", "draft") && initiatorStatusStands("inbound", "quoted"));
+});
+
+Deno.test("initiator traits: `authored` is INITIATOR_USER_STATUSES and its complement INITIATOR_COMPUTED_STATUSES, on both ladders", () => {
+  assertEquals([...INITIATOR_USER_STATUSES, ...INITIATOR_COMPUTED_STATUSES].sort(), [...INITIATOR_STATUSES].sort());
+  for (const ladder of ["outbound", "inbound"] as const) {
+    for (const s of INITIATOR_STATUSES) {
+      const authored = CUSTODY_LADDERS[ladder].initiator_statuses[s].authored;
+      assertEquals(authored, (INITIATOR_USER_STATUSES as readonly string[]).includes(s), `${ladder} ${s}`);
+    }
+  }
+});
+
+Deno.test("initiator traits: the two sides differ only in what a plan creates and the labels (ruling 228)", () => {
+  // Every other trait is the same on both ladders. `creates` names the effect
+  // (demand vs supply); an RFQ (`quoted`) supplies nothing, while a quoted order
+  // holds demand. Labels are per side by design (Reserved / Ordered).
+  const CREATES: Readonly<Record<InitiatorStatus, readonly [string | null, string | null]>> = {
+    draft: [null, null],
+    quoted: ["demand", null],
+    committed: ["demand", "supply"],
+    active: ["demand", "supply"],
+    complete: ["demand", "supply"],
+    canceled: [null, null],
+  };
+  for (const s of INITIATOR_STATUSES) {
+    const out = CUSTODY_LADDERS.outbound.initiator_statuses[s];
+    const inb = CUSTODY_LADDERS.inbound.initiator_statuses[s];
+    assertEquals([out.authored, out.plan_stage, out.booking_status], [inb.authored, inb.plan_stage, inb.booking_status], s);
+    assertEquals([out.creates, inb.creates], CREATES[s], `${s} creates`);
+  }
 });
 
 Deno.test("initiator traits: receivable equals ORDER_STATUS_TRAITS (authored, plan, booking status, books nothing)", () => {
-  const planToOld = { quoted: "quoted", committed: "committed" } as const;
   for (const s of INITIATOR_STATUSES) {
     const next = CUSTODY_LADDERS.outbound.initiator_statuses[s];
-    const old = ORDER_STATUS_TRAITS[ORDER_STATUS_TO_OLD[s]];
+    const old = ORDER_STATUS_TRAITS[s];
     assertEquals(next.authored, old.authored, `${s} authored`);
-    assertEquals(next.plan_stage === null ? null : planToOld[next.plan_stage], old.planBucket, `${s} plan`);
+    assertEquals(next.plan_stage, old.planBucket, `${s} plan`);
     assertEquals(next.creates === null, old.booksNothing, `${s} creates`);
-    // Ruling 223: `draft` left the booking statuses at W2 C10, so a draft order's
-    // fresh booking takes none on both sides now (it read `"draft"` before).
-    // Both speak the one booking-status vocabulary since C10, so no map.
     assertEquals(next.booking_status, old.asBookingStatus, `${s} booking status`);
   }
-  assertEquals(Object.keys(ORDER_STATUS_TRAITS).sort(), [...ORDER_STATUSES].sort());
-});
-
-Deno.test("initiator traits: payable equals PURCHASE_STATUS_TRAITS where a purchase status exists today", () => {
-  for (const s of INITIATOR_STATUSES) {
-    const oldStatus = PURCHASE_STATUS_TO_OLD[s];
-    if (oldStatus === null) continue;
-    const next = CUSTODY_LADDERS.inbound.initiator_statuses[s];
-    const old = PURCHASE_STATUS_TRAITS[oldStatus];
-    assertEquals(next.plan_stage === null ? null : "committed", old.planBucket, `${s} plan`);
-    assertEquals(next.creates === null, old.planBucket === null, `${s} creates`);
-    // Ruling 228: `committed` is the operator's confirmation of an RFQ (`quoted`), a step today's
-    // purchase lacks, so it is authored while today's `active` it maps to is not.
-    if (s === "committed") {
-      assertEquals([next.authored, old.authored], [true, false]);
-      continue;
-    }
-    assertEquals(next.authored, old.authored, `${s} authored`);
-  }
-  assertEquals(Object.keys(PURCHASE_STATUS_TRAITS).sort(), [...PURCHASE_STATUSES].sort());
+  assertEquals(Object.keys(ORDER_STATUS_TRAITS).sort(), [...INITIATOR_STATUSES].sort());
 });
 
 // ── purchaseLineCoversAt ────────────────────────────────────────────
 
-Deno.test("purchaseLineCoversAt equals purchaseLineCovers on every status a purchase has today, and refuses draft/quoted (ruling 292)", () => {
+Deno.test("purchaseLineCoversAt: a line covers while its purchase supplies, and a Buy line never does (ruling 292)", () => {
+  const SUPPLIES: Readonly<Record<InitiatorStatus, boolean>> = {
+    draft: false,
+    quoted: false,
+    committed: true,
+    active: true,
+    complete: true,
+    canceled: false,
+  };
   for (const s of INITIATOR_STATUSES) {
-    const old = PURCHASE_STATUS_TO_OLD[s];
     for (const type of PURCHASE_ITEM_TYPES) {
-      const next = purchaseLineCoversAt(s, { type });
-      if (old === null) {
-        assertEquals(next, false, `a ${s} purchase's ${type} line neither commits cost nor bills`);
-        continue;
-      }
-      const today = purchaseLineCovers({ status: old }, { type });
-      assertEquals(next, today, `${s} ${type}`);
+      assertEquals(purchaseLineCoversAt(s, { type }), SUPPLIES[s] && type !== "sale", `${s} ${type}`);
     }
   }
 });

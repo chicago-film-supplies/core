@@ -428,46 +428,6 @@ export function isKeptBooking(b: Pick<Booking, "quantity_ordered">): boolean {
   return b.quantity_ordered === 0;
 }
 
-/** The order statuses an operator AUTHORS and the bookings never override. */
-const AUTHORED_PHASE_STATUSES: ReadonlySet<OrderStatusType> = new Set(["draft", "quoted", "canceled"]);
-
-/** Keys holding custody PAST the prep shelf: `held` and every terminal key. */
-const PAST_PREP_KEYS: readonly CustodyStage[] = CUSTODY_HISTORY_KEYS.filter((k) => k !== "staged");
-
-/**
- * An order's status as `authored ⊕ derived` (stock campaign decision 2): the
- * operator's status where the operator owns it, otherwise the phase read off
- * its bookings.
- *
- * | stored | status |
- * |---|---|
- * | `draft`, `quoted`, `canceled` | the stored status, always |
- * | `committed`, `active`, `complete`, and no booking the order asks for | the stored status: there is no work to read a phase off |
- * | `committed`, `active`, `complete` | `complete` when every booking is closed (`isBookingClosed`, a kept one included), else `active` when any custody is past the prep shelf, else `committed` |
- *
- * So a complete order REOPENS when an edit raises a line (the raise lands
- * `committed` and the order reads `active`), and re-completes when the raise is
- * lowered; a `committed` order whose units went out reads `active` whichever
- * writer moved them (census 6 found 11 stuck `committed` in prod). It absorbs
- * the api's `bookingsCompleteOrder`: a canceled order whose kept bookings close
- * stays canceled, and kept bookings alone never complete an order — yet an OPEN
- * kept booking still holds one open.
- *
- * ⚠️ **The "no booking the order asks for" row is load-bearing.** An order of
- * only service lines books nothing; without the row every such complete order
- * would read `committed` on its next save.
- */
-export function deriveOrderStatus(
-  stored: OrderStatusType,
-  bookings: ReadonlyArray<Pick<Booking, "type" | "breakdown" | "quantity_ordered">>,
-): OrderStatusType {
-  if (AUTHORED_PHASE_STATUSES.has(stored)) return stored;
-  if (!bookings.some((b) => !isKeptBooking(b))) return stored;
-  if (isOrderBookingsClosed(bookings)) return "complete";
-  if (bookings.some((b) => sumBreakdownKeys(b.breakdown, PAST_PREP_KEYS) > 0)) return "active";
-  return "committed";
-}
-
 /** One booking that blocks a cancel, and what it still holds. */
 export interface CancelBlocker {
   uid: string;

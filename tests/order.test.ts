@@ -1035,37 +1035,40 @@ import {
   BILLABLE_ORDER_STATUSES,
   BOOKS_NOTHING_ORDER_STATUSES,
   CARD_BEARING_ORDER_STATUSES,
-  getOrderStatusTransitions,
-  isValidOrderStatusTransition,
-  ORDER_COMPUTED_STATUSES,
   ORDER_STATUS_ALLOCATES_STOCK,
   ORDER_STATUS_AS_BOOKING_STATUS,
   ORDER_STATUS_TRAITS,
   ORDER_STATUSES,
-  ORDER_USER_STATUSES,
   REPRICEABLE_ORDER_STATUSES,
   TERMINAL_ORDER_STATUSES,
 } from "../src/schemas/order.ts";
+// Shared with the purchase since the W2 cutover (ruling 228).
+import {
+  INITIATOR_COMPUTED_STATUSES,
+  INITIATOR_USER_STATUSES,
+  initiatorStatusTransitions,
+  isValidInitiatorStatusTransition,
+} from "../src/schemas/custody-ladders.ts";
 
-Deno.test("getOrderStatusTransitions returns the other user statuses for a user status", () => {
-  assertEquals(getOrderStatusTransitions("draft"), ["quoted", "committed", "canceled"]);
-  assertEquals(getOrderStatusTransitions("quoted"), ["draft", "committed", "canceled"]);
-  assertEquals(getOrderStatusTransitions("committed"), ["draft", "quoted", "canceled"]);
-  assertEquals(getOrderStatusTransitions("canceled"), ["draft", "quoted", "committed"]);
+Deno.test("initiatorStatusTransitions returns the other user statuses for a user status", () => {
+  assertEquals(initiatorStatusTransitions("draft"), ["quoted", "committed", "canceled"]);
+  assertEquals(initiatorStatusTransitions("quoted"), ["draft", "committed", "canceled"]);
+  assertEquals(initiatorStatusTransitions("committed"), ["draft", "quoted", "canceled"]);
+  assertEquals(initiatorStatusTransitions("canceled"), ["draft", "quoted", "committed"]);
 });
 
-Deno.test("getOrderStatusTransitions: complete has none; active may only be canceled (decision 13)", () => {
-  assertEquals(getOrderStatusTransitions("complete"), []);
-  assertEquals(getOrderStatusTransitions("active"), ["canceled"]);
-  assertEquals(isValidOrderStatusTransition("active", "canceled", "manual"), true);
-  assertEquals(isValidOrderStatusTransition("active", "draft", "manual"), false);
+Deno.test("initiatorStatusTransitions: complete has none; active may only be canceled (decision 13)", () => {
+  assertEquals(initiatorStatusTransitions("complete"), []);
+  assertEquals(initiatorStatusTransitions("active"), ["canceled"]);
+  assertEquals(isValidInitiatorStatusTransition("active", "canceled", "manual"), true);
+  assertEquals(isValidInitiatorStatusTransition("active", "draft", "manual"), false);
 });
 
 Deno.test("order status traits: user and computed statuses partition ORDER_STATUSES, and `authored` is the user set", () => {
-  assertEquals([...ORDER_USER_STATUSES, ...ORDER_COMPUTED_STATUSES].sort(), [...ORDER_STATUSES].sort());
-  assertEquals(new Set(ORDER_USER_STATUSES).size + new Set(ORDER_COMPUTED_STATUSES).size, ORDER_STATUSES.length);
+  assertEquals([...INITIATOR_USER_STATUSES, ...INITIATOR_COMPUTED_STATUSES].sort(), [...ORDER_STATUSES].sort());
+  assertEquals(new Set(INITIATOR_USER_STATUSES).size + new Set(INITIATOR_COMPUTED_STATUSES).size, ORDER_STATUSES.length);
   for (const s of ORDER_STATUSES) {
-    assertEquals(ORDER_STATUS_TRAITS[s].authored, (ORDER_USER_STATUSES as readonly string[]).includes(s), s);
+    assertEquals(ORDER_STATUS_TRAITS[s].authored, (INITIATOR_USER_STATUSES as readonly string[]).includes(s), s);
   }
 });
 
@@ -1090,34 +1093,34 @@ Deno.test("order status traits: every derived subset equals the hand-written set
   }
 });
 
-Deno.test("isValidOrderStatusTransition accepts no-op writes", () => {
-  for (const s of [...ORDER_USER_STATUSES, ...ORDER_COMPUTED_STATUSES]) {
-    assertEquals(isValidOrderStatusTransition(s, s, "manual"), true, `same-status no-op for "${s}"`);
+Deno.test("isValidInitiatorStatusTransition accepts no-op writes", () => {
+  for (const s of [...INITIATOR_USER_STATUSES, ...INITIATOR_COMPUTED_STATUSES]) {
+    assertEquals(isValidInitiatorStatusTransition(s, s, "manual"), true, `same-status no-op for "${s}"`);
   }
 });
 
-Deno.test("isValidOrderStatusTransition rejects manual writes into computed statuses", () => {
-  assertEquals(isValidOrderStatusTransition("committed", "active", "manual"), false);
-  assertEquals(isValidOrderStatusTransition("draft", "active", "manual"), false);
-  assertEquals(isValidOrderStatusTransition("quoted", "complete", "manual"), false);
+Deno.test("isValidInitiatorStatusTransition rejects manual writes into computed statuses", () => {
+  assertEquals(isValidInitiatorStatusTransition("committed", "active", "manual"), false);
+  assertEquals(isValidInitiatorStatusTransition("draft", "active", "manual"), false);
+  assertEquals(isValidInitiatorStatusTransition("quoted", "complete", "manual"), false);
 });
 
-Deno.test("isValidOrderStatusTransition rejects manual writes out of computed statuses", () => {
-  assertEquals(isValidOrderStatusTransition("active", "committed", "manual"), false);
-  assertEquals(isValidOrderStatusTransition("complete", "draft", "manual"), false);
-  assertEquals(isValidOrderStatusTransition("complete", "canceled", "manual"), false);
+Deno.test("isValidInitiatorStatusTransition rejects manual writes out of computed statuses", () => {
+  assertEquals(isValidInitiatorStatusTransition("active", "committed", "manual"), false);
+  assertEquals(isValidInitiatorStatusTransition("complete", "draft", "manual"), false);
+  assertEquals(isValidInitiatorStatusTransition("complete", "canceled", "manual"), false);
 });
 
-Deno.test("isValidOrderStatusTransition allows propagation writes into computed statuses", () => {
-  assertEquals(isValidOrderStatusTransition("committed", "active", "propagation"), true);
-  assertEquals(isValidOrderStatusTransition("active", "complete", "propagation"), true);
-  assertEquals(isValidOrderStatusTransition("committed", "complete", "propagation"), true);
+Deno.test("isValidInitiatorStatusTransition allows propagation writes into computed statuses", () => {
+  assertEquals(isValidInitiatorStatusTransition("committed", "active", "propagation"), true);
+  assertEquals(isValidInitiatorStatusTransition("active", "complete", "propagation"), true);
+  assertEquals(isValidInitiatorStatusTransition("committed", "complete", "propagation"), true);
 });
 
-Deno.test("isValidOrderStatusTransition allows manual transitions between user statuses", () => {
-  assertEquals(isValidOrderStatusTransition("draft", "quoted", "manual"), true);
-  assertEquals(isValidOrderStatusTransition("quoted", "committed", "manual"), true);
-  assertEquals(isValidOrderStatusTransition("committed", "canceled", "manual"), true);
+Deno.test("isValidInitiatorStatusTransition allows manual transitions between user statuses", () => {
+  assertEquals(isValidInitiatorStatusTransition("draft", "quoted", "manual"), true);
+  assertEquals(isValidInitiatorStatusTransition("quoted", "committed", "manual"), true);
+  assertEquals(isValidInitiatorStatusTransition("committed", "canceled", "manual"), true);
 });
 
 // ── Discount rate bounds ──────────────────────────────────────────

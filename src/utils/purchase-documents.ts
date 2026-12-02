@@ -143,15 +143,6 @@ function substitutedForOf(row: PurchaseDocumentItem): PurchaseDocumentProductIte
 }
 
 /**
- * Does this purchase line COUNT for coverage — a subrent, charge or replacement
- * line whose purchase was not canceled? A line closed to nothing is removed
- * (ruling 47), so every line still present covered what it covered.
- */
-export function purchaseLineCovers(purchase: Pick<Purchase, "status">, item: Pick<PurchaseItem, "type">): boolean {
-  return purchase.status !== "canceled" && item.type !== "sale";
-}
-
-/**
  * **A purchase as the billing account reads it** (`accountBilling("payable", …)`,
  * `accountInitiator`): its uid, its rows and its pairs. A purchase row is not an
  * order line by type, though the fold reads only what both carry, so the one

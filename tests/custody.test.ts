@@ -724,7 +724,7 @@ Deno.test("custody - ONE status rule: a mixed booking reads off its breakdown, n
   // function reads the units off the stages (ruling 223), and each case's
   // stages sum to it.
   const status = (breakdown: Partial<BookingBreakdown>, _quantity: number, type: Booking["type"] = "rental") =>
-    deriveLadderStatus("outbound", { type, stages: bd(breakdown) });
+    deriveLadderStatus("outbound", { type, breakdown: bd(breakdown) });
   // The manager's forward rule said part-prepped here; the breakdown says units are out.
   assertEquals(status({ committed: 1, staged: 1, held: 1 }, 3), "active");
   // Mixed plan keys read as the further one.
@@ -758,7 +758,7 @@ Deno.test("custody - deriveLadderStatus (outbound) is total over every breakdown
         : b.committed > 0
         ? "committed"
         : "quoted";
-      assertEquals(deriveLadderStatus("outbound", { type, stages: b }), expected, `${type} ${JSON.stringify(b)}`);
+      assertEquals(deriveLadderStatus("outbound", { type, breakdown: b }), expected, `${type} ${JSON.stringify(b)}`);
       checked++;
     }
   }
