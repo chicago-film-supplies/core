@@ -367,7 +367,7 @@ const purchaseCardRules: CollectionRule[] = [
     fields: [
       { source: ["status"], target: ["status"], transform: "computeCardStatusFromPurchase(purchase, card.status)" },
       { source: ["items", "quantity"], target: ["status"], transform: "see status — received > returned on any row is `active`; complete once every row received its quantity and returned it (row custody from the journal, C8)" },
-      { source: ["items", "path"], target: ["action"], transform: "computeCardActionFromPurchase — return_to_supplier while any row has units in custody" },
+      { source: ["items", "path"], target: ["action"], transform: "computeCardActionFromPurchase — send_back while any row has units in custody" },
       { source: ["destinations", "dates", "collection_end"], target: ["dates", "start"], transform: "purchaseCardDue — the earliest due-back among open lines, read off each line's pair" },
       { source: ["number"], target: ["purchases", "number"] },
       { source: ["supplier"], target: ["purchases", "supplier"] },

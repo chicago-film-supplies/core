@@ -197,7 +197,8 @@ function isPendingBefore(bd: BookingBreakdown): boolean {
 /**
  * Which way this leg's work is going, from its bookings' custody.
  *
- * ⚠️ **The predicate is `getStageForBookings(…) === "return"`, spelled out.**
+ * ⚠️ **The predicate is `sectionForBookings("outbound", …) === "return"`
+ * (`utils/custody-sections.ts`), spelled out.**
  * That ladder is committed → staged → rental `held`, so "in flight" means no
  * `committed` and no `staged` anywhere on the leg plus at least one RENTAL
  * holding `held`. `quoted` is checked after `held` there and so does not enter

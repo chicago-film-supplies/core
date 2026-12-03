@@ -153,9 +153,6 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
   "fulfillment-items": [
 
   ],
-  "fulfillment-stage": [
-
-  ],
   "fulfillments": [
     { name: "buildPackingList", expr: "it.fulfillments.buildPackingList(items, consolidated, destinationDividerUid)", desc: "Build a packing list from order line items.", returns: "PackingListItem[] | ConsolidatedItem[]" },
     { name: "componentDepthOf", expr: "it.fulfillments.componentDepthOf(items)", desc: "How deep a line sits UNDER ANOTHER LINE — 0 for a top-level line, 1 for a kit component, 2 for a component of a component. What a document indents by.", returns: "fnOrConstructor" },

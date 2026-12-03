@@ -96,7 +96,6 @@
     "./utils/item-rules": "./src/utils/item-rules.ts",
     "./utils/line-edit": "./src/utils/line-edit.ts",
     "./utils/journal": "./src/utils/journal.ts",
-    "./utils/fulfillment-stage": "./src/utils/fulfillment-stage.ts",
     "./utils/locations": "./src/utils/locations.ts",
     "./utils/allocation": "./src/utils/allocation.ts",
     "./utils/stock": "./src/utils/stock.ts",

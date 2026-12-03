@@ -393,7 +393,7 @@ export function isOrderBookingsClosed(
  * same split {@link isBookingClosed} makes. Read off the table since W2 C10, as
  * `inboundLiveCustody` already was, so the two ladders cannot disagree.
  *
- * ⚠️ **Not `custodyMovedQuantity`.** That counts `ended`/`lost`/`damaged`
+ * ⚠️ **Not {@link hasCustodyHistory}.** That counts `ended`/`lost`/`damaged`
  * too — it answers "did custody ever move?", which decides whether a booking
  * may be DELETED (never, once it has any history — api-cloudrun#1147, Q4).
  * This answers "what is still out there?", which decides how much of a removed

@@ -2,7 +2,7 @@
  * `FulfillmentSchema`'s own test file — the sibling of `tests/order.test.ts` and
  * `tests/invoice.test.ts`, which is worth noting because it did not exist until
  * core#97. The grain had `tests/fulfillment-items.test.ts` (the array rebuild)
- * and `tests/fulfillment-stage.test.ts` (the picker stage fold), and no home for
+ * and the picker stage fold (now `tests/custody-sections.test.ts`), and no home for
  * a claim about the SCHEMA — which is the same asymmetry, one layer out, as the
  * missing input schema these first arms cover.
  */

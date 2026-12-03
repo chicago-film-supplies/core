@@ -195,8 +195,8 @@ export const DOMAIN_EVENT_MSGS = [
   // does NOT reach this.
   "fulfillment_sync_items_skipped_no_bookings",
   // An order edit was refused on one or more fulfillment rows because custody
-  // had moved — `custodyMovedQuantity` from `@cfs/core/utils/fulfillment-stage`
-  // is non-zero, so the quantity is a physical fact about where the goods are
+  // had moved — `hasCustodyHistory` from `@cfs/core/utils/bookings`
+  // is true, so the quantity is a physical fact about where the goods are
   // rather than a plan the order may restate.
   //
   // ⭐ **This is the answer to "why didn't my order change reach the picker",

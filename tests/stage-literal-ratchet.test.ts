@@ -78,7 +78,6 @@ const BASELINE: Readonly<Record<string, number>> = {
   "src/utils/custody-offers.ts": 1,
   "src/utils/custody-status.ts": 2,
   "src/utils/custody.ts": 19,
-  "src/utils/fulfillment-stage.ts": 4,
   "src/utils/journal.ts": 5,
   "src/utils/movements.ts": 3,
   "src/utils/replacements.ts": 3,

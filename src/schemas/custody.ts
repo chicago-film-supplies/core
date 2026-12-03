@@ -6,7 +6,7 @@
  * a sequence of these rows, the manager builds its menus from them, and a
  * repair script decomposes a breakdown delta into them. Before this table the
  * rule lived in three places — the manager's menus and its breakdown flattening,
- * the alternates vocabulary in `utils/fulfillment-stage.ts`, and the api's
+ * the alternates vocabulary in the since-deleted `fulfillment-stage` module, and the api's
  * `deriveCustodyTransitions`, which reverse-engineered movements from an
  * absolute breakdown — and they had drifted: the manager offered
  * `reserved → lost` and the api accepted it with no movement and no record.

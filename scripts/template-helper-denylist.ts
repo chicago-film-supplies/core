@@ -810,6 +810,8 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // ruling 216): which column pairs a ladder draws and where a booking set
   // stands. A page's layout over live bookings; a template renders a document.
   "custody-sections": [
+    "forwardWorkOpen",
+    "isWorkSection",
     "pageSections",
     "sectionForBookings",
     "sectionLabel",
@@ -1005,24 +1007,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "resolveClassTaxes",
     "taxClassMatrix",
     "validateTaxSetup",
-  ],
-  // The whole CUSTODY model, denylisted wholesale. A template renders a
-  // document that has already been written; none of these answers a question
-  // about the page (which transitions are LEGAL is `utils/custody`'s question,
-  // a warehouse decision and not a rendering one), and a `fulfillments`-sourced
-  // family has no bookings to ask about in the first place: `it.fulfillments` is
-  // a namespace over the document's items and destinations.
-  "fulfillment-stage": [
-    "bookingsComplete",
-    "bucketsForBookingSide",
-    "bucketsForStageSide",
-    "canPrepCheckout",
-    "checkoutUnits",
-    "checkoutableQuantity",
-    "custodyMovedQuantity",
-    "getStageForBookings",
-    "qtyOnStageSide",
-    "returnableQuantity",
   ],
   // `deriveName` stays visible — joining name parts into a display string is
   // exactly what a rendered document does with a contact. Its inverse does not:

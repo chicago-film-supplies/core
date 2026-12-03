@@ -38,7 +38,7 @@
  *
  * @module
  */
-import type { CustodyStage } from "./custody-ladders.ts";
+import type { CustodyStage, LadderSectionId } from "./custody-ladders.ts";
 import type { CustodyRuleId, InboundCustodyRuleId } from "./custody.ts";
 import type { OOSReasonType } from "./common.ts";
 import type { KeptSeparateId } from "./sided.ts";
@@ -180,8 +180,8 @@ export interface LadderTransition<R extends string> {
   rule: R;
   /** The operator-facing verb on this ladder. */
   label: string;
-  /** The menu group: one of the ladder's `CUSTODY_LADDERS[l].sections` (ruling 236). */
-  section: string;
+  /** The menu group: one of the ladder's `CUSTODY_LADDERS[l].sections` (rulings 236, 252). */
+  section: LadderSectionId;
   /** Per stock-holding line type: the arm, or `null` where that type may not take the step. */
   arms: { rental: TransitionArm | null; sale: TransitionArm | null };
   /** The movement's service axis (a flag or a settle), or `null`. */

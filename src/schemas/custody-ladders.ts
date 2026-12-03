@@ -118,6 +118,66 @@ export interface InitiatorStatusTraits {
   booking_status: BookingStatusType | null;
 }
 
+// ── Sections (ruling 252) ────────────────────────────────────────────
+
+/**
+ * **The custody page's WORK sections, on both ladders**: each owns one forward
+ * chain step an operator sends (`committed → staged`, `staged → held`,
+ * `held → ended`), and draws one column pair on the page. A card's next action
+ * is one of these.
+ *
+ * ⚠️ The section ids are per LADDER (Prep vs Receive), unlike the stages: a
+ * section names the operator's task, and the two ladders' tasks differ in kind
+ * (prep a delivery vs receive a delivery). The step they own is the same.
+ */
+export const CUSTODY_WORK_SECTIONS: readonly ["prep", "checkout", "return", "receive", "put_away", "send_back"] = [
+  "prep",
+  "checkout",
+  "return",
+  "receive",
+  "put_away",
+  "send_back",
+];
+/** One {@link CUSTODY_WORK_SECTIONS} member. */
+export type CustodyWorkSection = typeof CUSTODY_WORK_SECTIONS[number];
+
+/** The out-of-service sections: they own only off-chain steps and draw no columns. */
+export const CUSTODY_SERVICE_SECTIONS: readonly ["service", "settle"] = ["service", "settle"];
+/** One {@link CUSTODY_SERVICE_SECTIONS} member. */
+export type CustodyServiceSection = typeof CUSTODY_SERVICE_SECTIONS[number];
+
+/** A section a ladder lists (`CustodyLadder.sections`) and a transition arm names. */
+export type LadderSectionId = CustodyWorkSection | CustodyServiceSection;
+
+/**
+ * **Every section a custody page can stand at, on both ladders** (ruling 252;
+ * it replaced the outbound-only `FULFILLMENT_STAGES`): the page's two ends,
+ * `quoted` (before any work) and `complete` (nothing left), around every
+ * ladder's sections.
+ *
+ * Closed both ways: a ladder's `sections`, its `section_labels` and every
+ * transition arm's `section` are typed off it, so an unknown section does not
+ * compile, and `tests/custody-sections.test.ts` fails on a member no ladder
+ * uses or two ladders share.
+ */
+export const CUSTODY_SECTIONS: readonly [
+  "quoted",
+  "prep",
+  "checkout",
+  "return",
+  "receive",
+  "put_away",
+  "send_back",
+  "service",
+  "settle",
+  "complete",
+] = ["quoted", "prep", "checkout", "return", "receive", "put_away", "send_back", "service", "settle", "complete"];
+/** One {@link CUSTODY_SECTIONS} member. */
+export type CustodySection = typeof CUSTODY_SECTIONS[number];
+
+const _sectionParity: _Both<CustodySection, "quoted" | "complete" | LadderSectionId> = true;
+void _sectionParity;
+
 // ── The per-ladder shape ─────────────────────────────────────────────
 
 /** One stage's entry on one ladder (ruling 219: per stage name). */
@@ -181,14 +241,14 @@ export interface CustodyLadder<T extends string> {
   /** Every line type, total over the ladder's types. */
   line_types: Readonly<Record<T, LineTypeEntry>>;
   /** The rules' menu groups, in order (ruling 236 names the rule field `section`). */
-  sections: readonly string[];
+  sections: readonly LadderSectionId[];
   /**
    * Each section's operator-facing name, as the custody page heads its column
    * pair (Prep / Receive). Total over {@link sections}; the page's two ends,
    * `quoted` and `complete`, are named by `sectionLabel`
    * (`utils/custody-sections.ts`).
    */
-  section_labels: Readonly<Record<string, string>>;
+  section_labels: Readonly<Partial<Record<LadderSectionId, string>>>;
   /** The stage a staging location holds. */
   staging: CustodyStage;
   /** The booking statuses' traits on this ladder. */

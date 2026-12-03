@@ -48,7 +48,6 @@ import * as xeroSyncUtils from "../src/utils/xero-sync.ts";
 import * as fulfillmentUtils from "../src/utils/fulfillments.ts";
 import * as fulfillmentItemUtils from "../src/utils/fulfillment-items.ts";
 import * as fulfillmentBookingRowUtils from "../src/utils/fulfillment-booking-rows.ts";
-import * as fulfillmentStageUtils from "../src/utils/fulfillment-stage.ts";
 import * as locationUtils from "../src/utils/locations.ts";
 import * as moneyUtils from "../src/utils/money.ts";
 import * as movementUtils from "../src/utils/movements.ts";
@@ -196,12 +195,6 @@ const UTIL_MODULES: Record<string, Record<string, unknown>> = {
   // revisions and a write. A template renders one document already written.
   // Listed so the drift guard sees its exports.
   "stored-only-rows": storedOnlyRowUtils,
-  // Same exception again: `utils/fulfillment-stage.ts` is the CUSTODY model —
-  // where a booking's units are, what may move them, which transitions are
-  // legal. A template renders a document, not a warehouse decision, and a
-  // fulfillment template has no bookings to ask about in the first place.
-  // Listed so the drift guard sees its exports.
-  "fulfillment-stage": fulfillmentStageUtils,
   // Same exception once more: `utils/substitutions.ts` answers *"is this row's
   // absence or presence explained by a substitution?"* — a WRITE-time question
   // about reconciling a document against its order. A template renders one
@@ -243,7 +236,7 @@ const UTIL_MODULES: Record<string, Record<string, unknown>> = {
   "order-edit-delta": orderEditDeltaUtils,
   "order-lines": orderLineUtils,
   pickSheets: pickSheetUtils,
-  // Same exception as `fulfillment-stage` and `item-pairing`, and for the
+  // Same exception as `custody-sections` and `item-pairing`, and for the
   // sharper version of their reason: `utils/pick-sheet-fold.ts` BUILDS the pick
   // sheet a template is later handed. It takes `bookings` and `fulfillments`,
   // neither of which a render context holds, and its output is `it.doc` itself —

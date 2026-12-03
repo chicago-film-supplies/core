@@ -77,7 +77,7 @@ import { parseMovementId } from "./movements.ts";
 export interface LadderOfferContext {
   /**
    * Whether forward steps into staging and onto the holder are open
-   * (`canPrepCheckout` on a fulfillment). Returns and losses are never gated.
+   * (`forwardWorkOpen`, `utils/custody-sections.ts`). Returns and losses are never gated.
    */
   canStage: boolean;
   /** Returned units not yet flagged (`CustodyApplyContext.unflaggedReturned`); absent, every one at `ended`. */

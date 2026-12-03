@@ -17,9 +17,9 @@
  *
  * ## Kept apart on purpose
  *
- * `getStageForBookings`, `qtyOnStageSide` and `custodyMovedQuantity`
- * (`utils/fulfillment-stage.ts`) answer rendering and freeze questions, not
- * legality ones, and must not be folded in here.
+ * `sectionForBookings` and `unitsOnSide` (`utils/custody-sections.ts`) and
+ * `hasCustodyHistory` (`utils/bookings.ts`) answer rendering and freeze
+ * questions, not legality ones, and must not be folded in here.
  *
  * @module
  */
@@ -473,7 +473,7 @@ export interface CustodyOffer {
 export interface CustodyOfferContext {
   /**
    * Whether prep and check-out are open for the fulfillment's status
-   * (`canPrepCheckout`, `utils/fulfillment-stage.ts`). Returns and losses are
+   * (`forwardWorkOpen`, `utils/custody-sections.ts`). Returns and losses are
    * never gated: a checked-out rental always needs returning.
    */
   canPrepCheckout: boolean;
@@ -495,8 +495,8 @@ export interface CustodyOfferContext {
  * Every action the UI may offer on this booking, natural next first, then
  * forward in ladder order, then undos.
  *
- * It replaced the alternates vocabulary in `utils/fulfillment-stage.ts`
- * (removed in custody-actions P4). Two behaviours
+ * It replaced the alternates vocabulary in the since-deleted
+ * `fulfillment-stage` module (removed in custody-actions P4). Two behaviours
  * change, both by owner ruling (2026-09-29):
  *
  * - **No pre-departure loss.** `committed`/`staged` units are never offered

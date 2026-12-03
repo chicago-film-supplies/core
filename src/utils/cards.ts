@@ -211,7 +211,7 @@ export function computeCardStatusFromBookings(
  *
  * Side-scoped by design: a start card never reports `return` and an end card
  * never reports `prep`/`checkout` — unlike the manager's destination-wide
- * `getStageForBookings`, which collapses both sides into one stage.
+ * `sectionForBookings` (`utils/custody-sections.ts`), which collapses both sides into one section.
  *
  * @param edge     Which card edge — selects the per-edge rule + sibling set.
  * @param siblings Bookings filtered to the relevant destination side.
@@ -354,7 +354,7 @@ export function computeCardStatusFromPurchase(
 }
 
 /**
- * A subrent return card's next action: `return_to_supplier` while any unit is
+ * A subrent return card's next action: `send_back` while any unit is
  * in custody, `null` otherwise. Derived from the same buckets as
  * {@link computeCardStatusFromPurchase}, so the two cannot disagree about
  * whether there is a return to make.
@@ -363,7 +363,7 @@ export function computeCardActionFromPurchase(
   purchase: Pick<Purchase, "items">,
   custody: PurchaseCardCustody,
 ): CardAction | null {
-  return unitsInCustody(purchase, custody) ? { source: "purchase", value: "return_to_supplier" } : null;
+  return unitsInCustody(purchase, custody) ? { source: "purchase", value: "send_back" } : null;
 }
 
 /**

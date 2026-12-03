@@ -428,7 +428,7 @@ function purchaseCard(over: Record<string, unknown> = {}) {
     uid_list: "field-service",
     uid_thread: "testcard100000000000",
     status: "active",
-    action: { source: "purchase", value: "return_to_supplier" },
+    action: { source: "purchase", value: "send_back" },
     subject: "Return 10 × J-2000 to Baycom (PO-212)",
     dates: { start: "2026-10-25T17:00:00.000-05:00", end: null },
     date_fs: mockTimestamp,
@@ -517,8 +517,8 @@ const custodyAt = (path: readonly string[], received: number, returned = 0) =>
 Deno.test("computeCardStatusFromPurchase / computeCardActionFromPurchase — the table", () => {
   const cases: [string, "active" | "canceled" | "complete", Partial<PurchaseRentalItem>, [number, number], string, string | null][] = [
     ["nothing received", "active", {}, [0, 0], "planned", null],
-    ["received, none returned", "active", {}, [10, 0], "active", "return_to_supplier"],
-    ["partly returned", "active", {}, [10, 4], "active", "return_to_supplier"],
+    ["received, none returned", "active", {}, [10, 0], "active", "send_back"],
+    ["partly returned", "active", {}, [10, 4], "active", "send_back"],
     ["all received returned, more to come", "active", {}, [6, 6], "planned", null],
     ["all returned, the rest closed off the line", "active", { quantity: 6 }, [6, 6], "complete", null],
     ["all returned", "complete", {}, [10, 10], "complete", null],

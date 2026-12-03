@@ -1248,6 +1248,15 @@ interface BulkInboundBookingUpdateInputType {
 }
 ```
 
+### `CARD_ACTION_LADDER`
+
+The ladder a card's action is read on, by the action's source: a fulfillment
+card's bookings are the order's, a purchase card's the purchase's.
+
+```ts
+const CARD_ACTION_LADDER: Readonly<typeLiteral>;
+```
+
 ### `CARD_BEARING_ORDER_STATUSES`
 
 These carry live event cards (`cardBearing`): `{quoted, committed, active, complete}`.
@@ -1640,6 +1649,30 @@ The manager de-duplicates its menus by these ids, never by a label.
 const CUSTODY_RULE_IDS: "prep" | "unprep" | "check_out" | "check_out_undo" | "check_in" | "check_in_undo" | "mark_lost" | "mark_lost_undo" | "mark_damaged" | "mark_damaged_undo" | "mark_lost_returned" | "mark_lost_returned_undo" | "flag_damaged_returned" | "flag_damaged_returned_undo" | "mark_cleaning" | "mark_cleaning_undo" | "mark_maintenance" | "mark_maintenance_undo" | "flag_cleaning_returned" | "flag_cleaning_returned_undo" | "flag_maintenance_returned" | "flag_maintenance_returned_undo" | "reclassify_damaged_to_cleaning" | "reclassify_damaged_to_maintenance" | "reclassify_cleaning_to_damaged" | "reclassify_cleaning_to_maintenance" | "reclassify_maintenance_to_damaged" | "reclassify_maintenance_to_cleaning"[];
 ```
 
+### `CUSTODY_SECTIONS`
+
+**Every section a custody page can stand at, on both ladders** (ruling 252;
+it replaced the outbound-only `FULFILLMENT_STAGES`): the page's two ends,
+`quoted` (before any work) and `complete` (nothing left), around every
+ladder's sections.
+
+Closed both ways: a ladder's `sections`, its `section_labels` and every
+transition arm's `section` are typed off it, so an unknown section does not
+compile, and `tests/custody-sections.test.ts` fails on a member no ladder
+uses or two ladders share.
+
+```ts
+const CUSTODY_SECTIONS: readonly ["quoted", "prep", "checkout", "return", "receive", "put_away", "send_back", "service", "settle", "complete"];
+```
+
+### `CUSTODY_SERVICE_SECTIONS`
+
+The out-of-service sections: they own only off-chain steps and draw no columns.
+
+```ts
+const CUSTODY_SERVICE_SECTIONS: readonly ["service", "settle"];
+```
+
 ### `CUSTODY_STAGES`
 
 **The stored stage names, the same on both ladders** (ruling 220): the keys of
@@ -1671,6 +1704,21 @@ alone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple.
 
 ```ts
 const CUSTODY_TRANSITION_IDS: readonly ["committed_to_staged", "staged_to_committed", "staged_to_held", "held_to_staged", "held_to_ended", "ended_to_held", "held_to_lost", "lost_to_held", "held_to_damaged", "damaged_to_held", "ended_to_lost", "lost_to_ended", "ended_to_damaged", "damaged_to_ended", "held_to_cleaning", "cleaning_to_held", "ended_to_cleaning", "cleaning_to_ended", "held_to_maintenance", "maintenance_to_held", "ended_to_maintenance", "maintenance_to_ended", "damaged_to_cleaning", "damaged_to_maintenance", "cleaning_to_damaged", "cleaning_to_maintenance", "maintenance_to_damaged", "maintenance_to_cleaning", "staged_to_damaged", "damaged_to_staged", "held_to_lost_unrecovered", "lost_unrecovered_to_held"];
+```
+
+### `CUSTODY_WORK_SECTIONS`
+
+**The custody page's WORK sections, on both ladders**: each owns one forward
+chain step an operator sends (`committed → staged`, `staged → held`,
+`held → ended`), and draws one column pair on the page. A card's next action
+is one of these.
+
+⚠️ The section ids are per LADDER (Prep vs Receive), unlike the stages: a
+section names the operator's task, and the two ladders' tasks differ in kind
+(prep a delivery vs receive a delivery). The step they own is the same.
+
+```ts
+const CUSTODY_WORK_SECTIONS: readonly ["prep", "checkout", "return", "receive", "put_away", "send_back"];
 ```
 
 ### `CacheGeocodes`
@@ -1785,6 +1833,8 @@ type CardAction = typeLiteral | typeLiteral;
 ### `CardActionSchema`
 
 Zod schema for CardAction (discriminated on `source`; JSR no-slow-types-safe).
+The value must be a work section of the source's ladder
+({@link CARD_ACTION_LADDER}): a fulfillment card never says `receive`.
 
 ```ts
 const CardActionSchema: z.ZodType<CardAction>;
@@ -1857,6 +1907,17 @@ const CardAttachmentTypeEnumSchema: z.ZodType<CardAttachmentTypeEnum>;
 type CardCreated = EventEnvelope<Card> & typeLiteral;
 ```
 
+### `CardCustodyActionEnum`
+
+A card's next step: a custody WORK section (`CUSTODY_WORK_SECTIONS`, ruling
+252), the same vocabulary the custody page draws its columns from. Until W2 a
+fulfillment card spoke `prep | checkout | return` and a subrent's return card
+`return_to_supplier` (now `send_back`).
+
+```ts
+const CardCustodyActionEnum: z.ZodType<CustodyWorkSection>;
+```
+
 ### `CardDates`
 
 Zod schema for the card dates sub-object.
@@ -1884,22 +1945,6 @@ interface CardDatesType {
 
 ```ts
 type CardDeleted = EventEnvelope<Card> & typeLiteral;
-```
-
-### `CardFulfillmentAction`
-
-The next fulfillment step a fulfillment-sourced card surfaces on its button.
-
-```ts
-type CardFulfillmentAction = indexedAccess;
-```
-
-### `CardFulfillmentActionEnum`
-
-Zod schema for CardFulfillmentAction.
-
-```ts
-const CardFulfillmentActionEnum: z.ZodType<CardFulfillmentAction>;
 ```
 
 ### `CardFulfillmentsSource`
@@ -2022,22 +2067,6 @@ interface CardOrganizationType {
   uid: string | null;
   path: OrgPathNodeType[];
 }
-```
-
-### `CardPurchaseAction`
-
-The next step a subrent's return card surfaces on its button.
-
-```ts
-type CardPurchaseAction = indexedAccess;
-```
-
-### `CardPurchaseActionEnum`
-
-Zod schema for CardPurchaseAction.
-
-```ts
-const CardPurchaseActionEnum: z.ZodType<CardPurchaseAction>;
 ```
 
 ### `CardPurchasesSource`
@@ -4121,8 +4150,8 @@ interface CustodyLadder {
   side: Side;
   stages: Readonly<Record<CustodyStage, StageEntry>>;
   line_types: Readonly<Record<T, LineTypeEntry>>;
-  sections: readonly string[];
-  section_labels: Readonly<Record<string, string>>;
+  sections: readonly LadderSectionId[];
+  section_labels: Readonly<Partial<Record<LadderSectionId, string>>>;
   staging: CustodyStage;
   statuses: Readonly<Record<BookingStatusType, LadderStatusTraits>>;
   initiator_statuses: Readonly<Record<InitiatorStatus, InitiatorStatusTraits>>;
@@ -4180,6 +4209,22 @@ Zod schema for {@link CustodyRuleId}.
 
 ```ts
 const CustodyRuleIdEnum: z.ZodType<CustodyRuleId>;
+```
+
+### `CustodySection`
+
+One {@link CUSTODY_SECTIONS} member.
+
+```ts
+type CustodySection = indexedAccess;
+```
+
+### `CustodyServiceSection`
+
+One {@link CUSTODY_SERVICE_SECTIONS} member.
+
+```ts
+type CustodyServiceSection = indexedAccess;
 ```
 
 ### `CustodyServiceShape`
@@ -4240,6 +4285,14 @@ One transition id.
 
 ```ts
 type CustodyTransitionId = indexedAccess;
+```
+
+### `CustodyWorkSection`
+
+One {@link CUSTODY_WORK_SECTIONS} member.
+
+```ts
+type CustodyWorkSection = indexedAccess;
 ```
 
 ### `DECREASE_OFFSETS`
@@ -7421,6 +7474,14 @@ A ladder's line type.
 type LadderLineType = conditional;
 ```
 
+### `LadderSectionId`
+
+A section a ladder lists (`CustodyLadder.sections`) and a transition arm names.
+
+```ts
+type LadderSectionId = CustodyWorkSection | CustodyServiceSection;
+```
+
 ### `LadderStatusTraits`
 
 A ladder status's traits.
@@ -7440,7 +7501,7 @@ id type (deleted at W2).
 interface LadderTransition {
   rule: R;
   label: string;
-  section: string;
+  section: LadderSectionId;
   arms: typeLiteral;
   service: typeLiteral | null;
   billable: boolean;
@@ -19780,7 +19841,8 @@ a worker wants both directions at a place.
 
 Which way this leg's work is going, from its bookings' custody.
 
-⚠️ **The predicate is `getStageForBookings(…) === "return"`, spelled out.**
+⚠️ **The predicate is `sectionForBookings("outbound", …) === "return"`
+(`utils/custody-sections.ts`), spelled out.**
 That ladder is committed → staged → rental `held`, so "in flight" means no
 `committed` and no `staged` anywhere on the leg plus at least one RENTAL
 holding `held`. `quoted` is checked after `held` there and so does not enter
@@ -23833,7 +23895,7 @@ One row per legal step. The api's booking lever refuses anything that is not
 a sequence of these rows, the manager builds its menus from them, and a
 repair script decomposes a breakdown delta into them. Before this table the
 rule lived in three places — the manager's menus and its breakdown flattening,
-the alternates vocabulary in `utils/fulfillment-stage.ts`, and the api's
+the alternates vocabulary in the since-deleted `fulfillment-stage` module, and the api's
 `deriveCustodyTransitions`, which reverse-engineered movements from an
 absolute breakdown — and they had drifted: the manager offered
 `reserved → lost` and the api accepted it with no movement and no record.
@@ -24308,6 +24370,15 @@ const CacheGeocodesSchema: z.ZodType<CacheGeocodes>;
 
 ## `@cfs/core/schemas/card`
 
+### `CARD_ACTION_LADDER`
+
+The ladder a card's action is read on, by the action's source: a fulfillment
+card's bookings are the order's, a purchase card's the purchase's.
+
+```ts
+const CARD_ACTION_LADDER: Readonly<typeLiteral>;
+```
+
 ### `CARD_STATUSES`
 
 ```ts
@@ -24372,6 +24443,8 @@ type CardAction = typeLiteral | typeLiteral;
 ### `CardActionSchema`
 
 Zod schema for CardAction (discriminated on `source`; JSR no-slow-types-safe).
+The value must be a work section of the source's ladder
+({@link CARD_ACTION_LADDER}): a fulfillment card never says `receive`.
 
 ```ts
 const CardActionSchema: z.ZodType<CardAction>;
@@ -24438,6 +24511,17 @@ Zod schema for CardAttachmentTypeEnum.
 const CardAttachmentTypeEnumSchema: z.ZodType<CardAttachmentTypeEnum>;
 ```
 
+### `CardCustodyActionEnum`
+
+A card's next step: a custody WORK section (`CUSTODY_WORK_SECTIONS`, ruling
+252), the same vocabulary the custody page draws its columns from. Until W2 a
+fulfillment card spoke `prep | checkout | return` and a subrent's return card
+`return_to_supplier` (now `send_back`).
+
+```ts
+const CardCustodyActionEnum: z.ZodType<CustodyWorkSection>;
+```
+
 ### `CardDates`
 
 Zod schema for the card dates sub-object.
@@ -24459,22 +24543,6 @@ interface CardDatesType {
   start: string | null;
   end: string | null;
 }
-```
-
-### `CardFulfillmentAction`
-
-The next fulfillment step a fulfillment-sourced card surfaces on its button.
-
-```ts
-type CardFulfillmentAction = indexedAccess;
-```
-
-### `CardFulfillmentActionEnum`
-
-Zod schema for CardFulfillmentAction.
-
-```ts
-const CardFulfillmentActionEnum: z.ZodType<CardFulfillmentAction>;
 ```
 
 ### `CardFulfillmentsSource`
@@ -24588,22 +24656,6 @@ interface CardOrganizationType {
   uid: string | null;
   path: OrgPathNodeType[];
 }
-```
-
-### `CardPurchaseAction`
-
-The next step a subrent's return card surfaces on its button.
-
-```ts
-type CardPurchaseAction = indexedAccess;
-```
-
-### `CardPurchaseActionEnum`
-
-Zod schema for CardPurchaseAction.
-
-```ts
-const CardPurchaseActionEnum: z.ZodType<CardPurchaseAction>;
 ```
 
 ### `CardPurchasesSource`
@@ -40344,7 +40396,7 @@ line type's `ends_at`. On a rental that is `transit_to_holder` through
 same split {@link isBookingClosed} makes. Read off the table since W2 C10, as
 `inboundLiveCustody` already was, so the two ladders cannot disagree.
 
-⚠️ **Not `custodyMovedQuantity`.** That counts `ended`/`lost`/`damaged`
+⚠️ **Not {@link hasCustodyHistory}.** That counts `ended`/`lost`/`damaged`
 too — it answers "did custody ever move?", which decides whether a booking
 may be DELETED (never, once it has any history — api-cloudrun#1147, Q4).
 This answers "what is still out there?", which decides how much of a removed
@@ -40655,9 +40707,9 @@ WHAT the booking reads afterwards; the api decides where the units go.
 
 ## Kept apart on purpose
 
-`getStageForBookings`, `qtyOnStageSide` and `custodyMovedQuantity`
-(`utils/fulfillment-stage.ts`) answer rendering and freeze questions, not
-legality ones, and must not be folded in here.
+`sectionForBookings` and `unitsOnSide` (`utils/custody-sections.ts`) and
+`hasCustodyHistory` (`utils/bookings.ts`) answer rendering and freeze
+questions, not legality ones, and must not be folded in here.
 
 ### `CUSTODY_LOSS_KEYS`
 
@@ -41078,8 +41130,8 @@ record's mark movement.
 Every action the UI may offer on this booking, natural next first, then
 forward in ladder order, then undos.
 
-It replaced the alternates vocabulary in `utils/fulfillment-stage.ts`
-(removed in custody-actions P4). Two behaviours
+It replaced the alternates vocabulary in the since-deleted
+`fulfillment-stage` module (removed in custody-actions P4). Two behaviours
 change, both by owner ruling (2026-09-29):
 
 - **No pre-departure loss.** `committed`/`staged` units are never offered
@@ -41899,11 +41951,10 @@ When a leg is next due: its collection start on the way back, its delivery start
 ### `LadderSection`
 
 Where a set of bookings stands on the page: before any work (`quoted`), at
-one work section, or with nothing left to do (`complete`). On the outbound
-ladder the values equal `FulfillmentStage`.
+one work section, or with nothing left to do (`complete`).
 
 ```ts
-type LadderSection = string;
+type LadderSection = CustodySection;
 ```
 
 ### `SECTION_COMPLETE`
@@ -41947,13 +41998,27 @@ One work section: a column pair on the custody page.
 
 ```ts
 interface WorkSection {
-  readonly section: string;
+  readonly section: CustodyWorkSection;
   readonly transition: CustodyTransitionId;
   readonly from: ChainStage;
   readonly to: ChainStage;
   readonly label: string;
 }
 ```
+
+### `forwardWorkOpen(status: InitiatorStatus): boolean`
+
+**May an operator send a forward work step at this initiator status?** Only
+while its plan is committed and the work is open: `committed` or `active`.
+A draft, a quote or an RFQ is planned work, not ordered work, so nothing is
+prepped or received against it; a canceled initiator has none; a complete one
+has nothing left, and reopens to `active` through an edit. Undos, returns and
+losses are never gated by this. One rule for both ladders (ruling 228); it
+replaced the outbound-only `canPrepCheckout`.
+
+### `isWorkSection(section: string): section is CustodyWorkSection`
+
+Is `section` a work section (one the operator sends a forward step from)?
 
 ### `pageSections(ladder: BookingLadderType): readonly LadderSection[]`
 
@@ -42267,7 +42332,7 @@ have no collection event.
 
 Side-scoped by design: a start card never reports `return` and an end card
 never reports `prep`/`checkout` — unlike the manager's destination-wide
-`getStageForBookings`, which collapses both sides into one stage.
+`sectionForBookings` (`utils/custody-sections.ts`), which collapses both sides into one section.
 
 **Parameters**
 
@@ -42277,7 +42342,7 @@ never reports `prep`/`checkout` — unlike the manager's destination-wide
 
 ### `computeCardActionFromPurchase(purchase: Pick<Purchase, "items">, custody: PurchaseCardCustody): CardAction | null`
 
-A subrent return card's next action: `return_to_supplier` while any unit is
+A subrent return card's next action: `send_back` while any unit is
 in custody, `null` otherwise. Derived from the same buckets as
 {@link computeCardStatusFromPurchase}, so the two cannot disagree about
 whether there is a return to make.
@@ -49679,326 +49744,6 @@ interval it was written. An earlier `since` cut the fold by business `date`,
 which disagreed with the unit replay's `created_at` cut and was then left with
 nothing to cut at all. If a caller ever needs one interval, derive it from that
 interval's `enroll`, never from a date.
-
-## `@cfs/core/utils/fulfillment-stage`
-
-The **custody model** — where a booking's units are right now, what may move
-them next, and which transitions are legal.
-
-```ts
-import {
-  checkoutableQuantity,
-  getStageForBookings,
-  qtyOnStageSide,
-} from "@cfs/core/utils/fulfillment-stage";
-```
-
-## Why this is in core rather than in the picker
-
-Moved here from `manager/src/utils/fulfillmentStage.ts`, now deleted — ~430
-lines of pure domain logic over `Booking`/`Fulfillment` with no Firestore and
-no Solid in it, which used to live in `manager` only because it was first
-written for the picker's two-column surface. Meanwhile the **terminal** end of
-the same model was already shared (`isBookingClosed` / `isOrderBookingsClosed`
-in `./bookings.ts`, imported by `api-cloudrun/src/services/orderFinalize.ts`)
-and the **in-flight** end was stated twice, in two vocabularies: the API said
-it in *status* terms (`isCheckoutable`), the picker in *bucket* terms
-(`checkoutableQuantity`). {@link checkoutableQuantity} is now the one author
-and both sides call it.
-
-⚠️ **This area already has the scar.** `rebuildFulfillmentItems`
-(`./fulfillment-items.ts`) lives in core *because a copy drifted*, and
-`isFulfillmentLineItem` was a character-for-character twin
-(api-cloudrun#674). The next consumer is the server's freeze predicate — a
-custody question — and a server-authored copy of it would drift from the one
-the picker uses to decide what is editable.
-
-## `source` / `target`, not `col1` / `col2`
-
-The vocabulary this module was written in named a LAYOUT ("column 1", "column
-2"), which is why the model read as UI code. The concept is
-**current-state vs target-state for a stage** — exactly {@link STAGE_SOURCE}
-and {@link STAGE_TARGET} restated — so it is spelled that way here. Deciding
-how many columns to draw, and which of them to hide, stays in `manager`
-(`visibleBucketsForColumn`, `rollUpColumn`).
-
-### `ActionableStage`
-
-The three stages that actually move quantity. `quoted` is pre-reserve and
-`complete` is terminal, so neither has a source or target bucket — which is
-why {@link STAGE_SOURCE} and {@link STAGE_TARGET} are keyed on this subset
-rather than on {@link FulfillmentStage}, and why every consumer has to
-dispatch on the two ends explicitly rather than reading a missing key.
-
-```ts
-type ActionableStage = Exclude<FulfillmentStage, "quoted" | "complete">;
-```
-
-### `FULFILLMENT_STAGES`
-
-Workflow stages for the fulfillment route, in lifecycle order. Each
-non-terminal stage moves quantity from a source breakdown bucket to a target
-bucket:
-
-  prep      reserved   →  prepped
-  checkout  prepped    →  out
-  return    out        →  returned (with split to lost / damaged)
-  complete  —          —  (terminal — nothing pending)
-  quoted    —          —  (pre-reserve — order not yet reserved)
-
-`quoted` is the pre-reservation bucket: it surfaces a booking whose qty is
-still quoted (order status < reserved). Reserving the order moves that qty
-into `committed` and the booking enters the prep→checkout→return flow.
-`part-prepped` is a booking *status*, not a bucket — partial prep is encoded
-by `prepped > 0` co-existing with `reserved > 0` on the same booking.
-
-Type-awareness (matches {@link isBookingClosed} in `./bookings.ts`): `held` is
-in-flight (needs return) only for `rental` bookings. For any other type
-(`sale`, defensively `service`/`surcharge`) `held` is terminal — checkout is
-delivery and the units don't come back, so a non-rental `held` does not hold
-the destination open and renders on the done side. The Return/Lost/Damaged
-actions stay *available* on it (a sold item can be returned for credit / lost
-in transit), just not required for closure.
-
-```ts
-const FULFILLMENT_STAGES: "quoted" | "prep" | "checkout" | "return" | "complete"[];
-```
-
-### `FULFILLMENT_STAGE_LABELS`
-
-Display label per stage.
-
-Declared beside the stage enum for the same reason
-`OUTBOUND_STAGE_LABELS` is declared beside `BookingBreakdownSchema`: the
-model and its display names get one home, so a fifth stage cannot be added
-without naming it.
-
-```ts
-const FULFILLMENT_STAGE_LABELS: Record<FulfillmentStage, string>;
-```
-
-### `FulfillmentStage`
-
-One workflow stage of the fulfillment route.
-
-```ts
-type FulfillmentStage = indexedAccess;
-```
-
-### `STAGE_SOURCE`
-
-The bucket a stage's action pulls FROM.
-
-```ts
-const STAGE_SOURCE: Record<ActionableStage, CustodyStage>;
-```
-
-### `STAGE_TARGET`
-
-The bucket a stage's action pushes INTO.
-
-```ts
-const STAGE_TARGET: Record<ActionableStage, CustodyStage>;
-```
-
-### `StageSide`
-
-Which end of a stage a question is about — the units as they stand now
-(`source`) or the units already past it (`target`).
-
-The picker renders these as two columns, and that is where the old `"col1"` /
-`"col2"` spelling came from; the concept is not a layout.
-
-```ts
-type StageSide = "source" | "target";
-```
-
-### `bookingsComplete(bookings: ReadonlyArray<Pick<Booking, "type" | "breakdown">>): boolean`
-
-Whether every booking in the set has reached a terminal/closed state.
-
-A named alias for {@link isOrderBookingsClosed}, kept because the picker asks
-the question of an arbitrary SUBSET (one destination's bookings) rather than
-of an order.
-
-### `bucketsForBookingSide(b: Pick<Booking, "type">, stage: FulfillmentStage, half: StageSide): CustodyStage[]`
-
-Per-booking side membership — the type-aware variant. Non-rental `held` is
-terminal, so it moves from the pending side to the done side (matching
-`isBookingClosed`'s rental-only `held` gate in `./bookings.ts`).
-
-### `bucketsForStageSide(stage: FulfillmentStage, half: StageSide): CustodyStage[]`
-
-The type-agnostic buckets belonging to one side of a stage, in display order.
-Used for the section-level fallback label and as the base for the per-booking
-override.
-
-### `canPrepCheckout(status: indexedAccess | undefined): boolean`
-
-Whether the prep/checkout actions are available for a fulfillment's status.
-Those advance reserved→prepped→out, so they require the order to be reserved
-(or already in-flight/active). Draft/quoted orders aren't reservable from the
-fulfillment route — reserve the order first. (Return/Lost/Damaged actions are
-NOT gated by this — a checked-out rental always needs returning.)
-
-`canceled` follows `complete` in the status enum, so this is an explicit
-membership test, not an ordinal `>= reserved` comparison.
-
-### `checkoutUnits(b: Pick<Booking, "breakdown">): number`
-
-Units one check-out moves for this booking — everything reserved or staged,
-ignoring status.
-
-⚠️ **Not a substitute for {@link checkoutableQuantity}, which is the
-question a caller asking "may I?" wants.** This is the *arithmetic* half,
-split out because api-cloudrun's `checkoutRow` needs the quantity on a
-booking it has already decided about, and open-coded `reserved + prepped`
-before this existed.
-
-### `checkoutableQuantity(b: Pick<Booking, "status" | "breakdown">): number`
-
-Units of this booking a worker can actually take OUT — everything reserved or
-staged, which is exactly what one check-out moves, and zero when the
-booking's status says it may not move at all.
-
-🔴 **ONE author, and the two consumers behave OPPOSITELY on a failure.**
-api-cloudrun's `checkoutOrder` **filters** on this — it called
-`readOrderBookings` to DISCOVER its work, so a row that fails the predicate
-is simply not part of the job. A client that computes a check-out itself
-must ask the same question before offering the row, or it offers a booking
-the server's own check-out would skip — two callers, one predicate, the thing
-that must not fork.
-
-⚠️ **The STATUS half is the part that is easy to drop, and it is load-bearing
-on its own.** A per-row partial checkout leaves a booking `active` with
-`reserved > 0` — units present, and the server will not take them. Testing
-the breakdown alone would offer exactly that row. `part-prepped` is admitted
-alongside `staged` because a partial prep is an ordinary state: some units
-staged, the rest still reserved, and both move.
-
-🔴 **Never a partial.** `checkoutRow` moves `reserved + prepped` wholesale and
-accepts no quantity, so this is a row-level yes/no and the cart has no
-quantity input. Peeling units off a line is the per-order path's job
-(`applyBookingActions`), which takes a qty per action.
-
-### `custodyMovedQuantity(b: Pick<Booking, "type" | "breakdown">): number`
-
-Units of this booking whose custody has left ALLOCATION — everything in
-`staged`, `held` or a terminal bucket. `> 0` means a warehouse worker has
-physically acted on this booking's stock.
-
-🔴 **This is the freeze predicate for the order → fulfillment cascade
-(api-cloudrun#880), and the boundary it draws is `reserved | prepped`.**
-Quantity still sitting in `quoted` or `committed` is a *plan* — the order says
-so, and an order edit is entitled to restate it. Quantity that has reached
-`staged` or beyond is a *physical fact* about where the goods are, and an
-order edit must not rewrite it. So a row with `custodyMovedQuantity > 0`
-keeps its stored `quantity` and cannot be removed by an order-side change,
-while a row at zero keeps tracking its order.
-
-⭐ **It is spelled as the TARGET side of `prep` because that is exactly where
-the boundary lives** — {@link SOURCE_BUCKETS}`.prep` is `[quoted, reserved]`
-and {@link TARGET_BUCKETS}`.prep` is everything past it. Naming it here
-rather than leaving `qtyOnStageSide(b, "prep", "target")` at the call site is
-the whole point: at a server freeze site that expression reads like someone
-asked the wrong stage, and a reader who "fixed" it to the stage the booking is
-actually in would silently change which rows freeze.
-
-⚠️ **Type-independent, unlike its neighbours, and that is deliberate rather
-than an oversight.** {@link returnableQuantity} and
-{@link bucketsForBookingSide} branch on `outIsInFlight` because they ask
-whether `held` still needs WORK — which a sale's `held` does not. Custody is a
-different question: a sold unit that has gone out the door has moved custody
-every bit as much as a rented one, and it is *less* recoverable. `held` is on
-the target side of `prep` for both types, so the branch is a no-op here and
-the function is honest about not needing it.
-
-⚠️ **The grain is the BOOKING, and a booking is keyed on the LEG and on the
-COMPONENT SIGNATURE.** A booking id is `{order}:{item}:{pair uid}` for a
-top-level occurrence and `{order}:{item}:{pair uid}:{signature}` for a
-component one ({@link buildBookingIdFromSignature}), so what shares a
-booking — and therefore freezes together — is two occurrences of the same
-product under one **leg** with the same component ancestry. ⭐ Segment 3 is
-the destination pair's uid, **not** its address: two legs to one address are
-two bookings and freeze independently (api-cloudrun#933). The same product standalone
-and nested inside a kit are different bookings and freeze independently.
-
-🔴 **This paragraph previously said the grain was `(order, product,
-destination)`, full stop, and that reading is what a caller acts on.** It
-predated the signature segment, and `destination` has since been corrected to
-the LEG; it is the wrong mental model in the expensive direction: a consumer that keys its own freeze set on
-`(product, destination)` cannot match the ids it derives them from, so the
-freeze goes ABSENT rather than merely coarse. That is api-cloudrun#1060.
-**Parse a booking id with {@link parseBookingId}; never hand-split it.**
-
-A per-row mental model of this predicate is still wrong, and would still look
-right in every single-occurrence test.
-
-⚠️ Replaced `partitionByStage`, which beta.348 kept for precisely this caller
-and which turned out to be the wrong instrument: it partitions on the source
-bucket, so a booking holding only `quoted` lands on the `target` side of
-`prep` without any custody having moved.
-
-## 🔴 NOT the same question as the picker's per-stage target test
-
-The manager spells `qtyOnStageSide(b, stage, "target") > 0` in three places
-(the manager's since-deleted per-order screen: its column classifier,
-destination section and item row — the last read it as
-a quantity rather than a predicate), and it looks like this predicate written
-out. It is
-not, and the difference is the `stage` argument: the picker passes the
-SECTION'S CURRENT stage, so its boundary MOVES as the section advances — at
-`checkout` a `staged` booking is on the source side, at `return` an `held` one
-is. That is a column-rendering question. This one fixes the boundary at
-`reserved | prepped` forever, because that is where a plan becomes a physical
-fact. **The manager is therefore not re-deriving this rule, and must not be
-"unified" with it.**
-
-⭐ **They are related in exactly one direction, and it is asserted.** The
-target sets are nested — {@link TARGET_BUCKETS} gives
-`prep ⊇ checkout ⊇ return = quoted` — so `prep`'s is the WIDEST, and
-therefore `qtyOnStageSide(b, anyStage, "target") > 0` implies
-`custodyMovedQuantity(b) > 0` while the converse fails. The freeze can never
-be narrower than any rendering predicate, which is the safe direction: a row
-the picker draws as already-actioned is always one this refuses to rewrite.
-`tests/fulfillment-stage.test.ts` pins it over every stage so an edit to the
-bucket tables cannot quietly invert it.
-
-### `getStageForBookings(bookings: ReadonlyArray<Pick<Booking, "type" | "breakdown">>): FulfillmentStage`
-
-Determine the current workflow stage for a set of bookings. The stage is the
-earliest non-empty actionable source bucket across all bookings — if anything
-is still reserved we're prepping; if everyone is past reserved but anything is
-prepped we're checking out; if any *rental* is out we're returning. With no
-actionable work left, a still-`quoted` booking surfaces the pre-reserve state,
-otherwise the section is complete.
-
-Destination-agnostic — pass any subset of bookings.
-
-### `qtyOnStageSide(b: Pick<Booking, "type" | "breakdown">, stage: FulfillmentStage, half: StageSide): number`
-
-Sum of a booking's qty in the buckets belonging to one side of a stage
-(type-aware). `> 0` means the row appears on that side.
-
-### `returnableQuantity(b: Pick<Booking, "type" | "breakdown">): number`
-
-Units of this booking a worker can actually check IN — its `held` quantity,
-but only when `held` is in-flight.
-
-🔴 **A non-rental `held` is TERMINAL and must never be offered for return.**
-For a `sale`, checkout IS delivery: the units do not come back, and `held` is
-where they permanently rest. Offering a sale row on a check-in surface lets a
-worker "return" sold goods, which writes stock back into inventory that was
-never coming — and it is invisible afterwards, because the booking looks
-exactly like a returned rental.
-
-This is not hypothetical. The fulfillments campaign planned a repair that
-would have moved `out → returned` on every terminal booking; measured, **all
-380 prod bookings with a terminal `out > 0` were sales**, and complete
-rentals with `out > 0` numbered 0. That one-shot would have asserted 23,440
-units of sold goods back into stock. The plan's own audit could not have
-caught it — 379 of the 380 carry no custody event at all, so it classifies
-them `no_events` and skips them by design.
 
 ## `@cfs/core/utils/locations`
 

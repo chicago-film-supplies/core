@@ -121,7 +121,6 @@ const BASELINE: Readonly<Record<string, number>> = {
   "src/utils/documentDiff.ts:collection": 1,
   "src/utils/documentDiff.ts:kind": 1,
   "src/utils/fulfillment-items.ts:side_predicate": 4,
-  "src/utils/fulfillment-stage.ts:side_predicate": 1,
   "src/utils/item-rules.ts:collection": 1,
   "src/utils/movements.ts:ladder": 1,
   "src/utils/order-edit-delta.ts:side_predicate": 3,

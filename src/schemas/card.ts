@@ -42,6 +42,8 @@ import {
   type UidNameRefType,
 } from "./common.ts";
 import { CommentBody, type CommentBodyJson } from "./comment.ts";
+import { CUSTODY_LADDERS, CUSTODY_WORK_SECTIONS, type CustodyWorkSection } from "./custody-ladders.ts";
+import type { BookingLadderType } from "./transaction.ts";
 import {
   DocDestinationEndpoint,
   type DocDestinationEndpointType,
@@ -64,19 +66,22 @@ export const CardStatusEnum: z.ZodType<CardStatus> = z.enum(CARD_STATUSES);
 
 // ── Action (denormalized next-step button) ──────────────────────────
 
-const CARD_FULFILLMENT_ACTIONS = ["prep", "checkout", "return"] as const;
-/** The next fulfillment step a fulfillment-sourced card surfaces on its button. */
-export type CardFulfillmentAction = typeof CARD_FULFILLMENT_ACTIONS[number];
-/** Zod schema for CardFulfillmentAction. */
-export const CardFulfillmentActionEnum: z.ZodType<CardFulfillmentAction> = z.enum(
-  CARD_FULFILLMENT_ACTIONS,
-);
+/**
+ * A card's next step: a custody WORK section (`CUSTODY_WORK_SECTIONS`, ruling
+ * 252), the same vocabulary the custody page draws its columns from. Until W2 a
+ * fulfillment card spoke `prep | checkout | return` and a subrent's return card
+ * `return_to_supplier` (now `send_back`).
+ */
+export const CardCustodyActionEnum: z.ZodType<CustodyWorkSection> = z.enum(CUSTODY_WORK_SECTIONS);
 
-const CARD_PURCHASE_ACTIONS = ["return_to_supplier"] as const;
-/** The next step a subrent's return card surfaces on its button. */
-export type CardPurchaseAction = typeof CARD_PURCHASE_ACTIONS[number];
-/** Zod schema for CardPurchaseAction. */
-export const CardPurchaseActionEnum: z.ZodType<CardPurchaseAction> = z.enum(CARD_PURCHASE_ACTIONS);
+/**
+ * The ladder a card's action is read on, by the action's source: a fulfillment
+ * card's bookings are the order's, a purchase card's the purchase's.
+ */
+export const CARD_ACTION_LADDER: Readonly<{ fulfillment: "outbound"; purchase: "inbound" }> = {
+  fulfillment: "outbound",
+  purchase: "inbound",
+};
 
 /**
  * Denormalized "next action" for a card's primary button, computed server-side
@@ -92,13 +97,23 @@ export const CardPurchaseActionEnum: z.ZodType<CardPurchaseAction> = z.enum(CARD
  * (terminal status, or no pending step on this side).
  */
 export type CardAction =
-  | { source: "fulfillment"; value: CardFulfillmentAction }
-  | { source: "purchase"; value: CardPurchaseAction };
-/** Zod schema for CardAction (discriminated on `source`; JSR no-slow-types-safe). */
+  | { source: "fulfillment"; value: CustodyWorkSection }
+  | { source: "purchase"; value: CustodyWorkSection };
+/**
+ * Zod schema for CardAction (discriminated on `source`; JSR no-slow-types-safe).
+ * The value must be a work section of the source's ladder
+ * ({@link CARD_ACTION_LADDER}): a fulfillment card never says `receive`.
+ */
 export const CardActionSchema: z.ZodType<CardAction> = z.discriminatedUnion("source", [
-  z.strictObject({ source: z.literal("fulfillment"), value: CardFulfillmentActionEnum }),
-  z.strictObject({ source: z.literal("purchase"), value: CardPurchaseActionEnum }),
-]);
+  z.strictObject({ source: z.literal("fulfillment"), value: CardCustodyActionEnum }),
+  z.strictObject({ source: z.literal("purchase"), value: CardCustodyActionEnum }),
+]).superRefine((action, ctx) => {
+  const ladder: BookingLadderType = CARD_ACTION_LADDER[action.source];
+  const sections: readonly string[] = CUSTODY_LADDERS[ladder].sections;
+  if (!sections.includes(action.value)) {
+    ctx.addIssue({ code: "custom", path: ["value"], message: `${action.value} is not a ${ladder} work section` });
+  }
+});
 
 // ── Lock keys ───────────────────────────────────────────────────────
 

@@ -10,10 +10,9 @@
  * sections (`service`, `settle`) own only off-chain steps and draw no columns.
  *
  * Everything here is DERIVED from `CUSTODY_LADDERS` and `CUSTODY_TRANSITIONS`,
- * and pinned equal to the outbound-only model it generalises
- * (`utils/fulfillment-stage.ts`: `bucketsForBookingSide`,
- * `getStageForBookings`, `FULFILLMENT_STAGE_LABELS`) on every outbound line
- * type (`tests/custody-sections.test.ts`).
+ * over the section vocabulary `CUSTODY_SECTIONS` (ruling 252). It replaced the
+ * outbound-only `utils/fulfillment-stage.ts` (deleted at W2 C10), and is pinned
+ * by hand-written expectations on both ladders (`tests/custody-sections.test.ts`).
  *
  * It speaks STAGES (`committed`, `staged`, `held`, …), which since W2 C10 are
  * also the stored breakdown keys, so a caller holding a stored breakdown reads
@@ -27,8 +26,12 @@ import {
   CUSTODY_STAGES,
   CUSTODY_TRANSITION_IDS,
   CUSTODY_TRANSITIONS,
+  CUSTODY_WORK_SECTIONS,
+  type CustodySection,
   type CustodyStage,
   type CustodyTransitionId,
+  type CustodyWorkSection,
+  type InitiatorStatus,
   isChainStage,
   isLadderTransition,
   type LadderLineType,
@@ -39,7 +42,7 @@ import type { StageCounts } from "./custody-status.ts";
 /** One work section: a column pair on the custody page. */
 export interface WorkSection {
   /** The ladder's section name (`prep`, `receive`, …). */
-  readonly section: string;
+  readonly section: CustodyWorkSection;
   /** The forward chain step the section is for. */
   readonly transition: CustodyTransitionId;
   /** The stage its step takes units FROM: the pending side ends here. */
@@ -52,10 +55,14 @@ export interface WorkSection {
 
 /**
  * Where a set of bookings stands on the page: before any work (`quoted`), at
- * one work section, or with nothing left to do (`complete`). On the outbound
- * ladder the values equal `FulfillmentStage`.
+ * one work section, or with nothing left to do (`complete`).
  */
-export type LadderSection = string;
+export type LadderSection = CustodySection;
+
+/** Is `section` a work section (one the operator sends a forward step from)? */
+export function isWorkSection(section: string): section is CustodyWorkSection {
+  return (CUSTODY_WORK_SECTIONS as readonly string[]).includes(section);
+}
 
 /** Which side of a section a stage is on: still to do (`source`), or past it (`target`). */
 export type SectionSide = "source" | "target";
@@ -80,6 +87,9 @@ export function workSections(ladder: BookingLadderType): readonly WorkSection[] 
       return isLadderTransition<string>(slot) && slot.section === section && slot.wire_allowed;
     });
     if (transition === undefined) continue;
+    // A section owning a sendable forward chain step IS a work section; the
+    // vocabulary must say so, or a card could not name it.
+    if (!isWorkSection(section)) throw new Error(`${ladder} section ${section} owns a forward step but is not in CUSTODY_WORK_SECTIONS`);
     const t = CUSTODY_TRANSITIONS[transition];
     out.push({
       section,
@@ -96,7 +106,8 @@ export function workSections(ladder: BookingLadderType): readonly WorkSection[] 
 export function sectionLabel(ladder: BookingLadderType, section: LadderSection): string {
   if (section === SECTION_QUOTED) return CUSTODY_LADDERS[ladder].stages.quoted.label;
   if (section === SECTION_COMPLETE) return "Complete";
-  const label = CUSTODY_LADDERS[ladder].section_labels[section];
+  const labels: Readonly<Partial<Record<string, string>>> = CUSTODY_LADDERS[ladder].section_labels;
+  const label = labels[section];
   if (label === undefined) throw new Error(`no ${ladder} section ${section}`);
   return label;
 }
@@ -160,6 +171,27 @@ export function unitsOnSide<L extends BookingLadderType>(
   const stages: StageCounts = booking.breakdown;
   return stagesOnSide(ladder, booking.type, section, half).reduce((n, s) => n + (stages[s] ?? 0), 0);
 }
+
+/**
+ * **May an operator send a forward work step at this initiator status?** Only
+ * while its plan is committed and the work is open: `committed` or `active`.
+ * A draft, a quote or an RFQ is planned work, not ordered work, so nothing is
+ * prepped or received against it; a canceled initiator has none; a complete one
+ * has nothing left, and reopens to `active` through an edit. Undos, returns and
+ * losses are never gated by this. One rule for both ladders (ruling 228); it
+ * replaced the outbound-only `canPrepCheckout`.
+ */
+export function forwardWorkOpen(status: InitiatorStatus): boolean {
+  return WORK_OPEN_STATUSES.has(status);
+}
+
+/**
+ * A SET of initiator statuses, not a stage comparison: `committed` here is the
+ * initiator status, which only shares its spelling with the stage. It cannot be
+ * read off `initiator_statuses[s].plan_stage`, which is `committed` for
+ * `complete` too.
+ */
+const WORK_OPEN_STATUSES: ReadonlySet<InitiatorStatus> = new Set<InitiatorStatus>(["committed", "active"]);
 
 /**
  * **The section a set of bookings stands at**: the first work section, in chain
