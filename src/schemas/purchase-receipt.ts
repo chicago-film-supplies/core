@@ -46,8 +46,8 @@
  * copies of the purchase's, so the writer sets them unconditionally, as
  * `stageOrderFulfillmentSync` does a fulfillment's `number` and `status`.
  *
- * Why a row exists that the purchase does not carry is ONE classifier,
- * `receiptRowSources` (`utils/purchase-receipts.ts`).
+ * Why a row exists that the purchase does not carry is ONE classifier for both
+ * custody documents, `custodyRowSources` (`utils/custody-row-sources.ts`).
  *
  * @module
  */

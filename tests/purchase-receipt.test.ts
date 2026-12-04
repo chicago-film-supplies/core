@@ -1,6 +1,6 @@
 /**
- * `PurchaseReceiptSchema` (`schemas/purchase-receipt.ts`), `receiptRowSources`
- * (`utils/purchase-receipts.ts`) and `purchaseReceiptSharedFields`
+ * `PurchaseReceiptSchema` (`schemas/purchase-receipt.ts`), `custodyRowSources`
+ * on a receipt (`utils/custody-row-sources.ts`) and `purchaseReceiptSharedFields`
  * (`utils/shared-fields.ts`) — one-document-model 7a C9. Each refine planted
  * both ways, so a refine that stopped firing fails here rather than reading as a
  * clean corpus.
@@ -15,12 +15,8 @@ import {
   schemas,
 } from "../src/schemas/mod.ts";
 import { getTestDoc, type TestDocOptionsWithNow } from "../src/schemas/testing.ts";
-import {
-  deriveReceiptDueAt,
-  receiptQueryByUidStore,
-  type ReceiptRowSource,
-  receiptRowSources,
-} from "../src/utils/purchase-receipts.ts";
+import { deriveReceiptDueAt, receiptQueryByUidStore } from "../src/utils/purchase-receipts.ts";
+import { type CustodyRowSource, custodyRowSources } from "../src/utils/custody-row-sources.ts";
 import { mergeSharedFields, purchaseReceiptSharedFields } from "../src/utils/shared-fields.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
@@ -101,13 +97,20 @@ Deno.test("isPurchaseReceiptLineItem: decided by the row's type", () => {
   assert(!isPurchaseReceiptLineItem(destination));
 });
 
-Deno.test("receiptRowSources: purchase, exchange, kept, receipt_extra and unexplained, in that precedence", () => {
+Deno.test("custodyRowSources (receipt): initiator, exchange, kept, custody_extra, billing_projected and unexplained, in that precedence", () => {
   const atPurchase = line();
   // A purchase path wins whatever quantity_ordered says (the sync re-stamps it later).
   const atPurchaseStale = line({ uid: OTHER, path: [LEG, OTHER], quantity_ordered: null });
   const kept = line({ uid: "CCCCCCCCCCCCCCCCCCCC", path: [LEG, "CCCCCCCCCCCCCCCCCCCC"], quantity_ordered: 0, quantity: 1 });
   const extra = line({ uid: "DDDDDDDDDDDDDDDDDDDD", path: [LEG, "DDDDDDDDDDDDDDDDDDDD"], quantity_ordered: null });
   const stale = line({ uid: "EEEEEEEEEEEEEEEEEEEE", path: [LEG, "EEEEEEEEEEEEEEEEEEEE"], quantity_ordered: 3 });
+  // A bill line the purchase lacks, projected with its pointer (ruling 215).
+  const billed = line({
+    uid: "FFFFFFFFFFFFFFFFFFFF",
+    path: [LEG, "FFFFFFFFFFFFFFFFFFFF"],
+    quantity_ordered: 2,
+    billing_lines: [{ uid_billing: "GGGGGGGGGGGGGGGGGGGG", path_billing_item: [LEG, "FFFFFFFFFFFFFFFFFFFF"] }],
+  });
   const purchase = {
     items: [
       { type: "destination", path: [LEG] },
@@ -122,19 +125,23 @@ Deno.test("receiptRowSources: purchase, exchange, kept, receipt_extra and unexpl
   const SWAP = "33333333-3333-4333-8333-333333333333";
   const swap = line({ uid: OTHER, path: [SWAP, OTHER], quantity_ordered: null });
   const receiptPairs = [{ uid: LEG, exchange: null }, { uid: SWAP, exchange: { uid_pair: LEG, disposition: "same_trip" } }];
-  const sources = receiptRowSources(
-    { items: [destination, atPurchase, atPurchaseStale, kept, extra, stale, swap], destinations: receiptPairs },
+  const sources = custodyRowSources(
+    "inbound",
+    { items: [destination, atPurchase, atPurchaseStale, kept, extra, stale, billed, swap], destinations: receiptPairs },
     purchase,
   );
-  const got: ReceiptRowSource[] = [atPurchase, atPurchaseStale, kept, extra, stale, swap].map((r) => sources.get(r)!);
-  assertEquals(got, ["purchase", "purchase", "kept", "receipt_extra", "unexplained", "exchange"]);
-  assertEquals(sources.size, 6, "dividers are not classified");
+  const got: Array<CustodyRowSource | undefined> = [atPurchase, atPurchaseStale, kept, extra, stale, billed, swap].map((r) =>
+    sources.get(r)
+  );
+  assertEquals(got, ["initiator", "initiator", "kept", "custody_extra", "unexplained", "billing_projected", "exchange"]);
+  assertEquals(sources.size, 7, "dividers are not classified");
   // Membership decides, never the field alone: the same leg on the PURCHASE is the purchase's.
-  const onPurchase = receiptRowSources(
+  const onPurchase = custodyRowSources(
+    "inbound",
     { items: [swap], destinations: receiptPairs },
     { ...purchase, destinations: [{ uid: LEG }, { uid: SWAP }] },
   );
-  assertEquals(onPurchase.get(swap), "receipt_extra");
+  assertEquals(onPurchase.get(swap), "custody_extra");
 });
 
 Deno.test("purchaseReceiptSharedFields: classified once, grouped by merge unit", () => {

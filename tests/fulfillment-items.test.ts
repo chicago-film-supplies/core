@@ -1,5 +1,6 @@
 import { assertEquals } from "@std/assert";
-import { fulfillmentRowSources, keepKitAncestors, rebuildFulfillmentItems } from "../src/utils/fulfillment-items.ts";
+import { keepKitAncestors, rebuildFulfillmentItems } from "../src/utils/fulfillment-items.ts";
+import { custodyRowSources } from "../src/utils/custody-row-sources.ts";
 import type { FulfillmentItemType, FulfillmentLineItemType } from "../src/schemas/fulfillment.ts";
 
 const D = "dest-1", GA = "group-a", GB = "group-b";
@@ -226,9 +227,9 @@ Deno.test("keepKitAncestors: a row is not its own ancestor, and nothing kept kee
   assertEquals(keepKitAncestors([kit], []).size, 0);
 });
 
-// ── fulfillmentRowSources ─────────────────────────────────────────
+// ── custodyRowSources on a fulfillment (the per-side classifier was deleted at W2) ──
 
-Deno.test("fulfillmentRowSources: each kind of stored row, by its own signature", () => {
+Deno.test("custodyRowSources (fulfillment): each kind of stored row, by its own signature", () => {
   const EX = "exchange-leg";
   const order = {
     items: [dest(D), group(GA, D), line(PARENT, [D, GA, PARENT]), line(X, [D, GA, PARENT, X])],
@@ -238,33 +239,38 @@ Deno.test("fulfillmentRowSources: each kind of stored row, by its own signature"
   const y = line(ALT, [D, GA, ALT], 1, { quantity_ordered: null, substituted_for: [{ path: [D, GA, PARENT, X], quantity: 1 }] });
   const yComponent = line(Z, [D, GA, ALT, Z], 1, { quantity_ordered: null });
   const kept = line("prod-kept", [D, GA, "prod-kept"], 1, { quantity_ordered: 0 });
-  const invoiced = line("prod-inv", [D, GA, "prod-inv"], 2, { quantity_ordered: 2 });
+  const invoiced = line("prod-inv", [D, GA, "prod-inv"], 2, {
+    quantity_ordered: 2,
+    billing_lines: [{ uid_billing: "inv-1", path_billing_item: [D, "prod-inv"] }],
+  });
+  // A positive count with no pointer: a projection that forgot it (billing ruling 267).
+  const unpointed = line("prod-unp", [D, GA, "prod-unp"], 2, { quantity_ordered: 2 });
   const exchangeUnit = line("prod-ex", [EX, "prod-ex"], 1, { quantity_ordered: null });
   const stray = line("prod-stray", [D, GA, "prod-stray"], 1, { quantity_ordered: null });
   const fulfillment = {
-    items: [dest(D), group(GA, D), ordered, y, yComponent, kept, invoiced, dest(EX), exchangeUnit, stray],
+    items: [dest(D), group(GA, D), ordered, y, yComponent, kept, invoiced, unpointed, dest(EX), exchangeUnit, stray],
     destinations: [{ uid: D, exchange: null }, { uid: EX, exchange: "same_trip" }],
   };
-  const sources = fulfillmentRowSources(fulfillment, order);
+  const sources = custodyRowSources("outbound", fulfillment, order);
   assertEquals(
-    [ordered, y, yComponent, kept, invoiced, exchangeUnit, stray].map((r) => sources.get(r)),
-    ["order", "substitution", "substitution", "kept", "invoice_projected", "exchange", "unexplained"],
+    [ordered, y, yComponent, kept, invoiced, unpointed, exchangeUnit, stray].map((r) => sources.get(r)),
+    ["initiator", "substitution", "substitution", "kept", "billing_projected", "unexplained", "exchange", "unexplained"],
   );
-  assertEquals(sources.size, 7, "dividers are not classified");
+  assertEquals(sources.size, 8, "dividers are not classified");
 });
 
-Deno.test("fulfillmentRowSources: an order path wins over every other signature", () => {
+Deno.test("custodyRowSources (fulfillment): an order path wins over every other signature", () => {
   // A merged Y is the order's own row; a stale stored `quantity_ordered: 0` on
   // a row the order carries again is still the order's.
   const order = { items: [dest(D), line(X, [D, X])], destinations: [{ uid: D }] };
   const merged = line(X, [D, X], 2, { quantity_ordered: 0, substituted_for: [{ path: [D, PARENT], quantity: 1 }] });
-  assertEquals(fulfillmentRowSources({ items: [dest(D), merged], destinations: [{ uid: D }] }, order).get(merged), "order");
+  assertEquals(custodyRowSources("outbound", { items: [dest(D), merged], destinations: [{ uid: D }] }, order).get(merged), "initiator");
 });
 
-Deno.test("fulfillmentRowSources: an exchange leg the ORDER carries is the order's, not the warehouse's", () => {
+Deno.test("custodyRowSources (fulfillment): an exchange leg the ORDER carries is the order's, not the warehouse's", () => {
   const EX = "sales-exchange";
   const unit = line("prod-ex", [EX, "prod-ex"], 1, { quantity_ordered: null });
   const order = { items: [dest(D), dest(EX)], destinations: [{ uid: D }, { uid: EX }] };
   const f = { items: [dest(D), dest(EX), unit], destinations: [{ uid: D }, { uid: EX, exchange: "same_trip" }] };
-  assertEquals(fulfillmentRowSources(f, order).get(unit), "unexplained");
+  assertEquals(custodyRowSources("outbound", f, order).get(unit), "unexplained");
 });

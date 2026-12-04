@@ -3,11 +3,11 @@
  * (custody unification ruling 230; W1 step C8,
  * `api-cloudrun/.claude/plans/custody-unification.md`).
  *
- * The fulfillment (`fulfillmentRowSources`, `utils/fulfillment-items.ts`) and
- * the receipt (`receiptRowSources`, `utils/purchase-receipts.ts`) each answer
- * "why is this row here when the initiator has no line at its path?" with their
- * own union. {@link custodyRowSources} is the one answer, over one vocabulary,
- * {@link CUSTODY_ROW_SOURCES}:
+ Both custody documents ask "why is this row here when the initiator has no
+ * line at its path?", and {@link custodyRowSources} is the ONE answer, over one
+ * vocabulary, {@link CUSTODY_ROW_SOURCES}. The per-side classifiers it replaced
+ * (`fulfillmentRowSources`, `receiptRowSources`) were deleted at the W2
+ * cutover; their callers read this.
  *
  * | source | the row is | how it is told |
  * |---|---|---|
@@ -16,22 +16,25 @@
  * | `exchange` | a unit of a projection-staged exchange | under an exchange pair the INITIATOR does not carry |
  * | `kept` | a line an edit removed while its units were live | `quantity_ordered: 0` |
  * | `custody_extra` | a line custody added that the initiator lacks | `quantity_ordered: null` (per {@link ROW_SOURCE_RULES}) |
- * | `billing_projected` | a billing-only line projected so it reaches custody | a positive `quantity_ordered` (per {@link ROW_SOURCE_RULES}) |
+ * | `billing_projected` | a billing-only line projected so it reaches custody | a positive `quantity_ordered` AND a non-empty `billing_lines` pointer |
  * | `unexplained` | none of these — a finding | — |
  *
  * **Precedence is the table's order**, top first, on both ladders.
  *
- * Where the two ladders read a signature differently today, the answer is a
- * declared {@link ROW_SOURCE_RULES} cell with its reason, never a branch here.
+ Where the two ladders read a signature differently, the answer is a declared
+ * {@link ROW_SOURCE_RULES} cell with its reason, never a branch here.
  *
- * ⚠️ **Built, not switched.** Every caller stays on the two per-side
- * classifiers until the W2 cutover renames the vocabulary;
- * `tests/custody-row-sources.test.ts` pins this equal to both through a
- * literal old→new map.
+ * ⭐ **A positive `quantity_ordered` reads the same on both ladders** (billing
+ * rulings 267, 285): with a pointer it is `billing_projected`, without one it
+ * is `unexplained` — a projection that did not run (the receipt) or one that
+ * forgot its pointer (the fulfillment). It was a side cell while only the
+ * fulfillment's signature existed, and reading the fulfillment's count alone
+ * would have blinded the receipt's bug detector.
  *
  * @module
  */
 import {
+  type BillingLineRefType,
   type BookingLadderType,
   CUSTODY_LADDERS,
   isFulfillableItemType,
@@ -61,15 +64,13 @@ export const CUSTODY_ROW_SOURCES: readonly [
 export type CustodyRowSource = typeof CUSTODY_ROW_SOURCES[number];
 
 /** The rows the classifier reads whose answer differs by side today. */
-export type RowSourceRuleKey = "substitution" | "unstated_signature" | "positive_signature";
+export type RowSourceRuleKey = "substitution" | "unstated_signature";
 
 /**
  * **How each side reads a row off its initiator**, where the sides differ:
  *
  * - `substitution` — whether a `substituted_for` licence exists at all;
- * - `unstated_signature` — what a `quantity_ordered: null` row is;
- * - `positive_signature` — what a positive `quantity_ordered` with no
- *   initiator line is.
+ * - `unstated_signature` — what a `quantity_ordered: null` row is.
  *
  * Every other step of the classifier is the same on both sides.
  */
@@ -89,15 +90,6 @@ export const ROW_SOURCE_RULES: Sided<RowSourceRuleKey, CustodyRowSource> = {
       "to add an item not on the order yet, so a `null` there that no licence explains is a finding.",
     removed_by: "ruling 230: the fulfillment page's \"add an item not on the order\" (a release after W2)",
   },
-  positive_signature: {
-    kind: "business",
-    receivable: "billing_projected",
-    payable: "unexplained",
-    reason: "An invoice-only line projects onto the fulfillment carrying a positive `quantity_ordered` " +
-      "(api-cloudrun#1188). On the receipt a positive count with no purchase line is a purchase → receipt sync " +
-      "that did not run, so a bill line projected there is told by its pointer to the bill line instead " +
-      "(ruling 215); reading the fulfillment's signature would blind the receipt's bug detector.",
-  },
 };
 
 /** A custody projection row as the classifier reads it. */
@@ -106,6 +98,8 @@ export interface CustodyRowSourceRow {
   readonly path: readonly string[];
   readonly quantity_ordered?: number | null;
   readonly substituted_for?: readonly MaybeSubstitutedForEntry[] | undefined;
+  /** The billing lines a projected row stands for (`BillingLineRefList`, `schemas/common.ts`). */
+  readonly billing_lines?: readonly BillingLineRefType[];
 }
 
 /** The custody projection fields {@link custodyRowSources} reads. */
@@ -169,7 +163,6 @@ export function custodyRowSources<T extends CustodyRowSourceRow>(
   const rule = (key: RowSourceRuleKey): CustodyRowSource | undefined => sidedValue(ROW_SOURCE_RULES[key], side);
   const substitutes = rule("substitution") === "substitution";
   const unstated = rule("unstated_signature") ?? "unexplained";
-  const positive = rule("positive_signature") ?? "unexplained";
 
   const initiatorPaths = new Set(initiator.items.filter((i) => vocab.initiatorBooks(i.type)).map((i) => pathKey(i.path)));
   const initiatorPairs = new Set(initiator.destinations.map((p) => p.uid));
@@ -192,8 +185,8 @@ export function custodyRowSources<T extends CustodyRowSourceRow>(
       ? "kept"
       : q === null
       ? unstated
-      : typeof q === "number" && q > 0
-      ? positive
+      : typeof q === "number" && q > 0 && (row.billing_lines?.length ?? 0) > 0
+      ? "billing_projected"
       : "unexplained";
     out.set(row, source);
   }

@@ -15160,7 +15160,7 @@
     },
     {
       "entrypoint": "@cfs/core/schemas/purchase-receipt",
-      "moduleDoc": "Purchase receipt schemas — Firestore collection: `purchase-receipts`.\n\nThe CUSTODY document of the payable side: what a supplier actually sent, the\ntwin of the fulfillment (`schemas/fulfillment.ts`), which is what the\nwarehouse actually did for an order (one-document-model ruling 37, 7a C9).\n\n| | receivable | payable |\n|---|---|---|\n| initiator | `orders` | `purchases` |\n| custody | `fulfillments` (id = order id) | `purchase-receipts` (id = purchase id) |\n\n## It mirrors the fulfillment field for field\n\n- `uid` and `number` ARE the purchase's, as a fulfillment's are its order's;\n- `status` IS the purchase's status, so it reuses `PURCHASE_STATUSES` rather\n  than restating it (the fulfillment reuses `ORDER_STATUSES` for the same\n  reason: a member added to one list alone would fail every projection write);\n- `supplier` stands where the fulfillment's `organization` does — the\n  purchase's `{ uid, name }`, taken whole;\n- `destinations` are the purchase's own pair schema, so the three arguments to\n  the merge are already in the receipt's shape;\n- `reference`, the three `query_by_*` mirrors, `version`, the actors and the\n  timestamps are the fulfillment's;\n- `items` are the purchase's CUSTODY rows (its `sale` and `rental` rows, kit\n  headers included) and its dividers, at order depth, each line carrying a\n  physical `quantity` and the purchase's `quantity_ordered`.\n\nNo price: money is not a receiving concern, exactly as it is not a picking one.\nA `service` or `replacement` purchase line moves no custody, so it has no row.\n\n## The receiver owns the row's quantity, and nothing writes the receipt from the bookings\n\nThe direction is the outbound one (conformance on the 7a spec: the draft's\n\"bookings project into the receipt\" was a second upstream, a new pattern). A\nshort or extra delivery is a receipt-row EDIT, as a short pick is a\nfulfillment-row edit; the inbound bookings reconcile from the receipt, and the\ncustody steps act on the bookings through the inbound lever. The purchase →\nreceipt cascade is a three-way merge over {@link PurchaseReceipt}'s shared\nfields (`purchaseReceiptSharedFields`, `utils/shared-fields.ts`), with the\ncustody keep at booking grain.\n\n⚠️ **`number`, `status` and `reference` classify as homonyms and the merge\nskips them**: the purchase tags them `propagate: false` because a BILL's\nnumber, status and reference are its own. On a receipt all three are genuine\ncopies of the purchase's, so the writer sets them unconditionally, as\n`stageOrderFulfillmentSync` does a fulfillment's `number` and `status`.\n\nWhy a row exists that the purchase does not carry is ONE classifier,\n`receiptRowSources` (`utils/purchase-receipts.ts`).",
+      "moduleDoc": "Purchase receipt schemas — Firestore collection: `purchase-receipts`.\n\nThe CUSTODY document of the payable side: what a supplier actually sent, the\ntwin of the fulfillment (`schemas/fulfillment.ts`), which is what the\nwarehouse actually did for an order (one-document-model ruling 37, 7a C9).\n\n| | receivable | payable |\n|---|---|---|\n| initiator | `orders` | `purchases` |\n| custody | `fulfillments` (id = order id) | `purchase-receipts` (id = purchase id) |\n\n## It mirrors the fulfillment field for field\n\n- `uid` and `number` ARE the purchase's, as a fulfillment's are its order's;\n- `status` IS the purchase's status, so it reuses `PURCHASE_STATUSES` rather\n  than restating it (the fulfillment reuses `ORDER_STATUSES` for the same\n  reason: a member added to one list alone would fail every projection write);\n- `supplier` stands where the fulfillment's `organization` does — the\n  purchase's `{ uid, name }`, taken whole;\n- `destinations` are the purchase's own pair schema, so the three arguments to\n  the merge are already in the receipt's shape;\n- `reference`, the three `query_by_*` mirrors, `version`, the actors and the\n  timestamps are the fulfillment's;\n- `items` are the purchase's CUSTODY rows (its `sale` and `rental` rows, kit\n  headers included) and its dividers, at order depth, each line carrying a\n  physical `quantity` and the purchase's `quantity_ordered`.\n\nNo price: money is not a receiving concern, exactly as it is not a picking one.\nA `service` or `replacement` purchase line moves no custody, so it has no row.\n\n## The receiver owns the row's quantity, and nothing writes the receipt from the bookings\n\nThe direction is the outbound one (conformance on the 7a spec: the draft's\n\"bookings project into the receipt\" was a second upstream, a new pattern). A\nshort or extra delivery is a receipt-row EDIT, as a short pick is a\nfulfillment-row edit; the inbound bookings reconcile from the receipt, and the\ncustody steps act on the bookings through the inbound lever. The purchase →\nreceipt cascade is a three-way merge over {@link PurchaseReceipt}'s shared\nfields (`purchaseReceiptSharedFields`, `utils/shared-fields.ts`), with the\ncustody keep at booking grain.\n\n⚠️ **`number`, `status` and `reference` classify as homonyms and the merge\nskips them**: the purchase tags them `propagate: false` because a BILL's\nnumber, status and reference are its own. On a receipt all three are genuine\ncopies of the purchase's, so the writer sets them unconditionally, as\n`stageOrderFulfillmentSync` does a fulfillment's `number` and `status`.\n\nWhy a row exists that the purchase does not carry is ONE classifier for both\ncustody documents, `custodyRowSources` (`utils/custody-row-sources.ts`).",
       "symbols": [
         {
           "kind": "interface",
@@ -19468,7 +19468,7 @@
     },
     {
       "entrypoint": "@cfs/core/utils/custody-row-sources",
-      "moduleDoc": "**Why a custody projection's row exists — one classifier for both ladders**\n(custody unification ruling 230; W1 step C8,\n`api-cloudrun/.claude/plans/custody-unification.md`).\n\nThe fulfillment (`fulfillmentRowSources`, `utils/fulfillment-items.ts`) and\nthe receipt (`receiptRowSources`, `utils/purchase-receipts.ts`) each answer\n\"why is this row here when the initiator has no line at its path?\" with their\nown union. {@link custodyRowSources} is the one answer, over one vocabulary,\n{@link CUSTODY_ROW_SOURCES}:\n\n| source | the row is | how it is told |\n|---|---|---|\n| `initiator` | the initiator's own custody line | a booking initiator line is at its path |\n| `substitution` | a stand-in Y, or one of its components | a `substituted_for` entry, or at/below an anchor |\n| `exchange` | a unit of a projection-staged exchange | under an exchange pair the INITIATOR does not carry |\n| `kept` | a line an edit removed while its units were live | `quantity_ordered: 0` |\n| `custody_extra` | a line custody added that the initiator lacks | `quantity_ordered: null` (per {@link ROW_SOURCE_RULES}) |\n| `billing_projected` | a billing-only line projected so it reaches custody | a positive `quantity_ordered` (per {@link ROW_SOURCE_RULES}) |\n| `unexplained` | none of these — a finding | — |\n\n**Precedence is the table's order**, top first, on both ladders.\n\nWhere the two ladders read a signature differently today, the answer is a\ndeclared {@link ROW_SOURCE_RULES} cell with its reason, never a branch here.\n\n⚠️ **Built, not switched.** Every caller stays on the two per-side\nclassifiers until the W2 cutover renames the vocabulary;\n`tests/custody-row-sources.test.ts` pins this equal to both through a\nliteral old→new map.",
+      "moduleDoc": "**Why a custody projection's row exists — one classifier for both ladders**\n(custody unification ruling 230; W1 step C8,\n`api-cloudrun/.claude/plans/custody-unification.md`).\n\n Both custody documents ask \"why is this row here when the initiator has no\nline at its path?\", and {@link custodyRowSources} is the ONE answer, over one\nvocabulary, {@link CUSTODY_ROW_SOURCES}. The per-side classifiers it replaced\n(`fulfillmentRowSources`, `receiptRowSources`) were deleted at the W2\ncutover; their callers read this.\n\n| source | the row is | how it is told |\n|---|---|---|\n| `initiator` | the initiator's own custody line | a booking initiator line is at its path |\n| `substitution` | a stand-in Y, or one of its components | a `substituted_for` entry, or at/below an anchor |\n| `exchange` | a unit of a projection-staged exchange | under an exchange pair the INITIATOR does not carry |\n| `kept` | a line an edit removed while its units were live | `quantity_ordered: 0` |\n| `custody_extra` | a line custody added that the initiator lacks | `quantity_ordered: null` (per {@link ROW_SOURCE_RULES}) |\n| `billing_projected` | a billing-only line projected so it reaches custody | a positive `quantity_ordered` AND a non-empty `billing_lines` pointer |\n| `unexplained` | none of these — a finding | — |\n\n**Precedence is the table's order**, top first, on both ladders.\n\n Where the two ladders read a signature differently, the answer is a declared\n{@link ROW_SOURCE_RULES} cell with its reason, never a branch here.\n\n⭐ **A positive `quantity_ordered` reads the same on both ladders** (billing\nrulings 267, 285): with a pointer it is `billing_projected`, without one it\nis `unexplained` — a projection that did not run (the receipt) or one that\nforgot its pointer (the fulfillment). It was a side cell while only the\nfulfillment's signature existed, and reading the fulfillment's count alone\nwould have blinded the receipt's bug detector.",
       "symbols": [
         {
           "kind": "variable",
@@ -19497,19 +19497,19 @@
         {
           "kind": "interface",
           "name": "CustodyRowSourceRow",
-          "declaration": "interface CustodyRowSourceRow {\n  readonly type: string;\n  readonly path: readonly string[];\n  readonly quantity_ordered?: number | null;\n  readonly substituted_for?: readonly MaybeSubstitutedForEntry[] | undefined;\n}",
+          "declaration": "interface CustodyRowSourceRow {\n  readonly type: string;\n  readonly path: readonly string[];\n  readonly quantity_ordered?: number | null;\n  readonly substituted_for?: readonly MaybeSubstitutedForEntry[] | undefined;\n  readonly billing_lines?: readonly BillingLineRefType[];\n}",
           "doc": "A custody projection row as the classifier reads it."
         },
         {
           "kind": "variable",
           "name": "ROW_SOURCE_RULES",
           "declaration": "const ROW_SOURCE_RULES: Sided<RowSourceRuleKey, CustodyRowSource>;",
-          "doc": "**How each side reads a row off its initiator**, where the sides differ:\n\n- `substitution` — whether a `substituted_for` licence exists at all;\n- `unstated_signature` — what a `quantity_ordered: null` row is;\n- `positive_signature` — what a positive `quantity_ordered` with no\n  initiator line is.\n\nEvery other step of the classifier is the same on both sides."
+          "doc": "**How each side reads a row off its initiator**, where the sides differ:\n\n- `substitution` — whether a `substituted_for` licence exists at all;\n- `unstated_signature` — what a `quantity_ordered: null` row is.\n\nEvery other step of the classifier is the same on both sides."
         },
         {
           "kind": "typeAlias",
           "name": "RowSourceRuleKey",
-          "declaration": "type RowSourceRuleKey = \"substitution\" | \"unstated_signature\" | \"positive_signature\";",
+          "declaration": "type RowSourceRuleKey = \"substitution\" | \"unstated_signature\";",
           "doc": "The rows the classifier reads whose answer differs by side today."
         },
         {
@@ -23079,41 +23079,6 @@
           "name": "FulfillmentLineSource",
           "declaration": "interface FulfillmentLineSource {\n  readonly uid: string;\n  readonly type: indexedAccess;\n  readonly name: string;\n  readonly description?: string | null;\n  readonly stock_method: indexedAccess;\n  readonly zero_priced?: boolean | null;\n  readonly quantity_per_parent?: number | null;\n}",
           "doc": "What a line is made OF — the descriptive facts, from whichever source the\ncaller projects (an order line, a product, a catalog component)."
-        },
-        {
-          "kind": "typeAlias",
-          "name": "FulfillmentRowSource",
-          "declaration": "type FulfillmentRowSource = \"order\" | \"substitution\" | \"exchange\" | \"kept\" | \"invoice_projected\" | \"unexplained\";",
-          "doc": "Why a stored fulfillment LINE row exists — {@link fulfillmentRowSources}.\n\n| source | the row is | how it is told |\n|---|---|---|\n| `order` | the order's own line | an order line is at its path |\n| `substitution` | a substitute Y, or one of Y's components | a `substituted_for` entry, or at/below an anchor |\n| `exchange` | a unit of a warehouse-staged exchange | under an exchange pair the ORDER does not carry |\n| `kept` | a line an order edit removed while its units were out (api-cloudrun#1147) | `quantity_ordered: 0` |\n| `invoice_projected` | an invoice-only line projected to reach the shelf (api-cloudrun#1188) | a positive `quantity_ordered` |\n| `unexplained` | none of these — a finding | — |"
-        },
-        {
-          "kind": "interface",
-          "name": "RowSourceFulfillment",
-          "declaration": "interface RowSourceFulfillment {\n  items: ReadonlyArray<FulfillmentItemType | T>;\n  destinations: ReadonlyArray<typeLiteral>;\n}",
-          "doc": "The fulfillment fields {@link fulfillmentRowSources} reads."
-        },
-        {
-          "kind": "interface",
-          "name": "RowSourceOrder",
-          "declaration": "interface RowSourceOrder {\n  items: ReadonlyArray<typeLiteral>;\n  destinations: ReadonlyArray<typeLiteral>;\n}",
-          "doc": "The order fields {@link fulfillmentRowSources} reads."
-        },
-        {
-          "kind": "function",
-          "name": "fulfillmentRowSources",
-          "signature": "fulfillmentRowSources(fulfillment: RowSourceFulfillment<T>, order: RowSourceOrder): Map<T, FulfillmentRowSource>",
-          "doc": "Classify every LINE row of a stored fulfillment by why it exists (core#129).\n\n🔴 **ONE classifier, because each consumer kept its own and they drifted.** A\nfulfillment row the order does not carry has a small, closed set of\nlegitimate reasons, and every new one (kept rows, then invoice-projected rows)\nwas taught to some of the places that ask and not others. The picker save\nrefused a kept row as \"no counterpart\" while refusing its omission as a stale\nview, so a fulfillment holding one could not be saved at all; the drift audit\nreported every invoice-projected row as unexplained.\n\n**Precedence is the table's order**, top first: a row at an order path is\n`order` whatever else it carries (a merged Y is the order's own row), and the\nsubstitution and exchange licences are structural, so they outrank the\n`quantity_ordered` reading. `null` there is what a substitute, an exchange\nunit and a picker addition all state, which is why a NUMBER is the\nserver's signature.\n\n⚠️ **Dividers are not classified** — their survival is a placement question\n(`placeStoredOnlyRows`), not a provenance one.",
-          "paramTags": [
-            {
-              "name": "fulfillment",
-              "doc": "The stored fulfillment"
-            },
-            {
-              "name": "order",
-              "doc": "The order it projects (only fulfillable lines are counted)"
-            }
-          ],
-          "returnsTag": "Each line row, by object identity, mapped to its source"
         },
         {
           "kind": "function",
@@ -27278,7 +27243,7 @@
     },
     {
       "entrypoint": "@cfs/core/utils/purchase-receipts",
-      "moduleDoc": "Purchase receipt rows — why a stored receipt row exists.\n\nThe receipt (`schemas/purchase-receipt.ts`) is the payable side's custody\ndocument, the twin of the fulfillment. This module holds the receipt's twin\nof `fulfillmentRowSources` (`utils/fulfillment-items.ts`): ONE classifier for\n\"why does this row exist\", which every reader of a receipt row asks through\n(the receiver's save, the purchase → receipt sync, the drift audit), so a new\nkind of receipt-only row is a new member of the union rather than a branch\ntaught to some readers and not others (core#129's lesson on the fulfillment).",
+      "moduleDoc": "Purchase receipt derivations — the receipt's derived fields.\n\nThe receipt (`schemas/purchase-receipt.ts`) is the payable side's custody\ndocument, the twin of the fulfillment. Why a receipt row exists is the one\nclassifier both custody documents share, `custodyRowSources`\n(`utils/custody-row-sources.ts`); this module's own `receiptRowSources` was\ndeleted at the W2 cutover with the fulfillment's twin.",
       "symbols": [
         {
           "kind": "interface",
@@ -27291,24 +27256,6 @@
           "name": "ReceiptPairSource",
           "declaration": "interface ReceiptPairSource {\n  readonly uid: string;\n  readonly exchange?: typeLiteral | null;\n  readonly dates: Pick<OrderDocDatesType, \"delivery_start\" | \"delivery_start_fs\" | \"collection_start\" | \"collection_start_fs\" | \"collection_end\" | \"collection_end_fs\">;\n}",
           "doc": "The purchase pair fields {@link deriveReceiptDueAt} reads."
-        },
-        {
-          "kind": "typeAlias",
-          "name": "ReceiptRowSource",
-          "declaration": "type ReceiptRowSource = \"purchase\" | \"exchange\" | \"kept\" | \"receipt_extra\" | \"unexplained\";",
-          "doc": "Why a stored receipt LINE row exists — {@link receiptRowSources}.\n\n| source | the row is | how it is told |\n|---|---|---|\n| `purchase` | the purchase's own custody line | a `sale` or `rental` purchase row is at its path |\n| `exchange` | a unit of a receiver-staged exchange (ruling 82) | under an exchange pair the PURCHASE does not carry |\n| `kept` | a line the purchase closed while its units were held (ruling 47) | `quantity_ordered: 0` |\n| `receipt_extra` | a line the supplier sent that the PO lacks (ruling 35) | `quantity_ordered: null` |\n| `unexplained` | none of these — a finding | — |\n\nThe fulfillment's `substitution` and `invoice_projected` have no twin here:\nnothing substitutes on a receipt, and no billing document projects onto it.\nAn exchange authored on the PURCHASE is the purchase's own row; only a\nreceipt-authored leg (a pair the purchase lacks) reads `exchange`, as on the\nfulfillment, so the discriminator is pair MEMBERSHIP, never the `exchange`\nfield alone."
-        },
-        {
-          "kind": "interface",
-          "name": "ReceiptRowSourcePurchase",
-          "declaration": "interface ReceiptRowSourcePurchase {\n  items: ReadonlyArray<typeLiteral>;\n  destinations: ReadonlyArray<typeLiteral>;\n}",
-          "doc": "The purchase fields {@link receiptRowSources} reads."
-        },
-        {
-          "kind": "interface",
-          "name": "ReceiptRowSourceReceipt",
-          "declaration": "interface ReceiptRowSourceReceipt {\n  items: ReadonlyArray<PurchaseReceiptItemType | T>;\n  destinations: ReadonlyArray<typeLiteral>;\n}",
-          "doc": "The receipt fields {@link receiptRowSources} reads."
         },
         {
           "kind": "function",
@@ -27325,23 +27272,6 @@
           "doc": "A receipt's `query_by_uid_store`: the purchase's store (where the goods come\nto), then every store an inbound booking names, each once, in that order.\nThe purchase's store stays even after the units land elsewhere, so a store\nthat expected a delivery still finds the receipt that answers it.",
           "paramTags": [],
           "returnsTag": null
-        },
-        {
-          "kind": "function",
-          "name": "receiptRowSources",
-          "signature": "receiptRowSources(receipt: ReceiptRowSourceReceipt<T>, purchase: ReceiptRowSourcePurchase): Map<T, ReceiptRowSource>",
-          "doc": "Classify every LINE row of a stored receipt by why it exists.\n\n**Precedence is the table's order**, top first: a row at a purchase custody\npath is `purchase` whatever its `quantity_ordered` says (the sync re-stamps\nthat field later in the same transaction than the bookings read it, so it is\nnever the ownership test). Off the purchase, `quantity_ordered` is the\nserver's signature: `0` is a row the sync KEPT, `null` is a row a receiver\nadded, and a positive count names a purchase line that is not there — a sync\nthat did not run, which is the finding.\n\n⚠️ **Only the purchase's `sale` and `rental` rows count**, kit headers\nincluded: a `service` or `replacement` line moves no custody, so a receipt row\nat its path is not the purchase's.\n\n⚠️ **Dividers are not classified** — their survival is a placement question\n(`placeStoredOnlyRows`), not a provenance one, as on the fulfillment.",
-          "paramTags": [
-            {
-              "name": "receipt",
-              "doc": "The stored receipt"
-            },
-            {
-              "name": "purchase",
-              "doc": "The purchase it projects"
-            }
-          ],
-          "returnsTag": "Each line row, by object identity, mapped to its source"
         }
       ]
     },

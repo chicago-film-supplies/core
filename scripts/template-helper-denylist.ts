@@ -918,14 +918,12 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "outOfServiceEntries",
     "splitOutOfServiceEntries",
   ],
-  // `utils/purchase-receipts.ts` is the receipt's twin of `fulfillmentRowSources`
-  // below: write-path provenance for the purchase -> receipt sync, the
-  // receiver's save and the drift audit. It needs the purchase AND the stored
-  // receipt at once; a template renders one document.
+  // `utils/purchase-receipts.ts` derives the receipt's stored fields for the
+  // purchase -> receipt sync. It needs the purchase AND the inbound bookings at
+  // once; a template renders one document.
   "purchase-receipts": [
     "deriveReceiptDueAt",
     "receiptQueryByUidStore",
-    "receiptRowSources",
   ],
   // `utils/fulfillment-items.ts` is WRITE-PATH machinery shared by the API and
   // the manager — it rebuilds a fulfillment's items array from a picker
@@ -935,7 +933,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // listed in UTIL_MODULES only so the drift guard sees its exports, exactly as
   // `citations` and `template-lint` are.
   "fulfillment-items": [
-    "fulfillmentRowSources",
     "fulfillmentSourceOfComponent",
     "projectFulfillmentLine",
     "substitutionRootZeroPriced",
