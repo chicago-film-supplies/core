@@ -12,7 +12,7 @@
  * @module
  */
 import { z } from "zod";
-import { BookingId, FirestoreId, ItemUid } from "./_uid.ts";
+import { BookedProductUid, BookingId, FirestoreId, isCustomItemUid, ItemUid } from "./_uid.ts";
 import { chicagoInstant } from "./_datetime.ts";
 import {
   BOOKING_UNIT_BUCKETS,
@@ -197,6 +197,17 @@ export type BookingStore = StoreEntryBase<BookingStoreLocation>;
  * `api-cloudrun/src/lib/orderProjection.ts`, the manager's since-deleted `orderBookingJoin`,
  * `core/src/schemas/pick-sheet.ts` and `manager/src/utils/pickSheet.ts`.
  */
+/**
+ * **Whether a booking is a CUSTOM line's** (custody unification ruling 228):
+ * its `uid_product` is the line's `custom-` uid, not a product. Such a booking
+ * holds custody like any other, but its product has no inventory ledger and no
+ * `stock/{P}`, so its movements are LINELESS (`MovementSchema` rule 7) — no
+ * ledger fold and no Xero posting — and the stock projection skips it.
+ */
+export function isCustomLineBooking(b: Pick<Booking, "uid_product">): boolean {
+  return isCustomItemUid(b.uid_product);
+}
+
 export interface Booking {
   uid: string;
   /** Which ladder: an order's booking (`outbound`) or a purchase's (`inbound`). Refined to agree with {@link source}. */
@@ -206,6 +217,11 @@ export interface Booking {
    * segment and its `collection` is the ladder's (`checkBookingLadder`).
    */
   source: BookingSource;
+  /**
+   * The product booked — or, for a CUSTOM `rental` / `sale` line, the line's own
+   * `custom-` uid (ruling 228, W2 C14): it books with the same id grammar and
+   * names no ledger and no `stock/{P}` ({@link isCustomLineBooking}).
+   */
   uid_product: string;
   /**
    * `null` for a top-level (non-component) occurrence; else the 12-hex digest
@@ -702,7 +718,7 @@ export const BookingSchema: z.ZodType<Booking> = z.strictObject({
   uid: BookingId,
   ladder: z.enum(BOOKING_LADDERS).meta({ column: true, label: "Ladder" }),
   source: BookingSourceSchema,
-  uid_product: FirestoreId,
+  uid_product: BookedProductUid,
   // Required and NULLABLE — see the interface field's own note: `null` is the
   // 3-segment (top-level) id, and every stored booking states one or the other.
   component_signature_hash: z.string().regex(/^[0-9a-f]{12}$/, "Must be a 12-hex component signature hash")

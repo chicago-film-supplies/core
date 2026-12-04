@@ -10,8 +10,9 @@
  * today's live `ownsKey`, so a wrong literal cannot pass on its own.
  *
  * Then three sweeps run the switched functions against the old arithmetic,
- * and one runs the W2 bridge: the one reducer's inbound arm over a booking
- * equals `supplyFromPurchase` over the line that booking stands for.
+ * and one runs the W2 bridge: since C14 supply is reduced from the inbound
+ * booking ({@link supplyUnits}), and it equals the W1 line arithmetic (a
+ * hand-written literal, below) on every cell the split does not touch.
  */
 import { assertEquals } from "@std/assert";
 import {
@@ -37,8 +38,7 @@ import {
   stageClaimsShelf,
   stageDemands,
   stageSupplies,
-  type StockPurchaseSource,
-  supplyFromPurchase,
+  supplyUnits,
   unitsClaimedOnShelves,
 } from "../src/utils/stock.ts";
 import type { StageCounts } from "../src/utils/custody-status.ts";
@@ -113,7 +113,7 @@ Deno.test("stageSupplies: the literals are the complements of today's read-out k
   assertEquals([...SUPPLY_KEYS.sale], not(INBOUND_RECEIVED_KEYS), "a Buy supplies quantity − received");
 });
 
-Deno.test("each line custody bucket is uniform under the supply predicate (what supplyFromPurchase relies on)", () => {
+Deno.test("each line custody bucket is uniform under the supply predicate (what the W1 line arithmetic relied on)", () => {
   const received = new Set<string>(INBOUND_RECEIVED_KEYS);
   const returned = new Set<string>(INBOUND_RETURNED_KEYS);
   const buckets = {
@@ -177,44 +177,65 @@ Deno.test("heldByBooking and unitsClaimedOnShelves equal the old key sums over 2
   }
 });
 
-/** A one-line active purchase for product `P`, its pair dated so both arms emit an entry. */
-function purchaseOf(type: BookingTypeType, quantity: number): StockPurchaseSource {
-  return {
-    status: "active",
-    items: [{ type, uid: "P", quantity, path: ["leg", "P"] }],
-    destinations: [{ uid: "leg", dates: { delivery_start: "2026-12-01T00:00:00.000-06:00", collection_end: "2026-12-09T00:00:00.000-06:00" } }],
-  };
+/**
+ * The W1 line arithmetic, as a hand-written LITERAL of what the deleted
+ * `supplyFromPurchase` computed (W2 C14, ruling 306): a Subrent supplied
+ * `quantity − returned`, a Buy `quantity − received` (`remainingToReceive`),
+ * never below 0. The oracle that outlives the function it pinned.
+ */
+function w1LineSupply(type: BookingTypeType, quantity: number, custody: InitiatorLineCustody): number {
+  return Math.max(0, type === "rental" ? quantity - custody.returned : quantity - custody.received);
 }
 
-function suppliedBy(type: BookingTypeType, quantity: number, custody: InitiatorLineCustody): number {
-  const entries = supplyFromPurchase(purchaseOf(type, quantity), "P", new Map([["leg/P", custody]]));
-  return entries.reduce((n, e) => n + e.quantity, 0);
-}
-
-Deno.test("supplyFromPurchase equals quantity − returned (Subrent) and quantity − received (Buy) over 20k random lines", () => {
-  const rand = mulberry32(293_2026);
-  for (let i = 0; i < 20_000; i++) {
-    const quantity = 1 + Math.floor(rand() * 12);
-    const received = Math.floor(rand() * (quantity + 1));
-    const returned = Math.floor(rand() * (received + 1));
-    const custody = { received, returned };
-    assertEquals(suppliedBy("rental", quantity, custody), Math.max(0, quantity - returned), `rental ${quantity} ${received}/${returned}`);
-    assertEquals(suppliedBy("sale", quantity, custody), Math.max(0, quantity - received), `sale ${quantity} ${received}/${returned}`);
-  }
+Deno.test("the W1 literal: quantity − returned (Subrent) and quantity − received (Buy), by hand", () => {
+  assertEquals(w1LineSupply("rental", 10, { received: 6, returned: 2 }), 8);
+  assertEquals(w1LineSupply("sale", 10, { received: 6, returned: 2 }), 4);
+  assertEquals(w1LineSupply("rental", 3, { received: 3, returned: 3 }), 0);
+  assertEquals(w1LineSupply("sale", 3, { received: 3, returned: 0 }), 0);
 });
 
-Deno.test("the W2 bridge: the reducer's inbound arm over a booking equals supplyFromPurchase over its line", () => {
+Deno.test("the W2 bridge: supplyUnits over a booking equals the W1 line arithmetic on every cell the split does not touch", () => {
+  // The split (W2 C14) moves exactly two kinds of cell, both swept AWAY from here
+  // and pinned by hand below: a line quantity that is not the booking's physical
+  // count (a kept or lowered booking, ruling 232), and plan units at `quoted`,
+  // which a `quoted` purchase never supplied (W1 read `active` purchases only).
   const rand = mulberry32(232_2026);
+  let checked = 0;
   for (let i = 0; i < 20_000; i++) {
     const type = BOOKING_TYPES[Math.floor(rand() * BOOKING_TYPES.length)];
     const net: Partial<Record<CustodyStage, number>> = {};
-    for (const key of CUSTODY_STAGES) if (rand() < 0.5) net[key] = Math.floor(rand() * 5);
+    for (const key of CUSTODY_STAGES) if (key !== "quoted" && rand() < 0.5) net[key] = Math.floor(rand() * 5);
     const quantity = CUSTODY_STAGES.reduce((n, k) => n + (net[k] ?? 0), 0);
     if (quantity === 0) continue;
-    const viaBooking = availabilityUnits("inbound", type, net satisfies StageCounts);
-    const viaLine = suppliedBy(type, quantity, lineCustodyOfNet("inbound", net));
-    assertEquals(viaBooking, viaLine, `${type} ${JSON.stringify(net)}`);
+    const viaBooking = supplyUnits({ type, breakdown: fullBookingBreakdown(net) });
+    assertEquals(viaBooking, w1LineSupply(type, quantity, lineCustodyOfNet("inbound", net)), `${type} ${JSON.stringify(net)}`);
+    // And the one reducer's inbound arm agrees wherever no unit sits at `quoted`.
+    assertEquals(availabilityUnits("inbound", type, net satisfies StageCounts), viaBooking, `${type} ${JSON.stringify(net)}`);
+    checked++;
   }
+  assertEquals(checked > 19_000, true, `the sweep reached ${checked} cells`);
+});
+
+Deno.test("the split, by hand: a quoted purchase's plan supplies nothing; an Ordered one's does", () => {
+  // `CUSTODY_LADDERS.inbound.initiator_statuses.quoted.creates` is null.
+  assertEquals(CUSTODY_LADDERS.inbound.initiator_statuses.quoted.creates, null);
+  assertEquals(supplyUnits({ type: "rental", breakdown: fullBookingBreakdown({ quoted: 4 }) }), 0);
+  assertEquals(supplyUnits({ type: "sale", breakdown: fullBookingBreakdown({ quoted: 4 }) }), 0);
+  assertEquals(supplyUnits({ type: "rental", breakdown: fullBookingBreakdown({ committed: 4 }) }), 4);
+  assertEquals(supplyUnits({ type: "sale", breakdown: fullBookingBreakdown({ committed: 4 }) }), 4);
+});
+
+Deno.test("ruling 232, by hand: a kept subrent lowered below received, some sent back, still supplies its held units", () => {
+  // Ordered 5, received 5, the line then lowered to 2 (the booking keeps the
+  // custody), and 1 sent back: 4 held. W1 read the LINE: max(0, 2 − 1) = 1.
+  // The booking reads custody: the 4 held units are still in CFS's hands, still owed back.
+  const kept = fullBookingBreakdown({ held: 4, ended: 1 });
+  assertEquals(w1LineSupply("rental", 2, { received: 5, returned: 1 }), 1, "the W1 line under-counted");
+  assertEquals(supplyUnits({ type: "rental", breakdown: kept }), 4);
+  // A unit open in `lost` or `cleaning` still supplies (ruling 293); a settled one does not.
+  assertEquals(supplyUnits({ type: "rental", breakdown: fullBookingBreakdown({ held: 2, lost: 1, cleaning: 1, lost_unrecovered: 3 }) }), 4);
+  // A Buy's received units are owned and supply nothing, however the line was edited.
+  assertEquals(supplyUnits({ type: "sale", breakdown: fullBookingBreakdown({ held: 4, committed: 2 }) }), 2);
 });
 
 Deno.test("availabilityUnits' outbound arm IS heldByBooking", () => {
@@ -224,9 +245,4 @@ Deno.test("availabilityUnits' outbound arm IS heldByBooking", () => {
     const breakdown = randomOutbound(rand);
     assertEquals(availabilityUnits("outbound", type, breakdown), heldByBooking({ type, breakdown }));
   }
-});
-
-Deno.test("supplyFromPurchase still drops a line that supplies nothing", () => {
-  assertEquals(supplyFromPurchase(purchaseOf("rental", 3), "P", new Map([["leg/P", { received: 3, returned: 3 }]])), []);
-  assertEquals(supplyFromPurchase(purchaseOf("sale", 3), "P", new Map([["leg/P", { received: 3, returned: 0 }]])), []);
 });

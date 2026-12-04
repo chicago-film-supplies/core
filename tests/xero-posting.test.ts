@@ -4,6 +4,7 @@ import {
   getTransactionMultiplier,
   hasCosts,
   MOVEMENT_KIND_CODES,
+  MOVEMENT_KINDS,
   type MovementKindCode,
   movementMoneyFacts,
 } from "../src/schemas/mod.ts";
@@ -14,6 +15,7 @@ import {
   xeroPostingFor,
 } from "../src/utils/movements.ts";
 import {
+  CATALOG_PRODUCT,
   encodePosting,
   postByCode,
   W1_COSTS,
@@ -65,7 +67,7 @@ Deno.test("xeroPostingFor on the stored facts equals the W1 classifier on every 
 Deno.test("the pin bites: a planted wrong fact diverges from the W1 oracle", () => {
   // A write_off stamped as a reclass's decrease offset posts to clearing, not shrink.
   const planted = xeroPostingFor(
-    { type: "write_off", posting_document: "movement_adjustment", decrease_offset: "adjustment_clearing" },
+    { uid_product: CATALOG_PRODUCT, type: "write_off", posting_document: "movement_adjustment", decrease_offset: "adjustment_clearing" },
     "sale",
     100,
     -1,
@@ -73,7 +75,7 @@ Deno.test("the pin bites: a planted wrong fact diverges from the W1 oracle", () 
   assertNotEquals(encodePosting(planted), w1Posting("write_off", "sale", 100, -1));
   // A purchase stamped as a self-posting adjustment loses its payable.
   const noPayable = xeroPostingFor(
-    { type: "purchase", ...movementMoneyFacts("purchase", "sale", []), posting_document: "movement_adjustment" },
+    { uid_product: CATALOG_PRODUCT, type: "purchase", ...movementMoneyFacts("purchase", "sale", []), posting_document: "movement_adjustment" },
     "sale",
     100,
     1,
@@ -90,7 +92,7 @@ Deno.test("the pin bites: a planted wrong fact diverges from the W1 oracle", () 
  */
 Deno.test("a refunded return of $0 basis: the credit note carries it, where W1 posted a $0 bill", () => {
   const facts = movementMoneyFacts("sale_return", "sale", [{ collection: "credit-notes", uid: "cn1" }]);
-  assertEquals(xeroPostingFor({ type: "sale_return", ...facts }, "sale", 0, 1), {
+  assertEquals(xeroPostingFor({ uid_product: CATALOG_PRODUCT, type: "sale_return", ...facts }, "sale", 0, 1), {
     kind: "skip",
     reason: "refunded_return_posts_on_accrec",
   });
@@ -544,4 +546,27 @@ Deno.test("a cost-bearing movement whose lines net to ZERO cannot post", () => {
     kind: "terminal",
     reason: "no_ownership_direction",
   });
+});
+
+// ── A custom line (ruling 228, W2 C14) ──────────────────────────
+
+Deno.test("a custom line's movement never posts, on every kind code and product type", () => {
+  const custom = "custom-0b7c3f8e-2a51-4c55-9d0e-6f1b2a3c4d5e";
+  let checked = 0;
+  for (const code of MOVEMENT_KIND_CODES) {
+    for (const productType of ["rental", "sale"] as const) {
+      const facts = movementMoneyFacts(code, productType, []);
+      for (const held of [-1, 1, null]) {
+        assertEquals(
+          xeroPostingFor({ uid_product: custom, type: MOVEMENT_KINDS[code].type, ...facts }, productType, 100, held),
+          { kind: "skip", reason: "custom_line" },
+          `${code} ${productType} ${held}`,
+        );
+        checked++;
+      }
+    }
+  }
+  assertEquals(checked, MOVEMENT_KIND_CODES.length * 2 * 3, "every code was asked");
+  // The control: the same facts on a catalog product do not all skip.
+  assertNotEquals(postByCode("purchase", "sale", 100, 1), { kind: "skip", reason: "custom_line" });
 });

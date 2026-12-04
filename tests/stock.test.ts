@@ -27,7 +27,8 @@ import {
   peakStockConsumption,
   type StockBookingSource,
   type StockOOSSource,
-  supplyFromPurchase,
+  supplyFromBooking,
+  type StockSupplyBookingSource,
   TERMINAL_OOS_STATUSES,
   unavailableFromBooking,
   unavailableFromOOS,
@@ -234,15 +235,40 @@ Deno.test("unavailableFromBooking: a null bound is preserved, never coerced to a
   assertEquals(pendingSale, { start: D1, end: null, quantity: 2, kind: "booking" });
 });
 
+Deno.test("unavailableFromOOS: a record on a Subrent hire consumes only while that hire supplies (W2 C14)", () => {
+  const none = { written_off: 0, returned_to_service: 0, returned_to_supplier: 0 };
+  const hire = (b: Partial<BookingBreakdown>, end: string | null) => ({ type: "rental" as const, breakdown: bd(b), dates: { start: D1, end } });
+  const record = (end: string | null, hires: StockOOSSource["hires"]): StockOOSSource => ({
+    status: "active",
+    quantity: 2,
+    breakdown: none,
+    dates: { start: D1, end },
+    hires,
+  });
+  // An open-ended record on a hire due back D3 ends at D3: past it the unit no longer supplies either.
+  assertEquals(unavailableFromOOS(record(null, [hire({ held: 3, lost: 2 }, D3)])), { start: D1, end: D3, quantity: 2, kind: "oos" });
+  // A record already ending before the hire keeps its own end.
+  assertEquals(unavailableFromOOS(record(D3, [hire({ lost: 2 }, D5)]))?.end, D3);
+  // A standing hire never clamps.
+  assertEquals(unavailableFromOOS(record(null, [hire({ lost: 2 }, null)]))?.end, null);
+  // Two hires: the latest end among those still supplying.
+  assertEquals(unavailableFromOOS(record(null, [hire({ lost: 1 }, D3), hire({ lost: 1 }, D5)]))?.end, D5);
+  assertEquals(unavailableFromOOS(record(null, [hire({ ended: 1 }, D5), hire({ lost: 1 }, D3)]))?.end, D3, "the sent-back hire does not extend it");
+  // Every hire sent back or settled: the record claims nothing.
+  assertEquals(unavailableFromOOS(record(null, [hire({ ended: 3, lost_unrecovered: 2 }, D5)])), null);
+  // No hire (an outbound record, or a received-damaged Buy unit): the record's own window, as before.
+  assertEquals(unavailableFromOOS(record(null, [])), { start: D1, end: null, quantity: 2, kind: "oos" });
+});
+
 Deno.test("unavailableFromOOS: the unresolved units until terminal", () => {
   const none = { written_off: 0, returned_to_service: 0, returned_to_supplier: 0 };
   assertEquals(
-    unavailableFromOOS({ status: "active", quantity: 5, breakdown: none, dates: { start: D1, end: D5 } }),
+    unavailableFromOOS({ status: "active", quantity: 5, breakdown: none, dates: { start: D1, end: D5 }, hires: [] }),
     { start: D1, end: D5, quantity: 5, kind: "oos" },
   );
   for (const status of ["complete", "canceled"] as const) {
     assertEquals(
-      unavailableFromOOS({ status, quantity: 5, breakdown: none, dates: { start: D1, end: D5 } }),
+      unavailableFromOOS({ status, quantity: 5, breakdown: none, dates: { start: D1, end: D5 }, hires: [] }),
       null,
       `${status} holds no units`,
     );
@@ -253,6 +279,7 @@ Deno.test("unavailableFromOOS: the unresolved units until terminal", () => {
       quantity: 5,
       breakdown: { written_off: 2, returned_to_service: 1, returned_to_supplier: 0 },
       dates: { start: D1, end: D5 },
+      hires: [],
     })?.quantity,
     2,
   );
@@ -264,6 +291,7 @@ Deno.test("unavailableFromOOS: the unresolved units until terminal", () => {
       quantity: 3,
       breakdown: { written_off: 0, returned_to_service: 0, returned_to_supplier: 3 },
       dates: { start: D1, end: D5 },
+      hires: [],
     }),
     null,
   );
@@ -273,6 +301,7 @@ Deno.test("unavailableFromOOS: the unresolved units until terminal", () => {
       quantity: 5,
       breakdown: { written_off: 1, returned_to_service: 1, returned_to_supplier: 2 },
       dates: { start: D1, end: D5 },
+      hires: [],
     })?.quantity,
     1,
   );
@@ -283,6 +312,7 @@ Deno.test("unavailableFromOOS: the unresolved units until terminal", () => {
       quantity: 2,
       breakdown: { written_off: 1, returned_to_service: 1, returned_to_supplier: 0 },
       dates: { start: D1, end: D5 },
+      hires: [],
     }),
     null,
   );
@@ -563,7 +593,7 @@ function randomCase(seed: number) {
     const end = next(5) === 0 ? null : dayIso(next(28));
     const written_off = quantity > 0 ? next(quantity + 1) : 0;
     const returned_to_service = next(quantity - written_off + 1);
-    oosSources.push({ status, quantity, breakdown: { written_off, returned_to_service }, dates: { start, end } });
+    oosSources.push({ status, quantity, breakdown: { written_off, returned_to_service }, dates: { start, end }, hires: [] });
   }
 
   const quantity_held = next(20);
@@ -807,65 +837,51 @@ Deno.test("supply: with no demand, availability is owned + supply over the hire,
 });
 
 /**
- * A purchase pair carrying a hire window — the subrent's window is the PAIR's
- * `delivery_start` → `collection_end` (one-document-model Phase 3).
+ * An inbound booking carrying its own window (W2 C14: supply is reduced from
+ * the purchase's inbound bookings, `supplyFromBooking`). The purchase writes a
+ * Subrent's `dates` from its pair's hire, a Buy's from its expected arrival.
  */
-const hire = (uid: string, start: string | null, end: string | null) => ({ uid, dates: { delivery_start: start, collection_end: end } });
+const inbound = (
+  type: BookingTypeType,
+  breakdown: Partial<BookingBreakdown>,
+  start: string | null,
+  end: string | null,
+): StockSupplyBookingSource => ({ type, breakdown: bd(breakdown), dates: { start, end } });
 
-/** Row custody keyed by path (C8): received and returned live on custody, not on the line. */
-const got = (path: readonly string[], received: number, returned = 0) => new Map([[path.join("/"), { received, returned }]]);
-const NOTHING = new Map<string, { received: number; returned: number }>();
-
-Deno.test("supplyFromPurchase: the hire window is read off the line's pair; a pair with no start supplies nothing", () => {
-  const sub = { type: "rental" as const, uid: "P", quantity: 2, path: ["H", "1"] };
-  const other = { ...sub, path: ["K", "1"] };
-  const destinations = [hire("H", H_START, H_END), hire("K", "2026-11-01T00:00:00.000-05:00", null)];
-  assertEquals(supplyFromPurchase({ status: "active", items: [sub, other], destinations }, "P", NOTHING), [
-    sup(H_START, H_END, 2),
-    { start: "2026-11-01T00:00:00.000-05:00", end: null, quantity: 2, kind: "subrent" },
-  ]);
-  assertEquals(supplyFromPurchase({ status: "active", items: [sub], destinations: [hire("H", null, null)] }, "P", NOTHING), []);
-  assertEquals(supplyFromPurchase({ status: "active", items: [sub], destinations: [] }, "P", NOTHING), [], "no pair, no window");
+Deno.test("supplyFromBooking: a Subrent supplies over its own window; a booking with no start supplies nothing", () => {
+  assertEquals(supplyFromBooking(inbound("rental", { committed: 2 }, H_START, H_END)), sup(H_START, H_END, 2));
+  assertEquals(supplyFromBooking(inbound("rental", { committed: 2 }, null, null)), null);
 });
 
-Deno.test("supplyFromPurchase: a live subrent item, net of what its row returned; [] for anything else", () => {
-  const item = { type: "rental" as const, uid: "P", quantity: 10, path: ["H", "1"] };
-  const p = { status: "active" as const, items: [item, { ...item, uid: "Q" }], destinations: [hire("H", H_START, H_END)] };
-  assertEquals(supplyFromPurchase(p, "P", NOTHING), [sup(H_START, H_END, 10)]);
-  assertEquals(supplyFromPurchase({ ...p, items: [{ ...item, quantity: 6 }] }, "P", got(item.path, 3, 3)), [sup(H_START, H_END, 3)]);
-  // Liveness and zero are ONE filter.
-  assertEquals(supplyFromPurchase(p, "P", got(item.path, 10, 10)), []);
-  assertEquals(supplyFromPurchase({ ...p, status: "complete" }, "P", NOTHING), []);
-  assertEquals(supplyFromPurchase({ ...p, status: "canceled" }, "P", NOTHING), []);
-  assertEquals(supplyFromPurchase(p, "R", NOTHING), []);
-  // Custody of ANOTHER row is not this one's.
-  assertEquals(supplyFromPurchase(p, "P", got(["H", "2"], 10, 10)), [sup(H_START, H_END, 10)]);
+Deno.test("supplyFromBooking: a Subrent supplies every unit not yet sent back or settled; [] once none is owed", () => {
+  // Ordered 10, nothing received: the plan supplies.
+  assertEquals(supplyFromBooking(inbound("rental", { committed: 10 }, H_START, H_END)), sup(H_START, H_END, 10));
+  // 6 asked, 3 received and 3 sent back: 3 still to come.
+  assertEquals(supplyFromBooking(inbound("rental", { committed: 3, ended: 3 }, H_START, H_END)), sup(H_START, H_END, 3));
+  // Received units in hand, open lost / damaged / cleaning / maintenance all still supply (ruling 293).
+  assertEquals(
+    supplyFromBooking(inbound("rental", { held: 2, lost: 1, damaged: 1, cleaning: 1, maintenance: 1 }, H_START, H_END)),
+    sup(H_START, H_END, 6),
+  );
+  // Liveness and zero are ONE filter: all sent back, or settled, supplies nothing.
+  assertEquals(supplyFromBooking(inbound("rental", { ended: 8, lost_unrecovered: 1, damaged_settled: 1 }, H_START, H_END)), null);
+  // A `quoted` purchase's plan supplies nothing (its status `creates` nothing); an Ordered one's does.
+  assertEquals(supplyFromBooking(inbound("rental", { quoted: 4 }, H_START, H_END)), null);
+  assertEquals(supplyFromBooking(inbound("rental", { committed: 4 }, H_START, H_END))?.quantity, 4);
 });
 
-Deno.test("supplyFromPurchase: a STANDING subrent (end null) is +∞; a charge item supplies nothing", () => {
-  const standing = { type: "rental" as const, uid: "P", quantity: 4, path: ["H", "1"] };
-  const p = {
-    status: "active" as const,
-    items: [{ type: "destination" as const }, standing, { type: "service" as const }],
-    destinations: [hire("H", H_START, null)],
-  };
-  assertEquals(supplyFromPurchase(p, "P", NOTHING), [{ start: H_START, end: null, quantity: 4, kind: "subrent" }]);
-  const far = computeStockAvailability(stock(0, [], supplyFromPurchase(p, "P", NOTHING)), win("2029-01-01", "2029-12-31"));
+Deno.test("supplyFromBooking: a STANDING subrent (end null) is +∞", () => {
+  const standing = supplyFromBooking(inbound("rental", { committed: 4 }, H_START, null));
+  assertEquals(standing, { start: H_START, end: null, quantity: 4, kind: "subrent" });
+  const far = computeStockAvailability(stock(0, [], standing ? [standing] : []), win("2029-01-01", "2029-12-31"));
   assertEquals(far.quantity_supplied, 4);
 });
 
-Deno.test("supplyFromPurchase: one product on TWO items gives two entries (D2)", () => {
-  const buy = { type: "sale" as const, uid: "P", quantity: 3, path: ["B", "1"] };
-  const sub = { type: "rental" as const, uid: "P", quantity: 2, path: ["H", "2"] };
-  const destinations = [hire("H", H_START, H_END), hire("B", EXPECTED_EARLY, null)];
-  assertEquals(supplyFromPurchase({ status: "active", items: [buy, sub, { ...buy, quantity: 5, path: ["B", "3"] }], destinations }, "P", NOTHING), [
-    { start: EXPECTED_EARLY, end: null, quantity: 3, kind: "inbound" },
-    sup(H_START, H_END, 2),
-    { start: EXPECTED_EARLY, end: null, quantity: 5, kind: "inbound" },
-  ]);
+Deno.test("ruling 232: a KEPT subrent supplies what it holds, after its line is lowered or gone", () => {
+  // Ordered 5 and received; the line lowered to 2 (or removed), 1 sent back. The
+  // booking keeps its custody and its own dates: 4 held units, still owed back.
+  assertEquals(supplyFromBooking(inbound("rental", { held: 4, ended: 1 }, H_START, H_END)), sup(H_START, H_END, 4));
 });
-
-const EXPECTED_EARLY = "2026-10-20T00:00:00.000-05:00";
 
 // ── Supply: inbound from a buy (api-cloudrun#1228) ───────────────────────────
 //
@@ -876,21 +892,18 @@ const EXPECTED_EARLY = "2026-10-20T00:00:00.000-05:00";
 const EXPECTED = "2026-10-21T00:00:00.000-05:00";
 const inb = (start: string, quantity: number): StockSupplyEntry => ({ start, end: null, quantity, kind: "inbound" });
 
-Deno.test("supplyFromPurchase: a live buy item is open-ended inbound for its unreceived remainder", () => {
-  const item = { type: "sale" as const, uid: "P", quantity: 10, path: ["B", "1"] };
-  const p = { status: "active" as const, items: [item, { ...item, uid: "Q" }], destinations: [hire("B", EXPECTED, null)] };
-  assertEquals(supplyFromPurchase(p, "P", NOTHING), [inb(EXPECTED, 10)]);
-  // A partial receipt moves units out of inbound (and into held).
-  assertEquals(supplyFromPurchase(p, "P", got(item.path, 4)), [inb(EXPECTED, 6)]);
+Deno.test("supplyFromBooking: a Buy is open-ended inbound for its unreceived remainder", () => {
+  // Ordered 10, expected EXPECTED: inbound from then on, whatever end the booking states.
+  assertEquals(supplyFromBooking(inbound("sale", { committed: 10 }, EXPECTED, null)), inb(EXPECTED, 10));
+  // A partial receipt moves units out of inbound (and into held, as owned stock).
+  assertEquals(supplyFromBooking(inbound("sale", { committed: 6, held: 4 }, EXPECTED, null)), inb(EXPECTED, 6));
   // A short close of the remainder drops the entry; so does a full receipt.
-  assertEquals(supplyFromPurchase({ ...p, items: [{ ...item, quantity: 4 }] }, "P", got(item.path, 4)), []);
-  assertEquals(supplyFromPurchase(p, "P", got(item.path, 10)), []);
-  // No expected arrival on the pair, nothing to promise from.
-  assertEquals(supplyFromPurchase({ ...p, destinations: [hire("B", null, null)] }, "P", NOTHING), []);
-  // Liveness.
-  assertEquals(supplyFromPurchase({ ...p, status: "complete" }, "P", NOTHING), []);
-  assertEquals(supplyFromPurchase({ ...p, status: "canceled" }, "P", NOTHING), []);
-  assertEquals(supplyFromPurchase(p, "R", NOTHING), []);
+  assertEquals(supplyFromBooking(inbound("sale", { held: 4 }, EXPECTED, null)), null);
+  assertEquals(supplyFromBooking(inbound("sale", { held: 8, ended: 2 }, EXPECTED, null)), null);
+  // No expected arrival, nothing to promise from.
+  assertEquals(supplyFromBooking(inbound("sale", { committed: 10 }, null, null)), null);
+  // A quoted Buy promises nothing.
+  assertEquals(supplyFromBooking(inbound("sale", { quoted: 10 }, EXPECTED, null)), null);
 });
 
 Deno.test("inbound: an open-ended entry counts in every window from its start on, and never as NaN", () => {
@@ -912,11 +925,13 @@ Deno.test("inbound: an open-ended entry counts in every window from its start on
 });
 
 Deno.test("inbound: a partial receipt leaves held + inbound unchanged", () => {
-  const item = { type: "sale" as const, uid: "P", quantity: 10, path: ["B", "1"] };
-  const p = { status: "active" as const, items: [item], destinations: [hire("B", EXPECTED, null)] };
   const w = win("2026-10-22", "2026-10-24");
-  const ordered = stock(10, [iv(B_START, B_END, 15)], supplyFromPurchase(p, "P", NOTHING));
-  const received = stock(14, [iv(B_START, B_END, 15)], supplyFromPurchase(p, "P", got(item.path, 4)));
+  const entries = (b: StockSupplyBookingSource) => {
+    const e = supplyFromBooking(b);
+    return e ? [e] : [];
+  };
+  const ordered = stock(10, [iv(B_START, B_END, 15)], entries(inbound("sale", { committed: 10 }, EXPECTED, null)));
+  const received = stock(14, [iv(B_START, B_END, 15)], entries(inbound("sale", { committed: 6, held: 4 }, EXPECTED, null)));
   assertEquals(computeStockAvailability(ordered, w).quantity_available, 5);
   assertEquals(computeStockAvailability(received, w).quantity_available, 5);
 });

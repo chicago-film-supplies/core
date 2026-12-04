@@ -47,7 +47,7 @@
  * A subrent line is SUPPLY over its hire window from the moment the purchase
  * exists, so every write of a subrent — create, update, close, receive, return
  * — is a supply change, through the same {@link STOCK_STEPS}
- * (`stock:purchases-to-stock`). And each subrent has ONE "return to supplier"
+ * (`stock:inbound-bookings-to-stock`). And each subrent has ONE "return to supplier"
  * card the same writers keep current (`purchase-card:purchases-to-card`). Each
  * transaction's `description` says which steps fire on a subrent only.
  *
@@ -362,13 +362,13 @@ const purchaseCardRules: CollectionRule[] = [
     target: "cards",
     mode: "co-write",
     invariant:
-      "Every purchase holding a SUBRENT item has exactly one \"return to supplier\" card, id `derivedDocId(\"purchase-return-card:\" + uid)`, written in the SAME commit as every write of the purchase that could move it (create, update, close, and every custody step on its inbound bookings) and never by a client. Its status, action and date are derived from its subrent rows' custody (the journal, C8) by `computeCardStatusFromPurchase` / `computeCardActionFromPurchase` / `purchaseCardDue` (@cfs/core/utils/cards); its kind is the `purchases` source PAYLOAD (`isPurchaseCard`), not the bare source, so a hand-authored to-do that links a PO is never taken over. A purchase with no subrent item has no card.",
+      "Every purchase holding a SUBRENT item has exactly one \"return to supplier\" card, id `derivedDocId(\"purchase-return-card:\" + uid)`, written in the SAME commit as every write of the purchase that could move it (create, update, close, and every custody step on its inbound bookings) and never by a client. Its status, action and date are derived from the purchase's inbound SUBRENT bookings' custody (W2 C14) by `computeCardStatusFromPurchase` / `computeCardActionFromPurchase` / `purchaseCardDue` (@cfs/core/utils/cards); its kind is the `purchases` source PAYLOAD (`isPurchaseCard`), not the bare source, so a hand-authored to-do that links a PO is never taken over. A purchase with no subrent item has no card.",
     enforced_by: [PURCHASE_CARD_TABLE, PURCHASE_CARD_SHAPE],
     fields: [
       { source: ["status"], target: ["status"], transform: "computeCardStatusFromPurchase(purchase, card.status)" },
-      { source: ["items", "quantity"], target: ["status"], transform: "see status — received > returned on any row is `active`; complete once every row received its quantity and returned it (row custody from the journal, C8)" },
-      { source: ["items", "path"], target: ["action"], transform: "computeCardActionFromPurchase — send_back while any row has units in custody" },
-      { source: ["destinations", "dates", "collection_end"], target: ["dates", "start"], transform: "purchaseCardDue — the earliest due-back among open lines, read off each line's pair" },
+      { source: ["items", "quantity"], target: ["status"], transform: "see status — received > returned on any Subrent booking is `active`; complete once every booking received its quantity_ordered and returned it (custody read off the inbound bookings, W2 C14)" },
+      { source: ["items", "path"], target: ["action"], transform: "computeCardActionFromPurchase — send_back while any Subrent booking has units in custody" },
+      { source: ["destinations", "dates", "collection_end"], target: ["dates", "start"], transform: "purchaseCardDue — the earliest due-back among open Subrent bookings, read off each booking's leg's pair" },
       { source: ["number"], target: ["purchases", "number"] },
       { source: ["supplier"], target: ["purchases", "supplier"] },
       { source: ["uid"], target: ["sources"], transform: "[{ collection: \"purchases\", uid }]" },

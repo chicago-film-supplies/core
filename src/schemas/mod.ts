@@ -598,6 +598,8 @@ export {
   FirestoreId,
   ItemUid,
   isProductShapedUid,
+  BookedProductUid,
+  isCustomItemUid,
   BookingId,
   AnyUid,
   CardId,
@@ -1119,6 +1121,7 @@ export {
 
 export {
   BookingSchema,
+  isCustomLineBooking,
   BOOKING_STATUSES,
   BookingStatusEnum,
   type BookingStatusType,

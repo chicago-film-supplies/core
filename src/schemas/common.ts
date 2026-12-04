@@ -7,7 +7,7 @@ import { usState } from "./_usState.ts";
 import { extendChecked } from "./_extend.ts";
 
 // Re-export the id validators so consumers can import them from the package root.
-export { AnyUid, BookingId, CardId, EventCardId, FirestoreId, isProductShapedUid, ItemUid, ListId, MovementId, OutOfServiceId, QuoteId, RoleId, StatementDocumentId, SEEDED_ROLE_NAMES, type SeededRoleName, ThreadId, UnitId, XeroId } from "./_uid.ts";
+export { AnyUid, BookedProductUid, BookingId, CardId, EventCardId, FirestoreId, isCustomItemUid, isProductShapedUid, ItemUid, ListId, MovementId, OutOfServiceId, QuoteId, RoleId, StatementDocumentId, SEEDED_ROLE_NAMES, type SeededRoleName, ThreadId, UnitId, XeroId } from "./_uid.ts";
 
 // Re-export the region canonicalizer so consumers reach one implementation.
 export { isIllinoisPostcode, toRegionCode, toUsStateCode, usState } from "./_usState.ts";

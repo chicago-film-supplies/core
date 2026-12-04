@@ -33,6 +33,7 @@ import type {
 import {
   getTransactionMultiplier,
   hasCosts,
+  isCustomItemUid,
   MOVEMENT_CONTRACTS,
   MOVEMENT_KIND_UNDOES,
   movementKindCodeOf,
@@ -1200,6 +1201,12 @@ export type XeroPostingSkipReason =
   /** A refunded return is customer money — an ACCREC credit note, not a supplier bill. */
   | "refunded_return_posts_on_accrec"
   /**
+   * A CUSTOM line's movement (ruling 228, W2 C14): the line names no product,
+   * so there is no item, no tracked inventory and no ledger to mirror. Its
+   * money is the order's invoice lines, and its custody posts nothing.
+   */
+  | "custom_line"
+  /**
    * A reclass half on a FLEET product that carried no basis. `1999` tracks no
    * quantity, so a $0 line there records nothing; a retail half at $0 still
    * posts, to move its item's quantity on hand.
@@ -1233,7 +1240,7 @@ export type XeroPostingTerminalReason =
   | "no_ownership_direction";
 
 /** The stored facts {@link xeroPostingFor} classifies a movement by (ruling 222). */
-export type XeroPostingFacts = Pick<Movement, "type" | "posting_document" | "decrease_offset">;
+export type XeroPostingFacts = Pick<Movement, "uid_product" | "type" | "posting_document" | "decrease_offset">;
 
 /** What the Xero seam should do with one movement. */
 export type XeroPostingDecision =
@@ -1317,6 +1324,10 @@ export function xeroPostingFor(
   heldDelta: number | null,
 ): XeroPostingDecision {
   const { type, posting_document, decrease_offset } = movement;
+  // A custom line's movement is lineless (`MovementSchema` rule 7) and has no
+  // item to carry: it never posts, whatever its facts say. First, so no other
+  // row can claim it.
+  if (isCustomItemUid(movement.uid_product)) return { kind: "skip", reason: "custom_line" };
   // A TYPED reversal (`sale_undo`, `sale_return_undo`, `purchase_undo`) names
   // its forward only for the skip reason below; its facts are already its
   // forward's posting, negated by the document's own direction — exactly as a

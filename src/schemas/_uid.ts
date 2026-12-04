@@ -182,6 +182,24 @@ const customItemUid = z.union([
  */
 export const ItemUid: z.ZodType<string> = z.union([firestoreId, z.uuid(), customItemUid]);
 
+/**
+ * The product a booking or a movement is about: a catalog product's Firestore
+ * id, or a CUSTOM line's own uid (custody unification ruling 228, W2 C14). A
+ * custom `rental` / `sale` line books, with `uid_product` its `custom-` uid, and
+ * names no product, no ledger and no `stock/{P}`; {@link isCustomItemUid} tells
+ * the two apart.
+ */
+export const BookedProductUid: z.ZodType<string> = z.union([firestoreId, customItemUid]);
+
+/**
+ * Whether `uid` is a CUSTOM line's uid (`custom-` + a UUID or a Firestore-style
+ * id) — a line that names no product. The predicate behind
+ * `isCustomLineBooking` and the movement schema's lineless rule.
+ */
+export function isCustomItemUid(uid: string): boolean {
+  return customItemUid.safeParse(uid).success;
+}
+
 const BARE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**

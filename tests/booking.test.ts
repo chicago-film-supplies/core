@@ -1,6 +1,6 @@
 import { assertEquals } from "@std/assert";
 import { getInitialValues } from "../src/schemas/initial.ts";
-import { BookingSchema } from "../src/schemas/booking.ts";
+import { BookingSchema, isCustomLineBooking } from "../src/schemas/booking.ts";
 import { breakdownObjectSchema } from "../src/schemas/_breakdown.ts";
 import { z } from "zod";
 import { mockTimestamp } from "./helpers/timestamp.ts";
@@ -177,4 +177,20 @@ Deno.test("P2b: every breakdown spelling refuses a breakdown lacking cleaning or
       assertEquals(r.error!.issues.map((i) => i.path), [[...prefix, key]], `${name}: the issue names ${key}`);
     }
   }
+});
+
+Deno.test("a CUSTOM line books: uid_product is its custom- uid, with the same id grammar (ruling 228, W2 C14)", () => {
+  const custom = "custom-0b7c3f8e-2a51-4c55-9d0e-6f1b2a3c4d5e";
+  const doc = {
+    ...validBooking,
+    uid: `testorder10000000000:${custom}:9c2f4a10-6b3d-4e57-8a91-0d5e7c3b2f48`,
+    uid_product: custom,
+  };
+  const r = BookingSchema.safeParse(doc);
+  assertEquals(r.success, true, r.success ? "" : JSON.stringify(r.error.issues));
+  assertEquals(isCustomLineBooking(doc), true);
+  assertEquals(isCustomLineBooking(validBooking), false);
+  // Any other shape is still refused: a product is a Firestore id, a custom line a `custom-` uid.
+  assertEquals(BookingSchema.safeParse({ ...validBooking, uid_product: "custom-" }).success, false);
+  assertEquals(BookingSchema.safeParse({ ...validBooking, uid_product: "LED-panel" }).success, false);
 });

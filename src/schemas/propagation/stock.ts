@@ -103,7 +103,7 @@ const SUPPLY_FOLD: EnforcementRef = {
   kind: "audit",
   ref: "api-cloudrun/scripts/audit-stock.ts::supply_stale",
   clause:
-    "`supply[]` is multiset-equal to the fold of the product's live purchases — subrent and buy — through `supplyFromPurchase`, in BOTH directions (`supply_stale`)",
+    "`supply[]` is multiset-equal to the fold of the product's inbound bookings — Subrent and Buy — through `supplyFromBooking`, in BOTH directions (`supply_stale`)",
   gates: true,
 };
 
@@ -112,7 +112,7 @@ const SUPPLY_MODEL: EnforcementRef = {
   kind: "test",
   ref: "core/tests/stock.test.ts",
   clause:
-    "the `minimum over the window` half — *order 1074 reads 0*, *a hire ending 10-22 leaves the window −10, and the peak −10 at 10-22 + 1ms*, *two staggered hires — the window takes the MINIMUM, not the sum*; the reducer's liveness (`supplyFromPurchase`); and inbound — *an open-ended entry counts in every window from its start on, and never as NaN*, *a partial receipt leaves held + inbound unchanged*, *the engine counts only the kinds asked for*",
+    "the `minimum over the window` half — *order 1074 reads 0*, *a hire ending 10-22 leaves the window −10, and the peak −10 at 10-22 + 1ms*, *two staggered hires — the window takes the MINIMUM, not the sum*; the reducer's liveness and its one filter (`supplyFromBooking`), *a KEPT subrent supplies what it holds* (ruling 232); and inbound — *an open-ended entry counts in every window from its start on, and never as NaN*, *a partial receipt leaves held + inbound unchanged*, *the engine counts only the kinds asked for*",
   gates: true,
 };
 
@@ -157,7 +157,7 @@ export const STOCK_STEPS = [
   "stock:ledger-to-stock",
   "stock:bookings-to-stock",
   "stock:oos-to-stock",
-  "stock:purchases-to-stock",
+  "stock:inbound-bookings-to-stock",
 ] as const;
 
 /**
@@ -279,7 +279,7 @@ const rules: CollectionRule[] = [
     target: "stock",
     mode: "fan-out",
     invariant:
-      "The OOS half of stock.unavailable[] is re-derived from every non-terminal (not complete/canceled) OOS record for the product, pre-reduced by `unavailableFromOOS` to the same anonymous interval shape. Same interval model as bookings; an open-ended record (end: null) reduces availability in every window from its start onward. ⚠️ An OOS record claims its UNRESOLVED units until terminal — quantity minus the terminal buckets (OOS_BREAKDOWN_TERMINAL_KEYS: written_off, returned_to_service, returned_to_supplier) — because the API posts every resolution to the ledger the moment units enter those buckets (api-cloudrun#1094 step 6): a written-off unit has already left quantity_held, a returned one is back in service, and a unit settled to its supplier has left quantity_held and quantity_rented_in together (api-cloudrun#1360). This inverted the earlier full-quantity rule, which was right only while the writer posted resolutions at close; the count and the writer's posting moment must move together.",
+      "The OOS half of stock.unavailable[] is re-derived from every non-terminal (not complete/canceled) OOS record for the product, pre-reduced by `unavailableFromOOS` to the same anonymous interval shape. Same interval model as bookings; an open-ended record (end: null) reduces availability in every window from its start onward. ⚠️ An OOS record claims its UNRESOLVED units until terminal — quantity minus the terminal buckets (OOS_BREAKDOWN_TERMINAL_KEYS: written_off, returned_to_service, returned_to_supplier) — because the API posts every resolution to the ledger the moment units enter those buckets (api-cloudrun#1094 step 6): a written-off unit has already left quantity_held, a returned one is back in service, and a unit settled to its supplier has left quantity_held and quantity_rented_in together (api-cloudrun#1360). This inverted the earlier full-quantity rule, which was right only while the writer posted resolutions at close; the count and the writer's posting moment must move together. A record whose cause is an inbound SUBRENT booking (it names no outbound booking) consumes only while that hire supplies (W2 C14): nothing once every hire is sent back or settled, and never past the latest end among the hires still supplying, because past it the unit's supply has stopped too.",
     enforced_by: [FOLD, INTERVAL_MODEL],
     trigger: REBUILD_TRIGGER,
     fields: [
@@ -306,45 +306,40 @@ const rules: CollectionRule[] = [
     ],
   },
   {
-    id: "stock:purchases-to-stock",
-    source: "purchases",
+    id: "stock:inbound-bookings-to-stock",
+    source: "bookings",
     target: "stock",
     mode: "fan-out",
     invariant:
-      'stock.supply[] is re-derived from every live (status active) purchase naming the product (`query_by_products`), each item PRE-REDUCED by `supplyFromPurchase` (@cfs/core/utils/stock) to an anonymous interval. A SUBRENT item is {kind:"subrent"} over its hire window — delivery_start → collection_end on the destination PAIR it sits under (a null end is +∞), counted from the moment the purchase exists — receipt is custody only. A BUY item whose pair states a delivery_start (its expected arrival, C8) is {kind:"inbound"} over [delivery_start, +∞) for its unreceived remainder, so a receipt moves units from the entry into quantity_held, and an overdue delivery keeps counting until it is received or short-closed. Every write of a purchase that changes the supply of an item therefore bumps `stock-locks/{P}` like any other input. The public hard gate counts subrent supply only (`supplyKinds`). A SEPARATE array from unavailable[], because the fold takes the MINIMUM of supply over a window where it sums consumption. Anonymous for the reason unavailable[] is: no purchase uid, no supplier.',
+      'stock.supply[] is re-derived from every INBOUND booking of the product (custody unification W2 C14, ruling 306: the purchase line no longer enters), each PRE-REDUCED by `supplyFromBooking` (@cfs/core/utils/stock) to an anonymous interval over the booking\'s own `dates`, which the purchase writes from the destination PAIR. A SUBRENT booking (`rental`) is {kind:"subrent"} over [dates.start, dates.end] (a null end is +∞) for every unit not yet sent back or settled, plan units included and open lost / damaged / cleaning / maintenance included (ruling 293), counted from the moment the purchase plans it; receipt is custody only. A BUY booking (`sale`) is {kind:"inbound"} over [dates.start, +∞) for its units not yet received, so a receipt moves units from the entry into quantity_held, and an overdue delivery keeps counting until it is received or short-closed. Liveness is read off the booking\'s PLAN stage: a `quoted` purchase\'s plan units sit at `quoted`, whose status creates nothing, and supply nothing; an Ordered, Active or Complete purchase\'s sit at `committed` and supply. A KEPT booking keeps its own dates, so it supplies what it still holds (ruling 232). Every write of a purchase that changes an inbound booking therefore bumps `stock-locks/{P}` like any other input. The public hard gate counts subrent supply only (`supplyKinds`). A SEPARATE array from unavailable[], because the fold takes the MINIMUM of supply over a window where it sums consumption. Anonymous for the reason unavailable[] is: no purchase uid, no supplier.',
     enforced_by: [SUPPLY_FOLD, SUPPLY_MODEL],
     trigger: REBUILD_TRIGGER,
     fields: [
       {
-        source: ["destinations", "dates", "delivery_start"],
+        source: ["dates", "start"],
         target: ["supply", "start"],
-        transform: "a subrent item's hire start, or a buy item's expected arrival, read off its PAIR (`path[0]`); a buy whose pair states none contributes nothing",
+        transform: "a Subrent's hire start, or a Buy's expected arrival, as the purchase wrote it from the pair; a booking stating none contributes nothing",
       },
       {
-        source: ["destinations", "dates", "collection_end"],
+        source: ["dates", "end"],
         target: ["supply", "end"],
-        transform: "a subrent item's hire end, read off its pair (null on a standing subrent, +∞); an inbound entry's end is null (+∞)",
+        transform: "a Subrent's hire end (null on a standing subrent, +∞); an inbound entry's end is null (+∞)",
       },
       {
-        source: ["items", "quantity"],
+        source: ["breakdown"],
         target: ["supply", "quantity"],
         transform:
-          "subrent: quantity − returned; buy: quantity − received (`remainingToReceive`), each the row's custody (`custodyBySourceItem` over the purchase's movements, C8 and ruling 60 — the arithmetic of the retired line buckets, unchanged). An entry supplying nothing is DROPPED, not stored as a zero",
+          "`supplyUnits`: the units at every stage `stageSupplies` counts (not closed, not owned), less the plan stage of a status that creates nothing (`quoted`). A Subrent's is quantity − returned, a Buy's quantity − received, on every cell where the line quantity is the booking's physical count. An entry supplying nothing is DROPPED, not stored as a zero",
       },
       {
-        source: ["status"],
-        target: [],
-        transform: "the LIVENESS filter — only an `active` purchase supplies; `complete` and `canceled` reduce to nothing",
-      },
-      {
-        source: ["items", "type"],
-        target: [],
-        transform: "the ARM switch, per item — a `subrent` item supplies over its hire window, a `buy` item its unreceived remainder from its expected date, a `usage` or `direct` item nothing",
-      },
-      {
-        source: [],
+        source: ["type"],
         target: ["supply", "kind"],
-        transform: '"subrent" or "inbound", from the arm of the purchase item (usage and direct items supply nothing) — the one fact a reader learns beyond the number, so the operator panel can draw a Sub-rent row and an Inbound row',
+        transform: '"subrent" for a `rental` booking, "inbound" for a `sale` — the one fact a reader learns beyond the number, so the operator panel can draw a Sub-rent row and an Inbound row',
+      },
+      {
+        source: ["ladder"],
+        target: [],
+        transform: "only `inbound` bookings supply; an `outbound` booking is demand (`stock:bookings-to-stock`)",
       },
     ],
   },

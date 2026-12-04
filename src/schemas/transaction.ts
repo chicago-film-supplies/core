@@ -50,7 +50,7 @@
  * @module
  */
 import { z } from "zod";
-import { BookingId, FirestoreId, ItemUid, MovementId, OutOfServiceId, UnitId, XeroId } from "./_uid.ts";
+import { BookedProductUid, BookingId, FirestoreId, isCustomItemUid, ItemUid, MovementId, OutOfServiceId, UnitId, XeroId } from "./_uid.ts";
 import { SerialNumber, UnitNumber, UnitSet } from "./unit.ts";
 import { chicagoInstant } from "./_datetime.ts";
 import { getNodeMeta } from "./zod-walk.ts";
@@ -1627,6 +1627,11 @@ export interface Movement {
   number: number;
 
   // ── subject: exactly one per event ────────────────────────────────
+  /**
+   * The product moved — or, for a custom `rental` / `sale` line, that line's
+   * `custom-` uid (`BookedProductUid`, ruling 228): its movement is lineless
+   * (rule 7), so it reaches no ledger and posts nothing.
+   */
   uid_product: string;
   /** The custody subject. `null` for ownership-only events. */
   uid_booking: string | null;
@@ -1950,6 +1955,30 @@ function checkMovementContract(m: Movement, ctx: z.RefinementCtx): void {
 
   // Rule 6: a roster boundary. Also before the lines checks, for the same reason.
   if (m.type === "enroll" || m.type === "unenroll") checkRosterBoundary(m, ctx);
+
+  // Rule 7: a CUSTOM line's movement is LINELESS (ruling 228, W2 C14). A custom
+  // line names no product, so it has no ledger, no shelf and no `stock/{P}`:
+  // its custody is journalled and nothing is folded or posted. Before the lines
+  // checks, which would otherwise demand a line of a type whose contract
+  // refuses an uncounted step.
+  if (isCustomItemUid(m.uid_product)) {
+    if (m.lines.length > 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["lines"],
+        message: "a custom line names no product and no ledger, so its movement carries no lines (ruling 228)",
+      });
+    }
+    if (m.cost !== null && m.cost.amount_cents !== 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["cost"],
+        message: "a custom line's movement moves no ledger units, so its cost must be 0 (ruling 228)",
+      });
+    }
+    checkMovementService(m, contract, ctx);
+    return;
+  }
 
   // ── lines ──
   if (contract.places === null) {
@@ -2491,7 +2520,7 @@ function checkMovementService(
 const MovementObject = z.strictObject({
   uid: MovementId,
   number: z.int().min(0).meta({ serverSortVia: "number", column: true, label: "#" }),
-  uid_product: FirestoreId,
+  uid_product: BookedProductUid,
   // Safe to constrain: the historical corpus has no uid_booking at all (it is
   // null for every migrated doc), so only new writers reach this.
   uid_booking: BookingId.nullable(),

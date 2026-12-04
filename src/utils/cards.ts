@@ -22,12 +22,10 @@ import {
   ownsKey,
   type Purchase,
   purchaseHireWindow,
-  type PurchaseRentalItem,
-  isKitHeaderLine,
 } from "../schemas/mod.ts";
 import { sumBreakdownKeys, terminalQuantity } from "./bookings.ts";
-import { type InitiatorLineCustody, lineCustodyAt } from "./journal.ts";
-import { remainingToReturn } from "./purchases.ts";
+import { inboundReceived, inboundReturned } from "./bookings-inbound.ts";
+import { parseBookingId } from "./booking-id.ts";
 
 /**
  * Which side of the order's lifecycle a card represents:
@@ -308,48 +306,54 @@ export { isEventCard, isPurchaseCard };
  */
 export const PURCHASE_CARD_LOCKED: readonly CardLockKey[] = ["card", "subject", "sources", "attachments", "status_auto"];
 
-/** The purchase's subrent items — the only ones a return card is about. */
-function subrentItems(purchase: Pick<Purchase, "items">): PurchaseRentalItem[] {
-  return purchase.items.filter((i): i is PurchaseRentalItem => i.type === "rental" && !isKitHeaderLine(i));
-}
-
 /**
- * Each row's received and returned counts, `custodyBySourceItem` over the
- * purchase's movements (one-document-model C8): the card reads custody, which
- * the purchase line no longer carries.
+ * What the return card reads off one of its purchase's inbound bookings
+ * (custody unification W2 C14): its grain, its custody and what the purchase
+ * asks of it. A stored `Booking` is assignable as is.
  */
-export type PurchaseCardCustody = ReadonlyMap<string, InitiatorLineCustody>;
+export type PurchaseCardBooking = Pick<Booking, "uid" | "type" | "breakdown" | "quantity_ordered">;
 
-/** Does any subrent item hold units received and not yet returned? */
-function unitsInCustody(purchase: Pick<Purchase, "items">, custody: PurchaseCardCustody): boolean {
-  return subrentItems(purchase).some((i) => remainingToReturn(lineCustodyAt(custody, i.path)) > 0);
+/** The purchase's Subrent bookings — the only ones a return card is about. A Buy has nothing to send back. */
+function subrentBookings(bookings: readonly PurchaseCardBooking[]): PurchaseCardBooking[] {
+  return bookings.filter((b) => b.type === "rental");
+}
+
+/** Units a Subrent booking holds received and not yet sent back or settled. */
+function inCustody(b: PurchaseCardBooking): number {
+  return inboundReceived(b.breakdown) - inboundReturned(b.breakdown);
 }
 
 /**
- * A subrent return card's status, from its purchase's SUBRENT items. A purchase
- * holding a subrent item has one card (whatever else it holds, D3); its buy,
- * usage and direct items have nothing to return and do not enter.
+ * A subrent return card's status, from its purchase's SUBRENT bookings. A
+ * purchase holding a subrent item has one card (whatever else it holds, D3);
+ * its Buy bookings have nothing to return and do not enter.
  *
  * - `canceled` — the purchase is canceled (closed with nothing received).
- * - `active` — some subrent item holds units received and not yet returned:
+ * - `active` — some Subrent booking holds units received and not yet returned:
  *   there is a return to make.
- * - `complete` — nothing is in custody and nothing more is coming: every unit
- *   ordered was received or canceled, and every unit received went back.
+ * - `complete` — nothing is in custody and nothing more is coming: every
+ *   booking has received what the purchase asks of it (`quantity_ordered`; a
+ *   kept booking asks nothing), and every unit received went back.
  * - `planned` otherwise — waiting on the supplier's delivery.
  *
  * `blocked` is an operator's statement and is preserved, as on event cards.
  * Billing does not enter: the card is the RETURN, and an unbilled hire is the
  * purchase's own `active`.
+ *
+ * ⭐ **Custody is read off the inbound BOOKINGS** (W2 C14), at the grain, as
+ * supply is: two rows of one product, leg and ancestry share a booking, and
+ * the card asks only whether any unit is owed back, which is a grain question.
  */
 export function computeCardStatusFromPurchase(
-  purchase: Pick<Purchase, "status" | "items">,
+  purchase: Pick<Purchase, "status">,
   current: CardStatus,
-  custody: PurchaseCardCustody,
+  bookings: readonly PurchaseCardBooking[],
 ): CardStatus {
   if (current === "blocked") return current;
   if (purchase.status === "canceled") return "canceled";
-  if (unitsInCustody(purchase, custody)) return "active";
-  const settled = subrentItems(purchase).every((i) => lineCustodyAt(custody, i.path).received >= i.quantity);
+  const subrents = subrentBookings(bookings);
+  if (subrents.some((b) => inCustody(b) > 0)) return "active";
+  const settled = subrents.every((b) => inboundReceived(b.breakdown) >= b.quantity_ordered);
   return settled ? "complete" : "planned";
 }
 
@@ -359,42 +363,38 @@ export function computeCardStatusFromPurchase(
  * {@link computeCardStatusFromPurchase}, so the two cannot disagree about
  * whether there is a return to make.
  */
-export function computeCardActionFromPurchase(
-  purchase: Pick<Purchase, "items">,
-  custody: PurchaseCardCustody,
-): CardAction | null {
-  return unitsInCustody(purchase, custody) ? { source: "purchase", value: "send_back" } : null;
+export function computeCardActionFromPurchase(bookings: readonly PurchaseCardBooking[]): CardAction | null {
+  return subrentBookings(bookings).some((b) => inCustody(b) > 0) ? { source: "purchase", value: "send_back" } : null;
 }
 
 /**
  * The instant a subrent return card is dated at: the EARLIEST due-back (its
- * pair's `dates.collection_end`) among subrent items still OPEN — units in custody, or units
- * still to arrive — or, once nothing is open, the earliest due-back of any
- * subrent item, so a completed card keeps a stable date.
+ * pair's `dates.collection_end`) among Subrent bookings still OPEN — units in
+ * custody, or units still to arrive — or, once nothing is open, the earliest
+ * due-back of any, so a completed card keeps a stable date.
  *
- * `null` when no subrent item states a due-back: a purchase with no subrent
- * item, or one whose subrents are all STANDING (`dates.end: null`), which are
- * due back on nothing.
+ * The window is read off the booking's LEG on the purchase (the booking id's
+ * leg segment, `parseBookingId`), not off the booking's own `dates`: an
+ * exchange leg's booking is due with its PARENT leg (C16), because a purchase
+ * has ONE card and an exchange leg's own window never drives it. A booking
+ * whose leg is gone (a kept booking) has no due-back.
+ *
+ * `null` when no Subrent booking has a due-back: a purchase with no subrent, or
+ * one whose subrents are all STANDING (`collection_end: null`).
  */
 export function purchaseCardDue(
-  purchase: Pick<Purchase, "items" | "destinations">,
-  custody: PurchaseCardCustody,
+  purchase: Pick<Purchase, "destinations">,
+  bookings: readonly PurchaseCardBooking[],
 ): string | null {
-  const items = subrentItems(purchase);
-  const open = items.filter((i) => {
-    const c = lineCustodyAt(custody, i.path);
-    return remainingToReturn(c) > 0 || c.received < i.quantity;
-  });
-  // The due-back is the hire window's end, on the line's PAIR (one-document-model Phase 3).
-  // An exchange leg's line is due with its PARENT leg (C16): a purchase has ONE
-  // card, and an exchange leg's own window never drives it.
+  const subrents = subrentBookings(bookings);
+  const open = subrents.filter((b) => inCustody(b) > 0 || inboundReceived(b.breakdown) < b.quantity_ordered);
   const parentOf = new Map(purchase.destinations.flatMap((d) => (d.exchange ? [[d.uid, d.exchange.uid_pair] as const] : [])));
-  const atParent = (i: (typeof items)[number]) => {
-    const parent = parentOf.get(i.path[0]);
-    return parent === undefined ? i : { ...i, path: [parent, ...i.path.slice(1)] };
+  const dueOf = (b: PurchaseCardBooking): string | null => {
+    const leg = parseBookingId(b.uid)?.destUid;
+    if (leg === undefined) return null;
+    return purchaseHireWindow(purchase, { path: [parentOf.get(leg) ?? leg] })?.end ?? null;
   };
-  const pool = (open.length > 0 ? open : items).map((i) => purchaseHireWindow(purchase, atParent(i))?.end ?? null)
-    .filter((d): d is string => d !== null);
+  const pool = (open.length > 0 ? open : subrents).map(dueOf).filter((d): d is string => d !== null);
   if (pool.length === 0) return null;
   return pool.reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a));
 }

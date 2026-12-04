@@ -1855,3 +1855,48 @@ Deno.test("a transfer line STRIPS an unknown key, as every input does (core CLAU
   const nested = StoreTransferLineInput.safeParse({ ...line, oos: { uid: OOS, extra: true } });
   assertEquals(nested.success && nested.data.oos !== null && "extra" in nested.data.oos, false, "nor inside oos");
 });
+
+// ── A custom line's movement is LINELESS (ruling 228, W2 C14) ───────
+
+/** A custom order line's uid, and its booking: the same id grammar, the custom uid as the item. */
+const CUSTOM = "custom-0b7c3f8e-2a51-4c55-9d0e-6f1b2a3c4d5e";
+const CUSTOM_BOOKING = `testordr100000000000:${CUSTOM}:${LEG}`;
+
+/** A custody step on a custom line's booking, lineless as its writer will write it. */
+function customStep(code: MovementKindCode, over: Record<string, unknown> = {}) {
+  return movement(code, {
+    uid: `${SESSION}|${code}|${CUSTOM_BOOKING}`,
+    uid_product: CUSTOM,
+    uid_booking: CUSTOM_BOOKING,
+    path_source_item: [LEG, CUSTOM],
+    lines: [],
+    // A custom line has no basis: a type whose contract REQUIRES a cost (a
+    // `sale`) states a $0 one, which is the writer's obligation (A9).
+    ...(contractOf(code).cost === "required" ? { cost: { amount_cents: 0, unit_cost: 0, unit_costs_cents: [] } } : {}),
+    ...over,
+  });
+}
+
+Deno.test("a custom rental's and a custom sale's custody steps parse LINELESS", () => {
+  for (const code of ["prep", "check_out", "check_in", "sale"] as const) {
+    const result = MovementSchema.safeParse(customStep(code));
+    assertEquals(result.success, true, `${code}: ${result.success ? "" : JSON.stringify(result.error.issues)}`);
+  }
+});
+
+Deno.test("a custom line's movement carrying a line, or a cost, is refused at exactly that path", () => {
+  const withLine = MovementSchema.safeParse(customStep("check_out", {
+    lines: [{ quantity: 2, location: { from: at(LOC_A), to: atBooking } }],
+  }));
+  assertEquals(withLine.success, false);
+  assertEquals(withLine.success ? [] : withLine.error.issues.map((i) => i.path.join(".")), ["lines"]);
+  // The control: the same step on a catalog product with that line parses.
+  assertEquals(MovementSchema.safeParse(movement("check_out")).success, true);
+  const withCost = MovementSchema.safeParse(customStep("sale", { cost: { amount_cents: -40000, unit_cost: 200, unit_costs_cents: [200, 200] } }));
+  assertEquals(withCost.success ? [] : withCost.error.issues.map((i) => i.path.join(".")), ["cost"]);
+});
+
+Deno.test("a catalog product's uid is still a FirestoreId: `custom-` is the only other shape uid_product takes", () => {
+  const bad = MovementSchema.safeParse(movement("check_out", { uid_product: "not-a-product" }));
+  assertEquals(bad.success, false);
+});

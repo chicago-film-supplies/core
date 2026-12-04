@@ -40,7 +40,7 @@ import type {
   MovementOwnership,
   MovementTypeType,
 } from "../src/schemas/mod.ts";
-import { mockTimestamp } from "./helpers/timestamp.ts";
+import { mockTimestamp, tsAt } from "./helpers/timestamp.ts";
 import { postByCode } from "./helpers/w1-oracle.ts";
 
 const LOC_A = "testloc1000000000000";
@@ -2001,5 +2001,34 @@ Deno.test("parseMovementId: round-trips every kind code, and refuses an id not o
   }
   for (const bad of ["", "testoosLegacy0000000", "sess|mark_lost", "sess|not_a_type|x", "sess||x", "|mark_lost|x", "sess|mark_lost|", "a|mark_lost|b|c"]) {
     assertEquals(parseMovementId(bad), null, bad);
+  }
+});
+
+// ── A custom line's movements touch no ledger (ruling 228, W2 C14) ──
+
+Deno.test("a custom sale's and a custom rental's lineless steps leave a ledger fold untouched, and never post", () => {
+  // A custom line names no product, so there is no ledger to fold into; the
+  // schema keeps its movements lineless (`MovementSchema` rule 7). Folded onto
+  // ANY ledger by mistake, such a movement moves nothing but `updated_at`.
+  const later = tsAt("2026-12-04T09:00:00.000-06:00");
+  const stocked = ledger({ quantity_held: 7, quantity_in_service: 7, total_cost_basis_cents: 70_000, average_unit_cost: 100 });
+  const custom = "custom-0b7c3f8e-2a51-4c55-9d0e-6f1b2a3c4d5e";
+  for (const code of ["prep", "check_out", "check_in", "sale"] as const) {
+    const { ledger: next, costAppliedCents } = applyMovementToLedger(
+      stocked,
+      {
+        reverses: null,
+        service: null,
+        ...kind(code, custom),
+        custody: null,
+        quantity: 2,
+        lines: [],
+        cost: code === "sale" ? { amount_cents: 0, unit_cost: 0, unit_costs_cents: [] } : null,
+      },
+      placements,
+      later,
+    );
+    assertEquals(next, { ...stocked, updated_at: later }, code);
+    assertEquals(costAppliedCents, 0, code);
   }
 });

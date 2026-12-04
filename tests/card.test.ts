@@ -7,10 +7,12 @@ import {
   computeCardStatusFromPurchase,
   isPurchaseCard,
   PURCHASE_CARD_LOCKED,
+  type PurchaseCardBooking,
   purchaseCardDue,
 } from "../src/utils/cards.ts";
-import type { PurchaseSaleItem, PurchaseRentalItem } from "../src/schemas/purchase.ts";
-import { payableLine, payablePrice, purchasePair } from "./helpers/payable.ts";
+import type { CustodyStage } from "../src/schemas/mod.ts";
+import { fullBookingBreakdown } from "../src/utils/bookings.ts";
+import { purchasePair } from "./helpers/payable.ts";
 
 /**
  * A genuine ORDER-DERIVED EVENT CARD — `sources` names an order, so
@@ -473,90 +475,89 @@ Deno.test("purchase card: a purchase action sits only on a purchase card, and a 
   assertEquals(cardPaths({ ...purchaseCard(), action: null }), []);
 });
 
-/** The one destination pair every line below sits under unless a test says otherwise. */
+/** The one destination pair every booking below sits under unless a test says otherwise. */
 const PAIR = "9a1b2c3d-0000-4000-8000-0000000000d1";
+const PURCHASE = "PurchaseUid000000001";
+const PRODUCT = "ProductUid0000000001";
 
-const pline = (over: Partial<PurchaseRentalItem> = {}): PurchaseRentalItem => {
-  const uid = over.uid ?? "9a1b2c3d-0000-4000-8000-000000000002";
-  return payableLine("rental", {
-    uid,
-    name: "J-2000",
-    quantity: 10,
-    ledger_account: 5100,
-    uid_tax_class: "TaxClassResale000000",
-    amount_cents: 50_000,
-    price: payablePrice(50_000),
-    uid_orders: [],
-    ...over,
-  }, PAIR);
-};
-
-/** A buy item on the same purchase — a return card never reads it (D3). */
-const bline: PurchaseSaleItem = {
-  type: "sale",
-  uid: "9a1b2c3d-0000-4000-8000-000000000001",
-  path: [PAIR, "9a1b2c3d-0000-4000-8000-000000000001"],
-  description: "",
-  zero_priced: null,
-  quantity_per_parent: null,
-  uid_tax_class_override: null,
-  name: "Gaff tape",
-  quantity: 5,
-  amount_cents: 1_000,
-  price: payablePrice(1_000),
-  ledger_account: 1400,
-  uid_tracking_category: null,
-  uid_tax_class: "TaxClassResale000000",
-  landed_costs: [],
-};
-
-/** Row custody keyed by path (C8): the card reads it beside the purchase. */
-const custodyAt = (path: readonly string[], received: number, returned = 0) =>
-  new Map([[path.join("/"), { received, returned }]]);
-
-Deno.test("computeCardStatusFromPurchase / computeCardActionFromPurchase — the table", () => {
-  const cases: [string, "active" | "canceled" | "complete", Partial<PurchaseRentalItem>, [number, number], string, string | null][] = [
-    ["nothing received", "active", {}, [0, 0], "planned", null],
-    ["received, none returned", "active", {}, [10, 0], "active", "send_back"],
-    ["partly returned", "active", {}, [10, 4], "active", "send_back"],
-    ["all received returned, more to come", "active", {}, [6, 6], "planned", null],
-    ["all returned, the rest closed off the line", "active", { quantity: 6 }, [6, 6], "complete", null],
-    ["all returned", "complete", {}, [10, 10], "complete", null],
-    ["canceled outright", "canceled", {}, [0, 0], "canceled", null],
-  ];
-  for (const [name, status, over, [received, returned], want, action] of cases) {
-    const line = pline(over);
-    const custody = custodyAt(line.path, received, returned);
-    const p = { status, items: [line] };
-    assertEquals(computeCardStatusFromPurchase(p, "planned", custody), want, name);
-    assertEquals(computeCardActionFromPurchase(p, custody)?.value ?? null, action, name);
-    // A buy item beside it changes nothing: the card is about the subrent items.
-    assertEquals(computeCardStatusFromPurchase({ status, items: [bline, line] }, "planned", custody), want, `${name} + buy`);
-  }
-  // An operator's `blocked` is theirs.
-  const line = pline();
-  assertEquals(computeCardStatusFromPurchase({ status: "active", items: [line] }, "blocked", custodyAt(line.path, 10)), "blocked");
+/**
+ * One inbound booking, its custody spelled by hand (W2 C14: the card reads the
+ * purchase's inbound BOOKINGS): `ordered` asked of it, `received` of those
+ * arrived, `returned` of those sent back. The rest of what is asked sits at the
+ * plan stage, `committed`; what is held, at `held`; what went back, at `ended`.
+ */
+const booking = (
+  { type = "rental", leg = PAIR, ordered = 10, received = 0, returned = 0, extra = {} }: {
+    type?: "rental" | "sale";
+    leg?: string;
+    ordered?: number;
+    received?: number;
+    returned?: number;
+    extra?: Partial<Record<CustodyStage, number>>;
+  } = {},
+): PurchaseCardBooking => ({
+  uid: `${PURCHASE}:${PRODUCT}:${leg}`,
+  type,
+  quantity_ordered: ordered,
+  breakdown: fullBookingBreakdown({
+    committed: Math.max(0, ordered - received),
+    held: received - returned,
+    ended: returned,
+    ...extra,
+  }),
 });
 
-Deno.test("purchaseCardDue: the earliest due-back among OPEN subrent items, else among all; null when none is due", () => {
+Deno.test("computeCardStatusFromPurchase / computeCardActionFromPurchase — the table", () => {
+  const cases: [string, "active" | "canceled" | "complete", Parameters<typeof booking>[0], string, string | null][] = [
+    ["nothing received", "active", {}, "planned", null],
+    ["received, none returned", "active", { received: 10 }, "active", "send_back"],
+    ["partly returned", "active", { received: 10, returned: 4 }, "active", "send_back"],
+    ["all received returned, more to come", "active", { received: 6, returned: 6 }, "planned", null],
+    ["all returned, the rest closed off the line", "active", { ordered: 6, received: 6, returned: 6 }, "complete", null],
+    ["all returned", "complete", { received: 10, returned: 10 }, "complete", null],
+    ["canceled outright", "canceled", { ordered: 0 }, "canceled", null],
+    // Ruling 293: an open `lost` unit is still owed back; a settled one is not.
+    ["one lost, unsettled", "active", { ordered: 1, received: 0, extra: { committed: 0, lost: 1 } }, "active", "send_back"],
+    ["one lost, settled", "active", { ordered: 1, received: 0, extra: { committed: 0, lost_unrecovered: 1 } }, "complete", null],
+    // Ruling 232: a KEPT booking (nothing asked) still owes back what it holds.
+    ["kept, units held", "active", { ordered: 0, received: 3, returned: 1 }, "active", "send_back"],
+    ["kept, all sent back", "active", { ordered: 0, received: 3, returned: 3 }, "complete", null],
+  ];
+  for (const [name, status, spec, want, action] of cases) {
+    const bookings = [booking(spec)];
+    assertEquals(computeCardStatusFromPurchase({ status }, "planned", bookings), want, name);
+    assertEquals(computeCardActionFromPurchase(bookings)?.value ?? null, action, name);
+    // A Buy booking beside it changes nothing: the card is about the Subrents.
+    const withBuy = [booking({ type: "sale", ordered: 5, received: 2 }), ...bookings];
+    assertEquals(computeCardStatusFromPurchase({ status }, "planned", withBuy), want, `${name} + buy`);
+    assertEquals(computeCardActionFromPurchase(withBuy)?.value ?? null, action, `${name} + buy`);
+  }
+  // An operator's `blocked` is theirs.
+  assertEquals(computeCardStatusFromPurchase({ status: "active" }, "blocked", [booking({ received: 10 })]), "blocked");
+});
+
+Deno.test("purchaseCardDue: the earliest due-back among OPEN subrent bookings, else among all; null when none is due", () => {
   const early = "2026-10-22T17:00:00.000-05:00";
   const late = "2026-10-25T17:00:00.000-05:00";
-  // The due-back is each line's PAIR's collection_end (one-document-model Phase 3).
+  // The due-back is the booking's LEG's collection_end, read off the purchase pair.
   const PA = "9a1b2c3d-0000-4000-8000-0000000000da";
   const PB = "9a1b2c3d-0000-4000-8000-0000000000db";
   const destinations = [purchasePair(PA, { start: early, end: early }), purchasePair(PB, { start: early, end: late })];
-  const a = pline({ uid: "9a1b2c3d-0000-4000-8000-00000000000a", path: [PA, "9a1b2c3d-0000-4000-8000-00000000000a"], quantity: 3 });
-  const b = pline({ uid: "9a1b2c3d-0000-4000-8000-00000000000b", path: [PB, "9a1b2c3d-0000-4000-8000-00000000000b"] });
-  const custody = (bReturned: number) =>
-    new Map([[a.path.join("/"), { received: 3, returned: 3 }], [b.path.join("/"), { received: 10, returned: bReturned }]]);
-  assertEquals(purchaseCardDue({ items: [a, b], destinations }, custody(0)), late, "a is settled, so b's date leads");
-  assertEquals(purchaseCardDue({ items: [a, b], destinations }, custody(10)), early, "nothing open: the earliest of all");
-  // A standing subrent is due back on nothing; a buy item never enters.
-  assertEquals(purchaseCardDue({ items: [pline(), bline], destinations: [purchasePair(PAIR, { start: early, end: null })] }, new Map()), null);
-  assertEquals(purchaseCardDue({ items: [bline], destinations: [purchasePair(PAIR)] }, new Map()), null);
+  const a = booking({ leg: PA, ordered: 3, received: 3, returned: 3 });
+  const b = (returned: number) => booking({ leg: PB, received: 10, returned });
+  assertEquals(purchaseCardDue({ destinations }, [a, b(0)]), late, "a is settled, so b's date leads");
+  assertEquals(purchaseCardDue({ destinations }, [a, b(10)]), early, "nothing open: the earliest of all");
+  // A standing subrent is due back on nothing; a Buy booking never enters.
+  assertEquals(
+    purchaseCardDue({ destinations: [purchasePair(PAIR, { start: early, end: null })] }, [booking(), booking({ type: "sale" })]),
+    null,
+  );
+  assertEquals(purchaseCardDue({ destinations: [purchasePair(PAIR, { start: early, end: late })] }, [booking({ type: "sale" })]), null);
+  // A booking whose leg is gone from the purchase (kept past its pair) is due on nothing.
+  assertEquals(purchaseCardDue({ destinations: [] }, [booking({ ordered: 0, received: 2 })]), null);
 });
 
-Deno.test("purchaseCardDue: an exchange leg's line is due with its PARENT leg, never its own window (C16)", () => {
+Deno.test("purchaseCardDue: an exchange leg's booking is due with its PARENT leg, never its own window (C16)", () => {
   const parentEnd = "2026-10-25T17:00:00.000-05:00";
   const swapEnd = "2026-10-21T17:00:00.000-05:00";
   const PA = "9a1b2c3d-0000-4000-8000-0000000000ea";
@@ -565,7 +566,5 @@ Deno.test("purchaseCardDue: an exchange leg's line is due with its PARENT leg, n
     purchasePair(PA, { start: "2026-10-20T08:00:00.000-05:00", end: parentEnd }),
     { ...purchasePair(PX, { start: "2026-10-20T08:00:00.000-05:00", end: swapEnd }), exchange: { uid_pair: PA, disposition: "same_trip" as const } },
   ];
-  const y = pline({ uid: "9a1b2c3d-0000-4000-8000-00000000000c", path: [PX, "9a1b2c3d-0000-4000-8000-00000000000c"], quantity: 1 });
-  const custody = new Map([[y.path.join("/"), { received: 1, returned: 0 }]]);
-  assertEquals(purchaseCardDue({ items: [y], destinations }, custody), parentEnd);
+  assertEquals(purchaseCardDue({ destinations }, [booking({ leg: PX, ordered: 1, received: 1 })]), parentEnd);
 });

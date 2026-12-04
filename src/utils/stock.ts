@@ -13,8 +13,8 @@
  *    {@link windowMs}. The rules that are easy to get subtly wrong.
  * 2. **Reducers** — {@link unavailableFromBooking}, {@link unavailableFromOOS}:
  *    one source document → the pre-reduced anonymous interval stored in
- *    `stock/{P}.unavailable[]`; and {@link supplyFromPurchase}, a purchase →
- *    the SUPPLY intervals stored in `stock/{P}.supply[]`.
+ *    `stock/{P}.unavailable[]`; and {@link supplyFromBooking}, an inbound
+ *    booking → the SUPPLY interval stored in `stock/{P}.supply[]`.
  * 3. **The folds** — {@link computeStockAvailability}: that array + a window →
  *    the numbers. {@link peakStockConsumption}: that array alone → the instant
  *    at which most units are out at once, which is the window-free *"is this
@@ -90,10 +90,7 @@ import {
   CUSTODY_LADDERS,
   CUSTODY_STAGES,
   type CustodyStage,
-  INBOUND_RECEIVED_KEYS,
-  INBOUND_RETURNED_KEYS,
   type BookingTypeType,
-  isKitHeaderLine,
   OOS_BREAKDOWN_TERMINAL_KEYS,
   stageCloses,
   stageOwned,
@@ -107,13 +104,11 @@ import type {
   OOSBreakdown,
   OOSBreakdownTerminalKeyType,
   OOSStatusType,
-  PurchaseStatusType,
   Stock,
   StockSupplyEntry,
   StockSupplyKindType,
   StockUnavailableEntry,
 } from "../schemas/mod.ts";
-import { type InitiatorLineCustody, lineCustodyAt } from "./journal.ts";
 import { toChicagoEndOfDay, toChicagoInstant, toChicagoStartOfDay } from "./dates.ts";
 import { sumBreakdownKeys } from "./bookings.ts";
 import type { StageCounts } from "./custody-status.ts";
@@ -201,8 +196,8 @@ export function stageClaimsShelf(stage: CustodyStage): boolean {
  * open `damaged` and open `lost` state `closes: false`, so they supply because
  * the table says so.
  *
- * Liveness is not a stage question: only an initiator whose status `creates`
- * supply supplies anything ({@link supplyFromPurchase}'s `active` filter).
+ * Liveness is not a stage question: only plan units of a status that `creates`
+ * supply supply anything, which {@link supplyUnits} reads off the plan stage.
  */
 export function stageSupplies(type: BookingTypeType, stage: CustodyStage): boolean {
   return suppliesAt("inbound", type, stage);
@@ -228,11 +223,8 @@ export function ladderAvailabilityEffect(ladder: BookingLadderType): Availabilit
  * {@link ladderAvailabilityEffect} and the count from that effect's predicate —
  * {@link stageDemands} for demand, {@link stageSupplies} for supply.
  *
- * {@link heldByBooking} is its outbound arm today. The inbound arm is what
- * supply reads once it moves from the purchase line onto the inbound bookings
- * at the W2 cutover; until then {@link supplyFromPurchase} reads the same
- * predicate through a line's received / returned counts, and the pins show the
- * two agree.
+ * {@link heldByBooking} is its outbound arm; {@link supplyUnits} reads its
+ * inbound arm, since W2 C14 the only source of supply.
  */
 export function availabilityUnits<L extends BookingLadderType>(
   ladder: L,
@@ -535,6 +527,14 @@ export interface StockOOSSource {
   quantity: number;
   breakdown: Partial<Pick<OOSBreakdown, OOSBreakdownTerminalKeyType>>;
   dates: { start: string | null; end: string | null };
+  /**
+   * The Subrent HIRES the record's units are owed back on: its inbound `rental`
+   * cause bookings — a record naming no outbound booking, so its cause is on
+   * the inbound ladder (`recordBookingSources`, `@cfs/core/schemas`). `[]` for
+   * every other record, a received-damaged Buy unit included (a received Buy
+   * unit is CFS's own). Required, so a caller states which it read.
+   */
+  hires: readonly StockSupplyBookingSource[];
 }
 
 /**
@@ -577,171 +577,126 @@ export function unavailableFromBooking(b: StockBookingSource): StockUnavailableE
  * The liveness rule is {@link oosConsumes}'s — terminal statuses hold zero — so
  * the status set is not restated here. See that function for which units a live
  * record claims, and why that answer is tied to when the writer posts.
+ *
+ * ## A record on a Subrent hire consumes only while that hire supplies
+ *
+ * Custody unification W2 C14 (the fifth predicate). A rented unit out of
+ * service is still SUPPLY ({@link supplyFromBooking}: open `lost`, `damaged`,
+ * `cleaning` and `maintenance` supply, ruling 293) and is consumed by its
+ * record, so the two net to zero while the hire runs. Past the hire's end the
+ * supply stops, and a record left open would subtract the unit a second time;
+ * once the hire is all sent back or settled it supplies nothing and the record
+ * claims nothing either. So with `hires` non-empty the record:
+ *
+ * - claims nothing once no hire still supplies ({@link supplyUnits});
+ * - ends no later than the LATEST end among the hires that still supply (a
+ *   `null` end is +∞, so a standing hire never clamps).
  */
 export function unavailableFromOOS(o: StockOOSSource): StockUnavailableEntry | null {
   const quantity = oosConsumes(o);
   if (quantity <= 0) return null;
-  return { start: o.dates.start, end: o.dates.end, quantity, kind: "oos" };
-}
-
-/**
- * Just enough of a purchase ITEM to reduce it to the supply it adds, per arm.
- * A stored `PurchaseRow` is assignable as is.
- *
- * Neither the dates nor the custody counts are on the line (one-document-model
- * Phase 3 and C8): a line's window is its PAIR's, read through `path[0]` — a
- * subrent's hire `delivery_start` → `collection_end`, a buy's expected arrival
- * `delivery_start` — and what it has received and returned is its row's
- * custody, handed in beside the purchase ({@link supplyFromPurchase}).
- */
-export type StockPurchaseItemSource =
-  | {
-    type: "sale" | "rental";
-    /** The product the line orders: its uid IS the product (ruling 12). */
-    uid: string;
-    quantity: number;
-    path: readonly string[];
+  if (o.hires.length === 0) return { start: o.dates.start, end: o.dates.end, quantity, kind: "oos" };
+  const supplying = o.hires.filter((h) => supplyUnits(h) > 0);
+  if (supplying.length === 0) return null;
+  // The latest end among the supplying hires; `null` (+∞) as soon as one is standing.
+  let hireEnd: string | null = null;
+  let standing = false;
+  for (const h of supplying) {
+    if (h.dates.end === null) standing = true;
+    else if (hireEnd === null || Date.parse(h.dates.end) > Date.parse(hireEnd)) hireEnd = h.dates.end;
   }
-  | { type: "service" | "replacement" | "destination" | "group" };
-
-/** Just enough of a purchase to reduce it to the supply it adds. */
-export interface StockPurchaseSource {
-  status: PurchaseStatusType;
-  items: readonly StockPurchaseItemSource[];
-  /** The pairs a line's window is read off. */
-  destinations: readonly { uid: string; dates: { delivery_start: string | null; collection_end: string | null } }[];
+  if (standing || hireEnd === null) return { start: o.dates.start, end: o.dates.end, quantity, kind: "oos" };
+  const end = o.dates.end === null || Date.parse(hireEnd) < Date.parse(o.dates.end) ? hireEnd : o.dates.end;
+  return { start: o.dates.start, end, quantity, kind: "oos" };
 }
 
 /**
- * Reduce a purchase to the supply intervals it adds for ONE product — one
- * entry per live item naming it, and `[]` otherwise. One product may sit on two
- * items (a buy plus a re-order, two hire windows), so there may be several.
- * The item's ARM decides the interval:
+ * Just enough of an INBOUND booking to reduce it to the supply it adds. A
+ * stored `Booking` is assignable as is; so is the api's projected read
+ * (`type`, `breakdown`, `dates`).
  *
- * | item | entry | quantity |
- * |---|---|---|
- * | `rental` (Subrent) | its pair's `[delivery_start, collection_end]` (`end: null` is +∞), kind `subrent` | `quantity − returned` |
- * | `sale` (Buy) | its pair's `[delivery_start, +∞)`, kind `inbound` | `quantity − received` |
- *
- * `custody` is each row's received and returned counts, keyed by path joined
- * with `/` (`custodyBySourceItem("inbound", …)`, `@cfs/core/utils/journal`, or the
- * same numbers off the line's inbound booking when one line holds the grain).
- * It replaced the line buckets `quantity_received` / `quantity_returned` with
- * the arithmetic unchanged (C8, ruling 60), so `api-cloudrun/scripts/audit-stock.ts` reads
- * identical before and after. Required: an absent map would read every unit as
- * still to come.
- * | `service` / `replacement` | none — they bring no unit into custody | — |
- *
- * Liveness is the reducers' one filter, as for bookings and out-of-service:
- * only an `active` purchase supplies anything, and an item supplying nothing is
- * dropped rather than stored as a zero.
- *
- * On a SUBRENT, RECEIPT does not enter — supply counts from the moment the
- * purchase exists (owner, 2026-10-24); receipt is custody only. Its price
- * basis does not enter either: a time-priced unit is supplied exactly as a
- * flat-priced one is. ⚠️ A unit that has not gone back by `dates.end` stops
- * counting as supply at `end` while it is still in CFS's custody
- * (`quantity_rented_in`). That is the conservative direction — late but valid;
- * the return card shows it overdue.
- *
- * On a BUY, receipt is the whole point: a received unit leaves the inbound
- * entry and enters `quantity_held` as owned stock, so a partial receipt leaves
- * `held + inbound` unchanged. ⚠️ An OVERDUE delivery stays `[delivery_start, +∞)`
- * until it is received or short-closed (owner, 2026-10-27) — dropping it would
- * need a clock-driven rebuild and hide stock CFS knows is coming. A buy whose
- * pair states no `delivery_start` contributes nothing: there is no date to
- * promise from.
- *
- * An exhaustive switch with a `never` default (D7): a fourth item type is a
- * compile error here, never a silent fall into the buy branch — which is how a
- * purchase written before `kind` existed used to be read.
+ * The window is the booking's own (`dates`), written from its pair when the
+ * purchase books it: a Subrent's hire `delivery_start` → `collection_end`, a
+ * Buy's expected arrival → `null`. A KEPT booking keeps its own dates once its
+ * pair is gone, so it keeps supplying what it still holds (ruling 232).
  */
-export function supplyFromPurchase(
-  p: StockPurchaseSource,
-  uidProduct: string,
-  custody: ReadonlyMap<string, InitiatorLineCustody>,
-): StockSupplyEntry[] {
-  if (p.status !== "active") return [];
-  const entries: StockSupplyEntry[] = [];
-  for (const item of p.items) {
-    if (isKitHeaderLine(item)) continue; // A header holds no units; its components supply.
-    switch (item.type) {
-      case "rental": {
-        if (item.uid !== uidProduct) break;
-        const quantity = lineSupply("rental", item.quantity, lineCustodyAt(custody, item.path));
-        if (quantity <= 0) break;
-        const pair = p.destinations.find((d) => d.uid === item.path[0]);
-        const start = pair?.dates.delivery_start ?? null;
-        // A subrent pair always states its hire start; one that does not supplies
-        // nothing, as a buy with no expected arrival does, rather than inventing one.
-        if (start !== null) entries.push({ start, end: pair?.dates.collection_end ?? null, quantity, kind: "subrent" });
-        break;
-      }
-      case "sale": {
-        if (item.uid !== uidProduct) break;
-        const start = p.destinations.find((d) => d.uid === item.path[0])?.dates.delivery_start ?? null;
-        if (start === null) break;
-        const quantity = lineSupply("sale", item.quantity, lineCustodyAt(custody, item.path));
-        if (quantity > 0) entries.push({ start, end: null, quantity, kind: "inbound" });
-        break;
-      }
-      case "service":
-      case "replacement":
-      case "destination":
-      case "group":
-        break;
-      default: {
-        const unreachable: never = item;
-        throw new Error(`supplyFromPurchase: unknown purchase item ${JSON.stringify(unreachable)}`);
-      }
-    }
-  }
-  return entries;
+export interface StockSupplyBookingSource {
+  type: BookingTypeType;
+  breakdown: BookingBreakdown;
+  dates: { start: string | null; end: string | null };
 }
 
 /**
- * A purchase line's custody, as {@link supplyFromPurchase} receives it: three
- * buckets of stages, read off the row's `received` / `returned` sums
- * (`INBOUND_RECEIVED_KEYS`, `INBOUND_RETURNED_KEYS`).
+ * The inbound PLAN stages whose initiator status creates nothing, read off
+ * `CUSTODY_LADDERS.inbound.initiator_statuses`: a `quoted` purchase is promised
+ * by nobody, so its plan units supply nothing, as a `quoted` order's demand
+ * nothing ({@link stageDemands}). Every status that plans at `committed`
+ * (Ordered, Active, Complete) `creates: "supply"`.
  */
-const SUPPLY_BUCKETS: Readonly<Record<"unreceived" | "kept" | "returned", readonly CustodyStage[]>> = {
-  unreceived: CUSTODY_STAGES.filter((k) => !new Set<string>(INBOUND_RECEIVED_KEYS).has(k)),
-  kept: INBOUND_RECEIVED_KEYS.filter((k) => !new Set<string>(INBOUND_RETURNED_KEYS).has(k)),
-  returned: INBOUND_RETURNED_KEYS,
-};
+const INBOUND_DEAD_PLAN_STAGES: ReadonlySet<CustodyStage> = new Set(
+  Object.values(CUSTODY_LADDERS.inbound.initiator_statuses).flatMap((t) =>
+    t.plan_stage !== null && t.creates === null ? [t.plan_stage] : []
+  ),
+);
 
 /**
- * Whether a whole bucket supplies for `type`: {@link stageSupplies} over its
- * stages. 🔴 **Throws when they disagree**: a line's custody
- * cannot be split inside a bucket, so a mixed bucket means the predicate has
- * outgrown the line's counts — the W2 cutover's move of supply onto the
- * inbound bookings, where {@link availabilityUnits} reads every stage.
+ * **The units an inbound booking supplies** (rulings 232, 293, 306): the one
+ * reducer's inbound count ({@link stageSupplies} per stage, as
+ * {@link availabilityUnits}' inbound arm), over every stage but the plan stage
+ * of a status that creates nothing. A per-stage filter, never a subtraction
+ * after the sum, so a later change to {@link stageSupplies} cannot take those
+ * units off twice.
+ *
+ * ⚠️ **Liveness is read off the booking, not the purchase.** The purchase
+ * writer lays its plan units at its status's `plan_stage`, so a `quoted`
+ * purchase's plan sits in `quoted` and a `draft` or `canceled` one has none.
+ * That is what replaced `supplyFromPurchase`'s `status === "active"` filter
+ * (deleted at W2 C14): an `Ordered` (`committed`) purchase now supplies, as the
+ * table's `creates: "supply"` always said. Received custody supplies whatever
+ * the status, which is what a kept Subrent needs.
  */
-function bucketSupplies(type: BookingTypeType, bucket: keyof typeof SUPPLY_BUCKETS): boolean {
-  const verdicts = new Set(SUPPLY_BUCKETS[bucket].map((stage) => stageSupplies(type, stage)));
-  if (verdicts.size !== 1) {
-    throw new Error(`supplyFromPurchase: a ${type} line's ${bucket} custody mixes supplying and non-supplying stages`);
-  }
-  return verdicts.has(true);
-}
-
-/**
- * **A purchase line's supply, read by the supply predicate** (ruling 232):
- * the units of each custody bucket that {@link stageSupplies} counts. Today
- * that is `quantity − returned` on a Subrent and `quantity − received` on a Buy
- * (`remainingToReceive`), and `tests/stock-predicates.test.ts` pins both.
- */
-function lineSupply(type: BookingTypeType, quantity: number, custody: InitiatorLineCustody): number {
-  const units = {
-    unreceived: quantity - custody.received,
-    kept: custody.received - custody.returned,
-    returned: custody.returned,
-  };
+export function supplyUnits(b: Pick<StockSupplyBookingSource, "type" | "breakdown">): number {
   let n = 0;
-  for (const bucket of ["unreceived", "kept", "returned"] as const) {
-    if (bucketSupplies(type, bucket)) n += units[bucket];
+  for (const stage of CUSTODY_STAGES) {
+    const units = b.breakdown[stage] ?? 0;
+    if (units !== 0 && !INBOUND_DEAD_PLAN_STAGES.has(stage) && stageSupplies(b.type, stage)) n += units;
   }
   return n;
+}
+
+/**
+ * Reduce an inbound booking to the supply interval it adds, or `null` when it
+ * adds none — the twin of {@link unavailableFromBooking}, and the one filter
+ * for both exits: a booking supplying nothing is dropped rather than stored as
+ * a zero.
+ *
+ * | booking | entry |
+ * |---|---|
+ * | `rental` (Subrent) | `[dates.start, dates.end]` (`end: null` is +∞), kind `subrent` |
+ * | `sale` (Buy) | `[dates.start, +∞)`, kind `inbound` |
+ *
+ * A booking with no `dates.start` supplies nothing: there is no date to promise
+ * from, rather than one invented.
+ *
+ * On a SUBRENT, receipt does not enter: supply counts from the moment the
+ * purchase plans it (owner, 2026-10-24), and a unit held, or open in `lost`,
+ * `damaged`, `cleaning` or `maintenance`, still supplies until it is sent back
+ * or settled (ruling 293). ⚠️ A unit not back by `dates.end` stops counting as
+ * supply at `end` while it is still in CFS's custody (`quantity_rented_in`):
+ * the conservative direction, and the return card shows it overdue.
+ *
+ * On a BUY, receipt is the whole point: a received unit is OWNED, leaves this
+ * entry and enters `quantity_held`, so a partial receipt leaves `held + inbound`
+ * unchanged. ⚠️ An OVERDUE delivery stays `[start, +∞)` until it is received or
+ * short-closed (owner, 2026-10-27).
+ */
+export function supplyFromBooking(b: StockSupplyBookingSource): StockSupplyEntry | null {
+  if (b.dates.start === null) return null;
+  const quantity = supplyUnits(b);
+  if (quantity <= 0) return null;
+  return b.type === "rental"
+    ? { start: b.dates.start, end: b.dates.end, quantity, kind: "subrent" }
+    : { start: b.dates.start, end: null, quantity, kind: "inbound" };
 }
 
 /** Supply live at the instant `t` — Σ entries whose closed `[start, end]` contains it. */

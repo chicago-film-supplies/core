@@ -71,7 +71,6 @@ import { purchaseLineMoneyIssues, purchaseTotalsIssues } from "../src/schemas/pu
 import { applyDateEdit } from "../src/utils/dates.ts";
 import { orderLineClaimIssues } from "../src/utils/invoices.ts";
 import { initiatorActionsFor } from "../src/utils/document-actions.ts";
-import { supplyFromPurchase } from "../src/utils/stock.ts";
 import { FIXED, VISION } from "./helpers/formulas.ts";
 import { mockTimestamp, tsAt } from "./helpers/timestamp.ts";
 
@@ -1443,14 +1442,6 @@ Deno.test("initiatorActionsFor (payable): a header offers removal only, and not 
     ).filter((o) => o.path?.at(-1) === KIT).map((o) => o.action);
   assertEquals(offersOn([part(VEST)]), ["remove_item"]);
   assertEquals(offersOn([part(VEST)], 1), []);
-});
-
-Deno.test("supplyFromPurchase: a header supplies nothing even when it names the product asked about", () => {
-  // The buy's expected arrival is its pair's `delivery_start` (C8).
-  const destinations = [{ uid: DIV, dates: { delivery_start: jan(5), collection_end: null } }];
-  assertEquals(supplyFromPurchase({ status: "active", items: [header()], destinations }, KIT, new Map()), []);
-  const buy = buyLine();
-  assertEquals(supplyFromPurchase({ status: "active", items: [buy], destinations }, buy.uid, new Map()).length, 1, "control");
 });
 
 // ── A bill's rows move, split and swap as an invoice's do (6c-W, W3) ─────

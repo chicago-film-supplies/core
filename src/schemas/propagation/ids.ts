@@ -522,7 +522,7 @@ export type RuleId =
   | "stock:ledger-to-stock"
   | "stock:bookings-to-stock"
   | "stock:oos-to-stock"
-  | "stock:purchases-to-stock"
+  | "stock:inbound-bookings-to-stock"
   | "stock:seed-ledger-to-stock"
   // units.ts
   | "units:transactions-to-roster"

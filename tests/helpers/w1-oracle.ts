@@ -89,6 +89,9 @@ const CREDIT_NOTE = [{ collection: "credit-notes" as const, uid: "cn1" }];
  * cost's magnitude) and so how the oracle was asked. A non-stock product is
  * given a sale's facts; it is refused before they are read.
  */
+/** A catalog product's uid: every oracle row is about a real product, never a custom line. */
+export const CATALOG_PRODUCT = "AbCdEfGhIjKlMnOpQrSt";
+
 export function postByCode(
   code: MovementKindCode,
   productType: ProductTypeType,
@@ -98,5 +101,5 @@ export function postByCode(
   const isReturn = code === "sale_return" || code === "sale_return_undo";
   const sources = isReturn && Math.abs(cost ?? 0) > 0 ? CREDIT_NOTE : [];
   const facts = movementMoneyFacts(code, productType === "rental" ? "rental" : "sale", sources);
-  return xeroPostingFor({ type: MOVEMENT_KINDS[code].type, ...facts }, productType, cost, held);
+  return xeroPostingFor({ uid_product: CATALOG_PRODUCT, type: MOVEMENT_KINDS[code].type, ...facts }, productType, cost, held);
 }

@@ -179,12 +179,13 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "boundMs",
     "intervalsOverlap",
     "windowMs",
-    // The reducers and the fold: one takes a booking, one an OOS record, one a
-    // subrent purchase, one a `stock/{P}` document. Same reason as the rest of
-    // the namespace.
+    // The reducers and the fold: one takes a booking, one an OOS record, one an
+    // inbound booking (and its count), one a `stock/{P}` document. Same reason
+    // as the rest of the namespace.
     "unavailableFromBooking",
     "unavailableFromOOS",
-    "supplyFromPurchase",
+    "supplyFromBooking",
+    "supplyUnits",
     "computeStockAvailability",
     "peakStockConsumption",
     // The uncounted arm of the fold's arithmetic. Its inputs are a ledger's
