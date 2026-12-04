@@ -20,15 +20,14 @@ import {
   type CustodyStage,
   type BookingLadderType,
   CUSTODY_LADDERS,
-  INBOUND_BOOKING_TYPES,
+  BOOKING_TYPES,
   INBOUND_RECEIVED_KEYS,
   INBOUND_RETURNED_KEYS,
-  type InboundLineType,
+  type BookingTypeType,
   INITIATOR_STATUSES,
   KEPT_SEPARATE,
   ownsKey,
 } from "../src/schemas/mod.ts";
-import { COMPONENT_TYPES } from "../src/schemas/common.ts";
 import { fullBookingBreakdown } from "../src/utils/bookings.ts";
 import { type InitiatorLineCustody, lineCustodyOfNet } from "../src/utils/journal.ts";
 import {
@@ -52,11 +51,9 @@ import type { StageCounts } from "../src/utils/custody-status.ts";
  * closed. A rental in collection is still out; a sale on its way back is the
  * customer's.
  */
-const DEMAND_KEYS: Readonly<Record<typeof COMPONENT_TYPES[number], readonly CustodyStage[]>> = {
+const DEMAND_KEYS: Readonly<Record<typeof BOOKING_TYPES[number], readonly CustodyStage[]>> = {
   rental: ["committed", "transit_to_holder", "staged", "held", "transit_to_owner"],
   sale: ["committed", "transit_to_holder", "staged"],
-  service: ["committed", "transit_to_holder", "staged"],
-  surcharge: ["committed", "transit_to_holder", "staged"],
 };
 
 /** `SHELF_CLAIM_KEYS`, type-blind, plus the transit stages between them (W2 C10). */
@@ -68,7 +65,7 @@ const SHELF_KEYS: readonly CustodyStage[] = ["committed", "transit_to_holder", "
  * `maintenance` is still owed back and still supplies; a Buy unit there is
  * CFS's own stock and does not.
  */
-const SUPPLY_KEYS: Readonly<Record<InboundLineType, readonly CustodyStage[]>> = {
+const SUPPLY_KEYS: Readonly<Record<BookingTypeType, readonly CustodyStage[]>> = {
   // Ruling 293: every open out-of-service stage still supplies; `damaged` opened at W2 C10 step 5 (ruling 226).
   rental: ["quoted", "committed", "transit_to_holder", "staged", "held", "transit_to_owner", "lost", "damaged", "cleaning", "maintenance"],
   sale: ["quoted", "committed", "transit_to_holder"],
@@ -77,7 +74,7 @@ const SUPPLY_KEYS: Readonly<Record<InboundLineType, readonly CustodyStage[]>> = 
 // ── The predicates, per cell ─────────────────────────────────────────
 
 Deno.test("stageDemands: equals today's held keys per outbound type, on every stored key", () => {
-  for (const type of COMPONENT_TYPES) {
+  for (const type of BOOKING_TYPES) {
     for (const key of CUSTODY_STAGES) {
       const stage = key;
       assertEquals(stageDemands(type, stage), DEMAND_KEYS[type].includes(key), `${type} ${key} (${stage})`);
@@ -86,14 +83,14 @@ Deno.test("stageDemands: equals today's held keys per outbound type, on every st
 });
 
 Deno.test("stageDemands: the literal agrees with today's live ownsKey over the held keys", () => {
-  for (const type of COMPONENT_TYPES) {
+  for (const type of BOOKING_TYPES) {
     const today = (["committed", "transit_to_holder", "staged", "held", "transit_to_owner"] as const).filter((k) => ownsKey(type, k));
     assertEquals([...today], [...DEMAND_KEYS[type]], type);
   }
 });
 
 Deno.test("stageClaimsShelf: equals today's shelf-claim keys, type-blind, on every stored key", () => {
-  for (const type of COMPONENT_TYPES) {
+  for (const type of BOOKING_TYPES) {
     for (const key of CUSTODY_STAGES) {
       const stage = key;
       assertEquals(stageClaimsShelf(stage), SHELF_KEYS.includes(key), `${type} ${key} (${stage})`);
@@ -102,7 +99,7 @@ Deno.test("stageClaimsShelf: equals today's shelf-claim keys, type-blind, on eve
 });
 
 Deno.test("stageSupplies: equals today's supply keys per inbound type, on every stored key", () => {
-  for (const type of INBOUND_BOOKING_TYPES) {
+  for (const type of BOOKING_TYPES) {
     for (const key of CUSTODY_STAGES) {
       const stage = key;
       assertEquals(stageSupplies(type, stage), SUPPLY_KEYS[type].includes(key), `${type} ${key} (${stage})`);
@@ -124,7 +121,7 @@ Deno.test("each line custody bucket is uniform under the supply predicate (what 
     kept: CUSTODY_STAGES.filter((k) => received.has(k) && !returned.has(k)),
     ended: CUSTODY_STAGES.filter((k) => returned.has(k)),
   };
-  for (const type of INBOUND_BOOKING_TYPES) {
+  for (const type of BOOKING_TYPES) {
     for (const [name, keys] of Object.entries(buckets)) {
       const verdicts = new Set(keys.map((k) => stageSupplies(type, k)));
       assertEquals(verdicts.size, 1, `${type} ${name} mixes supplying and non-supplying stages`);
@@ -173,7 +170,7 @@ const sumKeys = (b: BookingBreakdown, keys: readonly CustodyStage[]) =>
 Deno.test("heldByBooking and unitsClaimedOnShelves equal the old key sums over 20k random breakdowns", () => {
   const rand = mulberry32(2026_11_30);
   for (let i = 0; i < 20_000; i++) {
-    const type = COMPONENT_TYPES[Math.floor(rand() * COMPONENT_TYPES.length)];
+    const type = BOOKING_TYPES[Math.floor(rand() * BOOKING_TYPES.length)];
     const breakdown = randomOutbound(rand);
     assertEquals(heldByBooking({ type, breakdown }), sumKeys(breakdown, DEMAND_KEYS[type]), `${type} ${JSON.stringify(breakdown)}`);
     assertEquals(unitsClaimedOnShelves({ breakdown }), sumKeys(breakdown, SHELF_KEYS), JSON.stringify(breakdown));
@@ -181,7 +178,7 @@ Deno.test("heldByBooking and unitsClaimedOnShelves equal the old key sums over 2
 });
 
 /** A one-line active purchase for product `P`, its pair dated so both arms emit an entry. */
-function purchaseOf(type: InboundLineType, quantity: number): StockPurchaseSource {
+function purchaseOf(type: BookingTypeType, quantity: number): StockPurchaseSource {
   return {
     status: "active",
     items: [{ type, uid: "P", quantity, path: ["leg", "P"] }],
@@ -189,7 +186,7 @@ function purchaseOf(type: InboundLineType, quantity: number): StockPurchaseSourc
   };
 }
 
-function suppliedBy(type: InboundLineType, quantity: number, custody: InitiatorLineCustody): number {
+function suppliedBy(type: BookingTypeType, quantity: number, custody: InitiatorLineCustody): number {
   const entries = supplyFromPurchase(purchaseOf(type, quantity), "P", new Map([["leg/P", custody]]));
   return entries.reduce((n, e) => n + e.quantity, 0);
 }
@@ -209,7 +206,7 @@ Deno.test("supplyFromPurchase equals quantity − returned (Subrent) and quantit
 Deno.test("the W2 bridge: the reducer's inbound arm over a booking equals supplyFromPurchase over its line", () => {
   const rand = mulberry32(232_2026);
   for (let i = 0; i < 20_000; i++) {
-    const type = INBOUND_BOOKING_TYPES[Math.floor(rand() * INBOUND_BOOKING_TYPES.length)];
+    const type = BOOKING_TYPES[Math.floor(rand() * BOOKING_TYPES.length)];
     const net: Partial<Record<CustodyStage, number>> = {};
     for (const key of CUSTODY_STAGES) if (rand() < 0.5) net[key] = Math.floor(rand() * 5);
     const quantity = CUSTODY_STAGES.reduce((n, k) => n + (net[k] ?? 0), 0);
@@ -223,7 +220,7 @@ Deno.test("the W2 bridge: the reducer's inbound arm over a booking equals supply
 Deno.test("availabilityUnits' outbound arm IS heldByBooking", () => {
   const rand = mulberry32(219_2026);
   for (let i = 0; i < 2_000; i++) {
-    const type = COMPONENT_TYPES[Math.floor(rand() * COMPONENT_TYPES.length)];
+    const type = BOOKING_TYPES[Math.floor(rand() * BOOKING_TYPES.length)];
     const breakdown = randomOutbound(rand);
     assertEquals(availabilityUnits("outbound", type, breakdown), heldByBooking({ type, breakdown }));
   }

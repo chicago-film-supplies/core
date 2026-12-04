@@ -134,15 +134,13 @@ const OVERRIDES: Record<string, Record<string, unknown>> = {
   // ref** (core#103). The walker seeds `destinations.delivery: null` beside a
   // generated `uid_destination_delivery`, and no structural rule makes one echo
   // the other — the same cross-field class as the four above.
+  // Since W2 C13 one booking schema holds both ladders (ruling 233): `source.uid`
+  // names the document the id's first segment names, and the order-only fields
+  // are stated exactly when outbound (`checkBookingLadder`) — the same
+  // cross-field class. The inbound arm states the fewest, so it is the fixture.
   booking: {
-    destinations: { delivery: { uid: "AAAAAAAAAAAAAAAAAAAA", address: null } },
-    uid_destination_delivery: "AAAAAAAAAAAAAAAAAAAA",
-  },
-  // ⚠️ **Eleventh entry, the inbound booking** (one-document-model 7a, C5): the
-  // booking's delivery mirror as above, plus `source.uid` naming the purchase the
-  // id's first segment names — the same cross-field class.
-  "bookings-inbound": {
     uid: "AAAAAAAAAAAAAAAAAAAA:AAAAAAAAAAAAAAAAAAAA:00000000-0000-4000-8000-000000000000",
+    ladder: "inbound",
     source: { collection: "purchases", uid: "AAAAAAAAAAAAAAAAAAAA" },
     destinations: { delivery: { uid: "AAAAAAAAAAAAAAAAAAAA", address: null } },
     uid_destination_delivery: "AAAAAAAAAAAAAAAAAAAA",
@@ -284,7 +282,7 @@ function isInputOptional(node: z.ZodType): boolean {
 
 Deno.test("corpus gate — every registry schema has a minimal fixture that parses", () => {
   const all = distinctSchemas();
-  assertEquals(all.size, 71, "registry size moved; re-measure the override list");
+  assertEquals(all.size, 70, "registry size moved; re-measure the override list");
 
   const failures: string[] = [];
   for (const [name, schema] of all) {
@@ -304,8 +302,9 @@ Deno.test("corpus gate — every registry schema has a minimal fixture that pars
   // became required, 8 since a bill item's `path` is `[uid]` (api-cloudrun#1407)
   // — each a new cross-field refinement — 9 with `price-formulas`' ladder, and 10
   // with a supplier credit's `sources` (one-document-model Phase 4), 11 with the
-  // inbound booking's `source` (7a, C5).
-  assertEquals(Object.keys(OVERRIDES).length, 11, "a schema now needs hand-written fixture knowledge");
+  // inbound booking's `source` (7a, C5), and back to 10 at W2 C13, when the two
+  // booking schemas became one and their two entries one.
+  assertEquals(Object.keys(OVERRIDES).length, 10, "a schema now needs hand-written fixture knowledge");
 });
 
 Deno.test("corpus gate companion — an unsatisfiable invariant still throws, naming its path", () => {
@@ -476,7 +475,7 @@ Deno.test("overrides — objects merge key-wise, arrays and scalars replace, und
   assertThrows(() => getTestDoc(S, { gone: undefined }), Error, "gone");
 });
 
-Deno.test("enum-arm search — re-chooses exactly six arms across the corpus, by name", () => {
+Deno.test("enum-arm search — re-chooses exactly five arms across the corpus, by name", () => {
   // `product` parses only as a SALE: a rental obliges `price.replacement_cents`
   // through a superRefine. Documented, because it is surprising.
   const product = getTestDoc(ProductSchema, undefined, NOW);
@@ -487,8 +486,10 @@ Deno.test("enum-arm search — re-chooses exactly six arms across the corpus, by
 
   // `booking` parses only as a non-rental: a rental obliges a collection ref
   // through a superRefine, and the walker seeds `destinations.collection: null`.
+  // Since W2 C13 `BOOKING_TYPES` lists `sale` FIRST, so the search no longer
+  // re-chooses it: the first arm is already the one that parses.
   const booking = getTestDoc(BookingSchema, OVERRIDES.booking, NOW);
-  assertEquals(booking.type === "rental", false);
+  assertEquals(booking.type, "sale");
 
   // And the corpus-wide count, so a third one cannot appear unnoticed.
   const rechosen: string[] = [];
@@ -528,7 +529,6 @@ Deno.test("enum-arm search — re-chooses exactly six arms across the corpus, by
   assertEquals([unit.status, unit.serial_history], ["vacant", []]);
 
   assertEquals(rechosen.sort(), [
-    "booking.type",
     "inventory-ledger.stock_method",
     "product.type",
     // `purchase-bill.status` left this list when a pushed bill became draftable

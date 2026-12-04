@@ -23,14 +23,6 @@ const sale = (qty: number, b: Partial<Booking["breakdown"]> = {}): CardSiblingBo
   type: "sale", quantity: qty, breakdown: breakdown(b),
 });
 
-const service = (qty: number, b: Partial<Booking["breakdown"]> = {}): CardSiblingBooking => ({
-  type: "service", quantity: qty, breakdown: breakdown(b),
-});
-
-const surcharge = (qty: number, b: Partial<Booking["breakdown"]> = {}): CardSiblingBooking => ({
-  type: "surcharge", quantity: qty, breakdown: breakdown(b),
-});
-
 // ── start side ─────────────────────────────────────────────────────
 
 Deno.test("start: nothing has moved → planned", () => {
@@ -102,18 +94,6 @@ Deno.test("end: mixed sale + rental excludes sale from roll-up", () => {
   assertEquals(computeCardStatusFromBookings("end", siblings, "active"), "complete");
 });
 
-Deno.test("end: service line + rentals all returned → complete (service excluded)", () => {
-  // Service lines carry a quantity but never produce an `out`/return event;
-  // counting them in `total` is what pinned end cards `active` forever (#710 et al).
-  const siblings = [service(1, { committed: 1 }), rental(4, { ended: 4 })];
-  assertEquals(computeCardStatusFromBookings("end", siblings, "active"), "complete");
-});
-
-Deno.test("end: surcharge line + rentals all returned → complete (surcharge excluded)", () => {
-  const siblings = [surcharge(1), rental(2, { ended: 2 })];
-  assertEquals(computeCardStatusFromBookings("end", siblings, "active"), "complete");
-});
-
 Deno.test("end: #866-shape — some reserved, rest returned, no out → active (do not over-complete)", () => {
   // Mid-cycle order: units never shipped sit `reserved`, so terminal < total.
   // Must stay active — order isn't done; the fix must not collapse this to complete.
@@ -124,11 +104,6 @@ Deno.test("end: #866-shape — some reserved, rest returned, no out → active (
 Deno.test("end: #893-shape — rental still out → active", () => {
   const siblings = [rental(3, { held: 3 })];
   assertEquals(computeCardStatusFromBookings("end", siblings, "active"), "active");
-});
-
-Deno.test("end: sale + service only (no rentals) → complete (nothing to collect)", () => {
-  const siblings = [sale(2, { held: 2 }), service(1, { committed: 1 })];
-  assertEquals(computeCardStatusFromBookings("end", siblings, "planned"), "complete");
 });
 
 Deno.test("end: blocked preserved", () => {
@@ -211,11 +186,6 @@ Deno.test("action end: mixed sale(out) + rental(out) → return (rental drives)"
     source: "fulfillment",
     value: "return",
   });
-});
-
-Deno.test("action end: service/surcharge only → null (non-rental excluded from gate)", () => {
-  const siblings = [service(1, { committed: 1 }), surcharge(1)];
-  assertEquals(computeCardActionFromBookings("end", siblings, "active"), null);
 });
 
 // terminal / non-actionable statuses → null on either side

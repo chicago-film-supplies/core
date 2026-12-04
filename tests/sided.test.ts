@@ -103,7 +103,6 @@ const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
     "availability_sum_vs_min",
     "cause_carrying_movement_types",
     "no_charge",
-    "service_booking_vs_charge",
     "buy_removed_after_put_away",
     "finalize_transaction_shape",
     "ap_aging_and_statements",

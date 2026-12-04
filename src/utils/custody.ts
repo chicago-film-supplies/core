@@ -1639,8 +1639,6 @@ export interface RebookLadder {
   rebookIn: "rebook_in" | "subrent_rebook_in";
   /** The kind code of the movement that takes them off the old leg's. */
   rebookOut: "rebook_out" | "subrent_rebook_out";
-  /** The collection a `rebookIn`'s counterpart booking is named under in `sources[]`. */
-  bookingsCollection: "bookings" | "bookings-inbound";
   /** Nouns for the messages. */
   words: {
     /** The initiator: "order" or "purchase". */
@@ -1660,7 +1658,6 @@ export interface RebookLadder {
 export const OUTBOUND_REBOOK: RebookLadder = {
   rebookIn: "rebook_in",
   rebookOut: "rebook_out",
-  bookingsCollection: "bookings",
   words: {
     document: "order",
     custodian: "the warehouse",
@@ -1674,7 +1671,6 @@ export const OUTBOUND_REBOOK: RebookLadder = {
 export const INBOUND_REBOOK: RebookLadder = {
   rebookIn: "subrent_rebook_in",
   rebookOut: "subrent_rebook_out",
-  bookingsCollection: "bookings-inbound",
   words: {
     document: "purchase",
     custodian: "the receipt",
@@ -1686,7 +1682,7 @@ export const INBOUND_REBOOK: RebookLadder = {
 
 /**
  * A booking as the extension rules read it, on either ladder: its breakdown and
- * unit sets by key, so an outbound `Booking` and an `InboundBooking` both fit.
+ * unit sets by key, on either ladder.
  */
 export interface RebookBooking {
   uid: string;
@@ -1764,7 +1760,7 @@ export function extensionUndoRefusal(args: {
   }
   const legs = new Set(
     rebooksIn.flatMap((m) =>
-      m.sources.filter((s) => s.collection === ladder.bookingsCollection).map((s) => parseBookingId(s.uid)?.destUid ?? "")
+      m.sources.filter((s) => s.collection === "bookings").map((s) => parseBookingId(s.uid)?.destUid ?? "")
     ),
   );
   const [pairFrom] = legs;

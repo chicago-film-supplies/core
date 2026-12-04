@@ -57,8 +57,6 @@
 import { z } from "zod";
 import { AnyUid, FirestoreId, ItemUid } from "./_uid.ts";
 import {
-  ComponentTypeEnum,
-  type ComponentTypeType,
   OrgPathNode,
   type OrgPathNodeType,
 } from "./common.ts";
@@ -72,6 +70,8 @@ import {
   BookingStoreSchema,
   type BookingUnitSetsType,
   BookingUnitSetsSchema,
+  BookingTypeEnum,
+  type BookingTypeType,
 } from "./booking.ts";
 import {
   DocDestination,
@@ -361,7 +361,7 @@ export interface PickSheetBooking {
   uid: string;
   uid_product: string;
   name: string;
-  type: ComponentTypeType;
+  type: BookingTypeType;
   status: BookingStatusType;
   quantity: number;
   shortage: number;
@@ -395,7 +395,7 @@ export const PickSheetBookingSchema: z.ZodType<PickSheetBooking> = z.strictObjec
   uid: AnyUid,
   uid_product: FirestoreId,
   name: z.string().default(""),
-  type: ComponentTypeEnum,
+  type: BookingTypeEnum,
   status: z.enum(BOOKING_STATUSES),
   quantity: z.int(),
   shortage: z.int(),

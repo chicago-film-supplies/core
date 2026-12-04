@@ -393,7 +393,9 @@ const createOrderRules: CollectionRule[] = [
     enforced_by: [BOOKING_ID_IS_THE_CARDINALITY],
     transaction: "create-order",
     fields: [
-      { source: ["uid"], target: ["uid_order"] },
+      { source: [], target: ["ladder"], transform: "\"outbound\": an order books on the outbound ladder (W2 C13)" },
+      { source: [], target: ["source", "collection"], transform: "\"orders\" (`CUSTODY_LADDERS.outbound.source_collection`)" },
+      { source: ["uid"], target: ["source", "uid"] },
       { source: ["number"], target: ["number"] },
       { source: ["status"], target: ["status"] },
       { source: ["subject"], target: ["subject"] },
@@ -653,7 +655,7 @@ const updateOrderRules: CollectionRule[] = [
     target: "bookings",
     mode: "co-write",
     invariant:
-      "Bookings are diffed — created, updated, or deleted based on item/status/date/destination changes. Each implied booking's breakdown is projected by `calculateBookingBreakdown`, which carries every custody key exactly as stored and re-derives ONLY the plan bucket of the order's status (`ORDER_STATUS_TRAITS[status].planBucket`): an order edit never moves custody. A raise on a COMPLETE order lands `committed` (the order reopens, decision 2); a draft or canceled order books no plan and keeps its custody (decision 10). An orphan booking (one whose {order,product,destination[,signature]} composite id the order no longer implies) is deleted only while it is a PLAN (quoted/committed), and its `stock/{P}` contribution goes with it. An orphan with any custody history is KEPT, rewritten from the stored booking with quoted = committed = 0, quantity = Σ breakdown and quantity_ordered: 0, so its units keep consuming stock until they come back (api-cloudrun#1147, ruling Q4). The one delete of a booking with history is a repoint on a COMPLETE order, which moves the terminal history to the new id first (ruling Q3).",
+      "Bookings are diffed — created, updated, or deleted based on item/status/date/destination changes. Each implied booking's breakdown is projected by `calculateBookingBreakdown`, which carries every custody key exactly as stored and re-derives ONLY the plan bucket of the order's status (`ORDER_STATUS_TRAITS[status].planBucket`): an order edit never moves custody. A raise on a COMPLETE order lands `committed` (the order reopens, decision 2); a draft or canceled order books no plan and keeps its custody (decision 10). An orphan booking (one whose {order,product,destination[,signature]} composite id the order no longer implies) is deleted only while it is a PLAN (quoted/committed), and its `stock/{P}` contribution goes with it. An orphan with any custody history is KEPT, rewritten from the stored booking by `keptBooking` (quoted = committed = 0, quantity = Σ breakdown, quantity_ordered: 0, status derived from what is left, ruling 234), so its units keep consuming stock until they come back (api-cloudrun#1147, ruling Q4). The one delete of a booking with history is a repoint on a COMPLETE order, which moves the terminal history to the new id first (ruling Q3).",
     enforced_by: [
       BOOKING_ID_IS_THE_CARDINALITY,
       BOOKING_DIFF_TESTS,
@@ -667,7 +669,9 @@ const updateOrderRules: CollectionRule[] = [
         transform:
           "CARRIED FORWARD from the stored booking, never rebuilt — an order edit does not move a unit, and a literal Booking that omitted the field would drop which units are staged or held",
       },
-      { source: ["uid"], target: ["uid_order"] },
+      { source: [], target: ["ladder"], transform: "\"outbound\": an order books on the outbound ladder (W2 C13)" },
+      { source: [], target: ["source", "collection"], transform: "\"orders\" (`CUSTODY_LADDERS.outbound.source_collection`)" },
+      { source: ["uid"], target: ["source", "uid"] },
       { source: ["number"], target: ["number"] },
       { source: ["status"], target: ["status"] },
       { source: ["subject"], target: ["subject"] },

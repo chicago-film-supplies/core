@@ -34,7 +34,7 @@ import {
   CUSTODY_LADDERS,
   CUSTODY_STAGES,
   type CustodyStage,
-  type LadderLineType,
+  type BookingTypeType,
   stageCloses,
   stageIsHistory,
   stageLive,
@@ -83,8 +83,6 @@ export const STAGE_TABLE: Readonly<Record<string, Column>> = {
     damaged_settled: "OC-H",
   },
   "outbound:sale": OUTBOUND_SOLD,
-  "outbound:service": OUTBOUND_SOLD,
-  "outbound:surcharge": OUTBOUND_SOLD,
   // A Buy: CFS owns the units from receipt, and they are done once stocked.
   "inbound:sale": {
     quoted: "----",
@@ -124,7 +122,7 @@ export const STAGE_TABLE: Readonly<Record<string, Column>> = {
 };
 
 /** The cell the predicates derive for one (ladder, line type, stage). */
-function derivedCell<L extends BookingLadderType>(ladder: L, type: LadderLineType<L>, stage: CustodyStage): Cell {
+function derivedCell<L extends BookingLadderType>(ladder: L, type: BookingTypeType, stage: CustodyStage): Cell {
   return [
     stageOwned(ladder, type, stage) ? "O" : "-",
     stageCloses(ladder, type, stage) ? "C" : "-",
@@ -137,7 +135,7 @@ function derivedCell<L extends BookingLadderType>(ladder: L, type: LadderLineTyp
 function disagreements(expected: Readonly<Record<string, Column>>): string[] {
   const out: string[] = [];
   for (const ladder of ["outbound", "inbound"] as const) {
-    for (const type of Object.keys(CUSTODY_LADDERS[ladder].line_types) as LadderLineType<typeof ladder>[]) {
+    for (const type of Object.keys(CUSTODY_LADDERS[ladder].line_types) as BookingTypeType[]) {
       const column = expected[`${ladder}:${type}`];
       for (const stage of CUSTODY_STAGES) {
         const derived = derivedCell(ladder, type, stage);

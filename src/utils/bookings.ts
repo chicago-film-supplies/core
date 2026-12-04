@@ -15,6 +15,7 @@
  * @module
  */
 import type {
+  BookingOrganization,
   AddressType,
   Booking,
   BookingBreakdown,
@@ -22,7 +23,7 @@ import type {
   BookingDestinationRef,
   BookingUnitBucketType,
   BookingUnitSetsType,
-  ComponentTypeType,
+  BookingTypeType,
   Order,
   OrderStatusType,
 } from "../schemas/mod.ts";
@@ -34,9 +35,11 @@ import {
   isCollectionLineType,
   ORDER_STATUS_TRAITS,
   ownsKey,
+  PLAN_STAGES,
   stageCloses,
   stageLive,
 } from "../schemas/mod.ts";
+import { deriveLadderStatus } from "./custody-status.ts";
 
 /**
  * The breakdown key constants and their display labels live beside
@@ -329,7 +332,7 @@ function keepCustodyOnly(prev: Booking["breakdown"]): Booking["breakdown"] {
  */
 export function calculateBookingBreakdown(
   status: OrderStatusType,
-  type: ComponentTypeType,
+  type: BookingTypeType,
   quantity: number,
   existingBreakdown?: Booking["breakdown"],
 ): Booking["breakdown"] {
@@ -419,6 +422,33 @@ export function hasCustodyHistory(b: Pick<Booking, "breakdown">): boolean {
   return sumBreakdownKeys(b.breakdown, CUSTODY_HISTORY_KEYS) > 0;
 }
 
+/** The fields only an OUTBOUND booking states, non-null ({@link outboundBooking}). */
+export interface OutboundBookingFields {
+  shortage: number;
+  subject: string;
+  organization: BookingOrganization;
+}
+
+/**
+ * **An outbound booking's order-only fields, or a throw.** Both ladders'
+ * bookings are one collection (W2 C13, ruling 233); `shortage`, `subject` and
+ * `organization` are stated on an order's booking and `null` on a purchase's
+ * (`checkBookingLadder`). A reader that is outbound by construction (a pick
+ * sheet, the stock panel's Booked tab) reads them through this, so an inbound
+ * booking reaching it fails loudly rather than rendering a zero shortage and
+ * no customer.
+ */
+export function outboundBooking(
+  b: Pick<Booking, "uid" | "shortage" | "subject" | "organization">,
+): OutboundBookingFields {
+  // Non-null exactly on the outbound ladder (`checkBookingLadder`), so the
+  // fields themselves are the test: no branch on the ladder.
+  if (b.shortage === null || b.subject === null || b.organization === null) {
+    throw new Error(`booking ${b.uid} is not an outbound booking with its order fields`);
+  }
+  return { shortage: b.shortage, subject: b.subject, organization: b.organization };
+}
+
 /**
  * A KEPT booking: one an order edit left in place only because units moved on it
  * (api-cloudrun#1147). The order asks for none of it, so `quantity_ordered` is
@@ -426,6 +456,36 @@ export function hasCustodyHistory(b: Pick<Booking, "breakdown">): boolean {
  */
 export function isKeptBooking(b: Pick<Booking, "quantity_ordered">): boolean {
   return b.quantity_ordered === 0;
+}
+
+/** The custody fields {@link keptBooking} decides. */
+export type KeptBookingCustody = Pick<Booking, "breakdown" | "quantity" | "quantity_ordered" | "status">;
+
+/**
+ * **A kept booking's custody, on either ladder** (custody unification ruling
+ * 234). A booking its initiator no longer implies, kept because units moved on
+ * it ({@link hasCustodyHistory}): the plan goes (every {@link PLAN_STAGES}
+ * unit is zeroed), the history stays as it stands, `quantity` is what that
+ * history accounts for, `quantity_ordered` is `0` ({@link isKeptBooking}), and
+ * the status is DERIVED from what is left (`deriveLadderStatus`).
+ *
+ * Both ladders' kept builders take these four fields from here, so they cannot
+ * disagree again: the outbound one kept its stored status and the inbound one
+ * derived it (W2 C13). The rest of a kept booking is the writer's, because it
+ * needs the initiator: the outbound booking follows the order's number,
+ * subject and organization, and both take the surviving leg's dates and
+ * destinations while the leg survives (ruling 234), keeping their own when it
+ * does not.
+ */
+export function keptBooking(b: Pick<Booking, "ladder" | "type" | "breakdown">): KeptBookingCustody {
+  const breakdown = { ...b.breakdown };
+  for (const stage of PLAN_STAGES) breakdown[stage] = 0;
+  return {
+    breakdown,
+    quantity: sumBookingBreakdown(breakdown),
+    quantity_ordered: 0,
+    status: deriveLadderStatus(b.ladder, { type: b.type, breakdown }),
+  };
 }
 
 /** One booking that blocks a cancel, and what it still holds. */

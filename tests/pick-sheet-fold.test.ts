@@ -211,7 +211,8 @@ function booking(productUid: string, legUid: string, opts: BookingOpts = {}): Bo
   const deliveryUid = opts.deliveryUid ?? ADDRESS_OF_LEG[legUid] ?? legUid;
   return {
     uid: `${orderUid}:${productUid}:${legUid}`,
-    uid_order: orderUid,
+    ladder: "outbound",
+    source: { collection: "orders", uid: orderUid },
     uid_product: productUid,
     component_signature_hash: null,
     name: productUid === CAMERA ? "Alexa 35" : "Sachtler",
@@ -219,6 +220,7 @@ function booking(productUid: string, legUid: string, opts: BookingOpts = {}): Bo
     type: opts.type ?? "rental",
     status: opts.status ?? "committed",
     quantity,
+    quantity_ordered: quantity,
     shortage: 0,
     subject: "Ep 101",
     units: null,

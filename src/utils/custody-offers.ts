@@ -63,7 +63,7 @@ import {
   inverseTransition,
   isChainStage,
   isLadderTransition,
-  type LadderLineType,
+  type BookingTypeType,
   type LadderTransition,
   type MovementCustodyType,
   stageCloses,
@@ -144,7 +144,7 @@ export interface LadderOffer {
 export interface LadderOfferBooking<L extends BookingLadderType> {
   /** Its id: which of a document journal's movements are its own (`OfferJournalMovement.uid_booking`). */
   readonly uid?: string;
-  readonly type: LadderLineType<L>;
+  readonly type: BookingTypeType;
   readonly breakdown: StageCounts;
 }
 
@@ -172,7 +172,7 @@ const at = (stages: StageCounts, stage: CustodyStage): number => stages[stage] ?
 /** The natural next step: forward along the chain off the first occupied, still-open chain stage from `committed` up. */
 function naturalTransition<L extends BookingLadderType>(
   ladder: L,
-  type: LadderLineType<L>,
+  type: BookingTypeType,
   stages: StageCounts,
 ): CustodyTransitionId | null {
   for (const stage of CUSTODY_STAGES) {

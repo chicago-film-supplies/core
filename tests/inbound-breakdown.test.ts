@@ -1,5 +1,5 @@
 /**
- * The inbound booking ladder's declarations (`schemas/_inbound-breakdown.ts`)
+ * The inbound booking ladder's declarations (`schemas/_booking-types.ts`)
  * and the movement contract's `booking_ladder` — one-document-model 7a, C1 and
  * the additive half of C2.
  *

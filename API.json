@@ -280,13 +280,25 @@
           "kind": "variable",
           "name": "BOOKING_LADDERS",
           "declaration": "const BOOKING_LADDERS: \"outbound\" | \"inbound\"[];",
-          "doc": "Which booking ladder a movement's `uid_booking` and custody pair belong to:\n`outbound` (an order's `bookings`) or `inbound` (a purchase's\n`bookings-inbound`). Named for the LADDER, not the side, because core's `Side`\n(`schemas/side.ts`) is `receivable | payable` and means the document, not the\ndirection units travel."
+          "doc": "Which booking ladder a movement's `uid_booking` and custody pair belong to:\n`outbound` (an order's booking) or `inbound` (a purchase's); both are in\n`bookings`, whose `ladder` field says which (ruling 233). Named for the LADDER, not the side, because core's `Side`\n(`schemas/side.ts`) is `receivable | payable` and means the document, not the\ndirection units travel."
+        },
+        {
+          "kind": "variable",
+          "name": "BOOKING_SOURCE_COLLECTIONS",
+          "declaration": "const BOOKING_SOURCE_COLLECTIONS: \"orders\" | \"purchases\"[];",
+          "doc": "The documents a booking books, one per ladder: an order (`outbound`) or a\npurchase (`inbound`). Which ladder takes which is `CUSTODY_LADDERS[l].source_collection`."
         },
         {
           "kind": "variable",
           "name": "BOOKING_STATUSES",
           "declaration": "const BOOKING_STATUSES: \"quoted\" | \"committed\" | \"part_staged\" | \"staged\" | \"active\" | \"complete\"[];",
           "doc": "A booking's status on EITHER ladder (ruling 223): one vocabulary, derived by\none function from the stage table (`deriveLadderStatus`,\n`@cfs/core/utils/custody-status`). The labels are the ladder's\n(`CUSTODY_LADDERS[l].statuses`). `draft` is not a booking status: a draft\ninitiator books nothing."
+        },
+        {
+          "kind": "variable",
+          "name": "BOOKING_TYPES",
+          "declaration": "const BOOKING_TYPES: \"sale\" | \"rental\"[];",
+          "doc": "A booking's `type`, on either ladder: the line types that move units. An\norder's `rental` / `sale`, a purchase's Subrent (`rental`) / Buy (`sale`).\n\nA `service`, `surcharge`, `transaction_fee` or `replacement` line books\nnothing on either ladder: a service is not tangible, so it is never held\n(owner, 2026-12-04, at C13). How a service is fulfilled is not designed yet.\nZero stored bookings carried `service` or `surcharge` when the outbound type\nnarrowed (prod and dev, 2026-12-04)."
         },
         {
           "kind": "variable",
@@ -363,7 +375,7 @@
         {
           "kind": "interface",
           "name": "Booking",
-          "declaration": "interface Booking {\n  uid: string;\n  uid_order: string;\n  uid_product: string;\n  component_signature_hash: string | null;\n  name: string;\n  number: number;\n  type: ComponentTypeType;\n  status: BookingStatusType;\n  quantity: number;\n  quantity_ordered?: number;\n  shortage: number;\n  subject: string;\n  crms_id?: number | null;\n  crms_product_id?: number | null;\n  breakdown: BookingBreakdown;\n  units: BookingUnitSetsType | null;\n  dates: typeLiteral;\n  destinations: typeLiteral;\n  organization: typeLiteral;\n  stores: BookingStore[];\n  query_by_uid_store: string[];\n  query_by_uid_location: string[];\n  uid_destination_delivery: string;\n  uid_destination_collection: string | null;\n  version: number;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Booking {\n  uid: string;\n  ladder: BookingLadderType;\n  source: BookingSource;\n  uid_product: string;\n  component_signature_hash: string | null;\n  name: string;\n  number: number;\n  type: BookingTypeType;\n  status: BookingStatusType;\n  quantity: number;\n  quantity_ordered: number;\n  shortage: number | null;\n  subject: string | null;\n  crms_id?: number | null;\n  crms_product_id?: number | null;\n  breakdown: BookingBreakdown;\n  units: BookingUnitSetsType | null;\n  dates: typeLiteral;\n  destinations: typeLiteral;\n  organization: BookingOrganization | null;\n  stores: BookingStore[];\n  query_by_uid_store: string[];\n  query_by_uid_location: string[];\n  uid_destination_delivery: string;\n  uid_destination_collection: string | null;\n  version: number;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full Firestore document for a booking — an AGGREGATE per\n`(order, product, LEG, component_signature_hash)`, **not a line**.\n\n🔴 **The leg is the destination PAIR (`destinations[i].uid`), not the\naddress it ships to.** An order may carry two legs to one address; keyed on\nthe address they collapse to one row and every per-leg total then states its\nwhole quantity once per leg (api-cloudrun#933). `uid_destination_delivery` /\n`uid_destination_collection` remain the ADDRESSES and are what every\naddress-filtered query reads; the LEG is recovered from `uid` via\n`parseBookingId`.\n\nThe same product may repeat within one leg in ways that ARE\nfungible (a priced principal plus its own zero-priced accessories, a\n`splitItem` clone of the same subtree) and every such occurrence resolves\nto this ONE row.\n\n⚠️ **It is NOT one row per `(order, product, leg)` alone** — a\nstandalone unit of a product and an occurrence of the same product nested\ninside a kit are genuinely different bookings, disambiguated by\n`component_signature_hash` / `uid`'s 4th segment\n(`@cfs/core/utils/booking-id`). Reading a shared `(order, product,\nleg)` as one booking is the prod-961 defect class this field\nexists to close; reading a shared `(…, component_signature_hash)` row as a\nline is the OTHER standing defect — it renders one booking's quantities N\ntimes, every unit total N× wrong. Stated the same way in\n`api-cloudrun/src/lib/orderProjection.ts`, the manager's since-deleted `orderBookingJoin`,\n`core/src/schemas/pick-sheet.ts` and `manager/src/utils/pickSheet.ts`."
         },
         {
@@ -434,15 +446,51 @@
         },
         {
           "kind": "typeAlias",
+          "name": "BookingLadderField",
+          "declaration": "type BookingLadderField = \"shortage\" | \"subject\" | \"organization\" | \"crms_id\" | \"crms_product_id\";",
+          "doc": "A booking field that one ladder states and the other does not: what an\norder's booking copies from its order, or carries from CRMS. Which ladder\nstates which is `CUSTODY_LADDERS[l].booking_fields` (W2 C13)."
+        },
+        {
+          "kind": "interface",
+          "name": "BookingLadderFields",
+          "declaration": "interface BookingLadderFields {\n  required: readonly BookingLadderField[];\n  optional: readonly BookingLadderField[];\n}",
+          "doc": "What a booking on one ladder states of the {@link BookingLadderField}s.\n`required` are stated non-null; `optional` may be stated; every other one is\n`null` or absent."
+        },
+        {
+          "kind": "typeAlias",
           "name": "BookingLadderType",
           "declaration": "type BookingLadderType = indexedAccess;",
           "doc": "One {@link BOOKING_LADDERS} member."
         },
         {
+          "kind": "interface",
+          "name": "BookingOrganization",
+          "declaration": "interface BookingOrganization {\n  uid: string | null;\n  path: OrgPathNodeType[];\n  crms_id: number | null;\n}",
+          "doc": "The customer snapshot an OUTBOUND booking carries: the order's organization,\nfor the pick sheets and the bookings table. `null` on an inbound booking —\nthe purchase and its receipt carry the supplier."
+        },
+        {
           "kind": "variable",
           "name": "BookingSchema",
           "declaration": "const BookingSchema: z.ZodType<Booking>;",
-          "doc": "Zod schema for Booking."
+          "doc": "Zod schema for Booking. Key order is the column order."
+        },
+        {
+          "kind": "interface",
+          "name": "BookingSource",
+          "declaration": "interface BookingSource {\n  collection: BookingSourceCollection;\n  uid: string;\n}",
+          "doc": "The document a booking books: its order (outbound) or its purchase\n(inbound). A `DocSource` narrowed to the two collections that book, so it is\nassignable wherever a `DocSourceType` is read (a movement's `sources[]`, an\nout-of-service record's) without a cast. Queried as `source.uid` (ruling 233)."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "BookingSourceCollection",
+          "declaration": "type BookingSourceCollection = indexedAccess;",
+          "doc": "One {@link BOOKING_SOURCE_COLLECTIONS} member."
+        },
+        {
+          "kind": "variable",
+          "name": "BookingSourceSchema",
+          "declaration": "const BookingSourceSchema: z.ZodType<BookingSource>;",
+          "doc": "Zod schema for {@link BookingSource}."
         },
         {
           "kind": "typeAlias",
@@ -479,6 +527,18 @@
           "name": "BookingStoreSchema",
           "declaration": "const BookingStoreSchema: z.ZodType<BookingStore>;",
           "doc": "Zod schema for a booking's store allocation.\n\nExported because the pick sheet carries it verbatim — *\"where do I walk\"* is\nthe question that surface exists for, and a narrowed twin of this shape would\nbe a copy to keep in step for no gain."
+        },
+        {
+          "kind": "variable",
+          "name": "BookingTypeEnum",
+          "declaration": "const BookingTypeEnum: z.ZodType<BookingTypeType>;",
+          "doc": "Zod enum over {@link BOOKING_TYPES}."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "BookingTypeType",
+          "declaration": "type BookingTypeType = indexedAccess;",
+          "doc": "One {@link BOOKING_TYPES} member."
         },
         {
           "kind": "typeAlias",
@@ -573,7 +633,7 @@
         {
           "kind": "variable",
           "name": "CFS_SOURCE_COLLECTIONS",
-          "declaration": "const CFS_SOURCE_COLLECTIONS: \"bookings\" | \"bookings-inbound\" | \"cards\" | \"contacts\" | \"credit-notes\" | \"fulfillments\" | \"invoices\" | \"locations\" | \"orders\" | \"organizations\" | \"out-of-service\" | \"products\" | \"purchase-bills\" | \"purchase-credits\" | \"purchases\" | \"roles\" | \"settlements\" | \"suppliers\" | \"template-components\" | \"templates\" | \"templates-versions\" | \"transactions\"[];",
+          "declaration": "const CFS_SOURCE_COLLECTIONS: \"bookings\" | \"cards\" | \"contacts\" | \"credit-notes\" | \"fulfillments\" | \"invoices\" | \"locations\" | \"orders\" | \"organizations\" | \"out-of-service\" | \"products\" | \"purchase-bills\" | \"purchase-credits\" | \"purchases\" | \"roles\" | \"settlements\" | \"suppliers\" | \"template-components\" | \"templates\" | \"templates-versions\" | \"transactions\"[];",
           "doc": "Collections that may legitimately appear as a {@link DocSourceType} `collection`.\n\nThis was `z.string().min(1)` — free text that reached a Firestore collection\nname. `CreateCardInput.sources` comes straight off the POST body and\n`createCard` copies it into the THREAD's `sources`, so\n`POST /cards {sources:[{collection:\"cards\", uid:X}]}` wrote a thread claiming\na card as its own source, which `deleteCard` then unpicks by\n`s.collection === \"cards\"`. Every consumer was re-deriving the same implicit\n\"it's one of the known CFS collections\" contract; it is encoded once here.\n\nMembership is the union of a read-only survey of every stored `DocSource` in\nBOTH envs (threads, comments, cards, recurrences.prototype, out-of-service\n`sources[]` + `transactions[].source` — dev and prod agreed on the same 12\nvalues, no malformed entries) plus `template-components`, which has no stored\ninstance yet but is declared legitimate by `TEMPLATE_SOURCES` in `comment.ts`.\n\n`transactions` is now a live-written source: the movement journal links a\nreversal to the event it negates, and a component event to its parent, both\nthrough `sources[]`. (It was historical-only when this list was surveyed —\n898 instances, identical count in both envs.) Never narrow this past stored\ndata; survey first.\n\n`locations` carries no `sources[]` of its own — it is here because a movement\nline's `location.from` / `location.to` is a `DocSource` pointing at wherever\nthe units physically are: a `locations` doc (on a shelf), a `bookings` doc\n(out on a job), or an `out-of-service` record. Widening is safe; the\n`DocSource` shape is unchanged."
         },
         {
@@ -1149,7 +1209,7 @@
         {
           "kind": "interface",
           "name": "CollectionDocs",
-          "declaration": "interface CollectionDocs {\n  activity: Activity;\n  activities: Activity;\n  booking: Booking;\n  bookings: Booking;\n  bookings-inbound: InboundBooking;\n  card: Card;\n  cards: Card;\n  counter: Counter;\n  counters: Counter;\n  cache-geocodes: CacheGeocodes;\n  chart-of-accounts: ChartOfAccounts;\n  comment: Comment;\n  comments: Comment;\n  contact: Contact;\n  contacts: Contact;\n  destination: Destination;\n  destinations: Destination;\n  email-verification: EmailVerification;\n  email-verifications: EmailVerification;\n  holiday-dates: HolidayDates;\n  dates: HolidayDates;\n  holiday-definition: HolidayDefinition;\n  holiday-definitions: HolidayDefinition;\n  holiday-snapshot: HolidaySnapshot;\n  settings: SettingsDocument;\n  inventory-ledger: InventoryLedger;\n  inventory-ledgers: InventoryLedger;\n  invite: Invite;\n  invites: Invite;\n  invoice: Invoice;\n  invoices: Invoice;\n  list: List;\n  lists: List;\n  location: Location;\n  locations: Location;\n  location-type: LocationType;\n  location-types: LocationType;\n  department-type: DepartmentType;\n  department-types: DepartmentType;\n  order: Order;\n  orders: Order;\n  fulfillment: Fulfillment;\n  fulfillments: Fulfillment;\n  organization: Organization;\n  organizations: Organization;\n  out-of-service: OutOfService;\n  password-reset: PasswordReset;\n  password-resets: PasswordReset;\n  product: Product;\n  products: Product;\n  quote: Quote;\n  quotes: Quote;\n  statement-documents: StatementDocument;\n  template: Template;\n  templates: Template;\n  templates-versions: TemplateVersion;\n  template-components: TemplateComponent;\n  rate-limit: RateLimit;\n  rate-limits: RateLimit;\n  recurrence: Recurrence;\n  recurrences: Recurrence;\n  role: Role;\n  roles: Role;\n  session: Session;\n  sessions: Session;\n  credit-note: CreditNote;\n  credit-notes: CreditNote;\n  settlement: Settlement;\n  settlements: Settlement;\n  supplier: Supplier;\n  suppliers: Supplier;\n  purchase: Purchase;\n  purchases: Purchase;\n  purchase-receipt: PurchaseReceipt;\n  purchase-receipts: PurchaseReceipt;\n  purchase-bill: PurchaseBill;\n  purchase-bills: PurchaseBill;\n  purchase-credit: PurchaseCredit;\n  purchase-credits: PurchaseCredit;\n  stock: Stock;\n  stock-lock: StockLock;\n  stock-locks: StockLock;\n  store: Store;\n  stores: Store;\n  tag: Tag;\n  tags: Tag;\n  taxes-codes: TaxCode;\n  taxes-rates: TaxRate;\n  taxes-classes: TaxClass;\n  price-formula: PriceFormula;\n  price-formulas: PriceFormula;\n  thread: Thread;\n  threads: Thread;\n  tracking-category: TrackingCategory;\n  tracking-categories: TrackingCategory;\n  transaction: Movement;\n  transactions: Movement;\n  unit: UnitType;\n  units: UnitType;\n  unit-roster: UnitRoster;\n  unit-rosters: UnitRoster;\n  user: User;\n  users: User;\n  webhook-event: WebhookEvent;\n  webhook-events: WebhookEvent;\n  events: WebhookEvent;\n  webshop-product: WebshopProduct;\n  webshop-products: WebshopProduct;\n  typesense-config: TypesenseConfig;\n  typesense: TypesenseConfig;\n  uploadcare-sweep: UploadcareSweepRun;\n  uploadcare-worklist: UploadcareWorkListEntry;\n  xero-budget: XeroBudget;\n  xero-sync: XeroSyncState;\n  documents: OrderDocument;\n  template_previews: PreviewRecord;\n  mcp-oauth-clients: McpOAuthClient;\n  mcp-oauth-authorize-requests: McpOAuthAuthorizeRequest;\n  mcp-oauth-codes: McpOAuthCode;\n  mcp-oauth-tokens: McpOAuthToken;\n}",
+          "declaration": "interface CollectionDocs {\n  activity: Activity;\n  activities: Activity;\n  booking: Booking;\n  bookings: Booking;\n  card: Card;\n  cards: Card;\n  counter: Counter;\n  counters: Counter;\n  cache-geocodes: CacheGeocodes;\n  chart-of-accounts: ChartOfAccounts;\n  comment: Comment;\n  comments: Comment;\n  contact: Contact;\n  contacts: Contact;\n  destination: Destination;\n  destinations: Destination;\n  email-verification: EmailVerification;\n  email-verifications: EmailVerification;\n  holiday-dates: HolidayDates;\n  dates: HolidayDates;\n  holiday-definition: HolidayDefinition;\n  holiday-definitions: HolidayDefinition;\n  holiday-snapshot: HolidaySnapshot;\n  settings: SettingsDocument;\n  inventory-ledger: InventoryLedger;\n  inventory-ledgers: InventoryLedger;\n  invite: Invite;\n  invites: Invite;\n  invoice: Invoice;\n  invoices: Invoice;\n  list: List;\n  lists: List;\n  location: Location;\n  locations: Location;\n  location-type: LocationType;\n  location-types: LocationType;\n  department-type: DepartmentType;\n  department-types: DepartmentType;\n  order: Order;\n  orders: Order;\n  fulfillment: Fulfillment;\n  fulfillments: Fulfillment;\n  organization: Organization;\n  organizations: Organization;\n  out-of-service: OutOfService;\n  password-reset: PasswordReset;\n  password-resets: PasswordReset;\n  product: Product;\n  products: Product;\n  quote: Quote;\n  quotes: Quote;\n  statement-documents: StatementDocument;\n  template: Template;\n  templates: Template;\n  templates-versions: TemplateVersion;\n  template-components: TemplateComponent;\n  rate-limit: RateLimit;\n  rate-limits: RateLimit;\n  recurrence: Recurrence;\n  recurrences: Recurrence;\n  role: Role;\n  roles: Role;\n  session: Session;\n  sessions: Session;\n  credit-note: CreditNote;\n  credit-notes: CreditNote;\n  settlement: Settlement;\n  settlements: Settlement;\n  supplier: Supplier;\n  suppliers: Supplier;\n  purchase: Purchase;\n  purchases: Purchase;\n  purchase-receipt: PurchaseReceipt;\n  purchase-receipts: PurchaseReceipt;\n  purchase-bill: PurchaseBill;\n  purchase-bills: PurchaseBill;\n  purchase-credit: PurchaseCredit;\n  purchase-credits: PurchaseCredit;\n  stock: Stock;\n  stock-lock: StockLock;\n  stock-locks: StockLock;\n  store: Store;\n  stores: Store;\n  tag: Tag;\n  tags: Tag;\n  taxes-codes: TaxCode;\n  taxes-rates: TaxRate;\n  taxes-classes: TaxClass;\n  price-formula: PriceFormula;\n  price-formulas: PriceFormula;\n  thread: Thread;\n  threads: Thread;\n  tracking-category: TrackingCategory;\n  tracking-categories: TrackingCategory;\n  transaction: Movement;\n  transactions: Movement;\n  unit: UnitType;\n  units: UnitType;\n  unit-roster: UnitRoster;\n  unit-rosters: UnitRoster;\n  user: User;\n  users: User;\n  webhook-event: WebhookEvent;\n  webhook-events: WebhookEvent;\n  events: WebhookEvent;\n  webshop-product: WebshopProduct;\n  webshop-products: WebshopProduct;\n  typesense-config: TypesenseConfig;\n  typesense: TypesenseConfig;\n  uploadcare-sweep: UploadcareSweepRun;\n  uploadcare-worklist: UploadcareWorkListEntry;\n  xero-budget: XeroBudget;\n  xero-sync: XeroSyncState;\n  documents: OrderDocument;\n  template_previews: PreviewRecord;\n  mcp-oauth-clients: McpOAuthClient;\n  mcp-oauth-authorize-requests: McpOAuthAuthorizeRequest;\n  mcp-oauth-codes: McpOAuthCode;\n  mcp-oauth-tokens: McpOAuthToken;\n}",
           "doc": "The ONE place a collection name is bound to its document type.\n\n`schemas` below is annotated by a mapped type over this interface, so the two\ncannot drift: a key here with no entry there is an error at the object\nliteral, and an entry there with no key here is an excess property. That is\nthe compiler enforcing the parity — not a test that can go stale, and not the\n\"parity assertion between two hand-maintained lists\" the workspace rules warn\nabout. It fails at `deno task check`.\n\n⚠️ **Both halves are written out explicitly, and that is deliberate.** JSR's\nnpm declaration emit is SYNTACTIC — it writes declarations without running\ninference — so a type it has to COMPUTE from an initializer can publish\nwrongly to npm consumers while Deno consumers, this suite, `deno task check`\nand `deno publish --dry-run` all agree with the source. That is core#43: nine\n`as const` members emitted as one, and 57 phantom type errors on manager's\nnext pin bump. An interface and a written mapped-type annotation are text the\nemitter copies verbatim, so neither needs expanding.\n\n⚠️ Measured 2026-08-14, because the obvious reasoning is wrong: the\ninference-requiring form (`= {…} satisfies Record<string, z.ZodType>` plus\n`keyof typeof`) **also passes** `deno publish --dry-run`'s slow-types check.\nPassing that check is NOT evidence the emit is right. The explicit form is\nchosen because it needs no expansion at all, which is a reasoned preference\nrather than a measured one.\n\n⚠️ The line above used to add *\"core#44 closed as 'no post-publish declaration\ngate', so nothing here can see a wrong published declaration.\"* **That is no\nlonger true**: core#44 reopened on a second divergence and\n`deno task check:declarations` now runs `isolatedDeclarations` over all of\n`src/`. It is still not a check of JSR's *emitter* — it is a conservative\nover-approximation of it — so \"passing does not prove the emit is right\"\nsurvives; what does not survive is \"nothing can see it\".\n\nSingular and plural both appear because the registry has always carried both.\n⚠️ The singular half may be vestigial — there are zero literal `schemas[\"order\"]`\n-style lookups across api-cloudrun, manager and templates, and every call site\nfound passes a plural or the literal `\"events\"`. Removing them would halve this\nfile's hand-written surface, but it is a breaking change to a published API and\nwants the dynamic callers' domain established first. Not folded in here."
         },
         {
@@ -1839,13 +1899,13 @@
         {
           "kind": "interface",
           "name": "CustodyLadder",
-          "declaration": "interface CustodyLadder {\n  side: Side;\n  stages: Readonly<Record<CustodyStage, StageEntry>>;\n  line_types: Readonly<Record<T, LineTypeEntry>>;\n  sections: readonly LadderSectionId[];\n  section_labels: Readonly<Partial<Record<LadderSectionId, string>>>;\n  staging: CustodyStage;\n  roster_names_bookings: boolean;\n  statuses: Readonly<Record<BookingStatusType, LadderStatusTraits>>;\n  initiator_statuses: Readonly<Record<InitiatorStatus, InitiatorStatusTraits>>;\n}",
-          "doc": "One ladder. `T` is its line types."
+          "declaration": "interface CustodyLadder {\n  side: Side;\n  source_collection: BookingSourceCollection;\n  booking_fields: BookingLadderFields;\n  stages: Readonly<Record<CustodyStage, StageEntry>>;\n  line_types: Readonly<Record<BookingTypeType, LineTypeEntry>>;\n  sections: readonly LadderSectionId[];\n  section_labels: Readonly<Partial<Record<LadderSectionId, string>>>;\n  staging: CustodyStage;\n  roster_names_bookings: boolean;\n  statuses: Readonly<Record<BookingStatusType, LadderStatusTraits>>;\n  initiator_statuses: Readonly<Record<InitiatorStatus, InitiatorStatusTraits>>;\n}",
+          "doc": "One ladder."
         },
         {
           "kind": "interface",
           "name": "CustodyLadders",
-          "declaration": "interface CustodyLadders {\n  outbound: CustodyLadder<OutboundLineType>;\n  inbound: CustodyLadder<InboundLineType>;\n  twins: Readonly<Record<MovementKindCode, MovementTwin>>;\n  kept_separate: Readonly<Record<KeptSeparateId, SideDifference>>;\n  initiator_derivation: Sided<InitiatorDerivationCase, InitiatorDerivationRule>;\n}",
+          "declaration": "interface CustodyLadders {\n  outbound: CustodyLadder;\n  inbound: CustodyLadder;\n  twins: Readonly<Record<MovementKindCode, MovementTwin>>;\n  kept_separate: Readonly<Record<KeptSeparateId, SideDifference>>;\n  initiator_derivation: Sided<InitiatorDerivationCase, InitiatorDerivationRule>;\n}",
           "doc": "The table's shape: one entry per ladder, plus the cross-ladder sections."
         },
         {
@@ -2690,15 +2750,9 @@
         },
         {
           "kind": "variable",
-          "name": "INBOUND_BOOKING_TYPES",
-          "declaration": "const INBOUND_BOOKING_TYPES: \"sale\" | \"rental\"[];",
-          "doc": "An inbound booking's `type`: a Buy is a `sale` line, a Subrent a `rental`\nline. Narrower than `ComponentTypeEnum` on purpose, so every predicate over\nit is total — a `service` (Charge) line moves no units and books nothing."
-        },
-        {
-          "kind": "variable",
           "name": "INBOUND_CUSTODY_PLACE_KINDS",
           "declaration": "const INBOUND_CUSTODY_PLACE_KINDS: Readonly<Record<CustodyStage, readonly PlaceKindType[]>>;",
-          "doc": "{@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_inbound-breakdown.ts`):\nthe kind of place a purchase's unit is in, per inbound key. Its own table rather\nthan more rows in the outbound one, because five keys are spelled the same on\nboth ladders (`quoted`, `lost`, `damaged` and the two transit keys) and mean a\ndifferent place on each — a lost RENTED unit has been settled with the supplier\nand is nowhere, where an outbound `lost` unit is at its out-of-service record.\nA check that looked an inbound key up in the outbound table would validate it\nagainst the wrong place, silently; so `checkMovementContract` reads the table of\nthe movement's own stored `ladder`.\n\n`damaged` is OPEN since the W2 cutover (ruling 226): a unit received broken,\nor a subrented unit marked damaged, is on a CFS shelf with its record and\nstill owed to (or claimable from) the supplier. The settle moves it to\n`damaged_settled`, which is gone (`outside`), the twin of `lost_unrecovered`."
+          "doc": "{@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_booking-types.ts`):\nthe kind of place a purchase's unit is in, per inbound key. Its own table rather\nthan more rows in the outbound one, because five keys are spelled the same on\nboth ladders (`quoted`, `lost`, `damaged` and the two transit keys) and mean a\ndifferent place on each — a lost RENTED unit has been settled with the supplier\nand is nowhere, where an outbound `lost` unit is at its out-of-service record.\nA check that looked an inbound key up in the outbound table would validate it\nagainst the wrong place, silently; so `checkMovementContract` reads the table of\nthe movement's own stored `ladder`.\n\n`damaged` is OPEN since the W2 cutover (ruling 226): a unit received broken,\nor a subrented unit marked damaged, is on a CFS shelf with its record and\nstill owed to (or claimable from) the supplier. The settle moves it to\n`damaged_settled`, which is gone (`outside`), the twin of `lost_unrecovered`."
         },
         {
           "kind": "variable",
@@ -2779,12 +2833,6 @@
           "doc": "The per-type item contract table. @see {@link ItemContract}\n\nRejoins {@link ITEM_CONTRACTS_INNER}'s literals with each type's\n`parentable_by`. Safe to hold references: this const carries an explicit\nannotation, so the emitter copies that rather than inferring anything — the\nreason the split above works at all. `Record<ItemTypeType, …>` also keeps the\ntable total over `ITEM_TYPES`, so a new item type fails to compile here."
         },
         {
-          "kind": "interface",
-          "name": "InboundBooking",
-          "declaration": "interface InboundBooking {\n  uid: string;\n  source: InboundBookingSource;\n  uid_product: string;\n  component_signature_hash: string | null;\n  name: string;\n  number: number;\n  type: InboundBookingTypeType;\n  status: BookingStatusType;\n  quantity: number;\n  quantity_ordered: number;\n  breakdown: BookingBreakdown;\n  units: BookingUnitSetsType | null;\n  dates: indexedAccess;\n  destinations: indexedAccess;\n  stores: BookingStore[];\n  query_by_uid_store: string[];\n  query_by_uid_location: string[];\n  uid_destination_delivery: string;\n  uid_destination_collection: string | null;\n  version: number;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
-          "doc": "Full Firestore document for an inbound booking — an AGGREGATE per\n`(purchase, product, LEG, component_signature_hash)`, exactly as an outbound\nbooking aggregates per `(order, product, leg, signature)`. Not a line: two\npurchase lines of one product on one leg with the same ancestry share a row."
-        },
-        {
           "kind": "variable",
           "name": "InboundBookingAction",
           "declaration": "const InboundBookingAction: z.ZodType<InboundBookingActionType>;",
@@ -2804,36 +2852,6 @@
         },
         {
           "kind": "variable",
-          "name": "InboundBookingSchema",
-          "declaration": "const InboundBookingSchema: z.ZodType<InboundBooking>;",
-          "doc": "Zod schema for {@link InboundBooking}. Key order is its own column order."
-        },
-        {
-          "kind": "interface",
-          "name": "InboundBookingSource",
-          "declaration": "interface InboundBookingSource {\n  collection: \"purchases\";\n  uid: string;\n}",
-          "doc": "The purchase an inbound booking books — a `DocSource` narrowed to its one\nlegal collection, so it is assignable wherever a `DocSourceType` is read\n(a movement's `sources[]`, a thread's) without a cast."
-        },
-        {
-          "kind": "variable",
-          "name": "InboundBookingSourceSchema",
-          "declaration": "const InboundBookingSourceSchema: z.ZodType<InboundBookingSource>;",
-          "doc": "Zod schema for {@link InboundBookingSource}."
-        },
-        {
-          "kind": "variable",
-          "name": "InboundBookingTypeEnum",
-          "declaration": "const InboundBookingTypeEnum: z.ZodType<InboundBookingTypeType>;",
-          "doc": "Zod enum over {@link INBOUND_BOOKING_TYPES}."
-        },
-        {
-          "kind": "typeAlias",
-          "name": "InboundBookingTypeType",
-          "declaration": "type InboundBookingTypeType = indexedAccess;",
-          "doc": "One inbound booking type."
-        },
-        {
-          "kind": "variable",
           "name": "InboundBookingUpdate",
           "declaration": "const InboundBookingUpdate: z.ZodType<InboundBookingUpdateType>;",
           "doc": "Zod schema for {@link InboundBookingUpdateType}."
@@ -2849,18 +2867,6 @@
           "name": "InboundBreakdownSchema",
           "declaration": "const InboundBreakdownSchema: z.ZodType<BookingBreakdown>;",
           "doc": "Zod schema for a purchase's booking breakdown: the same shape, with the inbound headings."
-        },
-        {
-          "kind": "typeAlias",
-          "name": "InboundLineType",
-          "declaration": "type InboundLineType = InboundBookingTypeType;",
-          "doc": "The inbound ladder's line types: a Buy (`sale`) or a Subrent (`rental`)."
-        },
-        {
-          "kind": "interface",
-          "name": "InboundRestageLineInputType",
-          "declaration": "interface InboundRestageLineInputType {\n  oos: null;\n  uid_booking_inbound: string;\n  path_source_item: string[];\n  uid_booking?: undefined;\n}",
-          "doc": "An INBOUND restage (api-cloudrun#1553, staging-per-row D8): a purchase row's\nRECEIVED units move between two staging locations and stay received. The api\nwrites it as a `transfer` (kind code `receipt_transfer`) naming this inbound booking and its\npurchase. `uid_booking_inbound` is a sibling of `uid_booking` rather than a\nwidened one, because one booking id grammar serves both collections and a\nbare id cannot say which it names (the line's per-collection `oos` key is the\nprecedent)."
         },
         {
           "kind": "typeAlias",
@@ -3237,7 +3243,7 @@
         {
           "kind": "variable",
           "name": "KEPT_SEPARATE_IDS",
-          "declaration": "const KEPT_SEPARATE_IDS: readonly [\"availability_sum_vs_min\", \"cause_carrying_movement_types\", \"no_charge\", \"service_booking_vs_charge\", \"buy_removed_after_put_away\", \"finalize_transaction_shape\", \"ap_aging_and_statements\", \"lever_write_contract\", \"diff_credit_entries\", \"open_out_of_service_liveness\"];",
+          "declaration": "const KEPT_SEPARATE_IDS: readonly [\"availability_sum_vs_min\", \"cause_carrying_movement_types\", \"no_charge\", \"buy_removed_after_put_away\", \"finalize_transaction_shape\", \"ap_aging_and_statements\", \"lever_write_contract\", \"diff_credit_entries\", \"open_out_of_service_liveness\"];",
           "doc": "The ids of {@link KEPT_SEPARATE}. Explicit tuple type rather than `as const`\nalone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple."
         },
         {
@@ -3287,12 +3293,6 @@
           "name": "LOCATION_ROLES",
           "declaration": "const LOCATION_ROLES: \"storage\" | \"staging\"[];",
           "doc": "What a location is FOR (api-cloudrun#1302, ruling 2).\n\n- `storage` — a shelf a product is put away on. A product's default storage\n  locations (`products[].default`) must be `storage`.\n- `staging` — a temporary place for an item: the store's arrivals inbox,\n  a prep area, a loaded vehicle. `store.default_location` (the store's default\n  staging location) must be `staging`.\n\nDeclared here, never inferred from the name, and never from `location_type`\n(prod has no location types). ⚠️ **ABSENT means `storage`**, on this document\nand on the ledger's copy ({@link StoreBreakdownLocation}`.role`) alike — read it\nthrough {@link locationRole}, never as `role === \"storage\"`, which is false for\nevery location written before the field existed."
-        },
-        {
-          "kind": "typeAlias",
-          "name": "LadderLineType",
-          "declaration": "type LadderLineType = conditional;",
-          "doc": "A ladder's line type."
         },
         {
           "kind": "typeAlias",
@@ -4149,7 +4149,7 @@
         {
           "kind": "variable",
           "name": "OWNED_KEYS_BY_TYPE",
-          "declaration": "const OWNED_KEYS_BY_TYPE: Readonly<Record<ComponentTypeType, readonly CustodyStage[]>>;",
+          "declaration": "const OWNED_KEYS_BY_TYPE: Readonly<Record<BookingTypeType, readonly CustodyStage[]>>;",
           "doc": "{@link ownsKey}, tabulated per booking type in breakdown order — for a reader\nthat wants the key list rather than the predicate. Derived, so it cannot\ndrift from the predicate."
         },
         {
@@ -4490,12 +4490,6 @@
         },
         {
           "kind": "typeAlias",
-          "name": "OutboundLineType",
-          "declaration": "type OutboundLineType = ComponentTypeType;",
-          "doc": "The outbound ladder's line types: an order booking's `type`."
-        },
-        {
-          "kind": "typeAlias",
           "name": "OutboundTransitionId",
           "declaration": "type OutboundTransitionId = indexedAccess;",
           "doc": "A transition an order's booking takes."
@@ -4665,7 +4659,7 @@
         {
           "kind": "interface",
           "name": "PickSheetBooking",
-          "declaration": "interface PickSheetBooking {\n  uid: string;\n  uid_product: string;\n  name: string;\n  type: ComponentTypeType;\n  status: BookingStatusType;\n  quantity: number;\n  shortage: number;\n  breakdown: BookingBreakdown;\n  stores: BookingStore[];\n  units: BookingUnitSetsType | null;\n}",
+          "declaration": "interface PickSheetBooking {\n  uid: string;\n  uid_product: string;\n  name: string;\n  type: BookingTypeType;\n  status: BookingStatusType;\n  quantity: number;\n  shortage: number;\n  breakdown: BookingBreakdown;\n  stores: BookingStore[];\n  units: BookingUnitSetsType | null;\n}",
           "doc": "One aggregate booking on a leg — custody, and where the units live.\n\n🔴 **No money.** A booking carries `unit_price_cents` and `total_price_cents`;\na pick sheet is a warehouse document and the fulfillment projection it is\nbuilt from is *\"no price, no financial flags\"*. Projecting the fields a picker\nneeds, rather than the whole booking, is what keeps that true by construction\ninstead of by convention."
         },
         {
@@ -4785,7 +4779,7 @@
         {
           "kind": "interface",
           "name": "PlainTransferLineInputType",
-          "declaration": "interface PlainTransferLineInputType {\n  uid_booking?: undefined;\n  uid_booking_inbound?: undefined;\n  path_source_item?: undefined;\n}",
+          "declaration": "interface PlainTransferLineInputType {\n  uid_booking?: undefined;\n  path_source_item?: undefined;\n}",
           "doc": "An ORDINARY transfer line: no booking, so no row. Units a live booking holds\nstaged beyond the location's free quantity are refused by the api."
         },
         {
@@ -5882,6 +5876,12 @@
         },
         {
           "kind": "interface",
+          "name": "RecordBookingSources",
+          "declaration": "interface RecordBookingSources {\n  outbound: string[];\n  inbound: string[];\n}",
+          "doc": "A record's booking sources, split by ladder ({@link recordBookingSources})."
+        },
+        {
+          "kind": "interface",
           "name": "Recurrence",
           "declaration": "interface Recurrence {\n  uid: string;\n  uid_list: string;\n  status: RecurrenceStatus;\n  rule: RecurrenceRuleType;\n  active_from: string;\n  active_until: string | null;\n  horizon_through: string | null;\n  horizon_days: number | null;\n  exception_dates: string[];\n  prototype: RecurrencePrototypeType;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Recurrence Firestore document shape."
@@ -6021,8 +6021,8 @@
         {
           "kind": "interface",
           "name": "RestageLineInputType",
-          "declaration": "interface RestageLineInputType {\n  oos: null;\n  uid_booking: string;\n  path_source_item: string[];\n  uid_booking_inbound?: undefined;\n}",
-          "doc": "A RESTAGE (api-cloudrun#1302 ruling 9): this booking's prepped units move\nbetween two staging locations (Back → Front → Van) and stay prepped. The api\nrefuses one unless both ends are staging and the ROW holds at least\n`quantity` staged at `from`, and moves that row's claim in the same write.\n\nThe line is a `z.object` (an input strips unknown keys) since the ruling-65a\nwindow; before it, it was a `z.strictObject`, which is why `uid_booking`\nneeded the api first."
+          "declaration": "interface RestageLineInputType {\n  oos: null;\n  uid_booking: string;\n  path_source_item: string[];\n}",
+          "doc": "A RESTAGE (api-cloudrun#1302 ruling 9): this booking's staged units move\nbetween two staging locations (Back → Front → Van) and stay staged, on\neither ladder — an order's prepped units or a purchase's received ones\n(api-cloudrun#1553 D8). The api refuses one unless both ends are staging and\nthe ROW holds at least `quantity` staged at `from`, and moves that row's\nclaim in the same write. The booking's own `ladder` says which ladder (one\n`bookings` collection since W2 C13); an inbound restage is written as a\n`transfer` with kind code `receipt_transfer`.\n\nThe line is a `z.object` (an input strips unknown keys) since the ruling-65a\nwindow; before it, it was a `z.strictObject`, which is why `uid_booking`\nneeded the api first."
         },
         {
           "kind": "variable",
@@ -6111,7 +6111,7 @@
         {
           "kind": "typeAlias",
           "name": "RuleId",
-          "declaration": "type RuleId = \"create-order:org-to-order\" | \"create-order:products-to-order-items\" | \"create-order:order-self-derive\" | \"create-order:order-to-bookings\" | \"create-order:ledger-to-bookings\" | \"create-order:fulfillment-to-cards\" | \"create-order:order-to-fulfillment\" | \"update-order:org-to-order\" | \"update-order:order-self-derive\" | \"update-order:order-to-bookings\" | \"update-order:grain-carry-to-bookings\" | \"update-order:bookings-to-order\" | \"custody-transfer:bookings-to-transactions\" | \"update-order:grain-carry-to-transactions\" | \"update-order:order-to-row-moves\" | \"update-order:row-moves-to-out-of-service\" | \"update-order:row-moves-to-bookings\" | \"custody-transfer:bookings-to-out-of-service\" | \"update-order:ledger-to-bookings\" | \"update-order:fulfillment-to-cards\" | \"update-order:order-to-fulfillment\" | \"update-booking:booking-to-self\" | \"update-booking:booking-to-out-of-service\" | \"update-booking:booking-to-transactions\" | \"update-booking:transactions-to-ledger\" | \"update-booking:transactions-to-locations\" | \"update-booking:booking-to-order\" | \"update-booking:booking-to-cards\" | \"extend-rental:rebook-to-bookings\" | \"extend-rental:bookings-to-transactions\" | \"undo-extend-rental:rebook-to-bookings\" | \"undo-extend-rental:bookings-to-transactions\" | \"extend-subrent:rebook-to-inbound-bookings\" | \"extend-subrent:inbound-bookings-to-transactions\" | \"undo-extend-subrent:rebook-to-inbound-bookings\" | \"undo-extend-subrent:inbound-bookings-to-transactions\" | \"update-purchase:purchase-to-bills\" | \"update-purchase:purchase-to-row-moves\" | \"update-purchase:row-moves-to-out-of-service\" | \"update-purchase:row-moves-to-bookings-inbound\" | \"create-purchase-bill:bill-to-purchase\" | \"create-purchase-bill:bill-to-settlements\" | \"update-purchase-bill:status-to-purchases\" | \"update-purchase-credit:status-to-purchases\" | \"close-purchase:purchase-to-bills\" | \"void-purchase-credit-from-xero:void-to-settlements\" | \"void-purchase-credit-from-xero:settlements-to-bill\" | \"void-purchase-credit-from-xero:settlements-to-credit\" | \"purchase-card:purchases-to-card\" | \"purchase-custody:purchase-to-receipt\" | \"purchase-custody:receipt-to-inbound-bookings\" | \"purchase-custody:inbound-bookings-to-purchase\" | \"update-inbound-booking:booking-to-transactions\" | \"update-inbound-booking:booking-to-out-of-service\" | \"create-receipt-exchange:leg-self\" | \"update-out-of-service-record:record-to-inbound-booking\" | \"create-out-of-service-record:sources-to-record\" | \"create-out-of-service-record:products-to-record\" | \"create-out-of-service-record:record-to-transactions\" | \"create-out-of-service-record:transactions-to-ledger\" | \"update-out-of-service-record:record-to-transactions\" | \"update-out-of-service-record:record-to-record\" | \"update-out-of-service-record:transactions-to-ledger\" | \"reclassify-out-of-service-record:record-to-booking\" | \"reclassify-out-of-service-record:record-to-record\" | \"create-transaction:transaction-to-ledger\" | \"create-transaction:transaction-to-locations\" | \"reverse-transaction:transaction-to-ledger\" | \"reverse-transaction:transaction-to-locations\" | \"reclass-stock:transaction-to-ledger\" | \"reclass-stock:transaction-to-locations\" | \"reverse-stock-reclass:transaction-to-ledger\" | \"reverse-stock-reclass:transaction-to-locations\" | \"create-store-transfer:transaction-to-ledger\" | \"create-store-transfer:transaction-to-locations\" | \"create-store-transfer:transaction-to-out-of-service\" | \"create-store-transfer:transaction-to-bookings\" | \"create-store-transfer:transaction-to-bookings-inbound\" | \"create-product:product-to-tags\" | \"create-product:product-to-tracking-categories\" | \"create-product:product-to-components\" | \"create-product:product-to-ledger\" | \"create-product:product-to-webshop\" | \"update-product:catalog-to-components\" | \"update-product:components-to-components\" | \"update-product:component-entry-to-parents\" | \"update-product:name-to-locations\" | \"update-product:name-to-tags\" | \"update-product:name-to-tracking-categories\" | \"update-product:name-to-out-of-service\" | \"update-product:to-webshop\" | \"update-product:to-linked-twin\" | \"update-product:linked-twin-to-webshop\" | \"update-product:linked-twin-to-tracking-categories\" | \"update-product:tags-to-tags\" | \"update-product:tracking-category-change\" | \"update-product:tracking-category-to-components\" | \"update-product:stock-method-change\" | \"update-product:stock-method-to-count-movement\" | \"update-product:type-change\" | \"update-product:price-to-components\" | \"update-product:price-to-webshop-components\" | \"update-product:product-to-draft-orders\" | \"create-org:org-to-contacts\" | \"create-org:node-to-tree\" | \"create-org:mint-derived-project\" | \"merge-org:loser-to-orders\" | \"merge-org:loser-to-invoices\" | \"merge-org:loser-to-credit-notes\" | \"merge-org:loser-to-settlements\" | \"merge-org:loser-to-bookings\" | \"merge-org:loser-to-fulfillments\" | \"merge-org:loser-to-cards\" | \"merge-org:loser-to-out-of-service\" | \"merge-org:loser-to-contacts\" | \"merge-org:activity-to-survivor\" | \"merge-org:merged-from-to-survivor\" | \"merge-org:delete-loser\" | \"merge-org:tombstone-loser\" | \"merge-org:merged-to-to-tombstones\" | \"merge-org:tombstone-parent\" | \"merge-org:thread-comments-to-survivor\" | \"update-department-type:name-to-departments\" | \"update-org:name-to-orders\" | \"update-org:billing-to-orders\" | \"update-org:name-to-invoices\" | \"update-org:name-to-bookings\" | \"update-org:name-to-fulfillments\" | \"update-org:name-to-cards\" | \"update-org:billing-to-invoices\" | \"update-org:tax-axes-to-orders\" | \"update-org:contacts-change\" | \"update-org:name-to-descendants\" | \"reparent-destination:tree-to-node\" | \"reparent-destination:place-name-to-units\" | \"reparent-org:tree-to-descendants\" | \"reparent-org:activity-to-new-ancestors\" | \"stamp-org-activity:orders-to-organizations\" | \"stamp-org-activity:invoices-to-organizations\" | \"create-contact:contact-to-orgs\" | \"create-contact:link-to-user\" | \"update-contact:name-to-orgs\" | \"update-contact:name-to-orders\" | \"update-contact:phones-to-orders\" | \"update-contact:name-to-fulfillments\" | \"update-contact:phones-to-fulfillments\" | \"update-contact:name-to-invoices\" | \"update-contact:phones-to-invoices\" | \"update-contact:orgs-change\" | \"update-contact:name-to-user\" | \"create-user:link-to-contact\" | \"update-user:name-to-contact\" | \"update-user:name-to-actor-refs\" | \"delete-user:unlink-contact\" | \"create-invoice:invoice-to-orders\" | \"update-invoice:status-to-orders\" | \"update-order:items-to-invoices\" | \"update-order:status-to-invoices\" | \"create-settlement:settlement-to-invoice\" | \"reverse-settlement:reverser-to-invoice\" | \"reverse-settlement:release-to-credit-note\" | \"close-invoice:closure-to-invoice\" | \"sync-xero-settlement:xero-to-settlements\" | \"sync-xero-settlement:settlements-to-invoice\" | \"void-invoice:reap-settlements\" | \"void-invoice:append-void-settlement\" | \"void-invoice-from-xero:reap-settlements\" | \"void-invoice-from-xero:append-void-settlement\" | \"void-invoice-from-cancel:reap-settlements\" | \"void-invoice-from-cancel:append-void-settlement\" | \"create-credit-note:number-from-counter\" | \"create-credit-note:posting-account\" | \"update-credit-note:note-to-orders\" | \"allocate-credit-note:note-to-settlements\" | \"allocate-credit-note:settlements-to-invoices\" | \"create-settlement:settlement-to-bill\" | \"reverse-settlement:reverser-to-bill\" | \"reverse-settlement:release-to-purchase-credit\" | \"close-invoice:closure-to-bill\" | \"sync-xero-settlement:xero-to-bill-settlements\" | \"sync-xero-settlement:settlements-to-bill\" | \"sync-xero-settlement:settlements-to-purchase-credit\" | \"sync-xero-settlement:settlements-to-credit-note\" | \"void-invoice:reap-bill-settlements\" | \"void-invoice:append-bill-void-settlement\" | \"void-invoice-from-xero:reap-bill-settlements\" | \"void-invoice-from-xero:append-bill-void-settlement\" | \"void-invoice-from-xero:settlements-to-purchase-credit\" | \"allocate-credit-note:purchase-credit-to-settlements\" | \"allocate-credit-note:settlements-to-bill\" | \"allocate-credit-note:settlements-to-purchase-credit\" | \"record-credit-note-refund:purchase-credit-refund-to-settlements\" | \"record-credit-note-refund:settlements-to-purchase-credit\" | \"sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements\" | \"sync-xero-credit-note-refunds:settlements-to-purchase-credit\" | \"reverse-credit-note-refund:purchase-credit-reverser-to-settlements\" | \"reverse-credit-note-refund:settlements-to-purchase-credit\" | \"allocate-credit-note:remaining-credit\" | \"void-credit-note:status\" | \"record-credit-note-refund:refund-to-settlements\" | \"record-credit-note-refund:settlements-to-credit-note\" | \"sync-xero-credit-note-refunds:xero-to-settlements\" | \"sync-xero-credit-note-refunds:settlements-to-credit-note\" | \"reverse-credit-note-refund:reverser-to-settlements\" | \"reverse-credit-note-refund:settlements-to-credit-note\" | \"update-fulfillment-items:items-self\" | \"update-fulfillment-items:fulfillment-to-cards\" | \"update-fulfillment-destinations:pairs-self\" | \"update-fulfillment-destinations:fulfillment-to-cards\" | \"create-fulfillment-exchange:leg-self\" | \"create-fulfillment-exchange:fulfillment-to-cards\" | \"reset-fulfillment:rebuild-from-order\" | \"reset-fulfillment:fulfillment-to-cards\" | \"reconcile-fulfillment-cards:fulfillment-to-cards\" | \"reconcile-order-from-invoices:invoices-to-fulfillments\" | \"reconcile-order-from-invoices:fulfillments-to-bookings\" | \"create-tax-rate:recompute-live-orders\" | \"create-tax-rate:recompute-live-invoices\" | \"update-tax-class:name-to-products\" | \"update-tax-class:name-to-webshop-products\" | \"update-tax-class:codes-recompute-live-orders\" | \"update-tax-class:codes-recompute-live-invoices\" | \"update-product:tax-class-to-live-orders\" | \"update-product:tax-class-to-components\" | \"update-product:tax-class-to-webshop-components\" | \"update-tag:name-to-products\" | \"delete-tag:remove-from-products\" | \"update-tracking-category:name-to-products\" | \"update-location-type:capacities-to-locations\" | \"update-location:name-to-inventory-ledgers\" | \"update-location:placement-to-inventory-ledgers\" | \"update-location:name-to-bookings\" | \"update-location:name-to-out-of-service\" | \"update-location:name-to-transactions\" | \"update-location:default-name-to-store\" | \"holiday-definition:materialize-dates\" | \"holiday-dates:rematerialize-snapshot\" | \"holiday-change:recompute-draft-orders\" | \"holiday-change:recompute-draft-invoices\" | \"create-store:unset-sibling-defaults\" | \"update-store:unset-sibling-defaults\" | \"update-store:deactivate-locations\" | \"create-location:default-location-to-store\" | \"update-location:set-default-to-store\" | \"set-location-product-default:clear-sibling-defaults\" | \"cowrite-thread:orders-to-thread\" | \"cowrite-thread:thread-to-orders\" | \"cowrite-thread:invoices-to-thread\" | \"cowrite-thread:thread-to-invoices\" | \"cowrite-thread:contacts-to-thread\" | \"cowrite-thread:thread-to-contacts\" | \"cowrite-thread:organizations-to-thread\" | \"cowrite-thread:thread-to-organizations\" | \"cowrite-thread:products-to-thread\" | \"cowrite-thread:thread-to-products\" | \"cowrite-thread:roles-to-thread\" | \"cowrite-thread:thread-to-roles\" | \"cowrite-thread:out-of-service-to-thread\" | \"cowrite-thread:thread-to-out-of-service\" | \"cowrite-thread:credit-notes-to-thread\" | \"cowrite-thread:thread-to-credit-notes\" | \"cowrite-thread:purchases-to-thread\" | \"cowrite-thread:thread-to-purchases\" | \"cowrite-thread:purchase-bills-to-thread\" | \"cowrite-thread:thread-to-purchase-bills\" | \"cowrite-thread:purchase-credits-to-thread\" | \"cowrite-thread:thread-to-purchase-credits\" | \"create-comment:thread-to-comment\" | \"create-comment:comment-to-thread\" | \"delete-comment:comment-to-thread\" | \"cowrite-thread:cards-to-thread\" | \"cowrite-thread:thread-to-cards\" | \"delete-card:cascade-thread\" | \"delete-card:cascade-comments\" | \"create-template:thread\" | \"create-template:thread-to-family\" | \"manage-draft:family-rollup\" | \"manage-draft:component-family-rollup\" | \"manage-draft:version-to-thread\" | \"manage-draft:thread-to-version\" | \"publish-template:seq\" | \"publish-template:version-flip\" | \"publish-template:family-rollup\" | \"publish-template:component-family-rollup\" | \"create-recurrence:fan-out-cards\" | \"materialize-horizon:fan-out-cards\" | \"update-recurrence:fan-out-prototype\" | \"update-recurrence:rematerialize-future\" | \"delete-recurrence:fan-out-cards\" | \"update-card-scope-following:cascade-future-siblings\" | \"update-card-scope-all:update-recurrence-prototype\" | \"update-card-scope-all:cascade-siblings\" | \"delete-card-scope-this:append-exception-date\" | \"delete-card-scope-following:cascade-future-siblings\" | \"delete-card-scope-following:truncate-recurrence\" | \"delete-card-scope-all:cascade-siblings\" | \"delete-card-scope-all:delete-recurrence\" | \"generate-invoice-pdf:upload-to-worklist\" | \"generate-quote-pdf:upload-to-worklist\" | \"generate-statement-pdf:upload-to-worklist\" | \"stock:ledger-to-stock\" | \"stock:bookings-to-stock\" | \"stock:oos-to-stock\" | \"stock:purchases-to-stock\" | \"stock:seed-ledger-to-stock\" | \"units:transactions-to-roster\" | \"units:transactions-to-units\" | \"units:product-to-roster\" | \"units:product-to-units\" | \"units:product-to-bookings\" | \"units:product-to-out-of-service\" | \"units:product-to-enroll-movement\" | \"create-units:product-to-units\";",
+          "declaration": "type RuleId = \"create-order:org-to-order\" | \"create-order:products-to-order-items\" | \"create-order:order-self-derive\" | \"create-order:order-to-bookings\" | \"create-order:ledger-to-bookings\" | \"create-order:fulfillment-to-cards\" | \"create-order:order-to-fulfillment\" | \"update-order:org-to-order\" | \"update-order:order-self-derive\" | \"update-order:order-to-bookings\" | \"update-order:grain-carry-to-bookings\" | \"update-order:bookings-to-order\" | \"custody-transfer:bookings-to-transactions\" | \"update-order:grain-carry-to-transactions\" | \"update-order:order-to-row-moves\" | \"update-order:row-moves-to-out-of-service\" | \"update-order:row-moves-to-bookings\" | \"custody-transfer:bookings-to-out-of-service\" | \"update-order:ledger-to-bookings\" | \"update-order:fulfillment-to-cards\" | \"update-order:order-to-fulfillment\" | \"update-booking:booking-to-self\" | \"update-booking:booking-to-out-of-service\" | \"update-booking:booking-to-transactions\" | \"update-booking:transactions-to-ledger\" | \"update-booking:transactions-to-locations\" | \"update-booking:booking-to-order\" | \"update-booking:booking-to-cards\" | \"extend-rental:rebook-to-bookings\" | \"extend-rental:bookings-to-transactions\" | \"undo-extend-rental:rebook-to-bookings\" | \"undo-extend-rental:bookings-to-transactions\" | \"extend-subrent:rebook-to-inbound-bookings\" | \"extend-subrent:inbound-bookings-to-transactions\" | \"undo-extend-subrent:rebook-to-inbound-bookings\" | \"undo-extend-subrent:inbound-bookings-to-transactions\" | \"update-purchase:purchase-to-bills\" | \"update-purchase:purchase-to-row-moves\" | \"update-purchase:row-moves-to-out-of-service\" | \"update-purchase:row-moves-to-bookings\" | \"create-purchase-bill:bill-to-purchase\" | \"create-purchase-bill:bill-to-settlements\" | \"update-purchase-bill:status-to-purchases\" | \"update-purchase-credit:status-to-purchases\" | \"close-purchase:purchase-to-bills\" | \"void-purchase-credit-from-xero:void-to-settlements\" | \"void-purchase-credit-from-xero:settlements-to-bill\" | \"void-purchase-credit-from-xero:settlements-to-credit\" | \"purchase-card:purchases-to-card\" | \"purchase-custody:purchase-to-receipt\" | \"purchase-custody:receipt-to-inbound-bookings\" | \"purchase-custody:inbound-bookings-to-purchase\" | \"update-inbound-booking:booking-to-transactions\" | \"update-inbound-booking:booking-to-out-of-service\" | \"create-receipt-exchange:leg-self\" | \"update-out-of-service-record:record-to-inbound-booking\" | \"create-out-of-service-record:sources-to-record\" | \"create-out-of-service-record:products-to-record\" | \"create-out-of-service-record:record-to-transactions\" | \"create-out-of-service-record:transactions-to-ledger\" | \"update-out-of-service-record:record-to-transactions\" | \"update-out-of-service-record:record-to-record\" | \"update-out-of-service-record:transactions-to-ledger\" | \"reclassify-out-of-service-record:record-to-booking\" | \"reclassify-out-of-service-record:record-to-record\" | \"create-transaction:transaction-to-ledger\" | \"create-transaction:transaction-to-locations\" | \"reverse-transaction:transaction-to-ledger\" | \"reverse-transaction:transaction-to-locations\" | \"reclass-stock:transaction-to-ledger\" | \"reclass-stock:transaction-to-locations\" | \"reverse-stock-reclass:transaction-to-ledger\" | \"reverse-stock-reclass:transaction-to-locations\" | \"create-store-transfer:transaction-to-ledger\" | \"create-store-transfer:transaction-to-locations\" | \"create-store-transfer:transaction-to-out-of-service\" | \"create-store-transfer:transaction-to-bookings\" | \"create-product:product-to-tags\" | \"create-product:product-to-tracking-categories\" | \"create-product:product-to-components\" | \"create-product:product-to-ledger\" | \"create-product:product-to-webshop\" | \"update-product:catalog-to-components\" | \"update-product:components-to-components\" | \"update-product:component-entry-to-parents\" | \"update-product:name-to-locations\" | \"update-product:name-to-tags\" | \"update-product:name-to-tracking-categories\" | \"update-product:name-to-out-of-service\" | \"update-product:to-webshop\" | \"update-product:to-linked-twin\" | \"update-product:linked-twin-to-webshop\" | \"update-product:linked-twin-to-tracking-categories\" | \"update-product:tags-to-tags\" | \"update-product:tracking-category-change\" | \"update-product:tracking-category-to-components\" | \"update-product:stock-method-change\" | \"update-product:stock-method-to-count-movement\" | \"update-product:type-change\" | \"update-product:price-to-components\" | \"update-product:price-to-webshop-components\" | \"update-product:product-to-draft-orders\" | \"create-org:org-to-contacts\" | \"create-org:node-to-tree\" | \"create-org:mint-derived-project\" | \"merge-org:loser-to-orders\" | \"merge-org:loser-to-invoices\" | \"merge-org:loser-to-credit-notes\" | \"merge-org:loser-to-settlements\" | \"merge-org:loser-to-bookings\" | \"merge-org:loser-to-fulfillments\" | \"merge-org:loser-to-cards\" | \"merge-org:loser-to-out-of-service\" | \"merge-org:loser-to-contacts\" | \"merge-org:activity-to-survivor\" | \"merge-org:merged-from-to-survivor\" | \"merge-org:delete-loser\" | \"merge-org:tombstone-loser\" | \"merge-org:merged-to-to-tombstones\" | \"merge-org:tombstone-parent\" | \"merge-org:thread-comments-to-survivor\" | \"update-department-type:name-to-departments\" | \"update-org:name-to-orders\" | \"update-org:billing-to-orders\" | \"update-org:name-to-invoices\" | \"update-org:name-to-bookings\" | \"update-org:name-to-fulfillments\" | \"update-org:name-to-cards\" | \"update-org:billing-to-invoices\" | \"update-org:tax-axes-to-orders\" | \"update-org:contacts-change\" | \"update-org:name-to-descendants\" | \"reparent-destination:tree-to-node\" | \"reparent-destination:place-name-to-units\" | \"reparent-org:tree-to-descendants\" | \"reparent-org:activity-to-new-ancestors\" | \"stamp-org-activity:orders-to-organizations\" | \"stamp-org-activity:invoices-to-organizations\" | \"create-contact:contact-to-orgs\" | \"create-contact:link-to-user\" | \"update-contact:name-to-orgs\" | \"update-contact:name-to-orders\" | \"update-contact:phones-to-orders\" | \"update-contact:name-to-fulfillments\" | \"update-contact:phones-to-fulfillments\" | \"update-contact:name-to-invoices\" | \"update-contact:phones-to-invoices\" | \"update-contact:orgs-change\" | \"update-contact:name-to-user\" | \"create-user:link-to-contact\" | \"update-user:name-to-contact\" | \"update-user:name-to-actor-refs\" | \"delete-user:unlink-contact\" | \"create-invoice:invoice-to-orders\" | \"update-invoice:status-to-orders\" | \"update-order:items-to-invoices\" | \"update-order:status-to-invoices\" | \"create-settlement:settlement-to-invoice\" | \"reverse-settlement:reverser-to-invoice\" | \"reverse-settlement:release-to-credit-note\" | \"close-invoice:closure-to-invoice\" | \"sync-xero-settlement:xero-to-settlements\" | \"sync-xero-settlement:settlements-to-invoice\" | \"void-invoice:reap-settlements\" | \"void-invoice:append-void-settlement\" | \"void-invoice-from-xero:reap-settlements\" | \"void-invoice-from-xero:append-void-settlement\" | \"void-invoice-from-cancel:reap-settlements\" | \"void-invoice-from-cancel:append-void-settlement\" | \"create-credit-note:number-from-counter\" | \"create-credit-note:posting-account\" | \"update-credit-note:note-to-orders\" | \"allocate-credit-note:note-to-settlements\" | \"allocate-credit-note:settlements-to-invoices\" | \"create-settlement:settlement-to-bill\" | \"reverse-settlement:reverser-to-bill\" | \"reverse-settlement:release-to-purchase-credit\" | \"close-invoice:closure-to-bill\" | \"sync-xero-settlement:xero-to-bill-settlements\" | \"sync-xero-settlement:settlements-to-bill\" | \"sync-xero-settlement:settlements-to-purchase-credit\" | \"sync-xero-settlement:settlements-to-credit-note\" | \"void-invoice:reap-bill-settlements\" | \"void-invoice:append-bill-void-settlement\" | \"void-invoice-from-xero:reap-bill-settlements\" | \"void-invoice-from-xero:append-bill-void-settlement\" | \"void-invoice-from-xero:settlements-to-purchase-credit\" | \"allocate-credit-note:purchase-credit-to-settlements\" | \"allocate-credit-note:settlements-to-bill\" | \"allocate-credit-note:settlements-to-purchase-credit\" | \"record-credit-note-refund:purchase-credit-refund-to-settlements\" | \"record-credit-note-refund:settlements-to-purchase-credit\" | \"sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements\" | \"sync-xero-credit-note-refunds:settlements-to-purchase-credit\" | \"reverse-credit-note-refund:purchase-credit-reverser-to-settlements\" | \"reverse-credit-note-refund:settlements-to-purchase-credit\" | \"allocate-credit-note:remaining-credit\" | \"void-credit-note:status\" | \"record-credit-note-refund:refund-to-settlements\" | \"record-credit-note-refund:settlements-to-credit-note\" | \"sync-xero-credit-note-refunds:xero-to-settlements\" | \"sync-xero-credit-note-refunds:settlements-to-credit-note\" | \"reverse-credit-note-refund:reverser-to-settlements\" | \"reverse-credit-note-refund:settlements-to-credit-note\" | \"update-fulfillment-items:items-self\" | \"update-fulfillment-items:fulfillment-to-cards\" | \"update-fulfillment-destinations:pairs-self\" | \"update-fulfillment-destinations:fulfillment-to-cards\" | \"create-fulfillment-exchange:leg-self\" | \"create-fulfillment-exchange:fulfillment-to-cards\" | \"reset-fulfillment:rebuild-from-order\" | \"reset-fulfillment:fulfillment-to-cards\" | \"reconcile-fulfillment-cards:fulfillment-to-cards\" | \"reconcile-order-from-invoices:invoices-to-fulfillments\" | \"reconcile-order-from-invoices:fulfillments-to-bookings\" | \"create-tax-rate:recompute-live-orders\" | \"create-tax-rate:recompute-live-invoices\" | \"update-tax-class:name-to-products\" | \"update-tax-class:name-to-webshop-products\" | \"update-tax-class:codes-recompute-live-orders\" | \"update-tax-class:codes-recompute-live-invoices\" | \"update-product:tax-class-to-live-orders\" | \"update-product:tax-class-to-components\" | \"update-product:tax-class-to-webshop-components\" | \"update-tag:name-to-products\" | \"delete-tag:remove-from-products\" | \"update-tracking-category:name-to-products\" | \"update-location-type:capacities-to-locations\" | \"update-location:name-to-inventory-ledgers\" | \"update-location:placement-to-inventory-ledgers\" | \"update-location:name-to-bookings\" | \"update-location:name-to-out-of-service\" | \"update-location:name-to-transactions\" | \"update-location:default-name-to-store\" | \"holiday-definition:materialize-dates\" | \"holiday-dates:rematerialize-snapshot\" | \"holiday-change:recompute-draft-orders\" | \"holiday-change:recompute-draft-invoices\" | \"create-store:unset-sibling-defaults\" | \"update-store:unset-sibling-defaults\" | \"update-store:deactivate-locations\" | \"create-location:default-location-to-store\" | \"update-location:set-default-to-store\" | \"set-location-product-default:clear-sibling-defaults\" | \"cowrite-thread:orders-to-thread\" | \"cowrite-thread:thread-to-orders\" | \"cowrite-thread:invoices-to-thread\" | \"cowrite-thread:thread-to-invoices\" | \"cowrite-thread:contacts-to-thread\" | \"cowrite-thread:thread-to-contacts\" | \"cowrite-thread:organizations-to-thread\" | \"cowrite-thread:thread-to-organizations\" | \"cowrite-thread:products-to-thread\" | \"cowrite-thread:thread-to-products\" | \"cowrite-thread:roles-to-thread\" | \"cowrite-thread:thread-to-roles\" | \"cowrite-thread:out-of-service-to-thread\" | \"cowrite-thread:thread-to-out-of-service\" | \"cowrite-thread:credit-notes-to-thread\" | \"cowrite-thread:thread-to-credit-notes\" | \"cowrite-thread:purchases-to-thread\" | \"cowrite-thread:thread-to-purchases\" | \"cowrite-thread:purchase-bills-to-thread\" | \"cowrite-thread:thread-to-purchase-bills\" | \"cowrite-thread:purchase-credits-to-thread\" | \"cowrite-thread:thread-to-purchase-credits\" | \"create-comment:thread-to-comment\" | \"create-comment:comment-to-thread\" | \"delete-comment:comment-to-thread\" | \"cowrite-thread:cards-to-thread\" | \"cowrite-thread:thread-to-cards\" | \"delete-card:cascade-thread\" | \"delete-card:cascade-comments\" | \"create-template:thread\" | \"create-template:thread-to-family\" | \"manage-draft:family-rollup\" | \"manage-draft:component-family-rollup\" | \"manage-draft:version-to-thread\" | \"manage-draft:thread-to-version\" | \"publish-template:seq\" | \"publish-template:version-flip\" | \"publish-template:family-rollup\" | \"publish-template:component-family-rollup\" | \"create-recurrence:fan-out-cards\" | \"materialize-horizon:fan-out-cards\" | \"update-recurrence:fan-out-prototype\" | \"update-recurrence:rematerialize-future\" | \"delete-recurrence:fan-out-cards\" | \"update-card-scope-following:cascade-future-siblings\" | \"update-card-scope-all:update-recurrence-prototype\" | \"update-card-scope-all:cascade-siblings\" | \"delete-card-scope-this:append-exception-date\" | \"delete-card-scope-following:cascade-future-siblings\" | \"delete-card-scope-following:truncate-recurrence\" | \"delete-card-scope-all:cascade-siblings\" | \"delete-card-scope-all:delete-recurrence\" | \"generate-invoice-pdf:upload-to-worklist\" | \"generate-quote-pdf:upload-to-worklist\" | \"generate-statement-pdf:upload-to-worklist\" | \"stock:ledger-to-stock\" | \"stock:bookings-to-stock\" | \"stock:oos-to-stock\" | \"stock:purchases-to-stock\" | \"stock:seed-ledger-to-stock\" | \"units:transactions-to-roster\" | \"units:transactions-to-units\" | \"units:product-to-roster\" | \"units:product-to-units\" | \"units:product-to-bookings\" | \"units:product-to-out-of-service\" | \"units:product-to-enroll-movement\" | \"create-units:product-to-units\";",
           "doc": "Every `CollectionRule.id` in the catalog.\n\nA rule id is NOT always prefixed with the transaction that fires it — many rules\nare standalone single-rule cascades with no transaction at all\n(`update-tax-class:*`, `holiday-*`, `generate-*-pdf:*`), and several prefixes are\ndeliberately shorter than the transaction name (`create-org:*` under\n`create-organization`). Read the prefix as a namespace, never as a join key."
         },
         {
@@ -6298,7 +6298,7 @@
           "kind": "interface",
           "name": "SettlementBillingRef",
           "declaration": "interface SettlementBillingRef {\n  collection: BillingCollection<S>;\n  uid: string;\n}",
-          "doc": "The billing document a row settles: an invoice or a supplier bill. The\nnarrowed `DocSource` twin (`bookings-inbound.source`), so it is assignable\nwherever a `DocSourceType` is read."
+          "doc": "The billing document a row settles: an invoice or a supplier bill. The\nnarrowed `DocSource` twin (as a booking's `source`), so it is assignable\nwherever a `DocSourceType` is read."
         },
         {
           "kind": "variable",
@@ -6514,7 +6514,7 @@
           "kind": "interface",
           "name": "StagedFromOtherRowType",
           "declaration": "interface StagedFromOtherRowType {\n  uid: string;\n  path_source_item: string[];\n  from_path_source_item: string[];\n  uid_location: string;\n  quantity: number;\n}",
-          "doc": "Units a step drew from ANOTHER row's staged claim on the same booking\n(staging-per-row ruling 2, api-cloudrun#1553). A check-out (or an inbound\nput-away) takes its own row's claims, then the shelf, then other rows' claims\nat one location in ascending row-key order, and the drawn row's claim shrinks.\nStaging warns and never blocks, so this is a warning, never a 400: the\noperator learns that row `from_path_source_item` lost units it had staged.\n\nBoth levers carry it: `PUT /fulfillments/{uid}/bookings` and `PUT /bookings/{uid}`\n(outbound `bookings`), and `PUT /purchase-receipts/{uid}/bookings` (`bookings-inbound`)."
+          "doc": "Units a step drew from ANOTHER row's staged claim on the same booking\n(staging-per-row ruling 2, api-cloudrun#1553). A check-out (or an inbound\nput-away) takes its own row's claims, then the shelf, then other rows' claims\nat one location in ascending row-key order, and the drawn row's claim shrinks.\nStaging warns and never blocks, so this is a warning, never a 400: the\noperator learns that row `from_path_source_item` lost units it had staged.\n\nBoth levers carry it: `PUT /fulfillments/{uid}/bookings` and `PUT /bookings/{uid}`\n(outbound), and `PUT /purchase-receipts/{uid}/bookings` (inbound)."
         },
         {
           "kind": "interface",
@@ -6723,8 +6723,8 @@
         {
           "kind": "typeAlias",
           "name": "StoreTransferLineInputType",
-          "declaration": "type StoreTransferLineInputType = PlainTransferLineInputType | RestageLineInputType | InboundRestageLineInputType;",
-          "doc": "One line of a transfer — an ordinary move, an outbound restage or an inbound\nrestage. A UNION so the compiler, not only the api, refuses a restage with no\nrow, a row with no booking, two bookings, or a restage of an out-of-service\nrecord (staging-per-row, api-cloudrun#1553). Optional `path_source_item`\nbeside optional `uid_booking` compiled a restage that named no row, and only\nthe runtime refine refused it.\n\n{@link StoreTransferLineInput} parses it as ONE `z.object` with refines and is\ncast to this type (precedent: `CreateOutOfServiceInput`): the refines are what\nmake the cast true, and keep the api's plain-language refusals that a\n`z.union`'s \"invalid input\" would lose. `tests/transaction.test.ts` pins both\nhalves — each excluded shape is refused at runtime AND fails to compile."
+          "declaration": "type StoreTransferLineInputType = PlainTransferLineInputType | RestageLineInputType;",
+          "doc": "One line of a transfer — an ordinary move or a restage. A UNION so the\ncompiler, not only the api, refuses a restage with no row, a row with no\nbooking, or a restage of an out-of-service record (staging-per-row, api-cloudrun#1553). Optional `path_source_item`\nbeside optional `uid_booking` compiled a restage that named no row, and only\nthe runtime refine refused it.\n\n{@link StoreTransferLineInput} parses it as ONE `z.object` with refines and is\ncast to this type (precedent: `CreateOutOfServiceInput`): the refines are what\nmake the cast true, and keep the api's plain-language refusals that a\n`z.union`'s \"invalid input\" would lose. `tests/transaction.test.ts` pins both\nhalves — each excluded shape is refused at runtime AND fails to compile."
         },
         {
           "kind": "typeAlias",
@@ -9329,6 +9329,14 @@
         },
         {
           "kind": "function",
+          "name": "recordBookingSources",
+          "signature": "recordBookingSources(queryBySources: readonly string[]): RecordBookingSources",
+          "doc": "**Which ladder each of a record's `bookings:` sources is on.** Both ladders'\nbookings are one collection (W2 C13, ruling 233), so the source prefix no\nlonger says; the booking id's first segment does, because order and purchase\nuids are disjoint (ruling 233: a `source.uid` equality states the ladder).\n\nA booking is INBOUND exactly when the record also names `purchases:<its first\nsegment>` — every record a purchase settles or receives names its purchase,\nwhich is the key `purchaseOutOfServiceInputs` (`@cfs/core/utils/quantityAccounting`)\nfinds it by. Every other booking source is OUTBOUND, as every `bookings:`\nsource was before the inbound collection folded in.\n\nThe one reader of a record's booking sources by ladder; the api's\n`recordOwner` and `lossUndoRefusal` read it rather than a prefix.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "resolveFieldMeta",
           "signature": "resolveFieldMeta(schema: z.ZodType, fieldPath: string): Record<string, unknown> | null",
           "doc": "Convenience: resolve a dotted path and read its meta in one call. Returns\n`null` when the path is unresolvable or the leaf has no meta.",
@@ -9416,7 +9424,7 @@
         {
           "kind": "function",
           "name": "stageCloses",
-          "signature": "stageCloses(ladder: L, type: LadderLineType<L>, stage: CustodyStage): boolean",
+          "signature": "stageCloses(ladder: L, type: BookingTypeType, stage: CustodyStage): boolean",
           "doc": "**Whether units at `stage` are terminal** — a booking whose units all sit in\nterminal stages is closed. Ordinal on the chain (at or past the line type's\n`ends_at`); the stage's own `closes` off it.",
           "paramTags": [],
           "returnsTag": null
@@ -9432,7 +9440,7 @@
         {
           "kind": "function",
           "name": "stageLive",
-          "signature": "stageLive(ladder: L, type: LadderLineType<L>, stage: CustodyStage): boolean",
+          "signature": "stageLive(ladder: L, type: BookingTypeType, stage: CustodyStage): boolean",
           "doc": "**Whether units at `stage` are live custody** — moving, or in a holder's\nhands, and not yet at an end: strictly past the plan and before the line\ntype's `ends_at`. Off it, the stage's own `live`.",
           "paramTags": [],
           "returnsTag": null
@@ -9440,7 +9448,7 @@
         {
           "kind": "function",
           "name": "stageOwned",
-          "signature": "stageOwned(ladder: L, type: LadderLineType<L>, stage: CustodyStage): boolean",
+          "signature": "stageOwned(ladder: L, type: BookingTypeType, stage: CustodyStage): boolean",
           "doc": "**Whether CFS owns units at `stage`** (ruling 224): on the chain, the\ninitial ownership with each edge applied whose `to` the stage has reached;\noff it, the origin stage's ownership unless the line type overrides it.",
           "paramTags": [],
           "returnsTag": null
@@ -9628,7 +9636,7 @@
         {
           "kind": "typeAlias",
           "name": "RuleId",
-          "declaration": "type RuleId = \"create-order:org-to-order\" | \"create-order:products-to-order-items\" | \"create-order:order-self-derive\" | \"create-order:order-to-bookings\" | \"create-order:ledger-to-bookings\" | \"create-order:fulfillment-to-cards\" | \"create-order:order-to-fulfillment\" | \"update-order:org-to-order\" | \"update-order:order-self-derive\" | \"update-order:order-to-bookings\" | \"update-order:grain-carry-to-bookings\" | \"update-order:bookings-to-order\" | \"custody-transfer:bookings-to-transactions\" | \"update-order:grain-carry-to-transactions\" | \"update-order:order-to-row-moves\" | \"update-order:row-moves-to-out-of-service\" | \"update-order:row-moves-to-bookings\" | \"custody-transfer:bookings-to-out-of-service\" | \"update-order:ledger-to-bookings\" | \"update-order:fulfillment-to-cards\" | \"update-order:order-to-fulfillment\" | \"update-booking:booking-to-self\" | \"update-booking:booking-to-out-of-service\" | \"update-booking:booking-to-transactions\" | \"update-booking:transactions-to-ledger\" | \"update-booking:transactions-to-locations\" | \"update-booking:booking-to-order\" | \"update-booking:booking-to-cards\" | \"extend-rental:rebook-to-bookings\" | \"extend-rental:bookings-to-transactions\" | \"undo-extend-rental:rebook-to-bookings\" | \"undo-extend-rental:bookings-to-transactions\" | \"extend-subrent:rebook-to-inbound-bookings\" | \"extend-subrent:inbound-bookings-to-transactions\" | \"undo-extend-subrent:rebook-to-inbound-bookings\" | \"undo-extend-subrent:inbound-bookings-to-transactions\" | \"update-purchase:purchase-to-bills\" | \"update-purchase:purchase-to-row-moves\" | \"update-purchase:row-moves-to-out-of-service\" | \"update-purchase:row-moves-to-bookings-inbound\" | \"create-purchase-bill:bill-to-purchase\" | \"create-purchase-bill:bill-to-settlements\" | \"update-purchase-bill:status-to-purchases\" | \"update-purchase-credit:status-to-purchases\" | \"close-purchase:purchase-to-bills\" | \"void-purchase-credit-from-xero:void-to-settlements\" | \"void-purchase-credit-from-xero:settlements-to-bill\" | \"void-purchase-credit-from-xero:settlements-to-credit\" | \"purchase-card:purchases-to-card\" | \"purchase-custody:purchase-to-receipt\" | \"purchase-custody:receipt-to-inbound-bookings\" | \"purchase-custody:inbound-bookings-to-purchase\" | \"update-inbound-booking:booking-to-transactions\" | \"update-inbound-booking:booking-to-out-of-service\" | \"create-receipt-exchange:leg-self\" | \"update-out-of-service-record:record-to-inbound-booking\" | \"create-out-of-service-record:sources-to-record\" | \"create-out-of-service-record:products-to-record\" | \"create-out-of-service-record:record-to-transactions\" | \"create-out-of-service-record:transactions-to-ledger\" | \"update-out-of-service-record:record-to-transactions\" | \"update-out-of-service-record:record-to-record\" | \"update-out-of-service-record:transactions-to-ledger\" | \"reclassify-out-of-service-record:record-to-booking\" | \"reclassify-out-of-service-record:record-to-record\" | \"create-transaction:transaction-to-ledger\" | \"create-transaction:transaction-to-locations\" | \"reverse-transaction:transaction-to-ledger\" | \"reverse-transaction:transaction-to-locations\" | \"reclass-stock:transaction-to-ledger\" | \"reclass-stock:transaction-to-locations\" | \"reverse-stock-reclass:transaction-to-ledger\" | \"reverse-stock-reclass:transaction-to-locations\" | \"create-store-transfer:transaction-to-ledger\" | \"create-store-transfer:transaction-to-locations\" | \"create-store-transfer:transaction-to-out-of-service\" | \"create-store-transfer:transaction-to-bookings\" | \"create-store-transfer:transaction-to-bookings-inbound\" | \"create-product:product-to-tags\" | \"create-product:product-to-tracking-categories\" | \"create-product:product-to-components\" | \"create-product:product-to-ledger\" | \"create-product:product-to-webshop\" | \"update-product:catalog-to-components\" | \"update-product:components-to-components\" | \"update-product:component-entry-to-parents\" | \"update-product:name-to-locations\" | \"update-product:name-to-tags\" | \"update-product:name-to-tracking-categories\" | \"update-product:name-to-out-of-service\" | \"update-product:to-webshop\" | \"update-product:to-linked-twin\" | \"update-product:linked-twin-to-webshop\" | \"update-product:linked-twin-to-tracking-categories\" | \"update-product:tags-to-tags\" | \"update-product:tracking-category-change\" | \"update-product:tracking-category-to-components\" | \"update-product:stock-method-change\" | \"update-product:stock-method-to-count-movement\" | \"update-product:type-change\" | \"update-product:price-to-components\" | \"update-product:price-to-webshop-components\" | \"update-product:product-to-draft-orders\" | \"create-org:org-to-contacts\" | \"create-org:node-to-tree\" | \"create-org:mint-derived-project\" | \"merge-org:loser-to-orders\" | \"merge-org:loser-to-invoices\" | \"merge-org:loser-to-credit-notes\" | \"merge-org:loser-to-settlements\" | \"merge-org:loser-to-bookings\" | \"merge-org:loser-to-fulfillments\" | \"merge-org:loser-to-cards\" | \"merge-org:loser-to-out-of-service\" | \"merge-org:loser-to-contacts\" | \"merge-org:activity-to-survivor\" | \"merge-org:merged-from-to-survivor\" | \"merge-org:delete-loser\" | \"merge-org:tombstone-loser\" | \"merge-org:merged-to-to-tombstones\" | \"merge-org:tombstone-parent\" | \"merge-org:thread-comments-to-survivor\" | \"update-department-type:name-to-departments\" | \"update-org:name-to-orders\" | \"update-org:billing-to-orders\" | \"update-org:name-to-invoices\" | \"update-org:name-to-bookings\" | \"update-org:name-to-fulfillments\" | \"update-org:name-to-cards\" | \"update-org:billing-to-invoices\" | \"update-org:tax-axes-to-orders\" | \"update-org:contacts-change\" | \"update-org:name-to-descendants\" | \"reparent-destination:tree-to-node\" | \"reparent-destination:place-name-to-units\" | \"reparent-org:tree-to-descendants\" | \"reparent-org:activity-to-new-ancestors\" | \"stamp-org-activity:orders-to-organizations\" | \"stamp-org-activity:invoices-to-organizations\" | \"create-contact:contact-to-orgs\" | \"create-contact:link-to-user\" | \"update-contact:name-to-orgs\" | \"update-contact:name-to-orders\" | \"update-contact:phones-to-orders\" | \"update-contact:name-to-fulfillments\" | \"update-contact:phones-to-fulfillments\" | \"update-contact:name-to-invoices\" | \"update-contact:phones-to-invoices\" | \"update-contact:orgs-change\" | \"update-contact:name-to-user\" | \"create-user:link-to-contact\" | \"update-user:name-to-contact\" | \"update-user:name-to-actor-refs\" | \"delete-user:unlink-contact\" | \"create-invoice:invoice-to-orders\" | \"update-invoice:status-to-orders\" | \"update-order:items-to-invoices\" | \"update-order:status-to-invoices\" | \"create-settlement:settlement-to-invoice\" | \"reverse-settlement:reverser-to-invoice\" | \"reverse-settlement:release-to-credit-note\" | \"close-invoice:closure-to-invoice\" | \"sync-xero-settlement:xero-to-settlements\" | \"sync-xero-settlement:settlements-to-invoice\" | \"void-invoice:reap-settlements\" | \"void-invoice:append-void-settlement\" | \"void-invoice-from-xero:reap-settlements\" | \"void-invoice-from-xero:append-void-settlement\" | \"void-invoice-from-cancel:reap-settlements\" | \"void-invoice-from-cancel:append-void-settlement\" | \"create-credit-note:number-from-counter\" | \"create-credit-note:posting-account\" | \"update-credit-note:note-to-orders\" | \"allocate-credit-note:note-to-settlements\" | \"allocate-credit-note:settlements-to-invoices\" | \"create-settlement:settlement-to-bill\" | \"reverse-settlement:reverser-to-bill\" | \"reverse-settlement:release-to-purchase-credit\" | \"close-invoice:closure-to-bill\" | \"sync-xero-settlement:xero-to-bill-settlements\" | \"sync-xero-settlement:settlements-to-bill\" | \"sync-xero-settlement:settlements-to-purchase-credit\" | \"sync-xero-settlement:settlements-to-credit-note\" | \"void-invoice:reap-bill-settlements\" | \"void-invoice:append-bill-void-settlement\" | \"void-invoice-from-xero:reap-bill-settlements\" | \"void-invoice-from-xero:append-bill-void-settlement\" | \"void-invoice-from-xero:settlements-to-purchase-credit\" | \"allocate-credit-note:purchase-credit-to-settlements\" | \"allocate-credit-note:settlements-to-bill\" | \"allocate-credit-note:settlements-to-purchase-credit\" | \"record-credit-note-refund:purchase-credit-refund-to-settlements\" | \"record-credit-note-refund:settlements-to-purchase-credit\" | \"sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements\" | \"sync-xero-credit-note-refunds:settlements-to-purchase-credit\" | \"reverse-credit-note-refund:purchase-credit-reverser-to-settlements\" | \"reverse-credit-note-refund:settlements-to-purchase-credit\" | \"allocate-credit-note:remaining-credit\" | \"void-credit-note:status\" | \"record-credit-note-refund:refund-to-settlements\" | \"record-credit-note-refund:settlements-to-credit-note\" | \"sync-xero-credit-note-refunds:xero-to-settlements\" | \"sync-xero-credit-note-refunds:settlements-to-credit-note\" | \"reverse-credit-note-refund:reverser-to-settlements\" | \"reverse-credit-note-refund:settlements-to-credit-note\" | \"update-fulfillment-items:items-self\" | \"update-fulfillment-items:fulfillment-to-cards\" | \"update-fulfillment-destinations:pairs-self\" | \"update-fulfillment-destinations:fulfillment-to-cards\" | \"create-fulfillment-exchange:leg-self\" | \"create-fulfillment-exchange:fulfillment-to-cards\" | \"reset-fulfillment:rebuild-from-order\" | \"reset-fulfillment:fulfillment-to-cards\" | \"reconcile-fulfillment-cards:fulfillment-to-cards\" | \"reconcile-order-from-invoices:invoices-to-fulfillments\" | \"reconcile-order-from-invoices:fulfillments-to-bookings\" | \"create-tax-rate:recompute-live-orders\" | \"create-tax-rate:recompute-live-invoices\" | \"update-tax-class:name-to-products\" | \"update-tax-class:name-to-webshop-products\" | \"update-tax-class:codes-recompute-live-orders\" | \"update-tax-class:codes-recompute-live-invoices\" | \"update-product:tax-class-to-live-orders\" | \"update-product:tax-class-to-components\" | \"update-product:tax-class-to-webshop-components\" | \"update-tag:name-to-products\" | \"delete-tag:remove-from-products\" | \"update-tracking-category:name-to-products\" | \"update-location-type:capacities-to-locations\" | \"update-location:name-to-inventory-ledgers\" | \"update-location:placement-to-inventory-ledgers\" | \"update-location:name-to-bookings\" | \"update-location:name-to-out-of-service\" | \"update-location:name-to-transactions\" | \"update-location:default-name-to-store\" | \"holiday-definition:materialize-dates\" | \"holiday-dates:rematerialize-snapshot\" | \"holiday-change:recompute-draft-orders\" | \"holiday-change:recompute-draft-invoices\" | \"create-store:unset-sibling-defaults\" | \"update-store:unset-sibling-defaults\" | \"update-store:deactivate-locations\" | \"create-location:default-location-to-store\" | \"update-location:set-default-to-store\" | \"set-location-product-default:clear-sibling-defaults\" | \"cowrite-thread:orders-to-thread\" | \"cowrite-thread:thread-to-orders\" | \"cowrite-thread:invoices-to-thread\" | \"cowrite-thread:thread-to-invoices\" | \"cowrite-thread:contacts-to-thread\" | \"cowrite-thread:thread-to-contacts\" | \"cowrite-thread:organizations-to-thread\" | \"cowrite-thread:thread-to-organizations\" | \"cowrite-thread:products-to-thread\" | \"cowrite-thread:thread-to-products\" | \"cowrite-thread:roles-to-thread\" | \"cowrite-thread:thread-to-roles\" | \"cowrite-thread:out-of-service-to-thread\" | \"cowrite-thread:thread-to-out-of-service\" | \"cowrite-thread:credit-notes-to-thread\" | \"cowrite-thread:thread-to-credit-notes\" | \"cowrite-thread:purchases-to-thread\" | \"cowrite-thread:thread-to-purchases\" | \"cowrite-thread:purchase-bills-to-thread\" | \"cowrite-thread:thread-to-purchase-bills\" | \"cowrite-thread:purchase-credits-to-thread\" | \"cowrite-thread:thread-to-purchase-credits\" | \"create-comment:thread-to-comment\" | \"create-comment:comment-to-thread\" | \"delete-comment:comment-to-thread\" | \"cowrite-thread:cards-to-thread\" | \"cowrite-thread:thread-to-cards\" | \"delete-card:cascade-thread\" | \"delete-card:cascade-comments\" | \"create-template:thread\" | \"create-template:thread-to-family\" | \"manage-draft:family-rollup\" | \"manage-draft:component-family-rollup\" | \"manage-draft:version-to-thread\" | \"manage-draft:thread-to-version\" | \"publish-template:seq\" | \"publish-template:version-flip\" | \"publish-template:family-rollup\" | \"publish-template:component-family-rollup\" | \"create-recurrence:fan-out-cards\" | \"materialize-horizon:fan-out-cards\" | \"update-recurrence:fan-out-prototype\" | \"update-recurrence:rematerialize-future\" | \"delete-recurrence:fan-out-cards\" | \"update-card-scope-following:cascade-future-siblings\" | \"update-card-scope-all:update-recurrence-prototype\" | \"update-card-scope-all:cascade-siblings\" | \"delete-card-scope-this:append-exception-date\" | \"delete-card-scope-following:cascade-future-siblings\" | \"delete-card-scope-following:truncate-recurrence\" | \"delete-card-scope-all:cascade-siblings\" | \"delete-card-scope-all:delete-recurrence\" | \"generate-invoice-pdf:upload-to-worklist\" | \"generate-quote-pdf:upload-to-worklist\" | \"generate-statement-pdf:upload-to-worklist\" | \"stock:ledger-to-stock\" | \"stock:bookings-to-stock\" | \"stock:oos-to-stock\" | \"stock:purchases-to-stock\" | \"stock:seed-ledger-to-stock\" | \"units:transactions-to-roster\" | \"units:transactions-to-units\" | \"units:product-to-roster\" | \"units:product-to-units\" | \"units:product-to-bookings\" | \"units:product-to-out-of-service\" | \"units:product-to-enroll-movement\" | \"create-units:product-to-units\";",
+          "declaration": "type RuleId = \"create-order:org-to-order\" | \"create-order:products-to-order-items\" | \"create-order:order-self-derive\" | \"create-order:order-to-bookings\" | \"create-order:ledger-to-bookings\" | \"create-order:fulfillment-to-cards\" | \"create-order:order-to-fulfillment\" | \"update-order:org-to-order\" | \"update-order:order-self-derive\" | \"update-order:order-to-bookings\" | \"update-order:grain-carry-to-bookings\" | \"update-order:bookings-to-order\" | \"custody-transfer:bookings-to-transactions\" | \"update-order:grain-carry-to-transactions\" | \"update-order:order-to-row-moves\" | \"update-order:row-moves-to-out-of-service\" | \"update-order:row-moves-to-bookings\" | \"custody-transfer:bookings-to-out-of-service\" | \"update-order:ledger-to-bookings\" | \"update-order:fulfillment-to-cards\" | \"update-order:order-to-fulfillment\" | \"update-booking:booking-to-self\" | \"update-booking:booking-to-out-of-service\" | \"update-booking:booking-to-transactions\" | \"update-booking:transactions-to-ledger\" | \"update-booking:transactions-to-locations\" | \"update-booking:booking-to-order\" | \"update-booking:booking-to-cards\" | \"extend-rental:rebook-to-bookings\" | \"extend-rental:bookings-to-transactions\" | \"undo-extend-rental:rebook-to-bookings\" | \"undo-extend-rental:bookings-to-transactions\" | \"extend-subrent:rebook-to-inbound-bookings\" | \"extend-subrent:inbound-bookings-to-transactions\" | \"undo-extend-subrent:rebook-to-inbound-bookings\" | \"undo-extend-subrent:inbound-bookings-to-transactions\" | \"update-purchase:purchase-to-bills\" | \"update-purchase:purchase-to-row-moves\" | \"update-purchase:row-moves-to-out-of-service\" | \"update-purchase:row-moves-to-bookings\" | \"create-purchase-bill:bill-to-purchase\" | \"create-purchase-bill:bill-to-settlements\" | \"update-purchase-bill:status-to-purchases\" | \"update-purchase-credit:status-to-purchases\" | \"close-purchase:purchase-to-bills\" | \"void-purchase-credit-from-xero:void-to-settlements\" | \"void-purchase-credit-from-xero:settlements-to-bill\" | \"void-purchase-credit-from-xero:settlements-to-credit\" | \"purchase-card:purchases-to-card\" | \"purchase-custody:purchase-to-receipt\" | \"purchase-custody:receipt-to-inbound-bookings\" | \"purchase-custody:inbound-bookings-to-purchase\" | \"update-inbound-booking:booking-to-transactions\" | \"update-inbound-booking:booking-to-out-of-service\" | \"create-receipt-exchange:leg-self\" | \"update-out-of-service-record:record-to-inbound-booking\" | \"create-out-of-service-record:sources-to-record\" | \"create-out-of-service-record:products-to-record\" | \"create-out-of-service-record:record-to-transactions\" | \"create-out-of-service-record:transactions-to-ledger\" | \"update-out-of-service-record:record-to-transactions\" | \"update-out-of-service-record:record-to-record\" | \"update-out-of-service-record:transactions-to-ledger\" | \"reclassify-out-of-service-record:record-to-booking\" | \"reclassify-out-of-service-record:record-to-record\" | \"create-transaction:transaction-to-ledger\" | \"create-transaction:transaction-to-locations\" | \"reverse-transaction:transaction-to-ledger\" | \"reverse-transaction:transaction-to-locations\" | \"reclass-stock:transaction-to-ledger\" | \"reclass-stock:transaction-to-locations\" | \"reverse-stock-reclass:transaction-to-ledger\" | \"reverse-stock-reclass:transaction-to-locations\" | \"create-store-transfer:transaction-to-ledger\" | \"create-store-transfer:transaction-to-locations\" | \"create-store-transfer:transaction-to-out-of-service\" | \"create-store-transfer:transaction-to-bookings\" | \"create-product:product-to-tags\" | \"create-product:product-to-tracking-categories\" | \"create-product:product-to-components\" | \"create-product:product-to-ledger\" | \"create-product:product-to-webshop\" | \"update-product:catalog-to-components\" | \"update-product:components-to-components\" | \"update-product:component-entry-to-parents\" | \"update-product:name-to-locations\" | \"update-product:name-to-tags\" | \"update-product:name-to-tracking-categories\" | \"update-product:name-to-out-of-service\" | \"update-product:to-webshop\" | \"update-product:to-linked-twin\" | \"update-product:linked-twin-to-webshop\" | \"update-product:linked-twin-to-tracking-categories\" | \"update-product:tags-to-tags\" | \"update-product:tracking-category-change\" | \"update-product:tracking-category-to-components\" | \"update-product:stock-method-change\" | \"update-product:stock-method-to-count-movement\" | \"update-product:type-change\" | \"update-product:price-to-components\" | \"update-product:price-to-webshop-components\" | \"update-product:product-to-draft-orders\" | \"create-org:org-to-contacts\" | \"create-org:node-to-tree\" | \"create-org:mint-derived-project\" | \"merge-org:loser-to-orders\" | \"merge-org:loser-to-invoices\" | \"merge-org:loser-to-credit-notes\" | \"merge-org:loser-to-settlements\" | \"merge-org:loser-to-bookings\" | \"merge-org:loser-to-fulfillments\" | \"merge-org:loser-to-cards\" | \"merge-org:loser-to-out-of-service\" | \"merge-org:loser-to-contacts\" | \"merge-org:activity-to-survivor\" | \"merge-org:merged-from-to-survivor\" | \"merge-org:delete-loser\" | \"merge-org:tombstone-loser\" | \"merge-org:merged-to-to-tombstones\" | \"merge-org:tombstone-parent\" | \"merge-org:thread-comments-to-survivor\" | \"update-department-type:name-to-departments\" | \"update-org:name-to-orders\" | \"update-org:billing-to-orders\" | \"update-org:name-to-invoices\" | \"update-org:name-to-bookings\" | \"update-org:name-to-fulfillments\" | \"update-org:name-to-cards\" | \"update-org:billing-to-invoices\" | \"update-org:tax-axes-to-orders\" | \"update-org:contacts-change\" | \"update-org:name-to-descendants\" | \"reparent-destination:tree-to-node\" | \"reparent-destination:place-name-to-units\" | \"reparent-org:tree-to-descendants\" | \"reparent-org:activity-to-new-ancestors\" | \"stamp-org-activity:orders-to-organizations\" | \"stamp-org-activity:invoices-to-organizations\" | \"create-contact:contact-to-orgs\" | \"create-contact:link-to-user\" | \"update-contact:name-to-orgs\" | \"update-contact:name-to-orders\" | \"update-contact:phones-to-orders\" | \"update-contact:name-to-fulfillments\" | \"update-contact:phones-to-fulfillments\" | \"update-contact:name-to-invoices\" | \"update-contact:phones-to-invoices\" | \"update-contact:orgs-change\" | \"update-contact:name-to-user\" | \"create-user:link-to-contact\" | \"update-user:name-to-contact\" | \"update-user:name-to-actor-refs\" | \"delete-user:unlink-contact\" | \"create-invoice:invoice-to-orders\" | \"update-invoice:status-to-orders\" | \"update-order:items-to-invoices\" | \"update-order:status-to-invoices\" | \"create-settlement:settlement-to-invoice\" | \"reverse-settlement:reverser-to-invoice\" | \"reverse-settlement:release-to-credit-note\" | \"close-invoice:closure-to-invoice\" | \"sync-xero-settlement:xero-to-settlements\" | \"sync-xero-settlement:settlements-to-invoice\" | \"void-invoice:reap-settlements\" | \"void-invoice:append-void-settlement\" | \"void-invoice-from-xero:reap-settlements\" | \"void-invoice-from-xero:append-void-settlement\" | \"void-invoice-from-cancel:reap-settlements\" | \"void-invoice-from-cancel:append-void-settlement\" | \"create-credit-note:number-from-counter\" | \"create-credit-note:posting-account\" | \"update-credit-note:note-to-orders\" | \"allocate-credit-note:note-to-settlements\" | \"allocate-credit-note:settlements-to-invoices\" | \"create-settlement:settlement-to-bill\" | \"reverse-settlement:reverser-to-bill\" | \"reverse-settlement:release-to-purchase-credit\" | \"close-invoice:closure-to-bill\" | \"sync-xero-settlement:xero-to-bill-settlements\" | \"sync-xero-settlement:settlements-to-bill\" | \"sync-xero-settlement:settlements-to-purchase-credit\" | \"sync-xero-settlement:settlements-to-credit-note\" | \"void-invoice:reap-bill-settlements\" | \"void-invoice:append-bill-void-settlement\" | \"void-invoice-from-xero:reap-bill-settlements\" | \"void-invoice-from-xero:append-bill-void-settlement\" | \"void-invoice-from-xero:settlements-to-purchase-credit\" | \"allocate-credit-note:purchase-credit-to-settlements\" | \"allocate-credit-note:settlements-to-bill\" | \"allocate-credit-note:settlements-to-purchase-credit\" | \"record-credit-note-refund:purchase-credit-refund-to-settlements\" | \"record-credit-note-refund:settlements-to-purchase-credit\" | \"sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements\" | \"sync-xero-credit-note-refunds:settlements-to-purchase-credit\" | \"reverse-credit-note-refund:purchase-credit-reverser-to-settlements\" | \"reverse-credit-note-refund:settlements-to-purchase-credit\" | \"allocate-credit-note:remaining-credit\" | \"void-credit-note:status\" | \"record-credit-note-refund:refund-to-settlements\" | \"record-credit-note-refund:settlements-to-credit-note\" | \"sync-xero-credit-note-refunds:xero-to-settlements\" | \"sync-xero-credit-note-refunds:settlements-to-credit-note\" | \"reverse-credit-note-refund:reverser-to-settlements\" | \"reverse-credit-note-refund:settlements-to-credit-note\" | \"update-fulfillment-items:items-self\" | \"update-fulfillment-items:fulfillment-to-cards\" | \"update-fulfillment-destinations:pairs-self\" | \"update-fulfillment-destinations:fulfillment-to-cards\" | \"create-fulfillment-exchange:leg-self\" | \"create-fulfillment-exchange:fulfillment-to-cards\" | \"reset-fulfillment:rebuild-from-order\" | \"reset-fulfillment:fulfillment-to-cards\" | \"reconcile-fulfillment-cards:fulfillment-to-cards\" | \"reconcile-order-from-invoices:invoices-to-fulfillments\" | \"reconcile-order-from-invoices:fulfillments-to-bookings\" | \"create-tax-rate:recompute-live-orders\" | \"create-tax-rate:recompute-live-invoices\" | \"update-tax-class:name-to-products\" | \"update-tax-class:name-to-webshop-products\" | \"update-tax-class:codes-recompute-live-orders\" | \"update-tax-class:codes-recompute-live-invoices\" | \"update-product:tax-class-to-live-orders\" | \"update-product:tax-class-to-components\" | \"update-product:tax-class-to-webshop-components\" | \"update-tag:name-to-products\" | \"delete-tag:remove-from-products\" | \"update-tracking-category:name-to-products\" | \"update-location-type:capacities-to-locations\" | \"update-location:name-to-inventory-ledgers\" | \"update-location:placement-to-inventory-ledgers\" | \"update-location:name-to-bookings\" | \"update-location:name-to-out-of-service\" | \"update-location:name-to-transactions\" | \"update-location:default-name-to-store\" | \"holiday-definition:materialize-dates\" | \"holiday-dates:rematerialize-snapshot\" | \"holiday-change:recompute-draft-orders\" | \"holiday-change:recompute-draft-invoices\" | \"create-store:unset-sibling-defaults\" | \"update-store:unset-sibling-defaults\" | \"update-store:deactivate-locations\" | \"create-location:default-location-to-store\" | \"update-location:set-default-to-store\" | \"set-location-product-default:clear-sibling-defaults\" | \"cowrite-thread:orders-to-thread\" | \"cowrite-thread:thread-to-orders\" | \"cowrite-thread:invoices-to-thread\" | \"cowrite-thread:thread-to-invoices\" | \"cowrite-thread:contacts-to-thread\" | \"cowrite-thread:thread-to-contacts\" | \"cowrite-thread:organizations-to-thread\" | \"cowrite-thread:thread-to-organizations\" | \"cowrite-thread:products-to-thread\" | \"cowrite-thread:thread-to-products\" | \"cowrite-thread:roles-to-thread\" | \"cowrite-thread:thread-to-roles\" | \"cowrite-thread:out-of-service-to-thread\" | \"cowrite-thread:thread-to-out-of-service\" | \"cowrite-thread:credit-notes-to-thread\" | \"cowrite-thread:thread-to-credit-notes\" | \"cowrite-thread:purchases-to-thread\" | \"cowrite-thread:thread-to-purchases\" | \"cowrite-thread:purchase-bills-to-thread\" | \"cowrite-thread:thread-to-purchase-bills\" | \"cowrite-thread:purchase-credits-to-thread\" | \"cowrite-thread:thread-to-purchase-credits\" | \"create-comment:thread-to-comment\" | \"create-comment:comment-to-thread\" | \"delete-comment:comment-to-thread\" | \"cowrite-thread:cards-to-thread\" | \"cowrite-thread:thread-to-cards\" | \"delete-card:cascade-thread\" | \"delete-card:cascade-comments\" | \"create-template:thread\" | \"create-template:thread-to-family\" | \"manage-draft:family-rollup\" | \"manage-draft:component-family-rollup\" | \"manage-draft:version-to-thread\" | \"manage-draft:thread-to-version\" | \"publish-template:seq\" | \"publish-template:version-flip\" | \"publish-template:family-rollup\" | \"publish-template:component-family-rollup\" | \"create-recurrence:fan-out-cards\" | \"materialize-horizon:fan-out-cards\" | \"update-recurrence:fan-out-prototype\" | \"update-recurrence:rematerialize-future\" | \"delete-recurrence:fan-out-cards\" | \"update-card-scope-following:cascade-future-siblings\" | \"update-card-scope-all:update-recurrence-prototype\" | \"update-card-scope-all:cascade-siblings\" | \"delete-card-scope-this:append-exception-date\" | \"delete-card-scope-following:cascade-future-siblings\" | \"delete-card-scope-following:truncate-recurrence\" | \"delete-card-scope-all:cascade-siblings\" | \"delete-card-scope-all:delete-recurrence\" | \"generate-invoice-pdf:upload-to-worklist\" | \"generate-quote-pdf:upload-to-worklist\" | \"generate-statement-pdf:upload-to-worklist\" | \"stock:ledger-to-stock\" | \"stock:bookings-to-stock\" | \"stock:oos-to-stock\" | \"stock:purchases-to-stock\" | \"stock:seed-ledger-to-stock\" | \"units:transactions-to-roster\" | \"units:transactions-to-units\" | \"units:product-to-roster\" | \"units:product-to-units\" | \"units:product-to-bookings\" | \"units:product-to-out-of-service\" | \"units:product-to-enroll-movement\" | \"create-units:product-to-units\";",
           "doc": "Every `CollectionRule.id` in the catalog.\n\nA rule id is NOT always prefixed with the transaction that fires it — many rules\nare standalone single-rule cascades with no transaction at all\n(`update-tax-class:*`, `holiday-*`, `generate-*-pdf:*`), and several prefixes are\ndeliberately shorter than the transaction name (`create-org:*` under\n`create-organization`). Read the prefix as a namespace, never as a join key."
         },
         {
@@ -9778,7 +9786,7 @@
         {
           "kind": "variable",
           "name": "CFS_SOURCE_COLLECTIONS",
-          "declaration": "const CFS_SOURCE_COLLECTIONS: \"bookings\" | \"bookings-inbound\" | \"cards\" | \"contacts\" | \"credit-notes\" | \"fulfillments\" | \"invoices\" | \"locations\" | \"orders\" | \"organizations\" | \"out-of-service\" | \"products\" | \"purchase-bills\" | \"purchase-credits\" | \"purchases\" | \"roles\" | \"settlements\" | \"suppliers\" | \"template-components\" | \"templates\" | \"templates-versions\" | \"transactions\"[];",
+          "declaration": "const CFS_SOURCE_COLLECTIONS: \"bookings\" | \"cards\" | \"contacts\" | \"credit-notes\" | \"fulfillments\" | \"invoices\" | \"locations\" | \"orders\" | \"organizations\" | \"out-of-service\" | \"products\" | \"purchase-bills\" | \"purchase-credits\" | \"purchases\" | \"roles\" | \"settlements\" | \"suppliers\" | \"template-components\" | \"templates\" | \"templates-versions\" | \"transactions\"[];",
           "doc": "Collections that may legitimately appear as a {@link DocSourceType} `collection`.\n\nThis was `z.string().min(1)` — free text that reached a Firestore collection\nname. `CreateCardInput.sources` comes straight off the POST body and\n`createCard` copies it into the THREAD's `sources`, so\n`POST /cards {sources:[{collection:\"cards\", uid:X}]}` wrote a thread claiming\na card as its own source, which `deleteCard` then unpicks by\n`s.collection === \"cards\"`. Every consumer was re-deriving the same implicit\n\"it's one of the known CFS collections\" contract; it is encoded once here.\n\nMembership is the union of a read-only survey of every stored `DocSource` in\nBOTH envs (threads, comments, cards, recurrences.prototype, out-of-service\n`sources[]` + `transactions[].source` — dev and prod agreed on the same 12\nvalues, no malformed entries) plus `template-components`, which has no stored\ninstance yet but is declared legitimate by `TEMPLATE_SOURCES` in `comment.ts`.\n\n`transactions` is now a live-written source: the movement journal links a\nreversal to the event it negates, and a component event to its parent, both\nthrough `sources[]`. (It was historical-only when this list was surveyed —\n898 instances, identical count in both envs.) Never narrow this past stored\ndata; survey first.\n\n`locations` carries no `sources[]` of its own — it is here because a movement\nline's `location.from` / `location.to` is a `DocSource` pointing at wherever\nthe units physically are: a `locations` doc (on a shelf), a `bookings` doc\n(out on a job), or an `out-of-service` record. Widening is safe; the\n`DocSource` shape is unchanged."
         },
         {
@@ -10910,7 +10918,7 @@
     },
     {
       "entrypoint": "@cfs/core/schemas/booking",
-      "moduleDoc": "",
+      "moduleDoc": "Booking document schema — Firestore collection: `bookings`, BOTH ladders.\n\nOne collection holds an order's bookings (`ladder: \"outbound\"`) and a\npurchase's (`ladder: \"inbound\"`), custody unification W2 step C13 (ruling\n233; `api-cloudrun/.claude/plans/custody-unification.md`). Every booking\nnames the document it books as `source`, a `DocSource` narrowed to the\nladder's collection (`CUSTODY_LADDERS[l].source_collection`). The ids are not\nprefixed: order and purchase uids are disjoint auto-ids, so `source.uid` (the\nid's first segment) already says which ladder a booking is on.",
       "symbols": [
         {
           "kind": "variable",
@@ -10920,15 +10928,21 @@
         },
         {
           "kind": "variable",
-          "name": "BOOKING_CORE",
-          "declaration": "const BOOKING_CORE: typeLiteral;",
-          "doc": "The fields an OUTBOUND booking (`bookings`, an order's) and an INBOUND one\n(`bookings-inbound`, a purchase's — the 7a contract beta) declare identically:\none instance per field, referenced key by key from each schema\n(`api-cloudrun/.claude/plans/one-document-model.md` C5).\n\n⭐ **Referenced PER KEY, not spread — the `TotalsCore` answer\n(`schemas/order.ts`), for the same reason.** A schema's key order is its\ncolumn order, and these fields are interleaved with outbound-only ones\n(`uid_order`, `organization`, `subject`, …); a spread would move every\noutbound column. Each schema keeps its own order.\n\n🔴 **So the anti-drift guarantee is `tests/booking-core-parity.test.ts`**,\nwhich asserts INSTANCE identity: `z.globalRegistry` is keyed on the instance,\nso a re-declared twin would carry none of these `.meta()` headings.\n\nWhat is NOT here, because the two collections genuinely differ: `uid`,\n`number` (its `linkTo` names a different detail page), `type` (inbound is\n`sale | rental`), `status`, `breakdown`, `units` and `quantity_ordered`\n(inbound is required from day one). Outbound only: `uid_order`,\n`organization`, `subject`, `crms_id`, `crms_product_id`, `shortage`.\n\n⚠️ **Not on the `@cfs/core/schemas` barrel**, as `TotalsCore` is not: no\nconsumer assembles a booking from parts."
+          "name": "BOOKING_SOURCE_COLLECTIONS",
+          "declaration": "const BOOKING_SOURCE_COLLECTIONS: \"orders\" | \"purchases\"[];",
+          "doc": "The documents a booking books, one per ladder: an order (`outbound`) or a\npurchase (`inbound`). Which ladder takes which is `CUSTODY_LADDERS[l].source_collection`."
         },
         {
           "kind": "variable",
           "name": "BOOKING_STATUSES",
           "declaration": "const BOOKING_STATUSES: \"quoted\" | \"committed\" | \"part_staged\" | \"staged\" | \"active\" | \"complete\"[];",
           "doc": "A booking's status on EITHER ladder (ruling 223): one vocabulary, derived by\none function from the stage table (`deriveLadderStatus`,\n`@cfs/core/utils/custody-status`). The labels are the ladder's\n(`CUSTODY_LADDERS[l].statuses`). `draft` is not a booking status: a draft\ninitiator books nothing."
+        },
+        {
+          "kind": "variable",
+          "name": "BOOKING_TYPES",
+          "declaration": "const BOOKING_TYPES: \"sale\" | \"rental\"[];",
+          "doc": "A booking's `type`, on either ladder: the line types that move units. An\norder's `rental` / `sale`, a purchase's Subrent (`rental`) / Buy (`sale`).\n\nA `service`, `surcharge`, `transaction_fee` or `replacement` line books\nnothing on either ladder: a service is not tangible, so it is never held\n(owner, 2026-12-04, at C13). How a service is fulfilled is not designed yet.\nZero stored bookings carried `service` or `surcharge` when the outbound type\nnarrowed (prod and dev, 2026-12-04)."
         },
         {
           "kind": "variable",
@@ -10939,7 +10953,7 @@
         {
           "kind": "interface",
           "name": "Booking",
-          "declaration": "interface Booking {\n  uid: string;\n  uid_order: string;\n  uid_product: string;\n  component_signature_hash: string | null;\n  name: string;\n  number: number;\n  type: ComponentTypeType;\n  status: BookingStatusType;\n  quantity: number;\n  quantity_ordered?: number;\n  shortage: number;\n  subject: string;\n  crms_id?: number | null;\n  crms_product_id?: number | null;\n  breakdown: BookingBreakdown;\n  units: BookingUnitSetsType | null;\n  dates: typeLiteral;\n  destinations: typeLiteral;\n  organization: typeLiteral;\n  stores: BookingStore[];\n  query_by_uid_store: string[];\n  query_by_uid_location: string[];\n  uid_destination_delivery: string;\n  uid_destination_collection: string | null;\n  version: number;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Booking {\n  uid: string;\n  ladder: BookingLadderType;\n  source: BookingSource;\n  uid_product: string;\n  component_signature_hash: string | null;\n  name: string;\n  number: number;\n  type: BookingTypeType;\n  status: BookingStatusType;\n  quantity: number;\n  quantity_ordered: number;\n  shortage: number | null;\n  subject: string | null;\n  crms_id?: number | null;\n  crms_product_id?: number | null;\n  breakdown: BookingBreakdown;\n  units: BookingUnitSetsType | null;\n  dates: typeLiteral;\n  destinations: typeLiteral;\n  organization: BookingOrganization | null;\n  stores: BookingStore[];\n  query_by_uid_store: string[];\n  query_by_uid_location: string[];\n  uid_destination_delivery: string;\n  uid_destination_collection: string | null;\n  version: number;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full Firestore document for a booking — an AGGREGATE per\n`(order, product, LEG, component_signature_hash)`, **not a line**.\n\n🔴 **The leg is the destination PAIR (`destinations[i].uid`), not the\naddress it ships to.** An order may carry two legs to one address; keyed on\nthe address they collapse to one row and every per-leg total then states its\nwhole quantity once per leg (api-cloudrun#933). `uid_destination_delivery` /\n`uid_destination_collection` remain the ADDRESSES and are what every\naddress-filtered query reads; the LEG is recovered from `uid` via\n`parseBookingId`.\n\nThe same product may repeat within one leg in ways that ARE\nfungible (a priced principal plus its own zero-priced accessories, a\n`splitItem` clone of the same subtree) and every such occurrence resolves\nto this ONE row.\n\n⚠️ **It is NOT one row per `(order, product, leg)` alone** — a\nstandalone unit of a product and an occurrence of the same product nested\ninside a kit are genuinely different bookings, disambiguated by\n`component_signature_hash` / `uid`'s 4th segment\n(`@cfs/core/utils/booking-id`). Reading a shared `(order, product,\nleg)` as one booking is the prod-961 defect class this field\nexists to close; reading a shared `(…, component_signature_hash)` row as a\nline is the OTHER standing defect — it renders one booking's quantities N\ntimes, every unit total N× wrong. Stated the same way in\n`api-cloudrun/src/lib/orderProjection.ts`, the manager's since-deleted `orderBookingJoin`,\n`core/src/schemas/pick-sheet.ts` and `manager/src/utils/pickSheet.ts`."
         },
         {
@@ -10967,10 +10981,46 @@
           "doc": "Zod schema for BookingDestinationRef — also the out-of-service record's `destination`."
         },
         {
+          "kind": "typeAlias",
+          "name": "BookingLadderField",
+          "declaration": "type BookingLadderField = \"shortage\" | \"subject\" | \"organization\" | \"crms_id\" | \"crms_product_id\";",
+          "doc": "A booking field that one ladder states and the other does not: what an\norder's booking copies from its order, or carries from CRMS. Which ladder\nstates which is `CUSTODY_LADDERS[l].booking_fields` (W2 C13)."
+        },
+        {
+          "kind": "interface",
+          "name": "BookingLadderFields",
+          "declaration": "interface BookingLadderFields {\n  required: readonly BookingLadderField[];\n  optional: readonly BookingLadderField[];\n}",
+          "doc": "What a booking on one ladder states of the {@link BookingLadderField}s.\n`required` are stated non-null; `optional` may be stated; every other one is\n`null` or absent."
+        },
+        {
+          "kind": "interface",
+          "name": "BookingOrganization",
+          "declaration": "interface BookingOrganization {\n  uid: string | null;\n  path: OrgPathNodeType[];\n  crms_id: number | null;\n}",
+          "doc": "The customer snapshot an OUTBOUND booking carries: the order's organization,\nfor the pick sheets and the bookings table. `null` on an inbound booking —\nthe purchase and its receipt carry the supplier."
+        },
+        {
           "kind": "variable",
           "name": "BookingSchema",
           "declaration": "const BookingSchema: z.ZodType<Booking>;",
-          "doc": "Zod schema for Booking."
+          "doc": "Zod schema for Booking. Key order is the column order."
+        },
+        {
+          "kind": "interface",
+          "name": "BookingSource",
+          "declaration": "interface BookingSource {\n  collection: BookingSourceCollection;\n  uid: string;\n}",
+          "doc": "The document a booking books: its order (outbound) or its purchase\n(inbound). A `DocSource` narrowed to the two collections that book, so it is\nassignable wherever a `DocSourceType` is read (a movement's `sources[]`, an\nout-of-service record's) without a cast. Queried as `source.uid` (ruling 233)."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "BookingSourceCollection",
+          "declaration": "type BookingSourceCollection = indexedAccess;",
+          "doc": "One {@link BOOKING_SOURCE_COLLECTIONS} member."
+        },
+        {
+          "kind": "variable",
+          "name": "BookingSourceSchema",
+          "declaration": "const BookingSourceSchema: z.ZodType<BookingSource>;",
+          "doc": "Zod schema for {@link BookingSource}."
         },
         {
           "kind": "variable",
@@ -11001,6 +11051,18 @@
           "name": "BookingStoreSchema",
           "declaration": "const BookingStoreSchema: z.ZodType<BookingStore>;",
           "doc": "Zod schema for a booking's store allocation.\n\nExported because the pick sheet carries it verbatim — *\"where do I walk\"* is\nthe question that surface exists for, and a narrowed twin of this shape would\nbe a copy to keep in step for no gain."
+        },
+        {
+          "kind": "variable",
+          "name": "BookingTypeEnum",
+          "declaration": "const BookingTypeEnum: z.ZodType<BookingTypeType>;",
+          "doc": "Zod enum over {@link BOOKING_TYPES}."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "BookingTypeType",
+          "declaration": "type BookingTypeType = indexedAccess;",
+          "doc": "One {@link BOOKING_TYPES} member."
         },
         {
           "kind": "typeAlias",
@@ -11064,12 +11126,6 @@
         },
         {
           "kind": "variable",
-          "name": "INBOUND_BOOKING_TYPES",
-          "declaration": "const INBOUND_BOOKING_TYPES: \"sale\" | \"rental\"[];",
-          "doc": "An inbound booking's `type`: a Buy is a `sale` line, a Subrent a `rental`\nline. Narrower than `ComponentTypeEnum` on purpose, so every predicate over\nit is total — a `service` (Charge) line moves no units and books nothing."
-        },
-        {
-          "kind": "variable",
           "name": "INBOUND_RECEIVED_KEYS",
           "declaration": "const INBOUND_RECEIVED_KEYS: readonly [\"staged\", \"held\", \"transit_to_owner\", \"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\", \"damaged_settled\"];",
           "doc": "The stages a purchase row's units sit in once RECEIVED: every history stage\npast `transit_to_holder`. Their sum is what the retired purchase line bucket\n`quantity_received` counted (one-document-model C8, the C12 identity)."
@@ -11079,18 +11135,6 @@
           "name": "INBOUND_RETURNED_KEYS",
           "declaration": "const INBOUND_RETURNED_KEYS: readonly [\"ended\", \"lost_unrecovered\", \"damaged_settled\"];",
           "doc": "The stages a purchase row's units sit in once NO LONGER OWED to the supplier:\nhanded back, or settled lost or damaged. Their sum is what the retired\nsubrent bucket `quantity_returned` counted, a settled unit included\n(api-cloudrun#1360, D3). ⚠️ **The OPEN `lost` and `damaged` are not here**\n(rulings 212, 226): a unit marked lost or damaged is still owed until its\nsupplier is settled, which moves it to `lost_unrecovered` / `damaged_settled`."
-        },
-        {
-          "kind": "variable",
-          "name": "InboundBookingTypeEnum",
-          "declaration": "const InboundBookingTypeEnum: z.ZodType<InboundBookingTypeType>;",
-          "doc": "Zod enum over {@link INBOUND_BOOKING_TYPES}."
-        },
-        {
-          "kind": "typeAlias",
-          "name": "InboundBookingTypeType",
-          "declaration": "type InboundBookingTypeType = indexedAccess;",
-          "doc": "One inbound booking type."
         },
         {
           "kind": "variable",
@@ -11162,7 +11206,7 @@
           "kind": "interface",
           "name": "StagedFromOtherRowType",
           "declaration": "interface StagedFromOtherRowType {\n  uid: string;\n  path_source_item: string[];\n  from_path_source_item: string[];\n  uid_location: string;\n  quantity: number;\n}",
-          "doc": "Units a step drew from ANOTHER row's staged claim on the same booking\n(staging-per-row ruling 2, api-cloudrun#1553). A check-out (or an inbound\nput-away) takes its own row's claims, then the shelf, then other rows' claims\nat one location in ascending row-key order, and the drawn row's claim shrinks.\nStaging warns and never blocks, so this is a warning, never a 400: the\noperator learns that row `from_path_source_item` lost units it had staged.\n\nBoth levers carry it: `PUT /fulfillments/{uid}/bookings` and `PUT /bookings/{uid}`\n(outbound `bookings`), and `PUT /purchase-receipts/{uid}/bookings` (`bookings-inbound`)."
+          "doc": "Units a step drew from ANOTHER row's staged claim on the same booking\n(staging-per-row ruling 2, api-cloudrun#1553). A check-out (or an inbound\nput-away) takes its own row's claims, then the shelf, then other rows' claims\nat one location in ascending row-key order, and the drawn row's claim shrinks.\nStaging warns and never blocks, so this is a warning, never a 400: the\noperator learns that row `from_path_source_item` lost units it had staged.\n\nBoth levers carry it: `PUT /fulfillments/{uid}/bookings` and `PUT /bookings/{uid}`\n(outbound), and `PUT /purchase-receipts/{uid}/bookings` (inbound)."
         },
         {
           "kind": "variable",
@@ -11208,7 +11252,7 @@
     },
     {
       "entrypoint": "@cfs/core/schemas/booking-inbound",
-      "moduleDoc": "Inbound booking document schema — Firestore collection: `bookings-inbound`.\n\nA purchase line's units on the SUPPLIER ladder, the twin of an order line's\nunits on the customer ladder (`bookings`). Written by the purchase writers\nthrough the inbound booking lever; read by the receipt projection\n(`purchase-receipts`), the purchase status derivation and, from 7b, supply\n(`api-cloudrun/.claude/plans/one-document-model.md` § *7a core spec*, C5).\n\n## The two booking collections share declarations, not a schema\n\nEvery field both grains mean identically is the SAME Zod instance, referenced\nkey by key from `BOOKING_CORE` (`schemas/booking.ts`) and pinned by\n`tests/booking-core-parity.test.ts`. What differs is declared here:\n\n- `uid` — the same grammar (`{purchaseUid}:{productUid}:{legUid}[:{sig}]`); the\n  COLLECTION is what tells an inbound id from an outbound one;\n- `source` — the purchase, as a `DocSource` (`{ collection: \"purchases\", uid }`),\n  which is what a movement's `sources[]` holds. Phase 9 gives outbound\n  bookings the same field in place of `uid_order`;\n- `number` — the PURCHASE's number;\n- `type` — `sale | rental` only (`InboundBookingTypeEnum`);\n- `status` — the one booking status vocabulary (`BOOKING_STATUSES`, ruling 223);\n- `breakdown` / `units` — the inbound ladder;\n- `quantity_ordered` — REQUIRED: there is no legacy population to forgive.\n\nDeliberately absent: an organization or supplier snapshot (the receipt and the\npurchase carry the supplier), `subject`, `shortage` (a purchase draws on no\nshelf), and the CRMS ids.",
+      "moduleDoc": "The inbound lever's wire (`PUT /purchase-receipts/{uid}/bookings`): the steps\nan operator takes on a purchase's bookings.\n\n⚠️ **The inbound booking DOCUMENT is no longer here.** Both ladders' bookings\nare one collection, `bookings`, with one schema (`BookingSchema`,\n`schemas/booking.ts`) that states its `ladder` and `source` (custody\nunification W2 step C13, ruling 233; `bookings-inbound` is retired). What\nstays separate is the LEVER: the two levers' write contracts differ by a\ndeclared gap (`KEPT_SEPARATE.lever_write_contract`, `schemas/sided.ts`).",
       "symbols": [
         {
           "kind": "variable",
@@ -11221,12 +11265,6 @@
           "name": "BulkInboundBookingUpdateInputType",
           "declaration": "interface BulkInboundBookingUpdateInputType {\n  version: number;\n  updates: InboundBookingUpdateType[];\n  uuid_session: string;\n  date?: string;\n  reference?: string;\n}",
           "doc": "Body of `PUT /purchase-receipts/{uid}/bookings` — the inbound lever, the twin\nof `BulkBookingUpdateInput` (`PUT /fulfillments/{uid}/bookings`).\n\n- `version` — the receipt document's version at read time.\n- `uuid_session` — ONE session for the operator action, reused across retries\n  (see `UpdateBookingInputType.uuid_session`); each row's movements take the\n  row's sub-session under it.\n- `date` — the physical instant the steps happened; absent is now. The same\n  field as the outbound lever's (ruling 76), with the same api bounds: never\n  later than now, never a date that replays a bucket negative, never inside\n  Xero's live lock date for a step that posts (`UpdateBookingInputType.date`).\n- `reference` — the supplier's delivery note, stamped on every movement."
-        },
-        {
-          "kind": "interface",
-          "name": "InboundBooking",
-          "declaration": "interface InboundBooking {\n  uid: string;\n  source: InboundBookingSource;\n  uid_product: string;\n  component_signature_hash: string | null;\n  name: string;\n  number: number;\n  type: InboundBookingTypeType;\n  status: BookingStatusType;\n  quantity: number;\n  quantity_ordered: number;\n  breakdown: BookingBreakdown;\n  units: BookingUnitSetsType | null;\n  dates: indexedAccess;\n  destinations: indexedAccess;\n  stores: BookingStore[];\n  query_by_uid_store: string[];\n  query_by_uid_location: string[];\n  uid_destination_delivery: string;\n  uid_destination_collection: string | null;\n  version: number;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
-          "doc": "Full Firestore document for an inbound booking — an AGGREGATE per\n`(purchase, product, LEG, component_signature_hash)`, exactly as an outbound\nbooking aggregates per `(order, product, leg, signature)`. Not a line: two\npurchase lines of one product on one leg with the same ancestry share a row."
         },
         {
           "kind": "variable",
@@ -11245,24 +11283,6 @@
           "name": "InboundBookingActions",
           "declaration": "const InboundBookingActions: z.ZodType<InboundBookingActionType[]>;",
           "doc": "An ordered list of actions on ONE inbound booking. Each (movement slot, row)\npair at most once: a movement's id is `{session}|{type}|{subject}` under the\nROW's sub-session (ruling 65), so a repeat would write one movement twice.\nKeyed on the SLOT, not the transition (core#159): `staged_to_damaged` and its\nundo both write a `receive_flag`, and the two settles (`damaged_to_damaged_settled`,\n`lost_to_lost_unrecovered`) both a `return_to_supplier`. The applier (`applyInboundCustodyActions`) refuses the\nsame pairs. Make it two saves, or one action with the summed quantity."
-        },
-        {
-          "kind": "variable",
-          "name": "InboundBookingSchema",
-          "declaration": "const InboundBookingSchema: z.ZodType<InboundBooking>;",
-          "doc": "Zod schema for {@link InboundBooking}. Key order is its own column order."
-        },
-        {
-          "kind": "interface",
-          "name": "InboundBookingSource",
-          "declaration": "interface InboundBookingSource {\n  collection: \"purchases\";\n  uid: string;\n}",
-          "doc": "The purchase an inbound booking books — a `DocSource` narrowed to its one\nlegal collection, so it is assignable wherever a `DocSourceType` is read\n(a movement's `sources[]`, a thread's) without a cast."
-        },
-        {
-          "kind": "variable",
-          "name": "InboundBookingSourceSchema",
-          "declaration": "const InboundBookingSourceSchema: z.ZodType<InboundBookingSource>;",
-          "doc": "Zod schema for {@link InboundBookingSource}."
         },
         {
           "kind": "variable",
@@ -11327,7 +11347,7 @@
         {
           "kind": "variable",
           "name": "OWNED_KEYS_BY_TYPE",
-          "declaration": "const OWNED_KEYS_BY_TYPE: Readonly<Record<ComponentTypeType, readonly CustodyStage[]>>;",
+          "declaration": "const OWNED_KEYS_BY_TYPE: Readonly<Record<BookingTypeType, readonly CustodyStage[]>>;",
           "doc": "{@link ownsKey}, tabulated per booking type in breakdown order — for a reader\nthat wants the key list rather than the predicate. Derived, so it cannot\ndrift from the predicate."
         },
         {
@@ -13524,6 +13544,12 @@
           "doc": "A product named by `{uid, name}`. The `name` links to the PRODUCT's page,\nnot the row's: `TableCell` resolves `linkTo` through the uid of the object\nthe value sits in, which is why the name is nested here and not at the root."
         },
         {
+          "kind": "interface",
+          "name": "RecordBookingSources",
+          "declaration": "interface RecordBookingSources {\n  outbound: string[];\n  inbound: string[];\n}",
+          "doc": "A record's booking sources, split by ladder ({@link recordBookingSources})."
+        },
+        {
           "kind": "variable",
           "name": "UpdateOutOfServiceInput",
           "declaration": "const UpdateOutOfServiceInput: z.ZodType<UpdateOutOfServiceInputType>;",
@@ -13556,6 +13582,14 @@
           "name": "oosBucketUnits",
           "signature": "oosBucketUnits(units: Partial<OOSUnitsType>, key: OOSBreakdownKeyType): number[]",
           "doc": "One bucket's unit set, reading an ABSENT set as `[]` — {@link oosBucketQuantity}'s twin.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "recordBookingSources",
+          "signature": "recordBookingSources(queryBySources: readonly string[]): RecordBookingSources",
+          "doc": "**Which ladder each of a record's `bookings:` sources is on.** Both ladders'\nbookings are one collection (W2 C13, ruling 233), so the source prefix no\nlonger says; the booking id's first segment does, because order and purchase\nuids are disjoint (ruling 233: a `source.uid` equality states the ladder).\n\nA booking is INBOUND exactly when the record also names `purchases:<its first\nsegment>` — every record a purchase settles or receives names its purchase,\nwhich is the key `purchaseOutOfServiceInputs` (`@cfs/core/utils/quantityAccounting`)\nfinds it by. Every other booking source is OUTBOUND, as every `bookings:`\nsource was before the inbound collection folded in.\n\nThe one reader of a record's booking sources by ladder; the api's\n`recordOwner` and `lossUndoRefusal` read it rather than a prefix.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -15446,7 +15480,7 @@
     },
     {
       "entrypoint": "@cfs/core/schemas/settlement",
-      "moduleDoc": "Settlement document schema — Firestore collection: `settlements`\n\nOne settlement event against a billing document — an invoice or a supplier\nbill — or, for a `refund`, against a credit document (api-cloudrun#1207,\n#1210; the contract's `settles` axis names the role).\n**The money-side twin of the `transactions` movement journal**: append-only, dated, reversible, and\ntype-blind by design — a cash payment and a credit-note allocation differ\nonly in `type` and `reason`.\n\nCFS puts event journals in collections and value-detail in arrays. `items[]`\nis detail; movements are events; a settlement is an event. `schemas/transaction.ts`\ndraws the boundary from the other side — *\"cost is cost only, never revenue —\ncustomer-facing money lives in Xero\"* — so the shape is the model and revenue\nis exactly what it excludes. This is that missing half.\n\n**APPEND-ONLY.** Nothing is edited or deleted; a correction is a NEW document\ncarrying `reverses`. There is deliberately no `status` field, for the same\nreason `Movement` has none: a status flag *and* a reverser link is two sources\nof truth. The one permitted mutation in the whole design is\n`linkSettlementToXero` (api-cloudrun `api-cloudrun/src/lib/settlements.ts`) writing\n`xero_id` null → value once — late-binding external linkage is not\npart of the money fact.\n\n## One journal, two sides, no stored side\n\nA row names its targets by ROLE (one-document-model ruling 131): `billing`,\nan invoice or a supplier bill, and `credit`, a customer credit note or a\nsupplier credit — each a `{ collection, uid }` ref, the narrowed `DocSource`\ntwin `bookings-inbound.source` uses. **The side is the ref's collection**, read\nthrough `SIDE_OF_COLLECTION` (`schemas/side.ts`), and never stored: a `side`\nfield would be a second source of truth for it. The party is\n`uid_counterparty`: the customer on a receivable row, the supplier on a\npayable one.\n\nA target query (`billing.uid ==`, `credit.uid ==`) is one-sided by\nconstruction, since an invoice and a bill never share an auto-id. Only a\nreader that SCANS the collection holds both sides, and it narrows with\n{@link settlementSide} / {@link isSideSettlement}.\n\nA billing document's `totals.{amount_paid, amount_credited, amount_due}` are a\n**co-written projection** of this log, produced only by\n`recomputeSettlementTotals` and rebuildable from it. That is CFS v2's shape —\nan event log plus a client-ready projection for snapshot listeners — arriving\nearly in one domain, and it is `transactions` + `stock` for money.",
+      "moduleDoc": "Settlement document schema — Firestore collection: `settlements`\n\nOne settlement event against a billing document — an invoice or a supplier\nbill — or, for a `refund`, against a credit document (api-cloudrun#1207,\n#1210; the contract's `settles` axis names the role).\n**The money-side twin of the `transactions` movement journal**: append-only, dated, reversible, and\ntype-blind by design — a cash payment and a credit-note allocation differ\nonly in `type` and `reason`.\n\nCFS puts event journals in collections and value-detail in arrays. `items[]`\nis detail; movements are events; a settlement is an event. `schemas/transaction.ts`\ndraws the boundary from the other side — *\"cost is cost only, never revenue —\ncustomer-facing money lives in Xero\"* — so the shape is the model and revenue\nis exactly what it excludes. This is that missing half.\n\n**APPEND-ONLY.** Nothing is edited or deleted; a correction is a NEW document\ncarrying `reverses`. There is deliberately no `status` field, for the same\nreason `Movement` has none: a status flag *and* a reverser link is two sources\nof truth. The one permitted mutation in the whole design is\n`linkSettlementToXero` (api-cloudrun `api-cloudrun/src/lib/settlements.ts`) writing\n`xero_id` null → value once — late-binding external linkage is not\npart of the money fact.\n\n## One journal, two sides, no stored side\n\nA row names its targets by ROLE (one-document-model ruling 131): `billing`,\nan invoice or a supplier bill, and `credit`, a customer credit note or a\nsupplier credit — each a `{ collection, uid }` ref, the narrowed `DocSource`\ntwin a booking's `source` uses. **The side is the ref's collection**, read\nthrough `SIDE_OF_COLLECTION` (`schemas/side.ts`), and never stored: a `side`\nfield would be a second source of truth for it. The party is\n`uid_counterparty`: the customer on a receivable row, the supplier on a\npayable one.\n\nA target query (`billing.uid ==`, `credit.uid ==`) is one-sided by\nconstruction, since an invoice and a bill never share an auto-id. Only a\nreader that SCANS the collection holds both sides, and it narrows with\n{@link settlementSide} / {@link isSideSettlement}.\n\nA billing document's `totals.{amount_paid, amount_credited, amount_due}` are a\n**co-written projection** of this log, produced only by\n`recomputeSettlementTotals` and rebuildable from it. That is CFS v2's shape —\nan event log plus a client-ready projection for snapshot listeners — arriving\nearly in one domain, and it is `transactions` + `stock` for money.",
       "symbols": [
         {
           "kind": "typeAlias",
@@ -15494,7 +15528,7 @@
           "kind": "interface",
           "name": "SettlementBillingRef",
           "declaration": "interface SettlementBillingRef {\n  collection: BillingCollection<S>;\n  uid: string;\n}",
-          "doc": "The billing document a row settles: an invoice or a supplier bill. The\nnarrowed `DocSource` twin (`bookings-inbound.source`), so it is assignable\nwherever a `DocSourceType` is read."
+          "doc": "The billing document a row settles: an invoice or a supplier bill. The\nnarrowed `DocSource` twin (as a booking's `source`), so it is assignable\nwherever a `DocSourceType` is read."
         },
         {
           "kind": "variable",
@@ -15844,7 +15878,7 @@
           "kind": "variable",
           "name": "BOOKING_LADDERS",
           "declaration": "const BOOKING_LADDERS: \"outbound\" | \"inbound\"[];",
-          "doc": "Which booking ladder a movement's `uid_booking` and custody pair belong to:\n`outbound` (an order's `bookings`) or `inbound` (a purchase's\n`bookings-inbound`). Named for the LADDER, not the side, because core's `Side`\n(`schemas/side.ts`) is `receivable | payable` and means the document, not the\ndirection units travel."
+          "doc": "Which booking ladder a movement's `uid_booking` and custody pair belong to:\n`outbound` (an order's booking) or `inbound` (a purchase's); both are in\n`bookings`, whose `ladder` field says which (ruling 233). Named for the LADDER, not the side, because core's `Side`\n(`schemas/side.ts`) is `receivable | payable` and means the document, not the\ndirection units travel."
         },
         {
           "kind": "typeAlias",
@@ -15898,13 +15932,7 @@
           "kind": "variable",
           "name": "INBOUND_CUSTODY_PLACE_KINDS",
           "declaration": "const INBOUND_CUSTODY_PLACE_KINDS: Readonly<Record<CustodyStage, readonly PlaceKindType[]>>;",
-          "doc": "{@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_inbound-breakdown.ts`):\nthe kind of place a purchase's unit is in, per inbound key. Its own table rather\nthan more rows in the outbound one, because five keys are spelled the same on\nboth ladders (`quoted`, `lost`, `damaged` and the two transit keys) and mean a\ndifferent place on each — a lost RENTED unit has been settled with the supplier\nand is nowhere, where an outbound `lost` unit is at its out-of-service record.\nA check that looked an inbound key up in the outbound table would validate it\nagainst the wrong place, silently; so `checkMovementContract` reads the table of\nthe movement's own stored `ladder`.\n\n`damaged` is OPEN since the W2 cutover (ruling 226): a unit received broken,\nor a subrented unit marked damaged, is on a CFS shelf with its record and\nstill owed to (or claimable from) the supplier. The settle moves it to\n`damaged_settled`, which is gone (`outside`), the twin of `lost_unrecovered`."
-        },
-        {
-          "kind": "interface",
-          "name": "InboundRestageLineInputType",
-          "declaration": "interface InboundRestageLineInputType {\n  oos: null;\n  uid_booking_inbound: string;\n  path_source_item: string[];\n  uid_booking?: undefined;\n}",
-          "doc": "An INBOUND restage (api-cloudrun#1553, staging-per-row D8): a purchase row's\nRECEIVED units move between two staging locations and stay received. The api\nwrites it as a `transfer` (kind code `receipt_transfer`) naming this inbound booking and its\npurchase. `uid_booking_inbound` is a sibling of `uid_booking` rather than a\nwidened one, because one booking id grammar serves both collections and a\nbare id cannot say which it names (the line's per-collection `oos` key is the\nprecedent)."
+          "doc": "{@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_booking-types.ts`):\nthe kind of place a purchase's unit is in, per inbound key. Its own table rather\nthan more rows in the outbound one, because five keys are spelled the same on\nboth ladders (`quoted`, `lost`, `damaged` and the two transit keys) and mean a\ndifferent place on each — a lost RENTED unit has been settled with the supplier\nand is nowhere, where an outbound `lost` unit is at its out-of-service record.\nA check that looked an inbound key up in the outbound table would validate it\nagainst the wrong place, silently; so `checkMovementContract` reads the table of\nthe movement's own stored `ladder`.\n\n`damaged` is OPEN since the W2 cutover (ruling 226): a unit received broken,\nor a subrented unit marked damaged, is on a CFS shelf with its record and\nstill owed to (or claimable from) the supplier. The settle moves it to\n`damaged_settled`, which is gone (`outside`), the twin of `lost_unrecovered`."
         },
         {
           "kind": "variable",
@@ -16059,14 +16087,14 @@
         {
           "kind": "interface",
           "name": "PlainTransferLineInputType",
-          "declaration": "interface PlainTransferLineInputType {\n  uid_booking?: undefined;\n  uid_booking_inbound?: undefined;\n  path_source_item?: undefined;\n}",
+          "declaration": "interface PlainTransferLineInputType {\n  uid_booking?: undefined;\n  path_source_item?: undefined;\n}",
           "doc": "An ORDINARY transfer line: no booking, so no row. Units a live booking holds\nstaged beyond the location's free quantity are refused by the api."
         },
         {
           "kind": "interface",
           "name": "RestageLineInputType",
-          "declaration": "interface RestageLineInputType {\n  oos: null;\n  uid_booking: string;\n  path_source_item: string[];\n  uid_booking_inbound?: undefined;\n}",
-          "doc": "A RESTAGE (api-cloudrun#1302 ruling 9): this booking's prepped units move\nbetween two staging locations (Back → Front → Van) and stay prepped. The api\nrefuses one unless both ends are staging and the ROW holds at least\n`quantity` staged at `from`, and moves that row's claim in the same write.\n\nThe line is a `z.object` (an input strips unknown keys) since the ruling-65a\nwindow; before it, it was a `z.strictObject`, which is why `uid_booking`\nneeded the api first."
+          "declaration": "interface RestageLineInputType {\n  oos: null;\n  uid_booking: string;\n  path_source_item: string[];\n}",
+          "doc": "A RESTAGE (api-cloudrun#1302 ruling 9): this booking's staged units move\nbetween two staging locations (Back → Front → Van) and stay staged, on\neither ladder — an order's prepped units or a purchase's received ones\n(api-cloudrun#1553 D8). The api refuses one unless both ends are staging and\nthe ROW holds at least `quantity` staged at `from`, and moves that row's\nclaim in the same write. The booking's own `ladder` says which ladder (one\n`bookings` collection since W2 C13); an inbound restage is written as a\n`transfer` with kind code `receipt_transfer`.\n\nThe line is a `z.object` (an input strips unknown keys) since the ruling-65a\nwindow; before it, it was a `z.strictObject`, which is why `uid_booking`\nneeded the api first."
         },
         {
           "kind": "variable",
@@ -16095,8 +16123,8 @@
         {
           "kind": "typeAlias",
           "name": "StoreTransferLineInputType",
-          "declaration": "type StoreTransferLineInputType = PlainTransferLineInputType | RestageLineInputType | InboundRestageLineInputType;",
-          "doc": "One line of a transfer — an ordinary move, an outbound restage or an inbound\nrestage. A UNION so the compiler, not only the api, refuses a restage with no\nrow, a row with no booking, two bookings, or a restage of an out-of-service\nrecord (staging-per-row, api-cloudrun#1553). Optional `path_source_item`\nbeside optional `uid_booking` compiled a restage that named no row, and only\nthe runtime refine refused it.\n\n{@link StoreTransferLineInput} parses it as ONE `z.object` with refines and is\ncast to this type (precedent: `CreateOutOfServiceInput`): the refines are what\nmake the cast true, and keep the api's plain-language refusals that a\n`z.union`'s \"invalid input\" would lose. `tests/transaction.test.ts` pins both\nhalves — each excluded shape is refused at runtime AND fails to compile."
+          "declaration": "type StoreTransferLineInputType = PlainTransferLineInputType | RestageLineInputType;",
+          "doc": "One line of a transfer — an ordinary move or a restage. A UNION so the\ncompiler, not only the api, refuses a restage with no row, a row with no\nbooking, or a restage of an out-of-service record (staging-per-row, api-cloudrun#1553). Optional `path_source_item`\nbeside optional `uid_booking` compiled a restage that named no row, and only\nthe runtime refine refused it.\n\n{@link StoreTransferLineInput} parses it as ONE `z.object` with refines and is\ncast to this type (precedent: `CreateOutOfServiceInput`): the refines are what\nmake the cast true, and keep the api's plain-language refusals that a\n`z.union`'s \"invalid input\" would lose. `tests/transaction.test.ts` pins both\nhalves — each excluded shape is refused at runtime AND fails to compile."
         },
         {
           "kind": "variable",
@@ -16496,25 +16524,13 @@
           "kind": "variable",
           "name": "BOOKINGS_LADDER_SEARCH_FILTERS",
           "declaration": "const BOOKINGS_LADDER_SEARCH_FILTERS: readonly BookingsLadderSearchFilter[];",
-          "doc": "**Which `.search` permission sees which ladder of the one bookings index**\n(custody-unification ruling 239 as revised by 290). The scoped key minted\nfor each permission embeds its `filter_by`: `bookings.search` sees the\noutbound rows and `receipts.search` the inbound ones, exactly the rows each\nsees today across two indexes.\n\nDerived, never restated: each ladder's permission is the one its live index\nmaps to in {@link SEARCH_PERMISSION_BY_ALIAS}. Built in W1 beside the live\nmap; api-cloudrun's scoped-key provisioning reads it once W2 rolls the\nmerged alias (`bookingsUnified`)."
-        },
-        {
-          "kind": "variable",
-          "name": "BOOKINGS_UNIFIED_SOURCES",
-          "declaration": "const BOOKINGS_UNIFIED_SOURCES: readonly typeLiteral[];",
-          "doc": "The live config each ladder's bookings are indexed under today. The merged\nindex is read off these, so a field either live config gains reaches it."
+          "doc": "**Which `.search` permission sees which ladder of the one bookings index**\n(custody-unification ruling 239 as revised by 290). The scoped key minted\nfor each permission embeds its `filter_by`: `bookings.search` sees the\noutbound rows and `receipts.search` the inbound ones, exactly the rows each\nsees today across two indexes.\n\nThe ONLY source of the `bookings` alias's permissions: it is absent from\n{@link SEARCH_PERMISSION_BY_ALIAS} on purpose. `receipts.search` is the same\nverb the purchase's receipts are searched with (`purchase-receipts`): the\nsupplier side has one custody role."
         },
         {
           "kind": "interface",
           "name": "BookingDocument",
-          "declaration": "interface BookingDocument {\n  id: string;\n  uid: string;\n  uid_product: string;\n  uid_order: string;\n  number: number;\n  number_str?: string;\n  crms_id?: number;\n  crms_id_str?: string;\n  crms_product_id?: number;\n  crms_product_id_str?: string;\n  status: string;\n  type: string;\n  name: string;\n  subject?: string;\n  organization: typeLiteral;\n  breakdown: typeLiteral;\n  quantity: number;\n  shortage?: number;\n  dates: typeLiteral;\n  destinations?: typeLiteral;\n  stores?: Array<typeLiteral>;\n  uid_destination_delivery?: string;\n  uid_destination_collection?: string | null;\n  created_at?: number;\n  updated_at: number;\n}",
-          "doc": "Typesense document type for bookings."
-        },
-        {
-          "kind": "interface",
-          "name": "BookingsInboundDocument",
-          "declaration": "interface BookingsInboundDocument {\n  id: string;\n  uid: string;\n  uid_product: string;\n  source: typeLiteral;\n  number: number;\n  number_str?: string;\n  status: string;\n  type: string;\n  name: string;\n  quantity: number;\n  quantity_ordered: number;\n  breakdown: typeLiteral;\n  dates: typeLiteral;\n  destinations?: typeLiteral;\n  stores?: Array<typeLiteral>;\n  uid_destination_delivery?: string;\n  uid_destination_collection?: string;\n  created_at?: number;\n  updated_at: number;\n}",
-          "doc": "An inbound booking as indexed in Typesense (one-document-model 7a): the booking's twin on the supplier ladder."
+          "declaration": "interface BookingDocument {\n  id: string;\n  uid: string;\n  ladder: \"outbound\" | \"inbound\";\n  source: typeLiteral;\n  uid_product: string;\n  number: number;\n  number_str?: string;\n  crms_id?: number;\n  crms_id_str?: string;\n  crms_product_id?: number;\n  crms_product_id_str?: string;\n  status: string;\n  type: string;\n  name: string;\n  subject?: string;\n  organization?: typeLiteral;\n  breakdown: typeLiteral;\n  quantity: number;\n  quantity_ordered: number;\n  shortage?: number;\n  dates: typeLiteral;\n  destinations?: typeLiteral;\n  stores?: Array<typeLiteral>;\n  uid_destination_delivery?: string;\n  uid_destination_collection?: string | null;\n  created_at?: number;\n  updated_at: number;\n}",
+          "doc": "Typesense document type for bookings, both ladders (W2 C13). The fields an\ninbound booking does not state (`organization`, `subject`, `shortage`, the\nCRMS ids) are absent on its rows."
         },
         {
           "kind": "interface",
@@ -16658,7 +16674,7 @@
           "kind": "variable",
           "name": "SEARCH_PERMISSION_BY_ALIAS",
           "declaration": "const SEARCH_PERMISSION_BY_ALIAS: Partial<Record<TypesenseAlias, Permission>>;",
-          "doc": "Maps each Typesense alias to its `.search` RBAC permission.\n\nUsed by the drift-guard test (every enabled alias must map to a cataloged\npermission) and by the api-cloudrun scoped-key minter (resolve which parent\nkey to derive a user's scoped key from per granted `.search` permission).\n\n⚠️ **Every alias is mapped, `enabled: false` included.** An earlier\ndocblock claimed disabled aliases were omitted and named `bookings` as one;\n`bookings` has been enabled for some time, `threads` is the only disabled\nconfig, and it is mapped like the rest. (No count here on purpose — count the\nkeys against `allSchemas` rather than trusting a number in prose.) A `Partial` record\nthat happens to be total is fine; a comment asserting a gap that does not\nexist is what sends the next reader looking for a fallback path."
+          "doc": "Maps each Typesense alias to its `.search` RBAC permission.\n\nUsed by the drift-guard test (every enabled alias must map to a cataloged\npermission) and by the api-cloudrun scoped-key minter (resolve which parent\nkey to derive a user's scoped key from per granted `.search` permission).\n\n⚠️ **Every alias is mapped, `enabled: false` included.** An earlier\ndocblock claimed disabled aliases were omitted and named `bookings` as one;\n`bookings` has been enabled for some time, `threads` is the only disabled\nconfig, and it is mapped like the rest. (No count here on purpose — count the\nkeys against `allSchemas` rather than trusting a number in prose.) A `Partial` record\nthat happens to be total is fine; a comment asserting a gap that does not\nexist is what sends the next reader looking for a fallback path.\n\n🔴 **Except `bookings`, which is deliberately NOT here.** It holds both\nladders (W2 C13, ruling 233), so no single permission may read it whole: a\nkey minted from an entry here would be UNFILTERED and show a\n`bookings.search` holder every purchase's bookings. Its permissions, each\nwith the `filter_by` its key must embed, are {@link BOOKINGS_LADDER_SEARCH_FILTERS}."
         },
         {
           "kind": "interface",
@@ -16705,7 +16721,7 @@
         {
           "kind": "typeAlias",
           "name": "TypesenseAlias",
-          "declaration": "type TypesenseAlias = \"bookings\" | \"bookings-inbound\" | \"cards\" | \"chart-of-accounts\" | \"comments\" | \"contacts\" | \"destinations\" | \"invoices\" | \"credit-notes\" | \"locations\" | \"orders\" | \"fulfillments\" | \"organizations\" | \"out-of-service\" | \"products\" | \"purchases\" | \"purchase-bills\" | \"purchase-credits\" | \"purchase-receipts\" | \"stores\" | \"suppliers\" | \"tags\" | \"templates\" | \"template-components\" | \"threads\" | \"tracking-categories\" | \"users\" | \"webshop-products\";",
+          "declaration": "type TypesenseAlias = \"bookings\" | \"cards\" | \"chart-of-accounts\" | \"comments\" | \"contacts\" | \"destinations\" | \"invoices\" | \"credit-notes\" | \"locations\" | \"orders\" | \"fulfillments\" | \"organizations\" | \"out-of-service\" | \"products\" | \"purchases\" | \"purchase-bills\" | \"purchase-credits\" | \"purchase-receipts\" | \"stores\" | \"suppliers\" | \"tags\" | \"templates\" | \"template-components\" | \"threads\" | \"tracking-categories\" | \"users\" | \"webshop-products\";",
           "doc": "Union of all Typesense collection alias names."
         },
         {
@@ -16741,7 +16757,7 @@
         {
           "kind": "interface",
           "name": "TypesenseDocumentMap",
-          "declaration": "interface TypesenseDocumentMap {\n  bookings: BookingDocument;\n  bookings-inbound: BookingsInboundDocument;\n  cards: CardDocument;\n  chart-of-accounts: ChartOfAccountsDocument;\n  comments: CommentDocument;\n  contacts: ContactDocument;\n  destinations: DestinationDocument;\n  invoices: InvoiceDocument;\n  credit-notes: CreditNoteDocument;\n  locations: LocationDocument;\n  orders: OrderDocument;\n  fulfillments: FulfillmentDocument;\n  organizations: OrganizationDocument;\n  out-of-service: OutOfServiceDocument;\n  products: ProductDocument;\n  purchases: PurchaseDocument;\n  purchase-bills: PurchaseBillDocument;\n  purchase-credits: PurchaseCreditDocument;\n  purchase-receipts: PurchaseReceiptDocument;\n  stores: StoreDocument;\n  tags: TagDocument;\n  suppliers: SupplierDocument;\n  templates: TemplateDocument;\n  template-components: TemplateComponentDocument;\n  threads: ThreadDocument;\n  tracking-categories: TrackingCategoryDocument;\n  users: UserDocument;\n  webshop-products: WebshopProductDocument;\n}",
+          "declaration": "interface TypesenseDocumentMap {\n  bookings: BookingDocument;\n  cards: CardDocument;\n  chart-of-accounts: ChartOfAccountsDocument;\n  comments: CommentDocument;\n  contacts: ContactDocument;\n  destinations: DestinationDocument;\n  invoices: InvoiceDocument;\n  credit-notes: CreditNoteDocument;\n  locations: LocationDocument;\n  orders: OrderDocument;\n  fulfillments: FulfillmentDocument;\n  organizations: OrganizationDocument;\n  out-of-service: OutOfServiceDocument;\n  products: ProductDocument;\n  purchases: PurchaseDocument;\n  purchase-bills: PurchaseBillDocument;\n  purchase-credits: PurchaseCreditDocument;\n  purchase-receipts: PurchaseReceiptDocument;\n  stores: StoreDocument;\n  tags: TagDocument;\n  suppliers: SupplierDocument;\n  templates: TemplateDocument;\n  template-components: TemplateComponentDocument;\n  threads: ThreadDocument;\n  tracking-categories: TrackingCategoryDocument;\n  users: UserDocument;\n  webshop-products: WebshopProductDocument;\n}",
           "doc": ""
         },
         {
@@ -16838,19 +16854,7 @@
           "kind": "variable",
           "name": "bookings",
           "declaration": "const bookings: TypesenseCollectionConfig;",
-          "doc": "Typesense collection config for bookings."
-        },
-        {
-          "kind": "variable",
-          "name": "bookingsInbound",
-          "declaration": "const bookingsInbound: TypesenseCollectionConfig;",
-          "doc": "Typesense collection config for inbound bookings (one-document-model 7a) —\nthe twin of `bookings` on the supplier ladder, searched on `receipts.search`.\n\nIts own index, never rows in `bookings`: every reader of that alias reads a\nrow as outbound DEMAND (the stock panel's Booked tab, its breakdown columns),\nand an inbound row is a purchase's custody of SUPPLY, on a ladder whose\nshared spellings (`lost`, `damaged`) mean different places. The same reason\nthe documents live in their own collection.\n\n`source.uid` is the purchase. There is no supplier snapshot (C5): a list\nthat needs the supplier joins on the purchase. `breakdown.*` follows\n`CUSTODY_STAGES`; `quoted` and the two transit keys are stated at\nzero and nothing writes them yet (rulings 2, 56), so they are declared for\nthe day they move but left out of the default columns."
-        },
-        {
-          "kind": "variable",
-          "name": "bookingsUnified",
-          "declaration": "const bookingsUnified: TypesenseCollectionConfig;",
-          "doc": "**The ONE bookings index, both ladders** (custody-unification rulings 233,\n239 as revised by 290). Built in W1 beside the live `bookings` and\n`bookings-inbound` configs and deliberately NOT in `typesenseSchemas`: the\napi's sync rolls only registered configs, and the stored bookings carry no\n`ladder` and no stage-vocabulary keys until the W2 cutover, whose stage 5.1\nbuilds this collection and moves the `bookings` alias onto it. Then it\nreplaces `bookings`, and `bookings-inbound` retires.\n\nWho sees which rows is the scoped search key's embedded `filter_by` on\n`ladder` ({@link BOOKINGS_LADDER_SEARCH_FILTERS} in `./mod.ts`), never a\nsecond index."
+          "doc": "**The ONE bookings index, both ladders** (custody unification W2 step C13;\nrulings 233, 239 as revised by 290). An order's bookings and a purchase's\nare one collection and one index; `ladder` is the facet that tells them\napart, and who sees which rows is the scoped search key's embedded\n`filter_by` on it ({@link BOOKINGS_LADDER_SEARCH_FILTERS} in `./mod.ts`),\nnever a second index. `bookings-inbound` retired with this version.\n\nThe fields an inbound booking does not state (`organization`, `subject`,\n`shortage`, the CRMS ids) are optional; `source.uid` is the order or the\npurchase. Every stage of the stage vocabulary is a `breakdown.*` field:\na stored breakdown states all of them (`BookingBreakdownSchema`)."
         },
         {
           "kind": "variable",
@@ -18492,10 +18496,22 @@
           "doc": "One order row at a booking grain, before and after an order edit."
         },
         {
+          "kind": "typeAlias",
+          "name": "KeptBookingCustody",
+          "declaration": "type KeptBookingCustody = Pick<Booking, \"breakdown\" | \"quantity\" | \"quantity_ordered\" | \"status\">;",
+          "doc": "The custody fields {@link keptBooking} decides."
+        },
+        {
           "kind": "variable",
           "name": "OUTBOUND_STAGE_LABELS",
           "declaration": "const OUTBOUND_STAGE_LABELS: Readonly<Record<CustodyStage, string>>;",
           "doc": "The stage labels an operator reads on the outbound ladder. `CUSTODY_LADDERS`\nreads them, and so do the breakdown schema's column headings below: one\ndeclaration per ladder, never a copy (display rule T9 needs each unique)."
+        },
+        {
+          "kind": "interface",
+          "name": "OutboundBookingFields",
+          "declaration": "interface OutboundBookingFields {\n  shortage: number;\n  subject: string;\n  organization: BookingOrganization;\n}",
+          "doc": "The fields only an OUTBOUND booking states, non-null ({@link outboundBooking})."
         },
         {
           "kind": "function",
@@ -18532,7 +18548,7 @@
         {
           "kind": "function",
           "name": "calculateBookingBreakdown",
-          "signature": "calculateBookingBreakdown(status: OrderStatusType, type: ComponentTypeType, quantity: number, existingBreakdown?: indexedAccess): indexedAccess",
+          "signature": "calculateBookingBreakdown(status: OrderStatusType, type: BookingTypeType, quantity: number, existingBreakdown?: indexedAccess): indexedAccess",
           "doc": "Project a booking's breakdown for a given **order** status, item type, and\ntotal quantity. Pure sync — no I/O.\n\nONE rule for every status (stock campaign P1): carry every custody key as it\nstands and put the rest of the quantity in the status's plan bucket\n(`ORDER_STATUS_TRAITS[status].planBucket`).\n\n| order status | breakdown |\n|---|---|\n| `quoted` | `quoted` = quantity − carried |\n| `committed` / `active` / `complete` | `committed` = quantity − carried |\n| `draft` / `canceled` | custody kept, no plan (decision 10) |\n| `complete`, a `service`/`surcharge` line | all zeros |\n\n🔴 **`complete` no longer SETTLES a booking.** It used to rewrite a rental to\n`ended = quantity − out-of-service` and a sale to `held = quantity`, which on\nany re-save of a complete order dropped `staged`/`held`, could drive\n`ended` negative, and erased a sale's returns and losses — custody changing\nwith no movement (gap G3). Now a complete order's stored custody stands, and\na raise books as `committed` work, which reopens the order (decision 2). A\nsettled breakdown for a fixture is a test helper, not a projection.\n\n⚠️ `draft`/`canceled` used to zero the WHOLE breakdown (gap G7), the last arm\nthat could drop custody.\n\n⚠️ `status` is an `OrderStatusType`, **not** a `BookingStatusType`. The two\nvocabularies overlap but are not the same set: an order can be `canceled`\n(a booking cannot) and a booking can be `part_staged`/`staged` (an order\ncannot). The projection is driven by the parent order.\n\nThe open bucket is floored at zero — see `openBucket` — so the result sums to\n`max(quantity, carried)`, the PHYSICAL number.",
           "paramTags": [],
           "returnsTag": null
@@ -18603,6 +18619,14 @@
         },
         {
           "kind": "function",
+          "name": "keptBooking",
+          "signature": "keptBooking(b: Pick<Booking, \"ladder\" | \"type\" | \"breakdown\">): KeptBookingCustody",
+          "doc": "**A kept booking's custody, on either ladder** (custody unification ruling\n234). A booking its initiator no longer implies, kept because units moved on\nit ({@link hasCustodyHistory}): the plan goes (every {@link PLAN_STAGES}\nunit is zeroed), the history stays as it stands, `quantity` is what that\nhistory accounts for, `quantity_ordered` is `0` ({@link isKeptBooking}), and\nthe status is DERIVED from what is left (`deriveLadderStatus`).\n\nBoth ladders' kept builders take these four fields from here, so they cannot\ndisagree again: the outbound one kept its stored status and the inbound one\nderived it (W2 C13). The rest of a kept booking is the writer's, because it\nneeds the initiator: the outbound booking follows the order's number,\nsubject and organization, and both take the surviving leg's dates and\ndestinations while the leg survives (ruling 234), keeping their own when it\ndoes not.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "liveCustody",
           "signature": "liveCustody(b: Pick<Booking, \"type\" | \"breakdown\">): number",
           "doc": "Units a booking physically holds that have not come back: every stage the\nladder table calls live ({@link stageLive}) — past the plan and before the\nline type's `ends_at`. On a rental that is `transit_to_holder` through\n`transit_to_owner`; a sale ends at `held` (delivered, never comes back), the\nsame split {@link isBookingClosed} makes. Read off the table since W2 C10, as\n`inboundLiveCustody` already was, so the two ladders cannot disagree.\n\n⚠️ **Not {@link hasCustodyHistory}.** That counts `ended`/`lost`/`damaged`\ntoo — it answers \"did custody ever move?\", which decides whether a booking\nmay be DELETED (never, once it has any history — api-cloudrun#1147, Q4).\nThis answers \"what is still out there?\", which decides how much of a removed\nor shrunk fulfillment row an order edit must KEEP (decision 3).",
@@ -18614,6 +18638,14 @@
           "name": "mergeBookingBreakdown",
           "signature": "mergeBookingBreakdown(current: indexedAccess, patch: Partial<indexedAccess> | undefined): indexedAccess",
           "doc": "Merge a `Partial<breakdown>` over a current breakdown. Missing keys are\ninherited from `current`. Useful for the optimistic UI path: a picker\ntypes \"ended: 1, held: 2\" and the manager renders the merged result\nbefore the API confirms.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "outboundBooking",
+          "signature": "outboundBooking(b: Pick<Booking, \"uid\" | \"shortage\" | \"subject\" | \"organization\">): OutboundBookingFields",
+          "doc": "**An outbound booking's order-only fields, or a throw.** Both ladders'\nbookings are one collection (W2 C13, ruling 233); `shortage`, `subject` and\n`organization` are stated on an order's booking and `null` on a purchase's\n(`checkBookingLadder`). A reader that is outbound by construction (a pick\nsheet, the stock panel's Booked tab) reads them through this, so an inbound\nbooking reaching it fails loudly rather than rendering a zero shortage and\nno customer.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -18669,7 +18701,7 @@
     },
     {
       "entrypoint": "@cfs/core/utils/bookings-inbound",
-      "moduleDoc": "The inbound booking ladder's derivations: the projection of a purchase line\nonto its inbound booking, the booking's own status, the PURCHASE's status\nread off its inbound bookings, and the cancel refusal — each the twin of an\noutbound function in `utils/bookings.ts`\n(`api-cloudrun/.claude/plans/one-document-model.md` § *7a core spec*, C6–C7).\n\n⭐ **Each ladder has its own function; nothing branches on side** (C6). The\nper-type key sets are the predicates in `schemas/_inbound-breakdown.ts`\n(`stageCloses`, `stageLive` on the inbound ladder), never a table keyed here.",
+      "moduleDoc": "The inbound booking ladder's derivations: the projection of a purchase line\nonto its inbound booking, the booking's own status, the PURCHASE's status\nread off its inbound bookings, and the cancel refusal — each the twin of an\noutbound function in `utils/bookings.ts`\n(`api-cloudrun/.claude/plans/one-document-model.md` § *7a core spec*, C6–C7).\n\n⭐ **Each ladder has its own function; nothing branches on side** (C6). The\nper-type key sets are the predicates in `schemas/_booking-types.ts`\n(`stageCloses`, `stageLive` on the inbound ladder), never a table keyed here.",
       "symbols": [
         {
           "kind": "interface",
@@ -18686,7 +18718,7 @@
         {
           "kind": "typeAlias",
           "name": "InboundCustodyBooking",
-          "declaration": "type InboundCustodyBooking = Pick<InboundBooking, \"type\" | \"breakdown\"> & Partial<Pick<InboundBooking, \"units\">>;",
+          "declaration": "type InboundCustodyBooking = Pick<Booking, \"type\" | \"breakdown\"> & Partial<Pick<Booking, \"units\">>;",
           "doc": "An inbound booking as {@link applyInboundCustodyActions} reads it."
         },
         {
@@ -18718,7 +18750,7 @@
         {
           "kind": "function",
           "name": "calculateInboundBreakdown",
-          "signature": "calculateInboundBreakdown(status: PurchaseStatusType, _type: InboundBookingTypeType, quantity: number, existing?: BookingBreakdown): BookingBreakdown",
+          "signature": "calculateInboundBreakdown(status: PurchaseStatusType, _type: BookingTypeType, quantity: number, existing?: BookingBreakdown): BookingBreakdown",
           "doc": "Project an inbound booking's breakdown for a PURCHASE status, line type and\nquantity — the twin of `calculateBookingBreakdown`, over the inbound\ninitiator traits (`CUSTODY_LADDERS.inbound.initiator_statuses`) as that one\nreads `ORDER_STATUS_TRAITS`.\n\nONE rule: carry every history key as it stands and put the rest of the\nquantity in the status's plan bucket.\n\n| purchase status | breakdown |\n|---|---|\n| `quoted` | `quoted` = quantity − carried, floored at 0 (an RFQ supplies nothing) |\n| `committed` / `active` / `complete` | `committed` = quantity − carried, floored at 0 |\n| `draft` / `canceled` | custody kept, no plan (the outbound `keepCustodyOnly` arm) |\n\nA `complete` purchase raised past what came books the raise as `committed`,\nand the purchase re-derives (`deriveInitiatorStatus`).\n\nThe open bucket is floored at zero, so the result sums to `max(quantity,\ncarried)`: an over-receipt keeps its units, and `quantity` (the PHYSICAL\nnumber) follows the breakdown rather than the paperwork.",
           "paramTags": [],
           "returnsTag": null
@@ -18734,7 +18766,7 @@
         {
           "kind": "function",
           "name": "inboundCancelRefusal",
-          "signature": "inboundCancelRefusal(bookings: ReadonlyArray<Pick<InboundBooking, \"uid\" | \"type\" | \"breakdown\">>): typeLiteral | null",
+          "signature": "inboundCancelRefusal(bookings: ReadonlyArray<Pick<Booking, \"uid\" | \"type\" | \"breakdown\">>): typeLiteral | null",
           "doc": "Why a purchase may not be canceled yet, or `null` when it may — the twin of\n`cancelRefusal`. Refused while any inbound booking holds LIVE custody\n(`inboundLiveCustody`): a Buy's units arriving or in receiving, and a\nSubrent's anywhere in CFS's hands, rented units on a shelf included. They go\nback to the supplier, or the receipt is undone, first, each an ordinary\ncustody step with its movement.",
           "paramTags": [],
           "returnsTag": null
@@ -18750,7 +18782,7 @@
         {
           "kind": "function",
           "name": "inboundLiveCustody",
-          "signature": "inboundLiveCustody(b: Pick<InboundBooking, \"type\" | \"breakdown\">): number",
+          "signature": "inboundLiveCustody(b: Pick<Booking, \"type\" | \"breakdown\">): number",
           "doc": "Units physically moving or in CFS's hands and not at an end: the\n`stageLive` stages for the booking's type. The twin of `liveCustody`.",
           "paramTags": [],
           "returnsTag": null
@@ -18774,7 +18806,7 @@
         {
           "kind": "function",
           "name": "isInboundBookingClosed",
-          "signature": "isInboundBookingClosed(b: Pick<InboundBooking, \"type\" | \"breakdown\">): boolean",
+          "signature": "isInboundBookingClosed(b: Pick<Booking, \"type\" | \"breakdown\">): boolean",
           "doc": "Per-booking closure rule: every unit sits in a TERMINAL key for its type\n(`stageCloses`). A Buy closes on a shelf or damaged; a Subrent once\nevery unit is back with its supplier or settled lost or damaged — a rented\nunit on a CFS shelf holds the booking open. A booking holding nothing is\nclosed.",
           "paramTags": [],
           "returnsTag": null
@@ -18783,7 +18815,7 @@
           "kind": "function",
           "name": "isReceiveDamagedMark",
           "signature": "isReceiveDamagedMark(mark: Pick<Movement, \"uid\" | \"service\" | \"uid_booking\"> | null): mark is ",
-          "doc": "Is `mark` a received-damaged flag (`receive_flag`) — the mark of an out-of-service record a\nunit RECEIVED damaged opened (ruling 80)? The forward flag only\n(`{none → damaged}`) naming its inbound booking; a clearing one is an undo and\nopens nothing. A record's mark is the movement sharing its id.\n\nThe ONE author, read by the api's record PUT (reason edit, settle) and by the\nmanager's record page, so the page never offers an edit the api refuses. Such\na record names `purchases:` and `bookings-inbound:`, never `bookings:`, so\n`recordOwner` reads it as standalone; ask this instead.",
+          "doc": "Is `mark` a received-damaged flag (`receive_flag`) — the mark of an out-of-service record a\nunit RECEIVED damaged opened (ruling 80)? The forward flag only\n(`{none → damaged}`) naming its inbound booking; a clearing one is an undo and\nopens nothing. A record's mark is the movement sharing its id.\n\nThe ONE author, read by the api's record PUT (reason edit, settle) and by the\nmanager's record page, so the page never offers an edit the api refuses. Such\na record names `purchases:` and an inbound booking, never an outbound one\n(`recordBookingSources`), so `recordOwner` reads it as standalone; ask this instead.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -18958,12 +18990,12 @@
           "kind": "interface",
           "name": "RebookBooking",
           "declaration": "interface RebookBooking {\n  uid: string;\n  name: string;\n  breakdown: typeLiteral;\n  quantity_ordered?: number | null;\n  units: typeLiteral | null;\n}",
-          "doc": "A booking as the extension rules read it, on either ladder: its breakdown and\nunit sets by key, so an outbound `Booking` and an `InboundBooking` both fit."
+          "doc": "A booking as the extension rules read it, on either ladder: its breakdown and\nunit sets by key, on either ladder."
         },
         {
           "kind": "interface",
           "name": "RebookLadder",
-          "declaration": "interface RebookLadder {\n  rebookIn: \"rebook_in\" | \"subrent_rebook_in\";\n  rebookOut: \"rebook_out\" | \"subrent_rebook_out\";\n  bookingsCollection: \"bookings\" | \"bookings-inbound\";\n  words: typeLiteral;\n}",
+          "declaration": "interface RebookLadder {\n  rebookIn: \"rebook_in\" | \"subrent_rebook_in\";\n  rebookOut: \"rebook_out\" | \"subrent_rebook_out\";\n  words: typeLiteral;\n}",
           "doc": "The ladder a rental extension rebooks on. Both move `held` units (ruling\n220): an order's between outbound bookings with `rebook_out` / `rebook_in`,\na subrent's (one-document-model ruling 57) between inbound bookings with\ntheir twins' kind codes `subrent_rebook_out` / `subrent_rebook_in` (ruling\n59). The rules are the same rules, so they are ONE function over this table,\nnever a copy per side; only the kind codes and the nouns differ. Since W2\nboth ladders' halves are the types `rebook_out` / `rebook_in` (ruling 222),\nso a movement is matched by the code its id carries."
         },
         {
@@ -19286,7 +19318,7 @@
         {
           "kind": "interface",
           "name": "LadderCustodyFacts",
-          "declaration": "interface LadderCustodyFacts {\n  readonly type: LadderLineType<L>;\n  readonly breakdown: StageCounts;\n}",
+          "declaration": "interface LadderCustodyFacts {\n  readonly type: BookingTypeType;\n  readonly breakdown: StageCounts;\n}",
           "doc": "What {@link custodyGrainKeeps} reads of a stored booking on ladder `L`."
         },
         {
@@ -19312,7 +19344,7 @@
         {
           "kind": "interface",
           "name": "LadderOfferBooking",
-          "declaration": "interface LadderOfferBooking {\n  readonly uid?: string;\n  readonly type: LadderLineType<L>;\n  readonly breakdown: StageCounts;\n}",
+          "declaration": "interface LadderOfferBooking {\n  readonly uid?: string;\n  readonly type: BookingTypeType;\n  readonly breakdown: StageCounts;\n}",
           "doc": "A booking as {@link custodyOffers} reads it."
         },
         {
@@ -19436,7 +19468,7 @@
         {
           "kind": "interface",
           "name": "CustodyLegBooking",
-          "declaration": "interface CustodyLegBooking {\n  readonly uid: string;\n  readonly type: LadderLineType<L>;\n  readonly breakdown: StageCounts;\n}",
+          "declaration": "interface CustodyLegBooking {\n  readonly uid: string;\n  readonly type: BookingTypeType;\n  readonly breakdown: StageCounts;\n}",
           "doc": "A booking as the leg walk reads it: its id, line type and stored breakdown."
         },
         {
@@ -19514,7 +19546,7 @@
         {
           "kind": "interface",
           "name": "SectionBooking",
-          "declaration": "interface SectionBooking {\n  readonly type: LadderLineType<L>;\n  readonly breakdown: StageCounts;\n}",
+          "declaration": "interface SectionBooking {\n  readonly type: BookingTypeType;\n  readonly breakdown: StageCounts;\n}",
           "doc": "A booking as the section model reads it: its line type and stored breakdown."
         },
         {
@@ -19572,7 +19604,7 @@
         {
           "kind": "function",
           "name": "stagesOnSide",
-          "signature": "stagesOnSide(ladder: L, type: LadderLineType<L>, section: LadderSection, half: SectionSide): CustodyStage[]",
+          "signature": "stagesOnSide(ladder: L, type: BookingTypeType, section: LadderSection, half: SectionSide): CustodyStage[]",
           "doc": "**The stages on one side of a section for a line type**, in stage order.\n\n- A stage that CLOSES for the line type (`stageCloses`) is always past every\n  section: a sale's `held` is delivery, not a unit to bring back.\n- Otherwise a work section's pending side is every stage at or before its\n  `from`, and its past side every stage after it (an off-chain stage sits at\n  its origin).\n- `quoted`'s pending side is the plan's first stage alone, and `complete` has\n  none; both ends' past side is the closing stages alone.",
           "paramTags": [],
           "returnsTag": null
@@ -19608,7 +19640,7 @@
         {
           "kind": "interface",
           "name": "LadderBooking",
-          "declaration": "interface LadderBooking {\n  readonly type: LadderLineType<L>;\n  readonly breakdown: StageCounts;\n}",
+          "declaration": "interface LadderBooking {\n  readonly type: BookingTypeType;\n  readonly breakdown: StageCounts;\n}",
           "doc": "A booking as the status derivations read it: its line type and its units per stage, as stored."
         },
         {
@@ -20933,7 +20965,7 @@
           "kind": "function",
           "name": "purchaseOutOfServiceInputs",
           "signature": "purchaseOutOfServiceInputs(purchase: Pick<Purchase, \"uid\" | \"items\">, receipt: Pick<PurchaseReceipt, \"items\"> | undefined, records: readonly DocumentDiffOutOfService[], bills: readonly PurchaseBill[]): OutOfServiceInput[]",
-          "doc": "**A purchase's lost/damaged records as the account's input** (one-document-model\nF12, rulings 96–99): the payable twin of {@link orderOutOfServiceInputs}.\n\n- **Which records:** every record naming `purchases:<uid>` whose reason a\n  supplier settles ({@link PAYABLE_OOS_REASONS}) — the cause does not filter\n  (ruling 97), so a supplier charging for its own damage is seen.\n- **`fulfilled`, what the supplier is expected to bill, depends on the CAUSE**\n  (ruling 97): a unit lost or damaged on CFS's watch is its billable units, as\n  on the receivable side; a unit RECEIVED damaged is the supplier's fault and\n  expects 0. The cause is read off the record's id ({@link isReceivedDamagedRecord},\n  ruling 99).\n- **`invoiced`**: what the non-void bills' lines naming it bill (`out_of_service`, W4R).\n- **`rel`**: the record's CAUSE row (`path_source_item`, ruling 65a D8) when\n  the cause is one of THIS purchase's inbound bookings (a unit received\n  damaged, a take-back) and the row exists on the purchase or the receipt.\n  A record caused elsewhere (a customer's loss of a subrented unit, settled\n  back here) is placed at the purchase row owning the inbound booking its\n  settle named (`bookings-inbound:<uid>`, ruling 98) only when exactly ONE row\n  owns it: the settle's own row is on its movement, not the record, so two\n  rows sharing that booking leave it unplaced (`null`) rather than guessed.\n\nA record may also name an order (a customer's loss of a subrented unit); it\nthen surfaces on both initiators, each against its own billing documents.",
+          "doc": "**A purchase's lost/damaged records as the account's input** (one-document-model\nF12, rulings 96–99): the payable twin of {@link orderOutOfServiceInputs}.\n\n- **Which records:** every record naming `purchases:<uid>` whose reason a\n  supplier settles ({@link PAYABLE_OOS_REASONS}) — the cause does not filter\n  (ruling 97), so a supplier charging for its own damage is seen.\n- **`fulfilled`, what the supplier is expected to bill, depends on the CAUSE**\n  (ruling 97): a unit lost or damaged on CFS's watch is its billable units, as\n  on the receivable side; a unit RECEIVED damaged is the supplier's fault and\n  expects 0. The cause is read off the record's id ({@link isReceivedDamagedRecord},\n  ruling 99).\n- **`invoiced`**: what the non-void bills' lines naming it bill (`out_of_service`, W4R).\n- **`rel`**: the record's CAUSE row (`path_source_item`, ruling 65a D8) when\n  the cause is one of THIS purchase's inbound bookings (a unit received\n  damaged, a take-back) and the row exists on the purchase or the receipt.\n  A record caused elsewhere (a customer's loss of a subrented unit, settled\n  back here) is placed at the purchase row owning the inbound booking its\n  settle named (an inbound `bookings:<uid>`, ruling 98) only when exactly ONE row\n  owns it: the settle's own row is on its movement, not the record, so two\n  rows sharing that booking leave it unplaced (`null`) rather than guessed.\n\nA record may also name an order (a customer's loss of a subrented unit); it\nthen surfaces on both initiators, each against its own billing documents.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -23354,7 +23386,7 @@
     },
     {
       "entrypoint": "@cfs/core/utils/journal",
-      "moduleDoc": "The movement journal, folded: the orders a fold may use, and the custody\nreplay as projections over it (stock campaign P1, api-cloudrun#1240).\n\n```ts\nimport { foldJournal, journalOrder, custodyByBooking } from \"@cfs/core/utils/journal\";\n```\n\n## Two orders, because two questions\n\nThree folds each ordered the journal their own way: the custody replay\ngrouped by `date` instant with no tiebreak; the ledger replay sorted `date_fs`\nthen `number`; and the unit replay sorted `created_at` then `number`. They\nanswer two different questions, so they need exactly two orders:\n\n- **What happened, in what order** — {@link journalOrder}: the movement's own\n  `date` instant, then its `number`. Custody folds use it. A rebook pair is\n  numbered `rebook_out` first precisely so that a fold takes it first.\n- **What a writer applied, in what order** — {@link replayOrder}: what a\n  replay must use to reproduce a stored ledger or roster, since basis and\n  roster state depend on the order movements were applied, not the order\n  they happened (api-cloudrun#1255). {@link recordOrder} is its live-writer\n  half.\n\n## The replay identity, and why it covers exactly the history keys\n\n`calculateBookingBreakdown` carries every custody-history key forward\nverbatim and re-derives only the plan keys, so the order path never\nORIGINATES a unit in a history key; only the fulfillment ladder does, and it\nwrites a movement for every step. Hence\n\n    net[k] = Σ(movements with custody.to === k) − Σ(movements with custody.from === k)\n    net[k] === booking.breakdown[k]        for k in CUSTODY_HISTORY_KEYS\n\nThe plan keys move with an order's status, a planning act with no event, so\nthey are deliberately outside the identity. **The stored breakdown wins on\ndisagreement**: a divergence is a bug report about the journal, never a\nlicence to rewrite the booking.\n\n## Two ladders, and a movement's stored `ladder` says which (7a, C10; W2)\n\nAn outbound booking (an order's, `bookings`) and an inbound one (a\npurchase's, `bookings-inbound`) keep different breakdowns, and five key\nspellings (`quoted`, `lost`, `damaged`, the two transit keys) are shared\nbetween them with a different place on each. So a custody pair cannot be\nfolded until its LADDER is known, and the ladder is the movement's own\nstored `ladder` — never the key, never the booking id (the two collections\nshare one id grammar), and since W2 never the type (`stage` runs on both).\n\nEvery custody projection therefore takes the ladder it folds and SKIPS every\nmovement of the other one: {@link custodyByBooking}, {@link custodyByGrain},\n{@link orphanedCustody}, {@link unitsByBooking} and {@link replayCustody}.\nA caller wanting both runs two projections in one {@link foldJournal} pass.\nThe inbound identity is the outbound one over `CUSTODY_HISTORY_KEYS`, judged\nby {@link classifyInboundReplay}.\n\nLifted from api-cloudrun's custodyReplay module (`replayCustody`,\n`classifyReplay`; deleted there in stock campaign P3), unchanged in behaviour. How the audit judges each verdict\n(the cutover instant, `booking.created_at`) stays in the audit.",
+      "moduleDoc": "The movement journal, folded: the orders a fold may use, and the custody\nreplay as projections over it (stock campaign P1, api-cloudrun#1240).\n\n```ts\nimport { foldJournal, journalOrder, custodyByBooking } from \"@cfs/core/utils/journal\";\n```\n\n## Two orders, because two questions\n\nThree folds each ordered the journal their own way: the custody replay\ngrouped by `date` instant with no tiebreak; the ledger replay sorted `date_fs`\nthen `number`; and the unit replay sorted `created_at` then `number`. They\nanswer two different questions, so they need exactly two orders:\n\n- **What happened, in what order** — {@link journalOrder}: the movement's own\n  `date` instant, then its `number`. Custody folds use it. A rebook pair is\n  numbered `rebook_out` first precisely so that a fold takes it first.\n- **What a writer applied, in what order** — {@link replayOrder}: what a\n  replay must use to reproduce a stored ledger or roster, since basis and\n  roster state depend on the order movements were applied, not the order\n  they happened (api-cloudrun#1255). {@link recordOrder} is its live-writer\n  half.\n\n## The replay identity, and why it covers exactly the history keys\n\n`calculateBookingBreakdown` carries every custody-history key forward\nverbatim and re-derives only the plan keys, so the order path never\nORIGINATES a unit in a history key; only the fulfillment ladder does, and it\nwrites a movement for every step. Hence\n\n    net[k] = Σ(movements with custody.to === k) − Σ(movements with custody.from === k)\n    net[k] === booking.breakdown[k]        for k in CUSTODY_HISTORY_KEYS\n\nThe plan keys move with an order's status, a planning act with no event, so\nthey are deliberately outside the identity. **The stored breakdown wins on\ndisagreement**: a divergence is a bug report about the journal, never a\nlicence to rewrite the booking.\n\n## Two ladders, and a movement's stored `ladder` says which (7a, C10; W2)\n\nAn outbound booking (an order's) and an inbound one (a purchase's) sit in\none collection, `bookings` (W2 C13), keyed by one stage vocabulary whose\nstages mean a different place on each ladder. So a custody pair cannot be\nfolded until its LADDER is known, and the ladder is the movement's own\nstored `ladder` — never the key, never the booking id (one id grammar on\nboth), and since W2 never the type (`stage` runs on both).\n\nEvery custody projection therefore takes the ladder it folds and SKIPS every\nmovement of the other one: {@link custodyByBooking}, {@link custodyByGrain},\n{@link orphanedCustody}, {@link unitsByBooking} and {@link replayCustody}.\nA caller wanting both runs two projections in one {@link foldJournal} pass.\nThe inbound identity is the outbound one over `CUSTODY_HISTORY_KEYS`, judged\nby {@link classifyInboundReplay}.\n\nLifted from api-cloudrun's custodyReplay module (`replayCustody`,\n`classifyReplay`; deleted there in stock campaign P3), unchanged in behaviour. How the audit judges each verdict\n(the cutover instant, `booking.created_at`) stays in the audit.",
       "symbols": [
         {
           "kind": "interface",
@@ -23461,7 +23493,7 @@
         {
           "kind": "typeAlias",
           "name": "ReplayVerdict",
-          "declaration": "type ReplayVerdict = \"ok\" | \"no_events\" | \"substitution_seeded\" | \"partial_history\" | \"sale_untracked_loss\" | \"service_surcharge\" | \"diverged\";",
+          "declaration": "type ReplayVerdict = \"ok\" | \"no_events\" | \"substitution_seeded\" | \"partial_history\" | \"sale_untracked_loss\" | \"diverged\";",
           "doc": "How a booking's events compare with its stored breakdown."
         },
         {
@@ -23590,7 +23622,7 @@
           "kind": "function",
           "name": "classifyReplay",
           "signature": "classifyReplay(booking: typeLiteral, events: readonly CustodyEvent[], orderProducts: ReadonlySet<string>): typeLiteral",
-          "doc": "Judge one booking's events against its stored breakdown.\n\n- `no_events` — no events, real stored keys, and the booking's product IS on\n  its order: fulfilled before the writers existed.\n- `substitution_seeded` — no events, and the product is NOT on its order: a\n  substitution seeded it from another booking's custody.\n- `partial_history` — some prefix of the log goes negative: events missing\n  from its front, the cutover boundary.\n- `sale_untracked_loss` — {@link isUntrackedSaleLoss}.\n- `service_surcharge` — a type that holds no stock (`ownsKey` owns none of\n  its departed keys and it takes no custody action).",
+          "doc": "Judge one booking's events against its stored breakdown.\n\n- `no_events` — no events, real stored keys, and the booking's product IS on\n  its order: fulfilled before the writers existed.\n- `substitution_seeded` — no events, and the product is NOT on its order: a\n  substitution seeded it from another booking's custody.\n- `partial_history` — some prefix of the log goes negative: events missing\n  from its front, the cutover boundary.\n- `sale_untracked_loss` — {@link isUntrackedSaleLoss}.\n\nA service or surcharge line books nothing (W2 C13), so no booking reaches\nhere that holds no stock.",
           "paramTags": [
             {
               "name": "orderProducts",
@@ -23703,7 +23735,7 @@
           "paramTags": [
             {
               "name": "existing",
-              "doc": "the booking ids of THIS ladder's collection — an outbound\nmovement is never judged against `bookings-inbound`, nor the reverse."
+              "doc": "the booking ids on THIS ladder — an outbound movement is\nnever judged against an inbound booking, nor the reverse."
             }
           ],
           "returnsTag": null
@@ -23976,7 +24008,7 @@
         {
           "kind": "interface",
           "name": "StockConsumingBooking",
-          "declaration": "interface StockConsumingBooking {\n  breakdown: BookingBreakdown;\n  type: ComponentTypeType;\n}",
+          "declaration": "interface StockConsumingBooking {\n  breakdown: BookingBreakdown;\n  type: BookingTypeType;\n}",
           "doc": "Just enough of a booking to answer either consumption question."
         },
         {
@@ -24012,7 +24044,7 @@
         {
           "kind": "function",
           "name": "availabilityUnits",
-          "signature": "availabilityUnits(ladder: L, type: LadderLineType<L>, stages: StageCounts): number",
+          "signature": "availabilityUnits(ladder: L, type: BookingTypeType, stages: StageCounts): number",
           "doc": "**The one booking reducer's count** (ruling 232): the units of a booking on\n`ladder` that availability counts, with the effect from\n{@link ladderAvailabilityEffect} and the count from that effect's predicate —\n{@link stageDemands} for demand, {@link stageSupplies} for supply.\n\n{@link heldByBooking} is its outbound arm today. The inbound arm is what\nsupply reads once it moves from the purchase line onto the inbound bookings\nat the W2 cutover; until then {@link supplyFromPurchase} reads the same\npredicate through a line's received / returned counts, and the pins show the\ntwo agree.",
           "paramTags": [],
           "returnsTag": null
@@ -24121,7 +24153,7 @@
         {
           "kind": "function",
           "name": "stageDemands",
-          "signature": "stageDemands(type: OutboundLineType, stage: CustodyStage): boolean",
+          "signature": "stageDemands(type: BookingTypeType, stage: CustodyStage): boolean",
           "doc": "**Demand: does a unit at `stage` consume from `quantity_held`?** The\ndefinition of `quantity_booked` ({@link heldByBooking}). Two clauses:\n\n- **On the chain, `committed` or later.** A `quoted` unit is promised to\n  nobody. An out-of-service stage (`chainIndex` −1) is held out by the\n  record's own interval ({@link oosConsumes}), so counting it here would\n  subtract it twice (P2b ruling 5). ⚠️ In W1 every outbound off-chain stage\n  also closes, so this half is redundant today; it becomes the only guard\n  when ruling 212 opens outbound `lost` at W2.\n- **Not closed** for the line type. This is where the `sale` / `rental` axis\n  enters: a sale ends at `held` (its hand-off is the sale movement, which\n  already dropped `quantity_held`), a rental at `ended`. Ownership is NOT a\n  clause: on every outbound cell an owned open unit and an open unit are the\n  same set (a planted flip of the sale's ownership edge moved no answer),\n  so a clause for it would be one no test can make fail.",
           "paramTags": [],
           "returnsTag": null
@@ -24129,7 +24161,7 @@
         {
           "kind": "function",
           "name": "stageSupplies",
-          "signature": "stageSupplies(type: InboundLineType, stage: CustodyStage): boolean",
+          "signature": "stageSupplies(type: BookingTypeType, stage: CustodyStage): boolean",
           "doc": "**Supply: does a unit at `stage` add to what a window can promise?** One\npredicate for both inbound line types, because both arms fall out of the\nsame two facts:\n\n- **not closed** — a unit sent back, or settled with the supplier, supplies\n  nothing more;\n- **not owned** — an OWNED unit is already in the availability base\n  (`quantity_owned`), so counting it as supply too would count it twice.\n\nSo a **Buy** unit supplies only until CFS takes ownership at receipt (its\n`committed → staged` edge): a receipt moves units from supply into the base\nand leaves `owned + inbound` unchanged. A **Subrent** unit is never owned, so\nit supplies at every stage before it closes, plan units included.\n\n⚠️ **Ruling 293 needs no code here.** Subrent `cleaning`, `maintenance`,\nopen `damaged` and open `lost` state `closes: false`, so they supply because\nthe table says so.\n\nLiveness is not a stage question: only an initiator whose status `creates`\nsupply supplies anything ({@link supplyFromPurchase}'s `active` filter).",
           "paramTags": [],
           "returnsTag": null

@@ -70,7 +70,6 @@ export {
   type CustodyStage,
   CustodyStageEnum,
   INBOUND_STAGE_LABELS,
-  type InboundLineType,
   INITIATOR_DERIVATION,
   type InitiatorDerivationCase,
   type InitiatorDerivationRule,
@@ -94,13 +93,11 @@ export {
   isValidInitiatorStatusTransition,
   isChainStage,
   LADDER_CHAIN,
-  type LadderLineType,
   type LadderStatusTraits,
   type LineTypeEntry,
   OFF_CHAIN_STAGES,
   type OffChainStage,
   OUTBOUND_STAGE_LABELS,
-  type OutboundLineType,
   type OwnershipEdge,
   PLAN_STAGES,
   stageCloses,
@@ -1162,19 +1159,22 @@ export {
   type PrepShortfallType,
   ShelfShortfall,
   type ShelfShortfallType,
-  INBOUND_BOOKING_TYPES,
+  BOOKING_SOURCE_COLLECTIONS,
+  BOOKING_TYPES,
+  type BookingLadderField,
+  type BookingLadderFields,
+  type BookingOrganization,
+  type BookingSource,
+  type BookingSourceCollection,
+  BookingSourceSchema,
   INBOUND_RECEIVED_KEYS,
   INBOUND_RETURNED_KEYS,
-  type InboundBookingTypeType,
-  InboundBookingTypeEnum,
+  type BookingTypeType,
+  BookingTypeEnum,
   InboundBreakdownSchema,
 } from "./booking.ts";
 
 export {
-  InboundBookingSchema,
-  type InboundBooking,
-  type InboundBookingSource,
-  InboundBookingSourceSchema,
   InboundBookingAction,
   type InboundBookingActionType,
   InboundBookingActions,
@@ -1395,7 +1395,6 @@ export {
   type StoreTransferLineBase,
   type PlainTransferLineInputType,
   type RestageLineInputType,
-  type InboundRestageLineInputType,
   BOOKING_LADDERS,
   type BookingLadderType,
   INBOUND_CUSTODY_PLACE_KINDS,
@@ -1404,6 +1403,8 @@ export {
 
 export {
   OutOfServiceSchema,
+  type RecordBookingSources,
+  recordBookingSources,
   type OutOfService,
   ProductRef,
   type ProductRefType,
@@ -1864,7 +1865,6 @@ import type { Card } from "./card.ts";
 import type { Comment } from "./comment.ts";
 import type { Counter } from "./counter.ts";
 import type { Booking } from "./booking.ts";
-import type { InboundBooking } from "./booking-inbound.ts";
 import type { List } from "./list.ts";
 import type { Recurrence } from "./recurrence.ts";
 import type { CacheGeocodes } from "./cache-geocodes.ts";
@@ -1975,7 +1975,6 @@ export type SchemaDocType = CollectionDocs[CollectionName];
 import { z } from "zod";
 
 import { BookingSchema } from "./booking.ts";
-import { InboundBookingSchema } from "./booking-inbound.ts";
 import { CardSchema } from "./card.ts";
 import { CommentSchema } from "./comment.ts";
 import { ListSchema } from "./list.ts";
@@ -2092,9 +2091,6 @@ export interface CollectionDocs {
   activities: Activity;
   booking: Booking;
   bookings: Booking;
-  // One key, like `templates-versions`: the name carries its direction, and a
-  // singular `booking-inbound` would be a second spelling nothing writes.
-  "bookings-inbound": InboundBooking;
   card: Card;
   cards: Card;
   counter: Counter;
@@ -2233,7 +2229,6 @@ export type DocFor<C extends CollectionName> = CollectionDocs[C];
 const schemasTyped: { [C in CollectionName]: z.ZodType<CollectionDocs[C]> } = {
   "activity": ActivitySchema, "activities": ActivitySchema,
   "booking": BookingSchema, "bookings": BookingSchema,
-  "bookings-inbound": InboundBookingSchema,
   "card": CardSchema, "cards": CardSchema,
   "counter": CounterSchema_, "counters": CounterSchema_,
   "cache-geocodes": CacheGeocodesSchema,

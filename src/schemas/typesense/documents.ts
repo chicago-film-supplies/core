@@ -35,12 +35,18 @@ export interface TypesenseAddressFields {
 
 // ── Bookings ────────────────────────────────────────────────────────
 
-/** Typesense document type for bookings. */
+/**
+ * Typesense document type for bookings, both ladders (W2 C13). The fields an
+ * inbound booking does not state (`organization`, `subject`, `shortage`, the
+ * CRMS ids) are absent on its rows.
+ */
 export interface BookingDocument {
   id: string;
   uid: string;
+  ladder: "outbound" | "inbound";
+  /** The order or the purchase the booking books. */
+  source: { collection: "orders" | "purchases"; uid: string };
   uid_product: string;
-  uid_order: string;
   number: number;
   number_str?: string;
   crms_id?: number;
@@ -51,24 +57,29 @@ export interface BookingDocument {
   type: string;
   name: string;
   subject?: string;
-  organization: {
+  organization?: {
     uid?: string;
-    name: string;
+    name?: string;
     crms_id?: number;
     crms_id_str?: string;
   };
   breakdown: {
-    held: number;
-    staged: number;
-    ended: number;
     quoted: number;
     committed: number;
+    transit_to_holder: number;
+    staged: number;
+    held: number;
+    transit_to_owner: number;
+    ended: number;
     lost: number;
     damaged: number;
-    cleaning?: number;
-    maintenance?: number;
+    cleaning: number;
+    maintenance: number;
+    lost_unrecovered: number;
+    damaged_settled: number;
   };
   quantity: number;
+  quantity_ordered: number;
   shortage?: number;
   dates: {
     start_fs?: number;
@@ -1262,46 +1273,8 @@ export interface PurchaseReceiptDocument {
   updated_at: number;
 }
 
-/** An inbound booking as indexed in Typesense (one-document-model 7a): the booking's twin on the supplier ladder. */
-export interface BookingsInboundDocument {
-  id: string;
-  uid: string;
-  uid_product: string;
-  /** The purchase the booking belongs to. */
-  source: { uid: string };
-  number: number;
-  number_str?: string;
-  status: string;
-  type: string;
-  name: string;
-  quantity: number;
-  quantity_ordered: number;
-  breakdown: {
-    quoted: number;
-    committed: number;
-    transit_to_holder: number;
-    staged: number;
-    held: number;
-    transit_to_owner: number;
-    ended: number;
-    lost_unrecovered: number;
-    damaged: number;
-  };
-  dates: { start_fs?: number; end_fs?: number };
-  destinations?: {
-    delivery?: { uid?: string; address?: TypesenseAddressFields };
-    collection?: { uid?: string; address?: TypesenseAddressFields };
-  };
-  stores?: Array<{ uid_store?: string; name?: string; quantity?: number }>;
-  uid_destination_delivery?: string;
-  uid_destination_collection?: string;
-  created_at?: number;
-  updated_at: number;
-}
-
 export interface TypesenseDocumentMap {
   bookings: BookingDocument;
-  "bookings-inbound": BookingsInboundDocument;
   cards: CardDocument;
   "chart-of-accounts": ChartOfAccountsDocument;
   comments: CommentDocument;

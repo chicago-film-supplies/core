@@ -31,13 +31,13 @@
  *
  * @module
  */
-import type { BookingLadderType, LadderLineType } from "../schemas/mod.ts";
+import type { BookingLadderType, BookingTypeType } from "../schemas/mod.ts";
 import { grainKeep, type GrainRow } from "./bookings.ts";
 import { ladderLiveCustody, type StageCounts } from "./custody-status.ts";
 
 /** What {@link custodyGrainKeeps} reads of a stored booking on ladder `L`. */
 export interface LadderCustodyFacts<L extends BookingLadderType> {
-  readonly type: LadderLineType<L>;
+  readonly type: BookingTypeType;
   readonly breakdown: StageCounts;
 }
 

@@ -6,7 +6,7 @@
  * (`api-cloudrun/.claude/plans/one-document-model.md` § *7a core spec*, C6–C7).
  *
  * ⭐ **Each ladder has its own function; nothing branches on side** (C6). The
- * per-type key sets are the predicates in `schemas/_inbound-breakdown.ts`
+ * per-type key sets are the predicates in `schemas/_booking-types.ts`
  * (`stageCloses`, `stageLive` on the inbound ladder), never a table keyed here.
  *
  * @module
@@ -31,9 +31,9 @@ import {
   CUSTODY_HISTORY_KEYS,
   INBOUND_RECEIVED_KEYS,
   INBOUND_RETURNED_KEYS,
-  type InboundBooking,
+  type Booking,
   type BookingStatusType,
-  type InboundBookingTypeType,
+  type BookingTypeType,
   type BookingBreakdown,
   type CustodyStage,
   type Movement,
@@ -61,8 +61,8 @@ export const RECEIVE_DAMAGED_MARK = "receive_flag" as const;
  *
  * The ONE author, read by the api's record PUT (reason edit, settle) and by the
  * manager's record page, so the page never offers an edit the api refuses. Such
- * a record names `purchases:` and `bookings-inbound:`, never `bookings:`, so
- * `recordOwner` reads it as standalone; ask this instead.
+ * a record names `purchases:` and an inbound booking, never an outbound one
+ * (`recordBookingSources`), so `recordOwner` reads it as standalone; ask this instead.
  */
 export function isReceiveDamagedMark(
   mark: Pick<Movement, "uid" | "service" | "uid_booking"> | null,
@@ -197,7 +197,7 @@ function carriedCustody(prev: BookingBreakdown): BookingBreakdown {
  */
 export function calculateInboundBreakdown(
   status: PurchaseStatusType,
-  _type: InboundBookingTypeType,
+  _type: BookingTypeType,
   quantity: number,
   existing?: BookingBreakdown,
 ): BookingBreakdown {
@@ -208,7 +208,7 @@ export function calculateInboundBreakdown(
 }
 
 /** Keys an inbound booking of `type` still has work in: neither plan-free nor terminal. */
-function openKeysFor(type: InboundBookingTypeType): CustodyStage[] {
+function openKeysFor(type: BookingTypeType): CustodyStage[] {
   return CUSTODY_STAGES.filter((k) => !stageCloses("inbound", type, k));
 }
 
@@ -219,7 +219,7 @@ function openKeysFor(type: InboundBookingTypeType): CustodyStage[] {
  * unit on a CFS shelf holds the booking open. A booking holding nothing is
  * closed.
  */
-export function isInboundBookingClosed(b: Pick<InboundBooking, "type" | "breakdown">): boolean {
+export function isInboundBookingClosed(b: Pick<Booking, "type" | "breakdown">): boolean {
   return sumKeys(b.breakdown, openKeysFor(b.type)) === 0;
 }
 
@@ -227,7 +227,7 @@ export function isInboundBookingClosed(b: Pick<InboundBooking, "type" | "breakdo
  * Units physically moving or in CFS's hands and not at an end: the
  * `stageLive` stages for the booking's type. The twin of `liveCustody`.
  */
-export function inboundLiveCustody(b: Pick<InboundBooking, "type" | "breakdown">): number {
+export function inboundLiveCustody(b: Pick<Booking, "type" | "breakdown">): number {
   return sumKeys(b.breakdown, CUSTODY_STAGES.filter((k) => stageLive("inbound", b.type, k)));
 }
 
@@ -247,7 +247,7 @@ export interface InboundCancelBlocker {
  * custody step with its movement.
  */
 export function inboundCancelRefusal(
-  bookings: ReadonlyArray<Pick<InboundBooking, "uid" | "type" | "breakdown">>,
+  bookings: ReadonlyArray<Pick<Booking, "uid" | "type" | "breakdown">>,
 ): { message: string; bookings: InboundCancelBlocker[] } | null {
   const blockers: InboundCancelBlocker[] = [];
   let units = 0;
@@ -273,8 +273,8 @@ export function inboundCancelRefusal(
 
 /** An inbound booking as {@link applyInboundCustodyActions} reads it. */
 export type InboundCustodyBooking =
-  & Pick<InboundBooking, "type" | "breakdown">
-  & Partial<Pick<InboundBooking, "units">>;
+  & Pick<Booking, "type" | "breakdown">
+  & Partial<Pick<Booking, "units">>;
 
 /** One movement's worth of inbound custody change — the twin of `CustodyTransition`. */
 export interface InboundCustodyTransition {

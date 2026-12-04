@@ -1,20 +1,37 @@
 import type { TypesenseCollectionConfig } from "./types.ts";
 import { typesenseAddressFields } from "./types.ts";
 
-/** Typesense collection config for bookings. */
+/**
+ * **The ONE bookings index, both ladders** (custody unification W2 step C13;
+ * rulings 233, 239 as revised by 290). An order's bookings and a purchase's
+ * are one collection and one index; `ladder` is the facet that tells them
+ * apart, and who sees which rows is the scoped search key's embedded
+ * `filter_by` on it ({@link BOOKINGS_LADDER_SEARCH_FILTERS} in `./mod.ts`),
+ * never a second index. `bookings-inbound` retired with this version.
+ *
+ * The fields an inbound booking does not state (`organization`, `subject`,
+ * `shortage`, the CRMS ids) are optional; `source.uid` is the order or the
+ * purchase. Every stage of the stage vocabulary is a `breakdown.*` field:
+ * a stored breakdown states all of them (`BookingBreakdownSchema`).
+ */
 export const bookings: TypesenseCollectionConfig = {
   alias: "bookings",
-  version: 6,
+  // 7: the unified index, built beside v6 in W1 (`bookingsUnified`) and made
+  // the live config at W2 C13.
+  version: 7,
   firestoreCollection: "bookings",
-  collectionName: "bookings_v6",
+  collectionName: "bookings_v7",
   enabled: true,
   schema: {
-    name: "bookings_v6",
+    name: "bookings_v7",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
+      { name: "ladder", type: "string", facet: true },
+      { name: "source", type: "object" },
+      { name: "source.collection", type: "string", facet: true },
+      { name: "source.uid", type: "string", facet: false },
       { name: "uid_product", type: "string", facet: false },
-      { name: "uid_order", type: "string", facet: false },
       { name: "number", type: "int64", sort: true, index: true, facet: false },
       { name: "number_str", type: "string", index: true, sort: false, facet: false, optional: true },
       { name: "crms_id", type: "int64", sort: true, index: true, facet: false, optional: true },
@@ -25,23 +42,27 @@ export const bookings: TypesenseCollectionConfig = {
       { name: "type", type: "string", facet: true },
       { name: "name", type: "string", sort: true, stem: true },
       { name: "subject", type: "string", sort: true, stem: true, optional: true },
-      { name: "organization", type: "object" },
+      { name: "organization", type: "object", optional: true },
       { name: "organization.uid", type: "string", facet: false, optional: true },
-      { name: "organization.name", type: "string", sort: true, stem: true, facet: false },
+      { name: "organization.name", type: "string", sort: true, stem: true, facet: false, optional: true },
       { name: "organization.crms_id", type: "int64", optional: true },
       { name: "organization.crms_id_str", type: "string", index: true, sort: false, facet: false, optional: true },
       { name: "breakdown", type: "object" },
-      { name: "breakdown.held", type: "int32", sort: true, index: true, facet: false },
-      { name: "breakdown.staged", type: "int32", sort: true, index: true, facet: false },
-      { name: "breakdown.ended", type: "int32", sort: true, index: true, facet: false },
       { name: "breakdown.quoted", type: "int32", sort: true, index: true, facet: false },
       { name: "breakdown.committed", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.transit_to_holder", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.staged", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.held", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.transit_to_owner", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.ended", type: "int32", sort: true, index: true, facet: false },
       { name: "breakdown.lost", type: "int32", sort: true, index: true, facet: false },
       { name: "breakdown.damaged", type: "int32", sort: true, index: true, facet: false },
-      // Optional until the P2b backfill states them on every booking.
-      { name: "breakdown.cleaning", type: "int32", sort: true, index: true, facet: false, optional: true },
-      { name: "breakdown.maintenance", type: "int32", sort: true, index: true, facet: false, optional: true },
+      { name: "breakdown.cleaning", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.maintenance", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.lost_unrecovered", type: "int32", sort: true, index: true, facet: false },
+      { name: "breakdown.damaged_settled", type: "int32", sort: true, index: true, facet: false },
       { name: "quantity", type: "int32", sort: true, index: true, facet: false },
+      { name: "quantity_ordered", type: "int32", sort: true, index: true, facet: false },
       { name: "shortage", type: "int32", sort: true, index: true, facet: false, optional: true },
       { name: "dates", type: "object" },
       { name: "dates.start_fs", type: "int64", sort: true, index: true, facet: false, optional: true },

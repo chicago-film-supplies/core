@@ -246,7 +246,7 @@ export const PERMISSIONS = [
   "supplierCredits.void",
   "supplierCredits.search",
   // The custody role: a purchase's receipt (`purchase-receipts`) and its
-  // inbound bookings (`bookings-inbound`), one-document-model 7a (C13). The
+  // inbound bookings (the `bookings` with `ladder: "inbound"`, ruling 233). The
   // receipt carries no price, so the warehouse reads what arrived as it reads
   // a fulfillment. `update` moves custody on the inbound lever; `search` backs
   // the Typesense lists, which render empty without it, as `fulfillment.read`

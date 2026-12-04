@@ -29,7 +29,7 @@ import {
   CUSTODY_LADDERS,
   CUSTODY_STAGES,
   isChainStage,
-  type LadderLineType,
+  type BookingTypeType,
   type PickSheetLegType,
   stageCloses,
 } from "../schemas/mod.ts";
@@ -55,7 +55,7 @@ export interface CustodyLegPair {
 /** A booking as the leg walk reads it: its id, line type and stored breakdown. */
 export interface CustodyLegBooking<L extends BookingLadderType> {
   readonly uid: string;
-  readonly type: LadderLineType<L>;
+  readonly type: BookingTypeType;
   readonly breakdown: StageCounts;
 }
 

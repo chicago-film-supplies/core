@@ -7,6 +7,7 @@ import {
   cancelRefusal,
   isKeptBooking,
   emptyBookingsBreakdown,
+  keptBooking,
   grainKeep,
   hasCustodyHistory,
   isBookingClosed,
@@ -106,11 +107,6 @@ Deno.test("isBookingClosed: sale treats out as terminal", () => {
   assertEquals(isBookingClosed(booking("sale", { held: 5 })), true);
   assertEquals(isBookingClosed(booking("sale", { held: 3, ended: 2 })), true);
   assertEquals(isBookingClosed(booking("sale", { committed: 1, held: 4 })), false);
-});
-
-Deno.test("isBookingClosed: service/surcharge treat out as terminal (defensive)", () => {
-  assertEquals(isBookingClosed(booking("service", { held: 5 })), true);
-  assertEquals(isBookingClosed(booking("surcharge", { held: 5 })), true);
 });
 
 Deno.test("isBookingClosed: any quoted/reserved/prepped blocks closure", () => {
@@ -301,20 +297,6 @@ Deno.test("calculateBookingBreakdown: no order status changes a custody key, ove
   }
   // 1,820 breakdowns: every way to spread 4 units over the 13 stages.
   assertEquals(checked, 6 * 2 * 1820 * 4);
-});
-
-Deno.test("calculateBookingBreakdown: complete service/surcharge → all zeros, NOT quantity", () => {
-  // Load-bearing, and until this test existed nothing pinned it despite ~439
-  // prod bookings riding the branch. api-cloudrun's repair-booking-breakdowns
-  // script (deleted 2026-10-09) derived `expectedSumAfter` from this rule and
-  // aborted its run when the projection disagreed — so a `complete` arm that gave
-  // service the rental or sale treatment bricked it on every service booking. (It named
-  // `complete-stale-bookings.ts` until that script was deleted on 2026-08-30;
-  // this test is what pins the rule independently of either.)
-  const prev = sample({ committed: 4 });
-  assertEquals(calculateBookingBreakdown("complete", "service", 4, prev), emptyBookingsBreakdown());
-  assertEquals(calculateBookingBreakdown("complete", "surcharge", 4, prev), emptyBookingsBreakdown());
-  assertEquals(sumBookingBreakdown(calculateBookingBreakdown("complete", "service", 4, prev)), 0);
 });
 
 Deno.test("calculateBookingBreakdown: an out-of-vocabulary status returns zeros, never undefined", () => {
@@ -636,4 +618,27 @@ Deno.test("trackedUnitSets: a stored null reads as empty sets on a SEEDED produc
   assertEquals(trackedUnitSets(named, false), named.units);
   // A fresh object each call — a caller that mutates one must not alias the next.
   assert(trackedUnitSets(unnamed, true) !== trackedUnitSets(unnamed, true));
+});
+
+Deno.test("keptBooking: the plan goes, the history stays, and the status is DERIVED on both ladders (ruling 234)", () => {
+  const bd = (b: Partial<Booking["breakdown"]>) => ({ ...emptyBookingsBreakdown(), ...b });
+  // Outbound: a rental with 2 still committed and 1 out. Before C13 the outbound
+  // builder kept its stored status; now both ladders read it off what is left.
+  assertEquals(keptBooking({ ladder: "outbound", type: "rental", breakdown: bd({ quoted: 1, committed: 2, held: 1 }) }), {
+    breakdown: bd({ held: 1 }),
+    quantity: 1,
+    quantity_ordered: 0,
+    status: "active",
+  });
+  // Inbound: a Buy with 3 still on order and 1 received — the received unit is all that is kept.
+  assertEquals(keptBooking({ ladder: "inbound", type: "sale", breakdown: bd({ committed: 3, staged: 1 }) }), {
+    breakdown: bd({ staged: 1 }),
+    quantity: 1,
+    quantity_ordered: 0,
+    status: "staged",
+  });
+  // Every unit back: complete on both ladders.
+  for (const ladder of ["outbound", "inbound"] as const) {
+    assertEquals(keptBooking({ ladder, type: "rental", breakdown: bd({ committed: 1, ended: 2 }) }).status, "complete", ladder);
+  }
 });

@@ -32,7 +32,9 @@ const COMMENT_LINE_RE = /^\s*(?:\/\/|\*|\/\*)/;
 
 const DOC_KINDS = "order|fulfillment|invoice|credit_note|purchase|receipt|bill|purchase_bill|purchase_credit";
 const SIDE_COLLECTIONS =
-  "orders|fulfillments|invoices|credit-notes|purchases|purchase-receipts|purchase-bills|purchase-credits|bookings|bookings-inbound";
+  // `bookings` is not here: since W2 C13 it holds BOTH ladders' bookings (ruling
+  // 233), so naming it is a lookup, never a side branch. `bookings-inbound` retired.
+  "orders|fulfillments|invoices|credit-notes|purchases|purchase-receipts|purchase-bills|purchase-credits";
 const XERO_TYPES = "ACCREC|ACCPAY|ACCRECCREDIT|ACCPAYCREDIT";
 const LADDERS = "outbound|inbound";
 
@@ -100,20 +102,20 @@ export function countHits(files: readonly [string, string][], predicates: readon
 }
 
 /**
- * The measured counts (2026-11-30, core C9). They only FALL. Keyed
+ * The measured counts (2026-11-30, core C9; lowered at W2 C13, when `bookings`
+ * stopped being one side's collection). They only FALL. Keyed
  * `file:discriminator`; a file absent here holds none.
  */
 const BASELINE: Readonly<Record<string, number>> = {
   "src/schemas/card.ts:side_predicate": 1,
   "src/schemas/movement-kinds.ts:collection": 1,
   "src/schemas/order.ts:side_predicate": 1,
-  "src/schemas/out-of-service.ts:collection": 1,
   "src/schemas/propagation/organizations.ts:collection": 1,
   "src/schemas/purchase-bill.ts:collection": 1,
   "src/schemas/purchase-bill.ts:side_predicate": 4,
   "src/schemas/purchase.ts:side_predicate": 1,
   "src/schemas/reporting.ts:kind": 1,
-  "src/schemas/transaction.ts:collection": 5,
+  "src/schemas/transaction.ts:collection": 1,
   "src/schemas/transaction.ts:ladder": 2,
   "src/utils/billing-remainder.ts:side_predicate": 1,
   "src/utils/custody.ts:ladder": 1,
@@ -129,7 +131,6 @@ const BASELINE: Readonly<Record<string, number>> = {
   "src/utils/purchase-receipts.ts:side_predicate": 1,
   "src/utils/purchases.ts:side_predicate": 1,
   "src/utils/taxes.ts:side_default": 1,
-  "src/utils/units.ts:collection": 1,
 "src/schemas/card.ts:collection": 2,
 };
 

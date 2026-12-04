@@ -39,13 +39,12 @@
  *
  * ## Two ladders, and a movement's stored `ladder` says which (7a, C10; W2)
  *
- * An outbound booking (an order's, `bookings`) and an inbound one (a
- * purchase's, `bookings-inbound`) keep different breakdowns, and five key
- * spellings (`quoted`, `lost`, `damaged`, the two transit keys) are shared
- * between them with a different place on each. So a custody pair cannot be
+ * An outbound booking (an order's) and an inbound one (a purchase's) sit in
+ * one collection, `bookings` (W2 C13), keyed by one stage vocabulary whose
+ * stages mean a different place on each ladder. So a custody pair cannot be
  * folded until its LADDER is known, and the ladder is the movement's own
- * stored `ladder` — never the key, never the booking id (the two collections
- * share one id grammar), and since W2 never the type (`stage` runs on both).
+ * stored `ladder` — never the key, never the booking id (one id grammar on
+ * both), and since W2 never the type (`stage` runs on both).
  *
  * Every custody projection therefore takes the ladder it folds and SKIPS every
  * movement of the other one: {@link custodyByBooking}, {@link custodyByGrain},
@@ -64,7 +63,7 @@ import {
   CUSTODY_LADDERS,
   type BookingBreakdown,
   type BookingLadderType,
-  type ComponentTypeType,
+  type BookingTypeType,
   CUSTODY_HISTORY_KEYS,
   type DocSourceType,
   INBOUND_RECEIVED_KEYS,
@@ -339,8 +338,8 @@ export function custodyByGrain<L extends BookingLadderType>(
  * booking nets to zero or below; a positive bucket is custody nothing holds any
  * more.
  *
- * @param existing the booking ids of THIS ladder's collection — an outbound
- *   movement is never judged against `bookings-inbound`, nor the reverse.
+ * @param existing the booking ids on THIS ladder — an outbound movement is
+ *   never judged against an inbound booking, nor the reverse.
  */
 export function orphanedCustody<L extends BookingLadderType>(
   ladder: L,
@@ -1066,7 +1065,6 @@ export type ReplayVerdict =
   | "substitution_seeded"
   | "partial_history"
   | "sale_untracked_loss"
-  | "service_surcharge"
   | "diverged";
 
 /** Per-key disagreement, present only for the keys that differ. */
@@ -1147,15 +1145,16 @@ function isUntrackedSaleLoss(deltas: ReplayDeltas): boolean {
  * - `partial_history` — some prefix of the log goes negative: events missing
  *   from its front, the cutover boundary.
  * - `sale_untracked_loss` — {@link isUntrackedSaleLoss}.
- * - `service_surcharge` — a type that holds no stock (`ownsKey` owns none of
- *   its departed keys and it takes no custody action).
+ *
+ * A service or surcharge line books nothing (W2 C13), so no booking reaches
+ * here that holds no stock.
  *
  * @param orderProducts every product uid on the booking's order, REQUIRED: an
  *   empty set is not a stand-in for an unresolved order, since it would read
  *   every `no_events` booking as a substitution (api-cloudrun#887).
  */
 export function classifyReplay(
-  booking: { type: ComponentTypeType; breakdown: BookingBreakdown; uid_product: string },
+  booking: { type: BookingTypeType; breakdown: BookingBreakdown; uid_product: string },
   events: readonly CustodyEvent[],
   orderProducts: ReadonlySet<string>,
 ): { verdict: ReplayVerdict; deltas: ReplayDeltas } {
@@ -1165,7 +1164,6 @@ export function classifyReplay(
     const stored = breakdownQuantity(booking.breakdown, key);
     if (net[key] !== stored) deltas[key] = { stored, replayed: net[key] };
   }
-  if (booking.type !== "rental" && booking.type !== "sale") return { verdict: "service_surcharge", deltas };
   if (Object.keys(deltas).length === 0) return { verdict: "ok", deltas };
   if (events.length === 0) {
     return { verdict: orderProducts.has(booking.uid_product) ? "no_events" : "substitution_seeded", deltas };

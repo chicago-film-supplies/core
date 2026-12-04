@@ -1,7 +1,6 @@
 import { assert, assertEquals } from "@std/assert";
 import {
   bookings,
-  bookingsInbound,
   cards,
   chartOfAccounts,
   comments,
@@ -36,7 +35,6 @@ import {
 
 const allConfigs = [
   bookings,
-  bookingsInbound,
   cards,
   chartOfAccounts,
   comments,

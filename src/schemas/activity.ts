@@ -95,10 +95,10 @@ import { PERMISSIONS, type Permission } from "./permissions.ts";
  * rate. **A scoped view must not widen the vocabulary it borrows.**
  */
 const ACTIVITY_SUBJECT_COLLECTIONS = [
-  // ⚠️ Neither booking collection is a subject: a booking carries no actor on
-  // either side. The feed records custody through the movement that initiates
-  // it (`transactions`, sourced to its document). `bookings-inbound` was
-  // admitted by ruling 164 and removed by ruling 167 (one-document-model,
+  // ⚠️ A booking is not a subject on either ladder: it carries no actor. The
+  // feed records custody through the movement that initiates it
+  // (`transactions`, sourced to its document). The inbound booking collection
+  // (retired at W2 C13, ruling 233) was admitted by ruling 164 and removed by ruling 167 (one-document-model,
   // api-cloudrun#1529), which measured all 32 prod operator inbound movements
   // already in the feed.
   "cards",

@@ -30,7 +30,7 @@ import {
   stageOwned,
 } from "../src/schemas/mod.ts";
 import { fullBookingBreakdown, hasCustodyHistory, isBookingClosed, liveCustody } from "../src/utils/bookings.ts";
-import { COMPONENT_TYPES } from "../src/schemas/common.ts";
+import { BOOKING_TYPES } from "../src/schemas/booking.ts";
 import { loadCustodyBaseline, RETIRED_KEY_STAGE, stageOfRetired } from "./helpers/custody-baseline.ts";
 import { NOT_PINNED } from "./helpers/custody-unpinned.ts";
 import { RULED, ruledCell } from "./helpers/custody-ruled.ts";
@@ -151,8 +151,8 @@ Deno.test("CUSTODY_LADDERS: a Buy in transit_inbound is live and not owned (ruli
   assertEquals(stageOwned("inbound", "sale", stage), false);
 });
 
-Deno.test("CUSTODY_LADDERS: outbound service and surcharge equal today's predicates on every stage (the fixture covers rental and sale only)", () => {
-  for (const type of COMPONENT_TYPES) {
+Deno.test("CUSTODY_LADDERS: the outbound table equals today's predicates on every stage, for every booking type", () => {
+  for (const type of BOOKING_TYPES) {
     for (const key of CUSTODY_STAGES) {
       const stage = key;
       const booking = { type, breakdown: fullBookingBreakdown({ [key]: 2 }) };

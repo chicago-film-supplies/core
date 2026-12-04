@@ -602,7 +602,7 @@ export const CUSTODY_PLACE_KINDS: Readonly<
 };
 
 /**
- * {@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_inbound-breakdown.ts`):
+ * {@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_booking-types.ts`):
  * the kind of place a purchase's unit is in, per inbound key. Its own table rather
  * than more rows in the outbound one, because five keys are spelled the same on
  * both ladders (`quoted`, `lost`, `damaged` and the two transit keys) and mean a
@@ -653,8 +653,8 @@ export const INBOUND_CUSTODY_PLACE_KINDS: Readonly<
  */
 /**
  * Which booking ladder a movement's `uid_booking` and custody pair belong to:
- * `outbound` (an order's `bookings`) or `inbound` (a purchase's
- * `bookings-inbound`). Named for the LADDER, not the side, because core's `Side`
+ * `outbound` (an order's booking) or `inbound` (a purchase's); both are in
+ * `bookings`, whose `ladder` field says which (ruling 233). Named for the LADDER, not the side, because core's `Side`
  * (`schemas/side.ts`) is `receivable | payable` and means the document, not the
  * direction units travel.
  */
@@ -3007,58 +3007,41 @@ export interface StoreTransferLineBase {
  */
 export interface PlainTransferLineInputType extends StoreTransferLineBase {
   uid_booking?: undefined;
-  uid_booking_inbound?: undefined;
   path_source_item?: undefined;
 }
 
 /**
- * A RESTAGE (api-cloudrun#1302 ruling 9): this booking's prepped units move
- * between two staging locations (Back → Front → Van) and stay prepped. The api
- * refuses one unless both ends are staging and the ROW holds at least
- * `quantity` staged at `from`, and moves that row's claim in the same write.
+ * A RESTAGE (api-cloudrun#1302 ruling 9): this booking's staged units move
+ * between two staging locations (Back → Front → Van) and stay staged, on
+ * either ladder — an order's prepped units or a purchase's received ones
+ * (api-cloudrun#1553 D8). The api refuses one unless both ends are staging and
+ * the ROW holds at least `quantity` staged at `from`, and moves that row's
+ * claim in the same write. The booking's own `ladder` says which ladder (one
+ * `bookings` collection since W2 C13); an inbound restage is written as a
+ * `transfer` with kind code `receipt_transfer`.
  *
  * The line is a `z.object` (an input strips unknown keys) since the ruling-65a
  * window; before it, it was a `z.strictObject`, which is why `uid_booking`
  * needed the api first.
  */
 export interface RestageLineInputType extends StoreTransferLineBase {
-  /** A restage moves a booking's prepped units, never an out-of-service record's. */
+  /** A restage moves a booking's staged units, never an out-of-service record's. */
   oos: null;
   uid_booking: string;
   /**
-   * The ORDER ROW a restage is for (one-document-model ruling 65a; staging-per-row
-   * D6, api-cloudrun#1553): two rows of one product, leg and kit ancestry share
-   * one booking, so the booking cannot say whose staged claim moved. The api
-   * stamps it on the `transfer` as `path_source_item`. A row of `uid_booking`
-   * (`rowOffBookingIssue`).
+   * The ROW a restage is for, of the booking's order or purchase (one-document-model
+   * ruling 65a; staging-per-row D6, api-cloudrun#1553): two rows of one product,
+   * leg and kit ancestry share one booking, so the booking cannot say whose
+   * staged claim moved. The api stamps it on the `transfer` as
+   * `path_source_item`. A row of `uid_booking` (`rowOffBookingIssue`).
    */
   path_source_item: string[];
-  uid_booking_inbound?: undefined;
 }
 
 /**
- * An INBOUND restage (api-cloudrun#1553, staging-per-row D8): a purchase row's
- * RECEIVED units move between two staging locations and stay received. The api
- * writes it as a `transfer` (kind code `receipt_transfer`) naming this inbound booking and its
- * purchase. `uid_booking_inbound` is a sibling of `uid_booking` rather than a
- * widened one, because one booking id grammar serves both collections and a
- * bare id cannot say which it names (the line's per-collection `oos` key is the
- * precedent).
- */
-export interface InboundRestageLineInputType extends StoreTransferLineBase {
-  /** An inbound restage moves a purchase row's received units, never an out-of-service record's. */
-  oos: null;
-  uid_booking_inbound: string;
-  /** The PURCHASE row whose received claim moves; a row of `uid_booking_inbound`. */
-  path_source_item: string[];
-  uid_booking?: undefined;
-}
-
-/**
- * One line of a transfer — an ordinary move, an outbound restage or an inbound
- * restage. A UNION so the compiler, not only the api, refuses a restage with no
- * row, a row with no booking, two bookings, or a restage of an out-of-service
- * record (staging-per-row, api-cloudrun#1553). Optional `path_source_item`
+ * One line of a transfer — an ordinary move or a restage. A UNION so the
+ * compiler, not only the api, refuses a restage with no row, a row with no
+ * booking, or a restage of an out-of-service record (staging-per-row, api-cloudrun#1553). Optional `path_source_item`
  * beside optional `uid_booking` compiled a restage that named no row, and only
  * the runtime refine refused it.
  *
@@ -3068,7 +3051,7 @@ export interface InboundRestageLineInputType extends StoreTransferLineBase {
  * `z.union`'s "invalid input" would lose. `tests/transaction.test.ts` pins both
  * halves — each excluded shape is refused at runtime AND fails to compile.
  */
-export type StoreTransferLineInputType = PlainTransferLineInputType | RestageLineInputType | InboundRestageLineInputType;
+export type StoreTransferLineInputType = PlainTransferLineInputType | RestageLineInputType;
 
 /** Zod schema for {@link StoreTransferLineInputType}. */
 export const StoreTransferLineInput: z.ZodType<StoreTransferLineInputType> = z.object({
@@ -3079,25 +3062,17 @@ export const StoreTransferLineInput: z.ZodType<StoreTransferLineInputType> = z.o
   units: UnitSet.optional(),
   uid_booking: BookingId.optional(),
   path_source_item: z.array(ItemUid).min(1).optional(),
-  uid_booking_inbound: BookingId.optional(),
-}).refine((l) => (l.path_source_item === undefined) === (l.uid_booking === undefined && l.uid_booking_inbound === undefined), {
-  message: "a restage names its row: path_source_item travels with uid_booking or uid_booking_inbound, and never without",
+}).refine((l) => (l.path_source_item === undefined) === (l.uid_booking === undefined), {
+  message: "a restage names its row: path_source_item travels with uid_booking, and never without",
   path: ["path_source_item"],
 }).refine((l) => {
-  const booking = l.uid_booking ?? l.uid_booking_inbound;
-  return l.path_source_item === undefined || booking === undefined || rowOffBookingIssue(l.path_source_item, booking) === null;
+  return l.path_source_item === undefined || l.uid_booking === undefined || rowOffBookingIssue(l.path_source_item, l.uid_booking) === null;
 }, {
   message: "a restage's path_source_item must be a row of the booking it names",
   path: ["path_source_item"],
 }).refine((l) => l.uid_booking === undefined || l.oos === null, {
-  message: "a restage moves a booking's prepped units, never an out-of-service record's",
+  message: "a restage moves a booking's staged units, never an out-of-service record's",
   path: ["uid_booking"],
-}).refine((l) => l.uid_booking_inbound === undefined || l.uid_booking === undefined, {
-  message: "a restage names ONE booking: uid_booking (an order's) or uid_booking_inbound (a purchase's), never both",
-  path: ["uid_booking_inbound"],
-}).refine((l) => l.uid_booking_inbound === undefined || l.oos === null, {
-  message: "an inbound restage moves a purchase row's received units, never an out-of-service record's",
-  path: ["uid_booking_inbound"],
 }).refine((l) => l.from !== l.to, {
   message: "a transfer line moves units to a DIFFERENT location",
   path: ["to"],

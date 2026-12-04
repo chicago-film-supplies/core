@@ -166,7 +166,6 @@ export const KEPT_SEPARATE_IDS: readonly [
   "availability_sum_vs_min",
   "cause_carrying_movement_types",
   "no_charge",
-  "service_booking_vs_charge",
   "buy_removed_after_put_away",
   "finalize_transaction_shape",
   "ap_aging_and_statements",
@@ -177,7 +176,6 @@ export const KEPT_SEPARATE_IDS: readonly [
   "availability_sum_vs_min",
   "cause_carrying_movement_types",
   "no_charge",
-  "service_booking_vs_charge",
   "buy_removed_after_put_away",
   "finalize_transaction_shape",
   "ap_aging_and_statements",
@@ -212,11 +210,6 @@ export const KEPT_SEPARATE: Readonly<Record<KeptSeparateId, SideDifference>> = {
   no_charge: {
     kind: "business",
     reason: "No-charge is receivable-only: CFS does not price a supplier's line (ruling 229).",
-  },
-  service_booking_vs_charge: {
-    kind: "gap",
-    reason: "A receivable service line books; a payable Charge does not (ruling 228).",
-    removed_by: "the service-fulfillment design: services need fulfilling, and that domain is not designed yet",
   },
   buy_removed_after_put_away: {
     kind: "business",

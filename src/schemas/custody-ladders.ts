@@ -3,8 +3,8 @@
  * unification rulings 219, 220, 224, 236; W1 step C3,
  * `api-cloudrun/.claude/plans/custody-unification.md`).
  *
- * Both ladders, the outbound one (an order's `bookings`) and the inbound one (a
- * purchase's `bookings-inbound`), are described here in ONE shape over ONE
+ * Both ladders, the outbound one (an order's bookings) and the inbound one (a
+ * purchase's), are described here in ONE shape over ONE
  * stage vocabulary ({@link CUSTODY_STAGES}). Labels, places and ownership are
  * per ladder, so no stage name claims a place: `held` is a customer's hands on
  * the outbound ladder and a CFS shelf on the inbound one.
@@ -16,8 +16,12 @@
  * `tests/custody-ladders.test.ts` pins each equal to the pre-W2 answers on
  * every reachable cell, reading C1's frozen fixture (`rental` / `sale`) through
  * the retired-key map in `tests/helpers/custody-baseline.ts` (the table's own
- * `key_map` left core at W2 C10), and the outbound `service` / `surcharge`
- * types the fixture does not cover against the bookings predicates.
+ * `key_map` left core at W2 C10). Both ladders book the same two line types,
+ * `rental` and `sale` (`BOOKING_TYPES`); a service books nothing (W2 C13).
+ *
+ * Both ladders' bookings are ONE collection, `bookings` (ruling 233): a
+ * booking's `ladder` says which, and {@link CustodyLadder.source_collection}
+ * ties it to the document it books.
  *
  * ⚠️ **The W2 meaning, since C10 step 5.** Ruling 212 opened `lost` on both
  * ladders and made `lost_unrecovered` its terminal twin; ruling 226 split
@@ -54,9 +58,9 @@ import {
   OUTBOUND_STAGE_LABELS,
   PLAN_STAGES,
 } from "./_breakdown.ts";
-import type { InboundBookingTypeType } from "./_inbound-breakdown.ts";
+import type { BookingLadderFields, BookingSourceCollection, BookingTypeType } from "./_booking-types.ts";
 import type { BookingStatusType } from "./booking.ts";
-import type { ComponentTypeType, OOSReasonType } from "./common.ts";
+import type { OOSReasonType } from "./common.ts";
 import type { Side } from "./side.ts";
 import { KEPT_SEPARATE, type KeptSeparateId, type Sided, type SideDifference } from "./sided.ts";
 import { MOVEMENT_TWINS, type MovementTwin } from "./custody-transitions.ts";
@@ -243,14 +247,27 @@ export interface LineTypeEntry {
   owns_override: Readonly<Partial<Record<OffChainStage, boolean>>>;
 }
 
-/** One ladder. `T` is its line types. */
-export interface CustodyLadder<T extends string> {
+/** One ladder. */
+export interface CustodyLadder {
   /** The side whose documents book on this ladder (tested as a bijection). */
   side: Side;
+  /**
+   * The collection whose documents book on this ladder: a booking's
+   * `source.collection` (ruling 233). One collection holds both ladders'
+   * bookings, so this is what ties a booking's `ladder` to the document it names.
+   */
+  source_collection: BookingSourceCollection;
+  /**
+   * The fields a booking on this ladder states that the other ladder's does not
+   * (W2 C13): an order's booking copies its order's `subject` and
+   * `organization`, reports a `shortage`, and may carry CRMS ids; a purchase's
+   * states none of them. `checkBookingLadder` reads this cell.
+   */
+  booking_fields: BookingLadderFields;
   /** Every stage, total over {@link CUSTODY_STAGES}. */
   stages: Readonly<Record<CustodyStage, StageEntry>>;
-  /** Every line type, total over the ladder's types. */
-  line_types: Readonly<Record<T, LineTypeEntry>>;
+  /** Every line type, total over {@link BookingTypeType}: both ladders book the same two. */
+  line_types: Readonly<Record<BookingTypeType, LineTypeEntry>>;
   /** The rules' menu groups, in order (ruling 236 names the rule field `section`). */
   sections: readonly LadderSectionId[];
   /**
@@ -276,17 +293,12 @@ export interface CustodyLadder<T extends string> {
   initiator_statuses: Readonly<Record<InitiatorStatus, InitiatorStatusTraits>>;
 }
 
-/** The outbound ladder's line types: an order booking's `type`. */
-export type OutboundLineType = ComponentTypeType;
-/** The inbound ladder's line types: a Buy (`sale`) or a Subrent (`rental`). */
-export type InboundLineType = InboundBookingTypeType;
-
 /** The table's shape: one entry per ladder, plus the cross-ladder sections. */
 export interface CustodyLadders {
   /** An order's ladder. */
-  outbound: CustodyLadder<OutboundLineType>;
+  outbound: CustodyLadder;
   /** A purchase's ladder. */
-  inbound: CustodyLadder<InboundLineType>;
+  inbound: CustodyLadder;
   /**
    * Every movement type's counterpart on the other ladder, or why it has none
    * (`MOVEMENT_TWINS`, `schemas/custody-transitions.ts`; ruling 221).
@@ -435,6 +447,8 @@ const SOLD_OUTBOUND: Omit<LineTypeEntry, "label"> = {
 export const CUSTODY_LADDERS: CustodyLadders = {
   outbound: {
     side: "receivable",
+    source_collection: "orders",
+    booking_fields: { required: ["shortage", "subject", "organization"], optional: ["crms_id", "crms_product_id"] },
     stages: {
       quoted: { label: OUTBOUND_STAGE_LABELS.quoted, building_place: ["locations"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
       committed: { label: OUTBOUND_STAGE_LABELS.committed, building_place: ["locations"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
@@ -472,8 +486,6 @@ export const CUSTODY_LADDERS: CustodyLadders = {
     line_types: {
       rental: { label: "Rental", ends_at: "ended", owns_initially: true, transfers_at: [], owns_override: {} },
       sale: { label: "Sale", ...SOLD_OUTBOUND },
-      service: { label: "Service", ...SOLD_OUTBOUND },
-      surcharge: { label: "Surcharge", ...SOLD_OUTBOUND },
     },
     sections: ["prep", "checkout", "return", "service"],
     section_labels: { prep: "Prep", checkout: "Check Out", return: "Return", service: "Service" },
@@ -498,6 +510,8 @@ export const CUSTODY_LADDERS: CustodyLadders = {
   },
   inbound: {
     side: "payable",
+    source_collection: "purchases",
+    booking_fields: { required: [], optional: [] },
     stages: {
       quoted: { label: INBOUND_STAGE_LABELS.quoted, building_place: ["outside"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
       committed: { label: INBOUND_STAGE_LABELS.committed, building_place: ["outside"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
@@ -602,14 +616,8 @@ void _stageParity;
 
 // ── Derived predicates ───────────────────────────────────────────────
 
-/** A ladder's line type. */
-export type LadderLineType<L extends BookingLadderType> = L extends "outbound" ? OutboundLineType : InboundLineType;
-
-function lineEntry<L extends BookingLadderType>(ladder: L, type: LadderLineType<L>): LineTypeEntry {
-  const entries: Readonly<Record<string, LineTypeEntry>> = CUSTODY_LADDERS[ladder].line_types;
-  const entry = entries[type];
-  if (entry === undefined) throw new Error(`no ${ladder} line type ${type}`);
-  return entry;
+function lineEntry<L extends BookingLadderType>(ladder: L, type: BookingTypeType): LineTypeEntry {
+  return CUSTODY_LADDERS[ladder].line_types[type];
 }
 
 /** A chain stage's position, or -1 for an off-chain stage. */
@@ -627,7 +635,7 @@ export function isChainStage(stage: CustodyStage): stage is ChainStage {
  * initial ownership with each edge applied whose `to` the stage has reached;
  * off it, the origin stage's ownership unless the line type overrides it.
  */
-export function stageOwned<L extends BookingLadderType>(ladder: L, type: LadderLineType<L>, stage: CustodyStage): boolean {
+export function stageOwned<L extends BookingLadderType>(ladder: L, type: BookingTypeType, stage: CustodyStage): boolean {
   const entry = lineEntry(ladder, type);
   if (!isChainStage(stage)) {
     const override = entry.owns_override[stage];
@@ -646,7 +654,7 @@ export function stageOwned<L extends BookingLadderType>(ladder: L, type: LadderL
  * terminal stages is closed. Ordinal on the chain (at or past the line type's
  * `ends_at`); the stage's own `closes` off it.
  */
-export function stageCloses<L extends BookingLadderType>(ladder: L, type: LadderLineType<L>, stage: CustodyStage): boolean {
+export function stageCloses<L extends BookingLadderType>(ladder: L, type: BookingTypeType, stage: CustodyStage): boolean {
   if (isChainStage(stage)) return chainIndex(stage) >= chainIndex(lineEntry(ladder, type).ends_at);
   const closes = CUSTODY_LADDERS[ladder].stages[stage].closes;
   if (closes === null) throw new Error(`${ladder} off-chain stage ${stage} states no closure`);
@@ -658,7 +666,7 @@ export function stageCloses<L extends BookingLadderType>(ladder: L, type: Ladder
  * hands, and not yet at an end: strictly past the plan and before the line
  * type's `ends_at`. Off it, the stage's own `live`.
  */
-export function stageLive<L extends BookingLadderType>(ladder: L, type: LadderLineType<L>, stage: CustodyStage): boolean {
+export function stageLive<L extends BookingLadderType>(ladder: L, type: BookingTypeType, stage: CustodyStage): boolean {
   if (!isChainStage(stage)) {
     const live = CUSTODY_LADDERS[ladder].stages[stage].live;
     if (live === null) throw new Error(`${ladder} off-chain stage ${stage} states no liveness`);

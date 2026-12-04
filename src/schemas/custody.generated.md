@@ -30,21 +30,21 @@ Derived from each ladder's ownership edges and closure stage (rulings 219, 224),
 
 ### Outbound
 
-| stage | rental | sale | service | surcharge |
-|---|---|---|---|---|
-| `quoted` | owned | owned | owned | owned |
-| `committed` | owned | owned | owned | owned |
-| `transit_to_holder` | owned · live | owned · live | owned · live | owned · live |
-| `staged` | owned · live | owned · live | owned · live | owned · live |
-| `held` | owned · live | closes | closes | closes |
-| `transit_to_owner` | owned · live | closes | closes | closes |
-| `ended` | owned · closes | owned · closes | owned · closes | owned · closes |
-| `lost` | owned | — | — | — |
-| `damaged` | owned · closes | closes | closes | closes |
-| `cleaning` | owned · closes | closes | closes | closes |
-| `maintenance` | owned · closes | closes | closes | closes |
-| `lost_unrecovered` | owned · closes | closes | closes | closes |
-| `damaged_settled` | owned · closes | closes | closes | closes |
+| stage | sale | rental |
+|---|---|---|
+| `quoted` | owned | owned |
+| `committed` | owned | owned |
+| `transit_to_holder` | owned · live | owned · live |
+| `staged` | owned · live | owned · live |
+| `held` | closes | owned · live |
+| `transit_to_owner` | closes | owned · live |
+| `ended` | owned · closes | owned · closes |
+| `lost` | — | owned |
+| `damaged` | closes | owned · closes |
+| `cleaning` | closes | owned · closes |
+| `maintenance` | closes | owned · closes |
+| `lost_unrecovered` | closes | owned · closes |
+| `damaged_settled` | closes | owned · closes |
 
 ### Inbound
 
@@ -192,7 +192,6 @@ Every difference between the ladders that stays, with its reason (P1). A `gap` n
 | `availability_sum_vs_min` | business | Availability sums demand over a window and takes the minimum of supply over it (ruling 232). Both are conservative: a claimed unit is gone if it is claimed at any moment, a supplied unit counts only if present at every moment. |  |
 | `cause_carrying_movement_types` | business | `purchase` vs `sale_return`, and the other cause-carrying movement types, stay distinct because their money cause and counterparty differ (ruling 222). The merged types are the ones that state only a physical fact. |  |
 | `no_charge` | business | No-charge is receivable-only: CFS does not price a supplier's line (ruling 229). |  |
-| `service_booking_vs_charge` | gap | A receivable service line books; a payable Charge does not (ruling 228). | the service-fulfillment design: services need fulfilling, and that domain is not designed yet |
 | `buy_removed_after_put_away` | business | A Buy line removed after put-away is guarded by a Buy-only edit prompt over its held units, not kept as a row (ruling 288): receivable rows follow live custody, while a Buy's held units are CFS's own stock. |  |
 | `finalize_transaction_shape` | business | Purchase finalize is a read-write transaction and order finalize is lock-free, behind one finalize hook (ruling 231). | ruling 295 (O11): unified or re-declared |
 | `ap_aging_and_statements` | gap | Aging and statements exist for receivables only; payables have neither (ruling 295, O11). | ruling 295 (O11): unified or re-declared |

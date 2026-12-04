@@ -18,11 +18,10 @@ import {
   CUSTODY_STAGES,
   type CustodyStage,
   emptyBookingBreakdown,
-  INBOUND_BOOKING_TYPES,
-  type InboundBookingTypeType,
+  BOOKING_TYPES,
+  type BookingTypeType,
   type BookingBreakdown,
 } from "../src/schemas/mod.ts";
-import { COMPONENT_TYPES, type ComponentTypeType } from "../src/schemas/common.ts";
 import { fullBookingBreakdown, grainKeep, type GrainRow, liveCustody } from "../src/utils/bookings.ts";
 import { inboundLiveCustody } from "../src/utils/bookings-inbound.ts";
 import { ladderLiveCustody } from "../src/utils/custody-status.ts";
@@ -35,18 +34,16 @@ import { type CustodyGrainRow, custodyGrainKeeps, type LadderCustodyFacts } from
  * (a rental), and since W2 C10 the transit stages on either side of them: a
  * rental is live from delivery to collection, any other type until delivered.
  */
-const OUTBOUND_LIVE: Readonly<Record<ComponentTypeType, readonly CustodyStage[]>> = {
+const OUTBOUND_LIVE: Readonly<Record<BookingTypeType, readonly CustodyStage[]>> = {
   rental: ["transit_to_holder", "staged", "held", "transit_to_owner"],
   sale: ["transit_to_holder", "staged"],
-  service: ["transit_to_holder", "staged"],
-  surcharge: ["transit_to_holder", "staged"],
 };
 
 /**
  * `inboundLiveCustody`'s keys (`isInboundLive`): a Buy arriving or in receiving; a Subrent anywhere in CFS's hands.
  * Since W2 C10 step 5 the open out-of-service stages are live on both (rulings 226, 293): still owed, or still a claim.
  */
-const INBOUND_LIVE: Readonly<Record<InboundBookingTypeType, readonly CustodyStage[]>> = {
+const INBOUND_LIVE: Readonly<Record<BookingTypeType, readonly CustodyStage[]>> = {
   sale: ["transit_to_holder", "staged", "lost", "damaged", "cleaning", "maintenance"],
   rental: ["transit_to_holder", "staged", "held", "transit_to_owner", "lost", "damaged", "cleaning", "maintenance"],
 };
@@ -62,7 +59,7 @@ function rng(seed: number): () => number {
 
 Deno.test("ladderLiveCustody — every single key on every line type equals today's literal and today's function", async (t) => {
   await t.step("outbound", () => {
-    for (const type of COMPONENT_TYPES) {
+    for (const type of BOOKING_TYPES) {
       for (const key of CUSTODY_STAGES) {
         const breakdown = fullBookingBreakdown({ [key]: 2 });
         const expected = OUTBOUND_LIVE[type].includes(key) ? 2 : 0;
@@ -72,7 +69,7 @@ Deno.test("ladderLiveCustody — every single key on every line type equals toda
     }
   });
   await t.step("inbound", () => {
-    for (const type of INBOUND_BOOKING_TYPES) {
+    for (const type of BOOKING_TYPES) {
       for (const key of CUSTODY_STAGES) {
         const breakdown: BookingBreakdown = { ...emptyBookingBreakdown(), [key]: 2 };
         const expected = INBOUND_LIVE[type].includes(key) ? 2 : 0;
@@ -87,12 +84,12 @@ Deno.test("ladderLiveCustody — a sweep of mixed breakdowns equals today's func
   const next = rng(229);
   const units = () => Math.floor(next() * 4);
   for (let i = 0; i < 2000; i++) {
-    const type = COMPONENT_TYPES[i % COMPONENT_TYPES.length];
+    const type = BOOKING_TYPES[i % BOOKING_TYPES.length];
     const breakdown = fullBookingBreakdown(Object.fromEntries(CUSTODY_STAGES.map((k) => [k, units()])));
     assertEquals(ladderLiveCustody("outbound", { type, breakdown }), liveCustody({ type, breakdown }));
   }
   for (let i = 0; i < 2000; i++) {
-    const type = INBOUND_BOOKING_TYPES[i % INBOUND_BOOKING_TYPES.length];
+    const type = BOOKING_TYPES[i % BOOKING_TYPES.length];
     const breakdown: BookingBreakdown = {
       ...emptyBookingBreakdown(),
       ...Object.fromEntries(CUSTODY_STAGES.map((k) => [k, units()])),
@@ -146,7 +143,7 @@ Deno.test("custodyGrainKeeps — equals today's inbound composition (receiptKeep
   for (let i = 0; i < 3000; i++) {
     const bookings = new Map<string, LadderCustodyFacts<"inbound">>();
     for (const grain of ["g0", "g1"]) {
-      const type = INBOUND_BOOKING_TYPES[Math.floor(next() * INBOUND_BOOKING_TYPES.length)];
+      const type = BOOKING_TYPES[Math.floor(next() * BOOKING_TYPES.length)];
       bookings.set(grain, {
         type,
         breakdown: Object.fromEntries(CUSTODY_STAGES.map((k) => [k, Math.floor(next() * 4)])),
@@ -165,7 +162,7 @@ Deno.test("custodyGrainKeeps — equals today's outbound composition over a swee
   for (let i = 0; i < 3000; i++) {
     const bookings = new Map<string, LadderCustodyFacts<"outbound">>();
     for (const grain of ["g0", "g1"]) {
-      const type = COMPONENT_TYPES[Math.floor(next() * COMPONENT_TYPES.length)];
+      const type = BOOKING_TYPES[Math.floor(next() * BOOKING_TYPES.length)];
       bookings.set(grain, {
         type,
         breakdown: fullBookingBreakdown(Object.fromEntries(CUSTODY_STAGES.map((k) => [k, Math.floor(next() * 4)]))),

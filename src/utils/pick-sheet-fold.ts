@@ -57,7 +57,7 @@ import {
 } from "../schemas/mod.ts";
 import type { OrgPathNodeType } from "../schemas/mod.ts";
 import { buildBookingId } from "./booking-id.ts";
-import { sumBookingsBreakdown } from "./bookings.ts";
+import { outboundBooking, sumBookingsBreakdown } from "./bookings.ts";
 import { getItemSubtreeRange } from "./orders.ts";
 import { custodyLegs, legDirection, legDueAt } from "./custody-legs.ts";
 
@@ -109,7 +109,7 @@ function toSheetBooking(b: Booking): PickSheetBooking {
     type: b.type,
     status: b.status,
     quantity: b.quantity,
-    shortage: b.shortage,
+    shortage: outboundBooking(b).shortage,
     breakdown: b.breakdown,
     stores: b.stores,
     units: b.units,
@@ -298,9 +298,11 @@ export function foldPickSheet(input: {
 
   const byOrder = new Map<string, Booking[]>();
   for (const b of bookings) {
-    const list = byOrder.get(b.uid_order);
+    // An order's bookings only: a purchase's throws in `toSheetBooking`
+    // (`outboundBooking`), since it states no shortage.
+    const list = byOrder.get(b.source.uid);
     if (list) list.push(b);
-    else byOrder.set(b.uid_order, [b]);
+    else byOrder.set(b.source.uid, [b]);
   }
 
   const orders: PickSheetOrder[] = [];

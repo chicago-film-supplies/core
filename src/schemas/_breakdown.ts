@@ -443,7 +443,7 @@ export type BookingUnitSetsType = Record<BookingUnitBucketType, number[]>;
  * A unit-sets schema over one ladder's unit buckets: a canonical `UnitSet` per
  * bucket, and every unit in at most one bucket. The ONE implementation behind
  * {@link BookingUnitSetsSchema} and the inbound ladder's `BookingUnitSetsSchema`
- * (`_inbound-breakdown.ts`), so the disjointness rule cannot differ by ladder.
+ * (`_booking-types.ts`), so the disjointness rule cannot differ by ladder.
  *
  * INTERNAL — this module is not an entrypoint, and no barrel re-exports it.
  */

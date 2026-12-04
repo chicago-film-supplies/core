@@ -256,15 +256,6 @@ Deno.test("custodyReplay - a NEGATIVE fold is partial history, not a writer bug"
   assertEquals(deltas.staged, { stored: 0, replayed: -2 });
 });
 
-Deno.test("custodyReplay - service and surcharge bookings hold no stock", () => {
-  for (const type of ["service", "surcharge"] as const) {
-    assertEquals(
-      classifyReplay({ type, breakdown: breakdown({ held: 2 }), uid_product: PRODUCT }, [], ON_ORDER).verdict,
-      "service_surcharge",
-    );
-  }
-});
-
 Deno.test("custodyReplay - a substitution's replacement is its OWN bucket, not no_events", () => {
   // api-cloudrun#887. A fulfillment substitution releases X's booking and
   // commits Y's, and Y seeds its breakdown from X so custody the picker

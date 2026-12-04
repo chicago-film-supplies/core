@@ -4,7 +4,7 @@
  * A purchase is the out-of-service record's shape: a parent document whose
  * HISTORY is the journal. Its receipts are movements naming it in `sources[]` —
  * `purchase` on a buy, `subrent_in` on a subrent — and each moves the line's
- * INBOUND BOOKING (`bookings-inbound`) in the same commit: `committed → staged`
+ * INBOUND BOOKING (a `bookings` document on the inbound ladder) in the same commit: `committed → staged`
  * on a receipt, `held → ended` on a `subrent_out` return, `held →
  * lost_unrecovered | damaged` on the `return_to_supplier` settles an out-of-service
  * record's PUT writes. What a line has received and returned is DERIVED from
@@ -139,7 +139,7 @@ const settleToInboundBookingRules: CollectionRule[] = [
   {
     id: "update-out-of-service-record:record-to-inbound-booking",
     source: "out-of-service",
-    target: "bookings-inbound",
+    target: "bookings",
     mode: "co-write",
     invariant:
       "A rise in a record's `returned_to_supplier` settles that many RENTED units on the Subrent row the save names (`uid_purchase` + `path_source_item`, input-only, ruling 65): one `return_to_supplier` naming the record, the purchase (exactly one), its supplier, the row and the row's inbound booking, written in ONE commit with that booking's settle step by the record's reason, `lost_to_lost_unrecovered` or `damaged_to_damaged_settled` (a unit received damaged included; an offer of the latter also takes `held` units, marking them `held_to_damaged` first, `draws_through`), through core's `applyInboundCustodyActions`. The purchase, its receipt and its return card follow from the committed booking (`finalize-purchase`). Refused on a row that is not a Subrent of the record's product, on a row with no inbound booking, on a reason the inbound ladder has no key for (cleaning, maintenance), past what the booking holds for that step, and past the ledger's `quantity_rented_in`. Lowering the bucket walks back the newest settles with their TYPED undo, `return_to_supplier_undo`, each naming the settle it undoes in sources[] and moving that booking back in the same commit. A settle carries no cost and posts nothing to Xero; what the supplier charges for the unit is a line on its bill.",
@@ -220,7 +220,7 @@ const purchaseCustodyRules: CollectionRule[] = [
   {
     id: "purchase-custody:receipt-to-inbound-bookings",
     source: "purchase-receipts",
-    target: "bookings-inbound",
+    target: "bookings",
     mode: "co-write",
     invariant:
       "A purchase's inbound bookings reconcile from its receipt and its lines in the same commit: one booking per (purchase, product, leg, component signature) grain of a Buy or Subrent row (a kit header books nothing), its `quantity` the receipt rows' physical count, `quantity_ordered` the purchase lines', its breakdown `calculateInboundBreakdown` over the purchase status (history carried, the rest `committed`; none on a canceled purchase). A grain the purchase no longer implies is kept at `quantity_ordered: 0` while it holds custody history and deleted while it is plan only. A Buy and a Subrent of one product on one leg are refused, since they would share a booking.",
@@ -233,7 +233,7 @@ const purchaseCustodyRules: CollectionRule[] = [
   },
   {
     id: "purchase-custody:inbound-bookings-to-purchase",
-    source: "bookings-inbound",
+    source: "bookings",
     target: "purchases",
     mode: "co-write",
     invariant:
@@ -284,7 +284,7 @@ const EXCHANGE_TAKE_BACK: EnforcementRef = {
 const updateInboundBookingRules: CollectionRule[] = [
   {
     id: "update-inbound-booking:booking-to-transactions",
-    source: "bookings-inbound",
+    source: "bookings",
     target: "transactions",
     mode: "co-write",
     invariant:
@@ -299,7 +299,7 @@ const updateInboundBookingRules: CollectionRule[] = [
   },
   {
     id: "update-inbound-booking:booking-to-out-of-service",
-    source: "bookings-inbound",
+    source: "bookings",
     target: "out-of-service",
     mode: "co-write",
     invariant:
@@ -313,7 +313,7 @@ const updateInboundBookingRules: CollectionRule[] = [
       {
         source: [],
         target: ["sources"],
-        transform: "[{collection:'purchases', uid, label: 'PO-' + number}, {collection:'bookings-inbound', uid: booking.uid, label}]",
+        transform: "[{collection:'purchases', uid, label: 'PO-' + number}, {collection:'bookings', uid: booking.uid, label}]",
       },
     ],
   },
@@ -472,9 +472,9 @@ const updatePurchaseBillRules: CollectionRule[] = [
     ],
   },
   {
-    id: "update-purchase:row-moves-to-bookings-inbound",
+    id: "update-purchase:row-moves-to-bookings",
     source: "purchases",
-    target: "bookings-inbound",
+    target: "bookings",
     mode: "co-write",
     invariant:
       "The payable twin of `update-order:row-moves-to-bookings` (ruling 80; api-cloudrun#1553, D8). An inbound booking's staged claims — its `staged` units in the staging inbox, per purchase row — follow their row: in the commit that posts a receipt row-move pair, every claim naming the moved row's OLD path is re-keyed to the NEW one, at the same location and quantity, from the map the pair is posted from. The inbound booking is rewritten for every row the write moves, claims or not, so a put-away racing the move loses its compare-and-swap.",
@@ -784,7 +784,7 @@ const updatePurchaseTransaction: TransactionDefinition = {
     "update-purchase:purchase-to-bills",
     "update-purchase:purchase-to-row-moves",
     "update-purchase:row-moves-to-out-of-service",
-    "update-purchase:row-moves-to-bookings-inbound",
+    "update-purchase:row-moves-to-bookings",
   ],
 };
 
@@ -813,7 +813,7 @@ const SUBRENT_REBOOK_JOURNAL: EnforcementRef = {
   kind: "test",
   ref: `${SUBRENT_EXTENSION_TESTS}::one session holds subrent_rebook_out on A and subrent_rebook_in on B`,
   clause:
-    "one subrent_rebook_out on A's booking naming A's row and one subrent_rebook_in on B's naming B's row per moved row, in one session, the out numbered first, the in naming A in sources[] under bookings-inbound",
+    "one subrent_rebook_out on A's booking naming A's row and one subrent_rebook_in on B's naming B's row per moved row, in one session, the out numbered first, the in naming A in sources[] under bookings",
   gates: true,
 };
 
@@ -837,7 +837,7 @@ const extendSubrentRules: CollectionRule[] = [
   {
     id: "extend-subrent:rebook-to-inbound-bookings",
     source: "purchases",
-    target: "bookings-inbound",
+    target: "bookings",
     mode: "co-write",
     invariant:
       "For each inbound booking grain a moved row belongs to, A's booking gives up k units of `held` and leg B's (the same grain on the new leg) is created holding `held: k`. The rebook is applied to the purchase's stored-booking view and per-row custody BEFORE the floors, the receipt sync and the reconcile read them, so the receipt keeps no `quantity_ordered: 0` row, B's booking carries its units rather than ordering k fresh ones, and the row floors read each row's units where they now stand. k never exceeds A's `held` at that grain, and the receipt row must agree with the purchase row. On a serialized product the operator names the units, each in A's `units.held`.",
@@ -850,23 +850,23 @@ const extendSubrentRules: CollectionRule[] = [
   },
   {
     id: "extend-subrent:inbound-bookings-to-transactions",
-    source: "bookings-inbound",
+    source: "bookings",
     target: "transactions",
     mode: "co-write",
     invariant:
-      "The re-attribution is journaled per moved ROW as a pair in one session: `subrent_rebook_out` on A's booking (custody {held → null}, `path_source_item` A's row) and `subrent_rebook_in` on B's ({null → held}, B's row, `sources[]` naming A under `bookings-inbound` exactly once). No lines and no ledger effect: nothing moved physically. On a serialized product both halves name the units and the roster is folded in the purchase transaction. The out half takes the lower number.",
+      "The re-attribution is journaled per moved ROW as a pair in one session: `subrent_rebook_out` on A's booking (custody {held → null}, `path_source_item` A's row) and `subrent_rebook_in` on B's ({null → held}, B's row, `sources[]` naming A under `bookings` exactly once). No lines and no ledger effect: nothing moved physically. On a serialized product both halves name the units and the roster is folded in the purchase transaction. The out half takes the lower number.",
     enforced_by: [SUBRENT_REBOOK_JOURNAL, SUBRENT_CUSTODY_REPLAY],
     transaction: "extend-subrent",
     fields: [
       { source: ["uid"], target: ["uid_booking"] },
       { source: ["breakdown", "held"], target: ["quantity"], transform: "k, the units re-attributed" },
-      { source: [], target: ["sources"], transform: "[{purchases}, {bookings-inbound: the other leg's}] on both halves" },
+      { source: [], target: ["sources"], transform: "[{purchases}, {bookings: the other leg's}] on both halves" },
     ],
   },
   {
     id: "undo-extend-subrent:rebook-to-inbound-bookings",
     source: "purchases",
-    target: "bookings-inbound",
+    target: "bookings",
     mode: "co-write",
     invariant:
       "For each inbound booking on leg B, its `held` (every unit it holds; nothing else may be non-zero) returns to leg A's booking at the same grain, which gains it or is re-created holding it, and B's falls to zero and is deleted by the reconcile as plan-only. Refused unless B is still exactly what the extension made (only `subrent_rebook_in` on its bookings, nothing sent back or settled since, no live bill billing B). A flat line's money merges back as the sum of A's and B's amounts, the extension charge included.",
@@ -878,11 +878,11 @@ const extendSubrentRules: CollectionRule[] = [
   },
   {
     id: "undo-extend-subrent:inbound-bookings-to-transactions",
-    source: "bookings-inbound",
+    source: "bookings",
     target: "transactions",
     mode: "co-write",
     invariant:
-      "The return is journaled as the reverse pair per row in one session: `subrent_rebook_out` on B's booking and `subrent_rebook_in` on A's, `sources[]` naming B under `bookings-inbound`. No lines and no ledger effect; on a serialized product both halves name the units.",
+      "The return is journaled as the reverse pair per row in one session: `subrent_rebook_out` on B's booking and `subrent_rebook_in` on A's, `sources[]` naming B under `bookings`. No lines and no ledger effect; on a serialized product both halves name the units.",
     enforced_by: [SUBRENT_UNDO_ROUND_TRIP, SUBRENT_CUSTODY_REPLAY],
     transaction: "undo-extend-subrent",
     fields: [

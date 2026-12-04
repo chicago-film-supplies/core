@@ -63,7 +63,8 @@ import {
   transitionSlot,
   type TransitionWireExtra,
 } from "./custody-transitions.ts";
-import { COMPONENT_TYPES, type ComponentTypeType, type OOSFlagReasonType } from "./common.ts";
+import type { OOSFlagReasonType } from "./common.ts";
+import type { BookingTypeType } from "./_booking-types.ts";
 import { isCollectionLineType } from "./order.ts";
 
 // ── Ownership ────────────────────────────────────────────────────────
@@ -112,11 +113,10 @@ export function ownsKey(bookingType: string, key: CustodyStage): boolean {
  * that wants the key list rather than the predicate. Derived, so it cannot
  * drift from the predicate.
  */
-export const OWNED_KEYS_BY_TYPE: Readonly<Record<ComponentTypeType, readonly CustodyStage[]>> = (() => {
-  const table = {} as Record<ComponentTypeType, readonly CustodyStage[]>;
-  for (const t of COMPONENT_TYPES) table[t] = CUSTODY_STAGES.filter((k) => ownsKey(t, k));
-  return table;
-})();
+export const OWNED_KEYS_BY_TYPE: Readonly<Record<BookingTypeType, readonly CustodyStage[]>> = {
+  sale: CUSTODY_STAGES.filter((k) => ownsKey("sale", k)),
+  rental: CUSTODY_STAGES.filter((k) => ownsKey("rental", k)),
+};
 
 /**
  * The movement-id slot an action occupies in one save, or `null` when it writes

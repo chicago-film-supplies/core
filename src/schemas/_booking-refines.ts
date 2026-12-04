@@ -1,9 +1,7 @@
 /**
- * The document refines BOTH booking grains run — the outbound `BookingSchema`
- * (`bookings`, an order's) and the inbound `InboundBookingSchema`
- * (`bookings-inbound`, a purchase's). One declaration per rule, so the two
- * collections cannot disagree about what a delivery or a collection means
- * (`api-cloudrun/.claude/plans/one-document-model.md` C5).
+ * The document refines of `BookingSchema` (`bookings`), which holds both
+ * ladders' bookings (W2 C13, ruling 233). Each rule is stated once for both
+ * ladders; {@link checkBookingLadder} is the one that reads the ladder.
  *
  * INTERNAL — not an entrypoint in `deno.json`'s `exports` map, and no barrel
  * re-exports it.
@@ -12,6 +10,8 @@
  */
 import type { z } from "zod";
 import { isCollectionLineType } from "./order.ts";
+import { CUSTODY_LADDERS } from "./custody-ladders.ts";
+import type { BookingLadderType } from "./transaction.ts";
 import { rowOffBookingIssue } from "../utils/booking-id.ts";
 
 /**
@@ -166,4 +166,56 @@ export function checkStagedClaims<K extends string>(
       });
     }
   };
+}
+
+/**
+ * A booking's `ladder` and `source` agree, and the outbound-only fields are
+ * stated exactly on the outbound ladder (ruling 233):
+ *
+ * - `source.collection` is the ladder's (`CUSTODY_LADDERS[l].source_collection`);
+ * - `source.uid` is the id's first segment — the ids are not prefixed, so this
+ *   is what ties a booking to its order or purchase;
+ * - the fields only one ladder states are read off the table
+ *   (`CUSTODY_LADDERS[l].booking_fields`): `shortage`, `subject` and
+ *   `organization` are non-null on an outbound booking, which may also carry
+ *   CRMS ids, and `null` on an inbound one, which carries no customer.
+ */
+export function checkBookingLadder(
+  doc: {
+    uid: string;
+    ladder: BookingLadderType;
+    source: { collection: string; uid: string };
+    shortage: number | null;
+    subject: string | null;
+    organization: object | null;
+    crms_id?: number | null;
+    crms_product_id?: number | null;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  const want = CUSTODY_LADDERS[doc.ladder].source_collection;
+  if (doc.source.collection !== want) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["source", "collection"],
+      message: `an ${doc.ladder} booking books a document in "${want}", not "${doc.source.collection}"`,
+    });
+  }
+  if (doc.uid.split(":")[0] !== doc.source.uid) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["source", "uid"],
+      message: "source.uid must be the document the booking id names (its first segment)",
+    });
+  }
+  const fields = CUSTODY_LADDERS[doc.ladder].booking_fields;
+  for (const key of ["shortage", "subject", "organization", "crms_id", "crms_product_id"] as const) {
+    const value = doc[key];
+    const stated = value !== undefined && value !== null;
+    if (fields.required.includes(key) && !stated) {
+      ctx.addIssue({ code: "custom", path: [key], message: `an ${doc.ladder} booking states its ${key}` });
+    } else if (stated && !fields.required.includes(key) && !fields.optional.includes(key)) {
+      ctx.addIssue({ code: "custom", path: [key], message: `an ${doc.ladder} booking states no ${key}, so it is null` });
+    }
+  }
 }

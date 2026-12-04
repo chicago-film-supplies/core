@@ -92,11 +92,9 @@ import {
   type CustodyStage,
   INBOUND_RECEIVED_KEYS,
   INBOUND_RETURNED_KEYS,
-  type InboundLineType,
+  type BookingTypeType,
   isKitHeaderLine,
-  type LadderLineType,
   OOS_BREAKDOWN_TERMINAL_KEYS,
-  type OutboundLineType,
   stageCloses,
   stageOwned,
   sumOOSBuckets,
@@ -104,7 +102,6 @@ import {
 import type {
   BookingBreakdown,
   BookingStatusType,
-  ComponentTypeType,
   FirestoreTimestampType,
   FirestoreTimestampValue,
   OOSBreakdown,
@@ -159,17 +156,17 @@ import type { StageCounts } from "./custody-status.ts";
  *   same set (a planted flip of the sale's ownership edge moved no answer),
  *   so a clause for it would be one no test can make fail.
  */
-export function stageDemands(type: OutboundLineType, stage: CustodyStage): boolean {
+export function stageDemands(type: BookingTypeType, stage: CustodyStage): boolean {
   return demandsAt("outbound", type, stage);
 }
 
 /** {@link stageDemands}, generic over the ladder so {@link availabilityUnits} needs no cast. */
-function demandsAt<L extends BookingLadderType>(ladder: L, type: LadderLineType<L>, stage: CustodyStage): boolean {
+function demandsAt<L extends BookingLadderType>(ladder: L, type: BookingTypeType, stage: CustodyStage): boolean {
   return chainIndex(stage) >= chainIndex("committed") && !stageCloses(ladder, type, stage);
 }
 
 /** {@link stageSupplies}, generic over the ladder so {@link availabilityUnits} needs no cast. */
-function suppliesAt<L extends BookingLadderType>(ladder: L, type: LadderLineType<L>, stage: CustodyStage): boolean {
+function suppliesAt<L extends BookingLadderType>(ladder: L, type: BookingTypeType, stage: CustodyStage): boolean {
   return !stageCloses(ladder, type, stage) && !stageOwned(ladder, type, stage);
 }
 
@@ -207,7 +204,7 @@ export function stageClaimsShelf(stage: CustodyStage): boolean {
  * Liveness is not a stage question: only an initiator whose status `creates`
  * supply supplies anything ({@link supplyFromPurchase}'s `active` filter).
  */
-export function stageSupplies(type: InboundLineType, stage: CustodyStage): boolean {
+export function stageSupplies(type: BookingTypeType, stage: CustodyStage): boolean {
   return suppliesAt("inbound", type, stage);
 }
 
@@ -239,7 +236,7 @@ export function ladderAvailabilityEffect(ladder: BookingLadderType): Availabilit
  */
 export function availabilityUnits<L extends BookingLadderType>(
   ladder: L,
-  type: LadderLineType<L>,
+  type: BookingTypeType,
   stages: StageCounts,
 ): number {
   const counts = ladderAvailabilityEffect(ladder) === "demand" ? demandsAt : suppliesAt;
@@ -255,7 +252,7 @@ export function availabilityUnits<L extends BookingLadderType>(
 /** Just enough of a booking to answer either consumption question. */
 export interface StockConsumingBooking {
   breakdown: BookingBreakdown;
-  type: ComponentTypeType;
+  type: BookingTypeType;
 }
 
 /**
@@ -720,7 +717,7 @@ const SUPPLY_BUCKETS: Readonly<Record<"unreceived" | "kept" | "returned", readon
  * outgrown the line's counts — the W2 cutover's move of supply onto the
  * inbound bookings, where {@link availabilityUnits} reads every stage.
  */
-function bucketSupplies(type: InboundLineType, bucket: keyof typeof SUPPLY_BUCKETS): boolean {
+function bucketSupplies(type: BookingTypeType, bucket: keyof typeof SUPPLY_BUCKETS): boolean {
   const verdicts = new Set(SUPPLY_BUCKETS[bucket].map((stage) => stageSupplies(type, stage)));
   if (verdicts.size !== 1) {
     throw new Error(`supplyFromPurchase: a ${type} line's ${bucket} custody mixes supplying and non-supplying stages`);
@@ -734,7 +731,7 @@ function bucketSupplies(type: InboundLineType, bucket: keyof typeof SUPPLY_BUCKE
  * that is `quantity − returned` on a Subrent and `quantity − received` on a Buy
  * (`remainingToReceive`), and `tests/stock-predicates.test.ts` pins both.
  */
-function lineSupply(type: InboundLineType, quantity: number, custody: InitiatorLineCustody): number {
+function lineSupply(type: BookingTypeType, quantity: number, custody: InitiatorLineCustody): number {
   const units = {
     unreceived: quantity - custody.received,
     kept: custody.received - custody.returned,

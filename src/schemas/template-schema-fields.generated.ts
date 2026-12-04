@@ -663,7 +663,7 @@ export const templateSchemaFields: Partial<
     { path: "orders[].destinations[].bookings[].uid", type: "union" },
     { path: "orders[].destinations[].bookings[].uid_product", type: "string" },
     { path: "orders[].destinations[].bookings[].name", type: "string" },
-    { path: "orders[].destinations[].bookings[].type", type: "rental | sale | service | surcharge" },
+    { path: "orders[].destinations[].bookings[].type", type: "sale | rental" },
     { path: "orders[].destinations[].bookings[].status", type: "quoted | committed | part_staged | staged | active | complete" },
     { path: "orders[].destinations[].bookings[].quantity", type: "number" },
     { path: "orders[].destinations[].bookings[].shortage", type: "number" },

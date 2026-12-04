@@ -1239,22 +1239,15 @@ Deno.test("a restage line's rules are in the TYPE as well as the schema (api-clo
   const base = { from: LOC_A, to: LOC_B, quantity: 2 };
   const plain: StoreTransferLineInputType = { ...base, oos: null };
   const restage: StoreTransferLineInputType = { ...base, oos: null, uid_booking: BOOKING, path_source_item: OUTBOUND_ROW };
-  const inbound: StoreTransferLineInputType = { ...base, oos: null, uid_booking_inbound: BOOKING, path_source_item: OUTBOUND_ROW };
   const refused: Array<[string, StoreTransferLineInputType]> = [
     // @ts-expect-error a restage names its row
     ["restage with no row", { ...base, oos: null, uid_booking: BOOKING }],
-    // @ts-expect-error an inbound restage names its row
-    ["inbound restage with no row", { ...base, oos: null, uid_booking_inbound: BOOKING }],
     // @ts-expect-error a row with no booking names nothing
     ["row with no booking", { ...base, oos: null, path_source_item: OUTBOUND_ROW }],
-    // @ts-expect-error a restage names ONE booking
-    ["both bookings", { ...base, oos: null, uid_booking: BOOKING, uid_booking_inbound: BOOKING, path_source_item: OUTBOUND_ROW }],
     // @ts-expect-error a restage never moves an out-of-service record's units
     ["restage of a record", { ...base, oos: { uid: OOS }, uid_booking: BOOKING, path_source_item: OUTBOUND_ROW }],
-    // @ts-expect-error an inbound restage never moves an out-of-service record's units
-    ["inbound restage of a record", { ...base, oos: { uid: OOS }, uid_booking_inbound: BOOKING, path_source_item: OUTBOUND_ROW }],
   ];
-  for (const line of [plain, restage, inbound]) assertEquals(StoreTransferLineInput.safeParse(line).success, true);
+  for (const line of [plain, restage]) assertEquals(StoreTransferLineInput.safeParse(line).success, true);
   for (const [why, line] of refused) assertEquals(StoreTransferLineInput.safeParse(line).success, false, why);
 });
 

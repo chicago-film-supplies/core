@@ -120,7 +120,13 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // The one author of a booking's collection fields (api-cloudrun#1154) — a
   // WRITER decides them; a template reads `destinations.collection` off the
   // booking or order it renders.
-  bookings: ["bookingCollectionFor"],
+  bookings: [
+    "bookingCollectionFor",
+    // A kept booking's custody (ruling 234): a writer's reconcile decides it.
+    "keptBooking",
+    // Throws on a purchase's booking, and a render must never throw.
+    "outboundBooking",
+  ],
   destinations: [
     "applyDestinationStreet2",
     "computeDestinationNode",

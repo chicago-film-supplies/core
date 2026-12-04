@@ -1,5 +1,15 @@
 /**
- * Booking document schema — Firestore collection: bookings
+ * Booking document schema — Firestore collection: `bookings`, BOTH ladders.
+ *
+ * One collection holds an order's bookings (`ladder: "outbound"`) and a
+ * purchase's (`ladder: "inbound"`), custody unification W2 step C13 (ruling
+ * 233; `api-cloudrun/.claude/plans/custody-unification.md`). Every booking
+ * names the document it books as `source`, a `DocSource` narrowed to the
+ * ladder's collection (`CUSTODY_LADDERS[l].source_collection`). The ids are not
+ * prefixed: order and purchase uids are disjoint auto-ids, so `source.uid` (the
+ * id's first segment) already says which ladder a booking is on.
+ *
+ * @module
  */
 import { z } from "zod";
 import { BookingId, FirestoreId, ItemUid } from "./_uid.ts";
@@ -12,12 +22,23 @@ import {
   BookingUnitSetsSchema,
 } from "./_breakdown.ts";
 import { BookingActions, type BookingActionType } from "./custody.ts";
-import { checkBookingCollection, checkBookingDelivery, checkBookingUnitsWithin, checkStagedClaims } from "./_booking-refines.ts";
+import {
+  checkBookingCollection,
+  checkBookingDelivery,
+  checkBookingLadder,
+  checkBookingUnitsWithin,
+  checkStagedClaims,
+} from "./_booking-refines.ts";
+import {
+  BOOKING_SOURCE_COLLECTIONS,
+  type BookingSourceCollection,
+  BookingTypeEnum,
+  type BookingTypeType,
+} from "./_booking-types.ts";
+import { BOOKING_LADDERS, type BookingLadderType } from "./transaction.ts";
 import {
   Address,
   type AddressType,
-  ComponentTypeEnum,
-  type ComponentTypeType,
   FirestoreTimestamp,
   type FirestoreTimestampType,
   OrgSnapshotCore,
@@ -80,10 +101,42 @@ export {
 } from "./_breakdown.ts";
 
 export {
-  INBOUND_BOOKING_TYPES,
-  type InboundBookingTypeType,
-  InboundBookingTypeEnum,
-} from "./_inbound-breakdown.ts";
+  BOOKING_SOURCE_COLLECTIONS,
+  BOOKING_TYPES,
+  type BookingLadderField,
+  type BookingLadderFields,
+  type BookingSourceCollection,
+  BookingTypeEnum,
+  type BookingTypeType,
+} from "./_booking-types.ts";
+
+/**
+ * The document a booking books: its order (outbound) or its purchase
+ * (inbound). A `DocSource` narrowed to the two collections that book, so it is
+ * assignable wherever a `DocSourceType` is read (a movement's `sources[]`, an
+ * out-of-service record's) without a cast. Queried as `source.uid` (ruling 233).
+ */
+export interface BookingSource {
+  collection: BookingSourceCollection;
+  uid: string;
+}
+
+/** Zod schema for {@link BookingSource}. */
+export const BookingSourceSchema: z.ZodType<BookingSource> = z.strictObject({
+  collection: z.enum(BOOKING_SOURCE_COLLECTIONS),
+  uid: FirestoreId,
+});
+
+/**
+ * The customer snapshot an OUTBOUND booking carries: the order's organization,
+ * for the pick sheets and the bookings table. `null` on an inbound booking —
+ * the purchase and its receipt carry the supplier.
+ */
+export interface BookingOrganization {
+  uid: string | null;
+  path: OrgPathNodeType[];
+  crms_id: number | null;
+}
 
 /**
  * One location entry of a booking's `stores`: a PLAN entry (where the allocator
@@ -146,7 +199,13 @@ export type BookingStore = StoreEntryBase<BookingStoreLocation>;
  */
 export interface Booking {
   uid: string;
-  uid_order: string;
+  /** Which ladder: an order's booking (`outbound`) or a purchase's (`inbound`). Refined to agree with {@link source}. */
+  ladder: BookingLadderType;
+  /**
+   * The order or purchase this booking books. Its `uid` is the id's first
+   * segment and its `collection` is the ladder's (`checkBookingLadder`).
+   */
+  source: BookingSource;
   uid_product: string;
   /**
    * `null` for a top-level (non-component) occurrence; else the 12-hex digest
@@ -172,8 +231,9 @@ export interface Booking {
    */
   component_signature_hash: string | null;
   name: string;
+  /** The order's or the purchase's number. */
   number: number;
-  type: ComponentTypeType;
+  type: BookingTypeType;
   status: BookingStatusType;
   /**
    * The PHYSICAL number — how many units of this product this booking's
@@ -190,27 +250,31 @@ export interface Booking {
    */
   quantity: number;
   /**
-   * What the ORDER asked for at this booking's grain — Σ `item.quantity` over
-   * the consolidated order lines, which is exactly what `quantity` alone used
-   * to carry.
+   * What the order or purchase asked for at this booking's grain — Σ line
+   * quantity over the consolidated lines. `0` on a KEPT booking (its line was
+   * closed with units in hand).
    *
-   * ⚠️ **Optional, not required, and for the same reason as
-   * `component_signature_hash` directly above** — every booking stored before
-   * this field existed carries no such key, and this repo's required-field
-   * procedure (`core/CLAUDE.md`) is measure + backfill BEFORE tightening, not
-   * in the commit that introduces the field. An absent key means "never
-   * diverged from `quantity`", which is what it was for the whole corpus.
-   *
-   * 🔴 **Growing `quantity` in place without this field ERASES the order's
+   * 🔴 **Growing `quantity` in place without this field ERASES the source's
    * number from the booking** and turns "we over-sent" into "this is what was
    * ordered" — which is why the two-operand split exists here rather than a
    * single mutable number. The same split already exists one document over:
    * `FulfillmentLineItem` carries `quantity` (picker-owned, physical) beside
-   * `quantity_ordered` (the order's quantity, stamped on every line).
+   * `quantity_ordered`.
+   *
+   * ⭐ **Required on both ladders since W2 C13.** Key-presence census
+   * 2026-12-04: 8,966 / 8,966 prod and 8,983 / 8,983 dev outbound bookings
+   * state it; every inbound booking always has.
    */
-  quantity_ordered?: number;
-  shortage: number;
-  subject: string;
+  quantity_ordered: number;
+  /**
+   * How many units the allocator could not place on a shelf. OUTBOUND only: a
+   * purchase draws on no shelf, so an inbound booking states `null`
+   * (`checkBookingLadder`).
+   */
+  shortage: number | null;
+  /** The order's subject. OUTBOUND only; `null` on an inbound booking. */
+  subject: string | null;
+  /** CRMS ids, written by the retired CRMS sync. Outbound history only: an inbound booking never states one. */
   crms_id?: number | null;
   crms_product_id?: number | null;
   breakdown: BookingBreakdown;
@@ -244,11 +308,8 @@ export interface Booking {
     delivery: BookingDestinationRef | null;
     collection: BookingDestinationRef | null;
   };
-  organization: {
-    uid: string | null;
-    path: OrgPathNodeType[];
-    crms_id: number | null;
-  };
+  /** The order's organization. OUTBOUND only; `null` on an inbound booking. */
+  organization: BookingOrganization | null;
   stores: BookingStore[];
   query_by_uid_store: string[];
   query_by_uid_location: string[];
@@ -260,6 +321,8 @@ export interface Booking {
   uid_destination_delivery: string;
   /**
    * The collection ADDRESS — or `null` on a booking that does not come back.
+   * On an inbound booking a Subrent (`rental`) goes back to its supplier from
+   * here; a Buy (`sale`) never leaves CFS.
    *
    * 🔴 **A booking's collection is decided by its OWN `type`**
    * (api-cloudrun#1154): a `rental` returns and carries its pair's collection
@@ -564,7 +627,7 @@ export const PrepShortfall: z.ZodType<PrepShortfallType> = z.object({
  * operator learns that row `from_path_source_item` lost units it had staged.
  *
  * Both levers carry it: `PUT /fulfillments/{uid}/bookings` and `PUT /bookings/{uid}`
- * (outbound `bookings`), and `PUT /purchase-receipts/{uid}/bookings` (`bookings-inbound`).
+ * (outbound), and `PUT /purchase-receipts/{uid}/bookings` (inbound).
  */
 export interface StagedFromOtherRowType {
   /** The booking whose claim was drawn. */
@@ -634,54 +697,38 @@ export const UpdateBookingResponse: z.ZodType<UpdateBookingResponseType> = z.obj
   staged_from_other_rows: z.array(StagedFromOtherRow).optional(),
 });
 
-/**
- * The fields an OUTBOUND booking (`bookings`, an order's) and an INBOUND one
- * (`bookings-inbound`, a purchase's — the 7a contract beta) declare identically:
- * one instance per field, referenced key by key from each schema
- * (`api-cloudrun/.claude/plans/one-document-model.md` C5).
- *
- * ⭐ **Referenced PER KEY, not spread — the `TotalsCore` answer
- * (`schemas/order.ts`), for the same reason.** A schema's key order is its
- * column order, and these fields are interleaved with outbound-only ones
- * (`uid_order`, `organization`, `subject`, …); a spread would move every
- * outbound column. Each schema keeps its own order.
- *
- * 🔴 **So the anti-drift guarantee is `tests/booking-core-parity.test.ts`**,
- * which asserts INSTANCE identity: `z.globalRegistry` is keyed on the instance,
- * so a re-declared twin would carry none of these `.meta()` headings.
- *
- * What is NOT here, because the two collections genuinely differ: `uid`,
- * `number` (its `linkTo` names a different detail page), `type` (inbound is
- * `sale | rental`), `status`, `breakdown`, `units` and `quantity_ordered`
- * (inbound is required from day one). Outbound only: `uid_order`,
- * `organization`, `subject`, `crms_id`, `crms_product_id`, `shortage`.
- *
- * ⚠️ **Not on the `@cfs/core/schemas` barrel**, as `TotalsCore` is not: no
- * consumer assembles a booking from parts.
- */
-export const BOOKING_CORE: {
-  uid_product: z.ZodType<string>;
-  component_signature_hash: z.ZodType<string | null>;
-  name: z.ZodType<string>;
-  quantity: z.ZodType<number>;
-  dates: z.ZodType<Booking["dates"]>;
-  destinations: z.ZodType<Booking["destinations"]>;
-  stores: z.ZodType<BookingStore[]>;
-  query_by_uid_store: z.ZodType<string[]>;
-  query_by_uid_location: z.ZodType<string[]>;
-  uid_destination_delivery: z.ZodType<string>;
-  uid_destination_collection: z.ZodType<string | null>;
-  version: z.ZodType<number>;
-  created_at: z.ZodType<FirestoreTimestampType>;
-  updated_at: z.ZodType<FirestoreTimestampType>;
-} = {
+/** Zod schema for Booking. Key order is the column order. */
+export const BookingSchema: z.ZodType<Booking> = z.strictObject({
+  uid: BookingId,
+  ladder: z.enum(BOOKING_LADDERS).meta({ column: true, label: "Ladder" }),
+  source: BookingSourceSchema,
   uid_product: FirestoreId,
   // Required and NULLABLE — see the interface field's own note: `null` is the
   // 3-segment (top-level) id, and every stored booking states one or the other.
   component_signature_hash: z.string().regex(/^[0-9a-f]{12}$/, "Must be a 12-hex component signature hash")
     .nullable(),
   name: z.string().meta({ column: true, label: "Product", linkTo: "productDetail" }),
+  // No `linkTo`: `TableCell` resolves a link through the uid of the object the
+  // value sits in, which for a bare `number` is the BOOKING's uid, naming
+  // neither the fulfillment nor the purchase. Both former targets were dead.
+  number: z.int().meta({ column: true, label: "#", serverSortVia: "number" }),
+  type: BookingTypeEnum.meta({ column: true, label: "Type" }),
+  status: BookingStatusEnum.meta({ column: true, label: "Status" }),
   quantity: z.int().meta({ serverSortVia: "quantity", column: true, label: "Quantity" }),
+  // Not "Ordered": that heading is `breakdown.committed`'s on the outbound ladder (display rule T9).
+  quantity_ordered: z.int().min(0).meta({ column: true, label: "Quantity ordered" }),
+  shortage: z.int().nullable().meta({ column: true, label: "Shortage" }),
+  // `mask` — see the note on `subject` in `order.ts`; same field, same ruling.
+  subject: z.string().nullable().meta({ pii: "mask", column: true, label: "Subject" }),
+  // crms_id and crms_product_id were written back post-transaction by the retired CRMS sync
+  crms_id: z.int().nullable().optional(),
+  crms_product_id: z.int().nullable().optional(),
+  // One breakdown on both ladders; its column headings are the OUTBOUND
+  // ladder's. A per-row heading is not a thing a column can state, so the
+  // inbound labels (`INBOUND_STAGE_LABELS`) are the custody page's, not the table's.
+  breakdown: BookingBreakdownSchema,
+  // Required-nullable — see the interface field's own note. `null` is "not unit-tracked".
+  units: BookingUnitSetsSchema.nullable(),
   dates: z.strictObject({
     start: chicagoInstant().meta({ serverSortVia: "dates.start_fs", column: true, label: "Start" }).nullable(),
     start_fs: FirestoreTimestamp.nullable(),
@@ -692,6 +739,10 @@ export const BOOKING_CORE: {
     delivery: BookingDestinationRefSchema.nullable().meta({ label: "Delivery" }),
     collection: BookingDestinationRefSchema.nullable().meta({ label: "Collection" }),
   }),
+  organization: z.strictObject({
+    ...OrgSnapshotCore,
+    crms_id: z.int().nullable(),
+  }).nullable().meta({ label: "Organization" }),
   stores: z.array(BookingStoreSchema).meta({ label: "Store" }),
   query_by_uid_store: z.array(FirestoreId),
   query_by_uid_location: z.array(FirestoreId),
@@ -700,57 +751,23 @@ export const BOOKING_CORE: {
   version: z.int().min(0).default(0),
   created_at: FirestoreTimestamp.meta({ column: true, label: "Created" }),
   updated_at: FirestoreTimestamp.meta({ column: true, label: "Updated" }),
-};
-
-/** Zod schema for Booking. */
-export const BookingSchema: z.ZodType<Booking> = z.strictObject({
-  // Key order is this schema's own and is preserved exactly — see `BOOKING_CORE`.
-  uid: BookingId,
-  uid_order: FirestoreId,
-  uid_product: BOOKING_CORE.uid_product,
-  component_signature_hash: BOOKING_CORE.component_signature_hash,
-  name: BOOKING_CORE.name,
-  number: z.int().meta({ column: true, label: "#", linkTo: "fulfillmentDetail", serverSortVia: "number" }),
-  type: ComponentTypeEnum.meta({ column: true, label: "Type" }),
-  status: BookingStatusEnum.meta({ column: true, label: "Status" }),
-  quantity: BOOKING_CORE.quantity,
-  // Optional, not required — see the interface field's own note. No `column`
-  // meta on purpose: every stored booking reads it as absent today, and a
-  // column that is blank on 7,306 rows is not a column.
-  quantity_ordered: z.int().min(0).optional(),
-  shortage: z.int().meta({ column: true, label: "Shortage" }),
-  // `mask` — see the note on `subject` in `order.ts`; same field, same ruling.
-  subject: z.string().meta({ pii: "mask", column: true, label: "Subject" }),
-  // crms_id and crms_product_id are written back post-transaction by CRMS sync
-  crms_id: z.int().nullable().optional(),
-  crms_product_id: z.int().nullable().optional(),
-  breakdown: BookingBreakdownSchema,
-  // Required-nullable — see the interface field's own note. `null` is "not unit-tracked".
-  units: BookingUnitSetsSchema.nullable(),
-  dates: BOOKING_CORE.dates,
-  destinations: BOOKING_CORE.destinations,
-  organization: z.strictObject({
-    ...OrgSnapshotCore,
-    crms_id: z.int().nullable(),
-  }).meta({ label: "Organization" }),
-  stores: BOOKING_CORE.stores,
-  query_by_uid_store: BOOKING_CORE.query_by_uid_store,
-  query_by_uid_location: BOOKING_CORE.query_by_uid_location,
-  uid_destination_delivery: BOOKING_CORE.uid_destination_delivery,
-  uid_destination_collection: BOOKING_CORE.uid_destination_collection,
-  version: BOOKING_CORE.version,
-  created_at: BOOKING_CORE.created_at,
-  updated_at: BOOKING_CORE.updated_at,
-}).superRefine(checkBookingCollection).superRefine(checkBookingDelivery).superRefine(checkBookingUnitsWithin(BOOKING_UNIT_BUCKETS)).superRefine(checkStagedClaims("staged")).meta({
-  title: "Booking",
-  collection: "bookings",
-  displayDefaults: {
-    columns: ["number", "status", "organization.path", "quantity", "dates.start", "dates.end"],
-    filters: {},
-    sort: { column: "number", direction: "desc" },
-    groupBy: [
-      { field: null, label: "None" },
-      { field: "status", label: "Status", kind: "enum" },
-    ],
-  },
-});
+})
+  .superRefine(checkBookingLadder)
+  .superRefine(checkBookingCollection)
+  .superRefine(checkBookingDelivery)
+  .superRefine(checkBookingUnitsWithin(BOOKING_UNIT_BUCKETS))
+  .superRefine(checkStagedClaims("staged"))
+  .meta({
+    title: "Booking",
+    collection: "bookings",
+    displayDefaults: {
+      columns: ["number", "status", "organization.path", "quantity", "dates.start", "dates.end"],
+      filters: {},
+      sort: { column: "number", direction: "desc" },
+      groupBy: [
+        { field: null, label: "None" },
+        { field: "ladder", label: "Ladder", kind: "enum" },
+        { field: "status", label: "Status", kind: "enum" },
+      ],
+    },
+  });

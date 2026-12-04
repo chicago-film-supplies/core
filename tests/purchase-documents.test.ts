@@ -2232,7 +2232,7 @@ function payableRecord(mark: "mark_lost" | "receive_flag", quantity: number, ext
     status: "active",
     quantity,
     breakdown: { returned_to_service: 0 },
-    query_by_sources: [`purchases:${PURCHASE}`, `bookings-inbound:${BUY_BOOKING}`],
+    query_by_sources: [`purchases:${PURCHASE}`, `bookings:${BUY_BOOKING}`],
     // Its CAUSE row (ruling 65a D8): the Buy row the inbound booking belongs to.
     path_source_item: [DIV, lid(2)],
     ...extra,
@@ -2281,18 +2281,18 @@ Deno.test("F12: a unit RECEIVED damaged expects nothing billed (ruling 97); a bi
   assertEquals(oosEntriesOf(computeDocumentDiffs(sources, { kind: "purchase", uid: PURCHASE }, DIFF_CTX)).placed, { [BUY_KEY]: ["f0 i1"] });
 });
 
-Deno.test("F12: a record with no `bookings-inbound:` of THIS purchase is unplaced, never dropped; one naming no purchase or a cleaning reason is not compared", () => {
+Deno.test("F12: a record with no `bookings:` of THIS purchase is unplaced, never dropped; one naming no purchase or a cleaning reason is not compared", () => {
   const bare = payableRecord("mark_lost", 1, { query_by_sources: [`purchases:${PURCHASE}`] });
   const elsewhere = payableRecord("mark_lost", 1, {
     uid: movementId(SESSION, "mark_lost", "elsewhere"),
-    query_by_sources: [`purchases:${PURCHASE}`, `bookings-inbound:testpurch20000000000:${lid(2)}:${DIV}`],
+    query_by_sources: [`purchases:${PURCHASE}`, `bookings:testpurch20000000000:${lid(2)}:${DIV}`],
   });
   const otherPo = payableRecord("mark_lost", 1, { uid: movementId(SESSION, "mark_lost", "other"), query_by_sources: ["purchases:testpurch20000000000"] });
   const cleaning = payableRecord("mark_lost", 1, { uid: movementId(SESSION, "mark_cleaning", "c"), reason: "cleaning" });
   // A record naming ANOTHER purchase's inbound booking first is still placed by THIS one's.
   const both = payableRecord("mark_lost", 1, {
     uid: movementId(SESSION, "mark_lost", "both"),
-    query_by_sources: [`purchases:${PURCHASE}`, `bookings-inbound:testpurch20000000000:${lid(2)}:${DIV}`, `bookings-inbound:${BUY_BOOKING}`],
+    query_by_sources: [`purchases:${PURCHASE}`, `bookings:testpurch20000000000:${lid(2)}:${DIV}`, `bookings:${BUY_BOOKING}`],
   });
   const diff = computeDocumentDiffs(oosSources([bare, elsewhere, otherPo, cleaning, both]), { kind: "purchase", uid: PURCHASE }, DIFF_CTX);
   assertEquals(oosEntriesOf(diff), { placed: { [BUY_KEY]: ["f1 i0"] }, unplaced: ["f1 i0", "f1 i0"] });
@@ -2305,7 +2305,7 @@ Deno.test("F12 / D8: a record is placed at the row it NAMES; one caused on an or
   // A customer's loss of a subrented unit, settled back here: its row is the ORDER's, so the
   // purchase side reads the settle's inbound booking, which one row owns.
   const settled = payableRecord("mark_lost", 1, {
-    query_by_sources: [`orders:testorder10000000000`, `bookings:testorder10000000000:${lid(2)}:${DIV}`, `purchases:${PURCHASE}`, `bookings-inbound:${BUY_BOOKING}`],
+    query_by_sources: [`orders:testorder10000000000`, `bookings:testorder10000000000:${lid(2)}:${DIV}`, `purchases:${PURCHASE}`, `bookings:${BUY_BOOKING}`],
     path_source_item: [DIV, lid(2)],
   });
   assertEquals(oosEntriesOf(computeDocumentDiffs(oosSources([settled]), { kind: "purchase", uid: PURCHASE }, DIFF_CTX)).placed, { [BUY_KEY]: ["f1 i0"] });

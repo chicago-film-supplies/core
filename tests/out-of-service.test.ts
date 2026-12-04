@@ -203,11 +203,11 @@ Deno.test("OutOfServiceSchema: path_source_item is REQUIRED-nullable and on the 
   assertEquals(issues({ ...outbound, path_source_item: [LEG, "otherprod00000000000"] }), ["path_source_item"], "another item");
   assertEquals(issues({ ...validOOS, path_source_item: [LEG, "testprod100000000000"] }), ["path_source_item"], "no booking to be on");
   // Received damaged: the cause is the inbound booking. A later settle may append another.
-  const received = { ...validOOS, query_by_sources: ["purchases:testpurch10000000000", `bookings-inbound:${inbound}`] };
+  const received = { ...validOOS, query_by_sources: ["purchases:testpurch10000000000", `bookings:${inbound}`] };
   assertEquals(issues({ ...received, path_source_item: [LEG, "testprod100000000000"] }), []);
   assertEquals(issues({ ...received, path_source_item: [OTHER_LEG, "testprod100000000000"] }), ["path_source_item"]);
   // A customer's loss settled back to the supplier: the outbound booking is the cause, and wins.
-  const settled = { ...outbound, query_by_sources: [...outbound.query_by_sources, "purchases:testpurch10000000000", `bookings-inbound:testpurch10000000000:testprod100000000000:${OTHER_LEG}`] };
+  const settled = { ...outbound, query_by_sources: [...outbound.query_by_sources, "purchases:testpurch10000000000", `bookings:testpurch10000000000:testprod100000000000:${OTHER_LEG}`] };
   assertEquals(issues({ ...settled, path_source_item: [LEG, "testprod100000000000"] }), []);
   assertEquals(issues({ ...settled, path_source_item: [OTHER_LEG, "testprod100000000000"] }), ["path_source_item"], "the resolution row is not the cause");
   // Two outbound bookings named: no single cause.

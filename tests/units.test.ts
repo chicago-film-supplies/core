@@ -419,7 +419,7 @@ Deno.test("foldRosterUnits: the SUBRENT rebook pair (ruling 57) moves nothing th
     service: null,
     lines: [],
     units: numbers.map((n) => ({ uid_unit: `unit-${n}`, number: n, serial_number: null })),
-    sources: [{ collection: "bookings-inbound", uid: "po:other:leg" }],
+    sources: [{ collection: "bookings", uid: "po:other:leg" }],
   });
   assertEquals(foldRosterUnits(start, half("subrent_rebook_out", [1001, 1002, 1003])), start);
   assertEquals(foldRosterUnits(start, half("subrent_rebook_in", [1001, 1002, 1003])), start);

@@ -15,14 +15,13 @@
  *   deno task generate-custody-doc            # write the file
  *   deno run --allow-read scripts/generate-custody-doc.ts --stdout
  */
-import { COMPONENT_TYPES } from "../src/schemas/common.ts";
 import {
   CUSTODY_LADDERS,
   CUSTODY_STAGES,
   CUSTODY_TRANSITION_IDS,
   CUSTODY_TRANSITIONS,
   type CustodyStage,
-  INBOUND_BOOKING_TYPES,
+  BOOKING_TYPES,
   INITIATOR_DERIVATION,
   isLadderTransition,
   type LadderTransition,
@@ -76,19 +75,19 @@ function flags(owned: boolean, closes: boolean, live: boolean): string {
 
 function derivedSection(): string {
   const outbound = table(
-    ["stage", ...COMPONENT_TYPES],
+    ["stage", ...BOOKING_TYPES],
     CUSTODY_STAGES.map((s: CustodyStage) => [
       `\`${s}\``,
-      ...COMPONENT_TYPES.map((t) =>
+      ...BOOKING_TYPES.map((t) =>
         flags(stageOwned("outbound", t, s), stageCloses("outbound", t, s), stageLive("outbound", t, s))
       ),
     ]),
   );
   const inbound = table(
-    ["stage", ...INBOUND_BOOKING_TYPES],
+    ["stage", ...BOOKING_TYPES],
     CUSTODY_STAGES.map((s: CustodyStage) => [
       `\`${s}\``,
-      ...INBOUND_BOOKING_TYPES.map((t) =>
+      ...BOOKING_TYPES.map((t) =>
         flags(stageOwned("inbound", t, s), stageCloses("inbound", t, s), stageLive("inbound", t, s))
       ),
     ]),

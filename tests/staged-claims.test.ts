@@ -12,7 +12,6 @@ import {
   type BookingStore,
   CreateStoreTransferInput,
   CUSTODY_LADDERS,
-  InboundBookingSchema,
   type LocationRoleType,
   MOVEMENT_CONTRACTS,
   MOVEMENT_KINDS,
@@ -407,7 +406,8 @@ function preppedBooking(prepped: number, locations: BookingStore["locations"]) {
 function bookingWith(prepped: number) {
   return getTestDoc(BookingSchema, {
     uid: B,
-    uid_order: ORDER,
+    ladder: "outbound",
+    source: { collection: "orders", uid: ORDER },
     uid_product: PRODUCT,
     type: "sale",
     quantity: prepped,
@@ -457,13 +457,17 @@ Deno.test("BookingSchema: all three entry states parse, and claims are checked",
   assertEquals(issuePaths(BookingSchema.safeParse(offRow)), ["stores.0.locations.0.path_source_item"]);
 });
 
-Deno.test("InboundBookingSchema: Σ claims are bounded by RECEIVED", () => {
+Deno.test("BookingSchema (inbound): Σ claims are bounded by RECEIVED", () => {
   const PURCHASE = fid("purchase1");
   const IB = bookingId(PURCHASE, PRODUCT, LEG);
   const doc = (received: number, claimed: number) => ({
-    ...getTestDoc(InboundBookingSchema, {
+    ...getTestDoc(BookingSchema, {
       uid: IB,
+      ladder: "inbound",
       source: { collection: "purchases", uid: PURCHASE },
+      shortage: null,
+      subject: null,
+      organization: null,
       uid_product: PRODUCT,
       type: "sale",
       status: "active",
@@ -478,8 +482,8 @@ Deno.test("InboundBookingSchema: Σ claims are bounded by RECEIVED", () => {
     }, { now: mockTimestamp }),
     stores: [store({ uid_location: BACK, name: "Back", quantity: claimed, path_source_item: ROW_A })],
   });
-  assertEquals(issuePaths(InboundBookingSchema.safeParse(doc(2, 2))), []);
-  assertEquals(issuePaths(InboundBookingSchema.safeParse(doc(1, 2))), ["stores"]);
+  assertEquals(issuePaths(BookingSchema.safeParse(doc(2, 2))), []);
+  assertEquals(issuePaths(BookingSchema.safeParse(doc(1, 2))), ["stores"]);
 });
 
 // ── The roster (D4) ─────────────────────────────────────────────────
@@ -615,7 +619,7 @@ Deno.test("receipt_transfer: the roster moves an unflagged SHELF unit at its fro
   assertThrows(() => foldRosterUnits(atShelf, m), RosterFoldError);
 });
 
-Deno.test("StoreTransferLineInput: uid_booking_inbound is exclusive with uid_booking and with oos", () => {
+Deno.test("StoreTransferLineInput: one uid_booking names either ladder's booking, never with oos (W2 C13)", () => {
   const base = {
     uid_product: PRODUCT,
     date: "2026-11-20T06:00:00.000-06:00",
@@ -624,18 +628,18 @@ Deno.test("StoreTransferLineInput: uid_booking_inbound is exclusive with uid_boo
   };
   const lineWith = (over: Record<string, unknown>) => ({ ...base, lines: [{ from: BACK, to: FRONT, quantity: 1, oos: null, ...over }] });
   const IB = bookingId(fid("purchase1"), PRODUCT, LEG);
-  assertEquals(issuePaths(CreateStoreTransferInput.safeParse(lineWith({ uid_booking_inbound: IB, path_source_item: ROW_A }))), []);
+  // A purchase's booking restages through the same field as an order's: the booking states its ladder.
+  assertEquals(issuePaths(CreateStoreTransferInput.safeParse(lineWith({ uid_booking: IB, path_source_item: ROW_A }))), []);
+  assertEquals(issuePaths(CreateStoreTransferInput.safeParse(lineWith({ uid_booking: B, path_source_item: ROW_A }))), []);
   assertEquals(
-    issuePaths(CreateStoreTransferInput.safeParse(lineWith({ uid_booking_inbound: IB, uid_booking: B, path_source_item: ROW_A }))),
-    ["lines.0.uid_booking_inbound"],
+    issuePaths(CreateStoreTransferInput.safeParse(lineWith({ uid_booking: IB, path_source_item: ROW_A, oos: { uid: fid("record1") } }))),
+    ["lines.0.uid_booking"],
   );
-  assertEquals(
-    issuePaths(CreateStoreTransferInput.safeParse(lineWith({ uid_booking_inbound: IB, path_source_item: ROW_A, oos: { uid: fid("record1") } }))),
-    ["lines.0.uid_booking_inbound"],
-  );
+  // The retired field is stripped like any unknown key, so it restages nothing: a row with no booking.
+  assertEquals(issuePaths(CreateStoreTransferInput.safeParse(lineWith({ uid_booking_inbound: IB, path_source_item: ROW_A }))), ["lines.0.path_source_item"]);
   // A restage names its row, on either ladder (D6, hard cutover) — and only a row of its booking.
   assertEquals(issuePaths(CreateStoreTransferInput.safeParse(lineWith({ uid_booking: B }))), ["lines.0.path_source_item"]);
-  assertEquals(issuePaths(CreateStoreTransferInput.safeParse(lineWith({ uid_booking_inbound: IB }))), ["lines.0.path_source_item"]);
+  assertEquals(issuePaths(CreateStoreTransferInput.safeParse(lineWith({ uid_booking: IB }))), ["lines.0.path_source_item"]);
   assertEquals(issuePaths(CreateStoreTransferInput.safeParse(lineWith({ path_source_item: ROW_A }))), ["lines.0.path_source_item"]);
   assertEquals(
     issuePaths(CreateStoreTransferInput.safeParse(lineWith({ uid_booking: B, path_source_item: [LEG, fid("other")] }))),

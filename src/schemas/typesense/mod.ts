@@ -36,7 +36,6 @@ export {
 export type {
   TypesenseAddressFields,
   BookingDocument,
-  BookingsInboundDocument,
   ChartOfAccountsDocument,
   CommentDocument,
   ContactDocument,
@@ -68,8 +67,6 @@ export type {
 } from "./documents.ts";
 
 export { bookings } from "./bookings.ts";
-export { bookingsInbound } from "./bookings-inbound.ts";
-export { BOOKINGS_UNIFIED_SOURCES, bookingsUnified } from "./bookings-unified.ts";
 export { cards } from "./cards.ts";
 export { chartOfAccounts } from "./chart-of-accounts.ts";
 export { comments } from "./comments.ts";
@@ -114,8 +111,6 @@ export {
 import type { Permission } from "../permissions.ts";
 import type { TypesenseCollectionConfig } from "./types.ts";
 import { bookings } from "./bookings.ts";
-import { bookingsInbound } from "./bookings-inbound.ts";
-import { BOOKINGS_UNIFIED_SOURCES } from "./bookings-unified.ts";
 import type { BookingLadderType } from "../transaction.ts";
 import { cards } from "./cards.ts";
 import { chartOfAccounts } from "./chart-of-accounts.ts";
@@ -146,7 +141,6 @@ import { webshopProducts } from "./webshop-products.ts";
 
 const allSchemas: TypesenseCollectionConfig[] = [
   bookings,
-  bookingsInbound,
   cards,
   chartOfAccounts,
   comments,
@@ -178,7 +172,6 @@ const allSchemas: TypesenseCollectionConfig[] = [
 /** Union of all Typesense collection alias names. */
 export type TypesenseAlias =
   | "bookings"
-  | "bookings-inbound"
   | "cards"
   | "chart-of-accounts"
   | "comments"
@@ -273,9 +266,14 @@ export function getSearchAlias(collection: string): string | null {
  * keys against `allSchemas` rather than trusting a number in prose.) A `Partial` record
  * that happens to be total is fine; a comment asserting a gap that does not
  * exist is what sends the next reader looking for a fallback path.
+ *
+ * 🔴 **Except `bookings`, which is deliberately NOT here.** It holds both
+ * ladders (W2 C13, ruling 233), so no single permission may read it whole: a
+ * key minted from an entry here would be UNFILTERED and show a
+ * `bookings.search` holder every purchase's bookings. Its permissions, each
+ * with the `filter_by` its key must embed, are {@link BOOKINGS_LADDER_SEARCH_FILTERS}.
  */
 export const SEARCH_PERMISSION_BY_ALIAS: Partial<Record<TypesenseAlias, Permission>> = {
-  "bookings": "bookings.search",
   "cards": "cards.search",
   "chart-of-accounts": "chartOfAccounts.search",
   "comments": "comments.search",
@@ -300,7 +298,6 @@ export const SEARCH_PERMISSION_BY_ALIAS: Partial<Record<TypesenseAlias, Permissi
   // pair's `fulfillment.search` / `bookings.search`, folded into one because
   // the supplier side has one custody role.
   "purchase-receipts": "receipts.search",
-  "bookings-inbound": "receipts.search",
   "stores": "stores.search",
   "suppliers": "suppliers.search",
   "tags": "tags.search",
@@ -330,15 +327,12 @@ export interface BookingsLadderSearchFilter {
  * outbound rows and `receipts.search` the inbound ones, exactly the rows each
  * sees today across two indexes.
  *
- * Derived, never restated: each ladder's permission is the one its live index
- * maps to in {@link SEARCH_PERMISSION_BY_ALIAS}. Built in W1 beside the live
- * map; api-cloudrun's scoped-key provisioning reads it once W2 rolls the
- * merged alias (`bookingsUnified`).
+ * The ONLY source of the `bookings` alias's permissions: it is absent from
+ * {@link SEARCH_PERMISSION_BY_ALIAS} on purpose. `receipts.search` is the same
+ * verb the purchase's receipts are searched with (`purchase-receipts`): the
+ * supplier side has one custody role.
  */
-export const BOOKINGS_LADDER_SEARCH_FILTERS: readonly BookingsLadderSearchFilter[] = BOOKINGS_UNIFIED_SOURCES.map(
-  ({ ladder, config }) => {
-    const permission = SEARCH_PERMISSION_BY_ALIAS[config.alias as TypesenseAlias];
-    if (permission === undefined) throw new Error(`no search permission for "${config.alias}"`);
-    return { ladder, permission, filter_by: `ladder:=${ladder}` };
-  },
-);
+export const BOOKINGS_LADDER_SEARCH_FILTERS: readonly BookingsLadderSearchFilter[] = [
+  { ladder: "outbound", permission: "bookings.search", filter_by: "ladder:=outbound" },
+  { ladder: "inbound", permission: "receipts.search", filter_by: "ladder:=inbound" },
+];

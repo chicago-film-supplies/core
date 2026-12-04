@@ -140,9 +140,7 @@ function replay(prev: BookingBreakdown, ts: { from: CustodyStage; to: CustodySta
 
 Deno.test("custody - ownership: a line that comes back owns every key, anything else never owns what left with the customer", () => {
   assertEquals(OWNED_KEYS_BY_TYPE.rental, [...CUSTODY_STAGES]);
-  for (const t of ["sale", "service", "surcharge"] as const) {
-    assertEquals(OWNED_KEYS_BY_TYPE[t], ["quoted", "committed", "transit_to_holder", "staged", "ended"], t);
-  }
+  assertEquals(OWNED_KEYS_BY_TYPE.sale, ["quoted", "committed", "transit_to_holder", "staged", "ended"]);
   // The predicate and the table are one answer.
   for (const [t, keys] of Object.entries(OWNED_KEYS_BY_TYPE)) {
     for (const k of keys) assert(ownsKey(t, k), `${t}.${k}`);
@@ -289,11 +287,6 @@ Deno.test("custody - a sale decomposes exactly as a rental does, through its own
   // The rewinds and losses that wrote nothing before now write their movements.
   assertEquals(shape(decomposeCustodyDelta(bd({ held: 2 }), bd({ staged: 2 }), "sale").transitions), ["sale_undo:held→staged×2"]);
   assertEquals(shape(decomposeCustodyDelta(bd({ held: 2 }), bd({ held: 1, lost: 1 }), "sale").transitions), ["sale_lost:held→lost×1"]);
-});
-
-Deno.test("custody - a service or surcharge booking decomposes to nothing", () => {
-  const got = decomposeCustodyDelta(bd({ committed: 2 }), bd({ held: 2 }), "service");
-  assertEquals(got, { matched: true, steps: [], transitions: [], residue: { falls: {}, rises: {} } });
 });
 
 Deno.test("custody - an unmatched delta reports its residue", () => {
@@ -541,8 +534,7 @@ Deno.test("custody - ONE status rule: a mixed booking reads off its breakdown, n
 Deno.test("custody - deriveLadderStatus (outbound) is total over every breakdown at quantity 3, and agrees with a by-definition oracle", () => {
   const KEYS = ["quoted", "committed", "staged", "held", "ended", "lost", "damaged", "cleaning", "maintenance"] as const;
   let checked = 0;
-  // All four outbound types: service and surcharge read like a sale (nothing comes back).
-  for (const type of ["rental", "sale", "service", "surcharge"] as const) {
+  for (const type of ["rental", "sale"] as const) {
     for (const b of statesAt(3, KEYS)) {
       // The oracle states each row from its own definition, not through isBookingClosed.
       // An open loss is still work on every type (ruling 212).
@@ -563,7 +555,7 @@ Deno.test("custody - deriveLadderStatus (outbound) is total over every breakdown
       checked++;
     }
   }
-  assertEquals(checked, 4 * 165, "every 9-key breakdown summing to 3, per type");
+  assertEquals(checked, 2 * 165, "every 9-key breakdown summing to 3, per type");
 });
 
 // ── offers ───────────────────────────────────────────────────────────
@@ -1047,7 +1039,6 @@ Deno.test("custody - custodyMovementTypes: the rental set is the api's LADDER_MO
     // W2 C10 step 5 (ruling 212): one "not recovered" pair for every line type.
     "mark_unrecovered", "mark_unrecovered_undo",
   ]);
-  assertEquals(custodyMovementTypes("service"), []);
 });
 
 Deno.test("custody - custodyPlaces: out is a booking for a rental and outside for a sale; a flag stays in place", () => {
@@ -1372,7 +1363,7 @@ Deno.test("custody - extensionUndoRefusal on the inbound ladder: a subrent leg m
     uid: movementId("s1", "subrent_rebook_in", "m1"),
     type: "rebook_in" as const,
     uid_booking: B,
-    sources: [{ collection: "bookings-inbound" as const, uid: A }],
+    sources: [{ collection: "bookings" as const, uid: A }],
     quantity: 2,
     units: units.map((n) => ({ uid_unit: `u${n}`, number: n, serial_number: null })),
   });
@@ -1390,8 +1381,6 @@ Deno.test("custody - extensionUndoRefusal on the inbound ladder: a subrent leg m
   };
   // The outbound pair is not this ladder's: a leg rebooked by `rebook_in` is no subrent extension.
   assert(why({ ...base, movements: [{ ...rebookIn(), uid: movementId("s1", "rebook_in", "m1") }] }).includes("not made by an extension"));
-  // The counterpart is named under `bookings-inbound`, never `bookings`.
-  assert(why({ ...base, movements: [{ ...rebookIn(), sources: [{ collection: "bookings" as const, uid: A }] }] }).includes("more than one leg"));
   assert(why({ ...base, movements: [rebookIn(), { ...rebookIn(), uid: movementId("s1", "subrent_out", "m2"), type: "rented_out" as const }] }).includes("subrent out since"));
   assert(why({ ...base, bookings: [bookingB({ held: 1, ended: 1 })] }).includes("sent back, settled or re-ordered"));
   assert(why({ ...base, orderPairUids: ["legB"] }).includes("no longer on the purchase"));

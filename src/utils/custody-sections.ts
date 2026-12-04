@@ -34,7 +34,7 @@ import {
   type InitiatorStatus,
   isChainStage,
   isLadderTransition,
-  type LadderLineType,
+  type BookingTypeType,
   stageCloses,
 } from "../schemas/mod.ts";
 import type { StageCounts } from "./custody-status.ts";
@@ -138,7 +138,7 @@ function chainPlace(ladder: BookingLadderType, stage: CustodyStage): number {
  */
 export function stagesOnSide<L extends BookingLadderType>(
   ladder: L,
-  type: LadderLineType<L>,
+  type: BookingTypeType,
   section: LadderSection,
   half: SectionSide,
 ): CustodyStage[] {
@@ -157,7 +157,7 @@ export function stagesOnSide<L extends BookingLadderType>(
 
 /** A booking as the section model reads it: its line type and stored breakdown. */
 export interface SectionBooking<L extends BookingLadderType> {
-  readonly type: LadderLineType<L>;
+  readonly type: BookingTypeType;
   readonly breakdown: StageCounts;
 }
 

@@ -97,13 +97,16 @@ Deno.test("getTypesenseDisplayDefaults returns undefined for unknown alias", () 
   assertEquals(defaults, undefined);
 });
 
-Deno.test("booking.number carries label + linkTo meta", () => {
+Deno.test("booking.number carries a label and NO linkTo (W2 C13)", () => {
+  // The manager resolves a link cell through the uid of the object holding the
+  // value (`TableCell`'s `getRouteUid`) — here the BOOKING's own id, which no
+  // fulfillment route accepts, and a purchase's booking has no fulfillment at all.
   const numberField = (BookingSchema as unknown as { shape: Record<string, z.ZodType> }).shape.number;
   const meta = z.globalRegistry.get(numberField) as
     | { label?: string; linkTo?: string }
     | undefined;
   assertEquals(meta?.label, "#");
-  assertEquals(meta?.linkTo, "fulfillmentDetail");
+  assertEquals(meta?.linkTo, undefined);
 });
 
 Deno.test("booking displayDefaults use real Firestore paths (not aliases)", () => {

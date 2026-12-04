@@ -9,9 +9,9 @@ import {
   type BookingBreakdown,
   emptyBookingBreakdown,
   emptyBookingUnitSets,
-  INBOUND_BOOKING_TYPES,
+  BOOKING_TYPES,
   CUSTODY_STAGES,
-  type InboundBookingTypeType,
+  type BookingTypeType,
   MOVEMENT_KINDS,
   type MovementKindCode,
   movementKindLadder,
@@ -49,7 +49,7 @@ import {
 } from "../src/utils/journal.ts";
 
 const bd = (over: Partial<BookingBreakdown>): BookingBreakdown => ({ ...emptyBookingBreakdown(), ...over });
-const bk = (type: InboundBookingTypeType, over: Partial<BookingBreakdown>, uid = "b1") => ({
+const bk = (type: BookingTypeType, over: Partial<BookingBreakdown>, uid = "b1") => ({
   uid,
   type,
   breakdown: bd(over),
@@ -147,7 +147,7 @@ Deno.test("inboundLiveCustody and the cancel refusal read the isInboundLive keys
 });
 
 Deno.test("the derivations are total over every inbound type and key", () => {
-  for (const type of INBOUND_BOOKING_TYPES) {
+  for (const type of BOOKING_TYPES) {
     for (const key of CUSTODY_STAGES) {
       const b = bk(type, { [key]: 1 });
       const status = inboundStatus(b);

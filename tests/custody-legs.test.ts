@@ -10,8 +10,8 @@
  */
 import { assertEquals } from "@std/assert";
 import { CUSTODY_STAGES, type CustodyStage, emptyBookingBreakdown, pickSheetLegDirection } from "../src/schemas/mod.ts";
-import { COMPONENT_TYPES } from "../src/schemas/common.ts";
-import type { Booking, Fulfillment, InboundBooking, PurchaseReceipt } from "../src/schemas/mod.ts";
+import { BOOKING_TYPES } from "../src/schemas/booking.ts";
+import type { Booking, Fulfillment, PurchaseReceipt } from "../src/schemas/mod.ts";
 import { fullBookingBreakdown } from "../src/utils/bookings.ts";
 import { bookingOccurrencesByBooking } from "../src/utils/pick-sheet-fold.ts";
 import { custodyLegs, type CustodyLegItem, legDirection, legDueAt } from "../src/utils/custody-legs.ts";
@@ -31,7 +31,7 @@ Deno.test("custody legs - outbound legDirection equals pickSheetLegDirection ove
   // One key held per booking, for one or two bookings of any type. The transit
   // stages are left out: placeholders no outbound booking reaches (ruling 308),
   // which the pick sheet's model has never named.
-  const singles = COMPONENT_TYPES.flatMap((type) =>
+  const singles = BOOKING_TYPES.flatMap((type) =>
     CUSTODY_STAGES.filter((k) => !TRANSIT_PLACEHOLDERS.has(k))
       .map((k: CustodyStage) => ({ type, breakdown: fullBookingBreakdown({ [k]: 1 }) }))
   );
@@ -119,7 +119,7 @@ Deno.test("custody legs - a divider with no pair is not a leg, and a leg with no
 Deno.test("custody legs - both stored custody documents and their bookings are accepted as they are (compile-time)", () => {
   // Never called: the assertion is that this type-checks. A fulfillment and a
   // receipt carry their source's uid, so each is its own `CustodyLegDoc`.
-  const accepts = (f: Fulfillment, b: Booking, r: PurchaseReceipt, ib: InboundBooking) => [
+  const accepts = (f: Fulfillment, b: Booking, r: PurchaseReceipt, ib: Booking) => [
     custodyLegs("outbound", f, [b]),
     custodyLegs("inbound", r, [ib]),
     bookingOccurrencesByBooking(r.uid, r.items, r.destinations),

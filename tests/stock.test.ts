@@ -35,7 +35,7 @@ import {
 } from "../src/utils/stock.ts";
 import type {
   BookingBreakdown,
-  ComponentTypeType,
+  BookingTypeType,
   StockSupplyEntry,
   StockUnavailableEntry,
 } from "../src/schemas/mod.ts";
@@ -53,7 +53,7 @@ function bd(p: Partial<BookingBreakdown> = {}): BookingBreakdown {
   } as BookingBreakdown;
 }
 
-const booking = (type: ComponentTypeType, b: Partial<BookingBreakdown>) => ({
+const booking = (type: BookingTypeType, b: Partial<BookingBreakdown>) => ({
   type,
   breakdown: bd(b),
 });
@@ -185,7 +185,7 @@ const D3 = "2026-06-03T00:00:00.000-05:00";
 const D5 = "2026-06-05T00:00:00.000-05:00";
 
 const src = (
-  type: ComponentTypeType,
+  type: BookingTypeType,
   b: Partial<BookingBreakdown>,
   status: StockBookingSource["status"] = "committed",
   dates: StockBookingSource["dates"] = { start: D1, end: D5 },
@@ -544,7 +544,7 @@ function randomCase(seed: number) {
   const bookings: StockBookingSource[] = [];
   const bookingCount = next(6);
   for (let i = 0; i < bookingCount; i++) {
-    const type: ComponentTypeType = next(2) === 0 ? "rental" : "sale";
+    const type: BookingTypeType = next(2) === 0 ? "rental" : "sale";
     const status = (["quoted", "committed", "staged", "active", "complete"] as const)[next(5)];
     const breakdown = bd({ quoted: next(3), committed: next(4), staged: next(3), held: next(4) });
     const start = next(5) === 0 ? null : dayIso(next(28));

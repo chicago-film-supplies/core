@@ -104,9 +104,8 @@ Deno.test("the derivation is NOT the kebab→camel rule — two collections prov
 });
 
 Deno.test("no booking collection is a feed subject: a booking names no actor (ruling 167)", () => {
-  for (const c of ["bookings", "bookings-inbound"]) {
-    assertEquals((FEED_COLLECTIONS as readonly string[]).includes(c), false, c);
-  }
+  // One collection for both ladders since W2 C13 (ruling 233).
+  assertEquals(FEED_COLLECTIONS.some((c: string) => c === "bookings"), false);
 });
 
 Deno.test("the feed stamps 29 DISTINCT permissions, 1 under Firestore's `in` cap of 30", () => {

@@ -32,7 +32,7 @@ import {
   CUSTODY_STAGES,
   INITIATOR_DERIVATION,
   type InitiatorStatus,
-  type LadderLineType,
+  type BookingTypeType,
   type BookingStatusType,
   type PurchaseItem,
   sidedValue,
@@ -47,7 +47,7 @@ export type StageCounts = Readonly<Partial<Record<CustodyStage, number>>>;
 /** A booking as the status derivations read it: its line type and its units per stage, as stored. */
 export interface LadderBooking<L extends BookingLadderType> {
   /** The booking's line type on ladder `L`. */
-  readonly type: LadderLineType<L>;
+  readonly type: BookingTypeType;
   /** Its units per stage: the stored `breakdown`, whose keys are the stages. */
   readonly breakdown: StageCounts;
 }
@@ -72,7 +72,7 @@ export interface InitiatorBooking<L extends BookingLadderType> extends LadderBoo
  */
 export function ladderLiveCustody<L extends BookingLadderType>(
   ladder: L,
-  b: { readonly type: LadderLineType<L>; readonly breakdown: StageCounts | undefined },
+  b: { readonly type: BookingTypeType; readonly breakdown: StageCounts | undefined },
 ): number {
   const stages = b.breakdown ?? {};
   let n = 0;

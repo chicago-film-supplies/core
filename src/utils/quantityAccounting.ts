@@ -140,7 +140,7 @@ import type {
   PurchaseReceiptItemType,
   Side,
 } from "../schemas/mod.ts";
-import { billsOutOfService, isDividerItemType, isLineItemType } from "../schemas/mod.ts";
+import { billsOutOfService, isDividerItemType, isLineItemType, recordBookingSources } from "../schemas/mod.ts";
 import {
   extensionSectionTargets,
   getOrderScopedItems,
@@ -1518,7 +1518,7 @@ export function orderOutOfServiceInputs(
  *   damaged, a take-back) and the row exists on the purchase or the receipt.
  *   A record caused elsewhere (a customer's loss of a subrented unit, settled
  *   back here) is placed at the purchase row owning the inbound booking its
- *   settle named (`bookings-inbound:<uid>`, ruling 98) only when exactly ONE row
+ *   settle named (an inbound `bookings:<uid>`, ruling 98) only when exactly ONE row
  *   owns it: the settle's own row is on its movement, not the record, so two
  *   rows sharing that booking leave it unplaced (`null`) rather than guessed.
  *
@@ -1556,11 +1556,9 @@ export function purchaseOutOfServiceInputs(
     const fulfilled = record.status === "canceled" || isReceivedDamagedRecord(record)
       ? 0
       : record.quantity - record.breakdown.returned_to_service;
-    const inbound = record.query_by_sources
-      .filter((s) => s.startsWith("bookings-inbound:"))
-      .map((s) => s.slice("bookings-inbound:".length))
-      .filter((id) => parseBookingId(id)?.orderUid === purchase.uid);
-    const causedHere = !record.query_by_sources.some((s) => s.startsWith("bookings:"));
+    const sources = recordBookingSources(record.query_by_sources);
+    const inbound = sources.inbound.filter((id) => parseBookingId(id)?.orderUid === purchase.uid);
+    const causedHere = sources.outbound.length === 0;
     const named = record.path_source_item?.join("/") ?? null;
     let rel: string | null = null;
     if (causedHere && named !== null) {

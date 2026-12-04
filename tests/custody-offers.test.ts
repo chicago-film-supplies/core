@@ -27,7 +27,7 @@ import {
   CUSTODY_TRANSITIONS,
   type CustodyTransitionId,
   emptyBookingBreakdown,
-  INBOUND_BOOKING_TYPES,
+  BOOKING_TYPES,
   INBOUND_TRANSITION_IDS,
   inverseTransition,
   isLadderTransitionId,
@@ -35,7 +35,6 @@ import {
   type OutboundTransitionId,
   transitionSlot,
 } from "../src/schemas/mod.ts";
-import { COMPONENT_TYPES } from "../src/schemas/common.ts";
 import { fullBookingBreakdown } from "../src/utils/bookings.ts";
 import { custodyActionsFor, type CustodyBooking, custodyOfferSources } from "../src/utils/custody.ts";
 import { custodyOffers, type OfferJournalMovement } from "../src/utils/custody-offers.ts";
@@ -132,7 +131,7 @@ Deno.test("custodyOffers (outbound) equals custodyActionsFor over a sweep: forwa
   const next = rng(219);
   const units = () => Math.floor(next() * 3);
   for (let i = 0; i < 4000; i++) {
-    const type = COMPONENT_TYPES[i % COMPONENT_TYPES.length];
+    const type = BOOKING_TYPES[i % BOOKING_TYPES.length];
     // Over the stages today's menus know (the placeholders are not offered yet).
     const breakdown = fullBookingBreakdown(Object.fromEntries([...OUTBOUND_TODAY].map((k) => [k, units()])));
     const canStage = next() < 0.7;
@@ -172,7 +171,7 @@ Deno.test("draws_through states custodyOfferSources: a check-out takes reserved 
 
 Deno.test("custodyOffers (inbound) offers exactly the forward steps C1 applies that an operator sends alone", () => {
   let offered = 0;
-  for (const type of INBOUND_BOOKING_TYPES) {
+  for (const type of BOOKING_TYPES) {
     for (const [shape, cell] of Object.entries(fixture.inbound[type])) {
       const breakdown = { ...emptyBookingBreakdown(), ...shapeStages("inbound", shape) };
       const offers = custodyOffers("inbound", { type, breakdown }, [], { canStage: true });
@@ -193,7 +192,7 @@ Deno.test("custodyOffers (inbound) offers exactly the forward steps C1 applies t
 Deno.test("custodyOffers (inbound) offers each journal movement's undo by the manager's rule", () => {
   const breakdown = Object.fromEntries(CUSTODY_STAGES.map((k) => [k, 5]));
   let undos = 0;
-  for (const type of INBOUND_BOOKING_TYPES) {
+  for (const type of BOOKING_TYPES) {
     for (const id of INBOUND_TRANSITION_IDS) {
       const t = CUSTODY_TRANSITIONS[id];
       const slot = transitionSlot("inbound", id);

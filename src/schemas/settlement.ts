@@ -27,7 +27,7 @@
  * A row names its targets by ROLE (one-document-model ruling 131): `billing`,
  * an invoice or a supplier bill, and `credit`, a customer credit note or a
  * supplier credit — each a `{ collection, uid }` ref, the narrowed `DocSource`
- * twin `bookings-inbound.source` uses. **The side is the ref's collection**, read
+ * twin a booking's `source` uses. **The side is the ref's collection**, read
  * through `SIDE_OF_COLLECTION` (`schemas/side.ts`), and never stored: a `side`
  * field would be a second source of truth for it. The party is
  * `uid_counterparty`: the customer on a receivable row, the supplier on a
@@ -71,7 +71,7 @@ import {
 
 /**
  * The billing document a row settles: an invoice or a supplier bill. The
- * narrowed `DocSource` twin (`bookings-inbound.source`), so it is assignable
+ * narrowed `DocSource` twin (as a booking's `source`), so it is assignable
  * wherever a `DocSourceType` is read.
  */
 export interface SettlementBillingRef<S extends Side = Side> {

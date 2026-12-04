@@ -1,17 +1,19 @@
 /**
- * `InboundBookingSchema` (`schemas/booking-inbound.ts`, one-document-model 7a C5):
- * each document refine planted both ways, so a refine that stopped firing fails
+ * A PURCHASE's booking — `BookingSchema` on the inbound ladder (custody
+ * unification W2 C13: both ladders' bookings are one collection and one
+ * schema) — and the inbound lever's wire (`schemas/booking-inbound.ts`). Each
+ * document refine is planted both ways, so a refine that stopped firing fails
  * here rather than reading as a clean corpus.
  */
 import { assert, assertEquals } from "@std/assert";
 import {
+  type Booking,
+  BookingSchema,
   BulkInboundBookingUpdateInput,
   emptyBookingBreakdown,
   InboundBookingAction,
   InboundBookingActions,
   emptyBookingUnitSets,
-  type InboundBooking,
-  InboundBookingSchema,
   schemas,
 } from "../src/schemas/mod.ts";
 import { getTestDoc, type TestDocOptionsWithNow } from "../src/schemas/testing.ts";
@@ -26,15 +28,19 @@ const DEST = "DDDDDDDDDDDDDDDDDDDD";
 const BACK = "CCCCCCCCCCCCCCCCCCCC";
 
 /** A minimal valid Buy: 2 units ordered, nothing moved. */
-function buy(): InboundBooking {
-  return getTestDoc(InboundBookingSchema, {
+function buy(): Booking {
+  return getTestDoc(BookingSchema, {
     uid: `${PURCHASE}:${PRODUCT}:${LEG}`,
+    ladder: "inbound",
     source: { collection: "purchases", uid: PURCHASE },
     uid_product: PRODUCT,
     type: "sale",
     status: "committed",
     quantity: 2,
     quantity_ordered: 2,
+    shortage: null,
+    subject: null,
+    organization: null,
     breakdown: { ...emptyBookingBreakdown(), committed: 2 },
     destinations: { delivery: { uid: DEST, address: null }, collection: null },
     uid_destination_delivery: DEST,
@@ -44,14 +50,14 @@ function buy(): InboundBooking {
 
 /** The issue paths a parse reports, joined, or `""` when it parses. */
 function issues(doc: unknown): string {
-  const r = InboundBookingSchema.safeParse(doc);
+  const r = BookingSchema.safeParse(doc);
   return r.success ? "" : r.error.issues.map((i) => i.path.join(".")).join(" | ");
 }
 
-Deno.test("inbound booking: a minimal Buy parses, and the registry answers for bookings-inbound only", () => {
+Deno.test("inbound booking: a minimal Buy parses, and the registry has ONE bookings collection", () => {
   assertEquals(issues(buy()), "");
-  assertEquals(schemas["bookings-inbound"], InboundBookingSchema);
-  assert(!("booking-inbound" in schemas), "one key, like templates-versions — no singular alias");
+  assertEquals(schemas.bookings, BookingSchema);
+  assert(!("bookings-inbound" in schemas), "`bookings-inbound` retired at W2 C13");
 });
 
 Deno.test("inbound booking: source.uid must be the purchase the id names", () => {
@@ -59,9 +65,26 @@ Deno.test("inbound booking: source.uid must be the purchase the id names", () =>
   assertEquals(issues(doc), "source.uid");
 });
 
-Deno.test("inbound booking: source names a purchase and nothing else", () => {
-  const doc = { ...buy(), source: { collection: "orders", uid: PURCHASE } };
-  assertEquals(issues(doc), "source.collection");
+Deno.test("booking: the ladder decides which collection source names", () => {
+  assertEquals(issues({ ...buy(), source: { collection: "orders", uid: PURCHASE } }), "source.collection");
+  assertEquals(issues({ ...buy(), source: { collection: "invoices", uid: PURCHASE } }), "source.collection");
+  // An outbound booking of the same purchase id is the mirror: it must name an order.
+  const outbound = { ...buy(), ladder: "outbound", shortage: 0, subject: "", organization: { uid: null, name: "", crms_id: null, path: [] } };
+  assertEquals(issues(outbound).split(" | ").includes("source.collection"), true);
+});
+
+Deno.test("booking: shortage, subject and organization are stated exactly when outbound", () => {
+  assertEquals(issues({ ...buy(), shortage: 0 }), "shortage");
+  assertEquals(issues({ ...buy(), subject: "Ep 101" }), "subject");
+  assertEquals(issues({ ...buy(), crms_id: 12 }), "crms_id");
+  assertEquals(issues({ ...buy(), crms_product_id: 12 }), "crms_product_id");
+  const outbound = {
+    ...buy(),
+    uid: `${PURCHASE}:${PRODUCT}:${LEG}`,
+    ladder: "outbound",
+    source: { collection: "orders", uid: PURCHASE },
+  };
+  assertEquals(issues(outbound), "shortage | subject | organization");
 });
 
 Deno.test("inbound booking: a Buy names no collection, a Subrent must name one", () => {
@@ -109,7 +132,7 @@ Deno.test("inbound booking: a unit sits in one bucket at a time", () => {
   assertEquals(issues(doc), "units.staged");
 });
 
-Deno.test("inbound booking: quantity_ordered is REQUIRED, and the status is the ONE booking vocabulary", () => {
+Deno.test("booking: quantity_ordered is REQUIRED, one status vocabulary, and a service books nothing", () => {
   const { quantity_ordered: _drop, ...rest } = buy();
   assertEquals(issues(rest), "quantity_ordered");
   // Ruling 223 (W2 C10): one status vocabulary on both ladders. The shared
@@ -119,7 +142,12 @@ Deno.test("inbound booking: quantity_ordered is REQUIRED, and the status is the 
   }
   assertEquals(issues({ ...buy(), status: "ordered" }), "status");
   assertEquals(issues({ ...buy(), status: "draft" }), "status");
-  assertEquals(issues({ ...buy(), type: "service" }), "type");
+  // A service or surcharge is not held, so it books on neither ladder (owner, 2026-12-04).
+  for (const ladder of ["inbound", "outbound"]) {
+    for (const type of ["service", "surcharge"]) {
+      assert(issues({ ...buy(), ladder, type }).split(" | ").includes("type"), `${ladder} ${type}`);
+    }
+  }
 });
 
 // ── The inbound lever's wire (ruling 75) ──

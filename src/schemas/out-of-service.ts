@@ -410,18 +410,18 @@ export interface OutOfService {
   /**
    * The ROW the record was raised from (one-document-model ruling 65a, D8;
    * core#155): a row of its CAUSE booking's source document, in that source's
-   * path space — the order's (shared with the fulfillment) for a `bookings:`
-   * source, the purchase's (shared with the receipt) for a `bookings-inbound:`
-   * one. `null` names no row: a record sourced to no booking, or one whose
+   * path space — the order's (shared with the fulfillment) for an outbound
+   * booking source, the purchase's (shared with the receipt) for an inbound
+   * one ({@link recordBookingSources}). `null` names no row: a record sourced to no booking, or one whose
    * writer was never told which row (a standalone record POSTed without one).
    *
    * Two rows of one product, leg and kit ancestry share one booking, so
    * `sources[]` cannot say whose units these are; without this every reader
    * guessed (first row, newest record, owner row) and the guesses disagreed.
    *
-   * ⚠️ **The CAUSE, never the resolution.** When a `bookings:` source is named
-   * the row is on it; otherwise on a `bookings-inbound:` source. A settle's
-   * `purchases:` / `bookings-inbound:` sources name where the units went BACK
+   * ⚠️ **The CAUSE, never the resolution.** When an outbound booking source is
+   * named the row is on it; otherwise on an inbound one. A settle's
+   * `purchases:` and inbound `bookings:` sources name where the units went BACK
    * (ruling 54), and the settle movement carries that row; this does not move.
    *
    * ⚠️ **Three meanings, one name, one path space.** A movement's
@@ -483,21 +483,55 @@ const OOSDatesSchema: z.ZodType<OOSDates> = z.strictObject({
   end_fs: FirestoreTimestamp.nullable(),
 });
 
+/** A record's booking sources, split by ladder ({@link recordBookingSources}). */
+export interface RecordBookingSources {
+  /** The booking ids of its order's bookings. */
+  outbound: string[];
+  /** The booking ids of its purchases' bookings. */
+  inbound: string[];
+}
+
+/**
+ * **Which ladder each of a record's `bookings:` sources is on.** Both ladders'
+ * bookings are one collection (W2 C13, ruling 233), so the source prefix no
+ * longer says; the booking id's first segment does, because order and purchase
+ * uids are disjoint (ruling 233: a `source.uid` equality states the ladder).
+ *
+ * A booking is INBOUND exactly when the record also names `purchases:<its first
+ * segment>` — every record a purchase settles or receives names its purchase,
+ * which is the key `purchaseOutOfServiceInputs` (`@cfs/core/utils/quantityAccounting`)
+ * finds it by. Every other booking source is OUTBOUND, as every `bookings:`
+ * source was before the inbound collection folded in.
+ *
+ * The one reader of a record's booking sources by ladder; the api's
+ * `recordOwner` and `lossUndoRefusal` read it rather than a prefix.
+ */
+export function recordBookingSources(queryBySources: readonly string[]): RecordBookingSources {
+  const purchases = new Set(queryBySources.filter((s) => s.startsWith("purchases:")).map((s) => s.slice("purchases:".length)));
+  const out: RecordBookingSources = { outbound: [], inbound: [] };
+  for (const s of queryBySources) {
+    if (!s.startsWith("bookings:")) continue;
+    const id = s.slice("bookings:".length);
+    (purchases.has(id.split(":")[0]) ? out.inbound : out.outbound).push(id);
+  }
+  return out;
+}
+
 /**
  * Why a record's {@link OutOfService.path_source_item} is not a row of its cause
- * booking, or `null` when it is (or names none). The cause is the ONE `bookings:`
- * source when the record has one; otherwise the row must be on one of its
- * `bookings-inbound:` sources (a unit received damaged, a take-back: born on an
- * inbound booking, and a later settle may append another).
+ * booking, or `null` when it is (or names none). The cause is the ONE outbound
+ * booking when the record names one; otherwise the row must be on one of its
+ * inbound bookings (a unit received damaged, a take-back: born on an inbound
+ * booking, and a later settle may append another). {@link recordBookingSources}
+ * says which ladder each source is on.
  */
 function recordRowIssue(path: readonly string[] | null, queryBySources: readonly string[]): string | null {
   if (path === null) return null;
-  const outbound = queryBySources.filter((s) => s.startsWith("bookings:")).map((s) => s.slice("bookings:".length));
+  const { outbound, inbound } = recordBookingSources(queryBySources);
   if (outbound.length > 1) {
     return "a record naming a row names ONE outbound booking in sources[], so the row is on it";
   }
   if (outbound.length === 1) return rowOffBookingIssue(path, outbound[0]);
-  const inbound = queryBySources.filter((s) => s.startsWith("bookings-inbound:")).map((s) => s.slice("bookings-inbound:".length));
   if (inbound.length === 0) {
     return "path_source_item names a row of the record's cause booking, and sources[] names no booking";
   }
@@ -699,7 +733,7 @@ export const CreateOutOfServiceInput: z.ZodType<CreateOutOfServiceInputType> = z
       ctx.addIssue({ code: "custom", path: ["path_source_item"], message: "path_source_item names the order row a booking-sourced record is raised from, so it is sent with a bookings source" });
     } else {
       // The stored record's refine, made at the door so a stray row is a 400.
-      const issue = recordRowIssue(t.path_source_item, bookings.map((src) => `bookings:${src.uid}`));
+      const issue = recordRowIssue(t.path_source_item, (t.sources ?? []).map((src) => `${src.collection}:${src.uid}`));
       if (issue !== null) ctx.addIssue({ code: "custom", path: ["path_source_item"], message: issue });
     }
   }
