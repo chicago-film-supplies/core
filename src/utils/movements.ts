@@ -33,9 +33,9 @@ import type {
 import {
   getTransactionMultiplier,
   hasCosts,
-  isMovementKindCode,
-  isSubrentMovementType,
   MOVEMENT_CONTRACTS,
+  MOVEMENT_KIND_UNDOES,
+  movementKindCodeOf,
 } from "../schemas/mod.ts";
 import { perUnitCostAt4dp, roundDivHalfUp } from "./money.ts";
 import { storeQueryBy } from "./allocation.ts";
@@ -105,7 +105,7 @@ export function costOfUnits(basisCents: bigint, heldUnits: number, quantity: num
  * Returns a MAGNITUDE, matching `costOfUnits`: the caller carries the sign.
  */
 function reversalReliefCents(
-  movement: Pick<Movement, "type" | "cost" | "reverses">,
+  movement: Pick<Movement, "uid" | "type" | "cost" | "reverses">,
 ): bigint | null {
   if (!isReversing(movement) || movement.cost === null) return null;
   const stated = BigInt(movement.cost.amount_cents);
@@ -123,30 +123,40 @@ function reversalReliefCents(
 
 /**
  * Whether a movement walks back another: a `reverses` reversal (it keeps its
- * original's type and negates its lines), or a TYPED reversal — an undo type
- * whose contract is its forward's mirrored (`MOVEMENT_CONTRACTS[type].undoes`).
+ * original's type and negates its lines), or a TYPED reversal — a movement
+ * whose kind CODE is an undo (`MOVEMENT_KIND_UNDOES`).
+ *
+ * 🔴 **Read off the code, not the type, since W2** (ruling 222): `unprep` and
+ * `put_away` are both an `unstage`, so the type cannot say which walks a step
+ * back. The code answers exactly what W1's `MOVEMENT_CONTRACTS[type].undoes`
+ * answered for every code (`tests/movement-kinds.test.ts` pins it). The
+ * contract's `undoes` is kept as a second arm for the three cost-bearing undo
+ * TYPES, so a caller holding a movement whose id carries no code still reads
+ * a cost-bearing undo correctly.
  *
  * The cost-bearing readers treat both alike (stock campaign decision 5): the
  * relief is exact ({@link reversalReliefCents}), and a Xero posting takes the
  * FORWARD's accounts ({@link xeroPostingFor}). On a custody-only undo — every
  * rental rewind — there is no cost, so nothing reads differently.
  */
-export function isReversing(m: Pick<Movement, "type" | "reverses">): boolean {
-  return m.reverses !== null || MOVEMENT_CONTRACTS[m.type].undoes !== null;
+export function isReversing(m: Pick<Movement, "uid" | "type" | "reverses">): boolean {
+  if (m.reverses !== null || MOVEMENT_CONTRACTS[m.type].undoes !== null) return true;
+  const code = movementKindCodeOf(m.uid);
+  return code !== null && MOVEMENT_KIND_UNDOES[code] !== undefined;
 }
 
 // ── The movement id ─────────────────────────────────────────────────
 
 /**
- * **The deterministic movement id, `{uuid_session}|{type}|{subject}`** — the ONE
+ * **The deterministic movement id, `{uuid_session}|{code}|{subject}`** — the ONE
  * author (one-document-model ruling 99; moved here from api-cloudrun's
  * `src/lib/movementBuild.ts`, which re-exports it, so the format and
  * {@link parseMovementId} cannot drift).
  *
  * The separator is `|` and not `:` because a booking id is itself `a:b:c[:d]`,
  * so a colon-joined id would carry a variable number of colons no
- * `split(":")` can disambiguate. The `type` segment is load-bearing: one
- * operator action produces several types against one subject ("return 2, mark
+ * `split(":")` can disambiguate. The code segment is load-bearing: one
+ * operator action produces several movements against one subject ("return 2, mark
  * 1 damaged" is two actions on one booking), so session and subject alone
  * would collide.
  *
@@ -154,19 +164,24 @@ export function isReversing(m: Pick<Movement, "type" | "reverses">): boolean {
  * the cause of a record off its id (ruling 99).
  *
  * @param uuidSession - The operator session (or a derived sub-session)
- * @param type - The movement type
+ * 🔴 **The middle segment is a KIND CODE, never a type** (ruling 222): codes
+ * are frozen in every stored id and are finer than the W2 types — a prep and a
+ * put-away walked back are both a `stage`, under the codes `prep` and
+ * `put_away_undo`. The schema checks the code's type against the movement's.
+ *
+ * @param code - The movement's kind code (`MOVEMENT_KINDS[code].type` is its type)
  * @param subject - The booking, product or record the movement acts on
  * @returns The movement's document id
  */
-export function movementId(uuidSession: string, type: MovementTypeType, subject: string): string {
-  return `${uuidSession}|${type}|${subject}`;
+export function movementId(uuidSession: string, code: MovementKindCode, subject: string): string {
+  return `${uuidSession}|${code}|${subject}`;
 }
 
 /** A movement id read back into its three segments. @see {@link parseMovementId} */
 export interface ParsedMovementId {
   uuidSession: string;
-  /** The kind code — today's type string, frozen; after W2 a merged code is no longer a type. */
-  type: MovementKindCode;
+  /** The kind code: frozen, and finer than the type (`MOVEMENT_KINDS[code].type`). */
+  code: MovementKindCode;
   subject: string;
 }
 
@@ -178,19 +193,19 @@ export interface ParsedMovementId {
  * A Firestore auto-id (a legacy record minted
  * before records were keyed on their mark) has no `|` and reads `null`.
  *
- * Reads the TYPE for a caller that has only an id, an out-of-service record's
+ * Reads the CODE for a caller that has only an id, an out-of-service record's
  * cause above all (ruling 99: a record whose id names `receive_flag` was
- * received damaged). A caller holding the movement itself asks the movement.
+ * received damaged). Since W2 a caller holding the movement asks its id too
+ * when it needs the code, because the type is coarser.
  *
  * @param id - A document id
  * @returns The segments, or `null`
  */
 export function parseMovementId(id: string): ParsedMovementId | null {
-  const parts = id.split("|");
-  if (parts.length !== 3 || parts.some((p) => p.length === 0)) return null;
-  const [uuidSession, type, subject] = parts;
-  if (!isMovementKindCode(type)) return null;
-  return { uuidSession, type, subject };
+  const code = movementKindCodeOf(id);
+  if (code === null) return null;
+  const [uuidSession, , subject] = id.split("|");
+  return { uuidSession, code, subject };
 }
 
 // ── Standalone reversal (core#130 row 8) ────────────────────────────
@@ -250,18 +265,19 @@ export interface StandaloneReversalRefusal {
  *   return to one product while the other still holds them, and the Xero
  *   mirror posts one side of a 2510 pair, unbalancing it. The pair reverses
  *   together, at the original amounts.
- * - **A booking's movement** — the booking's `breakdown` is the other half. The
- *   LADDER of its type (`MovementContract.booking_ladder`) decides which lever:
+ * - **A booking's movement** — the booking's `breakdown` is the other half. Its
+ *   stored `ladder` decides which lever:
  *   an outbound booking's is `PUT /bookings` (`booking`), an inbound booking's
  *   the purchase's inbound lever (`inbound_booking`) — a receipt, put-away,
  *   send-back or received-damaged flag.
  * - **An `out-of-service` endpoint, or a flag** (`service` set) — the record's
  *   buckets and `stores[]` are. A reason edit's SPLIT names two records.
- * - **A `return_to_supplier` or its undo** — it names a purchase AND (since 7a)
- *   its inbound booking, but its lever is the RECORD PUT moving
- *   `returned_to_supplier`, which moves the inbound booking in the same write.
- *   So it answers `out_of_service` with the record, checked before the booking
- *   branch.
+ * - **A settle or its undo** (a `rented_out` / `rented_in` naming an
+ *   out-of-service record; kind codes `return_to_supplier` and its undo) — it
+ *   names a purchase AND (since 7a) its inbound booking, but its lever is the
+ *   RECORD PUT moving `returned_to_supplier`, which moves the inbound booking in
+ *   the same write. So it answers `out_of_service` with the record, checked
+ *   before the booking branch.
  *
  * Every purchase-family movement names its inbound booking since 7a's backfill
  * (C12), so a purchase source alone answers nothing: the `purchase_receipt` and
@@ -271,7 +287,7 @@ export interface StandaloneReversalRefusal {
  * (`locations → outside`) touches none of these and stays reversible.
  */
 export function standaloneReversalRefusal(
-  m: Partial<Pick<Movement, "type" | "uid_booking" | "sources" | "lines" | "service">>,
+  m: Partial<Pick<Movement, "type" | "ladder" | "uid_booking" | "sources" | "lines" | "service">>,
 ): StandaloneReversalRefusal | null {
   if (m.type === "count_open" || m.type === "count_close") return { code: "count_boundary" };
   if (m.type === "enroll" || m.type === "unenroll") return { code: "roster_boundary" };
@@ -280,13 +296,12 @@ export function standaloneReversalRefusal(
     return partner === null ? { code: "reclass_pair" } : { code: "reclass_pair", uid: partner };
   }
   const sources = m.sources ?? [];
-  if (m.type === "return_to_supplier" || m.type === "return_to_supplier_undo") {
-    const owner = sources.find((s) => s.collection === "out-of-service");
-    return owner ? { code: "out_of_service", uid: owner.uid } : { code: "out_of_service" };
-  }
+  const settleRecord = (m.type === "rented_out" || m.type === "rented_in")
+    ? sources.find((s) => s.collection === "out-of-service")
+    : undefined;
+  if (settleRecord !== undefined) return { code: "out_of_service", uid: settleRecord.uid };
   if (m.uid_booking) {
-    const inbound = m.type !== undefined && MOVEMENT_CONTRACTS[m.type].booking_ladder === "inbound";
-    return { code: inbound ? "inbound_booking" : "booking", uid: m.uid_booking };
+    return { code: m.ladder === "inbound" ? "inbound_booking" : "booking", uid: m.uid_booking };
   }
   const record = (m.lines ?? [])
     .flatMap((line) => [line.location.from, line.location.to])
@@ -710,7 +725,7 @@ export function applyMovementToLedger(
   // `reverses` joined this Pick for api-cloudrun#1069: a reversal relieves the
   // EXACT amount its original applied, and nothing else on the movement can say
   // that this IS a reversal. See the cost branch below.
-  movement: Pick<Movement, "type" | "quantity" | "lines" | "cost" | "custody" | "reverses" | "service">,
+  movement: Pick<Movement, "uid" | "type" | "ownership" | "quantity" | "lines" | "cost" | "custody" | "reverses" | "service">,
   placements: ReadonlyMap<string, LocationPlacement>,
   now: InventoryLedger["updated_at"],
   /**
@@ -802,9 +817,10 @@ export function applyMovementToLedger(
   let ownedUnderflowUnits = 0;
   const heldBefore = next.quantity_held;
   const rentedBefore = next.quantity_rented_in;
-  const rentedAfter = isSubrentMovementType(movement.type) ? rentedBefore + delta : rentedBefore;
-  // Owned = held − rented-in. Only a subrent type moves the second term, so for
-  // every other type owned moves exactly as held does.
+  const rentedAfter = movement.ownership === "rented" ? rentedBefore + delta : rentedBefore;
+  // Owned = held − rented-in. Only a rented movement (ruling 222: the stored
+  // `ownership` fact, which replaced the subrent type list) moves the second
+  // term, so for every other movement owned moves exactly as held does.
   const ownedBefore = heldBefore === null ? null : heldBefore - rentedBefore;
   if (carriesCost && heldBefore === null) {
     if (delta > 0) uncountedCostCents = movement.cost?.amount_cents ?? 0;
@@ -1216,6 +1232,9 @@ export type XeroPostingTerminalReason =
   /** A cost-bearing movement that neither enters nor leaves ownership. */
   | "no_ownership_direction";
 
+/** The stored facts {@link xeroPostingFor} classifies a movement by (ruling 222). */
+export type XeroPostingFacts = Pick<Movement, "type" | "posting_document" | "decrease_offset">;
+
 /** What the Xero seam should do with one movement. */
 export type XeroPostingDecision =
   | XeroBillPosting
@@ -1226,17 +1245,27 @@ export type XeroPostingDecision =
 /**
  * The posting table: what one movement does to the Xero ledger.
  *
- * Pure and total — every `(MovementTypeType, ProductTypeType)` pair resolves,
- * and it makes no Xero call, so the whole table is assertable at the byte level
+ * Pure and total — every stored (facts, product type) combination resolves, and
+ * it makes no Xero call, so the whole table is assertable at the byte level
  * without a tenant. **This is the recast source v2 reads** (`erp-spec`
  * ADR-0020), which is why it returns a spec rather than emitting lines.
  *
- * **Derived from the contract, never hand-listed.** The direction comes from
- * `getTransactionMultiplier` and the cost-bearingness from `hasCosts`, both of
- * which read `MOVEMENT_CONTRACTS` — so a new movement type is classified by the
- * contract it declares rather than by remembering to extend a list here. The two
- * carve-outs (`opening_balance`, `sale`) are explicit *because* they are
- * exceptions to that derivation, not because the table is enumerated.
+ * **Read off the movement's stored money facts since W2** (ruling 222): which
+ * document carries its money (`posting_document`) and what a decrease is
+ * written down against (`decrease_offset`). Those facts are what the W1 code
+ * derived from the type; a merged type can no longer say them, so the
+ * movement does. `tests/xero-posting.test.ts` pins this against the W1
+ * classifier, frozen in `tests/fixtures/xero-posting-w1.json`, on every
+ * (code, product type, cost, direction) the old table answered.
+ *
+ * - `none` — nothing posts (custody-only steps, `transfer`, and
+ *   `opening_balance`, whose $0 CRMS seeding the history import replaces);
+ * - `parent_receivable` — the order's invoice carries a sale's COGS, and a
+ *   refunded return is an ACCREC credit note;
+ * - `parent_payable` — a purchase: its offset is Accounts Payable and the
+ *   document total IS the payable;
+ * - `movement_adjustment` — the movement's own $0 adjustment document, whose
+ *   decrease offset is `decrease_offset`.
  *
  * ⚠️ **`trade_in` is a DECREASE**, on its contract (`from: locations`,
  * `to: outside`), and therefore takes the disposal row — including the
@@ -1245,7 +1274,7 @@ export type XeroPostingDecision =
  *
  * @param type The movement type.
  * @param productType `product.type` of the movement's subject.
- * ## 🔴 The ACCOUNTS come from the type; the DIRECTION comes from the document
+ * ## 🔴 The ACCOUNTS come from the facts; the DIRECTION comes from the document
  *
  * These were one thing until api-cloudrun#743, and conflating them is what put
  * two phantom units on the live tenant. A **reversal keeps its original's
@@ -1260,16 +1289,17 @@ export type XeroPostingDecision =
  * the movement type."* So the direction is read from the same place the ledger
  * reads it, and the bill cannot disagree with the ledger it mirrors.
  *
- * The accounts stay keyed on the type, because a reversal must post the
- * ORIGINAL's accounts negated. Reversing a `find` is `DR 2510 / CR 1400` — a
+ * The accounts stay keyed on the facts, which a reversal copies from its
+ * original, because a reversal must post the ORIGINAL's accounts negated. Reversing a `find` is `DR 2510 / CR 1400` — a
  * correction books no expense, and must not strand the original's 2510 credit;
  * routing it to the decrease row's `5700 COGS: Inventory Shrink` would do both.
  *
- * @param type The movement type.
+ * @param movement The movement's type and its two posting facts.
  * @param productType `product.type` of the movement's subject.
  * @param costAmountCents `movement.cost.amount_cents`, or `null` when absent.
- *   Read **only** to tell a no-refund return from a refunded one — the zero is
- *   the decision. It is deliberately not consulted for the account choice.
+ *   Read **only** to tell a fleet reclass half with no basis, which posts
+ *   nothing. Since W2 a refunded return is told by its stored
+ *   `posting_document`, not by this amount.
  * @param heldDelta `movementHeldDelta(movement.lines)` — what this DOCUMENT
  *   does to `quantity_held`. Only its sign is read.
  *
@@ -1281,32 +1311,26 @@ export type XeroPostingDecision =
  *   remove, so every call site is made to state which question it is asking.
  */
 export function xeroPostingFor(
-  type: MovementTypeType,
+  movement: XeroPostingFacts,
   productType: ProductTypeType,
   costAmountCents: number | null,
   heldDelta: number | null,
 ): XeroPostingDecision {
-  // A TYPED reversal (`sale_undo`, `sale_return_undo`) posts as its forward
-  // would, negated by the document's own direction — exactly as a `reverses`
-  // reversal, which keeps its original's type. So every account and refusal
-  // below reads `forward`; only the document direction reads `type`. For every
-  // forward type `forward === type`, which `tests/movement-contract-pins.test.ts`
-  // pins byte for byte. No new posting row exists for a sale's rewinds.
+  const { type, posting_document, decrease_offset } = movement;
+  // A TYPED reversal (`sale_undo`, `sale_return_undo`, `purchase_undo`) names
+  // its forward only for the skip reason below; its facts are already its
+  // forward's posting, negated by the document's own direction — exactly as a
+  // `reverses` reversal, which copies its original's facts.
   const forward = MOVEMENT_CONTRACTS[type].undoes ?? type;
-  // Custody-only steps and `transfer` carry no cost object at all.
-  if (!hasCosts(forward)) return { kind: "skip", reason: "no_cost_contract" };
-  if (forward === "opening_balance") return { kind: "skip", reason: "opening_balance" };
-  if (forward === "sale") return { kind: "skip", reason: "sale_posts_on_accrec" };
-  // A refunded return is settled against the customer, not a supplier. The zero
-  // IS the decision — `MOVEMENT_CONTRACTS` makes `cost` required on
-  // `sale_return` precisely so the amount can be zero and mean something.
-  //
-  // ⚠️ Read as a MAGNITUDE, because the question is what the FORWARD event was:
-  // a reversal carries the negated cost, so a `> 0` test on the stored value
-  // answers `false` for the reversal of a refunded return and would let it post
-  // an ACCPAY bill where the event it undoes posted nothing at all.
-  if (forward === "sale_return" && Math.abs(costAmountCents ?? 0) > 0) {
-    return { kind: "skip", reason: "refunded_return_posts_on_accrec" };
+  if (posting_document === "none") {
+    return { kind: "skip", reason: hasCosts(type) ? "opening_balance" : "no_cost_contract" };
+  }
+  // A sale's COGS rides its invoice, and a refunded return (one naming a
+  // credit note) is settled against the customer, not a supplier. ⚠️ A return
+  // with no refund names no credit note and posts its own $0 adjustment — the
+  // zero is the decision.
+  if (posting_document === "parent_receivable") {
+    return { kind: "skip", reason: forward === "sale" ? "sale_posts_on_accrec" : "refunded_return_posts_on_accrec" };
   }
 
   const asset_account = productType === "sale"
@@ -1318,13 +1342,13 @@ export function xeroPostingFor(
     return { kind: "terminal", reason: "product_type_not_stock_bearing" };
   }
 
-  // The TYPE's own direction. It picks the ACCOUNTS — what kind of event this
-  // is — and nothing else.
-  const natural = getTransactionMultiplier(forward);
-  if (natural === 0) return { kind: "terminal", reason: "no_ownership_direction" };
+  // The EVENT's own kind, read off its facts. It picks the ACCOUNTS and
+  // nothing else: a payable or a self-posting increase adds owned units, and
+  // only a self-posting DECREASE names what it is written down against.
+  const payable = posting_document === "parent_payable";
 
-  // The DOCUMENT's direction. Equal to `natural` for an ordinary movement and
-  // its negation for a reversal, which is the whole of the distinction.
+  // The DOCUMENT's direction. The event's own for an ordinary movement and its
+  // negation for a reversal, which is the whole of the distinction.
   const direction = heldDelta === null
     ? getTransactionMultiplier(type)
     : heldDelta > 0
@@ -1334,7 +1358,7 @@ export function xeroPostingFor(
     : 0;
   // A cost-bearing movement whose lines net to zero moves no owned quantity, so
   // there is nothing for the asset line to carry. Reached only from a stored
-  // document — `natural !== 0` already ruled the type out above — so it is a
+  // document — every cost-bearing type has a direction of its own — so it is a
   // malformed document rather than a table row, and it must not post.
   if (direction === 0) return { kind: "terminal", reason: "no_ownership_direction" };
 
@@ -1358,7 +1382,7 @@ export function xeroPostingFor(
   // A fleet half carrying no basis posts nothing: `1999` is `FIXED` and tracks
   // no quantity, so a $0 line there says nothing. A RETAIL half at $0 still
   // posts, because its item's quantity on hand has to move.
-  if (forward === "reclass_out" || forward === "reclass_in") {
+  if (type === "reclass_out" || type === "reclass_in") {
     if (asset_account === XERO_ASSET_ACCOUNTS.fixed_asset_clearing && costAmountCents === 0) {
       return { kind: "skip", reason: "reclass_zero_basis_fleet" };
     }
@@ -1371,14 +1395,15 @@ export function xeroPostingFor(
     };
   }
 
-  // ── Accounts, from `natural` ──────────────────────────────────────────
-  const offset_account = natural === 1
-    ? (forward === "purchase"
-      // Only a real purchase moves a payable; every other increase nets to zero.
-      ? XERO_OFFSET_ACCOUNTS.accounts_payable
-      : XERO_OFFSET_ACCOUNTS.adjustment_clearing)
+  // ── Accounts, from the facts ──────────────────────────────────────────
+  // Only a real purchase moves a payable; every other increase nets to zero
+  // through clearing, and a decrease takes its stated offset.
+  const offset_account = payable
+    ? XERO_OFFSET_ACCOUNTS.accounts_payable
+    : decrease_offset === null || decrease_offset === "adjustment_clearing"
+    ? XERO_OFFSET_ACCOUNTS.adjustment_clearing
     : XERO_OFFSET_ACCOUNTS.inventory_shrink;
-  const zero_total = !(natural === 1 && forward === "purchase");
+  const zero_total = !payable;
 
   // ── The refusals ──────────────────────────────────────────────────────
   //
@@ -1389,12 +1414,12 @@ export function xeroPostingFor(
   //
   // So each guard asks about BOTH directions, and for different reasons:
   //
-  //  - `natural === -1` — the TYPE is a disposal, so the forward event was
+  //  - a disposal (`decrease_offset` set) — the forward event was
   //    already refused. Its reversal must be refused too, and it runs `+1`, so a
   //    guard keyed only on the document's direction misses it. This is the arm a
   //    reversed rental `write_off` takes; without it the function returns a bill
   //    `DR 1999 / CR 5700` undoing a disposal that was never posted.
-  //  - `direction === -1 && forward === "purchase"` — the reversal of a rental
+  //  - `direction === -1 && payable` — the reversal of a rental
   //    purchase, and the ONE row refused although its forward posted. It moves
   //    real Accounts Payable on a unit the fixed-asset register may already
   //    carry and depreciate, which no entry CFS can write clears, so a person
@@ -1402,7 +1427,7 @@ export function xeroPostingFor(
   //
   // ⭐ **The reversal of a rental `find` / `make` / `adjustment_increase` (or a
   // no-refund `sale_return`, and its `sale_return_undo`) POSTS** — the remaining
-  // `natural === +1, direction === -1` rows, since every non-purchase increase
+  // increase rows run backwards (`direction === -1`), since every non-purchase increase
   // nets through `2510`. Its forward posted `DR 1999 / CR 2510`, so the rule
   // above REQUIRES the mirror `DR 2510 / CR 1999`: refusing it left Xero
   // overstated by every mistyped rental find an operator corrected
@@ -1411,9 +1436,12 @@ export function xeroPostingFor(
   // reach it. Same exposure the fleet reclass accepted (api-cloudrun#1068): if
   // the accountant already moved the unit's 1999 balance into the fixed-asset
   // register, the credit leaves clearing negative for a human to clear.
+  //
+  // On a fleet product the decrease facts say the first arm outright:
+  // `decrease_offset` is `manual_if_capitalised`.
   if (
     asset_account === XERO_ASSET_ACCOUNTS.fixed_asset_clearing &&
-    (natural === -1 || (direction === -1 && forward === "purchase"))
+    (decrease_offset === "manual_if_capitalised" || (direction === -1 && payable))
   ) {
     return { kind: "manual", reason: "capitalised_disposal" };
   }

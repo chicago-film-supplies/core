@@ -21,12 +21,18 @@ import {
   MovementSchema,
   MovementTypeEnum,
   StoreTransferLineInput,
-  SUBRENT_MOVEMENT_TYPES,
   type MovementTypeType,
   type StoreTransferLineInputType,
   UpdateTransactionInput,
 } from "../src/schemas/transaction.ts";
 import { CUSTODY_STAGES } from "../src/schemas/mod.ts";
+import {
+  MOVEMENT_KIND_CODES,
+  MOVEMENT_KINDS,
+  type MovementKindCode,
+  movementKindLadder,
+  movementMoneyFacts,
+} from "../src/schemas/movement-kinds.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
 const SESSION = "0199a1f2-3b4c-7d8e-9f01-234567890abc";
@@ -57,16 +63,27 @@ const SOURCE_ROW = [LEG, PRODUCT];
 /** The row an OUTBOUND booking spans: `BOOKING`'s leg and its item segment. */
 const OUTBOUND_ROW = [LEG, BOOKING.split(":")[1]];
 
+/** The contract of a code's type. */
+const contractOf = (code: MovementKindCode) => MOVEMENT_CONTRACTS[MOVEMENT_KINDS[code].type];
+
+/** The ladder a code's booking is on, or `null` where its type forbids a booking. */
+const codeLadder = (code: MovementKindCode) =>
+  MOVEMENT_CONTRACTS[MOVEMENT_KINDS[code].type].booking === "forbidden" ? null : movementKindLadder(code);
+
 /**
- * A well-formed movement, built consistent with the row rule: a movement with
- * a booking names the row it acts for (`path_source_item`, ruling 65a, both
- * ladders), and one on the INBOUND ladder also names an inbound booking and its
- * purchase in `sources[]` — unless `over` states that key, so a test of one
- * rule can break exactly that rule and nothing else.
+ * A well-formed movement of kind `code`, built consistent with the row rule: a
+ * movement with a booking names the row it acts for (`path_source_item`,
+ * ruling 65a, both ladders), and one on the INBOUND ladder also names an
+ * inbound booking and its purchase in `sources[]` — unless `over` states that
+ * key, so a test of one rule can break exactly that rule and nothing else.
+ *
+ * Since W2 the fixture is keyed by KIND CODE (ruling 222), as a writer is: the
+ * type, the stored `ladder` and the four money facts are all derived from it,
+ * so every code is a case of its own.
  */
-function movement(type: MovementTypeType, over: Record<string, unknown> = {}) {
-  const doc = movementBase(type, over);
-  const ladder = MOVEMENT_CONTRACTS[type].booking_ladder;
+function movement(code: MovementKindCode, over: Record<string, unknown> = {}) {
+  const doc = movementBase(code, over);
+  const ladder = codeLadder(code);
   if (ladder === null) return doc;
   if (ladder === "outbound") {
     return doc.uid_booking === null || "path_source_item" in over ? doc : { ...doc, path_source_item: OUTBOUND_ROW };
@@ -82,7 +99,8 @@ function movement(type: MovementTypeType, over: Record<string, unknown> = {}) {
   };
 }
 
-function movementBase(type: MovementTypeType, over: Record<string, unknown> = {}) {
+function movementBase(code: MovementKindCode, over: Record<string, unknown> = {}) {
+  const type = MOVEMENT_KINDS[code].type;
   const contract = MOVEMENT_CONTRACTS[type];
   const booking = contract.booking === "forbidden" ? null : BOOKING;
   const custodyNeeded = contract.custody === "required" ||
@@ -96,7 +114,7 @@ function movementBase(type: MovementTypeType, over: Record<string, unknown> = {}
   // fixture. A total record makes the next one a compile error at this
   // declaration. The `forbidden` types carry an explicit null for the same
   // reason: so "no custody" is stated rather than defaulted.
-  const custodyFor: Record<MovementTypeType, { from: string | null; to: string | null } | null> = {
+  const custodyFor: Record<MovementKindCode, { from: string | null; to: string | null } | null> = {
     prep: { from: "committed", to: "staged" },
     check_out: { from: "staged", to: "held" },
     check_in: { from: "held", to: "ended" },
@@ -182,7 +200,7 @@ function movementBase(type: MovementTypeType, over: Record<string, unknown> = {}
   // TOTAL for the same reason as `custodyFor`. `null` on every type whose
   // contract makes the axis optional or forbidden, so "no service change" is
   // stated rather than defaulted.
-  const serviceFor: Record<MovementTypeType, { from: string | null; to: string | null } | null> = {
+  const serviceFor: Record<MovementKindCode, { from: string | null; to: string | null } | null> = {
     prep: null,
     check_out: null,
     check_in: null,
@@ -261,11 +279,18 @@ function movementBase(type: MovementTypeType, over: Record<string, unknown> = {}
 
   // A roster boundary numbers units where they stand, so it names them.
   const rosterBoundary = type === "enroll" || type === "unenroll";
-  // A subrent type names its supplier and exactly one purchase.
-  const subrent = (SUBRENT_MOVEMENT_TYPES as readonly string[]).includes(type);
+  // A rented movement names its supplier and exactly one purchase.
+  const subrent = MOVEMENT_KINDS[code].ownership === "rented";
 
+  // A settle and its undo run between the record and outside; every other
+  // code takes the first place kind its type's contract allows.
+  const placeKinds = code === "return_to_supplier"
+    ? { from: ["out-of-service"], to: ["outside"] }
+    : code === "return_to_supplier_undo"
+    ? { from: ["outside"], to: ["out-of-service"] }
+    : contract.places;
   let lines: unknown[] = [];
-  if (contract.places) {
+  if (placeKinds) {
     const place = (kinds: readonly string[]) =>
       kinds[0] === "locations"
         ? at(LOC_A)
@@ -276,21 +301,27 @@ function movementBase(type: MovementTypeType, over: Record<string, unknown> = {}
         : null;
     lines = [{
       quantity: 2,
-      location: { from: place(contract.places.from), to: place(contract.places.to) },
+      location: { from: place(placeKinds.from), to: place(placeKinds.to) },
       ...(rosterBoundary ? { units: [1001, 1002] } : {}),
     }];
   }
 
+  const sources = [
+    ...(("service" in over ? over.service : serviceFor[code]) ? [{ collection: "out-of-service" as const, uid: OOS }] : []),
+    ...(subrent ? [{ collection: "purchases" as const, uid: "testpurch10000000000" }] : []),
+  ];
   return {
     ...base,
-    uid: `${SESSION}|${type}|${booking ?? PRODUCT}`,
+    uid: `${SESSION}|${code}|${booking ?? PRODUCT}`,
     number: 1,
     uid_product: PRODUCT,
     uid_booking: booking,
     type,
+    ladder: booking === null ? null : movementKindLadder(code),
+    ...movementMoneyFacts(code, "sale", sources),
     quantity: 2,
-    custody: custodyNeeded ? custodyFor[type] : null,
-    service: serviceFor[type],
+    custody: custodyNeeded ? custodyFor[code] : null,
+    service: serviceFor[code],
     cost: contract.cost === "required" ? { amount_cents: -40000, unit_cost: 200, unit_costs_cents: [200, 200] } : null,
     // ⚠️ A `purchase` MUST carry one — `base` comes from `getInitialValues`,
     // which resolves a nullable to `null`, and a stored purchase with an
@@ -312,12 +343,14 @@ function movementBase(type: MovementTypeType, over: Record<string, unknown> = {}
     created_at: mockTimestamp,
     updated_at: mockTimestamp,
     // A change of service state belongs to a record, named in `sources[]`;
-    // a subrent type names its purchase. A settle names both.
-    sources: [
-      ...(("service" in over ? over.service : serviceFor[type]) ? [{ collection: "out-of-service", uid: OOS }] : []),
-      ...(subrent ? [{ collection: "purchases", uid: "testpurch10000000000" }] : []),
-    ],
+    // a rented movement names its purchase. A settle names both.
+    sources,
     ...over,
+    // Derived from the FINAL booking, so an override of `uid_booking` alone
+    // tests the rule it names rather than the ladder pin.
+    ...("ladder" in over
+      ? {}
+      : { ladder: ("uid_booking" in over ? over.uid_booking : booking) == null ? null : movementKindLadder(code) }),
   };
 }
 
@@ -329,7 +362,7 @@ Deno.test("every movement type has a contract entry", () => {
 });
 
 Deno.test("MovementSchema accepts a well-formed event of every type", () => {
-  for (const type of MOVEMENT_TYPES) {
+  for (const type of MOVEMENT_KIND_CODES) {
     const result = MovementSchema.safeParse(movement(type));
     assertEquals(
       result.success,
@@ -341,7 +374,7 @@ Deno.test("MovementSchema accepts a well-formed event of every type", () => {
 
 // ── an inbound movement names its purchase and its row (rulings 65, 65a) ──
 
-const INBOUND_TYPES = MOVEMENT_TYPES.filter((t) => MOVEMENT_CONTRACTS[t].booking_ladder === "inbound");
+const INBOUND_TYPES = MOVEMENT_KIND_CODES.filter((t) => codeLadder(t) === "inbound");
 
 Deno.test("an inbound-ladder movement names exactly ONE purchase: the one its booking belongs to", () => {
   for (const type of INBOUND_TYPES) {
@@ -363,7 +396,7 @@ Deno.test("an inbound-ladder movement names exactly ONE purchase: the one its bo
 
 Deno.test("an inbound-ladder movement names the row it acts for, checked against its booking id", () => {
   for (const type of INBOUND_TYPES) {
-    assertEquals(MOVEMENT_CONTRACTS[type].source_item, "with_booking", type);
+    assertEquals(contractOf(type).source_item, "with_booking", type);
     assertEquals(issuePaths(movement(type, { path_source_item: undefined })), ["path_source_item"], `${type}: absent`);
     // Another leg, and another product: each is a row the booking does not span.
     assertEquals(
@@ -389,19 +422,19 @@ Deno.test("an inbound-ladder movement names the row it acts for, checked against
 Deno.test("an outbound movement names no purchase", () => {
   // Swept over every type rather than one example, so a new type defaults to
   // being checked. Each fixture is otherwise valid, so the ONE issue is the rule.
-  for (const type of MOVEMENT_TYPES) {
-    if (MOVEMENT_CONTRACTS[type].booking_ladder === "inbound") continue;
+  for (const type of MOVEMENT_KIND_CODES) {
+    if (codeLadder(type) === "inbound") continue;
     const base = movement(type);
     assertEquals(issuePaths({ ...base, sources: [...(base.sources as unknown[]), atPurchase] }), ["sources"], type);
   }
 });
 
 Deno.test("an outbound booked movement names the row it acts for, checked against its booking id (ruling 65a)", () => {
-  const OUTBOUND_BOOKED = MOVEMENT_TYPES.filter((t) => MOVEMENT_CONTRACTS[t].booking_ladder === "outbound");
+  const OUTBOUND_BOOKED = MOVEMENT_KIND_CODES.filter((t) => codeLadder(t) === "outbound");
   // Not vacuous: the ladder holds the custody ladder, the rebook and row-move pairs and the restage.
   assert(OUTBOUND_BOOKED.length > 20, `${OUTBOUND_BOOKED.length} outbound types`);
   for (const type of OUTBOUND_BOOKED) {
-    assertEquals(MOVEMENT_CONTRACTS[type].source_item, "with_booking", type);
+    assertEquals(contractOf(type).source_item, "with_booking", type);
     assertEquals(MovementSchema.safeParse(movement(type)).success, true, `${type}: with its row`);
     // N+1's refusal: a booked outbound movement with no row.
     assertEquals(issuePaths(movement(type, { path_source_item: undefined })), ["path_source_item"], `${type}: absent`);
@@ -426,16 +459,24 @@ Deno.test("an outbound booked movement names the row it acts for, checked agains
 Deno.test("a movement with no booking names no row, on either ladder (ruling 65a: the row travels with uid_booking)", () => {
   // The optional-booking types (a counter sale, a store transfer) take a
   // booking or not; with none, a row is refused.
-  const optional = MOVEMENT_TYPES.filter((t) => MOVEMENT_CONTRACTS[t].booking === "optional");
+  const optional = MOVEMENT_KIND_CODES.filter((t) => contractOf(t).booking === "optional");
   assert(optional.includes("sale") && optional.includes("transfer"), optional.join(","));
-  for (const type of optional) {
+  // An INBOUND code of an optional-booking type (`receipt_transfer`,
+  // `receive_flag`) always names its booking: the W1 inbound types required
+  // one, and the merge into `transfer` / `flag` must not loosen that.
+  const inbound = optional.filter((t) => movementKindLadder(t) === "inbound");
+  assertEquals(inbound.sort(), ["receipt_transfer", "receive_flag"]);
+  for (const type of inbound) {
+    assert(issuePaths(movement(type, { uid_booking: null, custody: null })).includes("uid_booking"), type);
+  }
+  for (const type of optional.filter((t) => movementKindLadder(t) === "outbound")) {
     const bookingless = movement(type, { uid_booking: null, custody: null });
     assertEquals(MovementSchema.safeParse(bookingless).success, true, `${type}: bookingless, no row`);
     assertEquals(issuePaths({ ...bookingless, path_source_item: OUTBOUND_ROW }), ["path_source_item"], `${type}: bookingless with a row`);
   }
-  for (const type of MOVEMENT_TYPES) {
-    if (MOVEMENT_CONTRACTS[type].booking !== "forbidden") continue;
-    assertEquals(MOVEMENT_CONTRACTS[type].source_item, "forbidden", type);
+  for (const type of MOVEMENT_KIND_CODES) {
+    if (contractOf(type).booking !== "forbidden") continue;
+    assertEquals(contractOf(type).source_item, "forbidden", type);
     assertEquals(issuePaths({ ...movement(type), path_source_item: OUTBOUND_ROW }), ["path_source_item"], type);
   }
 });
@@ -489,7 +530,7 @@ Deno.test("the reversal of every type is writable — its contract is mirrored",
   // `sale` runs outside→locations against a table that says locations→outside.
   // Without the mirror, EVERY reversal of a one-directional type is unwritable
   // and the journal has no correction path at all.
-  for (const type of MOVEMENT_TYPES) {
+  for (const type of MOVEMENT_KIND_CODES) {
     const forward = movement(type);
     const reversal = movement(type, {
       uid: `${REVERSAL_SESSION}|${type}|${forward.uid_booking ?? PRODUCT}`,
@@ -581,8 +622,8 @@ Deno.test("MovementSchema rejects additional properties", () => {
 // ── custody axis: missing AND stray both fail ───────────────────────
 
 Deno.test("a type that requires custody rejects its absence", () => {
-  for (const type of MOVEMENT_TYPES) {
-    if (MOVEMENT_CONTRACTS[type].custody !== "required") continue;
+  for (const type of MOVEMENT_KIND_CODES) {
+    if (contractOf(type).custody !== "required") continue;
     assertEquals(
       MovementSchema.safeParse(movement(type, { custody: null })).success,
       false,
@@ -592,8 +633,8 @@ Deno.test("a type that requires custody rejects its absence", () => {
 });
 
 Deno.test("a type that forbids custody rejects its presence", () => {
-  for (const type of MOVEMENT_TYPES) {
-    if (MOVEMENT_CONTRACTS[type].custody !== "forbidden") continue;
+  for (const type of MOVEMENT_KIND_CODES) {
+    if (contractOf(type).custody !== "forbidden") continue;
     const stray = { custody: { from: "staged", to: "held" } };
     assertEquals(
       MovementSchema.safeParse(movement(type, stray)).success,
@@ -626,6 +667,7 @@ Deno.test("a sale requires custody when booking-scoped and forbids it when not",
     ...movement("sale", { path_source_item: undefined }),
     uid: `${SESSION}|sale|${PRODUCT}`,
     uid_booking: null,
+    ladder: null,
     custody: null,
     lines: [{ quantity: 2, location: { from: at(LOC_A), to: null } }],
   };
@@ -657,8 +699,8 @@ Deno.test("a one-sided custody transition is legal (order-edit case)", () => {
 // ── cost axis ───────────────────────────────────────────────────────
 
 Deno.test("a type that requires cost rejects its absence", () => {
-  for (const type of MOVEMENT_TYPES) {
-    if (!hasCosts(type)) continue;
+  for (const type of MOVEMENT_KIND_CODES) {
+    if (!hasCosts(MOVEMENT_KINDS[type].type)) continue;
     assertEquals(
       MovementSchema.safeParse(movement(type, { cost: null })).success,
       false,
@@ -668,8 +710,8 @@ Deno.test("a type that requires cost rejects its absence", () => {
 });
 
 Deno.test("a type that forbids cost rejects its presence", () => {
-  for (const type of MOVEMENT_TYPES) {
-    if (hasCosts(type)) continue;
+  for (const type of MOVEMENT_KIND_CODES) {
+    if (hasCosts(MOVEMENT_KINDS[type].type)) continue;
     const stray = { cost: { amount_cents: -40000, unit_cost: 200, unit_costs_cents: [200, 200] } };
     assertEquals(
       MovementSchema.safeParse(movement(type, stray)).success,
@@ -696,7 +738,7 @@ Deno.test("a no-refund sale_return is cost 0, not cost absent — the zero is th
 // ── lines ───────────────────────────────────────────────────────────
 
 Deno.test("prep moves units shelf → staging location; a lineless prep still parses (api-cloudrun#1302)", () => {
-  assertEquals(MOVEMENT_CONTRACTS.prep.places, { from: ["locations"], to: ["locations"] });
+  assertEquals(MOVEMENT_CONTRACTS.stage.places, { from: ["locations"], to: ["locations"] });
   const lined = movement("prep", {
     lines: [{ quantity: 2, location: { from: at(LOC_A), to: at(LOC_B) } }],
   });
@@ -709,8 +751,8 @@ Deno.test("prep moves units shelf → staging location; a lineless prep still pa
     lines: [{ quantity: 2, location: { from: at(LOC_A), to: atBooking } }],
   });
   assertEquals(MovementSchema.safeParse(toBooking).success, false);
-  // The unprep is its mirror, staging → shelf.
-  assertEquals(MOVEMENT_CONTRACTS.unprep.places, { from: ["locations"], to: ["locations"] });
+  // The unprep (an `unstage`) is its mirror, staging → shelf.
+  assertEquals(MOVEMENT_CONTRACTS.unstage.places, { from: ["locations"], to: ["locations"] });
 });
 
 Deno.test("transfer may name a booking (a restage) and still carries no custody (api-cloudrun#1302)", () => {
@@ -723,8 +765,8 @@ Deno.test("transfer may name a booking (a restage) and still carries no custody 
 
 Deno.test("a type that only means anything as a count rejects an empty lines array", () => {
   let refused = 0;
-  for (const type of MOVEMENT_TYPES) {
-    const contract = MOVEMENT_CONTRACTS[type];
+  for (const type of MOVEMENT_KIND_CODES) {
+    const contract = contractOf(type);
     if (contract.places === null || contract.uncounted === "lineless") continue;
     refused++;
     assertEquals(
@@ -738,8 +780,8 @@ Deno.test("a type that only means anything as a count rejects an empty lines arr
 });
 
 Deno.test("an uncounted product's step is lineless: the ladder and two record resolutions accept `lines: []`", () => {
-  const lineless = MOVEMENT_TYPES.filter((t) =>
-    MOVEMENT_CONTRACTS[t].places !== null && MOVEMENT_CONTRACTS[t].uncounted === "lineless"
+  const lineless = MOVEMENT_KIND_CODES.filter((t) =>
+    contractOf(t).places !== null && contractOf(t).uncounted === "lineless"
   );
   assertEquals([...lineless].sort(), [
     "check_in",
@@ -779,7 +821,7 @@ Deno.test("an uncounted product's step is lineless: the ladder and two record re
     const doc = movement(type, {
       lines: [],
       ...(type === "enroll" || type === "unenroll" ? { quantity: 0, units: [], query_by_unit_number: [] } : {}),
-      ...(MOVEMENT_CONTRACTS[type].cost === "required"
+      ...(contractOf(type).cost === "required"
         ? { cost: { amount_cents: 0, unit_cost: 0, unit_costs_cents: [] } }
         : {}),
     });
@@ -897,8 +939,8 @@ Deno.test("`out` is the one custody key whose place depends on the booking type"
 // ── booking subject ─────────────────────────────────────────────────
 
 Deno.test("a booking-scoped type requires uid_booking", () => {
-  for (const type of MOVEMENT_TYPES) {
-    if (MOVEMENT_CONTRACTS[type].booking !== "required") continue;
+  for (const type of MOVEMENT_KIND_CODES) {
+    if (contractOf(type).booking !== "required") continue;
     assertEquals(
       MovementSchema.safeParse(movement(type, { uid_booking: null })).success,
       false,
@@ -908,8 +950,8 @@ Deno.test("a booking-scoped type requires uid_booking", () => {
 });
 
 Deno.test("an ownership-only type forbids uid_booking", () => {
-  for (const type of MOVEMENT_TYPES) {
-    if (MOVEMENT_CONTRACTS[type].booking !== "forbidden") continue;
+  for (const type of MOVEMENT_KIND_CODES) {
+    if (contractOf(type).booking !== "forbidden") continue;
     assertEquals(
       MovementSchema.safeParse(movement(type, { uid_booking: BOOKING })).success,
       false,
@@ -956,8 +998,8 @@ Deno.test("uuid_session must be a uuid", () => {
 // ── multiplier + display ────────────────────────────────────────────
 
 Deno.test("getTransactionMultiplier is total — it never throws", () => {
-  for (const type of MOVEMENT_TYPES) {
-    const m = getTransactionMultiplier(type);
+  for (const type of MOVEMENT_KIND_CODES) {
+    const m = getTransactionMultiplier(MOVEMENT_KINDS[type].type);
     assertEquals([1, -1, 0].includes(m), true, `${type} returned ${m}`);
   }
 });
@@ -987,7 +1029,7 @@ Deno.test("getTransactionMultiplier returns 0 for movements that do not change o
       "transfer",
     ] as const
   ) {
-    assertEquals(getTransactionMultiplier(type), 0, `${type} should return 0`);
+    assertEquals(getTransactionMultiplier(MOVEMENT_KINDS[type].type), 0, `${type} should return 0`);
   }
 });
 
@@ -1397,37 +1439,31 @@ function issuePaths(doc: unknown): string[] {
   return r.success ? [] : r.error.issues.map((i) => i.path.join("."));
 }
 
-Deno.test("rule 5: only the twin reclass, the count boundaries and the INBOUND row-move pair forbid units", () => {
+Deno.test("rule 5: only the twin reclass and the count boundaries forbid units", () => {
   // A reclass moves units between two products' rosters; a count boundary is
   // not where a serialized product's units are placed (its roster's `enroll`
   // is), so naming one there would place it twice. The subrent types ALLOW
   // units since serialized subrent (api-cloudrun serialized-subrent § 5): a
   // numbered vendor unit's ownership is its open history entry's `supplier`,
   // and its number goes vacant when it goes back.
-  const forbidden = MOVEMENT_TYPES.filter((t) => MOVEMENT_CONTRACTS[t].units === "forbidden");
-  assertEquals(forbidden.sort(), [
-    "count_close",
-    "count_open",
-    "receipt_row_move_in",
-    "receipt_row_move_out",
-    "reclass_in",
-    "reclass_out",
-  ]);
+  const forbidden = MOVEMENT_KIND_CODES.filter((t) => contractOf(t).units === "forbidden");
+  assertEquals(forbidden.sort(), ["count_close", "count_open", "reclass_in", "reclass_out"]);
   // The OUTBOUND row-move pair allows units since api-cloudrun#1553 (D4): a
   // prepped roster entry names its row, so a pair carrying `prepped` names the
-  // row's prepped units and `foldRosterUnits` re-keys them. The inbound pair
-  // still forbids them: no inbound roster state names a row.
+  // row's prepped units and `foldRosterUnits` re-keys them. Since W2 the
+  // inbound pair is the same type (ruling 222, units allowed): the roster
+  // never names an inbound booking, so it only checks the units are on it.
   assertEquals(MOVEMENT_CONTRACTS.row_move_out.units, "allowed");
   assertEquals(MOVEMENT_CONTRACTS.row_move_in.units, "allowed");
   for (const t of ["subrent_in", "subrent_out", "return_to_supplier"] as const) {
-    assertEquals(MOVEMENT_CONTRACTS[t].units, "allowed", t);
+    assertEquals(contractOf(t).units, "allowed", t);
   }
 });
 
 Deno.test("rule 5: every type accepts empty unit keys (the scaffold) and refuses absent ones", () => {
   // Required since 2026-10-03: every stored movement in both environments
   // carries both keys, so an absent key is a writer that skipped the scaffold.
-  for (const type of MOVEMENT_TYPES) {
+  for (const type of MOVEMENT_KIND_CODES) {
     // A roster boundary with lines must name its units (rule 6), so its
     // unit-less form is the zero-unit boundary.
     const zero = type === "enroll" || type === "unenroll" ? { lines: [], quantity: 0 } : {};
@@ -1639,8 +1675,9 @@ const SUBRENT_IN_OUT = ["subrent_in", "subrent_out"] as const;
 
 Deno.test("subrent in/out: cost-forbidden, custody direction off places, no Xero posting", () => {
   for (const type of SUBRENT_IN_OUT) {
-    assertEquals(getTransactionMultiplier(type), type.endsWith("_in") ? 1 : -1, type);
-    assertEquals(hasCosts(type), false, type);
+    const merged = MOVEMENT_KINDS[type].type;
+    assertEquals(getTransactionMultiplier(merged), type.endsWith("_in") ? 1 : -1, type);
+    assertEquals(hasCosts(merged), false, type);
     // A cost on either is a contract violation, not a free extra.
     const costed = movement(type, { cost: { amount_cents: 0, unit_cost: 0, unit_costs_cents: [0, 0] } });
     assertEquals(issuePaths(costed), ["cost"], type);
@@ -1648,7 +1685,7 @@ Deno.test("subrent in/out: cost-forbidden, custody direction off places, no Xero
 });
 
 Deno.test("every subrent type names exactly ONE purchase and a supplier — strict, no history to tolerate", () => {
-  for (const type of SUBRENT_MOVEMENT_TYPES) {
+  for (const type of MOVEMENT_KIND_CODES.filter((c) => MOVEMENT_KINDS[c].ownership === "rented")) {
     const own = (movement(type).sources as { collection: string }[]).filter((s) => s.collection !== "purchases");
     assertEquals(issuePaths(movement(type, { sources: own })), ["sources"], `${type} naming none`);
     assertEquals(
@@ -1675,7 +1712,7 @@ Deno.test("subrent in/out name their units on a serialized product (serialized-s
 });
 
 Deno.test("rule 5: a type that forbids units says ITS reason, not the reclass wording for all", () => {
-  for (const type of MOVEMENT_TYPES.filter((t) => MOVEMENT_CONTRACTS[t].units === "forbidden")) {
+  for (const type of MOVEMENT_KIND_CODES.filter((t) => contractOf(t).units === "forbidden")) {
     const named = movement(type, { units: [unit(3)], query_by_unit_number: [3] });
     const r = MovementSchema.safeParse(named);
     assert(!r.success, type);
@@ -1685,30 +1722,42 @@ Deno.test("rule 5: a type that forbids units says ITS reason, not the reclass wo
   }
 });
 
-Deno.test("subrent in/out move clean units only: a service transition is refused", () => {
+Deno.test("subrent in/out move clean units only: a service transition is refused, though the type allows one (ruling 222)", () => {
   for (const type of SUBRENT_IN_OUT) {
     const flagged = movement(type, {
       service: { from: "damaged", to: null },
       sources: [atPurchase, { collection: "out-of-service", uid: OOS }],
     });
-    assertEquals(issuePaths(flagged), ["service"], type);
+    // The per-code rule names it; rule 4's endpoint check (a clean line from
+    // outside cannot carry a reason) also fires on the receipt.
+    assert(issuePaths(flagged).includes("service"), type);
+    assert(
+      MovementSchema.safeParse(flagged).error?.issues.some((i) => i.message.includes("moves clean units only")),
+      type,
+    );
   }
 });
 
 // ── return_to_supplier: a lost or damaged rented unit, settled (api-cloudrun#1360) ──
 
-/** A flagged rented unit settled off its shelf: the record is in `sources[]` only. */
+/**
+ * A flagged rented unit settled off its shelf: the record is in `sources[]`
+ * only. Its custody step is `damaged → damaged_settled` (rulings 212, 226;
+ * required since W2 C12, when the custody-less settles were measured at 0).
+ */
 function settleFromShelf(over: Record<string, unknown> = {}) {
   return movement("return_to_supplier", {
     service: { from: "damaged", to: null },
+    custody: { from: "damaged", to: "damaged_settled" },
     lines: [{ quantity: 2, location: { from: at(LOC_A), to: null } }],
     ...over,
   });
 }
 
 Deno.test("return_to_supplier: lowers held, owns nothing, carries no cost and posts nothing", () => {
-  assertEquals(getTransactionMultiplier("return_to_supplier"), -1);
-  assertEquals(hasCosts("return_to_supplier"), false);
+  assertEquals(MOVEMENT_KINDS.return_to_supplier.type, "rented_out");
+  assertEquals(getTransactionMultiplier("rented_out"), -1);
+  assertEquals(hasCosts("rented_out"), false);
   const costed = movement("return_to_supplier", { cost: { amount_cents: 0, unit_cost: 0, unit_costs_cents: [0, 0] } });
   assertEquals(issuePaths(costed), ["cost"]);
 });
@@ -1719,14 +1768,20 @@ Deno.test("return_to_supplier: settles from the record place OR a flagged shelf"
 });
 
 Deno.test("return_to_supplier: service is REQUIRED — a clean rented unit is a subrent_out", () => {
-  // The fail-closed half of choosing `required` over `write_off`'s `nullable`:
-  // with the axis absent, the record-naming rule never runs.
+  // The fail-closed half: with the axis absent, the record-naming rule never
+  // runs. Since W2 the TYPE (`rented_out`) allows a null axis, so the code's
+  // per-kind rule is what refuses it (ruling 222).
   const clean = movement("return_to_supplier", {
     service: null,
+    custody: { from: "damaged", to: "damaged_settled" },
     lines: [{ quantity: 2, location: { from: at(LOC_A), to: null } }],
     sources: [atPurchase],
   });
   assertEquals(issuePaths(clean), ["service"]);
+});
+
+Deno.test("return_to_supplier: custody is REQUIRED since W2 C12 — the custody-less settle is unrepresentable", () => {
+  assertEquals(issuePaths(settleFromShelf({ custody: null })), ["custody"]);
 });
 
 Deno.test("return_to_supplier: the units leave service — service.to must be null", () => {
@@ -1754,6 +1809,43 @@ Deno.test("return_to_supplier: never to a shelf, a booking or a record — the u
     lines: [{ quantity: 2, location: { from: atBooking, to: null } }],
   });
   assert(issuePaths(fromBooking).includes("lines.0.location.from"));
+});
+
+// ── the stored money facts and the ladder (ruling 222, W2 C12) ──
+
+Deno.test("the stored facts are pinned to the kind code: each planted mismatch is refused at its field", () => {
+  // Every code's derived facts parse (the fixture derives them), so each case
+  // below is ONE planted fact against an otherwise valid movement.
+  // The type's contract pin and the code's entry both see these two.
+  assertEquals(issuePaths(movement("find", { basis_source: "forbidden" })), ["basis_source", "basis_source"]);
+  assertEquals(issuePaths(movement("prep", { basis_source: "stated" })), ["basis_source", "basis_source"]);
+  assertEquals(issuePaths(movement("prep", { posting_document: "movement_adjustment" })), ["posting_document", "posting_document"]);
+  // Only the code's entry can see these: the type's contract allows each.
+  assertEquals(issuePaths(movement("find", { decrease_offset: "inventory_shrink" })), ["decrease_offset"]);
+  assertEquals(issuePaths(movement("write_off", { decrease_offset: "adjustment_clearing" })), ["decrease_offset"]);
+  assertEquals(issuePaths(movement("subrent_in", { ownership: "owned" })), ["ownership"]);
+  // The refunded return: the facts must follow the credit note it names.
+  const refunded = movement("sale_return", { sources: [{ collection: "credit-notes", uid: "cn1" }] });
+  assertEquals(issuePaths(refunded), ["basis_source", "posting_document"]);
+});
+
+Deno.test("the id carries a kind code, and the code's type is the movement's", () => {
+  assertEquals(issuePaths(movement("prep", { uid: `${SESSION}|stage|${BOOKING}` })), ["uid"]);
+  assertEquals(issuePaths(movement("prep", { type: "unstage" })), ["type"]);
+  // A code of the right type passes: `put_away` IS an `unstage`.
+  assertEquals(issuePaths(movement("unprep", { uid: `${SESSION}|put_away|${BOOKING}` })), ["ladder"]);
+});
+
+Deno.test("ladder is null exactly when uid_booking is, and is the code's ladder", () => {
+  assertEquals(issuePaths(movement("prep", { ladder: null })), ["ladder"]);
+  // Also read for the place table, so a wrong ladder drags its line rules too.
+  assert(issuePaths(movement("prep", { ladder: "inbound" })).includes("ladder"));
+  assert(issuePaths(movement("put_away_undo", { ladder: "outbound" })).includes("ladder"));
+  assertEquals(issuePaths(movement("find", { ladder: "outbound" })), ["ladder"]);
+  // `stage` runs on both ladders, each under its own code.
+  assertEquals(contractOf("prep").ladders, ["outbound", "inbound"]);
+  assertEquals(contractOf("check_out").ladders, ["outbound"]);
+  assertEquals(contractOf("find").ladders, []);
 });
 
 Deno.test("return_to_supplier: not a manual type", () => {

@@ -14,8 +14,25 @@
  * added later is simply absent from it; a type REMOVED fails the coverage arm.
  */
 import { assert, assertEquals } from "@std/assert";
-import { getTransactionMultiplier, hasCosts, MOVEMENT_CONTRACTS, MOVEMENT_TYPES } from "../src/schemas/mod.ts";
-import { xeroPostingFor } from "../src/utils/movements.ts";
+import {
+  getTransactionMultiplier,
+  hasCosts,
+  isMovementKindCode,
+  MOVEMENT_CONTRACTS,
+  MOVEMENT_KINDS,
+  type MovementKindCode,
+  ProductTypeEnum,
+} from "../src/schemas/mod.ts";
+import { postByCode } from "./helpers/w1-oracle.ts";
+
+/**
+ * The fixture is keyed by the pre-W2 TYPE names, every one of which is a kind
+ * code (frozen, ruling 222). Since C12 a contract is the code's type's.
+ */
+function codeOf(t: string): MovementKindCode {
+  if (!isMovementKindCode(t)) throw new Error(`${t} is no longer a kind code`);
+  return t;
+}
 
 const pins = JSON.parse(
   Deno.readTextFileSync(new URL("./fixtures/movement-contract-pins.json", import.meta.url)),
@@ -23,10 +40,10 @@ const pins = JSON.parse(
 
 const strip = (v: unknown) => JSON.parse(JSON.stringify(v));
 
-Deno.test("pins: every pre-campaign movement type still exists", () => {
+Deno.test("pins: every pre-campaign movement type is still a kind code", () => {
   const types = Object.keys(pins.contracts);
   assertEquals(types.length, 32, "the fixture is the full pre-campaign vocabulary");
-  for (const t of types) assert((MOVEMENT_TYPES as readonly string[]).includes(t), `${t} was removed`);
+  for (const t of types) assert(isMovementKindCode(t), `${t} was removed`);
 });
 
 /**
@@ -56,13 +73,14 @@ const RULED_CHANGES: Record<string, { fields: Record<string, unknown>; why: stri
 
 Deno.test("pins: every pre-campaign contract is unchanged, field for field, except the ruled changes", () => {
   for (const [t, pinned] of Object.entries(pins.contracts)) {
-    const type = t as (typeof MOVEMENT_TYPES)[number];
-    // `booking_ladder` and `source_item` postdate the fixture and are DERIVED
-    // (the ladder from `booking`, null exactly when it is forbidden; the row
-    // column from the ladder), so they carry no answer the fixture could pin;
-    // `tests/inbound-breakdown.test.ts` and `tests/transaction.test.ts` assert
-    // them. A change to `booking` itself still fails here.
-    const { undoes: _undoes, booking_ladder: _ladder, source_item: _row, ...rest } = MOVEMENT_CONTRACTS[type];
+    const type = MOVEMENT_KINDS[codeOf(t)].type;
+    // `ladders` and `source_item` postdate the fixture and are DERIVED (the
+    // ladders from the type's codes, empty exactly when `booking` is
+    // forbidden; the row column from them), so they carry no answer the
+    // fixture could pin; `tests/inbound-breakdown.test.ts` and
+    // `tests/transaction.test.ts` assert them. A change to `booking` itself
+    // still fails here.
+    const { undoes: _undoes, ladders: _ladders, source_item: _row, ...rest } = MOVEMENT_CONTRACTS[type];
     const ruled = RULED_CHANGES[t];
     assertEquals(
       strip({ ...rest, multiplier: getTransactionMultiplier(type), hasCosts: hasCosts(type) }),
@@ -123,7 +141,7 @@ Deno.test("pins: xeroPostingFor answers every pre-campaign input exactly as befo
     const num = (s: string) => (s === "null" ? null : Number(s));
     let out: unknown;
     try {
-      out = xeroPostingFor(t as never, p as never, num(c), num(d));
+      out = postByCode(codeOf(t), ProductTypeEnum.parse(p), num(c), num(d));
     } catch (e) {
       out = { threw: (e as Error).message };
     }

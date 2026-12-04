@@ -37,15 +37,15 @@
  * disagreement**: a divergence is a bug report about the journal, never a
  * licence to rewrite the booking.
  *
- * ## Two ladders, and a movement's TYPE says which (7a, C10)
+ * ## Two ladders, and a movement's stored `ladder` says which (7a, C10; W2)
  *
  * An outbound booking (an order's, `bookings`) and an inbound one (a
  * purchase's, `bookings-inbound`) keep different breakdowns, and five key
  * spellings (`quoted`, `lost`, `damaged`, the two transit keys) are shared
  * between them with a different place on each. So a custody pair cannot be
- * folded until its LADDER is known, and the ladder is the movement type's
- * `MovementContract.booking_ladder` ({@link movementLadder}) — never the key,
- * never the booking id (the two collections share one id grammar).
+ * folded until its LADDER is known, and the ladder is the movement's own
+ * stored `ladder` — never the key, never the booking id (the two collections
+ * share one id grammar), and since W2 never the type (`stage` runs on both).
  *
  * Every custody projection therefore takes the ladder it folds and SKIPS every
  * movement of the other one: {@link custodyByBooking}, {@link custodyByGrain},
@@ -73,8 +73,8 @@ import {
   type LocationRoleType,
   OUTBOUND_RECEIVED_KEYS,
   OUTBOUND_RETURNED_KEYS,
-  MOVEMENT_CONTRACTS,
   type MovementCustodyType,
+  type MovementKindCode,
   type MovementTypeType,
   ownsKey,
 } from "../schemas/mod.ts";
@@ -216,16 +216,6 @@ export function ladderHistoryKeys<L extends BookingLadderType>(_ladder: L): read
   return CUSTODY_HISTORY_KEYS;
 }
 
-/**
- * The ladder a movement type's custody pair is on — its contract's
- * `booking_ladder` — or `null` for a type that names no booking. The ONLY way a
- * fold learns the ladder: a key cannot say (five spellings are shared) and a
- * booking id cannot either (one grammar, two collections).
- */
-export function movementLadder(type: MovementTypeType): BookingLadderType | null {
-  return MOVEMENT_CONTRACTS[type].booking_ladder;
-}
-
 function emptyNet<L extends BookingLadderType>(_ladder: L): LadderNet<L> {
   const net: Record<string, number> = {};
   for (const k of CUSTODY_HISTORY_KEYS) net[k] = 0;
@@ -251,10 +241,15 @@ function addCustody(
 /** A movement as the projections read it. */
 export interface JournalMovement extends JournalOrdered {
   uid: string;
-  /** Its type, which decides the LADDER its custody is on ({@link movementLadder}). */
   type: MovementTypeType;
+  /**
+   * The LADDER its custody is on: the one way a fold learns it. A key cannot
+   * say (five spellings are shared), a booking id cannot (one grammar, two
+   * collections), and since W2 a type cannot (`stage` runs on both).
+   */
+  ladder: BookingLadderType | null;
   uid_booking: string | null;
-  /** On either ladder; which one is the type's, never the keys'. */
+  /** On either ladder; which one is the stored `ladder`, never the keys'. */
   custody: MovementCustodyType | null;
   quantity: number;
   /** The units it names, on a serialized product. */
@@ -297,7 +292,7 @@ export function foldJournal<
 
 /** Whether a movement carries custody for a booking on `ladder`. */
 function onLadder(m: JournalMovement, ladder: BookingLadderType): m is JournalMovement & { uid_booking: string } {
-  return m.uid_booking !== null && m.custody !== null && movementLadder(m.type) === ladder;
+  return m.uid_booking !== null && m.custody !== null && m.ladder === ladder;
 }
 
 /** Net custody per booking id on one ladder — the replay of every booking of it at once. */
@@ -366,8 +361,8 @@ export function orphanedCustody<L extends BookingLadderType>(
 
 /** A movement as {@link custodyNetBySourceItem} reads it. */
 export interface SourceItemMovement {
-  /** Its type, which decides the LADDER its custody is on ({@link movementLadder}). */
-  type: MovementTypeType;
+  /** The LADDER its custody is on (see `JournalMovement.ladder`). */
+  ladder: BookingLadderType | null;
   path_source_item?: readonly string[] | null;
   custody: MovementCustodyType | null;
   quantity: number;
@@ -391,8 +386,8 @@ export interface SourceItemMovement {
  * 🔴 **The LADDER is a parameter, never inferred from the keys.** Five keys are
  * spelled on both ladders (`lost`, `damaged`, …), so a fold that took every
  * movement with a row folded an outbound `lost` as inbound the moment outbound
- * movements started naming rows. It filters on {@link movementLadder}, the one
- * way a fold learns a ladder.
+ * movements started naming rows. It filters on the movement's stored `ladder`,
+ * the one way a fold learns a ladder.
  *
  * ⚠️ **Pass ONE source document's movements.** A path is a row identity within
  * one document only (`cfs-items`); the caller scopes the read by
@@ -404,7 +399,7 @@ export function custodyNetBySourceItem<L extends BookingLadderType>(
 ): Map<string, LadderNet<L>> {
   const nets = new Map<string, LadderNet<L>>();
   for (const m of movements) {
-    if (!m.path_source_item || !m.custody || movementLadder(m.type) !== ladder) continue;
+    if (!m.path_source_item || !m.custody || m.ladder !== ladder) continue;
     const key = m.path_source_item.join("/");
     const net = nets.get(key) ?? emptyNet(ladder);
     addCustody(net, m);
@@ -519,15 +514,21 @@ export function apportionToRows(
   return [...shares.values()];
 }
 
-/** The row-move movement types of each ladder (ruling 65a as amended, D7). */
-export const ROW_MOVE_TYPES: Readonly<Record<BookingLadderType, { out: MovementTypeType; in: MovementTypeType }>> = {
+/**
+ * The row-move pair's two kind CODES on each ladder (ruling 65a as amended,
+ * D7). Since W2 both ladders' halves are the types `row_move_out` /
+ * `row_move_in` (ruling 222); the inbound codes stay distinct because a code is
+ * frozen in every stored id.
+ */
+export const ROW_MOVE_CODES: Readonly<Record<BookingLadderType, { out: MovementKindCode; in: MovementKindCode }>> = {
   outbound: { out: "row_move_out", in: "row_move_in" },
   inbound: { out: "receipt_row_move_out", in: "receipt_row_move_in" },
 };
 
 /** One half of a row-move pair: a movement the writer stamps on the row's booking. */
 export interface RowMoveHalf {
-  type: MovementTypeType;
+  /** Its kind code, which the writer builds the id from; its type is `MOVEMENT_KINDS[code].type`. */
+  code: MovementKindCode;
   /** The custody key k the row holds, on the half's one side. */
   custody: MovementCustodyType;
   quantity: number;
@@ -558,7 +559,7 @@ export function rowMovePairs<L extends BookingLadderType>(
   moves: readonly { from: readonly string[]; to: readonly string[] }[],
   nets: ReadonlyMap<string, LadderNet<L>>,
 ): RowMoveHalf[] {
-  const types = ROW_MOVE_TYPES[ladder];
+  const codes = ROW_MOVE_CODES[ladder];
   const outs: RowMoveHalf[] = [];
   const ins: RowMoveHalf[] = [];
   for (const { from, to } of moves) {
@@ -568,8 +569,8 @@ export function rowMovePairs<L extends BookingLadderType>(
     for (const k of ladderHistoryKeys(ladder)) {
       const n = net[k];
       if (!(n > 0)) continue;
-      outs.push({ type: types.out, custody: { from: k, to: null }, quantity: n, path_source_item: [...from] });
-      ins.push({ type: types.in, custody: { from: null, to: k }, quantity: n, path_source_item: [...to] });
+      outs.push({ code: codes.out, custody: { from: k, to: null }, quantity: n, path_source_item: [...from] });
+      ins.push({ code: codes.in, custody: { from: null, to: k }, quantity: n, path_source_item: [...to] });
     }
   }
   return [...outs, ...ins];
@@ -578,17 +579,8 @@ export function rowMovePairs<L extends BookingLadderType>(
 // ── Staged claims, per row (api-cloudrun#1553, staging-per-row D3) ──
 
 
-/** Each ladder's rebook pair — the halves that may never carry its staging key. */
-const REBOOK_TYPES: Readonly<Record<BookingLadderType, readonly MovementTypeType[]>> = {
-  outbound: ["rebook_out", "rebook_in"],
-  inbound: ["subrent_rebook_out", "subrent_rebook_in"],
-};
-
-/** Each ladder's RESTAGE: a custody-null move of one row's staged units between staging locations. */
-const RESTAGE_TYPE: Readonly<Record<BookingLadderType, MovementTypeType>> = {
-  outbound: "transfer",
-  inbound: "receipt_transfer",
-};
+/** The rebook pair — the halves that may never carry the staging key, on either ladder (ruling 222). */
+const REBOOK_TYPES: readonly MovementTypeType[] = ["rebook_out", "rebook_in"];
 
 /**
  * One staged CLAIM: `quantity` units pulled for (arrived for) one ROW of one
@@ -606,6 +598,8 @@ export interface StagedClaim {
 export interface StagedClaimStepMovement {
   uid: string;
   type: MovementTypeType;
+  /** The ladder its booking is on (see `JournalMovement.ladder`). */
+  ladder: BookingLadderType | null;
   uid_booking: string | null;
   /** Pairs a row-move's halves: they share the write's stored session. */
   uuid_session: string;
@@ -762,7 +756,7 @@ function isStaging(place: DocSourceType | null, roleOf: (uid: string) => Locatio
  * {@link replayOrder}; a writer steps the movements it is about to commit in
  * the order it numbers them.
  *
- * Only movements of `ladder` ({@link movementLadder}) naming a booking count:
+ * Only movements of `ladder` (their stored `ladder`) naming a booking count:
  *
  * - **into staging** — a line whose `to` is a staging location, on a movement
  *   whose custody lands in the staging key: + its quantity on the movement's
@@ -771,9 +765,8 @@ function isStaging(place: DocSourceType | null, roleOf: (uid: string) => Locatio
  *   movement whose custody leaves the staging key: the row's claim there,
  *   then other rows' ({@link drawStagedClaims}); what no claim covers is
  *   clamped to zero and reported.
- * - **a restage** (`transfer` outbound, `receipt_transfer` inbound; custody
- *   null): the row's OWN claim moves from `from` to `to`, never another row's.
- * - **a row-move pair** (`ROW_MOVE_TYPES`, custody on the staging key): the
+ * - **a restage** (a `transfer` on either ladder; custody null): the row's OWN claim moves from `from` to `to`, never another row's.
+ * - **a row-move pair** (`row_move_out` / `row_move_in`, custody on the staging key): the
  *   i-th out half of a (session, booking) lifts ALL of its old row's claims, and
  *   the i-th in half lands them on its new row — positional, because the halves
  *   carry no sites. `rowMovePairs` emits outs then ins in move order, and the
@@ -790,21 +783,20 @@ export function stepStagedClaims(
   m: StagedClaimStepMovement,
   roleOf: (uidLocation: string) => LocationRoleType | undefined,
 ): void {
-  if (m.uid_booking === null || movementLadder(m.type) !== ladder) return;
+  if (m.uid_booking === null || m.ladder !== ladder) return;
   const booking = m.uid_booking;
   const key = CUSTODY_LADDERS[ladder].staging;
   const path = m.path_source_item ?? null;
 
-  if (REBOOK_TYPES[ladder].includes(m.type) && (m.custody?.from === key || m.custody?.to === key)) {
+  if (REBOOK_TYPES.includes(m.type) && (m.custody?.from === key || m.custody?.to === key)) {
     throw new StagedClaimsError(
       `"${m.type}" carries "${key}" units, which a rebook cannot carry: only a complete order is carried or repointed`,
       m.uid,
     );
   }
 
-  const rowMove = ROW_MOVE_TYPES[ladder];
-  if (m.type === rowMove.out || m.type === rowMove.in) {
-    const isOut = m.type === rowMove.out;
+  if (m.type === "row_move_out" || m.type === "row_move_in") {
+    const isOut = m.type === "row_move_out";
     if ((isOut ? m.custody?.from : m.custody?.to) !== key) return;
     if (path === null) {
       state.unrowed.push(m.uid);
@@ -826,14 +818,14 @@ export function stepStagedClaims(
     }
     const lifted = queue.shift();
     if (lifted === undefined) {
-      throw new StagedClaimsError(`"${m.type}" on ${booking} has no "${rowMove.out}" before it in its session`, m.uid);
+      throw new StagedClaimsError(`"${m.type}" on ${booking} has no "row_move_out" before it in its session`, m.uid);
     }
     if (queue.length === 0) state.pending.delete(queueKey);
     for (const c of lifted) addClaim(state, booking, path, c.uid_location, c.quantity);
     return;
   }
 
-  const restage = m.type === RESTAGE_TYPE[ladder] && m.custody === null;
+  const restage = m.type === "transfer" && m.custody === null;
   const into = restage || m.custody?.to === key;
   const outOf = restage || m.custody?.from === key;
   if (!into && !outOf) return;
@@ -1088,7 +1080,7 @@ export type ReplayDeltas = Record<string, { stored: number; replayed: number }>;
  * ⚠️ **Pass one booking's events**, which are on one ladder by construction.
  * The replay cannot check it — a shared spelling (`lost`, `damaged`) folds into
  * whichever ladder is named — so a caller holding a mixed journal partitions it
- * by {@link movementLadder} first, as the projections do.
+ * by its stored `ladder` first, as the projections do.
  */
 export function replayCustody<L extends BookingLadderType>(
   events: readonly CustodyEvent[],

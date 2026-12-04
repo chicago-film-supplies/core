@@ -22,7 +22,8 @@ import {
   BOOKING_UNIT_BUCKETS,
   type BookingUnitBucketType,
   type BookingUnitSetsType,
-  type MovementTypeType,
+  type MovementKindCode,
+  movementKindCodeOf,
   type OOSReasonType,
   OUT_OF_SERVICE_KEYS,
   CUSTODY_LADDERS,
@@ -42,10 +43,14 @@ import {
 } from "../schemas/mod.ts";
 import { CustodyRefusal } from "./custody.ts";
 import { deriveLadderStatus } from "./custody-status.ts";
-import { parseMovementId } from "./movements.ts";
+
 import { buildBookingIdFromSignature, componentSignatureHash } from "./booking-id.ts";
 
-/** The movement type a RECEIVED-damaged out-of-service record's mark is (ruling 80). */
+/**
+ * The KIND CODE a RECEIVED-damaged out-of-service record's mark carries in its
+ * id (ruling 80). Since W2 its type is `flag`, like a shelf flag's, so the
+ * cause is read off the code (ruling 222).
+ */
 export const RECEIVE_DAMAGED_MARK = "receive_flag" as const;
 
 /**
@@ -60,9 +65,9 @@ export const RECEIVE_DAMAGED_MARK = "receive_flag" as const;
  * `recordOwner` reads it as standalone; ask this instead.
  */
 export function isReceiveDamagedMark(
-  mark: Pick<Movement, "type" | "service" | "uid_booking"> | null,
-): mark is Pick<Movement, "type" | "service"> & { uid_booking: string } {
-  return mark !== null && mark.type === RECEIVE_DAMAGED_MARK && mark.service?.from === null &&
+  mark: Pick<Movement, "uid" | "service" | "uid_booking"> | null,
+): mark is Pick<Movement, "uid" | "service"> & { uid_booking: string } {
+  return mark !== null && movementKindCodeOf(mark.uid) === RECEIVE_DAMAGED_MARK && mark.service?.from === null &&
     mark.service?.to === "damaged" && typeof mark.uid_booking === "string";
 }
 
@@ -96,7 +101,7 @@ export const PAYABLE_OOS_REASONS: readonly OOSReasonType[] = OUT_OF_SERVICE_KEYS
  * @returns Whether its mark was a `receive_flag`
  */
 export function isReceivedDamagedRecord(record: { uid: string }): boolean {
-  return parseMovementId(record.uid)?.type === RECEIVE_DAMAGED_MARK;
+  return movementKindCodeOf(record.uid) === RECEIVE_DAMAGED_MARK;
 }
 
 /**
@@ -275,7 +280,8 @@ export type InboundCustodyBooking =
 export interface InboundCustodyTransition {
   /** The step taken: a transition id on the inbound ladder. */
   transition: InboundTransitionId;
-  type: MovementTypeType;
+  /** The kind code the writer builds the movement's id from (see `CustodyTransition.code`). */
+  code: MovementKindCode;
   from: CustodyStage;
   to: CustodyStage;
   quantity: number;
@@ -374,7 +380,7 @@ export function applyInboundCustodyActions(
     breakdown[to] += action.quantity;
     transitions.push({
       transition: id,
-      type: arm.movement,
+      code: arm.movement,
       from,
       to,
       quantity: action.quantity,

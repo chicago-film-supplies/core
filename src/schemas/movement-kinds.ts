@@ -1,21 +1,22 @@
 /**
  * **Movement kind codes and money facts** (custody unification ruling 222; W1
- * step C5, `api-cloudrun/.claude/plans/custody-unification.md`).
+ * step C5, W2 step C12, `api-cloudrun/.claude/plans/custody-unification.md`).
  *
  * ## Kind codes
  *
- * {@link MOVEMENT_KIND_CODES} is the APPEND-ONLY table of the type strings a
- * movement id may carry (`{session}|{code}|{subject}`). Each code is today's
- * type string, frozen, so no stored id changes when W2 merges types: a merged
- * movement keeps its id and its code, and only its `type` field is rewritten.
- * `parseMovementId` validates against this table, never `MOVEMENT_TYPES`, or
- * every merged-away code would read `null` after W2 and break ruling 99's
- * record-cause detection (a record whose id names `receive_flag` was received
- * damaged).
+ * {@link MOVEMENT_KIND_CODES} is the APPEND-ONLY table of the codes a movement
+ * id carries (`{session}|{code}|{subject}`). Each code is a type string as it
+ * stood when frozen, so no stored id changed when W2 merged types: a merged
+ * movement keeps its id and its code, and only its `type` field was rewritten.
+ * Writers build ids from the code, never from `type`. `parseMovementId`
+ * validates against this table, never `MOVEMENT_TYPES`, or every merged-away
+ * code would read `null` and break ruling 99's record-cause detection (a
+ * record whose id names `receive_flag` was received damaged).
  *
- * In W1 the codes equal `MOVEMENT_TYPES` exactly; two compile-time guards below
- * say so. The one that says every type is a code is permanent. The one that
- * says every code is a type is deleted at W2.
+ * A code is therefore finer than a type: `stage` is `prep` or `put_away_undo`,
+ * `flag` is `flag` or `receive_flag`. What the code still says that the type
+ * cannot — the ladder its booking is on ({@link movementKindLadder}) and which
+ * forward it walks back ({@link MOVEMENT_KIND_UNDOES}) — is read off the id.
  *
  * ## Money facts
  *
@@ -23,25 +24,24 @@
  * whose units it moves (`ownership`), where its cost comes from
  * (`basis_source`), which document carries its money to the ledger
  * (`posting_document`) and, for a self-posting decrease, what it is written
- * down against (`decrease_offset`). W2 stores the four on every movement,
- * because a merged type (`stage`, `rented_in`, …) can no longer say them.
- * Nothing stores or reads them in W1 except the pins in
- * `tests/movement-kinds.test.ts`, which hold each one equal to what today's
- * contract, fold and Xero posting table do.
- *
- * {@link checkMovementMoneyFacts} is the refine W2's schema runs, in
- * `checkMovementContract`'s style: what the type and contract can still derive
- * is pinned, and what they cannot is checked against the kind's table entry.
+ * down against (`decrease_offset`). Since W2 every movement STORES the four,
+ * because a merged type (`stage`, `rented_in`, …) can no longer say them;
+ * {@link movementMoneyFacts} is what a writer stamps and
+ * {@link checkMovementMoneyFacts} what the movement schema refines them
+ * against.
  *
  * ⚠️ **The Xero mapping is an adapter, not the model** (ruling 283).
  * `posting_document` and `decrease_offset` are names, never account numbers,
- * exactly as `XERO_OFFSET_ACCOUNTS` names its accounts. The pins read
- * `xeroPostingFor` because it is today's adapter.
+ * exactly as `XERO_OFFSET_ACCOUNTS` names its accounts. `xeroPostingFor` reads
+ * them.
+ *
+ * This module imports nothing from `schemas/transaction.ts` but types, so the movement
+ * schema can read it without an import cycle.
  *
  * @module
  */
 import type { DocSourceType } from "./common.ts";
-import { MOVEMENT_CONTRACTS, type MovementTypeType } from "./transaction.ts";
+import type { BookingLadderType, MovementTypeType } from "./transaction.ts";
 
 // ── Kind codes ───────────────────────────────────────────────────────
 
@@ -207,14 +207,84 @@ export function isMovementKindCode(s: string): s is MovementKindCode {
   return (MOVEMENT_KIND_CODES as readonly string[]).includes(s);
 }
 
-// Permanent: every movement type is a kind code, so an id built from a type parses.
-type _EveryTypeIsACode = MovementTypeType extends MovementKindCode ? true : never;
-const _everyTypeIsACode: _EveryTypeIsACode = true;
-void _everyTypeIsACode;
-// W1 only, deleted at W2 when merged codes stop being types: every code is a type.
-type _EveryCodeIsAType = MovementKindCode extends MovementTypeType ? true : never;
-const _everyCodeIsAType: _EveryCodeIsAType = true;
-void _everyCodeIsAType;
+/**
+ * **What each code's movement walks back**, frozen with the codes: the undo
+ * codes and the forward each says never happened, as the W1 movement types
+ * declared them. Append-only, as the codes are. A movement's undo-ness is a
+ * fact of its CODE, read off its id, because W2's merges put a forward and an
+ * undo under one type (`stage` is `prep` and `put_away_undo`).
+ * `isReversing` (`utils/movements.ts`) reads it.
+ */
+export const MOVEMENT_KIND_UNDOES: Readonly<Partial<Record<MovementKindCode, MovementKindCode>>> = {
+  unprep: "prep",
+  check_out_undo: "check_out",
+  check_in_undo: "check_in",
+  mark_lost_undo: "mark_lost",
+  mark_damaged_undo: "mark_damaged",
+  mark_cleaning_undo: "mark_cleaning",
+  mark_maintenance_undo: "mark_maintenance",
+  sale_undo: "sale",
+  sale_return_undo: "sale_return",
+  sale_lost_undo: "sale_lost",
+  sale_damaged_undo: "sale_damaged",
+  purchase_undo: "purchase",
+  subrent_in_undo: "subrent_in",
+  subrent_out_undo: "subrent_out",
+  return_to_supplier_undo: "return_to_supplier",
+  put_away_undo: "put_away",
+  mark_unrecovered_undo: "mark_unrecovered",
+  subrent_lost_undo: "subrent_lost",
+  subrent_damaged_undo: "subrent_damaged",
+  subrent_cleaning_undo: "subrent_cleaning",
+  subrent_maintenance_undo: "subrent_maintenance",
+};
+
+/**
+ * The forward codes whose booking is on the INBOUND ladder, frozen with the
+ * codes. An undo code is on its forward's ladder. Every other code that names
+ * a booking names an outbound one.
+ */
+const INBOUND_KIND_CODES: ReadonlySet<MovementKindCode> = new Set<MovementKindCode>([
+  "purchase",
+  "subrent_in",
+  "subrent_out",
+  "return_to_supplier",
+  "put_away",
+  "subrent_rebook_out",
+  "subrent_rebook_in",
+  "receive_flag",
+  "receipt_row_move_out",
+  "receipt_row_move_in",
+  "receipt_transfer",
+  "subrent_lost",
+  "subrent_damaged",
+  "subrent_cleaning",
+  "subrent_maintenance",
+  "subrent_reclassify",
+]);
+
+/**
+ * **The ladder a movement of `code` names its booking on**, when it names one.
+ * The movement stores it as `ladder` (ruling 222); the schema checks the
+ * stored value against this. Whether the movement names a booking at all is
+ * its type's contract.
+ */
+export function movementKindLadder(code: MovementKindCode): BookingLadderType {
+  const forward = MOVEMENT_KIND_UNDOES[code] ?? code;
+  return INBOUND_KIND_CODES.has(forward) ? "inbound" : "outbound";
+}
+
+/**
+ * The kind code a movement id carries, or `null` for any id not of the shape
+ * `{session}|{code}|{subject}` with a known code. `parseMovementId`
+ * (`utils/movements.ts`) is the full parser; this is the piece the schema
+ * needs.
+ */
+export function movementKindCodeOf(id: string): MovementKindCode | null {
+  const parts = id.split("|");
+  if (parts.length !== 3 || parts.some((p) => p.length === 0)) return null;
+  return isMovementKindCode(parts[1]) ? parts[1] : null;
+}
 
 // ── The money-fact vocabularies ──────────────────────────────────────
 
@@ -222,7 +292,7 @@ void _everyCodeIsAType;
  * Whose units a movement moves across CFS's custody boundary: `owned` (CFS's
  * own stock; ownership and basis move), `rented` (a supplier's; custody and
  * `quantity_rented_in` move, ownership does not), `none` (no line crosses the
- * boundary). Replaces `SUBRENT_MOVEMENT_TYPES` in the fold at W2.
+ * boundary). The ledger fold reads it to move `quantity_rented_in` (ruling 222).
  */
 export const MOVEMENT_OWNERSHIPS: readonly ["owned", "rented", "none"] = ["owned", "rented", "none"];
 /** One {@link MOVEMENT_OWNERSHIPS} member. */
@@ -286,7 +356,7 @@ export type DecreaseOffset = typeof DECREASE_OFFSETS[number];
 /** The stock-holding product types a cost-bearing movement can name. */
 export type StockProductType = "sale" | "rental";
 
-/** The four money facts W2 stores on every movement. */
+/** The four money facts every movement stores (ruling 222). */
 export interface MovementMoneyFacts {
   ownership: MovementOwnership;
   basis_source: BasisSource;
@@ -295,30 +365,16 @@ export interface MovementMoneyFacts {
   decrease_offset: DecreaseOffset | null;
 }
 
-// ── W2 merge targets ─────────────────────────────────────────────────
-
-/**
- * The type names W2 introduces by merging (ruling 222). Every other W2 type
- * keeps a name it has today.
- */
-export const W2_NEW_MOVEMENT_TYPES: readonly ["stage", "unstage", "rented_in", "rented_out"] = [
-  "stage",
-  "unstage",
-  "rented_in",
-  "rented_out",
-];
-/** A movement type as it reads after the W2 rewrite. */
-export type W2MovementType = MovementKindCode | typeof W2_NEW_MOVEMENT_TYPES[number];
-
 // ── The table ────────────────────────────────────────────────────────
 
 /** One kind code's entry in {@link MOVEMENT_KINDS}. */
 export interface MovementKind {
   /**
-   * The `type` a movement of this code carries after the W2 rewrite: the
-   * old→new map. Equal to the code where the type keeps its name.
+   * The `type` a movement of this code carries: the old→new map of ruling 222
+   * (`prep` → `stage`, `subrent_in` → `rented_in`, …). Equal to the code where
+   * the type kept its name.
    */
-  w2_type: W2MovementType;
+  type: MovementTypeType;
   ownership: MovementOwnership;
   /** The basis source with no credit note named; see {@link credit_note}. */
   basis_source: BasisSource;
@@ -339,8 +395,8 @@ const NO_OFFSET = { sale: null, rental: null } as const;
 const EXPENSED = { sale: "inventory_shrink", rental: "manual_if_capitalised" } as const;
 
 /** Custody or placement only: no owned unit crosses the boundary, nothing posts. */
-const PLACE = (w2_type: W2MovementType, why?: string): MovementKind => ({
-  w2_type,
+const PLACE = (type: MovementTypeType, why?: string): MovementKind => ({
+  type,
   ownership: "none",
   basis_source: "forbidden",
   posting_document: "none",
@@ -349,8 +405,8 @@ const PLACE = (w2_type: W2MovementType, why?: string): MovementKind => ({
   ...(why === undefined ? {} : { why }),
 });
 /** A supplier's units cross the boundary; the money is a job cost on the purchase's bill. */
-const RENTED = (w2_type: W2MovementType): MovementKind => ({
-  w2_type,
+const RENTED = (type: MovementTypeType): MovementKind => ({
+  type,
   ownership: "rented",
   basis_source: "forbidden",
   posting_document: "none",
@@ -358,8 +414,8 @@ const RENTED = (w2_type: W2MovementType): MovementKind => ({
   credit_note: null,
 });
 /** An owned increase whose cost the writer states, posted on its own adjustment document. */
-const STATED_INCREASE = (w2_type: W2MovementType, why?: string): MovementKind => ({
-  w2_type,
+const STATED_INCREASE = (type: MovementTypeType, why?: string): MovementKind => ({
+  type,
   ownership: "owned",
   basis_source: "stated",
   posting_document: "movement_adjustment",
@@ -369,11 +425,11 @@ const STATED_INCREASE = (w2_type: W2MovementType, why?: string): MovementKind =>
 });
 /** An owned decrease at the average, posted on its own adjustment document. */
 const AVERAGE_DECREASE = (
-  w2_type: W2MovementType,
+  type: MovementTypeType,
   decrease_offset: MovementKind["decrease_offset"],
   why?: string,
 ): MovementKind => ({
-  w2_type,
+  type,
   ownership: "owned",
   basis_source: "weighted_average",
   posting_document: "movement_adjustment",
@@ -383,7 +439,7 @@ const AVERAGE_DECREASE = (
 });
 
 /**
- * **Every kind code's W2 type and money facts.** A total record over
+ * **Every kind code's type and money facts.** A total record over
  * {@link MOVEMENT_KIND_CODES}; literal data (the `SIDE_CONTRACTS` rule).
  * Transition arms reach their facts through their movement
  * (`MOVEMENT_KINDS[arm.movement]`) rather than copying them.
@@ -410,7 +466,7 @@ export const MOVEMENT_KINDS: Readonly<Record<MovementKindCode, MovementKind>> = 
   row_move_in: PLACE("row_move_in"),
   // ── a sale ──
   sale: {
-    w2_type: "sale",
+    type: "sale",
     ownership: "owned",
     basis_source: "weighted_average",
     posting_document: "parent_receivable",
@@ -419,7 +475,7 @@ export const MOVEMENT_KINDS: Readonly<Record<MovementKindCode, MovementKind>> = 
     why: "the caller's number is revenue; the basis relieved is the average share, and it posts as COGS on the invoice",
   },
   sale_undo: {
-    w2_type: "sale_undo",
+    type: "sale_undo",
     ownership: "owned",
     basis_source: "consume_forwards",
     posting_document: "parent_receivable",
@@ -428,7 +484,7 @@ export const MOVEMENT_KINDS: Readonly<Record<MovementKindCode, MovementKind>> = 
     why: "restores exactly what the booking's sales removed, newest first",
   },
   sale_return: {
-    w2_type: "sale_return",
+    type: "sale_return",
     ownership: "owned",
     basis_source: "zero",
     posting_document: "movement_adjustment",
@@ -439,7 +495,7 @@ export const MOVEMENT_KINDS: Readonly<Record<MovementKindCode, MovementKind>> = 
       "basis its units left with (`refundedReturnBasisCents`) and posts on that credit note",
   },
   sale_return_undo: {
-    w2_type: "sale_return_undo",
+    type: "sale_return_undo",
     ownership: "owned",
     basis_source: "consume_forwards",
     posting_document: "movement_adjustment",
@@ -455,7 +511,7 @@ export const MOVEMENT_KINDS: Readonly<Record<MovementKindCode, MovementKind>> = 
   sale_damaged_undo: PLACE("sale_damaged_undo"),
   // ── stock events with no booking ──
   opening_balance: {
-    w2_type: "opening_balance",
+    type: "opening_balance",
     ownership: "owned",
     basis_source: "stated",
     posting_document: "none",
@@ -477,7 +533,7 @@ export const MOVEMENT_KINDS: Readonly<Record<MovementKindCode, MovementKind>> = 
   reclass_in: STATED_INCREASE("reclass_in", "the paired writer states what its `reclass_out` relieved"),
   // ── a purchase ──
   purchase: {
-    w2_type: "purchase",
+    type: "purchase",
     ownership: "owned",
     basis_source: "line_partition",
     posting_document: "parent_payable",
@@ -486,7 +542,7 @@ export const MOVEMENT_KINDS: Readonly<Record<MovementKindCode, MovementKind>> = 
     why: "the received units' part of the purchase line's money; the purchase's own bill carries it, never the movement",
   },
   purchase_undo: {
-    w2_type: "purchase_undo",
+    type: "purchase_undo",
     ownership: "owned",
     basis_source: "consume_forwards",
     posting_document: "parent_payable",
@@ -517,7 +573,7 @@ export const MOVEMENT_KINDS: Readonly<Record<MovementKindCode, MovementKind>> = 
   send_away: PLACE("send_away"),
   // ── count and roster boundaries ──
   count_open: {
-    w2_type: "count_open",
+    type: "count_open",
     ownership: "owned",
     basis_source: "forbidden",
     posting_document: "none",
@@ -559,7 +615,7 @@ function namesCreditNote(sources: readonly DocSourceType[]): boolean {
 }
 
 /**
- * **The money facts a writer stamps on a movement** (W2): its kind's entry,
+ * **The money facts a writer stamps on a movement**: its kind's entry,
  * resolved by the movement's own `sources[]` (a credit note) and its product's
  * type (the decrease offset).
  */
@@ -578,54 +634,51 @@ export function movementMoneyFacts(
   };
 }
 
+/** One problem {@link checkMovementMoneyFacts} finds: the fact it is on, and why. */
+export interface MovementMoneyFactIssue {
+  path: keyof MovementMoneyFacts;
+  message: string;
+}
+
 /**
- * **The refine for stored money facts**, in `checkMovementContract`'s style:
- * the problems with `facts` on a movement of `type` naming `sources`, or `[]`.
- * The product type is not on the movement, so `decrease_offset` is checked to
- * be one the kind allows on SOME stock product.
+ * **The refine for stored money facts**: the problems with `facts` on a
+ * movement of kind `code` naming `sources`, or `[]`. The product type is not on
+ * the movement, so `decrease_offset` is checked to be one the kind allows on
+ * SOME stock product.
  *
- * What the contract can still derive is pinned against the contract, so it
- * survives W2's merges, where one type covers several codes:
- *
- * - `basis_source` is `forbidden` exactly when the contract forbids a cost;
- * - a cost-forbidden movement posts nothing;
- * - only a self-posting adjustment names a decrease offset.
+ * The movement schema runs it beside its own contract pins (`basis_source` is
+ * `forbidden` exactly when the type's contract forbids a cost, and so on),
+ * which read the TYPE; this reads the CODE, which is finer.
  */
 export function checkMovementMoneyFacts(
-  type: MovementTypeType,
+  code: MovementKindCode,
   facts: MovementMoneyFacts,
   sources: readonly DocSourceType[],
-): string[] {
-  const issues: string[] = [];
-  const contract = MOVEMENT_CONTRACTS[type];
-  const kind = MOVEMENT_KINDS[type];
-  const costForbidden = contract.cost === "forbidden";
-
-  if ((facts.basis_source === "forbidden") !== costForbidden) {
-    issues.push(
-      `"${type}" ${costForbidden ? "carries no cost, so basis_source must be" : "carries a cost, so basis_source may not be"} "forbidden"`,
-    );
-  }
-  if (costForbidden && facts.posting_document !== "none") {
-    issues.push(`"${type}" carries no cost, so posting_document must be "none"`);
-  }
-  if (facts.decrease_offset !== null && facts.posting_document !== "movement_adjustment") {
-    issues.push(`a decrease_offset is only for a movement posting its own adjustment, not "${facts.posting_document}"`);
-  }
-
+): MovementMoneyFactIssue[] {
+  const issues: MovementMoneyFactIssue[] = [];
+  const kind = MOVEMENT_KINDS[code];
   const refunded = kind.credit_note !== null && namesCreditNote(sources);
   const want = kind.credit_note !== null && refunded ? kind.credit_note : kind;
   if (facts.ownership !== kind.ownership) {
-    issues.push(`"${type}" moves ${kind.ownership} units, not ${facts.ownership}`);
+    issues.push({ path: "ownership", message: `"${code}" moves ${kind.ownership} units, not ${facts.ownership}` });
   }
   if (facts.basis_source !== want.basis_source) {
-    issues.push(`"${type}"${refunded ? " naming a credit note" : ""} takes basis_source "${want.basis_source}"`);
+    issues.push({
+      path: "basis_source",
+      message: `"${code}"${refunded ? " naming a credit note" : ""} takes basis_source "${want.basis_source}"`,
+    });
   }
   if (facts.posting_document !== want.posting_document) {
-    issues.push(`"${type}"${refunded ? " naming a credit note" : ""} posts on "${want.posting_document}"`);
+    issues.push({
+      path: "posting_document",
+      message: `"${code}"${refunded ? " naming a credit note" : ""} posts on "${want.posting_document}"`,
+    });
   }
   if (facts.decrease_offset !== kind.decrease_offset.sale && facts.decrease_offset !== kind.decrease_offset.rental) {
-    issues.push(`"${type}" may not take decrease_offset ${JSON.stringify(facts.decrease_offset)}`);
+    issues.push({
+      path: "decrease_offset",
+      message: `"${code}" may not take decrease_offset ${JSON.stringify(facts.decrease_offset)}`,
+    });
   }
   return issues;
 }

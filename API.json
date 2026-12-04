@@ -309,8 +309,8 @@
         {
           "kind": "typeAlias",
           "name": "BaseMovementContract",
-          "declaration": "type BaseMovementContract = Omit<MovementContract, \"undoes\" | \"booking_ladder\" | \"source_item\">;",
-          "doc": "A contract before its `undoes`, `booking_ladder` and `source_item` are filled in."
+          "declaration": "type BaseMovementContract = Omit<MovementContract, \"undoes\" | \"ladders\" | \"source_item\">;",
+          "doc": "A contract before its `undoes`, `ladders` and `source_item` are filled in."
         },
         {
           "kind": "typeAlias",
@@ -1839,7 +1839,7 @@
         {
           "kind": "interface",
           "name": "CustodyLadder",
-          "declaration": "interface CustodyLadder {\n  side: Side;\n  stages: Readonly<Record<CustodyStage, StageEntry>>;\n  line_types: Readonly<Record<T, LineTypeEntry>>;\n  sections: readonly LadderSectionId[];\n  section_labels: Readonly<Partial<Record<LadderSectionId, string>>>;\n  staging: CustodyStage;\n  statuses: Readonly<Record<BookingStatusType, LadderStatusTraits>>;\n  initiator_statuses: Readonly<Record<InitiatorStatus, InitiatorStatusTraits>>;\n}",
+          "declaration": "interface CustodyLadder {\n  side: Side;\n  stages: Readonly<Record<CustodyStage, StageEntry>>;\n  line_types: Readonly<Record<T, LineTypeEntry>>;\n  sections: readonly LadderSectionId[];\n  section_labels: Readonly<Partial<Record<LadderSectionId, string>>>;\n  staging: CustodyStage;\n  roster_names_bookings: boolean;\n  statuses: Readonly<Record<BookingStatusType, LadderStatusTraits>>;\n  initiator_statuses: Readonly<Record<InitiatorStatus, InitiatorStatusTraits>>;\n}",
           "doc": "One ladder. `T` is its line types."
         },
         {
@@ -2698,13 +2698,7 @@
           "kind": "variable",
           "name": "INBOUND_CUSTODY_PLACE_KINDS",
           "declaration": "const INBOUND_CUSTODY_PLACE_KINDS: Readonly<Record<CustodyStage, readonly PlaceKindType[]>>;",
-          "doc": "{@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_inbound-breakdown.ts`):\nthe kind of place a purchase's unit is in, per inbound key. Its own table rather\nthan more rows in the outbound one, because five keys are spelled the same on\nboth ladders (`quoted`, `lost`, `damaged` and the two transit keys) and mean a\ndifferent place on each — a lost RENTED unit has been settled with the supplier\nand is nowhere, where an outbound `lost` unit is at its out-of-service record.\nA check that looked an inbound key up in the outbound table would validate it\nagainst the wrong place, silently; so `checkMovementContract` reads the table of\nthe movement type's `booking_ladder` (the contract beta).\n\n`damaged` is OPEN since the W2 cutover (ruling 226): a unit received broken,\nor a subrented unit marked damaged, is on a CFS shelf with its record and\nstill owed to (or claimable from) the supplier. The settle moves it to\n`damaged_settled`, which is gone (`outside`), the twin of `lost_unrecovered`."
-        },
-        {
-          "kind": "variable",
-          "name": "INBOUND_LADDER_MOVEMENT_TYPES",
-          "declaration": "const INBOUND_LADDER_MOVEMENT_TYPES: readonly ForwardMovementTypeType[];",
-          "doc": "The forward types whose booking is on the INBOUND ladder — the one\ndeclaration {@link MovementContract.booking_ladder} is derived from. An undo\nneeds no entry, because it inherits its forward's. Every type stays on ONE\nladder (ruling 59): a type that ever needs both is a new twin type, decided\nhere at compile time."
+          "doc": "{@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_inbound-breakdown.ts`):\nthe kind of place a purchase's unit is in, per inbound key. Its own table rather\nthan more rows in the outbound one, because five keys are spelled the same on\nboth ladders (`quoted`, `lost`, `damaged` and the two transit keys) and mean a\ndifferent place on each — a lost RENTED unit has been settled with the supplier\nand is nowhere, where an outbound `lost` unit is at its out-of-service record.\nA check that looked an inbound key up in the outbound table would validate it\nagainst the wrong place, silently; so `checkMovementContract` reads the table of\nthe movement's own stored `ladder`.\n\n`damaged` is OPEN since the W2 cutover (ruling 226): a unit received broken,\nor a subrented unit marked damaged, is on a CFS shelf with its record and\nstill owed to (or claimable from) the supplier. The settle moves it to\n`damaged_settled`, which is gone (`outside`), the twin of `lost_unrecovered`."
         },
         {
           "kind": "variable",
@@ -2866,7 +2860,7 @@
           "kind": "interface",
           "name": "InboundRestageLineInputType",
           "declaration": "interface InboundRestageLineInputType {\n  oos: null;\n  uid_booking_inbound: string;\n  path_source_item: string[];\n  uid_booking?: undefined;\n}",
-          "doc": "An INBOUND restage (api-cloudrun#1553, staging-per-row D8): a purchase row's\nRECEIVED units move between two staging locations and stay received. The api\nwrites it as a `receipt_transfer` naming this inbound booking and its\npurchase. `uid_booking_inbound` is a sibling of `uid_booking` rather than a\nwidened one, because one booking id grammar serves both collections and a\nbare id cannot say which it names (the line's per-collection `oos` key is the\nprecedent)."
+          "doc": "An INBOUND restage (api-cloudrun#1553, staging-per-row D8): a purchase row's\nRECEIVED units move between two staging locations and stay received. The api\nwrites it as a `transfer` (kind code `receipt_transfer`) naming this inbound booking and its\npurchase. `uid_booking_inbound` is a sibling of `uid_booking` rather than a\nwidened one, because one booking id grammar serves both collections and a\nbare id cannot say which it names (the line's per-collection `oos` key is the\nprecedent)."
         },
         {
           "kind": "typeAlias",
@@ -3562,13 +3556,13 @@
           "kind": "variable",
           "name": "MOVEMENT_CONTRACTS",
           "declaration": "const MOVEMENT_CONTRACTS: Readonly<Record<MovementTypeType, MovementContract>>;",
-          "doc": "The per-kind line contract, one entry per {@link MOVEMENT_TYPES} member: every\nforward contract as written, and every undo derived by {@link mirrorContract}.\nMirroring rather than exempting the undos keeps the check real: an undo must\nstill name places of the RIGHT KIND, in the opposite order — the same\nreasoning `checkMovementContract` applies to a `reverses` reversal."
+          "doc": "The per-kind line contract, one entry per {@link MOVEMENT_TYPES} member: every\nforward contract as written, and every undo derived by {@link mirrorContract}.\nMirroring rather than exempting the undos keeps the check real: an undo must\nstill name places of the RIGHT KIND, in the opposite order — the same\nreasoning `checkMovementContract` applies to a `reverses` reversal. Only a\ncost-bearing undo keeps `undoes` (see {@link MovementContract.undoes})."
         },
         {
           "kind": "variable",
           "name": "MOVEMENT_KINDS",
           "declaration": "const MOVEMENT_KINDS: Readonly<Record<MovementKindCode, MovementKind>>;",
-          "doc": "**Every kind code's W2 type and money facts.** A total record over\n{@link MOVEMENT_KIND_CODES}; literal data (the `SIDE_CONTRACTS` rule).\nTransition arms reach their facts through their movement\n(`MOVEMENT_KINDS[arm.movement]`) rather than copying them."
+          "doc": "**Every kind code's type and money facts.** A total record over\n{@link MOVEMENT_KIND_CODES}; literal data (the `SIDE_CONTRACTS` rule).\nTransition arms reach their facts through their movement\n(`MOVEMENT_KINDS[arm.movement]`) rather than copying them."
         },
         {
           "kind": "variable",
@@ -3578,20 +3572,26 @@
         },
         {
           "kind": "variable",
+          "name": "MOVEMENT_KIND_UNDOES",
+          "declaration": "const MOVEMENT_KIND_UNDOES: Readonly<Partial<Record<MovementKindCode, MovementKindCode>>>;",
+          "doc": "**What each code's movement walks back**, frozen with the codes: the undo\ncodes and the forward each says never happened, as the W1 movement types\ndeclared them. Append-only, as the codes are. A movement's undo-ness is a\nfact of its CODE, read off its id, because W2's merges put a forward and an\nundo under one type (`stage` is `prep` and `put_away_undo`).\n`isReversing` (`utils/movements.ts`) reads it."
+        },
+        {
+          "kind": "variable",
           "name": "MOVEMENT_OWNERSHIPS",
           "declaration": "const MOVEMENT_OWNERSHIPS: readonly [\"owned\", \"rented\", \"none\"];",
-          "doc": "Whose units a movement moves across CFS's custody boundary: `owned` (CFS's\nown stock; ownership and basis move), `rented` (a supplier's; custody and\n`quantity_rented_in` move, ownership does not), `none` (no line crosses the\nboundary). Replaces `SUBRENT_MOVEMENT_TYPES` in the fold at W2."
+          "doc": "Whose units a movement moves across CFS's custody boundary: `owned` (CFS's\nown stock; ownership and basis move), `rented` (a supplier's; custody and\n`quantity_rented_in` move, ownership does not), `none` (no line crosses the\nboundary). The ledger fold reads it to move `quantity_rented_in` (ruling 222)."
         },
         {
           "kind": "variable",
           "name": "MOVEMENT_TWINS",
           "declaration": "const MOVEMENT_TWINS: Readonly<Record<MovementKindCode, MovementTwin>>;",
-          "doc": "**Every movement kind code's twin, or the reason it has none.** Keyed over\nthe frozen kind codes (`MOVEMENT_KIND_CODES`, `schemas/movement-kinds.ts`),\nwhich equal today's type strings, so the re-key in C5 moved no value. Each\ntwin pair shares one W2 type (`MOVEMENT_KINDS[code].w2_type`). `tests/custody-transitions.test.ts`\nasserts each pair is symmetric and crosses ladders, and each class agrees with\nthe contract's `booking_ladder`."
+          "doc": "**Every movement kind code's twin, or the reason it has none.** Keyed over\nthe frozen kind codes (`MOVEMENT_KIND_CODES`, `schemas/movement-kinds.ts`),\nthe W1 type strings, so the re-key in C5 moved no value. Each twin pair\nshares one type (`MOVEMENT_KINDS[code].type`). `tests/custody-transitions.test.ts`\nasserts each pair is symmetric and crosses ladders, and each class agrees with\nthe code's ladder."
         },
         {
           "kind": "variable",
           "name": "MOVEMENT_TYPES",
-          "declaration": "const MOVEMENT_TYPES: \"prep\" | \"check_out\" | \"check_in\" | \"mark_damaged\" | \"mark_lost\" | \"unprep\" | \"check_out_undo\" | \"check_in_undo\" | \"mark_lost_undo\" | \"mark_damaged_undo\" | \"mark_cleaning\" | \"mark_cleaning_undo\" | \"mark_maintenance\" | \"mark_maintenance_undo\" | \"rebook_out\" | \"rebook_in\" | \"row_move_out\" | \"row_move_in\" | \"sale\" | \"sale_return\" | \"sale_undo\" | \"sale_return_undo\" | \"sale_lost\" | \"sale_lost_undo\" | \"sale_damaged\" | \"sale_damaged_undo\" | \"opening_balance\" | \"purchase\" | \"find\" | \"make\" | \"adjustment_increase\" | \"adjustment_decrease\" | \"trade_in\" | \"write_off\" | \"reclass_out\" | \"reclass_in\" | \"subrent_in\" | \"subrent_out\" | \"return_to_supplier\" | \"purchase_undo\" | \"subrent_in_undo\" | \"subrent_out_undo\" | \"return_to_supplier_undo\" | \"put_away\" | \"put_away_undo\" | \"subrent_rebook_out\" | \"subrent_rebook_in\" | \"receive_flag\" | \"receipt_row_move_out\" | \"receipt_row_move_in\" | \"receipt_transfer\" | \"transfer\" | \"return_to_service\" | \"flag\" | \"send_away\" | \"count_open\" | \"count_close\" | \"enroll\" | \"unenroll\" | \"mark_unrecovered\" | \"mark_unrecovered_undo\" | \"subrent_lost\" | \"subrent_lost_undo\" | \"subrent_damaged\" | \"subrent_damaged_undo\" | \"subrent_cleaning\" | \"subrent_cleaning_undo\" | \"subrent_maintenance\" | \"subrent_maintenance_undo\" | \"subrent_reclassify\"[];",
+          "declaration": "const MOVEMENT_TYPES: \"stage\" | \"unstage\" | \"check_out\" | \"check_in\" | \"mark_damaged\" | \"mark_lost\" | \"check_out_undo\" | \"check_in_undo\" | \"mark_lost_undo\" | \"mark_damaged_undo\" | \"mark_cleaning\" | \"mark_cleaning_undo\" | \"mark_maintenance\" | \"mark_maintenance_undo\" | \"rebook_out\" | \"rebook_in\" | \"row_move_out\" | \"row_move_in\" | \"sale\" | \"sale_return\" | \"sale_undo\" | \"sale_return_undo\" | \"sale_lost\" | \"sale_lost_undo\" | \"sale_damaged\" | \"sale_damaged_undo\" | \"opening_balance\" | \"purchase\" | \"find\" | \"make\" | \"adjustment_increase\" | \"adjustment_decrease\" | \"trade_in\" | \"write_off\" | \"reclass_out\" | \"reclass_in\" | \"rented_in\" | \"rented_out\" | \"purchase_undo\" | \"transfer\" | \"return_to_service\" | \"flag\" | \"send_away\" | \"count_open\" | \"count_close\" | \"enroll\" | \"unenroll\" | \"mark_unrecovered\" | \"mark_unrecovered_undo\" | \"subrent_lost\" | \"subrent_lost_undo\" | \"subrent_damaged\" | \"subrent_damaged_undo\" | \"subrent_cleaning\" | \"subrent_cleaning_undo\" | \"subrent_maintenance\" | \"subrent_maintenance_undo\" | \"subrent_reclassify\"[];",
           "doc": "Every kind of movement, as ONE classifier. There is deliberately no second\n`kind` field: `type` is required in a strict object and drives\n{@link getTransactionMultiplier}, so a document can never be half-classified.\n\nGrouped by which axes the type carries — see {@link MOVEMENT_CONTRACTS}, which\nis the machine-readable form of the same grouping.\n\n**Removed in the journal migration**, all with zero stored instances in prod\nAND dev, unreachable from `MANUAL_TRANSACTION_TYPES` and\n{@link getDisplayTransactionTypes}: `acquisition`, `disposal`,\n`partial_disposal`, `depreciation_tax`, `depreciation_gaap`. They were the\nonly unclassified branch, which is why `getTransactionMultiplier` used to\nthrow — a live 500 waiting on a type nothing could produce.\n\nAsset depreciation IS on the roadmap. When it lands:\n  - **`depreciation` wants to be ONE type with a `book` field** on the cost\n    object, not `depreciation_tax` + `depreciation_gaap`. As types they double\n    every future cost-only event; as a field the book is one dimension.\n    🔴 **The movement shape does NOT already exist.** This note claimed it\n    did — *\"`lines: []` + a negative `cost`, the same shape a late\n    landed-cost adjustment uses\"* — and that was wrong in three independent\n    ways, each measured (core#75):\n      1. **No contract permits it.** `places: null` means \"lines must be\n         empty\", and the only entries carrying it are the rebook pair\n         (`prep` did until api-cloudrun#1302), whose `cost` is `forbidden`. Every cost-bearing type has `places` set, and\n         `checkMovementContract` then requires at least one line — so\n         `MovementSchema` rejects `lines: []` beside a cost on **every**\n         {@link MOVEMENT_TYPES} member. `places: null` + `cost: \"required\"`\n         is a pairing {@link MOVEMENT_CONTRACTS} has never carried.\n      2. **The fold would ignore it anyway.** `applyMovementToLedger`\n         (`utils/movements.ts`) touches `total_cost_basis_cents` only inside\n         `delta > 0` / `delta < 0`, where `delta` is\n         `movementHeldDelta(lines)`. `lines: []` + $500 leaves the basis at\n         0; the same cost on one `+10` line moves it to 50000.\n      3. **And it could not reach Xero.** `xeroPostingFor`\n         (`utils/movements.ts`) terminals a cost-bearing movement whose lines\n         net to zero as `no_ownership_direction`, deliberately, because a\n         document like that is malformed today.\n    So a cost-only event needs all three gates opened, in one change: a\n    contract entry pairing `places: null` with `cost: \"required\"`, a\n    `delta === 0` arm in the fold — which owes its own decision about\n    `average_unit_cost`, since the basis moves while the quantity does not —\n    and a posting decision that is not derived from an ownership direction\n    there is none of.\n    The \"late landed-cost adjustment\" cited as precedent is not writable\n    today either, by the same mechanism. (1) and (2) are pinned in\n    `tests/movements.test.ts` and (3) in `tests/xero-posting.test.ts`, so the\n    day someone mints the contract entry is the day a pin goes red rather\n    than the day the ledger silently stops moving.\n  - **`disposal` wants to come back as its own type**, even though `write_off`\n    already covers the mechanics (`out-of-service → null` + `cost`). Finance\n    reporting a \"disposals\" line has to tell a disposal from a damage\n    write-off, and inferring that from \"is there an OOS record in `sources[]`\"\n    is inferring cause from effect — the same reason a refund is a credit-note\n    link and not a `total_cost > 0` test.\n  - `acquisition` and `partial_disposal` do NOT come back: the first is\n    `purchase`, and the second is a `disposal` whose quantity is less than\n    what's held. Quantity already says it.\n\n`transfer_increase` / `transfer_decrease` collapsed into a single\n{@link MOVEMENT_CONTRACTS} `transfer`: they existed only because one row could\nnot say \"out of A, into B\", which `location: {from, to}` now says. The\nmigration rewrites the stored pairs."
         },
         {
@@ -3663,7 +3663,7 @@
         {
           "kind": "interface",
           "name": "Movement",
-          "declaration": "interface Movement {\n  uid: string;\n  number: number;\n  uid_product: string;\n  uid_booking: string | null;\n  type: MovementTypeType;\n  quantity: number;\n  custody: MovementCustodyType | null;\n  service: MovementServiceType | null;\n  cost: MovementCostType | null;\n  lines: MovementLineType[];\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string;\n  uuid_session: string;\n  reverses: string | null;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  query_by_uid_store: string[];\n  query_by_uid_location: string[];\n  units: MovementUnitType[];\n  query_by_unit_number: number[];\n  xero_id?: string | null;\n  supplier?: UidNameRefType | null;\n  path_source_item?: string[];\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Movement {\n  uid: string;\n  number: number;\n  uid_product: string;\n  uid_booking: string | null;\n  type: MovementTypeType;\n  ladder: BookingLadderType | null;\n  ownership: MovementOwnership;\n  basis_source: BasisSource;\n  posting_document: PostingDocument;\n  decrease_offset: DecreaseOffset | null;\n  quantity: number;\n  custody: MovementCustodyType | null;\n  service: MovementServiceType | null;\n  cost: MovementCostType | null;\n  lines: MovementLineType[];\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string;\n  uuid_session: string;\n  reverses: string | null;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  query_by_uid_store: string[];\n  query_by_uid_location: string[];\n  units: MovementUnitType[];\n  query_by_unit_number: number[];\n  xero_id?: string | null;\n  supplier?: UidNameRefType | null;\n  path_source_item?: string[];\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A movement-journal event."
         },
         {
@@ -3681,7 +3681,7 @@
         {
           "kind": "interface",
           "name": "MovementContract",
-          "declaration": "interface MovementContract {\n  undoes: MovementTypeType | null;\n  booking_ladder: BookingLadderType | null;\n  custody: \"required\" | \"forbidden\" | \"with_booking\" | \"optional\";\n  cost: \"required\" | \"forbidden\";\n  places: typeLiteral | null;\n  booking: \"required\" | \"forbidden\" | \"optional\";\n  service: \"required\" | \"forbidden\" | \"nullable\";\n  units: \"forbidden\" | \"allowed\";\n  uncounted: \"lineless\" | \"refused\";\n  source_item: \"with_booking\" | \"forbidden\";\n}",
+          "declaration": "interface MovementContract {\n  undoes: MovementTypeType | null;\n  ladders: readonly BookingLadderType[];\n  custody: \"required\" | \"forbidden\" | \"with_booking\";\n  cost: \"required\" | \"forbidden\";\n  places: typeLiteral | null;\n  booking: \"required\" | \"forbidden\" | \"optional\";\n  service: \"required\" | \"forbidden\" | \"nullable\";\n  units: \"forbidden\" | \"allowed\";\n  uncounted: \"lineless\" | \"refused\";\n  source_item: \"with_booking\" | \"forbidden\";\n}",
           "doc": ""
         },
         {
@@ -3706,7 +3706,7 @@
           "kind": "interface",
           "name": "MovementCustodyType",
           "declaration": "interface MovementCustodyType {\n  from: CustodyStage | null;\n  to: CustodyStage | null;\n}",
-          "doc": "The custody transition this event records, as a pair of breakdown keys.\n\nNamed `custody` and deliberately NOT `status` or `state`: `Booking` already\nhas a `status` field (`quoted/committed/part_staged/staged/active/\ncomplete`) that is a different thing from a breakdown key, and the two enums\nshare several words — `status: {from: \"staged\"}` would misread as\n`booking.status`.\n\nA side may be `null` for a one-sided transition: an order edit that changes\nthe booking's own quantity moves units into or out of the breakdown without a\nmatching opposite key.\n\nThe keys are STAGES (`CUSTODY_STAGES`), the same on both ladders (ruling\n220). A stage names a different place on each ladder, so\n`checkMovementContract` reads the type's\n{@link MovementContract.booking_ladder} for the place table."
+          "doc": "The custody transition this event records, as a pair of breakdown keys.\n\nNamed `custody` and deliberately NOT `status` or `state`: `Booking` already\nhas a `status` field (`quoted/committed/part_staged/staged/active/\ncomplete`) that is a different thing from a breakdown key, and the two enums\nshare several words — `status: {from: \"staged\"}` would misread as\n`booking.status`.\n\nA side may be `null` for a one-sided transition: an order edit that changes\nthe booking's own quantity moves units into or out of the breakdown without a\nmatching opposite key.\n\nThe keys are STAGES (`CUSTODY_STAGES`), the same on both ladders (ruling\n220). A stage names a different place on each ladder, so\n`checkMovementContract` reads the movement's stored `ladder` for the place\ntable."
         },
         {
           "kind": "variable",
@@ -3717,7 +3717,7 @@
         {
           "kind": "interface",
           "name": "MovementKind",
-          "declaration": "interface MovementKind {\n  w2_type: W2MovementType;\n  ownership: MovementOwnership;\n  basis_source: BasisSource;\n  posting_document: PostingDocument;\n  decrease_offset: typeLiteral;\n  credit_note: typeLiteral | null;\n  why?: string;\n}",
+          "declaration": "interface MovementKind {\n  type: MovementTypeType;\n  ownership: MovementOwnership;\n  basis_source: BasisSource;\n  posting_document: PostingDocument;\n  decrease_offset: typeLiteral;\n  credit_note: typeLiteral | null;\n  why?: string;\n}",
           "doc": "One kind code's entry in {@link MOVEMENT_KINDS}."
         },
         {
@@ -3736,13 +3736,19 @@
           "kind": "interface",
           "name": "MovementLineType",
           "declaration": "interface MovementLineType {\n  quantity: number;\n  location: typeLiteral;\n  units?: number[];\n}",
-          "doc": "One physical movement of `quantity` units between two places.\n\nA `null` side means \"outside CFS custody\" — for most types that is also\noutside ownership, but a subrent line (`subrent_in`, `subrent_out`, `return_to_supplier`) crosses custody alone\n(the units are the supplier's). Both sides non-null is a move that leaves\n`quantity_held` untouched.\n\nNote `lines[]` is NOT directly queryable — Firestore `array-contains` works on\nscalar arrays, not nested object fields. Query paths come from the flat\n`query_by_*` denorms."
+          "doc": "One physical movement of `quantity` units between two places.\n\nA `null` side means \"outside CFS custody\" — for most types that is also\noutside ownership, but a rented line (`rented_in`, `rented_out`) crosses custody alone\n(the units are the supplier's). Both sides non-null is a move that leaves\n`quantity_held` untouched.\n\nNote `lines[]` is NOT directly queryable — Firestore `array-contains` works on\nscalar arrays, not nested object fields. Query paths come from the flat\n`query_by_*` denorms."
+        },
+        {
+          "kind": "interface",
+          "name": "MovementMoneyFactIssue",
+          "declaration": "interface MovementMoneyFactIssue {\n  path: keyof MovementMoneyFacts;\n  message: string;\n}",
+          "doc": "One problem {@link checkMovementMoneyFacts} finds: the fact it is on, and why."
         },
         {
           "kind": "interface",
           "name": "MovementMoneyFacts",
           "declaration": "interface MovementMoneyFacts {\n  ownership: MovementOwnership;\n  basis_source: BasisSource;\n  posting_document: PostingDocument;\n  decrease_offset: DecreaseOffset | null;\n}",
-          "doc": "The four money facts W2 stores on every movement."
+          "doc": "The four money facts every movement stores (ruling 222)."
         },
         {
           "kind": "typeAlias",
@@ -3808,7 +3814,7 @@
           "kind": "typeAlias",
           "name": "MovementTwin",
           "declaration": "type MovementTwin = typeLiteral | typeLiteral | typeLiteral;",
-          "doc": "One movement type's counterpart on the other ladder.\n\n- `{ twin }` — the other ladder writes this type for the same physical fact.\n  W2 merges each pair into one type (ruling 222; C5 declares the target names).\n- `{ one_ladder }` — only one ladder writes it, on purpose: the cause or the\n  counterparty differs (a `KEPT_SEPARATE` id). Which ladder is the contract's\n  `booking_ladder`, never restated here.\n- `{ no_ladder }` — not a booking movement at all (`booking_ladder: null`)."
+          "doc": "One movement type's counterpart on the other ladder.\n\n- `{ twin }` — the other ladder writes this code for the same physical fact.\n  Since W2 each pair is one type (ruling 222, `MOVEMENT_KINDS[code].type`).\n- `{ one_ladder }` — only one ladder writes it, on purpose: the cause or the\n  counterparty differs (a `KEPT_SEPARATE` id). Which ladder is the code's\n  (`movementKindLadder`), never restated here.\n- `{ no_ladder }` — not a booking movement at all (its type's contract\n  forbids a booking)."
         },
         {
           "kind": "variable",
@@ -4528,7 +4534,7 @@
           "kind": "variable",
           "name": "PLACE_KINDS",
           "declaration": "const PLACE_KINDS: \"locations\" | \"bookings\" | \"out-of-service\" | \"outside\"[];",
-          "doc": "The kinds of place a unit can be in. `\"outside\"` is the absence of a place —\na `null` side of `location`, meaning outside CFS's CUSTODY entirely: the\nsupplier a unit was bought from or is rented from, the customer a unit was\nsold to, the void a write-off sends it to. Ownership is a separate question\nsince subrents (the {@link SUBRENT_MOVEMENT_TYPES} cross this boundary without owning)."
+          "doc": "The kinds of place a unit can be in. `\"outside\"` is the absence of a place —\na `null` side of `location`, meaning outside CFS's CUSTODY entirely: the\nsupplier a unit was bought from or is rented from, the customer a unit was\nsold to, the void a write-off sends it to. Ownership is a separate question\nsince subrents (a `rented_in` / `rented_out` crosses this boundary without owning)."
         },
         {
           "kind": "variable",
@@ -6188,12 +6194,6 @@
         },
         {
           "kind": "variable",
-          "name": "SUBRENT_MOVEMENT_TYPES",
-          "declaration": "const SUBRENT_MOVEMENT_TYPES: \"subrent_in\" | \"subrent_out\" | \"return_to_supplier\" | \"subrent_in_undo\" | \"subrent_out_undo\" | \"return_to_supplier_undo\"[];",
-          "doc": "Every type that moves units into or out of a SUBRENT — custody without\nownership. Each one moves `InventoryLedger.quantity_rented_in` with\n`quantity_held`, names exactly one purchase in `sources[]`, and names its\nsupplier.\n\nThe ONE list: the schema's purchase-source rule and the ledger fold both read\nit, so a type added here reaches both.\n\n⚠️ **The typed undos (7a C3) are members too.** A rewind is a new movement of\nits own type, never a `reverses` reversal, so a list naming only the forwards\nlet `subrent_out_undo` bring units back into `quantity_held` while\n`quantity_rented_in` stayed at 0 — rented units read as OWNED."
-        },
-        {
-          "kind": "variable",
           "name": "SUBSTITUTABLE_ITEM_TYPES",
           "declaration": "const SUBSTITUTABLE_ITEM_TYPES: \"rental\" | \"sale\"[];",
           "doc": "Item / product types that may be substituted, and may substitute — the\n`substitutable: true` members. The one list behind the API's substitution\nguard and the manager's substitute and alternate searches."
@@ -6794,12 +6794,6 @@
         },
         {
           "kind": "typeAlias",
-          "name": "SubrentMovementTypeType",
-          "declaration": "type SubrentMovementTypeType = indexedAccess;",
-          "doc": "One {@link SUBRENT_MOVEMENT_TYPES} member."
-        },
-        {
-          "kind": "typeAlias",
           "name": "SubstitutableItemType",
           "declaration": "type SubstitutableItemType = indexedAccess;",
           "doc": ""
@@ -7305,7 +7299,7 @@
         {
           "kind": "interface",
           "name": "TransitionArm",
-          "declaration": "interface TransitionArm {\n  movement: MovementTypeType;\n  slot_key: string;\n}",
+          "declaration": "interface TransitionArm {\n  movement: MovementKindCode;\n  slot_key: string;\n}",
           "doc": "What one line type does under one step on one ladder."
         },
         {
@@ -7371,8 +7365,8 @@
         {
           "kind": "variable",
           "name": "UNDO_MOVEMENT_TYPES",
-          "declaration": "const UNDO_MOVEMENT_TYPES: \"unprep\" | \"check_out_undo\" | \"check_in_undo\" | \"mark_lost_undo\" | \"mark_damaged_undo\" | \"mark_cleaning_undo\" | \"mark_maintenance_undo\" | \"sale_undo\" | \"sale_return_undo\" | \"sale_lost_undo\" | \"sale_damaged_undo\" | \"purchase_undo\" | \"subrent_in_undo\" | \"subrent_out_undo\" | \"return_to_supplier_undo\" | \"put_away_undo\" | \"mark_unrecovered_undo\" | \"subrent_lost_undo\" | \"subrent_damaged_undo\" | \"subrent_cleaning_undo\" | \"subrent_maintenance_undo\"[];",
-          "doc": "Every UNDO type and the forward type it says never happened — the one\ndeclaration the undo contracts are built from. Pinned against each\ntransition's inverse arm (`CUSTODY_TRANSITIONS`, `inverseTransition`) by\n`tests/custody-transitions.test.ts`, so a transition pair and its movement\npair cannot disagree.\n\n🔴 **`mark_lost_undo` mirrors `mark_lost` EXACTLY, including the widening on\nits origin.** A loss may come off the booking (`held → lost`) or off a shelf\n(`ended → lost`, api-cloudrun#1118), so its undo puts the unit back at\neither. The writer takes the destination from the consumed record's own mark\nlines — never re-derived from the breakdown.\n\n⚠️ **A rewind is an event in its own right, not a `reverses` reversal**\n(see {@link MOVEMENT_TYPES}): one un-prep can walk back part of each of\nseveral preps. What it shares with a reversal is the mirrored contract, and —\nfor the two that carry cost — the exact relief."
+          "declaration": "const UNDO_MOVEMENT_TYPES: \"check_out_undo\" | \"check_in_undo\" | \"mark_lost_undo\" | \"mark_damaged_undo\" | \"mark_cleaning_undo\" | \"mark_maintenance_undo\" | \"sale_undo\" | \"sale_return_undo\" | \"sale_lost_undo\" | \"sale_damaged_undo\" | \"purchase_undo\" | \"mark_unrecovered_undo\" | \"subrent_lost_undo\" | \"subrent_damaged_undo\" | \"subrent_cleaning_undo\" | \"subrent_maintenance_undo\"[];",
+          "doc": "Every UNDO type and the forward type it says never happened — the one\ndeclaration the undo contracts are built from. Pinned against each\ntransition's inverse arm (`CUSTODY_TRANSITIONS`, `inverseTransition`) by\n`tests/custody-transitions.test.ts`, so a transition pair and its movement\npair cannot disagree.\n\n🔴 **`mark_lost_undo` mirrors `mark_lost` EXACTLY, including the widening on\nits origin.** A loss may come off the booking (`held → lost`) or off a shelf\n(`ended → lost`, api-cloudrun#1118), so its undo puts the unit back at\neither. The writer takes the destination from the consumed record's own mark\nlines — never re-derived from the breakdown.\n\n⚠️ **A rewind is an event in its own right, not a `reverses` reversal**\n(see {@link MOVEMENT_TYPES}): one un-prep can walk back part of each of\nseveral preps. What it shares with a reversal is the mirrored contract, and —\nfor the three that carry cost — the exact relief.\n\nSince W2 this lists undo TYPES. A walk-back merged into a forward type\n(`unprep` and `put_away` are both `unstage`; `subrent_out_undo` is a\n`rented_in`) is not one; its undo-ness is its kind code's\n(`MOVEMENT_KIND_UNDOES`)."
         },
         {
           "kind": "variable",
@@ -7383,8 +7377,8 @@
         {
           "kind": "variable",
           "name": "UNIT_SERIAL_IN_TYPES",
-          "declaration": "const UNIT_SERIAL_IN_TYPES: \"purchase\" | \"find\" | \"make\" | \"opening_balance\" | \"adjustment_increase\" | \"subrent_in\"[];",
-          "doc": "The types that bring a unit IN to CFS's custody, so may carry the serial it\narrives with: the manual ownership in-types, plus `subrent_in`, whose\nsupplier's device arrives with its own serial (raised from the purchase, not\ntyped by hand, but read through the same {@link MovementUnitInput}). Every\nother type names units by number only: a serial changes on an existing number\nthrough `PUT /units/{uid}`, never by moving it."
+          "declaration": "const UNIT_SERIAL_IN_TYPES: \"purchase\" | \"find\" | \"make\" | \"opening_balance\" | \"adjustment_increase\" | \"rented_in\"[];",
+          "doc": "The types that bring a unit IN to CFS's custody, so may carry the serial it\narrives with: the manual ownership in-types, plus `rented_in`, whose\nsupplier's device arrives with its own serial (raised from the purchase, not\ntyped by hand, but read through the same {@link MovementUnitInput}). Every\nother type names units by number only: a serial changes on an existing number\nthrough `PUT /units/{uid}`, never by moving it."
         },
         {
           "kind": "variable",
@@ -8101,18 +8095,6 @@
           "doc": "What every operator void route answers: a bill's, a supplier credit's and a\ncustomer credit note's. `queued`: Xero's limit held the void, NOTHING has\nchanged yet (the route answers 202), and a task runs the same Xero-first void\npast the reset. `version` is the document's after the void, or as it stands\nwhen the void was queued or was a replay of one already done."
         },
         {
-          "kind": "typeAlias",
-          "name": "W2MovementType",
-          "declaration": "type W2MovementType = MovementKindCode | indexedAccess;",
-          "doc": "A movement type as it reads after the W2 rewrite."
-        },
-        {
-          "kind": "variable",
-          "name": "W2_NEW_MOVEMENT_TYPES",
-          "declaration": "const W2_NEW_MOVEMENT_TYPES: readonly [\"stage\", \"unstage\", \"rented_in\", \"rented_out\"];",
-          "doc": "The type names W2 introduces by merging (ruling 222). Every other W2 type\nkeeps a name it has today."
-        },
-        {
           "kind": "interface",
           "name": "WebhookEvent",
           "declaration": "interface WebhookEvent {\n  uid: string;\n  event: string;\n  received: FirestoreTimestampType;\n  expiresAt: FirestoreTimestampType;\n  payload: unknown;\n}",
@@ -8412,8 +8394,8 @@
         {
           "kind": "function",
           "name": "checkMovementMoneyFacts",
-          "signature": "checkMovementMoneyFacts(type: MovementTypeType, facts: MovementMoneyFacts, sources: readonly DocSourceType[]): string[]",
-          "doc": "**The refine for stored money facts**, in `checkMovementContract`'s style:\nthe problems with `facts` on a movement of `type` naming `sources`, or `[]`.\nThe product type is not on the movement, so `decrease_offset` is checked to\nbe one the kind allows on SOME stock product.\n\nWhat the contract can still derive is pinned against the contract, so it\nsurvives W2's merges, where one type covers several codes:\n\n- `basis_source` is `forbidden` exactly when the contract forbids a cost;\n- a cost-forbidden movement posts nothing;\n- only a self-posting adjustment names a decrease offset.",
+          "signature": "checkMovementMoneyFacts(code: MovementKindCode, facts: MovementMoneyFacts, sources: readonly DocSourceType[]): MovementMoneyFactIssue[]",
+          "doc": "**The refine for stored money facts**: the problems with `facts` on a\nmovement of kind `code` naming `sources`, or `[]`. The product type is not on\nthe movement, so `decrease_offset` is checked to be one the kind allows on\nSOME stock product.\n\nThe movement schema runs it beside its own contract pins (`basis_source` is\n`forbidden` exactly when the type's contract forbids a cost, and so on),\nwhich read the TYPE; this reads the CODE, which is finer.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -8760,7 +8742,7 @@
           "kind": "function",
           "name": "getTransactionMultiplier",
           "signature": "getTransactionMultiplier(type: MovementTypeType): 1 | -1 | 0",
-          "doc": "Returns +1 for movements that increase HELD quantity, -1 for those that\ndecrease it, and 0 for those that leave it untouched (a `transfer`, or a\ncustody-only fulfillment step). Held is CUSTODY, which since subrents is not\nthe same as ownership: `subrent_in` is +1 and owns nothing. A caller asking an\nOWNERSHIP question pairs this with `hasCosts` — every type that changes\nownership carries a cost, and the subrent pair is cost-forbidden. ⚠️ It used to list \"a cost-only adjustment\"\nas a third case; there is no such member, and there cannot be one until the\ntwo gates in the depreciation note on {@link MOVEMENT_TYPES} are opened\n(core#75).\n\n**Total** — it cannot throw. The financial-only types that used to make it\npartial are gone; see {@link MOVEMENT_TYPES}. Derived from the contract so it\ncannot drift from it.\n\n🔴 **This answers a question about a TYPE. It cannot classify a DOCUMENT, and\nusing it that way reached a live ledger.** A reversal keeps its original's\ntype — `reverseTransaction` negates the lines and the cost, while `reverses`\nnames the relationship — so this returns `+1` for a reversed `find` exactly as\nit does for the `find` being undone. `xeroPostingFor` derived a bill's\ndirection from it and posted a second increase: prod Xero went\n`QuantityOnHand` 43 → 44 → 45 while the CFS ledger correctly went\n38 → 39 → 38 (api-cloudrun#743).\n\n⭐ **For a stored movement, use `movementHeldDelta(m.lines)`\n(`utils/movements.ts`) instead** — that is what `applyMovementToLedger` has\nalways folded, and `negateLines`'s docblock says why it is the right source:\n*\"because a line carries both sides, negating it needs no knowledge of the\nmovement type.\"* A document's own lines cannot disagree with the ledger they\nproduced; a type-level prediction can.",
+          "doc": "Returns +1 for movements that increase HELD quantity, -1 for those that\ndecrease it, and 0 for those that leave it untouched (a `transfer`, or a\ncustody-only fulfillment step). Held is CUSTODY, which since subrents is not\nthe same as ownership: `rented_in` is +1 and owns nothing. A caller asking an\nOWNERSHIP question pairs this with `hasCosts` — every type that changes\nownership carries a cost, and the rented pair is cost-forbidden. ⚠️ It used to list \"a cost-only adjustment\"\nas a third case; there is no such member, and there cannot be one until the\ntwo gates in the depreciation note on {@link MOVEMENT_TYPES} are opened\n(core#75).\n\n**Total** — it cannot throw. The financial-only types that used to make it\npartial are gone; see {@link MOVEMENT_TYPES}. Derived from the contract so it\ncannot drift from it.\n\n🔴 **This answers a question about a TYPE. It cannot classify a DOCUMENT, and\nusing it that way reached a live ledger.** A reversal keeps its original's\ntype — `reverseTransaction` negates the lines and the cost, while `reverses`\nnames the relationship — so this returns `+1` for a reversed `find` exactly as\nit does for the `find` being undone. `xeroPostingFor` derived a bill's\ndirection from it and posted a second increase: prod Xero went\n`QuantityOnHand` 43 → 44 → 45 while the CFS ledger correctly went\n38 → 39 → 38 (api-cloudrun#743).\n\n⭐ **For a stored movement, use `movementHeldDelta(m.lines)`\n(`utils/movements.ts`) instead** — that is what `applyMovementToLedger` has\nalways folded, and `negateLines`'s docblock says why it is the right source:\n*\"because a line carries both sides, negating it needs no knowledge of the\nmovement type.\"* A document's own lines cannot disagree with the ledger they\nproduced; a type-level prediction can.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -9054,14 +9036,6 @@
         },
         {
           "kind": "function",
-          "name": "isSubrentMovementType",
-          "signature": "isSubrentMovementType(type: MovementTypeType): type is SubrentMovementTypeType",
-          "doc": "Whether a movement type is a {@link SUBRENT_MOVEMENT_TYPES} member.",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
           "name": "isSubstitutableItemType",
           "signature": "isSubstitutableItemType(type: string): type is SubstitutableItemType",
           "doc": "Whether an item type may be substituted — the `substitutable` axis.\n\nAsked of BOTH sides of a substitution: the line being swapped out (a service\nor surcharge line has no valid substitute, so offer none) and the product\nstanding in for it (a replacement-type product is never a valid alternate).\nTakes a `string` so a product's `type` can be passed as-is; a value outside\n{@link ITEM_TYPES} has no contract and answers `false`.",
@@ -9131,9 +9105,25 @@
         },
         {
           "kind": "function",
+          "name": "movementKindCodeOf",
+          "signature": "movementKindCodeOf(id: string): MovementKindCode | null",
+          "doc": "The kind code a movement id carries, or `null` for any id not of the shape\n`{session}|{code}|{subject}` with a known code. `parseMovementId`\n(`utils/movements.ts`) is the full parser; this is the piece the schema\nneeds.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "movementKindLadder",
+          "signature": "movementKindLadder(code: MovementKindCode): BookingLadderType",
+          "doc": "**The ladder a movement of `code` names its booking on**, when it names one.\nThe movement stores it as `ladder` (ruling 222); the schema checks the\nstored value against this. Whether the movement names a booking at all is\nits type's contract.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "movementMoneyFacts",
           "signature": "movementMoneyFacts(code: MovementKindCode, productType: StockProductType, sources: readonly DocSourceType[]): MovementMoneyFacts",
-          "doc": "**The money facts a writer stamps on a movement** (W2): its kind's entry,\nresolved by the movement's own `sources[]` (a credit note) and its product's\ntype (the decrease offset).",
+          "doc": "**The money facts a writer stamps on a movement**: its kind's entry,\nresolved by the movement's own `sources[]` (a credit note) and its product's\ntype (the decrease offset).",
           "paramTags": [],
           "returnsTag": null
         },
@@ -15859,8 +15849,8 @@
         {
           "kind": "typeAlias",
           "name": "BaseMovementContract",
-          "declaration": "type BaseMovementContract = Omit<MovementContract, \"undoes\" | \"booking_ladder\" | \"source_item\">;",
-          "doc": "A contract before its `undoes`, `booking_ladder` and `source_item` are filled in."
+          "declaration": "type BaseMovementContract = Omit<MovementContract, \"undoes\" | \"ladders\" | \"source_item\">;",
+          "doc": "A contract before its `undoes`, `ladders` and `source_item` are filled in."
         },
         {
           "kind": "typeAlias",
@@ -15908,19 +15898,13 @@
           "kind": "variable",
           "name": "INBOUND_CUSTODY_PLACE_KINDS",
           "declaration": "const INBOUND_CUSTODY_PLACE_KINDS: Readonly<Record<CustodyStage, readonly PlaceKindType[]>>;",
-          "doc": "{@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_inbound-breakdown.ts`):\nthe kind of place a purchase's unit is in, per inbound key. Its own table rather\nthan more rows in the outbound one, because five keys are spelled the same on\nboth ladders (`quoted`, `lost`, `damaged` and the two transit keys) and mean a\ndifferent place on each — a lost RENTED unit has been settled with the supplier\nand is nowhere, where an outbound `lost` unit is at its out-of-service record.\nA check that looked an inbound key up in the outbound table would validate it\nagainst the wrong place, silently; so `checkMovementContract` reads the table of\nthe movement type's `booking_ladder` (the contract beta).\n\n`damaged` is OPEN since the W2 cutover (ruling 226): a unit received broken,\nor a subrented unit marked damaged, is on a CFS shelf with its record and\nstill owed to (or claimable from) the supplier. The settle moves it to\n`damaged_settled`, which is gone (`outside`), the twin of `lost_unrecovered`."
-        },
-        {
-          "kind": "variable",
-          "name": "INBOUND_LADDER_MOVEMENT_TYPES",
-          "declaration": "const INBOUND_LADDER_MOVEMENT_TYPES: readonly ForwardMovementTypeType[];",
-          "doc": "The forward types whose booking is on the INBOUND ladder — the one\ndeclaration {@link MovementContract.booking_ladder} is derived from. An undo\nneeds no entry, because it inherits its forward's. Every type stays on ONE\nladder (ruling 59): a type that ever needs both is a new twin type, decided\nhere at compile time."
+          "doc": "{@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_inbound-breakdown.ts`):\nthe kind of place a purchase's unit is in, per inbound key. Its own table rather\nthan more rows in the outbound one, because five keys are spelled the same on\nboth ladders (`quoted`, `lost`, `damaged` and the two transit keys) and mean a\ndifferent place on each — a lost RENTED unit has been settled with the supplier\nand is nowhere, where an outbound `lost` unit is at its out-of-service record.\nA check that looked an inbound key up in the outbound table would validate it\nagainst the wrong place, silently; so `checkMovementContract` reads the table of\nthe movement's own stored `ladder`.\n\n`damaged` is OPEN since the W2 cutover (ruling 226): a unit received broken,\nor a subrented unit marked damaged, is on a CFS shelf with its record and\nstill owed to (or claimable from) the supplier. The settle moves it to\n`damaged_settled`, which is gone (`outside`), the twin of `lost_unrecovered`."
         },
         {
           "kind": "interface",
           "name": "InboundRestageLineInputType",
           "declaration": "interface InboundRestageLineInputType {\n  oos: null;\n  uid_booking_inbound: string;\n  path_source_item: string[];\n  uid_booking?: undefined;\n}",
-          "doc": "An INBOUND restage (api-cloudrun#1553, staging-per-row D8): a purchase row's\nRECEIVED units move between two staging locations and stay received. The api\nwrites it as a `receipt_transfer` naming this inbound booking and its\npurchase. `uid_booking_inbound` is a sibling of `uid_booking` rather than a\nwidened one, because one booking id grammar serves both collections and a\nbare id cannot say which it names (the line's per-collection `oos` key is the\nprecedent)."
+          "doc": "An INBOUND restage (api-cloudrun#1553, staging-per-row D8): a purchase row's\nRECEIVED units move between two staging locations and stay received. The api\nwrites it as a `transfer` (kind code `receipt_transfer`) naming this inbound booking and its\npurchase. `uid_booking_inbound` is a sibling of `uid_booking` rather than a\nwidened one, because one booking id grammar serves both collections and a\nbare id cannot say which it names (the line's per-collection `oos` key is the\nprecedent)."
         },
         {
           "kind": "variable",
@@ -15932,12 +15916,12 @@
           "kind": "variable",
           "name": "MOVEMENT_CONTRACTS",
           "declaration": "const MOVEMENT_CONTRACTS: Readonly<Record<MovementTypeType, MovementContract>>;",
-          "doc": "The per-kind line contract, one entry per {@link MOVEMENT_TYPES} member: every\nforward contract as written, and every undo derived by {@link mirrorContract}.\nMirroring rather than exempting the undos keeps the check real: an undo must\nstill name places of the RIGHT KIND, in the opposite order — the same\nreasoning `checkMovementContract` applies to a `reverses` reversal."
+          "doc": "The per-kind line contract, one entry per {@link MOVEMENT_TYPES} member: every\nforward contract as written, and every undo derived by {@link mirrorContract}.\nMirroring rather than exempting the undos keeps the check real: an undo must\nstill name places of the RIGHT KIND, in the opposite order — the same\nreasoning `checkMovementContract` applies to a `reverses` reversal. Only a\ncost-bearing undo keeps `undoes` (see {@link MovementContract.undoes})."
         },
         {
           "kind": "variable",
           "name": "MOVEMENT_TYPES",
-          "declaration": "const MOVEMENT_TYPES: \"prep\" | \"check_out\" | \"check_in\" | \"mark_damaged\" | \"mark_lost\" | \"unprep\" | \"check_out_undo\" | \"check_in_undo\" | \"mark_lost_undo\" | \"mark_damaged_undo\" | \"mark_cleaning\" | \"mark_cleaning_undo\" | \"mark_maintenance\" | \"mark_maintenance_undo\" | \"rebook_out\" | \"rebook_in\" | \"row_move_out\" | \"row_move_in\" | \"sale\" | \"sale_return\" | \"sale_undo\" | \"sale_return_undo\" | \"sale_lost\" | \"sale_lost_undo\" | \"sale_damaged\" | \"sale_damaged_undo\" | \"opening_balance\" | \"purchase\" | \"find\" | \"make\" | \"adjustment_increase\" | \"adjustment_decrease\" | \"trade_in\" | \"write_off\" | \"reclass_out\" | \"reclass_in\" | \"subrent_in\" | \"subrent_out\" | \"return_to_supplier\" | \"purchase_undo\" | \"subrent_in_undo\" | \"subrent_out_undo\" | \"return_to_supplier_undo\" | \"put_away\" | \"put_away_undo\" | \"subrent_rebook_out\" | \"subrent_rebook_in\" | \"receive_flag\" | \"receipt_row_move_out\" | \"receipt_row_move_in\" | \"receipt_transfer\" | \"transfer\" | \"return_to_service\" | \"flag\" | \"send_away\" | \"count_open\" | \"count_close\" | \"enroll\" | \"unenroll\" | \"mark_unrecovered\" | \"mark_unrecovered_undo\" | \"subrent_lost\" | \"subrent_lost_undo\" | \"subrent_damaged\" | \"subrent_damaged_undo\" | \"subrent_cleaning\" | \"subrent_cleaning_undo\" | \"subrent_maintenance\" | \"subrent_maintenance_undo\" | \"subrent_reclassify\"[];",
+          "declaration": "const MOVEMENT_TYPES: \"stage\" | \"unstage\" | \"check_out\" | \"check_in\" | \"mark_damaged\" | \"mark_lost\" | \"check_out_undo\" | \"check_in_undo\" | \"mark_lost_undo\" | \"mark_damaged_undo\" | \"mark_cleaning\" | \"mark_cleaning_undo\" | \"mark_maintenance\" | \"mark_maintenance_undo\" | \"rebook_out\" | \"rebook_in\" | \"row_move_out\" | \"row_move_in\" | \"sale\" | \"sale_return\" | \"sale_undo\" | \"sale_return_undo\" | \"sale_lost\" | \"sale_lost_undo\" | \"sale_damaged\" | \"sale_damaged_undo\" | \"opening_balance\" | \"purchase\" | \"find\" | \"make\" | \"adjustment_increase\" | \"adjustment_decrease\" | \"trade_in\" | \"write_off\" | \"reclass_out\" | \"reclass_in\" | \"rented_in\" | \"rented_out\" | \"purchase_undo\" | \"transfer\" | \"return_to_service\" | \"flag\" | \"send_away\" | \"count_open\" | \"count_close\" | \"enroll\" | \"unenroll\" | \"mark_unrecovered\" | \"mark_unrecovered_undo\" | \"subrent_lost\" | \"subrent_lost_undo\" | \"subrent_damaged\" | \"subrent_damaged_undo\" | \"subrent_cleaning\" | \"subrent_cleaning_undo\" | \"subrent_maintenance\" | \"subrent_maintenance_undo\" | \"subrent_reclassify\"[];",
           "doc": "Every kind of movement, as ONE classifier. There is deliberately no second\n`kind` field: `type` is required in a strict object and drives\n{@link getTransactionMultiplier}, so a document can never be half-classified.\n\nGrouped by which axes the type carries — see {@link MOVEMENT_CONTRACTS}, which\nis the machine-readable form of the same grouping.\n\n**Removed in the journal migration**, all with zero stored instances in prod\nAND dev, unreachable from `MANUAL_TRANSACTION_TYPES` and\n{@link getDisplayTransactionTypes}: `acquisition`, `disposal`,\n`partial_disposal`, `depreciation_tax`, `depreciation_gaap`. They were the\nonly unclassified branch, which is why `getTransactionMultiplier` used to\nthrow — a live 500 waiting on a type nothing could produce.\n\nAsset depreciation IS on the roadmap. When it lands:\n  - **`depreciation` wants to be ONE type with a `book` field** on the cost\n    object, not `depreciation_tax` + `depreciation_gaap`. As types they double\n    every future cost-only event; as a field the book is one dimension.\n    🔴 **The movement shape does NOT already exist.** This note claimed it\n    did — *\"`lines: []` + a negative `cost`, the same shape a late\n    landed-cost adjustment uses\"* — and that was wrong in three independent\n    ways, each measured (core#75):\n      1. **No contract permits it.** `places: null` means \"lines must be\n         empty\", and the only entries carrying it are the rebook pair\n         (`prep` did until api-cloudrun#1302), whose `cost` is `forbidden`. Every cost-bearing type has `places` set, and\n         `checkMovementContract` then requires at least one line — so\n         `MovementSchema` rejects `lines: []` beside a cost on **every**\n         {@link MOVEMENT_TYPES} member. `places: null` + `cost: \"required\"`\n         is a pairing {@link MOVEMENT_CONTRACTS} has never carried.\n      2. **The fold would ignore it anyway.** `applyMovementToLedger`\n         (`utils/movements.ts`) touches `total_cost_basis_cents` only inside\n         `delta > 0` / `delta < 0`, where `delta` is\n         `movementHeldDelta(lines)`. `lines: []` + $500 leaves the basis at\n         0; the same cost on one `+10` line moves it to 50000.\n      3. **And it could not reach Xero.** `xeroPostingFor`\n         (`utils/movements.ts`) terminals a cost-bearing movement whose lines\n         net to zero as `no_ownership_direction`, deliberately, because a\n         document like that is malformed today.\n    So a cost-only event needs all three gates opened, in one change: a\n    contract entry pairing `places: null` with `cost: \"required\"`, a\n    `delta === 0` arm in the fold — which owes its own decision about\n    `average_unit_cost`, since the basis moves while the quantity does not —\n    and a posting decision that is not derived from an ownership direction\n    there is none of.\n    The \"late landed-cost adjustment\" cited as precedent is not writable\n    today either, by the same mechanism. (1) and (2) are pinned in\n    `tests/movements.test.ts` and (3) in `tests/xero-posting.test.ts`, so the\n    day someone mints the contract entry is the day a pin goes red rather\n    than the day the ledger silently stops moving.\n  - **`disposal` wants to come back as its own type**, even though `write_off`\n    already covers the mechanics (`out-of-service → null` + `cost`). Finance\n    reporting a \"disposals\" line has to tell a disposal from a damage\n    write-off, and inferring that from \"is there an OOS record in `sources[]`\"\n    is inferring cause from effect — the same reason a refund is a credit-note\n    link and not a `total_cost > 0` test.\n  - `acquisition` and `partial_disposal` do NOT come back: the first is\n    `purchase`, and the second is a `disposal` whose quantity is less than\n    what's held. Quantity already says it.\n\n`transfer_increase` / `transfer_decrease` collapsed into a single\n{@link MOVEMENT_CONTRACTS} `transfer`: they existed only because one row could\nnot say \"out of A, into B\", which `location: {from, to}` now says. The\nmigration rewrites the stored pairs."
         },
         {
@@ -15949,7 +15933,7 @@
         {
           "kind": "interface",
           "name": "Movement",
-          "declaration": "interface Movement {\n  uid: string;\n  number: number;\n  uid_product: string;\n  uid_booking: string | null;\n  type: MovementTypeType;\n  quantity: number;\n  custody: MovementCustodyType | null;\n  service: MovementServiceType | null;\n  cost: MovementCostType | null;\n  lines: MovementLineType[];\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string;\n  uuid_session: string;\n  reverses: string | null;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  query_by_uid_store: string[];\n  query_by_uid_location: string[];\n  units: MovementUnitType[];\n  query_by_unit_number: number[];\n  xero_id?: string | null;\n  supplier?: UidNameRefType | null;\n  path_source_item?: string[];\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Movement {\n  uid: string;\n  number: number;\n  uid_product: string;\n  uid_booking: string | null;\n  type: MovementTypeType;\n  ladder: BookingLadderType | null;\n  ownership: MovementOwnership;\n  basis_source: BasisSource;\n  posting_document: PostingDocument;\n  decrease_offset: DecreaseOffset | null;\n  quantity: number;\n  custody: MovementCustodyType | null;\n  service: MovementServiceType | null;\n  cost: MovementCostType | null;\n  lines: MovementLineType[];\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string;\n  uuid_session: string;\n  reverses: string | null;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  query_by_uid_store: string[];\n  query_by_uid_location: string[];\n  units: MovementUnitType[];\n  query_by_unit_number: number[];\n  xero_id?: string | null;\n  supplier?: UidNameRefType | null;\n  path_source_item?: string[];\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A movement-journal event."
         },
         {
@@ -15967,7 +15951,7 @@
         {
           "kind": "interface",
           "name": "MovementContract",
-          "declaration": "interface MovementContract {\n  undoes: MovementTypeType | null;\n  booking_ladder: BookingLadderType | null;\n  custody: \"required\" | \"forbidden\" | \"with_booking\" | \"optional\";\n  cost: \"required\" | \"forbidden\";\n  places: typeLiteral | null;\n  booking: \"required\" | \"forbidden\" | \"optional\";\n  service: \"required\" | \"forbidden\" | \"nullable\";\n  units: \"forbidden\" | \"allowed\";\n  uncounted: \"lineless\" | \"refused\";\n  source_item: \"with_booking\" | \"forbidden\";\n}",
+          "declaration": "interface MovementContract {\n  undoes: MovementTypeType | null;\n  ladders: readonly BookingLadderType[];\n  custody: \"required\" | \"forbidden\" | \"with_booking\";\n  cost: \"required\" | \"forbidden\";\n  places: typeLiteral | null;\n  booking: \"required\" | \"forbidden\" | \"optional\";\n  service: \"required\" | \"forbidden\" | \"nullable\";\n  units: \"forbidden\" | \"allowed\";\n  uncounted: \"lineless\" | \"refused\";\n  source_item: \"with_booking\" | \"forbidden\";\n}",
           "doc": ""
         },
         {
@@ -15992,7 +15976,7 @@
           "kind": "interface",
           "name": "MovementCustodyType",
           "declaration": "interface MovementCustodyType {\n  from: CustodyStage | null;\n  to: CustodyStage | null;\n}",
-          "doc": "The custody transition this event records, as a pair of breakdown keys.\n\nNamed `custody` and deliberately NOT `status` or `state`: `Booking` already\nhas a `status` field (`quoted/committed/part_staged/staged/active/\ncomplete`) that is a different thing from a breakdown key, and the two enums\nshare several words — `status: {from: \"staged\"}` would misread as\n`booking.status`.\n\nA side may be `null` for a one-sided transition: an order edit that changes\nthe booking's own quantity moves units into or out of the breakdown without a\nmatching opposite key.\n\nThe keys are STAGES (`CUSTODY_STAGES`), the same on both ladders (ruling\n220). A stage names a different place on each ladder, so\n`checkMovementContract` reads the type's\n{@link MovementContract.booking_ladder} for the place table."
+          "doc": "The custody transition this event records, as a pair of breakdown keys.\n\nNamed `custody` and deliberately NOT `status` or `state`: `Booking` already\nhas a `status` field (`quoted/committed/part_staged/staged/active/\ncomplete`) that is a different thing from a breakdown key, and the two enums\nshare several words — `status: {from: \"staged\"}` would misread as\n`booking.status`.\n\nA side may be `null` for a one-sided transition: an order edit that changes\nthe booking's own quantity moves units into or out of the breakdown without a\nmatching opposite key.\n\nThe keys are STAGES (`CUSTODY_STAGES`), the same on both ladders (ruling\n220). A stage names a different place on each ladder, so\n`checkMovementContract` reads the movement's stored `ladder` for the place\ntable."
         },
         {
           "kind": "variable",
@@ -16004,7 +15988,7 @@
           "kind": "interface",
           "name": "MovementLineType",
           "declaration": "interface MovementLineType {\n  quantity: number;\n  location: typeLiteral;\n  units?: number[];\n}",
-          "doc": "One physical movement of `quantity` units between two places.\n\nA `null` side means \"outside CFS custody\" — for most types that is also\noutside ownership, but a subrent line (`subrent_in`, `subrent_out`, `return_to_supplier`) crosses custody alone\n(the units are the supplier's). Both sides non-null is a move that leaves\n`quantity_held` untouched.\n\nNote `lines[]` is NOT directly queryable — Firestore `array-contains` works on\nscalar arrays, not nested object fields. Query paths come from the flat\n`query_by_*` denorms."
+          "doc": "One physical movement of `quantity` units between two places.\n\nA `null` side means \"outside CFS custody\" — for most types that is also\noutside ownership, but a rented line (`rented_in`, `rented_out`) crosses custody alone\n(the units are the supplier's). Both sides non-null is a move that leaves\n`quantity_held` untouched.\n\nNote `lines[]` is NOT directly queryable — Firestore `array-contains` works on\nscalar arrays, not nested object fields. Query paths come from the flat\n`query_by_*` denorms."
         },
         {
           "kind": "variable",
@@ -16064,7 +16048,7 @@
           "kind": "variable",
           "name": "PLACE_KINDS",
           "declaration": "const PLACE_KINDS: \"locations\" | \"bookings\" | \"out-of-service\" | \"outside\"[];",
-          "doc": "The kinds of place a unit can be in. `\"outside\"` is the absence of a place —\na `null` side of `location`, meaning outside CFS's CUSTODY entirely: the\nsupplier a unit was bought from or is rented from, the customer a unit was\nsold to, the void a write-off sends it to. Ownership is a separate question\nsince subrents (the {@link SUBRENT_MOVEMENT_TYPES} cross this boundary without owning)."
+          "doc": "The kinds of place a unit can be in. `\"outside\"` is the absence of a place —\na `null` side of `location`, meaning outside CFS's CUSTODY entirely: the\nsupplier a unit was bought from or is rented from, the customer a unit was\nsold to, the void a write-off sends it to. Ownership is a separate question\nsince subrents (a `rented_in` / `rented_out` crosses this boundary without owning)."
         },
         {
           "kind": "typeAlias",
@@ -16097,12 +16081,6 @@
           "doc": "Input for reversing a movement."
         },
         {
-          "kind": "variable",
-          "name": "SUBRENT_MOVEMENT_TYPES",
-          "declaration": "const SUBRENT_MOVEMENT_TYPES: \"subrent_in\" | \"subrent_out\" | \"return_to_supplier\" | \"subrent_in_undo\" | \"subrent_out_undo\" | \"return_to_supplier_undo\"[];",
-          "doc": "Every type that moves units into or out of a SUBRENT — custody without\nownership. Each one moves `InventoryLedger.quantity_rented_in` with\n`quantity_held`, names exactly one purchase in `sources[]`, and names its\nsupplier.\n\nThe ONE list: the schema's purchase-source rule and the ledger fold both read\nit, so a type added here reaches both.\n\n⚠️ **The typed undos (7a C3) are members too.** A rewind is a new movement of\nits own type, never a `reverses` reversal, so a list naming only the forwards\nlet `subrent_out_undo` bring units back into `quantity_held` while\n`quantity_rented_in` stayed at 0 — rented units read as OWNED."
-        },
-        {
           "kind": "interface",
           "name": "StoreTransferLineBase",
           "declaration": "interface StoreTransferLineBase {\n  from: string;\n  to: string;\n  quantity: number;\n  oos: typeLiteral | null;\n  units?: number[];\n}",
@@ -16121,22 +16099,16 @@
           "doc": "One line of a transfer — an ordinary move, an outbound restage or an inbound\nrestage. A UNION so the compiler, not only the api, refuses a restage with no\nrow, a row with no booking, two bookings, or a restage of an out-of-service\nrecord (staging-per-row, api-cloudrun#1553). Optional `path_source_item`\nbeside optional `uid_booking` compiled a restage that named no row, and only\nthe runtime refine refused it.\n\n{@link StoreTransferLineInput} parses it as ONE `z.object` with refines and is\ncast to this type (precedent: `CreateOutOfServiceInput`): the refines are what\nmake the cast true, and keep the api's plain-language refusals that a\n`z.union`'s \"invalid input\" would lose. `tests/transaction.test.ts` pins both\nhalves — each excluded shape is refused at runtime AND fails to compile."
         },
         {
-          "kind": "typeAlias",
-          "name": "SubrentMovementTypeType",
-          "declaration": "type SubrentMovementTypeType = indexedAccess;",
-          "doc": "One {@link SUBRENT_MOVEMENT_TYPES} member."
-        },
-        {
           "kind": "variable",
           "name": "UNDO_MOVEMENT_TYPES",
-          "declaration": "const UNDO_MOVEMENT_TYPES: \"unprep\" | \"check_out_undo\" | \"check_in_undo\" | \"mark_lost_undo\" | \"mark_damaged_undo\" | \"mark_cleaning_undo\" | \"mark_maintenance_undo\" | \"sale_undo\" | \"sale_return_undo\" | \"sale_lost_undo\" | \"sale_damaged_undo\" | \"purchase_undo\" | \"subrent_in_undo\" | \"subrent_out_undo\" | \"return_to_supplier_undo\" | \"put_away_undo\" | \"mark_unrecovered_undo\" | \"subrent_lost_undo\" | \"subrent_damaged_undo\" | \"subrent_cleaning_undo\" | \"subrent_maintenance_undo\"[];",
-          "doc": "Every UNDO type and the forward type it says never happened — the one\ndeclaration the undo contracts are built from. Pinned against each\ntransition's inverse arm (`CUSTODY_TRANSITIONS`, `inverseTransition`) by\n`tests/custody-transitions.test.ts`, so a transition pair and its movement\npair cannot disagree.\n\n🔴 **`mark_lost_undo` mirrors `mark_lost` EXACTLY, including the widening on\nits origin.** A loss may come off the booking (`held → lost`) or off a shelf\n(`ended → lost`, api-cloudrun#1118), so its undo puts the unit back at\neither. The writer takes the destination from the consumed record's own mark\nlines — never re-derived from the breakdown.\n\n⚠️ **A rewind is an event in its own right, not a `reverses` reversal**\n(see {@link MOVEMENT_TYPES}): one un-prep can walk back part of each of\nseveral preps. What it shares with a reversal is the mirrored contract, and —\nfor the two that carry cost — the exact relief."
+          "declaration": "const UNDO_MOVEMENT_TYPES: \"check_out_undo\" | \"check_in_undo\" | \"mark_lost_undo\" | \"mark_damaged_undo\" | \"mark_cleaning_undo\" | \"mark_maintenance_undo\" | \"sale_undo\" | \"sale_return_undo\" | \"sale_lost_undo\" | \"sale_damaged_undo\" | \"purchase_undo\" | \"mark_unrecovered_undo\" | \"subrent_lost_undo\" | \"subrent_damaged_undo\" | \"subrent_cleaning_undo\" | \"subrent_maintenance_undo\"[];",
+          "doc": "Every UNDO type and the forward type it says never happened — the one\ndeclaration the undo contracts are built from. Pinned against each\ntransition's inverse arm (`CUSTODY_TRANSITIONS`, `inverseTransition`) by\n`tests/custody-transitions.test.ts`, so a transition pair and its movement\npair cannot disagree.\n\n🔴 **`mark_lost_undo` mirrors `mark_lost` EXACTLY, including the widening on\nits origin.** A loss may come off the booking (`held → lost`) or off a shelf\n(`ended → lost`, api-cloudrun#1118), so its undo puts the unit back at\neither. The writer takes the destination from the consumed record's own mark\nlines — never re-derived from the breakdown.\n\n⚠️ **A rewind is an event in its own right, not a `reverses` reversal**\n(see {@link MOVEMENT_TYPES}): one un-prep can walk back part of each of\nseveral preps. What it shares with a reversal is the mirrored contract, and —\nfor the three that carry cost — the exact relief.\n\nSince W2 this lists undo TYPES. A walk-back merged into a forward type\n(`unprep` and `put_away` are both `unstage`; `subrent_out_undo` is a\n`rented_in`) is not one; its undo-ness is its kind code's\n(`MOVEMENT_KIND_UNDOES`)."
         },
         {
           "kind": "variable",
           "name": "UNIT_SERIAL_IN_TYPES",
-          "declaration": "const UNIT_SERIAL_IN_TYPES: \"purchase\" | \"find\" | \"make\" | \"opening_balance\" | \"adjustment_increase\" | \"subrent_in\"[];",
-          "doc": "The types that bring a unit IN to CFS's custody, so may carry the serial it\narrives with: the manual ownership in-types, plus `subrent_in`, whose\nsupplier's device arrives with its own serial (raised from the purchase, not\ntyped by hand, but read through the same {@link MovementUnitInput}). Every\nother type names units by number only: a serial changes on an existing number\nthrough `PUT /units/{uid}`, never by moving it."
+          "declaration": "const UNIT_SERIAL_IN_TYPES: \"purchase\" | \"find\" | \"make\" | \"opening_balance\" | \"adjustment_increase\" | \"rented_in\"[];",
+          "doc": "The types that bring a unit IN to CFS's custody, so may carry the serial it\narrives with: the manual ownership in-types, plus `rented_in`, whose\nsupplier's device arrives with its own serial (raised from the purchase, not\ntyped by hand, but read through the same {@link MovementUnitInput}). Every\nother type names units by number only: a serial changes on an existing number\nthrough `PUT /units/{uid}`, never by moving it."
         },
         {
           "kind": "typeAlias",
@@ -16176,7 +16148,7 @@
           "kind": "function",
           "name": "getTransactionMultiplier",
           "signature": "getTransactionMultiplier(type: MovementTypeType): 1 | -1 | 0",
-          "doc": "Returns +1 for movements that increase HELD quantity, -1 for those that\ndecrease it, and 0 for those that leave it untouched (a `transfer`, or a\ncustody-only fulfillment step). Held is CUSTODY, which since subrents is not\nthe same as ownership: `subrent_in` is +1 and owns nothing. A caller asking an\nOWNERSHIP question pairs this with `hasCosts` — every type that changes\nownership carries a cost, and the subrent pair is cost-forbidden. ⚠️ It used to list \"a cost-only adjustment\"\nas a third case; there is no such member, and there cannot be one until the\ntwo gates in the depreciation note on {@link MOVEMENT_TYPES} are opened\n(core#75).\n\n**Total** — it cannot throw. The financial-only types that used to make it\npartial are gone; see {@link MOVEMENT_TYPES}. Derived from the contract so it\ncannot drift from it.\n\n🔴 **This answers a question about a TYPE. It cannot classify a DOCUMENT, and\nusing it that way reached a live ledger.** A reversal keeps its original's\ntype — `reverseTransaction` negates the lines and the cost, while `reverses`\nnames the relationship — so this returns `+1` for a reversed `find` exactly as\nit does for the `find` being undone. `xeroPostingFor` derived a bill's\ndirection from it and posted a second increase: prod Xero went\n`QuantityOnHand` 43 → 44 → 45 while the CFS ledger correctly went\n38 → 39 → 38 (api-cloudrun#743).\n\n⭐ **For a stored movement, use `movementHeldDelta(m.lines)`\n(`utils/movements.ts`) instead** — that is what `applyMovementToLedger` has\nalways folded, and `negateLines`'s docblock says why it is the right source:\n*\"because a line carries both sides, negating it needs no knowledge of the\nmovement type.\"* A document's own lines cannot disagree with the ledger they\nproduced; a type-level prediction can.",
+          "doc": "Returns +1 for movements that increase HELD quantity, -1 for those that\ndecrease it, and 0 for those that leave it untouched (a `transfer`, or a\ncustody-only fulfillment step). Held is CUSTODY, which since subrents is not\nthe same as ownership: `rented_in` is +1 and owns nothing. A caller asking an\nOWNERSHIP question pairs this with `hasCosts` — every type that changes\nownership carries a cost, and the rented pair is cost-forbidden. ⚠️ It used to list \"a cost-only adjustment\"\nas a third case; there is no such member, and there cannot be one until the\ntwo gates in the depreciation note on {@link MOVEMENT_TYPES} are opened\n(core#75).\n\n**Total** — it cannot throw. The financial-only types that used to make it\npartial are gone; see {@link MOVEMENT_TYPES}. Derived from the contract so it\ncannot drift from it.\n\n🔴 **This answers a question about a TYPE. It cannot classify a DOCUMENT, and\nusing it that way reached a live ledger.** A reversal keeps its original's\ntype — `reverseTransaction` negates the lines and the cost, while `reverses`\nnames the relationship — so this returns `+1` for a reversed `find` exactly as\nit does for the `find` being undone. `xeroPostingFor` derived a bill's\ndirection from it and posted a second increase: prod Xero went\n`QuantityOnHand` 43 → 44 → 45 while the CFS ledger correctly went\n38 → 39 → 38 (api-cloudrun#743).\n\n⭐ **For a stored movement, use `movementHeldDelta(m.lines)`\n(`utils/movements.ts`) instead** — that is what `applyMovementToLedger` has\nalways folded, and `negateLines`'s docblock says why it is the right source:\n*\"because a line carries both sides, negating it needs no knowledge of the\nmovement type.\"* A document's own lines cannot disagree with the ledger they\nproduced; a type-level prediction can.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -16185,14 +16157,6 @@
           "name": "hasCosts",
           "signature": "hasCosts(type: MovementTypeType): boolean",
           "doc": "Whether a movement type carries a cost object. Derived from the contract.",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
-          "name": "isSubrentMovementType",
-          "signature": "isSubrentMovementType(type: MovementTypeType): type is SubrentMovementTypeType",
-          "doc": "Whether a movement type is a {@link SUBRENT_MOVEMENT_TYPES} member.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -18728,7 +18692,7 @@
         {
           "kind": "interface",
           "name": "InboundCustodyTransition",
-          "declaration": "interface InboundCustodyTransition {\n  transition: InboundTransitionId;\n  type: MovementTypeType;\n  from: CustodyStage;\n  to: CustodyStage;\n  quantity: number;\n  service: typeLiteral | null;\n  units: number[];\n  path_source_item: string[];\n}",
+          "declaration": "interface InboundCustodyTransition {\n  transition: InboundTransitionId;\n  code: MovementKindCode;\n  from: CustodyStage;\n  to: CustodyStage;\n  quantity: number;\n  service: typeLiteral | null;\n  units: number[];\n  path_source_item: string[];\n}",
           "doc": "One movement's worth of inbound custody change — the twin of `CustodyTransition`."
         },
         {
@@ -18741,7 +18705,7 @@
           "kind": "variable",
           "name": "RECEIVE_DAMAGED_MARK",
           "declaration": "const RECEIVE_DAMAGED_MARK: \"receive_flag\";",
-          "doc": "The movement type a RECEIVED-damaged out-of-service record's mark is (ruling 80)."
+          "doc": "The KIND CODE a RECEIVED-damaged out-of-service record's mark carries in its\nid (ruling 80). Since W2 its type is `flag`, like a shelf flag's, so the\ncause is read off the code (ruling 222)."
         },
         {
           "kind": "function",
@@ -18818,7 +18782,7 @@
         {
           "kind": "function",
           "name": "isReceiveDamagedMark",
-          "signature": "isReceiveDamagedMark(mark: Pick<Movement, \"type\" | \"service\" | \"uid_booking\"> | null): mark is ",
+          "signature": "isReceiveDamagedMark(mark: Pick<Movement, \"uid\" | \"service\" | \"uid_booking\"> | null): mark is ",
           "doc": "Is `mark` a received-damaged flag (`receive_flag`) — the mark of an out-of-service record a\nunit RECEIVED damaged opened (ruling 80)? The forward flag only\n(`{none → damaged}`) naming its inbound booking; a clearing one is an undo and\nopens nothing. A record's mark is the movement sharing its id.\n\nThe ONE author, read by the api's record PUT (reason edit, settle) and by the\nmanager's record page, so the page never offers an edit the api refuses. Such\na record names `purchases:` and `bookings-inbound:`, never `bookings:`, so\n`recordOwner` reads it as standalone; ask this instead.",
           "paramTags": [],
           "returnsTag": null
@@ -18933,7 +18897,7 @@
         {
           "kind": "interface",
           "name": "CustodyTransferHalf",
-          "declaration": "interface CustodyTransferHalf {\n  type: \"rebook_out\" | \"rebook_in\" | \"unprep\" | \"prep\";\n  uid_booking: string;\n  quantity: number;\n  custody: typeLiteral;\n  counterpart: string;\n  units: number[];\n}",
+          "declaration": "interface CustodyTransferHalf {\n  code: \"rebook_out\" | \"rebook_in\" | \"unprep\" | \"prep\";\n  uid_booking: string;\n  quantity: number;\n  custody: typeLiteral;\n  counterpart: string;\n  units: number[];\n}",
           "doc": "One movement half a transfer journals."
         },
         {
@@ -18957,7 +18921,7 @@
         {
           "kind": "interface",
           "name": "CustodyTransition",
-          "declaration": "interface CustodyTransition {\n  transition: OutboundTransitionId;\n  type: MovementTypeType;\n  from: CustodyStage;\n  to: CustodyStage;\n  quantity: number;\n  service: typeLiteral | null;\n  units: number[];\n  path_source_item: string[] | null;\n}",
+          "declaration": "interface CustodyTransition {\n  transition: OutboundTransitionId;\n  code: MovementKindCode;\n  from: CustodyStage;\n  to: CustodyStage;\n  quantity: number;\n  service: typeLiteral | null;\n  units: number[];\n  path_source_item: string[] | null;\n}",
           "doc": "One movement's worth of custody change, as the journal will record it."
         },
         {
@@ -19000,7 +18964,7 @@
           "kind": "interface",
           "name": "RebookLadder",
           "declaration": "interface RebookLadder {\n  rebookIn: \"rebook_in\" | \"subrent_rebook_in\";\n  rebookOut: \"rebook_out\" | \"subrent_rebook_out\";\n  bookingsCollection: \"bookings\" | \"bookings-inbound\";\n  words: typeLiteral;\n}",
-          "doc": "The ladder a rental extension rebooks on. Both move `held` units (ruling\n220): an order's between outbound bookings with `rebook_out` / `rebook_in`,\na subrent's (one-document-model ruling 57) between inbound bookings with\ntheir twins `subrent_rebook_out` / `subrent_rebook_in` (ruling 59). The rules\nare the same rules, so they are ONE function over this table, never a copy\nper side; only the movement types and the nouns differ."
+          "doc": "The ladder a rental extension rebooks on. Both move `held` units (ruling\n220): an order's between outbound bookings with `rebook_out` / `rebook_in`,\na subrent's (one-document-model ruling 57) between inbound bookings with\ntheir twins' kind codes `subrent_rebook_out` / `subrent_rebook_in` (ruling\n59). The rules are the same rules, so they are ONE function over this table,\nnever a copy per side; only the kind codes and the nouns differ. Since W2\nboth ladders' halves are the types `rebook_out` / `rebook_in` (ruling 222),\nso a movement is matched by the code its id carries."
         },
         {
           "kind": "interface",
@@ -19127,8 +19091,8 @@
         {
           "kind": "function",
           "name": "custodyTransitionForMovement",
-          "signature": "custodyTransitionForMovement(type: MovementTypeType, custody: typeLiteral | null, service: typeLiteral | null | undefined, bookingType: \"rental\" | \"sale\"): OutboundTransitionId | null",
-          "doc": "The outbound transition a STORED movement's `(type, custody, service)` is an\ninstance of, or `null` — the population assertion's lookup\n(`audit-custody-rules` in the api replays every stored custody movement\nthrough it).\n\n⚠️ A `flag` with NO custody pair maps to nothing. That was R2's check-in\nflag (`flag_returned`), retired in P4 after the audit found none stored in\neither project (2026-09-30), so one appearing now is a finding.",
+          "signature": "custodyTransitionForMovement(code: MovementKindCode, custody: typeLiteral | null, service: typeLiteral | null | undefined, bookingType: \"rental\" | \"sale\"): OutboundTransitionId | null",
+          "doc": "The outbound transition a STORED movement's `(code, custody, service)` is an\ninstance of, or `null` — the population assertion's lookup. The code is the\none its id carries (`movementKindCodeOf`), since a type no longer says which\nstep wrote it (a `stage` is a prep or a put-away walked back).\n(`audit-custody-rules` in the api replays every stored custody movement\nthrough it).\n\n⚠️ A `flag` with NO custody pair maps to nothing. That was R2's check-in\nflag (`flag_returned`), retired in P4 after the audit found none stored in\neither project (2026-09-30), so one appearing now is a finding.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -19167,7 +19131,7 @@
         {
           "kind": "function",
           "name": "isReleasingRewind",
-          "signature": "isReleasingRewind(t: Pick<CustodyTransition, \"transition\" | \"type\" | \"from\" | \"to\" | \"quantity\">): boolean",
+          "signature": "isReleasingRewind(t: Pick<CustodyTransition, \"transition\" | \"code\" | \"from\" | \"to\" | \"quantity\">): boolean",
           "doc": "Whether a transition is a RELEASING rewind: an undo that takes no units off\na shelf — it adds shelf units (`check_out_undo`, a shelf loss undone), clears\na flag in place, or moves nothing physical (`unprep`, a booking-side loss\nundone). Moved from the api's `bookingMovements.ts`, where it netted the\nlines its own line builder produced; here it reads the contracts directly\n({@link shelfNet}), the same answer for every step.\n\n⚠️ Not every undo releases. `check_in_undo` and the damaged-family mark undos\n(`mark_{damaged,cleaning,maintenance}_undo`) take units OFF a shelf back to\nthe booking, and on a bulk product the shelf is fungible: `[A: check_in 5,\nB: check_in_undo 5]` against an empty shelf works only because A refills it\nfirst. Moving such a rewind earlier could refuse a request that passes in row\norder, so it holds its place.",
           "paramTags": [],
           "returnsTag": null
@@ -19272,7 +19236,7 @@
         {
           "kind": "function",
           "name": "shelfNet",
-          "signature": "shelfNet(t: Pick<CustodyTransition, \"type\" | \"from\" | \"to\" | \"quantity\">): number",
+          "signature": "shelfNet(t: Pick<CustodyTransition, \"code\" | \"from\" | \"to\" | \"quantity\">): number",
           "doc": "Units a custody movement puts ON shelves, net: `+1` per unit landing on a\n`locations` place, `−1` per unit leaving one, `0` for a flag in place or a\nmovement with no lines. Times `quantity`.",
           "paramTags": [],
           "returnsTag": null
@@ -23390,7 +23354,7 @@
     },
     {
       "entrypoint": "@cfs/core/utils/journal",
-      "moduleDoc": "The movement journal, folded: the orders a fold may use, and the custody\nreplay as projections over it (stock campaign P1, api-cloudrun#1240).\n\n```ts\nimport { foldJournal, journalOrder, custodyByBooking } from \"@cfs/core/utils/journal\";\n```\n\n## Two orders, because two questions\n\nThree folds each ordered the journal their own way: the custody replay\ngrouped by `date` instant with no tiebreak; the ledger replay sorted `date_fs`\nthen `number`; and the unit replay sorted `created_at` then `number`. They\nanswer two different questions, so they need exactly two orders:\n\n- **What happened, in what order** — {@link journalOrder}: the movement's own\n  `date` instant, then its `number`. Custody folds use it. A rebook pair is\n  numbered `rebook_out` first precisely so that a fold takes it first.\n- **What a writer applied, in what order** — {@link replayOrder}: what a\n  replay must use to reproduce a stored ledger or roster, since basis and\n  roster state depend on the order movements were applied, not the order\n  they happened (api-cloudrun#1255). {@link recordOrder} is its live-writer\n  half.\n\n## The replay identity, and why it covers exactly the history keys\n\n`calculateBookingBreakdown` carries every custody-history key forward\nverbatim and re-derives only the plan keys, so the order path never\nORIGINATES a unit in a history key; only the fulfillment ladder does, and it\nwrites a movement for every step. Hence\n\n    net[k] = Σ(movements with custody.to === k) − Σ(movements with custody.from === k)\n    net[k] === booking.breakdown[k]        for k in CUSTODY_HISTORY_KEYS\n\nThe plan keys move with an order's status, a planning act with no event, so\nthey are deliberately outside the identity. **The stored breakdown wins on\ndisagreement**: a divergence is a bug report about the journal, never a\nlicence to rewrite the booking.\n\n## Two ladders, and a movement's TYPE says which (7a, C10)\n\nAn outbound booking (an order's, `bookings`) and an inbound one (a\npurchase's, `bookings-inbound`) keep different breakdowns, and five key\nspellings (`quoted`, `lost`, `damaged`, the two transit keys) are shared\nbetween them with a different place on each. So a custody pair cannot be\nfolded until its LADDER is known, and the ladder is the movement type's\n`MovementContract.booking_ladder` ({@link movementLadder}) — never the key,\nnever the booking id (the two collections share one id grammar).\n\nEvery custody projection therefore takes the ladder it folds and SKIPS every\nmovement of the other one: {@link custodyByBooking}, {@link custodyByGrain},\n{@link orphanedCustody}, {@link unitsByBooking} and {@link replayCustody}.\nA caller wanting both runs two projections in one {@link foldJournal} pass.\nThe inbound identity is the outbound one over `CUSTODY_HISTORY_KEYS`, judged\nby {@link classifyInboundReplay}.\n\nLifted from api-cloudrun's custodyReplay module (`replayCustody`,\n`classifyReplay`; deleted there in stock campaign P3), unchanged in behaviour. How the audit judges each verdict\n(the cutover instant, `booking.created_at`) stays in the audit.",
+      "moduleDoc": "The movement journal, folded: the orders a fold may use, and the custody\nreplay as projections over it (stock campaign P1, api-cloudrun#1240).\n\n```ts\nimport { foldJournal, journalOrder, custodyByBooking } from \"@cfs/core/utils/journal\";\n```\n\n## Two orders, because two questions\n\nThree folds each ordered the journal their own way: the custody replay\ngrouped by `date` instant with no tiebreak; the ledger replay sorted `date_fs`\nthen `number`; and the unit replay sorted `created_at` then `number`. They\nanswer two different questions, so they need exactly two orders:\n\n- **What happened, in what order** — {@link journalOrder}: the movement's own\n  `date` instant, then its `number`. Custody folds use it. A rebook pair is\n  numbered `rebook_out` first precisely so that a fold takes it first.\n- **What a writer applied, in what order** — {@link replayOrder}: what a\n  replay must use to reproduce a stored ledger or roster, since basis and\n  roster state depend on the order movements were applied, not the order\n  they happened (api-cloudrun#1255). {@link recordOrder} is its live-writer\n  half.\n\n## The replay identity, and why it covers exactly the history keys\n\n`calculateBookingBreakdown` carries every custody-history key forward\nverbatim and re-derives only the plan keys, so the order path never\nORIGINATES a unit in a history key; only the fulfillment ladder does, and it\nwrites a movement for every step. Hence\n\n    net[k] = Σ(movements with custody.to === k) − Σ(movements with custody.from === k)\n    net[k] === booking.breakdown[k]        for k in CUSTODY_HISTORY_KEYS\n\nThe plan keys move with an order's status, a planning act with no event, so\nthey are deliberately outside the identity. **The stored breakdown wins on\ndisagreement**: a divergence is a bug report about the journal, never a\nlicence to rewrite the booking.\n\n## Two ladders, and a movement's stored `ladder` says which (7a, C10; W2)\n\nAn outbound booking (an order's, `bookings`) and an inbound one (a\npurchase's, `bookings-inbound`) keep different breakdowns, and five key\nspellings (`quoted`, `lost`, `damaged`, the two transit keys) are shared\nbetween them with a different place on each. So a custody pair cannot be\nfolded until its LADDER is known, and the ladder is the movement's own\nstored `ladder` — never the key, never the booking id (the two collections\nshare one id grammar), and since W2 never the type (`stage` runs on both).\n\nEvery custody projection therefore takes the ladder it folds and SKIPS every\nmovement of the other one: {@link custodyByBooking}, {@link custodyByGrain},\n{@link orphanedCustody}, {@link unitsByBooking} and {@link replayCustody}.\nA caller wanting both runs two projections in one {@link foldJournal} pass.\nThe inbound identity is the outbound one over `CUSTODY_HISTORY_KEYS`, judged\nby {@link classifyInboundReplay}.\n\nLifted from api-cloudrun's custodyReplay module (`replayCustody`,\n`classifyReplay`; deleted there in stock campaign P3), unchanged in behaviour. How the audit judges each verdict\n(the cutover instant, `booking.created_at`) stays in the audit.",
       "symbols": [
         {
           "kind": "interface",
@@ -23425,7 +23389,7 @@
         {
           "kind": "interface",
           "name": "JournalMovement",
-          "declaration": "interface JournalMovement {\n  uid: string;\n  type: MovementTypeType;\n  uid_booking: string | null;\n  custody: MovementCustodyType | null;\n  quantity: number;\n  units: ReadonlyArray<typeLiteral>;\n}",
+          "declaration": "interface JournalMovement {\n  uid: string;\n  type: MovementTypeType;\n  ladder: BookingLadderType | null;\n  uid_booking: string | null;\n  custody: MovementCustodyType | null;\n  quantity: number;\n  units: ReadonlyArray<typeLiteral>;\n}",
           "doc": "A movement as the projections read it."
         },
         {
@@ -23472,9 +23436,9 @@
         },
         {
           "kind": "variable",
-          "name": "ROW_MOVE_TYPES",
-          "declaration": "const ROW_MOVE_TYPES: Readonly<Record<BookingLadderType, typeLiteral>>;",
-          "doc": "The row-move movement types of each ladder (ruling 65a as amended, D7)."
+          "name": "ROW_MOVE_CODES",
+          "declaration": "const ROW_MOVE_CODES: Readonly<Record<BookingLadderType, typeLiteral>>;",
+          "doc": "The row-move pair's two kind CODES on each ladder (ruling 65a as amended,\nD7). Since W2 both ladders' halves are the types `row_move_out` /\n`row_move_in` (ruling 222); the inbound codes stay distinct because a code is\nfrozen in every stored id."
         },
         {
           "kind": "interface",
@@ -23503,7 +23467,7 @@
         {
           "kind": "interface",
           "name": "RowMoveHalf",
-          "declaration": "interface RowMoveHalf {\n  type: MovementTypeType;\n  custody: MovementCustodyType;\n  quantity: number;\n  path_source_item: string[];\n}",
+          "declaration": "interface RowMoveHalf {\n  code: MovementKindCode;\n  custody: MovementCustodyType;\n  quantity: number;\n  path_source_item: string[];\n}",
           "doc": "One half of a row-move pair: a movement the writer stamps on the row's booking."
         },
         {
@@ -23515,7 +23479,7 @@
         {
           "kind": "interface",
           "name": "SourceItemMovement",
-          "declaration": "interface SourceItemMovement {\n  type: MovementTypeType;\n  path_source_item?: readonly string[] | null;\n  custody: MovementCustodyType | null;\n  quantity: number;\n}",
+          "declaration": "interface SourceItemMovement {\n  ladder: BookingLadderType | null;\n  path_source_item?: readonly string[] | null;\n  custody: MovementCustodyType | null;\n  quantity: number;\n}",
           "doc": "A movement as {@link custodyNetBySourceItem} reads it."
         },
         {
@@ -23539,7 +23503,7 @@
         {
           "kind": "interface",
           "name": "StagedClaimStepMovement",
-          "declaration": "interface StagedClaimStepMovement {\n  uid: string;\n  type: MovementTypeType;\n  uid_booking: string | null;\n  uuid_session: string;\n  custody: MovementCustodyType | null;\n  path_source_item?: readonly string[] | null;\n  lines: ReadonlyArray<typeLiteral>;\n}",
+          "declaration": "interface StagedClaimStepMovement {\n  uid: string;\n  type: MovementTypeType;\n  ladder: BookingLadderType | null;\n  uid_booking: string | null;\n  uuid_session: string;\n  custody: MovementCustodyType | null;\n  path_source_item?: readonly string[] | null;\n  lines: ReadonlyArray<typeLiteral>;\n}",
           "doc": "A movement as {@link stepStagedClaims} reads it — no order fields, so a writer can step movements it is staging."
         },
         {
@@ -23663,7 +23627,7 @@
           "kind": "function",
           "name": "custodyNetBySourceItem",
           "signature": "custodyNetBySourceItem(ladder: L, movements: readonly SourceItemMovement[]): Map<string, LadderNet<L>>",
-          "doc": "**Each source row's net custody on one ladder, from the journal** (rulings\n65 and 65a): the net of every movement of that ladder naming the row in\n`path_source_item`, per history key, keyed by the path joined with `/`.\n\nThe per-booking replay's rule ({@link custodyByBooking}), applied per row: a\nmovement adds its quantity to its custody `to` key and takes it from its\n`from` key, plan keys contributing nothing. A `reverses` reversal carries its\noriginal's pair swapped and a typed undo the mirrored pair, so both net out\nwith no sign of their own, and a row-move pair (`row_move_out` /\n`row_move_in`, ruling 65a as amended) takes `n` off the old path and puts it\non the new one — an order-independent sum, so a path a later row re-occupies\nis harmless. A movement of another ladder, or with no row or no custody, is\nskipped.\n\n🔴 **The LADDER is a parameter, never inferred from the keys.** Five keys are\nspelled on both ladders (`lost`, `damaged`, …), so a fold that took every\nmovement with a row folded an outbound `lost` as inbound the moment outbound\nmovements started naming rows. It filters on {@link movementLadder}, the one\nway a fold learns a ladder.\n\n⚠️ **Pass ONE source document's movements.** A path is a row identity within\none document only (`cfs-items`); the caller scopes the read by\n`query_by_sources array-contains {purchases|orders}:{uid}`.",
+          "doc": "**Each source row's net custody on one ladder, from the journal** (rulings\n65 and 65a): the net of every movement of that ladder naming the row in\n`path_source_item`, per history key, keyed by the path joined with `/`.\n\nThe per-booking replay's rule ({@link custodyByBooking}), applied per row: a\nmovement adds its quantity to its custody `to` key and takes it from its\n`from` key, plan keys contributing nothing. A `reverses` reversal carries its\noriginal's pair swapped and a typed undo the mirrored pair, so both net out\nwith no sign of their own, and a row-move pair (`row_move_out` /\n`row_move_in`, ruling 65a as amended) takes `n` off the old path and puts it\non the new one — an order-independent sum, so a path a later row re-occupies\nis harmless. A movement of another ladder, or with no row or no custody, is\nskipped.\n\n🔴 **The LADDER is a parameter, never inferred from the keys.** Five keys are\nspelled on both ladders (`lost`, `damaged`, …), so a fold that took every\nmovement with a row folded an outbound `lost` as inbound the moment outbound\nmovements started naming rows. It filters on the movement's stored `ladder`,\nthe one way a fold learns a ladder.\n\n⚠️ **Pass ONE source document's movements.** A path is a row identity within\none document only (`cfs-items`); the caller scopes the read by\n`query_by_sources array-contains {purchases|orders}:{uid}`.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -23733,14 +23697,6 @@
         },
         {
           "kind": "function",
-          "name": "movementLadder",
-          "signature": "movementLadder(type: MovementTypeType): BookingLadderType | null",
-          "doc": "The ladder a movement type's custody pair is on — its contract's\n`booking_ladder` — or `null` for a type that names no booking. The ONLY way a\nfold learns the ladder: a key cannot say (five spellings are shared) and a\nbooking id cannot either (one grammar, two collections).",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
           "name": "orphanedCustody",
           "signature": "orphanedCustody(ladder: L, existing: ReadonlySet<string>): JournalProjection<Map<string, LadderNet<L>>>",
           "doc": "Net custody on one ladder's movements whose booking no longer exists: per\nbooking id, the net its movements leave. A grain carry or a deleted plan-only\nbooking nets to zero or below; a positive bucket is custody nothing holds any\nmore.",
@@ -23764,7 +23720,7 @@
           "kind": "function",
           "name": "replayCustody",
           "signature": "replayCustody(events: readonly CustodyEvent[], ladder: L): LadderNet<L>",
-          "doc": "Net units the events place in each custody-history key of `ladder`. A\n`reverses` reversal carries its custody swapped and nets itself out; a\nplanning key on one end contributes only through the other.\n\n⚠️ **Pass one booking's events**, which are on one ladder by construction.\nThe replay cannot check it — a shared spelling (`lost`, `damaged`) folds into\nwhichever ladder is named — so a caller holding a mixed journal partitions it\nby {@link movementLadder} first, as the projections do.",
+          "doc": "Net units the events place in each custody-history key of `ladder`. A\n`reverses` reversal carries its custody swapped and nets itself out; a\nplanning key on one end contributes only through the other.\n\n⚠️ **Pass one booking's events**, which are on one ladder by construction.\nThe replay cannot check it — a shared spelling (`lost`, `damaged`) folds into\nwhichever ladder is named — so a caller holding a mixed journal partitions it\nby its stored `ladder` first, as the projections do.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -23814,7 +23770,7 @@
           "kind": "function",
           "name": "stepStagedClaims",
           "signature": "stepStagedClaims(ladder: BookingLadderType, state: StagedClaimsState, m: StagedClaimStepMovement, roleOf: fnOrConstructor): void",
-          "doc": "Fold ONE movement into a claims state (staging-per-row D3). The caller\nsupplies the order: {@link stagedClaims} sorts a stored journal by\n{@link replayOrder}; a writer steps the movements it is about to commit in\nthe order it numbers them.\n\nOnly movements of `ladder` ({@link movementLadder}) naming a booking count:\n\n- **into staging** — a line whose `to` is a staging location, on a movement\n  whose custody lands in the staging key: + its quantity on the movement's\n  row at that location.\n- **out of staging** — a line whose `from` is a staging location, on a\n  movement whose custody leaves the staging key: the row's claim there,\n  then other rows' ({@link drawStagedClaims}); what no claim covers is\n  clamped to zero and reported.\n- **a restage** (`transfer` outbound, `receipt_transfer` inbound; custody\n  null): the row's OWN claim moves from `from` to `to`, never another row's.\n- **a row-move pair** (`ROW_MOVE_TYPES`, custody on the staging key): the\n  i-th out half of a (session, booking) lifts ALL of its old row's claims, and\n  the i-th in half lands them on its new row — positional, because the halves\n  carry no sites. `rowMovePairs` emits outs then ins in move order, and the\n  writer numbers them in that order (`tests/staged-claims.test.ts` pins a\n  swap).\n- **a rebook half carrying the staging key** throws {@link StagedClaimsError}.\n\nA movement that would move claims but names no row is recorded in\n`unrowed` and skipped.",
+          "doc": "Fold ONE movement into a claims state (staging-per-row D3). The caller\nsupplies the order: {@link stagedClaims} sorts a stored journal by\n{@link replayOrder}; a writer steps the movements it is about to commit in\nthe order it numbers them.\n\nOnly movements of `ladder` (their stored `ladder`) naming a booking count:\n\n- **into staging** — a line whose `to` is a staging location, on a movement\n  whose custody lands in the staging key: + its quantity on the movement's\n  row at that location.\n- **out of staging** — a line whose `from` is a staging location, on a\n  movement whose custody leaves the staging key: the row's claim there,\n  then other rows' ({@link drawStagedClaims}); what no claim covers is\n  clamped to zero and reported.\n- **a restage** (a `transfer` on either ladder; custody null): the row's OWN claim moves from `from` to `to`, never another row's.\n- **a row-move pair** (`row_move_out` / `row_move_in`, custody on the staging key): the\n  i-th out half of a (session, booking) lifts ALL of its old row's claims, and\n  the i-th in half lands them on its new row — positional, because the halves\n  carry no sites. `rowMovePairs` emits outs then ins in move order, and the\n  writer numbers them in that order (`tests/staged-claims.test.ts` pins a\n  swap).\n- **a rebook half carrying the staging key** throws {@link StagedClaimsError}.\n\nA movement that would move claims but names no row is recorded in\n`unrowed` and skipped.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -24769,7 +24725,7 @@
         {
           "kind": "interface",
           "name": "ParsedMovementId",
-          "declaration": "interface ParsedMovementId {\n  uuidSession: string;\n  type: MovementKindCode;\n  subject: string;\n}",
+          "declaration": "interface ParsedMovementId {\n  uuidSession: string;\n  code: MovementKindCode;\n  subject: string;\n}",
           "doc": "A movement id read back into its three segments. @see {@link parseMovementId}"
         },
         {
@@ -24822,6 +24778,12 @@
         },
         {
           "kind": "typeAlias",
+          "name": "XeroPostingFacts",
+          "declaration": "type XeroPostingFacts = Pick<Movement, \"type\" | \"posting_document\" | \"decrease_offset\">;",
+          "doc": "The stored facts {@link xeroPostingFor} classifies a movement by (ruling 222)."
+        },
+        {
+          "kind": "typeAlias",
           "name": "XeroPostingManualReason",
           "declaration": "type XeroPostingManualReason = \"capitalised_disposal\";",
           "doc": "Why a movement needs a person in the Xero UI."
@@ -24849,7 +24811,7 @@
         {
           "kind": "function",
           "name": "applyMovementToLedger",
-          "signature": "applyMovementToLedger(ledger: InventoryLedger, movement: Pick<Movement, \"type\" | \"quantity\" | \"lines\" | \"cost\" | \"custody\" | \"reverses\" | \"service\">, placements: ReadonlyMap<string, LocationPlacement>, now: indexedAccess, _: unknown): LedgerFoldResult",
+          "signature": "applyMovementToLedger(ledger: InventoryLedger, movement: Pick<Movement, \"uid\" | \"type\" | \"ownership\" | \"quantity\" | \"lines\" | \"cost\" | \"custody\" | \"reverses\" | \"service\">, placements: ReadonlyMap<string, LocationPlacement>, now: indexedAccess, _: unknown): LedgerFoldResult",
           "doc": "Fold one movement onto a ledger, returning a NEW ledger.\n\nPurely a function of `(ledger, movement, placements)`: no Firestore, no clock,\nno mutation of either input. `now` is injected rather than read so the same\nwrite instant can be shared across a multi-document transaction.\n\n`placements` resolves each `locations`-kind line endpoint to the store that\nowns it. The caller must have already asserted that ownership (#307) — this\nfold trusts the map, because the read that proves it is what stops a future\nwriter from skipping the check.\n\n## Cost\n\nIncreases add the caller-supplied acquisition cost. Cost-bearing decreases\nremove the weighted-average share of the basis captured BEFORE the quantity\nchanges — never the caller's number, which is revenue or an estimate and let\nthe basis drift from quantity and even go negative.\n\nThe returned `unitCost` and the ledger's `average_unit_cost` are per-unit\n**rates at 4dp** (`perUnitCostAt4dp`), not money. Both were quantized to the\ncent until 2026-08-03, which reported a 100-unit purchase at $6.39 as\n$0.06/unit — a 6% error on a figure that is only ever displayed. The basis\nitself is money and is unchanged.\n\nA type whose contract forbids cost never touches the basis at all. That is\nwhat makes #286 (a costed transfer corrupting the basis) structurally\nimpossible rather than gated: a transfer has no cost object to mis-gate.\n\n## Owned, not held\n\n`quantity_held` counts CUSTODY and the basis belongs to the units CFS OWNS,\nwhich is `held − quantity_rented_in`. So the weighted-average share and the\naverage itself are taken over OWNED units, before and after. Every\n`SUBRENT_MOVEMENT_TYPES` member — `subrent_in`, `subrent_out`,\n`return_to_supplier` and their typed undos — moves held and\n`quantity_rented_in` together (by its lines' net, so a reversal or an undo\nmoves both back), which leaves owned, the basis\nand the average exactly where they were — a $0 receipt of 10 rented units\ncannot dilute the average, and neither their return nor settling a lost one\nto the supplier can relieve owned basis. A cost-bearing decrease beyond\nowned reports `ownedUnderflowUnits`. Settling more units than are rented in\ntakes `quantity_rented_in` below 0, which `InventoryLedgerSchema` refuses.\n\n## An uncounted ledger (`quantity_held: null`)\n\nHolds no count and no basis, so the fold moves **neither**: `quantity_held`\nstays `null`, the basis and average stay 0, and a cost-bearing increase's\nstated cost is reported as `uncountedCostCents` rather than applied.\n`quantity_in_service` stays `null`. Service quantities move only with a\nline, and an uncounted product's movements carry none (below), so its\nout-of-service breakdown stays at zero: a lost or damaged uncounted unit is\nstated by its out-of-service RECORD, not by the ledger.\n\n⚠️ **Placement is folded exactly as on a counted ledger, on purpose.** An\nuncounted ledger has no shelves (`InventoryLedgerSchema` refuses a non-empty\n`store_breakdown` on one), so a writer that names a shelf endpoint for an\nuncounted product fails validation LOUDLY here, rather than having its shelf\nleg dropped silently while the location document it also writes takes it.\nThe writer's job is to emit no shelf leg for an uncounted product at all.\n\nSo an uncounted product's movements carry **no lines** (its contract's\n`uncounted: \"lineless\"`): the custody step is journalled and nothing is\nfolded but `updated_at`. The same lineless document on a COUNTED ledger is\nreported as `linelessCountedQuantity`.",
           "paramTags": [],
           "returnsTag": null
@@ -24910,8 +24872,8 @@
         {
           "kind": "function",
           "name": "isReversing",
-          "signature": "isReversing(m: Pick<Movement, \"type\" | \"reverses\">): boolean",
-          "doc": "Whether a movement walks back another: a `reverses` reversal (it keeps its\noriginal's type and negates its lines), or a TYPED reversal — an undo type\nwhose contract is its forward's mirrored (`MOVEMENT_CONTRACTS[type].undoes`).\n\nThe cost-bearing readers treat both alike (stock campaign decision 5): the\nrelief is exact ({@link reversalReliefCents}), and a Xero posting takes the\nFORWARD's accounts ({@link xeroPostingFor}). On a custody-only undo — every\nrental rewind — there is no cost, so nothing reads differently.",
+          "signature": "isReversing(m: Pick<Movement, \"uid\" | \"type\" | \"reverses\">): boolean",
+          "doc": "Whether a movement walks back another: a `reverses` reversal (it keeps its\noriginal's type and negates its lines), or a TYPED reversal — a movement\nwhose kind CODE is an undo (`MOVEMENT_KIND_UNDOES`).\n\n🔴 **Read off the code, not the type, since W2** (ruling 222): `unprep` and\n`put_away` are both an `unstage`, so the type cannot say which walks a step\nback. The code answers exactly what W1's `MOVEMENT_CONTRACTS[type].undoes`\nanswered for every code (`tests/movement-kinds.test.ts` pins it). The\ncontract's `undoes` is kept as a second arm for the three cost-bearing undo\nTYPES, so a caller holding a movement whose id carries no code still reads\na cost-bearing undo correctly.\n\nThe cost-bearing readers treat both alike (stock campaign decision 5): the\nrelief is exact ({@link reversalReliefCents}), and a Xero posting takes the\nFORWARD's accounts ({@link xeroPostingFor}). On a custody-only undo — every\nrental rewind — there is no cost, so nothing reads differently.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -24926,16 +24888,16 @@
         {
           "kind": "function",
           "name": "movementId",
-          "signature": "movementId(uuidSession: string, type: MovementTypeType, subject: string): string",
-          "doc": "**The deterministic movement id, `{uuid_session}|{type}|{subject}`** — the ONE\nauthor (one-document-model ruling 99; moved here from api-cloudrun's\n`src/lib/movementBuild.ts`, which re-exports it, so the format and\n{@link parseMovementId} cannot drift).\n\nThe separator is `|` and not `:` because a booking id is itself `a:b:c[:d]`,\nso a colon-joined id would carry a variable number of colons no\n`split(\":\")` can disambiguate. The `type` segment is load-bearing: one\noperator action produces several types against one subject (\"return 2, mark\n1 damaged\" is two actions on one booking), so session and subject alone\nwould collide.\n\nAn out-of-service record's id IS its mark movement's id, so the parser reads\nthe cause of a record off its id (ruling 99).",
+          "signature": "movementId(uuidSession: string, code: MovementKindCode, subject: string): string",
+          "doc": "**The deterministic movement id, `{uuid_session}|{code}|{subject}`** — the ONE\nauthor (one-document-model ruling 99; moved here from api-cloudrun's\n`src/lib/movementBuild.ts`, which re-exports it, so the format and\n{@link parseMovementId} cannot drift).\n\nThe separator is `|` and not `:` because a booking id is itself `a:b:c[:d]`,\nso a colon-joined id would carry a variable number of colons no\n`split(\":\")` can disambiguate. The code segment is load-bearing: one\noperator action produces several movements against one subject (\"return 2, mark\n1 damaged\" is two actions on one booking), so session and subject alone\nwould collide.\n\nAn out-of-service record's id IS its mark movement's id, so the parser reads\nthe cause of a record off its id (ruling 99).",
           "paramTags": [
             {
               "name": "uuidSession",
-              "doc": "The operator session (or a derived sub-session)"
+              "doc": "The operator session (or a derived sub-session)\n🔴 **The middle segment is a KIND CODE, never a type** (ruling 222): codes\nare frozen in every stored id and are finer than the W2 types — a prep and a\nput-away walked back are both a `stage`, under the codes `prep` and\n`put_away_undo`. The schema checks the code's type against the movement's."
             },
             {
-              "name": "type",
-              "doc": "The movement type"
+              "name": "code",
+              "doc": "The movement's kind code (`MOVEMENT_KINDS[code].type` is its type)"
             },
             {
               "name": "subject",
@@ -24956,7 +24918,7 @@
           "kind": "function",
           "name": "parseMovementId",
           "signature": "parseMovementId(id: string): ParsedMovementId | null",
-          "doc": "**Read a {@link movementId} back**, or `null` for any id not of that shape:\nexactly three non-empty `|`-separated segments whose middle one is a\n{@link MOVEMENT_KIND_CODES} member — the frozen code table, never\n`MOVEMENT_TYPES`, so a code W2 merges away still parses (ruling 222).\nA Firestore auto-id (a legacy record minted\nbefore records were keyed on their mark) has no `|` and reads `null`.\n\nReads the TYPE for a caller that has only an id, an out-of-service record's\ncause above all (ruling 99: a record whose id names `receive_flag` was\nreceived damaged). A caller holding the movement itself asks the movement.",
+          "doc": "**Read a {@link movementId} back**, or `null` for any id not of that shape:\nexactly three non-empty `|`-separated segments whose middle one is a\n{@link MOVEMENT_KIND_CODES} member — the frozen code table, never\n`MOVEMENT_TYPES`, so a code W2 merges away still parses (ruling 222).\nA Firestore auto-id (a legacy record minted\nbefore records were keyed on their mark) has no `|` and reads `null`.\n\nReads the CODE for a caller that has only an id, an out-of-service record's\ncause above all (ruling 99: a record whose id names `receive_flag` was\nreceived damaged). Since W2 a caller holding the movement asks its id too\nwhen it needs the code, because the type is coarser.",
           "paramTags": [
             {
               "name": "id",
@@ -24992,16 +24954,16 @@
         {
           "kind": "function",
           "name": "standaloneReversalRefusal",
-          "signature": "standaloneReversalRefusal(m: Partial<Pick<Movement, \"type\" | \"uid_booking\" | \"sources\" | \"lines\" | \"service\">>): StandaloneReversalRefusal | null",
-          "doc": "**Why this movement may NOT be reversed on its own, or `null` when it may**\n— the one author of that rule, for the api's 400 and the manager's hidden\nReverse button alike (core#130 row 8).\n\nA standalone reversal swaps a movement's ledger and location lines and\ntouches nothing else. That is the whole of a manual movement, and only half\nof these:\n\n- **A count or roster boundary** — undone by the opposite stock-method\n  change; negating a `count_open` would subtract its units from a counted\n  ledger without making it uncounted.\n- 🔴 **Half of a twin reclass** (`reclass_out` / `reclass_in`, neither copy\n  refused it). Reversing one half double-counts: the units and their basis\n  return to one product while the other still holds them, and the Xero\n  mirror posts one side of a 2510 pair, unbalancing it. The pair reverses\n  together, at the original amounts.\n- **A booking's movement** — the booking's `breakdown` is the other half. The\n  LADDER of its type (`MovementContract.booking_ladder`) decides which lever:\n  an outbound booking's is `PUT /bookings` (`booking`), an inbound booking's\n  the purchase's inbound lever (`inbound_booking`) — a receipt, put-away,\n  send-back or received-damaged flag.\n- **An `out-of-service` endpoint, or a flag** (`service` set) — the record's\n  buckets and `stores[]` are. A reason edit's SPLIT names two records.\n- **A `return_to_supplier` or its undo** — it names a purchase AND (since 7a)\n  its inbound booking, but its lever is the RECORD PUT moving\n  `returned_to_supplier`, which moves the inbound booking in the same write.\n  So it answers `out_of_service` with the record, checked before the booking\n  branch.\n\nEvery purchase-family movement names its inbound booking since 7a's backfill\n(C12), so a purchase source alone answers nothing: the `purchase_receipt` and\n`purchase_return` codes retired with the receipt and return routes (ruling 75).\n\nKeyed on endpoints, sources and type — a shelf `write_off`\n(`locations → outside`) touches none of these and stays reversible.",
+          "signature": "standaloneReversalRefusal(m: Partial<Pick<Movement, \"type\" | \"ladder\" | \"uid_booking\" | \"sources\" | \"lines\" | \"service\">>): StandaloneReversalRefusal | null",
+          "doc": "**Why this movement may NOT be reversed on its own, or `null` when it may**\n— the one author of that rule, for the api's 400 and the manager's hidden\nReverse button alike (core#130 row 8).\n\nA standalone reversal swaps a movement's ledger and location lines and\ntouches nothing else. That is the whole of a manual movement, and only half\nof these:\n\n- **A count or roster boundary** — undone by the opposite stock-method\n  change; negating a `count_open` would subtract its units from a counted\n  ledger without making it uncounted.\n- 🔴 **Half of a twin reclass** (`reclass_out` / `reclass_in`, neither copy\n  refused it). Reversing one half double-counts: the units and their basis\n  return to one product while the other still holds them, and the Xero\n  mirror posts one side of a 2510 pair, unbalancing it. The pair reverses\n  together, at the original amounts.\n- **A booking's movement** — the booking's `breakdown` is the other half. Its\n  stored `ladder` decides which lever:\n  an outbound booking's is `PUT /bookings` (`booking`), an inbound booking's\n  the purchase's inbound lever (`inbound_booking`) — a receipt, put-away,\n  send-back or received-damaged flag.\n- **An `out-of-service` endpoint, or a flag** (`service` set) — the record's\n  buckets and `stores[]` are. A reason edit's SPLIT names two records.\n- **A settle or its undo** (a `rented_out` / `rented_in` naming an\n  out-of-service record; kind codes `return_to_supplier` and its undo) — it\n  names a purchase AND (since 7a) its inbound booking, but its lever is the\n  RECORD PUT moving `returned_to_supplier`, which moves the inbound booking in\n  the same write. So it answers `out_of_service` with the record, checked\n  before the booking branch.\n\nEvery purchase-family movement names its inbound booking since 7a's backfill\n(C12), so a purchase source alone answers nothing: the `purchase_receipt` and\n`purchase_return` codes retired with the receipt and return routes (ruling 75).\n\nKeyed on endpoints, sources and type — a shelf `write_off`\n(`locations → outside`) touches none of these and stays reversible.",
           "paramTags": [],
           "returnsTag": null
         },
         {
           "kind": "function",
           "name": "xeroPostingFor",
-          "signature": "xeroPostingFor(type: MovementTypeType, productType: ProductTypeType, costAmountCents: number | null, heldDelta: number | null): XeroPostingDecision",
-          "doc": "The posting table: what one movement does to the Xero ledger.\n\nPure and total — every `(MovementTypeType, ProductTypeType)` pair resolves,\nand it makes no Xero call, so the whole table is assertable at the byte level\nwithout a tenant. **This is the recast source v2 reads** (`erp-spec`\nADR-0020), which is why it returns a spec rather than emitting lines.\n\n**Derived from the contract, never hand-listed.** The direction comes from\n`getTransactionMultiplier` and the cost-bearingness from `hasCosts`, both of\nwhich read `MOVEMENT_CONTRACTS` — so a new movement type is classified by the\ncontract it declares rather than by remembering to extend a list here. The two\ncarve-outs (`opening_balance`, `sale`) are explicit *because* they are\nexceptions to that derivation, not because the table is enumerated.\n\n⚠️ **`trade_in` is a DECREASE**, on its contract (`from: locations`,\n`to: outside`), and therefore takes the disposal row — including the\ncapitalised-disposal refusal. A planning-era census grouped it with the\nincrease types; the contract is the authority and disagrees.",
+          "signature": "xeroPostingFor(movement: XeroPostingFacts, productType: ProductTypeType, costAmountCents: number | null, heldDelta: number | null): XeroPostingDecision",
+          "doc": "The posting table: what one movement does to the Xero ledger.\n\nPure and total — every stored (facts, product type) combination resolves, and\nit makes no Xero call, so the whole table is assertable at the byte level\nwithout a tenant. **This is the recast source v2 reads** (`erp-spec`\nADR-0020), which is why it returns a spec rather than emitting lines.\n\n**Read off the movement's stored money facts since W2** (ruling 222): which\ndocument carries its money (`posting_document`) and what a decrease is\nwritten down against (`decrease_offset`). Those facts are what the W1 code\nderived from the type; a merged type can no longer say them, so the\nmovement does. `tests/xero-posting.test.ts` pins this against the W1\nclassifier, frozen in `tests/fixtures/xero-posting-w1.json`, on every\n(code, product type, cost, direction) the old table answered.\n\n- `none` — nothing posts (custody-only steps, `transfer`, and\n  `opening_balance`, whose $0 CRMS seeding the history import replaces);\n- `parent_receivable` — the order's invoice carries a sale's COGS, and a\n  refunded return is an ACCREC credit note;\n- `parent_payable` — a purchase: its offset is Accounts Payable and the\n  document total IS the payable;\n- `movement_adjustment` — the movement's own $0 adjustment document, whose\n  decrease offset is `decrease_offset`.\n\n⚠️ **`trade_in` is a DECREASE**, on its contract (`from: locations`,\n`to: outside`), and therefore takes the disposal row — including the\ncapitalised-disposal refusal. A planning-era census grouped it with the\nincrease types; the contract is the authority and disagrees.",
           "paramTags": [
             {
               "name": "type",
@@ -25009,11 +24971,11 @@
             },
             {
               "name": "productType",
-              "doc": "`product.type` of the movement's subject.\n## 🔴 The ACCOUNTS come from the type; the DIRECTION comes from the document\n\nThese were one thing until api-cloudrun#743, and conflating them is what put\ntwo phantom units on the live tenant. A **reversal keeps its original's\ntype** — `reverseTransaction` negates the lines and the cost, and `reverses`\nis what names the relationship — so `getTransactionMultiplier(type)` answers\n`+1` for a reversed `find` exactly as it does for the `find` it undoes.\n\nThe fix is not a `isReversal` flag. `applyMovementToLedger` has always had\nthis right and never consulted the multiplier at all: it folds\n`movementHeldDelta(movement.lines)`, and `negateLines`'s own docblock says\nwhy — *\"because a line carries both sides, negating it needs no knowledge of\nthe movement type.\"* So the direction is read from the same place the ledger\nreads it, and the bill cannot disagree with the ledger it mirrors.\n\nThe accounts stay keyed on the type, because a reversal must post the\nORIGINAL's accounts negated. Reversing a `find` is `DR 2510 / CR 1400` — a\ncorrection books no expense, and must not strand the original's 2510 credit;\nrouting it to the decrease row's `5700 COGS: Inventory Shrink` would do both."
+              "doc": "`product.type` of the movement's subject.\n## 🔴 The ACCOUNTS come from the facts; the DIRECTION comes from the document\n\nThese were one thing until api-cloudrun#743, and conflating them is what put\ntwo phantom units on the live tenant. A **reversal keeps its original's\ntype** — `reverseTransaction` negates the lines and the cost, and `reverses`\nis what names the relationship — so `getTransactionMultiplier(type)` answers\n`+1` for a reversed `find` exactly as it does for the `find` it undoes.\n\nThe fix is not a `isReversal` flag. `applyMovementToLedger` has always had\nthis right and never consulted the multiplier at all: it folds\n`movementHeldDelta(movement.lines)`, and `negateLines`'s own docblock says\nwhy — *\"because a line carries both sides, negating it needs no knowledge of\nthe movement type.\"* So the direction is read from the same place the ledger\nreads it, and the bill cannot disagree with the ledger it mirrors.\n\nThe accounts stay keyed on the facts, which a reversal copies from its\noriginal, because a reversal must post the ORIGINAL's accounts negated. Reversing a `find` is `DR 2510 / CR 1400` — a\ncorrection books no expense, and must not strand the original's 2510 credit;\nrouting it to the decrease row's `5700 COGS: Inventory Shrink` would do both."
             },
             {
-              "name": "type",
-              "doc": "The movement type."
+              "name": "movement",
+              "doc": "The movement's type and its two posting facts."
             },
             {
               "name": "productType",
@@ -25021,7 +24983,7 @@
             },
             {
               "name": "costAmountCents",
-              "doc": "`movement.cost.amount_cents`, or `null` when absent.\nRead **only** to tell a no-refund return from a refunded one — the zero is\nthe decision. It is deliberately not consulted for the account choice."
+              "doc": "`movement.cost.amount_cents`, or `null` when absent.\nRead **only** to tell a fleet reclass half with no basis, which posts\nnothing. Since W2 a refunded return is told by its stored\n`posting_document`, not by this amount."
             },
             {
               "name": "heldDelta",
@@ -28973,7 +28935,7 @@
         {
           "kind": "typeAlias",
           "name": "RosterMovement",
-          "declaration": "type RosterMovement = Pick<Movement, \"uid\" | \"type\" | \"uid_booking\" | \"custody\" | \"service\" | \"lines\" | \"units\" | \"sources\" | \"path_source_item\">;",
+          "declaration": "type RosterMovement = Pick<Movement, \"uid\" | \"type\" | \"ladder\" | \"uid_booking\" | \"custody\" | \"service\" | \"lines\" | \"units\" | \"sources\" | \"path_source_item\">;",
           "doc": "The movement fields the fold reads."
         },
         {

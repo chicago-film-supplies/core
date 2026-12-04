@@ -622,7 +622,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "ladderHistoryKeys",
     "lineCustodyAt",
     "lineCustodyOfNet",
-    "movementLadder",
     "orphanedCustody",
     "recordOrder",
     "replayCustody",

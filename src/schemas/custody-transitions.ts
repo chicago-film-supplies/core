@@ -46,7 +46,7 @@
 import type { CustodyStage, LadderSectionId } from "./custody-ladders.ts";
 import type { OOSReasonType } from "./common.ts";
 import type { KeptSeparateId } from "./sided.ts";
-import type { BookingLadderType, MovementTypeType } from "./transaction.ts";
+import type { BookingLadderType } from "./transaction.ts";
 import type { MovementKindCode } from "./movement-kinds.ts";
 import type { EnforcementRef } from "./propagation/types.ts";
 
@@ -294,10 +294,14 @@ export type TransitionWireExtra = "uid_location" | "uid_credit_note" | "uid_out_
 
 /** What one line type does under one step on one ladder. */
 export interface TransitionArm {
-  /** The movement the step writes on the booking. */
-  movement: MovementTypeType;
   /**
-   * The movement-id slot it occupies in one save: the movement type, or
+   * The KIND CODE of the movement the step writes on the booking: its id
+   * segment. Its `type` is `MOVEMENT_KINDS[movement].type` (ruling 222), so a
+   * `prep` arm writes a `stage`.
+   */
+  movement: MovementKindCode;
+  /**
+   * The movement-id slot it occupies in one save: the kind code, or
    * `flag:{reason}` for a flag into or out of cleaning or maintenance, whose id
    * is its reason's own (`custodyMovementSlot`). Two actions on one row in one
    * save may not share a slot.
@@ -430,8 +434,8 @@ const TEST: EnforcementRef = {
   gates: true,
 };
 
-const arm = (movement: MovementTypeType, slot_key: string = movement): TransitionArm => ({ movement, slot_key });
-const both = (movement: MovementTypeType): { rental: TransitionArm; sale: TransitionArm } => ({
+const arm = (movement: MovementKindCode, slot_key: string = movement): TransitionArm => ({ movement, slot_key });
+const both = (movement: MovementKindCode): { rental: TransitionArm; sale: TransitionArm } => ({
   rental: arm(movement),
   sale: arm(movement),
 });
@@ -1165,12 +1169,13 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
 /**
  * One movement type's counterpart on the other ladder.
  *
- * - `{ twin }` — the other ladder writes this type for the same physical fact.
- *   W2 merges each pair into one type (ruling 222; C5 declares the target names).
+ * - `{ twin }` — the other ladder writes this code for the same physical fact.
+ *   Since W2 each pair is one type (ruling 222, `MOVEMENT_KINDS[code].type`).
  * - `{ one_ladder }` — only one ladder writes it, on purpose: the cause or the
- *   counterparty differs (a `KEPT_SEPARATE` id). Which ladder is the contract's
- *   `booking_ladder`, never restated here.
- * - `{ no_ladder }` — not a booking movement at all (`booking_ladder: null`).
+ *   counterparty differs (a `KEPT_SEPARATE` id). Which ladder is the code's
+ *   (`movementKindLadder`), never restated here.
+ * - `{ no_ladder }` — not a booking movement at all (its type's contract
+ *   forbids a booking).
  */
 export type MovementTwin =
   | { twin: MovementKindCode; why: string }
@@ -1187,10 +1192,10 @@ const NO_RECORD_EVENT: MovementTwin = NO_LADDER(
 /**
  * **Every movement kind code's twin, or the reason it has none.** Keyed over
  * the frozen kind codes (`MOVEMENT_KIND_CODES`, `schemas/movement-kinds.ts`),
- * which equal today's type strings, so the re-key in C5 moved no value. Each
- * twin pair shares one W2 type (`MOVEMENT_KINDS[code].w2_type`). `tests/custody-transitions.test.ts`
+ * the W1 type strings, so the re-key in C5 moved no value. Each twin pair
+ * shares one type (`MOVEMENT_KINDS[code].type`). `tests/custody-transitions.test.ts`
  * asserts each pair is symmetric and crosses ladders, and each class agrees with
- * the contract's `booking_ladder`.
+ * the code's ladder.
  */
 export const MOVEMENT_TWINS: Readonly<Record<MovementKindCode, MovementTwin>> = {
   // ── twins: one physical fact, written under two names ──

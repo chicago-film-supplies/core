@@ -17,13 +17,13 @@ import type {
   BookingBreakdown,
   CustodyStage,
   ComponentTypeType,
-  MovementTypeType,
+  MovementKindCode,
   OOSBreakdown,
   OOSReasonType,
 } from "../../src/schemas/mod.ts";
 
 export interface OracleTransition {
-  type: MovementTypeType;
+  code: MovementKindCode;
   from: CustodyStage;
   to: CustodyStage;
   quantity: number;
@@ -71,8 +71,8 @@ export function deriveCustodyTransitions(
     else if (delta > 0) rises.set(key, delta);
   }
   const transitions: OracleTransition[] = [];
-  const add = (type: MovementTypeType, from: CustodyStage, to: CustodyStage, quantity: number) => {
-    if (quantity > 0) transitions.push({ type, from, to, quantity });
+  const add = (code: MovementKindCode, from: CustodyStage, to: CustodyStage, quantity: number) => {
+    if (quantity > 0) transitions.push({ code, from, to, quantity });
   };
   const unprepDirect = take(falls, "staged", rises, "committed");
   const prepDirect = take(falls, "committed", rises, "staged");
@@ -108,7 +108,7 @@ export interface OracleLossUndo {
   quantity: number;
 }
 
-function undoType(reason: "lost" | "damaged", origin: CustodyStage): MovementTypeType {
+function undoType(reason: "lost" | "damaged", origin: CustodyStage): MovementKindCode {
   if (reason === "damaged" && origin === "ended") return "flag";
   return reason === "lost" ? "mark_lost_undo" : "mark_damaged_undo";
 }
@@ -143,7 +143,7 @@ export function deriveWithLossUndos(
   }
   const undoTransitions: OracleTransition[] = [...grouped.values()]
     .filter((g) => g.quantity > 0)
-    .map((g) => ({ type: undoType(g.reason, g.origin), from: g.reason, to: g.origin, quantity: g.quantity }));
+    .map((g) => ({ code: undoType(g.reason, g.origin), from: g.reason, to: g.origin, quantity: g.quantity }));
   return [...undoTransitions, ...deriveCustodyTransitions(mid, next, bookingType)];
 }
 

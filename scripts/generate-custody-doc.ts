@@ -140,7 +140,7 @@ function movementKindsSection(): string {
     const off = k.decrease_offset;
     return [
       `\`${code}\``,
-      `\`${k.w2_type}\``,
+      `\`${k.type}\``,
       k.ownership,
       k.basis_source,
       k.posting_document,
@@ -151,9 +151,9 @@ function movementKindsSection(): string {
   return [
     "## Movement kinds",
     "",
-    "Frozen id codes (append-only, ruling 222), the type each becomes at W2, and the money facts a movement will store.",
+    "Frozen id codes (append-only, ruling 222), the type each is, and the money facts a movement of it stores.",
     "",
-    table(["code", "W2 type", "ownership", "basis source", "posting document", "decrease offset", "twin"], rows),
+    table(["code", "type", "ownership", "basis source", "posting document", "decrease offset", "twin"], rows),
   ].join("\n");
 }
 

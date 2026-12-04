@@ -71,6 +71,21 @@ import {
   type UidNameRefType,
 } from "./common.ts";
 import { type CustodyStage, CustodyStageEnum } from "./_breakdown.ts";
+import {
+  BASIS_SOURCES,
+  type BasisSource,
+  checkMovementMoneyFacts,
+  DECREASE_OFFSETS,
+  type DecreaseOffset,
+  MOVEMENT_KIND_CODES,
+  MOVEMENT_KINDS,
+  MOVEMENT_OWNERSHIPS,
+  movementKindCodeOf,
+  movementKindLadder,
+  type MovementOwnership,
+  POSTING_DOCUMENTS,
+  type PostingDocument,
+} from "./movement-kinds.ts";
 
 // ── Movement types ──────────────────────────────────────────────────
 
@@ -141,7 +156,21 @@ import { type CustodyStage, CustodyStageEnum } from "./_breakdown.ts";
  */
 export const MOVEMENT_TYPES = [
   // Custody only — booking-scoped fulfillment, no ownership or cost change.
-  "prep",
+  //
+  // ── W2 (ruling 222): a type states the physical fact and its money cause,
+  // never the ladder ──
+  //
+  // `stage` moves units from a storage shelf onto a staging location and
+  // `unstage` moves them back. Each runs on either ladder: `stage` is an
+  // order's prep (kind code `prep`) and a purchase's put-away walked back
+  // (`put_away_undo`); `unstage` is a prep walked back (`unprep`) and a
+  // put-away (`put_away`). The rebook, row-move, `transfer` and `flag` types
+  // below absorbed their inbound twins the same way, and `rented_in` /
+  // `rented_out` the subrent types. The ladder is the movement's stored
+  // `ladder`, and what else the code says is read off the movement id
+  // (`schemas/movement-kinds.ts`).
+  "stage",
+  "unstage",
   "check_out",
   "check_in",
   "mark_damaged",
@@ -168,11 +197,10 @@ export const MOVEMENT_TYPES = [
   //
   // ⭐ **Their contracts are DERIVED, not written** (stock campaign P1): every
   // undo type is listed in `MOVEMENT_UNDOES` beside the forward it walks back,
-  // and its contract is that forward's mirrored. There are eleven today — the
-  // seven rental rewinds below and the four sale ones — and the discriminator
-  // for whether one belongs is whether a writer can emit it, never whether the
-  // vocabulary looks symmetric. (This comment said FIVE after api-cloudrun#1094
-  // step 5, while seven were declared.)
+  // and its contract is that forward's mirrored. The discriminator for whether
+  // one belongs is whether a writer can emit it, never whether the vocabulary
+  // looks symmetric. Since W2 a prep walked back is an `unstage`, a forward
+  // type of its own (ruling 222), so it is no longer an undo type.
   //
   // 🔴 **A mark undo is NOT a way to get a unit back that WAS lost.** That is
   // `return_to_service` below, and the two claim different things: the undo
@@ -194,7 +222,6 @@ export const MOVEMENT_TYPES = [
   // ⭐ **A sale rewind exists since stock campaign decision 5** (api-cloudrun#1054):
   // `sale_undo` / `sale_return_undo`, declared with the sale types below. They
   // move ownership and carry a cost, so unlike these they are TYPED REVERSALS.
-  "unprep",
   "check_out_undo",
   "check_in_undo",
   "mark_lost_undo",
@@ -277,7 +304,8 @@ export const MOVEMENT_TYPES = [
   //
   // ⚠️ No undo type and no custody transition, as the rebook pair: the inverse
   // of a move is the move back, and a transition is a `from !== to` step an operator
-  // takes. `receipt_row_move_out` / `receipt_row_move_in` are the inbound twins.
+  // takes. Since W2 the pair runs on both ladders: it absorbed the inbound
+  // `receipt_row_move_*` (ruling 222, units allowed).
   "row_move_out",
   "row_move_in",
   // Custody + ownership + cost.
@@ -348,7 +376,7 @@ export const MOVEMENT_TYPES = [
   // decrease relieved, which only a paired writer can do.
   "reclass_out",
   "reclass_in",
-  // ── subrent custody: in CFS's hands, not CFS's (api-cloudrun subrent POs) ──
+  // ── a subrent: in CFS's custody, not CFS's own (api-cloudrun subrent POs) ──
   //
   // A subrent borrows units from a supplier for a hire window: they go out and
   // come back through the ordinary ladder, then go back to the supplier. Until
@@ -357,100 +385,41 @@ export const MOVEMENT_TYPES = [
   // `purchase` of 10 rented steamers would have diluted the owned average to
   // half and a weighted-relief return would have destroyed owned basis.
   //
-  // 🔴 **`subrent_in` is NOT `purchase`, `find` or `adjustment_increase`.** It
-  // raises `quantity_held` — which counts CUSTODY — and also raises
-  // `InventoryLedger.quantity_rented_in` by the same amount, so the units CFS
-  // OWNS (`held − rented_in`) and the basis averaged over them do not move.
-  // `subrent_out` is its mirror. Both are cost-forbidden, so
-  // `getTransactionMultiplier` reads their custody direction off `places` and
-  // `xeroPostingFor` skips them on `no_cost_contract`: a subrent's money is a
-  // job cost on its bill, never an asset cost on a movement.
+  // - `rented_in` — a supplier's units enter CFS's custody: received from the
+  //   supplier (kind code `subrent_in`), a send-back walked back
+  //   (`subrent_out_undo`), or a settle walked back (`return_to_supplier_undo`).
+  // - `rented_out` — they leave it: sent back (`subrent_out`), a receipt walked
+  //   back (`subrent_in_undo`), or SETTLED (`return_to_supplier`): a rented unit
+  //   lost or damaged, which goes to the supplier's account as a loss or damage
+  //   charge on the hire's bill rather than physically back (api-cloudrun#1360).
+  //   A settle carries a service axis and names its out-of-service record; a
+  //   send-back of clean units carries none.
   //
-  // The supplier end is `outside`, for the reason the reclass pair gives: a
-  // line nets `(to ? +q) + (from ? −q)`, so a non-null supplier endpoint would
-  // net `subrent_in` to zero and `quantity_held` would never rise.
+  // 🔴 **Neither is `purchase`, `find`, `write_off` or a `check_*`.** A rented
+  // movement's `ownership` is `rented`, so the fold moves
+  // `InventoryLedger.quantity_rented_in` with `quantity_held`, and the units CFS
+  // OWNS (`held − rented_in`), the basis and the average do not move. Both are
+  // cost-forbidden: a subrent's money is a job cost on its bill, never an asset
+  // cost on a movement. And `rented_in` is not `check_in`, because a customer's
+  // units are still in CFS custody (ruling 222).
   //
-  // Each names its purchase in `sources[]` and its supplier, like a receipt.
-  // Neither is manual (they are raised from the purchase). Since 7a each moves
-  // an inbound booking, which is what the line's received and returned counts
-  // are read from (C8), and its rewind is a typed undo (`subrent_in_undo`,
-  // `subrent_out_undo`); a historic `reverses` reversal stays as stored. On a
-  // serialized product they name their units, and a numbered subrent unit's
-  // OWNERSHIP is its open history entry's `supplier`, not the movement type
+  // The supplier end is `outside`: a line nets `(to ? +q) + (from ? −q)`, so a
+  // non-null supplier endpoint would net the movement to zero and
+  // `quantity_held` would never move.
+  //
+  // Each names its purchase and its supplier, moves the line's INBOUND booking
+  // (its custody is required since W2; the settles stored before W2 with no
+  // custody step numbered 0 in both projects, measured 2026-12-04), and is
+  // raised by the purchase or, for a settle, by the record PUT moving
+  // `returned_to_supplier`. On a serialized product they name their units, and
+  // a numbered subrent unit's OWNERSHIP is its open history entry's `supplier`
   // (`api-cloudrun/.claude/plans/serialized-subrent.md` § 1).
-  "subrent_in",
-  "subrent_out",
-  // A rented unit that cannot go back: lost at the customer, or damaged
-  // (api-cloudrun#1360). It is SETTLED to the supplier's account rather than
-  // physically returned — the supplier bills a loss or damage charge on the
-  // hire's bill — so the units leave CFS's custody and stop being owed.
-  //
-  // 🔴 **Not a widened `subrent_out`, and not a `write_off`.** A `subrent_out`
-  // is the PO's returns route and draws clean units off a shelf; this is the
-  // out-of-service RECORD's resolution, raised by the record PUT moving units
-  // into its `returned_to_supplier` bucket — the type pairs with the bucket it
-  // produces, as `write_off` pairs with `written_off`. A `write_off` removes
-  // OWNED units and relieves basis, and the fold refuses it when CFS owns no
-  // units; this lowers `quantity_rented_in` with `quantity_held`, so owned
-  // units, basis and the average never move. The operator chooses which one a
-  // loss is (D9), because on a bulk product nothing can infer it.
-  //
-  // Names the record, the purchase and the supplier. Not manual. Its rewind is
-  // `return_to_supplier_undo`, raised by the record PUT LOWERING
-  // `returned_to_supplier` (as a found write-off lowers `written_off`), never a
-  // `reverses` reversal: `stageReversalMovement` writes `service: null`, and
-  // this type requires a service axis.
-  "return_to_supplier",
-  // ── the INBOUND ladder (one-document-model 7a, C3) ──
-  //
-  // A purchase line books units onto an inbound booking (`bookings-inbound`), as
-  // an order line books them onto an outbound one, and every inbound step is a
-  // movement naming that booking. The receive and return types above join the
-  // inbound ladder through {@link INBOUND_LADDER_MOVEMENT_TYPES}; these are the
-  // steps that had no movement before.
-  //
-  // - `put_away` moves received units from CFS staging onto a storage shelf,
-  //   `staged → held`. It is lineless where nothing physically moves (an
-  //   uncounted product, or the backfill's put-away of units a historic receipt
-  //   already shelved — written by the backfill itself with the ledger
-  //   untouched, never through the api applier, whose `historical_receipt`
-  //   exemption covers only that put-away's lineless UNDO).
-  // - `subrent_rebook_out` / `subrent_rebook_in` are the inbound twins of the
-  //   rebook pair: a subrent Extend moves `held` units from leg A's inbound
-  //   booking to leg B's (ruling 57). Twins rather than the outbound pair
-  //   widened, because every movement type stays on ONE ladder (ruling 59).
-  // - `receive_flag` is the inbound twin of `flag`: a unit received damaged,
-  //   flagged in place on the staging shelf, `staged → damaged` (ruling 54's
-  //   birth-time twin of an order's loss mark).
-  //
-  // Every rewind is a TYPED undo (`*_undo`, {@link MOVEMENT_UNDOES}), never a
-  // `reverses` reversal: the rewind is a new physical fact, and the cost-bearing
-  // one (`purchase_undo`) relieves the basis its receipt restored, read newest
-  // first off the booking's journal as `sale_undo` does.
+  "rented_in",
+  "rented_out",
+  // A purchase walked back: the cost-bearing inbound rewind, a TYPED reversal
+  // that relieves the basis its receipt restored, read newest first off the
+  // booking's journal as `sale_undo` does.
   "purchase_undo",
-  "subrent_in_undo",
-  "subrent_out_undo",
-  "return_to_supplier_undo",
-  "put_away",
-  "put_away_undo",
-  "subrent_rebook_out",
-  "subrent_rebook_in",
-  "receive_flag",
-  // The inbound twins of `row_move_out` / `row_move_in` (ruling 65a as amended,
-  // D7): a purchase row moved inside its grain re-attributes its custody on its
-  // unchanged inbound booking. Named for the receipt, the purchase's custody
-  // document the row is read on, as the outbound pair's row is read on the
-  // fulfillment. They replace the in-place re-point of a stored movement's
-  // `path_source_item` (ruling 33's `ROW_MOVE_REPOINT`).
-  "receipt_row_move_out",
-  "receipt_row_move_in",
-  // The inbound twin of a RESTAGE (api-cloudrun#1553, staging-per-row D8): a
-  // purchase row's RECEIVED units moving between two staging locations, custody
-  // null, naming the inbound booking and its row. A `transfer` cannot name an
-  // inbound booking — it is an outbound-ladder type, and a type that ever needs
-  // both ladders is a new twin (ruling 59). Named for the receipt, as
-  // `receipt_row_move_*` is.
-  "receipt_transfer",
   // Placement only — nets to zero on ownership and touches no cost.
   "transfer",
   "return_to_service",
@@ -576,36 +545,6 @@ export type MovementTypeType = typeof MOVEMENT_TYPES[number];
 /** Zod schema for MovementTypeType. */
 export const MovementTypeEnum: z.ZodType<MovementTypeType> = z.enum(MOVEMENT_TYPES);
 
-/**
- * Every type that moves units into or out of a SUBRENT — custody without
- * ownership. Each one moves `InventoryLedger.quantity_rented_in` with
- * `quantity_held`, names exactly one purchase in `sources[]`, and names its
- * supplier.
- *
- * The ONE list: the schema's purchase-source rule and the ledger fold both read
- * it, so a type added here reaches both.
- *
- * ⚠️ **The typed undos (7a C3) are members too.** A rewind is a new movement of
- * its own type, never a `reverses` reversal, so a list naming only the forwards
- * let `subrent_out_undo` bring units back into `quantity_held` while
- * `quantity_rented_in` stayed at 0 — rented units read as OWNED.
- */
-export const SUBRENT_MOVEMENT_TYPES = [
-  "subrent_in",
-  "subrent_out",
-  "return_to_supplier",
-  "subrent_in_undo",
-  "subrent_out_undo",
-  "return_to_supplier_undo",
-] as const;
-/** One {@link SUBRENT_MOVEMENT_TYPES} member. */
-export type SubrentMovementTypeType = typeof SUBRENT_MOVEMENT_TYPES[number];
-
-/** Whether a movement type is a {@link SUBRENT_MOVEMENT_TYPES} member. */
-export function isSubrentMovementType(type: MovementTypeType): type is SubrentMovementTypeType {
-  return (SUBRENT_MOVEMENT_TYPES as readonly string[]).includes(type);
-}
-
 // ── Placement kinds ─────────────────────────────────────────────────
 
 /**
@@ -613,7 +552,7 @@ export function isSubrentMovementType(type: MovementTypeType): type is SubrentMo
  * a `null` side of `location`, meaning outside CFS's CUSTODY entirely: the
  * supplier a unit was bought from or is rented from, the customer a unit was
  * sold to, the void a write-off sends it to. Ownership is a separate question
- * since subrents (the {@link SUBRENT_MOVEMENT_TYPES} cross this boundary without owning).
+ * since subrents (a `rented_in` / `rented_out` crosses this boundary without owning).
  */
 export const PLACE_KINDS = ["locations", "bookings", "out-of-service", "outside"] as const;
 /** One kind of place a unit can occupy. */
@@ -671,7 +610,7 @@ export const CUSTODY_PLACE_KINDS: Readonly<
  * and is nowhere, where an outbound `lost` unit is at its out-of-service record.
  * A check that looked an inbound key up in the outbound table would validate it
  * against the wrong place, silently; so `checkMovementContract` reads the table of
- * the movement type's `booking_ladder` (the contract beta).
+ * the movement's own stored `ladder`.
  *
  * `damaged` is OPEN since the W2 cutover (ruling 226): a unit received broken,
  * or a subrented unit marked damaged, is on a CFS shelf with its record and
@@ -725,33 +664,29 @@ export type BookingLadderType = typeof BOOKING_LADDERS[number];
 
 export interface MovementContract {
   /**
-   * The forward type this one says never happened, or `null` for a forward
-   * type. An undo's contract is its forward's with `places` swapped
-   * ({@link MOVEMENT_UNDOES}); `isReversing` (`utils/movements.ts`) reads it.
+   * The forward type a COST-BEARING undo says never happened (`sale_undo`,
+   * `sale_return_undo`, `purchase_undo`), or `null`. Exact relief is a money
+   * fact, so these three keep it on the type (ruling 222): the fold relieves
+   * what the forward added and `xeroPostingFor` takes the forward's accounts.
+   *
+   * ⚠️ **A custody-only undo type reads `null` here** although its contract is
+   * still derived by mirroring its forward ({@link MOVEMENT_UNDOES}). Whether a
+   * movement walks another back is a fact of its kind CODE, read off its id
+   * (`MOVEMENT_KIND_UNDOES`, `isReversing` in `utils/movements.ts`), because
+   * W2's merges put a forward and an undo under one type.
    */
   undoes: MovementTypeType | null;
   /**
-   * The booking ladder this type's `uid_booking` and custody keys belong to —
-   * `null` EXACTLY when `booking` is `forbidden` (`tests/inbound-breakdown.test.ts`
-   * asserts both directions). Derived when {@link MOVEMENT_CONTRACTS} is built,
-   * from {@link INBOUND_LADDER_MOVEMENT_TYPES}, so a forward contract never
-   * spells it and an undo inherits its forward's.
-   *
-   * ⚠️ **Every type reads `outbound` until the contract beta of 7a**, which
-   * gives the purchase receive and return types a booking on the inbound
-   * ladder. The field ships first so readers can be written against it
-   * (one-document-model C14 step 1).
+   * The booking ladders a movement of this type may name its booking on —
+   * empty EXACTLY when `booking` is `forbidden`. Derived from the kind codes
+   * whose type this is (`movementKindLadder`), so a merged type such as
+   * `stage` runs on both and `check_out` on the outbound one only. A stored
+   * movement states its own `ladder`, and the schema checks it against its
+   * code's (ruling 222).
    */
-  booking_ladder: BookingLadderType | null;
-  /**
-   * Whether the custody axis must, must not, or conditionally appears.
-   * `optional` (ruling 64) admits either, on a type whose booking is required
-   * but some of its stored movements move no booking key: `return_to_supplier`
-   * settles an open stage (`lost → lost_unrecovered`, `damaged →
-   * damaged_settled`), and a movement stored before the W2 cutover settled a
-   * unit received damaged with no step.
-   */
-  custody: "required" | "forbidden" | "with_booking" | "optional";
+  ladders: readonly BookingLadderType[];
+  /** Whether the custody axis must, must not, or (with a booking) must appear. */
+  custody: "required" | "forbidden" | "with_booking";
   /** Whether the cost axis must or must not appear. */
   cost: "required" | "forbidden";
   /** `null` ⇒ `lines` must be empty (nothing physically moved). */
@@ -816,15 +751,15 @@ export interface MovementContract {
   /**
    * Whether `path_source_item` — the row of the booking's source document the
    * movement acts for — must or must not appear (one-document-model rulings 65
-   * and 65a). DERIVED from {@link booking_ladder} when the table is built:
+   * and 65a). DERIVED from {@link booking} when the table is built:
    * `with_booking` on either ladder, `forbidden` where no booking is allowed.
    *
    * `with_booking` is the {@link custody} column's precedent: the row is
    * required exactly when `uid_booking` is set. A row belongs to a booking, so
    * a bookingless `transfer`, `flag` or `sale` (a store transfer, an
    * out-of-service flag, a counter sale) has none to name, and requiring it
-   * outright on the outbound ladder would refuse all three. Every inbound type
-   * requires a booking, so `with_booking` there is `required` in effect.
+   * outright on the outbound ladder would refuse all three. Every inbound
+   * movement names a booking, so `with_booking` there is `required` in effect.
    *
    * ⭐ **Outbound joined in the ruling-65a window** (2026-11-28; live in prod
    * 2026-11-29, api 0.428.0), a hard
@@ -839,7 +774,7 @@ export interface MovementContract {
  * undo. `undoes` is filled in for all of them as `null` when the table is built.
  */
 const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementContract>> = {
-  // Prep is a PHYSICAL move: units leave their shelf for a staging location
+  // A stage is a PHYSICAL move: units leave their shelf for a staging location
   // (api-cloudrun#1302, ruling 1 — Fillmore stages in Staging - Back, Staging -
   // Front and a van packed the night before). It was `places: null` until then,
   // which left prepped units showing on their shelf until check-out.
@@ -853,7 +788,25 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
   //
   // ⚠️ Roll-forward only: a stored lined prep fails every parse on a core older
   // than this one.
-  prep: {
+  //
+  // On the inbound ladder a stage is a put-away walked back (kind code
+  // `put_away_undo`): received units back onto staging.
+  stage: {
+    custody: "required",
+    cost: "forbidden",
+    places: { from: ["locations"], to: ["locations"] },
+    booking: "required",
+    service: "forbidden",
+    units: "allowed",
+    uncounted: "lineless",
+  },
+  // Staging → storage: a prep walked back (`unprep`), or a purchase's received
+  // units put away (`put_away`). Cost-forbidden: the units are already owned (a
+  // buy) or already in custody (a subrent); it changes only where they are.
+  // `lineless` for the uncounted product and for the backfill's put-away of
+  // units a historic receipt already shelved (written by the backfill, ledger
+  // untouched).
+  unstage: {
     custody: "required",
     cost: "forbidden",
     places: { from: ["locations"], to: ["locations"] },
@@ -920,7 +873,7 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
     uncounted: "lineless",
   },
   // ── the reachable rewinds are NOT here ──
-  // Every `*_undo` contract (and `unprep`) is DERIVED below as its forward
+  // Every `*_undo` contract is DERIVED below as its forward
   // twin's contract with `places` swapped end for end — see `MOVEMENT_UNDOES`.
   // They used to be seven hand-mirrored rows, of which only `places` was ever
   // checked against the forward.
@@ -1082,116 +1035,37 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
     units: "forbidden",
     uncounted: "refused",
   },
-  // ── subrent custody (see `MOVEMENT_TYPES`) ──
-  // `custody: "forbidden"` is about the BOOKING ladder, not the place: the
-  // units enter and leave CFS's custody at a shelf, and a booking then claims
-  // them like any other unit. `cost: "forbidden"` is the whole point. `units:
-  // "allowed"`: a serialized product can be subrented, and the opened history
-  // entry's `supplier` says whose each numbered unit is; a returned vendor
-  // unit's number goes vacant like any departure (D8). `service: "forbidden"` on the in/out pair
-  // because they move clean units only: a flagged or lost rented unit is
-  // settled by `return_to_supplier` from its out-of-service record.
+  // ── a subrent (see `MOVEMENT_TYPES`) ──
+  // `cost: "forbidden"` is the whole point. `units: "allowed"`: a serialized
+  // product can be subrented, and the opened history entry's `supplier` says
+  // whose each numbered unit is; a returned vendor unit's number goes vacant
+  // like any departure (D8). Both are custody steps on the line's INBOUND
+  // booking (7a C3), always: the settles stored before W2 with no custody step
+  // numbered 0 in both projects (2026-12-04), so custody is `required`.
   //
-  // 7a (C3): both are INBOUND custody steps on the line's inbound booking —
-  // `subrent_in` is `committed → staged`, `subrent_out` is `held →
-  // ended`. "Custody" here means the inbound ladder; the place rules are
-  // unchanged.
-  subrent_in: {
+  // `service: "nullable"`: a receipt or a send-back moves clean units with no
+  // axis; a SETTLE (kind code `return_to_supplier`) resolves an out-of-service
+  // record's units — a flagged unit off its shelf, or a lost or away unit from
+  // the record — and carries the axis, which makes the record-naming rule run
+  // (rule 4 below). Its walk-back (`return_to_supplier_undo`) is a `rented_in`
+  // landing back at the record, which is why `rented_in` may land at one.
+  rented_in: {
     custody: "required",
     cost: "forbidden",
-    places: { from: ["outside"], to: ["locations"] },
+    places: { from: ["outside"], to: ["locations", "out-of-service"] },
     booking: "required",
-    service: "forbidden",
+    service: "nullable",
     units: "allowed",
     uncounted: "refused",
   },
-  subrent_out: {
+  rented_out: {
     custody: "required",
     cost: "forbidden",
-    places: { from: ["locations"], to: ["outside"] },
+    places: { from: ["locations", "out-of-service"], to: ["outside"] },
     booking: "required",
-    service: "forbidden",
+    service: "nullable",
     units: "allowed",
     uncounted: "refused",
-  },
-  // `write_off`'s places — a flagged unit off its shelf, or a lost or away unit
-  // from the record — with no cost: the units were never owned.
-  //
-  // `service: "required"`, not `write_off`'s `nullable`. `write_off` is
-  // nullable because a clean or unplaced unit is written off with no service
-  // change; a clean rented unit is a plain `subrent_out`. Required also makes a
-  // settle without a record unrepresentable: the record-naming rule runs only
-  // when the axis is set. At an out-of-service place the per-endpoint rule
-  // forces `from` to name the reason; off a shelf `from` is the flag, and the
-  // `outside` end forces `to: null` either way.
-  //
-  // 7a (C3): it names the INBOUND booking it settles, so it is the first type
-  // with `booking` AND `service` both required (0b). Since the W2 cutover
-  // (rulings 212, 226) a settle moves the booking from an OPEN stage to its
-  // terminal twin: `lost → lost_unrecovered`, `damaged → damaged_settled`, a
-  // unit received damaged included. Custody stays `optional` because movements
-  // stored before W2 settled a received-damaged unit with no custody step (its
-  // booking then kept `damaged` as history); tightening it is C12's, with the
-  // movement schema.
-  return_to_supplier: {
-    custody: "optional",
-    cost: "forbidden",
-    places: { from: ["out-of-service", "locations"], to: ["outside"] },
-    booking: "required",
-    service: "required",
-    units: "allowed",
-    uncounted: "refused",
-  },
-  // ── the inbound ladder's own steps (see `MOVEMENT_TYPES`) ──
-  // Staging → storage. Cost-forbidden: the units are already owned (a buy) or
-  // already in custody (a subrent); the put-away changes only where they are.
-  // `lineless` for the uncounted product and for the backfill's put-away of
-  // units a historic receipt already shelved (written by the backfill, ledger
-  // untouched; its undo is lineless under the api applier's
-  // `historical_receipt` exemption).
-  put_away: {
-    custody: "required",
-    cost: "forbidden",
-    places: { from: ["locations"], to: ["locations"] },
-    booking: "required",
-    service: "forbidden",
-    units: "allowed",
-    uncounted: "lineless",
-  },
-  // The twins of `rebook_out` / `rebook_in` on the inbound ladder (ruling 59):
-  // a subrent Extend moves `held` units between two inbound bookings and
-  // nothing physically moves.
-  subrent_rebook_out: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
-  subrent_rebook_in: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
-  // The twins of `row_move_out` / `row_move_in` on the inbound ladder.
-  receipt_row_move_out: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "forbidden", uncounted: "lineless" },
-  receipt_row_move_in: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "forbidden", uncounted: "lineless" },
-  // The inbound twin of a restage (staging-per-row D8): received units move
-  // staging → staging and stay received, so custody is forbidden exactly as on
-  // `transfer`. Booking required — a receipt_transfer IS a restage; a plain
-  // move of placed stock is a `transfer`. Service forbidden: a unit received
-  // damaged is flagged, not received, so it is never a staged claim.
-  receipt_transfer: {
-    custody: "forbidden",
-    cost: "forbidden",
-    places: { from: ["locations"], to: ["locations"] },
-    booking: "required",
-    service: "forbidden",
-    units: "allowed",
-    uncounted: "refused",
-  },
-  // The twin of `flag` on the inbound ladder (ruling 59): a unit received
-  // damaged, flagged where it stands on the staging shelf, custody `received →
-  // damaged`. In place, always, as `flag` is. Booking required: it is always a
-  // step on a purchase's inbound booking.
-  receive_flag: {
-    custody: "required",
-    cost: "forbidden",
-    places: { from: ["locations"], to: ["locations"] },
-    booking: "required",
-    service: "required",
-    units: "allowed",
-    uncounted: "lineless",
   },
   // No custody: the booking keeps `damaged: N` forever — a terminal key and part
   // of its history — so removing it would break `sum(breakdown) === quantity`.
@@ -1383,10 +1257,14 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
  * ⚠️ **A rewind is an event in its own right, not a `reverses` reversal**
  * (see {@link MOVEMENT_TYPES}): one un-prep can walk back part of each of
  * several preps. What it shares with a reversal is the mirrored contract, and —
- * for the two that carry cost — the exact relief.
+ * for the three that carry cost — the exact relief.
+ *
+ * Since W2 this lists undo TYPES. A walk-back merged into a forward type
+ * (`unprep` and `put_away` are both `unstage`; `subrent_out_undo` is a
+ * `rented_in`) is not one; its undo-ness is its kind code's
+ * (`MOVEMENT_KIND_UNDOES`).
  */
 export const UNDO_MOVEMENT_TYPES = [
-  "unprep",
   "check_out_undo",
   "check_in_undo",
   "mark_lost_undo",
@@ -1397,12 +1275,8 @@ export const UNDO_MOVEMENT_TYPES = [
   "sale_return_undo",
   "sale_lost_undo",
   "sale_damaged_undo",
-  // the inbound ladder's rewinds (7a, C3)
+  // the inbound ladder's cost-bearing rewind (7a, C3)
   "purchase_undo",
-  "subrent_in_undo",
-  "subrent_out_undo",
-  "return_to_supplier_undo",
-  "put_away_undo",
   // W2 (rulings 212, 226)
   "mark_unrecovered_undo",
   "subrent_lost_undo",
@@ -1418,7 +1292,6 @@ export type ForwardMovementTypeType = Exclude<MovementTypeType, UndoMovementType
 
 /** Each undo type's forward — see {@link UNDO_MOVEMENT_TYPES}. Explicitly typed for JSR's declaration emit. */
 export const MOVEMENT_UNDOES: Readonly<Record<UndoMovementTypeType, ForwardMovementTypeType>> = {
-  unprep: "prep",
   check_out_undo: "check_out",
   check_in_undo: "check_in",
   mark_lost_undo: "mark_lost",
@@ -1430,10 +1303,6 @@ export const MOVEMENT_UNDOES: Readonly<Record<UndoMovementTypeType, ForwardMovem
   sale_lost_undo: "sale_lost",
   sale_damaged_undo: "sale_damaged",
   purchase_undo: "purchase",
-  subrent_in_undo: "subrent_in",
-  subrent_out_undo: "subrent_out",
-  return_to_supplier_undo: "return_to_supplier",
-  put_away_undo: "put_away",
   mark_unrecovered_undo: "mark_unrecovered",
   subrent_lost_undo: "subrent_lost",
   subrent_damaged_undo: "subrent_damaged",
@@ -1442,53 +1311,30 @@ export const MOVEMENT_UNDOES: Readonly<Record<UndoMovementTypeType, ForwardMovem
 };
 
 /**
- * The forward types whose booking is on the INBOUND ladder — the one
- * declaration {@link MovementContract.booking_ladder} is derived from. An undo
- * needs no entry, because it inherits its forward's. Every type stays on ONE
- * ladder (ruling 59): a type that ever needs both is a new twin type, decided
- * here at compile time.
+ * {@link MovementContract.ladders} for one type: the ladder of every kind code
+ * whose type it is, or none where the contract forbids a booking.
  */
-export const INBOUND_LADDER_MOVEMENT_TYPES: readonly ForwardMovementTypeType[] = [
-  "purchase",
-  "subrent_in",
-  "subrent_out",
-  "return_to_supplier",
-  "put_away",
-  "subrent_rebook_out",
-  "subrent_rebook_in",
-  "receive_flag",
-  "receipt_row_move_out",
-  "receipt_row_move_in",
-  "receipt_transfer",
-  "subrent_lost",
-  "subrent_damaged",
-  "subrent_cleaning",
-  "subrent_maintenance",
-  "subrent_reclassify",
-];
-
-/** {@link MovementContract.booking_ladder} for one forward contract. */
-function bookingLadderOf(type: ForwardMovementTypeType, contract: BaseMovementContract): BookingLadderType | null {
-  if (contract.booking === "forbidden") return null;
-  return INBOUND_LADDER_MOVEMENT_TYPES.includes(type) ? "inbound" : "outbound";
+function laddersOf(type: MovementTypeType, contract: BaseMovementContract): readonly BookingLadderType[] {
+  if (contract.booking === "forbidden") return [];
+  const ladders = new Set<BookingLadderType>();
+  for (const code of MOVEMENT_KIND_CODES) {
+    if (MOVEMENT_KINDS[code].type === type) ladders.add(movementKindLadder(code));
+  }
+  return BOOKING_LADDERS.filter((l) => ladders.has(l));
 }
 
-/** A contract before its `undoes`, `booking_ladder` and `source_item` are filled in. */
-export type BaseMovementContract = Omit<MovementContract, "undoes" | "booking_ladder" | "source_item">;
+/** A contract before its `undoes`, `ladders` and `source_item` are filled in. */
+export type BaseMovementContract = Omit<MovementContract, "undoes" | "ladders" | "source_item">;
 
-/** {@link MovementContract.source_item} for a ladder: with its booking on either ladder, forbidden with none. */
-function sourceItemOf(ladder: BookingLadderType | null): MovementContract["source_item"] {
-  return ladder === null ? "forbidden" : "with_booking";
+/** {@link MovementContract.source_item}: with its booking where a booking is allowed, forbidden with none. */
+function sourceItemOf(contract: BaseMovementContract): MovementContract["source_item"] {
+  return contract.booking === "forbidden" ? "forbidden" : "with_booking";
 }
 
 /** The forward contract mirrored: `places` swapped end for end, every other axis identical. */
-function mirrorContract(
-  forward: BaseMovementContract,
-  undoes: MovementTypeType,
-): Omit<MovementContract, "booking_ladder" | "source_item"> {
+function mirrorContract(forward: BaseMovementContract): BaseMovementContract {
   return {
     ...forward,
-    undoes,
     places: forward.places === null ? null : { from: forward.places.to, to: forward.places.from },
   };
 }
@@ -1498,19 +1344,17 @@ function mirrorContract(
  * forward contract as written, and every undo derived by {@link mirrorContract}.
  * Mirroring rather than exempting the undos keeps the check real: an undo must
  * still name places of the RIGHT KIND, in the opposite order — the same
- * reasoning `checkMovementContract` applies to a `reverses` reversal.
+ * reasoning `checkMovementContract` applies to a `reverses` reversal. Only a
+ * cost-bearing undo keeps `undoes` (see {@link MovementContract.undoes}).
  */
 export const MOVEMENT_CONTRACTS: Readonly<Record<MovementTypeType, MovementContract>> = (() => {
   const table = {} as Record<MovementTypeType, MovementContract>;
   for (const type of MOVEMENT_TYPES) {
     const isUndo = (UNDO_MOVEMENT_TYPES as readonly string[]).includes(type);
     const forward = isUndo ? MOVEMENT_UNDOES[type as UndoMovementTypeType] : type as ForwardMovementTypeType;
-    const base = FORWARD_CONTRACTS[forward];
-    const booking_ladder = bookingLadderOf(forward, base);
-    const source_item = sourceItemOf(booking_ladder);
-    table[type] = isUndo
-      ? { ...mirrorContract(base, forward), booking_ladder, source_item }
-      : { ...base, undoes: null, booking_ladder, source_item };
+    const base = isUndo ? mirrorContract(FORWARD_CONTRACTS[forward]) : FORWARD_CONTRACTS[forward];
+    const undoes = isUndo && base.cost === "required" ? forward : null;
+    table[type] = { ...base, undoes, ladders: laddersOf(type, base), source_item: sourceItemOf(base) };
   }
   return table;
 })();
@@ -1519,9 +1363,9 @@ export const MOVEMENT_CONTRACTS: Readonly<Record<MovementTypeType, MovementContr
  * Returns +1 for movements that increase HELD quantity, -1 for those that
  * decrease it, and 0 for those that leave it untouched (a `transfer`, or a
  * custody-only fulfillment step). Held is CUSTODY, which since subrents is not
- * the same as ownership: `subrent_in` is +1 and owns nothing. A caller asking an
+ * the same as ownership: `rented_in` is +1 and owns nothing. A caller asking an
  * OWNERSHIP question pairs this with `hasCosts` — every type that changes
- * ownership carries a cost, and the subrent pair is cost-forbidden. ⚠️ It used to list "a cost-only adjustment"
+ * ownership carries a cost, and the rented pair is cost-forbidden. ⚠️ It used to list "a cost-only adjustment"
  * as a third case; there is no such member, and there cannot be one until the
  * two gates in the depreciation note on {@link MOVEMENT_TYPES} are opened
  * (core#75).
@@ -1588,7 +1432,7 @@ export function getDisplayTransactionTypes(increaseOnly?: boolean): MovementType
  * One physical movement of `quantity` units between two places.
  *
  * A `null` side means "outside CFS custody" — for most types that is also
- * outside ownership, but a subrent line (`subrent_in`, `subrent_out`, `return_to_supplier`) crosses custody alone
+ * outside ownership, but a rented line (`rented_in`, `rented_out`) crosses custody alone
  * (the units are the supplier's). Both sides non-null is a move that leaves
  * `quantity_held` untouched.
  *
@@ -1667,8 +1511,8 @@ export const MovementUnit: z.ZodType<MovementUnitType> = z.strictObject({
  *
  * The keys are STAGES (`CUSTODY_STAGES`), the same on both ladders (ruling
  * 220). A stage names a different place on each ladder, so
- * `checkMovementContract` reads the type's
- * {@link MovementContract.booking_ladder} for the place table.
+ * `checkMovementContract` reads the movement's stored `ladder` for the place
+ * table.
  */
 export interface MovementCustodyType {
   from: CustodyStage | null;
@@ -1788,7 +1632,31 @@ export interface Movement {
   uid_booking: string | null;
 
   // ── what happened ─────────────────────────────────────────────────
+  /**
+   * The physical fact and its money cause (ruling 222). Coarser than the kind
+   * code the id carries: `stage` is a `prep` or a `put_away_undo`. The schema
+   * holds the two equal through `MOVEMENT_KINDS[code].type`.
+   */
   type: MovementTypeType;
+  /**
+   * The ladder `uid_booking` is on — `null` exactly when `uid_booking` is.
+   * Stored because a type no longer says it (`stage` runs on both) and a
+   * booking id cannot either (one grammar, two collections). Checked against
+   * the id's kind code (`movementKindLadder`).
+   */
+  ladder: BookingLadderType | null;
+  // ── the money facts (ruling 222; `schemas/movement-kinds.ts`) ──
+  // Stored because a merged type can no longer say them. A writer stamps
+  // `movementMoneyFacts(code, productType, sources)`; the schema pins each to
+  // the kind code and to what the type's contract can still derive.
+  /** Whose units cross the custody boundary: `owned`, `rented` (a supplier's) or `none`. */
+  ownership: MovementOwnership;
+  /** Where `cost.amount_cents` comes from; `forbidden` exactly when the contract forbids a cost. */
+  basis_source: BasisSource;
+  /** Which document carries the movement's money to the ledger. */
+  posting_document: PostingDocument;
+  /** What a self-posting decrease is written down against, else `null`. */
+  decrease_offset: DecreaseOffset | null;
   quantity: number;
   custody: MovementCustodyType | null;
   /**
@@ -1959,9 +1827,8 @@ export interface Movement {
    * 🔴 **A FACT, not a pointer** (one-document-model ruling 65a as amended
    * 2026-11-28, D7): a stored movement's row is never edited. A row whose path
    * moves inside its grain (a regroup, a reorder) is re-attributed by a
-   * `row_move_out` / `row_move_in` pair (a `receipt_row_move_out` /
-   * `receipt_row_move_in` pair on the inbound ladder) naming the old and the
-   * new path, so the per-row fold stays an order-independent sum. The booking
+   * `row_move_out` / `row_move_in` pair, on either ladder, naming the old and
+   * the new path, so the per-row fold stays an order-independent sum. The booking
    * replay nets each pair to zero; the ledger replay never reads the key.
    */
   path_source_item?: string[];
@@ -2064,8 +1931,11 @@ function checkMovementContract(m: Movement, ctx: z.RefinementCtx): void {
   }
   // Every stage exists on both ladders (ruling 220, W2 C10), so no key is
   // "of the other ladder"; what a stage means is per ladder, which is why rule
-  // 3 below reads the type's ladder's own place table.
-  const ladder: BookingLadderType = contract.booking_ladder ?? "outbound";
+  // 3 below reads the movement's own ladder's place table.
+  const ladder: BookingLadderType = m.ladder ?? "outbound";
+
+  // ── the kind code, the ladder and the money facts (ruling 222) ──
+  checkMovementKind(m, contract, ctx);
 
   // ── cost axis ──
   if (contract.cost === "required" && m.cost === null) {
@@ -2177,6 +2047,102 @@ function checkMovementContract(m: Movement, ctx: z.RefinementCtx): void {
 }
 
 /**
+ * Rule 7 of {@link checkMovementContract}: what the id's kind code says and
+ * the stored facts must agree (ruling 222).
+ *
+ * - The id carries a kind code, and the code's type is the movement's type.
+ * - `ladder` is `null` exactly when `uid_booking` is, and otherwise the
+ *   code's ladder; an INBOUND code always names its booking (every W1 inbound
+ *   type required one, and `transfer`, which absorbed `receipt_transfer`, may
+ *   go without).
+ * - A merged type keeps the per-code axis its W1 types differed on: a
+ *   `rented_out` / `rented_in` carries a service axis exactly when it is a
+ *   settle or a settle walked back (`return_to_supplier[_undo]`), never on a
+ *   plain receipt or send-back.
+ * - The four money facts are pinned twice: to what the type's contract can
+ *   still derive (`basis_source` is `forbidden` exactly when the contract
+ *   forbids a cost, a cost-forbidden movement posts nothing, only a
+ *   self-posting adjustment names a decrease offset), and to the code's
+ *   `MOVEMENT_KINDS` entry (`checkMovementMoneyFacts`).
+ */
+function checkMovementKind(m: Movement, contract: MovementContract, ctx: z.RefinementCtx): void {
+  const code = movementKindCodeOf(m.uid);
+  if (code === null) {
+    ctx.addIssue({ code: "custom", path: ["uid"], message: `${m.uid} carries no movement kind code` });
+  } else if (MOVEMENT_KINDS[code].type !== m.type) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["type"],
+      message: `a "${code}" movement is a "${MOVEMENT_KINDS[code].type}", not a "${m.type}"`,
+    });
+  }
+
+  if (code !== null && m.uid_booking === null && contract.booking !== "forbidden" && movementKindLadder(code) === "inbound") {
+    ctx.addIssue({ code: "custom", path: ["uid_booking"], message: `a "${code}" movement names its inbound booking` });
+  }
+  if (code !== null && (m.type === "rented_in" || m.type === "rented_out")) {
+    const settles = code === "return_to_supplier" || code === "return_to_supplier_undo";
+    if ((m.service !== null) !== settles) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["service"],
+        message: settles
+          ? `a "${code}" movement settles an out-of-service record's units and carries its service axis`
+          : `a "${code}" movement moves clean units only; a flagged or lost rented unit is settled`,
+      });
+    }
+  }
+
+  if ((m.ladder === null) !== (m.uid_booking === null)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["ladder"],
+      message: "ladder names the ladder of uid_booking: null exactly when uid_booking is",
+    });
+  } else if (m.ladder !== null && code !== null && m.ladder !== movementKindLadder(code)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["ladder"],
+      message: `a "${code}" movement names an ${movementKindLadder(code)} booking, not an ${m.ladder} one`,
+    });
+  }
+
+  const costForbidden = contract.cost === "forbidden";
+  if ((m.basis_source === "forbidden") !== costForbidden) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["basis_source"],
+      message: `"${m.type}" ${costForbidden ? "carries no cost, so basis_source must be" : "carries a cost, so basis_source may not be"} "forbidden"`,
+    });
+  }
+  if (costForbidden && m.posting_document !== "none") {
+    ctx.addIssue({
+      code: "custom",
+      path: ["posting_document"],
+      message: `"${m.type}" carries no cost, so posting_document must be "none"`,
+    });
+  }
+  if (m.decrease_offset !== null && m.posting_document !== "movement_adjustment") {
+    ctx.addIssue({
+      code: "custom",
+      path: ["decrease_offset"],
+      message: `a decrease_offset is only for a movement posting its own adjustment, not "${m.posting_document}"`,
+    });
+  }
+  if (code !== null) {
+    const facts = {
+      ownership: m.ownership,
+      basis_source: m.basis_source,
+      posting_document: m.posting_document,
+      decrease_offset: m.decrease_offset,
+    };
+    for (const { path, message } of checkMovementMoneyFacts(code, facts, m.sources)) {
+      ctx.addIssue({ code: "custom", path: [path], message });
+    }
+  }
+}
+
+/**
  * Rule 6 of {@link checkMovementContract}: an `enroll` / `unenroll` names
  * units where they STAND.
  *
@@ -2251,8 +2217,6 @@ const UNITS_FORBIDDEN_REASON: Partial<Record<MovementTypeType, string>> = {
   reclass_in: "it moves units between two products' rosters, which the twin reclass does by count",
   count_open: "a serialized product's units are placed by its roster's enroll, not by a count boundary",
   count_close: "a serialized product's units are placed by its roster's enroll, not by a count boundary",
-  receipt_row_move_out: "it moves a row's custody within ONE booking, whose unit sets do not change",
-  receipt_row_move_in: "it moves a row's custody within ONE booking, whose unit sets do not change",
 };
 
 /**
@@ -2406,7 +2370,7 @@ function checkMovementService(
     ? service
     : { from: service.to, to: service.from };
 
-  if (m.type === "flag" || m.type === "receive_flag") {
+  if (m.type === "flag") {
     // `lost` is a PLACE, never a flag on a shelf: a lost unit is on no shelf.
     for (const side of ["from", "to"] as const) {
       const reason = forward[side];
@@ -2477,17 +2441,19 @@ function checkMovementService(
       message: `"send_away" puts units out of service at the record and must name why`,
     });
   }
-  // A settle resolves ONE record's units: its bucket is the one that moves,
-  // and off a flagged shelf `sources[]` is the only place the record appears.
-  if (m.type === "return_to_supplier" && m.sources.filter((s) => s.collection === "out-of-service").length !== 1) {
+  // A settle (a `rented_out` with a service axis, kind code
+  // `return_to_supplier`) resolves ONE record's units: its bucket is the one
+  // that moves, and off a flagged shelf `sources[]` is the only place the
+  // record appears.
+  if (m.type === "rented_out" && m.sources.filter((s) => s.collection === "out-of-service").length !== 1) {
     ctx.addIssue({
       code: "custom",
       path: ["sources"],
-      message: `"return_to_supplier" settles one record's units and names exactly ONE out-of-service record in sources[]`,
+      message: `a settling "rented_out" resolves one record's units and names exactly ONE out-of-service record in sources[]`,
     });
   }
   if (
-    (m.type === "write_off" || m.type === "return_to_service" || m.type === "return_to_supplier") &&
+    (m.type === "write_off" || m.type === "return_to_service" || m.type === "rented_out") &&
     forward.to !== null
   ) {
     ctx.addIssue({
@@ -2530,6 +2496,13 @@ const MovementObject = z.strictObject({
   // null for every migrated doc), so only new writers reach this.
   uid_booking: BookingId.nullable(),
   type: MovementTypeEnum.meta({ column: true, label: "Type" }),
+  // Required since W2 (ruling 222): the cutover's rewrite stamps all five on
+  // every stored movement before the api reads them. No `.default()`.
+  ladder: z.enum(BOOKING_LADDERS).nullable(),
+  ownership: z.enum(MOVEMENT_OWNERSHIPS),
+  basis_source: z.enum(BASIS_SOURCES),
+  posting_document: z.enum(POSTING_DOCUMENTS),
+  decrease_offset: z.enum(DECREASE_OFFSETS).nullable(),
   quantity: z.number().meta({ serverSortVia: "quantity", column: true, label: "Quantity" }),
   custody: MovementCustody.nullable(),
   // Required-nullable: backfilled to `null` in both projects on 2026-09-27
@@ -2638,12 +2611,11 @@ export const MovementSchema: z.ZodType<Movement> = MovementObject.superRefine(ch
         "so the bill it posts has to be billed to somebody",
     });
   }
-  // The subrent types have no history, so their rule is strict where the
-  // purchase's above must tolerate an absent key: the units belong to the
-  // supplier, and a hire that cannot say whose units they are cannot be
-  // returned to anybody.
-  const subrent = isSubrentMovementType(doc.type);
-  if (subrent && (doc.supplier === null || doc.supplier === undefined)) {
+  // A rented movement (ruling 222: `ownership` replaced the subrent type list)
+  // has no pre-field history, so its rule is strict where the purchase's above
+  // must tolerate an absent key: the units belong to the supplier, and a hire
+  // that cannot say whose units they are cannot be returned to anybody.
+  if (doc.ownership === "rented" && (doc.supplier === null || doc.supplier === undefined)) {
     ctx.addIssue({
       code: "custom",
       path: ["supplier"],
@@ -2662,7 +2634,7 @@ export const MovementSchema: z.ZodType<Movement> = MovementObject.superRefine(ch
   const contract = MOVEMENT_CONTRACTS[doc.type];
   const purchaseUids = doc.sources.filter((s) => s.collection === "purchases").map((s) => s.uid);
   const bookingSegments = doc.uid_booking === null ? null : doc.uid_booking.split(":");
-  if (contract.booking_ladder === "inbound") {
+  if (doc.ladder === "inbound") {
     if (purchaseUids.length !== 1) {
       ctx.addIssue({
         code: "custom",
@@ -2761,10 +2733,9 @@ export const MovementSchema: z.ZodType<Movement> = MovementObject.superRefine(ch
  * `find`; stock bought is a purchase. Refusing the type outright needs no date
  * boundary, so there is none to get wrong across the Chicago offset.
  *
- * ⚠️ **No {@link SUBRENT_MOVEMENT_TYPES} member is either.** Each moves a
- * purchase line's inbound booking in the same write, and
- * `return_to_supplier` an out-of-service record's
- * `returned_to_supplier` too, so a keyed one would move custody with neither
+ * ⚠️ **Neither `rented_in` nor `rented_out` is either.** Each moves a
+ * purchase line's inbound booking in the same write, and a settle an
+ * out-of-service record's `returned_to_supplier` too, so a keyed one would move custody with neither
  * document knowing.
  */
 const MANUAL_MOVEMENT_TYPES = [
@@ -2831,7 +2802,7 @@ export function allocationUnitsIssue(
 
 /**
  * The types that bring a unit IN to CFS's custody, so may carry the serial it
- * arrives with: the manual ownership in-types, plus `subrent_in`, whose
+ * arrives with: the manual ownership in-types, plus `rented_in`, whose
  * supplier's device arrives with its own serial (raised from the purchase, not
  * typed by hand, but read through the same {@link MovementUnitInput}). Every
  * other type names units by number only: a serial changes on an existing number
@@ -2843,7 +2814,7 @@ export const UNIT_SERIAL_IN_TYPES = [
   "make",
   "opening_balance",
   "adjustment_increase",
-  "subrent_in",
+  "rented_in",
 ] as const;
 
 /**
@@ -3068,7 +3039,7 @@ export interface RestageLineInputType extends StoreTransferLineBase {
 /**
  * An INBOUND restage (api-cloudrun#1553, staging-per-row D8): a purchase row's
  * RECEIVED units move between two staging locations and stay received. The api
- * writes it as a `receipt_transfer` naming this inbound booking and its
+ * writes it as a `transfer` (kind code `receipt_transfer`) naming this inbound booking and its
  * purchase. `uid_booking_inbound` is a sibling of `uid_booking` rather than a
  * widened one, because one booking id grammar serves both collections and a
  * bare id cannot say which it names (the line's per-collection `oos` key is the

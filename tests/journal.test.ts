@@ -20,7 +20,6 @@ import {
   foldJournal,
   journalOrder,
   ladderHistoryKeys,
-  movementLadder,
   REBUILD_AT_MS,
   recordOrder,
   replayOrder,
@@ -36,9 +35,11 @@ import {
   type CustodyStage,
   CUSTODY_HISTORY_KEYS,
   emptyBookingBreakdown,
-  MOVEMENT_CONTRACTS,
-  type MovementTypeType,
+  MOVEMENT_KINDS,
+  type MovementKindCode,
+  movementKindLadder,
 } from "../src/schemas/mod.ts";
+import { movementId } from "../src/utils/movements.ts";
 
 const FULFILLMENT_KEYS = CUSTODY_HISTORY_KEYS;
 
@@ -379,15 +380,22 @@ Deno.test("custodyReplay - one instant folds as one step: check_out before prep 
 
 // ── journalOrder and the projections (stock campaign P1) ─────────────
 
-const mv = (over: Partial<JournalMovement> & Pick<JournalMovement, "date" | "number">): JournalMovement => ({
-  uid: `m${over.number}`,
-  type: "check_in",
-  uid_booking: "o:p:d",
-  custody: null,
-  quantity: 1,
-  units: [],
-  ...over,
-});
+/** A journal movement of kind `code` (default `check_in`), its type and stored ladder read off the code (ruling 222). */
+const mv = (
+  { code = "check_in", ...over }: Partial<JournalMovement> & Pick<JournalMovement, "date" | "number"> & { code?: MovementKindCode },
+): JournalMovement => {
+  const uid_booking = over.uid_booking === undefined ? "o:p:d" : over.uid_booking;
+  return {
+    uid: movementId("s", code, `m${over.number}`),
+    type: MOVEMENT_KINDS[code].type,
+    custody: null,
+    quantity: 1,
+    units: [],
+    ...over,
+    uid_booking,
+    ladder: over.ladder !== undefined ? over.ladder : uid_booking === null ? null : movementKindLadder(code),
+  };
+};
 
 Deno.test("journalOrder: the instant first, parsed — not the text — then the number", () => {
   // 01:30 CDT is 06:30Z; 01:10 CST (after the fall-back) is 07:10Z. As text the CST one sorts first.
@@ -432,13 +440,20 @@ Deno.test("foldJournal: per booking, per grain, orphaned, and units — one orde
 
 // ── Two ladders (7a, C10) ────────────────────────────────────────────
 
-Deno.test("movementLadder: a type names a ladder exactly when its contract names a booking", () => {
-  for (const [type, contract] of Object.entries(MOVEMENT_CONTRACTS) as [MovementTypeType, typeof MOVEMENT_CONTRACTS[MovementTypeType]][]) {
-    assertEquals(movementLadder(type) === null, contract.booking === "forbidden", type);
-  }
-  assertEquals(movementLadder("check_in"), "outbound");
-  assertEquals(movementLadder("purchase"), "inbound");
-  assertEquals(movementLadder("put_away_undo"), "inbound", "an undo inherits its forward's ladder");
+Deno.test("the fold reads the STORED ladder: a stage on either ladder folds only on its own", () => {
+  // `prep` and `put_away_undo` are both a `stage` (ruling 222); the type cannot
+  // say which ladder, the stored `ladder` does. (`movementKindLadder` is pinned
+  // against W1's per-type ladder in `tests/movement-kinds.test.ts`.)
+  const B = "src:prod:leg";
+  const at = "2026-11-12T10:00:00.000-06:00";
+  const journal = [
+    mv({ date: at, number: 1, code: "prep", uid_booking: B, custody: { from: "committed", to: "staged" } }),
+    mv({ date: at, number: 2, code: "put_away_undo", uid_booking: B, custody: { from: "held", to: "staged" } }),
+  ];
+  assertEquals(journal[0].type, journal[1].type);
+  const [outbound, inbound] = foldJournal(journal, [custodyByBooking("outbound"), custodyByBooking("inbound")] as const);
+  assertEquals([outbound.get(B)!.staged, outbound.get(B)!.held], [1, 0]);
+  assertEquals([inbound.get(B)!.staged, inbound.get(B)!.held], [1, -1]);
 });
 
 Deno.test("ladderHistoryKeys: both ladders' identity covers the one set of history keys", () => {
@@ -447,17 +462,18 @@ Deno.test("ladderHistoryKeys: both ladders' identity covers the one set of histo
   assertEquals(ladderHistoryKeys("inbound"), CUSTODY_HISTORY_KEYS);
 });
 
-Deno.test("foldJournal: a shared spelling folds on its TYPE's ladder, never the other's", () => {
+Deno.test("foldJournal: a shared spelling folds on its STORED ladder, never the other's", () => {
   const t = (minute: number) => `2026-11-12T10:${String(minute).padStart(2, "0")}:00.000-06:00`;
-  // One id on both ladders: the two collections share an id grammar, so only the type can tell them apart.
+  // One id on both ladders: the two collections share an id grammar, and since
+  // W2 a type runs on both (`stage`), so only the stored `ladder` tells them apart.
   const B = "src:prod:leg";
   const journal = [
-    mv({ date: t(1), number: 1, type: "check_out", uid_booking: B, custody: { from: "staged", to: "held" } }),
-    mv({ date: t(2), number: 2, type: "mark_lost", uid_booking: B, custody: { from: "held", to: "lost" } }),
-    mv({ date: t(1), number: 3, type: "subrent_in", uid_booking: B, custody: { from: "committed", to: "staged" }, quantity: 2 }),
-    mv({ date: t(2), number: 4, type: "put_away", uid_booking: B, custody: { from: "staged", to: "held" }, quantity: 2 }),
+    mv({ date: t(1), number: 1, code: "check_out", uid_booking: B, custody: { from: "staged", to: "held" } }),
+    mv({ date: t(2), number: 2, code: "mark_lost", uid_booking: B, custody: { from: "held", to: "lost" } }),
+    mv({ date: t(1), number: 3, code: "subrent_in", uid_booking: B, custody: { from: "committed", to: "staged" }, quantity: 2 }),
+    mv({ date: t(2), number: 4, code: "put_away", uid_booking: B, custody: { from: "staged", to: "held" }, quantity: 2 }),
     // Inbound `lost` was the settled stage, now `lost_unrecovered` (ruling 212).
-    mv({ date: t(3), number: 5, type: "return_to_supplier", uid_booking: B, custody: { from: "held", to: "lost_unrecovered" } }),
+    mv({ date: t(3), number: 5, code: "return_to_supplier", uid_booking: B, custody: { from: "held", to: "lost_unrecovered" } }),
   ];
   const [outbound, inbound, outboundOrphans, inboundOrphans, outboundGrain, inboundGrain] = foldJournal(journal, [
     custodyByBooking("outbound"),
@@ -478,7 +494,7 @@ Deno.test("foldJournal: a shared spelling folds on its TYPE's ladder, never the 
   assertEquals(outboundGrain.get(B)!.lost, 1);
   assertEquals(inboundGrain.get(B)!.lost, 0, "an inbound and an outbound grain are never pooled");
   assertEquals(inboundGrain.get(B)!.lost_unrecovered, 1);
-  assertEquals(replayCustody(journal.filter((m) => movementLadder(m.type) === "inbound"), "inbound").lost_unrecovered, 1);
+  assertEquals(replayCustody(journal.filter((m) => m.ladder === "inbound"), "inbound").lost_unrecovered, 1);
 });
 
 function inbound(over: Partial<BookingBreakdown> = {}): BookingBreakdown {
@@ -566,14 +582,16 @@ const BK_B = "bookingB";
 let um = 0;
 /** A movement naming units, `um` minutes after 09:00 on 2026-10-01 (Chicago). */
 function unitMove(
-  type: UnitJournalMovement["type"],
+  code: MovementKindCode,
   units: number[],
   over: Partial<UnitJournalMovement> = {},
 ): UnitJournalMovement {
   um += 1;
+  const ladder = over.uid_booking === undefined || over.uid_booking === null ? null : movementKindLadder(code);
   return {
-    uid: `m${um}`,
-    type,
+    uid: movementId("s", code, `m${um}`),
+    type: MOVEMENT_KINDS[code].type,
+    ladder,
     number: um,
     date: new Date(Date.parse("2026-10-01T09:00:00.000-05:00") + um * 60_000).toISOString(),
     uid_booking: null,

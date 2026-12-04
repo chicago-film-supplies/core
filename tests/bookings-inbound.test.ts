@@ -12,7 +12,11 @@ import {
   INBOUND_BOOKING_TYPES,
   CUSTODY_STAGES,
   type InboundBookingTypeType,
+  MOVEMENT_KINDS,
+  type MovementKindCode,
+  movementKindLadder,
 } from "../src/schemas/mod.ts";
+import { movementId } from "../src/utils/movements.ts";
 import {
   applyInboundCustodyActions,
   calculateInboundBreakdown,
@@ -43,7 +47,6 @@ import {
   rowMovePairs,
   type SourceItemMovement,
 } from "../src/utils/journal.ts";
-import type { MovementTypeType } from "../src/schemas/mod.ts";
 
 const bd = (over: Partial<BookingBreakdown>): BookingBreakdown => ({ ...emptyBookingBreakdown(), ...over });
 const bk = (type: InboundBookingTypeType, over: Partial<BookingBreakdown>, uid = "b1") => ({
@@ -184,8 +187,15 @@ const step = (
   to: string | null,
   quantity: number,
   path: string[] | undefined = ROW,
-  type: MovementTypeType = "put_away",
-): SourceItemMovement => ({ type, path_source_item: path, custody: { from, to } as SourceItemMovement["custody"], quantity });
+  code: MovementKindCode = "put_away",
+): SourceItemMovement & { code: MovementKindCode } => ({
+  code,
+  // Stored on the movement since W2 (ruling 222), read off its code.
+  ladder: movementKindLadder(code),
+  path_source_item: path,
+  custody: { from, to } as SourceItemMovement["custody"],
+  quantity,
+});
 
 Deno.test("custodyBySourceItem: each row's net custody, read as received and returned", () => {
   const journal = [
@@ -227,8 +237,8 @@ Deno.test("custodyBySourceItem agrees with the booking it replays, for a row tha
 // ── the same builder on the OUTBOUND ladder (ruling 65a, D5) ──
 
 /** An outbound step: a custody movement on an order row. */
-const out = (from: string | null, to: string | null, quantity: number, path: string[] = ROW, type: MovementTypeType = "check_out") =>
-  step(from, to, quantity, path, type);
+const out = (from: string | null, to: string | null, quantity: number, path: string[] = ROW, code: MovementKindCode = "check_out") =>
+  step(from, to, quantity, path, code);
 
 Deno.test("custodyBySourceItem: an outbound row's received is every history key, returned excludes lost (Q2)", () => {
   const journal = [
@@ -245,7 +255,7 @@ Deno.test("custodyBySourceItem: an outbound row's received is every history key,
 });
 
 Deno.test("custodyBySourceItem folds ONE ladder: an outbound lost never reads as inbound, nor the reverse", () => {
-  // `lost` and `damaged` are spelled on both ladders; the type decides.
+  // `lost` and `damaged` are spelled on both ladders; the stored `ladder` decides.
   const journal = [
     out("held", "lost", 2, ROW, "mark_lost"),
     step("held", "lost_unrecovered", 1, ROW, "return_to_supplier"),
@@ -274,8 +284,9 @@ Deno.test("custodyBySourceItem: a row-move pair re-attributes custody, and the b
   // The booking (one subject) is unchanged by the pair.
   const booking = "testordr100000000000:testprod100000000000:" + LEG;
   const asJournal: JournalMovement[] = journal.map((m, i) => ({
-    uid: `s|${m.type}|${i}`,
-    type: m.type,
+    uid: movementId("s", m.code, String(i)),
+    type: MOVEMENT_KINDS[m.code].type,
+    ladder: m.ladder,
     uid_booking: booking,
     custody: m.custody,
     quantity: m.quantity,
@@ -325,7 +336,7 @@ Deno.test("rowMovePairs: per moved row and held key, an out naming the old path 
     out("held", "ended", 1, OLD, "check_in"),
   ]);
   const halves = rowMovePairs("outbound", [{ from: OLD, to: NEW }], nets);
-  assertEquals(halves.map((h) => [h.type, h.custody.from, h.custody.to, h.quantity, h.path_source_item.join("/")]), [
+  assertEquals(halves.map((h) => [h.code, h.custody.from, h.custody.to, h.quantity, h.path_source_item.join("/")]), [
     ["row_move_out", "held", null, 3, OLD.join("/")],
     ["row_move_out", "ended", null, 1, OLD.join("/")],
     ["row_move_in", null, "held", 3, NEW.join("/")],
@@ -336,7 +347,7 @@ Deno.test("rowMovePairs: per moved row and held key, an out naming the old path 
     out("committed", "staged", 4, OLD, "prep"),
     out("staged", "held", 4, OLD),
     out("held", "ended", 1, OLD, "check_in"),
-    ...halves.map((h) => ({ ...h })),
+    ...halves.map((h) => ({ ...h, ladder: movementKindLadder(h.code) })),
   ]);
   assertEquals(lineCustodyOfNet("outbound", after.get(OLD.join("/"))!), NO_LINE_CUSTODY);
   assertEquals(after.get(NEW.join("/"))?.held, 3);
@@ -346,7 +357,7 @@ Deno.test("rowMovePairs: per moved row and held key, an out naming the old path 
   assertEquals(swap.length, 4, "NEW held nothing before the write, so only OLD's two keys move");
   // The inbound twin types.
   const inNets = custodyNetBySourceItem("inbound", [step("committed", "staged", 2, OLD)]);
-  assertEquals(rowMovePairs("inbound", [{ from: OLD, to: NEW }], inNets).map((h) => h.type), [
+  assertEquals(rowMovePairs("inbound", [{ from: OLD, to: NEW }], inNets).map((h) => h.code), [
     "receipt_row_move_out",
     "receipt_row_move_in",
   ]);
@@ -367,7 +378,7 @@ Deno.test("applyInboundCustodyActions: receive, put away and send back walk a Su
     [act("committed_to_staged", 5), act("staged_to_held", 4), act("held_to_ended", 2)],
   );
   assertEquals(app.breakdown, bd({ staged: 1, held: 2, ended: 2 }));
-  assertEquals(app.transitions.map((t) => [t.type, t.from, t.to, t.quantity]), [
+  assertEquals(app.transitions.map((t) => [t.code, t.from, t.to, t.quantity]), [
     ["subrent_in", "committed", "staged", 5],
     ["put_away", "staged", "held", 4],
     ["subrent_out", "held", "ended", 2],
@@ -379,7 +390,7 @@ Deno.test("applyInboundCustodyActions: receive, put away and send back walk a Su
 
 Deno.test("applyInboundCustodyActions: a Buy receives as a purchase and closes once stocked", () => {
   const app = applyInboundCustodyActions({ type: "sale", breakdown: bd({ committed: 3 }) }, [act("committed_to_staged", 3), act("staged_to_held", 3)]);
-  assertEquals(app.transitions.map((t) => t.type), ["purchase", "put_away"]);
+  assertEquals(app.transitions.map((t) => t.code), ["purchase", "put_away"]);
   assertEquals(app.status, "complete");
 });
 
@@ -398,7 +409,7 @@ Deno.test("applyInboundCustodyActions: a settle is legal here (the record's inte
   // Rulings 212, 226: the settle ends the OPEN loss the hire's mark made.
   const app = applyInboundCustodyActions({ type: "rental", breakdown: bd({ held: 1, lost: 1 }) }, [act("lost_to_lost_unrecovered", 1)]);
   assertEquals(app.breakdown, bd({ held: 1, lost_unrecovered: 1 }));
-  assertEquals(app.transitions[0].type, "return_to_supplier");
+  assertEquals(app.transitions[0].code, "return_to_supplier");
   assertEquals(app.transitions[0].service, { from: "lost", to: null });
 });
 
@@ -460,12 +471,13 @@ Deno.test("inboundBookingIdFor — a row books into {purchase}:{product}:{leg}[:
 });
 
 Deno.test("isReceiveDamagedMark — the forward receive_flag naming its booking, and nothing else (ruling 80)", async (t) => {
-  const mark = { type: "receive_flag" as const, service: { from: null, to: "damaged" as const }, uid_booking: "po1:prodA:leg" };
+  const mark = { uid: movementId("s1", "receive_flag", "po1:prodA:leg"), service: { from: null, to: "damaged" as const }, uid_booking: "po1:prodA:leg" };
   await t.step("the forward flag is the mark", () => assert(isReceiveDamagedMark(mark)));
   await t.step("no mark, a clearing flag, an outbound flag and a booking-less flag are not", () => {
     assertEquals(isReceiveDamagedMark(null), false);
     assertEquals(isReceiveDamagedMark({ ...mark, service: { from: "damaged", to: null } }), false);
-    assertEquals(isReceiveDamagedMark({ ...mark, type: "flag" }), false);
+    // Read by CODE: the outbound `flag` is the same type (ruling 222).
+    assertEquals(isReceiveDamagedMark({ ...mark, uid: movementId("s1", "flag", "po1:prodA:leg") }), false);
     assertEquals(isReceiveDamagedMark({ ...mark, uid_booking: null }), false);
   });
   await t.step("the refusal names the record", () => assertStringIncludes(receiveDamagedReasonRefusal(42), "#42: it was received damaged"));

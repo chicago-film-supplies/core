@@ -12,6 +12,9 @@ import {
   type CustodyStage,
   type BookingUnitSetsType,
   MOVEMENT_CONTRACTS,
+  MOVEMENT_KINDS,
+  type MovementKindCode,
+  movementKindLadder,
   type MovementLineType,
 } from "../src/schemas/mod.ts";
 import { applyCustodyActions, CustodyRefusal, type CustodyTransition } from "../src/utils/custody.ts";
@@ -219,7 +222,7 @@ const place = (collection: "locations" | "bookings" | "out-of-service", uid: str
  * places by the type's contract, one line, the record in `sources[]` for a flag.
  */
 function movementFor(t: CustodyTransition, shelf = SHELF): RosterMovement {
-  const contract = MOVEMENT_CONTRACTS[t.type];
+  const contract = MOVEMENT_CONTRACTS[MOVEMENT_KINDS[t.code].type];
   const side = (kinds: readonly string[], key: string) => {
     if (kinds.includes("bookings") && (key === "held" || !kinds.includes("locations"))) return place("bookings", BOOKING);
     if (kinds.includes("out-of-service") && key === "lost") return place("out-of-service", RECORD);
@@ -233,8 +236,9 @@ function movementFor(t: CustodyTransition, shelf = SHELF): RosterMovement {
   }];
   const flags = ["damaged", "cleaning", "maintenance"].includes(t.to);
   return {
-    uid: `${SESSION}|${t.type}|${BOOKING}`,
-    type: t.type,
+    uid: `${SESSION}|${t.code}|${BOOKING}`,
+    type: MOVEMENT_KINDS[t.code].type,
+    ladder: movementKindLadder(t.code),
     uid_booking: BOOKING,
     path_source_item: ROSTER_ROW,
     custody: { from: t.from, to: t.to },
@@ -344,6 +348,7 @@ function rebook(
   return {
     uid: `${SESSION}|${type}|${subject}`,
     type,
+    ladder: "outbound",
     uid_booking: subject,
     custody: type === "rebook_out" ? { from: bucket, to: null } : { from: null, to: bucket },
     service: null,
@@ -405,11 +410,12 @@ Deno.test("foldRosterUnits: the SUBRENT rebook pair (ruling 57) moves nothing th
     "1002": { state: "out", uid_booking: BOOKING },
     "1003": { state: "away", uid_out_of_service: "record-1" },
   };
-  const half = (type: "subrent_rebook_out" | "subrent_rebook_in", numbers: number[]): RosterMovement => ({
-    uid: `${SESSION}|${type}|po:${PRODUCT}:leg`,
-    type,
+  const half = (code: "subrent_rebook_out" | "subrent_rebook_in", numbers: number[]): RosterMovement => ({
+    uid: `${SESSION}|${code}|po:${PRODUCT}:leg`,
+    type: MOVEMENT_KINDS[code].type,
+    ladder: "inbound",
     uid_booking: `po:${PRODUCT}:leg`,
-    custody: type === "subrent_rebook_out" ? { from: "held", to: null } : { from: null, to: "held" },
+    custody: code === "subrent_rebook_out" ? { from: "held", to: null } : { from: null, to: "held" },
     service: null,
     lines: [],
     units: numbers.map((n) => ({ uid_unit: `unit-${n}`, number: n, serial_number: null })),
@@ -469,10 +475,11 @@ Deno.test("foldRosterUnits: rebook_in must name exactly one counterpart booking"
   assertThrows(() => foldRosterUnits(start, self), RosterFoldError, "found 0");
 });
 
-function ownership(type: RosterMovement["type"], numbers: number[], from: string | null, to: string | null): RosterMovement {
+function ownership(code: MovementKindCode, numbers: number[], from: string | null, to: string | null): RosterMovement {
   return {
-    uid: `${SESSION}|${type}|${PRODUCT}`,
-    type,
+    uid: `${SESSION}|${code}|${PRODUCT}`,
+    type: MOVEMENT_KINDS[code].type,
+    ladder: null,
     uid_booking: null,
     custody: null,
     service: null,
@@ -618,7 +625,7 @@ Deno.test("serialAt: a number first minted for a replacement after the instant h
 Deno.test("foldRosterUnits: a sale's unit lost in transit names a unit off the roster and changes nothing (decision 5)", () => {
   const sale = { ...tracked({ held: 1 }, { held: [1001] }), type: "sale" as const };
   const lost = applyCustodyActions(sale, [act("held_to_lost", [1001])]).transitions[0];
-  assertEquals(lost.type, "sale_lost");
+  assertEquals(lost.code, "sale_lost");
   // The sale removed 1001 from the roster; the loss leaves it removed.
   const roster: RosterUnits = { "1002": { state: "out", uid_booking: BOOKING } };
   assertEquals(foldRosterUnits(roster, movementFor(lost)), roster);
@@ -669,6 +676,7 @@ function boundary(
   return {
     uid: `${SESSION}|${type}|${PRODUCT}`,
     type,
+    ladder: null,
     uid_booking: null,
     custody: null,
     service,
@@ -741,7 +749,7 @@ const STAGING_VAN = fid("stagevan");
 
 /** A movement with explicit lines, for the place moves `movementFor` cannot spell. */
 function placed(
-  type: RosterMovement["type"],
+  code: MovementKindCode,
   custody: RosterMovement["custody"],
   numbers: number[],
   from: string,
@@ -749,8 +757,9 @@ function placed(
   uid_booking: string | null = BOOKING,
 ): RosterMovement {
   return {
-    uid: `${SESSION}|${type}|${uid_booking ?? "none"}`,
-    type,
+    uid: `${SESSION}|${code}|${uid_booking ?? "none"}`,
+    type: MOVEMENT_KINDS[code].type,
+    ladder: uid_booking === null ? null : movementKindLadder(code),
     uid_booking,
     ...(uid_booking === null ? {} : { path_source_item: ROSTER_ROW }),
     custody,

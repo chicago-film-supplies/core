@@ -51,6 +51,9 @@ import {
   duplicateCustodySlots,
   isLossUndo,
   type Movement,
+  type MovementKindCode,
+  MOVEMENT_KINDS,
+  movementKindCodeOf,
   type MovementTypeType,
   OOS_FLAG_REASONS,
   type OOSBreakdown,
@@ -109,7 +112,12 @@ export class CustodyRefusal extends Error {
 export interface CustodyTransition {
   /** The step taken: a transition id on the outbound ladder. */
   transition: OutboundTransitionId;
-  type: MovementTypeType;
+  /**
+   * The KIND CODE of the movement the step writes: the writer builds its id
+   * from this, and its stored type is `MOVEMENT_KINDS[code].type` (ruling 222).
+   * Never a type: a `prep` and a `put_away_undo` are both a `stage`.
+   */
+  code: MovementKindCode;
   from: CustodyStage;
   to: CustodyStage;
   quantity: number;
@@ -267,7 +275,7 @@ export function applyCustodyActions(
 
     transitions.push({
       transition: rule.id,
-      type: arm.movement,
+      code: arm.movement,
       from: rule.from,
       to: rule.to,
       quantity: action.quantity,
@@ -386,8 +394,9 @@ function addsFlag(rule: OutboundStep): boolean {
 export function custodyMovementTypes(bookingType: Booking["type"]): MovementTypeType[] {
   const types: MovementTypeType[] = [];
   for (const id of OUTBOUND_TRANSITION_IDS) {
-    const movement = armFor(outboundStep(id), bookingType)?.movement ?? null;
-    if (movement !== null && !types.includes(movement)) types.push(movement);
+    const code = armFor(outboundStep(id), bookingType)?.movement ?? null;
+    const type = code === null ? null : MOVEMENT_KINDS[code].type;
+    if (type !== null && !types.includes(type)) types.push(type);
   }
   return types;
 }
@@ -430,9 +439,9 @@ export function custodyPlaces(
  * movement with no lines. Times `quantity`.
  */
 export function shelfNet(
-  t: Pick<CustodyTransition, "type" | "from" | "to" | "quantity">,
+  t: Pick<CustodyTransition, "code" | "from" | "to" | "quantity">,
 ): number {
-  const places = custodyPlaces(t.type, t);
+  const places = custodyPlaces(MOVEMENT_KINDS[t.code].type, t);
   if (places === null) return 0;
   return ((places.to === "locations" ? 1 : 0) - (places.from === "locations" ? 1 : 0)) * t.quantity;
 }
@@ -453,7 +462,7 @@ export function shelfNet(
  * order, so it holds its place.
  */
 export function isReleasingRewind(
-  t: Pick<CustodyTransition, "transition" | "type" | "from" | "to" | "quantity">,
+  t: Pick<CustodyTransition, "transition" | "code" | "from" | "to" | "quantity">,
 ): boolean {
   return CUSTODY_TRANSITIONS[t.transition].direction === "undo" && shelfNet(t) >= 0;
 }
@@ -466,7 +475,7 @@ export function isReleasingRewind(
  * resolves) go in one request. The prefix stops at the first transition that is
  * not a releasing rewind, so a row's own steps keep their order.
  */
-export function splitLeadingReleases<T extends Pick<CustodyTransition, "transition" | "type" | "from" | "to" | "quantity">>(
+export function splitLeadingReleases<T extends Pick<CustodyTransition, "transition" | "code" | "from" | "to" | "quantity">>(
   transitions: readonly T[],
 ): { first: T[]; rest: T[] } {
   let i = 0;
@@ -837,7 +846,7 @@ export function decomposeCustodyDelta(
     if (arm !== null) {
       transitions.push({
         transition: rule.id,
-        type: arm.movement,
+        code: arm.movement,
         from: rule.from,
         to: rule.to,
         quantity: s.quantity,
@@ -854,8 +863,10 @@ export function decomposeCustodyDelta(
 }
 
 /**
- * The outbound transition a STORED movement's `(type, custody, service)` is an
- * instance of, or `null` — the population assertion's lookup
+ * The outbound transition a STORED movement's `(code, custody, service)` is an
+ * instance of, or `null` — the population assertion's lookup. The code is the
+ * one its id carries (`movementKindCodeOf`), since a type no longer says which
+ * step wrote it (a `stage` is a prep or a put-away walked back).
  * (`audit-custody-rules` in the api replays every stored custody movement
  * through it).
  *
@@ -864,7 +875,7 @@ export function decomposeCustodyDelta(
  * either project (2026-09-30), so one appearing now is a finding.
  */
 export function custodyTransitionForMovement(
-  type: MovementTypeType,
+  code: MovementKindCode,
   custody: { from: CustodyStage | null; to: CustodyStage | null } | null,
   service: { from: OOSReasonType | null; to: OOSReasonType | null } | null | undefined,
   bookingType: "rental" | "sale",
@@ -872,7 +883,7 @@ export function custodyTransitionForMovement(
   const matches = (axis: TransitionServiceAxis, r: OOSReasonType | null) => axis === "none" ? r === null : r === axis;
   return OUTBOUND_TRANSITION_IDS.find((id) => {
     const rule = outboundStep(id);
-    if (armFor(rule, bookingType)?.movement !== type) return false;
+    if (armFor(rule, bookingType)?.movement !== code) return false;
     if (custody === null || custody.from !== rule.from || custody.to !== rule.to) return false;
     const axis = rule.slot.service;
     if (axis === null) return true;
@@ -1593,7 +1604,7 @@ export function planReclassification(args: {
     ok: true,
     transition: {
       transition: rule.id,
-      type: "flag",
+      code: "flag",
       from: rule.from,
       to: rule.to,
       quantity: flagged,
@@ -1617,14 +1628,16 @@ export function reclassifyRefusal(args: Parameters<typeof planReclassification>[
  * The ladder a rental extension rebooks on. Both move `held` units (ruling
  * 220): an order's between outbound bookings with `rebook_out` / `rebook_in`,
  * a subrent's (one-document-model ruling 57) between inbound bookings with
- * their twins `subrent_rebook_out` / `subrent_rebook_in` (ruling 59). The rules
- * are the same rules, so they are ONE function over this table, never a copy
- * per side; only the movement types and the nouns differ.
+ * their twins' kind codes `subrent_rebook_out` / `subrent_rebook_in` (ruling
+ * 59). The rules are the same rules, so they are ONE function over this table,
+ * never a copy per side; only the kind codes and the nouns differ. Since W2
+ * both ladders' halves are the types `rebook_out` / `rebook_in` (ruling 222),
+ * so a movement is matched by the code its id carries.
  */
 export interface RebookLadder {
-  /** The movement that puts units on the new leg's booking. */
+  /** The kind code of the movement that puts units on the new leg's booking. */
   rebookIn: "rebook_in" | "subrent_rebook_in";
-  /** The movement that takes them off the old leg's. */
+  /** The kind code of the movement that takes them off the old leg's. */
   rebookOut: "rebook_out" | "subrent_rebook_out";
   /** The collection a `rebookIn`'s counterpart booking is named under in `sources[]`. */
   bookingsCollection: "bookings" | "bookings-inbound";
@@ -1739,11 +1752,15 @@ export function extensionUndoRefusal(args: {
   if (onLeg.length === 0) return refuse("This leg holds no units an extension moved");
   const ids = new Set(onLeg.map((b) => b.uid));
   const moves = args.movements.filter((m) => m.uid_booking != null && ids.has(m.uid_booking));
-  const rebooksIn = moves.filter((m) => m.type === ladder.rebookIn);
+  const isRebookIn = (m: { uid: string }): boolean => movementKindCodeOf(m.uid) === ladder.rebookIn;
+  const rebooksIn = moves.filter(isRebookIn);
   if (rebooksIn.length === 0) return refuse("This leg was not made by an extension, so there is nothing to undo");
-  const later = moves.find((m) => m.type !== ladder.rebookIn);
+  const later = moves.find((m) => !isRebookIn(m));
   if (later !== undefined) {
-    return refuse(`This leg has had a ${later.type.replaceAll("_", " ")} since the extension, so it cannot be undone`);
+    // Named by its kind code, the operator's word for it: `subrent_out` and
+    // `return_to_supplier` are both a `rented_out`.
+    const what = movementKindCodeOf(later.uid) ?? later.type;
+    return refuse(`This leg has had a ${what.replaceAll("_", " ")} since the extension, so it cannot be undone`);
   }
   const legs = new Set(
     rebooksIn.flatMap((m) =>
@@ -1802,7 +1819,11 @@ export interface CustodyTransferMember {
 
 /** One movement half a transfer journals. */
 export interface CustodyTransferHalf {
-  type: "rebook_out" | "rebook_in" | "unprep" | "prep";
+  /**
+   * The kind code the writer builds the half's id from; its type is
+   * `MOVEMENT_KINDS[code].type` (an `unprep` half is an `unstage`).
+   */
+  code: "rebook_out" | "rebook_in" | "unprep" | "prep";
   uid_booking: string;
   quantity: number;
   custody: { from: CustodyStage | null; to: CustodyStage | null };
@@ -1908,15 +1929,15 @@ export function planCustodyTransfer(args: {
     for (const g of givers) {
       halves.push(
         sameProduct
-          ? { type: "rebook_out", uid_booking: g.m.uid, quantity: -g.delta, custody: { from: bucket, to: null }, counterpart: takers[0].m.uid, units: moved(g.m, -1) }
-          : { type: "unprep", uid_booking: g.m.uid, quantity: -g.delta, custody: { from: "staged", to: "committed" }, counterpart: takers[0].m.uid, units: [] },
+          ? { code: "rebook_out", uid_booking: g.m.uid, quantity: -g.delta, custody: { from: bucket, to: null }, counterpart: takers[0].m.uid, units: moved(g.m, -1) }
+          : { code: "unprep", uid_booking: g.m.uid, quantity: -g.delta, custody: { from: "staged", to: "committed" }, counterpart: takers[0].m.uid, units: [] },
       );
     }
     for (const t of takers) {
       halves.push(
         sameProduct
-          ? { type: "rebook_in", uid_booking: t.m.uid, quantity: t.delta, custody: { from: null, to: bucket }, counterpart: main.uid, units: moved(t.m, 1) }
-          : { type: "prep", uid_booking: t.m.uid, quantity: t.delta, custody: { from: "committed", to: "staged" }, counterpart: main.uid, units: [] },
+          ? { code: "rebook_in", uid_booking: t.m.uid, quantity: t.delta, custody: { from: null, to: bucket }, counterpart: main.uid, units: moved(t.m, 1) }
+          : { code: "prep", uid_booking: t.m.uid, quantity: t.delta, custody: { from: "committed", to: "staged" }, counterpart: main.uid, units: [] },
       );
     }
     steps.push({ bucket, halves });

@@ -108,9 +108,9 @@ One rule table keyed by stage transition (ruling 221), in menu order. A cell nam
 
 ## Movement kinds
 
-Frozen id codes (append-only, ruling 222), the type each becomes at W2, and the money facts a movement will store.
+Frozen id codes (append-only, ruling 222), the type each is, and the money facts a movement of it stores.
 
-| code | W2 type | ownership | basis source | posting document | decrease offset | twin |
+| code | type | ownership | basis source | posting document | decrease offset | twin |
 |---|---|---|---|---|---|---|
 | `prep` | `stage` | none | forbidden | none | — | `put_away_undo` |
 | `check_out` | `check_out` | none | forbidden | none | — | — |

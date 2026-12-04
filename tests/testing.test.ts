@@ -18,6 +18,7 @@ import {
   getInitialValues,
   InventoryLedgerSchema,
   MovementSchema,
+  movementMoneyFacts,
   ProductSchema,
   QuoteSchema,
   schemas,
@@ -74,6 +75,13 @@ const OVERRIDES: Record<string, Record<string, unknown>> = {
     minimum: null,
   },
   transaction: {
+    // Since W2 C12 (ruling 222) the id carries a kind code whose type is the
+    // movement's, and the stored money facts and ladder are the code's — both
+    // cross-field, the class this entry already absorbs. `prep` is a `stage`,
+    // the walker's first enum member.
+    uid: `00000000-0000-4000-8000-000000000000|prep|${BOOKING_ID}`,
+    ladder: "outbound",
+    ...movementMoneyFacts("prep", "rental", []),
     uid_booking: BOOKING_ID,
     custody: { from: "quoted", to: "staged" },
     // The row the booking spans (ruling 65a: present exactly when uid_booking
@@ -494,6 +502,8 @@ Deno.test("enum-arm search — re-chooses exactly six arms across the corpus, by
       continue;
     }
     for (const [key, node] of Object.entries(shape)) {
+      // A key the override states was chosen by hand, not by the search.
+      if (OVERRIDES[name] !== undefined && key in OVERRIDES[name]) continue;
       // deno-lint-ignore no-explicit-any
       let n: any = node;
       while (n._zod.def.innerType && n._zod.def.type !== "enum") n = n._zod.def.innerType;

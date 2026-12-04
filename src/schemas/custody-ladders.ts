@@ -262,6 +262,14 @@ export interface CustodyLadder<T extends string> {
   section_labels: Readonly<Partial<Record<LadderSectionId, string>>>;
   /** The stage a staging location holds. */
   staging: CustodyStage;
+  /**
+   * Whether the unit roster names this ladder's bookings. An outbound booking's
+   * units are `prepped` or `out` on it; a received unit is on a shelf, at a
+   * record, or out on an OUTBOUND booking, so the roster never names an
+   * inbound one. Read by `foldRosterUnits` (`utils/units.ts`), so a movement
+   * on a ladder the roster does not name only checks its units are on it.
+   */
+  roster_names_bookings: boolean;
   /** The booking statuses' traits on this ladder. */
   statuses: Readonly<Record<BookingStatusType, LadderStatusTraits>>;
   /** The initiator statuses' traits on this ladder's side. */
@@ -470,6 +478,7 @@ export const CUSTODY_LADDERS: CustodyLadders = {
     sections: ["prep", "checkout", "return", "service"],
     section_labels: { prep: "Prep", checkout: "Check Out", return: "Return", service: "Service" },
     staging: "staged",
+    roster_names_bookings: true,
     statuses: {
       quoted: { label: "Quoted" },
       committed: { label: "Reserved" },
@@ -559,6 +568,7 @@ export const CUSTODY_LADDERS: CustodyLadders = {
     sections: ["receive", "put_away", "send_back", "settle"],
     section_labels: { receive: "Receive", put_away: "Put Away", send_back: "Send Back", settle: "Settle" },
     staging: "staged",
+    roster_names_bookings: false,
     statuses: {
       quoted: { label: "Draft" },
       committed: { label: "Ordered" },

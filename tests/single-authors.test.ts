@@ -19,7 +19,14 @@ import { formatDiscriminatedRate, formatRate } from "../src/utils/money.ts";
 import { seedLineCounts } from "../src/utils/price-document.ts";
 import { businessDayWindows, FIVE_DAY_WEEK, FIXED, tier } from "./helpers/formulas.ts";
 import { cardNextStatus, cardStatusOptions, isCardFieldLocked, isEventCard } from "../src/utils/cards.ts";
-import { type Card, deriveCreditStatus, type Movement, takeBackReasonsFor } from "../src/schemas/mod.ts";
+import {
+  type Card,
+  deriveCreditStatus,
+  type Movement,
+  MOVEMENT_KINDS,
+  movementKindLadder,
+  takeBackReasonsFor,
+} from "../src/schemas/mod.ts";
 import { reclassPairReversal, standaloneReversalRefusal } from "../src/utils/movements.ts";
 import { buildDocumentTaxContext } from "../src/utils/taxes.ts";
 import { type ComponentDraft, normalizeAuthoredComponents } from "../src/utils/products.ts";
@@ -227,20 +234,26 @@ Deno.test("row 8: the seven older classes, and a shelf write-off stays reversibl
   assertEquals(standaloneReversalRefusal({ type: "count_open" }), { code: "count_boundary" });
   assertEquals(standaloneReversalRefusal({ type: "unenroll" }), { code: "roster_boundary" });
   assertEquals(standaloneReversalRefusal({ type: "check_out" as never, uid_booking: "B" }), { code: "booking", uid: "B" });
-  // The ladder of the type picks the lever: an inbound booking's movement is
-  // never pointed at PUT /bookings (7a, C3).
+  // The STORED ladder picks the lever (ruling 222: the merged type cannot say
+  // it): an inbound booking's movement is never pointed at PUT /bookings (7a, C3).
   const po = [{ collection: "purchases", uid: "PO" }] as never;
-  for (const type of ["purchase", "subrent_in", "subrent_out", "put_away", "receive_flag", "purchase_undo"] as const) {
+  for (const code of ["purchase", "subrent_in", "subrent_out", "put_away", "receive_flag", "purchase_undo"] as const) {
     assertEquals(
-      standaloneReversalRefusal({ type, uid_booking: "IB", sources: po }),
+      standaloneReversalRefusal({ type: MOVEMENT_KINDS[code].type, ladder: movementKindLadder(code), uid_booking: "IB", sources: po }),
       { code: "inbound_booking", uid: "IB" },
-      type,
+      code,
     );
   }
+  // The same type on the outbound ladder answers the booking lever.
+  assertEquals(
+    standaloneReversalRefusal({ type: "unstage", ladder: "outbound", uid_booking: "B" }),
+    { code: "booking", uid: "B" },
+  );
   // A settle names its inbound booking too, and its record still answers.
   assertEquals(
     standaloneReversalRefusal({
-      type: "return_to_supplier",
+      type: "rented_out",
+      ladder: "inbound",
       uid_booking: "IB",
       sources: [{ collection: "purchases", uid: "PO" }, { collection: "out-of-service", uid: "R" }] as never,
     }),
@@ -249,7 +262,8 @@ Deno.test("row 8: the seven older classes, and a shelf write-off stays reversibl
   // ...and so does its typed undo (7a, C3): the record PUT lowering the bucket writes it.
   assertEquals(
     standaloneReversalRefusal({
-      type: "return_to_supplier_undo",
+      type: "rented_in",
+      ladder: "inbound",
       uid_booking: "IB",
       sources: [{ collection: "purchases", uid: "PO" }, { collection: "out-of-service", uid: "R" }] as never,
     }),
@@ -260,7 +274,7 @@ Deno.test("row 8: the seven older classes, and a shelf write-off stays reversibl
   // off a flagged shelf the record is in `sources[]` only.
   assertEquals(
     standaloneReversalRefusal({
-      type: "return_to_supplier",
+      type: "rented_out",
       sources: [{ collection: "purchases", uid: "PO" }, { collection: "out-of-service", uid: "R" }] as never,
       lines: [{ location: { from: { collection: "locations", uid: "L" }, to: null } }] as never,
       service: { from: "damaged", to: null },

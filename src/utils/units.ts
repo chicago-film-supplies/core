@@ -14,6 +14,7 @@
  * @module
  */
 import {
+  CUSTODY_LADDERS,
   type CustodyStage,
   type DocSourceType,
   isCustomerCustodyStep,
@@ -285,8 +286,20 @@ export type RosterUnits = Record<string, UnitRosterEntryType>;
 /** The movement fields the fold reads. */
 export type RosterMovement = Pick<
   Movement,
-  "uid" | "type" | "uid_booking" | "custody" | "service" | "lines" | "units" | "sources" | "path_source_item"
+  "uid" | "type" | "ladder" | "uid_booking" | "custody" | "service" | "lines" | "units" | "sources" | "path_source_item"
 >;
+
+/**
+ * Whether the movement's custody is on a ladder whose bookings the roster
+ * names (`CUSTODY_LADDERS[l].roster_names_bookings`: the outbound one) — the
+ * only one the roster's `prepped` state names. Both ladders spell a staged
+ * unit `staged` since W2 C10, and since W2 a type no longer says the ladder (a
+ * `transfer` or a `rebook_in` runs on both), so the stored `ladder` decides. A
+ * unit RECEIVED onto staging stands on a shelf as far as the roster knows.
+ */
+function onRosterLadder(m: RosterMovement): boolean {
+  return m.ladder !== null && CUSTODY_LADDERS[m.ladder].roster_names_bookings;
+}
 
 /**
  * A prepped roster entry on `booking`, naming the movement's row
@@ -452,7 +465,7 @@ function checkSource(m: RosterMovement, n: number, entry: UnitRosterEntryType | 
         throw refuse();
       }
       if (
-        entry.state === "prepped" && m.custody?.from === "staged" &&
+        entry.state === "prepped" && onRosterLadder(m) && m.custody?.from === "staged" &&
         entry.uid_booking === m.uid_booking && entry.uid_location === from.uid
       ) return;
       if (entry.state === "shelf" && entry.uid_location === from.uid && entry.flag === shelfFlag(m, "from")) return;
@@ -463,12 +476,14 @@ function checkSource(m: RosterMovement, n: number, entry: UnitRosterEntryType | 
 }
 
 /**
- * A `transfer` naming a booking: staged units moving between staging
- * locations. Custody is null (the units are prepped before and after), so the
- * roster reads the booking off the subject instead.
+ * A `transfer` naming an OUTBOUND booking: prepped units moving between
+ * staging locations. Custody is null (the units are prepped before and after),
+ * so the roster reads the booking off the subject instead. An inbound restage
+ * (kind code `receipt_transfer`) moves received units, which the roster holds
+ * as shelf units, so it folds as a plain transfer.
  */
 function isRestage(m: RosterMovement): boolean {
-  return m.type === "transfer" && m.uid_booking !== null;
+  return m.type === "transfer" && m.uid_booking !== null && onRosterLadder(m);
 }
 
 function oosSource(m: RosterMovement): string | null {
@@ -489,7 +504,7 @@ function destination(
     case "out-of-service":
       return { state: "away", uid_out_of_service: to.uid };
     case "locations": {
-      if (m.custody?.to === "staged" || isRestage(m)) {
+      if ((onRosterLadder(m) && m.custody?.to === "staged") || isRestage(m)) {
         if (m.uid_booking === null) throw new RosterFoldError(`"${m.type}" preps unit ${n} onto no booking`, n);
         return preppedEntry(m, m.uid_booking, to.uid, n);
       }
@@ -747,30 +762,32 @@ export function foldRosterUnits(roster: RosterUnits, m: RosterMovement): RosterU
     moved.add(n);
   };
 
-  if (m.lines.length === 0 && (m.type === "rebook_out" || m.type === "rebook_in")) {
-    return foldRebook(roster, next, m, once);
-  }
-
-  if (m.type === "enroll" || m.type === "unenroll") return foldRosterBoundary(next, m, once);
-
-  if (m.type === "row_move_out" || m.type === "row_move_in") return foldRowMove(roster, next, m, once);
-
-  // The subrent rebook pair (one-document-model ruling 57): a subrent Extend
-  // moves `held` units from leg A's INBOUND booking to leg B's. The roster
-  // never names an inbound booking — a stocked unit stands on a shelf, at a
-  // record, or with a customer on an OUTBOUND booking — so nothing it records
-  // moves. Each named unit must still be on the roster: a rented-in unit joined
-  // it at `subrent_in` and leaves it at `subrent_out`, so one absent here was
-  // already sent back.
-  if (m.lines.length === 0 && (m.type === "subrent_rebook_out" || m.type === "subrent_rebook_in")) {
+  // An INBOUND rebook or row move (kind codes `subrent_rebook_*`,
+  // `receipt_row_move_*`; types `rebook_*` / `row_move_*` since W2): a subrent
+  // Extend moves `held` units from leg A's inbound booking to leg B's
+  // (one-document-model ruling 57), a row move re-attributes a purchase row's
+  // units. The roster never names an inbound booking — a stocked unit stands
+  // on a shelf, at a record, or with a customer on an OUTBOUND booking — so
+  // nothing it records moves. Each named unit must still be on the roster: a
+  // rented-in unit joined it at its receipt and leaves it when sent back, so
+  // one absent here was already sent back.
+  const rebook = m.type === "rebook_out" || m.type === "rebook_in";
+  const rowMove = m.type === "row_move_out" || m.type === "row_move_in";
+  if (m.ladder !== null && !onRosterLadder(m) && m.lines.length === 0 && (rebook || rowMove)) {
     for (const { number: n } of m.units) {
       once(n);
       if (next[String(n)] === undefined) {
-        throw new RosterFoldError(`"${m.type}" rebooks unit ${n}, but the unit is not on the roster`, n);
+        throw new RosterFoldError(`"${m.type}" moves unit ${n} between inbound rows, but the unit is not on the roster`, n);
       }
     }
     return roster;
   }
+
+  if (m.lines.length === 0 && rebook) return foldRebook(roster, next, m, once);
+
+  if (m.type === "enroll" || m.type === "unenroll") return foldRosterBoundary(next, m, once);
+
+  if (rowMove) return foldRowMove(roster, next, m, once);
 
   // A step wholly on the customer's side (a sale's unit lost in transit, and its
   // undo): the unit left the roster at the sale, so it must still be absent,
@@ -789,8 +806,8 @@ export function foldRosterUnits(roster: RosterUnits, m: RosterMovement): RosterU
   }
 
   if (m.lines.length === 0) {
-    const preps = m.custody?.to === "staged" && m.custody.from === "committed";
-    const unpreps = m.custody?.from === "staged" && m.custody.to === "committed";
+    const preps = onRosterLadder(m) && m.custody?.to === "staged" && m.custody.from === "committed";
+    const unpreps = onRosterLadder(m) && m.custody?.from === "staged" && m.custody.to === "committed";
     if (!preps && !unpreps) {
       throw new RosterFoldError(`"${m.type}" names units but moves nothing physically`);
     }

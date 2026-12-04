@@ -22,17 +22,26 @@ import {
   negateLines,
   parseMovementId,
   replayStartsUncounted,
-  xeroPostingFor,
 } from "../src/utils/movements.ts";
-import { getTransactionMultiplier, InventoryLedgerSchema, MOVEMENT_CONTRACTS, MOVEMENT_TYPES } from "../src/schemas/mod.ts";
+import {
+  getTransactionMultiplier,
+  InventoryLedgerSchema,
+  MOVEMENT_CONTRACTS,
+  MOVEMENT_KIND_CODES,
+  MOVEMENT_KINDS,
+  MOVEMENT_TYPES,
+} from "../src/schemas/mod.ts";
 import type {
   InventoryLedger,
   MovementContract,
   MovementCustodyType,
+  MovementKindCode,
   MovementLineType,
+  MovementOwnership,
   MovementTypeType,
 } from "../src/schemas/mod.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
+import { postByCode } from "./helpers/w1-oracle.ts";
 
 const LOC_A = "testloc1000000000000";
 const LOC_B = "testloc2000000000000";
@@ -42,6 +51,17 @@ const BOOKING = "testordr100000000000:testitem10000000000x:9c2f4a10-6b3d-4e57-8a
 const at = (uid: string) => ({ collection: "locations" as const, uid });
 const atOos = { collection: "out-of-service" as const, uid: OOS };
 const atBooking = { collection: "bookings" as const, uid: BOOKING };
+
+/**
+ * What a movement of kind `code` carries that its code decides (ruling 222):
+ * the id (built from the CODE, never the type), the merged type, and the
+ * ownership the fold reads. Spread into a fixture in place of `type`.
+ */
+const kind = (code: MovementKindCode, subject = "testprod100000000000"): {
+  uid: string;
+  type: MovementTypeType;
+  ownership: MovementOwnership;
+} => ({ uid: movementId("testsess", code, subject), type: MOVEMENT_KINDS[code].type, ownership: MOVEMENT_KINDS[code].ownership });
 
 const line = (
   quantity: number,
@@ -124,7 +144,7 @@ Deno.test("allocationSide follows the contract, so the client stays direction-ag
   assertEquals(allocationSide("check_in"), "to", "put back on a shelf");
   assertEquals(allocationSide("purchase"), "to");
   assertEquals(allocationSide("transfer"), "both");
-  assertEquals(allocationSide("prep"), "both", "off a shelf AND onto a staging location (api-cloudrun#1302)");
+  assertEquals(allocationSide("stage"), "both", "off a shelf AND onto a staging location (api-cloudrun#1302)");
   assertEquals(allocationSide("rebook_in"), null, "nothing moves: the units stay at the customer");
   // 🔴 These three ARE the place-model change, read through the one function the
   // client uses to decide which side it is picking. A damaged return names a
@@ -305,7 +325,7 @@ Deno.test("a purchase adds basis and units, and lands them on the shelf", () => 
     {
       reverses: null,
       service: null,
-      type: "purchase",
+      ...kind("purchase"),
       custody: null,
       quantity: 10,
       lines: [line(10, null, at(LOC_A))],
@@ -333,7 +353,7 @@ Deno.test("a purchase reports its unit cost as a 4dp RATE, not cent-quantized mo
     {
       reverses: null,
       service: null,
-      type: "purchase",
+      ...kind("purchase"),
       custody: null,
       quantity: 100,
       lines: [line(100, null, at(LOC_A))],
@@ -360,7 +380,7 @@ Deno.test("a cost-bearing decrease reports its unit cost at 4dp too", () => {
     {
       reverses: null,
       service: null,
-      type: "sale",
+      ...kind("sale"),
       custody: null,
       quantity: 30,
       lines: [line(30, at(LOC_A), null)],
@@ -385,7 +405,7 @@ Deno.test("a placement stamps the store's and the location's identity, on create
   // and the ledger is the only place those flags are denormalized.
   const { ledger: created } = applyMovementToLedger(
     ledger(),
-    { reverses: null, service: null, type: "purchase", custody: null, quantity: 4, lines: [line(4, null, at(LOC_A))], cost: { amount_cents: 0, unit_cost: 0, unit_costs_cents: [] } },
+    { reverses: null, service: null, ...kind("purchase"), custody: null, quantity: 4, lines: [line(4, null, at(LOC_A))], cost: { amount_cents: 0, unit_cost: 0, unit_costs_cents: [] } },
     placements,
     mockTimestamp,
   );
@@ -410,7 +430,7 @@ Deno.test("a placement stamps the store's and the location's identity, on create
   });
   const { ledger: healed } = applyMovementToLedger(
     stale,
-    { reverses: null, service: null, type: "transfer", custody: null, quantity: 1, lines: [line(1, at(LOC_A), at(LOC_B))], cost: null },
+    { reverses: null, service: null, ...kind("transfer"), custody: null, quantity: 1, lines: [line(1, at(LOC_A), at(LOC_B))], cost: null },
     placements,
     mockTimestamp,
   );
@@ -429,7 +449,7 @@ Deno.test("a sale removes the weighted-average share, not the caller's number", 
     {
       reverses: null,
       service: null,
-      type: "sale",
+      ...kind("sale"),
       custody: null,
       quantity: 2,
       lines: [line(2, at(LOC_A), null)],
@@ -464,7 +484,7 @@ Deno.test("a cost-only fold is inert: `lines: []` beside a cost moves no basis",
 
   const { ledger: inert, costAppliedCents: none } = applyMovementToLedger(
     start,
-    { reverses: null, service: null, type: "purchase", custody: null, quantity: 0, lines: [], cost },
+    { reverses: null, service: null, ...kind("purchase"), custody: null, quantity: 0, lines: [], cost },
     placements,
     mockTimestamp,
   );
@@ -478,7 +498,7 @@ Deno.test("a cost-only fold is inert: `lines: []` beside a cost moves no basis",
   // fall-through and not a fixture that could never have moved anything.
   const { ledger: moved, costAppliedCents: applied } = applyMovementToLedger(
     start,
-    { reverses: null, service: null, type: "purchase", custody: null, quantity: 10, lines: [line(10, null, at(LOC_A))], cost },
+    { reverses: null, service: null, ...kind("purchase"), custody: null, quantity: 10, lines: [line(10, null, at(LOC_A))], cost },
     placements,
     mockTimestamp,
   );
@@ -506,7 +526,7 @@ Deno.test("no contract pairs `places: null` with a required cost — the fold co
   assertEquals(
     costOnly({
       undoes: null,
-      booking_ladder: null,
+      ladders: [],
       source_item: "forbidden",
       custody: "forbidden",
       cost: "required",
@@ -525,7 +545,7 @@ Deno.test("a transfer leaves the basis exactly where it was (#286 defect 1)", ()
   const start = ledger({ quantity_held: 4, total_cost_basis_cents: 160000, average_unit_cost: 400 });
   const { ledger: next, costAppliedCents } = applyMovementToLedger(
     start,
-    { reverses: null, service: null, type: "transfer", custody: null, quantity: 4, lines: [line(4, at(LOC_A), at(LOC_B))], cost: null },
+    { reverses: null, service: null, ...kind("transfer"), custody: null, quantity: 4, lines: [line(4, at(LOC_A), at(LOC_B))], cost: null },
     placements,
     mockTimestamp,
   );
@@ -558,7 +578,7 @@ Deno.test("a full-quantity transfer through held=0 preserves the basis (#286 def
   const start = ledgerAtShelfA(4, { total_cost_basis_cents: 160000, average_unit_cost: 400 });
   const { ledger: mid } = applyMovementToLedger(
     start,
-    { reverses: null, service: null, type: "transfer", custody: null, quantity: 4, lines: [line(4, at(LOC_A), at(LOC_B))], cost: null },
+    { reverses: null, service: null, ...kind("transfer"), custody: null, quantity: 4, lines: [line(4, at(LOC_A), at(LOC_B))], cost: null },
     placements,
     mockTimestamp,
   );
@@ -574,7 +594,7 @@ Deno.test("selling the last unit zeroes both basis and average", () => {
     {
       reverses: null,
       service: null,
-      type: "sale",
+      ...kind("sale"),
       custody: null,
       quantity: 1,
       lines: [line(1, at(LOC_A), null)],
@@ -596,7 +616,7 @@ Deno.test("the fold never mutates its input ledger", () => {
     {
       reverses: null,
       service: null,
-      type: "sale",
+      ...kind("sale"),
       custody: null,
       quantity: 2,
       lines: [line(2, at(LOC_A), null)],
@@ -615,7 +635,7 @@ Deno.test("a movement into a never-held store creates the entry (#294)", () => {
     {
       reverses: null,
       service: null,
-      type: "purchase",
+      ...kind("purchase"),
       custody: null,
       quantity: 5,
       lines: [line(5, null, at(LOC_B))],
@@ -634,7 +654,7 @@ Deno.test("two lines naming the same location sum rather than collide (#287)", (
     {
       reverses: null,
       service: null,
-      type: "purchase",
+      ...kind("purchase"),
       custody: null,
       quantity: 5,
       lines: [line(3, null, at(LOC_A)), line(2, null, at(LOC_A))],
@@ -800,7 +820,7 @@ function fold(
   return applyMovementToLedger(
     start,
     {
-      type,
+      ...kind(type),
       quantity: lines.reduce((sum, l) => sum + l.quantity, 0),
       lines,
       cost: type === "write_off" ? { amount_cents: 0, unit_cost: 0, unit_costs_cents: [] } : null,
@@ -942,7 +962,7 @@ Deno.test("in_service and out_of_service always partition held", () => {
     {
       reverses: null,
       service: null,
-      type: "mark_damaged",
+      ...kind("mark_damaged"),
       custody: { from: "held", to: "damaged" },
       quantity: 4,
       lines: [line(4, atBooking, at(LOC_A))],
@@ -970,7 +990,7 @@ Deno.test("a write-off removes ownership and clears the out-of-service count", (
     {
       reverses: null,
       service: null,
-      type: "write_off",
+      ...kind("write_off"),
       custody: null,
       quantity: 4,
       lines: [line(4, atOos, null)],
@@ -1016,17 +1036,17 @@ Deno.test("a reversal of a purchase relieves EXACTLY what it added (api-cloudrun
   const cost = (cents: number) => ({ amount_cents: cents, unit_cost: 0, unit_costs_cents: [] });
   const journal = [
     // #2291 find +2 @ $0.00
-    { reverses: null, service: null, type: "find" as const, custody: null, quantity: 2, lines: [line(2, null, at(LOC_A))], cost: cost(0) },
+    { reverses: null, service: null, ...kind("find"), custody: null, quantity: 2, lines: [line(2, null, at(LOC_A))], cost: cost(0) },
     // #2297 purchase +1 @ $149.96
-    { reverses: null, service: null, type: "purchase" as const, custody: null, quantity: 1, lines: [line(1, null, at(LOC_A))], cost: cost(14996) },
+    { reverses: null, service: null, ...kind("purchase"), custody: null, quantity: 1, lines: [line(1, null, at(LOC_A))], cost: cost(14996) },
     // #2292 purchase +2 @ $149.96  — the mis-key
-    { reverses: null, service: null, type: "purchase" as const, custody: null, quantity: 2, lines: [line(2, null, at(LOC_A))], cost: cost(14996) },
+    { reverses: null, service: null, ...kind("purchase"), custody: null, quantity: 2, lines: [line(2, null, at(LOC_A))], cost: cost(14996) },
     // #2294 purchase +1 @ $149.96  — the mis-key again
-    { reverses: null, service: null, type: "purchase" as const, custody: null, quantity: 1, lines: [line(1, null, at(LOC_A))], cost: cost(14996) },
+    { reverses: null, service: null, ...kind("purchase"), custody: null, quantity: 1, lines: [line(1, null, at(LOC_A))], cost: cost(14996) },
     // #2293 reverses #2292
-    { reverses: "m2292", service: null, type: "purchase" as const, custody: null, quantity: 2, lines: [line(2, at(LOC_A), null)], cost: cost(-14996) },
+    { reverses: "m2292", service: null, ...kind("purchase"), custody: null, quantity: 2, lines: [line(2, at(LOC_A), null)], cost: cost(-14996) },
     // #2296 reverses #2294
-    { reverses: "m2294", service: null, type: "purchase" as const, custody: null, quantity: 1, lines: [line(1, at(LOC_A), null)], cost: cost(-14996) },
+    { reverses: "m2294", service: null, ...kind("purchase"), custody: null, quantity: 1, lines: [line(1, at(LOC_A), null)], cost: cost(-14996) },
   ];
 
   let folded = ledger();
@@ -1048,9 +1068,9 @@ Deno.test("reversing an increase is exact even when an unrelated purchase interv
   let folded = ledger();
   for (
     const m of [
-      { reverses: null, service: null, type: "purchase" as const, custody: null, quantity: 1, lines: [line(1, null, at(LOC_A))], cost: cost(10000) },
-      { reverses: null, service: null, type: "purchase" as const, custody: null, quantity: 9, lines: [line(9, null, at(LOC_A))], cost: cost(900) },
-      { reverses: "m1", service: null, type: "purchase" as const, custody: null, quantity: 1, lines: [line(1, at(LOC_A), null)], cost: cost(-10000) },
+      { reverses: null, service: null, ...kind("purchase"), custody: null, quantity: 1, lines: [line(1, null, at(LOC_A))], cost: cost(10000) },
+      { reverses: null, service: null, ...kind("purchase"), custody: null, quantity: 9, lines: [line(9, null, at(LOC_A))], cost: cost(900) },
+      { reverses: "m1", service: null, ...kind("purchase"), custody: null, quantity: 1, lines: [line(1, at(LOC_A), null)], cost: cost(-10000) },
     ]
   ) folded = applyMovementToLedger(folded, m, placements, mockTimestamp).ledger;
 
@@ -1071,7 +1091,7 @@ Deno.test("⚠️ reversing a DECREASE was already exact, and is unchanged (#115
     {
       reverses: "m1158",
       service: null,
-      type: "adjustment_decrease",
+      ...kind("adjustment_decrease"),
       custody: null,
       quantity: 1,
       lines: [line(1, null, at(LOC_A))],
@@ -1093,7 +1113,7 @@ Deno.test("🔴 a reversal relieving more basis than exists REPORTS the shortfal
     {
       reverses: "mX",
       service: null,
-      type: "purchase",
+      ...kind("purchase"),
       custody: null,
       quantity: 1,
       lines: [line(1, at(LOC_A), null)],
@@ -1116,7 +1136,7 @@ Deno.test("a non-reversal decrease still relieves the weighted-average share", (
     {
       reverses: null,
       service: null,
-      type: "sale",
+      ...kind("sale"),
       custody: null,
       quantity: 1,
       lines: [line(1, at(LOC_A), null)],
@@ -1203,7 +1223,7 @@ Deno.test("uncounted: a sale off a booking leaves the count null and moves no ba
     {
       reverses: null,
       service: null,
-      type: "sale",
+      ...kind("sale"),
       custody: { from: "held", to: null },
       quantity: 6,
       lines: [line(6, atBooking, null)],
@@ -1229,7 +1249,7 @@ Deno.test("uncounted: a lost unit is a real out-of-service count, with no in-ser
     {
       reverses: null,
       service: null,
-      type: "mark_lost",
+      ...kind("mark_lost"),
       custody: { from: "held", to: "lost" },
       quantity: 2,
       lines: [line(2, atBooking, atOos)],
@@ -1253,7 +1273,7 @@ Deno.test("uncounted: a cost-bearing increase REPORTS its cost instead of invent
     {
       reverses: null,
       service: null,
-      type: "purchase",
+      ...kind("purchase"),
       custody: null,
       quantity: 10,
       lines: [line(10, null, at(LOC_A))],
@@ -1283,7 +1303,7 @@ Deno.test("uncounted: deriveServiceQuantities keeps a null held null, and a coun
 
 Deno.test("lineless: on an uncounted ledger every ladder step folds to nothing but updated_at", () => {
   const start = uncounted();
-  const steps: Array<[MovementTypeType, { from: string | null; to: string | null }]> = [
+  const steps: Array<[MovementKindCode, { from: string | null; to: string | null }]> = [
     ["check_out", { from: "staged", to: "held" }],
     ["check_in", { from: "held", to: "ended" }],
     ["mark_damaged", { from: "held", to: "damaged" }],
@@ -1296,11 +1316,11 @@ Deno.test("lineless: on an uncounted ledger every ladder step folds to nothing b
       {
         reverses: null,
         service: null,
-        type,
+        ...kind(type),
         custody: custody as MovementCustodyType,
         quantity: 3,
         lines: [],
-        cost: MOVEMENT_CONTRACTS[type].cost === "required" ? { amount_cents: 0, unit_cost: 0, unit_costs_cents: [] } : null,
+        cost: MOVEMENT_CONTRACTS[MOVEMENT_KINDS[type].type].cost === "required" ? { amount_cents: 0, unit_cost: 0, unit_costs_cents: [] } : null,
       },
       placements,
       mockTimestamp,
@@ -1320,7 +1340,7 @@ Deno.test("lineless: the same document on a COUNTED ledger is reported, so the w
   const lineless = {
     reverses: null,
     service: null,
-    type: "check_out" as const,
+    ...kind("check_out"),
     custody: { from: "staged", to: "held" } as MovementCustodyType,
     quantity: 3,
     lines: [],
@@ -1345,7 +1365,7 @@ Deno.test("lineless: the same document on a COUNTED ledger is reported, so the w
   // four named exemptions, which only the writer can recognise.
   const prep = applyMovementToLedger(
     counted,
-    { ...lineless, type: "prep", custody: { from: "committed", to: "staged" } as MovementCustodyType },
+    { ...lineless, ...kind("prep"), custody: { from: "committed", to: "staged" } as MovementCustodyType },
     placements,
     mockTimestamp,
   );
@@ -1354,7 +1374,7 @@ Deno.test("lineless: the same document on a COUNTED ledger is reported, so the w
   // A rebook has no places at all, so its empty lines are the norm, not a report.
   const rebook = applyMovementToLedger(
     counted,
-    { ...lineless, type: "rebook_out", custody: { from: "held", to: null } as MovementCustodyType },
+    { ...lineless, ...kind("rebook_out"), custody: { from: "held", to: null } as MovementCustodyType },
     placements,
     mockTimestamp,
   );
@@ -1372,7 +1392,7 @@ Deno.test("a typed reversal relieves exactly: a no-refund return's undo relieves
     {
       reverses: null,
       service: null,
-      type: "sale_return_undo",
+      ...kind("sale_return_undo"),
       custody: { from: "ended", to: "held" },
       quantity: 1,
       lines: [line(1, at(LOC_A), null)],
@@ -1390,7 +1410,7 @@ Deno.test("a typed reversal relieves exactly: a no-refund return's undo relieves
     {
       reverses: null,
       service: null,
-      type: "sale_return_undo",
+      ...kind("sale_return_undo"),
       custody: { from: "ended", to: "held" },
       quantity: 1,
       lines: [line(1, at(LOC_A), null)],
@@ -1409,7 +1429,7 @@ Deno.test("a `reverses` reversal of a $0 increase relieves $0 (the widening to <
     {
       reverses: "mFind",
       service: null,
-      type: "find",
+      ...kind("find"),
       custody: null,
       quantity: 1,
       lines: [line(1, at(LOC_A), null)],
@@ -1421,28 +1441,31 @@ Deno.test("a `reverses` reversal of a $0 increase relieves $0 (the widening to <
   assertEquals(costAppliedCents, 0, "it used to relieve the $30 weighted share of a unit the find added for nothing");
 });
 
-Deno.test("isReversing: a `reverses` reversal or an undo type; never a forward movement", () => {
-  assertEquals(isReversing({ type: "purchase", reverses: "m1" }), true);
-  assertEquals(isReversing({ type: "sale_undo", reverses: null }), true);
-  assertEquals(isReversing({ type: "check_out_undo", reverses: null }), true);
-  assertEquals(isReversing({ type: "sale", reverses: null }), false);
-  assertEquals(isReversing({ type: "sale_lost", reverses: null }), false);
+Deno.test("isReversing: a `reverses` reversal or an undo CODE; never a forward movement", () => {
+  assertEquals(isReversing({ ...kind("purchase"), reverses: "m1" }), true);
+  assertEquals(isReversing({ ...kind("sale_undo"), reverses: null }), true);
+  assertEquals(isReversing({ ...kind("check_out_undo"), reverses: null }), true);
+  assertEquals(isReversing({ ...kind("sale"), reverses: null }), false);
+  assertEquals(isReversing({ ...kind("sale_lost"), reverses: null }), false);
+  // Read off the CODE, because the merged type cannot say it (ruling 222).
+  assertEquals(isReversing({ ...kind("unprep"), reverses: null }), true);
+  assertEquals(isReversing({ ...kind("put_away"), reverses: null }), false);
 });
 
 Deno.test("xeroPostingFor: a typed reversal posts as its forward would, negated — no new posting row", () => {
   // A sale posts on accounts receivable, so its undo does too.
-  assertEquals(xeroPostingFor("sale_undo", "sale", 1500, 1), { kind: "skip", reason: "sale_posts_on_accrec" });
-  // A refunded return posts on accounts receivable; so does its undo, read as a magnitude.
-  assertEquals(xeroPostingFor("sale_return_undo", "sale", -2500, -1), { kind: "skip", reason: "refunded_return_posts_on_accrec" });
+  assertEquals(postByCode("sale_undo", "sale", 1500, 1), { kind: "skip", reason: "sale_posts_on_accrec" });
+  // A refunded return posts on accounts receivable; so does its undo — the undo names the credit note too.
+  assertEquals(postByCode("sale_return_undo", "sale", -2500, -1), { kind: "skip", reason: "refunded_return_posts_on_accrec" });
   // A no-refund return of a retail unit bills DR retail / CR clearing; its undo is that bill, negated.
-  const forward = xeroPostingFor("sale_return", "sale", 0, 1);
-  const undo = xeroPostingFor("sale_return_undo", "sale", 0, -1);
-  assertEquals(forward.kind, "bill");
-  assertEquals(undo, { ...forward, direction: -1 } as typeof undo);
+  const forward = postByCode("sale_return", "sale", 0, 1);
+  const undo = postByCode("sale_return_undo", "sale", 0, -1);
+  assert(forward.kind === "bill");
+  assertEquals(undo, { ...forward, direction: -1 });
   // Asked with no document, the undo's own direction is the forward's negated.
-  assertEquals(xeroPostingFor("sale_return_undo", "sale", 0, null), undo);
+  assertEquals(postByCode("sale_return_undo", "sale", 0, null), undo);
   // The custody-only losses are not Xero's business.
-  assertEquals(xeroPostingFor("sale_lost", "sale", null, null), { kind: "skip", reason: "no_cost_contract" });
+  assertEquals(postByCode("sale_lost", "sale", null, null), { kind: "skip", reason: "no_cost_contract" });
 });
 
 // ── consumeNewestFirst (stock campaign P1, decision 6) ──────────────
@@ -1526,7 +1549,7 @@ function boundary(
   return {
     reverses: null,
     service,
-    type,
+    ...kind(type),
     custody: null,
     quantity: lines.reduce((n, l) => n + l.quantity, 0),
     lines,
@@ -1572,7 +1595,7 @@ Deno.test("count_open with nothing off-shelf is a lineless zero that still count
   // type on an uncounted ledger leaves the count null — the open is what counts.
   const custody = applyMovementToLedger(
     uncounted(),
-    { ...boundary("count_open"), type: "return_to_service" },
+    { ...boundary("count_open"), ...kind("return_to_service") },
     placements,
     mockTimestamp,
   );
@@ -1655,7 +1678,7 @@ Deno.test("enroll / unenroll move nothing on the ledger — even where the in-pl
       {
         reverses: null,
         service: { from: "damaged", to: "damaged" },
-        type,
+        ...kind(type),
         custody: null,
         quantity: 2,
         lines: [line(2, { collection: "locations", uid: LOC_A }, { collection: "locations", uid: LOC_A })],
@@ -1678,7 +1701,7 @@ Deno.test("the fold stamps a placement's role onto the ledger location; an absen
   const prep = {
     reverses: null,
     service: null,
-    type: "prep" as const,
+    ...kind("prep"),
     custody: { from: "committed", to: "staged" } as MovementCustodyType,
     quantity: 2,
     lines: [line(2, at(LOC_A), at(LOC_B))],
@@ -1697,7 +1720,7 @@ Deno.test("the fold stamps a placement's role onto the ledger location; an absen
   assertEquals(InventoryLedgerSchema.safeParse(folded).success, true);
 
   // A caller predating `role` passes none, and cannot erase the stored one.
-  const back = { ...prep, type: "unprep" as const, custody: { from: "staged", to: "committed" } as MovementCustodyType, lines: [line(1, at(LOC_B), at(LOC_A))] };
+  const back = { ...prep, ...kind("unprep"), custody: { from: "staged", to: "committed" } as MovementCustodyType, lines: [line(1, at(LOC_B), at(LOC_A))] };
   const again = applyMovementToLedger(folded, back, placements, mockTimestamp).ledger;
   assertEquals(again.store_breakdown[0].locations.find((l) => l.uid_location === LOC_B)?.role, "staging");
 });
@@ -1711,16 +1734,16 @@ Deno.test("the fold stamps a placement's role onto the ledger location; an absen
 type FoldMovement = Parameters<typeof applyMovementToLedger>[1];
 
 const hireIn = (q: number): FoldMovement => ({
-  reverses: null, service: null, type: "subrent_in", custody: null, quantity: q, lines: [line(q, null, at(LOC_A))], cost: null,
+  reverses: null, service: null, ...kind("subrent_in"), custody: null, quantity: q, lines: [line(q, null, at(LOC_A))], cost: null,
 });
 const hireOut = (q: number): FoldMovement => ({
-  reverses: null, service: null, type: "subrent_out", custody: null, quantity: q, lines: [line(q, at(LOC_A), null)], cost: null,
+  reverses: null, service: null, ...kind("subrent_out"), custody: null, quantity: q, lines: [line(q, at(LOC_A), null)], cost: null,
 });
 /** Settle `q` lost rented units from their out-of-service record (api-cloudrun#1360). */
 const settleLost = (q: number): FoldMovement => ({
   reverses: null,
   service: { from: "lost", to: null },
-  type: "return_to_supplier",
+  ...kind("return_to_supplier"),
   custody: null,
   quantity: q,
   lines: [line(q, atOos, null)],
@@ -1730,7 +1753,7 @@ const settleLost = (q: number): FoldMovement => ({
 const settleFlagged = (q: number): FoldMovement => ({
   reverses: null,
   service: { from: "damaged", to: null },
-  type: "return_to_supplier",
+  ...kind("return_to_supplier"),
   custody: null,
   quantity: q,
   lines: [line(q, at(LOC_A), null)],
@@ -1746,7 +1769,7 @@ const reversalOf = (m: FoldMovement): FoldMovement => ({
 const writeOff = (q: number): FoldMovement => ({
   reverses: null,
   service: null,
-  type: "write_off",
+  ...kind("write_off"),
   custody: null,
   quantity: q,
   lines: [line(q, at(LOC_A), null)],
@@ -1759,9 +1782,9 @@ Deno.test("subrent: every typed undo (7a C3) moves quantity_rented_in with held,
   // An undo is its own type (the forward's lines, reversed in direction), never a
   // `reverses` reversal. Before the undos joined SUBRENT_MOVEMENT_TYPES a
   // send-back's undo restored held to 20 and left rented_in at 0.
-  const undoOf = (m: FoldMovement, type: FoldMovement["type"]): FoldMovement => ({
+  const undoOf = (m: FoldMovement, code: MovementKindCode): FoldMovement => ({
     ...m,
-    type,
+    ...kind(code),
     lines: m.lines.map((l) => ({ ...l, location: { from: l.location.to, to: l.location.from } })),
     service: m.service === null ? null : { from: m.service.to, to: m.service.from },
   });
@@ -1833,7 +1856,7 @@ Deno.test("subrent: only a subrent type moves quantity_rented_in", () => {
 Deno.test("settle: a 10-unit hire, 1 flagged and settled off its shelf, 9 returned — back to pre-hire, basis untouched", () => {
   const hired = applyMovementToLedger(steamer(), hireIn(10), placements, mockTimestamp).ledger;
   const flag: FoldMovement = {
-    reverses: null, service: { from: null, to: "damaged" }, type: "flag", custody: null, quantity: 1,
+    reverses: null, service: { from: null, to: "damaged" }, ...kind("flag"), custody: null, quantity: 1,
     lines: [line(1, at(LOC_A), at(LOC_A))], cost: null,
   };
   const flagged = applyMovementToLedger(hired, flag, placements, mockTimestamp).ledger;
@@ -1856,7 +1879,7 @@ Deno.test("settle: a 10-unit hire, 1 flagged and settled off its shelf, 9 return
 Deno.test("settle: the same hire with 1 unit lost at the record — settled from the record place", () => {
   const hired = applyMovementToLedger(steamer(), hireIn(10), placements, mockTimestamp).ledger;
   const lose: FoldMovement = {
-    reverses: null, service: { from: null, to: "lost" }, type: "send_away", custody: null, quantity: 1,
+    reverses: null, service: { from: null, to: "lost" }, ...kind("send_away"), custody: null, quantity: 1,
     lines: [line(1, at(LOC_A), atOos)], cost: null,
   };
   const lost = applyMovementToLedger(hired, lose, placements, mockTimestamp).ledger;
@@ -1876,14 +1899,14 @@ Deno.test("settle: the same hire with 1 unit lost at the record — settled from
 Deno.test("settle: each reversal restores the ledger exactly", () => {
   const hired = applyMovementToLedger(steamer(), hireIn(10), placements, mockTimestamp).ledger;
   const lost = applyMovementToLedger(hired, {
-    reverses: null, service: { from: null, to: "lost" }, type: "send_away", custody: null, quantity: 1,
+    reverses: null, service: { from: null, to: "lost" }, ...kind("send_away"), custody: null, quantity: 1,
     lines: [line(1, at(LOC_A), atOos)], cost: null,
   }, placements, mockTimestamp).ledger;
   const fromRecord = applyMovementToLedger(lost, settleLost(1), placements, mockTimestamp).ledger;
   assertEquals(applyMovementToLedger(fromRecord, reversalOf(settleLost(1)), placements, mockTimestamp).ledger, lost);
 
   const flagged = applyMovementToLedger(hired, {
-    reverses: null, service: { from: null, to: "damaged" }, type: "flag", custody: null, quantity: 1,
+    reverses: null, service: { from: null, to: "damaged" }, ...kind("flag"), custody: null, quantity: 1,
     lines: [line(1, at(LOC_A), at(LOC_A))], cost: null,
   }, placements, mockTimestamp).ledger;
   const fromShelf = applyMovementToLedger(flagged, settleFlagged(1), placements, mockTimestamp).ledger;
@@ -1901,7 +1924,7 @@ Deno.test("settle: more than is rented in is refused by the ledger schema, not a
 });
 
 Deno.test("subrent: count_close zeroes rented-in", () => {
-  const close = { reverses: null, service: null, type: "count_close" as const, custody: null, quantity: 0, lines: [], cost: null };
+  const close = { reverses: null, service: null, ...kind("count_close"), custody: null, quantity: 0, lines: [], cost: null };
   const closed = applyMovementToLedger(ledger({ quantity_held: 3, quantity_in_service: 3, quantity_rented_in: 3 }), close, placements, mockTimestamp).ledger;
   assertEquals(closed.quantity_rented_in, 0);
 });
@@ -1937,13 +1960,13 @@ Deno.test("subrent property: interleaving subrent_in / subrent_out / return_to_s
       if (rand(2) === 0) {
         const pick = rented > 0 ? rand(3) : 0;
         const m = pick === 0 ? hireIn(rand(40) + 1) : pick === 1 ? hireOut(rand(rented) + 1) : settleLost(rand(rented) + 1);
-        if (m.type === "return_to_supplier") settles++;
+        if (m.uid === kind("return_to_supplier").uid) settles++;
         hired = applyMovementToLedger(hired, m, placements, mockTimestamp).ledger;
       }
       const owned = (plain.quantity_held ?? 0);
       const q = owned > 0 && rand(2) === 0 ? -(rand(owned) + 1) : rand(30) + 1;
       const m: FoldMovement = q > 0
-        ? { reverses: null, service: null, type: "purchase", custody: null, quantity: q, lines: [line(q, null, at(LOC_A))], cost: cost(rand(5_000_00)) }
+        ? { reverses: null, service: null, ...kind("purchase"), custody: null, quantity: q, lines: [line(q, null, at(LOC_A))], cost: cost(rand(5_000_00)) }
         : { ...writeOff(-q) };
       const a = applyMovementToLedger(plain, m, placements, mockTimestamp);
       const b = applyMovementToLedger(hired, m, placements, mockTimestamp);
@@ -1971,10 +1994,10 @@ Deno.test("subrent property companion: a fold averaging over HELD would disagree
   assertEquals(heldAverage === hired.average_unit_cost, false);
 });
 
-Deno.test("parseMovementId: round-trips every movement type, and refuses an id not of the three-segment shape", () => {
-  for (const type of MOVEMENT_TYPES) {
-    const id = movementId("sess", type, "a:b:c");
-    assertEquals(parseMovementId(id), { uuidSession: "sess", type, subject: "a:b:c" });
+Deno.test("parseMovementId: round-trips every kind code, and refuses an id not of the three-segment shape", () => {
+  for (const code of MOVEMENT_KIND_CODES) {
+    const id = movementId("sess", code, "a:b:c");
+    assertEquals(parseMovementId(id), { uuidSession: "sess", code, subject: "a:b:c" });
   }
   for (const bad of ["", "testoosLegacy0000000", "sess|mark_lost", "sess|not_a_type|x", "sess||x", "|mark_lost|x", "sess|mark_lost|", "a|mark_lost|b|c"]) {
     assertEquals(parseMovementId(bad), null, bad);

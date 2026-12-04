@@ -75,10 +75,10 @@ Deno.test("getInitialValues — enum fields use first value", () => {
   // the same property, so the arm keeps its subject rather than losing it.
   //
   // First member of MOVEMENT_TYPES, which now leads with the custody-bearing
-  // fulfillment events. Forms pick their options from
-  // getDisplayTransactionTypes(), not from this synthesized default.
+  // fulfillment events (`stage` since W2 C12, ruling 222). Forms pick their
+  // options from getDisplayTransactionTypes(), not from this synthesized default.
   const txResult = getInitialValues(MovementSchema);
-  assertEquals(txResult.type, "prep");
+  assertEquals(txResult.type, "stage");
 
   const taxResult = getInitialValues(TaxRateSchema);
   assertEquals(taxResult.type, "percent");

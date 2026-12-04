@@ -15,12 +15,14 @@ import {
   InboundBookingSchema,
   type LocationRoleType,
   MOVEMENT_CONTRACTS,
-  type MovementTypeType,
+  MOVEMENT_KINDS,
+  type MovementKindCode,
+  movementKindLadder,
   UnitRosterEntry,
 } from "../src/schemas/mod.ts";
+import { movementId } from "../src/utils/movements.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
 import {
-  movementLadder,
   rowMovePairs,
   type StagedClaim,
   type StagedClaimMovement,
@@ -62,14 +64,15 @@ const T0 = Date.parse("2026-11-20T12:00:00.000Z");
 
 /** One movement, numbered and recorded in call order (post-rebuild, so replay order is record order). */
 function mv(
-  type: MovementTypeType,
+  code: MovementKindCode,
   over: Partial<StagedClaimMovement> = {},
 ): StagedClaimMovement {
   seq += 1;
   const iso = new Date(T0 + seq * 1000).toISOString();
   return {
-    uid: `m${seq}`,
-    type,
+    uid: movementId(`session-${seq}`, code, `m${seq}`),
+    type: MOVEMENT_KINDS[code].type,
+    ladder: movementKindLadder(code),
     uid_booking: B,
     uuid_session: `session-${seq}`,
     custody: null,
@@ -226,7 +229,7 @@ function rowMoveJournal(
   const key = CUSTODY_LADDERS[ladder].staging;
   const nets = new Map([...heldByRow].map(([k, n]) => [k, { [key]: n } as never]));
   return rowMovePairs(ladder, moves, nets).map((h) =>
-    mv(h.type, { custody: h.custody, path_source_item: h.path_source_item, uuid_session: session })
+    mv(h.code, { custody: h.custody, path_source_item: h.path_source_item, uuid_session: session })
   );
 }
 
@@ -481,9 +484,14 @@ Deno.test("InboundBookingSchema: Σ claims are bounded by RECEIVED", () => {
 
 // ── The roster (D4) ─────────────────────────────────────────────────
 
-function roster(units: RosterMovement["units"], over: Partial<RosterMovement> & Pick<RosterMovement, "type">): RosterMovement {
+function roster(
+  units: RosterMovement["units"],
+  { code, ...over }: Partial<RosterMovement> & { code: MovementKindCode },
+): RosterMovement {
   return {
-    uid: `roster-${over.type}`,
+    uid: movementId("roster", code, B),
+    type: MOVEMENT_KINDS[code].type,
+    ladder: movementKindLadder(code),
     uid_booking: B,
     custody: null,
     service: null,
@@ -499,18 +507,18 @@ const shelfOf = (...ns: number[]): RosterUnits =>
 
 Deno.test("foldRosterUnits: a prep names its row on the prepped entry; a row-move pair re-keys it", () => {
   const prepped = foldRosterUnits(shelfOf(1, 2, 3), roster(unitsOf(1, 2), {
-    type: "prep",
+    code: "prep",
     custody: { from: "committed", to: "staged" },
     path_source_item: ROW_A,
     lines: [{ quantity: 2, location: { from: loc(SHELF), to: loc(BACK) }, units: [1, 2] }],
   }));
   assertEquals(prepped["1"], { state: "prepped", uid_booking: B, path_source_item: ROW_A, uid_location: BACK });
 
-  const out = roster(unitsOf(1, 2), { type: "row_move_out", custody: { from: "staged", to: null }, path_source_item: ROW_A });
+  const out = roster(unitsOf(1, 2), { code: "row_move_out", custody: { from: "staged", to: null }, path_source_item: ROW_A });
   assertEquals(foldRosterUnits(prepped, out), prepped, "the out half only checks");
   const moved = foldRosterUnits(
     foldRosterUnits(prepped, out),
-    roster(unitsOf(1, 2), { type: "row_move_in", custody: { from: null, to: "staged" }, path_source_item: ROW_B }),
+    roster(unitsOf(1, 2), { code: "row_move_in", custody: { from: null, to: "staged" }, path_source_item: ROW_B }),
   );
   assertEquals(moved["2"], { state: "prepped", uid_booking: B, path_source_item: ROW_B, uid_location: BACK });
   assertEquals(moved["3"], prepped["3"], "an unnamed unit is untouched");
@@ -520,7 +528,7 @@ Deno.test("foldRosterUnits: a prep naming no row, and a restage of another row's
   assertThrows(
     () =>
       foldRosterUnits(shelfOf(1), roster(unitsOf(1), {
-        type: "prep",
+        code: "prep",
         custody: { from: "committed", to: "staged" },
         lines: [{ quantity: 1, location: { from: loc(SHELF), to: loc(BACK) }, units: [1] }],
       })),
@@ -530,7 +538,7 @@ Deno.test("foldRosterUnits: a prep naming no row, and a restage of another row's
   const prepped: RosterUnits = { "1": { state: "prepped", uid_booking: B, path_source_item: ROW_A, uid_location: BACK } };
   const restage = (row: string[]) =>
     roster(unitsOf(1), {
-      type: "transfer",
+      code: "transfer",
       path_source_item: row,
       lines: [{ quantity: 1, location: { from: loc(BACK), to: loc(FRONT) }, units: [1] }],
     });
@@ -546,12 +554,12 @@ Deno.test("foldRosterUnits: a prep naming no row, and a restage of another row's
 Deno.test("foldRosterUnits: a row-move out half naming a unit of ANOTHER row, or a non-prepped key, is refused", () => {
   const prepped: RosterUnits = { "1": { state: "prepped", uid_booking: B, path_source_item: ROW_A, uid_location: BACK } };
   assertThrows(
-    () => foldRosterUnits(prepped, roster(unitsOf(1), { type: "row_move_out", custody: { from: "staged", to: null }, path_source_item: ROW_B })),
+    () => foldRosterUnits(prepped, roster(unitsOf(1), { code: "row_move_out", custody: { from: "staged", to: null }, path_source_item: ROW_B })),
     RosterFoldError,
     "prepped for row",
   );
   assertThrows(
-    () => foldRosterUnits(prepped, roster(unitsOf(1), { type: "row_move_out", custody: { from: "held", to: null }, path_source_item: ROW_A })),
+    () => foldRosterUnits(prepped, roster(unitsOf(1), { code: "row_move_out", custody: { from: "held", to: null }, path_source_item: ROW_A })),
     RosterFoldError,
     "only a prepped row move names units",
   );
@@ -571,11 +579,14 @@ Deno.test("UnitRosterEntry: a prepped entry names a row, and the row must be on 
 
 // ── The inbound restage twin (D8) ───────────────────────────────────
 
-Deno.test("receipt_transfer: on the INBOUND ladder, custody forbidden, a booking required", () => {
-  assertEquals(movementLadder("receipt_transfer"), "inbound");
-  assertEquals(movementLadder("transfer"), "outbound");
-  const c = MOVEMENT_CONTRACTS.receipt_transfer;
-  assertEquals([c.custody, c.booking, c.service, c.units], ["forbidden", "required", "forbidden", "allowed"]);
+Deno.test("receipt_transfer: on the INBOUND ladder, a `transfer`; its booking is required by its code (ruling 222)", () => {
+  assertEquals(movementKindLadder("receipt_transfer"), "inbound");
+  assertEquals(movementKindLadder("transfer"), "outbound");
+  assertEquals(MOVEMENT_KINDS.receipt_transfer.type, "transfer");
+  const c = MOVEMENT_CONTRACTS.transfer;
+  // The type's booking is optional (an outbound transfer may name none); the
+  // inbound code's is required, by the per-code rule in `checkMovementKind`.
+  assertEquals([c.custody, c.booking, c.service, c.units], ["forbidden", "optional", "nullable", "allowed"]);
   assertEquals(c.places, { from: ["locations"], to: ["locations"] });
 });
 
@@ -594,7 +605,7 @@ Deno.test("receipt_transfer: moves the named purchase row's received claims, nev
 
 Deno.test("receipt_transfer: the roster moves an unflagged SHELF unit at its from, and refuses one elsewhere", () => {
   const m = roster(unitsOf(7), {
-    type: "receipt_transfer",
+    code: "receipt_transfer",
     path_source_item: ROW_A,
     lines: [{ quantity: 1, location: { from: loc(BACK), to: loc(FRONT) }, units: [7] }],
   });

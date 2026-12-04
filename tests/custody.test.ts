@@ -33,6 +33,7 @@ import {
   OUTBOUND_TRANSITION_IDS,
   type OutboundTransitionId,
   transitionSlot,
+  type MovementKindCode,
   type MovementTypeType,
   CUSTODY_STAGES,
   PLAN_STAGES,
@@ -81,6 +82,7 @@ import {
   serviceMovesFor,
   serviceUnitMovesFor,
 } from "../src/utils/custody.ts";
+import { movementId } from "../src/utils/movements.ts";
 import { deriveOOSStatus } from "../src/utils/out-of-service.ts";
 import { oosConsumes } from "../src/utils/stock.ts";
 import * as oracle from "./helpers/custody-oracle.ts";
@@ -105,8 +107,8 @@ function booking(
 /** The row every action in this file acts for (ruling 65a: an action names its row). */
 const ROW = ["9c2f4a10-6b3d-4e57-8a91-0d5e7c3b2f48", "testprod100000000000"];
 
-const shape = (ts: { type: string; from: string; to: string; quantity: number }[]) =>
-  ts.map((t) => `${t.type}:${t.from}→${t.to}×${t.quantity}`);
+const shape = (ts: { code: string; from: string; to: string; quantity: number }[]) =>
+  ts.map((t) => `${t.code}:${t.from}→${t.to}×${t.quantity}`);
 
 /** Every breakdown over the six fulfillment keys summing to `q`. */
 function statesAt(
@@ -164,7 +166,7 @@ Deno.test("custody - markReasonOf names every mark's reason and nothing else (G1
 Deno.test("custody - the type ↔ custody-pair binding the contracts lack (tests/transaction.test.ts custodyFor)", () => {
   // Every custody-bearing fixture pair in `tests/transaction.test.ts` is a
   // transition, and the transitions are the only pairs a type may carry.
-  const fixture: Array<[MovementTypeType, CustodyStage, CustodyStage, "rental" | "sale"]> = [
+  const fixture: Array<[MovementKindCode, CustodyStage, CustodyStage, "rental" | "sale"]> = [
     ["prep", "committed", "staged", "rental"],
     ["check_out", "staged", "held", "rental"],
     ["check_in", "held", "ended", "rental"],
@@ -223,7 +225,7 @@ Deno.test("custody - PARITY: decomposeCustodyDelta ≡ deriveCustodyTransitions 
       assertEquals(got.matched, exact, `matched disagrees with the oracle's replay: ${pair}`);
       // The api's sweep files the refused two-origin loss family apart from the
       // unmatched count; so does this one, so the two numbers mean the same.
-      if (old.filter((t) => t.type === "mark_lost").length === 2) twoOrigin++;
+      if (old.filter((t) => t.code === "mark_lost").length === 2) twoOrigin++;
       else if (!got.matched) unmatched++;
     }
   }
@@ -276,7 +278,7 @@ Deno.test("custody - a sale decomposes exactly as a rental does, through its own
       assertEquals(sale.steps, rental.steps, pair);
       assertEquals(sale.matched, rental.matched, pair);
       assertEquals(
-        sale.transitions.map((t) => t.type),
+        sale.transitions.map((t) => t.code),
         sale.steps.map((st) => transitionSlot("outbound", st.transition).arms.sale!.movement),
         pair,
       );
@@ -371,7 +373,7 @@ Deno.test("custody - flag after return (G2): check in 3, flag 2 cleaning in the 
   ]);
   assertEquals(r.breakdown, bd({ ended: 1, cleaning: 2 }));
   assertEquals(r.status, "complete");
-  assertEquals(r.transitions.map((t) => [t.type, t.service]), [
+  assertEquals(r.transitions.map((t) => [t.code, t.service]), [
     ["check_in", null],
     ["flag", { from: null, to: "cleaning" }],
   ]);
@@ -944,7 +946,7 @@ Deno.test("custody P2b - a dirty return is mark_cleaning, one movement, and the 
   ]);
   assertEquals(r.breakdown, bd({ ended: 1, cleaning: 1, maintenance: 1 }));
   assertEquals(r.status, "complete");
-  assertEquals(r.transitions.map((t) => [t.type, t.from, t.to, t.service]), [
+  assertEquals(r.transitions.map((t) => [t.code, t.from, t.to, t.service]), [
     ["check_in", "held", "ended", null],
     ["mark_cleaning", "held", "cleaning", null],
     ["mark_maintenance", "held", "maintenance", null],
@@ -1032,14 +1034,15 @@ Deno.test("custody P2b - stored movements find their transitions; the R2 no-cust
 // ── the ladder's movements and where they put units ──────────────────
 
 Deno.test("custody - custodyMovementTypes: the rental set is the api's LADDER_MOVEMENT_TYPES, the sale set its four", () => {
-  // api-cloudrun src/lib/bookingMovements.ts LADDER_MOVEMENT_TYPES, frozen here as the oracle.
+  // api-cloudrun src/lib/bookingMovements.ts LADDER_MOVEMENT_TYPES, frozen here as the oracle,
+  // with `prep` / `unprep` read as their W2 types (ruling 222).
   assertEquals(new Set(custodyMovementTypes("rental")), new Set([
-    "prep", "check_out", "check_in", "mark_damaged", "mark_lost", "unprep", "check_out_undo", "check_in_undo",
+    "stage", "check_out", "check_in", "mark_damaged", "mark_lost", "unstage", "check_out_undo", "check_in_undo",
     "mark_lost_undo", "mark_damaged_undo", "mark_cleaning", "mark_cleaning_undo", "mark_maintenance",
     "mark_maintenance_undo", "flag", "mark_unrecovered", "mark_unrecovered_undo",
   ]));
   assertEquals(custodyMovementTypes("sale"), [
-    "prep", "unprep", "sale", "sale_undo", "sale_return", "sale_return_undo",
+    "stage", "unstage", "sale", "sale_undo", "sale_return", "sale_return_undo",
     "sale_lost", "sale_lost_undo", "sale_damaged", "sale_damaged_undo",
     // W2 C10 step 5 (ruling 212): one "not recovered" pair for every line type.
     "mark_unrecovered", "mark_unrecovered_undo",
@@ -1053,7 +1056,7 @@ Deno.test("custody - custodyPlaces: out is a booking for a rental and outside fo
   assertEquals(custodyPlaces("mark_lost_undo", { from: "lost", to: "ended" }), { from: "out-of-service", to: "locations" });
   assertEquals(custodyPlaces("flag", { from: "ended", to: "damaged" }), { from: "locations", to: "locations" });
   // A prep is a physical move since api-cloudrun#1302: shelf → staging location.
-  assertEquals(custodyPlaces("prep", { from: "committed", to: "staged" }), { from: "locations", to: "locations" });
+  assertEquals(custodyPlaces("stage", { from: "committed", to: "staged" }), { from: "locations", to: "locations" });
   assertEquals(custodyPlaces("rebook_out", { from: "held", to: "held" }), null);
 });
 
@@ -1079,7 +1082,7 @@ Deno.test("custody - isReleasingRewind: every rule arm, as the api's line-nettin
       const arm = slot.arms[type];
       if (arm === null) continue;
       assertEquals(
-        isReleasingRewind({ transition, type: arm.movement, from, to, quantity: 2 }),
+        isReleasingRewind({ transition, code: arm.movement, from, to, quantity: 2 }),
         releasing[type].has(transition),
         `${transition} (${arm.movement})`,
       );
@@ -1092,7 +1095,7 @@ Deno.test("custody - isReleasingRewind: every rule arm, as the api's line-nettin
 Deno.test("custody - splitLeadingReleases stops at the first transition that is not a releasing rewind", () => {
   const t = (transition: OutboundTransitionId) => {
     const { from, to } = CUSTODY_TRANSITIONS[transition];
-    return { transition, type: transitionSlot("outbound", transition).arms.rental!.movement, from, to, quantity: 1 };
+    return { transition, code: transitionSlot("outbound", transition).arms.rental!.movement, from, to, quantity: 1 };
   };
   const { first, rest } = splitLeadingReleases([t("held_to_staged"), t("staged_to_committed"), t("committed_to_staged"), t("staged_to_committed")]);
   assertEquals(first.map((x) => x.transition), ["held_to_staged", "staged_to_committed"]);
@@ -1328,7 +1331,7 @@ Deno.test("custody - extensionUndoRefusal: one rule for the route, the transacti
       : { cleaning: [], damaged: [], lost: [], maintenance: [], lost_unrecovered: [], damaged_settled: [], transit_to_holder: [], transit_to_owner: [], held: over.units, staged: [], ended: [] },
   });
   const rebookIn = (units: number[] = []) => ({
-    uid: "m1",
+    uid: movementId("s1", "rebook_in", "m1"),
     type: "rebook_in" as const,
     uid_booking: B,
     sources: [{ collection: "bookings" as const, uid: A }],
@@ -1343,7 +1346,7 @@ Deno.test("custody - extensionUndoRefusal: one rule for the route, the transacti
   };
   assert(why({ ...base, bookings: [] }).includes("holds no units"));
   assert(why({ ...base, movements: [] }).includes("not made by an extension"));
-  assert(why({ ...base, movements: [rebookIn(), { ...rebookIn(), uid: "m2", type: "check_in" as const }] }).includes("check in since"));
+  assert(why({ ...base, movements: [rebookIn(), { ...rebookIn(), uid: movementId("s1", "check_in", "m2"), type: "check_in" as const }] }).includes("check in since"));
   assert(why({ ...base, bookings: [bookingB({ breakdown: { held: 1, ended: 1 } })] }).includes("have moved since"));
   assert(why({ ...base, bookings: [bookingB({ quantity_ordered: 1 })] }).includes("have moved since"));
   // Leg A gone from the order — the manager offered it.
@@ -1366,8 +1369,8 @@ Deno.test("custody - extensionUndoRefusal on the inbound ladder: a subrent leg m
       : { ...emptyBookingUnitSets(), held: over.units },
   });
   const rebookIn = (units: number[] = []) => ({
-    uid: "m1",
-    type: "subrent_rebook_in" as const,
+    uid: movementId("s1", "subrent_rebook_in", "m1"),
+    type: "rebook_in" as const,
     uid_booking: B,
     sources: [{ collection: "bookings-inbound" as const, uid: A }],
     quantity: 2,
@@ -1386,10 +1389,10 @@ Deno.test("custody - extensionUndoRefusal on the inbound ladder: a subrent leg m
     return r.ok ? "" : r.message;
   };
   // The outbound pair is not this ladder's: a leg rebooked by `rebook_in` is no subrent extension.
-  assert(why({ ...base, movements: [{ ...rebookIn(), type: "rebook_in" as const }] }).includes("not made by an extension"));
+  assert(why({ ...base, movements: [{ ...rebookIn(), uid: movementId("s1", "rebook_in", "m1") }] }).includes("not made by an extension"));
   // The counterpart is named under `bookings-inbound`, never `bookings`.
   assert(why({ ...base, movements: [{ ...rebookIn(), sources: [{ collection: "bookings" as const, uid: A }] }] }).includes("more than one leg"));
-  assert(why({ ...base, movements: [rebookIn(), { ...rebookIn(), uid: "m2", type: "subrent_out" as const }] }).includes("subrent out since"));
+  assert(why({ ...base, movements: [rebookIn(), { ...rebookIn(), uid: movementId("s1", "subrent_out", "m2"), type: "rented_out" as const }] }).includes("subrent out since"));
   assert(why({ ...base, bookings: [bookingB({ held: 1, ended: 1 })] }).includes("sent back, settled or re-ordered"));
   assert(why({ ...base, orderPairUids: ["legB"] }).includes("no longer on the purchase"));
   assertEquals(extensionUndoRefusal({ ...base, bookings: [bookingB({ units: [3, 4] })], movements: [rebookIn([3, 4])] }).ok, true);
@@ -1472,7 +1475,7 @@ Deno.test("custody - planCustodyTransfer reproduces the api grain carry's halves
     const plan = planCustodyTransfer({ members, sameProduct: true });
     assert(plan.ok, name);
     const got = plan.ok
-      ? plan.steps.flatMap((st) => st.halves.map((h) => [h.type, h.uid_booking, h.quantity, h.custody, h.counterpart]))
+      ? plan.steps.flatMap((st) => st.halves.map((h) => [h.code, h.uid_booking, h.quantity, h.custody, h.counterpart]))
       : [];
     assertEquals(got, API_CARRY[name], name);
   }
@@ -1489,7 +1492,7 @@ Deno.test("custody - planCustodyTransfer: never creates custody; cross-product m
     members: [{ uid: "x", before: bd({ staged: 2, committed: 1 }), after: bd({ committed: 3 }) }, { uid: "y", before: bd({ committed: 2 }), after: bd({ staged: 2 }) }],
     sameProduct: false,
   });
-  assertEquals(sub.ok && sub.steps.flatMap((st) => st.halves.map((h) => [h.type, h.uid_booking, h.quantity])), [
+  assertEquals(sub.ok && sub.steps.flatMap((st) => st.halves.map((h) => [h.code, h.uid_booking, h.quantity])), [
     ["unprep", "x", 2],
     ["prep", "y", 2],
   ]);

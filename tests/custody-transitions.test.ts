@@ -37,10 +37,13 @@ import {
   KEPT_SEPARATE,
   type LadderTransition,
   MOVEMENT_CONTRACTS,
+  MOVEMENT_KIND_CODES,
+  MOVEMENT_KIND_UNDOES,
+  MOVEMENT_KINDS,
   MOVEMENT_TWINS,
-  MOVEMENT_TYPES,
-  MOVEMENT_UNDOES,
-  type MovementTypeType,
+  type MovementContract,
+  type MovementKindCode,
+  movementKindLadder,
   OUT_OF_SERVICE_KEYS,
   OUTBOUND_TRANSITION_IDS,
   ownsKey,
@@ -48,6 +51,12 @@ import {
   transitionSlot,
 } from "../src/schemas/mod.ts";
 import { applyCustodyActions, type CustodyBooking, getCustodyRulesMarkdown } from "../src/utils/custody.ts";
+
+/** The contract of a kind code's TYPE (ruling 222: an arm writes a code, the contract is the type's). */
+const contractOf = (code: MovementKindCode): MovementContract => MOVEMENT_CONTRACTS[MOVEMENT_KINDS[code].type];
+/** The ladder a code names its booking on, or `null` when its type names none — W1's `booking_ladder`. */
+const bookingLadderOf = (code: MovementKindCode) =>
+  contractOf(code).booking === "forbidden" ? null : movementKindLadder(code);
 import { applyInboundCustodyActions, type InboundCustodyBooking } from "../src/utils/bookings-inbound.ts";
 import { fullBookingBreakdown } from "../src/utils/bookings.ts";
 import { emptyBookingBreakdown, emptyBookingUnitSets } from "../src/schemas/_breakdown.ts";
@@ -171,7 +180,8 @@ Deno.test("custody transitions - every slot sits in its ladder's sections, and e
       for (const type of LINE_TYPES) {
         const a = s.arms[type];
         if (a === null) continue;
-        assertEquals(MOVEMENT_CONTRACTS[a.movement].booking_ladder, ladder, `${ladder} ${id} ${type} ${a.movement}`);
+        assertEquals(movementKindLadder(a.movement), ladder, `${ladder} ${id} ${type} ${a.movement}`);
+        assert(contractOf(a.movement).ladders.includes(ladder), `${ladder} ${id} ${type}: ${a.movement}'s type runs on ${ladder}`);
       }
     }
   }
@@ -216,11 +226,13 @@ Deno.test("custody transitions - every slot's movement carries its custody pair 
         const arm = s.arms[type];
         if (arm === null) continue;
         checked[ladder]++;
-        const c = MOVEMENT_CONTRACTS[arm.movement];
+        const c = contractOf(arm.movement);
         const where = `${ladder} ${id} (${type}, ${arm.movement})`;
         assert(c.custody !== "forbidden", `${where}: the contract forbids a custody pair`);
         assert(c.booking !== "forbidden", `${where}: the contract forbids a booking`);
-        if (ladder === "inbound") assertEquals(c.booking, "required", `${where}: an inbound step always names its booking`);
+        // An inbound step always names its booking: the type's contract where
+        // it says so, the per-code rule (`checkMovementKind`) where the merged
+        // type's is optional (`receive_flag` is a `flag`).
         const kinds = PLACES[ladder];
         if (c.places === null && ladder === "outbound" && !ownsKey(type, t.from) && !ownsKey(type, t.to)) {
           // Both ends are the customer's (a sale's loss): nothing moves on a CFS shelf.
@@ -231,7 +243,10 @@ Deno.test("custody transitions - every slot's movement carries its custody pair 
           assert(overlaps(kinds[t.from], c.places.from), `${where}: ${t.from} is not a place the movement leaves`);
           assert(overlaps(kinds[t.to], c.places.to), `${where}: ${t.to} is not a place the movement reaches`);
         }
-        assertEquals(c.service === "required", s.service !== null, `${where}: the service axis disagrees`);
+        // A settle and its walk-back carry the axis by CODE: their type
+        // (`rented_out` / `rented_in`) also holds the clean subrent moves.
+        const settles = arm.movement === "return_to_supplier" || arm.movement === "return_to_supplier_undo";
+        assertEquals(c.service === "required" || settles, s.service !== null, `${where}: the service axis disagrees`);
         if (s.service) assert(s.service.from !== s.service.to, `${where}: a flag must change the reason`);
       }
     }
@@ -250,7 +265,7 @@ Deno.test("custody transitions - a movement draws cost exactly when its custody 
       const arm = s.arms[type];
       if (arm === null) continue;
       checked++;
-      const c = MOVEMENT_CONTRACTS[arm.movement];
+      const c = contractOf(arm.movement);
       const where = `outbound ${id} (${type}, ${arm.movement})`;
       const crosses = ownsKey(type, t.from) !== ownsKey(type, t.to);
       if (crosses) crossing++;
@@ -268,7 +283,7 @@ Deno.test("custody transitions - a movement draws cost exactly when its custody 
       // A Buy's receipt costs, a Subrent's never does.
       const crosses = stageOwned("inbound", type, t.from) !== stageOwned("inbound", type, t.to);
       if (crosses) crossing++;
-      assertEquals(MOVEMENT_CONTRACTS[arm.movement].cost === "required", crosses, `inbound ${id} (${type}, ${arm.movement})`);
+      assertEquals(contractOf(arm.movement).cost === "required", crosses, `inbound ${id} (${type}, ${arm.movement})`);
     }
   }
   // `sale`, `sale_return` and a Buy's `purchase` are crossings today; fewer means the walk stopped reaching them.
@@ -290,13 +305,13 @@ Deno.test("custody transitions - MOVEMENT_UNDOES agrees with the table's reverse
         const undo = s.arms[type]?.movement;
         const forward = fwd.arms[type]?.movement;
         if (!undo || !forward || undo === forward) continue;
-        assertEquals((MOVEMENT_UNDOES as Record<string, string>)[undo], forward, `${ladder} ${id} (${type})`);
+        assertEquals(MOVEMENT_KIND_UNDOES[undo], forward, `${ladder} ${id} (${type})`);
         checked++;
       }
     }
   }
   // And every undo type is reached by some arm: none is declared for nothing.
-  const reached = new Set<MovementTypeType>();
+  const reached = new Set<MovementKindCode>();
   for (const ladder of LADDERS) {
     for (const { s } of slots(CUSTODY_TRANSITIONS, ladder)) {
       for (const type of LINE_TYPES) {
@@ -305,7 +320,9 @@ Deno.test("custody transitions - MOVEMENT_UNDOES agrees with the table's reverse
       }
     }
   }
-  for (const undo of Object.keys(MOVEMENT_UNDOES)) assert(reached.has(undo as MovementTypeType), `${undo} has no slot`);
+  for (const undo of MOVEMENT_KIND_CODES.filter((c) => MOVEMENT_KIND_UNDOES[c] !== undefined)) {
+    assert(reached.has(undo), `${undo} has no slot`);
+  }
   // 15 outbound (mark_unrecovered_undo ×2 joined at W2) + 11 inbound (receive_undo ×2,
   // put_away_undo ×2, send_back_undo, the two settle undos, the four subrent mark
   // undos; receive_damaged_undo is a flag pair).
@@ -320,8 +337,8 @@ Deno.test("custody transitions - every outbound reverse's places mirror its forw
     const fwdMovement = transitionSlot("outbound", id).arms.rental?.movement;
     const back = transitionSlot("outbound", reverse).arms.rental?.movement;
     if (!fwdMovement || !back) continue;
-    const fwd = MOVEMENT_CONTRACTS[fwdMovement].places;
-    const inv = MOVEMENT_CONTRACTS[back].places;
+    const fwd = contractOf(fwdMovement).places;
+    const inv = contractOf(back).places;
     if (fwd === null) {
       assertEquals(inv, null, id);
     } else {
@@ -507,16 +524,16 @@ Deno.test("custody transitions - each ladder's rung table names its own steps an
 
 // ── Movement twins ──
 
-Deno.test("movement twins - total over the movement types, each class agreeing with the contract's ladder", () => {
-  assertEquals(Object.keys(MOVEMENT_TWINS).sort(), [...MOVEMENT_TYPES].sort());
+Deno.test("movement twins - total over the kind codes, each class agreeing with the code's ladder", () => {
+  assertEquals(Object.keys(MOVEMENT_TWINS).sort(), [...MOVEMENT_KIND_CODES].sort());
   assert(CUSTODY_LADDERS.twins === MOVEMENT_TWINS);
-  for (const type of MOVEMENT_TYPES) {
+  for (const type of MOVEMENT_KIND_CODES) {
     const entry = MOVEMENT_TWINS[type];
-    const ladder = MOVEMENT_CONTRACTS[type].booking_ladder;
+    const ladder = bookingLadderOf(type);
     if ("twin" in entry) {
       const back = MOVEMENT_TWINS[entry.twin];
       assert("twin" in back && back.twin === type, `${type} ↔ ${entry.twin} is not symmetric`);
-      const other = MOVEMENT_CONTRACTS[entry.twin].booking_ladder;
+      const other = bookingLadderOf(entry.twin);
       assert(ladder !== null && other !== null && ladder !== other, `${type} ↔ ${entry.twin} must cross ladders`);
     } else if ("one_ladder" in entry) {
       assert(ladder !== null, `${type} is declared one-ladder but its contract names no ladder`);

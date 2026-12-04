@@ -146,13 +146,15 @@ export {
   type MovementKind,
   type MovementKindCode,
   type MovementMoneyFacts,
+  type MovementMoneyFactIssue,
   movementMoneyFacts,
   type MovementOwnership,
   POSTING_DOCUMENTS,
   type PostingDocument,
   type StockProductType,
-  W2_NEW_MOVEMENT_TYPES,
-  type W2MovementType,
+  MOVEMENT_KIND_UNDOES,
+  movementKindCodeOf,
+  movementKindLadder,
 } from "./movement-kinds.ts";
 
 export {
@@ -1352,9 +1354,6 @@ export {
   MOVEMENT_CONTRACTS,
   MOVEMENT_UNDOES,
   UNDO_MOVEMENT_TYPES,
-  SUBRENT_MOVEMENT_TYPES,
-  isSubrentMovementType,
-  type SubrentMovementTypeType,
   type UndoMovementTypeType,
   type ForwardMovementTypeType,
   type BaseMovementContract,
@@ -1400,7 +1399,6 @@ export {
   BOOKING_LADDERS,
   type BookingLadderType,
   INBOUND_CUSTODY_PLACE_KINDS,
-  INBOUND_LADDER_MOVEMENT_TYPES,
   placeKindsForCustodyKey,
 } from "./transaction.ts";
 

@@ -16,15 +16,16 @@ import {
   CUSTODY_STAGES,
   emptyBookingBreakdown,
   INBOUND_CUSTODY_PLACE_KINDS,
-  INBOUND_LADDER_MOVEMENT_TYPES,
   INBOUND_STAGE_LABELS,
   InboundBreakdownSchema,
   MOVEMENT_CONTRACTS,
+  MOVEMENT_KIND_CODES,
+  MOVEMENT_KIND_UNDOES,
+  MOVEMENT_KINDS,
   MOVEMENT_TYPES,
-  MOVEMENT_UNDOES,
+  movementKindLadder,
   PLAN_STAGES,
   stageOwned,
-  UNDO_MOVEMENT_TYPES,
 } from "../src/schemas/mod.ts";
 
 Deno.test("inbound labels are UNIQUE (display rule T9: one heading per key)", () => {
@@ -63,21 +64,23 @@ Deno.test("the inbound place table is total, and owned stages are places CFS hol
   );
 });
 
-Deno.test("booking_ladder is null EXACTLY when the booking axis is forbidden", () => {
+Deno.test("a type's ladders are exactly its booking-bearing codes' ladders, and empty EXACTLY when the booking axis is forbidden", () => {
   for (const type of MOVEMENT_TYPES) {
     const c = MOVEMENT_CONTRACTS[type];
-    assertEquals(c.booking_ladder === null, c.booking === "forbidden", type);
+    const ofCodes = new Set(
+      MOVEMENT_KIND_CODES.filter((code) => MOVEMENT_KINDS[code].type === type).map((code) => movementKindLadder(code)),
+    );
+    assertEquals(c.ladders.length === 0, c.booking === "forbidden", type);
+    if (c.booking !== "forbidden") assertEquals([...c.ladders].sort(), [...ofCodes].sort(), type);
   }
+  // The merge is real: `stage` runs on both.
+  assertEquals([...MOVEMENT_CONTRACTS.stage.ladders].sort(), ["inbound", "outbound"]);
 });
 
-Deno.test("an undo's ladder is its forward's", () => {
-  for (const undo of UNDO_MOVEMENT_TYPES) {
-    assertEquals(MOVEMENT_CONTRACTS[undo].booking_ladder, MOVEMENT_CONTRACTS[MOVEMENT_UNDOES[undo]].booking_ladder, undo);
+Deno.test("an undo code's ladder is its forward's", () => {
+  for (const code of MOVEMENT_KIND_CODES) {
+    const forward = MOVEMENT_KIND_UNDOES[code];
+    if (forward !== undefined) assertEquals(movementKindLadder(code), movementKindLadder(forward), code);
   }
-});
-
-Deno.test("the inbound ladder list names booking-bearing types only", () => {
-  for (const type of INBOUND_LADDER_MOVEMENT_TYPES) {
-    assertEquals(MOVEMENT_CONTRACTS[type].booking_ladder, "inbound", type);
-  }
+  assertEquals(movementKindLadder("put_away_undo"), "inbound");
 });

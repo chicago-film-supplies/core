@@ -183,10 +183,11 @@ const SIDED_MODULE = "src/schemas/sided.ts";
 
 /**
  * The measured counts (2026-11-30, after C2 moved `ACTION_GAPS` and
- * `SIDE_ONLY_ACTIONS` onto `Sided`). They only FALL: move a table onto `Sided`
- * and lower the number in the same commit.
+ * `SIDE_ONLY_ACTIONS` onto `Sided`; 8 → 6 at W2 C12, when the merged types
+ * retired the per-ladder type tables). They only FALL: move a table onto
+ * `Sided` and lower the number in the same commit.
  */
-const BARE_SIDED_COUNT = 8;
+const BARE_SIDED_COUNT = 6;
 const SIDED_VIEW_COUNT = 4;
 
 /** Code lines (not comment lines) of `content` matching `re`. */

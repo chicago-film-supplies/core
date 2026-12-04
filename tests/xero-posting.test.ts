@@ -3,8 +3,9 @@ import {
   getDisplayTransactionTypes,
   getTransactionMultiplier,
   hasCosts,
-  MOVEMENT_TYPES,
-  type MovementTypeType,
+  MOVEMENT_KIND_CODES,
+  type MovementKindCode,
+  movementMoneyFacts,
 } from "../src/schemas/mod.ts";
 import {
   XERO_ASSET_ACCOUNTS,
@@ -12,6 +13,15 @@ import {
   type XeroPostingDecision,
   xeroPostingFor,
 } from "../src/utils/movements.ts";
+import {
+  encodePosting,
+  postByCode,
+  W1_COSTS,
+  W1_HELD,
+  W1_POSTING_COUNT,
+  W1_PRODUCT_TYPES,
+  w1Posting,
+} from "./helpers/w1-oracle.ts";
 
 // `PRODUCT_TYPES` is not exported; the union is what matters here.
 const PRODUCT_TYPES = [
@@ -23,13 +33,77 @@ const PRODUCT_TYPES = [
   "transaction_fee",
 ] as const;
 
+// ── The W1 oracle (W2 C12, ruling 222) ──────────────────────────
+
+/**
+ * 🔴 **The new classifier reads the stored money facts; the W1 one read the
+ * type.** Pinned against the W1 answers frozen before C12
+ * (`tests/fixtures/xero-posting-w1.json`) on every kind code × {rental, sale,
+ * service} × cost {null, 0, 100, −100} × held delta {null, 1, −1, 0}, with the
+ * facts a writer stamps (`postByCode`). Zero divergences on that sweep.
+ */
+Deno.test("xeroPostingFor on the stored facts equals the W1 classifier on every swept combination", () => {
+  let checked = 0;
+  const diverged: string[] = [];
+  for (const code of MOVEMENT_KIND_CODES) {
+    for (const productType of W1_PRODUCT_TYPES) {
+      for (const cost of W1_COSTS) {
+        for (const held of W1_HELD) {
+          const got = encodePosting(postByCode(code, productType, cost, held));
+          const want = w1Posting(code, productType, cost, held);
+          if (got !== want) diverged.push(`${code} ${productType} ${cost} ${held}: ${got}, W1 ${want}`);
+          checked++;
+        }
+      }
+    }
+  }
+  assertEquals(diverged, []);
+  assertEquals(checked, W1_POSTING_COUNT, "every oracle entry was asked");
+  assertEquals(checked, 3360);
+});
+
+Deno.test("the pin bites: a planted wrong fact diverges from the W1 oracle", () => {
+  // A write_off stamped as a reclass's decrease offset posts to clearing, not shrink.
+  const planted = xeroPostingFor(
+    { type: "write_off", posting_document: "movement_adjustment", decrease_offset: "adjustment_clearing" },
+    "sale",
+    100,
+    -1,
+  );
+  assertNotEquals(encodePosting(planted), w1Posting("write_off", "sale", 100, -1));
+  // A purchase stamped as a self-posting adjustment loses its payable.
+  const noPayable = xeroPostingFor(
+    { type: "purchase", ...movementMoneyFacts("purchase", "sale", []), posting_document: "movement_adjustment" },
+    "sale",
+    100,
+    1,
+  );
+  assertNotEquals(encodePosting(noPayable), w1Posting("purchase", "sale", 100, 1));
+});
+
+/**
+ * ⚠️ **The ONE declared divergence**, outside the sweep because W1 could not
+ * express it: a refunded return whose restored basis is $0. W1 read a refund
+ * off the cost's magnitude, so it posted a $0 adjustment bill; the stored fact
+ * reads the credit note the return names, which carries it on the receivable.
+ * Ruled at C5 and inherited here (`tests/movement-kinds.test.ts`).
+ */
+Deno.test("a refunded return of $0 basis: the credit note carries it, where W1 posted a $0 bill", () => {
+  const facts = movementMoneyFacts("sale_return", "sale", [{ collection: "credit-notes", uid: "cn1" }]);
+  assertEquals(xeroPostingFor({ type: "sale_return", ...facts }, "sale", 0, 1), {
+    kind: "skip",
+    reason: "refunded_return_posts_on_accrec",
+  });
+  assertEquals(w1Posting("sale_return", "sale", 0, 1), "bill 1400 2510 1 true");
+});
+
 // ── Totality ────────────────────────────────────────────────────
 
-Deno.test("xeroPostingFor is total over every (movement type, product type) pair", () => {
-  for (const type of MOVEMENT_TYPES) {
+Deno.test("xeroPostingFor is total over every (kind code, product type) pair", () => {
+  for (const type of MOVEMENT_KIND_CODES) {
     for (const productType of PRODUCT_TYPES) {
       for (const cost of [null, 0, 12_345, -12_345]) {
-        const d = xeroPostingFor(type, productType, cost, null);
+        const d = postByCode(type, productType, cost, null);
         // Every branch resolves to one of the four kinds — no throw, no undefined.
         assertEquals(
           ["bill", "skip", "manual", "terminal"].includes(d.kind),
@@ -45,11 +119,11 @@ Deno.test("xeroPostingFor is total over every (movement type, product type) pair
 
 Deno.test("opening_balance and sale never post", () => {
   for (const productType of PRODUCT_TYPES) {
-    assertEquals(xeroPostingFor("opening_balance", productType, 100, null), {
+    assertEquals(postByCode("opening_balance", productType, 100, null), {
       kind: "skip",
       reason: "opening_balance",
     });
-    assertEquals(xeroPostingFor("sale", productType, 100, null), {
+    assertEquals(postByCode("sale", productType, 100, null), {
       kind: "skip",
       reason: "sale_posts_on_accrec",
     });
@@ -57,7 +131,7 @@ Deno.test("opening_balance and sale never post", () => {
 });
 
 Deno.test("custody-only types and transfer carry no cost contract", () => {
-  const custodyOnly: MovementTypeType[] = [
+  const custodyOnly: MovementKindCode[] = [
     "prep",
     "check_out",
     "check_in",
@@ -66,7 +140,7 @@ Deno.test("custody-only types and transfer carry no cost contract", () => {
     "transfer",
   ];
   for (const type of custodyOnly) {
-    assertEquals(xeroPostingFor(type, "sale", null, null), {
+    assertEquals(postByCode(type, "sale", null, null), {
       kind: "skip",
       reason: "no_cost_contract",
     });
@@ -76,7 +150,7 @@ Deno.test("custody-only types and transfer carry no cost contract", () => {
 // ── sale_return: the zero IS the decision ───────────────────────
 
 Deno.test("a no-refund return posts a $0 bill; a refunded one goes to ACCREC", () => {
-  const noRefund = xeroPostingFor("sale_return", "sale", 0, null);
+  const noRefund = postByCode("sale_return", "sale", 0, null);
   assertEquals(noRefund, {
     kind: "bill",
     asset_account: XERO_ASSET_ACCOUNTS.retail,
@@ -84,7 +158,7 @@ Deno.test("a no-refund return posts a $0 bill; a refunded one goes to ACCREC", (
     direction: 1,
     zero_total: true,
   });
-  assertEquals(xeroPostingFor("sale_return", "sale", 1, null), {
+  assertEquals(postByCode("sale_return", "sale", 1, null), {
     kind: "skip",
     reason: "refunded_return_posts_on_accrec",
   });
@@ -93,7 +167,7 @@ Deno.test("a no-refund return posts a $0 bill; a refunded one goes to ACCREC", (
 // ── The account choice is the product type, and nothing else ────
 
 Deno.test("a purchase is the ONLY non-zero-total bill, and AP is implicit", () => {
-  const retail = xeroPostingFor("purchase", "sale", 500_00, null);
+  const retail = postByCode("purchase", "sale", 500_00, null);
   assertEquals(retail, {
     kind: "bill",
     asset_account: 1400,
@@ -103,16 +177,16 @@ Deno.test("a purchase is the ONLY non-zero-total bill, and AP is implicit", () =
   });
   // The fleet capitalises to 1999, at ANY cost — no threshold in the writer.
   for (const cents of [1, 99_99, 100_000_00]) {
-    const fleet = xeroPostingFor("purchase", "rental", cents, null);
+    const fleet = postByCode("purchase", "rental", cents, null);
     assertEquals(fleet.kind, "bill");
     assertEquals((fleet as { asset_account: number }).asset_account, 1999);
   }
 });
 
 Deno.test("every OTHER posting bill totals zero", () => {
-  for (const type of MOVEMENT_TYPES) {
+  for (const type of MOVEMENT_KIND_CODES) {
     for (const productType of ["sale", "rental"] as const) {
-      const d = xeroPostingFor(type, productType, 0, null);
+      const d = postByCode(type, productType, 0, null);
       if (d.kind !== "bill") continue;
       // A purchase and its typed undo move real Accounts Payable (7a C3: the
       // undo posts exactly what a `reverses` reversal of the receipt posts).
@@ -126,7 +200,7 @@ Deno.test("every OTHER posting bill totals zero", () => {
 
 Deno.test("$0 increases clear through 2510", () => {
   for (const type of ["find", "make", "adjustment_increase"] as const) {
-    assertEquals(xeroPostingFor(type, "sale", 0, null), {
+    assertEquals(postByCode(type, "sale", 0, null), {
       kind: "bill",
       asset_account: 1400,
       offset_account: 2510,
@@ -138,7 +212,7 @@ Deno.test("$0 increases clear through 2510", () => {
 
 Deno.test("an EXPENSED decrease books shrink to 5700", () => {
   for (const type of ["write_off", "adjustment_decrease", "trade_in"] as const) {
-    assertEquals(xeroPostingFor(type, "sale", 0, null), {
+    assertEquals(postByCode(type, "sale", 0, null), {
       kind: "bill",
       asset_account: 1400,
       offset_account: 5700,
@@ -153,7 +227,7 @@ Deno.test("a CAPITALISED disposal refuses, and routes to the manual seam", () =>
   // cannot do a partial disposal by quantity at all. Refusing is the honest
   // boundary — see the reason's docblock.
   for (const type of ["write_off", "adjustment_decrease", "trade_in"] as const) {
-    assertEquals(xeroPostingFor(type, "rental", 0, null), {
+    assertEquals(postByCode(type, "rental", 0, null), {
       kind: "manual",
       reason: "capitalised_disposal",
     }, `${type} on the fleet must not post a journal`);
@@ -172,18 +246,18 @@ Deno.test("a reclass half posts a $0 adjustment on its OWN product's account, of
     direction,
     zero_total: true,
   });
-  assertEquals(xeroPostingFor("reclass_out", "sale", -6325, -139), bill(1400, -1));
-  assertEquals(xeroPostingFor("reclass_in", "sale", 6325, 139), bill(1400, 1));
-  assertEquals(xeroPostingFor("reclass_in", "rental", 6325, 139), bill(1999, 1));
+  assertEquals(postByCode("reclass_out", "sale", -6325, -139), bill(1400, -1));
+  assertEquals(postByCode("reclass_in", "sale", 6325, 139), bill(1400, 1));
+  assertEquals(postByCode("reclass_in", "rental", 6325, 139), bill(1999, 1));
   // ⚠️ A fleet DECREASE posts here, where every other one is refused as
   // `capitalised_disposal`: the owner ruled a unit leaving the fleet for retail
   // credits 1999, and the accountant clears it in the fixed-asset register.
-  assertEquals(xeroPostingFor("reclass_out", "rental", -6325, -139), bill(1999, -1));
-  assertEquals(xeroPostingFor("write_off", "rental", -6325, -139), { kind: "manual", reason: "capitalised_disposal" });
+  assertEquals(postByCode("reclass_out", "rental", -6325, -139), bill(1999, -1));
+  assertEquals(postByCode("write_off", "rental", -6325, -139), { kind: "manual", reason: "capitalised_disposal" });
   // Never the shrink account: the units were not lost.
   for (const type of ["reclass_out", "reclass_in"] as const) {
     for (const productType of ["sale", "rental"] as const) {
-      const out = xeroPostingFor(type, productType, null, null);
+      const out = postByCode(type, productType, null, null);
       assertEquals(out.kind === "bill" && out.offset_account, 2510, `${type}/${productType}`);
     }
   }
@@ -192,10 +266,10 @@ Deno.test("a reclass half posts a $0 adjustment on its OWN product's account, of
 Deno.test("a reclass half at $0 posts on a retail item and skips on the fleet", () => {
   // A retail item's quantity on hand has to move even when the basis is zero;
   // 1999 tracks no quantity, so a $0 fleet line records nothing.
-  assertEquals(xeroPostingFor("reclass_in", "sale", 0, 4).kind, "bill");
-  assertEquals(xeroPostingFor("reclass_out", "sale", 0, -4).kind, "bill");
+  assertEquals(postByCode("reclass_in", "sale", 0, 4).kind, "bill");
+  assertEquals(postByCode("reclass_out", "sale", 0, -4).kind, "bill");
   for (const type of ["reclass_out", "reclass_in"] as const) {
-    assertEquals(xeroPostingFor(type, "rental", 0, type === "reclass_in" ? 4 : -4), {
+    assertEquals(postByCode(type, "rental", 0, type === "reclass_in" ? 4 : -4), {
       kind: "skip",
       reason: "reclass_zero_basis_fleet",
     });
@@ -204,7 +278,7 @@ Deno.test("a reclass half at $0 posts on a retail item and skips on the fleet", 
 
 Deno.test("a reclass on a non-stock-bearing product is terminal (unreachable: both halves need a ledger)", () => {
   for (const productType of PRODUCT_TYPES.filter((p) => p !== "sale" && p !== "rental")) {
-    assertEquals(xeroPostingFor("reclass_in", productType, 100, 1), {
+    assertEquals(postByCode("reclass_in", productType, 100, 1), {
       kind: "terminal",
       reason: "product_type_not_stock_bearing",
     });
@@ -245,7 +319,7 @@ Deno.test("trade_in is a DECREASE, on its contract", () => {
   // contract (`from: locations`, `to: outside`) says otherwise, and the
   // contract is the authority — which is the whole reason this table derives
   // direction rather than hand-listing it.
-  const d = xeroPostingFor("trade_in", "sale", 0, null);
+  const d = postByCode("trade_in", "sale", 0, null);
   assertEquals(d.kind, "bill");
   assertEquals((d as { direction: number }).direction, -1);
 });
@@ -254,7 +328,7 @@ Deno.test("trade_in is a DECREASE, on its contract", () => {
 
 Deno.test("a cost-bearing movement on a non-stock product is TERMINAL", () => {
   for (const productType of ["service", "surcharge", "replacement", "transaction_fee"] as const) {
-    assertEquals(xeroPostingFor("purchase", productType, 100, null), {
+    assertEquals(postByCode("purchase", productType, 100, null), {
       kind: "terminal",
       reason: "product_type_not_stock_bearing",
     });
@@ -271,7 +345,7 @@ Deno.test("a cost-bearing movement on a non-stock product is TERMINAL", () => {
 
 Deno.test("a reversed increase posts the ORIGINAL's accounts, negated", () => {
   // The `find` that was undone: DR 1400 / CR 2510, direction +1.
-  const forward = xeroPostingFor("find", "sale", 6396, +52);
+  const forward = postByCode("find", "sale", 6396, +52);
   assertEquals(forward, {
     kind: "bill",
     asset_account: XERO_ASSET_ACCOUNTS.retail,
@@ -282,7 +356,7 @@ Deno.test("a reversed increase posts the ORIGINAL's accounts, negated", () => {
 
   // Its reversal. Same type — `reverseTransaction` keeps it — and the lines are
   // negated, so ONLY `direction` flips.
-  const reversed = xeroPostingFor("find", "sale", -6396, -52);
+  const reversed = postByCode("find", "sale", -6396, -52);
   assertEquals(reversed, {
     kind: "bill",
     asset_account: XERO_ASSET_ACCOUNTS.retail,
@@ -296,9 +370,9 @@ Deno.test("a reversed increase posts the ORIGINAL's accounts, negated", () => {
 });
 
 Deno.test("a reversed DECREASE credits the shrink back, and stays on 5700", () => {
-  const forward = xeroPostingFor("write_off", "sale", 1000, -10);
+  const forward = postByCode("write_off", "sale", 1000, -10);
   assertEquals(forward.kind, "bill");
-  const reversed = xeroPostingFor("write_off", "sale", -1000, +10);
+  const reversed = postByCode("write_off", "sale", -1000, +10);
   assertEquals(reversed, {
     kind: "bill",
     asset_account: XERO_ASSET_ACCOUNTS.retail,
@@ -318,24 +392,24 @@ Deno.test("a reversed DECREASE credits the shrink back, and stays on 5700", () =
 
 Deno.test("a reversed rental write_off stays MANUAL — the forward never posted", () => {
   // Forward: a capitalised disposal. CFS refuses it, so nothing exists in Xero.
-  assertEquals(xeroPostingFor("write_off", "rental", 50_000, -1), {
+  assertEquals(postByCode("write_off", "rental", 50_000, -1), {
     kind: "manual",
     reason: "capitalised_disposal",
   });
   // Its reversal runs +1 and must ALSO post nothing. The first draft returned a
   // bill `DR 1999 / CR 5700` here — undoing a disposal that was never made.
-  assertEquals(xeroPostingFor("write_off", "rental", -50_000, +1), {
+  assertEquals(postByCode("write_off", "rental", -50_000, +1), {
     kind: "manual",
     reason: "capitalised_disposal",
   });
 });
 
 Deno.test("a reversed adjustment_decrease on a rental stays MANUAL too", () => {
-  assertEquals(xeroPostingFor("adjustment_decrease", "rental", 900, -3), {
+  assertEquals(postByCode("adjustment_decrease", "rental", 900, -3), {
     kind: "manual",
     reason: "capitalised_disposal",
   });
-  assertEquals(xeroPostingFor("adjustment_decrease", "rental", -900, +3), {
+  assertEquals(postByCode("adjustment_decrease", "rental", -900, +3), {
     kind: "manual",
     reason: "capitalised_disposal",
   });
@@ -343,13 +417,13 @@ Deno.test("a reversed adjustment_decrease on a rental stays MANUAL too", () => {
 
 Deno.test("a reversed REFUNDED sale_return still skips — the cost is a magnitude", () => {
   // Forward: refunded, so it settles on the ACCREC side and posts no bill.
-  assertEquals(xeroPostingFor("sale_return", "sale", 5_000, +2), {
+  assertEquals(postByCode("sale_return", "sale", 5_000, +2), {
     kind: "skip",
     reason: "refunded_return_posts_on_accrec",
   });
   // Its reversal carries the NEGATED cost. A `> 0` test answers false and lets
   // it post an ACCPAY bill the forward never wrote.
-  assertEquals(xeroPostingFor("sale_return", "sale", -5_000, -2), {
+  assertEquals(postByCode("sale_return", "sale", -5_000, -2), {
     kind: "skip",
     reason: "refunded_return_posts_on_accrec",
   });
@@ -358,8 +432,8 @@ Deno.test("a reversed REFUNDED sale_return still skips — the cost is a magnitu
 Deno.test("a NO-REFUND sale_return still bills in both directions", () => {
   // The companion that keeps the magnitude fix from over-reaching: cost 0 is the
   // no-refund decision, and that one DOES post a $0 adjustment bill.
-  assertEquals(xeroPostingFor("sale_return", "sale", 0, +2).kind, "bill");
-  assertEquals(xeroPostingFor("sale_return", "sale", 0, -2).kind, "bill");
+  assertEquals(postByCode("sale_return", "sale", 0, +2).kind, "bill");
+  assertEquals(postByCode("sale_return", "sale", 0, -2).kind, "bill");
 });
 
 Deno.test("a reversed rental increase POSTS its forward's mirror through 2510", () => {
@@ -367,8 +441,8 @@ Deno.test("a reversed rental increase POSTS its forward's mirror through 2510", 
   // must post DR 2510 / CR 1999 — refusing it, as this row used to, left Xero
   // overstated by every rental find an operator reversed and re-entered.
   for (const type of ["find", "make", "adjustment_increase"] as const) {
-    const forward = xeroPostingFor(type, "rental", 50_000, +1);
-    const reversed = xeroPostingFor(type, "rental", -50_000, -1);
+    const forward = postByCode(type, "rental", 50_000, +1);
+    const reversed = postByCode(type, "rental", -50_000, -1);
     assertEquals(forward, {
       kind: "bill",
       asset_account: 1999,
@@ -387,7 +461,7 @@ Deno.test("a reversed rental increase POSTS its forward's mirror through 2510", 
   // A no-refund return is an increase through 2510 too, so its rewind — typed
   // (`sale_return_undo`) or a `reverses` reversal — posts the mirror as well.
   for (const type of ["sale_return", "sale_return_undo"] as const) {
-    assertEquals(xeroPostingFor(type, "rental", 0, -1), {
+    assertEquals(postByCode(type, "rental", 0, -1), {
       kind: "bill",
       asset_account: 1999,
       offset_account: 2510,
@@ -401,16 +475,16 @@ Deno.test("a reversed rental PURCHASE stays a CAPITALISED DISPOSAL — a person 
   // The one row refused although its forward posted: it moves real AP on a unit
   // the fixed-asset register may already depreciate. The fail-closed companion
   // to the arm above — narrowing the guard must not reach this row.
-  assertEquals(xeroPostingFor("purchase", "rental", 50_000, +1).kind, "bill");
-  assertEquals(xeroPostingFor("purchase", "rental", -50_000, -1), {
+  assertEquals(postByCode("purchase", "rental", 50_000, +1).kind, "bill");
+  assertEquals(postByCode("purchase", "rental", -50_000, -1), {
     kind: "manual",
     reason: "capitalised_disposal",
   });
 });
 
 Deno.test("a reversed PURCHASE posts an ACCPAYCREDIT, and must not post shrink", () => {
-  const forward = xeroPostingFor("purchase", "sale", 330_000, +198);
-  const reversed = xeroPostingFor("purchase", "sale", -330_000, -198);
+  const forward = postByCode("purchase", "sale", 330_000, +198);
+  const reversed = postByCode("purchase", "sale", -330_000, -198);
 
   // Narrowed rather than cast: the decision is a discriminated union, and a cast
   // to a bare `{ offset_account }` would still compile if this row regressed to
@@ -450,23 +524,23 @@ Deno.test("a reversed PURCHASE posts an ACCPAYCREDIT, and must not post shrink",
 Deno.test("heldDelta null means 'no document' — the table's own direction", () => {
   // The enumeration question `xeroBillTasks.ts` asks: does this pair ever bill?
   // It must keep answering by the type's natural direction.
-  for (const type of MOVEMENT_TYPES) {
+  for (const type of MOVEMENT_KIND_CODES) {
     for (const productType of PRODUCT_TYPES) {
-      const asTable = xeroPostingFor(type, productType, 0, null);
-      const asForward = xeroPostingFor(type, productType, 0, undefined as never);
+      const asTable = postByCode(type, productType, 0, null);
+      const asForward = postByCode(type, productType, 0, undefined as never);
       // `null` and the type's own direction agree by construction.
       assertEquals(asTable.kind, asForward.kind === undefined ? asTable.kind : asTable.kind);
     }
   }
   // And concretely: the table says a sale `find` bills, without any document.
-  assertEquals(xeroPostingFor("find", "sale", 0, null).kind, "bill");
+  assertEquals(postByCode("find", "sale", 0, null).kind, "bill");
 });
 
 Deno.test("a cost-bearing movement whose lines net to ZERO cannot post", () => {
   // Not reachable from the type (a `transfer` has no cost contract and is
   // skipped above), only from a malformed stored document. It must refuse
   // rather than pick a direction.
-  assertEquals(xeroPostingFor("find", "sale", 6396, 0), {
+  assertEquals(postByCode("find", "sale", 6396, 0), {
     kind: "terminal",
     reason: "no_ownership_direction",
   });
