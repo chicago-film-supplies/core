@@ -25053,7 +25053,7 @@
           "kind": "function",
           "name": "parseMovementId",
           "signature": "parseMovementId(id: string): ParsedMovementId | null",
-          "doc": "**Read a {@link movementId} back**, or `null` for any id not of that shape:\nexactly three non-empty `|`-separated segments whose middle one is a\n{@link MOVEMENT_KIND_CODES} member — the frozen code table, never\n`MOVEMENT_TYPES`, so a code W2 merges away still parses (ruling 222).\nA Firestore auto-id (a legacy record minted\nbefore records were keyed on their mark) has no `|` and reads `null`.\n\nReads the CODE for a caller that has only an id, an out-of-service record's\ncause above all (ruling 99: a record whose id names `receive_flag` was\nreceived damaged). Since W2 a caller holding the movement asks its id too\nwhen it needs the code, because the type is coarser.",
+          "doc": "**Read a {@link movementId} back**, or `null` for any id not of that shape:\nexactly three non-empty `|`-separated segments whose middle one is a\n{@link MOVEMENT_KIND_CODES} member — the frozen code table, never\n`MOVEMENT_TYPES`, so a code W2 merged away still parses (ruling 222).\nA Firestore auto-id (a legacy record minted\nbefore records were keyed on their mark) has no `|` and reads `null`.\n\nReads the CODE for a caller that has only an id, an out-of-service record's\ncause above all (ruling 99: a record whose id names `receive_flag` was\nreceived damaged). Since W2 a caller holding the movement asks its id too\nwhen it needs the code, because the type is coarser.",
           "paramTags": [
             {
               "name": "id",

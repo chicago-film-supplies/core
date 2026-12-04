@@ -32,15 +32,14 @@
  * `tests/helpers/custody-ruled.ts`; the ruling 237 literal
  * (`tests/custody-stage-table.test.ts`) is the oracle for every cell.
  *
- * ## What it does not do yet
+ * ## What it does not hold
  *
- * Nothing reads it in W1 but the pins. The stored keys and the status
- * derivations stay as they are until W2 or until their own W1 step (C4's
- * `CUSTODY_TRANSITIONS`, `schemas/custody-transitions.ts`, holds the rule arms,
- * and since W2 C11 is the only rule table; C6's
- * `deriveBookingStatusType` / `deriveInitiatorStatus`, `utils/custody-status.ts`,
- * the status derivations over {@link LadderStatusTraits},
- * {@link InitiatorStatusTraits} and {@link INITIATOR_DERIVATION}).
+ * The rule arms are `CUSTODY_TRANSITIONS` (`schemas/custody-transitions.ts`),
+ * the only rule table since W2 C11. The status derivations over
+ * {@link LadderStatusTraits}, {@link InitiatorStatusTraits} and
+ * {@link INITIATOR_DERIVATION} are `deriveLadderStatus` /
+ * `deriveInitiatorStatus` (`utils/custody-status.ts`). Since W2 C10 a booking's
+ * stored breakdown keys ARE this table's stage names.
  *
  * 🔴 **A leaf module with TYPE-ONLY imports** (except the `Sided` registry and
  * the movement twins, themselves leaves): the status traits would otherwise cycle with

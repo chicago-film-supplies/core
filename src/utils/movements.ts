@@ -190,7 +190,7 @@ export interface ParsedMovementId {
  * **Read a {@link movementId} back**, or `null` for any id not of that shape:
  * exactly three non-empty `|`-separated segments whose middle one is a
  * {@link MOVEMENT_KIND_CODES} member — the frozen code table, never
- * `MOVEMENT_TYPES`, so a code W2 merges away still parses (ruling 222).
+ * `MOVEMENT_TYPES`, so a code W2 merged away still parses (ruling 222).
  * A Firestore auto-id (a legacy record minted
  * before records were keyed on their mark) has no `|` and reads `null`.
  *
