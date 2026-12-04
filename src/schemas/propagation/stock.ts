@@ -257,7 +257,7 @@ const rules: CollectionRule[] = [
         source: ["breakdown"],
         target: ["unavailable", "quantity"],
         transform:
-          'reserved + prepped, PLUS out unless type === "sale" — a sale\'s out units left ownership at the sale movement, which already dropped quantity_held, so counting them again double-subtracts. The rule lives in `unavailableFromBooking` and ONLY there, shared verbatim with the browser and the oversell gate.',
+          'committed onward, short of the line type\'s close: held counts unless type === "sale" — a sale\'s held units left ownership at the sale movement, which already dropped quantity_held, so counting them again double-subtracts. The rule lives in `unavailableFromBooking` and ONLY there, shared verbatim with the browser and the oversell gate.',
       },
       {
         source: ["status"],

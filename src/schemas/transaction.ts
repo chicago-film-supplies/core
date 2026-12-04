@@ -210,8 +210,8 @@ export const MOVEMENT_TYPES = [
   // three movements with three distinct ids (a movement id is
   // `{session}|{type}|{booking}`). Owner choice, 2026-09-30.
   //
-  // `returned → cleaning` on a unit already back is a `flag`, as
-  // `returned → damaged` is; these four are the at-check-in pair and its undo.
+  // `ended → cleaning` on a unit already back is a `flag`, as
+  // `ended → damaged` is; these four are the at-check-in pair and its undo.
   "mark_cleaning",
   "mark_cleaning_undo",
   "mark_maintenance",
@@ -220,20 +220,20 @@ export const MOVEMENT_TYPES = [
   //
   // A rental extension (api-cloudrun#1235): the
   // customer keeps k of a leg's units past its collection date. Nothing moves
-  // physically; what changes is which booking records the k units as `out`,
+  // physically; what changes is which booking records the k units as `held`,
   // because a booking's window IS its leg's dates. So `rebook_out` takes k off
-  // leg A's booking (`custody {out → null}`) and `rebook_in` puts them on leg
-  // B's (`{null → out}`), in ONE session.
+  // leg A's booking (`custody {held → null}`) and `rebook_in` puts them on leg
+  // B's (`{null → held}`), in ONE session.
   //
   // 🔴 **Two types, not one movement carrying a second booking.** A movement has
   // exactly one subject and its id is `{session}|{type}|{subject}`; `custody` is
-  // a transition INSIDE that subject. One `out → out` movement would be a no-op
+  // a transition INSIDE that subject. One `held → held` movement would be a no-op
   // on A and invisible on B, so a custody replay would read both bookings as
   // diverged. The pair mirrors `reclass_out`/`reclass_in` below, and names its
   // counterpart booking in `sources[]` the way the reclass names its twin.
   //
   // ⭐ **A second use, any bucket:** the complete-order GRAIN CARRY
-  // (api-cloudrun#1204) re-attributes a terminal history (`returned`, `lost`, …)
+  // (api-cloudrun#1204) re-attributes a terminal history (`ended`, `lost_unrecovered`, …)
   // off a pre-#1145 3-segment booking id onto the ids the order now implies. Same
   // shape, `{X → null}` / `{null → X}` for the bucket X it moves, one sub-session
   // per bucket. Nothing in the contract below restricts the bucket.
@@ -260,7 +260,7 @@ export const MOVEMENT_TYPES = [
   //
   // Nothing moved physically, so no lines, no cost and no ledger effect. The
   // booking's unit sets do not change (it is one booking). Units appear on a
-  // pair only when its key is `prepped` (api-cloudrun#1553, D4): a prepped
+  // pair only when its key is `staged` (api-cloudrun#1553, D4): a prepped
   // roster entry names its row, so the out half names the row's prepped units
   // (checked there) and the in half re-keys them to the new path. The unit
   // replay deletes and re-adds them in one session, netting to nothing. The
@@ -297,7 +297,7 @@ export const MOVEMENT_TYPES = [
   // `sale_lost` / `sale_damaged` and their undos are CUSTODY ONLY: a sold unit
   // lost or damaged in transit was already the customer's (`ownsKey`), so the
   // event moves no place and no cost — lineless, `places: null`. Before them a
-  // sale's `out → lost` was legal and wrote NO movement (gap G6).
+  // sale's `held → lost` was legal and wrote NO movement (gap G6).
   "sale_undo",
   "sale_return_undo",
   "sale_lost",
@@ -410,17 +410,17 @@ export const MOVEMENT_TYPES = [
   // steps that had no movement before.
   //
   // - `put_away` moves received units from CFS staging onto a storage shelf,
-  //   `received → stocked`. It is lineless where nothing physically moves (an
+  //   `staged → held`. It is lineless where nothing physically moves (an
   //   uncounted product, or the backfill's put-away of units a historic receipt
   //   already shelved — written by the backfill itself with the ledger
   //   untouched, never through the api applier, whose `historical_receipt`
   //   exemption covers only that put-away's lineless UNDO).
   // - `subrent_rebook_out` / `subrent_rebook_in` are the inbound twins of the
-  //   rebook pair: a subrent Extend moves `stocked` units from leg A's inbound
+  //   rebook pair: a subrent Extend moves `held` units from leg A's inbound
   //   booking to leg B's (ruling 57). Twins rather than the outbound pair
   //   widened, because every movement type stays on ONE ladder (ruling 59).
   // - `receive_flag` is the inbound twin of `flag`: a unit received damaged,
-  //   flagged in place on the staging shelf, `received → damaged` (ruling 54's
+  //   flagged in place on the staging shelf, `staged → damaged` (ruling 54's
   //   birth-time twin of an order's loss mark).
   //
   // Every rewind is a TYPED undo (`*_undo`, {@link MOVEMENT_UNDOES}), never a
@@ -624,7 +624,7 @@ export type PlaceKindType = typeof PLACE_KINDS[number];
  * place, determined by its custody key. Consumed by the balance checker (rule 2)
  * and by every writer, so the mapping exists once.
  *
- * `out` is the one key whose place depends on the booking: a rental's units sit
+ * `held` is the one key whose place depends on the booking: a rental's units sit
  * at the booking until they come back, a sale's units left ownership at the
  * point of sale and are nowhere.
  *
@@ -632,7 +632,7 @@ export type PlaceKindType = typeof PLACE_KINDS[number];
  * however much the two keys look alike.** A damaged unit is *on a shelf* — it
  * is physically present, CFS knows exactly where it is, and it is merely not
  * available; a lost unit is off-shelf and pending a resolution, which is the
- * same shape as `out`. Mapping `damaged` to `out-of-service` said a broken unit
+ * same shape as `held`. Mapping `damaged` to `out-of-service` said a broken unit
  * is nowhere in particular, and it contradicted `write_off`'s own contract
  * comment below — *"an operator finding a broken unit on a shelf can write it
  * off from there"* — which presupposes exactly what this table denied.
@@ -746,9 +746,10 @@ export interface MovementContract {
   /**
    * Whether the custody axis must, must not, or conditionally appears.
    * `optional` (ruling 64) admits either, on a type whose booking is required
-   * but one of its uses moves no booking key: `return_to_supplier` settles a
-   * stocked unit (`stocked → lost`) or sends back one received damaged (no
-   * step; the booking keeps `damaged`).
+   * but some of its stored movements move no booking key: `return_to_supplier`
+   * settles an open stage (`lost → lost_unrecovered`, `damaged →
+   * damaged_settled`), and a movement stored before the W2 cutover settled a
+   * unit received damaged with no step.
    */
   custody: "required" | "forbidden" | "with_booking" | "optional";
   /** Whether the cost axis must or must not appear. */
@@ -889,8 +890,8 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
   // ⚠️ **`from` is `bookings` alone, and a shelf-discovered damage is NOT a
   // narrower version of this movement — it is a `flag`.** A unit found broken
   // on a shelf changes no place, so it is flagged where it stands: `{null →
-  // damaged}`, carrying custody `returned → damaged` when it is a booking's
-  // returned unit (`flag_damaged_returned` in `schemas/custody.ts`) and none
+  // damaged}`, carrying custody `ended → damaged` when it is a booking's
+  // returned unit (`ended_to_damaged` in `CUSTODY_TRANSITIONS`) and none
   // when an operator opens a standalone record. Widening `from` to `locations`
   // would also flip `allocationSide` to `"both"` and demand a SOURCE shelf on a
   // return whose source is the booking.
@@ -948,7 +949,7 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
   // ── the rebook pair ──
   // `places: null` as `prep` has: the units are at the customer before and
   // after, so no line exists to write and the multiplier is 0. The custody axis
-  // is one-sided on each half (`{out → null}`, `{null → out}`), which
+  // is one-sided on each half (`{held → null}`, `{null → held}`), which
   // `MovementCustody` allows. No ledger, location or cost effect.
   rebook_out: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
   rebook_in: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
@@ -956,7 +957,7 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
   // `units: "forbidden"` because the booking's unit sets do not change. See the
   // vocabulary.
   // Units are ALLOWED on the outbound pair (api-cloudrun#1553, D4) for one
-  // reason: a PREPPED roster entry names its row, so a pair carrying `prepped`
+  // reason: a PREPPED roster entry names its row, so a pair carrying `staged`
   // names the row's prepped units and the roster re-keys them to the new path
   // (`foldRosterUnits`). The booking's unit SETS still do not change — the
   // booking replay nets each pair to zero. Any other key names none.
@@ -999,9 +1000,9 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
     units: "allowed",
     uncounted: "refused",
   },
-  // A buy's receipt: `ordered → received` on the line's INBOUND booking (7a,
+  // A buy's receipt: `committed → staged` on the line's INBOUND booking (7a,
   // C3), so the receipt is an inbound custody step as a check-out is an
-  // outbound one. Received units land in CFS staging (`received` places at
+  // outbound one. Received units land in CFS staging (`staged` places at
   // `locations`).
   purchase: {
     custody: "required",
@@ -1092,8 +1093,8 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
   // settled by `return_to_supplier` from its out-of-service record.
   //
   // 7a (C3): both are INBOUND custody steps on the line's inbound booking —
-  // `subrent_in` is `ordered → received`, `subrent_out` is `stocked →
-  // sent_back`. "Custody" here means the inbound ladder; the place rules are
+  // `subrent_in` is `committed → staged`, `subrent_out` is `held →
+  // ended`. "Custody" here means the inbound ladder; the place rules are
   // unchanged.
   subrent_in: {
     custody: "required",
@@ -1158,7 +1159,7 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
     uncounted: "lineless",
   },
   // The twins of `rebook_out` / `rebook_in` on the inbound ladder (ruling 59):
-  // a subrent Extend moves `stocked` units between two inbound bookings and
+  // a subrent Extend moves `held` units between two inbound bookings and
   // nothing physically moves.
   subrent_rebook_out: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
   subrent_rebook_in: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
@@ -1282,8 +1283,8 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
   },
   // ── a sale's losses: custody only ──
   // The units left CFS ownership at the sale, so a loss or damage in transit is
-  // the customer's: no place, no cost, no line. The custody pair (`out → lost`,
-  // `out → damaged`) is the whole event, which is what makes it replayable.
+  // the customer's: no place, no cost, no line. The custody pair (`held → lost`,
+  // `held → damaged`) is the whole event, which is what makes it replayable.
   sale_lost: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
   sale_damaged: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
   // ── custody only, W2 (rulings 212, 226; see `MOVEMENT_TYPES`) ──
@@ -1374,8 +1375,8 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
  * pair cannot disagree.
  *
  * 🔴 **`mark_lost_undo` mirrors `mark_lost` EXACTLY, including the widening on
- * its origin.** A loss may come off the booking (`out → lost`) or off a shelf
- * (`returned → lost`, api-cloudrun#1118), so its undo puts the unit back at
+ * its origin.** A loss may come off the booking (`held → lost`) or off a shelf
+ * (`ended → lost`, api-cloudrun#1118), so its undo puts the unit back at
  * either. The writer takes the destination from the consumed record's own mark
  * lines — never re-derived from the breakdown.
  *
@@ -1655,9 +1656,9 @@ export const MovementUnit: z.ZodType<MovementUnitType> = z.strictObject({
  * The custody transition this event records, as a pair of breakdown keys.
  *
  * Named `custody` and deliberately NOT `status` or `state`: `Booking` already
- * has a `status` field (`draft/quoted/reserved/part-prepped/prepped/active/
+ * has a `status` field (`quoted/committed/part_staged/staged/active/
  * complete`) that is a different thing from a breakdown key, and the two enums
- * share several words — `status: {from: "prepped"}` would misread as
+ * share several words — `status: {from: "staged"}` would misread as
  * `booking.status`.
  *
  * A side may be `null` for a one-sided transition: an order edit that changes

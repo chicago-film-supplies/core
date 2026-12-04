@@ -748,8 +748,8 @@ export interface UpdateOutOfServiceInputType {
    * `uid_purchase` is. A purchase may hire one product on several rows and
    * legs, each its own inbound booking, and a record holds units, not a row, so
    * the operator names it; the writer no longer picks "the first row with
-   * room". It names the inbound booking the settle moves (`stocked → lost` or
-   * `stocked → damaged`).
+   * room". It names the inbound booking the settle moves (`lost → lost_unrecovered` or
+   * `damaged → damaged_settled`).
    *
    * ⚠️ The RESOLUTION row, carried by the settle movement — not the record's
    * stored {@link OutOfService.path_source_item}, which names its CAUSE row and

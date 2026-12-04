@@ -139,7 +139,7 @@ export const InboundBookingSchema: z.ZodType<InboundBooking> = z.strictObject({
   type: InboundBookingTypeEnum.meta({ column: true, label: "Type" }),
   status: BookingStatusEnum.meta({ column: true, label: "Status" }),
   quantity: BOOKING_CORE.quantity,
-  // Not "Ordered": that heading is `breakdown.ordered`'s (display rule T9).
+  // Not "Ordered": that heading is `breakdown.committed`'s (display rule T9).
   quantity_ordered: z.int().min(0).meta({ column: true, label: "Quantity ordered" }),
   breakdown: InboundBreakdownSchema,
   units: BookingUnitSetsSchema.nullable(),

@@ -49,7 +49,7 @@ import { buildBookingIdFromSignature, componentSignatureHash } from "./booking-i
 export const RECEIVE_DAMAGED_MARK = "receive_flag" as const;
 
 /**
- * Is `mark` a `receive_damaged` flag — the mark of an out-of-service record a
+ * Is `mark` a received-damaged flag (`receive_flag`) — the mark of an out-of-service record a
  * unit RECEIVED damaged opened (ruling 80)? The forward flag only
  * (`{none → damaged}`) naming its inbound booking; a clearing one is an undo and
  * opens nothing. A record's mark is the movement sharing its id.

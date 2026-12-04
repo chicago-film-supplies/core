@@ -234,7 +234,7 @@ export function pickSheetLegDirection(
  * predicate can be evaluated at all.
  *
  * ⚠️ **One asymmetry, and it is contained rather than absent.** This has no
- * `type` axis, so `inFlight` reads any `out > 0` as in flight — including a
+ * `type` axis, so `inFlight` reads any `held > 0` as in flight — including a
  * SALE's, which the per-booking predicate excludes (`ownsKey`). On an order that
  * is not complete, though, any unit left is a rental `held` or an open `lost`
  * (both read `collection`) or pending work — `quoted`, `committed` or `staged` —

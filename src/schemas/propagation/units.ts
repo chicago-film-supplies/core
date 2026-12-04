@@ -49,7 +49,7 @@ const sharedRules: CollectionRule[] = [
         source: ["lines", "units"],
         target: ["units"],
         transform:
-          "per line, by its `to` place: outside → removed; bookings/B → `out` on B; out-of-service/R → `away` at R; locations/L → `prepped` on the movement's row when custody lands in prepped, else `shelf` at L carrying the arrival's flag and the record in `sources[]`. An outbound row-move pair carrying `prepped` names the row's prepped units: the out half checks them, the in half re-keys each to the new row (api-cloudrun#1553 D4). A `receipt_transfer` moves unflagged shelf units staging → staging",
+          "per line, by its `to` place: outside → removed; bookings/B → `out` on B; out-of-service/R → `away` at R; locations/L → `prepped` on the movement's row when custody lands in `staged`, else `shelf` at L carrying the arrival's flag and the record in `sources[]`. An outbound row-move pair carrying `staged` names the row's prepped units: the out half checks them, the in half re-keys each to the new row (api-cloudrun#1553 D4). A `receipt_transfer` moves unflagged shelf units staging → staging",
       },
     ],
   },
@@ -85,7 +85,7 @@ const sharedRules: CollectionRule[] = [
     target: "unit-rosters",
     mode: "co-write",
     invariant:
-      "The roster's LIFECYCLE, written only by the product writer (the exempt ledger-lifecycle writer). A product created `serialized`, or converted to it, gets a roster in the same chain; a product converted away from `serialized` has its roster deleted. On a conversion each live booking's `out` units are seeded `unattributed_out`, each open record's flagged and away units `shelf`+flag and `away`, and the rest `shelf` at the default location — including the units of every `prepped` count, which stay untracked on their booking (owner, 2026-10-03).",
+      "The roster's LIFECYCLE, written only by the product writer (the exempt ledger-lifecycle writer). A product created `serialized`, or converted to it, gets a roster in the same chain; a product converted away from `serialized` has its roster deleted. On a conversion each live booking's `held` units are seeded `unattributed_out`, each open record's flagged and away units `shelf`+flag and `away`, and the rest `shelf` at the default location — including the units of every `staged` count, which stay untracked on their booking (owner, 2026-10-03).",
     fields: [
       {
         source: ["uid"],

@@ -327,8 +327,8 @@ export function unflaggedShelfUnits(roster: RosterUnits, uid_location?: string):
  *
  * | bucket | units |
  * |---|---|
- * | `reserved`, `prepped`, `returned` | unflagged on a shelf (`scope.location`, when given) |
- * | `out` | `unattributed_out` |
+ * | `committed`, `staged`, `ended` | unflagged on a shelf (`scope.location`, when given) |
+ * | `held` | `unattributed_out` |
  * | `lost` | `away` at one of `scope.records` |
  * | `damaged`, `cleaning`, `maintenance` | flagged that reason, on one of `scope.records` (and `scope.location`) |
  *
@@ -508,7 +508,7 @@ function destination(
 
 /**
  * The rebook pair: a unit that stays at the customer moves from booking A's
- * `out` to booking B's. `rebook_out` (subject A) only CHECKS that each named
+ * `held` to booking B's. `rebook_out` (subject A) only CHECKS that each named
  * unit is `out` on A, and changes nothing. `rebook_in` (subject B) re-points
  * each unit from A — the one `bookings` entry in its `sources[]` — to B.
  *
@@ -521,10 +521,10 @@ function destination(
  * off any booking (`checkSource`): it is out on SOME booking, and nobody wrote
  * down which (a conversion residue). Rebooking it is what writes the booking
  * down — B — so the extension settles it the way a check-in does (owner,
- * 2026-10-07). The writer caps how many it names at A's untracked `out`.
+ * 2026-10-07). The writer caps how many it names at A's untracked `held` count.
  *
  * The arm is keyed on the custody bucket the pair carries (`custody.from` on
- * `rebook_out`, `custody.to` on `rebook_in`). Only `out` moves the roster. A
+ * `rebook_out`, `custody.to` on `rebook_in`). Only `held` moves the roster. A
  * bucket off the booking (`ended` and the off-chain stages, open `lost` included —
  * a repoint or grain carry, api-cloudrun#1313) moves the booking's unit SETS and
  * leaves the roster as it is: a returned, lost, damaged, cleaning or
@@ -532,7 +532,7 @@ function destination(
  * and is never with a booking. So a terminal half refuses a unit the roster
  * holds booking-bound (`prepped`, `out`, `unattributed_out`) — that is a unit
  * that did not come back — and accepts the rest, an absent one included. Any
- * other bucket (`prepped`) is refused: only a complete order carries custody
+ * other bucket (`staged`) is refused: only a complete order carries custody
  * this way.
  */
 function foldRebook(
@@ -582,10 +582,10 @@ function foldRebook(
  * units. A prepped entry names its row, so the pair re-keys it, as the rebook
  * pair re-points an `out` unit:
  *
- * - `row_move_out` (`{prepped → null}`, the OLD path) only CHECKS that each
+ * - `row_move_out` (`{staged → null}`, the OLD path) only CHECKS that each
  *   named unit is prepped on the booking — and, where the entry names a row,
  *   on that row — and changes nothing;
- * - `row_move_in` (`{null → prepped}`, the NEW path) re-keys each unit to the
+ * - `row_move_in` (`{null → staged}`, the NEW path) re-keys each unit to the
  *   new path, where it stands.
  *
  * Any other key names no units: an `out`, returned or flagged unit's roster
@@ -721,7 +721,7 @@ function foldRosterBoundary(next: RosterUnits, m: RosterMovement, once: (n: numb
  * | `null` (outside)      | removed — the number is no longer active               |
  * | `bookings/B`          | `out` on B                                             |
  * | `out-of-service/R`    | `away` at R                                            |
- * | `locations/L`         | `prepped` on the booking if custody lands in `prepped`; else `shelf` at L, flagged by the arrival's flag and the record in `sources[]` |
+ * | `locations/L`         | `prepped` on the booking if custody lands in `staged`; else `shelf` at L, flagged by the arrival's flag and the record in `sources[]` |
  *
  * `prep` and `unprep` move nothing physically and have no lines: a prep turns
  * an unflagged shelf unit `prepped` where it stands, and an unprep puts it
@@ -756,7 +756,7 @@ export function foldRosterUnits(roster: RosterUnits, m: RosterMovement): RosterU
   if (m.type === "row_move_out" || m.type === "row_move_in") return foldRowMove(roster, next, m, once);
 
   // The subrent rebook pair (one-document-model ruling 57): a subrent Extend
-  // moves `stocked` units from leg A's INBOUND booking to leg B's. The roster
+  // moves `held` units from leg A's INBOUND booking to leg B's. The roster
   // never names an inbound booking — a stocked unit stands on a shelf, at a
   // record, or with a customer on an OUTBOUND booking — so nothing it records
   // moves. Each named unit must still be on the roster: a rented-in unit joined

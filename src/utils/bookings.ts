@@ -247,7 +247,7 @@ export function applyBookingBreakdownDelta(
 
 /**
  * Carry the in-flight and terminal progress forward, and put the remainder in
- * one open bucket. The carry set is `prepped + out` plus every terminal key
+ * one open bucket. The carry set is every history stage (`CUSTODY_HISTORY_KEYS`)
  * — the previous `quoted` and `committed` values are intentionally dropped, which
  * is what fixes the "two open buckets after a status flip" data corruption that
  * surfaced in opportunity webhook ingestion.
@@ -309,7 +309,7 @@ function keepCustodyOnly(prev: Booking["breakdown"]): Booking["breakdown"] {
  * | `complete`, a `service`/`surcharge` line | all zeros |
  *
  * 🔴 **`complete` no longer SETTLES a booking.** It used to rewrite a rental to
- * `returned = quantity − out-of-service` and a sale to `out = quantity`, which on
+ * `ended = quantity − out-of-service` and a sale to `held = quantity`, which on
  * any re-save of a complete order dropped `staged`/`held`, could drive
  * `ended` negative, and erased a sale's returns and losses — custody changing
  * with no movement (gap G3). Now a complete order's stored custody stands, and
@@ -321,7 +321,7 @@ function keepCustodyOnly(prev: Booking["breakdown"]): Booking["breakdown"] {
  *
  * ⚠️ `status` is an `OrderStatusType`, **not** a `BookingStatusType`. The two
  * vocabularies overlap but are not the same set: an order can be `canceled`
- * (a booking cannot) and a booking can be `part-prepped`/`staged` (an order
+ * (a booking cannot) and a booking can be `part_staged`/`staged` (an order
  * cannot). The projection is driven by the parent order.
  *
  * The open bucket is floored at zero — see `openBucket` — so the result sums to

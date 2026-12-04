@@ -1061,7 +1061,7 @@ sitting at a staging location). `path_source_item` says which
   booking's source document, a row of THIS booking: `rowOffBookingIssue`).
   Re-derived from the journal by `stagedClaims` (`@cfs/core/utils/journal`),
   never edited by hand. The ladder's staging key bounds the total:
-  Σ claims ≤ `breakdown.prepped` outbound, `breakdown.received` inbound.
+  Σ claims ≤ `breakdown.staged`, on both ladders.
 - **`null`** — a PLAN entry, whatever the location's role: free stock in
   staging is legal and drawn last.
 
@@ -1600,7 +1600,7 @@ const CUSTODY_LADDERS: CustodyLadders;
 place, determined by its custody key. Consumed by the balance checker (rule 2)
 and by every writer, so the mapping exists once.
 
-`out` is the one key whose place depends on the booking: a rental's units sit
+`held` is the one key whose place depends on the booking: a rental's units sit
 at the booking until they come back, a sale's units left ownership at the
 point of sale and are nowhere.
 
@@ -1608,7 +1608,7 @@ point of sale and are nowhere.
 however much the two keys look alike.** A damaged unit is *on a shelf* — it
 is physically present, CFS knows exactly where it is, and it is merely not
 available; a lost unit is off-shelf and pending a resolution, which is the
-same shape as `out`. Mapping `damaged` to `out-of-service` said a broken unit
+same shape as `held`. Mapping `damaged` to `out-of-service` said a broken unit
 is nowhere in particular, and it contradicted `write_off`'s own contract
 comment below — *"an operator finding a broken unit on a shelf can write it
 off from there"* — which presupposes exactly what this table denied.
@@ -8230,9 +8230,9 @@ const MovementCustody: z.ZodType<MovementCustodyType>;
 The custody transition this event records, as a pair of breakdown keys.
 
 Named `custody` and deliberately NOT `status` or `state`: `Booking` already
-has a `status` field (`draft/quoted/reserved/part-prepped/prepped/active/
+has a `status` field (`quoted/committed/part_staged/staged/active/
 complete`) that is a different thing from a breakdown key, and the two enums
-share several words — `status: {from: "prepped"}` would misread as
+share several words — `status: {from: "staged"}` would misread as
 `booking.status`.
 
 A side may be `null` for a one-sided transition: an order edit that changes
@@ -15157,7 +15157,7 @@ const SyncErrorLogRecordSchema: z.ZodType<SyncErrorLogRecord>;
 ### `TAKE_BACK_ORDER`
 
 The flag reasons in the order an exchange's checkout takes units back off
-`out` (the api's swap rider). `damaged` first: it is the billable state, so
+`held` (the api's swap rider). `damaged` first: it is the billable state, so
 under-recording it is the costly miss. Every flag reason, once — pinned
 against `OOS_FLAG_REASONS` at compile time.
 
@@ -16344,8 +16344,8 @@ transition's inverse arm (`CUSTODY_TRANSITIONS`, `inverseTransition`) by
 pair cannot disagree.
 
 🔴 **`mark_lost_undo` mirrors `mark_lost` EXACTLY, including the widening on
-its origin.** A loss may come off the booking (`out → lost`) or off a shelf
-(`returned → lost`, api-cloudrun#1118), so its undo puts the unit back at
+its origin.** A loss may come off the booking (`held → lost`) or off a shelf
+(`ended → lost`, api-cloudrun#1118), so its undo puts the unit back at
 either. The writer takes the destination from the consumed record's own mark
 lines — never re-derived from the breakdown.
 
@@ -19524,7 +19524,7 @@ over non-negative buckets, so the two agree everywhere the per-booking
 predicate can be evaluated at all.
 
 ⚠️ **One asymmetry, and it is contained rather than absent.** This has no
-`type` axis, so `inFlight` reads any `out > 0` as in flight — including a
+`type` axis, so `inFlight` reads any `held > 0` as in flight — including a
 SALE's, which the per-booking predicate excludes (`ownsKey`). On an order that
 is not complete, though, any unit left is a rental `held` or an open `lost`
 (both read `collection`) or pending work — `quoted`, `committed` or `staged` —
@@ -19618,20 +19618,20 @@ sale's `out` is no longer CFS's"** (stock campaign, P1).
 | booking type | owns |
 |---|---|
 | a line that comes back (`rental`, {@link isCollectionLineType}) | every key |
-| anything else (`sale`, `service`, `surcharge`) | the plan keys, `prepped` and `returned` — never `out` or an out-of-service key |
+| anything else (`sale`, `service`, `surcharge`) | the plan keys, `transit_to_holder`, `staged` and `ended` — never `held`, `transit_to_owner` or an out-of-service key |
 
 A sale's units leave CFS ownership at the check-out (the `sale` movement
 draws cost) and re-enter it only on a `sale_return`, so the units a sale
-holds in `out`, or in `lost`/`damaged` after leaving, are the customer's.
+holds in `held`, or in `lost`/`damaged` after leaving, are the customer's.
 
-Everything that asks "is this `out` in flight?", "does this booking still
+Everything that asks "is this `held` unit in flight?", "does this booking still
 hold units?", "is it closed?" reads this predicate rather than testing
 `type === "rental"` or `type === "sale"`: about twenty hand-written copies
-of that test had drifted (core `deriveCustodyStatus` read a fully-out sale
+of that test had drifted (the since-deleted `deriveCustodyStatus` read a fully-out sale
 as `active` while `isBookingClosed` read it closed).
 
 ⚠️ **`service` and `surcharge` read like a sale, and that settles a split.**
-`heldByBooking` used to keep their `out` held while `isBookingClosed` and
+`heldByBooking` used to keep their `held` units counted while `isBookingClosed` and
 `liveCustody` read it terminal. Neither type carries an inventory ledger, so
 no availability answer moves; the rule just stops having two answers.
 
@@ -23139,7 +23139,7 @@ sitting at a staging location). `path_source_item` says which
   booking's source document, a row of THIS booking: `rowOffBookingIssue`).
   Re-derived from the journal by `stagedClaims` (`@cfs/core/utils/journal`),
   never edited by hand. The ladder's staging key bounds the total:
-  Σ claims ≤ `breakdown.prepped` outbound, `breakdown.received` inbound.
+  Σ claims ≤ `breakdown.staged`, on both ladders.
 - **`null`** — a PLAN entry, whatever the location's role: free stock in
   staging is legal and drawn last.
 
@@ -23792,7 +23792,7 @@ one table for both ladders keyed by stage transition (ruling 221, W2 C11). It
 replaced a per-ladder rule table here, which in turn replaced three drifted
 copies (the manager's menus, the alternates vocabulary in the since-deleted
 `fulfillment-stage` module, and the api's `deriveCustodyTransitions`): the
-manager had offered `reserved → lost` and the api accepted it with no
+manager had offered `committed → lost` and the api accepted it with no
 movement and no record. This module reads that table for the wire refines,
 the movement-id slot and the loss-undo ordering.
 
@@ -23926,7 +23926,7 @@ const OutboundTransitionIdEnum: z.ZodType<OutboundTransitionId>;
 ### `TAKE_BACK_ORDER`
 
 The flag reasons in the order an exchange's checkout takes units back off
-`out` (the api's swap rider). `damaged` first: it is the billable state, so
+`held` (the api's swap rider). `damaged` first: it is the billable state, so
 under-recording it is the costly miss. Every flag reason, once — pinned
 against `OOS_FLAG_REASONS` at compile time.
 
@@ -24008,20 +24008,20 @@ sale's `out` is no longer CFS's"** (stock campaign, P1).
 | booking type | owns |
 |---|---|
 | a line that comes back (`rental`, {@link isCollectionLineType}) | every key |
-| anything else (`sale`, `service`, `surcharge`) | the plan keys, `prepped` and `returned` — never `out` or an out-of-service key |
+| anything else (`sale`, `service`, `surcharge`) | the plan keys, `transit_to_holder`, `staged` and `ended` — never `held`, `transit_to_owner` or an out-of-service key |
 
 A sale's units leave CFS ownership at the check-out (the `sale` movement
 draws cost) and re-enter it only on a `sale_return`, so the units a sale
-holds in `out`, or in `lost`/`damaged` after leaving, are the customer's.
+holds in `held`, or in `lost`/`damaged` after leaving, are the customer's.
 
-Everything that asks "is this `out` in flight?", "does this booking still
+Everything that asks "is this `held` unit in flight?", "does this booking still
 hold units?", "is it closed?" reads this predicate rather than testing
 `type === "rental"` or `type === "sale"`: about twenty hand-written copies
-of that test had drifted (core `deriveCustodyStatus` read a fully-out sale
+of that test had drifted (the since-deleted `deriveCustodyStatus` read a fully-out sale
 as `active` while `isBookingClosed` read it closed).
 
 ⚠️ **`service` and `surcharge` read like a sale, and that settles a split.**
-`heldByBooking` used to keep their `out` held while `isBookingClosed` and
+`heldByBooking` used to keep their `held` units counted while `isBookingClosed` and
 `liveCustody` read it terminal. Neither type carries an inventory ledger, so
 no availability answer moves; the rule just stops having two answers.
 
@@ -33524,7 +33524,7 @@ type BookingLadderType = indexedAccess;
 place, determined by its custody key. Consumed by the balance checker (rule 2)
 and by every writer, so the mapping exists once.
 
-`out` is the one key whose place depends on the booking: a rental's units sit
+`held` is the one key whose place depends on the booking: a rental's units sit
 at the booking until they come back, a sale's units left ownership at the
 point of sale and are nowhere.
 
@@ -33532,7 +33532,7 @@ point of sale and are nowhere.
 however much the two keys look alike.** A damaged unit is *on a shelf* — it
 is physically present, CFS knows exactly where it is, and it is merely not
 available; a lost unit is off-shelf and pending a resolution, which is the
-same shape as `out`. Mapping `damaged` to `out-of-service` said a broken unit
+same shape as `held`. Mapping `damaged` to `out-of-service` said a broken unit
 is nowhere in particular, and it contradicted `write_off`'s own contract
 comment below — *"an operator finding a broken unit on a shelf can write it
 off from there"* — which presupposes exactly what this table denied.
@@ -33897,9 +33897,9 @@ const MovementCustody: z.ZodType<MovementCustodyType>;
 The custody transition this event records, as a pair of breakdown keys.
 
 Named `custody` and deliberately NOT `status` or `state`: `Booking` already
-has a `status` field (`draft/quoted/reserved/part-prepped/prepped/active/
+has a `status` field (`quoted/committed/part_staged/staged/active/
 complete`) that is a different thing from a breakdown key, and the two enums
-share several words — `status: {from: "prepped"}` would misread as
+share several words — `status: {from: "staged"}` would misread as
 `booking.status`.
 
 A side may be `null` for a one-sided transition: an order edit that changes
@@ -34212,8 +34212,8 @@ transition's inverse arm (`CUSTODY_TRANSITIONS`, `inverseTransition`) by
 pair cannot disagree.
 
 🔴 **`mark_lost_undo` mirrors `mark_lost` EXACTLY, including the widening on
-its origin.** A loss may come off the booking (`out → lost`) or off a shelf
-(`returned → lost`, api-cloudrun#1118), so its undo puts the unit back at
+its origin.** A loss may come off the booking (`held → lost`) or off a shelf
+(`ended → lost`, api-cloudrun#1118), so its undo puts the unit back at
 either. The writer takes the destination from the consumed record's own mark
 lines — never re-derived from the breakdown.
 
@@ -39998,7 +39998,7 @@ stands and put the rest of the quantity in the status's plan bucket
 | `complete`, a `service`/`surcharge` line | all zeros |
 
 🔴 **`complete` no longer SETTLES a booking.** It used to rewrite a rental to
-`returned = quantity − out-of-service` and a sale to `out = quantity`, which on
+`ended = quantity − out-of-service` and a sale to `held = quantity`, which on
 any re-save of a complete order dropped `staged`/`held`, could drive
 `ended` negative, and erased a sale's returns and losses — custody changing
 with no movement (gap G3). Now a complete order's stored custody stands, and
@@ -40010,7 +40010,7 @@ that could drop custody.
 
 ⚠️ `status` is an `OrderStatusType`, **not** a `BookingStatusType`. The two
 vocabularies overlap but are not the same set: an order can be `canceled`
-(a booking cannot) and a booking can be `part-prepped`/`staged` (an order
+(a booking cannot) and a booking can be `part_staged`/`staged` (an order
 cannot). The projection is driven by the parent order.
 
 The open bucket is floored at zero — see `openBucket` — so the result sums to
@@ -40371,7 +40371,7 @@ closed.
 
 ### `isReceiveDamagedMark(mark: Pick<Movement, "type" | "service" | "uid_booking"> | null): mark is `
 
-Is `mark` a `receive_damaged` flag — the mark of an out-of-service record a
+Is `mark` a received-damaged flag (`receive_flag`) — the mark of an out-of-service record a
 unit RECEIVED damaged opened (ruling 80)? The forward flag only
 (`{none → damaged}`) naming its inbound booking; a clearing one is an undo and
 opens nothing. A record's mark is the movement sharing its id.
@@ -41042,8 +41042,8 @@ unit-tracked members each half names the units that left or joined the
 bucket, and the two sides must name the same ones.
 
 **Different products** (a substitution): only `staged` may move, as an
-`unprep` `{prepped → reserved}` on each giver and a `prep`
-`{reserved → prepped}` on each taker. Refused when any custody past prepped
+`unprep` `{staged → committed}` on each giver and a `prep`
+`{committed → staged}` on each taker. Refused when any custody past `staged`
 would move, or when a member is unit-tracked (its units cannot be renamed
 onto another product). A sale has no rewind path here: the operator adds a
 line.
@@ -41571,7 +41571,7 @@ stored keys: a leg is on its way BACK once nothing on it is still before the
 holder (`quoted`, `committed`, `transit_to_holder`, `staged`) and some unit is
 held at a stage that does not close for its line type. On the outbound ladder
 that is `pickSheetLegDirection` exactly (pinned in
-`tests/custody-legs.test.ts`): a rental `out` is in flight, a sale's `out` is
+`tests/custody-legs.test.ts`): a rental `held` is in flight, a sale's `held` is
 terminal. On the inbound ladder it is a Subrent whose units are all in:
 the leg's next step is the send-back.
 
@@ -41876,9 +41876,9 @@ TOTAL: every stage mix reads one status, first row that holds.
 | some unit `committed` | `committed` |
 | otherwise (only `quoted` is left) | `quoted` |
 
-⚠️ **"Every unit" is the stage SUM, not a stored `quantity`.** Today's
-`deriveCustodyStatus` compares `prepped` with `booking.quantity`, which is
-documented as Σ breakdown but not refined to it; the two agree on every
+⚠️ **"Every unit" is the stage SUM, not a stored `quantity`.** The derivation
+this replaced compared the staged count with `booking.quantity`, which is
+documented as Σ breakdown but not refined to it; the two agreed on every
 pinned cell.
 
 ### `initiatorStatusStands(ladder: BookingLadderType, status: InitiatorStatus): boolean`
@@ -41892,10 +41892,8 @@ and stands; a status whose bookings hold committed work (`committed`,
 
 **Units a booking holds in LIVE custody, on either ladder**: the sum over the
 stages `stageLive` marks live for its line type — past the plan and before the
-line type's end. It is `liveCustody` (outbound: `prepped`, plus `out` while CFS
-owns it) and `inboundLiveCustody` (inbound: every `isInboundLive` key) read off
-the one table, pinned equal to both on every key and line type
-(`tests/custody-edit.test.ts`). The edit keep reads it, so a row follows live
+line type's end. `liveCustody` (`utils/bookings.ts`) and `inboundLiveCustody`
+(`utils/bookings-inbound.ts`) are this on one ladder each. The edit keep reads it, so a row follows live
 custody the same way on both projections (ruling 229).
 
 ### `purchaseLineCoversAt(status: InitiatorStatus, item: Pick<PurchaseItem, "type">): boolean`
@@ -42052,16 +42050,16 @@ Returns `null` (no actionable next step) when:
 
 **Start side (delivery)** — the leg's bookings.
 No sale filter: sale lines are genuinely prepped + checked out on delivery.
-  - `reserved > 0` → `prep`     (still has unprepped quantity)
-  - else `prepped > 0` → `checkout` (prepped, awaiting check-out)
-  - else → `null`               (nothing reserved/prepped; quote-only or fully out)
+  - `committed > 0` → `prep`    (still has unprepped quantity)
+  - else `staged > 0` → `checkout` (prepped, awaiting check-out)
+  - else → `null`               (nothing committed/staged; quote-only or fully out)
 
 **End side (collection)** — **rentals only** (`ownsKey(b.type, "held")`: the lines that come back),
 mirroring the end-card status formula. Sale, service, and surcharge lines
 have no collection event.
-  - `out > 0` → `return`        (checked-out rental quantity awaiting return)
+  - `held > 0` → `return`       (checked-out rental quantity awaiting return)
   - else → `null`               (nothing out yet — end card shows no action
-                                 until check-out produces `out > 0`)
+                                 until check-out produces `held > 0`)
 
 Side-scoped by design: a start card never reports `return` and an end card
 never reports `prep`/`checkout` — unlike the manager's destination-wide
@@ -42099,7 +42097,7 @@ Preserves manual overrides and the one source-driven status:
 Otherwise, applies per-side roll-up rules:
 
 **Start card (delivery)** — the leg's bookings:
-  - `pre_delivery = Σ (quoted + reserved + prepped)` — still in the warehouse.
+  - `pre_delivery = Σ (quoted + committed + staged)` — still in the warehouse.
   - `out          = Σ breakdown.held` — delivery in flight.
   - if `pre_delivery === 0`            → `complete` (everything has at least left)
   - else if `out > 0`                  → `active`   (delivery in progress)
@@ -42114,7 +42112,7 @@ Otherwise, applies per-side roll-up rules:
   collection event — checked out (`breakdown.held > 0`) and later returned —
   so only a rental can drive the card to `complete`. Sale, service, and
   surcharge lines are all excluded:
-  - a kept **sale** sits permanently at `out = quantity` (a sale is only
+  - a kept **sale** sits permanently at `held = quantity` (a sale is only
     rarely returned, and then via the fulfillment flow, never via the card);
   - **service** / **surcharge** lines have no return event at all, so their
     `breakdown.held` is always 0 and they never reach a terminal
@@ -42122,7 +42120,7 @@ Otherwise, applies per-side roll-up rules:
   Counting any of their `quantity` toward `total` would leave
   `terminal < total` forever and pin the end card `active` after the rentals
   are all back.
-  - `terminal  = Σ terminalQuantity(breakdown)` (returned, lost, damaged, cleaning, maintenance)
+  - `terminal  = Σ terminalQuantity(breakdown)` (`BOOKING_BREAKDOWN_TERMINAL_KEYS`; an open `lost` is not one)
   - `total     = Σ booking.quantity`
   - `still_out = Σ breakdown.held`
   - if `terminal === total`              → `complete` (everything collected/written-off)
@@ -49661,7 +49659,7 @@ also all that `isAllocationAnchor` keeps for the prepped part of a booking.
 
 ⚠️ **No location role is consulted, and no cap is applied.** Before claims
 named rows, a staged unit was GUESSED from the location's role and capped at
-`breakdown.prepped`, because plan entries and staged units shared one shape.
+`breakdown.staged`, because plan entries and staged units shared one shape.
 The claim is now stated, the schema bounds Σ claims by the staging key
 (`checkStagedClaims`), and a plan entry at a staging location — free stock
 in staging — is never staged. The hard cutover (owner, 2026-11-29) removed
@@ -49905,7 +49903,7 @@ is the bound of record — and falls back to parsing the paired ISO string when
 
 ### `checkoutUnits(b: typeLiteral): number`
 
-Units a booking still has to take OFF a shelf — `reserved + prepped`, the
+Units a booking still has to take OFF a shelf — `committed + staged`, the
 demand a check-out will draw (stock campaign P1). The api's staged-units
 sum, the unsourceable-bookings audit and the manager's shelf aggregation
 (`onShelfDemand`) each spelled it by hand.
@@ -49948,13 +49946,14 @@ the exact answer; a daily curve does not.
 Units this booking still consumes from **`quantity_held`** — the definition of
 `quantity_booked`, and deliberately narrower than `sumBookingBreakdown`.
 
-`reserved + prepped`, plus `out` **where CFS still owns it** — the outbound
+`committed` onward, short of the line type's close, so `held` counts only
+**where CFS still owns it** — the outbound
 arm of the one reducer, {@link availabilityUnits}, counting {@link stageDemands}.
 For a sale the checkout is also the moment ownership ends: the movement drops
-`quantity_held`, so counting the booking's `out` as well would subtract the
+`quantity_held`, so counting the booking's `held` as well would subtract the
 same units twice.
 
-Note this excludes `out` **only**, never the whole entry. A 5-unit sale
+Note this excludes a sale's `held` **only**, never the whole entry. A 5-unit sale
 booking with 2 checked out must keep consuming for the other 3, or the
 remainder is handed back as available and oversells — which is why the entry
 stays in the summary rather than being filtered out of it.
@@ -50057,7 +50056,7 @@ the direction one expects:
 | {@link peakStockConsumption} | how many units are **out at once**? | a physical impossibility — the units do not exist |
 
 **Log the second, not the first.** A window shortage is routine and alerting on
-it would be pure noise; a physical oversell is the *"a `reserved` order for 100
+it would be pure noise; a physical oversell is the *"a `committed` order for 100
 units of a 2-unit product commits silently"* case, and it is rare.
 
 Evaluated at candidate points rather than by a sweep with epsilon handling,
@@ -50134,10 +50133,9 @@ So a **Buy** unit supplies only until CFS takes ownership at receipt (its
 and leaves `owned + inbound` unchanged. A **Subrent** unit is never owned, so
 it supplies at every stage before it closes, plan units included.
 
-⚠️ **Ruling 293 needs no code here.** Subrent `cleaning`, `maintenance` and
-open `lost` already state `closes: false` (no stored key reaches them until
-W2), and open `damaged` will once ruling 226 splits inbound `damaged` at W2.
-They supply then because the table says so; the pins list them as the W2 arm.
+⚠️ **Ruling 293 needs no code here.** Subrent `cleaning`, `maintenance`,
+open `damaged` and open `lost` state `closes: false`, so they supply because
+the table says so.
 
 Liveness is not a stage question: only an initiator whose status `creates`
 supply supplies anything ({@link supplyFromPurchase}'s `active` filter).
@@ -50204,7 +50202,7 @@ rebuild query filters on status, and an overlay call site passes the
 *post-write* booking — which may be the very write that completed it. Without
 one rule the two disagree: the query drops a freshly-completed booking while
 the overlay adds it straight back. That is not cosmetic — a completed **sale**
-booking carries `out === quantity`, so leaving it in would keep consuming stock
+booking carries `held === quantity`, so leaving it in would keep consuming stock
 forever, against the very `sale` transaction that removed those units from
 `quantity_held`.
 
@@ -50228,7 +50226,8 @@ record claims, and why that answer is tied to when the writer posts.
 Units this booking still claims from **`store_breakdown`** — the shelf-side
 question, and type-blind on purpose.
 
-`reserved + prepped + out`. It is used as a LIVENESS GATE by the allocator's
+Every chain stage from `committed` up to `ended` ({@link stageClaimsShelf}).
+It is used as a LIVENESS GATE by the allocator's
 netting: a booking that holds nothing contributes no claim even if a stale
 `stores` array lingers. The netting then subtracts the booking's whole
 `stores[].locations[].quantity`, not this number — so this decides *whether*
@@ -59727,7 +59726,7 @@ and a reversal (lines negated, type kept) folds correctly:
 | `null` (outside)      | removed — the number is no longer active               |
 | `bookings/B`          | `out` on B                                             |
 | `out-of-service/R`    | `away` at R                                            |
-| `locations/L`         | `prepped` on the booking if custody lands in `prepped`; else `shelf` at L, flagged by the arrival's flag and the record in `sources[]` |
+| `locations/L`         | `prepped` on the booking if custody lands in `staged`; else `shelf` at L, flagged by the arrival's flag and the record in `sources[]` |
 
 `prep` and `unprep` move nothing physically and have no lines: a prep turns
 an unflagged shelf unit `prepped` where it stands, and an unprep puts it
@@ -59780,8 +59779,8 @@ shelf's flagged ones.
 
 | bucket | units |
 |---|---|
-| `reserved`, `prepped`, `returned` | unflagged on a shelf (`scope.location`, when given) |
-| `out` | `unattributed_out` |
+| `committed`, `staged`, `ended` | unflagged on a shelf (`scope.location`, when given) |
+| `held` | `unattributed_out` |
 | `lost` | `away` at one of `scope.records` |
 | `damaged`, `cleaning`, `maintenance` | flagged that reason, on one of `scope.records` (and `scope.location`) |
 

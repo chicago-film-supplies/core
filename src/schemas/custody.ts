@@ -7,7 +7,7 @@
  * replaced a per-ladder rule table here, which in turn replaced three drifted
  * copies (the manager's menus, the alternates vocabulary in the since-deleted
  * `fulfillment-stage` module, and the api's `deriveCustodyTransitions`): the
- * manager had offered `reserved → lost` and the api accepted it with no
+ * manager had offered `committed → lost` and the api accepted it with no
  * movement and no record. This module reads that table for the wire refines,
  * the movement-id slot and the loss-undo ordering.
  *
@@ -86,20 +86,20 @@ const LEFT_WITH_THE_CUSTOMER: ReadonlySet<CustodyStage> = new Set([
  * | booking type | owns |
  * |---|---|
  * | a line that comes back (`rental`, {@link isCollectionLineType}) | every key |
- * | anything else (`sale`, `service`, `surcharge`) | the plan keys, `prepped` and `returned` — never `out` or an out-of-service key |
+ * | anything else (`sale`, `service`, `surcharge`) | the plan keys, `transit_to_holder`, `staged` and `ended` — never `held`, `transit_to_owner` or an out-of-service key |
  *
  * A sale's units leave CFS ownership at the check-out (the `sale` movement
  * draws cost) and re-enter it only on a `sale_return`, so the units a sale
- * holds in `out`, or in `lost`/`damaged` after leaving, are the customer's.
+ * holds in `held`, or in `lost`/`damaged` after leaving, are the customer's.
  *
- * Everything that asks "is this `out` in flight?", "does this booking still
+ * Everything that asks "is this `held` unit in flight?", "does this booking still
  * hold units?", "is it closed?" reads this predicate rather than testing
  * `type === "rental"` or `type === "sale"`: about twenty hand-written copies
- * of that test had drifted (core `deriveCustodyStatus` read a fully-out sale
+ * of that test had drifted (the since-deleted `deriveCustodyStatus` read a fully-out sale
  * as `active` while `isBookingClosed` read it closed).
  *
  * ⚠️ **`service` and `surcharge` read like a sale, and that settles a split.**
- * `heldByBooking` used to keep their `out` held while `isBookingClosed` and
+ * `heldByBooking` used to keep their `held` units counted while `isBookingClosed` and
  * `liveCustody` read it terminal. Neither type carries an inventory ledger, so
  * no availability answer moves; the rule just stops having two answers.
  */
@@ -142,7 +142,7 @@ export const FLAG_SLOT_REASONS = ["cleaning", "maintenance"] as const;
 
 /**
  * The flag reasons in the order an exchange's checkout takes units back off
- * `out` (the api's swap rider). `damaged` first: it is the billable state, so
+ * `held` (the api's swap rider). `damaged` first: it is the billable state, so
  * under-recording it is the costly miss. Every flag reason, once — pinned
  * against `OOS_FLAG_REASONS` at compile time.
  */

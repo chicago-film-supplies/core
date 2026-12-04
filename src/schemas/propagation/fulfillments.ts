@@ -535,8 +535,8 @@ const createFulfillmentExchangeTransaction: TransactionDefinition = {
     "best-effort organization echo this route fires wins its version race.\n\n" +
     "⚠️ The unit taken back, X, is NOT touched here. For `disposition: \"same_trip\"` it " +
     "moves when the exchange's own trip is checked out (the rider in " +
-    "`api-cloudrun/src/lib/exchangeCustody.ts`): `out → damaged`, `out → cleaning` or " +
-    "`out → maintenance`, the entry's reason being its own breakdown key. For " +
+    "`api-cloudrun/src/lib/exchangeCustody.ts`): `held → damaged`, `held → cleaning` or " +
+    "`held → maintenance`, the entry's reason being its own breakdown key. For " +
     "`send_now` the operator records it at check-in, because the unit is still on set.\n\n" +
     "A row the exchange moves within its booking grain re-attributes its custody with a " +
     "row-move pair (ruling 65a, D7) — fires on: a row holding custody changing path within its grain.",

@@ -2822,7 +2822,7 @@ export interface DocumentOrganizationSnapshotType {
  * `uid`, which the chain does not produce.
  *
  * ⚠️ **Tightened AFTER the repair, never before.** While #1010 was live this
- * refinement would have made a `reserved` order unwritable — including by the
+ * refinement would have made a `committed` order unwritable — including by the
  * webhook that fixed it. It is free today because `path.at(-1).uid === uid`
  * holds on all 2,050 prod snapshots (measured 2026-09-01), and it stops being
  * free the moment another backfill reintroduces the class, which is the whole

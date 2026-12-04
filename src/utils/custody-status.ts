@@ -66,10 +66,8 @@ export interface InitiatorBooking<L extends BookingLadderType> extends LadderBoo
 /**
  * **Units a booking holds in LIVE custody, on either ladder**: the sum over the
  * stages `stageLive` marks live for its line type — past the plan and before the
- * line type's end. It is `liveCustody` (outbound: `prepped`, plus `out` while CFS
- * owns it) and `inboundLiveCustody` (inbound: every `isInboundLive` key) read off
- * the one table, pinned equal to both on every key and line type
- * (`tests/custody-edit.test.ts`). The edit keep reads it, so a row follows live
+ * line type's end. `liveCustody` (`utils/bookings.ts`) and `inboundLiveCustody`
+ * (`utils/bookings-inbound.ts`) are this on one ladder each. The edit keep reads it, so a row follows live
  * custody the same way on both projections (ruling 229).
  */
 export function ladderLiveCustody<L extends BookingLadderType>(
@@ -118,9 +116,9 @@ function pastStaging<L extends BookingLadderType>(ladder: L, b: LadderBooking<L>
  * | some unit `committed` | `committed` |
  * | otherwise (only `quoted` is left) | `quoted` |
  *
- * ⚠️ **"Every unit" is the stage SUM, not a stored `quantity`.** Today's
- * `deriveCustodyStatus` compares `prepped` with `booking.quantity`, which is
- * documented as Σ breakdown but not refined to it; the two agree on every
+ * ⚠️ **"Every unit" is the stage SUM, not a stored `quantity`.** The derivation
+ * this replaced compared the staged count with `booking.quantity`, which is
+ * documented as Σ breakdown but not refined to it; the two agreed on every
  * pinned cell.
  */
 export function deriveLadderStatus<L extends BookingLadderType>(ladder: L, booking: LadderBooking<L>): BookingStatusType {

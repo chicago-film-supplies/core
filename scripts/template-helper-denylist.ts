@@ -784,7 +784,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   ],
   // The one status derivation (custody unification W1 C6): the status a writer stamps,
   // read off custody, and which purchase lines count for coverage. A template renders a
-  // document whose status is already stored, as `custody`'s `deriveCustodyStatus` is.
+  // document whose status is already stored.
   "custody-status": [
     "deriveInitiatorStatus",
     "deriveLadderStatus",

@@ -95,7 +95,7 @@ export {
  *   booking's source document, a row of THIS booking: `rowOffBookingIssue`).
  *   Re-derived from the journal by `stagedClaims` (`@cfs/core/utils/journal`),
  *   never edited by hand. The ladder's staging key bounds the total:
- *   Σ claims ≤ `breakdown.prepped` outbound, `breakdown.received` inbound.
+ *   Σ claims ≤ `breakdown.staged`, on both ladders.
  * - **`null`** — a PLAN entry, whatever the location's role: free stock in
  *   staging is legal and drawn last.
  *

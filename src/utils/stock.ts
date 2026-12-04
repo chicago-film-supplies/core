@@ -41,7 +41,7 @@
  * |---|---|---|
  * | subtracted from | `ledger.quantity_held` | `ledger.store_breakdown` |
  * | does a rental check-out move that number? | **no** — the units stay owned | **yes** — they leave the shelf |
- * | so `out` must… | still count (rental) | not be re-counted |
+ * | so `held` must… | still count (rental) | not be re-counted |
  * | asked by | `computeAvailability` | the allocator's netting |
  *
  * A rental check-out is `locations → bookings`: the units leave
@@ -62,8 +62,8 @@
  * {@link heldByBooking} keyed on `type === "sale"` while `isBookingClosed`
  * (`utils/bookings.ts`) keyed on `type === "rental"`, so they disagreed about
  * `service`/`surcharge`. Both came to read `ownsKey` (`@cfs/core/schemas`),
- * which settles the split the way `isBookingClosed` had it: a service's `out` is
- * not held (stock campaign P1). Since custody unification C7 it is read off
+ * which settles the split the way `isBookingClosed` had it: a service's `held`
+ * units are not counted (stock campaign P1). Since custody unification C7 it is read off
  * `CUSTODY_LADDERS` instead, through {@link stageDemands}' closure clause (a
  * service, like a sale, ends at `held`) — the same set, pinned by
  * `tests/stock-predicates.test.ts`. No availability answer moved, because **0 of the 15
@@ -73,15 +73,15 @@
  *
  * ## What IS open: a sale can come back
  *
- * `sale` being terminal on `out` is the general rule, not an absolute one — a
+ * `sale` being terminal on `held` is the general rule, not an absolute one — a
  * sold item can be returned, for a refund or without one, and the transaction
  * system already models that (`sale_return`, alongside `check_in`). When it
  * happens the units re-enter `quantity_held` through that transaction and this
- * function needs no special case: a returned unit leaves `out` for `returned`,
+ * function needs no special case: a returned unit leaves `held` for `ended`,
  * and neither counts here.
  *
  * The gap is downstream, not here: **0 sale bookings in either environment have
- * `returned > 0`**, i.e. the path has never been exercised end to end, and
+ * `ended > 0`** (stored then as `returned`), i.e. the path has never been exercised end to end, and
  * fulfillment support for it is incomplete (api-cloudrun#513).
  */
 import {
@@ -200,10 +200,9 @@ export function stageClaimsShelf(stage: CustodyStage): boolean {
  * and leaves `owned + inbound` unchanged. A **Subrent** unit is never owned, so
  * it supplies at every stage before it closes, plan units included.
  *
- * ⚠️ **Ruling 293 needs no code here.** Subrent `cleaning`, `maintenance` and
- * open `lost` already state `closes: false` (no stored key reaches them until
- * W2), and open `damaged` will once ruling 226 splits inbound `damaged` at W2.
- * They supply then because the table says so; the pins list them as the W2 arm.
+ * ⚠️ **Ruling 293 needs no code here.** Subrent `cleaning`, `maintenance`,
+ * open `damaged` and open `lost` state `closes: false`, so they supply because
+ * the table says so.
  *
  * Liveness is not a stage question: only an initiator whose status `creates`
  * supply supplies anything ({@link supplyFromPurchase}'s `active` filter).
@@ -263,13 +262,14 @@ export interface StockConsumingBooking {
  * Units this booking still consumes from **`quantity_held`** — the definition of
  * `quantity_booked`, and deliberately narrower than `sumBookingBreakdown`.
  *
- * `reserved + prepped`, plus `out` **where CFS still owns it** — the outbound
+ * `committed` onward, short of the line type's close, so `held` counts only
+ * **where CFS still owns it** — the outbound
  * arm of the one reducer, {@link availabilityUnits}, counting {@link stageDemands}.
  * For a sale the checkout is also the moment ownership ends: the movement drops
- * `quantity_held`, so counting the booking's `out` as well would subtract the
+ * `quantity_held`, so counting the booking's `held` as well would subtract the
  * same units twice.
  *
- * Note this excludes `out` **only**, never the whole entry. A 5-unit sale
+ * Note this excludes a sale's `held` **only**, never the whole entry. A 5-unit sale
  * booking with 2 checked out must keep consuming for the other 3, or the
  * remainder is handed back as available and oversells — which is why the entry
  * stays in the summary rather than being filtered out of it.
@@ -289,7 +289,8 @@ export function heldByBooking(b: StockConsumingBooking): number {
  * Units this booking still claims from **`store_breakdown`** — the shelf-side
  * question, and type-blind on purpose.
  *
- * `reserved + prepped + out`. It is used as a LIVENESS GATE by the allocator's
+ * Every chain stage from `committed` up to `ended` ({@link stageClaimsShelf}).
+ * It is used as a LIVENESS GATE by the allocator's
  * netting: a booking that holds nothing contributes no claim even if a stale
  * `stores` array lingers. The netting then subtracts the booking's whole
  * `stores[].locations[].quantity`, not this number — so this decides *whether*
@@ -318,7 +319,7 @@ export function unitsClaimedOnShelves(b: { breakdown: BookingBreakdown }): numbe
 }
 
 /**
- * Units a booking still has to take OFF a shelf — `reserved + prepped`, the
+ * Units a booking still has to take OFF a shelf — `committed + staged`, the
  * demand a check-out will draw (stock campaign P1). The api's staged-units
  * sum, the unsourceable-bookings audit and the manager's shelf aggregation
  * (`onShelfDemand`) each spelled it by hand.
@@ -555,7 +556,7 @@ export interface StockOOSSource {
  * *post-write* booking — which may be the very write that completed it. Without
  * one rule the two disagree: the query drops a freshly-completed booking while
  * the overlay adds it straight back. That is not cosmetic — a completed **sale**
- * booking carries `out === quantity`, so leaving it in would keep consuming stock
+ * booking carries `held === quantity`, so leaving it in would keep consuming stock
  * forever, against the very `sale` transaction that removed those units from
  * `quantity_held`.
  *
@@ -981,7 +982,7 @@ export interface PeakStockConsumption extends StockAvailability {
  * | {@link peakStockConsumption} | how many units are **out at once**? | a physical impossibility — the units do not exist |
  *
  * **Log the second, not the first.** A window shortage is routine and alerting on
- * it would be pure noise; a physical oversell is the *"a `reserved` order for 100
+ * it would be pure noise; a physical oversell is the *"a `committed` order for 100
  * units of a 2-unit product commits silently"* case, and it is rare.
  *
  * Evaluated at candidate points rather than by a sweep with epsilon handling,

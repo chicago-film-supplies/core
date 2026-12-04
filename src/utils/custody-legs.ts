@@ -17,7 +17,7 @@
  * holder (`quoted`, `committed`, `transit_to_holder`, `staged`) and some unit is
  * held at a stage that does not close for its line type. On the outbound ladder
  * that is `pickSheetLegDirection` exactly (pinned in
- * `tests/custody-legs.test.ts`): a rental `out` is in flight, a sale's `out` is
+ * `tests/custody-legs.test.ts`): a rental `held` is in flight, a sale's `held` is
  * terminal. On the inbound ladder it is a Subrent whose units are all in:
  * the leg's next step is the send-back.
  *

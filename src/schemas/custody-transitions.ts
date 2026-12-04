@@ -348,7 +348,7 @@ export interface LadderTransition {
   wire_extras: readonly TransitionWireExtra[];
   /**
    * A partial undo re-applies its kept remainder through this transition, in its
-   * own segment (the api's `applyInSegments` for `receive_damaged_undo`).
+   * own segment (the api's `applyInSegments` for `damaged_to_staged`).
    */
   partial_remainder: CustodyTransitionId | null;
   /**
@@ -636,7 +636,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       section: "settle",
       arms: rentalOnly(arm("subrent_lost")),
       wire_allowed: false,
-      description: "A subrented unit a customer lost: the hire moves stocked → lost and stays open, still owed to the supplier. the hire's half of the outbound mark on a subrented unit (ruling 226), co-written by the outbound lever in the same commit.",
+      description: "A subrented unit a customer lost: the hire moves held → lost and stays open, still owed to the supplier. The hire's half of the outbound mark on a subrented unit (ruling 226), co-written by the outbound lever in the same commit.",
     },
   },
   lost_to_held: {
@@ -680,7 +680,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       arms: rentalOnly(arm("subrent_damaged")),
       // On the wire only inside an exchange take-back, drawn by the settle (`damaged_to_damaged_settled`).
       wire_pairing: "committed_to_staged",
-      description: "A subrented unit is damaged: the hire moves stocked → damaged and stays open, still owed to the supplier. the hire's half of the outbound mark on a subrented unit (ruling 226), co-written by the outbound lever in the same commit, or drawn by an exchange take-back.",
+      description: "A subrented unit is damaged: the hire moves held → damaged and stays open, still owed to the supplier. The hire's half of the outbound mark on a subrented unit (ruling 226), co-written by the outbound lever in the same commit, or drawn by an exchange take-back.",
     },
   },
   damaged_to_held: {
@@ -721,7 +721,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       section: "settle",
       arms: rentalOnly(arm("subrent_cleaning")),
       wire_allowed: false,
-      description: "A subrented unit needs cleaning: the hire moves stocked → cleaning and stays open. the hire's half of the outbound mark on a subrented unit (ruling 226), co-written by the outbound lever in the same commit.",
+      description: "A subrented unit needs cleaning: the hire moves held → cleaning and stays open. The hire's half of the outbound mark on a subrented unit (ruling 226), co-written by the outbound lever in the same commit.",
     },
   },
   cleaning_to_held: {
@@ -762,7 +762,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       section: "settle",
       arms: rentalOnly(arm("subrent_maintenance")),
       wire_allowed: false,
-      description: "A subrented unit needs maintenance: the hire moves stocked → maintenance and stays open. the hire's half of the outbound mark on a subrented unit (ruling 226), co-written by the outbound lever in the same commit.",
+      description: "A subrented unit needs maintenance: the hire moves held → maintenance and stays open. The hire's half of the outbound mark on a subrented unit (ruling 226), co-written by the outbound lever in the same commit.",
     },
   },
   maintenance_to_held: {

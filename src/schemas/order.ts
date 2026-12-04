@@ -2283,8 +2283,8 @@ export interface ExtendRentalLineType {
   quantity: number;
   /**
    * Which units stay out, on a `serialized` product: a canonical `UnitSet` of
-   * exactly `quantity` numbers, each in leg A's booking `units.out` — or, up
-   * to A's untracked `out` count (`breakdown.out − units.out.length`, a
+   * exactly `quantity` numbers, each in leg A's booking `units.held` — or, up
+   * to A's untracked `held` count (`breakdown.held − units.held.length`, a
    * conversion residue), a roster `unattributed_out` unit, as a check-in may
    * name one. Required
    * for a serialized product and refused for any other — the operator picks,
@@ -2860,9 +2860,9 @@ export interface Order {
    * writes (createOrder seeds it; updateBooking applies a delta).
    *
    * Invariant: sum of all values === sum of `booking.quantity` across the
-   * order's bookings. The order is considered complete when
-   * `quoted + reserved + prepped + out === 0` (every quantity has reached
-   * a terminal state: `BOOKING_BREAKDOWN_TERMINAL_KEYS`).
+   * order's bookings. ⚠️ Completion is NOT read off this roll-up: it is judged per
+   * booking (`isOrderBookingsClosed`), because whether `held` closes depends on
+   * the line type.
    */
   bookings_breakdown: BookingBreakdown;
   /**

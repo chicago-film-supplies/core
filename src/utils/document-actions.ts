@@ -1211,7 +1211,7 @@ export interface InitiatorOfferDocuments {
 /**
  * One initiator line's custody, side-neutral: `received` is the units custody
  * has MOVED for the line (payable: arrived; receivable: past the plan,
- * `prepped` included), `returned` the units no longer away (payable: no longer
+ * `staged` included), `returned` the units no longer away (payable: no longer
  * owed to the supplier; receivable: physically back, `lost` excluded). Build
  * either side's map with `custodyBySourceItem(ladder, movements)`
  * (`utils/journal.ts`): `"inbound"` over a purchase's movements, `"outbound"`

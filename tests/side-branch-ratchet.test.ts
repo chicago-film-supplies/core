@@ -108,7 +108,6 @@ const BASELINE: Readonly<Record<string, number>> = {
   "src/schemas/movement-kinds.ts:collection": 1,
   "src/schemas/order.ts:side_predicate": 1,
   "src/schemas/out-of-service.ts:collection": 1,
-  "src/schemas/propagation/orders.ts:side_predicate": 1,
   "src/schemas/propagation/organizations.ts:collection": 1,
   "src/schemas/purchase-bill.ts:collection": 1,
   "src/schemas/purchase-bill.ts:side_predicate": 4,

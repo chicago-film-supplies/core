@@ -18,8 +18,8 @@
  *
  * ## Two predicates, deliberately different
  *
- * - **A booking is kept on custody HISTORY** (`prepped + out + returned + lost +
- *   damaged > 0`): its breakdown is the record custody audits replay from.
+ * - **A booking is kept on custody HISTORY** (any unit in a history
+ *   stage, `CUSTODY_HISTORY_KEYS`): its breakdown is the record custody audits replay from.
  * - **A fulfillment row is kept on LIVE custody** ({@link liveCustody}): a row
  *   exists to tell the warehouse about units still out there. A removed line
  *   whose units all came back loses its row and keeps its booking.

@@ -345,7 +345,7 @@ function movementUndos<L extends BookingLadderType>(
       const key = cell(b, row, from);
       if (to === undefined) {
         // An out half: its units leave the cell oldest-held first, taking their history into the pool.
-        // A half that names no units (a row move off any key but `prepped`: a booking's unit
+        // A half that names no units (a row move off any key but `staged`: a booking's unit
         // sets are not per row) still moves the units its holdings put here, so they travel too.
         let take = m.quantity;
         const carried = pool.get(poolOf(m, from)) ?? [];

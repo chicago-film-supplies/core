@@ -107,7 +107,7 @@ export type CardSiblingBooking = Pick<Booking, "type" | "quantity" | "breakdown"
  * Otherwise, applies per-side roll-up rules:
  *
  * **Start card (delivery)** — the leg's bookings:
- *   - `pre_delivery = Σ (quoted + reserved + prepped)` — still in the warehouse.
+ *   - `pre_delivery = Σ (quoted + committed + staged)` — still in the warehouse.
  *   - `out          = Σ breakdown.held` — delivery in flight.
  *   - if `pre_delivery === 0`            → `complete` (everything has at least left)
  *   - else if `out > 0`                  → `active`   (delivery in progress)
@@ -122,7 +122,7 @@ export type CardSiblingBooking = Pick<Booking, "type" | "quantity" | "breakdown"
  *   collection event — checked out (`breakdown.held > 0`) and later returned —
  *   so only a rental can drive the card to `complete`. Sale, service, and
  *   surcharge lines are all excluded:
- *   - a kept **sale** sits permanently at `out = quantity` (a sale is only
+ *   - a kept **sale** sits permanently at `held = quantity` (a sale is only
  *     rarely returned, and then via the fulfillment flow, never via the card);
  *   - **service** / **surcharge** lines have no return event at all, so their
  *     `breakdown.held` is always 0 and they never reach a terminal
@@ -130,7 +130,7 @@ export type CardSiblingBooking = Pick<Booking, "type" | "quantity" | "breakdown"
  *   Counting any of their `quantity` toward `total` would leave
  *   `terminal < total` forever and pin the end card `active` after the rentals
  *   are all back.
- *   - `terminal  = Σ terminalQuantity(breakdown)` (returned, lost, damaged, cleaning, maintenance)
+ *   - `terminal  = Σ terminalQuantity(breakdown)` (`BOOKING_BREAKDOWN_TERMINAL_KEYS`; an open `lost` is not one)
  *   - `total     = Σ booking.quantity`
  *   - `still_out = Σ breakdown.held`
  *   - if `terminal === total`              → `complete` (everything collected/written-off)
@@ -198,16 +198,16 @@ export function computeCardStatusFromBookings(
  *
  * **Start side (delivery)** — the leg's bookings.
  * No sale filter: sale lines are genuinely prepped + checked out on delivery.
- *   - `reserved > 0` → `prep`     (still has unprepped quantity)
- *   - else `prepped > 0` → `checkout` (prepped, awaiting check-out)
- *   - else → `null`               (nothing reserved/prepped; quote-only or fully out)
+ *   - `committed > 0` → `prep`    (still has unprepped quantity)
+ *   - else `staged > 0` → `checkout` (prepped, awaiting check-out)
+ *   - else → `null`               (nothing committed/staged; quote-only or fully out)
  *
  * **End side (collection)** — **rentals only** (`ownsKey(b.type, "held")`: the lines that come back),
  * mirroring the end-card status formula. Sale, service, and surcharge lines
  * have no collection event.
- *   - `out > 0` → `return`        (checked-out rental quantity awaiting return)
+ *   - `held > 0` → `return`       (checked-out rental quantity awaiting return)
  *   - else → `null`               (nothing out yet — end card shows no action
- *                                  until check-out produces `out > 0`)
+ *                                  until check-out produces `held > 0`)
  *
  * Side-scoped by design: a start card never reports `return` and an end card
  * never reports `prep`/`checkout` — unlike the manager's destination-wide

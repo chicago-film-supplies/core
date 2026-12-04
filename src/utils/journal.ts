@@ -1129,9 +1129,9 @@ export function firstNegativePrefix(events: readonly CustodyEvent[], ladder: Boo
 
 /**
  * A sale's pre-decision-5 untracked loss: the booking moved N units
- * `out → lost/damaged` and the writer emitted neither leg, so the log is short
- * on the loss keys by N and long on `out` by the same N, and nothing else
- * disagrees. Paired, so a sale whose `out` is wrong by any other amount still
+ * `held → lost/damaged` and the writer emitted neither leg, so the log is short
+ * on the loss keys by N and long on `held` by the same N, and nothing else
+ * disagrees. Paired, so a sale whose `held` is wrong by any other amount still
  * diverges. Since decision 5 a sale's loss writes `sale_lost`/`sale_damaged`, so
  * a new instance is a finding.
  */

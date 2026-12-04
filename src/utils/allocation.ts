@@ -370,7 +370,7 @@ export function isStagedClaim<L extends { path_source_item: readonly string[] | 
  *
  * ⚠️ **No location role is consulted, and no cap is applied.** Before claims
  * named rows, a staged unit was GUESSED from the location's role and capped at
- * `breakdown.prepped`, because plan entries and staged units shared one shape.
+ * `breakdown.staged`, because plan entries and staged units shared one shape.
  * The claim is now stated, the schema bounds Σ claims by the staging key
  * (`checkStagedClaims`), and a plan entry at a staging location — free stock
  * in staging — is never staged. The hard cutover (owner, 2026-11-29) removed

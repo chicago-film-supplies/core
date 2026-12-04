@@ -1390,7 +1390,7 @@ export interface Purchase {
    * The purchase's inbound bookings' `breakdown`s summed — the order's
    * `bookings_breakdown`, on the supplier ladder (7a, owner 2026-11-11). Written
    * by the purchase finalize from committed bookings. A SUMMARY only: it adds
-   * Buys and Subrents, whose `stocked` means different things (terminal for a
+   * Buys and Subrents, whose `held` means different things (terminal for a
    * Buy, held for return on a Subrent), so no leg rule reads it; the receipt's
    * `due_at` reads the bookings themselves.
    */
@@ -2169,11 +2169,11 @@ export const ClosePurchaseInput: z.ZodType<ClosePurchaseInputType> = z.object({
 export interface ExtendSubrentLineType {
   /** The row's CURRENT path on leg A. */
   path: string[];
-  /** Units to move onto leg B; at most the row's quantity, and at most what is stocked on A. */
+  /** Units to move onto leg B; at most the row's quantity, and at most what is `held` on A. */
   quantity: number;
   /**
    * Which units CFS keeps, on a `serialized` product: exactly `quantity` numbers,
-   * each in leg A's inbound booking `units.stocked`. Required for a serialized
+   * each in leg A's inbound booking `units.held`. Required for a serialized
    * product and refused for any other (the operator picks, the server never
    * infers; serial-tracking D3).
    */

@@ -54,7 +54,7 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
   ],
   "bookings-inbound": [
     { name: "inboundBookingIdFor", expr: "it.bookings-inbound.inboundBookingIdFor(purchaseUid, row)", desc: "The inbound booking a purchase row books into: `{purchase}:{product}:{leg}[:{sig}]`. The leg is the row's destination divider (`path[0]`), never an address; the product is the row's uid (ruling 12: a payable catalog line's uid is its product's). The ONE author of that mapping, read by the api's reconcile and by the manager's receipt actions, so the two cannot address different grains. Two rows of one product, leg and component ancestry share a booking (ruling 65).", returns: "string" },
-    { name: "isReceiveDamagedMark", expr: "it.bookings-inbound.isReceiveDamagedMark(mark)", desc: "Is `mark` a `receive_damaged` flag — the mark of an out-of-service record a unit RECEIVED damaged opened (ruling 80)? The forward flag only (`{none → damaged}`) naming its inbound booking; a clearing one is an undo and opens nothing. A record's mark is the movement sharing its id.", returns: "mark is " },
+    { name: "isReceiveDamagedMark", expr: "it.bookings-inbound.isReceiveDamagedMark(mark)", desc: "Is `mark` a received-damaged flag (`receive_flag`) — the mark of an out-of-service record a unit RECEIVED damaged opened (ruling 80)? The forward flag only (`{none → damaged}`) naming its inbound booking; a clearing one is an undo and opens nothing. A record's mark is the movement sharing its id.", returns: "mark is " },
     { name: "receiveDamagedReasonRefusal", expr: "it.bookings-inbound.receiveDamagedReasonRefusal(recordNumber)", desc: "Why a received-damaged record's reason cannot change: its units sit in the inbound booking's `damaged` key, and the inbound ladder holds no other out-of-service reason. One sentence for the api's refusal and the manager's hint.", returns: "string" },
   ],
   "cards": [
@@ -382,7 +382,7 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
   ],
   "stock": [
     { name: "availableSetsOf", expr: "it.stock.availableSetsOf(parent, components)", desc: "How many whole SETS a window can supply: the parent's own availability and `floor(component available × sets ÷ quantity)` for each component, minimised — moved from the manager's `availableSetsOf` (stock campaign P1).", returns: "number | null" },
-    { name: "checkoutUnits", expr: "it.stock.checkoutUnits(b)", desc: "Units a booking still has to take OFF a shelf — `reserved + prepped`, the demand a check-out will draw (stock campaign P1). The api's staged-units sum, the unsourceable-bookings audit and the manager's shelf aggregation (`onShelfDemand`) each spelled it by hand.", returns: "number" },
+    { name: "checkoutUnits", expr: "it.stock.checkoutUnits(b)", desc: "Units a booking still has to take OFF a shelf — `committed + staged`, the demand a check-out will draw (stock campaign P1). The api's staged-units sum, the unsourceable-bookings audit and the manager's shelf aggregation (`onShelfDemand`) each spelled it by hand.", returns: "number" },
   ],
   "stored-only-rows": [
 

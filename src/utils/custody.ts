@@ -1838,8 +1838,8 @@ export type CustodyTransferPlan = { ok: true; steps: CustodyTransferStep[] } | {
  * bucket, and the two sides must name the same ones.
  *
  * **Different products** (a substitution): only `staged` may move, as an
- * `unprep` `{prepped → reserved}` on each giver and a `prep`
- * `{reserved → prepped}` on each taker. Refused when any custody past prepped
+ * `unprep` `{staged → committed}` on each giver and a `prep`
+ * `{committed → staged}` on each taker. Refused when any custody past `staged`
  * would move, or when a member is unit-tracked (its units cannot be renamed
  * onto another product). A sale has no rewind path here: the operator adds a
  * line.
