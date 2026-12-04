@@ -463,6 +463,10 @@ export interface FulfillmentDocument {
   has_conflicts?: boolean;
   subject?: string;
   reference?: string;
+  /** The store the fulfillment ships from (custody ruling 241). */
+  uid_store: string;
+  /** The fulfillment's own date, as epoch ms. */
+  date_fs: number;
   organization: {
     uid?: string;
     name: string;
@@ -1262,6 +1266,10 @@ export interface PurchaseReceiptDocument {
   supplier: { uid?: string; name: string };
   subject?: string;
   reference?: string;
+  /** The store the units come to (custody ruling 215). */
+  uid_store: string;
+  /** The receipt's own date, as epoch ms. */
+  date_fs: number;
   destinations: Array<{
     delivery?: { uid?: string; address?: TypesenseAddressFields };
     collection?: { uid?: string; address?: TypesenseAddressFields };

@@ -35,6 +35,7 @@ Deno.test("projectFulfillmentLine: every optional key present — the full key s
     { order_number: 1043, uid_order: "ord", quantity_ordered: 2 },
   );
   assertEquals(sortedKeys(line), [
+    "billing_lines",
     "description",
     "exchanged_for",
     "name",
@@ -61,6 +62,7 @@ Deno.test("projectFulfillmentLine: every optional key present — the full key s
 Deno.test("projectFulfillmentLine: a bare source states EVERY key, each at its empty value (ruling 204)", () => {
   const line = projectFulfillmentLine({ uid: "p", type: "rental", name: "P", stock_method: "bulk" }, 1, ["dest", "p"]);
   assertEquals(sortedKeys(line), [
+    "billing_lines",
     "description",
     "exchanged_for",
     "name",
@@ -81,6 +83,7 @@ Deno.test("projectFulfillmentLine: a bare source states EVERY key, each at its e
   }
   assertEquals(line.substituted_for, []);
   assertEquals(line.exchanged_for, []);
+  assertEquals(line.billing_lines, []);
   assertStrictEquals(line.description, "");
 });
 

@@ -263,6 +263,51 @@ export const BilledOutOfServiceListInput: z.ZodType<OutOfServiceEntryType[]> = z
   z.object({ uid: OutOfServiceId, quantity: z.int().min(0) }),
 ).superRefine(uniqueOutOfServiceUids);
 
+/**
+ * One billing line a custody row was projected from: the credit pointer's own
+ * spelling, `uid_billing` + `path_billing_item` (one-document-model ruling 169),
+ * so a reader that resolves a credit line's billing row resolves this too.
+ * `path_billing_item` is the row's path ON THE BILLING DOCUMENT, as on a credit
+ * line.
+ */
+export interface BillingLineRefType {
+  uid_billing: string;
+  path_billing_item: string[];
+}
+
+/** @see {@link BillingLineRefType} */
+export const BillingLineRef: z.ZodType<BillingLineRefType> = z.strictObject({
+  uid_billing: FirestoreId,
+  path_billing_item: z.array(ItemUid).min(1),
+});
+
+function uniqueBillingLineRefs(entries: readonly BillingLineRefType[], ctx: z.RefinementCtx): void {
+  const seen = new Set<string>();
+  for (const [i, entry] of entries.entries()) {
+    const k = [entry.uid_billing, ...entry.path_billing_item].join("/");
+    if (seen.has(k)) {
+      ctx.addIssue({ code: "custom", path: [i], message: "billing_lines entries must be unique by (uid_billing, path_billing_item)" });
+    }
+    seen.add(k);
+  }
+}
+
+/**
+ * `billing_lines` on a custody row (a fulfillment or receipt line): every billing
+ * line the row stands for when it exists BECAUSE of billing — a billing-only
+ * line projected so it reaches custody (`billing_projected`, custody ruling 215,
+ * billing rulings 267 and 285). Plural, because one projected row may stand for
+ * the same path on several billing documents.
+ *
+ * Required on every line, `[]` off a projected row (ruling 204: a claim is a
+ * non-empty list). It is what the row classifier reads on BOTH ladders
+ * (`custodyRowSources`, `utils/custody-row-sources.ts`): a positive
+ * `quantity_ordered` with no initiator line and no pointer is a finding, not a
+ * projection. Server-derived, so no input schema carries it.
+ */
+export const BillingLineRefList: z.ZodType<BillingLineRefType[]> = z.array(BillingLineRef)
+  .superRefine(uniqueBillingLineRefs);
+
 /** A line that may carry an out-of-service link (see {@link outOfServiceEntries}). */
 export interface OutOfServiceLinkCarrier {
   quantity?: number | null;

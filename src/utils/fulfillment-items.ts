@@ -331,6 +331,12 @@ export interface FulfillmentLineOrderFacts {
    * never aliases the order's array.
    */
   readonly exchanged_for?: FulfillmentLineItemType["exchanged_for"];
+  /**
+   * The invoice lines an invoice-only row stands for, when the projection
+   * carries one onto the fulfillment (billing rulings 267, 285). Omitted for
+   * every other row, which then states `[]`. Deep-copied.
+   */
+  readonly billing_lines?: FulfillmentLineItemType["billing_lines"];
 }
 
 /**
@@ -369,6 +375,10 @@ export function projectFulfillmentLine(
     uid_order: orderFacts.uid_order ?? null,
     substituted_for: [],
     exchanged_for: (orderFacts.exchanged_for ?? []).map((e) => ({ path: [...e.path], quantity: e.quantity, reason: e.reason })),
+    billing_lines: (orderFacts.billing_lines ?? []).map((r) => ({
+      uid_billing: r.uid_billing,
+      path_billing_item: [...r.path_billing_item],
+    })),
   };
   return line;
 }

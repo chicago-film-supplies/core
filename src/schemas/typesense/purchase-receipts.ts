@@ -14,6 +14,11 @@ import { typesenseAddressFields } from "./types.ts";
  * ruling 158) — the trap
  * `fulfillment.read` without `fulfillment.search` set on the outbound side.
  *
+ * v2 (custody ruling 238, W2): `uid_store` as a facet and `date_fs` as the
+ * date column — the receipt's own fields (ruling 215), the twins of the
+ * fulfillment index's v8 pair. Required, since the W2 cutover fills every
+ * receipt before the reindex.
+ *
  * `number` is the `default_sorting_field` (the purchase's, never null);
  * `due_at_fs` is a click-to-sort column, optional because a closed receipt's
  * is null. `supplier.name` stays `facet: false` so it remains in `query_by`
@@ -21,12 +26,12 @@ import { typesenseAddressFields } from "./types.ts";
  */
 export const purchaseReceipts: TypesenseCollectionConfig = {
   alias: "purchase-receipts",
-  version: 1,
+  version: 2,
   firestoreCollection: "purchase-receipts",
-  collectionName: "purchase-receipts_v1",
+  collectionName: "purchase-receipts_v2",
   enabled: true,
   schema: {
-    name: "purchase-receipts_v1",
+    name: "purchase-receipts_v2",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -38,6 +43,8 @@ export const purchaseReceipts: TypesenseCollectionConfig = {
       { name: "supplier.name", type: "string", sort: true, stem: true, facet: false },
       { name: "subject", type: "string", sort: true, stem: true, optional: true },
       { name: "reference", type: "string", stem: true, sort: true, optional: true },
+      { name: "uid_store", type: "string", facet: true },
+      { name: "date_fs", type: "int64", sort: true, index: true, facet: false },
       { name: "destinations", type: "object[]" },
       { name: "destinations.delivery", type: "object[]", optional: true },
       ...typesenseAddressFields("destinations.delivery.address", { array: true }),
@@ -64,7 +71,7 @@ export const purchaseReceipts: TypesenseCollectionConfig = {
   synonyms: [],
   pulseShards: 1,
   displayDefaults: {
-    columns: ["number", "supplier.name", "subject", "status", "due_at_fs"],
+    columns: ["number", "date_fs", "supplier.name", "subject", "status", "due_at_fs"],
     filters: { status: [] },
   },
 };

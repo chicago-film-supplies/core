@@ -142,6 +142,7 @@ function line(
     uid_order: null,
     substituted_for: [],
     exchanged_for: [],
+    billing_lines: [],
   };
 }
 
@@ -155,6 +156,9 @@ function fulfillment(overrides: Partial<Fulfillment> = {}): Fulfillment {
     items: [divider(LEG_1, "Stage 4"), line(CAMERA, "Alexa 35", 2, [LEG_1, CAMERA])],
     subject: "Ep 101",
     reference: null,
+    uid_store: STORE,
+    date: "2026-01-05T00:00:00.000-06:00",
+    date_fs: TS,
     due_at: null,
     due_at_fs: null,
     query_by_items: [],

@@ -10,14 +10,18 @@ import { typesenseAddressFields } from "./types.ts";
  * optional fields as default_sorting_field; `due_at_fs` (optional — null on
  * a terminal fulfillment) is a click-to-sort column an operator picks at
  * query time, not the resting sort.
+ *
+ * v8 (custody rulings 238, 241, W2): `uid_store` as a facet and `date_fs`, the
+ * twins of the receipt index's v2 pair, so one custody page scopes and sorts
+ * both ladders alike.
  */
 export const fulfillments: TypesenseCollectionConfig = {
   alias: "fulfillments",
-  version: 7,
+  version: 8,
   firestoreCollection: "fulfillments",
-  collectionName: "fulfillments_v7",
+  collectionName: "fulfillments_v8",
   schema: {
-    name: "fulfillments_v7",
+    name: "fulfillments_v8",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -29,6 +33,8 @@ export const fulfillments: TypesenseCollectionConfig = {
       { name: "has_conflicts", type: "bool", facet: true, optional: true },
       { name: "subject", type: "string", sort: true, stem: true, optional: true },
       { name: "reference", type: "string", stem: true, sort: true, optional: true },
+      { name: "uid_store", type: "string", facet: true },
+      { name: "date_fs", type: "int64", sort: true, index: true, facet: false },
       { name: "organization", type: "object" },
       { name: "organization.uid", type: "string", facet: true, optional: true },
       { name: "organization.name", type: "string", sort: true, stem: true, facet: false },

@@ -343,6 +343,24 @@
           "doc": "The `billing` collection on side `S`."
         },
         {
+          "kind": "variable",
+          "name": "BillingLineRef",
+          "declaration": "const BillingLineRef: z.ZodType<BillingLineRefType>;",
+          "doc": ""
+        },
+        {
+          "kind": "variable",
+          "name": "BillingLineRefList",
+          "declaration": "const BillingLineRefList: z.ZodType<BillingLineRefType[]>;",
+          "doc": "`billing_lines` on a custody row (a fulfillment or receipt line): every billing\nline the row stands for when it exists BECAUSE of billing — a billing-only\nline projected so it reaches custody (`billing_projected`, custody ruling 215,\nbilling rulings 267 and 285). Plural, because one projected row may stand for\nthe same path on several billing documents.\n\nRequired on every line, `[]` off a projected row (ruling 204: a claim is a\nnon-empty list). It is what the row classifier reads on BOTH ladders\n(`custodyRowSources`, `utils/custody-row-sources.ts`): a positive\n`quantity_ordered` with no initiator line and no pointer is a finding, not a\nprojection. Server-derived, so no input schema carries it."
+        },
+        {
+          "kind": "interface",
+          "name": "BillingLineRefType",
+          "declaration": "interface BillingLineRefType {\n  uid_billing: string;\n  path_billing_item: string[];\n}",
+          "doc": "One billing line a custody row was projected from: the credit pointer's own\nspelling, `uid_billing` + `path_billing_item` (one-document-model ruling 169),\nso a reader that resolves a credit line's billing row resolves this too.\n`path_billing_item` is the row's path ON THE BILLING DOCUMENT, as on a credit\nline."
+        },
+        {
           "kind": "interface",
           "name": "BillingSettings",
           "declaration": "interface BillingSettings {\n  uid: \"billing\";\n  oos_charge_products: OosChargeProducts;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
@@ -2559,7 +2577,7 @@
         {
           "kind": "interface",
           "name": "Fulfillment",
-          "declaration": "interface Fulfillment {\n  uid: string;\n  number: number;\n  status: FulfillmentOrderStatusType;\n  organization: typeLiteral;\n  destinations: DocDestinationType[];\n  items: FulfillmentItemType[];\n  subject: string;\n  reference: string | null;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Fulfillment {\n  uid: string;\n  number: number;\n  status: FulfillmentOrderStatusType;\n  organization: typeLiteral;\n  destinations: DocDestinationType[];\n  items: FulfillmentItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Sanitized order document for the fulfillment client view.\nMirrors the order by uid — one fulfillment doc per order."
         },
         {
@@ -2619,7 +2637,7 @@
         {
           "kind": "interface",
           "name": "FulfillmentLineItemType",
-          "declaration": "interface FulfillmentLineItemType {\n  uid: string;\n  type: FulfillmentLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  stock_method: StockMethodType;\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  path: string[];\n  order_number: number | null;\n  uid_order: string | null;\n  quantity_ordered: number | null;\n  substituted_for: SubstitutedForEntryType[];\n  exchanged_for: ExchangedForEntryType[];\n}",
+          "declaration": "interface FulfillmentLineItemType {\n  uid: string;\n  type: FulfillmentLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  stock_method: StockMethodType;\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  path: string[];\n  order_number: number | null;\n  uid_order: string | null;\n  quantity_ordered: number | null;\n  substituted_for: SubstitutedForEntryType[];\n  exchanged_for: ExchangedForEntryType[];\n  billing_lines: BillingLineRefType[];\n}",
           "doc": "Line item in the fulfillment order view — no price, no financial flags."
         },
         {
@@ -5619,7 +5637,7 @@
         {
           "kind": "interface",
           "name": "PurchaseReceipt",
-          "declaration": "interface PurchaseReceipt {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  supplier: UidNameRefType;\n  destinations: PurchaseDestination[];\n  items: PurchaseReceiptItemType[];\n  subject: string;\n  reference: string | null;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_uid_store: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface PurchaseReceipt {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  supplier: UidNameRefType;\n  destinations: PurchaseDestination[];\n  items: PurchaseReceiptItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_uid_store: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A purchase receipt: the custody projection of one purchase, keyed by its uid."
         },
         {
@@ -5655,7 +5673,7 @@
         {
           "kind": "interface",
           "name": "PurchaseReceiptLineItemType",
-          "declaration": "interface PurchaseReceiptLineItemType {\n  uid: string;\n  type: PurchaseProductItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  path: string[];\n  quantity_ordered: number | null;\n  exchanged_for: ExchangedForEntryType[];\n}",
+          "declaration": "interface PurchaseReceiptLineItemType {\n  uid: string;\n  type: PurchaseProductItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  stock_method: StockMethodType;\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  path: string[];\n  quantity_ordered: number | null;\n  exchanged_for: ExchangedForEntryType[];\n  billing_lines: BillingLineRefType[];\n}",
           "doc": "A receipt line — one custody row of the purchase, with no price."
         },
         {
@@ -9801,6 +9819,24 @@
         },
         {
           "kind": "variable",
+          "name": "BillingLineRef",
+          "declaration": "const BillingLineRef: z.ZodType<BillingLineRefType>;",
+          "doc": ""
+        },
+        {
+          "kind": "variable",
+          "name": "BillingLineRefList",
+          "declaration": "const BillingLineRefList: z.ZodType<BillingLineRefType[]>;",
+          "doc": "`billing_lines` on a custody row (a fulfillment or receipt line): every billing\nline the row stands for when it exists BECAUSE of billing — a billing-only\nline projected so it reaches custody (`billing_projected`, custody ruling 215,\nbilling rulings 267 and 285). Plural, because one projected row may stand for\nthe same path on several billing documents.\n\nRequired on every line, `[]` off a projected row (ruling 204: a claim is a\nnon-empty list). It is what the row classifier reads on BOTH ladders\n(`custodyRowSources`, `utils/custody-row-sources.ts`): a positive\n`quantity_ordered` with no initiator line and no pointer is a finding, not a\nprojection. Server-derived, so no input schema carries it."
+        },
+        {
+          "kind": "interface",
+          "name": "BillingLineRefType",
+          "declaration": "interface BillingLineRefType {\n  uid_billing: string;\n  path_billing_item: string[];\n}",
+          "doc": "One billing line a custody row was projected from: the credit pointer's own\nspelling, `uid_billing` + `path_billing_item` (one-document-model ruling 169),\nso a reader that resolves a credit line's billing row resolves this too.\n`path_billing_item` is the row's path ON THE BILLING DOCUMENT, as on a credit\nline."
+        },
+        {
+          "kind": "variable",
           "name": "BookedProductUid",
           "declaration": "const BookedProductUid: z.ZodType<string>;",
           "doc": "The product a booking or a movement is about: a catalog product's Firestore\nid, or a CUSTOM line's own uid (custody unification ruling 228, W2 C14). A\ncustom `rental` / `sale` line books, with `uid_product` its `custom-` uid, and\nnames no product, no ledger and no `stock/{P}`; {@link isCustomItemUid} tells\nthe two apart."
@@ -13246,7 +13282,7 @@
         {
           "kind": "interface",
           "name": "Fulfillment",
-          "declaration": "interface Fulfillment {\n  uid: string;\n  number: number;\n  status: FulfillmentOrderStatusType;\n  organization: typeLiteral;\n  destinations: DocDestinationType[];\n  items: FulfillmentItemType[];\n  subject: string;\n  reference: string | null;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Fulfillment {\n  uid: string;\n  number: number;\n  status: FulfillmentOrderStatusType;\n  organization: typeLiteral;\n  destinations: DocDestinationType[];\n  items: FulfillmentItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Sanitized order document for the fulfillment client view.\nMirrors the order by uid — one fulfillment doc per order."
         },
         {
@@ -13306,7 +13342,7 @@
         {
           "kind": "interface",
           "name": "FulfillmentLineItemType",
-          "declaration": "interface FulfillmentLineItemType {\n  uid: string;\n  type: FulfillmentLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  stock_method: StockMethodType;\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  path: string[];\n  order_number: number | null;\n  uid_order: string | null;\n  quantity_ordered: number | null;\n  substituted_for: SubstitutedForEntryType[];\n  exchanged_for: ExchangedForEntryType[];\n}",
+          "declaration": "interface FulfillmentLineItemType {\n  uid: string;\n  type: FulfillmentLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  stock_method: StockMethodType;\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  path: string[];\n  order_number: number | null;\n  uid_order: string | null;\n  quantity_ordered: number | null;\n  substituted_for: SubstitutedForEntryType[];\n  exchanged_for: ExchangedForEntryType[];\n  billing_lines: BillingLineRefType[];\n}",
           "doc": "Line item in the fulfillment order view — no price, no financial flags."
         },
         {
@@ -15129,7 +15165,7 @@
         {
           "kind": "interface",
           "name": "PurchaseReceipt",
-          "declaration": "interface PurchaseReceipt {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  supplier: UidNameRefType;\n  destinations: PurchaseDestination[];\n  items: PurchaseReceiptItemType[];\n  subject: string;\n  reference: string | null;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_uid_store: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface PurchaseReceipt {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  supplier: UidNameRefType;\n  destinations: PurchaseDestination[];\n  items: PurchaseReceiptItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_uid_store: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A purchase receipt: the custody projection of one purchase, keyed by its uid."
         },
         {
@@ -15165,7 +15201,7 @@
         {
           "kind": "interface",
           "name": "PurchaseReceiptLineItemType",
-          "declaration": "interface PurchaseReceiptLineItemType {\n  uid: string;\n  type: PurchaseProductItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  path: string[];\n  quantity_ordered: number | null;\n  exchanged_for: ExchangedForEntryType[];\n}",
+          "declaration": "interface PurchaseReceiptLineItemType {\n  uid: string;\n  type: PurchaseProductItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  stock_method: StockMethodType;\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  path: string[];\n  quantity_ordered: number | null;\n  exchanged_for: ExchangedForEntryType[];\n  billing_lines: BillingLineRefType[];\n}",
           "doc": "A receipt line — one custody row of the purchase, with no price."
         },
         {
@@ -16615,7 +16651,7 @@
         {
           "kind": "interface",
           "name": "FulfillmentDocument",
-          "declaration": "interface FulfillmentDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  status: string;\n  deliveries?: boolean;\n  pickups?: boolean;\n  has_conflicts?: boolean;\n  subject?: string;\n  reference?: string;\n  organization: typeLiteral;\n  dates: typeLiteral;\n  destinations: Array<typeLiteral>;\n  items?: Array<typeLiteral>;\n  due_at_fs?: number;\n  created_at?: number;\n  updated_at: number;\n}",
+          "declaration": "interface FulfillmentDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  status: string;\n  deliveries?: boolean;\n  pickups?: boolean;\n  has_conflicts?: boolean;\n  subject?: string;\n  reference?: string;\n  uid_store: string;\n  date_fs: number;\n  organization: typeLiteral;\n  dates: typeLiteral;\n  destinations: Array<typeLiteral>;\n  items?: Array<typeLiteral>;\n  due_at_fs?: number;\n  created_at?: number;\n  updated_at: number;\n}",
           "doc": "Typesense document type for the sanitized fulfillment order view.\n\nMirrors `OrderDocument` but strips pricing, totals, tax profile,\ninvoice refs, CRM/Xero ids, and financial line-item fields."
         },
         {
@@ -16705,7 +16741,7 @@
         {
           "kind": "interface",
           "name": "PurchaseReceiptDocument",
-          "declaration": "interface PurchaseReceiptDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  status: string;\n  supplier: typeLiteral;\n  subject?: string;\n  reference?: string;\n  destinations: Array<typeLiteral>;\n  items?: Array<typeLiteral>;\n  due_at_fs?: number;\n  created_at?: number;\n  updated_at: number;\n}",
+          "declaration": "interface PurchaseReceiptDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  status: string;\n  supplier: typeLiteral;\n  subject?: string;\n  reference?: string;\n  uid_store: string;\n  date_fs: number;\n  destinations: Array<typeLiteral>;\n  items?: Array<typeLiteral>;\n  due_at_fs?: number;\n  created_at?: number;\n  updated_at: number;\n}",
           "doc": "A purchase receipt as indexed in Typesense (one-document-model 7a): the fulfillment's twin, no price."
         },
         {
@@ -16940,7 +16976,7 @@
           "kind": "variable",
           "name": "fulfillments",
           "declaration": "const fulfillments: TypesenseCollectionConfig;",
-          "doc": "Typesense collection config for the sanitized fulfillment order view.\n\nMirrors `orders` by uid but strips all pricing, totals, tax profile,\ninvoice refs, CRM/Xero ids, and financial line-item fields. The default\nsort is `number` (non-optional, always set) because Typesense rejects\noptional fields as default_sorting_field; `due_at_fs` (optional — null on\na terminal fulfillment) is a click-to-sort column an operator picks at\nquery time, not the resting sort."
+          "doc": "Typesense collection config for the sanitized fulfillment order view.\n\nMirrors `orders` by uid but strips all pricing, totals, tax profile,\ninvoice refs, CRM/Xero ids, and financial line-item fields. The default\nsort is `number` (non-optional, always set) because Typesense rejects\noptional fields as default_sorting_field; `due_at_fs` (optional — null on\na terminal fulfillment) is a click-to-sort column an operator picks at\nquery time, not the resting sort.\n\nv8 (custody rulings 238, 241, W2): `uid_store` as a facet and `date_fs`, the\ntwins of the receipt index's v2 pair, so one custody page scopes and sorts\nboth ladders alike."
         },
         {
           "kind": "function",
@@ -17074,7 +17110,7 @@
           "kind": "variable",
           "name": "purchaseReceipts",
           "declaration": "const purchaseReceipts: TypesenseCollectionConfig;",
-          "doc": "Typesense collection config for purchase receipts (one-document-model 7a) —\nthe twin of `fulfillments` on the supplier side: what is ARRIVING and what is\nheld for send-back, per purchase, with no price.\n\nMirrors the receipt document as stored (`PurchaseReceiptSchema`), which the\npurchase writers project and the inbound lever's finalize keeps current. The\nindex behind a receipts list (the custody page, ruling 29): searched on\n`receipts.search`, so the warehouse role gets a list rather than an empty\npage without `purchases.read` (which it drops once the custody page ships,\nruling 158) — the trap\n`fulfillment.read` without `fulfillment.search` set on the outbound side.\n\n`number` is the `default_sorting_field` (the purchase's, never null);\n`due_at_fs` is a click-to-sort column, optional because a closed receipt's\nis null. `supplier.name` stays `facet: false` so it remains in `query_by`\n(see `typesense/purchases.ts`)."
+          "doc": "Typesense collection config for purchase receipts (one-document-model 7a) —\nthe twin of `fulfillments` on the supplier side: what is ARRIVING and what is\nheld for send-back, per purchase, with no price.\n\nMirrors the receipt document as stored (`PurchaseReceiptSchema`), which the\npurchase writers project and the inbound lever's finalize keeps current. The\nindex behind a receipts list (the custody page, ruling 29): searched on\n`receipts.search`, so the warehouse role gets a list rather than an empty\npage without `purchases.read` (which it drops once the custody page ships,\nruling 158) — the trap\n`fulfillment.read` without `fulfillment.search` set on the outbound side.\n\nv2 (custody ruling 238, W2): `uid_store` as a facet and `date_fs` as the\ndate column — the receipt's own fields (ruling 215), the twins of the\nfulfillment index's v8 pair. Required, since the W2 cutover fills every\nreceipt before the reindex.\n\n`number` is the `default_sorting_field` (the purchase's, never null);\n`due_at_fs` is a click-to-sort column, optional because a closed receipt's\nis null. `supplier.name` stays `facet: false` so it remains in `query_by`\n(see `typesense/purchases.ts`)."
         },
         {
           "kind": "variable",
@@ -23035,7 +23071,7 @@
         {
           "kind": "interface",
           "name": "FulfillmentLineOrderFacts",
-          "declaration": "interface FulfillmentLineOrderFacts {\n  readonly order_number?: indexedAccess;\n  readonly uid_order?: indexedAccess;\n  readonly quantity_ordered?: number | null;\n  readonly exchanged_for?: indexedAccess;\n}",
+          "declaration": "interface FulfillmentLineOrderFacts {\n  readonly order_number?: indexedAccess;\n  readonly uid_order?: indexedAccess;\n  readonly quantity_ordered?: number | null;\n  readonly exchanged_for?: indexedAccess;\n  readonly billing_lines?: indexedAccess;\n}",
           "doc": "What the ORDER row states about this line beyond its source — its attribution\n(a copy of the document's identity), its quantity, and an exchange's\n`exchanged_for`."
         },
         {

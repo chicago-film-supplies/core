@@ -784,6 +784,45 @@ The `billing` collection on side `S`.
 type BillingCollection = indexedAccess;
 ```
 
+### `BillingLineRef`
+
+```ts
+const BillingLineRef: z.ZodType<BillingLineRefType>;
+```
+
+### `BillingLineRefList`
+
+`billing_lines` on a custody row (a fulfillment or receipt line): every billing
+line the row stands for when it exists BECAUSE of billing — a billing-only
+line projected so it reaches custody (`billing_projected`, custody ruling 215,
+billing rulings 267 and 285). Plural, because one projected row may stand for
+the same path on several billing documents.
+
+Required on every line, `[]` off a projected row (ruling 204: a claim is a
+non-empty list). It is what the row classifier reads on BOTH ladders
+(`custodyRowSources`, `utils/custody-row-sources.ts`): a positive
+`quantity_ordered` with no initiator line and no pointer is a finding, not a
+projection. Server-derived, so no input schema carries it.
+
+```ts
+const BillingLineRefList: z.ZodType<BillingLineRefType[]>;
+```
+
+### `BillingLineRefType`
+
+One billing line a custody row was projected from: the credit pointer's own
+spelling, `uid_billing` + `path_billing_item` (one-document-model ruling 169),
+so a reader that resolves a credit line's billing row resolves this too.
+`path_billing_item` is the row's path ON THE BILLING DOCUMENT, as on a credit
+line.
+
+```ts
+interface BillingLineRefType {
+  uid_billing: string;
+  path_billing_item: string[];
+}
+```
+
 ### `BillingSettings`
 
 The billing settings singleton (`settings/billing`).
@@ -5638,6 +5677,9 @@ interface Fulfillment {
   items: FulfillmentItemType[];
   subject: string;
   reference: string | null;
+  uid_store: string;
+  date: string;
+  date_fs: FirestoreTimestampType;
   due_at: string | null;
   due_at_fs: FirestoreTimestampType | null;
   query_by_items: string[];
@@ -5788,6 +5830,7 @@ interface FulfillmentLineItemType {
   quantity_ordered: number | null;
   substituted_for: SubstitutedForEntryType[];
   exchanged_for: ExchangedForEntryType[];
+  billing_lines: BillingLineRefType[];
 }
 ```
 
@@ -12572,6 +12615,9 @@ interface PurchaseReceipt {
   items: PurchaseReceiptItemType[];
   subject: string;
   reference: string | null;
+  uid_store: string;
+  date: string;
+  date_fs: FirestoreTimestampType;
   due_at: string | null;
   due_at_fs: FirestoreTimestampType | null;
   query_by_uid_store: string[];
@@ -12645,11 +12691,13 @@ interface PurchaseReceiptLineItemType {
   name: string;
   description: string;
   quantity: number;
+  stock_method: StockMethodType;
   zero_priced: boolean | null;
   quantity_per_parent: number | null;
   path: string[];
   quantity_ordered: number | null;
   exchanged_for: ExchangedForEntryType[];
+  billing_lines: BillingLineRefType[];
 }
 ```
 
@@ -20544,6 +20592,45 @@ const BilledOutOfServiceList: z.ZodType<OutOfServiceEntryType[]>;
 const BilledOutOfServiceListInput: z.ZodType<OutOfServiceEntryType[]>;
 ```
 
+### `BillingLineRef`
+
+```ts
+const BillingLineRef: z.ZodType<BillingLineRefType>;
+```
+
+### `BillingLineRefList`
+
+`billing_lines` on a custody row (a fulfillment or receipt line): every billing
+line the row stands for when it exists BECAUSE of billing — a billing-only
+line projected so it reaches custody (`billing_projected`, custody ruling 215,
+billing rulings 267 and 285). Plural, because one projected row may stand for
+the same path on several billing documents.
+
+Required on every line, `[]` off a projected row (ruling 204: a claim is a
+non-empty list). It is what the row classifier reads on BOTH ladders
+(`custodyRowSources`, `utils/custody-row-sources.ts`): a positive
+`quantity_ordered` with no initiator line and no pointer is a finding, not a
+projection. Server-derived, so no input schema carries it.
+
+```ts
+const BillingLineRefList: z.ZodType<BillingLineRefType[]>;
+```
+
+### `BillingLineRefType`
+
+One billing line a custody row was projected from: the credit pointer's own
+spelling, `uid_billing` + `path_billing_item` (one-document-model ruling 169),
+so a reader that resolves a credit line's billing row resolves this too.
+`path_billing_item` is the row's path ON THE BILLING DOCUMENT, as on a credit
+line.
+
+```ts
+interface BillingLineRefType {
+  uid_billing: string;
+  path_billing_item: string[];
+}
+```
+
 ### `BookedProductUid`
 
 The product a booking or a movement is about: a catalog product's Firestore
@@ -27931,6 +28018,9 @@ interface Fulfillment {
   items: FulfillmentItemType[];
   subject: string;
   reference: string | null;
+  uid_store: string;
+  date: string;
+  date_fs: FirestoreTimestampType;
   due_at: string | null;
   due_at_fs: FirestoreTimestampType | null;
   query_by_items: string[];
@@ -28081,6 +28171,7 @@ interface FulfillmentLineItemType {
   quantity_ordered: number | null;
   substituted_for: SubstitutedForEntryType[];
   exchanged_for: ExchangedForEntryType[];
+  billing_lines: BillingLineRefType[];
 }
 ```
 
@@ -31836,6 +31927,9 @@ interface PurchaseReceipt {
   items: PurchaseReceiptItemType[];
   subject: string;
   reference: string | null;
+  uid_store: string;
+  date: string;
+  date_fs: FirestoreTimestampType;
   due_at: string | null;
   due_at_fs: FirestoreTimestampType | null;
   query_by_uid_store: string[];
@@ -31909,11 +32003,13 @@ interface PurchaseReceiptLineItemType {
   name: string;
   description: string;
   quantity: number;
+  stock_method: StockMethodType;
   zero_priced: boolean | null;
   quantity_per_parent: number | null;
   path: string[];
   quantity_ordered: number | null;
   exchanged_for: ExchangedForEntryType[];
+  billing_lines: BillingLineRefType[];
 }
 ```
 
@@ -35166,6 +35262,8 @@ interface FulfillmentDocument {
   has_conflicts?: boolean;
   subject?: string;
   reference?: string;
+  uid_store: string;
+  date_fs: number;
   organization: typeLiteral;
   dates: typeLiteral;
   destinations: Array<typeLiteral>;
@@ -35546,6 +35644,8 @@ interface PurchaseReceiptDocument {
   supplier: typeLiteral;
   subject?: string;
   reference?: string;
+  uid_store: string;
+  date_fs: number;
   destinations: Array<typeLiteral>;
   items?: Array<typeLiteral>;
   due_at_fs?: number;
@@ -36145,6 +36245,10 @@ optional fields as default_sorting_field; `due_at_fs` (optional — null on
 a terminal fulfillment) is a click-to-sort column an operator picks at
 query time, not the resting sort.
 
+v8 (custody rulings 238, 241, W2): `uid_store` as a facet and `date_fs`, the
+twins of the receipt index's v2 pair, so one custody page scopes and sorts
+both ladders alike.
+
 ```ts
 const fulfillments: TypesenseCollectionConfig;
 ```
@@ -36370,6 +36474,11 @@ index behind a receipts list (the custody page, ruling 29): searched on
 page without `purchases.read` (which it drops once the custody page ships,
 ruling 158) — the trap
 `fulfillment.read` without `fulfillment.search` set on the outbound side.
+
+v2 (custody ruling 238, W2): `uid_store` as a facet and `date_fs` as the
+date column — the receipt's own fields (ruling 215), the twins of the
+fulfillment index's v8 pair. Required, since the W2 cutover fills every
+receipt before the reindex.
 
 `number` is the `default_sorting_field` (the purchase's, never null);
 `due_at_fs` is a click-to-sort column, optional because a closed receipt's
@@ -47895,6 +48004,7 @@ interface FulfillmentLineOrderFacts {
   readonly uid_order?: indexedAccess;
   readonly quantity_ordered?: number | null;
   readonly exchanged_for?: indexedAccess;
+  readonly billing_lines?: indexedAccess;
 }
 ```
 

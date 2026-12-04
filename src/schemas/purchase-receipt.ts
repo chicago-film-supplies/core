@@ -53,16 +53,20 @@
  */
 import { z } from "zod";
 import { FirestoreId } from "./_uid.ts";
-import { chicagoInstant } from "./_datetime.ts";
+import { chicagoInstant, chicagoStartOfDay } from "./_datetime.ts";
 import {
   ActorRef,
   type ActorRefType,
+  BillingLineRefList,
+  type BillingLineRefType,
   checkZeroPricedAmount,
   checkZeroPricedComponents,
   ExchangedForList,
   type ExchangedForEntryType,
   FirestoreTimestamp,
   type FirestoreTimestampType,
+  StockMethodEnum,
+  type StockMethodType,
   TimestampFields,
   UidNameRef,
   type UidNameRefType,
@@ -93,6 +97,13 @@ export interface PurchaseReceiptLineItemType {
    * an edit here and a later purchase edit does not reach an edited row.
    */
   quantity: number;
+  /**
+   * The product's stock method, copied from the product at the row's FIRST
+   * write and carried after (custody ruling 215). A purchase line states none,
+   * so this is the receipt's twin of the fulfillment re-deriving it from the
+   * order line. Required (ruling 204, class D: no empty value).
+   */
+  stock_method: StockMethodType;
   /** @see `LineItemCore.zero_priced` (`schemas/_items.ts`). */
   zero_priced: boolean | null;
   /** @see `LineItemCore.quantity_per_parent` (`schemas/_items.ts`). */
@@ -124,6 +135,13 @@ export interface PurchaseReceiptLineItemType {
    * exchange line (ruling 204): a claim is a non-empty list.
    */
   exchanged_for: ExchangedForEntryType[];
+  /**
+   * The bill lines this row stands for, when a bill line the purchase lacks is
+   * projected onto the receipt (custody ruling 215's `billing_projected`).
+   * `[]` on every other row, and on every row until that projection ships after
+   * W2. @see `BillingLineRefList` (`schemas/common.ts`).
+   */
+  billing_lines: BillingLineRefType[];
 }
 
 // Un-annotated so `_zod.propValues` survives for the discriminated union below
@@ -131,9 +149,11 @@ export interface PurchaseReceiptLineItemType {
 const PurchaseReceiptLineItemInner = z.strictObject({
   type: z.enum(PURCHASE_PRODUCT_ITEM_TYPES).meta({ column: true, label: "Type" }),
   ...LineItemCore,
+  stock_method: StockMethodEnum.meta({ column: true, label: "Stock Method" }),
   quantity_ordered: z.int().min(0).nullable(),
   // See the interface docblock. Required, `[]` off an exchange line (ruling 204).
   exchanged_for: ExchangedForList,
+  billing_lines: BillingLineRefList,
   // Vacuous at this grain, as on the fulfillment: no `price`, so it returns
   // early. Attached so the custody grains read identically.
 }).superRefine(checkZeroPricedAmount).superRefine((row, ctx) => {
@@ -208,6 +228,21 @@ export interface PurchaseReceipt {
   /** The purchase's reference. */
   reference: string | null;
   /**
+   * The store the units come to (`stores/{uid}`): the purchase's, set by the
+   * receipt writer on every write (custody ruling 215). `propagate: false`, so
+   * the merge skips it and the writer owns it, as it owns `number` and
+   * `status`. The fulfillment's `uid_store` is its twin (ruling 241).
+   */
+  uid_store: string;
+  /**
+   * The receipt's own date: its purchase's `date`, stamped at the FIRST write
+   * and carried after (owner, 2026-12-04). A homonym on the purchase, so the
+   * merge never moves it. A calendar date.
+   */
+  date: string;
+  /** The `Timestamp` mirror of {@link date}. */
+  date_fs: FirestoreTimestampType;
+  /**
    * When this receipt is next due — the earliest of its open legs: a unit still
    * to ARRIVE is due at its pair's `delivery_start`, a subrent unit held for
    * SEND-BACK at its pair's `collection_start` (the hire end; `collection_end`
@@ -250,6 +285,10 @@ export const PurchaseReceiptSchema: z.ZodType<PurchaseReceipt> = z.strictObject(
   items: z.array(PurchaseReceiptItem).min(1).meta({ label: "Item" }).superRefine(checkZeroPricedComponents),
   subject: z.string().meta({ pii: "mask", column: true, label: "Subject", linkTo: "purchaseDetail" }),
   reference: z.string().max(200).nullable().meta({ column: true, label: "Reference" }),
+  uid_store: FirestoreId.meta({ column: true, label: "Store", propagate: false }),
+  date: chicagoStartOfDay().meta({ serverSortVia: "date_fs", column: true, label: "Date" }),
+  // Never a column — the `_fs` mirror of `date`.
+  date_fs: FirestoreTimestamp,
   // Bare `.nullable()`: a new collection has no corpus to forgive, so a writer
   // that omits the key fails rather than storing an absence (unlike the
   // fulfillment's catalogued `.default(null)`).

@@ -23,10 +23,12 @@
  */
 import { z } from "zod";
 import { FirestoreId, ItemUid } from "./_uid.ts";
-import { chicagoInstant } from "./_datetime.ts";
+import { chicagoInstant, chicagoStartOfDay } from "./_datetime.ts";
 import {
   ActorRef,
   type ActorRefType,
+  BillingLineRefList,
+  type BillingLineRefType,
   checkZeroPricedAmount,
   checkZeroPricedComponents,
   FirestoreTimestamp,
@@ -188,6 +190,12 @@ export interface FulfillmentLineItemType {
    * exchange line (ruling 204).
    */
   exchanged_for: ExchangedForEntryType[];
+  /**
+   * The invoice lines this row stands for, when an invoice-only line was
+   * projected onto the fulfillment (api-cloudrun#1188; billing rulings 267,
+   * 285). `[]` on every other row. @see `BillingLineRefList` (`schemas/common.ts`).
+   */
+  billing_lines: BillingLineRefType[];
 }
 
 // Un-annotated so `_zod.propValues` survives for the discriminated union below
@@ -217,6 +225,7 @@ const FulfillmentLineItemInner = z.strictObject({
   quantity_ordered: z.int().min(0).nullable(),
   substituted_for: SubstitutedForList,
   exchanged_for: ExchangedForList,
+  billing_lines: BillingLineRefList,
   // 🔴 Attached to the **Inner** const so `FulfillmentItem`'s discriminated union
   // below enforces it, matching `order.ts` and (since 2026-09-09) `invoice.ts`.
   // ⚠️ It is VACUOUS at this grain and that is deliberate rather than an
@@ -480,6 +489,28 @@ export interface Fulfillment {
   subject: string;
   reference: string | null;
   /**
+   * The store this fulfillment ships from (`stores/{uid}`): REQUIRED, where the
+   * order's `uid_store` is optional-nullable and in practice absent (prod
+   * 2026-12-04: 0 of 1,094 orders state one). The fulfillment writer resolves
+   * it — the order's store, else the `default: true` store — so a custody page
+   * can scope by store on both ladders. The twin of the receipt's
+   * `uid_store` (custody ruling 241, D3).
+   *
+   * `propagate: false`: the order → fulfillment merge must not copy the order's
+   * `null` over it. The receipt's is a homonym of the purchase's for the same
+   * reason.
+   */
+  uid_store: string;
+  /**
+   * The fulfillment's own date: the Chicago day of its order's creation,
+   * stamped at the FIRST write and carried after (owner, 2026-12-04). The
+   * receipt's `date` is its purchase's `date` on the same terms; an order has
+   * no `date` of its own, so its creation day stands in. A calendar date.
+   */
+  date: string;
+  /** The `Timestamp` mirror of {@link date}. */
+  date_fs: FirestoreTimestampType;
+  /**
    * When this fulfillment is next due — the leg-appropriate start, minimum
    * across destinations. Authored by `buildFulfillment`
    * (`api-cloudrun/src/services/fulfillment.ts`) from
@@ -568,6 +599,12 @@ export const FulfillmentSchema: z.ZodType<Fulfillment> = z.strictObject({
     label: "Reference",
     linkTo: "fulfillmentDetail",
   }),
+  // Custody ruling 241 (D3); see the interface. Required from the W2 cutover,
+  // which fills every stored fulfillment.
+  uid_store: FirestoreId.meta({ column: true, label: "Store", propagate: false }),
+  date: chicagoStartOfDay().meta({ serverSortVia: "date_fs", column: true, label: "Date" }),
+  // Never a column — the `_fs` mirror of `date`.
+  date_fs: FirestoreTimestamp,
   due_at: chicagoInstant().meta({ column: true, label: "Due", serverSortVia: "due_at_fs" })
     .nullable().default(null),
   // Never a column — an `_fs` mirror is `due_at` under the Timestamp encoding,

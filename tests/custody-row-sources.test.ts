@@ -95,7 +95,9 @@ function receiptLine(path: readonly string[], q: number | null): PurchaseReceipt
     quantity_per_parent: null,
     path: [...path],
     quantity_ordered: q,
+    stock_method: "bulk",
     exchanged_for: [],
+    billing_lines: [],
   };
 }
 

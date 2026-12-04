@@ -312,7 +312,13 @@ export function classifySharedFields(
 
   function walkField(aNodes: z.ZodType[], bNodes: z.ZodType[], path: string): void {
     const both = [...aNodes, ...bNodes];
-    const propagate = metaOf(both, PROPAGATE_META_KEY);
+    // A HOMONYM declared on EITHER schema wins over a `propagate: true` on the
+    // other: the downstream grain is the only one that can say its value is its
+    // own (the fulfillment's `uid_store` against the order's, custody ruling
+    // 241). First-found would let the source's tag silently overrule it.
+    const propagate = both.some((n) => readMetaThroughWrappers<unknown>(n, PROPAGATE_META_KEY) === false)
+      ? false
+      : metaOf(both, PROPAGATE_META_KEY);
     if (propagate === false) {
       fields.push({ path, kind: "homonym" });
       return;

@@ -43,7 +43,9 @@ function line(over: Partial<PurchaseReceiptLineItemType> = {}): PurchaseReceiptL
     quantity_per_parent: null,
     path: [LEG, PRODUCT],
     quantity_ordered: 4,
+    stock_method: "bulk",
     exchanged_for: [],
+    billing_lines: [],
     ...over,
   };
 }
@@ -164,6 +166,10 @@ Deno.test("purchaseReceiptSharedFields: classified once, grouped by merge unit",
       "homonym uid",
       "homonym number",
       "homonym status",
+      // Custody ruling 215: set by the receipt writer, never merged.
+      "homonym uid_store",
+      "homonym date",
+      "homonym date_fs",
       "homonym reference",
       "homonym version",
       "homonym created_by",
