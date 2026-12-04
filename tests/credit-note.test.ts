@@ -90,6 +90,7 @@ function makeCreditNote(overrides: Record<string, unknown> = {}) {
     query_by_sources: [],
     destinations: [],
     xero_id: null,
+    uid_thread: "thread10000000000000",
     version: 0,
     created_by: { uid: "testuser100000000000", name: "Test User" },
     updated_by: { uid: "testuser100000000000", name: "Test User" },
@@ -170,7 +171,7 @@ Deno.test("a cash refund is applied with zero allocations — CN-1013's shape", 
     CreditNoteSchema.safeParse(makeCreditNote({
       number: 1013,
       status: "applied",
-      reason: "order_adjustment",
+      reason: "adjustment",
       reference: "L&D Refund",
       remaining_credit_cents: 0,
     })).success,
@@ -222,7 +223,7 @@ Deno.test("deriveCreditPostingAccount: bad debt leaves revenue alone, returns re
   assertEquals(deriveCreditPostingAccount("bad_debt", 4000), COA_BAD_DEBT);
   assertEquals(deriveCreditPostingAccount("bad_debt", null), COA_BAD_DEBT);
   assertEquals(deriveCreditPostingAccount("early_return", 4000), 4000);
-  assertEquals(deriveCreditPostingAccount("order_adjustment", 4210), 4210);
+  assertEquals(deriveCreditPostingAccount("adjustment", 4210), 4210);
   assertEquals(deriveCreditPostingAccount("goodwill", 4100), 4100);
 
   // Bidirectional or unclassified — the rule has no opinion and must not invent one.

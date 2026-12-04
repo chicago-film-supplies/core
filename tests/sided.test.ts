@@ -25,6 +25,11 @@ import { ROW_SOURCE_RULES } from "../src/utils/custody-row-sources.ts";
  * Today's answers, captured from the pre-`Sided` functions (core `fa4c8e8e`)
  * before they moved: every `side:role:action` `sideOffers` granted, and both
  * sides' `settlement_reasons`. Never regenerate it from the new code.
+ *
+ * One deliberate edit, by hand: the W2 cutover's billing ruling 279 merged
+ * `order_adjustment` / `supplier_adjustment` into `adjustment` (labelled per
+ * side) and made `early_return` and `goodwill` legal on a supplier credit, so
+ * the two `credit` entries state those answers.
  */
 const BASELINE: {
   offers: string[];
@@ -90,10 +95,6 @@ const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
     "payment:unspecified",
     "payment_reversal:unspecified",
     "credit:bad_debt",
-    "credit:early_return",
-    "credit:order_adjustment",
-    "credit:goodwill",
-    "credit:supplier_adjustment",
     "credit:unspecified",
     "credit_reversal:unspecified",
     "void:unspecified",

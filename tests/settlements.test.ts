@@ -49,7 +49,7 @@ import type { InvoiceStatusType } from "../src/schemas/mod.ts";
 const derive = (status: InvoiceStatusType, paid: number, due: number, credited = 0) =>
   deriveInvoiceStatus({
     status,
-    totals: { total_cents: paid + credited + due, amount_paid_cents: paid, amount_credited_cents: credited, amount_due_cents: due },
+    totals: { total_cents: paid + credited + due, amount_paid_cents: paid, amount_credited_cents: credited, amount_void_cents: 0, amount_due_cents: due },
   });
 
 const ORG = "testorg1000000000000";
@@ -508,18 +508,18 @@ Deno.test("deriveInvoiceStatus: a $0 invoice is paid ONLY when closed — never 
   assertEquals(deriveInvoiceStatus(zero(1, "draft")), "draft");
   assertEquals(deriveInvoiceStatus(zero(0, "void")), "void");
   assertEquals(
-    deriveInvoiceStatus({ status: "issued", totals: { total_cents: 0, amount_paid_cents: 100, amount_due_cents: -100 } }),
+    deriveInvoiceStatus({ status: "issued", totals: { total_cents: 0, amount_paid_cents: 100, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: -100 } }),
     "paid",
   );
   assertEquals(
-    deriveInvoiceStatus({ status: "issued", totals: { total_cents: 500, amount_paid_cents: 0, amount_due_cents: 500, closure_count: 1 } }),
+    deriveInvoiceStatus({ status: "issued", totals: { total_cents: 500, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 500, closure_count: 1 } }),
     "issued",
   );
 });
 
 Deno.test("deriveInvoiceStatus derives due from the buckets, not from a stale amount_due_cents", () => {
   assertEquals(
-    deriveInvoiceStatus({ status: "issued", totals: { total_cents: 1_000, amount_paid_cents: 1_000, amount_due_cents: 1_000 } }),
+    deriveInvoiceStatus({ status: "issued", totals: { total_cents: 1_000, amount_paid_cents: 1_000, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 1_000 } }),
     "paid",
   );
 });
@@ -657,19 +657,20 @@ Deno.test("every reason is legal on at least one side, and labelled wherever it 
   // Against the ENUM's own members, not the table: a member no side labels is a
   // reason no row can ever carry.
   const members = (SettlementReasonEnum as unknown as { options: string[] }).options;
-  assertEquals(members.length >= 12, true, "the enum is readable");
+  assertEquals(members.length > 0, true, "the enum is readable");
   assertEquals([...legal].sort(), [...members].sort());
 });
 
 Deno.test("the side decides the reason: the direction-only pairs are one stored reason with two labels", () => {
-  for (const [type, reason] of [["payment", "paid"], ["void", "voided"], ["refund", "refunded"]] as const) {
+  // `adjustment` joined them at the W2 cutover (billing ruling 279): the label
+  // names whose document was corrected, the customer's order or the supplier's bill.
+  for (const [type, reason] of [["payment", "paid"], ["void", "voided"], ["refund", "refunded"], ["credit", "adjustment"]] as const) {
     const labels = SIDES.map((side) => SIDE_CONTRACTS[side].settlement_reasons[type][reason]);
     assertEquals(labels.every((l) => l !== undefined), true, type);
     assertEquals(new Set(labels).size, 2, `${type}: the two sides word it differently`);
   }
   // The side-specific reasons stay on their own side.
   assertEquals(settlementReasonLegal("payable", "credit", "bad_debt"), false);
-  assertEquals(settlementReasonLegal("receivable", "credit", "supplier_adjustment"), false);
   // No payable history to backfill blind.
   for (const reasons of Object.values(SIDE_CONTRACTS.payable.settlement_reasons)) {
     assertEquals("unspecified" in reasons, false);
@@ -699,9 +700,8 @@ Deno.test("SettlementSchema keeps the two sides disjoint", async (t) => {
       { credit: { collection: "purchase-credits", uid: PCREDIT, label: null } },
       "credit.collection",
     ],
-    ["a supplier credit with an AR reason", "payable", "credit", { reason: "goodwill" }, "reason"],
+    ["a supplier credit with an AR-only reason", "payable", "credit", { reason: "bad_debt" }, "reason"],
     ["a bill payment with the backfill-only reason", "payable", "payment", { reason: "unspecified" }, "reason"],
-    ["a customer credit with the supplier's reason", "receivable", "credit", { reason: "supplier_adjustment" }, "reason"],
     ["a billing ref naming another collection", "receivable", "payment", { billing: { collection: "orders", uid: INV } }, "billing.collection"],
     ["a payable payment naming no counterparty", "payable", "payment", { uid_counterparty: null }, "uid_counterparty"],
   ];
@@ -732,7 +732,7 @@ Deno.test("the payable fold: the same fold, over bill rows", () => {
   const P = (type: SettlementTypeType, reason: SettlementReasonType, amount_cents: number) => S({ type, reason, amount_cents, side: "payable" });
   const rows = [
     P("payment", "paid", 60_000),
-    P("credit", "supplier_adjustment", 10_000),
+    P("credit", "adjustment", 10_000),
     P("payment", "paid", 5_000),
     P("payment_reversal", "source_retracted", 5_000),
   ];
@@ -742,7 +742,7 @@ Deno.test("the payable fold: the same fold, over bill rows", () => {
     amount_void_cents: 0,
     amount_due_cents: 70_985,
     closure_count: 0,
-    breakdown: { paid: 65_000, supplier_adjustment: 10_000, source_retracted: -5_000 },
+    breakdown: { paid: 65_000, adjustment: 10_000, source_retracted: -5_000 },
   });
   // A card purchase born paid: one row for the whole total, due 0.
   assertEquals(recomputeSettlementTotals("payable", 16_354, [P("payment", "paid", 16_354)]).amount_due_cents, 0);

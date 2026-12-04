@@ -4017,7 +4017,7 @@ interface CreditNote {
   sources: DocSourceType[];
   query_by_sources: string[];
   xero_id: string | null;
-  uid_thread?: string;
+  uid_thread: string;
   version: number;
   created_by: ActorRefType;
   updated_by: ActorRefType;
@@ -4156,7 +4156,7 @@ an intentional boundary and was in fact just drift, and which meant the 2dp
 census had never evaluated this corpus at all.
 
 **No `transaction_fees`.** A card-processing fee is charged when money is
-taken, not when it is given back; crediting one is an `order_adjustment` line,
+taken, not when it is given back; crediting one is an `adjustment` line,
 not a fee row.
 
 ```ts
@@ -4218,6 +4218,20 @@ Allowed credit-note statuses.
 
 ```ts
 type CreditNoteStatusType = indexedAccess;
+```
+
+### `CreditRoleCarrier`
+
+The fields {@link checkCreditRole} reads: one shape for both credit documents.
+
+```ts
+interface CreditRoleCarrier {
+  status: CreditNoteStatusType;
+  remaining_credit_cents: number;
+  totals: typeLiteral;
+  sources: ReadonlyArray<typeLiteral>;
+  query_by_sources: readonly string[];
+}
 ```
 
 ### `CreditSourceRow`
@@ -5070,6 +5084,17 @@ The four document roles, one collection per side each (the table above).
 
 ```ts
 type DocumentRole = "initiator" | "custody" | "billing" | "credit";
+```
+
+### `DueDateCarrier`
+
+The billing fields {@link checkDueDate} reads.
+
+```ts
+interface DueDateCarrier {
+  due_date: string | null;
+  due_date_fs: FirestoreTimestampType | null;
+}
 ```
 
 ### `EXCHANGE_DISPOSITIONS`
@@ -6596,8 +6621,8 @@ interface Invoice {
   uid_store?: string | null;
   date: string;
   date_fs: FirestoreTimestampType;
-  due_date?: string;
-  due_date_fs?: FirestoreTimestampType;
+  due_date: string | null;
+  due_date_fs: FirestoreTimestampType | null;
   subject: string;
   reference: string | null;
   organization: DocumentOrganizationSnapshotType;
@@ -6608,6 +6633,7 @@ interface Invoice {
   pdf_versions: Array<typeLiteral>;
   crms_id?: number | null;
   crms_opportunity_ids?: number[];
+  voided_at?: FirestoreTimestampType;
   uid_thread: string;
   version: number;
   created_by: ActorRefType;
@@ -6866,8 +6892,8 @@ interface InvoiceDocTotalsType {
   transaction_fees: PriceModifierType[];
   total_cents: number;
   amount_paid_cents: number;
-  amount_credited_cents?: number;
-  amount_void_cents?: number;
+  amount_credited_cents: number;
+  amount_void_cents: number;
   amount_due_cents: number;
   closure_count?: number;
 }
@@ -11686,14 +11712,14 @@ interface PurchaseBill {
   date: string;
   date_fs: FirestoreTimestampType;
   due_date: string | null;
-  due_date_fs?: FirestoreTimestampType | null;
+  due_date_fs: FirestoreTimestampType | null;
   subject: string;
   reference: string | null;
   items: PurchaseDocumentRow[];
   destinations: PurchaseDocDestination[];
   totals: PurchaseBillTotals;
   voided_at?: FirestoreTimestampType;
-  uid_thread?: string;
+  uid_thread: string;
   version: number;
   created_by: ActorRefType;
   updated_by: ActorRefType;
@@ -11885,7 +11911,7 @@ interface PurchaseCredit {
   destinations: PurchaseDocDestination[];
   totals: CreditNoteDocTotals;
   remaining_credit_cents: number;
-  uid_thread?: string;
+  uid_thread: string;
   version: number;
   created_by: ActorRefType;
   updated_by: ActorRefType;
@@ -14120,7 +14146,7 @@ reason is legal on a type EXACTLY when this side labels it, so one entry
 answers both questions.
 
 ⚠️ **Not total over reasons**, unlike `line_labels`: `bad_debt` has no payable
-meaning and `supplier_adjustment` no receivable one. The compiler forces a
+meaning and `unspecified` no payable one. The compiler forces a
 decision per TYPE; `tests/side.test.ts` asserts every reason is legal on at
 least one side.
 
@@ -18407,6 +18433,15 @@ Xero-quote writeback, the invoice mirror) do not normalize; they preserve the
 stored legs and items, so they stay legal only because the corpus already
 is. The only paths out of draft run through `updateOrder`, which normalizes.
 
+### `checkCreditRole(doc: CreditRoleCarrier, ctx: z.RefinementCtx): void`
+
+**The credit role's one check, for AR credit notes and supplier credits
+alike** (billing ruling 273). A credit has no `draft` (neither side writes
+one); its balance lies in `[0, total]`, which also keeps the total
+non-negative; its status is {@link deriveCreditStatus}'s answer; and
+`query_by_sources` is `<collection>:<uid>` of each source, in order. Which
+sources a credit names is each side's own derivation, checked by its schema.
+
 ### `checkCustomLineAccount(item: typeLiteral, ctx: z.RefinementCtx): void`
 
 **A receivable line's `coa_revenue` is `null` only on a custom line**
@@ -18441,6 +18476,13 @@ API's write guard still applies the same function to an invoice at write time.
 `items` or only `destinations` is checked when it supplies the merged document.
 It is a REFINE, so under `z.strictObject` a stored violator becomes unwritable
 the moment a consumer pins it: the corpus has to read 0 first.
+
+### `checkDueDate(doc: DueDateCarrier, ctx: z.RefinementCtx): void`
+
+**One empty `due_date` on every billing document** (billing ruling 274;
+ruling 204's explicit empty): `null` for none, never an absent key, and the
+`_fs` mirror is `null` exactly when `due_date` is. The invoice and the bill
+both refine with it, so neither can drift to its own spelling again.
 
 ### `checkInvoiceExchangedFor(inv: typeLiteral, ctx: z.RefinementCtx): void`
 
@@ -20913,6 +20955,20 @@ Allowed credit-note statuses.
 type CreditNoteStatusType = indexedAccess;
 ```
 
+### `CreditRoleCarrier`
+
+The fields {@link checkCreditRole} reads: one shape for both credit documents.
+
+```ts
+interface CreditRoleCarrier {
+  status: CreditNoteStatusType;
+  remaining_credit_cents: number;
+  totals: typeLiteral;
+  sources: ReadonlyArray<typeLiteral>;
+  query_by_sources: readonly string[];
+}
+```
+
 ### `DOC_LINE_ITEM_TYPES`
 
 Billable line item types stored in order/invoice documents (excludes destination/group dividers).
@@ -21038,6 +21094,17 @@ interface DocumentOrganizationSnapshotType {
   tax_exempt?: boolean;
   xero_id: string | null;
   billing_address?: AddressType | null;
+}
+```
+
+### `DueDateCarrier`
+
+The billing fields {@link checkDueDate} reads.
+
+```ts
+interface DueDateCarrier {
+  due_date: string | null;
+  due_date_fs: FirestoreTimestampType | null;
 }
 ```
 
@@ -22601,6 +22668,15 @@ Whether a line bills an out-of-service record at all. Reads a CLAIM as a
 non-empty list: an invoice line states `[]` (ruling 204), a payable line
 omits the key, and both bill no record.
 
+### `checkCreditRole(doc: CreditRoleCarrier, ctx: z.RefinementCtx): void`
+
+**The credit role's one check, for AR credit notes and supplier credits
+alike** (billing ruling 273). A credit has no `draft` (neither side writes
+one); its balance lies in `[0, total]`, which also keeps the total
+non-negative; its status is {@link deriveCreditStatus}'s answer; and
+`query_by_sources` is `<collection>:<uid>` of each source, in order. Which
+sources a credit names is each side's own derivation, checked by its schema.
+
 ### `checkCustomLineAccount(item: typeLiteral, ctx: z.RefinementCtx): void`
 
 **A receivable line's `coa_revenue` is `null` only on a custom line**
@@ -22616,6 +22692,13 @@ and `test` is on a custom line (124 order and 10 invoice lines in prod).
 
 Reads `uid`, so it is an OBJECT-level refine: the shared `LinePostingCore`
 field instance stays untouched (`tests/item-shape-parity.test.ts`).
+
+### `checkDueDate(doc: DueDateCarrier, ctx: z.RefinementCtx): void`
+
+**One empty `due_date` on every billing document** (billing ruling 274;
+ruling 204's explicit empty): `null` for none, never an absent key, and the
+`_fs` mirror is `null` exactly when `due_date` is. The invoice and the bill
+both refine with it, so neither can drift to its own spelling again.
 
 ### `checkItemContract(item: typeLiteral, ctx: z.RefinementCtx): void`
 
@@ -25407,8 +25490,8 @@ interface Invoice {
   uid_store?: string | null;
   date: string;
   date_fs: FirestoreTimestampType;
-  due_date?: string;
-  due_date_fs?: FirestoreTimestampType;
+  due_date: string | null;
+  due_date_fs: FirestoreTimestampType | null;
   subject: string;
   reference: string | null;
   organization: DocumentOrganizationSnapshotType;
@@ -25419,6 +25502,7 @@ interface Invoice {
   pdf_versions: Array<typeLiteral>;
   crms_id?: number | null;
   crms_opportunity_ids?: number[];
+  voided_at?: FirestoreTimestampType;
   uid_thread: string;
   version: number;
   created_by: ActorRefType;
@@ -25649,8 +25733,8 @@ interface InvoiceDocTotalsType {
   transaction_fees: PriceModifierType[];
   total_cents: number;
   amount_paid_cents: number;
-  amount_credited_cents?: number;
-  amount_void_cents?: number;
+  amount_credited_cents: number;
+  amount_void_cents: number;
   amount_due_cents: number;
   closure_count?: number;
 }
@@ -31229,14 +31313,14 @@ interface PurchaseBill {
   date: string;
   date_fs: FirestoreTimestampType;
   due_date: string | null;
-  due_date_fs?: FirestoreTimestampType | null;
+  due_date_fs: FirestoreTimestampType | null;
   subject: string;
   reference: string | null;
   items: PurchaseDocumentRow[];
   destinations: PurchaseDocDestination[];
   totals: PurchaseBillTotals;
   voided_at?: FirestoreTimestampType;
-  uid_thread?: string;
+  uid_thread: string;
   version: number;
   created_by: ActorRefType;
   updated_by: ActorRefType;
@@ -31428,7 +31512,7 @@ interface PurchaseCredit {
   destinations: PurchaseDocDestination[];
   totals: CreditNoteDocTotals;
   remaining_credit_cents: number;
-  uid_thread?: string;
+  uid_thread: string;
   version: number;
   created_by: ActorRefType;
   updated_by: ActorRefType;
@@ -32381,7 +32465,7 @@ interface CreditNote {
   sources: DocSourceType[];
   query_by_sources: string[];
   xero_id: string | null;
-  uid_thread?: string;
+  uid_thread: string;
   version: number;
   created_by: ActorRefType;
   updated_by: ActorRefType;
@@ -32516,7 +32600,7 @@ an intentional boundary and was in fact just drift, and which meant the 2dp
 census had never evaluated this corpus at all.
 
 **No `transaction_fees`.** A card-processing fee is charged when money is
-taken, not when it is given back; crediting one is an `order_adjustment` line,
+taken, not when it is given back; crediting one is an `adjustment` line,
 not a fee row.
 
 ```ts
@@ -45476,8 +45560,8 @@ The settled half of an invoice's totals, as every predicate below reads it.
 interface InvoiceSettledTotals {
   total_cents?: number;
   amount_paid_cents: number;
-  amount_credited_cents?: number;
-  amount_void_cents?: number;
+  amount_credited_cents: number;
+  amount_void_cents: number;
   amount_due_cents?: number;
   closure_count?: number;
 }

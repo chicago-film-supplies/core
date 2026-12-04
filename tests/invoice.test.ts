@@ -16,7 +16,7 @@ import { invoiceLineInput } from "./helpers/lines.ts";
 const derive = (status: InvoiceStatusType, paid: number, due: number, credited = 0) =>
   deriveInvoiceStatus({
     status,
-    totals: { total_cents: paid + credited + due, amount_paid_cents: paid, amount_credited_cents: credited, amount_due_cents: due },
+    totals: { total_cents: paid + credited + due, amount_paid_cents: paid, amount_credited_cents: credited, amount_void_cents: 0, amount_due_cents: due },
   });
 
 // `uid_thread` is a branded `ThreadId`; the schema walk seeds string leaves as
@@ -137,6 +137,7 @@ const validInvoice = {
   number_orders: [1000],
   date: "2026-03-01T00:00:00.000-06:00",
   date_fs: mockTimestamp,
+  due_date: "2026-03-31T00:00:00.000-05:00",
   due_date_fs: mockTimestamp,
   organization: {
     uid: "testorg1000000000000",
@@ -239,6 +240,8 @@ function settledAs(status: InvoiceStatusType) {
   const t = validInvoice.totals;
   if (status === "part_paid") return { ...t, amount_paid_cents: 1, amount_due_cents: t.total_cents - 1 };
   if (status === "paid") return { ...t, amount_paid_cents: t.total_cents, amount_due_cents: 0 };
+  // The journal's void: the whole total in the void bucket (#436, billing ruling 272).
+  if (status === "void") return { ...t, amount_void_cents: t.total_cents, amount_due_cents: 0 };
   return t;
 }
 
@@ -307,7 +310,7 @@ Deno.test("unplacedEndpoints — a null collection leg is legal exactly when not
 
 Deno.test("InvoiceSchema accepts part_paid and void statuses", () => {
   assertEquals(InvoiceSchema.safeParse({ ...validInvoice, status: "part_paid", totals: settledAs("part_paid") }).success, true);
-  assertEquals(InvoiceSchema.safeParse({ ...validInvoice, status: "void" }).success, true);
+  assertEquals(InvoiceSchema.safeParse({ ...validInvoice, status: "void", totals: settledAs("void") }).success, true);
 });
 
 Deno.test("InvoiceSchema accepts optional fields", () => {
@@ -889,39 +892,36 @@ Deno.test("VOID is NOT exempt any more — the identity holds on all four bucket
     status: "issued",
   });
   assertEquals(live.success, false);
-  assertEquals(live.error!.issues.map((i) => i.path.join(".")), ["status"]);
+  // Two refines read it: the status derivation, and the void-iff rule
+  // (billing ruling 272) — void money on a live invoice is a void the status forgot.
+  assertEquals(live.error!.issues.map((i) => i.message), [
+    "status must equal deriveInvoiceStatus over the totals",
+    "an invoice is void exactly when it carries a void stamp or void money",
+  ]);
 });
 
-Deno.test("amount_void is OPTIONAL, so every pre-#436 invoice still parses", () => {
-  // The field postdates the corpus. A stored invoice with no void bucket at all
-  // must still satisfy the identity through the other three, or the deploy that
-  // drops the void exemption makes ~1,000 historical invoices unwritable.
-  const { amount_void_cents: _drop, ...totalsWithout } = {
-    ...validInvoice.totals,
-    total_cents: 100_000,
-    amount_paid_cents: 60_000,
-    amount_credited_cents: 0,
-    amount_due_cents: 40_000,
-    amount_void_cents: undefined,
-  };
-  assertEquals(
-    InvoiceSchema.safeParse({ ...validInvoice, totals: totalsWithout }).success,
-    true,
-  );
+Deno.test("settlement totals are REQUIRED — the W2 cutover stamps every invoice (billing ruling 272)", () => {
+  for (const key of ["amount_credited_cents", "amount_void_cents"] as const) {
+    const totals = Object.fromEntries(Object.entries(validInvoice.totals).filter(([k]) => k !== key));
+    const r = InvoiceSchema.safeParse({ ...validInvoice, totals });
+    assertEquals(r.success ? [] : r.error.issues.map((x) => x.path.join(".")), [`totals.${key}`], `without ${key}`);
+  }
 });
 
-Deno.test("amount_credited is OPTIONAL, so the 962 pre-migration invoices still parse", () => {
-  const { amount_credited_cents: _drop, ...totalsWithout } = {
-    ...validInvoice.totals,
-    total_cents: 100000,
-    amount_paid_cents: 60000,
-    amount_due_cents: 40000,
-    amount_credited_cents: undefined,
+Deno.test("void iff a void stamp or void money — the bill's rule (billing ruling 272)", () => {
+  const zero = { ...validInvoice.totals, total_cents: 0, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 0 };
+  const paths = (doc: Record<string, unknown>) => {
+    const r = InvoiceSchema.safeParse(doc);
+    return r.success ? [] : r.error.issues.map((x) => x.path.join("."));
   };
-  assertEquals(
-    InvoiceSchema.safeParse({ ...validInvoice, totals: totalsWithout }).success,
-    true,
-  );
+  // A $0 void folds to 0 money, so only the stamp records it.
+  const zeroVoid = { ...validInvoice, items: [], status: "void", totals: zero };
+  assertEquals(paths({ ...zeroVoid, voided_at: mockTimestamp }), []);
+  assertEquals(paths(zeroVoid), ["status"], "a $0 void with no stamp says nothing");
+  // A stamp on a live invoice is a void that the status forgot.
+  assertEquals(paths({ ...validInvoice, voided_at: mockTimestamp }), ["status"]);
+  // A pre-stamp void still says so in its money.
+  assertEquals(paths({ ...validInvoice, status: "void", totals: settledAs("void") }), []);
 });
 
 Deno.test("payments is REJECTED now — the strict object is what enforces the deletion", () => {
@@ -1099,24 +1099,21 @@ Deno.test("UpdateInvoiceInput.due_date: null is the clear verb, \"\" is still no
   assertEquals(untouched.data.due_date, undefined);
 });
 
-Deno.test("Invoice.due_date is NOT nullable — the clear verb is wire-only", () => {
-  // The asymmetry is deliberate and load-bearing. A cleared invoice loses both
-  // `due_date` and `due_date_fs` rather than storing null, which is already a
-  // reachable shape: `createInvoice` (`api-cloudrun/src/services/invoices.ts`)
-  // writes neither key when no due date is supplied. Storing null instead would
-  // put an explicit null on an `int64` Typesense field
-  // (`schemas/typesense/invoices.ts` declares `due_date_fs` optional), which
-  // nothing in either corpus has ever exercised — `translateObject` passes null
-  // through verbatim and only geopoints are special-cased.
-  //
-  // If that decision is ever revisited, this test is the thing that has to
-  // change first, and the Typesense question is what it has to answer.
-  const shape = (InvoiceSchema as unknown as { _zod: { def: { shape: Record<string, { safeParse(v: unknown): { success: boolean } }> } } })
-    ._zod.def.shape;
-  assertEquals(shape.due_date.safeParse(null).success, false);
-  assertEquals(shape.due_date.safeParse(undefined).success, true);
-  assertEquals(shape.due_date_fs.safeParse(null).success, false);
-  assertEquals(shape.due_date_fs.safeParse(undefined).success, true);
+Deno.test("Invoice.due_date: one empty spelling, null, with its mirror (billing ruling 274)", () => {
+  // The question this test used to pin — whether an explicit null on the
+  // optional int64 `due_date_fs` Typesense field is safe — is answered by the
+  // bill, which always stored null: 369 prod bills carry `due_date_fs: null`
+  // and index with the field omitted (prod bill #409, 2026-12-04). So the
+  // invoice takes the bill's spelling, and an absent key is refused.
+  const base = { ...validInvoice, due_date: null, due_date_fs: null };
+  assertEquals(InvoiceSchema.safeParse(base).success, true);
+  for (const key of ["due_date", "due_date_fs"] as const) {
+    const rest = Object.fromEntries(Object.entries(base).filter(([k]) => k !== key));
+    const r = InvoiceSchema.safeParse(rest);
+    assertEquals(r.success ? [] : r.error.issues.map((x) => x.path.join(".")), [key], `without ${key}`);
+  }
+  const half = InvoiceSchema.safeParse({ ...base, due_date_fs: mockTimestamp });
+  assertEquals(half.success ? [] : half.error.issues.map((x) => x.path.join(".")), ["due_date_fs"]);
 });
 
 /**
@@ -1571,7 +1568,7 @@ Deno.test("InvoiceSchema: a FROZEN invoice keeps line money its counts do not re
     totals: { ...validInvoice.totals, amount_paid_cents: 10000, amount_due_cents: 40000 },
   });
   assertEquals(InvoiceSchema.safeParse(partPaid).success, true, "part_paid");
-  assertEquals(InvoiceSchema.safeParse(withUnreproducibleLine({ status: "void" })).success, true, "void");
+  assertEquals(InvoiceSchema.safeParse(withUnreproducibleLine({ status: "void", totals: settledAs("void") })).success, true, "void");
 });
 
 // The invoice input price takes the stored-form echo too — see the order twin in

@@ -308,6 +308,28 @@ function uniqueBillingLineRefs(entries: readonly BillingLineRefType[], ctx: z.Re
 export const BillingLineRefList: z.ZodType<BillingLineRefType[]> = z.array(BillingLineRef)
   .superRefine(uniqueBillingLineRefs);
 
+/** The billing fields {@link checkDueDate} reads. */
+export interface DueDateCarrier {
+  due_date: string | null;
+  due_date_fs: FirestoreTimestampType | null;
+}
+
+/**
+ * **One empty `due_date` on every billing document** (billing ruling 274;
+ * ruling 204's explicit empty): `null` for none, never an absent key, and the
+ * `_fs` mirror is `null` exactly when `due_date` is. The invoice and the bill
+ * both refine with it, so neither can drift to its own spelling again.
+ */
+export function checkDueDate(doc: DueDateCarrier, ctx: z.RefinementCtx): void {
+  if ((doc.due_date === null) !== (doc.due_date_fs === null)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["due_date_fs"],
+      message: "due_date_fs is null exactly when due_date is: one mirror per due date, none for no due date",
+    });
+  }
+}
+
 /** A line that may carry an out-of-service link (see {@link outOfServiceEntries}). */
 export interface OutOfServiceLinkCarrier {
   quantity?: number | null;
@@ -2146,6 +2168,41 @@ export function deriveCreditStatus(
   return remainingCents === 0 && totalCents > 0 ? "applied" : "issued";
 }
 
+/** The fields {@link checkCreditRole} reads: one shape for both credit documents. */
+export interface CreditRoleCarrier {
+  status: CreditNoteStatusType;
+  remaining_credit_cents: number;
+  totals: { total_cents: number };
+  sources: ReadonlyArray<{ collection: string; uid: string }>;
+  query_by_sources: readonly string[];
+}
+
+/**
+ * **The credit role's one check, for AR credit notes and supplier credits
+ * alike** (billing ruling 273). A credit has no `draft` (neither side writes
+ * one); its balance lies in `[0, total]`, which also keeps the total
+ * non-negative; its status is {@link deriveCreditStatus}'s answer; and
+ * `query_by_sources` is `<collection>:<uid>` of each source, in order. Which
+ * sources a credit names is each side's own derivation, checked by its schema.
+ */
+export function checkCreditRole(doc: CreditRoleCarrier, ctx: z.RefinementCtx): void {
+  const total = doc.totals.total_cents;
+  if (doc.status === "draft") {
+    ctx.addIssue({ code: "custom", path: ["status"], message: "a credit has no draft status" });
+  }
+  if (doc.remaining_credit_cents < 0 || doc.remaining_credit_cents > total) {
+    ctx.addIssue({ code: "custom", path: ["remaining_credit_cents"], message: "remaining_credit_cents must lie between 0 and total_cents" });
+  }
+  const derived = deriveCreditStatus(doc, doc.remaining_credit_cents, total);
+  if (doc.status !== derived) {
+    ctx.addIssue({ code: "custom", path: ["status"], message: `a credit with this balance is ${derived}, not ${doc.status}` });
+  }
+  const mirror = doc.sources.map((s) => `${s.collection}:${s.uid}`);
+  if (mirror.join(" ") !== doc.query_by_sources.join(" ")) {
+    ctx.addIssue({ code: "custom", path: ["query_by_sources"], message: "query_by_sources must be <collection>:<uid> of each source, in order" });
+  }
+}
+
 /** One {@link PURCHASE_CREDIT_STATUSES} member. */
 export type PurchaseCreditStatusType = typeof PURCHASE_CREDIT_STATUSES[number];
 /** Zod schema for PurchaseCreditStatusType. */
@@ -2237,14 +2294,17 @@ const SETTLEMENT_REASONS = [
   "paid",
   /** credit, receivable — uncollectible, written off (#1301, #1981). */
   "bad_debt",
-  /** credit, receivable — a rental came back early (CN-1015). */
+  /** credit, both sides — a rental or subrent came back early (CN-1015). */
   "early_return",
-  /** credit, receivable — the billed amount was corrected after the fact (CN-1013, CN-1016). */
-  "order_adjustment",
-  /** credit, receivable — discretionary. */
+  /**
+   * credit, both sides — the billed amount was corrected after the fact (CN-1013,
+   * CN-1016; a supplier correcting a price or quantity). One reason since the W2
+   * cutover (billing ruling 279), labelled per side: it replaced
+   * `order_adjustment` (receivable) and `supplier_adjustment` (payable).
+   */
+  "adjustment",
+  /** credit, both sides — discretionary. */
   "goodwill",
-  /** credit, payable — the supplier corrected a price or quantity after billing. */
-  "supplier_adjustment",
   /**
    * void — the billing document was annulled, so nothing is owed on it.
    *
@@ -2263,7 +2323,7 @@ const SETTLEMENT_REASONS = [
   "zero_total",
   /**
    * refund — a credit's balance was paid back in cash (api-cloudrun#1207;
-   * CN-1013, CN-1016). Not `order_adjustment`: that says why the CREDIT exists,
+   * CN-1013, CN-1016). Not `adjustment`: that says why the CREDIT exists,
    * and the refund row says what happened to its balance.
    */
   "refunded",

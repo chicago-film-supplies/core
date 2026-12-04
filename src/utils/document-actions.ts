@@ -621,7 +621,7 @@ export function voidRefusal<S extends Side>(
   const noun = data.nouns.billing;
   if (!canOperatorTransition(doc.status, "void")) return `${a(doc.status)} ${noun} cannot be voided`;
   if (data.authorship(doc) === "linked") return `${noun} ${doc.number} is linked to a document in Xero; void it in Xero`;
-  if (doc.totals.amount_paid_cents > 0 || (doc.totals.amount_credited_cents ?? 0) > 0) {
+  if (doc.totals.amount_paid_cents > 0 || doc.totals.amount_credited_cents > 0) {
     return `${noun} ${doc.number} has payments or credits applied to it; remove them first`;
   }
   const fold = BILLING_FOLD[side];

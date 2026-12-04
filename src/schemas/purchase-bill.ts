@@ -115,12 +115,13 @@ import { BillingDividerArm, DestinationSectionDividerArm, GroupDividerArm } from
 import { type CreditDocBillingItemType, CreditNoteDocTotalsSchema, type CreditNoteDocTotals, creditLineShapeIssues } from "./credit-note.ts";
 import type { InvoiceDocDestinationItemType } from "./invoice.ts";
 import { type PriceFormulaRef, PriceFormulaRefInput, PriceFormulaRefSchema, RateKey, RateSnapshotSchema, TierCountSchema, type TierCountType } from "./price-formula.ts";
-import { deriveInvoiceStatus } from "./_invoice-freeze.ts";
+import { deriveInvoiceStatus, isVoided } from "./_invoice-freeze.ts";
 import { INVOICE_STATUS_CONTRACTS } from "./invoice.ts";
 import {
   type OutOfServiceLinkCarrier,
   ActorRef,
   type ActorRefType,
+  checkDueDate,
   checkZeroPricedComponents,
   DocSource,
   type DocSourceType,
@@ -806,11 +807,11 @@ export interface PurchaseBill {
   due_date: string | null;
   /**
    * The server's queryable mirror of `due_date`, so a "what's due" list can sort
-   * and range-filter it (api-cloudrun#1223). Absent or `null` when `due_date` is
-   * `null`. Optional only until the dev/prod backfill lands: a bill written
-   * before it carries no mirror, and a required key would make those unreadable.
+   * and range-filter it (api-cloudrun#1223). `null` exactly when `due_date` is
+   * (`checkDueDate`, `schemas/common.ts`): required since the W2 cutover, which
+   * fills every bill, as on the invoice (billing ruling 274).
    */
-  due_date_fs?: FirestoreTimestampType | null;
+  due_date_fs: FirestoreTimestampType | null;
   /** What the bill is for: its purchase's `subject`, followed by the shared-field merge, as an invoice's follows its order. */
   subject: string;
   /** The supplier's own invoice number. */
@@ -830,7 +831,8 @@ export interface PurchaseBill {
    * `purchase-bills` reindex for nothing an operator reads.
    */
   voided_at?: FirestoreTimestampType;
-  uid_thread?: string;
+  /** The document's comment thread. Required since the W2 cutover (billing ruling 274), as on the invoice. */
+  uid_thread: string;
   version: number;
   created_by: ActorRefType;
   updated_by: ActorRefType;
@@ -865,11 +867,7 @@ function checkPurchaseBill(b: PurchaseBill, ctx: z.RefinementCtx): void {
       ctx.addIssue({ code: "custom", path: ["due_date"], message: "a bill born paid is due on nothing; due_date must be null" });
     }
   }
-  // Only one direction is asserted: a bill with no due date can carry no mirror.
-  // The converse (a due date with no mirror) stays legal until the backfill runs.
-  if (b.due_date === null && b.due_date_fs != null) {
-    ctx.addIssue({ code: "custom", path: ["due_date_fs"], message: "due_date_fs must be absent or null when due_date is null" });
-  }
+  checkDueDate(b, ctx);
   const t = b.totals;
   if (t.amount_paid_cents + t.amount_credited_cents + t.amount_void_cents + t.amount_due_cents !== t.total_cents) {
     ctx.addIssue({
@@ -922,8 +920,7 @@ function checkBillStatus(b: PurchaseBill, ctx: z.RefinementCtx): void {
   if (b.status !== derived) {
     ctx.addIssue({ code: "custom", path: ["status"], message: `a bill with these totals is ${derived}, not ${b.status}` });
   }
-  const voided = b.voided_at !== undefined || b.totals.amount_void_cents !== 0;
-  if ((b.status === "void") !== voided) {
+  if ((b.status === "void") !== isVoided(b)) {
     ctx.addIssue({ code: "custom", path: ["status"], message: "a bill is void exactly when it carries a void stamp or void money" });
   }
 }
@@ -942,7 +939,7 @@ export const PurchaseBillSchema: z.ZodType<PurchaseBill> = z.strictObject({
   date: chicagoStartOfDay().meta({ serverSortVia: "date_fs", column: true, label: "Date", xero: true }),
   date_fs: FirestoreTimestamp,
   due_date: chicagoStartOfDay().nullable().meta({ column: true, label: "Due Date", serverSortVia: "due_date_fs", xero: true }),
-  due_date_fs: FirestoreTimestamp.nullable().optional(),
+  due_date_fs: FirestoreTimestamp.nullable(),
   subject: z.string().meta({ pii: "mask", column: true, label: "Subject", linkTo: "purchaseBillDetail" }),
   reference: z.string().max(255).nullable().meta({ column: true, label: "Reference", xero: true }),
   // `.min(1)`: a bill bills at least one item. With charge items in the same
@@ -955,7 +952,7 @@ export const PurchaseBillSchema: z.ZodType<PurchaseBill> = z.strictObject({
   destinations: z.array(PurchaseDocDestinationSchema).meta({ label: "Destination" }),
   totals: PurchaseBillTotalsSchema,
   voided_at: FirestoreTimestamp.optional(),
-  uid_thread: ThreadId.optional(),
+  uid_thread: ThreadId,
   version: z.int().min(0).default(0),
   created_by: ActorRef.meta({ column: true, label: "Created By" }),
   updated_by: ActorRef.meta({ column: true, label: "Updated By" }),
@@ -994,7 +991,7 @@ export const PurchaseCreditReasonEnum: z.ZodType<SettlementReasonType> = z.enum(
 // The status vocabulary lives in `schemas/common.ts` so `purchase.ts` can mirror it
 // (`purchase.credits[]`) without importing this file (6e-0a, api-cloudrun#1455).
 export { deriveCreditStatus, PURCHASE_CREDIT_STATUSES, PurchaseCreditStatusEnum, type PurchaseCreditStatusType } from "./common.ts";
-import { deriveCreditStatus, PurchaseCreditStatusEnum, type PurchaseCreditStatusType } from "./common.ts";
+import { checkCreditRole, PurchaseCreditStatusEnum, type PurchaseCreditStatusType } from "./common.ts";
 
 /** A supplier credit (ACCPAYCREDIT) against one purchase. */
 export interface PurchaseCredit {
@@ -1038,7 +1035,8 @@ export interface PurchaseCredit {
    * api-cloudrun#1207 this is rebuildable from the first document.
    */
   remaining_credit_cents: number;
-  uid_thread?: string;
+  /** The document's comment thread. Required since the W2 cutover (billing ruling 274), as on the invoice. */
+  uid_thread: string;
   version: number;
   created_by: ActorRefType;
   updated_by: ActorRefType;
@@ -1072,6 +1070,7 @@ function checkPurchaseCredit(c: PurchaseCredit, ctx: z.RefinementCtx): void {
   const total = c.totals.total_cents;
   // The supplier credit's old top-level total was `.min(0)`; it keeps that bound.
   if (total < 0) ctx.addIssue({ code: "custom", path: ["totals", "total_cents"], message: "a supplier credit's total is not negative" });
+  checkCreditRole(c, ctx);
   documentItemsIssues(c, total, ["totals", "total_cents"], ctx);
   if (c.totals.taxes.length > 0) {
     ctx.addIssue({ code: "custom", path: ["totals", "taxes"], message: "a supplier credit carries no taxes: the payable side is exempt" });
@@ -1107,9 +1106,6 @@ function checkPurchaseCredit(c: PurchaseCredit, ctx: z.RefinementCtx): void {
     ctx.addIssue({ code: "custom", path: ["sources"], message: "a supplier credit names the purchase it was raised on" });
   } else {
     const want = derivePurchaseCreditSources(uidPurchase, c.items);
-    if (want.query_by_sources.join(" ") !== c.query_by_sources.join(" ")) {
-      ctx.addIssue({ code: "custom", path: ["query_by_sources"], message: "query_by_sources must be derivePurchaseCreditSources over the credit's lines" });
-    }
     if (want.sources.map((s) => s.uid).join(" ") !== c.sources.map((s) => s.uid).join(" ")) {
       ctx.addIssue({ code: "custom", path: ["sources"], message: "sources must name the purchase, then each bill the lines credit" });
     }
@@ -1119,25 +1115,6 @@ function checkPurchaseCredit(c: PurchaseCredit, ctx: z.RefinementCtx): void {
   checkDestinationJoin(c, ctx);
   if (c.origin === "linked" && c.xero_id === null) {
     ctx.addIssue({ code: "custom", path: ["xero_id"], message: "a linked credit names the Xero document it links" });
-  }
-  if (c.remaining_credit_cents < 0 || c.remaining_credit_cents > total) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["remaining_credit_cents"],
-      message: "remaining_credit_cents must lie between 0 and total_cents",
-    });
-  }
-  // One vocabulary with the AR note, and no draft step yet: a supplier credit is
-  // raised by a close or recorded from the supplier, never drafted. (The bill
-  // gained its draft in one-document-model 6e-0d2, rulings 41 and 160; the credit
-  // did not.)
-  if (c.status === "draft") {
-    ctx.addIssue({ code: "custom", path: ["status"], message: "a supplier credit has no draft status yet" });
-  }
-  // The stored status IS the derivation (ruling 34 Q1, the bill's precedent).
-  const derived = deriveCreditStatus(c, c.remaining_credit_cents, total);
-  if (c.status !== derived) {
-    ctx.addIssue({ code: "custom", path: ["status"], message: `a supplier credit with this balance is ${derived}, not ${c.status}` });
   }
 }
 
@@ -1160,7 +1137,7 @@ export const PurchaseCreditSchema: z.ZodType<PurchaseCredit> = z.strictObject({
   // The AR note's totals (ruling 105); the refine keeps its total non-negative.
   totals: CreditNoteDocTotalsSchema,
   remaining_credit_cents: z.int().meta({ column: true, label: "Remaining Credit" }),
-  uid_thread: ThreadId.optional(),
+  uid_thread: ThreadId,
   version: z.int().min(0).default(0),
   created_by: ActorRef.meta({ column: true, label: "Created By" }),
   updated_by: ActorRef.meta({ column: true, label: "Updated By" }),

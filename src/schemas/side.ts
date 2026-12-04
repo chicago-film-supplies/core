@@ -93,7 +93,7 @@ export const SIDE_OF_COLLECTION: Readonly<Record<SidedCollection, Side>> = {
  * answers both questions.
  *
  * ⚠️ **Not total over reasons**, unlike `line_labels`: `bad_debt` has no payable
- * meaning and `supplier_adjustment` no receivable one. The compiler forces a
+ * meaning and `unspecified` no payable one. The compiler forces a
  * decision per TYPE; `tests/side.test.ts` asserts every reason is legal on at
  * least one side.
  */
@@ -239,8 +239,8 @@ const DIRECTION =
 const NOUN = "the label names the billing document, an invoice or a bill";
 const UNSPECIFIED =
   "only receivable history carries it (the 2026 backfill of payments, credits and voids); nothing new writes it, and every payable row has a known reason (api-cloudrun#1210)";
-const REASON_MERGE = "billing ruling 279: `order_adjustment` and `supplier_adjustment` merge into one `adjustment` reason, labelled per side, at W2 (a stored-value rewrite)";
-const PAYABLE_LEGAL = "billing ruling 279: legal on payable from W2";
+const COUNTERPARTY =
+  "one adjustment reason since the W2 cutover (billing ruling 279); the label names whose document was corrected, the customer's order or the supplier's bill";
 
 /**
  * **Which reasons each settlement type takes, per side, and their labels** —
@@ -270,34 +270,10 @@ export const SETTLEMENT_REASON_CELLS: Readonly<Record<SettlementTypeType, Settle
       kind: "business",
       reason: "bad debt is a customer's unpaid balance written off; a supplier owes CFS no balance of that kind",
     },
-    early_return: {
-      only: "receivable",
-      value: "Early return",
-      kind: "gap",
-      reason: "a subrent returned early has no supplier-credit reason yet",
-      removed_by: PAYABLE_LEGAL,
-    },
-    order_adjustment: {
-      only: "receivable",
-      value: "Order adjustment",
-      kind: "gap",
-      reason: "the receivable spelling of an adjustment credit",
-      removed_by: REASON_MERGE,
-    },
-    goodwill: {
-      only: "receivable",
-      value: "Goodwill",
-      kind: "gap",
-      reason: "a supplier's goodwill credit has no reason yet",
-      removed_by: PAYABLE_LEGAL,
-    },
-    supplier_adjustment: {
-      only: "payable",
-      value: "Supplier adjustment",
-      kind: "gap",
-      reason: "the payable spelling of an adjustment credit",
-      removed_by: REASON_MERGE,
-    },
+    // Legal on both sides since the W2 cutover (billing ruling 279).
+    early_return: { same: "Early return" },
+    adjustment: { receivable: "Order adjustment", payable: "Supplier adjustment", kind: "business", reason: COUNTERPARTY },
+    goodwill: { same: "Goodwill" },
     correction: { same: "Correction" },
     unspecified: { only: "receivable", value: "Unspecified", kind: "business", reason: UNSPECIFIED },
   },

@@ -14,8 +14,8 @@ import type { InvoiceStatusType } from "./invoice.ts";
 export interface InvoiceSettledTotals {
   total_cents?: number;
   amount_paid_cents: number;
-  amount_credited_cents?: number;
-  amount_void_cents?: number;
+  amount_credited_cents: number;
+  amount_void_cents: number;
   amount_due_cents?: number;
   closure_count?: number;
 }
@@ -26,8 +26,8 @@ export interface InvoiceSettledTotals {
  */
 export function invoiceHasMoneySettlement(invoice: { totals: InvoiceSettledTotals }): boolean {
   return invoice.totals.amount_paid_cents !== 0 ||
-    (invoice.totals.amount_credited_cents ?? 0) !== 0 ||
-    (invoice.totals.amount_void_cents ?? 0) !== 0;
+    invoice.totals.amount_credited_cents !== 0 ||
+    invoice.totals.amount_void_cents !== 0;
 }
 
 /**
@@ -87,6 +87,24 @@ export function invoiceIsFrozen(
   return invoiceHasSettlement(invoice) || isPaidUp(invoice.status) || invoice.status === "void";
 }
 
+/** The fields {@link isVoided} reads: a billing document's void stamp and its void money. */
+export interface VoidableBilling {
+  voided_at?: unknown;
+  totals: { amount_void_cents: number };
+}
+
+/**
+ * **The billing role's void rule, for invoices and supplier bills alike**
+ * (billing ruling 272): a document is voided exactly when it carries a void
+ * stamp OR void money. Both are needed: a $0 document's void folds to 0 money,
+ * so only the stamp records it; a document voided before the stamp existed
+ * says so only in `amount_void_cents`. Each schema refines `status === "void"`
+ * against this.
+ */
+export function isVoided(doc: VoidableBilling): boolean {
+  return doc.voided_at !== undefined || doc.totals.amount_void_cents !== 0;
+}
+
 /** Nothing is owed: the status settlement moves a live document to. */
 export function isPaidUp(status: InvoiceStatusType): boolean {
   return status === "paid" || status === "credited";
@@ -121,8 +139,8 @@ export function deriveInvoiceStatus(
   const { status, totals } = invoice;
   if (status === "draft" || status === "void") return status;
   const paid = totals.amount_paid_cents;
-  const credited = totals.amount_credited_cents ?? 0;
-  const voided = totals.amount_void_cents ?? 0;
+  const credited = totals.amount_credited_cents;
+  const voided = totals.amount_void_cents;
   if (totals.total_cents === 0 && !invoiceHasMoneySettlement(invoice)) {
     return (totals.closure_count ?? 0) > 0 ? "paid" : "issued";
   }

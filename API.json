@@ -1833,7 +1833,7 @@
         {
           "kind": "interface",
           "name": "CreditNote",
-          "declaration": "interface CreditNote {\n  uid: string;\n  number: number;\n  status: CreditNoteStatusType;\n  reason: SettlementReasonType;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string | null;\n  organization: DocumentOrganizationSnapshotType;\n  items: CreditNoteDocItemType[];\n  destinations: InvoiceDocDestinationType[];\n  totals: CreditNoteDocTotals;\n  remaining_credit_cents: number;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  xero_id: string | null;\n  uid_thread?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface CreditNote {\n  uid: string;\n  number: number;\n  status: CreditNoteStatusType;\n  reason: SettlementReasonType;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string | null;\n  organization: DocumentOrganizationSnapshotType;\n  items: CreditNoteDocItemType[];\n  destinations: InvoiceDocDestinationType[];\n  totals: CreditNoteDocTotals;\n  remaining_credit_cents: number;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  xero_id: string | null;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A credit note issued to an organization."
         },
         {
@@ -1882,7 +1882,7 @@
           "kind": "interface",
           "name": "CreditNoteDocTotals",
           "declaration": "interface CreditNoteDocTotals {\n  subtotal_cents: number;\n  subtotal_discounted_cents: number;\n  discount_amount_cents: number;\n  taxes: PriceModifierType[];\n  total_cents: number;\n}",
-          "doc": "Credit-note totals.\n\nInteger cents, matching `items[]` and matching the `settlements` journal the\nallocations are drawn into. **This document used to be dollars end to end**\nwhile the journal beside it was already cents — a split that was recorded as\nan intentional boundary and was in fact just drift, and which meant the 2dp\ncensus had never evaluated this corpus at all.\n\n**No `transaction_fees`.** A card-processing fee is charged when money is\ntaken, not when it is given back; crediting one is an `order_adjustment` line,\nnot a fee row."
+          "doc": "Credit-note totals.\n\nInteger cents, matching `items[]` and matching the `settlements` journal the\nallocations are drawn into. **This document used to be dollars end to end**\nwhile the journal beside it was already cents — a split that was recorded as\nan intentional boundary and was in fact just drift, and which meant the 2dp\ncensus had never evaluated this corpus at all.\n\n**No `transaction_fees`.** A card-processing fee is charged when money is\ntaken, not when it is given back; crediting one is an `adjustment` line,\nnot a fee row."
         },
         {
           "kind": "variable",
@@ -1913,6 +1913,12 @@
           "name": "CreditNoteStatusType",
           "declaration": "type CreditNoteStatusType = indexedAccess;",
           "doc": "Allowed credit-note statuses."
+        },
+        {
+          "kind": "interface",
+          "name": "CreditRoleCarrier",
+          "declaration": "interface CreditRoleCarrier {\n  status: CreditNoteStatusType;\n  remaining_credit_cents: number;\n  totals: typeLiteral;\n  sources: ReadonlyArray<typeLiteral>;\n  query_by_sources: readonly string[];\n}",
+          "doc": "The fields {@link checkCreditRole} reads: one shape for both credit documents."
         },
         {
           "kind": "interface",
@@ -2321,6 +2327,12 @@
           "name": "DocumentRole",
           "declaration": "type DocumentRole = \"initiator\" | \"custody\" | \"billing\" | \"credit\";",
           "doc": "The four document roles, one collection per side each (the table above)."
+        },
+        {
+          "kind": "interface",
+          "name": "DueDateCarrier",
+          "declaration": "interface DueDateCarrier {\n  due_date: string | null;\n  due_date_fs: FirestoreTimestampType | null;\n}",
+          "doc": "The billing fields {@link checkDueDate} reads."
         },
         {
           "kind": "variable",
@@ -2997,7 +3009,7 @@
         {
           "kind": "interface",
           "name": "Invoice",
-          "declaration": "interface Invoice {\n  uid: string;\n  number: number;\n  status: InvoiceStatusType;\n  query_by_orders: string[];\n  number_orders: number[];\n  query_by_out_of_service?: string[];\n  tax_exempt?: boolean | null;\n  uid_store?: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_date?: string;\n  due_date_fs?: FirestoreTimestampType;\n  subject: string;\n  reference: string | null;\n  organization: DocumentOrganizationSnapshotType;\n  destinations: InvoiceDocDestinationType[];\n  items: InvoiceDocItemType[];\n  totals: InvoiceDocTotalsType;\n  xero_id: string | null;\n  pdf_versions: Array<typeLiteral>;\n  crms_id?: number | null;\n  crms_opportunity_ids?: number[];\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Invoice {\n  uid: string;\n  number: number;\n  status: InvoiceStatusType;\n  query_by_orders: string[];\n  number_orders: number[];\n  query_by_out_of_service?: string[];\n  tax_exempt?: boolean | null;\n  uid_store?: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_date: string | null;\n  due_date_fs: FirestoreTimestampType | null;\n  subject: string;\n  reference: string | null;\n  organization: DocumentOrganizationSnapshotType;\n  destinations: InvoiceDocDestinationType[];\n  items: InvoiceDocItemType[];\n  totals: InvoiceDocTotalsType;\n  xero_id: string | null;\n  pdf_versions: Array<typeLiteral>;\n  crms_id?: number | null;\n  crms_opportunity_ids?: number[];\n  voided_at?: FirestoreTimestampType;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "An invoice document in the invoices Firestore collection."
         },
         {
@@ -3093,7 +3105,7 @@
         {
           "kind": "interface",
           "name": "InvoiceDocTotalsType",
-          "declaration": "interface InvoiceDocTotalsType {\n  subtotal_cents: number;\n  subtotal_discounted_cents: number;\n  discount_amount_cents: number;\n  taxes: PriceModifierType[];\n  transaction_fees: PriceModifierType[];\n  total_cents: number;\n  amount_paid_cents: number;\n  amount_credited_cents?: number;\n  amount_void_cents?: number;\n  amount_due_cents: number;\n  closure_count?: number;\n}",
+          "declaration": "interface InvoiceDocTotalsType {\n  subtotal_cents: number;\n  subtotal_discounted_cents: number;\n  discount_amount_cents: number;\n  taxes: PriceModifierType[];\n  transaction_fees: PriceModifierType[];\n  total_cents: number;\n  amount_paid_cents: number;\n  amount_credited_cents: number;\n  amount_void_cents: number;\n  amount_due_cents: number;\n  closure_count?: number;\n}",
           "doc": "Invoice-level totals with settlement tracking.\n\n`amount_paid`, `amount_credited` and `amount_due` are a **co-written\nprojection** of the `settlements` journal — produced only by\n`recomputeSettlementTotals`, written in the same transaction as the settlement\nthat changed them, and rebuildable from the log by\n`api-cloudrun/scripts/repair-invoice-settlement-totals.ts`. They are not a denormalization\nto apologise for; they are the target architecture, and the same shape\n`stock/{P}` already has against the movement journal.\n\n`total` is NOT part of that projection — it derives from `items[]`. So the\nrebuild is deliberately **partial**: it repairs the settlement-fed fields\nwithout re-pricing anything."
         },
         {
@@ -5217,7 +5229,7 @@
         {
           "kind": "interface",
           "name": "PurchaseBill",
-          "declaration": "interface PurchaseBill {\n  uid: string;\n  number: number;\n  query_by_purchases: string[];\n  number_purchases: number[];\n  status: InvoiceStatusType;\n  supplier: UidNameRefType;\n  origin: PurchaseDocumentOriginType;\n  xero_document: PurchaseBillXeroDocumentType;\n  xero_id: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_date: string | null;\n  due_date_fs?: FirestoreTimestampType | null;\n  subject: string;\n  reference: string | null;\n  items: PurchaseDocumentRow[];\n  destinations: PurchaseDocDestination[];\n  totals: PurchaseBillTotals;\n  voided_at?: FirestoreTimestampType;\n  uid_thread?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface PurchaseBill {\n  uid: string;\n  number: number;\n  query_by_purchases: string[];\n  number_purchases: number[];\n  status: InvoiceStatusType;\n  supplier: UidNameRefType;\n  origin: PurchaseDocumentOriginType;\n  xero_document: PurchaseBillXeroDocumentType;\n  xero_id: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_date: string | null;\n  due_date_fs: FirestoreTimestampType | null;\n  subject: string;\n  reference: string | null;\n  items: PurchaseDocumentRow[];\n  destinations: PurchaseDocDestination[];\n  totals: PurchaseBillTotals;\n  voided_at?: FirestoreTimestampType;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A supplier bill against one or more purchases."
         },
         {
@@ -5313,7 +5325,7 @@
         {
           "kind": "interface",
           "name": "PurchaseCredit",
-          "declaration": "interface PurchaseCredit {\n  uid: string;\n  number: number;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  supplier: UidNameRefType;\n  origin: PurchaseDocumentOriginType;\n  reason: SettlementReasonType;\n  status: PurchaseCreditStatusType;\n  xero_id: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string | null;\n  items: PurchaseDocumentRow[];\n  destinations: PurchaseDocDestination[];\n  totals: CreditNoteDocTotals;\n  remaining_credit_cents: number;\n  uid_thread?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface PurchaseCredit {\n  uid: string;\n  number: number;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  supplier: UidNameRefType;\n  origin: PurchaseDocumentOriginType;\n  reason: SettlementReasonType;\n  status: PurchaseCreditStatusType;\n  xero_id: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string | null;\n  items: PurchaseDocumentRow[];\n  destinations: PurchaseDocDestination[];\n  totals: CreditNoteDocTotals;\n  remaining_credit_cents: number;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A supplier credit (ACCPAYCREDIT) against one purchase."
         },
         {
@@ -6388,7 +6400,7 @@
           "kind": "typeAlias",
           "name": "SettlementReasons",
           "declaration": "type SettlementReasons = Readonly<Record<SettlementTypeType, Readonly<Partial<Record<SettlementReasonType, string>>>>>;",
-          "doc": "One side's settlement reasons: for each type, the reasons legal on it and\neach one's label on this side (ruling 130, the `line_labels` pattern). A\nreason is legal on a type EXACTLY when this side labels it, so one entry\nanswers both questions.\n\n⚠️ **Not total over reasons**, unlike `line_labels`: `bad_debt` has no payable\nmeaning and `supplier_adjustment` no receivable one. The compiler forces a\ndecision per TYPE; `tests/side.test.ts` asserts every reason is legal on at\nleast one side."
+          "doc": "One side's settlement reasons: for each type, the reasons legal on it and\neach one's label on this side (ruling 130, the `line_labels` pattern). A\nreason is legal on a type EXACTLY when this side labels it, so one entry\nanswers both questions.\n\n⚠️ **Not total over reasons**, unlike `line_labels`: `bad_debt` has no payable\nmeaning and `unspecified` no payable one. The compiler forces a\ndecision per TYPE; `tests/side.test.ts` asserts every reason is legal on at\nleast one side."
         },
         {
           "kind": "variable",
@@ -8337,6 +8349,14 @@
         },
         {
           "kind": "function",
+          "name": "checkCreditRole",
+          "signature": "checkCreditRole(doc: CreditRoleCarrier, ctx: z.RefinementCtx): void",
+          "doc": "**The credit role's one check, for AR credit notes and supplier credits\nalike** (billing ruling 273). A credit has no `draft` (neither side writes\none); its balance lies in `[0, total]`, which also keeps the total\nnon-negative; its status is {@link deriveCreditStatus}'s answer; and\n`query_by_sources` is `<collection>:<uid>` of each source, in order. Which\nsources a credit names is each side's own derivation, checked by its schema.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "checkCustomLineAccount",
           "signature": "checkCustomLineAccount(item: typeLiteral, ctx: z.RefinementCtx): void",
           "doc": "**A receivable line's `coa_revenue` is `null` only on a custom line**\n(one-document-model ruling 205, the receivable form of ruling 204's S15): no\nserver fills an account, so a product line states the account it posts to —\nthe client pre-fills its product's. Attached to the order and invoice line,\nstored AND input, beside {@link checkItemPriceFormula}.\n\nA custom line (`custom-…`) may still store `null` until the plan's Phase 8\nstates it as 4800, which is what Xero posts for it today (`xeroLineRefs`,\n`utils/xero-sync.ts`). Census 2026-11-27: every stored `null` in prod, dev\nand `test` is on a custom line (124 order and 10 invoice lines in prod).\n\nReads `uid`, so it is an OBJECT-level refine: the shared `LinePostingCore`\nfield instance stays untouched (`tests/item-shape-parity.test.ts`).",
@@ -8356,6 +8376,14 @@
           "name": "checkDestinationJoin",
           "signature": "checkDestinationJoin(doc: typeLiteral, ctx: z.RefinementCtx): void",
           "doc": "{@link destinationJoinViolations} as a document-level refinement. Attached to\nthe ORDER and FULFILLMENT documents only.\n\n⚠️ **The INVOICE deliberately does not carry it**: an invoice is scoped to what\nit bills, so its dividers and pairs are whatever the billed lines need. The\nAPI's write guard still applies the same function to an invoice at write time.\n\n⚠️ **A document-level refinement, so a single-field PATCH does not see it** —\n`assertValidPatch` validates each key alone, and a writer patching only\n`items` or only `destinations` is checked when it supplies the merged document.\nIt is a REFINE, so under `z.strictObject` a stored violator becomes unwritable\nthe moment a consumer pins it: the corpus has to read 0 first.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "checkDueDate",
+          "signature": "checkDueDate(doc: DueDateCarrier, ctx: z.RefinementCtx): void",
+          "doc": "**One empty `due_date` on every billing document** (billing ruling 274;\nruling 204's explicit empty): `null` for none, never an absent key, and the\n`_fs` mirror is `null` exactly when `due_date` is. The invoice and the bill\nboth refine with it, so neither can drift to its own spelling again.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -9986,6 +10014,12 @@
           "doc": "Allowed credit-note statuses."
         },
         {
+          "kind": "interface",
+          "name": "CreditRoleCarrier",
+          "declaration": "interface CreditRoleCarrier {\n  status: CreditNoteStatusType;\n  remaining_credit_cents: number;\n  totals: typeLiteral;\n  sources: ReadonlyArray<typeLiteral>;\n  query_by_sources: readonly string[];\n}",
+          "doc": "The fields {@link checkCreditRole} reads: one shape for both credit documents."
+        },
+        {
           "kind": "variable",
           "name": "DOC_LINE_ITEM_TYPES",
           "declaration": "const DOC_LINE_ITEM_TYPES: \"rental\" | \"replacement\" | \"sale\" | \"service\" | \"surcharge\" | \"transaction_fee\"[];",
@@ -10044,6 +10078,12 @@
           "name": "DocumentOrganizationSnapshotType",
           "declaration": "interface DocumentOrganizationSnapshotType {\n  uid: string | null;\n  path: OrgPathNodeType[];\n  crms_id?: number | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  xero_id: string | null;\n  billing_address?: AddressType | null;\n}",
           "doc": "The customer-organization snapshot embedded on an order/invoice/credit note."
+        },
+        {
+          "kind": "interface",
+          "name": "DueDateCarrier",
+          "declaration": "interface DueDateCarrier {\n  due_date: string | null;\n  due_date_fs: FirestoreTimestampType | null;\n}",
+          "doc": "The billing fields {@link checkDueDate} reads."
         },
         {
           "kind": "variable",
@@ -10703,9 +10743,25 @@
         },
         {
           "kind": "function",
+          "name": "checkCreditRole",
+          "signature": "checkCreditRole(doc: CreditRoleCarrier, ctx: z.RefinementCtx): void",
+          "doc": "**The credit role's one check, for AR credit notes and supplier credits\nalike** (billing ruling 273). A credit has no `draft` (neither side writes\none); its balance lies in `[0, total]`, which also keeps the total\nnon-negative; its status is {@link deriveCreditStatus}'s answer; and\n`query_by_sources` is `<collection>:<uid>` of each source, in order. Which\nsources a credit names is each side's own derivation, checked by its schema.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "checkCustomLineAccount",
           "signature": "checkCustomLineAccount(item: typeLiteral, ctx: z.RefinementCtx): void",
           "doc": "**A receivable line's `coa_revenue` is `null` only on a custom line**\n(one-document-model ruling 205, the receivable form of ruling 204's S15): no\nserver fills an account, so a product line states the account it posts to —\nthe client pre-fills its product's. Attached to the order and invoice line,\nstored AND input, beside {@link checkItemPriceFormula}.\n\nA custom line (`custom-…`) may still store `null` until the plan's Phase 8\nstates it as 4800, which is what Xero posts for it today (`xeroLineRefs`,\n`utils/xero-sync.ts`). Census 2026-11-27: every stored `null` in prod, dev\nand `test` is on a custom line (124 order and 10 invoice lines in prod).\n\nReads `uid`, so it is an OBJECT-level refine: the shared `LinePostingCore`\nfield instance stays untouched (`tests/item-shape-parity.test.ts`).",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "checkDueDate",
+          "signature": "checkDueDate(doc: DueDateCarrier, ctx: z.RefinementCtx): void",
+          "doc": "**One empty `due_date` on every billing document** (billing ruling 274;\nruling 204's explicit empty): `null` for none, never an absent key, and the\n`_fs` mirror is `null` exactly when `due_date` is. The invoice and the bill\nboth refine with it, so neither can drift to its own spelling again.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -12121,7 +12177,7 @@
         {
           "kind": "interface",
           "name": "Invoice",
-          "declaration": "interface Invoice {\n  uid: string;\n  number: number;\n  status: InvoiceStatusType;\n  query_by_orders: string[];\n  number_orders: number[];\n  query_by_out_of_service?: string[];\n  tax_exempt?: boolean | null;\n  uid_store?: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_date?: string;\n  due_date_fs?: FirestoreTimestampType;\n  subject: string;\n  reference: string | null;\n  organization: DocumentOrganizationSnapshotType;\n  destinations: InvoiceDocDestinationType[];\n  items: InvoiceDocItemType[];\n  totals: InvoiceDocTotalsType;\n  xero_id: string | null;\n  pdf_versions: Array<typeLiteral>;\n  crms_id?: number | null;\n  crms_opportunity_ids?: number[];\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Invoice {\n  uid: string;\n  number: number;\n  status: InvoiceStatusType;\n  query_by_orders: string[];\n  number_orders: number[];\n  query_by_out_of_service?: string[];\n  tax_exempt?: boolean | null;\n  uid_store?: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_date: string | null;\n  due_date_fs: FirestoreTimestampType | null;\n  subject: string;\n  reference: string | null;\n  organization: DocumentOrganizationSnapshotType;\n  destinations: InvoiceDocDestinationType[];\n  items: InvoiceDocItemType[];\n  totals: InvoiceDocTotalsType;\n  xero_id: string | null;\n  pdf_versions: Array<typeLiteral>;\n  crms_id?: number | null;\n  crms_opportunity_ids?: number[];\n  voided_at?: FirestoreTimestampType;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "An invoice document in the invoices Firestore collection."
         },
         {
@@ -12205,7 +12261,7 @@
         {
           "kind": "interface",
           "name": "InvoiceDocTotalsType",
-          "declaration": "interface InvoiceDocTotalsType {\n  subtotal_cents: number;\n  subtotal_discounted_cents: number;\n  discount_amount_cents: number;\n  taxes: PriceModifierType[];\n  transaction_fees: PriceModifierType[];\n  total_cents: number;\n  amount_paid_cents: number;\n  amount_credited_cents?: number;\n  amount_void_cents?: number;\n  amount_due_cents: number;\n  closure_count?: number;\n}",
+          "declaration": "interface InvoiceDocTotalsType {\n  subtotal_cents: number;\n  subtotal_discounted_cents: number;\n  discount_amount_cents: number;\n  taxes: PriceModifierType[];\n  transaction_fees: PriceModifierType[];\n  total_cents: number;\n  amount_paid_cents: number;\n  amount_credited_cents: number;\n  amount_void_cents: number;\n  amount_due_cents: number;\n  closure_count?: number;\n}",
           "doc": "Invoice-level totals with settlement tracking.\n\n`amount_paid`, `amount_credited` and `amount_due` are a **co-written\nprojection** of the `settlements` journal — produced only by\n`recomputeSettlementTotals`, written in the same transaction as the settlement\nthat changed them, and rebuildable from the log by\n`api-cloudrun/scripts/repair-invoice-settlement-totals.ts`. They are not a denormalization\nto apologise for; they are the target architecture, and the same shape\n`stock/{P}` already has against the movement journal.\n\n`total` is NOT part of that projection — it derives from `items[]`. So the\nrebuild is deliberately **partial**: it repairs the settlement-fed fields\nwithout re-pricing anything."
         },
         {
@@ -14808,7 +14864,7 @@
         {
           "kind": "interface",
           "name": "PurchaseBill",
-          "declaration": "interface PurchaseBill {\n  uid: string;\n  number: number;\n  query_by_purchases: string[];\n  number_purchases: number[];\n  status: InvoiceStatusType;\n  supplier: UidNameRefType;\n  origin: PurchaseDocumentOriginType;\n  xero_document: PurchaseBillXeroDocumentType;\n  xero_id: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_date: string | null;\n  due_date_fs?: FirestoreTimestampType | null;\n  subject: string;\n  reference: string | null;\n  items: PurchaseDocumentRow[];\n  destinations: PurchaseDocDestination[];\n  totals: PurchaseBillTotals;\n  voided_at?: FirestoreTimestampType;\n  uid_thread?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface PurchaseBill {\n  uid: string;\n  number: number;\n  query_by_purchases: string[];\n  number_purchases: number[];\n  status: InvoiceStatusType;\n  supplier: UidNameRefType;\n  origin: PurchaseDocumentOriginType;\n  xero_document: PurchaseBillXeroDocumentType;\n  xero_id: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_date: string | null;\n  due_date_fs: FirestoreTimestampType | null;\n  subject: string;\n  reference: string | null;\n  items: PurchaseDocumentRow[];\n  destinations: PurchaseDocDestination[];\n  totals: PurchaseBillTotals;\n  voided_at?: FirestoreTimestampType;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A supplier bill against one or more purchases."
         },
         {
@@ -14904,7 +14960,7 @@
         {
           "kind": "interface",
           "name": "PurchaseCredit",
-          "declaration": "interface PurchaseCredit {\n  uid: string;\n  number: number;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  supplier: UidNameRefType;\n  origin: PurchaseDocumentOriginType;\n  reason: SettlementReasonType;\n  status: PurchaseCreditStatusType;\n  xero_id: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string | null;\n  items: PurchaseDocumentRow[];\n  destinations: PurchaseDocDestination[];\n  totals: CreditNoteDocTotals;\n  remaining_credit_cents: number;\n  uid_thread?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface PurchaseCredit {\n  uid: string;\n  number: number;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  supplier: UidNameRefType;\n  origin: PurchaseDocumentOriginType;\n  reason: SettlementReasonType;\n  status: PurchaseCreditStatusType;\n  xero_id: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string | null;\n  items: PurchaseDocumentRow[];\n  destinations: PurchaseDocDestination[];\n  totals: CreditNoteDocTotals;\n  remaining_credit_cents: number;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A supplier credit (ACCPAYCREDIT) against one purchase."
         },
         {
@@ -15377,7 +15433,7 @@
         {
           "kind": "interface",
           "name": "CreditNote",
-          "declaration": "interface CreditNote {\n  uid: string;\n  number: number;\n  status: CreditNoteStatusType;\n  reason: SettlementReasonType;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string | null;\n  organization: DocumentOrganizationSnapshotType;\n  items: CreditNoteDocItemType[];\n  destinations: InvoiceDocDestinationType[];\n  totals: CreditNoteDocTotals;\n  remaining_credit_cents: number;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  xero_id: string | null;\n  uid_thread?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface CreditNote {\n  uid: string;\n  number: number;\n  status: CreditNoteStatusType;\n  reason: SettlementReasonType;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string | null;\n  organization: DocumentOrganizationSnapshotType;\n  items: CreditNoteDocItemType[];\n  destinations: InvoiceDocDestinationType[];\n  totals: CreditNoteDocTotals;\n  remaining_credit_cents: number;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  xero_id: string | null;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A credit note issued to an organization."
         },
         {
@@ -15420,7 +15476,7 @@
           "kind": "interface",
           "name": "CreditNoteDocTotals",
           "declaration": "interface CreditNoteDocTotals {\n  subtotal_cents: number;\n  subtotal_discounted_cents: number;\n  discount_amount_cents: number;\n  taxes: PriceModifierType[];\n  total_cents: number;\n}",
-          "doc": "Credit-note totals.\n\nInteger cents, matching `items[]` and matching the `settlements` journal the\nallocations are drawn into. **This document used to be dollars end to end**\nwhile the journal beside it was already cents — a split that was recorded as\nan intentional boundary and was in fact just drift, and which meant the 2dp\ncensus had never evaluated this corpus at all.\n\n**No `transaction_fees`.** A card-processing fee is charged when money is\ntaken, not when it is given back; crediting one is an `order_adjustment` line,\nnot a fee row."
+          "doc": "Credit-note totals.\n\nInteger cents, matching `items[]` and matching the `settlements` journal the\nallocations are drawn into. **This document used to be dollars end to end**\nwhile the journal beside it was already cents — a split that was recorded as\nan intentional boundary and was in fact just drift, and which meant the 2dp\ncensus had never evaluated this corpus at all.\n\n**No `transaction_fees`.** A card-processing fee is charged when money is\ntaken, not when it is given back; crediting one is an `adjustment` line,\nnot a fee row."
         },
         {
           "kind": "variable",
@@ -21745,7 +21801,7 @@
         {
           "kind": "interface",
           "name": "InvoiceSettledTotals",
-          "declaration": "interface InvoiceSettledTotals {\n  total_cents?: number;\n  amount_paid_cents: number;\n  amount_credited_cents?: number;\n  amount_void_cents?: number;\n  amount_due_cents?: number;\n  closure_count?: number;\n}",
+          "declaration": "interface InvoiceSettledTotals {\n  total_cents?: number;\n  amount_paid_cents: number;\n  amount_credited_cents: number;\n  amount_void_cents: number;\n  amount_due_cents?: number;\n  closure_count?: number;\n}",
           "doc": "The settled half of an invoice's totals, as every predicate below reads it."
         },
         {

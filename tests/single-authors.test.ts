@@ -64,15 +64,14 @@ Deno.test("row 1: a $0 credit is issued, never applied, on either side (ruling 1
 
 Deno.test("row 2: a net-negative bucket still MOVED money, so it is a settlement", () => {
   // The deleted `hasSettlement` used `> 0` and answered false here.
-  assertEquals(invoiceHasMoneySettlement({ totals: { amount_paid_cents: -100 } }), true);
-  assertEquals(invoiceHasMoneySettlement({ totals: { amount_paid_cents: 0, amount_void_cents: 300 } }), true);
-  // An absent bucket reads as zero — the manager's `!== 0` with no `?? 0` read
-  // a missing `amount_credited_cents` as settled.
-  assertEquals(invoiceHasMoneySettlement({ totals: { amount_paid_cents: 0 } }), false);
+  const zero = { amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0 };
+  assertEquals(invoiceHasMoneySettlement({ totals: { ...zero, amount_paid_cents: -100 } }), true);
+  assertEquals(invoiceHasMoneySettlement({ totals: { ...zero, amount_void_cents: 300 } }), true);
+  assertEquals(invoiceHasMoneySettlement({ totals: zero }), false);
 });
 
 Deno.test("row 2: a negative bucket is NOT part paid — status keeps its `> 0`", () => {
-  const totals = { total_cents: 1000, amount_paid_cents: -100, amount_credited_cents: 0 };
+  const totals = { total_cents: 1000, amount_paid_cents: -100, amount_credited_cents: 0, amount_void_cents: 0 };
   assertEquals(deriveInvoiceStatus({ status: "issued", totals }), "issued");
   assertEquals(deriveInvoiceStatus({ status: "issued", totals: { ...totals, amount_paid_cents: 100 } }), "part_paid");
 });

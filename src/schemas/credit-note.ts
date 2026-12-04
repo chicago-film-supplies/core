@@ -134,7 +134,7 @@ export function deriveCreditPostingAccount(
 // `order.ts` can mirror it (`order.credit_notes[]`) without importing this file,
 // which imports `order.ts` (6e-0a, api-cloudrun#1455).
 export { CreditNoteStatusEnum, type CreditNoteStatusType } from "./common.ts";
-import { CreditNoteStatusEnum, type CreditNoteStatusType, deriveCreditStatus } from "./common.ts";
+import { checkCreditRole, CreditNoteStatusEnum, type CreditNoteStatusType } from "./common.ts";
 
 /**
  * What one credit-note status admits (api-cloudrun#1169). Until this table the
@@ -359,7 +359,7 @@ export interface CreditNoteDocLineItem {
    *
    * 🔴 **This marker, and nothing else, is what lets a credit note NET against
    * what the invoices bill.** It is deliberately not inferred from `reason`:
-   * `bad_debt` is a write-off and `order_adjustment` covers loss-and-damage, so
+   * `bad_debt` is a write-off and `adjustment` covers loss-and-damage, so
    * netting by reason would make the remaining invoice offer to RE-BILL units that
    * were written off rather than returned — CN-1009 alone credits ~35 lines at
    * full quantity. A reason says why money moved; only this says that the
@@ -589,7 +589,7 @@ export function creditNoteLines(rows: readonly CreditNoteDocItemType[]): CreditN
  * census had never evaluated this corpus at all.
  *
  * **No `transaction_fees`.** A card-processing fee is charged when money is
- * taken, not when it is given back; crediting one is an `order_adjustment` line,
+ * taken, not when it is given back; crediting one is an `adjustment` line,
  * not a fee row.
  */
 export interface CreditNoteDocTotals {
@@ -672,7 +672,8 @@ export interface CreditNote {
    * spells `xero_id` (ruling 34 item 8; it replaced `xero_credit_note_id`).
    */
   xero_id: string | null;
-  uid_thread?: string;
+  /** The document's comment thread. Required since the W2 cutover (billing ruling 274), as on the invoice. */
+  uid_thread: string;
   version: number;
   created_by: ActorRefType;
   updated_by: ActorRefType;
@@ -757,19 +758,11 @@ function checkCreditNote(cn: CreditNote, ctx: z.RefinementCtx): void {
     });
   }
 
-  // The stored status IS the derivation (`deriveCreditStatus`, one function for
-  // both sides, ruling 34 Q1): `applied` exactly when nothing remains of a credit
-  // that had value, so a $0 note is `issued` (ruling 103). A voided note is
-  // exempt: voiding strands the balance rather than consuming it, which is
-  // exactly what the three VOIDED notes in the live tenant look like.
-  const derived = deriveCreditStatus(cn, cn.remaining_credit_cents, cn.totals.total_cents);
-  if (cn.status !== derived) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["status"],
-      message: `a credit note with this balance is ${derived}, not ${cn.status}`,
-    });
-  }
+  // Status, balance bounds, no draft and the sources mirror: the one credit-role
+  // check (billing ruling 273). The stored status IS `deriveCreditStatus`'s
+  // answer (ruling 34 Q1); a voided note strands its balance rather than
+  // consuming it, which is what the three VOIDED notes in the live tenant show.
+  checkCreditRole(cn, ctx);
 
   // A pointed line sits under the billing divider of the document it names
   // (ruling 107). Only checked once the line states its path (H2 requires it).
@@ -786,13 +779,6 @@ function checkCreditNote(cn: CreditNote, ctx: z.RefinementCtx): void {
     ctx.addIssue({ code: "custom", path: ["items", 0, "type"], message: `a credit note holding dividers must lead with a billing or ${v.expected} divider, not ${v.found ?? "an untyped row"}` });
   }
   if (cn.destinations !== undefined) checkDestinationJoin({ items: cn.items, destinations: cn.destinations }, ctx);
-  if (cn.remaining_credit_cents > cn.totals.total_cents) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["remaining_credit_cents"],
-      message: "remaining_credit_cents cannot exceed the credit note's total_cents",
-    });
-  }
 }
 
 /** Zod schema for a CreditNote. */
@@ -829,7 +815,7 @@ export const CreditNoteSchema: z.ZodType<CreditNote> = z.strictObject({
   sources: z.array(DocSource),
   query_by_sources: z.array(z.string()),
   xero_id: XeroId.nullable(),
-  uid_thread: ThreadId.optional(),
+  uid_thread: ThreadId,
   version: z.int().min(0).default(0),
   created_by: ActorRef.meta({ column: true, label: "Created By" }),
   updated_by: ActorRef.meta({ column: true, label: "Updated By" }),

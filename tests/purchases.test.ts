@@ -977,6 +977,7 @@ function bill(over: Record<string, unknown> = {}) {
     date: "2026-10-01T00:00:00.000-05:00",
     date_fs: mockTimestamp,
     due_date: "2026-10-31T00:00:00.000-05:00",
+    due_date_fs: mockTimestamp,
     subject: "",
     reference: "INV-55",
     items: rows ?? [scope, docDivider, ...lines],
@@ -985,6 +986,7 @@ function bill(over: Record<string, unknown> = {}) {
       ...BILL_BREAKDOWN,
       ...((totals ?? BILL_SETTLED) as typeof BILL_SETTLED & { closure_count?: number }),
     },
+    uid_thread: "thread10000000000000",
     version: 0,
     created_by: actor,
     updated_by: actor,
@@ -1007,6 +1009,7 @@ Deno.test("PurchaseBillSchema accepts a pushed ACCPAY, a linked ACCPAY and a car
         xero_document: "bank_transaction",
         xero_id: XERO_ID,
         due_date: null,
+        due_date_fs: null,
         status: "paid",
         totals: { total_cents: 140985, amount_paid_cents: 140985, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 0 },
       }),
@@ -1133,17 +1136,18 @@ Deno.test("PurchaseBillSchema: a linked bill names its Xero document", () => {
 });
 
 Deno.test("PurchaseBillSchema: a bank transaction is linked, never pushed, and due on nothing", () => {
-  const spend = { origin: "linked", xero_document: "bank_transaction", xero_id: XERO_ID, due_date: null };
+  const spend = { origin: "linked", xero_document: "bank_transaction", xero_id: XERO_ID, due_date: null, due_date_fs: null };
   assertEquals(issuePaths(PurchaseBillSchema, bill({ ...spend, origin: "pushed" })), ["origin"]);
-  assertEquals(issuePaths(PurchaseBillSchema, bill({ ...spend, due_date: "2026-10-31T00:00:00.000-05:00" })), ["due_date"]);
+  assertEquals(issuePaths(PurchaseBillSchema, bill({ ...spend, due_date: "2026-10-31T00:00:00.000-05:00", due_date_fs: mockTimestamp })), ["due_date"]);
 });
 
-Deno.test("PurchaseBillSchema: due_date_fs is a mirror — absent until backfilled, never beside a null due_date", () => {
+Deno.test("PurchaseBillSchema: due_date_fs is a required mirror, null exactly when due_date is (billing ruling 274)", () => {
   assertEquals(issuePaths(PurchaseBillSchema, bill()), []);
-  assertEquals(issuePaths(PurchaseBillSchema, bill({ due_date_fs: mockTimestamp })), []);
-  assertEquals(issuePaths(PurchaseBillSchema, bill({ due_date: null })), []);
   assertEquals(issuePaths(PurchaseBillSchema, bill({ due_date: null, due_date_fs: null })), []);
-  assertEquals(issuePaths(PurchaseBillSchema, bill({ due_date: null, due_date_fs: mockTimestamp })), ["due_date_fs"]);
+  assertEquals(issuePaths(PurchaseBillSchema, bill({ due_date: null })), ["due_date_fs"], "a mirror beside no due date");
+  assertEquals(issuePaths(PurchaseBillSchema, bill({ due_date_fs: null })), ["due_date_fs"], "a due date with no mirror");
+  const { due_date_fs: _fs, ...noMirror } = bill();
+  assertEquals(issuePaths(PurchaseBillSchema, noMirror), ["due_date_fs"], "the key is required");
 });
 
 Deno.test("CreatePurchaseBillInput: the invoice's create shape — every purchase named, rows or the remainder; a link picks by purchase (ruling 168)", () => {
@@ -1179,7 +1183,7 @@ Deno.test("a charge item input stays STRICT inside the push input — an unknown
     CreatePurchaseCreditInput.safeParse({
       mode: "push",
       uid_billing: "testbillA0000000000a",
-      reason: "supplier_adjustment",
+      reason: "adjustment",
       date: "2026-10-25T00:00:00.000-05:00",
       items: [],
       charge_items: [d],
@@ -1331,7 +1335,7 @@ function credit(over: Record<string, unknown> = {}) {
     query_by_sources: [`purchases:${P}`],
     supplier: SUPPLIER,
     origin: "pushed",
-    reason: "supplier_adjustment",
+    reason: "adjustment",
     status: "issued",
     xero_id: null,
     date: "2026-10-01T00:00:00.000-05:00",
@@ -1341,6 +1345,7 @@ function credit(over: Record<string, unknown> = {}) {
     destinations: lines.length === 0 ? [] : [docPair],
     totals: creditTotals(total_cents ?? 46995),
     remaining_credit_cents: 46995,
+    uid_thread: "thread10000000000000",
     version: 0,
     created_by: actor,
     updated_by: actor,
@@ -1502,6 +1507,21 @@ Deno.test("W4K contract: every stored payable line is keyed by its product, or c
   assertEquals(issuePaths(PurchaseCreditSchema, credit({ items: [billItem({ quantity: 1, amount_cents: 46995, ...customRow })] })), ["items.2.uid"]);
 });
 
+Deno.test("payable billing: the bill requires uid_thread, due_date and its mirror; the credit requires uid_thread (billing ruling 274)", () => {
+  // The receivable twins: `tests/billing-document-fields.test.ts`.
+  const without = (doc: Record<string, unknown>, key: string) => Object.fromEntries(Object.entries(doc).filter(([k]) => k !== key));
+  for (const key of ["uid_thread", "due_date", "due_date_fs"]) {
+    assertEquals(issuePaths(PurchaseBillSchema, without(bill(), key)), [key], `bill without ${key}`);
+  }
+  assertEquals(issuePaths(PurchaseCreditSchema, without(credit(), "uid_thread")), ["uid_thread"]);
+});
+
+Deno.test("credit role (supplier credit): no draft, the sources mirror, the balance bounds — the credit note's one check (billing ruling 273)", () => {
+  assertEquals(issuePaths(PurchaseCreditSchema, credit({ status: "draft" })), ["status"]);
+  assertEquals(issuePaths(PurchaseCreditSchema, credit({ query_by_sources: [`purchases:${P}`, "orders:x"] })), ["query_by_sources"]);
+  assertEquals(issuePaths(PurchaseCreditSchema, credit({ remaining_credit_cents: -1 })), ["remaining_credit_cents"]);
+});
+
 Deno.test("PurchaseCreditSchema accepts an issued credit and an applied one", () => {
   assertEquals(issuePaths(PurchaseCreditSchema, credit()), []);
   assertEquals(issuePaths(PurchaseCreditSchema, credit({ status: "applied", remaining_credit_cents: 0 })), []);
@@ -1535,7 +1555,7 @@ Deno.test("PurchaseCreditSchema: a PUSHED credit's total is its items', at the c
 
 Deno.test("CreatePurchaseCreditInput: a pushed credit names its bill and an item or a direct item (ruling 169)", () => {
   const P = "testpurch10000000000";
-  const base = { mode: "push", uid_billing: "testbillA0000000000a", reason: "supplier_adjustment", date: "2026-10-01T00:00:00.000-05:00", uuid_session: SESSION };
+  const base = { mode: "push", uid_billing: "testbillA0000000000a", reason: "adjustment", date: "2026-10-01T00:00:00.000-05:00", uuid_session: SESSION };
   assertEquals(issuePaths(CreatePurchaseCreditInput, { ...base, items: [] }), ["items"]);
   assertEquals(issuePaths(CreatePurchaseCreditInput, { ...base, items: [{ uid_source: P, path_source_item: [iuid(1)], quantity: 1 }] }), []);
   const { uid_billing: _b, ...noBill } = base;
@@ -1545,7 +1565,7 @@ Deno.test("CreatePurchaseCreditInput: a pushed credit names its bill and an item
 Deno.test("CreatePurchaseCreditInput: a line names a row of its bill OR a purchase item with its purchase, and each row once (6d, rulings 23, 169)", () => {
   const P = "testpurch10000000000";
   const Q = "testpurch20000000000";
-  const base = { mode: "push", uid_billing: "testbillA0000000000a", reason: "supplier_adjustment", date: "2026-10-01T00:00:00.000-05:00", uuid_session: SESSION };
+  const base = { mode: "push", uid_billing: "testbillA0000000000a", reason: "adjustment", date: "2026-10-01T00:00:00.000-05:00", uuid_session: SESSION };
   const issues = (items: unknown[]) => issuePaths(CreatePurchaseCreditInput, { ...base, items });
   // A bill row alone is enough: the writer derives the purchase line from the row.
   assertEquals(issues([{ path_billing_item: [P, iuid(1)], quantity: 1 }]), []);
@@ -1576,7 +1596,7 @@ Deno.test("CreatePurchaseCreditInput: a line names a row of its bill OR a purcha
     [],
   );
   // A link names no bill row (its money is Xero's), so it names its purchase item.
-  const link = { mode: "link", uid_billing: "testbillA0000000000a", reason: "supplier_adjustment", xero_id: "2c3d4e5f-0000-4000-8000-000000000001", uuid_session: SESSION };
+  const link = { mode: "link", uid_billing: "testbillA0000000000a", reason: "adjustment", xero_id: "2c3d4e5f-0000-4000-8000-000000000001", uuid_session: SESSION };
   assertEquals(issuePaths(CreatePurchaseCreditInput, { ...link, items: [{ quantity: 1 }] }), ["items.0.path_source_item"]);
   assertEquals(issuePaths(CreatePurchaseCreditInput, { ...link, items: [{ path_billing_item: [P, iuid(1)], quantity: 1 }] }), ["items.0.path_billing_item"]);
 });
@@ -1584,7 +1604,7 @@ Deno.test("CreatePurchaseCreditInput: a line names a row of its bill OR a purcha
 Deno.test("CreatePurchaseCreditInput: an over-billing credit names bill rows of its purchase, no memo and no charge (ruling 119)", () => {
   const P = "testpurch10000000000";
   const base = {
-    mode: "push", uid_billing: "testbillA0000000000a", reason: "supplier_adjustment", date: "2026-10-01T00:00:00.000-05:00",
+    mode: "push", uid_billing: "testbillA0000000000a", reason: "adjustment", date: "2026-10-01T00:00:00.000-05:00",
     uuid_session: SESSION, overbilling_of_purchase: P,
   };
   const issues = (o: Record<string, unknown>) => issuePaths(CreatePurchaseCreditInput, { ...base, ...o });

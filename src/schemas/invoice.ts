@@ -18,6 +18,7 @@ import {
   checkLinePrice,
   checkLinePriceInput,
   checkCustomLineAccount,
+  checkDueDate,
   checkZeroPricedAmount,
   checkZeroPricedComponents,
   COARevenueEnum,
@@ -54,7 +55,7 @@ import {
   type TierCountType,
 } from "./price-formula.ts";
 import { checkItemsLineMoney, StatedCore, UnitsFromField } from "./_line-money.ts";
-import { deriveInvoiceStatus, invoiceIsFrozen } from "./_invoice-freeze.ts";
+import { deriveInvoiceStatus, invoiceIsFrozen, isVoided } from "./_invoice-freeze.ts";
 import type {
   PurchaseBill,
   PurchaseDocumentProductItem,
@@ -902,10 +903,10 @@ export interface InvoiceDocTotalsType {
    * never reduces it** — keeping "billed 18,196 / collected 16,000 / wrote off
    * 2,196" legible is the entire point.
    *
-   * Optional so the compiler forces `?? 0` at every read until the migration has
-   * stamped the ~962 pre-existing invoices.
+   * Required since the W2 cutover (billing ruling 272), which stamps the
+   * invoices that predate it, as the bill's always was.
    */
-  amount_credited_cents?: number;
+  amount_credited_cents: number;
   /**
    * Value annulled by voiding the invoice. **The third settlement bucket**, and
    * the reason `amount_due_cents` on a void invoice is now derived like every
@@ -920,12 +921,9 @@ export interface InvoiceDocTotalsType {
    * itself, so the identity holds on every invoice and the class becomes
    * visible to the corpus audit.
    *
-   * Optional for the same reason as `amount_credited_cents`: the field postdates
-   * the corpus, and `validateBeforeWrite` persists the RAW doc, so a schema
-   * default would never materialize — it would only hide the absence from the
-   * compiler at every read.
+   * Required since the W2 cutover, as {@link amount_credited_cents} is.
    */
-  amount_void_cents?: number;
+  amount_void_cents: number;
   amount_due_cents: number;
   /**
    * How many live `closure` rows the invoice carries — the fold of
@@ -958,16 +956,13 @@ const InvoiceDocTotals: z.ZodType<InvoiceDocTotalsType> = z.strictObject({
     column: true,
     label: "Amount Paid",
   }),
-  // Bare `.optional()` with NO default, deliberately: ~962 prod invoices
-  // predate the field, and `validateBeforeWrite` persists the RAW doc, so a
-  // schema default would never materialize anyway — it would only hide the
-  // absence from the compiler at every read.
-  amount_credited_cents: z.int().optional().meta({
+  // Required since the W2 cutover (billing ruling 272), which fills the
+  // invoices that predate the field; the bill's were always required.
+  amount_credited_cents: z.int().meta({
     column: true,
     label: "Amount Credited",
   }),
-  // Same: bare `.optional()`, no default. See the interface docblock.
-  amount_void_cents: z.int().optional().meta({
+  amount_void_cents: z.int().meta({
     column: true,
     label: "Amount Voided",
   }),
@@ -1126,8 +1121,15 @@ export interface Invoice {
   uid_store?: string | null;
   date: string;
   date_fs: FirestoreTimestampType;
-  due_date?: string;
-  due_date_fs?: FirestoreTimestampType;
+  /**
+   * When payment is due, or `null` for none — ONE spelling of "no due date",
+   * the bill's (billing ruling 274, ruling 204's explicit empty). It was absent
+   * on the invoice and `null` on the bill. Checked with its mirror by
+   * `checkDueDate` (`schemas/common.ts`).
+   */
+  due_date: string | null;
+  /** The `Timestamp` mirror of {@link due_date}; `null` exactly when it is. */
+  due_date_fs: FirestoreTimestampType | null;
   /**
    * Required, non-nullable, and the SAME declaration as `Order.subject` and
    * `Fulfillment.subject` — `""` is "no subject" at all three grains
@@ -1276,6 +1278,15 @@ export interface Invoice {
   /** @deprecated Legacy CRMS field — not set on new invoices. */
   crms_opportunity_ids?: number[];
   /**
+   * When the invoice was voided, stamped by every void path: the bill's field
+   * and the bill's rule (billing ruling 272, `isVoided`,
+   * `schemas/_invoice-freeze.ts`). **Absent means not voided**, or voided before
+   * the stamp existed (`amount_void_cents` then says so). The W2 cutover stamps
+   * it only on void invoices whose void money is 0 (prod: 2), where nothing else
+   * records the void.
+   */
+  voided_at?: FirestoreTimestampType;
+  /**
    * Required. `createInvoice` stamps `invoiceThreadDoc.uid` in the same
    * transaction that writes the invoice, and **1,019 of 1,019 in prod and dev
    * carry the key** (2026-08-23, `orderBy` key-presence).
@@ -1318,13 +1329,13 @@ export const InvoiceSchema: z.ZodType<Invoice> = z.strictObject({
     xero: true,
   }),
   date_fs: FirestoreTimestamp,
-  due_date: chicagoStartOfDay().optional().meta({
+  due_date: chicagoStartOfDay().nullable().meta({
     column: true,
     label: "Due Date",
     serverSortVia: "due_date_fs",
     xero: true,
   }),
-  due_date_fs: FirestoreTimestamp.optional(),
+  due_date_fs: FirestoreTimestamp.nullable(),
   // `mask` — see the note on `subject` in `order.ts`; same field, same ruling.
   // Bare `z.string()`, identical to the other two grains as of core#97
   // increment 3 — the interface above carries the evidence and the ordering.
@@ -1388,6 +1399,7 @@ export const InvoiceSchema: z.ZodType<Invoice> = z.strictObject({
   // `crms_id`; the 1,019/1,019 reading is about the CRMS ingest.
   crms_id: z.int().nullable().optional(),
   crms_opportunity_ids: z.array(z.int()).optional(),
+  voided_at: FirestoreTimestamp.optional(),
   uid_thread: ThreadId,
   /** Optimistic-concurrency if-match token — bumped on every whole-doc write, not a revision pointer (mirrors orders/orgs/contacts). */
   version: z.int().min(0).default(0),
@@ -1395,7 +1407,7 @@ export const InvoiceSchema: z.ZodType<Invoice> = z.strictObject({
   updated_by: ActorRef.meta({ column: true, label: "Updated By" }),
   ...TimestampFields,
 }).superRefine(checkStoredEndpoints).superRefine(checkLeadingDivider("invoice"))
-  .superRefine(checkInvoiceExchangedFor)
+  .superRefine(checkInvoiceExchangedFor).superRefine(checkDueDate)
   // Line money is checked only while the invoice may still be repriced — see
   // `checkItemsLineMoney` for why a frozen invoice keeps money no counts reproduce.
   .superRefine((inv, ctx) => {
@@ -1441,8 +1453,7 @@ export const InvoiceSchema: z.ZodType<Invoice> = z.strictObject({
   // produces the 0 by itself, and the identity holds on all four buckets for
   // every invoice in the corpus.
   (inv) =>
-    inv.totals.amount_paid_cents + (inv.totals.amount_credited_cents ?? 0) +
-        (inv.totals.amount_void_cents ?? 0) +
+    inv.totals.amount_paid_cents + inv.totals.amount_credited_cents + inv.totals.amount_void_cents +
         inv.totals.amount_due_cents === inv.totals.total_cents,
   {
     message:
@@ -1464,6 +1475,10 @@ export const InvoiceSchema: z.ZodType<Invoice> = z.strictObject({
   // 2026-11-08: 0 of 1,115 prod and 1,118 dev invoices disagreed.
   (inv) => inv.status === deriveInvoiceStatus(inv),
   { message: "status must equal deriveInvoiceStatus over the totals", path: ["status"] },
+).refine(
+  // The bill's rule (billing ruling 272), one function for both.
+  (inv) => (inv.status === "void") === isVoided(inv),
+  { message: "an invoice is void exactly when it carries a void stamp or void money", path: ["status"] },
 ).meta({
   title: "Invoice",
   collection: "invoices",

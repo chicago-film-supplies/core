@@ -58,7 +58,7 @@
    "credit": {
     "bad_debt": "Bad debt",
     "early_return": "Early return",
-    "order_adjustment": "Order adjustment",
+    "adjustment": "Order adjustment",
     "goodwill": "Goodwill",
     "correction": "Correction",
     "unspecified": "Unspecified"
@@ -105,7 +105,9 @@
     "correction": "Correction"
    },
    "credit": {
-    "supplier_adjustment": "Supplier adjustment",
+    "early_return": "Early return",
+    "adjustment": "Supplier adjustment",
+    "goodwill": "Goodwill",
     "correction": "Correction"
    },
    "credit_reversal": {

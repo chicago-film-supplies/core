@@ -92,7 +92,6 @@ const NULLABLE_OPTIONAL: ReadonlyMap<string, Reason> = new Map([
   // ── mid-expand — api-cloudrun#1223. Absent = a bill written before the backfill,
   //    null = a bill with no due date, a value = the mirror. Tighten to bare
   //    `.nullable()` once the dev and prod backfills have run.
-  ["purchase-bills.due_date_fs", "mid-expand"],
   // ── Ruling 204 (2026-11-26) took every line key off this list: a row states
   //    every key, `null`/`[]` for none, and the window's backfill wrote them.
   //    Four stay, by design — the payable back-pointers below.

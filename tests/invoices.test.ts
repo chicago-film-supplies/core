@@ -55,7 +55,7 @@ import { coverageOf } from "./helpers/account.ts";
 const derive = (status: InvoiceStatusType, paid: number, due: number, credited = 0) =>
   deriveInvoiceStatus({
     status,
-    totals: { total_cents: paid + credited + due, amount_paid_cents: paid, amount_credited_cents: credited, amount_due_cents: due },
+    totals: { total_cents: paid + credited + due, amount_paid_cents: paid, amount_credited_cents: credited, amount_void_cents: 0, amount_due_cents: due },
   });
 
 /** A settlement row reduced to what the totals fold reads. */
@@ -3200,10 +3200,10 @@ Deno.test("invoiceIsFrozen: a CREDIT alone freezes, and so does a void amount", 
   assertEquals(invoiceIsFrozen(frozenFixture("issued", 0, 0, 2_500)), true);
 });
 
-Deno.test("invoiceHasSettlement: absent credited/void keys read as zero, not as settled", () => {
-  const bare = { totals: { amount_paid_cents: 0 } };
+Deno.test("invoiceHasSettlement: zero buckets are not settled; any paid cents are", () => {
+  const bare = { totals: { amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0 } };
   assertEquals(invoiceHasSettlement(bare), false);
-  assertEquals(invoiceHasSettlement({ totals: { amount_paid_cents: 1 } }), true);
+  assertEquals(invoiceHasSettlement({ totals: { ...bare.totals, amount_paid_cents: 1 } }), true);
 });
 
 // ── Lost/damaged lines survive the order → invoice sync ─────────

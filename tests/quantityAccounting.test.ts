@@ -760,7 +760,7 @@ Deno.test("quantityAccounting: a credit note that reverses billing NETS its unit
 });
 
 Deno.test("quantityAccounting: a credit note WITHOUT the marker does not net — a write-off is not a billing reversal", () => {
-  // 🔴 The trap this guards. `bad_debt` writes money off and `order_adjustment`
+  // 🔴 The trap this guards. `bad_debt` writes money off and `adjustment`
   // covers loss-and-damage; neither returns units, so neither may reduce what the
   // invoices bill. Gating on `reason` instead of on an explicit marker is what
   // would make the remainder offer to RE-BILL written-off units — CN-1009 alone
