@@ -201,8 +201,10 @@ function isPendingBefore(bd: BookingBreakdown): boolean {
  * (`utils/custody-sections.ts`), spelled out.**
  * That ladder is committed → staged → rental `held`, so "in flight" means no
  * `committed` and no `staged` anywhere on the leg plus at least one RENTAL
- * holding `held`. `quoted` is checked after `held` there and so does not enter
- * here either. **A non-rental `held` is terminal — checkout IS delivery for a
+ * holding `held`, or ANY booking holding an open `lost` (ruling 212: a reported
+ * loss waits at Return until found or marked not recovered, on every line
+ * type). `quoted` is checked after `held` there and so does not enter here
+ * either. **A non-rental `held` is terminal — checkout IS delivery for a
  * sale** — so it must not pull a leg onto a collection that will never happen.
  *
  * 🔴 **ONE owner, and it lives in a schema module rather than a util** — the
@@ -221,7 +223,7 @@ export function pickSheetLegDirection(
   bookings: readonly PickSheetLegCustody[],
 ): PickSheetLegType {
   const pendingBefore = bookings.some((b) => isPendingBefore(b.breakdown));
-  const inFlight = bookings.some((b) => ownsKey(b.type, "held") && b.breakdown.held > 0);
+  const inFlight = bookings.some((b) => (ownsKey(b.type, "held") && b.breakdown.held > 0) || b.breakdown.lost > 0);
   return !pendingBefore && inFlight ? "collection" : "delivery";
 }
 
@@ -234,9 +236,9 @@ export function pickSheetLegDirection(
  * ⚠️ **One asymmetry, and it is contained rather than absent.** This has no
  * `type` axis, so `inFlight` reads any `out > 0` as in flight — including a
  * SALE's, which the per-booking predicate excludes (`ownsKey`). On an order that
- * is not complete, though, any unit left is either a rental `held` (both read
- * `collection`) or pending work — `quoted`, `committed` or `staged` — which both
- * read as `delivery` first. Counting `quoted` as pending is what closed gap G14
+ * is not complete, though, any unit left is a rental `held` or an open `lost`
+ * (both read `collection`) or pending work — `quoted`, `committed` or `staged` —
+ * which both read as `delivery` first. Counting `quoted` as pending is what closed gap G14
  * (stock campaign P1): a sale fully out beside a still-`quoted` rental read
  * `collection` here and `delivery` per booking. A complete or canceled order
  * returns `null` before this runs ({@link deriveNextEventDate}). Pinned against
@@ -245,7 +247,7 @@ export function pickSheetLegDirection(
  */
 export function legDirectionFromBreakdown(bd: BookingBreakdown): PickSheetLegType {
   const pendingBefore = isPendingBefore(bd);
-  const inFlight = bd.held > 0;
+  const inFlight = bd.held > 0 || bd.lost > 0;
   return !pendingBefore && inFlight ? "collection" : "delivery";
 }
 

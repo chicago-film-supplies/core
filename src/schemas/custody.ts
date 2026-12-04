@@ -76,7 +76,7 @@ import { isCollectionLineType } from "./order.ts";
  * `stageOwned("outbound", …)`'s non-owned cells (`tests/custody-stage-table.test.ts`).
  */
 const LEFT_WITH_THE_CUSTOMER: ReadonlySet<CustodyStage> = new Set([
-  "held", "transit_to_owner", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered",
+  "held", "transit_to_owner", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered", "damaged_settled",
 ]);
 
 /**

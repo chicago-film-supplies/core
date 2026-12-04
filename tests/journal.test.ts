@@ -43,7 +43,7 @@ import {
 const FULFILLMENT_KEYS = CUSTODY_HISTORY_KEYS;
 
 function breakdown(over: Partial<BookingBreakdown> = {}): BookingBreakdown {
-  return { quoted: 0, committed: 0, staged: 0, held: 0, ended: 0, lost: 0, damaged: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0, ...over };
+  return { quoted: 0, committed: 0, staged: 0, held: 0, ended: 0, lost: 0, damaged: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0, damaged_settled: 0, ...over };
 }
 
 /** Each `ev` lands one minute after the last, so a log reads in the order written. */
@@ -82,7 +82,7 @@ Deno.test("custodyReplay - the history keys are the ones the order path cannot o
   // the plan is history.
   assertEquals([...FULFILLMENT_KEYS], [
     "transit_to_holder", "staged", "held", "transit_to_owner", "ended",
-    "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered",
+    "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered", "damaged_settled",
   ]);
 });
 

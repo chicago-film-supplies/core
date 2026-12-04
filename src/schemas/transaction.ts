@@ -545,6 +545,30 @@ export const MOVEMENT_TYPES = [
   // ever had), so a journal holding several intervals folds from empty.
   "enroll",
   "unenroll",
+  // ── custody unification W2 (rulings 212, 226, 287, 309; api-cloudrun/.claude/plans/custody-unification.md) ──
+  //
+  // `mark_unrecovered` closes an OPEN outbound loss (ruling 212: `lost` is open,
+  // `lost_unrecovered` its terminal twin). It moves no place and no cost: the
+  // unit was already at its record, and an owned unit's write-off is its own
+  // `write_off`. Ruling 287 appends one per backfilled booking.
+  //
+  // The `subrent_*` marks are the hire's half of an out-of-service mark on a
+  // subrented unit (ruling 226: every such mark writes both bookings). They are
+  // custody only, shaped like `sale_lost`: the outbound mark already moved the
+  // unit, and the supplier's unit carries no CFS basis. `subrent_reclassify` is
+  // the hire's half of a reclassification among damaged, cleaning and
+  // maintenance; it is its own inverse.
+  "mark_unrecovered",
+  "mark_unrecovered_undo",
+  "subrent_lost",
+  "subrent_lost_undo",
+  "subrent_damaged",
+  "subrent_damaged_undo",
+  "subrent_cleaning",
+  "subrent_cleaning_undo",
+  "subrent_maintenance",
+  "subrent_maintenance_undo",
+  "subrent_reclassify",
 ] as const;
 
 /** Union of all movement type string literals. */
@@ -634,6 +658,8 @@ export const CUSTODY_PLACE_KINDS: Readonly<
   cleaning: ["locations"],
   maintenance: ["locations"],
   lost_unrecovered: ["out-of-service", "outside"],
+  // Ruling 307: no outbound step reaches it; settled is gone, as on the inbound ladder.
+  damaged_settled: ["outside"],
 };
 
 /**
@@ -647,9 +673,10 @@ export const CUSTODY_PLACE_KINDS: Readonly<
  * against the wrong place, silently; so `checkMovementContract` reads the table of
  * the movement type's `booking_ladder` (the contract beta).
  *
- * `damaged` takes two places by type, on the precedent of `out` above: a Buy
- * received damaged is on a CFS shelf (`locations`), a settled damaged Subrent
- * unit is gone (`outside`).
+ * `damaged` is OPEN since the W2 cutover (ruling 226): a unit received broken,
+ * or a subrented unit marked damaged, is on a CFS shelf with its record and
+ * still owed to (or claimable from) the supplier. The settle moves it to
+ * `damaged_settled`, which is gone (`outside`), the twin of `lost_unrecovered`.
  */
 export const INBOUND_CUSTODY_PLACE_KINDS: Readonly<
   Record<CustodyStage, readonly PlaceKindType[]>
@@ -663,10 +690,11 @@ export const INBOUND_CUSTODY_PLACE_KINDS: Readonly<
   transit_to_owner: ["outside"],
   ended: ["outside"],
   lost: ["out-of-service"],
-  damaged: ["locations", "outside"],
+  damaged: ["locations"],
   cleaning: ["locations"],
   maintenance: ["locations"],
   lost_unrecovered: ["outside"],
+  damaged_settled: ["outside"],
 };
 
 // ── The per-kind contract ───────────────────────────────────────────
@@ -1097,11 +1125,13 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
   // `outside` end forces `to: null` either way.
   //
   // 7a (C3): it names the INBOUND booking it settles, so it is the first type
-  // with `booking` AND `service` both required (0b). Custody is `optional`
-  // (ruling 64): a settle moves the booking `stocked → lost` or `stocked →
-  // damaged`, while a unit RECEIVED damaged leaves with no custody step — its
-  // booking already reads `damaged` and keeps it as history, the `write_off`
-  // precedent.
+  // with `booking` AND `service` both required (0b). Since the W2 cutover
+  // (rulings 212, 226) a settle moves the booking from an OPEN stage to its
+  // terminal twin: `lost → lost_unrecovered`, `damaged → damaged_settled`, a
+  // unit received damaged included. Custody stays `optional` because movements
+  // stored before W2 settled a received-damaged unit with no custody step (its
+  // booking then kept `damaged` as history); tightening it is C12's, with the
+  // movement schema.
   return_to_supplier: {
     custody: "optional",
     cost: "forbidden",
@@ -1256,6 +1286,17 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
   // `out → damaged`) is the whole event, which is what makes it replayable.
   sale_lost: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
   sale_damaged: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
+  // ── custody only, W2 (rulings 212, 226; see `MOVEMENT_TYPES`) ──
+  // An open loss closed (`lost → lost_unrecovered`): the unit is already at its
+  // record, so nothing moves but the booking's custody.
+  mark_unrecovered: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
+  // The hire's half of a mark on a subrented unit: the outbound mark moved the
+  // unit, and a supplier's unit carries no CFS basis.
+  subrent_lost: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
+  subrent_damaged: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
+  subrent_cleaning: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
+  subrent_maintenance: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
+  subrent_reclassify: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
   // Shelf → record. `booking: "forbidden"` for the reason `return_to_service`
   // gives: the trip belongs to the RECORD, not to whichever order happened to
   // surface it, and the booking (if any) is named in `sources[]`.
@@ -1361,6 +1402,12 @@ export const UNDO_MOVEMENT_TYPES = [
   "subrent_out_undo",
   "return_to_supplier_undo",
   "put_away_undo",
+  // W2 (rulings 212, 226)
+  "mark_unrecovered_undo",
+  "subrent_lost_undo",
+  "subrent_damaged_undo",
+  "subrent_cleaning_undo",
+  "subrent_maintenance_undo",
 ] as const;
 
 /** A movement type that undoes another ({@link MOVEMENT_UNDOES}). */
@@ -1386,6 +1433,11 @@ export const MOVEMENT_UNDOES: Readonly<Record<UndoMovementTypeType, ForwardMovem
   subrent_out_undo: "subrent_out",
   return_to_supplier_undo: "return_to_supplier",
   put_away_undo: "put_away",
+  mark_unrecovered_undo: "mark_unrecovered",
+  subrent_lost_undo: "subrent_lost",
+  subrent_damaged_undo: "subrent_damaged",
+  subrent_cleaning_undo: "subrent_cleaning",
+  subrent_maintenance_undo: "subrent_maintenance",
 };
 
 /**
@@ -1407,6 +1459,11 @@ export const INBOUND_LADDER_MOVEMENT_TYPES: readonly ForwardMovementTypeType[] =
   "receipt_row_move_out",
   "receipt_row_move_in",
   "receipt_transfer",
+  "subrent_lost",
+  "subrent_damaged",
+  "subrent_cleaning",
+  "subrent_maintenance",
+  "subrent_reclassify",
 ];
 
 /** {@link MovementContract.booking_ladder} for one forward contract. */

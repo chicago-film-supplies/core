@@ -11,7 +11,7 @@ import {
 import type { Booking, CardStatus } from "../src/schemas/mod.ts";
 
 const breakdown = (overrides: Partial<Booking["breakdown"]> = {}): Booking["breakdown"] => ({
-  quoted: 0, committed: 0, staged: 0, held: 0, ended: 0, lost: 0, damaged: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0,
+  quoted: 0, committed: 0, staged: 0, held: 0, ended: 0, lost: 0, damaged: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0, damaged_settled: 0,
   ...overrides,
 });
 
@@ -88,7 +88,7 @@ Deno.test("end: terminal > 0 → active until all collected", () => {
 });
 
 Deno.test("end: terminal === total → complete", () => {
-  const siblings = [rental(5, { ended: 5 }), rental(3, { lost: 1, damaged: 1, ended: 1 })];
+  const siblings = [rental(5, { ended: 5 }), rental(3, { lost_unrecovered: 1, damaged: 1, ended: 1 })];
   assertEquals(computeCardStatusFromBookings("end", siblings, "active"), "complete");
 });
 

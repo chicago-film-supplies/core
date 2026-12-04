@@ -69,7 +69,8 @@ const SHELF_KEYS: readonly CustodyStage[] = ["committed", "transit_to_holder", "
  * CFS's own stock and does not.
  */
 const SUPPLY_KEYS: Readonly<Record<InboundLineType, readonly CustodyStage[]>> = {
-  rental: ["quoted", "committed", "transit_to_holder", "staged", "held", "transit_to_owner", "lost", "cleaning", "maintenance"],
+  // Ruling 293: every open out-of-service stage still supplies; `damaged` opened at W2 C10 step 5 (ruling 226).
+  rental: ["quoted", "committed", "transit_to_holder", "staged", "held", "transit_to_owner", "lost", "damaged", "cleaning", "maintenance"],
   sale: ["quoted", "committed", "transit_to_holder"],
 };
 

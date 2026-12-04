@@ -42,6 +42,7 @@ import {
   INBOUND_TRANSITION_IDS,
   type LadderSectionId,
   type LadderTransition,
+  type LadderTransitionId,
   OUTBOUND_TRANSITION_IDS,
   type OutboundTransitionId,
   type TransitionArm,
@@ -555,7 +556,7 @@ export function custodyActionsFor(booking: CustodyBooking, ctx: CustodyOfferCont
     if (gatedByPrepCheckout(rule) && !ctx.canPrepCheckout) return 0;
     if (addsFlag(rule)) return unflagged;
     if (isLossUndo(rule.id)) return Math.min(undoable[rule.id] ?? 0, b[rule.from]);
-    return sumBreakdownKeys(b, custodyOfferSources(rule.id));
+    return sumBreakdownKeys(b, custodyOfferSources("outbound", rule.id));
   };
 
   const offers: CustodyOffer[] = [];
@@ -583,14 +584,15 @@ function gatedByPrepCheckout(rule: OutboundStep): boolean {
 }
 
 /**
- * The breakdown buckets an offer draws from: a step whose slot `draws_through`
- * another (the check-out preps `committed` units on the way) reads that step's
- * `from` first, then its own; every other step its own `from`. The manager's
- * `sourcesOf` restated it.
+ * The breakdown buckets an offer draws from, on either ladder: a step whose slot
+ * `draws_through` another reads that step's `from` first, then its own; every
+ * other step its own `from`. The outbound check-out preps `committed` units on
+ * the way; the inbound exchange take-back marks `held` units damaged on the way
+ * to settling them. The manager's `sourcesOf` restated it.
  */
-export function custodyOfferSources(transition: OutboundTransitionId): CustodyStage[] {
+export function custodyOfferSources<L extends BookingLadderType>(ladder: L, transition: LadderTransitionId<L>): CustodyStage[] {
   const { from } = CUSTODY_TRANSITIONS[transition];
-  const through = transitionSlot("outbound", transition).draws_through;
+  const through = transitionSlot(ladder, transition).draws_through;
   return through === null ? [from] : [CUSTODY_TRANSITIONS[through].from, from];
 }
 

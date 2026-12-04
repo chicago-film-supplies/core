@@ -34,7 +34,7 @@ function custody(
   return {
     type,
     breakdown: {
-      damaged: 0, lost: 0, held: 0, staged: 0, quoted: 0, committed: 0, ended: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0,
+      damaged: 0, lost: 0, held: 0, staged: 0, quoted: 0, committed: 0, ended: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0, damaged_settled: 0,
       ...over,
     },
   };
@@ -166,13 +166,22 @@ Deno.test("leg: a NON-rental `out` is terminal — checkout IS delivery for a sa
 });
 
 Deno.test("leg: `quoted` and the terminal buckets do not make a leg in-flight", () => {
-  for (const bucket of ["quoted", "ended", "damaged", "lost"] as const) {
+  for (const bucket of ["quoted", "ended", "damaged", "lost_unrecovered"] as const) {
     assertEquals(
       pickSheetLegDirection([custody("rental", { [bucket]: 4 })]),
       "delivery",
       `${bucket} must not read as in flight`,
     );
   }
+});
+
+Deno.test("leg: an OPEN loss is in flight on any line type — it waits at Return (ruling 212)", () => {
+  for (const type of ["rental", "sale"] as const) {
+    assertEquals(pickSheetLegDirection([custody(type, { lost: 1, ended: 3 })]), "collection", type);
+    assertEquals(legDirectionFromBreakdown(breakdown({ lost: 1, ended: 3 })), "collection", type);
+  }
+  // Pending work still reads delivery first.
+  assertEquals(pickSheetLegDirection([custody("rental", { lost: 1, committed: 1 })]), "delivery");
 });
 
 Deno.test("leg: a null filter admits both directions", () => {
@@ -202,7 +211,7 @@ Deno.test("leg: the vocabulary is closed, two-valued, and every member is decida
 function breakdown(
   over: Partial<Record<"damaged" | "lost" | "held" | "staged" | "quoted" | "committed" | "ended", number>>,
 ): BookingBreakdown {
-  return { damaged: 0, lost: 0, held: 0, staged: 0, quoted: 0, committed: 0, ended: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0, ...over };
+  return { damaged: 0, lost: 0, held: 0, staged: 0, quoted: 0, committed: 0, ended: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0, damaged_settled: 0, ...over };
 }
 
 Deno.test("breakdown leg: agrees with the per-booking predicate over representative custody shapes", () => {

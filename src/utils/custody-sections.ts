@@ -195,17 +195,24 @@ const WORK_OPEN_STATUSES: ReadonlySet<InitiatorStatus> = new Set<InitiatorStatus
 
 /**
  * **The section a set of bookings stands at**: the first work section, in chain
- * order, whose `from` stage still holds open units on some booking; else
- * `quoted` while any unit is still quoted; else `complete`.
+ * order, where some booking holds open units AT its `from` (the stage itself,
+ * or an open off-chain stage whose origin it is, as {@link stagesOnSide} places
+ * it); else `quoted` while any unit is still quoted; else `complete`.
+ *
+ * An open outbound `lost` (ruling 212) therefore holds a leg at Return, and an
+ * inbound one at Send Back: the same side {@link stagesOnSide} draws it on.
  */
 export function sectionForBookings<L extends BookingLadderType>(
   ladder: L,
   bookings: ReadonlyArray<SectionBooking<L>>,
 ): LadderSection {
-  const read = bookings.map((b) => ({ type: b.type, stages: b.breakdown }));
   for (const work of workSections(ladder)) {
-    if (read.some((b) => (b.stages[work.from] ?? 0) > 0 && !stageCloses(ladder, b.type, work.from))) return work.section;
+    const at = chainIndex(work.from);
+    const holds = (b: SectionBooking<L>) =>
+      CUSTODY_STAGES.some((s) => (b.breakdown[s] ?? 0) > 0 && !stageCloses(ladder, b.type, s) && chainPlace(ladder, s) === at);
+    if (bookings.some(holds)) return work.section;
   }
+  const read = bookings.map((b) => ({ type: b.type, stages: b.breakdown }));
   if (read.some((b) => (b.stages.quoted ?? 0) > 0)) return SECTION_QUOTED;
   return SECTION_COMPLETE;
 }

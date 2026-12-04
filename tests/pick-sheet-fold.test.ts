@@ -228,6 +228,7 @@ function booking(productUid: string, legUid: string, opts: BookingOpts = {}): Bo
       transit_to_holder: 0,
       transit_to_owner: 0,
       lost_unrecovered: 0,
+      damaged_settled: 0,
       damaged: 0,
       lost: 0,
       held: opts.held ?? 0,
@@ -1379,7 +1380,7 @@ Deno.test("fold: a leg's bookings carry their unit NUMBERS verbatim, and an untr
     destinations: [pair(LEG_1, STAGE)],
     items: [divider(LEG_1, "Stage 4"), line(CAMERA, "Alexa 35", 3, [LEG_1, CAMERA]), line(TRIPOD, "Sachtler", 1, [LEG_1, TRIPOD])],
   });
-  const units = { cleaning: [], damaged: [], lost: [], maintenance: [], lost_unrecovered: [], transit_to_holder: [], transit_to_owner: [], held: [1001, 1002], staged: [1040], ended: [] };
+  const units = { cleaning: [], damaged: [], lost: [], maintenance: [], lost_unrecovered: [], damaged_settled: [], transit_to_holder: [], transit_to_owner: [], held: [1001, 1002], staged: [1040], ended: [] };
   const radios = { ...booking(CAMERA, LEG_1, { quantity: 3, staged: 1, held: 2 }), units };
   const { orders } = foldPickSheet({
     scope: DESTINATION_SCOPE,

@@ -37,6 +37,7 @@ import {
 } from "../src/utils/custody-status.ts";
 import { loadCustodyBaseline, shapeStages } from "./helpers/custody-baseline.ts";
 import { isUnpinnedShape, NOT_PINNED } from "./helpers/custody-unpinned.ts";
+import { ruledCell } from "./helpers/custody-ruled.ts";
 
 const FIXTURE = loadCustodyBaseline();
 
@@ -84,7 +85,8 @@ Deno.test("deriveLadderStatus equals C1's frozen statuses through the new→old 
   let skipped = 0;
   for (const [type, cells] of Object.entries(FIXTURE.outbound)) {
     if (type !== "rental" && type !== "sale") throw new Error(`unexpected outbound fixture type ${type}`);
-    for (const [shape, cell] of Object.entries(cells)) {
+    for (const [shape, frozen] of Object.entries(cells)) {
+      const cell = ruledCell("outbound", type, shape, frozen);
       const status = deriveLadderStatus("outbound", { type, breakdown: outboundStages(shape) });
       assertEquals(LADDER_STATUS_TO_OLD.outbound[status], cell.status, `outbound ${type} ${shape}: new ${status}`);
       checked++;
@@ -92,7 +94,8 @@ Deno.test("deriveLadderStatus equals C1's frozen statuses through the new→old 
   }
   for (const [type, cells] of Object.entries(FIXTURE.inbound)) {
     if (type !== "rental" && type !== "sale") throw new Error(`unexpected inbound fixture type ${type}`);
-    for (const [shape, cell] of Object.entries(cells)) {
+    for (const [shape, frozen] of Object.entries(cells)) {
+      const cell = ruledCell("inbound", type, shape, frozen);
       if (isUnpinnedShape(`inbound:${type}`, shape)) {
         skipped++;
         continue;

@@ -82,11 +82,14 @@ Deno.test("calculateInboundBreakdown: canceled keeps every history key and drops
   assertEquals(calculateInboundBreakdown("canceled", "rental", 9, prev), bd({ staged: 1, held: 2, ended: 1 }));
 });
 
-Deno.test("isInboundBookingClosed: a Buy closes on a shelf or damaged; a Subrent only once its units are back or settled", () => {
-  assertEquals(isInboundBookingClosed(bk("sale", { held: 2, damaged: 1 })), true);
+Deno.test("isInboundBookingClosed: a Buy closes on a shelf or settled; a Subrent only once its units are back or settled", () => {
+  assertEquals(isInboundBookingClosed(bk("sale", { held: 2, damaged_settled: 1 })), true);
+  // Ruling 226: a unit received damaged is an OPEN claim against the vendor.
+  assertEquals(isInboundBookingClosed(bk("sale", { held: 2, damaged: 1 })), false, "an open damage claim is still work");
   assertEquals(isInboundBookingClosed(bk("sale", { held: 2, staged: 1 })), false, "a unit in receiving is still work");
   assertEquals(isInboundBookingClosed(bk("rental", { held: 2 })), false, "a rented unit on a CFS shelf must go back");
-  assertEquals(isInboundBookingClosed(bk("rental", { ended: 2, lost_unrecovered: 1, damaged: 1 })), true);
+  assertEquals(isInboundBookingClosed(bk("rental", { ended: 2, lost_unrecovered: 1, damaged_settled: 1 })), true);
+  assertEquals(isInboundBookingClosed(bk("rental", { ended: 2, lost: 1 })), false, "an open loss is still owed (ruling 293)");
   assertEquals(isInboundBookingClosed(bk("sale", {})), true, "a booking holding nothing is closed");
   assertEquals(isInboundBookingClosed(bk("sale", { committed: 1 })), false);
 });
@@ -158,8 +161,11 @@ Deno.test("inboundReceived / inboundReturned: the C12 identity, pinned key by ke
   // Each key alone, so a key moved between the sets — or a new key — is seen.
   // `lost` / `cleaning` / `maintenance` joined at W2 C10: a Subrent's open
   // out-of-service stages, still received and still owed back (rulings 226, 293).
-  const received = ["staged", "held", "transit_to_owner", "ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
-  const returned = ["ended", "lost_unrecovered", "damaged"];
+  // At step 5 `damaged` opened too, and only the settled twins count returned (ruling 307).
+  const received = [
+    "staged", "held", "transit_to_owner", "ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered", "damaged_settled",
+  ];
+  const returned = ["ended", "lost_unrecovered", "damaged_settled"];
   for (const key of CUSTODY_STAGES) {
     const one = bd({ [key]: 1 });
     assertEquals(inboundReceived(one), received.includes(key) ? 1 : 0, `received counts ${key}?`);
@@ -198,14 +204,15 @@ Deno.test("custodyBySourceItem: each row's net custody, read as received and ret
   assertEquals(lineCustodyAt(custody, [LEG, "testprod300000000000"]), NO_LINE_CUSTODY);
 });
 
-Deno.test("custodyBySourceItem: a row-less or custody-less movement is skipped, and a damage flag on arrival counts once", () => {
+Deno.test("custodyBySourceItem: a row-less or custody-less movement is skipped, and a damage flag on arrival is received, not returned", () => {
   const custody = custodyBySourceItem("inbound", [
     step("committed", "staged", 2),
     step("staged", "damaged", 1), // receive_flag {none → damaged}
     { ...step("committed", "staged", 9), path_source_item: undefined },
     { ...step("committed", "staged", 9), custody: null },
   ]);
-  assertEquals(lineCustodyAt(custody, ROW), { received: 2, returned: 1 });
+  // Ruling 226: the flagged unit is an open claim, still CFS's to send back.
+  assertEquals(lineCustodyAt(custody, ROW), { received: 2, returned: 0 });
 });
 
 Deno.test("custodyBySourceItem agrees with the booking it replays, for a row that holds its grain alone", () => {
@@ -388,7 +395,8 @@ Deno.test("applyInboundCustodyActions refuses a step its line type may not take,
 });
 
 Deno.test("applyInboundCustodyActions: a settle is legal here (the record's internal row), with its service axis", () => {
-  const app = applyInboundCustodyActions({ type: "rental", breakdown: bd({ held: 2 }) }, [act("held_to_lost_unrecovered", 1)]);
+  // Rulings 212, 226: the settle ends the OPEN loss the hire's mark made.
+  const app = applyInboundCustodyActions({ type: "rental", breakdown: bd({ held: 1, lost: 1 }) }, [act("lost_to_lost_unrecovered", 1)]);
   assertEquals(app.breakdown, bd({ held: 1, lost_unrecovered: 1 }));
   assertEquals(app.transitions[0].type, "return_to_supplier");
   assertEquals(app.transitions[0].service, { from: "lost", to: null });

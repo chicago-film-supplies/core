@@ -22,6 +22,7 @@ One stored vocabulary for both ladders (ruling 220); the label is the ladder's. 
 | `cleaning` | Cleaning | Cleaning | yes |
 | `maintenance` | Maintenance | Maintenance | yes |
 | `lost_unrecovered` | Lost, not recovered | Lost, settled | yes |
+| `damaged_settled` | Damaged, settled | Damaged, settled | yes |
 
 ## Ownership, closure and live custody
 
@@ -38,11 +39,12 @@ Derived from each ladder's ownership edges and closure stage (rulings 219, 224),
 | `held` | owned · live | closes | closes | closes |
 | `transit_to_owner` | owned · live | closes | closes | closes |
 | `ended` | owned · closes | owned · closes | owned · closes | owned · closes |
-| `lost` | owned · closes | closes | closes | closes |
+| `lost` | owned | — | — | — |
 | `damaged` | owned · closes | closes | closes | closes |
 | `cleaning` | owned · closes | closes | closes | closes |
 | `maintenance` | owned · closes | closes | closes | closes |
 | `lost_unrecovered` | owned · closes | closes | closes | closes |
+| `damaged_settled` | owned · closes | closes | closes | closes |
 
 ### Inbound
 
@@ -55,11 +57,12 @@ Derived from each ladder's ownership edges and closure stage (rulings 219, 224),
 | `held` | owned · closes | live |
 | `transit_to_owner` | owned · closes | live |
 | `ended` | closes | closes |
-| `lost` | owned | — |
-| `damaged` | owned · closes | closes |
-| `cleaning` | owned | — |
-| `maintenance` | owned | — |
+| `lost` | owned · live | live |
+| `damaged` | owned · live | live |
+| `cleaning` | owned · live | live |
+| `maintenance` | owned · live | live |
 | `lost_unrecovered` | closes | closes |
+| `damaged_settled` | closes | closes |
 
 
 ## Transitions
@@ -74,32 +77,34 @@ One rule table keyed by stage transition (ruling 221), in menu order. A cell nam
 | `held_to_staged` | undo | Undo check-out (rental: `check_out_undo`; sale: `sale_undo`) | Undo put-away (`put_away_undo`) |
 | `held_to_ended` | forward | Check in (rental: `check_in`; sale: `sale_return`) | Send back (rental: `subrent_out`; sale: refused) |
 | `ended_to_held` | undo | Undo check-in (rental: `check_in_undo`; sale: `sale_return_undo`) | Undo send-back (rental: `subrent_out_undo`; sale: refused) |
-| `held_to_lost` | forward | Mark lost (rental: `mark_lost`; sale: `sale_lost`) | n/a (until ruling 226 (W2): every out-of-service mark on a subrented unit writes both bookings) |
-| `lost_to_held` | undo | Undo lost (rental: `mark_lost_undo`; sale: `sale_lost_undo`) | n/a (until ruling 226 (W2): every out-of-service mark on a subrented unit writes both bookings) |
-| `held_to_damaged` | forward | Mark damaged (rental: `mark_damaged`; sale: `sale_damaged`) | Settle damaged (rental: `return_to_supplier`; sale: refused) |
-| `damaged_to_held` | undo | Undo damaged (rental: `mark_damaged_undo`; sale: `sale_damaged_undo`) | Undo settle (rental: `return_to_supplier_undo`; sale: refused) |
-| `ended_to_lost` | forward | Mark lost after return (rental: `mark_lost`; sale: refused) | n/a (until ruling 226 (W2): every out-of-service mark on a subrented unit writes both bookings) |
-| `lost_to_ended` | undo | Undo lost after return (rental: `mark_lost_undo`; sale: refused) | n/a (until ruling 226 (W2): every out-of-service mark on a subrented unit writes both bookings) |
-| `ended_to_damaged` | forward | Flag damaged (rental: `flag`; sale: refused) | n/a (until ruling 226 (W2): every out-of-service mark on a subrented unit writes both bookings) |
-| `damaged_to_ended` | undo | Clear damaged flag (rental: `flag`; sale: refused) | n/a (until ruling 226 (W2): every out-of-service mark on a subrented unit writes both bookings) |
-| `held_to_cleaning` | forward | Mark cleaning (rental: `mark_cleaning`; sale: refused) | n/a (until ruling 226 (W2): every out-of-service mark on a subrented unit writes both bookings) |
-| `cleaning_to_held` | undo | Undo cleaning (rental: `mark_cleaning_undo`; sale: refused) | n/a (until ruling 226 (W2): every out-of-service mark on a subrented unit writes both bookings) |
-| `ended_to_cleaning` | forward | Flag cleaning (rental: `flag`; sale: refused) | n/a (until ruling 226 (W2): every out-of-service mark on a subrented unit writes both bookings) |
-| `cleaning_to_ended` | undo | Clear cleaning flag (rental: `flag`; sale: refused) | n/a (until ruling 226 (W2): every out-of-service mark on a subrented unit writes both bookings) |
-| `held_to_maintenance` | forward | Mark maintenance (rental: `mark_maintenance`; sale: refused) | n/a (until ruling 226 (W2): every out-of-service mark on a subrented unit writes both bookings) |
-| `maintenance_to_held` | undo | Undo maintenance (rental: `mark_maintenance_undo`; sale: refused) | n/a (until ruling 226 (W2): every out-of-service mark on a subrented unit writes both bookings) |
-| `ended_to_maintenance` | forward | Flag maintenance (rental: `flag`; sale: refused) | n/a (until ruling 226 (W2): every out-of-service mark on a subrented unit writes both bookings) |
-| `maintenance_to_ended` | undo | Clear maintenance flag (rental: `flag`; sale: refused) | n/a (until ruling 226 (W2): every out-of-service mark on a subrented unit writes both bookings) |
-| `damaged_to_cleaning` | forward | Reclassify as cleaning (rental: `flag`; sale: refused) | n/a (until ruling 226 (W2): inbound cleaning and maintenance stay open on a Subrent) |
-| `damaged_to_maintenance` | forward | Reclassify as maintenance (rental: `flag`; sale: refused) | n/a (until ruling 226 (W2): inbound cleaning and maintenance stay open on a Subrent) |
-| `cleaning_to_damaged` | forward | Reclassify as damaged (rental: `flag`; sale: refused) | n/a (until ruling 226 (W2): inbound cleaning and maintenance stay open on a Subrent) |
-| `cleaning_to_maintenance` | forward | Reclassify as maintenance (rental: `flag`; sale: refused) | n/a (until ruling 226 (W2): inbound cleaning and maintenance stay open on a Subrent) |
-| `maintenance_to_damaged` | forward | Reclassify as damaged (rental: `flag`; sale: refused) | n/a (until ruling 226 (W2): inbound cleaning and maintenance stay open on a Subrent) |
-| `maintenance_to_cleaning` | forward | Reclassify as cleaning (rental: `flag`; sale: refused) | n/a (until ruling 226 (W2): inbound cleaning and maintenance stay open on a Subrent) |
+| `held_to_lost` | forward | Mark lost (rental: `mark_lost`; sale: `sale_lost`) | Mark lost (rental: `subrent_lost`; sale: refused) |
+| `lost_to_held` | undo | Undo lost (rental: `mark_lost_undo`; sale: `sale_lost_undo`) | Undo lost (rental: `subrent_lost_undo`; sale: refused) |
+| `held_to_damaged` | forward | Mark damaged (rental: `mark_damaged`; sale: `sale_damaged`) | Mark damaged (rental: `subrent_damaged`; sale: refused) |
+| `damaged_to_held` | undo | Undo damaged (rental: `mark_damaged_undo`; sale: `sale_damaged_undo`) | Undo damaged (rental: `subrent_damaged_undo`; sale: refused) |
+| `ended_to_lost` | forward | Mark lost after return (rental: `mark_lost`; sale: refused) | n/a |
+| `lost_to_ended` | undo | Undo lost after return (rental: `mark_lost_undo`; sale: refused) | n/a |
+| `ended_to_damaged` | forward | Flag damaged (rental: `flag`; sale: refused) | n/a |
+| `damaged_to_ended` | undo | Clear damaged flag (rental: `flag`; sale: refused) | n/a |
+| `held_to_cleaning` | forward | Mark cleaning (rental: `mark_cleaning`; sale: refused) | Mark cleaning (rental: `subrent_cleaning`; sale: refused) |
+| `cleaning_to_held` | undo | Undo cleaning (rental: `mark_cleaning_undo`; sale: refused) | Undo cleaning (rental: `subrent_cleaning_undo`; sale: refused) |
+| `ended_to_cleaning` | forward | Flag cleaning (rental: `flag`; sale: refused) | n/a |
+| `cleaning_to_ended` | undo | Clear cleaning flag (rental: `flag`; sale: refused) | n/a |
+| `held_to_maintenance` | forward | Mark maintenance (rental: `mark_maintenance`; sale: refused) | Mark maintenance (rental: `subrent_maintenance`; sale: refused) |
+| `maintenance_to_held` | undo | Undo maintenance (rental: `mark_maintenance_undo`; sale: refused) | Undo maintenance (rental: `subrent_maintenance_undo`; sale: refused) |
+| `ended_to_maintenance` | forward | Flag maintenance (rental: `flag`; sale: refused) | n/a |
+| `maintenance_to_ended` | undo | Clear maintenance flag (rental: `flag`; sale: refused) | n/a |
+| `damaged_to_cleaning` | forward | Reclassify as cleaning (rental: `flag`; sale: refused) | Reclassify as cleaning (rental: `subrent_reclassify`; sale: refused) |
+| `damaged_to_maintenance` | forward | Reclassify as maintenance (rental: `flag`; sale: refused) | Reclassify as maintenance (rental: `subrent_reclassify`; sale: refused) |
+| `cleaning_to_damaged` | forward | Reclassify as damaged (rental: `flag`; sale: refused) | Reclassify as damaged (rental: `subrent_reclassify`; sale: refused) |
+| `cleaning_to_maintenance` | forward | Reclassify as maintenance (rental: `flag`; sale: refused) | Reclassify as maintenance (rental: `subrent_reclassify`; sale: refused) |
+| `maintenance_to_damaged` | forward | Reclassify as damaged (rental: `flag`; sale: refused) | Reclassify as damaged (rental: `subrent_reclassify`; sale: refused) |
+| `maintenance_to_cleaning` | forward | Reclassify as cleaning (rental: `flag`; sale: refused) | Reclassify as cleaning (rental: `subrent_reclassify`; sale: refused) |
 | `staged_to_damaged` | forward | n/a | Received damaged (`receive_flag`) |
 | `damaged_to_staged` | undo | n/a | Undo received damaged (`receive_flag`) |
-| `held_to_lost_unrecovered` | forward | n/a (until ruling 212 (W2): an outbound loss not recovered moves to `lost_unrecovered`) | Settle lost (rental: `return_to_supplier`; sale: refused) |
-| `lost_unrecovered_to_held` | undo | n/a (until ruling 212 (W2): an outbound loss not recovered moves to `lost_unrecovered`) | Undo settle (rental: `return_to_supplier_undo`; sale: refused) |
+| `damaged_to_damaged_settled` | forward | n/a | Settle damaged (rental: `return_to_supplier`; sale: refused) |
+| `damaged_settled_to_damaged` | undo | n/a | Undo settle (rental: `return_to_supplier_undo`; sale: refused) |
+| `lost_to_lost_unrecovered` | forward | Mark not recovered (`mark_unrecovered`) | Settle lost (rental: `return_to_supplier`; sale: refused) |
+| `lost_unrecovered_to_lost` | undo | Undo not recovered (`mark_unrecovered_undo`) | Undo settle (rental: `return_to_supplier_undo`; sale: refused) |
 
 ## Movement kinds
 
@@ -166,6 +171,17 @@ Frozen id codes (append-only, ruling 222), the type each becomes at W2, and the 
 | `count_close` | `count_close` | none | forbidden | none | — | — |
 | `enroll` | `enroll` | none | forbidden | none | — | — |
 | `unenroll` | `unenroll` | none | forbidden | none | — | — |
+| `mark_unrecovered` | `mark_unrecovered` | none | forbidden | none | — | — |
+| `mark_unrecovered_undo` | `mark_unrecovered_undo` | none | forbidden | none | — | — |
+| `subrent_lost` | `subrent_lost` | none | forbidden | none | — | — |
+| `subrent_lost_undo` | `subrent_lost_undo` | none | forbidden | none | — | — |
+| `subrent_damaged` | `subrent_damaged` | none | forbidden | none | — | — |
+| `subrent_damaged_undo` | `subrent_damaged_undo` | none | forbidden | none | — | — |
+| `subrent_cleaning` | `subrent_cleaning` | none | forbidden | none | — | — |
+| `subrent_cleaning_undo` | `subrent_cleaning_undo` | none | forbidden | none | — | — |
+| `subrent_maintenance` | `subrent_maintenance` | none | forbidden | none | — | — |
+| `subrent_maintenance_undo` | `subrent_maintenance_undo` | none | forbidden | none | — | — |
+| `subrent_reclassify` | `subrent_reclassify` | none | forbidden | none | — | — |
 
 ## Decisions not to unify
 
@@ -182,6 +198,7 @@ Every difference between the ladders that stays, with its reason (P1). A `gap` n
 | `ap_aging_and_statements` | gap | Aging and statements exist for receivables only; payables have neither (ruling 295, O11). | ruling 295 (O11): unified or re-declared |
 | `lever_write_contract` | gap | The outbound lever commits per chunk and reports a chunk failure; the inbound lever writes one request whole so a receipt lands whole (rulings 231, 295). | ruling 295 (O11): `runCustodyLever` keeps a single-purchase request in one chunk, or states why it no longer needs to |
 | `diff_credit_entries` | gap | `computeDocumentDiffs` files credit entries for credit notes only: `creditKeys` / `fileCredits` read receivable sources, so a supplier credit produces no `credits` entry (ruling 295, O11). | ruling 295 (O11): route `creditKeys` / `fileCredits` through `DIFF_SIDES[side].credits` |
+| `open_out_of_service_liveness` | business | An open out-of-service stage is live custody on the inbound ladder and not on the outbound one. A unit a customer lost is in nobody's hands, so an order's `lost` holds the booking open without being live (ruling 212); a subrented unit marked lost, damaged, cleaning or maintenance still supplies and is still owed to its supplier, so the hire's stage is live for the keep and the cancel refusal (ruling 293). Outbound damaged, cleaning and maintenance close instead: the unit is back in CFS's hands. |  |
 
 ### Reading an initiator's bookings
 

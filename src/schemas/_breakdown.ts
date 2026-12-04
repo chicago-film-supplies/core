@@ -59,14 +59,25 @@ export type ChainStage = typeof LADDER_CHAIN[number];
 
 /**
  * The out-of-service stages: off the chain, each reached from an origin stage
- * on it. `lost_unrecovered` is `lost`'s terminal twin (ruling 212).
+ * on it. `lost_unrecovered` is `lost`'s terminal twin (ruling 212), and
+ * `damaged_settled` is `damaged`'s (rulings 226, 307): the open stage says the
+ * unit is out of service, the terminal one that the counterparty's part is
+ * finished.
  */
-export const OFF_CHAIN_STAGES: readonly ["lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"] = [
+export const OFF_CHAIN_STAGES: readonly [
   "lost",
   "damaged",
   "cleaning",
   "maintenance",
   "lost_unrecovered",
+  "damaged_settled",
+] = [
+  "lost",
+  "damaged",
+  "cleaning",
+  "maintenance",
+  "lost_unrecovered",
+  "damaged_settled",
 ];
 /** One {@link OFF_CHAIN_STAGES} stage. */
 export type OffChainStage = typeof OFF_CHAIN_STAGES[number];
@@ -89,6 +100,7 @@ export const CUSTODY_STAGES: readonly [
   "cleaning",
   "maintenance",
   "lost_unrecovered",
+  "damaged_settled",
 ] = [...LADDER_CHAIN, ...OFF_CHAIN_STAGES];
 /** One stage name. */
 export type CustodyStage = typeof CUSTODY_STAGES[number];
@@ -117,6 +129,8 @@ export const OUTBOUND_STAGE_LABELS: Readonly<Record<CustodyStage, string>> = {
   cleaning: "Cleaning",
   maintenance: "Maintenance",
   lost_unrecovered: "Lost, not recovered",
+  // Ruling 307: on both ladders' vocabulary; no outbound step reaches it.
+  damaged_settled: "Damaged, settled",
 };
 
 /** {@link OUTBOUND_STAGE_LABELS}' inbound twin. */
@@ -133,6 +147,7 @@ export const INBOUND_STAGE_LABELS: Readonly<Record<CustodyStage, string>> = {
   cleaning: "Cleaning",
   maintenance: "Maintenance",
   lost_unrecovered: "Lost, settled",
+  damaged_settled: "Damaged, settled",
 };
 
 // ── The breakdown ────────────────────────────────────────────────────
@@ -164,6 +179,7 @@ function breakdownSchemaWithLabels(labels: Readonly<Record<CustodyStage, string>
     cleaning: z.int().meta({ column: true, label: labels.cleaning }),
     committed: z.int().meta({ column: true, label: labels.committed }),
     damaged: z.int().meta({ column: true, label: labels.damaged }),
+    damaged_settled: z.int().meta({ column: true, label: labels.damaged_settled }),
     ended: z.int().meta({ column: true, label: labels.ended }),
     held: z.int().meta({ column: true, label: labels.held }),
     lost: z.int().meta({ column: true, label: labels.lost }),
@@ -197,6 +213,7 @@ export function emptyBookingBreakdown(): BookingBreakdown {
     cleaning: 0,
     maintenance: 0,
     lost_unrecovered: 0,
+    damaged_settled: 0,
   };
 }
 
@@ -218,6 +235,7 @@ export const CUSTODY_HISTORY_KEYS: readonly [
   "cleaning",
   "maintenance",
   "lost_unrecovered",
+  "damaged_settled",
 ] = [
   "transit_to_holder",
   "staged",
@@ -229,21 +247,24 @@ export const CUSTODY_HISTORY_KEYS: readonly [
   "cleaning",
   "maintenance",
   "lost_unrecovered",
+  "damaged_settled",
 ];
 
 /**
- * The outbound stages a RENTAL booking is `complete` in: back, or out of
- * service. ⚠️ A sold line also closes at `held` (`stageCloses`); this list's
- * readers are the outbound section and unit code the custody sections replace.
+ * The outbound stages a RENTAL booking is `complete` in: back, back out of
+ * service, or lost and not recovered. ⚠️ **`lost` is NOT here** (ruling 212): a
+ * lost unit may still turn up, so it holds its booking open. A sold line also
+ * closes at `held` (`stageCloses`); this list's readers are the outbound
+ * section and unit code the custody sections replace. `damaged_settled` is
+ * absent because no outbound step reaches it (ruling 307).
  */
 export const BOOKING_BREAKDOWN_TERMINAL_KEYS: readonly [
   "ended",
-  "lost",
   "damaged",
   "cleaning",
   "maintenance",
   "lost_unrecovered",
-] = ["ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
+] = ["ended", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
 
 /**
  * The stages an order row's units sit in once custody has MOVED for them: every
@@ -282,19 +303,32 @@ export const INBOUND_RECEIVED_KEYS: readonly [
   "cleaning",
   "maintenance",
   "lost_unrecovered",
-] = ["staged", "held", "transit_to_owner", "ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
+  "damaged_settled",
+] = [
+  "staged",
+  "held",
+  "transit_to_owner",
+  "ended",
+  "lost",
+  "damaged",
+  "cleaning",
+  "maintenance",
+  "lost_unrecovered",
+  "damaged_settled",
+];
 
 /**
  * The stages a purchase row's units sit in once NO LONGER OWED to the supplier:
  * handed back, or settled lost or damaged. Their sum is what the retired
  * subrent bucket `quantity_returned` counted, a settled unit included
- * (api-cloudrun#1360, D3). ⚠️ On a Buy `damaged` is a unit received broken,
- * which CFS owns; nothing reads this sum on a Buy.
+ * (api-cloudrun#1360, D3). ⚠️ **The OPEN `lost` and `damaged` are not here**
+ * (rulings 212, 226): a unit marked lost or damaged is still owed until its
+ * supplier is settled, which moves it to `lost_unrecovered` / `damaged_settled`.
  */
-export const INBOUND_RETURNED_KEYS: readonly ["ended", "lost_unrecovered", "damaged"] = [
+export const INBOUND_RETURNED_KEYS: readonly ["ended", "lost_unrecovered", "damaged_settled"] = [
   "ended",
   "lost_unrecovered",
-  "damaged",
+  "damaged_settled",
 ];
 
 /**
@@ -319,7 +353,7 @@ type _TerminalKey = typeof BOOKING_BREAKDOWN_TERMINAL_KEYS[number];
 const _subsetParity: [
   _Both<_PlanOrHistory, CustodyStage>,
   _Both<OutOfServiceKeyType, OOSReasonType>,
-  _Both<_TerminalKey, "ended" | "lost_unrecovered" | OutOfServiceKeyType>,
+  _Both<_TerminalKey, "ended" | "lost_unrecovered" | Exclude<OutOfServiceKeyType, "lost">>,
   // Received is the history less what is still on its way in.
   _Both<typeof INBOUND_RECEIVED_KEYS[number] | "transit_to_holder", typeof CUSTODY_HISTORY_KEYS[number]>,
   _Both<
@@ -364,6 +398,7 @@ export function breakdownObjectSchema(
 export const BOOKING_UNIT_BUCKETS: readonly [
   "cleaning",
   "damaged",
+  "damaged_settled",
   "ended",
   "held",
   "lost",
@@ -375,6 +410,7 @@ export const BOOKING_UNIT_BUCKETS: readonly [
 ] = [
   "cleaning",
   "damaged",
+  "damaged_settled",
   "ended",
   "held",
   "lost",
@@ -440,6 +476,7 @@ export function emptyBookingUnitSets(): BookingUnitSetsType {
   return {
     cleaning: [],
     damaged: [],
+    damaged_settled: [],
     ended: [],
     held: [],
     lost: [],

@@ -2835,7 +2835,7 @@ Deno.test("deriveOrderDateEnvelope: all-null and empty inputs yield a null envel
 // ── deriveNextEventDate ────────────────────────────────────────────
 
 function bd(over: Partial<BookingBreakdown> = {}): BookingBreakdown {
-  return { damaged: 0, lost: 0, held: 0, staged: 0, quoted: 0, committed: 0, ended: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0, ...over };
+  return { damaged: 0, lost: 0, held: 0, staged: 0, quoted: 0, committed: 0, ended: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0, damaged_settled: 0, ...over };
 }
 
 function orderFor(

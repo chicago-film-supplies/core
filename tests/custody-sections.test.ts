@@ -124,7 +124,8 @@ Deno.test("custody sections - the stage labels the page renders (hand-written)",
   assertEquals(OUTBOUND_STAGE_LABELS.quoted, "Quoted");
   assertEquals(OUTBOUND_STAGE_LABELS.cleaning, "Cleaning");
   assertEquals(OUTBOUND_STAGE_LABELS.maintenance, "Maintenance");
-  assertEquals(Object.keys(OUTBOUND_STAGE_LABELS).length, 12);
+  assertEquals(OUTBOUND_STAGE_LABELS.damaged_settled, "Damaged, settled");
+  assertEquals(Object.keys(OUTBOUND_STAGE_LABELS).length, 13);
 });
 
 Deno.test("custody sections - inbound work sections are Receive, Put Away, Send Back (hand-written)", () => {
@@ -166,8 +167,15 @@ Deno.test("custody sections - forward work is open only at committed and active,
 // ── Outbound sides (hand-written; replaced bucketsForBookingSide) ────────────
 
 type Sides = Partial<Record<CustodySection, [CustodyStage[], CustodyStage[]]>>;
-const CLOSED: CustodyStage[] = ["ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"];
+// Ruling 212: an outbound `lost` is OPEN, at origin `held`, so it is pending at
+// Return until the unit is found or marked not recovered. Every other stage past
+// the holder closes.
+const CLOSED: CustodyStage[] = ["ended", "damaged", "cleaning", "maintenance", "lost_unrecovered", "damaged_settled"];
 const PAST_HOLDER: CustodyStage[] = ["transit_to_owner", ...CLOSED];
+/** Past the holder with the open loss in stage order: a target side before Return. */
+const PAST_HOLDER_WITH_LOST: CustodyStage[] = [
+  "transit_to_owner", "ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered", "damaged_settled",
+];
 
 function assertSides(ladder: "outbound" | "inbound", type: "rental" | "sale", expect: Sides): void {
   for (const section of pageSections(ladder)) {
@@ -182,9 +190,9 @@ Deno.test("custody sections - a rental's outbound sides, section by section (han
   // A rental's `held` is in flight (it comes back), so it is pending until Return.
   assertSides("outbound", "rental", {
     quoted: [["quoted"], CLOSED],
-    prep: [["quoted", "committed"], ["transit_to_holder", "staged", "held", ...PAST_HOLDER]],
-    checkout: [["quoted", "committed", "transit_to_holder", "staged"], ["held", ...PAST_HOLDER]],
-    return: [["quoted", "committed", "transit_to_holder", "staged", "held"], PAST_HOLDER],
+    prep: [["quoted", "committed"], ["transit_to_holder", "staged", "held", ...PAST_HOLDER_WITH_LOST]],
+    checkout: [["quoted", "committed", "transit_to_holder", "staged"], ["held", ...PAST_HOLDER_WITH_LOST]],
+    return: [["quoted", "committed", "transit_to_holder", "staged", "held", "lost"], PAST_HOLDER],
     complete: [[], CLOSED],
   });
 });
@@ -195,9 +203,10 @@ Deno.test("custody sections - a sale's outbound held is terminal: it is past Ret
   // fulfillments campaign measured it).
   assertSides("outbound", "sale", {
     quoted: [["quoted"], ["held", ...PAST_HOLDER]],
-    prep: [["quoted", "committed"], ["transit_to_holder", "staged", "held", ...PAST_HOLDER]],
-    checkout: [["quoted", "committed", "transit_to_holder", "staged"], ["held", ...PAST_HOLDER]],
-    return: [["quoted", "committed", "transit_to_holder", "staged"], ["held", ...PAST_HOLDER]],
+    prep: [["quoted", "committed"], ["transit_to_holder", "staged", "held", ...PAST_HOLDER_WITH_LOST]],
+    checkout: [["quoted", "committed", "transit_to_holder", "staged"], ["held", ...PAST_HOLDER_WITH_LOST]],
+    // A sold unit reported lost is open too (ruling 212): it waits at Return for "not recovered".
+    return: [["quoted", "committed", "transit_to_holder", "staged", "lost"], ["held", ...PAST_HOLDER]],
     complete: [[], ["held", ...PAST_HOLDER]],
   });
 });
@@ -243,7 +252,9 @@ Deno.test("custody sections - outbound sectionForBookings (hand-written)", () =>
   assertEquals(sectionForBookings("outbound", [b("rental", { staged: 1 }), b("rental", { committed: 1 })]), "prep");
   assertEquals(sectionForBookings("outbound", [b("rental", { staged: 1, held: 2 })]), "checkout");
   assertEquals(sectionForBookings("outbound", [b("rental", { held: 3 })]), "return");
-  assertEquals(sectionForBookings("outbound", [b("rental", { ended: 1, lost: 1, damaged: 1 })]), "complete");
+  assertEquals(sectionForBookings("outbound", [b("rental", { ended: 1, lost_unrecovered: 1, damaged: 1 })]), "complete");
+  // Ruling 212: an open loss holds the leg at Return.
+  assertEquals(sectionForBookings("outbound", [b("rental", { ended: 1, lost: 1, damaged: 1 })]), "return");
   // A sale's `held` is terminal: it never holds the leg at Return.
   assertEquals(sectionForBookings("outbound", [b("sale", { held: 3 })]), "complete");
   assertEquals(sectionForBookings("outbound", [b("sale", { held: 3 }), b("rental", { held: 2 })]), "return");
@@ -257,25 +268,29 @@ Deno.test("custody sections - outbound sectionForBookings (hand-written)", () =>
 
 Deno.test("custody sections - a Subrent's sides, stage by stage (hand-written)", () => {
   // One breakdown shape over every stage (ruling 308), so each side lists all
-  // twelve. A Subrent's open out-of-service stages (`lost`, `cleaning`,
-  // `maintenance`, origin `held`) are still owed back (rulings 226, 293), so
-  // they sit on send-back's pending side; `damaged` and `lost_unrecovered`
-  // close until ruling 226's split lands.
+  // thirteen. A Subrent's open out-of-service stages are still owed back
+  // (rulings 226, 293): `lost`, `cleaning` and `maintenance` (origin `held`) and
+  // `damaged` (origin `staged`, where a unit received broken waits) sit on
+  // send-back's pending side. Only the settled twins (`lost_unrecovered`,
+  // `damaged_settled`, ruling 307) close beside `ended`.
   const expect: Sides = {
-    quoted: [["quoted"], ["ended", "damaged", "lost_unrecovered"]],
+    quoted: [["quoted"], ["ended", "lost_unrecovered", "damaged_settled"]],
     receive: [
       ["quoted", "committed"],
-      ["transit_to_holder", "staged", "held", "transit_to_owner", "ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"],
+      [
+        "transit_to_holder", "staged", "held", "transit_to_owner", "ended", "lost", "damaged", "cleaning", "maintenance",
+        "lost_unrecovered", "damaged_settled",
+      ],
     ],
     put_away: [
-      ["quoted", "committed", "transit_to_holder", "staged"],
-      ["held", "transit_to_owner", "ended", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered"],
+      ["quoted", "committed", "transit_to_holder", "staged", "damaged"],
+      ["held", "transit_to_owner", "ended", "lost", "cleaning", "maintenance", "lost_unrecovered", "damaged_settled"],
     ],
     send_back: [
-      ["quoted", "committed", "transit_to_holder", "staged", "held", "lost", "cleaning", "maintenance"],
-      ["transit_to_owner", "ended", "damaged", "lost_unrecovered"],
+      ["quoted", "committed", "transit_to_holder", "staged", "held", "lost", "damaged", "cleaning", "maintenance"],
+      ["transit_to_owner", "ended", "lost_unrecovered", "damaged_settled"],
     ],
-    complete: [[], ["ended", "damaged", "lost_unrecovered"]],
+    complete: [[], ["ended", "lost_unrecovered", "damaged_settled"]],
   };
   for (const section of pageSections("inbound")) {
     const [source, target] = expect[section] ?? [[], []];
@@ -285,14 +300,15 @@ Deno.test("custody sections - a Subrent's sides, stage by stage (hand-written)",
 });
 
 Deno.test("custody sections - a Buy ends when stocked: held is past every section (hand-written)", () => {
-  assertEquals(stagesOnSide("inbound", "sale", "put_away", "source"), ["quoted", "committed", "transit_to_holder", "staged"]);
+  // Ruling 226: a Buy received damaged is an OPEN vendor claim at origin `staged`, so it is not yet put away.
+  assertEquals(stagesOnSide("inbound", "sale", "put_away", "source"), ["quoted", "committed", "transit_to_holder", "staged", "damaged"]);
   // `lost` / `cleaning` / `maintenance` are open on a Buy (the ruling 237
-  // table's `O--H`) and never reached: a Buy unit lost or broken after receipt
+  // table's `O-LH`) and never reached: a Buy unit lost or broken after receipt
   // is a shelf event (ruling 225). Open at origin `held`, they read pending.
   assertEquals(stagesOnSide("inbound", "sale", "send_back", "source"), [
-    "quoted", "committed", "transit_to_holder", "staged", "lost", "cleaning", "maintenance",
+    "quoted", "committed", "transit_to_holder", "staged", "lost", "damaged", "cleaning", "maintenance",
   ]);
-  assertEquals(stagesOnSide("inbound", "sale", "complete", "target"), ["held", "transit_to_owner", "ended", "damaged", "lost_unrecovered"]);
+  assertEquals(stagesOnSide("inbound", "sale", "complete", "target"), ["held", "transit_to_owner", "ended", "lost_unrecovered", "damaged_settled"]);
 });
 
 Deno.test("custody sections - inbound sectionForBookings (hand-written)", () => {

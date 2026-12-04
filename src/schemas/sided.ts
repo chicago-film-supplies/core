@@ -172,6 +172,7 @@ export const KEPT_SEPARATE_IDS: readonly [
   "ap_aging_and_statements",
   "lever_write_contract",
   "diff_credit_entries",
+  "open_out_of_service_liveness",
 ] = [
   "availability_sum_vs_min",
   "cause_carrying_movement_types",
@@ -182,6 +183,7 @@ export const KEPT_SEPARATE_IDS: readonly [
   "ap_aging_and_statements",
   "lever_write_contract",
   "diff_credit_entries",
+  "open_out_of_service_liveness",
 ];
 /** One {@link KEPT_SEPARATE_IDS} member. */
 export type KeptSeparateId = typeof KEPT_SEPARATE_IDS[number];
@@ -244,5 +246,13 @@ export const KEPT_SEPARATE: Readonly<Record<KeptSeparateId, SideDifference>> = {
     reason:
       "`computeDocumentDiffs` files credit entries for credit notes only: `creditKeys` / `fileCredits` read receivable sources, so a supplier credit produces no `credits` entry (ruling 295, O11).",
     removed_by: "ruling 295 (O11): route `creditKeys` / `fileCredits` through `DIFF_SIDES[side].credits`",
+  },
+  open_out_of_service_liveness: {
+    kind: "business",
+    reason:
+      "An open out-of-service stage is live custody on the inbound ladder and not on the outbound one. A unit a customer lost is in " +
+      "nobody's hands, so an order's `lost` holds the booking open without being live (ruling 212); a subrented unit marked lost, " +
+      "damaged, cleaning or maintenance still supplies and is still owed to its supplier, so the hire's stage is live for the keep " +
+      "and the cancel refusal (ruling 293). Outbound damaged, cleaning and maintenance close instead: the unit is back in CFS's hands.",
   },
 };

@@ -140,11 +140,12 @@ function movementBase(type: MovementTypeType, over: Record<string, unknown> = {}
     reclass_in: null,
     subrent_in: { from: "committed", to: "staged" },
     subrent_out: { from: "held", to: "ended" },
-    return_to_supplier: { from: "held", to: "lost_unrecovered" },
+    // Rulings 212, 226: a settle ends an OPEN stage.
+    return_to_supplier: { from: "lost", to: "lost_unrecovered" },
     purchase_undo: { from: "staged", to: "committed" },
     subrent_in_undo: { from: "staged", to: "committed" },
     subrent_out_undo: { from: "ended", to: "held" },
-    return_to_supplier_undo: { from: "lost_unrecovered", to: "held" },
+    return_to_supplier_undo: { from: "lost_unrecovered", to: "lost" },
     put_away: { from: "staged", to: "held" },
     put_away_undo: { from: "held", to: "staged" },
     subrent_rebook_out: { from: "held", to: null },
@@ -164,6 +165,18 @@ function movementBase(type: MovementTypeType, over: Record<string, unknown> = {}
     count_close: null,
     enroll: null,
     unenroll: null,
+    // W2 (rulings 212, 226, 309): custody only.
+    mark_unrecovered: { from: "lost", to: "lost_unrecovered" },
+    mark_unrecovered_undo: { from: "lost_unrecovered", to: "lost" },
+    subrent_lost: { from: "held", to: "lost" },
+    subrent_lost_undo: { from: "lost", to: "held" },
+    subrent_damaged: { from: "held", to: "damaged" },
+    subrent_damaged_undo: { from: "damaged", to: "held" },
+    subrent_cleaning: { from: "held", to: "cleaning" },
+    subrent_cleaning_undo: { from: "cleaning", to: "held" },
+    subrent_maintenance: { from: "held", to: "maintenance" },
+    subrent_maintenance_undo: { from: "maintenance", to: "held" },
+    subrent_reclassify: { from: "damaged", to: "cleaning" },
   };
 
   // TOTAL for the same reason as `custodyFor`. `null` on every type whose
@@ -233,6 +246,17 @@ function movementBase(type: MovementTypeType, over: Record<string, unknown> = {}
     // The fixture's line stands on a shelf, in service.
     enroll: null,
     unenroll: null,
+    mark_unrecovered: null,
+    mark_unrecovered_undo: null,
+    subrent_lost: null,
+    subrent_lost_undo: null,
+    subrent_damaged: null,
+    subrent_damaged_undo: null,
+    subrent_cleaning: null,
+    subrent_cleaning_undo: null,
+    subrent_maintenance: null,
+    subrent_maintenance_undo: null,
+    subrent_reclassify: null,
   };
 
   // A roster boundary numbers units where they stand, so it names them.

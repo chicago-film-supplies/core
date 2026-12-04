@@ -33,6 +33,7 @@ import { fullBookingBreakdown, hasCustodyHistory, isBookingClosed, liveCustody }
 import { COMPONENT_TYPES } from "../src/schemas/common.ts";
 import { loadCustodyBaseline, RETIRED_KEY_STAGE, stageOfRetired } from "./helpers/custody-baseline.ts";
 import { NOT_PINNED } from "./helpers/custody-unpinned.ts";
+import { RULED, ruledCell } from "./helpers/custody-ruled.ts";
 
 const FIXTURE = loadCustodyBaseline();
 
@@ -99,7 +100,8 @@ Deno.test("CUSTODY_LADDERS: the reachable cells are measured, and the unpinned o
 
 Deno.test("CUSTODY_LADDERS: outbound ownership, closure, live custody and history equal C1's fixture on every reachable cell", () => {
   for (const type of ["rental", "sale"] as const) {
-    for (const [shape, cell] of Object.entries(FIXTURE.outbound[type])) {
+    for (const [shape, frozen] of Object.entries(FIXTURE.outbound[type])) {
+      const cell = ruledCell("outbound", type, shape, frozen);
       const units = Object.entries(shapeUnits(shape)).map(([k, n]) => ({ stage: stageOfRetired("outbound", k), n }));
       const where = `outbound ${type} ${shape}`;
       if (cell.owns !== null) assertEquals(stageOwned("outbound", type, units[0].stage), cell.owns, `${where} owns`);
@@ -112,7 +114,8 @@ Deno.test("CUSTODY_LADDERS: outbound ownership, closure, live custody and histor
 
 Deno.test("CUSTODY_LADDERS: inbound ownership, terminality, live keys, closure and live custody equal C1's fixture on every reachable cell", () => {
   for (const type of ["rental", "sale"] as const) {
-    for (const [shape, cell] of Object.entries(FIXTURE.inbound[type])) {
+    for (const [shape, frozen] of Object.entries(FIXTURE.inbound[type])) {
+      const cell = ruledCell("inbound", type, shape, frozen);
       const keys = Object.keys(shapeUnits(shape));
       if (keys.some((k) => (NOT_PINNED[`inbound:${type}`] ?? []).includes(k))) continue;
       const units = Object.entries(shapeUnits(shape)).map(([k, n]) => ({ stage: stageOfRetired("inbound", k), n }));
@@ -124,6 +127,21 @@ Deno.test("CUSTODY_LADDERS: inbound ownership, terminality, live keys, closure a
       assertEquals(units.reduce((s, u) => s + (stageLive("inbound", type, u.stage) ? u.n : 0), 0), cell.live, `${where} live`);
     }
   }
+});
+
+Deno.test("CUSTODY_LADDERS: every ruled answer names a real fixture cell and DIFFERS from what C1 froze", () => {
+  // An entry that agrees with the fixture has outlived its ruling; one naming no cell reads nothing.
+  for (const [key, { answers }] of Object.entries(RULED)) {
+    const [ladder, type, shape] = key.split(":") as ["outbound" | "inbound", string, string];
+    const cell = FIXTURE[ladder][type]?.[shape] as unknown as Record<string, unknown> | undefined;
+    assert(cell !== undefined, `${key} names no fixture cell`);
+    for (const [field, value] of Object.entries(answers)) {
+      if (field === "offers_added") continue;
+      assert(field in cell, `${key}: the fixture has no ${field}`);
+      assert(cell[field] !== value, `${key}: ${field} already reads ${value} in the fixture`);
+    }
+  }
+  assertEquals(Object.keys(RULED).length, 4);
 });
 
 Deno.test("CUSTODY_LADDERS: a Buy in transit_inbound is live and not owned (ruling 224, pinned explicitly)", () => {

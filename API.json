@@ -273,8 +273,8 @@
         {
           "kind": "variable",
           "name": "BOOKING_BREAKDOWN_TERMINAL_KEYS",
-          "declaration": "const BOOKING_BREAKDOWN_TERMINAL_KEYS: readonly [\"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\"];",
-          "doc": "The outbound stages a RENTAL booking is `complete` in: back, or out of\nservice. ⚠️ A sold line also closes at `held` (`stageCloses`); this list's\nreaders are the outbound section and unit code the custody sections replace."
+          "declaration": "const BOOKING_BREAKDOWN_TERMINAL_KEYS: readonly [\"ended\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\"];",
+          "doc": "The outbound stages a RENTAL booking is `complete` in: back, back out of\nservice, or lost and not recovered. ⚠️ **`lost` is NOT here** (ruling 212): a\nlost unit may still turn up, so it holds its booking open. A sold line also\ncloses at `held` (`stageCloses`); this list's readers are the outbound\nsection and unit code the custody sections replace. `damaged_settled` is\nabsent because no outbound step reaches it (ruling 307)."
         },
         {
           "kind": "variable",
@@ -291,7 +291,7 @@
         {
           "kind": "variable",
           "name": "BOOKING_UNIT_BUCKETS",
-          "declaration": "const BOOKING_UNIT_BUCKETS: readonly [\"cleaning\", \"damaged\", \"ended\", \"held\", \"lost\", \"lost_unrecovered\", \"maintenance\", \"staged\", \"transit_to_holder\", \"transit_to_owner\"];",
+          "declaration": "const BOOKING_UNIT_BUCKETS: readonly [\"cleaning\", \"damaged\", \"damaged_settled\", \"ended\", \"held\", \"lost\", \"lost_unrecovered\", \"maintenance\", \"staged\", \"transit_to_holder\", \"transit_to_owner\"];",
           "doc": "The stages that hold NAMED units on a serialized product's booking\n(`api-cloudrun/.claude/plans/serial-tracking.md` D2), on either ladder: the\nhistory stages, alphabetical, because key order is column order.\n\n`quoted` and `committed` are absent on purpose: a committed unit is a count\nagainst the shelf, not a particular radio. Units are named from staging on.\nEvery terminal stage carries a set too, because a shrinking `held` set alone\ncannot say which units came back and which were lost."
         },
         {
@@ -741,7 +741,7 @@
         {
           "kind": "variable",
           "name": "CUSTODY_HISTORY_KEYS",
-          "declaration": "const CUSTODY_HISTORY_KEYS: readonly [\"transit_to_holder\", \"staged\", \"held\", \"transit_to_owner\", \"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\"];",
+          "declaration": "const CUSTODY_HISTORY_KEYS: readonly [\"transit_to_holder\", \"staged\", \"held\", \"transit_to_owner\", \"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\", \"damaged_settled\"];",
           "doc": "Every stage but the plan: units something physically happened to. A booking\nholding any is part of what happened, so an order edit keeps it\n(api-cloudrun#1147), and it is the set a serialized booking names units in\n({@link BOOKING_UNIT_BUCKETS}, the same stages alphabetized — pinned below).\nThe same on both ladders."
         },
         {
@@ -771,7 +771,7 @@
         {
           "kind": "variable",
           "name": "CUSTODY_STAGES",
-          "declaration": "const CUSTODY_STAGES: readonly [\"quoted\", \"committed\", \"transit_to_holder\", \"staged\", \"held\", \"transit_to_owner\", \"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\"];",
+          "declaration": "const CUSTODY_STAGES: readonly [\"quoted\", \"committed\", \"transit_to_holder\", \"staged\", \"held\", \"transit_to_owner\", \"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\", \"damaged_settled\"];",
           "doc": "**The stored stage names, the same on both ladders** (ruling 220): the keys of\nevery booking breakdown, order and purchase roll-up, unit set and movement\ncustody pair."
         },
         {
@@ -783,7 +783,7 @@
         {
           "kind": "variable",
           "name": "CUSTODY_TRANSITION_IDS",
-          "declaration": "const CUSTODY_TRANSITION_IDS: readonly [\"committed_to_staged\", \"staged_to_committed\", \"staged_to_held\", \"held_to_staged\", \"held_to_ended\", \"ended_to_held\", \"held_to_lost\", \"lost_to_held\", \"held_to_damaged\", \"damaged_to_held\", \"ended_to_lost\", \"lost_to_ended\", \"ended_to_damaged\", \"damaged_to_ended\", \"held_to_cleaning\", \"cleaning_to_held\", \"ended_to_cleaning\", \"cleaning_to_ended\", \"held_to_maintenance\", \"maintenance_to_held\", \"ended_to_maintenance\", \"maintenance_to_ended\", \"damaged_to_cleaning\", \"damaged_to_maintenance\", \"cleaning_to_damaged\", \"cleaning_to_maintenance\", \"maintenance_to_damaged\", \"maintenance_to_cleaning\", \"staged_to_damaged\", \"damaged_to_staged\", \"held_to_lost_unrecovered\", \"lost_unrecovered_to_held\"];",
+          "declaration": "const CUSTODY_TRANSITION_IDS: readonly [\"committed_to_staged\", \"staged_to_committed\", \"staged_to_held\", \"held_to_staged\", \"held_to_ended\", \"ended_to_held\", \"held_to_lost\", \"lost_to_held\", \"held_to_damaged\", \"damaged_to_held\", \"ended_to_lost\", \"lost_to_ended\", \"ended_to_damaged\", \"damaged_to_ended\", \"held_to_cleaning\", \"cleaning_to_held\", \"ended_to_cleaning\", \"cleaning_to_ended\", \"held_to_maintenance\", \"maintenance_to_held\", \"ended_to_maintenance\", \"maintenance_to_ended\", \"damaged_to_cleaning\", \"damaged_to_maintenance\", \"cleaning_to_damaged\", \"cleaning_to_maintenance\", \"maintenance_to_damaged\", \"maintenance_to_cleaning\", \"staged_to_damaged\", \"damaged_to_staged\", \"damaged_to_damaged_settled\", \"damaged_settled_to_damaged\", \"lost_to_lost_unrecovered\", \"lost_unrecovered_to_lost\"];",
           "doc": "Every transition id: `{from}_to_{to}` over the stage vocabulary, a neutral\nname neither ladder owns. `tests/custody-transitions.test.ts` asserts each id\nspells its own `from` and `to`. **The tuple's order is the menu order**\n`custodyOffers` (`utils/custody-offers.ts`) lists forward steps and undos in:\nthe order the retired outbound rule table listed its rules in, pinned by\n`tests/custody-offers.test.ts`. Explicit tuple type rather than `as const`\nalone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple."
         },
         {
@@ -2698,7 +2698,7 @@
           "kind": "variable",
           "name": "INBOUND_CUSTODY_PLACE_KINDS",
           "declaration": "const INBOUND_CUSTODY_PLACE_KINDS: Readonly<Record<CustodyStage, readonly PlaceKindType[]>>;",
-          "doc": "{@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_inbound-breakdown.ts`):\nthe kind of place a purchase's unit is in, per inbound key. Its own table rather\nthan more rows in the outbound one, because five keys are spelled the same on\nboth ladders (`quoted`, `lost`, `damaged` and the two transit keys) and mean a\ndifferent place on each — a lost RENTED unit has been settled with the supplier\nand is nowhere, where an outbound `lost` unit is at its out-of-service record.\nA check that looked an inbound key up in the outbound table would validate it\nagainst the wrong place, silently; so `checkMovementContract` reads the table of\nthe movement type's `booking_ladder` (the contract beta).\n\n`damaged` takes two places by type, on the precedent of `out` above: a Buy\nreceived damaged is on a CFS shelf (`locations`), a settled damaged Subrent\nunit is gone (`outside`)."
+          "doc": "{@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_inbound-breakdown.ts`):\nthe kind of place a purchase's unit is in, per inbound key. Its own table rather\nthan more rows in the outbound one, because five keys are spelled the same on\nboth ladders (`quoted`, `lost`, `damaged` and the two transit keys) and mean a\ndifferent place on each — a lost RENTED unit has been settled with the supplier\nand is nowhere, where an outbound `lost` unit is at its out-of-service record.\nA check that looked an inbound key up in the outbound table would validate it\nagainst the wrong place, silently; so `checkMovementContract` reads the table of\nthe movement type's `booking_ladder` (the contract beta).\n\n`damaged` is OPEN since the W2 cutover (ruling 226): a unit received broken,\nor a subrented unit marked damaged, is on a CFS shelf with its record and\nstill owed to (or claimable from) the supplier. The settle moves it to\n`damaged_settled`, which is gone (`outside`), the twin of `lost_unrecovered`."
         },
         {
           "kind": "variable",
@@ -2709,14 +2709,14 @@
         {
           "kind": "variable",
           "name": "INBOUND_RECEIVED_KEYS",
-          "declaration": "const INBOUND_RECEIVED_KEYS: readonly [\"staged\", \"held\", \"transit_to_owner\", \"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\"];",
+          "declaration": "const INBOUND_RECEIVED_KEYS: readonly [\"staged\", \"held\", \"transit_to_owner\", \"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\", \"damaged_settled\"];",
           "doc": "The stages a purchase row's units sit in once RECEIVED: every history stage\npast `transit_to_holder`. Their sum is what the retired purchase line bucket\n`quantity_received` counted (one-document-model C8, the C12 identity)."
         },
         {
           "kind": "variable",
           "name": "INBOUND_RETURNED_KEYS",
-          "declaration": "const INBOUND_RETURNED_KEYS: readonly [\"ended\", \"lost_unrecovered\", \"damaged\"];",
-          "doc": "The stages a purchase row's units sit in once NO LONGER OWED to the supplier:\nhanded back, or settled lost or damaged. Their sum is what the retired\nsubrent bucket `quantity_returned` counted, a settled unit included\n(api-cloudrun#1360, D3). ⚠️ On a Buy `damaged` is a unit received broken,\nwhich CFS owns; nothing reads this sum on a Buy."
+          "declaration": "const INBOUND_RETURNED_KEYS: readonly [\"ended\", \"lost_unrecovered\", \"damaged_settled\"];",
+          "doc": "The stages a purchase row's units sit in once NO LONGER OWED to the supplier:\nhanded back, or settled lost or damaged. Their sum is what the retired\nsubrent bucket `quantity_returned` counted, a settled unit included\n(api-cloudrun#1360, D3). ⚠️ **The OPEN `lost` and `damaged` are not here**\n(rulings 212, 226): a unit marked lost or damaged is still owed until its\nsupplier is settled, which moves it to `lost_unrecovered` / `damaged_settled`."
         },
         {
           "kind": "variable",
@@ -2727,7 +2727,7 @@
         {
           "kind": "variable",
           "name": "INBOUND_TRANSITION_IDS",
-          "declaration": "const INBOUND_TRANSITION_IDS: readonly [\"committed_to_staged\", \"staged_to_committed\", \"staged_to_held\", \"held_to_staged\", \"held_to_ended\", \"ended_to_held\", \"held_to_damaged\", \"damaged_to_held\", \"staged_to_damaged\", \"damaged_to_staged\", \"held_to_lost_unrecovered\", \"lost_unrecovered_to_held\"];",
+          "declaration": "const INBOUND_TRANSITION_IDS: readonly [\"committed_to_staged\", \"staged_to_committed\", \"staged_to_held\", \"held_to_staged\", \"held_to_ended\", \"ended_to_held\", \"held_to_lost\", \"lost_to_held\", \"held_to_damaged\", \"damaged_to_held\", \"held_to_cleaning\", \"cleaning_to_held\", \"held_to_maintenance\", \"maintenance_to_held\", \"damaged_to_cleaning\", \"damaged_to_maintenance\", \"cleaning_to_damaged\", \"cleaning_to_maintenance\", \"maintenance_to_damaged\", \"maintenance_to_cleaning\", \"staged_to_damaged\", \"damaged_to_staged\", \"damaged_to_damaged_settled\", \"damaged_settled_to_damaged\", \"lost_to_lost_unrecovered\", \"lost_unrecovered_to_lost\"];",
           "doc": "The transitions a PURCHASE's booking takes: every id whose `inbound` slot is\na {@link LadderTransition}, in table order. The inbound lever's wire enum;\npinned to the table as {@link OUTBOUND_TRANSITION_IDS} is."
         },
         {
@@ -2806,7 +2806,7 @@
           "kind": "variable",
           "name": "InboundBookingActions",
           "declaration": "const InboundBookingActions: z.ZodType<InboundBookingActionType[]>;",
-          "doc": "An ordered list of actions on ONE inbound booking. Each (movement slot, row)\npair at most once: a movement's id is `{session}|{type}|{subject}` under the\nROW's sub-session (ruling 65), so a repeat would write one movement twice.\nKeyed on the SLOT, not the transition (core#159): `staged_to_damaged` and its\nundo both write a `receive_flag`, and the two settles (`held_to_damaged`,\n`held_to_lost_unrecovered`) both a `return_to_supplier`. The applier (`applyInboundCustodyActions`) refuses the\nsame pairs. Make it two saves, or one action with the summed quantity."
+          "doc": "An ordered list of actions on ONE inbound booking. Each (movement slot, row)\npair at most once: a movement's id is `{session}|{type}|{subject}` under the\nROW's sub-session (ruling 65), so a repeat would write one movement twice.\nKeyed on the SLOT, not the transition (core#159): `staged_to_damaged` and its\nundo both write a `receive_flag`, and the two settles (`damaged_to_damaged_settled`,\n`lost_to_lost_unrecovered`) both a `return_to_supplier`. The applier (`applyInboundCustodyActions`) refuses the\nsame pairs. Make it two saves, or one action with the summed quantity."
         },
         {
           "kind": "variable",
@@ -3243,7 +3243,7 @@
         {
           "kind": "variable",
           "name": "KEPT_SEPARATE_IDS",
-          "declaration": "const KEPT_SEPARATE_IDS: readonly [\"availability_sum_vs_min\", \"cause_carrying_movement_types\", \"no_charge\", \"service_booking_vs_charge\", \"buy_removed_after_put_away\", \"finalize_transaction_shape\", \"ap_aging_and_statements\", \"lever_write_contract\", \"diff_credit_entries\"];",
+          "declaration": "const KEPT_SEPARATE_IDS: readonly [\"availability_sum_vs_min\", \"cause_carrying_movement_types\", \"no_charge\", \"service_booking_vs_charge\", \"buy_removed_after_put_away\", \"finalize_transaction_shape\", \"ap_aging_and_statements\", \"lever_write_contract\", \"diff_credit_entries\", \"open_out_of_service_liveness\"];",
           "doc": "The ids of {@link KEPT_SEPARATE}. Explicit tuple type rather than `as const`\nalone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple."
         },
         {
@@ -3573,7 +3573,7 @@
         {
           "kind": "variable",
           "name": "MOVEMENT_KIND_CODES",
-          "declaration": "const MOVEMENT_KIND_CODES: readonly [\"prep\", \"check_out\", \"check_in\", \"mark_damaged\", \"mark_lost\", \"unprep\", \"check_out_undo\", \"check_in_undo\", \"mark_lost_undo\", \"mark_damaged_undo\", \"mark_cleaning\", \"mark_cleaning_undo\", \"mark_maintenance\", \"mark_maintenance_undo\", \"rebook_out\", \"rebook_in\", \"row_move_out\", \"row_move_in\", \"sale\", \"sale_return\", \"sale_undo\", \"sale_return_undo\", \"sale_lost\", \"sale_lost_undo\", \"sale_damaged\", \"sale_damaged_undo\", \"opening_balance\", \"purchase\", \"find\", \"make\", \"adjustment_increase\", \"adjustment_decrease\", \"trade_in\", \"write_off\", \"reclass_out\", \"reclass_in\", \"subrent_in\", \"subrent_out\", \"return_to_supplier\", \"purchase_undo\", \"subrent_in_undo\", \"subrent_out_undo\", \"return_to_supplier_undo\", \"put_away\", \"put_away_undo\", \"subrent_rebook_out\", \"subrent_rebook_in\", \"receive_flag\", \"receipt_row_move_out\", \"receipt_row_move_in\", \"receipt_transfer\", \"transfer\", \"return_to_service\", \"flag\", \"send_away\", \"count_open\", \"count_close\", \"enroll\", \"unenroll\"];",
+          "declaration": "const MOVEMENT_KIND_CODES: readonly [\"prep\", \"check_out\", \"check_in\", \"mark_damaged\", \"mark_lost\", \"unprep\", \"check_out_undo\", \"check_in_undo\", \"mark_lost_undo\", \"mark_damaged_undo\", \"mark_cleaning\", \"mark_cleaning_undo\", \"mark_maintenance\", \"mark_maintenance_undo\", \"rebook_out\", \"rebook_in\", \"row_move_out\", \"row_move_in\", \"sale\", \"sale_return\", \"sale_undo\", \"sale_return_undo\", \"sale_lost\", \"sale_lost_undo\", \"sale_damaged\", \"sale_damaged_undo\", \"opening_balance\", \"purchase\", \"find\", \"make\", \"adjustment_increase\", \"adjustment_decrease\", \"trade_in\", \"write_off\", \"reclass_out\", \"reclass_in\", \"subrent_in\", \"subrent_out\", \"return_to_supplier\", \"purchase_undo\", \"subrent_in_undo\", \"subrent_out_undo\", \"return_to_supplier_undo\", \"put_away\", \"put_away_undo\", \"subrent_rebook_out\", \"subrent_rebook_in\", \"receive_flag\", \"receipt_row_move_out\", \"receipt_row_move_in\", \"receipt_transfer\", \"transfer\", \"return_to_service\", \"flag\", \"send_away\", \"count_open\", \"count_close\", \"enroll\", \"unenroll\", \"mark_unrecovered\", \"mark_unrecovered_undo\", \"subrent_lost\", \"subrent_lost_undo\", \"subrent_damaged\", \"subrent_damaged_undo\", \"subrent_cleaning\", \"subrent_cleaning_undo\", \"subrent_maintenance\", \"subrent_maintenance_undo\", \"subrent_reclassify\"];",
           "doc": "**Every movement kind code, append-only.** Order is the order each code was\nfrozen; a new code is appended, and no code is ever removed or renamed,\nbecause a stored movement id carries it. `tests/movement-kinds.test.ts` pins\nthe table as a prefix of itself against a committed literal.\n\nExplicit tuple type: JSR's npm declaration emit truncates an inferred tuple\n(core#43)."
         },
         {
@@ -3591,7 +3591,7 @@
         {
           "kind": "variable",
           "name": "MOVEMENT_TYPES",
-          "declaration": "const MOVEMENT_TYPES: \"prep\" | \"check_out\" | \"check_in\" | \"mark_damaged\" | \"mark_lost\" | \"unprep\" | \"check_out_undo\" | \"check_in_undo\" | \"mark_lost_undo\" | \"mark_damaged_undo\" | \"mark_cleaning\" | \"mark_cleaning_undo\" | \"mark_maintenance\" | \"mark_maintenance_undo\" | \"rebook_out\" | \"rebook_in\" | \"row_move_out\" | \"row_move_in\" | \"sale\" | \"sale_return\" | \"sale_undo\" | \"sale_return_undo\" | \"sale_lost\" | \"sale_lost_undo\" | \"sale_damaged\" | \"sale_damaged_undo\" | \"opening_balance\" | \"purchase\" | \"find\" | \"make\" | \"adjustment_increase\" | \"adjustment_decrease\" | \"trade_in\" | \"write_off\" | \"reclass_out\" | \"reclass_in\" | \"subrent_in\" | \"subrent_out\" | \"return_to_supplier\" | \"purchase_undo\" | \"subrent_in_undo\" | \"subrent_out_undo\" | \"return_to_supplier_undo\" | \"put_away\" | \"put_away_undo\" | \"subrent_rebook_out\" | \"subrent_rebook_in\" | \"receive_flag\" | \"receipt_row_move_out\" | \"receipt_row_move_in\" | \"receipt_transfer\" | \"transfer\" | \"return_to_service\" | \"flag\" | \"send_away\" | \"count_open\" | \"count_close\" | \"enroll\" | \"unenroll\"[];",
+          "declaration": "const MOVEMENT_TYPES: \"prep\" | \"check_out\" | \"check_in\" | \"mark_damaged\" | \"mark_lost\" | \"unprep\" | \"check_out_undo\" | \"check_in_undo\" | \"mark_lost_undo\" | \"mark_damaged_undo\" | \"mark_cleaning\" | \"mark_cleaning_undo\" | \"mark_maintenance\" | \"mark_maintenance_undo\" | \"rebook_out\" | \"rebook_in\" | \"row_move_out\" | \"row_move_in\" | \"sale\" | \"sale_return\" | \"sale_undo\" | \"sale_return_undo\" | \"sale_lost\" | \"sale_lost_undo\" | \"sale_damaged\" | \"sale_damaged_undo\" | \"opening_balance\" | \"purchase\" | \"find\" | \"make\" | \"adjustment_increase\" | \"adjustment_decrease\" | \"trade_in\" | \"write_off\" | \"reclass_out\" | \"reclass_in\" | \"subrent_in\" | \"subrent_out\" | \"return_to_supplier\" | \"purchase_undo\" | \"subrent_in_undo\" | \"subrent_out_undo\" | \"return_to_supplier_undo\" | \"put_away\" | \"put_away_undo\" | \"subrent_rebook_out\" | \"subrent_rebook_in\" | \"receive_flag\" | \"receipt_row_move_out\" | \"receipt_row_move_in\" | \"receipt_transfer\" | \"transfer\" | \"return_to_service\" | \"flag\" | \"send_away\" | \"count_open\" | \"count_close\" | \"enroll\" | \"unenroll\" | \"mark_unrecovered\" | \"mark_unrecovered_undo\" | \"subrent_lost\" | \"subrent_lost_undo\" | \"subrent_damaged\" | \"subrent_damaged_undo\" | \"subrent_cleaning\" | \"subrent_cleaning_undo\" | \"subrent_maintenance\" | \"subrent_maintenance_undo\" | \"subrent_reclassify\"[];",
           "doc": "Every kind of movement, as ONE classifier. There is deliberately no second\n`kind` field: `type` is required in a strict object and drives\n{@link getTransactionMultiplier}, so a document can never be half-classified.\n\nGrouped by which axes the type carries — see {@link MOVEMENT_CONTRACTS}, which\nis the machine-readable form of the same grouping.\n\n**Removed in the journal migration**, all with zero stored instances in prod\nAND dev, unreachable from `MANUAL_TRANSACTION_TYPES` and\n{@link getDisplayTransactionTypes}: `acquisition`, `disposal`,\n`partial_disposal`, `depreciation_tax`, `depreciation_gaap`. They were the\nonly unclassified branch, which is why `getTransactionMultiplier` used to\nthrow — a live 500 waiting on a type nothing could produce.\n\nAsset depreciation IS on the roadmap. When it lands:\n  - **`depreciation` wants to be ONE type with a `book` field** on the cost\n    object, not `depreciation_tax` + `depreciation_gaap`. As types they double\n    every future cost-only event; as a field the book is one dimension.\n    🔴 **The movement shape does NOT already exist.** This note claimed it\n    did — *\"`lines: []` + a negative `cost`, the same shape a late\n    landed-cost adjustment uses\"* — and that was wrong in three independent\n    ways, each measured (core#75):\n      1. **No contract permits it.** `places: null` means \"lines must be\n         empty\", and the only entries carrying it are the rebook pair\n         (`prep` did until api-cloudrun#1302), whose `cost` is `forbidden`. Every cost-bearing type has `places` set, and\n         `checkMovementContract` then requires at least one line — so\n         `MovementSchema` rejects `lines: []` beside a cost on **every**\n         {@link MOVEMENT_TYPES} member. `places: null` + `cost: \"required\"`\n         is a pairing {@link MOVEMENT_CONTRACTS} has never carried.\n      2. **The fold would ignore it anyway.** `applyMovementToLedger`\n         (`utils/movements.ts`) touches `total_cost_basis_cents` only inside\n         `delta > 0` / `delta < 0`, where `delta` is\n         `movementHeldDelta(lines)`. `lines: []` + $500 leaves the basis at\n         0; the same cost on one `+10` line moves it to 50000.\n      3. **And it could not reach Xero.** `xeroPostingFor`\n         (`utils/movements.ts`) terminals a cost-bearing movement whose lines\n         net to zero as `no_ownership_direction`, deliberately, because a\n         document like that is malformed today.\n    So a cost-only event needs all three gates opened, in one change: a\n    contract entry pairing `places: null` with `cost: \"required\"`, a\n    `delta === 0` arm in the fold — which owes its own decision about\n    `average_unit_cost`, since the basis moves while the quantity does not —\n    and a posting decision that is not derived from an ownership direction\n    there is none of.\n    The \"late landed-cost adjustment\" cited as precedent is not writable\n    today either, by the same mechanism. (1) and (2) are pinned in\n    `tests/movements.test.ts` and (3) in `tests/xero-posting.test.ts`, so the\n    day someone mints the contract entry is the day a pin goes red rather\n    than the day the ledger silently stops moving.\n  - **`disposal` wants to come back as its own type**, even though `write_off`\n    already covers the mechanics (`out-of-service → null` + `cost`). Finance\n    reporting a \"disposals\" line has to tell a disposal from a damage\n    write-off, and inferring that from \"is there an OOS record in `sources[]`\"\n    is inferring cause from effect — the same reason a refund is a credit-note\n    link and not a `total_cost > 0` test.\n  - `acquisition` and `partial_disposal` do NOT come back: the first is\n    `purchase`, and the second is a `disposal` whose quantity is less than\n    what's held. Quantity already says it.\n\n`transfer_increase` / `transfer_decrease` collapsed into a single\n{@link MOVEMENT_CONTRACTS} `transfer`: they existed only because one row could\nnot say \"out of A, into B\", which `location: {from, to}` now says. The\nmigration rewrites the stored pairs."
         },
         {
@@ -3915,8 +3915,8 @@
         {
           "kind": "variable",
           "name": "OFF_CHAIN_STAGES",
-          "declaration": "const OFF_CHAIN_STAGES: readonly [\"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\"];",
-          "doc": "The out-of-service stages: off the chain, each reached from an origin stage\non it. `lost_unrecovered` is `lost`'s terminal twin (ruling 212)."
+          "declaration": "const OFF_CHAIN_STAGES: readonly [\"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\", \"damaged_settled\"];",
+          "doc": "The out-of-service stages: off the chain, each reached from an origin stage\non it. `lost_unrecovered` is `lost`'s terminal twin (ruling 212), and\n`damaged_settled` is `damaged`'s (rulings 226, 307): the open stage says the\nunit is out of service, the terminal one that the counterparty's part is\nfinished."
         },
         {
           "kind": "interface",
@@ -4131,7 +4131,7 @@
         {
           "kind": "variable",
           "name": "OUTBOUND_TRANSITION_IDS",
-          "declaration": "const OUTBOUND_TRANSITION_IDS: readonly [\"committed_to_staged\", \"staged_to_committed\", \"staged_to_held\", \"held_to_staged\", \"held_to_ended\", \"ended_to_held\", \"held_to_lost\", \"lost_to_held\", \"held_to_damaged\", \"damaged_to_held\", \"ended_to_lost\", \"lost_to_ended\", \"ended_to_damaged\", \"damaged_to_ended\", \"held_to_cleaning\", \"cleaning_to_held\", \"ended_to_cleaning\", \"cleaning_to_ended\", \"held_to_maintenance\", \"maintenance_to_held\", \"ended_to_maintenance\", \"maintenance_to_ended\", \"damaged_to_cleaning\", \"damaged_to_maintenance\", \"cleaning_to_damaged\", \"cleaning_to_maintenance\", \"maintenance_to_damaged\", \"maintenance_to_cleaning\"];",
+          "declaration": "const OUTBOUND_TRANSITION_IDS: readonly [\"committed_to_staged\", \"staged_to_committed\", \"staged_to_held\", \"held_to_staged\", \"held_to_ended\", \"ended_to_held\", \"held_to_lost\", \"lost_to_held\", \"held_to_damaged\", \"damaged_to_held\", \"ended_to_lost\", \"lost_to_ended\", \"ended_to_damaged\", \"damaged_to_ended\", \"held_to_cleaning\", \"cleaning_to_held\", \"ended_to_cleaning\", \"cleaning_to_ended\", \"held_to_maintenance\", \"maintenance_to_held\", \"ended_to_maintenance\", \"maintenance_to_ended\", \"damaged_to_cleaning\", \"damaged_to_maintenance\", \"cleaning_to_damaged\", \"cleaning_to_maintenance\", \"maintenance_to_damaged\", \"maintenance_to_cleaning\", \"lost_to_lost_unrecovered\", \"lost_unrecovered_to_lost\"];",
           "doc": "The transitions an ORDER's booking takes: every id whose `outbound` slot is\na {@link LadderTransition}, in table order. The outbound lever's wire enum.\nWritten out rather than derived, so the wire type is a literal union JSR can\nemit; `tests/custody-transitions.test.ts` asserts it equals the table's\noutbound slots in both directions."
         },
         {
@@ -6501,7 +6501,7 @@
         {
           "kind": "interface",
           "name": "StageEntry",
-          "declaration": "interface StageEntry {\n  label: string;\n  building_place: readonly PlaceKindType[];\n  closes: boolean | null;\n  reason: OOSReasonType | null;\n  supplier_settles: boolean;\n  origin: ChainStage | null;\n}",
+          "declaration": "interface StageEntry {\n  label: string;\n  building_place: readonly PlaceKindType[];\n  closes: boolean | null;\n  live: boolean | null;\n  reason: OOSReasonType | null;\n  supplier_settles: boolean;\n  origin: ChainStage | null;\n}",
           "doc": "One stage's entry on one ladder (ruling 219: per stage name)."
         },
         {
@@ -7305,7 +7305,7 @@
         {
           "kind": "interface",
           "name": "TransitionArm",
-          "declaration": "interface TransitionArm {\n  movement: MovementTypeType;\n  slot_key: string;\n  also_writes: readonly MovementTypeType[];\n}",
+          "declaration": "interface TransitionArm {\n  movement: MovementTypeType;\n  slot_key: string;\n}",
           "doc": "What one line type does under one step on one ladder."
         },
         {
@@ -7371,7 +7371,7 @@
         {
           "kind": "variable",
           "name": "UNDO_MOVEMENT_TYPES",
-          "declaration": "const UNDO_MOVEMENT_TYPES: \"unprep\" | \"check_out_undo\" | \"check_in_undo\" | \"mark_lost_undo\" | \"mark_damaged_undo\" | \"mark_cleaning_undo\" | \"mark_maintenance_undo\" | \"sale_undo\" | \"sale_return_undo\" | \"sale_lost_undo\" | \"sale_damaged_undo\" | \"purchase_undo\" | \"subrent_in_undo\" | \"subrent_out_undo\" | \"return_to_supplier_undo\" | \"put_away_undo\"[];",
+          "declaration": "const UNDO_MOVEMENT_TYPES: \"unprep\" | \"check_out_undo\" | \"check_in_undo\" | \"mark_lost_undo\" | \"mark_damaged_undo\" | \"mark_cleaning_undo\" | \"mark_maintenance_undo\" | \"sale_undo\" | \"sale_return_undo\" | \"sale_lost_undo\" | \"sale_damaged_undo\" | \"purchase_undo\" | \"subrent_in_undo\" | \"subrent_out_undo\" | \"return_to_supplier_undo\" | \"put_away_undo\" | \"mark_unrecovered_undo\" | \"subrent_lost_undo\" | \"subrent_damaged_undo\" | \"subrent_cleaning_undo\" | \"subrent_maintenance_undo\"[];",
           "doc": "Every UNDO type and the forward type it says never happened — the one\ndeclaration the undo contracts are built from. Pinned against each\ntransition's inverse arm (`CUSTODY_TRANSITIONS`, `inverseTransition`) by\n`tests/custody-transitions.test.ts`, so a transition pair and its movement\npair cannot disagree.\n\n🔴 **`mark_lost_undo` mirrors `mark_lost` EXACTLY, including the widening on\nits origin.** A loss may come off the booking (`out → lost`) or off a shelf\n(`returned → lost`, api-cloudrun#1118), so its undo puts the unit back at\neither. The writer takes the destination from the consumed record's own mark\nlines — never re-derived from the breakdown.\n\n⚠️ **A rewind is an event in its own right, not a `reverses` reversal**\n(see {@link MOVEMENT_TYPES}): one un-prep can walk back part of each of\nseveral preps. What it shares with a reversal is the mirrored contract, and —\nfor the two that carry cost — the exact relief."
         },
         {
@@ -9101,7 +9101,7 @@
           "kind": "function",
           "name": "legDirectionFromBreakdown",
           "signature": "legDirectionFromBreakdown(bd: BookingBreakdown): PickSheetLegType",
-          "doc": "The same direction as {@link pickSheetLegDirection}, from an ORDER's summed\n`bookings_breakdown` rather than its individual bookings — `Σ > 0 ⟺ ∃ > 0`\nover non-negative buckets, so the two agree everywhere the per-booking\npredicate can be evaluated at all.\n\n⚠️ **One asymmetry, and it is contained rather than absent.** This has no\n`type` axis, so `inFlight` reads any `out > 0` as in flight — including a\nSALE's, which the per-booking predicate excludes (`ownsKey`). On an order that\nis not complete, though, any unit left is either a rental `held` (both read\n`collection`) or pending work — `quoted`, `committed` or `staged` — which both\nread as `delivery` first. Counting `quoted` as pending is what closed gap G14\n(stock campaign P1): a sale fully out beside a still-`quoted` rental read\n`collection` here and `delivery` per booking. A complete or canceled order\nreturns `null` before this runs ({@link deriveNextEventDate}). Pinned against\n{@link pickSheetLegDirection} over constructed bookings — never re-derive an\noracle from this function itself.",
+          "doc": "The same direction as {@link pickSheetLegDirection}, from an ORDER's summed\n`bookings_breakdown` rather than its individual bookings — `Σ > 0 ⟺ ∃ > 0`\nover non-negative buckets, so the two agree everywhere the per-booking\npredicate can be evaluated at all.\n\n⚠️ **One asymmetry, and it is contained rather than absent.** This has no\n`type` axis, so `inFlight` reads any `out > 0` as in flight — including a\nSALE's, which the per-booking predicate excludes (`ownsKey`). On an order that\nis not complete, though, any unit left is a rental `held` or an open `lost`\n(both read `collection`) or pending work — `quoted`, `committed` or `staged` —\nwhich both read as `delivery` first. Counting `quoted` as pending is what closed gap G14\n(stock campaign P1): a sale fully out beside a still-`quoted` rental read\n`collection` here and `delivery` per booking. A complete or canceled order\nreturns `null` before this runs ({@link deriveNextEventDate}). Pinned against\n{@link pickSheetLegDirection} over constructed bookings — never re-derive an\noracle from this function itself.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -9237,7 +9237,7 @@
           "kind": "function",
           "name": "pickSheetLegDirection",
           "signature": "pickSheetLegDirection(bookings: readonly PickSheetLegCustody[]): PickSheetLegType",
-          "doc": "Which way this leg's work is going, from its bookings' custody.\n\n⚠️ **The predicate is `sectionForBookings(\"outbound\", …) === \"return\"`\n(`utils/custody-sections.ts`), spelled out.**\nThat ladder is committed → staged → rental `held`, so \"in flight\" means no\n`committed` and no `staged` anywhere on the leg plus at least one RENTAL\nholding `held`. `quoted` is checked after `held` there and so does not enter\nhere either. **A non-rental `held` is terminal — checkout IS delivery for a\nsale** — so it must not pull a leg onto a collection that will never happen.\n\n🔴 **ONE owner, and it lives in a schema module rather than a util** — the\nsame two reasons as {@link pickSheetGateAdmits}. The rule is this vocabulary's\nown semantics, so a second copy beside the enum is how the copies drift; and\n`src/utils/*` entrypoints are walked by the template-helper generator, which\nwould advertise a custody predicate to PDF authors.\n\n⚠️ **This answers what a leg is doing NOW, which is not what a printed\ndocument IS.** Custody moves, so a delivery packing list re-rendered after its\ngoods went out would derive `collection` and change identity. Use this to\nRESOLVE {@link PickSheet.leg} once, at build time; then read the stamped\nfield. Derivation supplies the default; the stamped value is the fact.",
+          "doc": "Which way this leg's work is going, from its bookings' custody.\n\n⚠️ **The predicate is `sectionForBookings(\"outbound\", …) === \"return\"`\n(`utils/custody-sections.ts`), spelled out.**\nThat ladder is committed → staged → rental `held`, so \"in flight\" means no\n`committed` and no `staged` anywhere on the leg plus at least one RENTAL\nholding `held`, or ANY booking holding an open `lost` (ruling 212: a reported\nloss waits at Return until found or marked not recovered, on every line\ntype). `quoted` is checked after `held` there and so does not enter here\neither. **A non-rental `held` is terminal — checkout IS delivery for a\nsale** — so it must not pull a leg onto a collection that will never happen.\n\n🔴 **ONE owner, and it lives in a schema module rather than a util** — the\nsame two reasons as {@link pickSheetGateAdmits}. The rule is this vocabulary's\nown semantics, so a second copy beside the enum is how the copies drift; and\n`src/utils/*` entrypoints are walked by the template-helper generator, which\nwould advertise a custody predicate to PDF authors.\n\n⚠️ **This answers what a leg is doing NOW, which is not what a printed\ndocument IS.** Custody moves, so a delivery packing list re-rendered after its\ngoods went out would derive `collection` and change identity. Use this to\nRESOLVE {@link PickSheet.leg} once, at build time; then read the stamped\nfield. Derivation supplies the default; the stamped value is the fact.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -9443,7 +9443,7 @@
           "kind": "function",
           "name": "stageLive",
           "signature": "stageLive(ladder: L, type: LadderLineType<L>, stage: CustodyStage): boolean",
-          "doc": "**Whether units at `stage` are live custody** — moving, or in a holder's\nhands, and not yet at an end: strictly past the plan and before the line\ntype's `ends_at`. Off-chain stages are not live in W1.",
+          "doc": "**Whether units at `stage` are live custody** — moving, or in a holder's\nhands, and not yet at an end: strictly past the plan and before the line\ntype's `ends_at`. Off it, the stage's own `live`.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -10925,8 +10925,8 @@
         {
           "kind": "variable",
           "name": "BOOKING_BREAKDOWN_TERMINAL_KEYS",
-          "declaration": "const BOOKING_BREAKDOWN_TERMINAL_KEYS: readonly [\"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\"];",
-          "doc": "The outbound stages a RENTAL booking is `complete` in: back, or out of\nservice. ⚠️ A sold line also closes at `held` (`stageCloses`); this list's\nreaders are the outbound section and unit code the custody sections replace."
+          "declaration": "const BOOKING_BREAKDOWN_TERMINAL_KEYS: readonly [\"ended\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\"];",
+          "doc": "The outbound stages a RENTAL booking is `complete` in: back, back out of\nservice, or lost and not recovered. ⚠️ **`lost` is NOT here** (ruling 212): a\nlost unit may still turn up, so it holds its booking open. A sold line also\ncloses at `held` (`stageCloses`); this list's readers are the outbound\nsection and unit code the custody sections replace. `damaged_settled` is\nabsent because no outbound step reaches it (ruling 307)."
         },
         {
           "kind": "variable",
@@ -10943,7 +10943,7 @@
         {
           "kind": "variable",
           "name": "BOOKING_UNIT_BUCKETS",
-          "declaration": "const BOOKING_UNIT_BUCKETS: readonly [\"cleaning\", \"damaged\", \"ended\", \"held\", \"lost\", \"lost_unrecovered\", \"maintenance\", \"staged\", \"transit_to_holder\", \"transit_to_owner\"];",
+          "declaration": "const BOOKING_UNIT_BUCKETS: readonly [\"cleaning\", \"damaged\", \"damaged_settled\", \"ended\", \"held\", \"lost\", \"lost_unrecovered\", \"maintenance\", \"staged\", \"transit_to_holder\", \"transit_to_owner\"];",
           "doc": "The stages that hold NAMED units on a serialized product's booking\n(`api-cloudrun/.claude/plans/serial-tracking.md` D2), on either ladder: the\nhistory stages, alphabetical, because key order is column order.\n\n`quoted` and `committed` are absent on purpose: a committed unit is a count\nagainst the shelf, not a particular radio. Units are named from staging on.\nEvery terminal stage carries a set too, because a shrinking `held` set alone\ncannot say which units came back and which were lost."
         },
         {
@@ -11069,7 +11069,7 @@
         {
           "kind": "variable",
           "name": "CUSTODY_HISTORY_KEYS",
-          "declaration": "const CUSTODY_HISTORY_KEYS: readonly [\"transit_to_holder\", \"staged\", \"held\", \"transit_to_owner\", \"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\"];",
+          "declaration": "const CUSTODY_HISTORY_KEYS: readonly [\"transit_to_holder\", \"staged\", \"held\", \"transit_to_owner\", \"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\", \"damaged_settled\"];",
           "doc": "Every stage but the plan: units something physically happened to. A booking\nholding any is part of what happened, so an order edit keeps it\n(api-cloudrun#1147), and it is the set a serialized booking names units in\n({@link BOOKING_UNIT_BUCKETS}, the same stages alphabetized — pinned below).\nThe same on both ladders."
         },
         {
@@ -11081,14 +11081,14 @@
         {
           "kind": "variable",
           "name": "INBOUND_RECEIVED_KEYS",
-          "declaration": "const INBOUND_RECEIVED_KEYS: readonly [\"staged\", \"held\", \"transit_to_owner\", \"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\"];",
+          "declaration": "const INBOUND_RECEIVED_KEYS: readonly [\"staged\", \"held\", \"transit_to_owner\", \"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\", \"damaged_settled\"];",
           "doc": "The stages a purchase row's units sit in once RECEIVED: every history stage\npast `transit_to_holder`. Their sum is what the retired purchase line bucket\n`quantity_received` counted (one-document-model C8, the C12 identity)."
         },
         {
           "kind": "variable",
           "name": "INBOUND_RETURNED_KEYS",
-          "declaration": "const INBOUND_RETURNED_KEYS: readonly [\"ended\", \"lost_unrecovered\", \"damaged\"];",
-          "doc": "The stages a purchase row's units sit in once NO LONGER OWED to the supplier:\nhanded back, or settled lost or damaged. Their sum is what the retired\nsubrent bucket `quantity_returned` counted, a settled unit included\n(api-cloudrun#1360, D3). ⚠️ On a Buy `damaged` is a unit received broken,\nwhich CFS owns; nothing reads this sum on a Buy."
+          "declaration": "const INBOUND_RETURNED_KEYS: readonly [\"ended\", \"lost_unrecovered\", \"damaged_settled\"];",
+          "doc": "The stages a purchase row's units sit in once NO LONGER OWED to the supplier:\nhanded back, or settled lost or damaged. Their sum is what the retired\nsubrent bucket `quantity_returned` counted, a settled unit included\n(api-cloudrun#1360, D3). ⚠️ **The OPEN `lost` and `damaged` are not here**\n(rulings 212, 226): a unit marked lost or damaged is still owed until its\nsupplier is settled, which moves it to `lost_unrecovered` / `damaged_settled`."
         },
         {
           "kind": "variable",
@@ -11254,7 +11254,7 @@
           "kind": "variable",
           "name": "InboundBookingActions",
           "declaration": "const InboundBookingActions: z.ZodType<InboundBookingActionType[]>;",
-          "doc": "An ordered list of actions on ONE inbound booking. Each (movement slot, row)\npair at most once: a movement's id is `{session}|{type}|{subject}` under the\nROW's sub-session (ruling 65), so a repeat would write one movement twice.\nKeyed on the SLOT, not the transition (core#159): `staged_to_damaged` and its\nundo both write a `receive_flag`, and the two settles (`held_to_damaged`,\n`held_to_lost_unrecovered`) both a `return_to_supplier`. The applier (`applyInboundCustodyActions`) refuses the\nsame pairs. Make it two saves, or one action with the summed quantity."
+          "doc": "An ordered list of actions on ONE inbound booking. Each (movement slot, row)\npair at most once: a movement's id is `{session}|{type}|{subject}` under the\nROW's sub-session (ruling 65), so a repeat would write one movement twice.\nKeyed on the SLOT, not the transition (core#159): `staged_to_damaged` and its\nundo both write a `receive_flag`, and the two settles (`damaged_to_damaged_settled`,\n`lost_to_lost_unrecovered`) both a `return_to_supplier`. The applier (`applyInboundCustodyActions`) refuses the\nsame pairs. Make it two saves, or one action with the summed quantity."
         },
         {
           "kind": "variable",
@@ -15908,7 +15908,7 @@
           "kind": "variable",
           "name": "INBOUND_CUSTODY_PLACE_KINDS",
           "declaration": "const INBOUND_CUSTODY_PLACE_KINDS: Readonly<Record<CustodyStage, readonly PlaceKindType[]>>;",
-          "doc": "{@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_inbound-breakdown.ts`):\nthe kind of place a purchase's unit is in, per inbound key. Its own table rather\nthan more rows in the outbound one, because five keys are spelled the same on\nboth ladders (`quoted`, `lost`, `damaged` and the two transit keys) and mean a\ndifferent place on each — a lost RENTED unit has been settled with the supplier\nand is nowhere, where an outbound `lost` unit is at its out-of-service record.\nA check that looked an inbound key up in the outbound table would validate it\nagainst the wrong place, silently; so `checkMovementContract` reads the table of\nthe movement type's `booking_ladder` (the contract beta).\n\n`damaged` takes two places by type, on the precedent of `out` above: a Buy\nreceived damaged is on a CFS shelf (`locations`), a settled damaged Subrent\nunit is gone (`outside`)."
+          "doc": "{@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_inbound-breakdown.ts`):\nthe kind of place a purchase's unit is in, per inbound key. Its own table rather\nthan more rows in the outbound one, because five keys are spelled the same on\nboth ladders (`quoted`, `lost`, `damaged` and the two transit keys) and mean a\ndifferent place on each — a lost RENTED unit has been settled with the supplier\nand is nowhere, where an outbound `lost` unit is at its out-of-service record.\nA check that looked an inbound key up in the outbound table would validate it\nagainst the wrong place, silently; so `checkMovementContract` reads the table of\nthe movement type's `booking_ladder` (the contract beta).\n\n`damaged` is OPEN since the W2 cutover (ruling 226): a unit received broken,\nor a subrented unit marked damaged, is on a CFS shelf with its record and\nstill owed to (or claimable from) the supplier. The settle moves it to\n`damaged_settled`, which is gone (`outside`), the twin of `lost_unrecovered`."
         },
         {
           "kind": "variable",
@@ -15937,7 +15937,7 @@
         {
           "kind": "variable",
           "name": "MOVEMENT_TYPES",
-          "declaration": "const MOVEMENT_TYPES: \"prep\" | \"check_out\" | \"check_in\" | \"mark_damaged\" | \"mark_lost\" | \"unprep\" | \"check_out_undo\" | \"check_in_undo\" | \"mark_lost_undo\" | \"mark_damaged_undo\" | \"mark_cleaning\" | \"mark_cleaning_undo\" | \"mark_maintenance\" | \"mark_maintenance_undo\" | \"rebook_out\" | \"rebook_in\" | \"row_move_out\" | \"row_move_in\" | \"sale\" | \"sale_return\" | \"sale_undo\" | \"sale_return_undo\" | \"sale_lost\" | \"sale_lost_undo\" | \"sale_damaged\" | \"sale_damaged_undo\" | \"opening_balance\" | \"purchase\" | \"find\" | \"make\" | \"adjustment_increase\" | \"adjustment_decrease\" | \"trade_in\" | \"write_off\" | \"reclass_out\" | \"reclass_in\" | \"subrent_in\" | \"subrent_out\" | \"return_to_supplier\" | \"purchase_undo\" | \"subrent_in_undo\" | \"subrent_out_undo\" | \"return_to_supplier_undo\" | \"put_away\" | \"put_away_undo\" | \"subrent_rebook_out\" | \"subrent_rebook_in\" | \"receive_flag\" | \"receipt_row_move_out\" | \"receipt_row_move_in\" | \"receipt_transfer\" | \"transfer\" | \"return_to_service\" | \"flag\" | \"send_away\" | \"count_open\" | \"count_close\" | \"enroll\" | \"unenroll\"[];",
+          "declaration": "const MOVEMENT_TYPES: \"prep\" | \"check_out\" | \"check_in\" | \"mark_damaged\" | \"mark_lost\" | \"unprep\" | \"check_out_undo\" | \"check_in_undo\" | \"mark_lost_undo\" | \"mark_damaged_undo\" | \"mark_cleaning\" | \"mark_cleaning_undo\" | \"mark_maintenance\" | \"mark_maintenance_undo\" | \"rebook_out\" | \"rebook_in\" | \"row_move_out\" | \"row_move_in\" | \"sale\" | \"sale_return\" | \"sale_undo\" | \"sale_return_undo\" | \"sale_lost\" | \"sale_lost_undo\" | \"sale_damaged\" | \"sale_damaged_undo\" | \"opening_balance\" | \"purchase\" | \"find\" | \"make\" | \"adjustment_increase\" | \"adjustment_decrease\" | \"trade_in\" | \"write_off\" | \"reclass_out\" | \"reclass_in\" | \"subrent_in\" | \"subrent_out\" | \"return_to_supplier\" | \"purchase_undo\" | \"subrent_in_undo\" | \"subrent_out_undo\" | \"return_to_supplier_undo\" | \"put_away\" | \"put_away_undo\" | \"subrent_rebook_out\" | \"subrent_rebook_in\" | \"receive_flag\" | \"receipt_row_move_out\" | \"receipt_row_move_in\" | \"receipt_transfer\" | \"transfer\" | \"return_to_service\" | \"flag\" | \"send_away\" | \"count_open\" | \"count_close\" | \"enroll\" | \"unenroll\" | \"mark_unrecovered\" | \"mark_unrecovered_undo\" | \"subrent_lost\" | \"subrent_lost_undo\" | \"subrent_damaged\" | \"subrent_damaged_undo\" | \"subrent_cleaning\" | \"subrent_cleaning_undo\" | \"subrent_maintenance\" | \"subrent_maintenance_undo\" | \"subrent_reclassify\"[];",
           "doc": "Every kind of movement, as ONE classifier. There is deliberately no second\n`kind` field: `type` is required in a strict object and drives\n{@link getTransactionMultiplier}, so a document can never be half-classified.\n\nGrouped by which axes the type carries — see {@link MOVEMENT_CONTRACTS}, which\nis the machine-readable form of the same grouping.\n\n**Removed in the journal migration**, all with zero stored instances in prod\nAND dev, unreachable from `MANUAL_TRANSACTION_TYPES` and\n{@link getDisplayTransactionTypes}: `acquisition`, `disposal`,\n`partial_disposal`, `depreciation_tax`, `depreciation_gaap`. They were the\nonly unclassified branch, which is why `getTransactionMultiplier` used to\nthrow — a live 500 waiting on a type nothing could produce.\n\nAsset depreciation IS on the roadmap. When it lands:\n  - **`depreciation` wants to be ONE type with a `book` field** on the cost\n    object, not `depreciation_tax` + `depreciation_gaap`. As types they double\n    every future cost-only event; as a field the book is one dimension.\n    🔴 **The movement shape does NOT already exist.** This note claimed it\n    did — *\"`lines: []` + a negative `cost`, the same shape a late\n    landed-cost adjustment uses\"* — and that was wrong in three independent\n    ways, each measured (core#75):\n      1. **No contract permits it.** `places: null` means \"lines must be\n         empty\", and the only entries carrying it are the rebook pair\n         (`prep` did until api-cloudrun#1302), whose `cost` is `forbidden`. Every cost-bearing type has `places` set, and\n         `checkMovementContract` then requires at least one line — so\n         `MovementSchema` rejects `lines: []` beside a cost on **every**\n         {@link MOVEMENT_TYPES} member. `places: null` + `cost: \"required\"`\n         is a pairing {@link MOVEMENT_CONTRACTS} has never carried.\n      2. **The fold would ignore it anyway.** `applyMovementToLedger`\n         (`utils/movements.ts`) touches `total_cost_basis_cents` only inside\n         `delta > 0` / `delta < 0`, where `delta` is\n         `movementHeldDelta(lines)`. `lines: []` + $500 leaves the basis at\n         0; the same cost on one `+10` line moves it to 50000.\n      3. **And it could not reach Xero.** `xeroPostingFor`\n         (`utils/movements.ts`) terminals a cost-bearing movement whose lines\n         net to zero as `no_ownership_direction`, deliberately, because a\n         document like that is malformed today.\n    So a cost-only event needs all three gates opened, in one change: a\n    contract entry pairing `places: null` with `cost: \"required\"`, a\n    `delta === 0` arm in the fold — which owes its own decision about\n    `average_unit_cost`, since the basis moves while the quantity does not —\n    and a posting decision that is not derived from an ownership direction\n    there is none of.\n    The \"late landed-cost adjustment\" cited as precedent is not writable\n    today either, by the same mechanism. (1) and (2) are pinned in\n    `tests/movements.test.ts` and (3) in `tests/xero-posting.test.ts`, so the\n    day someone mints the contract entry is the day a pin goes red rather\n    than the day the ledger silently stops moving.\n  - **`disposal` wants to come back as its own type**, even though `write_off`\n    already covers the mechanics (`out-of-service → null` + `cost`). Finance\n    reporting a \"disposals\" line has to tell a disposal from a damage\n    write-off, and inferring that from \"is there an OOS record in `sources[]`\"\n    is inferring cause from effect — the same reason a refund is a credit-note\n    link and not a `total_cost > 0` test.\n  - `acquisition` and `partial_disposal` do NOT come back: the first is\n    `purchase`, and the second is a `disposal` whose quantity is less than\n    what's held. Quantity already says it.\n\n`transfer_increase` / `transfer_decrease` collapsed into a single\n{@link MOVEMENT_CONTRACTS} `transfer`: they existed only because one row could\nnot say \"out of A, into B\", which `location: {from, to}` now says. The\nmigration rewrites the stored pairs."
         },
         {
@@ -16129,7 +16129,7 @@
         {
           "kind": "variable",
           "name": "UNDO_MOVEMENT_TYPES",
-          "declaration": "const UNDO_MOVEMENT_TYPES: \"unprep\" | \"check_out_undo\" | \"check_in_undo\" | \"mark_lost_undo\" | \"mark_damaged_undo\" | \"mark_cleaning_undo\" | \"mark_maintenance_undo\" | \"sale_undo\" | \"sale_return_undo\" | \"sale_lost_undo\" | \"sale_damaged_undo\" | \"purchase_undo\" | \"subrent_in_undo\" | \"subrent_out_undo\" | \"return_to_supplier_undo\" | \"put_away_undo\"[];",
+          "declaration": "const UNDO_MOVEMENT_TYPES: \"unprep\" | \"check_out_undo\" | \"check_in_undo\" | \"mark_lost_undo\" | \"mark_damaged_undo\" | \"mark_cleaning_undo\" | \"mark_maintenance_undo\" | \"sale_undo\" | \"sale_return_undo\" | \"sale_lost_undo\" | \"sale_damaged_undo\" | \"purchase_undo\" | \"subrent_in_undo\" | \"subrent_out_undo\" | \"return_to_supplier_undo\" | \"put_away_undo\" | \"mark_unrecovered_undo\" | \"subrent_lost_undo\" | \"subrent_damaged_undo\" | \"subrent_cleaning_undo\" | \"subrent_maintenance_undo\"[];",
           "doc": "Every UNDO type and the forward type it says never happened — the one\ndeclaration the undo contracts are built from. Pinned against each\ntransition's inverse arm (`CUSTODY_TRANSITIONS`, `inverseTransition`) by\n`tests/custody-transitions.test.ts`, so a transition pair and its movement\npair cannot disagree.\n\n🔴 **`mark_lost_undo` mirrors `mark_lost` EXACTLY, including the widening on\nits origin.** A loss may come off the booking (`out → lost`) or off a shelf\n(`returned → lost`, api-cloudrun#1118), so its undo puts the unit back at\neither. The writer takes the destination from the consumed record's own mark\nlines — never re-derived from the breakdown.\n\n⚠️ **A rewind is an event in its own right, not a `reverses` reversal**\n(see {@link MOVEMENT_TYPES}): one un-prep can walk back part of each of\nseveral preps. What it shares with a reversal is the mirrored contract, and —\nfor the two that carry cost — the exact relief."
         },
         {
@@ -18470,8 +18470,8 @@
         {
           "kind": "variable",
           "name": "BOOKING_BREAKDOWN_TERMINAL_KEYS",
-          "declaration": "const BOOKING_BREAKDOWN_TERMINAL_KEYS: readonly [\"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\"];",
-          "doc": "The outbound stages a RENTAL booking is `complete` in: back, or out of\nservice. ⚠️ A sold line also closes at `held` (`stageCloses`); this list's\nreaders are the outbound section and unit code the custody sections replace."
+          "declaration": "const BOOKING_BREAKDOWN_TERMINAL_KEYS: readonly [\"ended\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\"];",
+          "doc": "The outbound stages a RENTAL booking is `complete` in: back, back out of\nservice, or lost and not recovered. ⚠️ **`lost` is NOT here** (ruling 212): a\nlost unit may still turn up, so it holds its booking open. A sold line also\ncloses at `held` (`stageCloses`); this list's readers are the outbound\nsection and unit code the custody sections replace. `damaged_settled` is\nabsent because no outbound step reaches it (ruling 307)."
         },
         {
           "kind": "interface",
@@ -18488,7 +18488,7 @@
         {
           "kind": "variable",
           "name": "CUSTODY_STAGES",
-          "declaration": "const CUSTODY_STAGES: readonly [\"quoted\", \"committed\", \"transit_to_holder\", \"staged\", \"held\", \"transit_to_owner\", \"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\"];",
+          "declaration": "const CUSTODY_STAGES: readonly [\"quoted\", \"committed\", \"transit_to_holder\", \"staged\", \"held\", \"transit_to_owner\", \"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\", \"damaged_settled\"];",
           "doc": "**The stored stage names, the same on both ladders** (ruling 220): the keys of\nevery booking breakdown, order and purchase roll-up, unit set and movement\ncustody pair."
         },
         {
@@ -19111,8 +19111,8 @@
         {
           "kind": "function",
           "name": "custodyOfferSources",
-          "signature": "custodyOfferSources(transition: OutboundTransitionId): CustodyStage[]",
-          "doc": "The breakdown buckets an offer draws from: a step whose slot `draws_through`\nanother (the check-out preps `committed` units on the way) reads that step's\n`from` first, then its own; every other step its own `from`. The manager's\n`sourcesOf` restated it.",
+          "signature": "custodyOfferSources(ladder: L, transition: LadderTransitionId<L>): CustodyStage[]",
+          "doc": "The breakdown buckets an offer draws from, on either ladder: a step whose slot\n`draws_through` another reads that step's `from` first, then its own; every\nother step its own `from`. The outbound check-out preps `committed` units on\nthe way; the inbound exchange take-back marks `held` units damaged on the way\nto settling them. The manager's `sourcesOf` restated it.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -19511,7 +19511,7 @@
           "kind": "function",
           "name": "legDirection",
           "signature": "legDirection(ladder: L, bookings: readonly Pick<CustodyLegBooking<L>, \"type\" | \"breakdown\">[]): PickSheetLegType",
-          "doc": "Which way a leg's work is going, from its bookings' custody.\n\n`collection` once nothing on the leg is still before the holder and some\nunit is held at a stage that does not close for its line type; else\n`delivery`. Empty → `delivery`.",
+          "doc": "Which way a leg's work is going, from its bookings' custody.\n\n`collection` once nothing on the leg is still before the holder and some\nunit is held at a stage that does not close for its line type; else\n`delivery`. Empty → `delivery`. An open off-chain stage stands at its origin\n(an open outbound `lost` is held, ruling 212); a closed one is past the leg.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -19593,7 +19593,7 @@
           "kind": "function",
           "name": "sectionForBookings",
           "signature": "sectionForBookings(ladder: L, bookings: ReadonlyArray<SectionBooking<L>>): LadderSection",
-          "doc": "**The section a set of bookings stands at**: the first work section, in chain\norder, whose `from` stage still holds open units on some booking; else\n`quoted` while any unit is still quoted; else `complete`.",
+          "doc": "**The section a set of bookings stands at**: the first work section, in chain\norder, where some booking holds open units AT its `from` (the stage itself,\nor an open off-chain stage whose origin it is, as {@link stagesOnSide} places\nit); else `quoted` while any unit is still quoted; else `complete`.\n\nAn open outbound `lost` (ruling 212) therefore holds a leg at Return, and an\ninbound one at Send Back: the same side {@link stagesOnSide} draws it on.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -28413,7 +28413,7 @@
         {
           "kind": "variable",
           "name": "CUSTODY_STAGES",
-          "declaration": "const CUSTODY_STAGES: readonly [\"quoted\", \"committed\", \"transit_to_holder\", \"staged\", \"held\", \"transit_to_owner\", \"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\"];",
+          "declaration": "const CUSTODY_STAGES: readonly [\"quoted\", \"committed\", \"transit_to_holder\", \"staged\", \"held\", \"transit_to_owner\", \"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\", \"damaged_settled\"];",
           "doc": "**The stored stage names, the same on both ladders** (ruling 220): the keys of\nevery booking breakdown, order and purchase roll-up, unit set and movement\ncustody pair."
         },
         {

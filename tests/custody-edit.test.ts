@@ -42,10 +42,13 @@ const OUTBOUND_LIVE: Readonly<Record<ComponentTypeType, readonly CustodyStage[]>
   surcharge: ["transit_to_holder", "staged"],
 };
 
-/** `inboundLiveCustody`'s keys (`isInboundLive`): a Buy arriving or in receiving; a Subrent anywhere in CFS's hands. */
+/**
+ * `inboundLiveCustody`'s keys (`isInboundLive`): a Buy arriving or in receiving; a Subrent anywhere in CFS's hands.
+ * Since W2 C10 step 5 the open out-of-service stages are live on both (rulings 226, 293): still owed, or still a claim.
+ */
 const INBOUND_LIVE: Readonly<Record<InboundBookingTypeType, readonly CustodyStage[]>> = {
-  sale: ["transit_to_holder", "staged"],
-  rental: ["transit_to_holder", "staged", "held", "transit_to_owner"],
+  sale: ["transit_to_holder", "staged", "lost", "damaged", "cleaning", "maintenance"],
+  rental: ["transit_to_holder", "staged", "held", "transit_to_owner", "lost", "damaged", "cleaning", "maintenance"],
 };
 
 /** A small deterministic PRNG, so a failing sweep reproduces. */

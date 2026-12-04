@@ -203,7 +203,7 @@ Deno.test("UnitRoster: keys are unit numbers; an empty roster is valid", () => {
 
 // ── Booking ──────────────────────────────────────────────────────────
 
-const EMPTY_SETS = { cleaning: [], damaged: [], lost: [], maintenance: [], lost_unrecovered: [], transit_to_holder: [], transit_to_owner: [], held: [], staged: [], ended: [] };
+const EMPTY_SETS = { cleaning: [], damaged: [], lost: [], maintenance: [], lost_unrecovered: [], damaged_settled: [], transit_to_holder: [], transit_to_owner: [], held: [], staged: [], ended: [] };
 
 // The flat delivery id mirrors its ref (core#103), a cross-field rule the walker cannot derive.
 const DELIVERY = {

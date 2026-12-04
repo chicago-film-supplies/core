@@ -293,8 +293,8 @@ function inboundMovementSlot(id: InboundTransitionId): string {
  * pair at most once: a movement's id is `{session}|{type}|{subject}` under the
  * ROW's sub-session (ruling 65), so a repeat would write one movement twice.
  * Keyed on the SLOT, not the transition (core#159): `staged_to_damaged` and its
- * undo both write a `receive_flag`, and the two settles (`held_to_damaged`,
- * `held_to_lost_unrecovered`) both a `return_to_supplier`. The applier (`applyInboundCustodyActions`) refuses the
+ * undo both write a `receive_flag`, and the two settles (`damaged_to_damaged_settled`,
+ * `lost_to_lost_unrecovered`) both a `return_to_supplier`. The applier (`applyInboundCustodyActions`) refuses the
  * same pairs. Make it two saves, or one action with the summed quantity.
  */
 export const InboundBookingActions: z.ZodType<InboundBookingActionType[]> = z.array(InboundBookingAction).min(1).superRefine(

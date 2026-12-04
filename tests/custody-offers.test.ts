@@ -47,6 +47,7 @@ import {
   shapeStages,
   transitionOfRetired,
 } from "./helpers/custody-baseline.ts";
+import { ruledOffersAdded } from "./helpers/custody-ruled.ts";
 
 /** A fixture offer, its retired rule id read as the transition it became. */
 interface FixtureOffer {
@@ -85,13 +86,13 @@ const UNDO_STEPS: ReadonlySet<CustodyTransitionId> = new Set(
 );
 
 /**
- * The stages today's outbound steps name. Since W2 C10 a stored key IS its
- * stage; the transit placeholders and `lost_unrecovered` are stages no
- * outbound booking reaches yet (rulings 212, 308), so the pins against today's
- * offers leave them out.
+ * The stages the outbound steps name. Since W2 C10 a stored key IS its stage;
+ * the transit placeholders (ruling 308) and `damaged_settled` (ruling 307) are
+ * stages no outbound booking reaches, so the pins leave them out.
+ * `lost_unrecovered` is reached since step 5 (ruling 212's "not recovered").
  */
 const OUTBOUND_TODAY: ReadonlySet<CustodyStage> = new Set(
-  CUSTODY_STAGES.filter((s) => !["transit_to_holder", "transit_to_owner", "lost_unrecovered"].includes(s)),
+  CUSTODY_STAGES.filter((s) => !["transit_to_holder", "transit_to_owner", "damaged_settled"].includes(s)),
 );
 const outboundKeyOf = (stage: CustodyStage): CustodyStage | undefined => OUTBOUND_TODAY.has(stage) ? stage : undefined;
 
@@ -115,7 +116,10 @@ Deno.test("custodyOffers (outbound, forward) equals the C1 menus on every cell",
       const breakdown = fullBookingBreakdown(shapeStages("outbound", shape));
       assertEquals(
         custodyOffers("outbound", { type, breakdown }, [], { canStage: true }).map(pick),
-        cell.offers.map(fromFixture).filter((o) => !UNDO_STEPS.has(o.transition)),
+        [
+          ...cell.offers.map(fromFixture).filter((o) => !UNDO_STEPS.has(o.transition)),
+          ...ruledOffersAdded("outbound", type, shape) as FixtureOffer[],
+        ],
         `${type} ${shape}`,
       );
       cells++;
@@ -159,8 +163,11 @@ Deno.test("draws_through states custodyOfferSources: a check-out takes reserved 
       ...(slot.draws_through === null ? [] : [keyOf(CUSTODY_TRANSITIONS[slot.draws_through].from)]),
       keyOf(CUSTODY_TRANSITIONS[id].from),
     ];
-    assertEquals(sources, custodyOfferSources(id), id);
+    assertEquals(sources, custodyOfferSources("outbound", id), id);
   }
+  // The inbound twin: the exchange take-back settles damaged units, marking stocked ones on the way.
+  assertEquals(custodyOfferSources("inbound", "damaged_to_damaged_settled"), ["held", "damaged"]);
+  assertEquals(custodyOfferSources("inbound", "staged_to_held"), ["staged"]);
 });
 
 Deno.test("custodyOffers (inbound) offers exactly the forward steps C1 applies that an operator sends alone", () => {
@@ -170,10 +177,11 @@ Deno.test("custodyOffers (inbound) offers exactly the forward steps C1 applies t
       const breakdown = { ...emptyBookingBreakdown(), ...shapeStages("inbound", shape) };
       const offers = custodyOffers("inbound", { type, breakdown }, [], { canStage: true });
       assertEquals(offers.filter((o) => o.direction === "undo"), [], "inbound undos are per movement");
+      // The slot flags first: a step opened at W2 (no retired rule) is never sent alone, so C1 is never asked about it.
       const applies = INBOUND_TRANSITION_IDS.filter((id) => {
         const slot = transitionSlot("inbound", id);
-        return CUSTODY_TRANSITIONS[id].direction === "forward" && cell.steps[retiredRuleOf("inbound", id)] !== null &&
-          slot.wire_allowed && slot.wire_pairing === null;
+        return CUSTODY_TRANSITIONS[id].direction === "forward" && slot.wire_allowed && slot.wire_pairing === null &&
+          cell.steps[retiredRuleOf("inbound", id)] !== null;
       });
       assertEquals(offers.map((o) => o.transition).sort(), [...applies].sort(), `${type} ${shape}`);
       offered += offers.length;
@@ -200,10 +208,12 @@ Deno.test("custodyOffers (inbound) offers each journal movement's undo by the ma
       };
       // The manager's rule, plus one fact it never needed to check: the undo applies to this line type at all
       // (C1's applier, at a cell holding units where the step put them; a Buy is never sent back).
+      // A settle-section step (every one opened at W2 among them) is undone on its record, never here.
       const reverse = inverseTransition(id);
-      const applies = isLadderTransitionId("inbound", reverse) &&
+      const undoneHere = t.direction === "forward" && slot.section !== "settle";
+      const applies = undoneHere && isLadderTransitionId("inbound", reverse) &&
         fixture.inbound[type][retiredKeyOf("inbound", t.to) ?? ""]?.steps[retiredRuleOf("inbound", reverse)] != null;
-      const expected = t.direction === "forward" && slot.section !== "settle" && applies ? reverse : null;
+      const expected = applies ? reverse : null;
       const got = custodyOffers("inbound", { type, breakdown }, [m], { canStage: true }).filter((o) => o.movement);
       assertEquals(got.map((o) => o.transition), expected === null ? [] : [expected], `${type} ${id}`);
       if (expected !== null) {

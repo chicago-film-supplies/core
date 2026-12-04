@@ -88,7 +88,7 @@ import * as oracle from "./helpers/custody-oracle.ts";
 /** Every key stated, as `applyCustodyActions` returns it. */
 function bd(partial: Partial<BookingBreakdown>): BookingBreakdown {
   return {
-    quoted: 0, committed: 0, staged: 0, held: 0, ended: 0, lost: 0, damaged: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0,
+    quoted: 0, committed: 0, staged: 0, held: 0, ended: 0, lost: 0, damaged: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0, damaged_settled: 0,
     ...partial,
   };
 }
@@ -434,9 +434,15 @@ Deno.test("custody - manager cases: forward", async (t) => {
     const r = applyCustodyActions(booking(3, { held: 3 }, "active"), [{ transition: "held_to_damaged", path_source_item: ROW, quantity: 1 }]);
     assertEquals([r.breakdown.damaged, r.breakdown.held, r.status], [1, 2, "active"]);
   });
-  await t.step("returned + lost + damaged counts toward complete", () => {
-    const r = applyCustodyActions(booking(3, { held: 1, ended: 1, lost: 1 }, "active"), [{ transition: "held_to_damaged", path_source_item: ROW, quantity: 1 }]);
+  await t.step("returned + not recovered + damaged counts toward complete", () => {
+    const r = applyCustodyActions(booking(3, { held: 1, ended: 1, lost_unrecovered: 1 }, "active"), [{ transition: "held_to_damaged", path_source_item: ROW, quantity: 1 }]);
     assertEquals([r.breakdown.damaged, r.status], [1, "complete"]);
+  });
+  await t.step("an open loss holds the booking active until marked not recovered (ruling 212)", () => {
+    const r = applyCustodyActions(booking(3, { held: 1, ended: 1, lost: 1 }, "active"), [{ transition: "held_to_damaged", path_source_item: ROW, quantity: 1 }]);
+    assertEquals([r.breakdown.damaged, r.status], [1, "active"]);
+    const done = applyCustodyActions(booking(3, { ended: 1, lost: 1, damaged: 1 }, "active"), [{ transition: "lost_to_lost_unrecovered", path_source_item: ROW, quantity: 1 }]);
+    assertEquals([done.breakdown.lost, done.breakdown.lost_unrecovered, done.status], [0, 1, "complete"]);
   });
   await t.step("🔴 Mark Lost from reserved is now REFUSED (gap G1) — the manager moved reserved → lost", () => {
     assertThrows(() => applyCustodyActions(booking(3, { committed: 3 }), [{ transition: "held_to_lost", path_source_item: ROW, quantity: 1 }]), CustodyRefusal);
@@ -537,7 +543,8 @@ Deno.test("custody - deriveLadderStatus (outbound) is total over every breakdown
   for (const type of ["rental", "sale", "service", "surcharge"] as const) {
     for (const b of statesAt(3, KEYS)) {
       // The oracle states each row from its own definition, not through isBookingClosed.
-      const work = b.quoted + b.committed + b.staged + (type === "rental" ? b.held : 0);
+      // An open loss is still work on every type (ruling 212).
+      const work = b.quoted + b.committed + b.staged + (type === "rental" ? b.held : 0) + b.lost;
       const pastPrep = b.held + b.ended + b.lost + b.damaged + b.cleaning + b.maintenance;
       const expected = work === 0
         ? "complete"
@@ -897,7 +904,7 @@ Deno.test("custody - every core enforced_by ref names a file that contains its a
       }
     }
   }
-  assertEquals(slots, 40);
+  assertEquals(slots, 56);
   assert(checked >= slots, `only ${checked} core refs over ${slots} slots`);
 });
 
@@ -1029,11 +1036,13 @@ Deno.test("custody - custodyMovementTypes: the rental set is the api's LADDER_MO
   assertEquals(new Set(custodyMovementTypes("rental")), new Set([
     "prep", "check_out", "check_in", "mark_damaged", "mark_lost", "unprep", "check_out_undo", "check_in_undo",
     "mark_lost_undo", "mark_damaged_undo", "mark_cleaning", "mark_cleaning_undo", "mark_maintenance",
-    "mark_maintenance_undo", "flag",
+    "mark_maintenance_undo", "flag", "mark_unrecovered", "mark_unrecovered_undo",
   ]));
   assertEquals(custodyMovementTypes("sale"), [
     "prep", "unprep", "sale", "sale_undo", "sale_return", "sale_return_undo",
     "sale_lost", "sale_lost_undo", "sale_damaged", "sale_damaged_undo",
+    // W2 C10 step 5 (ruling 212): one "not recovered" pair for every line type.
+    "mark_unrecovered", "mark_unrecovered_undo",
   ]);
   assertEquals(custodyMovementTypes("service"), []);
 });
@@ -1055,11 +1064,12 @@ Deno.test("custody - isReleasingRewind: every rule arm, as the api's line-nettin
   // back on a shelf, a sale_return_undo takes them off, and the custody-only
   // loss undos move nothing.
   const releasing: Record<"rental" | "sale", Set<string>> = {
+    // `lost_unrecovered_to_lost` (W2, ruling 212): reopening a loss moves nothing physical.
     rental: new Set([
       "staged_to_committed", "held_to_staged", "lost_to_held", "lost_to_ended",
-      "damaged_to_ended", "cleaning_to_ended", "maintenance_to_ended",
+      "damaged_to_ended", "cleaning_to_ended", "maintenance_to_ended", "lost_unrecovered_to_lost",
     ]),
-    sale: new Set(["staged_to_committed", "held_to_staged", "lost_to_held", "damaged_to_held"]),
+    sale: new Set(["staged_to_committed", "held_to_staged", "lost_to_held", "damaged_to_held", "lost_unrecovered_to_lost"]),
   };
   let checked = 0;
   for (const transition of OUTBOUND_TRANSITION_IDS) {
@@ -1076,7 +1086,7 @@ Deno.test("custody - isReleasingRewind: every rule arm, as the api's line-nettin
       checked++;
     }
   }
-  assertEquals(checked, 38);
+  assertEquals(checked, 42);
 });
 
 Deno.test("custody - splitLeadingReleases stops at the first transition that is not a releasing rewind", () => {
@@ -1315,7 +1325,7 @@ Deno.test("custody - extensionUndoRefusal: one rule for the route, the transacti
     quantity_ordered: over.quantity_ordered ?? 2,
     units: over.units === undefined || over.units === null
       ? null
-      : { cleaning: [], damaged: [], lost: [], maintenance: [], lost_unrecovered: [], transit_to_holder: [], transit_to_owner: [], held: over.units, staged: [], ended: [] },
+      : { cleaning: [], damaged: [], lost: [], maintenance: [], lost_unrecovered: [], damaged_settled: [], transit_to_holder: [], transit_to_owner: [], held: over.units, staged: [], ended: [] },
   });
   const rebookIn = (units: number[] = []) => ({
     uid: "m1",
@@ -1513,14 +1523,14 @@ Deno.test("custody - planCustodyTransfer: never creates custody; cross-product m
 Deno.test("custody - substitutionCapacity: prepped units move; anything past the prep shelf, or a tracked unit, refuses", () => {
   assertEquals(substitutionCapacity({ uid: "x", breakdown: bd({ staged: 2, committed: 1 }) }), { staged: 2, refusal: null });
   assert(substitutionCapacity({ uid: "x", breakdown: bd({ held: 1, staged: 1 }) }).refusal?.includes("past the prep shelf"));
-  assert(substitutionCapacity({ uid: "x", breakdown: bd({ staged: 1 }), units: { cleaning: [], damaged: [], lost: [], maintenance: [], lost_unrecovered: [], transit_to_holder: [], transit_to_owner: [], held: [], staged: [5], ended: [] } }).refusal?.includes("tracked by number"));
+  assert(substitutionCapacity({ uid: "x", breakdown: bd({ staged: 1 }), units: { cleaning: [], damaged: [], lost: [], maintenance: [], lost_unrecovered: [], damaged_settled: [], transit_to_holder: [], transit_to_owner: [], held: [], staged: [5], ended: [] } }).refusal?.includes("tracked by number"));
 });
 
 // ── offers on a tracked booking ──────────────────────────────────────
 
 Deno.test("custody - custodyOfferSources and a unit-aware expandCustodyOffer", () => {
-  assertEquals(custodyOfferSources("staged_to_held"), ["committed", "staged"]);
-  assertEquals(custodyOfferSources("held_to_ended"), ["held"]);
+  assertEquals(custodyOfferSources("outbound", "staged_to_held"), ["committed", "staged"]);
+  assertEquals(custodyOfferSources("outbound", "held_to_ended"), ["held"]);
   const sets = (staged: number[]) => ({ ...emptyBookingUnitSets(), staged });
   // 2 prepped and named (3, 4), 1 prepped untracked, 1 reserved: picking 3, 7, 8 sends 3 out,
   // lets 7 stand for the untracked prepped unit, and preps 8 on the way.

@@ -14,11 +14,11 @@
  * @module
  */
 import {
-  BOOKING_BREAKDOWN_TERMINAL_KEYS,
   type CustodyStage,
   type DocSourceType,
   isCustomerCustodyStep,
   MAX_UNITS_PER_ROSTER,
+  OFF_CHAIN_STAGES,
   type Movement,
   OOS_FLAG_REASONS,
   type OOSFlagReasonType,
@@ -381,7 +381,13 @@ export class RosterFoldError extends Error {
 }
 
 const FLAG_REASONS: ReadonlySet<string> = new Set(OOS_FLAG_REASONS);
-const TERMINAL_BUCKETS: ReadonlySet<string> = new Set(BOOKING_BREAKDOWN_TERMINAL_KEYS);
+/**
+ * The buckets whose units are with NO booking on the roster: `ended` (back on a
+ * shelf) and every off-chain stage (at a record, on a shelf, or gone). Not the
+ * terminal keys: an outbound `lost` is OPEN since ruling 212, and its units are
+ * still away at their record, never with the booking.
+ */
+const OFF_BOOKING_BUCKETS: ReadonlySet<string> = new Set<string>(["ended", ...OFF_CHAIN_STAGES]);
 
 function asFlag(reason: string | null | undefined): OOSFlagReasonType | null {
   return reason != null && FLAG_REASONS.has(reason) ? reason as OOSFlagReasonType : null;
@@ -519,8 +525,8 @@ function destination(
  *
  * The arm is keyed on the custody bucket the pair carries (`custody.from` on
  * `rebook_out`, `custody.to` on `rebook_in`). Only `out` moves the roster. A
- * TERMINAL bucket (`returned` and the out-of-service keys — a complete order's
- * repoint or grain carry, api-cloudrun#1313) moves the booking's unit SETS and
+ * bucket off the booking (`ended` and the off-chain stages, open `lost` included —
+ * a repoint or grain carry, api-cloudrun#1313) moves the booking's unit SETS and
  * leaves the roster as it is: a returned, lost, damaged, cleaning or
  * maintenance unit stands on a shelf, at a record, or nowhere (written off),
  * and is never with a booking. So a terminal half refuses a unit the roster
@@ -538,7 +544,7 @@ function foldRebook(
   if (m.uid_booking === null) throw new RosterFoldError(`"${m.type}" names units but no booking`);
   const bucket = m.type === "rebook_out" ? m.custody?.from : m.custody?.to;
   if (bucket !== "held") {
-    if (!TERMINAL_BUCKETS.has(bucket ?? "")) {
+    if (!OFF_BOOKING_BUCKETS.has(bucket ?? "")) {
       throw new RosterFoldError(`"${m.type}" names units in ${bucket ?? "no"} custody, which a rebook cannot carry`);
     }
     for (const { number: n } of m.units) {

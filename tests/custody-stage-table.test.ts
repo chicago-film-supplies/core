@@ -10,9 +10,11 @@
  * cell written out by hand, compared to the derived predicates.
  *
  * ⭐ **A change to the custody model is a visible edit here.** Rulings 212
- * (`lost` opens, `lost_unrecovered` terminal) and 226 (inbound `damaged`
- * splits) change cells of this table; each change is a diff of the literal,
- * never a silent consequence of a table edit elsewhere.
+ * (`lost` opens, `lost_unrecovered` terminal), 226 (inbound `damaged` splits
+ * into the open `damaged` and the terminal `damaged_settled`, ruling 307) and
+ * 293 (a Subrent's open out-of-service stages are live) changed cells of this
+ * table at W2 C10 step 5; each change is a diff of the literal, never a silent
+ * consequence of a table edit elsewhere.
  *
  * Each cell is four characters, one per question, `-` for no:
  *
@@ -52,11 +54,13 @@ const OUTBOUND_SOLD: Column = {
   held: "-C-H",
   transit_to_owner: "-C-H",
   ended: "OC-H",
-  lost: "-C-H",
+  // Ruling 212: open until recovered or not.
+  lost: "---H",
   damaged: "-C-H",
   cleaning: "-C-H",
   maintenance: "-C-H",
   lost_unrecovered: "-C-H",
+  damaged_settled: "-C-H",
 };
 
 /** The expected table: `<ladder>:<line type>` → stage → cell. */
@@ -69,11 +73,14 @@ export const STAGE_TABLE: Readonly<Record<string, Column>> = {
     held: "O-LH",
     transit_to_owner: "O-LH",
     ended: "OC-H",
-    lost: "OC-H",
+    // Ruling 212: a lost unit holds the booking open, and is in nobody's hands.
+    lost: "O--H",
     damaged: "OC-H",
     cleaning: "OC-H",
     maintenance: "OC-H",
     lost_unrecovered: "OC-H",
+    // Ruling 307: reached by no outbound step.
+    damaged_settled: "OC-H",
   },
   "outbound:sale": OUTBOUND_SOLD,
   "outbound:service": OUTBOUND_SOLD,
@@ -87,11 +94,15 @@ export const STAGE_TABLE: Readonly<Record<string, Column>> = {
     held: "OC-H",
     transit_to_owner: "OC-H",
     ended: "-C-H",
-    lost: "O--H",
-    damaged: "OC-H",
-    cleaning: "O--H",
-    maintenance: "O--H",
+    // Open and live on this ladder (rulings 226, 293). A Buy reaches only `damaged`
+    // (received broken, a vendor claim); its loss after receipt is a shelf event (ruling 225).
+    lost: "O-LH",
+    damaged: "O-LH",
+    cleaning: "O-LH",
+    maintenance: "O-LH",
+    // Settled: back with the vendor (ruling 248).
     lost_unrecovered: "-C-H",
+    damaged_settled: "-C-H",
   },
   // A Subrent: never owned, done once sent back or settled.
   "inbound:rental": {
@@ -102,11 +113,13 @@ export const STAGE_TABLE: Readonly<Record<string, Column>> = {
     held: "--LH",
     transit_to_owner: "--LH",
     ended: "-C-H",
-    lost: "---H",
-    damaged: "-C-H",
-    cleaning: "---H",
-    maintenance: "---H",
+    // Ruling 293: still supplying and still owed, so live for the keep and the cancel refusal.
+    lost: "--LH",
+    damaged: "--LH",
+    cleaning: "--LH",
+    maintenance: "--LH",
     lost_unrecovered: "-C-H",
+    damaged_settled: "-C-H",
   },
 };
 

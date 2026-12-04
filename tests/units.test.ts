@@ -101,13 +101,13 @@ Deno.test("suggestUnits: not enough is null; zero is empty; order of input is ir
 
 function bd(partial: Partial<BookingBreakdown>): BookingBreakdown {
   return {
-    quoted: 0, committed: 0, staged: 0, held: 0, ended: 0, lost: 0, damaged: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0,
+    quoted: 0, committed: 0, staged: 0, held: 0, ended: 0, lost: 0, damaged: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0, damaged_settled: 0,
     ...partial,
   };
 }
 
 function sets(partial: Partial<BookingUnitSetsType> = {}): BookingUnitSetsType {
-  return { cleaning: [], damaged: [], lost: [], maintenance: [], lost_unrecovered: [], transit_to_holder: [], transit_to_owner: [], held: [], staged: [], ended: [], ...partial };
+  return { cleaning: [], damaged: [], lost: [], maintenance: [], lost_unrecovered: [], damaged_settled: [], transit_to_holder: [], transit_to_owner: [], held: [], staged: [], ended: [], ...partial };
 }
 
 function tracked(breakdown: Partial<BookingBreakdown>, units: Partial<BookingUnitSetsType> = {}) {

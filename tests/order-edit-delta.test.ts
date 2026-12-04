@@ -79,6 +79,7 @@ const breakdown = (b: Partial<BookingCustodyFacts["breakdown"]>): BookingCustody
   transit_to_holder: 0,
   transit_to_owner: 0,
   lost_unrecovered: 0,
+  damaged_settled: 0,
   quoted: 0,
   committed: 0,
   staged: 0,

@@ -77,12 +77,16 @@ export const RETIRED_RULE_TRANSITION: {
     put_away_undo: "held_to_staged",
     send_back: "held_to_ended",
     send_back_undo: "ended_to_held",
-    settle_damaged: "held_to_damaged",
-    settle_damaged_undo: "damaged_to_held",
+    // Rulings 212, 226 (C10 step 5): a settle ENDS an open stage now. The retired settles
+    // went straight from stocked; `settle_damaged`'s take-back is the settle drawing through
+    // the mark (`draws_through: "held_to_damaged"`), and `settle_lost` is made only in the
+    // record's return_to_supplier commit, after the loss moved the hire to `lost`.
+    settle_damaged: "damaged_to_damaged_settled",
+    settle_damaged_undo: "damaged_settled_to_damaged",
     receive_damaged: "staged_to_damaged",
     receive_damaged_undo: "damaged_to_staged",
-    settle_lost: "held_to_lost_unrecovered",
-    settle_lost_undo: "lost_unrecovered_to_held",
+    settle_lost: "lost_to_lost_unrecovered",
+    settle_lost_undo: "lost_unrecovered_to_lost",
   },
 };
 

@@ -114,6 +114,17 @@ export const MOVEMENT_KIND_CODES: readonly [
   "count_close",
   "enroll",
   "unenroll",
+  "mark_unrecovered",
+  "mark_unrecovered_undo",
+  "subrent_lost",
+  "subrent_lost_undo",
+  "subrent_damaged",
+  "subrent_damaged_undo",
+  "subrent_cleaning",
+  "subrent_cleaning_undo",
+  "subrent_maintenance",
+  "subrent_maintenance_undo",
+  "subrent_reclassify",
 ] = [
   "prep",
   "check_out",
@@ -174,6 +185,18 @@ export const MOVEMENT_KIND_CODES: readonly [
   "count_close",
   "enroll",
   "unenroll",
+  // ── appended at the W2 cutover (rulings 212, 226, 287, 309): never reorder above this line ──
+  "mark_unrecovered",
+  "mark_unrecovered_undo",
+  "subrent_lost",
+  "subrent_lost_undo",
+  "subrent_damaged",
+  "subrent_damaged_undo",
+  "subrent_cleaning",
+  "subrent_cleaning_undo",
+  "subrent_maintenance",
+  "subrent_maintenance_undo",
+  "subrent_reclassify",
 ];
 
 /** One {@link MOVEMENT_KIND_CODES} member: the type segment of a movement id. */
@@ -508,6 +531,24 @@ export const MOVEMENT_KINDS: Readonly<Record<MovementKindCode, MovementKind>> = 
   ),
   enroll: PLACE("enroll"),
   unenroll: PLACE("unenroll"),
+  // ── W2 (rulings 212, 226): custody only ──
+  mark_unrecovered: PLACE(
+    "mark_unrecovered",
+    "an open loss is closed: the unit is already at its record, and an owned unit's write-off is its own movement",
+  ),
+  mark_unrecovered_undo: PLACE("mark_unrecovered_undo"),
+  subrent_lost: PLACE("subrent_lost", "the hire's half of a mark: the outbound mark moved the unit, and a supplier's unit carries no basis"),
+  subrent_lost_undo: PLACE("subrent_lost_undo"),
+  subrent_damaged: PLACE("subrent_damaged", "the hire's half of a mark: the outbound mark moved the unit, and a supplier's unit carries no basis"),
+  subrent_damaged_undo: PLACE("subrent_damaged_undo"),
+  subrent_cleaning: PLACE("subrent_cleaning", "the hire's half of a mark: the outbound mark moved the unit, and a supplier's unit carries no basis"),
+  subrent_cleaning_undo: PLACE("subrent_cleaning_undo"),
+  subrent_maintenance: PLACE(
+    "subrent_maintenance",
+    "the hire's half of a mark: the outbound mark moved the unit, and a supplier's unit carries no basis",
+  ),
+  subrent_maintenance_undo: PLACE("subrent_maintenance_undo"),
+  subrent_reclassify: PLACE("subrent_reclassify", "the hire's half of a reclassification; it moves no unit and no cost"),
 };
 
 // ── Derivation and the refine ────────────────────────────────────────

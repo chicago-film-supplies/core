@@ -26,6 +26,7 @@
 import {
   type BookingLadderType,
   chainIndex,
+  CUSTODY_LADDERS,
   CUSTODY_STAGES,
   isChainStage,
   type LadderLineType,
@@ -102,7 +103,8 @@ function isDivider(item: CustodyLegItem): boolean {
  *
  * `collection` once nothing on the leg is still before the holder and some
  * unit is held at a stage that does not close for its line type; else
- * `delivery`. Empty → `delivery`.
+ * `delivery`. Empty → `delivery`. An open off-chain stage stands at its origin
+ * (an open outbound `lost` is held, ruling 212); a closed one is past the leg.
  */
 export function legDirection<L extends BookingLadderType>(
   ladder: L,
@@ -115,10 +117,17 @@ export function legDirection<L extends BookingLadderType>(
     const stages = b.breakdown ?? {};
     for (const stage of CUSTODY_STAGES) {
       const units = stages[stage] ?? 0;
-      if (units <= 0 || !isChainStage(stage)) continue;
-      const at = chainIndex(stage);
+      if (units <= 0) continue;
+      const closes = stageCloses(ladder, b.type, stage);
+      let at: number;
+      if (isChainStage(stage)) at = chainIndex(stage);
+      else {
+        const origin = CUSTODY_LADDERS[ladder].stages[stage].origin;
+        if (closes || origin === null) continue;
+        at = chainIndex(origin);
+      }
       if (at < held) pendingBefore = true;
-      else if (at === held && !stageCloses(ladder, b.type, stage)) inFlight = true;
+      else if (at === held && !closes) inFlight = true;
     }
   }
   return !pendingBefore && inFlight ? "collection" : "delivery";

@@ -40,7 +40,7 @@ const booking = (
 
 Deno.test("emptyBookingsBreakdown returns all-zero shape", () => {
   assertEquals(emptyBookingsBreakdown(), {
-    quoted: 0, committed: 0, staged: 0, held: 0, ended: 0, lost: 0, damaged: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0,
+    quoted: 0, committed: 0, staged: 0, held: 0, ended: 0, lost: 0, damaged: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0, damaged_settled: 0,
   });
 });
 
@@ -82,7 +82,7 @@ Deno.test("sumBookingsBreakdown rolls up across bookings", () => {
     { breakdown: sample({ damaged: 1 }) },
   ];
   assertEquals(sumBookingsBreakdown(bookings), {
-    quoted: 0, committed: 0, staged: 0, held: 5, ended: 1, lost: 0, damaged: 1, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0,
+    quoted: 0, committed: 0, staged: 0, held: 5, ended: 1, lost: 0, damaged: 1, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0, damaged_settled: 0,
   });
 });
 
@@ -97,7 +97,9 @@ Deno.test("applyBookingBreakdownDelta mutates roll-up by next - prev", () => {
 Deno.test("isBookingClosed: rental requires out === 0", () => {
   assertEquals(isBookingClosed(booking("rental", { ended: 5 })), true);
   assertEquals(isBookingClosed(booking("rental", { held: 1, ended: 4 })), false);
-  assertEquals(isBookingClosed(booking("rental", { ended: 3, lost: 1, damaged: 1 })), true);
+  assertEquals(isBookingClosed(booking("rental", { ended: 3, lost_unrecovered: 1, damaged: 1 })), true);
+  // Ruling 212: a reported loss is open until found or marked not recovered.
+  assertEquals(isBookingClosed(booking("rental", { ended: 3, lost: 1, damaged: 1 })), false);
 });
 
 Deno.test("isBookingClosed: sale treats out as terminal", () => {
@@ -153,7 +155,7 @@ Deno.test("isOrderBookingsClosed: mixed, sales out + rentals all returned → cl
     isOrderBookingsClosed([
       booking("sale", { held: 2 }),
       booking("rental", { ended: 3 }),
-      booking("rental", { ended: 2, lost: 1 }),
+      booking("rental", { ended: 2, lost_unrecovered: 1 }),
     ]),
     true,
   );
@@ -219,7 +221,7 @@ Deno.test("calculateBookingBreakdown: reserved preserves in-flight progress", ()
   const prev = sample({ committed: 0, staged: 3, held: 2, ended: 1, lost: 1, damaged: 1 });
   const next = calculateBookingBreakdown("committed", "rental", 10, prev);
   assertEquals(next, {
-    quoted: 0, committed: 2, staged: 3, held: 2, ended: 1, lost: 1, damaged: 1, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0,
+    quoted: 0, committed: 2, staged: 3, held: 2, ended: 1, lost: 1, damaged: 1, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0, damaged_settled: 0,
   });
   assertEquals(sumBookingBreakdown(next), 10);
 });
@@ -283,7 +285,7 @@ Deno.test("calculateBookingBreakdown: no order status changes a custody key, ove
   walk(0, 4, {});
   const history = [
     "transit_to_holder", "staged", "held", "transit_to_owner", "ended",
-    "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered",
+    "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered", "damaged_settled",
   ] as const;
   let checked = 0;
   for (const status of ["draft", "quoted", "committed", "active", "complete", "canceled"] as const) {
@@ -297,8 +299,8 @@ Deno.test("calculateBookingBreakdown: no order status changes a custody key, ove
       }
     }
   }
-  // 1,365 breakdowns: every way to spread 4 units over the 12 stages.
-  assertEquals(checked, 6 * 2 * 1365 * 4);
+  // 1,820 breakdowns: every way to spread 4 units over the 13 stages.
+  assertEquals(checked, 6 * 2 * 1820 * 4);
 });
 
 Deno.test("calculateBookingBreakdown: complete service/surcharge → all zeros, NOT quantity", () => {
@@ -425,7 +427,9 @@ Deno.test("P2b: sums and deltas reach the new keys", () => {
 });
 
 Deno.test("P2b: terminalQuantity and sumBreakdownKeys reach every terminal key", () => {
-  assertEquals(terminalQuantity(sample({ ended: 1, lost: 1, damaged: 1 })), 3);
+  assertEquals(terminalQuantity(full({ ended: 1, lost_unrecovered: 1, damaged: 1 })), 3);
+  // Ruling 212: an open loss is not terminal.
+  assertEquals(terminalQuantity(sample({ ended: 1, lost: 1, damaged: 1 })), 2);
   assertEquals(terminalQuantity(full({ ended: 1, cleaning: 2, maintenance: 3 })), 6);
   assertEquals(sumBreakdownKeys(sample(), ["cleaning", "maintenance"]), 0);
 });

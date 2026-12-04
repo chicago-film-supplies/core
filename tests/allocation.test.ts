@@ -68,6 +68,7 @@ const heldBreakdown = (committed: number): ReservingBooking["breakdown"] => ({
   transit_to_holder: 0,
   transit_to_owner: 0,
   lost_unrecovered: 0,
+  damaged_settled: 0,
   damaged: 0,
   lost: 0,
   held: 0,
