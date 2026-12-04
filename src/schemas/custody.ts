@@ -1,24 +1,23 @@
 /**
- * The custody ruleset: which change to a booking's breakdown is LEGAL, and
- * which movement records it.
+ * The outbound custody wire and the ownership rule: what an operator sends to
+ * move an order's booking, and which stages CFS still owns.
  *
- * One row per legal step. The api's booking lever refuses anything that is not
- * a sequence of these rows, the manager builds its menus from them, and a
- * repair script decomposes a breakdown delta into them. Before this table the
- * rule lived in three places — the manager's menus and its breakdown flattening,
- * the alternates vocabulary in the since-deleted `fulfillment-stage` module, and the api's
- * `deriveCustodyTransitions`, which reverse-engineered movements from an
- * absolute breakdown — and they had drifted: the manager offered
- * `reserved → lost` and the api accepted it with no movement and no record.
+ * The rules themselves are `CUSTODY_TRANSITIONS` (`schemas/custody-transitions.ts`),
+ * one table for both ladders keyed by stage transition (ruling 221, W2 C11). It
+ * replaced a per-ladder rule table here, which in turn replaced three drifted
+ * copies (the manager's menus, the alternates vocabulary in the since-deleted
+ * `fulfillment-stage` module, and the api's `deriveCustodyTransitions`): the
+ * manager had offered `reserved → lost` and the api accepted it with no
+ * movement and no record. This module reads that table for the wire refines,
+ * the movement-id slot and the loss-undo ordering.
  *
- * ## What a row does NOT restate
+ * ## What a transition does NOT restate
  *
  * Places, cost, booking, custody mode and service mode belong to
- * {@link MOVEMENT_CONTRACTS}, and a row names only its movement TYPE. What the
- * contracts lack, and what this table adds, is the binding between a type and
- * the custody pair it carries: nothing checked that a `check_in` moves
- * `out → returned` until this existed. `tests/custody.test.ts` cross-checks
- * every row against the contracts and {@link CUSTODY_PLACE_KINDS}.
+ * {@link MOVEMENT_CONTRACTS}, and an arm names only its movement TYPE. What the
+ * contracts lack, and what the transition table adds, is the binding between a
+ * type and the custody pair it carries. `tests/custody-transitions.test.ts`
+ * cross-checks every slot against the contracts and the ladder's place kinds.
  *
  * ## Kept apart from the propagation catalog, on purpose
  *
@@ -29,12 +28,12 @@
  *
  * ## Sales (stock campaign decision 5)
  *
- * A sale's `out` is the customer's (`ownsKey`), so its rows split two ways:
+ * A sale's `held` is the customer's (`ownsKey`), so its sale arms split two ways:
  *
- * - `out → lost` / `out → damaged` and their undos write `sale_lost` /
+ * - `held → lost` / `held → damaged` and their undos write `sale_lost` /
  *   `sale_damaged` (and `_undo`): CUSTODY-ONLY movements with no place and no
  *   cost, so the journal replays. They wrote nothing until P1 (gap G6).
- * - the rewinds `check_out_undo` / `check_in_undo` write `sale_undo` /
+ * - the rewinds `held_to_staged` / `ended_to_held` write `sale_undo` /
  *   `sale_return_undo`: TYPED REVERSALS that move ownership and carry the exact
  *   basis back (api-cloudrun#1054).
  *
@@ -54,7 +53,16 @@ import {
   type OutOfServiceKeyType,
 } from "./_breakdown.ts";
 import type { MovementTypeType } from "./transaction.ts";
-import type { EnforcementRef } from "./propagation/types.ts";
+import {
+  CUSTODY_TRANSITIONS,
+  INBOUND_TRANSITION_IDS,
+  type InboundTransitionId,
+  isLadderTransitionId,
+  OUTBOUND_TRANSITION_IDS,
+  type OutboundTransitionId,
+  transitionSlot,
+  type TransitionWireExtra,
+} from "./custody-transitions.ts";
 import { COMPONENT_TYPES, type ComponentTypeType, type OOSFlagReasonType } from "./common.ts";
 import { isCollectionLineType } from "./order.ts";
 
@@ -110,800 +118,6 @@ export const OWNED_KEYS_BY_TYPE: Readonly<Record<ComponentTypeType, readonly Cus
   return table;
 })();
 
-// ── Rule ids ─────────────────────────────────────────────────────────
-
-/**
- * Every custody rule id. A literal list with its union derived from it, the
- * same spelling as `MOVEMENT_TYPES`: the wire validates against it at runtime,
- * and `tests/custody.test.ts` asserts it equals the table's ids in both
- * directions, so a row with no id here and an id with no row both fail.
- *
- * The manager de-duplicates its menus by these ids, never by a label.
- */
-export const CUSTODY_RULE_IDS = [
-  // the ladder
-  "prep",
-  "unprep",
-  "check_out",
-  "check_out_undo",
-  "check_in",
-  "check_in_undo",
-  // a loss at the customer
-  "mark_lost",
-  "mark_lost_undo",
-  "mark_damaged",
-  "mark_damaged_undo",
-  // a loss found after the return (api-cloudrun#1118)
-  "mark_lost_returned",
-  "mark_lost_returned_undo",
-  "flag_damaged_returned",
-  "flag_damaged_returned_undo",
-  // cleaning / maintenance as booking buckets (P2b, owner 2026-09-30) — the
-  // `mark_damaged` / `flag_damaged_returned` rows, once per reason
-  "mark_cleaning",
-  "mark_cleaning_undo",
-  "mark_maintenance",
-  "mark_maintenance_undo",
-  "flag_cleaning_returned",
-  "flag_cleaning_returned_undo",
-  "flag_maintenance_returned",
-  "flag_maintenance_returned_undo",
-  // a record reclassified among the three flag reasons: a bucket move (gap G3)
-  "reclassify_damaged_to_cleaning",
-  "reclassify_damaged_to_maintenance",
-  "reclassify_cleaning_to_damaged",
-  "reclassify_cleaning_to_maintenance",
-  "reclassify_maintenance_to_damaged",
-  "reclassify_maintenance_to_cleaning",
-] as const;
-
-/** One custody rule id. */
-export type CustodyRuleId = typeof CUSTODY_RULE_IDS[number];
-/** Zod schema for {@link CustodyRuleId}. */
-export const CustodyRuleIdEnum: z.ZodType<CustodyRuleId> = z.enum(CUSTODY_RULE_IDS);
-
-// ── The row ──────────────────────────────────────────────────────────
-
-/**
- * What one booking type does under a rule. `movement: null` is LEGAL WITH NO
- * MOVEMENT (a sale's `out → lost`); a type that may not take the rule at all has
- * no arm (`null` on the row).
- */
-export interface CustodyArm {
-  movement: MovementTypeType | null;
-}
-
-/**
- * One side of a flag row's service axis.
- *
- * - `none` — in service on that side;
- * - `damaged` / `cleaning` / `maintenance` — that flag.
- */
-export type CustodyServiceSide = "none" | "damaged" | "cleaning" | "maintenance";
-
-/** A flag row's service axis. */
-export interface CustodyServiceShape {
-  from: CustodyServiceSide;
-  to: CustodyServiceSide;
-}
-
-/**
- * One legal custody step. Every row moves units between two breakdown keys
- * (`from !== to`, asserted by `tests/custody.test.ts`), so its movement carries
- * `{from, to}` as its custody pair and sets `uid_booking`.
- */
-export interface CustodyRule {
-  id: CustodyRuleId;
-  from: CustodyStage;
-  to: CustodyStage;
-  /** `null` ⇒ a rental may not take this step. */
-  rental: CustodyArm | null;
-  /** `null` ⇒ a sale may not take this step. */
-  sale: CustodyArm | null;
-  /** The flag movement's service axis; `null` on every non-flag row. */
-  service: CustodyServiceShape | null;
-  /** `undo` ⇒ says the forward step never happened. Undos apply first in a save. */
-  direction: "forward" | "undo";
-  /** Menu grouping: which stage of the ladder the step belongs to. */
-  stage: "prep" | "checkout" | "return" | "service";
-  /** The rule that walks this one back, or `null`. */
-  inverse: CustodyRuleId | null;
-  /** Whether the out-of-service record the step opens may be billed to the customer. */
-  billable: boolean;
-  /** One sentence for a reader, and for the generated rung table. */
-  description: string;
-  /** What enforces the row, in the propagation catalog's terms. */
-  enforced_by: EnforcementRef[];
-}
-
-const RENTAL_ONLY = (movement: MovementTypeType): Pick<CustodyRule, "rental" | "sale"> => ({
-  rental: { movement },
-  sale: null,
-});
-
-const TABLE_TEST: EnforcementRef = {
-  kind: "test",
-  ref: "core/tests/custody.test.ts::every row agrees with MOVEMENT_CONTRACTS",
-  clause: "the row's movement carries its custody pair in places of the right kind",
-  gates: true,
-};
-
-/**
- * The table. Order is display order within a stage; nothing reads position as
- * meaning.
- *
- * ⚠️ **There is no row for `quoted`/`reserved`/`prepped → lost/damaged`, and
- * that is gap G1 closing rather than a hole.** A unit that never left the
- * building is not lost at a customer; the fulfillment offers `unprep` plus a
- * shelf out-of-service record instead (owner ruling, 2026-09-29).
- *
- * ⚠️ **Multi-hop moves are SEQUENCES of rows** — `reserved → out` is
- * `[prep, check_out]` — so the table never needs a skip-ahead row.
- */
-export const CUSTODY_RULES: readonly CustodyRule[] = [
-  // ── the ladder ──
-  {
-    id: "prep",
-    from: "committed",
-    to: "staged",
-    rental: { movement: "prep" },
-    sale: { movement: "prep" },
-    service: null,
-    direction: "forward",
-    stage: "prep",
-    inverse: "unprep",
-    billable: false,
-    description: "Move reserved units off their shelf to a staging location (the store's default staging location unless the operator picks another).",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "unprep",
-    from: "staged",
-    to: "committed",
-    rental: { movement: "unprep" },
-    // Never crosses the ownership boundary, so a sale has no basis question here.
-    sale: { movement: "unprep" },
-    service: null,
-    direction: "undo",
-    stage: "prep",
-    inverse: "prep",
-    billable: false,
-    description: "Put prepped units back as merely reserved: they return from staging to the shelf they were prepped from.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "check_out",
-    from: "staged",
-    to: "held",
-    rental: { movement: "check_out" },
-    sale: { movement: "sale" },
-    service: null,
-    direction: "forward",
-    stage: "checkout",
-    inverse: "check_out_undo",
-    billable: false,
-    description: "Send prepped units to the customer. A sale's units leave CFS ownership here.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "check_out_undo",
-    from: "held",
-    to: "staged",
-    rental: { movement: "check_out_undo" },
-    // A typed reversal of the sale: ownership comes back with its exact basis.
-    sale: { movement: "sale_undo" },
-    service: null,
-    direction: "undo",
-    stage: "checkout",
-    inverse: "check_out",
-    billable: false,
-    description: "A check-out that never happened: the units go back to the shelf they left.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "check_in",
-    from: "held",
-    to: "ended",
-    rental: { movement: "check_in" },
-    sale: { movement: "sale_return" },
-    service: null,
-    direction: "forward",
-    stage: "return",
-    inverse: "check_in_undo",
-    billable: false,
-    description: "Units come back from the customer onto the store's arrival location.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "check_in_undo",
-    from: "ended",
-    to: "held",
-    rental: { movement: "check_in_undo" },
-    // Relieves exactly what the return restored, refunded or not.
-    sale: { movement: "sale_return_undo" },
-    service: null,
-    direction: "undo",
-    stage: "return",
-    inverse: "check_in",
-    billable: false,
-    description: "A return that never happened: the units are back at the customer.",
-    enforced_by: [TABLE_TEST],
-  },
-  // ── a loss at the customer ──
-  {
-    id: "mark_lost",
-    from: "held",
-    to: "lost",
-    rental: { movement: "mark_lost" },
-    // Ownership left at the sale: custody only, no place and no cost (gap G6).
-    sale: { movement: "sale_lost" },
-    service: null,
-    direction: "forward",
-    stage: "return",
-    inverse: "mark_lost_undo",
-    billable: true,
-    description: "Units the customer had are lost. They move to this event's out-of-service record.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "mark_lost_undo",
-    from: "lost",
-    to: "held",
-    rental: { movement: "mark_lost_undo" },
-    sale: { movement: "sale_lost_undo" },
-    service: null,
-    direction: "undo",
-    stage: "return",
-    inverse: "mark_lost",
-    billable: false,
-    description:
-      "The loss never happened. NOT a unit that was lost and turned up: that is return_to_service on the record, and the booking keeps lost.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "mark_damaged",
-    from: "held",
-    to: "damaged",
-    rental: { movement: "mark_damaged" },
-    sale: { movement: "sale_damaged" },
-    service: null,
-    direction: "forward",
-    stage: "return",
-    inverse: "mark_damaged_undo",
-    billable: true,
-    description: "Units come back broken: a return onto the arrival location, flagged damaged by its custody.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "mark_damaged_undo",
-    from: "damaged",
-    to: "held",
-    rental: { movement: "mark_damaged_undo" },
-    sale: { movement: "sale_damaged_undo" },
-    service: null,
-    direction: "undo",
-    stage: "return",
-    inverse: "mark_damaged",
-    billable: false,
-    description: "The damage never happened: the units are back at the customer.",
-    enforced_by: [TABLE_TEST],
-  },
-  // ── a loss found after the return ──
-  {
-    id: "mark_lost_returned",
-    from: "ended",
-    to: "lost",
-    ...RENTAL_ONLY("mark_lost"),
-    service: null,
-    direction: "forward",
-    stage: "return",
-    inverse: "mark_lost_returned_undo",
-    billable: true,
-    description: "A returned unit cannot be found: it leaves the shelf the return put it on.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "mark_lost_returned_undo",
-    from: "lost",
-    to: "ended",
-    ...RENTAL_ONLY("mark_lost_undo"),
-    service: null,
-    direction: "undo",
-    stage: "return",
-    inverse: "mark_lost_returned",
-    billable: false,
-    description: "The shelf loss never happened: the unit goes back on the shelf it left.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "flag_damaged_returned",
-    from: "ended",
-    to: "damaged",
-    ...RENTAL_ONLY("flag"),
-    service: { from: "none", to: "damaged" },
-    direction: "forward",
-    stage: "return",
-    inverse: "flag_damaged_returned_undo",
-    billable: true,
-    description: "A returned unit is found broken. Flagged where it stands; it never leaves the shelf.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "flag_damaged_returned_undo",
-    from: "damaged",
-    to: "ended",
-    ...RENTAL_ONLY("flag"),
-    service: { from: "damaged", to: "none" },
-    direction: "undo",
-    stage: "return",
-    inverse: "flag_damaged_returned",
-    billable: false,
-    description: "The shelf damage never happened: a clearing flag, and the unit stays where it is.",
-    enforced_by: [TABLE_TEST],
-  },
-  // ── cleaning and maintenance: the `damaged` rows, once per reason (P2b) ──
-  {
-    id: "mark_cleaning",
-    from: "held",
-    to: "cleaning",
-    ...RENTAL_ONLY("mark_cleaning"),
-    service: null,
-    direction: "forward",
-    stage: "return",
-    inverse: "mark_cleaning_undo",
-    billable: false,
-    description: "Units come back needing cleaning: a return onto the arrival location, flagged cleaning by its custody.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "mark_cleaning_undo",
-    from: "cleaning",
-    to: "held",
-    ...RENTAL_ONLY("mark_cleaning_undo"),
-    service: null,
-    direction: "undo",
-    stage: "return",
-    inverse: "mark_cleaning",
-    billable: false,
-    description: "The cleaning never happened: the units are back at the customer.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "flag_cleaning_returned",
-    from: "ended",
-    to: "cleaning",
-    ...RENTAL_ONLY("flag"),
-    service: { from: "none", to: "cleaning" },
-    direction: "forward",
-    stage: "return",
-    inverse: "flag_cleaning_returned_undo",
-    billable: false,
-    description: "A returned unit is found needing cleaning. Flagged where it stands; it never leaves the shelf.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "flag_cleaning_returned_undo",
-    from: "cleaning",
-    to: "ended",
-    ...RENTAL_ONLY("flag"),
-    service: { from: "cleaning", to: "none" },
-    direction: "undo",
-    stage: "return",
-    inverse: "flag_cleaning_returned",
-    billable: false,
-    description: "The shelf cleaning flag never happened: a clearing flag, and the unit stays where it is.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "mark_maintenance",
-    from: "held",
-    to: "maintenance",
-    ...RENTAL_ONLY("mark_maintenance"),
-    service: null,
-    direction: "forward",
-    stage: "return",
-    inverse: "mark_maintenance_undo",
-    billable: false,
-    description: "Units come back needing maintenance: a return onto the arrival location, flagged maintenance by its custody.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "mark_maintenance_undo",
-    from: "maintenance",
-    to: "held",
-    ...RENTAL_ONLY("mark_maintenance_undo"),
-    service: null,
-    direction: "undo",
-    stage: "return",
-    inverse: "mark_maintenance",
-    billable: false,
-    description: "The maintenance never happened: the units are back at the customer.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "flag_maintenance_returned",
-    from: "ended",
-    to: "maintenance",
-    ...RENTAL_ONLY("flag"),
-    service: { from: "none", to: "maintenance" },
-    direction: "forward",
-    stage: "return",
-    inverse: "flag_maintenance_returned_undo",
-    billable: false,
-    description: "A returned unit is found needing maintenance. Flagged where it stands; it never leaves the shelf.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "flag_maintenance_returned_undo",
-    from: "maintenance",
-    to: "ended",
-    ...RENTAL_ONLY("flag"),
-    service: { from: "maintenance", to: "none" },
-    direction: "undo",
-    stage: "return",
-    inverse: "flag_maintenance_returned",
-    billable: false,
-    description: "The shelf maintenance flag never happened: a clearing flag, and the unit stays where it is.",
-    enforced_by: [TABLE_TEST],
-  },
-  // ── a record reclassified among the three flag reasons (gap G3) ──
-  // A CORRECTION, so the booking moves with the record: the buckets are the
-  // condition a unit came back in, and the operator is saying it was wrong.
-  {
-    id: "reclassify_damaged_to_cleaning",
-    from: "damaged",
-    to: "cleaning",
-    ...RENTAL_ONLY("flag"),
-    service: { from: "damaged", to: "cleaning" },
-    direction: "forward",
-    stage: "service",
-    inverse: "reclassify_cleaning_to_damaged",
-    billable: false,
-    description: "A damaged record is reclassified to cleaning: the booking moves damaged → cleaning in the same write.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "reclassify_damaged_to_maintenance",
-    from: "damaged",
-    to: "maintenance",
-    ...RENTAL_ONLY("flag"),
-    service: { from: "damaged", to: "maintenance" },
-    direction: "forward",
-    stage: "service",
-    inverse: "reclassify_maintenance_to_damaged",
-    billable: false,
-    description: "A damaged record is reclassified to maintenance: the booking moves damaged → maintenance in the same write.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "reclassify_cleaning_to_damaged",
-    from: "cleaning",
-    to: "damaged",
-    ...RENTAL_ONLY("flag"),
-    service: { from: "cleaning", to: "damaged" },
-    direction: "forward",
-    stage: "service",
-    inverse: "reclassify_damaged_to_cleaning",
-    // As the damaged rows: a record reclassified TO damaged may be billed.
-    billable: true,
-    description: "A cleaning record is reclassified to damaged: the booking moves cleaning → damaged in the same write.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "reclassify_cleaning_to_maintenance",
-    from: "cleaning",
-    to: "maintenance",
-    ...RENTAL_ONLY("flag"),
-    service: { from: "cleaning", to: "maintenance" },
-    direction: "forward",
-    stage: "service",
-    inverse: "reclassify_maintenance_to_cleaning",
-    billable: false,
-    description: "A cleaning record is reclassified to maintenance: the booking moves cleaning → maintenance in the same write.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "reclassify_maintenance_to_damaged",
-    from: "maintenance",
-    to: "damaged",
-    ...RENTAL_ONLY("flag"),
-    service: { from: "maintenance", to: "damaged" },
-    direction: "forward",
-    stage: "service",
-    inverse: "reclassify_damaged_to_maintenance",
-    // As the damaged rows: a record reclassified TO damaged may be billed.
-    billable: true,
-    description: "A maintenance record is reclassified to damaged: the booking moves maintenance → damaged in the same write.",
-    enforced_by: [TABLE_TEST],
-  },
-  {
-    id: "reclassify_maintenance_to_cleaning",
-    from: "maintenance",
-    to: "cleaning",
-    ...RENTAL_ONLY("flag"),
-    service: { from: "maintenance", to: "cleaning" },
-    direction: "forward",
-    stage: "service",
-    inverse: "reclassify_cleaning_to_maintenance",
-    billable: false,
-    description: "A maintenance record is reclassified to cleaning: the booking moves maintenance → cleaning in the same write.",
-    enforced_by: [TABLE_TEST],
-  },
-];
-
-/** The rule with `id`. Total over {@link CustodyRuleId}; the table test proves it. */
-export function custodyRule(id: CustodyRuleId): CustodyRule {
-  const rule = CUSTODY_RULES.find((r) => r.id === id);
-  if (!rule) throw new Error(`custody rule "${id}" has no row`);
-  return rule;
-}
-
-// ── The INBOUND ladder (one-document-model 7a, C4) ───────────────────
-
-/**
- * Every inbound custody rule id: the steps of a purchase's inbound booking
- * (`bookings-inbound`). A TWIN table beside {@link CUSTODY_RULE_IDS}, never a
- * `ladder` column on it: `CUSTODY_RULE_IDS` is the runtime wire enum of the
- * OUTBOUND lever (`BookingAction.rule`), and `CUSTODY_RULES` is iterated
- * unfiltered by every outbound reader, so a column would put inbound ids on the
- * outbound wire and into the outbound menus.
- *
- * `tests/custody.test.ts` asserts it equals the table's ids in both directions.
- */
-export const INBOUND_CUSTODY_RULE_IDS = [
-  "receive",
-  "receive_undo",
-  "put_away",
-  "put_away_undo",
-  "send_back",
-  "send_back_undo",
-  "settle_lost",
-  "settle_lost_undo",
-  "settle_damaged",
-  "settle_damaged_undo",
-  "receive_damaged",
-  "receive_damaged_undo",
-] as const;
-
-/** One inbound custody rule id. */
-export type InboundCustodyRuleId = typeof INBOUND_CUSTODY_RULE_IDS[number];
-/** Zod schema for {@link InboundCustodyRuleId}. */
-export const InboundCustodyRuleIdEnum: z.ZodType<InboundCustodyRuleId> = z.enum(INBOUND_CUSTODY_RULE_IDS);
-
-/**
- * One side of an inbound row's service axis. Unlike the outbound
- * {@link CustodyServiceSide} it carries `lost`: a settle row resolves the
- * out-of-service record holding the unit, and a lost rented unit stands at its
- * record, never on a shelf.
- */
-export type InboundServiceSide = "none" | "lost" | "damaged";
-
-/** An inbound row's service axis. */
-export interface InboundServiceShape {
-  from: InboundServiceSide;
-  to: InboundServiceSide;
-}
-
-/**
- * One legal inbound custody step: the twin of {@link CustodyRule} over the
- * inbound breakdown keys. `rental` is a Subrent line, `sale` a Buy line
- * (`INBOUND_BOOKING_TYPES`), and an arm is `null` where that line type may not
- * take the step (a Buy is never sent back or settled).
- */
-export interface InboundCustodyRule {
-  id: InboundCustodyRuleId;
-  from: CustodyStage;
-  to: CustodyStage;
-  /** `null` ⇒ a Subrent may not take this step. */
-  rental: CustodyArm | null;
-  /** `null` ⇒ a Buy may not take this step. */
-  sale: CustodyArm | null;
-  /**
-   * The movement's service axis: a received-damaged flag (`none → damaged`) or
-   * the record a settle resolves (`lost → none`, `damaged → none`). `null` on
-   * every other row.
-   */
-  service: InboundServiceShape | null;
-  /** `undo` ⇒ says the forward step never happened. */
-  direction: "forward" | "undo";
-  /** Menu grouping (C4). */
-  stage: "receive" | "put_away" | "send_back" | "settle";
-  /** The rule that walks this one back, or `null`. */
-  inverse: InboundCustodyRuleId | null;
-  /** One sentence for a reader, and for the generated rung table. */
-  description: string;
-  /** What enforces the row, in the propagation catalog's terms. */
-  enforced_by: EnforcementRef[];
-}
-
-const INBOUND_TABLE_TEST: EnforcementRef = {
-  kind: "test",
-  ref: "core/tests/custody.test.ts::custody - every inbound row agrees with MOVEMENT_CONTRACTS",
-  clause: "the row's movement carries its custody pair in places of the right kind on the inbound ladder",
-  gates: true,
-};
-
-const SUBRENT_ONLY = (movement: MovementTypeType): Pick<InboundCustodyRule, "rental" | "sale"> => ({
-  rental: { movement },
-  sale: null,
-});
-
-/**
- * The inbound table. Settle rows move only in the `return_to_supplier` commit,
- * never at the outbound `mark_lost` (the 0b lost-subrent trace: supply falls
- * once, on the inbound booking). A unit RECEIVED damaged that goes back to the
- * supplier is a `return_to_supplier` with NO custody step — its booking keeps
- * `damaged` as history (ruling 64) — so it has no row here.
- *
- * A received-damaged unit names `purchases:<uid>` and `bookings-inbound:<uid>`
- * on its record, never `bookings:`, because `recordOwner` and
- * `lossUndoRefusal` read `bookings:` as the OUTBOUND owner.
- */
-export const INBOUND_CUSTODY_RULES: readonly InboundCustodyRule[] = [
-  // ── receive ──
-  {
-    id: "receive",
-    from: "committed",
-    to: "staged",
-    rental: { movement: "subrent_in" },
-    sale: { movement: "purchase" },
-    service: null,
-    direction: "forward",
-    stage: "receive",
-    inverse: "receive_undo",
-    description: "Units arrive from the supplier into CFS staging. A Buy's units become CFS's here and carry their cost.",
-    enforced_by: [INBOUND_TABLE_TEST],
-  },
-  {
-    id: "receive_undo",
-    from: "staged",
-    to: "committed",
-    rental: { movement: "subrent_in_undo" },
-    // A typed reversal of the receipt: the basis it added is relieved exactly.
-    sale: { movement: "purchase_undo" },
-    service: null,
-    direction: "undo",
-    stage: "receive",
-    inverse: "receive",
-    description: "A receipt that never happened: the units leave staging and are owed by the supplier again.",
-    enforced_by: [INBOUND_TABLE_TEST],
-  },
-  {
-    id: "receive_damaged",
-    from: "staged",
-    to: "damaged",
-    rental: { movement: "receive_flag" },
-    sale: { movement: "receive_flag" },
-    service: { from: "none", to: "damaged" },
-    direction: "forward",
-    stage: "receive",
-    inverse: "receive_damaged_undo",
-    description: "A received unit is found damaged: flagged where it stands in staging.",
-    enforced_by: [INBOUND_TABLE_TEST],
-  },
-  {
-    id: "receive_damaged_undo",
-    from: "damaged",
-    to: "staged",
-    rental: { movement: "receive_flag" },
-    sale: { movement: "receive_flag" },
-    service: { from: "damaged", to: "none" },
-    direction: "undo",
-    stage: "receive",
-    inverse: "receive_damaged",
-    description: "The damage on receipt never happened: a clearing flag, and the unit stays where it is.",
-    enforced_by: [INBOUND_TABLE_TEST],
-  },
-  // ── put away ──
-  {
-    id: "put_away",
-    from: "staged",
-    to: "held",
-    rental: { movement: "put_away" },
-    sale: { movement: "put_away" },
-    service: null,
-    direction: "forward",
-    stage: "put_away",
-    inverse: "put_away_undo",
-    description: "Received units move from staging onto a storage shelf, ready to go out.",
-    enforced_by: [INBOUND_TABLE_TEST],
-  },
-  {
-    id: "put_away_undo",
-    from: "held",
-    to: "staged",
-    rental: { movement: "put_away_undo" },
-    sale: { movement: "put_away_undo" },
-    service: null,
-    direction: "undo",
-    stage: "put_away",
-    inverse: "put_away",
-    description: "A put-away that never happened: the units go back to the staging location they left.",
-    enforced_by: [INBOUND_TABLE_TEST],
-  },
-  // ── send back (a Subrent only) ──
-  {
-    id: "send_back",
-    from: "held",
-    to: "ended",
-    ...SUBRENT_ONLY("subrent_out"),
-    service: null,
-    direction: "forward",
-    stage: "send_back",
-    inverse: "send_back_undo",
-    description: "Rented units go back to the supplier off a CFS shelf.",
-    enforced_by: [INBOUND_TABLE_TEST],
-  },
-  {
-    id: "send_back_undo",
-    from: "ended",
-    to: "held",
-    ...SUBRENT_ONLY("subrent_out_undo"),
-    service: null,
-    direction: "undo",
-    stage: "send_back",
-    inverse: "send_back",
-    description: "A send-back that never happened: the units are on the shelf they left.",
-    enforced_by: [INBOUND_TABLE_TEST],
-  },
-  // ── settle (a Subrent only) ──
-  {
-    id: "settle_lost",
-    from: "held",
-    to: "lost_unrecovered",
-    ...SUBRENT_ONLY("return_to_supplier"),
-    service: { from: "lost", to: "none" },
-    direction: "forward",
-    stage: "settle",
-    inverse: "settle_lost_undo",
-    description: "A rented unit lost at a customer is settled with the supplier; it leaves CFS custody from its out-of-service record.",
-    enforced_by: [INBOUND_TABLE_TEST],
-  },
-  {
-    id: "settle_lost_undo",
-    from: "lost_unrecovered",
-    to: "held",
-    ...SUBRENT_ONLY("return_to_supplier_undo"),
-    service: { from: "none", to: "lost" },
-    direction: "undo",
-    stage: "settle",
-    inverse: "settle_lost",
-    description: "The settle never happened: the unit is back at its out-of-service record, still owed to the supplier.",
-    enforced_by: [INBOUND_TABLE_TEST],
-  },
-  {
-    id: "settle_damaged",
-    from: "held",
-    to: "damaged",
-    ...SUBRENT_ONLY("return_to_supplier"),
-    service: { from: "damaged", to: "none" },
-    direction: "forward",
-    stage: "settle",
-    inverse: "settle_damaged_undo",
-    description: "A rented unit damaged beyond return is settled with the supplier; it leaves CFS custody.",
-    enforced_by: [INBOUND_TABLE_TEST],
-  },
-  {
-    id: "settle_damaged_undo",
-    from: "damaged",
-    to: "held",
-    ...SUBRENT_ONLY("return_to_supplier_undo"),
-    service: { from: "none", to: "damaged" },
-    direction: "undo",
-    stage: "settle",
-    inverse: "settle_damaged",
-    description: "The settle never happened: the damaged unit is back where it stood, still owed to the supplier.",
-    enforced_by: [INBOUND_TABLE_TEST],
-  },
-];
-
-/** The inbound rule with `id`. Total over {@link InboundCustodyRuleId}; the table test proves it. */
-export function inboundCustodyRule(id: InboundCustodyRuleId): InboundCustodyRule {
-  const rule = INBOUND_CUSTODY_RULES.find((r) => r.id === id);
-  if (!rule) throw new Error(`inbound custody rule "${id}" has no row`);
-  return rule;
-}
-
 /**
  * The movement-id slot an action occupies in one save, or `null` when it writes
  * no movement for that booking type.
@@ -911,16 +125,12 @@ export function inboundCustodyRule(id: InboundCustodyRuleId): InboundCustodyRule
  * A movement's id is `{session}|{type}|{booking}`, so two actions of one type
  * against one booking in one save collide. The exception is a `flag` into or
  * out of `cleaning`/`maintenance`, whose id is its reason's own (the api's
- * `transitionMovementId`), so `flag_cleaning_returned` and
- * `flag_damaged_returned` in one save are two slots.
+ * `transitionMovementId`), so `ended_to_cleaning` and `ended_to_damaged` in one
+ * save are two slots. Read off the arm's `slot_key` (`CUSTODY_TRANSITIONS`),
+ * which `tests/custody-transitions.test.ts` pins to {@link FLAG_SLOT_REASONS}.
  */
-export function custodyMovementSlot(rule: CustodyRule, bookingType: "rental" | "sale"): string | null {
-  const arm = bookingType === "rental" ? rule.rental : rule.sale;
-  const movement = arm?.movement ?? null;
-  if (movement === null) return null;
-  if (movement !== "flag") return movement;
-  const own = FLAG_SLOT_REASONS.find((r) => rule.from === r || rule.to === r);
-  return own === undefined ? movement : `${movement}:${own}`;
+export function custodyMovementSlot(transition: OutboundTransitionId, bookingType: "rental" | "sale"): string | null {
+  return transitionSlot("outbound", transition).arms[bookingType]?.slot_key ?? null;
 }
 
 /**
@@ -947,24 +157,27 @@ void _takeBackParity;
  * The out-of-service reason a MARK movement puts units into — `mark_lost` →
  * `lost`, `mark_cleaning` → `cleaning`, … — or `null` for any other type.
  *
- * Read off {@link CUSTODY_RULES}: the forward row off `held` whose rental arm
- * writes `type`. A script that hand-mapped only `mark_damaged`/`mark_lost`
- * attributed every cleaning and maintenance mark to nothing (api-cloudrun
- * `_ledgerReplayRebuild.ts`, gap G15). A `flag` carries its reason on the
- * service axis, not here.
+ * Read off the outbound slots of `CUSTODY_TRANSITIONS`: the forward step off
+ * `held` whose rental arm writes `type`. A script that hand-mapped only
+ * `mark_damaged`/`mark_lost` attributed every cleaning and maintenance mark to
+ * nothing (api-cloudrun `_ledgerReplayRebuild.ts`, gap G15). A `flag` carries
+ * its reason on the service axis, not here.
  */
 export function markReasonOf(type: MovementTypeType): OutOfServiceKeyType | null {
-  const rule = CUSTODY_RULES.find((r) =>
-    r.direction === "forward" && r.from === "held" && r.rental?.movement === type && OUT_OF_SERVICE_FROM.has(r.to)
-  );
-  return rule ? rule.to as OutOfServiceKeyType : null;
+  const id = OUTBOUND_TRANSITION_IDS.find((t) => {
+    const { from, to, direction } = CUSTODY_TRANSITIONS[t];
+    return direction === "forward" && from === "held" && OUT_OF_SERVICE_FROM.has(to) &&
+      transitionSlot("outbound", t).arms.rental?.movement === type;
+  });
+  return id === undefined ? null : CUSTODY_TRANSITIONS[id].to as OutOfServiceKeyType;
 }
 
 /**
  * Whether a movement of `type` carrying `custody` is a step that happens
- * entirely on the CUSTOMER's side: some rule whose `{from, to}` it carries has
- * an arm writing `type` for a booking type that owns NEITHER end (`ownsKey`).
- * Today that is a sale's `sale_lost` / `sale_damaged` and their undos.
+ * entirely on the CUSTOMER's side: some outbound step whose `{from, to}` it
+ * carries has an arm writing `type` for a booking type that owns NEITHER end
+ * (`ownsKey`). Today that is a sale's `sale_lost` / `sale_damaged` and their
+ * undos.
  *
  * Keyed on the property, not on type names, so a new custody-only step past
  * the ownership boundary is covered without an edit. The roster fold reads it:
@@ -976,18 +189,24 @@ export function isCustomerCustodyStep(
 ): boolean {
   if (custody === null || custody.from === null || custody.to === null) return false;
   const { from, to } = custody;
-  // `CUSTODY_RULES` is the OUTBOUND table, so an inbound-ladder movement (7a)
-  // matches no row and is never a customer-side step.
-  return CUSTODY_RULES.some((rule) =>
-    rule.from === from && rule.to === to &&
-    (["rental", "sale"] as const).some((bt) =>
-      (bt === "rental" ? rule.rental : rule.sale)?.movement === type && !ownsKey(bt, rule.from) &&
-      !ownsKey(bt, rule.to)
-    )
-  );
+  // Only the OUTBOUND slots: the customer is an order's counterparty, so an
+  // inbound-ladder movement (7a) is never a customer-side step.
+  return OUTBOUND_TRANSITION_IDS.some((id) => {
+    const t = CUSTODY_TRANSITIONS[id];
+    if (t.from !== from || t.to !== to) return false;
+    const { arms } = transitionSlot("outbound", id);
+    return (["rental", "sale"] as const).some((bt) =>
+      arms[bt]?.movement === type && !ownsKey(bt, t.from) && !ownsKey(bt, t.to)
+    );
+  });
 }
 
 // ── The wire ─────────────────────────────────────────────────────────
+
+/** Zod schema for {@link OutboundTransitionId}: the outbound lever's step. */
+export const OutboundTransitionIdEnum: z.ZodType<OutboundTransitionId> = z.enum(OUTBOUND_TRANSITION_IDS);
+/** Zod schema for {@link InboundTransitionId}: the inbound lever's step. */
+export const InboundTransitionIdEnum: z.ZodType<InboundTransitionId> = z.enum(INBOUND_TRANSITION_IDS);
 
 /**
  * One step an operator takes on a booking.
@@ -996,11 +215,16 @@ export function isCustomerCustodyStep(
  *   on. Optional: an undo without one consumes the booking's open loss records
  *   newest first, as the delta form always has.
  *
- * No action names a reason: since P2b every reason is its own breakdown key and
- * its own rule (`mark_cleaning`, `flag_maintenance_returned`, …).
+ * No action names a reason: since P2b every reason is its own stage and its own
+ * transition (`held_to_cleaning`, `ended_to_maintenance`, …).
  */
 export interface BookingActionType {
-  rule: CustodyRuleId;
+  /**
+   * The step, as a transition id on the outbound ladder (`CUSTODY_TRANSITIONS`,
+   * W2 C11). A wire field a refine allows on one step only is that slot's
+   * `wire_extras`.
+   */
+  transition: OutboundTransitionId;
   quantity: number;
   /**
    * The order ROW this step acts for — its path on the fulfillment (ruling 65a),
@@ -1040,7 +264,7 @@ export interface BookingActionType {
   units?: number[];
   /**
    * A REFUNDED sale return (stock campaign decision 6, api-cloudrun#513): the
-   * credit note the customer was refunded on. Only on `check_in` of a SALE
+   * credit note the customer was refunded on. Only on a return (`held_to_ended`) of a SALE
    * booking — anything else is refused (`applyCustodyActions`).
    *
    * Absent is the common case, the no-refund return: the units come back at a
@@ -1055,8 +279,8 @@ export interface BookingActionType {
    */
   uid_credit_note?: string;
   /**
-   * Where a `prep` puts the units: a STAGING location in the booking's store
-   * (api-cloudrun#1302 ruling 3). Only on `prep` — anything else is refused.
+   * Where a prep (`committed_to_staged`) puts the units: a STAGING location in the
+   * booking's store (api-cloudrun#1302 ruling 3). Only on a prep — anything else is refused.
    *
    * Absent is the common case: the units go to the store's default staging
    * location (`store.default_location`). The api refuses a location that is not
@@ -1071,7 +295,7 @@ export interface BookingActionType {
 
 /** Zod schema for {@link BookingActionType}. */
 export const BookingAction: z.ZodType<BookingActionType> = z.object({
-  rule: CustodyRuleIdEnum,
+  transition: OutboundTransitionIdEnum,
   quantity: z.int().min(1),
   path_source_item: z.array(ItemUid).min(1),
   uid_out_of_service: OutOfServiceId.optional(),
@@ -1081,13 +305,18 @@ export const BookingAction: z.ZodType<BookingActionType> = z.object({
 }).refine((a) => a.units === undefined || a.units.length === a.quantity, {
   message: "an action that names units names exactly `quantity` of them",
   path: ["units"],
-}).refine((a) => a.uid_credit_note === undefined || a.rule === "check_in", {
-  message: "only a check_in (a sale's return) is refunded against a credit note",
+}).refine((a) => a.uid_credit_note === undefined || allowsWireExtra(a.transition, "uid_credit_note"), {
+  message: "only a return (held_to_ended, a sale's return) is refunded against a credit note",
   path: ["uid_credit_note"],
-}).refine((a) => a.uid_location === undefined || a.rule === "prep", {
-  message: "only a prep names a destination location",
+}).refine((a) => a.uid_location === undefined || allowsWireExtra(a.transition, "uid_location"), {
+  message: "only a prep (committed_to_staged) names a destination location",
   path: ["uid_location"],
 });
+
+/** Whether the outbound step `id` takes the wire field `extra` (its slot's `wire_extras`). */
+function allowsWireExtra(id: OutboundTransitionId, extra: TransitionWireExtra): boolean {
+  return transitionSlot("outbound", id).wire_extras.includes(extra);
+}
 
 /**
  * Where two actions in one list would write the same movement id. Shared by the
@@ -1097,23 +326,23 @@ export const BookingAction: z.ZodType<BookingActionType> = z.object({
  * its ROW's sub-session (`{rowSub}|{type}|{booking}`, the inbound
  * `purchase-item|{path}` precedent), so two rows of one booking take the same
  * step in one save without colliding, and one row taking it twice still does.
- * The SLOT, not the rule, because a slot is what an id carries: two rules may
- * write one movement type. The inbound refine (`InboundBookingActions`) keys
- * the same way, off `CUSTODY_TRANSITIONS`' `slot_key`: there too a rule is not
- * its slot (`receive_damaged` and its undo are both a `receive_flag`; core#159).
+ * The SLOT, not the transition, because a slot is what an id carries: two
+ * transitions may write one movement type. The inbound refine
+ * (`InboundBookingActions`) keys the same way, off the arm's `slot_key`: there
+ * too a transition is not its slot (`staged_to_damaged` and its undo are both a
+ * `receive_flag`; core#159).
  *
  * The slot is read off the RENTAL arm: a sale's arms are a subset whose
- * movements are distinct per rule, so the rental reading is the stricter one.
+ * movements are distinct per transition, so the rental reading is the stricter one.
  */
 export function duplicateCustodySlots(
-  actions: readonly Pick<BookingActionType, "rule" | "path_source_item">[],
+  actions: readonly Pick<BookingActionType, "transition" | "path_source_item">[],
 ): string[] {
   const seen = new Set<string>();
   const dup: string[] = [];
   for (const a of actions) {
-    const rule = CUSTODY_RULES.find((r) => r.id === a.rule);
-    if (!rule) continue;
-    const movement = custodyMovementSlot(rule, "rental") ?? custodyMovementSlot(rule, "sale");
+    if (!isLadderTransitionId("outbound", a.transition)) continue;
+    const movement = custodyMovementSlot(a.transition, "rental") ?? custodyMovementSlot(a.transition, "sale");
     if (movement === null) continue;
     const slot = `${movement}|${a.path_source_item.join("/")}`;
     if (seen.has(slot)) dup.push(slot);
@@ -1137,14 +366,13 @@ export const BookingActions: z.ZodType<BookingActionType[]> = z.array(BookingAct
     }
     let seenForward = false;
     actions.forEach((a, i) => {
-      const rule = CUSTODY_RULES.find((r) => r.id === a.rule);
-      if (!rule) return;
-      if (rule.direction === "forward") seenForward = true;
-      else if (seenForward && isLossUndo(rule.id)) {
+      if (!isLadderTransitionId("outbound", a.transition)) return;
+      if (CUSTODY_TRANSITIONS[a.transition].direction === "forward") seenForward = true;
+      else if (seenForward && isLossUndo(a.transition)) {
         ctx.addIssue({
           code: "custom",
           path: [i],
-          message: `"${a.rule}" undoes a loss mark and must come before every forward action`,
+          message: `"${a.transition}" undoes a loss mark and must come before every forward action`,
         });
       }
     });
@@ -1158,12 +386,13 @@ export const BookingActions: z.ZodType<BookingActionType[]> = z.array(BookingAct
  * about the record rather than the breakdown, so the ladder steps must read the
  * breakdown the undos leave.
  *
- * Read off the table rather than listed, so the P2b rows joined without an edit
- * here; the name predates them.
+ * The slot's `must_precede_forward` (`CUSTODY_TRANSITIONS`), so the P2b steps
+ * joined without an edit here; the name predates them.
+ * `tests/custody-transitions.test.ts` pins the flag to "an undo out of an
+ * out-of-service stage".
  */
-export function isLossUndo(id: CustodyRuleId): boolean {
-  const rule = CUSTODY_RULES.find((r) => r.id === id);
-  return rule !== undefined && rule.direction === "undo" && OUT_OF_SERVICE_FROM.has(rule.from);
+export function isLossUndo(id: OutboundTransitionId): boolean {
+  return transitionSlot("outbound", id).must_precede_forward;
 }
 
 const OUT_OF_SERVICE_FROM: ReadonlySet<CustodyStage> = new Set(OUT_OF_SERVICE_KEYS);

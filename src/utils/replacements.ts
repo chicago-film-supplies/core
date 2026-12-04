@@ -56,23 +56,22 @@ import {
   outOfServiceEntries,
   type OutOfServiceLinkCarrier,
 } from "../schemas/common.ts";
-import { CUSTODY_RULES, OOS_BREAKDOWN_KEYS, oosBucketUnits, OUT_OF_SERVICE_KEYS, type OOSUnitsType, type UnitType } from "../schemas/mod.ts";
+import { OOS_BREAKDOWN_KEYS, transitionSlot, oosBucketUnits, OUT_OF_SERVICE_KEYS, type OOSUnitsType, type UnitType } from "../schemas/mod.ts";
 
 /**
  * Whether a unit marked into `reason` off `held` may be billed to the customer:
- * the `billable` flag of that MARK row in `CUSTODY_RULES`. The one source both
- * billing constants below derive from, so the custody table, the offer and the
- * document diff cannot disagree about which reasons are charged.
+ * the `billable` flag of that mark's outbound slot (`held_to_${reason}` in
+ * `CUSTODY_TRANSITIONS`). The one source both billing constants below derive
+ * from, so the custody table, the offer and the document diff cannot disagree
+ * about which reasons are charged.
  */
 function markIsBillable(reason: OOSReasonType): boolean {
-  const mark = CUSTODY_RULES.find((r) => r.direction === "forward" && r.from === "held" && r.to === reason);
-  if (!mark) throw new Error(`no custody rule marks units off out into "${reason}"`);
-  return mark.billable;
+  return transitionSlot("outbound", `held_to_${reason}`).billable;
 }
 
 /**
  * The `out-of-service` reasons a customer is billed for by default — `lost`
- * and `damaged` today, read off `CUSTODY_RULES[*].billable` (stock campaign P1).
+ * and `damaged` today, read off the marks' `billable` (stock campaign P1).
  */
 export const BILLABLE_OOS_REASONS: readonly OOSReasonType[] = OUT_OF_SERVICE_KEYS.filter(markIsBillable);
 

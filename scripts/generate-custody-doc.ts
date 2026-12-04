@@ -108,13 +108,13 @@ function derivedSection(): string {
   ].join("\n");
 }
 
-/** An arm's cell: the movement it writes, or why it writes none (`utils/custody.ts`' `armCell` wording). */
+/** An arm's cell: the movement it writes, or `refused` for a line type with no arm (the `getCustodyRulesMarkdown` wording). */
 function armCell(a: { movement: string | null } | null): string {
   return a === null ? "refused" : a.movement === null ? "no movement" : `\`${a.movement}\``;
 }
 
 function transitionsSection(): string {
-  const side = <R extends string>(t: TransitionNotApplicable | LadderTransition<R>): string => {
+  const side = (t: TransitionNotApplicable | LadderTransition): string => {
     if (!isLadderTransition(t)) return `n/a${t.removed_by ? ` (until ${t.removed_by})` : ""}`;
     const arms = Object.entries(t.arms).map(([type, a]) => [type, armCell(a)] as const);
     const distinct = new Set(arms.map(([, c]) => c));

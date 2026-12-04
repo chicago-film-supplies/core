@@ -15,7 +15,7 @@ import {
   schemas,
 } from "../src/schemas/mod.ts";
 import { getTestDoc, type TestDocOptionsWithNow } from "../src/schemas/testing.ts";
-import { INBOUND_CUSTODY_RULE_IDS, inboundCustodyRule } from "../src/schemas/custody.ts";
+import { INBOUND_TRANSITION_IDS, transitionSlot } from "../src/schemas/custody-transitions.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
 const NOW: TestDocOptionsWithNow = { now: mockTimestamp };
@@ -133,93 +133,93 @@ function actionIssues(a: unknown): string {
 }
 
 Deno.test("inbound lever: an action names its row, and a settle is the record's, never the wire's", () => {
-  assertEquals(actionIssues({ rule: "receive", quantity: 2, path_source_item: ROW }), "");
-  assertEquals(actionIssues({ rule: "receive", quantity: 2 }), "path_source_item");
-  assertEquals(actionIssues({ rule: "settle_lost", quantity: 1, path_source_item: ROW }), "rule");
-  assertEquals(actionIssues({ rule: "settle_damaged_undo", quantity: 1, path_source_item: ROW }), "rule");
-  assertEquals(actionIssues({ rule: "send_back", quantity: 1, path_source_item: ROW }), "");
+  assertEquals(actionIssues({ transition: "committed_to_staged", quantity: 2, path_source_item: ROW }), "");
+  assertEquals(actionIssues({ transition: "committed_to_staged", quantity: 2 }), "path_source_item");
+  assertEquals(actionIssues({ transition: "held_to_lost_unrecovered", quantity: 1, path_source_item: ROW }), "transition");
+  assertEquals(actionIssues({ transition: "damaged_to_held", quantity: 1, path_source_item: ROW }), "transition");
+  assertEquals(actionIssues({ transition: "held_to_ended", quantity: 1, path_source_item: ROW }), "");
   // The one paired exception (ruling 83): admitted per action, judged per request.
-  assertEquals(actionIssues({ rule: "settle_damaged", quantity: 1, path_source_item: ROW }), "");
+  assertEquals(actionIssues({ transition: "held_to_damaged", quantity: 1, path_source_item: ROW }), "");
 });
 
-Deno.test("inbound lever: a wire settle_damaged travels with a receive in the same request (ruling 83)", () => {
+Deno.test("inbound lever: a wire damaged settle (held_to_damaged) travels with a receive in the same request (ruling 83)", () => {
   const X = `${PURCHASE}:${PRODUCT}:${LEG}`;
   const Y = `${PURCHASE}:${PRODUCT}:22222222-2222-4222-8222-222222222222`;
-  const settle = { uid: X, version: 0, actions: [{ rule: "settle_damaged", quantity: 1, path_source_item: ROW }] };
+  const settle = { uid: X, version: 0, actions: [{ transition: "held_to_damaged", quantity: 1, path_source_item: ROW }] };
   const receive = {
     uid: Y,
     version: 0,
-    actions: [{ rule: "receive", quantity: 1, path_source_item: ["22222222-2222-4222-8222-222222222222", PRODUCT] }],
+    actions: [{ transition: "committed_to_staged", quantity: 1, path_source_item: ["22222222-2222-4222-8222-222222222222", PRODUCT] }],
   };
   const body = { version: 0, uuid_session: "11111111-1111-4111-8111-111111111111" };
   const bare = BulkInboundBookingUpdateInput.safeParse({ ...body, updates: [settle] });
-  assert(!bare.success, "a bare settle_damaged stays refused: a record's units are settled on the record");
-  assertEquals(bare.error.issues.map((i) => i.path.join(".")), ["updates.0.actions.0.rule"]);
+  assert(!bare.success, "a bare damaged settle stays refused: a record's units are settled on the record");
+  assertEquals(bare.error.issues.map((i) => i.path.join(".")), ["updates.0.actions.0.transition"]);
   assert(BulkInboundBookingUpdateInput.safeParse({ ...body, updates: [receive, settle] }).success, "paired with a receive, the lever judges it");
 });
 
 Deno.test("inbound lever: allocations sum to the quantity, units are exactly `quantity` and ascending", () => {
   const shelf = "LLLLLLLLLLLLLLLLLLLL";
-  assertEquals(actionIssues({ rule: "put_away", quantity: 2, path_source_item: ROW, allocations: [{ uid_location: shelf, quantity: 2 }] }), "");
-  assertEquals(actionIssues({ rule: "put_away", quantity: 3, path_source_item: ROW, allocations: [{ uid_location: shelf, quantity: 2 }] }), "quantity");
-  assertEquals(actionIssues({ rule: "receive", quantity: 2, path_source_item: ROW, units: [{ number: 3001 }, { number: 3002 }] }), "");
-  assertEquals(actionIssues({ rule: "receive", quantity: 2, path_source_item: ROW, units: [{ number: 3001 }] }), "units");
-  assertEquals(actionIssues({ rule: "receive", quantity: 2, path_source_item: ROW, units: [{ number: 3002 }, { number: 3001 }] }), "units.1");
+  assertEquals(actionIssues({ transition: "staged_to_held", quantity: 2, path_source_item: ROW, allocations: [{ uid_location: shelf, quantity: 2 }] }), "");
+  assertEquals(actionIssues({ transition: "staged_to_held", quantity: 3, path_source_item: ROW, allocations: [{ uid_location: shelf, quantity: 2 }] }), "quantity");
+  assertEquals(actionIssues({ transition: "committed_to_staged", quantity: 2, path_source_item: ROW, units: [{ number: 3001 }, { number: 3002 }] }), "");
+  assertEquals(actionIssues({ transition: "committed_to_staged", quantity: 2, path_source_item: ROW, units: [{ number: 3001 }] }), "units");
+  assertEquals(actionIssues({ transition: "committed_to_staged", quantity: 2, path_source_item: ROW, units: [{ number: 3002 }, { number: 3001 }] }), "units.1");
 });
 
 Deno.test("inbound lever: only a receive_damaged_undo names the record it consumes (the outbound loss undo's twin)", () => {
   const record = "RRRRRRRRRRRRRRRRRRRR";
-  assertEquals(actionIssues({ rule: "receive_damaged_undo", quantity: 1, path_source_item: ROW, uid_out_of_service: record }), "");
-  assertEquals(actionIssues({ rule: "receive_damaged", quantity: 1, path_source_item: ROW, uid_out_of_service: record }), "uid_out_of_service");
-  assertEquals(actionIssues({ rule: "receive_damaged_undo", quantity: 1, path_source_item: ROW, uid_out_of_service: "not an id" }), "uid_out_of_service");
+  assertEquals(actionIssues({ transition: "damaged_to_staged", quantity: 1, path_source_item: ROW, uid_out_of_service: record }), "");
+  assertEquals(actionIssues({ transition: "staged_to_damaged", quantity: 1, path_source_item: ROW, uid_out_of_service: record }), "uid_out_of_service");
+  assertEquals(actionIssues({ transition: "damaged_to_staged", quantity: 1, path_source_item: ROW, uid_out_of_service: "not an id" }), "uid_out_of_service");
 });
 
 Deno.test("inbound lever: only a receive captures a serial", () => {
-  assertEquals(actionIssues({ rule: "receive", quantity: 1, path_source_item: ROW, units: [{ number: 3001, serial_number: "SN1" }] }), "");
+  assertEquals(actionIssues({ transition: "committed_to_staged", quantity: 1, path_source_item: ROW, units: [{ number: 3001, serial_number: "SN1" }] }), "");
   assertEquals(
-    actionIssues({ rule: "send_back", quantity: 1, path_source_item: ROW, units: [{ number: 3001, serial_number: "SN1" }] }),
+    actionIssues({ transition: "held_to_ended", quantity: 1, path_source_item: ROW, units: [{ number: 3001, serial_number: "SN1" }] }),
     "units.0.serial_number",
   );
 });
 
 Deno.test("inbound lever: one (movement, row) per booking, and one booking per request", () => {
-  const twice = [{ rule: "receive", quantity: 1, path_source_item: ROW }, { rule: "receive", quantity: 1, path_source_item: ROW }];
+  const twice = [{ transition: "committed_to_staged", quantity: 1, path_source_item: ROW }, { transition: "committed_to_staged", quantity: 1, path_source_item: ROW }];
   assert(!InboundBookingActions.safeParse(twice).success, "one row received twice in one save would write one movement id twice");
-  const twoRows = [{ rule: "receive", quantity: 1, path_source_item: ROW }, { rule: "receive", quantity: 1, path_source_item: [LEG, "11111111-2222-4333-8444-555555555555", PRODUCT] }];
+  const twoRows = [{ transition: "committed_to_staged", quantity: 1, path_source_item: ROW }, { transition: "committed_to_staged", quantity: 1, path_source_item: [LEG, "11111111-2222-4333-8444-555555555555", PRODUCT] }];
   assert(InboundBookingActions.safeParse(twoRows).success, "two rows sharing one booking take their own sub-sessions");
-  const update = { uid: `${PURCHASE}:${PRODUCT}:${LEG}`, version: 0, actions: [{ rule: "receive", quantity: 1, path_source_item: ROW }] };
+  const update = { uid: `${PURCHASE}:${PRODUCT}:${LEG}`, version: 0, actions: [{ transition: "committed_to_staged", quantity: 1, path_source_item: ROW }] };
   const body = { version: 0, uuid_session: "11111111-1111-4111-8111-111111111111", updates: [update] };
   assert(BulkInboundBookingUpdateInput.safeParse(body).success);
   assert(!BulkInboundBookingUpdateInput.safeParse({ ...body, updates: [update, update] }).success);
   assert(!BulkInboundBookingUpdateInput.safeParse({ ...body, date: "2026-11-12" }).success, "a bare date is refused, as everywhere");
 });
 
-Deno.test("inbound lever: the wire keys a repeat on the MOVEMENT slot, not the rule (core#159)", () => {
+Deno.test("inbound lever: the wire keys a repeat on the MOVEMENT slot, not the transition (core#159)", () => {
   const OTHER_ROW = [LEG, "11111111-2222-4333-8444-555555555555", PRODUCT];
   const flagPair = (second: string[]) => [
-    { rule: "receive_damaged", quantity: 1, path_source_item: ROW },
-    { rule: "receive_damaged_undo", quantity: 1, path_source_item: second },
+    { transition: "staged_to_damaged", quantity: 1, path_source_item: ROW },
+    { transition: "damaged_to_staged", quantity: 1, path_source_item: second },
   ];
   const oneRow = InboundBookingActions.safeParse(flagPair(ROW));
-  assert(!oneRow.success, "receive_damaged and its undo on one row both write {row}|receive_flag|{booking}");
+  assert(!oneRow.success, "staged_to_damaged and its undo on one row both write {row}|receive_flag|{booking}");
   assertEquals(oneRow.error.issues.map((i) => i.message), [
     'two actions would write the same "receive_flag" movement for one row; sum the quantity or make two saves',
   ]);
   assert(InboundBookingActions.safeParse(flagPair(OTHER_ROW)).success, "on two rows they take their own sub-sessions");
 
-  // The wire refuses exactly what the applier refuses: two rules on one row
+  // The wire refuses exactly what the applier refuses: two steps on one row
   // collide iff a booking type's arms write one movement type. Every pair of
-  // rules, so a new rule sharing a movement is caught here, not at the commit.
-  for (const a of INBOUND_CUSTODY_RULE_IDS) {
-    for (const b of INBOUND_CUSTODY_RULE_IDS) {
-      const [ra, rb] = [inboundCustodyRule(a), inboundCustodyRule(b)];
+  // steps, so a new step sharing a movement is caught here, not at the commit.
+  for (const a of INBOUND_TRANSITION_IDS) {
+    for (const b of INBOUND_TRANSITION_IDS) {
+      const [ra, rb] = [transitionSlot("inbound", a).arms, transitionSlot("inbound", b).arms];
       const collides = (["rental", "sale"] as const).some((t) => {
         const [x, y] = [ra[t], rb[t]];
-        return x !== null && y !== null && x.movement !== null && x.movement === y.movement;
+        return x !== null && y !== null && x.movement === y.movement;
       });
       const parsed = InboundBookingActions.safeParse([
-        { rule: a, quantity: 1, path_source_item: ROW },
-        { rule: b, quantity: 1, path_source_item: ROW },
+        { transition: a, quantity: 1, path_source_item: ROW },
+        { transition: b, quantity: 1, path_source_item: ROW },
       ]);
       const refusedForSlot = !parsed.success && parsed.error.issues.some((i) => i.message.startsWith("two actions would write"));
       assertEquals(refusedForSlot, collides, `${a} + ${b} on one row`);

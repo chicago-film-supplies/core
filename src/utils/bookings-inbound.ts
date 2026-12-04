@@ -15,9 +15,10 @@ import type { InitiatorLineCustody } from "./journal.ts";
 import {
   emptyBookingBreakdown,
   type InboundBookingActionType,
-  inboundCustodyRule,
-  type InboundCustodyRuleId,
-  type InboundServiceSide,
+  CUSTODY_TRANSITIONS,
+  type InboundTransitionId,
+  type TransitionServiceAxis,
+  transitionSlot,
   BOOKING_UNIT_BUCKETS,
   type BookingUnitBucketType,
   type BookingUnitSetsType,
@@ -272,7 +273,8 @@ export type InboundCustodyBooking =
 
 /** One movement's worth of inbound custody change — the twin of `CustodyTransition`. */
 export interface InboundCustodyTransition {
-  rule: InboundCustodyRuleId;
+  /** The step taken: a transition id on the inbound ladder. */
+  transition: InboundTransitionId;
   type: MovementTypeType;
   from: CustodyStage;
   to: CustodyStage;
@@ -301,29 +303,29 @@ function isInboundUnitBucket(key: CustodyStage): key is BookingUnitBucketType {
   return INBOUND_UNIT_BUCKET_SET.has(key);
 }
 
-function inboundService(axis: InboundServiceSide): OOSReasonType | null {
+function inboundService(axis: TransitionServiceAxis): OOSReasonType | null {
   return axis === "none" ? null : axis;
 }
 
 /**
  * Apply `actions`, in order, to an inbound booking's CURRENT state — the twin of
- * `applyCustodyActions` over `INBOUND_CUSTODY_RULES`, and the pure half of the
+ * `applyCustodyActions` over the inbound slots of `CUSTODY_TRANSITIONS`, and the pure half of the
  * inbound lever (`PUT /purchase-receipts/{uid}/bookings`, ruling 75).
  *
- * Throws {@link CustodyRefusal} on a rule the booking type may not take (a Buy
+ * Throws {@link CustodyRefusal} on a step the booking type may not take (a Buy
  * is never sent back or settled), a non-positive quantity, a short source
  * bucket, or two actions that would write one movement id: an id is
  * `{row sub-session}|{type}|{booking}`, so the slot is (movement type, row),
  * the same key the wire refine (`InboundBookingActions`) checks since core#159:
- * `receive_damaged` and its undo are both a `receive_flag`. Never clamps.
+ * `staged_to_damaged` and its undo are both a `receive_flag`. Never clamps.
  *
- * ⚠️ **A settle row is legal HERE.** The wire refuses it (`InboundBookingAction`);
+ * ⚠️ **A settle is legal HERE.** The wire refuses it (`InboundBookingAction`);
  * the out-of-service record's `return_to_supplier` reaches the lever as an
  * internal row, and this function serves both.
  *
  * On a unit-tracked booking (`units` non-null) every action names its units:
- * a `receive` draws units the booking holds nowhere (it leaves the `ordered`
- * PLAN key, which has no set, as a `prep` leaves `reserved`); every other step
+ * a receive draws units the booking holds nowhere (it leaves the `committed`
+ * PLAN stage, which has no set, as an outbound prep does); every other step
  * takes units from its source bucket's set, plus — up to that bucket's
  * UNTRACKED count — units the booking holds nowhere. An untracked booking may
  * name no units.
@@ -340,44 +342,45 @@ export function applyInboundCustodyActions(
   const transitions: InboundCustodyTransition[] = [];
 
   for (const action of actions) {
-    const rule = inboundCustodyRule(action.rule);
-    const arm = booking.type === "rental" ? rule.rental : rule.sale;
+    const id = action.transition;
+    const { from, to } = CUSTODY_TRANSITIONS[id];
+    const step = transitionSlot("inbound", id);
+    const arm = booking.type === "rental" ? step.arms.rental : step.arms.sale;
     const what = booking.type === "rental" ? "Subrent" : "Buy";
-    if (arm === null) throw new CustodyRefusal(`a ${what} line cannot take "${rule.id}"`);
+    if (arm === null) throw new CustodyRefusal(`a ${what} line cannot take "${id}"`);
     if (!Number.isInteger(action.quantity) || action.quantity <= 0) {
-      throw new CustodyRefusal(`"${rule.id}" needs a positive whole quantity`);
+      throw new CustodyRefusal(`"${id}" needs a positive whole quantity`);
     }
     const row = action.path_source_item.join("/");
-    const slot = `${arm.movement}|${row}`;
-    if (arm.movement !== null && slots.has(slot)) {
+    const slot = `${arm.slot_key}|${row}`;
+    if (slots.has(slot)) {
       throw new CustodyRefusal(
-        `two actions would write the same "${arm.movement}" movement for row ${row}; make them two separate saves`,
+        `two actions would write the same "${arm.slot_key}" movement for row ${row}; make them two separate saves`,
       );
     }
     slots.add(slot);
-    if (breakdown[rule.from] < action.quantity) {
+    if (breakdown[from] < action.quantity) {
       throw new CustodyRefusal(
-        `"${rule.id}" moves ${action.quantity} from ${rule.from}, which holds ${breakdown[rule.from]}`,
+        `"${id}" moves ${action.quantity} from ${from}, which holds ${breakdown[from]}`,
       );
     }
     const named = (action.units ?? []).map((u) => u.number);
     if (units === null) {
-      if (named.length > 0) throw new CustodyRefusal(`"${rule.id}" names units, but this booking is not unit-tracked`);
+      if (named.length > 0) throw new CustodyRefusal(`"${id}" names units, but this booking is not unit-tracked`);
     } else {
-      moveInboundUnits(units, breakdown, rule.id, rule.from, rule.to, action.quantity, action.units === undefined ? null : named);
+      moveInboundUnits(units, breakdown, id, from, to, action.quantity, action.units === undefined ? null : named);
     }
-    breakdown[rule.from] -= action.quantity;
-    breakdown[rule.to] += action.quantity;
-    if (arm.movement === null) continue;
+    breakdown[from] -= action.quantity;
+    breakdown[to] += action.quantity;
     transitions.push({
-      rule: rule.id,
+      transition: id,
       type: arm.movement,
-      from: rule.from,
-      to: rule.to,
+      from,
+      to,
       quantity: action.quantity,
-      service: rule.service === null
+      service: step.service === null
         ? null
-        : { from: inboundService(rule.service.from), to: inboundService(rule.service.to) },
+        : { from: inboundService(step.service.from), to: inboundService(step.service.to) },
       units: named,
       path_source_item: [...action.path_source_item],
     });
@@ -394,17 +397,17 @@ export function applyInboundCustodyActions(
 function moveInboundUnits(
   units: BookingUnitSetsType,
   breakdown: BookingBreakdown,
-  rule: InboundCustodyRuleId,
+  id: InboundTransitionId,
   from: CustodyStage,
   to: CustodyStage,
   quantity: number,
   named: number[] | null,
 ): void {
-  if (named === null) throw new CustodyRefusal(`"${rule}" must name the units it moves on a unit-tracked booking`);
+  if (named === null) throw new CustodyRefusal(`"${id}" must name the units it moves on a unit-tracked booking`);
   for (let i = 1; i < named.length; i++) {
-    if (named[i] <= named[i - 1]) throw new CustodyRefusal(`"${rule}" names its units out of order or twice`);
+    if (named[i] <= named[i - 1]) throw new CustodyRefusal(`"${id}" names its units out of order or twice`);
   }
-  if (named.length !== quantity) throw new CustodyRefusal(`"${rule}" moves ${quantity} but names ${named.length} units`);
+  if (named.length !== quantity) throw new CustodyRefusal(`"${id}" moves ${quantity} but names ${named.length} units`);
   const holder = new Map<number, BookingUnitBucketType>();
   for (const key of BOOKING_UNIT_BUCKETS) for (const n of units[key]) holder.set(n, key);
   const untracked = isInboundUnitBucket(from) ? breakdown[from] - units[from].length : 0;
@@ -412,12 +415,12 @@ function moveInboundUnits(
   for (const n of named) {
     const at = holder.get(n);
     if (isInboundUnitBucket(from) && at === from) continue;
-    if (at !== undefined) throw new CustodyRefusal(`"${rule}" moves unit ${n} from ${from}, but this booking holds it in ${at}`);
+    if (at !== undefined) throw new CustodyRefusal(`"${id}" moves unit ${n} from ${from}, but this booking holds it in ${at}`);
     if (isInboundUnitBucket(from)) drawn++;
   }
   if (drawn > untracked) {
     throw new CustodyRefusal(
-      `"${rule}" names ${drawn} unit(s) this booking does not hold in ${from}, and ${from} has ${untracked} untracked`,
+      `"${id}" names ${drawn} unit(s) this booking does not hold in ${from}, and ${from} has ${untracked} untracked`,
     );
   }
   if (isInboundUnitBucket(from)) {

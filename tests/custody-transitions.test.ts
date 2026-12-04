@@ -1,121 +1,124 @@
 /**
- * `CUSTODY_TRANSITIONS` (`schemas/custody-transitions.ts`, custody unification
- * W1 step C4): every row of today's two wire tables maps onto exactly one
- * ladder slot and back, and each slot's behaviour fields equal what today's
- * code does per rule. Where core runs the behaviour (the wire schemas, the two
- * appliers) the pin RUNS it; the two fields only the api runs
- * (`partial_remainder`, `also_writes`) are pinned to an exact list and cite the
- * api code.
+ * `CUSTODY_TRANSITIONS` (`schemas/custody-transitions.ts`): the one custody
+ * rule table, keyed by stage transition, with a slot per ladder.
+ *
+ * Since W2 C11 it is the ONLY rule table: the per-ladder wire tables it was
+ * pinned against through W1 are deleted, and the wire takes transition ids. So
+ * each behaviour field is pinned here to its DEFINITION — a predicate over the
+ * transition's own stages and service axis, or the code that applies it run
+ * against every slot — never to a copy of the table. Where core runs the
+ * behaviour (the wire schemas, the two appliers) the pin RUNS it; the two
+ * fields only the api runs (`partial_remainder`, `also_writes`) are pinned to
+ * an exact list and cite the api code.
+ *
+ * The one hand-written copy left is {@link RETIRED_RULE_TRANSITION}: the map from every
+ * retired wire rule id to its transition, which the api's and the manager's
+ * wire rewrites (plan steps A7, M5) are built from.
  */
 import { assert, assertEquals } from "@std/assert";
 import {
   BookingAction,
   BulkInboundBookingUpdateInput,
   CUSTODY_LADDERS,
-  CUSTODY_RULE_IDS,
-  CUSTODY_RULES,
+  CUSTODY_PLACE_KINDS,
   CUSTODY_STAGES,
   CUSTODY_TRANSITION_IDS,
   CUSTODY_TRANSITIONS,
-  type CustodyRule,
   type CustodyTransition,
   type CustodyTransitionId,
-  custodyMovementSlot,
-  INBOUND_CUSTODY_RULE_IDS,
-  INBOUND_CUSTODY_RULES,
+  FLAG_SLOT_REASONS,
+  INBOUND_CUSTODY_PLACE_KINDS,
+  INBOUND_TRANSITION_IDS,
   InboundBookingAction,
-  type InboundCustodyRule,
   inverseTransition,
   isLadderTransition,
+  isLadderTransitionId,
   isLossUndo,
   KEPT_SEPARATE,
   type LadderTransition,
   MOVEMENT_CONTRACTS,
   MOVEMENT_TWINS,
   MOVEMENT_TYPES,
+  MOVEMENT_UNDOES,
+  type MovementTypeType,
+  OUT_OF_SERVICE_KEYS,
+  OUTBOUND_TRANSITION_IDS,
+  ownsKey,
+  stageOwned,
+  transitionSlot,
 } from "../src/schemas/mod.ts";
-import { applyCustodyActions, type CustodyBooking } from "../src/utils/custody.ts";
+import { applyCustodyActions, type CustodyBooking, getCustodyRulesMarkdown } from "../src/utils/custody.ts";
 import { applyInboundCustodyActions, type InboundCustodyBooking } from "../src/utils/bookings-inbound.ts";
 import { fullBookingBreakdown } from "../src/utils/bookings.ts";
 import { emptyBookingBreakdown, emptyBookingUnitSets } from "../src/schemas/_breakdown.ts";
+import { RETIRED_RULE_TRANSITION } from "./helpers/custody-baseline.ts";
 
 type Table = Readonly<Record<CustodyTransitionId, CustodyTransition>>;
 type Ladder = "outbound" | "inbound";
+const LADDERS = ["outbound", "inbound"] as const;
 const LINE_TYPES = ["rental", "sale"] as const;
 
-/** Both ladders' old rows. Their `from`/`to` are stage names since W2 C10, so they compare directly. */
-const OLD: Record<Ladder, readonly (CustodyRule | InboundCustodyRule)[]> = {
-  outbound: CUSTODY_RULES,
-  inbound: INBOUND_CUSTODY_RULES,
-};
-
-/** Every slot of `table` on `ladder`, with its transition id. */
-function slots(table: Table, ladder: Ladder): { id: CustodyTransitionId; t: CustodyTransition; s: LadderTransition<string> }[] {
+/** Every slot of `table` on `ladder`, with its transition id, in table order. */
+function slots(table: Table, ladder: Ladder): { id: CustodyTransitionId; t: CustodyTransition; s: LadderTransition }[] {
   const out = [];
   for (const id of Object.keys(table) as CustodyTransitionId[]) {
     const t = table[id];
     const s = t[ladder];
-    if (isLadderTransition<string>(s)) out.push({ id, t, s });
+    if (isLadderTransition(s)) out.push({ id, t, s });
   }
   return out;
 }
 
-/**
- * Every disagreement between `table` and today's wire tables, row for row:
- * movement per line type, direction, inverse, billable, service shape, section
- * and description; and every slot names a row (no orphan either way).
- */
-function mappingProblems(table: Table): string[] {
-  const problems: string[] = [];
-  for (const ladder of ["outbound", "inbound"] as const) {
-    const ladderSlots = slots(table, ladder);
-    for (const r of OLD[ladder]) {
-      const hits = ladderSlots.filter((x) => x.s.rule === r.id);
-      if (hits.length !== 1) {
-        problems.push(`${ladder} ${r.id}: ${hits.length} slots`);
-        continue;
-      }
-      const { id, t, s } = hits[0];
-      const want = (k: string, a: unknown, b: unknown) => {
-        if (JSON.stringify(a) !== JSON.stringify(b)) problems.push(`${ladder} ${r.id} (${id}) ${k}: ${JSON.stringify(a)} ≠ ${JSON.stringify(b)}`);
-      };
-      want("from", t.from, r.from);
-      want("to", t.to, r.to);
-      want("direction", t.direction, r.direction);
-      const inverseRule = r.inverse === null ? null : ladderSlots.find((x) => x.s.rule === r.inverse)?.id ?? "(no slot)";
-      want("inverse", inverseRule, inverseTransition(id));
-      want("billable", s.billable, "billable" in r ? r.billable : false);
-      want("service", s.service, r.service);
-      want("section", s.section, r.stage);
-      want("description", s.description, r.description);
-      for (const type of LINE_TYPES) want(`${type} movement`, s.arms[type]?.movement ?? null, r[type]?.movement ?? null);
-    }
-    const ids: readonly string[] = ladder === "outbound" ? CUSTODY_RULE_IDS : INBOUND_CUSTODY_RULE_IDS;
-    for (const { id, s } of ladderSlots) if (!ids.includes(s.rule)) problems.push(`${ladder} ${id}: names no rule (${s.rule})`);
+const ROW = ["00000000-0000-4000-8000-000000000000", "AAAAAAAAAAAAAAAAAAAA"];
+const ID = "FFFFFFFFFFFFFFFFFFFF";
+
+// ── The retired wire vocabulary (W2 C11) ──
+
+Deno.test("custody transitions - every pre-W2 rule id maps to exactly one transition id, and every slot to one rule id", () => {
+  for (const ladder of LADDERS) {
+    const targets = Object.values(RETIRED_RULE_TRANSITION[ladder]);
+    assertEquals(new Set(targets).size, targets.length, `${ladder}: two rule ids share a transition`);
+    assertEquals(
+      [...targets].sort(),
+      slots(CUSTODY_TRANSITIONS, ladder).map((x) => x.id).sort(),
+      `${ladder}: the map and the ladder's slots differ`,
+    );
   }
-  return problems;
-}
-
-Deno.test("custody transitions - every old row maps onto exactly one slot and back", () => {
-  assertEquals(mappingProblems(CUSTODY_TRANSITIONS), []);
-  assertEquals(slots(CUSTODY_TRANSITIONS, "outbound").length, CUSTODY_RULES.length);
-  assertEquals(slots(CUSTODY_TRANSITIONS, "inbound").length, INBOUND_CUSTODY_RULES.length);
+  // Rule ids never repeated across ladders, so an old id alone named its row.
+  const outbound = new Set(Object.keys(RETIRED_RULE_TRANSITION.outbound));
+  for (const id of Object.keys(RETIRED_RULE_TRANSITION.inbound)) assert(!outbound.has(id), id);
+  assertEquals(outbound.size + Object.keys(RETIRED_RULE_TRANSITION.inbound).length, 40);
 });
 
-Deno.test("custody transitions - removing an arm or a slot turns the mapping red (planted)", () => {
-  const noSlot: Table = {
-    ...CUSTODY_TRANSITIONS,
-    committed_to_staged: { ...CUSTODY_TRANSITIONS.committed_to_staged, outbound: { not_applicable: "planted" } },
-  };
-  assert(mappingProblems(noSlot).some((p) => p.startsWith("outbound prep:")), "a removed slot orphans its old row");
-  const receive = CUSTODY_TRANSITIONS.committed_to_staged.inbound;
-  assert(isLadderTransition(receive));
-  const noArm: Table = {
-    ...CUSTODY_TRANSITIONS,
-    committed_to_staged: { ...CUSTODY_TRANSITIONS.committed_to_staged, inbound: { ...receive, arms: { ...receive.arms, sale: null } } },
-  };
-  assert(mappingProblems(noArm).some((p) => p.includes("sale movement")), "a removed arm disagrees with the row");
+Deno.test("custody transitions - the wire refuses every retired rule id, as a transition and as the old field", () => {
+  for (const [old, transition] of Object.entries(RETIRED_RULE_TRANSITION.outbound)) {
+    assert(!BookingAction.safeParse({ transition: old, quantity: 1, path_source_item: ROW }).success, old);
+    assert(!BookingAction.safeParse({ rule: old, quantity: 1, path_source_item: ROW }).success, `rule: ${old}`);
+    assert(BookingAction.safeParse({ transition, quantity: 1, path_source_item: ROW }).success, transition);
+  }
+  for (const old of Object.keys(RETIRED_RULE_TRANSITION.inbound)) {
+    assert(!InboundBookingAction.safeParse({ transition: old, quantity: 1, path_source_item: ROW }).success, old);
+    assert(!InboundBookingAction.safeParse({ rule: old, quantity: 1, path_source_item: ROW }).success, `rule: ${old}`);
+  }
+  // A lever takes only its own ladder's ids (ruling 231): the inbound-only steps are not outbound wire.
+  for (const id of ["staged_to_damaged", "held_to_lost_unrecovered"]) {
+    assert(!BookingAction.safeParse({ transition: id, quantity: 1, path_source_item: ROW }).success, id);
+  }
+  assert(!InboundBookingAction.safeParse({ transition: "held_to_cleaning", quantity: 1, path_source_item: ROW }).success);
 });
+
+Deno.test("custody transitions - each ladder's id tuple is its slots, in menu order (CUSTODY_TRANSITION_IDS), both ways", () => {
+  const inMenuOrder = (ladder: Ladder) => CUSTODY_TRANSITION_IDS.filter((id) => isLadderTransition(CUSTODY_TRANSITIONS[id][ladder]));
+  assertEquals([...OUTBOUND_TRANSITION_IDS], inMenuOrder("outbound"));
+  assertEquals([...INBOUND_TRANSITION_IDS], inMenuOrder("inbound"));
+  for (const ladder of LADDERS) {
+    for (const id of CUSTODY_TRANSITION_IDS) {
+      assertEquals(isLadderTransitionId(ladder, id), isLadderTransition(CUSTODY_TRANSITIONS[id][ladder]), `${ladder} ${id}`);
+    }
+  }
+});
+
+// ── The table's shape ──
 
 Deno.test("custody transitions - ids spell their stages, every reverse exists, and directions pair", () => {
   assertEquals([...CUSTODY_TRANSITION_IDS].sort(), Object.keys(CUSTODY_TRANSITIONS).sort());
@@ -130,8 +133,25 @@ Deno.test("custody transitions - ids spell their stages, every reverse exists, a
   }
 });
 
+Deno.test("custody transitions - a reverse on the same ladder swaps the service axis", () => {
+  let checked = 0;
+  for (const ladder of LADDERS) {
+    for (const { id, s } of slots(CUSTODY_TRANSITIONS, ladder)) {
+      const back = CUSTODY_TRANSITIONS[inverseTransition(id)][ladder];
+      if (!isLadderTransition(back)) continue;
+      checked++;
+      assertEquals(
+        back.service === null ? null : [back.service.from, back.service.to],
+        s.service === null ? null : [s.service.to, s.service.from],
+        `${ladder} ${id}`,
+      );
+    }
+  }
+  assertEquals(checked, 40, "every slot's reverse is on its own ladder");
+});
+
 Deno.test("custody transitions - every slot sits in its ladder's sections, and every arm writes its own ladder's movement", () => {
-  for (const ladder of ["outbound", "inbound"] as const) {
+  for (const ladder of LADDERS) {
     for (const { id, s } of slots(CUSTODY_TRANSITIONS, ladder)) {
       assert(CUSTODY_LADDERS[ladder].sections.includes(s.section), `${ladder} ${id} section ${s.section}`);
       for (const type of LINE_TYPES) {
@@ -148,149 +168,301 @@ Deno.test("custody transitions - every slot sits in its ladder's sections, and e
  * step, and should be visible as a change here.
  */
 Deno.test("custody transitions - the not-applicable slots are exactly these", () => {
-  const na = (ladder: Ladder) =>
-    CUSTODY_TRANSITION_IDS.filter((id) => !isLadderTransition<string>(CUSTODY_TRANSITIONS[id][ladder]));
+  const na = (ladder: Ladder) => CUSTODY_TRANSITION_IDS.filter((id) => !isLadderTransition(CUSTODY_TRANSITIONS[id][ladder]));
   assertEquals(na("outbound"), ["staged_to_damaged", "damaged_to_staged", "held_to_lost_unrecovered", "lost_unrecovered_to_held"]);
   assertEquals(na("inbound").length, 20);
   for (const id of CUSTODY_TRANSITION_IDS) {
-    for (const ladder of ["outbound", "inbound"] as const) {
+    for (const ladder of LADDERS) {
       const s = CUSTODY_TRANSITIONS[id][ladder];
-      if (!isLadderTransition<string>(s)) assert(s.not_applicable.length > 0, `${ladder} ${id} states no reason`);
+      if (!isLadderTransition(s)) assert(s.not_applicable.length > 0, `${ladder} ${id} states no reason`);
     }
   }
 });
 
-// ── Behaviour fields, each against the code that applies it today ──
-
-const ROW = ["00000000-0000-4000-8000-000000000000", "AAAAAAAAAAAAAAAAAAAA"];
-const ID = "FFFFFFFFFFFFFFFFFFFF";
-
-Deno.test("custody transitions - slot_key is the movement-id slot today's appliers key on", () => {
-  for (const r of CUSTODY_RULES) {
-    const { s } = slots(CUSTODY_TRANSITIONS, "outbound").find((x) => x.s.rule === r.id)!;
-    for (const type of LINE_TYPES) assertEquals(s.arms[type]?.slot_key ?? null, custodyMovementSlot(r, type), `${r.id} ${type}`);
+Deno.test("custody transitions - there is NO outbound step from a pre-departure stage into lost or damaged (gap G1)", () => {
+  for (const { id, t } of slots(CUSTODY_TRANSITIONS, "outbound")) {
+    if (t.to !== "lost" && t.to !== "damaged") continue;
+    assert(!["quoted", "committed", "staged"].includes(t.from), `${id} reaches ${t.to} from ${t.from}`);
   }
-  // The inbound applier keys (movement, row): `receive_damaged` and its undo are one slot.
+});
+
+// ── Each slot against MOVEMENT_CONTRACTS ──
+
+Deno.test("custody transitions - every slot's movement carries its custody pair in places of the right kind", () => {
+  const overlaps = (a: readonly string[], b: readonly string[]) => a.some((k) => b.includes(k));
+  const PLACES = { outbound: CUSTODY_PLACE_KINDS, inbound: INBOUND_CUSTODY_PLACE_KINDS } as const;
+  const checked = { outbound: 0, inbound: 0 };
+  for (const ladder of LADDERS) {
+    for (const { id, t, s } of slots(CUSTODY_TRANSITIONS, ladder)) {
+      for (const type of LINE_TYPES) {
+        const arm = s.arms[type];
+        if (arm === null) continue;
+        checked[ladder]++;
+        const c = MOVEMENT_CONTRACTS[arm.movement];
+        const where = `${ladder} ${id} (${type}, ${arm.movement})`;
+        assert(c.custody !== "forbidden", `${where}: the contract forbids a custody pair`);
+        assert(c.booking !== "forbidden", `${where}: the contract forbids a booking`);
+        if (ladder === "inbound") assertEquals(c.booking, "required", `${where}: an inbound step always names its booking`);
+        const kinds = PLACES[ladder];
+        if (c.places === null && ladder === "outbound" && !ownsKey(type, t.from) && !ownsKey(type, t.to)) {
+          // Both ends are the customer's (a sale's loss): nothing moves on a CFS shelf.
+        } else if (c.places === null && ladder === "outbound") {
+          assertEquals([...kinds[t.from]], ["locations"], `${where}: nothing moves, so from must be a shelf`);
+          assertEquals([...kinds[t.to]], ["locations"], `${where}: nothing moves, so to must be a shelf`);
+        } else if (c.places !== null) {
+          assert(overlaps(kinds[t.from], c.places.from), `${where}: ${t.from} is not a place the movement leaves`);
+          assert(overlaps(kinds[t.to], c.places.to), `${where}: ${t.to} is not a place the movement reaches`);
+        }
+        assertEquals(c.service === "required", s.service !== null, `${where}: the service axis disagrees`);
+        if (s.service) assert(s.service.from !== s.service.to, `${where}: a flag must change the reason`);
+      }
+    }
+  }
+  assert(checked.outbound >= 20, `only ${checked.outbound} outbound arms checked — the walk stopped reaching the table`);
+  assertEquals(checked.inbound, 18, "every inbound arm reached");
+});
+
+Deno.test("custody transitions - a movement draws cost exactly when its custody pair crosses ownership", () => {
+  let crossing = 0;
+  let checked = 0;
+  for (const { id, t, s } of slots(CUSTODY_TRANSITIONS, "outbound")) {
+    for (const type of LINE_TYPES) {
+      const arm = s.arms[type];
+      if (arm === null) continue;
+      checked++;
+      const c = MOVEMENT_CONTRACTS[arm.movement];
+      const where = `outbound ${id} (${type}, ${arm.movement})`;
+      const crosses = ownsKey(type, t.from) !== ownsKey(type, t.to);
+      if (crosses) crossing++;
+      assertEquals(c.cost === "required", crosses, `${where}: cost is required iff ownership changes hands`);
+      if (!ownsKey(type, t.from) && !ownsKey(type, t.to)) {
+        assertEquals(c.places, null, `${where}: units the customer owns are on no CFS shelf`);
+      }
+    }
+  }
+  for (const { id, t, s } of slots(CUSTODY_TRANSITIONS, "inbound")) {
+    for (const type of LINE_TYPES) {
+      const arm = s.arms[type];
+      if (arm === null) continue;
+      checked++;
+      // A Buy's receipt costs, a Subrent's never does.
+      const crosses = stageOwned("inbound", type, t.from) !== stageOwned("inbound", type, t.to);
+      if (crosses) crossing++;
+      assertEquals(MOVEMENT_CONTRACTS[arm.movement].cost === "required", crosses, `inbound ${id} (${type}, ${arm.movement})`);
+    }
+  }
+  // `sale`, `sale_return` and a Buy's `purchase` are crossings today; fewer means the walk stopped reaching them.
+  assert(crossing >= 3, `only ${crossing} crossing arms — the cross-check is vacuous`);
+  assert(checked >= 38, `only ${checked} arms checked`);
+});
+
+Deno.test("custody transitions - MOVEMENT_UNDOES agrees with the table's reverses, arm for arm", () => {
+  // Every undo slot's arm writes the undo of what its reverse's arm writes — the
+  // movement pair and the transition pair cannot disagree. A `flag` undoes a
+  // `flag` (its service axis swaps), so a same-type pair is skipped.
+  let checked = 0;
+  for (const ladder of LADDERS) {
+    for (const { id, t, s } of slots(CUSTODY_TRANSITIONS, ladder)) {
+      if (t.direction !== "undo") continue;
+      const fwd = CUSTODY_TRANSITIONS[inverseTransition(id)][ladder];
+      if (!isLadderTransition(fwd)) continue;
+      for (const type of LINE_TYPES) {
+        const undo = s.arms[type]?.movement;
+        const forward = fwd.arms[type]?.movement;
+        if (!undo || !forward || undo === forward) continue;
+        assertEquals((MOVEMENT_UNDOES as Record<string, string>)[undo], forward, `${ladder} ${id} (${type})`);
+        checked++;
+      }
+    }
+  }
+  // And every undo type is reached by some arm: none is declared for nothing.
+  const reached = new Set<MovementTypeType>();
+  for (const ladder of LADDERS) {
+    for (const { s } of slots(CUSTODY_TRANSITIONS, ladder)) {
+      for (const type of LINE_TYPES) {
+        const a = s.arms[type];
+        if (a !== null) reached.add(a.movement);
+      }
+    }
+  }
+  for (const undo of Object.keys(MOVEMENT_UNDOES)) assert(reached.has(undo as MovementTypeType), `${undo} has no slot`);
+  // 13 outbound + 7 inbound (receive_undo ×2, put_away_undo ×2, send_back_undo,
+  // settle_lost_undo, settle_damaged_undo; receive_damaged_undo is a flag pair).
+  assertEquals(checked, 20);
+});
+
+Deno.test("custody transitions - every outbound reverse's places mirror its forward twin's", () => {
+  let checked = 0;
+  for (const id of OUTBOUND_TRANSITION_IDS) {
+    const reverse = inverseTransition(id);
+    if (!isLadderTransitionId("outbound", reverse)) continue;
+    const fwdMovement = transitionSlot("outbound", id).arms.rental?.movement;
+    const back = transitionSlot("outbound", reverse).arms.rental?.movement;
+    if (!fwdMovement || !back) continue;
+    const fwd = MOVEMENT_CONTRACTS[fwdMovement].places;
+    const inv = MOVEMENT_CONTRACTS[back].places;
+    if (fwd === null) {
+      assertEquals(inv, null, id);
+    } else {
+      assertEquals([...inv!.from].sort(), [...fwd.to].sort(), id);
+      assertEquals([...inv!.to].sort(), [...fwd.from].sort(), id);
+    }
+    checked++;
+  }
+  assert(checked >= 14, `only ${checked} reverse pairs checked`);
+});
+
+// ── Behaviour fields, each against its definition or the code that applies it ──
+
+Deno.test("custody transitions - slot_key is the movement, or a cleaning/maintenance flag's own reason slot", () => {
+  for (const { id, t, s } of slots(CUSTODY_TRANSITIONS, "outbound")) {
+    for (const type of LINE_TYPES) {
+      const a = s.arms[type];
+      if (a === null) continue;
+      const own = a.movement === "flag"
+        ? FLAG_SLOT_REASONS.find((r) => t.from === r || t.to === r)
+        : undefined;
+      assertEquals(a.slot_key, own === undefined ? a.movement : `${a.movement}:${own}`, `${id} ${type}`);
+    }
+  }
+  // The inbound applier keys (movement, row): `staged_to_damaged` and its undo are one slot.
   for (const { id, s } of slots(CUSTODY_TRANSITIONS, "inbound")) {
     for (const type of LINE_TYPES) assertEquals(s.arms[type]?.slot_key ?? null, s.arms[type]?.movement ?? null, `${id} ${type}`);
   }
 });
 
-Deno.test("custody transitions - must_precede_forward is the outbound loss-mark undo, and only that", () => {
-  for (const r of CUSTODY_RULES) {
-    const { s } = slots(CUSTODY_TRANSITIONS, "outbound").find((x) => x.s.rule === r.id)!;
-    assertEquals(s.must_precede_forward, isLossUndo(r.id), r.id);
+Deno.test("custody transitions - must_precede_forward is exactly an outbound undo out of an out-of-service stage", () => {
+  const oos: readonly string[] = OUT_OF_SERVICE_KEYS;
+  const found: string[] = [];
+  for (const id of OUTBOUND_TRANSITION_IDS) {
+    const t = CUSTODY_TRANSITIONS[id];
+    const s = transitionSlot("outbound", id);
+    assertEquals(s.must_precede_forward, t.direction === "undo" && oos.includes(t.from), id);
+    assertEquals(isLossUndo(id), s.must_precede_forward, id);
+    if (s.must_precede_forward) found.push(id);
   }
+  assertEquals(found.length, 8);
   for (const { id, s } of slots(CUSTODY_TRANSITIONS, "inbound")) assertEquals(s.must_precede_forward, false, id);
 });
 
 Deno.test("custody transitions - flag_bound is the outbound applier's unflagged-returned allowance", () => {
-  for (const r of CUSTODY_RULES) {
-    const { s } = slots(CUSTODY_TRANSITIONS, "outbound").find((x) => x.s.rule === r.id)!;
-    // The two expressions `applyCustodyActions` evaluates (`addsFlag`, and units landing unflagged on `returned`).
-    const consumes = r.from === "ended" && r.service !== null && r.service.from === "none";
-    const restores = r.to === "ended" && r.from !== "ended" && (r.service === null || r.service.to === "none");
-    assertEquals(s.flag_bound, consumes ? "consumes" : restores ? "restores" : null, r.id);
+  for (const { id, t, s } of slots(CUSTODY_TRANSITIONS, "outbound")) {
+    // A new flag on a returned unit consumes it; units landing unflagged on `ended` restore it.
+    const consumes = t.from === "ended" && s.service !== null && s.service.from === "none";
+    const restores = t.to === "ended" && t.from !== "ended" && (s.service === null || s.service.to === "none");
+    assertEquals(s.flag_bound, consumes ? "consumes" : restores ? "restores" : null, id);
   }
   for (const { id, s } of slots(CUSTODY_TRANSITIONS, "inbound")) assertEquals(s.flag_bound, null, id);
 });
 
 Deno.test("custody transitions - unnamed_units_allowed is what each applier accepts without units", () => {
-  for (const r of CUSTODY_RULES) {
-    const { s } = slots(CUSTODY_TRANSITIONS, "outbound").find((x) => x.s.rule === r.id)!;
-    // A tracked booking holding one UNTRACKED unit at the rule's source.
+  for (const transition of OUTBOUND_TRANSITION_IDS) {
+    const s = transitionSlot("outbound", transition);
+    const { from } = CUSTODY_TRANSITIONS[transition];
+    // A tracked booking holding one UNTRACKED unit at the step's source.
     const booking: CustodyBooking = {
-      type: r.rental !== null ? "rental" : "sale",
+      type: s.arms.rental !== null ? "rental" : "sale",
       quantity: 1,
       status: "active",
-      breakdown: fullBookingBreakdown({ [r.from]: 1 }),
+      breakdown: fullBookingBreakdown({ [from]: 1 }),
       units: emptyBookingUnitSets(),
     };
     let accepted = true;
     try {
-      applyCustodyActions(booking, [{ rule: r.id, quantity: 1, path_source_item: ROW }]);
+      applyCustodyActions(booking, [{ transition, quantity: 1, path_source_item: ROW }]);
     } catch {
       accepted = false;
     }
-    assertEquals(s.unnamed_units_allowed, accepted, r.id);
+    assertEquals(s.unnamed_units_allowed, accepted, transition);
   }
-  for (const r of INBOUND_CUSTODY_RULES) {
-    const { s } = slots(CUSTODY_TRANSITIONS, "inbound").find((x) => x.s.rule === r.id)!;
+  for (const transition of INBOUND_TRANSITION_IDS) {
+    const s = transitionSlot("inbound", transition);
+    const { from } = CUSTODY_TRANSITIONS[transition];
     const booking: InboundCustodyBooking = {
-      type: r.rental !== null ? "rental" : "sale",
-      breakdown: { ...emptyBookingBreakdown(), [r.from]: 1 },
+      type: s.arms.rental !== null ? "rental" : "sale",
+      breakdown: { ...emptyBookingBreakdown(), [from]: 1 },
       units: emptyBookingUnitSets(),
     };
     let accepted = true;
     try {
-      applyInboundCustodyActions(booking, [{ rule: r.id, quantity: 1, path_source_item: ROW }]);
+      applyInboundCustodyActions(booking, [{ transition, quantity: 1, path_source_item: ROW }]);
     } catch {
       accepted = false;
     }
-    assertEquals(s.unnamed_units_allowed, accepted, r.id);
+    assertEquals(s.unnamed_units_allowed, accepted, transition);
   }
 });
 
 Deno.test("custody transitions - wire_allowed and wire_pairing are what the wire accepts", () => {
-  // Outbound: the wire schema takes every rule id; the api's lever refuses a
-  // `service`-section rule (`reclassifyOnBooking`, api-cloudrun/src/services/bookings.ts).
-  for (const r of CUSTODY_RULES) {
-    const { s } = slots(CUSTODY_TRANSITIONS, "outbound").find((x) => x.s.rule === r.id)!;
-    assert(BookingAction.safeParse({ rule: r.id, quantity: 1, path_source_item: ROW }).success, r.id);
-    assertEquals(s.wire_allowed, r.stage !== "service", r.id);
-    assertEquals(s.wire_pairing, null, r.id);
+  // Outbound: the wire schema takes every outbound id; the api's lever refuses a
+  // `service`-section step (`reclassifyOnBooking`, api-cloudrun/src/services/bookings.ts).
+  for (const transition of OUTBOUND_TRANSITION_IDS) {
+    const s = transitionSlot("outbound", transition);
+    assert(BookingAction.safeParse({ transition, quantity: 1, path_source_item: ROW }).success, transition);
+    assertEquals(s.wire_allowed, s.section !== "service", transition);
+    assertEquals(s.wire_pairing, null, transition);
   }
-  // Inbound: the action schema refuses a settle; the request schema admits `settle_damaged` only beside a receive.
+  // Inbound: the action schema refuses a settle; the request schema admits the damaged settle only beside a receive.
   const leg2 = "22222222-2222-4222-8222-222222222222";
-  const receive = { uid: `PPPPPPPPPPPPPPPPPPPP:${ROW[1]}:${leg2}`, version: 0, actions: [{ rule: "receive", quantity: 1, path_source_item: [leg2, ROW[1]] }] };
+  const receive = { uid: `PPPPPPPPPPPPPPPPPPPP:${ROW[1]}:${leg2}`, version: 0, actions: [{ transition: "committed_to_staged", quantity: 1, path_source_item: [leg2, ROW[1]] }] };
   const body = { version: 0, uuid_session: "11111111-1111-4111-8111-111111111111" };
-  for (const r of INBOUND_CUSTODY_RULES) {
-    const { s } = slots(CUSTODY_TRANSITIONS, "inbound").find((x) => x.s.rule === r.id)!;
-    const action = { rule: r.id, quantity: 1, path_source_item: ROW };
-    assertEquals(s.wire_allowed, InboundBookingAction.safeParse(action).success, r.id);
+  for (const transition of INBOUND_TRANSITION_IDS) {
+    const s = transitionSlot("inbound", transition);
+    const action = { transition, quantity: 1, path_source_item: ROW };
+    assertEquals(s.wire_allowed, InboundBookingAction.safeParse(action).success, transition);
     if (!s.wire_allowed) continue;
     const update = { uid: `PPPPPPPPPPPPPPPPPPPP:${ROW[1]}:${ROW[0]}`, version: 0, actions: [action] };
     const alone = BulkInboundBookingUpdateInput.safeParse({ ...body, updates: [update] }).success;
     const paired = BulkInboundBookingUpdateInput.safeParse({ ...body, updates: [update, receive] }).success;
-    assert(paired, r.id);
-    assertEquals(s.wire_pairing, alone ? null : "committed_to_staged", r.id);
+    assert(paired, transition);
+    assertEquals(s.wire_pairing, alone ? null : "committed_to_staged", transition);
   }
 });
 
-Deno.test("custody transitions - wire_extras are the fields a refine allows on that rule only", () => {
+Deno.test("custody transitions - wire_extras are the fields a refine allows on that step only", () => {
   const outbound = { uid_location: ID, uid_credit_note: ID } as const;
-  for (const r of CUSTODY_RULES) {
-    const { s } = slots(CUSTODY_TRANSITIONS, "outbound").find((x) => x.s.rule === r.id)!;
+  for (const transition of OUTBOUND_TRANSITION_IDS) {
+    const s = transitionSlot("outbound", transition);
     for (const [field, value] of Object.entries(outbound)) {
-      const ok = BookingAction.safeParse({ rule: r.id, quantity: 1, path_source_item: ROW, [field]: value }).success;
-      assertEquals((s.wire_extras as readonly string[]).includes(field), ok, `${r.id} ${field}`);
+      const ok = BookingAction.safeParse({ transition, quantity: 1, path_source_item: ROW, [field]: value }).success;
+      assertEquals((s.wire_extras as readonly string[]).includes(field), ok, `${transition} ${field}`);
     }
   }
-  for (const r of INBOUND_CUSTODY_RULES) {
-    const { s } = slots(CUSTODY_TRANSITIONS, "inbound").find((x) => x.s.rule === r.id)!;
+  for (const transition of INBOUND_TRANSITION_IDS) {
+    const s = transitionSlot("inbound", transition);
     const extras = {
       uid_out_of_service: { uid_out_of_service: ID },
       serial_number: { units: [{ number: 1, serial_number: "SN1" }] },
     };
     for (const [field, extra] of Object.entries(extras)) {
-      const base = { rule: r.id, quantity: 1, path_source_item: ROW };
-      // A rule the wire refuses outright says nothing about a field; only a wire-allowed rule is asked.
+      const base = { transition, quantity: 1, path_source_item: ROW };
+      // A step the wire refuses outright says nothing about a field; only a wire-allowed step is asked.
       if (!InboundBookingAction.safeParse(base).success) {
-        assert(!(s.wire_extras as readonly string[]).includes(field), `${r.id} ${field}`);
+        assert(!(s.wire_extras as readonly string[]).includes(field), `${transition} ${field}`);
         continue;
       }
       const ok = InboundBookingAction.safeParse({ ...base, ...extra }).success;
-      assertEquals((s.wire_extras as readonly string[]).includes(field), ok, `${r.id} ${field}`);
+      assertEquals((s.wire_extras as readonly string[]).includes(field), ok, `${transition} ${field}`);
     }
   }
 });
 
+Deno.test("custody transitions - draws_through is the check-out's prep, and nothing else", () => {
+  const found: string[] = [];
+  for (const ladder of LADDERS) {
+    for (const { id, s } of slots(CUSTODY_TRANSITIONS, ladder)) {
+      if (s.draws_through !== null) found.push(`${ladder} ${id} ← ${s.draws_through}`);
+    }
+  }
+  assertEquals(found, ["outbound staged_to_held ← committed_to_staged"]);
+});
+
 Deno.test("custody transitions - the api-only behaviour is exactly these slots", () => {
   // `partial_remainder`: api-cloudrun/src/services/inboundBookings.ts `applyInSegments`.
-  // `also_writes`: api-cloudrun/src/lib/inboundExchangeRider.ts (a paired settle_damaged opens its record with a `flag`).
+  // `also_writes`: api-cloudrun/src/lib/inboundExchangeRider.ts (a paired damaged settle opens its record with a `flag`).
   const remainders: string[] = [];
   const alsoWrites: string[] = [];
-  for (const ladder of ["outbound", "inbound"] as const) {
+  for (const ladder of LADDERS) {
     for (const { id, s } of slots(CUSTODY_TRANSITIONS, ladder)) {
       if (s.partial_remainder !== null) remainders.push(`${ladder} ${id} → ${s.partial_remainder}`);
       for (const type of LINE_TYPES) {
@@ -301,6 +473,20 @@ Deno.test("custody transitions - the api-only behaviour is exactly these slots",
   }
   assertEquals(remainders, ["inbound damaged_to_staged → staged_to_damaged"]);
   assertEquals(alsoWrites, ["inbound held_to_damaged rental: flag"]);
+});
+
+// ── The rendered rung tables ──
+
+Deno.test("custody transitions - each ladder's rung table names its own steps and none of the other's", () => {
+  const rowIds = (md: string) => md.trim().split("\n").slice(2).map((l) => l.split("|")[1].trim());
+  for (const ladder of LADDERS) {
+    const ids = ladder === "outbound" ? OUTBOUND_TRANSITION_IDS : INBOUND_TRANSITION_IDS;
+    assertEquals(rowIds(getCustodyRulesMarkdown(ladder)), ids.map((id) => `\`${id}\``), ladder);
+  }
+  const inbound = getCustodyRulesMarkdown("inbound");
+  // The arm columns carry the ladder's own line labels, and a refused arm renders as refused.
+  assert(inbound.includes("rental (Subrent)") && inbound.includes("sale (Buy)"));
+  assert(inbound.includes("| `held_to_ended` | Send back | held → ended | `subrent_out` | refused |"));
 });
 
 // ── Movement twins ──
@@ -326,7 +512,7 @@ Deno.test("movement twins - total over the movement types, each class agreeing w
 });
 
 Deno.test("movement twins - every arm writes a booking movement, never a ladder-free one", () => {
-  for (const ladder of ["outbound", "inbound"] as const) {
+  for (const ladder of LADDERS) {
     for (const { id, s } of slots(CUSTODY_TRANSITIONS, ladder)) {
       for (const type of LINE_TYPES) {
         const a = s.arms[type];

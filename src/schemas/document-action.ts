@@ -25,8 +25,8 @@
  *   from the billing document it lands on.
  * - **`per_line`** marks an action offered once per initiator line, keyed by
  *   the line's path. It is not a role: the line belongs to its initiator.
- * - Custody actions are not here: they are the custody levers' rule tables
- *   (`CUSTODY_RULE_IDS`, `INBOUND_CUSTODY_RULE_IDS`).
+ * - Custody actions are not here: they are the custody levers' transition ids
+ *   (`OUTBOUND_TRANSITION_IDS`, `INBOUND_TRANSITION_IDS`).
  *
  * Tables live here and functions in `utils/`, so the vocabulary is importable
  * without the ruleset. Descriptions are one line on purpose: this module ships

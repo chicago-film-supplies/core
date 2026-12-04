@@ -118,13 +118,13 @@ function tracked(breakdown: Partial<BookingBreakdown>, units: Partial<BookingUni
 
 /** The row each action acts for (ruling 65a). */
 const ROW = ["9c2f4a10-6b3d-4e57-8a91-0d5e7c3b2f48", "testprod100000000000"];
-const act = (rule: BookingActionType["rule"], units?: number[], quantity = units?.length ?? 1): BookingActionType =>
-  units === undefined ? { rule, quantity, path_source_item: ROW } : { rule, quantity, units, path_source_item: ROW };
+const act = (transition: BookingActionType["transition"], units?: number[], quantity = units?.length ?? 1): BookingActionType =>
+  units === undefined ? { transition, quantity, path_source_item: ROW } : { transition, quantity, units, path_source_item: ROW };
 
 Deno.test("units fold: each rung moves its named units between sets", () => {
   const r = applyCustodyActions(tracked({ committed: 3 }), [
-    act("prep", [1001, 1002, 1003]),
-    act("check_out", [1001, 1003]),
+    act("committed_to_staged", [1001, 1002, 1003]),
+    act("staged_to_held", [1001, 1003]),
   ]);
   assertEquals(r.units, sets({ staged: [1002], held: [1001, 1003] }));
   assertEquals(r.transitions.map((t) => t.units), [[1001, 1002, 1003], [1001, 1003]]);
@@ -134,10 +134,10 @@ Deno.test("units fold: a mis-typed number is corrected by four actions in one sa
   const before = tracked({ held: 1 }, { held: [1021] });
   before.breakdown.committed = 0;
   const r = applyCustodyActions({ ...before, quantity: 1 }, [
-    act("check_out_undo", [1021]),
-    act("unprep", [1021]),
-    act("prep", [1012]),
-    act("check_out", [1012]),
+    act("held_to_staged", [1021]),
+    act("staged_to_committed", [1021]),
+    act("committed_to_staged", [1012]),
+    act("staged_to_held", [1012]),
   ]);
   assertEquals(r.breakdown, bd({ held: 1 }));
   assertEquals(r.units, sets({ held: [1012] }));
@@ -145,10 +145,10 @@ Deno.test("units fold: a mis-typed number is corrected by four actions in one sa
 
 Deno.test("units fold: a booking that is not unit-tracked names no units, and is unchanged by the fold", () => {
   const bulk = { type: "rental" as const, quantity: 2, status: "committed" as const, breakdown: bd({ committed: 2 }) };
-  assertEquals(applyCustodyActions(bulk, [act("prep", undefined, 2)]).units, null);
-  assertThrows(() => applyCustodyActions(bulk, [act("prep", [1, 2])]), CustodyRefusal, "not unit-tracked");
+  assertEquals(applyCustodyActions(bulk, [act("committed_to_staged", undefined, 2)]).units, null);
+  assertThrows(() => applyCustodyActions(bulk, [act("committed_to_staged", [1, 2])]), CustodyRefusal, "not unit-tracked");
   assertThrows(
-    () => applyCustodyActions({ ...bulk, units: null }, [act("prep", [1, 2])]),
+    () => applyCustodyActions({ ...bulk, units: null }, [act("committed_to_staged", [1, 2])]),
     CustodyRefusal,
     "not unit-tracked",
   );
@@ -156,7 +156,7 @@ Deno.test("units fold: a booking that is not unit-tracked names no units, and is
 
 Deno.test("units fold: a tracked booking's action must name its units", () => {
   assertThrows(
-    () => applyCustodyActions(tracked({ committed: 2 }), [act("prep", undefined, 2)]),
+    () => applyCustodyActions(tracked({ committed: 2 }), [act("committed_to_staged", undefined, 2)]),
     CustodyRefusal,
     "must name the units",
   );
@@ -164,32 +164,32 @@ Deno.test("units fold: a tracked booking's action must name its units", () => {
 
 Deno.test("units fold: a unit not in the source set is refused, beyond the untracked count", () => {
   const b = tracked({ held: 2 }, { held: [1001, 1002] });
-  assertThrows(() => applyCustodyActions(b, [act("check_in", [1003])]), CustodyRefusal, "has 0 untracked");
-  assertThrows(() => applyCustodyActions(b, [act("check_in", [1001, 1001], 2)]), CustodyRefusal, "out of order or twice");
+  assertThrows(() => applyCustodyActions(b, [act("held_to_ended", [1003])]), CustodyRefusal, "has 0 untracked");
+  assertThrows(() => applyCustodyActions(b, [act("held_to_ended", [1001, 1001], 2)]), CustodyRefusal, "out of order or twice");
 });
 
 Deno.test("units fold: an untracked count (a conversion's) is drawn on by naming units the booking does not hold", () => {
   // 3 prepped, 1 named: 2 untracked prepped units physically on the shelf.
   const b = tracked({ staged: 3 }, { staged: [1001] });
   assertEquals(untrackedUnitCount(b, "staged", true), 2);
-  const r = applyCustodyActions(b, [act("check_out", [1001, 1007, 1008])]);
+  const r = applyCustodyActions(b, [act("staged_to_held", [1001, 1007, 1008])]);
   assertEquals(r.units, sets({ held: [1001, 1007, 1008] }));
   assertThrows(
-    () => applyCustodyActions(b, [act("check_out", [1001, 1007, 1008, 1009], 4)]),
+    () => applyCustodyActions(b, [act("staged_to_held", [1001, 1007, 1008, 1009], 4)]),
     CustodyRefusal,
     "holds 3",
   );
-  assertThrows(() => applyCustodyActions(b, [act("check_out", [1006, 1007, 1008])]), CustodyRefusal, "has 2 untracked");
+  assertThrows(() => applyCustodyActions(b, [act("staged_to_held", [1006, 1007, 1008])]), CustodyRefusal, "has 2 untracked");
 });
 
 Deno.test("units fold: only an unprep of untracked prepped units may omit units", () => {
   const b = tracked({ staged: 3 }, { staged: [1001] });
-  const r = applyCustodyActions(b, [act("unprep", undefined, 2)]);
+  const r = applyCustodyActions(b, [act("staged_to_committed", undefined, 2)]);
   assertEquals(r.breakdown.staged, 1);
   assertEquals(r.units, sets({ staged: [1001] }));
-  assertThrows(() => applyCustodyActions(b, [act("unprep", undefined, 3)]), CustodyRefusal, "only for untracked");
+  assertThrows(() => applyCustodyActions(b, [act("staged_to_committed", undefined, 3)]), CustodyRefusal, "only for untracked");
   assertThrows(
-    () => applyCustodyActions(tracked({ held: 2 }), [act("check_in", undefined, 2)]),
+    () => applyCustodyActions(tracked({ held: 2 }), [act("held_to_ended", undefined, 2)]),
     CustodyRefusal,
     "must name the units",
   );
@@ -197,8 +197,8 @@ Deno.test("units fold: only an unprep of untracked prepped units may omit units"
 
 Deno.test("units fold: a unit is in one of a booking's sets at a time, so a returned unit cannot be re-prepped onto it", () => {
   const b = tracked({ committed: 1, ended: 1 }, { ended: [1001] });
-  assertThrows(() => applyCustodyActions(b, [act("prep", [1001])]), CustodyRefusal, "holds it in ended");
-  assertEquals(applyCustodyActions(b, [act("prep", [1002])]).units, sets({ staged: [1002], ended: [1001] }));
+  assertThrows(() => applyCustodyActions(b, [act("committed_to_staged", [1001])]), CustodyRefusal, "holds it in ended");
+  assertEquals(applyCustodyActions(b, [act("committed_to_staged", [1002])]).units, sets({ staged: [1002], ended: [1001] }));
 });
 
 // ── the roster fold, against the booking fold ────────────────────────
@@ -267,12 +267,12 @@ Deno.test("foldRosterUnits agrees with applyCustodyActions on the same actions",
   let booking = tracked({ committed: 4 });
   let roster = shelfRoster([1001, 1002, 1003, 1004, 1005]);
   const saves: BookingActionType[][] = [
-    [act("prep", [1001, 1002, 1003])],
-    [act("check_out", [1001, 1002])],
-    [act("check_in", [1001]), act("mark_damaged", [1002])],
+    [act("committed_to_staged", [1001, 1002, 1003])],
+    [act("staged_to_held", [1001, 1002])],
+    [act("held_to_ended", [1001]), act("held_to_damaged", [1002])],
     // A correction: 1003 was never the radio that left; 1005 was.
-    [act("unprep", [1003]), act("prep", [1005]), act("check_out", [1005])],
-    [act("prep", [1004])],
+    [act("staged_to_committed", [1003]), act("committed_to_staged", [1005]), act("staged_to_held", [1005])],
+    [act("committed_to_staged", [1004])],
   ];
   for (const actions of saves) {
     const applied = applyCustodyActions(booking, actions);
@@ -291,16 +291,16 @@ Deno.test("foldRosterUnits agrees with applyCustodyActions on the same actions",
 
 Deno.test("foldRosterUnits: a lost unit stands away at its record, and its undo brings it back", () => {
   let roster: RosterUnits = { "1001": { state: "out", uid_booking: BOOKING } };
-  const lost = applyCustodyActions(tracked({ held: 1 }, { held: [1001] }), [act("mark_lost", [1001])]);
+  const lost = applyCustodyActions(tracked({ held: 1 }, { held: [1001] }), [act("held_to_lost", [1001])]);
   roster = foldRosterUnits(roster, movementFor(lost.transitions[0]));
   assertEquals(roster["1001"], { state: "away", uid_out_of_service: RECORD });
-  const undo = applyCustodyActions(tracked({ lost: 1 }, { lost: [1001] }), [act("mark_lost_undo", [1001])]);
+  const undo = applyCustodyActions(tracked({ lost: 1 }, { lost: [1001] }), [act("lost_to_held", [1001])]);
   roster = foldRosterUnits(roster, movementFor(undo.transitions[0]));
   assertEquals(roster["1001"], { state: "out", uid_booking: BOOKING });
 });
 
 Deno.test("foldRosterUnits refuses a unit that is not where the movement says", () => {
-  const prep = applyCustodyActions(tracked({ committed: 1 }), [act("prep", [1001])]).transitions[0];
+  const prep = applyCustodyActions(tracked({ committed: 1 }), [act("committed_to_staged", [1001])]).transitions[0];
   // Not on the roster at all.
   assertThrows(() => foldRosterUnits({}, movementFor(prep)), RosterFoldError, "not on the roster");
   // Flagged on its shelf: never offered for prep.
@@ -310,19 +310,19 @@ Deno.test("foldRosterUnits refuses a unit that is not where the movement says", 
   assertThrows(() => foldRosterUnits(flagged, movementFor(prep)), RosterFoldError, "flagged cleaning");
   // Out on another booking.
   const elsewhere: RosterUnits = { "1001": { state: "out", uid_booking: "someone-else" } };
-  const checkIn = applyCustodyActions(tracked({ held: 1 }, { held: [1001] }), [act("check_in", [1001])]).transitions[0];
+  const checkIn = applyCustodyActions(tracked({ held: 1 }, { held: [1001] }), [act("held_to_ended", [1001])]).transitions[0];
   assertThrows(() => foldRosterUnits(elsewhere, movementFor(checkIn)), RosterFoldError, "out on someone-else");
   // On a different shelf from the one the line leaves.
-  const prepped = applyCustodyActions(tracked({ committed: 1 }), [act("prep", [1001])]).transitions[0];
+  const prepped = applyCustodyActions(tracked({ committed: 1 }), [act("committed_to_staged", [1001])]).transitions[0];
   const otherShelf = foldRosterUnits(shelfRoster([1001], OTHER_SHELF), movementFor(prepped, OTHER_SHELF));
-  const checkOut = applyCustodyActions(tracked({ staged: 1 }, { staged: [1001] }), [act("check_out", [1001])])
+  const checkOut = applyCustodyActions(tracked({ staged: 1 }, { staged: [1001] }), [act("staged_to_held", [1001])])
     .transitions[0];
   assertThrows(() => foldRosterUnits(otherShelf, movementFor(checkOut, SHELF)), RosterFoldError, "prepped on");
 });
 
 Deno.test("foldRosterUnits: an unattributed_out unit (a conversion's) checks in from any booking", () => {
   const roster: RosterUnits = { "1001": { state: "unattributed_out" } };
-  const checkIn = applyCustodyActions(tracked({ held: 1 }), [act("check_in", [1001])]).transitions[0];
+  const checkIn = applyCustodyActions(tracked({ held: 1 }), [act("held_to_ended", [1001])]).transitions[0];
   assertEquals(
     foldRosterUnits(roster, movementFor(checkIn))["1001"],
     { state: "shelf", uid_location: SHELF, flag: null, uid_out_of_service: null },
@@ -617,7 +617,7 @@ Deno.test("serialAt: a number first minted for a replacement after the instant h
 
 Deno.test("foldRosterUnits: a sale's unit lost in transit names a unit off the roster and changes nothing (decision 5)", () => {
   const sale = { ...tracked({ held: 1 }, { held: [1001] }), type: "sale" as const };
-  const lost = applyCustodyActions(sale, [act("mark_lost", [1001])]).transitions[0];
+  const lost = applyCustodyActions(sale, [act("held_to_lost", [1001])]).transitions[0];
   assertEquals(lost.type, "sale_lost");
   // The sale removed 1001 from the roster; the loss leaves it removed.
   const roster: RosterUnits = { "1002": { state: "out", uid_booking: BOOKING } };
@@ -629,7 +629,7 @@ Deno.test("foldRosterUnits: a sale's unit lost in transit names a unit off the r
     "roster still holds it",
   );
   // The rental's loss is NOT this arm: its unit is on the roster and moves.
-  const rentalLost = applyCustodyActions(tracked({ held: 1 }, { held: [1001] }), [act("mark_lost", [1001])]).transitions[0];
+  const rentalLost = applyCustodyActions(tracked({ held: 1 }, { held: [1001] }), [act("held_to_lost", [1001])]).transitions[0];
   assertEquals(
     foldRosterUnits({ "1001": { state: "out", uid_booking: BOOKING } }, movementFor(rentalLost))["1001"],
     { state: "away", uid_out_of_service: RECORD },

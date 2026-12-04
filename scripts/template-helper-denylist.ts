@@ -774,7 +774,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "canEditServiceBreakdown",
     "canonicalLossUndos",
     "custodyActionsFor",
-    "custodyRuleForMovement",
+    "custodyTransitionForMovement",
     "decomposeCustodyDelta",
     "expandCustodyOffer",
     "getCustodyRulesMarkdown",

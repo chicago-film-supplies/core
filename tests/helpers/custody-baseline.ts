@@ -16,8 +16,93 @@
  * The one thing that is NOT a rename: inbound `lost` was today's SETTLED loss,
  * so it maps to `lost_unrecovered`, while inbound `lost` (open) is a stage no
  * stored key reached before W2.
+ *
+ * The fixture also speaks the RETIRED wire rule ids (`offers[].rule`, the
+ * `steps` keys); read them through {@link RETIRED_RULE_TRANSITION}.
  */
-import type { BookingLadderType, CustodyStage } from "../../src/schemas/mod.ts";
+import type {
+  BookingLadderType,
+  CustodyStage,
+  InboundTransitionId,
+  OutboundTransitionId,
+} from "../../src/schemas/mod.ts";
+
+/**
+ * Every pre-W2 wire rule id and the transition id that replaced it, per ladder
+ * (W2 C11). Hand-written on purpose: the rule tables it was derived from are
+ * deleted, so this is the record. The fixture's `offers[].rule` and its `steps`
+ * keys speak these ids, so its readers translate through it; the api's and the
+ * manager's wire rewrites (plan steps A7, M5) are built from it. Rule ids
+ * were disjoint across the two ladders, so `(ladder, transition)` and the old
+ * id identify each other.
+ */
+export const RETIRED_RULE_TRANSITION: {
+  readonly outbound: Readonly<Record<string, OutboundTransitionId>>;
+  readonly inbound: Readonly<Record<string, InboundTransitionId>>;
+} = {
+  outbound: {
+    prep: "committed_to_staged",
+    unprep: "staged_to_committed",
+    check_out: "staged_to_held",
+    check_out_undo: "held_to_staged",
+    check_in: "held_to_ended",
+    check_in_undo: "ended_to_held",
+    mark_lost: "held_to_lost",
+    mark_lost_undo: "lost_to_held",
+    mark_damaged: "held_to_damaged",
+    mark_damaged_undo: "damaged_to_held",
+    mark_cleaning: "held_to_cleaning",
+    mark_cleaning_undo: "cleaning_to_held",
+    mark_maintenance: "held_to_maintenance",
+    mark_maintenance_undo: "maintenance_to_held",
+    mark_lost_returned: "ended_to_lost",
+    mark_lost_returned_undo: "lost_to_ended",
+    flag_damaged_returned: "ended_to_damaged",
+    flag_damaged_returned_undo: "damaged_to_ended",
+    flag_cleaning_returned: "ended_to_cleaning",
+    flag_cleaning_returned_undo: "cleaning_to_ended",
+    flag_maintenance_returned: "ended_to_maintenance",
+    flag_maintenance_returned_undo: "maintenance_to_ended",
+    reclassify_damaged_to_cleaning: "damaged_to_cleaning",
+    reclassify_damaged_to_maintenance: "damaged_to_maintenance",
+    reclassify_cleaning_to_damaged: "cleaning_to_damaged",
+    reclassify_cleaning_to_maintenance: "cleaning_to_maintenance",
+    reclassify_maintenance_to_damaged: "maintenance_to_damaged",
+    reclassify_maintenance_to_cleaning: "maintenance_to_cleaning",
+  },
+  inbound: {
+    receive: "committed_to_staged",
+    receive_undo: "staged_to_committed",
+    put_away: "staged_to_held",
+    put_away_undo: "held_to_staged",
+    send_back: "held_to_ended",
+    send_back_undo: "ended_to_held",
+    settle_damaged: "held_to_damaged",
+    settle_damaged_undo: "damaged_to_held",
+    receive_damaged: "staged_to_damaged",
+    receive_damaged_undo: "damaged_to_staged",
+    settle_lost: "held_to_lost_unrecovered",
+    settle_lost_undo: "lost_unrecovered_to_held",
+  },
+};
+
+/** The transition a retired rule id became on `ladder`; throws on an id the ladder never had. */
+export function transitionOfRetired<L extends BookingLadderType>(
+  ladder: L,
+  rule: string,
+): L extends "outbound" ? OutboundTransitionId : InboundTransitionId;
+export function transitionOfRetired(ladder: BookingLadderType, rule: string): OutboundTransitionId | InboundTransitionId {
+  const id = RETIRED_RULE_TRANSITION[ladder][rule];
+  if (id === undefined) throw new Error(`${ladder} had no rule ${rule}`);
+  return id;
+}
+
+/** The retired rule id a transition replaced on `ladder` — how a fixture `steps` key is found. */
+export function retiredRuleOf(ladder: BookingLadderType, transition: string): string {
+  const hit = Object.entries(RETIRED_RULE_TRANSITION[ladder]).find(([, id]) => id === transition);
+  if (hit === undefined) throw new Error(`${ladder} ${transition} replaced no rule`);
+  return hit[0];
+}
 
 /** One step's result: the keys that moved and the movements written, or `null` when refused. */
 export interface StepResult {

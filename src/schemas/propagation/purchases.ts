@@ -288,7 +288,7 @@ const updateInboundBookingRules: CollectionRule[] = [
     target: "transactions",
     mode: "co-write",
     invariant:
-      "Every inbound custody step is ONE movement written in the commit that moves the booking: its type is the rule's arm for the booking's line type (`INBOUND_CUSTODY_RULES`), it names the booking in uid_booking, the step's custody pair, the purchase row in path_source_item and the purchase in sources[], and its id is `{row sub-session}|{type}|{booking}`, so a retried request lands on the same movement. A Buy's receipt costs the row's cumulative target less what the journal holds for the row; a `purchase_undo` relieves the basis newest first. The booking's breakdown is the net of its movements (`net[k] === breakdown[k]` over CUSTODY_HISTORY_KEYS).",
+      "Every inbound custody step is ONE movement written in the commit that moves the booking: its type is the inbound slot's arm for the booking's line type (`CUSTODY_TRANSITIONS`), it names the booking in uid_booking, the step's custody pair, the purchase row in path_source_item and the purchase in sources[], and its id is `{row sub-session}|{type}|{booking}`, so a retried request lands on the same movement. A Buy's receipt costs the row's cumulative target less what the journal holds for the row; a `purchase_undo` relieves the basis newest first. The booking's breakdown is the net of its movements (`net[k] === breakdown[k]` over CUSTODY_HISTORY_KEYS).",
     enforced_by: [INBOUND_LEVER],
     transaction: "update-inbound-booking",
     fields: [

@@ -26,18 +26,13 @@ import {
   BookingActions,
   BookingUpdate,
   BulkBookingUpdateInput,
-  CUSTODY_PLACE_KINDS,
-  CUSTODY_RULE_IDS,
-  CUSTODY_RULES,
-  type CustodyRuleId,
-  custodyRule,
-  INBOUND_CUSTODY_PLACE_KINDS,
-  INBOUND_CUSTODY_RULE_IDS,
-  INBOUND_CUSTODY_RULES,
-  inboundCustodyRule,
+  CUSTODY_TRANSITION_IDS,
+  CUSTODY_TRANSITIONS,
+  isLadderTransition,
   isLossUndo,
-  MOVEMENT_CONTRACTS,
-  MOVEMENT_UNDOES,
+  OUTBOUND_TRANSITION_IDS,
+  type OutboundTransitionId,
+  transitionSlot,
   type MovementTypeType,
   CUSTODY_STAGES,
   PLAN_STAGES,
@@ -52,7 +47,7 @@ import {
   type OOSBreakdown,
   type OOSReasonType,
   type OOSUnitsType,
-  stageOwned,
+  type TransitionServiceAxis,
   UpdateBookingInput,
 } from "../src/schemas/mod.ts";
 import { deriveLadderStatus } from "../src/utils/custody-status.ts";
@@ -73,7 +68,7 @@ import {
   lossUndoRefusal,
   splitLeadingReleases,
   undoableFromRecords,
-  custodyRuleForMovement,
+  custodyTransitionForMovement,
   decomposeCustodyDelta,
   expandCustodyOffer,
   extensionUndoRefusal,
@@ -81,7 +76,6 @@ import {
   rebookProblems,
   planCustodyTransfer,
   substitutionCapacity,
-  getCustodyRulesMarkdown,
   serviceBreakdownViolation,
   serviceBucketBounds,
   serviceMovesFor,
@@ -140,115 +134,7 @@ function replay(prev: BookingBreakdown, ts: { from: CustodyStage; to: CustodySta
   return out;
 }
 
-// ── 1. the table ─────────────────────────────────────────────────────
-
-Deno.test("custody - CUSTODY_RULE_IDS and the table's ids are the same set, both ways", () => {
-  const ids = CUSTODY_RULES.map((r) => r.id);
-  assertEquals(new Set(ids).size, ids.length, "a rule id repeats");
-  assertEquals([...ids].sort(), [...CUSTODY_RULE_IDS].sort());
-  for (const id of CUSTODY_RULE_IDS) assertEquals(custodyRule(id).id, id);
-});
-
-Deno.test("custody - every inverse names a row that points back, with the custody pair swapped", () => {
-  for (const r of CUSTODY_RULES) {
-    if (r.inverse === null) continue;
-    const inv = custodyRule(r.inverse);
-    assertEquals(inv.inverse, r.id, `${r.id} ↔ ${inv.id}`);
-    assertEquals([inv.from, inv.to], [r.to, r.from], `${r.id}'s inverse does not swap its custody pair`);
-  }
-});
-
-Deno.test("custody - there is NO row from a pre-departure key into lost or damaged (gap G1)", () => {
-  for (const r of CUSTODY_RULES) {
-    if (r.to !== "lost" && r.to !== "damaged") continue;
-    assert(!["quoted", "committed", "staged"].includes(r.from), `${r.id} reaches ${r.to} from ${r.from}`);
-  }
-});
-
-Deno.test("custody - every row agrees with MOVEMENT_CONTRACTS", () => {
-  const overlaps = (a: readonly string[], b: readonly string[]) => a.some((k) => b.includes(k));
-  let checked = 0;
-  for (const r of CUSTODY_RULES) {
-    for (const [type, arm] of [["rental", r.rental], ["sale", r.sale]] as const) {
-      if (!arm?.movement) continue;
-      checked++;
-      const c = MOVEMENT_CONTRACTS[arm.movement];
-      const where = `${r.id} (${type}, ${arm.movement})`;
-      const carriesCustody = r.from !== r.to;
-      if (carriesCustody) {
-        assert(c.custody !== "forbidden", `${where}: the contract forbids a custody pair`);
-        assert(c.booking !== "forbidden", `${where}: the contract forbids a booking`);
-      } else {
-        assert(c.custody !== "required", `${where}: the contract requires a custody pair`);
-        assert(c.booking !== "required", `${where}: the contract requires a booking`);
-      }
-      if (c.places === null && !ownsKey(type, r.from) && !ownsKey(type, r.to)) {
-        // Both ends are the customer's (a sale's loss): nothing moves on a CFS shelf.
-      } else if (c.places === null) {
-        assertEquals([...CUSTODY_PLACE_KINDS[r.from]], ["locations"], `${where}: nothing moves, so from must be a shelf`);
-        assertEquals([...CUSTODY_PLACE_KINDS[r.to]], ["locations"], `${where}: nothing moves, so to must be a shelf`);
-      } else {
-        assert(overlaps(CUSTODY_PLACE_KINDS[r.from], c.places.from), `${where}: ${r.from} is not a place the movement leaves`);
-        assert(overlaps(CUSTODY_PLACE_KINDS[r.to], c.places.to), `${where}: ${r.to} is not a place the movement reaches`);
-      }
-      assertEquals(c.service === "required", r.service !== null, `${where}: the service axis disagrees`);
-      if (r.service) assert(r.service.from !== r.service.to, `${where}: a flag must change the reason`);
-    }
-  }
-  assert(checked >= 20, `only ${checked} arms checked — the walk stopped reaching the table`);
-});
-
-Deno.test("custody - INBOUND_CUSTODY_RULE_IDS and the inbound table's ids are the same set, both ways", () => {
-  const ids = INBOUND_CUSTODY_RULES.map((r) => r.id);
-  assertEquals(new Set(ids).size, ids.length, "an inbound rule id repeats");
-  assertEquals([...ids].sort(), [...INBOUND_CUSTODY_RULE_IDS].sort());
-  for (const id of INBOUND_CUSTODY_RULE_IDS) assertEquals(inboundCustodyRule(id).id, id);
-});
-
-Deno.test("custody - every inbound inverse points back, with the custody pair and service axis swapped", () => {
-  for (const r of INBOUND_CUSTODY_RULES) {
-    if (r.inverse === null) continue;
-    const inv = inboundCustodyRule(r.inverse);
-    assertEquals(inv.inverse, r.id, `${r.id} ↔ ${inv.id}`);
-    assertEquals([inv.from, inv.to], [r.to, r.from], `${r.id}'s inverse does not swap its custody pair`);
-    assertEquals(inv.service === null ? null : [inv.service.from, inv.service.to], r.service === null ? null : [r.service.to, r.service.from], `${r.id}'s inverse does not swap its service axis`);
-  }
-});
-
-Deno.test("custody - every inbound row agrees with MOVEMENT_CONTRACTS", () => {
-  const overlaps = (a: readonly string[], b: readonly string[]) => a.some((k) => b.includes(k));
-  let checked = 0;
-  for (const r of INBOUND_CUSTODY_RULES) {
-    assert(r.from !== r.to, `${r.id} moves units between two keys`);
-    for (const [type, arm] of [["rental", r.rental], ["sale", r.sale]] as const) {
-      if (!arm?.movement) continue;
-      checked++;
-      const c = MOVEMENT_CONTRACTS[arm.movement];
-      const where = `${r.id} (${type}, ${arm.movement})`;
-      // One ladder per type (ruling 59): an inbound row writes only inbound types.
-      assertEquals(c.booking_ladder, "inbound", `${where}: not an inbound-ladder type`);
-      assert(c.custody !== "forbidden", `${where}: the contract forbids a custody pair`);
-      assertEquals(c.booking, "required", `${where}: an inbound step always names its booking`);
-      if (c.places !== null) {
-        assert(overlaps(INBOUND_CUSTODY_PLACE_KINDS[r.from], c.places.from), `${where}: ${r.from} is not a place the movement leaves`);
-        assert(overlaps(INBOUND_CUSTODY_PLACE_KINDS[r.to], c.places.to), `${where}: ${r.to} is not a place the movement reaches`);
-      }
-      assertEquals(c.service === "required", r.service !== null, `${where}: the service axis disagrees`);
-      // Cost iff the step crosses ownership: a Buy's receipt costs, a Subrent's never does.
-      const crosses = stageOwned("inbound", type, r.from) !== stageOwned("inbound", type, r.to);
-      assertEquals(c.cost === "required", crosses, `${where}: cost must be required exactly when ownership changes`);
-    }
-  }
-  assertEquals(checked, 18, "every inbound arm reached");
-});
-
-Deno.test("custody - no outbound row writes an inbound type, and no inbound row an outbound one", () => {
-  for (const r of CUSTODY_RULES) {
-    for (const arm of [r.rental, r.sale]) {
-      if (arm?.movement) assert(MOVEMENT_CONTRACTS[arm.movement].booking_ladder !== "inbound", `${r.id} writes ${arm.movement}`);
-    }
-  }
-});
+// ── 1. the table (the transition table's own pins: tests/custody-transitions.test.ts) ──
 
 Deno.test("custody - ownership: a line that comes back owns every key, anything else never owns what left with the customer", () => {
   assertEquals(OWNED_KEYS_BY_TYPE.rental, [...CUSTODY_STAGES]);
@@ -259,28 +145,6 @@ Deno.test("custody - ownership: a line that comes back owns every key, anything 
   for (const [t, keys] of Object.entries(OWNED_KEYS_BY_TYPE)) {
     for (const k of keys) assert(ownsKey(t, k), `${t}.${k}`);
   }
-});
-
-Deno.test("custody - a movement draws cost exactly when its custody pair crosses ownership, and moves nothing when both ends are unowned", () => {
-  let crossing = 0;
-  let checked = 0;
-  for (const r of CUSTODY_RULES) {
-    for (const [type, arm] of [["rental", r.rental], ["sale", r.sale]] as const) {
-      if (!arm?.movement) continue;
-      checked++;
-      const c = MOVEMENT_CONTRACTS[arm.movement];
-      const where = `${r.id} (${type}, ${arm.movement})`;
-      const crosses = ownsKey(type, r.from) !== ownsKey(type, r.to);
-      if (crosses) crossing++;
-      assertEquals(c.cost === "required", crosses, `${where}: cost is required iff ownership changes hands`);
-      if (!ownsKey(type, r.from) && !ownsKey(type, r.to)) {
-        assertEquals(c.places, null, `${where}: units the customer owns are on no CFS shelf`);
-      }
-    }
-  }
-  // `sale` and `sale_return` are the two crossings today; zero means the walk stopped reaching them.
-  assert(crossing >= 2, `only ${crossing} crossing arms — the cross-check is vacuous`);
-  assert(checked >= 20, `only ${checked} arms checked`);
 });
 
 Deno.test("custody - the plan and history keys partition the breakdown, and the unit buckets are the history keys", () => {
@@ -297,59 +161,9 @@ Deno.test("custody - markReasonOf names every mark's reason and nothing else (G1
   assertEquals(new Set(Object.values(named)), new Set(OUT_OF_SERVICE_KEYS));
 });
 
-Deno.test("custody - MOVEMENT_UNDOES agrees with the rule table's inverses, arm for arm", () => {
-  // Every undo row's arm writes the undo of what its inverse's arm writes — the
-  // movement pair and the rule pair cannot disagree. A `flag` undoes a `flag`
-  // (its service axis swaps), so a same-type pair is skipped.
-  let checked = 0;
-  // Both ladders: the inbound table's undo rows (7a, C4) reach the inbound undos.
-  const rows = [
-    ...CUSTODY_RULES.map((r) => ({ r, fwd: r.inverse === null ? null : custodyRule(r.inverse) })),
-    ...INBOUND_CUSTODY_RULES.map((r) => ({ r, fwd: r.inverse === null ? null : inboundCustodyRule(r.inverse) })),
-  ];
-  for (const { r, fwd } of rows) {
-    if (r.direction !== "undo" || fwd === null) continue;
-    for (const type of ["rental", "sale"] as const) {
-      const undo = (type === "rental" ? r.rental : r.sale)?.movement;
-      const forward = (type === "rental" ? fwd.rental : fwd.sale)?.movement;
-      if (!undo || !forward || undo === forward) continue;
-      assertEquals((MOVEMENT_UNDOES as Record<string, string>)[undo], forward, `${r.id} (${type})`);
-      checked++;
-    }
-  }
-  // And every undo type is reached by some row: none is declared for nothing.
-  const reached = new Set(
-    [...CUSTODY_RULES, ...INBOUND_CUSTODY_RULES].flatMap((r) => [r.rental?.movement, r.sale?.movement])
-      .filter((m) => m != null),
-  );
-  for (const undo of Object.keys(MOVEMENT_UNDOES)) assert(reached.has(undo as MovementTypeType), `${undo} has no rule`);
-  // 13 outbound + 7 inbound (receive_undo ×2, put_away_undo ×2, send_back_undo,
-  // settle_lost_undo, settle_damaged_undo; receive_damaged_undo is a flag pair).
-  assertEquals(checked, 20);
-});
-
-Deno.test("custody - every inverse's places mirror its forward twin's", () => {
-  let checked = 0;
-  for (const r of CUSTODY_RULES) {
-    if (r.inverse === null) continue;
-    const fwd = r.rental?.movement ? MOVEMENT_CONTRACTS[r.rental.movement].places : undefined;
-    const inv = custodyRule(r.inverse).rental?.movement;
-    if (fwd === undefined || !inv) continue;
-    const back = MOVEMENT_CONTRACTS[inv].places;
-    if (fwd === null) {
-      assertEquals(back, null, `${r.id}`);
-    } else {
-      assertEquals([...back!.from].sort(), [...fwd.to].sort(), `${r.id} → ${r.inverse}`);
-      assertEquals([...back!.to].sort(), [...fwd.from].sort(), `${r.id} → ${r.inverse}`);
-    }
-    checked++;
-  }
-  assert(checked >= 14, `only ${checked} inverse pairs checked`);
-});
-
 Deno.test("custody - the type ↔ custody-pair binding the contracts lack (tests/transaction.test.ts custodyFor)", () => {
-  // Every custody-bearing fixture pair in `tests/transaction.test.ts` is a row,
-  // and the rows are the only pairs a type may carry.
+  // Every custody-bearing fixture pair in `tests/transaction.test.ts` is a
+  // transition, and the transitions are the only pairs a type may carry.
   const fixture: Array<[MovementTypeType, CustodyStage, CustodyStage, "rental" | "sale"]> = [
     ["prep", "committed", "staged", "rental"],
     ["check_out", "staged", "held", "rental"],
@@ -365,46 +179,29 @@ Deno.test("custody - the type ↔ custody-pair binding the contracts lack (tests
     ["sale_return", "held", "ended", "sale"],
   ];
   for (const [type, from, to, bt] of fixture) {
-    assert(custodyRuleForMovement(type, { from, to }, null, bt), `${type} ${from}→${to} has no row`);
+    assert(custodyTransitionForMovement(type, { from, to }, null, bt), `${type} ${from}→${to} has no transition`);
   }
-  // A check_in carrying any other pair is not a row.
-  assertEquals(custodyRuleForMovement("check_in", { from: "staged", to: "ended" }, null, "rental"), null);
-  // The flag rows are told apart by their service axis.
-  assertEquals(custodyRuleForMovement("flag", { from: "ended", to: "damaged" }, { from: null, to: "damaged" }, "rental")?.id, "flag_damaged_returned");
-  assertEquals(custodyRuleForMovement("flag", { from: "cleaning", to: "damaged" }, { from: "cleaning", to: "damaged" }, "rental")?.id, "reclassify_cleaning_to_damaged");
-  assertEquals(custodyRuleForMovement("flag", { from: "damaged", to: "ended" }, { from: "damaged", to: null }, "rental")?.id, "flag_damaged_returned_undo");
+  // A check_in carrying any other pair is not a transition.
+  assertEquals(custodyTransitionForMovement("check_in", { from: "staged", to: "ended" }, null, "rental"), null);
+  // The flags are told apart by their service axis.
+  assertEquals(custodyTransitionForMovement("flag", { from: "ended", to: "damaged" }, { from: null, to: "damaged" }, "rental"), "ended_to_damaged");
+  assertEquals(custodyTransitionForMovement("flag", { from: "cleaning", to: "damaged" }, { from: "cleaning", to: "damaged" }, "rental"), "cleaning_to_damaged");
+  assertEquals(custodyTransitionForMovement("flag", { from: "damaged", to: "ended" }, { from: "damaged", to: null }, "rental"), "damaged_to_ended");
   // R2's no-custody check-in flag was retired in P4 (none stored in either
   // project, 2026-09-30), so the shape now maps to nothing.
-  assertEquals(custodyRuleForMovement("flag", null, { from: null, to: "maintenance" }, "rental"), null);
-  // Every arm finds its own row.
-  for (const r of CUSTODY_RULES) {
+  assertEquals(custodyTransitionForMovement("flag", null, { from: null, to: "maintenance" }, "rental"), null);
+  // Every outbound arm finds its own transition.
+  for (const id of OUTBOUND_TRANSITION_IDS) {
+    const { from, to } = CUSTODY_TRANSITIONS[id];
+    const slot = transitionSlot("outbound", id);
     for (const bt of ["rental", "sale"] as const) {
-      const arm = bt === "rental" ? r.rental : r.sale;
-      if (!arm?.movement) continue;
-      const side = (x: "none" | "damaged" | "cleaning" | "maintenance"): OOSReasonType | null => x === "none" ? null : x;
-      const svc = r.service === null ? null : { from: side(r.service.from), to: side(r.service.to) };
-      assertEquals(custodyRuleForMovement(arm.movement, { from: r.from, to: r.to }, svc, bt)?.id, r.id, `${r.id} (${bt})`);
+      const arm = slot.arms[bt];
+      if (arm === null) continue;
+      const side = (x: TransitionServiceAxis): OOSReasonType | null => x === "none" ? null : x;
+      const svc = slot.service === null ? null : { from: side(slot.service.from), to: side(slot.service.to) };
+      assertEquals(custodyTransitionForMovement(arm.movement, { from, to }, svc, bt), id, `${id} (${bt})`);
     }
   }
-});
-
-Deno.test("custody - the rung table names every rule", () => {
-  const md = getCustodyRulesMarkdown("outbound");
-  for (const r of CUSTODY_RULES) assert(md.includes(`\`${r.id}\``), r.id);
-  assertEquals(md.trim().split("\n").length, CUSTODY_RULES.length + 2);
-});
-
-Deno.test("custody - each ladder's rung table names its own rules and none of the other's", () => {
-  const out = getCustodyRulesMarkdown("outbound");
-  const inb = getCustodyRulesMarkdown("inbound");
-  assertEquals(inb.trim().split("\n").length, INBOUND_CUSTODY_RULES.length + 2);
-  for (const r of INBOUND_CUSTODY_RULES) assert(inb.includes(`| \`${r.id}\` |`), r.id);
-  // A shared spelling would hide a crossed table: check row ids, not substrings.
-  const rowIds = (md: string) => new Set(md.trim().split("\n").slice(2).map((l) => l.split("|")[1].trim()));
-  const outIds = rowIds(out);
-  for (const id of rowIds(inb)) assert(!outIds.has(id), `${id} is on both tables`);
-  // The arms of a Buy-refused row render as refused, never as a movement.
-  assert(inb.includes("| `send_back` | held → ended | `subrent_out` | refused | send_back |"));
 });
 
 // ── 2. parity with the api's decomposer ─────────────────────────────
@@ -462,7 +259,7 @@ Deno.test("custody - a sale decomposes exactly as a rental does, through its own
   // The frozen api oracle refused every sale rewind; decision 5 made them typed
   // reversals. So the oracle for a sale is now the RENTAL decomposition: same
   // pairing, same steps, each step's movement read off the sale arm — and a
-  // delta that needs a rule the sale lacks (a shelf loss, a flag) is unmatched.
+  // delta that needs a transition the sale lacks (a shelf loss, a flag) is unmatched.
   const states = statesAt(3);
   let same = 0;
   let refused = 0;
@@ -471,7 +268,7 @@ Deno.test("custody - a sale decomposes exactly as a rental does, through its own
       const rental = decomposeCustodyDelta(prev, next, "rental");
       const sale = decomposeCustodyDelta(prev, next, "sale");
       const pair = `${JSON.stringify(prev)} → ${JSON.stringify(next)}`;
-      if (rental.steps.some((st) => custodyRule(st.rule).sale === null)) {
+      if (rental.steps.some((st) => transitionSlot("outbound", st.transition).arms.sale === null)) {
         assertEquals(sale.matched, false, pair);
         refused++;
         continue;
@@ -480,7 +277,7 @@ Deno.test("custody - a sale decomposes exactly as a rental does, through its own
       assertEquals(sale.matched, rental.matched, pair);
       assertEquals(
         sale.transitions.map((t) => t.type),
-        sale.steps.map((st) => custodyRule(st.rule).sale!.movement).filter((m) => m !== null),
+        sale.steps.map((st) => transitionSlot("outbound", st.transition).arms.sale!.movement),
         pair,
       );
       same++;
@@ -541,42 +338,36 @@ Deno.test("custody - applying every matched decomposition lands exactly on next,
 
 Deno.test("custody - apply refuses a short source bucket rather than clamping (the lost-update bug)", () => {
   const b = booking(3, { held: 1, ended: 2 }, "active");
-  assertThrows(() => applyCustodyActions(b, [{ rule: "check_in", path_source_item: ROW, quantity: 2 }]), CustodyRefusal, "holds 1");
+  assertThrows(() => applyCustodyActions(b, [{ transition: "held_to_ended", path_source_item: ROW, quantity: 2 }]), CustodyRefusal, "holds 1");
 });
 
 Deno.test("custody - apply refuses a sale's shelf loss and a pre-departure loss", () => {
   assertThrows(
-    () => applyCustodyActions(booking(2, { ended: 2 }, "active", "sale"), [{ rule: "mark_lost_returned", path_source_item: ROW, quantity: 1 }]),
+    () => applyCustodyActions(booking(2, { ended: 2 }, "active", "sale"), [{ transition: "ended_to_lost", path_source_item: ROW, quantity: 1 }]),
     CustodyRefusal,
     "cannot take",
   );
   assertThrows(
-    () => applyCustodyActions(booking(2, { committed: 2 }), [{ rule: "mark_lost", path_source_item: ROW, quantity: 1 }]),
+    () => applyCustodyActions(booking(2, { committed: 2 }), [{ transition: "held_to_lost", path_source_item: ROW, quantity: 1 }]),
     CustodyRefusal,
     "from held",
   );
 });
 
 Deno.test("custody - a sale's loss writes a custody-only movement, and its rewind a typed reversal (G6, decision 5)", () => {
-  const r = applyCustodyActions(booking(2, { held: 2 }, "active", "sale"), [{ rule: "mark_lost", path_source_item: ROW, quantity: 1 }]);
+  const r = applyCustodyActions(booking(2, { held: 2 }, "active", "sale"), [{ transition: "held_to_lost", path_source_item: ROW, quantity: 1 }]);
   assertEquals(r.breakdown, bd({ held: 1, lost: 1 }));
   assertEquals(shape(r.transitions), ["sale_lost:held→lost×1"]);
-  const back = applyCustodyActions(booking(2, { held: 2 }, "active", "sale"), [{ rule: "check_out_undo", path_source_item: ROW, quantity: 2 }]);
+  const back = applyCustodyActions(booking(2, { held: 2 }, "active", "sale"), [{ transition: "held_to_staged", path_source_item: ROW, quantity: 2 }]);
   assertEquals(shape(back.transitions), ["sale_undo:held→staged×2"]);
   assertEquals(back.status, "staged");
-});
-
-Deno.test("custody - every row moves units between two breakdown keys", () => {
-  // R2's `flag_returned` was the one `from === to` row, and `custodyRuleForMovement`
-  // no longer has a no-custody branch to match one.
-  for (const r of CUSTODY_RULES) assert(r.from !== r.to, `${r.id}: from === to`);
 });
 
 Deno.test("custody - flag after return (G2): check in 3, flag 2 cleaning in the same save; the unflagged bound holds", () => {
   const b = booking(3, { held: 3 }, "active");
   const r = applyCustodyActions(b, [
-    { rule: "check_in", path_source_item: ROW, quantity: 3 },
-    { rule: "flag_cleaning_returned", path_source_item: ROW, quantity: 2 },
+    { transition: "held_to_ended", path_source_item: ROW, quantity: 3 },
+    { transition: "ended_to_cleaning", path_source_item: ROW, quantity: 2 },
   ]);
   assertEquals(r.breakdown, bd({ ended: 1, cleaning: 2 }));
   assertEquals(r.status, "complete");
@@ -587,14 +378,14 @@ Deno.test("custody - flag after return (G2): check in 3, flag 2 cleaning in the 
   // Flagging already-returned units, net of those already flagged.
   const back = booking(3, { ended: 3 }, "complete");
   assertThrows(
-    () => applyCustodyActions(back, [{ rule: "flag_maintenance_returned", path_source_item: ROW, quantity: 2 }], { unflaggedReturned: 1 }),
+    () => applyCustodyActions(back, [{ transition: "ended_to_maintenance", path_source_item: ROW, quantity: 2 }], { unflaggedReturned: 1 }),
     CustodyRefusal,
     "only 1",
   );
   // Cleaning and maintenance in one save are two movement slots.
   const both = applyCustodyActions(back, [
-    { rule: "flag_cleaning_returned", path_source_item: ROW, quantity: 1 },
-    { rule: "flag_maintenance_returned", path_source_item: ROW, quantity: 1 },
+    { transition: "ended_to_cleaning", path_source_item: ROW, quantity: 1 },
+    { transition: "ended_to_maintenance", path_source_item: ROW, quantity: 1 },
   ]);
   assertEquals(both.transitions.length, 2);
 });
@@ -602,7 +393,7 @@ Deno.test("custody - flag after return (G2): check in 3, flag 2 cleaning in the 
 Deno.test("custody - a loss undo after a forward step is refused", () => {
   const b = booking(3, { held: 1, lost: 2 }, "active");
   assertThrows(
-    () => applyCustodyActions(b, [{ rule: "check_in", path_source_item: ROW, quantity: 1 }, { rule: "mark_lost_undo", path_source_item: ROW, quantity: 1 }]),
+    () => applyCustodyActions(b, [{ transition: "held_to_ended", path_source_item: ROW, quantity: 1 }, { transition: "lost_to_held", path_source_item: ROW, quantity: 1 }]),
     CustodyRefusal,
     "before every forward",
   );
@@ -612,110 +403,111 @@ Deno.test("custody - a loss undo after a forward step is refused", () => {
 
 Deno.test("custody - manager cases: forward", async (t) => {
   await t.step("full prep → prepped", () => {
-    const r = applyCustodyActions(booking(3, { committed: 3 }), [{ rule: "prep", path_source_item: ROW, quantity: 3 }]);
+    const r = applyCustodyActions(booking(3, { committed: 3 }), [{ transition: "committed_to_staged", path_source_item: ROW, quantity: 3 }]);
     assertEquals([r.breakdown.committed, r.breakdown.staged, r.status], [0, 3, "staged"]);
   });
   await t.step("partial prep → part-prepped", () => {
-    const r = applyCustodyActions(booking(3, { committed: 3 }), [{ rule: "prep", path_source_item: ROW, quantity: 2 }]);
+    const r = applyCustodyActions(booking(3, { committed: 3 }), [{ transition: "committed_to_staged", path_source_item: ROW, quantity: 2 }]);
     assertEquals([r.breakdown.committed, r.breakdown.staged, r.status], [1, 2, "part_staged"]);
   });
   await t.step("full checkout → active", () => {
-    const r = applyCustodyActions(booking(3, { staged: 3 }, "staged"), [{ rule: "check_out", path_source_item: ROW, quantity: 3 }]);
+    const r = applyCustodyActions(booking(3, { staged: 3 }, "staged"), [{ transition: "staged_to_held", path_source_item: ROW, quantity: 3 }]);
     assertEquals([r.breakdown.staged, r.breakdown.held, r.status], [0, 3, "active"]);
   });
   await t.step("partial checkout → active", () => {
-    const r = applyCustodyActions(booking(3, { staged: 3 }, "staged"), [{ rule: "check_out", path_source_item: ROW, quantity: 1 }]);
+    const r = applyCustodyActions(booking(3, { staged: 3 }, "staged"), [{ transition: "staged_to_held", path_source_item: ROW, quantity: 1 }]);
     assertEquals([r.breakdown.staged, r.breakdown.held, r.status], [2, 1, "active"]);
   });
   await t.step("full return → complete", () => {
-    const r = applyCustodyActions(booking(3, { held: 3 }, "active"), [{ rule: "check_in", path_source_item: ROW, quantity: 3 }]);
+    const r = applyCustodyActions(booking(3, { held: 3 }, "active"), [{ transition: "held_to_ended", path_source_item: ROW, quantity: 3 }]);
     assertEquals([r.breakdown.held, r.breakdown.ended, r.status], [0, 3, "complete"]);
   });
   await t.step("partial return keeps active", () => {
-    const r = applyCustodyActions(booking(3, { held: 3 }, "active"), [{ rule: "check_in", path_source_item: ROW, quantity: 1 }]);
+    const r = applyCustodyActions(booking(3, { held: 3 }, "active"), [{ transition: "held_to_ended", path_source_item: ROW, quantity: 1 }]);
     assertEquals([r.breakdown.held, r.breakdown.ended, r.status], [2, 1, "active"]);
   });
   await t.step("Mark Lost splits into lost", () => {
-    const r = applyCustodyActions(booking(3, { held: 3 }, "active"), [{ rule: "mark_lost", path_source_item: ROW, quantity: 1 }]);
+    const r = applyCustodyActions(booking(3, { held: 3 }, "active"), [{ transition: "held_to_lost", path_source_item: ROW, quantity: 1 }]);
     assertEquals([r.breakdown.held, r.breakdown.lost, r.breakdown.ended, r.status], [2, 1, 0, "active"]);
   });
   await t.step("Mark Damaged splits into damaged", () => {
-    const r = applyCustodyActions(booking(3, { held: 3 }, "active"), [{ rule: "mark_damaged", path_source_item: ROW, quantity: 1 }]);
+    const r = applyCustodyActions(booking(3, { held: 3 }, "active"), [{ transition: "held_to_damaged", path_source_item: ROW, quantity: 1 }]);
     assertEquals([r.breakdown.damaged, r.breakdown.held, r.status], [1, 2, "active"]);
   });
   await t.step("returned + lost + damaged counts toward complete", () => {
-    const r = applyCustodyActions(booking(3, { held: 1, ended: 1, lost: 1 }, "active"), [{ rule: "mark_damaged", path_source_item: ROW, quantity: 1 }]);
+    const r = applyCustodyActions(booking(3, { held: 1, ended: 1, lost: 1 }, "active"), [{ transition: "held_to_damaged", path_source_item: ROW, quantity: 1 }]);
     assertEquals([r.breakdown.damaged, r.status], [1, "complete"]);
   });
   await t.step("🔴 Mark Lost from reserved is now REFUSED (gap G1) — the manager moved reserved → lost", () => {
-    assertThrows(() => applyCustodyActions(booking(3, { committed: 3 }), [{ rule: "mark_lost", path_source_item: ROW, quantity: 1 }]), CustodyRefusal);
+    assertThrows(() => applyCustodyActions(booking(3, { committed: 3 }), [{ transition: "held_to_lost", path_source_item: ROW, quantity: 1 }]), CustodyRefusal);
     assertEquals(
-      custodyActionsFor(booking(3, { committed: 3 }), { canPrepCheckout: true }).some((o) => o.rule === "mark_lost"),
+      custodyActionsFor(booking(3, { committed: 3 }), { canPrepCheckout: true }).some((o) => o.transition === "held_to_lost"),
       false,
     );
   });
   await t.step("Check Out from reserved is prep + check_out → active", () => {
     const b = booking(3, { committed: 3 });
-    const actions = expandCustodyOffer(b, { rule: "check_out" }, 3, ROW);
-    assertEquals(actions, [{ rule: "prep", path_source_item: ROW, quantity: 3 }, { rule: "check_out", path_source_item: ROW, quantity: 3 }]);
+    const actions = expandCustodyOffer(b, { transition: "staged_to_held" }, 3, ROW);
+    assertEquals(actions, [{ transition: "committed_to_staged", path_source_item: ROW, quantity: 3 }, { transition: "staged_to_held", path_source_item: ROW, quantity: 3 }]);
     const r = applyCustodyActions(b, actions);
     assertEquals([r.breakdown.committed, r.breakdown.held, r.status], [0, 3, "active"]);
   });
   await t.step("preserves the breakdown sum", () => {
-    const r = applyCustodyActions(booking(5, { committed: 5 }), [{ rule: "prep", path_source_item: ROW, quantity: 3 }]);
+    const r = applyCustodyActions(booking(5, { committed: 5 }), [{ transition: "committed_to_staged", path_source_item: ROW, quantity: 3 }]);
     assertEquals(Object.values(r.breakdown).reduce((a, b) => a + b, 0), 5);
   });
   await t.step("rejects qty larger than the source bucket", () => {
     assertThrows(
-      () => applyCustodyActions(booking(3, { committed: 1, staged: 2 }), [{ rule: "prep", path_source_item: ROW, quantity: 2 }]),
+      () => applyCustodyActions(booking(3, { committed: 1, staged: 2 }), [{ transition: "committed_to_staged", path_source_item: ROW, quantity: 2 }]),
       CustodyRefusal,
       "committed, which holds 1",
     );
   });
   await t.step("rejects a zero quantity", () => {
-    assertThrows(() => applyCustodyActions(booking(3, { committed: 3 }), [{ rule: "prep", path_source_item: ROW, quantity: 0 }]), CustodyRefusal, "positive");
+    assertThrows(() => applyCustodyActions(booking(3, { committed: 3 }), [{ transition: "committed_to_staged", path_source_item: ROW, quantity: 0 }]), CustodyRefusal, "positive");
   });
 });
 
 Deno.test("custody - manager cases: regression", async (t) => {
-  const run = (b: ReturnType<typeof booking>, rule: CustodyRuleId, q: number) => applyCustodyActions(b, [{ rule, quantity: q, path_source_item: ROW }]);
+  const run = (b: ReturnType<typeof booking>, transition: OutboundTransitionId, q: number) =>
+    applyCustodyActions(b, [{ transition, quantity: q, path_source_item: ROW }]);
   await t.step("undo a full check-out → prepped", () => {
-    const r = run(booking(3, { held: 3 }, "active"), "check_out_undo", 3);
+    const r = run(booking(3, { held: 3 }, "active"), "held_to_staged", 3);
     assertEquals([r.breakdown.held, r.breakdown.staged, r.status], [0, 3, "staged"]);
   });
   await t.step("undo a partial check-out stays active", () => {
-    const r = run(booking(3, { held: 3 }, "active"), "check_out_undo", 1);
+    const r = run(booking(3, { held: 3 }, "active"), "held_to_staged", 1);
     assertEquals([r.breakdown.held, r.breakdown.staged, r.status], [2, 1, "active"]);
   });
   await t.step("undo a full prep → reserved", () => {
-    const r = run(booking(3, { staged: 3 }, "staged"), "unprep", 3);
+    const r = run(booking(3, { staged: 3 }, "staged"), "staged_to_committed", 3);
     assertEquals([r.breakdown.staged, r.breakdown.committed, r.status], [0, 3, "committed"]);
   });
   await t.step("undo a partial prep → part-prepped", () => {
-    const r = run(booking(3, { staged: 3 }, "staged"), "unprep", 1);
+    const r = run(booking(3, { staged: 3 }, "staged"), "staged_to_committed", 1);
     assertEquals([r.breakdown.staged, r.breakdown.committed, r.status], [2, 1, "part_staged"]);
   });
   await t.step("undo a return → active", () => {
-    const r = run(booking(3, { ended: 3 }, "complete"), "check_in_undo", 3);
+    const r = run(booking(3, { ended: 3 }, "complete"), "ended_to_held", 3);
     assertEquals([r.breakdown.ended, r.breakdown.held, r.status], [0, 3, "active"]);
   });
   await t.step("undo lost → active even with some still terminal", () => {
-    const r = run(booking(3, { ended: 1, lost: 2 }, "complete"), "mark_lost_undo", 1);
+    const r = run(booking(3, { ended: 1, lost: 2 }, "complete"), "lost_to_held", 1);
     assertEquals([r.breakdown.lost, r.breakdown.held, r.status], [1, 1, "active"]);
   });
   await t.step("undo damaged → out", () => {
-    const r = run(booking(3, { damaged: 3 }, "complete"), "mark_damaged_undo", 2);
+    const r = run(booking(3, { damaged: 3 }, "complete"), "damaged_to_held", 2);
     assertEquals([r.breakdown.damaged, r.breakdown.held, r.status], [1, 2, "active"]);
   });
   await t.step("preserves the breakdown sum", () => {
-    const r = run(booking(5, { held: 5 }, "active"), "check_out_undo", 3);
+    const r = run(booking(5, { held: 5 }, "active"), "held_to_staged", 3);
     assertEquals(Object.values(r.breakdown).reduce((a, b) => a + b, 0), 5);
   });
   await t.step("rejects qty larger than the source bucket", () => {
-    assertThrows(() => run(booking(3, { held: 1 }, "active"), "check_out_undo", 2), CustodyRefusal, "held, which holds 1");
+    assertThrows(() => run(booking(3, { held: 1 }, "active"), "held_to_staged", 2), CustodyRefusal, "held, which holds 1");
   });
   await t.step("rejects a zero quantity", () => {
-    assertThrows(() => run(booking(3, { held: 3 }, "active"), "check_out_undo", 0), CustodyRefusal, "positive");
+    assertThrows(() => run(booking(3, { held: 3 }, "active"), "held_to_staged", 0), CustodyRefusal, "positive");
   });
 });
 
@@ -769,17 +561,17 @@ Deno.test("custody - deriveLadderStatus (outbound) is total over every breakdown
 
 Deno.test("custody - offers: returned units get Lost, Damaged, Cleaning and Maintenance (G5); natural first", () => {
   const offers = custodyActionsFor(booking(4, { held: 2, ended: 2 }, "active"), { canPrepCheckout: true, unflaggedReturned: 1 });
-  assertEquals(offers[0].key, "check_in");
+  assertEquals(offers[0].key, "held_to_ended");
   assertEquals(offers[0].natural, true);
   const byKey = Object.fromEntries(offers.map((o) => [o.key, o.max]));
-  assertEquals(byKey["mark_lost_returned"], 2);
-  assertEquals(byKey["flag_damaged_returned"], 1);
+  assertEquals(byKey["ended_to_lost"], 2);
+  assertEquals(byKey["ended_to_damaged"], 1);
   // P2b: the buckets' own rows.
-  assertEquals(byKey["flag_cleaning_returned"], 1);
-  assertEquals(byKey["flag_maintenance_returned"], 1);
-  assertEquals(byKey["mark_cleaning"], 2);
-  assertEquals(byKey["mark_maintenance"], 2);
-  assertEquals(byKey["check_in_undo"], 2);
+  assertEquals(byKey["ended_to_cleaning"], 1);
+  assertEquals(byKey["ended_to_maintenance"], 1);
+  assertEquals(byKey["held_to_cleaning"], 2);
+  assertEquals(byKey["held_to_maintenance"], 2);
+  assertEquals(byKey["ended_to_held"], 2);
   assertEquals(offers.filter((o) => o.natural).length, 1);
   assertEquals(new Set(offers.map((o) => o.key)).size, offers.length, "an offer key repeats");
 });
@@ -787,37 +579,37 @@ Deno.test("custody - offers: returned units get Lost, Damaged, Cleaning and Main
 Deno.test("custody - offers: prep and check-out are gated on the fulfillment status; returns never are", () => {
   const b = booking(3, { committed: 1, held: 2 }, "active");
   const closed = custodyActionsFor(b, { canPrepCheckout: false }).map((o) => o.key);
-  assert(!closed.includes("prep") && !closed.includes("check_out"));
-  assert(closed.includes("check_in"));
+  assert(!closed.includes("committed_to_staged") && !closed.includes("staged_to_held"));
+  assert(closed.includes("held_to_ended"));
   const open = custodyActionsFor(b, { canPrepCheckout: true }).map((o) => o.key);
-  assert(open.includes("prep") && open.includes("check_out"));
+  assert(open.includes("committed_to_staged") && open.includes("staged_to_held"));
 });
 
 Deno.test("custody - offers: a sale offers its rewinds (decision 5), and its return is not the natural action", () => {
   const offers = custodyActionsFor(booking(2, { staged: 1, held: 1 }, "active", "sale"), { canPrepCheckout: true });
   const keys = offers.map((o) => o.key);
-  assert(keys.includes("check_out_undo"));
-  assert(keys.includes("unprep"));
-  assert(!keys.includes("flag_damaged_returned"));
-  assertEquals(offers.find((o) => o.natural)?.key, "check_out");
+  assert(keys.includes("held_to_staged"));
+  assert(keys.includes("staged_to_committed"));
+  assert(!keys.includes("ended_to_damaged"));
+  assertEquals(offers.find((o) => o.natural)?.key, "staged_to_held");
   assertEquals(custodyActionsFor(booking(1, { held: 1 }, "active", "sale"), { canPrepCheckout: true }).some((o) => o.natural), false);
 });
 
 Deno.test("custody - offers: loss undos follow the context, and default to the out-origin reading", () => {
   const b = booking(3, { lost: 2, damaged: 1 }, "complete");
   const dflt = Object.fromEntries(custodyActionsFor(b, { canPrepCheckout: true }).map((o) => [o.key, o.max]));
-  assertEquals([dflt["mark_lost_undo"], dflt["mark_damaged_undo"], dflt["mark_lost_returned_undo"]], [2, 1, undefined]);
+  assertEquals([dflt["lost_to_held"], dflt["damaged_to_held"], dflt["lost_to_ended"]], [2, 1, undefined]);
   const split = Object.fromEntries(
-    custodyActionsFor(b, { canPrepCheckout: true, undoable: { mark_lost_undo: 0, mark_lost_returned_undo: 1 } }).map((o) => [o.key, o.max]),
+    custodyActionsFor(b, { canPrepCheckout: true, undoable: { lost_to_held: 0, lost_to_ended: 1 } }).map((o) => [o.key, o.max]),
   );
-  assertEquals([split["mark_lost_undo"], split["mark_lost_returned_undo"], split["mark_damaged_undo"]], [undefined, 1, undefined]);
+  assertEquals([split["lost_to_held"], split["lost_to_ended"], split["damaged_to_held"]], [undefined, 1, undefined]);
 });
 
 Deno.test("custody - expandCustodyOffer draws already-prepped units first", () => {
   const b = booking(5, { committed: 3, staged: 2 });
-  assertEquals(expandCustodyOffer(b, { rule: "check_out" }, 2, ROW), [{ rule: "check_out", path_source_item: ROW, quantity: 2 }]);
-  assertEquals(expandCustodyOffer(b, { rule: "check_out" }, 4, ROW), [{ rule: "prep", path_source_item: ROW, quantity: 2 }, { rule: "check_out", path_source_item: ROW, quantity: 4 }]);
-  assertEquals(expandCustodyOffer(b, { rule: "flag_cleaning_returned" }, 1, ROW), [{ rule: "flag_cleaning_returned", path_source_item: ROW, quantity: 1 }]);
+  assertEquals(expandCustodyOffer(b, { transition: "staged_to_held" }, 2, ROW), [{ transition: "staged_to_held", path_source_item: ROW, quantity: 2 }]);
+  assertEquals(expandCustodyOffer(b, { transition: "staged_to_held" }, 4, ROW), [{ transition: "committed_to_staged", path_source_item: ROW, quantity: 2 }, { transition: "staged_to_held", path_source_item: ROW, quantity: 4 }]);
+  assertEquals(expandCustodyOffer(b, { transition: "ended_to_cleaning" }, 1, ROW), [{ transition: "ended_to_cleaning", path_source_item: ROW, quantity: 1 }]);
 });
 
 Deno.test("custody - every offer, taken at its max, applies", () => {
@@ -836,67 +628,67 @@ Deno.test("custody - every offer, taken at its max, applies", () => {
 
 // ── the wire ─────────────────────────────────────────────────────────
 
-Deno.test("custody - BookingAction: a known rule and a positive quantity; the R2 rules are gone", () => {
-  assert(BookingAction.safeParse({ rule: "check_in", path_source_item: ROW, quantity: 1 }).success);
+Deno.test("custody - BookingAction: a known transition and a positive quantity; the R2 rules are gone", () => {
+  assert(BookingAction.safeParse({ transition: "held_to_ended", path_source_item: ROW, quantity: 1 }).success);
   for (const retired of ["flag_returned", "reclassify_damaged_to_flag", "reclassify_flag_to_damaged"]) {
-    assert(!BookingAction.safeParse({ rule: retired, path_source_item: ROW, quantity: 1 }).success, retired);
+    assert(!BookingAction.safeParse({ transition: retired, path_source_item: ROW, quantity: 1 }).success, retired);
   }
-  assert(!BookingAction.safeParse({ rule: "check_in", path_source_item: ROW, quantity: 0 }).success);
-  assert(!BookingAction.safeParse({ rule: "reserve", path_source_item: ROW, quantity: 1 }).success);
+  assert(!BookingAction.safeParse({ transition: "held_to_ended", path_source_item: ROW, quantity: 0 }).success);
+  assert(!BookingAction.safeParse({ transition: "reserve", path_source_item: ROW, quantity: 1 }).success);
 });
 
 Deno.test("custody - a refunded return (api-cloudrun#513): a credit note rides a SALE's check_in, and nothing else", () => {
   const cn = "AbCdEfGhIjKlMnOpQrSt";
-  assert(BookingAction.safeParse({ rule: "check_in", path_source_item: ROW, quantity: 1, uid_credit_note: cn }).success);
-  const wrongRule = BookingAction.safeParse({ rule: "mark_lost", path_source_item: ROW, quantity: 1, uid_credit_note: cn });
+  assert(BookingAction.safeParse({ transition: "held_to_ended", path_source_item: ROW, quantity: 1, uid_credit_note: cn }).success);
+  const wrongRule = BookingAction.safeParse({ transition: "held_to_lost", path_source_item: ROW, quantity: 1, uid_credit_note: cn });
   assert(!wrongRule.success);
   assertEquals(wrongRule.error.issues[0].path, ["uid_credit_note"]);
-  assert(!BookingAction.safeParse({ rule: "check_in", path_source_item: ROW, quantity: 1, uid_credit_note: "not a firestore id!" }).success);
+  assert(!BookingAction.safeParse({ transition: "held_to_ended", path_source_item: ROW, quantity: 1, uid_credit_note: "not a firestore id!" }).success);
 
   // The api reads the note off the row's check_in action, not the transition:
   // a row that also undoes a loss takes the record-consuming path, which
   // re-derives its transitions from the breakdown.
   const sale = booking(3, { held: 3 }, "active", "sale");
-  const refunded = applyCustodyActions(sale, [{ rule: "check_in", path_source_item: ROW, quantity: 2, uid_credit_note: cn }]);
+  const refunded = applyCustodyActions(sale, [{ transition: "held_to_ended", path_source_item: ROW, quantity: 2, uid_credit_note: cn }]);
   assertEquals(shape(refunded.transitions), ["sale_return:held→ended×2"]);
 
   // A rental's check_in is a return CFS charged nothing to take back.
   assertThrows(
-    () => applyCustodyActions(booking(2, { held: 2 }, "active"), [{ rule: "check_in", path_source_item: ROW, quantity: 1, uid_credit_note: cn }]),
+    () => applyCustodyActions(booking(2, { held: 2 }, "active"), [{ transition: "held_to_ended", path_source_item: ROW, quantity: 1, uid_credit_note: cn }]),
     CustodyRefusal,
     "only a sale's return",
   );
 });
 
 Deno.test("custody - BookingActions refuses one movement id twice and a loss undo after a forward step", () => {
-  assert(!BookingActions.safeParse([{ rule: "mark_lost", path_source_item: ROW, quantity: 1 }, { rule: "mark_lost_returned", path_source_item: ROW, quantity: 1 }]).success);
+  assert(!BookingActions.safeParse([{ transition: "held_to_lost", path_source_item: ROW, quantity: 1 }, { transition: "ended_to_lost", path_source_item: ROW, quantity: 1 }]).success);
   assert(!BookingActions.safeParse([
-    { rule: "flag_cleaning_returned", path_source_item: ROW, quantity: 1 },
-    { rule: "flag_cleaning_returned", path_source_item: ROW, quantity: 1 },
+    { transition: "ended_to_cleaning", path_source_item: ROW, quantity: 1 },
+    { transition: "ended_to_cleaning", path_source_item: ROW, quantity: 1 },
   ]).success);
   // A cleaning or maintenance flag is on its reason's own id, so it shares a
   // save with a damaged flag.
   assert(BookingActions.safeParse([
-    { rule: "flag_cleaning_returned", path_source_item: ROW, quantity: 1 },
-    { rule: "flag_damaged_returned", path_source_item: ROW, quantity: 1 },
+    { transition: "ended_to_cleaning", path_source_item: ROW, quantity: 1 },
+    { transition: "ended_to_damaged", path_source_item: ROW, quantity: 1 },
   ]).success);
   assert(BookingActions.safeParse([
-    { rule: "flag_cleaning_returned", path_source_item: ROW, quantity: 1 },
-    { rule: "flag_maintenance_returned", path_source_item: ROW, quantity: 1 },
+    { transition: "ended_to_cleaning", path_source_item: ROW, quantity: 1 },
+    { transition: "ended_to_maintenance", path_source_item: ROW, quantity: 1 },
   ]).success);
   assert(!BookingActions.safeParse([
-    { rule: "flag_damaged_returned_undo", path_source_item: ROW, quantity: 1 },
-    { rule: "flag_damaged_returned", path_source_item: ROW, quantity: 1 },
+    { transition: "damaged_to_ended", path_source_item: ROW, quantity: 1 },
+    { transition: "ended_to_damaged", path_source_item: ROW, quantity: 1 },
   ]).success, "a damaged flag and its own clearing flag are one id");
-  assert(!BookingActions.safeParse([{ rule: "check_in", path_source_item: ROW, quantity: 1 }, { rule: "mark_lost_undo", path_source_item: ROW, quantity: 1 }]).success);
-  assert(BookingActions.safeParse([{ rule: "mark_lost_undo", path_source_item: ROW, quantity: 1 }, { rule: "check_in", path_source_item: ROW, quantity: 1 }]).success);
+  assert(!BookingActions.safeParse([{ transition: "held_to_ended", path_source_item: ROW, quantity: 1 }, { transition: "lost_to_held", path_source_item: ROW, quantity: 1 }]).success);
+  assert(BookingActions.safeParse([{ transition: "lost_to_held", path_source_item: ROW, quantity: 1 }, { transition: "held_to_ended", path_source_item: ROW, quantity: 1 }]).success);
   assert(!BookingActions.safeParse([]).success);
 });
 
 Deno.test("custody P4 - the booking inputs are actions-only, and REFUSE the retired delta keys rather than strip them", () => {
   const uuid_session = crypto.randomUUID();
   const uid = `aaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbb:${crypto.randomUUID()}`;
-  const actions = [{ rule: "check_out", path_source_item: ROW, quantity: 1 }];
+  const actions = [{ transition: "staged_to_held", path_source_item: ROW, quantity: 1 }];
   const retired: Record<string, unknown> = { status: "complete", breakdown: bd({ held: 1 }), return_flags: { cleaning: 1, maintenance: 0 } };
   const inputs: [string, z.ZodType, Record<string, unknown>][] = [
     ["UpdateBookingInput", UpdateBookingInput, { version: 1, uuid_session, actions }],
@@ -927,7 +719,7 @@ Deno.test("custody P4 - the booking inputs are actions-only, and REFUSE the reti
 Deno.test("custody - both outbound lever inputs take an optional offset-form date, as the inbound one does (ruling 76)", () => {
   const uuid_session = crypto.randomUUID();
   const uid = `aaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbb:${crypto.randomUUID()}`;
-  const actions = [{ rule: "check_in", path_source_item: ROW, quantity: 1 }];
+  const actions = [{ transition: "held_to_ended", path_source_item: ROW, quantity: 1 }];
   const single = { version: 1, uuid_session, actions };
   const bulk = { version: 1, uuid_session, updates: [{ uid, version: 1, actions }] };
   for (const [name, schema, body] of [["UpdateBookingInput", UpdateBookingInput, single], ["BulkBookingUpdateInput", BulkBookingUpdateInput, bulk]] as const) {
@@ -1087,18 +879,26 @@ Deno.test("serviceUnitMovesFor: a settle names its units; undoing one lands away
 
 Deno.test("custody - every core enforced_by ref names a file that contains its anchor", async () => {
   let checked = 0;
-  for (const r of CUSTODY_RULES) {
-    assert(r.enforced_by.length > 0, `${r.id} names nothing that enforces it`);
-    for (const e of r.enforced_by) {
-      assert(!/:\d+$/.test(e.ref), `${r.id}: a :line ref is banned (${e.ref})`);
-      if (!e.ref.startsWith("core/")) continue;
-      const [path, anchor] = e.ref.slice("core/".length).split("::");
-      const text = await Deno.readTextFile(new URL(`../${path}`, import.meta.url));
-      if (anchor) assert(text.includes(anchor), `${r.id}: "${anchor}" is not in ${path}`);
-      checked++;
+  let slots = 0;
+  for (const id of CUSTODY_TRANSITION_IDS) {
+    for (const ladder of ["outbound", "inbound"] as const) {
+      const slot = CUSTODY_TRANSITIONS[id][ladder];
+      if (!isLadderTransition(slot)) continue;
+      slots++;
+      const where = `${ladder} ${id}`;
+      assert(slot.enforced_by.length > 0, `${where} names nothing that enforces it`);
+      for (const e of slot.enforced_by) {
+        assert(!/:\d+$/.test(e.ref), `${where}: a :line ref is banned (${e.ref})`);
+        if (!e.ref.startsWith("core/")) continue;
+        const [path, anchor] = e.ref.slice("core/".length).split("::");
+        const text = await Deno.readTextFile(new URL(`../${path}`, import.meta.url));
+        if (anchor) assert(text.includes(anchor), `${where}: "${anchor}" is not in ${path}`);
+        checked++;
+      }
     }
   }
-  assertEquals(checked, CUSTODY_RULES.length);
+  assertEquals(slots, 40);
+  assert(checked >= slots, `only ${checked} core refs over ${slots} slots`);
 });
 
 // ── 5. cleaning and maintenance as booking buckets (P2b) ─────────────
@@ -1117,7 +917,7 @@ Deno.test("custody P2b - applying every matched decomposition over ALL nine keys
         assertEquals(r.breakdown, next, `${JSON.stringify(prev)} → ${JSON.stringify(next)}`);
         assertEquals(shape(r.transitions), shape(d.transitions));
         applied++;
-        if (d.steps.some((st) => /cleaning|maintenance/.test(st.rule))) newRules++;
+        if (d.steps.some((st) => /cleaning|maintenance/.test(st.transition))) newRules++;
       } catch (e) {
         assert(e instanceof CustodyRefusal, String(e));
         assert(/same "[a-z_]+" movement/.test(e.message), e.message);
@@ -1131,9 +931,9 @@ Deno.test("custody P2b - applying every matched decomposition over ALL nine keys
 
 Deno.test("custody P2b - a dirty return is mark_cleaning, one movement, and the booking completes", () => {
   const r = applyCustodyActions(booking(3, { held: 3 }, "active"), [
-    { rule: "check_in", path_source_item: ROW, quantity: 1 },
-    { rule: "mark_cleaning", path_source_item: ROW, quantity: 1 },
-    { rule: "mark_maintenance", path_source_item: ROW, quantity: 1 },
+    { transition: "held_to_ended", path_source_item: ROW, quantity: 1 },
+    { transition: "held_to_cleaning", path_source_item: ROW, quantity: 1 },
+    { transition: "held_to_maintenance", path_source_item: ROW, quantity: 1 },
   ]);
   assertEquals(r.breakdown, bd({ ended: 1, cleaning: 1, maintenance: 1 }));
   assertEquals(r.status, "complete");
@@ -1145,9 +945,9 @@ Deno.test("custody P2b - a dirty return is mark_cleaning, one movement, and the 
 });
 
 Deno.test("custody P2b - a sale refuses cleaning and maintenance (ruling 4)", () => {
-  for (const rule of ["mark_cleaning", "mark_maintenance"] as const) {
+  for (const transition of ["held_to_cleaning", "held_to_maintenance"] as const) {
     assertThrows(
-      () => applyCustodyActions(booking(2, { held: 2 }, "active", "sale"), [{ rule, quantity: 1, path_source_item: ROW }]),
+      () => applyCustodyActions(booking(2, { held: 2 }, "active", "sale"), [{ transition, quantity: 1, path_source_item: ROW }]),
       CustodyRefusal,
       "cannot take",
     );
@@ -1156,11 +956,11 @@ Deno.test("custody P2b - a sale refuses cleaning and maintenance (ruling 4)", ()
 });
 
 Deno.test("custody P2b - a returned unit flagged in place moves the bucket, bounded by unflagged returns", () => {
-  const r = applyCustodyActions(booking(3, { ended: 3 }, "complete"), [{ rule: "flag_cleaning_returned", path_source_item: ROW, quantity: 2 }]);
+  const r = applyCustodyActions(booking(3, { ended: 3 }, "complete"), [{ transition: "ended_to_cleaning", path_source_item: ROW, quantity: 2 }]);
   assertEquals(r.breakdown, bd({ ended: 1, cleaning: 2 }));
   assertEquals(r.transitions[0].service, { from: null, to: "cleaning" });
   assertThrows(
-    () => applyCustodyActions(booking(3, { ended: 3 }, "complete"), [{ rule: "flag_maintenance_returned", path_source_item: ROW, quantity: 2 }], { unflaggedReturned: 1 }),
+    () => applyCustodyActions(booking(3, { ended: 3 }, "complete"), [{ transition: "ended_to_maintenance", path_source_item: ROW, quantity: 2 }], { unflaggedReturned: 1 }),
     CustodyRefusal,
     "only 1",
   );
@@ -1168,57 +968,57 @@ Deno.test("custody P2b - a returned unit flagged in place moves the bucket, boun
   assertThrows(
     () =>
       applyCustodyActions(booking(3, { ended: 3 }, "complete"), [
-        { rule: "flag_cleaning_returned", path_source_item: ROW, quantity: 2 },
-        { rule: "flag_damaged_returned", path_source_item: ROW, quantity: 2 },
+        { transition: "ended_to_cleaning", path_source_item: ROW, quantity: 2 },
+        { transition: "ended_to_damaged", path_source_item: ROW, quantity: 2 },
       ]),
     CustodyRefusal,
   );
 });
 
 Deno.test("custody P2b - a reclassification among the three reasons is a bucket move (G3)", () => {
-  const r = applyCustodyActions(booking(2, { damaged: 2 }, "complete"), [{ rule: "reclassify_damaged_to_cleaning", path_source_item: ROW, quantity: 2 }]);
+  const r = applyCustodyActions(booking(2, { damaged: 2 }, "complete"), [{ transition: "damaged_to_cleaning", path_source_item: ROW, quantity: 2 }]);
   assertEquals(r.breakdown, bd({ cleaning: 2 }));
   assertEquals(r.status, "complete");
   assertEquals(r.transitions[0].service, { from: "damaged", to: "cleaning" });
   const d = decomposeCustodyDelta(bd({ cleaning: 1, maintenance: 1 }), bd({ damaged: 1, cleaning: 1 }), "rental");
-  assertEquals(d.steps, [{ rule: "reclassify_maintenance_to_damaged", quantity: 1 }]);
+  assertEquals(d.steps, [{ transition: "maintenance_to_damaged", quantity: 1 }]);
   // A reclassification is a record-page action, never a row offer.
   const offers = custodyActionsFor(booking(2, { damaged: 1, cleaning: 1 }, "complete"), { canPrepCheckout: true });
-  assert(!offers.some((o) => o.rule.startsWith("reclassify_")));
+  assert(!offers.some((o) => o.section === "service"));
 });
 
 Deno.test("custody P2b - the undos are loss undos, applied first, and read their origin", () => {
-  for (const id of ["mark_cleaning_undo", "mark_maintenance_undo", "flag_cleaning_returned_undo", "flag_maintenance_returned_undo"] as const) {
+  for (const id of ["cleaning_to_held", "maintenance_to_held", "cleaning_to_ended", "maintenance_to_ended"] as const) {
     assert(isLossUndo(id), id);
   }
-  assert(!isLossUndo("reclassify_cleaning_to_damaged"));
+  assert(!isLossUndo("cleaning_to_damaged"));
   const out = decomposeCustodyDelta(bd({ cleaning: 2 }), bd({ held: 2 }), "rental", canonicalLossUndos(bd({ cleaning: 2 }), bd({ held: 2 })));
-  assertEquals(out.steps, [{ rule: "mark_cleaning_undo", quantity: 2 }]);
+  assertEquals(out.steps, [{ transition: "cleaning_to_held", quantity: 2 }]);
   const shelf = decomposeCustodyDelta(bd({ maintenance: 1 }), bd({ ended: 1 }), "rental", [
     { reason: "maintenance", origin: "ended", quantity: 1 },
   ]);
-  assertEquals(shelf.steps, [{ rule: "flag_maintenance_returned_undo", quantity: 1 }]);
+  assertEquals(shelf.steps, [{ transition: "maintenance_to_ended", quantity: 1 }]);
   // Absent a record, every cleaning unit reads as marked off `out`.
   const offers = Object.fromEntries(
     custodyActionsFor(booking(2, { cleaning: 1, maintenance: 1 }, "complete"), { canPrepCheckout: true }).map((o) => [o.key, o.max]),
   );
-  assertEquals([offers["mark_cleaning_undo"], offers["mark_maintenance_undo"]], [1, 1]);
+  assertEquals([offers["cleaning_to_held"], offers["maintenance_to_held"]], [1, 1]);
 });
 
-Deno.test("custody P2b - stored movements find their rows; the R2 no-custody flag still does", () => {
-  assertEquals(custodyRuleForMovement("mark_cleaning", { from: "held", to: "cleaning" }, null, "rental")?.id, "mark_cleaning");
-  assertEquals(custodyRuleForMovement("mark_maintenance_undo", { from: "maintenance", to: "held" }, null, "rental")?.id, "mark_maintenance_undo");
+Deno.test("custody P2b - stored movements find their transitions; the R2 no-custody flag finds none", () => {
+  assertEquals(custodyTransitionForMovement("mark_cleaning", { from: "held", to: "cleaning" }, null, "rental"), "held_to_cleaning");
+  assertEquals(custodyTransitionForMovement("mark_maintenance_undo", { from: "maintenance", to: "held" }, null, "rental"), "maintenance_to_held");
   assertEquals(
-    custodyRuleForMovement("flag", { from: "ended", to: "cleaning" }, { from: null, to: "cleaning" }, "rental")?.id,
-    "flag_cleaning_returned",
+    custodyTransitionForMovement("flag", { from: "ended", to: "cleaning" }, { from: null, to: "cleaning" }, "rental"),
+    "ended_to_cleaning",
   );
   assertEquals(
-    custodyRuleForMovement("flag", { from: "cleaning", to: "maintenance" }, { from: "cleaning", to: "maintenance" }, "rental")?.id,
-    "reclassify_cleaning_to_maintenance",
+    custodyTransitionForMovement("flag", { from: "cleaning", to: "maintenance" }, { from: "cleaning", to: "maintenance" }, "rental"),
+    "cleaning_to_maintenance",
   );
-  assertEquals(custodyRuleForMovement("flag", null, { from: null, to: "cleaning" }, "rental"), null);
-  // A custody pair and a service axis that disagree are no row.
-  assertEquals(custodyRuleForMovement("flag", { from: "ended", to: "cleaning" }, { from: null, to: "maintenance" }, "rental"), null);
+  assertEquals(custodyTransitionForMovement("flag", null, { from: null, to: "cleaning" }, "rental"), null);
+  // A custody pair and a service axis that disagree are no transition.
+  assertEquals(custodyTransitionForMovement("flag", { from: "ended", to: "cleaning" }, { from: null, to: "maintenance" }, "rental"), null);
 });
 
 
@@ -1256,19 +1056,22 @@ Deno.test("custody - isReleasingRewind: every rule arm, as the api's line-nettin
   // loss undos move nothing.
   const releasing: Record<"rental" | "sale", Set<string>> = {
     rental: new Set([
-      "unprep", "check_out_undo", "mark_lost_undo", "mark_lost_returned_undo",
-      "flag_damaged_returned_undo", "flag_cleaning_returned_undo", "flag_maintenance_returned_undo",
+      "staged_to_committed", "held_to_staged", "lost_to_held", "lost_to_ended",
+      "damaged_to_ended", "cleaning_to_ended", "maintenance_to_ended",
     ]),
-    sale: new Set(["unprep", "check_out_undo", "mark_lost_undo", "mark_damaged_undo"]),
+    sale: new Set(["staged_to_committed", "held_to_staged", "lost_to_held", "damaged_to_held"]),
   };
   let checked = 0;
-  for (const r of CUSTODY_RULES) {
-    for (const [type, arm] of [["rental", r.rental], ["sale", r.sale]] as const) {
-      if (!arm?.movement) continue;
+  for (const transition of OUTBOUND_TRANSITION_IDS) {
+    const { from, to } = CUSTODY_TRANSITIONS[transition];
+    const slot = transitionSlot("outbound", transition);
+    for (const type of ["rental", "sale"] as const) {
+      const arm = slot.arms[type];
+      if (arm === null) continue;
       assertEquals(
-        isReleasingRewind({ rule: r.id, type: arm.movement, from: r.from, to: r.to, quantity: 2 }),
-        releasing[type].has(r.id),
-        `${r.id} (${arm.movement})`,
+        isReleasingRewind({ transition, type: arm.movement, from, to, quantity: 2 }),
+        releasing[type].has(transition),
+        `${transition} (${arm.movement})`,
       );
       checked++;
     }
@@ -1277,13 +1080,13 @@ Deno.test("custody - isReleasingRewind: every rule arm, as the api's line-nettin
 });
 
 Deno.test("custody - splitLeadingReleases stops at the first transition that is not a releasing rewind", () => {
-  const t = (rule: CustodyRuleId) => {
-    const r = custodyRule(rule);
-    return { rule, type: r.rental!.movement!, from: r.from, to: r.to, quantity: 1 };
+  const t = (transition: OutboundTransitionId) => {
+    const { from, to } = CUSTODY_TRANSITIONS[transition];
+    return { transition, type: transitionSlot("outbound", transition).arms.rental!.movement, from, to, quantity: 1 };
   };
-  const { first, rest } = splitLeadingReleases([t("check_out_undo"), t("unprep"), t("prep"), t("unprep")]);
-  assertEquals(first.map((x) => x.rule), ["check_out_undo", "unprep"]);
-  assertEquals(rest.map((x) => x.rule), ["prep", "unprep"]);
+  const { first, rest } = splitLeadingReleases([t("held_to_staged"), t("staged_to_committed"), t("committed_to_staged"), t("staged_to_committed")]);
+  assertEquals(first.map((x) => x.transition), ["held_to_staged", "staged_to_committed"]);
+  assertEquals(rest.map((x) => x.transition), ["committed_to_staged", "staged_to_committed"]);
 });
 
 // ── loss-undo eligibility ────────────────────────────────────────────
@@ -1369,7 +1172,7 @@ Deno.test("custody - undoableFromRecords: offers exactly what lossUndoRefusal le
       lossView({ billed: 1 }),
       lossView({ reason: "lost", quantity: 1 }),
     ]),
-    { mark_damaged_undo: 2, flag_damaged_returned_undo: 1, mark_lost_undo: 1 },
+    { damaged_to_held: 2, damaged_to_ended: 1, lost_to_held: 1 },
   );
   // The sibling row of the same booking is offered none of them.
   assertEquals(undoableFromRecords("b1", [ROW[0], "another0000000000000", ROW[1]], [lossView({ quantity: 2 })]), {});
@@ -1389,7 +1192,7 @@ Deno.test("custody - planReclassification: the flagged units move, the rest spli
   });
   const rental = { type: "rental" as const, name: "Light", breakdown: bd({ damaged: 3 }) };
   const ok = planReclassification({ record: record({ flagged: 2, away: 1 }), owner: "booking", booking: rental, to: "cleaning", uncounted: false });
-  assertEquals(ok.ok && [ok.transition.rule, ok.transition.quantity, ok.split], ["reclassify_damaged_to_cleaning", 2, true]);
+  assertEquals(ok.ok && [ok.transition.transition, ok.transition.quantity, ok.split], ["damaged_to_cleaning", 2, true]);
   const refused = (args: Parameters<typeof reclassifyRefusal>[0]) => reclassifyRefusal(args) ?? "";
   const base = { record: record({ flagged: 3 }), owner: "booking" as const, booking: rental, to: "cleaning" as OOSReasonType, uncounted: false };
   assertEquals(refused(base), "");
@@ -1716,19 +1519,19 @@ Deno.test("custody - substitutionCapacity: prepped units move; anything past the
 // ── offers on a tracked booking ──────────────────────────────────────
 
 Deno.test("custody - custodyOfferSources and a unit-aware expandCustodyOffer", () => {
-  assertEquals(custodyOfferSources("check_out"), ["committed", "staged"]);
-  assertEquals(custodyOfferSources("check_in"), ["held"]);
+  assertEquals(custodyOfferSources("staged_to_held"), ["committed", "staged"]);
+  assertEquals(custodyOfferSources("held_to_ended"), ["held"]);
   const sets = (staged: number[]) => ({ ...emptyBookingUnitSets(), staged });
   // 2 prepped and named (3, 4), 1 prepped untracked, 1 reserved: picking 3, 7, 8 sends 3 out,
   // lets 7 stand for the untracked prepped unit, and preps 8 on the way.
   const b = { type: "rental" as const, quantity: 4, status: "part_staged" as const, breakdown: bd({ staged: 3, committed: 1 }), units: sets([3, 4]) };
-  assertEquals(expandCustodyOffer(b, { rule: "check_out" }, 3, ROW, [8, 3, 7]), [
-    { rule: "prep", path_source_item: ROW, quantity: 1, units: [8] },
-    { rule: "check_out", path_source_item: ROW, quantity: 3, units: [3, 7, 8] },
+  assertEquals(expandCustodyOffer(b, { transition: "staged_to_held" }, 3, ROW, [8, 3, 7]), [
+    { transition: "committed_to_staged", path_source_item: ROW, quantity: 1, units: [8] },
+    { transition: "staged_to_held", path_source_item: ROW, quantity: 3, units: [3, 7, 8] },
   ]);
-  assertEquals(expandCustodyOffer(b, { rule: "unprep" }, 1, ROW, []), [{ rule: "unprep", path_source_item: ROW, quantity: 1 }]);
-  assertEquals(expandCustodyOffer(b, { rule: "unprep" }, 1, ROW, [4]), [{ rule: "unprep", path_source_item: ROW, quantity: 1, units: [4] }]);
+  assertEquals(expandCustodyOffer(b, { transition: "staged_to_committed" }, 1, ROW, []), [{ transition: "staged_to_committed", path_source_item: ROW, quantity: 1 }]);
+  assertEquals(expandCustodyOffer(b, { transition: "staged_to_committed" }, 1, ROW, [4]), [{ transition: "staged_to_committed", path_source_item: ROW, quantity: 1, units: [4] }]);
   // And what it sends applies.
-  const applied = applyCustodyActions(b, expandCustodyOffer(b, { rule: "check_out" }, 3, ROW, [8, 3, 7]));
+  const applied = applyCustodyActions(b, expandCustodyOffer(b, { transition: "staged_to_held" }, 3, ROW, [8, 3, 7]));
   assertEquals(applied.units?.held, [3, 7, 8]);
 });

@@ -202,9 +202,9 @@ export interface SideContract {
   xero_line_money: Readonly<Record<PostingRole, Readonly<Record<LineKind, XeroLineMoney>>>>;
   /**
    * Which custody ladder the side's bookings stand on (C11): the outbound ladder
-   * (`bookings`, `CUSTODY_RULES`) or the inbound one (`bookings-inbound`,
-   * `INBOUND_CUSTODY_RULES`). The api's inbound lever reads it to choose its rule
-   * table; a movement learns its ladder from its own contract (`booking_ladder`).
+   * (`bookings`) or the inbound one (`bookings-inbound`). The api's lever reads
+   * it to choose which slot of `CUSTODY_TRANSITIONS` a step takes; a movement
+   * learns its ladder from its own contract (`booking_ladder`).
    */
   custody_ladder: BookingLadderType;
   /** The operator-facing name of each settlement type on this side. */

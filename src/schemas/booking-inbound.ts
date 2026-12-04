@@ -52,8 +52,8 @@ import {
   MovementUnitInput,
   type MovementUnitInputType,
 } from "./transaction.ts";
-import { type InboundCustodyRuleId, InboundCustodyRuleIdEnum, inboundCustodyRule } from "./custody.ts";
-import { CUSTODY_TRANSITION_IDS, CUSTODY_TRANSITIONS, isLadderTransition } from "./custody-transitions.ts";
+import { InboundTransitionIdEnum } from "./custody.ts";
+import { type CustodyTransitionId, type InboundTransitionId, transitionSlot } from "./custody-transitions.ts";
 
 /**
  * The purchase an inbound booking books — a `DocSource` narrowed to its one
@@ -177,41 +177,46 @@ export const InboundBookingSchema: z.ZodType<InboundBooking> = z.strictObject({
 
 /**
  * One step an operator takes on an inbound booking — the twin of
- * `BookingAction` (`schemas/custody.ts`) over the inbound rule table
- * (`INBOUND_CUSTODY_RULES`). One lever route takes these (ruling 75, owner
+ * `BookingAction` (`schemas/custody.ts`), a transition id on the inbound ladder
+ * (`CUSTODY_TRANSITIONS`, W2 C11). One lever route takes these (ruling 75, owner
  * 2026-11-12): the receipt, return and reversal routes are retired onto it, and
- * a rewind is a `*_undo` rule row, never a movement reversal (C3).
+ * a rewind is an `undo` transition, never a movement reversal (C3).
  *
  * - `path_source_item` — the purchase ROW this step acts for (ruling 65). Two
  *   lines of one product on one leg share a booking, so the booking alone cannot
  *   say which line's price a receipt posts; the movement names the row, and its
  *   leg and product must be the booking id's (`checkMovementContract`).
- * - `allocations` — where the units land (`receive`: absent is the store's
- *   default staging location; `put_away`: absent is the product's default
- *   storage) or leave from (`send_back`: absent lets the writer pick, as a
- *   check-out does). The api refuses a location the step cannot use.
+ * - `allocations` — where the units land (a receive, `committed_to_staged`:
+ *   absent is the store's default staging location; a put-away,
+ *   `staged_to_held`: absent is the product's default storage) or leave from (a
+ *   send-back, `held_to_ended`: absent lets the writer pick, as a check-out
+ *   does). The api refuses a location the step cannot use.
  * - `units` — on a serialized product, exactly `quantity`, ascending. Only a
- *   `receive` captures a serial; every other step names units by number.
- * - `uid_out_of_service` — names the record a `receive_damaged_undo` consumes,
- *   as `BookingAction.uid_out_of_service` names an outbound loss undo's
- *   (api-cloudrun#1218; ruling 80 keeps the two sides aligned). Optional: without
- *   it the undo consumes the row's received-damaged records newest first. Any
- *   other rule naming one is refused.
+ *   step whose `wire_extras` holds `serial_number` (the receive) captures a
+ *   serial; every other step names units by number.
+ * - `uid_out_of_service` — names the record a received-damaged undo
+ *   (`damaged_to_staged`) consumes, as `BookingAction.uid_out_of_service` names
+ *   an outbound loss undo's (api-cloudrun#1218; ruling 80 keeps the two sides
+ *   aligned). Optional: without it the undo consumes the row's received-damaged
+ *   records newest first. Any step whose `wire_extras` lacks it is refused.
  *
- * ⚠️ **A settle is not an operator row — with ONE paired exception.** `settle_lost`
- * and every settle undo move only in the out-of-service record's
- * `return_to_supplier` commit (C4, the 0b lost-subrent trace), which reaches the
- * lever as an internal row; on this wire they are refused, as `reclassify_*` is on
- * the outbound one. `settle_damaged` is accepted here ONLY as the take-back of a
- * `same_trip` exchange line received in the same request (ruling 83): on a
- * serialized X it is how the operator names which units go back damaged, as the
- * outbound operator sends X's `mark_*` actions. This schema checks only that the
- * request receives something ({@link BulkInboundBookingUpdateInput}); the LEVER
- * does the real pairing, since only it can read `exchanged_for` and the
- * disposition, and refuses an unpaired one.
+ * ⚠️ **A settle is not an operator step — with ONE paired exception.** A step
+ * whose slot says `wire_allowed: false` (the lost settle and every settle undo)
+ * moves only in the out-of-service record's `return_to_supplier` commit (C4, the
+ * 0b lost-subrent trace), which reaches the lever as an internal row; on this
+ * wire it is refused, as a reclassification is on the outbound one. The damaged
+ * settle (`held_to_damaged`) is accepted here ONLY as the take-back of a
+ * `same_trip` exchange line received in the same request (ruling 83; its slot's
+ * `wire_pairing`): on a serialized X it is how the operator names which units go
+ * back damaged, as the outbound operator sends X's marks. This schema checks
+ * only that the request carries the paired step
+ * ({@link BulkInboundBookingUpdateInput}); the LEVER does the real pairing,
+ * since only it can read `exchanged_for` and the disposition, and refuses an
+ * unpaired one.
  */
 export interface InboundBookingActionType {
-  rule: InboundCustodyRuleId;
+  /** The step, as a transition id on the inbound ladder (`CUSTODY_TRANSITIONS`, W2 C11). */
+  transition: InboundTransitionId;
   quantity: number;
   path_source_item: string[];
   allocations?: MovementAllocationInputType[];
@@ -221,25 +226,26 @@ export interface InboundBookingActionType {
 
 /** Zod schema for {@link InboundBookingActionType}. */
 export const InboundBookingAction: z.ZodType<InboundBookingActionType> = z.object({
-  rule: InboundCustodyRuleIdEnum,
+  transition: InboundTransitionIdEnum,
   quantity: z.int().min(1),
   path_source_item: z.array(ItemUid).min(1),
   allocations: z.array(MovementAllocationInput).min(1).optional(),
   units: z.array(MovementUnitInput).optional(),
   uid_out_of_service: OutOfServiceId.optional(),
 }).superRefine((a, ctx) => {
-  if (a.uid_out_of_service !== undefined && a.rule !== "receive_damaged_undo") {
+  const slot = transitionSlot("inbound", a.transition);
+  if (a.uid_out_of_service !== undefined && !slot.wire_extras.includes("uid_out_of_service")) {
     ctx.addIssue({
       code: "custom",
       path: ["uid_out_of_service"],
-      message: "only a receive_damaged_undo names the out-of-service record it consumes",
+      message: "only a received-damaged undo (damaged_to_staged) names the out-of-service record it consumes",
     });
   }
-  if (inboundCustodyRule(a.rule).stage === "settle" && a.rule !== "settle_damaged") {
+  if (!slot.wire_allowed) {
     ctx.addIssue({
       code: "custom",
-      path: ["rule"],
-      message: `"${a.rule}" settles a rented unit on its out-of-service record; make it there (return_to_supplier)`,
+      path: ["transition"],
+      message: `"${a.transition}" settles a rented unit on its out-of-service record; make it there (return_to_supplier)`,
     });
   }
   if (a.allocations && a.quantity !== a.allocations.reduce((sum, l) => sum + l.quantity, 0)) {
@@ -255,13 +261,13 @@ export const InboundBookingAction: z.ZodType<InboundBookingActionType> = z.objec
         break;
       }
     }
-    if (a.rule !== "receive") {
+    if (!slot.wire_extras.includes("serial_number")) {
       a.units.forEach((u, i) => {
         if (u.serial_number !== undefined) {
           ctx.addIssue({
             code: "custom",
             path: ["units", i, "serial_number"],
-            message: "only a receive captures a serial; every other step names units by number",
+            message: "only a receive (committed_to_staged) captures a serial; every other step names units by number",
           });
         }
       });
@@ -272,34 +278,30 @@ export const InboundBookingAction: z.ZodType<InboundBookingActionType> = z.objec
 });
 
 /**
- * Each inbound rule's movement-id slot, read off its transition's `slot_key`
+ * An inbound step's movement-id slot, read off its arm's `slot_key`
  * (`CUSTODY_TRANSITIONS`). The RENTAL arm is read first, as the outbound
- * `duplicateCustodySlots` does: wherever an inbound rule has both arms they
- * carry the same slot, and a Subrent-only rule has no sale arm.
+ * `duplicateCustodySlots` does: wherever an inbound step has both arms they
+ * carry the same slot, and a Subrent-only step has no sale arm.
  */
-const INBOUND_SLOT_BY_RULE: ReadonlyMap<InboundCustodyRuleId, string> = new Map(
-  CUSTODY_TRANSITION_IDS.flatMap((id) => {
-    const slot = CUSTODY_TRANSITIONS[id].inbound;
-    if (!isLadderTransition(slot)) return [];
-    const arm = slot.arms.rental ?? slot.arms.sale;
-    return arm === null ? [] : [[slot.rule, arm.slot_key] as const];
-  }),
-);
+function inboundMovementSlot(id: InboundTransitionId): string {
+  const { arms } = transitionSlot("inbound", id);
+  return (arms.rental ?? arms.sale)?.slot_key ?? id;
+}
 
 /**
  * An ordered list of actions on ONE inbound booking. Each (movement slot, row)
  * pair at most once: a movement's id is `{session}|{type}|{subject}` under the
  * ROW's sub-session (ruling 65), so a repeat would write one movement twice.
- * Keyed on the SLOT, not the rule (core#159): `receive_damaged` and its undo
- * both write a `receive_flag`, and `settle_damaged` and `settle_lost` both a
- * `return_to_supplier`. The applier (`applyInboundCustodyActions`) refuses the
+ * Keyed on the SLOT, not the transition (core#159): `staged_to_damaged` and its
+ * undo both write a `receive_flag`, and the two settles (`held_to_damaged`,
+ * `held_to_lost_unrecovered`) both a `return_to_supplier`. The applier (`applyInboundCustodyActions`) refuses the
  * same pairs. Make it two saves, or one action with the summed quantity.
  */
 export const InboundBookingActions: z.ZodType<InboundBookingActionType[]> = z.array(InboundBookingAction).min(1).superRefine(
   (actions, ctx) => {
     const seen = new Set<string>();
     actions.forEach((a, i) => {
-      const movement = INBOUND_SLOT_BY_RULE.get(a.rule) ?? a.rule;
+      const movement = inboundMovementSlot(a.transition);
       const slot = `${movement}|${a.path_source_item.join("/")}`;
       if (seen.has(slot)) {
         ctx.addIssue({
@@ -363,17 +365,19 @@ export const BulkInboundBookingUpdateInput: z.ZodType<BulkInboundBookingUpdateIn
     if (seen.has(u.uid)) ctx.addIssue({ code: "custom", path: ["updates", i, "uid"], message: "a booking is addressed once per request" });
     seen.add(u.uid);
   });
-  // A wire `settle_damaged` is an exchange take-back (ruling 83): it travels with
-  // the exchange line's receive. The lever checks the pairing itself.
-  const receives = b.updates.some((u) => u.actions.some((a) => a.rule === "receive"));
+  // A step with a `wire_pairing` travels with that step: the damaged settle is
+  // an exchange take-back (ruling 83) and goes with the exchange line's receive.
+  // The lever checks the pairing itself.
+  const sent = new Set<CustodyTransitionId>(b.updates.flatMap((u) => u.actions.map((a) => a.transition)));
   b.updates.forEach((u, i) => {
     u.actions.forEach((a, j) => {
-      if (a.rule === "settle_damaged" && !receives) {
+      const pairing = transitionSlot("inbound", a.transition).wire_pairing;
+      if (pairing !== null && !sent.has(pairing)) {
         ctx.addIssue({
           code: "custom",
-          path: ["updates", i, "actions", j, "rule"],
-          message: "settle_damaged is accepted only as the take-back of a same_trip exchange line received in the same " +
-            "request; settle a record's units on the record (return_to_supplier)",
+          path: ["updates", i, "actions", j, "transition"],
+          message: `${a.transition} is accepted only as the take-back of a same_trip exchange line received (${pairing}) ` +
+            "in the same request; settle a record's units on the record (return_to_supplier)",
         });
       }
     });

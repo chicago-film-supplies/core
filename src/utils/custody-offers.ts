@@ -46,9 +46,9 @@
  * of a movement large enough to hold it (alone on its row), and the netting
  * over multi-step journals against hand-worked literals. That second half is
  * what the first could not see: on a one-movement journal "the stage's units"
- * and "this movement's units" are the same number. Rule ids stay the wire vocabulary
- * until W2 (ruling 255), so each offer carries both its transition id and
- * today's rule.
+ * and "this movement's units" are the same number. The transition id is the wire
+ * vocabulary since W2 C11 (ruling 255 kept rule ids beside it until then), so
+ * each offer carries its transition id alone.
  *
  * @module
  */
@@ -83,12 +83,12 @@ export interface LadderOfferContext {
   /** Returned units not yet flagged (`CustodyApplyContext.unflaggedReturned`); absent, every one at `ended`. */
   unflaggedReturned?: number;
   /**
-   * How many units each loss-mark undo may take back, by today's wire rule id
+   * How many units each loss-mark undo may take back, by its transition id
    * (`CustodyOfferContext.undoable`), read off the booking's records. Absent,
    * every unit off the holder is read as marked off it and undoable, and none
    * off a return.
    */
-  undoable?: Readonly<Partial<Record<string, number>>>;
+  undoable?: Readonly<Partial<Record<CustodyTransitionId, number>>>;
 }
 
 /**
@@ -119,12 +119,14 @@ export interface OfferJournalMovement extends JournalOrdered {
 
 /** One action the UI may offer on a booking. */
 export interface LadderOffer {
-  /** What a menu de-duplicates on: the rule id, or `{rule}:{movement uid}` for a movement undo. */
+  /**
+   * What a menu de-duplicates on: the transition id, or
+   * `{transition}:{movement uid}` for a movement undo (`@{row path}` appended
+   * when the units now sit on another row).
+   */
   key: string;
-  /** The stage transition. */
+  /** The stage transition: the id the ladder's lever takes on the wire (W2 C11). */
   transition: CustodyTransitionId;
-  /** Today's wire rule id on this ladder (W1; ruling 221 retires it at W2). */
-  rule: string;
   /** The operator-facing verb on this ladder. */
   label: string;
   /** The menu group. */
@@ -147,13 +149,13 @@ export interface LadderOfferBooking<L extends BookingLadderType> {
 }
 
 /** The ladder's slot on a transition, or `null` where it has none. */
-function slotOf(ladder: BookingLadderType, id: CustodyTransitionId): LadderTransition<string> | null {
+function slotOf(ladder: BookingLadderType, id: CustodyTransitionId): LadderTransition | null {
   const slot = CUSTODY_TRANSITIONS[id][ladder];
-  return isLadderTransition<string>(slot) ? slot : null;
+  return isLadderTransition(slot) ? slot : null;
 }
 
 /** The arm a line type takes on a slot: today's arms are keyed `rental` / `sale`, the two stock-holding types. */
-function armOf(slot: LadderTransition<string>, type: string): TransitionArm | null {
+function armOf(slot: LadderTransition, type: string): TransitionArm | null {
   if (type === "rental") return slot.arms.rental;
   if (type === "sale") return slot.arms.sale;
   return null;
@@ -205,7 +207,7 @@ export function custodyOffers<L extends BookingLadderType>(
   const natural = naturalTransition(ladder, booking.type, stages);
   const unflagged = Math.min(ctx.unflaggedReturned ?? at(stages, "ended"), at(stages, "ended"));
 
-  const maxFor = (id: CustodyTransitionId, slot: LadderTransition<string>): number => {
+  const maxFor = (id: CustodyTransitionId, slot: LadderTransition): number => {
     const t = CUSTODY_TRANSITIONS[id];
     if (!slot.wire_allowed || slot.wire_pairing !== null) return 0;
     if (gatedByStaging(id) && !ctx.canStage) return 0;
@@ -221,7 +223,7 @@ export function custodyOffers<L extends BookingLadderType>(
     if (slot === null || armOf(slot, booking.type) === null) continue;
     const max = maxFor(id, slot);
     if (max <= 0) continue;
-    offers.push({ key: slot.rule, transition: id, rule: slot.rule, label: slot.label, section: slot.section, max, natural: id === natural, direction: "forward" });
+    offers.push({ key: id, transition: id, label: slot.label, section: slot.section, max, natural: id === natural, direction: "forward" });
   }
   offers.push(...movementUndos(ladder, booking, stages, journal, ctx));
   const rank = (o: LadderOffer) => (o.natural ? 0 : o.direction === "forward" ? 1 : 2);
@@ -232,7 +234,7 @@ export function custodyOffers<L extends BookingLadderType>(
 interface UndoOrigin {
   m: OfferJournalMovement;
   undoId: CustodyTransitionId;
-  undo: LadderTransition<string>;
+  undo: LadderTransition;
 }
 
 /** Units a cell holds, and the forward movement that put them there (`null`: units no recorded step explains). */
@@ -264,7 +266,7 @@ interface Holding {
  *
  * - the booking's stored units at the stage, across every row (the breakdown
  *   wins where a journal is short);
- * - a loss-mark undo's records allowance per rule (`ctx.undoable`; absent,
+ * - a loss-mark undo's records allowance per transition (`ctx.undoable`; absent,
  *   every unit marked off the holder and none off a return);
  * - on a serialized product, the movement's own UNITS still at the stage on the
  *   row, each unit claimed by the newest holding that put it there.
@@ -412,7 +414,7 @@ function movementUndos<L extends BookingLadderType>(
 
   const rowLeft = new Map<string, number>();
   const stageLeft = new Map<CustodyStage, number>();
-  const ruleLeft = new Map<string, number>();
+  const ruleLeft = new Map<CustodyTransitionId, number>();
   const claimed = new Set<string>();
   // One offer per (cell, movement): two transfers can bring one movement's units to one row.
   const shares = new Map<string, { origin: UndoOrigin; key: string; path: string[]; seq: number; max: number; units: number[] }>();
@@ -424,7 +426,7 @@ function movementUndos<L extends BookingLadderType>(
     if (origin !== null && origin.undo.must_precede_forward) {
       // A loss-mark undo's records allowance: absent records, every unit marked off the holder and none off a return.
       const fallback = CUSTODY_TRANSITIONS[origin.undoId].to === "held" ? here : 0;
-      ruleBudget = ruleLeft.get(origin.undo.rule) ?? (ctx.undoable === undefined ? fallback : ctx.undoable[origin.undo.rule] ?? 0);
+      ruleBudget = ruleLeft.get(origin.undoId) ?? (ctx.undoable === undefined ? fallback : ctx.undoable[origin.undoId] ?? 0);
       max = Math.min(max, ruleBudget);
     }
     let units: number[] = [];
@@ -439,7 +441,7 @@ function movementUndos<L extends BookingLadderType>(
     rowLeft.set(key, Math.max(0, rowLeft.get(key) ?? net.get(key) ?? 0) - max);
     stageLeft.set(stage, (stageLeft.get(stage) ?? here) - max);
     if (origin === null) continue;
-    if (origin.undo.must_precede_forward) ruleLeft.set(origin.undo.rule, ruleBudget - max);
+    if (origin.undo.must_precede_forward) ruleLeft.set(origin.undoId, ruleBudget - max);
     const id = `${key}|${origin.m.uid}`;
     const prior = shares.get(id);
     shares.set(id, {
@@ -459,9 +461,8 @@ function movementUndos<L extends BookingLadderType>(
       // A movement whose units now sit on another row or booking is keyed by where they sit.
       const home = cell(bookingOf(s.origin.m), rowOf(s.origin.m)!, s.key.split("|")[2] as CustodyStage) === s.key;
       return {
-        key: home ? `${s.origin.undo.rule}:${s.origin.m.uid}` : `${s.origin.undo.rule}:${s.origin.m.uid}@${s.path.join("/")}`,
+        key: home ? `${s.origin.undoId}:${s.origin.m.uid}` : `${s.origin.undoId}:${s.origin.m.uid}@${s.path.join("/")}`,
         transition: s.origin.undoId,
-        rule: s.origin.undo.rule,
         label: s.origin.undo.label,
         section: s.origin.undo.section,
         max: s.max,

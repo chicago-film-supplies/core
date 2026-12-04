@@ -12,20 +12,23 @@
  *
  * Within a slot, one arm per stock-holding line type (`rental`, `sale`) names
  * the movement it writes; `null` is a line type that may not take the step. The
- * behaviour the levers apply per rule today is stated as fields on the slot
+ * behaviour each step carries is stated as fields on the slot
  * (`wire_allowed`, `wire_pairing`, `must_precede_forward`, `flag_bound`,
- * `unnamed_units_allowed`, `wire_extras`, `partial_remainder`) or the arm
- * (`slot_key`, `also_writes`), so W2's one lever reads them rather than
- * branching on a rule id.
+ * `unnamed_units_allowed`, `wire_extras`, `partial_remainder`, `draws_through`)
+ * or the arm (`slot_key`, `also_writes`), so a lever reads them rather than
+ * branching on an id.
  *
- * ## What it does not do yet
+ * ## The wire speaks transition ids (W2 C11)
  *
- * 🔴 **Nothing reads it in W1 but the pins.** `CUSTODY_RULES` and
- * `INBOUND_CUSTODY_RULES` (`schemas/custody.ts`) stay the wire tables until the
- * W2 cutover, when the neutral transition ids replace the rule ids with no
- * alias period (ruling 255). Each slot's `rule` names the old row it equals, and
- * `tests/custody-transitions.test.ts` maps every old row onto exactly one slot
- * and back. `rule` is deleted at W2.
+ * Both levers take a transition id in `transition` (`BookingAction`,
+ * `InboundBookingAction`), typed to the ladder's own ids
+ * ({@link OUTBOUND_TRANSITION_IDS}, {@link INBOUND_TRANSITION_IDS}), so one id
+ * names "Prep" on an order's booking and "Receive" on a purchase's and the route
+ * says which. The per-ladder rule tables this replaced (`CUSTODY_RULES`,
+ * `INBOUND_CUSTODY_RULES`) are deleted with no alias (rulings 221, 255); the
+ * old id → transition id map survives only as a literal in
+ * `tests/custody-transitions.test.ts`, which the api and manager wires are
+ * rewritten from.
  *
  * ⚠️ **The stages are the stored keys** (one vocabulary since W2 C10), so
  * an outbound loss is `held → lost` and an inbound settle is
@@ -39,10 +42,9 @@
  * @module
  */
 import type { CustodyStage, LadderSectionId } from "./custody-ladders.ts";
-import type { CustodyRuleId, InboundCustodyRuleId } from "./custody.ts";
 import type { OOSReasonType } from "./common.ts";
 import type { KeptSeparateId } from "./sided.ts";
-import type { MovementTypeType } from "./transaction.ts";
+import type { BookingLadderType, MovementTypeType } from "./transaction.ts";
 import type { MovementKindCode } from "./movement-kinds.ts";
 import type { EnforcementRef } from "./propagation/types.ts";
 
@@ -53,7 +55,7 @@ import type { EnforcementRef } from "./propagation/types.ts";
  * name neither ladder owns. `tests/custody-transitions.test.ts` asserts each id
  * spells its own `from` and `to`. **The tuple's order is the menu order**
  * `custodyOffers` (`utils/custody-offers.ts`) lists forward steps and undos in:
- * today's `CUSTODY_RULES` order on the outbound ladder, pinned by
+ * the order the retired outbound rule table listed its rules in, pinned by
  * `tests/custody-offers.test.ts`. Explicit tuple type rather than `as const`
  * alone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple.
  */
@@ -127,6 +129,114 @@ export const CUSTODY_TRANSITION_IDS: readonly [
 /** One transition id. */
 export type CustodyTransitionId = typeof CUSTODY_TRANSITION_IDS[number];
 
+/**
+ * The transitions an ORDER's booking takes: every id whose `outbound` slot is
+ * a {@link LadderTransition}, in table order. The outbound lever's wire enum.
+ * Written out rather than derived, so the wire type is a literal union JSR can
+ * emit; `tests/custody-transitions.test.ts` asserts it equals the table's
+ * outbound slots in both directions.
+ */
+export const OUTBOUND_TRANSITION_IDS: readonly [
+  "committed_to_staged",
+  "staged_to_committed",
+  "staged_to_held",
+  "held_to_staged",
+  "held_to_ended",
+  "ended_to_held",
+  "held_to_lost",
+  "lost_to_held",
+  "held_to_damaged",
+  "damaged_to_held",
+  "ended_to_lost",
+  "lost_to_ended",
+  "ended_to_damaged",
+  "damaged_to_ended",
+  "held_to_cleaning",
+  "cleaning_to_held",
+  "ended_to_cleaning",
+  "cleaning_to_ended",
+  "held_to_maintenance",
+  "maintenance_to_held",
+  "ended_to_maintenance",
+  "maintenance_to_ended",
+  "damaged_to_cleaning",
+  "damaged_to_maintenance",
+  "cleaning_to_damaged",
+  "cleaning_to_maintenance",
+  "maintenance_to_damaged",
+  "maintenance_to_cleaning",
+] = [
+  "committed_to_staged",
+  "staged_to_committed",
+  "staged_to_held",
+  "held_to_staged",
+  "held_to_ended",
+  "ended_to_held",
+  "held_to_lost",
+  "lost_to_held",
+  "held_to_damaged",
+  "damaged_to_held",
+  "ended_to_lost",
+  "lost_to_ended",
+  "ended_to_damaged",
+  "damaged_to_ended",
+  "held_to_cleaning",
+  "cleaning_to_held",
+  "ended_to_cleaning",
+  "cleaning_to_ended",
+  "held_to_maintenance",
+  "maintenance_to_held",
+  "ended_to_maintenance",
+  "maintenance_to_ended",
+  "damaged_to_cleaning",
+  "damaged_to_maintenance",
+  "cleaning_to_damaged",
+  "cleaning_to_maintenance",
+  "maintenance_to_damaged",
+  "maintenance_to_cleaning",
+];
+/** A transition an order's booking takes. */
+export type OutboundTransitionId = typeof OUTBOUND_TRANSITION_IDS[number];
+
+/**
+ * The transitions a PURCHASE's booking takes: every id whose `inbound` slot is
+ * a {@link LadderTransition}, in table order. The inbound lever's wire enum;
+ * pinned to the table as {@link OUTBOUND_TRANSITION_IDS} is.
+ */
+export const INBOUND_TRANSITION_IDS: readonly [
+  "committed_to_staged",
+  "staged_to_committed",
+  "staged_to_held",
+  "held_to_staged",
+  "held_to_ended",
+  "ended_to_held",
+  "held_to_damaged",
+  "damaged_to_held",
+  "staged_to_damaged",
+  "damaged_to_staged",
+  "held_to_lost_unrecovered",
+  "lost_unrecovered_to_held",
+] = [
+  "committed_to_staged",
+  "staged_to_committed",
+  "staged_to_held",
+  "held_to_staged",
+  "held_to_ended",
+  "ended_to_held",
+  "held_to_damaged",
+  "damaged_to_held",
+  "staged_to_damaged",
+  "damaged_to_staged",
+  "held_to_lost_unrecovered",
+  "lost_unrecovered_to_held",
+];
+/** A transition a purchase's booking takes. */
+export type InboundTransitionId = typeof INBOUND_TRANSITION_IDS[number];
+
+/** The transition ids a booking on ladder `L` takes. */
+export type LadderTransitionId<L extends BookingLadderType> = L extends "outbound" ? OutboundTransitionId
+  : InboundTransitionId;
+
 // ── Shapes ───────────────────────────────────────────────────────────
 
 /** One side of a step's service axis: in service (`none`) or an out-of-service reason. */
@@ -171,13 +281,8 @@ export interface TransitionNotApplicable {
   removed_by?: string;
 }
 
-/**
- * One ladder's slot on one transition. `R` is that ladder's TODAY wire rule
- * id type (deleted at W2).
- */
-export interface LadderTransition<R extends string> {
-  /** The wire rule this slot equals today (W1 only; ruling 221 replaces it by the transition id at W2). */
-  rule: R;
+/** One ladder's slot on one transition: the rule a booking on that ladder follows. */
+export interface LadderTransition {
   /** The operator-facing verb on this ladder. */
   label: string;
   /** The menu group: one of the ladder's `CUSTODY_LADDERS[l].sections` (rulings 236, 252). */
@@ -240,15 +345,15 @@ export interface CustodyTransition {
    */
   direction: "forward" | "undo";
   /** An order's booking. */
-  outbound: LadderTransition<CustodyRuleId> | TransitionNotApplicable;
+  outbound: LadderTransition | TransitionNotApplicable;
   /** A purchase's booking. */
-  inbound: LadderTransition<InboundCustodyRuleId> | TransitionNotApplicable;
+  inbound: LadderTransition | TransitionNotApplicable;
 }
 
 /** Is `slot` a ladder's arms rather than a declared absence? */
-export function isLadderTransition<R extends string>(
-  slot: LadderTransition<R> | TransitionNotApplicable,
-): slot is LadderTransition<R> {
+export function isLadderTransition(
+  slot: LadderTransition | TransitionNotApplicable,
+): slot is LadderTransition {
   return !("not_applicable" in slot);
 }
 
@@ -260,12 +365,34 @@ export function inverseTransition(id: CustodyTransitionId): CustodyTransitionId 
   return reverse;
 }
 
+/**
+ * Ladder `ladder`'s slot on `id`: the rule a booking on that ladder follows.
+ * Total over {@link LadderTransitionId}; `tests/custody-transitions.test.ts`
+ * proves every listed id has a slot.
+ */
+export function transitionSlot<L extends BookingLadderType>(ladder: L, id: LadderTransitionId<L>): LadderTransition {
+  const slot = CUSTODY_TRANSITIONS[id][ladder];
+  if (!isLadderTransition(slot)) throw new Error(`custody transition ${id} has no ${ladder} slot`);
+  return slot;
+}
+
+/**
+ * Whether `id` names a step on `ladder`: the guard a caller holding a bare id
+ * (an undo found by its stages) uses before {@link transitionSlot}.
+ */
+export function isLadderTransitionId<L extends BookingLadderType>(
+  ladder: L,
+  id: CustodyTransitionId,
+): id is LadderTransitionId<L> {
+  return isLadderTransition(CUSTODY_TRANSITIONS[id][ladder]);
+}
+
 // ── Building blocks (literal data; never functions in an entry) ─────
 
 const TEST: EnforcementRef = {
   kind: "test",
-  ref: "core/tests/custody-transitions.test.ts::custody transitions - every old row maps onto exactly one slot and back",
-  clause: "the slot's movement, direction, inverse, billable and service shape equal today's rule row",
+  ref: "core/tests/custody-transitions.test.ts::custody transitions - every slot's movement carries its custody pair in places of the right kind",
+  clause: "the slot's movement carries the transition's custody pair in places its ladder allows",
   gates: true,
 };
 
@@ -282,7 +409,7 @@ const rentalOnly = (a: TransitionArm): { rental: TransitionArm; sale: null } => 
 
 /** The behaviour fields a slot states, before its own. */
 type SlotDefaults = Pick<
-  LadderTransition<string>,
+  LadderTransition,
   | "service"
   | "billable"
   | "wire_allowed"
@@ -348,7 +475,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "forward",
     outbound: {
       ...OUT,
-      rule: "prep",
       label: "Prep",
       section: "prep",
       arms: both("prep"),
@@ -357,7 +483,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
-      rule: "receive",
       label: "Receive",
       section: "receive",
       arms: { rental: arm("subrent_in"), sale: arm("purchase") },
@@ -371,7 +496,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "undo",
     outbound: {
       ...OUT,
-      rule: "unprep",
       label: "Unprep",
       section: "prep",
       arms: both("unprep"),
@@ -380,7 +504,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
-      rule: "receive_undo",
       label: "Undo receipt",
       section: "receive",
       arms: { rental: arm("subrent_in_undo"), sale: arm("purchase_undo") },
@@ -393,7 +516,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "forward",
     outbound: {
       ...OUT,
-      rule: "check_out",
       label: "Check out",
       section: "checkout",
       arms: { rental: arm("check_out"), sale: arm("sale") },
@@ -403,7 +525,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
-      rule: "put_away",
       label: "Put away",
       section: "put_away",
       arms: both("put_away"),
@@ -416,7 +537,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "undo",
     outbound: {
       ...OUT,
-      rule: "check_out_undo",
       label: "Undo check-out",
       section: "checkout",
       arms: { rental: arm("check_out_undo"), sale: arm("sale_undo") },
@@ -424,7 +544,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
-      rule: "put_away_undo",
       label: "Undo put-away",
       section: "put_away",
       arms: both("put_away_undo"),
@@ -437,7 +556,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "forward",
     outbound: {
       ...OUT,
-      rule: "check_in",
       label: "Check in",
       section: "return",
       arms: { rental: arm("check_in"), sale: arm("sale_return") },
@@ -447,7 +565,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
-      rule: "send_back",
       label: "Send back",
       section: "send_back",
       arms: rentalOnly(arm("subrent_out")),
@@ -460,7 +577,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "undo",
     outbound: {
       ...OUT,
-      rule: "check_in_undo",
       label: "Undo check-in",
       section: "return",
       arms: { rental: arm("check_in_undo"), sale: arm("sale_return_undo") },
@@ -468,7 +584,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
-      rule: "send_back_undo",
       label: "Undo send-back",
       section: "send_back",
       arms: rentalOnly(arm("subrent_out_undo")),
@@ -482,7 +597,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "forward",
     outbound: {
       ...OUT,
-      rule: "mark_lost",
       label: "Mark lost",
       section: "return",
       arms: { rental: arm("mark_lost"), sale: arm("sale_lost") },
@@ -497,7 +611,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "undo",
     outbound: {
       ...OUT,
-      rule: "mark_lost_undo",
       label: "Undo lost",
       section: "return",
       arms: { rental: arm("mark_lost_undo"), sale: arm("sale_lost_undo") },
@@ -513,7 +626,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "forward",
     outbound: {
       ...OUT,
-      rule: "mark_damaged",
       label: "Mark damaged",
       section: "return",
       arms: { rental: arm("mark_damaged"), sale: arm("sale_damaged") },
@@ -522,7 +634,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
-      rule: "settle_damaged",
       label: "Settle damaged",
       section: "settle",
       arms: rentalOnly({ movement: "return_to_supplier", slot_key: "return_to_supplier", also_writes: ["flag"] }),
@@ -537,7 +648,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "undo",
     outbound: {
       ...OUT,
-      rule: "mark_damaged_undo",
       label: "Undo damaged",
       section: "return",
       arms: { rental: arm("mark_damaged_undo"), sale: arm("sale_damaged_undo") },
@@ -546,7 +656,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
-      rule: "settle_damaged_undo",
       label: "Undo settle",
       section: "settle",
       arms: rentalOnly(arm("return_to_supplier_undo")),
@@ -561,7 +670,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "forward",
     outbound: {
       ...OUT,
-      rule: "mark_cleaning",
       label: "Mark cleaning",
       section: "return",
       arms: rentalOnly(arm("mark_cleaning")),
@@ -575,7 +683,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "undo",
     outbound: {
       ...OUT,
-      rule: "mark_cleaning_undo",
       label: "Undo cleaning",
       section: "return",
       arms: rentalOnly(arm("mark_cleaning_undo")),
@@ -590,7 +697,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "forward",
     outbound: {
       ...OUT,
-      rule: "mark_maintenance",
       label: "Mark maintenance",
       section: "return",
       arms: rentalOnly(arm("mark_maintenance")),
@@ -604,7 +710,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "undo",
     outbound: {
       ...OUT,
-      rule: "mark_maintenance_undo",
       label: "Undo maintenance",
       section: "return",
       arms: rentalOnly(arm("mark_maintenance_undo")),
@@ -620,7 +725,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "forward",
     outbound: {
       ...OUT,
-      rule: "mark_lost_returned",
       label: "Mark lost after return",
       section: "return",
       arms: rentalOnly(arm("mark_lost")),
@@ -635,7 +739,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "undo",
     outbound: {
       ...OUT,
-      rule: "mark_lost_returned_undo",
       label: "Undo lost after return",
       section: "return",
       arms: rentalOnly(arm("mark_lost_undo")),
@@ -651,7 +754,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "forward",
     outbound: {
       ...OUT,
-      rule: "flag_damaged_returned",
       label: "Flag damaged",
       section: "return",
       arms: rentalOnly(arm("flag")),
@@ -668,7 +770,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "undo",
     outbound: {
       ...OUT,
-      rule: "flag_damaged_returned_undo",
       label: "Clear damaged flag",
       section: "return",
       arms: rentalOnly(arm("flag")),
@@ -685,7 +786,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "forward",
     outbound: {
       ...OUT,
-      rule: "flag_cleaning_returned",
       label: "Flag cleaning",
       section: "return",
       arms: rentalOnly(arm("flag", "flag:cleaning")),
@@ -701,7 +801,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "undo",
     outbound: {
       ...OUT,
-      rule: "flag_cleaning_returned_undo",
       label: "Clear cleaning flag",
       section: "return",
       arms: rentalOnly(arm("flag", "flag:cleaning")),
@@ -718,7 +817,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "forward",
     outbound: {
       ...OUT,
-      rule: "flag_maintenance_returned",
       label: "Flag maintenance",
       section: "return",
       arms: rentalOnly(arm("flag", "flag:maintenance")),
@@ -734,7 +832,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "undo",
     outbound: {
       ...OUT,
-      rule: "flag_maintenance_returned_undo",
       label: "Clear maintenance flag",
       section: "return",
       arms: rentalOnly(arm("flag", "flag:maintenance")),
@@ -753,7 +850,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "forward",
     outbound: {
       ...OUT,
-      rule: "reclassify_damaged_to_cleaning",
       label: "Reclassify as cleaning",
       section: "service",
       arms: rentalOnly(arm("flag", "flag:cleaning")),
@@ -769,7 +865,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "forward",
     outbound: {
       ...OUT,
-      rule: "reclassify_damaged_to_maintenance",
       label: "Reclassify as maintenance",
       section: "service",
       arms: rentalOnly(arm("flag", "flag:maintenance")),
@@ -785,7 +880,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "forward",
     outbound: {
       ...OUT,
-      rule: "reclassify_cleaning_to_damaged",
       label: "Reclassify as damaged",
       section: "service",
       arms: rentalOnly(arm("flag", "flag:cleaning")),
@@ -803,7 +897,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "forward",
     outbound: {
       ...OUT,
-      rule: "reclassify_cleaning_to_maintenance",
       label: "Reclassify as maintenance",
       section: "service",
       arms: rentalOnly(arm("flag", "flag:cleaning")),
@@ -819,7 +912,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "forward",
     outbound: {
       ...OUT,
-      rule: "reclassify_maintenance_to_damaged",
       label: "Reclassify as damaged",
       section: "service",
       arms: rentalOnly(arm("flag", "flag:maintenance")),
@@ -837,7 +929,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     direction: "forward",
     outbound: {
       ...OUT,
-      rule: "reclassify_maintenance_to_cleaning",
       label: "Reclassify as cleaning",
       section: "service",
       // The slot is the first of `FLAG_SLOT_REASONS` (cleaning, maintenance) the step touches.
@@ -856,7 +947,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     outbound: NO_OUTBOUND_RECEIVED_DAMAGED,
     inbound: {
       ...IN,
-      rule: "receive_damaged",
       label: "Received damaged",
       section: "receive",
       arms: both("receive_flag"),
@@ -871,7 +961,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     outbound: NO_OUTBOUND_RECEIVED_DAMAGED,
     inbound: {
       ...IN,
-      rule: "receive_damaged_undo",
       label: "Undo received damaged",
       section: "receive",
       arms: both("receive_flag"),
@@ -888,7 +977,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     outbound: NO_OUTBOUND_SETTLE,
     inbound: {
       ...IN,
-      rule: "settle_lost",
       label: "Settle lost",
       section: "settle",
       arms: rentalOnly(arm("return_to_supplier")),
@@ -904,7 +992,6 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     outbound: NO_OUTBOUND_SETTLE,
     inbound: {
       ...IN,
-      rule: "settle_lost_undo",
       label: "Undo settle",
       section: "settle",
       arms: rentalOnly(arm("return_to_supplier_undo")),

@@ -347,8 +347,8 @@ Deno.test("rowMovePairs: per moved row and held key, an out naming the old path 
 
 // ── applyInboundCustodyActions (W3, the inbound lever's pure half) ──
 
-const act = (rule: Parameters<typeof applyInboundCustodyActions>[1][number]["rule"], quantity: number, units?: number[]) => ({
-  rule,
+const act = (transition: Parameters<typeof applyInboundCustodyActions>[1][number]["transition"], quantity: number, units?: number[]) => ({
+  transition,
   quantity,
   path_source_item: [...ROW],
   ...(units ? { units: units.map((number) => ({ number })) } : {}),
@@ -357,7 +357,7 @@ const act = (rule: Parameters<typeof applyInboundCustodyActions>[1][number]["rul
 Deno.test("applyInboundCustodyActions: receive, put away and send back walk a Subrent up its ladder, one movement each", () => {
   const app = applyInboundCustodyActions(
     { type: "rental", breakdown: bd({ committed: 5 }) },
-    [act("receive", 5), act("put_away", 4), act("send_back", 2)],
+    [act("committed_to_staged", 5), act("staged_to_held", 4), act("held_to_ended", 2)],
   );
   assertEquals(app.breakdown, bd({ staged: 1, held: 2, ended: 2 }));
   assertEquals(app.transitions.map((t) => [t.type, t.from, t.to, t.quantity]), [
@@ -371,24 +371,24 @@ Deno.test("applyInboundCustodyActions: receive, put away and send back walk a Su
 });
 
 Deno.test("applyInboundCustodyActions: a Buy receives as a purchase and closes once stocked", () => {
-  const app = applyInboundCustodyActions({ type: "sale", breakdown: bd({ committed: 3 }) }, [act("receive", 3), act("put_away", 3)]);
+  const app = applyInboundCustodyActions({ type: "sale", breakdown: bd({ committed: 3 }) }, [act("committed_to_staged", 3), act("staged_to_held", 3)]);
   assertEquals(app.transitions.map((t) => t.type), ["purchase", "put_away"]);
   assertEquals(app.status, "complete");
 });
 
 Deno.test("applyInboundCustodyActions refuses a step its line type may not take, a short bucket, and one movement written twice", () => {
-  assertThrows(() => applyInboundCustodyActions({ type: "sale", breakdown: bd({ held: 2 }) }, [act("send_back", 1)]), CustodyRefusal, "cannot take");
-  assertThrows(() => applyInboundCustodyActions({ type: "rental", breakdown: bd({ committed: 1 }) }, [act("receive", 2)]), CustodyRefusal, "holds 1");
+  assertThrows(() => applyInboundCustodyActions({ type: "sale", breakdown: bd({ held: 2 }) }, [act("held_to_ended", 1)]), CustodyRefusal, "cannot take");
+  assertThrows(() => applyInboundCustodyActions({ type: "rental", breakdown: bd({ committed: 1 }) }, [act("committed_to_staged", 2)]), CustodyRefusal, "holds 1");
   // Both are a receive_flag on one row, so they would share a movement id.
   assertThrows(
-    () => applyInboundCustodyActions({ type: "rental", breakdown: bd({ staged: 2 }) }, [act("receive_damaged", 1), act("receive_damaged_undo", 1)]),
+    () => applyInboundCustodyActions({ type: "rental", breakdown: bd({ staged: 2 }) }, [act("staged_to_damaged", 1), act("damaged_to_staged", 1)]),
     CustodyRefusal,
     "same \"receive_flag\" movement",
   );
 });
 
 Deno.test("applyInboundCustodyActions: a settle is legal here (the record's internal row), with its service axis", () => {
-  const app = applyInboundCustodyActions({ type: "rental", breakdown: bd({ held: 2 }) }, [act("settle_lost", 1)]);
+  const app = applyInboundCustodyActions({ type: "rental", breakdown: bd({ held: 2 }) }, [act("held_to_lost_unrecovered", 1)]);
   assertEquals(app.breakdown, bd({ held: 1, lost_unrecovered: 1 }));
   assertEquals(app.transitions[0].type, "return_to_supplier");
   assertEquals(app.transitions[0].service, { from: "lost", to: null });
@@ -398,25 +398,25 @@ Deno.test("applyInboundCustodyActions on a tracked booking: units are named, fol
   const tracked = emptyBookingUnitSets();
   const app = applyInboundCustodyActions(
     { type: "rental", breakdown: bd({ committed: 2 }), units: tracked },
-    [act("receive", 2, [1001, 1002]), act("put_away", 1, [1002])],
+    [act("committed_to_staged", 2, [1001, 1002]), act("staged_to_held", 1, [1002])],
   );
   assertEquals(app.units?.staged, [1001]);
   assertEquals(app.units?.held, [1002]);
   assertEquals(app.transitions[1].units, [1002]);
   assertThrows(
-    () => applyInboundCustodyActions({ type: "rental", breakdown: bd({ committed: 1 }), units: tracked }, [act("receive", 1)]),
+    () => applyInboundCustodyActions({ type: "rental", breakdown: bd({ committed: 1 }), units: tracked }, [act("committed_to_staged", 1)]),
     CustodyRefusal,
     "must name the units",
   );
   assertThrows(
-    () => applyInboundCustodyActions({ type: "rental", breakdown: bd({ committed: 1 }) }, [act("receive", 1, [7])]),
+    () => applyInboundCustodyActions({ type: "rental", breakdown: bd({ committed: 1 }) }, [act("committed_to_staged", 1, [7])]),
     CustodyRefusal,
     "not unit-tracked",
   );
   assertThrows(
     () => applyInboundCustodyActions(
       { type: "rental", breakdown: bd({ committed: 1, held: 1 }), units: { ...tracked, held: [1001] } },
-      [act("receive", 1, [1001])],
+      [act("committed_to_staged", 1, [1001])],
     ),
     CustodyRefusal,
     "holds it in held",

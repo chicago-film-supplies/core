@@ -29,10 +29,10 @@
  *
  * ## What it does not do yet
  *
- * Nothing reads it in W1 but the pins. The wire rule tables (`CUSTODY_RULES`,
- * `INBOUND_CUSTODY_RULES`), the stored keys and the status derivations stay as
- * they are until W2 or until their own W1 step (C4's `CUSTODY_TRANSITIONS`,
- * `schemas/custody-transitions.ts`, holds the rule arms beside them; C6's
+ * Nothing reads it in W1 but the pins. The stored keys and the status
+ * derivations stay as they are until W2 or until their own W1 step (C4's
+ * `CUSTODY_TRANSITIONS`, `schemas/custody-transitions.ts`, holds the rule arms,
+ * and since W2 C11 is the only rule table; C6's
  * `deriveBookingStatusType` / `deriveInitiatorStatus`, `utils/custody-status.ts`,
  * the status derivations over {@link LadderStatusTraits},
  * {@link InitiatorStatusTraits} and {@link INITIATOR_DERIVATION}).

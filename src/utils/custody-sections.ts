@@ -84,7 +84,7 @@ export function workSections(ladder: BookingLadderType): readonly WorkSection[] 
       const t = CUSTODY_TRANSITIONS[id];
       if (t.direction !== "forward" || !isChainStage(t.from) || !isChainStage(t.to)) return false;
       const slot = t[ladder];
-      return isLadderTransition<string>(slot) && slot.section === section && slot.wire_allowed;
+      return isLadderTransition(slot) && slot.section === section && slot.wire_allowed;
     });
     if (transition === undefined) continue;
     // A section owning a sendable forward chain step IS a work section; the

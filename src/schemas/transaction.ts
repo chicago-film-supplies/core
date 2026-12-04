@@ -241,9 +241,9 @@ export const MOVEMENT_TYPES = [
   // ⚠️ **No undo type.** The inverse of A → B is a rebook B → A, the same pair
   // pointed the other way. The `*_undo` types exist only to walk DOWN the ladder.
   //
-  // ⚠️ **Not a `CUSTODY_RULES` row** (`schemas/custody.ts`): a rule is a
+  // ⚠️ **Not a custody transition** (`CUSTODY_TRANSITIONS`): a transition is a
   // `from !== to` step within one booking and feeds the operator's action menu.
-  // So `custodyRuleForMovement` answers `null` for both, by design.
+  // So `custodyTransitionForMovement` answers `null` for both, by design.
   "rebook_out",
   "rebook_in",
   // ── the row-move pair: custody STAYS on its booking and changes ROW ──
@@ -275,8 +275,8 @@ export const MOVEMENT_TYPES = [
   // and one hop movement carrying a `path_source_item_prev` (it makes the
   // per-row fold order-dependent and adds a field).
   //
-  // ⚠️ No undo type and no `CUSTODY_RULES` row, as the rebook pair: the inverse
-  // of a move is the move back, and a rule is a `from !== to` step an operator
+  // ⚠️ No undo type and no custody transition, as the rebook pair: the inverse
+  // of a move is the move back, and a transition is a `from !== to` step an operator
   // takes. `receipt_row_move_out` / `receipt_row_move_in` are the inbound twins.
   "row_move_out",
   "row_move_in",
@@ -1327,9 +1327,10 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
 
 /**
  * Every UNDO type and the forward type it says never happened — the one
- * declaration the undo contracts are built from. Pinned against
- * `CUSTODY_RULES[*].inverse` by `tests/custody.test.ts`, so a rule pair and its
- * movement pair cannot disagree.
+ * declaration the undo contracts are built from. Pinned against each
+ * transition's inverse arm (`CUSTODY_TRANSITIONS`, `inverseTransition`) by
+ * `tests/custody-transitions.test.ts`, so a transition pair and its movement
+ * pair cannot disagree.
  *
  * 🔴 **`mark_lost_undo` mirrors `mark_lost` EXACTLY, including the widening on
  * its origin.** A loss may come off the booking (`out → lost`) or off a shelf

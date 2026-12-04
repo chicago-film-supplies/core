@@ -3,8 +3,10 @@
  * actions does to it, and how an absolute breakdown delta decomposes into the
  * same actions.
  *
- * The table itself is `CUSTODY_RULES` in `schemas/custody.ts` (the wire
- * validates against it, and schemas never import utils). Everything here is
+ * The table itself is `CUSTODY_TRANSITIONS` in `schemas/custody-transitions.ts`
+ * (the wire validates against it, and schemas never import utils); this module
+ * reads its OUTBOUND slots, and `utils/bookings-inbound.ts` its inbound ones.
+ * Everything here is
  * pure and platform-free: the manager's optimistic update and the api's apply
  * are the same {@link applyCustodyActions}.
  *
@@ -33,13 +35,18 @@ import {
   type BookingLadderType,
   type BookingUnitBucketType,
   type BookingUnitSetsType,
-  CUSTODY_RULES,
-  type CustodyRule,
-  type CustodyRuleId,
-  type CustodyServiceSide,
-  custodyRule,
-  INBOUND_CUSTODY_RULES,
-  type InboundCustodyRule,
+  CUSTODY_LADDERS,
+  CUSTODY_TRANSITIONS,
+  type CustodyTransitionId,
+  isLadderTransitionId,
+  INBOUND_TRANSITION_IDS,
+  type LadderSectionId,
+  type LadderTransition,
+  OUTBOUND_TRANSITION_IDS,
+  type OutboundTransitionId,
+  type TransitionArm,
+  type TransitionServiceAxis,
+  transitionSlot,
   duplicateCustodySlots,
   isLossUndo,
   type Movement,
@@ -88,18 +95,19 @@ export type CustodyBooking =
 
 /** A refused action: illegal for the booking, or short of units. Map it to a 400. */
 export class CustodyRefusal extends Error {
-  /** The rule the refusal is about, when there is one. */
-  readonly rule: CustodyRuleId | null;
-  constructor(message: string, rule: CustodyRuleId | null = null) {
+  /** The outbound step the refusal is about, when there is one. */
+  readonly transition: OutboundTransitionId | null;
+  constructor(message: string, transition: OutboundTransitionId | null = null) {
     super(message);
     this.name = "CustodyRefusal";
-    this.rule = rule;
+    this.transition = transition;
   }
 }
 
 /** One movement's worth of custody change, as the journal will record it. */
 export interface CustodyTransition {
-  rule: CustodyRuleId;
+  /** The step taken: a transition id on the outbound ladder. */
+  transition: OutboundTransitionId;
   type: MovementTypeType;
   from: CustodyStage;
   to: CustodyStage;
@@ -117,17 +125,35 @@ export interface CustodyTransition {
   path_source_item: string[] | null;
 }
 
-/** The arm a booking type takes under a rule, or `null`: the type may not take it. */
-function armFor(rule: CustodyRule, type: Booking["type"]) {
-  if (type === "rental") return rule.rental;
-  if (type === "sale") return rule.sale;
+/**
+ * One outbound step as this module reads it: the transition's stages and
+ * direction beside the outbound slot, so a reader never re-looks either up.
+ */
+interface OutboundStep {
+  id: OutboundTransitionId;
+  from: CustodyStage;
+  to: CustodyStage;
+  direction: "forward" | "undo";
+  slot: LadderTransition;
+}
+
+function outboundStep(id: OutboundTransitionId): OutboundStep {
+  const { from, to, direction } = CUSTODY_TRANSITIONS[id];
+  return { id, from, to, direction, slot: transitionSlot("outbound", id) };
+}
+
+/** The arm a booking type takes under a step, or `null`: the type may not take it. */
+function armFor(step: OutboundStep, type: Booking["type"]): TransitionArm | null {
+  if (type === "rental") return step.slot.arms.rental;
+  if (type === "sale") return step.slot.arms.sale;
   return null;
 }
 
-function serviceFor(rule: CustodyRule): CustodyTransition["service"] {
-  if (rule.service === null) return null;
-  const reasonOf = (s: CustodyServiceSide): OOSReasonType | null => s === "none" ? null : s;
-  return { from: reasonOf(rule.service.from), to: reasonOf(rule.service.to) };
+function serviceFor(step: OutboundStep): CustodyTransition["service"] {
+  const service = step.slot.service;
+  if (service === null) return null;
+  const reasonOf = (s: TransitionServiceAxis): OOSReasonType | null => s === "none" ? null : s;
+  return { from: reasonOf(service.from), to: reasonOf(service.to) };
 }
 
 // ── status ───────────────────────────────────────────────────────────
@@ -161,8 +187,8 @@ export interface CustodyApplyContext {
 /**
  * Apply `actions`, in order, to the booking's CURRENT state.
  *
- * Throws {@link CustodyRefusal} on an unknown rule, a rule the booking type may
- * not take, a short source bucket, two actions that
+ * Throws {@link CustodyRefusal} on a step the booking type may not take, a
+ * short source bucket, two actions that
  * would write one movement id, or a loss-mark undo after a forward step. Never
  * clamps: a short bucket after a concurrent write is a refusal, not an
  * overwrite — the lost-update bug the absolute-breakdown wire had.
@@ -188,8 +214,7 @@ export function applyCustodyActions(
   const transitions: CustodyTransition[] = [];
 
   for (const action of actions) {
-    const rule = CUSTODY_RULES.find((r) => r.id === action.rule);
-    if (!rule) throw new CustodyRefusal(`"${action.rule}" is not a custody rule`);
+    const rule = outboundStep(action.transition);
     const arm = armFor(rule, booking.type);
     if (arm === null) {
       throw new CustodyRefusal(`a ${booking.type} booking cannot take "${rule.id}"`, rule.id);
@@ -234,23 +259,21 @@ export function applyCustodyActions(
     breakdown[rule.to] += action.quantity;
     // Units landing on `ended` with no flag: a check-in, a flag cleared, a
     // shelf loss undone. Units leaving it take their unflagged share with them.
-    if (rule.to === "ended" && rule.from !== "ended" && (rule.service === null || rule.service.to === "none")) {
+    if (rule.slot.flag_bound === "restores") {
       unflagged += action.quantity;
     }
     unflagged = Math.min(unflagged, breakdown.ended);
 
-    if (arm.movement !== null) {
-      transitions.push({
-        rule: rule.id,
-        type: arm.movement,
-        from: rule.from,
-        to: rule.to,
-        quantity: action.quantity,
-        service: serviceFor(rule),
-        units: action.units ? [...action.units] : [],
-        path_source_item: [...action.path_source_item],
-      });
-    }
+    transitions.push({
+      transition: rule.id,
+      type: arm.movement,
+      from: rule.from,
+      to: rule.to,
+      quantity: action.quantity,
+      service: serviceFor(rule),
+      units: action.units ? [...action.units] : [],
+      path_source_item: [...action.path_source_item],
+    });
   }
   return {
     breakdown,
@@ -285,9 +308,10 @@ function copyUnitSets(sets: BookingUnitSetsType): BookingUnitSetsType {
  *   or `unattributed_out` units the roster vouches for, which is the server's
  *   check, not this one;
  * - out of `committed` (a `prep`): units this booking does not hold anywhere;
- * - nothing at all: only an `unprep` of untracked prepped units, which drains
- *   a count no unit was ever named for. Every other action on a tracked
- *   booking names its units.
+ * - nothing at all: only a step whose slot says `unnamed_units_allowed` (the
+ *   unprep, `staged_to_committed`) over untracked units, which drains a count
+ *   no unit was ever named for. Every other action on a tracked booking names
+ *   its units.
  *
  * ⚠️ **A unit is in at most one of a booking's sets**, so a unit this booking
  * already returned cannot be prepped onto it a second time. Pick another unit.
@@ -295,16 +319,16 @@ function copyUnitSets(sets: BookingUnitSetsType): BookingUnitSetsType {
 function moveUnits(
   units: BookingUnitSetsType,
   breakdown: BookingBreakdown,
-  rule: CustodyRule,
+  rule: OutboundStep,
   action: BookingActionType,
 ): void {
   const from = rule.from;
   const untracked = isUnitBucket(from) ? breakdown[from] - units[from].length : 0;
   if (action.units === undefined) {
-    if (rule.id === "unprep" && untracked >= action.quantity) return;
+    if (rule.slot.unnamed_units_allowed && untracked >= action.quantity) return;
     throw new CustodyRefusal(
-      rule.id === "unprep"
-        ? `"unprep" may omit units only for untracked prepped units; ${untracked} are untracked`
+      rule.slot.unnamed_units_allowed
+        ? `"${rule.id}" may omit units only for untracked ${from} units; ${untracked} are untracked`
         : `"${rule.id}" must name the units it moves on a unit-tracked booking`,
       rule.id,
     );
@@ -345,23 +369,23 @@ function moveUnits(
   }
 }
 
-/** A row that puts a flag on units carrying none: every `flag_*_returned`. */
-function addsFlag(rule: CustodyRule): boolean {
-  return rule.from === "ended" && rule.service !== null && rule.service.from === "none";
+/** A step that puts a flag on units carrying none: every flag off `ended` (`ended_to_damaged`, …). */
+function addsFlag(rule: OutboundStep): boolean {
+  return rule.slot.flag_bound === "consumes";
 }
 
 // ── the ladder's movements and where they put units ──────────────────
 
 /**
  * Every movement type the custody ladder can write for a booking of this type,
- * in table order, each once — read off {@link CUSTODY_RULES}'s arms, so a new
- * rule's movement is included without an edit. `[]` for a type that holds no
+ * in table order, each once — read off the outbound slots' arms, so a new
+ * step's movement is included without an edit. `[]` for a type that holds no
  * stock. The api's `LADDER_MOVEMENT_TYPES` (rental) was a hand-kept copy.
  */
 export function custodyMovementTypes(bookingType: Booking["type"]): MovementTypeType[] {
   const types: MovementTypeType[] = [];
-  for (const rule of CUSTODY_RULES) {
-    const movement = armFor(rule, bookingType)?.movement ?? null;
+  for (const id of OUTBOUND_TRANSITION_IDS) {
+    const movement = armFor(outboundStep(id), bookingType)?.movement ?? null;
     if (movement !== null && !types.includes(movement)) types.push(movement);
   }
   return types;
@@ -418,7 +442,7 @@ export function shelfNet(
  * a flag in place, or moves nothing physical (`unprep`, a booking-side loss
  * undone). Moved from the api's `bookingMovements.ts`, where it netted the
  * lines its own line builder produced; here it reads the contracts directly
- * ({@link shelfNet}), the same answer for every rule.
+ * ({@link shelfNet}), the same answer for every step.
  *
  * ⚠️ Not every undo releases. `check_in_undo` and the damaged-family mark undos
  * (`mark_{damaged,cleaning,maintenance}_undo`) take units OFF a shelf back to
@@ -428,9 +452,9 @@ export function shelfNet(
  * order, so it holds its place.
  */
 export function isReleasingRewind(
-  t: Pick<CustodyTransition, "rule" | "type" | "from" | "to" | "quantity">,
+  t: Pick<CustodyTransition, "transition" | "type" | "from" | "to" | "quantity">,
 ): boolean {
-  return custodyRule(t.rule).direction === "undo" && shelfNet(t) >= 0;
+  return CUSTODY_TRANSITIONS[t.transition].direction === "undo" && shelfNet(t) >= 0;
 }
 
 /**
@@ -441,7 +465,7 @@ export function isReleasingRewind(
  * resolves) go in one request. The prefix stops at the first transition that is
  * not a releasing rewind, so a row's own steps keep their order.
  */
-export function splitLeadingReleases<T extends Pick<CustodyTransition, "rule" | "type" | "from" | "to" | "quantity">>(
+export function splitLeadingReleases<T extends Pick<CustodyTransition, "transition" | "type" | "from" | "to" | "quantity">>(
   transitions: readonly T[],
 ): { first: T[]; rest: T[] } {
   let i = 0;
@@ -454,19 +478,20 @@ export function splitLeadingReleases<T extends Pick<CustodyTransition, "rule" | 
 /**
  * One action the UI may offer on a booking row.
  *
- * `key` is what a menu de-duplicates on — the rule id. Expand an offer into the
- * actions to send with {@link expandCustodyOffer}; a `check_out` over reserved
- * units is two steps.
+ * `key` is what a menu de-duplicates on — the transition id. Expand an offer
+ * into the actions to send with {@link expandCustodyOffer}; a check-out
+ * (`staged_to_held`) over committed units is two steps.
  */
 export interface CustodyOffer {
   key: string;
-  rule: CustodyRuleId;
+  transition: OutboundTransitionId;
   /** The most units the offer can take right now. Always > 0. */
   max: number;
   /** The row's natural next action. At most one offer per booking carries it. */
   natural: boolean;
-  direction: CustodyRule["direction"];
-  stage: CustodyRule["stage"];
+  direction: "forward" | "undo";
+  /** The menu group: the slot's `section` (ruling 236). */
+  section: LadderSectionId;
 }
 
 /** What an offer list needs that the booking alone does not carry. */
@@ -488,7 +513,7 @@ export interface CustodyOfferContext {
    * marked off `held` and undoable, which is the reading the delta form always planned with
    * (`canonicalLossUndos`); the server re-checks against the records.
    */
-  undoable?: Partial<Record<CustodyRuleId, number>>;
+  undoable?: Partial<Record<OutboundTransitionId, number>>;
 }
 
 /**
@@ -504,66 +529,69 @@ export interface CustodyOfferContext {
  *   out-of-service record instead.
  * - **Returned units get their own losses and flags** (gap G5): Lost, Damaged,
  *   Cleaning and Maintenance off `ended`, so `‹ Out` is no longer the only
- *   way to reach them. Since P2b those are the `flag_*_returned` rows.
+ *   way to reach them. Since P2b those are the flags off `ended`.
  */
 export function custodyActionsFor(booking: CustodyBooking, ctx: CustodyOfferContext): CustodyOffer[] {
   if (booking.type !== "rental" && booking.type !== "sale") return [];
   const b = fullBookingBreakdown(booking.breakdown);
   const unflagged = Math.min(ctx.unflaggedReturned ?? b.ended, b.ended);
-  const undoable: Partial<Record<CustodyRuleId, number>> = ctx.undoable ?? {
-    mark_lost_undo: b.lost,
-    mark_damaged_undo: b.damaged,
-    mark_cleaning_undo: b.cleaning,
-    mark_maintenance_undo: b.maintenance,
+  const undoable: Partial<Record<OutboundTransitionId, number>> = ctx.undoable ?? {
+    lost_to_held: b.lost,
+    damaged_to_held: b.damaged,
+    cleaning_to_held: b.cleaning,
+    maintenance_to_held: b.maintenance,
   };
-  const natural: CustodyRuleId | null = b.committed > 0
-    ? "prep"
+  const natural: OutboundTransitionId | null = b.committed > 0
+    ? "committed_to_staged"
     : b.staged > 0
-    ? "check_out"
+    ? "staged_to_held"
     : b.held > 0 && ownsKey(booking.type, "held")
-    ? "check_in"
+    ? "held_to_ended"
     : null;
 
-  const maxFor = (id: CustodyRuleId): number => {
-    switch (id) {
-      case "prep":
-        return ctx.canPrepCheckout ? b.committed : 0;
-      case "check_out":
-        return ctx.canPrepCheckout ? sumBreakdownKeys(b, ["committed", "staged"]) : 0;
-    }
-    const rule = custodyRule(id);
-    if (addsFlag(rule)) return unflagged;
-    if (isLossUndo(id)) return Math.min(undoable[id] ?? 0, b[rule.from]);
+  const maxFor = (rule: OutboundStep): number => {
     // A reclassification is a record-page action, never a booking-row offer.
-    if (rule.stage === "service") return 0;
-    return b[rule.from];
+    if (!rule.slot.wire_allowed) return 0;
+    if (gatedByPrepCheckout(rule) && !ctx.canPrepCheckout) return 0;
+    if (addsFlag(rule)) return unflagged;
+    if (isLossUndo(rule.id)) return Math.min(undoable[rule.id] ?? 0, b[rule.from]);
+    return sumBreakdownKeys(b, custodyOfferSources(rule.id));
   };
 
   const offers: CustodyOffer[] = [];
-  for (const rule of CUSTODY_RULES) {
+  for (const id of OUTBOUND_TRANSITION_IDS) {
+    const rule = outboundStep(id);
     if (armFor(rule, booking.type) === null) continue;
-    const max = maxFor(rule.id);
+    const max = maxFor(rule);
     if (max <= 0) continue;
     offers.push({
-      key: rule.id,
-      rule: rule.id,
+      key: id,
+      transition: id,
       max,
-      natural: rule.id === natural,
+      natural: id === natural,
       direction: rule.direction,
-      stage: rule.stage,
+      section: rule.slot.section,
     });
   }
   const rank = (o: CustodyOffer) => (o.natural ? 0 : o.direction === "forward" ? 1 : 2);
   return offers.sort((x, y) => rank(x) - rank(y));
 }
 
+/** A forward step onto staging or the customer: the steps a fulfillment's status gates (prep, check out). */
+function gatedByPrepCheckout(rule: OutboundStep): boolean {
+  return rule.direction === "forward" && (rule.slot.section === "prep" || rule.slot.section === "checkout");
+}
+
 /**
- * The breakdown buckets an offer draws from: a `check_out` preps `committed`
- * units on the way, so it reads both; every other rule its own `from`. The
- * manager's `sourcesOf` restated it.
+ * The breakdown buckets an offer draws from: a step whose slot `draws_through`
+ * another (the check-out preps `committed` units on the way) reads that step's
+ * `from` first, then its own; every other step its own `from`. The manager's
+ * `sourcesOf` restated it.
  */
-export function custodyOfferSources(rule: CustodyRuleId): CustodyStage[] {
-  return rule === "check_out" ? ["committed", "staged"] : [custodyRule(rule).from];
+export function custodyOfferSources(transition: OutboundTransitionId): CustodyStage[] {
+  const { from } = CUSTODY_TRANSITIONS[transition];
+  const through = transitionSlot("outbound", transition).draws_through;
+  return through === null ? [from] : [CUSTODY_TRANSITIONS[through].from, from];
 }
 
 /**
@@ -575,15 +603,16 @@ export function custodyOfferSources(rule: CustodyRuleId): CustodyStage[] {
  * ones going out — and preps only the shortfall.
  *
  * **With `units`** (a unit-tracked booking, the operator's pick): a
- * `check_out` sends every picked unit the booking holds in `staged` straight
- * out, lets up to its UNTRACKED prepped count (a conversion's leftover) go out
- * as well, and preps exactly the rest, naming them. An `unprep` with no units
- * picked drains an untracked count and names none. This is the manager's
+ * check-out (`staged_to_held`) sends every picked unit the booking holds in
+ * `staged` straight out, lets up to its UNTRACKED prepped count (a
+ * conversion's leftover) go out as well, and preps exactly the rest, naming
+ * them. A step whose slot says `unnamed_units_allowed` (the unprep) with no
+ * units picked drains an untracked count and names none. This is the manager's
  * `wireActions` for one dispatch, so the menu and the wire cannot disagree.
  */
 export function expandCustodyOffer(
   booking: CustodyBooking,
-  offer: Pick<CustodyOffer, "rule">,
+  offer: Pick<CustodyOffer, "transition">,
   quantity: number,
   path: readonly string[],
   units?: readonly number[],
@@ -591,30 +620,36 @@ export function expandCustodyOffer(
   // Every action names the ROW the offer is for (ruling 65a): the offer is made
   // per row, so its `[prep, check_out]` pair acts for that one row.
   const path_source_item = [...path];
+  const transition = offer.transition;
+  const slot = transitionSlot("outbound", transition);
+  const through = slot.draws_through !== null && isLadderTransitionId("outbound", slot.draws_through) ? slot.draws_through : null;
+  const ownFrom = CUSTODY_TRANSITIONS[transition].from;
   if (units === undefined) {
-    if (offer.rule === "check_out") {
-      const toPrep = Math.max(0, quantity - booking.breakdown.staged);
+    if (through !== null) {
+      const toFirst = Math.max(0, quantity - booking.breakdown[ownFrom]);
       return [
-        ...(toPrep > 0 ? [{ rule: "prep" as const, quantity: toPrep, path_source_item }] : []),
-        { rule: "check_out", quantity, path_source_item },
+        ...(toFirst > 0 ? [{ transition: through, quantity: toFirst, path_source_item }] : []),
+        { transition, quantity, path_source_item },
       ];
     }
-    return [{ rule: offer.rule, quantity, path_source_item }];
+    return [{ transition, quantity, path_source_item }];
   }
   const picked = [...units].sort((a, b) => a - b);
-  if (offer.rule === "check_out") {
-    const prepped = new Set(booking.units?.staged ?? []);
-    const shelf = picked.filter((n) => !prepped.has(n));
-    const untrackedPrepped = Math.max(0, booking.breakdown.staged - (booking.units?.staged.length ?? 0));
-    const viaUntracked = Math.min(untrackedPrepped, shelf.length);
-    const toPrep = shelf.slice(viaUntracked);
+  if (through !== null && isUnitBucket(ownFrom)) {
+    const there = new Set(booking.units?.[ownFrom] ?? []);
+    const shelf = picked.filter((n) => !there.has(n));
+    const untrackedThere = Math.max(0, booking.breakdown[ownFrom] - (booking.units?.[ownFrom].length ?? 0));
+    const viaUntracked = Math.min(untrackedThere, shelf.length);
+    const toFirst = shelf.slice(viaUntracked);
     return [
-      ...(toPrep.length > 0 ? [{ rule: "prep" as const, quantity: toPrep.length, units: toPrep, path_source_item }] : []),
-      { rule: "check_out", quantity, units: picked, path_source_item },
+      ...(toFirst.length > 0
+        ? [{ transition: through, quantity: toFirst.length, units: toFirst, path_source_item }]
+        : []),
+      { transition, quantity, units: picked, path_source_item },
     ];
   }
-  if (offer.rule === "unprep" && picked.length === 0) return [{ rule: "unprep", quantity, path_source_item }];
-  return [{ rule: offer.rule, quantity, units: picked, path_source_item }];
+  if (slot.unnamed_units_allowed && picked.length === 0) return [{ transition, quantity, path_source_item }];
+  return [{ transition, quantity, units: picked, path_source_item }];
 }
 
 // ── decomposing a delta ──────────────────────────────────────────────
@@ -635,28 +670,28 @@ export type CustodyLossKey = OutOfServiceKeyType;
  */
 export const CUSTODY_LOSS_KEYS: readonly CustodyLossKey[] = OUT_OF_SERVICE_KEYS;
 
-/** One step of a decomposition: a rule and its quantity. */
+/** One step of a decomposition: an outbound transition and its quantity. */
 export interface CustodyStep {
-  rule: CustodyRuleId;
+  transition: OutboundTransitionId;
   quantity: number;
 }
 
-/** What a breakdown delta is, in rules. */
+/** What a breakdown delta is, in transitions. */
 export interface CustodyDecomposition {
-  /** `false` ⇒ some of the delta matches no sequence of rules. */
+  /** `false` ⇒ some of the delta matches no sequence of transitions. */
   matched: boolean;
   /** The steps that DID match, in apply order — undos first. */
   steps: CustodyStep[];
   /** Their movements, merged per step exactly as the journal writes them. */
   transitions: CustodyTransition[];
-  /** What no rule could pair: units still to fall and still to rise. Empty when matched. */
+  /** What no transition could pair: units still to fall and still to rise. Empty when matched. */
   residue: { falls: Partial<Record<CustodyStage, number>>; rises: Partial<Record<CustodyStage, number>> };
 }
 
-/** The undo rule for a loss mark of `reason` taken from `origin`. */
-function undoRuleFor(reason: CustodyLossKey, origin: CustodyStage): CustodyRuleId {
-  if (origin === "held") return `mark_${reason}_undo`;
-  if (origin === "ended") return reason === "lost" ? "mark_lost_returned_undo" : `flag_${reason}_returned_undo`;
+/** The undo for a loss mark of `reason` taken from `origin`: `${reason}_to_${origin}`. */
+function undoTransitionFor(reason: CustodyLossKey, origin: CustodyStage): OutboundTransitionId {
+  if (origin === "held") return `${reason}_to_held`;
+  if (origin === "ended") return `${reason}_to_ended`;
   throw new Error(`a ${reason} mark cannot have come from "${origin}"`);
 }
 
@@ -675,7 +710,7 @@ export function canonicalLossUndos(prev: BookingBreakdown, next: BookingBreakdow
 }
 
 /**
- * The rules an ABSOLUTE breakdown change represents — the successor to the
+ * The transitions an ABSOLUTE breakdown change represents — the successor to the
  * api's `deriveCustodyTransitions` / `deriveWithLossUndos`, for repair scripts,
  * the parity sweeps and the transition window while the delta wire is still
  * accepted.
@@ -691,17 +726,18 @@ export function canonicalLossUndos(prev: BookingBreakdown, next: BookingBreakdow
  * `committed` can only be fed by `staged`, so that pairing is resolved first,
  * and only then the contested `staged`/`held` rises. Take
  * `{ended: 2, staged: 2}` → `{held: 2, committed: 2}`: forward-first pairs
- * `prepped → out` and strands `returned → reserved`, while the forced reading
- * is `unprep` + `check_in_undo`.
+ * `staged → held` and strands `ended → committed`, while the forced reading
+ * is `staged_to_committed` + `ended_to_held`.
  *
- * A forward multi-hop (`reserved → out`) is `[prep, check_out]` with the
- * implicit prep counted once; a rewind is matched at every depth
- * (`returned → reserved` is `check_in_undo`, `check_out_undo`, `unprep`).
+ * A forward multi-hop (`committed → held`) is `[committed_to_staged,
+ * staged_to_held]` with the implicit prep counted once; a rewind is matched at
+ * every depth (`ended → committed` is `ended_to_held`, `held_to_staged`,
+ * `staged_to_committed`).
  *
  * ⚠️ **What stays residue is a DECISION, not a gap in this function.**
- * `prepped → returned` is a forward multi-hop past `held`, which would record
+ * `staged → ended` is a forward multi-hop past `held`, which would record
  * units going out and coming back that nobody saw (api-cloudrun#1053); a
- * pre-departure key into `lost`/`damaged` has no row at all (gap G1); and a
+ * pre-departure stage into `lost`/`damaged` has no transition at all (gap G1); and a
  * sale never takes a shelf loss, a flag, `cleaning` or `maintenance` (P2b ruling
  * 4). A sale's rewinds and its loss undos ARE matched since decision 5
  * (`sale_undo`, `sale_return_undo`, `sale_lost_undo`, `sale_damaged_undo`). A service or surcharge booking holds no
@@ -718,18 +754,18 @@ export function decomposeCustodyDelta(
   const isSale = bookingType === "sale";
 
   const steps: CustodyStep[] = [];
-  const add = (rule: CustodyRuleId, quantity: number) => {
-    if (quantity > 0) steps.push({ rule, quantity });
+  const add = (transition: OutboundTransitionId, quantity: number) => {
+    if (quantity > 0) steps.push({ transition, quantity });
   };
 
-  // ── the undone marks first, grouped per rule in input order ──
+  // ── the undone marks first, grouped per transition in input order ──
   // A sale takes them too since decision 5 (`sale_lost_undo` / `sale_damaged_undo`);
-  // an undo whose rule the sale has no arm for stays unapplied, so its fall is residue.
+  // an undo the sale has no arm for stays unapplied, so its fall is residue.
   const mid = fullBookingBreakdown(prev);
-  const grouped = new Map<CustodyRuleId, number>();
+  const grouped = new Map<OutboundTransitionId, number>();
   for (const u of undos) {
-    const id = undoRuleFor(u.reason, u.origin);
-    if (armFor(custodyRule(id), bookingType) === null) continue;
+    const id = undoTransitionFor(u.reason, u.origin);
+    if (armFor(outboundStep(id), bookingType) === null) continue;
     mid[u.reason] -= u.quantity;
     mid[u.origin] += u.quantity;
     grouped.set(id, (grouped.get(id) ?? 0) + u.quantity);
@@ -756,25 +792,24 @@ export function decomposeCustodyDelta(
   const prepDirect = take("committed", "staged");
   const outFromPrepped = take("staged", "held");
   const outFromReserved = take("committed", "held");
-  add("prep", prepDirect + outFromReserved);
-  add("check_out", outFromPrepped + outFromReserved);
-  add("check_in", take("held", "ended"));
-  add("mark_damaged", take("held", "damaged"));
-  add("mark_lost", take("held", "lost"));
+  add("committed_to_staged", prepDirect + outFromReserved);
+  add("staged_to_held", outFromPrepped + outFromReserved);
+  add("held_to_ended", take("held", "ended"));
+  add("held_to_damaged", take("held", "damaged"));
+  add("held_to_lost", take("held", "lost"));
   // A sale takes no shelf loss, no flag and no cleaning/maintenance (P2b ruling 4).
   if (!isSale) {
-    add("mark_lost_returned", take("ended", "lost"));
-    add("flag_damaged_returned", take("ended", "damaged"));
+    add("ended_to_lost", take("ended", "lost"));
+    add("ended_to_damaged", take("ended", "damaged"));
     for (const r of ["cleaning", "maintenance"] as const) {
-      add(`mark_${r}`, take("held", r));
-      add(`flag_${r}_returned`, take("ended", r));
+      add(`held_to_${r}`, take("held", r));
+      add(`ended_to_${r}`, take("ended", r));
     }
     // A fall of one flag reason against a rise of another is a correction on
     // the record, and the booking moves with it (P2b ruling 1).
-    for (const rule of CUSTODY_RULES) {
-      if (rule.stage === "service" && rule.from !== "ended" && rule.to !== "ended") {
-        add(rule.id, take(rule.from, rule.to));
-      }
+    for (const id of OUTBOUND_TRANSITION_IDS) {
+      const step = outboundStep(id);
+      if (step.slot.section === "service") add(id, take(step.from, step.to));
     }
   }
 
@@ -784,9 +819,9 @@ export function decomposeCustodyDelta(
   const reservedFromOut = take("held", "committed");
   const preppedFromReturned = take("ended", "staged");
   const reservedFromReturned = take("ended", "committed");
-  add("check_in_undo", outFromReturned + preppedFromReturned + reservedFromReturned);
-  add("check_out_undo", preppedFromOut + reservedFromOut + preppedFromReturned + reservedFromReturned);
-  add("unprep", unprepDirect + reservedFromOut + reservedFromReturned);
+  add("ended_to_held", outFromReturned + preppedFromReturned + reservedFromReturned);
+  add("held_to_staged", preppedFromOut + reservedFromOut + preppedFromReturned + reservedFromReturned);
+  add("staged_to_committed", unprepDirect + reservedFromOut + reservedFromReturned);
 
   const residue: CustodyDecomposition["residue"] = { falls: {}, rises: {} };
   for (const [k, q] of falls) if (q > 0) residue.falls[k] = q;
@@ -795,11 +830,11 @@ export function decomposeCustodyDelta(
 
   const transitions: CustodyTransition[] = [];
   for (const s of steps) {
-    const rule = custodyRule(s.rule);
+    const rule = outboundStep(s.transition);
     const arm = armFor(rule, bookingType);
-    if (arm?.movement) {
+    if (arm !== null) {
       transitions.push({
-        rule: rule.id,
+        transition: rule.id,
         type: arm.movement,
         from: rule.from,
         to: rule.to,
@@ -817,28 +852,30 @@ export function decomposeCustodyDelta(
 }
 
 /**
- * The rule a STORED movement's `(type, custody, service)` is an instance of, or
- * `null` — the population assertion's lookup (`audit-custody-rules` in the api
- * replays every stored custody movement through it).
+ * The outbound transition a STORED movement's `(type, custody, service)` is an
+ * instance of, or `null` — the population assertion's lookup
+ * (`audit-custody-rules` in the api replays every stored custody movement
+ * through it).
  *
  * ⚠️ A `flag` with NO custody pair maps to nothing. That was R2's check-in
  * flag (`flag_returned`), retired in P4 after the audit found none stored in
  * either project (2026-09-30), so one appearing now is a finding.
  */
-export function custodyRuleForMovement(
+export function custodyTransitionForMovement(
   type: MovementTypeType,
   custody: { from: CustodyStage | null; to: CustodyStage | null } | null,
   service: { from: OOSReasonType | null; to: OOSReasonType | null } | null | undefined,
   bookingType: "rental" | "sale",
-): CustodyRule | null {
-  const matches = (axis: CustodyServiceSide, r: OOSReasonType | null) => axis === "none" ? r === null : r === axis;
-  return CUSTODY_RULES.find((rule) => {
-    const arm = bookingType === "rental" ? rule.rental : rule.sale;
-    if (arm?.movement !== type) return false;
+): OutboundTransitionId | null {
+  const matches = (axis: TransitionServiceAxis, r: OOSReasonType | null) => axis === "none" ? r === null : r === axis;
+  return OUTBOUND_TRANSITION_IDS.find((id) => {
+    const rule = outboundStep(id);
+    if (armFor(rule, bookingType)?.movement !== type) return false;
     if (custody === null || custody.from !== rule.from || custody.to !== rule.to) return false;
-    if (rule.service === null) return true;
+    const axis = rule.slot.service;
+    if (axis === null) return true;
     if (!service) return false;
-    return matches(rule.service.from, service.from) && matches(rule.service.to, service.to);
+    return matches(axis.from, service.from) && matches(axis.to, service.to);
   }) ?? null;
 }
 
@@ -1204,53 +1241,37 @@ export function serviceBreakdownViolation(record: BoundsRecord, next: OOSBreakdo
 // ── generated docs ───────────────────────────────────────────────────
 
 /**
- * One ladder's rule table as a markdown rung table — the source for the api's
- * `fulfillment-ladder` skill (one generated block per ladder) and each custody
- * lever's `/openapi.json` description, so none restates a table by hand.
+ * One ladder's steps as a markdown rung table, read off that ladder's slots of
+ * `CUSTODY_TRANSITIONS` — the source for the api's `fulfillment-ladder` skill
+ * (one generated block per ladder) and each custody lever's `/openapi.json`
+ * description, so none restates a table by hand.
  *
- * The ladder is a parameter, never both at once: the outbound table is the
- * booking routes' wire (`BookingAction.rule`), and an inbound row on those
- * routes' docs would describe a rule they refuse — the reason the two tables
- * are twins rather than one table with a column (`INBOUND_CUSTODY_RULE_IDS`).
+ * The ladder is a parameter, never both at once: each lever's wire takes only
+ * its own ladder's transition ids (`BookingAction.transition`,
+ * `InboundBookingAction.transition`), and a step from the other ladder in its
+ * docs would describe one it refuses. One function renders both, because the
+ * table is one table (W2 C11). The arm columns carry the ladder's own
+ * line-type labels (`CUSTODY_LADDERS`), so the inbound table reads Subrent /
+ * Buy.
  */
 export function getCustodyRulesMarkdown(ladder: BookingLadderType): string {
-  return ladder === "outbound" ? outboundRulesMarkdown() : inboundRulesMarkdown();
-}
-
-function armCell(a: CustodyRule["rental"] | InboundCustodyRule["rental"]): string {
-  return a === null ? "refused" : a.movement === null ? "no movement" : `\`${a.movement}\``;
-}
-
-function outboundRulesMarkdown(): string {
-  const svc = (r: CustodyRule) =>
-    r.service === null ? "" : ` \`{${r.service.from} → ${r.service.to}}\``;
+  const ids: readonly CustodyTransitionId[] = ladder === "outbound" ? OUTBOUND_TRANSITION_IDS : INBOUND_TRANSITION_IDS;
+  const types = CUSTODY_LADDERS[ladder].line_types;
+  const heading = (t: "rental" | "sale") => `${t} (${types[t].label})`;
+  const armCell = (a: TransitionArm | null, slot: LadderTransition): string =>
+    a === null
+      ? "refused"
+      : `\`${a.movement}\`` + (slot.service === null ? "" : ` \`{${slot.service.from} → ${slot.service.to}}\``);
   const lines = [
-    "| rule | custody | rental | sale | billable | what it means |",
-    "|---|---|---|---|---|---|",
-    ...CUSTODY_RULES.map((r) =>
-      `| \`${r.id}\` | ${r.from === r.to ? `${r.from} (no custody)` : `${r.from} → ${r.to}`} | ${armCell(r.rental)}${svc(r)} | ${armCell(r.sale)} | ${
-        r.billable ? "yes" : "no"
-      } | ${r.description} |`
-    ),
-  ];
-  return lines.join("\n") + "\n";
-}
-
-/**
- * The inbound table. The arm columns carry the line labels (a `rental` line is
- * a Subrent, a `sale` line a Buy); the service axis is shown on every arm that
- * writes one, since a receive_damaged flag is the same on both.
- */
-function inboundRulesMarkdown(): string {
-  const svc = (r: InboundCustodyRule) =>
-    r.service === null ? "" : ` \`{${r.service.from} → ${r.service.to}}\``;
-  const cell = (r: InboundCustodyRule, a: InboundCustodyRule["rental"]) => armCell(a) + (a === null ? "" : svc(r));
-  const lines = [
-    "| rule | custody | rental (Subrent) | sale (Buy) | stage | what it means |",
-    "|---|---|---|---|---|---|",
-    ...INBOUND_CUSTODY_RULES.map((r) =>
-      `| \`${r.id}\` | ${r.from} → ${r.to} | ${cell(r, r.rental)} | ${cell(r, r.sale)} | ${r.stage} | ${r.description} |`
-    ),
+    `| transition | step | custody | ${heading("rental")} | ${heading("sale")} | section | billable | what it means |`,
+    "|---|---|---|---|---|---|---|---|",
+    ...ids.map((id) => {
+      const { from, to } = CUSTODY_TRANSITIONS[id];
+      const slot = transitionSlot(ladder, id);
+      return `| \`${id}\` | ${slot.label} | ${from} → ${to} | ${armCell(slot.arms.rental, slot)} | ${
+        armCell(slot.arms.sale, slot)
+      } | ${slot.section} | ${slot.billable ? "yes" : "no"} | ${slot.description} |`;
+    }),
   ];
   return lines.join("\n") + "\n";
 }
@@ -1423,16 +1444,16 @@ export function undoableFromRecords(
   uid_booking: string,
   path_source_item: readonly string[],
   views: readonly LossRecordView[],
-): Partial<Record<CustodyRuleId, number>> {
-  const out: Partial<Record<CustodyRuleId, number>> = {};
+): Partial<Record<OutboundTransitionId, number>> {
+  const out: Partial<Record<OutboundTransitionId, number>> = {};
   for (const view of views) {
     const reason = view.record.reason;
     if (!(OUT_OF_SERVICE_KEYS as readonly string[]).includes(reason)) continue;
     if (lossUndoRefusal(view, uid_booking, path_source_item, reason as CustodyLossKey) !== null) continue;
     const origin = lossRecordOrigin(view);
     if (origin === null) continue;
-    const rule = undoRuleFor(reason as CustodyLossKey, origin);
-    out[rule] = (out[rule] ?? 0) + view.record.quantity;
+    const undo = undoTransitionFor(reason as CustodyLossKey, origin);
+    out[undo] = (out[undo] ?? 0) + view.record.quantity;
   }
   return out;
 }
@@ -1560,11 +1581,16 @@ export function planReclassification(args: {
       `Cannot change the reason of ${label}: it was raised from a booking and names no row, so the edit cannot say whose custody it moves.`,
     );
   }
-  const rule = custodyRule(`reclassify_${from}_to_${to}` as CustodyRuleId);
+  const id = OUTBOUND_TRANSITION_IDS.find((t) => {
+    const c = CUSTODY_TRANSITIONS[t];
+    return c.from === from && c.to === to && transitionSlot("outbound", t).section === "service";
+  });
+  if (id === undefined) throw new Error(`no outbound reclassification from ${from} to ${to}`);
+  const rule = outboundStep(id);
   return {
     ok: true,
     transition: {
-      rule: rule.id,
+      transition: rule.id,
       type: "flag",
       from: rule.from,
       to: rule.to,
