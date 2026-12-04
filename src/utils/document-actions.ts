@@ -294,7 +294,7 @@ export const ACTION_OFFER_CELLS: Readonly<Partial<Record<ActionOfferKey, SidedCe
     value: true,
     kind: "gap",
     reason: "the bill create has no replacement seed from return-to-supplier records",
-    removed_by: "the custody W2 cutover (billing ruling 279)",
+    removed_by: "a bill-create replacement seed (api-cloudrun#1584; billing ruling 279 pointed it at W2, which does not build it)",
   },
   "initiator:create_service_charge_billing": {
     only: "receivable",
