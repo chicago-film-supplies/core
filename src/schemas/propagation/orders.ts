@@ -1552,31 +1552,6 @@ const finalizeOrderTransaction: TransactionDefinition = {
   ],
 };
 
-// ── close-order ───────────────────────────────────────────────────
-//
-// Close, on an order (custody unification ruling 336) — the twin of
-// `close-purchase`. A close is a quantity edit, so it runs the `update-order`
-// cascade unchanged; its own id keeps the drift check on.
-
-const closeOrderTransaction: TransactionDefinition = {
-  id: "close-order",
-  description:
-    "Closes some or all of an order's lines (ruling 336): each closed line that moves custody drops to the units custody has moved for it, and a line left with none is removed. It does not wait for units that are out: they come back on their own steps. Its fulfillment row drops with it, to what was handled, where an ordinary edit leaves a handled row alone (ruling 323). A charge line is not touched. A close that would leave an order with nothing moved or billed is a CANCEL. Otherwise runs the `update-order` cascade unchanged, and rebuilds `stock/{P}` via {@link STOCK_STEPS}. Raises no credit: billed beyond what went out is a diff entry.",
-  steps: [
-    "update-order:order-self-derive",
-    "update-order:order-to-bookings",
-    "update-order:bookings-to-order",
-    "update-order:ledger-to-bookings",
-    ...STOCK_STEPS,
-    "update-order:fulfillment-to-cards",
-    "cowrite-thread:cards-to-thread",
-    "cowrite-thread:thread-to-cards",
-    "update-order:order-to-fulfillment",
-    "update-order:items-to-invoices",
-    "update-order:status-to-invoices",
-  ],
-};
-
 // ── extend-rental ─────────────────────────────────────────────────
 //
 // POST /orders/{uid}/extensions — the customer keeps some of a leg's units
@@ -1781,7 +1756,6 @@ export const orders: PropagationModule = {
     bulkFulfillmentBookingsTransaction,
     crossOrderBookingsTransaction,
     finalizeOrderTransaction,
-    closeOrderTransaction,
     extendRentalTransaction,
     undoExtendRentalTransaction,
   ],

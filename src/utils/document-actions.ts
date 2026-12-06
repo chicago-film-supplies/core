@@ -80,7 +80,6 @@ import {
   SIDE_CONTRACTS,
   type Side,
   type SidedCell,
-  type Sided,
   BOOKING_TYPES,
   sidedValue,
   type SidedView,
@@ -231,26 +230,6 @@ export const ACTION_SIDES: Readonly<Record<Side, ActionSide>> = {
   },
 };
 
-/** What a close does differently by side: the keys of {@link CLOSE_RULES}. */
-export type CloseRuleKey = "waits_for_return";
-
-/**
- * **How each side's Close differs** (custody unification ruling 336). Both sides
- * offer it, per line and whole, and it drops the units custody has not moved. It
- * never touches a charge, on either side (owner, 2026-12-06). The one difference:
- * `waits_for_return`, where a rental line with units still out is not closed and
- * holds the whole close back.
- */
-export const CLOSE_RULES: Sided<CloseRuleKey, boolean> = {
-  waits_for_return: {
-    receivable: false,
-    payable: true,
-    kind: "business",
-    reason: "Closing a purchase ends the hire, so every sub-rented unit goes back first; closing an order only stops " +
-      "sending more, and the units already out come back on their own (ruling 336).",
-  },
-};
-
 /** One action a side does not offer until its route exists (ruling 116). */
 export interface ActionGap {
   /** Why it is not offered. */
@@ -283,6 +262,20 @@ export type ActionOfferKey = `${DocumentActionRole}:${DocumentActionId}`;
  * `tests/sided.test.ts` holds every key to a baseline that only shrinks.
  */
 export const ACTION_OFFER_CELLS: Readonly<Partial<Record<ActionOfferKey, SidedCell<true>>>> = {
+  "initiator:close_remaining": {
+    only: "payable",
+    value: true,
+    kind: "business",
+    reason: "an order never had Close and takes none (custody ruling 340): units that will not go out are lowered on the fulfillment, and the order completes by itself",
+    removed_by: "W2 C19, which retires a purchase's Close for the same edit on its receipt (ruling 340)",
+  },
+  "initiator:close_item": {
+    only: "payable",
+    value: true,
+    kind: "business",
+    reason: "an order never had Close and takes none (custody ruling 340): units that will not go out are lowered on the fulfillment, and the order completes by itself",
+    removed_by: "W2 C19, which retires a purchase's Close for the same edit on its receipt (ruling 340)",
+  },
   "billing:edit_counterparty": {
     only: "receivable",
     value: true,
@@ -439,7 +432,7 @@ export interface DocumentActionOffer {
   money_frozen?: boolean;
   /** `edit_items`: every frozen field class, in `INVOICE_FIELD_CLASSES` order. */
   frozen_classes?: readonly InvoiceFieldClass[];
-  /** `close_remaining`: `cancel` when no line has anything received or billed (ruling 55), else `close`. */
+  /** `close_remaining`: `cancel` when the close leaves no line (ruling 55), else `close`. */
   outcome?: "cancel" | "close";
 }
 
@@ -1267,18 +1260,18 @@ export function initiatorLineTouched(side: Side, line: Pick<LineAccount, "named"
 
 /**
  * **Would a close change this line?** A line that books units drops the units
- * still to move; a charge is never closed, on either side. Where the sides
- * differ is {@link CLOSE_RULES}: a subrent is not closed while units are out.
+ * still to move, a subrent not while units are out; a charge is never closed
+ * (ruling 339). Only a purchase offers it ({@link ACTION_OFFER_CELLS}).
  */
 function lineClosable(side: Side, line: LineAccount, custody: InitiatorLineCustody): boolean {
   if (!booksUnits(side, line.item.type)) return false;
-  if (line.item.type === "rental" && waitsForReturn(side, custody)) return false;
+  if (line.item.type === "rental" && unitsOut(custody)) return false;
   return line.ordered - custody.received > 0;
 }
 
-/** Does this side's close wait for a rental line whose units are still out ({@link CLOSE_RULES})? */
-function waitsForReturn(side: Side, custody: InitiatorLineCustody): boolean {
-  return sidedValue(CLOSE_RULES.waits_for_return, side) === true && custody.received - custody.returned > 0;
+/** Has this line units that moved and are not back? A subrent's close waits for them: it zeroes the hire's supply. */
+function unitsOut(custody: InitiatorLineCustody): boolean {
+  return custody.received - custody.returned > 0;
 }
 
 /** A per-line offer's key: the action and the line's path, the row identity. */
@@ -1324,8 +1317,8 @@ export function buildOverbillingCreditsFor<S extends Side>(
  *   ({@link remainingBilling}). An over-billed line is not one: it is `credit_overbilling`'s.
  * - `create_replacement_billing` / `create_service_charge_billing` — their unit counts.
  * - `credit_overbilling` — `buildOverbillingCredits` offers at least one note.
- * - `close_remaining` — an open initiator (`initiatorIsOpen`: committed or active) with a closable line and, where the
- *   side's close waits for returns, no subrented unit out; `outcome` says
+ * - `close_remaining` — (payable, until ruling 340 retires it) an open initiator (`initiatorIsOpen`: committed or active) with a closable line and
+ *   no subrented unit out; `outcome` says
  *   whether it cancels.
  * - `add_credit` — (payable, until ruling 112) any billing document exists.
  * - per line: `close_item`; `remove_item`, on a kit header too (it takes its
@@ -1361,13 +1354,10 @@ export function initiatorActionsFor<S extends Side>(
   }
   if (buildOverbillingCredits(account).notes.length > 0) offer("credit_overbilling");
   if (open_ && lines.some(closable)) {
-    const waits = lines.some((l) => l.item.type === "rental" && waitsForReturn(side, custodyOf(l.path)));
+    const waits = lines.some((l) => l.item.type === "rental" && unitsOut(custodyOf(l.path)));
     if (!waits) {
       // A charge stays through a close, so only a close that leaves no line cancels.
-      // A fee prices from the other lines, so one alone leaves nothing.
-      const cancels = lines.every((l) =>
-        l.item.type === "transaction_fee" || (booksUnits(side, l.item.type) && custodyOf(l.path).received === 0)
-      );
+      const cancels = lines.every((l) => booksUnits(side, l.item.type) && custodyOf(l.path).received === 0);
       offer("close_remaining", { outcome: cancels ? "cancel" : "close" });
     }
   }

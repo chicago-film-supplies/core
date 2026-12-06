@@ -5,8 +5,6 @@
   "receivable:initiator:create_replacement_billing",
   "receivable:initiator:create_service_charge_billing",
   "receivable:initiator:credit_overbilling",
-  "receivable:initiator:close_remaining",
-  "receivable:initiator:close_item",
   "receivable:initiator:remove_item",
   "receivable:initiator:change_basis",
   "receivable:billing:add_credit",

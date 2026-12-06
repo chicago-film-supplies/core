@@ -2215,24 +2215,6 @@ export const CreateOrderInput: z.ZodType<CreateOrderInputType> = z.object({
 });
 
 /**
- * Input for closing an order, whole or per line (custody unification ruling
- * 336): the twin of `ClosePurchaseInput`. Each closed line that moves custody
- * drops to the units custody has moved for it (`lineCloseQuantity`), and a line
- * left with none is removed. It does not wait for units that are out.
- */
-export interface CloseOrderInputType {
-  /** The lines to close, each by its path. Absent closes every one. */
-  path_order_items?: string[][];
-  version: number;
-}
-
-/** Zod schema for CloseOrderInputType. */
-export const CloseOrderInput: z.ZodType<CloseOrderInputType> = z.object({
-  path_order_items: z.array(z.array(ItemUid).min(1)).min(1).optional(),
-  version: z.int().min(0),
-});
-
-/**
  * Input schema for PUT /orders/:uid — partial update.
  */
 export interface UpdateOrderInputType {

@@ -622,7 +622,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "custodyBySourceItem",
     "custodyByGrain",
     "custodyNetBySourceItem",
-    "lineCloseQuantity",
     // The backdated-step bound (ruling 76): a writer's refusal, never a render.
     "firstNegativePrefix",
     "foldJournal",

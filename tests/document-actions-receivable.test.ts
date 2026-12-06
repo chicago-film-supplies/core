@@ -819,25 +819,12 @@ Deno.test("advisory (receivable): an invoice whose structure does not match the 
   assertEquals(advCodes(adviseOrder(o, { invoices: [advInvoice("inv-a", [["cam", 2]])] })), ["not computed: unaligned"]);
 });
 
-Deno.test("🔴 ruling 336: an order offers Close, whole and per line, and does not wait for units that are out", () => {
-  const closes = (o: OfferOrder, got: Record<string, number> = {}) =>
-    cat.initiatorActionsFor("receivable", o, {
+Deno.test("ruling 340: an order never offers Close, however much of it is still to go out", () => {
+  for (const received of [0, 3, 5]) {
+    const offers = cat.initiatorActionsFor("receivable", advOrder([["cam", 5]]), {
       ...orderCtx({ accounting: ADV_ACCOUNTING }),
-      custody: new Map(Object.entries(got).map(([k, received]) => [k, { received, returned: 0 }])),
-    }).filter((x) => x.action === "close_remaining" || x.action === "close_item").map((x) => [x.key, x.outcome]);
-  const o = advOrder([["cam", 5]]);
-  // Nothing out: closing it all is a cancel.
-  assertEquals(closes(o), [["close_remaining", "cancel"], ["close_item:dest/cam", undefined]]);
-  // 3 of 5 out and still out: the other 2 may be dropped. (A purchase would wait.)
-  assertEquals(closes(o, { "dest/cam": 3 }), [["close_remaining", "close"], ["close_item:dest/cam", undefined]]);
-  // All out: nothing left to drop.
-  assertEquals(closes(o, { "dest/cam": 5 }), []);
-  // Only an open order, and never a charge line.
-  for (const status of ["draft", "quoted", "complete", "canceled"] as const) assertEquals(closes(advOrder([["cam", 5]], status)), [], status);
-  const charge = { ...o, items: o.items.map((i) => "quantity" in i ? { ...i, type: "service" } : i) } as unknown as OfferOrder;
-  assertEquals(closes(charge), []);
-  // Nothing out, but a delivery charge is on the order: it stays, so this is a close, not a cancel.
-  const both = advOrder([["cam", 5], ["van", 1]]);
-  const withCharge = { ...both, items: both.items.map((i) => i.uid === "van" ? { ...i, type: "service" } : i) } as unknown as OfferOrder;
-  assertEquals(closes(withCharge), [["close_remaining", "close"], ["close_item:dest/cam", undefined]]);
+      custody: new Map([["dest/cam", { received, returned: 0 }]]),
+    });
+    assertEquals(offers.filter((x) => x.action === "close_remaining" || x.action === "close_item"), []);
+  }
 });

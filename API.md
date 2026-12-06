@@ -2466,28 +2466,6 @@ legitimate ceiling.
 const ClientLogEntrySchema: z.ZodType<ClientLogEntry>;
 ```
 
-### `CloseOrderInput`
-
-Zod schema for CloseOrderInputType.
-
-```ts
-const CloseOrderInput: z.ZodType<CloseOrderInputType>;
-```
-
-### `CloseOrderInputType`
-
-Input for closing an order, whole or per line (custody unification ruling
-336): the twin of `ClosePurchaseInput`. Each closed line that moves custody
-drops to the units custody has moved for it (`lineCloseQuantity`), and a line
-left with none is removed. It does not wait for units that are out.
-
-```ts
-interface CloseOrderInputType {
-  path_order_items?: string[][];
-  version: number;
-}
-```
-
 ### `ClosePurchaseInput`
 
 Zod schema for ClosePurchaseInputType.
@@ -16203,7 +16181,7 @@ Every `TransactionDefinition.id` in the catalog.
 now, not by the shape of the call that consumes them.
 
 ```ts
-type TransactionId = "create-order" | "update-order" | "update-booking" | "bulk-checkout-order" | "bulk-return-order" | "bulk-fulfillment-bookings" | "cross-order-bookings" | "finalize-order" | "close-order" | "extend-rental" | "undo-extend-rental" | "create-out-of-service-record" | "update-out-of-service-record" | "reclassify-out-of-service-record" | "create-transaction" | "reverse-transaction" | "reclass-stock" | "reverse-stock-reclass" | "create-purchase" | "update-purchase" | "extend-subrent" | "undo-extend-subrent" | "close-purchase" | "update-inbound-booking" | "create-receipt-exchange" | "finalize-purchase" | "create-purchase-bill" | "update-purchase-bill" | "create-purchase-credit" | "void-purchase-credit" | "void-purchase-credit-from-xero" | "create-store-transfer" | "create-units" | "update-unit" | "create-product" | "update-product" | "create-department-type" | "update-department-type" | "create-supplier" | "update-supplier" | "reparent-destination" | "create-organization" | "update-organization" | "reparent-organization" | "organization-activity-stamp" | "merge-organization" | "create-contact" | "update-contact" | "create-user" | "update-user" | "delete-user" | "create-invoice" | "update-invoice" | "create-settlement" | "reverse-settlement" | "close-invoice" | "sync-xero-settlement" | "void-invoice" | "void-invoice-from-xero" | "void-invoice-from-cancel" | "create-credit-note" | "allocate-credit-note" | "void-credit-note" | "record-credit-note-refund" | "sync-xero-credit-note-refunds" | "reverse-credit-note-refund" | "update-fulfillment-items" | "update-fulfillment-destinations" | "create-fulfillment-exchange" | "reset-fulfillment" | "reconcile-fulfillment-cards" | "reconcile-order-from-invoices" | "create-tax-code" | "update-tax-code" | "create-tax-rate" | "update-tax-rate" | "create-tax-class" | "update-tax-class" | "create-price-formula" | "update-price-formula" | "create-holiday-definition" | "update-holiday-definition" | "delete-holiday-definition" | "create-location" | "update-location" | "set-location-product-default" | "create-role" | "create-comment" | "delete-comment" | "create-card" | "delete-card" | "create-template" | "manage-draft" | "publish-template" | "create-recurrence" | "materialize-horizon" | "update-recurrence" | "delete-recurrence" | "update-card-scope-following" | "update-card-scope-all" | "delete-card-scope-this" | "delete-card-scope-following" | "delete-card-scope-all";
+type TransactionId = "create-order" | "update-order" | "update-booking" | "bulk-checkout-order" | "bulk-return-order" | "bulk-fulfillment-bookings" | "cross-order-bookings" | "finalize-order" | "extend-rental" | "undo-extend-rental" | "create-out-of-service-record" | "update-out-of-service-record" | "reclassify-out-of-service-record" | "create-transaction" | "reverse-transaction" | "reclass-stock" | "reverse-stock-reclass" | "create-purchase" | "update-purchase" | "extend-subrent" | "undo-extend-subrent" | "close-purchase" | "update-inbound-booking" | "create-receipt-exchange" | "finalize-purchase" | "create-purchase-bill" | "update-purchase-bill" | "create-purchase-credit" | "void-purchase-credit" | "void-purchase-credit-from-xero" | "create-store-transfer" | "create-units" | "update-unit" | "create-product" | "update-product" | "create-department-type" | "update-department-type" | "create-supplier" | "update-supplier" | "reparent-destination" | "create-organization" | "update-organization" | "reparent-organization" | "organization-activity-stamp" | "merge-organization" | "create-contact" | "update-contact" | "create-user" | "update-user" | "delete-user" | "create-invoice" | "update-invoice" | "create-settlement" | "reverse-settlement" | "close-invoice" | "sync-xero-settlement" | "void-invoice" | "void-invoice-from-xero" | "void-invoice-from-cancel" | "create-credit-note" | "allocate-credit-note" | "void-credit-note" | "record-credit-note-refund" | "sync-xero-credit-note-refunds" | "reverse-credit-note-refund" | "update-fulfillment-items" | "update-fulfillment-destinations" | "create-fulfillment-exchange" | "reset-fulfillment" | "reconcile-fulfillment-cards" | "reconcile-order-from-invoices" | "create-tax-code" | "update-tax-code" | "create-tax-rate" | "update-tax-rate" | "create-tax-class" | "update-tax-class" | "create-price-formula" | "update-price-formula" | "create-holiday-definition" | "update-holiday-definition" | "delete-holiday-definition" | "create-location" | "update-location" | "set-location-product-default" | "create-role" | "create-comment" | "delete-comment" | "create-card" | "delete-card" | "create-template" | "manage-draft" | "publish-template" | "create-recurrence" | "materialize-horizon" | "update-recurrence" | "delete-recurrence" | "update-card-scope-following" | "update-card-scope-all" | "delete-card-scope-this" | "delete-card-scope-following" | "delete-card-scope-all";
 ```
 
 ### `TransactionLogRecord`
@@ -20376,7 +20354,7 @@ Every `TransactionDefinition.id` in the catalog.
 now, not by the shape of the call that consumes them.
 
 ```ts
-type TransactionId = "create-order" | "update-order" | "update-booking" | "bulk-checkout-order" | "bulk-return-order" | "bulk-fulfillment-bookings" | "cross-order-bookings" | "finalize-order" | "close-order" | "extend-rental" | "undo-extend-rental" | "create-out-of-service-record" | "update-out-of-service-record" | "reclassify-out-of-service-record" | "create-transaction" | "reverse-transaction" | "reclass-stock" | "reverse-stock-reclass" | "create-purchase" | "update-purchase" | "extend-subrent" | "undo-extend-subrent" | "close-purchase" | "update-inbound-booking" | "create-receipt-exchange" | "finalize-purchase" | "create-purchase-bill" | "update-purchase-bill" | "create-purchase-credit" | "void-purchase-credit" | "void-purchase-credit-from-xero" | "create-store-transfer" | "create-units" | "update-unit" | "create-product" | "update-product" | "create-department-type" | "update-department-type" | "create-supplier" | "update-supplier" | "reparent-destination" | "create-organization" | "update-organization" | "reparent-organization" | "organization-activity-stamp" | "merge-organization" | "create-contact" | "update-contact" | "create-user" | "update-user" | "delete-user" | "create-invoice" | "update-invoice" | "create-settlement" | "reverse-settlement" | "close-invoice" | "sync-xero-settlement" | "void-invoice" | "void-invoice-from-xero" | "void-invoice-from-cancel" | "create-credit-note" | "allocate-credit-note" | "void-credit-note" | "record-credit-note-refund" | "sync-xero-credit-note-refunds" | "reverse-credit-note-refund" | "update-fulfillment-items" | "update-fulfillment-destinations" | "create-fulfillment-exchange" | "reset-fulfillment" | "reconcile-fulfillment-cards" | "reconcile-order-from-invoices" | "create-tax-code" | "update-tax-code" | "create-tax-rate" | "update-tax-rate" | "create-tax-class" | "update-tax-class" | "create-price-formula" | "update-price-formula" | "create-holiday-definition" | "update-holiday-definition" | "delete-holiday-definition" | "create-location" | "update-location" | "set-location-product-default" | "create-role" | "create-comment" | "delete-comment" | "create-card" | "delete-card" | "create-template" | "manage-draft" | "publish-template" | "create-recurrence" | "materialize-horizon" | "update-recurrence" | "delete-recurrence" | "update-card-scope-following" | "update-card-scope-all" | "delete-card-scope-this" | "delete-card-scope-following" | "delete-card-scope-all";
+type TransactionId = "create-order" | "update-order" | "update-booking" | "bulk-checkout-order" | "bulk-return-order" | "bulk-fulfillment-bookings" | "cross-order-bookings" | "finalize-order" | "extend-rental" | "undo-extend-rental" | "create-out-of-service-record" | "update-out-of-service-record" | "reclassify-out-of-service-record" | "create-transaction" | "reverse-transaction" | "reclass-stock" | "reverse-stock-reclass" | "create-purchase" | "update-purchase" | "extend-subrent" | "undo-extend-subrent" | "close-purchase" | "update-inbound-booking" | "create-receipt-exchange" | "finalize-purchase" | "create-purchase-bill" | "update-purchase-bill" | "create-purchase-credit" | "void-purchase-credit" | "void-purchase-credit-from-xero" | "create-store-transfer" | "create-units" | "update-unit" | "create-product" | "update-product" | "create-department-type" | "update-department-type" | "create-supplier" | "update-supplier" | "reparent-destination" | "create-organization" | "update-organization" | "reparent-organization" | "organization-activity-stamp" | "merge-organization" | "create-contact" | "update-contact" | "create-user" | "update-user" | "delete-user" | "create-invoice" | "update-invoice" | "create-settlement" | "reverse-settlement" | "close-invoice" | "sync-xero-settlement" | "void-invoice" | "void-invoice-from-xero" | "void-invoice-from-cancel" | "create-credit-note" | "allocate-credit-note" | "void-credit-note" | "record-credit-note-refund" | "sync-xero-credit-note-refunds" | "reverse-credit-note-refund" | "update-fulfillment-items" | "update-fulfillment-destinations" | "create-fulfillment-exchange" | "reset-fulfillment" | "reconcile-fulfillment-cards" | "reconcile-order-from-invoices" | "create-tax-code" | "update-tax-code" | "create-tax-rate" | "update-tax-rate" | "create-tax-class" | "update-tax-class" | "create-price-formula" | "update-price-formula" | "create-holiday-definition" | "update-holiday-definition" | "delete-holiday-definition" | "create-location" | "update-location" | "set-location-product-default" | "create-role" | "create-comment" | "delete-comment" | "create-card" | "delete-card" | "create-template" | "manage-draft" | "publish-template" | "create-recurrence" | "materialize-horizon" | "update-recurrence" | "delete-recurrence" | "update-card-scope-following" | "update-card-scope-all" | "delete-card-scope-this" | "delete-card-scope-following" | "delete-card-scope-all";
 ```
 
 ### `aggregates`
@@ -26482,28 +26460,6 @@ stock between windows.
 interface ChargeWindowType {
   start: string;
   end: string;
-}
-```
-
-### `CloseOrderInput`
-
-Zod schema for CloseOrderInputType.
-
-```ts
-const CloseOrderInput: z.ZodType<CloseOrderInputType>;
-```
-
-### `CloseOrderInputType`
-
-Input for closing an order, whole or per line (custody unification ruling
-336): the twin of `ClosePurchaseInput`. Each closed line that moves custody
-drops to the units custody has moved for it (`lineCloseQuantity`), and a line
-left with none is removed. It does not wait for units that are out.
-
-```ts
-interface CloseOrderInputType {
-  path_order_items?: string[][];
-  version: number;
 }
 ```
 
@@ -41468,7 +41424,8 @@ sync assembles a purchase's.
 - `args.movements` — The initiator's movements as stored, COMPLETE
 - `args.pending` — The movements this same commit posts (rebooks, row moves)
 - `args.rows` — The custody document's stored lines
-- `args.closedPaths` — Previous paths the operator CLOSES (ruling 336). A
+- `args.closedPaths` — Previous paths the operator CLOSES: a purchase's
+Close, until ruling 340 retires it. A
 close asks for the unhandled units to go, so its row drops to what was
 handled, where an ordinary reduction leaves it.
 
@@ -44867,18 +44824,6 @@ interface BillingOfferDocuments {
 }
 ```
 
-### `CLOSE_RULES`
-
-**How each side's Close differs** (custody unification ruling 336). Both sides
-offer it, per line and whole, and it drops the units custody has not moved. It
-never touches a charge, on either side (owner, 2026-12-06). The one difference:
-`waits_for_return`, where a rental line with units still out is not closed and
-holds the whole close back.
-
-```ts
-const CLOSE_RULES: Sided<CloseRuleKey, boolean>;
-```
-
 ### `CappedCreditLine`
 
 A requested credit line, as {@link creditRefusal} reads it.
@@ -44889,14 +44834,6 @@ interface CappedCreditLine {
   quantity: number;
   price?: typeLiteral;
 }
-```
-
-### `CloseRuleKey`
-
-What a close does differently by side: the keys of {@link CLOSE_RULES}.
-
-```ts
-type CloseRuleKey = "waits_for_return";
 ```
 
 ### `CreditActionRequest`
@@ -45348,8 +45285,8 @@ offers follow the initiator-level ones, in line order.
   ({@link remainingBilling}). An over-billed line is not one: it is `credit_overbilling`'s.
 - `create_replacement_billing` / `create_service_charge_billing` — their unit counts.
 - `credit_overbilling` — `buildOverbillingCredits` offers at least one note.
-- `close_remaining` — an open initiator (`initiatorIsOpen`: committed or active) with a closable line and, where the
-  side's close waits for returns, no subrented unit out; `outcome` says
+- `close_remaining` — (payable, until ruling 340 retires it) an open initiator (`initiatorIsOpen`: committed or active) with a closable line and
+  no subrented unit out; `outcome` says
   whether it cancels.
 - `add_credit` — (payable, until ruling 112) any billing document exists.
 - per line: `close_item`; `remove_item`, on a kit header too (it takes its
@@ -49466,11 +49403,6 @@ One ladder's custody-history keys, in ladder order. Both ladders share the
 stage vocabulary since W2 C10, so `ladder` no longer selects anything; it is
 kept so a call site still states which ladder it reads.
 
-### `lineCloseQuantity(ordered: number, custody: Pick<InitiatorLineCustody, "received">): number`
-
-**What a close leaves a custody line at, on either side** (rulings 47, 336):
-the units custody has moved for it, never more than it asked for.
-
 ### `lineCustodyAt(custody: ReadonlyMap<string, InitiatorLineCustody>, path: readonly string[]): InitiatorLineCustody`
 
 One row's custody from a {@link custodyBySourceItem} map — none when no movement names it.
@@ -52424,7 +52356,6 @@ What one order edit must leave alone on its fulfillment.
 - `args.movements` — The order's movements as stored, COMPLETE
 - `args.pending` — The movements this same commit posts: a rental
 extension's rebooks, a regroup's row moves. Empty for a plain edit.
-- `args.closedPaths` — Previous paths the operator closes (ruling 336)
 
 ```ts
 const delta = computeOrderEditDelta({ prevOrder, nextOrder, fulfillmentRows, movements, pending: [] });

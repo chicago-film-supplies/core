@@ -58,7 +58,6 @@ export type TransactionId =
   | "bulk-fulfillment-bookings"
   | "cross-order-bookings"
   | "finalize-order"
-  | "close-order"
   | "extend-rental"
   | "undo-extend-rental"
   // out-of-service.ts

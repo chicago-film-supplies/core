@@ -86,7 +86,6 @@ function editLines(order: Order): CustodyEditLine[] {
  * @param args.movements - The order's movements as stored, COMPLETE
  * @param args.pending - The movements this same commit posts: a rental
  *   extension's rebooks, a regroup's row moves. Empty for a plain edit.
- * @param args.closedPaths - Previous paths the operator closes (ruling 336)
  *
  * ```ts
  * const delta = computeOrderEditDelta({ prevOrder, nextOrder, fulfillmentRows, movements, pending: [] });
@@ -101,7 +100,6 @@ export function computeOrderEditDelta(args: {
   fulfillmentRows: readonly FulfillmentItemType[];
   movements: readonly SourceItemMovement[];
   pending: readonly SourceItemMovement[];
-  closedPaths?: readonly (readonly string[])[];
 }): CustodyEdit {
   return computeCustodyEdit("outbound", {
     prev: editLines(args.prevOrder),
@@ -111,6 +109,5 @@ export function computeOrderEditDelta(args: {
     rows: args.fulfillmentRows.flatMap((r) => "quantity" in r ? [{ path: r.path, quantity: r.quantity ?? 0 }] : []),
     movements: args.movements,
     pending: args.pending,
-    closedPaths: args.closedPaths,
   });
 }

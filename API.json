@@ -1154,18 +1154,6 @@
         },
         {
           "kind": "variable",
-          "name": "CloseOrderInput",
-          "declaration": "const CloseOrderInput: z.ZodType<CloseOrderInputType>;",
-          "doc": "Zod schema for CloseOrderInputType."
-        },
-        {
-          "kind": "interface",
-          "name": "CloseOrderInputType",
-          "declaration": "interface CloseOrderInputType {\n  path_order_items?: string[][];\n  version: number;\n}",
-          "doc": "Input for closing an order, whole or per line (custody unification ruling\n336): the twin of `ClosePurchaseInput`. Each closed line that moves custody\ndrops to the units custody has moved for it (`lineCloseQuantity`), and a line\nleft with none is removed. It does not wait for units that are out."
-        },
-        {
-          "kind": "variable",
           "name": "ClosePurchaseInput",
           "declaration": "const ClosePurchaseInput: z.ZodType<ClosePurchaseInputType>;",
           "doc": "Zod schema for ClosePurchaseInputType."
@@ -7317,7 +7305,7 @@
         {
           "kind": "typeAlias",
           "name": "TransactionId",
-          "declaration": "type TransactionId = \"create-order\" | \"update-order\" | \"update-booking\" | \"bulk-checkout-order\" | \"bulk-return-order\" | \"bulk-fulfillment-bookings\" | \"cross-order-bookings\" | \"finalize-order\" | \"close-order\" | \"extend-rental\" | \"undo-extend-rental\" | \"create-out-of-service-record\" | \"update-out-of-service-record\" | \"reclassify-out-of-service-record\" | \"create-transaction\" | \"reverse-transaction\" | \"reclass-stock\" | \"reverse-stock-reclass\" | \"create-purchase\" | \"update-purchase\" | \"extend-subrent\" | \"undo-extend-subrent\" | \"close-purchase\" | \"update-inbound-booking\" | \"create-receipt-exchange\" | \"finalize-purchase\" | \"create-purchase-bill\" | \"update-purchase-bill\" | \"create-purchase-credit\" | \"void-purchase-credit\" | \"void-purchase-credit-from-xero\" | \"create-store-transfer\" | \"create-units\" | \"update-unit\" | \"create-product\" | \"update-product\" | \"create-department-type\" | \"update-department-type\" | \"create-supplier\" | \"update-supplier\" | \"reparent-destination\" | \"create-organization\" | \"update-organization\" | \"reparent-organization\" | \"organization-activity-stamp\" | \"merge-organization\" | \"create-contact\" | \"update-contact\" | \"create-user\" | \"update-user\" | \"delete-user\" | \"create-invoice\" | \"update-invoice\" | \"create-settlement\" | \"reverse-settlement\" | \"close-invoice\" | \"sync-xero-settlement\" | \"void-invoice\" | \"void-invoice-from-xero\" | \"void-invoice-from-cancel\" | \"create-credit-note\" | \"allocate-credit-note\" | \"void-credit-note\" | \"record-credit-note-refund\" | \"sync-xero-credit-note-refunds\" | \"reverse-credit-note-refund\" | \"update-fulfillment-items\" | \"update-fulfillment-destinations\" | \"create-fulfillment-exchange\" | \"reset-fulfillment\" | \"reconcile-fulfillment-cards\" | \"reconcile-order-from-invoices\" | \"create-tax-code\" | \"update-tax-code\" | \"create-tax-rate\" | \"update-tax-rate\" | \"create-tax-class\" | \"update-tax-class\" | \"create-price-formula\" | \"update-price-formula\" | \"create-holiday-definition\" | \"update-holiday-definition\" | \"delete-holiday-definition\" | \"create-location\" | \"update-location\" | \"set-location-product-default\" | \"create-role\" | \"create-comment\" | \"delete-comment\" | \"create-card\" | \"delete-card\" | \"create-template\" | \"manage-draft\" | \"publish-template\" | \"create-recurrence\" | \"materialize-horizon\" | \"update-recurrence\" | \"delete-recurrence\" | \"update-card-scope-following\" | \"update-card-scope-all\" | \"delete-card-scope-this\" | \"delete-card-scope-following\" | \"delete-card-scope-all\";",
+          "declaration": "type TransactionId = \"create-order\" | \"update-order\" | \"update-booking\" | \"bulk-checkout-order\" | \"bulk-return-order\" | \"bulk-fulfillment-bookings\" | \"cross-order-bookings\" | \"finalize-order\" | \"extend-rental\" | \"undo-extend-rental\" | \"create-out-of-service-record\" | \"update-out-of-service-record\" | \"reclassify-out-of-service-record\" | \"create-transaction\" | \"reverse-transaction\" | \"reclass-stock\" | \"reverse-stock-reclass\" | \"create-purchase\" | \"update-purchase\" | \"extend-subrent\" | \"undo-extend-subrent\" | \"close-purchase\" | \"update-inbound-booking\" | \"create-receipt-exchange\" | \"finalize-purchase\" | \"create-purchase-bill\" | \"update-purchase-bill\" | \"create-purchase-credit\" | \"void-purchase-credit\" | \"void-purchase-credit-from-xero\" | \"create-store-transfer\" | \"create-units\" | \"update-unit\" | \"create-product\" | \"update-product\" | \"create-department-type\" | \"update-department-type\" | \"create-supplier\" | \"update-supplier\" | \"reparent-destination\" | \"create-organization\" | \"update-organization\" | \"reparent-organization\" | \"organization-activity-stamp\" | \"merge-organization\" | \"create-contact\" | \"update-contact\" | \"create-user\" | \"update-user\" | \"delete-user\" | \"create-invoice\" | \"update-invoice\" | \"create-settlement\" | \"reverse-settlement\" | \"close-invoice\" | \"sync-xero-settlement\" | \"void-invoice\" | \"void-invoice-from-xero\" | \"void-invoice-from-cancel\" | \"create-credit-note\" | \"allocate-credit-note\" | \"void-credit-note\" | \"record-credit-note-refund\" | \"sync-xero-credit-note-refunds\" | \"reverse-credit-note-refund\" | \"update-fulfillment-items\" | \"update-fulfillment-destinations\" | \"create-fulfillment-exchange\" | \"reset-fulfillment\" | \"reconcile-fulfillment-cards\" | \"reconcile-order-from-invoices\" | \"create-tax-code\" | \"update-tax-code\" | \"create-tax-rate\" | \"update-tax-rate\" | \"create-tax-class\" | \"update-tax-class\" | \"create-price-formula\" | \"update-price-formula\" | \"create-holiday-definition\" | \"update-holiday-definition\" | \"delete-holiday-definition\" | \"create-location\" | \"update-location\" | \"set-location-product-default\" | \"create-role\" | \"create-comment\" | \"delete-comment\" | \"create-card\" | \"delete-card\" | \"create-template\" | \"manage-draft\" | \"publish-template\" | \"create-recurrence\" | \"materialize-horizon\" | \"update-recurrence\" | \"delete-recurrence\" | \"update-card-scope-following\" | \"update-card-scope-all\" | \"delete-card-scope-this\" | \"delete-card-scope-following\" | \"delete-card-scope-all\";",
           "doc": "Every `TransactionDefinition.id` in the catalog.\n\n⚠️ Disjoint from {@link RuleId} — verified, and asserted in\n`tests/propagation.test.ts`. The two namespaces are told apart by their type\nnow, not by the shape of the call that consumes them."
         },
         {
@@ -9728,7 +9716,7 @@
         {
           "kind": "typeAlias",
           "name": "TransactionId",
-          "declaration": "type TransactionId = \"create-order\" | \"update-order\" | \"update-booking\" | \"bulk-checkout-order\" | \"bulk-return-order\" | \"bulk-fulfillment-bookings\" | \"cross-order-bookings\" | \"finalize-order\" | \"close-order\" | \"extend-rental\" | \"undo-extend-rental\" | \"create-out-of-service-record\" | \"update-out-of-service-record\" | \"reclassify-out-of-service-record\" | \"create-transaction\" | \"reverse-transaction\" | \"reclass-stock\" | \"reverse-stock-reclass\" | \"create-purchase\" | \"update-purchase\" | \"extend-subrent\" | \"undo-extend-subrent\" | \"close-purchase\" | \"update-inbound-booking\" | \"create-receipt-exchange\" | \"finalize-purchase\" | \"create-purchase-bill\" | \"update-purchase-bill\" | \"create-purchase-credit\" | \"void-purchase-credit\" | \"void-purchase-credit-from-xero\" | \"create-store-transfer\" | \"create-units\" | \"update-unit\" | \"create-product\" | \"update-product\" | \"create-department-type\" | \"update-department-type\" | \"create-supplier\" | \"update-supplier\" | \"reparent-destination\" | \"create-organization\" | \"update-organization\" | \"reparent-organization\" | \"organization-activity-stamp\" | \"merge-organization\" | \"create-contact\" | \"update-contact\" | \"create-user\" | \"update-user\" | \"delete-user\" | \"create-invoice\" | \"update-invoice\" | \"create-settlement\" | \"reverse-settlement\" | \"close-invoice\" | \"sync-xero-settlement\" | \"void-invoice\" | \"void-invoice-from-xero\" | \"void-invoice-from-cancel\" | \"create-credit-note\" | \"allocate-credit-note\" | \"void-credit-note\" | \"record-credit-note-refund\" | \"sync-xero-credit-note-refunds\" | \"reverse-credit-note-refund\" | \"update-fulfillment-items\" | \"update-fulfillment-destinations\" | \"create-fulfillment-exchange\" | \"reset-fulfillment\" | \"reconcile-fulfillment-cards\" | \"reconcile-order-from-invoices\" | \"create-tax-code\" | \"update-tax-code\" | \"create-tax-rate\" | \"update-tax-rate\" | \"create-tax-class\" | \"update-tax-class\" | \"create-price-formula\" | \"update-price-formula\" | \"create-holiday-definition\" | \"update-holiday-definition\" | \"delete-holiday-definition\" | \"create-location\" | \"update-location\" | \"set-location-product-default\" | \"create-role\" | \"create-comment\" | \"delete-comment\" | \"create-card\" | \"delete-card\" | \"create-template\" | \"manage-draft\" | \"publish-template\" | \"create-recurrence\" | \"materialize-horizon\" | \"update-recurrence\" | \"delete-recurrence\" | \"update-card-scope-following\" | \"update-card-scope-all\" | \"delete-card-scope-this\" | \"delete-card-scope-following\" | \"delete-card-scope-all\";",
+          "declaration": "type TransactionId = \"create-order\" | \"update-order\" | \"update-booking\" | \"bulk-checkout-order\" | \"bulk-return-order\" | \"bulk-fulfillment-bookings\" | \"cross-order-bookings\" | \"finalize-order\" | \"extend-rental\" | \"undo-extend-rental\" | \"create-out-of-service-record\" | \"update-out-of-service-record\" | \"reclassify-out-of-service-record\" | \"create-transaction\" | \"reverse-transaction\" | \"reclass-stock\" | \"reverse-stock-reclass\" | \"create-purchase\" | \"update-purchase\" | \"extend-subrent\" | \"undo-extend-subrent\" | \"close-purchase\" | \"update-inbound-booking\" | \"create-receipt-exchange\" | \"finalize-purchase\" | \"create-purchase-bill\" | \"update-purchase-bill\" | \"create-purchase-credit\" | \"void-purchase-credit\" | \"void-purchase-credit-from-xero\" | \"create-store-transfer\" | \"create-units\" | \"update-unit\" | \"create-product\" | \"update-product\" | \"create-department-type\" | \"update-department-type\" | \"create-supplier\" | \"update-supplier\" | \"reparent-destination\" | \"create-organization\" | \"update-organization\" | \"reparent-organization\" | \"organization-activity-stamp\" | \"merge-organization\" | \"create-contact\" | \"update-contact\" | \"create-user\" | \"update-user\" | \"delete-user\" | \"create-invoice\" | \"update-invoice\" | \"create-settlement\" | \"reverse-settlement\" | \"close-invoice\" | \"sync-xero-settlement\" | \"void-invoice\" | \"void-invoice-from-xero\" | \"void-invoice-from-cancel\" | \"create-credit-note\" | \"allocate-credit-note\" | \"void-credit-note\" | \"record-credit-note-refund\" | \"sync-xero-credit-note-refunds\" | \"reverse-credit-note-refund\" | \"update-fulfillment-items\" | \"update-fulfillment-destinations\" | \"create-fulfillment-exchange\" | \"reset-fulfillment\" | \"reconcile-fulfillment-cards\" | \"reconcile-order-from-invoices\" | \"create-tax-code\" | \"update-tax-code\" | \"create-tax-rate\" | \"update-tax-rate\" | \"create-tax-class\" | \"update-tax-class\" | \"create-price-formula\" | \"update-price-formula\" | \"create-holiday-definition\" | \"update-holiday-definition\" | \"delete-holiday-definition\" | \"create-location\" | \"update-location\" | \"set-location-product-default\" | \"create-role\" | \"create-comment\" | \"delete-comment\" | \"create-card\" | \"delete-card\" | \"create-template\" | \"manage-draft\" | \"publish-template\" | \"create-recurrence\" | \"materialize-horizon\" | \"update-recurrence\" | \"delete-recurrence\" | \"update-card-scope-following\" | \"update-card-scope-all\" | \"delete-card-scope-this\" | \"delete-card-scope-following\" | \"delete-card-scope-all\";",
           "doc": "Every `TransactionDefinition.id` in the catalog.\n\n⚠️ Disjoint from {@link RuleId} — verified, and asserted in\n`tests/propagation.test.ts`. The two namespaces are told apart by their type\nnow, not by the shape of the call that consumes them."
         },
         {
@@ -12661,18 +12649,6 @@
           "name": "ChargeWindowType",
           "declaration": "interface ChargeWindowType {\n  start: string;\n  end: string;\n}",
           "doc": "One stored charge window: a start and an end instant, and nothing else.\n\nA pair holds one or more of these (`OrderDocDates.charge_windows`). A hotspot\nout for three months and switched on three times is one pair with three\nwindows: splitting it into three pairs would invent deliveries and free up the\nstock between windows.\n\n- 🔴 **No day count** (purchases-as-documents Phase 2 ruling 8). A window\n  used to store the business days it charged, but a pair's lines may be on\n  different price formulas, so no one count per window is every line's. Each\n  priced line freezes its OWN tier counts (`price.counts`), metered from these\n  windows by its formula when the line is priced.\n- **No `_fs` twins and no `uid`.** The array is one value to the shared-field\n  merge (`shared: \"value\"` on the field)."
-        },
-        {
-          "kind": "variable",
-          "name": "CloseOrderInput",
-          "declaration": "const CloseOrderInput: z.ZodType<CloseOrderInputType>;",
-          "doc": "Zod schema for CloseOrderInputType."
-        },
-        {
-          "kind": "interface",
-          "name": "CloseOrderInputType",
-          "declaration": "interface CloseOrderInputType {\n  path_order_items?: string[][];\n  version: number;\n}",
-          "doc": "Input for closing an order, whole or per line (custody unification ruling\n336): the twin of `ClosePurchaseInput`. Each closed line that moves custody\ndrops to the units custody has moved for it (`lineCloseQuantity`), and a line\nleft with none is removed. It does not wait for units that are out."
         },
         {
           "kind": "interface",
@@ -19498,7 +19474,7 @@
             },
             {
               "name": "args.closedPaths",
-              "doc": "Previous paths the operator CLOSES (ruling 336). A\nclose asks for the unhandled units to go, so its row drops to what was\nhandled, where an ordinary reduction leaves it.\n\n```ts\nconst edit = computeCustodyEdit(\"inbound\", { prev, next, prevLegs, nextLegs, rows, movements, pending: [] });\nedit.keepFor(line.path); // { quantity: 5, quantity_ordered: 0, sameGrain: false, handled: 3, … } | undefined\n```"
+              "doc": "Previous paths the operator CLOSES: a purchase's\nClose, until ruling 340 retires it. A\nclose asks for the unhandled units to go, so its row drops to what was\nhandled, where an ordinary reduction leaves it.\n\n```ts\nconst edit = computeCustodyEdit(\"inbound\", { prev, next, prevLegs, nextLegs, rows, movements, pending: [] });\nedit.keepFor(line.path); // { quantity: 5, quantity_ordered: 0, sameGrain: false, handled: 3, … } | undefined\n```"
             }
           ],
           "returnsTag": null
@@ -21417,22 +21393,10 @@
           "doc": "A billing document, per side: a bill also says who authored it and which Xero document it is."
         },
         {
-          "kind": "variable",
-          "name": "CLOSE_RULES",
-          "declaration": "const CLOSE_RULES: Sided<CloseRuleKey, boolean>;",
-          "doc": "**How each side's Close differs** (custody unification ruling 336). Both sides\noffer it, per line and whole, and it drops the units custody has not moved. It\nnever touches a charge, on either side (owner, 2026-12-06). The one difference:\n`waits_for_return`, where a rental line with units still out is not closed and\nholds the whole close back."
-        },
-        {
           "kind": "interface",
           "name": "CappedCreditLine",
           "declaration": "interface CappedCreditLine {\n  name: string;\n  quantity: number;\n  price?: typeLiteral;\n}",
           "doc": "A requested credit line, as {@link creditRefusal} reads it."
-        },
-        {
-          "kind": "typeAlias",
-          "name": "CloseRuleKey",
-          "declaration": "type CloseRuleKey = \"waits_for_return\";",
-          "doc": "What a close does differently by side: the keys of {@link CLOSE_RULES}."
         },
         {
           "kind": "typeAlias",
@@ -21696,7 +21660,7 @@
           "kind": "function",
           "name": "initiatorActionsFor",
           "signature": "initiatorActionsFor(side: S, initiator: indexedAccess, ctx: InitiatorOfferContext<S>): DocumentActionOffer[]",
-          "doc": "**Every action an operator may take on this initiator and its lines.** Per-line\noffers follow the initiator-level ones, in line order.\n\n- `create_billing` — the initiator is not canceled; `bill_lines` names every\n  line with something to bill (ruling 114): a flat line's units the account\n  leaves (`remaining.units`), a TIME line its ordered units (what is left of its\n  time is the one remainder builder's, `buildRemainder`).\n- `create_remaining_billing` — the account finds a line the remainder would bill\n  ({@link remainingBilling}). An over-billed line is not one: it is `credit_overbilling`'s.\n- `create_replacement_billing` / `create_service_charge_billing` — their unit counts.\n- `credit_overbilling` — `buildOverbillingCredits` offers at least one note.\n- `close_remaining` — an open initiator (`initiatorIsOpen`: committed or active) with a closable line and, where the\n  side's close waits for returns, no subrented unit out; `outcome` says\n  whether it cancels.\n- `add_credit` — (payable, until ruling 112) any billing document exists.\n- per line: `close_item`; `remove_item`, on a kit header too (it takes its\n  subtree); `change_basis` on an untouched line ({@link initiatorLineTouched})\n  with a formula.",
+          "doc": "**Every action an operator may take on this initiator and its lines.** Per-line\noffers follow the initiator-level ones, in line order.\n\n- `create_billing` — the initiator is not canceled; `bill_lines` names every\n  line with something to bill (ruling 114): a flat line's units the account\n  leaves (`remaining.units`), a TIME line its ordered units (what is left of its\n  time is the one remainder builder's, `buildRemainder`).\n- `create_remaining_billing` — the account finds a line the remainder would bill\n  ({@link remainingBilling}). An over-billed line is not one: it is `credit_overbilling`'s.\n- `create_replacement_billing` / `create_service_charge_billing` — their unit counts.\n- `credit_overbilling` — `buildOverbillingCredits` offers at least one note.\n- `close_remaining` — (payable, until ruling 340 retires it) an open initiator (`initiatorIsOpen`: committed or active) with a closable line and\n  no subrented unit out; `outcome` says\n  whether it cancels.\n- `add_credit` — (payable, until ruling 112) any billing document exists.\n- per line: `close_item`; `remove_item`, on a kit header too (it takes its\n  subtree); `change_basis` on an untouched line ({@link initiatorLineTouched})\n  with a formula.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -23880,14 +23844,6 @@
         },
         {
           "kind": "function",
-          "name": "lineCloseQuantity",
-          "signature": "lineCloseQuantity(ordered: number, custody: Pick<InitiatorLineCustody, \"received\">): number",
-          "doc": "**What a close leaves a custody line at, on either side** (rulings 47, 336):\nthe units custody has moved for it, never more than it asked for.",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
           "name": "lineCustodyAt",
           "signature": "lineCustodyAt(custody: ReadonlyMap<string, InitiatorLineCustody>, path: readonly string[]): InitiatorLineCustody",
           "doc": "One row's custody from a {@link custodyBySourceItem} map — none when no movement names it.",
@@ -25453,11 +25409,7 @@
             },
             {
               "name": "args.pending",
-              "doc": "The movements this same commit posts: a rental\nextension's rebooks, a regroup's row moves. Empty for a plain edit."
-            },
-            {
-              "name": "args.closedPaths",
-              "doc": "Previous paths the operator closes (ruling 336)\n\n```ts\nconst delta = computeOrderEditDelta({ prevOrder, nextOrder, fulfillmentRows, movements, pending: [] });\nfor (const row of prevOrder.items) {\nconst keep = delta.keepFor(row.path); // { quantity, quantity_ordered, sameGrain, handled, bookingId } | undefined\n}\n```"
+              "doc": "The movements this same commit posts: a rental\nextension's rebooks, a regroup's row moves. Empty for a plain edit.\n\n```ts\nconst delta = computeOrderEditDelta({ prevOrder, nextOrder, fulfillmentRows, movements, pending: [] });\nfor (const row of prevOrder.items) {\nconst keep = delta.keepFor(row.path); // { quantity, quantity_ordered, sameGrain, handled, bookingId } | undefined\n}\n```"
             }
           ],
           "returnsTag": null

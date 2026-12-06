@@ -245,7 +245,7 @@ for (const ladder of LADDERS) {
     });
   });
 
-  Deno.test(`a closed row drops to what was handled, where a reduction leaves it (ruling 336), ${ladder}`, () => {
+  Deno.test(`a closed row drops to what was handled, where a reduction leaves it, ${ladder}`, () => {
     const base = { prev: [ln(A, 5)], next: [ln(A, 3)], rows: [rw(A, 5)], movements: [held(ladder, A, 3)] };
     assertEquals(edit(ladder, base).keepFor(A)?.quantity, 5);
     assertEquals(edit(ladder, { ...base, closedPaths: [A] }).keepFor(A)?.quantity, 3);

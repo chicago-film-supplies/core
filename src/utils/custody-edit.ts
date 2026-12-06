@@ -115,7 +115,8 @@ export interface CustodyEdit {
  * @param args.movements - The initiator's movements as stored, COMPLETE
  * @param args.pending - The movements this same commit posts (rebooks, row moves)
  * @param args.rows - The custody document's stored lines
- * @param args.closedPaths - Previous paths the operator CLOSES (ruling 336). A
+ * @param args.closedPaths - Previous paths the operator CLOSES: a purchase's
+ *   Close, until ruling 340 retires it. A
  *   close asks for the unhandled units to go, so its row drops to what was
  *   handled, where an ordinary reduction leaves it.
  *
