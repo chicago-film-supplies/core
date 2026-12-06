@@ -405,6 +405,40 @@ export function toChargeDays(inputValue: number, isWeeks: boolean): number {
   return isWeeks ? inputValue * 5 : inputValue;
 }
 
+/** A bare calendar date, the form the holiday snapshot stores. */
+const BARE_YMD = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The Chicago calendar date of an instant, as `YYYY-MM-DD`. */
+function chicagoDayKey(date: Date): string {
+  return format(date, "yyyy-MM-dd", { in: CHICAGO });
+}
+
+/**
+ * The holiday list as a set of Chicago calendar dates, for {@link isBusinessDay}.
+ *
+ * Built once per count, never per day: parsing the whole list into `TZDate`s on
+ * every day of a walk froze the manager for seconds (core#147). A bare
+ * `YYYY-MM-DD` already IS its Chicago date and is not parsed at all. An entry
+ * that is not a date matches nothing.
+ */
+function holidayKeys(holidays: readonly string[]): ReadonlySet<string> {
+  const keys = new Set<string>();
+  for (const holiday of holidays) {
+    if (BARE_YMD.test(holiday)) {
+      keys.add(holiday);
+      continue;
+    }
+    const parsed = parseISO(holiday, { in: CHICAGO });
+    if (isValid(parsed)) keys.add(chicagoDayKey(parsed));
+  }
+  return keys;
+}
+
+/** Is this day worked: neither a weekend (in the date's own zone) nor a CFS holiday? */
+function isBusinessDay(date: Date, holidays: ReadonlySet<string>): boolean {
+  return !isWeekend(date) && !holidays.has(chicagoDayKey(date));
+}
+
 /**
  * Test if a given date is a CFS holiday.
  */
@@ -416,14 +450,7 @@ export function isHoliday(testDate: Date, holidays: string[]): boolean {
     throw new Error("holidays must be an array");
   }
 
-  for (const holiday of holidays) {
-    if (
-      isSameDay(parseISO(holiday, { in: tz("America/Chicago") }), testDate)
-    ) {
-      return true;
-    }
-  }
-  return false;
+  return holidayKeys(holidays).has(chicagoDayKey(testDate));
 }
 
 /**
@@ -465,7 +492,8 @@ export function getDefaultStartDate(holidays: string[]): Date {
 
   day = set(day, { hours: 9, minutes: 0, seconds: 0, milliseconds: 0 });
 
-  while (isWeekend(day) === true || isHoliday(day, holidays)) {
+  const closed = holidayKeys(holidays);
+  while (!isBusinessDay(day, closed)) {
     day = addDays(day, 1);
   }
 
@@ -493,9 +521,10 @@ export function getEndDateByChargePeriod(
 
   let endDate = startDate;
   let chargeableDays = 0;
+  const closed = holidayKeys(holidays);
 
   while (chargeableDays < chargePeriod) {
-    if (!isWeekend(endDate) && !isHoliday(endDate, holidays)) {
+    if (isBusinessDay(endDate, closed)) {
       chargeableDays++;
     }
     if (chargeableDays < chargePeriod) {
@@ -579,15 +608,11 @@ export function countCfsBusinessDays(
   let days = 0;
   let lastTested = start;
   const lastDay = addDays(end, 1);
+  const closed = holidayKeys(holidays);
 
   while (isSameDay(lastDay, lastTested) === false) {
     calendarDays++;
-    if (
-      isWeekend(lastTested) === false &&
-      isHoliday(lastTested, holidays) === false
-    ) {
-      days++;
-    }
+    if (isBusinessDay(lastTested, closed)) days++;
     lastTested = addDays(lastTested, 1);
   }
 
@@ -1030,7 +1055,8 @@ export function applyDateEdit<D extends ChargeDates>(
         let day: Date = now;
         if (getHours(day) > 8) day = addDays(day, 1);
         day = set(day, { hours: 9, minutes: 0, seconds: 0, milliseconds: 0 }, { in: CHICAGO });
-        while (isWeekend(day) || isHoliday(day, [...holidays])) day = addDays(day, 1);
+        const closed = holidayKeys(holidays);
+        while (!isBusinessDay(day, closed)) day = addDays(day, 1);
         const start = day.toISOString();
         const endDay = getEndDateByChargePeriod(day, 5, [...holidays]);
         const end = set(endDay, { hours: 15, minutes: 0, seconds: 0, milliseconds: 0 }, { in: CHICAGO }).toISOString();
