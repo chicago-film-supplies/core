@@ -31,6 +31,7 @@ import {
 import {
   deriveInitiatorStatus,
   deriveLadderStatus,
+  initiatorIsOpen,
   initiatorStatusStands,
   purchaseLineCoversAt,
   type StageCounts,
@@ -201,6 +202,12 @@ Deno.test("INITIATOR_DERIVATION: both cells are the same on both sides since W2 
 Deno.test("initiator traits: draft, quoted and canceled STAND on both ladders", () => {
   for (const ladder of ["outbound", "inbound"] as const) {
     assertEquals(INITIATOR_STATUSES.filter((s) => initiatorStatusStands(ladder, s)), ["draft", "quoted", "canceled"], ladder);
+  }
+});
+
+Deno.test("initiatorIsOpen: committed and active, on both ladders", () => {
+  for (const ladder of ["outbound", "inbound"] as const) {
+    assertEquals(INITIATOR_STATUSES.filter((s) => initiatorIsOpen(ladder, s)), ["committed", "active"], ladder);
   }
 });
 

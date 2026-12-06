@@ -142,6 +142,23 @@ export function initiatorStatusStands(ladder: BookingLadderType, status: Initiat
 }
 
 /**
+ * **Is an initiator at this status OPEN** — committed work its bookings still
+ * hold, which a close can end and a receipt can be due against? Read off the
+ * traits: the statuses that do not stand ({@link initiatorStatusStands}:
+ * `committed`, `active`, `complete`) less the one whose bookings are all
+ * closed. So `committed` and `active`, on both ladders.
+ *
+ * ⚠️ Before the W2 cutover a purchase's `active` meant this whole set (it was
+ * live from creation), and two readers compared against that literal: a W2
+ * purchase is `committed` until a unit passes staging, so the literal dropped
+ * every purchase that had received nothing (custody unification, owner
+ * decision 1, 2026-12-06).
+ */
+export function initiatorIsOpen(ladder: BookingLadderType, status: InitiatorStatus): boolean {
+  return !initiatorStatusStands(ladder, status) && status !== "complete";
+}
+
+/**
  * **An initiator's status, read off its bookings** (ruling 228, billing ruling
  * 270), on the side that books on `ladder`.
  *

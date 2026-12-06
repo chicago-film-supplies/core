@@ -794,6 +794,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   "custody-status": [
     "deriveInitiatorStatus",
     "deriveLadderStatus",
+    "initiatorIsOpen",
     "initiatorStatusStands",
     "ladderLiveCustody",
     "purchaseLineCoversAt",

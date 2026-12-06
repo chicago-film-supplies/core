@@ -71,7 +71,7 @@ const NONE = { received: 0, returned: 0 };
 
 const po = (
   items: PurchaseActionItem[],
-  status: "active" | "complete" | "canceled" = "active",
+  status: "draft" | "quoted" | "committed" | "active" | "complete" | "canceled" = "active",
   query_by_bills: string[] = [],
   windowEnd: string | null = null,
 ) => ({ uid: PU, status, items, query_by_bills, destinations: items.map((i) => pairFor(i.path[0], windowEnd)) });
@@ -92,7 +92,7 @@ interface PurchaseOfferContext {
   bills: PurchaseBill[];
   credits: PurchaseCredit[];
 }
-type OldPurchase = { uid: string; status: "active" | "complete" | "canceled"; items: readonly unknown[]; destinations: readonly unknown[] };
+type OldPurchase = { uid: string; status: "draft" | "quoted" | "committed" | "active" | "complete" | "canceled"; items: readonly unknown[]; destinations: readonly unknown[] };
 const initiatorCtx = (c: PurchaseOfferContext): cat.InitiatorOfferContext<"payable"> => ({
   billing: c.bills, credits: c.credits, accounting: ACCOUNTING, custody: c.custody, now: c.now, replacement_units: 0, on_request_units: 0,
 });
@@ -217,8 +217,16 @@ Deno.test("close: refused whole while a subrent has units out, even with another
   assertEquals(offer(offers, "close_item:s"), undefined);
 });
 
-Deno.test("close: only an active purchase, and only with something to close", () => {
-  assertEquals(offer(offersOf(po([buy()], "complete")), "close_remaining"), undefined);
+Deno.test("close: only an OPEN purchase (committed or active), and only with something to close", () => {
+  // A W2 purchase is `committed` until a unit passes staging: a short close of one
+  // that received nothing is the main case, so it is offered (owner decision 1,
+  // 2026-12-06; it read an `active` literal before).
+  assertEquals(offer(offersOf(po([buy()], "committed")), "close_remaining")?.outcome, "cancel");
+  assert(offer(offersOf(po([buy()], "committed")), "close_item:b"));
+  for (const closed of ["draft", "quoted", "canceled", "complete"] as const) {
+    assertEquals(offer(offersOf(po([buy()], closed)), "close_remaining"), undefined, closed);
+    assertEquals(offer(offersOf(po([buy()], closed)), "close_item:b"), undefined, closed);
+  }
   assertEquals(offer(offersOf(po([buy()]), { b: { received: 3 } }), "close_remaining"), undefined);
 });
 

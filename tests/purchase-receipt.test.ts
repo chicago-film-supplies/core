@@ -266,11 +266,22 @@ Deno.test("deriveReceiptDueAt: an exchange leg's booking is dated by its PARENT 
   assertEquals(deriveReceiptDueAt(active([pair(LEG, 20, 25)]), [booking("rental", LEG_B, { held: 1 })]).iso, null);
 });
 
+Deno.test("deriveReceiptDueAt: a COMMITTED purchase is due too — it is open until every booking closes (owner decision 1)", () => {
+  // A W2 purchase reads `committed` until a unit passes staging, so this is the
+  // ordinary state of a purchase whose receipt is awaited.
+  assertEquals(deriveReceiptDueAt({ status: "committed", destinations: [pair(LEG, 5, 9)] }, [booking("sale", LEG, { committed: 2 })]), {
+    iso: iso(5),
+    fs: fsOf(5),
+  });
+});
+
 Deno.test("deriveReceiptDueAt: null when the purchase is closed, nothing is open, or the pair states no date", () => {
   const dests = [pair(LEG, 5, 9)];
   const open = [booking("sale", LEG, { committed: 2 })];
   assertEquals(deriveReceiptDueAt({ status: "complete", destinations: dests }, open), { iso: null, fs: null });
   assertEquals(deriveReceiptDueAt({ status: "canceled", destinations: dests }, open), { iso: null, fs: null });
+  assertEquals(deriveReceiptDueAt({ status: "draft", destinations: dests }, open), { iso: null, fs: null });
+  assertEquals(deriveReceiptDueAt({ status: "quoted", destinations: dests }, open), { iso: null, fs: null });
   assertEquals(deriveReceiptDueAt(active(dests), [booking("rental", LEG, {})]), { iso: null, fs: null });
   assertEquals(deriveReceiptDueAt(active([pair(LEG, null, null)]), open), { iso: null, fs: null });
 });

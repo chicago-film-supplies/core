@@ -123,6 +123,7 @@ import {
   type TimeAmount,
 } from "./quantityAccounting.ts";
 import { collectSubstitutionAnchors, sliceSubstitutedFor } from "./substitutions.ts";
+import { initiatorIsOpen } from "./custody-status.ts";
 import { type InitiatorLineCustody, NO_LINE_CUSTODY } from "./journal.ts";
 import { billableInitiator, type RemainderInitiators } from "./billing-remainder.ts";
 
@@ -1317,7 +1318,7 @@ export function buildOverbillingCreditsFor<S extends Side>(
  *   ({@link remainingBilling}). An over-billed line is not one: it is `credit_overbilling`'s.
  * - `create_replacement_billing` / `create_service_charge_billing` — their unit counts.
  * - `credit_overbilling` — `buildOverbillingCredits` offers at least one note.
- * - `close_remaining` — an active initiator with a closable line and, where the
+ * - `close_remaining` — an open initiator (`initiatorIsOpen`: committed or active) with a closable line and, where the
  *   side's close waits for returns, no subrented unit out; `outcome` says
  *   whether it cancels.
  * - `add_credit` — (payable, until ruling 112) any billing document exists.
@@ -1338,6 +1339,7 @@ export function initiatorActionsFor<S extends Side>(
   const account = initiatorAccount(side, initiator, ctx);
   const custodyOf = (path: readonly string[]) => ctx.custody.get(pathKey(path)) ?? NO_CUSTODY;
   const lines = account.lines.filter((l) => !isKitHeaderLine(l.item));
+  const open_ = initiatorIsOpen(SIDE_CONTRACTS[side].custody_ladder, initiator.status);
   const pairOf = (path: readonly string[]) =>
     (initiator.destinations as readonly { uid: string }[]).find((d) => d.uid === path[0]) as Pick<PurchaseDestination, "dates"> | undefined;
   const closable = (l: LineAccount) => lineClosable(side, l, custodyOf(l.path), pairOf(l.path), ctx.now);
@@ -1354,7 +1356,7 @@ export function initiatorActionsFor<S extends Side>(
     if (ctx.on_request_units > 0) offer("create_service_charge_billing");
   }
   if (buildOverbillingCredits(account).notes.length > 0) offer("credit_overbilling");
-  if (initiator.status === "active" && lines.some(closable)) {
+  if (open_ && lines.some(closable)) {
     const waits = ACTION_SIDES[side].closeWaitsForReturn &&
       lines.some((l) => l.item.type === "rental" && custodyOf(l.path).received - custodyOf(l.path).returned > 0);
     if (!waits) {
@@ -1370,7 +1372,7 @@ export function initiatorActionsFor<S extends Side>(
     if (sideOffers(side, "initiator", action)) offers.push({ key: lineActionKey(action, path), action, path: [...path] });
   };
   for (const l of lines) {
-    if (initiator.status === "active" && closable(l)) line("close_item", l.path);
+    if (open_ && closable(l)) line("close_item", l.path);
     if (!initiatorLineTouched(side, l, custodyOf(l.path))) {
       line("remove_item", l.path);
       if ((l.item.price as { price_formula?: unknown } | undefined)?.price_formula) line("change_basis", l.path);

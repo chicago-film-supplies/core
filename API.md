@@ -42016,6 +42016,20 @@ this replaced compared the staged count with `booking.quantity`, which is
 documented as Σ breakdown but not refined to it; the two agreed on every
 pinned cell.
 
+### `initiatorIsOpen(ladder: BookingLadderType, status: InitiatorStatus): boolean`
+
+**Is an initiator at this status OPEN** — committed work its bookings still
+hold, which a close can end and a receipt can be due against? Read off the
+traits: the statuses that do not stand ({@link initiatorStatusStands}:
+`committed`, `active`, `complete`) less the one whose bookings are all
+closed. So `committed` and `active`, on both ladders.
+
+⚠️ Before the W2 cutover a purchase's `active` meant this whole set (it was
+live from creation), and two readers compared against that literal: a W2
+purchase is `committed` until a unit passes staging, so the literal dropped
+every purchase that had received nothing (custody unification, owner
+decision 1, 2026-12-06).
+
 ### `initiatorStatusStands(ladder: BookingLadderType, status: InitiatorStatus): boolean`
 
 **Does a stored initiator status stand against its bookings?** A status that
@@ -45265,7 +45279,7 @@ offers follow the initiator-level ones, in line order.
   ({@link remainingBilling}). An over-billed line is not one: it is `credit_overbilling`'s.
 - `create_replacement_billing` / `create_service_charge_billing` — their unit counts.
 - `credit_overbilling` — `buildOverbillingCredits` offers at least one note.
-- `close_remaining` — an active initiator with a closable line and, where the
+- `close_remaining` — an open initiator (`initiatorIsOpen`: committed or active) with a closable line and, where the
   side's close waits for returns, no subrented unit out; `outcome` says
   whether it cancels.
 - `add_credit` — (payable, until ruling 112) any billing document exists.

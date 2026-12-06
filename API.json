@@ -19803,6 +19803,14 @@
         },
         {
           "kind": "function",
+          "name": "initiatorIsOpen",
+          "signature": "initiatorIsOpen(ladder: BookingLadderType, status: InitiatorStatus): boolean",
+          "doc": "**Is an initiator at this status OPEN** — committed work its bookings still\nhold, which a close can end and a receipt can be due against? Read off the\ntraits: the statuses that do not stand ({@link initiatorStatusStands}:\n`committed`, `active`, `complete`) less the one whose bookings are all\nclosed. So `committed` and `active`, on both ladders.\n\n⚠️ Before the W2 cutover a purchase's `active` meant this whole set (it was\nlive from creation), and two readers compared against that literal: a W2\npurchase is `committed` until a unit passes staging, so the literal dropped\nevery purchase that had received nothing (custody unification, owner\ndecision 1, 2026-12-06).",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "initiatorStatusStands",
           "signature": "initiatorStatusStands(ladder: BookingLadderType, status: InitiatorStatus): boolean",
           "doc": "**Does a stored initiator status stand against its bookings?** A status that\nbooks no committed plan — `draft`, `quoted`, `canceled` — is the operator's\nand stands; a status whose bookings hold committed work (`committed`,\n`active`, `complete`) is read off them, because custody moves it.",
@@ -21630,7 +21638,7 @@
           "kind": "function",
           "name": "initiatorActionsFor",
           "signature": "initiatorActionsFor(side: S, initiator: indexedAccess, ctx: InitiatorOfferContext<S>): DocumentActionOffer[]",
-          "doc": "**Every action an operator may take on this initiator and its lines.** Per-line\noffers follow the initiator-level ones, in line order.\n\n- `create_billing` — the initiator is not canceled; `bill_lines` names every\n  line with something to bill (ruling 114): a flat line's units the account\n  leaves (`remaining.units`), a TIME line its ordered units (what is left of its\n  time is the one remainder builder's, `buildRemainder`).\n- `create_remaining_billing` — the account finds a line the remainder would bill\n  ({@link remainingBilling}). An over-billed line is not one: it is `credit_overbilling`'s.\n- `create_replacement_billing` / `create_service_charge_billing` — their unit counts.\n- `credit_overbilling` — `buildOverbillingCredits` offers at least one note.\n- `close_remaining` — an active initiator with a closable line and, where the\n  side's close waits for returns, no subrented unit out; `outcome` says\n  whether it cancels.\n- `add_credit` — (payable, until ruling 112) any billing document exists.\n- per line: `close_item`; `remove_item` and `change_basis` on an untouched\n  line ({@link initiatorLineTouched}), `change_basis` only on a line with a\n  formula. A kit header (payable) may be removed while nothing under it is touched.",
+          "doc": "**Every action an operator may take on this initiator and its lines.** Per-line\noffers follow the initiator-level ones, in line order.\n\n- `create_billing` — the initiator is not canceled; `bill_lines` names every\n  line with something to bill (ruling 114): a flat line's units the account\n  leaves (`remaining.units`), a TIME line its ordered units (what is left of its\n  time is the one remainder builder's, `buildRemainder`).\n- `create_remaining_billing` — the account finds a line the remainder would bill\n  ({@link remainingBilling}). An over-billed line is not one: it is `credit_overbilling`'s.\n- `create_replacement_billing` / `create_service_charge_billing` — their unit counts.\n- `credit_overbilling` — `buildOverbillingCredits` offers at least one note.\n- `close_remaining` — an open initiator (`initiatorIsOpen`: committed or active) with a closable line and, where the\n  side's close waits for returns, no subrented unit out; `outcome` says\n  whether it cancels.\n- `add_credit` — (payable, until ruling 112) any billing document exists.\n- per line: `close_item`; `remove_item` and `change_basis` on an untouched\n  line ({@link initiatorLineTouched}), `change_basis` only on a line with a\n  formula. A kit header (payable) may be removed while nothing under it is touched.",
           "paramTags": [],
           "returnsTag": null
         },

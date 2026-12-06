@@ -14,6 +14,7 @@ import type { OrderDocDatesType } from "../schemas/order.ts";
 import type { FirestoreTimestampType } from "../schemas/common.ts";
 import { parseBookingId } from "./booking-id.ts";
 import { sumBreakdownKeys } from "./bookings.ts";
+import { initiatorIsOpen } from "./custody-status.ts";
 
 // ── The receipt's derived fields (7a, owner 2026-11-11) ──────────────
 
@@ -73,7 +74,7 @@ export function deriveReceiptDueAt(
   purchase: { readonly status: PurchaseStatusType; readonly destinations: readonly ReceiptPairSource[] },
   bookings: readonly ReceiptBookingSource[],
 ): { iso: string | null; fs: FirestoreTimestampType | null } {
-  if (purchase.status !== "active") return { iso: null, fs: null };
+  if (!initiatorIsOpen("inbound", purchase.status)) return { iso: null, fs: null };
   const byUid = new Map(purchase.destinations.map((d) => [d.uid, d]));
   const pairs = new Map(
     purchase.destinations.map((d) => [d.uid, (d.exchange ? byUid.get(d.exchange.uid_pair) : undefined) ?? d]),
