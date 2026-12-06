@@ -1,31 +1,28 @@
 /**
- * The custody keep's shared core (`utils/custody-edit.ts`, custody unification
- * W1 step C8, ruling 229) and the live-custody count it reads
- * (`ladderLiveCustody`, `utils/custody-status.ts`) equal TODAY's answers.
+ * The handled-row rule (`utils/custody-edit.ts`, custody unification rulings
+ * 323 and 334), by hand-worked cases on BOTH ladders, and the live-custody
+ * count (`ladderLiveCustody`) the cancel refusal reads.
  *
- * - Live custody is pinned against a hand-written LITERAL of today's live keys
- *   per ladder and line type, cross-checked against `liveCustody` and
- *   `inboundLiveCustody`, so neither a wrong literal nor a wrong table passes
- *   alone. Then a sweep over mixed breakdowns.
- * - `custodyGrainKeeps` is swept against the composition it replaces in the
- *   api's `receiptKeep` (inbound) and in `computeOrderEditDelta` (outbound):
- *   group by grain in first-seen order, today's live count, `grainKeep`.
- *   `tests/order-edit-delta.test.ts` passing unchanged is the outbound
- *   caller's pin.
+ * Live custody is pinned against a hand-written LITERAL per ladder and line
+ * type, cross-checked against `liveCustody` and `inboundLiveCustody`, so
+ * neither a wrong literal nor a wrong table passes alone. Then a sweep.
  */
 import { assertEquals } from "@std/assert";
 import {
+  BOOKING_TYPES,
+  type BookingBreakdown,
+  type BookingLadderType,
+  type BookingTypeType,
+  CUSTODY_HISTORY_KEYS,
   CUSTODY_STAGES,
   type CustodyStage,
   emptyBookingBreakdown,
-  BOOKING_TYPES,
-  type BookingTypeType,
-  type BookingBreakdown,
 } from "../src/schemas/mod.ts";
-import { fullBookingBreakdown, grainKeep, type GrainRow, liveCustody } from "../src/utils/bookings.ts";
+import { fullBookingBreakdown, liveCustody } from "../src/utils/bookings.ts";
 import { inboundLiveCustody } from "../src/utils/bookings-inbound.ts";
 import { ladderLiveCustody } from "../src/utils/custody-status.ts";
-import { type CustodyGrainRow, custodyGrainKeeps, type LadderCustodyFacts } from "../src/utils/custody-edit.ts";
+import { computeCustodyEdit, type CustodyEditLine, type CustodyEditRow, handledUnitsByRow } from "../src/utils/custody-edit.ts";
+import type { SourceItemMovement } from "../src/utils/journal.ts";
 
 // ── Today's live keys, as literals ───────────────────────────────────
 
@@ -98,89 +95,168 @@ Deno.test("ladderLiveCustody — a sweep of mixed breakdowns equals today's func
   }
 });
 
-// ── The grain keep's core, against the composition it replaces ───────
+// ── The handled-row rule ─────────────────────────────────────────────
 
-/**
- * Today's composition, as the api's `receiptKeep` and the old
- * `computeOrderEditDelta` spelled it: rows grouped by grain in first-seen
- * order, a grain with no stored booking skipped, `grainKeep` over today's live
- * count.
- */
-function todaysKeeps<B>(
-  live: (b: B) => number,
-  bookings: ReadonlyMap<string, B>,
-  rows: readonly CustodyGrainRow[],
-): Map<string, number> {
-  const byGrain = new Map<string, GrainRow[]>();
-  for (const row of rows) byGrain.set(row.bookingId, [...(byGrain.get(row.bookingId) ?? []), row]);
-  const out = new Map<string, number>();
-  for (const [grain, grainRows] of byGrain) {
-    const booking = bookings.get(grain);
-    if (booking === undefined) continue;
-    for (const [key, share] of grainKeep(live(booking), grainRows).byRow) out.set(key, share);
-  }
-  return out;
+const LADDERS = ["outbound", "inbound"] as const satisfies readonly BookingLadderType[];
+const LEG = "leg-1";
+const LEG_2 = "leg-2";
+/** One product on two lines of one leg (two groups): one booking, two rows. */
+const A = [LEG, "g1", "x"];
+const B = [LEG, "g2", "x"];
+
+const ln = (path: string[], quantity: number): CustodyEditLine => ({
+  uid: path[path.length - 1],
+  path,
+  quantity,
+  bookingId: `doc:${path[path.length - 1]}:${path[0]}`,
+});
+const rw = (path: string[], quantity: number): CustodyEditRow => ({ path, quantity });
+const step = (
+  ladder: BookingLadderType,
+  path: string[],
+  from: CustodyStage | null,
+  to: CustodyStage | null,
+  quantity: number,
+): SourceItemMovement => ({ ladder, path_source_item: path, custody: { from, to }, quantity });
+const held = (ladder: BookingLadderType, path: string[], n: number) => step(ladder, path, "committed", "held", n);
+
+function edit(ladder: BookingLadderType, args: {
+  prev: CustodyEditLine[];
+  next: CustodyEditLine[];
+  rows: CustodyEditRow[];
+  movements: SourceItemMovement[];
+  pending?: SourceItemMovement[];
+  nextLegs?: string[];
+  closedPaths?: string[][];
+}) {
+  return computeCustodyEdit(ladder, {
+    pending: [],
+    prevLegs: [LEG, LEG_2],
+    nextLegs: [LEG, LEG_2],
+    ...args,
+  });
 }
 
-const shares = (m: ReadonlyMap<string, { share: number }>) => new Map([...m].map(([k, v]) => [k, v.share]));
+for (const ladder of LADDERS) {
+  Deno.test(`🔴 ruling 323's three cases, ${ladder}: one product on two lines of a leg, line B removed`, async (t) => {
+    const prev = [ln(A, 5), ln(B, 3)];
+    const next = [ln(A, 5)];
 
-/** Random rows over three grains, one of them with no stored booking. */
-function randomRows(next: () => number): CustodyGrainRow[] {
-  const rows: CustodyGrainRow[] = [];
-  const n = 1 + Math.floor(next() * 6);
-  for (let i = 0; i < n; i++) {
-    const before = Math.floor(next() * 5);
-    // A third of the rows are removed, a third shrink, a third cover unchanged.
-    const roll = next();
-    const after = roll < 1 / 3 ? 0 : roll < 2 / 3 ? Math.floor(next() * (before + 1)) : before;
-    rows.push({ key: `r${i}`, bookingId: `g${Math.floor(next() * 3)}`, before, after });
-  }
-  return rows;
+    await t.step("A 5 raised to 8, 8 out on A: B keeps nothing (the old keep put 2 on it)", () => {
+      const e = edit(ladder, { prev, next, rows: [rw(A, 8), rw(B, 3)], movements: [held(ladder, A, 8)] });
+      assertEquals(e.keepFor(B), undefined);
+      assertEquals(e.keepFor(A), undefined);
+    });
+
+    await t.step("A 5 cut to 2, 5 out (2 on A, 3 on B): B stays 3 (the old keep dropped it)", () => {
+      const e = edit(ladder, { prev, next, rows: [rw(A, 2), rw(B, 3)], movements: [held(ladder, A, 2), held(ladder, B, 3)] });
+      assertEquals(e.keepFor(B), { quantity: 3, quantity_ordered: 0, sameGrain: false, handled: 3, bookingId: "doc:x:leg-1" });
+      assertEquals(e.keepFor(A), undefined);
+    });
+
+    await t.step("A 3 taken off, 3 out on B: B stays 3 (the old keep dropped it)", () => {
+      const e = edit(ladder, { prev: [ln(A, 3), ln(B, 3)], next: [ln(A, 3)], rows: [rw(B, 3)], movements: [held(ladder, B, 3)] });
+      assertEquals(e.keepFor(B)?.quantity, 3);
+    });
+  });
+
+  Deno.test(`a handled row is left exactly as it is, ${ladder}: ordered 5, 3 out`, async (t) => {
+    const prev = [ln(A, 5)];
+    const base = { prev, rows: [rw(A, 5)], movements: [held(ladder, A, 3)] };
+    const keep = (quantity_ordered: number, sameGrain: boolean) => ({
+      quantity: 5,
+      quantity_ordered,
+      sameGrain,
+      handled: 3,
+      bookingId: "doc:x:leg-1",
+    });
+    await t.step("removed", () => assertEquals(edit(ladder, { ...base, next: [] }).keepFor(A), keep(0, false)));
+    await t.step("cut to 1", () => assertEquals(edit(ladder, { ...base, next: [ln(A, 1)] }).keepFor(A), keep(1, true)));
+    await t.step("cut to 4, above what is out: still a reduction", () =>
+      assertEquals(edit(ladder, { ...base, next: [ln(A, 4)] }).keepFor(A), keep(4, true)));
+    await t.step("raised or unchanged: follows", () => {
+      assertEquals(edit(ladder, { ...base, next: [ln(A, 6)] }).keepFor(A), undefined);
+      assertEquals(edit(ladder, { ...base, next: [ln(A, 5)] }).keepFor(A), undefined);
+    });
+    await t.step("a stored override stays at its own number", () =>
+      assertEquals(edit(ladder, { ...base, rows: [rw(A, 8)], next: [] }).keepFor(A)?.quantity, 8));
+  });
+
+  Deno.test(`handled is any stage past the plan, and an undone step nets out, ${ladder}`, () => {
+    for (const stage of CUSTODY_HISTORY_KEYS) {
+      const movements = [step(ladder, A, "committed", stage, 1)];
+      assertEquals([...handledUnitsByRow(ladder, movements)], [[A.join("/"), 1]], stage);
+      const e = edit(ladder, { prev: [ln(A, 2)], next: [], rows: [rw(A, 2)], movements });
+      assertEquals(e.keepFor(A)?.quantity, 2, stage);
+      assertEquals(e.isHandled(A), true, stage);
+    }
+    const undone = [step(ladder, A, "committed", "staged", 2), step(ladder, A, "staged", "committed", 2)];
+    assertEquals(handledUnitsByRow(ladder, undone).size, 0);
+    assertEquals(edit(ladder, { prev: [ln(A, 2)], next: [], rows: [rw(A, 2)], movements: undone }).keepFor(A), undefined);
+    // Another ladder's movement at the same path is not this row's.
+    const other = ladder === LADDERS[0] ? LADDERS[1] : LADDERS[0];
+    assertEquals(handledUnitsByRow(ladder, [held(other, A, 1)]).size, 0);
+  });
+
+  Deno.test(`🔴 ruling 334, ${ladder}: a handled line moved to another leg stays at the old one, with no row at the new`, () => {
+    const to = [LEG_2, "g1", "x"];
+    const base = { prev: [ln(A, 5)], next: [ln(to, 5)], rows: [rw(A, 5)] };
+    const e = edit(ladder, { ...base, movements: [held(ladder, A, 3)] });
+    assertEquals(e.keepFor(A), { quantity: 5, quantity_ordered: 0, sameGrain: false, handled: 3, bookingId: "doc:x:leg-1" });
+    assertEquals(e.isWithheld(to), true);
+    // Control: nothing handled, so the row moves with its line.
+    const plain = edit(ladder, { ...base, movements: [] });
+    assertEquals([plain.keepFor(A), plain.isWithheld(to)], [undefined, false]);
+  });
+
+  Deno.test(`a regroup in the same commit reads its units at the NEW path, ${ladder}`, () => {
+    const to = [LEG, "g3", "x"];
+    const pending = [step(ladder, A, "held", null, 3), step(ladder, to, null, "held", 3)];
+    const base = { prev: [ln(A, 5)], rows: [rw(A, 5)], movements: [held(ladder, A, 3)], pending };
+    assertEquals(edit(ladder, { ...base, next: [ln(to, 5)] }).keepFor(A), undefined, "a pure regroup follows");
+    assertEquals(edit(ladder, { ...base, next: [ln(to, 2)] }).keepFor(A), {
+      quantity: 5,
+      quantity_ordered: 2,
+      sameGrain: true,
+      handled: 3,
+      bookingId: "doc:x:leg-1",
+    });
+  });
+
+  Deno.test(`an extension's rebook carries units off the row, so the row follows them, ${ladder}`, async (t) => {
+    const to = [LEG_2, "g1", "x"];
+    const rebook = (n: number) => [step(ladder, A, "held", null, n), step(ladder, to, null, "held", n)];
+    const base = { prev: [ln(A, 5)], rows: [rw(A, 5)], movements: [held(ladder, A, 5)] };
+    await t.step("part: A 5 → 2 as 3 rebook to leg 2", () => {
+      const e = edit(ladder, { ...base, next: [ln(A, 2), ln(to, 3)], pending: rebook(3) });
+      assertEquals([e.keepFor(A), e.isWithheld(to)], [undefined, false]);
+    });
+    await t.step("all of it", () => {
+      const e = edit(ladder, { ...base, next: [ln(to, 5)], pending: rebook(5) });
+      assertEquals([e.keepFor(A), e.isWithheld(to)], [undefined, false]);
+    });
+    await t.step("control: cut further than the rebook carries, the rest stays", () => {
+      const e = edit(ladder, { ...base, next: [ln(A, 1), ln(to, 3)], pending: rebook(3) });
+      assertEquals([e.keepFor(A)?.quantity, e.keepFor(A)?.quantity_ordered], [2, 1]);
+    });
+    await t.step("an over-sent row whose line is removed still keeps what was not rebooked", () => {
+      const e = edit(ladder, { ...base, prev: [ln(A, 2)], rows: [rw(A, 3)], movements: [held(ladder, A, 3)], next: [], pending: rebook(2) });
+      assertEquals(e.keepFor(A)?.quantity, 1);
+    });
+  });
+
+  Deno.test(`a closed row drops to what was handled, where a reduction leaves it (ruling 336), ${ladder}`, () => {
+    const base = { prev: [ln(A, 5)], next: [ln(A, 3)], rows: [rw(A, 5)], movements: [held(ladder, A, 3)] };
+    assertEquals(edit(ladder, base).keepFor(A)?.quantity, 5);
+    assertEquals(edit(ladder, { ...base, closedPaths: [A] }).keepFor(A)?.quantity, 3);
+  });
+
+  Deno.test(`a dropped leg stays while a row on it was handled, its units all back included, ${ladder}`, () => {
+    const onTwo = [LEG_2, "g1", "x"];
+    const base = { prev: [ln(A, 1), ln(onTwo, 1)], next: [], nextLegs: [], rows: [rw(A, 1), rw(onTwo, 1)] };
+    const back = [step(ladder, A, "committed", "ended", 1)];
+    assertEquals([...edit(ladder, { ...base, movements: back }).keptLegUids], [LEG]);
+    assertEquals(edit(ladder, { ...base, movements: [] }).keptLegUids.size, 0);
+    assertEquals(edit(ladder, { ...base, nextLegs: [LEG], movements: back }).keptLegUids.size, 0);
+  });
 }
-
-Deno.test("custodyGrainKeeps — equals today's inbound composition (receiptKeep's core) over a sweep", () => {
-  const next = rng(215);
-  for (let i = 0; i < 3000; i++) {
-    const bookings = new Map<string, LadderCustodyFacts<"inbound">>();
-    for (const grain of ["g0", "g1"]) {
-      const type = BOOKING_TYPES[Math.floor(next() * BOOKING_TYPES.length)];
-      bookings.set(grain, {
-        type,
-        breakdown: Object.fromEntries(CUSTODY_STAGES.map((k) => [k, Math.floor(next() * 4)])),
-      });
-    }
-    const rows = randomRows(next);
-    const fullBookings = new Map(
-      [...bookings].map(([id, b]) => [id, { type: b.type, breakdown: { ...emptyBookingBreakdown(), ...b.breakdown } }]),
-    );
-    assertEquals(shares(custodyGrainKeeps("inbound", bookings, rows)), todaysKeeps(inboundLiveCustody, fullBookings, rows));
-  }
-});
-
-Deno.test("custodyGrainKeeps — equals today's outbound composition over a sweep", () => {
-  const next = rng(1147);
-  for (let i = 0; i < 3000; i++) {
-    const bookings = new Map<string, LadderCustodyFacts<"outbound">>();
-    for (const grain of ["g0", "g1"]) {
-      const type = BOOKING_TYPES[Math.floor(next() * BOOKING_TYPES.length)];
-      bookings.set(grain, {
-        type,
-        breakdown: fullBookingBreakdown(Object.fromEntries(CUSTODY_STAGES.map((k) => [k, Math.floor(next() * 4)]))),
-      });
-    }
-    const rows = randomRows(next);
-    const full = new Map([...bookings].map(([id, b]) => [id, { type: b.type, breakdown: fullBookingBreakdown(b.breakdown) }]));
-    assertEquals(shares(custodyGrainKeeps("outbound", bookings, rows)), todaysKeeps(liveCustody, full, rows));
-  }
-});
-
-Deno.test("custodyGrainKeeps — each share names its grain's booking and live count", () => {
-  const bookings = new Map<string, LadderCustodyFacts<"inbound">>([
-    ["p:x:leg", { type: "rental", breakdown: { staged: 1, held: 2 } }],
-  ]);
-  const out = custodyGrainKeeps("inbound", bookings, [
-    { key: "removed", bookingId: "p:x:leg", before: 4, after: 0 },
-    { key: "covers", bookingId: "p:x:leg", before: 1, after: 1 },
-  ]);
-  assertEquals([...out], [["removed", { share: 2, bookingId: "p:x:leg", live: 3 }]]);
-});

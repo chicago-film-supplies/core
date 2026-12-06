@@ -81,6 +81,8 @@ import {
   SIDE_CONTRACTS,
   type Side,
   type SidedCell,
+  type Sided,
+  BOOKING_TYPES,
   sidedValue,
   type SidedView,
   SIDES,
@@ -204,11 +206,6 @@ export interface ActionSide {
    * ledger), the supplier on the payable side.
    */
   counterparty(doc: object): string | null;
-  /**
-   * A whole-initiator close waits for every sub-rented unit to go back: the close
-   * zeroes the subrent's supply. Read only where `close_remaining` is offered.
-   */
-  closeWaitsForReturn: boolean;
 }
 
 /** The two sides' action data. */
@@ -222,7 +219,6 @@ export const ACTION_SIDES: Readonly<Record<Side, ActionSide>> = {
     creditCapsByPool: false,
     creditNeedsScope: false,
     counterparty: (doc) => (doc as { organization?: { xero_id: string | null } }).organization?.xero_id ?? null,
-    closeWaitsForReturn: false,
   },
   payable: {
     nouns: { initiator: "purchase", billing: "bill", credit: "supplier credit" },
@@ -233,7 +229,35 @@ export const ACTION_SIDES: Readonly<Record<Side, ActionSide>> = {
     creditCapsByPool: true,
     creditNeedsScope: true,
     counterparty: (doc) => (doc as { supplier?: { uid: string } }).supplier?.uid ?? null,
-    closeWaitsForReturn: true,
+  },
+};
+
+/** What a close does differently by side: the keys of {@link CLOSE_RULES}. */
+export type CloseRuleKey = "waits_for_return" | "drops_unbilled_charges";
+
+/**
+ * **How each side's Close differs** (custody unification ruling 336). Both sides
+ * offer it, per line and whole, and it drops the units custody has not moved:
+ *
+ * - `waits_for_return` — a rental line with units still out is not closed, and
+ *   holds the whole close back;
+ * - `drops_unbilled_charges` — a line that moves no custody drops its unbilled
+ *   units, or ends its pair's charge window on a time basis.
+ */
+export const CLOSE_RULES: Sided<CloseRuleKey, boolean> = {
+  waits_for_return: {
+    receivable: false,
+    payable: true,
+    kind: "business",
+    reason: "Closing a purchase ends the hire, so every sub-rented unit goes back first; closing an order only stops " +
+      "sending more, and the units already out come back on their own (ruling 336).",
+  },
+  drops_unbilled_charges: {
+    receivable: false,
+    payable: true,
+    kind: "business",
+    reason: "A charge a supplier never billed is a cost that will not come; a charge on an order is CFS's own revenue, still " +
+      "to be billed, so an order's close drops only units that have not gone out (ruling 336).",
   },
 };
 
@@ -269,20 +293,6 @@ export type ActionOfferKey = `${DocumentActionRole}:${DocumentActionId}`;
  * `tests/sided.test.ts` holds every key to a baseline that only shrinks.
  */
 export const ACTION_OFFER_CELLS: Readonly<Partial<Record<ActionOfferKey, SidedCell<true>>>> = {
-  "initiator:close_remaining": {
-    only: "payable",
-    value: true,
-    kind: "gap",
-    reason: "an order has no close route: its lines are closed by editing their quantities",
-    removed_by: "an order close route (ruling 113; custody ruling 229 builds it on both sides)",
-  },
-  "initiator:close_item": {
-    only: "payable",
-    value: true,
-    kind: "gap",
-    reason: "an order has no line-close route: edit the line's quantity to what custody holds",
-    removed_by: "an order close route (ruling 113; custody ruling 229 builds it on both sides)",
-  },
   "billing:edit_counterparty": {
     only: "receivable",
     value: true,
@@ -468,6 +478,18 @@ function basisOf(item: { price?: unknown }): string {
 /** Does a line of this type move custody on this side? Not a shared type (a surcharge, a fee) moves none. */
 function movesCustody(side: Side, type: string): boolean {
   return (SIDE_CONTRACTS[side].custody as Record<string, string | undefined>)[type as SharedLineType] === "custody";
+}
+
+const BOOKED_TYPES: ReadonlySet<string> = new Set(BOOKING_TYPES);
+
+/**
+ * Does a line of this type book UNITS on this side, so a close has units to
+ * drop? Narrower than {@link movesCustody}: an order's `service` line rides its
+ * fulfillment but books nothing, so its journal always reads zero and a close
+ * reading that as "nothing went out" would drop every delivery and labor line.
+ */
+function booksUnits(side: Side, type: string): boolean {
+  return movesCustody(side, type) && BOOKED_TYPES.has(type);
 }
 
 // ── the billing role ─────────────────────────────────────────────────
@@ -1253,26 +1275,34 @@ function chargeWindowOpenAt(pair: Pick<PurchaseDestination, "dates"> | undefined
  * **Has anything happened to this line that makes it history as well as an
  * order?** Ruling 102: the account NAMES it (a live billing row, a substitute
  * standing in for it, a live credit that took something back), or, on a line
- * that moves custody, custody has moved units for it. A touched line is neither
- * removed nor moved across bases.
+ * that moves custody, custody has moved units for it. A touched line is not
+ * moved across bases. It MAY be removed or reduced (custody unification rulings
+ * 229, 323): a handled row stays on the custody document and a billed one on its
+ * bill, and the difference is surfaced.
  */
 export function initiatorLineTouched(side: Side, line: Pick<LineAccount, "named" | "item">, custody: InitiatorLineCustody): boolean {
   return line.named || (movesCustody(side, line.item.type) && custody.received > 0);
 }
 
 /**
- * **Would a close change this line?** A charge (no custody) drops its unbilled
- * units, or, on a TIME basis, ends its pair's charge window while it is open at
- * `now` (ruling 63). A custody line drops the units still to move — a subrent
- * not while units are out where the side's close waits for their return.
+ * **Would a close change this line?** A line that books units drops the units still to
+ * move. Where the sides differ is {@link CLOSE_RULES}: a payable charge (no
+ * units) drops its unbilled units or, on a TIME basis, ends its pair's charge
+ * window while it is open at `now` (ruling 63), and a subrent is not closed
+ * while units are out.
  */
 function lineClosable(side: Side, line: LineAccount, custody: InitiatorLineCustody, pair: Pick<PurchaseDestination, "dates"> | undefined, now: string): boolean {
-  if (!movesCustody(side, line.item.type)) {
+  if (!booksUnits(side, line.item.type)) {
+    if (sidedValue(CLOSE_RULES.drops_unbilled_charges, side) !== true) return false;
     return basisOf(line.item) === "time" ? chargeWindowOpenAt(pair, now) : line.remaining.units > 0;
   }
-  const out = custody.received - custody.returned;
-  if (line.item.type === "rental" && ACTION_SIDES[side].closeWaitsForReturn && out > 0) return false;
+  if (line.item.type === "rental" && waitsForReturn(side, custody)) return false;
   return line.ordered - custody.received > 0;
+}
+
+/** Does this side's close wait for a rental line whose units are still out ({@link CLOSE_RULES})? */
+function waitsForReturn(side: Side, custody: InitiatorLineCustody): boolean {
+  return sidedValue(CLOSE_RULES.waits_for_return, side) === true && custody.received - custody.returned > 0;
 }
 
 /** A per-line offer's key: the action and the line's path, the row identity. */
@@ -1322,9 +1352,9 @@ export function buildOverbillingCreditsFor<S extends Side>(
  *   side's close waits for returns, no subrented unit out; `outcome` says
  *   whether it cancels.
  * - `add_credit` — (payable, until ruling 112) any billing document exists.
- * - per line: `close_item`; `remove_item` and `change_basis` on an untouched
- *   line ({@link initiatorLineTouched}), `change_basis` only on a line with a
- *   formula. A kit header (payable) may be removed while nothing under it is touched.
+ * - per line: `close_item`; `remove_item`, on a kit header too (it takes its
+ *   subtree); `change_basis` on an untouched line ({@link initiatorLineTouched})
+ *   with a formula.
  */
 export function initiatorActionsFor<S extends Side>(
   side: S,
@@ -1357,10 +1387,9 @@ export function initiatorActionsFor<S extends Side>(
   }
   if (buildOverbillingCredits(account).notes.length > 0) offer("credit_overbilling");
   if (open_ && lines.some(closable)) {
-    const waits = ACTION_SIDES[side].closeWaitsForReturn &&
-      lines.some((l) => l.item.type === "rental" && custodyOf(l.path).received - custodyOf(l.path).returned > 0);
+    const waits = lines.some((l) => l.item.type === "rental" && waitsForReturn(side, custodyOf(l.path)));
     if (!waits) {
-      const cancels = lines.every((l) => movesCustody(side, l.item.type) ? custodyOf(l.path).received === 0 : !l.named);
+      const cancels = lines.every((l) => booksUnits(side, l.item.type) ? custodyOf(l.path).received === 0 : !l.named);
       offer("close_remaining", { outcome: cancels ? "cancel" : "close" });
     }
   }
@@ -1373,17 +1402,12 @@ export function initiatorActionsFor<S extends Side>(
   };
   for (const l of lines) {
     if (open_ && closable(l)) line("close_item", l.path);
-    if (!initiatorLineTouched(side, l, custodyOf(l.path))) {
-      line("remove_item", l.path);
-      if ((l.item.price as { price_formula?: unknown } | undefined)?.price_formula) line("change_basis", l.path);
-    }
+    line("remove_item", l.path);
+    const hasFormula = Boolean((l.item.price as { price_formula?: unknown } | undefined)?.price_formula);
+    if (hasFormula && !initiatorLineTouched(side, l, custodyOf(l.path))) line("change_basis", l.path);
   }
-  // A kit header has no receipt, bill or close of its own. It may be removed while
-  // nothing under it has happened, and the removal takes its subtree.
-  for (const header of account.lines.filter((l) => isKitHeaderLine(l.item))) {
-    const under = (l: LineAccount) => l.path.length > header.path.length && header.path.every((seg, k) => l.path[k] === seg);
-    if (!lines.some((l) => under(l) && initiatorLineTouched(side, l, custodyOf(l.path)))) line("remove_item", header.path);
-  }
+  // A kit header has no receipt, bill or close of its own; removing it takes its subtree.
+  for (const header of account.lines.filter((l) => isKitHeaderLine(l.item))) line("remove_item", header.path);
   return offers;
 }
 

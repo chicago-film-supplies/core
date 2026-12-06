@@ -1,95 +1,184 @@
 /**
- * **The custody keep's one core, for both ladders** (custody unification ruling
- * 229; W1 step C8, `api-cloudrun/.claude/plans/custody-unification.md`).
+ * **What an initiator edit leaves alone on its custody document, on both
+ * ladders** (custody unification rulings 229, 323, 334).
  *
- * An initiator edit (an order's or a purchase's) never moves custody. Where it
- * removes or shrinks rows whose units are already staged or held, the custody
- * projection (the fulfillment, the receipt) keeps a row for the part the
- * initiator no longer covers. Both projections answer that the same way:
+ * 🔴 **An initiator edit never changes a row the warehouse has HANDLED.** A row
+ * is handled when any of its units is at `staged` or beyond — prepped,
+ * received, out, or already back. Where an edit of the order or the purchase
+ * removes, reduces or moves away a handled line, the fulfillment or receipt row
+ * stays exactly as it is, as an override, and the difference is flagged: its
+ * `quantity_ordered` follows the initiator, to `0` on a removal or a move.
  *
- * 1. group the affected rows by GRAIN — the booking they book into (one
- *    `(product, leg, component signature)`, so several rows can share one);
- * 2. read the grain's LIVE custody off `CUSTODY_LADDERS`
- *    ({@link ladderLiveCustody}: past the plan, before the line type's end);
- * 3. keep only the shortfall the remaining rows leave uncovered, on the rows
- *    that decreased (`grainKeep`, `utils/bookings.ts`).
+ * - Ordered 5, 3 out, line removed or cut to 1: the row stays 5, and the 2 not
+ *   yet out stay reserved until the fulfillment changes.
+ * - A row whose units all came back stays too.
+ * - A line moved to another leg stays at the old one, with NO row added at the
+ *   new position (ruling 334, {@link CustodyEdit.isWithheld}).
+ * - A row nothing was handled on follows the initiator, whatever its siblings
+ *   hold. An increase always follows.
  *
- * {@link custodyGrainKeeps} is those three steps. `computeOrderEditDelta`
- * (`utils/order-edit-delta.ts`) assembles the fulfillment's rows and calls it;
- * the api's `receiptKeep` assembles the receipt's. **Rows follow live custody;
- * bookings follow history** on both sides: a booking with history is kept by
- * the api's reconcile whatever this says.
+ * **Handled is read per ROW, from the journal** (`custodyNetBySourceItem`),
+ * never per booking: two rows can share one booking, and the rule this replaced
+ * shared a booking's units out by the initiator's quantities, which are wrong
+ * wherever a row holds an override.
  *
- * **Both callers cover the same way** (ruling 229): every row that stays on the
- * projection through the edit covers its grain at its quantity — the next
- * initiator's rows, and the projection's own stored-only rows (a row an earlier
- * edit kept, a substitute, an exchange unit). Without the second half a grain
- * kept on twice over two edits kept its live custody twice (core#158). The
- * receipt has covered this way since W0; the fulfillment since core#158.
+ * **The check runs BEFORE the three-way merge.** The merge would lower an
+ * untouched row with its line; a kept row does not reach it for `quantity`.
+ *
+ * Nothing here moves custody. A write that also moves custody (an extension's
+ * rebook pair, a regroup's row-move pair) passes those movements as
+ * `pending`, and units they carry OFF a row leave its kept quantity with them.
  *
  * Pure and db-free.
  *
  * @module
  */
-import type { BookingLadderType, BookingTypeType } from "../schemas/mod.ts";
-import { grainKeep, type GrainRow } from "./bookings.ts";
-import { ladderLiveCustody, type StageCounts } from "./custody-status.ts";
+import { type BookingLadderType, CUSTODY_HISTORY_KEYS } from "../schemas/mod.ts";
+import { mapPathsAcrossRebuild } from "./item-pairing.ts";
+import { custodyNetBySourceItem, type SourceItemMovement } from "./journal.ts";
 
-/** What {@link custodyGrainKeeps} reads of a stored booking on ladder `L`. */
-export interface LadderCustodyFacts<L extends BookingLadderType> {
-  readonly type: BookingTypeType;
-  readonly breakdown: StageCounts;
+const keyOf = (path: readonly string[]): string => path.join("/");
+
+/** Each row's handled units, by its path joined with `/`. A row with none is absent. */
+export type HandledUnits = ReadonlyMap<string, number>;
+
+/**
+ * **How many units of each row the warehouse has handled**: the row's net
+ * custody over every stage past the plan. An undone step nets out, so a row
+ * prepped and then unprepped is not handled.
+ *
+ * ⚠️ Pass ONE source document's movements: a path is a row identity within one
+ * document only.
+ */
+export function handledUnitsByRow(ladder: BookingLadderType, movements: readonly SourceItemMovement[]): HandledUnits {
+  const out = new Map<string, number>();
+  for (const [key, net] of custodyNetBySourceItem(ladder, movements)) {
+    const units = CUSTODY_HISTORY_KEYS.reduce((n, stage) => n + net[stage], 0);
+    if (units > 0) out.set(key, units);
+  }
+  return out;
 }
 
-/** One row at a grain, before and after an initiator edit. */
-export interface CustodyGrainRow extends GrainRow {
-  /** The booking the row books into: its grain. */
+/** One initiator line, as the edit reads it. */
+export interface CustodyEditLine {
+  uid: string;
+  path: string[];
+  quantity: number;
+  /** The booking the line books into: its grain. `null` where it books nothing. */
+  bookingId: string | null;
+}
+
+/** One stored line of the custody document, at its path. */
+export interface CustodyEditRow {
+  path: readonly string[];
+  quantity: number;
+}
+
+/** What an edit does to one handled row it may not change. */
+export interface RowKeep {
+  /** The quantity the row stays at: its stored quantity, less units this same commit carries off it. */
+  quantity: number;
+  /** What the initiator now asks for at the row: `0` when the line was removed or moved away. */
+  quantity_ordered: number;
+  /**
+   * True when the line survives at the SAME grain (a reduction, possibly
+   * regrouped), so the next row carries {@link RowKeep.quantity}. False when it
+   * was removed or changed grain: the stored row stays where it stood.
+   */
+  sameGrain: boolean;
+  /** Units the warehouse has handled on the row. Always > 0. */
+  handled: number;
+  /** The booking the row books into. */
   bookingId: string;
 }
 
-/** What one decreasing row keeps of its grain's uncovered live custody. */
-export interface CustodyGrainShare {
-  /** Units this row keeps. Always > 0. */
-  share: number;
-  /** The booking holding the grain's custody. */
-  bookingId: string;
-  /** The grain's whole live custody, of which {@link share} is this row's part. */
-  live: number;
+/** @see {@link computeCustodyEdit} */
+export interface CustodyEdit {
+  /** The keep for the row that sat at `prevPath`, or `undefined` when it follows the initiator. */
+  keepFor(prevPath: readonly string[]): RowKeep | undefined;
+  /** Has the warehouse handled the stored row at `path`? */
+  isHandled(path: readonly string[]): boolean;
+  /**
+   * True for a line of the NEXT initiator whose handled row stayed at its old
+   * position (ruling 334): the custody document adds no row here.
+   */
+  isWithheld(nextPath: readonly string[]): boolean;
+  /** Legs the next initiator dropped that still hold a handled row: their pair stays. */
+  keptLegUids: ReadonlySet<string>;
 }
 
 /**
- * **Which rows keep how much of their grain's live custody** after an edit.
- * Rows are grouped by `bookingId` in the order given (which decides which
- * decreasing row a shortfall lands on first). A grain whose booking is not in
- * `storedBookings`, or holds no live custody, keeps nothing.
+ * **One edit's handled rows, on either ladder.** `computeOrderEditDelta`
+ * (`utils/order-edit-delta.ts`) assembles an order's arguments; the receipt
+ * sync assembles a purchase's.
+ *
+ * @param args.movements - The initiator's movements as stored, COMPLETE
+ * @param args.pending - The movements this same commit posts (rebooks, row moves)
+ * @param args.rows - The custody document's stored lines
+ * @param args.closedPaths - Previous paths the operator CLOSES (ruling 336). A
+ *   close asks for the unhandled units to go, so its row drops to what was
+ *   handled, where an ordinary reduction leaves it.
  *
  * ```ts
- * custodyGrainKeeps("inbound", bookings, [
- *   { key: "a", bookingId: "p:x:leg", before: 4, after: 0 }, // removed
- *   { key: "b", bookingId: "p:x:leg", before: 1, after: 1 }, // stays, covers 1
- * ]); // a → { share: live − 1, … } when the grain holds `live` > 1 units
+ * const edit = computeCustodyEdit("inbound", { prev, next, prevLegs, nextLegs, rows, movements, pending: [] });
+ * edit.keepFor(line.path); // { quantity: 5, quantity_ordered: 0, sameGrain: false, handled: 3, … } | undefined
  * ```
- *
- * @returns Each keeping row's share, by {@link GrainRow.key}
  */
-export function custodyGrainKeeps<L extends BookingLadderType>(
-  ladder: L,
-  storedBookings: ReadonlyMap<string, LadderCustodyFacts<L>>,
-  rows: readonly CustodyGrainRow[],
-): Map<string, CustodyGrainShare> {
-  const byGrain = new Map<string, CustodyGrainRow[]>();
-  for (const row of rows) {
-    const list = byGrain.get(row.bookingId);
-    if (list) list.push(row);
-    else byGrain.set(row.bookingId, [row]);
+export function computeCustodyEdit(ladder: BookingLadderType, args: {
+  prev: readonly CustodyEditLine[];
+  next: readonly CustodyEditLine[];
+  prevLegs: readonly string[];
+  nextLegs: readonly string[];
+  rows: readonly CustodyEditRow[];
+  movements: readonly SourceItemMovement[];
+  pending: readonly SourceItemMovement[];
+  closedPaths?: readonly (readonly string[])[];
+}): CustodyEdit {
+  const before = handledUnitsByRow(ladder, args.movements);
+  const after = handledUnitsByRow(ladder, [...args.movements, ...args.pending]);
+  const stored = new Map(args.rows.map((r) => [keyOf(r.path), r.quantity]));
+  const closed = new Set((args.closedPaths ?? []).map(keyOf));
+  const nextByKey = new Map(args.next.map((l) => [keyOf(l.path), l]));
+  const moved = mapPathsAcrossRebuild(args.prev, args.next);
+
+  const keeps = new Map<string, RowKeep>();
+  const withheld = new Set<string>();
+  for (const line of args.prev) {
+    const key = keyOf(line.path);
+    const quantity = stored.get(key);
+    if (quantity === undefined || line.bookingId === null) continue;
+    const nextPath = moved.toPath(line.path);
+    const next = nextPath === undefined ? undefined : nextByKey.get(keyOf(nextPath));
+    const sameGrain = next !== undefined && next.bookingId === line.bookingId;
+    // A regrouped row's units are at its new path once its row-move pair lands.
+    const handled = after.get(sameGrain ? keyOf(next.path) : key) ?? 0;
+    if (handled === 0) continue;
+    const carriedOff = Math.max(0, (before.get(key) ?? 0) - handled);
+    const ordered = sameGrain ? next.quantity : 0;
+    if (sameGrain && ordered >= line.quantity - carriedOff) continue;
+    keeps.set(key, {
+      quantity: closed.has(key) ? handled : quantity - carriedOff,
+      quantity_ordered: ordered,
+      sameGrain,
+      handled,
+      bookingId: line.bookingId,
+    });
+    if (next !== undefined && !sameGrain) withheld.add(keyOf(next.path));
   }
-  const out = new Map<string, CustodyGrainShare>();
-  for (const [bookingId, grainRows] of byGrain) {
-    const booking = storedBookings.get(bookingId);
-    if (booking === undefined) continue;
-    const live = ladderLiveCustody(ladder, booking);
-    if (live === 0) continue;
-    for (const [key, share] of grainKeep(live, grainRows).byRow) out.set(key, { share, bookingId, live });
+
+  const prevLegs = new Set(args.prevLegs);
+  const nextLegs = new Set(args.nextLegs);
+  const keptLegUids = new Set<string>();
+  for (const row of args.rows) {
+    const leg = row.path[0];
+    if (leg === undefined || !prevLegs.has(leg) || nextLegs.has(leg)) continue;
+    if (after.has(keyOf(row.path))) keptLegUids.add(leg);
   }
-  return out;
+
+  return {
+    keepFor: (prevPath) => keeps.get(keyOf(prevPath)),
+    isHandled: (path) => after.has(keyOf(path)),
+    isWithheld: (nextPath) => withheld.has(keyOf(nextPath)),
+    keptLegUids,
+  };
 }

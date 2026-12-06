@@ -1432,7 +1432,7 @@ Deno.test("purchase → bill sync: a left-out header stays out until a new compo
   assert(uidsOf(reopened.bill).includes(BAG));
 });
 
-Deno.test("initiatorActionsFor (payable): a header offers removal only, and not once anything beneath it has happened", () => {
+Deno.test("initiatorActionsFor (payable): a header offers removal only, whatever has happened beneath it (ruling 323)", () => {
   const offersOn = (lines: PurchaseItem[], received = 0) =>
     initiatorActionsFor(
       "payable",
@@ -1443,7 +1443,7 @@ Deno.test("initiatorActionsFor (payable): a header offers removal only, and not 
       },
     ).filter((o) => o.path?.at(-1) === KIT).map((o) => o.action);
   assertEquals(offersOn([part(VEST)]), ["remove_item"]);
-  assertEquals(offersOn([part(VEST)], 1), []);
+  assertEquals(offersOn([part(VEST)], 1), ["remove_item"]);
 });
 
 // ── A bill's rows move, split and swap as an invoice's do (6c-W, W3) ─────

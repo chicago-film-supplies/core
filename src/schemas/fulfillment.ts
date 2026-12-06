@@ -156,7 +156,7 @@ export interface FulfillmentLineItemType {
    * are rejected (400).
    *
    * - a number: the order's line at this path. `0` is a KEPT row — the order
-   *   removed the line while its units were out — and is unambiguous because a
+   *   removed the line once the warehouse had handled it (ruling 323) — and is unambiguous because a
    *   zero-quantity component is never stored on an order.
    * - `null`: the order has no line here (a substitute, or a fulfillment-authored
    *   exchange unit).

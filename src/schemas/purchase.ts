@@ -2097,18 +2097,18 @@ export const CreatePurchaseInput: z.ZodType<CreatePurchaseInputType> = z.object(
  *
  * `items`, when present, is the complete next array of dividers and lines, paired
  * with the stored rows by path (then uid and ancestry, `pairItemsAcrossRebuild`),
- * never by uid alone: a line's uid is its product's. A stored item absent from it is removed — refused once it has any
- * receipt, bill or return. A named item may not change `type`. On a buy the
- * writer refuses to cut `quantity` below what is received or billed, and to
- * change `amount_cents` once it has any receipt or bill: a price that moved
- * after goods or a bill exist is a short close plus a new item, because every
- * receipt already carries its share of the old price. Those are cross-document
- * facts the writer holds, so they are not refined here.
+ * never by uid alone: a line's uid is its product's. A stored item absent from it is removed. A named item may not
+ * change `type`. A line may be removed, or cut below what is received or billed
+ * (custody unification rulings 229, 323): a receipt row the warehouse has handled
+ * stays as it stands, and the difference is surfaced. On a buy the writer refuses
+ * to change the UNIT COST once it has any receipt (ruling 289): received units
+ * keep the cost they were journalled at. That is a cross-document fact the writer
+ * holds, so it is not refined here.
  *
  * ⚠️ **A SUBRENT item's price is not frozen by a receipt**, because its receipts
  * carry no cost (`subrent_in` is cost-forbidden). So on a subrent the writer lets
  * `amount_cents` and its pair's `dates.collection_end` move after receipt — a
- * paid hire extension — with `quantity` still floored at what is received.
+ * paid hire extension.
  *
  * `destinations`, when present, states the listed pairs. Absent keeps every
  * stored pair as it is.

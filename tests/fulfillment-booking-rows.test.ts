@@ -57,9 +57,14 @@ Deno.test("withFulfillmentOnlyRows: a row added to the FIRST leg lands under it,
   ]);
 });
 
-Deno.test("fulfillmentOnlyBookingRows: a KEPT row (quantity_ordered 0) is excluded — its booking is custody history's", () => {
-  const kept = row("gone", [D1, "gone"], 3, 0);
-  assertEquals(fulfillmentOnlyBookingRows(orderRows().map((r) => r.path), [...orderRows(), kept], noAnchors), []);
+Deno.test("🔴 withFulfillmentOnlyRows: a KEPT row (quantity_ordered 0) books at its quantity, and still states 0 ordered (ruling 323)", () => {
+  // Ordered 5, 3 out, line removed: the row stays 5, so all 5 book and the 2 not yet out stay reserved.
+  const kept = row("gone", [D1, "gone"], 5, 0);
+  const booked = withFulfillmentOnlyRows(orderRows(), [...orderRows(), kept], noAnchors).find((i) => i.uid === "gone");
+  assertEquals([booked?.quantity, booked?.quantity_ordered], [5, 0]);
+  // Lowered to 0 (and a kept row's kit header), it asks for nothing.
+  const lowered = row("gone", [D1, "gone"], 0, 0);
+  assertEquals(fulfillmentOnlyBookingRows(orderRows().map((r) => r.path), [...orderRows(), lowered], noAnchors), []);
 });
 
 Deno.test("fulfillmentOnlyBookingRows: a substitute and its component are not counted a second time", () => {

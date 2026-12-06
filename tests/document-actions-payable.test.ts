@@ -174,9 +174,9 @@ Deno.test("purchaseItemClosable: units to arrive, an unbilled charge, a time lin
 });
 
 Deno.test("purchaseItemTouched: custody, a bill, and a time line a bill names — billed is the fold (ruling 42)", () => {
-  // A line is touched exactly when the catalog no longer offers its removal.
+  // A line with a formula is touched exactly when the catalog no longer offers a basis change.
   const touched = (item: PurchaseActionItem, custody = NONE) =>
-    offer(offersOf(po([item]), { [item.path[0]]: custody }), `remove_item:${item.path.join("/")}`) === undefined;
+    offer(offersOf(po([item]), { [item.path[0]]: custody }), `change_basis:${item.path.join("/")}`) === undefined;
   assert(!touched(buy()));
   assert(touched(buy(), { received: 1, returned: 0 }));
   assert(touched(buy({ billed: 1 })));
@@ -188,7 +188,7 @@ Deno.test("purchaseItemTouched: custody, a bill, and a time line a bill names �
 Deno.test("purchaseItemTouched: a line whose bill was voided but whose credit stands is touched (ruling 102, the account's named)", () => {
   const line = buy();
   const voided = voidBill("v", [["b", 2]], { voided_at: mockTimestamp });
-  const touched = (credits: PurchaseCredit[]) => offer(offersOf(po([line]), {}, { bills: [voided], credits }), "remove_item:b") === undefined;
+  const touched = (credits: PurchaseCredit[]) => offer(offersOf(po([line]), {}, { bills: [voided], credits }), "change_basis:b") === undefined;
   assert(!touched([]), "a voided bill alone names nothing");
   assert(touched([voidCredit([["b", 1]])]), "a live reversing credit names the line");
   assert(!touched([voidCredit([["b", 1]], "void")]), "a void credit names nothing");
@@ -286,10 +286,12 @@ Deno.test("create_billing lines: a time line offers its open units — nothing i
   assertEquals(billLine(offersOf(po([line]), { t: { received: 1, returned: 1 } }), "t")?.max_quantity, 1);
 });
 
-Deno.test("remove_item and change_basis: only an untouched line, a billed time line included", () => {
+Deno.test("change_basis: only an untouched line; remove_item: every line (rulings 229, 323)", () => {
   assertEquals(keys(offersOf(po([timeCharge()]))).filter((k) => /remove|basis/.test(k)), ["remove_item:c", "change_basis:c"]);
   const billed = offersOf(po([timeCharge({ billed: 1 })]));
-  assertEquals(keys(billed).filter((k) => /remove|basis/.test(k)), []);
+  assertEquals(keys(billed).filter((k) => /remove|basis/.test(k)), ["remove_item:c"]);
+  // A received line and a billed one may be removed: the receipt row stays, and the bill keeps its line.
+  assert(offer(offersOf(po([buy({ billed: 2 })]), { b: { received: 2 } }), "remove_item:b"));
   assert(offer(billed, "close_item:c"), "a billed time line offers Close instead");
 });
 
@@ -516,11 +518,11 @@ Deno.test("the credit and initiator asserts refuse what is not offered, and allo
   cat.assertCreditAction("payable", pc, { action: "void_credit", allocations: [] });
   assertThrows(() => cat.assertCreditAction("payable", pc, { action: "void_credit", allocations: [{ uid: "a", type: "credit", reverses: null }] }), InvoiceActionRefusal, "live allocation");
   assertThrows(() => cat.assertCreditAction("payable", { ...pc, status: "void" }, { action: "void_credit", allocations: [] }), InvoiceActionRefusal, "void");
-  assertPurchaseAction(po([timeCharge()]), ctx(), { action: "remove_item", path: ["c"] });
+  assertPurchaseAction(po([timeCharge()]), ctx(), { action: "change_basis", path: ["c"] });
   assertThrows(
-    () => assertPurchaseAction(po([timeCharge()]), ctx({}, { bills: billedBills([timeCharge({ billed: 1 })]) }), { action: "remove_item", path: ["c"] }),
+    () => assertPurchaseAction(po([timeCharge()]), ctx({}, { bills: billedBills([timeCharge({ billed: 1 })]) }), { action: "change_basis", path: ["c"] }),
     InvoiceActionRefusal,
-    "remove_item",
+    "change_basis",
   );
 });
 

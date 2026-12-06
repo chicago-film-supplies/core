@@ -58,6 +58,7 @@ export type TransactionId =
   | "bulk-fulfillment-bookings"
   | "cross-order-bookings"
   | "finalize-order"
+  | "close-order"
   | "extend-rental"
   | "undo-extend-rental"
   // out-of-service.ts
@@ -219,6 +220,7 @@ export type RuleId =
   | "update-order:ledger-to-bookings"
   | "update-order:fulfillment-to-cards"
   | "update-order:order-to-fulfillment"
+  | "finalize-order:order-to-bookings"
   | "update-booking:booking-to-self"
   | "update-booking:booking-to-out-of-service"
   | "update-booking:booking-to-transactions"

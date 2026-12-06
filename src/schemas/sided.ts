@@ -166,20 +166,16 @@ export const KEPT_SEPARATE_IDS: readonly [
   "availability_sum_vs_min",
   "cause_carrying_movement_types",
   "no_charge",
-  "buy_removed_after_put_away",
   "finalize_transaction_shape",
   "ap_aging_and_statements",
-  "lever_write_contract",
   "diff_credit_entries",
   "open_out_of_service_liveness",
 ] = [
   "availability_sum_vs_min",
   "cause_carrying_movement_types",
   "no_charge",
-  "buy_removed_after_put_away",
   "finalize_transaction_shape",
   "ap_aging_and_statements",
-  "lever_write_contract",
   "diff_credit_entries",
   "open_out_of_service_liveness",
 ];
@@ -211,12 +207,6 @@ export const KEPT_SEPARATE: Readonly<Record<KeptSeparateId, SideDifference>> = {
     kind: "business",
     reason: "No-charge is receivable-only: CFS does not price a supplier's line (ruling 229).",
   },
-  buy_removed_after_put_away: {
-    kind: "business",
-    reason:
-      "A Buy line removed after put-away is guarded by a Buy-only edit prompt over its held units, not kept as a row (ruling 288): " +
-      "receivable rows follow live custody, while a Buy's held units are CFS's own stock.",
-  },
   finalize_transaction_shape: {
     kind: "business",
     reason:
@@ -227,12 +217,6 @@ export const KEPT_SEPARATE: Readonly<Record<KeptSeparateId, SideDifference>> = {
     kind: "gap",
     reason: "Aging and statements exist for receivables only; payables have neither (ruling 295, O11).",
     removed_by: "ruling 295 (O11): unified or re-declared",
-  },
-  lever_write_contract: {
-    kind: "gap",
-    reason:
-      "The outbound lever commits per chunk and reports a chunk failure; the inbound lever writes one request whole so a receipt lands whole (rulings 231, 295).",
-    removed_by: "ruling 295 (O11): `runCustodyLever` keeps a single-purchase request in one chunk, or states why it no longer needs to",
   },
   diff_credit_entries: {
     kind: "gap",

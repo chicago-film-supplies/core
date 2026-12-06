@@ -460,8 +460,8 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // producing new line items would be authoring data, not rendering it.
   "order-edit-delta": [
     // The order-edit custody decision (api-cloudrun#1147): which rows an edit
-    // must keep, from the stored bookings. Write-path and prompt-path only; no
-    // render context holds bookings or a previous order.
+    // must keep, from the journal. Write-path and prompt-path only; no
+    // render context holds movements or a previous order.
     "computeOrderEditDelta",
     // Row → booking id, for a reader filing something per booking
     // (`computeDocumentDiffs`' out-of-service records). A booking id is a
@@ -622,6 +622,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "custodyBySourceItem",
     "custodyByGrain",
     "custodyNetBySourceItem",
+    "lineCloseQuantity",
     // The backdated-step bound (ruling 76): a writer's refusal, never a render.
     "firstNegativePrefix",
     "foldJournal",
@@ -802,7 +803,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // The custody keep's shared core (custody unification W1 C8): which rows an
   // initiator edit leaves on a custody projection. A write-path decision; a
   // template renders the projection it already produced.
-  "custody-edit": ["custodyGrainKeeps"],
+  "custody-edit": ["handledUnitsByRow", "computeCustodyEdit"],
   // Why a custody projection's row exists, on both ladders (custody unification W1 C8):
   // the write path's licence check and the drift audit. A template renders rows already kept.
   "custody-row-sources": ["custodyRowSources"],

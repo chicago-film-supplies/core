@@ -655,7 +655,7 @@ const updateOrderRules: CollectionRule[] = [
     target: "bookings",
     mode: "co-write",
     invariant:
-      "Bookings are diffed — created, updated, or deleted based on item/status/date/destination changes. Each implied booking's breakdown is projected by `calculateBookingBreakdown`, which carries every custody key exactly as stored and re-derives ONLY the plan bucket of the order's status (`ORDER_STATUS_TRAITS[status].planBucket`): an order edit never moves custody. A raise on a COMPLETE order lands `committed` (the order reopens, decision 2); a draft or canceled order books no plan and keeps its custody (decision 10). An orphan booking (one whose {order,product,destination[,signature]} composite id the order no longer implies) is deleted only while it is a PLAN (quoted/committed), and its `stock/{P}` contribution goes with it. An orphan with any custody history is KEPT, rewritten from the stored booking by `keptBooking` (quoted = committed = 0, quantity = Σ breakdown, quantity_ordered: 0, status derived from what is left, ruling 234), so its units keep consuming stock until they come back (api-cloudrun#1147, ruling Q4). The one delete of a booking with history is a repoint on a COMPLETE order, which moves the terminal history to the new id first (ruling Q3).",
+      "Bookings are diffed — created, updated, or deleted based on item/status/date/destination changes. Each implied booking's breakdown is projected by `calculateBookingBreakdown`, which carries every custody key exactly as stored and re-derives ONLY the plan bucket of the order's status (`ORDER_STATUS_TRAITS[status].planBucket`): an order edit never moves custody. A raise on a COMPLETE order lands `committed` (the order reopens, decision 2); a draft or canceled order books no plan and keeps its custody (decision 10). An orphan booking (one whose {order,product,destination[,signature]} composite id the order no longer implies) is deleted only while it is a PLAN (quoted/committed), and its `stock/{P}` contribution goes with it. An orphan with any custody history is KEPT, rewritten from the stored booking by `keptBooking` (its history, plus `committed` for whatever its kept fulfillment rows hold beyond it; quantity = Σ breakdown, quantity_ordered: 0, status derived, rulings 234 and 323), so its units keep consuming stock until they come back (api-cloudrun#1147, ruling Q4). An order edit never changes a fulfillment row the warehouse has handled (`computeOrderEditDelta`, ruling 323): ordered 5, 3 out, line removed, the row stays 5 and the 2 not yet out stay reserved, so the order stays open until the row is lowered. The one delete of a booking with history is a repoint on a COMPLETE order, which moves the terminal history to the new id first (ruling Q3).",
     enforced_by: [
       BOOKING_ID_IS_THE_CARDINALITY,
       BOOKING_DIFF_TESTS,
@@ -757,8 +757,9 @@ const updateOrderRules: CollectionRule[] = [
       // ⚠️ It is no longer a MIRROR, and that word was load-bearing: since
       // api-cloudrun#989 an update is a per-field three-way merge, so a value
       // the fulfillment holds that differs from the order's PREVIOUS value is an
-      // override and is kept. Row membership still follows the order.
-      "Fulfillment view follows the order per field on every update — a field whose stored value differs from the order's previous value is an operator override and is kept; stripped of pricing, totals, invoices, CRM/Xero ids, the order's version, notes, and transaction_fee items; the destination `jurisdiction` is carried; `query_by_dates`/`query_by_contacts` are DERIVED from the fulfillment's own destinations rather than copied from the order",
+      // override and is kept. Row membership still follows the order,
+      // except a row the warehouse has handled (rulings 323, 334).
+      "Fulfillment view follows the order per field on every update — a field whose stored value differs from the order's previous value is an operator override and is kept; a row the warehouse has HANDLED (any unit staged or beyond, read per row from the journal before the merge) keeps its quantity and its place when its line is removed, reduced or moved to another leg, with `quantity_ordered` following the order (0 on a removal or a move) and no row added where a moved line went (rulings 323, 334); stripped of pricing, totals, invoices, CRM/Xero ids, the order's version, notes, and transaction_fee items; the destination `jurisdiction` is carried; `query_by_dates`/`query_by_contacts` are DERIVED from the fulfillment's own destinations rather than copied from the order",
     enforced_by: [FULFILLMENT_SHAPE_STRIPS, FULFILLMENT_STRIP_ASSERTED],
     transaction: "update-order",
     fields: [
@@ -911,7 +912,7 @@ const rowMoveRules: CollectionRule[] = [
     target: "transactions",
     mode: "co-write",
     invariant:
-      "An order row that MOVES within its booking grain (a regroup: same product, leg and kit ancestry, so the same booking) takes its custody with it: in the commit that moves the row, per custody key k the row holds n > 0 units of (`custodyNetBySourceItem(\"outbound\", the order's movements)`), a lineless `row_move_out` (custody {k → null}, quantity n, `path_source_item` the OLD path) and `row_move_in` ({null → k}, n, the NEW path), on the row's booking, under the row's sub-session. No lines, cost, units or ledger effect: nothing moved physically. The booking replay nets each pair to zero; the per-row fold moves the units, order-independently, so a swap of two same-product rows is two pairs in one session and a path a later row re-occupies is harmless. A move that changes the grain (another leg, another kit ancestry) is a removal plus an add and keeps custody on the kept booking: no pair. No stored movement is ever edited (`path_source_item` is a fact).",
+      "An order row that MOVES within its booking grain (a regroup: same product, leg and kit ancestry, so the same booking) takes its custody with it: in the commit that moves the row, per custody key k the row holds n > 0 units of (`custodyNetBySourceItem(\"outbound\", the order's movements)`), a lineless `row_move_out` (custody {k → null}, quantity n, `path_source_item` the OLD path) and `row_move_in` ({null → k}, n, the NEW path), on the row's booking, under the row's sub-session. No lines, cost, units or ledger effect: nothing moved physically. The booking replay nets each pair to zero; the per-row fold moves the units, order-independently, so a swap of two same-product rows is two pairs in one session and a path a later row re-occupies is harmless. A handled row whose line moves to another grain (another leg, another kit ancestry) stays where it stands at quantity_ordered 0, with no row added at the new position (ruling 334) and its custody on the kept booking: no pair. No stored movement is ever edited (`path_source_item` is a fact).",
     enforced_by: [ROW_MOVE_PAIR],
     trigger: "a fulfillment row holding custody changes path within its booking grain",
     fields: [
@@ -925,7 +926,7 @@ const rowMoveRules: CollectionRule[] = [
     target: "out-of-service",
     mode: "co-write",
     invariant:
-      "An out-of-service record names the row it was raised from (`path_source_item`, ruling 65a D8), a POINTER that follows its row. When an order row moves within its booking grain, every record naming the OLD path is re-pointed to the NEW one in the same commit, from the writer's old → new path map (`pairItemsAcrossRebuild`) — the map the row-move pair is posted from. A move that changes the grain is a removal plus an add: the custody stays on the kept row, and so does the record, until a carry moves both (`custody-transfer:bookings-to-out-of-service`).",
+      "An out-of-service record names the row it was raised from (`path_source_item`, ruling 65a D8), a POINTER that follows its row. When an order row moves within its booking grain, every record naming the OLD path is re-pointed to the NEW one in the same commit, from the writer's old → new path map (`pairItemsAcrossRebuild`) — the map the row-move pair is posted from. A move that changes the grain leaves a handled row where it stands (ruling 334): the custody stays on the kept row, and so does the record, until a carry moves both (`custody-transfer:bookings-to-out-of-service`).",
     enforced_by: [RECORD_FOLLOWS_ROW_MOVE],
     trigger: "a fulfillment row a record names changes path within its booking grain",
     fields: [
@@ -1523,14 +1524,56 @@ const crossOrderBookingsTransaction: TransactionDefinition = {
 // id reaches the logger through a variable (`options.transactionName ??
 // "finalize-order"`) rather than as a literal. api-cloudrun#503.
 
+const finalizeOrderRules: CollectionRule[] = [
+  {
+    id: "finalize-order:order-to-bookings",
+    source: "orders",
+    target: "bookings",
+    mode: "co-write",
+    invariant:
+      "When finalize moves the order's status, every booking of the order that holds no units at all (its breakdown is all zero) is re-stamped with the status `deriveLadderStatus` reads, which is `complete`. Such a booking took the order's status when it was last reconciled and no custody step will ever rewrite it, so without this it stays `committed` on a complete order (api-cloudrun#1328). The one booking write finalize makes: a booking holding any unit is the lever's alone.",
+    transaction: "finalize-order",
+    trigger: "finalize changes order.status while a booking of the order holds no units",
+    fields: [
+      { source: ["status"], target: ["status"], transform: "deriveLadderStatus(\"outbound\", the zero breakdown)" },
+    ],
+  },
+];
+
 const finalizeOrderTransaction: TransactionDefinition = {
   id: "finalize-order",
   description:
-    "Recompute an order from its committed bookings: roll-up + auto-complete status, the sanitized fulfillment mirror, and per-destination event card status. Idempotent — re-running against unchanged bookings writes nothing. Runs in-request after a bulk booking write and again from the finalize Cloud Task.",
+    "Recompute an order from its committed bookings: roll-up + auto-complete status, the sanitized fulfillment mirror, and per-destination event card status. Re-stamps a booking holding no units when the order's status moves (api-cloudrun#1328) — fires on: that status move. Idempotent — re-running against unchanged bookings writes nothing. Runs in-request after a bulk booking write and again from the finalize Cloud Task.",
   steps: [
     "update-booking:booking-to-order",
+    "finalize-order:order-to-bookings",
     "update-order:order-to-fulfillment",
     "update-booking:booking-to-cards",
+  ],
+};
+
+// ── close-order ───────────────────────────────────────────────────
+//
+// Close, on an order (custody unification ruling 336) — the twin of
+// `close-purchase`. A close is a quantity edit, so it runs the `update-order`
+// cascade unchanged; its own id keeps the drift check on.
+
+const closeOrderTransaction: TransactionDefinition = {
+  id: "close-order",
+  description:
+    "Closes some or all of an order's lines (ruling 336): each closed line that moves custody drops to the units custody has moved for it, and a line left with none is removed. It does not wait for units that are out: they come back on their own steps. Its fulfillment row drops with it, to what was handled, where an ordinary edit leaves a handled row alone (ruling 323). A charge line is not touched. A close that would leave an order with nothing moved or billed is a CANCEL. Otherwise runs the `update-order` cascade unchanged, and rebuilds `stock/{P}` via {@link STOCK_STEPS}. Raises no credit: billed beyond what went out is a diff entry.",
+  steps: [
+    "update-order:order-self-derive",
+    "update-order:order-to-bookings",
+    "update-order:bookings-to-order",
+    "update-order:ledger-to-bookings",
+    ...STOCK_STEPS,
+    "update-order:fulfillment-to-cards",
+    "cowrite-thread:cards-to-thread",
+    "cowrite-thread:thread-to-cards",
+    "update-order:order-to-fulfillment",
+    "update-order:items-to-invoices",
+    "update-order:status-to-invoices",
   ],
 };
 
@@ -1725,6 +1768,7 @@ export const orders: PropagationModule = {
     ...rowMoveRules,
     ...custodyTransferRules,
     ...updateBookingRules,
+    ...finalizeOrderRules,
     ...extendRentalRules,
     ...undoExtendRentalRules,
   ],
@@ -1737,6 +1781,7 @@ export const orders: PropagationModule = {
     bulkFulfillmentBookingsTransaction,
     crossOrderBookingsTransaction,
     finalizeOrderTransaction,
+    closeOrderTransaction,
     extendRentalTransaction,
     undoExtendRentalTransaction,
   ],

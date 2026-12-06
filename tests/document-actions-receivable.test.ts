@@ -818,3 +818,22 @@ Deno.test("advisory (receivable): an invoice whose structure does not match the 
   const o = { ...order("active"), items: [DEST_DIVIDER, group, advLine("cam", ["dest", "grp", "cam"], 2)], destinations: [ADV_PAIR] } as unknown as OfferOrder;
   assertEquals(advCodes(adviseOrder(o, { invoices: [advInvoice("inv-a", [["cam", 2]])] })), ["not computed: unaligned"]);
 });
+
+Deno.test("🔴 ruling 336: an order offers Close, whole and per line, and does not wait for units that are out", () => {
+  const closes = (o: OfferOrder, got: Record<string, number> = {}) =>
+    cat.initiatorActionsFor("receivable", o, {
+      ...orderCtx({ accounting: ADV_ACCOUNTING }),
+      custody: new Map(Object.entries(got).map(([k, received]) => [k, { received, returned: 0 }])),
+    }).filter((x) => x.action === "close_remaining" || x.action === "close_item").map((x) => [x.key, x.outcome]);
+  const o = advOrder([["cam", 5]]);
+  // Nothing out: closing it all is a cancel.
+  assertEquals(closes(o), [["close_remaining", "cancel"], ["close_item:dest/cam", undefined]]);
+  // 3 of 5 out and still out: the other 2 may be dropped. (A purchase would wait.)
+  assertEquals(closes(o, { "dest/cam": 3 }), [["close_remaining", "close"], ["close_item:dest/cam", undefined]]);
+  // All out: nothing left to drop.
+  assertEquals(closes(o, { "dest/cam": 5 }), []);
+  // Only an open order, and never a charge line.
+  for (const status of ["draft", "quoted", "complete", "canceled"] as const) assertEquals(closes(advOrder([["cam", 5]], status)), [], status);
+  const charge = { ...o, items: o.items.map((i) => "quantity" in i ? { ...i, type: "service" } : i) } as unknown as OfferOrder;
+  assertEquals(closes(charge), []);
+});

@@ -457,6 +457,14 @@ export function custodyBySourceItem(
   );
 }
 
+/**
+ * **What a close leaves a custody line at, on either side** (rulings 47, 336):
+ * the units custody has moved for it, never more than it asked for.
+ */
+export function lineCloseQuantity(ordered: number, custody: Pick<InitiatorLineCustody, "received">): number {
+  return Math.min(ordered, custody.received);
+}
+
 /** One row's custody from a {@link custodyBySourceItem} map — none when no movement names it. */
 export function lineCustodyAt(
   custody: ReadonlyMap<string, InitiatorLineCustody>,

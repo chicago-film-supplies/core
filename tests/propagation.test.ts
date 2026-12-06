@@ -534,7 +534,7 @@ Deno.test("every step of a transaction run on both sides states its side", () =>
 const PAYABLE_TRANSACTION_REASONS: Readonly<Record<string, string>> = {
   "create-purchase": "the purchase create is its own writer until the initiator writers merge (6e-0c)",
   "update-purchase": "the purchase update is its own writer until the initiator writers merge (6e-0c)",
-  "close-purchase": "an order has no close route (ruling 113), so there is no receivable twin to collapse into",
+  "close-purchase": "the purchase close is its own writer beside `close-order` until the initiator writers merge (6e-0c)",
   "finalize-purchase": "the inbound-ladder finalize; the outbound `finalize-order` reads a different ladder (C11)",
   "create-purchase-bill": "the bill create (push or link) is its own writer until the billing writers merge (6e-0d)",
   "update-purchase-bill": "the bill edit is its own writer until the billing writers merge (6e-0d)",

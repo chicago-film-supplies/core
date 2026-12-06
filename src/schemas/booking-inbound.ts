@@ -6,8 +6,8 @@
  * are one collection, `bookings`, with one schema (`BookingSchema`,
  * `schemas/booking.ts`) that states its `ladder` and `source` (custody
  * unification W2 step C13, ruling 233; `bookings-inbound` is retired). What
- * stays separate is the LEVER: the two levers' write contracts differ by a
- * declared gap (`KEPT_SEPARATE.lever_write_contract`, `schemas/sided.ts`).
+ * stays separate is the lever's WIRE: the two routes' request bodies. Both
+ * levers save the same way (custody unification ruling 329).
  *
  * @module
  */

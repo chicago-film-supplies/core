@@ -2,11 +2,13 @@
  * Fulfillment propagation rules — picker-driven edits to fulfillments/{uid}.
  *
  * Picker writes (PUT /fulfillments/{uid}/items, POST /fulfillments/{uid}/reset)
- * mutate only the fulfillment doc itself. They do NOT cascade to bookings,
- * `stock`, or inventory-ledgers — fulfillment is operational only;
- * bookings/stock/ledger track the *promise*, not the *physical pick*. Drift
- * between allocation and physical pick is an out-of-band reconciliation
- * problem, not in scope here.
+ * write the fulfillment, its event cards, and the row-move pairs of any row
+ * holding custody that changed path within its grain. An items write whose
+ * substitution anchors or `(path, quantity)` set changed then, AFTER its
+ * commit, runs `updateOrder`, which reconciles the bookings and `stock/{P}`
+ * (api-cloudrun#882): a booking's `quantity` is the physical pick, so
+ * availability answers from the shelf. A reset writes no booking. Neither
+ * writes an inventory ledger.
  *
  * ⚠️ **The two routes are TWO transactions, and this module named only one
  * until api-cloudrun#674.** `POST /reset` borrowed `update-fulfillment-items`
@@ -198,7 +200,9 @@ const updateFulfillmentItemsTransaction: TransactionDefinition = {
   description:
     "Picker write to a fulfillment's items. Validates against the underlying order " +
     "and Product.alternates[], applies optimistic concurrency via version, and " +
-    "writes only the fulfillment doc itself — no cascade. A row it moves within its " +
+    "writes the fulfillment and its event cards. After that commit, a changed substitution " +
+    "anchor or (path, quantity) set runs updateOrder, which reconciles the order's " +
+    "bookings and stock under its own transaction (api-cloudrun#882). A row it moves within its " +
     "booking grain re-attributes its custody with a row-move pair in the same commit " +
     "(ruling 65a, D7) — fires on: a row holding custody changing path within its grain.",
   steps: [
@@ -648,15 +652,16 @@ const reconcileOrderFromInvoicesRules: CollectionRule[] = [
     invariant:
       "Bookings follow the fulfillment, including rows only the fulfillment carries " +
       "(a picker addition or an invoice-only row), at the row's ordered quantity with " +
-      "the picker's number as the physical one. A kept row (`quantity_ordered: 0`) is " +
-      "not re-projected: its booking is owned by custody history.",
+      "the picker's number as the physical one. A kept row (`quantity_ordered: 0`) books " +
+      "at its own quantity, with the booking's `quantity_ordered` staying 0: units not yet " +
+      "out stay reserved until the fulfillment changes (ruling 323).",
     enforced_by: [INVOICE_ONLY_PROJECTS, INVOICE_ONLY_KEEPS_PICKER],
     transaction: "reconcile-order-from-invoices",
     fields: [
       {
         source: ["items"],
         target: ["quantity_ordered"],
-        transform: "fulfillmentOnlyBookingRows — `quantity_ordered ?? quantity` of each row the order lacks",
+        transform: "fulfillmentOnlyBookingRows — `quantity_ordered ?? quantity` of each row the order lacks; 0 on a kept row",
       },
       { source: ["items", "quantity"], target: ["quantity"] },
     ],

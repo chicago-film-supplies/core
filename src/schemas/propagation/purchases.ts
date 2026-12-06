@@ -188,7 +188,7 @@ const RECEIPT_SYNC: EnforcementRef = {
   kind: "assertion",
   ref: "api-cloudrun/src/lib/purchaseReceiptSync.ts::syncReceiptContent",
   clause:
-    "the three-way merge over purchaseReceiptSharedFields: an untouched row follows the purchase, a receiver's row quantity stays; a removed row is kept at quantity_ordered 0 while its grain holds custody history",
+    "the three-way merge over purchaseReceiptSharedFields: an untouched row follows the purchase, a receiver's row quantity stays; a row holding units at `staged` or beyond is left as it stands when its line is removed, reduced or moved, with quantity_ordered following the purchase",
   gates: true,
 };
 
@@ -206,7 +206,7 @@ const purchaseCustodyRules: CollectionRule[] = [
     target: "purchase-receipts",
     mode: "co-write",
     invariant:
-      "`purchase-receipts/{uid}` is the purchase's custody projection, written in the same commit as every purchase write: its rows are the purchase's dividers and Buy / Subrent rows, merged three-way over the shared fields (`purchaseReceiptSharedFields`) so a receiver's row quantity survives a purchase edit; `number`, `status` and `reference` are copies; `due_at` and `query_by_uid_store` are derived from the inbound bookings. A missing receipt is created by the next write.",
+      "`purchase-receipts/{uid}` is the purchase's custody projection, written in the same commit as every purchase write: its rows are the purchase's dividers and Buy / Subrent rows, merged three-way over the shared fields (`purchaseReceiptSharedFields`) so a receiver's row quantity survives a purchase edit, and a row the warehouse has HANDLED (any unit staged or beyond, read per row from the journal before the merge) keeps its quantity and its place when its line is removed, reduced or moved to another pair, with `quantity_ordered` following the purchase and no row added where a moved line went (rulings 323, 334); `number`, `status` and `reference` are copies; `due_at` and `query_by_uid_store` are derived from the inbound bookings. A missing receipt is created by the next write.",
     enforced_by: [RECEIPT_SYNC],
     fields: [
       { source: ["items"], target: ["items"], transform: "syncReceiptContent — dividers and Buy / Subrent rows, quantity_ordered the purchase's" },
@@ -223,7 +223,7 @@ const purchaseCustodyRules: CollectionRule[] = [
     target: "bookings",
     mode: "co-write",
     invariant:
-      "A purchase's inbound bookings reconcile from its receipt and its lines in the same commit: one booking per (purchase, product, leg, component signature) grain of a Buy or Subrent row (a kit header books nothing), its `quantity` the receipt rows' physical count, `quantity_ordered` the purchase lines', its breakdown `calculateInboundBreakdown` over the purchase status (history carried, the rest `committed`; none on a canceled purchase). A grain the purchase no longer implies is kept at `quantity_ordered: 0` while it holds custody history and deleted while it is plan only. A Buy and a Subrent of one product on one leg are refused, since they would share a booking.",
+      "A purchase's inbound bookings reconcile from its receipt and its lines in the same commit: one booking per (purchase, product, leg, component signature) grain of a Buy or Subrent row (a kit header books nothing), its `quantity` the receipt rows' physical count, `quantity_ordered` the purchase lines', its breakdown `calculateInboundBreakdown` over the purchase status (history carried, the rest `committed`; none on a canceled purchase). A grain the purchase no longer implies is kept at `quantity_ordered: 0` while it holds custody history (`keptBooking`: its history, plus `committed` for what its kept receipt rows hold beyond it, ruling 323) and deleted while it is plan only. A Buy and a Subrent of one product on one leg are refused, since they would share a booking.",
     enforced_by: [INBOUND_RECONCILE],
     fields: [
       { source: ["items", "quantity"], target: ["quantity"], transform: "Σ receipt row quantity at the grain; the breakdown follows calculateInboundBreakdown" },
@@ -449,7 +449,7 @@ const updatePurchaseBillRules: CollectionRule[] = [
     target: "transactions",
     mode: "co-write",
     invariant:
-      "A purchase row that MOVES within its booking grain (between groups of its pair; one-document-model ruling 65a as amended, owner 2026-11-28, D7) takes its custody with it: in the commit that moves the row, per custody key k the row holds n > 0 units of (`custodyNetBySourceItem(\"inbound\", the purchase's movements)`), a lineless `receipt_row_move_out` (custody {k → null}, quantity n, `path_source_item` the OLD path) and `receipt_row_move_in` ({null → k}, n, the NEW path), on the row's unchanged inbound booking, under the row's sub-session. The twin of `update-order:order-to-row-moves`. `path_source_item` is a FACT, so no stored movement is edited; the booking replay nets each pair to zero and the per-row fold moves the units. A move that changes the grain (another pair, a component out of its kit) is refused while the row holds a receipt, a return or a bill; so is one a bill or credit that cannot follow (settled, linked and not cleared, or any credit) still bills where it stood.",
+      "A purchase row that MOVES within its booking grain (between groups of its pair; one-document-model ruling 65a as amended, owner 2026-11-28, D7) takes its custody with it: in the commit that moves the row, per custody key k the row holds n > 0 units of (`custodyNetBySourceItem(\"inbound\", the purchase's movements)`), a lineless `receipt_row_move_out` (custody {k → null}, quantity n, `path_source_item` the OLD path) and `receipt_row_move_in` ({null → k}, n, the NEW path), on the row's unchanged inbound booking, under the row's sub-session. The twin of `update-order:order-to-row-moves`. `path_source_item` is a FACT, so no stored movement is edited; the booking replay nets each pair to zero and the per-row fold moves the units. A handled row whose line moves to another grain (another pair, a component out of its kit) stays where it stands at quantity_ordered 0, with no row added at the new position (ruling 334): no pair. Refused: a move a bill or credit that cannot follow (settled, linked and not cleared, or any credit) still bills where it stood.",
     enforced_by: [ROW_MOVE_PAIR],
     transaction: "update-purchase",
     trigger: "a received, returned or billed purchase row's path changes within its pair",
@@ -463,7 +463,7 @@ const updatePurchaseBillRules: CollectionRule[] = [
     target: "out-of-service",
     mode: "co-write",
     invariant:
-      "The payable twin of `update-order:row-moves-to-out-of-service` (ruling 80: the sides stay aligned). A record caused on an inbound booking (a unit received damaged, a take-back) names its purchase row (`path_source_item`, ruling 65a D8); when that row moves within its pair, the record is re-pointed to the new path in the same commit, from the map the receipt row-move pair is posted from. A move that changes the grain is refused while the row holds a receipt, so a record's row never has to follow one.",
+      "The payable twin of `update-order:row-moves-to-out-of-service` (ruling 80: the sides stay aligned). A record caused on an inbound booking (a unit received damaged, a take-back) names its purchase row (`path_source_item`, ruling 65a D8); when that row moves within its pair, the record is re-pointed to the new path in the same commit, from the map the receipt row-move pair is posted from. A move that changes the grain leaves a handled row where it stands (ruling 334), so a record's row never has to follow one.",
     enforced_by: [RECORD_FOLLOWS_PURCHASE_ROW_MOVE],
     transaction: "update-purchase",
     trigger: "a purchase row a record names changes path within its pair",
@@ -774,7 +774,7 @@ const createPurchaseTransaction: TransactionDefinition = {
 const updatePurchaseTransaction: TransactionDefinition = {
   id: "update-purchase",
   description:
-    "Amends a purchase's date, subject, reference or items, matched by item uid. On a BUY item the quantity may not fall below what is received or billed, and its amount may not change once it has any receipt or bill — a price that moved after goods arrived is a short close plus a new purchase, because every receipt already carries its share of the old price; the update fires STOCK_STEPS, since a buy item's pair's delivery_start and its unreceived quantity are inbound supply. On a SUBRENT item a receipt carries no cost, so the amount and the hire end stay editable after receipt (a paid extension), and the update fires STOCK_STEPS and the return card, since the hire window is supply. An amend that adds a purchase's FIRST subrent item writes its return card in the same commit, with the card's own default thread, as a create does. Every pushed, unsettled bill named in `query_by_bills` is synced in the same commit (D5) — fires on: an item's shared field changing while such a bill exists — and each bill it changes is re-pushed to Xero after the commit by the ACCPAY edit push.",
+    "Amends a purchase's date, subject, reference or items, matched by item uid. A line may fall below what is received or billed, or be removed (rulings 229, 323): a handled receipt row stays as it stands, flagged, and a purchase below its bills is surfaced. On a BUY item the UNIT COST may not change once it has any receipt (ruling 289), because received units keep the cost they were journalled at; the update fires STOCK_STEPS, since a buy item's pair's delivery_start and its unreceived quantity are inbound supply. On a SUBRENT item a receipt carries no cost, so the amount and the hire end stay editable after receipt (a paid extension), and the update fires STOCK_STEPS and the return card, since the hire window is supply. An amend that adds a purchase's FIRST subrent item writes its return card in the same commit, with the card's own default thread, as a create does. Every pushed, unsettled bill named in `query_by_bills` is synced in the same commit (D5) — fires on: an item's shared field changing while such a bill exists — and each bill it changes is re-pushed to Xero after the commit by the ACCPAY edit push.",
   steps: [
     ...STOCK_STEPS,
     ...PURCHASE_CUSTODY_STEPS,
@@ -925,7 +925,7 @@ const undoExtendSubrentTransaction: TransactionDefinition = {
 const closePurchaseTransaction: TransactionDefinition = {
   id: "close-purchase",
   description:
-    "Closes some or all of a purchase's lines — a close is a quantity edit (ruling 47): a buy or subrent line lowers its quantity to what its row received, a flat charge to what was billed, restating its money, and a line left with nothing is REMOVED (its inbound booking kept while it holds custody, deleted while it is plan only); a time charge ends its pair's charge window (ruling 63). A close that would leave no line is a CANCEL: the purchase reads canceled (authored, ruling 55), its lines stay as they stand, and every plan-only inbound booking goes — refused while any booking holds live custody (`inboundCancelRefusal`). The lowered lines reach the purchase's bills by the three-way sync. Raises no credit: billed beyond what was received is a diff entry.",
+    "Closes some or all of a purchase's lines — a close is a quantity edit (ruling 47): a buy or subrent line lowers its quantity, and its receipt row, to what the row received, a flat charge to what was billed, restating its money, and a line left with nothing is REMOVED (its inbound booking kept while it holds custody, deleted while it is plan only); a time charge ends its pair's charge window (ruling 63). A close that would leave no line is a CANCEL: the purchase reads canceled (authored, ruling 55), its lines stay as they stand, and every plan-only inbound booking goes — refused while any booking holds live custody (`inboundCancelRefusal`). The lowered lines reach the purchase's bills by the three-way sync. Raises no credit: billed beyond what was received is a diff entry.",
   steps: [
     "close-purchase:purchase-to-bills",
     ...STOCK_STEPS,

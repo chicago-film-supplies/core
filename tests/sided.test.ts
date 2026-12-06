@@ -29,7 +29,8 @@ import { ROW_SOURCE_RULES } from "../src/utils/custody-row-sources.ts";
  * One deliberate edit, by hand: the W2 cutover's billing ruling 279 merged
  * `order_adjustment` / `supplier_adjustment` into `adjustment` (labelled per
  * side) and made `early_return` and `goodwill` legal on a supplier credit, so
- * the two `credit` entries state those answers.
+ * the two `credit` entries state those answers. A second: custody ruling 336
+ * gave orders Close, whole and per line.
  */
 const BASELINE: {
   offers: string[];
@@ -61,7 +62,7 @@ Deno.test("sideOffers answers exactly what it answered before ACTION_OFFER_CELLS
 });
 
 Deno.test("ACTION_GAPS and SIDE_ONLY_ACTIONS, derived from the cells, keep their pre-Sided rows", () => {
-  assertEquals(Object.keys(ACTION_GAPS.receivable).sort(), ["close_item", "close_remaining"]);
+  assertEquals(Object.keys(ACTION_GAPS.receivable), []);
   assertEquals(Object.keys(ACTION_GAPS.payable).sort(), ["create_replacement_billing", "edit_counterparty"]);
   assertEquals(SIDE_ONLY_ACTIONS.receivable.map((e) => `${e.role}:${e.action}`), ["initiator:create_service_charge_billing"]);
   assertEquals(SIDE_ONLY_ACTIONS.payable.map((e) => `${e.role}:${e.action}`), ["initiator:add_credit"]);
@@ -84,8 +85,6 @@ Deno.test("SIDE_CONTRACTS.settlement_reasons, derived from SETTLEMENT_REASON_CEL
  */
 const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
   action_offers: [
-    "initiator:close_remaining",
-    "initiator:close_item",
     "billing:edit_counterparty",
     "initiator:create_replacement_billing",
     "initiator:create_service_charge_billing",
@@ -104,10 +103,8 @@ const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
     "availability_sum_vs_min",
     "cause_carrying_movement_types",
     "no_charge",
-    "buy_removed_after_put_away",
     "finalize_transaction_shape",
     "ap_aging_and_statements",
-    "lever_write_contract",
     "diff_credit_entries",
     // W2 C10 step 5 (rulings 212, 293): an open out-of-service stage is live on the
     // inbound ladder (still owed, still a claim) and not outbound (the unit is not

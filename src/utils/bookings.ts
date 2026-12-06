@@ -399,8 +399,9 @@ export function isOrderBookingsClosed(
  * ⚠️ **Not {@link hasCustodyHistory}.** That counts `ended`/`lost`/`damaged`
  * too — it answers "did custody ever move?", which decides whether a booking
  * may be DELETED (never, once it has any history — api-cloudrun#1147, Q4).
- * This answers "what is still out there?", which decides how much of a removed
- * or shrunk fulfillment row an order edit must KEEP (decision 3).
+ * This answers "what is still out there?", which decides whether an order may be
+ * canceled ({@link cancelRefusal}). It does not decide whether a ROW is kept:
+ * that is `computeCustodyEdit` (`utils/custody-edit.ts`), per row, on handled units.
  */
 export function liveCustody(b: Pick<Booking, "type" | "breakdown">): number {
   return sumBreakdownKeys(b.breakdown, CUSTODY_STAGES.filter((k) => stageLive("outbound", b.type, k)));
@@ -412,9 +413,9 @@ export function liveCustody(b: Pick<Booking, "type" | "breakdown">): number {
  * edit must not delete it (api-cloudrun#1147, Q4); only a plan-only booking
  * (`quoted`/`committed`) goes with its line.
  *
- * ⚠️ Deliberately wider than {@link liveCustody}: a booking is KEPT on history,
- * a fulfillment row on live custody, so a removed line whose units all came
- * back keeps its booking and loses its row.
+ * ⚠️ Deliberately wider than {@link liveCustody}. A handled ROW is kept on the
+ * same stages (ruling 323, `utils/custody-edit.ts`), read per row from the
+ * journal rather than per booking.
  */
 export function hasCustodyHistory(b: Pick<Booking, "breakdown">): boolean {
   // Everything but the plan-only keys. A cleaning-only booking has history, and
@@ -450,9 +451,9 @@ export function outboundBooking(
 }
 
 /**
- * A KEPT booking: one an order edit left in place only because units moved on it
- * (api-cloudrun#1147). The order asks for none of it, so `quantity_ordered` is
- * `0`; its custody is history, not work the order asked for.
+ * A KEPT booking: one its initiator no longer asks for, left in place because
+ * units moved on it (api-cloudrun#1147). `quantity_ordered` is `0`. It can still
+ * hold plan, while its kept rows do ({@link keptBooking}).
  */
 export function isKeptBooking(b: Pick<Booking, "quantity_ordered">): boolean {
   return b.quantity_ordered === 0;
@@ -462,12 +463,13 @@ export function isKeptBooking(b: Pick<Booking, "quantity_ordered">): boolean {
 export type KeptBookingCustody = Pick<Booking, "breakdown" | "quantity" | "quantity_ordered" | "status">;
 
 /**
- * **A kept booking's custody, on either ladder** (custody unification ruling
- * 234). A booking its initiator no longer implies, kept because units moved on
- * it ({@link hasCustodyHistory}): the plan goes (every {@link PLAN_STAGES}
- * unit is zeroed), the history stays as it stands, `quantity` is what that
- * history accounts for, `quantity_ordered` is `0` ({@link isKeptBooking}), and
- * the status is DERIVED from what is left (`deriveLadderStatus`).
+ * **A kept booking's custody, on either ladder** (custody unification rulings
+ * 234 and 323). A booking its initiator no longer implies, kept because units
+ * moved on it ({@link hasCustodyHistory}). The history stays as it stands, and
+ * the plan is what its kept ROWS still hold beyond it: ordered 5, 3 out, line
+ * removed, the row stays 5 and 2 stay `committed`, so the initiator stays open
+ * until the row is lowered. `quantity_ordered` is `0` ({@link isKeptBooking}),
+ * and the status is DERIVED (`deriveLadderStatus`).
  *
  * Both ladders' kept builders take these four fields from here, so they cannot
  * disagree again: the outbound one kept its stored status and the inbound one
@@ -476,10 +478,14 @@ export type KeptBookingCustody = Pick<Booking, "breakdown" | "quantity" | "quant
  * subject and organization, and both take the surviving leg's dates and
  * destinations while the leg survives (ruling 234), keeping their own when it
  * does not.
+ *
+ * @param rowQuantity - Σ `quantity` of the booking's kept rows; `0` where it has
+ *   none, or the initiator is canceled, which leaves no plan
  */
-export function keptBooking(b: Pick<Booking, "ladder" | "type" | "breakdown">): KeptBookingCustody {
+export function keptBooking(b: Pick<Booking, "ladder" | "type" | "breakdown">, rowQuantity: number): KeptBookingCustody {
   const breakdown = { ...b.breakdown };
   for (const stage of PLAN_STAGES) breakdown[stage] = 0;
+  breakdown.committed = Math.max(0, rowQuantity - sumBookingBreakdown(breakdown));
   return {
     breakdown,
     quantity: sumBookingBreakdown(breakdown),
@@ -525,64 +531,6 @@ export function cancelRefusal(
       `(${blockers.map((b) => b.uid).join(", ")})`,
     bookings: blockers,
   };
-}
-
-/** One order row at a booking grain, before and after an order edit. */
-export interface GrainRow {
-  /** Caller-chosen row key, returned in {@link GrainKeep.byRow}. */
-  key: string;
-  /** The row's physical quantity before the edit (the stored fulfillment row's, else the previous order's). */
-  before: number;
-  /** The next order's quantity for the row, `0` when the edit removes it. */
-  after: number;
-}
-
-/** @see {@link grainKeep} */
-export interface GrainKeep {
-  /** Units of live custody the next order no longer covers. */
-  kept: number;
-  /** How many of those each decreasing row keeps, by {@link GrainRow.key}. Only rows with a share appear. */
-  byRow: ReadonlyMap<string, number>;
-}
-
-/**
- * How much of a grain's live custody an order edit leaves uncovered, and which
- * rows keep it (api-cloudrun#1147, decision 3). A grain is one booking:
- * `(product, leg, component signature)`.
- *
- * - `kept = max(0, live − Σ after)`: an edit may remove or shrink rows down to
- *   the grain's live custody and no further; only the SHORTFALL is kept.
- * - The shortfall is allocated to the rows that DECREASED, in the order given,
- *   each up to `before − after`. Anything left over (a picker that sent more
- *   than the rows held) goes to the last decreasing row.
- * - With no decreasing row, `byRow` is empty and `kept` is still reported: the
- *   edit did not uncover anything, and the booking floors itself.
- *
- * Pure, so the api writer and the manager's removal prompt compute the same
- * answer from the same inputs.
- *
- * ```ts
- * grainKeep(3, [{ key: "a", before: 5, after: 1 }]); // { kept: 2, byRow: a→2 }
- * ```
- */
-export function grainKeep(live: number, rows: readonly GrainRow[]): GrainKeep {
-  const covered = rows.reduce((sum, r) => sum + r.after, 0);
-  const kept = Math.max(0, live - covered);
-  const byRow = new Map<string, number>();
-  const decreasing = rows.filter((r) => r.before > r.after);
-  if (kept === 0 || decreasing.length === 0) return { kept, byRow };
-  let remaining = kept;
-  for (const r of decreasing) {
-    const share = Math.min(remaining, r.before - r.after);
-    if (share > 0) byRow.set(r.key, share);
-    remaining -= share;
-    if (remaining === 0) break;
-  }
-  if (remaining > 0) {
-    const last = decreasing[decreasing.length - 1];
-    byRow.set(last.key, (byRow.get(last.key) ?? 0) + remaining);
-  }
-  return { kept, byRow };
 }
 
 /**

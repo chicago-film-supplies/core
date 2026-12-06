@@ -297,6 +297,8 @@ export {
   OrderSchema,
   CreateOrderInput,
   UpdateOrderInput,
+  CloseOrderInput,
+  type CloseOrderInputType,
   ExtendRentalInput,
   UndoRentalExtensionInput,
   OrderDates,

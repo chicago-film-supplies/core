@@ -32,7 +32,7 @@ import { lineMoneyAtCents, statedLine } from "../schemas/_line-money.ts";
 import { billingRowPart } from "./price-document.ts";
 import { componentQuantities, type ComponentRowForWalk } from "./order-lines.ts";
 import { productCountsStock } from "./products.ts";
-import type { InitiatorLineCustody } from "./journal.ts";
+import { type InitiatorLineCustody, lineCloseQuantity } from "./journal.ts";
 
 // A purchase's status is `deriveInitiatorStatus("inbound", …)`
 // (`utils/custody-status.ts`), one derivation for both sides (ruling 228). The
@@ -224,7 +224,7 @@ export function purchaseLineCloseOutcome(
   switch (item.type) {
     case "sale":
     case "rental":
-      return to(Math.min(item.quantity, custody.received));
+      return to(lineCloseQuantity(item.quantity, custody));
     case "service":
     case "replacement":
       if (purchaseItemBasis(item) === "time") return { kind: "end_window" };

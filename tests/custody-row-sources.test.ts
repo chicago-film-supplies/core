@@ -85,9 +85,11 @@ function receiptLine(path: readonly string[], q: number | null, extra: Partial<P
 
 /**
  * `${ladder} ${path} ${quantity_ordered} ${pointer}` → source. A row at an
- * initiator path is the initiator's whatever it carries; an exchange leg the
- * initiator lacks outranks the signature; then `0` is kept, `null` is the side
- * cell, and a positive count is `billing_projected` ONLY with a pointer.
+ * initiator path is the initiator's whatever it carries; then `0` is kept, on an
+ * exchange leg too (core#160: the order carried the leg and removed it, while a
+ * projection-staged unit states `null`); an exchange leg the initiator lacks
+ * outranks the rest; `null` is the side cell, and a positive count is
+ * `billing_projected` ONLY with a pointer.
  */
 const EXPECTED: Readonly<Record<string, CustodyRowSource>> = {
   "outbound on 0 -": "initiator", "outbound on 0 ptr": "initiator",
@@ -101,7 +103,7 @@ const EXPECTED: Readonly<Record<string, CustodyRowSource>> = {
   "outbound off null -": "unexplained", "outbound off null ptr": "unexplained",
   // W2: a positive count with no pointer was `invoice_projected`; it is a finding now.
   "outbound off 2 -": "unexplained", "outbound off 2 ptr": "billing_projected",
-  "outbound exchange 0 -": "exchange", "outbound exchange 0 ptr": "exchange",
+  "outbound exchange 0 -": "kept", "outbound exchange 0 ptr": "kept",
   "outbound exchange null -": "exchange", "outbound exchange null ptr": "exchange",
   "outbound exchange 2 -": "exchange", "outbound exchange 2 ptr": "exchange",
   "inbound on 0 -": "initiator", "inbound on 0 ptr": "initiator",
@@ -115,7 +117,7 @@ const EXPECTED: Readonly<Record<string, CustodyRowSource>> = {
   "inbound off null -": "custody_extra", "inbound off null ptr": "custody_extra",
   // W2: the receipt's new arm — a bill line projected with its pointer (ruling 215).
   "inbound off 2 -": "unexplained", "inbound off 2 ptr": "billing_projected",
-  "inbound exchange 0 -": "exchange", "inbound exchange 0 ptr": "exchange",
+  "inbound exchange 0 -": "kept", "inbound exchange 0 ptr": "kept",
   "inbound exchange null -": "exchange", "inbound exchange null ptr": "exchange",
   "inbound exchange 2 -": "exchange", "inbound exchange 2 ptr": "exchange",
 };

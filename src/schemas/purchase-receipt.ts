@@ -115,8 +115,8 @@ export interface PurchaseReceiptLineItemType {
    * fulfillment row's `quantity_ordered` is the order's.
    *
    * - a number: the purchase's line at this path. `0` is a KEPT row — the
-   *   purchase closed the line while its units were held (ruling 47, which keeps
-   *   the inbound booking) — and is unambiguous, because a purchase line is
+   *   purchase removed the line once the warehouse had handled it (ruling 323)
+   *   — and is unambiguous, because a purchase line is
    *   never stored at 0.
    * - `null`: the purchase has no line here — a supplier sent something the PO
    *   lacks (ruling 35).

@@ -17,25 +17,27 @@
  * ## Which rows
  *
  * A row is selected when ALL of these hold, and each one keeps another input from
- * being counted twice or a history row from being resurrected:
+ * being counted twice:
  *
  * - it is a LINE, at a path the projection does not already carry — the
  *   substitution netting and the exchange legs have already put their rows in;
- * - `quantity_ordered !== 0`. 🔴 **`0` is a KEPT row**: the order removed the
- *   line while its units were out, and the booking's history is owned by
- *   `buildKeptBooking` in `api-cloudrun/src/lib/bookingReconcile.ts` and
- *   {@link hasCustodyHistory}. Re-projecting it would book it a second time.
  * - it names no `substituted_for` entry, and sits in no substitution's subtree
  *   (`isSubstitutionRow`, over EVERY anchor — a spent one included, which is
  *   what keeps today's answer for a substitute whose X left the order);
- * - it asks for something: `quantity_ordered ?? quantity` is above 0.
+ * - it asks for something: the number it books at (next) is above 0.
  *
  * ## At what quantity
  *
- * At the row's ORDERED number, `quantity_ordered ?? quantity` — not the picker's.
- * The picker's number is an override applied afterwards by the reconcile's own
- * `pickerQuantityByPath` rule, which is how an invoice-only row the picker
- * lowered to 0 keeps its paperwork quantity beside a physical one of 0.
+ * At the row's ORDERED number where it states a positive one, else at its own
+ * `quantity`. The picker's number is an override applied afterwards by the
+ * reconcile's own `pickerQuantityByPath` rule, which is how an invoice-only row
+ * the picker lowered to 0 keeps its paperwork quantity beside a physical one of 0.
+ *
+ * 🔴 **A KEPT row (`quantity_ordered: 0`) books at its `quantity`** (ruling 323):
+ * the order removed the line but the warehouse had handled the row, so the row
+ * stays, and its units not yet out stay reserved until the fulfillment changes.
+ * The selected row still carries its `quantity_ordered: 0`, and the booking's
+ * `quantity_ordered` must take that, never the physical number.
  *
  * ## Where they go
  *
@@ -65,9 +67,9 @@ export interface FulfillmentRowFields {
 
 const key = (path: readonly string[]): string => path.join("/");
 
-/** The quantity a selected row books at: what was ORDERED, else what the row holds. */
-function orderedQuantity(row: BookingRowShape & FulfillmentRowFields): number {
-  return row.quantity_ordered ?? row.quantity ?? 0;
+/** The quantity a selected row books at: what was ORDERED, else (none stated, or a kept row's 0) what the row holds. */
+function bookedQuantity(row: BookingRowShape & FulfillmentRowFields): number {
+  return row.quantity_ordered || (row.quantity ?? 0);
 }
 
 /**
@@ -88,16 +90,15 @@ export function fulfillmentOnlyBookingRows<R extends BookingRowShape & Fulfillme
   return fulfillmentRows.filter((row) =>
     isLineItemType(row.type) &&
     !carried.has(key(row.path)) &&
-    row.quantity_ordered !== 0 &&
     (row.substituted_for?.length ?? 0) === 0 &&
     !isSubstitutionRow(row.path, anchors) &&
-    orderedQuantity(row) > 0
+    bookedQuantity(row) > 0
   );
 }
 
 /**
- * {@link fulfillmentOnlyBookingRows}, placed into the projection at their ordered
- * quantity.
+ * {@link fulfillmentOnlyBookingRows}, placed into the projection at the
+ * quantity each books at.
  *
  * Returns `items` ITSELF when no row qualifies, so a caller can assert by
  * reference that an order with no fulfillment-only row is untouched — the same
@@ -115,7 +116,7 @@ export function withFulfillmentOnlyRows<T extends BookingRowShape>(
   const rows = fulfillmentOnlyBookingRows(items.map((i) => i.path), fulfillmentRows, anchors);
   if (rows.length === 0) return items;
   const survivors = new Set(rows);
-  const survivorAs = new Map(rows.map((row) => [row, { ...row, quantity: orderedQuantity(row) }] as const));
+  const survivorAs = new Map(rows.map((row) => [row, { ...row, quantity: bookedQuantity(row) }] as const));
   return interleaveStoredOnlyRows<T & FulfillmentRowFields>(items, {
     stored: fulfillmentRows,
     survivors,

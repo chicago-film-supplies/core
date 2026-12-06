@@ -8,7 +8,6 @@ import {
   isKeptBooking,
   emptyBookingsBreakdown,
   keptBooking,
-  grainKeep,
   hasCustodyHistory,
   isBookingClosed,
   isOrderBookingsClosed,
@@ -335,37 +334,6 @@ Deno.test("liveCustody — prepped always, out only on a rental", () => {
   assertEquals(liveCustody({ type: "rental", breakdown: sample({ ended: 3 }) }), 0);
 });
 
-Deno.test("grainKeep — decision 3 cases", async (t) => {
-  await t.step("two groups on one leg, A prepped: removing B keeps nothing", () => {
-    const k = grainKeep(2, [{ key: "A", before: 2, after: 2 }, { key: "B", before: 3, after: 0 }]);
-    assertEquals(k.kept, 0);
-    assertEquals(k.byRow.size, 0);
-  });
-  await t.step("removing A keeps nothing: B's order still covers the prepped units", () => {
-    const k = grainKeep(2, [{ key: "A", before: 2, after: 0 }, { key: "B", before: 3, after: 3 }]);
-    assertEquals(k.kept, 0);
-  });
-  await t.step("removing both: the shortfall lands on the removed rows in order", () => {
-    const k = grainKeep(4, [{ key: "A", before: 2, after: 0 }, { key: "B", before: 3, after: 0 }]);
-    assertEquals(k.kept, 4);
-    assertEquals([...k.byRow], [["A", 2], ["B", 2]]);
-  });
-  await t.step("shrink 5 → 1 with live 3: that row keeps 2", () => {
-    const k = grainKeep(3, [{ key: "A", before: 5, after: 1 }]);
-    assertEquals(k.kept, 2);
-    assertEquals(k.byRow.get("A"), 2);
-  });
-  await t.step("a remainder beyond every decrease goes to the last decreasing row", () => {
-    const k = grainKeep(6, [{ key: "A", before: 2, after: 0 }, { key: "B", before: 1, after: 0 }]);
-    assertEquals([...k.byRow], [["A", 2], ["B", 4]]);
-  });
-  await t.step("no decreasing row: kept is reported, nothing is allocated", () => {
-    const k = grainKeep(3, [{ key: "A", before: 1, after: 1 }]);
-    assertEquals(k.kept, 2);
-    assertEquals(k.byRow.size, 0);
-  });
-});
-
 // ── cleaning / maintenance (custody-actions P2b) ────────────────────
 
 Deno.test("P2b: a stored breakdown with no cleaning/maintenance key reads them as 0", () => {
@@ -620,25 +588,26 @@ Deno.test("trackedUnitSets: a stored null reads as empty sets on a SEEDED produc
   assert(trackedUnitSets(unnamed, true) !== trackedUnitSets(unnamed, true));
 });
 
-Deno.test("keptBooking: the plan goes, the history stays, and the status is DERIVED on both ladders (ruling 234)", () => {
+Deno.test("keptBooking: history stays, the plan is what the kept rows hold beyond it, status DERIVED (rulings 234, 323)", () => {
   const bd = (b: Partial<Booking["breakdown"]>) => ({ ...emptyBookingsBreakdown(), ...b });
-  // Outbound: a rental with 2 still committed and 1 out. Before C13 the outbound
-  // builder kept its stored status; now both ladders read it off what is left.
-  assertEquals(keptBooking({ ladder: "outbound", type: "rental", breakdown: bd({ quoted: 1, committed: 2, held: 1 }) }), {
-    breakdown: bd({ held: 1 }),
-    quantity: 1,
-    quantity_ordered: 0,
-    status: "active",
-  });
-  // Inbound: a Buy with 3 still on order and 1 received — the received unit is all that is kept.
-  assertEquals(keptBooking({ ladder: "inbound", type: "sale", breakdown: bd({ committed: 3, staged: 1 }) }), {
-    breakdown: bd({ staged: 1 }),
-    quantity: 1,
-    quantity_ordered: 0,
-    status: "staged",
-  });
-  // Every unit back: complete on both ladders.
   for (const ladder of ["outbound", "inbound"] as const) {
-    assertEquals(keptBooking({ ladder, type: "rental", breakdown: bd({ committed: 1, ended: 2 }) }).status, "complete", ladder);
+    // Ordered 5, 3 out, line removed: the row stays 5, so 2 stay reserved and the booking stays open.
+    assertEquals(keptBooking({ ladder, type: "rental", breakdown: bd({ committed: 2, held: 3 }) }, 5), {
+      breakdown: bd({ committed: 2, held: 3 }),
+      quantity: 5,
+      quantity_ordered: 0,
+      status: "active",
+    }, ladder);
+    // No row left: the stored plan, quoted included, goes.
+    assertEquals(keptBooking({ ladder, type: "rental", breakdown: bd({ quoted: 1, committed: 2, held: 1 }) }, 0), {
+      breakdown: bd({ held: 1 }),
+      quantity: 1,
+      quantity_ordered: 0,
+      status: "active",
+    }, ladder);
+    // Rows below history (an over-receipt) never make a negative plan.
+    assertEquals(keptBooking({ ladder, type: "rental", breakdown: bd({ ended: 3 }) }, 2).breakdown, bd({ ended: 3 }), ladder);
+    // Every unit back and the row lowered to them: complete on both ladders.
+    assertEquals(keptBooking({ ladder, type: "rental", breakdown: bd({ committed: 1, ended: 2 }) }, 2).status, "complete", ladder);
   }
 });

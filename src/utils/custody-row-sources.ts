@@ -13,13 +13,16 @@
  * |---|---|---|
  * | `initiator` | the initiator's own custody line | a booking initiator line is at its path |
  * | `substitution` | a stand-in Y, or one of its components | a `substituted_for` entry, or at/below an anchor |
+ * | `kept` | a line an edit removed once the warehouse had handled it | `quantity_ordered: 0` |
  * | `exchange` | a unit of a projection-staged exchange | under an exchange pair the INITIATOR does not carry |
- * | `kept` | a line an edit removed while its units were live | `quantity_ordered: 0` |
  * | `custody_extra` | a line custody added that the initiator lacks | `quantity_ordered: null` (per {@link ROW_SOURCE_RULES}) |
  * | `billing_projected` | a billing-only line projected so it reaches custody | a positive `quantity_ordered` AND a non-empty `billing_lines` pointer |
  * | `unexplained` | none of these — a finding | — |
  *
- * **Precedence is the table's order**, top first, on both ladders.
+ * **Precedence is the table's order**, top first, on both ladders. `kept` is
+ * ahead of `exchange` (core#160): an exchange leg the initiator carried and
+ * later removed is also "under a pair the initiator does not carry", while a
+ * projection-staged exchange unit states `null`, so only a removal leaves a `0`.
  *
  Where the two ladders read a signature differently, the answer is a declared
  * {@link ROW_SOURCE_RULES} cell with its reason, never a branch here.
@@ -179,10 +182,10 @@ export function custodyRowSources<T extends CustodyRowSourceRow>(
       ? "initiator"
       : substitutes && ((row.substituted_for?.length ?? 0) > 0 || isSubstitutionRow(row.path, anchors))
       ? "substitution"
-      : row.path[0] !== undefined && exchangeLegs.has(row.path[0])
-      ? "exchange"
       : q === 0
       ? "kept"
+      : row.path[0] !== undefined && exchangeLegs.has(row.path[0])
+      ? "exchange"
       : q === null
       ? unstated
       : typeof q === "number" && q > 0 && (row.billing_lines?.length ?? 0) > 0

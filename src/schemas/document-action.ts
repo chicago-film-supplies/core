@@ -122,7 +122,7 @@ export const DOCUMENT_ACTIONS: Readonly<Record<DocumentActionId, DocumentActionD
   credit_overbilling: { roles: ["initiator"], per_line: false, description: "Credit what the billing documents over-billed." },
   close_remaining: { roles: ["initiator"], per_line: false, description: "Close every open line." },
   close_item: { roles: ["initiator"], per_line: true, description: "Close one open line." },
-  remove_item: { roles: ["initiator"], per_line: true, description: "Remove a line nothing has billed or moved." },
+  remove_item: { roles: ["initiator"], per_line: true, description: "Remove a line; what was handled or billed stays where it happened." },
   change_basis: { roles: ["initiator"], per_line: true, description: "Move a line nothing has billed or moved between flat and time." },
   add_credit: { roles: ["billing", "initiator"], per_line: false, description: "Credit billed lines, net of prior credits." },
   issue: { roles: ["billing"], per_line: false, description: "Issue the draft to Xero." },
