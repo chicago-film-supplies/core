@@ -22,7 +22,6 @@ import {
   type PurchaseLandedCost,
   type StockMethodType,
   type PurchaseRentalItemInputType,
-  purchaseItemBasis,
   type PurchaseItem,
   isLineItemType,
   isPurchaseLine,
@@ -190,34 +189,29 @@ export function allocateLandedCostCents(
  * - `remove` — nothing is left, so the line goes, as an order line does
  *   (ruling 47). Its inbound booking is KEPT while it holds custody, at
  *   `quantity_ordered: 0`, and deleted while it is only a plan;
- * - `end_window` — a TIME charge keeps its quantity and its pair's charge
- *   window ends at the close (ruling 63): its bills metered the time, and a
- *   carrier line simply stops, as an order ends a hire early by shortening
- *   its pair.
+ * - `keep` — a charge: a close never touches one (owner, 2026-12-06, reversing
+ *   that part of rulings 47 and 63).
  */
 export type PurchaseLineCloseOutcome =
   | { kind: "lower"; quantity: number }
   | { kind: "remove" }
-  | { kind: "end_window" };
+  | { kind: "keep" };
 
 /**
  * **What a close leaves a line holding** (one-document-model Phase 5, ruling 47).
  * A close is a quantity edit: a buy or subrent line drops to what its row has
- * received (`custody`, from `custodyBySourceItem`), a flat charge to what was
- * billed (never above what was ordered), and a line left with nothing is
- * removed. A TIME charge ends its pair's window instead (ruling 63).
+ * received (`custody`, from `custodyBySourceItem`), and one left with nothing is
+ * removed. A charge is kept as it stands.
  *
- * Only the facts both sides need live here; restating the money, keeping the
- * booking and moving the window are the writer's.
+ * Only the facts both sides need live here; restating the money and keeping the
+ * booking are the writer's.
  *
  * @param item - The purchase line
  * @param custody - The row's custody (`custodyBySourceItem`)
- * @param billedUnits - What the billing fold bills at the line, ACTED (`actedBilledUnits`, ruling 42)
  */
 export function purchaseLineCloseOutcome(
   item: PurchaseItem,
   custody: InitiatorLineCustody,
-  billedUnits: number,
 ): PurchaseLineCloseOutcome {
   const to = (quantity: number): PurchaseLineCloseOutcome =>
     quantity === 0 ? { kind: "remove" } : { kind: "lower", quantity };
@@ -227,8 +221,7 @@ export function purchaseLineCloseOutcome(
       return to(lineCloseQuantity(item.quantity, custody));
     case "service":
     case "replacement":
-      if (purchaseItemBasis(item) === "time") return { kind: "end_window" };
-      return to(Math.min(item.quantity, billedUnits));
+      return { kind: "keep" };
     default: {
       const unreachable: never = item;
       throw new Error(`purchaseLineCloseOutcome: unknown item ${JSON.stringify(unreachable)}`);

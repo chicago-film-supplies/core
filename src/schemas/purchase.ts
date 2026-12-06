@@ -2143,12 +2143,11 @@ export const UpdatePurchaseInput: z.ZodType<UpdatePurchaseInputType> = z.object(
 /**
  * Input for a short close or a cancel.
  *
- * Lowers each named buy or subrent item's `quantity` to what was received and a
- * flat charge's to what was billed, restating its money; a line with nothing
- * left is REMOVED, its inbound booking kept while it holds custody
- * (`purchaseLineCloseOutcome`, ruling 47). A time charge keeps its quantity and
- * its pair's charge window ends (ruling 63). `path_purchase_items` absent closes
- * every such item; a cancel is a close of a purchase with nothing received. Billed beyond what was received is
+ * Lowers each named buy or subrent item's `quantity` to what was received,
+ * restating its money; a line with nothing left is REMOVED, its inbound booking
+ * kept while it holds custody (`purchaseLineCloseOutcome`, ruling 47). A charge
+ * is never closed. `path_purchase_items` absent closes every such item; a close
+ * that leaves no line is a cancel. Billed beyond what was received is
  * a diff entry the operator credits by hand; a close raises no credit.
  */
 export interface ClosePurchaseInputType {

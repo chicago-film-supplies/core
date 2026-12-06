@@ -836,4 +836,8 @@ Deno.test("🔴 ruling 336: an order offers Close, whole and per line, and does 
   for (const status of ["draft", "quoted", "complete", "canceled"] as const) assertEquals(closes(advOrder([["cam", 5]], status)), [], status);
   const charge = { ...o, items: o.items.map((i) => "quantity" in i ? { ...i, type: "service" } : i) } as unknown as OfferOrder;
   assertEquals(closes(charge), []);
+  // Nothing out, but a delivery charge is on the order: it stays, so this is a close, not a cancel.
+  const both = advOrder([["cam", 5], ["van", 1]]);
+  const withCharge = { ...both, items: both.items.map((i) => i.uid === "van" ? { ...i, type: "service" } : i) } as unknown as OfferOrder;
+  assertEquals(closes(withCharge), [["close_remaining", "close"], ["close_item:dest/cam", undefined]]);
 });

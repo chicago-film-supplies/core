@@ -151,7 +151,7 @@ function assertPurchaseBillAction(b: PurchaseBill, r: OldBillRequest): void {
 // The gaps and side-only entries are cells of `ACTION_OFFER_CELLS`; their one
 // shrink-only baseline is `tests/sided.test.ts`.
 
-Deno.test("purchaseItemClosable: units to arrive, an unbilled charge, a time line's open window; never a subrent with units out", () => {
+Deno.test("purchaseItemClosable: units to arrive; never a charge, nor a subrent with units out", () => {
   // A line is closable exactly when the catalog offers `close_item` on it.
   const closable = (item: PurchaseActionItem, custody = NONE, end: string | null = null) =>
     offer(offersOf(po([item], "active", [], end), { [item.path[0]]: custody }), `close_item:${item.path.join("/")}`) !== undefined;
@@ -161,16 +161,9 @@ Deno.test("purchaseItemClosable: units to arrive, an unbilled charge, a time lin
   // One of two arrived and is still out: the API refuses this close (the subrent plan, D4).
   assert(!closable(subrent(), { received: 1, returned: 0 }));
   assert(closable(subrent(), { received: 1, returned: 1 }));
-  assert(closable(charge()));
-  assert(closable(charge({ billed: 1 })));
-  assert(!closable(charge({ billed: 2 })));
-  assert(!closable(charge({ billed: 3 })), "an over-billed charge has nothing left to cancel");
-  // Ruling 63: a time line's close ends its pair's window, so only an open window closes.
-  assert(closable(timeCharge()), "a standing hire runs on");
-  assert(closable(timeCharge(), NONE, AFTER));
-  assert(!closable(timeCharge(), NONE, BEFORE), "a window already ended has nothing to close");
-  const noPair = { ...po([timeCharge()]), destinations: [] };
-  assertEquals(offer(purchaseActionsFor(noPair, ctx()), "close_item:c"), undefined, "no pair, no window to end: fail closed");
+  // A close moves units, never billing: no charge is ever closed (owner, 2026-12-06).
+  for (const c of [charge(), charge({ billed: 1 }), timeCharge()]) assert(!closable(c));
+  assert(!closable(timeCharge(), NONE, AFTER), "an open charge window is not ended by a close");
 });
 
 Deno.test("purchaseItemTouched: custody, a bill, and a time line a bill names — billed is the fold (ruling 42)", () => {
@@ -230,16 +223,15 @@ Deno.test("close: only an OPEN purchase (committed or active), and only with som
   assertEquals(offer(offersOf(po([buy()]), { b: { received: 3 } }), "close_remaining"), undefined);
 });
 
-Deno.test("close outcome: cancel only when nothing was received or billed", () => {
+Deno.test("close outcome: cancel only when the close leaves no line", () => {
   const outcome = (items: PurchaseActionItem[], got: Got = {}, extra: Partial<PurchaseOfferContext> = {}) =>
     offer(offersOf(po(items), got, extra), "close_remaining")?.outcome;
   assertEquals(outcome([buy()]), "cancel");
   assertEquals(outcome([buy()], { b: { received: 1 } }), "close");
-  // A part-billed flat charge keeps its billed unit, so the purchase ends complete.
-  assertEquals(outcome([charge({ billed: 1 })]), "close");
-  // An unbilled time charge cancels; a billed one stays, its window ended (ruling 63).
-  assertEquals(outcome([timeCharge()]), "cancel");
-  assertEquals(outcome([timeCharge({ billed: 1 })]), "close");
+  // A charge stays through a close, billed or not, so the purchase is not canceled.
+  assertEquals(outcome([buy(), charge()]), "close");
+  assertEquals(outcome([buy(), timeCharge()]), "close");
+  assertEquals(outcome([charge()]), undefined, "charges alone leave nothing to close");
   // A billed, unreceived buy cancels too: the excess is a diff entry to credit by hand.
   assertEquals(outcome([buy({ billed: 1 })]), "cancel");
 });
@@ -292,7 +284,6 @@ Deno.test("change_basis: only an untouched line; remove_item: every line (ruling
   assertEquals(keys(billed).filter((k) => /remove|basis/.test(k)), ["remove_item:c"]);
   // A received line and a billed one may be removed: the receipt row stays, and the bill keeps its line.
   assert(offer(offersOf(po([buy({ billed: 2 })]), { b: { received: 2 } }), "remove_item:b"));
-  assert(offer(billed, "close_item:c"), "a billed time line offers Close instead");
 });
 
 /** A bill for the void rules: pushed, live and unsettled unless told otherwise. Its lines are `[path, quantity]`. */

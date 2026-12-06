@@ -675,6 +675,12 @@ export interface DocumentOnlyLines {
 export interface BilledByPath {
   /** Keyed by the initiator-relative `path.join("/")`. A path nothing bills has no entry. */
   byPath: Map<string, BilledAtPath>;
+  /**
+   * Net units billed under a divider the initiator does not carry, by the same
+   * key. They bill no initiator line, so they are never in {@link byPath}; a
+   * custody row kept at that path (its group or leg removed) is compared with them.
+   */
+  authored: Map<string, number>;
   /** What the documents bill that the initiator does not carry. */
   document_only: DocumentOnlyLines;
   /** Live billing documents whose scope was summed. */
@@ -1100,6 +1106,7 @@ export function billedByPath<S extends Side>(
     const entry = at(k);
     entry.time_credits = [...(entry.time_credits ?? []), ...credits];
   };
+  const authoredUnits = new Map<string, number>();
   /** Stand-in units credited to an initiator path through a substitute, before the ratio walk. */
   const substituteCredit = new Map<string, number>();
 
@@ -1179,7 +1186,10 @@ export function billedByPath<S extends Side>(
         continue;
       }
       // Rule 3: a row under a divider the document authored bills no initiator line.
-      if (isInInvoiceAuthoredSubtree(path, scopeUid, authored)) continue;
+      if (isInInvoiceAuthoredSubtree(path, scopeUid, authored)) {
+        authoredUnits.set(key(rel), (authoredUnits.get(key(rel)) ?? 0) + baseUnits - rev.units);
+        continue;
+      }
       // Rule 4: an extension row bills days on units other rows billed; a credit of one nets nothing.
       if (isInExtensionSection(path, scopeUid, extensionTargets)) {
         if (ctx.base === 1) {
@@ -1243,6 +1253,7 @@ export function billedByPath<S extends Side>(
   const keptKeys = kept.map(([k]) => k);
   return {
     byPath,
+    authored: authoredUnits,
     document_only: {
       lines: kept.map(([, e]) => ({ ...e.line, quantity: e.quantity })),
       amount_cents: new Map(kept.map(([k, e]) => [k, e.cents] as const)),
@@ -1782,7 +1793,7 @@ export function accountInitiator(
     // An exchange unit is shown, never owed (decision 8), here as on a line:
     // a row under a custody-authored exchange leg (ruling 82) bills nothing.
     if (isExchangeLine(row.item)) continue;
-    const billed = fold.byPath.get(k)?.quantity ?? 0;
+    const billed = (fold.byPath.get(k)?.quantity ?? 0) + (fold.authored.get(k) ?? 0);
     if (row.quantity === billed) continue;
     custodyOnly.push({ path: k === "" ? [] : k.split("/"), item: row.item, custody: row.quantity, billed });
   }

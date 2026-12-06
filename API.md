@@ -2500,12 +2500,11 @@ const ClosePurchaseInput: z.ZodType<ClosePurchaseInputType>;
 
 Input for a short close or a cancel.
 
-Lowers each named buy or subrent item's `quantity` to what was received and a
-flat charge's to what was billed, restating its money; a line with nothing
-left is REMOVED, its inbound booking kept while it holds custody
-(`purchaseLineCloseOutcome`, ruling 47). A time charge keeps its quantity and
-its pair's charge window ends (ruling 63). `path_purchase_items` absent closes
-every such item; a cancel is a close of a purchase with nothing received. Billed beyond what was received is
+Lowers each named buy or subrent item's `quantity` to what was received,
+restating its money; a line with nothing left is REMOVED, its inbound booking
+kept while it holds custody (`purchaseLineCloseOutcome`, ruling 47). A charge
+is never closed. `path_purchase_items` absent closes every such item; a close
+that leaves no line is a cancel. Billed beyond what was received is
 a diff entry the operator credits by hand; a close raises no credit.
 
 ```ts
@@ -30136,12 +30135,11 @@ const ClosePurchaseInput: z.ZodType<ClosePurchaseInputType>;
 
 Input for a short close or a cancel.
 
-Lowers each named buy or subrent item's `quantity` to what was received and a
-flat charge's to what was billed, restating its money; a line with nothing
-left is REMOVED, its inbound booking kept while it holds custody
-(`purchaseLineCloseOutcome`, ruling 47). A time charge keeps its quantity and
-its pair's charge window ends (ruling 63). `path_purchase_items` absent closes
-every such item; a cancel is a close of a purchase with nothing received. Billed beyond what was received is
+Lowers each named buy or subrent item's `quantity` to what was received,
+restating its money; a line with nothing left is REMOVED, its inbound booking
+kept while it holds custody (`purchaseLineCloseOutcome`, ruling 47). A charge
+is never closed. `path_purchase_items` absent closes every such item; a close
+that leaves no line is a cancel. Billed beyond what was received is
 a diff entry the operator credits by hand; a close raises no credit.
 
 ```ts
@@ -43787,6 +43785,7 @@ interface BilledAtPath {
 ```ts
 interface BilledByPath {
   byPath: Map<string, BilledAtPath>;
+  authored: Map<string, number>;
   document_only: DocumentOnlyLines;
   compared: string[];
   unaligned: string[];
@@ -44871,12 +44870,10 @@ interface BillingOfferDocuments {
 ### `CLOSE_RULES`
 
 **How each side's Close differs** (custody unification ruling 336). Both sides
-offer it, per line and whole, and it drops the units custody has not moved:
-
-- `waits_for_return` — a rental line with units still out is not closed, and
-  holds the whole close back;
-- `drops_unbilled_charges` — a line that moves no custody drops its unbilled
-  units, or ends its pair's charge window on a time basis.
+offer it, per line and whole, and it drops the units custody has not moved. It
+never touches a charge, on either side (owner, 2026-12-06). The one difference:
+`waits_for_return`, where a rental line with units still out is not closed and
+holds the whole close back.
 
 ```ts
 const CLOSE_RULES: Sided<CloseRuleKey, boolean>;
@@ -44899,7 +44896,7 @@ interface CappedCreditLine {
 What a close does differently by side: the keys of {@link CLOSE_RULES}.
 
 ```ts
-type CloseRuleKey = "waits_for_return" | "drops_unbilled_charges";
+type CloseRuleKey = "waits_for_return";
 ```
 
 ### `CreditActionRequest`
@@ -56288,10 +56285,8 @@ What a close does to one line ({@link purchaseLineCloseOutcome}):
 - `remove` — nothing is left, so the line goes, as an order line does
   (ruling 47). Its inbound booking is KEPT while it holds custody, at
   `quantity_ordered: 0`, and deleted while it is only a plan;
-- `end_window` — a TIME charge keeps its quantity and its pair's charge
-  window ends at the close (ruling 63): its bills metered the time, and a
-  carrier line simply stops, as an order ends a hire early by shortening
-  its pair.
+- `keep` — a charge: a close never touches one (owner, 2026-12-06, reversing
+  that part of rulings 47 and 63).
 
 ```ts
 type PurchaseLineCloseOutcome = typeLiteral | typeLiteral | typeLiteral;
@@ -56461,22 +56456,20 @@ The product an item ORDERS — a sale or rental line's uid — or `undefined`: a
 service line's `uid_product` is attribution, and a replacement's twin is not
 an order.
 
-### `purchaseLineCloseOutcome(item: PurchaseItem, custody: InitiatorLineCustody, billedUnits: number): PurchaseLineCloseOutcome`
+### `purchaseLineCloseOutcome(item: PurchaseItem, custody: InitiatorLineCustody): PurchaseLineCloseOutcome`
 
 **What a close leaves a line holding** (one-document-model Phase 5, ruling 47).
 A close is a quantity edit: a buy or subrent line drops to what its row has
-received (`custody`, from `custodyBySourceItem`), a flat charge to what was
-billed (never above what was ordered), and a line left with nothing is
-removed. A TIME charge ends its pair's window instead (ruling 63).
+received (`custody`, from `custodyBySourceItem`), and one left with nothing is
+removed. A charge is kept as it stands.
 
-Only the facts both sides need live here; restating the money, keeping the
-booking and moving the window are the writer's.
+Only the facts both sides need live here; restating the money and keeping the
+booking are the writer's.
 
 **Parameters**
 
 - `item` — The purchase line
 - `custody` — The row's custody (`custodyBySourceItem`)
-- `billedUnits` — What the billing fold bills at the line, ACTED (`actedBilledUnits`, ruling 42)
 
 ### `purchaseLineReceiptTargetCents(line: Pick<PurchaseSaleItem, "amount_cents" | "quantity" | "landed_costs" | "price">, quantityReceived: number): number`
 

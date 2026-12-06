@@ -1174,7 +1174,7 @@
           "kind": "interface",
           "name": "ClosePurchaseInputType",
           "declaration": "interface ClosePurchaseInputType {\n  path_purchase_items?: string[][];\n  version: number;\n}",
-          "doc": "Input for a short close or a cancel.\n\nLowers each named buy or subrent item's `quantity` to what was received and a\nflat charge's to what was billed, restating its money; a line with nothing\nleft is REMOVED, its inbound booking kept while it holds custody\n(`purchaseLineCloseOutcome`, ruling 47). A time charge keeps its quantity and\nits pair's charge window ends (ruling 63). `path_purchase_items` absent closes\nevery such item; a cancel is a close of a purchase with nothing received. Billed beyond what was received is\na diff entry the operator credits by hand; a close raises no credit."
+          "doc": "Input for a short close or a cancel.\n\nLowers each named buy or subrent item's `quantity` to what was received,\nrestating its money; a line with nothing left is REMOVED, its inbound booking\nkept while it holds custody (`purchaseLineCloseOutcome`, ruling 47). A charge\nis never closed. `path_purchase_items` absent closes every such item; a close\nthat leaves no line is a cancel. Billed beyond what was received is\na diff entry the operator credits by hand; a close raises no credit."
         },
         {
           "kind": "interface",
@@ -14313,7 +14313,7 @@
           "kind": "interface",
           "name": "ClosePurchaseInputType",
           "declaration": "interface ClosePurchaseInputType {\n  path_purchase_items?: string[][];\n  version: number;\n}",
-          "doc": "Input for a short close or a cancel.\n\nLowers each named buy or subrent item's `quantity` to what was received and a\nflat charge's to what was billed, restating its money; a line with nothing\nleft is REMOVED, its inbound booking kept while it holds custody\n(`purchaseLineCloseOutcome`, ruling 47). A time charge keeps its quantity and\nits pair's charge window ends (ruling 63). `path_purchase_items` absent closes\nevery such item; a cancel is a close of a purchase with nothing received. Billed beyond what was received is\na diff entry the operator credits by hand; a close raises no credit."
+          "doc": "Input for a short close or a cancel.\n\nLowers each named buy or subrent item's `quantity` to what was received,\nrestating its money; a line with nothing left is REMOVED, its inbound booking\nkept while it holds custody (`purchaseLineCloseOutcome`, ruling 47). A charge\nis never closed. `path_purchase_items` absent closes every such item; a close\nthat leaves no line is a cancel. Billed beyond what was received is\na diff entry the operator credits by hand; a close raises no credit."
         },
         {
           "kind": "variable",
@@ -20739,7 +20739,7 @@
         {
           "kind": "interface",
           "name": "BilledByPath",
-          "declaration": "interface BilledByPath {\n  byPath: Map<string, BilledAtPath>;\n  document_only: DocumentOnlyLines;\n  compared: string[];\n  unaligned: string[];\n  credits_unkeyed: string[];\n  documents: Map<string, BilledDocument>;\n}",
+          "declaration": "interface BilledByPath {\n  byPath: Map<string, BilledAtPath>;\n  authored: Map<string, number>;\n  document_only: DocumentOnlyLines;\n  compared: string[];\n  unaligned: string[];\n  credits_unkeyed: string[];\n  documents: Map<string, BilledDocument>;\n}",
           "doc": ""
         },
         {
@@ -21420,7 +21420,7 @@
           "kind": "variable",
           "name": "CLOSE_RULES",
           "declaration": "const CLOSE_RULES: Sided<CloseRuleKey, boolean>;",
-          "doc": "**How each side's Close differs** (custody unification ruling 336). Both sides\noffer it, per line and whole, and it drops the units custody has not moved:\n\n- `waits_for_return` — a rental line with units still out is not closed, and\n  holds the whole close back;\n- `drops_unbilled_charges` — a line that moves no custody drops its unbilled\n  units, or ends its pair's charge window on a time basis."
+          "doc": "**How each side's Close differs** (custody unification ruling 336). Both sides\noffer it, per line and whole, and it drops the units custody has not moved. It\nnever touches a charge, on either side (owner, 2026-12-06). The one difference:\n`waits_for_return`, where a rental line with units still out is not closed and\nholds the whole close back."
         },
         {
           "kind": "interface",
@@ -21431,7 +21431,7 @@
         {
           "kind": "typeAlias",
           "name": "CloseRuleKey",
-          "declaration": "type CloseRuleKey = \"waits_for_return\" | \"drops_unbilled_charges\";",
+          "declaration": "type CloseRuleKey = \"waits_for_return\";",
           "doc": "What a close does differently by side: the keys of {@link CLOSE_RULES}."
         },
         {
@@ -27441,7 +27441,7 @@
           "kind": "typeAlias",
           "name": "PurchaseLineCloseOutcome",
           "declaration": "type PurchaseLineCloseOutcome = typeLiteral | typeLiteral | typeLiteral;",
-          "doc": "What a close does to one line ({@link purchaseLineCloseOutcome}):\n\n- `lower` — its `quantity` drops to `quantity` (≥ 1), money restated;\n- `remove` — nothing is left, so the line goes, as an order line does\n  (ruling 47). Its inbound booking is KEPT while it holds custody, at\n  `quantity_ordered: 0`, and deleted while it is only a plan;\n- `end_window` — a TIME charge keeps its quantity and its pair's charge\n  window ends at the close (ruling 63): its bills metered the time, and a\n  carrier line simply stops, as an order ends a hire early by shortening\n  its pair."
+          "doc": "What a close does to one line ({@link purchaseLineCloseOutcome}):\n\n- `lower` — its `quantity` drops to `quantity` (≥ 1), money restated;\n- `remove` — nothing is left, so the line goes, as an order line does\n  (ruling 47). Its inbound booking is KEPT while it holds custody, at\n  `quantity_ordered: 0`, and deleted while it is only a plan;\n- `keep` — a charge: a close never touches one (owner, 2026-12-06, reversing\n  that part of rulings 47 and 63)."
         },
         {
           "kind": "function",
@@ -27575,8 +27575,8 @@
         {
           "kind": "function",
           "name": "purchaseLineCloseOutcome",
-          "signature": "purchaseLineCloseOutcome(item: PurchaseItem, custody: InitiatorLineCustody, billedUnits: number): PurchaseLineCloseOutcome",
-          "doc": "**What a close leaves a line holding** (one-document-model Phase 5, ruling 47).\nA close is a quantity edit: a buy or subrent line drops to what its row has\nreceived (`custody`, from `custodyBySourceItem`), a flat charge to what was\nbilled (never above what was ordered), and a line left with nothing is\nremoved. A TIME charge ends its pair's window instead (ruling 63).\n\nOnly the facts both sides need live here; restating the money, keeping the\nbooking and moving the window are the writer's.",
+          "signature": "purchaseLineCloseOutcome(item: PurchaseItem, custody: InitiatorLineCustody): PurchaseLineCloseOutcome",
+          "doc": "**What a close leaves a line holding** (one-document-model Phase 5, ruling 47).\nA close is a quantity edit: a buy or subrent line drops to what its row has\nreceived (`custody`, from `custodyBySourceItem`), and one left with nothing is\nremoved. A charge is kept as it stands.\n\nOnly the facts both sides need live here; restating the money and keeping the\nbooking are the writer's.",
           "paramTags": [
             {
               "name": "item",
@@ -27585,10 +27585,6 @@
             {
               "name": "custody",
               "doc": "The row's custody (`custodyBySourceItem`)"
-            },
-            {
-              "name": "billedUnits",
-              "doc": "What the billing fold bills at the line, ACTED (`actedBilledUnits`, ruling 42)"
             }
           ],
           "returnsTag": null

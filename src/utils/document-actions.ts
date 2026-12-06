@@ -74,7 +74,6 @@ import {
   type Purchase,
   type PurchaseBill,
   type PurchaseCredit,
-  type PurchaseDestination,
   type Settlement,
   type SettlementContract,
   SETTLEMENT_CONTRACTS,
@@ -233,16 +232,14 @@ export const ACTION_SIDES: Readonly<Record<Side, ActionSide>> = {
 };
 
 /** What a close does differently by side: the keys of {@link CLOSE_RULES}. */
-export type CloseRuleKey = "waits_for_return" | "drops_unbilled_charges";
+export type CloseRuleKey = "waits_for_return";
 
 /**
  * **How each side's Close differs** (custody unification ruling 336). Both sides
- * offer it, per line and whole, and it drops the units custody has not moved:
- *
- * - `waits_for_return` — a rental line with units still out is not closed, and
- *   holds the whole close back;
- * - `drops_unbilled_charges` — a line that moves no custody drops its unbilled
- *   units, or ends its pair's charge window on a time basis.
+ * offer it, per line and whole, and it drops the units custody has not moved. It
+ * never touches a charge, on either side (owner, 2026-12-06). The one difference:
+ * `waits_for_return`, where a rental line with units still out is not closed and
+ * holds the whole close back.
  */
 export const CLOSE_RULES: Sided<CloseRuleKey, boolean> = {
   waits_for_return: {
@@ -251,13 +248,6 @@ export const CLOSE_RULES: Sided<CloseRuleKey, boolean> = {
     kind: "business",
     reason: "Closing a purchase ends the hire, so every sub-rented unit goes back first; closing an order only stops " +
       "sending more, and the units already out come back on their own (ruling 336).",
-  },
-  drops_unbilled_charges: {
-    receivable: false,
-    payable: true,
-    kind: "business",
-    reason: "A charge a supplier never billed is a cost that will not come; a charge on an order is CFS's own revenue, still " +
-      "to be billed, so an order's close drops only units that have not gone out (ruling 336).",
   },
 };
 
@@ -1252,7 +1242,7 @@ export interface InitiatorOfferContext<S extends Side> {
   accounting: AccountingContext;
   /** Each line's custody, by its path joined with "/". A line with no entry has moved nothing. */
   custody: ReadonlyMap<string, InitiatorLineCustody>;
-  /** The instant the offer is made for, a Chicago instant: a time line closes while its charge window is open at it (ruling 63). */
+  /** The instant the offer is made for, a Chicago instant: an open hire bills its time up to it. */
   now: string;
   /** Lost and damaged units not yet billed (`seedReplacementLines`). */
   replacement_units: number;
@@ -1261,15 +1251,6 @@ export interface InitiatorOfferContext<S extends Side> {
 }
 
 const NO_CUSTODY: InitiatorLineCustody = NO_LINE_CUSTODY;
-
-/** Is a time line's pair still charging at `now`? Its last charge window ends after `now`; with none, its hire runs on. */
-function chargeWindowOpenAt(pair: Pick<PurchaseDestination, "dates"> | undefined, now: string): boolean {
-  if (pair === undefined) return false;
-  const at = Date.parse(now);
-  const windows = pair.dates.charge_windows;
-  if (windows !== null && windows.length > 0) return Date.parse(windows[windows.length - 1].end) > at;
-  return pair.dates.collection_end === null || Date.parse(pair.dates.collection_end) > at;
-}
 
 /**
  * **Has anything happened to this line that makes it history as well as an
@@ -1285,17 +1266,12 @@ export function initiatorLineTouched(side: Side, line: Pick<LineAccount, "named"
 }
 
 /**
- * **Would a close change this line?** A line that books units drops the units still to
- * move. Where the sides differ is {@link CLOSE_RULES}: a payable charge (no
- * units) drops its unbilled units or, on a TIME basis, ends its pair's charge
- * window while it is open at `now` (ruling 63), and a subrent is not closed
- * while units are out.
+ * **Would a close change this line?** A line that books units drops the units
+ * still to move; a charge is never closed, on either side. Where the sides
+ * differ is {@link CLOSE_RULES}: a subrent is not closed while units are out.
  */
-function lineClosable(side: Side, line: LineAccount, custody: InitiatorLineCustody, pair: Pick<PurchaseDestination, "dates"> | undefined, now: string): boolean {
-  if (!booksUnits(side, line.item.type)) {
-    if (sidedValue(CLOSE_RULES.drops_unbilled_charges, side) !== true) return false;
-    return basisOf(line.item) === "time" ? chargeWindowOpenAt(pair, now) : line.remaining.units > 0;
-  }
+function lineClosable(side: Side, line: LineAccount, custody: InitiatorLineCustody): boolean {
+  if (!booksUnits(side, line.item.type)) return false;
   if (line.item.type === "rental" && waitsForReturn(side, custody)) return false;
   return line.ordered - custody.received > 0;
 }
@@ -1370,9 +1346,7 @@ export function initiatorActionsFor<S extends Side>(
   const custodyOf = (path: readonly string[]) => ctx.custody.get(pathKey(path)) ?? NO_CUSTODY;
   const lines = account.lines.filter((l) => !isKitHeaderLine(l.item));
   const open_ = initiatorIsOpen(SIDE_CONTRACTS[side].custody_ladder, initiator.status);
-  const pairOf = (path: readonly string[]) =>
-    (initiator.destinations as readonly { uid: string }[]).find((d) => d.uid === path[0]) as Pick<PurchaseDestination, "dates"> | undefined;
-  const closable = (l: LineAccount) => lineClosable(side, l, custodyOf(l.path), pairOf(l.path), ctx.now);
+  const closable = (l: LineAccount) => lineClosable(side, l, custodyOf(l.path));
 
   if (open) {
     const bill_lines: BillableLine[] = [];
@@ -1389,7 +1363,11 @@ export function initiatorActionsFor<S extends Side>(
   if (open_ && lines.some(closable)) {
     const waits = lines.some((l) => l.item.type === "rental" && waitsForReturn(side, custodyOf(l.path)));
     if (!waits) {
-      const cancels = lines.every((l) => booksUnits(side, l.item.type) ? custodyOf(l.path).received === 0 : !l.named);
+      // A charge stays through a close, so only a close that leaves no line cancels.
+      // A fee prices from the other lines, so one alone leaves nothing.
+      const cancels = lines.every((l) =>
+        l.item.type === "transaction_fee" || (booksUnits(side, l.item.type) && custodyOf(l.path).received === 0)
+      );
       offer("close_remaining", { outcome: cancels ? "cancel" : "close" });
     }
   }

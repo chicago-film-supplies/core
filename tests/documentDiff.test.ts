@@ -332,6 +332,29 @@ Deno.test("documentDiff: an invoice add projected onto the fulfillment is a row 
   });
 });
 
+Deno.test("🔴 documentDiff: the order removed a billed group and the fulfillment KEPT its rows: they are billed, never invoiced 0", () => {
+  const reduced = orderItems().filter((it) => !(it.path ?? []).includes(G));
+  const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
+  const keptRows = (patch?: (it: Record<string, unknown>) => void) => {
+    const f = fulfillment();
+    for (const k of [LIGHT, TRIPOD]) {
+      patchLine(f.items as unknown as LineItem[], `${D}/${G}/${k}`, (it) => { it.quantity_ordered = 0; if (k === LIGHT) patch?.(it); });
+    }
+    return f;
+  };
+  const view = (f: Fulfillment, extra: Pick<Parameters<typeof computeDocumentDiffs>[0], "creditNotes"> = {}) =>
+    summary(computeDocumentDiffs({ orders: [order(reduced)], fulfillments: [f], invoices: [inv], ...extra }, { kind: "fulfillment", uid: O }, CONTEXT).lines);
+  assertEquals(view(keptRows()), {
+    [`${D}/${G}/${LIGHT}`]: ["order#1001:not_on_source"],
+    [`${D}/${G}/${TRIPOD}`]: ["order#1001:not_on_source"],
+  });
+  // A real disagreement states the real number: 1 sent, 2 billed.
+  assertEquals(view(keptRows((it) => { it.quantity = 1; }))[`${D}/${G}/${LIGHT}`].filter((e) => e.startsWith("qty")), ["qty[#2241](o- f1 i2)"]);
+  // And a reversing credit nets: 2 sent, 2 billed, 1 credited.
+  const cn = creditNote("cn-1", 1030, "inv-1", [{ quantity: 1, path: LIGHT_ON_INVOICE, reverses_billing: true }]);
+  assertEquals(view(keptRows(), { creditNotes: [cn] })[`${D}/${G}/${LIGHT}`].filter((e) => e.startsWith("qty")), ["qty[#2241](o- f2 i1)"]);
+});
+
 Deno.test("documentDiff: quantity against invoices is ONE quantity entry over the sum, never a differs per invoice", () => {
   // A bills the whole order; B bills the grip Light again. Both say 5 of it.
   const a = invoice("inv-a", [{ order: O, items: orderItems() }], 2241);
