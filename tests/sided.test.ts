@@ -6,6 +6,7 @@
  */
 import { assert, assertEquals } from "@std/assert";
 import {
+  BILLING_ROW_CELLS,
   DOCUMENT_ACTION_IDS,
   INITIATOR_DERIVATION,
   KEPT_SEPARATE,
@@ -117,6 +118,25 @@ const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
   // C8: how each side reads a projection row off its initiator, declared (`utils/custody-row-sources.ts`).
   // Ruling 296 (C19): a Buy's returned units come off its remainder.
   return_nets_remainder: ["sale"],
+  // C20b (billing ruling 275): the billing row's one-sided keys, which were undeclared
+  // until the table existed. They are the ones the ruling lists, plus the credit row's.
+  billing_row: [
+    "billing:crms_id",
+    "billing:price.base_percent",
+    "billing:amount_cents",
+    "billing:xero_line_id",
+    "credit:source_ledger_account",
+    "credit:price.base_percent",
+    "credit:amount_cents",
+    "credit:xero_line_id",
+    "credit:out_of_service",
+    "credit:path_source_item",
+    "credit:zero_priced",
+    "credit:quantity_per_parent",
+    "credit:uid_tax_class",
+    "credit:uid_tax_class_override",
+    "credit:price.taxes_base",
+  ],
 };
 
 /** The live one-sided and gap keys, per table. */
@@ -131,6 +151,7 @@ function liveOneSidedKeys(): Record<string, string[]> {
     kept_separate: [...KEPT_SEPARATE_IDS],
     initiator_derivation: sidedBaselineKeys(INITIATOR_DERIVATION).map((k) => k.key),
     return_nets_remainder: sidedBaselineKeys(RETURN_NETS_REMAINDER).map((k) => k.key),
+    billing_row: sidedBaselineKeys(BILLING_ROW_CELLS).map((k) => k.key),
   };
 }
 
@@ -156,6 +177,7 @@ Deno.test("Sided: every difference states its reason, and every gap what removes
       Object.entries(cells).flatMap(([k, c]) => (c && !("same" in c) ? [[`${t}:${k}`, c] as const] : []))
     ),
     ...Object.entries(RETURN_NETS_REMAINDER).flatMap(([k, c]) => (!("same" in c) ? [[`return_nets_remainder:${k}`, c] as const] : [])),
+    ...Object.entries(BILLING_ROW_CELLS).flatMap(([k, c]) => (!("same" in c) ? [[`billing_row:${k}`, c] as const] : [])),
   ];
   assert(all.length > 20, `the walk reached only ${all.length} differences`);
   for (const [key, d] of all) {

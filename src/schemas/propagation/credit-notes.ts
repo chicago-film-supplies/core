@@ -36,6 +36,7 @@
 import type {
   CollectionRule,
   EnforcementRef,
+  FieldMapping,
   PropagationModule,
   TransactionDefinition,
 } from "./types.ts";
@@ -197,7 +198,7 @@ const createCreditNoteRules: CollectionRule[] = [
 const createCreditNoteTransaction: TransactionDefinition = {
   id: "create-credit-note",
   description:
-    "Mints a credit note from the shared counter, derives each line's posting account and its `sources` (`deriveCreditNoteSources`: the orders it credits, then its invoice), and cowrites its default thread. After the commit it converges `credit_notes[]` on every order it names. Allocates nothing — issuing and applying are separate acts.",
+    "Mints a credit note from the shared counter, derives each line's posting account and its `sources` (`deriveCreditNoteSources`: the orders it credits, then its invoice), and cowrites its default thread. After the commit it converges `credit_notes[]` on every order it names. Allocates nothing — issuing and applying are separate acts. The Xero note is posted by a post-commit task, as a supplier credit's is (billing ruling 276): it reads Xero before it creates, because an upsert on the number could overwrite another owner's note.",
   steps: [
     "create-credit-note:number-from-counter",
     "create-credit-note:posting-account",
@@ -553,10 +554,128 @@ const voidCreditNoteRules: CollectionRule[] = [
 const voidCreditNoteTransaction: TransactionDefinition = {
   id: "void-credit-note",
   description:
-    "An operator voids a customer credit note nothing draws on, exactly as a supplier credit is voided (`void-purchase-credit`; one-document-model rulings 33, 43, 44): the request carries the note's `version` (a stale one is refused), the `void_credit` ruleset refuses (400 `ACTION_REFUSED`) while ANY allocation or cash refund is unreversed — unconditionally, with no flag to override it, because Xero locks both ends of an allocation and CFS must not complete a retraction it cannot mirror — then the posted Xero credit note is voided FIRST (`POST /CreditNotes/{id}` `Status: VOIDED`; a refusal there leaves CFS unchanged, 409), then one commit marks the note void. A note Xero does not hold yet is voided in CFS alone, and its queued push posts it and then voids it. If Xero's limit holds the void, nothing changes, the route answers 202 `{ queued: true }`, and `/tasks/void-credit-note` runs the same void past the reset. The commit touches exactly ONE document, the note's own status: a note with no live allocation has no invoice to affect. After the commit it converges the note's entry in `credit_notes[]` on every order it names, to `void`. Retract allocations first with `POST /settlements/{uid}/reverse`, then void. Fires on: every void that is not a replay.",
+    "An operator voids a customer credit note nothing draws on, exactly as a supplier credit is voided (`void-purchase-credit`; one-document-model rulings 33, 43, 44): the request carries the note's `version` (a stale one is refused), the `void_credit` ruleset refuses (400 `ACTION_REFUSED`) while ANY allocation or cash refund is unreversed — unconditionally, with no flag to override it, because Xero locks both ends of an allocation and CFS must not complete a retraction it cannot mirror — then the posted Xero credit note is voided FIRST (`POST /CreditNotes/{id}` `Status: VOIDED`; a refusal there leaves CFS unchanged, 409), then one commit marks the note void, re-checking its `version` (a race is a 409); Xero's webhook echoing the void then writes nothing (`void-credit-note-from-xero`). A note Xero does not hold yet is voided in CFS alone, and its queued push posts it and then voids it. If Xero's limit holds the void, nothing changes, the route answers 202 `{ queued: true }`, and `/tasks/void-credit-note` runs the same void past the reset. The commit touches exactly ONE document, the note's own status: a note with no live allocation has no invoice to affect. After the commit it converges the note's entry in `credit_notes[]` on every order it names, to `void`. Retract allocations first with `POST /settlements/{uid}/reverse`, then void. Fires on: every void that is not a replay.",
   steps: [
     "void-credit-note:status",
     "update-credit-note:note-to-orders",
+  ],
+};
+
+// ── void-credit-note-from-xero ──────────────────────────────────────
+//
+// A credit voided or deleted IN Xero, on either side (billing ruling 278): one
+// transaction (ruling 49), a customer credit note or a tracked supplier credit.
+
+/** A supplier credit Xero reports VOIDED, asserted with a live allocation to reap. */
+const CREDIT_VOIDED_FROM_XERO: EnforcementRef = {
+  kind: "test",
+  ref:
+    "api-cloudrun/tests/integration/purchases/purchaseCreditSettlements.test.ts::void from Xero — a voided credit reaps its draws, refolds its bills and re-bills its purchase items",
+  clause:
+    "a tracked supplier credit Xero reports VOIDED or DELETED becomes void; every live row drawing on it is reversed (source_retracted), each bill those rows credited is refolded in the same commit, and the billing fold stops subtracting the credit; a redelivery writes nothing",
+  gates: true,
+};
+
+const CREDIT_VOID_REAP_INVARIANT =
+  "A credit Xero reports VOIDED or DELETED retracts every live row drawing on it — its `credit` allocations and its `refund`s — each with its reverser (`source_retracted`). Xero removes a note's allocations and payments before it can be voided, so these are rows whose removal CFS had not seen yet. Each reverser's session is DERIVED from the credit, so a redelivery converges on the same rows. No void row is appended: a void credit strands its balance rather than consuming it.";
+const CREDIT_VOID_BILLING_INVARIANT =
+  "Each billing document whose `credit` row the void reverses is refolded in the same commit, so its `amount_credited_cents` falls and `amount_due_cents` rises by the reversed amount; its `version` is bumped. The commit is conditioned on each document's version as read.";
+const CREDIT_VOID_CREDIT_INVARIANT =
+  "The voided credit is refolded in the same commit: `status: void`, `remaining_credit_cents` its journal folded (the whole total, once every draw is reversed), `version` bumped. An echo of CFS's own void finds it void and writes nothing.";
+const REAP_DRAWS: FieldMapping[] = [
+  { source: [], target: ["reverses"], transform: "each live draw on the credit gets its reverser, reason source_retracted" },
+];
+const REFOLD_CREDITED: FieldMapping[] = [
+  { source: ["amount_cents"], target: ["totals", "amount_credited_cents"], transform: "Σ live credit − credit_reversal, by fold" },
+];
+const REFOLD_REMAINING: FieldMapping[] = [
+  { source: ["amount_cents"], target: ["remaining_credit_cents"], transform: "total − Σ signed draws, by fold" },
+];
+
+const voidCreditNoteFromXeroRules: CollectionRule[] = [
+  {
+    id: "void-credit-note-from-xero:void-to-settlements",
+    source: "credit-notes",
+    target: "settlements",
+    mode: "co-write",
+    side: "receivable",
+    invariant: CREDIT_VOID_REAP_INVARIANT,
+    transaction: "void-credit-note-from-xero",
+    fields: REAP_DRAWS,
+  },
+  {
+    id: "void-credit-note-from-xero:settlements-to-invoices",
+    source: "settlements",
+    target: "invoices",
+    mode: "co-write",
+    side: "receivable",
+    invariant: CREDIT_VOID_BILLING_INVARIANT,
+    enforced_by: [SETTLEMENT_TOTALS_FOLD],
+    transaction: "void-credit-note-from-xero",
+    fields: REFOLD_CREDITED,
+  },
+  {
+    id: "void-credit-note-from-xero:settlements-to-credit-note",
+    source: "settlements",
+    target: "credit-notes",
+    mode: "co-write",
+    side: "receivable",
+    invariant: CREDIT_VOID_CREDIT_INVARIANT,
+    enforced_by: [CREDIT_NOTE_REMAINING_FOLD],
+    transaction: "void-credit-note-from-xero",
+    fields: REFOLD_REMAINING,
+  },
+  {
+    id: "void-credit-note-from-xero:purchase-credit-void-to-settlements",
+    source: "purchase-credits",
+    target: "settlements",
+    mode: "co-write",
+    side: "payable",
+    invariant: CREDIT_VOID_REAP_INVARIANT,
+    enforced_by: [CREDIT_VOIDED_FROM_XERO],
+    transaction: "void-credit-note-from-xero",
+    fields: REAP_DRAWS,
+  },
+  {
+    id: "void-credit-note-from-xero:settlements-to-bill",
+    source: "settlements",
+    target: "purchase-bills",
+    mode: "co-write",
+    side: "payable",
+    invariant: CREDIT_VOID_BILLING_INVARIANT,
+    enforced_by: [CREDIT_VOIDED_FROM_XERO],
+    transaction: "void-credit-note-from-xero",
+    fields: REFOLD_CREDITED,
+  },
+  {
+    id: "void-credit-note-from-xero:settlements-to-purchase-credit",
+    source: "settlements",
+    target: "purchase-credits",
+    mode: "co-write",
+    side: "payable",
+    invariant: CREDIT_VOID_CREDIT_INVARIANT,
+    enforced_by: [CREDIT_VOIDED_FROM_XERO],
+    transaction: "void-credit-note-from-xero",
+    fields: REFOLD_REMAINING,
+  },
+];
+
+const voidCreditNoteFromXeroTransaction: TransactionDefinition = {
+  id: "void-credit-note-from-xero",
+  description:
+    "Mirrors a credit Xero reports VOIDED or DELETED — a customer credit note, or a tracked supplier credit: reverses every live row drawing on it, refolds the billing documents those rows credited, marks the credit void, in one commit conditioned on every document's version, then converges the statuses onto the orders or purchases they name. Never writes to Xero. Fires on: the first CREDITNOTE webhook that sees the credit void.",
+  steps: [
+    "void-credit-note-from-xero:void-to-settlements",
+    "void-credit-note-from-xero:settlements-to-invoices",
+    "void-credit-note-from-xero:settlements-to-credit-note",
+    "update-invoice:status-to-orders",
+    "update-credit-note:note-to-orders",
+    "void-credit-note-from-xero:purchase-credit-void-to-settlements",
+    "void-credit-note-from-xero:settlements-to-bill",
+    "void-credit-note-from-xero:settlements-to-purchase-credit",
+    "update-purchase-bill:status-to-purchases",
+    "update-purchase-credit:status-to-purchases",
+    "buy-return:purchases-to-postings",
   ],
 };
 
@@ -733,6 +852,7 @@ export const creditNotes: PropagationModule = {
     ...updateCreditNoteOrderRules,
     ...allocateCreditNoteRules,
     ...voidCreditNoteRules,
+    ...voidCreditNoteFromXeroRules,
     ...recordCreditNoteRefundRules,
     ...syncXeroCreditNoteRefundsRules,
     ...reverseCreditNoteRefundRules,
@@ -743,6 +863,7 @@ export const creditNotes: PropagationModule = {
     createCreditNoteTransaction,
     allocateCreditNoteTransaction,
     voidCreditNoteTransaction,
+    voidCreditNoteFromXeroTransaction,
     recordCreditNoteRefundTransaction,
     syncXeroCreditNoteRefundsTransaction,
     reverseCreditNoteRefundTransaction,

@@ -324,7 +324,7 @@ const reverseSettlementRules: CollectionRule[] = [
     mode: "co-write",
     side: "payable",
     invariant:
-      "Retracting a supplier-credit allocation gives the credit back to the supplier credit it drew on, in the same commit as the bill's fold, conditioned on both versions — the twin of `reverse-settlement:release-to-credit-note`.",
+      "Retracting a supplier-credit allocation, one Xero holds included (billing ruling 256), gives the credit back to the supplier credit it drew on, in the same commit as the bill's fold, conditioned on both versions — the twin of `reverse-settlement:release-to-credit-note`.",
     enforced_by: [ALLOCATION_REVERSED],
     transaction: "reverse-settlement",
     fields: [
@@ -338,7 +338,7 @@ const reverseSettlementRules: CollectionRule[] = [
 const reverseSettlementTransaction: TransactionDefinition = {
   id: "reverse-settlement",
   description:
-    "Retracts one settlement of either side: appends its reverser and re-folds the billing document's totals and status — and, for a credit allocation, the credit's remaining balance — in ONE commit conditioned on every written document's version, then converges the status onto each linked order or purchase. Reopening a closed $0 document is this transaction on its `closure` row.",
+    "Retracts one settlement of either side: appends its reverser and re-folds the billing document's totals and status — and, for a credit allocation, the credit's remaining balance — in ONE commit conditioned on every written document's version, then converges the status onto each linked order or purchase. A credit allocation Xero holds is removed there after the commit, on both sides (billing ruling 256): a customer credit note's, or a supplier credit's. One that matches no single Xero allocation is reported for a person to resolve, and until it is, a bill's reconcile does not append that amount again. Reopening a closed $0 document is this transaction on its `closure` row.",
   steps: [
     "reverse-settlement:reverser-to-invoice",
     "reverse-settlement:release-to-credit-note",

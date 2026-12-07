@@ -33,6 +33,7 @@ export {
   ReceivableLedgerAccount,
   LineTaxCore,
 } from "./_items.ts";
+export { BILLING_ROW_CELLS, type BillingRowKey, CreditRowCore } from "./billing-row.ts";
 export {
   type BillingCollection,
   type CreditCollection,

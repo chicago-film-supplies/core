@@ -689,70 +689,6 @@ const createPurchaseBillRules: CollectionRule[] = [
   },
 ];
 
-/** A credit Xero reports VOIDED, asserted with a live allocation to reap. */
-const CREDIT_VOIDED_FROM_XERO: EnforcementRef = {
-  kind: "test",
-  ref:
-    "api-cloudrun/tests/integration/purchases/purchaseCreditSettlements.test.ts::void from Xero — a voided credit reaps its draws, refolds its bills and re-bills its purchase items",
-  clause:
-    "a tracked supplier credit Xero reports VOIDED or DELETED becomes void; every live row drawing on it is reversed (source_retracted), each bill those rows credited is refolded in the same commit, and the billing fold stops subtracting the credit; a redelivery writes nothing",
-  gates: true,
-};
-
-const voidPurchaseCreditFromXeroRules: CollectionRule[] = [
-  {
-    id: "void-purchase-credit-from-xero:void-to-settlements",
-    source: "purchase-credits",
-    target: "settlements",
-    mode: "co-write",
-    invariant:
-      "A tracked supplier credit Xero reports VOIDED or DELETED retracts every live row drawing on it — its `credit` allocations and its `refund`s — each with its reverser (`source_retracted`). Xero removes a note's allocations and payments before it can be voided, so these are rows whose removal CFS had not seen yet. No void row is appended: a void credit strands its balance rather than consuming it, as an AR credit note does.",
-    enforced_by: [CREDIT_VOIDED_FROM_XERO],
-    transaction: "void-purchase-credit-from-xero",
-    fields: [
-      {
-        source: [],
-        target: ["reverses"],
-        transform: "each live draw on the credit gets its reverser, reason source_retracted",
-      },
-    ],
-  },
-  {
-    id: "void-purchase-credit-from-xero:settlements-to-bill",
-    source: "settlements",
-    target: "purchase-bills",
-    mode: "co-write",
-    invariant:
-      "Each bill whose `credit` row the void reverses is refolded in the same commit (`recomputeSettlementTotals('payable', …)`), so its `amount_credited_cents` falls and `amount_due_cents` rises by the reversed amount; its `version` is bumped. The commit is conditioned on each bill's version as read.",
-    enforced_by: [CREDIT_VOIDED_FROM_XERO],
-    transaction: "void-purchase-credit-from-xero",
-    fields: [
-      {
-        source: ["amount_cents"],
-        target: ["totals", "amount_credited_cents"],
-        transform: "Σ live credit − credit_reversal, by fold",
-      },
-    ],
-  },
-  {
-    id: "void-purchase-credit-from-xero:settlements-to-credit",
-    source: "settlements",
-    target: "purchase-credits",
-    mode: "co-write",
-    invariant:
-      "The voided credit is refolded in the same commit: `status: void`, `remaining_credit_cents` its journal folded (the whole total, once every draw is reversed), `version` bumped.",
-    enforced_by: [CREDIT_VOIDED_FROM_XERO],
-    transaction: "void-purchase-credit-from-xero",
-    fields: [
-      {
-        source: ["amount_cents"],
-        target: ["remaining_credit_cents"],
-        transform: "total − Σ signed draws, by fold",
-      },
-    ],
-  },
-];
-
 // ── Discovery mirrors on the purchase (6e-0a) ───────────────────────
 
 const purchaseMirrorRules: CollectionRule[] = [
@@ -855,22 +791,8 @@ const createPurchaseCreditTransaction: TransactionDefinition = {
 const voidPurchaseCreditTransaction: TransactionDefinition = {
   id: "void-purchase-credit",
   description:
-    "An operator voids a supplier credit nothing draws on: the posted Xero credit note is voided first (`POST /CreditNotes/{id}` `Status: VOIDED`), then one commit marks the credit void; the billing fold stops subtracting it. A pushed credit not yet posted is voided in CFS alone, and its push then posts nothing. Fires on: every void that is not a replay.",
+    "An operator voids a supplier credit nothing draws on: the posted Xero credit note is voided first (`POST /CreditNotes/{id}` `Status: VOIDED`), then one commit marks the credit void; the billing fold stops subtracting it. The commit re-checks the credit's `version` (a race is a 409), and Xero's webhook echoing the void then writes nothing. A pushed credit not yet posted is voided in CFS alone, and its push then posts nothing. Fires on: every void that is not a replay.",
   steps: ["update-purchase-credit:status-to-purchases", "buy-return:purchases-to-postings"],
-};
-
-const voidPurchaseCreditFromXeroTransaction: TransactionDefinition = {
-  id: "void-purchase-credit-from-xero",
-  description:
-    "Mirrors a supplier credit Xero reports VOIDED or DELETED: reverses every live row drawing on it, refolds the bills those rows credited, marks the credit void, in one commit conditioned on every document's version. Never writes to Xero. Fires on: the first webhook that sees the credit void.",
-  steps: [
-    "void-purchase-credit-from-xero:void-to-settlements",
-    "void-purchase-credit-from-xero:settlements-to-bill",
-    "void-purchase-credit-from-xero:settlements-to-credit",
-    "update-purchase-bill:status-to-purchases",
-    "update-purchase-credit:status-to-purchases",
-    "buy-return:purchases-to-postings",
-  ],
 };
 
 const createPurchaseTransaction: TransactionDefinition = {
@@ -1157,7 +1079,6 @@ export const purchases: PropagationModule = {
     ...extendSubrentRules,
     ...createPurchaseBillRules,
     ...buyReturnRules,
-    ...voidPurchaseCreditFromXeroRules,
   ],
   transactions: [
     createPurchaseTransaction,
@@ -1176,6 +1097,5 @@ export const purchases: PropagationModule = {
     updatePurchaseBillTransaction,
     createPurchaseCreditTransaction,
     voidPurchaseCreditTransaction,
-    voidPurchaseCreditFromXeroTransaction,
   ],
 };

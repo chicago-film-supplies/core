@@ -540,7 +540,6 @@ const PAYABLE_TRANSACTION_REASONS: Readonly<Record<string, string>> = {
   "update-purchase-bill": "the bill edit is its own writer until the billing writers merge (6e-0d)",
   "create-purchase-credit": "the supplier-credit create is its own writer until the credit writers merge (6e-0d)",
   "void-purchase-credit": "the operator void of a supplier credit; collapses into `void-credit-note` with the credit writers (6e-0d)",
-  "void-purchase-credit-from-xero": "the receivable side has no from-Xero credit-note void transaction to collapse into",
 };
 
 Deno.test("every payable-named transaction states why it has no receivable twin (ruling 49)", () => {

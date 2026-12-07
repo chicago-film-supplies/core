@@ -80,6 +80,7 @@ import {
   type InvoiceDocDestinationType,
   type InvoiceDocOrderItemType,
 } from "./invoice.ts";
+import { CreditRowCore } from "./billing-row.ts";
 import { checkDestinationJoin, leadingDividerViolations, type OrderDocGroupItemType } from "./order.ts";
 
 // ── Posting ──────────────────────────────────────────────────────
@@ -447,10 +448,10 @@ const CreditNoteDocLineItemInner = z.strictObject({
   uid_tracking_category: FirestoreId.nullable(),
   // The payable pair's spelling (`purchase-bill.ts`), paired-presence refined below.
   // Required, `null` on an unpointed line (ruling 204 Q2, 204c).
-  uid_billing: FirestoreId.nullable(),
-  path_billing_item: z.array(ItemUid).min(1).nullable(),
+  uid_billing: CreditRowCore.uid_billing,
+  path_billing_item: CreditRowCore.path_billing_item,
   units_from: UnitsFromField,
-  reverses_billing: z.boolean(),
+  reverses_billing: CreditRowCore.reverses_billing,
   // See the interface docblock. The invoice line's spelling, field for field.
   substituted_for: SubstitutedForList,
   exchanged_for: ExchangedForList,

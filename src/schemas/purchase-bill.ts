@@ -72,6 +72,7 @@
  */
 import { SIDE_CONTRACTS } from "./side.ts";
 import { z } from "zod";
+import { CreditRowCore } from "./billing-row.ts";
 import { FirestoreId, ItemUid, ThreadId, XeroId } from "./_uid.ts";
 import { chicagoStartOfDay } from "./_datetime.ts";
 import { COACode, type COACodeType } from "./chart-of-accounts.ts";
@@ -521,13 +522,13 @@ const docItemShape = {
   // only (ruling 204 Q2, the `reverses_billing` precedent): `checkPurchaseCredit`
   // requires both on every credit line (`null` unpointed), `checkPurchaseBill`
   // refuses them on a bill. `seed: false`: a bill must not be seeded with them.
-  uid_billing: FirestoreId.nullable().optional().meta({ seed: false }),
-  path_billing_item: z.array(ItemUid).min(1).nullable().optional().meta({ seed: false }),
+  uid_billing: CreditRowCore.uid_billing.optional().meta({ seed: false }),
+  path_billing_item: CreditRowCore.path_billing_item.optional().meta({ seed: false }),
   // A part's first unit of its source line (the docblock above). Writer-set.
   units_from: UnitsFromField,
   // A credit line's billing-reversal marker (the docblock above). `seed: false`:
   // a seeded `false` would put the key on a bill line, which the bill refuses.
-  reverses_billing: z.boolean().optional().meta({ seed: false }),
+  reverses_billing: CreditRowCore.reverses_billing.optional().meta({ seed: false }),
 };
 
 /**

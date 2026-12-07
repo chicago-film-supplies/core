@@ -21,7 +21,7 @@
 import { assert, assertEquals } from "@std/assert";
 import { z } from "zod";
 import { OrgPathNode, OrgSnapshotCore } from "../src/schemas/common.ts";
-import { buildSupplierSnapshot, schemas, SIDE_OF_COLLECTION, SupplierSnapshot } from "../src/schemas/mod.ts";
+import { buildSupplierSnapshot, schemas, SIDE_OF_COLLECTION, SupplierSnapshot, UpdateInvoiceInput, UpdateOrderInput, UpdatePurchaseBillInput } from "../src/schemas/mod.ts";
 
 const SNAPSHOT_HOLDERS = [
   "orders",
@@ -95,4 +95,12 @@ Deno.test("ruling 50: a supplier is a chain of one that ends at itself", () => {
   assert(!SupplierSnapshot.safeParse({ ...sup, path: [...sup.path, ...sup.path] }).success);
   assert(!SupplierSnapshot.safeParse({ ...sup, uid: "testsupp200000000000" }).success, "the chain ends at the supplier it names");
   assert(!SupplierSnapshot.safeParse({ uid: sup.uid, name: "Vision" }).success, "the old shape is refused");
+});
+
+Deno.test("ruling 50: an edit that re-addresses the document keeps its counterparty — the inputs strip what they do not declare", () => {
+  const edit = { version: 1, counterparty: { uid: "testsupp200000000000" } };
+  for (const [label, input] of [["order", UpdateOrderInput], ["invoice", UpdateInvoiceInput], ["bill", UpdatePurchaseBillInput]] as const) {
+    const r = input.safeParse(edit);
+    assertEquals(r.success && r.data.counterparty, edit.counterparty, label);
+  }
 });
