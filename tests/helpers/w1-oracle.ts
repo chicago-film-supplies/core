@@ -24,6 +24,7 @@ import postingsJson from "../fixtures/xero-posting-w1.json" with { type: "json" 
 import {
   BOOKING_LADDERS,
   MOVEMENT_KIND_CODES,
+  MOVEMENT_KIND_UNDOES,
   MOVEMENT_KINDS,
   type MovementKindCode,
   movementMoneyFacts,
@@ -43,10 +44,30 @@ const W1Contract = z.strictObject({
 /** What W1's contract table implied about one kind code. */
 export type W1ContractType = z.infer<typeof W1Contract>;
 
+/**
+ * The codes appended after the fixtures were frozen, each with the frozen code
+ * whose W1 answer it must share. W1 never had them, and the files are never
+ * regenerated, so this states the claim: the booking's half of a record's
+ * return to service (C18) is custody only, like an open loss closed and a
+ * hire's mark.
+ */
+const ANSWERED_AS: Readonly<Partial<Record<MovementKindCode, MovementKindCode>>> = {
+  back_in_service: "mark_unrecovered",
+  back_in_service_undo: "mark_unrecovered_undo",
+  receipt_back_in_service: "subrent_lost",
+  receipt_back_in_service_undo: "subrent_lost_undo",
+};
+
+/** The codes {@link ANSWERED_AS} covers: the ones the frozen fixtures never had. */
+export const W1_APPENDED_CODES: readonly MovementKindCode[] = MOVEMENT_KIND_CODES.filter((c) => ANSWERED_AS[c] !== undefined);
+
 /** Every kind code's W1 contract facts — total over the codes, checked by the parse. */
 export const W1_CONTRACTS: Readonly<Record<MovementKindCode, W1ContractType>> = z
   .record(z.enum(MOVEMENT_KIND_CODES), W1Contract)
-  .parse(contractsJson);
+  .parse(Object.fromEntries(MOVEMENT_KIND_CODES.map((code) => {
+    const row = z.record(z.string(), z.unknown()).parse(contractsJson)[ANSWERED_AS[code] ?? code];
+    return [code, code in ANSWERED_AS ? { ...z.record(z.string(), z.unknown()).parse(row), undoes: MOVEMENT_KIND_UNDOES[code] ?? null } : row];
+  })));
 
 const W1_POSTINGS: Readonly<Record<string, string>> = z.record(z.string(), z.string()).parse(postingsJson);
 
@@ -71,7 +92,7 @@ export function w1Posting(
   cost: typeof W1_COSTS[number],
   held: typeof W1_HELD[number],
 ): string {
-  const key = `${code} ${productType} ${cost} ${held}`;
+  const key = `${ANSWERED_AS[code] ?? code} ${productType} ${cost} ${held}`;
   const answer = W1_POSTINGS[key];
   if (answer === undefined) throw new Error(`the W1 oracle was never asked ${key}`);
   return answer;

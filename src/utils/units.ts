@@ -17,6 +17,7 @@ import {
   CUSTODY_LADDERS,
   type CustodyStage,
   type DocSourceType,
+  isChainStage,
   isCustomerCustodyStep,
   MAX_UNITS_PER_ROSTER,
   OFF_CHAIN_STAGES,
@@ -431,6 +432,11 @@ function describe(entry: UnitRosterEntryType | undefined): string {
   }
 }
 
+/** Whether the roster holds a unit with a booking: prepped for one, or out on one (known or not). */
+function isBookingBound(entry: UnitRosterEntryType | undefined): boolean {
+  return entry?.state === "prepped" || entry?.state === "out" || entry?.state === "unattributed_out";
+}
+
 /** Refuse unless `entry` is where a line's `from` side says the unit was. */
 function checkSource(m: RosterMovement, n: number, entry: UnitRosterEntryType | undefined, from: DocSourceType | null) {
   const refuse = () => {
@@ -565,7 +571,7 @@ function foldRebook(
     for (const { number: n } of m.units) {
       once(n);
       const entry = next[String(n)];
-      if (entry?.state === "prepped" || entry?.state === "out" || entry?.state === "unattributed_out") {
+      if (isBookingBound(entry)) {
         throw new RosterFoldError(`"${m.type}" carries unit ${n} as ${bucket}, but the unit is ${describe(entry)}`, n);
       }
     }
@@ -589,6 +595,36 @@ function foldRebook(
     if (m.type === "rebook_in") next[String(n)] = { state: "out", uid_booking: m.uid_booking };
   }
   return next;
+}
+
+/** Whether a custody step leaves or reaches an out-of-service stage, a transfer half excepted. */
+function touchesOffChain(custody: RosterMovement["custody"]): boolean {
+  if (custody === null || custody.from === null || custody.to === null) return false;
+  return !isChainStage(custody.from) || !isChainStage(custody.to);
+}
+
+/**
+ * Check the units a lineless out-of-service custody step names, changing
+ * nothing: it is written beside the record movement that moves them.
+ *
+ * - On a ladder the roster names (outbound: `lost → lost_unrecovered`, a found
+ *   unit, their undos), every stage it can leave or reach is off the booking, so
+ *   a unit the roster holds booking-bound did not go out of service: refused. An
+ *   absent one is accepted: settled with its supplier or written off.
+ * - On the other (the hire's half of a mark), the unit may stand anywhere, with
+ *   a customer included, but must be on the roster: a hired unit leaves it only
+ *   when it goes back to its supplier.
+ */
+function checkCustodyOnly(roster: RosterUnits, m: RosterMovement, once: (n: number) => void): RosterUnits {
+  const named = onRosterLadder(m);
+  for (const { number: n } of m.units) {
+    once(n);
+    const entry = roster[String(n)];
+    if (named ? isBookingBound(entry) : entry === undefined) {
+      throw new RosterFoldError(`"${m.type}" moves unit ${n}'s custody, but the unit is ${describe(entry)}`, n);
+    }
+  }
+  return roster;
 }
 
 /**
@@ -804,6 +840,12 @@ export function foldRosterUnits(roster: RosterUnits, m: RosterMovement): RosterU
     }
     return roster;
   }
+
+  // A custody step off the holder that moves nothing: an open loss closed, the
+  // hire's half of a mark, a record's return to service, a lineless settle
+  // (rulings 212, 226, 325). The unit's roster entry is the record's own
+  // movement's to change, so nothing changes here.
+  if (m.lines.length === 0 && touchesOffChain(m.custody)) return checkCustodyOnly(roster, m, once);
 
   if (m.lines.length === 0) {
     const preps = onRosterLadder(m) && m.custody?.to === "staged" && m.custody.from === "committed";

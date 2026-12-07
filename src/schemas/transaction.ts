@@ -71,6 +71,7 @@ import {
   type UidNameRefType,
 } from "./common.ts";
 import { type CustodyStage, CustodyStageEnum } from "./_breakdown.ts";
+import { CUSTODY_LADDERS } from "./custody-ladders.ts";
 import {
   BASIS_SOURCES,
   type BasisSource,
@@ -538,6 +539,16 @@ export const MOVEMENT_TYPES = [
   "subrent_maintenance",
   "subrent_maintenance_undo",
   "subrent_reclassify",
+  // ── C18 (rulings 212, 325, 330) ──
+  //
+  // A record returns a unit to service: the record's own `return_to_service`
+  // (or a clearing flag) moves the unit, and `back_in_service` moves the
+  // BOOKING, on either ladder — an order's found unit `lost → ended`, a hire's
+  // out-of-service unit back to `held`. It is a record action, not a step an
+  // operator takes on a booking, so no transition slot writes it; where it may
+  // land is the stage's `back_in_service` (`CUSTODY_LADDERS`).
+  "back_in_service",
+  "back_in_service_undo",
 ] as const;
 
 /** Union of all movement type string literals. */
@@ -1172,6 +1183,8 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
   subrent_cleaning: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
   subrent_maintenance: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
   subrent_reclassify: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
+  // The booking's half of a record's return to service (C18): the record's own movement moved the unit.
+  back_in_service: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
   // Shelf → record. `booking: "forbidden"` for the reason `return_to_service`
   // gives: the trip belongs to the RECORD, not to whichever order happened to
   // surface it, and the booking (if any) is named in `sources[]`.
@@ -1283,6 +1296,8 @@ export const UNDO_MOVEMENT_TYPES = [
   "subrent_damaged_undo",
   "subrent_cleaning_undo",
   "subrent_maintenance_undo",
+  // C18 (ruling 330)
+  "back_in_service_undo",
 ] as const;
 
 /** A movement type that undoes another ({@link MOVEMENT_UNDOES}). */
@@ -1308,6 +1323,7 @@ export const MOVEMENT_UNDOES: Readonly<Record<UndoMovementTypeType, ForwardMovem
   subrent_damaged_undo: "subrent_damaged",
   subrent_cleaning_undo: "subrent_cleaning",
   subrent_maintenance_undo: "subrent_maintenance",
+  back_in_service_undo: "back_in_service",
 };
 
 /**
@@ -2108,6 +2124,26 @@ function checkMovementKind(m: Movement, contract: MovementContract, ctx: z.Refin
 
   if (code !== null && m.uid_booking === null && contract.booking !== "forbidden" && movementKindLadder(code) === "inbound") {
     ctx.addIssue({ code: "custom", path: ["uid_booking"], message: `a "${code}" movement names its inbound booking` });
+  }
+  if (m.type === "back_in_service" || m.type === "back_in_service_undo") {
+    // The undo's custody, and a reversal's, read end for end.
+    const asWritten = (m.type === "back_in_service") === (m.reverses === null);
+    const back = asWritten ? m.custody : m.custody && { from: m.custody.to, to: m.custody.from };
+    const lands = m.ladder === null || back?.from == null ? [] : CUSTODY_LADDERS[m.ladder].stages[back.from].back_in_service;
+    if (back?.to == null || !lands.some((s) => s === back.to)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["custody"],
+        message: `a "${m.type}" moves a booking's units between an out-of-service stage and where they go back in service`,
+      });
+    }
+    if (m.sources.filter((s) => s.collection === "out-of-service").length !== 1) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["sources"],
+        message: `a "${m.type}" is one record's, and names exactly ONE out-of-service record in sources[]`,
+      });
+    }
   }
   if (code !== null && (m.type === "rented_in" || m.type === "rented_out")) {
     const settles = code === "return_to_supplier" || code === "return_to_supplier_undo";

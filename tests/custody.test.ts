@@ -52,7 +52,10 @@ import {
   UpdateBookingInput,
 } from "../src/schemas/mod.ts";
 import { deriveLadderStatus } from "../src/utils/custody-status.ts";
+import { fullBookingBreakdown } from "../src/utils/bookings.ts";
 import {
+  applyBackInService,
+  backInServiceStep,
   applyCustodyActions,
   canonicalLossUndos,
   canEditServiceBreakdown,
@@ -788,7 +791,9 @@ Deno.test("custody - PARITY: serviceMovesFor ≡ the api's planBucketMoves over 
           if (got.moves.some((m) => m.to === "returned_to_supplier")) settles++;
         } else {
           assert(!got.ok);
-          assertEquals(got.internal, wantErr === "internal");
+          // Ruling 330: a return to service can be undone, by a reversal the writer resolves first.
+          const unreturned = next.returned_to_service < prev.returned_to_service;
+          assertEquals(got.internal, wantErr === "internal" || unreturned);
           refused++;
         }
       }
@@ -825,16 +830,16 @@ Deno.test("custody - settle: a record whose units are all settled is complete an
   assertEquals(oosConsumes({ status: "active", ...mixed }), 1, "only the unresolved unit");
 });
 
-Deno.test("custody - record bounds: returned-to-service never falls, lost never flags, closed only un-writes-off", () => {
+Deno.test("custody - record bounds: lost never flags, a closed record only undoes a resolution", () => {
   const open = { status: "active" as const, reason: "damaged" as const, quantity: 3, breakdown: { flagged: 1, away: 0, written_off: 0, returned_to_service: 1, returned_to_supplier: 0 } };
-  assertEquals(serviceBucketBounds(open, "returned_to_service"), { min: 1, max: null });
+  assertEquals(serviceBucketBounds(open, "returned_to_service"), { min: 0, max: null }, "ruling 330");
   assertEquals(serviceBucketBounds({ ...open, reason: "lost" }, "flagged"), { min: 0, max: 0 });
   const closed = { ...open, status: "complete" as const, breakdown: { flagged: 0, away: 0, written_off: 2, returned_to_service: 1, returned_to_supplier: 0 } };
   assertEquals(serviceBucketBounds(closed, "written_off"), { min: 0, max: 2 });
   assertEquals(serviceBucketBounds(closed, "away"), { min: 0, max: null });
   assertEquals(canEditServiceBreakdown(closed), true);
-  assertEquals(canEditServiceBreakdown({ ...closed, breakdown: { ...closed.breakdown, written_off: 0 } }), false);
-  assertEquals(serviceBreakdownViolation(open, { ...open.breakdown, returned_to_service: 0, flagged: 2 }) !== null, true);
+  assertEquals(canEditServiceBreakdown({ ...closed, breakdown: { ...closed.breakdown, written_off: 0 } }), true, "ruling 330: back in service can be undone");
+  assertEquals(serviceBreakdownViolation(open, { ...open.breakdown, returned_to_service: 0, flagged: 2 }), null);
   assertEquals(serviceBreakdownViolation(open, { ...open.breakdown, away: 1 }), null);
   for (const key of OOS_BREAKDOWN_KEYS) assert(serviceBucketBounds(open, key).min >= 0);
   // A settle that was a mistake re-opens a closed record, like a found write-off.
@@ -842,7 +847,7 @@ Deno.test("custody - record bounds: returned-to-service never falls, lost never 
   assertEquals(serviceBucketBounds(settled, "returned_to_supplier"), { min: 0, max: 2 });
   assertEquals(canEditServiceBreakdown(settled), true);
   // A closed record with nothing reversible stays locked.
-  assertEquals(canEditServiceBreakdown({ ...closed, breakdown: { flagged: 0, away: 0, written_off: 0, returned_to_service: 3, returned_to_supplier: 0 } }), false);
+  assertEquals(canEditServiceBreakdown({ ...closed, breakdown: { flagged: 0, away: 0, written_off: 0, returned_to_service: 0, returned_to_supplier: 0 } }), false);
 });
 
 Deno.test("serviceUnitMovesFor: a settle names its units; undoing one lands away or flagged and must name them too", () => {
@@ -1296,8 +1301,14 @@ Deno.test("serviceUnitMovesFor: every api refusal, and the editor's own (G11 (c)
   refusedWith(unitPlan(ob({ flagged: 2 }), ou({ flagged: [1, 2] }), ob({ returned_to_service: 2, returned_to_supplier: 0 }), ou({ flagged: [1, 2] }), 2, "damaged"), '"flagged → returned_to_service" must name the 2 unit(s)');
   refusedWith(unitPlan(ob({ flagged: 2 }), ou({ flagged: [1, 2] }), ob({ flagged: 2 }), ou({ flagged: [1] }), 2, "damaged"), "cannot leave this record's buckets");
   refusedWith(unitPlan(ob({ written_off: 1 }), ou({}), ob({ away: 1 }), ou({}), 1, "lost"), "written-off units back");
-  // Out of returned_to_service: the manager offered it, the api refused it.
-  refusedWith(unitPlan(ob({ returned_to_service: 1, returned_to_supplier: 0 }), ou({ returned_to_service: [1] }), ob({ flagged: 1 }), ou({ flagged: [1] }), 1, "damaged"), "cannot be taken back out");
+  // Out of returned_to_service: undone to where the return took it from, named (ruling 330).
+  assertEquals(unitPlan(ob({ returned_to_service: 2 }), ou({ returned_to_service: [1, 2] }), ob({ returned_to_service: 1, flagged: 1 }), ou({ returned_to_service: [2], flagged: [1] }), 2, "damaged"), {
+    ok: true,
+    moves: [{ from: "returned_to_service", to: "flagged", quantity: 1, units: [1] }],
+  });
+  refusedWith(unitPlan(ob({ returned_to_service: 1 }), ou({ returned_to_service: [1] }), ob({ written_off: 1 }), ou({ written_off: [1] }), 1, "damaged"), "away or flagged");
+  refusedWith(unitPlan(ob({ returned_to_service: 1, returned_to_supplier: 0 }), ou({ returned_to_service: [1] }), ob({ flagged: 1 }), ou({ flagged: [] }), 1, "damaged"), "cannot leave this record's buckets");
+  refusedWith(unitPlan(ob({ returned_to_service: 1 }), ou({}), ob({ flagged: 1 }), ou({}), 1, "damaged"), "must name the units it takes back");
   refusedWith(unitPlan(ob({ away: 1 }), ou({ away: [1] }), ob({ flagged: 1 }), ou({ flagged: [1] }), 1, "lost"), "lost unit");
   refusedWith(unitPlan(ob({ written_off: 1 }), ou({ written_off: [1] }), ob({}), ou({}), 1, "lost"), "cannot leave this record's buckets");
   // The editor's checks, now the api's too.
@@ -1536,4 +1547,59 @@ Deno.test("custody - custodyOfferSources and a unit-aware expandCustodyOffer", (
   // And what it sends applies.
   const applied = applyCustodyActions(b, expandCustodyOffer(b, { transition: "staged_to_held" }, 3, ROW, [8, 3, 7]));
   assertEquals(applied.units?.held, [3, 7, 8]);
+});
+
+// ── back in service (C18; rulings 212, 325, 330) ─────────────────────
+
+Deno.test("backInServiceStep: a found unit ends on its order and is stocked on its hire; a closed order does not move", () => {
+  // Hand-written: the whole table, by ladder and stage. A stage absent moves no booking.
+  const expected: Record<string, [string, string]> = {
+    "outbound lost": ["back_in_service", "ended"],
+    "inbound lost": ["receipt_back_in_service", "held"],
+    "inbound damaged": ["receipt_back_in_service", "held"],
+    "inbound cleaning": ["receipt_back_in_service", "held"],
+    "inbound maintenance": ["receipt_back_in_service", "held"],
+  };
+  for (const ladder of ["outbound", "inbound"] as const) {
+    for (const stage of CUSTODY_STAGES) {
+      const step = backInServiceStep(ladder, stage);
+      const want = expected[`${ladder} ${stage}`];
+      assertEquals(step, want === undefined ? null : { code: want[0], from: stage, to: want[1] } as typeof step, `${ladder} ${stage}`);
+      const undo = backInServiceStep(ladder, stage, { undo: true });
+      assertEquals(undo && [undo.code, undo.from, undo.to], want === undefined ? null : [`${want[0]}_undo`, want[1], stage], `${ladder} ${stage} undo`);
+    }
+  }
+  // A unit received damaged goes back to where the receipt put it.
+  assertEquals(backInServiceStep("inbound", "damaged", { received: true })?.to, "staged");
+  assertEquals(backInServiceStep("inbound", "cleaning", { received: true }), null);
+});
+
+Deno.test("applyBackInService: a found subrented unit, both bookings, and its undo (rulings 212, 330)", () => {
+  const order = { ladder: "outbound", type: "rental", breakdown: fullBookingBreakdown({ lost: 1, ended: 2 }), units: null } as const;
+  const hire = { ladder: "inbound", type: "rental", breakdown: fullBookingBreakdown({ lost: 1, held: 2 }), units: null } as const;
+  assertEquals(deriveLadderStatus("outbound", order), "active", "an open loss holds the order open");
+  const found = applyBackInService(order, backInServiceStep("outbound", "lost")!, 1);
+  assertEquals([found.breakdown, found.status], [fullBookingBreakdown({ ended: 3 }), "complete"]);
+  const stocked = applyBackInService(hire, backInServiceStep("inbound", "lost")!, 1);
+  assertEquals([stocked.breakdown, stocked.status], [fullBookingBreakdown({ held: 3 }), "active"]);
+  // Undone: the order is Lost and open again, the hire back at lost.
+  const again = applyBackInService({ ...order, ...found, units: null }, backInServiceStep("outbound", "lost", { undo: true })!, 1);
+  assertEquals([again.breakdown, again.status], [order.breakdown, "active"]);
+  assertEquals(applyBackInService({ ...hire, ...stocked, units: null }, backInServiceStep("inbound", "lost", { undo: true })!, 1).breakdown, hire.breakdown);
+  assertThrows(() => applyBackInService(order, backInServiceStep("outbound", "lost")!, 2), CustodyRefusal, "holds 1");
+});
+
+Deno.test("applyBackInService: a tracked booking's units move with it, and only its own", () => {
+  const step = backInServiceStep("inbound", "cleaning")!;
+  const hire = {
+    ladder: "inbound",
+    type: "rental",
+    breakdown: fullBookingBreakdown({ cleaning: 2, held: 1 }),
+  } as const;
+  const done = applyBackInService({ ...hire, units: { ...emptyBookingUnitSets(), cleaning: [7, 8], held: [9] } }, step, 1, [7]);
+  assertEquals([done.units?.cleaning, done.units?.held], [[8], [7, 9]]);
+  const own = { ...hire, units: { ...emptyBookingUnitSets(), cleaning: [7, 8], held: [9] } };
+  assertThrows(() => applyBackInService(own, step, 1, [9]), CustodyRefusal, "does not hold in cleaning");
+  assertThrows(() => applyBackInService(own, step, 1, [12]), CustodyRefusal, "does not hold in cleaning");
+  assertThrows(() => applyBackInService(own, step, 2, [7]), CustodyRefusal, "names 1 units");
 });

@@ -1332,6 +1332,10 @@ export const MOVEMENT_TWINS: Readonly<Record<MovementKindCode, MovementTwin>> = 
   receipt_transfer: { twin: "transfer", why: "one row's staged units move between staging locations (a restage)" },
   flag: { twin: "receive_flag", why: "a unit is flagged out of service where it stands, without moving" },
   receive_flag: { twin: "flag", why: "a unit is flagged out of service where it stands, without moving" },
+  back_in_service: { twin: "receipt_back_in_service", why: "one out-of-service unit is back in service on its record: the booking's half" },
+  receipt_back_in_service: { twin: "back_in_service", why: "one out-of-service unit is back in service on its record: the booking's half" },
+  back_in_service_undo: { twin: "receipt_back_in_service_undo", why: "one out-of-service unit is back in service on its record: the booking's half, taken back" },
+  receipt_back_in_service_undo: { twin: "back_in_service_undo", why: "one out-of-service unit is back in service on its record: the booking's half, taken back" },
   // ── outbound only: the customer is the counterparty ──
   check_out: CAUSE,
   check_out_undo: CAUSE,

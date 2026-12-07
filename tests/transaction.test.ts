@@ -195,6 +195,11 @@ function movementBase(code: MovementKindCode, over: Record<string, unknown> = {}
     subrent_maintenance: { from: "held", to: "maintenance" },
     subrent_maintenance_undo: { from: "maintenance", to: "held" },
     subrent_reclassify: { from: "damaged", to: "cleaning" },
+    // C18: the booking's half of a record's return to service.
+    back_in_service: { from: "lost", to: "ended" },
+    back_in_service_undo: { from: "ended", to: "lost" },
+    receipt_back_in_service: { from: "cleaning", to: "held" },
+    receipt_back_in_service_undo: { from: "held", to: "cleaning" },
   };
 
   // TOTAL for the same reason as `custodyFor`. `null` on every type whose
@@ -275,6 +280,10 @@ function movementBase(code: MovementKindCode, over: Record<string, unknown> = {}
     subrent_maintenance: null,
     subrent_maintenance_undo: null,
     subrent_reclassify: null,
+    back_in_service: null,
+    back_in_service_undo: null,
+    receipt_back_in_service: null,
+    receipt_back_in_service_undo: null,
   };
 
   // A roster boundary numbers units where they stand, so it names them.
@@ -306,8 +315,10 @@ function movementBase(code: MovementKindCode, over: Record<string, unknown> = {}
     }];
   }
 
+  // A booking's half of a return to service is one record's, with no service axis of its own.
+  const recordStep = type === "back_in_service" || type === "back_in_service_undo";
   const sources = [
-    ...(("service" in over ? over.service : serviceFor[code]) ? [{ collection: "out-of-service" as const, uid: OOS }] : []),
+    ...(recordStep || ("service" in over ? over.service : serviceFor[code]) ? [{ collection: "out-of-service" as const, uid: OOS }] : []),
     ...(subrent ? [{ collection: "purchases" as const, uid: "testpurch10000000000" }] : []),
   ];
   return {
@@ -1899,4 +1910,16 @@ Deno.test("a custom line's movement carrying a line, or a cost, is refused at ex
 Deno.test("a catalog product's uid is still a FirestoreId: `custom-` is the only other shape uid_product takes", () => {
   const bad = MovementSchema.safeParse(movement("check_out", { uid_product: "not-a-product" }));
   assertEquals(bad.success, false);
+});
+
+Deno.test("back_in_service: lands only where its stage's table says, and names exactly one record (C18)", () => {
+  const ok = (code: MovementKindCode, over: Record<string, unknown> = {}) => MovementSchema.safeParse(movement(code, over)).success;
+  assert(ok("back_in_service"));
+  assert(ok("receipt_back_in_service"));
+  assert(ok("receipt_back_in_service", { custody: { from: "damaged", to: "staged" } }), "received damaged");
+  // An order's damaged unit closed its booking, which stays; a hire's never ends by coming back.
+  assert(!ok("back_in_service", { custody: { from: "damaged", to: "ended" } }));
+  assert(!ok("receipt_back_in_service", { custody: { from: "lost", to: "ended" } }));
+  assert(!ok("back_in_service", { custody: { from: "ended", to: "lost" } }), "that is its undo");
+  assert(!ok("back_in_service", { sources: [] }));
 });

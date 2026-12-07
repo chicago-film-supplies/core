@@ -176,9 +176,10 @@ export function markReasonOf(type: MovementTypeType): OutOfServiceKeyType | null
 /**
  * Whether a movement of `type` carrying `custody` is a step that happens
  * entirely on the CUSTOMER's side: some outbound step whose `{from, to}` it
- * carries has an arm writing `type` for a booking type that owns NEITHER end
- * (`ownsKey`). Today that is a sale's `sale_lost` / `sale_damaged` and their
- * undos.
+ * carries has an arm writing `type`, and every booking type writing it owns
+ * NEITHER end (`ownsKey`). Today that is a sale's `sale_lost` / `sale_damaged`
+ * and their undos. A type a rental writes too (`mark_unrecovered`) is not one:
+ * the rental's unit is still CFS's, and the movement cannot say which it is.
  *
  * Keyed on the property, not on type names, so a new custody-only step past
  * the ownership boundary is covered without an edit. The roster fold reads it:
@@ -196,9 +197,8 @@ export function isCustomerCustodyStep(
     const t = CUSTODY_TRANSITIONS[id];
     if (t.from !== from || t.to !== to) return false;
     const { arms } = transitionSlot("outbound", id);
-    return (["rental", "sale"] as const).some((bt) =>
-      arms[bt]?.movement === type && !ownsKey(bt, t.from) && !ownsKey(bt, t.to)
-    );
+    const writers = (["rental", "sale"] as const).filter((bt) => arms[bt]?.movement === type);
+    return writers.length > 0 && writers.every((bt) => !ownsKey(bt, t.from) && !ownsKey(bt, t.to));
   });
 }
 

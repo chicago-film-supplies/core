@@ -471,3 +471,21 @@ Deno.test("custodyOffers (inbound) offers a mark's undo up to its open records, 
   const both = custodyOffers("inbound", { type: "rental", breakdown: { ...emptyBookingBreakdown(), ended: 3 } }, [sent, returned], { canStage: true });
   assertEquals(both.map((o) => [o.transition, o.max]), [["ended_to_held", 1], ["ended_to_cleaning", 2]]);
 });
+
+Deno.test("custodyOffers: a return to service taken back (ruling 330) re-offers the mark's own undo, never a new one", () => {
+  const S = "11111111-1111-4111-8111-111111111111";
+  const B = "AAAAAAAAAAAAAAAAAAAA:BBBBBBBBBBBBBBBBBBBB:22222222-2222-4222-8222-222222222222";
+  const step = (n: number, code: string, from: CustodyStage, to: CustodyStage): OfferJournalMovement => ({
+    uid: `${S}|${code}|${B}`, custody: { from, to }, quantity: 1, units: [], path_source_item: ["leg", "row"], date: T0, number: n,
+  });
+  // Lost, found, and the find taken back: the unit is Lost again, by its first mark.
+  const journal = [step(1, "mark_lost", "held", "lost"), step(2, "back_in_service", "lost", "ended"), step(3, "back_in_service_undo", "ended", "lost")];
+  const offers = custodyOffers("outbound", { type: "rental", breakdown: fullBookingBreakdown({ lost: 1 }) }, journal, {
+    canStage: true,
+    undoable: { lost_to_held: 1, lost_to_ended: 1 },
+  });
+  assertEquals(offers.map((o) => o.transition), ["lost_to_lost_unrecovered", "lost_to_held"]);
+  // While it is found, nothing re-offers the mark.
+  const found = custodyOffers("outbound", { type: "rental", breakdown: fullBookingBreakdown({ ended: 1 }) }, journal.slice(0, 2), { canStage: true });
+  assertEquals(found.filter((o) => o.direction === "undo"), []);
+});

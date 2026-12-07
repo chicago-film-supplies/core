@@ -220,6 +220,16 @@ export interface StageEntry {
    * on a chain stage.
    */
   origin: ChainStage | null;
+  /**
+   * Where units here go when their out-of-service record returns them to
+   * service (rulings 212, 325, 330), the default first; `[]` where that does
+   * not move the booking. A found unit is `ended` on its order (the customer's
+   * part is over) and `held` on its hire (CFS has it again); every other
+   * outbound reason already closed the booking, which stays. An inbound
+   * `damaged` unit that was RECEIVED damaged goes back to `staged`, where the
+   * receipt put it. Written as a `back_in_service` movement, never a step.
+   */
+  back_in_service: readonly ChainStage[];
 }
 
 /** One ownership edge (ruling 224): crossing `from → to` sets whether CFS owns the units. */
@@ -449,21 +459,22 @@ export const CUSTODY_LADDERS: CustodyLadders = {
     source_collection: "orders",
     booking_fields: { required: ["shortage", "subject", "organization"], optional: ["crms_id", "crms_product_id"] },
     stages: {
-      quoted: { label: OUTBOUND_STAGE_LABELS.quoted, building_place: ["locations"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
-      committed: { label: OUTBOUND_STAGE_LABELS.committed, building_place: ["locations"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
-      transit_to_holder: { label: OUTBOUND_STAGE_LABELS.transit_to_holder, building_place: ["bookings", "outside"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
-      staged: { label: OUTBOUND_STAGE_LABELS.staged, building_place: ["locations"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
-      held: { label: OUTBOUND_STAGE_LABELS.held, building_place: ["bookings", "outside"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
-      transit_to_owner: { label: OUTBOUND_STAGE_LABELS.transit_to_owner, building_place: ["bookings", "outside"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
-      ended: { label: OUTBOUND_STAGE_LABELS.ended, building_place: ["locations"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
+      quoted: { back_in_service: [], label: OUTBOUND_STAGE_LABELS.quoted, building_place: ["locations"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
+      committed: { back_in_service: [], label: OUTBOUND_STAGE_LABELS.committed, building_place: ["locations"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
+      transit_to_holder: { back_in_service: [], label: OUTBOUND_STAGE_LABELS.transit_to_holder, building_place: ["bookings", "outside"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
+      staged: { back_in_service: [], label: OUTBOUND_STAGE_LABELS.staged, building_place: ["locations"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
+      held: { back_in_service: [], label: OUTBOUND_STAGE_LABELS.held, building_place: ["bookings", "outside"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
+      transit_to_owner: { back_in_service: [], label: OUTBOUND_STAGE_LABELS.transit_to_owner, building_place: ["bookings", "outside"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
+      ended: { back_in_service: [], label: OUTBOUND_STAGE_LABELS.ended, building_place: ["locations"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
       // Ruling 212: a lost unit may still turn up, so `lost` holds its booking OPEN. It is
       // not live custody, because nobody holds it. `lost_unrecovered` is the end.
-      lost: { label: OUTBOUND_STAGE_LABELS.lost, building_place: ["out-of-service"], closes: false, live: false, supplier_settles: false, ...OOS.lost },
+      lost: { back_in_service: ["ended"], label: OUTBOUND_STAGE_LABELS.lost, building_place: ["out-of-service"], closes: false, live: false, supplier_settles: false, ...OOS.lost },
       // A damaged, dirty or worn unit is back in CFS's hands: the booking closes while its record stays open.
-      damaged: { label: OUTBOUND_STAGE_LABELS.damaged, building_place: ["locations"], closes: true, live: false, supplier_settles: false, reason: "damaged", origin: "held" },
-      cleaning: { label: OUTBOUND_STAGE_LABELS.cleaning, building_place: ["locations"], closes: true, live: false, supplier_settles: false, ...OOS.cleaning },
-      maintenance: { label: OUTBOUND_STAGE_LABELS.maintenance, building_place: ["locations"], closes: true, live: false, supplier_settles: false, ...OOS.maintenance },
+      damaged: { back_in_service: [], label: OUTBOUND_STAGE_LABELS.damaged, building_place: ["locations"], closes: true, live: false, supplier_settles: false, reason: "damaged", origin: "held" },
+      cleaning: { back_in_service: [], label: OUTBOUND_STAGE_LABELS.cleaning, building_place: ["locations"], closes: true, live: false, supplier_settles: false, ...OOS.cleaning },
+      maintenance: { back_in_service: [], label: OUTBOUND_STAGE_LABELS.maintenance, building_place: ["locations"], closes: true, live: false, supplier_settles: false, ...OOS.maintenance },
       lost_unrecovered: {
+        back_in_service: [],
         label: OUTBOUND_STAGE_LABELS.lost_unrecovered,
         building_place: ["out-of-service", "outside"],
         closes: true,
@@ -473,6 +484,7 @@ export const CUSTODY_LADDERS: CustodyLadders = {
       },
       // Ruling 307: in the shared vocabulary, reached by no outbound step.
       damaged_settled: {
+        back_in_service: [],
         label: OUTBOUND_STAGE_LABELS.damaged_settled,
         building_place: ["outside"],
         closes: true,
@@ -512,11 +524,12 @@ export const CUSTODY_LADDERS: CustodyLadders = {
     source_collection: "purchases",
     booking_fields: { required: [], optional: [] },
     stages: {
-      quoted: { label: INBOUND_STAGE_LABELS.quoted, building_place: ["outside"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
-      committed: { label: INBOUND_STAGE_LABELS.committed, building_place: ["outside"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
-      transit_to_holder: { label: INBOUND_STAGE_LABELS.transit_to_holder, building_place: ["outside"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
-      staged: { label: INBOUND_STAGE_LABELS.staged, building_place: ["locations"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
+      quoted: { back_in_service: [], label: INBOUND_STAGE_LABELS.quoted, building_place: ["outside"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
+      committed: { back_in_service: [], label: INBOUND_STAGE_LABELS.committed, building_place: ["outside"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
+      transit_to_holder: { back_in_service: [], label: INBOUND_STAGE_LABELS.transit_to_holder, building_place: ["outside"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
+      staged: { back_in_service: [], label: INBOUND_STAGE_LABELS.staged, building_place: ["locations"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
       held: {
+        back_in_service: [],
         label: INBOUND_STAGE_LABELS.held,
         // A stocked unit may go out on an outbound booking or be flagged on a record.
         building_place: ["locations", "bookings", "out-of-service"],
@@ -526,14 +539,15 @@ export const CUSTODY_LADDERS: CustodyLadders = {
         supplier_settles: false,
         origin: null,
       },
-      transit_to_owner: { label: INBOUND_STAGE_LABELS.transit_to_owner, building_place: ["outside"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
-      ended: { label: INBOUND_STAGE_LABELS.ended, building_place: ["outside"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
+      transit_to_owner: { back_in_service: [], label: INBOUND_STAGE_LABELS.transit_to_owner, building_place: ["outside"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
+      ended: { back_in_service: [], label: INBOUND_STAGE_LABELS.ended, building_place: ["outside"], closes: null, live: null, reason: null, supplier_settles: false, origin: null },
       // Rulings 212, 226, 293: every out-of-service stage is OPEN on this ladder, and live
       // custody (the unit still supplies and is still owed), until its supplier is settled.
-      lost: { label: INBOUND_STAGE_LABELS.lost, building_place: ["out-of-service"], closes: false, live: true, supplier_settles: false, ...OOS.lost },
+      lost: { back_in_service: ["held"], label: INBOUND_STAGE_LABELS.lost, building_place: ["out-of-service"], closes: false, live: true, supplier_settles: false, ...OOS.lost },
       // A unit received broken (a vendor claim, ruling 225) or a subrented unit marked
       // damaged. Its settle moves it to `damaged_settled` (ruling 226).
       damaged: {
+        back_in_service: ["held", "staged"],
         label: INBOUND_STAGE_LABELS.damaged,
         building_place: ["locations"],
         closes: false,
@@ -542,9 +556,10 @@ export const CUSTODY_LADDERS: CustodyLadders = {
         reason: "damaged",
         origin: "staged",
       },
-      cleaning: { label: INBOUND_STAGE_LABELS.cleaning, building_place: ["locations"], closes: false, live: true, supplier_settles: false, ...OOS.cleaning },
-      maintenance: { label: INBOUND_STAGE_LABELS.maintenance, building_place: ["locations"], closes: false, live: true, supplier_settles: false, ...OOS.maintenance },
+      cleaning: { back_in_service: ["held"], label: INBOUND_STAGE_LABELS.cleaning, building_place: ["locations"], closes: false, live: true, supplier_settles: false, ...OOS.cleaning },
+      maintenance: { back_in_service: ["held"], label: INBOUND_STAGE_LABELS.maintenance, building_place: ["locations"], closes: false, live: true, supplier_settles: false, ...OOS.maintenance },
       lost_unrecovered: {
+        back_in_service: [],
         label: INBOUND_STAGE_LABELS.lost_unrecovered,
         building_place: ["outside"],
         closes: true,
@@ -553,6 +568,7 @@ export const CUSTODY_LADDERS: CustodyLadders = {
         ...OOS.lost_unrecovered,
       },
       damaged_settled: {
+        back_in_service: [],
         label: INBOUND_STAGE_LABELS.damaged_settled,
         building_place: ["outside"],
         closes: true,

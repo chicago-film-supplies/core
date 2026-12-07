@@ -52,8 +52,10 @@ import {
   isLossUndo,
   type Movement,
   type MovementKindCode,
+  MOVEMENT_KIND_CODES,
   MOVEMENT_KINDS,
   movementKindCodeOf,
+  movementKindLadder,
   type MovementTypeType,
   OOS_FLAG_REASONS,
   type OOSBreakdown,
@@ -911,9 +913,8 @@ export type ServiceMovePlan =
     ok: false;
     message: string;
     /**
-     * `true` for a caller mistake rather than an operator one: units leaving
-     * `written_off` or `returned_to_supplier` must be resolved into a reversal
-     * before planning.
+     * `true` for a caller mistake rather than an operator one: units leaving a
+     * resolved bucket must be resolved into a reversal before planning.
      */
     internal: boolean;
   };
@@ -934,9 +935,8 @@ export type ServiceMovePlan =
  * | `away`                 | `flagged`, then `unplaced` |
  * | `flagged`              | `away`, then `unplaced` |
  *
- * Refused: leaving `returned_to_service` (out of service again is a NEW
- * record); leaving `written_off` or `returned_to_supplier` (resolve those units
- * into reversals first); going back to `unplaced` (an effect that happened
+ * Refused: leaving `written_off`, `returned_to_supplier` or
+ * `returned_to_service` (resolve those units into reversals first); going back to `unplaced` (an effect that happened
  * cannot un-happen); a `lost` record's units into `flagged` (lost is a place,
  * not a flag — R3); a record not yet in effect settling to its supplier (a unit
  * still in service on its shelf is a plain `subrent_out`).
@@ -959,10 +959,7 @@ export function serviceMovesFor(
   const refuse = (message: string, internal = false): ServiceMovePlan => ({ ok: false, message, internal });
   if (after.unplaced < 0) return refuse(`breakdown places ${placed(next)} units but the record holds ${quantity}`);
   if (after.returned_to_service < before.returned_to_service) {
-    return refuse(
-      "Units returned to service cannot be taken back out of it; record a new " +
-        "out-of-service record for a unit that is out of service again",
-    );
+    return refuse("serviceMovesFor: resolve units taken back out of service into reversals before planning", true);
   }
   if (after.written_off < before.written_off) {
     return refuse("serviceMovesFor: resolve found units into reversals before planning", true);
@@ -1042,10 +1039,18 @@ const FOUND_LANDINGS: readonly ServicePlace[] = ["away", "flagged", "returned_to
  */
 const UNSETTLE_LANDINGS: readonly ServicePlace[] = ["away", "flagged"];
 
+/**
+ * Where a unit lands when its return to service is UNDONE (ruling 330): back
+ * where the return took it from. The same record reopens. Refused by the writer
+ * once the unit has left the shelf; a unit out of service AGAIN is a new record.
+ */
+const UNRETURN_LANDINGS: readonly ServicePlace[] = ["away", "flagged"];
+
 /** The buckets a unit leaves only by reversing the movement that put it there. */
 const REVERSED_BUCKETS: ReadonlyArray<readonly [ServicePlace, readonly ServicePlace[]]> = [
   ["written_off", FOUND_LANDINGS],
   ["returned_to_supplier", UNSETTLE_LANDINGS],
+  ["returned_to_service", UNRETURN_LANDINGS],
 ];
 
 /**
@@ -1060,11 +1065,11 @@ const REVERSED_BUCKETS: ReadonlyArray<readonly [ServicePlace, readonly ServicePl
  *   effect cannot un-happen;
  * - a unit new to the record that is not on the unflagged shelf (`shelf`, when
  *   the caller has it), or more new units than the record has not placed;
- * - a unit whose move is no row of {@link SERVICE_MOVE_PREFERENCE} — so out of
- *   `returned_to_service` is refused;
+ * - a unit whose move is no row of {@link SERVICE_MOVE_PREFERENCE};
  * - a FOUND unit (leaving `written_off`) landing anywhere but `away`,
- *   `flagged` or `returned_to_service`, or an UN-SETTLED unit (leaving
- *   `returned_to_supplier`) landing anywhere but `away` or `flagged`. These
+ *   `flagged` or `returned_to_service`, or an UN-SETTLED or UN-RETURNED unit
+ *   (leaving `returned_to_supplier` or `returned_to_service`) landing anywhere
+ *   but `away` or `flagged`. These
  *   moves come FIRST, for the writer to resolve into reversals of the
  *   movement that named each unit;
  * - a count change the named units do not account for, other than the unnamed
@@ -1129,7 +1134,12 @@ export function serviceUnitMovesFor(
           `flagged — never ${to}`,
       );
     }
-    if (from !== "written_off" && from !== "returned_to_supplier" && !allowed.has(`${from}>${to}`)) {
+    if (from === "returned_to_service" && !UNRETURN_LANDINGS.includes(to)) {
+      return refuse(
+        `Unit ${n} was returned to service, so undoing that puts it back where it was — away or flagged — never ${to}`,
+      );
+    }
+    if (!REVERSED_BUCKETS.some(([k]) => k === from) && !allowed.has(`${from}>${to}`)) {
       return refuse(`Unit ${n} cannot move from ${from} to ${to} on an out-of-service record`);
     }
     groups.set(`${from}>${to}`, [...(groups.get(`${from}>${to}`) ?? []), n]);
@@ -1165,6 +1175,9 @@ export function serviceUnitMovesFor(
   if (oosBucketQuantity(next, "returned_to_supplier") < level.returned_to_supplier) {
     return refuse("This product tracks units, so undoing a return to supplier must name the units it brings back");
   }
+  if (next.returned_to_service < level.returned_to_service) {
+    return refuse("This product tracks units, so undoing a return to service must name the units it takes back");
+  }
   const residual = serviceMovesFor({ quantity: record.quantity, reason: record.reason, breakdown: level }, next);
   if (!residual.ok) return refuse(residual.message);
   const unnamed = residual.moves.find((m) => !(m.from === "unplaced" && m.to === "returned_to_service"));
@@ -1190,12 +1203,12 @@ type BoundsRecord = Pick<OutOfService, "status" | "reason" | "quantity" | "break
  * the input rather than a failed save. Lifted from the manager's own bounds
  * util, since deleted: its out-of-service breakdown editor calls these now.
  *
- * - `returned_to_service` never goes down, on any record.
  * - A `lost` record flags nothing: its `flagged` bucket is pinned at 0.
  * - A complete/canceled record admits ONE kind of edit: units LEAVING a
- *   reversible terminal bucket — `written_off` ("found after write-off") or
- *   `returned_to_supplier` (a settle that was a mistake) — into another
- *   bucket. The api re-opens it.
+ *   resolved bucket — `written_off` ("found after write-off"),
+ *   `returned_to_supplier` (a settle that was a mistake) or
+ *   `returned_to_service` (ruling 330) — into another bucket. The api re-opens
+ *   it.
  */
 export function serviceBucketBounds(
   record: Pick<BoundsRecord, "status" | "reason" | "breakdown">,
@@ -1205,18 +1218,17 @@ export function serviceBucketBounds(
   const closed = TERMINAL_OOS_STATUSES.has(record.status);
   if (key === "flagged" && record.reason === "lost") return { min: 0, max: 0 };
   if (closed) return isReversibleTerminal(key) ? { min: 0, max: stored } : { min: stored, max: null };
-  if (key === "returned_to_service") return { min: stored, max: null };
   return { min: 0, max: null };
 }
 
-/** `written_off` and `returned_to_supplier`: terminal, and left only by reversing their movement. */
+/** A resolved bucket: terminal, and left only by reversing the movement that put the unit there. */
 function isReversibleTerminal(key: OOSBreakdownKeyType): boolean {
   return REVERSED_BUCKETS.some(([k]) => k === key);
 }
 
 /**
  * Whether a record's breakdown can be edited at all. A closed record with
- * nothing written off or returned to its supplier cannot.
+ * nothing in a resolved bucket (a canceled one) cannot.
  */
 export function canEditServiceBreakdown(record: Pick<OutOfService, "status" | "breakdown">): boolean {
   const closed = TERMINAL_OOS_STATUSES.has(record.status);
@@ -1233,9 +1245,7 @@ export function serviceBreakdownViolation(record: BoundsRecord, next: OOSBreakdo
     const { min, max } = serviceBucketBounds(record, key);
     const value = oosBucketQuantity(next, key);
     if (value < min) {
-      return key === "returned_to_service"
-        ? "Units returned to service cannot go back out of it — record a new out-of-service record instead"
-        : `${key.replace(/_/g, " ")} cannot go below ${min} on a closed record`;
+      return `${key.replace(/_/g, " ")} cannot go below ${min} on a closed record`;
     }
     if (max !== null && value > max) {
       return key === "flagged" && record.reason === "lost"
@@ -1249,6 +1259,85 @@ export function serviceBreakdownViolation(record: BoundsRecord, next: OOSBreakdo
     return "Units that went out of service cannot go back to 'not yet in effect' — return them to service, or cancel the record";
   }
   return null;
+}
+
+// ── back in service (rulings 212, 325, 330) ─────────────────────────
+
+/** One booking's half of a record's return to service, or of its undo. */
+export interface BackInServiceStep {
+  /** The kind code the writer builds the movement's id from. */
+  code: MovementKindCode;
+  from: CustodyStage;
+  to: CustodyStage;
+}
+
+/**
+ * **What a record's return to service does to one of its bookings** (rulings
+ * 212, 325), or `null` where the booking does not move: an order's found unit
+ * goes `lost → ended`; a hire's out-of-service unit goes back to `held`, or to
+ * `staged` when it was received damaged (`received`). `undo` is ruling 330's:
+ * the same step the other way, so undoing a FOUND unit puts its order back to
+ * Lost, while an order a damaged unit closed does not move either way.
+ *
+ * @param stage - The out-of-service stage: where the units are, or for an undo
+ *   where they go back to
+ */
+export function backInServiceStep(
+  ladder: BookingLadderType,
+  stage: CustodyStage,
+  options: { undo?: boolean; received?: boolean } = {},
+): BackInServiceStep | null {
+  const lands = CUSTODY_LADDERS[ladder].stages[stage].back_in_service;
+  const { staging } = CUSTODY_LADDERS[ladder];
+  const back = options.received ? lands.find((s) => s === staging) : lands[0];
+  if (back === undefined) return null;
+  const type: MovementTypeType = options.undo ? "back_in_service_undo" : "back_in_service";
+  const code = MOVEMENT_KIND_CODES.find((c) => MOVEMENT_KINDS[c].type === type && movementKindLadder(c) === ladder);
+  if (code === undefined) throw new Error(`no ${ladder} movement kind is a "${type}"`);
+  return options.undo ? { code, from: back, to: stage } : { code, from: stage, to: back };
+}
+
+/**
+ * Apply a {@link BackInServiceStep} to a booking: its breakdown, status and
+ * unit sets after `quantity` units take it. Throws {@link CustodyRefusal} on a
+ * short stage, on units named by an untracked booking, or on a unit the booking
+ * does not hold there (beyond the stage's untracked count). Never clamps.
+ */
+export function applyBackInService(
+  booking: Pick<Booking, "ladder" | "type" | "breakdown" | "units">,
+  step: BackInServiceStep,
+  quantity: number,
+  named: readonly number[] = [],
+): Pick<Booking, "breakdown" | "status" | "units"> {
+  const { code, from, to } = step;
+  if (!Number.isInteger(quantity) || quantity <= 0) throw new CustodyRefusal(`"${code}" needs a positive whole quantity`);
+  const breakdown = fullBookingBreakdown(booking.breakdown);
+  if (breakdown[from] < quantity) {
+    throw new CustodyRefusal(`"${code}" moves ${quantity} from ${from}, which holds ${breakdown[from]}`);
+  }
+  let units: BookingUnitSetsType | null = null;
+  if (booking.units === null) {
+    if (named.length > 0) throw new CustodyRefusal(`"${code}" names units, but this booking is not unit-tracked`);
+  } else {
+    if (!isUnitBucket(from) || !isUnitBucket(to)) throw new Error(`"${code}" moves units between ${from} and ${to}`);
+    units = copyUnitSets(booking.units);
+    const own = new Set(units[from]);
+    const untracked = breakdown[from] - own.size;
+    const elsewhere = named.find((n) => !own.has(n) && BOOKING_UNIT_BUCKETS.some((k) => booking.units![k].includes(n)));
+    if (elsewhere !== undefined) throw new CustodyRefusal(`"${code}" moves unit ${elsewhere}, which this booking does not hold in ${from}`);
+    if (new Set(named).size !== quantity || named.length !== quantity) {
+      throw new CustodyRefusal(`"${code}" moves ${quantity} but names ${named.length} units`);
+    }
+    if (named.filter((n) => !own.has(n)).length > untracked) {
+      throw new CustodyRefusal(`"${code}" names units this booking does not hold in ${from}`);
+    }
+    const leaving = new Set(named);
+    units[from] = units[from].filter((n) => !leaving.has(n));
+    units[to] = [...units[to], ...named].sort((a, b) => a - b);
+  }
+  breakdown[from] -= quantity;
+  breakdown[to] += quantity;
+  return { breakdown, status: deriveLadderStatus(booking.ladder, { type: booking.type, breakdown }), units };
 }
 
 // ── generated docs ───────────────────────────────────────────────────

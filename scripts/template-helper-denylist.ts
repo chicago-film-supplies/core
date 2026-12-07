@@ -776,6 +776,9 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   custody: [
     // core#130 row 12: an extension request's refusals — a write gate.
     "rebookProblems",
+    // C18: a record's return to service moving its bookings — a write.
+    "applyBackInService",
+    "backInServiceStep",
     "applyCustodyActions",
     "canEditServiceBreakdown",
     "canonicalLossUndos",

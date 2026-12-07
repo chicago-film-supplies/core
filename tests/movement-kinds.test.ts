@@ -308,6 +308,9 @@ Deno.test("movement kinds - the W2 map merges exactly ruling 222's groups, and e
     row_move_in: ["receipt_row_move_in", "row_move_in"],
     transfer: ["receipt_transfer", "transfer"],
     flag: ["flag", "receive_flag"],
+    // C18: one record action, one type on both ladders.
+    back_in_service: ["back_in_service", "receipt_back_in_service"],
+    back_in_service_undo: ["back_in_service_undo", "receipt_back_in_service_undo"],
     rented_in: ["return_to_supplier_undo", "subrent_in", "subrent_out_undo"],
     rented_out: ["return_to_supplier", "subrent_in_undo", "subrent_out"],
   });

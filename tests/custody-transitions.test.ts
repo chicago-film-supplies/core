@@ -319,7 +319,8 @@ Deno.test("custody transitions - MOVEMENT_UNDOES agrees with the table's reverse
       }
     }
   }
-  // And every undo type is reached by some arm: none is declared for nothing.
+  // And every undo type is reached by some arm: none is declared for nothing. The one
+  // exception is a RECORD action, which no booking step writes (`backInServiceStep`).
   const reached = new Set<MovementKindCode>();
   for (const ladder of LADDERS) {
     for (const { s } of slots(CUSTODY_TRANSITIONS, ladder)) {
@@ -330,7 +331,8 @@ Deno.test("custody transitions - MOVEMENT_UNDOES agrees with the table's reverse
     }
   }
   for (const undo of MOVEMENT_KIND_CODES.filter((c) => MOVEMENT_KIND_UNDOES[c] !== undefined)) {
-    assert(reached.has(undo), `${undo} has no slot`);
+    const recordAction = MOVEMENT_KINDS[undo].type === "back_in_service_undo";
+    assertEquals(reached.has(undo), !recordAction, `${undo} has ${recordAction ? "a" : "no"} slot`);
   }
   // 15 outbound (mark_unrecovered_undo ×2 joined at W2) + 11 inbound (receive_undo ×2,
   // put_away_undo ×2, send_back_undo, the two settle undos, the four subrent mark

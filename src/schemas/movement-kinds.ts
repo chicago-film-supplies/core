@@ -125,6 +125,10 @@ export const MOVEMENT_KIND_CODES: readonly [
   "subrent_maintenance",
   "subrent_maintenance_undo",
   "subrent_reclassify",
+  "back_in_service",
+  "back_in_service_undo",
+  "receipt_back_in_service",
+  "receipt_back_in_service_undo",
 ] = [
   "prep",
   "check_out",
@@ -197,6 +201,11 @@ export const MOVEMENT_KIND_CODES: readonly [
   "subrent_maintenance",
   "subrent_maintenance_undo",
   "subrent_reclassify",
+  // ── appended at C18 (rulings 212, 325, 330) ──
+  "back_in_service",
+  "back_in_service_undo",
+  "receipt_back_in_service",
+  "receipt_back_in_service_undo",
 ];
 
 /** One {@link MOVEMENT_KIND_CODES} member: the type segment of a movement id. */
@@ -237,6 +246,8 @@ export const MOVEMENT_KIND_UNDOES: Readonly<Partial<Record<MovementKindCode, Mov
   subrent_damaged_undo: "subrent_damaged",
   subrent_cleaning_undo: "subrent_cleaning",
   subrent_maintenance_undo: "subrent_maintenance",
+  back_in_service_undo: "back_in_service",
+  receipt_back_in_service_undo: "receipt_back_in_service",
 };
 
 /**
@@ -261,6 +272,7 @@ const INBOUND_KIND_CODES: ReadonlySet<MovementKindCode> = new Set<MovementKindCo
   "subrent_cleaning",
   "subrent_maintenance",
   "subrent_reclassify",
+  "receipt_back_in_service",
 ]);
 
 /**
@@ -605,6 +617,11 @@ export const MOVEMENT_KINDS: Readonly<Record<MovementKindCode, MovementKind>> = 
   ),
   subrent_maintenance_undo: PLACE("subrent_maintenance_undo"),
   subrent_reclassify: PLACE("subrent_reclassify", "the hire's half of a reclassification; it moves no unit and no cost"),
+  // ── C18 (rulings 212, 325, 330): the booking's half of a record returned to service ──
+  back_in_service: PLACE("back_in_service", "the record's return_to_service (or cleared flag) moved the unit; this moves the order's booking"),
+  back_in_service_undo: PLACE("back_in_service_undo"),
+  receipt_back_in_service: PLACE("back_in_service", "the record's return_to_service (or cleared flag) moved the unit; this moves the purchase's booking"),
+  receipt_back_in_service_undo: PLACE("back_in_service_undo"),
 };
 
 // ── Derivation and the refine ────────────────────────────────────────

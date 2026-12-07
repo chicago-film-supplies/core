@@ -825,3 +825,44 @@ Deno.test("untrackedUnitCount: a stored null is 0 unseeded and the whole bucket 
   assertEquals(untrackedUnitCount(t, "held", false), 2);
   assertEquals(untrackedUnitCount(t, "held", true), 2);
 });
+
+Deno.test("foldRosterUnits: a lineless out-of-service step names units and changes nothing (rulings 212, 226, 325)", () => {
+  const lineless = (code: MovementKindCode, from: CustodyStage, to: CustodyStage, numbers: number[]): RosterMovement => ({
+    uid: `${SESSION}|${code}|${BOOKING}`,
+    type: MOVEMENT_KINDS[code].type,
+    ladder: movementKindLadder(code),
+    uid_booking: BOOKING,
+    path_source_item: ROSTER_ROW,
+    custody: { from, to },
+    service: null,
+    lines: [],
+    units: numbers.map((n) => ({ uid_unit: `unit-${n}`, number: n, serial_number: null })),
+    sources: [{ collection: "out-of-service", uid: RECORD }],
+  });
+  const roster: RosterUnits = {
+    "1001": { state: "away", uid_out_of_service: RECORD },
+    "1002": { state: "out", uid_booking: BOOKING },
+  };
+  // Outbound: not getting it back, found, and their undos. The unit is at its record, or already gone with its supplier.
+  for (const [code, from, to] of [
+    ["mark_unrecovered", "lost", "lost_unrecovered"],
+    ["mark_unrecovered_undo", "lost_unrecovered", "lost"],
+    ["back_in_service", "lost", "ended"],
+    ["back_in_service_undo", "ended", "lost"],
+  ] as const) {
+    assertEquals(foldRosterUnits(roster, lineless(code, from, to, [1001])), roster, code);
+    assertEquals(foldRosterUnits(roster, lineless(code, from, to, [1009])), roster, `${code}, off the roster`);
+    assertThrows(() => foldRosterUnits(roster, lineless(code, from, to, [1002])), RosterFoldError, "out on");
+  }
+  // The hire's half: wherever the unit stands, a customer's hands included, but on the roster.
+  for (const [code, from, to] of [
+    ["subrent_lost", "held", "lost"],
+    ["subrent_damaged_undo", "damaged", "held"],
+    ["subrent_reclassify", "damaged", "cleaning"],
+    ["receipt_back_in_service", "cleaning", "held"],
+  ] as const) {
+    assertEquals(foldRosterUnits(roster, lineless(code, from, to, [1001, 1002])), roster, code);
+    assertThrows(() => foldRosterUnits(roster, lineless(code, from, to, [1009])), RosterFoldError, "not on the roster");
+  }
+  assertThrows(() => foldRosterUnits(roster, lineless("subrent_lost", "held", "lost", [1001, 1001])), RosterFoldError, "twice");
+});

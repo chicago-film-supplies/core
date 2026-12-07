@@ -20,6 +20,7 @@ import {
   postByCode,
   W1_COSTS,
   W1_HELD,
+  W1_APPENDED_CODES,
   W1_POSTING_COUNT,
   W1_PRODUCT_TYPES,
   w1Posting,
@@ -60,8 +61,10 @@ Deno.test("xeroPostingFor on the stored facts equals the W1 classifier on every 
     }
   }
   assertEquals(diverged, []);
-  assertEquals(checked, W1_POSTING_COUNT, "every oracle entry was asked");
-  assertEquals(checked, 3360);
+  // Every frozen entry, plus the codes appended since, each answered as one (`W1_APPENDED_CODES`).
+  const perCode = W1_PRODUCT_TYPES.length * W1_COSTS.length * W1_HELD.length;
+  assertEquals(checked, W1_POSTING_COUNT + W1_APPENDED_CODES.length * perCode, "every oracle entry was asked");
+  assertEquals(W1_POSTING_COUNT, 3360);
 });
 
 Deno.test("the pin bites: a planted wrong fact diverges from the W1 oracle", () => {

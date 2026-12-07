@@ -7892,7 +7892,7 @@ Explicit tuple type: JSR's npm declaration emit truncates an inferred tuple
 (core#43).
 
 ```ts
-const MOVEMENT_KIND_CODES: readonly ["prep", "check_out", "check_in", "mark_damaged", "mark_lost", "unprep", "check_out_undo", "check_in_undo", "mark_lost_undo", "mark_damaged_undo", "mark_cleaning", "mark_cleaning_undo", "mark_maintenance", "mark_maintenance_undo", "rebook_out", "rebook_in", "row_move_out", "row_move_in", "sale", "sale_return", "sale_undo", "sale_return_undo", "sale_lost", "sale_lost_undo", "sale_damaged", "sale_damaged_undo", "opening_balance", "purchase", "find", "make", "adjustment_increase", "adjustment_decrease", "trade_in", "write_off", "reclass_out", "reclass_in", "subrent_in", "subrent_out", "return_to_supplier", "purchase_undo", "subrent_in_undo", "subrent_out_undo", "return_to_supplier_undo", "put_away", "put_away_undo", "subrent_rebook_out", "subrent_rebook_in", "receive_flag", "receipt_row_move_out", "receipt_row_move_in", "receipt_transfer", "transfer", "return_to_service", "flag", "send_away", "count_open", "count_close", "enroll", "unenroll", "mark_unrecovered", "mark_unrecovered_undo", "subrent_lost", "subrent_lost_undo", "subrent_damaged", "subrent_damaged_undo", "subrent_cleaning", "subrent_cleaning_undo", "subrent_maintenance", "subrent_maintenance_undo", "subrent_reclassify"];
+const MOVEMENT_KIND_CODES: readonly ["prep", "check_out", "check_in", "mark_damaged", "mark_lost", "unprep", "check_out_undo", "check_in_undo", "mark_lost_undo", "mark_damaged_undo", "mark_cleaning", "mark_cleaning_undo", "mark_maintenance", "mark_maintenance_undo", "rebook_out", "rebook_in", "row_move_out", "row_move_in", "sale", "sale_return", "sale_undo", "sale_return_undo", "sale_lost", "sale_lost_undo", "sale_damaged", "sale_damaged_undo", "opening_balance", "purchase", "find", "make", "adjustment_increase", "adjustment_decrease", "trade_in", "write_off", "reclass_out", "reclass_in", "subrent_in", "subrent_out", "return_to_supplier", "purchase_undo", "subrent_in_undo", "subrent_out_undo", "return_to_supplier_undo", "put_away", "put_away_undo", "subrent_rebook_out", "subrent_rebook_in", "receive_flag", "receipt_row_move_out", "receipt_row_move_in", "receipt_transfer", "transfer", "return_to_service", "flag", "send_away", "count_open", "count_close", "enroll", "unenroll", "mark_unrecovered", "mark_unrecovered_undo", "subrent_lost", "subrent_lost_undo", "subrent_damaged", "subrent_damaged_undo", "subrent_cleaning", "subrent_cleaning_undo", "subrent_maintenance", "subrent_maintenance_undo", "subrent_reclassify", "back_in_service", "back_in_service_undo", "receipt_back_in_service", "receipt_back_in_service_undo"];
 ```
 
 ### `MOVEMENT_KIND_UNDOES`
@@ -7999,7 +7999,7 @@ not say "out of A, into B", which `location: {from, to}` now says. The
 migration rewrites the stored pairs.
 
 ```ts
-const MOVEMENT_TYPES: "stage" | "unstage" | "check_out" | "check_in" | "mark_damaged" | "mark_lost" | "check_out_undo" | "check_in_undo" | "mark_lost_undo" | "mark_damaged_undo" | "mark_cleaning" | "mark_cleaning_undo" | "mark_maintenance" | "mark_maintenance_undo" | "rebook_out" | "rebook_in" | "row_move_out" | "row_move_in" | "sale" | "sale_return" | "sale_undo" | "sale_return_undo" | "sale_lost" | "sale_lost_undo" | "sale_damaged" | "sale_damaged_undo" | "opening_balance" | "purchase" | "find" | "make" | "adjustment_increase" | "adjustment_decrease" | "trade_in" | "write_off" | "reclass_out" | "reclass_in" | "rented_in" | "rented_out" | "purchase_undo" | "transfer" | "return_to_service" | "flag" | "send_away" | "count_open" | "count_close" | "enroll" | "unenroll" | "mark_unrecovered" | "mark_unrecovered_undo" | "subrent_lost" | "subrent_lost_undo" | "subrent_damaged" | "subrent_damaged_undo" | "subrent_cleaning" | "subrent_cleaning_undo" | "subrent_maintenance" | "subrent_maintenance_undo" | "subrent_reclassify"[];
+const MOVEMENT_TYPES: "stage" | "unstage" | "check_out" | "check_in" | "mark_damaged" | "mark_lost" | "check_out_undo" | "check_in_undo" | "mark_lost_undo" | "mark_damaged_undo" | "mark_cleaning" | "mark_cleaning_undo" | "mark_maintenance" | "mark_maintenance_undo" | "rebook_out" | "rebook_in" | "row_move_out" | "row_move_in" | "sale" | "sale_return" | "sale_undo" | "sale_return_undo" | "sale_lost" | "sale_lost_undo" | "sale_damaged" | "sale_damaged_undo" | "opening_balance" | "purchase" | "find" | "make" | "adjustment_increase" | "adjustment_decrease" | "trade_in" | "write_off" | "reclass_out" | "reclass_in" | "rented_in" | "rented_out" | "purchase_undo" | "transfer" | "return_to_service" | "flag" | "send_away" | "count_open" | "count_close" | "enroll" | "unenroll" | "mark_unrecovered" | "mark_unrecovered_undo" | "subrent_lost" | "subrent_lost_undo" | "subrent_damaged" | "subrent_damaged_undo" | "subrent_cleaning" | "subrent_cleaning_undo" | "subrent_maintenance" | "subrent_maintenance_undo" | "subrent_reclassify" | "back_in_service" | "back_in_service_undo"[];
 ```
 
 ### `MOVEMENT_UNDOES`
@@ -14400,6 +14400,7 @@ interface StageEntry {
   reason: OOSReasonType | null;
   supplier_settles: boolean;
   origin: ChainStage | null;
+  back_in_service: readonly ChainStage[];
 }
 ```
 
@@ -16407,7 +16408,7 @@ Since W2 this lists undo TYPES. A walk-back merged into a forward type
 (`MOVEMENT_KIND_UNDOES`).
 
 ```ts
-const UNDO_MOVEMENT_TYPES: "check_out_undo" | "check_in_undo" | "mark_lost_undo" | "mark_damaged_undo" | "mark_cleaning_undo" | "mark_maintenance_undo" | "sale_undo" | "sale_return_undo" | "sale_lost_undo" | "sale_damaged_undo" | "purchase_undo" | "mark_unrecovered_undo" | "subrent_lost_undo" | "subrent_damaged_undo" | "subrent_cleaning_undo" | "subrent_maintenance_undo"[];
+const UNDO_MOVEMENT_TYPES: "check_out_undo" | "check_in_undo" | "mark_lost_undo" | "mark_damaged_undo" | "mark_cleaning_undo" | "mark_maintenance_undo" | "sale_undo" | "sale_return_undo" | "sale_lost_undo" | "sale_damaged_undo" | "purchase_undo" | "mark_unrecovered_undo" | "subrent_lost_undo" | "subrent_damaged_undo" | "subrent_cleaning_undo" | "subrent_maintenance_undo" | "back_in_service_undo"[];
 ```
 
 ### `UNIT_ROSTER_STATES`
@@ -19274,9 +19275,10 @@ ledger fold and no Xero posting — and the stock projection skips it.
 
 Whether a movement of `type` carrying `custody` is a step that happens
 entirely on the CUSTOMER's side: some outbound step whose `{from, to}` it
-carries has an arm writing `type` for a booking type that owns NEITHER end
-(`ownsKey`). Today that is a sale's `sale_lost` / `sale_damaged` and their
-undos.
+carries has an arm writing `type`, and every booking type writing it owns
+NEITHER end (`ownsKey`). Today that is a sale's `sale_lost` / `sale_damaged`
+and their undos. A type a rental writes too (`mark_unrecovered`) is not one:
+the rental's unit is still CFS's, and the movement cannot say which it is.
 
 Keyed on the property, not on type names, so a new custody-only step past
 the ownership boundary is covered without an edit. The roster fold reads it:
@@ -24121,9 +24123,10 @@ movements are distinct per transition, so the rental reading is the stricter one
 
 Whether a movement of `type` carrying `custody` is a step that happens
 entirely on the CUSTOMER's side: some outbound step whose `{from, to}` it
-carries has an arm writing `type` for a booking type that owns NEITHER end
-(`ownsKey`). Today that is a sale's `sale_lost` / `sale_damaged` and their
-undos.
+carries has an arm writing `type`, and every booking type writing it owns
+NEITHER end (`ownsKey`). Today that is a sale's `sale_lost` / `sale_damaged`
+and their undos. A type a rental writes too (`mark_unrecovered`) is not one:
+the rental's unit is still CFS's, and the movement cannot say which it is.
 
 Keyed on the property, not on type names, so a new custody-only step past
 the ownership boundary is covered without an edit. The roster fold reads it:
@@ -33924,7 +33927,7 @@ not say "out of A, into B", which `location: {from, to}` now says. The
 migration rewrites the stored pairs.
 
 ```ts
-const MOVEMENT_TYPES: "stage" | "unstage" | "check_out" | "check_in" | "mark_damaged" | "mark_lost" | "check_out_undo" | "check_in_undo" | "mark_lost_undo" | "mark_damaged_undo" | "mark_cleaning" | "mark_cleaning_undo" | "mark_maintenance" | "mark_maintenance_undo" | "rebook_out" | "rebook_in" | "row_move_out" | "row_move_in" | "sale" | "sale_return" | "sale_undo" | "sale_return_undo" | "sale_lost" | "sale_lost_undo" | "sale_damaged" | "sale_damaged_undo" | "opening_balance" | "purchase" | "find" | "make" | "adjustment_increase" | "adjustment_decrease" | "trade_in" | "write_off" | "reclass_out" | "reclass_in" | "rented_in" | "rented_out" | "purchase_undo" | "transfer" | "return_to_service" | "flag" | "send_away" | "count_open" | "count_close" | "enroll" | "unenroll" | "mark_unrecovered" | "mark_unrecovered_undo" | "subrent_lost" | "subrent_lost_undo" | "subrent_damaged" | "subrent_damaged_undo" | "subrent_cleaning" | "subrent_cleaning_undo" | "subrent_maintenance" | "subrent_maintenance_undo" | "subrent_reclassify"[];
+const MOVEMENT_TYPES: "stage" | "unstage" | "check_out" | "check_in" | "mark_damaged" | "mark_lost" | "check_out_undo" | "check_in_undo" | "mark_lost_undo" | "mark_damaged_undo" | "mark_cleaning" | "mark_cleaning_undo" | "mark_maintenance" | "mark_maintenance_undo" | "rebook_out" | "rebook_in" | "row_move_out" | "row_move_in" | "sale" | "sale_return" | "sale_undo" | "sale_return_undo" | "sale_lost" | "sale_lost_undo" | "sale_damaged" | "sale_damaged_undo" | "opening_balance" | "purchase" | "find" | "make" | "adjustment_increase" | "adjustment_decrease" | "trade_in" | "write_off" | "reclass_out" | "reclass_in" | "rented_in" | "rented_out" | "purchase_undo" | "transfer" | "return_to_service" | "flag" | "send_away" | "count_open" | "count_close" | "enroll" | "unenroll" | "mark_unrecovered" | "mark_unrecovered_undo" | "subrent_lost" | "subrent_lost_undo" | "subrent_damaged" | "subrent_damaged_undo" | "subrent_cleaning" | "subrent_cleaning_undo" | "subrent_maintenance" | "subrent_maintenance_undo" | "subrent_reclassify" | "back_in_service" | "back_in_service_undo"[];
 ```
 
 ### `MOVEMENT_UNDOES`
@@ -34366,7 +34369,7 @@ Since W2 this lists undo TYPES. A walk-back merged into a forward type
 (`MOVEMENT_KIND_UNDOES`).
 
 ```ts
-const UNDO_MOVEMENT_TYPES: "check_out_undo" | "check_in_undo" | "mark_lost_undo" | "mark_damaged_undo" | "mark_cleaning_undo" | "mark_maintenance_undo" | "sale_undo" | "sale_return_undo" | "sale_lost_undo" | "sale_damaged_undo" | "purchase_undo" | "mark_unrecovered_undo" | "subrent_lost_undo" | "subrent_damaged_undo" | "subrent_cleaning_undo" | "subrent_maintenance_undo"[];
+const UNDO_MOVEMENT_TYPES: "check_out_undo" | "check_in_undo" | "mark_lost_undo" | "mark_damaged_undo" | "mark_cleaning_undo" | "mark_maintenance_undo" | "sale_undo" | "sale_return_undo" | "sale_lost_undo" | "sale_damaged_undo" | "purchase_undo" | "mark_unrecovered_undo" | "subrent_lost_undo" | "subrent_damaged_undo" | "subrent_cleaning_undo" | "subrent_maintenance_undo" | "back_in_service_undo"[];
 ```
 
 ### `UNIT_SERIAL_IN_TYPES`
@@ -40541,6 +40544,18 @@ WHAT the booking reads afterwards; the api decides where the units go.
 `hasCustodyHistory` (`utils/bookings.ts`) answer rendering and freeze
 questions, not legality ones, and must not be folded in here.
 
+### `BackInServiceStep`
+
+One booking's half of a record's return to service, or of its undo.
+
+```ts
+interface BackInServiceStep {
+  code: MovementKindCode;
+  from: CustodyStage;
+  to: CustodyStage;
+}
+```
+
 ### `CUSTODY_LOSS_KEYS`
 
 Every {@link CustodyLossKey}, in breakdown order — `OUT_OF_SERVICE_KEYS`
@@ -40935,6 +40950,13 @@ The moves a unit-tracked record's change makes, or why it cannot be made.
 type ServiceUnitMovePlan = typeLiteral | typeLiteral;
 ```
 
+### `applyBackInService(booking: Pick<Booking, "ladder" | "type" | "breakdown" | "units">, step: BackInServiceStep, quantity: number, _: unknown): Pick<Booking, "breakdown" | "status" | "units">`
+
+Apply a {@link BackInServiceStep} to a booking: its breakdown, status and
+unit sets after `quantity` units take it. Throws {@link CustodyRefusal} on a
+short stage, on units named by an untracked booking, or on a unit the booking
+does not hold there (beyond the stage's untracked count). Never clamps.
+
 ### `applyCustodyActions(booking: CustodyBooking, actions: readonly BookingActionType[], _: unknown): CustodyApplication`
 
 Apply `actions`, in order, to the booking's CURRENT state.
@@ -40945,10 +40967,24 @@ would write one movement id, or a loss-mark undo after a forward step. Never
 clamps: a short bucket after a concurrent write is a refusal, not an
 overwrite — the lost-update bug the absolute-breakdown wire had.
 
+### `backInServiceStep(ladder: BookingLadderType, stage: CustodyStage, _: unknown): BackInServiceStep | null`
+
+**What a record's return to service does to one of its bookings** (rulings
+212, 325), or `null` where the booking does not move: an order's found unit
+goes `lost → ended`; a hire's out-of-service unit goes back to `held`, or to
+`staged` when it was received damaged (`received`). `undo` is ruling 330's:
+the same step the other way, so undoing a FOUND unit puts its order back to
+Lost, while an order a damaged unit closed does not move either way.
+
+**Parameters**
+
+- `stage` — The out-of-service stage: where the units are, or for an undo
+where they go back to
+
 ### `canEditServiceBreakdown(record: Pick<OutOfService, "status" | "breakdown">): boolean`
 
 Whether a record's breakdown can be edited at all. A closed record with
-nothing written off or returned to its supplier cannot.
+nothing in a resolved bucket (a canceled one) cannot.
 
 ### `canonicalLossUndos(prev: BookingBreakdown, next: BookingBreakdown): CustodyLossUndo[]`
 
@@ -41250,12 +41286,12 @@ The bounds the api enforces on one bucket, so an editor shows the limit at
 the input rather than a failed save. Lifted from the manager's own bounds
 util, since deleted: its out-of-service breakdown editor calls these now.
 
-- `returned_to_service` never goes down, on any record.
 - A `lost` record flags nothing: its `flagged` bucket is pinned at 0.
 - A complete/canceled record admits ONE kind of edit: units LEAVING a
-  reversible terminal bucket — `written_off` ("found after write-off") or
-  `returned_to_supplier` (a settle that was a mistake) — into another
-  bucket. The api re-opens it.
+  resolved bucket — `written_off` ("found after write-off"),
+  `returned_to_supplier` (a settle that was a mistake) or
+  `returned_to_service` (ruling 330) — into another bucket. The api re-opens
+  it.
 
 ### `serviceMovesFor(record: Pick<OutOfService, "quantity" | "reason" | "breakdown">, next: OOSBreakdown): ServiceMovePlan`
 
@@ -41274,9 +41310,8 @@ Each INCREASE is fed from the buckets that DECREASED, in a fixed preference:
 | `away`                 | `flagged`, then `unplaced` |
 | `flagged`              | `away`, then `unplaced` |
 
-Refused: leaving `returned_to_service` (out of service again is a NEW
-record); leaving `written_off` or `returned_to_supplier` (resolve those units
-into reversals first); going back to `unplaced` (an effect that happened
+Refused: leaving `written_off`, `returned_to_supplier` or
+`returned_to_service` (resolve those units into reversals first); going back to `unplaced` (an effect that happened
 cannot un-happen); a `lost` record's units into `flagged` (lost is a place,
 not a flag — R3); a record not yet in effect settling to its supplier (a unit
 still in service on its shelf is a plain `subrent_out`).
@@ -41297,11 +41332,11 @@ Refused, beside everything {@link serviceMovesFor} refuses:
   effect cannot un-happen;
 - a unit new to the record that is not on the unflagged shelf (`shelf`, when
   the caller has it), or more new units than the record has not placed;
-- a unit whose move is no row of {@link SERVICE_MOVE_PREFERENCE} — so out of
-  `returned_to_service` is refused;
+- a unit whose move is no row of {@link SERVICE_MOVE_PREFERENCE};
 - a FOUND unit (leaving `written_off`) landing anywhere but `away`,
-  `flagged` or `returned_to_service`, or an UN-SETTLED unit (leaving
-  `returned_to_supplier`) landing anywhere but `away` or `flagged`. These
+  `flagged` or `returned_to_service`, or an UN-SETTLED or UN-RETURNED unit
+  (leaving `returned_to_supplier` or `returned_to_service`) landing anywhere
+  but `away` or `flagged`. These
   moves come FIRST, for the writer to resolve into reversals of the
   movement that named each unit;
 - a count change the named units do not account for, other than the unnamed

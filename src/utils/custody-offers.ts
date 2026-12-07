@@ -66,6 +66,7 @@ import {
   isLadderTransition,
   type BookingTypeType,
   type LadderTransition,
+  MOVEMENT_KIND_UNDOES,
   type MovementCustodyType,
   stageCloses,
   type TransitionArm,
@@ -398,7 +399,11 @@ function movementUndos<L extends BookingLadderType>(
         // elsewhere) still holds them, so an older step cannot claim them. An undo holds nothing: its
         // units go back to whichever holdings the netting hands them.
         const id = CUSTODY_TRANSITION_IDS.find((t) => CUSTODY_TRANSITIONS[t].from === from && CUSTODY_TRANSITIONS[t].to === to);
-        if (id !== undefined && slotOf(ladder, id)?.direction === "forward") {
+        // An undo CODE is an undo whatever its stages read: a return to service taken back (`ended → lost`,
+        // ruling 330) spells a forward mark, and its units go back to the mark that put them there.
+        const code = parseMovementId(m.uid)?.code;
+        const walksBack = code !== undefined && MOVEMENT_KIND_UNDOES[code] !== undefined;
+        if (id !== undefined && !walksBack && slotOf(ladder, id)?.direction === "forward") {
           hold(key, { origin: originOf(m, id), qty: m.quantity, seq, path: [...m.path_source_item!] });
         }
       }

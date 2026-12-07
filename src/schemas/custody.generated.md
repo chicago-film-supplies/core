@@ -182,6 +182,10 @@ Frozen id codes (append-only, ruling 222), the type each is, and the money facts
 | `subrent_maintenance` | `subrent_maintenance` | none | forbidden | none | — | — |
 | `subrent_maintenance_undo` | `subrent_maintenance_undo` | none | forbidden | none | — | — |
 | `subrent_reclassify` | `subrent_reclassify` | none | forbidden | none | — | — |
+| `back_in_service` | `back_in_service` | none | forbidden | none | — | `receipt_back_in_service` |
+| `back_in_service_undo` | `back_in_service_undo` | none | forbidden | none | — | `receipt_back_in_service_undo` |
+| `receipt_back_in_service` | `back_in_service` | none | forbidden | none | — | `back_in_service` |
+| `receipt_back_in_service_undo` | `back_in_service_undo` | none | forbidden | none | — | `back_in_service_undo` |
 
 ## Decisions not to unify
 
