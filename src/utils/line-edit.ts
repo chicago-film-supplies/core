@@ -49,7 +49,7 @@ import {
   UpdatePurchaseBillInput,
   UpdatePurchaseInput,
 } from "../schemas/mod.ts";
-import { applyDiscountTerms, formulaPartMoney, lineKindOf } from "../schemas/_line-money.ts";
+import { applyDiscountTerms, formulaPartMoney, lineKindOf, lineUnitsCents, statedLine } from "../schemas/_line-money.ts";
 import { pairItemsAcrossRebuild, type PathedItem } from "./item-pairing.ts";
 import { sameSharedValue } from "./shared-fields.ts";
 
@@ -81,12 +81,22 @@ export const LINE_EDIT_SIDES: {
 };
 
 const GRAINS: {
-  readonly [G in LineEditGrain]: { side: Side; input: z.ZodType; stored: readonly z.ZodType[] };
+  readonly [G in LineEditGrain]: {
+    side: Side;
+    input: z.ZodType;
+    stored: readonly z.ZodType[];
+    /**
+     * What a stated line's gross does when its quantity alone changes: it
+     * SCALES on a purchase (ruling 342), which states what it orders at a unit
+     * cost, and is KEPT everywhere else, where it is a total someone stated.
+     */
+    grossOnQuantity: "kept" | "scaled";
+  };
 } = {
-  order: { side: "receivable", input: UpdateOrderInput, stored: [OrderSchema, InvoiceSchema] },
-  invoice: { side: "receivable", input: UpdateInvoiceInput, stored: [OrderSchema, InvoiceSchema] },
-  purchase: { side: "payable", input: UpdatePurchaseInput, stored: [PurchaseSchema, PurchaseBillSchema] },
-  bill: { side: "payable", input: UpdatePurchaseBillInput, stored: [PurchaseSchema, PurchaseBillSchema] },
+  order: { side: "receivable", input: UpdateOrderInput, stored: [OrderSchema, InvoiceSchema], grossOnQuantity: "kept" },
+  invoice: { side: "receivable", input: UpdateInvoiceInput, stored: [OrderSchema, InvoiceSchema], grossOnQuantity: "kept" },
+  purchase: { side: "payable", input: UpdatePurchaseInput, stored: [PurchaseSchema, PurchaseBillSchema], grossOnQuantity: "scaled" },
+  bill: { side: "payable", input: UpdatePurchaseBillInput, stored: [PurchaseSchema, PurchaseBillSchema], grossOnQuantity: "kept" },
 };
 
 /** The side a grain is on. */
@@ -249,12 +259,13 @@ export function diffLine(grain: LineEditGrain, stored: LineLike, submitted: Line
 // ── applyLineEdit ────────────────────────────────────────────────────
 
 /** The closed refusal vocabulary (an explicit tuple, core#43). */
-export const LINE_EDIT_REFUSALS: readonly ["server_owned", "discount_exceeds_gross", "uncounted_row", "no_money_input", "account_required"] = [
+export const LINE_EDIT_REFUSALS: readonly ["server_owned", "discount_exceeds_gross", "uncounted_row", "no_money_input", "account_required", "unit_cost_locked"] = [
   "server_owned",
   "discount_exceeds_gross",
   "uncounted_row",
   "no_money_input",
   "account_required",
+  "unit_cost_locked",
 ];
 /** One of {@link LINE_EDIT_REFUSALS}. */
 export type LineEditRefusalCode = typeof LINE_EDIT_REFUSALS[number];
@@ -282,6 +293,11 @@ export interface LineEditContext {
    * category. A line whose uid is absent here (a custom line) resets to none.
    */
   products: ReadonlyMap<string, LinePostingDefault>;
+  /**
+   * The units a stored row has received (`custodyBySourceItem`, returned ones
+   * included), by its path: what locks a Buy's unit cost. `0` off a purchase.
+   */
+  receivedAt: (path: readonly string[]) => number;
 }
 
 /** {@link applyLineEdit}'s answer. */
@@ -322,8 +338,12 @@ function productUidOf(line: LineLike): string | null {
  * - A cleared tracking category resets to the product's (none on a custom line).
  * - **A STATED line:** a change to its gross, quantity or discount terms — or a
  *   switch to stated — restates its discount cents through `applyDiscountTerms`
- *   on its gross at its quantity (D7, the one rate event); a quantity edit keeps
- *   the gross. A payable line's `amount_cents` is the net.
+ *   on its gross at its quantity (D7, the one rate event). A quantity edit that
+ *   states no new gross keeps it, except on a PURCHASE, where the gross follows the
+ *   units (ruling 342: $100 for 10, cut to 6, is $60). A payable line's
+ *   `amount_cents` is the net.
+ * - **A received Buy keeps its UNIT COST** (ruling 289, `unit_cost_locked`): it is
+ *   the received units' basis. Its quantity still moves, at that cost.
  * - **A RATE line:** its money is `rates × counts`; a switch from stated needs
  *   rates (`no_money_input`). A payable line's `amount_cents` is the net where
  *   its counts are stated.
@@ -388,7 +408,25 @@ export function applyLineEdit(
   if (lineKindOf(line as { price: { stated_cents?: number | null } }) === "stated") {
     const kindSwitched = lineKindOf(stored as { price: { stated_cents?: number | null } }) !== "stated";
     if (!kindSwitched && ![...changed].some((k) => STATED_MONEY_KEYS.has(k))) return { ok: true, line };
+    const { grossOnQuantity } = GRAINS[grain];
+    const was = stored as { type?: unknown; path?: string[]; quantity?: number; price?: { stated_cents?: number | null } };
+    // The gross at the same unit cost: what the units cost at the quantity the row now states.
+    const atUnitCost = !kindSwitched && grossOnQuantity === "scaled" && typeof was.quantity === "number" && was.quantity > 0
+      ? lineUnitsCents(statedLine(was.price?.stated_cents ?? 0, was.quantity), 0, quantity)
+      : null;
+    if (atUnitCost !== null && !changed.has("price.stated_cents")) price.stated_cents = atUnitCost;
     const gross = price.stated_cents as number;
+    const repriced = atUnitCost !== null && gross !== atUnitCost ? "stated_cents" : [...changed].some((k) => k.startsWith("price.discount")) ? "discount" : null;
+    if (grossOnQuantity === "scaled" && was.type === "sale" && repriced !== null && ctx.receivedAt(was.path ?? []) > 0) {
+      return {
+        ok: false,
+        refusals: [{
+          code: "unit_cost_locked",
+          path: ["price", repriced],
+          message: "units of this line have been received at its current unit cost, so its price cannot change; add a line at the new price",
+        }],
+      };
+    }
     const money = applyDiscountTerms(gross, quantity, terms);
     if (money.amount_cents < 0) {
       return {

@@ -83,6 +83,7 @@ const LIGHT = "prodLight00000000000";
 
 const CTX: LineEditContext = {
   products: new Map([[LIGHT, { uid_tracking_category: "trackcat000000000001" }]]),
+  receivedAt: () => 0,
 };
 
 /** A receivable order line: a RATE line by default, STATED when `stated` is given. */
@@ -216,7 +217,7 @@ function edit(grain: LineEditGrain, stored: LineLike, submitted: LineLike): Line
 }
 const priceOf = (row: LineLike) => row.price as Record<string, unknown> & { discount: { amount_cents: number } | null };
 
-Deno.test("applyLineEdit: a STATED line's quantity edit keeps its total and restates its cents (D7), both sides", () => {
+Deno.test("applyLineEdit: a STATED line's quantity edit keeps its total and restates its cents (D7), except on a purchase (342)", () => {
   const stored = orderLine({ stated: 1000, discount: { rate: 10, type: "percent", amount_cents: 100 } });
   const out = edit("order", stored, { ...echo("order", stored), quantity: 4 });
   assertEquals(priceOf(out).stated_cents, 1000, "stated means stated");
@@ -224,11 +225,44 @@ Deno.test("applyLineEdit: a STATED line's quantity edit keeps its total and rest
   // A flat discount is per unit, so its cents move with the quantity: $1 × 4.
   const flat = orderLine({ stated: 1000, discount: { rate: 1, type: "flat", amount_cents: 300 } });
   assertEquals(priceOf(edit("order", flat, { ...echo("order", flat), quantity: 4 })).discount?.amount_cents, 400);
-  // Payable: the net is written back as amount_cents.
-  const bought = purchaseLine();
-  const bigger = edit("purchase", bought, { ...echo("purchase", bought), quantity: 5 });
-  assertEquals(priceOf(bigger).stated_cents, 3000);
-  assertEquals(bigger.amount_cents, 3000);
+  const billed = billLine();
+  assertEquals(edit("bill", billed, { ...echo("bill", billed), quantity: 5 }).amount_cents, 3000, "a bill states what the supplier charges");
+});
+
+/** A Buy of `quantity` for `cents`, undiscounted. */
+const buy = (quantity: number, cents: number) =>
+  purchaseLine({ quantity, amount_cents: cents, price: { ...priceOf(purchaseLine()), stated_cents: cents, discount: null } });
+
+Deno.test("ruling 342: a purchase line's total follows its quantity — $100 for 10, cut to 6, is $60", () => {
+  const ten = buy(10, 10_000);
+  const six = edit("purchase", ten, { ...echo("purchase", ten), quantity: 6 });
+  assertEquals([priceOf(six).stated_cents, six.amount_cents], [6_000, 6_000]);
+  const back = edit("purchase", six, { ...echo("purchase", six), quantity: 10 });
+  assertEquals(back.amount_cents, 10_000, "and back");
+  // A total stated with the quantity wins.
+  const said = edit("purchase", ten, { ...echo("purchase", ten), quantity: 6, price: { ...priceOf(echo("purchase", ten)), stated_cents: 7_000 } });
+  assertEquals(said.amount_cents, 7_000);
+  // A percent discount is re-applied to the new gross.
+  const off = purchaseLine({ quantity: 10, amount_cents: 9_000, price: { ...priceOf(purchaseLine()), stated_cents: 10_000, discount: { rate: 10, type: "percent", amount_cents: 1_000 } } });
+  const cut = edit("purchase", off, { ...echo("purchase", off), quantity: 6 });
+  assertEquals([priceOf(cut).stated_cents, priceOf(cut).discount?.amount_cents, cut.amount_cents], [6_000, 600, 5_400]);
+});
+
+Deno.test("ruling 289: a received Buy keeps its unit cost; its quantity still moves at it", () => {
+  const ten = buy(10, 10_000);
+  const row = echo("purchase", ten);
+  const at = (received: number, submitted: LineLike, grain: LineEditGrain = "purchase", stored = ten) => {
+    const r = applyLineEdit(grain, stored, diffLine(grain, stored, submitted), { ...CTX, receivedAt: () => received });
+    return r.ok ? r.line.amount_cents : r.refusals.map((x) => `${x.code} ${x.path.join(".")}`);
+  };
+  const stating = (cents: number, quantity = 10) => ({ ...row, quantity, price: { ...priceOf(row), stated_cents: cents } });
+  assertEquals(at(8, { ...row, quantity: 6 }), 6_000, "below what was received, at the same cost");
+  assertEquals(at(8, stating(6_000, 6)), 6_000, "the manager sends the scaled total it computed");
+  assertEquals(at(8, stating(9_000)), ["unit_cost_locked price.stated_cents"]);
+  assertEquals(at(8, stating(10_000, 6)), 6_000, "an echoed total is no statement, so it scales");
+  assertEquals(at(8, stating(7_000, 6)), ["unit_cost_locked price.stated_cents"]);
+  assertEquals(at(8, { ...row, price: { ...priceOf(row), discount: { rate: 10, type: "percent" } } }), ["unit_cost_locked price.discount"]);
+  assertEquals(at(0, stating(9_000)), 9_000, "nothing received yet");
 });
 
 Deno.test("applyLineEdit: the kind switches — stating a total on a rate line, and clearing it back to its rates", () => {
@@ -269,7 +303,7 @@ Deno.test("applyLineEdit: refusals land on the row's field (rulings 195, 197; th
   // 205: a counted row's account may not be cleared.
   assertEquals(codes("order", rate, { ...echo("order", rate), coa_revenue: null }), ["account_required coa_revenue"]);
   // The vocabulary is closed and every code above is in it.
-  assertEquals([...LINE_EDIT_REFUSALS].sort(), ["account_required", "discount_exceeds_gross", "no_money_input", "server_owned", "uncounted_row"]);
+  assertEquals([...LINE_EDIT_REFUSALS].sort(), ["account_required", "discount_exceeds_gross", "no_money_input", "server_owned", "uncounted_row", "unit_cost_locked"]);
 });
 
 Deno.test("applyLineEdit: a cleared account is REFUSED on both sides, never reset; a cleared category still resets (ruling 205, withdrawing 196)", () => {
@@ -383,7 +417,7 @@ Deno.test("sweep: parts cut by partOf sum EXACTLY to the line, both kinds × bot
   assert(wrong.rate > 0, "per-part rounding never disagreed on a RATE line: the corpus does not discriminate");
 });
 
-Deno.test("sweep: a STATED line's quantity edit keeps its total, both sides — and re-deriving from a per-unit price does not", () => {
+Deno.test("sweep: a STATED line's quantity edit keeps its total on an order and follows the units on a purchase — and re-deriving from a per-unit price does not", () => {
   const r = rng(1890);
   let wrong = 0;
   for (let i = 0; i < 5_000; i++) {
@@ -397,8 +431,11 @@ Deno.test("sweep: a STATED line's quantity edit keeps its total, both sides — 
       ? orderLine({ quantity: q, stated: gross, discount })
       : purchaseLine({ quantity: q, amount_cents: gross - (discount?.amount_cents ?? 0), price: { ...priceOf(purchaseLine()), stated_cents: gross, discount } });
     const out = edit(grain, stored, { ...echo(grain, stored), quantity: q2 });
-    assertEquals(priceOf(out).stated_cents, gross, "stated means stated");
-    const expected = applyDiscountTerms(gross, q2, terms);
+    // Half-up on the exact quotient, by remainder rather than by the implementation's identity.
+    const [whole, rest] = [Math.floor((gross * q2) / q), (gross * q2) % q];
+    const want = grain === "order" ? gross : 2 * rest >= q ? whole + 1 : whole;
+    assertEquals(priceOf(out).stated_cents, want);
+    const expected = applyDiscountTerms(want, q2, terms);
     assertEquals(priceOf(out).discount?.amount_cents ?? 0, expected.discount?.amount_cents ?? 0);
     if (grain === "purchase") assertEquals(out.amount_cents, expected.amount_cents);
     // The wrong form: the total re-derived from a per-unit price at the new count.

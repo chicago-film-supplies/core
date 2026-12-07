@@ -49384,7 +49384,7 @@ const LINE_EDIT_GRAINS: readonly ["order", "invoice", "purchase", "bill"];
 The closed refusal vocabulary (an explicit tuple, core#43).
 
 ```ts
-const LINE_EDIT_REFUSALS: readonly ["server_owned", "discount_exceeds_gross", "uncounted_row", "no_money_input", "account_required"];
+const LINE_EDIT_REFUSALS: readonly ["server_owned", "discount_exceeds_gross", "uncounted_row", "no_money_input", "account_required", "unit_cost_locked"];
 ```
 
 ### `LINE_EDIT_SIDES`
@@ -49414,6 +49414,7 @@ What a pure function cannot read for itself.
 ```ts
 interface LineEditContext {
   products: ReadonlyMap<string, LinePostingDefault>;
+  receivedAt: fnOrConstructor;
 }
 ```
 
@@ -49528,8 +49529,12 @@ const SERVER_OWNED_META_KEY: "server_owned";
 - A cleared tracking category resets to the product's (none on a custom line).
 - **A STATED line:** a change to its gross, quantity or discount terms — or a
   switch to stated — restates its discount cents through `applyDiscountTerms`
-  on its gross at its quantity (D7, the one rate event); a quantity edit keeps
-  the gross. A payable line's `amount_cents` is the net.
+  on its gross at its quantity (D7, the one rate event). A quantity edit that
+  states no new gross keeps it, except on a PURCHASE, where the gross follows the
+  units (ruling 342: $100 for 10, cut to 6, is $60). A payable line's
+  `amount_cents` is the net.
+- **A received Buy keeps its UNIT COST** (ruling 289, `unit_cost_locked`): it is
+  the received units' basis. Its quantity still moves, at that cost.
 - **A RATE line:** its money is `rates × counts`; a switch from stated needs
   rates (`no_money_input`). A payable line's `amount_cents` is the net where
   its counts are stated.

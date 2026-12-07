@@ -23879,7 +23879,7 @@
         {
           "kind": "variable",
           "name": "LINE_EDIT_REFUSALS",
-          "declaration": "const LINE_EDIT_REFUSALS: readonly [\"server_owned\", \"discount_exceeds_gross\", \"uncounted_row\", \"no_money_input\", \"account_required\"];",
+          "declaration": "const LINE_EDIT_REFUSALS: readonly [\"server_owned\", \"discount_exceeds_gross\", \"uncounted_row\", \"no_money_input\", \"account_required\", \"unit_cost_locked\"];",
           "doc": "The closed refusal vocabulary (an explicit tuple, core#43)."
         },
         {
@@ -23897,7 +23897,7 @@
         {
           "kind": "interface",
           "name": "LineEditContext",
-          "declaration": "interface LineEditContext {\n  products: ReadonlyMap<string, LinePostingDefault>;\n}",
+          "declaration": "interface LineEditContext {\n  products: ReadonlyMap<string, LinePostingDefault>;\n  receivedAt: fnOrConstructor;\n}",
           "doc": "What a pure function cannot read for itself."
         },
         {
@@ -23964,7 +23964,7 @@
           "kind": "function",
           "name": "applyLineEdit",
           "signature": "applyLineEdit(grain: LineEditGrain, stored: LineLike, change: LineChange, ctx: LineEditContext): LineEditResult",
-          "doc": "**Apply one change to one stored row** — the edited row, or every refusal.\n\n- A change to a `server_owned` key is refused (ruling 197).\n- An UNCOUNTED row ({@link LINE_EDIT_SIDES}) takes no money and no account.\n- A COUNTED row's account may not be cleared (`account_required`, ruling\n  205): no server fills an account, on either side. An echoed stored `null`\n  (a custom receivable line, until Phase 8 states 4800) is no change.\n- A cleared tracking category resets to the product's (none on a custom line).\n- **A STATED line:** a change to its gross, quantity or discount terms — or a\n  switch to stated — restates its discount cents through `applyDiscountTerms`\n  on its gross at its quantity (D7, the one rate event); a quantity edit keeps\n  the gross. A payable line's `amount_cents` is the net.\n- **A RATE line:** its money is `rates × counts`; a switch from stated needs\n  rates (`no_money_input`). A payable line's `amount_cents` is the net where\n  its counts are stated.\n- A discount larger than the gross is refused on both sides (ruling 195).",
+          "doc": "**Apply one change to one stored row** — the edited row, or every refusal.\n\n- A change to a `server_owned` key is refused (ruling 197).\n- An UNCOUNTED row ({@link LINE_EDIT_SIDES}) takes no money and no account.\n- A COUNTED row's account may not be cleared (`account_required`, ruling\n  205): no server fills an account, on either side. An echoed stored `null`\n  (a custom receivable line, until Phase 8 states 4800) is no change.\n- A cleared tracking category resets to the product's (none on a custom line).\n- **A STATED line:** a change to its gross, quantity or discount terms — or a\n  switch to stated — restates its discount cents through `applyDiscountTerms`\n  on its gross at its quantity (D7, the one rate event). A quantity edit that\n  states no new gross keeps it, except on a PURCHASE, where the gross follows the\n  units (ruling 342: $100 for 10, cut to 6, is $60). A payable line's\n  `amount_cents` is the net.\n- **A received Buy keeps its UNIT COST** (ruling 289, `unit_cost_locked`): it is\n  the received units' basis. Its quantity still moves, at that cost.\n- **A RATE line:** its money is `rates × counts`; a switch from stated needs\n  rates (`no_money_input`). A payable line's `amount_cents` is the net where\n  its counts are stated.\n- A discount larger than the gross is refused on both sides (ruling 195).",
           "paramTags": [],
           "returnsTag": null
         },
