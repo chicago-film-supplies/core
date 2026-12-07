@@ -165,9 +165,10 @@ void _takeBackParity;
  */
 export function markReasonOf(type: MovementTypeType): OutOfServiceKeyType | null {
   const id = OUTBOUND_TRANSITION_IDS.find((t) => {
-    const { from, to, direction } = CUSTODY_TRANSITIONS[t];
-    return direction === "forward" && from === "held" && OUT_OF_SERVICE_FROM.has(to) &&
-      transitionSlot("outbound", t).arms.rental?.movement === type;
+    const { from, to } = CUSTODY_TRANSITIONS[t];
+    const slot = transitionSlot("outbound", t);
+    return slot.direction === "forward" && from === "held" && OUT_OF_SERVICE_FROM.has(to) &&
+      slot.arms.rental?.movement === type;
   });
   return id === undefined ? null : CUSTODY_TRANSITIONS[id].to as OutOfServiceKeyType;
 }
@@ -367,7 +368,7 @@ export const BookingActions: z.ZodType<BookingActionType[]> = z.array(BookingAct
     let seenForward = false;
     actions.forEach((a, i) => {
       if (!isLadderTransitionId("outbound", a.transition)) return;
-      if (CUSTODY_TRANSITIONS[a.transition].direction === "forward") seenForward = true;
+      if (transitionSlot("outbound", a.transition).direction === "forward") seenForward = true;
       else if (seenForward && isLossUndo(a.transition)) {
         ctx.addIssue({
           code: "custom",

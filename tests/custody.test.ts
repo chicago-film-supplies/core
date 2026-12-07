@@ -898,7 +898,7 @@ Deno.test("custody - every core enforced_by ref names a file that contains its a
       }
     }
   }
-  assertEquals(slots, 56);
+  assertEquals(slots, 60);
   assert(checked >= slots, `only ${checked} core refs over ${slots} slots`);
 });
 

@@ -30,6 +30,7 @@ import {
   BOOKING_TYPES,
   INBOUND_TRANSITION_IDS,
   inverseTransition,
+  isLadderTransition,
   isLadderTransitionId,
   OUTBOUND_TRANSITION_IDS,
   type OutboundTransitionId,
@@ -81,7 +82,7 @@ function rng(seed: number): () => number {
 
 /** The outbound undo steps: their offers moved from the stage to the journal. */
 const UNDO_STEPS: ReadonlySet<CustodyTransitionId> = new Set(
-  OUTBOUND_TRANSITION_IDS.filter((id) => CUSTODY_TRANSITIONS[id].direction === "undo"),
+  OUTBOUND_TRANSITION_IDS.filter((id) => transitionSlot("outbound", id).direction === "undo"),
 );
 
 /**
@@ -102,7 +103,7 @@ function slotJournals(quantity: number): OfferJournalMovement[][] {
     const t = CUSTODY_TRANSITIONS[id];
     const from = outboundKeyOf(t.from);
     const to = outboundKeyOf(t.to);
-    if (t.direction !== "forward" || from === undefined || to === undefined) continue;
+    if (!isLadderTransition(t.outbound) || t.outbound.direction !== "forward" || from === undefined || to === undefined) continue;
     out.push([{ uid: `m-${id}`, custody: { from, to }, quantity, units: [], path_source_item: ["leg", "row"], date: T0, number: 1 }]);
   }
   return out;
@@ -164,23 +165,32 @@ Deno.test("draws_through states custodyOfferSources: a check-out takes reserved 
     ];
     assertEquals(sources, custodyOfferSources("outbound", id), id);
   }
-  // The inbound twin: the exchange take-back settles damaged units, marking stocked ones on the way.
-  assertEquals(custodyOfferSources("inbound", "damaged_to_damaged_settled"), ["held", "damaged"]);
+  // Inbound nothing draws through: a settle takes damaged units only, never every stocked one (C18).
+  for (const id of INBOUND_TRANSITION_IDS) assertEquals(custodyOfferSources("inbound", id), [CUSTODY_TRANSITIONS[id].from], id);
   assertEquals(custodyOfferSources("inbound", "staged_to_held"), ["staged"]);
 });
 
-Deno.test("custodyOffers (inbound) offers exactly the forward steps C1 applies that an operator sends alone", () => {
+/**
+ * The inbound forward steps C18 opened to the operator (rulings 319, 320, 326):
+ * a Subrent's alone, offered wherever units stand at the step's `from`. C1
+ * never offered them, so its fixture is not asked.
+ */
+const OPENED_AT_C18: ReadonlySet<CustodyTransitionId> = new Set<CustodyTransitionId>([
+  "held_to_lost", "held_to_damaged", "held_to_cleaning", "held_to_maintenance",
+  "cleaning_to_ended", "maintenance_to_ended", "damaged_to_damaged_settled", "lost_to_lost_unrecovered",
+]);
+
+Deno.test("custodyOffers (inbound) offers exactly the forward steps C1 applies, and what C18 opened", () => {
   let offered = 0;
   for (const type of BOOKING_TYPES) {
     for (const [shape, cell] of Object.entries(fixture.inbound[type])) {
       const breakdown = { ...emptyBookingBreakdown(), ...shapeStages("inbound", shape) };
       const offers = custodyOffers("inbound", { type, breakdown }, [], { canStage: true });
       assertEquals(offers.filter((o) => o.direction === "undo"), [], "inbound undos are per movement");
-      // The slot flags first: a step opened at W2 (no retired rule) is never sent alone, so C1 is never asked about it.
       const applies = INBOUND_TRANSITION_IDS.filter((id) => {
         const slot = transitionSlot("inbound", id);
-        return CUSTODY_TRANSITIONS[id].direction === "forward" && slot.wire_allowed && slot.wire_pairing === null &&
-          cell.steps[retiredRuleOf("inbound", id)] !== null;
+        if (OPENED_AT_C18.has(id)) return type === "rental" && breakdown[CUSTODY_TRANSITIONS[id].from] > 0;
+        return slot.direction === "forward" && slot.wire_allowed && cell.steps[retiredRuleOf("inbound", id)] !== null;
       });
       assertEquals(offers.map((o) => o.transition).sort(), [...applies].sort(), `${type} ${shape}`);
       offered += offers.length;
@@ -207,10 +217,10 @@ Deno.test("custodyOffers (inbound) offers each journal movement's undo by the ma
       };
       // The manager's rule, plus one fact it never needed to check: the undo applies to this line type at all
       // (C1's applier, at a cell holding units where the step put them; a Buy is never sent back).
-      // A settle-section step (every one opened at W2 among them) is undone on its record, never here.
       const reverse = inverseTransition(id);
-      const undoneHere = t.direction === "forward" && slot.section !== "settle";
-      const applies = undoneHere && isLadderTransitionId("inbound", reverse) &&
+      const undoneHere = slot.direction === "forward" && slot.wire_allowed;
+      const applies = undoneHere && isLadderTransitionId("inbound", reverse) && OPENED_AT_C18.has(id) ? type === "rental" : undoneHere &&
+        isLadderTransitionId("inbound", reverse) &&
         fixture.inbound[type][retiredKeyOf("inbound", t.to) ?? ""]?.steps[retiredRuleOf("inbound", reverse)] != null;
       const expected = applies ? reverse : null;
       const got = custodyOffers("inbound", { type, breakdown }, [m], { canStage: true }).filter((o) => o.movement);
@@ -424,4 +434,40 @@ Deno.test("custodyOffers carries a serialized row's units across a row move that
   ];
   const offers = custodyOffers("outbound", { type: "rental", breakdown: fullBookingBreakdown({ held: 3 }) }, journal, { canStage: true }).filter((o) => o.direction === "undo");
   assertEquals(offers.map((o) => [o.key, o.max, o.movement?.units]), [["held_to_staged:m1@leg/b", 3, [1, 2, 3]]]);
+});
+
+// ── C18: marks and returns on a hire (rulings 319, 322, 326) ──
+
+Deno.test("custodyOffers (inbound) caps a mark and a send-back at the shelf's in-service units, and nothing else", () => {
+  // 5 on the hire, 2 of them in service on the shelf (3 are out with a customer), 1 damaged, 1 in cleaning.
+  const breakdown = { ...emptyBookingBreakdown(), held: 5, damaged: 1, cleaning: 1 };
+  const offers = custodyOffers("inbound", { type: "rental", breakdown }, [], { canStage: true, shelfUnits: 2 });
+  assertEquals(new Map(offers.map((o) => [o.transition, o.max])), new Map([
+    ["held_to_ended", 2],
+    ["held_to_lost", 2],
+    ["held_to_damaged", 2],
+    ["held_to_cleaning", 2],
+    ["cleaning_to_ended", 1],
+    ["held_to_maintenance", 2],
+    ["damaged_to_damaged_settled", 1],
+  ]));
+  // Nothing on the shelf: only the flagged units can go back.
+  assertEquals(
+    custodyOffers("inbound", { type: "rental", breakdown }, [], { canStage: true, shelfUnits: 0 }).map((o) => o.transition).sort(),
+    ["cleaning_to_ended", "damaged_to_damaged_settled"],
+  );
+});
+
+Deno.test("custodyOffers (inbound) offers a mark's undo up to its open records, and a return's undo by movement", () => {
+  const marked: OfferJournalMovement = { uid: "m-d", custody: { from: "held", to: "damaged" }, quantity: 3, units: [], path_source_item: ["leg", "row"], date: T0, number: 1 };
+  const breakdown = { ...emptyBookingBreakdown(), damaged: 3 };
+  const undo = (ctx: { undoable?: Partial<Record<CustodyTransitionId, number>> }) =>
+    custodyOffers("inbound", { type: "rental", breakdown }, [marked], { canStage: true, ...ctx })
+      .filter((o) => o.direction === "undo").map((o) => [o.transition, o.max]);
+  assertEquals(undo({ undoable: { damaged_to_held: 1 } }), [["damaged_to_held", 1]]);
+  assertEquals(undo({ undoable: {} }), [], "a record already resolved is not undone here");
+  const returned: OfferJournalMovement = { uid: "m-c", custody: { from: "cleaning", to: "ended" }, quantity: 2, units: [], path_source_item: ["leg", "row"], date: T0, number: 2 };
+  const sent: OfferJournalMovement = { uid: "m-s", custody: { from: "held", to: "ended" }, quantity: 1, units: [], path_source_item: ["leg", "row"], date: T0, number: 1 };
+  const both = custodyOffers("inbound", { type: "rental", breakdown: { ...emptyBookingBreakdown(), ended: 3 } }, [sent, returned], { canStage: true });
+  assertEquals(both.map((o) => [o.transition, o.max]), [["ended_to_held", 1], ["ended_to_cleaning", 2]]);
 });

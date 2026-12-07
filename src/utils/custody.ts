@@ -147,8 +147,9 @@ interface OutboundStep {
 }
 
 function outboundStep(id: OutboundTransitionId): OutboundStep {
-  const { from, to, direction } = CUSTODY_TRANSITIONS[id];
-  return { id, from, to, direction, slot: transitionSlot("outbound", id) };
+  const { from, to } = CUSTODY_TRANSITIONS[id];
+  const slot = transitionSlot("outbound", id);
+  return { id, from, to, direction: slot.direction, slot };
 }
 
 /** The arm a booking type takes under a step, or `null`: the type may not take it. */
@@ -464,7 +465,7 @@ export function shelfNet(
 export function isReleasingRewind(
   t: Pick<CustodyTransition, "transition" | "code" | "from" | "to" | "quantity">,
 ): boolean {
-  return CUSTODY_TRANSITIONS[t.transition].direction === "undo" && shelfNet(t) >= 0;
+  return transitionSlot("outbound", t.transition).direction === "undo" && shelfNet(t) >= 0;
 }
 
 /**
@@ -596,8 +597,7 @@ function gatedByPrepCheckout(rule: OutboundStep): boolean {
  * The breakdown buckets an offer draws from, on either ladder: a step whose slot
  * `draws_through` another reads that step's `from` first, then its own; every
  * other step its own `from`. The outbound check-out preps `committed` units on
- * the way; the inbound exchange take-back marks `held` units damaged on the way
- * to settling them. The manager's `sourcesOf` restated it.
+ * the way, the only composite today. The manager's `sourcesOf` restated it.
  */
 export function custodyOfferSources<L extends BookingLadderType>(ladder: L, transition: LadderTransitionId<L>): CustodyStage[] {
   const { from } = CUSTODY_TRANSITIONS[transition];

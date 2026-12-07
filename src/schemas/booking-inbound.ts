@@ -22,7 +22,7 @@ import {
   type MovementUnitInputType,
 } from "./transaction.ts";
 import { InboundTransitionIdEnum } from "./custody.ts";
-import { type CustodyTransitionId, type InboundTransitionId, transitionSlot } from "./custody-transitions.ts";
+import { type InboundTransitionId, transitionSlot } from "./custody-transitions.ts";
 
 // ── The inbound lever's wire (PUT /purchase-receipts/{uid}/bookings) ───────
 
@@ -45,25 +45,17 @@ import { type CustodyTransitionId, type InboundTransitionId, transitionSlot } fr
  * - `units` — on a serialized product, exactly `quantity`, ascending. Only a
  *   step whose `wire_extras` holds `serial_number` (the receive) captures a
  *   serial; every other step names units by number.
- * - `uid_out_of_service` — names the record a received-damaged undo
- *   (`damaged_to_staged`) consumes, as `BookingAction.uid_out_of_service` names
- *   an outbound loss undo's (api-cloudrun#1218; ruling 80 keeps the two sides
- *   aligned). Optional: without it the undo consumes the row's received-damaged
+ * - `uid_out_of_service` — names the record an undo acts on (a mark's, a
+ *   settle's, a return to supplier's, a received-damaged flag's), as
+ *   `BookingAction.uid_out_of_service` names an outbound loss undo's
+ *   (api-cloudrun#1218). Optional: without it the undo consumes the row's
  *   records newest first. Any step whose `wire_extras` lacks it is refused.
  *
- * ⚠️ **A settle is not an operator step — with ONE paired exception.** A step
- * whose slot says `wire_allowed: false` (the lost settle and every settle undo)
- * moves only in the out-of-service record's `return_to_supplier` commit (C4, the
- * 0b lost-subrent trace), which reaches the lever as an internal row; on this
- * wire it is refused, as a reclassification is on the outbound one. The damaged
- * settle (`held_to_damaged`) is accepted here ONLY as the take-back of a
- * `same_trip` exchange line received in the same request (ruling 83; its slot's
- * `wire_pairing`): on a serialized X it is how the operator names which units go
- * back damaged, as the outbound operator sends X's marks. This schema checks
- * only that the request carries the paired step
- * ({@link BulkInboundBookingUpdateInput}); the LEVER does the real pairing,
- * since only it can read `exchanged_for` and the disposition, and refuses an
- * unpaired one.
+ * Marks, settles and their undos are operator steps here (rulings 319, 320),
+ * each written with its record and the customer's booking in one save. Only a
+ * reclassification is not (`wire_allowed: false`): a reason change is made on
+ * the record (ruling 321). An exchange's take-back (ruling 83) is two ordinary
+ * actions, the mark and the settle.
  */
 export interface InboundBookingActionType {
   /** The step, as a transition id on the inbound ladder (`CUSTODY_TRANSITIONS`, W2 C11). */
@@ -89,14 +81,14 @@ export const InboundBookingAction: z.ZodType<InboundBookingActionType> = z.objec
     ctx.addIssue({
       code: "custom",
       path: ["uid_out_of_service"],
-      message: "only a received-damaged undo (damaged_to_staged) names the out-of-service record it consumes",
+      message: `"${a.transition}" does not take back an out-of-service step, so it names no record`,
     });
   }
   if (!slot.wire_allowed) {
     ctx.addIssue({
       code: "custom",
       path: ["transition"],
-      message: `"${a.transition}" settles a rented unit on its out-of-service record; make it there (return_to_supplier)`,
+      message: `"${a.transition}" changes the reason of an out-of-service record; make it on the record`,
     });
   }
   if (a.allocations && a.quantity !== a.allocations.reduce((sum, l) => sum + l.quantity, 0)) {
@@ -144,14 +136,29 @@ function inboundMovementSlot(id: InboundTransitionId): string {
  * pair at most once: a movement's id is `{session}|{type}|{subject}` under the
  * ROW's sub-session (ruling 65), so a repeat would write one movement twice.
  * Keyed on the SLOT, not the transition (core#159): `staged_to_damaged` and its
- * undo both write a `receive_flag`, and the two settles (`damaged_to_damaged_settled`,
- * `lost_to_lost_unrecovered`) both a `return_to_supplier`. The applier (`applyInboundCustodyActions`) refuses the
- * same pairs. Make it two saves, or one action with the summed quantity.
+ * undo both write a `receive_flag`, while each `return_to_supplier` takes its
+ * reason's own slot, so one press returns a row's damaged, cleaning and
+ * maintenance units (ruling 326). The applier (`applyInboundCustodyActions`)
+ * refuses the same pairs. Make it two saves, or one action with the summed
+ * quantity.
+ *
+ * A loss-mark undo (`must_precede_forward`) comes before every forward action,
+ * as on the outbound wire (`BookingActions`).
  */
 export const InboundBookingActions: z.ZodType<InboundBookingActionType[]> = z.array(InboundBookingAction).min(1).superRefine(
   (actions, ctx) => {
     const seen = new Set<string>();
+    let seenForward = false;
     actions.forEach((a, i) => {
+      const { direction, must_precede_forward } = transitionSlot("inbound", a.transition);
+      if (direction === "forward") seenForward = true;
+      else if (seenForward && must_precede_forward) {
+        ctx.addIssue({
+          code: "custom",
+          path: [i],
+          message: `"${a.transition}" undoes a loss mark and must come before every forward action`,
+        });
+      }
       const movement = inboundMovementSlot(a.transition);
       const slot = `${movement}|${a.path_source_item.join("/")}`;
       if (seen.has(slot)) {
@@ -215,22 +222,5 @@ export const BulkInboundBookingUpdateInput: z.ZodType<BulkInboundBookingUpdateIn
   b.updates.forEach((u, i) => {
     if (seen.has(u.uid)) ctx.addIssue({ code: "custom", path: ["updates", i, "uid"], message: "a booking is addressed once per request" });
     seen.add(u.uid);
-  });
-  // A step with a `wire_pairing` travels with that step: the damaged settle is
-  // an exchange take-back (ruling 83) and goes with the exchange line's receive.
-  // The lever checks the pairing itself.
-  const sent = new Set<CustodyTransitionId>(b.updates.flatMap((u) => u.actions.map((a) => a.transition)));
-  b.updates.forEach((u, i) => {
-    u.actions.forEach((a, j) => {
-      const pairing = transitionSlot("inbound", a.transition).wire_pairing;
-      if (pairing !== null && !sent.has(pairing)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["updates", i, "actions", j, "transition"],
-          message: `${a.transition} is accepted only as the take-back of a same_trip exchange line received (${pairing}) ` +
-            "in the same request; settle a record's units on the record (return_to_supplier)",
-        });
-      }
-    });
   });
 });

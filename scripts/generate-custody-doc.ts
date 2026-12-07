@@ -121,7 +121,9 @@ function transitionsSection(): string {
   };
   const rows = CUSTODY_TRANSITION_IDS.map((id) => {
     const t = CUSTODY_TRANSITIONS[id];
-    return [`\`${id}\``, t.direction, side(t.outbound), side(t.inbound)];
+    const ways = [t.outbound, t.inbound].flatMap((x) => isLadderTransition(x) ? [x.direction] : []);
+    const direction = new Set(ways).size === 1 ? ways[0] : `${ways[0]} (outbound), ${ways[1]} (inbound)`;
+    return [`\`${id}\``, direction, side(t.outbound), side(t.inbound)];
   });
   return [
     "## Transitions",

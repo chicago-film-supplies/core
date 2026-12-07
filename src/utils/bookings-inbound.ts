@@ -325,9 +325,10 @@ function inboundService(axis: TransitionServiceAxis): OOSReasonType | null {
  * the same key the wire refine (`InboundBookingActions`) checks since core#159:
  * `staged_to_damaged` and its undo are both a `receive_flag`. Never clamps.
  *
- * ⚠️ **A settle is legal HERE.** The wire refuses it (`InboundBookingAction`);
- * the out-of-service record's `return_to_supplier` reaches the lever as an
- * internal row, and this function serves both.
+ * ⚠️ **A reclassification is legal HERE.** The wire refuses it
+ * (`InboundBookingAction`); the out-of-service record's reason edit reaches the
+ * lever as an internal row, and this function serves both. A loss-mark undo
+ * after a forward step is refused, as `applyCustodyActions` refuses it.
  *
  * On a unit-tracked booking (`units` non-null) every action names its units:
  * a receive draws units the booking holds nowhere (it leaves the `committed`
@@ -345,6 +346,7 @@ export function applyInboundCustodyActions(
     ? null
     : Object.fromEntries(BOOKING_UNIT_BUCKETS.map((k) => [k, [...booking.units![k]]])) as BookingUnitSetsType;
   const slots = new Set<string>();
+  let seenForward = false;
   const transitions: InboundCustodyTransition[] = [];
 
   for (const action of actions) {
@@ -356,6 +358,10 @@ export function applyInboundCustodyActions(
     if (arm === null) throw new CustodyRefusal(`a ${what} line cannot take "${id}"`);
     if (!Number.isInteger(action.quantity) || action.quantity <= 0) {
       throw new CustodyRefusal(`"${id}" needs a positive whole quantity`);
+    }
+    if (step.direction === "forward") seenForward = true;
+    else if (seenForward && step.must_precede_forward) {
+      throw new CustodyRefusal(`"${id}" undoes a loss mark and must come before every forward action`);
     }
     const row = action.path_source_item.join("/");
     const slot = `${arm.slot_key}|${row}`;

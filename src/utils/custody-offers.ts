@@ -13,7 +13,8 @@
  *
  * | slot | the offer's `max` |
  * |---|---|
- * | `wire_allowed: false`, or `wire_pairing` set | not offered: the step is made elsewhere or only beside another |
+ * | `wire_allowed: false` | not offered: the step is made elsewhere |
+ * | `shelf_bound` | units at `from`, at most the in-service units on the shelf (`ctx.shelfUnits`) |
  * | a forward step into staging or the holder (`gatedByStaging`) | `0` unless the context opens staging |
  * | `flag_bound: "consumes"` | the unflagged units at `from` |
  * | `draws_through` | units at `from` plus units at the drawn-through step's `from` |
@@ -25,7 +26,7 @@
  * ## Undos are per JOURNAL MOVEMENT, on both ladders (owner, 2026-11-30)
  *
  * An undo takes back one recorded step: each forward movement on the booking
- * (outside `settle`, and not a step made elsewhere) offers its slot's undo,
+ * (that is not a step made elsewhere) offers its slot's undo,
  * naming the movement's row and units, so a delivery is taken back as it
  * arrived and a serialized unit is never picked twice (ruling 75: a rewind is
  * the step's typed undo row; ruling 219). Its `max` is the share of the units
@@ -80,6 +81,12 @@ export interface LadderOfferContext {
    * (`forwardWorkOpen`, `utils/custody-sections.ts`). Returns and losses are never gated.
    */
   canStage: boolean;
+  /**
+   * In-service units of the product on CFS shelves, the cap on a `shelf_bound`
+   * step (ruling 322): a hire's units out with a customer are marked on that
+   * order and cannot be sent back. Absent, no cap: the server re-checks.
+   */
+  shelfUnits?: number;
   /** Returned units not yet flagged (`CustodyApplyContext.unflaggedReturned`); absent, every one at `ended`. */
   unflaggedReturned?: number;
   /**
@@ -162,9 +169,9 @@ function armOf(slot: LadderTransition, type: string): TransitionArm | null {
 }
 
 /** A forward step onto staging or the holder: the steps a fulfillment's status gates (prep, check out). */
-function gatedByStaging(id: CustodyTransitionId): boolean {
-  const { from, to, direction } = CUSTODY_TRANSITIONS[id];
-  return direction === "forward" && isChainStage(from) && isChainStage(to) && chainIndex(to) <= chainIndex("held");
+function gatedByStaging(id: CustodyTransitionId, slot: LadderTransition): boolean {
+  const { from, to } = CUSTODY_TRANSITIONS[id];
+  return slot.direction === "forward" && isChainStage(from) && isChainStage(to) && chainIndex(to) <= chainIndex("held");
 }
 
 const at = (stages: StageCounts, stage: CustodyStage): number => stages[stage] ?? 0;
@@ -180,7 +187,7 @@ function naturalTransition<L extends BookingLadderType>(
     if (at(stages, stage) <= 0 || stageCloses(ladder, type, stage)) continue;
     const next = CUSTODY_TRANSITION_IDS.find((id) => {
       const t = CUSTODY_TRANSITIONS[id];
-      return t.direction === "forward" && t.from === stage && isChainStage(t.to) && slotOf(ladder, id) !== null;
+      return t.from === stage && isChainStage(t.to) && slotOf(ladder, id)?.direction === "forward";
     });
     // An occupied open stage with no forward chain step (a transit stage) offers no natural.
     return next ?? null;
@@ -209,18 +216,18 @@ export function custodyOffers<L extends BookingLadderType>(
 
   const maxFor = (id: CustodyTransitionId, slot: LadderTransition): number => {
     const t = CUSTODY_TRANSITIONS[id];
-    if (!slot.wire_allowed || slot.wire_pairing !== null) return 0;
-    if (gatedByStaging(id) && !ctx.canStage) return 0;
+    if (!slot.wire_allowed) return 0;
+    if (gatedByStaging(id, slot) && !ctx.canStage) return 0;
     if (slot.flag_bound === "consumes") return unflagged;
     const through = slot.draws_through === null ? 0 : at(stages, CUSTODY_TRANSITIONS[slot.draws_through].from);
-    return at(stages, t.from) + through;
+    const here = at(stages, t.from) + through;
+    return slot.shelf_bound ? Math.min(here, ctx.shelfUnits ?? here) : here;
   };
 
   const offers: LadderOffer[] = [];
   for (const id of CUSTODY_TRANSITION_IDS) {
-    if (CUSTODY_TRANSITIONS[id].direction !== "forward") continue;
     const slot = slotOf(ladder, id);
-    if (slot === null || armOf(slot, booking.type) === null) continue;
+    if (slot === null || slot.direction !== "forward" || armOf(slot, booking.type) === null) continue;
     const max = maxFor(id, slot);
     if (max <= 0) continue;
     offers.push({ key: id, transition: id, label: slot.label, section: slot.section, max, natural: id === natural, direction: "forward" });
@@ -250,8 +257,7 @@ interface Holding {
 
 /**
  * The undos: each journal movement whose custody step is a forward step this
- * ladder's operator may send (`wire_allowed`, outside `settle`: a settle is its
- * out-of-service record's to undo), offered as the slot's undo (the reverse
+ * ladder's operator may send (`wire_allowed`), offered as the slot's undo (the reverse
  * transition, itself an undo) on the row and booking that hold its units NOW.
  *
  * 🔴 **A movement offers only the units it still accounts for, netted NEWEST
@@ -307,10 +313,10 @@ function movementUndos<L extends BookingLadderType>(
   /** The forward movement an undo would take back, or `null` when this step offers none. */
   const originOf = (m: OfferJournalMovement, id: CustodyTransitionId): UndoOrigin | null => {
     const forward = slotOf(ladder, id);
-    if (forward === null || !forward.wire_allowed || forward.section === "settle") return null;
+    if (forward === null || !forward.wire_allowed) return null;
     const undoId = inverseTransition(id);
     const undo = slotOf(ladder, undoId);
-    if (undo === null || CUSTODY_TRANSITIONS[undoId].direction !== "undo" || armOf(undo, type) === null) return null;
+    if (undo === null || undo.direction !== "undo" || armOf(undo, type) === null) return null;
     return { m, undoId, undo };
   };
 
@@ -388,11 +394,11 @@ function movementUndos<L extends BookingLadderType>(
         unitsAt.set(key, landing);
         if (left > 0) hold(key, { origin: null, qty: left, seq, path: [...m.path_source_item!] });
       } else {
-        // A forward step holds the units it put here; one that offers no undo (a settle, a step made
+        // A forward step holds the units it put here; one that offers no undo (a step made
         // elsewhere) still holds them, so an older step cannot claim them. An undo holds nothing: its
         // units go back to whichever holdings the netting hands them.
         const id = CUSTODY_TRANSITION_IDS.find((t) => CUSTODY_TRANSITIONS[t].from === from && CUSTODY_TRANSITIONS[t].to === to);
-        if (id !== undefined && CUSTODY_TRANSITIONS[id].direction === "forward") {
+        if (id !== undefined && slotOf(ladder, id)?.direction === "forward") {
           hold(key, { origin: originOf(m, id), qty: m.quantity, seq, path: [...m.path_source_item!] });
         }
       }

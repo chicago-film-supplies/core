@@ -13,7 +13,7 @@
  * Within a slot, one arm per stock-holding line type (`rental`, `sale`) names
  * the movement it writes; `null` is a line type that may not take the step. The
  * behaviour each step carries is stated as fields on the slot
- * (`wire_allowed`, `wire_pairing`, `must_precede_forward`, `flag_bound`,
+ * (`direction`, `wire_allowed`, `shelf_bound`, `must_precede_forward`, `flag_bound`,
  * `unnamed_units_allowed`, `wire_extras`, `partial_remainder`, `draws_through`)
  * or the arm (`slot_key`), so a lever reads them rather than branching on an id.
  *
@@ -33,16 +33,18 @@
  * 212 and 226 make every loss and damage two steps on both ladders: a MARK into
  * the open stage (`held → lost`, `held → damaged`), then an ending into its
  * terminal twin (`lost → lost_unrecovered`; inbound `damaged → damaged_settled`).
- * The inbound marks are the hire's half of an outbound mark on a subrented unit
- * (ruling 226), so they are co-written by the outbound lever and never sent on
- * the inbound wire alone.
+ * An inbound mark is sent from the receipt for a unit on CFS's shelf (ruling
+ * 322), or is the hire's half of an outbound mark on a subrented unit (ruling
+ * 226), co-written by the outbound lever ({@link hireTransitionFor}).
  *
- * A leaf module with TYPE-ONLY imports, as `schemas/custody-ladders.ts` is, so
+ * A leaf module with TYPE-ONLY imports (but the stage vocabulary, itself a
+ * leaf), as `schemas/custody-ladders.ts` is, so
  * the ladder table can hold {@link MOVEMENT_TWINS} as a value without a cycle.
  * Entries are literal data (the `SIDE_CONTRACTS` rule).
  *
  * @module
  */
+import { OFF_CHAIN_STAGES } from "./_breakdown.ts";
 import type { CustodyStage, LadderSectionId } from "./custody-ladders.ts";
 import type { OOSReasonType } from "./common.ts";
 import type { KeptSeparateId } from "./sided.ts";
@@ -226,8 +228,12 @@ export const INBOUND_TRANSITION_IDS: readonly [
   "damaged_to_held",
   "held_to_cleaning",
   "cleaning_to_held",
+  "ended_to_cleaning",
+  "cleaning_to_ended",
   "held_to_maintenance",
   "maintenance_to_held",
+  "ended_to_maintenance",
+  "maintenance_to_ended",
   "damaged_to_cleaning",
   "damaged_to_maintenance",
   "cleaning_to_damaged",
@@ -253,8 +259,12 @@ export const INBOUND_TRANSITION_IDS: readonly [
   "damaged_to_held",
   "held_to_cleaning",
   "cleaning_to_held",
+  "ended_to_cleaning",
+  "cleaning_to_ended",
   "held_to_maintenance",
   "maintenance_to_held",
+  "ended_to_maintenance",
+  "maintenance_to_ended",
   "damaged_to_cleaning",
   "damaged_to_maintenance",
   "cleaning_to_damaged",
@@ -287,7 +297,7 @@ export type TransitionServiceAxis = "none" | OOSReasonType;
  * - `uid_location` — where a prep puts the units (`BookingAction`);
  * - `uid_credit_note` — the refund a sale return names (`BookingAction`; the
  *   lever then refuses it on any arm but `sale_return`);
- * - `uid_out_of_service` — the record an inbound undo consumes (`InboundBookingAction`);
+ * - `uid_out_of_service` — the record an inbound undo acts on (`InboundBookingAction`);
  * - `serial_number` — a serial captured on a unit (`InboundBookingAction`).
  */
 export type TransitionWireExtra = "uid_location" | "uid_credit_note" | "uid_out_of_service" | "serial_number";
@@ -302,8 +312,10 @@ export interface TransitionArm {
   movement: MovementKindCode;
   /**
    * The movement-id slot it occupies in one save: the kind code, or
-   * `flag:{reason}` for a flag into or out of cleaning or maintenance, whose id
-   * is its reason's own (`custodyMovementSlot`). Two actions on one row in one
+   * `{code}:{reason}` where one press may write the code once per reason, each
+   * id its reason's own: a flag into or out of cleaning or maintenance
+   * (`custodyMovementSlot`), and a return to supplier or its undo (ruling 326:
+   * one press sends back a hire's damaged, cleaning and maintenance units). Two actions on one row in one
    * save may not share a slot.
    */
   slot_key: string;
@@ -319,6 +331,14 @@ export interface TransitionNotApplicable {
 
 /** One ladder's slot on one transition: the rule a booking on that ladder follows. */
 export interface LadderTransition {
+  /**
+   * `undo` says the reverse step never happened on this ladder. The reverse
+   * transition (`{to}_to_{from}`) always exists and is the inverse, so no
+   * inverse field is stored. Per slot, not per transition: `cleaning → ended` is
+   * a flag cleared on an order's booking and a unit sent back on a hire's
+   * (ruling 326).
+   */
+  direction: "forward" | "undo";
   /** The operator-facing verb on this ladder. */
   label: string;
   /** The menu group: one of the ladder's `CUSTODY_LADDERS[l].sections` (rulings 236, 252). */
@@ -331,14 +351,18 @@ export interface LadderTransition {
   billable: boolean;
   /**
    * Whether an operator may send it on the lever's wire. `false` is a step made
-   * elsewhere: an outbound reclassification on its record's PUT (the api's
-   * `reclassifyOnBooking`), an inbound settle in the record's
-   * `return_to_supplier` commit.
+   * elsewhere: a reclassification, on its record's PUT (the api's
+   * `reclassifyOnBooking`; ruling 321, both ladders).
    */
   wire_allowed: boolean;
-  /** A step that the wire accepts only in a request also carrying this one (ruling 83's take-back). */
-  wire_pairing: CustodyTransitionId | null;
-  /** Applied before every forward step in a save: an outbound loss-mark undo (`isLossUndo`). */
+  /**
+   * The step acts on units standing on a CFS shelf, so its offer is capped at
+   * the in-service units there (`LadderOfferContext.shelfUnits`): a hire's
+   * `held` also counts units out with a customer, which are marked on that
+   * order (ruling 322) and cannot be sent back.
+   */
+  shelf_bound: boolean;
+  /** Applied before every forward step in a save: a loss-mark undo (`isLossUndo`). */
   must_precede_forward: boolean;
   /**
    * The outbound applier's unflagged-returned allowance: a new flag on a
@@ -358,9 +382,8 @@ export interface LadderTransition {
   /**
    * An OFFER of this step also takes units not yet at its `from`, applying this
    * transition to them first, in the same request: an outbound check-out preps
-   * reserved units on the way (`expandCustodyOffer`, `custodyOfferSources`),
-   * and an inbound exchange take-back marks stocked units damaged on the way to
-   * settling them. A composite step is two rows and this pointer, never a third
+   * reserved units on the way (`expandCustodyOffer`, `custodyOfferSources`).
+   * A composite step is two rows and this pointer, never a third
    * row. `null` takes only units already at `from`.
    */
   draws_through: CustodyTransitionId | null;
@@ -370,18 +393,12 @@ export interface LadderTransition {
   enforced_by: EnforcementRef[];
 }
 
-/** One stage transition: its two stages, its direction, and one slot per ladder. */
+/** One stage transition: its two stages and one slot per ladder. */
 export interface CustodyTransition {
   /** The stage units leave. */
   from: CustodyStage;
   /** The stage units reach. */
   to: CustodyStage;
-  /**
-   * `undo` says the reverse step never happened. The reverse transition
-   * (`{to}_to_{from}`) always exists and is the inverse, so no inverse field is
-   * stored.
-   */
-  direction: "forward" | "undo";
   /** An order's booking. */
   outbound: LadderTransition | TransitionNotApplicable;
   /** A purchase's booking. */
@@ -425,6 +442,44 @@ export function isLadderTransitionId<L extends BookingLadderType>(
   return isLadderTransition(CUSTODY_TRANSITIONS[id][ladder]);
 }
 
+/**
+ * **The hire's half of an outbound step on a subrented unit** (ruling 226), or
+ * `null` where the hire does not move. An out-of-service step between the
+ * customer (or the shelf a return put the unit on) and a reason is the hire's
+ * step between `held` and that reason: until it is sent back a unit is `held`
+ * on its hire wherever the customer's booking has it, so a mark AFTER the
+ * return moves the hire too. "Not recovered", a reclassification and their
+ * undos are the same step on both ladders. A chain step moves no hire.
+ */
+export function hireTransitionFor(id: OutboundTransitionId): InboundTransitionId | null {
+  const atHire = (stage: CustodyStage): CustodyStage => HIRE_STAGE[stage] ?? stage;
+  const { from, to } = CUSTODY_TRANSITIONS[id];
+  if (!OUT_OF_SERVICE_ENDS.has(from) && !OUT_OF_SERVICE_ENDS.has(to)) return null;
+  const hire = INBOUND_TRANSITION_IDS.find((t) =>
+    CUSTODY_TRANSITIONS[t].from === atHire(from) && CUSTODY_TRANSITIONS[t].to === atHire(to)
+  );
+  if (hire === undefined) throw new Error(`outbound ${id} moves a hire, but no inbound step does`);
+  return hire;
+}
+
+/** Where a unit stands on its hire when the customer's booking has it elsewhere: returned to CFS, it is still held. */
+const HIRE_STAGE: Readonly<Partial<Record<CustodyStage, CustodyStage>>> = { ended: "held" };
+
+const OUT_OF_SERVICE_ENDS: ReadonlySet<CustodyStage> = new Set(OFF_CHAIN_STAGES);
+
+/**
+ * **The steps of a Return to Supplier press** (ruling 326): every inbound step
+ * that sends a unit on CFS's shelf back, one per stage it may stand at. A lost
+ * unit is on no shelf, so its settle is not one. `tests/custody-transitions.test.ts`
+ * pins the list to that definition.
+ */
+export const RETURN_TO_SUPPLIER_TRANSITIONS: readonly [
+  "held_to_ended",
+  "cleaning_to_ended",
+  "maintenance_to_ended",
+  "damaged_to_damaged_settled",
+] = ["held_to_ended", "cleaning_to_ended", "maintenance_to_ended", "damaged_to_damaged_settled"];
+
 // ── Building blocks (literal data; never functions in an entry) ─────
 
 const TEST: EnforcementRef = {
@@ -447,7 +502,7 @@ type SlotDefaults = Pick<
   | "service"
   | "billable"
   | "wire_allowed"
-  | "wire_pairing"
+  | "shelf_bound"
   | "must_precede_forward"
   | "flag_bound"
   | "unnamed_units_allowed"
@@ -462,7 +517,7 @@ const OUT: SlotDefaults = {
   service: null,
   billable: false,
   wire_allowed: true,
-  wire_pairing: null,
+  shelf_bound: false,
   must_precede_forward: false,
   flag_bound: null,
   unnamed_units_allowed: false,
@@ -472,14 +527,14 @@ const OUT: SlotDefaults = {
   enforced_by: [TEST],
 };
 
-/** Inbound behaviour defaults: nothing is billable, there is no flag allowance and no loss-undo ordering. */
+/** Inbound behaviour defaults: the outbound ones. */
 const IN = OUT;
 
 const NO_INBOUND_AFTER_END: TransitionNotApplicable = {
   not_applicable:
-    "An inbound `ended` unit is back with its supplier, so nothing found after it is CFS's to record on the hire. A mark " +
-    "co-writes the hire only while both ladders hold live custody (ruling 226), and an outbound unit flagged after its " +
-    "return moves the hire from `held`.",
+    "An inbound `ended` unit is back with its supplier, so nothing found after it is CFS's to record on the hire. A unit " +
+    "found lost or damaged after its CUSTOMER returned it is still `held` on the hire, and the mark moves the hire from there " +
+    "(`hireTransitionFor`).",
 };
 const NO_OUTBOUND_RECEIVED_DAMAGED: TransitionNotApplicable = {
   not_applicable:
@@ -503,9 +558,9 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   committed_to_staged: {
     from: "committed",
     to: "staged",
-    direction: "forward",
     outbound: {
       ...OUT,
+      direction: "forward",
       label: "Prep",
       section: "prep",
       arms: both("prep"),
@@ -514,6 +569,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "forward",
       label: "Receive",
       section: "receive",
       arms: { rental: arm("subrent_in"), sale: arm("purchase") },
@@ -524,9 +580,9 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   staged_to_committed: {
     from: "staged",
     to: "committed",
-    direction: "undo",
     outbound: {
       ...OUT,
+      direction: "undo",
       label: "Unprep",
       section: "prep",
       arms: both("unprep"),
@@ -535,6 +591,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "undo",
       label: "Undo receipt",
       section: "receive",
       arms: { rental: arm("subrent_in_undo"), sale: arm("purchase_undo") },
@@ -544,9 +601,9 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   staged_to_held: {
     from: "staged",
     to: "held",
-    direction: "forward",
     outbound: {
       ...OUT,
+      direction: "forward",
       label: "Check out",
       section: "checkout",
       arms: { rental: arm("check_out"), sale: arm("sale") },
@@ -556,6 +613,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "forward",
       label: "Put away",
       section: "put_away",
       arms: both("put_away"),
@@ -565,9 +623,9 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   held_to_staged: {
     from: "held",
     to: "staged",
-    direction: "undo",
     outbound: {
       ...OUT,
+      direction: "undo",
       label: "Undo check-out",
       section: "checkout",
       arms: { rental: arm("check_out_undo"), sale: arm("sale_undo") },
@@ -575,6 +633,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "undo",
       label: "Undo put-away",
       section: "put_away",
       arms: both("put_away_undo"),
@@ -584,9 +643,9 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   held_to_ended: {
     from: "held",
     to: "ended",
-    direction: "forward",
     outbound: {
       ...OUT,
+      direction: "forward",
       label: "Check in",
       section: "return",
       arms: { rental: arm("check_in"), sale: arm("sale_return") },
@@ -596,18 +655,20 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "forward",
       label: "Send back",
       section: "send_back",
       arms: rentalOnly(arm("subrent_out")),
+      shelf_bound: true,
       description: "Rented units go back to the supplier off a CFS shelf.",
     },
   },
   ended_to_held: {
     from: "ended",
     to: "held",
-    direction: "undo",
     outbound: {
       ...OUT,
+      direction: "undo",
       label: "Undo check-in",
       section: "return",
       arms: { rental: arm("check_in_undo"), sale: arm("sale_return_undo") },
@@ -615,6 +676,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "undo",
       label: "Undo send-back",
       section: "send_back",
       arms: rentalOnly(arm("subrent_out_undo")),
@@ -625,9 +687,9 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   held_to_lost: {
     from: "held",
     to: "lost",
-    direction: "forward",
     outbound: {
       ...OUT,
+      direction: "forward",
       label: "Mark lost",
       section: "return",
       arms: { rental: arm("mark_lost"), sale: arm("sale_lost") },
@@ -636,19 +698,21 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "forward",
       label: "Mark lost",
-      section: "settle",
+      section: "send_back",
       arms: rentalOnly(arm("subrent_lost")),
-      wire_allowed: false,
-      description: "A subrented unit a customer lost: the hire moves held → lost and stays open, still owed to the supplier. The hire's half of the outbound mark on a subrented unit (ruling 226), co-written by the outbound lever in the same commit.",
+      shelf_bound: true,
+      description:
+        "A subrented unit is lost: the hire moves held → lost and stays open, still owed to the supplier. Sent from the receipt for a unit on CFS's shelf (ruling 322), or co-written with the outbound mark on a unit a customer had (ruling 226).",
     },
   },
   lost_to_held: {
     from: "lost",
     to: "held",
-    direction: "undo",
     outbound: {
       ...OUT,
+      direction: "undo",
       label: "Undo lost",
       section: "return",
       arms: { rental: arm("mark_lost_undo"), sale: arm("sale_lost_undo") },
@@ -658,19 +722,21 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "undo",
       label: "Undo lost",
-      section: "settle",
+      section: "send_back",
       arms: rentalOnly(arm("subrent_lost_undo")),
-      wire_allowed: false,
+      must_precede_forward: true,
+      wire_extras: ["uid_out_of_service"],
       description: "The loss never happened: the hire's unit is stocked again. A lost unit that turns up is return_to_service on the record, which moves the booking itself (ruling 212).",
     },
   },
   held_to_damaged: {
     from: "held",
     to: "damaged",
-    direction: "forward",
     outbound: {
       ...OUT,
+      direction: "forward",
       label: "Mark damaged",
       section: "return",
       arms: { rental: arm("mark_damaged"), sale: arm("sale_damaged") },
@@ -679,20 +745,21 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "forward",
       label: "Mark damaged",
-      section: "settle",
+      section: "send_back",
       arms: rentalOnly(arm("subrent_damaged")),
-      // On the wire only inside an exchange take-back, drawn by the settle (`damaged_to_damaged_settled`).
-      wire_pairing: "committed_to_staged",
-      description: "A subrented unit is damaged: the hire moves held → damaged and stays open, still owed to the supplier. The hire's half of the outbound mark on a subrented unit (ruling 226), co-written by the outbound lever in the same commit, or drawn by an exchange take-back.",
+      shelf_bound: true,
+      description:
+        "A subrented unit is damaged: the hire moves held → damaged and stays open, still owed to the supplier. Sent from the receipt for a unit on CFS's shelf (ruling 322), or co-written with the outbound mark on a unit a customer had (ruling 226).",
     },
   },
   damaged_to_held: {
     from: "damaged",
     to: "held",
-    direction: "undo",
     outbound: {
       ...OUT,
+      direction: "undo",
       label: "Undo damaged",
       section: "return",
       arms: { rental: arm("mark_damaged_undo"), sale: arm("sale_damaged_undo") },
@@ -701,19 +768,21 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "undo",
       label: "Undo damaged",
-      section: "settle",
+      section: "send_back",
       arms: rentalOnly(arm("subrent_damaged_undo")),
-      wire_allowed: false,
+      must_precede_forward: true,
+      wire_extras: ["uid_out_of_service"],
       description: "The damage never happened: the hire's unit is stocked again.",
     },
   },
   held_to_cleaning: {
     from: "held",
     to: "cleaning",
-    direction: "forward",
     outbound: {
       ...OUT,
+      direction: "forward",
       label: "Mark cleaning",
       section: "return",
       arms: rentalOnly(arm("mark_cleaning")),
@@ -721,19 +790,21 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "forward",
       label: "Mark cleaning",
-      section: "settle",
+      section: "send_back",
       arms: rentalOnly(arm("subrent_cleaning")),
-      wire_allowed: false,
-      description: "A subrented unit needs cleaning: the hire moves held → cleaning and stays open. The hire's half of the outbound mark on a subrented unit (ruling 226), co-written by the outbound lever in the same commit.",
+      shelf_bound: true,
+      description:
+        "A subrented unit needs cleaning: the hire moves held → cleaning and stays open. Sent from the receipt for a unit on CFS's shelf (ruling 322), or co-written with the outbound mark on a unit a customer had (ruling 226).",
     },
   },
   cleaning_to_held: {
     from: "cleaning",
     to: "held",
-    direction: "undo",
     outbound: {
       ...OUT,
+      direction: "undo",
       label: "Undo cleaning",
       section: "return",
       arms: rentalOnly(arm("mark_cleaning_undo")),
@@ -742,19 +813,21 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "undo",
       label: "Undo cleaning",
-      section: "settle",
+      section: "send_back",
       arms: rentalOnly(arm("subrent_cleaning_undo")),
-      wire_allowed: false,
+      must_precede_forward: true,
+      wire_extras: ["uid_out_of_service"],
       description: "The cleaning never happened: the hire's unit is stocked again.",
     },
   },
   held_to_maintenance: {
     from: "held",
     to: "maintenance",
-    direction: "forward",
     outbound: {
       ...OUT,
+      direction: "forward",
       label: "Mark maintenance",
       section: "return",
       arms: rentalOnly(arm("mark_maintenance")),
@@ -762,19 +835,21 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "forward",
       label: "Mark maintenance",
-      section: "settle",
+      section: "send_back",
       arms: rentalOnly(arm("subrent_maintenance")),
-      wire_allowed: false,
-      description: "A subrented unit needs maintenance: the hire moves held → maintenance and stays open. The hire's half of the outbound mark on a subrented unit (ruling 226), co-written by the outbound lever in the same commit.",
+      shelf_bound: true,
+      description:
+        "A subrented unit needs maintenance: the hire moves held → maintenance and stays open. Sent from the receipt for a unit on CFS's shelf (ruling 322), or co-written with the outbound mark on a unit a customer had (ruling 226).",
     },
   },
   maintenance_to_held: {
     from: "maintenance",
     to: "held",
-    direction: "undo",
     outbound: {
       ...OUT,
+      direction: "undo",
       label: "Undo maintenance",
       section: "return",
       arms: rentalOnly(arm("mark_maintenance_undo")),
@@ -783,10 +858,12 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "undo",
       label: "Undo maintenance",
-      section: "settle",
+      section: "send_back",
       arms: rentalOnly(arm("subrent_maintenance_undo")),
-      wire_allowed: false,
+      must_precede_forward: true,
+      wire_extras: ["uid_out_of_service"],
       description: "The maintenance never happened: the hire's unit is stocked again.",
     },
   },
@@ -794,9 +871,9 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   ended_to_lost: {
     from: "ended",
     to: "lost",
-    direction: "forward",
     outbound: {
       ...OUT,
+      direction: "forward",
       label: "Mark lost after return",
       section: "return",
       arms: rentalOnly(arm("mark_lost")),
@@ -808,9 +885,9 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   lost_to_ended: {
     from: "lost",
     to: "ended",
-    direction: "undo",
     outbound: {
       ...OUT,
+      direction: "undo",
       label: "Undo lost after return",
       section: "return",
       arms: rentalOnly(arm("mark_lost_undo")),
@@ -823,9 +900,9 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   ended_to_damaged: {
     from: "ended",
     to: "damaged",
-    direction: "forward",
     outbound: {
       ...OUT,
+      direction: "forward",
       label: "Flag damaged",
       section: "return",
       arms: rentalOnly(arm("flag")),
@@ -839,9 +916,9 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   damaged_to_ended: {
     from: "damaged",
     to: "ended",
-    direction: "undo",
     outbound: {
       ...OUT,
+      direction: "undo",
       label: "Clear damaged flag",
       section: "return",
       arms: rentalOnly(arm("flag")),
@@ -855,9 +932,9 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   ended_to_cleaning: {
     from: "ended",
     to: "cleaning",
-    direction: "forward",
     outbound: {
       ...OUT,
+      direction: "forward",
       label: "Flag cleaning",
       section: "return",
       arms: rentalOnly(arm("flag", "flag:cleaning")),
@@ -865,14 +942,23 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       flag_bound: "consumes",
       description: "A returned unit is found needing cleaning. Flagged where it stands; it never leaves the shelf.",
     },
-    inbound: NO_INBOUND_AFTER_END,
+    inbound: {
+      ...IN,
+      direction: "undo",
+      label: "Undo return to supplier",
+      section: "send_back",
+      arms: rentalOnly(arm("return_to_supplier_undo", "return_to_supplier_undo:cleaning")),
+      service: { from: "none", to: "cleaning" },
+      wire_extras: ["uid_out_of_service"],
+      description: "The return never happened: the unit is back on CFS's shelf in cleaning, and its record is open again.",
+    },
   },
   cleaning_to_ended: {
     from: "cleaning",
     to: "ended",
-    direction: "undo",
     outbound: {
       ...OUT,
+      direction: "undo",
       label: "Clear cleaning flag",
       section: "return",
       arms: rentalOnly(arm("flag", "flag:cleaning")),
@@ -881,14 +967,23 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       flag_bound: "restores",
       description: "The shelf cleaning flag never happened: a clearing flag, and the unit stays where it is.",
     },
-    inbound: NO_INBOUND_AFTER_END,
+    inbound: {
+      ...IN,
+      direction: "forward",
+      label: "Return to supplier",
+      section: "send_back",
+      arms: rentalOnly(arm("return_to_supplier", "return_to_supplier:cleaning")),
+      service: { from: "cleaning", to: "none" },
+      description:
+        "A hired unit in cleaning goes back to its supplier as it is: the hire reads Sent back and its record closes as returned to supplier, with no charge expected (ruling 326).",
+    },
   },
   ended_to_maintenance: {
     from: "ended",
     to: "maintenance",
-    direction: "forward",
     outbound: {
       ...OUT,
+      direction: "forward",
       label: "Flag maintenance",
       section: "return",
       arms: rentalOnly(arm("flag", "flag:maintenance")),
@@ -896,14 +991,23 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       flag_bound: "consumes",
       description: "A returned unit is found needing maintenance. Flagged where it stands; it never leaves the shelf.",
     },
-    inbound: NO_INBOUND_AFTER_END,
+    inbound: {
+      ...IN,
+      direction: "undo",
+      label: "Undo return to supplier",
+      section: "send_back",
+      arms: rentalOnly(arm("return_to_supplier_undo", "return_to_supplier_undo:maintenance")),
+      service: { from: "none", to: "maintenance" },
+      wire_extras: ["uid_out_of_service"],
+      description: "The return never happened: the unit is back on CFS's shelf in maintenance, and its record is open again.",
+    },
   },
   maintenance_to_ended: {
     from: "maintenance",
     to: "ended",
-    direction: "undo",
     outbound: {
       ...OUT,
+      direction: "undo",
       label: "Clear maintenance flag",
       section: "return",
       arms: rentalOnly(arm("flag", "flag:maintenance")),
@@ -912,16 +1016,25 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       flag_bound: "restores",
       description: "The shelf maintenance flag never happened: a clearing flag, and the unit stays where it is.",
     },
-    inbound: NO_INBOUND_AFTER_END,
+    inbound: {
+      ...IN,
+      direction: "forward",
+      label: "Return to supplier",
+      section: "send_back",
+      arms: rentalOnly(arm("return_to_supplier", "return_to_supplier:maintenance")),
+      service: { from: "maintenance", to: "none" },
+      description:
+        "A hired unit in maintenance goes back to its supplier as it is: the hire reads Sent back and its record closes as returned to supplier, with no charge expected (ruling 326).",
+    },
   },
   // ── a record reclassified among the three flag reasons (gap G3) ──
   // Made on the out-of-service record's PUT, never on the booking lever.
   damaged_to_cleaning: {
     from: "damaged",
     to: "cleaning",
-    direction: "forward",
     outbound: {
       ...OUT,
+      direction: "forward",
       label: "Reclassify as cleaning",
       section: "service",
       arms: rentalOnly(arm("flag", "flag:cleaning")),
@@ -931,6 +1044,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "forward",
       label: "Reclassify as cleaning",
       section: "settle",
       arms: rentalOnly(arm("subrent_reclassify")),
@@ -941,9 +1055,9 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   damaged_to_maintenance: {
     from: "damaged",
     to: "maintenance",
-    direction: "forward",
     outbound: {
       ...OUT,
+      direction: "forward",
       label: "Reclassify as maintenance",
       section: "service",
       arms: rentalOnly(arm("flag", "flag:maintenance")),
@@ -953,6 +1067,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "forward",
       label: "Reclassify as maintenance",
       section: "settle",
       arms: rentalOnly(arm("subrent_reclassify")),
@@ -963,9 +1078,9 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   cleaning_to_damaged: {
     from: "cleaning",
     to: "damaged",
-    direction: "forward",
     outbound: {
       ...OUT,
+      direction: "forward",
       label: "Reclassify as damaged",
       section: "service",
       arms: rentalOnly(arm("flag", "flag:cleaning")),
@@ -977,6 +1092,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "forward",
       label: "Reclassify as damaged",
       section: "settle",
       arms: rentalOnly(arm("subrent_reclassify")),
@@ -987,9 +1103,9 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   cleaning_to_maintenance: {
     from: "cleaning",
     to: "maintenance",
-    direction: "forward",
     outbound: {
       ...OUT,
+      direction: "forward",
       label: "Reclassify as maintenance",
       section: "service",
       arms: rentalOnly(arm("flag", "flag:cleaning")),
@@ -999,6 +1115,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "forward",
       label: "Reclassify as maintenance",
       section: "settle",
       arms: rentalOnly(arm("subrent_reclassify")),
@@ -1009,9 +1126,9 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   maintenance_to_damaged: {
     from: "maintenance",
     to: "damaged",
-    direction: "forward",
     outbound: {
       ...OUT,
+      direction: "forward",
       label: "Reclassify as damaged",
       section: "service",
       arms: rentalOnly(arm("flag", "flag:maintenance")),
@@ -1023,6 +1140,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "forward",
       label: "Reclassify as damaged",
       section: "settle",
       arms: rentalOnly(arm("subrent_reclassify")),
@@ -1033,9 +1151,9 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   maintenance_to_cleaning: {
     from: "maintenance",
     to: "cleaning",
-    direction: "forward",
     outbound: {
       ...OUT,
+      direction: "forward",
       label: "Reclassify as cleaning",
       section: "service",
       // The slot is the first of `FLAG_SLOT_REASONS` (cleaning, maintenance) the step touches.
@@ -1046,6 +1164,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "forward",
       label: "Reclassify as cleaning",
       section: "settle",
       arms: rentalOnly(arm("subrent_reclassify")),
@@ -1057,10 +1176,10 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   staged_to_damaged: {
     from: "staged",
     to: "damaged",
-    direction: "forward",
     outbound: NO_OUTBOUND_RECEIVED_DAMAGED,
     inbound: {
       ...IN,
+      direction: "forward",
       label: "Received damaged",
       section: "receive",
       arms: both("receive_flag"),
@@ -1071,10 +1190,10 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   damaged_to_staged: {
     from: "damaged",
     to: "staged",
-    direction: "undo",
     outbound: NO_OUTBOUND_RECEIVED_DAMAGED,
     inbound: {
       ...IN,
+      direction: "undo",
       label: "Undo received damaged",
       section: "receive",
       arms: both("receive_flag"),
@@ -1088,42 +1207,39 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
   damaged_to_damaged_settled: {
     from: "damaged",
     to: "damaged_settled",
-    direction: "forward",
     outbound: NO_OUTBOUND_DAMAGED_SETTLE,
     inbound: {
       ...IN,
+      direction: "forward",
       label: "Settle damaged",
       section: "settle",
-      arms: rentalOnly(arm("return_to_supplier")),
+      arms: rentalOnly(arm("return_to_supplier", "return_to_supplier:damaged")),
       service: { from: "damaged", to: "none" },
-      // On the wire only as an exchange take-back (ruling 83), which marks stocked units damaged on the way.
-      wire_pairing: "committed_to_staged",
-      draws_through: "held_to_damaged",
       description:
-        "A damaged rented unit is settled with the supplier and leaves CFS custody. Otherwise made in the record's return_to_supplier commit.",
+        "A damaged rented unit is settled with the supplier and leaves CFS custody: not getting it back and returning it are one action (ruling 326). An exchange take-back marks the unit damaged first, as its own action (ruling 83).",
     },
   },
   damaged_settled_to_damaged: {
     from: "damaged_settled",
     to: "damaged",
-    direction: "undo",
     outbound: NO_OUTBOUND_DAMAGED_SETTLE,
     inbound: {
       ...IN,
+      direction: "undo",
       label: "Undo settle",
       section: "settle",
-      arms: rentalOnly(arm("return_to_supplier_undo")),
+      arms: rentalOnly(arm("return_to_supplier_undo", "return_to_supplier_undo:damaged")),
       service: { from: "none", to: "damaged" },
-      wire_allowed: false,
+      wire_extras: ["uid_out_of_service"],
       description: "The settle never happened: the damaged unit is back at its record, still owed to the supplier.",
     },
   },
   lost_to_lost_unrecovered: {
     from: "lost",
     to: "lost_unrecovered",
-    direction: "forward",
     outbound: {
       ...OUT,
+      direction: "forward",
       label: "Mark not recovered",
       section: "return",
       arms: both("mark_unrecovered"),
@@ -1132,21 +1248,21 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "forward",
       label: "Settle lost",
       section: "settle",
-      arms: rentalOnly(arm("return_to_supplier")),
+      arms: rentalOnly(arm("return_to_supplier", "return_to_supplier:lost")),
       service: { from: "lost", to: "none" },
-      wire_allowed: false,
       description:
-        "A rented unit lost at a customer is settled with the supplier, in its record's return_to_supplier commit; it leaves CFS custody.",
+        "A lost rented unit is not coming back: it is settled with the supplier and leaves CFS custody. Sent from the order, the receipt or the record as one action, closing the customer's side in the same save (rulings 212, 320).",
     },
   },
   lost_unrecovered_to_lost: {
     from: "lost_unrecovered",
     to: "lost",
-    direction: "undo",
     outbound: {
       ...OUT,
+      direction: "undo",
       label: "Undo not recovered",
       section: "return",
       arms: both("mark_unrecovered_undo"),
@@ -1154,11 +1270,12 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
     },
     inbound: {
       ...IN,
+      direction: "undo",
       label: "Undo settle",
       section: "settle",
-      arms: rentalOnly(arm("return_to_supplier_undo")),
+      arms: rentalOnly(arm("return_to_supplier_undo", "return_to_supplier_undo:lost")),
       service: { from: "none", to: "lost" },
-      wire_allowed: false,
+      wire_extras: ["uid_out_of_service"],
       description: "The settle never happened: the unit is back at its out-of-service record, still owed to the supplier.",
     },
   },

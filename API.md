@@ -4313,13 +4313,12 @@ const CustodyStageEnum: z.ZodType<CustodyStage>;
 
 ### `CustodyTransition`
 
-One stage transition: its two stages, its direction, and one slot per ladder.
+One stage transition: its two stages and one slot per ladder.
 
 ```ts
 interface CustodyTransition {
   from: CustodyStage;
   to: CustodyStage;
-  direction: "forward" | "undo";
   outbound: LadderTransition | TransitionNotApplicable;
   inbound: LadderTransition | TransitionNotApplicable;
 }
@@ -6193,7 +6192,7 @@ a {@link LadderTransition}, in table order. The inbound lever's wire enum;
 pinned to the table as {@link OUTBOUND_TRANSITION_IDS} is.
 
 ```ts
-const INBOUND_TRANSITION_IDS: readonly ["committed_to_staged", "staged_to_committed", "staged_to_held", "held_to_staged", "held_to_ended", "ended_to_held", "held_to_lost", "lost_to_held", "held_to_damaged", "damaged_to_held", "held_to_cleaning", "cleaning_to_held", "held_to_maintenance", "maintenance_to_held", "damaged_to_cleaning", "damaged_to_maintenance", "cleaning_to_damaged", "cleaning_to_maintenance", "maintenance_to_damaged", "maintenance_to_cleaning", "staged_to_damaged", "damaged_to_staged", "damaged_to_damaged_settled", "damaged_settled_to_damaged", "lost_to_lost_unrecovered", "lost_unrecovered_to_lost"];
+const INBOUND_TRANSITION_IDS: readonly ["committed_to_staged", "staged_to_committed", "staged_to_held", "held_to_staged", "held_to_ended", "ended_to_held", "held_to_lost", "lost_to_held", "held_to_damaged", "damaged_to_held", "held_to_cleaning", "cleaning_to_held", "ended_to_cleaning", "cleaning_to_ended", "held_to_maintenance", "maintenance_to_held", "ended_to_maintenance", "maintenance_to_ended", "damaged_to_cleaning", "damaged_to_maintenance", "cleaning_to_damaged", "cleaning_to_maintenance", "maintenance_to_damaged", "maintenance_to_cleaning", "staged_to_damaged", "damaged_to_staged", "damaged_to_damaged_settled", "damaged_settled_to_damaged", "lost_to_lost_unrecovered", "lost_unrecovered_to_lost"];
 ```
 
 ### `INITIATOR_COMPUTED_STATUSES`
@@ -6351,25 +6350,17 @@ a rewind is an `undo` transition, never a movement reversal (C3).
 - `units` — on a serialized product, exactly `quantity`, ascending. Only a
   step whose `wire_extras` holds `serial_number` (the receive) captures a
   serial; every other step names units by number.
-- `uid_out_of_service` — names the record a received-damaged undo
-  (`damaged_to_staged`) consumes, as `BookingAction.uid_out_of_service` names
-  an outbound loss undo's (api-cloudrun#1218; ruling 80 keeps the two sides
-  aligned). Optional: without it the undo consumes the row's received-damaged
+- `uid_out_of_service` — names the record an undo acts on (a mark's, a
+  settle's, a return to supplier's, a received-damaged flag's), as
+  `BookingAction.uid_out_of_service` names an outbound loss undo's
+  (api-cloudrun#1218). Optional: without it the undo consumes the row's
   records newest first. Any step whose `wire_extras` lacks it is refused.
 
-⚠️ **A settle is not an operator step — with ONE paired exception.** A step
-whose slot says `wire_allowed: false` (the lost settle and every settle undo)
-moves only in the out-of-service record's `return_to_supplier` commit (C4, the
-0b lost-subrent trace), which reaches the lever as an internal row; on this
-wire it is refused, as a reclassification is on the outbound one. The damaged
-settle (`held_to_damaged`) is accepted here ONLY as the take-back of a
-`same_trip` exchange line received in the same request (ruling 83; its slot's
-`wire_pairing`): on a serialized X it is how the operator names which units go
-back damaged, as the outbound operator sends X's marks. This schema checks
-only that the request carries the paired step
-({@link BulkInboundBookingUpdateInput}); the LEVER does the real pairing,
-since only it can read `exchanged_for` and the disposition, and refuses an
-unpaired one.
+Marks, settles and their undos are operator steps here (rulings 319, 320),
+each written with its record and the customer's booking in one save. Only a
+reclassification is not (`wire_allowed: false`): a reason change is made on
+the record (ruling 321). An exchange's take-back (ruling 83) is two ordinary
+actions, the mark and the settle.
 
 ```ts
 interface InboundBookingActionType {
@@ -6388,9 +6379,14 @@ An ordered list of actions on ONE inbound booking. Each (movement slot, row)
 pair at most once: a movement's id is `{session}|{type}|{subject}` under the
 ROW's sub-session (ruling 65), so a repeat would write one movement twice.
 Keyed on the SLOT, not the transition (core#159): `staged_to_damaged` and its
-undo both write a `receive_flag`, and the two settles (`damaged_to_damaged_settled`,
-`lost_to_lost_unrecovered`) both a `return_to_supplier`. The applier (`applyInboundCustodyActions`) refuses the
-same pairs. Make it two saves, or one action with the summed quantity.
+undo both write a `receive_flag`, while each `return_to_supplier` takes its
+reason's own slot, so one press returns a row's damaged, cleaning and
+maintenance units (ruling 326). The applier (`applyInboundCustodyActions`)
+refuses the same pairs. Make it two saves, or one action with the summed
+quantity.
+
+A loss-mark undo (`must_precede_forward`) comes before every forward action,
+as on the outbound wire (`BookingActions`).
 
 ```ts
 const InboundBookingActions: z.ZodType<InboundBookingActionType[]>;
@@ -7364,13 +7360,14 @@ One ladder's slot on one transition: the rule a booking on that ladder follows.
 
 ```ts
 interface LadderTransition {
+  direction: "forward" | "undo";
   label: string;
   section: LadderSectionId;
   arms: typeLiteral;
   service: typeLiteral | null;
   billable: boolean;
   wire_allowed: boolean;
-  wire_pairing: CustodyTransitionId | null;
+  shelf_bound: boolean;
   must_precede_forward: boolean;
   flag_bound: "consumes" | "restores" | null;
   unnamed_units_allowed: boolean;
@@ -13061,6 +13058,17 @@ A tax or rate change may reprice these (`repriceable`): `{draft, quoted, committ
 const REPRICEABLE_ORDER_STATUSES: readonly OrderStatusType[];
 ```
 
+### `RETURN_TO_SUPPLIER_TRANSITIONS`
+
+**The steps of a Return to Supplier press** (ruling 326): every inbound step
+that sends a unit on CFS's shelf back, one per stage it may stand at. A lost
+unit is on no shelf, so its settle is not one. `tests/custody-transitions.test.ts`
+pins the list to that definition.
+
+```ts
+const RETURN_TO_SUPPLIER_TRANSITIONS: readonly ["held_to_ended", "cleaning_to_ended", "maintenance_to_ended", "damaged_to_damaged_settled"];
+```
+
 ### `RateKey`
 
 A rate key: names a dated rate row, never an amount.
@@ -16280,7 +16288,7 @@ A wire field a refine restricts to named rules. A field no refine restricts
 - `uid_location` — where a prep puts the units (`BookingAction`);
 - `uid_credit_note` — the refund a sale return names (`BookingAction`; the
   lever then refuses it on any arm but `sale_return`);
-- `uid_out_of_service` — the record an inbound undo consumes (`InboundBookingAction`);
+- `uid_out_of_service` — the record an inbound undo acts on (`InboundBookingAction`);
 - `serial_number` — a serial captured on a unit (`InboundBookingAction`).
 
 ```ts
@@ -19192,6 +19200,16 @@ differently and each answer is right for its own document.
 ### `hasCosts(type: MovementTypeType): boolean`
 
 Whether a movement type carries a cost object. Derived from the contract.
+
+### `hireTransitionFor(id: OutboundTransitionId): InboundTransitionId | null`
+
+**The hire's half of an outbound step on a subrented unit** (ruling 226), or
+`null` where the hire does not move. An out-of-service step between the
+customer (or the shelf a return put the unit on) and a reason is the hire's
+step between `held` and that reason: until it is sent back a unit is `held`
+on its hire wherever the customer's booking has it, so a mark AFTER the
+return moves the hire too. "Not recovered", a reclassification and their
+undos are the same step on both ladders. A chain step moves no hire.
 
 ### `initiatorStatusTransitions(current: InitiatorStatus): InitiatorUserStatus[]`
 
@@ -23855,25 +23873,17 @@ a rewind is an `undo` transition, never a movement reversal (C3).
 - `units` — on a serialized product, exactly `quantity`, ascending. Only a
   step whose `wire_extras` holds `serial_number` (the receive) captures a
   serial; every other step names units by number.
-- `uid_out_of_service` — names the record a received-damaged undo
-  (`damaged_to_staged`) consumes, as `BookingAction.uid_out_of_service` names
-  an outbound loss undo's (api-cloudrun#1218; ruling 80 keeps the two sides
-  aligned). Optional: without it the undo consumes the row's received-damaged
+- `uid_out_of_service` — names the record an undo acts on (a mark's, a
+  settle's, a return to supplier's, a received-damaged flag's), as
+  `BookingAction.uid_out_of_service` names an outbound loss undo's
+  (api-cloudrun#1218). Optional: without it the undo consumes the row's
   records newest first. Any step whose `wire_extras` lacks it is refused.
 
-⚠️ **A settle is not an operator step — with ONE paired exception.** A step
-whose slot says `wire_allowed: false` (the lost settle and every settle undo)
-moves only in the out-of-service record's `return_to_supplier` commit (C4, the
-0b lost-subrent trace), which reaches the lever as an internal row; on this
-wire it is refused, as a reclassification is on the outbound one. The damaged
-settle (`held_to_damaged`) is accepted here ONLY as the take-back of a
-`same_trip` exchange line received in the same request (ruling 83; its slot's
-`wire_pairing`): on a serialized X it is how the operator names which units go
-back damaged, as the outbound operator sends X's marks. This schema checks
-only that the request carries the paired step
-({@link BulkInboundBookingUpdateInput}); the LEVER does the real pairing,
-since only it can read `exchanged_for` and the disposition, and refuses an
-unpaired one.
+Marks, settles and their undos are operator steps here (rulings 319, 320),
+each written with its record and the customer's booking in one save. Only a
+reclassification is not (`wire_allowed: false`): a reason change is made on
+the record (ruling 321). An exchange's take-back (ruling 83) is two ordinary
+actions, the mark and the settle.
 
 ```ts
 interface InboundBookingActionType {
@@ -23892,9 +23902,14 @@ An ordered list of actions on ONE inbound booking. Each (movement slot, row)
 pair at most once: a movement's id is `{session}|{type}|{subject}` under the
 ROW's sub-session (ruling 65), so a repeat would write one movement twice.
 Keyed on the SLOT, not the transition (core#159): `staged_to_damaged` and its
-undo both write a `receive_flag`, and the two settles (`damaged_to_damaged_settled`,
-`lost_to_lost_unrecovered`) both a `return_to_supplier`. The applier (`applyInboundCustodyActions`) refuses the
-same pairs. Make it two saves, or one action with the summed quantity.
+undo both write a `receive_flag`, while each `return_to_supplier` takes its
+reason's own slot, so one press returns a row's damaged, cleaning and
+maintenance units (ruling 326). The applier (`applyInboundCustodyActions`)
+refuses the same pairs. Make it two saves, or one action with the summed
+quantity.
+
+A loss-mark undo (`must_precede_forward`) comes before every forward action,
+as on the outbound wire (`BookingActions`).
 
 ```ts
 const InboundBookingActions: z.ZodType<InboundBookingActionType[]>;
@@ -40386,9 +40401,10 @@ bucket, or two actions that would write one movement id: an id is
 the same key the wire refine (`InboundBookingActions`) checks since core#159:
 `staged_to_damaged` and its undo are both a `receive_flag`. Never clamps.
 
-⚠️ **A settle is legal HERE.** The wire refuses it (`InboundBookingAction`);
-the out-of-service record's `return_to_supplier` reaches the lever as an
-internal row, and this function serves both.
+⚠️ **A reclassification is legal HERE.** The wire refuses it
+(`InboundBookingAction`); the out-of-service record's reason edit reaches the
+lever as an internal row, and this function serves both. A loss-mark undo
+after a forward step is refused, as `applyCustodyActions` refuses it.
 
 On a unit-tracked booking (`units` non-null) every action names its units:
 a receive draws units the booking holds nowhere (it leaves the `committed`
@@ -40968,8 +40984,7 @@ stock. The api's `LADDER_MOVEMENT_TYPES` (rental) was a hand-kept copy.
 The breakdown buckets an offer draws from, on either ladder: a step whose slot
 `draws_through` another reads that step's `from` first, then its own; every
 other step its own `from`. The outbound check-out preps `committed` units on
-the way; the inbound exchange take-back marks `held` units damaged on the way
-to settling them. The manager's `sourcesOf` restated it.
+the way, the only composite today. The manager's `sourcesOf` restated it.
 
 ### `custodyPlaces(type: MovementTypeType, custody: typeLiteral): CustodyPlaces | null`
 
@@ -41459,7 +41474,8 @@ Every number comes off a slot field:
 
 | slot | the offer's `max` |
 |---|---|
-| `wire_allowed: false`, or `wire_pairing` set | not offered: the step is made elsewhere or only beside another |
+| `wire_allowed: false` | not offered: the step is made elsewhere |
+| `shelf_bound` | units at `from`, at most the in-service units on the shelf (`ctx.shelfUnits`) |
 | a forward step into staging or the holder (`gatedByStaging`) | `0` unless the context opens staging |
 | `flag_bound: "consumes"` | the unflagged units at `from` |
 | `draws_through` | units at `from` plus units at the drawn-through step's `from` |
@@ -41471,7 +41487,7 @@ stage, from `committed` up, that does not close for the line type.
 ## Undos are per JOURNAL MOVEMENT, on both ladders (owner, 2026-11-30)
 
 An undo takes back one recorded step: each forward movement on the booking
-(outside `settle`, and not a step made elsewhere) offers its slot's undo,
+(that is not a step made elsewhere) offers its slot's undo,
 naming the movement's row and units, so a delivery is taken back as it
 arrived and a serialized unit is never picked twice (ruling 75: a rewind is
 the step's typed undo row; ruling 219). Its `max` is the share of the units
@@ -41532,6 +41548,7 @@ What an offer list needs that the booking alone does not carry.
 ```ts
 interface LadderOfferContext {
   canStage: boolean;
+  shelfUnits?: number;
   unflaggedReturned?: number;
   undoable?: Readonly<Partial<Record<CustodyTransitionId, number>>>;
 }

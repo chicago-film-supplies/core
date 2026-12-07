@@ -87,12 +87,12 @@ One rule table keyed by stage transition (ruling 221), in menu order. A cell nam
 | `damaged_to_ended` | undo | Clear damaged flag (rental: `flag`; sale: refused) | n/a |
 | `held_to_cleaning` | forward | Mark cleaning (rental: `mark_cleaning`; sale: refused) | Mark cleaning (rental: `subrent_cleaning`; sale: refused) |
 | `cleaning_to_held` | undo | Undo cleaning (rental: `mark_cleaning_undo`; sale: refused) | Undo cleaning (rental: `subrent_cleaning_undo`; sale: refused) |
-| `ended_to_cleaning` | forward | Flag cleaning (rental: `flag`; sale: refused) | n/a |
-| `cleaning_to_ended` | undo | Clear cleaning flag (rental: `flag`; sale: refused) | n/a |
+| `ended_to_cleaning` | forward (outbound), undo (inbound) | Flag cleaning (rental: `flag`; sale: refused) | Undo return to supplier (rental: `return_to_supplier_undo`; sale: refused) |
+| `cleaning_to_ended` | undo (outbound), forward (inbound) | Clear cleaning flag (rental: `flag`; sale: refused) | Return to supplier (rental: `return_to_supplier`; sale: refused) |
 | `held_to_maintenance` | forward | Mark maintenance (rental: `mark_maintenance`; sale: refused) | Mark maintenance (rental: `subrent_maintenance`; sale: refused) |
 | `maintenance_to_held` | undo | Undo maintenance (rental: `mark_maintenance_undo`; sale: refused) | Undo maintenance (rental: `subrent_maintenance_undo`; sale: refused) |
-| `ended_to_maintenance` | forward | Flag maintenance (rental: `flag`; sale: refused) | n/a |
-| `maintenance_to_ended` | undo | Clear maintenance flag (rental: `flag`; sale: refused) | n/a |
+| `ended_to_maintenance` | forward (outbound), undo (inbound) | Flag maintenance (rental: `flag`; sale: refused) | Undo return to supplier (rental: `return_to_supplier_undo`; sale: refused) |
+| `maintenance_to_ended` | undo (outbound), forward (inbound) | Clear maintenance flag (rental: `flag`; sale: refused) | Return to supplier (rental: `return_to_supplier`; sale: refused) |
 | `damaged_to_cleaning` | forward | Reclassify as cleaning (rental: `flag`; sale: refused) | Reclassify as cleaning (rental: `subrent_reclassify`; sale: refused) |
 | `damaged_to_maintenance` | forward | Reclassify as maintenance (rental: `flag`; sale: refused) | Reclassify as maintenance (rental: `subrent_reclassify`; sale: refused) |
 | `cleaning_to_damaged` | forward | Reclassify as damaged (rental: `flag`; sale: refused) | Reclassify as damaged (rental: `subrent_reclassify`; sale: refused) |
