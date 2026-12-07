@@ -30,6 +30,7 @@ import * as allocationUtils from "../src/utils/allocation.ts";
 import * as bookingIdUtils from "../src/utils/booking-id.ts";
 import * as bookingUtils from "../src/utils/bookings.ts";
 import * as bookingInboundUtils from "../src/utils/bookings-inbound.ts";
+import * as buyReturnsUtils from "../src/utils/buy-returns.ts";
 import * as purchaseReceiptUtils from "../src/utils/purchase-receipts.ts";
 import * as cogsUtils from "../src/utils/cogs.ts";
 import * as priceFormulaUtils from "../src/utils/price-formulas.ts";
@@ -118,6 +119,7 @@ const UTIL_MODULES: Record<string, Record<string, unknown>> = {
   // writes and the cancel refusal. A template renders a purchase or receipt
   // that already carries both. Listed so the drift guard sees its exports.
   "bookings-inbound": bookingInboundUtils,
+  "buy-returns": buyReturnsUtils,
   destinations: destinationUtils,
   cards: cardUtils,
   "contact-name": contactNameUtils,

@@ -1241,7 +1241,7 @@ export function lineActionKey(action: DocumentActionId, path: readonly string[])
  */
 function initiatorAccount<S extends Side>(side: S, initiator: InitiatorOfferDocuments[S], ctx: InitiatorOfferContext<S>): InitiatorAccount {
   const billable = billableInitiator(side, initiator as RemainderInitiators[S], ctx.now);
-  return accountBilling(side, billable as AccountedInitiator, ctx.billing, ctx.credits, ctx.accounting);
+  return accountBilling(side, billable as AccountedInitiator, ctx.billing, ctx.credits, ctx.accounting, ctx.custody);
 }
 
 /**

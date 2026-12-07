@@ -289,7 +289,7 @@ const updateInboundBookingRules: CollectionRule[] = [
     target: "transactions",
     mode: "co-write",
     invariant:
-      "Every inbound custody step is ONE movement written in the commit that moves the booking: its type is the inbound slot's arm for the booking's line type (`CUSTODY_TRANSITIONS`), it names the booking in uid_booking, the step's custody pair, the purchase row in path_source_item and the purchase in sources[], and its id is `{row sub-session}|{type}|{booking}`, so a retried request lands on the same movement. A Buy's receipt costs the row's cumulative target less what the journal holds for the row; a `purchase_undo` relieves the basis newest first. The booking's breakdown is the net of its movements (`net[k] === breakdown[k]` over CUSTODY_HISTORY_KEYS).",
+      "Every inbound custody step is ONE movement written in the commit that moves the booking: its type is the inbound slot's arm for the booking's line type (`CUSTODY_TRANSITIONS`), it names the booking in uid_booking, the step's custody pair, the purchase row in path_source_item and the purchase in sources[], and its id is `{row sub-session}|{type}|{booking}`, so a retried request lands on the same movement. A Buy's receipt costs the row's cumulative target less what the journal holds for the row; a `purchase_undo` or a Buy's `purchase_return` relieves the basis newest first (`purchaseReliefCents`), the return's capped so stock value never goes negative (ruling 338), and its undo restores what it relieved. The booking's breakdown is the net of its movements (`net[k] === breakdown[k]` over CUSTODY_HISTORY_KEYS).",
     enforced_by: [INBOUND_LEVER],
     transaction: "update-inbound-booking",
     fields: [
@@ -683,6 +683,34 @@ const purchaseMirrorRules: CollectionRule[] = [
   },
 ];
 
+/** What a returned Buy owes Xero, asserted on its planner. */
+const RETURN_POSTINGS: EnforcementRef = {
+  kind: "test",
+  ref: "core/tests/buy-returns.test.ts::ruling 282's rows: not billed posts nothing; billed is written down; a credit reverses it; a voided credit re-posts",
+  clause:
+    "what a Buy row's returns owe Xero at each billing state, as the change from what is already posted: run again on the same state it answers nothing",
+  gates: true,
+};
+
+const buyReturnRules: CollectionRule[] = [
+  {
+    id: "buy-return:purchases-to-postings",
+    source: "purchases",
+    target: "transactions",
+    mode: "co-write",
+    side: "payable",
+    invariant:
+      "What a returned Buy owes Xero is posted by its own numbered movements, because it depends on billing that keeps moving after the return (rulings 282, 296, 338): a `return_write_down` for returned units an issued bill bills and no credit takes back, a `return_cost_difference` for what the supplier takes back beyond the basis the return relieved, and each one's undo. `planReturnPostings` states them as the change from what is already posted, so the write is CONVERGENT: it runs after any commit that moves the row's returned, ordered or billed units, and answers nothing when nothing changed. Each names its return and the purchase in sources[], moves no unit, and leaves the ledger alone.",
+    enforced_by: [RETURN_POSTINGS],
+    trigger: "a Buy line with returned units whose returned, ordered, billed or credited units change",
+    fields: [
+      { source: ["items", "quantity"], target: ["quantity"], transform: "the units whose posting changes, per return" },
+      { source: ["items", "quantity"], target: ["cost", "amount_cents"], transform: "their share of what the return relieved, or of the difference; positive debits the asset account" },
+      { source: ["uid"], target: ["sources", "uid"], transform: "beside the return: `transactions:<return uid>`" },
+    ],
+  },
+];
+
 const createPurchaseBillTransaction: TransactionDefinition = {
   id: "create-purchase-bill",
   description:
@@ -693,6 +721,7 @@ const createPurchaseBillTransaction: TransactionDefinition = {
     "cowrite-thread:purchase-bills-to-thread",
     "cowrite-thread:thread-to-purchase-bills",
     "update-purchase-bill:status-to-purchases",
+    "buy-return:purchases-to-postings",
   ],
 };
 
@@ -700,7 +729,7 @@ const updatePurchaseBillTransaction: TransactionDefinition = {
   id: "update-purchase-bill",
   description:
     "Edits a PUSHED, unsettled bill (`PUT /purchase-bills/{uid}`, D5), and ISSUES a draft one (`status: \"issued\"`, the invoice's twin, ruling 160), which enqueues its first Xero post and converges the bill's status onto its purchases — fires on: an issue. Any line's shared field may be overridden until the bill settles, exactly the invoice rule; the writer re-prices the edited bill with `priceDocument` (payable arm), whose stated-total arm states each line's money from its amount and discount. Refused on a linked bill (Xero is authoritative) and, per field class, on a frozen one (`PURCHASE_BILL_FIELD_FREEZE`). The accepted edit is pushed to Xero after the commit by the ACCPAY edit push — GET-modify-POST against Xero's own InvoiceID, hash-gated so an unchanged body pushes nothing. Editing a line's quantity moves what the billing fold bills at its purchase line, and nothing is written to the purchase (ruling 42).",
-  steps: ["update-purchase-bill:status-to-purchases"],
+  steps: ["update-purchase-bill:status-to-purchases", "buy-return:purchases-to-postings"],
 };
 
 const createPurchaseCreditTransaction: TransactionDefinition = {
@@ -711,6 +740,7 @@ const createPurchaseCreditTransaction: TransactionDefinition = {
     "cowrite-thread:purchase-credits-to-thread",
     "cowrite-thread:thread-to-purchase-credits",
     "update-purchase-credit:status-to-purchases",
+    "buy-return:purchases-to-postings",
   ],
 };
 
@@ -718,7 +748,7 @@ const voidPurchaseCreditTransaction: TransactionDefinition = {
   id: "void-purchase-credit",
   description:
     "An operator voids a supplier credit nothing draws on: the posted Xero credit note is voided first (`POST /CreditNotes/{id}` `Status: VOIDED`), then one commit marks the credit void; the billing fold stops subtracting it. A pushed credit not yet posted is voided in CFS alone, and its push then posts nothing. Fires on: every void that is not a replay.",
-  steps: ["update-purchase-credit:status-to-purchases"],
+  steps: ["update-purchase-credit:status-to-purchases", "buy-return:purchases-to-postings"],
 };
 
 const voidPurchaseCreditFromXeroTransaction: TransactionDefinition = {
@@ -731,6 +761,7 @@ const voidPurchaseCreditFromXeroTransaction: TransactionDefinition = {
     "void-purchase-credit-from-xero:settlements-to-credit",
     "update-purchase-bill:status-to-purchases",
     "update-purchase-credit:status-to-purchases",
+    "buy-return:purchases-to-postings",
   ],
 };
 
@@ -763,6 +794,7 @@ const updatePurchaseTransaction: TransactionDefinition = {
     "update-purchase:purchase-to-row-moves",
     "update-purchase:row-moves-to-out-of-service",
     "update-purchase:row-moves-to-bookings",
+    "buy-return:purchases-to-postings",
   ],
 };
 
@@ -905,9 +937,10 @@ const undoExtendSubrentTransaction: TransactionDefinition = {
 const updateInboundBookingTransaction: TransactionDefinition = {
   id: "update-inbound-booking",
   description:
-    "The inbound lever (`PUT /purchase-receipts/{uid}/bookings`, ruling 75): operator custody steps on a purchase's inbound bookings — receive, put away, send back, a flag on arrival, a Subrent unit marked lost, damaged, cleaning or maintenance, its settle or return to supplier, and each one's undo (rulings 319, 320, 326). A flag on arrival opens an out-of-service record (ruling 80); its undo cancels it, re-opening any remainder. A mark opens the hire's record, and a settle resolves it and closes the customer's side of a loss. An exchange TAKE-BACK: receiving a `same_trip` exchange line takes X back in the same request (C16, rulings 81-83) — a `send_back` for a `cleaning`/`maintenance` entry, and for `damaged` a settle of X's units received damaged then a flag and settle of clean stock; on a serialized X the operator sends those actions beside the receive. Each step writes its movement and folds it onto the ledger and the shelves through the one ledger writer, claiming `stock-locks/{P}`; then the purchase is finalized from its committed bookings. A receipt posts nothing to Xero. Fires on: every custody step on an inbound booking. The unit roster steps fire when a step names units.",
+    "The inbound lever (`PUT /purchase-receipts/{uid}/bookings`, ruling 75): operator custody steps on a purchase's inbound bookings — receive, put away, send back (a Buy's leaves CFS ownership and relieves its basis, rulings 227, 246, 338), a flag on arrival, a Subrent unit marked lost, damaged, cleaning or maintenance, its settle or return to supplier, and each one's undo (rulings 319, 320, 326). A flag on arrival opens an out-of-service record (ruling 80); its undo cancels it, re-opening any remainder. A mark opens the hire's record, and a settle resolves it and closes the customer's side of a loss. An exchange TAKE-BACK: receiving a `same_trip` exchange line takes X back in the same request (C16, rulings 81-83) — a `send_back` for a `cleaning`/`maintenance` entry, and for `damaged` a settle of X's units received damaged then a flag and settle of clean stock; on a serialized X the operator sends those actions beside the receive. Each step writes its movement and folds it onto the ledger and the shelves through the one ledger writer, claiming `stock-locks/{P}`; then the purchase is finalized from its committed bookings. A receipt posts nothing to Xero. Fires on: every custody step on an inbound booking. The unit roster steps fire when a step names units.",
   steps: [
     "update-inbound-booking:booking-to-transactions",
+    "buy-return:purchases-to-postings",
     "update-inbound-booking:booking-to-out-of-service",
     "create-transaction:transaction-to-ledger",
     "create-transaction:transaction-to-locations",
@@ -952,6 +985,7 @@ export const purchases: PropagationModule = {
     ...updatePurchaseBillRules,
     ...extendSubrentRules,
     ...createPurchaseBillRules,
+    ...buyReturnRules,
     ...voidPurchaseCreditFromXeroRules,
   ],
   transactions: [

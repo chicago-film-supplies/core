@@ -39,7 +39,7 @@ export function orderAccount(
   ctx: AccountingContext = NO_METER,
   creditNotes: readonly AccountedCreditNote[] = [],
 ): InitiatorAccount {
-  return accountBilling("receivable", { uid: orderUid, items, destinations }, invoices, creditNotes, ctx);
+  return accountBilling("receivable", { uid: orderUid, items, destinations }, invoices, creditNotes, ctx, new Map());
 }
 
 /** `billedByPath("receivable", …)` — the fold the deleted `invoicedByPath` was. */

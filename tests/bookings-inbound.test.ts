@@ -401,7 +401,7 @@ Deno.test("applyInboundCustodyActions: a Buy receives as a purchase and closes o
 });
 
 Deno.test("applyInboundCustodyActions refuses a step its line type may not take, a short bucket, and one movement written twice", () => {
-  assertThrows(() => applyInboundCustodyActions({ type: "sale", breakdown: bd({ held: 2 }) }, [act("held_to_ended", 1)]), CustodyRefusal, "cannot take");
+  assertThrows(() => applyInboundCustodyActions({ type: "sale", breakdown: bd({ held: 2 }) }, [act("held_to_lost", 1)]), CustodyRefusal, "cannot take");
   assertThrows(() => applyInboundCustodyActions({ type: "rental", breakdown: bd({ committed: 1 }) }, [act("committed_to_staged", 2)]), CustodyRefusal, "holds 1");
   // Both are a receive_flag on one row, so they would share a movement id.
   assertThrows(

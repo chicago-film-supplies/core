@@ -139,8 +139,9 @@ import type {
   PurchaseReceipt,
   PurchaseReceiptItemType,
   Side,
+  Sided,
 } from "../schemas/mod.ts";
-import { billsOutOfService, isDividerItemType, isLineItemType, recordBookingSources } from "../schemas/mod.ts";
+import { billsOutOfService, isDividerItemType, isLineItemType, recordBookingSources, sidedValue } from "../schemas/mod.ts";
 import {
   extensionSectionTargets,
   getOrderScopedItems,
@@ -165,6 +166,7 @@ import {
 import { BILLABLE_OOS_REASONS, billedOutOfService, type ReplacementBillingInvoice } from "./replacements.ts";
 import { bookingIdsByPath } from "./order-edit-delta.ts";
 import { parseBookingId } from "./booking-id.ts";
+import type { InitiatorLineCustody } from "./journal.ts";
 import { inboundBookingIdFor, isReceivedDamagedRecord, PAYABLE_OOS_REASONS } from "./bookings-inbound.ts";
 
 export { substitutionCredit };
@@ -1294,9 +1296,36 @@ export function actedBilledUnits(fold: Pick<BilledByPath, "byPath">, path: reado
  *
  * @param item - The initiator line (its ordered `quantity`)
  * @param billedUnits - Acted billed units, ≥ 0
+ * @param returnedUnits - Units given back that no document need ever bill ({@link returnedUnbilled})
  */
-export function remainingToBill(item: { quantity: number }, billedUnits: number): number {
-  return Math.max(0, item.quantity - billedUnits);
+export function remainingToBill(item: { quantity: number }, billedUnits: number, returnedUnits = 0): number {
+  return Math.max(0, item.quantity - billedUnits - returnedUnits);
+}
+
+/**
+ * **Whether a returned unit comes off what is left to bill**, where the sides
+ * differ (ruling 296). Read for a line whose units change owner (`sale`); a hired
+ * or rented unit is billed for its time, and going back is how that ends.
+ */
+export const RETURN_NETS_REMAINDER: Sided<"sale", true> = {
+  sale: {
+    only: "payable",
+    value: true,
+    kind: "business",
+    reason:
+      "A Buy unit returned before its supplier billed it must never be billed, so it comes off the remainder (ruling 296). " +
+      "An order bills what it sold and refunds a return with a credit note.",
+  },
+};
+
+/**
+ * Units of a line given back that its remainder must not bill, by
+ * {@link RETURN_NETS_REMAINDER}. Units received past what is ordered absorb the
+ * returns first: they were never in the remainder.
+ */
+function returnedUnbilled(side: Side, item: LineItem, custody: InitiatorLineCustody | undefined): number {
+  if (custody === undefined || item.type !== "sale" || sidedValue(RETURN_NETS_REMAINDER.sale, side) !== true) return 0;
+  return Math.max(0, custody.returned - Math.max(0, custody.received - (item.quantity ?? 0)));
 }
 
 /**
@@ -1380,7 +1409,7 @@ export interface LineAccount {
   custody: { quantity: number; quantity_cents: number } | null;
   /** What a remaining invoice / bill would bill (ruling 42's engine reads this). */
   remaining: {
-    /** Units still to bill: `ordered − max(0, billed)`, floored at 0 (R2: an over-credit bills nothing extra). */
+    /** Units still to bill: `ordered − max(0, billed)`, less a Buy's returned units (ruling 296), floored at 0 (R2: an over-credit bills nothing extra). */
     units: number;
     /** Extension groups still owed (direction +1). */
     owed: ExtensionGroup[];
@@ -1628,6 +1657,8 @@ function isExchangeLine(item: LineItem | null | undefined): boolean {
  * @param custody - The custody document's rows by initiator-relative key; `null` when not passed
  * @param outOfService - Lost/damaged records, pre-placed; empty when not compared
  * @param ctx - formulas and holidays the extension meters with
+ * @param lineCustody - Each line's custody by its path joined with "/" (`custodyBySourceItem`), for a
+ *   caller that bills what is left (ruling 296); `null` for one that only shows the account
  */
 export function accountInitiator(
   side: Side,
@@ -1636,6 +1667,7 @@ export function accountInitiator(
   custody: ReadonlyMap<string, CustodyRow> | null,
   outOfService: readonly OutOfServiceInput[],
   ctx: AccountingContext,
+  lineCustody: ReadonlyMap<string, InitiatorLineCustody> | null,
 ): InitiatorAccount {
   const live = (uid: string) => fold.documents.get(uid)?.live === true;
   const crmsBlocked = [...fold.documents.values()].some((d) => d.role === "billing" && d.live && d.crms_id !== null);
@@ -1682,7 +1714,11 @@ export function accountInitiator(
     }
 
     // What acts reads billing floored at 0 (R2): an over-credit bills nothing extra.
-    const remainingUnits = remainingToBill({ quantity: ordered }, actedBilledUnits(fold, path));
+    const remainingUnits = remainingToBill(
+      { quantity: ordered },
+      actedBilledUnits(fold, path),
+      returnedUnbilled(side, item, lineCustody?.get(k)),
+    );
     const owed = groups.filter((g) => g.extension_direction > 0);
     const shortened = groups.filter((g) => g.extension_direction < 0);
 
@@ -1823,6 +1859,8 @@ export function accountInitiator(
  *
  * @param billing - EVERY billing document linked to the initiator, live or not, never a page
  * @param credits - EVERY credit document against them
+ * @param lineCustody - Each line's custody by its path joined with "/" (`custodyBySourceItem`). Required:
+ *   without it a remainder bills a Buy's returned units (ruling 296). A line with no entry has moved nothing
  */
 export function accountBilling<S extends Side>(
   side: S,
@@ -1830,8 +1868,9 @@ export function accountBilling<S extends Side>(
   billing: readonly BillingFoldDocuments[S]["billing"][],
   credits: readonly BillingFoldDocuments[S]["credit"][],
   ctx: AccountingContext,
+  lineCustody: ReadonlyMap<string, InitiatorLineCustody>,
 ): InitiatorAccount {
-  return accountInitiator(side, initiator, billedByPath(side, initiator, billing, credits), null, [], ctx);
+  return accountInitiator(side, initiator, billedByPath(side, initiator, billing, credits), null, [], ctx, lineCustody);
 }
 
 /**

@@ -31,7 +31,7 @@ import {
   type StockProductType,
 } from "../src/schemas/mod.ts";
 import { isReversing, movementId, parseMovementId, XERO_OFFSET_ACCOUNTS } from "../src/utils/movements.ts";
-import { W1_CONTRACTS, w1Posting } from "./helpers/w1-oracle.ts";
+import { W1_CONTRACTS, w1Posting, w1Posts } from "./helpers/w1-oracle.ts";
 
 type Table = Readonly<Record<MovementKindCode, MovementKind>>;
 const PRODUCTS: readonly StockProductType[] = ["sale", "rental"];
@@ -111,7 +111,7 @@ function ownershipMismatches(table: Table): string[] {
  * purchase (its line's partition) and a no-refund return (zero).
  */
 function basisMismatches(table: Table): string[] {
-  return MOVEMENT_KIND_CODES.flatMap((code) => {
+  return MOVEMENT_KIND_CODES.filter(w1Posts).flatMap((code) => {
     const w1 = W1_CONTRACTS[code];
     const kind = table[code];
     const want = w1.cost === "forbidden"
@@ -147,7 +147,7 @@ const decoded = (s: string) => {
  */
 function postingMismatches(table: Table): string[] {
   const out: string[] = [];
-  for (const code of MOVEMENT_KIND_CODES) {
+  for (const code of MOVEMENT_KIND_CODES.filter(w1Posts)) {
     const w1 = W1_CONTRACTS[code];
     for (const productType of PRODUCTS) {
       for (const sources of table[code].credit_note === null ? [[]] : [[], CREDIT_NOTE]) {
@@ -277,7 +277,7 @@ Deno.test("movement kinds - isReversing reads the code and equals W1 on every co
 
 Deno.test("movement kinds - only a COST-bearing undo type keeps undoes on its contract", () => {
   const withUndoes = MOVEMENT_TYPES.filter((t) => MOVEMENT_CONTRACTS[t].undoes !== null).sort();
-  assertEquals(withUndoes, ["purchase_undo", "sale_return_undo", "sale_undo"]);
+  assertEquals(withUndoes, ["purchase_return_undo", "purchase_undo", "return_cost_difference_undo", "return_write_down_undo", "sale_return_undo", "sale_undo"]);
   for (const t of withUndoes) assertEquals(MOVEMENT_CONTRACTS[t].cost, "required", t);
 });
 

@@ -7,6 +7,7 @@
  * multiplied by it, quantizing the per-unit average before scaling it. See the
  * "divide last" test.
  */
+import { isReturnPostingType } from "../src/schemas/mod.ts";
 import { assert, assertEquals } from "@std/assert";
 import {
   allocationSide,
@@ -512,10 +513,12 @@ Deno.test("no contract pairs `places: null` with a required cost — the fold co
   // shape, expressed in the one table that decides what a document may carry.
   const costOnly = (c: MovementContract) => c.places === null && c.cost === "required";
 
+  // A returned Buy's Xero postings are the one exception (ruling 282), and by an
+  // arm of their own: the fold returns the ledger untouched (`tests/buy-returns.test.ts`).
   for (const type of MOVEMENT_TYPES) {
     assertEquals(
       costOnly(MOVEMENT_CONTRACTS[type]),
-      false,
+      isReturnPostingType(type),
       `${type} would be a cost-only movement, and the fold above ignores those`,
     );
   }

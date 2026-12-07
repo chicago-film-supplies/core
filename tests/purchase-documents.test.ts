@@ -381,7 +381,7 @@ Deno.test("priceDocument (payable): a pushed time line with no counts and no win
 /** The Vision line's account over `bills` and `credits`, the purchase's pair the fortnight (6e-0b2 F5). */
 function timeLineAccount(bills: PurchaseBill[], credits: PurchaseCredit[] = [], item = visionLine()) {
   const purchase = { uid: PURCHASE, items: [purchaseDivider(DIV), item], destinations: [chargedPair()] };
-  const account = accountBilling("payable", purchaseInitiator(purchase), bills, credits, { formulas: FORMULAS, holidays: [] });
+  const account = accountBilling("payable", purchaseInitiator(purchase), bills, credits, { formulas: FORMULAS, holidays: [] }, new Map());
   return account.lines.find((l) => l.path.join("/") === item.path.join("/"))!;
 }
 /** A bill of the Vision line over the purchase's fortnight. */
@@ -2089,7 +2089,7 @@ Deno.test("syncPurchaseToBills: a bill's extension section rides a purchase edit
   const purchase = { ...purchaseDoc([item]), destinations: [threeWeeks()] };
   const [own] = priceDocument([timeBillLine()], billCtx("pushed")).items;
   const first = { ...billDoc(1, [own]), destinations: [{ uid_source: PURCHASE, ...chargedPair() }] };
-  const account = accountBilling("payable", purchaseInitiator(purchase), [first], [], { formulas: FORMULAS, holidays: [] });
+  const account = accountBilling("payable", purchaseInitiator(purchase), [first], [], { formulas: FORMULAS, holidays: [] }, new Map());
   const line = account.lines.find((l) => l.path.join("/") === item.path.join("/"))!;
   assertEquals(line.remaining.units, 0, "both units were billed: the remainder takes only owed time");
   const built = buildRemainder("payable", [{ initiator: { ...purchase, number: 1 } as never, account }], () => "eeeeeeee-0000-4000-8000-000000000001");

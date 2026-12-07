@@ -75,8 +75,8 @@ One rule table keyed by stage transition (ruling 221), in menu order. A cell nam
 | `staged_to_committed` | undo | Unprep (`unprep`) | Undo receipt (rental: `subrent_in_undo`; sale: `purchase_undo`) |
 | `staged_to_held` | forward | Check out (rental: `check_out`; sale: `sale`) | Put away (`put_away`) |
 | `held_to_staged` | undo | Undo check-out (rental: `check_out_undo`; sale: `sale_undo`) | Undo put-away (`put_away_undo`) |
-| `held_to_ended` | forward | Check in (rental: `check_in`; sale: `sale_return`) | Send back (rental: `subrent_out`; sale: refused) |
-| `ended_to_held` | undo | Undo check-in (rental: `check_in_undo`; sale: `sale_return_undo`) | Undo send-back (rental: `subrent_out_undo`; sale: refused) |
+| `held_to_ended` | forward | Check in (rental: `check_in`; sale: `sale_return`) | Send back (rental: `subrent_out`; sale: `purchase_return`) |
+| `ended_to_held` | undo | Undo check-in (rental: `check_in_undo`; sale: `sale_return_undo`) | Undo send-back (rental: `subrent_out_undo`; sale: `purchase_return_undo`) |
 | `held_to_lost` | forward | Mark lost (rental: `mark_lost`; sale: `sale_lost`) | Mark lost (rental: `subrent_lost`; sale: refused) |
 | `lost_to_held` | undo | Undo lost (rental: `mark_lost_undo`; sale: `sale_lost_undo`) | Undo lost (rental: `subrent_lost_undo`; sale: refused) |
 | `held_to_damaged` | forward | Mark damaged (rental: `mark_damaged`; sale: `sale_damaged`) | Mark damaged (rental: `subrent_damaged`; sale: refused) |
@@ -101,8 +101,8 @@ One rule table keyed by stage transition (ruling 221), in menu order. A cell nam
 | `maintenance_to_cleaning` | forward | Reclassify as cleaning (rental: `flag`; sale: refused) | Reclassify as cleaning (rental: `subrent_reclassify`; sale: refused) |
 | `staged_to_damaged` | forward | n/a | Received damaged (`receive_flag`) |
 | `damaged_to_staged` | undo | n/a | Undo received damaged (`receive_flag`) |
-| `damaged_to_damaged_settled` | forward | n/a | Settle damaged (rental: `return_to_supplier`; sale: refused) |
-| `damaged_settled_to_damaged` | undo | n/a | Undo settle (rental: `return_to_supplier_undo`; sale: refused) |
+| `damaged_to_damaged_settled` | forward | n/a | Settle damaged (rental: `return_to_supplier`; sale: `purchase_return`) |
+| `damaged_settled_to_damaged` | undo | n/a | Undo settle (rental: `return_to_supplier_undo`; sale: `purchase_return_undo`) |
 | `lost_to_lost_unrecovered` | forward | Mark not recovered (`mark_unrecovered`) | Settle lost (rental: `return_to_supplier`; sale: refused) |
 | `lost_unrecovered_to_lost` | undo | Undo not recovered (`mark_unrecovered_undo`) | Undo settle (rental: `return_to_supplier_undo`; sale: refused) |
 
@@ -186,6 +186,12 @@ Frozen id codes (append-only, ruling 222), the type each is, and the money facts
 | `back_in_service_undo` | `back_in_service_undo` | none | forbidden | none | — | `receipt_back_in_service_undo` |
 | `receipt_back_in_service` | `back_in_service` | none | forbidden | none | — | `back_in_service` |
 | `receipt_back_in_service_undo` | `back_in_service_undo` | none | forbidden | none | — | `back_in_service_undo` |
+| `purchase_return` | `purchase_return` | owned | consume_forwards | none | — | — |
+| `purchase_return_undo` | `purchase_return_undo` | owned | consume_forwards | none | — | — |
+| `return_write_down` | `return_write_down` | none | stated | movement_adjustment | sale: inventory_shrink, rental: manual_if_capitalised | — |
+| `return_write_down_undo` | `return_write_down_undo` | none | stated | movement_adjustment | sale: inventory_shrink, rental: manual_if_capitalised | — |
+| `return_cost_difference` | `return_cost_difference` | none | stated | movement_adjustment | sale: inventory_shrink, rental: manual_if_capitalised | — |
+| `return_cost_difference_undo` | `return_cost_difference_undo` | none | stated | movement_adjustment | sale: inventory_shrink, rental: manual_if_capitalised | — |
 
 ## Decisions not to unify
 

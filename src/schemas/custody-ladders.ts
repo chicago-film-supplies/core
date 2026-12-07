@@ -596,13 +596,13 @@ export const CUSTODY_LADDERS: CustodyLadders = {
         label: "Buy",
         ends_at: "held",
         owns_initially: false,
-        // Ruling 227's `held → ended` edge (a Buy returned to its vendor) is W2's: no Buy reaches `ended` today.
+        // Out again at `held → ended`: a Buy returned to its vendor (ruling 227).
         transfers_at: [
           { from: "committed", to: "staged", owns: true },
           { from: "held", to: "ended", owns: false },
         ],
         // A settled unit has left with its supplier. A Buy's settle is its return to the
-        // vendor (ruling 248, an ordinary release after W2), so neither settled stage is owned.
+        // vendor (ruling 248), so neither settled stage is owned.
         owns_override: { lost_unrecovered: false, damaged_settled: false },
       },
       rental: { label: "Subrent", ends_at: "ended", owns_initially: false, transfers_at: [], owns_override: {} },

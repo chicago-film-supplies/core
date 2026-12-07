@@ -1194,6 +1194,7 @@ export {
   type InboundBookingUpdateType,
   BulkInboundBookingUpdateInput,
   type BulkInboundBookingUpdateInputType,
+  inboundRecordSlot,
 } from "./booking-inbound.ts";
 export {
   BookingAction,
@@ -1382,6 +1383,8 @@ export {
   type MovementUnitInputType,
   UNIT_SERIAL_IN_TYPES,
   getTransactionMultiplier,
+  isReturnPostingType,
+  RETURN_POSTING_DIRECTIONS,
   hasCosts,
   getDisplayTransactionTypes,
   CreateTransactionInput,

@@ -21,7 +21,7 @@ import { assert, assertEquals } from "@std/assert";
 import {
   type AccountedCreditNote,
   type AccountedInvoice,
-  accountInitiator,
+  accountBilling, accountInitiator,
   type AccountingContext,
   billedByPath,
   type CustodyRow,
@@ -65,7 +65,7 @@ const invoice = (uid: string, quantity: number, status: AccountedInvoice["status
 });
 
 const accountAR = (order: ReturnType<typeof orderOf>, invoices: AccountedInvoice[], notes: AccountedCreditNote[] = [], custody: Map<string, CustodyRow> | null = null) =>
-  accountInitiator("receivable", order, billedByPath("receivable", order, invoices, notes), custody, [], ctx);
+  accountInitiator("receivable", order, billedByPath("receivable", order, invoices, notes), custody, [], ctx, null);
 
 Deno.test("accountInitiator: an unbilled line disagrees only once a live billing document is compared (ruling 90)", () => {
   const none = accountAR(orderOf(3), []);
@@ -173,7 +173,7 @@ const bill = (cents: number): PayableFoldBill =>
     ],
   }) as unknown as PayableFoldBill;
 
-const accountAP = (b: PayableFoldBill) => accountInitiator("payable", purchase, billedByPath("payable", purchase, [b]), null, [], ctx);
+const accountAP = (b: PayableFoldBill) => accountInitiator("payable", purchase, billedByPath("payable", purchase, [b]), null, [], ctx, null);
 
 Deno.test("accountInitiator (AP): a line no bill names reports once a bill exists (ruling 90)", () => {
   const out = accountAP(bill(3000));
@@ -181,6 +181,18 @@ Deno.test("accountInitiator (AP): a line no bill names reports once a bill exist
   assertEquals([y.named, [...y.disagrees], y.quantity, y.quantity_cents], [false, ["quantity"], 1, 500]);
   assertEquals(out.documents.get("bill-1")?.amount_due_cents, 3000);
   assertEquals(out.crms_blocked, false);
+});
+
+Deno.test("ruling 296: a Buy's returned units come off what is left to bill; an order's, and a hire's, do not", () => {
+  const left = (side: "payable" | "receivable", type: string, returned: number, received = returned) => {
+    const p = { ...purchase, items: [purchase.items[0], row({ ...purchase.items[1], type })] };
+    const account = accountBilling(side, p, [], [], ctx, new Map([[KX, { received, returned }]]));
+    return account.lines[0].remaining.units;
+  };
+  assertEquals([left("payable", "sale", 0), left("payable", "sale", 2), left("payable", "sale", 9)], [3, 1, 0]);
+  assertEquals([left("receivable", "sale", 2), left("payable", "rental", 2)], [3, 3]);
+  // 5 came in on a line of 3; the 2 past it went back, and all 3 kept are still to bill.
+  assertEquals(left("payable", "sale", 2, 5), 3);
 });
 
 Deno.test("accountInitiator: only a STATED line disagrees on money (ruling 39)", () => {

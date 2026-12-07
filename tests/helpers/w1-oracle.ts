@@ -58,13 +58,36 @@ const ANSWERED_AS: Readonly<Partial<Record<MovementKindCode, MovementKindCode>>>
   receipt_back_in_service_undo: "subrent_lost_undo",
 };
 
-/** The codes {@link ANSWERED_AS} covers: the ones the frozen fixtures never had. */
-export const W1_APPENDED_CODES: readonly MovementKindCode[] = MOVEMENT_KIND_CODES.filter((c) => ANSWERED_AS[c] !== undefined);
+/**
+ * The codes W1 had no answer LIKE (C19: a Buy returned to its vendor and what it
+ * posts): their contract facts, stated. They have no W1 posting, so a posting
+ * sweep skips them and `tests/buy-returns.test.ts` pins theirs.
+ */
+const ANSWERED_HERE: Readonly<Partial<Record<MovementKindCode, W1ContractType>>> = {
+  purchase_return: { multiplier: -1, cost: "required", reversing: false, rented: false, ladder: "inbound", undoes: null },
+  purchase_return_undo: { multiplier: 1, cost: "required", reversing: true, rented: false, ladder: "inbound", undoes: "purchase_return" },
+  return_write_down: { multiplier: 0, cost: "required", reversing: false, rented: false, ladder: "inbound", undoes: null },
+  return_write_down_undo: { multiplier: 0, cost: "required", reversing: true, rented: false, ladder: "inbound", undoes: "return_write_down" },
+  return_cost_difference: { multiplier: 0, cost: "required", reversing: false, rented: false, ladder: "inbound", undoes: null },
+  return_cost_difference_undo: { multiplier: 0, cost: "required", reversing: true, rented: false, ladder: "inbound", undoes: "return_cost_difference" },
+};
+
+/** Whether W1's classifier says anything about `code`. */
+export function w1Posts(code: MovementKindCode): boolean {
+  return ANSWERED_HERE[code] === undefined;
+}
+
+/** The codes the frozen fixtures never had. */
+export const W1_APPENDED_CODES: readonly MovementKindCode[] = MOVEMENT_KIND_CODES.filter((c) =>
+  ANSWERED_AS[c] !== undefined || ANSWERED_HERE[c] !== undefined
+);
 
 /** Every kind code's W1 contract facts — total over the codes, checked by the parse. */
 export const W1_CONTRACTS: Readonly<Record<MovementKindCode, W1ContractType>> = z
   .record(z.enum(MOVEMENT_KIND_CODES), W1Contract)
   .parse(Object.fromEntries(MOVEMENT_KIND_CODES.map((code) => {
+    const here = ANSWERED_HERE[code];
+    if (here !== undefined) return [code, here];
     const row = z.record(z.string(), z.unknown()).parse(contractsJson)[ANSWERED_AS[code] ?? code];
     return [code, code in ANSWERED_AS ? { ...z.record(z.string(), z.unknown()).parse(row), undoes: MOVEMENT_KIND_UNDOES[code] ?? null } : row];
   })));

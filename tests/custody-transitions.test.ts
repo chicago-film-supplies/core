@@ -49,6 +49,7 @@ import {
   OUT_OF_SERVICE_KEYS,
   OUTBOUND_TRANSITION_IDS,
   ownsKey,
+  isReturnPostingType,
   RETURN_TO_SUPPLIER_TRANSITIONS,
   stageOwned,
   transitionSlot,
@@ -254,7 +255,9 @@ Deno.test("custody transitions - every slot's movement carries its custody pair 
         }
         // A settle and its walk-back carry the axis by CODE: their type
         // (`rented_out` / `rented_in`) also holds the clean subrent moves.
-        const settles = arm.movement === "return_to_supplier" || arm.movement === "return_to_supplier_undo";
+        // A Buy's return carries it on a damaged unit only (ruling 248).
+        const settles = arm.movement === "return_to_supplier" || arm.movement === "return_to_supplier_undo" ||
+          (arm.movement.startsWith("purchase_return") && [t.from, t.to].includes("damaged"));
         assertEquals(c.service === "required" || settles, s.service !== null, `${where}: the service axis disagrees`);
         if (s.service) assert(s.service.from !== s.service.to, `${where}: a flag must change the reason`);
       }
@@ -262,8 +265,9 @@ Deno.test("custody transitions - every slot's movement carries its custody pair 
   }
   assert(checked.outbound >= 20, `only ${checked.outbound} outbound arms checked — the walk stopped reaching the table`);
   // 10 receive / put-away / send-back arms, 4 damaged-on-receipt, and since W2 C10
-  // step 5 the Subrent's 8 marks, 6 reclassifies and 4 settles; C18 adds 4 returns (ruling 326).
-  assertEquals(checked.inbound, 36, "every inbound arm reached");
+  // step 5 the Subrent's 8 marks, 6 reclassifies and 4 settles; C18 adds 4 returns (ruling 326),
+  // C19 a Buy's 4 (rulings 227, 248).
+  assertEquals(checked.inbound, 40, "every inbound arm reached");
 });
 
 Deno.test("custody transitions - a movement draws cost exactly when its custody pair crosses ownership", () => {
@@ -331,13 +335,14 @@ Deno.test("custody transitions - MOVEMENT_UNDOES agrees with the table's reverse
     }
   }
   for (const undo of MOVEMENT_KIND_CODES.filter((c) => MOVEMENT_KIND_UNDOES[c] !== undefined)) {
-    const recordAction = MOVEMENT_KINDS[undo].type === "back_in_service_undo";
+    // A return's posting is the books', not a step (ruling 282).
+    const recordAction = MOVEMENT_KINDS[undo].type === "back_in_service_undo" || isReturnPostingType(MOVEMENT_KINDS[undo].type);
     assertEquals(reached.has(undo), !recordAction, `${undo} has ${recordAction ? "a" : "no"} slot`);
   }
   // 15 outbound (mark_unrecovered_undo ×2 joined at W2) + 11 inbound (receive_undo ×2,
   // put_away_undo ×2, send_back_undo, the two settle undos, the four subrent mark
-  // undos; receive_damaged_undo is a flag pair), and C18's two return undos.
-  assertEquals(checked, 28);
+  // undos; receive_damaged_undo is a flag pair), C18's two return undos and C19's two of a Buy's.
+  assertEquals(checked, 30);
 });
 
 Deno.test("custody transitions - every outbound reverse's places mirror its forward twin's", () => {
@@ -380,7 +385,8 @@ Deno.test("custody transitions - slot_key is the movement, or the reason's own s
     for (const type of LINE_TYPES) {
       const a = s.arms[type];
       if (a === null) continue;
-      const returns = a.movement === "return_to_supplier" || a.movement === "return_to_supplier_undo";
+      const returns = a.movement === "return_to_supplier" || a.movement === "return_to_supplier_undo" ||
+        (a.movement.startsWith("purchase_return") && s.service !== null);
       const reason = [s.service?.from, s.service?.to].find((r) => r !== undefined && r !== "none");
       assertEquals(a.slot_key, returns ? `${a.movement}:${reason}` : a.movement, `${id} ${type}`);
     }
@@ -609,8 +615,9 @@ Deno.test("custody transitions - each ladder's rung table names its own steps an
   }
   const inbound = getCustodyRulesMarkdown("inbound");
   // The arm columns carry the ladder's own line labels, and a refused arm renders as refused.
+  assert(inbound.includes("| `held_to_lost` | Mark lost | held → lost | `subrent_lost` | refused |"));
   assert(inbound.includes("rental (Subrent)") && inbound.includes("sale (Buy)"));
-  assert(inbound.includes("| `held_to_ended` | Send back | held → ended | `subrent_out` | refused |"));
+  assert(inbound.includes("| `held_to_ended` | Send back | held → ended | `subrent_out` | `purchase_return` |"));
 });
 
 // ── Movement twins ──

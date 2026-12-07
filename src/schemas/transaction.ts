@@ -549,6 +549,25 @@ export const MOVEMENT_TYPES = [
   // land is the stage's `back_in_service` (`CUSTODY_LADDERS`).
   "back_in_service",
   "back_in_service_undo",
+  // ── C19 (rulings 227, 246, 248, 282, 338): a Buy returned to its vendor ──
+  //
+  // `purchase_return` sends owned units back: `held → ended`, or an
+  // arrived-damaged unit `damaged → damaged_settled`, off a shelf or an
+  // out-of-service record. It relieves basis and posts nothing to Xero itself.
+  //
+  // What Xero owes for the return depends on billing, which keeps moving after
+  // it: so each posting is its OWN movement, numbered and lineless, that the
+  // ledger fold leaves alone (`isReturnPostingType`). A `return_write_down`
+  // expenses returned units the supplier billed and has not credited; a
+  // `return_cost_difference` takes off cost of sales what the supplier takes
+  // back beyond the basis relieved. `planReturnPostings`
+  // (`utils/buy-returns.ts`) decides both.
+  "purchase_return",
+  "purchase_return_undo",
+  "return_write_down",
+  "return_write_down_undo",
+  "return_cost_difference",
+  "return_cost_difference_undo",
 ] as const;
 
 /** Union of all movement type string literals. */
@@ -779,6 +798,17 @@ export interface MovementContract {
    */
   source_item: "with_booking" | "forbidden";
 }
+
+/** A returned Buy's Xero posting, forward or undone: money on the purchase's booking, nothing moved. */
+const RETURN_POSTING_CONTRACT: BaseMovementContract = {
+  custody: "forbidden",
+  cost: "required",
+  places: null,
+  booking: "required",
+  service: "forbidden",
+  units: "forbidden",
+  uncounted: "refused",
+};
 
 /**
  * The hand-written half of {@link MOVEMENT_CONTRACTS}: every type that is not an
@@ -1185,6 +1215,20 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
   subrent_reclassify: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
   // The booking's half of a record's return to service (C18): the record's own movement moved the unit.
   back_in_service: { custody: "required", cost: "forbidden", places: null, booking: "required", service: "forbidden", units: "allowed", uncounted: "lineless" },
+  // A Buy sent back to its vendor. `service: "nullable"`: a flagged or away unit
+  // may go back too, clearing its flag (ruling 248).
+  purchase_return: {
+    custody: "required",
+    cost: "required",
+    places: { from: ["locations", "out-of-service"], to: ["outside"] },
+    booking: "required",
+    service: "nullable",
+    units: "allowed",
+    uncounted: "refused",
+  },
+  // Its Xero postings (ruling 282): money only, so no place, no custody and no units.
+  return_write_down: RETURN_POSTING_CONTRACT,
+  return_cost_difference: RETURN_POSTING_CONTRACT,
   // Shelf → record. `booking: "forbidden"` for the reason `return_to_service`
   // gives: the trip belongs to the RECORD, not to whichever order happened to
   // surface it, and the booking (if any) is named in `sources[]`.
@@ -1298,6 +1342,10 @@ export const UNDO_MOVEMENT_TYPES = [
   "subrent_maintenance_undo",
   // C18 (ruling 330)
   "back_in_service_undo",
+  // C19 (rulings 227, 282, 338)
+  "purchase_return_undo",
+  "return_write_down_undo",
+  "return_cost_difference_undo",
 ] as const;
 
 /** A movement type that undoes another ({@link MOVEMENT_UNDOES}). */
@@ -1324,6 +1372,9 @@ export const MOVEMENT_UNDOES: Readonly<Record<UndoMovementTypeType, ForwardMovem
   subrent_cleaning_undo: "subrent_cleaning",
   subrent_maintenance_undo: "subrent_maintenance",
   back_in_service_undo: "back_in_service",
+  purchase_return_undo: "purchase_return",
+  return_write_down_undo: "return_write_down",
+  return_cost_difference_undo: "return_cost_difference",
 };
 
 /**
@@ -1414,6 +1465,23 @@ export function getTransactionMultiplier(type: MovementTypeType): 1 | -1 | 0 {
   if (entering && !leaving) return 1;
   if (leaving && !entering) return -1;
   return 0;
+}
+
+/**
+ * Which way each Xero posting of a returned Buy moves the ASSET account, per
+ * type: a write-down credits it, a cost difference debits it, and each undo
+ * runs the other way. These movements carry no line, so no line can say it.
+ */
+export const RETURN_POSTING_DIRECTIONS: Readonly<Partial<Record<MovementTypeType, 1 | -1>>> = {
+  return_write_down: -1,
+  return_write_down_undo: 1,
+  return_cost_difference: 1,
+  return_cost_difference_undo: -1,
+};
+
+/** Is `type` a returned Buy's Xero posting (ruling 282): money with no unit, which the ledger fold leaves alone? */
+export function isReturnPostingType(type: MovementTypeType): boolean {
+  return RETURN_POSTING_DIRECTIONS[type] !== undefined;
 }
 
 /** Whether a movement type carries a cost object. Derived from the contract. */
@@ -2158,6 +2226,18 @@ function checkMovementKind(m: Movement, contract: MovementContract, ctx: z.Refin
     }
   }
 
+  if (m.type === "purchase_return" || m.type === "purchase_return_undo") {
+    // An arrived-damaged unit is flagged on its shelf: sending it back clears the flag, or the shelf keeps counting it.
+    const flagged = [m.custody?.from, m.custody?.to].some((s) => s != null && CUSTODY_LADDERS.inbound.stages[s].reason !== null);
+    if (flagged && m.service === null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["service"],
+        message: `a "${m.type}" of a damaged unit carries its record's service axis`,
+      });
+    }
+  }
+
   if ((m.ladder === null) !== (m.uid_booking === null)) {
     ctx.addIssue({
       code: "custom",
@@ -2282,6 +2362,10 @@ const UNITS_FORBIDDEN_REASON: Partial<Record<MovementTypeType, string>> = {
   reclass_in: "it moves units between two products' rosters, which the twin reclass does by count",
   count_open: "a serialized product's units are placed by its roster's enroll, not by a count boundary",
   count_close: "a serialized product's units are placed by its roster's enroll, not by a count boundary",
+  return_write_down: "it posts money for units its return already moved",
+  return_write_down_undo: "it posts money for units its return already moved",
+  return_cost_difference: "it posts money for units its return already moved",
+  return_cost_difference_undo: "it posts money for units its return already moved",
 };
 
 /**
@@ -2680,11 +2764,12 @@ export const MovementSchema: z.ZodType<Movement> = MovementObject.superRefine(ch
   // has no pre-field history, so its rule is strict where the purchase's above
   // must tolerate an absent key: the units belong to the supplier, and a hire
   // that cannot say whose units they are cannot be returned to anybody.
-  if (doc.ownership === "rented" && (doc.supplier === null || doc.supplier === undefined)) {
+  const returnsToVendor = doc.type === "purchase_return" || doc.type === "purchase_return_undo";
+  if ((doc.ownership === "rented" || returnsToVendor) && (doc.supplier === null || doc.supplier === undefined)) {
     ctx.addIssue({
       code: "custom",
       path: ["supplier"],
-      message: `a ${doc.type} names the supplier the units are rented from`,
+      message: `a ${doc.type} names the supplier the units ${returnsToVendor ? "went back to" : "are rented from"}`,
     });
   }
 

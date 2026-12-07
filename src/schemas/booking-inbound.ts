@@ -49,7 +49,10 @@ import { type InboundTransitionId, transitionSlot } from "./custody-transitions.
  *   settle's, a return to supplier's, a received-damaged flag's), as
  *   `BookingAction.uid_out_of_service` names an outbound loss undo's
  *   (api-cloudrun#1218). Optional: without it the undo consumes the row's
- *   records newest first. Any step whose `wire_extras` lacks it is refused.
+ *   records newest first. On a BUY's return (`held_to_ended`, ruling 248) it
+ *   names the record the unit is out of service on, whose flag the return clears;
+ *   a hired unit out of service is at its own stage, so it names none there. Any
+ *   step whose `wire_extras` lacks it is refused.
  *
  * Marks, settles and their undos are operator steps here (rulings 319, 320),
  * each written with its record and the customer's booking in one save. Only a
@@ -81,7 +84,7 @@ export const InboundBookingAction: z.ZodType<InboundBookingActionType> = z.objec
     ctx.addIssue({
       code: "custom",
       path: ["uid_out_of_service"],
-      message: `"${a.transition}" does not take back an out-of-service step, so it names no record`,
+      message: `"${a.transition}" acts on no out-of-service record, so it names none`,
     });
   }
   if (!slot.wire_allowed) {
@@ -132,13 +135,24 @@ function inboundMovementSlot(id: InboundTransitionId): string {
 }
 
 /**
+ * The record part of an inbound step's movement slot: a Buy's return of units
+ * out of service is its own movement per record (ruling 248), under the record's
+ * own sub-session. Every other step takes one movement per row whatever record
+ * it names.
+ */
+export function inboundRecordSlot(a: Pick<InboundBookingActionType, "transition" | "uid_out_of_service">): string {
+  return a.transition === "held_to_ended" || a.transition === "ended_to_held" ? a.uid_out_of_service ?? "" : "";
+}
+
+/**
  * An ordered list of actions on ONE inbound booking. Each (movement slot, row)
  * pair at most once: a movement's id is `{session}|{type}|{subject}` under the
  * ROW's sub-session (ruling 65), so a repeat would write one movement twice.
  * Keyed on the SLOT, not the transition (core#159): `staged_to_damaged` and its
  * undo both write a `receive_flag`, while each `return_to_supplier` takes its
  * reason's own slot, so one press returns a row's damaged, cleaning and
- * maintenance units (ruling 326). The applier (`applyInboundCustodyActions`)
+ * maintenance units (ruling 326), and a Buy's return takes one per record it
+ * names (ruling 248). The applier (`applyInboundCustodyActions`)
  * refuses the same pairs. Make it two saves, or one action with the summed
  * quantity.
  *
@@ -160,7 +174,7 @@ export const InboundBookingActions: z.ZodType<InboundBookingActionType[]> = z.ar
         });
       }
       const movement = inboundMovementSlot(a.transition);
-      const slot = `${movement}|${a.path_source_item.join("/")}`;
+      const slot = `${movement}|${a.path_source_item.join("/")}|${inboundRecordSlot(a)}`;
       if (seen.has(slot)) {
         ctx.addIssue({
           code: "custom",

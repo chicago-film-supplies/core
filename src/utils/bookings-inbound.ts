@@ -19,6 +19,7 @@ import {
   type DocSourceType,
   type HireRowType,
   INBOUND_TRANSITION_IDS,
+  inboundRecordSlot,
   inverseTransition,
   isLadderTransitionId,
   OOS_BREAKDOWN_TERMINAL_KEYS,
@@ -256,7 +257,10 @@ export interface InboundCustodyTransition {
   from: CustodyStage;
   to: CustodyStage;
   quantity: number;
-  /** The flag or settle's service axis; `null` off those rows. */
+  /**
+   * The flag or settle's service axis; `null` off those rows. A Buy's return
+   * naming a record takes the record's reason, which the writer knows.
+   */
   service: { from: OOSReasonType | null; to: OOSReasonType | null } | null;
   /** The units the action named, ascending by number; `[]` when it named none. */
   units: number[];
@@ -290,7 +294,7 @@ function inboundService(axis: TransitionServiceAxis): OOSReasonType | null {
  * inbound lever (`PUT /purchase-receipts/{uid}/bookings`, ruling 75).
  *
  * Throws {@link CustodyRefusal} on a step the booking type may not take (a Buy
- * is never sent back or settled), a non-positive quantity, a short source
+ * is never marked: its unit is CFS's own, ruling 322), a non-positive quantity, a short source
  * bucket, or two actions that would write one movement id: an id is
  * `{row sub-session}|{type}|{booking}`, so the slot is (movement type, row),
  * the same key the wire refine (`InboundBookingActions`) checks since core#159:
@@ -335,7 +339,10 @@ export function applyInboundCustodyActions(
       throw new CustodyRefusal(`"${id}" undoes a loss mark and must come before every forward action`);
     }
     const row = action.path_source_item.join("/");
-    const slot = `${arm.slot_key}|${row}`;
+    if (booking.type === "rental" && inboundRecordSlot(action) !== "") {
+      throw new CustodyRefusal(`"${id}" moves a Subrent's stocked units, and an out-of-service one is at its own stage, so it names no record`);
+    }
+    const slot = `${arm.slot_key}|${row}|${inboundRecordSlot(action)}`;
     if (slots.has(slot)) {
       throw new CustodyRefusal(
         `two actions would write the same "${arm.slot_key}" movement for row ${row}; make them two separate saves`,

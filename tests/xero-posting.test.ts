@@ -24,6 +24,7 @@ import {
   W1_POSTING_COUNT,
   W1_PRODUCT_TYPES,
   w1Posting,
+  w1Posts,
 } from "./helpers/w1-oracle.ts";
 
 // `PRODUCT_TYPES` is not exported; the union is what matters here.
@@ -48,7 +49,7 @@ const PRODUCT_TYPES = [
 Deno.test("xeroPostingFor on the stored facts equals the W1 classifier on every swept combination", () => {
   let checked = 0;
   const diverged: string[] = [];
-  for (const code of MOVEMENT_KIND_CODES) {
+  for (const code of MOVEMENT_KIND_CODES.filter(w1Posts)) {
     for (const productType of W1_PRODUCT_TYPES) {
       for (const cost of W1_COSTS) {
         for (const held of W1_HELD) {
@@ -63,7 +64,7 @@ Deno.test("xeroPostingFor on the stored facts equals the W1 classifier on every 
   assertEquals(diverged, []);
   // Every frozen entry, plus the codes appended since, each answered as one (`W1_APPENDED_CODES`).
   const perCode = W1_PRODUCT_TYPES.length * W1_COSTS.length * W1_HELD.length;
-  assertEquals(checked, W1_POSTING_COUNT + W1_APPENDED_CODES.length * perCode, "every oracle entry was asked");
+  assertEquals(checked, W1_POSTING_COUNT + W1_APPENDED_CODES.filter(w1Posts).length * perCode, "every oracle entry was asked");
   assertEquals(W1_POSTING_COUNT, 3360);
 });
 

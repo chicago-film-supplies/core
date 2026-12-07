@@ -297,7 +297,7 @@ export type TransitionServiceAxis = "none" | OOSReasonType;
  * - `uid_location` — where a prep puts the units (`BookingAction`);
  * - `uid_credit_note` — the refund a sale return names (`BookingAction`; the
  *   lever then refuses it on any arm but `sale_return`);
- * - `uid_out_of_service` — the record an inbound undo acts on (`InboundBookingAction`);
+ * - `uid_out_of_service` — the record an inbound undo acts on, or the one a Buy's returned unit is on (`InboundBookingAction`);
  * - `serial_number` — a serial captured on a unit (`InboundBookingAction`);
  * - `hires` — whose units a mark takes (`BookingAction`, ruling 324).
  */
@@ -316,7 +316,8 @@ export interface TransitionArm {
    * `{code}:{reason}` where one press may write the code once per reason, each
    * id its reason's own: a flag into or out of cleaning or maintenance
    * (`custodyMovementSlot`), and a return to supplier or its undo (ruling 326:
-   * one press sends back a hire's damaged, cleaning and maintenance units). Two actions on one row in one
+   * one press sends back a hire's damaged, cleaning and maintenance units; a Buy's return of an
+   * arrived-damaged unit, beside its return of stocked ones). Two actions on one row in one
    * save may not share a slot.
    */
   slot_key: string;
@@ -659,9 +660,11 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       direction: "forward",
       label: "Send back",
       section: "send_back",
-      arms: rentalOnly(arm("subrent_out")),
+      arms: { rental: arm("subrent_out"), sale: arm("purchase_return") },
       shelf_bound: true,
-      description: "Rented units go back to the supplier off a CFS shelf.",
+      wire_extras: ["uid_out_of_service"],
+      description:
+        "Units go back to the supplier off a CFS shelf. A Buy's leave CFS ownership, with or without a supplier credit (ruling 227); its offer is capped at the shelf because its `held` never falls when the stock sells.",
     },
   },
   ended_to_held: {
@@ -680,7 +683,8 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       direction: "undo",
       label: "Undo send-back",
       section: "send_back",
-      arms: rentalOnly(arm("subrent_out_undo")),
+      arms: { rental: arm("subrent_out_undo"), sale: arm("purchase_return_undo") },
+      wire_extras: ["uid_out_of_service"],
       description: "A send-back that never happened: the units are on the shelf they left.",
     },
   },
@@ -1222,10 +1226,13 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       direction: "forward",
       label: "Settle damaged",
       section: "settle",
-      arms: rentalOnly(arm("return_to_supplier", "return_to_supplier:damaged")),
+      arms: {
+        rental: arm("return_to_supplier", "return_to_supplier:damaged"),
+        sale: arm("purchase_return", "purchase_return:damaged"),
+      },
       service: { from: "damaged", to: "none" },
       description:
-        "A damaged rented unit is settled with the supplier and leaves CFS custody: not getting it back and returning it are one action (ruling 326). An exchange take-back marks the unit damaged first, as its own action (ruling 83).",
+        "A Buy unit that arrived damaged goes back to its vendor (ruling 248). A damaged rented unit is settled with the supplier and leaves CFS custody: not getting it back and returning it are one action (ruling 326). An exchange take-back marks the unit damaged first, as its own action (ruling 83).",
     },
   },
   damaged_settled_to_damaged: {
@@ -1237,7 +1244,10 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       direction: "undo",
       label: "Undo settle",
       section: "settle",
-      arms: rentalOnly(arm("return_to_supplier_undo", "return_to_supplier_undo:damaged")),
+      arms: {
+        rental: arm("return_to_supplier_undo", "return_to_supplier_undo:damaged"),
+        sale: arm("purchase_return_undo", "purchase_return_undo:damaged"),
+      },
       service: { from: "none", to: "damaged" },
       wire_extras: ["uid_out_of_service"],
       description: "The settle never happened: the damaged unit is back at its record, still owed to the supplier.",
@@ -1389,6 +1399,13 @@ export const MOVEMENT_TWINS: Readonly<Record<MovementKindCode, MovementTwin>> = 
   subrent_maintenance: CAUSE,
   subrent_maintenance_undo: CAUSE,
   subrent_reclassify: CAUSE,
+  // C19: a Buy returned to its vendor, and what it posts.
+  purchase_return: CAUSE,
+  purchase_return_undo: CAUSE,
+  return_write_down: CAUSE,
+  return_write_down_undo: CAUSE,
+  return_cost_difference: CAUSE,
+  return_cost_difference_undo: CAUSE,
   // ── no ladder: stock events with no booking ──
   opening_balance: NO_STOCK_EVENT,
   find: NO_STOCK_EVENT,

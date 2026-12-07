@@ -852,6 +852,13 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "isInboundBookingClosed",
     "sumInboundBreakdown",
   ],
+  // A Buy's return (C19): what a step costs and posts is a write's question.
+  "buy-returns": [
+    "planReturnPostings",
+    "purchaseReliefCents",
+    "receiptCostCents",
+    "returnRestoreCents",
+  ],
   "out-of-service": [
     "deriveOOSStatus",
     "emptyOOSBreakdown",

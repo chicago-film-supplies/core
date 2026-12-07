@@ -1462,6 +1462,7 @@ export function computeDocumentDiffs(
       data.custodyInput(custodyDoc),
       data.outOfServiceInput(initiator, custodyDoc, sources),
       { formulas: context.formulas, holidays: context.holidays },
+      null,
     );
     const byUid = new Map(billing.map((b) => [b.uid, b]));
     const compared = fold.compared.map((u) => refOf(kinds.billing, byUid.get(u)!));

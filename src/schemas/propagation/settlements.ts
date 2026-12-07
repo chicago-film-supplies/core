@@ -641,6 +641,7 @@ const voidInvoiceTransaction: TransactionDefinition = {
     "void-invoice:reap-bill-settlements",
     "void-invoice:append-bill-void-settlement",
     "update-purchase-bill:status-to-purchases",
+    "buy-return:purchases-to-postings",
   ],
 };
 
@@ -718,6 +719,7 @@ const voidInvoiceFromXeroTransaction: TransactionDefinition = {
     "void-invoice-from-xero:settlements-to-purchase-credit",
     "update-purchase-bill:status-to-purchases",
     "update-purchase-credit:status-to-purchases",
+    "buy-return:purchases-to-postings",
   ],
 };
 

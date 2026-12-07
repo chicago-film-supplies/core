@@ -180,6 +180,9 @@ const OPENED_AT_C18: ReadonlySet<CustodyTransitionId> = new Set<CustodyTransitio
   "cleaning_to_ended", "maintenance_to_ended", "damaged_to_damaged_settled", "lost_to_lost_unrecovered",
 ]);
 
+/** The steps C19 opened to a BUY: its return to the vendor (rulings 227, 248). C1 never offered them. */
+const BUY_RETURN: ReadonlySet<CustodyTransitionId> = new Set<CustodyTransitionId>(["held_to_ended", "damaged_to_damaged_settled"]);
+
 Deno.test("custodyOffers (inbound) offers exactly the forward steps C1 applies, and what C18 opened", () => {
   let offered = 0;
   for (const type of BOOKING_TYPES) {
@@ -189,6 +192,7 @@ Deno.test("custodyOffers (inbound) offers exactly the forward steps C1 applies, 
       assertEquals(offers.filter((o) => o.direction === "undo"), [], "inbound undos are per movement");
       const applies = INBOUND_TRANSITION_IDS.filter((id) => {
         const slot = transitionSlot("inbound", id);
+        if (type === "sale" && BUY_RETURN.has(id)) return breakdown[CUSTODY_TRANSITIONS[id].from] > 0;
         if (OPENED_AT_C18.has(id)) return type === "rental" && breakdown[CUSTODY_TRANSITIONS[id].from] > 0;
         return slot.direction === "forward" && slot.wire_allowed && cell.steps[retiredRuleOf("inbound", id)] !== null;
       });
@@ -216,10 +220,10 @@ Deno.test("custodyOffers (inbound) offers each journal movement's undo by the ma
         number: 1,
       };
       // The manager's rule, plus one fact it never needed to check: the undo applies to this line type at all
-      // (C1's applier, at a cell holding units where the step put them; a Buy is never sent back).
+      // (C1's applier, at a cell holding units where the step put them; a Buy's return is C19's).
       const reverse = inverseTransition(id);
       const undoneHere = slot.direction === "forward" && slot.wire_allowed;
-      const applies = undoneHere && isLadderTransitionId("inbound", reverse) && OPENED_AT_C18.has(id) ? type === "rental" : undoneHere &&
+      const applies = type === "sale" && BUY_RETURN.has(id) ? true : undoneHere && isLadderTransitionId("inbound", reverse) && OPENED_AT_C18.has(id) ? type === "rental" : undoneHere &&
         isLadderTransitionId("inbound", reverse) &&
         fixture.inbound[type][retiredKeyOf("inbound", t.to) ?? ""]?.steps[retiredRuleOf("inbound", reverse)] != null;
       const expected = applies ? reverse : null;

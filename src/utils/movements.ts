@@ -34,9 +34,11 @@ import {
   getTransactionMultiplier,
   hasCosts,
   isCustomItemUid,
+  isReturnPostingType,
   MOVEMENT_CONTRACTS,
   MOVEMENT_KIND_UNDOES,
   movementKindCodeOf,
+  RETURN_POSTING_DIRECTIONS,
 } from "../schemas/mod.ts";
 import { perUnitCostAt4dp, roundDivHalfUp } from "./money.ts";
 import { storeQueryBy } from "./allocation.ts";
@@ -120,6 +122,20 @@ function reversalReliefCents(
   // exactly the $0 its forward restored. The weighted-average share it fell
   // back to before would relieve basis the forward never added.
   return stated <= 0n ? -stated : null;
+}
+
+/**
+ * **What a Buy's return relieves** (rulings 246, 338): the exact basis the
+ * writer states (`purchaseReliefCents`, `utils/buy-returns.ts`), as a MAGNITUDE,
+ * or `null` for the weighted average — on any other type, and on a return whose
+ * exact basis is more than the basis left, which would drive stock value
+ * negative. The fold's own `costAppliedCents` is then what the movement stores,
+ * so a replay relieves the same amount.
+ */
+function returnReliefCents(movement: Pick<Movement, "type" | "cost">, basisCents: bigint): bigint | null {
+  if (movement.type !== "purchase_return" || movement.cost === null) return null;
+  const exact = -BigInt(movement.cost.amount_cents);
+  return exact >= 0n && exact <= basisCents ? exact : null;
 }
 
 /**
@@ -793,6 +809,24 @@ export function applyMovementToLedger(
       ownedUnderflowUnits: 0,
     };
   }
+  // ── A returned Buy's Xero posting ──
+  // Money with no unit (ruling 282): the return itself already relieved the
+  // basis, so the ledger is left alone. `costAppliedCents` is the stated amount,
+  // so a writer that stores what the fold applied stores the posting.
+  if (isReturnPostingType(movement.type)) {
+    const amount = movement.cost?.amount_cents ?? 0;
+    return {
+      ledger: { ...ledger, updated_at: now },
+      costAppliedCents: amount,
+      unitCost: movement.quantity > 0 ? perUnitCostAt4dp(BigInt(Math.abs(amount)), BigInt(movement.quantity)) : 0,
+      basisUnderflowCents: 0,
+      oosUnattributedDelta: 0,
+      uncountedCostCents: 0,
+      linelessCountedQuantity: 0,
+      countClosedHeld: 0,
+      ownedUnderflowUnits: 0,
+    };
+  }
   const source = movement.type === "count_open" && ledger.quantity_held === null
     ? openedCountBase(ledger)
     : ledger;
@@ -836,7 +870,7 @@ export function applyMovementToLedger(
       const units = -delta;
       const owned = ownedBefore ?? heldBefore;
       if (units > owned) ownedUnderflowUnits = units - Math.max(owned, 0);
-      const outCents = reversalReliefCents(movement) ??
+      const outCents = reversalReliefCents(movement) ?? returnReliefCents(movement, basisCents) ??
         costOfUnits(basisCents, owned, units);
       // 🔴 A reversal may relieve more basis than is there, and the shortfall
       // is REPORTED rather than clamped — see `basisUnderflowCents`. The
@@ -1196,6 +1230,8 @@ export type XeroPostingSkipReason =
   | "no_cost_contract"
   /** `opening_balance` — $0-cost CRMS seeding the history import replaces outright. */
   | "opening_balance"
+  /** A Buy's return: what Xero owes for it is its own `return_*` movements (ruling 282). */
+  | "return_posts_separately"
   /** A `sale`'s cost side is COGS on the ACCREC invoice; a bill would double-count it. */
   | "sale_posts_on_accrec"
   /** A refunded return is customer money — an ACCREC credit note, not a supplier bill. */
@@ -1334,6 +1370,7 @@ export function xeroPostingFor(
   // `reverses` reversal, which copies its original's facts.
   const forward = MOVEMENT_CONTRACTS[type].undoes ?? type;
   if (posting_document === "none") {
+    if (forward === "purchase_return") return { kind: "skip", reason: "return_posts_separately" };
     return { kind: "skip", reason: hasCosts(type) ? "opening_balance" : "no_cost_contract" };
   }
   // A sale's COGS rides its invoice, and a refunded return (one naming a
@@ -1360,7 +1397,11 @@ export function xeroPostingFor(
 
   // The DOCUMENT's direction. The event's own for an ordinary movement and its
   // negation for a reversal, which is the whole of the distinction.
-  const direction = heldDelta === null
+  // A returned Buy's posting moves no unit, so its type states the direction.
+  const stated = RETURN_POSTING_DIRECTIONS[type];
+  const direction = stated !== undefined
+    ? stated
+    : heldDelta === null
     ? getTransactionMultiplier(type)
     : heldDelta > 0
     ? 1

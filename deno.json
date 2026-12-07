@@ -71,6 +71,7 @@
     "./utils/booking-id": "./src/utils/booking-id.ts",
     "./utils/bookings": "./src/utils/bookings.ts",
     "./utils/bookings-inbound": "./src/utils/bookings-inbound.ts",
+    "./utils/buy-returns": "./src/utils/buy-returns.ts",
     "./utils/custody": "./src/utils/custody.ts",
     "./utils/custody-edit": "./src/utils/custody-edit.ts",
     "./utils/custody-offers": "./src/utils/custody-offers.ts",

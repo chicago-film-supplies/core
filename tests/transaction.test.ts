@@ -25,7 +25,7 @@ import {
   type StoreTransferLineInputType,
   UpdateTransactionInput,
 } from "../src/schemas/transaction.ts";
-import { CUSTODY_STAGES } from "../src/schemas/mod.ts";
+import { CUSTODY_STAGES, isReturnPostingType } from "../src/schemas/mod.ts";
 import {
   MOVEMENT_KIND_CODES,
   MOVEMENT_KINDS,
@@ -200,6 +200,13 @@ function movementBase(code: MovementKindCode, over: Record<string, unknown> = {}
     back_in_service_undo: { from: "ended", to: "lost" },
     receipt_back_in_service: { from: "cleaning", to: "held" },
     receipt_back_in_service_undo: { from: "held", to: "cleaning" },
+    // C19: a Buy returned to its vendor, and its postings.
+    purchase_return: { from: "held", to: "ended" },
+    purchase_return_undo: { from: "ended", to: "held" },
+    return_write_down: null,
+    return_write_down_undo: null,
+    return_cost_difference: null,
+    return_cost_difference_undo: null,
   };
 
   // TOTAL for the same reason as `custodyFor`. `null` on every type whose
@@ -284,12 +291,18 @@ function movementBase(code: MovementKindCode, over: Record<string, unknown> = {}
     back_in_service_undo: null,
     receipt_back_in_service: null,
     receipt_back_in_service_undo: null,
+    purchase_return: null,
+    purchase_return_undo: null,
+    return_write_down: null,
+    return_write_down_undo: null,
+    return_cost_difference: null,
+    return_cost_difference_undo: null,
   };
 
   // A roster boundary numbers units where they stand, so it names them.
   const rosterBoundary = type === "enroll" || type === "unenroll";
   // A rented movement names its supplier and exactly one purchase.
-  const subrent = MOVEMENT_KINDS[code].ownership === "rented";
+  const subrent = MOVEMENT_KINDS[code].ownership === "rented" || type === "purchase_return" || type === "purchase_return_undo";
 
   // A settle and its undo run between the record and outside; every other
   // code takes the first place kind its type's contract allows.
@@ -319,7 +332,7 @@ function movementBase(code: MovementKindCode, over: Record<string, unknown> = {}
   const recordStep = type === "back_in_service" || type === "back_in_service_undo";
   const sources = [
     ...(recordStep || ("service" in over ? over.service : serviceFor[code]) ? [{ collection: "out-of-service" as const, uid: OOS }] : []),
-    ...(subrent ? [{ collection: "purchases" as const, uid: "testpurch10000000000" }] : []),
+    ...(subrent || isReturnPostingType(type) ? [{ collection: "purchases" as const, uid: "testpurch10000000000" }] : []),
   ];
   return {
     ...base,
@@ -1443,7 +1456,7 @@ function issuePaths(doc: unknown): string[] {
   return r.success ? [] : r.error.issues.map((i) => i.path.join("."));
 }
 
-Deno.test("rule 5: only the twin reclass and the count boundaries forbid units", () => {
+Deno.test("rule 5: only the twin reclass, the count boundaries and a return's postings forbid units", () => {
   // A reclass moves units between two products' rosters; a count boundary is
   // not where a serialized product's units are placed (its roster's `enroll`
   // is), so naming one there would place it twice. The subrent types ALLOW
@@ -1451,7 +1464,17 @@ Deno.test("rule 5: only the twin reclass and the count boundaries forbid units",
   // numbered vendor unit's ownership is its open history entry's `supplier`,
   // and its number goes vacant when it goes back.
   const forbidden = MOVEMENT_KIND_CODES.filter((t) => contractOf(t).units === "forbidden");
-  assertEquals(forbidden.sort(), ["count_close", "count_open", "reclass_in", "reclass_out"]);
+  assertEquals(forbidden.sort(), [
+    "count_close",
+    "count_open",
+    "reclass_in",
+    "reclass_out",
+    // A returned Buy's postings: money only.
+    "return_cost_difference",
+    "return_cost_difference_undo",
+    "return_write_down",
+    "return_write_down_undo",
+  ]);
   // The OUTBOUND row-move pair allows units since api-cloudrun#1553 (D4): a
   // prepped roster entry names its row, so a pair carrying `prepped` names the
   // row's prepped units and `foldRosterUnits` re-keys them. Since W2 the

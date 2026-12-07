@@ -129,6 +129,12 @@ export const MOVEMENT_KIND_CODES: readonly [
   "back_in_service_undo",
   "receipt_back_in_service",
   "receipt_back_in_service_undo",
+  "purchase_return",
+  "purchase_return_undo",
+  "return_write_down",
+  "return_write_down_undo",
+  "return_cost_difference",
+  "return_cost_difference_undo",
 ] = [
   "prep",
   "check_out",
@@ -206,6 +212,13 @@ export const MOVEMENT_KIND_CODES: readonly [
   "back_in_service_undo",
   "receipt_back_in_service",
   "receipt_back_in_service_undo",
+  // ── appended at C19 (rulings 227, 248, 282, 338): a Buy returned to its vendor ──
+  "purchase_return",
+  "purchase_return_undo",
+  "return_write_down",
+  "return_write_down_undo",
+  "return_cost_difference",
+  "return_cost_difference_undo",
 ];
 
 /** One {@link MOVEMENT_KIND_CODES} member: the type segment of a movement id. */
@@ -248,6 +261,9 @@ export const MOVEMENT_KIND_UNDOES: Readonly<Partial<Record<MovementKindCode, Mov
   subrent_maintenance_undo: "subrent_maintenance",
   back_in_service_undo: "back_in_service",
   receipt_back_in_service_undo: "receipt_back_in_service",
+  purchase_return_undo: "purchase_return",
+  return_write_down_undo: "return_write_down",
+  return_cost_difference_undo: "return_cost_difference",
 };
 
 /**
@@ -273,6 +289,9 @@ const INBOUND_KIND_CODES: ReadonlySet<MovementKindCode> = new Set<MovementKindCo
   "subrent_maintenance",
   "subrent_reclassify",
   "receipt_back_in_service",
+  "purchase_return",
+  "return_write_down",
+  "return_cost_difference",
 ]);
 
 /**
@@ -450,6 +469,17 @@ const AVERAGE_DECREASE = (
   ...(why === undefined ? {} : { why }),
 });
 
+/** A returned Buy's Xero posting (ruling 282): it moves no unit, and the fold leaves the ledger alone. */
+const RETURN_POSTING = (type: MovementTypeType, why: string): MovementKind => ({
+  type,
+  ownership: "none",
+  basis_source: "stated",
+  posting_document: "movement_adjustment",
+  decrease_offset: EXPENSED,
+  credit_note: null,
+  why,
+});
+
 /**
  * **Every kind code's type and money facts.** A total record over
  * {@link MOVEMENT_KIND_CODES}; literal data (the `SIDE_CONTRACTS` rule).
@@ -622,6 +652,35 @@ export const MOVEMENT_KINDS: Readonly<Record<MovementKindCode, MovementKind>> = 
   back_in_service_undo: PLACE("back_in_service_undo"),
   receipt_back_in_service: PLACE("back_in_service", "the record's return_to_service (or cleared flag) moved the unit; this moves the purchase's booking"),
   receipt_back_in_service_undo: PLACE("back_in_service_undo"),
+  // ── C19 (rulings 227, 246, 248, 282, 338): a Buy returned to its vendor ──
+  purchase_return: {
+    type: "purchase_return",
+    ownership: "owned",
+    basis_source: "consume_forwards",
+    posting_document: "none",
+    decrease_offset: NO_OFFSET,
+    credit_note: null,
+    why:
+      "relieves what the row's receipts of those units added, newest first, or the average when that exceeds the basis left " +
+      "(ruling 338). It posts nothing itself: what Xero owes depends on billing, which moves after the return, so each " +
+      "posting is its own return_write_down or return_cost_difference (ruling 282)",
+  },
+  purchase_return_undo: {
+    type: "purchase_return_undo",
+    ownership: "owned",
+    basis_source: "consume_forwards",
+    posting_document: "none",
+    decrease_offset: NO_OFFSET,
+    credit_note: null,
+    why: "restores exactly what the row's returns relieved, newest first",
+  },
+  return_write_down: RETURN_POSTING("return_write_down", "returned units the supplier billed and has not credited: their basis is a loss"),
+  return_write_down_undo: RETURN_POSTING("return_write_down_undo", "the supplier credited them, or the return was undone"),
+  return_cost_difference: RETURN_POSTING(
+    "return_cost_difference",
+    "ruling 338: what the supplier takes back beyond the basis the return could relieve, taken off cost of sales",
+  ),
+  return_cost_difference_undo: RETURN_POSTING("return_cost_difference_undo", "the credit was voided, or the return was undone"),
 };
 
 // ── Derivation and the refine ────────────────────────────────────────
