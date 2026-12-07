@@ -156,6 +156,9 @@ export function tagsOfKind(jsDoc: JsDoc | undefined, kind: string): JsDocTag[] {
 export async function runDenoDoc(file: string): Promise<DocRoot> {
   const cmd = new Deno.Command("deno", {
     args: ["doc", "--json", file],
+    // `deno doc` colours the references inside a template-literal type even in
+    // JSON, so without this the output depends on the caller's terminal.
+    env: { NO_COLOR: "1" },
     stdout: "piped",
     stderr: "piped",
   });

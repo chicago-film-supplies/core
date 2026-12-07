@@ -45084,7 +45084,7 @@ interface ActionGap {
 A cell key of {@link ACTION_OFFER_CELLS}: the role, then the action.
 
 ```ts
-type ActionOfferKey = ${[0m[38;5;12mDocumentActionRole[0m}:${[0m[38;5;12mDocumentActionId[0m};
+type ActionOfferKey = ${DocumentActionRole}:${DocumentActionId};
 ```
 
 ### `ActionSide`

@@ -21560,7 +21560,7 @@
         {
           "kind": "typeAlias",
           "name": "ActionOfferKey",
-          "declaration": "type ActionOfferKey = ${\u001b[0m\u001b[38;5;12mDocumentActionRole\u001b[0m}:${\u001b[0m\u001b[38;5;12mDocumentActionId\u001b[0m};",
+          "declaration": "type ActionOfferKey = ${DocumentActionRole}:${DocumentActionId};",
           "doc": "A cell key of {@link ACTION_OFFER_CELLS}: the role, then the action."
         },
         {
