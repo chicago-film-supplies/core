@@ -144,8 +144,8 @@ import {
   PurchaseCreditStatusEnum,
   type PurchaseCreditStatusType,
   TimestampFields,
-  UidNameRef,
-  type UidNameRefType,
+  SupplierSnapshot,
+  type SupplierSnapshotType,
 } from "./common.ts";
 import {
   Discount,
@@ -1296,7 +1296,7 @@ export interface Purchase {
    * receipt's `Movement.supplier` and every bill's `supplier` must equal it;
    * the writers assert that, since it spans documents.
    */
-  supplier: UidNameRefType;
+  counterparty: SupplierSnapshotType;
   /**
    * The store the goods come to (`stores/{uid}`) — the order's key, and REQUIRED
    * where the order's is optional nullable (C8): a purchase always names its
@@ -1500,7 +1500,7 @@ export const PurchaseSchema: z.ZodType<Purchase> = z.strictObject({
   uid: FirestoreId.meta(homonym),
   number: z.int().min(1).meta({ column: true, label: "#", linkTo: "purchaseDetail", serverSortVia: "number", ...homonym }),
   status: PurchaseStatusEnum.meta({ column: true, label: "Status", ...homonym }),
-  supplier: UidNameRef.meta({ label: "Supplier", propagate: true }),
+  counterparty: SupplierSnapshot.meta({ label: "Supplier", propagate: true }),
   uid_store: FirestoreId.meta({ column: true, label: "Store" }),
   date: chicagoStartOfDay().meta({ serverSortVia: "date_fs", column: true, label: "Date", ...homonym }),
   date_fs: FirestoreTimestamp.meta(homonym),
@@ -1548,7 +1548,7 @@ export const PurchaseSchema: z.ZodType<Purchase> = z.strictObject({
   title: "Purchase",
   collection: "purchases",
   displayDefaults: {
-    columns: ["number", "date", "supplier.name", "subject", "status", "totals.total_cents"],
+    columns: ["number", "date", "counterparty.path", "subject", "status", "totals.total_cents"],
     filters: { status: [] },
     sort: { column: "number", direction: "desc" },
     groupBy: [
@@ -2042,7 +2042,7 @@ function purchaseRowsIssues(items: readonly PurchaseRowInputType[], ctx: z.Refin
 /**
  * Input for creating a purchase.
  *
- * `supplier` is a uid only — the server resolves the name, as
+ * `counterparty` is the supplier's uid only — the server resolves the name, as
  * `CreateTransactionInput.supplier` does, so a snapshot never disagrees with
  * its document. `uid_store` is stored as sent. Items of any arm may mix (D3).
  *
@@ -2051,7 +2051,7 @@ function purchaseRowsIssues(items: readonly PurchaseRowInputType[], ctx: z.Refin
  * window's manager freeze.
  */
 export interface CreatePurchaseInputType {
-  supplier: { uid: string };
+  counterparty: { uid: string };
   /**
    * A new purchase starts in a PLAN status: `draft`, `quoted` (an RFQ) or
    * `committed` (`INITIATOR_CREATE_STATUSES`, shared with the order; ruling
@@ -2080,7 +2080,7 @@ export interface CreatePurchaseInputType {
 
 /** Zod schema for CreatePurchaseInputType. */
 export const CreatePurchaseInput: z.ZodType<CreatePurchaseInputType> = z.object({
-  supplier: z.object({ uid: FirestoreId }),
+  counterparty: z.object({ uid: FirestoreId }),
   status: z.enum(INITIATOR_CREATE_STATUSES),
   uid_store: FirestoreId,
   date: chicagoStartOfDay(),

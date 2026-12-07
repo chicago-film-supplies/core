@@ -100,7 +100,7 @@ const validDocDestination = {
 Deno.test("CreateOrderInput validates a complete input", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [validDestination],
     items: [
@@ -115,7 +115,7 @@ Deno.test("CreateOrderInput validates a complete input", () => {
 Deno.test("CreateOrderInput: a new order starts in a plan status — never active, complete or canceled (G5)", () => {
   const input = (status: string) => ({
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status,
     destinations: [validDestination],
     items: [
@@ -131,7 +131,7 @@ Deno.test("CreateOrderInput: a new order starts in a plan status — never activ
 Deno.test("CreateOrderInput rejects empty destinations", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [],
   };
@@ -141,7 +141,7 @@ Deno.test("CreateOrderInput rejects empty destinations", () => {
 Deno.test("CreateOrderInput rejects invalid status", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "invalid",
     destinations: [validDestination],
   };
@@ -158,7 +158,7 @@ Deno.test("CreateOrderInput rejects invalid status", () => {
 Deno.test("CreateOrderInput IGNORES a legacy tax_profile — accepted, then stripped", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [validDestination],
   };
@@ -177,7 +177,7 @@ Deno.test("CreateOrderInput IGNORES a legacy tax_profile — accepted, then stri
 Deno.test("CreateOrderInput strips extra properties on destination dates", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [{ ...validDestination, dates: { ...validDates, extra_field: "nope" } }],
   };
@@ -191,7 +191,7 @@ Deno.test("CreateOrderInput strips extra properties on destination dates", () =>
 Deno.test("CreateOrderInput strips extra properties on destination endpoint", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [{
       dates: validDates,
@@ -211,7 +211,7 @@ Deno.test("CreateOrderInput strips extra properties on destination endpoint", ()
 Deno.test("CreateOrderInput accepts destination with null contact", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [{
       dates: validDates,
@@ -227,7 +227,7 @@ Deno.test("CreateOrderInput accepts destination with null contact", () => {
 Deno.test("CreateOrderInput accepts destination with complete contact", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [{
       dates: validDates,
@@ -243,7 +243,7 @@ Deno.test("CreateOrderInput accepts destination with complete contact", () => {
 Deno.test("CreateOrderInput rejects destination contact missing first_name", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [{
       dates: validDates,
@@ -257,7 +257,7 @@ Deno.test("CreateOrderInput rejects destination contact missing first_name", () 
 Deno.test("CreateOrderInput rejects destination contact missing uid", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [{
       dates: validDates,
@@ -271,7 +271,7 @@ Deno.test("CreateOrderInput rejects destination contact missing uid", () => {
 Deno.test("CreateOrderInput accepts per-pair customer_collecting/returning", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [
       { ...validDestination, customer_collecting: true, customer_returning: false },
@@ -291,7 +291,7 @@ Deno.test("CreateOrderInput PRESERVES a destination pair's uid — it used to be
   const dividerUid = "11111111-1111-4111-8111-111111111111";
   const result = CreateOrderInput.safeParse({
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [{ ...validDestination, uid: dividerUid }],
   });
@@ -304,7 +304,7 @@ Deno.test("CreateOrderInput still accepts a destination pair with NO uid", () =>
   // nothing falls to the endpoint derivation, which is every caller today.
   const result = CreateOrderInput.safeParse({
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [validDestination],
   });
@@ -319,7 +319,7 @@ Deno.test("a destination pair's uid REFUSES a destinations doc id", () => {
   // the identity exists to stop being the join.
   const result = CreateOrderInput.safeParse({
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [{ ...validDestination, uid: "notauuidatall0000000" }],
   });
@@ -396,7 +396,7 @@ Deno.test("getInitialValues seeds collecting false, and a null collection leg wi
 Deno.test("CreateOrderInput rejects invalid item inclusion_type", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [validDestination],
     items: [
@@ -410,7 +410,7 @@ Deno.test("CreateOrderInput rejects invalid item inclusion_type", () => {
 Deno.test("CreateOrderInput accepts null inclusion_type", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [validDestination],
     items: [
@@ -424,7 +424,7 @@ Deno.test("CreateOrderInput accepts null inclusion_type", () => {
 Deno.test("CreateOrderInput rejects a fractional item rate", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [validDestination],
     items: [
@@ -438,7 +438,7 @@ Deno.test("CreateOrderInput rejects a fractional item rate", () => {
 Deno.test("CreateOrderInput rejects invalid item discount type", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [validDestination],
     items: [
@@ -452,7 +452,7 @@ Deno.test("CreateOrderInput rejects invalid item discount type", () => {
 Deno.test("CreateOrderInput accepts item with discount and taxes", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [validDestination],
     items: [
@@ -473,7 +473,7 @@ Deno.test("CreateOrderInput accepts item with discount and taxes", () => {
 Deno.test("CreateOrderInput accepts item with null discount", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [validDestination],
     items: [
@@ -487,7 +487,7 @@ Deno.test("CreateOrderInput accepts item with null discount", () => {
 Deno.test("CreateOrderInput rejects float quantity on items", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [validDestination],
     items: [
@@ -501,7 +501,7 @@ Deno.test("CreateOrderInput rejects float quantity on items", () => {
 Deno.test("CreateOrderInput rejects items not starting with destination", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [validDestination],
     items: [{ uid: "testitem100000000000", type: "rental", path: [], name: "Camera" }],
@@ -514,7 +514,7 @@ Deno.test("CreateOrderInput REFUSES an explicit empty items array — and accept
   // `[]` means "an order with no divider", which the stored schema refuses.
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [validDestination],
   };
@@ -525,7 +525,7 @@ Deno.test("CreateOrderInput REFUSES an explicit empty items array — and accept
 Deno.test("CreateOrderInput rejects items without type", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [validDestination],
     items: [{ uid: "testitem100000000000", path: [], name: "Camera" }],
@@ -536,7 +536,7 @@ Deno.test("CreateOrderInput rejects items without type", () => {
 Deno.test("CreateOrderInput rejects items without path", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [validDestination],
     items: [{ uid: "dest1000000000000000", type: "destination", name: "Chicago" }],
@@ -586,7 +586,7 @@ const minimalDoc = {
   uid: "testorder10000000000",
   number: 1001,
   status: "draft",
-  organization: {
+  counterparty: {
     uid: null,
     // Required since core#77. A stored snapshot always carries the frozen
     // chain — `buildOrganizationSnapshot` writes `path: org.path` and
@@ -723,7 +723,7 @@ Deno.test("OrderSchema rejects additional properties on organization", () => {
     // ⚠️ `path` is present so this stays a test about `extra`. Without it the
     // parse would fail for TWO reasons and pass vacuously — a negative test that
     // a later tightening silently rewrote into a test of the tightening.
-    organization: { uid: null, name: "Acme", path: minimalDoc.organization.path, extra: true },
+    counterparty: { uid: null, name: "Acme", path: minimalDoc.counterparty.path, extra: true },
   };
   assertEquals(OrderSchema.safeParse(doc).success, false);
 });
@@ -749,7 +749,7 @@ Deno.test("OrderSchema rejects missing organization name", () => {
     ...minimalDoc,
     // `path` present for the same reason as the `extra` case above: the
     // assertion has to be about the missing NAME.
-    organization: { uid: null, path: minimalDoc.organization.path },
+    counterparty: { uid: null, path: minimalDoc.counterparty.path },
   };
   assertEquals(OrderSchema.safeParse(doc).success, false);
 });

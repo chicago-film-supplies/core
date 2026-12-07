@@ -31,7 +31,7 @@ import { RETURN_NETS_REMAINDER } from "../src/utils/quantityAccounting.ts";
  * side) and made `early_return` and `goodwill` legal on a supplier credit, so
  * the two `credit` entries state those answers. C20 (2026-12-06) added
  * `payable:initiator:create_replacement_billing`: its gap is closed
- * (api-cloudrun#1584).
+ * (api-cloudrun#1584). C20b added `payable:billing:edit_counterparty` (ruling 50).
  */
 const BASELINE: {
   offers: string[];
@@ -64,7 +64,7 @@ Deno.test("sideOffers answers exactly what it answered before ACTION_OFFER_CELLS
 
 Deno.test("ACTION_GAPS and SIDE_ONLY_ACTIONS, derived from the cells, keep their pre-Sided rows", () => {
   assertEquals(Object.keys(ACTION_GAPS.receivable), []);
-  assertEquals(Object.keys(ACTION_GAPS.payable).sort(), ["edit_counterparty"]);
+  assertEquals(Object.keys(ACTION_GAPS.payable), []);
   assertEquals(SIDE_ONLY_ACTIONS.receivable.map((e) => `${e.role}:${e.action}`), ["initiator:create_service_charge_billing"]);
   assertEquals(SIDE_ONLY_ACTIONS.payable.map((e) => `${e.role}:${e.action}`), ["initiator:add_credit"]);
 });
@@ -86,7 +86,6 @@ Deno.test("SIDE_CONTRACTS.settlement_reasons, derived from SETTLEMENT_REASON_CEL
  */
 const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
   action_offers: [
-    "billing:edit_counterparty",
     "initiator:create_service_charge_billing",
     "initiator:add_credit",
   ],

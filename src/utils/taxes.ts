@@ -964,7 +964,7 @@ export function invoiceTaxAsOf(invoice: {
  */
 export function buildInvoiceTaxContext(
   invoice: {
-    organization?: TaxOrganizationAxes | null;
+    counterparty?: TaxOrganizationAxes | null;
     tax_exempt?: boolean | null;
     destinations?: ReadonlyArray<(TaxDestination & TaxSourcingDestination) | null | undefined>;
     date: string;
@@ -973,7 +973,7 @@ export function buildInvoiceTaxContext(
   origin: JurisdictionType,
 ): DocumentTaxContext {
   return buildDocumentTaxContext({
-    organization: invoice.organization,
+    organization: invoice.counterparty,
     documentExempt: invoice.tax_exempt,
     destinations: invoice.destinations,
     origin,

@@ -77,7 +77,7 @@ Deno.test("CreateOrganizationInput shows custom error for empty name", () => {
 Deno.test("CreateOrderInput shows custom error for empty destinations", () => {
   const input = {
     uid: "testorder10000000000",
-    organization: { uid: "testorg1000000000000" },
+    counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     dates: {
       delivery_start: "2026-01-01",

@@ -110,8 +110,8 @@ export const FULFILLMENT_TO_CARDS_FIELDS: CollectionRule["fields"] = [
     transform: "eventCardSubject(number, subject, action) → '#NUM - <Action> [Subject]'",
   },
   { source: ["subject"], target: ["subject"] },
-  { source: ["organization", "uid"], target: ["organization", "uid"] },
-  { source: ["organization", "path"], target: ["organization", "path"] },
+  { source: ["counterparty", "uid"], target: ["organization", "uid"] },
+  { source: ["counterparty", "path"], target: ["organization", "path"] },
   {
     source: ["destinations", "delivery"],
     target: ["destination"],
@@ -285,8 +285,8 @@ const resetFulfillmentRules: CollectionRule[] = [
       { source: ["uid"], target: ["uid"] },
       { source: ["number"], target: ["number"] },
       { source: ["status"], target: ["status"] },
-      { source: ["organization", "uid"], target: ["organization", "uid"] },
-      { source: ["organization", "path"], target: ["organization", "path"] },
+      { source: ["counterparty", "uid"], target: ["counterparty", "uid"] },
+      { source: ["counterparty", "path"], target: ["counterparty", "path"] },
       {
         source: ["destinations"],
         target: ["destinations"],

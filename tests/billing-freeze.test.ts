@@ -7,7 +7,6 @@ import { INVOICE_FIELD_CLASSES, INVOICE_FIELD_FREEZE, type InvoiceFieldClass, ty
 import { billingLineMoneyAgrees, frozenBillingChanges, frozenBillingMessage } from "../src/utils/billing-freeze.ts";
 
 const ACCOUNT = { receivable: "ledger_account", payable: "ledger_account" } as const;
-const WHO = { receivable: "organization", payable: "supplier" } as const;
 
 const line = (side: Side, uid: string, over: Record<string, unknown> = {}) => ({
   uid,
@@ -33,7 +32,7 @@ const doc = (side: Side, status: InvoiceStatusType, paid = 0) => ({
   due_date: null,
   reference: "A",
   subject: "S",
-  [WHO[side]]: { uid: "who1", name: "Golden" },
+  counterparty: { uid: "who1", name: "Golden" },
   items: [DIVIDER, line(side, "a"), line(side, "b")],
 });
 const STATES = (side: Side) => ({
@@ -49,12 +48,12 @@ const settled = (classes: InvoiceFieldClass[], onVoid = classes) => ({ draft: []
 
 for (const side of ["receivable", "payable"] as const) {
   Deno.test(`299 ${side}: the settled header refuses the counterparty and the date, and takes its text`, () => {
-    assertEquals(each(side, () => ({ [WHO[side]]: { uid: "who2" }, date: "2026-07-16T00:00:00.000-05:00" })), settled(["counterparty", "date"]));
+    assertEquals(each(side, () => ({ counterparty: { uid: "who2" }, date: "2026-07-16T00:00:00.000-05:00" })), settled(["counterparty", "date"]));
     assertEquals(each(side, () => ({ reference: "B", subject: "T", due_date: "2026-08-01T00:00:00.000-05:00" })), settled([]));
   });
 
   Deno.test(`${side}: an echo is never refused: a snapshot by uid, a line by value`, () => {
-    assertEquals(each(side, (d) => ({ ...d, [WHO[side]]: { uid: "who1" } })), settled([]));
+    assertEquals(each(side, (d) => ({ ...d, counterparty: { uid: "who1" } })), settled([]));
     assertEquals(each(side, () => ({})), settled([]));
   });
 

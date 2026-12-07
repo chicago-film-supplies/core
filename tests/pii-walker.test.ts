@@ -292,7 +292,7 @@ Deno.test("walker: masks destination instructions on OrderSchema", async () => {
     uid: "o1000000000000000000",
     number: 1,
     status: "draft",
-    organization: {
+    counterparty: {
       uid: "org10000000000000000",
       // The customer name lives in the CHAIN now (api-cloudrun#780), and it
       // still carries `pii: "mask"` there — which is what this walker checks.
@@ -331,7 +331,7 @@ Deno.test("walker: masks destination instructions on OrderSchema", async () => {
   assertNotEquals(out.destinations[0].delivery.instructions, "key under mat, ask for John");
   assertNotEquals(out.destinations[0].collection.instructions, "ring bell at studio 4B");
   // Organization name is also mask-tagged.
-  assertNotEquals(out.organization.name, "Acme Inc");
+  assertNotEquals(out.counterparty.path[0].name, "Acme Inc");
 });
 
 Deno.test("walker: masks the DESTINATION divider name, passes group names and every description", async () => {
@@ -341,7 +341,7 @@ Deno.test("walker: masks the DESTINATION divider name, passes group names and ev
     uid: "o2000000000000000000",
     number: 2,
     status: "draft",
-    organization: { uid: "org10000000000000000", name: "Acme", xero_id: null },
+    counterparty: { uid: "org10000000000000000", name: "Acme", xero_id: null },
     destinations: [],
     items: [
       {
@@ -540,7 +540,7 @@ function orderWithAddresses(): Record<string, unknown> {
     uid: "o3000000000000000000",
     number: 3,
     status: "draft",
-    organization: {
+    counterparty: {
       uid: "org10000000000000000",
       name: "Lakeshore Pictures",
       xero_id: null,
@@ -563,14 +563,14 @@ Deno.test("gate: every scalar under a masked Address is OFFERED to the strategy"
   // The exact set that leaked. A tag the walker never offers is a tag that does
   // nothing — which is not something a presence check can see.
   const required = [
-    "organization.billing_address.street:mask",
-    "organization.billing_address.full:mask",
-    "organization.billing_address.name:mask",
-    "organization.billing_address.postcode:mask",
-    "organization.billing_address.mapbox_id:mask",
-    "organization.billing_address.address_coordinates.latitude:mask",
-    "organization.billing_address.address_coordinates.longitude:mask",
-    "organization.billing_address.user_coordinates.latitude:mask",
+    "counterparty.billing_address.street:mask",
+    "counterparty.billing_address.full:mask",
+    "counterparty.billing_address.name:mask",
+    "counterparty.billing_address.postcode:mask",
+    "counterparty.billing_address.mapbox_id:mask",
+    "counterparty.billing_address.address_coordinates.latitude:mask",
+    "counterparty.billing_address.address_coordinates.longitude:mask",
+    "counterparty.billing_address.user_coordinates.latitude:mask",
     "destinations.delivery.address.street:mask",
     "destinations.delivery.address.full:mask",
     "destinations.delivery.address.address_coordinates.latitude:mask",
@@ -589,7 +589,7 @@ Deno.test("gate: a pii:none leaf is NOT transformed (the explicit opt-out is hon
   const { seen, strategy } = probeStrategy();
   // deno-lint-ignore no-explicit-any
   applyPii(orderWithAddresses() as any, OrderSchema as any, strategy);
-  for (const path of ["organization.billing_address.city", "organization.billing_address.region"]) {
+  for (const path of ["counterparty.billing_address.city", "counterparty.billing_address.region"]) {
     assert(
       !seen.some((s) => s.startsWith(`${path}:`)),
       `"${path}" is tagged pii:"none" but the walker still handed it to the strategy`,
@@ -601,7 +601,7 @@ Deno.test("gate: no identifying address string survives a masking pass", async (
   const { OrderSchema } = await import("../src/schemas/order.ts");
   // deno-lint-ignore no-explicit-any
   const out = applyPii(orderWithAddresses() as any, OrderSchema as any, stringOnly) as any;
-  const billing = out.organization.billing_address;
+  const billing = out.counterparty.billing_address;
   for (const leaf of ["street", "full", "name", "postcode", "mapbox_id"]) {
     assertEquals(billing[leaf], "XXX", `billing_address.${leaf} survived unmasked`);
   }

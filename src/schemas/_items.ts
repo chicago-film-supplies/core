@@ -62,7 +62,7 @@
  *   it differed only because of how many grain-specific fields happened to
  *   precede it. Accretion, not design.
  * - No `items.*` column is default-visible: all three `displayDefaults.columns`
- *   are `number`, `organization.path`, `subject`, `status` (+ `reference` on
+ *   are `number`, `counterparty.path`, `subject`, `status` (+ `reference` on
  *   invoices). So item key order reaches the column PICKER and nothing else.
  *
  * Keeping `type` ahead of the spread preserves the head every grain already

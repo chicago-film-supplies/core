@@ -157,8 +157,8 @@ Deno.test("getInitialValues — custom types (FirestoreTimestamp) are omitted", 
 
 Deno.test("getInitialValues — nested objects are recursed", () => {
   const result = getInitialValues(OrderSchema);
-  assertEquals(typeof result.organization, "object");
-  const org = result.organization as unknown as Record<string, unknown>;
+  assertEquals(typeof result.counterparty, "object");
+  const org = result.counterparty as unknown as Record<string, unknown>;
   // `name` is gone from the snapshot (api-cloudrun#780); `path` is what the
   // form seeds now, and `uid` is still the addressed organization.
   assertEquals("name" in org, false);

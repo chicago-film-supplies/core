@@ -213,7 +213,7 @@ const purchaseCustodyRules: CollectionRule[] = [
     fields: [
       { source: ["items"], target: ["items"], transform: "syncReceiptContent — dividers and Buy / Subrent rows, quantity_ordered the purchase's" },
       { source: ["destinations"], target: ["destinations"], transform: "each pair follows its divider" },
-      { source: ["supplier"], target: ["supplier"], transform: "taken whole (an atom)" },
+      { source: ["counterparty"], target: ["counterparty"], transform: "taken whole (an atom)" },
       { source: ["subject"], target: ["subject"] },
       { source: ["status"], target: ["status"], transform: "a copy" },
       { source: ["number"], target: ["number"], transform: "a copy" },
@@ -455,7 +455,7 @@ const purchaseCardRules: CollectionRule[] = [
       { source: ["items", "path"], target: ["action"], transform: "computeCardActionFromPurchase — send_back while any Subrent booking has units in custody" },
       { source: ["destinations", "dates", "collection_end"], target: ["dates", "start"], transform: "purchaseCardDue — the earliest due-back among open Subrent bookings, read off each booking's leg's pair" },
       { source: ["number"], target: ["purchases", "number"] },
-      { source: ["supplier"], target: ["purchases", "supplier"] },
+      { source: ["counterparty"], target: ["purchases", "supplier"] },
       { source: ["uid"], target: ["sources"], transform: "[{ collection: \"purchases\", uid }]" },
     ],
   },
@@ -681,7 +681,7 @@ const createPurchaseBillRules: CollectionRule[] = [
         transform: "the row settles the bill (`billing.collection: \"purchase-bills\"`)",
       },
       {
-        source: ["supplier", "uid"],
+        source: ["counterparty", "uid"],
         target: ["uid_counterparty"],
         transform: "denormalized for per-supplier reporting",
       },

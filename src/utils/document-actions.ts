@@ -156,7 +156,7 @@ export type BillingAuthorship = "cfs" | "pushed" | "linked";
  */
 export interface ActionSide {
   /** The operator-facing nouns, for refusal messages only. */
-  nouns: Readonly<Record<DocumentActionRole, string>>;
+  nouns: Readonly<Record<DocumentActionRole | "counterparty", string>>;
   /** Who authored a billing document. A `linked` document's money is Xero's, so CFS neither voids nor pushes it once settled. */
   authorship(doc: object): BillingAuthorship;
   /**
@@ -195,20 +195,20 @@ export interface ActionSide {
 /** The two sides' action data. */
 export const ACTION_SIDES: Readonly<Record<Side, ActionSide>> = {
   receivable: {
-    nouns: { initiator: "order", billing: "invoice", credit: "credit note" },
+    nouns: { initiator: "order", billing: "invoice", credit: "credit note", counterparty: "organization" },
     authorship: () => "cfs",
     takesSettlement: () => true,
     trackingReachesXero: () => true,
     pushCreates: false,
-    counterparty: (doc) => (doc as { organization?: { xero_id: string | null } }).organization?.xero_id ?? null,
+    counterparty: (doc) => (doc as { counterparty?: { xero_id?: string | null } }).counterparty?.xero_id ?? null,
   },
   payable: {
-    nouns: { initiator: "purchase", billing: "bill", credit: "supplier credit" },
+    nouns: { initiator: "purchase", billing: "bill", credit: "supplier credit", counterparty: "supplier" },
     authorship: (doc) => (doc as { origin?: string }).origin === "linked" ? "linked" : "pushed",
     takesSettlement: (doc) => (doc as { xero_document?: string }).xero_document === "invoice",
     trackingReachesXero: (doc) => (doc as { xero_document?: string }).xero_document === "invoice",
     pushCreates: true,
-    counterparty: (doc) => (doc as { supplier?: { uid: string } }).supplier?.uid ?? null,
+    counterparty: (doc) => (doc as { counterparty?: { uid: string } }).counterparty?.uid ?? null,
   },
 };
 
@@ -244,13 +244,6 @@ export type ActionOfferKey = `${DocumentActionRole}:${DocumentActionId}`;
  * `tests/sided.test.ts` holds every key to a baseline that only shrinks.
  */
 export const ACTION_OFFER_CELLS: Readonly<Partial<Record<ActionOfferKey, SidedCell<true>>>> = {
-  "billing:edit_counterparty": {
-    only: "receivable",
-    value: true,
-    kind: "gap",
-    reason: "a bill's supplier cannot be changed: `UpdatePurchaseBillInput` has no `supplier`",
-    removed_by: "Phase 8 (ruling 50)",
-  },
   "initiator:create_service_charge_billing": {
     only: "receivable",
     value: true,
@@ -1019,14 +1012,14 @@ export function assertBillingAction<S extends Side>(
 
 /** A credit, per side, as the offers read it. */
 export interface CreditOfferDocuments {
-  receivable: Pick<CreditNote, "uid" | "status" | "remaining_credit_cents"> & { organization: { xero_id: string | null } };
-  payable: Pick<PurchaseCredit, "uid" | "status" | "remaining_credit_cents" | "supplier">;
+  receivable: Pick<CreditNote, "uid" | "status" | "remaining_credit_cents"> & { counterparty: { xero_id: string | null } };
+  payable: Pick<PurchaseCredit, "uid" | "status" | "remaining_credit_cents" | "counterparty">;
 }
 
 /** A billing document a credit might be allocated to, per side. */
 export interface AllocationTargets {
-  receivable: { status: InvoiceStatusType; totals: { amount_due_cents: number }; organization: { xero_id: string | null } };
-  payable: { status: InvoiceStatusType; totals: { amount_due_cents: number }; supplier: { uid: string } } & Pick<PurchaseBill, "xero_document">;
+  receivable: { status: InvoiceStatusType; totals: { amount_due_cents: number }; counterparty: { xero_id: string | null } };
+  payable: { status: InvoiceStatusType; totals: { amount_due_cents: number }; counterparty: { uid: string } } & Pick<PurchaseBill, "xero_document">;
 }
 
 /** A settlement row drawing on a credit, as the credit's offers read it. */

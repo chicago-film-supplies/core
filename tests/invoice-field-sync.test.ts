@@ -129,7 +129,7 @@ Deno.test("orderInvoiceSharedFields: classified once, nothing unhandled", () => 
   assert(a === orderInvoiceSharedFields(), "memoized");
   assert(a.line.some((f) => f.path === "quantity" && f.kind === "propagated"));
   assert(a.pair.some((f) => f.path === "dates.delivery_start" && f.kind === "propagated"));
-  assert(a.doc.some((f) => f.path === "organization" && f.kind === "atom"));
+  assert(a.doc.some((f) => f.path === "counterparty" && f.kind === "atom"));
 });
 
 // ── Items ────────────────────────────────────────────────────────────────────

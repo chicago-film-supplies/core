@@ -20,20 +20,20 @@
  *
  * ⚠️ **Purchases, purchase bills and supplier credits keep the snapshot too —
  * DECIDED by the owner, 2026-10-06 (api-cloudrun#1224): NO cascade.** Their
- * `supplier` is the same point-in-time `{uid, name}` (`schemas/purchase.ts`).
+ * `counterparty` is point-in-time too (`SupplierSnapshot`, `schemas/common.ts`).
  * Three reasons, each sufficient on its own:
  *
  * 1. **The Xero contact is not renamed either.** `updateSupplier` deliberately
  *    leaves it alone, so a cascaded bill or credit would disagree with the Xero
  *    document it was pushed as.
  * 2. **It would loosen two equality invariants** — receipt↔purchase and
- *    bill/credit↔purchase, which the writers assert on the whole `{uid, name}` —
+ *    bill/credit↔purchase, which the writers assert on the whole snapshot —
  *    to compare the uid only.
  * 3. **It would only half-fix search.** Closed purchases keep the old name
  *    regardless, so a rename would leave the index split by status.
  *
  * The real need — "find this supplier's purchases after a rename" — is met by
- * filtering on `supplier.uid`, which all three Typesense aliases index. A name
+ * filtering on `counterparty.uid`, which all three Typesense aliases index. A name
  * search for the OLD name finding an open purchase is therefore expected, not a
  * gap.
  *

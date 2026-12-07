@@ -17,11 +17,11 @@ import { typesenseAddressFields } from "./types.ts";
  */
 export const fulfillments: TypesenseCollectionConfig = {
   alias: "fulfillments",
-  version: 8,
+  version: 9,
   firestoreCollection: "fulfillments",
-  collectionName: "fulfillments_v8",
+  collectionName: "fulfillments_v9",
   schema: {
-    name: "fulfillments_v8",
+    name: "fulfillments_v9",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -35,9 +35,9 @@ export const fulfillments: TypesenseCollectionConfig = {
       { name: "reference", type: "string", stem: true, sort: true, optional: true },
       { name: "uid_store", type: "string", facet: true },
       { name: "date_fs", type: "int64", sort: true, index: true, facet: false },
-      { name: "organization", type: "object" },
-      { name: "organization.uid", type: "string", facet: true, optional: true },
-      { name: "organization.name", type: "string", sort: true, stem: true, facet: false },
+      { name: "counterparty", type: "object" },
+      { name: "counterparty.uid", type: "string", facet: true, optional: true },
+      { name: "counterparty.name", type: "string", sort: true, stem: true, facet: false },
       { name: "dates", type: "object" },
       { name: "dates.delivery_start_fs", type: "int64", sort: true, index: true, facet: false, optional: true },
       { name: "dates.delivery_end_fs", type: "int64", sort: true, index: true, facet: false, optional: true },
@@ -105,7 +105,7 @@ export const fulfillments: TypesenseCollectionConfig = {
   synonyms: [],
   pulseShards: 1,
   displayDefaults: {
-    columns: ["number", "organization.name", "subject", "dates.delivery_start_fs", "dates.collection_start_fs", "status", "due_at_fs"],
+    columns: ["number", "counterparty.name", "subject", "dates.delivery_start_fs", "dates.collection_start_fs", "status", "due_at_fs"],
     filters: { status: [] },
   },
 };

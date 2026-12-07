@@ -2158,7 +2158,7 @@ export const OrderItem: z.ZodType<OrderItemType> = z.discriminatedUnion("type", 
  */
 export interface CreateOrderInputType {
   uid: string;
-  organization: { uid: string };
+  counterparty: { uid: string };
   /**
    * A new order starts in a PLAN status: `draft`, `quoted` or `committed`
    * (`INITIATOR_CREATE_STATUSES`, shared with the purchase). `active`/`complete` are read off custody,
@@ -2202,7 +2202,7 @@ export interface CreateOrderInputType {
 /** Input schema for creating an order. */
 export const CreateOrderInput: z.ZodType<CreateOrderInputType> = z.object({
   uid: FirestoreId,
-  organization: z.object({ uid: FirestoreId }),
+  counterparty: z.object({ uid: FirestoreId }),
   status: z.enum(INITIATOR_CREATE_STATUSES),
   tax_exempt: z.boolean().optional(),
   uid_store: FirestoreId.nullable().optional(),
@@ -2228,7 +2228,7 @@ export const CreateOrderInput: z.ZodType<CreateOrderInputType> = z.object({
  */
 export interface UpdateOrderInputType {
   uid?: string;
-  organization?: { uid: string };
+  counterparty?: { uid: string };
   status?: OrderStatusType;
   /**
    * Absent = leave unchanged; `false` = this order asserts no exemption.
@@ -2260,7 +2260,7 @@ export interface UpdateOrderInputType {
 /** Input schema for updating an order. */
 export const UpdateOrderInput: z.ZodType<UpdateOrderInputType> = z.object({
   uid: FirestoreId.optional(),
-  organization: z.object({ uid: FirestoreId }).optional(),
+  counterparty: z.object({ uid: FirestoreId }).optional(),
   status: OrderStatus.optional(),
   tax_exempt: z.boolean().optional(),
   uid_store: FirestoreId.nullable().optional(),
@@ -2807,7 +2807,7 @@ export interface Order {
   uid: string;
   number: number;
   status: OrderStatusType;
-  organization: DocumentOrganizationSnapshotType;
+  counterparty: DocumentOrganizationSnapshotType;
   destinations: DocDestinationType[];
   items: OrderDocItemType[];
   // `tax_profile` was DELETED from this interface (#596). Its docblock
@@ -3025,7 +3025,7 @@ export const OrderSchema: z.ZodType<Order> = z.strictObject({
   uid: FirestoreId.meta({ propagate: false }),
   number: z.int().meta({ column: true, label: "#", linkTo: "orderDetail", propagate: false, xero: true }),
   status: OrderStatus.meta({ column: true, label: "Status", propagate: false }),
-  organization: OrderDocOrganization.meta({ label: "Organization", propagate: true }),
+  counterparty: OrderDocOrganization.meta({ label: "Organization", propagate: true }),
   destinations: z.array(DocDestination).min(1).superRefine(checkExchangePairs),
   // "Item" prefixes every column under here, which is what keeps
   // `items.price.taxes.rate` ("Item Tax Rate") distinct from the order-level
@@ -3136,7 +3136,7 @@ export const OrderSchema: z.ZodType<Order> = z.strictObject({
   title: "Order",
   collection: "orders",
   displayDefaults: {
-    columns: ["number", "organization.path", "subject", "status"],
+    columns: ["number", "counterparty.path", "subject", "status"],
     filters: { status: [] },
     sort: { column: "number", direction: "desc" },
   },

@@ -2772,8 +2772,26 @@ export const OrgPathNode: z.ZodType<OrgPathNodeType> = z.strictObject({
 
 // ── Document organization snapshot ──────────────────────────────────
 
-/** The customer-organization snapshot embedded on an order/invoice/credit note. */
-export interface DocumentOrganizationSnapshotType {
+/**
+ * **Who a document is with, under the one key `counterparty` on all eight sided
+ * documents** (one-document-model ruling 50): a customer organization on the
+ * receivable side, a supplier on the payable one. Both state `uid` and `path`,
+ * so one reader labels either (`composeOrgName(doc.counterparty.path)`); a
+ * supplier is a chain of one.
+ *
+ * - order, invoice, credit note — {@link DocumentOrganizationSnapshot}, which adds
+ *   the customer's Xero contact, tax axes and billing address;
+ * - fulfillment — {@link OrgSnapshotCore} alone;
+ * - purchase, receipt, bill, supplier credit — {@link SupplierSnapshot}. A
+ *   supplier's Xero contact is read from its own document when a bill is pushed.
+ */
+export interface CounterpartySnapshotType {
+  uid: string | null;
+  path: OrgPathNodeType[];
+}
+
+/** The customer snapshot an order, invoice or credit note carries as its `counterparty`. */
+export interface DocumentOrganizationSnapshotType extends CounterpartySnapshotType {
   uid: string | null;
   /**
    * The customer's position in the organization tree AT THE MOMENT THIS
@@ -2910,7 +2928,7 @@ export interface DocumentOrganizationSnapshotType {
  * fixtures under hex ids, api-cloudrun#774). Prod holds none.
  */
 function checkDocumentOrganizationSnapshot(
-  doc: DocumentOrganizationSnapshotType,
+  doc: CounterpartySnapshotType,
   ctx: z.RefinementCtx,
 ): void {
   const path = doc.path;
@@ -2921,7 +2939,7 @@ function checkDocumentOrganizationSnapshot(
       code: "custom",
       path: ["path", path.length - 1, "uid"],
       message:
-        `the frozen chain must END at the organization it names: path.at(-1).uid must equal uid (${doc.uid}), got ${leaf?.uid}`,
+        `the frozen chain must END at the counterparty it names: path.at(-1).uid must equal uid (${doc.uid}), got ${leaf?.uid}`,
     });
   }
 }
@@ -3098,6 +3116,29 @@ export const DocumentOrganizationSnapshot: z.ZodType<DocumentOrganizationSnapsho
   })
   .superRefine(checkDocumentOrganizationSnapshot)
   .meta({ label: "Organization" });
+
+/** The supplier snapshot a payable document carries as its `counterparty`: its name when the document was written. */
+export interface SupplierSnapshotType extends CounterpartySnapshotType {
+  uid: string;
+}
+
+/**
+ * Zod schema for {@link SupplierSnapshotType}. Its own `path` node, not
+ * {@link OrderDerivedOrgPath}: that one is headed "Organization", and the key
+ * holding this snapshot names the column.
+ */
+export const SupplierSnapshot: z.ZodType<SupplierSnapshotType> = z
+  .strictObject({
+    uid: FirestoreId,
+    path: z.array(OrgPathNode).length(1).meta({ column: true }),
+  })
+  .superRefine(checkDocumentOrganizationSnapshot)
+  .meta({ label: "Supplier" });
+
+/** A supplier as a document's `counterparty` ({@link SupplierSnapshot}): a chain of one. */
+export function buildSupplierSnapshot(supplier: { uid: string; name: string }): SupplierSnapshotType {
+  return { uid: supplier.uid, path: [{ uid: supplier.uid, name: supplier.name, derived: false }] };
+}
 
 // `DEFAULT_TAX_PROFILE` was DELETED here (api-cloudrun#596 item 3). It was the
 // profile to assume when no organization profile was in hand — a default that

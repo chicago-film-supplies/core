@@ -197,7 +197,7 @@ Deno.test("checkZeroQuantityComponents: the stored order and BOTH inputs refuse 
     const create = (childQty: number) =>
       CreateOrderInput.safeParse({
         uid: "testorder00000000001",
-        organization: { uid: "testorg0000000000001" },
+        counterparty: { uid: "testorg0000000000001" },
         status: "draft",
         destinations: [{ ...getTestDoc(OrderSchema, { uid: "x0000000000000000001", ...stamps }, NOW).destinations[0], uid: DIV_A }],
         items: inputItems(childQty),

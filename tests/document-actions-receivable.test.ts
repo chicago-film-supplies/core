@@ -236,7 +236,7 @@ Deno.test("the coverage oracle can fail — deleting a reachable action turns it
 Deno.test("a status outside the vocabulary offers nothing and asserts a refusal", () => {
   assertEquals(invoiceActionsFor(invoice("voided" as InvoiceStatusType)), []);
   assertEquals(
-    creditNoteActionsFor({ status: "voided" as CreditNoteStatusType, remaining_credit_cents: 5, organization: { xero_id: "c" } }, {
+    creditNoteActionsFor({ status: "voided" as CreditNoteStatusType, remaining_credit_cents: 5, counterparty: { xero_id: "c" } }, {
       allocations: [],
     }),
     [],
@@ -536,12 +536,12 @@ Deno.test("api-cloudrun#1332 push_to_xero: a linked issued/part_paid/paid invoic
 const cn = (status: CreditNoteStatusType, remaining = 5_000, xero_id: string | null = "contact-1"): OfferCreditNote => ({
   status,
   remaining_credit_cents: remaining,
-  organization: { xero_id },
+  counterparty: { xero_id },
 });
 const target = (status: InvoiceStatusType = "issued", due = 3_000, xero_id: string | null = "contact-1") => ({
   status,
   totals: { amount_due_cents: due },
-  organization: { xero_id },
+  counterparty: { xero_id },
 });
 
 Deno.test("credit-note actions sweep the status vocabulary", () => {

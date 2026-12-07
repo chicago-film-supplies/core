@@ -10,6 +10,7 @@
  */
 import { assert, assertEquals, assertThrows } from "@std/assert";
 import {
+  buildSupplierSnapshot,
   emptyBookingBreakdown,
   type PurchaseSaleItem,
   COA_ASSET_CODES,
@@ -340,7 +341,7 @@ function purchase(over: Record<string, unknown> = {}) {
     uid: "testpurch10000000000",
     number: 1,
     status: "active",
-    supplier: SUPPLIER,
+    counterparty: buildSupplierSnapshot(SUPPLIER),
     uid_store: "teststore10000000000",
     date: "2026-10-01T00:00:00.000-05:00",
     date_fs: mockTimestamp,
@@ -718,7 +719,7 @@ const oldHireDates = { ...nullDates, delivery_start: HIRE.start, collection_end:
 const endpoint = { uid: null };
 const pairInput = (over: Record<string, unknown> = {}) => ({ uid: PAIR_A, dates: nullDates, delivery: endpoint, collection: null, ...over });
 const createInput = (over: Record<string, unknown> = {}) => ({
-  supplier: { uid: SUPPLIER.uid },
+  counterparty: { uid: SUPPLIER.uid },
   status: "committed",
   uid_store: "teststore10000000000",
   date: "2026-10-01T00:00:00.000-05:00",
@@ -961,7 +962,7 @@ function bill(over: Record<string, unknown> = {}) {
     status: "issued",
     query_by_purchases: [P],
     number_purchases: [1],
-    supplier: SUPPLIER,
+    counterparty: buildSupplierSnapshot(SUPPLIER),
     origin: "pushed",
     xero_document: "invoice",
     xero_id: null,
@@ -1309,7 +1310,7 @@ Deno.test("classifySharedFields(PurchaseSchema, bill/credit) is fail-closed — 
   // The pair follows as the order's does.
   assertEquals(kinds["destinations[].delivery"], "atom");
   assertEquals(kinds["destinations[].dates.delivery_start"], "propagated");
-  assertEquals(kinds["supplier"], "atom");
+  assertEquals(kinds["counterparty"], "atom");
 });
 
 // ── supplier credits ─────────────────────────────────────────────────
@@ -1324,7 +1325,7 @@ function credit(over: Record<string, unknown> = {}) {
     number: 1,
     sources: [{ collection: "purchases", uid: P }],
     query_by_sources: [`purchases:${P}`],
-    supplier: SUPPLIER,
+    counterparty: buildSupplierSnapshot(SUPPLIER),
     origin: "pushed",
     reason: "adjustment",
     status: "issued",

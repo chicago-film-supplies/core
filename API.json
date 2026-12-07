@@ -1405,6 +1405,12 @@
           "doc": "Zod schema for a Counter document."
         },
         {
+          "kind": "interface",
+          "name": "CounterpartySnapshotType",
+          "declaration": "interface CounterpartySnapshotType {\n  uid: string | null;\n  path: OrgPathNodeType[];\n}",
+          "doc": "**Who a document is with, under the one key `counterparty` on all eight sided\ndocuments** (one-document-model ruling 50): a customer organization on the\nreceivable side, a supplier on the payable one. Both state `uid` and `path`,\nso one reader labels either (`composeOrgName(doc.counterparty.path)`); a\nsupplier is a chain of one.\n\n- order, invoice, credit note — {@link DocumentOrganizationSnapshot}, which adds\n  the customer's Xero contact, tax axes and billing address;\n- fulfillment — {@link OrgSnapshotCore} alone;\n- purchase, receipt, bill, supplier credit — {@link SupplierSnapshot}. A\n  supplier's Xero contact is read from its own document when a bill is pushed."
+        },
+        {
           "kind": "variable",
           "name": "CreateCardInput",
           "declaration": "const CreateCardInput: z.ZodType<CreateCardInputType>;",
@@ -1509,7 +1515,7 @@
         {
           "kind": "interface",
           "name": "CreateInvoiceInputType",
-          "declaration": "interface CreateInvoiceInputType {\n  uuid_session: string;\n  query_by_orders: string[];\n  organization: typeLiteral;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  items?: InvoiceItemInputType[];\n  destinations?: InvoiceDestinationInputType[];\n  date?: string;\n  due_date?: string;\n  subject?: string;\n  reference?: string | null;\n}",
+          "declaration": "interface CreateInvoiceInputType {\n  uuid_session: string;\n  query_by_orders: string[];\n  counterparty: typeLiteral;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  items?: InvoiceItemInputType[];\n  destinations?: InvoiceDestinationInputType[];\n  date?: string;\n  due_date?: string;\n  subject?: string;\n  reference?: string | null;\n}",
           "doc": "Input schema for POST /invoices — create an invoice from orders."
         },
         {
@@ -1557,7 +1563,7 @@
         {
           "kind": "interface",
           "name": "CreateOrderInputType",
-          "declaration": "interface CreateOrderInputType {\n  uid: string;\n  organization: typeLiteral;\n  status: InitiatorCreateStatus;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n}",
+          "declaration": "interface CreateOrderInputType {\n  uid: string;\n  counterparty: typeLiteral;\n  status: InitiatorCreateStatus;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n}",
           "doc": "Input schema for POST /orders — what the endpoint accepts."
         },
         {
@@ -1641,8 +1647,8 @@
         {
           "kind": "interface",
           "name": "CreatePurchaseInputType",
-          "declaration": "interface CreatePurchaseInputType {\n  supplier: typeLiteral;\n  status: InitiatorCreateStatus;\n  uid_store: string;\n  date: string;\n  subject?: string;\n  reference?: string | null;\n  items: PurchaseRowInputType[];\n  destinations: PurchaseDestinationInputType[];\n  uuid_session: string;\n}",
-          "doc": "Input for creating a purchase.\n\n`supplier` is a uid only — the server resolves the name, as\n`CreateTransactionInput.supplier` does, so a snapshot never disagrees with\nits document. `uid_store` is stored as sent. Items of any arm may mix (D3).\n\n⚠️ **`store` → `uid_store` (C8) has no safe order between the API and the\nmanager**: a required key on a stripping input. It ships under the 7a\nwindow's manager freeze."
+          "declaration": "interface CreatePurchaseInputType {\n  counterparty: typeLiteral;\n  status: InitiatorCreateStatus;\n  uid_store: string;\n  date: string;\n  subject?: string;\n  reference?: string | null;\n  items: PurchaseRowInputType[];\n  destinations: PurchaseDestinationInputType[];\n  uuid_session: string;\n}",
+          "doc": "Input for creating a purchase.\n\n`counterparty` is the supplier's uid only — the server resolves the name, as\n`CreateTransactionInput.supplier` does, so a snapshot never disagrees with\nits document. `uid_store` is stored as sent. Items of any arm may mix (D3).\n\n⚠️ **`store` → `uid_store` (C8) has no safe order between the API and the\nmanager**: a required key on a stripping input. It ships under the 7a\nwindow's manager freeze."
         },
         {
           "kind": "variable",
@@ -1827,7 +1833,7 @@
         {
           "kind": "interface",
           "name": "CreditNote",
-          "declaration": "interface CreditNote {\n  uid: string;\n  number: number;\n  status: CreditNoteStatusType;\n  reason: SettlementReasonType;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string | null;\n  organization: DocumentOrganizationSnapshotType;\n  items: CreditNoteDocItemType[];\n  destinations: InvoiceDocDestinationType[];\n  totals: CreditNoteDocTotals;\n  remaining_credit_cents: number;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  xero_id: string | null;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface CreditNote {\n  uid: string;\n  number: number;\n  status: CreditNoteStatusType;\n  reason: SettlementReasonType;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string | null;\n  counterparty: DocumentOrganizationSnapshotType;\n  items: CreditNoteDocItemType[];\n  destinations: InvoiceDocDestinationType[];\n  totals: CreditNoteDocTotals;\n  remaining_credit_cents: number;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  xero_id: string | null;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A credit note issued to an organization."
         },
         {
@@ -2368,7 +2374,7 @@
           "kind": "interface",
           "name": "DocumentOrganizationSnapshotType",
           "declaration": "interface DocumentOrganizationSnapshotType {\n  uid: string | null;\n  path: OrgPathNodeType[];\n  crms_id?: number | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  xero_id: string | null;\n  billing_address?: AddressType | null;\n}",
-          "doc": "The customer-organization snapshot embedded on an order/invoice/credit note."
+          "doc": "The customer snapshot an order, invoice or credit note carries as its `counterparty`."
         },
         {
           "kind": "typeAlias",
@@ -2661,7 +2667,7 @@
         {
           "kind": "interface",
           "name": "Fulfillment",
-          "declaration": "interface Fulfillment {\n  uid: string;\n  number: number;\n  status: FulfillmentOrderStatusType;\n  organization: typeLiteral;\n  destinations: DocDestinationType[];\n  items: FulfillmentItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Fulfillment {\n  uid: string;\n  number: number;\n  status: FulfillmentOrderStatusType;\n  counterparty: typeLiteral;\n  destinations: DocDestinationType[];\n  items: FulfillmentItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Sanitized order document for the fulfillment client view.\nMirrors the order by uid — one fulfillment doc per order."
         },
         {
@@ -3117,7 +3123,7 @@
         {
           "kind": "interface",
           "name": "Invoice",
-          "declaration": "interface Invoice {\n  uid: string;\n  number: number;\n  status: InvoiceStatusType;\n  query_by_orders: string[];\n  number_orders: number[];\n  query_by_out_of_service?: string[];\n  tax_exempt?: boolean | null;\n  uid_store?: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_date: string | null;\n  due_date_fs: FirestoreTimestampType | null;\n  subject: string;\n  reference: string | null;\n  organization: DocumentOrganizationSnapshotType;\n  destinations: InvoiceDocDestinationType[];\n  items: InvoiceDocItemType[];\n  totals: InvoiceDocTotalsType;\n  xero_id: string | null;\n  pdf_versions: Array<typeLiteral>;\n  crms_id?: number | null;\n  crms_opportunity_ids?: number[];\n  voided_at?: FirestoreTimestampType;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Invoice {\n  uid: string;\n  number: number;\n  status: InvoiceStatusType;\n  query_by_orders: string[];\n  number_orders: number[];\n  query_by_out_of_service?: string[];\n  tax_exempt?: boolean | null;\n  uid_store?: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_date: string | null;\n  due_date_fs: FirestoreTimestampType | null;\n  subject: string;\n  reference: string | null;\n  counterparty: DocumentOrganizationSnapshotType;\n  destinations: InvoiceDocDestinationType[];\n  items: InvoiceDocItemType[];\n  totals: InvoiceDocTotalsType;\n  xero_id: string | null;\n  pdf_versions: Array<typeLiteral>;\n  crms_id?: number | null;\n  crms_opportunity_ids?: number[];\n  voided_at?: FirestoreTimestampType;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "An invoice document in the invoices Firestore collection."
         },
         {
@@ -4299,7 +4305,7 @@
         {
           "kind": "interface",
           "name": "Order",
-          "declaration": "interface Order {\n  uid: string;\n  number: number;\n  status: OrderStatusType;\n  organization: DocumentOrganizationSnapshotType;\n  destinations: DocDestinationType[];\n  items: OrderDocItemType[];\n  tax_exempt?: boolean | null;\n  uid_store?: string | null;\n  totals: OrderDocTotalsType;\n  invoices: Array<typeLiteral>;\n  query_by_invoices: string[];\n  credit_notes: Array<typeLiteral>;\n  query_by_credit_notes: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  bookings_breakdown: BookingBreakdown;\n  crms_id: number | null;\n  crms_status?: string;\n  subject: string;\n  reference: string | null;\n  xero_id: string | null;\n  uid_thread: string;\n  version: number;\n  created_by?: ActorRefType | null;\n  updated_by?: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Order {\n  uid: string;\n  number: number;\n  status: OrderStatusType;\n  counterparty: DocumentOrganizationSnapshotType;\n  destinations: DocDestinationType[];\n  items: OrderDocItemType[];\n  tax_exempt?: boolean | null;\n  uid_store?: string | null;\n  totals: OrderDocTotalsType;\n  invoices: Array<typeLiteral>;\n  query_by_invoices: string[];\n  credit_notes: Array<typeLiteral>;\n  query_by_credit_notes: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  bookings_breakdown: BookingBreakdown;\n  crms_id: number | null;\n  crms_status?: string;\n  subject: string;\n  reference: string | null;\n  xero_id: string | null;\n  uid_thread: string;\n  version: number;\n  created_by?: ActorRefType | null;\n  updated_by?: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full order document schema (Firestore document shape).\nUsed for validation before writing to Firestore."
         },
         {
@@ -5319,13 +5325,13 @@
         {
           "kind": "interface",
           "name": "Purchase",
-          "declaration": "interface Purchase {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  supplier: UidNameRefType;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  subject: string;\n  reference: string | null;\n  items: PurchaseRow[];\n  destinations: PurchaseDestination[];\n  totals: InitiatorTotalsType;\n  query_by_products: string[];\n  query_by_orders: string[];\n  query_by_item_types: PurchaseItemTypeType[];\n  query_by_bills: string[];\n  bills: Array<typeLiteral>;\n  credits: Array<typeLiteral>;\n  query_by_credits: string[];\n  bookings_breakdown: BookingBreakdown;\n  uid_thread?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Purchase {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  counterparty: SupplierSnapshotType;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  subject: string;\n  reference: string | null;\n  items: PurchaseRow[];\n  destinations: PurchaseDestination[];\n  totals: InitiatorTotalsType;\n  query_by_products: string[];\n  query_by_orders: string[];\n  query_by_item_types: PurchaseItemTypeType[];\n  query_by_bills: string[];\n  bills: Array<typeLiteral>;\n  credits: Array<typeLiteral>;\n  query_by_credits: string[];\n  bookings_breakdown: BookingBreakdown;\n  uid_thread?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A purchase order placed with a supplier."
         },
         {
           "kind": "interface",
           "name": "PurchaseBill",
-          "declaration": "interface PurchaseBill {\n  uid: string;\n  number: number;\n  query_by_purchases: string[];\n  number_purchases: number[];\n  status: InvoiceStatusType;\n  supplier: UidNameRefType;\n  origin: PurchaseDocumentOriginType;\n  xero_document: PurchaseBillXeroDocumentType;\n  xero_id: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_date: string | null;\n  due_date_fs: FirestoreTimestampType | null;\n  subject: string;\n  reference: string | null;\n  items: PurchaseDocumentRow[];\n  destinations: PurchaseDocDestination[];\n  totals: PurchaseBillTotals;\n  voided_at?: FirestoreTimestampType;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface PurchaseBill {\n  uid: string;\n  number: number;\n  query_by_purchases: string[];\n  number_purchases: number[];\n  status: InvoiceStatusType;\n  counterparty: SupplierSnapshotType;\n  origin: PurchaseDocumentOriginType;\n  xero_document: PurchaseBillXeroDocumentType;\n  xero_id: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_date: string | null;\n  due_date_fs: FirestoreTimestampType | null;\n  subject: string;\n  reference: string | null;\n  items: PurchaseDocumentRow[];\n  destinations: PurchaseDocDestination[];\n  totals: PurchaseBillTotals;\n  voided_at?: FirestoreTimestampType;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A supplier bill against one or more purchases."
         },
         {
@@ -5421,7 +5427,7 @@
         {
           "kind": "interface",
           "name": "PurchaseCredit",
-          "declaration": "interface PurchaseCredit {\n  uid: string;\n  number: number;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  supplier: UidNameRefType;\n  origin: PurchaseDocumentOriginType;\n  reason: SettlementReasonType;\n  status: PurchaseCreditStatusType;\n  xero_id: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string | null;\n  items: PurchaseDocumentRow[];\n  destinations: PurchaseDocDestination[];\n  totals: CreditNoteDocTotals;\n  remaining_credit_cents: number;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface PurchaseCredit {\n  uid: string;\n  number: number;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  counterparty: SupplierSnapshotType;\n  origin: PurchaseDocumentOriginType;\n  reason: SettlementReasonType;\n  status: PurchaseCreditStatusType;\n  xero_id: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string | null;\n  items: PurchaseDocumentRow[];\n  destinations: PurchaseDocDestination[];\n  totals: CreditNoteDocTotals;\n  remaining_credit_cents: number;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A supplier credit (ACCPAYCREDIT) against one purchase."
         },
         {
@@ -5745,7 +5751,7 @@
         {
           "kind": "interface",
           "name": "PurchaseReceipt",
-          "declaration": "interface PurchaseReceipt {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  supplier: UidNameRefType;\n  destinations: PurchaseDestination[];\n  items: PurchaseReceiptItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_uid_store: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface PurchaseReceipt {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  counterparty: SupplierSnapshotType;\n  destinations: PurchaseDestination[];\n  items: PurchaseReceiptItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_uid_store: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A purchase receipt: the custody projection of one purchase, keyed by its uid."
         },
         {
@@ -6991,6 +6997,18 @@
           "doc": "Zod schema for Supplier."
         },
         {
+          "kind": "variable",
+          "name": "SupplierSnapshot",
+          "declaration": "const SupplierSnapshot: z.ZodType<SupplierSnapshotType>;",
+          "doc": "Zod schema for {@link SupplierSnapshotType}. Its own `path` node, not\n{@link OrderDerivedOrgPath}: that one is headed \"Organization\", and the key\nholding this snapshot names the column."
+        },
+        {
+          "kind": "interface",
+          "name": "SupplierSnapshotType",
+          "declaration": "interface SupplierSnapshotType {\n  uid: string;\n}",
+          "doc": "The supplier snapshot a payable document carries as its `counterparty`: its name when the document was written."
+        },
+        {
           "kind": "interface",
           "name": "SyncErrorLogRecord",
           "declaration": "interface SyncErrorLogRecord {\n  level: LogLevelType;\n  msg: \"sync_error\";\n  ts: string;\n  sync_service: string;\n  document_path?: string;\n  operation?: string;\n  error_name?: string;\n  error_message?: string;\n  error_stack?: string;\n  request_id?: string;\n  method?: string;\n  path?: string;\n  route?: string;\n  user_id?: string;\n  trace_id?: string;\n  span_id?: string;\n}",
@@ -7857,7 +7875,7 @@
         {
           "kind": "interface",
           "name": "UpdateInvoiceInputType",
-          "declaration": "interface UpdateInvoiceInputType {\n  organization?: typeLiteral;\n  status?: \"issued\";\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  items?: InvoiceItemInputType[];\n  destinations?: InvoiceDestinationInputType[];\n  date?: string;\n  due_date?: string | null;\n  subject?: string;\n  reference?: string | null;\n  version: number;\n}",
+          "declaration": "interface UpdateInvoiceInputType {\n  counterparty?: typeLiteral;\n  status?: \"issued\";\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  items?: InvoiceItemInputType[];\n  destinations?: InvoiceDestinationInputType[];\n  date?: string;\n  due_date?: string | null;\n  subject?: string;\n  reference?: string | null;\n  version: number;\n}",
           "doc": "Input schema for PUT /invoices/:uid — partial update."
         },
         {
@@ -7905,7 +7923,7 @@
         {
           "kind": "interface",
           "name": "UpdateOrderInputType",
-          "declaration": "interface UpdateOrderInputType {\n  uid?: string;\n  organization?: typeLiteral;\n  status?: OrderStatusType;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations?: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n  version: number;\n}",
+          "declaration": "interface UpdateOrderInputType {\n  uid?: string;\n  counterparty?: typeLiteral;\n  status?: OrderStatusType;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations?: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n  version: number;\n}",
           "doc": "Input schema for PUT /orders/:uid — partial update."
         },
         {
@@ -7977,7 +7995,7 @@
         {
           "kind": "interface",
           "name": "UpdatePurchaseBillInputType",
-          "declaration": "interface UpdatePurchaseBillInputType {\n  version: number;\n  status?: \"issued\";\n  date?: string;\n  due_date?: string;\n  subject?: string;\n  reference?: string | null;\n  items?: PurchaseBillRowInputType[];\n  destinations?: PurchaseBillDestinationInputType[];\n}",
+          "declaration": "interface UpdatePurchaseBillInputType {\n  version: number;\n  status?: \"issued\";\n  date?: string;\n  due_date?: string;\n  counterparty?: typeLiteral;\n  subject?: string;\n  reference?: string | null;\n  items?: PurchaseBillRowInputType[];\n  destinations?: PurchaseBillDestinationInputType[];\n}",
           "doc": "Input for editing a bill (`PUT /purchase-bills/{uid}`). `items`, when present,\nis the WHOLE array in its new order, the invoice's shape (one-document-model\nPhase 5): a row it omits is removed. Refused per field class once the bill is\nsettled (`INVOICE_FIELD_FREEZE`); a settled linked bill takes a tracking edit\nalone. An accepted edit is pushed to Xero through the ACCPAY edit push (D5).\n\n`destinations`, when present, edits the pairs it names, each stated whole; a\npair it leaves out is unchanged. A pair's membership follows its divider in\n`items`, as on an invoice.\n\n`status: \"issued\"` ISSUES a draft bill, the invoice's twin (one-document-model\nruling 160): the writer asserts the catalog's `issue` and enqueues the bill's\nfirst Xero post. It is the only status this input takes: a bill is voided\nthrough its own route (`VoidBillingInput`, the invoice's too), and every other status is\nderived from the settlement fold."
         },
         {
@@ -8474,6 +8492,14 @@
           "name": "billsOutOfService",
           "signature": "billsOutOfService(line: OutOfServiceLinkCarrier): boolean",
           "doc": "Whether a line bills an out-of-service record at all. Reads a CLAIM as a\nnon-empty list: an invoice line states `[]` (ruling 204), a payable line\nomits the key, and both bill no record.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "buildSupplierSnapshot",
+          "signature": "buildSupplierSnapshot(supplier: typeLiteral): SupplierSnapshotType",
+          "doc": "A supplier as a document's `counterparty` ({@link SupplierSnapshot}): a chain of one.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -10212,6 +10238,12 @@
           "doc": "Coordinates object (latitude/longitude)."
         },
         {
+          "kind": "interface",
+          "name": "CounterpartySnapshotType",
+          "declaration": "interface CounterpartySnapshotType {\n  uid: string | null;\n  path: OrgPathNodeType[];\n}",
+          "doc": "**Who a document is with, under the one key `counterparty` on all eight sided\ndocuments** (one-document-model ruling 50): a customer organization on the\nreceivable side, a supplier on the payable one. Both state `uid` and `path`,\nso one reader labels either (`composeOrgName(doc.counterparty.path)`); a\nsupplier is a chain of one.\n\n- order, invoice, credit note — {@link DocumentOrganizationSnapshot}, which adds\n  the customer's Xero contact, tax axes and billing address;\n- fulfillment — {@link OrgSnapshotCore} alone;\n- purchase, receipt, bill, supplier credit — {@link SupplierSnapshot}. A\n  supplier's Xero contact is read from its own document when a bill is pushed."
+        },
+        {
           "kind": "variable",
           "name": "CreditNoteStatusEnum",
           "declaration": "const CreditNoteStatusEnum: z.ZodType<CreditNoteStatusType>;",
@@ -10287,7 +10319,7 @@
           "kind": "interface",
           "name": "DocumentOrganizationSnapshotType",
           "declaration": "interface DocumentOrganizationSnapshotType {\n  uid: string | null;\n  path: OrgPathNodeType[];\n  crms_id?: number | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  xero_id: string | null;\n  billing_address?: AddressType | null;\n}",
-          "doc": "The customer-organization snapshot embedded on an order/invoice/credit note."
+          "doc": "The customer snapshot an order, invoice or credit note carries as its `counterparty`."
         },
         {
           "kind": "interface",
@@ -10873,6 +10905,18 @@
         },
         {
           "kind": "variable",
+          "name": "SupplierSnapshot",
+          "declaration": "const SupplierSnapshot: z.ZodType<SupplierSnapshotType>;",
+          "doc": "Zod schema for {@link SupplierSnapshotType}. Its own `path` node, not\n{@link OrderDerivedOrgPath}: that one is headed \"Organization\", and the key\nholding this snapshot names the column."
+        },
+        {
+          "kind": "interface",
+          "name": "SupplierSnapshotType",
+          "declaration": "interface SupplierSnapshotType {\n  uid: string;\n}",
+          "doc": "The supplier snapshot a payable document carries as its `counterparty`: its name when the document was written."
+        },
+        {
+          "kind": "variable",
           "name": "TAX_JURISDICTIONS",
           "declaration": "const TAX_JURISDICTIONS: \"chicago\" | \"rantoul\" | \"frankfort\" | \"paxton\"[];",
           "doc": "**Who can LEVY a tax** — every {@link JurisdictionType} except `no_nexus`.\nThe vocabulary of `taxes-codes/{uid}.jurisdiction` (api-cloudrun#993).\n\n⚠️ **Not the live registration set, and must not be derived from it.**\n`COLLECTING_JURISDICTIONS` (`utils/taxes.ts`) omits `paxton` deliberately —\nCFS no longer delivers there — but the Paxton Sales Tax code still exists and\nfrozen documents still price on its rates. A closed registration keeps its\ncodes; it only stops being derived. So this is the storage half of the pair\n`JURISDICTIONS` / `COLLECTING_JURISDICTIONS` already draws, one level down,\nand `utils/taxes.ts` types its city table against it so a new registration\nmust be a member here first.\n\n`no_nexus` is excluded because it is an answer, not an authority: nobody\nlevies a tax under it.\n\nWritten out rather than filtered for the JSR-emit reason\n{@link PRE_TAX_ITEM_TYPES} records; `_taxJurisdictionParity` pins it."
@@ -10948,6 +10992,14 @@
           "name": "billsOutOfService",
           "signature": "billsOutOfService(line: OutOfServiceLinkCarrier): boolean",
           "doc": "Whether a line bills an out-of-service record at all. Reads a CLAIM as a\nnon-empty list: an invoice line states `[]` (ruling 204), a payable line\nomits the key, and both bill no record.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "buildSupplierSnapshot",
+          "signature": "buildSupplierSnapshot(supplier: typeLiteral): SupplierSnapshotType",
+          "doc": "A supplier as a document's `counterparty` ({@link SupplierSnapshot}): a chain of one.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -12381,7 +12433,7 @@
         {
           "kind": "interface",
           "name": "CreateInvoiceInputType",
-          "declaration": "interface CreateInvoiceInputType {\n  uuid_session: string;\n  query_by_orders: string[];\n  organization: typeLiteral;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  items?: InvoiceItemInputType[];\n  destinations?: InvoiceDestinationInputType[];\n  date?: string;\n  due_date?: string;\n  subject?: string;\n  reference?: string | null;\n}",
+          "declaration": "interface CreateInvoiceInputType {\n  uuid_session: string;\n  query_by_orders: string[];\n  counterparty: typeLiteral;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  items?: InvoiceItemInputType[];\n  destinations?: InvoiceDestinationInputType[];\n  date?: string;\n  due_date?: string;\n  subject?: string;\n  reference?: string | null;\n}",
           "doc": "Input schema for POST /invoices — create an invoice from orders."
         },
         {
@@ -12405,7 +12457,7 @@
         {
           "kind": "interface",
           "name": "Invoice",
-          "declaration": "interface Invoice {\n  uid: string;\n  number: number;\n  status: InvoiceStatusType;\n  query_by_orders: string[];\n  number_orders: number[];\n  query_by_out_of_service?: string[];\n  tax_exempt?: boolean | null;\n  uid_store?: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_date: string | null;\n  due_date_fs: FirestoreTimestampType | null;\n  subject: string;\n  reference: string | null;\n  organization: DocumentOrganizationSnapshotType;\n  destinations: InvoiceDocDestinationType[];\n  items: InvoiceDocItemType[];\n  totals: InvoiceDocTotalsType;\n  xero_id: string | null;\n  pdf_versions: Array<typeLiteral>;\n  crms_id?: number | null;\n  crms_opportunity_ids?: number[];\n  voided_at?: FirestoreTimestampType;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Invoice {\n  uid: string;\n  number: number;\n  status: InvoiceStatusType;\n  query_by_orders: string[];\n  number_orders: number[];\n  query_by_out_of_service?: string[];\n  tax_exempt?: boolean | null;\n  uid_store?: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_date: string | null;\n  due_date_fs: FirestoreTimestampType | null;\n  subject: string;\n  reference: string | null;\n  counterparty: DocumentOrganizationSnapshotType;\n  destinations: InvoiceDocDestinationType[];\n  items: InvoiceDocItemType[];\n  totals: InvoiceDocTotalsType;\n  xero_id: string | null;\n  pdf_versions: Array<typeLiteral>;\n  crms_id?: number | null;\n  crms_opportunity_ids?: number[];\n  voided_at?: FirestoreTimestampType;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "An invoice document in the invoices Firestore collection."
         },
         {
@@ -12609,7 +12661,7 @@
         {
           "kind": "interface",
           "name": "UpdateInvoiceInputType",
-          "declaration": "interface UpdateInvoiceInputType {\n  organization?: typeLiteral;\n  status?: \"issued\";\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  items?: InvoiceItemInputType[];\n  destinations?: InvoiceDestinationInputType[];\n  date?: string;\n  due_date?: string | null;\n  subject?: string;\n  reference?: string | null;\n  version: number;\n}",
+          "declaration": "interface UpdateInvoiceInputType {\n  counterparty?: typeLiteral;\n  status?: \"issued\";\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  items?: InvoiceItemInputType[];\n  destinations?: InvoiceDestinationInputType[];\n  date?: string;\n  due_date?: string | null;\n  subject?: string;\n  reference?: string | null;\n  version: number;\n}",
           "doc": "Input schema for PUT /invoices/:uid — partial update."
         },
         {
@@ -12893,7 +12945,7 @@
         {
           "kind": "interface",
           "name": "CreateOrderInputType",
-          "declaration": "interface CreateOrderInputType {\n  uid: string;\n  organization: typeLiteral;\n  status: InitiatorCreateStatus;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n}",
+          "declaration": "interface CreateOrderInputType {\n  uid: string;\n  counterparty: typeLiteral;\n  status: InitiatorCreateStatus;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n}",
           "doc": "Input schema for POST /orders — what the endpoint accepts."
         },
         {
@@ -13145,7 +13197,7 @@
         {
           "kind": "interface",
           "name": "Order",
-          "declaration": "interface Order {\n  uid: string;\n  number: number;\n  status: OrderStatusType;\n  organization: DocumentOrganizationSnapshotType;\n  destinations: DocDestinationType[];\n  items: OrderDocItemType[];\n  tax_exempt?: boolean | null;\n  uid_store?: string | null;\n  totals: OrderDocTotalsType;\n  invoices: Array<typeLiteral>;\n  query_by_invoices: string[];\n  credit_notes: Array<typeLiteral>;\n  query_by_credit_notes: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  bookings_breakdown: BookingBreakdown;\n  crms_id: number | null;\n  crms_status?: string;\n  subject: string;\n  reference: string | null;\n  xero_id: string | null;\n  uid_thread: string;\n  version: number;\n  created_by?: ActorRefType | null;\n  updated_by?: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Order {\n  uid: string;\n  number: number;\n  status: OrderStatusType;\n  counterparty: DocumentOrganizationSnapshotType;\n  destinations: DocDestinationType[];\n  items: OrderDocItemType[];\n  tax_exempt?: boolean | null;\n  uid_store?: string | null;\n  totals: OrderDocTotalsType;\n  invoices: Array<typeLiteral>;\n  query_by_invoices: string[];\n  credit_notes: Array<typeLiteral>;\n  query_by_credit_notes: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  bookings_breakdown: BookingBreakdown;\n  crms_id: number | null;\n  crms_status?: string;\n  subject: string;\n  reference: string | null;\n  xero_id: string | null;\n  uid_thread: string;\n  version: number;\n  created_by?: ActorRefType | null;\n  updated_by?: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full order document schema (Firestore document shape).\nUsed for validation before writing to Firestore."
         },
         {
@@ -13403,7 +13455,7 @@
         {
           "kind": "interface",
           "name": "UpdateOrderInputType",
-          "declaration": "interface UpdateOrderInputType {\n  uid?: string;\n  organization?: typeLiteral;\n  status?: OrderStatusType;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations?: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n  version: number;\n}",
+          "declaration": "interface UpdateOrderInputType {\n  uid?: string;\n  counterparty?: typeLiteral;\n  status?: OrderStatusType;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations?: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n  version: number;\n}",
           "doc": "Input schema for PUT /orders/:uid — partial update."
         },
         {
@@ -13572,7 +13624,7 @@
         {
           "kind": "interface",
           "name": "Fulfillment",
-          "declaration": "interface Fulfillment {\n  uid: string;\n  number: number;\n  status: FulfillmentOrderStatusType;\n  organization: typeLiteral;\n  destinations: DocDestinationType[];\n  items: FulfillmentItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Fulfillment {\n  uid: string;\n  number: number;\n  status: FulfillmentOrderStatusType;\n  counterparty: typeLiteral;\n  destinations: DocDestinationType[];\n  items: FulfillmentItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Sanitized order document for the fulfillment client view.\nMirrors the order by uid — one fulfillment doc per order."
         },
         {
@@ -14580,8 +14632,8 @@
         {
           "kind": "interface",
           "name": "CreatePurchaseInputType",
-          "declaration": "interface CreatePurchaseInputType {\n  supplier: typeLiteral;\n  status: InitiatorCreateStatus;\n  uid_store: string;\n  date: string;\n  subject?: string;\n  reference?: string | null;\n  items: PurchaseRowInputType[];\n  destinations: PurchaseDestinationInputType[];\n  uuid_session: string;\n}",
-          "doc": "Input for creating a purchase.\n\n`supplier` is a uid only — the server resolves the name, as\n`CreateTransactionInput.supplier` does, so a snapshot never disagrees with\nits document. `uid_store` is stored as sent. Items of any arm may mix (D3).\n\n⚠️ **`store` → `uid_store` (C8) has no safe order between the API and the\nmanager**: a required key on a stripping input. It ships under the 7a\nwindow's manager freeze."
+          "declaration": "interface CreatePurchaseInputType {\n  counterparty: typeLiteral;\n  status: InitiatorCreateStatus;\n  uid_store: string;\n  date: string;\n  subject?: string;\n  reference?: string | null;\n  items: PurchaseRowInputType[];\n  destinations: PurchaseDestinationInputType[];\n  uuid_session: string;\n}",
+          "doc": "Input for creating a purchase.\n\n`counterparty` is the supplier's uid only — the server resolves the name, as\n`CreateTransactionInput.supplier` does, so a snapshot never disagrees with\nits document. `uid_store` is stored as sent. Items of any arm may mix (D3).\n\n⚠️ **`store` → `uid_store` (C8) has no safe order between the API and the\nmanager**: a required key on a stripping input. It ships under the 7a\nwindow's manager freeze."
         },
         {
           "kind": "variable",
@@ -14640,7 +14692,7 @@
         {
           "kind": "interface",
           "name": "Purchase",
-          "declaration": "interface Purchase {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  supplier: UidNameRefType;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  subject: string;\n  reference: string | null;\n  items: PurchaseRow[];\n  destinations: PurchaseDestination[];\n  totals: InitiatorTotalsType;\n  query_by_products: string[];\n  query_by_orders: string[];\n  query_by_item_types: PurchaseItemTypeType[];\n  query_by_bills: string[];\n  bills: Array<typeLiteral>;\n  credits: Array<typeLiteral>;\n  query_by_credits: string[];\n  bookings_breakdown: BookingBreakdown;\n  uid_thread?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Purchase {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  counterparty: SupplierSnapshotType;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  subject: string;\n  reference: string | null;\n  items: PurchaseRow[];\n  destinations: PurchaseDestination[];\n  totals: InitiatorTotalsType;\n  query_by_products: string[];\n  query_by_orders: string[];\n  query_by_item_types: PurchaseItemTypeType[];\n  query_by_bills: string[];\n  bills: Array<typeLiteral>;\n  credits: Array<typeLiteral>;\n  query_by_credits: string[];\n  bookings_breakdown: BookingBreakdown;\n  uid_thread?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A purchase order placed with a supplier."
         },
         {
@@ -15144,7 +15196,7 @@
         {
           "kind": "interface",
           "name": "PurchaseBill",
-          "declaration": "interface PurchaseBill {\n  uid: string;\n  number: number;\n  query_by_purchases: string[];\n  number_purchases: number[];\n  status: InvoiceStatusType;\n  supplier: UidNameRefType;\n  origin: PurchaseDocumentOriginType;\n  xero_document: PurchaseBillXeroDocumentType;\n  xero_id: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_date: string | null;\n  due_date_fs: FirestoreTimestampType | null;\n  subject: string;\n  reference: string | null;\n  items: PurchaseDocumentRow[];\n  destinations: PurchaseDocDestination[];\n  totals: PurchaseBillTotals;\n  voided_at?: FirestoreTimestampType;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface PurchaseBill {\n  uid: string;\n  number: number;\n  query_by_purchases: string[];\n  number_purchases: number[];\n  status: InvoiceStatusType;\n  counterparty: SupplierSnapshotType;\n  origin: PurchaseDocumentOriginType;\n  xero_document: PurchaseBillXeroDocumentType;\n  xero_id: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_date: string | null;\n  due_date_fs: FirestoreTimestampType | null;\n  subject: string;\n  reference: string | null;\n  items: PurchaseDocumentRow[];\n  destinations: PurchaseDocDestination[];\n  totals: PurchaseBillTotals;\n  voided_at?: FirestoreTimestampType;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A supplier bill against one or more purchases."
         },
         {
@@ -15240,7 +15292,7 @@
         {
           "kind": "interface",
           "name": "PurchaseCredit",
-          "declaration": "interface PurchaseCredit {\n  uid: string;\n  number: number;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  supplier: UidNameRefType;\n  origin: PurchaseDocumentOriginType;\n  reason: SettlementReasonType;\n  status: PurchaseCreditStatusType;\n  xero_id: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string | null;\n  items: PurchaseDocumentRow[];\n  destinations: PurchaseDocDestination[];\n  totals: CreditNoteDocTotals;\n  remaining_credit_cents: number;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface PurchaseCredit {\n  uid: string;\n  number: number;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  counterparty: SupplierSnapshotType;\n  origin: PurchaseDocumentOriginType;\n  reason: SettlementReasonType;\n  status: PurchaseCreditStatusType;\n  xero_id: string | null;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string | null;\n  items: PurchaseDocumentRow[];\n  destinations: PurchaseDocDestination[];\n  totals: CreditNoteDocTotals;\n  remaining_credit_cents: number;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A supplier credit (ACCPAYCREDIT) against one purchase."
         },
         {
@@ -15420,7 +15472,7 @@
         {
           "kind": "interface",
           "name": "UpdatePurchaseBillInputType",
-          "declaration": "interface UpdatePurchaseBillInputType {\n  version: number;\n  status?: \"issued\";\n  date?: string;\n  due_date?: string;\n  subject?: string;\n  reference?: string | null;\n  items?: PurchaseBillRowInputType[];\n  destinations?: PurchaseBillDestinationInputType[];\n}",
+          "declaration": "interface UpdatePurchaseBillInputType {\n  version: number;\n  status?: \"issued\";\n  date?: string;\n  due_date?: string;\n  counterparty?: typeLiteral;\n  subject?: string;\n  reference?: string | null;\n  items?: PurchaseBillRowInputType[];\n  destinations?: PurchaseBillDestinationInputType[];\n}",
           "doc": "Input for editing a bill (`PUT /purchase-bills/{uid}`). `items`, when present,\nis the WHOLE array in its new order, the invoice's shape (one-document-model\nPhase 5): a row it omits is removed. Refused per field class once the bill is\nsettled (`INVOICE_FIELD_FREEZE`); a settled linked bill takes a tracking edit\nalone. An accepted edit is pushed to Xero through the ACCPAY edit push (D5).\n\n`destinations`, when present, edits the pairs it names, each stated whole; a\npair it leaves out is unchanged. A pair's membership follows its divider in\n`items`, as on an invoice.\n\n`status: \"issued\"` ISSUES a draft bill, the invoice's twin (one-document-model\nruling 160): the writer asserts the catalog's `issue` and enqueues the bill's\nfirst Xero post. It is the only status this input takes: a bill is voided\nthrough its own route (`VoidBillingInput`, the invoice's too), and every other status is\nderived from the settlement fold."
         },
         {
@@ -15513,7 +15565,7 @@
         {
           "kind": "interface",
           "name": "PurchaseReceipt",
-          "declaration": "interface PurchaseReceipt {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  supplier: UidNameRefType;\n  destinations: PurchaseDestination[];\n  items: PurchaseReceiptItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_uid_store: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface PurchaseReceipt {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  counterparty: SupplierSnapshotType;\n  destinations: PurchaseDestination[];\n  items: PurchaseReceiptItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_uid_store: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A purchase receipt: the custody projection of one purchase, keyed by its uid."
         },
         {
@@ -15702,7 +15754,7 @@
     },
     {
       "entrypoint": "@cfs/core/schemas/credit-note",
-      "moduleDoc": "CreditNote document schema — Firestore collection: `credit-notes`\n\nThe **value instrument**: a credit issued to an organization, with lines, tax,\na number and a remaining balance. Where it gets *applied* is not stored here —\nan allocation is a `settlements` document, and `where(\"uid_credit_note\",\"==\",uid)`\nis an ordinary query. Three of the four platforms surveyed (TigerBeetle, Odoo,\nXero) make the allocation its own record; the one that doesn't, ERPNext, is the\none whose seam is its documented failure source.\n\n**A first-class collection, not an invoice variant.** `Invoice` carries a\n`query_by_orders` min-1 + destinations refine a credit note has no analogue\nfor, the Xero push targets a different endpoint, and `Discount.amount` is\n`.min(0)` with sign-naive item math — so Odoo's positive-amount-with-a-type\ntrick would mean threading a direction sign through `calculateItemSubtotal`\nand the totals sum. Against ~4 notes a year, a union would make all 962\ninvoices carry credit-note columns.\n\n**`credit-notes`, not `credits`.** Both fit the kebab-case-plural convention,\nbut `credit` is the most overloaded word in this space — it is the\ndouble-entry *side*, it is TigerBeetle's `credits_pending`/`credits_posted`,\nand it is the accounting sense throughout `chart-of-accounts`. A collection\ncalled `credits` would collide head-on with the ledger vocabulary the moment\nCFS owns its ledger, which is the stated destination.\n\n**Organization-scoped, not contact-scoped.** Xero's model is contact-scoped,\nbut CFS has no contact-scoped billing document and every invoice carries the\ndenormalized `organization` block. A contact-scoped document could not reuse\nit and would lose the `organization.name` Typesense sort.",
+      "moduleDoc": "CreditNote document schema — Firestore collection: `credit-notes`\n\nThe **value instrument**: a credit issued to an organization, with lines, tax,\na number and a remaining balance. Where it gets *applied* is not stored here —\nan allocation is a `settlements` document, and `where(\"uid_credit_note\",\"==\",uid)`\nis an ordinary query. Three of the four platforms surveyed (TigerBeetle, Odoo,\nXero) make the allocation its own record; the one that doesn't, ERPNext, is the\none whose seam is its documented failure source.\n\n**A first-class collection, not an invoice variant.** `Invoice` carries a\n`query_by_orders` min-1 + destinations refine a credit note has no analogue\nfor, the Xero push targets a different endpoint, and `Discount.amount` is\n`.min(0)` with sign-naive item math — so Odoo's positive-amount-with-a-type\ntrick would mean threading a direction sign through `calculateItemSubtotal`\nand the totals sum. Against ~4 notes a year, a union would make all 962\ninvoices carry credit-note columns.\n\n**`credit-notes`, not `credits`.** Both fit the kebab-case-plural convention,\nbut `credit` is the most overloaded word in this space — it is the\ndouble-entry *side*, it is TigerBeetle's `credits_pending`/`credits_posted`,\nand it is the accounting sense throughout `chart-of-accounts`. A collection\ncalled `credits` would collide head-on with the ledger vocabulary the moment\nCFS owns its ledger, which is the stated destination.\n\n**Organization-scoped, not contact-scoped.** Xero's model is contact-scoped,\nbut CFS has no contact-scoped billing document and every invoice carries the\ndenormalized `organization` block. A contact-scoped document could not reuse\nit and would lose the `counterparty.name` Typesense sort.",
       "symbols": [
         {
           "kind": "variable",
@@ -15755,7 +15807,7 @@
         {
           "kind": "interface",
           "name": "CreditNote",
-          "declaration": "interface CreditNote {\n  uid: string;\n  number: number;\n  status: CreditNoteStatusType;\n  reason: SettlementReasonType;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string | null;\n  organization: DocumentOrganizationSnapshotType;\n  items: CreditNoteDocItemType[];\n  destinations: InvoiceDocDestinationType[];\n  totals: CreditNoteDocTotals;\n  remaining_credit_cents: number;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  xero_id: string | null;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface CreditNote {\n  uid: string;\n  number: number;\n  status: CreditNoteStatusType;\n  reason: SettlementReasonType;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  reference: string | null;\n  counterparty: DocumentOrganizationSnapshotType;\n  items: CreditNoteDocItemType[];\n  destinations: InvoiceDocDestinationType[];\n  totals: CreditNoteDocTotals;\n  remaining_credit_cents: number;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  xero_id: string | null;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A credit note issued to an organization."
         },
         {
@@ -17031,7 +17083,7 @@
         {
           "kind": "interface",
           "name": "CreditNoteDocument",
-          "declaration": "interface CreditNoteDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  status: string;\n  reason: string;\n  reference?: string;\n  organization: typeLiteral;\n  items?: Array<typeLiteral>;\n  totals?: typeLiteral;\n  remaining_credit_cents?: number;\n  remaining_credit_cents_str?: string;\n  xero_id?: string;\n  created_by?: TypesenseActorRef;\n  updated_by?: TypesenseActorRef;\n  date_fs: number;\n  created_at?: number;\n  updated_at?: number;\n}",
+          "declaration": "interface CreditNoteDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  status: string;\n  reason: string;\n  reference?: string;\n  counterparty: typeLiteral;\n  items?: Array<typeLiteral>;\n  totals?: typeLiteral;\n  remaining_credit_cents?: number;\n  remaining_credit_cents_str?: string;\n  xero_id?: string;\n  created_by?: TypesenseActorRef;\n  updated_by?: TypesenseActorRef;\n  date_fs: number;\n  created_at?: number;\n  updated_at?: number;\n}",
           "doc": "Typesense document type for credit notes."
         },
         {
@@ -17043,7 +17095,7 @@
         {
           "kind": "interface",
           "name": "FulfillmentDocument",
-          "declaration": "interface FulfillmentDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  status: string;\n  deliveries?: boolean;\n  pickups?: boolean;\n  has_conflicts?: boolean;\n  subject?: string;\n  reference?: string;\n  uid_store: string;\n  date_fs: number;\n  organization: typeLiteral;\n  dates: typeLiteral;\n  destinations: Array<typeLiteral>;\n  items?: Array<typeLiteral>;\n  due_at_fs?: number;\n  created_at?: number;\n  updated_at: number;\n}",
+          "declaration": "interface FulfillmentDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  status: string;\n  deliveries?: boolean;\n  pickups?: boolean;\n  has_conflicts?: boolean;\n  subject?: string;\n  reference?: string;\n  uid_store: string;\n  date_fs: number;\n  counterparty: typeLiteral;\n  dates: typeLiteral;\n  destinations: Array<typeLiteral>;\n  items?: Array<typeLiteral>;\n  due_at_fs?: number;\n  created_at?: number;\n  updated_at: number;\n}",
           "doc": "Typesense document type for the sanitized fulfillment order view.\n\nMirrors `OrderDocument` but strips pricing, totals, tax profile,\ninvoice refs, CRM/Xero ids, and financial line-item fields."
         },
         {
@@ -17061,7 +17113,7 @@
         {
           "kind": "interface",
           "name": "InvoiceDocument",
-          "declaration": "interface InvoiceDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  crms_id?: number;\n  crms_id_str?: string;\n  status: string;\n  number_orders?: number[];\n  number_orders_str?: string[];\n  subject?: string;\n  reference?: string;\n  organization: typeLiteral;\n  items?: Array<typeLiteral>;\n  destinations?: Array<typeLiteral>;\n  totals?: typeLiteral;\n  crms_opportunity_ids?: number[];\n  xero_id?: string;\n  created_by?: TypesenseActorRef;\n  updated_by?: TypesenseActorRef;\n  date_fs: number;\n  due_date_fs?: number;\n  created_at?: number;\n  updated_at?: number;\n}",
+          "declaration": "interface InvoiceDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  crms_id?: number;\n  crms_id_str?: string;\n  status: string;\n  number_orders?: number[];\n  number_orders_str?: string[];\n  subject?: string;\n  reference?: string;\n  counterparty: typeLiteral;\n  items?: Array<typeLiteral>;\n  destinations?: Array<typeLiteral>;\n  totals?: typeLiteral;\n  crms_opportunity_ids?: number[];\n  xero_id?: string;\n  created_by?: TypesenseActorRef;\n  updated_by?: TypesenseActorRef;\n  date_fs: number;\n  due_date_fs?: number;\n  created_at?: number;\n  updated_at?: number;\n}",
           "doc": "Typesense document type for invoices."
         },
         {
@@ -17073,7 +17125,7 @@
         {
           "kind": "interface",
           "name": "OrderDocument",
-          "declaration": "interface OrderDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  crms_id?: number;\n  crms_id_str?: string;\n  status: string;\n  deliveries?: boolean;\n  pickups?: boolean;\n  subject?: string;\n  reference?: string;\n  crms_status?: string;\n  invoices?: Array<typeLiteral>;\n  credit_notes?: Array<typeLiteral>;\n  organization: typeLiteral;\n  dates: typeLiteral;\n  destinations: Array<typeLiteral>;\n  totals: typeLiteral;\n  items?: Array<typeLiteral>;\n  created_at?: number;\n  updated_at: number;\n}",
+          "declaration": "interface OrderDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  crms_id?: number;\n  crms_id_str?: string;\n  status: string;\n  deliveries?: boolean;\n  pickups?: boolean;\n  subject?: string;\n  reference?: string;\n  crms_status?: string;\n  invoices?: Array<typeLiteral>;\n  credit_notes?: Array<typeLiteral>;\n  counterparty: typeLiteral;\n  dates: typeLiteral;\n  destinations: Array<typeLiteral>;\n  totals: typeLiteral;\n  items?: Array<typeLiteral>;\n  created_at?: number;\n  updated_at: number;\n}",
           "doc": "Typesense document type for orders."
         },
         {
@@ -17115,25 +17167,25 @@
         {
           "kind": "interface",
           "name": "PurchaseBillDocument",
-          "declaration": "interface PurchaseBillDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  number_purchases: number[];\n  status: string;\n  supplier: typeLiteral;\n  origin: string;\n  xero_document: string;\n  xero_id?: string;\n  subject?: string;\n  reference?: string;\n  items?: Array<typeLiteral>;\n  totals?: typeLiteral;\n  created_by?: TypesenseActorRef;\n  updated_by?: TypesenseActorRef;\n  date_fs: number;\n  due_date_fs?: number;\n  created_at?: number;\n  updated_at?: number;\n}",
+          "declaration": "interface PurchaseBillDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  number_purchases: number[];\n  status: string;\n  counterparty: typeLiteral;\n  origin: string;\n  xero_document: string;\n  xero_id?: string;\n  subject?: string;\n  reference?: string;\n  items?: Array<typeLiteral>;\n  totals?: typeLiteral;\n  created_by?: TypesenseActorRef;\n  updated_by?: TypesenseActorRef;\n  date_fs: number;\n  due_date_fs?: number;\n  created_at?: number;\n  updated_at?: number;\n}",
           "doc": "A purchase bill as indexed in Typesense. No `store`, no `status`."
         },
         {
           "kind": "interface",
           "name": "PurchaseCreditDocument",
-          "declaration": "interface PurchaseCreditDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  supplier: typeLiteral;\n  origin: string;\n  reason: string;\n  status: string;\n  xero_id?: string;\n  reference?: string;\n  items?: Array<typeLiteral>;\n  totals?: typeLiteral;\n  remaining_credit_cents?: number;\n  remaining_credit_cents_str?: string;\n  created_by?: TypesenseActorRef;\n  updated_by?: TypesenseActorRef;\n  date_fs: number;\n  created_at?: number;\n  updated_at?: number;\n}",
+          "declaration": "interface PurchaseCreditDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  counterparty: typeLiteral;\n  origin: string;\n  reason: string;\n  status: string;\n  xero_id?: string;\n  reference?: string;\n  items?: Array<typeLiteral>;\n  totals?: typeLiteral;\n  remaining_credit_cents?: number;\n  remaining_credit_cents_str?: string;\n  created_by?: TypesenseActorRef;\n  updated_by?: TypesenseActorRef;\n  date_fs: number;\n  created_at?: number;\n  updated_at?: number;\n}",
           "doc": "A supplier credit as indexed in Typesense. `items` may be empty on the stored document."
         },
         {
           "kind": "interface",
           "name": "PurchaseDocument",
-          "declaration": "interface PurchaseDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  status: string;\n  supplier: typeLiteral;\n  uid_store: string;\n  subject?: string;\n  reference?: string;\n  items?: Array<typeLiteral>;\n  bills?: Array<typeLiteral>;\n  credits?: Array<typeLiteral>;\n  total_cents?: number;\n  total_cents_str?: string;\n  totals?: typeLiteral;\n  created_by?: TypesenseActorRef;\n  updated_by?: TypesenseActorRef;\n  date_fs: number;\n  created_at?: number;\n  updated_at?: number;\n}",
+          "declaration": "interface PurchaseDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  status: string;\n  counterparty: typeLiteral;\n  uid_store: string;\n  subject?: string;\n  reference?: string;\n  items?: Array<typeLiteral>;\n  bills?: Array<typeLiteral>;\n  credits?: Array<typeLiteral>;\n  total_cents?: number;\n  total_cents_str?: string;\n  totals?: typeLiteral;\n  created_by?: TypesenseActorRef;\n  updated_by?: TypesenseActorRef;\n  date_fs: number;\n  created_at?: number;\n  updated_at?: number;\n}",
           "doc": "A purchase as indexed in Typesense (api-cloudrun#1220). `reference` is\noptional here and `string | null` on the stored document: the translate path\nomits a null rather than sending one."
         },
         {
           "kind": "interface",
           "name": "PurchaseReceiptDocument",
-          "declaration": "interface PurchaseReceiptDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  status: string;\n  supplier: typeLiteral;\n  subject?: string;\n  reference?: string;\n  uid_store: string;\n  date_fs: number;\n  destinations: Array<typeLiteral>;\n  items?: Array<typeLiteral>;\n  due_at_fs?: number;\n  created_at?: number;\n  updated_at: number;\n}",
+          "declaration": "interface PurchaseReceiptDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  status: string;\n  counterparty: typeLiteral;\n  subject?: string;\n  reference?: string;\n  uid_store: string;\n  date_fs: number;\n  destinations: Array<typeLiteral>;\n  items?: Array<typeLiteral>;\n  due_at_fs?: number;\n  created_at?: number;\n  updated_at: number;\n}",
           "doc": "A purchase receipt as indexed in Typesense (one-document-model 7a): the fulfillment's twin, no price."
         },
         {
@@ -17490,25 +17542,25 @@
           "kind": "variable",
           "name": "purchaseBills",
           "declaration": "const purchaseBills: TypesenseCollectionConfig;",
-          "doc": "Typesense collection config for purchase bills (api-cloudrun#1220) — the\nsupplier's ACCPAY bill against one purchase.\n\n⚠️ **Not the purchase skeleton.** A bill has no `store`.\n\nv2 (api-cloudrun#1407): `lines` + `direct_lines` → one `items` array, product\nprojections and direct items together, each carrying `type` and `name` — so\n`items.type` is a facet and `items.name` is searchable. Every `items.*` field\nis `optional: true`: a direct item may name no product.\n\nv4 (one-document-model Phase 4): adds `status`, the invoice's vocabulary.\n\nv5 (one-document-model 7a): adds `subject`, its purchase's, as an invoice\ncarries its order's (owner, 2026-11-11), and `items.uid_product` becomes\n`items.uid`, the one key a line names its product by.\n\nv3 (one-document-model Phase 3): `uid_purchase` → `number_purchases`, the\ninvoice's `number_orders` twin, because one bill may now bill several\npurchases. `query_by_purchases` is NOT indexed, as `query_by_orders` is not:\nthe indexer strips every `query_by_*` mirror, and a purchase's own bills are\na Firestore `array-contains`, not a search. `items.type` now also carries the divider\ntypes (`purchase`, `destination`, `group`), as an invoice's does.\n\n`supplier.name` stays `facet: false` — see `typesense/suppliers.ts`.\n`xero_id` and `reference` are `optional: true` because their Zod leaves are\n`.nullable()`."
+          "doc": "Typesense collection config for purchase bills (api-cloudrun#1220) — the\nsupplier's ACCPAY bill against one purchase.\n\n⚠️ **Not the purchase skeleton.** A bill has no `store`.\n\nv2 (api-cloudrun#1407): `lines` + `direct_lines` → one `items` array, product\nprojections and direct items together, each carrying `type` and `name` — so\n`items.type` is a facet and `items.name` is searchable. Every `items.*` field\nis `optional: true`: a direct item may name no product.\n\nv4 (one-document-model Phase 4): adds `status`, the invoice's vocabulary.\n\nv5 (one-document-model 7a): adds `subject`, its purchase's, as an invoice\ncarries its order's (owner, 2026-11-11), and `items.uid_product` becomes\n`items.uid`, the one key a line names its product by.\n\nv3 (one-document-model Phase 3): `uid_purchase` → `number_purchases`, the\ninvoice's `number_orders` twin, because one bill may now bill several\npurchases. `query_by_purchases` is NOT indexed, as `query_by_orders` is not:\nthe indexer strips every `query_by_*` mirror, and a purchase's own bills are\na Firestore `array-contains`, not a search. `items.type` now also carries the divider\ntypes (`purchase`, `destination`, `group`), as an invoice's does.\n\n`counterparty.name` stays `facet: false` — see `typesense/suppliers.ts`.\n`xero_id` and `reference` are `optional: true` because their Zod leaves are\n`.nullable()`."
         },
         {
           "kind": "variable",
           "name": "purchaseCredits",
           "declaration": "const purchaseCredits: TypesenseCollectionConfig;",
-          "doc": "Typesense collection config for supplier credits (api-cloudrun#1220) — the\n`purchase-credits` collection, a supplier's ACCPAY credit against one\npurchase.\n\n⚠️ **Not the purchase skeleton**, for the same reasons as\n`typesense/purchase-bills.ts`: no `store`. v2 moved `lines` + `direct_lines`\nto one `items` array, as on the bill. A credit's `items` may be EMPTY (a $0\ncredit), which is one more reason every `items*` field is optional.\n\nv3 (one-document-model Phase 4): `uid_purchase` is gone with the stored key.\n\nv4 (one-document-model 7a): `items.uid_product` → `items.uid`. A line names its\nproduct by its uid (owner, 2026-11-11); only a service line keeps a\n`uid_product`, as attribution.\n\nv5 (one-document-model F14, ruling 105): `total_cents` → `totals.total_cents`,\nthe AR credit note's totals shape, with the stored key.\n\n`query_by_sources` is not indexed (the indexer strips every `query_by_*`), as\non `credit-notes`.\n\n`remaining_credit_cents` is the \"what credit is left\" column; `reason` is\nfaceted for the same reporting reason it is on `credit-notes`.\n\n`supplier.name` stays `facet: false` — see `typesense/suppliers.ts`.\n`xero_id` and `reference` are `optional: true` because their Zod leaves are\n`.nullable()`."
+          "doc": "Typesense collection config for supplier credits (api-cloudrun#1220) — the\n`purchase-credits` collection, a supplier's ACCPAY credit against one\npurchase.\n\n⚠️ **Not the purchase skeleton**, for the same reasons as\n`typesense/purchase-bills.ts`: no `store`. v2 moved `lines` + `direct_lines`\nto one `items` array, as on the bill. A credit's `items` may be EMPTY (a $0\ncredit), which is one more reason every `items*` field is optional.\n\nv3 (one-document-model Phase 4): `uid_purchase` is gone with the stored key.\n\nv4 (one-document-model 7a): `items.uid_product` → `items.uid`. A line names its\nproduct by its uid (owner, 2026-11-11); only a service line keeps a\n`uid_product`, as attribution.\n\nv5 (one-document-model F14, ruling 105): `total_cents` → `totals.total_cents`,\nthe AR credit note's totals shape, with the stored key.\n\n`query_by_sources` is not indexed (the indexer strips every `query_by_*`), as\non `credit-notes`.\n\n`remaining_credit_cents` is the \"what credit is left\" column; `reason` is\nfaceted for the same reporting reason it is on `credit-notes`.\n\n`counterparty.name` stays `facet: false` — see `typesense/suppliers.ts`.\n`xero_id` and `reference` are `optional: true` because their Zod leaves are\n`.nullable()`."
         },
         {
           "kind": "variable",
           "name": "purchaseReceipts",
           "declaration": "const purchaseReceipts: TypesenseCollectionConfig;",
-          "doc": "Typesense collection config for purchase receipts (one-document-model 7a) —\nthe twin of `fulfillments` on the supplier side: what is ARRIVING and what is\nheld for send-back, per purchase, with no price.\n\nMirrors the receipt document as stored (`PurchaseReceiptSchema`), which the\npurchase writers project and the inbound lever's finalize keeps current. The\nindex behind a receipts list (the custody page, ruling 29): searched on\n`receipts.search`, so the warehouse role gets a list rather than an empty\npage without `purchases.read` (which it drops once the custody page ships,\nruling 158) — the trap\n`fulfillment.read` without `fulfillment.search` set on the outbound side.\n\nv2 (custody ruling 238, W2): `uid_store` as a facet and `date_fs` as the\ndate column — the receipt's own fields (ruling 215), the twins of the\nfulfillment index's v8 pair. Required, since the W2 cutover fills every\nreceipt before the reindex.\n\n`number` is the `default_sorting_field` (the purchase's, never null);\n`due_at_fs` is a click-to-sort column, optional because a closed receipt's\nis null. `supplier.name` stays `facet: false` so it remains in `query_by`\n(see `typesense/purchases.ts`)."
+          "doc": "Typesense collection config for purchase receipts (one-document-model 7a) —\nthe twin of `fulfillments` on the supplier side: what is ARRIVING and what is\nheld for send-back, per purchase, with no price.\n\nMirrors the receipt document as stored (`PurchaseReceiptSchema`), which the\npurchase writers project and the inbound lever's finalize keeps current. The\nindex behind a receipts list (the custody page, ruling 29): searched on\n`receipts.search`, so the warehouse role gets a list rather than an empty\npage without `purchases.read` (which it drops once the custody page ships,\nruling 158) — the trap\n`fulfillment.read` without `fulfillment.search` set on the outbound side.\n\nv2 (custody ruling 238, W2): `uid_store` as a facet and `date_fs` as the\ndate column — the receipt's own fields (ruling 215), the twins of the\nfulfillment index's v8 pair. Required, since the W2 cutover fills every\nreceipt before the reindex.\n\n`number` is the `default_sorting_field` (the purchase's, never null);\n`due_at_fs` is a click-to-sort column, optional because a closed receipt's\nis null. `counterparty.name` stays `facet: false` so it remains in `query_by`\n(see `typesense/purchases.ts`)."
         },
         {
           "kind": "variable",
           "name": "purchases",
           "declaration": "const purchases: TypesenseCollectionConfig;",
-          "doc": "Typesense collection config for purchases (api-cloudrun#1220).\n\nThe index behind manager's `/purchases` list: what CFS ORDERED from a\nsupplier. `number` is the `default_sorting_field` and is stored bare, as on\n`credit-notes` — a prefixed display label would turn the sort field into a\nstring.\n\n🔴 **`supplier.name` MUST stay `facet: false`.** manager's\n`getQueryByStringFields` builds `query_by` from string fields that are\n`!f.facet` and covered by a declared display column, so a faceted name drops\nout of `query_by` and every search returns zero rows with no error. The same\nline in `typesense/suppliers.ts` carries the full argument.\n\n`items.name` is indexed so \"which PO has product X\" is one query.\n\n⚠️ `reference` is `optional: true` because its Zod leaf is `.nullable()`:\nthe translate path omits a null rather than sending one, and a non-optional\ndeclaration over a nullable leaf is a permanent, invisible sync 400.\n\nv2 (subrent purchase orders) added a `kind` facet and\n`lines.quantity_returned`.\n\nv3 (api-cloudrun#1407, the invoice shape): `lines` → `items` and the document\n`kind` is retired. The buy/subrent split is now the `items.type` facet — the\ninvoice's `items.type`, nested rather than a top-level mirror, so there is no\nderived Typesense field to declare. Every `items.*` field is `optional: true`\nbecause the arms disagree: a direct item names no product (and, until v5,\nonly a subrent item carried `quantity_returned`).\n\nv4 (one-document-model 6e-0a, ruling 32): the `bills[]` and `credits[]`\ndiscovery mirrors, `{ uid, number, status }` each, status faceted. Every field\nis `optional: true` through the expand, so a purchase stored before the\nbackfill still indexes.\n\nv5 (one-document-model 7a, C8): the `store` snapshot becomes `uid_store`, a\nfacet the manager labels from its stores cache (the order's key), and\n`items.quantity_returned` goes: a line's custody lives on its inbound\nbooking. `total_cents` stays until 6e-0b1 (ruling 62). It also gains `subject`,\nthe order's field on the payable side (owner, 2026-11-11), declared as the\norder's and invoice's are; and `items.uid_product` becomes `items.uid`, the\none key a line names its product by (owner, 2026-11-11).\n\nv6 (one-document-model D5, ruling 62): the initiator's `totals`, declared as\nthe invoice's and bill's are, BESIDE the kept `total_cents` pair. Both pairs\nstay through the expand so every step is manager-first: the default column\nmoves to `totals.total_cents` in beta D, once this index is live, and v7 drops\nthe old pair with the stored key. Beta D moved the default column; the\nschema is unchanged, so no reindex.\n\nv7 (one-document-model D5 beta E): the old `total_cents` pair goes with the\nstored key (purged 2026-11-14); `totals.total_cents` is the purchase's total."
+          "doc": "Typesense collection config for purchases (api-cloudrun#1220).\n\nThe index behind manager's `/purchases` list: what CFS ORDERED from a\nsupplier. `number` is the `default_sorting_field` and is stored bare, as on\n`credit-notes` — a prefixed display label would turn the sort field into a\nstring.\n\n🔴 **`counterparty.name` MUST stay `facet: false`.** manager's\n`getQueryByStringFields` builds `query_by` from string fields that are\n`!f.facet` and covered by a declared display column, so a faceted name drops\nout of `query_by` and every search returns zero rows with no error. The same\nline in `typesense/suppliers.ts` carries the full argument.\n\n`items.name` is indexed so \"which PO has product X\" is one query.\n\n⚠️ `reference` is `optional: true` because its Zod leaf is `.nullable()`:\nthe translate path omits a null rather than sending one, and a non-optional\ndeclaration over a nullable leaf is a permanent, invisible sync 400.\n\nv2 (subrent purchase orders) added a `kind` facet and\n`lines.quantity_returned`.\n\nv3 (api-cloudrun#1407, the invoice shape): `lines` → `items` and the document\n`kind` is retired. The buy/subrent split is now the `items.type` facet — the\ninvoice's `items.type`, nested rather than a top-level mirror, so there is no\nderived Typesense field to declare. Every `items.*` field is `optional: true`\nbecause the arms disagree: a direct item names no product (and, until v5,\nonly a subrent item carried `quantity_returned`).\n\nv4 (one-document-model 6e-0a, ruling 32): the `bills[]` and `credits[]`\ndiscovery mirrors, `{ uid, number, status }` each, status faceted. Every field\nis `optional: true` through the expand, so a purchase stored before the\nbackfill still indexes.\n\nv5 (one-document-model 7a, C8): the `store` snapshot becomes `uid_store`, a\nfacet the manager labels from its stores cache (the order's key), and\n`items.quantity_returned` goes: a line's custody lives on its inbound\nbooking. `total_cents` stays until 6e-0b1 (ruling 62). It also gains `subject`,\nthe order's field on the payable side (owner, 2026-11-11), declared as the\norder's and invoice's are; and `items.uid_product` becomes `items.uid`, the\none key a line names its product by (owner, 2026-11-11).\n\nv6 (one-document-model D5, ruling 62): the initiator's `totals`, declared as\nthe invoice's and bill's are, BESIDE the kept `total_cents` pair. Both pairs\nstay through the expand so every step is manager-first: the default column\nmoves to `totals.total_cents` in beta D, once this index is live, and v7 drops\nthe old pair with the stored key. Beta D moved the default column; the\nschema is unchanged, so no reindex.\n\nv7 (one-document-model D5 beta E): the old `total_cents` pair goes with the\nstored key (purged 2026-11-14); `totals.total_cents` is the purchase's total."
         },
         {
           "kind": "variable",
@@ -21932,7 +21984,7 @@
         {
           "kind": "interface",
           "name": "ActionSide",
-          "declaration": "interface ActionSide {\n  nouns: Readonly<Record<DocumentActionRole, string>>;\n  pushCreates: boolean;\n  authorship(doc: object): BillingAuthorship;\n  takesSettlement(doc: object): boolean;\n  trackingReachesXero(doc: object): boolean;\n  counterparty(doc: object): string | null;\n}",
+          "declaration": "interface ActionSide {\n  nouns: Readonly<Record<DocumentActionRole | \"counterparty\", string>>;\n  pushCreates: boolean;\n  authorship(doc: object): BillingAuthorship;\n  takesSettlement(doc: object): boolean;\n  trackingReachesXero(doc: object): boolean;\n  counterparty(doc: object): string | null;\n}",
           "doc": "**Everything that differs between the sides in the action catalog** — data,\nnever an `if side`, each entry a domain fact with its reason (ruling 51)."
         },
         {
@@ -21992,7 +22044,7 @@
         {
           "kind": "interface",
           "name": "CreditOfferDocuments",
-          "declaration": "interface CreditOfferDocuments {\n  receivable: Pick<CreditNote, \"uid\" | \"status\" | \"remaining_credit_cents\"> & typeLiteral;\n  payable: Pick<PurchaseCredit, \"uid\" | \"status\" | \"remaining_credit_cents\" | \"supplier\">;\n}",
+          "declaration": "interface CreditOfferDocuments {\n  receivable: Pick<CreditNote, \"uid\" | \"status\" | \"remaining_credit_cents\"> & typeLiteral;\n  payable: Pick<PurchaseCredit, \"uid\" | \"status\" | \"remaining_credit_cents\" | \"counterparty\">;\n}",
           "doc": "A credit, per side, as the offers read it."
         },
         {

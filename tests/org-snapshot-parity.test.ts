@@ -21,7 +21,7 @@
 import { assert, assertEquals } from "@std/assert";
 import { z } from "zod";
 import { OrgPathNode, OrgSnapshotCore } from "../src/schemas/common.ts";
-import { schemas } from "../src/schemas/mod.ts";
+import { buildSupplierSnapshot, schemas, SIDE_OF_COLLECTION, SupplierSnapshot } from "../src/schemas/mod.ts";
 
 const SNAPSHOT_HOLDERS = [
   "orders",
@@ -56,9 +56,12 @@ Deno.test("org snapshot parity: every holder's organization takes uid and path f
     // deno-lint-ignore no-explicit-any
     const root = (schemas as Record<string, any>)[collection];
     assert(root !== undefined, `${collection} is not in the schemas registry`);
-    const org = objectShape(root, collection).organization;
+    const shape = objectShape(root, collection);
+    // The sided documents name it `counterparty` (ruling 50), the rest `organization`.
+    assertEquals("counterparty" in shape, collection in SIDE_OF_COLLECTION, collection);
+    const org = shape.counterparty ?? shape.organization;
     assert(org !== undefined, `${collection} carries no organization`);
-    assertEquals(shadowed(objectShape(org, `${collection}.organization`)), [], `${collection}.organization re-declares`);
+    assertEquals(shadowed(objectShape(org, collection)), [], `${collection} re-declares`);
     checked.push(collection);
   }
   // Not vacuous: a renamed collection would otherwise drop out of the loop silently.
@@ -72,4 +75,24 @@ Deno.test("org snapshot parity: the predicate catches a holder that shadows a sh
   assertEquals(shadowed(objectShape(shadowing, "planted")), ["path"]);
   const spreadOnly = z.strictObject({ ...OrgSnapshotCore, crms_id: z.int().nullable() });
   assertEquals(shadowed(objectShape(spreadOnly, "planted")), []);
+});
+
+Deno.test("ruling 50: all eight sided documents name their counterparty by one key, and none keeps the old one", () => {
+  for (const collection of Object.keys(SIDE_OF_COLLECTION)) {
+    // deno-lint-ignore no-explicit-any
+    const shape = objectShape((schemas as Record<string, any>)[collection], collection);
+    assertEquals(["counterparty", "organization", "supplier"].filter((k) => k in shape), ["counterparty"], collection);
+    const keys = Object.keys(objectShape(shape.counterparty, collection));
+    assertEquals(keys.slice(0, 2), ["uid", "path"], `${collection}: the shared half leads`);
+  }
+});
+
+Deno.test("ruling 50: a supplier is a chain of one that ends at itself", () => {
+  const sup = buildSupplierSnapshot({ uid: "testsupp100000000000", name: "Vision" });
+  assertEquals(sup, { uid: "testsupp100000000000", path: [{ uid: "testsupp100000000000", name: "Vision", derived: false }] });
+  assert(SupplierSnapshot.safeParse(sup).success);
+  assert(!SupplierSnapshot.safeParse({ ...sup, path: [] }).success);
+  assert(!SupplierSnapshot.safeParse({ ...sup, path: [...sup.path, ...sup.path] }).success);
+  assert(!SupplierSnapshot.safeParse({ ...sup, uid: "testsupp200000000000" }).success, "the chain ends at the supplier it names");
+  assert(!SupplierSnapshot.safeParse({ uid: sup.uid, name: "Vision" }).success, "the old shape is refused");
 });

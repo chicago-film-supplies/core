@@ -8,7 +8,7 @@ import type { TypesenseCollectionConfig } from "./types.ts";
  * `credit-notes` — a prefixed display label would turn the sort field into a
  * string.
  *
- * 🔴 **`supplier.name` MUST stay `facet: false`.** manager's
+ * 🔴 **`counterparty.name` MUST stay `facet: false`.** manager's
  * `getQueryByStringFields` builds `query_by` from string fields that are
  * `!f.facet` and covered by a declared display column, so a faceted name drops
  * out of `query_by` and every search returns zero rows with no error. The same
@@ -55,21 +55,21 @@ import type { TypesenseCollectionConfig } from "./types.ts";
  */
 export const purchases: TypesenseCollectionConfig = {
   alias: "purchases",
-  version: 7,
+  version: 8,
   firestoreCollection: "purchases",
-  collectionName: "purchases_v7",
+  collectionName: "purchases_v8",
   enabled: true,
   schema: {
-    name: "purchases_v7",
+    name: "purchases_v8",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
       { name: "number", type: "int64", sort: true, index: true, facet: false },
       { name: "number_str", type: "string", index: true, sort: false, facet: false, optional: true },
       { name: "status", type: "string", facet: true },
-      { name: "supplier", type: "object" },
-      { name: "supplier.uid", type: "string", facet: false, optional: true },
-      { name: "supplier.name", type: "string", sort: true, stem: true, facet: false },
+      { name: "counterparty", type: "object" },
+      { name: "counterparty.uid", type: "string", facet: false, optional: true },
+      { name: "counterparty.name", type: "string", sort: true, stem: true, facet: false },
       { name: "uid_store", type: "string", facet: true },
       { name: "subject", type: "string", stem: true, sort: true, optional: true },
       { name: "reference", type: "string", stem: true, sort: true, optional: true },
@@ -106,7 +106,7 @@ export const purchases: TypesenseCollectionConfig = {
   synonyms: [],
   pulseShards: 1,
   displayDefaults: {
-    columns: ["number", "date_fs", "supplier.name", "subject", "status", "totals.total_cents"],
+    columns: ["number", "date_fs", "counterparty.name", "subject", "status", "totals.total_cents"],
     filters: { status: [] },
   },
 };

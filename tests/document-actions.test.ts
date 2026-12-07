@@ -34,13 +34,14 @@ Deno.test("an offer function lists only ids whose roles include its role, on bot
   for (const id of DOCUMENT_ACTION_IDS.filter((i) => DOCUMENT_ACTIONS[i].per_line)) assertEquals(DOCUMENT_ACTIONS[id].roles, ["initiator"], id);
 });
 
-Deno.test("a gap is refused by its reason, naming the action, on the assert (ruling 116)", () => {
+Deno.test("a bill is re-addressed and paid as an invoice is (rulings 50, 134): neither is a gap any more", () => {
   const bill = {
     uid: "b", number: 9, status: "issued" as const, origin: "pushed" as const, xero_document: "invoice" as const, xero_id: "x", items: [],
     totals: { total_cents: 100, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 100 },
   };
-  const e = assertThrows(() => cat.assertBillingAction("payable", bill, { action: "edit_counterparty" }), cat.DocumentActionRefusal, "no `supplier`");
-  assertEquals(e.action, "edit_counterparty");
+  cat.assertBillingAction("payable", bill, { action: "edit_counterparty" });
+  const settled = { ...bill, totals: { ...bill.totals, amount_paid_cents: 40, amount_due_cents: 60 } };
+  assertThrows(() => cat.assertBillingAction("payable", settled, { action: "edit_counterparty" }), cat.DocumentActionRefusal, "counterparty is frozen");
   // 6e-0b3 removed the payment and refund gaps: a bill payment is the operator's to record now.
   cat.assertBillingAction("payable", bill, { action: "add_payment", amount_cents: 1 });
 });

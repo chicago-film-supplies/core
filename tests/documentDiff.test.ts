@@ -792,7 +792,7 @@ Deno.test("documentDiff: a doc-level shared field that differs reports ONE doc_f
   // overridden — or frozen by a denorm drift — showed NOTHING in any view, which
   // is exactly what made the organization silently stop following its order.
   const ord = order();
-  (ord as unknown as Record<string, unknown>).organization = ORG_A;
+  (ord as unknown as Record<string, unknown>).counterparty = ORG_A;
   (ord as unknown as Record<string, unknown>).subject = "Feature shoot";
   (ord as unknown as Record<string, unknown>).reference = "PO-77";
   (ord as unknown as Record<string, unknown>).tax_exempt = false;
@@ -800,7 +800,7 @@ Deno.test("documentDiff: a doc-level shared field that differs reports ONE doc_f
 
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
   const invRec = inv as unknown as Record<string, unknown>;
-  invRec.organization = ORG_B; // moved to a department
+  invRec.counterparty = ORG_B; // moved to a department
   invRec.subject = "Feature shoot"; // agrees — must not report
   invRec.reference = "PO-78"; // overridden
   invRec.tax_exempt = true; // overridden
@@ -808,7 +808,7 @@ Deno.test("documentDiff: a doc-level shared field that differs reports ONE doc_f
 
   const sources = { orders: [ord], invoices: [inv] };
   assertEquals(docSummary(computeDocumentDiffs(sources, { kind: "invoice", uid: "inv-1" }, CONTEXT)), [
-    'order#1001:doc_field(organization={"uid":"org-b","path":[{"uid":"org-b","name":"Acme Films — Lighting"}]}→{"uid":"org-a","path":[{"uid":"org-a","name":"Acme Films"}]},tax_exempt=true→false,reference="PO-78"→"PO-77")',
+    'order#1001:doc_field(counterparty={"uid":"org-b","path":[{"uid":"org-b","name":"Acme Films — Lighting"}]}→{"uid":"org-a","path":[{"uid":"org-a","name":"Acme Films"}]},tax_exempt=true→false,reference="PO-78"→"PO-77")',
   ]);
   // …and the order view reports the same difference the other way round.
   assertEquals(docSummary(computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT)).length, 1);
@@ -876,9 +876,9 @@ Deno.test("documentDiff: the order's organization does NOT differ from its fulfi
   // carry a non-null `crms_id` and a boolean `tax_exempt`, and `false` is not
   // nullish). An atom is compared over the keys BOTH schemas declare.
   const ord = order();
-  (ord as unknown as Record<string, unknown>).organization = { ...ORG_A, crms_id: 552, tax_exempt: false, jurisdiction_claim: null };
+  (ord as unknown as Record<string, unknown>).counterparty = { ...ORG_A, crms_id: 552, tax_exempt: false, jurisdiction_claim: null };
   const f = fulfillment();
-  (f as unknown as Record<string, unknown>).organization = { ...ORG_A };
+  (f as unknown as Record<string, unknown>).counterparty = { ...ORG_A };
   const sources = { orders: [ord], fulfillments: [f] };
 
   assertEquals(docSummary(computeDocumentDiffs(sources, { kind: "fulfillment", uid: O }, CONTEXT)), []);
@@ -886,9 +886,9 @@ Deno.test("documentDiff: the order's organization does NOT differ from its fulfi
 
   // Mutation control: a MOVED organization still reports, as one entry naming
   // only the keys that were compared.
-  (f as unknown as Record<string, unknown>).organization = { ...ORG_B };
+  (f as unknown as Record<string, unknown>).counterparty = { ...ORG_B };
   assertEquals(docSummary(computeDocumentDiffs(sources, { kind: "fulfillment", uid: O }, CONTEXT)), [
-    'order#1001:doc_field(organization={"uid":"org-b","path":[{"uid":"org-b","name":"Acme Films — Lighting"}]}→{"uid":"org-a","path":[{"uid":"org-a","name":"Acme Films"}]})',
+    'order#1001:doc_field(counterparty={"uid":"org-b","path":[{"uid":"org-b","name":"Acme Films — Lighting"}]}→{"uid":"org-a","path":[{"uid":"org-a","name":"Acme Films"}]})',
   ]);
 });
 
@@ -897,11 +897,11 @@ Deno.test("documentDiff: an order ↔ invoice organization still compares the ta
   // Order and invoice share `DocumentOrganizationSnapshot`, so an invoice whose
   // organization's `tax_exempt` was overridden is a real difference.
   const ord = order();
-  (ord as unknown as Record<string, unknown>).organization = { ...ORG_A, crms_id: 552, tax_exempt: false };
+  (ord as unknown as Record<string, unknown>).counterparty = { ...ORG_A, crms_id: 552, tax_exempt: false };
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
-  (inv as unknown as Record<string, unknown>).organization = { ...ORG_A, crms_id: 552, tax_exempt: true };
+  (inv as unknown as Record<string, unknown>).counterparty = { ...ORG_A, crms_id: 552, tax_exempt: true };
   assertEquals(docSummary(computeDocumentDiffs({ orders: [ord], invoices: [inv] }, { kind: "invoice", uid: "inv-1" }, CONTEXT)), [
-    'order#1001:doc_field(organization={"uid":"org-a","path":[{"uid":"org-a","name":"Acme Films"}],"crms_id":552,"tax_exempt":true}→{"uid":"org-a","path":[{"uid":"org-a","name":"Acme Films"}],"crms_id":552,"tax_exempt":false})',
+    'order#1001:doc_field(counterparty={"uid":"org-a","path":[{"uid":"org-a","name":"Acme Films"}],"crms_id":552,"tax_exempt":true}→{"uid":"org-a","path":[{"uid":"org-a","name":"Acme Films"}],"crms_id":552,"tax_exempt":false})',
   ]);
 });
 

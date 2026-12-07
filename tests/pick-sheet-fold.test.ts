@@ -151,7 +151,7 @@ function fulfillment(overrides: Partial<Fulfillment> = {}): Fulfillment {
     uid: ORDER,
     number: 851,
     status: "committed",
-    organization: { uid: ORG, path: [{ uid: ORG, name: "20th Television › Pilot", derived: false }] },
+    counterparty: { uid: ORG, path: [{ uid: ORG, name: "20th Television › Pilot", derived: false }] },
     destinations: [pair(LEG_1, STAGE)],
     items: [divider(LEG_1, "Stage 4"), line(CAMERA, "Alexa 35", 2, [LEG_1, CAMERA])],
     subject: "Ep 101",
@@ -807,7 +807,7 @@ Deno.test("organizations: a sheet spanning two customers names both", () => {
   const b = fulfillment({
     uid: ORDER_B,
     number: 852,
-    organization: { uid: ORG_B, path: [{ uid: ORG_B, name: "Free Spirit Media", derived: false }] },
+    counterparty: { uid: ORG_B, path: [{ uid: ORG_B, name: "Free Spirit Media", derived: false }] },
     items: [divider(LEG_1, "Stage 4"), line(CAMERA, "Alexa 35", 1, [LEG_1, CAMERA])],
   });
   const { orders } = foldPickSheet({

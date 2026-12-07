@@ -46,6 +46,7 @@ import { priceFormulaRefOf } from "../src/utils/price-formulas.ts";
 import { frozenCumulativeShareCents, frozenFlatShareCents } from "./helpers/frozen-line-money.ts";
 import { applyDiscountTerms, lineUnitsCents, statedLine as pseudoLine } from "../src/utils/price-formulas.ts";
 import {
+  buildSupplierSnapshot,
   emptyBookingBreakdown,
   type Purchase,
   type PurchaseBill,
@@ -163,7 +164,7 @@ function billDoc(number: number, items: PurchaseDocumentItem[], over: Partial<Pu
     subject: "",
     query_by_purchases: [PURCHASE],
     number_purchases: [1],
-    supplier: { uid: "testsupp100000000000", name: "Vision" },
+    counterparty: buildSupplierSnapshot({ uid: "testsupp100000000000", name: "Vision" }),
     origin: "pushed",
     xero_document: "invoice",
     xero_id: null,
@@ -440,7 +441,7 @@ function purchaseDoc(items: PurchaseItem[]): Purchase {
     uid: PURCHASE,
     number: 1,
     status: "active",
-    supplier: { uid: "testsupp100000000000", name: "Vision" },
+    counterparty: buildSupplierSnapshot({ uid: "testsupp100000000000", name: "Vision" }),
     uid_store: "teststore10000000000",
     date: jan(1),
     date_fs: mockTimestamp,
@@ -552,17 +553,17 @@ Deno.test("ruling 261: a bill follows its purchase's subject and supplier, and a
       prev: purchaseDoc([item]), next: { ...purchaseDoc([item]), ...next }, bills: [billDoc(1, [project(item, 10, 3)], bill)],
       tax: TAX, time: { formulas: FORMULAS, holidays: [] },
     });
-    return [out.changed, out.bill.subject, out.bill.supplier.name, out.counterparty_kept];
+    return [out.changed, out.bill.subject, out.bill.counterparty.path[0].name, out.counterparty_kept];
   };
   const pushed = { xero_id: "8a1b2c3d-0000-4000-8000-000000000004" };
-  const other = { supplier: { uid: "testsupp200000000000", name: "Other" } };
+  const other = { counterparty: buildSupplierSnapshot({ uid: "testsupp200000000000", name: "Other" }) };
   assertEquals(head({}, { subject: "Stage 4" }), [true, "Stage 4", "Vision", false]);
   assertEquals(head({ subject: "Mine" }, { subject: "Stage 4" }), [false, "Mine", "Vision", false], "an overridden subject stays");
   assertEquals(head({ status: "draft" }, other), [true, "", "Other", false]);
   assertEquals(head(pushed, other), [false, "", "Vision", true]);
   assertEquals(head(pushed, { ...other, subject: "Stage 4" }), [true, "Stage 4", "Vision", true], "the rest still follows");
   // The same supplier renamed is the same contact.
-  assertEquals(head(pushed, { supplier: { uid: "testsupp100000000000", name: "Vision Inc" } }), [true, "", "Vision Inc", false]);
+  assertEquals(head(pushed, { counterparty: buildSupplierSnapshot({ uid: "testsupp100000000000", name: "Vision Inc" }) }), [true, "", "Vision Inc", false]);
 });
 
 Deno.test("ruling 264: a canceled purchase comes off a bill that bills others, and voids one that bills only it", () => {

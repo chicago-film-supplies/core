@@ -26,7 +26,7 @@
  * **Organization-scoped, not contact-scoped.** Xero's model is contact-scoped,
  * but CFS has no contact-scoped billing document and every invoice carries the
  * denormalized `organization` block. A contact-scoped document could not reuse
- * it and would lose the `organization.name` Typesense sort.
+ * it and would lose the `counterparty.name` Typesense sort.
  *
  * @module
  */
@@ -631,7 +631,7 @@ export interface CreditNote {
   date: string;
   date_fs: FirestoreTimestampType;
   reference: string | null;
-  organization: DocumentOrganizationSnapshotType;
+  counterparty: DocumentOrganizationSnapshotType;
   /** Lines and, on a note raised from billing rows, their dividers (ruling 107). */
   items: CreditNoteDocItemType[];
   /**
@@ -796,7 +796,7 @@ export const CreditNoteSchema: z.ZodType<CreditNote> = z.strictObject({
   // 13 of 13 in both projects already carry the key (`createCreditNote`
   // writes `reference: input.reference ?? null`).
   reference: z.string().nullable().meta({ column: true, label: "Reference", linkTo: "creditNoteDetail" }),
-  organization: DocumentOrganizationSnapshot,
+  counterparty: DocumentOrganizationSnapshot,
   // `tax_profile` was DELETED here — api-cloudrun#596 item 3's contract third,
   // applied to prod (2,317 documents) and dev on 2026-08-22. The three steps
   // were forced, not ceremonial: every write validates the FULL document and
@@ -836,7 +836,7 @@ export const CreditNoteSchema: z.ZodType<CreditNote> = z.strictObject({
     columns: [
       "number",
       "date",
-      "organization.path",
+      "counterparty.path",
       "reason",
       "totals.total_cents",
       "remaining_credit_cents",

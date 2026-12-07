@@ -54,7 +54,7 @@ Deno.test("xeroTaggedPaths: the invoice's set", () => {
       "items[].uid",
       "items[].uid_tracking_category",
       "items[].zero_priced",
-      "organization.xero_id",
+      "counterparty.xero_id",
       "reference",
       "subject",
     ].sort(),
@@ -95,7 +95,7 @@ Deno.test("xeroTaggedPaths: the order's (quote's) set", () => {
       "items[].uid_tracking_category",
       "items[].zero_priced",
       "number",
-      "organization.xero_id",
+      "counterparty.xero_id",
       "reference",
       "subject",
     ].sort(),
@@ -139,7 +139,7 @@ const line = (uid: string, subtotal: number) => ({
 });
 const invoice = (over: Record<string, unknown> = {}) => ({
   status: "issued", xero_id: "x-1", version: 3, date: "2026-09-01T00:00:00.000-05:00", due_date: null,
-  reference: null, subject: "Shoot", organization: { uid: "org", xero_id: "contact-1" },
+  reference: null, subject: "Shoot", counterparty: { uid: "org", xero_id: "contact-1" },
   items: [{ uid: "o", type: "order", path: ["o"] }, line("tent", 5000)],
   totals: { total_cents: 5010, amount_paid_cents: 0 },
   ...over,
@@ -152,7 +152,7 @@ Deno.test("xeroProjection: tagged leaves only, absent reads null, and a divider 
     due_date: null,
     reference: null,
     subject: "Shoot",
-    organization: { xero_id: "contact-1" },
+    counterparty: { xero_id: "contact-1" },
     items: [{
       uid: "tent", name: "tent", description: null, quantity: 1, zero_priced: null, ledger_account: 4000,
       uid_tracking_category: null,
@@ -180,10 +180,10 @@ Deno.test("xeroProjectionHash: the stored form is byte-stable", () => {
   // ruling 189 tagging `price.stated_cents`, spec C1: an absent tagged leaf
   // projects as `null`, so every stored invoice, bill and quote hash moves and
   // api-cloudrun re-stamps the watermarks with no Xero write; W2 renames the
-  // account key, re-stamped the same way at the cutover). FNV-1a 48 of the
+  // account and the counterparty keys, re-stamped the same way at the cutover). FNV-1a 48 of the
   // canonical projection.
   assertEquals(inv(), hash48(canonicalJson(xeroProjection(InvoiceSchema, invoice()))));
-  assertEquals(inv(), "20kx5eke0h");
+  assertEquals(inv(), "5dy3gg2lk");
   assertEquals(billingXeroProjectionHash("payable", bill()), "2crghrk5q8");
 });
 
@@ -211,7 +211,7 @@ Deno.test("billingXeroSyncStatus receivable: a watermark at the current projecti
     { items: [{ uid: "o", type: "order", path: ["o"] }, line("tent", 5100)] },
     { subject: "Other" },
     { reference: "PO-9" },
-    { organization: { uid: "org", xero_id: "contact-2" } },
+    { counterparty: { uid: "org", xero_id: "contact-2" } },
     { due_date: "2026-10-01T00:00:00.000-05:00" },
     { date: "2026-09-02T00:00:00.000-05:00" },
   ];
@@ -427,7 +427,7 @@ Deno.test("shouldPushBillingToXero payable: the same gate", () => {
 
 const destination = (start: string) => ({ uid: "d", dates: { delivery_start: start } });
 const order = (over: Record<string, unknown> = {}) => ({
-  number: 905, reference: null, subject: "Shoot", organization: { uid: "org", xero_id: "contact-1" },
+  number: 905, reference: null, subject: "Shoot", counterparty: { uid: "org", xero_id: "contact-1" },
   destinations: [destination("2026-09-01T09:00:00.000-05:00")],
   items: [{ uid: "d", type: "destination", path: ["d"] }, line("tent", 5000)],
   version: 4,
@@ -452,7 +452,7 @@ Deno.test("xeroQuoteProjectionHash: the tagged order leaves move it", () => {
     { number: 906 },
     { reference: "PO-1" },
     { subject: "Other" },
-    { organization: { uid: "org", xero_id: "contact-2" } },
+    { counterparty: { uid: "org", xero_id: "contact-2" } },
     { items: [{ ...line("tent", 5000), uid: "tent-2" }] },
     { items: [{ ...line("tent", 5000), description: "Tent, 20x20" }] },
     { items: [line("tent", 5100)] },

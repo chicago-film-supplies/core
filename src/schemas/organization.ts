@@ -215,7 +215,7 @@ export interface Organization {
    *
    * ⭐ **Why a tombstone instead of moving the money.** Invoices, credit notes,
    * settlements and their orders stay on the loser untouched, along with
-   * their `organization.xero_id` snapshot, so the merge writes nothing to Xero. The
+   * their `counterparty.xero_id` snapshot, so the merge writes nothing to Xero. The
    * survivor's money readers widen through `[uid, ...merged_from]`.
    *
    * ⚠️ **A DENORM of `merged_from`, with ONE writer that maintains both sides**

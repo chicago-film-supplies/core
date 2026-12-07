@@ -184,7 +184,7 @@ Deno.test("nested paths appear, and the customer name is reachable in each sourc
     // (`aging-reports` gained the ROOT chain in core#92, as the replacement for
     // the deleted `scope.name`; before that only its grouped nodes carried one.)
     const reachable = fields.some((f) =>
-      f.path === "organization.path[].name" ||
+      f.path === "counterparty.path[].name" ||
       f.path === "organization.organization_path[].name" ||
       f.path === "orders[].organization.organization_path[].name" ||
       f.path === "organization_path[].name" ||

@@ -4,11 +4,11 @@ import { typesenseAddressFields } from "./types.ts";
 /** Typesense collection config for orders. */
 export const orders: TypesenseCollectionConfig = {
   alias: "orders",
-  version: 27,
+  version: 28,
   firestoreCollection: "orders",
-  collectionName: "orders_v27",
+  collectionName: "orders_v28",
   schema: {
-    name: "orders_v27",
+    name: "orders_v28",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -22,18 +22,18 @@ export const orders: TypesenseCollectionConfig = {
       { name: "subject", type: "string", sort: true, stem: true, optional: true },
       { name: "reference", type: "string", stem: true, sort: true, optional: true },
       { name: "crms_status", type: "string", stem: true, optional: true },
-      { name: "organization", type: "object" },
-      { name: "organization.uid", type: "string", facet: false, optional: true },
-      { name: "organization.name", type: "string", sort: true, stem: true, facet: false },
-      { name: "organization.crms_id", type: "int64", optional: true },
-      { name: "organization.crms_id_str", type: "string", index: true, sort: false, facet: false, optional: true },
+      { name: "counterparty", type: "object" },
+      { name: "counterparty.uid", type: "string", facet: false, optional: true },
+      { name: "counterparty.name", type: "string", sort: true, stem: true, facet: false },
+      { name: "counterparty.crms_id", type: "int64", optional: true },
+      { name: "counterparty.crms_id_str", type: "string", index: true, sort: false, facet: false, optional: true },
       // Mirrors the invoice + credit-note configs, which have carried it all
       // along. NOT optional since api-cloudrun#489: every stored snapshot
       // carries a profile, so an absent value here would mean an indexing bug
       // rather than a document mid-backfill — and Typesense refusing the
       // document is the honest report of that.
-      { name: "organization.xero_id", type: "string", optional: true },
-      ...typesenseAddressFields("organization.billing_address"),
+      { name: "counterparty.xero_id", type: "string", optional: true },
+      ...typesenseAddressFields("counterparty.billing_address"),
       { name: "dates", type: "object" },
       { name: "dates.delivery_start_fs", type: "int64", sort: true, index: true, facet: false, optional: true },
       { name: "dates.delivery_end_fs", type: "int64", sort: true, index: true, facet: false, optional: true },
@@ -146,7 +146,7 @@ export const orders: TypesenseCollectionConfig = {
   synonyms: [],
   pulseShards: 1,
   displayDefaults: {
-    columns: ["number", "organization.name", "subject", "dates.delivery_start_fs", "dates.collection_start_fs", "status"],
+    columns: ["number", "counterparty.name", "subject", "dates.delivery_start_fs", "dates.collection_start_fs", "status"],
     filters: { status: [] },
   },
 };

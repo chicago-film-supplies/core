@@ -25,26 +25,26 @@ import type { TypesenseCollectionConfig } from "./types.ts";
  * `remaining_credit_cents` is the "what credit is left" column; `reason` is
  * faceted for the same reporting reason it is on `credit-notes`.
  *
- * `supplier.name` stays `facet: false` — see `typesense/suppliers.ts`.
+ * `counterparty.name` stays `facet: false` — see `typesense/suppliers.ts`.
  * `xero_id` and `reference` are `optional: true` because their Zod leaves are
  * `.nullable()`.
  */
 export const purchaseCredits: TypesenseCollectionConfig = {
   alias: "purchase-credits",
-  version: 5,
+  version: 6,
   firestoreCollection: "purchase-credits",
-  collectionName: "purchase-credits_v5",
+  collectionName: "purchase-credits_v6",
   enabled: true,
   schema: {
-    name: "purchase-credits_v5",
+    name: "purchase-credits_v6",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
       { name: "number", type: "int64", sort: true, index: true, facet: false },
       { name: "number_str", type: "string", index: true, sort: false, facet: false, optional: true },
-      { name: "supplier", type: "object" },
-      { name: "supplier.uid", type: "string", facet: false, optional: true },
-      { name: "supplier.name", type: "string", sort: true, stem: true, facet: false },
+      { name: "counterparty", type: "object" },
+      { name: "counterparty.uid", type: "string", facet: false, optional: true },
+      { name: "counterparty.name", type: "string", sort: true, stem: true, facet: false },
       { name: "origin", type: "string", facet: true },
       { name: "reason", type: "string", facet: true },
       { name: "status", type: "string", facet: true },
@@ -77,7 +77,7 @@ export const purchaseCredits: TypesenseCollectionConfig = {
     columns: [
       "number",
       "date_fs",
-      "supplier.name",
+      "counterparty.name",
       "reason",
       "totals.total_cents",
       "remaining_credit_cents",

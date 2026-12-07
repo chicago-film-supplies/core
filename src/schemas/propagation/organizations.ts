@@ -46,7 +46,7 @@ const ORG_NAME_TO_ORDERS_TEST: EnforcementRef = {
   ref:
     "api-cloudrun/tests/integration/organizations/organizations.test.ts::PUT - propagates name change to active orders",
   clause:
-    "the rename reaching an ACTIVE order's `organization.path`, on THAT write — the CHAIN, since api-cloudrun `d06095a3`; the label is composed from it. The corpus half is beside it.",
+    "the rename reaching an ACTIVE order's `counterparty.path`, on THAT write — the CHAIN, since api-cloudrun `d06095a3`; the label is composed from it. The corpus half is beside it.",
   gates: true,
 };
 
@@ -55,7 +55,7 @@ const ORG_NAME_TO_ORDERS_CORPUS: EnforcementRef = {
   kind: "audit",
   ref: "api-cloudrun/scripts/audit-denorm-freshness.ts",
   clause:
-    "row `update-org:name-to-orders` — `orders.organization.path` against the organization's own chain, scoped to NON-TERMINAL orders by the cascade's own predicate (`ORG_CASCADE_FROZEN_ORDER_STATUSES`, imported rather than restated). ⚠️ It compared `{name, path}` for one commit and was NARROWED in the same commit that stopped the writer: a freshness check on a field nothing keeps fresh is noise by construction, and it would bury the `path` signal beside it. Drift on a terminal order is counted separately and never fails: prod carries 469 of those and they are the design.",
+    "row `update-org:name-to-orders` — `orders.counterparty.path` against the organization's own chain, scoped to NON-TERMINAL orders by the cascade's own predicate (`ORG_CASCADE_FROZEN_ORDER_STATUSES`, imported rather than restated). ⚠️ It compared `{name, path}` for one commit and was NARROWED in the same commit that stopped the writer: a freshness check on a field nothing keeps fresh is noise by construction, and it would bury the `path` signal beside it. Drift on a terminal order is counted separately and never fails: prod carries 469 of those and they are the design.",
   gates: true,
 };
 
@@ -75,7 +75,7 @@ const ORG_BILLING_TO_ORDERS_CORPUS: EnforcementRef = {
   kind: "audit",
   ref: "api-cloudrun/scripts/audit-denorm-freshness.ts",
   clause:
-    "row `update-org:billing-to-orders` — `orders.organization.billing_address` against the organization's own, same non-terminal scope. Structural equality, so a key-order difference is not drift.",
+    "row `update-org:billing-to-orders` — `orders.counterparty.billing_address` against the organization's own, same non-terminal scope. Structural equality, so a key-order difference is not drift.",
   gates: true,
 };
 
@@ -86,7 +86,7 @@ const ORG_NAME_TO_INVOICES_TEST: EnforcementRef = {
   ref:
     "api-cloudrun/tests/integration/organizations/organizations.test.ts::PUT - propagates name change to active invoices",
   clause:
-    "the rename reaching an active invoice's `organization.path`, on THAT write. The corpus half is beside it.",
+    "the rename reaching an active invoice's `counterparty.path`, on THAT write. The corpus half is beside it.",
   gates: true,
 };
 
@@ -255,7 +255,7 @@ const ORG_ACTIVITY_STAMP_UNIT: EnforcementRef = {
   kind: "test",
   ref: "api-cloudrun/tests/unit/organizationActivity.test.ts",
   clause:
-    "the stamper's decision half: a create stamps every node in `organization.path`; a cascade-only patch (org snapshot, user name, `xero_id`, PDF version) stamps nothing; a stale or same-day candidate writes nothing; a future `collection_end` wins over the event time. Says nothing about the corpus — the backfill's audit is added with the tightening beta.",
+    "the stamper's decision half: a create stamps every node in `counterparty.path`; a cascade-only patch (org snapshot, user name, `xero_id`, PDF version) stamps nothing; a stale or same-day candidate writes nothing; a future `collection_end` wins over the event time. Says nothing about the corpus — the backfill's audit is added with the tightening beta.",
   gates: true,
 };
 
@@ -366,7 +366,7 @@ const updateOrganizationRules: CollectionRule[] = [
     transaction: "update-organization",
     trigger: "name or re-parent change — targets active orders (not complete/canceled)",
     fields: [
-      { source: ["path"], target: ["organization", "path"] },
+      { source: ["path"], target: ["counterparty", "path"] },
     ],
   },
   {
@@ -382,7 +382,7 @@ const updateOrganizationRules: CollectionRule[] = [
     fields: [
       {
         source: ["billing_address"],
-        target: ["organization", "billing_address"],
+        target: ["counterparty", "billing_address"],
       },
     ],
   },
@@ -397,7 +397,7 @@ const updateOrganizationRules: CollectionRule[] = [
     transaction: "update-organization",
     trigger: "name or re-parent change — targets active invoices (not paid/void)",
     fields: [
-      { source: ["path"], target: ["organization", "path"] },
+      { source: ["path"], target: ["counterparty", "path"] },
     ],
   },
   {
@@ -433,7 +433,7 @@ const updateOrganizationRules: CollectionRule[] = [
     trigger: "name change — one fulfillment per rewritten order, keyed by the order's uid",
     fields: [
       // The chain — see `update-org:name-to-bookings`.
-      { source: ["path"], target: ["organization", "path"] },
+      { source: ["path"], target: ["counterparty", "path"] },
     ],
   },
   {
@@ -463,7 +463,7 @@ const updateOrganizationRules: CollectionRule[] = [
     fields: [
       {
         source: ["billing_address"],
-        target: ["organization", "billing_address"],
+        target: ["counterparty", "billing_address"],
       },
     ],
   },
@@ -481,9 +481,9 @@ const updateOrganizationRules: CollectionRule[] = [
     fields: [
       {
         source: ["jurisdiction_claim"],
-        target: ["organization", "jurisdiction_claim"],
+        target: ["counterparty", "jurisdiction_claim"],
       },
-      { source: ["tax_exempt"], target: ["organization", "tax_exempt"] },
+      { source: ["tax_exempt"], target: ["counterparty", "tax_exempt"] },
       // ⚠️ **One entry per AXIS, not one entry naming both.** `source` is a
       // dotted PATH — `["jurisdiction_claim", "tax_exempt"]` resolves as
       // `jurisdiction_claim.tax_exempt` and matches no field, which
@@ -656,7 +656,7 @@ const reparentOrganizationTransaction: TransactionDefinition = {
 // early `sweep-organization-active` did exactly that and `beta.429` withdrew it.
 
 const ACTIVITY_STAMP_INVARIANT =
-  "Every node in a document's `organization.path` (root, project, department) carries `activity_at = max(node.created_at, the latest meaningful activity on any order or invoice in its subtree)`, where one document's candidate is `max(event time, the order's latest destinations[].dates.collection_end)`. Stamped from Eventarc (`/eventarc/firestore`) with before and after in hand, so scripts and every write path are covered from one place. 🔴 **Meaningful only**: a create, a `status` change, an `items`/`dates` change on an order, a settlement or totals change on an invoice — never a cascade patch, and never `updated_at` (bulk migrations stamp it). ⚠️ **A narrow per-node update, only when the candidate exceeds the stored value by more than a day** (or the key is absent through the expand third) — no `version` or `updated_at` bump, never through `updateOrganization`, so a stamp fires no rename, Xero or tax cascade, and duplicate or out-of-order at-least-once deliveries do nothing. Bookings are deliberately NOT a source: allocation recomputes patch other orders' bookings.";
+  "Every node in a document's `counterparty.path` (root, project, department) carries `activity_at = max(node.created_at, the latest meaningful activity on any order or invoice in its subtree)`, where one document's candidate is `max(event time, the order's latest destinations[].dates.collection_end)`. Stamped from Eventarc (`/eventarc/firestore`) with before and after in hand, so scripts and every write path are covered from one place. 🔴 **Meaningful only**: a create, a `status` change, an `items`/`dates` change on an order, a settlement or totals change on an invoice — never a cascade patch, and never `updated_at` (bulk migrations stamp it). ⚠️ **A narrow per-node update, only when the candidate exceeds the stored value by more than a day** (or the key is absent through the expand third) — no `version` or `updated_at` bump, never through `updateOrganization`, so a stamp fires no rename, Xero or tax cascade, and duplicate or out-of-order at-least-once deliveries do nothing. Bookings are deliberately NOT a source: allocation recomputes patch other orders' bookings.";
 
 const organizationActivityStampRules: CollectionRule[] = [
   {
@@ -809,6 +809,8 @@ const MERGE_INVARIANT =
 function chainRepointRule(
   id: RuleId,
   target: "bookings" | "fulfillments" | "cards" | "out-of-service",
+  /** Where it carries the chain: a sided document names it `counterparty` (one-document-model ruling 50). */
+  key: "counterparty" | "organization",
 ): CollectionRule {
   return {
     id,
@@ -819,8 +821,8 @@ function chainRepointRule(
     enforced_by: MERGE_ENFORCEMENT,
     transaction: "merge-organization",
     fields: [
-      { source: ["uid"], target: ["organization", "uid"] },
-      { source: ["path"], target: ["organization", "path"] },
+      { source: ["uid"], target: [key, "uid"] },
+      { source: ["path"], target: [key, "path"] },
     ],
   };
 }
@@ -840,9 +842,9 @@ function snapshotRepointRule(id: RuleId, target: "orders" | "invoices" | "credit
     enforced_by: MERGE_ENFORCEMENT,
     transaction: "merge-organization",
     fields: [
-      { source: ["uid"], target: ["organization", "uid"] },
-      { source: ["path"], target: ["organization", "path"] },
-      { source: ["billing_address"], target: ["organization", "billing_address"], transform: "resolved up the chain" },
+      { source: ["uid"], target: ["counterparty", "uid"] },
+      { source: ["path"], target: ["counterparty", "path"] },
+      { source: ["billing_address"], target: ["counterparty", "billing_address"], transform: "resolved up the chain" },
     ],
   };
 }
@@ -862,10 +864,10 @@ const mergeOrganizationRules: CollectionRule[] = [
     transaction: "merge-organization",
     fields: [{ source: ["uid"], target: ["uid_counterparty"], transform: "receivable rows only" }],
   },
-  chainRepointRule("merge-org:loser-to-bookings", "bookings"),
-  chainRepointRule("merge-org:loser-to-fulfillments", "fulfillments"),
-  chainRepointRule("merge-org:loser-to-cards", "cards"),
-  chainRepointRule("merge-org:loser-to-out-of-service", "out-of-service"),
+  chainRepointRule("merge-org:loser-to-bookings", "bookings", "organization"),
+  chainRepointRule("merge-org:loser-to-fulfillments", "fulfillments", "counterparty"),
+  chainRepointRule("merge-org:loser-to-cards", "cards", "organization"),
+  chainRepointRule("merge-org:loser-to-out-of-service", "out-of-service", "organization"),
   {
     id: "merge-org:loser-to-contacts",
     source: "organizations",

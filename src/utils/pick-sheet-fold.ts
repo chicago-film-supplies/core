@@ -433,9 +433,9 @@ export function foldPickSheet(input: {
       // `composeOrgName` is still the one author of the label — it just runs in
       // the renderer now (`it.organizations.composeOrgName`) instead of here.
       organization: {
-        uid: fulfillment.organization.uid,
-        organization_path: fulfillment.organization.path.length > 0
-          ? fulfillment.organization.path
+        uid: fulfillment.counterparty.uid,
+        organization_path: fulfillment.counterparty.path.length > 0
+          ? fulfillment.counterparty.path
           : null,
       },
       destinations: legs,

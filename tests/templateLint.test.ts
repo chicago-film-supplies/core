@@ -824,7 +824,7 @@ const orgFixture = (path: { uid: string; name: string }[]) =>
       fixtures: [{
         slug: "o",
         ok: true,
-        doc: { organization: { uid: path[0].uid, path } },
+        doc: { counterparty: { uid: path[0].uid, path } },
       }],
     })],
   });

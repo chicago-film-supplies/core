@@ -481,7 +481,7 @@ export interface Fulfillment {
   uid: string;
   number: number;
   status: FulfillmentOrderStatusType;
-  organization: {
+  counterparty: {
     uid: string | null;
     path: OrgPathNodeType[];
   };
@@ -569,7 +569,7 @@ export const FulfillmentSchema: z.ZodType<Fulfillment> = z.strictObject({
     linkTo: "fulfillmentDetail",
   }),
   status: FulfillmentOrderStatus.meta({ column: true, label: "Status" }),
-  organization: FulfillmentOrganization.meta({ label: "Organization" }),
+  counterparty: FulfillmentOrganization.meta({ label: "Organization" }),
   // Same exchange invariant as the order's array — one statement, in `order.ts`.
   // ⚠️ **The INVOICE array deliberately does not carry it**: an invoice is
   // scoped to what it bills, so it can legitimately hold an exchange pair whose
@@ -625,7 +625,7 @@ export const FulfillmentSchema: z.ZodType<Fulfillment> = z.strictObject({
   title: "Fulfillment",
   collection: "fulfillments",
   displayDefaults: {
-    columns: ["number", "organization.path", "subject", "status", "due_at"],
+    columns: ["number", "counterparty.path", "subject", "status", "due_at"],
     filters: { status: [] },
     sort: { column: "number", direction: "desc" },
   },

@@ -376,7 +376,7 @@ const recordCreditNoteRefundRules: CollectionRule[] = [
     fields: [
       { source: ["uid"], target: ["credit", "uid"] },
       { source: ["number"], target: ["credit", "label"], transform: "the note's display number" },
-      { source: ["organization", "uid"], target: ["uid_counterparty"] },
+      { source: ["counterparty", "uid"], target: ["uid_counterparty"] },
       { source: [], target: ["billing"], transform: "null — a refund settles the note, not an invoice" },
       { source: [], target: ["reason"], transform: '"refunded"' },
     ],
@@ -645,7 +645,7 @@ const purchaseCreditRefundRules: CollectionRule[] = [
     transaction: "record-credit-note-refund",
     fields: [
       { source: ["uid"], target: ["credit", "uid"] },
-      { source: ["supplier", "uid"], target: ["uid_counterparty"] },
+      { source: ["counterparty", "uid"], target: ["uid_counterparty"] },
       { source: [], target: ["billing"], transform: "null — a refund settles the credit, not a bill" },
       { source: [], target: ["reason"], transform: '"refunded"' },
     ],

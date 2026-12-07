@@ -21,26 +21,26 @@ import { typesenseAddressFields } from "./types.ts";
  *
  * `number` is the `default_sorting_field` (the purchase's, never null);
  * `due_at_fs` is a click-to-sort column, optional because a closed receipt's
- * is null. `supplier.name` stays `facet: false` so it remains in `query_by`
+ * is null. `counterparty.name` stays `facet: false` so it remains in `query_by`
  * (see `typesense/purchases.ts`).
  */
 export const purchaseReceipts: TypesenseCollectionConfig = {
   alias: "purchase-receipts",
-  version: 2,
+  version: 3,
   firestoreCollection: "purchase-receipts",
-  collectionName: "purchase-receipts_v2",
+  collectionName: "purchase-receipts_v3",
   enabled: true,
   schema: {
-    name: "purchase-receipts_v2",
+    name: "purchase-receipts_v3",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
       { name: "number", type: "int64", sort: true, index: true, facet: false },
       { name: "number_str", type: "string", index: true, sort: false, facet: false, optional: true },
       { name: "status", type: "string", facet: true },
-      { name: "supplier", type: "object" },
-      { name: "supplier.uid", type: "string", facet: false, optional: true },
-      { name: "supplier.name", type: "string", sort: true, stem: true, facet: false },
+      { name: "counterparty", type: "object" },
+      { name: "counterparty.uid", type: "string", facet: false, optional: true },
+      { name: "counterparty.name", type: "string", sort: true, stem: true, facet: false },
       { name: "subject", type: "string", sort: true, stem: true, optional: true },
       { name: "reference", type: "string", stem: true, sort: true, optional: true },
       { name: "uid_store", type: "string", facet: true },
@@ -71,7 +71,7 @@ export const purchaseReceipts: TypesenseCollectionConfig = {
   synonyms: [],
   pulseShards: 1,
   displayDefaults: {
-    columns: ["number", "date_fs", "supplier.name", "subject", "status", "due_at_fs"],
+    columns: ["number", "date_fs", "counterparty.name", "subject", "status", "due_at_fs"],
     filters: { status: [] },
   },
 };

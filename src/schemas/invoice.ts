@@ -343,8 +343,8 @@ export interface InvoiceFieldFreezeContract {
    */
   xero_accepts_on_settled: boolean;
   /**
-   * The document and line keys in the class, per side: the keys differ (an
-   * invoice's `organization` is a bill's `supplier`) and the rule does not. Typed against the stored shapes, so
+   * The document and line keys in the class, per side: a bill line also states its
+   * `amount_cents`, and the rule does not differ. Typed against the stored shapes, so
    * a misspelled member is a compile error rather than a field that never
    * freezes. Descriptive for `line_money`: the writers decide that class over
    * the REBUILT lines, not by comparing these keys.
@@ -380,7 +380,7 @@ export const INVOICE_FIELD_FREEZE: Readonly<
   counterparty: {
     frozen_when: "frozen",
     xero_accepts_on_settled: false,
-    members: { receivable: ["organization"], payable: ["supplier"] },
+    members: { receivable: ["counterparty"], payable: ["counterparty"] },
   },
   date: {
     frozen_when: "frozen",
@@ -1178,7 +1178,7 @@ export interface Invoice {
    * the writer supplies `null`. Normalize at the writer, require at storage.
    */
   reference: string | null;
-  organization: DocumentOrganizationSnapshotType;
+  counterparty: DocumentOrganizationSnapshotType;
   /**
    * Required, and possibly empty — but only for a STANDALONE invoice. The lower
    * bound is real and already here; it lives on the document `.refine()` at the
@@ -1351,7 +1351,7 @@ export const InvoiceSchema: z.ZodType<Invoice> = z.strictObject({
     linkTo: "invoiceDetail",
     xero: true,
   }),
-  organization: DocumentOrganizationSnapshot,
+  counterparty: DocumentOrganizationSnapshot,
   // No `.default([])`, and the lower bound is CONDITIONAL and lives on the
   // document `.refine()` at the bottom of this schema — see the interface,
   // which carries both rulings and the populations behind them. Do not add an
@@ -1479,7 +1479,7 @@ export const InvoiceSchema: z.ZodType<Invoice> = z.strictObject({
   title: "Invoice",
   collection: "invoices",
   displayDefaults: {
-    columns: ["number", "organization.path", "reference", "subject", "status"],
+    columns: ["number", "counterparty.path", "reference", "subject", "status"],
     filters: { status: [] },
     sort: { column: "number", direction: "desc" },
   },
@@ -1793,7 +1793,7 @@ export interface CreateInvoiceInputType {
    * remainder is derived, never asked for.
    */
   query_by_orders: string[];
-  organization: { uid: string };
+  counterparty: { uid: string };
   /**
    * **The only tax fact a draft states.** `tax_profile` left this input at
    * api-cloudrun#596 item 2: the server derives an invoice's tax from the
@@ -1829,7 +1829,7 @@ export const CreateInvoiceInput: z.ZodType<CreateInvoiceInputType> = z.object({
     1,
     "At least one source order is required",
   ),
-  organization: z.object({ uid: FirestoreId }),
+  counterparty: z.object({ uid: FirestoreId }),
   tax_exempt: z.boolean().optional(),
   uid_store: FirestoreId.nullable().optional(),
   items: z.array(InvoiceItemInputSchema).optional(),
@@ -1863,7 +1863,7 @@ export interface UpdateInvoiceInputType {
    * with no stored flag anywhere. Re-addressing also REPRICES, because the
    * resolved `jurisdiction_claim` and `tax_exempt` move with the organization.
    */
-  organization?: { uid: string };
+  counterparty?: { uid: string };
   /**
    * The one operator transition a PUT makes: `"issued"`, the bill's
    * `UpdatePurchaseBillInput.status` (one-document-model ruling 188). A void is
@@ -1950,7 +1950,7 @@ export interface UpdateInvoiceInputType {
 /** Input schema for updating an invoice. */
 export const UpdateInvoiceInput: z.ZodType<UpdateInvoiceInputType> = z.object({
   // Mirrors `UpdateOrderInput.organization` exactly — see the interface.
-  organization: z.object({ uid: FirestoreId }).optional(),
+  counterparty: z.object({ uid: FirestoreId }).optional(),
   status: z.literal("issued").optional(),
   tax_exempt: z.boolean().optional(),
   uid_store: FirestoreId.nullable().optional(),

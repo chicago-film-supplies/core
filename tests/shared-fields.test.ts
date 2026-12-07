@@ -91,7 +91,7 @@ Deno.test("classifySharedFields: order → invoice, every shared key and its kin
     "homonym uid",
     "homonym number",
     "homonym status",
-    "atom organization",
+    "atom counterparty",
     ...DATES,
     "propagated items[].type",
     "propagated items[].name",
@@ -143,7 +143,7 @@ Deno.test("classifySharedFields: order → fulfillment, every shared key and its
     "homonym uid",
     "homonym number",
     "homonym status",
-    "atom organization",
+    "atom counterparty",
     ...DATES,
     "propagated items[].type",
     "propagated items[].name",
@@ -181,8 +181,8 @@ Deno.test("an atom records the keys BOTH schemas declare — what a raw-document
   // whole snapshot and an overridden tax axis still reports.
   const keysOf = (fields: readonly { path: string; keys?: readonly string[] }[], path: string) =>
     fields.find((f) => f.path === path)?.keys;
-  assertEquals(keysOf(orderFulfillmentSharedFields().doc, "organization"), ["path", "uid"]);
-  assertEquals(keysOf(orderInvoiceSharedFields().doc, "organization"), [
+  assertEquals(keysOf(orderFulfillmentSharedFields().doc, "counterparty"), ["path", "uid"]);
+  assertEquals(keysOf(orderInvoiceSharedFields().doc, "counterparty"), [
     "billing_address",
     "crms_id",
     "jurisdiction_claim",
@@ -199,7 +199,7 @@ Deno.test("orderFulfillmentSharedFields: classified once, grouped by merge unit"
   assert(a.line.some((f) => f.path === "quantity" && f.kind === "propagated"));
   assert(a.pair.some((f) => f.path === "dates.delivery_start" && f.kind === "propagated"));
   assert(a.pair.some((f) => f.path === "jurisdiction" && f.kind === "propagated"));
-  assert(a.doc.some((f) => f.path === "organization" && f.kind === "atom"));
+  assert(a.doc.some((f) => f.path === "counterparty" && f.kind === "atom"));
   assert(a.doc.some((f) => f.path === "subject" && f.kind === "propagated"));
   assert(a.doc.some((f) => f.path === "reference" && f.kind === "propagated"));
 
@@ -650,17 +650,17 @@ Deno.test("mergeSharedFields: a null value object is one unit — removed or kep
 
 Deno.test("mergeSharedFields: a snapshot atom is taken or kept WHOLE, never leaf by leaf", () => {
   const org = (uid: string, exempt: boolean) => ({ uid, path: [{ uid, name: uid }], tax_exempt: exempt });
-  const prev = { subject: "Shoot", organization: org("root", false) };
-  const next = { subject: "Shoot", organization: org("dept", true) };
+  const prev = { subject: "Shoot", counterparty: org("root", false) };
+  const next = { subject: "Shoot", counterparty: org("dept", true) };
 
   // An invoice moved to another org whose tax_exempt happens to match the old one.
-  const moved = { subject: "Shoot", organization: org("other", false) };
+  const moved = { subject: "Shoot", counterparty: org("other", false) };
   const kept = mergeSharedFields(DOC_FIELDS, prev, next, moved);
-  assertEquals(kept.overridden, ["organization"]);
-  assertEquals(kept.merged.organization, org("other", false), "no chimera of other's uid and dept's axes");
+  assertEquals(kept.overridden, ["counterparty"]);
+  assertEquals(kept.merged.counterparty, org("other", false), "no chimera of other's uid and dept's axes");
 
   const unedited = mergeSharedFields(DOC_FIELDS, prev, next, structuredClone(prev));
-  assertEquals(unedited.merged.organization, org("dept", true));
+  assertEquals(unedited.merged.counterparty, org("dept", true));
 });
 
 Deno.test("mergeSharedFields: pair dates merge per leaf and never touch the derived day counts", () => {

@@ -121,7 +121,7 @@ export function frozenBillingChanges(
 
 /** What each class is called in {@link frozenBillingMessage}. */
 const CLASS_NAMES: Readonly<Record<InvoiceFieldClass, (side: Side) => string>> = {
-  counterparty: (side) => INVOICE_FIELD_FREEZE.counterparty.members[side].join(", "),
+  counterparty: (side) => ACTION_SIDES[side].nouns.counterparty,
   date: () => "date",
   line_money: () => "line amounts",
   ledger_account: () => "accounts",

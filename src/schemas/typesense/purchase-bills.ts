@@ -24,27 +24,27 @@ import type { TypesenseCollectionConfig } from "./types.ts";
  * a Firestore `array-contains`, not a search. `items.type` now also carries the divider
  * types (`purchase`, `destination`, `group`), as an invoice's does.
  *
- * `supplier.name` stays `facet: false` — see `typesense/suppliers.ts`.
+ * `counterparty.name` stays `facet: false` — see `typesense/suppliers.ts`.
  * `xero_id` and `reference` are `optional: true` because their Zod leaves are
  * `.nullable()`.
  */
 export const purchaseBills: TypesenseCollectionConfig = {
   alias: "purchase-bills",
-  version: 5,
+  version: 6,
   firestoreCollection: "purchase-bills",
-  collectionName: "purchase-bills_v5",
+  collectionName: "purchase-bills_v6",
   enabled: true,
   schema: {
-    name: "purchase-bills_v5",
+    name: "purchase-bills_v6",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
       { name: "number", type: "int64", sort: true, index: true, facet: false },
       { name: "number_str", type: "string", index: true, sort: false, facet: false, optional: true },
       { name: "number_purchases", type: "int64[]", index: true, facet: false },
-      { name: "supplier", type: "object" },
-      { name: "supplier.uid", type: "string", facet: false, optional: true },
-      { name: "supplier.name", type: "string", sort: true, stem: true, facet: false },
+      { name: "counterparty", type: "object" },
+      { name: "counterparty.uid", type: "string", facet: false, optional: true },
+      { name: "counterparty.name", type: "string", sort: true, stem: true, facet: false },
       { name: "status", type: "string", facet: true },
       { name: "origin", type: "string", facet: true },
       { name: "xero_document", type: "string", facet: true },
@@ -86,7 +86,7 @@ export const purchaseBills: TypesenseCollectionConfig = {
       "number",
       "date_fs",
       "due_date_fs",
-      "supplier.name",
+      "counterparty.name",
       "subject",
       "reference",
       "totals.total_cents",

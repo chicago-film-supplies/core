@@ -70,8 +70,8 @@ import {
   SubstitutedForList,
   type StockMethodType,
   TimestampFields,
-  UidNameRef,
-  type UidNameRefType,
+  SupplierSnapshot,
+  type SupplierSnapshotType,
 } from "./common.ts";
 import { checkDestinationJoin, checkExchangedFor, checkExchangePairs, checkLeadingDivider } from "./order.ts";
 import { DestinationDividerArm, GroupDividerArm } from "./_dividers.ts";
@@ -236,8 +236,8 @@ export interface PurchaseReceipt {
   number: number;
   /** The purchase's status. */
   status: PurchaseStatusType;
-  /** The purchase's supplier, `{ uid, name }`. */
-  supplier: UidNameRefType;
+  /** The purchase's supplier. */
+  counterparty: SupplierSnapshotType;
   destinations: PurchaseDestination[];
   items: PurchaseReceiptItemType[];
   /** The purchase's `subject`, merged per field as a fulfillment's is its order's. */
@@ -297,7 +297,7 @@ export const PurchaseReceiptSchema: z.ZodType<PurchaseReceipt> = z.strictObject(
   uid: FirestoreId,
   number: z.int().min(1).meta({ column: true, label: "#", linkTo: "purchaseDetail" }),
   status: z.enum(PURCHASE_STATUSES).meta({ column: true, label: "Status" }),
-  supplier: UidNameRef.meta({ label: "Supplier" }),
+  counterparty: SupplierSnapshot,
   destinations: z.array(PurchaseDestinationSchema).min(1).superRefine(checkExchangePairs).meta({ label: "Destination" }),
   items: z.array(PurchaseReceiptItem).min(1).meta({ label: "Item" }).superRefine(checkZeroPricedComponents),
   subject: z.string().meta({ pii: "mask", column: true, label: "Subject", linkTo: "purchaseDetail" }),
@@ -327,7 +327,7 @@ export const PurchaseReceiptSchema: z.ZodType<PurchaseReceipt> = z.strictObject(
   title: "Purchase Receipt",
   collection: "purchase-receipts",
   displayDefaults: {
-    columns: ["number", "supplier.name", "subject", "status", "due_at"],
+    columns: ["number", "counterparty.path", "subject", "status", "due_at"],
     filters: { status: [] },
     sort: { column: "number", direction: "desc" },
   },

@@ -137,16 +137,16 @@ export const TYPESENSE_ROLLUP_COLUMNS: Record<
   Record<string, { label: string; cell: CellKind; meta?: Record<string, unknown> }>
 > = {
   orders: {
-    // 🔴 **`organization.name` is a ROLLUP now, not a Firestore column**
+    // 🔴 **`counterparty.name` is a ROLLUP, not a Firestore column**
     // (api-cloudrun#780) — the same move `organizations.name` made at #709, one
     // level out. The stored scalar is gone from `DocumentOrganizationSnapshot`;
-    // the index's value is `composeOrgName(organization.path)`, produced at
+    // the index's value is `composeOrgName(counterparty.path)`, produced at
     // write time by api-cloudrun's `translateForTypesense`. With no storage leaf
     // left to hang a `.meta({ column: true })` on, a rollup entry is the only
     // way the column, its `sort: true` and its `stem: true` search field survive
     // the removal — which is the half of this campaign that had to be preserved:
     // *the document stops storing it; the projection keeps it.*
-    "organization.name": { label: "Organization", cell: "link", meta: { linkTo: "organizationDetail" } },
+    "counterparty.name": { label: "Organization", cell: "link", meta: { linkTo: "organizationDetail" } },
     deliveries: { label: "Deliveries", cell: "bool" },
     pickups: { label: "Pickups", cell: "bool" },
     "dates.delivery_start_fs": { label: "Delivery Start", cell: "date" },
@@ -161,11 +161,11 @@ export const TYPESENSE_ROLLUP_COLUMNS: Record<
   // annotate. See `schemas/typesense/organizations.ts`.
   invoices: {
     // Same rollup as `orders` above — see the note there (api-cloudrun#780).
-    "organization.name": { label: "Organization", cell: "link", meta: { linkTo: "organizationDetail" } },
+    "counterparty.name": { label: "Organization", cell: "link", meta: { linkTo: "organizationDetail" } },
   },
   "credit-notes": {
     // Same rollup as `orders` above — see the note there (api-cloudrun#780).
-    "organization.name": { label: "Organization", cell: "link", meta: { linkTo: "organizationDetail" } },
+    "counterparty.name": { label: "Organization", cell: "link", meta: { linkTo: "organizationDetail" } },
   },
   // ── The ORDER-DERIVED documents, population A1 of api-cloudrun#782 ──────────
   //
@@ -228,7 +228,7 @@ export const TYPESENSE_ROLLUP_COLUMNS: Record<
     "organization.name": { label: "Organization", cell: "link", meta: { linkTo: "organizationDetail" } },
   },
   fulfillments: {
-    "organization.name": { label: "Organization", cell: "link", meta: { linkTo: "organizationDetail" } },
+    "counterparty.name": { label: "Organization", cell: "link", meta: { linkTo: "organizationDetail" } },
     deliveries: { label: "Deliveries", cell: "bool" },
     pickups: { label: "Pickups", cell: "bool" },
     has_conflicts: { label: "Conflicts", cell: "bool" },
@@ -237,6 +237,11 @@ export const TYPESENSE_ROLLUP_COLUMNS: Record<
     "dates.collection_start_fs": { label: "Collection Start", cell: "date" },
     "dates.collection_end_fs": { label: "Collection End", cell: "date" },
   },
+  // The payable twins: a supplier is a chain of one, composed the same way.
+  purchases: { "counterparty.name": { label: "Supplier", cell: "plain" } },
+  "purchase-receipts": { "counterparty.name": { label: "Supplier", cell: "plain" } },
+  "purchase-bills": { "counterparty.name": { label: "Supplier", cell: "plain" } },
+  "purchase-credits": { "counterparty.name": { label: "Supplier", cell: "plain" } },
 };
 
 /** Object shapes the renderer treats as a whole rather than field by field. */

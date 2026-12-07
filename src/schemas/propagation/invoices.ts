@@ -261,8 +261,8 @@ const updateOrderInvoiceRules: CollectionRule[] = [
         transform: "scalar co-write: same override policy as subject",
       },
       {
-        source: ["organization"],
-        target: ["organization"],
+        source: ["counterparty"],
+        target: ["counterparty"],
         transform:
           "object co-write on (uid, name, xero_id, billing_address): overwrite only if the compared shape matches the prev order.organization snapshot; the invoice's own tax axes (tax_exempt, jurisdiction_claim) are preserved (invoice-owned)",
       },

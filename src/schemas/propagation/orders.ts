@@ -50,7 +50,7 @@ const ORG_SNAPSHOT_REFRESH: EnforcementRef = {
   ref:
     "api-cloudrun/tests/integration/orders/orders.test.ts::PUT - updates organization on order",
   clause:
-    "2 of the snapshot's 5 fields — `organization.uid` and `.name` are re-read when the reference changes. `crms_id`, `xero_id` and `billing_address` are asserted nowhere, and no corpus detector covers their freshness. Runs in `deno task test` (pre-push), not in CI. ⚠️ The line number this ref carried until 2026-08-18 sat in an unrelated step's request payload (`PUT - destination-only edit rebuilds bookings at new UID`) and resolved cleanly the whole time.",
+    "2 of the snapshot's 5 fields — `counterparty.uid` and `.path` are re-read when the reference changes. `crms_id`, `xero_id` and `billing_address` are asserted nowhere, and no corpus detector covers their freshness. Runs in `deno task test` (pre-push), not in CI. ⚠️ The line number this ref carried until 2026-08-18 sat in an unrelated step's request payload (`PUT - destination-only edit rebuilds bookings at new UID`) and resolved cleanly the whole time.",
   gates: true,
 };
 
@@ -275,17 +275,17 @@ const createOrderRules: CollectionRule[] = [
     enforced_by: [ORDER_INPUT_HAS_NO_CHANNEL, ORG_SNAPSHOT_REFRESH],
     transaction: "create-order",
     fields: [
-      { source: ["uid"], target: ["organization", "uid"] },
-      { source: ["path"], target: ["organization", "path"] },
+      { source: ["uid"], target: ["counterparty", "uid"] },
+      { source: ["path"], target: ["counterparty", "path"] },
       // The same source feeds two targets: `name` is the chain COMPOSED to
       // text, `path` is the chain itself. Both are frozen at write time by
       // `buildOrganizationSnapshot`.
-      { source: ["path"], target: ["organization", "path"] },
-      { source: ["crms_id"], target: ["organization", "crms_id"] },
-      { source: ["xero_id"], target: ["organization", "xero_id"] },
+      { source: ["path"], target: ["counterparty", "path"] },
+      { source: ["crms_id"], target: ["counterparty", "crms_id"] },
+      { source: ["xero_id"], target: ["counterparty", "xero_id"] },
       {
         source: ["billing_address"],
-        target: ["organization", "billing_address"],
+        target: ["counterparty", "billing_address"],
       },
     ],
   },
@@ -401,10 +401,10 @@ const createOrderRules: CollectionRule[] = [
       { source: ["number"], target: ["number"] },
       { source: ["status"], target: ["status"] },
       { source: ["subject"], target: ["subject"] },
-      { source: ["organization", "uid"], target: ["organization", "uid"] },
-      { source: ["organization", "path"], target: ["organization", "path"] },
+      { source: ["counterparty", "uid"], target: ["organization", "uid"] },
+      { source: ["counterparty", "path"], target: ["organization", "path"] },
       {
-        source: ["organization", "crms_id"],
+        source: ["counterparty", "crms_id"],
         target: ["organization", "crms_id"],
       },
       {
@@ -524,8 +524,8 @@ const createOrderRules: CollectionRule[] = [
       { source: ["uid"], target: ["uid"] },
       { source: ["number"], target: ["number"] },
       { source: ["status"], target: ["status"] },
-      { source: ["organization", "uid"], target: ["organization", "uid"] },
-      { source: ["organization", "path"], target: ["organization", "path"] },
+      { source: ["counterparty", "uid"], target: ["counterparty", "uid"] },
+      { source: ["counterparty", "path"], target: ["counterparty", "path"] },
       {
         source: ["destinations"],
         target: ["destinations"],
@@ -592,17 +592,17 @@ const updateOrderRules: CollectionRule[] = [
     enforced_by: [ORDER_INPUT_HAS_NO_CHANNEL, ORG_SNAPSHOT_REFRESH],
     transaction: "update-order",
     fields: [
-      { source: ["uid"], target: ["organization", "uid"] },
-      { source: ["path"], target: ["organization", "path"] },
+      { source: ["uid"], target: ["counterparty", "uid"] },
+      { source: ["path"], target: ["counterparty", "path"] },
       // The same source feeds two targets: `name` is the chain COMPOSED to
       // text, `path` is the chain itself. Both are frozen at write time by
       // `buildOrganizationSnapshot`.
-      { source: ["path"], target: ["organization", "path"] },
-      { source: ["crms_id"], target: ["organization", "crms_id"] },
-      { source: ["xero_id"], target: ["organization", "xero_id"] },
+      { source: ["path"], target: ["counterparty", "path"] },
+      { source: ["crms_id"], target: ["counterparty", "crms_id"] },
+      { source: ["xero_id"], target: ["counterparty", "xero_id"] },
       {
         source: ["billing_address"],
-        target: ["organization", "billing_address"],
+        target: ["counterparty", "billing_address"],
       },
     ],
   },
@@ -677,10 +677,10 @@ const updateOrderRules: CollectionRule[] = [
       { source: ["number"], target: ["number"] },
       { source: ["status"], target: ["status"] },
       { source: ["subject"], target: ["subject"] },
-      { source: ["organization", "uid"], target: ["organization", "uid"] },
-      { source: ["organization", "path"], target: ["organization", "path"] },
+      { source: ["counterparty", "uid"], target: ["organization", "uid"] },
+      { source: ["counterparty", "path"], target: ["organization", "path"] },
       {
-        source: ["organization", "crms_id"],
+        source: ["counterparty", "crms_id"],
         target: ["organization", "crms_id"],
       },
       {
@@ -768,8 +768,8 @@ const updateOrderRules: CollectionRule[] = [
       { source: ["uid"], target: ["uid"] },
       { source: ["number"], target: ["number"] },
       { source: ["status"], target: ["status"] },
-      { source: ["organization", "uid"], target: ["organization", "uid"] },
-      { source: ["organization", "path"], target: ["organization", "path"] },
+      { source: ["counterparty", "uid"], target: ["counterparty", "uid"] },
+      { source: ["counterparty", "path"], target: ["counterparty", "path"] },
       {
         source: ["destinations"],
         target: ["destinations"],

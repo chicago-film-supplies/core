@@ -3085,6 +3085,27 @@ Zod schema for a Counter document.
 const CounterSchema: z.ZodType<Counter>;
 ```
 
+### `CounterpartySnapshotType`
+
+**Who a document is with, under the one key `counterparty` on all eight sided
+documents** (one-document-model ruling 50): a customer organization on the
+receivable side, a supplier on the payable one. Both state `uid` and `path`,
+so one reader labels either (`composeOrgName(doc.counterparty.path)`); a
+supplier is a chain of one.
+
+- order, invoice, credit note — {@link DocumentOrganizationSnapshot}, which adds
+  the customer's Xero contact, tax axes and billing address;
+- fulfillment — {@link OrgSnapshotCore} alone;
+- purchase, receipt, bill, supplier credit — {@link SupplierSnapshot}. A
+  supplier's Xero contact is read from its own document when a bill is pushed.
+
+```ts
+interface CounterpartySnapshotType {
+  uid: string | null;
+  path: OrgPathNodeType[];
+}
+```
+
 ### `CreateCardInput`
 
 Zod schema for creating a card.
@@ -3292,7 +3313,7 @@ Input schema for POST /invoices — create an invoice from orders.
 interface CreateInvoiceInputType {
   uuid_session: string;
   query_by_orders: string[];
-  organization: typeLiteral;
+  counterparty: typeLiteral;
   tax_exempt?: boolean;
   uid_store?: string | null;
   items?: InvoiceItemInputType[];
@@ -3384,7 +3405,7 @@ Input schema for POST /orders — what the endpoint accepts.
 ```ts
 interface CreateOrderInputType {
   uid: string;
-  organization: typeLiteral;
+  counterparty: typeLiteral;
   status: InitiatorCreateStatus;
   tax_exempt?: boolean;
   uid_store?: string | null;
@@ -3587,7 +3608,7 @@ const CreatePurchaseInput: z.ZodType<CreatePurchaseInputType>;
 
 Input for creating a purchase.
 
-`supplier` is a uid only — the server resolves the name, as
+`counterparty` is the supplier's uid only — the server resolves the name, as
 `CreateTransactionInput.supplier` does, so a snapshot never disagrees with
 its document. `uid_store` is stored as sent. Items of any arm may mix (D3).
 
@@ -3597,7 +3618,7 @@ window's manager freeze.
 
 ```ts
 interface CreatePurchaseInputType {
-  supplier: typeLiteral;
+  counterparty: typeLiteral;
   status: InitiatorCreateStatus;
   uid_store: string;
   date: string;
@@ -3994,7 +4015,7 @@ interface CreditNote {
   date: string;
   date_fs: FirestoreTimestampType;
   reference: string | null;
-  organization: DocumentOrganizationSnapshotType;
+  counterparty: DocumentOrganizationSnapshotType;
   items: CreditNoteDocItemType[];
   destinations: InvoiceDocDestinationType[];
   totals: CreditNoteDocTotals;
@@ -5154,7 +5175,7 @@ const DocumentOrganizationSnapshot: z.ZodType<DocumentOrganizationSnapshotType>;
 
 ### `DocumentOrganizationSnapshotType`
 
-The customer-organization snapshot embedded on an order/invoice/credit note.
+The customer snapshot an order, invoice or credit note carries as its `counterparty`.
 
 ```ts
 interface DocumentOrganizationSnapshotType {
@@ -5822,7 +5843,7 @@ interface Fulfillment {
   uid: string;
   number: number;
   status: FulfillmentOrderStatusType;
-  organization: typeLiteral;
+  counterparty: typeLiteral;
   destinations: DocDestinationType[];
   items: FulfillmentItemType[];
   subject: string;
@@ -6804,7 +6825,7 @@ interface Invoice {
   due_date_fs: FirestoreTimestampType | null;
   subject: string;
   reference: string | null;
-  organization: DocumentOrganizationSnapshotType;
+  counterparty: DocumentOrganizationSnapshotType;
   destinations: InvoiceDocDestinationType[];
   items: InvoiceDocItemType[];
   totals: InvoiceDocTotalsType;
@@ -9420,7 +9441,7 @@ interface Order {
   uid: string;
   number: number;
   status: OrderStatusType;
-  organization: DocumentOrganizationSnapshotType;
+  counterparty: DocumentOrganizationSnapshotType;
   destinations: DocDestinationType[];
   items: OrderDocItemType[];
   tax_exempt?: boolean | null;
@@ -11807,7 +11828,7 @@ interface Purchase {
   uid: string;
   number: number;
   status: PurchaseStatusType;
-  supplier: UidNameRefType;
+  counterparty: SupplierSnapshotType;
   uid_store: string;
   date: string;
   date_fs: FirestoreTimestampType;
@@ -11844,7 +11865,7 @@ interface PurchaseBill {
   query_by_purchases: string[];
   number_purchases: number[];
   status: InvoiceStatusType;
-  supplier: UidNameRefType;
+  counterparty: SupplierSnapshotType;
   origin: PurchaseDocumentOriginType;
   xero_document: PurchaseBillXeroDocumentType;
   xero_id: string | null;
@@ -12038,7 +12059,7 @@ interface PurchaseCredit {
   number: number;
   sources: DocSourceType[];
   query_by_sources: string[];
-  supplier: UidNameRefType;
+  counterparty: SupplierSnapshotType;
   origin: PurchaseDocumentOriginType;
   reason: SettlementReasonType;
   status: PurchaseCreditStatusType;
@@ -12775,7 +12796,7 @@ interface PurchaseReceipt {
   uid: string;
   number: number;
   status: PurchaseStatusType;
-  supplier: UidNameRefType;
+  counterparty: SupplierSnapshotType;
   destinations: PurchaseDestination[];
   items: PurchaseReceiptItemType[];
   subject: string;
@@ -15363,6 +15384,26 @@ Zod schema for Supplier.
 const SupplierSchema: z.ZodType<Supplier>;
 ```
 
+### `SupplierSnapshot`
+
+Zod schema for {@link SupplierSnapshotType}. Its own `path` node, not
+{@link OrderDerivedOrgPath}: that one is headed "Organization", and the key
+holding this snapshot names the column.
+
+```ts
+const SupplierSnapshot: z.ZodType<SupplierSnapshotType>;
+```
+
+### `SupplierSnapshotType`
+
+The supplier snapshot a payable document carries as its `counterparty`: its name when the document was written.
+
+```ts
+interface SupplierSnapshotType {
+  uid: string;
+}
+```
+
 ### `SyncErrorLogRecord`
 
 Structured log entry for a sync-pipeline failure.
@@ -17296,7 +17337,7 @@ Input schema for PUT /invoices/:uid — partial update.
 
 ```ts
 interface UpdateInvoiceInputType {
-  organization?: typeLiteral;
+  counterparty?: typeLiteral;
   status?: "issued";
   tax_exempt?: boolean;
   uid_store?: string | null;
@@ -17395,7 +17436,7 @@ Input schema for PUT /orders/:uid — partial update.
 ```ts
 interface UpdateOrderInputType {
   uid?: string;
-  organization?: typeLiteral;
+  counterparty?: typeLiteral;
   status?: OrderStatusType;
   tax_exempt?: boolean;
   uid_store?: string | null;
@@ -17600,6 +17641,7 @@ interface UpdatePurchaseBillInputType {
   status?: "issued";
   date?: string;
   due_date?: string;
+  counterparty?: typeLiteral;
   subject?: string;
   reference?: string | null;
   items?: PurchaseBillRowInputType[];
@@ -18646,6 +18688,10 @@ draws on it; edit the draft instead. A status outside the vocabulary answers
 Whether a line bills an out-of-service record at all. Reads a CLAIM as a
 non-empty list: an invoice line states `[]` (ruling 204), a payable line
 omits the key, and both bill no record.
+
+### `buildSupplierSnapshot(supplier: typeLiteral): SupplierSnapshotType`
+
+A supplier as a document's `counterparty` ({@link SupplierSnapshot}): a chain of one.
 
 ### `canOperatorTransition(from: string, to: string): boolean`
 
@@ -21241,6 +21287,27 @@ interface CoordinatesType {
 }
 ```
 
+### `CounterpartySnapshotType`
+
+**Who a document is with, under the one key `counterparty` on all eight sided
+documents** (one-document-model ruling 50): a customer organization on the
+receivable side, a supplier on the payable one. Both state `uid` and `path`,
+so one reader labels either (`composeOrgName(doc.counterparty.path)`); a
+supplier is a chain of one.
+
+- order, invoice, credit note — {@link DocumentOrganizationSnapshot}, which adds
+  the customer's Xero contact, tax axes and billing address;
+- fulfillment — {@link OrgSnapshotCore} alone;
+- purchase, receipt, bill, supplier credit — {@link SupplierSnapshot}. A
+  supplier's Xero contact is read from its own document when a bill is pushed.
+
+```ts
+interface CounterpartySnapshotType {
+  uid: string | null;
+  path: OrgPathNodeType[];
+}
+```
+
 ### `CreditNoteStatusEnum`
 
 Zod schema for CreditNoteStatusType.
@@ -21385,7 +21452,7 @@ const DocumentOrganizationSnapshot: z.ZodType<DocumentOrganizationSnapshotType>;
 
 ### `DocumentOrganizationSnapshotType`
 
-The customer-organization snapshot embedded on an order/invoice/credit note.
+The customer snapshot an order, invoice or credit note carries as its `counterparty`.
 
 ```ts
 interface DocumentOrganizationSnapshotType {
@@ -22795,6 +22862,26 @@ const SubstitutedForList: z.ZodType<SubstitutedForEntryType[]>;
 const SubstitutedForListInput: z.ZodType<SubstitutedForEntryType[]>;
 ```
 
+### `SupplierSnapshot`
+
+Zod schema for {@link SupplierSnapshotType}. Its own `path` node, not
+{@link OrderDerivedOrgPath}: that one is headed "Organization", and the key
+holding this snapshot names the column.
+
+```ts
+const SupplierSnapshot: z.ZodType<SupplierSnapshotType>;
+```
+
+### `SupplierSnapshotType`
+
+The supplier snapshot a payable document carries as its `counterparty`: its name when the document was written.
+
+```ts
+interface SupplierSnapshotType {
+  uid: string;
+}
+```
+
 ### `TAX_JURISDICTIONS`
 
 **Who can LEVY a tax** — every {@link JurisdictionType} except `no_nexus`.
@@ -22970,6 +23057,10 @@ interface ZeroPricedItemLike {
 Whether a line bills an out-of-service record at all. Reads a CLAIM as a
 non-empty list: an invoice line states `[]` (ruling 204), a payable line
 omits the key, and both bill no record.
+
+### `buildSupplierSnapshot(supplier: typeLiteral): SupplierSnapshotType`
+
+A supplier as a document's `counterparty` ({@link SupplierSnapshot}): a chain of one.
 
 ### `checkCreditRole(doc: CreditRoleCarrier, ctx: z.RefinementCtx): void`
 
@@ -25742,7 +25833,7 @@ Input schema for POST /invoices — create an invoice from orders.
 interface CreateInvoiceInputType {
   uuid_session: string;
   query_by_orders: string[];
-  organization: typeLiteral;
+  counterparty: typeLiteral;
   tax_exempt?: boolean;
   uid_store?: string | null;
   items?: InvoiceItemInputType[];
@@ -25827,7 +25918,7 @@ interface Invoice {
   due_date_fs: FirestoreTimestampType | null;
   subject: string;
   reference: string | null;
-  organization: DocumentOrganizationSnapshotType;
+  counterparty: DocumentOrganizationSnapshotType;
   destinations: InvoiceDocDestinationType[];
   items: InvoiceDocItemType[];
   totals: InvoiceDocTotalsType;
@@ -26307,7 +26398,7 @@ Input schema for PUT /invoices/:uid — partial update.
 
 ```ts
 interface UpdateInvoiceInputType {
-  organization?: typeLiteral;
+  counterparty?: typeLiteral;
   status?: "issued";
   tax_exempt?: boolean;
   uid_store?: string | null;
@@ -26833,7 +26924,7 @@ Input schema for POST /orders — what the endpoint accepts.
 ```ts
 interface CreateOrderInputType {
   uid: string;
-  organization: typeLiteral;
+  counterparty: typeLiteral;
   status: InitiatorCreateStatus;
   tax_exempt?: boolean;
   uid_store?: string | null;
@@ -27350,7 +27441,7 @@ interface Order {
   uid: string;
   number: number;
   status: OrderStatusType;
-  organization: DocumentOrganizationSnapshotType;
+  counterparty: DocumentOrganizationSnapshotType;
   destinations: DocDestinationType[];
   items: OrderDocItemType[];
   tax_exempt?: boolean | null;
@@ -28088,7 +28179,7 @@ Input schema for PUT /orders/:uid — partial update.
 ```ts
 interface UpdateOrderInputType {
   uid?: string;
-  organization?: typeLiteral;
+  counterparty?: typeLiteral;
   status?: OrderStatusType;
   tax_exempt?: boolean;
   uid_store?: string | null;
@@ -28438,7 +28529,7 @@ interface Fulfillment {
   uid: string;
   number: number;
   status: FulfillmentOrderStatusType;
-  organization: typeLiteral;
+  counterparty: typeLiteral;
   destinations: DocDestinationType[];
   items: FulfillmentItemType[];
   subject: string;
@@ -30510,7 +30601,7 @@ const CreatePurchaseInput: z.ZodType<CreatePurchaseInputType>;
 
 Input for creating a purchase.
 
-`supplier` is a uid only — the server resolves the name, as
+`counterparty` is the supplier's uid only — the server resolves the name, as
 `CreateTransactionInput.supplier` does, so a snapshot never disagrees with
 its document. `uid_store` is stored as sent. Items of any arm may mix (D3).
 
@@ -30520,7 +30611,7 @@ window's manager freeze.
 
 ```ts
 interface CreatePurchaseInputType {
-  supplier: typeLiteral;
+  counterparty: typeLiteral;
   status: InitiatorCreateStatus;
   uid_store: string;
   date: string;
@@ -30688,7 +30779,7 @@ interface Purchase {
   uid: string;
   number: number;
   status: PurchaseStatusType;
-  supplier: UidNameRefType;
+  counterparty: SupplierSnapshotType;
   uid_store: string;
   date: string;
   date_fs: FirestoreTimestampType;
@@ -31697,7 +31788,7 @@ interface PurchaseBill {
   query_by_purchases: string[];
   number_purchases: number[];
   status: InvoiceStatusType;
-  supplier: UidNameRefType;
+  counterparty: SupplierSnapshotType;
   origin: PurchaseDocumentOriginType;
   xero_document: PurchaseBillXeroDocumentType;
   xero_id: string | null;
@@ -31891,7 +31982,7 @@ interface PurchaseCredit {
   number: number;
   sources: DocSourceType[];
   query_by_sources: string[];
-  supplier: UidNameRefType;
+  counterparty: SupplierSnapshotType;
   origin: PurchaseDocumentOriginType;
   reason: SettlementReasonType;
   status: PurchaseCreditStatusType;
@@ -32279,6 +32370,7 @@ interface UpdatePurchaseBillInputType {
   status?: "issued";
   date?: string;
   due_date?: string;
+  counterparty?: typeLiteral;
   subject?: string;
   reference?: string | null;
   items?: PurchaseBillRowInputType[];
@@ -32417,7 +32509,7 @@ interface PurchaseReceipt {
   uid: string;
   number: number;
   status: PurchaseStatusType;
-  supplier: UidNameRefType;
+  counterparty: SupplierSnapshotType;
   destinations: PurchaseDestination[];
   items: PurchaseReceiptItemType[];
   subject: string;
@@ -32800,7 +32892,7 @@ CFS owns its ledger, which is the stated destination.
 **Organization-scoped, not contact-scoped.** Xero's model is contact-scoped,
 but CFS has no contact-scoped billing document and every invoice carries the
 denormalized `organization` block. A contact-scoped document could not reuse
-it and would lose the `organization.name` Typesense sort.
+it and would lose the `counterparty.name` Typesense sort.
 
 ### `COA_BAD_DEBT`
 
@@ -32923,7 +33015,7 @@ interface CreditNote {
   date: string;
   date_fs: FirestoreTimestampType;
   reference: string | null;
-  organization: DocumentOrganizationSnapshotType;
+  counterparty: DocumentOrganizationSnapshotType;
   items: CreditNoteDocItemType[];
   destinations: InvoiceDocDestinationType[];
   totals: CreditNoteDocTotals;
@@ -35774,7 +35866,7 @@ interface CreditNoteDocument {
   status: string;
   reason: string;
   reference?: string;
-  organization: typeLiteral;
+  counterparty: typeLiteral;
   items?: Array<typeLiteral>;
   totals?: typeLiteral;
   remaining_credit_cents?: number;
@@ -35827,7 +35919,7 @@ interface FulfillmentDocument {
   reference?: string;
   uid_store: string;
   date_fs: number;
-  organization: typeLiteral;
+  counterparty: typeLiteral;
   dates: typeLiteral;
   destinations: Array<typeLiteral>;
   items?: Array<typeLiteral>;
@@ -35885,7 +35977,7 @@ interface InvoiceDocument {
   number_orders_str?: string[];
   subject?: string;
   reference?: string;
-  organization: typeLiteral;
+  counterparty: typeLiteral;
   items?: Array<typeLiteral>;
   destinations?: Array<typeLiteral>;
   totals?: typeLiteral;
@@ -35940,7 +36032,7 @@ interface OrderDocument {
   crms_status?: string;
   invoices?: Array<typeLiteral>;
   credit_notes?: Array<typeLiteral>;
-  organization: typeLiteral;
+  counterparty: typeLiteral;
   dates: typeLiteral;
   destinations: Array<typeLiteral>;
   totals: typeLiteral;
@@ -36117,7 +36209,7 @@ interface PurchaseBillDocument {
   number_str?: string;
   number_purchases: number[];
   status: string;
-  supplier: typeLiteral;
+  counterparty: typeLiteral;
   origin: string;
   xero_document: string;
   xero_id?: string;
@@ -36144,7 +36236,7 @@ interface PurchaseCreditDocument {
   uid: string;
   number: number;
   number_str?: string;
-  supplier: typeLiteral;
+  counterparty: typeLiteral;
   origin: string;
   reason: string;
   status: string;
@@ -36175,7 +36267,7 @@ interface PurchaseDocument {
   number: number;
   number_str?: string;
   status: string;
-  supplier: typeLiteral;
+  counterparty: typeLiteral;
   uid_store: string;
   subject?: string;
   reference?: string;
@@ -36204,7 +36296,7 @@ interface PurchaseReceiptDocument {
   number: number;
   number_str?: string;
   status: string;
-  supplier: typeLiteral;
+  counterparty: typeLiteral;
   subject?: string;
   reference?: string;
   uid_store: string;
@@ -36982,7 +37074,7 @@ the indexer strips every `query_by_*` mirror, and a purchase's own bills are
 a Firestore `array-contains`, not a search. `items.type` now also carries the divider
 types (`purchase`, `destination`, `group`), as an invoice's does.
 
-`supplier.name` stays `facet: false` — see `typesense/suppliers.ts`.
+`counterparty.name` stays `facet: false` — see `typesense/suppliers.ts`.
 `xero_id` and `reference` are `optional: true` because their Zod leaves are
 `.nullable()`.
 
@@ -37016,7 +37108,7 @@ on `credit-notes`.
 `remaining_credit_cents` is the "what credit is left" column; `reason` is
 faceted for the same reporting reason it is on `credit-notes`.
 
-`supplier.name` stays `facet: false` — see `typesense/suppliers.ts`.
+`counterparty.name` stays `facet: false` — see `typesense/suppliers.ts`.
 `xero_id` and `reference` are `optional: true` because their Zod leaves are
 `.nullable()`.
 
@@ -37045,7 +37137,7 @@ receipt before the reindex.
 
 `number` is the `default_sorting_field` (the purchase's, never null);
 `due_at_fs` is a click-to-sort column, optional because a closed receipt's
-is null. `supplier.name` stays `facet: false` so it remains in `query_by`
+is null. `counterparty.name` stays `facet: false` so it remains in `query_by`
 (see `typesense/purchases.ts`).
 
 ```ts
@@ -37061,7 +37153,7 @@ supplier. `number` is the `default_sorting_field` and is stored bare, as on
 `credit-notes` — a prefixed display label would turn the sort field into a
 string.
 
-🔴 **`supplier.name` MUST stay `facet: false`.** manager's
+🔴 **`counterparty.name` MUST stay `facet: false`.** manager's
 `getQueryByStringFields` builds `query_by` from string fields that are
 `!f.facet` and covered by a declared display column, so a faceted name drops
 out of `query_by` and every search returns zero rows with no error. The same
@@ -45608,7 +45700,7 @@ never an `if side`, each entry a domain fact with its reason (ruling 51).
 
 ```ts
 interface ActionSide {
-  nouns: Readonly<Record<DocumentActionRole, string>>;
+  nouns: Readonly<Record<DocumentActionRole | "counterparty", string>>;
   pushCreates: boolean;
   authorship(doc: object): BillingAuthorship;
   takesSettlement(doc: object): boolean;
@@ -45718,7 +45810,7 @@ A credit, per side, as the offers read it.
 ```ts
 interface CreditOfferDocuments {
   receivable: Pick<CreditNote, "uid" | "status" | "remaining_credit_cents"> & typeLiteral;
-  payable: Pick<PurchaseCredit, "uid" | "status" | "remaining_credit_cents" | "supplier">;
+  payable: Pick<PurchaseCredit, "uid" | "status" | "remaining_credit_cents" | "counterparty">;
 }
 ```
 

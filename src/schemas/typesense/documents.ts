@@ -214,7 +214,7 @@ export interface InvoiceDocument {
   number_orders_str?: string[];
   subject?: string;
   reference?: string;
-  organization: {
+  counterparty: {
     uid?: string;
     name: string;
     crms_id?: number;
@@ -279,7 +279,7 @@ export interface CreditNoteDocument {
   status: string;
   reason: string;
   reference?: string;
-  organization: {
+  counterparty: {
     uid?: string;
     name: string;
     crms_id?: number;
@@ -362,7 +362,7 @@ export interface OrderDocument {
     number: number;
     status: string;
   }>;
-  organization: {
+  counterparty: {
     uid?: string;
     name: string;
     crms_id?: number;
@@ -467,7 +467,7 @@ export interface FulfillmentDocument {
   uid_store: string;
   /** The fulfillment's own date, as epoch ms. */
   date_fs: number;
-  organization: {
+  counterparty: {
     uid?: string;
     name: string;
   };
@@ -1176,7 +1176,7 @@ export interface PurchaseDocument {
   number: number;
   number_str?: string;
   status: string;
-  supplier: { uid?: string; name: string };
+  counterparty: { uid?: string; name: string };
   /** The store the goods come to (v5, C8): a uid, labelled by the reader. */
   uid_store: string;
   subject?: string;
@@ -1206,7 +1206,7 @@ export interface PurchaseBillDocument {
   number_str?: string;
   number_purchases: number[];
   status: string;
-  supplier: { uid?: string; name: string };
+  counterparty: { uid?: string; name: string };
   origin: string;
   xero_document: string;
   xero_id?: string;
@@ -1239,7 +1239,7 @@ export interface PurchaseCreditDocument {
   uid: string;
   number: number;
   number_str?: string;
-  supplier: { uid?: string; name: string };
+  counterparty: { uid?: string; name: string };
   origin: string;
   reason: string;
   status: string;
@@ -1263,7 +1263,7 @@ export interface PurchaseReceiptDocument {
   number: number;
   number_str?: string;
   status: string;
-  supplier: { uid?: string; name: string };
+  counterparty: { uid?: string; name: string };
   subject?: string;
   reference?: string;
   /** The store the units come to (custody ruling 215). */

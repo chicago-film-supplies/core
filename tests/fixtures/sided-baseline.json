@@ -36,6 +36,7 @@
   "payable:billing:reverse_settlement",
   "payable:billing:edit_items",
   "payable:billing:edit_date",
+  "payable:billing:edit_counterparty",
   "payable:billing:push_to_xero",
   "payable:billing:allocate_credit",
   "payable:credit:allocate_credit",

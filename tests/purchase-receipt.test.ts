@@ -170,7 +170,7 @@ Deno.test("purchaseReceiptSharedFields: classified once, grouped by merge unit",
   assert(a.pair.some((f) => f.path === "dates.delivery_start" && f.kind === "propagated"));
   assert(a.pair.some((f) => f.path === "exchange.uid_pair" && f.kind === "propagated"), "the exchange marker merges per leaf");
   assert(a.pair.some((f) => f.path === "delivery" && f.kind === "atom"));
-  assert(a.doc.some((f) => f.path === "supplier" && f.kind === "atom"));
+  assert(a.doc.some((f) => f.path === "counterparty" && f.kind === "atom"));
 
   // 🔴 The fields the writer must copy UNCONDITIONALLY are exactly the ones the
   // merge refuses. `reference` is among them on this pair (the purchase tags it a

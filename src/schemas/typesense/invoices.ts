@@ -4,11 +4,11 @@ import { typesenseAddressFields } from "./types.ts";
 /** Typesense collection config for invoices. */
 export const invoices: TypesenseCollectionConfig = {
   alias: "invoices",
-  version: 12,
+  version: 13,
   firestoreCollection: "invoices",
-  collectionName: "invoices_v12",
+  collectionName: "invoices_v13",
   schema: {
-    name: "invoices_v12",
+    name: "invoices_v13",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -19,17 +19,17 @@ export const invoices: TypesenseCollectionConfig = {
       { name: "number_orders_str", type: "string[]", index: true, sort: false, facet: false, optional: true },
       { name: "subject", type: "string", stem: true, sort: true, optional: true },
       { name: "reference", type: "string", stem: true, sort: true, optional: true },
-      { name: "organization", type: "object" },
-      { name: "organization.uid", type: "string", facet: false, optional: true },
-      { name: "organization.name", type: "string", sort: true, stem: true, facet: false },
-      { name: "organization.crms_id", type: "int64", optional: true },
-      { name: "organization.crms_id_str", type: "string", index: true, sort: false, facet: false, optional: true },
+      { name: "counterparty", type: "object" },
+      { name: "counterparty.uid", type: "string", facet: false, optional: true },
+      { name: "counterparty.name", type: "string", sort: true, stem: true, facet: false },
+      { name: "counterparty.crms_id", type: "int64", optional: true },
+      { name: "counterparty.crms_id_str", type: "string", index: true, sort: false, facet: false, optional: true },
       // NOT optional since api-cloudrun#489, matching the orders config: every
       // stored snapshot carries a profile, so an absent value here would mean
       // an indexing bug rather than a document mid-backfill — and Typesense
       // refusing the document is the honest report of that.
-      { name: "organization.xero_id", type: "string", optional: true },
-      ...typesenseAddressFields("organization.billing_address"),
+      { name: "counterparty.xero_id", type: "string", optional: true },
+      ...typesenseAddressFields("counterparty.billing_address"),
       // Per-destination dates, snapshotted from each source order onto the
       // invoice's destination pairs (same `OrderDocDates` shape as orders, so
       // the `_fs` Timestamp companions already exist in Firestore). Only the
@@ -84,7 +84,7 @@ export const invoices: TypesenseCollectionConfig = {
   synonyms: [],
   pulseShards: 1,
   displayDefaults: {
-    columns: ["number", "organization.name", "reference", "subject", "status"],
+    columns: ["number", "counterparty.name", "reference", "subject", "status"],
     filters: { status: [] },
   },
 };

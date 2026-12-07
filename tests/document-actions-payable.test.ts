@@ -12,6 +12,7 @@ import { billingNamesLine } from "../src/utils/quantityAccounting.ts";
 import { billedNetAP } from "./helpers/account.ts";
 import { sliceSubstitutedFor } from "../src/utils/substitutions.ts";
 import type { InitiatorLineCustody } from "../src/utils/journal.ts";
+import { buildSupplierSnapshot } from "../src/schemas/mod.ts";
 import type { PurchaseBill, PurchaseCredit, PurchaseDestination, PurchaseDocumentItem, PurchaseItem } from "../src/schemas/mod.ts";
 import { priceFormulaRefOf } from "../src/utils/price-formulas.ts";
 import { FIXED, VISION } from "./helpers/formulas.ts";
@@ -339,7 +340,7 @@ Deno.test("purchaseBillVoidRefusal: a time line counts nothing, so its credit re
 
 Deno.test("supplier credit: void only while nothing has drawn on it, read off its journal (F15)", () => {
   const credit = (status: "issued" | "applied" | "void", remaining: number) =>
-    ({ uid: "pc", status, remaining_credit_cents: remaining, supplier: { uid: "sup", name: "S" } }) as unknown as cat.CreditOfferDocuments["payable"];
+    ({ uid: "pc", status, remaining_credit_cents: remaining, counterparty: buildSupplierSnapshot({ uid: "sup", name: "S" }) }) as unknown as cat.CreditOfferDocuments["payable"];
   const keysOf = (c: cat.CreditOfferDocuments["payable"], allocations: cat.OfferCreditRow[]) =>
     cat.creditActionsFor("payable", c, { allocations, target: null }).map((o) => o.key);
   // The payable twin of AR's rule: no live allocation, no live refund; an
@@ -464,7 +465,7 @@ Deno.test("the credit and initiator asserts refuse what is not offered, and allo
     totals: { subtotal_cents: 10, subtotal_discounted_cents: 10, discount_amount_cents: 0, taxes: [], total_cents: 10 },
     remaining_credit_cents: 10,
   };
-  const pc = { uid: "pc", ...credit, supplier: { uid: "sup", name: "S" } } as unknown as cat.CreditOfferDocuments["payable"];
+  const pc = { uid: "pc", ...credit, counterparty: buildSupplierSnapshot({ uid: "sup", name: "S" }) } as unknown as cat.CreditOfferDocuments["payable"];
   cat.assertCreditAction("payable", pc, { action: "void_credit", allocations: [] });
   assertThrows(() => cat.assertCreditAction("payable", pc, { action: "void_credit", allocations: [{ uid: "a", type: "credit", reverses: null }] }), InvoiceActionRefusal, "live allocation");
   assertThrows(() => cat.assertCreditAction("payable", { ...pc, status: "void" }, { action: "void_credit", allocations: [] }), InvoiceActionRefusal, "void");

@@ -138,9 +138,9 @@ const DERIVED_FIELDS: Record<string, string> = {
   // (api-cloudrun#780), because this vocabulary has **no expand phase**: the
   // resolvability arm goes red the moment the leaf is gone, and the stale arm
   // goes red if these are added while it is still there. One commit, both halves.
-  "orders:organization.name": "composeOrgName(organization.path) — the stored scalar was removed (api-cloudrun#780)",
-  "invoices:organization.name": "composeOrgName(organization.path) — the stored scalar was removed (api-cloudrun#780)",
-  "credit-notes:organization.name": "composeOrgName(organization.path) — the stored scalar was removed (api-cloudrun#780)",
+  "orders:counterparty.name": "composeOrgName(counterparty.path) — the stored scalar was removed (api-cloudrun#780)",
+  "invoices:counterparty.name": "composeOrgName(counterparty.path) — the stored scalar was removed (api-cloudrun#780)",
+  "credit-notes:counterparty.name": "composeOrgName(counterparty.path) — the stored scalar was removed (api-cloudrun#780)",
   // ── The SAME derivation again, for the ORDER-DERIVED documents — population A1
   //    of api-cloudrun#782. These carry a chain COPIED FROM THEIR ORDER, and
   //    `composeSnapshotOrgName` picks them up for free: it keys on the PRESENCE
@@ -151,8 +151,12 @@ const DERIVED_FIELDS: Record<string, string> = {
   // ⚠️ Added in the SAME publish that deleted `name` from those blocks, for the
   // reason recorded above: this vocabulary has no expand phase. `cards` needs no
   // entry — its collection config declares no organization fields at all.
+  "purchases:counterparty.name": "composeOrgName(counterparty.path) — a supplier is a chain of one (ruling 50)",
+  "purchase-receipts:counterparty.name": "composeOrgName(counterparty.path) — a supplier is a chain of one (ruling 50)",
+  "purchase-bills:counterparty.name": "composeOrgName(counterparty.path) — a supplier is a chain of one (ruling 50)",
+  "purchase-credits:counterparty.name": "composeOrgName(counterparty.path) — a supplier is a chain of one (ruling 50)",
   "bookings:organization.name": "composeOrgName(organization.path) — the stored scalar was removed (api-cloudrun#782)",
-  "fulfillments:organization.name": "composeOrgName(organization.path) — the stored scalar was removed (api-cloudrun#782)",
+  "fulfillments:counterparty.name": "composeOrgName(counterparty.path) — the stored scalar was removed (api-cloudrun#782)",
   "out-of-service:organization.name": "composeOrgName(organization.path) — the stored scalar was removed (api-cloudrun#782)",
   // ── The ORG-SOURCED EDGES — population A2 of api-cloudrun#782, and the ONE
   //    derivation here that does NOT read the document.

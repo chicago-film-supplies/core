@@ -141,8 +141,8 @@ import {
   type OutOfServiceEntryType,
   outOfServiceLinkIssues,
   TimestampFields,
-  UidNameRef,
-  type UidNameRefType,
+  SupplierSnapshot,
+  type SupplierSnapshotType,
 } from "./common.ts";
 
 // ── Shared vocabulary ────────────────────────────────────────────
@@ -787,8 +787,8 @@ export interface PurchaseBill {
    * already holds, so it is never a draft.
    */
   status: InvoiceStatusType;
-  /** Must equal the purchase's `supplier` — asserted by the writer. */
-  supplier: UidNameRefType;
+  /** The supplier. Follows its purchase's until an operator re-addresses the bill (`edit_counterparty`). */
+  counterparty: SupplierSnapshotType;
   origin: PurchaseDocumentOriginType;
   xero_document: PurchaseBillXeroDocumentType;
   /** Xero's `InvoiceID` or `BankTransactionID`; `null` only on a pushed bill not yet pushed. */
@@ -929,7 +929,7 @@ export const PurchaseBillSchema: z.ZodType<PurchaseBill> = z.strictObject({
   query_by_purchases: z.array(FirestoreId).meta({ derived: true }),
   number_purchases: z.array(z.int().min(1)).meta({ column: true, label: "Purchase #" }),
   status: InvoiceStatusEnum.meta({ column: true, label: "Status" }),
-  supplier: UidNameRef.meta({ label: "Supplier" }),
+  counterparty: SupplierSnapshot,
   origin: PurchaseDocumentOriginEnum.meta({ column: true, label: "Origin" }),
   xero_document: PurchaseBillXeroDocumentEnum.meta({ column: true, label: "Xero Document" }),
   xero_id: XeroId.nullable(),
@@ -958,7 +958,7 @@ export const PurchaseBillSchema: z.ZodType<PurchaseBill> = z.strictObject({
   title: "Purchase Bill",
   collection: "purchase-bills",
   displayDefaults: {
-    columns: ["number", "date", "supplier.name", "subject", "reference", "status", "totals.total_cents", "totals.amount_due_cents"],
+    columns: ["number", "date", "counterparty.path", "subject", "reference", "status", "totals.total_cents", "totals.amount_due_cents"],
     filters: { status: [] },
     sort: { column: "number", direction: "desc" },
     groupBy: [
@@ -1003,7 +1003,7 @@ export interface PurchaseCredit {
    */
   sources: DocSourceType[];
   query_by_sources: string[];
-  supplier: UidNameRefType;
+  counterparty: SupplierSnapshotType;
   origin: PurchaseDocumentOriginType;
   reason: SettlementReasonType;
   status: PurchaseCreditStatusType;
@@ -1121,7 +1121,7 @@ export const PurchaseCreditSchema: z.ZodType<PurchaseCredit> = z.strictObject({
   number: z.int().min(1).meta({ column: true, label: "#", linkTo: "purchaseCreditDetail", serverSortVia: "number" }),
   sources: z.array(DocSource).min(1),
   query_by_sources: z.array(z.string()),
-  supplier: UidNameRef.meta({ label: "Supplier" }),
+  counterparty: SupplierSnapshot,
   origin: PurchaseDocumentOriginEnum.meta({ column: true, label: "Origin" }),
   reason: PurchaseCreditReasonEnum.meta({ column: true, label: "Reason" }),
   status: PurchaseCreditStatusEnum.meta({ column: true, label: "Status" }),
@@ -1143,7 +1143,7 @@ export const PurchaseCreditSchema: z.ZodType<PurchaseCredit> = z.strictObject({
   title: "Supplier Credit",
   collection: "purchase-credits",
   displayDefaults: {
-    columns: ["number", "date", "supplier.name", "reason", "totals.total_cents", "remaining_credit_cents"],
+    columns: ["number", "date", "counterparty.path", "reason", "totals.total_cents", "remaining_credit_cents"],
     filters: { status: [] },
     sort: { column: "number", direction: "desc" },
     groupBy: [
@@ -1578,6 +1578,8 @@ export interface UpdatePurchaseBillInputType {
   status?: "issued";
   date?: string;
   due_date?: string;
+  /** Re-address the bill to another supplier, as `UpdateInvoiceInput.counterparty` does an invoice; refused once settled. */
+  counterparty?: { uid: string };
   subject?: string;
   reference?: string | null;
   items?: PurchaseBillRowInputType[];
@@ -1685,6 +1687,7 @@ export const UpdatePurchaseBillInput: z.ZodType<UpdatePurchaseBillInputType> = z
   status: z.literal("issued").optional(),
   date: chicagoStartOfDay().optional(),
   due_date: chicagoStartOfDay().optional(),
+  counterparty: z.object({ uid: FirestoreId }).optional(),
   subject: z.string().optional(),
   reference: z.string().max(255).nullable().optional(),
   items: z.array(PurchaseBillRowInput).optional(),

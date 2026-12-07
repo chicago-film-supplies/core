@@ -202,7 +202,7 @@ const DISCRIMINANT_CATEGORY: Readonly<Record<string, DiscriminantRoute>> = {
       destination: "address_full",
       // 🔴 `PickSheetScope`, `kind: "order"`. By CATEGORY this is an
       // organization: `resolveOrderScope` fills it with
-      // `composeOrgName(order.organization.path)`. It is deliberately NOT
+      // `composeOrgName(order.counterparty.path)`. It is deliberately NOT
       // routed there, because its IDENTITY is missing — that same resolver
       // sets `scope.uid` to the ORDER's document id, not the organization's.
       // Seeding an organization fake on an order id would mint a label that

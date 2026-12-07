@@ -19,9 +19,9 @@ import { typesenseAddressFields } from "./types.ts";
  */
 export const creditNotes: TypesenseCollectionConfig = {
   alias: "credit-notes",
-  version: 5,
+  version: 6,
   firestoreCollection: "credit-notes",
-  collectionName: "credit-notes_v5",
+  collectionName: "credit-notes_v6",
   // ENABLED 2026-08-07. This was `false` with a note saying "flip in Phase 6,
   // alongside the search UI", and it is worth recording why that instruction was
   // superseded rather than simply followed: **its stated reason had expired.**
@@ -50,7 +50,7 @@ export const creditNotes: TypesenseCollectionConfig = {
   // that did not exist when it ran.
   enabled: true,
   schema: {
-    name: "credit-notes_v5",
+    name: "credit-notes_v6",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -62,17 +62,17 @@ export const creditNotes: TypesenseCollectionConfig = {
       // free text the way it is in Odoo.
       { name: "reason", type: "string", facet: true },
       { name: "reference", type: "string", stem: true, sort: true, optional: true },
-      { name: "organization", type: "object" },
-      { name: "organization.uid", type: "string", facet: false, optional: true },
-      { name: "organization.name", type: "string", sort: true, stem: true, facet: false },
-      { name: "organization.crms_id", type: "int64", optional: true },
-      { name: "organization.crms_id_str", type: "string", index: true, sort: false, facet: false, optional: true },
+      { name: "counterparty", type: "object" },
+      { name: "counterparty.uid", type: "string", facet: false, optional: true },
+      { name: "counterparty.name", type: "string", sort: true, stem: true, facet: false },
+      { name: "counterparty.crms_id", type: "int64", optional: true },
+      { name: "counterparty.crms_id_str", type: "string", index: true, sort: false, facet: false, optional: true },
       // NOT optional since api-cloudrun#489, matching the orders config: every
       // stored snapshot carries a profile, so an absent value here would mean
       // an indexing bug rather than a document mid-backfill — and Typesense
       // refusing the document is the honest report of that.
-      { name: "organization.xero_id", type: "string", optional: true },
-      ...typesenseAddressFields("organization.billing_address"),
+      { name: "counterparty.xero_id", type: "string", optional: true },
+      ...typesenseAddressFields("counterparty.billing_address"),
       { name: "items", type: "object[]", optional: true },
       { name: "items.uid", type: "string[]", facet: false, optional: true },
       { name: "items.name", type: "string[]", stem: true, optional: true },
@@ -103,7 +103,7 @@ export const creditNotes: TypesenseCollectionConfig = {
     columns: [
       "number",
       "date_fs",
-      "organization.name",
+      "counterparty.name",
       "reason",
       "totals.total_cents",
       "remaining_credit_cents",
