@@ -45210,11 +45210,8 @@ then surfaces on both initiators, each against its own billing documents.
 **The remainder's DECISION, both sides** (one-document-model ruling 101; F15
 item 6): per line, the units and the extension groups a billing document of
 "what is left" bills, read off the account ({@link LineAccount.remaining},
-{@link LineAccount.extension}), never re-derived. Each side keeps its own ROW
-author: {@link buildRemainingInvoice} on the receivable side; the bill writer
-on the payable side, whose rows take `from = actedBilledUnits`, a pair windowed
-at the bill date, an ancestors-only scope and a `PO-N` divider. The manager's
-bill form seeds from it.
+{@link LineAccount.extension}), never re-derived. The rows are
+`buildRemainder`'s (`utils/billing-remainder.ts`), on both sides.
 
 Fails closed on the account's shared refusal ({@link InitiatorAccount.refused}),
 deciding nothing.
@@ -45284,6 +45281,55 @@ credits take no units (R3), so they do not advance it.
 **Parameters**
 
 - `billing` — The billing document `row` is on, and its line rows
+
+## `@cfs/core/utils/billing-freeze`
+
+**Which frozen field classes an edit of a billing document would change** —
+the one judge, for an invoice and a bill (billing rulings 280, 299). It reads
+`INVOICE_FIELD_FREEZE` (`../schemas/invoice.ts`) through `invoiceFieldIsFrozen`, so
+a settled document refuses the same classes on both sides: its counterparty,
+its date, its line money and its accounts. Its tracking freezes only when it
+is void, and its text (reference, subject, due date, names) never.
+
+🔴 **Compared by VALUE, never by key presence.** The manager sends whole
+documents, so an unchanged date, counterparty or line rides beside the one
+field that moved, and a presence test would refuse every echo.
+
+```ts
+import { frozenBillingChanges, frozenBillingMessage } from "@cfs/core/utils/billing-freeze";
+```
+
+### `FreezableBilling`
+
+A stored billing document, as the judge reads it.
+
+```ts
+interface FreezableBilling {
+  status: InvoiceStatusType;
+  totals: InvoiceSettledTotals;
+  items: readonly PathedItem[];
+}
+```
+
+### `billingLineMoneyAgrees(stored: readonly PathedItem[], next: readonly PathedItem[]): boolean`
+
+**Do two item arrays charge exactly the same money?** Keyed by `path`, so a
+reorder agrees and a move does not: a path is the row's identity, so a moved
+line is one removed and one added. Any added or removed line disagrees.
+
+### `frozenBillingChanges(side: Side, stored: FreezableBilling, next: typeLiteral): InvoiceFieldClass[]`
+
+**The frozen classes `next` would change on `stored`**, in class order; empty
+when the edit may be made. Only what `next` states is judged, so a caller may
+pass an update input, or the document it would store.
+
+Lines are paired across the rebuild (`pairItemsAcrossRebuild`), so a moved row
+is compared with the row it was. A NEW row changes no class but the money.
+Pass rows already PRICED: their money is compared as stored.
+
+### `frozenBillingMessage(side: Side, doc: typeLiteral, classes: readonly InvoiceFieldClass[]): string`
+
+Why an edit changing `classes` is refused, for the operator.
 
 ## `@cfs/core/utils/billing-remainder`
 
@@ -46121,11 +46167,8 @@ once settled.
 **The remainder's DECISION, both sides** (one-document-model ruling 101; F15
 item 6): per line, the units and the extension groups a billing document of
 "what is left" bills, read off the account ({@link LineAccount.remaining},
-{@link LineAccount.extension}), never re-derived. Each side keeps its own ROW
-author: {@link buildRemainingInvoice} on the receivable side; the bill writer
-on the payable side, whose rows take `from = actedBilledUnits`, a pair windowed
-at the bill date, an ancestors-only scope and a `PO-N` divider. The manager's
-bill form seeds from it.
+{@link LineAccount.extension}), never re-derived. The rows are
+`buildRemainder`'s (`utils/billing-remainder.ts`), on both sides.
 
 Fails closed on the account's shared refusal ({@link InitiatorAccount.refused}),
 deciding nothing.
@@ -46722,7 +46765,6 @@ interface ScopedSyncSide {
   project(item: LineItem, scopeUid: string): R;
   lineFields(item: LineItem): readonly SharedField[];
   isStructural(item: LineItem): boolean;
-  adopts(item: LineItem, row: R): boolean;
   requantify(row: R, quantity: number, ctx: typeLiteral): R;
 }
 ```
@@ -59542,14 +59584,14 @@ interface DocumentTaxContext {
   origin: JurisdictionType;
   exempt: boolean;
   catalog: TaxCatalog;
-  side?: Side;
+  side: Side;
   asOf: string;
 }
 ```
 
 ### `DocumentTaxInput`
 
-What a stored order or invoice supplies to {@link buildDocumentTaxContext}.
+What a stored order or invoice supplies to {@link buildDocumentTaxContext}: the receivable side's input.
 
 ```ts
 interface DocumentTaxInput {

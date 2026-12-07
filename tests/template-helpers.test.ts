@@ -42,6 +42,7 @@ import * as destinationUtils from "../src/utils/destinations.ts";
 import * as documentDiffUtils from "../src/utils/documentDiff.ts";
 import * as journalUtils from "../src/utils/journal.ts";
 import * as quantityAccountingUtils from "../src/utils/quantityAccounting.ts";
+import * as billingFreezeUtils from "../src/utils/billing-freeze.ts";
 import * as billingRemainderUtils from "../src/utils/billing-remainder.ts";
 import * as iconUtils from "../src/utils/icons.ts";
 import * as invoiceUtils from "../src/utils/invoices.ts";
@@ -138,6 +139,8 @@ const UTIL_MODULES: Record<string, Record<string, unknown>> = {
   // Same exception as `documentDiff`: `utils/quantityAccounting.ts` sums an
   // order's sibling invoices, and a template renders one document.
   quantityAccounting: quantityAccountingUtils,
+  // Same exception: `utils/billing-freeze.ts` judges an edit, not a document.
+  "billing-freeze": billingFreezeUtils,
   // Same exception: `utils/billing-remainder.ts` builds a remainder from every
   // source's account over its sibling documents.
   "billing-remainder": billingRemainderUtils,

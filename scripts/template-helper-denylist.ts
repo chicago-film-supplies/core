@@ -687,6 +687,8 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // (api-cloudrun#680). Every export needs the order and all of its linked
   // invoices at once; a template renders one document and holds neither half.
   // Listed in UTIL_MODULES only so the drift guard sees its exports.
+  // `utils/billing-freeze.ts` judges what an EDIT of a settled document may change.
+  "billing-freeze": ["billingLineMoneyAgrees", "frozenBillingChanges", "frozenBillingMessage"],
   // `utils/billing-remainder.ts` builds what is LEFT to bill on every source of a
   // billing document from each source's account over all its sibling documents
   // (one-document-model 6e-0d2); a template renders one document and holds none

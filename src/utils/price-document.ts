@@ -172,6 +172,26 @@ export type PayableDocumentKind =
 /** Every document `priceDocument` prices, on either side. */
 export type PriceDocumentKind = ReceivableDocumentKind | PayableDocumentKind;
 
+/**
+ * **What the pricer reads off a document's kind**, as entries rather than
+ * branches (billing ruling 280).
+ */
+const DOCUMENT_KINDS: Readonly<
+  Record<PriceDocumentKind["kind"], {
+    side: Side;
+    /** Does it ask for the goods (an order, a purchase)? Its lines then state what a lost unit costs, and a payable one's time is not billed yet. */
+    initiates: boolean;
+    /** Taxed where it is delivered, or at its store's origin: which of the two pricing contexts it takes. */
+    taxed_at: "destinations" | "store";
+  }>
+> = {
+  order: { side: "receivable", initiates: true, taxed_at: "destinations" },
+  invoice: { side: "receivable", initiates: false, taxed_at: "destinations" },
+  purchase: { side: "payable", initiates: true, taxed_at: "store" },
+  purchase_bill: { side: "payable", initiates: false, taxed_at: "store" },
+  purchase_credit: { side: "payable", initiates: false, taxed_at: "store" },
+};
+
 /** A stored order row as {@link carriedLines} reads it: its identity, and the counts it carries. */
 export interface StoredDaysRow extends PathedItem {
   readonly price?: { readonly counts?: readonly TierCount[] | null } | null;
@@ -363,7 +383,8 @@ export interface PricedDocument<T> {
  * restating it (`invoiceIsRepriceable`). An order always reprices.
  */
 export function invoiceRepriceRefusal(document: PriceDocumentKind): string | null {
-  if (document.kind !== "invoice") return null;
+  // Only an invoice states whether it is settled; an order always reprices, and a bill is judged by its freeze.
+  if (!("has_settlement" in document)) return null;
   if (document.status === "void") return "Cannot price a void invoice: its money is retracted, not re-priced";
   if (isPaidUp(document.status) || document.has_settlement) {
     return `Cannot price a settled invoice (status "${document.status}"): its money is agreed. ` +
@@ -436,7 +457,7 @@ export function carriedLines<T extends PathedItem>(
   items: readonly T[],
   document: PriceDocumentKind,
 ): ReadonlyMap<T, readonly TierCount[]> {
-  if (document.kind !== "order" || !TERMINAL_ORDER_STATUSES.includes(document.status)) return new Map();
+  if (!("stored_items" in document) || !TERMINAL_ORDER_STATUSES.includes(document.status)) return new Map();
   const pairs = pairItemsAcrossRebuild(items, document.stored_items).forward;
   return new Map([...pairs].map(([item, stored]) => [item, stored.price?.counts ?? []]));
 }
@@ -597,7 +618,7 @@ export interface ChargeWindowPairViolation {
  * counts through by design (charge-windows decision 10).
  */
 function keepsStoredLineDays(document: ReceivableDocumentKind): boolean {
-  if (document.kind === "order") return TERMINAL_ORDER_STATUSES.includes(document.status);
+  if (!("has_settlement" in document)) return TERMINAL_ORDER_STATUSES.includes(document.status);
   return document.status === "void" || isPaidUp(document.status) || document.has_settlement;
 }
 
@@ -883,11 +904,11 @@ function payableLineMoney(item: LineItem, ctx: PayablePriceDocumentContext, pric
     }
     return statedLineMoney(item);
   }
-  if (ctx.document.kind === "purchase") {
+  if (DOCUMENT_KINDS[ctx.document.kind].initiates) {
     const discount = price.discount ? { ...price.discount, amount_cents: 0 } : null;
     return { subtotal_cents: 0, subtotal_discounted_cents: 0, discount, taxes: [], total_cents: 0 };
   }
-  if ((ctx.document.origin ?? "pushed") === "linked") return statedLineMoney(item);
+  if ("origin" in ctx.document && ctx.document.origin === "linked") return statedLineMoney(item);
   const stated = (price.counts ?? []) as TierCount[];
   let counts: TierCount[] | null = stated.length > 0 ? [...stated] : null;
   // An extension row bills the days its section ADDS, stated by the writer (ruling 89).
@@ -944,22 +965,23 @@ function statedLineOf(item: LineItem): StatedTotalLine {
 }
 
 /** The tax context a payable document prices under — the side's rule, no destinations. */
-function payableTaxContext(tax: PayablePriceDocumentContext["tax"]): DocumentTaxContext {
+function payableTaxContext(ctx: PayablePriceDocumentContext): DocumentTaxContext {
+  const { tax } = ctx;
+  const { side } = DOCUMENT_KINDS[ctx.document.kind];
   return {
     destinations: [],
     origin: tax.origin,
-    exempt: SIDE_CONTRACTS.payable.tax === "exempt",
+    exempt: SIDE_CONTRACTS[side].tax === "exempt",
     catalog: tax.catalog,
     asOf: tax.asOf,
-    side: "payable",
+    side,
   };
 }
 
 function isPayableContext(
   ctx: PriceDocumentContext | PayablePriceDocumentContext,
 ): ctx is PayablePriceDocumentContext {
-  return ctx.document.kind === "purchase" || ctx.document.kind === "purchase_bill" ||
-    ctx.document.kind === "purchase_credit";
+  return DOCUMENT_KINDS[ctx.document.kind].taxed_at === "store";
 }
 
 /** Split a stored price into its declared half (everything that is not money or `taxes_base`). */
@@ -1015,7 +1037,7 @@ export function priceDocument<T extends LineItem | PayableLine>(
   // (`applied_from` / `applied_to`) are what date a document's tax, so an issued
   // invoice or a completed order needs no stored-version freeze (owner,
   // 2026-09-15, superseding #997 decision (a)).
-  const warnings = assignLineTaxes(out, payable ? payableTaxContext(ctx.tax) : ctx.tax);
+  const warnings = assignLineTaxes(out, payable ? payableTaxContext(ctx) : ctx.tax);
   const pricing = pricingTaxesOf(ctx.tax.catalog);
 
   // ── Stages 2 + 3: per-line counts and money, assembled ──
@@ -1084,7 +1106,7 @@ export function priceDocument<T extends LineItem | PayableLine>(
   return {
     items: out as T[],
     totals: sumPricedLines(out),
-    replacement_total_cents: ctx.document.kind === "order" || ctx.document.kind === "purchase"
+    replacement_total_cents: DOCUMENT_KINDS[ctx.document.kind].initiates
       ? calculateReplacementTotals(out, pricing).total_cents
       : null,
     warnings,

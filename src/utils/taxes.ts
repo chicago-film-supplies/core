@@ -528,13 +528,13 @@ export interface DocumentTaxContext {
    */
   catalog: TaxCatalog;
   /**
-   * The side of the business the document is on — absent on every receivable
-   * caller, which predates the payable side. A side whose `SIDE_CONTRACTS` tax
+   * The side of the business the document is on. Required: a default would give
+   * a caller that states nothing one side's answer. A side whose `SIDE_CONTRACTS` tax
    * entry is `exempt` exempts every line, `replacement` included: without this
    * gate a supplier's lost-unit line would take Chicago sales tax (api-cloudrun
    * `one-document-model` plan, § One line model).
    */
-  side?: Side;
+  side: Side;
   /**
    * The instant the catalog resolves at: an order's earliest delivery start
    * ({@link deriveOrderTaxAsOf}), an invoice's own `date`.
@@ -767,7 +767,7 @@ export function resolveLineTax(
 
   const { jurisdiction, level } = jurisdictionOf();
   // The side's rule first: an `exempt` side exempts the replacement line too.
-  const exempt = SIDE_CONTRACTS[ctx.side ?? "receivable"].tax === "exempt" ? true : isReplacement ? false : ctx.exempt;
+  const exempt = SIDE_CONTRACTS[ctx.side].tax === "exempt" ? true : isReplacement ? false : ctx.exempt;
   const uidTaxClass = deriveLineTaxClass(item, ctx.catalog);
   const resolved = resolveClassTaxes(uidTaxClass, jurisdiction, exempt, ctx.asOf, ctx.catalog);
 
@@ -890,7 +890,7 @@ export interface TaxOrganizationAxes {
   tax_exempt?: boolean | null;
 }
 
-/** What a stored order or invoice supplies to {@link buildDocumentTaxContext}. */
+/** What a stored order or invoice supplies to {@link buildDocumentTaxContext}: the receivable side's input. */
 export interface DocumentTaxInput {
   /** The document's embedded customer snapshot — level 2 and half the exemption. */
   organization?: TaxOrganizationAxes | null;
@@ -939,6 +939,7 @@ export function buildDocumentTaxContext(input: DocumentTaxInput): DocumentTaxCon
     exempt: input.organization?.tax_exempt === true || input.documentExempt === true,
     catalog: input.catalog,
     asOf: input.asOf,
+    side: "receivable",
   };
 }
 

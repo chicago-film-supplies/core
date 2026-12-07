@@ -1033,13 +1033,6 @@ export function payableScopedSync(prev: Purchase, next: Purchase): {
   const side: ScopedSyncSide<PurchaseDocumentRow> = {
     scopeType: "purchase",
     isStructural: (item) => isKitHeaderLine(item),
-    // A bill's own sale or rental line is the purchase line added after it for the
-    // same product. A charge or a replacement line names no product it orders.
-    adopts: (item, row) => {
-      const source = original.get(item);
-      return source !== undefined && (source.type === "sale" || source.type === "rental") &&
-        row.type === source.type && row.uid === source.uid;
-    },
     // A flat line states its money, so a substitution moving its units moves money
     // too (W5). A row still at its share of its purchase line follows that line's
     // share; any other row keeps its amount, unless units left it (a spent entry),

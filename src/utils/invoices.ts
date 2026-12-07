@@ -1159,36 +1159,22 @@ export interface ScopedSyncSide<R extends InvoiceItem = InvoiceDocItemType> {
   lineFields(item: LineItem): readonly SharedField[];
   /**
    * A line that behaves as a divider in this sync: a row left out of the document
-   * stays out unless a new row lands beneath it, which re-opens it. Absent means
-   * none does. A payable kit header does: it exists to hold its components' paths.
+   * stays out unless a new row lands beneath it, which re-opens it. A payable kit
+   * header does: it exists to hold its components' paths. No receivable line does.
    */
-  isStructural?(item: LineItem): boolean;
-  /**
-   * The billing document's own row IS this new initiator line, so the line adopts
-   * it rather than being projected beside it. Asked only of a line no previous
-   * initiator revision held, and only of a stored row under the same parent that
-   * no initiator line ever sat at and that claims none.
-   *
-   * Absent means a path match is the whole answer, which it is on an invoice: a
-   * row's uid is its product there, so an invoice-only line already sits at the
-   * path the order then adds it at. A payable row's uid is its own, so a bill's
-   * own line and the purchase line added after it never share a path, and
-   * without this the bill would hold the product twice (one-document-model W4).
-   */
-  adopts?(item: LineItem, row: R): boolean;
+  isStructural(item: LineItem): boolean;
   /**
    * The row at a new `quantity`, moved by the substitution offset (D2), with its
-   * money to match. Absent means quantity alone, which is right where money is
-   * derived from quantity by the pricer (a RATE line). A STATED line (either side,
-   * ruling 189) carries its money, so its side says what the units cost — both
-   * sides through `requantifyPart` (`./price-document.ts`).
+   * money to match. A RATE line's is derived from quantity by the pricer, so it
+   * takes quantity alone. A STATED line (either side, ruling 189) carries its
+   * money, so its side says what the units cost — both sides through `requantifyPart` (`./price-document.ts`).
    *
    * Called twice per substituted row: once to read it at its initiator-equivalent
    * quantity, with `source` the PREVIOUS initiator line at its path, and once
    * when it is emitted, with `source` the NEXT one and `scaleFrom` the stored
    * row's quantity, so units a spent entry took leave with their money.
    */
-  requantify?(row: R, quantity: number, ctx: { source: LineItem | undefined; scaleFrom?: number }): R;
+  requantify(row: R, quantity: number, ctx: { source: LineItem | undefined; scaleFrom?: number }): R;
 }
 
 /** The receivable side: order → invoice. */
@@ -1196,6 +1182,7 @@ export const RECEIVABLE_SCOPED_SYNC: ScopedSyncSide = {
   scopeType: "order",
   project: (item, scopeUid) => projectOrderItemToInvoiceItem(item, scopeUid),
   lineFields: (_item) => orderInvoiceSharedFields().line,
+  isStructural: (_item) => false,
   // A STATED invoice line carries its money (ruling 189, spec C4); a rate line is
   // quantity alone, the behaviour every line had before.
   requantify: (row, quantity, { source, scaleFrom }) =>
@@ -1534,8 +1521,7 @@ function syncScopedItems<R extends InvoiceItem>(
     const rel = relOf(row);
     const quantity = resync.orderEquivalent(rel, row as InvoiceItem);
     if (quantity === ((row as InvoiceItem).quantity ?? 0)) return row;
-    if (side.requantify) return refitOutOfService(side.requantify(row, quantity, { source: prevByPath.get(itemPathKey(rel)) }));
-    return refitOutOfService({ ...row, quantity } as R);
+    return refitOutOfService(side.requantify(row, quantity, { source: prevByPath.get(itemPathKey(rel)) }));
   };
   const currentInvoiceItems = storedInvoiceItems.map(normalize);
 
@@ -1603,20 +1589,6 @@ function syncScopedItems<R extends InvoiceItem>(
   const adoptedAt = new Map<string, string[]>();
   /** New rows that belong under a moved parent, placed once the survivors are back. */
   const adopted: { row: R; under: string[] }[] = [];
-  /** The document's own rows a new initiator line adopted ({@link ScopedSyncSide.adopts}), with that line's path. */
-  const adoptions = new Map<R, string[]>();
-  /** An unclaimed row of the document's own, under `parent`, that IS `item`. */
-  const adopterOf = (item: LineItem, parent: readonly string[]): R | undefined => {
-    if (side.adopts === undefined || !isLineItemType(item.type)) return undefined;
-    const parentKey = itemPathKey(parent);
-    for (const [relKey, row] of invoiceByPath) {
-      if (adoptions.has(row) || !isLineItemType(row.type)) continue;
-      if (prevByPath.has(relKey) || newPathKeys.has(relKey) || claims.has(relKey)) continue;
-      if (itemPathKey(relOf(row).slice(0, -1)) !== parentKey) continue;
-      if (side.adopts(item, row)) return row;
-    }
-    return undefined;
-  };
 
   const result: R[] = [];
   const processedInvoicePaths = new Set<string>();
@@ -1676,18 +1648,11 @@ function syncScopedItems<R extends InvoiceItem>(
       // A new component of a kit the invoice moved goes under the kit where it stands.
       // Projected at its own path it would name a kit the invoice no longer holds there.
       const heldParent = prevItem ? undefined : heldParentOf(newItem.path);
-      // The document's own row for this line, if the side says it has one.
-      const adopter = prevItem || moved.fromPath(newItem.path) !== undefined
-        ? undefined
-        : adopterOf(newItem, heldParent ?? newItem.path.slice(0, -1));
-      if (adopter !== undefined) {
-        adoptions.set(adopter, [...newItem.path]);
-        adoptedAt.set(pathKey, relOf(adopter));
-        continue;
-      }
       if (heldParent !== undefined) {
         const at = [...heldParent, newItem.uid];
         adoptedAt.set(pathKey, at);
+        // The document already holds it there, as its own row: that row stands.
+        if (invoiceByPath.has(itemPathKey(at))) continue;
         adopted.push({ row: withRowSourcePath({ ...side.project(newItem, orderDividerUid), path: [orderDividerUid, ...at] } as R, newItem.path), under: heldParent });
         continue;
       }
@@ -1695,7 +1660,7 @@ function syncScopedItems<R extends InvoiceItem>(
       // was left out on purpose: keep it out. A line that MOVED here counts as
       // left out only if the invoice did not carry it at its old path either —
       // otherwise this is the invoice's own line following a reparent.
-      if (isLineItemType(newItem.type) && !side.isStructural?.(newItem)) {
+      if (isLineItemType(newItem.type) && !side.isStructural(newItem)) {
         const movedFrom = prevItem ? undefined : moved.fromPath(newItem.path);
         const movedFromKey = movedFrom !== undefined ? itemPathKey(movedFrom) : undefined;
         const carriedBefore = movedFromKey !== undefined && invoiceByPath.has(movedFromKey);
@@ -1749,15 +1714,6 @@ function syncScopedItems<R extends InvoiceItem>(
   for (const [pathKey, invoiceItem] of invoiceByPath) {
     if (processedInvoicePaths.has(pathKey) || emittedSubstituted.has(pathKey)) continue;
     if (invoiceItem.type === side.scopeType) continue; // the scope's own divider is the caller's
-
-    // The document's own row a new initiator line adopted: it stays where it
-    // stands and now bills that line, through the move pointer.
-    const adoptedLine = adoptions.get(invoiceItem);
-    if (adoptedLine !== undefined) {
-      survivors.add(invoiceItem);
-      survivorAs.set(invoiceItem, withRowSourcePath(invoiceItem, adoptedLine));
-      continue;
-    }
 
     // A row billing order line X from elsewhere is decided against X, never by
     // its own path — which no order carries, so the next arm would keep it
@@ -1868,9 +1824,7 @@ function syncScopedItems<R extends InvoiceItem>(
     }
     const relKey = itemPathKey(rel);
     const requantified = refitOutOfService(
-      side.requantify
-        ? side.requantify(row, quantity, { source: newByPath.get(relKey), scaleFrom: storedQuantityAt.get(relKey) })
-        : { ...row, quantity },
+      side.requantify(row, quantity, { source: newByPath.get(relKey), scaleFrom: storedQuantityAt.get(relKey) }),
     );
     const out = { ...requantified } as R & { substituted_for?: SubstitutedForEntryType[] };
     if (substituted_for) out.substituted_for = substituted_for as SubstitutedForEntryType[];

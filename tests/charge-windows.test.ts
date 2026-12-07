@@ -385,6 +385,7 @@ function line(path: string[], price: Record<string, unknown> = {}, over: Record<
 const TAX: PriceDocumentContext["tax"] = {
   destinations: [],
   origin: "chicago",
+  side: "receivable",
   exempt: true,
   catalog: { codes: [], rates: [], classes: [] },
   asOf: "2026-10-05T00:00:00.000-05:00",

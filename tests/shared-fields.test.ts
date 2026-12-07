@@ -432,7 +432,7 @@ const ctx: PriceDocumentContext = {
   holidays: [],
   tax: {
     destinations: [{ uid: null, jurisdiction: undefined, delivery: { uid: null, address: { city: "Chicago", region: "IL" } } }],
-    origin: "chicago",
+    side: "receivable", origin: "chicago",
     exempt: false,
     catalog: CAT,
     asOf: "2026-07-02T00:00:00.000-05:00",

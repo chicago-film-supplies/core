@@ -219,6 +219,7 @@ const ctx = (overrides: Partial<DocumentTaxContext> & { taxes?: LegacyTax[] } = 
   return {
     destinations: [at("Chicago")],
     origin: "chicago",
+  side: "receivable",
     exempt: false,
     catalog: catalogOf(taxes),
     asOf: AS_OF,

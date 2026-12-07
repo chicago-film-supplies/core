@@ -2180,11 +2180,8 @@ export interface RemainingBilling {
  * **The remainder's DECISION, both sides** (one-document-model ruling 101; F15
  * item 6): per line, the units and the extension groups a billing document of
  * "what is left" bills, read off the account ({@link LineAccount.remaining},
- * {@link LineAccount.extension}), never re-derived. Each side keeps its own ROW
- * author: {@link buildRemainingInvoice} on the receivable side; the bill writer
- * on the payable side, whose rows take `from = actedBilledUnits`, a pair windowed
- * at the bill date, an ancestors-only scope and a `PO-N` divider. The manager's
- * bill form seeds from it.
+ * {@link LineAccount.extension}), never re-derived. The rows are
+ * `buildRemainder`'s (`utils/billing-remainder.ts`), on both sides.
  *
  * Fails closed on the account's shared refusal ({@link InitiatorAccount.refused}),
  * deciding nothing.

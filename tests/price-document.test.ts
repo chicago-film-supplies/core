@@ -59,6 +59,7 @@ const at = (city: string): TaxDestination => ({ uid: null, jurisdiction: undefin
 const taxCtx = (city = "Chicago", exempt = false): DocumentTaxContext => ({
   destinations: [at(city)],
   origin: "chicago",
+  side: "receivable",
   exempt,
   catalog: CAT,
   asOf: "2026-07-02T00:00:00.000-05:00",

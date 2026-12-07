@@ -21622,7 +21622,7 @@
           "kind": "function",
           "name": "remainingBilling",
           "signature": "remainingBilling(account: InitiatorAccount): RemainingBilling",
-          "doc": "**The remainder's DECISION, both sides** (one-document-model ruling 101; F15\nitem 6): per line, the units and the extension groups a billing document of\n\"what is left\" bills, read off the account ({@link LineAccount.remaining},\n{@link LineAccount.extension}), never re-derived. Each side keeps its own ROW\nauthor: {@link buildRemainingInvoice} on the receivable side; the bill writer\non the payable side, whose rows take `from = actedBilledUnits`, a pair windowed\nat the bill date, an ancestors-only scope and a `PO-N` divider. The manager's\nbill form seeds from it.\n\nFails closed on the account's shared refusal ({@link InitiatorAccount.refused}),\ndeciding nothing.",
+          "doc": "**The remainder's DECISION, both sides** (one-document-model ruling 101; F15\nitem 6): per line, the units and the extension groups a billing document of\n\"what is left\" bills, read off the account ({@link LineAccount.remaining},\n{@link LineAccount.extension}), never re-derived. The rows are\n`buildRemainder`'s (`utils/billing-remainder.ts`), on both sides.\n\nFails closed on the account's shared refusal ({@link InitiatorAccount.refused}),\ndeciding nothing.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -21699,6 +21699,42 @@
               "doc": "The billing document `row` is on, and its line rows"
             }
           ],
+          "returnsTag": null
+        }
+      ]
+    },
+    {
+      "entrypoint": "@cfs/core/utils/billing-freeze",
+      "moduleDoc": "**Which frozen field classes an edit of a billing document would change** —\nthe one judge, for an invoice and a bill (billing rulings 280, 299). It reads\n`INVOICE_FIELD_FREEZE` (`../schemas/invoice.ts`) through `invoiceFieldIsFrozen`, so\na settled document refuses the same classes on both sides: its counterparty,\nits date, its line money and its accounts. Its tracking freezes only when it\nis void, and its text (reference, subject, due date, names) never.\n\n🔴 **Compared by VALUE, never by key presence.** The manager sends whole\ndocuments, so an unchanged date, counterparty or line rides beside the one\nfield that moved, and a presence test would refuse every echo.\n\n```ts\nimport { frozenBillingChanges, frozenBillingMessage } from \"@cfs/core/utils/billing-freeze\";\n```",
+      "symbols": [
+        {
+          "kind": "interface",
+          "name": "FreezableBilling",
+          "declaration": "interface FreezableBilling {\n  status: InvoiceStatusType;\n  totals: InvoiceSettledTotals;\n  items: readonly PathedItem[];\n}",
+          "doc": "A stored billing document, as the judge reads it."
+        },
+        {
+          "kind": "function",
+          "name": "billingLineMoneyAgrees",
+          "signature": "billingLineMoneyAgrees(stored: readonly PathedItem[], next: readonly PathedItem[]): boolean",
+          "doc": "**Do two item arrays charge exactly the same money?** Keyed by `path`, so a\nreorder agrees and a move does not: a path is the row's identity, so a moved\nline is one removed and one added. Any added or removed line disagrees.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "frozenBillingChanges",
+          "signature": "frozenBillingChanges(side: Side, stored: FreezableBilling, next: typeLiteral): InvoiceFieldClass[]",
+          "doc": "**The frozen classes `next` would change on `stored`**, in class order; empty\nwhen the edit may be made. Only what `next` states is judged, so a caller may\npass an update input, or the document it would store.\n\nLines are paired across the rebuild (`pairItemsAcrossRebuild`), so a moved row\nis compared with the row it was. A NEW row changes no class but the money.\nPass rows already PRICED: their money is compared as stored.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "frozenBillingMessage",
+          "signature": "frozenBillingMessage(side: Side, doc: typeLiteral, classes: readonly InvoiceFieldClass[]): string",
+          "doc": "Why an edit changing `classes` is refused, for the operator.",
+          "paramTags": [],
           "returnsTag": null
         }
       ]
@@ -22195,7 +22231,7 @@
           "kind": "function",
           "name": "remainingBilling",
           "signature": "remainingBilling(account: InitiatorAccount): RemainingBilling",
-          "doc": "**The remainder's DECISION, both sides** (one-document-model ruling 101; F15\nitem 6): per line, the units and the extension groups a billing document of\n\"what is left\" bills, read off the account ({@link LineAccount.remaining},\n{@link LineAccount.extension}), never re-derived. Each side keeps its own ROW\nauthor: {@link buildRemainingInvoice} on the receivable side; the bill writer\non the payable side, whose rows take `from = actedBilledUnits`, a pair windowed\nat the bill date, an ancestors-only scope and a `PO-N` divider. The manager's\nbill form seeds from it.\n\nFails closed on the account's shared refusal ({@link InitiatorAccount.refused}),\ndeciding nothing.",
+          "doc": "**The remainder's DECISION, both sides** (one-document-model ruling 101; F15\nitem 6): per line, the units and the extension groups a billing document of\n\"what is left\" bills, read off the account ({@link LineAccount.remaining},\n{@link LineAccount.extension}), never re-derived. The rows are\n`buildRemainder`'s (`utils/billing-remainder.ts`), on both sides.\n\nFails closed on the account's shared refusal ({@link InitiatorAccount.refused}),\ndeciding nothing.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -22462,7 +22498,7 @@
         {
           "kind": "interface",
           "name": "ScopedSyncSide",
-          "declaration": "interface ScopedSyncSide {\n  scopeType: \"order\" | \"purchase\";\n  project(item: LineItem, scopeUid: string): R;\n  lineFields(item: LineItem): readonly SharedField[];\n  isStructural(item: LineItem): boolean;\n  adopts(item: LineItem, row: R): boolean;\n  requantify(row: R, quantity: number, ctx: typeLiteral): R;\n}",
+          "declaration": "interface ScopedSyncSide {\n  scopeType: \"order\" | \"purchase\";\n  project(item: LineItem, scopeUid: string): R;\n  lineFields(item: LineItem): readonly SharedField[];\n  isStructural(item: LineItem): boolean;\n  requantify(row: R, quantity: number, ctx: typeLiteral): R;\n}",
           "doc": "**What the scoped initiator → billing sync needs to know about a SIDE**\n(one-document-model Phase 3). The order → invoice sync and the purchase →\nbill sync are one engine, {@link syncOrderToInvoiceSelective}'s body; this is\nthe whole of what differs between them, so neither side branches on a\ncollection.\n\nThe substitution arm (`substituted_for`) runs on both sides: a bill's\nsubstitute stands in for a purchase line exactly as an invoice's does for an\norder line, and {@link ScopedSyncSide.requantify} is how a side whose money\ndoes not follow quantity keeps a row's money with its units\n(one-document-model W5). The date-extension arm (`path_extension_for`) runs\non both sides too: a bill bills owed time as an extension section, as an\ninvoice does (6e-0b2 F5, ruling 89), and the sync carries it as written. The\nlost/damaged arm (`out_of_service`) applies to both sides as written: a\nline billing a record is the billing document's own row."
         },
         {
@@ -29245,14 +29281,14 @@
         {
           "kind": "interface",
           "name": "DocumentTaxContext",
-          "declaration": "interface DocumentTaxContext {\n  destinations: ReadonlyArray<TaxDestination | null | undefined>;\n  organizationClaim?: JurisdictionType | null;\n  origin: JurisdictionType;\n  exempt: boolean;\n  catalog: TaxCatalog;\n  side?: Side;\n  asOf: string;\n}",
+          "declaration": "interface DocumentTaxContext {\n  destinations: ReadonlyArray<TaxDestination | null | undefined>;\n  organizationClaim?: JurisdictionType | null;\n  origin: JurisdictionType;\n  exempt: boolean;\n  catalog: TaxCatalog;\n  side: Side;\n  asOf: string;\n}",
           "doc": "Everything the per-line rule needs that is not the line itself.\n\nOne object rather than seven positional arguments, because every field is a\nproperty of the DOCUMENT and they are read together — and because a caller\nthat omits one gets a compile error naming it rather than a silently shifted\nargument."
         },
         {
           "kind": "interface",
           "name": "DocumentTaxInput",
           "declaration": "interface DocumentTaxInput {\n  organization?: TaxOrganizationAxes | null;\n  documentExempt?: boolean | null;\n  destinations: ReadonlyArray<TaxDestination | null | undefined> | undefined;\n  origin: JurisdictionType;\n  catalog: TaxCatalog;\n  asOf: string;\n}",
-          "doc": "What a stored order or invoice supplies to {@link buildDocumentTaxContext}."
+          "doc": "What a stored order or invoice supplies to {@link buildDocumentTaxContext}: the receivable side's input."
         },
         {
           "kind": "typeAlias",

@@ -413,7 +413,7 @@ export const INVOICE_FIELD_FREEZE: Readonly<
     xero_accepts_on_settled: false,
     members: {
       receivable: ["reference", "subject", "due_date", "name", "description"],
-      payable: ["reference", "due_date", "name", "description"],
+      payable: ["reference", "subject", "due_date", "name", "description"],
     },
   },
 };
