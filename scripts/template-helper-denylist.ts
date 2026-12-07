@@ -200,6 +200,8 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "stageSupplies",
     "ladderAvailabilityEffect",
     "availabilityUnits",
+    // C18: the hires behind a record, for the stock rebuild.
+    "oosHires",
   ],
   // The movement-journal fold, denylisted whole — but ⚠️ **the reason is no
   // longer uniform, and the sentence that stood here is stale.** It read "a
@@ -779,6 +781,8 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     // C18: a record's return to service moving its bookings — a write.
     "applyBackInService",
     "backInServiceStep",
+    // C18: which stages an extension moves — a write.
+    "extensionSplit",
     "applyCustodyActions",
     "canEditServiceBreakdown",
     "canonicalLossUndos",
@@ -839,7 +843,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     // The inbound lever's pure half (W3): a write applies custody steps; a render never does.
     "applyInboundCustodyActions",
     "calculateInboundBreakdown",
-    "inboundCancelRefusal",
     "inboundCustodyCounts",
     "inboundLiveCustody",
     "inboundReceived",

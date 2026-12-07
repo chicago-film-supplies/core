@@ -42,6 +42,7 @@ import {
   markReasonOf,
   MOVEMENT_TYPES,
   OUT_OF_SERVICE_KEYS,
+  stageCloses,
   OWNED_KEYS_BY_TYPE,
   ownsKey,
   OOS_BREAKDOWN_KEYS,
@@ -75,8 +76,10 @@ import {
   custodyTransitionForMovement,
   decomposeCustodyDelta,
   expandCustodyOffer,
+  extensionSplit,
   extensionUndoRefusal,
   INBOUND_REBOOK,
+  OUTBOUND_REBOOK,
   rebookProblems,
   planCustodyTransfer,
   substitutionCapacity,
@@ -1631,4 +1634,62 @@ Deno.test("recordOwner and lossUndoRefusal: a mark sent from the receipt is its 
   // Carried to a successor booking, the hire beside it does not hide which one (api-cloudrun#1313).
   const carried = view(fromOrder.record.query_by_sources, { type: "mark_damaged", uid_booking: "an:older:booking" });
   assertEquals(recordOwner(carried.record, carried.mark), { kind: "booking", uid_booking: order });
+});
+
+// ── extending a hire (C18; ruling 343) ───────────────────────────────
+
+Deno.test("extending a hire takes its out-of-service units, open lost included, each at its own stage (ruling 343)", () => {
+  const A = "po:prod:legA";
+  const B = "po:prod:legB";
+  const hire = {
+    uid: A,
+    name: "Hotspot",
+    // 2 stocked, 1 lost, 1 damaged, 1 in cleaning; 1 settled lost, 1 settled damaged and 1 sent back stay behind.
+    breakdown: { ...emptyBookingBreakdown(), held: 2, lost: 1, damaged: 1, cleaning: 1, lost_unrecovered: 1, damaged_settled: 1, ended: 1 },
+    quantity_ordered: 8,
+    units: null,
+  };
+  const line = (quantity: number) => ({
+    path: ["legA", "prod"], name: "Hotspot", uidProduct: "prod", quantity, orderQuantity: 8, pickedQuantity: 8, serialized: false, from: A, to: B,
+  });
+  const codes = (quantity: number, ladder = INBOUND_REBOOK) =>
+    rebookProblems({ kind: "extend", lines: [line(quantity)], bookings: new Map([[A, hire]]), unattributed: () => [], ladder }).map((p) => p.code);
+  assertEquals(codes(5), []);
+  assertEquals(codes(6), ["exceeds_out"]);
+  assertEquals(codes(3, OUTBOUND_REBOOK), ["exceeds_out"], "an order extends what the customer holds");
+  const split = (quantity: number) => extensionSplit(INBOUND_REBOOK, hire, quantity).map((s) => [s.stage, s.quantity]);
+  assertEquals(split(5), [["lost", 1], ["damaged", 1], ["cleaning", 1], ["held", 2]]);
+  // One left behind is one going back to the supplier: a unit on the shelf.
+  assertEquals(split(4), [["lost", 1], ["damaged", 1], ["cleaning", 1], ["held", 1]]);
+  assertEquals(extensionSplit(OUTBOUND_REBOOK, hire, 2), [{ stage: "held", quantity: 2, units: [] }]);
+  // Numbered: each unit is where its set says; a number in none of them is an unrecorded stocked one.
+  const numbered = { ...hire, units: { ...emptyBookingUnitSets(), lost: [4], held: [7] } };
+  assertEquals(extensionSplit(INBOUND_REBOOK, numbered, 3, [9, 7, 4]), [
+    { stage: "lost", quantity: 1, units: [4] },
+    { stage: "held", quantity: 2, units: [7, 9] },
+  ]);
+  // The cells: a hire carries `held` and every open out-of-service stage, and nothing closed.
+  const open = CUSTODY_STAGES.filter((s) => (OUT_OF_SERVICE_KEYS as readonly string[]).includes(s) && !stageCloses("inbound", "rental", s));
+  assertEquals([...INBOUND_REBOOK.carries].sort(), [...open, "held"].sort());
+});
+
+Deno.test("an extension's undo returns its out-of-service units too, and refuses once one has moved (ruling 343)", () => {
+  const A = `testpurch10100000000:testprod100000000000:11111111-1111-4111-8111-111111111111`;
+  const B = `testpurch10100000000:testprod100000000000:22222222-2222-4222-8222-222222222222`;
+  const session = "33333333-3333-4333-8333-333333333333";
+  const leg = (b: Partial<BookingBreakdown>) => ({ uid: B, name: "Hotspot", breakdown: { ...emptyBookingBreakdown(), ...b }, quantity_ordered: 3, units: null });
+  const brought = (quantity: number) => ({
+    uid: `${session}|subrent_rebook_in|${B}`, type: "rebook_in" as const, uid_booking: B, quantity, units: [],
+    sources: [{ collection: "bookings" as const, uid: A }],
+  });
+  const undo = (b: Partial<BookingBreakdown>) =>
+    extensionUndoRefusal({
+      pairUid: "22222222-2222-4222-8222-222222222222",
+      orderPairUids: ["11111111-1111-4111-8111-111111111111"],
+      bookings: [leg(b)],
+      movements: [brought(1), brought(2)],
+      ladder: INBOUND_REBOOK,
+    });
+  assertEquals(undo({ lost: 1, held: 2 }), { ok: true, pairFrom: "11111111-1111-4111-8111-111111111111", units: 3 });
+  assertEquals(undo({ lost_unrecovered: 1, held: 2 }).ok, false);
 });

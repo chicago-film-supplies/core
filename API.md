@@ -13139,6 +13139,20 @@ to prevent.
 const REACHED_XERO_STATUSES: readonly InvoiceStatusType[];
 ```
 
+### `RECORD_STAGES`
+
+**The stages a record's units may be at on a booking, by its reason**: the
+open stage and the one it ends at. A `lost` record's units are
+`lost_unrecovered` once nobody expects them back, and the record is still
+theirs, so anything moving custody WITH its records (a grain carry, a
+repoint, an extension) reads this, never {@link OUT_OF_SERVICE_KEYS}, which
+is the reasons alone. Pinned to `CUSTODY_LADDERS` by
+`tests/custody-ladders.test.ts`.
+
+```ts
+const RECORD_STAGES: Readonly<Record<OOSReasonType, readonly OffChainStage[]>>;
+```
+
 ### `REPRICEABLE_ORDER_STATUSES`
 
 A tax or rate change may reprice these (`repriceable`): `{draft, quoted, committed}`.
@@ -14490,6 +14504,7 @@ interface StageEntry {
   supplier_settles: boolean;
   origin: ChainStage | null;
   back_in_service: readonly ChainStage[];
+  gone: boolean | null;
 }
 ```
 
@@ -19321,7 +19336,7 @@ side: the user-settable set minus the current status.
 From a computed status only ONE manual move exists: `active → canceled`
 (stock campaign decision 13, owner 2026-10-08). It is legal as a
 TRANSITION; whether this initiator may take it is its cancel refusal's
-question (`cancelRefusal` / `inboundCancelRefusal`), which refuses while any
+question (`cancelRefusal`), which refuses while any
 booking still holds live custody. `complete` has none: a complete initiator
 reopens through an edit, never a status write.
 
@@ -20120,6 +20135,17 @@ gap. A `differ` cell of a chosen kind is a contract, not a baseline entry.
 
 The per-side view of `table`: for each side, every key that side answers, in
 the table's key order.
+
+### `stageBlocksCancel(ladder: BookingLadderType, type: BookingTypeType, stage: CustodyStage): boolean`
+
+**May a unit at `stage` still stop its initiator being canceled?** Both
+ladders, one rule (stock campaign decision 13; rulings 212, 347):
+
+- it is live custody: somebody holds it, and it must be returned or undone;
+- it is lost or damaged, open or ended ({@link StageEntry.gone});
+- it reached the line's end without coming back: sold, or stocked.
+
+A unit back at `ended` (returned undamaged, or sent back) never does.
 
 ### `stageCloses(ladder: L, type: BookingTypeType, stage: CustodyStage): boolean`
 
@@ -23776,6 +23802,20 @@ interface PrepShortfallType {
   uid: string;
   shortfall: number;
 }
+```
+
+### `RECORD_STAGES`
+
+**The stages a record's units may be at on a booking, by its reason**: the
+open stage and the one it ends at. A `lost` record's units are
+`lost_unrecovered` once nobody expects them back, and the record is still
+theirs, so anything moving custody WITH its records (a grain carry, a
+repoint, an extension) reads this, never {@link OUT_OF_SERVICE_KEYS}, which
+is the reasons alone. Pinned to `CUSTODY_LADDERS` by
+`tests/custody-ladders.test.ts`.
+
+```ts
+const RECORD_STAGES: Readonly<Record<OOSReasonType, readonly OffChainStage[]>>;
 ```
 
 ### `ShelfShortfall`
@@ -40094,13 +40134,12 @@ const CUSTODY_STAGES: readonly ["quoted", "committed", "transit_to_holder", "sta
 
 ### `CancelBlocker`
 
-One booking that blocks a cancel, and what it still holds.
+One booking that blocks a cancel, and the units that do.
 
 ```ts
 interface CancelBlocker {
   uid: string;
-  staged: number;
-  held: number;
+  units: Partial<Record<CustodyStage, number>>;
 }
 ```
 
@@ -40277,17 +40316,21 @@ cannot). The projection is driven by the parent order.
 The open bucket is floored at zero — see `openBucket` — so the result sums to
 `max(quantity, carried)`, the PHYSICAL number.
 
-### `cancelRefusal(bookings: ReadonlyArray<Pick<Booking, "uid" | "type" | "breakdown">>): typeLiteral | null`
+### `cancelRefusal(bookings: ReadonlyArray<Pick<Booking, "uid" | "ladder" | "type" | "breakdown">>): typeLiteral | null`
 
-Why an order may not be canceled yet, or `null` when it may (stock campaign
-decision 13). Refused while any booking holds LIVE custody (`liveCustody`:
-`staged`, plus `held` where CFS still owns it), naming each one — the chain of
-events is respected by returning or undoing those units first, each an
-ordinary custody action with its movement, and only then canceling.
-Returned and out-of-service history stays on kept bookings, as it always has.
+Why an order or a purchase may not be canceled, or `null` when it may — one
+rule on both ladders (stock campaign decision 13; rulings 212, 347), refused
+while any booking holds a unit at a stage that {@link stageBlocksCancel}:
 
-The api enforces it on the bookings its order write already reads; the
-manager renders its prompt from the same list.
+- live custody, which is returned, sent back or undone first, each an
+  ordinary step with its movement;
+- an open loss, which is found or marked not recovered first;
+- a unit that ended for good (sold, stocked, lost or damaged), which can only
+  be undone: Buy 10, put away 4, and the purchase stands.
+
+Returned and sent-back history stays on kept bookings, as it always has. The
+api enforces it on the bookings its write already reads; the manager renders
+its prompt from the same list.
 
 ### `emptyBookingsBreakdown(): FullBookingBreakdown`
 
@@ -40471,24 +40514,13 @@ is what made this disagree with `rebookProblems` (core#135).
 
 The inbound booking ladder's derivations: the projection of a purchase line
 onto its inbound booking, the booking's own status, the PURCHASE's status
-read off its inbound bookings, and the cancel refusal — each the twin of an
+read off its inbound bookings — each the twin of an
 outbound function in `utils/bookings.ts`
 (`api-cloudrun/.claude/plans/one-document-model.md` § *7a core spec*, C6–C7).
 
 ⭐ **Each ladder has its own function; nothing branches on side** (C6). The
 per-type key sets are the predicates in `schemas/_booking-types.ts`
 (`stageCloses`, `stageLive` on the inbound ladder), never a table keyed here.
-
-### `InboundCancelBlocker`
-
-One inbound booking that blocks a purchase cancel, and what it still holds.
-
-```ts
-interface InboundCancelBlocker {
-  uid: string;
-  live: Partial<Record<CustodyStage, number>>;
-}
-```
 
 ### `InboundCustodyApplication`
 
@@ -40632,15 +40664,6 @@ product is the row's uid (ruling 12: a payable catalog line's uid is its
 product's). The ONE author of that mapping, read by the api's reconcile and
 by the manager's receipt actions, so the two cannot address different grains.
 Two rows of one product, leg and component ancestry share a booking (ruling 65).
-
-### `inboundCancelRefusal(bookings: ReadonlyArray<Pick<Booking, "uid" | "type" | "breakdown">>): typeLiteral | null`
-
-Why a purchase may not be canceled yet, or `null` when it may — the twin of
-`cancelRefusal`. Refused while any inbound booking holds LIVE custody
-(`inboundLiveCustody`): a Buy's units arriving or in receiving, and a
-Subrent's anywhere in CFS's hands, rented units on a shelf included. They go
-back to the supplier, or the receipt is undone, first, each an ordinary
-custody step with its movement.
 
 ### `inboundCustodyCounts(b: BookingBreakdown): InitiatorLineCustody`
 
@@ -40961,6 +40984,18 @@ interface CustodyTransition {
 }
 ```
 
+### `ExtensionShare`
+
+One stage's share of an extension: one rebook pair, `{stage → null}` and `{null → stage}`.
+
+```ts
+interface ExtensionShare {
+  stage: CustodyStage;
+  quantity: number;
+  units: number[];
+}
+```
+
 ### `ExtensionUndoPlan`
 
 What an extension undo returns, or why it may not.
@@ -41014,16 +41049,16 @@ unit sets by key, on either ladder.
 interface RebookBooking {
   uid: string;
   name: string;
-  breakdown: typeLiteral;
+  breakdown: Readonly<Partial<Record<CustodyStage, number>>>;
   quantity_ordered?: number | null;
-  units: typeLiteral | null;
+  units: Readonly<Partial<Record<CustodyStage, readonly number[]>>> | null;
 }
 ```
 
 ### `RebookLadder`
 
-The ladder a rental extension rebooks on. Both move `held` units (ruling
-220): an order's between outbound bookings with `rebook_out` / `rebook_in`,
+The ladder a rental extension rebooks on. Both move the units still on the
+leg's terms ({@link RebookLadder.carries}): an order's between outbound bookings with `rebook_out` / `rebook_in`,
 a subrent's (one-document-model ruling 57) between inbound bookings with
 their twins' kind codes `subrent_rebook_out` / `subrent_rebook_in` (ruling
 59). The rules are the same rules, so they are ONE function over this table,
@@ -41035,6 +41070,7 @@ so a movement is matched by the code its id carries.
 interface RebookLadder {
   rebookIn: "rebook_in" | "subrent_rebook_in";
   rebookOut: "rebook_out" | "subrent_rebook_out";
+  carries: readonly CustodyStage[];
   words: typeLiteral;
 }
 ```
@@ -41303,6 +41339,17 @@ them. A step whose slot says `unnamed_units_allowed` (the unprep) with no
 units picked drains an untracked count and names none. This is the manager's
 `wireActions` for one dispatch, so the menu and the wire cannot disagree.
 
+### `extensionSplit(ladder: RebookLadder, booking: RebookBooking, quantity: number, _: unknown): ExtensionShare[]`
+
+**Which stage each extended unit is at, and stays at** (ruling 343): one share
+per stage with units to move, in the order the ladder carries them.
+
+Counted units go out-of-service FIRST, then held: a unit left behind is one
+going back to its supplier, and that is one on the shelf. A named unit is at
+the stage whose set holds it; a number in none of them is an unrecorded
+`held` one (a conversion residue). The caller has already refused what cannot
+move ({@link rebookProblems}).
+
 ### `extensionUndoRefusal(args: typeLiteral): ExtensionUndoPlan`
 
 Whether leg `pairUid` is an extension leg that can still be undone — the one
@@ -41448,7 +41495,7 @@ checks):
 1. the fulfillment row holds what the order row does;
 2. a serialized row names its units, a counted row names none, and a pick
    names each unit once per booking and exactly `quantity` of them;
-3. no more than the booking's `held` extend, and an `extend` never lands on a
+3. no more than the booking carries extends ({@link RebookLadder.carries}), and an `extend` never lands on a
    leg that already holds the booking;
 4. a named unit is out on the booking — or, up to the booking's untracked
    count, one of the roster's `unattributed_out` units (owner, 2026-10-07);
@@ -50406,6 +50453,18 @@ other and the projection over- or under-sells.
 Throws on a record with no `breakdown` rather than defaulting it: a field mask
 that forgot it would otherwise read as "nothing resolved" and consume the whole
 record, silently.
+
+### `oosHires(record: typeLiteral, bookings: ReadonlyMap<string, B>): B[]`
+
+**The hires among a record's bookings** ({@link StockOOSSource.hires}): its
+inbound bookings (`recordBookingSources`) on a Subrent line, whichever
+document caused the record. The one author, so a reader cannot skip a record
+that also names an order (ruling 327).
+
+**Parameters**
+
+- `bookings` — The record's inbound bookings, by id; one absent is a caller
+that did not read it, and throws
 
 ### `peakStockConsumption(stock: StockEngineInput): PeakStockConsumption`
 

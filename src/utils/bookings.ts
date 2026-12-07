@@ -34,8 +34,9 @@ import {
   emptyBookingUnitSets,
   isCollectionLineType,
   ORDER_STATUS_TRAITS,
-  ownsKey,
   PLAN_STAGES,
+  CUSTODY_LADDERS,
+  stageBlocksCancel,
   stageCloses,
   stageLive,
 } from "../schemas/mod.ts";
@@ -494,41 +495,49 @@ export function keptBooking(b: Pick<Booking, "ladder" | "type" | "breakdown">, r
   };
 }
 
-/** One booking that blocks a cancel, and what it still holds. */
+/** One booking that blocks a cancel, and the units that do. */
 export interface CancelBlocker {
   uid: string;
-  /** Units on the prep shelf: undo with `unprep`. */
-  staged: number;
-  /** Units still out that CFS owns: return with `check_in`, or undo with `check_out_undo` then `unprep`. */
-  held: number;
+  /** Blocking units per stage ({@link stageBlocksCancel}), zero stages omitted. */
+  units: Partial<Record<CustodyStage, number>>;
 }
 
 /**
- * Why an order may not be canceled yet, or `null` when it may (stock campaign
- * decision 13). Refused while any booking holds LIVE custody (`liveCustody`:
- * `staged`, plus `held` where CFS still owns it), naming each one — the chain of
- * events is respected by returning or undoing those units first, each an
- * ordinary custody action with its movement, and only then canceling.
- * Returned and out-of-service history stays on kept bookings, as it always has.
+ * Why an order or a purchase may not be canceled, or `null` when it may — one
+ * rule on both ladders (stock campaign decision 13; rulings 212, 347), refused
+ * while any booking holds a unit at a stage that {@link stageBlocksCancel}:
  *
- * The api enforces it on the bookings its order write already reads; the
- * manager renders its prompt from the same list.
+ * - live custody, which is returned, sent back or undone first, each an
+ *   ordinary step with its movement;
+ * - an open loss, which is found or marked not recovered first;
+ * - a unit that ended for good (sold, stocked, lost or damaged), which can only
+ *   be undone: Buy 10, put away 4, and the purchase stands.
+ *
+ * Returned and sent-back history stays on kept bookings, as it always has. The
+ * api enforces it on the bookings its write already reads; the manager renders
+ * its prompt from the same list.
  */
 export function cancelRefusal(
-  bookings: ReadonlyArray<Pick<Booking, "uid" | "type" | "breakdown">>,
+  bookings: ReadonlyArray<Pick<Booking, "uid" | "ladder" | "type" | "breakdown">>,
 ): { message: string; bookings: CancelBlocker[] } | null {
   const blockers: CancelBlocker[] = [];
-  let units = 0;
+  const byLabel = new Map<string, number>();
   for (const b of bookings) {
-    const live = liveCustody(b);
-    if (live === 0) continue;
-    units += live;
-    blockers.push({ uid: b.uid, staged: b.breakdown.staged, held: ownsKey(b.type, "held") ? b.breakdown.held : 0 });
+    const units: Partial<Record<CustodyStage, number>> = {};
+    for (const stage of CUSTODY_STAGES) {
+      const n = b.breakdown[stage];
+      if (n <= 0 || !stageBlocksCancel(b.ladder, b.type, stage)) continue;
+      units[stage] = n;
+      const { label } = CUSTODY_LADDERS[b.ladder].stages[stage];
+      byLabel.set(label, (byLabel.get(label) ?? 0) + n);
+    }
+    if (Object.keys(units).length > 0) blockers.push({ uid: b.uid, units });
   }
   if (blockers.length === 0) return null;
+  const held = [...byLabel].map(([label, n]) => `${n} ${label}`).join(", ");
   return {
-    message: `${units} unit(s) on ${blockers.length} booking(s) are prepped or out — return or undo them before canceling ` +
-      `(${blockers.map((b) => b.uid).join(", ")})`,
+    message: `Units stop this being canceled: ${held}. Return or undo them first; a unit sold, stocked, lost or damaged for good ` +
+      `keeps it open (${blockers.map((b) => b.uid).join(", ")})`,
     bookings: blockers,
   };
 }

@@ -26,6 +26,7 @@ import {
   oosConsumes,
   peakStockConsumption,
   type StockBookingSource,
+  oosHires,
   type StockOOSSource,
   supplyFromBooking,
   type StockSupplyBookingSource,
@@ -261,6 +262,17 @@ Deno.test("unavailableFromOOS: a record on a Subrent hire consumes only while th
   assertEquals(unavailableFromOOS(record(null, [hire({ ended: 1 }, D5), hire({ lost: 1 }, D3)]))?.end, D3, "the sent-back hire does not extend it");
   // Every hire sent back or settled: the record claims nothing.
   assertEquals(unavailableFromOOS(record(null, [hire({ ended: 3, lost_unrecovered: 2 }, D5)])), null);
+  // Ruling 327: a customer's loss of a hired unit names both, and is the hire's all the same.
+  const leg = "33333333-3333-4333-8333-333333333333";
+  const order = `ORDERAAAAAAAAAAAAAAA:PRODAAAAAAAAAAAAAAAA:${leg}`;
+  const inbound = `PURCHAAAAAAAAAAAAAAA:PRODAAAAAAAAAAAAAAAA:${leg}`;
+  const bought = `PURCHBBBBBBBBBBBBBBB:PRODAAAAAAAAAAAAAAAA:${leg}`;
+  const query_by_sources = [`bookings:${order}`, "orders:ORDERAAAAAAAAAAAAAAA", `bookings:${inbound}`, "purchases:PURCHAAAAAAAAAAAAAAA"];
+  const onHire = hire({ lost: 2 }, D3);
+  assertEquals(unavailableFromOOS(record(null, oosHires({ query_by_sources }, new Map([[inbound, onHire]]))))?.end, D3);
+  assertEquals(oosHires({ query_by_sources: query_by_sources.slice(0, 2) }, new Map()), []);
+  assertEquals(oosHires({ query_by_sources: [`bookings:${bought}`, "purchases:PURCHBBBBBBBBBBBBBBB"] }, new Map([[bought, { ...onHire, type: "sale" as const }]])), []);
+  assertThrows(() => oosHires({ query_by_sources }, new Map()), Error, "was not read");
   // No hire (an outbound record, or a received-damaged Buy unit): the record's own window, as before.
   assertEquals(unavailableFromOOS(record(null, [])), { start: D1, end: null, quantity: 2, kind: "oos" });
 });

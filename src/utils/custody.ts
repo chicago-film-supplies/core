@@ -1727,8 +1727,8 @@ export function reclassifyRefusal(args: Parameters<typeof planReclassification>[
 // ── undoing a rental extension (api-cloudrun#1235, gap G11 (d)) ──────
 
 /**
- * The ladder a rental extension rebooks on. Both move `held` units (ruling
- * 220): an order's between outbound bookings with `rebook_out` / `rebook_in`,
+ * The ladder a rental extension rebooks on. Both move the units still on the
+ * leg's terms ({@link RebookLadder.carries}): an order's between outbound bookings with `rebook_out` / `rebook_in`,
  * a subrent's (one-document-model ruling 57) between inbound bookings with
  * their twins' kind codes `subrent_rebook_out` / `subrent_rebook_in` (ruling
  * 59). The rules are the same rules, so they are ONE function over this table,
@@ -1741,6 +1741,14 @@ export interface RebookLadder {
   rebookIn: "rebook_in" | "subrent_rebook_in";
   /** The kind code of the movement that takes them off the old leg's. */
   rebookOut: "rebook_out" | "subrent_rebook_out";
+  /**
+   * The stages whose units an extension moves, each unit keeping its own: what
+   * is still on the leg's terms. An order's is what the customer holds. A
+   * hire's is also every unit out of service and not yet settled (ruling 343:
+   * losing a unit does not change the hire's terms), moved FIRST
+   * ({@link extensionSplit}).
+   */
+  carries: readonly CustodyStage[];
   /** Nouns for the messages. */
   words: {
     /** The initiator: "order" or "purchase". */
@@ -1760,6 +1768,7 @@ export interface RebookLadder {
 export const OUTBOUND_REBOOK: RebookLadder = {
   rebookIn: "rebook_in",
   rebookOut: "rebook_out",
+  carries: ["held"],
   words: {
     document: "order",
     custodian: "the warehouse",
@@ -1773,6 +1782,7 @@ export const OUTBOUND_REBOOK: RebookLadder = {
 export const INBOUND_REBOOK: RebookLadder = {
   rebookIn: "subrent_rebook_in",
   rebookOut: "subrent_rebook_out",
+  carries: ["lost", "damaged", "cleaning", "maintenance", "held"],
   words: {
     document: "purchase",
     custodian: "the receipt",
@@ -1789,10 +1799,57 @@ export const INBOUND_REBOOK: RebookLadder = {
 export interface RebookBooking {
   uid: string;
   name: string;
-  /** Every key a breakdown carries is summed; the held one is read by name. */
-  breakdown: { readonly held?: number };
+  /** Every key a breakdown carries is summed; the stages an extension carries are read by name. */
+  breakdown: Readonly<Partial<Record<CustodyStage, number>>>;
   quantity_ordered?: number | null;
-  units: { readonly held?: readonly number[] } | null;
+  units: Readonly<Partial<Record<CustodyStage, readonly number[]>>> | null;
+}
+
+/** Units of a booking an extension on `ladder` may move. */
+const carriedUnits = (ladder: RebookLadder, b: RebookBooking): number =>
+  ladder.carries.reduce((n, stage) => n + (b.breakdown[stage] ?? 0), 0);
+
+/** The numbers of those units, on a unit-tracked booking. */
+const carriedNumbers = (ladder: RebookLadder, b: RebookBooking): number[] =>
+  ladder.carries.flatMap((stage) => [...(b.units?.[stage] ?? [])]);
+
+/** One stage's share of an extension: one rebook pair, `{stage → null}` and `{null → stage}`. */
+export interface ExtensionShare {
+  stage: CustodyStage;
+  quantity: number;
+  /** The units it names, ascending; `[]` on a bulk booking. */
+  units: number[];
+}
+
+/**
+ * **Which stage each extended unit is at, and stays at** (ruling 343): one share
+ * per stage with units to move, in the order the ladder carries them.
+ *
+ * Counted units go out-of-service FIRST, then held: a unit left behind is one
+ * going back to its supplier, and that is one on the shelf. A named unit is at
+ * the stage whose set holds it; a number in none of them is an unrecorded
+ * `held` one (a conversion residue). The caller has already refused what cannot
+ * move ({@link rebookProblems}).
+ */
+export function extensionSplit(
+  ladder: RebookLadder,
+  booking: RebookBooking,
+  quantity: number,
+  units: readonly number[] | null = null,
+): ExtensionShare[] {
+  if (units !== null) {
+    const stageOf = (n: number): CustodyStage => ladder.carries.find((s) => booking.units?.[s]?.includes(n)) ?? "held";
+    return ladder.carries.flatMap((stage) => {
+      const own = units.filter((n) => stageOf(n) === stage).sort((a, b) => a - b);
+      return own.length === 0 ? [] : [{ stage, quantity: own.length, units: own }];
+    });
+  }
+  let left = quantity;
+  return ladder.carries.flatMap((stage) => {
+    const take = Math.min(left, booking.breakdown[stage] ?? 0);
+    left -= take;
+    return take <= 0 ? [] : [{ stage, quantity: take, units: [] }];
+  });
 }
 
 /** Σ every key of a breakdown, whichever ladder's it is. */
@@ -1875,7 +1932,7 @@ export function extensionUndoRefusal(args: {
 
   let units = 0;
   for (const b of onLeg) {
-    const out = b.breakdown.held ?? 0;
+    const out = carriedUnits(ladder, b);
     const brought = rebooksIn.filter((m) => m.uid_booking === b.uid);
     if (brought.length === 0) {
       if (breakdownTotal(b.breakdown) === 0) continue;
@@ -1890,7 +1947,7 @@ export function extensionUndoRefusal(args: {
     if (quantity !== out) return refuse(`${b.name}: the undo returns ${quantity} of the ${out} ${w.held} on this leg`);
     if (b.units != null) {
       const named = new Set(brought.flatMap((m) => m.units.map((u) => u.number)));
-      const held = b.units.held ?? [];
+      const held = carriedNumbers(ladder, b);
       if (held.length !== out || held.some((n) => !named.has(n)) || named.size !== out) {
         return refuse(`${b.name}: this leg's units changed since the extension, so it cannot be undone`);
       }
@@ -2147,7 +2204,7 @@ export interface RebookProblem {
  * 1. the fulfillment row holds what the order row does;
  * 2. a serialized row names its units, a counted row names none, and a pick
  *    names each unit once per booking and exactly `quantity` of them;
- * 3. no more than the booking's `held` extend, and an `extend` never lands on a
+ * 3. no more than the booking carries extends ({@link RebookLadder.carries}), and an `extend` never lands on a
  *    leg that already holds the booking;
  * 4. a named unit is out on the booking — or, up to the booking's untracked
  *    count, one of the roster's `unattributed_out` units (owner, 2026-10-07);
@@ -2213,7 +2270,7 @@ export function rebookProblems(args: {
 
   for (const [from, grain] of grains) {
     const a = args.bookings.get(from)!;
-    const out = a.breakdown.held ?? 0;
+    const out = carriedUnits(ladder, a);
     if (args.kind === "undo") {
       if (breakdownTotal(a.breakdown) !== out || a.quantity_ordered !== out) {
         problems.push({
@@ -2225,7 +2282,7 @@ export function rebookProblems(args: {
       } else if (grain.quantity !== out) {
         problems.push({ code: "undo_partial", uid_booking: a.uid, message: `${a.name}: the undo returns ${grain.quantity} of the ${out} ${w.held} on this leg` });
       } else {
-        const named = a.units?.held ?? [];
+        const named = carriedNumbers(ladder, a);
         if (grain.units !== null && (named.length !== out || named.some((n) => !grain.units!.includes(n)))) {
           problems.push({ code: "undo_units_changed", uid_booking: a.uid, message: `${a.name}: this leg's units changed since the extension, so it cannot be undone` });
         }
@@ -2247,7 +2304,7 @@ export function rebookProblems(args: {
       });
       continue;
     }
-    const aOut = a.units?.held ?? [];
+    const aOut = carriedNumbers(ladder, a);
     const unrecorded = new Set(pool);
     const notOwn = grain.units.filter((n) => !aOut.includes(n));
     const notOut = notOwn.filter((n) => !unrecorded.has(n));

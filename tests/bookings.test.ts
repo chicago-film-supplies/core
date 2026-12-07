@@ -4,7 +4,7 @@ import {
   apportionBreakdown,
   applyBookingBreakdownDelta,
   calculateBookingBreakdown,
-  cancelRefusal,
+  cancelRefusal as anyCancelRefusal,
   isKeptBooking,
   emptyBookingsBreakdown,
   keptBooking,
@@ -564,17 +564,22 @@ Deno.test("isKeptBooking is quantity_ordered === 0", () => {
   assertEquals(isKeptBooking({ quantity_ordered: 1 }), false);
 });
 
-Deno.test("cancelRefusal: refused while any booking holds prepped or owned out, naming each (decision 13)", () => {
-  assertEquals(cancelRefusal([orderBk({ committed: 2 }, 2), orderBk({ ended: 2 }, 2)]), null);
-  // A sale's out is the customer's, so it does not block.
-  assertEquals(cancelRefusal([orderBk({ held: 2 }, 2, "sale")]), null);
+Deno.test("cancelRefusal (order): live custody, an open loss and anything gone for good refuse, naming each (decision 13; rulings 212, 347)", () => {
+  const cancelRefusal = (bookings: ReturnType<typeof orderBk>[]) => anyCancelRefusal(bookings.map((b) => ({ ...b, ladder: "outbound" })));
+  // A rental back undamaged, one only dirty or worn, and a sale returned do not refuse.
+  assertEquals(cancelRefusal([orderBk({ committed: 2 }, 2), orderBk({ ended: 1, cleaning: 1, maintenance: 1 }, 3), orderBk({ ended: 2 }, 2, "sale")]), null);
+  // A sale that went out is sold (347); it did not refuse before.
+  assertEquals(cancelRefusal([orderBk({ held: 2 }, 2, "sale", "s")])?.bookings, [{ uid: "s", units: { held: 2 } }]);
+  for (const stage of ["lost", "lost_unrecovered", "damaged"] as const) {
+    assertEquals(cancelRefusal([orderBk({ [stage]: 1 }, 1, "rental", "r")])?.bookings, [{ uid: "r", units: { [stage]: 1 } }], stage);
+  }
   const r = cancelRefusal([
     orderBk({ held: 1, ended: 1 }, 2, "rental", "a"),
     orderBk({ staged: 2 }, 2, "sale", "b"),
     orderBk({ committed: 3 }, 3, "rental", "c"),
   ]);
-  assertEquals(r?.bookings, [{ uid: "a", staged: 0, held: 1 }, { uid: "b", staged: 2, held: 0 }]);
-  assertEquals(r?.message.includes("3 unit(s) on 2 booking(s)"), true);
+  assertEquals(r?.bookings, [{ uid: "a", units: { held: 1 } }, { uid: "b", units: { staged: 2 } }]);
+  assertEquals(r?.message.includes("1 Out, 2 Prepped"), true, r?.message);
 });
 
 Deno.test("trackedUnitSets: a stored null reads as empty sets on a SEEDED product only", () => {

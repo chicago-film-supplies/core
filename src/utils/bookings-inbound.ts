@@ -1,7 +1,7 @@
 /**
  * The inbound booking ladder's derivations: the projection of a purchase line
  * onto its inbound booking, the booking's own status, the PURCHASE's status
- * read off its inbound bookings, and the cancel refusal — each the twin of an
+ * read off its inbound bookings — each the twin of an
  * outbound function in `utils/bookings.ts`
  * (`api-cloudrun/.claude/plans/one-document-model.md` § *7a core spec*, C6–C7).
  *
@@ -238,44 +238,6 @@ export function isInboundBookingClosed(b: Pick<Booking, "type" | "breakdown">): 
  */
 export function inboundLiveCustody(b: Pick<Booking, "type" | "breakdown">): number {
   return sumKeys(b.breakdown, CUSTODY_STAGES.filter((k) => stageLive("inbound", b.type, k)));
-}
-
-/** One inbound booking that blocks a purchase cancel, and what it still holds. */
-export interface InboundCancelBlocker {
-  uid: string;
-  /** Live units per key (`stageLive`), zero keys omitted. */
-  live: Partial<Record<CustodyStage, number>>;
-}
-
-/**
- * Why a purchase may not be canceled yet, or `null` when it may — the twin of
- * `cancelRefusal`. Refused while any inbound booking holds LIVE custody
- * (`inboundLiveCustody`): a Buy's units arriving or in receiving, and a
- * Subrent's anywhere in CFS's hands, rented units on a shelf included. They go
- * back to the supplier, or the receipt is undone, first, each an ordinary
- * custody step with its movement.
- */
-export function inboundCancelRefusal(
-  bookings: ReadonlyArray<Pick<Booking, "uid" | "type" | "breakdown">>,
-): { message: string; bookings: InboundCancelBlocker[] } | null {
-  const blockers: InboundCancelBlocker[] = [];
-  let units = 0;
-  for (const b of bookings) {
-    const live: Partial<Record<CustodyStage, number>> = {};
-    for (const key of CUSTODY_STAGES) {
-      if (stageLive("inbound", b.type, key) && b.breakdown[key] > 0) live[key] = b.breakdown[key];
-    }
-    const n = inboundLiveCustody(b);
-    if (n === 0) continue;
-    units += n;
-    blockers.push({ uid: b.uid, live });
-  }
-  if (blockers.length === 0) return null;
-  return {
-    message: `${units} unit(s) on ${blockers.length} inbound booking(s) are arriving or in CFS's hands — ` +
-      `send them back or undo the receipt before canceling (${blockers.map((b) => b.uid).join(", ")})`,
-    bookings: blockers,
-  };
 }
 
 // ── apply: the inbound lever's pure half (W3) ───────────────────────

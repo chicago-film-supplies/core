@@ -23,7 +23,6 @@ import {
   inboundBookingIdFor,
   isReceiveDamagedMark,
   receiveDamagedReasonRefusal,
-  inboundCancelRefusal,
   inboundCustodyCounts,
   inboundLiveCustody,
   inboundReceived,
@@ -31,6 +30,7 @@ import {
   isInboundBookingClosed,
   sumInboundBreakdown,
 } from "../src/utils/bookings-inbound.ts";
+import { cancelRefusal } from "../src/utils/bookings.ts";
 import { CustodyRefusal } from "../src/utils/custody.ts";
 import { deriveInitiatorStatus, deriveLadderStatus } from "../src/utils/custody-status.ts";
 import {
@@ -128,22 +128,28 @@ Deno.test("a purchase's status (deriveInitiatorStatus, inbound): custody-only, a
   assertEquals(status("inbound", "active", [asked(bk("sale", { held: 2 }), 0)]), "active");
 });
 
-Deno.test("inboundLiveCustody and the cancel refusal read the isInboundLive keys per type", () => {
+Deno.test("inboundLiveCustody reads the live stages per type, and a purchase's cancel is refused over them and anything kept (ruling 347)", () => {
   assertEquals(inboundLiveCustody(bk("sale", { transit_to_holder: 1, staged: 2, held: 5 })), 3);
   assertEquals(inboundLiveCustody(bk("rental", { staged: 1, held: 2, transit_to_owner: 1, ended: 9 })), 4);
 
-  assertEquals(inboundCancelRefusal([bk("sale", { committed: 3, held: 2 }), bk("rental", { ended: 1 }, "b2")]), null);
+  const purchaseCancel = (bookings: ReturnType<typeof bk>[]) => cancelRefusal(bookings.map((b) => ({ ...b, ladder: "inbound" })));
+  assertEquals(purchaseCancel([bk("sale", { committed: 3 }), bk("rental", { ended: 1 }, "b2")]), null, "a hired unit sent back does not refuse");
+  // Buy 10, put away 4: the goods are kept, so is the purchase.
+  assertEquals(purchaseCancel([bk("sale", { committed: 6, held: 4 }, "buy")])?.bookings, [{ uid: "buy", units: { held: 4 } }]);
+  for (const stage of ["lost", "damaged", "cleaning", "maintenance", "lost_unrecovered", "damaged_settled"] as const) {
+    assertEquals(purchaseCancel([bk("rental", { [stage]: 1 }, "hire")])?.bookings, [{ uid: "hire", units: { [stage]: 1 } }], stage);
+  }
 
-  const refused = inboundCancelRefusal([
+  const refused = purchaseCancel([
     bk("sale", { staged: 2, held: 1 }, "buy"),
     bk("rental", { held: 3 }, "hire"),
     bk("rental", { ended: 2 }, "back"),
   ]);
   assertEquals(refused?.bookings, [
-    { uid: "buy", live: { staged: 2 } },
-    { uid: "hire", live: { held: 3 } },
+    { uid: "buy", units: { staged: 2, held: 1 } },
+    { uid: "hire", units: { held: 3 } },
   ]);
-  assertStringIncludes(refused!.message, "5 unit(s) on 2 inbound booking(s)");
+  assertStringIncludes(refused!.message, "2 Received, 4 Stocked");
 });
 
 Deno.test("the derivations are total over every inbound type and key", () => {

@@ -343,6 +343,22 @@ export const OUT_OF_SERVICE_KEYS: readonly ["lost", "damaged", "cleaning", "main
   "maintenance",
 ];
 
+/**
+ * **The stages a record's units may be at on a booking, by its reason**: the
+ * open stage and the one it ends at. A `lost` record's units are
+ * `lost_unrecovered` once nobody expects them back, and the record is still
+ * theirs, so anything moving custody WITH its records (a grain carry, a
+ * repoint, an extension) reads this, never {@link OUT_OF_SERVICE_KEYS}, which
+ * is the reasons alone. Pinned to `CUSTODY_LADDERS` by
+ * `tests/custody-ladders.test.ts`.
+ */
+export const RECORD_STAGES: Readonly<Record<OOSReasonType, readonly OffChainStage[]>> = {
+  lost: ["lost", "lost_unrecovered"],
+  damaged: ["damaged", "damaged_settled"],
+  cleaning: ["cleaning"],
+  maintenance: ["maintenance"],
+};
+
 /** One out-of-service key. */
 export type OutOfServiceKeyType = typeof OUT_OF_SERVICE_KEYS[number];
 

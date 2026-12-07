@@ -92,6 +92,8 @@ import {
   type CustodyStage,
   type BookingTypeType,
   INBOUND_RECEIVED_KEYS,
+  isCollectionLineType,
+  recordBookingSources,
   OOS_BREAKDOWN_TERMINAL_KEYS,
   stageCloses,
   stageOwned,
@@ -529,11 +531,11 @@ export interface StockOOSSource {
   breakdown: Partial<Pick<OOSBreakdown, OOSBreakdownTerminalKeyType>>;
   dates: { start: string | null; end: string | null };
   /**
-   * The Subrent HIRES the record's units are owed back on: its inbound `rental`
-   * cause bookings — a record naming no outbound booking, so its cause is on
-   * the inbound ladder (`recordBookingSources`, `@cfs/core/schemas`). `[]` for
-   * every other record, a received-damaged Buy unit included (a received Buy
-   * unit is CFS's own). Required, so a caller states which it read.
+   * The Subrent HIRES the record's units are owed back on ({@link oosHires}),
+   * a record an ORDER caused included: a record has one owner (ruling 324), so
+   * every unit on it is the hire's. `[]` for CFS's own units, a
+   * received-damaged Buy unit included. Required, so a caller states which it
+   * read.
    */
   hires: readonly StockSupplyBookingSource[];
 }
@@ -569,6 +571,26 @@ export function unavailableFromBooking(b: StockBookingSource): StockUnavailableE
   const quantity = heldByBooking(b);
   if (quantity <= 0) return null;
   return { start: b.dates.start, end: b.dates.end, quantity, kind: "booking" };
+}
+
+/**
+ * **The hires among a record's bookings** ({@link StockOOSSource.hires}): its
+ * inbound bookings (`recordBookingSources`) on a Subrent line, whichever
+ * document caused the record. The one author, so a reader cannot skip a record
+ * that also names an order (ruling 327).
+ *
+ * @param bookings - The record's inbound bookings, by id; one absent is a caller
+ *   that did not read it, and throws
+ */
+export function oosHires<B extends Pick<StockSupplyBookingSource, "type">>(
+  record: { query_by_sources: readonly string[] },
+  bookings: ReadonlyMap<string, B>,
+): B[] {
+  return recordBookingSources(record.query_by_sources).inbound.flatMap((id) => {
+    const b = bookings.get(id);
+    if (b === undefined) throw new Error(`oosHires: inbound booking ${id} was not read`);
+    return isCollectionLineType(b.type) ? [b] : [];
+  });
 }
 
 /**

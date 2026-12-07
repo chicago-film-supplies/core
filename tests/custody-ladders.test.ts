@@ -24,6 +24,9 @@ import {
   CUSTODY_LADDERS,
   KEPT_SEPARATE,
   LADDER_CHAIN,
+  OFF_CHAIN_STAGES,
+  RECORD_STAGES,
+  stageBlocksCancel,
   stageCloses,
   stageIsHistory,
   stageLive,
@@ -211,4 +214,22 @@ Deno.test("CUSTODY_LADDERS: off-chain stages state closure and origin; chain sta
 
 Deno.test("CUSTODY_LADDERS: kept_separate is the Sided registry", () => {
   assertEquals(CUSTODY_LADDERS.kept_separate, KEPT_SEPARATE);
+});
+
+Deno.test("RECORD_STAGES: a record's reason names every stage its units may be at, the ended one included (C18)", () => {
+  for (const ladder of ["outbound", "inbound"] as const) {
+    for (const [reason, stages] of Object.entries(RECORD_STAGES)) {
+      assertEquals([...stages], CUSTODY_STAGES.filter((s) => CUSTODY_LADDERS[ladder].stages[s].reason === reason), `${ladder} ${reason}`);
+    }
+  }
+  assertEquals(Object.values(RECORD_STAGES).flat().sort(), [...OFF_CHAIN_STAGES].sort());
+});
+
+Deno.test("stageBlocksCancel: the cells, by hand (rulings 212, 347)", () => {
+  const blocks = (ladder: "outbound" | "inbound", type: "rental" | "sale") => CUSTODY_STAGES.filter((s) => stageBlocksCancel(ladder, type, s));
+  assertEquals(blocks("outbound", "rental"), ["transit_to_holder", "staged", "held", "transit_to_owner", "lost", "damaged", "lost_unrecovered", "damaged_settled"]);
+  assertEquals(blocks("outbound", "sale"), ["transit_to_holder", "staged", "held", "transit_to_owner", "lost", "damaged", "lost_unrecovered", "damaged_settled"]);
+  const inbound = ["transit_to_holder", "staged", "held", "transit_to_owner", "lost", "damaged", "cleaning", "maintenance", "lost_unrecovered", "damaged_settled"];
+  assertEquals(blocks("inbound", "rental"), inbound);
+  assertEquals(blocks("inbound", "sale"), inbound);
 });

@@ -5912,6 +5912,12 @@
         },
         {
           "kind": "variable",
+          "name": "RECORD_STAGES",
+          "declaration": "const RECORD_STAGES: Readonly<Record<OOSReasonType, readonly OffChainStage[]>>;",
+          "doc": "**The stages a record's units may be at on a booking, by its reason**: the\nopen stage and the one it ends at. A `lost` record's units are\n`lost_unrecovered` once nobody expects them back, and the record is still\ntheirs, so anything moving custody WITH its records (a grain carry, a\nrepoint, an extension) reads this, never {@link OUT_OF_SERVICE_KEYS}, which\nis the reasons alone. Pinned to `CUSTODY_LADDERS` by\n`tests/custody-ladders.test.ts`."
+        },
+        {
+          "kind": "variable",
           "name": "REPRICEABLE_ORDER_STATUSES",
           "declaration": "const REPRICEABLE_ORDER_STATUSES: readonly OrderStatusType[];",
           "doc": "A tax or rate change may reprice these (`repriceable`): `{draft, quoted, committed}`."
@@ -6597,7 +6603,7 @@
         {
           "kind": "interface",
           "name": "StageEntry",
-          "declaration": "interface StageEntry {\n  label: string;\n  building_place: readonly PlaceKindType[];\n  closes: boolean | null;\n  live: boolean | null;\n  reason: OOSReasonType | null;\n  supplier_settles: boolean;\n  origin: ChainStage | null;\n  back_in_service: readonly ChainStage[];\n}",
+          "declaration": "interface StageEntry {\n  label: string;\n  building_place: readonly PlaceKindType[];\n  closes: boolean | null;\n  live: boolean | null;\n  reason: OOSReasonType | null;\n  supplier_settles: boolean;\n  origin: ChainStage | null;\n  back_in_service: readonly ChainStage[];\n  gone: boolean | null;\n}",
           "doc": "One stage's entry on one ladder (ruling 219: per stage name)."
         },
         {
@@ -8918,7 +8924,7 @@
           "kind": "function",
           "name": "initiatorStatusTransitions",
           "signature": "initiatorStatusTransitions(current: InitiatorStatus): InitiatorUserStatus[]",
-          "doc": "The statuses an operator can move an initiator to from `current`, on either\nside: the user-settable set minus the current status.\n\nFrom a computed status only ONE manual move exists: `active → canceled`\n(stock campaign decision 13, owner 2026-10-08). It is legal as a\nTRANSITION; whether this initiator may take it is its cancel refusal's\nquestion (`cancelRefusal` / `inboundCancelRefusal`), which refuses while any\nbooking still holds live custody. `complete` has none: a complete initiator\nreopens through an edit, never a status write.",
+          "doc": "The statuses an operator can move an initiator to from `current`, on either\nside: the user-settable set minus the current status.\n\nFrom a computed status only ONE manual move exists: `active → canceled`\n(stock campaign decision 13, owner 2026-10-08). It is legal as a\nTRANSITION; whether this initiator may take it is its cancel refusal's\nquestion (`cancelRefusal`), which refuses while any\nbooking still holds live custody. `complete` has none: a complete initiator\nreopens through an edit, never a status write.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -9578,6 +9584,14 @@
           "name": "sidedView",
           "signature": "sidedView(table: Readonly<Partial<Record<K, SidedCell<T>>>>): SidedView<Partial<Record<K, T>>>",
           "doc": "The per-side view of `table`: for each side, every key that side answers, in\nthe table's key order.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "stageBlocksCancel",
+          "signature": "stageBlocksCancel(ladder: BookingLadderType, type: BookingTypeType, stage: CustodyStage): boolean",
+          "doc": "**May a unit at `stage` still stop its initiator being canceled?** Both\nladders, one rule (stock campaign decision 13; rulings 212, 347):\n\n- it is live custody: somebody holds it, and it must be returned or undone;\n- it is lost or damaged, open or ended ({@link StageEntry.gone});\n- it reached the line's end without coming back: sold, or stocked.\n\nA unit back at `ended` (returned undamaged, or sent back) never does.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -11403,6 +11417,12 @@
           "name": "PrepShortfallType",
           "declaration": "interface PrepShortfallType {\n  uid: string;\n  shortfall: number;\n}",
           "doc": "A prep the shelves could not fully cover (api-cloudrun#1302 ruling 8). The\ncovered units moved to staging; the `shortfall` was prepped IN PLACE with no\nshelf, because the units are not on any shelf to move. Never a 400: the\noperator is told, and resolves it with a recount or by cleaning up bookings."
+        },
+        {
+          "kind": "variable",
+          "name": "RECORD_STAGES",
+          "declaration": "const RECORD_STAGES: Readonly<Record<OOSReasonType, readonly OffChainStage[]>>;",
+          "doc": "**The stages a record's units may be at on a booking, by its reason**: the\nopen stage and the one it ends at. A `lost` record's units are\n`lost_unrecovered` once nobody expects them back, and the record is still\ntheirs, so anything moving custody WITH its records (a grain carry, a\nrepoint, an extension) reads this, never {@link OUT_OF_SERVICE_KEYS}, which\nis the reasons alone. Pinned to `CUSTODY_LADDERS` by\n`tests/custody-ladders.test.ts`."
         },
         {
           "kind": "variable",
@@ -18730,8 +18750,8 @@
         {
           "kind": "interface",
           "name": "CancelBlocker",
-          "declaration": "interface CancelBlocker {\n  uid: string;\n  staged: number;\n  held: number;\n}",
-          "doc": "One booking that blocks a cancel, and what it still holds."
+          "declaration": "interface CancelBlocker {\n  uid: string;\n  units: Partial<Record<CustodyStage, number>>;\n}",
+          "doc": "One booking that blocks a cancel, and the units that do."
         },
         {
           "kind": "typeAlias",
@@ -18812,8 +18832,8 @@
         {
           "kind": "function",
           "name": "cancelRefusal",
-          "signature": "cancelRefusal(bookings: ReadonlyArray<Pick<Booking, \"uid\" | \"type\" | \"breakdown\">>): typeLiteral | null",
-          "doc": "Why an order may not be canceled yet, or `null` when it may (stock campaign\ndecision 13). Refused while any booking holds LIVE custody (`liveCustody`:\n`staged`, plus `held` where CFS still owns it), naming each one — the chain of\nevents is respected by returning or undoing those units first, each an\nordinary custody action with its movement, and only then canceling.\nReturned and out-of-service history stays on kept bookings, as it always has.\n\nThe api enforces it on the bookings its order write already reads; the\nmanager renders its prompt from the same list.",
+          "signature": "cancelRefusal(bookings: ReadonlyArray<Pick<Booking, \"uid\" | \"ladder\" | \"type\" | \"breakdown\">>): typeLiteral | null",
+          "doc": "Why an order or a purchase may not be canceled, or `null` when it may — one\nrule on both ladders (stock campaign decision 13; rulings 212, 347), refused\nwhile any booking holds a unit at a stage that {@link stageBlocksCancel}:\n\n- live custody, which is returned, sent back or undone first, each an\n  ordinary step with its movement;\n- an open loss, which is found or marked not recovered first;\n- a unit that ended for good (sold, stocked, lost or damaged), which can only\n  be undone: Buy 10, put away 4, and the purchase stands.\n\nReturned and sent-back history stays on kept bookings, as it always has. The\napi enforces it on the bookings its write already reads; the manager renders\nits prompt from the same list.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -18954,14 +18974,8 @@
     },
     {
       "entrypoint": "@cfs/core/utils/bookings-inbound",
-      "moduleDoc": "The inbound booking ladder's derivations: the projection of a purchase line\nonto its inbound booking, the booking's own status, the PURCHASE's status\nread off its inbound bookings, and the cancel refusal — each the twin of an\noutbound function in `utils/bookings.ts`\n(`api-cloudrun/.claude/plans/one-document-model.md` § *7a core spec*, C6–C7).\n\n⭐ **Each ladder has its own function; nothing branches on side** (C6). The\nper-type key sets are the predicates in `schemas/_booking-types.ts`\n(`stageCloses`, `stageLive` on the inbound ladder), never a table keyed here.",
+      "moduleDoc": "The inbound booking ladder's derivations: the projection of a purchase line\nonto its inbound booking, the booking's own status, the PURCHASE's status\nread off its inbound bookings — each the twin of an\noutbound function in `utils/bookings.ts`\n(`api-cloudrun/.claude/plans/one-document-model.md` § *7a core spec*, C6–C7).\n\n⭐ **Each ladder has its own function; nothing branches on side** (C6). The\nper-type key sets are the predicates in `schemas/_booking-types.ts`\n(`stageCloses`, `stageLive` on the inbound ladder), never a table keyed here.",
       "symbols": [
-        {
-          "kind": "interface",
-          "name": "InboundCancelBlocker",
-          "declaration": "interface InboundCancelBlocker {\n  uid: string;\n  live: Partial<Record<CustodyStage, number>>;\n}",
-          "doc": "One inbound booking that blocks a purchase cancel, and what it still holds."
-        },
         {
           "kind": "interface",
           "name": "InboundCustodyApplication",
@@ -19025,14 +19039,6 @@
           "name": "inboundBookingIdFor",
           "signature": "inboundBookingIdFor(purchaseUid: string, row: typeLiteral): string",
           "doc": "The inbound booking a purchase row books into: `{purchase}:{product}:{leg}[:{sig}]`.\nThe leg is the row's destination divider (`path[0]`), never an address; the\nproduct is the row's uid (ruling 12: a payable catalog line's uid is its\nproduct's). The ONE author of that mapping, read by the api's reconcile and\nby the manager's receipt actions, so the two cannot address different grains.\nTwo rows of one product, leg and component ancestry share a booking (ruling 65).",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
-          "name": "inboundCancelRefusal",
-          "signature": "inboundCancelRefusal(bookings: ReadonlyArray<Pick<Booking, \"uid\" | \"type\" | \"breakdown\">>): typeLiteral | null",
-          "doc": "Why a purchase may not be canceled yet, or `null` when it may — the twin of\n`cancelRefusal`. Refused while any inbound booking holds LIVE custody\n(`inboundLiveCustody`): a Buy's units arriving or in receiving, and a\nSubrent's anywhere in CFS's hands, rented units on a shelf included. They go\nback to the supplier, or the receipt is undone, first, each an ordinary\ncustody step with its movement.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -19236,6 +19242,12 @@
           "doc": "One movement's worth of custody change, as the journal will record it."
         },
         {
+          "kind": "interface",
+          "name": "ExtensionShare",
+          "declaration": "interface ExtensionShare {\n  stage: CustodyStage;\n  quantity: number;\n  units: number[];\n}",
+          "doc": "One stage's share of an extension: one rebook pair, `{stage → null}` and `{null → stage}`."
+        },
+        {
           "kind": "typeAlias",
           "name": "ExtensionUndoPlan",
           "declaration": "type ExtensionUndoPlan = typeLiteral | typeLiteral;",
@@ -19268,14 +19280,14 @@
         {
           "kind": "interface",
           "name": "RebookBooking",
-          "declaration": "interface RebookBooking {\n  uid: string;\n  name: string;\n  breakdown: typeLiteral;\n  quantity_ordered?: number | null;\n  units: typeLiteral | null;\n}",
+          "declaration": "interface RebookBooking {\n  uid: string;\n  name: string;\n  breakdown: Readonly<Partial<Record<CustodyStage, number>>>;\n  quantity_ordered?: number | null;\n  units: Readonly<Partial<Record<CustodyStage, readonly number[]>>> | null;\n}",
           "doc": "A booking as the extension rules read it, on either ladder: its breakdown and\nunit sets by key, on either ladder."
         },
         {
           "kind": "interface",
           "name": "RebookLadder",
-          "declaration": "interface RebookLadder {\n  rebookIn: \"rebook_in\" | \"subrent_rebook_in\";\n  rebookOut: \"rebook_out\" | \"subrent_rebook_out\";\n  words: typeLiteral;\n}",
-          "doc": "The ladder a rental extension rebooks on. Both move `held` units (ruling\n220): an order's between outbound bookings with `rebook_out` / `rebook_in`,\na subrent's (one-document-model ruling 57) between inbound bookings with\ntheir twins' kind codes `subrent_rebook_out` / `subrent_rebook_in` (ruling\n59). The rules are the same rules, so they are ONE function over this table,\nnever a copy per side; only the kind codes and the nouns differ. Since W2\nboth ladders' halves are the types `rebook_out` / `rebook_in` (ruling 222),\nso a movement is matched by the code its id carries."
+          "declaration": "interface RebookLadder {\n  rebookIn: \"rebook_in\" | \"subrent_rebook_in\";\n  rebookOut: \"rebook_out\" | \"subrent_rebook_out\";\n  carries: readonly CustodyStage[];\n  words: typeLiteral;\n}",
+          "doc": "The ladder a rental extension rebooks on. Both move the units still on the\nleg's terms ({@link RebookLadder.carries}): an order's between outbound bookings with `rebook_out` / `rebook_in`,\na subrent's (one-document-model ruling 57) between inbound bookings with\ntheir twins' kind codes `subrent_rebook_out` / `subrent_rebook_in` (ruling\n59). The rules are the same rules, so they are ONE function over this table,\nnever a copy per side; only the kind codes and the nouns differ. Since W2\nboth ladders' halves are the types `rebook_out` / `rebook_in` (ruling 222),\nso a movement is matched by the code its id carries."
         },
         {
           "kind": "interface",
@@ -19446,6 +19458,14 @@
         },
         {
           "kind": "function",
+          "name": "extensionSplit",
+          "signature": "extensionSplit(ladder: RebookLadder, booking: RebookBooking, quantity: number, _: unknown): ExtensionShare[]",
+          "doc": "**Which stage each extended unit is at, and stays at** (ruling 343): one share\nper stage with units to move, in the order the ladder carries them.\n\nCounted units go out-of-service FIRST, then held: a unit left behind is one\ngoing back to its supplier, and that is one on the shelf. A named unit is at\nthe stage whose set holds it; a number in none of them is an unrecorded\n`held` one (a conversion residue). The caller has already refused what cannot\nmove ({@link rebookProblems}).",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "extensionUndoRefusal",
           "signature": "extensionUndoRefusal(args: typeLiteral): ExtensionUndoPlan",
           "doc": "Whether leg `pairUid` is an extension leg that can still be undone — the one\nrule behind the api route's journal check, its in-transaction\n`assertUntouched`, and the manager's offer (which skipped the unit and leg-A\nchecks, gap G11 (d)). No stored marker says a leg came from an extension; the\njournal does.\n\nRefused unless:\n- the leg holds bookings, and every movement on them is the `rebook_in` that\n  put their units there (a check-in, mark or prep since refuses);\n- every booking on the leg holds nothing but the `held` the order still asks\n  for (`quantity_ordered`), exactly the quantity its `rebook_in`s brought,\n  and on a serialized booking exactly the units they named;\n- the `rebook_in`s name bookings on ONE other leg, A, which the order still\n  carries.\n\nA live invoice billing leg B is the api's refusal alone: it needs invoices.\nThe api must evaluate this on bookings read INSIDE its transaction.",
@@ -19504,7 +19524,7 @@
           "kind": "function",
           "name": "rebookProblems",
           "signature": "rebookProblems(args: typeLiteral): RebookProblem[]",
-          "doc": "**Every reason an extension's lines may not rebook** — the api's in-transaction\nchecks (`stageRebook`) and the manager's form validation, as ONE list\n(core#130 row 12). The manager skipped the picker check: on a row the order\nbooks 10 of and the fulfillment holds 8, it offered the extension and the api\n400'd. The api is right — extending a row the warehouse disagrees with\nrebooks units nobody knows the location of.\n\nChecked, per line then per booking grain (one product may sit at one grain\non several rows, so quantities and units are FOLDED before the booking\nchecks):\n\n1. the fulfillment row holds what the order row does;\n2. a serialized row names its units, a counted row names none, and a pick\n   names each unit once per booking and exactly `quantity` of them;\n3. no more than the booking's `held` extend, and an `extend` never lands on a\n   leg that already holds the booking;\n4. a named unit is out on the booking — or, up to the booking's untracked\n   count, one of the roster's `unattributed_out` units (owner, 2026-10-07);\n5. an `undo` returns the leg exactly as the extension left it (every unit\n   out, nothing checked in or re-ordered, the same units).\n\nA line whose `from` booking does not exist is skipped, as the api skips it:\na row booking nothing moves no custody.",
+          "doc": "**Every reason an extension's lines may not rebook** — the api's in-transaction\nchecks (`stageRebook`) and the manager's form validation, as ONE list\n(core#130 row 12). The manager skipped the picker check: on a row the order\nbooks 10 of and the fulfillment holds 8, it offered the extension and the api\n400'd. The api is right — extending a row the warehouse disagrees with\nrebooks units nobody knows the location of.\n\nChecked, per line then per booking grain (one product may sit at one grain\non several rows, so quantities and units are FOLDED before the booking\nchecks):\n\n1. the fulfillment row holds what the order row does;\n2. a serialized row names its units, a counted row names none, and a pick\n   names each unit once per booking and exactly `quantity` of them;\n3. no more than the booking carries extends ({@link RebookLadder.carries}), and an `extend` never lands on a\n   leg that already holds the booking;\n4. a named unit is out on the booking — or, up to the booking's untracked\n   count, one of the roster's `unattributed_out` units (owner, 2026-10-07);\n5. an `undo` returns the leg exactly as the extension left it (every unit\n   out, nothing checked in or re-ordered, the same units).\n\nA line whose `from` booking does not exist is skipped, as the api skips it:\na row booking nothing moves no custody.",
           "paramTags": [
             {
               "name": "args.bookings",
@@ -24450,6 +24470,19 @@
           "signature": "oosConsumes(o: typeLiteral): number",
           "doc": "Units an out-of-service record consumes — the units still OUT of service:\n`quantity − Σ OOS_BREAKDOWN_TERMINAL_KEYS` (`written_off`,\n`returned_to_service`, `returned_to_supplier`) until it reaches a terminal\nstatus, then zero.\n\n## ⭐ The resolution buckets are applied to the ledger the moment units enter them\n\napi-cloudrun#1094 step 6 (owner, 2026-09-23: *\"write off is a state\"*). A unit\nmoved into `written_off` posts its `write_off` movement in that same save, so it\nhas already left `quantity_held`; a unit moved into `returned_to_service` posts\nits `return_to_service` movement (or, for a record that flags units in place,\nwas on its shelf all along), so it is back in service. Counting either here\nwould subtract it from availability a SECOND time. A unit moved into\n`returned_to_supplier` posts its `return_to_supplier` in the same save too\n(api-cloudrun#1360): it has left `quantity_held` AND `quantity_rented_in`, so\nits supply and its consumption both fall and the window nets as before.\n\n🔴 **This INVERTS the rule that stood here until then, so do not re-derive it\nfrom the old warning.** It said *\"never reduce this by\n`breakdown.returned_to_service`\"*, and it was right for its writer: the API\napplied both buckets only when the record CLOSED, so until then every unit was\nstill held and the full quantity was the honest count. Subtracting under that\nwriter handed units back twice. The rule is not about the buckets; it is\n**count exactly the units the ledger has not already accounted for** — and\nwhich those are is decided by when the writer posts. Change one without the\nother and the projection over- or under-sells.\n\nThrows on a record with no `breakdown` rather than defaulting it: a field mask\nthat forgot it would otherwise read as \"nothing resolved\" and consume the whole\nrecord, silently.",
           "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "oosHires",
+          "signature": "oosHires(record: typeLiteral, bookings: ReadonlyMap<string, B>): B[]",
+          "doc": "**The hires among a record's bookings** ({@link StockOOSSource.hires}): its\ninbound bookings (`recordBookingSources`) on a Subrent line, whichever\ndocument caused the record. The one author, so a reader cannot skip a record\nthat also names an order (ruling 327).",
+          "paramTags": [
+            {
+              "name": "bookings",
+              "doc": "The record's inbound bookings, by id; one absent is a caller\nthat did not read it, and throws"
+            }
+          ],
           "returnsTag": null
         },
         {
