@@ -81,6 +81,7 @@ import {
   INBOUND_REBOOK,
   OUTBOUND_REBOOK,
   rebookProblems,
+  type RebookLine,
   planCustodyTransfer,
   substitutionCapacity,
   serviceBreakdownViolation,
@@ -1418,6 +1419,7 @@ Deno.test("custody - rebookProblems on the inbound ladder reads `held` and the r
     uidProduct: "prod",
     quantity: over.quantity ?? 2,
     ...(over.units === undefined ? {} : { units: over.units }),
+    carried: { held: over.quantity ?? 2 },
     orderQuantity: 4,
     pickedQuantity: over.picked === undefined ? 4 : over.picked,
     serialized: over.serialized ?? false,
@@ -1638,7 +1640,7 @@ Deno.test("recordOwner and lossUndoRefusal: a mark sent from the receipt is its 
 
 // ── extending a hire (C18; ruling 343) ───────────────────────────────
 
-Deno.test("extending a hire takes its out-of-service units, open lost included, each at its own stage (ruling 343)", () => {
+Deno.test("extending a hire's line takes every unit on it, out of service and open lost included, each at its own stage (rulings 343, 348)", () => {
   const A = "po:prod:legA";
   const B = "po:prod:legB";
   const hire = {
@@ -1649,22 +1651,31 @@ Deno.test("extending a hire takes its out-of-service units, open lost included, 
     quantity_ordered: 8,
     units: null,
   };
-  const line = (quantity: number) => ({
-    path: ["legA", "prod"], name: "Hotspot", uidProduct: "prod", quantity, orderQuantity: 8, pickedQuantity: 8, serialized: false, from: A, to: B,
+  const line = (quantity: number): RebookLine => ({
+    path: ["legA", "prod"], name: "Hotspot", uidProduct: "prod", quantity, carried: hire.breakdown,
+    orderQuantity: 8, pickedQuantity: 8, serialized: false, from: A, to: B,
   });
   const codes = (quantity: number, ladder = INBOUND_REBOOK) =>
     rebookProblems({ kind: "extend", lines: [line(quantity)], bookings: new Map([[A, hire]]), unattributed: () => [], ladder }).map((p) => p.code);
   assertEquals(codes(5), []);
   assertEquals(codes(6), ["exceeds_out"]);
-  assertEquals(codes(3, OUTBOUND_REBOOK), ["exceeds_out"], "an order extends what the customer holds");
-  const split = (quantity: number) => extensionSplit(INBOUND_REBOOK, hire, quantity).map((s) => [s.stage, s.quantity]);
-  assertEquals(split(5), [["lost", 1], ["damaged", 1], ["cleaning", 1], ["held", 2]]);
-  // One left behind is one going back to the supplier: a unit on the shelf.
-  assertEquals(split(4), [["lost", 1], ["damaged", 1], ["cleaning", 1], ["held", 1]]);
-  assertEquals(extensionSplit(OUTBOUND_REBOOK, hire, 2), [{ stage: "held", quantity: 2, units: [] }]);
+  assertEquals(codes(4), ["partial_line"], "a line extends whole (ruling 348)");
+  assertEquals(codes(2, OUTBOUND_REBOOK), [], "an order extends what the customer holds");
+  assertEquals(codes(1, OUTBOUND_REBOOK), ["partial_line"]);
+  assertEquals(codes(3, OUTBOUND_REBOOK), ["exceeds_out"]);
+  assertEquals(extensionSplit(INBOUND_REBOOK, line(5), hire).map((s) => [s.stage, s.quantity]), [["lost", 1], ["damaged", 1], ["cleaning", 1], ["held", 2]]);
+  assertEquals(extensionSplit(OUTBOUND_REBOOK, line(2), hire), [{ stage: "held", quantity: 2, units: [] }]);
+  // Two lines share the booking: each takes its own units, never the other's lost one.
+  const mine = { ...line(2), carried: { held: 2 } };
+  const other = { ...line(3), path: ["legA", "grp", "prod"], carried: { lost: 1, damaged: 1, cleaning: 1 } };
+  assertEquals(extensionSplit(INBOUND_REBOOK, mine, hire), [{ stage: "held", quantity: 2, units: [] }]);
+  const both = (lines: RebookLine[]) => rebookProblems({ kind: "extend", lines, bookings: new Map([[A, hire]]), unattributed: () => [], ladder: INBOUND_REBOOK });
+  assertEquals(both([mine]), [], "one line alone");
+  assertEquals(both([mine, other]), [], "the whole destination");
+  assertEquals(both([{ ...mine, quantity: 3 }]).map((p) => p.message), ["Hotspot: an extension takes all 2 held on this line, not 3"]);
   // Numbered: each unit is where its set says; a number in none of them is an unrecorded stocked one.
   const numbered = { ...hire, units: { ...emptyBookingUnitSets(), lost: [4], held: [7] } };
-  assertEquals(extensionSplit(INBOUND_REBOOK, numbered, 3, [9, 7, 4]), [
+  assertEquals(extensionSplit(INBOUND_REBOOK, { carried: {}, units: [9, 7, 4] }, numbered), [
     { stage: "lost", quantity: 1, units: [4] },
     { stage: "held", quantity: 2, units: [7, 9] },
   ]);

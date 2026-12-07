@@ -1745,8 +1745,7 @@ export interface RebookLadder {
    * The stages whose units an extension moves, each unit keeping its own: what
    * is still on the leg's terms. An order's is what the customer holds. A
    * hire's is also every unit out of service and not yet settled (ruling 343:
-   * losing a unit does not change the hire's terms), moved FIRST
-   * ({@link extensionSplit}).
+   * losing a unit does not change the hire's terms).
    */
   carries: readonly CustodyStage[];
   /** Nouns for the messages. */
@@ -1822,33 +1821,26 @@ export interface ExtensionShare {
 }
 
 /**
- * **Which stage each extended unit is at, and stays at** (ruling 343): one share
- * per stage with units to move, in the order the ladder carries them.
+ * **Which stage each extended unit is at, and stays at** (rulings 343, 348): one
+ * share per stage the LINE holds units at, in the order the ladder carries
+ * them. A line extends whole, so nothing is chosen: the shares are its own
+ * custody, never its booking's, which another line may share.
  *
- * Counted units go out-of-service FIRST, then held: a unit left behind is one
- * going back to its supplier, and that is one on the shelf. A named unit is at
- * the stage whose set holds it; a number in none of them is an unrecorded
- * `held` one (a conversion residue). The caller has already refused what cannot
- * move ({@link rebookProblems}).
+ * A named unit is at the stage whose set holds it; a number in none of them is
+ * an unrecorded `held` one (a conversion residue). The caller has already
+ * refused what cannot move ({@link rebookProblems}).
  */
 export function extensionSplit(
   ladder: RebookLadder,
-  booking: RebookBooking,
-  quantity: number,
-  units: readonly number[] | null = null,
+  line: Pick<RebookLine, "carried" | "units">,
+  booking: Pick<RebookBooking, "units">,
 ): ExtensionShare[] {
-  if (units !== null) {
-    const stageOf = (n: number): CustodyStage => ladder.carries.find((s) => booking.units?.[s]?.includes(n)) ?? "held";
-    return ladder.carries.flatMap((stage) => {
-      const own = units.filter((n) => stageOf(n) === stage).sort((a, b) => a - b);
-      return own.length === 0 ? [] : [{ stage, quantity: own.length, units: own }];
-    });
-  }
-  let left = quantity;
+  const { units } = line;
+  const stageOf = (n: number): CustodyStage => ladder.carries.find((s) => booking.units?.[s]?.includes(n)) ?? "held";
   return ladder.carries.flatMap((stage) => {
-    const take = Math.min(left, booking.breakdown[stage] ?? 0);
-    left -= take;
-    return take <= 0 ? [] : [{ stage, quantity: take, units: [] }];
+    const own = units === undefined ? [] : units.filter((n) => stageOf(n) === stage).sort((a, b) => a - b);
+    const quantity = units === undefined ? line.carried[stage] ?? 0 : own.length;
+    return quantity <= 0 ? [] : [{ stage, quantity, units: own }];
   });
 }
 
@@ -2136,6 +2128,11 @@ export interface RebookLine {
   quantity: number;
   /** The units it names — present exactly when the request named some. */
   units?: readonly number[];
+  /**
+   * The units this ROW holds per custody stage (`custodyNetBySourceItem`). An
+   * extension takes every one the ladder carries (ruling 348).
+   */
+  carried: Readonly<Partial<Record<CustodyStage, number>>>;
   /** The ORDER row's quantity. */
   orderQuantity: number;
   /**
@@ -2165,6 +2162,8 @@ export type RebookProblemCode =
   | "not_numbered"
   /** More extended than are out on the booking. */
   | "exceeds_out"
+  /** An EXTEND of part of a line: a line extends whole (ruling 348). */
+  | "partial_line"
   /** An EXTEND whose target leg already holds this booking. */
   | "target_exists"
   /** A named unit is neither out on the booking nor one of the roster's unrecorded units. */
@@ -2204,7 +2203,8 @@ export interface RebookProblem {
  * 1. the fulfillment row holds what the order row does;
  * 2. a serialized row names its units, a counted row names none, and a pick
  *    names each unit once per booking and exactly `quantity` of them;
- * 3. no more than the booking carries extends ({@link RebookLadder.carries}), and an `extend` never lands on a
+ * 3. a line extends every unit it holds (ruling 348: a destination's extension
+ *    is every line under it), no more than the booking carries extends ({@link RebookLadder.carries}), and an `extend` never lands on a
  *    leg that already holds the booking;
  * 4. a named unit is out on the booking — or, up to the booking's untracked
  *    count, one of the roster's `unattributed_out` units (owner, 2026-10-07);
@@ -2256,6 +2256,14 @@ export function rebookProblems(args: {
       });
     }
     if (line.from === null || !args.bookings.has(line.from)) continue;
+    const onLine = ladder.carries.reduce((n, stage) => n + (line.carried[stage] ?? 0), 0);
+    if (args.kind === "extend" && line.quantity !== onLine && line.quantity <= carriedUnits(ladder, args.bookings.get(line.from)!)) {
+      problems.push({
+        code: "partial_line",
+        path,
+        message: `${line.name}: an extension takes all ${onLine} ${w.held} on this line, not ${line.quantity}`,
+      });
+    }
     const prior = grains.get(line.from);
     const units = line.units === undefined ? null : [...(prior?.units ?? []), ...line.units];
     if (units !== null && new Set(units).size !== units.length) {

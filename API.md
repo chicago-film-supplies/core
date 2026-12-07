@@ -5374,9 +5374,9 @@ const ExtendRentalInput: z.ZodType<ExtendRentalInputType>;
 
 ### `ExtendRentalInputType`
 
-The body of `POST /orders/{uid}/extensions` — the customer keeps some of a
-leg's rental units past its collection date
-(api-cloudrun#1235).
+The body of `POST /orders/{uid}/extensions` — the customer keeps a leg's
+rental units past its collection date (api-cloudrun#1235): one line, or every
+line of the leg, each whole (ruling 348).
 
 A `z.object`, so an api older than a field STRIPS it: an api that does not
 read `units` yet refuses a serialized product rather than mis-moving it.
@@ -5394,7 +5394,7 @@ interface ExtendRentalInputType {
 
 ### `ExtendRentalLineType`
 
-One row of a rental extension: the units of one leg-A row that stay out.
+One row of a rental extension: one leg-A row, every unit of it still out (ruling 348).
 
 ```ts
 interface ExtendRentalLineType {
@@ -27009,9 +27009,9 @@ const ExtendRentalInput: z.ZodType<ExtendRentalInputType>;
 
 ### `ExtendRentalInputType`
 
-The body of `POST /orders/{uid}/extensions` — the customer keeps some of a
-leg's rental units past its collection date
-(api-cloudrun#1235).
+The body of `POST /orders/{uid}/extensions` — the customer keeps a leg's
+rental units past its collection date (api-cloudrun#1235): one line, or every
+line of the leg, each whole (ruling 348).
 
 A `z.object`, so an api older than a field STRIPS it: an api that does not
 read `units` yet refuses a serialized product rather than mis-moving it.
@@ -27029,7 +27029,7 @@ interface ExtendRentalInputType {
 
 ### `ExtendRentalLineType`
 
-One row of a rental extension: the units of one leg-A row that stay out.
+One row of a rental extension: one leg-A row, every unit of it still out (ruling 348).
 
 ```ts
 interface ExtendRentalLineType {
@@ -41086,6 +41086,7 @@ interface RebookLine {
   uidProduct: string;
   quantity: number;
   units?: readonly number[];
+  carried: Readonly<Partial<Record<CustodyStage, number>>>;
   orderQuantity: number;
   pickedQuantity: number | null;
   serialized: boolean;
@@ -41113,7 +41114,7 @@ interface RebookProblem {
 Why one extension (or undo) line may not rebook.
 
 ```ts
-type RebookProblemCode = "picker_mismatch" | "units_required" | "units_forbidden" | "unit_named_twice" | "not_numbered" | "exceeds_out" | "target_exists" | "unit_not_out" | "too_many_unrecorded" | "unit_count" | "booking_moved" | "undo_partial" | "undo_units_changed";
+type RebookProblemCode = "picker_mismatch" | "units_required" | "units_forbidden" | "unit_named_twice" | "not_numbered" | "exceeds_out" | "partial_line" | "target_exists" | "unit_not_out" | "too_many_unrecorded" | "unit_count" | "booking_moved" | "undo_partial" | "undo_units_changed";
 ```
 
 ### `ReclassificationPlan`
@@ -41339,16 +41340,16 @@ them. A step whose slot says `unnamed_units_allowed` (the unprep) with no
 units picked drains an untracked count and names none. This is the manager's
 `wireActions` for one dispatch, so the menu and the wire cannot disagree.
 
-### `extensionSplit(ladder: RebookLadder, booking: RebookBooking, quantity: number, _: unknown): ExtensionShare[]`
+### `extensionSplit(ladder: RebookLadder, line: Pick<RebookLine, "carried" | "units">, booking: Pick<RebookBooking, "units">): ExtensionShare[]`
 
-**Which stage each extended unit is at, and stays at** (ruling 343): one share
-per stage with units to move, in the order the ladder carries them.
+**Which stage each extended unit is at, and stays at** (rulings 343, 348): one
+share per stage the LINE holds units at, in the order the ladder carries
+them. A line extends whole, so nothing is chosen: the shares are its own
+custody, never its booking's, which another line may share.
 
-Counted units go out-of-service FIRST, then held: a unit left behind is one
-going back to its supplier, and that is one on the shelf. A named unit is at
-the stage whose set holds it; a number in none of them is an unrecorded
-`held` one (a conversion residue). The caller has already refused what cannot
-move ({@link rebookProblems}).
+A named unit is at the stage whose set holds it; a number in none of them is
+an unrecorded `held` one (a conversion residue). The caller has already
+refused what cannot move ({@link rebookProblems}).
 
 ### `extensionUndoRefusal(args: typeLiteral): ExtensionUndoPlan`
 
@@ -41495,7 +41496,8 @@ checks):
 1. the fulfillment row holds what the order row does;
 2. a serialized row names its units, a counted row names none, and a pick
    names each unit once per booking and exactly `quantity` of them;
-3. no more than the booking carries extends ({@link RebookLadder.carries}), and an `extend` never lands on a
+3. a line extends every unit it holds (ruling 348: a destination's extension
+   is every line under it), no more than the booking carries extends ({@link RebookLadder.carries}), and an `extend` never lands on a
    leg that already holds the booking;
 4. a named unit is out on the booking — or, up to the booking's untracked
    count, one of the roster's `unattributed_out` units (owner, 2026-10-07);

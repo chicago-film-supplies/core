@@ -2275,11 +2275,11 @@ export const UpdateOrderInput: z.ZodType<UpdateOrderInputType> = z.object({
 
 // ── Rental extension input ───────────────────────────────────────
 
-/** One row of a rental extension: the units of one leg-A row that stay out. */
+/** One row of a rental extension: one leg-A row, every unit of it still out (ruling 348). */
 export interface ExtendRentalLineType {
   /** The row's CURRENT path on leg A. */
   path: string[];
-  /** Units to move onto leg B; at most the row's quantity, and at most what is out on A. */
+  /** Units to move onto leg B: every unit the row holds out. Stated so a row that moved since the client read it is refused. */
   quantity: number;
   /**
    * Which units stay out, on a `serialized` product: a canonical `UnitSet` of
@@ -2295,9 +2295,9 @@ export interface ExtendRentalLineType {
 }
 
 /**
- * The body of `POST /orders/{uid}/extensions` — the customer keeps some of a
- * leg's rental units past its collection date
- * (api-cloudrun#1235).
+ * The body of `POST /orders/{uid}/extensions` — the customer keeps a leg's
+ * rental units past its collection date (api-cloudrun#1235): one line, or every
+ * line of the leg, each whole (ruling 348).
  *
  * A `z.object`, so an api older than a field STRIPS it: an api that does not
  * read `units` yet refuses a serialized product rather than mis-moving it.

@@ -399,6 +399,7 @@ const rebookLine = (extra: Partial<RebookLine> = {}): RebookLine => ({
   serialized: false,
   from: "bA",
   to: "bB",
+  carried: { held: extra.quantity ?? 2 },
   ...extra,
 });
 const bookingOut = (out: number, unitsOut: number[] | null = null) =>
