@@ -237,7 +237,12 @@ Deno.test("unavailableFromBooking: a null bound is preserved, never coerced to a
 
 Deno.test("unavailableFromOOS: a record on a Subrent hire consumes only while that hire supplies (W2 C14)", () => {
   const none = { written_off: 0, returned_to_service: 0, returned_to_supplier: 0 };
-  const hire = (b: Partial<BookingBreakdown>, end: string | null) => ({ type: "rental" as const, breakdown: bd(b), dates: { start: D1, end } });
+  const hire = (b: Partial<BookingBreakdown>, end: string | null) => ({
+    type: "rental" as const,
+    breakdown: bd(b),
+    quantity_ordered: Object.values(b).reduce((n, q) => n + q, 0),
+    dates: { start: D1, end },
+  });
   const record = (end: string | null, hires: StockOOSSource["hires"]): StockOOSSource => ({
     status: "active",
     quantity: 2,
@@ -846,7 +851,12 @@ const inbound = (
   breakdown: Partial<BookingBreakdown>,
   start: string | null,
   end: string | null,
-): StockSupplyBookingSource => ({ type, breakdown: bd(breakdown), dates: { start, end } });
+): StockSupplyBookingSource => ({
+  type,
+  breakdown: bd(breakdown),
+  quantity_ordered: Object.values(breakdown).reduce((n, q) => n + q, 0),
+  dates: { start, end },
+});
 
 Deno.test("supplyFromBooking: a Subrent supplies over its own window; a booking with no start supplies nothing", () => {
   assertEquals(supplyFromBooking(inbound("rental", { committed: 2 }, H_START, H_END)), sup(H_START, H_END, 2));

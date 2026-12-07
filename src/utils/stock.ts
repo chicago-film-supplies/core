@@ -91,6 +91,7 @@ import {
   CUSTODY_STAGES,
   type CustodyStage,
   type BookingTypeType,
+  INBOUND_RECEIVED_KEYS,
   OOS_BREAKDOWN_TERMINAL_KEYS,
   stageCloses,
   stageOwned,
@@ -613,7 +614,7 @@ export function unavailableFromOOS(o: StockOOSSource): StockUnavailableEntry | n
 /**
  * Just enough of an INBOUND booking to reduce it to the supply it adds. A
  * stored `Booking` is assignable as is; so is the api's projected read
- * (`type`, `breakdown`, `dates`).
+ * (`type`, `breakdown`, `quantity_ordered`, `dates`).
  *
  * The window is the booking's own (`dates`), written from its pair when the
  * purchase books it: a Subrent's hire `delivery_start` → `collection_end`, a
@@ -623,8 +624,13 @@ export function unavailableFromOOS(o: StockOOSSource): StockUnavailableEntry | n
 export interface StockSupplyBookingSource {
   type: BookingTypeType;
   breakdown: BookingBreakdown;
+  /** What the purchase still orders: the ceiling on UNRECEIVED supply ({@link supplyUnits}, ruling 346). */
+  quantity_ordered: number;
   dates: { start: string | null; end: string | null };
 }
+
+/** The stages a purchase's units sit in once received ({@link INBOUND_RECEIVED_KEYS}), as a set. */
+const RECEIVED_STAGES: ReadonlySet<CustodyStage> = new Set(INBOUND_RECEIVED_KEYS);
 
 /**
  * The inbound PLAN stages whose initiator status creates nothing, read off
@@ -654,14 +660,28 @@ const INBOUND_DEAD_PLAN_STAGES: ReadonlySet<CustodyStage> = new Set(
  * (deleted at W2 C14): an `Ordered` (`committed`) purchase now supplies, as the
  * table's `creates: "supply"` always said. Received custody supplies whatever
  * the status, which is what a kept Subrent needs.
+ *
+ * 🔴 **UNRECEIVED units supply only up to what the purchase still orders**
+ * (ruling 346): `quantity_ordered` less everything received. An initiator edit
+ * leaves a handled receipt row as it is (ruling 323), so its units not coming
+ * stay `committed`. Buy 10, receive 8, cut to 6: the row stays 10 and the 2
+ * not coming count for nothing. Received units are unaffected.
  */
-export function supplyUnits(b: Pick<StockSupplyBookingSource, "type" | "breakdown">): number {
-  let n = 0;
+export function supplyUnits(b: Pick<StockSupplyBookingSource, "type" | "breakdown" | "quantity_ordered">): number {
+  let received = 0;
+  let supplying = 0;
+  let unreceived = 0;
   for (const stage of CUSTODY_STAGES) {
     const units = b.breakdown[stage] ?? 0;
-    if (units !== 0 && !INBOUND_DEAD_PLAN_STAGES.has(stage) && stageSupplies(b.type, stage)) n += units;
+    const counts = !INBOUND_DEAD_PLAN_STAGES.has(stage) && stageSupplies(b.type, stage);
+    if (RECEIVED_STAGES.has(stage)) {
+      received += units;
+      if (counts) supplying += units;
+    } else if (counts) {
+      unreceived += units;
+    }
   }
-  return n;
+  return supplying + Math.min(unreceived, Math.max(0, b.quantity_ordered - received));
 }
 
 /**

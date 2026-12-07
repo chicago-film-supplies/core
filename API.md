@@ -49907,7 +49907,7 @@ interface StockOOSSource {
 
 Just enough of an INBOUND booking to reduce it to the supply it adds. A
 stored `Booking` is assignable as is; so is the api's projected read
-(`type`, `breakdown`, `dates`).
+(`type`, `breakdown`, `quantity_ordered`, `dates`).
 
 The window is the booking's own (`dates`), written from its pair when the
 purchase books it: a Subrent's hire `delivery_start` → `collection_end`, a
@@ -49918,6 +49918,7 @@ pair is gone, so it keeps supplying what it still holds (ruling 232).
 interface StockSupplyBookingSource {
   type: BookingTypeType;
   breakdown: BookingBreakdown;
+  quantity_ordered: number;
   dates: typeLiteral;
 }
 ```
@@ -50256,7 +50257,7 @@ entry and enters `quantity_held`, so a partial receipt leaves `held + inbound`
 unchanged. ⚠️ An OVERDUE delivery stays `[start, +∞)` until it is received or
 short-closed (owner, 2026-10-27).
 
-### `supplyUnits(b: Pick<StockSupplyBookingSource, "type" | "breakdown">): number`
+### `supplyUnits(b: Pick<StockSupplyBookingSource, "type" | "breakdown" | "quantity_ordered">): number`
 
 **The units an inbound booking supplies** (rulings 232, 293, 306): the one
 reducer's inbound count ({@link stageSupplies} per stage, as
@@ -50272,6 +50273,12 @@ That is what replaced `supplyFromPurchase`'s `status === "active"` filter
 (deleted at W2 C14): an `Ordered` (`committed`) purchase now supplies, as the
 table's `creates: "supply"` always said. Received custody supplies whatever
 the status, which is what a kept Subrent needs.
+
+🔴 **UNRECEIVED units supply only up to what the purchase still orders**
+(ruling 346): `quantity_ordered` less everything received. An initiator edit
+leaves a handled receipt row as it is (ruling 323), so its units not coming
+stay `committed`. Buy 10, receive 8, cut to 6: the row stays 10 and the 2
+not coming count for nothing. Received units are unaffected.
 
 ### `unavailableFromBooking(b: StockBookingSource): StockUnavailableEntry | null`
 

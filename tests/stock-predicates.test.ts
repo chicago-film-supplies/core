@@ -207,7 +207,7 @@ Deno.test("the W2 bridge: supplyUnits over a booking equals the W1 line arithmet
     for (const key of CUSTODY_STAGES) if (key !== "quoted" && rand() < 0.5) net[key] = Math.floor(rand() * 5);
     const quantity = CUSTODY_STAGES.reduce((n, k) => n + (net[k] ?? 0), 0);
     if (quantity === 0) continue;
-    const viaBooking = supplyUnits({ type, breakdown: fullBookingBreakdown(net) });
+    const viaBooking = supplyUnits({ type, breakdown: fullBookingBreakdown(net), quantity_ordered: quantity });
     assertEquals(viaBooking, w1LineSupply(type, quantity, lineCustodyOfNet("inbound", net)), `${type} ${JSON.stringify(net)}`);
     // And the one reducer's inbound arm agrees wherever no unit sits at `quoted`.
     assertEquals(availabilityUnits("inbound", type, net satisfies StageCounts), viaBooking, `${type} ${JSON.stringify(net)}`);
@@ -216,13 +216,21 @@ Deno.test("the W2 bridge: supplyUnits over a booking equals the W1 line arithmet
   assertEquals(checked > 19_000, true, `the sweep reached ${checked} cells`);
 });
 
+/** A booking whose purchase orders exactly the units it holds: the ruling 346 ceiling binds nothing. */
+const supplied = (type: BookingTypeType, stages: Partial<Record<CustodyStage, number>>): number =>
+  supplyUnits({
+    type,
+    breakdown: fullBookingBreakdown(stages),
+    quantity_ordered: Object.values(stages).reduce((n, q) => n + q, 0),
+  });
+
 Deno.test("the split, by hand: a quoted purchase's plan supplies nothing; an Ordered one's does", () => {
   // `CUSTODY_LADDERS.inbound.initiator_statuses.quoted.creates` is null.
   assertEquals(CUSTODY_LADDERS.inbound.initiator_statuses.quoted.creates, null);
-  assertEquals(supplyUnits({ type: "rental", breakdown: fullBookingBreakdown({ quoted: 4 }) }), 0);
-  assertEquals(supplyUnits({ type: "sale", breakdown: fullBookingBreakdown({ quoted: 4 }) }), 0);
-  assertEquals(supplyUnits({ type: "rental", breakdown: fullBookingBreakdown({ committed: 4 }) }), 4);
-  assertEquals(supplyUnits({ type: "sale", breakdown: fullBookingBreakdown({ committed: 4 }) }), 4);
+  assertEquals(supplied("rental", { quoted: 4 }), 0);
+  assertEquals(supplied("sale", { quoted: 4 }), 0);
+  assertEquals(supplied("rental", { committed: 4 }), 4);
+  assertEquals(supplied("sale", { committed: 4 }), 4);
 });
 
 Deno.test("ruling 232, by hand: a kept subrent lowered below received, some sent back, still supplies its held units", () => {
@@ -231,11 +239,11 @@ Deno.test("ruling 232, by hand: a kept subrent lowered below received, some sent
   // The booking reads custody: the 4 held units are still in CFS's hands, still owed back.
   const kept = fullBookingBreakdown({ held: 4, ended: 1 });
   assertEquals(w1LineSupply("rental", 2, { received: 5, returned: 1 }), 1, "the W1 line under-counted");
-  assertEquals(supplyUnits({ type: "rental", breakdown: kept }), 4);
+  assertEquals(supplyUnits({ type: "rental", breakdown: kept, quantity_ordered: 2 }), 4);
   // A unit open in `lost` or `cleaning` still supplies (ruling 293); a settled one does not.
-  assertEquals(supplyUnits({ type: "rental", breakdown: fullBookingBreakdown({ held: 2, lost: 1, cleaning: 1, lost_unrecovered: 3 }) }), 4);
+  assertEquals(supplied("rental", { held: 2, lost: 1, cleaning: 1, lost_unrecovered: 3 }), 4);
   // A Buy's received units are owned and supply nothing, however the line was edited.
-  assertEquals(supplyUnits({ type: "sale", breakdown: fullBookingBreakdown({ held: 4, committed: 2 }) }), 2);
+  assertEquals(supplied("sale", { held: 4, committed: 2 }), 2);
 });
 
 Deno.test("availabilityUnits' outbound arm IS heldByBooking", () => {
@@ -245,4 +253,24 @@ Deno.test("availabilityUnits' outbound arm IS heldByBooking", () => {
     const breakdown = randomOutbound(rand);
     assertEquals(availabilityUnits("outbound", type, breakdown), heldByBooking({ type, breakdown }));
   }
+});
+
+Deno.test("ruling 346: unreceived units supply only up to what the purchase still orders", () => {
+  const units = (type: BookingTypeType, stages: Partial<Record<CustodyStage, number>>, quantity_ordered: number) =>
+    supplyUnits({ type, breakdown: fullBookingBreakdown(stages), quantity_ordered });
+  // Buy 10, receive 8, cut to 6: the receipt row stays 10, so 2 stay `committed` and neither is coming.
+  assertEquals(units("sale", { committed: 2, staged: 3, held: 5 }, 10), 2, "before the cut, both were coming");
+  assertEquals(units("sale", { committed: 2, staged: 3, held: 5 }, 6), 0);
+  // The same on a Subrent: its 8 received units still supply, the 2 not coming do not.
+  assertEquals(units("rental", { committed: 2, staged: 3, held: 5 }, 6), 8);
+  // Cut to what is partly still coming: 10 ordered, 3 received, cut to 6 leaves 3 of the 7 coming.
+  assertEquals(units("sale", { committed: 7, held: 3 }, 6), 3);
+  assertEquals(units("rental", { committed: 7, held: 3 }, 6), 6);
+  // A unit in transit is as unreceived as a planned one.
+  assertEquals(units("sale", { committed: 4, transit_to_holder: 3, held: 3 }, 6), 3);
+  // A unit received and then sent back was still received: it does not make room for one not coming.
+  assertEquals(units("rental", { committed: 2, ended: 8 }, 6), 0);
+  // The line removed outright (a kept booking): nothing more is coming.
+  assertEquals(units("sale", { committed: 2, held: 8 }, 0), 0);
+  assertEquals(units("rental", { committed: 2, held: 8 }, 0), 8);
 });

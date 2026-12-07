@@ -24157,8 +24157,8 @@
         {
           "kind": "interface",
           "name": "StockSupplyBookingSource",
-          "declaration": "interface StockSupplyBookingSource {\n  type: BookingTypeType;\n  breakdown: BookingBreakdown;\n  dates: typeLiteral;\n}",
-          "doc": "Just enough of an INBOUND booking to reduce it to the supply it adds. A\nstored `Booking` is assignable as is; so is the api's projected read\n(`type`, `breakdown`, `dates`).\n\nThe window is the booking's own (`dates`), written from its pair when the\npurchase books it: a Subrent's hire `delivery_start` → `collection_end`, a\nBuy's expected arrival → `null`. A KEPT booking keeps its own dates once its\npair is gone, so it keeps supplying what it still holds (ruling 232)."
+          "declaration": "interface StockSupplyBookingSource {\n  type: BookingTypeType;\n  breakdown: BookingBreakdown;\n  quantity_ordered: number;\n  dates: typeLiteral;\n}",
+          "doc": "Just enough of an INBOUND booking to reduce it to the supply it adds. A\nstored `Booking` is assignable as is; so is the api's projected read\n(`type`, `breakdown`, `quantity_ordered`, `dates`).\n\nThe window is the booking's own (`dates`), written from its pair when the\npurchase books it: a Subrent's hire `delivery_start` → `collection_end`, a\nBuy's expected arrival → `null`. A KEPT booking keeps its own dates once its\npair is gone, so it keeps supplying what it still holds (ruling 232)."
         },
         {
           "kind": "variable",
@@ -24302,8 +24302,8 @@
         {
           "kind": "function",
           "name": "supplyUnits",
-          "signature": "supplyUnits(b: Pick<StockSupplyBookingSource, \"type\" | \"breakdown\">): number",
-          "doc": "**The units an inbound booking supplies** (rulings 232, 293, 306): the one\nreducer's inbound count ({@link stageSupplies} per stage, as\n{@link availabilityUnits}' inbound arm), over every stage but the plan stage\nof a status that creates nothing. A per-stage filter, never a subtraction\nafter the sum, so a later change to {@link stageSupplies} cannot take those\nunits off twice.\n\n⚠️ **Liveness is read off the booking, not the purchase.** The purchase\nwriter lays its plan units at its status's `plan_stage`, so a `quoted`\npurchase's plan sits in `quoted` and a `draft` or `canceled` one has none.\nThat is what replaced `supplyFromPurchase`'s `status === \"active\"` filter\n(deleted at W2 C14): an `Ordered` (`committed`) purchase now supplies, as the\ntable's `creates: \"supply\"` always said. Received custody supplies whatever\nthe status, which is what a kept Subrent needs.",
+          "signature": "supplyUnits(b: Pick<StockSupplyBookingSource, \"type\" | \"breakdown\" | \"quantity_ordered\">): number",
+          "doc": "**The units an inbound booking supplies** (rulings 232, 293, 306): the one\nreducer's inbound count ({@link stageSupplies} per stage, as\n{@link availabilityUnits}' inbound arm), over every stage but the plan stage\nof a status that creates nothing. A per-stage filter, never a subtraction\nafter the sum, so a later change to {@link stageSupplies} cannot take those\nunits off twice.\n\n⚠️ **Liveness is read off the booking, not the purchase.** The purchase\nwriter lays its plan units at its status's `plan_stage`, so a `quoted`\npurchase's plan sits in `quoted` and a `draft` or `canceled` one has none.\nThat is what replaced `supplyFromPurchase`'s `status === \"active\"` filter\n(deleted at W2 C14): an `Ordered` (`committed`) purchase now supplies, as the\ntable's `creates: \"supply\"` always said. Received custody supplies whatever\nthe status, which is what a kept Subrent needs.\n\n🔴 **UNRECEIVED units supply only up to what the purchase still orders**\n(ruling 346): `quantity_ordered` less everything received. An initiator edit\nleaves a handled receipt row as it is (ruling 323), so its units not coming\nstay `committed`. Buy 10, receive 8, cut to 6: the row stays 10 and the 2\nnot coming count for nothing. Received units are unaffected.",
           "paramTags": [],
           "returnsTag": null
         },
