@@ -24,7 +24,9 @@ import {
   billedPoolCreditMoney,
   billLineCreditMoney,
   billLineCredited,
-  syncPurchaseToBills,
+  resyncPurchaseBillLines,
+  syncPurchaseToBills as syncBills,
+  type SyncPurchaseToBillsArgs,
 } from "../src/utils/purchase-documents.ts";
 import { chargeWindowContext, flatPayablePrice, partOf, priceDocument, PriceRefusalError, purchaseTotals } from "../src/utils/price-document.ts";
 import type { PricingFormulas } from "../src/utils/price-formulas.ts";
@@ -76,6 +78,12 @@ import { mockTimestamp, tsAt } from "./helpers/timestamp.ts";
 
 /** The tax class every payable test line is stamped with: exempt on this side, so it prices nothing. */
 import { billedNetAP } from "./helpers/account.ts";
+
+import { cancelOnBilling, resyncRefusal } from "../src/utils/billing-sync.ts";
+
+/** The sync with nothing handled by the warehouse, unless the case says so (ruling 341). */
+const syncPurchaseToBills = (args: Omit<SyncPurchaseToBillsArgs, "isHandled"> & Partial<Pick<SyncPurchaseToBillsArgs, "isHandled">>) =>
+  syncBills({ isHandled: () => false, ...args });
 const TAX_CLASS = "TaxClassResale000000";
 
 /** An empty catalog: no class resolves a rate, so an exempt line's `taxes_base` is `[]`. */
@@ -502,19 +510,107 @@ Deno.test("syncPurchaseToBills: a line closed to 0 (removed, ruling 47) removes 
   const [out] = syncPurchaseToBillsOver([prevItem, other], [other], [billDoc(1, [whole, second])]);
   assert(out.changed);
   assertEquals(linesOf(out.bill).map((l) => l.uid), [second.uid]);
-  assertEquals(out.kept_no_lines, undefined);
+  assertEquals(out.emptied, null);
 
   // An edited bill line is an override: it stays, and the diff reports it.
   const edited = { ...whole, name: "Walkie (supplier's wording)" };
   const [kept] = syncPurchaseToBillsOver([prevItem, other], [other], [billDoc(1, [edited, second])]);
   assertEquals(linesOf(kept.bill).map((l) => l.uid).sort(), [whole.uid, second.uid].sort());
 
-  // Its only line: left as it stood and reported, because Xero ignores an empty LineItems.
+  // Its only line: the bill is reported emptied, as it stood, for the writer to void (263).
   const only = billDoc(1, [whole]);
   const [lone] = syncPurchaseToBillsOver([prevItem], [], [only]);
   assertEquals(lone.changed, false);
-  assertEquals(lone.kept_no_lines, true);
+  assertEquals(lone.emptied, "void");
   assertEquals(lone.bill, only);
+  // A bill linked to the supplier's own document in Xero is kept (298).
+  const linked = billDoc(1, [whole], { origin: "linked", xero_id: "8a1b2c3d-0000-4000-8000-000000000003" });
+  const [held] = syncPurchaseToBills({
+    prev: purchaseDoc([prevItem]), next: purchaseDoc([]), bills: [linked], tax: TAX,
+    time: { formulas: FORMULAS, holidays: [] }, linked_cleared: new Set([linked.uid]),
+  });
+  assertEquals([held.emptied, held.changed], ["keep", false]);
+});
+
+Deno.test("ruling 341: received 8 of 10, line removed: the bill still bills it, and is not voided", () => {
+  const bought = buyLine({ quantity: 10 });
+  const bill = billDoc(1, [project(bought, 10, 10)]);
+  const over = (isHandled: (path: readonly string[]) => boolean) =>
+    syncPurchaseToBills({ prev: purchaseDoc([bought]), next: purchaseDoc([]), bills: [bill], tax: TAX, time: { formulas: FORMULAS, holidays: [] }, isHandled })[0];
+  const kept = over((path) => path.join("/") === bought.path.join("/"));
+  assertEquals([kept.emptied, linesOf(kept.bill).map((l) => l.quantity)], [null, [10]]);
+  assertEquals(over(() => false).emptied, "void", "nothing handled: it goes");
+  // The next edit finds it on neither revision, so it is the bill's own and stays.
+  const [later] = syncPurchaseToBills({ prev: purchaseDoc([]), next: purchaseDoc([]), bills: [kept.bill], tax: TAX, time: { formulas: FORMULAS, holidays: [] } });
+  assertEquals([later.emptied, linesOf(later.bill).length], [null, 1]);
+});
+
+Deno.test("ruling 261: a bill follows its purchase's subject and supplier, and an issued one keeps the contact Xero has", () => {
+  const item = buyLine();
+  const head = (bill: Partial<PurchaseBill>, next: Partial<Purchase>) => {
+    const [out] = syncPurchaseToBills({
+      prev: purchaseDoc([item]), next: { ...purchaseDoc([item]), ...next }, bills: [billDoc(1, [project(item, 10, 3)], bill)],
+      tax: TAX, time: { formulas: FORMULAS, holidays: [] },
+    });
+    return [out.changed, out.bill.subject, out.bill.supplier.name, out.counterparty_kept];
+  };
+  const pushed = { xero_id: "8a1b2c3d-0000-4000-8000-000000000004" };
+  const other = { supplier: { uid: "testsupp200000000000", name: "Other" } };
+  assertEquals(head({}, { subject: "Stage 4" }), [true, "Stage 4", "Vision", false]);
+  assertEquals(head({ subject: "Mine" }, { subject: "Stage 4" }), [false, "Mine", "Vision", false], "an overridden subject stays");
+  assertEquals(head({ status: "draft" }, other), [true, "", "Other", false]);
+  assertEquals(head(pushed, other), [false, "", "Vision", true]);
+  assertEquals(head(pushed, { ...other, subject: "Stage 4" }), [true, "Stage 4", "Vision", true], "the rest still follows");
+  // The same supplier renamed is the same contact.
+  assertEquals(head(pushed, { supplier: { uid: "testsupp100000000000", name: "Vision Inc" } }), [true, "", "Vision Inc", false]);
+});
+
+Deno.test("ruling 264: a canceled purchase comes off a bill that bills others, and voids one that bills only it", () => {
+  const bill = billDoc(1, [project(buyLine(), 10, 3)]);
+  const cancel = (b: PurchaseBill, billed = [PURCHASE]) => cancelOnBilling("payable", b as never, PURCHASE, billed);
+  assertEquals(cancel(bill), { outcome: "void" });
+  assertEquals(cancel({ ...bill, origin: "linked" }), { outcome: "keep" });
+  assertEquals(cancel({ ...bill, status: "void" }), { outcome: "skip" });
+  assertEquals(cancel({ ...bill, totals: { ...bill.totals, amount_paid_cents: 1 } }), { outcome: "skip" }, "settled");
+  const OTHER = "testpurch90000000000";
+  const theirs = bill.items.map((row) => ({ ...row, uid: row.type === "purchase" ? OTHER : row.uid, path: [OTHER, ...row.path.slice(1)] }));
+  const both = { ...bill, items: [...bill.items, ...theirs], destinations: [...bill.destinations, { ...bill.destinations[0], uid_source: OTHER }] } as PurchaseBill;
+  assertEquals(cancel(both, [PURCHASE, OTHER]), { outcome: "strip", items: theirs as never, destinations: [both.destinations[1]] as never });
+});
+
+Deno.test("ruling 266: a bill's pair keeps its collection leg while the bill still rents under it", () => {
+  const hire = visionLine();
+  const pair = chargedPair();
+  const prev = { ...purchaseDoc([hire]), destinations: [pair] } as Purchase;
+  // The purchase dropped the hire; its pair no longer collects.
+  const gone = { ...purchasePair(DIV), dates: { ...purchasePair(DIV).dates, delivery_start: pair.dates.delivery_start } };
+  const next = { ...purchaseDoc([buyLine()]), destinations: [gone] } as Purchase;
+  const bill = fortnightBill([{ ...timeBillLine(WEEK_2), amount_cents: 18000 }]);
+  const leg = (isHandled: () => boolean, b = bill) => {
+    const [out] = syncPurchaseToBills({ prev, next, bills: [b], tax: TAX, time: { formulas: FORMULAS, holidays: [] }, isHandled });
+    const d = out.bill.destinations[0];
+    return [linesOf(out.bill).map((l) => l.type).sort(), d.collection !== null, d.dates.charge_windows !== null];
+  };
+  // The warehouse handled the hire, so the bill keeps the line (341) and its leg.
+  assertEquals(leg(() => true), [["rental", "sale"], true, true]);
+  assertEquals(leg(() => false), [["sale"], false, false], "the hire left the bill, and its leg with it");
+});
+
+Deno.test("ruling 268: a bill resync snaps to the purchase, whole or by line, keeping only what the bill owns", () => {
+  const a = buyLine();
+  const b = buyLine({ uid: lid(5), path: [DIV, lid(5)] });
+  const mine = { ...project(a, 10, 1), name: "Mine", xero_line_id: "8a1b2c3d-0000-4000-8000-000000000005" } as PurchaseDocumentItem;
+  const bill = billDoc(1, [mine], { status: "draft" });
+  const read = (rows: PurchaseDocumentRow[]) => rows.filter((r) => "quantity" in r).map((r) => [r.uid, r.name, (r as PurchaseDocumentItem).quantity, (r as PurchaseDocumentItem).xero_line_id]);
+  const whole = resyncPurchaseBillLines(bill.items, purchaseDoc([a, b]));
+  assertEquals(read(whole), [[a.uid, a.name, 3, mine.xero_line_id], [b.uid, b.name, 3, null]], "the left-out line comes back");
+  assertEquals(whole.filter((r) => r.type === "purchase").length, 1);
+  assertEquals(read(resyncPurchaseBillLines(bill.items, purchaseDoc([a, b]), [mine.path])), [[a.uid, a.name, 3, mine.xero_line_id]]);
+  assertEquals(read(resyncPurchaseBillLines(bill.items, purchaseDoc([b]), [mine.path])), [[a.uid, "Mine", 1, mine.xero_line_id]], "a line the purchase dropped is left");
+  // The gate (300): whole on a draft, lines until it settles.
+  const gate = (over: Partial<PurchaseBill>) => (["whole", "lines"] as const).map((x) => resyncRefusal("payable", { ...bill, ...over }, x) === null);
+  assertEquals([gate({}), gate({ status: "issued" }), gate({ status: "void" })], [[true, true], [false, true], [false, false]]);
+  assertEquals(gate({ status: "part_paid", totals: { ...bill.totals, amount_paid_cents: 1 } }), [false, false]);
 });
 
 Deno.test("syncPurchaseToBills: a name and a discount reach a PARTIAL bill line; its net stays, and the discount lands as its SHARE", () => {

@@ -39,7 +39,7 @@ const D2 = "0b6c3a51-6c1a-4f0e-9a51-6f1f2b9d0a03";
 const LIGHT = "prod-light";
 const TRIPOD = "prod-tripod";
 const STAND = "prod-stand";
-const PF: OrderInvoiceFieldSync = { holidays: [] };
+const PF: OrderInvoiceFieldSync = { holidays: [], isHandled: () => false };
 
 function line(uid: string, path: string[], quantity = 1, baseCents = 1000): LineItem {
   return {

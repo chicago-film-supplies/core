@@ -821,25 +821,7 @@ export function deriveProjectionCollection<P extends ProjectionCollectionPair>(
   stored: P | undefined,
   projectionItems: ReadonlyArray<unknown>,
 ): P {
-  let next = merged;
-  if (hasCollectionLine(projectionItems) && stored) {
-    if (next.collection === null && stored.collection !== null) {
-      const dates: Record<string, unknown> = { ...next.dates };
-      const storedDates = stored.dates as Record<string, unknown>;
-      for (const key of COLLECTION_DATE_KEYS) {
-        if (key in storedDates) dates[key] = storedDates[key];
-      }
-      next = {
-        ...next,
-        collection: stored.collection,
-        customer_returning: stored.customer_returning,
-        dates: dates as P["dates"],
-      };
-    }
-    if (next.dates.charge_windows == null && stored.dates.charge_windows != null) {
-      next = { ...next, dates: { ...next.dates, charge_windows: stored.dates.charge_windows } };
-    }
-  }
+  let next = keepProjectionCollection(merged, stored, projectionItems);
   if (next.collection === null) {
     const dates: Record<string, unknown> = { ...next.dates };
     let datesMoved = false;
@@ -854,6 +836,39 @@ export function deriveProjectionCollection<P extends ProjectionCollectionPair>(
     }
   } else if (next.customer_returning === null) {
     next = { ...next, customer_returning: next.customer_collecting };
+  }
+  return next;
+}
+
+/**
+ * {@link deriveProjectionCollection}'s KEEP alone: the leg, its dates and its
+ * windows stay while the projection's own items need them. The whole rule on the
+ * payable side, whose pairs carry no customer flag to derive
+ * (`KEPT_SEPARATE.collection_leg_derived`).
+ */
+export function keepProjectionCollection<P extends Pick<ProjectionCollectionPair, "collection" | "dates"> & { customer_returning?: boolean | null }>(
+  merged: P,
+  stored: P | undefined,
+  projectionItems: ReadonlyArray<unknown>,
+): P {
+  let next = merged;
+  if (hasCollectionLine(projectionItems) && stored) {
+    if (next.collection === null && stored.collection !== null) {
+      const dates: Record<string, unknown> = { ...next.dates };
+      const storedDates = stored.dates as Record<string, unknown>;
+      for (const key of COLLECTION_DATE_KEYS) {
+        if (key in storedDates) dates[key] = storedDates[key];
+      }
+      next = {
+        ...next,
+        collection: stored.collection,
+        ...("customer_returning" in stored ? { customer_returning: stored.customer_returning } : {}),
+        dates: dates as P["dates"],
+      };
+    }
+    if (next.dates.charge_windows == null && stored.dates.charge_windows != null) {
+      next = { ...next, dates: { ...next.dates, charge_windows: stored.dates.charge_windows } };
+    }
   }
   return next;
 }

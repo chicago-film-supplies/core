@@ -3381,7 +3381,7 @@
         {
           "kind": "variable",
           "name": "KEPT_SEPARATE_IDS",
-          "declaration": "const KEPT_SEPARATE_IDS: readonly [\"availability_sum_vs_min\", \"cause_carrying_movement_types\", \"no_charge\", \"finalize_transaction_shape\", \"ap_aging_and_statements\", \"open_out_of_service_liveness\"];",
+          "declaration": "const KEPT_SEPARATE_IDS: readonly [\"availability_sum_vs_min\", \"cause_carrying_movement_types\", \"no_charge\", \"finalize_transaction_shape\", \"ap_aging_and_statements\", \"open_out_of_service_liveness\", \"linked_bill_never_voided\", \"collection_leg_derived\"];",
           "doc": "The ids of {@link KEPT_SEPARATE}. Explicit tuple type rather than `as const`\nalone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple."
         },
         {
@@ -19330,6 +19330,78 @@
       ]
     },
     {
+      "entrypoint": "@cfs/core/utils/billing-sync",
+      "moduleDoc": "**What an initiator's edit or cancel does to a billing document as a whole** —\none rule per question, for an invoice and a bill (billing rulings 261, 263,\n264, 268, 298, 300). The rows and pairs are the scoped sync's\n(`syncScopedDestinations`, `./invoices.ts`); this module answers the rest:\n\n- {@link mergeBillingHead} — which document fields follow the initiator.\n- {@link emptiedBilling} — a sync left it billing nothing.\n- {@link cancelOnBilling} — its initiator was canceled.\n- {@link resyncRefusal} — may an operator discard its overrides.\n\nPure. A void is the writer's: it keeps the document's lines and totals as the\nrecord of what was voided.\n\n```ts\nimport { cancelOnBilling, emptiedBilling, mergeBillingHead } from \"@cfs/core/utils/billing-sync\";\n```",
+      "symbols": [
+        {
+          "kind": "interface",
+          "name": "BillingHeadMerge",
+          "declaration": "interface BillingHeadMerge {\n  head: Record<string, unknown>;\n  counterparty_kept: boolean;\n}",
+          "doc": ""
+        },
+        {
+          "kind": "typeAlias",
+          "name": "CancelOnBilling",
+          "declaration": "type CancelOnBilling = typeLiteral | typeLiteral | typeLiteral;",
+          "doc": ""
+        },
+        {
+          "kind": "interface",
+          "name": "CancelableBilling",
+          "declaration": "interface CancelableBilling {\n  status: InvoiceStatusType;\n  totals: InvoiceSettledTotals;\n  items: readonly InvoiceItem[];\n  destinations: readonly typeLiteral[];\n}",
+          "doc": "A billing document as {@link cancelOnBilling} reads it."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "EmptiedBilling",
+          "declaration": "type EmptiedBilling = \"void\" | \"keep\";",
+          "doc": "Void the document, or keep it as it stands and report it: Xero ignores an empty `LineItems`, so it is never stored empty."
+        },
+        {
+          "kind": "function",
+          "name": "cancelOnBilling",
+          "signature": "cancelOnBilling(side: Side, billing: B, uidInitiator: string, billed: readonly string[]): CancelOnBilling<indexedAccess, indexedAccess>",
+          "doc": "**What an initiator's cancel does to one of its billing documents**, on both\nsides: its rows come off a document that bills others too, and a document that\nbills nothing else is voided. A settled or void document is left alone, and so\nis a LINKED bill, which states what the supplier charged.",
+          "paramTags": [
+            {
+              "name": "billed",
+              "doc": "Every initiator the document bills (`query_by_orders`, `query_by_purchases`)"
+            }
+          ],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "emptiedBilling",
+          "signature": "emptiedBilling(side: Side, billing: object & typeLiteral, synced: readonly typeLiteral[]): EmptiedBilling | null",
+          "doc": "**What happens to a billing document a sync leaves billing nothing**, or `null`\nwhen it still bills something (or billed nothing before). It is VOIDED; a bill\nLINKED to the supplier's own document in Xero is kept, because CFS voids no\ndocument it did not write (298; `KEPT_SEPARATE.linked_bill_never_voided`).\n\nA line the warehouse handled does not go with its initiator line (ruling 341),\nso a document billing one is not empty.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "mergeBillingHead",
+          "signature": "mergeBillingHead(side: Side, fields: readonly SharedField[], prev: object, next: object, billing: object & typeLiteral): BillingHeadMerge",
+          "doc": "**The document fields a billing document takes from its initiator's edit** —\nthe three-way rule on the subject, the reference and the counterparty, with one\nexception on both sides: a document Xero holds past draft KEEPS its\ncounterparty when following would change the Xero contact, so re-addressing\nit stays an operator's act.",
+          "paramTags": [
+            {
+              "name": "fields",
+              "doc": "The side's shared document fields (`orderInvoiceSharedFields().doc`, `purchaseBillSharedDocFields()`)"
+            }
+          ],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "resyncRefusal",
+          "signature": "resyncRefusal(side: Side, billing: typeLiteral, scope: \"whole\" | \"lines\"): string | null",
+          "doc": "**Why an operator may not resync this billing document, or `null`** — one gate,\nboth sides. A settled or void document refuses. A WHOLE resync is draft-only:\non an issued partial document it would refill the lines it left out and bill a\nsibling's units again. Chosen lines may be resynced until it settles.",
+          "paramTags": [],
+          "returnsTag": null
+        }
+      ]
+    },
+    {
       "entrypoint": "@cfs/core/utils/buy-returns",
       "moduleDoc": "**A Buy returned to its vendor: what it costs, and what it posts** (custody\nunification rulings 227, 245–247, 282, 296, 338, 350;\n`api-cloudrun/.claude/plans/custody-unification.md`).\n\nA return is `held → ended` (or an arrived-damaged unit's `damaged →\ndamaged_settled`) on a Buy's inbound booking, kind code `purchase_return`.\nThree questions, each answered here from the ROW's journal (the movements\nnaming it in `path_source_item`), so nothing is stored twice:\n\n- **What a step costs** — {@link purchaseReliefCents} (a return or a receipt\n  undone), {@link returnRestoreCents} (a return undone), {@link receiptCostCents}\n  (a receipt). A return and a `purchase_undo` draw on ONE newest-first\n  consumption of the row's receipts (ruling 246).\n- **What Xero owes** — {@link planReturnPostings}. Billing moves after the\n  return, so the answer is a TARGET compared with what is already posted, and\n  each difference is its own movement. Run it after any write that moves the\n  row's billed or returned units; run twice, it answers nothing.\n- **What is left to bill** — `accountBilling` reads the returned units (ruling\n  296), never this module.\n\n```ts\nimport { planReturnPostings, purchaseReliefCents } from \"@cfs/core/utils/buy-returns\";\n```",
       "symbols": [
@@ -22408,7 +22480,7 @@
         {
           "kind": "interface",
           "name": "OrderInvoiceFieldSync",
-          "declaration": "interface OrderInvoiceFieldSync {\n  holidays: readonly string[];\n}",
+          "declaration": "interface OrderInvoiceFieldSync {\n  holidays: readonly string[];\n  isHandled: fnOrConstructor;\n}",
           "doc": "The context the per-field order → invoice sync needs beyond the documents.\n\nEach shared field follows the order unless the invoice's value differs from\nthe order's PREVIOUS value — `mergeSharedFields`, one matched row at a time.\n\n⚠️ **This used to be optional, and omitting it selected a WHOLE-ROW mode** in\nwhich one differing field (derived money included) froze every field of the\nrow (G1, G2, G6, G7). That mode was additive on purpose while the per-field\nrule swept out to prod; it shipped in `v0.270.0` (2026-09-15), left no caller\nbehind, and was deleted rather than left as a second way to be wrong."
         },
         {
@@ -22492,8 +22564,14 @@
         {
           "kind": "interface",
           "name": "ScopedPairSide",
-          "declaration": "interface ScopedPairSide {\n  fields(): readonly SharedField[];\n  project(pair: S, scopeUid: string): P;\n}",
+          "declaration": "interface ScopedPairSide {\n  fields(): readonly SharedField[];\n  project(pair: S, scopeUid: string): P;\n  settleCollection(pair: P, stored: P | undefined, rows: readonly unknown[]): P;\n}",
           "doc": "**What the scoped pair sync needs to know about a SIDE**, the pair half of\n{@link ScopedSyncSide}: the shared pair fields, and an initiator pair in the\nbilling document's shape."
+        },
+        {
+          "kind": "interface",
+          "name": "ScopedResyncSide",
+          "declaration": "interface ScopedResyncSide {\n  scopeType: \"order\" | \"purchase\";\n  ownFields: readonly string[];\n  project(source: S, scopeUid: string): R;\n}",
+          "doc": "What a resync needs to know about a SIDE (billing ruling 268)."
         },
         {
           "kind": "interface",
@@ -23246,6 +23324,14 @@
         },
         {
           "kind": "function",
+          "name": "resyncScopedLines",
+          "signature": "resyncScopedLines(side: ScopedResyncSide<S, R>, current: readonly R[], source: readonly S[], scopeUid: string, targetPaths?: readonly string[][]): R[]",
+          "doc": "**Re-project an initiator's lines onto a billing document, on demand** —\n{@link resyncInvoiceLines}' engine, for an invoice and a bill (billing ruling\n268). `targetPaths` omitted snaps the whole scope to the initiator; given, only\nthose lines. `resyncRefusal` (`./billing-sync.ts`) says which a document takes.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "statedUnitGrossCents",
           "signature": "statedUnitGrossCents(line: StatedPricedLineLike): number | null",
           "doc": "**A stated line's Unit Price: the gross of ONE unit, or `null` on a rate\nline** (one-document-model ruling 189, 2c-3a step 2; owner 2026-11-25). The\nstated arm's own cumulative value at `k = 1` (`stated × 1 ÷ Q`, rounded once,\nhalf away from zero), so the printed unit is the partition rule's first unit,\nnot a second rounding of the line.\n\n⚠️ A DISPLAY figure: Unit × Qty can differ from the stated gross by under one\ncent per unit, as a Xero `UnitAmount` does (the wire contract, `cfs-money`).\nNothing sums it, and nothing prices from it: the line's money is\n`price.stated_cents`. A line of no units prints `0`.",
@@ -23342,7 +23428,7 @@
         {
           "kind": "function",
           "name": "syncOrderToInvoiceSelective",
-          "signature": "syncOrderToInvoiceSelective(prevOrderItems: LineItem[], newOrderItems: LineItem[], currentInvoiceItems: InvoiceDocItemType[], orderDividerUid: string): InvoiceDocItemType[]",
+          "signature": "syncOrderToInvoiceSelective(prevOrderItems: LineItem[], newOrderItems: LineItem[], currentInvoiceItems: InvoiceDocItemType[], orderDividerUid: string, _: unknown): InvoiceDocItemType[]",
           "doc": "Selectively sync order items into an invoice, respecting invoice-side overrides.\n\nItems are matched by **path** (not uid), since the same product can appear at\nmultiple positions in the items array. For each item:\n\n- **Synced** (prev order matches current invoice, minus invoice-only fields):\n  replaced with the new order item, carrying forward invoice-only overrides\n- **Overridden** (invoice item differs from prev order): left unchanged\n- **New** (in new order, not in prev): added under the order divider\n- **Left out** (a row in prev and new, never on the invoice — a LINE, a group\n  or a destination divider alike): stays out, unless a NEW row is projected\n  beneath a left-out divider, which re-opens it (core#126)\n- **Removed** (in prev order, not in new): removed only if synced, kept if overridden\n- **Invoice-authored** (on NEITHER order — a line, group or destination an\n  operator added on the invoice, or a row an earlier edit kept): kept (core#124)\n- **Extension sections** ({@link extensionSectionTargets}): passed through\n  verbatim, at the tail of the scope\n\nA kept row stays where it stood — after the stored row it followed, under its\nown dividers — via {@link interleaveStoredOnlyRows}. A divider the order\nremoved survives exactly while some kept row hangs beneath it.\n- **Substituted** ({@link liveInvoiceAnchors}): X's whole subtree is suppressed\n  and Y's is emitted in its place — see below\n- **`substituted_for` entries** (manager#414): every row is merged at its\n  ORDER-EQUIVALENT quantity (D2) and re-offset against the new order, so a\n  merged Y and a partially substituted X follow order quantity edits. A substitute\n  row the order does not carry is placed after X's subtree. Entries are\n  re-pointed when X moves; once the order drops X, the entry and its units go\n  with it (owner, 2026-09-16)\n- **Moved** (`path_source_item`, core#125): a row billing order line X from\n  another position is merged against X where it stands, re-pointed when X\n  moves, and removed with X unless overridden — then kept with its pointer\n  dropped. Each claiming row is decided on its own ({@link orderLineClaims}).\n  A new order row under a moved X lands under X where it stands\n\n## 🔴 Why the substitution arm exists: without it a substitution lasts until\nthe next order save\n\nMeasured against this function before the arm was added, with the order\nUNCHANGED (`prev === new`) and the invoice holding Y in X's place:\n\n```\nBEFORE  invoice lines: [ \"Light Y\" ]\nAFTER   invoice lines: [ \"Light X\" ]\n```\n\nBoth halves of the path match fail, and each fails toward undoing the\noperator's edit: X's order path has no invoice line, so the `!invoiceItem`\nbranch re-projects X; Y's path has no PREV ORDER line, so the removed-items\npass drops it as a synced line the order no longer carries. **Neither branch\nis wrong on its own** — the pair is only wrong because nothing told this\nfunction the two rows are the same row, and `substituted_for` is what\nsays so.\n\n⭐ That is Increment 2's lesson on a third surface. A projection undoes any\ndownstream override not stored in a form the projection HONOURS, and being\n*stored* is not enough — the substitution record was already a stored field on\nfulfillments and this function had never heard of it.\n\n## 🔴 A line the invoice LEFT OUT stays out (api-cloudrun#680 R1, owner 2026-09-15)\n\nThe documented rule above was always \"new = in new order, not in prev\", and the\ncode projected EVERY order line the invoice lacked. So an unsettled partial\ninvoice was refilled with the whole order on its next save, and an \"invoice\nremaining\" invoice re-billed lines another invoice had already billed. A line\ncounts as new only when the previous order had no line at its path and no line\nthat moved there.\n\n## 🔴 …and so does a DIVIDER (core#126, owner 2026-10-03)\n\nDividers used to be projected whenever missing, as \"the skeleton alignment\nreads\". So a group or destination an operator deleted from a partial invoice\ncame back, empty, on the next order save. A divider is now decided exactly\nlike a line, with one addition: **a divider exists while something under it\ndoes.** A new order line beneath a declined group or destination drags it\nback in (ruled: it re-opens the section), and a kept row keeps its ancestors\n({@link interleaveStoredOnlyRows}). The price is that alignment can no longer\ntell a declined divider from a missing one — {@link invoiceScopeDividersMatch}.\n\n## 🔴 A row on NEITHER order is the invoice's own (core#124)\n\nThe removed-items pass used to keep a row only when it was OVERRIDDEN, which\nneeds a previous order row to compare against. A row the invoice authored has\nnone, so it was dropped as \"synced and removed from the order\" — a plain\ninvoice-only line on the first order edit, and an override kept by edit N on\nedit N + 1, because by then it is on neither order either. The discriminator\nis the fulfillment's (`mergePairs` in api-cloudrun): **absent from BOTH orders\n⇒ downstream-authored ⇒ stays**; absent only from the next order ⇒ an order\nremoval ⇒ the override test. Its alignment half is\n{@link invoiceAuthoredSubtrees}.\n\n## A lost/damaged line is the invoice's own row\n\nA line carrying `out_of_service` (`replacement` for a unit the customer\nlost or damaged, `service` for one cleaned or maintained) bills a unit. No order ever had it, so \"synced and removed from the order\"\ncan never be true of it, and the removed-items pass keeps it unconditionally.\n\n## Extension sections are billing, not order structure\n\nAn extension section's divider names no order path of its own, so without its\nown arm the removed-items pass would drop the divider and every line under it\nas \"synced and removed from the order\". They are emitted untouched after\neverything else.\n\n⚠️ **The whole-scope {@link syncOrderItems} deliberately does NOT get this\narm.** It is the operator's hard snap-to-order, documented to discard\noverrides and drop lines the order no longer has; a substitution is an\noverride, so discarding it is what the operator asked for. Only the automatic\nper-save sync has to be non-destructive.",
           "paramTags": [
             {
@@ -23367,7 +23453,7 @@
         {
           "kind": "function",
           "name": "syncScopedDestinations",
-          "signature": "syncScopedDestinations(prev: typeLiteral, next: typeLiteral, currentScopedItems: R[], currentDests: readonly P[], scopeUid: string, lineSide: ScopedSyncSide<R>, pairSide: ScopedPairSide<S, P>, holidays: readonly string[]): ScopedDestinationSyncResult<R, P>",
+          "signature": "syncScopedDestinations(prev: typeLiteral, next: typeLiteral, currentScopedItems: R[], currentDests: readonly P[], scopeUid: string, lineSide: ScopedSyncSide<R>, pairSide: ScopedPairSide<S, P>, _: OrderInvoiceFieldSync): ScopedDestinationSyncResult<R, P>",
           "doc": "{@link syncOrderDestinationScope} for any side: the scoped three-way sync of\none initiator's block on one billing document, items and pairs together. A\npair follows its destination divider, merged per field when both revisions\nhold it. `lineSide` and `pairSide` are all that differs between an invoice and\na bill.",
           "paramTags": [],
           "returnsTag": null
@@ -27646,7 +27732,7 @@
         {
           "kind": "interface",
           "name": "PurchaseBillSync",
-          "declaration": "interface PurchaseBillSync {\n  uid: string;\n  bill: PurchaseBill;\n  changed: boolean;\n  kept_no_lines?: true;\n}",
+          "declaration": "interface PurchaseBillSync {\n  uid: string;\n  bill: PurchaseBill;\n  changed: boolean;\n  emptied: EmptiedBilling | null;\n  counterparty_kept: boolean;\n}",
           "doc": "One bill's outcome from {@link syncPurchaseToBills}."
         },
         {
@@ -27664,7 +27750,7 @@
         {
           "kind": "interface",
           "name": "SyncPurchaseToBillsArgs",
-          "declaration": "interface SyncPurchaseToBillsArgs {\n  prev: Purchase;\n  next: Purchase;\n  bills: readonly PurchaseBill[];\n  tax: Omit<indexedAccess, \"asOf\">;\n  time: typeLiteral;\n  linked_cleared?: ReadonlySet<string>;\n}",
+          "declaration": "interface SyncPurchaseToBillsArgs {\n  prev: Purchase;\n  next: Purchase;\n  bills: readonly PurchaseBill[];\n  tax: Omit<indexedAccess, \"asOf\">;\n  time: typeLiteral;\n  linked_cleared?: ReadonlySet<string>;\n  isHandled: fnOrConstructor;\n}",
           "doc": "{@link syncPurchaseToBills}' inputs."
         },
         {
@@ -27845,6 +27931,14 @@
         },
         {
           "kind": "function",
+          "name": "resyncPurchaseBillLines",
+          "signature": "resyncPurchaseBillLines(currentBillItems: readonly PurchaseDocumentRow[], purchase: Pick<Purchase, \"uid\" | \"items\">, targetPaths?: readonly string[][]): PurchaseDocumentRow[]",
+          "doc": "**Re-project a purchase's lines onto one of its bills, on demand** —\n`resyncInvoiceLines`' twin: the whole purchase, or only the lines at\n`targetPaths` (full, divider-scoped paths). Each takes its purchase line's whole\nquantity and price, and every override on it is discarded.\n\nThe caller re-paths the rows (`computePurchaseDocumentItemPaths`) and re-prices\nthe bill, and asks `resyncRefusal` first.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "substituteKitSubtree",
           "signature": "substituteKitSubtree(rows: readonly PurchaseDocumentRow[], path: readonly string[]): PurchaseDocumentItem[]",
           "doc": "The rows a substitute KIT's root binds on a bill: its line rows strictly below\nit, when it is a substitution's root (W5) and has any. Empty for every other\nrow, which a credit copies alone (ruling 23).\n\nA substituted kit's component carries a stamped share of its root's\n`substituted_for`, which a credit row cannot carry without its root above it:\ncopied alone, its entries read as anchors and un-bill X itself by the\ncomponent's units. So a credit of such a kit copies the root WITH its subtree\n(api-cloudrun#1475), and the root is offered even when it is a $0 header.",
@@ -27864,7 +27958,7 @@
           "kind": "function",
           "name": "syncPurchaseToBills",
           "signature": "syncPurchaseToBills(args: SyncPurchaseToBillsArgs): PurchaseBillSync[]",
-          "doc": "**The purchase → bill three-way sync** (D5): the order → invoice sync's\nengine (`syncScopedDestinations`) run on each bill's block for this purchase,\nwith {@link payableScopedSync}. Every rule is the invoice's — synced,\noverridden, new, left out, removed, moved — so a purchase edit reaches an\nuntouched bill line, leaves an overridden one alone, and adds a new purchase\nline to every bill it can (the New arm; billing it twice reads as billed >\nordered, as on AR). Pure; the writer stores the `changed` bills in the\npurchase writer's transaction.\n\nSkipped whole: a frozen bill (`invoiceIsFrozen`), a voided one, a linked one\nthe writer did not clear ({@link SyncPurchaseToBillsArgs.linked_cleared}), and\na bill with no block for this purchase. A changed bill is re-pathed and\nre-priced whole by `priceDocument` at its own date, and its total is the Σ.\nPairs follow the invoice's rule, per field (`syncScopedDestinations`).\n\n`total_cents` and `amount_due_cents` move together (an unfrozen bill has no\nmoney settlement, so the identity holds with what is due).",
+          "doc": "**The purchase → bill three-way sync** (D5): the order → invoice sync's\nengine (`syncScopedDestinations`) run on each bill's block for this purchase,\nwith {@link payableScopedSync}. Every rule is the invoice's — synced,\noverridden, new, left out, removed, moved — so a purchase edit reaches an\nuntouched bill line, leaves an overridden one alone, and adds a new purchase\nline to every bill it can (the New arm; billing it twice reads as billed >\nordered, as on AR). Pure; the writer stores the `changed` bills in the\npurchase writer's transaction.\n\nSkipped whole: a frozen bill (`invoiceIsFrozen`), a voided one, a linked one\nthe writer did not clear ({@link SyncPurchaseToBillsArgs.linked_cleared}), and\na bill with no block for this purchase. A changed bill is re-pathed and\nre-priced whole by `priceDocument` at its own date, and its total is the Σ.\nPairs follow the invoice's rule, per field (`syncScopedDestinations`), and so\ndo the subject and the supplier (`mergeBillingHead`, ruling 261). A bill left\nbilling nothing is reported in `emptied` (ruling 263).\n\n`total_cents` and `amount_due_cents` move together (an unfrozen bill has no\nmoney settlement, so the identity holds with what is due).",
           "paramTags": [],
           "returnsTag": null
         }
@@ -28929,6 +29023,14 @@
           "name": "fieldsUnder",
           "signature": "fieldsUnder(c: SharedFieldClassification, row: string): SharedField[]",
           "doc": "The fields of one row (or of the document itself), relative to it.\n\n`fieldsUnder(c, \"items[]\")` gives `name`, `price.rates`, … — the unit\n{@link mergeSharedFields} merges one matched row with. `fieldsUnder(c, \"\")`\ngives the document-level fields and excludes everything inside a row, because\nrows are matched by identity before their fields are merged.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "keepProjectionCollection",
+          "signature": "keepProjectionCollection(merged: P, stored: P | undefined, projectionItems: ReadonlyArray<unknown>): P",
+          "doc": "{@link deriveProjectionCollection}'s KEEP alone: the leg, its dates and its\nwindows stay while the projection's own items need them. The whole rule on the\npayable side, whose pairs carry no customer flag to derive\n(`KEPT_SEPARATE.collection_leg_derived`).",
           "paramTags": [],
           "returnsTag": null
         },

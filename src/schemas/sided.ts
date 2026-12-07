@@ -169,6 +169,8 @@ export const KEPT_SEPARATE_IDS: readonly [
   "finalize_transaction_shape",
   "ap_aging_and_statements",
   "open_out_of_service_liveness",
+  "linked_bill_never_voided",
+  "collection_leg_derived",
 ] = [
   "availability_sum_vs_min",
   "cause_carrying_movement_types",
@@ -176,6 +178,8 @@ export const KEPT_SEPARATE_IDS: readonly [
   "finalize_transaction_shape",
   "ap_aging_and_statements",
   "open_out_of_service_liveness",
+  "linked_bill_never_voided",
+  "collection_leg_derived",
 ];
 /** One {@link KEPT_SEPARATE_IDS} member. */
 export type KeptSeparateId = typeof KEPT_SEPARATE_IDS[number];
@@ -223,5 +227,17 @@ export const KEPT_SEPARATE: Readonly<Record<KeptSeparateId, SideDifference>> = {
       "nobody's hands, so an order's `lost` holds the booking open without being live (ruling 212); a subrented unit marked lost, " +
       "damaged, cleaning or maintenance still supplies and is still owed to its supplier, so the hire's stage is live for the keep " +
       "and the cancel refusal (ruling 293). Outbound damaged, cleaning and maintenance close instead: the unit is back in CFS's hands.",
+  },
+  linked_bill_never_voided: {
+    kind: "business",
+    reason:
+      "A billing document a purchase or order edit leaves billing nothing is voided, except a bill linked to the supplier's own document " +
+      "in Xero (billing rulings 263, 298): CFS did not write it, so it keeps its lines and an operator settles it. Every invoice is CFS's own.",
+  },
+  collection_leg_derived: {
+    kind: "business",
+    reason:
+      "A billing pair keeps its collection leg while its own rows still rent, on both sides. Only an invoice then derives the customer's return " +
+      "flag from the leg (billing ruling 284): a supplier's leg carries no customer flag.",
   },
 };

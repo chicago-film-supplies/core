@@ -85,7 +85,7 @@ import {
   type SubstitutionAnchor,
   substitutionResync,
 } from "./substitutions.ts";
-import { closestAncestor, mapPathsAcrossRebuild, pairItemsAcrossRebuild } from "./item-pairing.ts";
+import { closestAncestor, mapPathsAcrossRebuild, pairItemsAcrossRebuild, type PathedItem } from "./item-pairing.ts";
 import { interleaveStoredOnlyRows } from "./stored-only-rows.ts";
 import { followStatedParts, type PartSourceLike, requantifyPart } from "./price-document.ts";
 import type { COARevenueType, DocDestinationType, InvoiceDocDestinationType, InvoiceDocItemPriceType, InvoiceDocItemType, InvoiceDocLineItemType, InvoiceDocTotalsType, InvoiceStatusType, JurisdictionType, OrderDocDatesType, InvoiceDocDestinationItemType, SettlementReasonType, SettlementTypeType, SubstitutedForEntryType, PurchaseCreditStatusType } from "../schemas/mod.ts";
@@ -113,6 +113,7 @@ import { fromCentsBig, roundDivHalfAwayFromZero } from "./money.ts";
 import { invoiceIsFrozen, type InvoiceSettledTotals } from "../schemas/_invoice-freeze.ts";
 import { canonicalChargeWindows, chicagoDaysBetween } from "./dates.ts";
 import {
+  deriveProjectionCollection,
   classifySharedFields,
   fieldsUnder,
   mergeSharedFields,
@@ -1110,8 +1111,13 @@ export interface OrderInvoiceFieldSync {
    * window is neither the order's nor the invoice's (some leaves from each).
    */
   holidays: readonly string[];
+  /**
+   * Has the warehouse handled the order line at this PREVIOUS path
+   * (`computeOrderEditDelta`'s `isHandled`)? An order edit that removes one leaves
+   * its billing (ruling 341).
+   */
+  isHandled: (path: readonly string[]) => boolean;
 }
-
 
 /**
  * A row whose `quantity` the engine just moved, with its out-of-service shares
@@ -1247,12 +1253,18 @@ export interface ScopedPairSide<S, P> {
   fields(): readonly SharedField[];
   /** An initiator pair in the billing document's shape, scoped by the initiator's uid. */
   project(pair: S, scopeUid: string): P;
+  /**
+   * The pair's collection leg, settled after the merge on the document's OWN rows
+   * under that pair (billing rulings 266, 284): kept while they still rent.
+   */
+  settleCollection(pair: P, stored: P | undefined, rows: readonly unknown[]): P;
 }
 
 /** The receivable pair side: order → invoice. */
 const RECEIVABLE_PAIR_SIDE: ScopedPairSide<DocDestinationType, InvoiceDestinationPair> = {
   fields: () => orderInvoiceSharedFields().pair,
   project: (pair, scopeUid) => toInvoiceDestinationPair(scopeUid, pair),
+  settleCollection: deriveProjectionCollection,
 };
 
 /** Is any shared field of this billing pair different from the previous initiator pair? */
@@ -1451,8 +1463,9 @@ export function syncOrderToInvoiceSelective(
   newOrderItems: LineItem[],
   currentInvoiceItems: InvoiceDocItemType[],
   orderDividerUid: string,
+  isHandled: (path: readonly string[]) => boolean = () => false,
 ): InvoiceDocItemType[] {
-  const synced = syncScopedItems(prevOrderItems, newOrderItems, currentInvoiceItems, orderDividerUid, RECEIVABLE_SCOPED_SYNC).items;
+  const synced = syncScopedItems(prevOrderItems, newOrderItems, currentInvoiceItems, orderDividerUid, RECEIVABLE_SCOPED_SYNC, isHandled).items;
   return followOrderParts(synced, currentInvoiceItems, prevOrderItems, newOrderItems, orderDividerUid);
 }
 
@@ -1463,7 +1476,15 @@ function syncScopedItems<R extends InvoiceItem>(
   storedInvoiceItems: R[],
   orderDividerUid: string,
   side: ScopedSyncSide<R>,
+  isHandled: (path: readonly string[]) => boolean,
 ): { items: R[] } {
+  /**
+   * Did the warehouse handle the initiator line at this previous path, or one
+   * below it? Its removal then leaves its billing (ruling 341): goods that went
+   * out or came in are still charged for until an operator says otherwise.
+   */
+  const handledAt = (path: readonly string[]) =>
+    prevOrderItems.some((it) => isLineItemType(it.type) && isAtOrBelow(it.path, path) && isHandled(it.path));
   const mergeLine = (prev: LineItem, next: LineItem, row: R, uid: string) =>
     mergeScopedLine(side, prev, next, row, uid);
   const lineOverridden = (prev: LineItem, row: R, uid: string) =>
@@ -1560,8 +1581,8 @@ function syncScopedItems<R extends InvoiceItem>(
       const merged = { ...mergeLine(prevX, nextX, row, orderDividerUid), path: row.path } as R;
       return { keep: true, row: pointing(merged, nextPath) };
     }
-    // X left the initiator: an overridden row stays as the billing document's own, naming nothing.
-    if (lineOverridden(prevX, row, orderDividerUid)) return { keep: true, row: pointing(row, undefined) };
+    // X left the initiator: an overridden or handled row stays as the billing document's own, naming nothing.
+    if (lineOverridden(prevX, row, orderDividerUid) || handledAt(x)) return { keep: true, row: pointing(row, undefined) };
     return { keep: false, row };
   };
 
@@ -1750,8 +1771,8 @@ function syncScopedItems<R extends InvoiceItem>(
       continue;
     }
     // On the previous order, gone from the next: an order REMOVAL. It goes
-    // unless the invoice overrode a shared field of it.
-    if (lineOverridden(prevItem, invoiceItem, orderDividerUid)) survivors.add(invoiceItem);
+    // unless the invoice overrode a shared field of it, or the warehouse handled it.
+    if (lineOverridden(prevItem, invoiceItem, orderDividerUid) || (isLineItemType(prevItem.type) && handledAt(prevItem.path))) survivors.add(invoiceItem);
   }
 
   // Each survivor goes back where it stood: after the stored row it followed,
@@ -2586,54 +2607,7 @@ export function syncOrderItems(
   orderItems: LineItem[],
   orderDividerUid: string,
 ): InvoiceDocItemType[] {
-  // Capture existing items under this order scope for override carryforward
-  const existingScoped = getOrderScopedItems(invoiceItems, orderDividerUid);
-
-  // Remove old scoped items
-  const withoutOld = removeOrderScopedItems(invoiceItems, orderDividerUid);
-
-  // Find where the order divider was (to insert at same position)
-  // If not found, append at end
-  const orderDividerIndex = invoiceItems.findIndex(
-    (item) => item.type === "order" && item.uid === orderDividerUid,
-  );
-
-  // Build new scoped items from order
-  const rebuilt = buildOrderScopedItems(orderItems, orderDividerUid);
-  const withOverrides = [
-    ...carryForwardOverrides(rebuilt, existingScoped),
-    // The invoice's own L&D rows, in their stored order, after the rebuilt ones.
-    ...existingScoped.filter((i) => billsOutOfService(i as InvoiceItem)) as InvoiceDocItemType[],
-  ];
-
-  // Reconstruct: find the order divider in the original to get its metadata
-  const orderDivider = invoiceItems.find(
-    (item) => item.type === "order" && item.uid === orderDividerUid,
-  );
-
-  if (!orderDivider) {
-    // Order divider doesn't exist yet — append at end
-    return [...withoutOld, ...withOverrides];
-  }
-
-  // Re-insert order divider + rebuilt items at the original position
-  // Calculate the insertion point in the filtered array
-  let insertAt = 0;
-  let origIndex = 0;
-  for (const item of invoiceItems) {
-    if (origIndex === orderDividerIndex) break;
-    if (
-      !(item.type === "order" && item.uid === orderDividerUid) &&
-      item.path[0] !== orderDividerUid
-    ) {
-      insertAt++;
-    }
-    origIndex++;
-  }
-
-  const result = [...withoutOld];
-  result.splice(insertAt, 0, orderDivider, ...withOverrides);
-  return result;
+  return snapScopeToInitiator(RECEIVABLE_RESYNC, invoiceItems, orderItems, orderDividerUid);
 }
 
 // ── On-demand order → invoice resync (operator-triggered) ───────────
@@ -2672,34 +2646,82 @@ export function resyncInvoiceLines(
   orderDividerUid: string,
   targetPaths?: string[][],
 ): InvoiceDocItemType[] {
-  // Whole snap-to-order: rebuild the divider's entire scope from the order.
-  if (!targetPaths) {
-    return syncOrderItems(currentInvoiceItems, orderItems, orderDividerUid);
-  }
+  return resyncScopedLines(RECEIVABLE_RESYNC, currentInvoiceItems, orderItems, orderDividerUid, targetPaths);
+}
 
-  // Per-line: replace only the targeted lines in place, others untouched.
-  const orderByPath = new Map<string, LineItem>();
-  for (const oi of orderItems) orderByPath.set(itemPathKey(oi.path ?? []), oi);
+/** What a resync needs to know about a SIDE (billing ruling 268). */
+export interface ScopedResyncSide<S extends PathedItem, R extends InvoiceItem> {
+  /** The scope divider's type: `order` on an invoice, `purchase` on a bill. */
+  scopeType: "order" | "purchase";
+  /** An initiator row in the billing document's shape, whole, under the scope divider. */
+  project(source: S, scopeUid: string): R;
+  /** The line keys the billing document OWNS, which a resync carries over ({@link INVOICE_ONLY_ITEM_FIELDS}). */
+  ownFields: readonly string[];
+}
 
-  const targetRelKeys = new Set(
-    targetPaths.map((p) => itemPathKey(stripOrderPrefix(p, orderDividerUid))),
-  );
+const RECEIVABLE_RESYNC: ScopedResyncSide<LineItem, InvoiceDocItemType> = {
+  scopeType: "order",
+  project: projectOrderItemToInvoiceItem,
+  ownFields: INVOICE_ONLY_ITEM_FIELDS,
+};
 
-  return currentInvoiceItems.map((item) => {
-    // The divider itself and items outside this order's scope pass through.
-    if (item.type === "order" && item.uid === orderDividerUid) return item;
-    if (item.path[0] !== orderDividerUid) return item;
+/** `fresh`, with the keys `existing` owns. */
+function withOwnFields<R extends InvoiceItem>(ownFields: readonly string[], fresh: R, existing: R): R {
+  const out = { ...fresh } as Record<string, unknown>;
+  const was = existing as unknown as Record<string, unknown>;
+  for (const key of ownFields) if (was[key] !== undefined) out[key] = was[key];
+  return out as unknown as R;
+}
 
-    const relKey = itemPathKey(stripOrderPrefix(item.path, orderDividerUid));
-    if (!targetRelKeys.has(relKey)) return item;
+/** One initiator's whole scope, rebuilt from it where its divider stands. */
+function snapScopeToInitiator<S extends PathedItem, R extends InvoiceItem>(
+  side: ScopedResyncSide<S, R>,
+  current: readonly R[],
+  source: readonly S[],
+  scopeUid: string,
+): R[] {
+  const isDivider = (row: R) => row.type === side.scopeType && row.uid === scopeUid;
+  const inScope = (row: R) => !isDivider(row) && row.path[0] === scopeUid;
+  const existing = current.filter(inScope);
+  const rebuilt = source.map((row) => side.project(row, scopeUid));
+  const { forward } = pairItemsAcrossRebuild(rebuilt.filter((r) => r.uid), existing.filter((r) => r.uid));
+  const held = new Set(rebuilt.map((r) => itemPathKey(r.path)));
+  const scope = [
+    ...rebuilt.map((row) => {
+      const was = forward.get(row);
+      return was === undefined ? row : withOwnFields(side.ownFields, row, was);
+    }),
+    // Rows billing a lost or damaged record the initiator does not carry: it has nothing to say about them.
+    ...existing.filter((r) => billsOutOfService(r) && !held.has(itemPathKey(r.path))),
+  ];
+  const at = current.findIndex(isDivider);
+  if (at === -1) return [...current.filter((r) => !inScope(r)), ...scope];
+  const outside = (rows: readonly R[]) => rows.filter((r) => !inScope(r) && !isDivider(r));
+  return [...outside(current.slice(0, at)), current[at], ...scope, ...outside(current.slice(at + 1))];
+}
 
-    const orderItem = orderByPath.get(relKey);
-    if (!orderItem) return item; // order dropped this line — leave it (whole resync removes)
-
-    return {
-      ...projectOrderItemToInvoiceItem(orderItem, orderDividerUid),
-      ...pickInvoiceOnlyFields(item),
-    };
+/**
+ * **Re-project an initiator's lines onto a billing document, on demand** —
+ * {@link resyncInvoiceLines}' engine, for an invoice and a bill (billing ruling
+ * 268). `targetPaths` omitted snaps the whole scope to the initiator; given, only
+ * those lines. `resyncRefusal` (`./billing-sync.ts`) says which a document takes.
+ */
+export function resyncScopedLines<S extends PathedItem, R extends InvoiceItem>(
+  side: ScopedResyncSide<S, R>,
+  current: readonly R[],
+  source: readonly S[],
+  scopeUid: string,
+  targetPaths?: readonly string[][],
+): R[] {
+  if (!targetPaths) return snapScopeToInitiator(side, current, source, scopeUid);
+  const byPath = new Map(source.map((row) => [itemPathKey(row.path ?? []), row]));
+  const targets = new Set(targetPaths.map((p) => itemPathKey(stripOrderPrefix([...p], scopeUid))));
+  return current.map((row) => {
+    if ((row.type === side.scopeType && row.uid === scopeUid) || row.path[0] !== scopeUid) return row;
+    const rel = itemPathKey(stripOrderPrefix(row.path, scopeUid));
+    const from = targets.has(rel) ? byPath.get(rel) : undefined;
+    // A line the initiator dropped is left as it is: a whole resync removes it.
+    return from === undefined ? row : withOwnFields(side.ownFields, side.project(from, scopeUid), row);
   });
 }
 
@@ -3154,7 +3176,7 @@ export function syncOrderDestinationScope(
     orderUid,
     RECEIVABLE_SCOPED_SYNC,
     RECEIVABLE_PAIR_SIDE,
-    mode.holidays,
+    mode,
   );
   return {
     scopedItems: followOrderParts(items, currentScopedItems, prevOrder.items, nextOrder.items, orderUid),
@@ -3197,9 +3219,9 @@ export function syncScopedDestinations<
   scopeUid: string,
   lineSide: ScopedSyncSide<R>,
   pairSide: ScopedPairSide<S, P>,
-  holidays: readonly string[],
+  { holidays, isHandled }: OrderInvoiceFieldSync,
 ): ScopedDestinationSyncResult<R, P> {
-  let scopedItems = syncScopedItems(prev.items, next.items, currentScopedItems, scopeUid, lineSide).items;
+  let scopedItems = syncScopedItems(prev.items, next.items, currentScopedItems, scopeUid, lineSide, isHandled).items;
 
   const lastOf = (path: readonly string[]): string | undefined => path.length > 0 ? path[path.length - 1] : undefined;
   const isDestinationDivider = (it: { type: string }) => it.type === "destination";
@@ -3248,7 +3270,11 @@ export function syncScopedDestinations<
     dropped.push({ pair: stored, reason: nextUids.has(uid) ? "divider_absent" : "removed_from_order" });
   }
 
-  return { items: scopedItems, destinations: [...outOfScope, ...synced], dropped };
+  // A row under the pair: its path runs through the pair's divider (ruling 284: per pair, never per document).
+  const settled = synced.map((pair) =>
+    pairSide.settleCollection(pair, inScope.get(pair.uid), scopedItems.filter((it) => stripOrderPrefix(it.path, scopeUid)[0] === pair.uid))
+  );
+  return { items: scopedItems, destinations: [...outOfScope, ...settled], dropped };
 }
 
 /**

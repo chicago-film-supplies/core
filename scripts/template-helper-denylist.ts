@@ -437,6 +437,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "removeOrderScopedItems", // items mutation (write-path)
     "removeOrderScopedDestinations", // destinations mutation (write-path)
     "resyncInvoiceLines", // operator-triggered resync (write-path)
+    "resyncScopedLines", // its engine, both sides
     "canonicalizePayload", // pair-comparison normalization, shared with utils/documentDiff.ts — not rendering
     // Order → invoice projection. Exported for probes and audits
     // (api-cloudrun#481), NOT for rendering: it takes an ORDER line and an order
@@ -688,6 +689,8 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // invoices at once; a template renders one document and holds neither half.
   // Listed in UTIL_MODULES only so the drift guard sees its exports.
   // `utils/billing-freeze.ts` judges what an EDIT of a settled document may change.
+  // `utils/billing-sync.ts` decides what an initiator's edit or cancel does to a billing document.
+  "billing-sync": ["cancelOnBilling", "emptiedBilling", "mergeBillingHead", "resyncRefusal"],
   "billing-freeze": ["billingLineMoneyAgrees", "frozenBillingChanges", "frozenBillingMessage"],
   // `utils/billing-remainder.ts` builds what is LEFT to bill on every source of a
   // billing document from each source's account over all its sibling documents
@@ -920,6 +923,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "rekeyPayableLines",
     "rekeyPayablePointer",
     "syncPurchaseToBills",
+    "resyncPurchaseBillLines",
   ],
   replacements: [
     "billedOutOfService",

@@ -109,6 +109,9 @@ const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
     // inbound ladder (still owed, still a claim) and not outbound (the unit is not
     // in the customer's hands). The owner's decision that the ladders differ here.
     "open_out_of_service_liveness",
+    // C20 (billing rulings 298, 284): the owner's, each named by the conformance pass.
+    "linked_bill_never_voided",
+    "collection_leg_derived",
   ],
   // C6: today's two side differences in reading an initiator's bookings, declared; W2 makes both `same`.
   initiator_derivation: ["books_nothing", "kept_alone"],

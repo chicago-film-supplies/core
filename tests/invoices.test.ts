@@ -134,7 +134,7 @@ function makeItem(
 // Firestore / parallel-DB collisions, so fixed valid ids stay readable.
 
 // Order divider uids (ItemUid — UUID form).
-const PF: OrderInvoiceFieldSync = { holidays: [] };
+const PF: OrderInvoiceFieldSync = { holidays: [], isHandled: () => false };
 
 const ORDER_DIV_1 = "00000000-0000-4000-8000-00000000d101";
 const ORDER_DIV_2 = "00000000-0000-4000-8000-00000000d102";

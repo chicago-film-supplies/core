@@ -58,7 +58,6 @@ import {
   PurchaseSchema,
   type SubstitutedForEntryType,
   isPurchaseLine,
-  purchaseDocumentLines,
   isKitHeaderLine,
   payableLineUid,
   withRowSourcePath,
@@ -72,8 +71,11 @@ import {
   type PathForwardMap,
   sliceSubstitutedFor,
 } from "./substitutions.ts";
-import { classifySharedFields, fieldsUnder, sameSharedValue, type SharedField } from "./shared-fields.ts";
+import { keepProjectionCollection, classifySharedFields, fieldsUnder, sameSharedValue, type SharedField } from "./shared-fields.ts";
+import { type EmptiedBilling, emptiedBilling, mergeBillingHead } from "./billing-sync.ts";
 import {
+  resyncScopedLines,
+  type ScopedResyncSide,
   computePurchaseDocumentItemPaths,
   invoiceIsFrozen,
   type LineClaimSide,
@@ -1070,11 +1072,13 @@ export interface PurchaseBillSync {
   bill: PurchaseBill;
   changed: boolean;
   /**
-   * The sync would have removed the bill's every line (each followed a canceled
-   * purchase line), so the bill was left as it stood: Xero ignores an empty
-   * `LineItems`, which is how invoice #2396 froze. The caller reports it.
+   * The sync would leave the bill billing nothing (`emptiedBilling`, ruling 263),
+   * so `bill` is as it stood: the writer voids it, or reports a linked one it
+   * keeps. `null` otherwise.
    */
-  kept_no_lines?: true;
+  emptied: EmptiedBilling | null;
+  /** Its purchase's new supplier was not taken (`mergeBillingHead`). */
+  counterparty_kept: boolean;
 }
 
 /** {@link syncPurchaseToBills}' inputs. */
@@ -1097,6 +1101,11 @@ export interface SyncPurchaseToBillsArgs {
    * compare needs Xero, so it runs before the transaction this sync runs in.
    */
   linked_cleared?: ReadonlySet<string>;
+  /**
+   * Has the warehouse handled the purchase line at this PREVIOUS path
+   * (`computeCustodyEdit`'s `isHandled`)? Removing one leaves its billing (ruling 341).
+   */
+  isHandled: (path: readonly string[]) => boolean;
 }
 
 /**
@@ -1120,6 +1129,7 @@ export function purchaseBillSharedPairFields(): readonly SharedField[] {
 const PAYABLE_PAIR_SIDE: ScopedPairSide<PurchaseDestination, PurchaseDocDestination> = {
   fields: purchaseBillSharedPairFields,
   project: purchasePairForBill,
+  settleCollection: keepProjectionCollection,
 };
 
 /**
@@ -1171,7 +1181,9 @@ function followPurchaseParts(
  * the writer did not clear ({@link SyncPurchaseToBillsArgs.linked_cleared}), and
  * a bill with no block for this purchase. A changed bill is re-pathed and
  * re-priced whole by `priceDocument` at its own date, and its total is the Σ.
- * Pairs follow the invoice's rule, per field (`syncScopedDestinations`).
+ * Pairs follow the invoice's rule, per field (`syncScopedDestinations`), and so
+ * do the subject and the supplier (`mergeBillingHead`, ruling 261). A bill left
+ * billing nothing is reported in `emptied` (ruling 263).
  *
  * `total_cents` and `amount_due_cents` move together (an unfrozen bill has no
  * money settlement, so the identity holds with what is due).
@@ -1179,7 +1191,7 @@ function followPurchaseParts(
 export function syncPurchaseToBills(args: SyncPurchaseToBillsArgs): PurchaseBillSync[] {
   const uidPurchase = args.next.uid;
   return args.bills.map((bill) => {
-    const untouched = { uid: bill.uid, bill, changed: false };
+    const untouched = { uid: bill.uid, bill, changed: false, emptied: null, counterparty_kept: false };
     if (bill.origin === "linked" && !args.linked_cleared?.has(bill.uid)) return untouched;
     if (!purchaseBillIsLive(bill) || invoiceIsFrozen(bill)) return untouched;
     const start = bill.items.findIndex((r) => r.type === "purchase" && r.uid === uidPurchase);
@@ -1197,17 +1209,22 @@ export function syncPurchaseToBills(args: SyncPurchaseToBillsArgs): PurchaseBill
       uidPurchase,
       side,
       PAYABLE_PAIR_SIDE,
-      args.time.holidays,
+      { holidays: args.time.holidays, isHandled: args.isHandled },
     );
     const rows = computePurchaseDocumentItemPaths([
       ...bill.items.slice(0, start + 1),
       ...followPurchaseParts(synced, scoped, args.prev, args.next),
       ...bill.items.slice(end),
     ]);
-    if (purchaseDocumentLines(rows).length === 0 && purchaseDocumentLines(bill.items).length > 0) {
-      return { ...untouched, kept_no_lines: true };
+    const emptied = emptiedBilling("payable", bill, rows);
+    if (emptied !== null) return { ...untouched, emptied };
+    const { head, counterparty_kept } = mergeBillingHead("payable", purchaseBillSharedDocFields(), args.prev, args.next, bill);
+    const rowsMoved = !sameSharedValue(rows, bill.items) || !sameSharedValue(destinations, bill.destinations);
+    if (!rowsMoved) {
+      return Object.keys(head).length === 0
+        ? { ...untouched, counterparty_kept }
+        : { uid: bill.uid, bill: { ...bill, ...head }, changed: true, emptied: null, counterparty_kept };
     }
-    if (sameSharedValue(rows, bill.items) && sameSharedValue(destinations, bill.destinations)) return untouched;
     const priced = priceDocument(rows, {
       document: { kind: "purchase_bill", origin: bill.origin },
       tax: { ...args.tax, asOf: bill.date },
@@ -1215,8 +1232,10 @@ export function syncPurchaseToBills(args: SyncPurchaseToBillsArgs): PurchaseBill
     });
     return {
       uid: bill.uid,
-      bill: { ...bill, items: priced.items, destinations, totals: withTotal(bill.totals, priced.totals) },
+      bill: { ...bill, ...head, items: priced.items, destinations, totals: withTotal(bill.totals, priced.totals) },
       changed: true,
+      emptied: null,
+      counterparty_kept,
     };
   });
 }
@@ -1252,6 +1271,38 @@ export function billTotalsBreakdown(
     taxes: priced.taxes,
     transaction_fees: priced.transaction_fees,
   };
+}
+
+// ── The bill resync (billing ruling 268) ─────────────────────────
+
+/**
+ * The line keys a bill OWNS, which a resync carries over: the receivable
+ * `INVOICE_ONLY_ITEM_FIELDS`' twin. Which Xero line it is, and the purchase lines
+ * it stands in for. A row's records (`out_of_service`) are its purchase line's.
+ */
+const BILL_ONLY_ITEM_FIELDS = ["xero_line_id", "substituted_for"] as const satisfies readonly (keyof PurchaseDocumentProductItem)[];
+
+const PAYABLE_RESYNC: ScopedResyncSide<PurchaseRow, PurchaseDocumentRow> = {
+  scopeType: "purchase",
+  project: projectPurchaseRowForBill,
+  ownFields: BILL_ONLY_ITEM_FIELDS,
+};
+
+/**
+ * **Re-project a purchase's lines onto one of its bills, on demand** —
+ * `resyncInvoiceLines`' twin: the whole purchase, or only the lines at
+ * `targetPaths` (full, divider-scoped paths). Each takes its purchase line's whole
+ * quantity and price, and every override on it is discarded.
+ *
+ * The caller re-paths the rows (`computePurchaseDocumentItemPaths`) and re-prices
+ * the bill, and asks `resyncRefusal` first.
+ */
+export function resyncPurchaseBillLines(
+  currentBillItems: readonly PurchaseDocumentRow[],
+  purchase: Pick<Purchase, "uid" | "items">,
+  targetPaths?: readonly string[][],
+): PurchaseDocumentRow[] {
+  return resyncScopedLines(PAYABLE_RESYNC, currentBillItems, purchase.items, purchase.uid, targetPaths);
 }
 
 // ── Re-keying payable lines by product (W4K) ─────────────────────

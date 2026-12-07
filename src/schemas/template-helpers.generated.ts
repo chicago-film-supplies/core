@@ -30,6 +30,9 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
   "billing-remainder": [
 
   ],
+  "billing-sync": [
+
+  ],
   "booking-id": [
 
   ],
@@ -384,6 +387,7 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
   "shared-fields": [
     { name: "canonicalizePayload", expr: "it.shared-fields.canonicalizePayload(value)", desc: "**The ONE comparison rule** (ruling 204 F4.5): a key-sorted deep copy with `null`/`undefined`/absent collapsed to absent, so two values compare equal iff they say the same thing. The three-way merge, the line-edit diff and the destination-pair diff (`@cfs/core/utils/invoices` re-exports it) all read it; there were three copies.", returns: "unknown" },
     { name: "deriveProjectionCollection", expr: "it.shared-fields.deriveProjectionCollection(merged, stored, projectionItems)", desc: "**Settle a projection pair's collection leg after the three-way merge** — the fulfillment's or invoice's answer to what the order's `normalizeCollectionLegs` (`@cfs/core/utils/orders`) decides on the order.", returns: "P" },
+    { name: "keepProjectionCollection", expr: "it.shared-fields.keepProjectionCollection(merged, stored, projectionItems)", desc: "{@link deriveProjectionCollection}'s KEEP alone: the leg, its dates and its windows stay while the projection's own items need them. The whole rule on the payable side, whose pairs carry no customer flag to derive (`KEPT_SEPARATE.collection_leg_derived`).", returns: "P" },
   ],
   "stock": [
     { name: "availableSetsOf", expr: "it.stock.availableSetsOf(parent, components)", desc: "How many whole SETS a window can supply: the parent's own availability and `floor(component available × sets ÷ quantity)` for each component, minimised — moved from the manager's `availableSetsOf` (stock campaign P1).", returns: "number | null" },

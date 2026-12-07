@@ -207,6 +207,8 @@ Every difference between the ladders that stays, with its reason (P1). A `gap` n
 | `finalize_transaction_shape` | business | Purchase finalize is a read-write transaction and order finalize is lock-free, behind one finalize hook (ruling 231). | ruling 295 (O11): unified or re-declared |
 | `ap_aging_and_statements` | gap | Aging and statements exist for receivables only; payables have neither (ruling 295, O11). | ruling 295 (O11): unified or re-declared |
 | `open_out_of_service_liveness` | business | An open out-of-service stage is live custody on the inbound ladder and not on the outbound one. A unit a customer lost is in nobody's hands, so an order's `lost` holds the booking open without being live (ruling 212); a subrented unit marked lost, damaged, cleaning or maintenance still supplies and is still owed to its supplier, so the hire's stage is live for the keep and the cancel refusal (ruling 293). Outbound damaged, cleaning and maintenance close instead: the unit is back in CFS's hands. |  |
+| `linked_bill_never_voided` | business | A billing document a purchase or order edit leaves billing nothing is voided, except a bill linked to the supplier's own document in Xero (billing rulings 263, 298): CFS did not write it, so it keeps its lines and an operator settles it. Every invoice is CFS's own. |  |
+| `collection_leg_derived` | business | A billing pair keeps its collection leg while its own rows still rent, on both sides. Only an invoice then derives the customer's return flag from the leg (billing ruling 284): a supplier's leg carries no customer flag. |  |
 
 ### Reading an initiator's bookings
 

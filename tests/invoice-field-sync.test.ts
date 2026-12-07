@@ -34,7 +34,7 @@ const CHAIR = "Chair000000000000001";
 const LAMP = "Lamp0000000000000001";
 const TAX_CLASS = "TaxC1assDefau1tAAAAA";
 
-const FIELD: OrderInvoiceFieldSync = { holidays: [] };
+const FIELD: OrderInvoiceFieldSync = { holidays: [], isHandled: () => false };
 
 // ⚠️ **Five assertions in this file used to run the same case through the ROW
 // mode as a companion control** — proving each per-field green was not vacuous,
@@ -283,4 +283,36 @@ Deno.test("per field: the sync leaves a line's counts as stored — priceDocumen
   assertEquals(lineAt(out.scopedItems, CHAIR)[0].price?.counts, fdwCounts(before), "not propagated from the order line");
   // The pair itself did follow the order, so the pricer will stamp `after`.
   assertEquals((out.destinations[0].dates as { collection_start: string }).collection_start, later);
+});
+
+Deno.test("ruling 341: an order edit that removes a line the warehouse handled leaves it on the invoice", () => {
+  const prev: OrderShape = { items: [divider(DEST_A), line(CHAIR, DEST_A), line(LAMP, DEST_A)], destinations: [pair(DEST_A, dates(...WINDOW, 1))] };
+  const next: OrderShape = { ...prev, items: [divider(DEST_A), line(LAMP, DEST_A)] };
+  const uids = (isHandled: (path: readonly string[]) => boolean) => sync(prev, next, invoiceOf(prev), { holidays: [], isHandled }).scopedItems.map((it) => it.uid);
+  assertEquals(uids(() => false), [DEST_A, LAMP]);
+  assertEquals(uids((path) => path.at(-1) === CHAIR), [DEST_A, CHAIR, LAMP]);
+  // A removed leg keeps its pair with the line.
+  const gone: OrderShape = { items: [divider(DEST_B), line(LAMP, DEST_B)], destinations: [pair(DEST_B, dates(...WINDOW, 1))] };
+  const both: OrderShape = { items: [...prev.items, ...gone.items], destinations: [...prev.destinations, ...gone.destinations] };
+  const r = sync(both, gone, invoiceOf(both), { holidays: [], isHandled: (path) => path.at(-1) === CHAIR });
+  assertEquals(r.scopedItems.map((it) => it.uid).sort(), [DEST_A, CHAIR, DEST_B, LAMP].sort());
+  assertEquals(r.destinations.map((d) => d.uid).sort(), [DEST_A, DEST_B]);
+});
+
+Deno.test("ruling 284: an invoice's collection leg is judged per PAIR: a rental on another leg does not hold it", () => {
+  const sold = { ...line(CHAIR, DEST_A), type: "sale" } as unknown as LineItem;
+  const order = (a: LineItem, collects: boolean): OrderShape => ({
+    items: [divider(DEST_A), a, divider(DEST_B), line(LAMP, DEST_B)],
+    destinations: [{ ...pair(DEST_A, dates(...WINDOW, 1)), ...(collects ? {} : { collection: null, customer_returning: null }) } as DocDestinationType, pair(DEST_B, dates(...WINDOW, 1))],
+  });
+  const prev = order(line(CHAIR, DEST_A), true);
+  const legA = (inv = invoiceOf(prev), isHandled = () => false) =>
+    sync(prev, order(sold, false), inv, { holidays: [], isHandled }).destinations.find((d) => d.uid === DEST_A)!;
+  assertEquals([legA().collection, legA().customer_returning], [null, null]);
+  // The invoice kept renting the chair, so its own leg stays.
+  const overridden = invoiceOf(prev);
+  overridden.items = overridden.items.map((it) => it.uid === CHAIR ? { ...it, type: "rental", name: "Mine" } : it) as typeof overridden.items;
+  const removed: OrderShape = { ...order(sold, false), items: [divider(DEST_A), divider(DEST_B), line(LAMP, DEST_B)] };
+  const kept = sync(prev, removed, overridden).destinations.find((d) => d.uid === DEST_A)!;
+  assertEquals([kept.collection !== null, kept.customer_returning], [true, false]);
 });
