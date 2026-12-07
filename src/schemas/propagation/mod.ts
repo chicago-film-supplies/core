@@ -56,6 +56,7 @@ import { recurrences } from "./recurrences.ts";
 import { uploadcare } from "./uploadcare.ts";
 import { stock } from "./stock.ts";
 import { units } from "./units.ts";
+import { hireCustody } from "./hire-custody.ts";
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -86,9 +87,9 @@ export { aggregates } from "./aggregates.ts";
  * Every propagation source file, in declaration order.
  *
  * `propagation/stock.ts` declares the four stock edges once and exports `STOCK_STEPS`, the
- * shared step tuple its seven firing transactions reference. It is the only
- * file that exports anything besides its module, and that is deliberate — see
- * its own docstring.
+ * shared step tuple its seven firing transactions reference;
+ * `propagation/hire-custody.ts` exports `HIRE_CUSTODY_STEPS` for the same
+ * reason. No other file exports anything besides its module.
  */
 const MODULES: readonly PropagationModule[] = [
   orders,
@@ -119,6 +120,7 @@ const MODULES: readonly PropagationModule[] = [
   uploadcare,
   stock,
   units,
+  hireCustody,
 ];
 
 /** Every transaction across every module. */

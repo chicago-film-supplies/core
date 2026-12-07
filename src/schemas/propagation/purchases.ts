@@ -73,6 +73,7 @@
  */
 import type { CollectionRule, EnforcementRef, PropagationModule, TransactionDefinition } from "./types.ts";
 import { STOCK_STEPS } from "./stock.ts";
+import { HIRE_CUSTODY_STEPS } from "./hire-custody.ts";
 
 /** The receipt co-write, asserted end to end on two partial deliveries. */
 /** The reversal lever, asserted together with the refusal of the standalone path. */
@@ -125,7 +126,7 @@ const SETTLE_MOVES_THE_BOOKING: EnforcementRef = {
   ref:
     "api-cloudrun/tests/integration/purchases/subrents.test.ts::settle — a damaged rented unit and a lost one go back to the supplier from their records, and the PO closes",
   clause:
-    "each settle is one `return_to_supplier` naming the record, the purchase, its supplier, the Subrent row and its inbound booking; the booking moves lost → lost_unrecovered or damaged → damaged_settled in the same commit, the return card follows from the finalize, quantity_rented_in falls and the owned basis does not; lowering the bucket writes the settle's typed undo and restores all three; a settle naming no purchase or row, a Buy row, another product's row, or more than the booking holds held is refused",
+    "each settle is one `return_to_supplier` naming the record, the purchase, its supplier, the Subrent row and its inbound booking; the booking moves lost → lost_unrecovered or damaged → damaged_settled in the same commit, the return card follows from the finalize, quantity_rented_in falls and the owned basis does not; lowering the bucket writes the settle's typed undo and restores all three; a record naming no hire, or more than its booking holds, is refused",
   gates: true,
 };
 
@@ -142,14 +143,14 @@ const settleToInboundBookingRules: CollectionRule[] = [
     target: "bookings",
     mode: "co-write",
     invariant:
-      "A rise in a record's `returned_to_supplier` settles that many RENTED units on the Subrent row the save names (`uid_purchase` + `path_source_item`, input-only, ruling 65): one `return_to_supplier` naming the record, the purchase (exactly one), its supplier, the row and the row's inbound booking, written in ONE commit with that booking's settle step by the record's reason, `lost_to_lost_unrecovered` or `damaged_to_damaged_settled` (a unit received damaged included; an offer of the latter also takes `held` units, marking them `held_to_damaged` first, `draws_through`), through core's `applyInboundCustodyActions`. The purchase, its receipt and its return card follow from the committed booking (`finalize-purchase`). Refused on a row that is not a Subrent of the record's product, on a row with no inbound booking, on a reason the inbound ladder has no key for (cleaning, maintenance), past what the booking holds for that step, and past the ledger's `quantity_rented_in`. Lowering the bucket walks back the newest settles with their TYPED undo, `return_to_supplier_undo`, each naming the settle it undoes in sources[] and moving that booking back in the same commit. A settle carries no cost and posts nothing to Xero; what the supplier charges for the unit is a line on its bill.",
+      "A rise in a record's `returned_to_supplier` settles that many RENTED units with the hire the record already names (`recordHire`: named at the loss, rulings 212 and 327; there is no purchase picker). One `return_to_supplier` per reason, naming the record, the purchase (exactly one), its supplier, the row and its inbound booking, written in ONE commit with that booking's step by the record's reason (`RETURN_TO_SUPPLIER_TRANSITIONS` and the lost settle, through core's `applyInboundCustodyActions`): `lost → lost_unrecovered`, `damaged → damaged_settled`, and a unit still in cleaning or maintenance straight to `ended`, sent back with no charge expected (ruling 326). The same step sent from the receipt raises the bucket. The purchase, its receipt and its return card follow from the committed booking (`finalize-purchase`), and the customer's side of a loss closes with it (`hire-custody:bookings-to-bookings`). Refused on a record naming no hire, past what the booking holds for that step, and past the ledger's `quantity_rented_in`. Lowering the bucket walks back the newest settles with their TYPED undo, `return_to_supplier_undo`, each naming the settle it undoes in sources[] and moving that booking back in the same commit. A settle carries no cost and posts nothing to Xero; what the supplier charges for the unit is a line on its bill.",
     enforced_by: [RETURN_BOUNDED, SETTLE_MOVES_THE_BOOKING],
     transaction: "update-out-of-service-record",
     fields: [
       {
         source: ["breakdown", "returned_to_supplier"],
         target: ["breakdown", "lost_unrecovered"],
-        transform: "± the bucket's change off `lost` onto `lost_unrecovered`, or off `damaged` onto `damaged_settled`, by the record's reason, on the booking of the row the settle names",
+        transform: "± the bucket's change off `lost` onto `lost_unrecovered`, off `damaged` onto `damaged_settled`, or off `cleaning` / `maintenance` onto `ended`, by the record's reason, on its hire's booking",
       },
       {
         source: ["uid"],
@@ -303,8 +304,9 @@ const updateInboundBookingRules: CollectionRule[] = [
     target: "out-of-service",
     mode: "co-write",
     invariant:
-      "A unit received damaged (`staged_to_damaged`, ruling 80) opens one out-of-service record per step: its id and number are the step's `receive_flag` movement's, its reason `damaged`, its units flagged where the receipt put them (away on an uncounted product), its sources the purchase and the inbound booking (never `bookings:`, which core reads as the outbound owner), its supplier the purchase's, with its default thread. `damaged_to_staged` cancels the row's open records newest first, whole (or the one `uid_out_of_service` names), and re-opens what it did not undo on a new record under the remainder sub-session, inheriting the oldest consumed record's details and shelf, as the outbound loss undo does (api-cloudrun#1218); a record with resolved units, or one no receipt of this row opened, is a 400. " +
-      "A `damaged` exchange TAKE-BACK (C16, rulings 81-83) is the second writer: received on a `same_trip` exchange line, it first settles X's units received damaged on their own records (`damaged → damaged_settled`), then flags X's clean `held` units in place on a NEW record (a standalone `flag`, sourced to the record and X's inbound booking, never a purchase), marks them on the booking (`held → damaged`, `subrent_damaged`) and settles that record (`return_to_supplier`, `damaged → damaged_settled`) in the same commit, so no record is born terminal. Every take-back movement names the exchange line's inbound booking in sources[]; the record never does.",
+      "A unit received damaged (`staged_to_damaged`, ruling 80) opens one out-of-service record per step: its id and number are the step's `receive_flag` movement's, its reason `damaged`, its units flagged where the receipt put them (away on an uncounted product), its sources the purchase and the inbound booking, its supplier the purchase's, with its default thread. `damaged_to_staged` cancels the row's open records newest first, whole (or the one `uid_out_of_service` names), and re-opens what it did not undo on a new record under the remainder sub-session, inheriting the oldest consumed record's details and shelf, as the outbound loss undo does (api-cloudrun#1218); a record with resolved units, or one no receipt of this row opened, is a 400. " +
+      "A MARK on a Subrent unit on CFS's shelf (rulings 319, 322) opens its hire's record under the mark's id, beside the standalone movement that flags the unit or sends it away; its undo cancels that record as above. A mark on a BOUGHT line is no step of this lever: it is a standalone record naming the receipt in `found_during` (`ownedMarkOffers`). " +
+      "A `damaged` exchange TAKE-BACK (C16, rulings 81-83) is the second writer: received on a `same_trip` exchange line, it first settles X's units received damaged on their own records (`damaged → damaged_settled`), then flags X's clean `held` units in place on a NEW record (a standalone `flag`, sourced to the record and X's hire, its inbound booking and purchase), marks them on the booking (`held → damaged`, `subrent_damaged`) and settles that record (`return_to_supplier`, `damaged → damaged_settled`) in the same commit, so no record is born terminal. Every take-back movement names the exchange line's inbound booking in sources[]; the record never does.",
     enforced_by: [RECEIVE_DAMAGED_RECORD, EXCHANGE_TAKE_BACK],
     transaction: "update-inbound-booking",
     fields: [
@@ -463,11 +465,12 @@ const updatePurchaseBillRules: CollectionRule[] = [
     target: "out-of-service",
     mode: "co-write",
     invariant:
-      "The payable twin of `update-order:row-moves-to-out-of-service` (ruling 80: the sides stay aligned). A record caused on an inbound booking (a unit received damaged, a take-back) names its purchase row (`path_source_item`, ruling 65a D8); when that row moves within its pair, the record is re-pointed to the new path in the same commit, from the map the receipt row-move pair is posted from. A move that changes the grain leaves a handled row where it stands (ruling 334), so a record's row never has to follow one.",
+      "The payable twin of `update-order:row-moves-to-out-of-service` (ruling 80: the sides stay aligned). A record caused on an inbound booking (a unit received damaged, a take-back) names its purchase row (`path_source_item`, ruling 65a D8); when that row moves within its pair, the record is re-pointed to the new path in the same commit, from the map the receipt row-move pair is posted from, and so is one FOUND while working on that row (`found_during`, ruling 322). A move that changes the grain leaves a handled row where it stands (ruling 334), so a record's row never has to follow one.",
     enforced_by: [RECORD_FOLLOWS_PURCHASE_ROW_MOVE],
     transaction: "update-purchase",
     trigger: "a purchase row a record names changes path within its pair",
     fields: [
+      { source: ["items", "path"], target: ["found_during", "path_source_item"], transform: "the row's new path, where the record was found during its old one" },
       { source: ["items", "path"], target: ["path_source_item"], transform: "the row's new path, where the record named its old one" },
     ],
   },
@@ -840,11 +843,11 @@ const extendSubrentRules: CollectionRule[] = [
     target: "bookings",
     mode: "co-write",
     invariant:
-      "For each inbound booking grain a moved row belongs to, A's booking gives up k units of `held` and leg B's (the same grain on the new leg) is created holding `held: k`. The rebook is applied to the purchase's stored-booking view and per-row custody BEFORE the floors, the receipt sync and the reconcile read them, so the receipt keeps no `quantity_ordered: 0` row, B's booking carries its units rather than ordering k fresh ones, and the row floors read each row's units where they now stand. k never exceeds A's `held` at that grain, and the receipt row must agree with the purchase row. On a serialized product the operator names the units, each in A's `units.held`.",
+      "For each inbound booking grain a moved row belongs to, A's booking gives up k units and leg B's (the same grain on the new leg) is created holding them, each at its own stage (`extensionSplit`): `held`, and every unit out of service and not settled, open `lost` included, with its record (ruling 343, `custody-transfer:bookings-to-out-of-service`). A settled unit or one sent back stays on A. The rebook is applied to the purchase's stored-booking view and per-row custody BEFORE the floors, the receipt sync and the reconcile read them, so the receipt keeps no `quantity_ordered: 0` row, B's booking carries its units rather than ordering k fresh ones, and the row floors read each row's units where they now stand. k never exceeds what A carries at that grain (`INBOUND_REBOOK.carries`), and the receipt row must agree with the purchase row. On a serialized product the operator names the units, each in one of A's carried sets.",
     enforced_by: [SUBRENT_REBOOK_MOVES_CUSTODY],
     transaction: "extend-subrent",
     fields: [
-      { source: ["items", "quantity"], target: ["breakdown", "held"], transform: "A: held − k; B: held = k" },
+      { source: ["items", "quantity"], target: ["breakdown"], transform: "A: each carried stage − its share of k; B: the same shares" },
       { source: ["destinations", "dates"], target: ["dates"], transform: "B's booking takes leg B's window: A's delivery, the extension's collection" },
     ],
   },
@@ -854,7 +857,7 @@ const extendSubrentRules: CollectionRule[] = [
     target: "transactions",
     mode: "co-write",
     invariant:
-      "The re-attribution is journaled per moved ROW as a pair in one session: `subrent_rebook_out` on A's booking (custody {held → null}, `path_source_item` A's row) and `subrent_rebook_in` on B's ({null → held}, B's row, `sources[]` naming A under `bookings` exactly once). No lines and no ledger effect: nothing moved physically. On a serialized product both halves name the units and the roster is folded in the purchase transaction. The out half takes the lower number.",
+      "The re-attribution is journaled per moved ROW as a pair in one session: per stage carried, `subrent_rebook_out` on A's booking (custody {stage → null}, `path_source_item` A's row) and `subrent_rebook_in` on B's ({null → stage}, B's row, `sources[]` naming A under `bookings` exactly once). No lines and no ledger effect: nothing moved physically. On a serialized product both halves name the units and the roster is folded in the purchase transaction. The out half takes the lower number.",
     enforced_by: [SUBRENT_REBOOK_JOURNAL, SUBRENT_CUSTODY_REPLAY],
     transaction: "extend-subrent",
     fields: [
@@ -869,7 +872,7 @@ const extendSubrentRules: CollectionRule[] = [
     target: "bookings",
     mode: "co-write",
     invariant:
-      "For each inbound booking on leg B, its `held` (every unit it holds; nothing else may be non-zero) returns to leg A's booking at the same grain, which gains it or is re-created holding it, and B's falls to zero and is deleted by the reconcile as plan-only. Refused unless B is still exactly what the extension made (only `subrent_rebook_in` on its bookings, nothing sent back or settled since, no live bill billing B). A flat line's money merges back as the sum of A's and B's amounts, the extension charge included.",
+      "For each inbound booking on leg B, every unit it holds (at the stages an extension carries; nothing else may be non-zero) returns to leg A's booking at the same grain, which gains it or is re-created holding it, and B's falls to zero and is deleted by the reconcile as plan-only. Refused unless B is still exactly what the extension made (only `subrent_rebook_in` on its bookings, nothing sent back or settled since, no live bill billing B). A flat line's money merges back as the sum of A's and B's amounts, the extension charge included.",
     enforced_by: [SUBRENT_UNDO_ROUND_TRIP],
     transaction: "undo-extend-subrent",
     fields: [
@@ -899,6 +902,7 @@ const extendSubrentTransaction: TransactionDefinition = {
   steps: [
     "extend-subrent:rebook-to-inbound-bookings",
     "extend-subrent:inbound-bookings-to-transactions",
+    "custody-transfer:bookings-to-out-of-service",
     "units:transactions-to-roster",
     ...STOCK_STEPS,
     ...PURCHASE_CUSTODY_STEPS,
@@ -914,6 +918,7 @@ const undoExtendSubrentTransaction: TransactionDefinition = {
   steps: [
     "undo-extend-subrent:rebook-to-inbound-bookings",
     "undo-extend-subrent:inbound-bookings-to-transactions",
+    "custody-transfer:bookings-to-out-of-service",
     "units:transactions-to-roster",
     ...STOCK_STEPS,
     ...PURCHASE_CUSTODY_STEPS,
@@ -937,7 +942,7 @@ const closePurchaseTransaction: TransactionDefinition = {
 const updateInboundBookingTransaction: TransactionDefinition = {
   id: "update-inbound-booking",
   description:
-    "The inbound lever (`PUT /purchase-receipts/{uid}/bookings`, ruling 75): operator custody steps on a purchase's inbound bookings — receive, put away, send back, a flag on arrival, and each one's undo. A flag on arrival opens an out-of-service record (ruling 80); its undo cancels it, re-opening any remainder. A settle is the out-of-service record's (`update-out-of-service-record:record-to-inbound-booking`), and reaches this lever only as an exchange TAKE-BACK: receiving a `same_trip` exchange line takes X back in the same request (C16, rulings 81-83) — a `send_back` for a `cleaning`/`maintenance` entry, and for `damaged` a settle of X's units received damaged then a flag and settle of clean stock; on a serialized X the operator sends those actions, paired with the receive. Each step writes its movement and folds it onto the ledger and the shelves through the one ledger writer, claiming `stock-locks/{P}`; then the purchase is finalized from its committed bookings. A receipt posts nothing to Xero. Fires on: every custody step on an inbound booking. The unit roster steps fire when a step names units.",
+    "The inbound lever (`PUT /purchase-receipts/{uid}/bookings`, ruling 75): operator custody steps on a purchase's inbound bookings — receive, put away, send back, a flag on arrival, a Subrent unit marked lost, damaged, cleaning or maintenance, its settle or return to supplier, and each one's undo (rulings 319, 320, 326). A flag on arrival opens an out-of-service record (ruling 80); its undo cancels it, re-opening any remainder. A mark opens the hire's record, and a settle resolves it and closes the customer's side of a loss. An exchange TAKE-BACK: receiving a `same_trip` exchange line takes X back in the same request (C16, rulings 81-83) — a `send_back` for a `cleaning`/`maintenance` entry, and for `damaged` a settle of X's units received damaged then a flag and settle of clean stock; on a serialized X the operator sends those actions beside the receive. Each step writes its movement and folds it onto the ledger and the shelves through the one ledger writer, claiming `stock-locks/{P}`; then the purchase is finalized from its committed bookings. A receipt posts nothing to Xero. Fires on: every custody step on an inbound booking. The unit roster steps fire when a step names units.",
   steps: [
     "update-inbound-booking:booking-to-transactions",
     "update-inbound-booking:booking-to-out-of-service",
@@ -946,8 +951,11 @@ const updateInboundBookingTransaction: TransactionDefinition = {
     ...STOCK_STEPS,
     "units:transactions-to-roster",
     "units:transactions-to-units",
-    ...PURCHASE_CUSTODY_STEPS,
-    "purchase-card:purchases-to-card",
+    ...HIRE_CUSTODY_STEPS,
+    // The customer's side of a hired unit (ruling 320): the order finalized from its bookings.
+    "update-booking:booking-to-order",
+    "update-order:order-to-fulfillment",
+    "update-booking:booking-to-cards",
   ],
 };
 

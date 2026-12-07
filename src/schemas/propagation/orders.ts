@@ -10,6 +10,7 @@ import type {
   TransactionDefinition,
 } from "./types.ts";
 import { STOCK_STEPS } from "./stock.ts";
+import { HIRE_CUSTODY_STEPS } from "./hire-custody.ts";
 import { FULFILLMENT_TO_CARDS_FIELDS } from "./fulfillments.ts";
 
 // ── What checks these rules ─────────────────────────────────────────
@@ -926,10 +927,11 @@ const rowMoveRules: CollectionRule[] = [
     target: "out-of-service",
     mode: "co-write",
     invariant:
-      "An out-of-service record names the row it was raised from (`path_source_item`, ruling 65a D8), a POINTER that follows its row. When an order row moves within its booking grain, every record naming the OLD path is re-pointed to the NEW one in the same commit, from the writer's old → new path map (`pairItemsAcrossRebuild`) — the map the row-move pair is posted from. A move that changes the grain leaves a handled row where it stands (ruling 334): the custody stays on the kept row, and so does the record, until a carry moves both (`custody-transfer:bookings-to-out-of-service`).",
+      "An out-of-service record names the row it was raised from (`path_source_item`, ruling 65a D8), and may name the row someone was working on when they found its units (`found_during`, ruling 225): POINTERS that follow their row. When an order row moves within its booking grain, every record naming the OLD path in either (`query_by_found_during` finds the second) is re-pointed to the NEW one in the same commit, from the writer's old → new path map (`pairItemsAcrossRebuild`) — the map the row-move pair is posted from. A move that changes the grain leaves a handled row where it stands (ruling 334): the custody stays on the kept row, and so does the record, until a carry moves both (`custody-transfer:bookings-to-out-of-service`).",
     enforced_by: [RECORD_FOLLOWS_ROW_MOVE],
     trigger: "a fulfillment row a record names changes path within its booking grain",
     fields: [
+      { source: ["items", "path"], target: ["found_during", "path_source_item"], transform: "the row's new path, where the record was found during its old one" },
       { source: ["items", "path"], target: ["path_source_item"], transform: "the row's new path, where the record named its old one" },
     ],
   },
@@ -999,7 +1001,7 @@ const custodyTransferRules: CollectionRule[] = [
     target: "out-of-service",
     mode: "co-write",
     invariant:
-      "A record follows the custody it describes (api-cloudrun#1313; ruling 65a D8). When a complete-order grain carry or repoint moves a record's units from booking X to Y, the same write rewrites the record: `bookings:X` → `bookings:Y` in `sources[]` and `query_by_sources`, and `path_source_item` to the target row of the per-(row, bucket) movement that took its units (`custody-transfer:bookings-to-transactions`). The record's mark movement is provenance and is never rewritten, so a record's OWNER is the booking its sources name (`recordOwner`) and its row is the one it states. A substitution moves prepped units only and never carries a record.",
+      "A record follows the custody it describes (api-cloudrun#1313; ruling 65a D8). When a complete-order grain carry or repoint moves a record's units from booking X to Y, the same write rewrites the record: `bookings:X` → `bookings:Y` in `sources[]` and `query_by_sources`, and `path_source_item` to the target row of the per-(row, bucket) movement that took its units (`custody-transfer:bookings-to-transactions`). A record whose loss is already closed goes too: its units sit at `lost_unrecovered`, so the carry matches a record to every stage of its reason (`RECORD_STAGES`), never to the reason's own key alone. A subrent extension moves a hire's records the same way (ruling 343). The record's mark movement is provenance and is never rewritten, so a record's OWNER is the booking its sources name (`recordOwner`) and its row is the one it states. A substitution moves prepped units only and never carries a record.",
     enforced_by: [RECORD_FOLLOWS_CARRY],
     fields: [
       { source: ["uid"], target: ["sources", "uid"], transform: "`bookings:` entry X → Y" },
@@ -1383,6 +1385,8 @@ const updateBookingTransaction: TransactionDefinition = {
     "cowrite-thread:thread-to-out-of-service",
     "units:transactions-to-roster",
     "units:transactions-to-units",
+    // A hired unit: its hire moves with it, and the purchase is finalized.
+    ...HIRE_CUSTODY_STEPS,
   ],
 };
 
@@ -1432,6 +1436,8 @@ const bulkReturnOrderTransaction: TransactionDefinition = {
     "cowrite-thread:thread-to-out-of-service",
     "units:transactions-to-roster",
     "units:transactions-to-units",
+    // A hired unit: its hire moves with it, and the purchase is finalized.
+    ...HIRE_CUSTODY_STEPS,
   ],
 };
 
@@ -1462,6 +1468,8 @@ const bulkFulfillmentBookingsTransaction: TransactionDefinition = {
     "cowrite-thread:thread-to-out-of-service",
     "units:transactions-to-roster",
     "units:transactions-to-units",
+    // A hired unit: its hire moves with it, and the purchase is finalized.
+    ...HIRE_CUSTODY_STEPS,
   ],
 };
 
@@ -1505,6 +1513,8 @@ const crossOrderBookingsTransaction: TransactionDefinition = {
     "cowrite-thread:thread-to-out-of-service",
     "units:transactions-to-roster",
     "units:transactions-to-units",
+    // A hired unit: its hire moves with it, and the purchase is finalized.
+    ...HIRE_CUSTODY_STEPS,
   ],
 };
 

@@ -256,6 +256,12 @@ export type RuleId =
   | "update-inbound-booking:booking-to-out-of-service"
   | "create-receipt-exchange:leg-self"
   | "update-out-of-service-record:record-to-inbound-booking"
+  // hire-custody.ts
+  | "hire-custody:bookings-to-bookings"
+  | "hire-custody:bookings-to-transactions"
+  | "hire-custody:bookings-to-out-of-service"
+  | "hire-custody:record-to-bookings"
+  | "hire-custody:owner-to-bookings"
   // out-of-service.ts
   | "create-out-of-service-record:sources-to-record"
   | "create-out-of-service-record:products-to-record"

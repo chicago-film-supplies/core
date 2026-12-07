@@ -13,11 +13,11 @@
  * `"complete"` and `breakdown.returned_to_service > 0` or
  * `breakdown.written_off > 0`, an inventory transaction is cowritten so the
  * ledger movement is the same source of truth any other manual transaction
- * would produce. Per the OOS lifecycle, the booking that originated the loss
- * is NOT updated — the booking already records the loss in its own
- * breakdown.
+ * would produce. The record's bookings move where the record decides them: a
+ * unit found or back on its hire, a settle, or a change of owner
+ * (`propagation/hire-custody.ts`).
  *
- * `reclassify-out-of-service-record` — the one exception: a REASON edit among
+ * `reclassify-out-of-service-record` — through the order's lever: a REASON edit among
  * damaged/cleaning/maintenance on a record a booking's mark opened. The
  * booking's buckets are the condition its units came back in, and the operator
  * is correcting that, so the booking moves with the record (custody-actions
@@ -36,6 +36,7 @@ import type {
   TransactionDefinition,
 } from "./types.ts";
 import { STOCK_STEPS } from "./stock.ts";
+import { HIRE_CUSTODY_STEPS } from "./hire-custody.ts";
 
 // ── What checks these rules ─────────────────────────────────────────
 
@@ -103,7 +104,7 @@ const createOutOfServiceRules: CollectionRule[] = [
     target: "out-of-service",
     mode: "co-write",
     invariant:
-      "Sources are a 0..N polymorphic list ({collection, uid, label}) — empty for ad-hoc, [orders] for manually-attached, [bookings, orders] when born from a booking PUT. query_by_sources is rebuilt from sources on every write for Firestore array-contains filtering.",
+      "Sources are a 0..N polymorphic list ({collection, uid, label}) — empty for ad-hoc, [orders] for manually-attached, [bookings, orders] when born from a booking PUT, and its hire's [bookings, purchases] when the units are hired (`hire-custody:bookings-to-out-of-service`). `found_during` is the document the units were found while working on, never one that may bill for them (rulings 225, 322), with `query_by_found_during` its flat key. query_by_sources is rebuilt from sources on every write for Firestore array-contains filtering.",
     enforced_by: [OOS_SOURCES_SHAPE],
     transaction: "create-out-of-service-record",
     fields: [
@@ -118,6 +119,8 @@ const createOutOfServiceRules: CollectionRule[] = [
         target: ["query_by_sources"],
         transform: "sources.map(s => `${s.collection}:${s.uid}`)",
       },
+      { source: [], target: ["found_during"], transform: "from input, or null" },
+      { source: ["found_during"], target: ["query_by_found_during"], transform: "`foundDuringKey`" },
       { source: [], target: ["uid_product"] },
       { source: [], target: ["reason"] },
       { source: [], target: ["quantity"] },
@@ -216,6 +219,8 @@ const createOutOfServiceTransaction: TransactionDefinition = {
     "cowrite-thread:out-of-service-to-thread",
     "cowrite-thread:thread-to-out-of-service",
     "units:transactions-to-roster",
+    // A record of hired units, its `hires` named (ruling 327).
+    ...HIRE_CUSTODY_STEPS,
   ],
 };
 
@@ -226,7 +231,7 @@ const updateOutOfServiceRules: CollectionRule[] = [
     target: "transactions",
     mode: "co-write",
     invariant:
-      "Each bucket change is posted in the save that makes it, as the movement that makes it true, read against the record's journal so only the DIFFERENCE is written: into `flagged` a flag {null → reason}; flagged → `away` a send_away; `away` → `returned_to_service` a return_to_service; flagged → `returned_to_service` a clearing flag {reason → null}; into `written_off` a write_off (from the record for away units, from the shelf for flagged ones, clearing their flag); out of `written_off` a reversal; into `returned_to_supplier` a return_to_supplier (a RENTED unit settled to its supplier's account, from the record or the flagged shelf, clearing its flag, naming the Subrent row and stepping its inbound booking — see `update-out-of-service-record:record-to-inbound-booking`); out of `returned_to_supplier` its typed undo, return_to_supplier_undo. A `reason` edit among damaged/cleaning/maintenance is a flag {old → new} on the FLAGGED units only; when some units are away, written off or returned to service the record SPLITS (see `update-out-of-service-record:record-to-record`). Every movement names the record in sources[].",
+      "Each bucket change is posted in the save that makes it, as the movement that makes it true, read against the record's journal so only the DIFFERENCE is written: into `flagged` a flag {null → reason}; flagged → `away` a send_away; `away` → `returned_to_service` a return_to_service; flagged → `returned_to_service` a clearing flag {reason → null}; into `written_off` a write_off (from the record for away units, from the shelf for flagged ones, clearing their flag); out of `written_off` or `returned_to_service` a reversal (a unit found, or ruling 330's undo); into `returned_to_supplier` a return_to_supplier (a RENTED unit settled to its supplier's account, from the record or the flagged shelf, clearing its flag, naming the record's hire and stepping its inbound booking — see `update-out-of-service-record:record-to-inbound-booking`); out of `returned_to_supplier` its typed undo, return_to_supplier_undo. A `reason` edit among damaged/cleaning/maintenance is a flag {old → new} on the FLAGGED units only; when some units are away, written off or returned to service the record SPLITS (see `update-out-of-service-record:record-to-record`). Every movement names the record in sources[].",
     enforced_by: [OOS_COWRITES_MOVEMENT],
     transaction: "update-out-of-service-record",
     fields: [
@@ -351,7 +356,7 @@ const updateOutOfServiceRules: CollectionRule[] = [
 const updateOutOfServiceTransaction: TransactionDefinition = {
   id: "update-out-of-service-record",
   description:
-    "Updates an out-of-service record. Every bucket change and in-place reason edit is posted as the movement that makes it true (flag, send_away, return_to_service, write_off, or a reversal), which cascades through the one ledger writer and the stock update path. No back-propagation to the originating booking — the booking already records the loss in its own breakdown — except a reason edit on a booking-raised record, which is `reclassify-out-of-service-record`. A reason edit with units already away, written off or returned splits the record. A rise in `returned_to_supplier` settles rented units to the subrent purchase the save names, moving the line's inbound booking and the return card in the same commit; lowering it reverses that. The purchase and card steps fire on a settle only. Rebuilds `stock/{P}` via {@link STOCK_STEPS} — fires on: Any OOS quantity/date/status change — including a cancel, which drops the record from the array entirely.",
+    "Updates an out-of-service record. Every bucket change and in-place reason edit is posted as the movement that makes it true (flag, send_away, return_to_service, write_off, or a reversal), which cascades through the one ledger writer and the stock update path. It moves the record's BOOKINGS where the record decides them: a unit returned to service (found, or back on a hire), that undone, a settle, or a change of owner (`hire-custody:*`, rulings 212, 327, 330); a reason edit on a booking-raised record is `reclassify-out-of-service-record`. A reason edit with units already away, written off or returned splits the record. A rise in `returned_to_supplier` settles the units with the hire the record names, moving its inbound booking and the return card in the same commit, and closing the customer's side of a loss; lowering it reverses that. The purchase, order and card steps fire only when a booking moves. Rebuilds `stock/{P}` via {@link STOCK_STEPS} — fires on: Any OOS quantity/date/status change — including a cancel, which drops the record from the array entirely.",
   steps: [
     ...STOCK_STEPS,
     "update-out-of-service-record:record-to-transactions",
@@ -360,6 +365,13 @@ const updateOutOfServiceTransaction: TransactionDefinition = {
     "units:transactions-to-roster",
     "units:transactions-to-units",
     "update-out-of-service-record:record-to-inbound-booking",
+    "hire-custody:record-to-bookings",
+    "hire-custody:owner-to-bookings",
+    ...HIRE_CUSTODY_STEPS,
+    // The customer's side of a hired unit (ruling 320): the order finalized from its bookings.
+    "update-booking:booking-to-order",
+    "update-order:order-to-fulfillment",
+    "update-booking:booking-to-cards",
   ],
 };
 
@@ -478,6 +490,7 @@ const reclassifyOutOfServiceTransaction: TransactionDefinition = {
     "update-order:order-to-fulfillment",
     "update-booking:booking-to-cards",
     "units:transactions-to-roster",
+    ...HIRE_CUSTODY_STEPS,
   ],
 };
 
