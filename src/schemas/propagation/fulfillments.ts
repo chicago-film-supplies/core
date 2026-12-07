@@ -199,7 +199,7 @@ const updateFulfillmentItemsTransaction: TransactionDefinition = {
   id: "update-fulfillment-items",
   description:
     "Picker write to a fulfillment's items. Validates against the underlying order " +
-    "and Product.alternates[], applies optimistic concurrency via version, and " +
+    "and Product.alternates[], or as a line the order lacks (`custody_extra`, ruling 230), applies optimistic concurrency via version, and " +
     "writes the fulfillment and its event cards. After that commit, a changed substitution " +
     "anchor or (path, quantity) set runs updateOrder, which reconciles the order's " +
     "bookings and stock under its own transaction (api-cloudrun#882). A row it moves within its " +

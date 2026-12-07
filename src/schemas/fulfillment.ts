@@ -22,7 +22,7 @@
  * carries its own `version` for optimistic concurrency on picker writes.
  */
 import { z } from "zod";
-import { FirestoreId, ItemUid } from "./_uid.ts";
+import { FirestoreId } from "./_uid.ts";
 import { chicagoInstant, chicagoStartOfDay } from "./_datetime.ts";
 import {
   ActorRef,
@@ -45,6 +45,8 @@ import {
   type SubstitutedForEntryType,
   type ExchangedForEntryType,
   TimestampFields,
+  JurisdictionEnum,
+  type JurisdictionType,
 } from "./common.ts";
 import {
   checkDestinationJoin,
@@ -72,6 +74,7 @@ import {
 // and is not an entrypoint — see its module header.
 import { DestinationDividerArm, GroupDividerArm } from "./_dividers.ts";
 import { LineItemCore } from "./_items.ts";
+import { CustodyPairInputShape, type CustodyPairInputType, CustodyRowInputShape, type CustodyRowInputType } from "./_custody-input.ts";
 
 /**
  * 🔴 **A fulfillment's status IS the order's status, so this reuses
@@ -346,41 +349,12 @@ export const FulfillmentGroupItem: z.ZodType<FulfillmentGroupItemType> =
  * `.default([])` — but no writer can produce one: the manager sends stored
  * lines, and `computeItemPaths` authors `path` on every stored line.
  */
-export interface FulfillmentItemInputLineType {
-  uid: string;
-  path: string[];
-  quantity: number;
-  /**
-   * What this row stands in for, per replaced X (manager#414). Unique by path,
-   * as on the stored line. `[]` for none: every key is stated (ruling 204).
-   */
-  substituted_for: SubstitutedForEntryType[];
-  /**
-   * The damaged rows an exchange line goes out against — see the
-   * stored line's `exchanged_for`. It needs an input channel for the reason this
-   * file records above: a plain `z.object` STRIPS an undeclared key, so without
-   * it a picker write would silently drop the exchange's link to the rows it
-   * goes out against. `[]` off an exchange line.
-   */
-  exchanged_for: ExchangedForEntryType[];
-  /**
-   * Declared so the service can REFUSE it — see the note above. Nullable like the
-   * stored field, so a client echoing a stored line back is refused by the
-   * service's named check rather than by a type error here.
-   */
-  quantity_ordered?: number | null;
-}
+export type FulfillmentItemInputLineType = CustodyRowInputType;
 
-const FulfillmentItemInputLineInner = z.object({
-  uid: ItemUid,
-  path: z.array(ItemUid),
-  quantity: z.number().int().min(0),
-  substituted_for: SubstitutedForList,
-  exchanged_for: ExchangedForList,
-  // The stored line's declaration, optional, so a body carrying it survives the
-  // parse and reaches `updateFulfillmentItems`' explicit refusal.
-  quantity_ordered: z.int().min(0).nullable().optional(),
-});
+// `quantity_ordered` is the stored line's declaration, optional, so a body
+// carrying it survives the parse and reaches `updateFulfillmentItems`' explicit
+// refusal. The shape is the receipt's too (`schemas/_custody-input.ts`).
+const FulfillmentItemInputLineInner = z.object(CustodyRowInputShape);
 
 export const FulfillmentItemInputLine: z.ZodType<FulfillmentItemInputLineType> =
   FulfillmentItemInputLineInner;
@@ -415,6 +389,33 @@ export const UpdateFulfillmentItemsInput: z.ZodType<
 > = z.object({
   lineItems: z.array(FulfillmentItemInputLineInner).default([]),
   version: z.number().int().min(0),
+});
+
+/**
+ * One pair of `PUT /fulfillments/{uid}/destinations`: {@link CustodyPairInputType}
+ * and the keys only an order's pair carries.
+ */
+export interface FulfillmentPairInputType extends CustodyPairInputType {
+  customer_collecting?: boolean;
+  customer_returning?: boolean | null;
+  jurisdiction?: JurisdictionType | null;
+}
+
+/** Body of `PUT /fulfillments/{uid}/destinations`: the pairs to correct, never their membership. */
+export interface UpdateFulfillmentDestinationsInputType {
+  version: number;
+  destinations: FulfillmentPairInputType[];
+}
+
+/** Zod schema for {@link UpdateFulfillmentDestinationsInputType}. */
+export const UpdateFulfillmentDestinationsInput: z.ZodType<UpdateFulfillmentDestinationsInputType> = z.object({
+  version: z.int().min(0),
+  destinations: z.array(z.object({
+    ...CustodyPairInputShape,
+    customer_collecting: z.boolean().optional(),
+    customer_returning: z.boolean().nullable().optional(),
+    jurisdiction: JurisdictionEnum.nullable().optional(),
+  })).min(1),
 });
 
 /** Union of all item types in the fulfillment order view. */

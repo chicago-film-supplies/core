@@ -534,6 +534,7 @@ Deno.test("every step of a transaction run on both sides states its side", () =>
 const PAYABLE_TRANSACTION_REASONS: Readonly<Record<string, string>> = {
   "create-purchase": "the purchase create is its own writer until the initiator writers merge (6e-0c)",
   "update-purchase": "the purchase update is its own writer until the initiator writers merge (6e-0c)",
+  "reconcile-purchase-from-bills": "the twin of `reconcile-order-from-invoices`: each projects one side's billing-only lines onto its own custody document",
   "finalize-purchase": "the inbound-ladder finalize; the outbound `finalize-order` reads a different ladder (C11)",
   "create-purchase-bill": "the bill create (push or link) is its own writer until the billing writers merge (6e-0d)",
   "update-purchase-bill": "the bill edit is its own writer until the billing writers merge (6e-0d)",

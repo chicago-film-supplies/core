@@ -866,3 +866,28 @@ Deno.test("foldRosterUnits: a lineless out-of-service step names units and chang
   }
   assertThrows(() => foldRosterUnits(roster, lineless("subrent_lost", "held", "lost", [1001, 1001])), RosterFoldError, "twice");
 });
+
+Deno.test("ruling 235: a hired unit joins a roster opened at its first receipt, and leaves it when it goes back; a Buy's does too", () => {
+  const step = (code: string, type: RosterMovement["type"], from: boolean, numbers: number[]): RosterMovement => ({
+    uid: `${SESSION}|${code}|${BOOKING}`,
+    type,
+    ladder: "inbound",
+    uid_booking: BOOKING,
+    custody: from ? { from: "held", to: "ended" } : { from: "committed", to: "staged" },
+    service: null,
+    lines: [{ quantity: numbers.length, location: from ? { from: place("locations", SHELF), to: null } : { from: null, to: place("locations", SHELF) }, units: numbers }],
+    units: numbers.map((n) => ({ uid_unit: `unit-${n}`, number: n, serial_number: null })),
+    sources: [],
+  });
+  const opened = foldRosterUnits({}, { ...boundary("enroll", []), lines: [], units: [] });
+  for (const [inCode, inType, outCode, outType] of [
+    ["subrent_in", "rented_in", "subrent_out", "rented_out"],
+    ["purchase", "purchase", "purchase_return", "purchase_return"],
+  ] as const) {
+    const received = foldRosterUnits(opened, step(inCode, inType, false, [1, 2]));
+    assertEquals(Object.keys(received), ["1", "2"], inCode);
+    const back = foldRosterUnits(received, step(outCode, outType, true, [1]));
+    assertEquals(Object.keys(back), ["2"], outCode);
+    assertThrows(() => foldRosterUnits(back, step(outCode, outType, true, [1])), RosterFoldError, undefined, "a unit already gone");
+  }
+});

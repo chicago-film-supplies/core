@@ -72,6 +72,7 @@
  * Traced from: api-cloudrun/src/services/purchases.ts
  */
 import type { CollectionRule, EnforcementRef, PropagationModule, TransactionDefinition } from "./types.ts";
+import type { RuleId } from "./ids.ts";
 import { STOCK_STEPS } from "./stock.ts";
 import { HIRE_CUSTODY_STEPS } from "./hire-custody.ts";
 
@@ -351,6 +352,88 @@ const createReceiptExchangeRules: CollectionRule[] = [
 ];
 
 /** The custody projection's steps, as its firing transactions name them. */
+/** The receipt's inputs, asserted on their schemas. */
+const RECEIPT_INPUTS: EnforcementRef = {
+  kind: "test",
+  ref: "core/tests/purchase-receipt.test.ts::the receipt's inputs are the fulfillment's: rows, pairs and the cross-document lever",
+  clause: "the receipt's row and pair inputs accept exactly the fulfillment's keys, plus a new row's type, and strip the rest",
+  gates: true,
+};
+
+/** Why a receipt row exists, asserted on the classifier. */
+const RECEIPT_ROW_SOURCES: EnforcementRef = {
+  kind: "test",
+  ref: "core/tests/custody-row-sources.test.ts::custodyRowSources: the literal table, every ladder × path × signature × pointer",
+  clause: "on both ladders: a row the initiator lacks is custody_extra at `null`, billing_projected at a positive count WITH its pointer, and unexplained without one",
+  gates: true,
+};
+
+const receiptEditRules: CollectionRule[] = [
+  {
+    id: "update-receipt-items:items-self",
+    source: "purchase-receipts",
+    target: "purchase-receipts",
+    mode: "co-write",
+    invariant:
+      "A receiver's edit writes `items`, `version` and the derived arrays of the same receipt in one commit. The submission is the COMPLETE set of the receipt's lines: a stored line it omits is a 409, unless its `substituted_for` entries cover that line's whole quantity. `quantity_ordered` is the server's, and a row the purchase lacks states `null`.",
+    enforced_by: [RECEIPT_INPUTS, RECEIPT_ROW_SOURCES],
+    transaction: "update-receipt-items",
+    fields: [
+      { source: ["items"], target: ["items"] },
+      { source: ["version"], target: ["version"], transform: "incremented" },
+      { source: ["items"], target: ["query_by_items"], transform: "recomputed from the rows" },
+    ],
+  },
+  {
+    id: "update-receipt-destinations:pairs-self",
+    source: "purchase-receipts",
+    target: "purchase-receipts",
+    mode: "co-write",
+    invariant:
+      "A pair edit writes `destinations`, `version` and what is derived from them on the same receipt. An absent key preserves and a present one writes; which fields are editable is the purchase → receipt shared-field classification (`purchaseReceiptSharedFields`), never a list. Row membership is not editable.",
+    enforced_by: [RECEIPT_INPUTS],
+    transaction: "update-receipt-destinations",
+    fields: [
+      { source: ["destinations"], target: ["destinations"] },
+      { source: ["version"], target: ["version"], transform: "incremented" },
+      { source: ["destinations"], target: ["query_by_dates"], transform: "recomputed from the merged pairs" },
+      { source: ["destinations"], target: ["query_by_contacts"], transform: "recomputed from the merged pairs" },
+      { source: ["destinations"], target: ["due_at"], transform: "deriveReceiptDueAt" },
+    ],
+  },
+  {
+    id: "reset-receipt:rebuild-from-purchase",
+    source: "purchases",
+    target: "purchase-receipts",
+    mode: "embed",
+    invariant:
+      "A reset re-projects the receipt from its purchase, discarding every receiver-authored value. Kept: every row the warehouse has handled, at its stored quantity, and every exchange leg the receiver staged. `created_at` and `date` are carried and `version` is bumped, so a concurrent receiver 409s.",
+    transaction: "reset-receipt",
+    fields: [
+      { source: ["items"], target: ["items"], transform: "the purchase's custody rows and dividers, then the kept rows and exchange legs" },
+      { source: ["destinations"], target: ["destinations"], transform: "the purchase's pairs, then the receiver-staged exchange pairs" },
+      { source: ["subject"], target: ["subject"] },
+      { source: [], target: ["version"], transform: "incremented off the stored receipt" },
+    ],
+  },
+  {
+    id: "reconcile-purchase-from-bills:bills-to-receipts",
+    source: "purchase-bills",
+    target: "purchase-receipts",
+    mode: "derive",
+    side: "payable",
+    invariant:
+      "A Buy or Subrent line a bill bills at a path its purchase lacks is projected onto the receipt at its purchase-relative path, at the billed count in both `quantity` and `quantity_ordered`, with a `billing_lines` pointer at every bill line it stands for. The three-way rule holds: a receiver's count survives a bill edit. A line that leaves every bill loses its row, unless the warehouse has handled it. Reads live, aligned bills.",
+    enforced_by: [RECEIPT_ROW_SOURCES],
+    transaction: "reconcile-purchase-from-bills",
+    trigger: "a bill that changes lines or voids, enqueued post-commit per purchase it bills",
+    fields: [
+      { source: ["items"], target: ["items"], transform: "billedByPath(\"payable\", …).document_only, at each line's purchase-relative path" },
+      { source: ["uid"], target: ["items", "billing_lines"], transform: "every bill line the row stands for" },
+    ],
+  },
+];
+
 const PURCHASE_CUSTODY_STEPS = [
   "purchase-custody:purchase-to-receipt",
   "purchase-custody:receipt-to-inbound-bookings",
@@ -934,25 +1017,28 @@ const undoExtendSubrentTransaction: TransactionDefinition = {
   ],
 };
 
+/** What an inbound lever request writes, whether it names one purchase's bookings or several'. */
+const INBOUND_LEVER_STEPS: RuleId[] = [
+  "update-inbound-booking:booking-to-transactions",
+  "buy-return:purchases-to-postings",
+  "update-inbound-booking:booking-to-out-of-service",
+  "create-transaction:transaction-to-ledger",
+  "create-transaction:transaction-to-locations",
+  ...STOCK_STEPS,
+  "units:transactions-to-roster",
+  "units:transactions-to-units",
+  ...HIRE_CUSTODY_STEPS,
+  // The customer's side of a hired unit (ruling 320): the order finalized from its bookings.
+  "update-booking:booking-to-order",
+  "update-order:order-to-fulfillment",
+  "update-booking:booking-to-cards",
+];
+
 const updateInboundBookingTransaction: TransactionDefinition = {
   id: "update-inbound-booking",
   description:
     "The inbound lever (`PUT /purchase-receipts/{uid}/bookings`, ruling 75): operator custody steps on a purchase's inbound bookings — receive, put away, send back (a Buy's leaves CFS ownership and relieves its basis, rulings 227, 246, 338), a flag on arrival, a Subrent unit marked lost, damaged, cleaning or maintenance, its settle or return to supplier, and each one's undo (rulings 319, 320, 326). A flag on arrival opens an out-of-service record (ruling 80); its undo cancels it, re-opening any remainder. A mark opens the hire's record, and a settle resolves it and closes the customer's side of a loss. An exchange TAKE-BACK: receiving a `same_trip` exchange line takes X back in the same request (C16, rulings 81-83) — a `send_back` for a `cleaning`/`maintenance` entry, and for `damaged` a settle of X's units received damaged then a flag and settle of clean stock; on a serialized X the operator sends those actions beside the receive. Each step writes its movement and folds it onto the ledger and the shelves through the one ledger writer, claiming `stock-locks/{P}`; then the purchase is finalized from its committed bookings. A receipt posts nothing to Xero. Fires on: every custody step on an inbound booking. The unit roster steps fire when a step names units.",
-  steps: [
-    "update-inbound-booking:booking-to-transactions",
-    "buy-return:purchases-to-postings",
-    "update-inbound-booking:booking-to-out-of-service",
-    "create-transaction:transaction-to-ledger",
-    "create-transaction:transaction-to-locations",
-    ...STOCK_STEPS,
-    "units:transactions-to-roster",
-    "units:transactions-to-units",
-    ...HIRE_CUSTODY_STEPS,
-    // The customer's side of a hired unit (ruling 320): the order finalized from its bookings.
-    "update-booking:booking-to-order",
-    "update-order:order-to-fulfillment",
-    "update-booking:booking-to-cards",
-  ],
+  steps: [...INBOUND_LEVER_STEPS],
 };
 
 const createReceiptExchangeTransaction: TransactionDefinition = {
@@ -961,6 +1047,64 @@ const createReceiptExchangeTransaction: TransactionDefinition = {
     "Stage a mid-hire EXCHANGE on a purchase receipt (`POST /purchase-receipts/{uid}/exchanges`, ruling 82), the twin of `create-fulfillment-exchange`: a destination pair carrying `exchange: { uid_pair, disposition }`, its divider, and the exchange line(s) under it naming — through `exchanged_for` — the subrent rows they go out against, each entry with its `reason`. Optimistic concurrency via `version`; writes the receipt only. A purchase has ONE card and an exchange leg never drives its due date, so no card step.\n\n" +
     "🔴 The inbound BOOKINGS that follow are not a step: the leg reaches `reconcileInboundBookings` as an INPUT (the receipt's stored-only pairs), converged best-effort after commit, so the next purchase write books it whether or not the converge wins. X is NOT touched here: for `same_trip` it moves when the exchange line is received (the inbound rider, `update-inbound-booking`); for `send_now` by an ordinary send-back later.",
   steps: ["create-receipt-exchange:leg-self"],
+};
+
+const crossReceiptBookingsTransaction: TransactionDefinition = {
+  id: "cross-receipt-bookings",
+  description:
+    "Apply inbound steps on bookings of ANY number of purchases in one operator session (`PUT /purchase-receipts/bookings`, ruling 250): the twin of `cross-order-bookings`, and `update-inbound-booking` with more than one purchase. Rows are chunked by product as an order's are (ruling 329), and each distinct purchase touched is finalized.",
+  steps: [...INBOUND_LEVER_STEPS],
+};
+
+const updateReceiptItemsTransaction: TransactionDefinition = {
+  id: "update-receipt-items",
+  description:
+    "A receiver's edit of a receipt's rows (`PUT /purchase-receipts/{uid}/items`, ruling 215), the twin of `update-fulfillment-items`: a quantity (lowered when units will not arrive, ruling 340), a substitute (ruling 337), or something the supplier sent that the purchase lacks (`custody_extra`). Optimistic concurrency via `version`. In one commit the inbound bookings reconcile to the rows and the purchase reads its status off them, and a receipt's quantity IS supply, so it claims `stock-locks/{P}`. A substitute's received units move as a journaled transfer, folded onto the ledger — fires on: a substitution of a row with received units.",
+  steps: [
+    "update-receipt-items:items-self",
+    ...PURCHASE_CUSTODY_STEPS,
+    "custody-transfer:bookings-to-transactions",
+    "create-transaction:transaction-to-ledger",
+    "create-transaction:transaction-to-locations",
+    ...STOCK_STEPS,
+    "purchase-card:purchases-to-card",
+  ],
+};
+
+const updateReceiptDestinationsTransaction: TransactionDefinition = {
+  id: "update-receipt-destinations",
+  description:
+    "A receiver's correction of a receipt's pairs (`PUT /purchase-receipts/{uid}/destinations`, ruling 215), the twin of `update-fulfillment-destinations`: when the units came, and where. A pair is corrected, never added or removed. An inbound booking's window is its pair's, so in the same commit the bookings take it, and it is supply, so it claims `stock-locks/{P}`.",
+  steps: [
+    "update-receipt-destinations:pairs-self",
+    ...PURCHASE_CUSTODY_STEPS,
+    ...STOCK_STEPS,
+    "purchase-card:purchases-to-card",
+  ],
+};
+
+const resetReceiptTransaction: TransactionDefinition = {
+  id: "reset-receipt",
+  description:
+    "Discard a receipt's receiver-authored values and re-project it from its purchase (`POST /purchase-receipts/{uid}/reset`, ruling 215), the twin of `reset-fulfillment`. It discards overrides, never custody: a handled row stays, a receiver-staged exchange leg is carried whole, and a reset that would delete a booking with history is refused. The bookings reconcile to the result in the same commit.",
+  steps: [
+    "reset-receipt:rebuild-from-purchase",
+    ...PURCHASE_CUSTODY_STEPS,
+    ...STOCK_STEPS,
+    "purchase-card:purchases-to-card",
+  ],
+};
+
+const reconcilePurchaseFromBillsTransaction: TransactionDefinition = {
+  id: "reconcile-purchase-from-bills",
+  description:
+    "Project a purchase's bill-only Buy and Subrent lines onto its receipt so the receiver can match them (ruling 215's `billing_projected`), the twin of `reconcile-order-from-invoices`, and reconcile the inbound bookings to its rows. Bumps no `purchase.version`, reprices nothing and syncs no bill, so it causes no loop and no Xero push — fires on: a bill whose lines change, or that is voided.",
+  steps: [
+    "reconcile-purchase-from-bills:bills-to-receipts",
+    ...PURCHASE_CUSTODY_STEPS,
+    ...STOCK_STEPS,
+    "purchase-card:purchases-to-card",
+  ],
 };
 
 const finalizePurchaseTransaction: TransactionDefinition = {
@@ -982,6 +1126,7 @@ export const purchases: PropagationModule = {
     ...purchaseCustodyRules,
     ...updateInboundBookingRules,
     ...createReceiptExchangeRules,
+    ...receiptEditRules,
     ...updatePurchaseBillRules,
     ...extendSubrentRules,
     ...createPurchaseBillRules,
@@ -995,6 +1140,11 @@ export const purchases: PropagationModule = {
     undoExtendSubrentTransaction,
     updateInboundBookingTransaction,
     createReceiptExchangeTransaction,
+    crossReceiptBookingsTransaction,
+    updateReceiptItemsTransaction,
+    updateReceiptDestinationsTransaction,
+    resetReceiptTransaction,
+    reconcilePurchaseFromBillsTransaction,
     finalizePurchaseTransaction,
     createPurchaseBillTransaction,
     updatePurchaseBillTransaction,

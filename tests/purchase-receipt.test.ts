@@ -7,15 +7,22 @@
  */
 import { assert, assertEquals } from "@std/assert";
 import {
+  CrossOrderBookingUpdateInput,
+  CrossReceiptBookingUpdateInput,
   isPurchaseReceiptLineItem,
   type PurchaseReceipt,
   type PurchaseReceiptItemType,
   type PurchaseReceiptLineItemType,
   PurchaseReceiptSchema,
   schemas,
+  UpdateBookingInput,
+  UpdateFulfillmentDestinationsInput,
+  UpdateFulfillmentItemsInput,
+  UpdatePurchaseReceiptDestinationsInput,
+  UpdatePurchaseReceiptItemsInput,
 } from "../src/schemas/mod.ts";
 import { getTestDoc, type TestDocOptionsWithNow } from "../src/schemas/testing.ts";
-import { deriveReceiptDueAt, receiptQueryByUidStore } from "../src/utils/purchase-receipts.ts";
+import { deriveReceiptDueAt, receiptPathsPricedBy, receiptQueryByUidStore } from "../src/utils/purchase-receipts.ts";
 import { type CustodyRowSource, custodyRowSources } from "../src/utils/custody-row-sources.ts";
 import { mergeSharedFields, purchaseReceiptSharedFields } from "../src/utils/shared-fields.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
@@ -41,6 +48,7 @@ function line(over: Partial<PurchaseReceiptLineItemType> = {}): PurchaseReceiptL
     quantity_ordered: 4,
     stock_method: "bulk",
     exchanged_for: [],
+    substituted_for: [],
     billing_lines: [],
     ...over,
   };
@@ -300,4 +308,68 @@ Deno.test("PurchaseReceiptSchema: due_at and query_by_uid_store are REQUIRED key
   const { query_by_uid_store: _q, ...noStores } = receipt();
   assert(issues(noStores).length > 0);
   assertEquals(issues({ ...receipt(), due_at: null, due_at_fs: null }), []);
+});
+
+// ── the receipt as twin (custody C19: rulings 215, 230, 250, 253, 337, 340) ──
+
+Deno.test("a receipt line states `substituted_for`, and one that does not is refused", () => {
+  assertEquals(issues(receipt([destination, line({ substituted_for: [{ path: [LEG, OTHER], quantity: 1 }] })])), []);
+  const { substituted_for: _gone, ...without } = line();
+  assert(!PurchaseReceiptSchema.safeParse({ ...receipt(), items: [destination, without] }).success);
+});
+
+Deno.test("the receipt's inputs are the fulfillment's: rows, pairs and the cross-document lever", () => {
+  const row = { uid: PRODUCT, path: [LEG, PRODUCT], quantity: 0, substituted_for: [], exchanged_for: [], stray: 1 };
+  for (const [name, input] of Object.entries({ UpdateFulfillmentItemsInput, UpdatePurchaseReceiptItemsInput })) {
+    const parsed = input.parse({ version: 1, lineItems: [row] });
+    assertEquals(Object.keys(parsed.lineItems[0]).sort(), ["exchanged_for", "path", "quantity", "substituted_for", "uid"], name);
+    for (const key of ["uid", "path", "quantity", "substituted_for", "exchanged_for"] as const) {
+      const { [key]: _gone, ...missing } = row;
+      assert(!input.safeParse({ version: 1, lineItems: [missing] }).success, `${name} without ${key}`);
+    }
+    assert(!input.safeParse({ lineItems: [row] }).success, `${name} without a version`);
+  }
+  // A new receipt row says Buy or Subrent: the product alone cannot.
+  const typed = (type: string) => UpdatePurchaseReceiptItemsInput.safeParse({ version: 1, lineItems: [{ ...row, type }] });
+  assertEquals([typed("sale").data?.lineItems[0].type, typed("rental").data?.lineItems[0].type, typed("service").success], ["sale", "rental", false]);
+
+  const window = { uid: LEG, dates: { delivery_start: "2026-12-06T09:00:00.000-06:00" }, customer_collecting: true };
+  for (const [name, input] of Object.entries({ UpdateFulfillmentDestinationsInput, UpdatePurchaseReceiptDestinationsInput })) {
+    const [pair] = input.parse({ version: 1, destinations: [window] }).destinations;
+    assertEquals(pair.dates, { delivery_start: "2026-12-06T09:00:00.000-06:00" }, `${name}: an absent bound stays absent`);
+    assert(!("delivery" in pair), `${name}: an absent endpoint preserves`);
+    const parse = (over: object) => input.safeParse({ version: 1, destinations: [{ uid: LEG, ...over }] }).success;
+    assert(parse({ dates: { collection_end: null }, collection: null }), name);
+    assert(!parse({ dates: { delivery_start: "2026-12-06" } }), `${name}: a bare date is refused`);
+    assert(!parse({ delivery: { uid: null } }), `${name}: an endpoint is stated whole`);
+    assert(parse({ delivery: { uid: null, address: null, instructions: null, contact: null, stray: 1 } }), name);
+  }
+  // The customer flags are an order's alone.
+  const flags = (input: typeof UpdateFulfillmentDestinationsInput | typeof UpdatePurchaseReceiptDestinationsInput) =>
+    "customer_collecting" in input.parse({ version: 1, destinations: [window] }).destinations[0];
+  assertEquals([flags(UpdateFulfillmentDestinationsInput), flags(UpdatePurchaseReceiptDestinationsInput)], [true, false]);
+
+  const PO = "CCCCCCCCCCCCCCCCCCCC";
+  const uid = `${PO}:${PRODUCT}:${LEG}`;
+  const uuid_session = "22222222-2222-4222-8222-222222222222";
+  const extra = { uuid_session, versions: { [PO]: 3 }, date: "2026-12-06T09:00:00.000-06:00", reference: "DN-7" };
+  const actions = [{ transition: "committed_to_staged", quantity: 1, path_source_item: [LEG, PRODUCT] }];
+  for (const [name, input] of Object.entries({ CrossOrderBookingUpdateInput, CrossReceiptBookingUpdateInput })) {
+    const body = { ...extra, updates: [{ uid, version: 0, actions }] };
+    const parsed = input.parse(body);
+    assertEquals([parsed.versions, parsed.reference], [extra.versions, "DN-7"], name);
+    assert(!input.safeParse({ ...body, updates: [] }).success, name);
+    assert(!input.safeParse({ ...body, uuid_session: undefined }).success, name);
+  }
+  // Ruling 253: the order's lever takes a reference too.
+  assertEquals(UpdateBookingInput.parse({ version: 0, uuid_session, actions, reference: "WB-1" }).reference, "WB-1");
+});
+
+Deno.test("receiptPathsPricedBy: a substitute is received at its X's price, so one line prices both rows (ruling 337)", () => {
+  const X = [LEG, PRODUCT];
+  const Y = [LEG, OTHER];
+  const rows = [{ path: X, substituted_for: [] }, { path: Y, substituted_for: [{ path: X, quantity: 2 }] }, { path: [LEG, "Z"] }];
+  assertEquals(receiptPathsPricedBy(X, rows), [X, Y]);
+  assertEquals(receiptPathsPricedBy(Y, rows), [Y]);
+  assertEquals(receiptPathsPricedBy(X, rows.slice(1)), [X, Y], "X's row is gone once it is wholly substituted");
 });

@@ -33,6 +33,7 @@ import {
   type BookingBreakdown,
   type CustodyStage,
   type BookingLadderType,
+  type BookingTypeType,
   type BookingUnitBucketType,
   type BookingUnitSetsType,
   CUSTODY_LADDERS,
@@ -1955,6 +1956,8 @@ export function extensionUndoRefusal(args: {
 /** One booking in a custody transfer: its breakdown (and unit sets) before and after the write. */
 export interface CustodyTransferMember {
   uid: string;
+  /** The booking's line type: which arm a cross-product transfer's halves take. */
+  type: BookingTypeType;
   /** `null` for a booking the write creates. */
   before: BookingBreakdown | null;
   /** `null` for a booking the write deletes. */
@@ -1970,7 +1973,7 @@ export interface CustodyTransferHalf {
    * The kind code the writer builds the half's id from; its type is
    * `MOVEMENT_KINDS[code].type` (an `unprep` half is an `unstage`).
    */
-  code: "rebook_out" | "rebook_in" | "unprep" | "prep";
+  code: MovementKindCode;
   uid_booking: string;
   quantity: number;
   custody: { from: CustodyStage | null; to: CustodyStage | null };
@@ -2005,9 +2008,13 @@ export type CustodyTransferPlan = { ok: true; steps: CustodyTransferStep[] } | {
  * unit-tracked members each half names the units that left or joined the
  * bucket, and the two sides must name the same ones.
  *
- * **Different products** (a substitution): only `staged` may move, as an
- * `unprep` `{staged → committed}` on each giver and a `prep`
- * `{committed → staged}` on each taker. Refused when any custody past `staged`
+ * An inbound transfer takes the inbound pair (`subrent_rebook_out` / `_in`).
+ *
+ * **Different products** (a substitution): only `staged` may move, as the
+ * ladder's own `staged_to_committed` on each giver and `committed_to_staged` on
+ * each taker: an `unprep` and a `prep` on an order, a receipt undone and a
+ * receipt on a purchase (ruling 337; a Buy's cost moves with it, X's relieved
+ * basis onto Y).  Refused when any custody past `staged`
  * would move, or when a member is unit-tracked (its units cannot be renamed
  * onto another product). A sale has no rewind path here: the operator adds a
  * line.
@@ -2018,11 +2025,19 @@ export type CustodyTransferPlan = { ok: true; steps: CustodyTransferStep[] } | {
  * that a cross-product `unprep`/`prep` lands in them.
  */
 export function planCustodyTransfer(args: {
+  ladder: BookingLadderType;
   members: readonly CustodyTransferMember[];
   sameProduct: boolean;
 }): CustodyTransferPlan {
   const refuse = (message: string): CustodyTransferPlan => ({ ok: false, message });
-  const { members, sameProduct } = args;
+  const { ladder, members, sameProduct } = args;
+  const word = CUSTODY_LADDERS[ladder].stages.staged.label.toLowerCase();
+  const rebook = { outbound: OUTBOUND_REBOOK, inbound: INBOUND_REBOOK }[ladder];
+  const armOf = (id: "staged_to_committed" | "committed_to_staged", m: CustodyTransferMember): MovementKindCode => {
+    const arm = transitionSlot(ladder, id).arms[m.type];
+    if (arm === null) throw new Error(`${ladder} ${id} has no ${m.type} arm`);
+    return arm.movement;
+  };
   const tracked = members.filter((m) => m.unitsBefore != null || m.unitsAfter != null);
   if (tracked.length > 0 && tracked.length !== members.length) {
     return refuse("Custody cannot move between a booking that tracks units and one that does not");
@@ -2043,14 +2058,14 @@ export function planCustodyTransfer(args: {
     if (!sameProduct) {
       if (bucket !== "staged") {
         return refuse(
-          `${deltas[0].m.uid}: ${bucket} units cannot move to another product. Only prepped units move with a substitution; ` +
+          `${deltas[0].m.uid}: ${bucket} units cannot move to another product. Only ${word} units move with a substitution; ` +
             "add a line for the rest.",
         );
       }
       if (tracked.length > 0) {
         return refuse(
-          `${tracked[0].uid}: its units are tracked by number, so prepped units cannot move to another product. ` +
-            "Unprep them, and prep the substitute's units.",
+          `${tracked[0].uid}: its units are tracked by number, so ${word} units cannot move to another product. ` +
+            "Undo that step, and take it with the substitute's units.",
         );
       }
     }
@@ -2076,15 +2091,15 @@ export function planCustodyTransfer(args: {
     for (const g of givers) {
       halves.push(
         sameProduct
-          ? { code: "rebook_out", uid_booking: g.m.uid, quantity: -g.delta, custody: { from: bucket, to: null }, counterpart: takers[0].m.uid, units: moved(g.m, -1) }
-          : { code: "unprep", uid_booking: g.m.uid, quantity: -g.delta, custody: { from: "staged", to: "committed" }, counterpart: takers[0].m.uid, units: [] },
+          ? { code: rebook.rebookOut, uid_booking: g.m.uid, quantity: -g.delta, custody: { from: bucket, to: null }, counterpart: takers[0].m.uid, units: moved(g.m, -1) }
+          : { code: armOf("staged_to_committed", g.m), uid_booking: g.m.uid, quantity: -g.delta, custody: { from: "staged", to: "committed" }, counterpart: takers[0].m.uid, units: [] },
       );
     }
     for (const t of takers) {
       halves.push(
         sameProduct
-          ? { code: "rebook_in", uid_booking: t.m.uid, quantity: t.delta, custody: { from: null, to: bucket }, counterpart: main.uid, units: moved(t.m, 1) }
-          : { code: "prep", uid_booking: t.m.uid, quantity: t.delta, custody: { from: "committed", to: "staged" }, counterpart: main.uid, units: [] },
+          ? { code: rebook.rebookIn, uid_booking: t.m.uid, quantity: t.delta, custody: { from: null, to: bucket }, counterpart: main.uid, units: moved(t.m, 1) }
+          : { code: armOf("committed_to_staged", t.m), uid_booking: t.m.uid, quantity: t.delta, custody: { from: "committed", to: "staged" }, counterpart: main.uid, units: [] },
       );
     }
     steps.push({ bucket, halves });
@@ -2095,9 +2110,10 @@ export function planCustodyTransfer(args: {
 /**
  * How many of X's units a substitution may carry onto another product, or why
  * it may carry none — the picker's offer, from the same rule
- * {@link planCustodyTransfer} enforces (decision 1).
+ * {@link planCustodyTransfer} enforces (decision 1; ruling 337 for a receipt).
  */
 export function substitutionCapacity(
+  ladder: BookingLadderType,
   x: Pick<Booking, "uid" | "breakdown"> & Partial<Pick<Booking, "units">>,
 ): { staged: number; refusal: string | null } {
   const b = fullBookingBreakdown(x.breakdown);
@@ -2105,12 +2121,12 @@ export function substitutionCapacity(
   if (past > 0) {
     return {
       staged: 0,
-      refusal: `${past} unit(s) are already past the prep shelf (out, back or out of service), so this line cannot be ` +
+      refusal: `${past} unit(s) are already past ${CUSTODY_LADDERS[ladder].stages.staged.label}, so this line cannot be ` +
         "substituted. Add a line for the replacement instead.",
     };
   }
   if (x.units != null && b.staged > 0) {
-    return { staged: 0, refusal: "Its units are tracked by number: unprep them, then prep the substitute's units." };
+    return { staged: 0, refusal: "Its units are tracked by number: undo that step, then take it with the substitute's units." };
   }
   return { staged: b.staged, refusal: null };
 }

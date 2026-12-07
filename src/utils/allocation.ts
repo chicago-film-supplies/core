@@ -101,6 +101,35 @@ export function compareShelves(
   return shelfTier(a) - shelfTier(b) || b.quantity - a.quantity;
 }
 
+/**
+ * **The storage shelf units are put away on**, in ONE store: the product's
+ * default, else the shelf holding fewest of it, else the first as stored.
+ * `null` when the product has no storage shelf there, and the operator names
+ * one.
+ *
+ * The drawing order's twin ({@link compareShelves}) and not its reverse: both
+ * rank by {@link shelfTier}, but a pick draws staged stock as a last resort
+ * while a put-away EXCLUDES staging, which is where the units already are. And
+ * the store is fixed: units are put away where they stand.
+ *
+ * @param stores - The product's ledger `store_breakdown`
+ * @param uidStore - The store the units are in
+ */
+export function placeShelf(
+  stores: ReadonlyArray<{
+    readonly uid_store: string;
+    readonly locations: ReadonlyArray<Pick<StoreBreakdownLocation, "uid_location" | "default" | "role" | "quantity">>;
+  }>,
+  uidStore: string,
+): string | null {
+  const shelves = stores
+    .filter((s) => s.uid_store === uidStore)
+    .flatMap((s) => s.locations)
+    .filter((l) => locationRole(l) !== "staging");
+  shelves.sort((a, b) => shelfTier(a) - shelfTier(b) || a.quantity - b.quantity);
+  return shelves[0]?.uid_location ?? null;
+}
+
 // ── Booking store allocation ─────────────────────────────────────
 
 /**

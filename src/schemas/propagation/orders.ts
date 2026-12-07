@@ -11,6 +11,7 @@ import type {
 } from "./types.ts";
 import { STOCK_STEPS } from "./stock.ts";
 import { HIRE_CUSTODY_STEPS } from "./hire-custody.ts";
+import { PUT_AWAY_RIDER_STEPS } from "./put-away-rider.ts";
 import { FULFILLMENT_TO_CARDS_FIELDS } from "./fulfillments.ts";
 
 // ── What checks these rules ─────────────────────────────────────────
@@ -987,7 +988,7 @@ const custodyTransferRules: CollectionRule[] = [
     target: "transactions",
     mode: "co-write",
     invariant:
-      "Custody moving BETWEEN bookings is journaled, decided by `planCustodyTransfer` (`@cfs/core/utils/custody`): a complete-order grain carry or repoint as a lineless `rebook_out` {bucket → null} on each booking that gives units and a `rebook_in` {null → bucket} on each that takes them; a substitution's prepped units as an `unprep` on X and a `prep` on Y. Journaled per ROW (ruling 65a): each movement names its row, the giving half the source row and the taking half the target row (the inbound rebook pair's precedent), and moves that row's live per-row custody, so a two-row booking writes one movement per (row, bucket). Each (kind, row, bucket) has its own sub-session under the row's, outs numbered first. A transfer that does not net to zero per custody bucket, moves anything but `staged` across products, or names tracked units is refused, never journaled. A carry or repoint runs only on a complete order, so neither carries PREPPED units or staged claims; a substitution's prepped units leave X's claims by the `unprep` and land on Y's by the `prep` (api-cloudrun#1553 D3a). A staged substitution that cannot move is refused and kept.",
+      "Custody moving BETWEEN bookings is journaled, decided by `planCustodyTransfer` (`@cfs/core/utils/custody`): a complete-order grain carry or repoint as a lineless `rebook_out` {bucket → null} on each booking that gives units and a `rebook_in` {null → bucket} on each that takes them; a substitution's prepped units as an `unprep` on X and a `prep` on Y, or on a receipt a receipt undone on X and a receipt on Y (ruling 337; a Buy's Y is received at X's price). Journaled per ROW (ruling 65a): each movement names its row, the giving half the source row and the taking half the target row (the inbound rebook pair's precedent), and moves that row's live per-row custody, so a two-row booking writes one movement per (row, bucket). Each (kind, row, bucket) has its own sub-session under the row's, outs numbered first. A transfer that does not net to zero per custody bucket, moves anything but `staged` across products, or names tracked units is refused, never journaled. A carry or repoint runs only on a complete order, so neither carries PREPPED units or staged claims; a substitution's prepped units leave X's claims by the `unprep` and land on Y's by the `prep` (api-cloudrun#1553 D3a). A staged substitution that cannot move is refused and kept.",
     enforced_by: [SUBSTITUTION_JOURNALED],
     fields: [
       { source: ["uid_product"], target: ["uid_product"] },
@@ -1387,6 +1388,7 @@ const updateBookingTransaction: TransactionDefinition = {
     "units:transactions-to-units",
     // A hired unit: its hire moves with it, and the purchase is finalized.
     ...HIRE_CUSTODY_STEPS,
+    ...PUT_AWAY_RIDER_STEPS,
   ],
 };
 
@@ -1470,6 +1472,7 @@ const bulkFulfillmentBookingsTransaction: TransactionDefinition = {
     "units:transactions-to-units",
     // A hired unit: its hire moves with it, and the purchase is finalized.
     ...HIRE_CUSTODY_STEPS,
+    ...PUT_AWAY_RIDER_STEPS,
   ],
 };
 
@@ -1515,6 +1518,7 @@ const crossOrderBookingsTransaction: TransactionDefinition = {
     "units:transactions-to-units",
     // A hired unit: its hire moves with it, and the purchase is finalized.
     ...HIRE_CUSTODY_STEPS,
+    ...PUT_AWAY_RIDER_STEPS,
   ],
 };
 

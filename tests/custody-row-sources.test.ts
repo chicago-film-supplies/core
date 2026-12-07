@@ -9,25 +9,18 @@
  * pins compared against are gone. Every cell was checked by reading the
  * precedence, and the two cells W2 changed are named where they sit.
  *
- * Where the sides read a signature differently, the answer is a declared
- * `ROW_SOURCE_RULES` cell (in `tests/sided.test.ts`' shrink baseline); a test
- * here shows each cell is what the classifier reads.
+ * Both ladders read every signature the same since C19 (ruling 230).
  */
 import { assertEquals } from "@std/assert";
 import {
   FulfillmentLineItem,
-  type FulfillmentItemType,
   type FulfillmentLineItemType,
   type PurchaseReceiptLineItemType,
-  type Sided,
-  sidedValue,
 } from "../src/schemas/mod.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
 import {
   type CustodyRowSource,
   custodyRowSources,
-  ROW_SOURCE_RULES,
-  type RowSourceRuleKey,
 } from "../src/utils/custody-row-sources.ts";
 
 const LEG = "00000000-0000-4000-8000-000000000000";
@@ -78,6 +71,7 @@ function receiptLine(path: readonly string[], q: number | null, extra: Partial<P
     quantity_ordered: q,
     stock_method: "bulk",
     exchanged_for: [],
+    substituted_for: [],
     billing_lines: [],
     ...extra,
   };
@@ -88,7 +82,7 @@ function receiptLine(path: readonly string[], q: number | null, extra: Partial<P
  * initiator path is the initiator's whatever it carries; then `0` is kept, on an
  * exchange leg too (core#160: the order carried the leg and removed it, while a
  * projection-staged unit states `null`); an exchange leg the initiator lacks
- * outranks the rest; `null` is the side cell, and a positive count is
+ * outranks the rest; `null` is an extra the warehouse added, and a positive count is
  * `billing_projected` ONLY with a pointer.
  */
 const EXPECTED: Readonly<Record<string, CustodyRowSource>> = {
@@ -100,7 +94,8 @@ const EXPECTED: Readonly<Record<string, CustodyRowSource>> = {
   "outbound service null -": "initiator", "outbound service null ptr": "initiator",
   "outbound service 2 -": "initiator", "outbound service 2 ptr": "initiator",
   "outbound off 0 -": "kept", "outbound off 0 ptr": "kept",
-  "outbound off null -": "unexplained", "outbound off null ptr": "unexplained",
+  // C19 (ruling 230): an item the warehouse added that the order lacks, as a supplier's extra is.
+  "outbound off null -": "custody_extra", "outbound off null ptr": "custody_extra",
   // W2: a positive count with no pointer was `invoice_projected`; it is a finding now.
   "outbound off 2 -": "unexplained", "outbound off 2 ptr": "billing_projected",
   "outbound exchange 0 -": "kept", "outbound exchange 0 ptr": "kept",
@@ -144,23 +139,13 @@ Deno.test("custodyRowSources: the literal table, every ladder × path × signatu
   assertEquals(seen.sort(), Object.keys(EXPECTED).sort(), "the table and the sweep cover the same cells");
 });
 
-Deno.test("custodyRowSources: a substitute and its component read substitution on the outbound ladder; dividers are not classified", () => {
-  const sub = fulfillmentLine([LEG, GROUP, SUB], null, { substituted_for: [{ path: [LEG, GROUP, ON], quantity: 1 }] });
-  const subComponent = fulfillmentLine([LEG, GROUP, SUB, SUB_COMPONENT], 0);
-  const items: FulfillmentItemType[] = [leg(LEG), group, sub, subComponent, leg(EX)];
-  const now = custodyRowSources("outbound", { items, destinations: PAIRS }, INITIATOR);
-  assertEquals(now.size, 2);
-  assertEquals([now.get(sub), now.get(subComponent)], ["substitution", "substitution"]);
-});
-
-Deno.test("custodyRowSources: each ROW_SOURCE_RULES cell is what the classifier reads, on both sides", () => {
-  const read = (ladder: "outbound" | "inbound", row: FulfillmentLineItemType | PurchaseReceiptLineItemType) =>
-    custodyRowSources(ladder, { items: [leg(LEG), group, row], destinations: PAIRS }, INITIATOR).get(row);
-  const cells: Sided<RowSourceRuleKey, CustodyRowSource> = ROW_SOURCE_RULES;
-  assertEquals(
-    [read("outbound", fulfillmentLine([LEG, GROUP, OFF], null)), read("inbound", receiptLine([LEG, GROUP, OFF], null))],
-    [sidedValue(cells.unstated_signature, "receivable"), sidedValue(cells.unstated_signature, "payable")],
-  );
-  const substituted = fulfillmentLine([LEG, GROUP, SUB], null, { substituted_for: [{ path: [LEG, GROUP, ON], quantity: 1 }] });
-  assertEquals(read("outbound", substituted), sidedValue(cells.substitution, "receivable"));
+Deno.test("custodyRowSources: a substitute and its component read substitution on both ladders; dividers are not classified", () => {
+  const entry = { substituted_for: [{ path: [LEG, GROUP, ON], quantity: 1 }] };
+  for (const [ladder, line] of [["outbound", fulfillmentLine], ["inbound", receiptLine]] as const) {
+    const sub = line([LEG, GROUP, SUB], null, entry);
+    const subComponent = line([LEG, GROUP, SUB, SUB_COMPONENT], 0);
+    const now = custodyRowSources(ladder, { items: [leg(LEG), group, sub, subComponent, leg(EX)], destinations: PAIRS }, INITIATOR);
+    assertEquals(now.size, 2);
+    assertEquals([now.get(sub), now.get(subComponent)], ["substitution", "substitution"], ladder);
+  }
 });

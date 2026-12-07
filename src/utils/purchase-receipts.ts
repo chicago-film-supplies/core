@@ -118,3 +118,26 @@ export function receiptQueryByUidStore(
 ): string[] {
   return [...new Set([purchase.uid_store, ...bookings.flatMap((b) => b.query_by_uid_store)])];
 }
+
+/**
+ * **The receipt rows a purchase line's price covers** (ruling 337): its own, and
+ * every row that stands in for it, since a substitute is received at X's price.
+ * Receiving on any of them costs the line's cumulative target over ALL of them,
+ * so pass `receiptCostCents` (`utils/buy-returns.ts`) their movements and counts
+ * together.
+ *
+ * ```ts
+ * receiptPathsPricedBy(["leg", "x"], receipt.items); // [["leg", "x"], ["leg", "y"]]
+ * ```
+ *
+ * @param path - The purchase line's path
+ * @param rows - The receipt's rows
+ */
+export function receiptPathsPricedBy(
+  path: readonly string[],
+  rows: ReadonlyArray<{ readonly path: readonly string[]; readonly substituted_for?: readonly { readonly path: readonly string[] }[] }>,
+): string[][] {
+  const key = path.join("/");
+  const standIns = rows.filter((r) => (r.substituted_for ?? []).some((e) => e.path.join("/") === key));
+  return [[...path], ...standIns.map((r) => [...r.path]).filter((p) => p.join("/") !== key)];
+}

@@ -254,7 +254,7 @@ Deno.test("custodyRowSources (fulfillment): each kind of stored row, by its own 
   const sources = custodyRowSources("outbound", fulfillment, order);
   assertEquals(
     [ordered, y, yComponent, kept, invoiced, unpointed, exchangeUnit, stray].map((r) => sources.get(r)),
-    ["initiator", "substitution", "substitution", "kept", "billing_projected", "unexplained", "exchange", "unexplained"],
+    ["initiator", "substitution", "substitution", "kept", "billing_projected", "unexplained", "exchange", "custody_extra"],
   );
   assertEquals(sources.size, 8, "dividers are not classified");
 });
@@ -272,5 +272,5 @@ Deno.test("custodyRowSources (fulfillment): an exchange leg the ORDER carries is
   const unit = line("prod-ex", [EX, "prod-ex"], 1, { quantity_ordered: null });
   const order = { items: [dest(D), dest(EX)], destinations: [{ uid: D }, { uid: EX }] };
   const f = { items: [dest(D), dest(EX), unit], destinations: [{ uid: D }, { uid: EX, exchange: "same_trip" }] };
-  assertEquals(custodyRowSources("outbound", f, order).get(unit), "unexplained");
+  assertEquals(custodyRowSources("outbound", f, order).get(unit), "custody_extra");
 });

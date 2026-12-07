@@ -22,6 +22,7 @@ import {
   BookingUnitSetsSchema,
 } from "./_breakdown.ts";
 import { BookingActions, type BookingActionType } from "./custody.ts";
+import { CrossDocumentLeverInputShape, type CrossDocumentLeverInputType } from "./_lever-input.ts";
 import {
   checkBookingCollection,
   checkBookingDelivery,
@@ -478,6 +479,8 @@ export interface UpdateBookingInputType {
    * reads it must be live in prod before the manager sends it.
    */
   date?: string;
+  /** Stamped on every movement: a waybill or a customer's note, as a receipt's delivery note is (ruling 253). */
+  reference?: string;
 }
 
 /** Zod schema for UpdateBookingInput. */
@@ -489,6 +492,7 @@ export const UpdateBookingInput: z.ZodType<UpdateBookingInputType> = z.object({
   version: z.int().min(0),
   uuid_session: z.uuid(),
   date: chicagoInstant().optional(),
+  reference: z.string().max(200).optional(),
 });
 
 // ── Bulk update input (PUT /fulfillments/{uid}/bookings) ───────
@@ -546,6 +550,8 @@ export interface BulkBookingUpdateInputType {
   uuid_session: string;
   /** The physical instant of every step in the request; see {@link UpdateBookingInputType.date}. */
   date?: string;
+  /** Stamped on every movement; see {@link UpdateBookingInputType.reference}. */
+  reference?: string;
 }
 
 export const BulkBookingUpdateInput: z.ZodType<BulkBookingUpdateInputType> = z.object({
@@ -553,6 +559,22 @@ export const BulkBookingUpdateInput: z.ZodType<BulkBookingUpdateInputType> = z.o
   updates: z.array(BookingUpdate).min(1),
   uuid_session: z.uuid(),
   date: chicagoInstant().optional(),
+  reference: z.string().max(200).optional(),
+});
+
+/**
+ * Body of `PUT /fulfillments/bookings`: steps on bookings of ANY number of
+ * orders in one request. `versions` is keyed by order uid. Its inbound twin is
+ * `CrossReceiptBookingUpdateInput` (ruling 250).
+ */
+export interface CrossOrderBookingUpdateInputType extends CrossDocumentLeverInputType {
+  updates: BookingUpdateType[];
+}
+
+/** Zod schema for {@link CrossOrderBookingUpdateInputType}. */
+export const CrossOrderBookingUpdateInput: z.ZodType<CrossOrderBookingUpdateInputType> = z.object({
+  ...CrossDocumentLeverInputShape,
+  updates: z.array(BookingUpdate).min(1),
 });
 
 /**

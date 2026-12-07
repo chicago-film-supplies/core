@@ -261,6 +261,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "addAllocationToReserved", // netting building block
     "shelfTier", // ranks a ledger location for a pick
     "compareShelves", // ditto, as a sort comparator
+    "placeShelf", // where a writer puts units away
     "stagedPortion", // a writer's carry-forward of a booking's staged claims
     "mergeBookingStores", // a writer's merge of carried + fresh allocations
     "storeQueryBy", // a writer's query_by mirror derivation
@@ -938,6 +939,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // once; a template renders one document.
   "purchase-receipts": [
     "deriveReceiptDueAt",
+    "receiptPathsPricedBy",
     "receiptQueryByUidStore",
   ],
   // `utils/fulfillment-items.ts` is WRITE-PATH machinery shared by the API and

@@ -1462,22 +1462,22 @@ const API_CARRY = {"legacyShapeA": [["rebook_out", "o:p:l", 96, {"from": "ended"
 Deno.test("custody - planCustodyTransfer reproduces the api grain carry's halves, in order, on every measured shape", () => {
   const cases: Record<string, Parameters<typeof planCustodyTransfer>[0]["members"]> = {
     legacyShapeA: [
-      { uid: "o:p:l", before: bd({ ended: 96, lost: 4 }), after: null },
-      { uid: "o:p:l:s1", before: null, after: bd({ ended: 61, lost: 3 }) },
-      { uid: "o:p:l:s2", before: null, after: bd({ ended: 35, lost: 1 }) },
+      { uid: "o:p:l", type: "rental", before: bd({ ended: 96, lost: 4 }), after: null },
+      { uid: "o:p:l:s1", type: "rental", before: null, after: bd({ ended: 61, lost: 3 }) },
+      { uid: "o:p:l:s2", type: "rental", before: null, after: bd({ ended: 35, lost: 1 }) },
     ],
     legacyShapeB: [
-      { uid: "o:p:l", before: bd({ ended: 10 }), after: bd({ ended: 4 }) },
-      { uid: "o:p:l:s1", before: null, after: bd({ ended: 6 }) },
+      { uid: "o:p:l", type: "rental", before: bd({ ended: 10 }), after: bd({ ended: 4 }) },
+      { uid: "o:p:l:s1", type: "rental", before: null, after: bd({ ended: 6 }) },
     ],
     twoGivers: [
-      { uid: "o:p:l", before: bd({ held: 3, ended: 2 }), after: bd({ held: 1 }) },
-      { uid: "o:p:l:s1", before: bd({ held: 2 }), after: null },
-      { uid: "o:p:l:s2", before: null, after: bd({ held: 4, ended: 2 }) },
+      { uid: "o:p:l", type: "rental", before: bd({ held: 3, ended: 2 }), after: bd({ held: 1 }) },
+      { uid: "o:p:l:s1", type: "rental", before: bd({ held: 2 }), after: null },
+      { uid: "o:p:l:s2", type: "rental", before: null, after: bd({ held: 4, ended: 2 }) },
     ],
   };
   for (const [name, members] of Object.entries(cases)) {
-    const plan = planCustodyTransfer({ members, sameProduct: true });
+    const plan = planCustodyTransfer({ ladder: "outbound", members, sameProduct: true });
     assert(plan.ok, name);
     const got = plan.ok
       ? plan.steps.flatMap((st) => st.halves.map((h) => [h.code, h.uid_booking, h.quantity, h.custody, h.counterpart]))
@@ -1488,13 +1488,15 @@ Deno.test("custody - planCustodyTransfer reproduces the api grain carry's halves
 
 Deno.test("custody - planCustodyTransfer: never creates custody; cross-product moves prepped only, bulk only", () => {
   const unbalanced = planCustodyTransfer({
-    members: [{ uid: "a", before: bd({ ended: 2 }), after: bd({ ended: 1 }) }, { uid: "b", before: null, after: bd({ ended: 2 }) }],
+    ladder: "outbound",
+    members: [{ uid: "a", type: "rental", before: bd({ ended: 2 }), after: bd({ ended: 1 }) }, { uid: "b", type: "rental", before: null, after: bd({ ended: 2 }) }],
     sameProduct: true,
   });
   assert(!unbalanced.ok && unbalanced.message.includes("cannot create or remove custody"));
   // A substitution after prep: X unpreps, Y preps (decision 1).
   const sub = planCustodyTransfer({
-    members: [{ uid: "x", before: bd({ staged: 2, committed: 1 }), after: bd({ committed: 3 }) }, { uid: "y", before: bd({ committed: 2 }), after: bd({ staged: 2 }) }],
+    ladder: "outbound",
+    members: [{ uid: "x", type: "rental", before: bd({ staged: 2, committed: 1 }), after: bd({ committed: 3 }) }, { uid: "y", type: "rental", before: bd({ committed: 2 }), after: bd({ staged: 2 }) }],
     sameProduct: false,
   });
   assertEquals(sub.ok && sub.steps.flatMap((st) => st.halves.map((h) => [h.code, h.uid_booking, h.quantity])), [
@@ -1503,25 +1505,28 @@ Deno.test("custody - planCustodyTransfer: never creates custody; cross-product m
   ]);
   // After check-out it is refused.
   const late = planCustodyTransfer({
-    members: [{ uid: "x", before: bd({ held: 2 }), after: null }, { uid: "y", before: null, after: bd({ held: 2 }) }],
+    ladder: "outbound",
+    members: [{ uid: "x", type: "rental", before: bd({ held: 2 }), after: null }, { uid: "y", type: "rental", before: null, after: bd({ held: 2 }) }],
     sameProduct: false,
   });
   assert(!late.ok && late.message.includes("Only prepped units move"));
   // A serialized substitution is refused.
   const sets = (staged: number[]) => ({ ...emptyBookingUnitSets(), staged });
   const serial = planCustodyTransfer({
+    ladder: "outbound",
     members: [
-      { uid: "x", before: bd({ staged: 1 }), after: bd({ committed: 1 }), unitsBefore: sets([5]), unitsAfter: sets([]) },
-      { uid: "y", before: bd({ committed: 1 }), after: bd({ staged: 1 }), unitsBefore: sets([]), unitsAfter: sets([5]) },
+      { uid: "x", type: "rental", before: bd({ staged: 1 }), after: bd({ committed: 1 }), unitsBefore: sets([5]), unitsAfter: sets([]) },
+      { uid: "y", type: "rental", before: bd({ committed: 1 }), after: bd({ staged: 1 }), unitsBefore: sets([]), unitsAfter: sets([5]) },
     ],
     sameProduct: false,
   });
   assert(!serial.ok && serial.message.includes("tracked by number"));
   // A same-product rebook of named units carries them, and mismatched units are refused.
   const ext = planCustodyTransfer({
+    ladder: "outbound",
     members: [
-      { uid: "a", before: bd({ held: 2 }), after: bd({}), unitsBefore: { ...sets([]), held: [3, 4] }, unitsAfter: sets([]) },
-      { uid: "b", before: null, after: bd({ held: 2 }), unitsBefore: null, unitsAfter: { ...sets([]), held: [3, 4] } },
+      { uid: "a", type: "rental", before: bd({ held: 2 }), after: bd({}), unitsBefore: { ...sets([]), held: [3, 4] }, unitsAfter: sets([]) },
+      { uid: "b", type: "rental", before: null, after: bd({ held: 2 }), unitsBefore: null, unitsAfter: { ...sets([]), held: [3, 4] } },
     ],
     sameProduct: true,
   });
@@ -1529,9 +1534,30 @@ Deno.test("custody - planCustodyTransfer: never creates custody; cross-product m
 });
 
 Deno.test("custody - substitutionCapacity: prepped units move; anything past the prep shelf, or a tracked unit, refuses", () => {
-  assertEquals(substitutionCapacity({ uid: "x", breakdown: bd({ staged: 2, committed: 1 }) }), { staged: 2, refusal: null });
-  assert(substitutionCapacity({ uid: "x", breakdown: bd({ held: 1, staged: 1 }) }).refusal?.includes("past the prep shelf"));
-  assert(substitutionCapacity({ uid: "x", breakdown: bd({ staged: 1 }), units: { cleaning: [], damaged: [], lost: [], maintenance: [], lost_unrecovered: [], damaged_settled: [], transit_to_holder: [], transit_to_owner: [], held: [], staged: [5], ended: [] } }).refusal?.includes("tracked by number"));
+  assertEquals(substitutionCapacity("outbound", { uid: "x", breakdown: bd({ staged: 2, committed: 1 }) }), { staged: 2, refusal: null });
+  assert(substitutionCapacity("outbound", { uid: "x", breakdown: bd({ held: 1, staged: 1 }) }).refusal?.includes("past Prepped"));
+  assert(substitutionCapacity("outbound", { uid: "x", breakdown: bd({ staged: 1 }), units: { cleaning: [], damaged: [], lost: [], maintenance: [], lost_unrecovered: [], damaged_settled: [], transit_to_holder: [], transit_to_owner: [], held: [], staged: [5], ended: [] } }).refusal?.includes("tracked by number"));
+});
+
+Deno.test("custody - a receipt's substitution un-receives X and receives Y, per line type (ruling 337); its rebook is the inbound pair", () => {
+  const move = (type: "sale" | "rental", sameProduct: boolean) => {
+    const plan = planCustodyTransfer({
+      ladder: "inbound",
+      members: [
+        { uid: "x", type, before: bd({ staged: 2, committed: 1 }), after: bd({ committed: 3 }) },
+        { uid: "y", type, before: bd({ committed: 2 }), after: bd({ staged: 2 }) },
+      ],
+      sameProduct,
+    });
+    return plan.ok ? plan.steps.flatMap((st) => st.halves.map((h) => h.code)) : plan.message;
+  };
+  assertEquals(move("sale", false), ["purchase_undo", "purchase"]);
+  assertEquals(move("rental", false), ["subrent_in_undo", "subrent_in"]);
+  assertEquals(move("rental", true), ["subrent_rebook_out", "subrent_rebook_in"]);
+  // Put away, it is past the point a substitution moves.
+  const x = { uid: "x", breakdown: bd({ held: 1, staged: 1 }) };
+  assert(substitutionCapacity("inbound", x).refusal?.includes("past Received"));
+  assertEquals(substitutionCapacity("inbound", { ...x, breakdown: bd({ staged: 2, committed: 1 }) }), { staged: 2, refusal: null });
 });
 
 // ── offers on a tracked booking ──────────────────────────────────────

@@ -11,6 +11,7 @@
  * reproducible); the order/bounds/projection rules are pinned with fixtures,
  * because those have exact expected values rather than an invariant.
  */
+import { placeShelf } from "../src/utils/allocation.ts";
 import { assert, assertEquals, assertThrows } from "@std/assert";
 import {
   addAllocationToReserved,
@@ -517,4 +518,24 @@ Deno.test("allocateBookingWithNetting: STAGED units net whatever the window, a w
   // Fail-closed companion: without `staged`, a disjoint window nets nothing.
   const plan = allocateBookingWithNetting(breakdown, 5, [reserving(3, 0, 1)], 100, 200, new Map());
   assertEquals(totalAllocated(plan.stores), 5);
+});
+
+Deno.test("placeShelf: one store's storage only, the default first, then the shelf with fewest", () => {
+  const shelf = (uid_location: string, quantity: number, over: { default?: boolean; role?: "staging" | "storage" } = {}) => ({
+    uid_location,
+    quantity,
+    default: over.default ?? false,
+    ...(over.role === undefined ? {} : { role: over.role }),
+  });
+  const here = (...locations: ReturnType<typeof shelf>[]) => [
+    // The other store's default is the shelf the old put-away picked.
+    { uid_store: "other", locations: [shelf("far", 0, { default: true })] },
+    { uid_store: "here", locations },
+  ];
+  assertEquals(placeShelf(here(shelf("a", 1), shelf("b", 9, { default: true })), "here"), "b");
+  assertEquals(placeShelf(here(shelf("a", 5), shelf("b", 2), shelf("c", 2)), "here"), "b", "fewest, then as stored");
+  // A staging location is never put away on, whatever its flag says.
+  assertEquals(placeShelf(here(shelf("inbox", 0, { role: "staging", default: true }), shelf("a", 5)), "here"), "a");
+  assertEquals(placeShelf(here(shelf("inbox", 0, { role: "staging" })), "here"), null);
+  assertEquals(placeShelf(here(), "nowhere"), null);
 });

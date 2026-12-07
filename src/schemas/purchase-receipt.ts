@@ -66,6 +66,8 @@ import {
   FirestoreTimestamp,
   type FirestoreTimestampType,
   StockMethodEnum,
+  type SubstitutedForEntryType,
+  SubstitutedForList,
   type StockMethodType,
   TimestampFields,
   UidNameRef,
@@ -74,6 +76,14 @@ import {
 import { checkDestinationJoin, checkExchangedFor, checkExchangePairs, checkLeadingDivider } from "./order.ts";
 import { DestinationDividerArm, GroupDividerArm } from "./_dividers.ts";
 import { LineItemCore } from "./_items.ts";
+import { CrossDocumentLeverInputShape, type CrossDocumentLeverInputType } from "./_lever-input.ts";
+import {
+  CustodyPairInputShape,
+  type CustodyPairInputType,
+  CustodyRowInputShape,
+  type CustodyRowInputType,
+} from "./_custody-input.ts";
+import { InboundBookingUpdate, type InboundBookingUpdateType } from "./booking-inbound.ts";
 import {
   type PurchaseDestination,
   PurchaseDestinationSchema,
@@ -136,10 +146,16 @@ export interface PurchaseReceiptLineItemType {
    */
   exchanged_for: ExchangedForEntryType[];
   /**
+   * Receiver-set on a substitute: the rows this one stands in for, with how many
+   * units each, as on a fulfillment row (custody rulings 215, 337). The supplier
+   * sent Y for X, so X's received units are un-received and Y's received; on a
+   * Buy at X's price. `[]` on a row that stands in for nothing (ruling 204).
+   */
+  substituted_for: SubstitutedForEntryType[];
+  /**
    * The bill lines this row stands for, when a bill line the purchase lacks is
    * projected onto the receipt (custody ruling 215's `billing_projected`).
-   * `[]` on every other row, and on every row until that projection ships after
-   * W2. @see `BillingLineRefList` (`schemas/common.ts`).
+   * `[]` on every other row. @see `BillingLineRefList` (`schemas/common.ts`).
    */
   billing_lines: BillingLineRefType[];
 }
@@ -153,6 +169,7 @@ const PurchaseReceiptLineItemInner = z.strictObject({
   quantity_ordered: z.int().min(0).nullable(),
   // See the interface docblock. Required, `[]` off an exchange line (ruling 204).
   exchanged_for: ExchangedForList,
+  substituted_for: SubstitutedForList,
   billing_lines: BillingLineRefList,
   // Vacuous at this grain, as on the fulfillment: no `price`, so it returns
   // early. Attached so the custody grains read identically.
@@ -315,3 +332,71 @@ export const PurchaseReceiptSchema: z.ZodType<PurchaseReceipt> = z.strictObject(
     sort: { column: "number", direction: "desc" },
   },
 }) as z.ZodType<PurchaseReceipt>;
+
+// ── Inputs (custody rulings 215, 250, api-cloudrun#1581) ─────────────
+
+/**
+ * One row of `PUT /purchase-receipts/{uid}/items`: the fulfillment's row input,
+ * plus what a NEW row is.
+ */
+export interface PurchaseReceiptItemInputLineType extends CustodyRowInputType {
+  /**
+   * Buy or Subrent, for a row the receipt does not carry: something the supplier
+   * sent that the purchase lacks, or a substitute. Read for such a row only; a
+   * stored row keeps its type. A product alone cannot say it: CFS both buys and
+   * hires its rental products.
+   */
+  type?: PurchaseProductItemTypeType;
+}
+
+/**
+ * Body of `PUT /purchase-receipts/{uid}/items`, the twin of
+ * `UpdateFulfillmentItemsInput`: `lineItems` is the COMPLETE set of the
+ * receipt's lines, and its dividers stay the server's.
+ *
+ * Lowering a row is how units that will not arrive leave (ruling 340): the
+ * purchase and its billing stay, and the difference is flagged.
+ */
+export interface UpdatePurchaseReceiptItemsInputType {
+  lineItems: PurchaseReceiptItemInputLineType[];
+  version: number;
+}
+
+/** Zod schema for {@link UpdatePurchaseReceiptItemsInputType}. */
+export const UpdatePurchaseReceiptItemsInput: z.ZodType<UpdatePurchaseReceiptItemsInputType> = z.object({
+  lineItems: z.array(z.object({ ...CustodyRowInputShape, type: z.enum(PURCHASE_PRODUCT_ITEM_TYPES).optional() })).min(1),
+  version: z.int().min(0),
+});
+
+/** Body of `PUT /purchase-receipts/{uid}/destinations`: the pairs to correct, never their membership. */
+export interface UpdatePurchaseReceiptDestinationsInputType {
+  version: number;
+  destinations: CustodyPairInputType[];
+}
+
+/** Zod schema for {@link UpdatePurchaseReceiptDestinationsInputType}. */
+export const UpdatePurchaseReceiptDestinationsInput: z.ZodType<UpdatePurchaseReceiptDestinationsInputType> = z.object({
+  version: z.int().min(0),
+  destinations: z.array(z.object(CustodyPairInputShape)).min(1),
+});
+
+/**
+ * Body of `PUT /purchase-receipts/bookings`: inbound steps on bookings of ANY
+ * number of purchases in one request (ruling 250), the twin of
+ * `CrossOrderBookingUpdateInput`. `versions` is keyed by receipt uid.
+ */
+export interface CrossReceiptBookingUpdateInputType extends CrossDocumentLeverInputType {
+  updates: InboundBookingUpdateType[];
+}
+
+/** Zod schema for {@link CrossReceiptBookingUpdateInputType}. */
+export const CrossReceiptBookingUpdateInput: z.ZodType<CrossReceiptBookingUpdateInputType> = z.object({
+  ...CrossDocumentLeverInputShape,
+  updates: z.array(InboundBookingUpdate).min(1),
+}).superRefine((b, ctx) => {
+  const seen = new Set<string>();
+  b.updates.forEach((u, i) => {
+    if (seen.has(u.uid)) ctx.addIssue({ code: "custom", path: ["updates", i, "uid"], message: "a booking is addressed once per request" });
+    seen.add(u.uid);
+  });
+});

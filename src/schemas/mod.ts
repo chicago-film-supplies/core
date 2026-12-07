@@ -312,6 +312,7 @@ export {
   DestinationContact,
   DocDestination,
   DocDestinationEndpoint,
+  DocDestinationEndpointInput,
   DocDestinationContact,
   OrderItem,
   OrderItemLine,
@@ -435,6 +436,9 @@ export {
   type FulfillmentGroupItemType,
   type FulfillmentItemInputLineType,
   type UpdateFulfillmentItemsInputType,
+  type FulfillmentPairInputType,
+  UpdateFulfillmentDestinationsInput,
+  type UpdateFulfillmentDestinationsInputType,
 } from "./fulfillment.ts";
 
 export {
@@ -1029,6 +1033,13 @@ export {
   PurchaseReceiptLineItem,
   type PurchaseReceiptLineItemType,
   PurchaseReceiptSchema,
+  CrossReceiptBookingUpdateInput,
+  type CrossReceiptBookingUpdateInputType,
+  type PurchaseReceiptItemInputLineType,
+  UpdatePurchaseReceiptDestinationsInput,
+  type UpdatePurchaseReceiptDestinationsInputType,
+  UpdatePurchaseReceiptItemsInput,
+  type UpdatePurchaseReceiptItemsInputType,
 } from "./purchase-receipt.ts";
 
 export {
@@ -1161,6 +1172,8 @@ export {
   type BookingUpdateType,
   BulkBookingUpdateInput,
   type BulkBookingUpdateInputType,
+  CrossOrderBookingUpdateInput,
+  type CrossOrderBookingUpdateInputType,
   BulkBookingUpdateResponse,
   type BulkBookingUpdateResponseType,
   UpdateBookingResponse,
@@ -1196,6 +1209,8 @@ export {
   type BulkInboundBookingUpdateInputType,
   inboundRecordSlot,
 } from "./booking-inbound.ts";
+export type { CustodyPairDatesInputType, CustodyPairInputType, CustodyRowInputType } from "./_custody-input.ts";
+export type { CrossDocumentLeverInputType } from "./_lever-input.ts";
 export {
   BookingAction,
   type BookingActionType,

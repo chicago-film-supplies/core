@@ -201,8 +201,6 @@ const FROZEN: ReadonlySet<string> = new Set([
   "UpdateCardInput organization.path[]",
   "UpdateCardInput sources[]",
   "UpdateContactInput organizations[]",
-  "UpdateFulfillmentItemsInput lineItems[].exchanged_for[]",
-  "UpdateFulfillmentItemsInput lineItems[].substituted_for[]",
   "UpdateInvoiceInput items[](#0).substituted_for[]",
   "UpdateInvoiceInput items[](type=destination)",
   "UpdateInvoiceInput items[](type=group)",

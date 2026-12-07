@@ -491,6 +491,17 @@ export const DocDestinationEndpoint: z.ZodType<DocDestinationEndpointType> = z.s
   contact: DocDestinationContact.nullable().meta({ column: true, label: "Contact" }),
 });
 
+/**
+ * {@link DocDestinationEndpoint} for an INPUT: the whole stored endpoint, with
+ * unknown keys stripped at every level (§ *Document vs input schemas*).
+ */
+export const DocDestinationEndpointInput: z.ZodType<DocDestinationEndpointType> = z.object({
+  uid: FirestoreId.nullable(),
+  address: AddressInput,
+  instructions: z.string().meta({ pii: "mask" }).nullable(),
+  contact: z.object({ uid: FirestoreId, ...NamePartsFields, name: NameField, phones: z.array(Phone) }).nullable(),
+});
+
 /** What happens to the unit an exchange line is going out against. */
 export const EXCHANGE_DISPOSITIONS = ["same_trip", "send_now"] as const;
 /**

@@ -15,7 +15,7 @@
  * | `substitution` | a stand-in Y, or one of its components | a `substituted_for` entry, or at/below an anchor |
  * | `kept` | a line an edit removed once the warehouse had handled it | `quantity_ordered: 0` |
  * | `exchange` | a unit of a projection-staged exchange | under an exchange pair the INITIATOR does not carry |
- * | `custody_extra` | a line custody added that the initiator lacks | `quantity_ordered: null` (per {@link ROW_SOURCE_RULES}) |
+ * | `custody_extra` | a line custody added that the initiator lacks | `quantity_ordered: null` |
  * | `billing_projected` | a billing-only line projected so it reaches custody | a positive `quantity_ordered` AND a non-empty `billing_lines` pointer |
  * | `unexplained` | none of these — a finding | — |
  *
@@ -24,8 +24,9 @@
  * later removed is also "under a pair the initiator does not carry", while a
  * projection-staged exchange unit states `null`, so only a removal leaves a `0`.
  *
- Where the two ladders read a signature differently, the answer is a declared
- * {@link ROW_SOURCE_RULES} cell with its reason, never a branch here.
+ Both ladders read every signature the same (ruling 230; the two that differed
+ * until C19 were a fulfillment's `null` and a receipt's substitute). What differs
+ * is only which types are lines.
  *
  * ⭐ **A positive `quantity_ordered` reads the same on both ladders** (billing
  * rulings 267, 285): with a pointer it is `billing_projected`, without one it
@@ -39,12 +40,9 @@
 import {
   type BillingLineRefType,
   type BookingLadderType,
-  CUSTODY_LADDERS,
   isFulfillableItemType,
   isLineItemType,
   PURCHASE_PRODUCT_ITEM_TYPES,
-  type Sided,
-  sidedValue,
 } from "../schemas/mod.ts";
 import { collectSubstitutionAnchors, isSubstitutionRow, type MaybeSubstitutedForEntry } from "./substitutions.ts";
 
@@ -65,35 +63,6 @@ export const CUSTODY_ROW_SOURCES: readonly [
 
 /** Why a custody projection's row exists. */
 export type CustodyRowSource = typeof CUSTODY_ROW_SOURCES[number];
-
-/** The rows the classifier reads whose answer differs by side today. */
-export type RowSourceRuleKey = "substitution" | "unstated_signature";
-
-/**
- * **How each side reads a row off its initiator**, where the sides differ:
- *
- * - `substitution` — whether a `substituted_for` licence exists at all;
- * - `unstated_signature` — what a `quantity_ordered: null` row is.
- *
- * Every other step of the classifier is the same on both sides.
- */
-export const ROW_SOURCE_RULES: Sided<RowSourceRuleKey, CustodyRowSource> = {
-  substitution: {
-    kind: "gap",
-    only: "receivable",
-    value: "substitution",
-    reason: "Nothing substitutes on a receipt today: its rows carry no `substituted_for`, so the licence has nothing to read.",
-    removed_by: "ruling 215: substitution on the receipt (`substituted_for`), moving staged custody only",
-  },
-  unstated_signature: {
-    kind: "gap",
-    receivable: "unexplained",
-    payable: "custody_extra",
-    reason: "A receiver records a supplier's extra delivery as its own row (ruling 35); the fulfillment page has no way " +
-      "to add an item not on the order yet, so a `null` there that no licence explains is a finding.",
-    removed_by: "ruling 230: the fulfillment page's \"add an item not on the order\" (a release after W2)",
-  },
-};
 
 /** A custody projection row as the classifier reads it. */
 export interface CustodyRowSourceRow {
@@ -162,10 +131,6 @@ export function custodyRowSources<T extends CustodyRowSourceRow>(
   initiator: CustodyRowSourceInitiator,
 ): Map<T, CustodyRowSource> {
   const vocab = ROW_SOURCE_LADDERS[ladder];
-  const side = CUSTODY_LADDERS[ladder].side;
-  const rule = (key: RowSourceRuleKey): CustodyRowSource | undefined => sidedValue(ROW_SOURCE_RULES[key], side);
-  const substitutes = rule("substitution") === "substitution";
-  const unstated = rule("unstated_signature") ?? "unexplained";
 
   const initiatorPaths = new Set(initiator.items.filter((i) => vocab.initiatorBooks(i.type)).map((i) => pathKey(i.path)));
   const initiatorPairs = new Set(initiator.destinations.map((p) => p.uid));
@@ -173,21 +138,21 @@ export function custodyRowSources<T extends CustodyRowSourceRow>(
     projection.destinations.filter((p) => p.exchange != null && !initiatorPairs.has(p.uid)).map((p) => p.uid),
   );
   const lines = projection.items.filter((row): row is T => isRow<T>(row, vocab));
-  const anchors = substitutes ? collectSubstitutionAnchors(lines) : [];
+  const anchors = collectSubstitutionAnchors(lines);
 
   const out = new Map<T, CustodyRowSource>();
   for (const row of lines) {
     const q = row.quantity_ordered;
     const source: CustodyRowSource = initiatorPaths.has(pathKey(row.path))
       ? "initiator"
-      : substitutes && ((row.substituted_for?.length ?? 0) > 0 || isSubstitutionRow(row.path, anchors))
+      : (row.substituted_for?.length ?? 0) > 0 || isSubstitutionRow(row.path, anchors)
       ? "substitution"
       : q === 0
       ? "kept"
       : row.path[0] !== undefined && exchangeLegs.has(row.path[0])
       ? "exchange"
       : q === null
-      ? unstated
+      ? "custody_extra"
       : typeof q === "number" && q > 0 && (row.billing_lines?.length ?? 0) > 0
       ? "billing_projected"
       : "unexplained";
