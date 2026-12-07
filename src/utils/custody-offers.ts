@@ -66,7 +66,11 @@ import {
   isLadderTransition,
   type BookingTypeType,
   type LadderTransition,
+  foundDuringKey,
   MOVEMENT_KIND_UNDOES,
+  type OOSReasonType,
+  OUT_OF_SERVICE_KEYS,
+  type OutOfService,
   type MovementCustodyType,
   stageCloses,
   type TransitionArm,
@@ -74,6 +78,7 @@ import {
 import type { StageCounts } from "./custody-status.ts";
 import { journalOrder, type JournalOrdered } from "./journal.ts";
 import { parseMovementId } from "./movements.ts";
+import { oosConsumes } from "./stock.ts";
 
 /** What an offer list needs that the booking alone does not carry. */
 export interface LadderOfferContext {
@@ -482,4 +487,61 @@ function movementUndos<L extends BookingLadderType>(
         movement: { uid: s.origin.m.uid, units: s.units, path_source_item: s.path },
       };
     });
+}
+
+// ── marks on a bought line (ruling 322) ──────────────────────────────
+
+/** One mark a receipt may offer on a line CFS owns. It opens a record; the booking does not move. */
+export interface OwnedMarkOffer {
+  /** What a menu de-duplicates on, as {@link LadderOffer.key}: the mark's transition id. */
+  key: CustodyTransitionId;
+  reason: OOSReasonType;
+  label: string;
+  section: string;
+  /** The most units it can take right now. Always > 0. */
+  max: number;
+}
+
+/**
+ * **The marks a receipt offers on a bought line** (rulings 319, 322): lost,
+ * damaged, cleaning and maintenance, as on a hired one. CFS owns the unit, so a
+ * mark is no step of the booking (its inbound slot has no arm for the line
+ * type) and {@link custodyOffers} cannot offer it: it is a standalone
+ * out-of-service record naming the receipt in `found_during`, and a finished
+ * purchase does not reopen.
+ *
+ * The cap is the LEAST of what the line received less what is already marked
+ * from it and still open, and the in-service units on the shelf: unnumbered
+ * units are pooled, so any of a product's receipts may mark them.
+ *
+ * `[]` on a hired line, whose marks are its booking's own steps.
+ */
+export function ownedMarkOffers(
+  line: {
+    type: BookingTypeType;
+    uid_purchase: string;
+    path: readonly string[];
+    /** Units the row has received (`custodyBySourceItem`). */
+    received: number;
+  },
+  records: ReadonlyArray<Pick<OutOfService, "status" | "quantity" | "breakdown" | "found_during">>,
+  shelfUnits: number,
+): OwnedMarkOffer[] {
+  const row = line.path.join("/");
+  const key = foundDuringKey({ source: { collection: "purchases", uid: line.uid_purchase }, path_source_item: [...line.path] });
+  let open = 0;
+  for (const r of records) {
+    if (foundDuringKey(r.found_during) === key && r.found_during?.path_source_item.join("/") === row) open += oosConsumes(r);
+  }
+  const max = Math.min(line.received - open, shelfUnits);
+  if (max <= 0) return [];
+  return OUT_OF_SERVICE_KEYS.flatMap((reason): OwnedMarkOffer[] => {
+    const id = CUSTODY_TRANSITION_IDS.find((t) => {
+      const slot = slotOf("inbound", t);
+      return CUSTODY_TRANSITIONS[t].to === reason && slot?.shelf_bound === true;
+    });
+    const slot = id === undefined ? null : slotOf("inbound", id);
+    if (id === undefined || slot === null || armOf(slot, line.type) !== null) return [];
+    return [{ key: id, reason, label: slot.label, section: slot.section, max }];
+  });
 }

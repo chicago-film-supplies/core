@@ -411,7 +411,7 @@
         {
           "kind": "interface",
           "name": "BookingActionType",
-          "declaration": "interface BookingActionType {\n  transition: OutboundTransitionId;\n  quantity: number;\n  path_source_item: string[];\n  uid_out_of_service?: string;\n  units?: number[];\n  uid_credit_note?: string;\n  uid_location?: string;\n}",
+          "declaration": "interface BookingActionType {\n  transition: OutboundTransitionId;\n  quantity: number;\n  path_source_item: string[];\n  uid_out_of_service?: string;\n  units?: number[];\n  uid_credit_note?: string;\n  uid_location?: string;\n  hires?: HireShareType[];\n}",
           "doc": "One step an operator takes on a booking.\n\n- `uid_out_of_service` — names the record a reclassification or an undo acts\n  on. Optional: an undo without one consumes the booking's open loss records\n  newest first, as the delta form always has.\n\nNo action names a reason: since P2b every reason is its own stage and its own\ntransition (`held_to_cleaning`, `ended_to_maintenance`, …)."
         },
         {
@@ -1587,7 +1587,7 @@
         {
           "kind": "interface",
           "name": "CreateOutOfServiceInputType",
-          "declaration": "interface CreateOutOfServiceInputType {\n  uid_product: string;\n  reason: OOSReasonType;\n  quantity: number;\n  dates: typeLiteral;\n  sources?: DocSourceType[];\n  uuid_session: string;\n  allocations?: MovementAllocationInputType[];\n  destination?: OOSDestinationInputType | null;\n  supplier?: typeLiteral | null;\n  units?: number[];\n  path_source_item?: string[];\n}",
+          "declaration": "interface CreateOutOfServiceInputType {\n  uid_product: string;\n  reason: OOSReasonType;\n  quantity: number;\n  dates: typeLiteral;\n  sources?: DocSourceType[];\n  uuid_session: string;\n  allocations?: MovementAllocationInputType[];\n  destination?: OOSDestinationInputType | null;\n  supplier?: typeLiteral | null;\n  units?: number[];\n  hires?: HireShareType[];\n  found_during?: FoundDuringType;\n  path_source_item?: string[];\n}",
           "doc": "Input for creating an out-of-service record."
         },
         {
@@ -2492,6 +2492,12 @@
         },
         {
           "kind": "variable",
+          "name": "FOUND_DURING_COLLECTIONS",
+          "declaration": "const FOUND_DURING_COLLECTIONS: readonly [\"orders\", \"purchases\"];",
+          "doc": "The collections a unit may be {@link FoundDuringType found out of service} working on."
+        },
+        {
+          "kind": "variable",
           "name": "FULFILLMENT_LINE_ITEM_TYPES",
           "declaration": "const FULFILLMENT_LINE_ITEM_TYPES: \"rental\" | \"sale\" | \"service\"[];",
           "doc": "Line item types a fulfillment carries — the `fulfillable: true` members.\n`transaction_fee`, `replacement` and `surcharge` are excluded because each is\na billing fact with nothing for the warehouse to do: a fee is priced from the\ntotal, a replacement is the charge billed when a customer loses something,\nand a surcharge is a charge on the job. `service` stays, because delivery and\nlabour belong on warehouse paperwork. So this is NOT a narrower spelling of\n{@link DOC_LINE_ITEM_TYPES} waiting to be collapsed into it; the exclusion IS\nthe contract (api-cloudrun#1369).\n\nLives here rather than in `fulfillment.ts` so the list, the table it must\nagree with, and the assertion below are one thing to read."
@@ -2573,6 +2579,24 @@
           "name": "ForwardMovementTypeType",
           "declaration": "type ForwardMovementTypeType = Exclude<MovementTypeType, UndoMovementTypeType>;",
           "doc": "Every movement type that is not an undo."
+        },
+        {
+          "kind": "variable",
+          "name": "FoundDuring",
+          "declaration": "const FoundDuring: z.ZodType<FoundDuringType>;",
+          "doc": "Zod schema for a stored {@link FoundDuringType}."
+        },
+        {
+          "kind": "variable",
+          "name": "FoundDuringInput",
+          "declaration": "const FoundDuringInput: z.ZodType<FoundDuringType>;",
+          "doc": "Zod schema for a {@link FoundDuringType} a client sends."
+        },
+        {
+          "kind": "interface",
+          "name": "FoundDuringType",
+          "declaration": "interface FoundDuringType {\n  source: typeLiteral;\n  path_source_item: string[];\n}",
+          "doc": "The document and row someone was working on when they found units out of service."
         },
         {
           "kind": "typeAlias",
@@ -2705,6 +2729,36 @@
           "name": "GroupPathType",
           "declaration": "interface GroupPathType {\n  destination: string | null;\n  group: string | null;\n  product: string | null;\n  productPath: string[] | null;\n}",
           "doc": "Path context for an item — which destination and group it belongs to.\nUsed by getGroupPath() in utilities and consumed by the manager app."
+        },
+        {
+          "kind": "variable",
+          "name": "HireRow",
+          "declaration": "const HireRow: z.ZodType<HireRowType>;",
+          "doc": "Zod schema for {@link HireRowType}."
+        },
+        {
+          "kind": "interface",
+          "name": "HireRowType",
+          "declaration": "interface HireRowType {\n  uid_booking: string;\n  path_source_item: string[];\n}",
+          "doc": "One Subrent row: its inbound booking and its path on the purchase."
+        },
+        {
+          "kind": "variable",
+          "name": "HireShare",
+          "declaration": "const HireShare: z.ZodType<HireShareType>;",
+          "doc": "Zod schema for {@link HireShareType}."
+        },
+        {
+          "kind": "interface",
+          "name": "HireShareType",
+          "declaration": "interface HireShareType {\n  quantity: number;\n}",
+          "doc": "A {@link HireRowType} and how many of a mark's units it hired."
+        },
+        {
+          "kind": "variable",
+          "name": "HireShares",
+          "declaration": "const HireShares: z.ZodType<HireShareType[]>;",
+          "doc": "**Whose units a mark takes** (ruling 324): `[]` is all CFS's, and units no\nentry covers are CFS's. Each entry opens its own record. ABSENT says nothing,\nwhich the writer refuses where more than one answer is possible."
         },
         {
           "kind": "interface",
@@ -3748,7 +3802,7 @@
           "kind": "variable",
           "name": "MovementId",
           "declaration": "const MovementId: z.ZodType<string>;",
-          "doc": "`transactions.uid` for a movement-journal event — the deterministic composite\n`{uuid_session}|{type}|{subject}`, where the subject is a product id (ownership\nevents) or a `BookingId` (custody events).\n\n**The separator is `|`, not `:`, and that is load-bearing.** A `BookingId` is\nitself `a:b:c`, so a colon-joined id would carry 2 colons for a product\nsubject and 4 for a booking one — variable arity that no `split(\":\")` can\ndisambiguate.\n\n**The `type` segment is load-bearing too:** one operator action legitimately\nproduces several event types against one subject (\"return 2, mark 1 damaged\"\nis two picker actions on one booking), so session+subject alone would collide.\nIt is matched loosely here (`[a-z][a-z_]*`) rather than against\n`MOVEMENT_TYPES` — `schemas/transaction.ts` imports this module, so the reverse\ndependency would be a cycle, and the `type` **field** is the authority\nanyway. The id only has to be well-formed and stable.\n\nThis is the sanctioned use of a derived id: it is what makes an append-only\nevent idempotent under the manager's retry-on-409, exactly as the derived\n`bookings` id makes a booking upsert idempotent.\n\n⚠️ The subject arm is `firestoreId | bookingIdTopLevel | bookingIdComponent`.\nThe product/booking split is permanent. Segment 3 of the booking arms carries\nno legacy-address form: a movement's id was re-keyed along with the booking it\nnames, because a movement NAMES its subject rather than recording what that\nsubject's id once was. See the \"`BookingId`'s 3rd segment\" section above."
+          "doc": "`transactions.uid` for a movement-journal event — the deterministic composite\n`{uuid_session}|{type}|{subject}`, where the subject is a product id (ownership\nevents) or a `BookingId` (custody events).\n\n**The separator is `|`, not `:`, and that is load-bearing.** A `BookingId` is\nitself `a:b:c`, so a colon-joined id would carry 2 colons for a product\nsubject and 4 for a booking one — variable arity that no `split(\":\")` can\ndisambiguate.\n\n**The `type` segment is load-bearing too:** one operator action legitimately\nproduces several event types against one subject (\"return 2, mark 1 damaged\"\nis two picker actions on one booking), so session+subject alone would collide.\nIt is matched loosely here (`[a-z][a-z_]*`) rather than against\n`MOVEMENT_TYPES` — `schemas/transaction.ts` imports this module, so the reverse\ndependency would be a cycle, and the `type` **field** is the authority\nanyway. The id only has to be well-formed and stable.\n\nThis is the sanctioned use of a derived id: it is what makes an append-only\nevent idempotent under the manager's retry-on-409, exactly as the derived\n`bookings` id makes a booking upsert idempotent.\n\n⚠️ The subject arm is a product (`firestoreId`, or a custom line's own\n`customItemUid`: its record's write-off names no booking, ruling 328) or a\nbooking (`bookingIdTopLevel | bookingIdComponent`).\nThe product/booking split is permanent. Segment 3 of the booking arms carries\nno legacy-address form: a movement's id was re-keyed along with the booking it\nnames, because a movement NAMES its subject rather than recording what that\nsubject's id once was. See the \"`BookingId`'s 3rd segment\" section above."
         },
         {
           "kind": "interface",
@@ -4467,7 +4521,7 @@
         {
           "kind": "interface",
           "name": "OutOfService",
-          "declaration": "interface OutOfService {\n  uid: string;\n  uid_product: string;\n  product: ProductRefType;\n  number: number;\n  reason: OOSReasonType;\n  status: OOSStatusType;\n  quantity: number;\n  breakdown: OOSBreakdown;\n  units: OOSUnitsType | null;\n  canceled_at: FirestoreTimestampType | null;\n  organization: typeLiteral | null;\n  dates: OOSDates;\n  destination: BookingDestinationRef | null;\n  uid_destination: string | null;\n  supplier: UidNameRefType | null;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  path_source_item: string[] | null;\n  crms_id?: number | null;\n  crms_stock_level_id?: number | null;\n  stores: OOSStore[];\n  query_by_uid_store: string[];\n  query_by_uid_location: string[];\n  uid_thread?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface OutOfService {\n  uid: string;\n  uid_product: string;\n  product: ProductRefType;\n  number: number;\n  reason: OOSReasonType;\n  status: OOSStatusType;\n  quantity: number;\n  breakdown: OOSBreakdown;\n  units: OOSUnitsType | null;\n  canceled_at: FirestoreTimestampType | null;\n  organization: typeLiteral | null;\n  dates: OOSDates;\n  destination: BookingDestinationRef | null;\n  uid_destination: string | null;\n  supplier: UidNameRefType | null;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  path_source_item: string[] | null;\n  found_during: FoundDuringType | null;\n  query_by_found_during: string | null;\n  crms_id?: number | null;\n  crms_stock_level_id?: number | null;\n  stores: OOSStore[];\n  query_by_uid_store: string[];\n  query_by_uid_location: string[];\n  uid_thread?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "An out-of-service record tracking inventory removed from active service."
         },
         {
@@ -7359,8 +7413,8 @@
         {
           "kind": "typeAlias",
           "name": "TransitionWireExtra",
-          "declaration": "type TransitionWireExtra = \"uid_location\" | \"uid_credit_note\" | \"uid_out_of_service\" | \"serial_number\";",
-          "doc": "A wire field a refine restricts to named rules. A field no refine restricts\n(`allocations`, an outbound `uid_out_of_service`) is not listed.\n\n- `uid_location` — where a prep puts the units (`BookingAction`);\n- `uid_credit_note` — the refund a sale return names (`BookingAction`; the\n  lever then refuses it on any arm but `sale_return`);\n- `uid_out_of_service` — the record an inbound undo acts on (`InboundBookingAction`);\n- `serial_number` — a serial captured on a unit (`InboundBookingAction`)."
+          "declaration": "type TransitionWireExtra = \"uid_location\" | \"uid_credit_note\" | \"uid_out_of_service\" | \"serial_number\" | \"hires\";",
+          "doc": "A wire field a refine restricts to named rules. A field no refine restricts\n(`allocations`, an outbound `uid_out_of_service`) is not listed.\n\n- `uid_location` — where a prep puts the units (`BookingAction`);\n- `uid_credit_note` — the refund a sale return names (`BookingAction`; the\n  lever then refuses it on any arm but `sale_return`);\n- `uid_out_of_service` — the record an inbound undo acts on (`InboundBookingAction`);\n- `serial_number` — a serial captured on a unit (`InboundBookingAction`);\n- `hires` — whose units a mark takes (`BookingAction`, ruling 324)."
         },
         {
           "kind": "typeAlias",
@@ -7797,7 +7851,7 @@
         {
           "kind": "interface",
           "name": "UpdateOutOfServiceInputType",
-          "declaration": "interface UpdateOutOfServiceInputType {\n  status?: indexedAccess;\n  reason?: OOSFlagReasonType;\n  breakdown?: OOSBreakdownInputType;\n  units?: OOSUnitsInputType;\n  dates?: typeLiteral;\n  destination?: OOSDestinationInputType | null;\n  supplier?: typeLiteral | null;\n  uid_purchase?: string;\n  path_source_item?: string[];\n  uuid_session: string;\n  version: number;\n}",
+          "declaration": "interface UpdateOutOfServiceInputType {\n  status?: indexedAccess;\n  reason?: OOSFlagReasonType;\n  breakdown?: OOSBreakdownInputType;\n  units?: OOSUnitsInputType;\n  dates?: typeLiteral;\n  destination?: OOSDestinationInputType | null;\n  supplier?: typeLiteral | null;\n  hire?: HireRowType | null;\n  uid_purchase?: undefined;\n  path_source_item?: undefined;\n  uuid_session: string;\n  version: number;\n}",
           "doc": "Input for updating an out-of-service record.\n\n`breakdown` (when supplied) is the complete next state, Σ ≤ `quantity`. The\nwriter turns each bucket change into the movement that makes it true —\n`flag`, `send_away`, `return_to_service`, `write_off`, or a reversal of one.\n`status` is server-derived; only `\"canceled\"` is honored.\n\n`reason` edits the record IN PLACE, and only among the flag reasons: a\n`lost` ↔ other change is a change of PLACE, not of reason (R3). The writer\nrecords it as a `flag` `{r → r′}`, so the journal keeps the history.\n\n`dates.start` is honored only on a record with no sources (ad-hoc); a\nsource-bound record's start reflects the upstream event that pinned it."
         },
         {
@@ -8726,6 +8780,14 @@
         },
         {
           "kind": "function",
+          "name": "foundDuringKey",
+          "signature": "foundDuringKey(found: FoundDuringType | null): string | null",
+          "doc": "{@link OutOfService.query_by_found_during} for a pointer, or `null` for none.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "fullOOSBreakdown",
           "signature": "fullOOSBreakdown(b: Partial<OOSBreakdown>): Required<OOSBreakdown>",
           "doc": "Every bucket stated, an absent one as 0 — for a caller that needs the full shape.",
@@ -8833,6 +8895,14 @@
           "name": "hasCosts",
           "signature": "hasCosts(type: MovementTypeType): boolean",
           "doc": "Whether a movement type carries a cost object. Derived from the contract.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "hireSharesIssue",
+          "signature": "hireSharesIssue(hires: readonly HireShareType[] | undefined, quantity: number, units: readonly unknown[] | undefined): string | null",
+          "doc": "Why `hires` cannot divide a mark of `quantity` units, or `null`: a row named\ntwice, more units than the mark, or a mark that names its units by number (a\nnumbered unit's hire is the booking that holds it, so nothing is asked).",
           "paramTags": [],
           "returnsTag": null
         },
@@ -9414,6 +9484,14 @@
           "name": "recordBookingSources",
           "signature": "recordBookingSources(queryBySources: readonly string[]): RecordBookingSources",
           "doc": "**Which ladder each of a record's `bookings:` sources is on.** Both ladders'\nbookings are one collection (W2 C13, ruling 233), so the source prefix no\nlonger says; the booking id's first segment does, because order and purchase\nuids are disjoint (ruling 233: a `source.uid` equality states the ladder).\n\nA booking is INBOUND exactly when the record also names `purchases:<its first\nsegment>` — every record a purchase settles or receives names its purchase,\nwhich is the key `purchaseOutOfServiceInputs` (`@cfs/core/utils/quantityAccounting`)\nfinds it by. Every other booking source is OUTBOUND, as every `bookings:`\nsource was before the inbound collection folded in.\n\nThe one reader of a record's booking sources by ladder; the api's\n`recordOwner` and `lossUndoRefusal` read it rather than a prefix.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "recordHire",
+          "signature": "recordHire(queryBySources: readonly string[]): string | null",
+          "doc": "**The hire a record's units are owed back on** (ruling 327: the owner is\nderived, never stored): its one inbound booking, or `null` when the units are\nCFS's. A record has ONE owner (ruling 324), so at most one; a Buy's inbound\nbooking is the purchase that brought a unit CFS owns, so the caller, which\nholds the booking, asks `type === \"rental\"` of it.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -10289,7 +10367,7 @@
           "kind": "variable",
           "name": "MovementId",
           "declaration": "const MovementId: z.ZodType<string>;",
-          "doc": "`transactions.uid` for a movement-journal event — the deterministic composite\n`{uuid_session}|{type}|{subject}`, where the subject is a product id (ownership\nevents) or a `BookingId` (custody events).\n\n**The separator is `|`, not `:`, and that is load-bearing.** A `BookingId` is\nitself `a:b:c`, so a colon-joined id would carry 2 colons for a product\nsubject and 4 for a booking one — variable arity that no `split(\":\")` can\ndisambiguate.\n\n**The `type` segment is load-bearing too:** one operator action legitimately\nproduces several event types against one subject (\"return 2, mark 1 damaged\"\nis two picker actions on one booking), so session+subject alone would collide.\nIt is matched loosely here (`[a-z][a-z_]*`) rather than against\n`MOVEMENT_TYPES` — `schemas/transaction.ts` imports this module, so the reverse\ndependency would be a cycle, and the `type` **field** is the authority\nanyway. The id only has to be well-formed and stable.\n\nThis is the sanctioned use of a derived id: it is what makes an append-only\nevent idempotent under the manager's retry-on-409, exactly as the derived\n`bookings` id makes a booking upsert idempotent.\n\n⚠️ The subject arm is `firestoreId | bookingIdTopLevel | bookingIdComponent`.\nThe product/booking split is permanent. Segment 3 of the booking arms carries\nno legacy-address form: a movement's id was re-keyed along with the booking it\nnames, because a movement NAMES its subject rather than recording what that\nsubject's id once was. See the \"`BookingId`'s 3rd segment\" section above."
+          "doc": "`transactions.uid` for a movement-journal event — the deterministic composite\n`{uuid_session}|{type}|{subject}`, where the subject is a product id (ownership\nevents) or a `BookingId` (custody events).\n\n**The separator is `|`, not `:`, and that is load-bearing.** A `BookingId` is\nitself `a:b:c`, so a colon-joined id would carry 2 colons for a product\nsubject and 4 for a booking one — variable arity that no `split(\":\")` can\ndisambiguate.\n\n**The `type` segment is load-bearing too:** one operator action legitimately\nproduces several event types against one subject (\"return 2, mark 1 damaged\"\nis two picker actions on one booking), so session+subject alone would collide.\nIt is matched loosely here (`[a-z][a-z_]*`) rather than against\n`MOVEMENT_TYPES` — `schemas/transaction.ts` imports this module, so the reverse\ndependency would be a cycle, and the `type` **field** is the authority\nanyway. The id only has to be well-formed and stable.\n\nThis is the sanctioned use of a derived id: it is what makes an append-only\nevent idempotent under the manager's retry-on-409, exactly as the derived\n`bookings` id makes a booking upsert idempotent.\n\n⚠️ The subject arm is a product (`firestoreId`, or a custom line's own\n`customItemUid`: its record's write-off names no booking, ruling 328) or a\nbooking (`bookingIdTopLevel | bookingIdComponent`).\nThe product/booking split is permanent. Segment 3 of the booking arms carries\nno legacy-address form: a movement's id was re-keyed along with the booking it\nnames, because a movement NAMES its subject rather than recording what that\nsubject's id once was. See the \"`BookingId`'s 3rd segment\" section above."
         },
         {
           "kind": "variable",
@@ -11461,7 +11539,7 @@
         {
           "kind": "interface",
           "name": "BookingActionType",
-          "declaration": "interface BookingActionType {\n  transition: OutboundTransitionId;\n  quantity: number;\n  path_source_item: string[];\n  uid_out_of_service?: string;\n  units?: number[];\n  uid_credit_note?: string;\n  uid_location?: string;\n}",
+          "declaration": "interface BookingActionType {\n  transition: OutboundTransitionId;\n  quantity: number;\n  path_source_item: string[];\n  uid_out_of_service?: string;\n  units?: number[];\n  uid_credit_note?: string;\n  uid_location?: string;\n  hires?: HireShareType[];\n}",
           "doc": "One step an operator takes on a booking.\n\n- `uid_out_of_service` — names the record a reclassification or an undo acts\n  on. Optional: an undo without one consumes the booking's open loss records\n  newest first, as the delta form always has.\n\nNo action names a reason: since P2b every reason is its own stage and its own\ntransition (`held_to_cleaning`, `ended_to_maintenance`, …)."
         },
         {
@@ -13534,8 +13612,32 @@
         {
           "kind": "interface",
           "name": "CreateOutOfServiceInputType",
-          "declaration": "interface CreateOutOfServiceInputType {\n  uid_product: string;\n  reason: OOSReasonType;\n  quantity: number;\n  dates: typeLiteral;\n  sources?: DocSourceType[];\n  uuid_session: string;\n  allocations?: MovementAllocationInputType[];\n  destination?: OOSDestinationInputType | null;\n  supplier?: typeLiteral | null;\n  units?: number[];\n  path_source_item?: string[];\n}",
+          "declaration": "interface CreateOutOfServiceInputType {\n  uid_product: string;\n  reason: OOSReasonType;\n  quantity: number;\n  dates: typeLiteral;\n  sources?: DocSourceType[];\n  uuid_session: string;\n  allocations?: MovementAllocationInputType[];\n  destination?: OOSDestinationInputType | null;\n  supplier?: typeLiteral | null;\n  units?: number[];\n  hires?: HireShareType[];\n  found_during?: FoundDuringType;\n  path_source_item?: string[];\n}",
           "doc": "Input for creating an out-of-service record."
+        },
+        {
+          "kind": "variable",
+          "name": "FOUND_DURING_COLLECTIONS",
+          "declaration": "const FOUND_DURING_COLLECTIONS: readonly [\"orders\", \"purchases\"];",
+          "doc": "The collections a unit may be {@link FoundDuringType found out of service} working on."
+        },
+        {
+          "kind": "variable",
+          "name": "FoundDuring",
+          "declaration": "const FoundDuring: z.ZodType<FoundDuringType>;",
+          "doc": "Zod schema for a stored {@link FoundDuringType}."
+        },
+        {
+          "kind": "variable",
+          "name": "FoundDuringInput",
+          "declaration": "const FoundDuringInput: z.ZodType<FoundDuringType>;",
+          "doc": "Zod schema for a {@link FoundDuringType} a client sends."
+        },
+        {
+          "kind": "interface",
+          "name": "FoundDuringType",
+          "declaration": "interface FoundDuringType {\n  source: typeLiteral;\n  path_source_item: string[];\n}",
+          "doc": "The document and row someone was working on when they found units out of service."
         },
         {
           "kind": "interface",
@@ -13672,7 +13774,7 @@
         {
           "kind": "interface",
           "name": "OutOfService",
-          "declaration": "interface OutOfService {\n  uid: string;\n  uid_product: string;\n  product: ProductRefType;\n  number: number;\n  reason: OOSReasonType;\n  status: OOSStatusType;\n  quantity: number;\n  breakdown: OOSBreakdown;\n  units: OOSUnitsType | null;\n  canceled_at: FirestoreTimestampType | null;\n  organization: typeLiteral | null;\n  dates: OOSDates;\n  destination: BookingDestinationRef | null;\n  uid_destination: string | null;\n  supplier: UidNameRefType | null;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  path_source_item: string[] | null;\n  crms_id?: number | null;\n  crms_stock_level_id?: number | null;\n  stores: OOSStore[];\n  query_by_uid_store: string[];\n  query_by_uid_location: string[];\n  uid_thread?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface OutOfService {\n  uid: string;\n  uid_product: string;\n  product: ProductRefType;\n  number: number;\n  reason: OOSReasonType;\n  status: OOSStatusType;\n  quantity: number;\n  breakdown: OOSBreakdown;\n  units: OOSUnitsType | null;\n  canceled_at: FirestoreTimestampType | null;\n  organization: typeLiteral | null;\n  dates: OOSDates;\n  destination: BookingDestinationRef | null;\n  uid_destination: string | null;\n  supplier: UidNameRefType | null;\n  sources: DocSourceType[];\n  query_by_sources: string[];\n  path_source_item: string[] | null;\n  found_during: FoundDuringType | null;\n  query_by_found_during: string | null;\n  crms_id?: number | null;\n  crms_stock_level_id?: number | null;\n  stores: OOSStore[];\n  query_by_uid_store: string[];\n  query_by_uid_location: string[];\n  uid_thread?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "An out-of-service record tracking inventory removed from active service."
         },
         {
@@ -13708,8 +13810,16 @@
         {
           "kind": "interface",
           "name": "UpdateOutOfServiceInputType",
-          "declaration": "interface UpdateOutOfServiceInputType {\n  status?: indexedAccess;\n  reason?: OOSFlagReasonType;\n  breakdown?: OOSBreakdownInputType;\n  units?: OOSUnitsInputType;\n  dates?: typeLiteral;\n  destination?: OOSDestinationInputType | null;\n  supplier?: typeLiteral | null;\n  uid_purchase?: string;\n  path_source_item?: string[];\n  uuid_session: string;\n  version: number;\n}",
+          "declaration": "interface UpdateOutOfServiceInputType {\n  status?: indexedAccess;\n  reason?: OOSFlagReasonType;\n  breakdown?: OOSBreakdownInputType;\n  units?: OOSUnitsInputType;\n  dates?: typeLiteral;\n  destination?: OOSDestinationInputType | null;\n  supplier?: typeLiteral | null;\n  hire?: HireRowType | null;\n  uid_purchase?: undefined;\n  path_source_item?: undefined;\n  uuid_session: string;\n  version: number;\n}",
           "doc": "Input for updating an out-of-service record.\n\n`breakdown` (when supplied) is the complete next state, Σ ≤ `quantity`. The\nwriter turns each bucket change into the movement that makes it true —\n`flag`, `send_away`, `return_to_service`, `write_off`, or a reversal of one.\n`status` is server-derived; only `\"canceled\"` is honored.\n\n`reason` edits the record IN PLACE, and only among the flag reasons: a\n`lost` ↔ other change is a change of PLACE, not of reason (R3). The writer\nrecords it as a `flag` `{r → r′}`, so the journal keeps the history.\n\n`dates.start` is honored only on a record with no sources (ad-hoc); a\nsource-bound record's start reflects the upstream event that pinned it."
+        },
+        {
+          "kind": "function",
+          "name": "foundDuringKey",
+          "signature": "foundDuringKey(found: FoundDuringType | null): string | null",
+          "doc": "{@link OutOfService.query_by_found_during} for a pointer, or `null` for none.",
+          "paramTags": [],
+          "returnsTag": null
         },
         {
           "kind": "function",
@@ -13740,6 +13850,14 @@
           "name": "recordBookingSources",
           "signature": "recordBookingSources(queryBySources: readonly string[]): RecordBookingSources",
           "doc": "**Which ladder each of a record's `bookings:` sources is on.** Both ladders'\nbookings are one collection (W2 C13, ruling 233), so the source prefix no\nlonger says; the booking id's first segment does, because order and purchase\nuids are disjoint (ruling 233: a `source.uid` equality states the ladder).\n\nA booking is INBOUND exactly when the record also names `purchases:<its first\nsegment>` — every record a purchase settles or receives names its purchase,\nwhich is the key `purchaseOutOfServiceInputs` (`@cfs/core/utils/quantityAccounting`)\nfinds it by. Every other booking source is OUTBOUND, as every `bookings:`\nsource was before the inbound collection folded in.\n\nThe one reader of a record's booking sources by ladder; the api's\n`recordOwner` and `lossUndoRefusal` read it rather than a prefix.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "recordHire",
+          "signature": "recordHire(queryBySources: readonly string[]): string | null",
+          "doc": "**The hire a record's units are owed back on** (ruling 327: the owner is\nderived, never stored): its one inbound booking, or `null` when the units are\nCFS's. A record has ONE owner (ruling 324), so at most one; a Buy's inbound\nbooking is the purchase that brought a unit CFS owns, so the caller, which\nholds the booking, asks `type === \"rental\"` of it.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -18863,6 +18981,18 @@
           "doc": "One movement's worth of inbound custody change — the twin of `CustodyTransition`."
         },
         {
+          "kind": "typeAlias",
+          "name": "OwnerChangePlan",
+          "declaration": "type OwnerChangePlan = typeLiteral | typeLiteral;",
+          "doc": "What an owner change writes, or why it may not."
+        },
+        {
+          "kind": "interface",
+          "name": "OwnerChangeStep",
+          "declaration": "interface OwnerChangeStep {\n  uid_booking: string;\n  transition: InboundTransitionId;\n  quantity: number;\n  path_source_item: string[] | null;\n}",
+          "doc": "One step an owner change takes on one hire."
+        },
+        {
           "kind": "variable",
           "name": "PAYABLE_OOS_REASONS",
           "declaration": "const PAYABLE_OOS_REASONS: readonly OOSReasonType[];",
@@ -18950,7 +19080,7 @@
           "kind": "function",
           "name": "isReceiveDamagedMark",
           "signature": "isReceiveDamagedMark(mark: Pick<Movement, \"uid\" | \"service\" | \"uid_booking\"> | null): mark is ",
-          "doc": "Is `mark` a received-damaged flag (`receive_flag`) — the mark of an out-of-service record a\nunit RECEIVED damaged opened (ruling 80)? The forward flag only\n(`{none → damaged}`) naming its inbound booking; a clearing one is an undo and\nopens nothing. A record's mark is the movement sharing its id.\n\nThe ONE author, read by the api's record PUT (reason edit, settle) and by the\nmanager's record page, so the page never offers an edit the api refuses. Such\na record names `purchases:` and an inbound booking, never an outbound one\n(`recordBookingSources`), so `recordOwner` reads it as standalone; ask this instead.",
+          "doc": "Is `mark` a received-damaged flag (`receive_flag`) — the mark of an out-of-service record a\nunit RECEIVED damaged opened (ruling 80)? The forward flag only\n(`{none → damaged}`) naming its inbound booking; a clearing one is an undo and\nopens nothing. A record's mark is the movement sharing its id.\n\nThe ONE author, read by the api's record PUT (reason edit, settle) and by the\nmanager's record page, so the page never offers an edit the api refuses. Such\na record names `purchases:` and an inbound booking, never an outbound one\n(`recordBookingSources`), so `recordOwner` reads it as its hire's; ask this for the cause.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -18966,6 +19096,14 @@
             }
           ],
           "returnsTag": "Whether its mark was a `receive_flag`"
+        },
+        {
+          "kind": "function",
+          "name": "planOwnerChange",
+          "signature": "planOwnerChange(args: typeLiteral): OwnerChangePlan",
+          "doc": "**Moving a record's open units between two hires, or a hire and CFS** (ruling\n327), the one rule behind the record PUT's `hire` and the manager's Owner\ncontrol. The customer's order does not change.\n\nThe owner is the record's inbound booking, so the change rewrites\n`sources[]`: the old hire's `bookings:` and `purchases:` go TOGETHER (one\nwithout the other reads as a customer's booking, `recordBookingSources`) and\nthe new hire's arrive together. On a record born on a RECEIPT the cause row\nis the hire's row, so it moves too, and is `null` for CFS's; on one an order\ncaused it stays the order's.\n\nRuling 344: an order already closed as not recovered leaves nothing open to\nwait for, so a unit reassigned to a hire settles that hire in the same save.\n\nRefused: units named by number (the booking holding the number owns it), a\nunit received damaged (the supplier it came from owns it), a closed record, a\nrecord a supplier bill names, a hire of another product, the hire it already\nhas, and a hire holding too few.",
+          "paramTags": [],
+          "returnsTag": null
         },
         {
           "kind": "function",
@@ -19358,7 +19496,7 @@
           "kind": "function",
           "name": "planReclassification",
           "signature": "planReclassification(args: typeLiteral): ReclassificationPlan",
-          "doc": "The reason edit `to` on a record, or why it is refused — the one rule behind\nthe api's `planReclassification` and the manager's reason dropdown, which\noffered edits the api refused (gap G11 (b)).\n\nOnly the units still FLAGGED take the new reason (api-cloudrun#1164): the\nmovement is a `flag` in place, so a unit already cleared, written off or away\nstays on the original as history and the flagged ones SPLIT onto a sibling.\nOn an UNCOUNTED product the units stand `away` and the whole record is\nrelabelled, or refused once any is resolved (api-cloudrun#1205 item 3).\n\n`booking` is the owning booking for a `booking`-owned record and `null`\notherwise. The record's VERSION is the api's precondition, not this rule.\n\nThe `flag` moves the custody of the ROW a booking-owned record was raised\nfrom (ruling 65a), and names it: the record's own stored\n`path_source_item` (D8), which a carry or a row move keeps current. Ignored\non a standalone record, whose flag names no booking; a booking-owned record\nnaming no row is refused.",
+          "doc": "The reason edit `to` on a record, or why it is refused — the one rule behind\nthe api's `planReclassification` and the manager's reason dropdown, which\noffered edits the api refused (gap G11 (b)).\n\nOnly the units still FLAGGED take the new reason (api-cloudrun#1164): the\nmovement is a `flag` in place, so a unit already cleared, written off or away\nstays on the original as history and the flagged ones SPLIT onto a sibling.\nOn an UNCOUNTED product the units stand `away` and the whole record is\nrelabelled, or refused once any is resolved (api-cloudrun#1205 item 3).\n\n`booking` is the owning booking for a `booking`-owned record and `null`\notherwise: a `hire`-owned record has no customer's bucket to move, so its\nedit is the record's own flag. The record's VERSION is the api's precondition,\nnot this rule. A record naming a hire also takes the plan's `transition` id on\nthe hire's booking (`hireTransitionFor`, a `subrent_reclassify`); a unit\nreceived damaged keeps its reason (rulings 80, 331), which the api refuses.\n\nThe `flag` moves the custody of the ROW a booking-owned record was raised\nfrom (ruling 65a), and names it: the record's own stored\n`path_source_item` (D8), which a carry or a row move keeps current. Ignored\non a standalone record, whose flag names no booking; a booking-owned record\nnaming no row is refused.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -19391,7 +19529,7 @@
           "kind": "function",
           "name": "recordOwner",
           "signature": "recordOwner(record: Pick<OutOfService, \"query_by_sources\">, mark: Pick<Movement, \"uid_booking\" | \"custody\"> | null): typeLiteral | typeLiteral | typeLiteral",
-          "doc": "Who owns a record's reason, read off its mark movement (the movement whose id\nthe record shares). Lifted from `api-cloudrun/src/lib/recordReclassify.ts`.\n\n- `booking` — the mark carries custody on a booking: a reason edit moves the\n  owning booking's bucket. The owner is the booking the record's sources\n  name — the mark's own, or, once a complete-order repoint or grain carry\n  moved the custody and the record with it, its ONE successor\n  (api-cloudrun#1313). The mark is provenance: journal history, never\n  rewritten.\n- `standalone` — POSTed on its own; its mark names no booking, so the edit is\n  the record's alone.\n- `legacy` — no mark, and the sources name a booking: units in a bucket no\n  movement raised. Refused, as its undo is.",
+          "doc": "Who owns a record's reason, read off its mark movement (the movement whose id\nthe record shares). Lifted from `api-cloudrun/src/lib/recordReclassify.ts`.\n\n- `booking` — the mark carries custody on an ORDER's booking: a reason edit\n  moves that booking's bucket. The owner is the order booking the record's\n  sources name — the mark's own, or, once a complete-order repoint or grain\n  carry moved the custody and the record with it, its ONE successor\n  (api-cloudrun#1313). The mark is provenance: journal history, never\n  rewritten.\n- `hire` — the mark carries custody on a PURCHASE's booking (a mark sent from\n  the receipt, or a unit received damaged): no customer's bucket is involved.\n  Found as `booking`'s is, among the record's inbound bookings.\n- `standalone` — POSTed on its own; its mark names no booking, so the edit is\n  the record's alone.\n- `legacy` — no mark, and the sources name a booking: units in a bucket no\n  movement raised. Refused, as its undo is.\n\nWhichever it is, a record naming a hire ({@link recordHire}) moves that hire\ntoo, in the same save.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -19559,6 +19697,12 @@
           "doc": "One journal movement on this booking, as the movement-grain undo reads it.\n`date` and `number` order the journal ({@link journalOrder}), so a caller\nmay pass it in any order: an undo nets newest first."
         },
         {
+          "kind": "interface",
+          "name": "OwnedMarkOffer",
+          "declaration": "interface OwnedMarkOffer {\n  key: CustodyTransitionId;\n  reason: OOSReasonType;\n  label: string;\n  section: string;\n  max: number;\n}",
+          "doc": "One mark a receipt may offer on a line CFS owns. It opens a record; the booking does not move."
+        },
+        {
           "kind": "function",
           "name": "custodyOffers",
           "signature": "custodyOffers(ladder: L, booking: LadderOfferBooking<L>, journal: readonly OfferJournalMovement[], ctx: LadderOfferContext): LadderOffer[]",
@@ -19581,6 +19725,14 @@
               "doc": "What the booking alone does not say"
             }
           ],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "ownedMarkOffers",
+          "signature": "ownedMarkOffers(line: typeLiteral, records: ReadonlyArray<Pick<OutOfService, \"status\" | \"quantity\" | \"breakdown\" | \"found_during\">>, shelfUnits: number): OwnedMarkOffer[]",
+          "doc": "**The marks a receipt offers on a bought line** (rulings 319, 322): lost,\ndamaged, cleaning and maintenance, as on a hired one. CFS owns the unit, so a\nmark is no step of the booking (its inbound slot has no arm for the line\ntype) and {@link custodyOffers} cannot offer it: it is a standalone\nout-of-service record naming the receipt in `found_during`, and a finished\npurchase does not reopen.\n\nThe cap is the LEAST of what the line received less what is already marked\nfrom it and still open, and the in-service units on the shelf: unnumbered\nunits are pooled, so any of a product's receipts may mark them.\n\n`[]` on a hired line, whose marks are its booking's own steps.",
+          "paramTags": [],
           "returnsTag": null
         }
       ]

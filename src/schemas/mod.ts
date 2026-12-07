@@ -1418,7 +1418,13 @@ export {
   type RecordBookingSources,
   recordBookingSources,
   type OutOfService,
+  FOUND_DURING_COLLECTIONS,
+  FoundDuring,
+  FoundDuringInput,
+  foundDuringKey,
+  type FoundDuringType,
   ProductRef,
+  recordHire,
   type ProductRefType,
   OOS_STATUSES,
   OOS_USER_STATUSES,
@@ -2551,3 +2557,5 @@ export {
   TEMPLATE_LIB_GLOBALS,
   TEMPLATE_SCALAR_GLOBALS,
 } from "./template-context.ts";
+
+export { HireRow, type HireRowType, HireShare, HireShares, hireSharesIssue, type HireShareType } from "./hire.ts";

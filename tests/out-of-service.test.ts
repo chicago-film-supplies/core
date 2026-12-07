@@ -1,4 +1,7 @@
-import { assertEquals } from "@std/assert";
+import { assert, assertEquals } from "@std/assert";
+import { BookingAction, type DocSourceType, MovementId, recordBookingSources, recordHire } from "../src/schemas/mod.ts";
+import { planOwnerChange } from "../src/utils/bookings-inbound.ts";
+import { ownedMarkOffers } from "../src/utils/custody-offers.ts";
 import {
   CreateOutOfServiceInput,
   OutOfServiceSchema,
@@ -37,6 +40,8 @@ const validOOS = {
   sources: [{ collection: "orders", uid: "testorder10000000000", label: "Order #1001" }],
   query_by_sources: ["orders:test-order-1"],
   path_source_item: null,
+  found_during: null,
+  query_by_found_during: null,
   stores: [],
   query_by_uid_store: [],
   query_by_uid_location: [],
@@ -365,20 +370,160 @@ Deno.test("OOS destination input: { kind: uid } or { kind: address }, or null to
   );
 });
 
-Deno.test("UpdateOutOfServiceInput: uid_purchase and path_source_item name the Subrent row a settle goes back on, together, with the breakdown", () => {
+
+// ── C18: owners and where a unit was found (rulings 225, 322, 324, 327, 328) ──
+
+const LEG = "33333333-3333-4333-8333-333333333333";
+const PROD = "testprod100000000000";
+const ORDER = "testorder10000000000";
+const PO101 = "testpurch10100000000";
+const PO102 = "testpurch10200000000";
+const hireOf = (purchase: string) => ({ uid_booking: `${purchase}:${PROD}:${LEG}`, path_source_item: [LEG, PROD] });
+
+Deno.test("OutOfServiceSchema: found_during is required-nullable, mirrored, and never a document sources[] names", () => {
+  const found = { source: { collection: "orders", uid: ORDER }, path_source_item: [LEG, PROD] };
+  const { found_during: _f, ...absent } = validOOS;
+  assertEquals(issuePaths(absent), ["found_during"]);
+  assertEquals(issuePaths({ ...validOOS, found_during: found, query_by_found_during: `orders:${ORDER}` }), []);
+  assertEquals(issuePaths({ ...validOOS, found_during: found }), ["query_by_found_during"]);
+  assertEquals(issuePaths({ ...validOOS, query_by_found_during: `orders:${ORDER}` }), ["query_by_found_during"]);
+  // Ruling 322: an owned unit's record never names its purchase in sources[], or its vendor is expected to bill for it.
+  const owned = { ...validOOS, found_during: { ...found, source: { collection: "purchases", uid: PO101 } }, query_by_found_during: `purchases:${PO101}` };
+  assertEquals(issuePaths(owned), []);
+  assertEquals(issuePaths({ ...owned, query_by_sources: [`purchases:${PO101}`] }), ["found_during"]);
+  assertEquals(issuePaths({ ...owned, found_during: { ...found, source: { collection: "invoices", uid: PO101 } } })[0], "found_during.source.collection");
+});
+
+Deno.test("OutOfServiceSchema: a custom rental line's record names its own uid, and its movements parse (ruling 328)", () => {
+  const custom = "custom-44444444-4444-4444-8444-444444444444";
+  assertEquals(issuePaths({ ...validOOS, uid_product: custom, product: { uid: custom, name: "Crane mat" } }), []);
+  assertEquals(issuePaths({ ...validOOS, uid_product: "nope", product: { uid: "nope", name: "X" } }).sort(), ["product.uid", "uid_product"]);
+  assertEquals(MovementId.safeParse(`${LEG}|write_off|${custom}`).success, true);
+  assertEquals(MovementId.safeParse(`${LEG}|write_off|custom-nope`).success, false);
+});
+
+Deno.test("UpdateOutOfServiceInput: hire names the owner, null is CFS's, absent is no change, and the old picker is refused", () => {
   const base = { uuid_session: "0199a1f2-3b4c-7d8e-9f01-234567890abc", version: 0 };
-  const breakdown = { flagged: 1, away: 0, written_off: 0, returned_to_service: 0, returned_to_supplier: 1 };
-  const row = { uid_purchase: "testpurch10000000000", path_source_item: ["testpair10000000000a", "testprod10000000000a"] };
   const paths = (input: Record<string, unknown>) => {
     const r = UpdateOutOfServiceInput.safeParse({ ...base, ...input });
     return r.success ? [] : r.error.issues.map((i) => i.path.join("."));
   };
-  assertEquals(paths({ breakdown, ...row }), []);
-  assertEquals(paths({ breakdown }), [], "the writer, not the schema, requires a row on a settle");
-  // Ruling 65: a record holds units, not a row, so the purchase alone is not enough.
-  assertEquals(paths({ breakdown, uid_purchase: row.uid_purchase }), ["path_source_item"]);
-  assertEquals(paths({ breakdown, path_source_item: row.path_source_item }), ["path_source_item"]);
-  assertEquals(paths(row), ["uid_purchase"]);
-  assertEquals(paths({ breakdown, ...row, uid_purchase: "not an id" }), ["uid_purchase"]);
-  assertEquals(paths({ breakdown, ...row, path_source_item: [] }), ["path_source_item"]);
+  assertEquals(paths({}), []);
+  assertEquals(paths({ hire: hireOf(PO101) }), []);
+  assertEquals(UpdateOutOfServiceInput.parse({ ...base, hire: null }).hire, null);
+  assertEquals(paths({ hire: { ...hireOf(PO101), path_source_item: [LEG, "anotherprod000000000"] } }), ["hire.path_source_item"]);
+  assertEquals(paths({ uid_purchase: PO101 }), ["uid_purchase"]);
+  assertEquals(paths({ path_source_item: [LEG, PROD] }), ["path_source_item"]);
+});
+
+Deno.test("hires: 3 damaged, 1 CFS's and 2 on PO-101, on an order's mark and on a new record (ruling 324)", () => {
+  const share = { ...hireOf(PO101), quantity: 2 };
+  const mark = (over: Record<string, unknown>) => {
+    const r = BookingAction.safeParse({ transition: "held_to_damaged", quantity: 3, path_source_item: [LEG, PROD], ...over });
+    return r.success ? [] : r.error.issues.map((i) => i.path.join("."));
+  };
+  assertEquals(mark({ hires: [share] }), []);
+  assertEquals(mark({ hires: [] }), [], "all CFS's");
+  assertEquals(mark({}), [], "the api refuses it where it is needed");
+  assertEquals(mark({ hires: [share, { ...hireOf(PO102), quantity: 1 }] }), []);
+  assertEquals(mark({ hires: [share, { ...hireOf(PO102), quantity: 2 }] }), ["hires"], "4 of 3");
+  assertEquals(mark({ hires: [share, { ...share, quantity: 1 }] }), ["hires"], "one row twice");
+  assertEquals(mark({ hires: [share], units: [1, 2, 3] }), ["hires"], "numbered units say whose they are");
+  assertEquals(mark({ transition: "held_to_ended", hires: [] }), ["hires"], "only a mark");
+  assertEquals(mark({ transition: "ended_to_cleaning", hires: [share] }), []);
+  const create = (hires: unknown) =>
+    CreateOutOfServiceInput.safeParse({ uid_product: PROD, reason: "damaged", quantity: 3, dates: {}, uuid_session: "0199a1f2-3b4c-7d8e-9f01-234567890abc", hires }).success;
+  assertEquals([create([share]), create([{ ...share, quantity: 4 }])], [true, false]);
+});
+
+const ownable = (sources: Array<[DocSourceType["collection"], string]>, over: Partial<Parameters<typeof planOwnerChange>[0]["record"]> = {}) => ({
+  uid: "testoos1000000000000",
+  uid_product: PROD,
+  number: 7,
+  reason: "damaged" as const,
+  status: "active" as const,
+  quantity: 3,
+  breakdown: { flagged: 2, away: 0, written_off: 0, returned_to_service: 1, returned_to_supplier: 0 },
+  units: null,
+  sources: sources.map(([collection, uid]) => ({ collection, uid })),
+  path_source_item: [LEG, PROD],
+  ...over,
+});
+const orderBooking = `${ORDER}:${PROD}:${LEG}`;
+const onHire = (purchase: string): Array<[DocSourceType["collection"], string]> => [["bookings", hireOf(purchase).uid_booking], ["purchases", purchase]];
+const fromOrder: Array<[DocSourceType["collection"], string]> = [["bookings", orderBooking], ["orders", ORDER]];
+const change = { held: 5, billed: 0, unrecovered: false };
+
+Deno.test("planOwnerChange: an order's damage moves from CFS to PO-101 to PO-102, the order untouched (ruling 327)", () => {
+  const toHire = planOwnerChange({ ...change, record: ownable(fromOrder), hire: hireOf(PO101) });
+  assert(toHire.ok);
+  // 3 on the record, 1 already back in service: the 2 open ones move and the record splits.
+  assertEquals([toHire.quantity, toHire.split, toHire.settles], [2, true, false]);
+  assertEquals(toHire.steps, [{ ...hireOf(PO101), transition: "held_to_damaged", quantity: 2 }]);
+  assertEquals(toHire.query_by_sources, [`bookings:${orderBooking}`, `orders:${ORDER}`, `bookings:${hireOf(PO101).uid_booking}`, `purchases:${PO101}`]);
+  const across = planOwnerChange({ ...change, record: ownable([...fromOrder, ...onHire(PO101)]), hire: hireOf(PO102) });
+  assert(across.ok);
+  assertEquals(across.steps.map((s) => [s.uid_booking, s.transition]), [
+    [hireOf(PO101).uid_booking, "damaged_to_held"],
+    [hireOf(PO102).uid_booking, "held_to_damaged"],
+  ]);
+  assertEquals(recordBookingSources(across.query_by_sources), { outbound: [orderBooking], inbound: [hireOf(PO102).uid_booking] });
+  assert(!across.query_by_sources.includes(`purchases:${PO101}`), "both of the old hire's keys go");
+  assertEquals(across.path_source_item, [LEG, PROD], "the order's row is the cause");
+  assertEquals(recordHire(across.query_by_sources), hireOf(PO102).uid_booking);
+});
+
+Deno.test("planOwnerChange: a record born on a receipt takes the hire's row, or none for CFS's, and still parses", () => {
+  const record = ownable(onHire(PO101));
+  const cfs = planOwnerChange({ ...change, record, hire: null });
+  assert(cfs.ok);
+  assertEquals([cfs.sources, cfs.path_source_item], [[], null]);
+  assertEquals(cfs.steps, [{ uid_booking: hireOf(PO101).uid_booking, transition: "damaged_to_held", quantity: 2, path_source_item: null }]);
+  const other = planOwnerChange({ ...change, record, hire: hireOf(PO102) });
+  assert(other.ok);
+  for (const p of [cfs, other]) {
+    assertEquals(issuePaths({ ...validOOS, sources: p.sources, query_by_sources: p.query_by_sources, path_source_item: p.path_source_item }), []);
+  }
+});
+
+Deno.test("planOwnerChange: an unrecovered unit given to a hire settles it in the same save (ruling 344)", () => {
+  const lost = ownable(fromOrder, { reason: "lost", quantity: 1, breakdown: { flagged: 0, away: 1, written_off: 0, returned_to_service: 0, returned_to_supplier: 0 } });
+  const plan = planOwnerChange({ ...change, record: lost, hire: hireOf(PO101), unrecovered: true });
+  assert(plan.ok);
+  assertEquals([plan.settles, plan.steps.map((s) => s.transition)], [true, ["held_to_lost", "lost_to_lost_unrecovered"]]);
+});
+
+Deno.test("planOwnerChange: every refusal", () => {
+  const why = (over: Partial<Parameters<typeof planOwnerChange>[0]>) => {
+    const p = planOwnerChange({ ...change, record: ownable(fromOrder), hire: hireOf(PO101), ...over });
+    return p.ok ? "" : p.message.replace(/^.*#7: /, "");
+  };
+  assertEquals(why({}), "");
+  assertEquals(why({ billed: 1 }), "1 unit(s) of it are on a supplier's bill.");
+  assertEquals(why({ held: 1 }), "that hire has 1 in stock, not the 2 this record holds.");
+  assertEquals(why({ hire: null }), "its units are already CFS's.");
+  assertEquals(why({ record: ownable([...fromOrder, ...onHire(PO101)]) }), "its units are already on that hire.");
+  assertEquals(why({ hire: { uid_booking: `${PO101}:anotherprod000000000:${LEG}`, path_source_item: [LEG, "anotherprod000000000"] } }), "that hire is of another product.");
+  assertEquals(why({ record: ownable(fromOrder, { status: "complete" }) }), "none of its units is still out of service.");
+  assert(why({ record: ownable(fromOrder, { units: { away: [], flagged: [1, 2], returned_to_service: [3], written_off: [], returned_to_supplier: [] } }) }).startsWith("its units are named by number"));
+  assert(why({ record: ownable(onHire(PO102), { uid: `${LEG}|receive_flag|${hireOf(PO102).uid_booking}` }) }).startsWith("its units were received damaged"));
+});
+
+Deno.test("ownedMarkOffers: a bought line's marks, capped at received less open marks and the shelf (ruling 322)", () => {
+  const line = { type: "sale" as const, uid_purchase: PO101, path: [LEG, PROD], received: 4 };
+  const marked = (open: number, path = [LEG, PROD], uid = PO101) => ({
+    status: "active" as const,
+    quantity: open + 1,
+    breakdown: { flagged: open, away: 0, written_off: 0, returned_to_service: 1, returned_to_supplier: 0 },
+    found_during: { source: { collection: "purchases" as const, uid }, path_source_item: path },
+  });
+  const max = (records: ReturnType<typeof marked>[], shelf: number) => ownedMarkOffers(line, records, shelf).map((o) => [o.reason, o.max]);
+  const all = (n: number) => ["lost", "damaged", "cleaning", "maintenance"].map((r) => [r, n]);
+  assertEquals(max([], 10), all(4));
+  assertEquals(max([marked(1)], 10), all(3), "1 marked from the line and still open; the 1 back in service does not count");
+  assertEquals(max([marked(1, [LEG, "x"]), marked(1, [LEG, PROD], PO102)], 10), all(4), "another row's marks are not this one's");
+  assertEquals(max([], 2), all(2));
+  assertEquals(max([marked(4)], 10), []);
+  // A hired line's marks are its booking's own steps.
+  assertEquals(ownedMarkOffers({ ...line, type: "rental" }, [], 10), []);
 });

@@ -1603,3 +1603,32 @@ Deno.test("applyBackInService: a tracked booking's units move with it, and only 
   assertThrows(() => applyBackInService(own, step, 1, [12]), CustodyRefusal, "does not hold in cleaning");
   assertThrows(() => applyBackInService(own, step, 2, [7]), CustodyRefusal, "names 1 units");
 });
+
+Deno.test("recordOwner and lossUndoRefusal: a mark sent from the receipt is its hire's, undone on the receipt and nowhere else (ruling 319)", () => {
+  const purchase = "testpurch10100000000";
+  const leg = "33333333-3333-4333-8333-333333333333";
+  const product = "testprod100000000000";
+  const hire = `${purchase}:${product}:${leg}`;
+  const order = `testorder10000000000:${product}:${leg}`;
+  const row = [leg, product];
+  const view = (sources: string[], mark: { type: MovementTypeType; uid_booking: string }): LossRecordView => ({
+    record: {
+      uid: "r1", number: 4, reason: "damaged", quantity: 2, status: "active", canceled_at: null, query_by_sources: sources, path_source_item: row,
+      breakdown: { flagged: 2, away: 0, written_off: 0, returned_to_service: 0, returned_to_supplier: 0 },
+    },
+    mark: { ...mark, quantity: 2, custody: { from: "held", to: "damaged" }, lines: [] },
+    billed: 0,
+  });
+  const receipt = view([`bookings:${hire}`, `purchases:${purchase}`], { type: "subrent_damaged", uid_booking: hire });
+  assertEquals(recordOwner(receipt.record, receipt.mark), { kind: "hire", uid_booking: hire });
+  assertEquals(lossUndoRefusal(receipt, hire, row, "damaged"), null);
+  assertEquals(undoableFromRecords(hire, row, [receipt]), { damaged_to_held: 2 });
+  // An order's mark on a hired unit is the ORDER's, whatever order its sources are in.
+  const fromOrder = view([`bookings:${hire}`, `purchases:${purchase}`, `bookings:${order}`, "orders:testorder10000000000"], { type: "mark_damaged", uid_booking: order });
+  assertEquals(recordOwner(fromOrder.record, fromOrder.mark), { kind: "booking", uid_booking: order });
+  assertEquals(lossUndoRefusal(fromOrder, order, row, "damaged"), null);
+  assertEquals(lossUndoRefusal(fromOrder, hire, row, "damaged")?.code, "no_mark");
+  // Carried to a successor booking, the hire beside it does not hide which one (api-cloudrun#1313).
+  const carried = view(fromOrder.record.query_by_sources, { type: "mark_damaged", uid_booking: "an:older:booking" });
+  assertEquals(recordOwner(carried.record, carried.mark), { kind: "booking", uid_booking: order });
+});

@@ -69,6 +69,7 @@ import {
   type OOSUnitsType,
   type OOSReasonType,
   type OutOfService,
+  recordBookingSources,
   OUT_OF_SERVICE_KEYS,
   type OutOfServiceKeyType,
   ownsKey,
@@ -1459,7 +1460,7 @@ export function lossUndoRefusal(
   // grain carry moves the record with the custody, so the mark (immutable
   // journal history) may name the booking it was raised on (api-cloudrun#1313).
   const owner = recordOwner(record, mark);
-  const mine = owner.kind === "booking" && owner.uid_booking === uid_booking;
+  const mine = (owner.kind === "booking" || owner.kind === "hire") && owner.uid_booking === uid_booking;
   if (mark?.custody && mine && mark.custody.to !== record.reason) {
     return refuse(
       "reclassified",
@@ -1477,8 +1478,11 @@ export function lossUndoRefusal(
         `record when its reason changed, so it has no mark of its own to undo; adjust it on the record (${at}).`,
     );
   }
-  // An in-building mark off `ended` is a `flag`; every other mark is its own type.
-  const expectedType = reason === "lost"
+  // A mark sent from a receipt is the hire's own; on an order, an in-building mark off `ended` is a
+  // `flag` and every other mark is its own type.
+  const expectedType = owner.kind === "hire"
+    ? `subrent_${reason}`
+    : reason === "lost"
     ? "mark_lost"
     : mark?.type === "flag" && mark.custody?.from === "ended"
     ? "flag"
@@ -1566,29 +1570,34 @@ export function undoableFromRecords(
  * Who owns a record's reason, read off its mark movement (the movement whose id
  * the record shares). Lifted from `api-cloudrun/src/lib/recordReclassify.ts`.
  *
- * - `booking` — the mark carries custody on a booking: a reason edit moves the
- *   owning booking's bucket. The owner is the booking the record's sources
- *   name — the mark's own, or, once a complete-order repoint or grain carry
- *   moved the custody and the record with it, its ONE successor
+ * - `booking` — the mark carries custody on an ORDER's booking: a reason edit
+ *   moves that booking's bucket. The owner is the order booking the record's
+ *   sources name — the mark's own, or, once a complete-order repoint or grain
+ *   carry moved the custody and the record with it, its ONE successor
  *   (api-cloudrun#1313). The mark is provenance: journal history, never
  *   rewritten.
+ * - `hire` — the mark carries custody on a PURCHASE's booking (a mark sent from
+ *   the receipt, or a unit received damaged): no customer's bucket is involved.
+ *   Found as `booking`'s is, among the record's inbound bookings.
  * - `standalone` — POSTed on its own; its mark names no booking, so the edit is
  *   the record's alone.
  * - `legacy` — no mark, and the sources name a booking: units in a bucket no
  *   movement raised. Refused, as its undo is.
+ *
+ * Whichever it is, a record naming a hire ({@link recordHire}) moves that hire
+ * too, in the same save.
  */
 export function recordOwner(
   record: Pick<OutOfService, "query_by_sources">,
   mark: Pick<Movement, "uid_booking" | "custody"> | null,
-): { kind: "booking"; uid_booking: string } | { kind: "standalone" } | { kind: "legacy" } {
-  if (mark === null) {
-    return record.query_by_sources.some((s) => s.startsWith("bookings:")) ? { kind: "legacy" } : { kind: "standalone" };
-  }
-  if (mark.uid_booking && mark.custody) {
-    const named = record.query_by_sources.filter((s) => s.startsWith("bookings:")).map((s) => s.slice("bookings:".length));
-    if (named.includes(mark.uid_booking)) return { kind: "booking", uid_booking: mark.uid_booking };
-    if (named.length === 1) return { kind: "booking", uid_booking: named[0] };
-  }
+): { kind: "booking" | "hire"; uid_booking: string } | { kind: "standalone" } | { kind: "legacy" } {
+  const { outbound, inbound } = recordBookingSources(record.query_by_sources);
+  if (mark === null) return outbound.length + inbound.length > 0 ? { kind: "legacy" } : { kind: "standalone" };
+  if (!mark.uid_booking || !mark.custody) return { kind: "standalone" };
+  if (outbound.includes(mark.uid_booking)) return { kind: "booking", uid_booking: mark.uid_booking };
+  if (inbound.includes(mark.uid_booking)) return { kind: "hire", uid_booking: mark.uid_booking };
+  if (outbound.length === 1) return { kind: "booking", uid_booking: outbound[0] };
+  if (outbound.length === 0 && inbound.length === 1) return { kind: "hire", uid_booking: inbound[0] };
   return { kind: "standalone" };
 }
 
@@ -1615,7 +1624,11 @@ export type ReclassificationPlan =
  * relabelled, or refused once any is resolved (api-cloudrun#1205 item 3).
  *
  * `booking` is the owning booking for a `booking`-owned record and `null`
- * otherwise. The record's VERSION is the api's precondition, not this rule.
+ * otherwise: a `hire`-owned record has no customer's bucket to move, so its
+ * edit is the record's own flag. The record's VERSION is the api's precondition,
+ * not this rule. A record naming a hire also takes the plan's `transition` id on
+ * the hire's booking (`hireTransitionFor`, a `subrent_reclassify`); a unit
+ * received damaged keeps its reason (rulings 80, 331), which the api refuses.
  *
  * The `flag` moves the custody of the ROW a booking-owned record was raised
  * from (ruling 65a), and names it: the record's own stored

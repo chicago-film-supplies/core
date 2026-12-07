@@ -16,6 +16,15 @@ import {
   emptyBookingBreakdown,
   type InboundBookingActionType,
   CUSTODY_TRANSITIONS,
+  type DocSourceType,
+  type HireRowType,
+  INBOUND_TRANSITION_IDS,
+  inverseTransition,
+  isLadderTransitionId,
+  OOS_BREAKDOWN_TERMINAL_KEYS,
+  type OutOfService,
+  recordBookingSources,
+  sumOOSBuckets,
   type InboundTransitionId,
   type TransitionServiceAxis,
   transitionSlot,
@@ -44,7 +53,7 @@ import {
 import { CustodyRefusal } from "./custody.ts";
 import { deriveLadderStatus } from "./custody-status.ts";
 
-import { buildBookingIdFromSignature, componentSignatureHash } from "./booking-id.ts";
+import { buildBookingIdFromSignature, componentSignatureHash, parseBookingId } from "./booking-id.ts";
 
 /**
  * The KIND CODE a RECEIVED-damaged out-of-service record's mark carries in its
@@ -62,7 +71,7 @@ export const RECEIVE_DAMAGED_MARK = "receive_flag" as const;
  * The ONE author, read by the api's record PUT (reason edit, settle) and by the
  * manager's record page, so the page never offers an edit the api refuses. Such
  * a record names `purchases:` and an inbound booking, never an outbound one
- * (`recordBookingSources`), so `recordOwner` reads it as standalone; ask this instead.
+ * (`recordBookingSources`), so `recordOwner` reads it as its hire's; ask this for the cause.
  */
 export function isReceiveDamagedMark(
   mark: Pick<Movement, "uid" | "service" | "uid_booking"> | null,
@@ -440,4 +449,133 @@ function moveInboundUnits(
     units[from] = units[from].filter((n) => !leaving.has(n));
   }
   if (isInboundUnitBucket(to)) units[to] = [...units[to], ...named].sort((a, b) => a - b);
+}
+
+// ── changing a record's owner (rulings 327, 344) ─────────────────────
+
+/** One step an owner change takes on one hire. */
+export interface OwnerChangeStep {
+  /** The hire's inbound booking. */
+  uid_booking: string;
+  transition: InboundTransitionId;
+  quantity: number;
+  /**
+   * The row it acts for: the new hire's as sent. `null` on the OLD hire, whose
+   * row is the one its own mark movement names (ruling 212).
+   */
+  path_source_item: string[] | null;
+}
+
+/** What an owner change writes, or why it may not. */
+export type OwnerChangePlan =
+  | {
+    ok: true;
+    /** The units that move: the record's OPEN ones. */
+    quantity: number;
+    /** Some units are resolved: they stay on the original, and a sibling takes the open ones. */
+    split: boolean;
+    /** The hires' steps, in order: the old hire's units go back to `held`, the new hire's go out of service. */
+    steps: OwnerChangeStep[];
+    /** The new hire is settled in the same save, because the loss is already closed (ruling 344). */
+    settles: boolean;
+    /** The moved units' record afterwards. */
+    sources: DocSourceType[];
+    query_by_sources: string[];
+    path_source_item: string[] | null;
+  }
+  | { ok: false; message: string };
+
+/**
+ * **Moving a record's open units between two hires, or a hire and CFS** (ruling
+ * 327), the one rule behind the record PUT's `hire` and the manager's Owner
+ * control. The customer's order does not change.
+ *
+ * The owner is the record's inbound booking, so the change rewrites
+ * `sources[]`: the old hire's `bookings:` and `purchases:` go TOGETHER (one
+ * without the other reads as a customer's booking, `recordBookingSources`) and
+ * the new hire's arrive together. On a record born on a RECEIPT the cause row
+ * is the hire's row, so it moves too, and is `null` for CFS's; on one an order
+ * caused it stays the order's.
+ *
+ * Ruling 344: an order already closed as not recovered leaves nothing open to
+ * wait for, so a unit reassigned to a hire settles that hire in the same save.
+ *
+ * Refused: units named by number (the booking holding the number owns it), a
+ * unit received damaged (the supplier it came from owns it), a closed record, a
+ * record a supplier bill names, a hire of another product, the hire it already
+ * has, and a hire holding too few.
+ */
+export function planOwnerChange(args: {
+  record: Pick<
+    OutOfService,
+    "uid" | "uid_product" | "number" | "reason" | "status" | "quantity" | "breakdown" | "units" | "sources" | "path_source_item"
+  >;
+  /** The new hire, or `null` for CFS's. */
+  hire: HireRowType | null;
+  /** Units the new hire holds at `held`, read inside the api's transaction; ignored for CFS's. */
+  held: number;
+  /** Units of the record a supplier bill names. */
+  billed: number;
+  /** The order's booking has these units at `lost_unrecovered`. */
+  unrecovered: boolean;
+}): OwnerChangePlan {
+  const { record, hire } = args;
+  const label = `out-of-service record #${record.number}`;
+  const refuse = (message: string): OwnerChangePlan => ({ ok: false, message: `Cannot change the owner of ${label}: ${message}` });
+  const quantity = record.quantity - sumOOSBuckets(record.breakdown, OOS_BREAKDOWN_TERMINAL_KEYS);
+  if (record.status !== "active" || quantity <= 0) return refuse("none of its units is still out of service.");
+  if (record.units !== null) return refuse("its units are named by number, and the purchase holding the number hired it.");
+  if (isReceivedDamagedRecord(record)) return refuse("its units were received damaged, so they are on the purchase that brought them.");
+  if (args.billed > 0) return refuse(`${args.billed} unit(s) of it are on a supplier's bill.`);
+  const keyOf = (s: { collection: string; uid: string }) => `${s.collection}:${s.uid}`;
+  const { outbound, inbound } = recordBookingSources(record.sources.map(keyOf));
+  if (inbound.length > 1) return refuse(`it names ${inbound.length} hires.`);
+  const old = inbound.length === 1 ? inbound[0] : null;
+  if (hire === null && old === null) return refuse("its units are already CFS's.");
+  if (hire !== null) {
+    if (hire.uid_booking === old) return refuse("its units are already on that hire.");
+    if (parseBookingId(hire.uid_booking)?.itemUid !== record.uid_product) return refuse("that hire is of another product.");
+    if (args.held < quantity) return refuse(`that hire has ${args.held} in stock, not the ${quantity} this record holds.`);
+  }
+
+  const { reason } = record;
+  const mark = INBOUND_TRANSITION_IDS.find((id) => {
+    const t = CUSTODY_TRANSITIONS[id];
+    return t.to === reason && transitionSlot("inbound", id).arms.rental?.movement === `subrent_${reason}`;
+  });
+  if (mark === undefined) throw new Error(`no inbound mark reaches ${reason}`);
+  const unmark = inverseTransition(mark);
+  const settle = INBOUND_TRANSITION_IDS.find((id) =>
+    CUSTODY_TRANSITIONS[id].from === reason && CUSTODY_LADDERS.inbound.stages[CUSTODY_TRANSITIONS[id].to].supplier_settles
+  );
+  if (!isLadderTransitionId("inbound", unmark)) throw new Error(`inbound ${mark} has no undo`);
+  const settles = hire !== null && args.unrecovered;
+  const steps: OwnerChangeStep[] = [];
+  if (old !== null) steps.push({ uid_booking: old, transition: unmark, quantity, path_source_item: null });
+  if (hire !== null) {
+    const row = { uid_booking: hire.uid_booking, quantity, path_source_item: [...hire.path_source_item] };
+    steps.push({ ...row, transition: mark });
+    if (settles) {
+      if (settle === undefined) return refuse(`a unit in ${reason} is not settled with its supplier.`);
+      steps.push({ ...row, transition: settle });
+    }
+  }
+
+  const purchaseOf = (bookingId: string): string => bookingId.split(":")[0];
+  const gone = new Set(old === null ? [] : [`bookings:${old}`, `purchases:${purchaseOf(old)}`]);
+  const sources: DocSourceType[] = record.sources.filter((s) => !gone.has(keyOf(s)));
+  if (hire !== null) {
+    sources.push({ collection: "bookings", uid: hire.uid_booking }, { collection: "purchases", uid: purchaseOf(hire.uid_booking) });
+  }
+  return {
+    ok: true,
+    quantity,
+    split: quantity < record.quantity,
+    steps,
+    settles,
+    sources,
+    query_by_sources: sources.map(keyOf),
+    // A row is the cause's: an order's stays, a receipt's is the hire's, and CFS's own has none.
+    path_source_item: outbound.length > 0 ? record.path_source_item : hire === null ? null : [...hire.path_source_item],
+  };
 }

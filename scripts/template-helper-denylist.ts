@@ -811,7 +811,8 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   "custody-row-sources": ["custodyRowSources"],
   // What an operator may do next on a booking, on both ladders (custody unification W1 C8):
   // a menu over the lever's rules. A template renders custody that already moved.
-  "custody-offers": ["custodyOffers"],
+  // C18: what an operator may do next — a menu, never a render.
+  "custody-offers": ["custodyOffers", "ownedMarkOffers"],
   // A custody document's legs on both ladders (custody unification M1b-2): the
   // walk the pick-sheet fold and the custody page share. A template renders the
   // fold's legs (`PickSheetDestination.due_at`), it never walks a document.
@@ -833,6 +834,8 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // a purchase writer's projection, its finalize's status and the cancel
   // refusal. A template renders a purchase or receipt that already carries them.
   "bookings-inbound": [
+    // C18: an owner change is a write.
+    "planOwnerChange",
     // The inbound lever's pure half (W3): a write applies custody steps; a render never does.
     "applyInboundCustodyActions",
     "calculateInboundBreakdown",

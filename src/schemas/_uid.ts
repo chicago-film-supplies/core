@@ -14,7 +14,7 @@
  * | `ItemUid`        | `FirestoreId | uuid | custom-{uuid}`    | order/invoice/fulfillment `items[].uid` + `path[]` segments |
  * | `QuoteId`        | `{id}:v{N}` / `{id}:draft`              | `quotes.uid` (saved versions + working draft) |
  * | `StatementDocumentId` | `{id}:v{N}`                        | `statement-documents.uid` (saved org statements) |
- * | `MovementId`     | `{uuid}|{type}|{FirestoreId\|BookingId}` | `transactions.uid` for journal events (see below) |
+ * | `MovementId`     | `{uuid}|{type}|{BookedProductUid\|BookingId}` | `transactions.uid` for journal events (see below) |
  * | `OutOfServiceId` | `FirestoreId \| MovementId`              | `out-of-service.uid` — TWO populations, see below |
  * | `UnitId`         | `unit-{number}`                         | `units.uid`, and `MovementUnit.uid_unit` — derived from the unit number, see below |
  * | *(none)*         | third-party uuid                        | `uploadcare-worklist.uuid` — an Uploadcare id, so `uuid` not `uid`; see the carve-outs below |
@@ -282,7 +282,9 @@ export const BookingId: z.ZodType<string> = z.union([bookingIdTopLevel, bookingI
  * event idempotent under the manager's retry-on-409, exactly as the derived
  * `bookings` id makes a booking upsert idempotent.
  *
- * ⚠️ The subject arm is `firestoreId | bookingIdTopLevel | bookingIdComponent`.
+ * ⚠️ The subject arm is a product (`firestoreId`, or a custom line's own
+ * `customItemUid`: its record's write-off names no booking, ruling 328) or a
+ * booking (`bookingIdTopLevel | bookingIdComponent`).
  * The product/booking split is permanent. Segment 3 of the booking arms carries
  * no legacy-address form: a movement's id was re-keyed along with the booking it
  * names, because a movement NAMES its subject rather than recording what that
@@ -293,7 +295,7 @@ export const MovementId: z.ZodType<string> = z.templateLiteral([
   "|",
   z.string().regex(/^[a-z][a-z_]*$/, "Must be a movement type segment"),
   "|",
-  z.union([firestoreId, bookingIdTopLevel, bookingIdComponent]),
+  z.union([firestoreId, customItemUid, bookingIdTopLevel, bookingIdComponent]),
 ]);
 
 /**

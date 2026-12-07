@@ -64,6 +64,7 @@ import {
   type TransitionWireExtra,
 } from "./custody-transitions.ts";
 import type { OOSFlagReasonType } from "./common.ts";
+import { HireShares, hireSharesIssue, type HireShareType } from "./hire.ts";
 import type { BookingTypeType } from "./_booking-types.ts";
 import { isCollectionLineType } from "./order.ts";
 
@@ -292,6 +293,13 @@ export interface BookingActionType {
    * reads it must be live in prod before the manager sends it.
    */
   uid_location?: string;
+  /**
+   * Whose units a mark takes (ruling 324), on a bulk product with hired units:
+   * each hire row and how many, the rest CFS's; `[]` is all CFS's. One record
+   * opens per owner, and each hire's booking moves with the order's. Only on a
+   * mark. The api refuses a mark that needs the answer and has none.
+   */
+  hires?: HireShareType[];
 }
 
 /** Zod schema for {@link BookingActionType}. */
@@ -303,6 +311,13 @@ export const BookingAction: z.ZodType<BookingActionType> = z.object({
   units: UnitSet.optional(),
   uid_credit_note: FirestoreId.optional(),
   uid_location: FirestoreId.optional(),
+  hires: HireShares.optional(),
+}).superRefine((a, ctx) => {
+  if (a.hires === undefined) return;
+  const issue = allowsWireExtra(a.transition, "hires")
+    ? hireSharesIssue(a.hires, a.quantity, a.units)
+    : "only a lost, damaged, cleaning or maintenance mark says whose units it takes";
+  if (issue !== null) ctx.addIssue({ code: "custom", path: ["hires"], message: issue });
 }).refine((a) => a.units === undefined || a.units.length === a.quantity, {
   message: "an action that names units names exactly `quantity` of them",
   path: ["units"],

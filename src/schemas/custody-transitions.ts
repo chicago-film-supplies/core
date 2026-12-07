@@ -298,9 +298,10 @@ export type TransitionServiceAxis = "none" | OOSReasonType;
  * - `uid_credit_note` — the refund a sale return names (`BookingAction`; the
  *   lever then refuses it on any arm but `sale_return`);
  * - `uid_out_of_service` — the record an inbound undo acts on (`InboundBookingAction`);
- * - `serial_number` — a serial captured on a unit (`InboundBookingAction`).
+ * - `serial_number` — a serial captured on a unit (`InboundBookingAction`);
+ * - `hires` — whose units a mark takes (`BookingAction`, ruling 324).
  */
-export type TransitionWireExtra = "uid_location" | "uid_credit_note" | "uid_out_of_service" | "serial_number";
+export type TransitionWireExtra = "uid_location" | "uid_credit_note" | "uid_out_of_service" | "serial_number" | "hires";
 
 /** What one line type does under one step on one ladder. */
 export interface TransitionArm {
@@ -694,6 +695,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       section: "return",
       arms: { rental: arm("mark_lost"), sale: arm("sale_lost") },
       billable: true,
+      wire_extras: ["hires"],
       description: "Units the customer had are lost. They move to this event's out-of-service record.",
     },
     inbound: {
@@ -741,6 +743,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       section: "return",
       arms: { rental: arm("mark_damaged"), sale: arm("sale_damaged") },
       billable: true,
+      wire_extras: ["hires"],
       description: "Units come back broken: a return onto the arrival location, flagged damaged by its custody.",
     },
     inbound: {
@@ -786,6 +789,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       label: "Mark cleaning",
       section: "return",
       arms: rentalOnly(arm("mark_cleaning")),
+      wire_extras: ["hires"],
       description: "Units come back needing cleaning: a return onto the arrival location, flagged cleaning by its custody.",
     },
     inbound: {
@@ -831,6 +835,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       label: "Mark maintenance",
       section: "return",
       arms: rentalOnly(arm("mark_maintenance")),
+      wire_extras: ["hires"],
       description: "Units come back needing maintenance: a return onto the arrival location, flagged maintenance by its custody.",
     },
     inbound: {
@@ -878,6 +883,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       section: "return",
       arms: rentalOnly(arm("mark_lost")),
       billable: true,
+      wire_extras: ["hires"],
       description: "A returned unit cannot be found: it leaves the shelf the return put it on.",
     },
     inbound: NO_INBOUND_AFTER_END,
@@ -909,6 +915,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       service: { from: "none", to: "damaged" },
       billable: true,
       flag_bound: "consumes",
+      wire_extras: ["hires"],
       description: "A returned unit is found broken. Flagged where it stands; it never leaves the shelf.",
     },
     inbound: NO_INBOUND_AFTER_END,
@@ -940,6 +947,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       arms: rentalOnly(arm("flag", "flag:cleaning")),
       service: { from: "none", to: "cleaning" },
       flag_bound: "consumes",
+      wire_extras: ["hires"],
       description: "A returned unit is found needing cleaning. Flagged where it stands; it never leaves the shelf.",
     },
     inbound: {
@@ -989,6 +997,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       arms: rentalOnly(arm("flag", "flag:maintenance")),
       service: { from: "none", to: "maintenance" },
       flag_bound: "consumes",
+      wire_extras: ["hires"],
       description: "A returned unit is found needing maintenance. Flagged where it stands; it never leaves the shelf.",
     },
     inbound: {

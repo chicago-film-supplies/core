@@ -551,7 +551,7 @@ Deno.test("custody transitions - wire_allowed is what the wire accepts: every st
 });
 
 Deno.test("custody transitions - wire_extras are the fields a refine allows on that step only", () => {
-  const outbound = { uid_location: ID, uid_credit_note: ID } as const;
+  const outbound = { uid_location: ID, uid_credit_note: ID, hires: [] } as const;
   for (const transition of OUTBOUND_TRANSITION_IDS) {
     const s = transitionSlot("outbound", transition);
     for (const [field, value] of Object.entries(outbound)) {

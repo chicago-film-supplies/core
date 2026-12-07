@@ -47,29 +47,33 @@
  *
  * `sources` is a polymorphic 0..N list using the shared `DocSourceType` shape
  * (`{ collection, uid, label }`). Conventions:
- *   - OOS from a booking update → two entries: `bookings:<uid>` + `orders:<uid>`
+ *   - OOS from a booking update → `bookings:<uid>` + `orders:<uid>`
  *   - OOS manually attached to an order → one entry: `orders:<uid>`
+ *   - A HIRED unit, from the moment it goes out of service → also its hire,
+ *     `bookings:<inbound uid>` + `purchases:<uid>` (ruling 212)
+ *   - A unit RECEIVED damaged → its inbound booking and `purchases:<uid>`
  *   - Fully ad-hoc OOS (shelf maintenance) → empty array
- *   - A `returned_to_supplier` settle APPENDS `purchases:<uid>`, labelled
- *     "Returned on PO-n" (one-document-model ruling 54)
  *
  * ⚠️ **The keys do not all mean the same thing, so read the collection, not
- * just the presence.** `bookings:` / `orders:` are written at BIRTH and name
- * the CAUSE: the order whose customer lost or damaged the unit, the party a
- * replacement line bills. `purchases:` is written LATER, at the settle, and
- * names the RESOLUTION: the subrent hire the unit went back on, whose supplier
- * bills CFS for it. It is never removed (an undone settle keeps it; over-naming
- * only lists a record, a missing key hides it). A record can carry both: a
- * customer damages a subrented unit, which then goes back to the supplier, and
- * it then surfaces on both sides' diffs. It does not bind `dates.start`, which
- * only a booking dates. The birth-time payable twin of `orders:` is a unit
- * RECEIVED damaged on an inbound booking (one-document-model Phase 7a).
+ * just the presence.** `orders:` and its booking name the CAUSE: the order
+ * whose customer lost or damaged the unit, the party a replacement line bills.
+ * `purchases:` and its booking name the OWNER: the hire the unit is owed back
+ * on, whose supplier bills CFS for it (charged from the mark, ruling 335). A
+ * record can carry both, and then surfaces on both sides' diffs. Neither binds
+ * `dates.start` but a booking's.
+ *
+ * A record has ONE owner (ruling 324), derived and never stored
+ * ({@link recordHire}); changing it (ruling 327) rewrites the hire's two keys
+ * together. CFS's own unit never names a purchase here: where it was found is
+ * `found_during`.
+ *
  * The companion `query_by_sources: string[]` (`["<collection>:<uid>", ...]`)
  * gives Firestore `array-contains` filtering for both order- and
  * booking-detail lookups without sub-object equality issues.
  */
 import { z } from "zod";
-import { FirestoreId, ItemUid, OutOfServiceId, ThreadId } from "./_uid.ts";
+import { BookedProductUid, FirestoreId, ItemUid, OutOfServiceId, ThreadId } from "./_uid.ts";
+import { HireRow, type HireRowType, HireShares, hireSharesIssue, type HireShareType } from "./hire.ts";
 import { chicagoInstant } from "./_datetime.ts";
 import {
   Address,
@@ -354,9 +358,39 @@ export interface ProductRefType {
 
 /** Zod schema for {@link ProductRefType}. Labelless — the key holding it names the column. */
 export const ProductRef: z.ZodType<ProductRefType> = z.strictObject({
-  uid: FirestoreId,
+  // A custom line's own uid on a custom rental's record (ruling 328): its name links nowhere.
+  uid: BookedProductUid,
   name: z.string().min(1).meta({ pii: "none", column: true, linkTo: "productDetail" }),
 });
+
+/** The collections a unit may be {@link FoundDuringType found out of service} working on. */
+export const FOUND_DURING_COLLECTIONS: readonly ["orders", "purchases"] = ["orders", "purchases"];
+
+/** The document and row someone was working on when they found units out of service. */
+export interface FoundDuringType {
+  source: { collection: typeof FOUND_DURING_COLLECTIONS[number]; uid: string };
+  /** The row, in that document's path space. */
+  path_source_item: string[];
+}
+
+const FOUND_DURING = {
+  source: z.strictObject({ collection: z.enum(FOUND_DURING_COLLECTIONS), uid: FirestoreId }),
+  path_source_item: z.array(ItemUid).min(1),
+};
+
+/** Zod schema for a stored {@link FoundDuringType}. */
+export const FoundDuring: z.ZodType<FoundDuringType> = z.strictObject(FOUND_DURING);
+
+/** Zod schema for a {@link FoundDuringType} a client sends. */
+export const FoundDuringInput: z.ZodType<FoundDuringType> = z.object({
+  ...FOUND_DURING,
+  source: FOUND_DURING.source.strip(),
+});
+
+/** {@link OutOfService.query_by_found_during} for a pointer, or `null` for none. */
+export function foundDuringKey(found: FoundDuringType | null): string | null {
+  return found === null ? null : `${found.source.collection}:${found.source.uid}`;
+}
 
 /** An out-of-service record tracking inventory removed from active service. */
 export interface OutOfService {
@@ -438,6 +472,25 @@ export interface OutOfService {
    * states it, so an absent key is a writer that forgot, not a record with no row.
    */
   path_source_item: string[] | null;
+  /**
+   * Where the units were FOUND out of service, when that is not what they were
+   * lost or damaged BY (rulings 225, 322): CFS's own unit found damaged while
+   * prepping an order, or marked from the receipt that bought it. `null` is
+   * everything else.
+   *
+   * 🔴 **Never billing.** `sources[]` is who may be billed for the units
+   * (`orderOutOfServiceInputs`, `purchaseOutOfServiceInputs`), so a document
+   * named here is never named there: an owned unit's record naming its purchase
+   * in `sources[]` would expect a supplier charge for CFS's own damage. It says
+   * where the mark was made, not which unit: no loss report reads it.
+   *
+   * A pointer that follows its row, as {@link path_source_item} does:
+   * `update-order:row-moves-to-out-of-service` and
+   * `update-purchase:row-moves-to-out-of-service` re-point it.
+   */
+  found_during: FoundDuringType | null;
+  /** Flat query key for {@link found_during}: its `"<collection>:<uid>"`, or `null`. */
+  query_by_found_during: string | null;
   crms_id?: number | null;
   crms_stock_level_id?: number | null;
   stores: OOSStore[];
@@ -518,6 +571,18 @@ export function recordBookingSources(queryBySources: readonly string[]): RecordB
 }
 
 /**
+ * **The hire a record's units are owed back on** (ruling 327: the owner is
+ * derived, never stored): its one inbound booking, or `null` when the units are
+ * CFS's. A record has ONE owner (ruling 324), so at most one; a Buy's inbound
+ * booking is the purchase that brought a unit CFS owns, so the caller, which
+ * holds the booking, asks `type === "rental"` of it.
+ */
+export function recordHire(queryBySources: readonly string[]): string | null {
+  const { inbound } = recordBookingSources(queryBySources);
+  return inbound.length === 1 ? inbound[0] : null;
+}
+
+/**
  * Why a record's {@link OutOfService.path_source_item} is not a row of its cause
  * booking, or `null` when it is (or names none). The cause is the ONE outbound
  * booking when the record names one; otherwise the row must be on one of its
@@ -542,7 +607,7 @@ function recordRowIssue(path: readonly string[] | null, queryBySources: readonly
 /** Zod schema for OutOfService. */
 export const OutOfServiceSchema: z.ZodType<OutOfService> = z.strictObject({
   uid: OutOfServiceId,
-  uid_product: FirestoreId,
+  uid_product: BookedProductUid,
   // Optional until the backfill — see the interface field's own note.
   product: ProductRef.meta({ label: "Product" }),
   number: z.int().meta({ column: true, label: "#", linkTo: "outOfServiceDetail", serverSortVia: "number" }),
@@ -570,6 +635,9 @@ export const OutOfServiceSchema: z.ZodType<OutOfService> = z.strictObject({
   query_by_sources: z.array(z.string()),
   // Required-nullable — see the interface field's own note. `null` names no row.
   path_source_item: z.array(ItemUid).min(1).nullable(),
+  // Required-nullable: A11 stamps `null` on every stored record.
+  found_during: FoundDuring.nullable(),
+  query_by_found_during: z.string().nullable(),
   crms_id: z.int().nullable().optional(),
   crms_stock_level_id: z.int().nullable().optional(),
   stores: z.array(OOSStoreSchema).meta({ label: "Store" }),
@@ -602,6 +670,17 @@ export const OutOfServiceSchema: z.ZodType<OutOfService> = z.strictObject({
       code: "custom",
       path: ["uid_product"],
       message: "uid_product must mirror product.uid",
+    });
+  }
+  const found = foundDuringKey(doc.found_during);
+  if (doc.query_by_found_during !== found) {
+    ctx.addIssue({ code: "custom", path: ["query_by_found_during"], message: "query_by_found_during must mirror found_during.source" });
+  }
+  if (found !== null && doc.query_by_sources.includes(found)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["found_during"],
+      message: `${found} is named in sources[], so the units were lost or damaged by it, not only found during it`,
     });
   }
   const rowIssue = recordRowIssue(doc.path_source_item, doc.query_by_sources);
@@ -686,6 +765,13 @@ export interface CreateOutOfServiceInputType {
    */
   units?: number[];
   /**
+   * Whose units these are, on a bulk product with hired units on the shelf
+   * (rulings 324, 327): one record opens per owner. See {@link HireShares}.
+   */
+  hires?: HireShareType[];
+  /** Where the units were found — see {@link OutOfService.found_during}. */
+  found_during?: FoundDuringType;
+  /**
    * The ORDER ROW a booking-sourced record is raised from (one-document-model
    * ruling 65a, D8; core#155): two rows of one product, leg and kit ancestry
    * share one booking, so the booking named in `sources` cannot say whose units
@@ -718,6 +804,8 @@ export const CreateOutOfServiceInput: z.ZodType<CreateOutOfServiceInputType> = z
   supplier: z.object({ uid: FirestoreId }).nullable().optional(),
   units: UnitSet.optional(),
   path_source_item: z.array(ItemUid).min(1).optional(),
+  hires: HireShares.optional(),
+  found_during: FoundDuringInput.optional(),
 }).refine(
   (t) => !t.allocations || t.quantity === t.allocations.reduce((sum, a) => sum + a.quantity, 0),
   { message: "quantity must equal the sum of per-location allocation quantities", path: ["quantity"] },
@@ -727,6 +815,8 @@ export const CreateOutOfServiceInput: z.ZodType<CreateOutOfServiceInputType> = z
   }
   const issue = allocationUnitsIssue(t.units, t.allocations);
   if (issue !== null) ctx.addIssue({ code: "custom", path: ["allocations"], message: issue });
+  const hires = hireSharesIssue(t.hires, t.quantity, t.units);
+  if (hires !== null) ctx.addIssue({ code: "custom", path: ["hires"], message: hires });
   if (t.path_source_item !== undefined) {
     const bookings = (t.sources ?? []).filter((src) => src.collection === "bookings");
     if (bookings.length === 0) {
@@ -768,31 +858,32 @@ export interface UpdateOutOfServiceInputType {
   destination?: OOSDestinationInputType | null;
   supplier?: { uid: string } | null;
   /**
-   * INPUT-ONLY, never stored: the subrent purchase a `returned_to_supplier`
-   * increase is settled against (api-cloudrun#1360). Required by the writer
-   * when that bucket rises, and validated there as a subrent of this record's
-   * product with at least that many units still owed. The link is stored only
-   * in the settling movement's `sources[]` — the record's own `supplier` is
-   * the REPAIR vendor and is not reused. Sent with the breakdown it settles.
+   * The Owner control (ruling 327): the hire the record's OPEN units are owed
+   * back on. Absent is no change; `null` is CFS's. Resolved units stay where
+   * they are, on a sibling, as a reason change splits (api-cloudrun#1164).
+   * Never stored: the writer rewrites `sources[]` (`planOwnerChange`,
+   * `@cfs/core/utils/custody`).
    */
-  uid_purchase?: string;
-  /**
-   * INPUT-ONLY, never stored: the ROW of that purchase the units go back on —
-   * a Subrent row's path (one-document-model ruling 65). Sent exactly when
-   * `uid_purchase` is. A purchase may hire one product on several rows and
-   * legs, each its own inbound booking, and a record holds units, not a row, so
-   * the operator names it; the writer no longer picks "the first row with
-   * room". It names the inbound booking the settle moves (`lost → lost_unrecovered` or
-   * `damaged → damaged_settled`).
-   *
-   * ⚠️ The RESOLUTION row, carried by the settle movement — not the record's
-   * stored {@link OutOfService.path_source_item}, which names its CAUSE row and
-   * does not change on a settle.
-   */
-  path_source_item?: string[];
+  hire?: HireRowType | null;
+  /** Retired — the hire is named at the loss, or by {@link hire}. Present is a 400. */
+  uid_purchase?: undefined;
+  /** Retired — see {@link uid_purchase}. Present is a 400. */
+  path_source_item?: undefined;
   /** Client-minted per operator action; names the movements this save writes. */
   uuid_session: string;
   version: number;
+}
+
+/**
+ * A retired key of the settle's purchase picker, refused rather than stripped
+ * (as `retiredKey` in `schemas/booking.ts`, OpenAPI meta included): a stale
+ * client naming a purchase meant to settle against it.
+ */
+function retiredHireKey(key: "uid_purchase" | "path_source_item") {
+  const why = "a unit's hire is named when it goes out of service, or changed with `hire`";
+  return z.never({ error: `"${key}" is retired: ${why}` })
+    .meta({ type: "null", not: {}, description: `Retired: ${why}. Present is a 400.` })
+    .optional();
 }
 
 /** Zod schema for UpdateOutOfServiceInput. */
@@ -807,26 +898,12 @@ export const UpdateOutOfServiceInput: z.ZodType<UpdateOutOfServiceInputType> = z
   }).optional(),
   destination: OOSDestinationInput.nullable().optional(),
   supplier: z.object({ uid: FirestoreId }).nullable().optional(),
-  // Optional: only a save that raises `returned_to_supplier` names a purchase.
-  uid_purchase: FirestoreId.optional(),
-  path_source_item: z.array(ItemUid).min(1).optional(),
+  hire: HireRow.nullable().optional(),
+  uid_purchase: retiredHireKey("uid_purchase"),
+  path_source_item: retiredHireKey("path_source_item"),
   uuid_session: z.uuid(),
   version: z.int().min(0),
 }).superRefine((u, ctx) => {
-  if (u.uid_purchase !== undefined && u.breakdown === undefined) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["uid_purchase"],
-      message: "uid_purchase names the subrent a returned_to_supplier increase settles against, so it is sent with the breakdown",
-    });
-  }
-  if ((u.uid_purchase === undefined) !== (u.path_source_item === undefined)) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["path_source_item"],
-      message: "uid_purchase and path_source_item name the subrent row a settle goes back on, and travel together",
-    });
-  }
   if (u.units === undefined) return;
   if (u.breakdown === undefined) {
     ctx.addIssue({ code: "custom", path: ["units"], message: "units are sent with the breakdown they name units for" });
