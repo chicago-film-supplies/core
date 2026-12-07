@@ -207,6 +207,8 @@ function movementBase(code: MovementKindCode, over: Record<string, unknown> = {}
     return_write_down_undo: null,
     return_cost_difference: null,
     return_cost_difference_undo: null,
+    return_leftover: null,
+    return_leftover_undo: null,
   };
 
   // TOTAL for the same reason as `custodyFor`. `null` on every type whose
@@ -297,6 +299,8 @@ function movementBase(code: MovementKindCode, over: Record<string, unknown> = {}
     return_write_down_undo: null,
     return_cost_difference: null,
     return_cost_difference_undo: null,
+    return_leftover: null,
+    return_leftover_undo: null,
   };
 
   // A roster boundary numbers units where they stand, so it names them.
@@ -1472,6 +1476,8 @@ Deno.test("rule 5: only the twin reclass, the count boundaries and a return's po
     // A returned Buy's postings: money only.
     "return_cost_difference",
     "return_cost_difference_undo",
+    "return_leftover",
+    "return_leftover_undo",
     "return_write_down",
     "return_write_down_undo",
   ]);

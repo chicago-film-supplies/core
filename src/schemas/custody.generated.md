@@ -192,6 +192,8 @@ Frozen id codes (append-only, ruling 222), the type each is, and the money facts
 | `return_write_down_undo` | `return_write_down_undo` | none | stated | movement_adjustment | sale: inventory_shrink, rental: manual_if_capitalised | — |
 | `return_cost_difference` | `return_cost_difference` | none | stated | movement_adjustment | sale: inventory_shrink, rental: manual_if_capitalised | — |
 | `return_cost_difference_undo` | `return_cost_difference_undo` | none | stated | movement_adjustment | sale: inventory_shrink, rental: manual_if_capitalised | — |
+| `return_leftover` | `return_leftover` | none | stated | movement_adjustment | sale: inventory_shrink, rental: manual_if_capitalised | — |
+| `return_leftover_undo` | `return_leftover_undo` | none | stated | movement_adjustment | sale: inventory_shrink, rental: manual_if_capitalised | — |
 
 ## Decisions not to unify
 

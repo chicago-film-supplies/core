@@ -783,7 +783,7 @@ const buyReturnRules: CollectionRule[] = [
     mode: "co-write",
     side: "payable",
     invariant:
-      "What a returned Buy owes Xero is posted by its own numbered movements, because it depends on billing that keeps moving after the return (rulings 282, 296, 338): a `return_write_down` for returned units an issued bill bills and no credit takes back, a `return_cost_difference` for what the supplier takes back beyond the basis the return relieved, and each one's undo. `planReturnPostings` states them as the change from what is already posted, so the write is CONVERGENT: it runs after any commit that moves the row's returned, ordered or billed units, and answers nothing when nothing changed. Each names its return and the purchase in sources[], moves no unit, and leaves the ledger alone.",
+      "What a returned Buy owes Xero is posted by its own numbered movements, because it depends on billing that keeps moving after the return (rulings 282, 296, 338): a `return_write_down` for returned units an issued bill bills and no credit takes back, a `return_cost_difference` for what the supplier takes back beyond the basis the return relieved, a `return_leftover` for the value left when the last owned unit goes back (ruling 350), and each one's undo. `planReturnPostings` states them as the change from what is already posted, so the write is CONVERGENT: it runs after any commit that moves the row's returned, ordered or billed units, and answers nothing when nothing changed. Each names its return and the purchase in sources[], moves no unit, and leaves the ledger alone.",
     enforced_by: [RETURN_POSTINGS],
     trigger: "a Buy line with returned units whose returned, ordered, billed or credited units change",
     fields: [

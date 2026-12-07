@@ -277,7 +277,7 @@ Deno.test("movement kinds - isReversing reads the code and equals W1 on every co
 
 Deno.test("movement kinds - only a COST-bearing undo type keeps undoes on its contract", () => {
   const withUndoes = MOVEMENT_TYPES.filter((t) => MOVEMENT_CONTRACTS[t].undoes !== null).sort();
-  assertEquals(withUndoes, ["purchase_return_undo", "purchase_undo", "return_cost_difference_undo", "return_write_down_undo", "sale_return_undo", "sale_undo"]);
+  assertEquals(withUndoes, ["purchase_return_undo", "purchase_undo", "return_cost_difference_undo", "return_leftover_undo", "return_write_down_undo", "sale_return_undo", "sale_undo"]);
   for (const t of withUndoes) assertEquals(MOVEMENT_CONTRACTS[t].cost, "required", t);
 });
 

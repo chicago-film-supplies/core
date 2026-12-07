@@ -1,6 +1,6 @@
 /**
  * **A Buy returned to its vendor: what it costs, and what it posts** (custody
- * unification rulings 227, 245–247, 282, 296, 338;
+ * unification rulings 227, 245–247, 282, 296, 338, 350;
  * `api-cloudrun/.claude/plans/custody-unification.md`).
  *
  * A return is `held → ended` (or an arrived-damaged unit's `damaged →
@@ -42,7 +42,7 @@ interface RowReturn {
   undone: number;
   /** What its units' own receipts added, in cents. */
   exact: number;
-  /** What the ledger relieved for it, in cents: less than {@link exact} only under ruling 338. */
+  /** What the ledger relieved for it, in cents: less than {@link exact} under ruling 338, more under 350. */
   relieved: number;
   /** The receipts it took units from, in the order it took them. */
   took: PriorUndo[];
@@ -112,7 +112,8 @@ function foldRow(row: readonly BuyRowMovement[]): RowFold {
  *
  * Units an earlier return or undo already took are spoken for, and a return
  * since undone gives them back. The ledger fold may relieve less for a RETURN
- * (ruling 338), and what it applied is what the movement stores.
+ * (ruling 338), or more for one that takes the last owned unit (350), and what it
+ * applied is what the movement stores.
  *
  * @throws RangeError when the row's receipts hold fewer units than that
  */
@@ -161,7 +162,9 @@ export type ReturnPostingType =
   | "return_write_down"
   | "return_write_down_undo"
   | "return_cost_difference"
-  | "return_cost_difference_undo";
+  | "return_cost_difference_undo"
+  | "return_leftover"
+  | "return_leftover_undo";
 
 /** One posting to write for a return. */
 export interface ReturnPosting {
@@ -194,7 +197,7 @@ function share(amount: number, quantity: number, from: number, to: number): numb
 }
 
 /**
- * **The Xero postings a Buy row's returns owe now** (rulings 282, 296, 338), or
+ * **The Xero postings a Buy row's returns owe now** (rulings 282, 296, 338, 350), or
  * `[]` when what is posted is right.
  *
  * A returned unit is WRITTEN DOWN while its supplier has billed it and not
@@ -207,7 +210,9 @@ function share(amount: number, quantity: number, from: number, to: number): numb
  * A returned unit that is NOT written down went back at its own cost. Where that
  * is more than the ledger could relieve (338), the DIFFERENCE comes off cost of
  * sales: at once on a unit never billed, when the credit lands on a billed one,
- * never while it is written down.
+ * never while it is written down. Where the ledger relieved MORE, because the
+ * return took the last owned unit, that LEFTOVER goes to cost of sales on the same
+ * terms (350): a write-down already expenses all of what was relieved.
  *
  * Each posting names its return and reverses to exactly the cents posted.
  *
@@ -265,14 +270,11 @@ export function planReturnPostings(row: readonly BuyRowMovement[], state: Return
       share(r.relieved, r.quantity, r.undone, splits) * direction("return_write_down"),
     );
     const gap = r.exact - r.relieved;
-    if (gap <= 0) return;
-    converge(
-      r.uid,
-      "return_cost_difference",
-      "return_cost_difference_undo",
-      r.net - down[i],
-      share(gap, r.quantity, splits, r.quantity) * direction("return_cost_difference"),
-    );
+    if (gap === 0) return;
+    const [forward, undo] = gap > 0
+      ? ["return_cost_difference", "return_cost_difference_undo"] as const
+      : ["return_leftover", "return_leftover_undo"] as const;
+    converge(r.uid, forward, undo, r.net - down[i], share(Math.abs(gap), r.quantity, splits, r.quantity) * direction(forward));
   });
   return plan;
 }

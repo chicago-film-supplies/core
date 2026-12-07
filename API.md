@@ -8069,7 +8069,7 @@ Explicit tuple type: JSR's npm declaration emit truncates an inferred tuple
 (core#43).
 
 ```ts
-const MOVEMENT_KIND_CODES: readonly ["prep", "check_out", "check_in", "mark_damaged", "mark_lost", "unprep", "check_out_undo", "check_in_undo", "mark_lost_undo", "mark_damaged_undo", "mark_cleaning", "mark_cleaning_undo", "mark_maintenance", "mark_maintenance_undo", "rebook_out", "rebook_in", "row_move_out", "row_move_in", "sale", "sale_return", "sale_undo", "sale_return_undo", "sale_lost", "sale_lost_undo", "sale_damaged", "sale_damaged_undo", "opening_balance", "purchase", "find", "make", "adjustment_increase", "adjustment_decrease", "trade_in", "write_off", "reclass_out", "reclass_in", "subrent_in", "subrent_out", "return_to_supplier", "purchase_undo", "subrent_in_undo", "subrent_out_undo", "return_to_supplier_undo", "put_away", "put_away_undo", "subrent_rebook_out", "subrent_rebook_in", "receive_flag", "receipt_row_move_out", "receipt_row_move_in", "receipt_transfer", "transfer", "return_to_service", "flag", "send_away", "count_open", "count_close", "enroll", "unenroll", "mark_unrecovered", "mark_unrecovered_undo", "subrent_lost", "subrent_lost_undo", "subrent_damaged", "subrent_damaged_undo", "subrent_cleaning", "subrent_cleaning_undo", "subrent_maintenance", "subrent_maintenance_undo", "subrent_reclassify", "back_in_service", "back_in_service_undo", "receipt_back_in_service", "receipt_back_in_service_undo", "purchase_return", "purchase_return_undo", "return_write_down", "return_write_down_undo", "return_cost_difference", "return_cost_difference_undo"];
+const MOVEMENT_KIND_CODES: readonly ["prep", "check_out", "check_in", "mark_damaged", "mark_lost", "unprep", "check_out_undo", "check_in_undo", "mark_lost_undo", "mark_damaged_undo", "mark_cleaning", "mark_cleaning_undo", "mark_maintenance", "mark_maintenance_undo", "rebook_out", "rebook_in", "row_move_out", "row_move_in", "sale", "sale_return", "sale_undo", "sale_return_undo", "sale_lost", "sale_lost_undo", "sale_damaged", "sale_damaged_undo", "opening_balance", "purchase", "find", "make", "adjustment_increase", "adjustment_decrease", "trade_in", "write_off", "reclass_out", "reclass_in", "subrent_in", "subrent_out", "return_to_supplier", "purchase_undo", "subrent_in_undo", "subrent_out_undo", "return_to_supplier_undo", "put_away", "put_away_undo", "subrent_rebook_out", "subrent_rebook_in", "receive_flag", "receipt_row_move_out", "receipt_row_move_in", "receipt_transfer", "transfer", "return_to_service", "flag", "send_away", "count_open", "count_close", "enroll", "unenroll", "mark_unrecovered", "mark_unrecovered_undo", "subrent_lost", "subrent_lost_undo", "subrent_damaged", "subrent_damaged_undo", "subrent_cleaning", "subrent_cleaning_undo", "subrent_maintenance", "subrent_maintenance_undo", "subrent_reclassify", "back_in_service", "back_in_service_undo", "receipt_back_in_service", "receipt_back_in_service_undo", "purchase_return", "purchase_return_undo", "return_write_down", "return_write_down_undo", "return_cost_difference", "return_cost_difference_undo", "return_leftover", "return_leftover_undo"];
 ```
 
 ### `MOVEMENT_KIND_UNDOES`
@@ -8176,7 +8176,7 @@ not say "out of A, into B", which `location: {from, to}` now says. The
 migration rewrites the stored pairs.
 
 ```ts
-const MOVEMENT_TYPES: "stage" | "unstage" | "check_out" | "check_in" | "mark_damaged" | "mark_lost" | "check_out_undo" | "check_in_undo" | "mark_lost_undo" | "mark_damaged_undo" | "mark_cleaning" | "mark_cleaning_undo" | "mark_maintenance" | "mark_maintenance_undo" | "rebook_out" | "rebook_in" | "row_move_out" | "row_move_in" | "sale" | "sale_return" | "sale_undo" | "sale_return_undo" | "sale_lost" | "sale_lost_undo" | "sale_damaged" | "sale_damaged_undo" | "opening_balance" | "purchase" | "find" | "make" | "adjustment_increase" | "adjustment_decrease" | "trade_in" | "write_off" | "reclass_out" | "reclass_in" | "rented_in" | "rented_out" | "purchase_undo" | "transfer" | "return_to_service" | "flag" | "send_away" | "count_open" | "count_close" | "enroll" | "unenroll" | "mark_unrecovered" | "mark_unrecovered_undo" | "subrent_lost" | "subrent_lost_undo" | "subrent_damaged" | "subrent_damaged_undo" | "subrent_cleaning" | "subrent_cleaning_undo" | "subrent_maintenance" | "subrent_maintenance_undo" | "subrent_reclassify" | "back_in_service" | "back_in_service_undo" | "purchase_return" | "purchase_return_undo" | "return_write_down" | "return_write_down_undo" | "return_cost_difference" | "return_cost_difference_undo"[];
+const MOVEMENT_TYPES: "stage" | "unstage" | "check_out" | "check_in" | "mark_damaged" | "mark_lost" | "check_out_undo" | "check_in_undo" | "mark_lost_undo" | "mark_damaged_undo" | "mark_cleaning" | "mark_cleaning_undo" | "mark_maintenance" | "mark_maintenance_undo" | "rebook_out" | "rebook_in" | "row_move_out" | "row_move_in" | "sale" | "sale_return" | "sale_undo" | "sale_return_undo" | "sale_lost" | "sale_lost_undo" | "sale_damaged" | "sale_damaged_undo" | "opening_balance" | "purchase" | "find" | "make" | "adjustment_increase" | "adjustment_decrease" | "trade_in" | "write_off" | "reclass_out" | "reclass_in" | "rented_in" | "rented_out" | "purchase_undo" | "transfer" | "return_to_service" | "flag" | "send_away" | "count_open" | "count_close" | "enroll" | "unenroll" | "mark_unrecovered" | "mark_unrecovered_undo" | "subrent_lost" | "subrent_lost_undo" | "subrent_damaged" | "subrent_damaged_undo" | "subrent_cleaning" | "subrent_cleaning_undo" | "subrent_maintenance" | "subrent_maintenance_undo" | "subrent_reclassify" | "back_in_service" | "back_in_service_undo" | "purchase_return" | "purchase_return_undo" | "return_write_down" | "return_write_down_undo" | "return_cost_difference" | "return_cost_difference_undo" | "return_leftover" | "return_leftover_undo"[];
 ```
 
 ### `MOVEMENT_UNDOES`
@@ -13267,8 +13267,8 @@ const REPRICEABLE_ORDER_STATUSES: readonly OrderStatusType[];
 ### `RETURN_POSTING_DIRECTIONS`
 
 Which way each Xero posting of a returned Buy moves the ASSET account, per
-type: a write-down credits it, a cost difference debits it, and each undo
-runs the other way. These movements carry no line, so no line can say it.
+type: a write-down and a leftover credit it, a cost difference debits it, and
+each undo runs the other way. These movements carry no line, so no line can say it.
 
 ```ts
 const RETURN_POSTING_DIRECTIONS: Readonly<Partial<Record<MovementTypeType, 1 | -1>>>;
@@ -16626,7 +16626,7 @@ Since W2 this lists undo TYPES. A walk-back merged into a forward type
 (`MOVEMENT_KIND_UNDOES`).
 
 ```ts
-const UNDO_MOVEMENT_TYPES: "check_out_undo" | "check_in_undo" | "mark_lost_undo" | "mark_damaged_undo" | "mark_cleaning_undo" | "mark_maintenance_undo" | "sale_undo" | "sale_return_undo" | "sale_lost_undo" | "sale_damaged_undo" | "purchase_undo" | "mark_unrecovered_undo" | "subrent_lost_undo" | "subrent_damaged_undo" | "subrent_cleaning_undo" | "subrent_maintenance_undo" | "back_in_service_undo" | "purchase_return_undo" | "return_write_down_undo" | "return_cost_difference_undo"[];
+const UNDO_MOVEMENT_TYPES: "check_out_undo" | "check_in_undo" | "mark_lost_undo" | "mark_damaged_undo" | "mark_cleaning_undo" | "mark_maintenance_undo" | "sale_undo" | "sale_return_undo" | "sale_lost_undo" | "sale_damaged_undo" | "purchase_undo" | "mark_unrecovered_undo" | "subrent_lost_undo" | "subrent_damaged_undo" | "subrent_cleaning_undo" | "subrent_maintenance_undo" | "back_in_service_undo" | "purchase_return_undo" | "return_write_down_undo" | "return_cost_difference_undo" | "return_leftover_undo"[];
 ```
 
 ### `UNIT_ROSTER_STATES`
@@ -34433,7 +34433,7 @@ not say "out of A, into B", which `location: {from, to}` now says. The
 migration rewrites the stored pairs.
 
 ```ts
-const MOVEMENT_TYPES: "stage" | "unstage" | "check_out" | "check_in" | "mark_damaged" | "mark_lost" | "check_out_undo" | "check_in_undo" | "mark_lost_undo" | "mark_damaged_undo" | "mark_cleaning" | "mark_cleaning_undo" | "mark_maintenance" | "mark_maintenance_undo" | "rebook_out" | "rebook_in" | "row_move_out" | "row_move_in" | "sale" | "sale_return" | "sale_undo" | "sale_return_undo" | "sale_lost" | "sale_lost_undo" | "sale_damaged" | "sale_damaged_undo" | "opening_balance" | "purchase" | "find" | "make" | "adjustment_increase" | "adjustment_decrease" | "trade_in" | "write_off" | "reclass_out" | "reclass_in" | "rented_in" | "rented_out" | "purchase_undo" | "transfer" | "return_to_service" | "flag" | "send_away" | "count_open" | "count_close" | "enroll" | "unenroll" | "mark_unrecovered" | "mark_unrecovered_undo" | "subrent_lost" | "subrent_lost_undo" | "subrent_damaged" | "subrent_damaged_undo" | "subrent_cleaning" | "subrent_cleaning_undo" | "subrent_maintenance" | "subrent_maintenance_undo" | "subrent_reclassify" | "back_in_service" | "back_in_service_undo" | "purchase_return" | "purchase_return_undo" | "return_write_down" | "return_write_down_undo" | "return_cost_difference" | "return_cost_difference_undo"[];
+const MOVEMENT_TYPES: "stage" | "unstage" | "check_out" | "check_in" | "mark_damaged" | "mark_lost" | "check_out_undo" | "check_in_undo" | "mark_lost_undo" | "mark_damaged_undo" | "mark_cleaning" | "mark_cleaning_undo" | "mark_maintenance" | "mark_maintenance_undo" | "rebook_out" | "rebook_in" | "row_move_out" | "row_move_in" | "sale" | "sale_return" | "sale_undo" | "sale_return_undo" | "sale_lost" | "sale_lost_undo" | "sale_damaged" | "sale_damaged_undo" | "opening_balance" | "purchase" | "find" | "make" | "adjustment_increase" | "adjustment_decrease" | "trade_in" | "write_off" | "reclass_out" | "reclass_in" | "rented_in" | "rented_out" | "purchase_undo" | "transfer" | "return_to_service" | "flag" | "send_away" | "count_open" | "count_close" | "enroll" | "unenroll" | "mark_unrecovered" | "mark_unrecovered_undo" | "subrent_lost" | "subrent_lost_undo" | "subrent_damaged" | "subrent_damaged_undo" | "subrent_cleaning" | "subrent_cleaning_undo" | "subrent_maintenance" | "subrent_maintenance_undo" | "subrent_reclassify" | "back_in_service" | "back_in_service_undo" | "purchase_return" | "purchase_return_undo" | "return_write_down" | "return_write_down_undo" | "return_cost_difference" | "return_cost_difference_undo" | "return_leftover" | "return_leftover_undo"[];
 ```
 
 ### `MOVEMENT_UNDOES`
@@ -34768,8 +34768,8 @@ interface PlainTransferLineInputType {
 ### `RETURN_POSTING_DIRECTIONS`
 
 Which way each Xero posting of a returned Buy moves the ASSET account, per
-type: a write-down credits it, a cost difference debits it, and each undo
-runs the other way. These movements carry no line, so no line can say it.
+type: a write-down and a leftover credit it, a cost difference debits it, and
+each undo runs the other way. These movements carry no line, so no line can say it.
 
 ```ts
 const RETURN_POSTING_DIRECTIONS: Readonly<Partial<Record<MovementTypeType, 1 | -1>>>;
@@ -34885,7 +34885,7 @@ Since W2 this lists undo TYPES. A walk-back merged into a forward type
 (`MOVEMENT_KIND_UNDOES`).
 
 ```ts
-const UNDO_MOVEMENT_TYPES: "check_out_undo" | "check_in_undo" | "mark_lost_undo" | "mark_damaged_undo" | "mark_cleaning_undo" | "mark_maintenance_undo" | "sale_undo" | "sale_return_undo" | "sale_lost_undo" | "sale_damaged_undo" | "purchase_undo" | "mark_unrecovered_undo" | "subrent_lost_undo" | "subrent_damaged_undo" | "subrent_cleaning_undo" | "subrent_maintenance_undo" | "back_in_service_undo" | "purchase_return_undo" | "return_write_down_undo" | "return_cost_difference_undo"[];
+const UNDO_MOVEMENT_TYPES: "check_out_undo" | "check_in_undo" | "mark_lost_undo" | "mark_damaged_undo" | "mark_cleaning_undo" | "mark_maintenance_undo" | "sale_undo" | "sale_return_undo" | "sale_lost_undo" | "sale_damaged_undo" | "purchase_undo" | "mark_unrecovered_undo" | "subrent_lost_undo" | "subrent_damaged_undo" | "subrent_cleaning_undo" | "subrent_maintenance_undo" | "back_in_service_undo" | "purchase_return_undo" | "return_write_down_undo" | "return_cost_difference_undo" | "return_leftover_undo"[];
 ```
 
 ### `UNIT_SERIAL_IN_TYPES`
@@ -41066,7 +41066,7 @@ out-of-service reason. One sentence for the api's refusal and the manager's hint
 ## `@cfs/core/utils/buy-returns`
 
 **A Buy returned to its vendor: what it costs, and what it posts** (custody
-unification rulings 227, 245–247, 282, 296, 338;
+unification rulings 227, 245–247, 282, 296, 338, 350;
 `api-cloudrun/.claude/plans/custody-unification.md`).
 
 A return is `held → ended` (or an arrived-damaged unit's `damaged →
@@ -41127,12 +41127,12 @@ interface ReturnPostingState {
 The types {@link planReturnPostings} writes.
 
 ```ts
-type ReturnPostingType = "return_write_down" | "return_write_down_undo" | "return_cost_difference" | "return_cost_difference_undo";
+type ReturnPostingType = "return_write_down" | "return_write_down_undo" | "return_cost_difference" | "return_cost_difference_undo" | "return_leftover" | "return_leftover_undo";
 ```
 
 ### `planReturnPostings(row: readonly BuyRowMovement[], state: ReturnPostingState): ReturnPosting[]`
 
-**The Xero postings a Buy row's returns owe now** (rulings 282, 296, 338), or
+**The Xero postings a Buy row's returns owe now** (rulings 282, 296, 338, 350), or
 `[]` when what is posted is right.
 
 A returned unit is WRITTEN DOWN while its supplier has billed it and not
@@ -41145,7 +41145,9 @@ change.
 A returned unit that is NOT written down went back at its own cost. Where that
 is more than the ledger could relieve (338), the DIFFERENCE comes off cost of
 sales: at once on a unit never billed, when the credit lands on a billed one,
-never while it is written down.
+never while it is written down. Where the ledger relieved MORE, because the
+return took the last owned unit, that LEFTOVER goes to cost of sales on the same
+terms (350): a write-down already expenses all of what was relieved.
 
 Each posting names its return and reverses to exactly the cents posted.
 
@@ -41161,7 +41163,8 @@ takes off stock. A MAGNITUDE; the movement states it negative.
 
 Units an earlier return or undo already took are spoken for, and a return
 since undone gives them back. The ledger fold may relieve less for a RETURN
-(ruling 338), and what it applied is what the movement stores.
+(ruling 338), or more for one that takes the last owned unit (350), and what it
+applied is what the movement stores.
 
 ### `receiptCostCents(line: Pick<PurchaseSaleItem, "amount_cents" | "quantity" | "landed_costs" | "price">, row: readonly BuyRowMovement[], received: number, quantity: number): number`
 

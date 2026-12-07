@@ -70,6 +70,8 @@ const ANSWERED_HERE: Readonly<Partial<Record<MovementKindCode, W1ContractType>>>
   return_write_down_undo: { multiplier: 0, cost: "required", reversing: true, rented: false, ladder: "inbound", undoes: "return_write_down" },
   return_cost_difference: { multiplier: 0, cost: "required", reversing: false, rented: false, ladder: "inbound", undoes: null },
   return_cost_difference_undo: { multiplier: 0, cost: "required", reversing: true, rented: false, ladder: "inbound", undoes: "return_cost_difference" },
+  return_leftover: { multiplier: 0, cost: "required", reversing: false, rented: false, ladder: "inbound", undoes: null },
+  return_leftover_undo: { multiplier: 0, cost: "required", reversing: true, rented: false, ladder: "inbound", undoes: "return_leftover" },
 };
 
 /** Whether W1's classifier says anything about `code`. */

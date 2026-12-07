@@ -135,6 +135,8 @@ export const MOVEMENT_KIND_CODES: readonly [
   "return_write_down_undo",
   "return_cost_difference",
   "return_cost_difference_undo",
+  "return_leftover",
+  "return_leftover_undo",
 ] = [
   "prep",
   "check_out",
@@ -219,6 +221,9 @@ export const MOVEMENT_KIND_CODES: readonly [
   "return_write_down_undo",
   "return_cost_difference",
   "return_cost_difference_undo",
+  // ── appended at C20 (ruling 350) ──
+  "return_leftover",
+  "return_leftover_undo",
 ];
 
 /** One {@link MOVEMENT_KIND_CODES} member: the type segment of a movement id. */
@@ -264,6 +269,7 @@ export const MOVEMENT_KIND_UNDOES: Readonly<Partial<Record<MovementKindCode, Mov
   purchase_return_undo: "purchase_return",
   return_write_down_undo: "return_write_down",
   return_cost_difference_undo: "return_cost_difference",
+  return_leftover_undo: "return_leftover",
 };
 
 /**
@@ -292,6 +298,7 @@ const INBOUND_KIND_CODES: ReadonlySet<MovementKindCode> = new Set<MovementKindCo
   "purchase_return",
   "return_write_down",
   "return_cost_difference",
+  "return_leftover",
 ]);
 
 /**
@@ -661,9 +668,9 @@ export const MOVEMENT_KINDS: Readonly<Record<MovementKindCode, MovementKind>> = 
     decrease_offset: NO_OFFSET,
     credit_note: null,
     why:
-      "relieves what the row's receipts of those units added, newest first, or the average when that exceeds the basis left " +
-      "(ruling 338). It posts nothing itself: what Xero owes depends on billing, which moves after the return, so each " +
-      "posting is its own return_write_down or return_cost_difference (ruling 282)",
+      "relieves what the row's receipts of those units added, newest first; the average when that exceeds the basis left " +
+      "(ruling 338), and all the basis left when no owned unit remains (ruling 350). It posts nothing itself: what Xero owes depends on billing, which moves after the return, so each " +
+      "posting is its own return_write_down, return_cost_difference or return_leftover (ruling 282)",
   },
   purchase_return_undo: {
     type: "purchase_return_undo",
@@ -681,6 +688,11 @@ export const MOVEMENT_KINDS: Readonly<Record<MovementKindCode, MovementKind>> = 
     "ruling 338: what the supplier takes back beyond the basis the return could relieve, taken off cost of sales",
   ),
   return_cost_difference_undo: RETURN_POSTING("return_cost_difference_undo", "the credit was voided, or the return was undone"),
+  return_leftover: RETURN_POSTING(
+    "return_leftover",
+    "ruling 350: the value left in stock, beyond the units' own cost, when the last owned unit goes back; expensed to cost of sales",
+  ),
+  return_leftover_undo: RETURN_POSTING("return_leftover_undo", "the units were written down instead, or the return was undone"),
 };
 
 // ── Derivation and the refine ────────────────────────────────────────

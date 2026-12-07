@@ -560,14 +560,17 @@ export const MOVEMENT_TYPES = [
   // ledger fold leaves alone (`isReturnPostingType`). A `return_write_down`
   // expenses returned units the supplier billed and has not credited; a
   // `return_cost_difference` takes off cost of sales what the supplier takes
-  // back beyond the basis relieved. `planReturnPostings`
-  // (`utils/buy-returns.ts`) decides both.
+  // back beyond the basis relieved, and a `return_leftover` (ruling 350) expenses
+  // the value left in stock when the last owned unit goes back.
+  // `planReturnPostings` (`utils/buy-returns.ts`) decides all three.
   "purchase_return",
   "purchase_return_undo",
   "return_write_down",
   "return_write_down_undo",
   "return_cost_difference",
   "return_cost_difference_undo",
+  "return_leftover",
+  "return_leftover_undo",
 ] as const;
 
 /** Union of all movement type string literals. */
@@ -1229,6 +1232,7 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
   // Its Xero postings (ruling 282): money only, so no place, no custody and no units.
   return_write_down: RETURN_POSTING_CONTRACT,
   return_cost_difference: RETURN_POSTING_CONTRACT,
+  return_leftover: RETURN_POSTING_CONTRACT,
   // Shelf → record. `booking: "forbidden"` for the reason `return_to_service`
   // gives: the trip belongs to the RECORD, not to whichever order happened to
   // surface it, and the booking (if any) is named in `sources[]`.
@@ -1346,6 +1350,8 @@ export const UNDO_MOVEMENT_TYPES = [
   "purchase_return_undo",
   "return_write_down_undo",
   "return_cost_difference_undo",
+  // C20 (ruling 350)
+  "return_leftover_undo",
 ] as const;
 
 /** A movement type that undoes another ({@link MOVEMENT_UNDOES}). */
@@ -1375,6 +1381,7 @@ export const MOVEMENT_UNDOES: Readonly<Record<UndoMovementTypeType, ForwardMovem
   purchase_return_undo: "purchase_return",
   return_write_down_undo: "return_write_down",
   return_cost_difference_undo: "return_cost_difference",
+  return_leftover_undo: "return_leftover",
 };
 
 /**
@@ -1469,14 +1476,16 @@ export function getTransactionMultiplier(type: MovementTypeType): 1 | -1 | 0 {
 
 /**
  * Which way each Xero posting of a returned Buy moves the ASSET account, per
- * type: a write-down credits it, a cost difference debits it, and each undo
- * runs the other way. These movements carry no line, so no line can say it.
+ * type: a write-down and a leftover credit it, a cost difference debits it, and
+ * each undo runs the other way. These movements carry no line, so no line can say it.
  */
 export const RETURN_POSTING_DIRECTIONS: Readonly<Partial<Record<MovementTypeType, 1 | -1>>> = {
   return_write_down: -1,
   return_write_down_undo: 1,
   return_cost_difference: 1,
   return_cost_difference_undo: -1,
+  return_leftover: -1,
+  return_leftover_undo: 1,
 };
 
 /** Is `type` a returned Buy's Xero posting (ruling 282): money with no unit, which the ledger fold leaves alone? */
@@ -2366,6 +2375,8 @@ const UNITS_FORBIDDEN_REASON: Partial<Record<MovementTypeType, string>> = {
   return_write_down_undo: "it posts money for units its return already moved",
   return_cost_difference: "it posts money for units its return already moved",
   return_cost_difference_undo: "it posts money for units its return already moved",
+  return_leftover: "it posts money for units its return already moved",
+  return_leftover_undo: "it posts money for units its return already moved",
 };
 
 /**

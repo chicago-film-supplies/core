@@ -129,11 +129,14 @@ function reversalReliefCents(
  * writer states (`purchaseReliefCents`, `utils/buy-returns.ts`), as a MAGNITUDE,
  * or `null` for the weighted average — on any other type, and on a return whose
  * exact basis is more than the basis left, which would drive stock value
- * negative. The fold's own `costAppliedCents` is then what the movement stores,
+ * negative. **A return of the last owned unit relieves everything left** (ruling
+ * 350), because no unit remains to carry it; what that is beyond the units' own
+ * cost posts as a `return_leftover`. The fold's own `costAppliedCents` is then what the movement stores,
  * so a replay relieves the same amount.
  */
-function returnReliefCents(movement: Pick<Movement, "type" | "cost">, basisCents: bigint): bigint | null {
+function returnReliefCents(movement: Pick<Movement, "type" | "cost">, basisCents: bigint, empties: boolean): bigint | null {
   if (movement.type !== "purchase_return" || movement.cost === null) return null;
+  if (empties) return basisCents > 0n ? basisCents : 0n;
   const exact = -BigInt(movement.cost.amount_cents);
   return exact >= 0n && exact <= basisCents ? exact : null;
 }
@@ -870,7 +873,7 @@ export function applyMovementToLedger(
       const units = -delta;
       const owned = ownedBefore ?? heldBefore;
       if (units > owned) ownedUnderflowUnits = units - Math.max(owned, 0);
-      const outCents = reversalReliefCents(movement) ?? returnReliefCents(movement, basisCents) ??
+      const outCents = reversalReliefCents(movement) ?? returnReliefCents(movement, basisCents, units === owned) ??
         costOfUnits(basisCents, owned, units);
       // 🔴 A reversal may relieve more basis than is there, and the shortfall
       // is REPORTED rather than clamped — see `basisUnderflowCents`. The

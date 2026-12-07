@@ -1406,6 +1406,8 @@ export const MOVEMENT_TWINS: Readonly<Record<MovementKindCode, MovementTwin>> = 
   return_write_down_undo: CAUSE,
   return_cost_difference: CAUSE,
   return_cost_difference_undo: CAUSE,
+  return_leftover: CAUSE,
+  return_leftover_undo: CAUSE,
   // ── no ladder: stock events with no booking ──
   opening_balance: NO_STOCK_EVENT,
   find: NO_STOCK_EVENT,

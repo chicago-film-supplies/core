@@ -1,6 +1,6 @@
 /**
  * A Buy returned to its vendor (custody unification C19; rulings 227, 245–248,
- * 282, 296, 338). The figures are the rulings' own worked examples.
+ * 282, 296, 338, 350). The figures are the rulings' own worked examples.
  */
 import { assert, assertEquals, assertThrows } from "@std/assert";
 import {
@@ -133,7 +133,7 @@ Deno.test("ruling 338: a return relieves its exact cost, or the average when tha
 });
 
 Deno.test("a return's posting leaves the ledger alone, even one owning nothing", () => {
-  for (const code of ["return_write_down", "return_write_down_undo", "return_cost_difference", "return_cost_difference_undo"] as const) {
+  for (const code of ["return_write_down", "return_write_down_undo", "return_cost_difference", "return_cost_difference_undo", "return_leftover", "return_leftover_undo"] as const) {
     for (const l of [ledger(10, 2_000), ledger(0, 0)]) {
       const r = fold(code, l, 8, -1_600, false);
       assertEquals({ ...r.ledger, updated_at: null }, { ...l, updated_at: null }, code);
@@ -235,6 +235,33 @@ Deno.test("ruling 338: the difference comes off cost of sales when the units go 
   assertEquals(brief(planReturnPostings(returnedRow(10, 2_000), state(0))), [["return_cost_difference", 10, 1_000]], "all ten: $10");
 });
 
+Deno.test("ruling 350: five units worth $20, all returned at their own $15, expense the other $5", () => {
+  const r = fold("purchase_return", ledger(5, 2_000), 5, -1_500, true);
+  assertEquals([r.costAppliedCents, r.ledger.total_cost_basis_cents, r.ledger.average_unit_cost, r.basisUnderflowCents], [-2_000, 0, 0, 0]);
+  // A replay reads the stored amount and relieves the same; one unit left is not the last.
+  assertEquals(fold("purchase_return", ledger(5, 2_000), 5, -2_000, true).costAppliedCents, -2_000);
+  assertEquals(fold("purchase_return", ledger(5, 2_000), 4, -1_200, true).costAppliedCents, -1_200);
+  // Rented units are not CFS's: the last OWNED unit empties it.
+  const rentedIn = { ...ledger(7, 2_000), quantity_rented_in: 2 };
+  assertEquals(fold("purchase_return", rentedIn, 5, -1_500, true).costAppliedCents, -2_000);
+
+  let row = [m("purchase", 5, 1_500), m("purchase_return", 5, -2_000)];
+  const five = (billed: number) => {
+    const plan = planReturnPostings(row, state(billed, { ordered: 5, received: 5 }));
+    row = [...row, ...plan.map(post)];
+    return brief(plan);
+  };
+  assertEquals(five(0), [["return_leftover", 5, -500]], "never billed: at once");
+  assertEquals(five(0), [], "run twice, it answers nothing");
+  assertEquals(five(5), [["return_write_down", 5, -2_000], ["return_leftover_undo", 5, 500]], "written down: the $20 is already expensed");
+  assertEquals(five(0), [["return_write_down_undo", 5, 2_000], ["return_leftover", 5, -500]], "credited");
+  // Undoing the return puts the whole $20 back and takes the $5 expense off.
+  const back = returnRestoreCents(row, 5);
+  assertEquals(back, 2_000);
+  row = [...row, m("purchase_return_undo", 5, back)];
+  assertEquals(five(0), [["return_leftover_undo", 5, 500]]);
+});
+
 Deno.test("an undone return takes its postings back, and each return's close to zero however billing moves", () => {
   // Two returns at different costs: 3 for $10.20, 2 for $6.80 (one $17 receipt of 5).
   const base = [m("purchase", 5, 1_700), m("purchase_return", 3, -1_020), m("purchase_return", 2, -680)];
@@ -274,5 +301,7 @@ Deno.test("what each posts: the return nothing, a write-down 5700 against 1400, 
   assertEquals(on("return_write_down_undo", "sale"), bill(1));
   assertEquals(on("return_cost_difference", "sale"), bill(1));
   assertEquals(on("return_cost_difference_undo", "sale"), bill(-1));
+  assertEquals(on("return_leftover", "sale"), bill(-1));
+  assertEquals(on("return_leftover_undo", "sale"), bill(1));
   assertEquals(on("return_write_down", "rental"), { kind: "manual", reason: "capitalised_disposal" });
 });
