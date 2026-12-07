@@ -496,7 +496,7 @@ Deno.test("BOTH invoice input arms accept `reference` as `null` — the seed's o
   assertEquals(seed.reference, null, "the stored seed really is null");
 
   const base = {
-    uid: "testinvoice000000001",
+    uuid_session: "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b",
     organization: { uid: "testorg1000000000000" },
     status: "draft",
     query_by_orders: ["testorder10000000001"],
@@ -524,7 +524,7 @@ Deno.test("BOTH invoice input arms accept `reference` as `null` — the seed's o
 
 Deno.test("CreateInvoiceInput accepts valid input", () => {
   const input = {
-    uid: "newinv10000000000000",
+    uuid_session: "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b",
     query_by_orders: ["order100000000000000"],
     organization: { uid: "org10000000000000000" },
   };
@@ -533,7 +533,7 @@ Deno.test("CreateInvoiceInput accepts valid input", () => {
 
 Deno.test("CreateInvoiceInput requires at least one order", () => {
   const input = {
-    uid: "newinv10000000000000",
+    uuid_session: "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b",
     query_by_orders: [],
     organization: { uid: "org10000000000000000" },
   };
@@ -542,7 +542,7 @@ Deno.test("CreateInvoiceInput requires at least one order", () => {
 
 Deno.test("CreateInvoiceInput accepts items with path and destination fields", () => {
   const input = {
-    uid: "newinv10000000000000",
+    uuid_session: "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b",
     query_by_orders: ["order100000000000000"],
     organization: { uid: "org10000000000000000" },
     items: [
@@ -669,7 +669,7 @@ Deno.test("InvoiceSchema accepts full multi-order hierarchy", () => {
 
 Deno.test("CreateInvoiceInput accepts order divider items", () => {
   const input = {
-    uid: "newinv10000000000000",
+    uuid_session: "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b",
     query_by_orders: ["order100000000000000"],
     organization: { uid: "org10000000000000000" },
     items: [
@@ -703,7 +703,7 @@ Deno.test("CreateInvoiceInput: an item must declare its type", () => {
   // `item.type ?? "rental"` defaults — defaulting an under-specified item into
   // the ONE type whose stored contract demands a `price.replacement`.
   const bad = CreateInvoiceInput.safeParse({
-    uid: "newinv10000000000000",
+    uuid_session: "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b",
     query_by_orders: ["order100000000000000"],
     organization: { uid: "org10000000000000000" },
     items: [{ uid: "item1000000000000000", name: "Spot Light", quantity: 1 }],
@@ -714,7 +714,7 @@ Deno.test("CreateInvoiceInput: an item must declare its type", () => {
 
 Deno.test("CreateInvoiceInput: a divider cannot carry a price or a quantity", () => {
   const bad = CreateInvoiceInput.safeParse({
-    uid: "newinv10000000000000",
+    uuid_session: "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b",
     query_by_orders: ["order100000000000000"],
     organization: { uid: "org10000000000000000" },
     items: [inputDivider("order", { uid: "order100000000000000", name: "Order #1", path: ["order100000000000000"], quantity: 2, price: { ...fdwPrice(1000, 5) } })],
@@ -758,7 +758,7 @@ Deno.test("CreateInvoiceInput: an invoice may still start with a line item", () 
   // that start with a line.
   assertEquals(
     CreateInvoiceInput.safeParse({
-      uid: "newinv10000000000000",
+      uuid_session: "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b",
       query_by_orders: ["order100000000000000"],
       organization: { uid: "org10000000000000000" },
       items: [inputLine({ type: "service", name: "Delivery" })],
@@ -1669,5 +1669,13 @@ Deno.test("UpdateInvoiceInput.status admits only \"issued\" (ruling 188): a void
   assertEquals(UpdateInvoiceInput.safeParse({ version: 1, status: "issued" }).success, true);
   for (const status of ["void", "paid", "part_paid", "draft"]) {
     assertEquals(UpdateInvoiceInput.safeParse({ version: 1, status }).success, false, status);
+  }
+});
+
+Deno.test("CreateInvoiceInput (271): a create states its session, and a client-minted uid is not one", () => {
+  const input = { query_by_orders: ["order100000000000000"], organization: { uid: "org10000000000000000" } };
+  for (const over of [{}, { uid: "newinv10000000000000" }, { uuid_session: "newinv10000000000000" }]) {
+    const r = CreateInvoiceInput.safeParse({ ...input, ...over });
+    assertEquals(r.error?.issues.map((i) => i.path.join(".")), ["uuid_session"]);
   }
 });

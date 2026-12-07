@@ -1781,7 +1781,11 @@ const InvoiceItemInputSchema: z.ZodType<InvoiceItemInputType> = z
 
 /** Input schema for POST /invoices — create an invoice from orders. */
 export interface CreateInvoiceInputType {
-  uid: string;
+  /**
+   * One per submit: the invoice's id is derived from it, so a retried create
+   * returns the invoice it made (billing ruling 271), as a bill's and a credit's do.
+   */
+  uuid_session: string;
   /**
    * Every order the invoice bills. **With no `items`, the invoice IS the
    * remainder of every one of them** (one-document-model rulings 168, 172; the
@@ -1824,7 +1828,7 @@ export interface CreateInvoiceInputType {
 
 /** Input schema for creating an invoice. */
 export const CreateInvoiceInput: z.ZodType<CreateInvoiceInputType> = z.object({
-  uid: FirestoreId,
+  uuid_session: z.uuid(),
   query_by_orders: z.array(z.string()).min(
     1,
     "At least one source order is required",

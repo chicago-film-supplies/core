@@ -496,7 +496,15 @@ const PURCHASE_BILL_SYNC_SEMANTICS: EnforcementRef = {
   kind: "test",
   ref: "core/tests/purchase-documents.test.ts::syncPurchaseToBills",
   clause:
-    "the three-way policy per field: a pushed, live, unsettled bill line takes the purchase line's new value of each shared field read off the two schemas (`purchaseBillSharedLineFields`) unless the bill's differs from the PREVIOUS purchase's; a line's quantity, amount_cents and dates are homonyms and the bill's `units` are bill-only, so line quantities never move; a followed discount lands as the bill line's share of it, and a changed bill is re-priced whole by `priceDocument`'s stated-total arm; a linked, frozen or voided bill is skipped whole. The bill's PAIR dates merge per field as an invoice's do: a bill whose single charge window still equals its hire follows a purchase hire move, and a bill whose window was edited keeps it (api-cloudrun#1469). Does NOT cover the writer's point-get of `query_by_bills` or the post-commit Xero edit push.",
+    "the three-way policy per field: a pushed, live, unsettled bill line takes the purchase line's new value of each shared field read off the two schemas (`purchaseBillSharedLineFields`) unless the bill's differs from the PREVIOUS purchase's; a line's quantity, amount, stated gross and out-of-service records merge as ONE group (`stated_total`), so a bill of the whole line follows a quantity edit and a partial bill keeps its own; a line the purchase removed goes, unless the bill overrode it or the warehouse handled it (custody ruling 341); a followed discount lands as the bill line's share of it, and a changed bill is re-priced whole by `priceDocument`'s stated-total arm; a linked, frozen or voided bill is skipped whole. The bill's PAIR dates merge per field as an invoice's do: a bill whose single charge window still equals its hire follows a purchase hire move, and a bill whose window was edited keeps it (api-cloudrun#1469). Does NOT cover the writer's point-get of `query_by_bills` or the post-commit Xero edit push.",
+  gates: true,
+};
+
+/** What a cancel does to each bill — pure, in `@cfs/core/utils/billing-sync`. */
+const CANCEL_ON_BILLS: EnforcementRef = {
+  kind: "test",
+  ref: "core/tests/purchase-documents.test.ts::ruling 264: a canceled purchase comes off a bill that bills others, and voids one that bills only it",
+  clause: "every arm: strip, void, a linked bill kept, a settled or void one skipped. Does NOT cover the writer's reads or the queued Xero push.",
   gates: true,
 };
 
@@ -573,12 +581,29 @@ const updatePurchaseBillRules: CollectionRule[] = [
     ],
   },
   {
+    id: "update-purchase:status-to-bills",
+    source: "purchases",
+    target: "purchase-bills",
+    mode: "co-write",
+    invariant:
+      "The payable twin of `update-order:status-to-invoices` (billing ruling 264): when a purchase is canceled, each unsettled bill of it takes one of two arms (`cancelOnBilling`). A bill of OTHER purchases too drops this one's rows, pairs and number and re-prices. A bill of this purchase alone is VOIDED (transaction `void-invoice-from-cancel`), keeping its lines as the record. A linked bill is left as it stands, for an operator: it states what the supplier charged.",
+    enforced_by: [CANCEL_ON_BILLS],
+    transaction: "update-purchase",
+    trigger: "status change to canceled — targets every bill in `query_by_bills` that is pushed, unsettled and not void",
+    fields: [
+      { source: ["uid"], target: ["items"], transform: "remove the purchase divider and every row under it" },
+      { source: ["uid"], target: ["destinations"], transform: "remove the pairs scoped to it (`uid_source`)" },
+      { source: ["uid"], target: ["query_by_purchases"], transform: "re-derived from the dividers left (`deriveQueryByPurchases`)" },
+      { source: ["uid"], target: ["totals"], transform: "total_cents = Σ the lines left (`priceDocument`); amount_due_cents moves with it" },
+    ],
+  },
+  {
     id: "update-purchase:purchase-to-bills",
     source: "purchases",
     target: "purchase-bills",
     mode: "co-write",
     invariant:
-      "A pushed, unsettled bill stays in step with its purchase: each line follows the purchase line it projects on every shared field the bill has not overridden (D5, the order → invoice rule). Its pairs follow the same way, AS AN INVOICE'S DO (api-cloudrun#1469, reversing \"never follow\"): a hire move reaches a bill whose dates still equal the purchase's previous ones, and a bill whose single charge window still equals its own hire moves with it; a window the operator edited is what the SUPPLIER billed and stays. The bill's units and line quantities never follow. A linked bill is Xero's and is never written; a settled or voided one is frozen.",
+      "A pushed, unsettled bill stays in step with its purchase: each line follows the purchase line it projects on every shared field the bill has not overridden (D5, the order → invoice rule). Its pairs follow the same way, AS AN INVOICE'S DO (api-cloudrun#1469, reversing \"never follow\"): a hire move reaches a bill whose dates still equal the purchase's previous ones, and a bill whose single charge window still equals its own hire moves with it; a window the operator edited is what the SUPPLIER billed and stays. A bill of a whole line follows its quantity; a partial bill keeps its own. The bill's subject and supplier follow too, except that an issued bill Xero holds keeps the supplier it was sent under (`mergeBillingHead`, billing ruling 261). A line the warehouse handled keeps its billing when the purchase drops it (custody ruling 341), and a bill left billing nothing is voided (`void-invoice-from-edit`, 263) unless it is linked (298). Its pair keeps its collection leg while its own rows under that pair still rent (266). A linked bill is Xero's and is never written; a settled or voided one is frozen.",
     enforced_by: [PURCHASE_BILL_SYNC_SEMANTICS, BILL_PAIR_DATES_FOLLOW],
     transaction: "update-purchase",
     trigger:
@@ -866,7 +891,7 @@ const createPurchaseTransaction: TransactionDefinition = {
 const updatePurchaseTransaction: TransactionDefinition = {
   id: "update-purchase",
   description:
-    "Amends a purchase's date, subject, reference or items, matched by item uid. A line may fall below what is received or billed, or be removed (rulings 229, 323): a handled receipt row stays as it stands, flagged, and a purchase below its bills is surfaced. On a BUY item the UNIT COST may not change once it has any receipt (ruling 289), because received units keep the cost they were journalled at; the update fires STOCK_STEPS, since a buy item's pair's delivery_start and its unreceived quantity are inbound supply. A `status` write cancels the purchase (custody ruling 340: there is no Close), refused by `cancelRefusal` once any unit holds live custody or has ended for good (ruling 347); its lines stay and every plan-only inbound booking goes. On a SUBRENT item a receipt carries no cost, so the amount and the hire end stay editable after receipt (a paid extension), and the update fires STOCK_STEPS and the return card, since the hire window is supply. An amend that adds a purchase's FIRST subrent item writes its return card in the same commit, with the card's own default thread, as a create does. Every pushed, unsettled bill named in `query_by_bills` is synced in the same commit (D5) — fires on: an item's shared field changing while such a bill exists — and each bill it changes is re-pushed to Xero after the commit by the ACCPAY edit push.",
+    "Amends a purchase's date, subject, reference or items, matched by item uid. A line may fall below what is received or billed, or be removed (rulings 229, 323): a handled receipt row stays as it stands, flagged, and a purchase below its bills is surfaced. A line's total follows its quantity (ruling 342). On a BUY item the UNIT COST may not change once it has any receipt (ruling 289, `applyLineEdit`'s `unit_cost_locked`), because received units keep the cost they were journalled at; the update fires STOCK_STEPS, since a buy item's pair's delivery_start and its unreceived quantity are inbound supply. A `status` write cancels the purchase (custody ruling 340: there is no Close), refused by `cancelRefusal` once any unit holds live custody or has ended for good (ruling 347); its lines stay, every plan-only inbound booking goes, and its unsettled bills are stripped or voided (billing ruling 264) — fires on: such a bill existing. On a SUBRENT item a receipt carries no cost, so the amount and the hire end stay editable after receipt (a paid extension), and the update fires STOCK_STEPS and the return card, since the hire window is supply. An amend that adds a purchase's FIRST subrent item writes its return card in the same commit, with the card's own default thread, as a create does. Every pushed, unsettled bill named in `query_by_bills` is synced in the same commit (D5) — fires on: an item's shared field changing while such a bill exists — and each bill it changes is re-pushed to Xero after the commit by the ACCPAY edit push.",
   steps: [
     ...STOCK_STEPS,
     ...PURCHASE_CUSTODY_STEPS,
@@ -874,6 +899,7 @@ const updatePurchaseTransaction: TransactionDefinition = {
     "cowrite-thread:cards-to-thread",
     "cowrite-thread:thread-to-cards",
     "update-purchase:purchase-to-bills",
+    "update-purchase:status-to-bills",
     "update-purchase:purchase-to-row-moves",
     "update-purchase:row-moves-to-out-of-service",
     "update-purchase:row-moves-to-bookings",

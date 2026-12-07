@@ -551,6 +551,40 @@ const recomputeHolidayDraftInvoiceRules: CollectionRule[] = [
   },
 ];
 
+/**
+ * The purchase arm (billing ruling 269): a hire's time is metered in business
+ * days as a rental's is. There is no tax twin: payables are resale-exempt.
+ */
+const recomputeHolidayDraftPurchaseRules: CollectionRule[] = [
+  {
+    id: "holiday-change:recompute-draft-purchases",
+    source: "holiday-definitions",
+    target: "purchases",
+    mode: "fan-out",
+    invariant:
+      "The order rule on a purchase (`holiday-change:recompute-draft-orders`): a draft purchase is not committed, so a holiday change re-runs its pairs' date math; any other purchase stays as it was agreed",
+    trigger: "holiday definition create/update/soft-delete/regenerate — the same coalesced Cloud Task, status == 'draft' only",
+    fields: [
+      {
+        source: [],
+        target: ["destinations", "dates"],
+        transform: "recanonicalize each pair (canonicalChargeWindows recounts days_active) with the new holiday set",
+      },
+    ],
+  },
+  {
+    id: "holiday-change:recompute-draft-bills",
+    source: "purchases",
+    target: "purchase-bills",
+    mode: "fan-out",
+    invariant: "A recomputed draft purchase re-syncs its unsettled bills, whose time lines meter the new day counts; a settled, void or linked bill stays as it is",
+    trigger: "draft-purchase recompute — the purchase → bill sync (`syncPurchaseToBills`)",
+    fields: [
+      { source: ["destinations", "dates"], target: ["items", "price", "counts"], transform: "re-metered by priceDocument from the bill's own pairs" },
+    ],
+  },
+];
+
 // ── Module ──────────────────────────────────────────────────────────
 /** Everything `propagation/reference-data.ts` contributes to the propagation catalog. */
 export const referenceData: PropagationModule = {
@@ -564,6 +598,7 @@ export const referenceData: PropagationModule = {
     ...rematerializeHolidaySnapshotRules,
     ...recomputeHolidayDraftOrderRules,
     ...recomputeHolidayDraftInvoiceRules,
+    ...recomputeHolidayDraftPurchaseRules,
   ],
   transactions: [
     createHolidayDefinitionTransaction,
