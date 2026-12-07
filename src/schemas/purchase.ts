@@ -2118,6 +2118,13 @@ export interface UpdatePurchaseInputType {
    * `isValidInitiatorStatusTransition` as the order's is (ruling 228).
    */
   status?: PurchaseStatusType;
+  /**
+   * Change the supplier, by uid, as `UpdateOrderInput.counterparty` changes an
+   * order's organization (owner, 2026-12-06). The receipt, the return card and
+   * each bill that has not overridden it follow; movements already journalled
+   * keep the supplier they were made with.
+   */
+  counterparty?: { uid: string };
   date?: string;
   subject?: string;
   reference?: string | null;
@@ -2129,6 +2136,7 @@ export interface UpdatePurchaseInputType {
 /** Zod schema for UpdatePurchaseInputType. */
 export const UpdatePurchaseInput: z.ZodType<UpdatePurchaseInputType> = z.object({
   status: PurchaseStatusEnum.optional(),
+  counterparty: z.object({ uid: FirestoreId }).optional(),
   date: chicagoStartOfDay().optional(),
   subject: z.string().optional(),
   reference: z.string().max(200).nullable().optional(),

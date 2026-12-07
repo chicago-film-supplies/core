@@ -455,7 +455,7 @@ const purchaseCardRules: CollectionRule[] = [
       { source: ["items", "path"], target: ["action"], transform: "computeCardActionFromPurchase — send_back while any Subrent booking has units in custody" },
       { source: ["destinations", "dates", "collection_end"], target: ["dates", "start"], transform: "purchaseCardDue — the earliest due-back among open Subrent bookings, read off each booking's leg's pair" },
       { source: ["number"], target: ["purchases", "number"] },
-      { source: ["counterparty"], target: ["purchases", "supplier"] },
+      { source: ["counterparty"], target: ["purchases", "supplier"], transform: "{ uid, name }, the name off the supplier's one-node path" },
       { source: ["uid"], target: ["sources"], transform: "[{ collection: \"purchases\", uid }]" },
     ],
   },
@@ -607,8 +607,10 @@ const updatePurchaseBillRules: CollectionRule[] = [
     enforced_by: [PURCHASE_BILL_SYNC_SEMANTICS, BILL_PAIR_DATES_FOLLOW],
     transaction: "update-purchase",
     trigger:
-      "an item's name, description, type, price (formula, rates, discount), ledger_account, uid_tracking_category, tax class or attribution changes on the purchase, or a pair's dates do — targets every bill in `query_by_bills` that is pushed (or linked and just compared equal with Xero), has no money settlement and is not voided",
+      "an item's name, description, type, price (formula, rates, discount), ledger_account, uid_tracking_category, tax class or attribution changes on the purchase, or a pair's dates, the subject or the supplier do — targets every bill in `query_by_bills` that is pushed (or linked and just compared equal with Xero), has no money settlement and is not voided",
     fields: [
+      { source: ["counterparty"], target: ["counterparty"], transform: "taken whole (an atom), by `mergeBillingHead`" },
+      { source: ["subject"], target: ["subject"], transform: "by `mergeBillingHead`" },
       {
         source: ["items"],
         target: ["items"],
@@ -813,7 +815,7 @@ const createPurchaseTransaction: TransactionDefinition = {
 const updatePurchaseTransaction: TransactionDefinition = {
   id: "update-purchase",
   description:
-    "Amends a purchase's date, subject, reference or items, matched by item uid. A line may fall below what is received or billed, or be removed (rulings 229, 323): a handled receipt row stays as it stands, flagged, and a purchase below its bills is surfaced. A line's total follows its quantity (ruling 342). On a BUY item the UNIT COST may not change once it has any receipt (ruling 289, `applyLineEdit`'s `unit_cost_locked`), because received units keep the cost they were journalled at; the update fires STOCK_STEPS, since a buy item's pair's delivery_start and its unreceived quantity are inbound supply. A `status` write cancels the purchase (custody ruling 340: there is no Close), refused by `cancelRefusal` once any unit holds live custody or has ended for good (ruling 347); its lines stay, every plan-only inbound booking goes, and its unsettled bills are stripped or voided (billing ruling 264) — fires on: such a bill existing. On a SUBRENT item a receipt carries no cost, so the amount and the hire end stay editable after receipt (a paid extension), and the update fires STOCK_STEPS and the return card, since the hire window is supply. An amend that adds a purchase's FIRST subrent item writes its return card in the same commit, with the card's own default thread, as a create does. Every pushed, unsettled bill named in `query_by_bills` is synced in the same commit (D5) — fires on: an item's shared field changing while such a bill exists — and each bill it changes is re-pushed to Xero after the commit by the ACCPAY edit push.",
+    "Amends a purchase's supplier, date, subject, reference or items, matched by item uid. A new supplier reaches the receipt, the return card and each bill that has not overridden it; an issued bill Xero holds keeps the one it was sent under, and a movement already journalled keeps the one it was made with. A line may fall below what is received or billed, or be removed (rulings 229, 323): a handled receipt row stays as it stands, flagged, and a purchase below its bills is surfaced. A line's total follows its quantity (ruling 342). On a BUY item the UNIT COST may not change once it has any receipt (ruling 289, `applyLineEdit`'s `unit_cost_locked`), because received units keep the cost they were journalled at; the update fires STOCK_STEPS, since a buy item's pair's delivery_start and its unreceived quantity are inbound supply. A `status` write cancels the purchase (custody ruling 340: there is no Close), refused by `cancelRefusal` once any unit holds live custody or has ended for good (ruling 347); its lines stay, every plan-only inbound booking goes, and its unsettled bills are stripped or voided (billing ruling 264) — fires on: such a bill existing. On a SUBRENT item a receipt carries no cost, so the amount and the hire end stay editable after receipt (a paid extension), and the update fires STOCK_STEPS and the return card, since the hire window is supply. An amend that adds a purchase's FIRST subrent item writes its return card in the same commit, with the card's own default thread, as a create does. Every pushed, unsettled bill named in `query_by_bills` is synced in the same commit (D5) — fires on: an item's shared field, the subject or the supplier changing while such a bill exists — and each bill it changes is re-pushed to Xero after the commit by the ACCPAY edit push.",
   steps: [
     ...STOCK_STEPS,
     ...PURCHASE_CUSTODY_STEPS,

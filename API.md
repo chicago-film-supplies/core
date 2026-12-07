@@ -17711,6 +17711,7 @@ stored pair as it is.
 ```ts
 interface UpdatePurchaseInputType {
   status?: PurchaseStatusType;
+  counterparty?: typeLiteral;
   date?: string;
   subject?: string;
   reference?: string | null;
@@ -31467,6 +31468,7 @@ stored pair as it is.
 ```ts
 interface UpdatePurchaseInputType {
   status?: PurchaseStatusType;
+  counterparty?: typeLiteral;
   date?: string;
   subject?: string;
   reference?: string | null;
