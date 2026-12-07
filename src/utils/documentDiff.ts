@@ -184,6 +184,7 @@ import {
   SIDE_CONTRACTS,
 } from "../schemas/mod.ts";
 import {
+  billingIsLive,
   canonicalizePayload,
   extensionSectionTargets,
   type InvoiceItem,
@@ -222,7 +223,6 @@ import {
   billedByPath,
   creditLinePointer,
   type CustodyOnlyAccount,
-  type CustodyRow,
   type CreditDividerRow,
   custodyRows,
   type DocumentDiffOutOfService,
@@ -499,7 +499,7 @@ export interface DocumentDiffMap {
    */
   unplaced_out_of_service: DocumentQuantityEntry[];
   /**
-   * Every issued or applied credit note line, filed at the row it credits —
+   * Every live credit note or supplier credit line, filed at the row it credits —
    * keyed like {@link lines}, in the VIEWED document's path space.
    *
    * 🔴 **An annotation, not an entry, and not a ninth kind.** It is filed even
@@ -509,49 +509,52 @@ export interface DocumentDiffMap {
    * not a statement that units were unbilled (`CreditNoteDocLineItem.reverses_billing`),
    * so it is shown here and never netted — `invoiced` stays gross of it.
    *
-   * On the invoice view: that invoice's own rows. On the order and fulfillment
-   * views: every invoice scoping the order, at the order-relative key the row
-   * bills (a moved row's at the order line it claims). Quantity and identity
+   * On a billing view: that document's own rows. On an initiator or custody view:
+   * every billing document scoping the initiator, at the initiator-relative key
+   * the row bills (a moved row's at the line it claims), and an unpointed
+   * supplier credit line at its own. Quantity and identity
    * only — no derived money, the same rule as every entry here.
    */
   credits: Map<string, DocumentCredit[]>;
   /**
-   * Credit notes relevant to the viewed document with a line this cannot key: a
-   * line naming no billing row. Listed rather than dropped, like
+   * Credits relevant to the viewed document with a line this cannot key: one
+   * naming neither a billing row nor an initiator line. Listed rather than dropped, like
    * {@link unplaced_out_of_service} — "no credit shown" must never read as "no credit".
    */
-  unkeyed_credit_notes: DocumentUnkeyedCredit[];
+  unkeyed_credits: DocumentUnkeyedCredit[];
 }
 
-/** One credit note's credit against one invoice row. @see {@link DocumentDiffMap.credits} */
+/** One credit's credit against one row, on either side. @see {@link DocumentDiffMap.credits} */
 export interface DocumentCredit {
-  uid_credit_note: string;
+  /** The credit document's kind: what it links to. */
+  kind: DocumentKind;
+  uid_credit: string;
   number: number;
-  /** The invoice the note was raised on — the row's document. */
-  uid_invoice: string;
-  /** Units the note credits at this row, summed over its lines there. */
+  /** The billing document whose row it credits; `null` for a supplier credit's line naming none. */
+  uid_billing: string | null;
+  /** Units the credit takes at this row, summed over its lines there. */
   quantity: number;
   /**
-   * True when every line of the note at this row reverses billing, i.e. it was
+   * True when every line of the credit at this row reverses billing, i.e. it was
    * netted out of `invoiced`. False means shown and NOT netted.
    */
   reverses_billing: boolean;
   /**
-   * Whether the credited row bills an ORDER line at all. `false` for a row in an
-   * invoice-authored subtree ({@link invoiceAuthoredSubtrees}) — a group the
-   * invoice added, or kept after the order deleted it — which the billing fold
-   * never counts against an order line, so netting has nothing to apply to and "not netted" says
-   * nothing. `null` when the order was not passed and the question is open.
+   * Whether the credited row bills an INITIATOR line at all. `false` for a row in a
+   * billing-authored subtree ({@link invoiceAuthoredSubtrees}) — a group the
+   * document added, or kept after the initiator deleted it — which the billing fold
+   * never counts against an initiator line, so netting has nothing to apply to and "not netted" says
+   * nothing. `null` when the initiator was not passed and the question is open.
    */
-  bills_order_line: boolean | null;
+  bills_initiator_line: boolean | null;
 }
 
-/** A credit note no row could be found for. @see {@link DocumentDiffMap.unkeyed_credit_notes} */
+/** A credit no row could be found for. @see {@link DocumentDiffMap.unkeyed_credits} */
 export interface DocumentUnkeyedCredit {
-  uid_credit_note: string;
+  uid_credit: string;
   number: number;
-  /** The invoice the unkeyed line names, else the note's one invoice, else `null`. */
-  uid_invoice: string | null;
+  /** The credit's one billing document, else `null`. */
+  uid_billing: string | null;
 }
 
 /** One credit note line, as the diff reads it. */
@@ -595,7 +598,7 @@ export interface DocumentDiffSources {
   purchases?: readonly Purchase[];
   /** Every bill of the purchases, voided ones included: sibling bills are what "billed" sums over. */
   bills?: readonly PurchaseBill[];
-  /** Their supplier credits; a live credit nets out of `invoiced`. */
+  /** Their supplier credits, read as {@link creditNotes} are. */
   purchaseCredits?: readonly PurchaseCredit[];
   /**
    * The purchases' receipts (a receipt's uid IS its purchase's), the payable
@@ -1168,6 +1171,15 @@ type DiffInitiator = Order | Purchase;
 type DiffBilling = Invoice | PurchaseBill;
 /** A custody document: its uid IS its initiator's, and its rows share the initiator's path space. */
 type DiffCustody = Fulfillment | PurchaseReceipt;
+/** A credit document as the diff keys it. */
+interface DiffCredit {
+  uid: string;
+  number: number;
+  status: string;
+  sources?: readonly { collection: string; uid: string }[];
+  /** Its stored rows, dividers included. */
+  items: readonly object[];
+}
 
 /**
  * **Everything that differs between the sides in the diff** — data, never an
@@ -1183,12 +1195,14 @@ interface DiffSideData {
   custodyDocs(sources: DocumentDiffSources): readonly DiffCustody[];
   /** Every billing document passed, live or not. */
   billing(sources: DocumentDiffSources): readonly DiffBilling[];
-  /** The credit documents on one initiator. */
-  credits(sources: DocumentDiffSources, initiatorUid: string): readonly unknown[];
+  /** The credit documents on one initiator, or every one passed (`null`). */
+  credits(sources: DocumentDiffSources, initiatorUid: string | null): readonly DiffCredit[];
+  /** The collection a credit's `sources` name a billing document in. */
+  billingCollection: "invoices" | "purchase-bills";
+  /** The scope divider's type on a billing document. */
+  scopeType: "order" | "purchase";
   /** The initiators a billing document carries a scope for. */
   scopesOf(doc: DiffBilling): string[];
-  /** The custody input to the account, by initiator-relative key; `null` when not passed. */
-  custodyInput(custodyDoc: DiffCustody | undefined): ReadonlyMap<string, CustodyRow> | null;
   /** Lost/damaged records, pre-placed; empty when not passed. */
   outOfServiceInput(initiator: DiffInitiator, custodyDoc: DiffCustody | undefined, sources: DocumentDiffSources): OutOfServiceInput[];
   /** What {@link billingLineFields} reads per side: the data, never the rule. */
@@ -1228,8 +1242,9 @@ const DIFF_SIDES: Readonly<Record<Side, DiffSideData>> = {
     custodyDocs: (s) => s.fulfillments ?? [],
     billing: (s) => s.invoices ?? [],
     credits: (s) => s.creditNotes ?? [],
+    billingCollection: "invoices",
+    scopeType: BILLING_FOLD.receivable.scopeType,
     scopesOf: (doc) => invoiceScopes(doc as Invoice),
-    custodyInput: (custodyDoc) => custodyDoc === undefined ? null : custodyRows(custodyDoc),
     outOfServiceInput: (initiator, custodyDoc, s) =>
       s.outOfService === undefined
         ? []
@@ -1247,9 +1262,10 @@ const DIFF_SIDES: Readonly<Record<Side, DiffSideData>> = {
     initiators: (s) => s.purchases ?? [],
     custodyDocs: (s) => s.purchaseReceipts ?? [],
     billing: (s) => s.bills ?? [],
-    credits: (s, uid) => (s.purchaseCredits ?? []).filter((c) => purchaseCreditPurchaseUid(c) === uid),
+    credits: (s, uid) => (s.purchaseCredits ?? []).filter((c) => uid === null || purchaseCreditPurchaseUid(c) === uid),
+    billingCollection: "purchase-bills",
+    scopeType: BILLING_FOLD.payable.scopeType,
     scopesOf: (doc) => deriveQueryByPurchases((doc as PurchaseBill).items),
-    custodyInput: (custodyDoc) => custodyDoc === undefined ? null : custodyRows(custodyDoc),
     // Ruling 97: every lost/damaged record naming the purchase, expected billed by its cause.
     outOfServiceInput: (initiator, custodyDoc, s) =>
       s.outOfService === undefined
@@ -1313,7 +1329,7 @@ function scopeBilling(doc: DiffBilling, initiator: DiffInitiator): ScopedLines {
 
 /** The destination legs a billing document's scope authored itself (core#124), on both sides. */
 function authoredLegs(side: Side, doc: DiffBilling, initiator: DiffInitiator): Set<string> {
-  const scopeType = BILLING_FOLD[side].scopeType;
+  const { scopeType } = DIFF_SIDES[side];
   const scoped = (doc.items as InvoiceItem[]).filter((it) => it.path[0] === initiator.uid && it.type !== scopeType);
   const roots = invoiceAuthoredSubtrees(scoped, initiator.items as LineItem[], initiator.uid);
   const types = new Map(scoped.map((it) => [key(it.path.slice(1)), it.type]));
@@ -1429,7 +1445,7 @@ export function computeDocumentDiffs(
 ): DocumentDiffMap {
   const out: DocumentDiffMap = {
     lines: new Map(), pairs: new Map(), unaligned: [], status: [], doc: [], unplaced_out_of_service: [],
-    credits: new Map(), unkeyed_credit_notes: [],
+    credits: new Map(), unkeyed_credits: [],
   };
   const { side, role } = VIEW_ROLES[viewing.kind];
   const data = DIFF_SIDES[side];
@@ -1437,7 +1453,7 @@ export function computeDocumentDiffs(
   const initiatorByUid = new Map(data.initiators(sources).map((d) => [d.uid, d]));
   const custodyByUid = new Map(data.custodyDocs(sources).map((d) => [d.uid, d]));
   const allBilling = data.billing(sources);
-  const isLive = (doc: DiffBilling) => BILLING_FOLD[side].billingIsLive(doc as never);
+  const isLive = (doc: DiffBilling) => billingIsLive(doc);
   const isCanceled = (initiator: DiffInitiator) => initiator.status === "canceled";
 
   const scopes = new Map<string, InitiatorScope>();
@@ -1459,7 +1475,7 @@ export function computeDocumentDiffs(
       side,
       initiator as AccountedInitiator,
       fold,
-      data.custodyInput(custodyDoc),
+      custodyDoc === undefined ? null : custodyRows(custodyDoc),
       data.outOfServiceInput(initiator, custodyDoc, sources),
       { formulas: context.formulas, holidays: context.holidays },
       null,
@@ -1525,7 +1541,9 @@ export function computeDocumentDiffs(
     fileOutOfService(scope, (rel) => rel);
   };
 
-  fileCredits(out, creditKeys(sources.creditNotes ?? [], sources.invoices ?? [], sources.orders ?? []), viewing, sources.invoices ?? []);
+  const billingByUid = new Map(allBilling.map((b) => [b.uid, b]));
+  const ofInitiator = role === "billing" ? null : viewing.uid;
+  fileCredits(out, data, role, viewing.uid, creditKeys(data, data.credits(sources, ofInitiator), billingByUid, initiatorByUid), billingByUid);
 
   if (role === "initiator") {
     const scope = scopeOf(viewing.uid);
@@ -1598,63 +1616,68 @@ export function computeDocumentDiffs(
   return out;
 }
 
-/** Every keyable credit, per invoice row, plus the notes that could not be keyed. */
+/** Every credit of one side, keyed to the row it credits, plus the credits that could not be keyed. */
 interface CreditKeys {
-  /** `invoiceUid|pathKey` → the row's path and the notes crediting it. */
-  rows: Map<string, { uid_invoice: string; path: readonly string[]; credits: DocumentCredit[] }>;
+  /** Per billing row named, or (`uid_billing: null`) per initiator line an unpointed credit names. */
+  rows: Map<string, { uid_billing: string | null; path: readonly string[]; credits: DocumentCredit[] }>;
   unkeyed: DocumentUnkeyedCredit[];
 }
 
 /**
- * Key every issued/applied credit note line to the invoice row it credits, by
- * the one credit pointer (`(uid_billing, path_billing_item)`,
- * `creditLinePointer` in `utils/quantityAccounting.ts`), WITHOUT the fold's
- * `reverses_billing` filter. A note may credit several invoices (ruling 107):
- * each line names its own. The `uid_invoice_item` guess is retired (F14 item 4).
+ * Key every live credit line to the billing row it credits, by the one credit
+ * pointer (`(uid_billing, path_billing_item)`, `creditLinePointer` in
+ * `utils/quantityAccounting.ts`), WITHOUT the fold's `reverses_billing` filter.
+ * One credit may credit several billing documents (ruling 107): each line names
+ * its own. A line naming no billing row is placed as the fold places it: at its
+ * own path under its initiator (a supplier credit's pool line), else it is unkeyed.
  */
-function creditKeys(notes: readonly DocumentDiffCreditNote[], invoices: readonly Invoice[], orders: readonly Order[]): CreditKeys {
-  const invoiceByUid = new Map(invoices.map((i) => [i.uid, i]));
-  const orderByUid = new Map(orders.map((o) => [o.uid, o]));
-  /** Does this invoice row bill an order line? See {@link DocumentCredit.bills_order_line}. */
-  const billsOrderLine = (invoice: Invoice | undefined, path: readonly string[]): boolean | null => {
-    const orderUid = path[0];
-    const order = orderByUid.get(orderUid);
-    if (invoice === undefined || order === undefined) return null;
-    const scoped = (invoice.items as readonly InvoiceDocItemType[]).filter((it) => it.path[0] === orderUid) as InvoiceItem[];
-    // A moved row (core#125) bills its claimed order line even inside an authored group.
-    if (orderLineClaims(scoped, orderUid).has(key(path.slice(1)))) return true;
-    return !isInInvoiceAuthoredSubtree(path, orderUid, invoiceAuthoredSubtrees(scoped, order.items as LineItem[], orderUid));
+function creditKeys(
+  data: DiffSideData,
+  credits: readonly DiffCredit[],
+  billingByUid: ReadonlyMap<string, DiffBilling>,
+  initiatorByUid: ReadonlyMap<string, DiffInitiator>,
+): CreditKeys {
+  /** See {@link DocumentCredit.bills_initiator_line}. */
+  const billsInitiatorLine = (uidBilling: string | null, path: readonly string[]): boolean | null => {
+    const uidInitiator = path[0];
+    const initiator = initiatorByUid.get(uidInitiator);
+    if (initiator === undefined) return null;
+    if (uidBilling === null) return (initiator.items as readonly { path: readonly string[] }[]).some((it) => key(it.path) === key(path.slice(1)));
+    const billing = billingByUid.get(uidBilling);
+    if (billing === undefined) return null;
+    const scoped = (billing.items as InvoiceItem[]).filter((it) => it.path[0] === uidInitiator && it.type !== data.scopeType);
+    // A moved row (core#125) bills its claimed initiator line even inside an authored group.
+    if (orderLineClaims(scoped, uidInitiator).has(key(path.slice(1)))) return true;
+    return !isInInvoiceAuthoredSubtree(path, uidInitiator, invoiceAuthoredSubtrees(scoped, initiator.items as LineItem[], uidInitiator));
   };
   const rows: CreditKeys["rows"] = new Map();
   const unkeyed: DocumentUnkeyedCredit[] = [];
-  for (const note of notes) {
-    if (!creditIsLive(note)) continue;
-    const sourced = (note.sources ?? []).filter((s) => s.collection === "invoices");
-    const noteInvoice = sourced.length === 1 ? sourced[0].uid : null;
-    for (const line of note.items) {
+  for (const credit of credits) {
+    if (!creditIsLive(credit)) continue;
+    const named = (credit.sources ?? []).filter((s) => s.collection === data.billingCollection);
+    for (const line of credit.items as readonly (DocumentDiffCreditNoteItem | CreditDividerRow)[]) {
       if (isCreditDividerRow(line)) continue;
       const pointer = creditLinePointer(line);
-      const uidInvoice = pointer === null ? null : pointer.uid;
-      const path = pointer?.path;
-      const invoice = uidInvoice === null ? undefined : invoiceByUid.get(uidInvoice);
-      if (uidInvoice === null || path === undefined) {
-        if (!unkeyed.some((u) => u.uid_credit_note === note.uid)) {
-          unkeyed.push({ uid_credit_note: note.uid, number: note.number, uid_invoice: uidInvoice ?? noteInvoice });
+      const own = line.path ?? [];
+      const at = pointer !== null ? pointer : own.length > 1 ? { uid: null, path: own } : null;
+      if (at === null) {
+        if (!unkeyed.some((u) => u.uid_credit === credit.uid)) {
+          unkeyed.push({ uid_credit: credit.uid, number: credit.number, uid_billing: named.length === 1 ? named[0].uid : null });
         }
         continue;
       }
-      const k = `${uidInvoice}|${key(path)}`;
+      const k = `${at.uid ?? ""}|${key(at.path)}`;
       let row = rows.get(k);
-      if (!row) rows.set(k, row = { uid_invoice: uidInvoice, path, credits: [] });
+      if (!row) rows.set(k, row = { uid_billing: at.uid, path: at.path, credits: [] });
       const reverses = line.reverses_billing === true;
-      const existing = row.credits.find((c) => c.uid_credit_note === note.uid);
+      const existing = row.credits.find((c) => c.uid_credit === credit.uid);
       if (existing) {
         existing.quantity += line.quantity ?? 0;
         existing.reverses_billing &&= reverses;
       } else {
         row.credits.push({
-          uid_credit_note: note.uid, number: note.number, uid_invoice: uidInvoice, quantity: line.quantity ?? 0,
-          reverses_billing: reverses, bills_order_line: billsOrderLine(invoice, path),
+          kind: data.kinds.credit, uid_credit: credit.uid, number: credit.number, uid_billing: at.uid, quantity: line.quantity ?? 0,
+          reverses_billing: reverses, bills_initiator_line: billsInitiatorLine(at.uid, at.path),
         });
       }
     }
@@ -1662,42 +1685,47 @@ function creditKeys(notes: readonly DocumentDiffCreditNote[], invoices: readonly
   return { rows, unkeyed };
 }
 
-/** File {@link creditKeys}' answer into the viewed document's path space. */
-function fileCredits(out: DocumentDiffMap, keys: CreditKeys, viewing: { kind: DocumentKind; uid: string }, invoices: readonly Invoice[]): void {
-  const invoiceByUid = new Map(invoices.map((i) => [i.uid, i]));
+/** File {@link creditKeys}' answer into the viewed document's path space, by its ROLE. */
+function fileCredits(
+  out: DocumentDiffMap,
+  data: DiffSideData,
+  role: "initiator" | "custody" | "billing",
+  uid: string,
+  keys: CreditKeys,
+  billingByUid: ReadonlyMap<string, DiffBilling>,
+): void {
   const file = (k: string, credits: readonly DocumentCredit[]) => {
     const list = out.credits.get(k) ?? [];
     out.credits.set(k, [...list, ...credits]);
   };
-  if (viewing.kind === "invoice") {
+  if (role === "billing") {
     for (const row of keys.rows.values()) {
-      if (row.uid_invoice === viewing.uid) file(key(row.path), row.credits);
+      if (row.uid_billing === uid) file(key(row.path), row.credits);
     }
-    out.unkeyed_credit_notes = keys.unkeyed.filter((u) => u.uid_invoice === viewing.uid || u.uid_invoice === null);
+    out.unkeyed_credits = keys.unkeyed.filter((u) => u.uid_billing === uid || u.uid_billing === null);
     return;
   }
-  // Order and fulfillment views share the order's path space (a fulfillment's uid IS its order's).
-  const orderUid = viewing.uid;
-  const claimsByInvoice = new Map<string, Map<string, readonly string[]>>();
-  const claimsOf = (invoice: Invoice) => {
-    let claims = claimsByInvoice.get(invoice.uid);
+  // The initiator's and the custody document's views share its path space (a custody document's uid IS its initiator's).
+  const claimsByBilling = new Map<string, Map<string, readonly string[]>>();
+  const claimsOf = (billing: DiffBilling) => {
+    let claims = claimsByBilling.get(billing.uid);
     if (!claims) {
-      const scoped = (invoice.items as readonly InvoiceDocItemType[]).filter((it) => it.path[0] === orderUid);
-      claimsByInvoice.set(invoice.uid, claims = orderLineClaims(scoped as InvoiceItem[], orderUid));
+      const scoped = (billing.items as InvoiceItem[]).filter((it) => it.path[0] === uid);
+      claimsByBilling.set(billing.uid, claims = orderLineClaims(scoped, uid));
     }
     return claims;
   };
   for (const row of keys.rows.values()) {
-    if (row.path[0] !== orderUid) continue;
+    if (row.path[0] !== uid) continue;
     const rel = row.path.slice(1);
-    const invoice = invoiceByUid.get(row.uid_invoice);
-    // A moved row (core#125) bills the order line it claims, so it is filed there.
-    const billed = invoice === undefined ? undefined : claimsOf(invoice).get(key(rel));
+    const billing = row.uid_billing === null ? undefined : billingByUid.get(row.uid_billing);
+    // A moved row (core#125) bills the initiator line it claims, so it is filed there.
+    const billed = billing === undefined ? undefined : claimsOf(billing).get(key(rel));
     file(key(billed ?? rel), row.credits);
   }
-  out.unkeyed_credit_notes = keys.unkeyed.filter((u) => {
-    if (u.uid_invoice === null) return true;
-    const invoice = invoiceByUid.get(u.uid_invoice);
-    return invoice === undefined || invoiceScopes(invoice).includes(orderUid);
+  out.unkeyed_credits = keys.unkeyed.filter((u) => {
+    if (u.uid_billing === null) return true;
+    const billing = billingByUid.get(u.uid_billing);
+    return billing === undefined || data.scopesOf(billing).includes(uid);
   });
 }

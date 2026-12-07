@@ -306,13 +306,18 @@ export function invoiceStatusTracksXeroEdits(status: string): boolean {
     ?.tracks_xero_edits ?? null) !== null;
 }
 
+/** **Is this billing document live — not voided?** One rule for an invoice and a bill (billing ruling 279). */
+export function billingIsLive(doc: { status: string }): boolean {
+  return doc.status !== "void";
+}
+
 /**
- * **Is this bill live — not voided?** The ONE liveness rule, for every "already
- * billed" reader. Declared here rather than in `utils/purchase-documents.ts`
- * (which re-exports it) because that module imports this one.
+ * {@link billingIsLive} of a bill. Declared here rather than in
+ * `utils/purchase-documents.ts` (which re-exports it) because that module
+ * imports this one.
  */
 export function purchaseBillIsLive(bill: { status: InvoiceStatusType }): boolean {
-  return bill.status !== "void";
+  return billingIsLive(bill);
 }
 
 /**

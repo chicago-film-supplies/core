@@ -168,7 +168,6 @@ export const KEPT_SEPARATE_IDS: readonly [
   "no_charge",
   "finalize_transaction_shape",
   "ap_aging_and_statements",
-  "diff_credit_entries",
   "open_out_of_service_liveness",
 ] = [
   "availability_sum_vs_min",
@@ -176,7 +175,6 @@ export const KEPT_SEPARATE_IDS: readonly [
   "no_charge",
   "finalize_transaction_shape",
   "ap_aging_and_statements",
-  "diff_credit_entries",
   "open_out_of_service_liveness",
 ];
 /** One {@link KEPT_SEPARATE_IDS} member. */
@@ -217,12 +215,6 @@ export const KEPT_SEPARATE: Readonly<Record<KeptSeparateId, SideDifference>> = {
     kind: "gap",
     reason: "Aging and statements exist for receivables only; payables have neither (ruling 295, O11).",
     removed_by: "ruling 295 (O11): unified or re-declared",
-  },
-  diff_credit_entries: {
-    kind: "gap",
-    reason:
-      "`computeDocumentDiffs` files credit entries for credit notes only: `creditKeys` / `fileCredits` read receivable sources, so a supplier credit produces no `credits` entry (ruling 295, O11).",
-    removed_by: "ruling 295 (O11): route `creditKeys` / `fileCredits` through `DIFF_SIDES[side].credits`",
   },
   open_out_of_service_liveness: {
     kind: "business",

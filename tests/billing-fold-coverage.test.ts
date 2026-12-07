@@ -162,29 +162,15 @@ Deno.test("billingFoldCoverage — documentDiff names none of the account's inpu
 export const KIND_COMPARISON_RE =
   /\bkind\s*[!=]==?\s*"(?:order|fulfillment|invoice|purchase|receipt|bill)"|"(?:order|fulfillment|invoice|purchase|receipt|bill)"\s*[!=]==?\s*[\w.]*\bkind\b/;
 
-/**
- * The one named exception, until ruling 34 gives both credit documents one
- * shape: `fileCredits` files AR credit notes and reads the viewed kind.
- */
-const KIND_ALLOWED_IN = ["fileCredits"];
-
 Deno.test("billingFoldCoverage — documentDiff compares roles, never a document kind (F10)", async () => {
   const dd = await readSrc("utils/documentDiff.ts");
-  const spans = KIND_ALLOWED_IN.map((name) => {
-    const span = functionSpan(dd, name);
-    assertEquals(span !== null, true, `\`${name}\` is gone from utils/documentDiff.ts: drop it from KIND_ALLOWED_IN.`);
-    return span!;
-  });
   const hits = grepContent("src/utils/documentDiff.ts", dd, KIND_COMPARISON_RE);
-  const outside = hits.filter((h) => !spans.some((s) => h.line > s.start && h.line < s.end));
   assertEquals(
-    show(outside),
+    show(hits),
     "",
     "utils/documentDiff.ts branches on a document KIND (ruling 33). A comparison reads the ROLE " +
       "(`isBilling` / `isInitiator` / `isCustody`) and a per-side difference is an entry in `DIFF_SIDES`:\n",
   );
-  // Each allowlisted function still holds a kind test, or its entry is stale.
-  for (const s of spans) assertEquals(hits.some((h) => h.line > s.start && h.line < s.end), true, "an allowlisted function no longer compares a kind: drop it");
 });
 
 // ── 6. Which lines a custody document carries is side DATA (F11) ──────

@@ -7422,7 +7422,7 @@ The ids of {@link KEPT_SEPARATE}. Explicit tuple type rather than `as const`
 alone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple.
 
 ```ts
-const KEPT_SEPARATE_IDS: readonly ["availability_sum_vs_min", "cause_carrying_movement_types", "no_charge", "finalize_transaction_shape", "ap_aging_and_statements", "diff_credit_entries", "open_out_of_service_liveness"];
+const KEPT_SEPARATE_IDS: readonly ["availability_sum_vs_min", "cause_carrying_movement_types", "no_charge", "finalize_transaction_shape", "ap_aging_and_statements", "open_out_of_service_liveness"];
 ```
 
 ### `KeptSeparateId`
@@ -43956,16 +43956,17 @@ must not take down every write in its subtree.
 
 ### `DocumentCredit`
 
-One credit note's credit against one invoice row. @see {@link DocumentDiffMap.credits}
+One credit's credit against one row, on either side. @see {@link DocumentDiffMap.credits}
 
 ```ts
 interface DocumentCredit {
-  uid_credit_note: string;
+  kind: DocumentKind;
+  uid_credit: string;
   number: number;
-  uid_invoice: string;
+  uid_billing: string | null;
   quantity: number;
   reverses_billing: boolean;
-  bills_order_line: boolean | null;
+  bills_initiator_line: boolean | null;
 }
 ```
 
@@ -44055,7 +44056,7 @@ interface DocumentDiffMap {
   doc: DocumentDiffEntry[];
   unplaced_out_of_service: DocumentQuantityEntry[];
   credits: Map<string, DocumentCredit[]>;
-  unkeyed_credit_notes: DocumentUnkeyedCredit[];
+  unkeyed_credits: DocumentUnkeyedCredit[];
 }
 ```
 
@@ -44234,13 +44235,13 @@ interface DocumentSubstitutionEntry {
 
 ### `DocumentUnkeyedCredit`
 
-A credit note no row could be found for. @see {@link DocumentDiffMap.unkeyed_credit_notes}
+A credit no row could be found for. @see {@link DocumentDiffMap.unkeyed_credits}
 
 ```ts
 interface DocumentUnkeyedCredit {
-  uid_credit_note: string;
+  uid_credit: string;
   number: number;
-  uid_invoice: string | null;
+  uid_billing: string | null;
 }
 ```
 
@@ -44614,14 +44615,10 @@ How a credit reaches the row it reverses is NOT here: one keyer,
 ```ts
 interface BillingFoldSide {
   scopeType: "order" | "purchase";
-  billingIsLive(doc: B): boolean;
-  creditIsLive(doc: C): boolean;
   billingHeader(doc: B): Omit<BilledDocument, "role" | "live">;
   creditHeader(doc: C): Omit<BilledDocument, "role" | "live">;
   billingRows(doc: B): typeLiteral;
   rowNetCents(row: InvoiceItem): number;
-  partCents(row: InvoiceItem, before: number, after: number): number;
-  creditRows(doc: C): typeLiteral;
 }
 ```
 
@@ -45030,7 +45027,7 @@ fold (deleted in beta F) with one set of rules, each written once (F2):
 6. **The ratio walk is SUMMED** (ruling 87): stand-in units across every live
    document, credits at sign −1, then `substitutionCredit` once.
 7. **Money** is each row's STORED net, never re-derived; the only part priced
-   is a substitute's share ({@link BillingFoldSide.partCents}).
+   is a substitute's share ({@link partCents}).
 8. **A credit row nets only when `reverses_billing === true`**, at sign −1,
    placed per side ({@link BillingFoldSide.placeCredits}); a time credit nets
    counts and money, never units (R3).
@@ -45529,8 +45526,6 @@ never an `if side`, each entry a domain fact with its reason (ruling 51).
 interface ActionSide {
   nouns: Readonly<Record<DocumentActionRole, string>>;
   pushCreates: boolean;
-  creditCapsByPool: boolean;
-  creditNeedsScope: boolean;
   authorship(doc: object): BillingAuthorship;
   takesSettlement(doc: object): boolean;
   trackingReachesXero(doc: object): boolean;
@@ -46020,8 +46015,8 @@ billed, or `null`** — the server's half of {@link creditableLines}, both sides
 (F15 item 5). Requests naming one row are SUMMED (the stricter rule):
 
 - arm A: the units named on one row may not exceed the units it billed;
-- a units credit takes at most the row's offered `units` (segment, time and,
-  payable, pool);
+- a units credit takes at most the row's offered `units` (segment, time and
+  pool);
 - arm B: every request's time on one row together fits its unit-time budget.
 
 A line naming no row of this document, or a row the offer does not list, is
@@ -46044,7 +46039,11 @@ both sides (ruling 43's second clause; F15 item 5).
   credits no money, but a units credit of it un-bills units the fold counts.
 - **A substitute kit's root** is offered for its whole subtree, a $0 header
   included; its components never alone ({@link creditRows}).
-- **Per side** ({@link ACTION_SIDES}): the payable pool cap and scope arm.
+- **The pool**, both sides (billing ruling 279): never more units than issued
+  billing still bills on the initiator line the row bills, so an unpointed credit
+  counts too. A row that bills no initiator line (one the document added, an
+  extension's, or any row of a document off its initiator's layout) has no pool,
+  and nor does one whose initiator the context lacks.
 
 A document not live in Xero offers nothing.
 
@@ -46928,6 +46927,10 @@ agingOf("2026-08-01T00:00:00.000-05:00", "2026-09-07T00:00:00.000-05:00");
 - `anchorDate` — The invoice's stored `date` or `due_date`, per the run's
 anchor — the two members of `AGING_ANCHORS` in `schemas/reporting.ts`.
 - `asOf` — The report's as-of invoice date.
+
+### `billingIsLive(doc: typeLiteral): boolean`
+
+**Is this billing document live — not voided?** One rule for an invoice and a bill (billing ruling 279).
 
 ### `buildInvoiceDestinationDivider(source: typeLiteral, _: unknown): InvoiceDocDestinationItemType`
 
@@ -47828,9 +47831,9 @@ export it rather than to keep re-deriving it.
 
 ### `purchaseBillIsLive(bill: typeLiteral): boolean`
 
-**Is this bill live — not voided?** The ONE liveness rule, for every "already
-billed" reader. Declared here rather than in `utils/purchase-documents.ts`
-(which re-exports it) because that module imports this one.
+{@link billingIsLive} of a bill. Declared here rather than in
+`utils/purchase-documents.ts` (which re-exports it) because that module
+imports this one.
 
 ### `purchaseCreditIsLive(credit: typeLiteral): boolean`
 
@@ -56691,9 +56694,9 @@ untouched invoice line follows its order line. A partial bill differs on
 
 ### `purchaseBillIsLive(bill: typeLiteral): boolean`
 
-**Is this bill live — not voided?** The ONE liveness rule, for every "already
-billed" reader. Declared here rather than in `utils/purchase-documents.ts`
-(which re-exports it) because that module imports this one.
+{@link billingIsLive} of a bill. Declared here rather than in
+`utils/purchase-documents.ts` (which re-exports it) because that module
+imports this one.
 
 ### `purchaseBillSharedDocFields(): readonly SharedField[]`
 

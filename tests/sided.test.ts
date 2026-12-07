@@ -29,7 +29,9 @@ import { RETURN_NETS_REMAINDER } from "../src/utils/quantityAccounting.ts";
  * One deliberate edit, by hand: the W2 cutover's billing ruling 279 merged
  * `order_adjustment` / `supplier_adjustment` into `adjustment` (labelled per
  * side) and made `early_return` and `goodwill` legal on a supplier credit, so
- * the two `credit` entries state those answers.
+ * the two `credit` entries state those answers. C20 (2026-12-06) added
+ * `payable:initiator:create_replacement_billing`: its gap is closed
+ * (api-cloudrun#1584).
  */
 const BASELINE: {
   offers: string[];
@@ -62,7 +64,7 @@ Deno.test("sideOffers answers exactly what it answered before ACTION_OFFER_CELLS
 
 Deno.test("ACTION_GAPS and SIDE_ONLY_ACTIONS, derived from the cells, keep their pre-Sided rows", () => {
   assertEquals(Object.keys(ACTION_GAPS.receivable), []);
-  assertEquals(Object.keys(ACTION_GAPS.payable).sort(), ["create_replacement_billing", "edit_counterparty"]);
+  assertEquals(Object.keys(ACTION_GAPS.payable).sort(), ["edit_counterparty"]);
   assertEquals(SIDE_ONLY_ACTIONS.receivable.map((e) => `${e.role}:${e.action}`), ["initiator:create_service_charge_billing"]);
   assertEquals(SIDE_ONLY_ACTIONS.payable.map((e) => `${e.role}:${e.action}`), ["initiator:add_credit"]);
 });
@@ -85,7 +87,6 @@ Deno.test("SIDE_CONTRACTS.settlement_reasons, derived from SETTLEMENT_REASON_CEL
 const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
   action_offers: [
     "billing:edit_counterparty",
-    "initiator:create_replacement_billing",
     "initiator:create_service_charge_billing",
     "initiator:add_credit",
   ],
@@ -104,7 +105,6 @@ const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
     "no_charge",
     "finalize_transaction_shape",
     "ap_aging_and_statements",
-    "diff_credit_entries",
     // W2 C10 step 5 (rulings 212, 293): an open out-of-service stage is live on the
     // inbound ladder (still owed, still a claim) and not outbound (the unit is not
     // in the customer's hands). The owner's decision that the ladders differ here.

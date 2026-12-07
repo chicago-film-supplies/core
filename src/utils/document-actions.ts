@@ -86,6 +86,7 @@ import {
   type SharedLineType,
 } from "../schemas/mod.ts";
 import {
+  billingIsLive,
   invoiceFieldIsFrozen,
   invoiceHasMoneySettlement,
   invoiceIsFrozen,
@@ -184,19 +185,6 @@ export interface ActionSide {
    */
   pushCreates: boolean;
   /**
-   * Credit offer arm: cap a billing row's units by what the initiator's fold
-   * still bills there (the payable pool). The receivable side has never capped
-   * by the order fold, and carrying it there would drop offers on
-   * invoice-authored and document-only rows (F15 item 5).
-   */
-  creditCapsByPool: boolean;
-  /**
-   * Credit offer arm: drop a billing row under no initiator the context carries
-   * (a supplier credit names ONE purchase). The receivable side credits any row
-   * of the invoice.
-   */
-  creditNeedsScope: boolean;
-  /**
    * The key two documents must share for credit to move between them: the Xero
    * CONTACT on the receivable side (two departments under one contact share a
    * ledger), the supplier on the payable side.
@@ -212,8 +200,6 @@ export const ACTION_SIDES: Readonly<Record<Side, ActionSide>> = {
     takesSettlement: () => true,
     trackingReachesXero: () => true,
     pushCreates: false,
-    creditCapsByPool: false,
-    creditNeedsScope: false,
     counterparty: (doc) => (doc as { organization?: { xero_id: string | null } }).organization?.xero_id ?? null,
   },
   payable: {
@@ -222,8 +208,6 @@ export const ACTION_SIDES: Readonly<Record<Side, ActionSide>> = {
     takesSettlement: (doc) => (doc as { xero_document?: string }).xero_document === "invoice",
     trackingReachesXero: (doc) => (doc as { xero_document?: string }).xero_document === "invoice",
     pushCreates: true,
-    creditCapsByPool: true,
-    creditNeedsScope: true,
     counterparty: (doc) => (doc as { supplier?: { uid: string } }).supplier?.uid ?? null,
   },
 };
@@ -266,13 +250,6 @@ export const ACTION_OFFER_CELLS: Readonly<Partial<Record<ActionOfferKey, SidedCe
     kind: "gap",
     reason: "a bill's supplier cannot be changed: `UpdatePurchaseBillInput` has no `supplier`",
     removed_by: "Phase 8 (ruling 50)",
-  },
-  "initiator:create_replacement_billing": {
-    only: "receivable",
-    value: true,
-    kind: "gap",
-    reason: "the bill create has no replacement seed from return-to-supplier records",
-    removed_by: "a bill-create replacement seed (api-cloudrun#1584; billing ruling 279 pointed it at W2, which does not build it)",
   },
   "initiator:create_service_charge_billing": {
     only: "receivable",
@@ -375,7 +352,7 @@ export interface CreditableLine {
   unit_time: TimeAmount;
   /**
    * Whole units ONE credit may take now: the rest of the current segment, capped
-   * by `⌊unit_time ÷ billed_time⌋` and, on the payable side, by the pool.
+   * by `⌊unit_time ÷ billed_time⌋` and by the pool.
    */
   units: number;
   /**
@@ -600,9 +577,8 @@ export function voidRefusal<S extends Side>(
   if (doc.totals.amount_paid_cents > 0 || doc.totals.amount_credited_cents > 0) {
     return `${noun} ${doc.number} has payments or credits applied to it; remove them first`;
   }
-  const fold = BILLING_FOLD[side];
   const pointed = credits.some((credit) =>
-    fold.creditIsLive(credit) &&
+    creditIsLive(credit) &&
     (credit.items as readonly (KeyableCreditLine | CreditDividerRow)[]).some((line) =>
       (line as KeyableCreditLine).uid_billing === doc.uid
     )
@@ -692,7 +668,7 @@ function creditRows(items: readonly OfferRow[]): { offered: OfferRow[]; kits: Ma
 export interface CreditableContext<S extends Side> {
   /** Every credit naming the document; void ones are skipped. */
   credits: readonly BillingFoldDocuments[S]["credit"][];
-  /** Every initiator the document bills: live substitution entries, and the payable pool and scope. */
+  /** Every initiator the document bills: live substitution entries, and the pool. */
   initiators: readonly OfferInitiatorDocuments<S>[];
 }
 
@@ -712,7 +688,11 @@ export interface CreditableContext<S extends Side> {
  *   credits no money, but a units credit of it un-bills units the fold counts.
  * - **A substitute kit's root** is offered for its whole subtree, a $0 header
  *   included; its components never alone ({@link creditRows}).
- * - **Per side** ({@link ACTION_SIDES}): the payable pool cap and scope arm.
+ * - **The pool**, both sides (billing ruling 279): never more units than issued
+ *   billing still bills on the initiator line the row bills, so an unpointed credit
+ *   counts too. A row that bills no initiator line (one the document added, an
+ *   extension's, or any row of a document off its initiator's layout) has no pool,
+ *   and nor does one whose initiator the context lacks.
  *
  * A document not live in Xero offers nothing.
  */
@@ -722,7 +702,6 @@ export function creditableLines<S extends Side>(
   ctx: CreditableContext<S>,
 ): CreditableLine[] {
   if (!statusContract(billing.status)?.live_in_xero) return [];
-  const data = ACTION_SIDES[side];
   const { offered } = creditRows(billing.items);
   const allRows = billing.items.filter((r) => isLineItemType(r.type)) as unknown as { uid: string; path: string[]; quantity: number }[];
   const keyed = { uid: billing.uid, rows: allRows };
@@ -745,13 +724,15 @@ export function creditableLines<S extends Side>(
     const fold = billedByPath(side, p.initiator as AccountedInitiator, pool, p.credits);
     folds.set(p.initiator.uid, {
       keys: new Set(p.initiator.items.map((i) => pathKey(i.path))),
-      pool: (path) => Math.max(0, fold.byPath.get(pathKey(path))?.quantity ?? 0),
+      pool: (path) => {
+        const billed = fold.compared.includes(billing.uid) ? fold.byPath.get(pathKey(path)) : undefined;
+        return billed === undefined ? Infinity : Math.max(0, billed.quantity);
+      },
     });
   }
   const out: CreditableLine[] = [];
   for (const line of offered) {
     const scope = folds.get(line.path[0]);
-    if (data.creditNeedsScope && (scope === undefined || line.path.length < 2)) continue;
     const quantity = line.quantity ?? 0;
     const billedTime = countsTime(line.price?.counts ?? undefined);
     const unitTime = addTime(scaleTime(billedTime, quantity), scaleTime(credited.get(pathKey(line.path)) ?? ZERO, -1));
@@ -763,7 +744,7 @@ export function creditableLines<S extends Side>(
     const entries = liveEntries(line, scope?.keys);
     const standIns = entries.reduce((n, e) => n + e.quantity, 0);
     const relative = line.path.slice(1);
-    const pool = (path: readonly string[]) => data.creditCapsByPool && scope ? scope.pool(path) : Infinity;
+    const pool = (path: readonly string[]) => scope?.pool(path) ?? Infinity;
     const base = { path: [...line.path], uid: line.uid, billed: quantity, billed_time: billedTime, unit_time: unitTime };
     const next = sliceSubstitutedFor(entries, Math.min(taken, standIns), standIns)[0];
     if (next !== undefined) {
@@ -795,8 +776,8 @@ const timeLabel = (t: TimeAmount): string => t.den === 1 ? String(t.num) : `${t.
  * (F15 item 5). Requests naming one row are SUMMED (the stricter rule):
  *
  * - arm A: the units named on one row may not exceed the units it billed;
- * - a units credit takes at most the row's offered `units` (segment, time and,
- *   payable, pool);
+ * - a units credit takes at most the row's offered `units` (segment, time and
+ *   pool);
  * - arm B: every request's time on one row together fits its unit-time budget.
  *
  * A line naming no row of this document, or a row the offer does not list, is
@@ -843,7 +824,7 @@ export function creditRefusal<S extends Side>(
           `${timeLabel(consumed)} unit-periods, and ${noun} ${billing.number} billed ${timeLabel(capacity)} ` +
           `(${offer.billed} × ${timeLabel(offer.billed_time)}) less ${timeLabel(already)} already credited`;
     }
-    // Then the units a units credit may take: the current segment and, payable, the pool.
+    // Then the units a units credit may take: the current segment, the time and the pool.
     const wholeUnits = lines.filter((l) => l.kind === "units").reduce((n, l) => n + l.line.quantity, 0);
     if (wholeUnits > offer.units) {
       return offer.stands_in_for !== undefined
@@ -1455,7 +1436,7 @@ export function initiatorBillingAdvisory<S extends Side>(
 ): InitiatorBillingAdvisory {
   if (ctx.billing === null) return { computed: false, reason: "billing_unread" };
   const fold: BillingFoldSide<BillingFoldDocuments[S]["billing"], BillingFoldDocuments[S]["credit"]> = BILLING_FOLD[side];
-  const live = ctx.billing.filter((b) => fold.billingIsLive(b));
+  const live = ctx.billing.filter((b) => billingIsLive(b));
   const accountOver = (credits: InitiatorOfferContext<S>["credits"], accounting: AccountingContext) =>
     initiatorAccount(side, initiator, { billing: ctx.billing!, credits, accounting, custody: ctx.custody, now: ctx.now, replacement_units: 0, on_request_units: 0 });
 

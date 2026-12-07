@@ -415,6 +415,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "invoiceHasMoneySettlement",
     "invoiceIsFrozen",
     "invoiceFieldIsFrozen", // its per-class form over INVOICE_FIELD_FREEZE — same reason
+    "billingIsLive", // the one billing liveness rule — a template reads the document's stored totals
     "purchaseBillIsLive", // the one bill liveness rule — a template reads a bill's stored totals
     "purchaseCreditIsLive", // its supplier-credit twin, same reason
     // Settlement liveness, for MATCHING rows (the reap, the edit push's held

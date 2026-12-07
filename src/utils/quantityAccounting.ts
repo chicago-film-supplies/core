@@ -152,8 +152,7 @@ import {
   isInInvoiceAuthoredSubtree,
   isInExtensionSection,
   liveInvoiceAnchors,
-  purchaseBillIsLive,
-  purchaseCreditIsLive,
+  billingIsLive,
   toOrderRelativePath,
 } from "./invoices.ts";
 import {
@@ -768,8 +767,6 @@ interface FoldContext {
 export interface BillingFoldSide<B, C> {
   /** The scope divider's type on a billing document. */
   scopeType: "order" | "purchase";
-  billingIsLive(doc: B): boolean;
-  creditIsLive(doc: C): boolean;
   /** A billing document's header. */
   billingHeader(doc: B): Omit<BilledDocument, "role" | "live">;
   /** A credit document's header. */
@@ -778,14 +775,18 @@ export interface BillingFoldSide<B, C> {
   billingRows(doc: B): { items: readonly InvoiceItem[]; destinations: FoldContext["destinations"] };
   /** A row's STORED net money (rule 7) — never re-derived. */
   rowNetCents(row: InvoiceItem): number;
-  /**
-   * The money of units `(before, after]` of a row: the ONE part the fold prices,
-   * a substitute entry's share (rule 7, ruling 88 — keyed by what the line's
-   * money IS: a rate line through {@link lineUnitsCents}, stored money sliced).
-   */
-  partCents(row: InvoiceItem, before: number, after: number): number;
-  /** A credit document's rows and pairs. */
-  creditRows(doc: C): { items: readonly InvoiceItem[]; destinations: FoldContext["destinations"] };
+}
+
+/** What the fold reads of a credit document on either side, beside its header. */
+interface FoldCreditDocument {
+  status: string;
+  items: readonly unknown[];
+  destinations?: FoldContext["destinations"];
+}
+
+/** A credit document's rows and pairs. */
+function creditRows(doc: FoldCreditDocument): Pick<FoldContext, "items" | "destinations"> {
+  return { items: doc.items as readonly InvoiceItem[], destinations: doc.destinations ?? [] };
 }
 
 const emptyReversal = (): FoldReversal => ({ units: 0, cents: 0, standIn: new Map(), standInCents: new Map(), time: [], credits: new Set() });
@@ -825,11 +826,12 @@ function receivableNetCents(row: { price?: unknown }): number {
 }
 
 /**
- * A billing row's part, its net, through the one part door (ruling 178:
- * {@link billingRowPart}, by line kind on both sides). A credit-note line (which
+ * The money of units `(before, after]` of a row: the ONE part the fold prices, a
+ * substitute entry's share (rule 7, ruling 88), through the one part door (ruling
+ * 178: {@link billingRowPart}, by line kind on both sides). A credit line (which
  * carries no rates) is sliced from its stored money.
  */
-function receivablePartCents(row: InvoiceItem, before: number, after: number): number {
+function partCents(row: InvoiceItem, before: number, after: number): number {
   return billingRowPart(row as BillingRowMoneyLike, before, after).net_cents;
 }
 
@@ -841,9 +843,6 @@ function payableRow(row: InvoiceItem): PurchaseDocumentItem {
 /** The receivable side: orders, invoices, credit notes. */
 export const RECEIVABLE_BILLING_FOLD: BillingFoldSide<AccountedInvoice, AccountedCreditNote> = {
   scopeType: "order",
-  billingIsLive: (doc) => doc.status !== "void",
-  // One liveness rule for a credit, both sides (ruling 171): the contract's column.
-  creditIsLive: (doc) => creditIsLive(doc),
   billingHeader: (doc) => ({
     uid: doc.uid,
     status: doc.status,
@@ -862,15 +861,11 @@ export const RECEIVABLE_BILLING_FOLD: BillingFoldSide<AccountedInvoice, Accounte
   }),
   billingRows: (doc) => ({ items: doc.items ?? [], destinations: doc.destinations ?? [] }),
   rowNetCents: receivableNetCents,
-  partCents: receivablePartCents,
-  creditRows: (doc) => ({ items: doc.items as InvoiceItem[], destinations: doc.destinations ?? [] }),
 };
 
 /** The payable side: purchases, bills, supplier credits. */
 export const PAYABLE_BILLING_FOLD: BillingFoldSide<PayableFoldBill, PayableFoldCredit> = {
   scopeType: "purchase",
-  billingIsLive: purchaseBillIsLive,
-  creditIsLive: purchaseCreditIsLive,
   billingHeader: (doc) => ({
     uid: doc.uid,
     status: doc.status,
@@ -889,9 +884,6 @@ export const PAYABLE_BILLING_FOLD: BillingFoldSide<PayableFoldBill, PayableFoldC
   }),
   billingRows: (doc) => ({ items: doc.items as InvoiceItem[], destinations: doc.destinations }),
   rowNetCents: (row) => payableRow(row).amount_cents ?? 0,
-  // The one part door (ruling 178), as the receivable side reads it.
-  partCents: receivablePartCents,
-  creditRows: (doc) => ({ items: doc.items as InvoiceItem[], destinations: doc.destinations ?? [] }),
 };
 
 /**
@@ -912,7 +904,7 @@ export const PAYABLE_BILLING_FOLD: BillingFoldSide<PayableFoldBill, PayableFoldC
  * Either way a time credit (ruling 106: non-empty counts) nets its counts and
  * money and no units (R3).
  */
-function placeCredits<B, C>(
+function placeCredits<B, C extends FoldCreditDocument>(
   fold: BillingFoldSide<B, C>,
   billing: ReadonlyMap<string, FoldContext>,
   credits: readonly C[],
@@ -940,14 +932,14 @@ function placeCredits<B, C>(
       const x = key(e.path);
       if (e.path.length === 0 || e.quantity <= 0 || !initiatorPaths.has(x)) continue;
       if (!time) r.standIn.set(x, (r.standIn.get(x) ?? 0) + e.quantity);
-      r.standInCents.set(x, (r.standInCents.get(x) ?? 0) + fold.partCents(line, units, units + e.quantity));
+      r.standInCents.set(x, (r.standInCents.get(x) ?? 0) + partCents(line, units, units + e.quantity));
       units += e.quantity;
     }
   };
   for (const credit of credits) {
-    if (!fold.creditIsLive(credit)) continue;
+    if (!creditIsLive(credit)) continue;
     const { uid: creditUid } = fold.creditHeader(credit);
-    const { items, destinations } = fold.creditRows(credit);
+    const { items, destinations } = creditRows(credit);
     const reversing = (items as (InvoiceItem & AccountedCreditNoteItem)[]).filter((row) =>
       (row.type === undefined || !isDividerItemType(row.type)) && row.reverses_billing === true
     );
@@ -1017,7 +1009,7 @@ export const BILLING_FOLD: { [S in Side]: BillingFoldSide<BillingFoldDocuments[S
  * 6. **The ratio walk is SUMMED** (ruling 87): stand-in units across every live
  *    document, credits at sign −1, then `substitutionCredit` once.
  * 7. **Money** is each row's STORED net, never re-derived; the only part priced
- *    is a substitute's share ({@link BillingFoldSide.partCents}).
+ *    is a substitute's share ({@link partCents}).
  * 8. **A credit row nets only when `reverses_billing === true`**, at sign −1,
  *    placed per side ({@link BillingFoldSide.placeCredits}); a time credit nets
  *    counts and money, never units (R3).
@@ -1053,14 +1045,14 @@ export function billedByPath<S extends Side>(
 
   const documents = new Map<string, BilledDocument>();
   for (const doc of billing) {
-    documents.set(fold.billingHeader(doc).uid, { ...fold.billingHeader(doc), role: "billing", live: fold.billingIsLive(doc) });
+    documents.set(fold.billingHeader(doc).uid, { ...fold.billingHeader(doc), role: "billing", live: billingIsLive(doc) });
   }
   for (const doc of credits) {
-    documents.set(fold.creditHeader(doc).uid, { ...fold.creditHeader(doc), role: "credit", live: fold.creditIsLive(doc) });
+    documents.set(fold.creditHeader(doc).uid, { ...fold.creditHeader(doc), role: "credit", live: creditIsLive(doc) });
   }
   const billingContexts = new Map<string, FoldContext>();
   for (const doc of billing) {
-    if (!fold.billingIsLive(doc)) continue;
+    if (!billingIsLive(doc)) continue;
     const { items, destinations } = fold.billingRows(doc);
     const uid = (doc as { uid: string }).uid;
     const scoped = scopeOf(items);
@@ -1214,7 +1206,7 @@ export function billedByPath<S extends Side>(
       // and an AP bill), the credit's own (an AP credit).
       const liveX = new Set(enclosing.map((a) => key(a.substitutedFor)));
       const shares = ctx.base === 1
-        ? standInShares(item, liveX, (b, a) => fold.partCents(item, b, a))
+        ? standInShares(item, liveX, (b, a) => partCents(item, b, a))
         : new Map<string, number>();
       let creditedStandIn = 0;
       let creditedStandInCents = 0;
@@ -1626,9 +1618,9 @@ export interface AccountedInitiator {
 }
 
 /** A line's units `(0, |n|]` at its own terms, signed with `n`: the one function (ruling 39), per what its money IS (ruling 88). */
-function unitsMoney(side: Side, item: LineItem, n: number): number {
+function unitsMoney(item: LineItem, n: number): number {
   if (n === 0 || !isPreTaxItem(item)) return 0;
-  return Math.sign(n) * BILLING_FOLD[side].partCents(item as InvoiceItem, 0, Math.abs(n));
+  return Math.sign(n) * partCents(item as InvoiceItem, 0, Math.abs(n));
 }
 
 /** An exchange unit: sent in place of a lost, damaged or dirty one (decision 8). */
@@ -1705,7 +1697,7 @@ export function accountInitiator(
     for (const g of groups) extensionCents += subtotalCents({ ...g.item, quantity: g.quantity } as LineItem, g.extension_counts);
 
     const expected = kind === "stated"
-      ? BILLING_FOLD[side].partCents(item as InvoiceItem, 0, Math.max(0, billedUnits))
+      ? partCents(item as InvoiceItem, 0, Math.max(0, billedUnits))
       : null;
 
     const naming: string[] = [];
@@ -1802,12 +1794,12 @@ export function accountInitiator(
       ordered,
       billed: { quantity: billedUnits, amount_cents: at?.amount_cents ?? 0, rows: at?.rows ?? [] },
       quantity,
-      quantity_cents: unitsMoney(side, item, quantity),
+      quantity_cents: unitsMoney(item, quantity),
       extension: { groups, amount_cents: extensionCents, billed: billedGroups },
       expected_cents: expected,
       custody: custodyRow === undefined
         ? null
-        : { quantity: custodyRow.quantity, quantity_cents: unitsMoney(side, item, custodyRow.quantity - billedUnits) },
+        : { quantity: custodyRow.quantity, quantity_cents: unitsMoney(item, custodyRow.quantity - billedUnits) },
       remaining: {
         units: remainingUnits,
         owed,

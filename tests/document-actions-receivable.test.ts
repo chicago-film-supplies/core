@@ -818,3 +818,23 @@ Deno.test("advisory (receivable): an invoice whose structure does not match the 
   const o = { ...order("active"), items: [DEST_DIVIDER, group, advLine("cam", ["dest", "grp", "cam"], 2)], destinations: [ADV_PAIR] } as unknown as OfferOrder;
   assertEquals(advCodes(adviseOrder(o, { invoices: [advInvoice("inv-a", [["cam", 2]])] })), ["not computed: unaligned"]);
 });
+
+// ── one credit rule, both sides (billing ruling 279) ─────────────────
+
+Deno.test("279: a credit note takes no more than the order's issued invoices still bill, and a row of the invoice's own passes", () => {
+  const order = advOrder([["cam", 5]]);
+  const inv = advInvoice("inv1", [["cam", 5], ["extra", 2]]) as unknown as cat.BillingOfferDocuments["receivable"];
+  // A reversing credit naming no invoice row, against the order's own line.
+  const unpointed = (quantity: number) => ({
+    uid: "cn", status: "issued", sources: [], destinations: [],
+    // Whole units: a credit stating counts takes back time instead (ruling 106).
+    items: [{ ...advLine("cam", ["ord", "dest", "cam"], quantity), price: { ...fdwPrice(1000, 5), counts: [] }, reverses_billing: true }],
+  });
+  const units = (initiators: unknown[]) =>
+    cat.creditableLines("receivable", inv, { credits: [], initiators: initiators as never })
+      .map((l) => [l.uid, l.units]);
+  const scope = (credits: unknown[]) => [{ initiator: { uid: "ord", items: order.items }, billing: [inv], credits }];
+  assertEquals(units(scope([])), [["cam", 5], ["extra", 2]]);
+  assertEquals(units(scope([unpointed(3)])), [["cam", 2], ["extra", 2]], "3 of the 5 are already taken back");
+  assertEquals(units([]), [["cam", 5], ["extra", 2]], "an invoice whose order is not read is capped by its own rows");
+});

@@ -23,6 +23,7 @@
   "receivable:credit:record_refund",
   "payable:initiator:create_billing",
   "payable:initiator:create_remaining_billing",
+  "payable:initiator:create_replacement_billing",
   "payable:initiator:credit_overbilling",
   "payable:initiator:remove_item",
   "payable:initiator:change_basis",

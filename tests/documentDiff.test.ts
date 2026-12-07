@@ -1250,14 +1250,14 @@ Deno.test("documentDiff: with no credit notes passed, the over-billed line reads
   const { o, inv } = overbilled();
   const diff = computeDocumentDiffs({ orders: [o], invoices: [inv] }, { kind: "order", uid: O }, CONTEXT);
   assertEquals(quantityAt(diff, LIGHT_REL), [[2, 3]]);
-  assertEquals([diff.credits.size, diff.unkeyed_credit_notes.length], [0, 0]);
+  assertEquals([diff.credits.size, diff.unkeyed_credits.length], [0, 0]);
 });
 
 Deno.test("documentDiff: a REVERSING credit nets out of invoiced, clearing the quantity entry, and is still annotated on the row", () => {
   const { o, inv } = overbilled();
   const cn = creditNote("cn-1", 1030, "inv-1", [{ quantity: 1, path: LIGHT_ON_INVOICE, reverses_billing: true }]);
   const sources = { orders: [o], invoices: [inv], creditNotes: [cn] };
-  const expected = [{ uid_credit_note: "cn-1", number: 1030, uid_invoice: "inv-1", quantity: 1, reverses_billing: true, bills_order_line: true }];
+  const expected = [{ kind: "credit_note" as const, uid_credit: "cn-1", number: 1030, uid_billing: "inv-1", quantity: 1, reverses_billing: true, bills_initiator_line: true }];
 
   const onOrder = computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT);
   assertEquals(quantityAt(onOrder, LIGHT_REL), []);
@@ -1288,7 +1288,7 @@ Deno.test("documentDiff: a NON-reversing credit on a line the order still has is
   const { o, inv } = overbilled();
   const cn = creditNote("cn-1027", 1027, "inv-1", [{ quantity: 1, path: LIGHT_ON_INVOICE, reverses_billing: false }]);
   const sources = { orders: [o], invoices: [inv], creditNotes: [cn] };
-  const expected = [{ uid_credit_note: "cn-1027", number: 1027, uid_invoice: "inv-1", quantity: 1, reverses_billing: false, bills_order_line: true }];
+  const expected = [{ kind: "credit_note" as const, uid_credit: "cn-1027", number: 1027, uid_billing: "inv-1", quantity: 1, reverses_billing: false, bills_initiator_line: true }];
 
   const onOrder = computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT);
   assertEquals(quantityAt(onOrder, LIGHT_REL), [[2, 3]]);
@@ -1304,7 +1304,7 @@ Deno.test("documentDiff: a void credit note nets nothing and is not annotated", 
   const cn = creditNote("cn-v", 1031, "inv-1", [{ quantity: 1, path: LIGHT_ON_INVOICE, reverses_billing: true }], "void");
   const diff = computeDocumentDiffs({ orders: [o], invoices: [inv], creditNotes: [cn] }, { kind: "order", uid: O }, CONTEXT);
   assertEquals(quantityAt(diff, LIGHT_REL), [[2, 3]]);
-  assertEquals([diff.credits.size, diff.unkeyed_credit_notes.length], [0, 0]);
+  assertEquals([diff.credits.size, diff.unkeyed_credits.length], [0, 0]);
 });
 
 Deno.test("documentDiff: a STORED divided note — its billing, order, destination and group dividers in `items` — is a diff source, and only its line is keyed (ruling 107)", () => {
@@ -1322,11 +1322,11 @@ Deno.test("documentDiff: a STORED divided note — its billing, order, destinati
       ...line.items,
     ],
   };
-  const expected = [{ uid_credit_note: "cn-1", number: 1030, uid_invoice: "inv-1", quantity: 1, reverses_billing: true, bills_order_line: true }];
+  const expected = [{ kind: "credit_note" as const, uid_credit: "cn-1", number: 1030, uid_billing: "inv-1", quantity: 1, reverses_billing: true, bills_initiator_line: true }];
   const diff = computeDocumentDiffs({ orders: [o], invoices: [inv], creditNotes: [divided] }, { kind: "order", uid: O }, CONTEXT);
   assertEquals(quantityAt(diff, LIGHT_REL), []);
   assertEquals(diff.credits.get(LIGHT_REL), expected);
-  assertEquals(diff.unkeyed_credit_notes, []);
+  assertEquals(diff.unkeyed_credits, []);
 });
 
 Deno.test("documentDiff: credits on two invoices of one order are attributed per invoice — both on the order view, each on its own invoice", () => {
@@ -1335,8 +1335,8 @@ Deno.test("documentDiff: credits on two invoices of one order are attributed per
   const cnA = creditNote("cn-a", 1040, "inv-a", [{ quantity: 1, path: LIGHT_ON_INVOICE }]);
   const cnB = creditNote("cn-b", 1041, "inv-b", [{ quantity: 2, path: LIGHT_ON_INVOICE }]);
   const sources = { orders: [order()], invoices: [a, b], creditNotes: [cnA, cnB] };
-  const creditA = { uid_credit_note: "cn-a", number: 1040, uid_invoice: "inv-a", quantity: 1, reverses_billing: false, bills_order_line: true };
-  const creditB = { uid_credit_note: "cn-b", number: 1041, uid_invoice: "inv-b", quantity: 2, reverses_billing: false, bills_order_line: true };
+  const creditA = { kind: "credit_note" as const, uid_credit: "cn-a", number: 1040, uid_billing: "inv-a", quantity: 1, reverses_billing: false, bills_initiator_line: true };
+  const creditB = { kind: "credit_note" as const, uid_credit: "cn-b", number: 1041, uid_billing: "inv-b", quantity: 2, reverses_billing: false, bills_initiator_line: true };
 
   assertEquals(computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT).credits.get(LIGHT_REL), [creditA, creditB]);
   assertEquals([...computeDocumentDiffs(sources, { kind: "invoice", uid: "inv-a" }, CONTEXT).credits], [[`${O}/${LIGHT_REL}`, [creditA]]]);
@@ -1348,7 +1348,7 @@ Deno.test("documentDiff: a line naming no billing row is unkeyed — the uid_inv
   const unpointed = creditNote("cn-tripod", 1051, "inv-1", [{ quantity: 1 }]);
   const diff = computeDocumentDiffs({ orders: [order()], invoices: [inv], creditNotes: [unpointed] }, { kind: "order", uid: O }, CONTEXT);
   assertEquals(diff.credits.size, 0);
-  assertEquals(diff.unkeyed_credit_notes, [{ uid_credit_note: "cn-tripod", number: 1051, uid_invoice: "inv-1" }]);
+  assertEquals(diff.unkeyed_credits, [{ uid_credit: "cn-tripod", number: 1051, uid_billing: "inv-1" }]);
 });
 
 Deno.test("documentDiff: a note crediting two invoices keys each line to the invoice it names (ruling 107)", () => {
@@ -1359,9 +1359,9 @@ Deno.test("documentDiff: a note crediting two invoices keys each line to the inv
     { quantity: 2, uid_billing: "inv-2", path: LIGHT_ON_INVOICE },
   ]);
   const sources = { orders: [order()], invoices: [inv1, inv2], creditNotes: [cn] };
-  const at = (uid: string) => computeDocumentDiffs(sources, { kind: "invoice", uid }, CONTEXT).credits.get(LIGHT_ON_INVOICE.join("/"))?.map((c) => [c.uid_invoice, c.quantity]);
+  const at = (uid: string) => computeDocumentDiffs(sources, { kind: "invoice", uid }, CONTEXT).credits.get(LIGHT_ON_INVOICE.join("/"))?.map((c) => [c.uid_billing, c.quantity]);
   assertEquals([at("inv-1"), at("inv-2")], [[["inv-1", 1]], [["inv-2", 2]]]);
-  assertEquals(computeDocumentDiffs(sources, { kind: "invoice", uid: "inv-1" }, CONTEXT).unkeyed_credit_notes, []);
+  assertEquals(computeDocumentDiffs(sources, { kind: "invoice", uid: "inv-1" }, CONTEXT).unkeyed_credits, []);
 });
 
 Deno.test("documentDiff: a credit on a group the ORDER deleted (kept on the invoice) bills no order line — said, not netted, not owed (the CN-1027 case)", () => {
@@ -1370,7 +1370,7 @@ Deno.test("documentDiff: a credit on a group the ORDER deleted (kept on the invo
   const reduced = orderItems().filter((it) => !(it.path ?? []).includes(G));
   const cn = creditNote("cn-1027", 1027, "inv-1", [{ quantity: 2, path: LIGHT_ON_INVOICE, reverses_billing: false }]);
   const sources = { orders: [order(reduced)], invoices: [inv], creditNotes: [cn] };
-  const expected = [{ uid_credit_note: "cn-1027", number: 1027, uid_invoice: "inv-1", quantity: 2, reverses_billing: false, bills_order_line: false }];
+  const expected = [{ kind: "credit_note" as const, uid_credit: "cn-1027", number: 1027, uid_billing: "inv-1", quantity: 2, reverses_billing: false, bills_initiator_line: false }];
 
   assertEquals(computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT).credits.get(LIGHT_REL), expected);
   assertEquals(computeDocumentDiffs(sources, { kind: "invoice", uid: "inv-1" }, CONTEXT).credits.get(`${O}/${LIGHT_REL}`), expected);
@@ -1380,5 +1380,5 @@ Deno.test("documentDiff: without the order passed, whether a credited row bills 
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
   const cn = creditNote("cn-1", 1030, "inv-1", [{ quantity: 1, path: LIGHT_ON_INVOICE }]);
   const diff = computeDocumentDiffs({ invoices: [inv], creditNotes: [cn] }, { kind: "invoice", uid: "inv-1" }, CONTEXT);
-  assertEquals(diff.credits.get(`${O}/${LIGHT_REL}`)?.map((c) => c.bills_order_line), [null]);
+  assertEquals(diff.credits.get(`${O}/${LIGHT_REL}`)?.map((c) => c.bills_initiator_line), [null]);
 });

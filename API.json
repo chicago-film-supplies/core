@@ -3381,7 +3381,7 @@
         {
           "kind": "variable",
           "name": "KEPT_SEPARATE_IDS",
-          "declaration": "const KEPT_SEPARATE_IDS: readonly [\"availability_sum_vs_min\", \"cause_carrying_movement_types\", \"no_charge\", \"finalize_transaction_shape\", \"ap_aging_and_statements\", \"diff_credit_entries\", \"open_out_of_service_liveness\"];",
+          "declaration": "const KEPT_SEPARATE_IDS: readonly [\"availability_sum_vs_min\", \"cause_carrying_movement_types\", \"no_charge\", \"finalize_transaction_shape\", \"ap_aging_and_statements\", \"open_out_of_service_liveness\"];",
           "doc": "The ids of {@link KEPT_SEPARATE}. Explicit tuple type rather than `as const`\nalone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple."
         },
         {
@@ -21007,8 +21007,8 @@
         {
           "kind": "interface",
           "name": "DocumentCredit",
-          "declaration": "interface DocumentCredit {\n  uid_credit_note: string;\n  number: number;\n  uid_invoice: string;\n  quantity: number;\n  reverses_billing: boolean;\n  bills_order_line: boolean | null;\n}",
-          "doc": "One credit note's credit against one invoice row. @see {@link DocumentDiffMap.credits}"
+          "declaration": "interface DocumentCredit {\n  kind: DocumentKind;\n  uid_credit: string;\n  number: number;\n  uid_billing: string | null;\n  quantity: number;\n  reverses_billing: boolean;\n  bills_initiator_line: boolean | null;\n}",
+          "doc": "One credit's credit against one row, on either side. @see {@link DocumentDiffMap.credits}"
         },
         {
           "kind": "interface",
@@ -21049,7 +21049,7 @@
         {
           "kind": "interface",
           "name": "DocumentDiffMap",
-          "declaration": "interface DocumentDiffMap {\n  lines: Map<string, DocumentDiffEntry[]>;\n  pairs: Map<string, DocumentDiffEntry[]>;\n  unaligned: Array<typeLiteral>;\n  status: Array<typeLiteral>;\n  doc: DocumentDiffEntry[];\n  unplaced_out_of_service: DocumentQuantityEntry[];\n  credits: Map<string, DocumentCredit[]>;\n  unkeyed_credit_notes: DocumentUnkeyedCredit[];\n}",
+          "declaration": "interface DocumentDiffMap {\n  lines: Map<string, DocumentDiffEntry[]>;\n  pairs: Map<string, DocumentDiffEntry[]>;\n  unaligned: Array<typeLiteral>;\n  status: Array<typeLiteral>;\n  doc: DocumentDiffEntry[];\n  unplaced_out_of_service: DocumentQuantityEntry[];\n  credits: Map<string, DocumentCredit[]>;\n  unkeyed_credits: DocumentUnkeyedCredit[];\n}",
           "doc": "The answer for one viewed document.\n\nKeys are `path.join(\"/\")` in the VIEWED document's own path space, so a row\nlooks itself up by its own stored path: an invoice line's key carries its\norder-divider prefix, an order or fulfillment line's does not. A destination\npair is keyed by its destination divider's path key, in the same space."
         },
         {
@@ -21103,8 +21103,8 @@
         {
           "kind": "interface",
           "name": "DocumentUnkeyedCredit",
-          "declaration": "interface DocumentUnkeyedCredit {\n  uid_credit_note: string;\n  number: number;\n  uid_invoice: string | null;\n}",
-          "doc": "A credit note no row could be found for. @see {@link DocumentDiffMap.unkeyed_credit_notes}"
+          "declaration": "interface DocumentUnkeyedCredit {\n  uid_credit: string;\n  number: number;\n  uid_billing: string | null;\n}",
+          "doc": "A credit no row could be found for. @see {@link DocumentDiffMap.unkeyed_credits}"
         },
         {
           "kind": "typeAlias",
@@ -21232,7 +21232,7 @@
         {
           "kind": "interface",
           "name": "BillingFoldSide",
-          "declaration": "interface BillingFoldSide {\n  scopeType: \"order\" | \"purchase\";\n  billingIsLive(doc: B): boolean;\n  creditIsLive(doc: C): boolean;\n  billingHeader(doc: B): Omit<BilledDocument, \"role\" | \"live\">;\n  creditHeader(doc: C): Omit<BilledDocument, \"role\" | \"live\">;\n  billingRows(doc: B): typeLiteral;\n  rowNetCents(row: InvoiceItem): number;\n  partCents(row: InvoiceItem, before: number, after: number): number;\n  creditRows(doc: C): typeLiteral;\n}",
+          "declaration": "interface BillingFoldSide {\n  scopeType: \"order\" | \"purchase\";\n  billingHeader(doc: B): Omit<BilledDocument, \"role\" | \"live\">;\n  creditHeader(doc: C): Omit<BilledDocument, \"role\" | \"live\">;\n  billingRows(doc: B): typeLiteral;\n  rowNetCents(row: InvoiceItem): number;\n}",
           "doc": "**Everything that differs between the sides in the billing fold** — data,\nnever an `if side` (ruling 84), on the pattern of {@link ScopedSyncSide}.\nHow a credit reaches the row it reverses is NOT here: one keyer,\n`(uid_billing, path_billing_item)`, places every credit on both sides\n({@link keyCreditLines}, ruling 34)."
         },
         {
@@ -21472,7 +21472,7 @@
           "kind": "function",
           "name": "billedByPath",
           "signature": "billedByPath(side: S, initiator: BillingFoldInitiator, billing: readonly indexedAccess[], _: unknown): BilledByPath",
-          "doc": "**The one billing fold** (one-document-model 6e-0b2, rulings 84 and 86–89):\nwhat an initiator's billing documents bill at each initiator path — units,\nrows, money and time credits — net of reversing credits, on BOTH sides, and\nwhat they bill that the initiator does not carry.\n\nIt replaced the AR fold, its invoice-only pass and the per-document payable\nfold (deleted in beta F) with one set of rules, each written once (F2):\n\n1. **Alignment on both sides.** A billing document whose scope hangs on\n   another divider skeleton is left out and named in `unaligned`.\n2. **A moved row** (its move pointer names initiator line X) bills X, at X's\n   terms, before the authored test.\n3. **A row under a divider the document authored** bills no initiator line; it\n   goes to `document_only`. A document-added row under an INITIATOR divider is\n   keyed at its own path AND reported in `document_only`.\n4. **An extension row** (under a destination carrying `path_extension_for`) is\n   `via: \"extension\"` at the extended path, adds no units, and carries its window.\n5. **A substitute's** live entries take its first units, in stored order; each\n   entry's units bill X (a root's directly, a component's through the ratio\n   walk), and every entry's share of the money lands on X. The rest is the\n   row's own, at its own path.\n6. **The ratio walk is SUMMED** (ruling 87): stand-in units across every live\n   document, credits at sign −1, then `substitutionCredit` once.\n7. **Money** is each row's STORED net, never re-derived; the only part priced\n   is a substitute's share ({@link BillingFoldSide.partCents}).\n8. **A credit row nets only when `reverses_billing === true`**, at sign −1,\n   placed per side ({@link BillingFoldSide.placeCredits}); a time credit nets\n   counts and money, never units (R3).\n\nThe per-side data is {@link BILLING_FOLD}; nothing here branches on the side.",
+          "doc": "**The one billing fold** (one-document-model 6e-0b2, rulings 84 and 86–89):\nwhat an initiator's billing documents bill at each initiator path — units,\nrows, money and time credits — net of reversing credits, on BOTH sides, and\nwhat they bill that the initiator does not carry.\n\nIt replaced the AR fold, its invoice-only pass and the per-document payable\nfold (deleted in beta F) with one set of rules, each written once (F2):\n\n1. **Alignment on both sides.** A billing document whose scope hangs on\n   another divider skeleton is left out and named in `unaligned`.\n2. **A moved row** (its move pointer names initiator line X) bills X, at X's\n   terms, before the authored test.\n3. **A row under a divider the document authored** bills no initiator line; it\n   goes to `document_only`. A document-added row under an INITIATOR divider is\n   keyed at its own path AND reported in `document_only`.\n4. **An extension row** (under a destination carrying `path_extension_for`) is\n   `via: \"extension\"` at the extended path, adds no units, and carries its window.\n5. **A substitute's** live entries take its first units, in stored order; each\n   entry's units bill X (a root's directly, a component's through the ratio\n   walk), and every entry's share of the money lands on X. The rest is the\n   row's own, at its own path.\n6. **The ratio walk is SUMMED** (ruling 87): stand-in units across every live\n   document, credits at sign −1, then `substitutionCredit` once.\n7. **Money** is each row's STORED net, never re-derived; the only part priced\n   is a substitute's share ({@link partCents}).\n8. **A credit row nets only when `reverses_billing === true`**, at sign −1,\n   placed per side ({@link BillingFoldSide.placeCredits}); a time credit nets\n   counts and money, never units (R3).\n\nThe per-side data is {@link BILLING_FOLD}; nothing here branches on the side.",
           "paramTags": [
             {
               "name": "side",
@@ -21840,7 +21840,7 @@
         {
           "kind": "interface",
           "name": "ActionSide",
-          "declaration": "interface ActionSide {\n  nouns: Readonly<Record<DocumentActionRole, string>>;\n  pushCreates: boolean;\n  creditCapsByPool: boolean;\n  creditNeedsScope: boolean;\n  authorship(doc: object): BillingAuthorship;\n  takesSettlement(doc: object): boolean;\n  trackingReachesXero(doc: object): boolean;\n  counterparty(doc: object): string | null;\n}",
+          "declaration": "interface ActionSide {\n  nouns: Readonly<Record<DocumentActionRole, string>>;\n  pushCreates: boolean;\n  authorship(doc: object): BillingAuthorship;\n  takesSettlement(doc: object): boolean;\n  trackingReachesXero(doc: object): boolean;\n  counterparty(doc: object): string | null;\n}",
           "doc": "**Everything that differs between the sides in the action catalog** — data,\nnever an `if side`, each entry a domain fact with its reason (ruling 51)."
         },
         {
@@ -22131,7 +22131,7 @@
           "kind": "function",
           "name": "creditRefusal",
           "signature": "creditRefusal(side: S, billing: Pick<OfferBillingCore, \"uid\" | \"number\" | \"status\" | \"items\">, ctx: CreditableContext<S>, requested: readonly CappedCreditLine[]): string | null",
-          "doc": "**Why crediting `requested` from this billing document would exceed what it\nbilled, or `null`** — the server's half of {@link creditableLines}, both sides\n(F15 item 5). Requests naming one row are SUMMED (the stricter rule):\n\n- arm A: the units named on one row may not exceed the units it billed;\n- a units credit takes at most the row's offered `units` (segment, time and,\n  payable, pool);\n- arm B: every request's time on one row together fits its unit-time budget.\n\nA line naming no row of this document, or a row the offer does not list, is\nrefused by name.",
+          "doc": "**Why crediting `requested` from this billing document would exceed what it\nbilled, or `null`** — the server's half of {@link creditableLines}, both sides\n(F15 item 5). Requests naming one row are SUMMED (the stricter rule):\n\n- arm A: the units named on one row may not exceed the units it billed;\n- a units credit takes at most the row's offered `units` (segment, time and\n  pool);\n- arm B: every request's time on one row together fits its unit-time budget.\n\nA line naming no row of this document, or a row the offer does not list, is\nrefused by name.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -22139,7 +22139,7 @@
           "kind": "function",
           "name": "creditableLines",
           "signature": "creditableLines(side: S, billing: Pick<OfferBillingCore, \"uid\" | \"status\" | \"items\">, ctx: CreditableContext<S>): CreditableLine[]",
-          "doc": "**What each line of a billing document may still be credited** — ONE function,\nboth sides (ruling 43's second clause; F15 item 5).\n\n- **A unit-TIME budget**: `billed × billed_time − Σ prior`, exact, every prior\n  credit line keyed to the row counted (a units credit by the row's time, a\n  time credit by its own; ruling 106).\n- **First-come units, one segment per credit**: a row's first units stand in\n  for its live substitution entries, in stored order, then its own. Only a\n  UNITS credit advances `c` (`rowCreditedBefore`); a time credit takes time,\n  never units (R3). A credit row's fold splits its money over its entries, so\n  a credit spanning two segments could move a cent between two lines.\n- **Time lines on both sides; $0 lines on both** (ruling 118): a $0 line\n  credits no money, but a units credit of it un-bills units the fold counts.\n- **A substitute kit's root** is offered for its whole subtree, a $0 header\n  included; its components never alone ({@link creditRows}).\n- **Per side** ({@link ACTION_SIDES}): the payable pool cap and scope arm.\n\nA document not live in Xero offers nothing.",
+          "doc": "**What each line of a billing document may still be credited** — ONE function,\nboth sides (ruling 43's second clause; F15 item 5).\n\n- **A unit-TIME budget**: `billed × billed_time − Σ prior`, exact, every prior\n  credit line keyed to the row counted (a units credit by the row's time, a\n  time credit by its own; ruling 106).\n- **First-come units, one segment per credit**: a row's first units stand in\n  for its live substitution entries, in stored order, then its own. Only a\n  UNITS credit advances `c` (`rowCreditedBefore`); a time credit takes time,\n  never units (R3). A credit row's fold splits its money over its entries, so\n  a credit spanning two segments could move a cent between two lines.\n- **Time lines on both sides; $0 lines on both** (ruling 118): a $0 line\n  credits no money, but a units credit of it un-bills units the fold counts.\n- **A substitute kit's root** is offered for its whole subtree, a $0 header\n  included; its components never alone ({@link creditRows}).\n- **The pool**, both sides (billing ruling 279): never more units than issued\n  billing still bills on the initiator line the row bills, so an unpointed credit\n  counts too. A row that bills no initiator line (one the document added, an\n  extension's, or any row of a document off its initiator's layout) has no pool,\n  and nor does one whose initiator the context lacks.\n\nA document not live in Xero offers nothing.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -22537,6 +22537,14 @@
               "doc": "The report's as-of invoice date."
             }
           ],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "billingIsLive",
+          "signature": "billingIsLive(doc: typeLiteral): boolean",
+          "doc": "**Is this billing document live — not voided?** One rule for an invoice and a bill (billing ruling 279).",
+          "paramTags": [],
           "returnsTag": null
         },
         {
@@ -23113,7 +23121,7 @@
           "kind": "function",
           "name": "purchaseBillIsLive",
           "signature": "purchaseBillIsLive(bill: typeLiteral): boolean",
-          "doc": "**Is this bill live — not voided?** The ONE liveness rule, for every \"already\nbilled\" reader. Declared here rather than in `utils/purchase-documents.ts`\n(which re-exports it) because that module imports this one.",
+          "doc": "{@link billingIsLive} of a bill. Declared here rather than in\n`utils/purchase-documents.ts` (which re-exports it) because that module\nimports this one.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -27707,7 +27715,7 @@
           "kind": "function",
           "name": "purchaseBillIsLive",
           "signature": "purchaseBillIsLive(bill: typeLiteral): boolean",
-          "doc": "**Is this bill live — not voided?** The ONE liveness rule, for every \"already\nbilled\" reader. Declared here rather than in `utils/purchase-documents.ts`\n(which re-exports it) because that module imports this one.",
+          "doc": "{@link billingIsLive} of a bill. Declared here rather than in\n`utils/purchase-documents.ts` (which re-exports it) because that module\nimports this one.",
           "paramTags": [],
           "returnsTag": null
         },

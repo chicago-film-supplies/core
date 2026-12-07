@@ -1079,6 +1079,34 @@ Deno.test("diff: OVER-billing a flat line is a `quantity` entry summed across bi
   assertEquals(poDiffs({ ...sources, credits: [credit([back], "void")] }).lines.size, 1);
 });
 
+Deno.test("diff (295): a supplier credit is annotated on the row it credits, as a credit note is", () => {
+  const item = buyLine();
+  const row = project(buyLine(), 10, 2);
+  const bill = billDoc(1, [row]);
+  const rel = item.path.join("/");
+  const onto = (over: Partial<PurchaseDocumentItem>) => {
+    const line = { ...project(buyLine(), 12, 1, 1), ...over } as PurchaseDocumentItem;
+    const sources = { purchase: purchaseDoc([item]), bills: [bill], credits: [credit([line])] };
+    return { purchase: poDiffs(sources), bill: billDiffs(bill.uid, sources) };
+  };
+  const shown = (uid_billing: string | null) => [{
+    kind: "purchase_credit" as const, uid_credit: "testcred100000000000", number: 1, uid_billing, quantity: 1,
+    reverses_billing: true, bills_initiator_line: true,
+  }];
+  // Naming the bill's row: on the purchase's line, and on that bill's.
+  const pointed = onto({ uid_billing: bill.uid, path_billing_item: row.path });
+  assertEquals([...pointed.purchase.credits], [[rel, shown(bill.uid)]]);
+  assertEquals([...pointed.bill.credits], [[row.path.join("/"), shown(bill.uid)]]);
+  assertEquals([pointed.purchase.unkeyed_credits, pointed.bill.unkeyed_credits], [[], []]);
+  // Naming no bill, it credits the purchase's line: placed there, and on no bill.
+  const pool = onto({});
+  assertEquals([...pool.purchase.credits], [[rel, shown(null)]]);
+  assertEquals([pool.bill.credits.size, pool.purchase.unkeyed_credits.length], [0, 0]);
+  // Another purchase's credit is not this one's.
+  const other = { ...credit([project(buyLine(), 12, 1, 1)]), sources: [{ collection: "purchases" as const, uid: "testpurch90000000000" }] };
+  assertEquals(poDiffs({ purchase: purchaseDoc([item]), bills: [bill], credits: [other] }).credits.size, 0);
+});
+
 Deno.test("diff (F10): a LINKED time bill line checks its own money at its OWN quantity; a pushed one leaves money to the account", () => {
   const purchase = { ...purchaseDoc([visionLine()]), destinations: [chargedPair()] } as Purchase;
   const xero = "8a1b2c3d-0000-4000-8000-000000000002";
