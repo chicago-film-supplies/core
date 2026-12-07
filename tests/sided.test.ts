@@ -64,7 +64,7 @@ Deno.test("ACTION_GAPS and SIDE_ONLY_ACTIONS, derived from the cells, keep their
   assertEquals(Object.keys(ACTION_GAPS.receivable), []);
   assertEquals(Object.keys(ACTION_GAPS.payable).sort(), ["create_replacement_billing", "edit_counterparty"]);
   assertEquals(SIDE_ONLY_ACTIONS.receivable.map((e) => `${e.role}:${e.action}`), ["initiator:create_service_charge_billing"]);
-  assertEquals(SIDE_ONLY_ACTIONS.payable.map((e) => `${e.role}:${e.action}`), ["initiator:close_remaining", "initiator:close_item", "initiator:add_credit"]);
+  assertEquals(SIDE_ONLY_ACTIONS.payable.map((e) => `${e.role}:${e.action}`), ["initiator:add_credit"]);
 });
 
 Deno.test("SIDE_CONTRACTS.settlement_reasons, derived from SETTLEMENT_REASON_CELLS, equals the pre-Sided lists, key order included", () => {
@@ -84,8 +84,6 @@ Deno.test("SIDE_CONTRACTS.settlement_reasons, derived from SETTLEMENT_REASON_CEL
  */
 const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
   action_offers: [
-    "initiator:close_remaining",
-    "initiator:close_item",
     "billing:edit_counterparty",
     "initiator:create_replacement_billing",
     "initiator:create_service_charge_billing",

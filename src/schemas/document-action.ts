@@ -49,8 +49,6 @@ export const DOCUMENT_ACTION_IDS: readonly [
   "create_replacement_billing",
   "create_service_charge_billing",
   "credit_overbilling",
-  "close_remaining",
-  "close_item",
   "remove_item",
   "change_basis",
   "add_credit",
@@ -73,9 +71,7 @@ export const DOCUMENT_ACTION_IDS: readonly [
   "create_replacement_billing",
   "create_service_charge_billing",
   "credit_overbilling",
-  "close_remaining",
   // on one initiator line
-  "close_item",
   "remove_item",
   "change_basis",
   // on a billing document (and, payable, on the initiator until ruling 112 lands)
@@ -120,8 +116,6 @@ export const DOCUMENT_ACTIONS: Readonly<Record<DocumentActionId, DocumentActionD
   create_replacement_billing: { roles: ["initiator"], per_line: false, description: "Bill lost and damaged units." },
   create_service_charge_billing: { roles: ["initiator"], per_line: false, description: "Bill cleaning and maintenance units, on request." },
   credit_overbilling: { roles: ["initiator"], per_line: false, description: "Credit what the billing documents over-billed." },
-  close_remaining: { roles: ["initiator"], per_line: false, description: "Close every open line." },
-  close_item: { roles: ["initiator"], per_line: true, description: "Close one open line." },
   remove_item: { roles: ["initiator"], per_line: true, description: "Remove a line; what was handled or billed stays where it happened." },
   change_basis: { roles: ["initiator"], per_line: true, description: "Move a line nothing has billed or moved between flat and time." },
   add_credit: { roles: ["billing", "initiator"], per_line: false, description: "Credit billed lines, net of prior credits." },

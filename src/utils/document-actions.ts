@@ -80,7 +80,6 @@ import {
   SIDE_CONTRACTS,
   type Side,
   type SidedCell,
-  BOOKING_TYPES,
   sidedValue,
   type SidedView,
   SIDES,
@@ -123,7 +122,6 @@ import {
   type TimeAmount,
 } from "./quantityAccounting.ts";
 import { collectSubstitutionAnchors, sliceSubstitutedFor } from "./substitutions.ts";
-import { initiatorIsOpen } from "./custody-status.ts";
 import { type InitiatorLineCustody, NO_LINE_CUSTODY } from "./journal.ts";
 import { billableInitiator, type RemainderInitiators } from "./billing-remainder.ts";
 
@@ -262,20 +260,6 @@ export type ActionOfferKey = `${DocumentActionRole}:${DocumentActionId}`;
  * `tests/sided.test.ts` holds every key to a baseline that only shrinks.
  */
 export const ACTION_OFFER_CELLS: Readonly<Partial<Record<ActionOfferKey, SidedCell<true>>>> = {
-  "initiator:close_remaining": {
-    only: "payable",
-    value: true,
-    kind: "business",
-    reason: "an order never had Close and takes none (custody ruling 340): units that will not go out are lowered on the fulfillment, and the order completes by itself",
-    removed_by: "W2 C19, which retires a purchase's Close for the same edit on its receipt (ruling 340)",
-  },
-  "initiator:close_item": {
-    only: "payable",
-    value: true,
-    kind: "business",
-    reason: "an order never had Close and takes none (custody ruling 340): units that will not go out are lowered on the fulfillment, and the order completes by itself",
-    removed_by: "W2 C19, which retires a purchase's Close for the same edit on its receipt (ruling 340)",
-  },
   "billing:edit_counterparty": {
     only: "receivable",
     value: true,
@@ -432,8 +416,6 @@ export interface DocumentActionOffer {
   money_frozen?: boolean;
   /** `edit_items`: every frozen field class, in `INVOICE_FIELD_CLASSES` order. */
   frozen_classes?: readonly InvoiceFieldClass[];
-  /** `close_remaining`: `cancel` when the close leaves no line (ruling 55), else `close`. */
-  outcome?: "cancel" | "close";
 }
 
 const pathKey = (path: readonly string[]): string => path.join("/");
@@ -461,18 +443,6 @@ function basisOf(item: { price?: unknown }): string {
 /** Does a line of this type move custody on this side? Not a shared type (a surcharge, a fee) moves none. */
 function movesCustody(side: Side, type: string): boolean {
   return (SIDE_CONTRACTS[side].custody as Record<string, string | undefined>)[type as SharedLineType] === "custody";
-}
-
-const BOOKED_TYPES: ReadonlySet<string> = new Set(BOOKING_TYPES);
-
-/**
- * Does a line of this type book UNITS on this side, so a close has units to
- * drop? Narrower than {@link movesCustody}: an order's `service` line rides its
- * fulfillment but books nothing, so its journal always reads zero and a close
- * reading that as "nothing went out" would drop every delivery and labor line.
- */
-function booksUnits(side: Side, type: string): boolean {
-  return movesCustody(side, type) && BOOKED_TYPES.has(type);
 }
 
 // ── the billing role ─────────────────────────────────────────────────
@@ -1258,22 +1228,6 @@ export function initiatorLineTouched(side: Side, line: Pick<LineAccount, "named"
   return line.named || (movesCustody(side, line.item.type) && custody.received > 0);
 }
 
-/**
- * **Would a close change this line?** A line that books units drops the units
- * still to move, a subrent not while units are out; a charge is never closed
- * (ruling 339). Only a purchase offers it ({@link ACTION_OFFER_CELLS}).
- */
-function lineClosable(side: Side, line: LineAccount, custody: InitiatorLineCustody): boolean {
-  if (!booksUnits(side, line.item.type)) return false;
-  if (line.item.type === "rental" && unitsOut(custody)) return false;
-  return line.ordered - custody.received > 0;
-}
-
-/** Has this line units that moved and are not back? A subrent's close waits for them: it zeroes the hire's supply. */
-function unitsOut(custody: InitiatorLineCustody): boolean {
-  return custody.received - custody.returned > 0;
-}
-
 /** A per-line offer's key: the action and the line's path, the row identity. */
 export function lineActionKey(action: DocumentActionId, path: readonly string[]): string {
   return `${action}:${pathKey(path)}`;
@@ -1317,11 +1271,8 @@ export function buildOverbillingCreditsFor<S extends Side>(
  *   ({@link remainingBilling}). An over-billed line is not one: it is `credit_overbilling`'s.
  * - `create_replacement_billing` / `create_service_charge_billing` — their unit counts.
  * - `credit_overbilling` — `buildOverbillingCredits` offers at least one note.
- * - `close_remaining` — (payable, until ruling 340 retires it) an open initiator (`initiatorIsOpen`: committed or active) with a closable line and
- *   no subrented unit out; `outcome` says
- *   whether it cancels.
  * - `add_credit` — (payable, until ruling 112) any billing document exists.
- * - per line: `close_item`; `remove_item`, on a kit header too (it takes its
+ * - per line: `remove_item`, on a kit header too (it takes its
  *   subtree); `change_basis` on an untouched line ({@link initiatorLineTouched})
  *   with a formula.
  */
@@ -1338,8 +1289,6 @@ export function initiatorActionsFor<S extends Side>(
   const account = initiatorAccount(side, initiator, ctx);
   const custodyOf = (path: readonly string[]) => ctx.custody.get(pathKey(path)) ?? NO_CUSTODY;
   const lines = account.lines.filter((l) => !isKitHeaderLine(l.item));
-  const open_ = initiatorIsOpen(SIDE_CONTRACTS[side].custody_ladder, initiator.status);
-  const closable = (l: LineAccount) => lineClosable(side, l, custodyOf(l.path));
 
   if (open) {
     const bill_lines: BillableLine[] = [];
@@ -1353,14 +1302,6 @@ export function initiatorActionsFor<S extends Side>(
     if (ctx.on_request_units > 0) offer("create_service_charge_billing");
   }
   if (buildOverbillingCredits(account).notes.length > 0) offer("credit_overbilling");
-  if (open_ && lines.some(closable)) {
-    const waits = lines.some((l) => l.item.type === "rental" && unitsOut(custodyOf(l.path)));
-    if (!waits) {
-      // A charge stays through a close, so only a close that leaves no line cancels.
-      const cancels = lines.every((l) => booksUnits(side, l.item.type) && custodyOf(l.path).received === 0);
-      offer("close_remaining", { outcome: cancels ? "cancel" : "close" });
-    }
-  }
   // A credit draws on issued billing only (ruling 162), so a purchase or order
   // billed only by drafts offers none: the server would refuse it.
   if (ctx.billing.some((b) => billingInCreditPool(b))) offer("add_credit");
@@ -1369,12 +1310,11 @@ export function initiatorActionsFor<S extends Side>(
     if (sideOffers(side, "initiator", action)) offers.push({ key: lineActionKey(action, path), action, path: [...path] });
   };
   for (const l of lines) {
-    if (open_ && closable(l)) line("close_item", l.path);
     line("remove_item", l.path);
     const hasFormula = Boolean((l.item.price as { price_formula?: unknown } | undefined)?.price_formula);
     if (hasFormula && !initiatorLineTouched(side, l, custodyOf(l.path))) line("change_basis", l.path);
   }
-  // A kit header has no receipt, bill or close of its own; removing it takes its subtree.
+  // A kit header has no receipt or bill of its own; removing it takes its subtree.
   for (const header of account.lines.filter((l) => isKitHeaderLine(l.item))) line("remove_item", header.path);
   return offers;
 }
@@ -1580,10 +1520,9 @@ export type InitiatorActionRequest =
       | "create_replacement_billing"
       | "create_service_charge_billing"
       | "credit_overbilling"
-      | "close_remaining"
       | "add_credit";
   }
-  | { action: "close_item" | "remove_item" | "change_basis"; path: readonly string[] };
+  | { action: "remove_item" | "change_basis"; path: readonly string[] };
 
 /** Refuse an initiator action the catalog does not offer. Operator routes only. */
 export function assertInitiatorAction<S extends Side>(

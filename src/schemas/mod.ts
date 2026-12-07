@@ -923,7 +923,6 @@ export {
   PurchaseDestinationInput,
   CreatePurchaseInput,
   UpdatePurchaseInput,
-  ClosePurchaseInput,
   ExtendSubrentInput,
   type PurchaseStatusType,
   type PurchaseItemTypeType,
@@ -953,7 +952,6 @@ export {
   type UpdatePurchaseInputType,
   type ExtendSubrentInputType,
   type ExtendSubrentLineType,
-  type ClosePurchaseInputType,
 } from "./purchase.ts";
 
 export {

@@ -115,10 +115,6 @@ export interface CustodyEdit {
  * @param args.movements - The initiator's movements as stored, COMPLETE
  * @param args.pending - The movements this same commit posts (rebooks, row moves)
  * @param args.rows - The custody document's stored lines
- * @param args.closedPaths - Previous paths the operator CLOSES: a purchase's
- *   Close, until ruling 340 retires it. A
- *   close asks for the unhandled units to go, so its row drops to what was
- *   handled, where an ordinary reduction leaves it.
  *
  * ```ts
  * const edit = computeCustodyEdit("inbound", { prev, next, prevLegs, nextLegs, rows, movements, pending: [] });
@@ -133,12 +129,10 @@ export function computeCustodyEdit(ladder: BookingLadderType, args: {
   rows: readonly CustodyEditRow[];
   movements: readonly SourceItemMovement[];
   pending: readonly SourceItemMovement[];
-  closedPaths?: readonly (readonly string[])[];
 }): CustodyEdit {
   const before = handledUnitsByRow(ladder, args.movements);
   const after = handledUnitsByRow(ladder, [...args.movements, ...args.pending]);
   const stored = new Map(args.rows.map((r) => [keyOf(r.path), r.quantity]));
-  const closed = new Set((args.closedPaths ?? []).map(keyOf));
   const nextByKey = new Map(args.next.map((l) => [keyOf(l.path), l]));
   const moved = mapPathsAcrossRebuild(args.prev, args.next);
 
@@ -158,7 +152,7 @@ export function computeCustodyEdit(ladder: BookingLadderType, args: {
     const ordered = sameGrain ? next.quantity : 0;
     if (sameGrain && ordered >= line.quantity - carriedOff) continue;
     keeps.set(key, {
-      quantity: closed.has(key) ? handled : quantity - carriedOff,
+      quantity: quantity - carriedOff,
       quantity_ordered: ordered,
       sameGrain,
       handled,

@@ -24,8 +24,6 @@
   "payable:initiator:create_billing",
   "payable:initiator:create_remaining_billing",
   "payable:initiator:credit_overbilling",
-  "payable:initiator:close_remaining",
-  "payable:initiator:close_item",
   "payable:initiator:remove_item",
   "payable:initiator:change_basis",
   "payable:initiator:add_credit",

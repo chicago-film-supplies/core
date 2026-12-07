@@ -32,8 +32,8 @@
  *   (`custodyBySourceItem`, `@cfs/core/utils/bookings-inbound`). What a line
  *   has BILLED is derived too: the billing fold over its bills and credits
  *   (`purchaseBillingFold`, ruling 42). No co-written bucket is left.
- * - **A line closed to 0 is removed**, as an order line is (ruling 47); there
- *   is no line status.
+ * - **A line cut to 0 is removed**, as an order line is (ruling 47); there is no
+ *   line status, and no Close (custody ruling 340).
  * - **A derived status** in the record's vocabulary (`active | complete |
  *   canceled`), custody-only (rulings 55, 56): read off the purchase's INBOUND
  *   bookings by `deriveInitiatorStatus` (`@cfs/core/utils/custody-status`), and
@@ -609,7 +609,7 @@ export function purchaseItemBasis(item: { price?: PurchaseLinePrice }): PriceFor
  *
  * **Append-only, the way the item amount is.** An entry no receipt has priced
  * (received `≤ received_at_entry`) is editable and removable. One that
- * a receipt has priced any part of is frozen. A short close still proceeds:
+ * a receipt has priced any part of is frozen. A cut still proceeds:
  * the unpriced remainder is DERIVED (`strandedLandedCents`), never stored. The
  * post-receipt re-base waits on depreciation (api-cloudrun#1388).
  */
@@ -674,10 +674,8 @@ interface PurchaseItemBase {
   name: string;
   description: string;
   /**
-   * Units ordered, `≥ 1`. A close lowers it, and a line closed to 0 is REMOVED
-   * (ruling 47, which retired the line `status`); its inbound booking is kept
-   * while it holds custody. A TIME charge is never lowered: a close ends its
-   * pair's charge window instead (ruling 63).
+   * Units ordered, `≥ 1`: a line cut to 0 is REMOVED (ruling 47, which retired
+   * the line `status`), and its inbound booking is kept while it holds custody.
    */
   quantity: number;
   /**
@@ -789,7 +787,7 @@ export interface PurchaseReplacementItem extends Omit<PurchaseServiceItem, "type
    * purchase onto its bills in the `stated_total` group with `quantity` and
    * `amount_cents`, so a bill line either holds all three as the purchase does
    * or keeps all three of its own, and its shares always sum to its quantity.
-   * A close that lowers `quantity` re-shares it (`fitOutOfServiceEntries`).
+   * An edit that lowers `quantity` re-shares it (`fitOutOfServiceEntries`).
    * Required: it replaced the pre-W4R single `uid_out_of_service`, retired at
    * W4K's contract publish (2026-11-10).
    */
@@ -853,7 +851,7 @@ const itemShape = {
 
 // `quantity`, `amount_cents` and `price.stated_cents` are the `stated_total`
 // group (`statedTotal`, declared above the price schema).
-// `≥ 1`: a line closed to 0 is removed (ruling 47), never stored at 0.
+// `≥ 1`: a line cut to 0 is removed (ruling 47), never stored at 0.
 const quantityKey = z.int().min(1).meta({ column: true, label: "Quantity", ...statedTotal });
 const amountKey = z.int().min(0).meta({ column: true, label: "Amount", ...statedTotal });
 
@@ -963,7 +961,8 @@ const SaleItemInner = z.strictObject({
     // The units it spreads over had not arrived when it was entered, so they
     // fit inside what was ordered then. A later quantity cut must keep it so:
     // the writer re-bases an entry no receipt has priced, and refuses the cut
-    // under a frozen one (a short close is the channel for "fewer will come").
+    // under a frozen one (lowering the RECEIPT row is the channel for "fewer
+    // will come", ruling 340).
     if (entry.received_at_entry + entry.quantity > item.quantity) {
       ctx.addIssue({
         code: "custom",
@@ -2138,28 +2137,6 @@ export const UpdatePurchaseInput: z.ZodType<UpdatePurchaseInputType> = z.object(
   version: z.int().min(0),
 }).superRefine((p, ctx) => {
   if (p.items) purchaseRowsIssues(p.items, ctx);
-});
-
-/**
- * Input for a short close or a cancel.
- *
- * Lowers each named buy or subrent item's `quantity` to what was received,
- * restating its money; a line with nothing left is REMOVED, its inbound booking
- * kept while it holds custody (`purchaseLineCloseOutcome`, ruling 47). A charge
- * is never closed. `path_purchase_items` absent closes every such item; a close
- * that leaves no line is a cancel. Billed beyond what was received is
- * a diff entry the operator credits by hand; a close raises no credit.
- */
-export interface ClosePurchaseInputType {
-  /** The lines to close, each by its path (row identity; a uid repeats once a line is keyed by its product). */
-  path_purchase_items?: string[][];
-  version: number;
-}
-
-/** Zod schema for ClosePurchaseInputType. */
-export const ClosePurchaseInput: z.ZodType<ClosePurchaseInputType> = z.object({
-  path_purchase_items: z.array(z.array(ItemUid).min(1)).min(1).optional(),
-  version: z.int().min(0),
 });
 
 // ── Subrent extension input (one-document-model ruling 57) ───────

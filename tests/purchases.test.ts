@@ -12,7 +12,6 @@ import { assert, assertEquals, assertThrows } from "@std/assert";
 import {
   emptyBookingBreakdown,
   type PurchaseSaleItem,
-  ClosePurchaseInput,
   COA_ASSET_CODES,
   CreatePurchaseBillInput,
   CreatePurchaseCreditInput,
@@ -58,7 +57,6 @@ import {
   expandPurchaseItems,
   isLandedCostFrozen,
   landedCostWeightCents,
-  purchaseLineCloseOutcome,
   landedUnitsPriced,
   purchaseLineReceiptTargetCents,
   strandedLandedCents,
@@ -71,7 +69,6 @@ import {
   remainingToReturn,
   purchaseItemProduct,
 } from "../src/utils/purchases.ts";
-import { NO_LINE_CUSTODY } from "../src/utils/journal.ts";
 import { purchaseTotals } from "../src/utils/price-document.ts";
 import { billProductLine, billProductLineInput, billServiceLine, purchaseDividerInput, purchaseLineInput } from "./helpers/lines.ts";
 import { apportionCents } from "../src/utils/money.ts";
@@ -688,7 +685,6 @@ Deno.test("the item-type switches are exhaustive over PURCHASE_ITEM_TYPES", () =
   assertEquals(Object.keys(one).sort(), [...PURCHASE_ITEM_TYPES].sort());
   for (const type of PURCHASE_ITEM_TYPES) {
     purchaseItemProduct(one[type]);
-    purchaseLineCloseOutcome(one[type], NO_LINE_CUSTODY);
   }
   assertThrows(() => purchaseItemProduct({ ...line(), type: "lease" } as unknown as PurchaseItem));
 });
@@ -889,11 +885,6 @@ Deno.test("PurchaseItemInput: each arm's own requirements, one field at a time",
   const parsed = PurchaseItemInput.safeParse({ ...buyInput, quantity_received: 3 });
   assert(parsed.success);
   assertEquals("quantity_received" in parsed.data, false);
-});
-
-Deno.test("ClosePurchaseInput names ITEMS by path", () => {
-  assertEquals(issuePaths(ClosePurchaseInput, { path_purchase_items: [[iuid(1)]], uuid_session: SESSION, version: 0 }), []);
-  assertEquals(issuePaths(ClosePurchaseInput, { path_purchase_items: [[]], version: 0 }), ["path_purchase_items.0"]);
 });
 
 // ── bills ────────────────────────────────────────────────────────────
@@ -2092,19 +2083,9 @@ Deno.test("stated flat line money: a flat discount is cents per unit × quantity
   assertThrows(() => flatMoney(100.5, 1, null));
 });
 
-Deno.test("PurchaseSchema: a stored line holds at least 1 — a line closed to 0 is removed (ruling 47)", () => {
+Deno.test("PurchaseSchema: a stored line holds at least 1 — a line cut to 0 is removed (ruling 47)", () => {
   assertEquals(issuePaths(PurchaseSchema, withItems([line({ quantity: 0, amount_cents: 0 })])).includes("items.1.quantity"), true);
   assertEquals(issuePaths(PurchaseSchema, withItems([freight({ quantity: 0, amount_cents: 0 })])).includes("items.1.quantity"), true);
-});
-
-Deno.test("purchaseLineCloseOutcome: a buy or subrent drops to received, nothing left removes, a charge is kept", () => {
-  const got = (received: number) => ({ received, returned: 0 });
-  assertEquals(purchaseLineCloseOutcome(line({ quantity: 16 }), got(14)), { kind: "lower", quantity: 14 });
-  assertEquals(purchaseLineCloseOutcome(line({ quantity: 3 }), got(0)), { kind: "remove" });
-  assertEquals(purchaseLineCloseOutcome(line({ quantity: 3 }), got(5)), { kind: "lower", quantity: 3 }, "over-received stays at what was ordered");
-  assertEquals(purchaseLineCloseOutcome(hireLine({ quantity: 10 }), { received: 4, returned: 4 }), { kind: "lower", quantity: 4 });
-  assertEquals(purchaseLineCloseOutcome(freight({ quantity: 3 }), NO_LINE_CUSTODY), { kind: "keep" });
-  assertEquals(purchaseLineCloseOutcome(carrierLine({ quantity: 2 }), NO_LINE_CUSTODY), { kind: "keep" }, "a time charge keeps its window too");
 });
 
 Deno.test("landedCostWeightCents: a line with nothing left to arrive weighs nothing, an over-receipt included", () => {

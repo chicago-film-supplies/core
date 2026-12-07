@@ -22,7 +22,6 @@ import {
   type PurchaseLandedCost,
   type StockMethodType,
   type PurchaseRentalItemInputType,
-  type PurchaseItem,
   isLineItemType,
   isPurchaseLine,
 } from "../schemas/mod.ts";
@@ -127,7 +126,7 @@ export function isLandedCostFrozen(
  * Σ over its entries of `amount_cents − landedPricedCents(entry, received)`,
  * and `0` while any unit is still to come (a receipt may yet price it).
  *
- * Nonzero only after a short close cut units an entry was spread over. It is
+ * Nonzero only after an edit cut units an entry was spread over. It is
  * DERIVED, never stored (ruling 6): the cost basis it belongs to waits on the
  * post-receipt re-base, which is designed with depreciation (api-cloudrun#1388).
  */
@@ -180,53 +179,6 @@ export function allocateLandedCostCents(
 ): number[] {
   return apportionCents(BigInt(amountCents), lines.map((t) => BigInt(landedCostWeightCents(t.line, t.received))))
     .map(Number);
-}
-
-/**
- * What a close does to one line ({@link purchaseLineCloseOutcome}):
- *
- * - `lower` — its `quantity` drops to `quantity` (≥ 1), money restated;
- * - `remove` — nothing is left, so the line goes, as an order line does
- *   (ruling 47). Its inbound booking is KEPT while it holds custody, at
- *   `quantity_ordered: 0`, and deleted while it is only a plan;
- * - `keep` — a charge: a close never touches one (owner, 2026-12-06, reversing
- *   that part of rulings 47 and 63).
- */
-export type PurchaseLineCloseOutcome =
-  | { kind: "lower"; quantity: number }
-  | { kind: "remove" }
-  | { kind: "keep" };
-
-/**
- * **What a close leaves a line holding** (one-document-model Phase 5, ruling 47).
- * A close is a quantity edit: a buy or subrent line drops to what its row has
- * received (`custody`, from `custodyBySourceItem`), and one left with nothing is
- * removed. A charge is kept as it stands.
- *
- * Only the facts both sides need live here; restating the money and keeping the
- * booking are the writer's.
- *
- * @param item - The purchase line
- * @param custody - The row's custody (`custodyBySourceItem`)
- */
-export function purchaseLineCloseOutcome(
-  item: PurchaseItem,
-  custody: InitiatorLineCustody,
-): PurchaseLineCloseOutcome {
-  const to = (quantity: number): PurchaseLineCloseOutcome =>
-    quantity === 0 ? { kind: "remove" } : { kind: "lower", quantity };
-  switch (item.type) {
-    case "sale":
-    case "rental":
-      return to(Math.min(item.quantity, custody.received));
-    case "service":
-    case "replacement":
-      return { kind: "keep" };
-    default: {
-      const unreachable: never = item;
-      throw new Error(`purchaseLineCloseOutcome: unknown item ${JSON.stringify(unreachable)}`);
-    }
-  }
 }
 
 /** Units of a buy or subrent line still to be received: `quantity − received`, from its row's custody. */

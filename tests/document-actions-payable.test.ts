@@ -57,7 +57,6 @@ const foldOf = (items: PurchaseActionItem[], bills: PurchaseBill[] = billedBills
 /** The instant offers are asked at, and a window that ends before and after it. */
 const NOW = "2026-11-11T12:00:00.000-06:00";
 const BEFORE = "2026-11-01T00:00:00.000-05:00";
-const AFTER = "2026-12-01T00:00:00.000-06:00";
 /** A pair answering every fixture line's `path[0]` (the fixtures carry no dividers), its window ending at `end`. */
 const pairFor = (uid: string, end: string | null = null) =>
   ({ uid, dates: { collection_end: end, charge_windows: end === null ? null : [{ start: BEFORE, end }] } }) as unknown as PurchaseDestination;
@@ -151,21 +150,6 @@ function assertPurchaseBillAction(b: PurchaseBill, r: OldBillRequest): void {
 // The gaps and side-only entries are cells of `ACTION_OFFER_CELLS`; their one
 // shrink-only baseline is `tests/sided.test.ts`.
 
-Deno.test("purchaseItemClosable: units to arrive; never a charge, nor a subrent with units out", () => {
-  // A line is closable exactly when the catalog offers `close_item` on it.
-  const closable = (item: PurchaseActionItem, custody = NONE, end: string | null = null) =>
-    offer(offersOf(po([item], "active", [], end), { [item.path[0]]: custody }), `close_item:${item.path.join("/")}`) !== undefined;
-  assert(closable(buy()));
-  assert(!closable(buy(), { received: 3, returned: 0 }));
-  assert(closable(subrent()));
-  // One of two arrived and is still out: the API refuses this close (the subrent plan, D4).
-  assert(!closable(subrent(), { received: 1, returned: 0 }));
-  assert(closable(subrent(), { received: 1, returned: 1 }));
-  // A close moves units, never billing: no charge is ever closed (owner, 2026-12-06).
-  for (const c of [charge(), charge({ billed: 1 }), timeCharge()]) assert(!closable(c));
-  assert(!closable(timeCharge(), NONE, AFTER), "an open charge window is not ended by a close");
-});
-
 Deno.test("purchaseItemTouched: custody, a bill, and a time line a bill names — billed is the fold (ruling 42)", () => {
   // A line with a formula is touched exactly when the catalog no longer offers a basis change.
   const touched = (item: PurchaseActionItem, custody = NONE) =>
@@ -202,38 +186,13 @@ Deno.test("the fold names a line: a voided bill names nothing; another purchase'
   assertEquals(named([{ ...voidBill("a", [], { voided_at: mockTimestamp }), items: [divider, line] }]), []);
 });
 
-Deno.test("close: refused whole while a subrent has units out, even with another line open", () => {
-  const out = subrent({ quantity: 1 });
-  const offers = offersOf(po([buy(), out]), { s: { received: 1 } });
-  assertEquals(offer(offers, "close_remaining"), undefined);
-  assert(offer(offers, "close_item:b"), "the open buy still closes on its own");
-  assertEquals(offer(offers, "close_item:s"), undefined);
-});
-
-Deno.test("close: only an OPEN purchase (committed or active), and only with something to close", () => {
-  // A W2 purchase is `committed` until a unit passes staging: a short close of one
-  // that received nothing is the main case, so it is offered (owner decision 1,
-  // 2026-12-06; it read an `active` literal before).
-  assertEquals(offer(offersOf(po([buy()], "committed")), "close_remaining")?.outcome, "cancel");
-  assert(offer(offersOf(po([buy()], "committed")), "close_item:b"));
-  for (const closed of ["draft", "quoted", "canceled", "complete"] as const) {
-    assertEquals(offer(offersOf(po([buy()], closed)), "close_remaining"), undefined, closed);
-    assertEquals(offer(offersOf(po([buy()], closed)), "close_item:b"), undefined, closed);
+Deno.test("ruling 340: a purchase never offers Close, however much is still to arrive", () => {
+  for (const status of ["draft", "quoted", "committed", "active", "complete", "canceled"] as const) {
+    for (const received of [0, 1, 3]) {
+      const keys = offersOf(po([buy(), subrent(), charge()], status), { b: { received } }).map((o) => o.key);
+      assertEquals(keys.filter((k) => k.startsWith("close")), [], `${status} ${received}`);
+    }
   }
-  assertEquals(offer(offersOf(po([buy()]), { b: { received: 3 } }), "close_remaining"), undefined);
-});
-
-Deno.test("close outcome: cancel only when the close leaves no line", () => {
-  const outcome = (items: PurchaseActionItem[], got: Got = {}, extra: Partial<PurchaseOfferContext> = {}) =>
-    offer(offersOf(po(items), got, extra), "close_remaining")?.outcome;
-  assertEquals(outcome([buy()]), "cancel");
-  assertEquals(outcome([buy()], { b: { received: 1 } }), "close");
-  // A charge stays through a close, billed or not, so the purchase is not canceled.
-  assertEquals(outcome([buy(), charge()]), "close");
-  assertEquals(outcome([buy(), timeCharge()]), "close");
-  assertEquals(outcome([charge()]), undefined, "charges alone leave nothing to close");
-  // A billed, unreceived buy cancels too: the excess is a diff entry to credit by hand.
-  assertEquals(outcome([buy({ billed: 1 })]), "cancel");
 });
 
 Deno.test("add_bill: any purchase that is not canceled, fully billed included (owner, 2026-11-05)", () => {

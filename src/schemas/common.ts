@@ -195,9 +195,8 @@ export const SubstitutedForListInput: z.ZodType<SubstitutedForEntryType[]> = z.a
  * units bill it (one-document-model W4R, owner ruling 16, 2026-11-10).
  *
  * ⚠️ **`quantity` may be 0, unlike {@link SubstitutedForEntryType}'s.** An entry
- * is provenance as well as a billed share: a payable line a close cut to 0
- * (`purchaseLineCloseOutcome`), or a partial bill's row, still names the
- * record(s) it was raised for while billing none of them. A reader summing the
+ * is provenance as well as a billed share: a partial bill's row still
+ * names the record(s) it was raised for while billing none of them. A reader summing the
  * shares counts 0 for it, which is the truth.
  *
  * An entry may exceed its record's quantity: billing past a record stays an

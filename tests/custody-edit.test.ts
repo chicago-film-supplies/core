@@ -127,7 +127,6 @@ function edit(ladder: BookingLadderType, args: {
   movements: SourceItemMovement[];
   pending?: SourceItemMovement[];
   nextLegs?: string[];
-  closedPaths?: string[][];
 }) {
   return computeCustodyEdit(ladder, {
     pending: [],
@@ -243,12 +242,6 @@ for (const ladder of LADDERS) {
       const e = edit(ladder, { ...base, prev: [ln(A, 2)], rows: [rw(A, 3)], movements: [held(ladder, A, 3)], next: [], pending: rebook(2) });
       assertEquals(e.keepFor(A)?.quantity, 1);
     });
-  });
-
-  Deno.test(`a closed row drops to what was handled, where a reduction leaves it, ${ladder}`, () => {
-    const base = { prev: [ln(A, 5)], next: [ln(A, 3)], rows: [rw(A, 5)], movements: [held(ladder, A, 3)] };
-    assertEquals(edit(ladder, base).keepFor(A)?.quantity, 5);
-    assertEquals(edit(ladder, { ...base, closedPaths: [A] }).keepFor(A)?.quantity, 3);
   });
 
   Deno.test(`a dropped leg stays while a row on it was handled, its units all back included, ${ladder}`, () => {

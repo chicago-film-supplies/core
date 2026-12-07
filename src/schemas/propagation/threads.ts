@@ -211,12 +211,6 @@ const threadCreditNoteRules: CollectionRule[] = cowriteRulesFor({
  * each is a document an operator raises and argues with a supplier about — a
  * short shipment, a price the bill disagrees with, a credit that never came —
  * not an event whose story belongs on something else (api-cloudrun#1210).
- *
- * ⚠️ **A supplier credit has TWO creating transactions.** An operator raises
- * one through `create-purchase-credit`; a short close raises one inside
- * `close-purchase`. The rules are owned by the first, and `close-purchase`
- * lists them as steps — the same borrowing `update-inbound-booking` does with the
- * ledger rules — so the close's credit is not the one credit with no thread.
  */
 const threadPurchaseRules: CollectionRule[] = cowriteRulesFor({
   collection: "purchases",

@@ -31,21 +31,21 @@
  * transaction. The one edge they add is the custody: the movement moves its
  * line's inbound booking in the same commit.
  *
- * ## What a BUY's create, update and close propagate: inbound supply
+ * ## What a BUY's create and update propagate: inbound supply
  *
  * On a buy, `create-purchase` and `update-purchase` move no stock and post
  * nothing to Xero. But a dated buy line is INBOUND supply for its unreceived
  * remainder (api-cloudrun#1228), so a create, a `delivery_start` (its pair's
- * expected arrival, C8) or quantity edit, and a close each change supply: they bump `stock-locks/{P}` and rebuild
- * `stock/{P}` through {@link STOCK_STEPS}. ⚠️ An edit or a close can LOWER
+ * expected arrival, C8) or quantity edit, and a cancel each change supply: they bump `stock-locks/{P}` and rebuild
+ * `stock/{P}` through {@link STOCK_STEPS}. ⚠️ An edit or a cancel can LOWER
  * supply, which is the direction that oversells, so the bump is not optional.
- * A close lowers the document's own line quantities and reaches its bills by the
- * three-way sync (`close-purchase:purchase-to-bills`).
+ * There is no Close (custody ruling 340): units that will not arrive are lowered
+ * on the receipt, and the purchase completes by itself.
  *
  * ## A SUBRENT's do: supply, and a card
  *
  * A subrent line is SUPPLY over its hire window from the moment the purchase
- * exists, so every write of a subrent — create, update, close, receive, return
+ * exists, so every write of a subrent — create, update, cancel, receive, return
  * — is a supply change, through the same {@link STOCK_STEPS}
  * (`stock:inbound-bookings-to-stock`). And each subrent has ONE "return to supplier"
  * card the same writers keep current (`purchase-card:purchases-to-card`). Each
@@ -581,31 +581,6 @@ const createPurchaseBillRules: CollectionRule[] = [
   },
 ];
 
-const closePurchaseRules: CollectionRule[] = [
-  {
-    id: "close-purchase:purchase-to-bills",
-    source: "purchases",
-    target: "purchase-bills",
-    mode: "co-write",
-    invariant:
-      "A close is a quantity edit, so it reaches the purchase's bills by the same three-way rule as any purchase edit: an untouched line on a pushed, unsettled bill follows the lowered quantity and amount, and is removed when the line is canceled to 0 unless that would leave the bill with no lines. An edited, linked, settled or void bill keeps its line, and the diff reports it.",
-    enforced_by: [PURCHASE_BILL_SYNC_SEMANTICS],
-    transaction: "close-purchase",
-    fields: [
-      {
-        source: ["items"],
-        target: ["items"],
-        transform: "the order → invoice sync's own engine (`syncScopedDestinations`), run on the closed purchase",
-      },
-      {
-        source: ["items"],
-        target: ["totals"],
-        transform: "total_cents = Σ line money (`priceDocument`, payable arm); amount_due_cents moves with it",
-      },
-    ],
-  },
-];
-
 /** A credit Xero reports VOIDED, asserted with a live allocation to reap. */
 const CREDIT_VOIDED_FROM_XERO: EnforcementRef = {
   kind: "test",
@@ -777,7 +752,7 @@ const createPurchaseTransaction: TransactionDefinition = {
 const updatePurchaseTransaction: TransactionDefinition = {
   id: "update-purchase",
   description:
-    "Amends a purchase's date, subject, reference or items, matched by item uid. A line may fall below what is received or billed, or be removed (rulings 229, 323): a handled receipt row stays as it stands, flagged, and a purchase below its bills is surfaced. On a BUY item the UNIT COST may not change once it has any receipt (ruling 289), because received units keep the cost they were journalled at; the update fires STOCK_STEPS, since a buy item's pair's delivery_start and its unreceived quantity are inbound supply. On a SUBRENT item a receipt carries no cost, so the amount and the hire end stay editable after receipt (a paid extension), and the update fires STOCK_STEPS and the return card, since the hire window is supply. An amend that adds a purchase's FIRST subrent item writes its return card in the same commit, with the card's own default thread, as a create does. Every pushed, unsettled bill named in `query_by_bills` is synced in the same commit (D5) — fires on: an item's shared field changing while such a bill exists — and each bill it changes is re-pushed to Xero after the commit by the ACCPAY edit push.",
+    "Amends a purchase's date, subject, reference or items, matched by item uid. A line may fall below what is received or billed, or be removed (rulings 229, 323): a handled receipt row stays as it stands, flagged, and a purchase below its bills is surfaced. On a BUY item the UNIT COST may not change once it has any receipt (ruling 289), because received units keep the cost they were journalled at; the update fires STOCK_STEPS, since a buy item's pair's delivery_start and its unreceived quantity are inbound supply. A `status` write cancels the purchase (custody ruling 340: there is no Close), refused by `cancelRefusal` once any unit holds live custody or has ended for good (ruling 347); its lines stay and every plan-only inbound booking goes. On a SUBRENT item a receipt carries no cost, so the amount and the hire end stay editable after receipt (a paid extension), and the update fires STOCK_STEPS and the return card, since the hire window is supply. An amend that adds a purchase's FIRST subrent item writes its return card in the same commit, with the card's own default thread, as a create does. Every pushed, unsettled bill named in `query_by_bills` is synced in the same commit (D5) — fires on: an item's shared field changing while such a bill exists — and each bill it changes is re-pushed to Xero after the commit by the ACCPAY edit push.",
   steps: [
     ...STOCK_STEPS,
     ...PURCHASE_CUSTODY_STEPS,
@@ -927,18 +902,6 @@ const undoExtendSubrentTransaction: TransactionDefinition = {
   ],
 };
 
-const closePurchaseTransaction: TransactionDefinition = {
-  id: "close-purchase",
-  description:
-    "Closes some or all of a purchase's lines — a close is a quantity edit (ruling 47): a buy or subrent line lowers its quantity, and its receipt row, to what the row received, restating its money, and a line left with nothing is REMOVED (its inbound booking kept while it holds custody, deleted while it is plan only). A charge is never closed: a close moves units, never billing. A close that would leave no line is a CANCEL: the purchase reads canceled (authored, ruling 55), its lines stay as they stand, and every plan-only inbound booking goes — refused while any booking holds live custody (`cancelRefusal`). The lowered lines reach the purchase's bills by the three-way sync. Raises no credit: billed beyond what was received is a diff entry.",
-  steps: [
-    "close-purchase:purchase-to-bills",
-    ...STOCK_STEPS,
-    ...PURCHASE_CUSTODY_STEPS,
-    "purchase-card:purchases-to-card",
-  ],
-};
-
 const updateInboundBookingTransaction: TransactionDefinition = {
   id: "update-inbound-booking",
   description:
@@ -989,7 +952,6 @@ export const purchases: PropagationModule = {
     ...updatePurchaseBillRules,
     ...extendSubrentRules,
     ...createPurchaseBillRules,
-    ...closePurchaseRules,
     ...voidPurchaseCreditFromXeroRules,
   ],
   transactions: [
@@ -997,7 +959,6 @@ export const purchases: PropagationModule = {
     updatePurchaseTransaction,
     extendSubrentTransaction,
     undoExtendSubrentTransaction,
-    closePurchaseTransaction,
     updateInboundBookingTransaction,
     createReceiptExchangeTransaction,
     finalizePurchaseTransaction,

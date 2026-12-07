@@ -818,13 +818,3 @@ Deno.test("advisory (receivable): an invoice whose structure does not match the 
   const o = { ...order("active"), items: [DEST_DIVIDER, group, advLine("cam", ["dest", "grp", "cam"], 2)], destinations: [ADV_PAIR] } as unknown as OfferOrder;
   assertEquals(advCodes(adviseOrder(o, { invoices: [advInvoice("inv-a", [["cam", 2]])] })), ["not computed: unaligned"]);
 });
-
-Deno.test("ruling 340: an order never offers Close, however much of it is still to go out", () => {
-  for (const received of [0, 3, 5]) {
-    const offers = cat.initiatorActionsFor("receivable", advOrder([["cam", 5]]), {
-      ...orderCtx({ accounting: ADV_ACCOUNTING }),
-      custody: new Map([["dest/cam", { received, returned: 0 }]]),
-    });
-    assertEquals(offers.filter((x) => x.action === "close_remaining" || x.action === "close_item"), []);
-  }
-});
