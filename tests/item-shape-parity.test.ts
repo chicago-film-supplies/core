@@ -40,15 +40,14 @@ import {
   LEDGER_POSTING_FIELDS,
   LedgerPostingCore,
   PayableKitLedgerAccount,
-  LINE_POSTING_FIELDS,
   LINE_TAX_FIELDS,
   LineItemCore,
-  LinePostingCore,
+  ReceivableLedgerAccount,
   LineTaxCore,
 } from "../src/schemas/_items.ts";
 import { classifySharedFields } from "../src/utils/shared-fields.ts";
 import { pickLinePostingFields, pickLineTaxFields } from "../src/utils/invoices.ts";
-import { InvoiceDocItem, schemas } from "../src/schemas/mod.ts";
+import { COA_REVENUE_CODES, InvoiceDocItem, schemas, SIDE_CONTRACTS } from "../src/schemas/mod.ts";
 import { PayablePriceMoneyCore } from "../src/schemas/purchase.ts";
 import { STATED_TOTAL_GROUP, StatedCore } from "../src/schemas/_line-money.ts";
 
@@ -173,7 +172,7 @@ Deno.test("checkZeroPricedAmount now runs when an INVOICE DOCUMENT parses", () =
     path: ["abcdefghij0123456789"],
     zero_priced: null,
     uid_tax_class: "TaxC1assDefau1tAAAAA",
-    coa_revenue: 4000,
+    ledger_account: 4000,
     uid_tracking_category: null,
     price: {
       ...invoiceLine().price,
@@ -304,26 +303,28 @@ Deno.test("pickLineTaxFields: the class is required, the override is always stat
 
 // ── The PRICED grains' shared posting (line-tracking-uid D3) ─────────────
 
-Deno.test("LinePostingCore is the SAME INSTANCE on the order and invoice line, and absent from the fulfillment line", () => {
+Deno.test("the order and invoice line spread LedgerPostingCore, with the one ReceivableLedgerAccount over its account; a fulfillment line posts nothing", () => {
   const drifted: string[] = [];
   for (const grain of ["orders", "invoices"] as const) {
     const shape = lineArmShape(grain);
-    for (const [key, canonical] of Object.entries(LinePostingCore)) {
+    for (const [key, canonical] of Object.entries({ ...LedgerPostingCore, ledger_account: ReceivableLedgerAccount })) {
       if (shape[key] !== canonical) drifted.push(`${grain}.items[].${key}`);
     }
   }
-  assertEquals(drifted, [], "a priced grain re-declared or omitted a LinePostingCore field:\n" + drifted.join("\n"));
+  assertEquals(drifted, [], "a priced grain re-declared or omitted a posting field:\n" + drifted.join("\n"));
   const fulfillment = lineArmShape("fulfillments");
-  assertEquals(Object.keys(LinePostingCore).filter((k) => k in fulfillment), [], "a fulfillment line carries no price and posts nothing");
+  assertEquals(Object.keys(LedgerPostingCore).filter((k) => k in fulfillment), [], "a fulfillment line carries no price and posts nothing");
 });
 
-Deno.test("LINE_POSTING_FIELDS names exactly LinePostingCore's keys, and is not vacuous", () => {
-  assertEquals([...LINE_POSTING_FIELDS].sort(), Object.keys(LinePostingCore).sort());
-  assert(LINE_POSTING_FIELDS.length === 2);
+Deno.test("ReceivableLedgerAccount takes exactly the class the side contract states for an order and an invoice line", () => {
+  const classes = new Set(["initiator", "billing"].flatMap((role) => Object.values(SIDE_CONTRACTS.receivable.posting_class[role as "initiator" | "billing"])));
+  assertEquals([...classes], ["revenue"]);
+  for (const code of COA_REVENUE_CODES) assertEquals(ReceivableLedgerAccount.safeParse(code).success, true, String(code));
+  for (const code of [null, 5000, 6900, 1400]) assertEquals(ReceivableLedgerAccount.safeParse(code).success, false, String(code));
 });
 
-Deno.test("LinePostingCore sits directly before LineTaxCore on both priced grains", () => {
-  const RUN = [...Object.keys(LinePostingCore), ...Object.keys(LineTaxCore)];
+Deno.test("the posting keys sit directly before LineTaxCore on both receivable priced grains", () => {
+  const RUN = [...Object.keys(LedgerPostingCore), ...Object.keys(LineTaxCore)];
   for (const grain of ["orders", "invoices"] as const) {
     const keys = Object.keys(lineArmShape(grain));
     const at = keys.indexOf(RUN[0]);
@@ -331,12 +332,15 @@ Deno.test("LinePostingCore sits directly before LineTaxCore on both priced grain
   }
 });
 
-Deno.test("pickLinePostingFields: both keys are always stated, `null` included", () => {
-  assertEquals(pickLinePostingFields({}), { coa_revenue: null, uid_tracking_category: null });
+Deno.test("pickLinePostingFields: both keys are always stated, and a line with no revenue account is refused", () => {
   assertEquals(
-    pickLinePostingFields({ coa_revenue: 4000, uid_tracking_category: "TrackCat000000000001" }),
-    { coa_revenue: 4000, uid_tracking_category: "TrackCat000000000001" },
+    pickLinePostingFields({ uid: "a", ledger_account: 4000, uid_tracking_category: "TrackCat000000000001" }),
+    { ledger_account: 4000, uid_tracking_category: "TrackCat000000000001" },
   );
+  assertEquals(pickLinePostingFields({ uid: "a", ledger_account: 4800 }), { ledger_account: 4800, uid_tracking_category: null });
+  for (const ledger_account of [undefined, null, 5000]) {
+    assertThrows(() => pickLinePostingFields({ uid: "a", ledger_account }), Error, "a receivable line states a revenue account");
+  }
 });
 
 // ── The PAYABLE grains (api-cloudrun's one-document-model plan, Phase 1) ─────
@@ -435,14 +439,10 @@ Deno.test("payable grains: the price money keys are the SAME INSTANCE on every a
 Deno.test("payable grains: the posting key is `ledger_account`, and neither retired spelling survives", () => {
   for (const grain of PAYABLE_GRAINS) {
     for (const shape of payableArmShapes(grain)) {
-      for (const retired of ["coa_posting", ...Object.keys(LinePostingCore).filter((k) => k !== "uid_tracking_category")]) {
-        assertEquals(retired in shape, false, `${grain}: carries the retired posting key ${retired}`);
-      }
+      assertEquals(Object.keys(shape).filter((k) => k.startsWith("coa_")), [], `${grain}: carries a retired posting key`);
     }
   }
   assertEquals([...LEDGER_POSTING_FIELDS].sort(), Object.keys(LedgerPostingCore).sort());
-  // One tracking instance across both posting cores, so they cannot disagree.
-  assert(LedgerPostingCore.uid_tracking_category === LinePostingCore.uid_tracking_category);
 });
 
 Deno.test("payable grains: the PURCHASE ↔ BILL `quantity` is the `stated_total` group member, as the receivable one is", () => {

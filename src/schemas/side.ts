@@ -120,7 +120,7 @@ export type SharedLineType = typeof SHARED_LINE_TYPES[number];
 /**
  * Which accounts a line of one type may post to (its `ledger_account`):
  *
- * - `revenue` — `COA_REVENUE_CODES` (the receivable side, today read from `coa_revenue`);
+ * - `revenue` — `COA_REVENUE_CODES` (the receivable side);
  * - `asset_or_expensed` — `COA_ASSET_CODES` plus the temporary
  *   `COA_EXPENSED_ASSET_CODES` (a payable `sale`);
  * - `cost` — `COA_COST_CODES` (a payable `rental`);

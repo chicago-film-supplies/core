@@ -52,7 +52,7 @@ const RAW_DAYS = new WeakMap<object, number>();
 function line(uid: string, path: string[], quantity: number, baseCents: number, days = 5, extra: Record<string, unknown> = {}): LineItem {
   const it = {
     uid, type: "rental", name: uid, description: "", quantity, path,
-    stock_method: "reserve", zero_priced: false, uid_tax_class: "TaxC1assDefau1tAAAAA",
+    stock_method: "reserve", zero_priced: false, ledger_account: 4000, uid_tax_class: "TaxC1assDefau1tAAAAA",
     price: {
       price_formula: { uid: FIVE_DAY_WEEK.uid, name: FIVE_DAY_WEEK.name, basis: "time" },
       rates: [{ rate_key: "week", amount_cents: baseCents }],

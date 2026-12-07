@@ -96,7 +96,7 @@ function orderLine(over: { quantity?: number; stated?: number; discount?: { rate
     ...seededOrderLine({
       uid: LIGHT, type: "rental", name: "Light", description: "", quantity, path: [D, LIGHT],
       stock_method: "bulk", zero_priced: false, uid_tax_class: "TaxC1assDefau1tAAAAA",
-      coa_revenue: 4000, uid_tracking_category: null, crms_id: null,
+      ledger_account: 4000, uid_tracking_category: null, crms_id: null,
       price: {
         ...fdwPrice(1000, 5),
         base_percent: null,
@@ -154,7 +154,7 @@ Deno.test("lineEditKeys: read off the schemas, per input ARM — input keys in, 
     const want = lineEditSide(grain) === "payable" ? ["path_source_item", "units_from"] : ["units_from"];
     assertEquals(serverOwned, want, `${grain}: the server-owned keys`);
   }
-  assert(lineEditKeys("order").compared.rental.includes("coa_revenue"));
+  assert(lineEditKeys("order").compared.rental.includes("ledger_account"));
   assert(lineEditKeys("bill").compared.sale.includes("ledger_account"));
   // Per arm, and that is load-bearing: a Buy line's input takes no `name` (the
   // writer derives it), a service line's does.
@@ -301,30 +301,26 @@ Deno.test("applyLineEdit: refusals land on the row's field (rulings 195, 197; th
     "no_money_input price.stated_cents",
   ]);
   // 205: a counted row's account may not be cleared.
-  assertEquals(codes("order", rate, { ...echo("order", rate), coa_revenue: null }), ["account_required coa_revenue"]);
+  assertEquals(codes("order", rate, { ...echo("order", rate), ledger_account: null }), ["account_required ledger_account"]);
   // The vocabulary is closed and every code above is in it.
   assertEquals([...LINE_EDIT_REFUSALS].sort(), ["account_required", "discount_exceeds_gross", "no_money_input", "server_owned", "uncounted_row", "unit_cost_locked"]);
 });
 
 Deno.test("applyLineEdit: a cleared account is REFUSED on both sides, never reset; a cleared category still resets (ruling 205, withdrawing 196)", () => {
-  const refused = (grain: LineEditGrain, stored: LineLike, key: "coa_revenue" | "ledger_account") => {
+  const refused = (grain: LineEditGrain, stored: LineLike, key: "ledger_account") => {
     const r = applyLineEdit(grain, stored, diffLine(grain, stored, { ...echo(grain, stored), [key]: null }), CTX);
     return r.ok ? `reset to ${r.line[key]}` : r.refusals.map((x) => `${x.code} ${x.path.join(".")}`).join();
   };
   // Every billing grain, receivable and payable: no server fills an account.
-  assertEquals(refused("order", { ...orderLine(), coa_revenue: 4140 }, "coa_revenue"), "account_required coa_revenue");
-  assertEquals(refused("invoice", invoiceLine(), "coa_revenue"), "account_required coa_revenue");
+  assertEquals(refused("order", { ...orderLine(), ledger_account: 4140 }, "ledger_account"), "account_required ledger_account");
+  assertEquals(refused("invoice", invoiceLine(), "ledger_account"), "account_required ledger_account");
   assertEquals(refused("purchase", purchaseLine(), "ledger_account"), "account_required ledger_account");
   assertEquals(refused("bill", billLine(), "ledger_account"), "account_required ledger_account");
   // A custom line that has no product is refused too (no side default either).
-  const custom = { ...orderLine(), uid: "custom-0b9e2f4a-0000-4000-8000-000000000009", coa_revenue: 4140 };
-  assertEquals(refused("order", custom, "coa_revenue"), "account_required coa_revenue");
-  // ...but a custom line's STORED `null` (until Phase 8 states 4800) echoes as no change.
-  const legacy = { ...custom, coa_revenue: null };
-  const echoed = applyLineEdit("order", legacy, diffLine("order", legacy, echo("order", legacy)), CTX);
-  assert(echoed.ok && echoed.line === legacy, "an echoed stored null is no edit");
+  const custom = { ...orderLine(), uid: "custom-0b9e2f4a-0000-4000-8000-000000000009", ledger_account: 4140 };
+  assertEquals(refused("order", custom, "ledger_account"), "account_required ledger_account");
   // Choosing an account is still an edit, on both sides.
-  assertEquals(edit("order", legacy, { ...echo("order", legacy), coa_revenue: 4800 }).coa_revenue, 4800);
+  assertEquals(edit("order", custom, { ...echo("order", custom), ledger_account: 4800 }).ledger_account, 4800);
   assertEquals(edit("purchase", purchaseLine(), { ...echo("purchase", purchaseLine()), ledger_account: 1400 }).ledger_account, 1400);
   // An uncounted kit header keeps its own rule: its `null` is the header mark, not a clear.
   const header = purchaseLine({ ledger_account: null });
@@ -334,7 +330,7 @@ Deno.test("applyLineEdit: a cleared account is REFUSED on both sides, never rese
   assertEquals(edit("order", tracked, { ...echo("order", tracked), uid_tracking_category: null }).uid_tracking_category, "trackcat000000000001");
 });
 
-Deno.test("checkCustomLineAccount: a receivable line's `coa_revenue` is null only on a custom line — stored and input, order and invoice (ruling 205)", () => {
+Deno.test("a receivable line states its account, a custom line included — stored and input, order and invoice", () => {
   const CUSTOM = "custom-0b9e2f4a-0000-4000-8000-000000000009";
   const issuePaths = (schema: z.ZodType, row: LineLike) => {
     const r = schema.safeParse(row);
@@ -349,9 +345,9 @@ Deno.test("checkCustomLineAccount: a receivable line's `coa_revenue` is null onl
   for (const [label, schema, row] of cases) {
     // Control: the base row parses, so a failure below is the refine's.
     assertEquals(issuePaths(schema, row()), [], `${label}: the base row parses`);
-    assertEquals(issuePaths(schema, { ...row(), coa_revenue: null }), ["coa_revenue"], `${label}: a product line with no account`);
-    assertEquals(issuePaths(schema, { ...row(), uid: CUSTOM, coa_revenue: null }), [], `${label}: a custom line keeps its null until Phase 8`);
-    assertEquals(issuePaths(schema, { ...row(), uid: CUSTOM, coa_revenue: 4800 }), [], `${label}: a custom line may state 4800`);
+    assertEquals(issuePaths(schema, { ...row(), ledger_account: null }), ["ledger_account"], `${label}: a product line with no account`);
+    assertEquals(issuePaths(schema, { ...row(), uid: CUSTOM, ledger_account: null }), ["ledger_account"], `${label}: a custom line with no account`);
+    assertEquals(issuePaths(schema, { ...row(), uid: CUSTOM, ledger_account: 4800 }), [], `${label}: a custom line may state 4800`);
   }
 });
 
@@ -539,7 +535,7 @@ Deno.test("ruling 204: every key of every line arm is REQUIRED — drop any one 
   }
   // Non-vacuity: the walk reached the keys ruling 204 is about.
   const invoiceKeys = Object.keys(seededInvoiceLine());
-  for (const k of ["units_from", "path_source_item", "out_of_service", "exchanged_for", "substituted_for", "quantity_per_parent", "xero_id"]) {
+  for (const k of ["units_from", "path_source_item", "out_of_service", "exchanged_for", "substituted_for", "quantity_per_parent", "crms_id"]) {
     assert(invoiceKeys.includes(k), `the invoice seed states ${k}`);
   }
 });

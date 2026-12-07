@@ -64,7 +64,7 @@ export interface XeroSyncState {
    * 🔴 **The body hash is a PURE SUPPRESSOR, and that is the property that makes
    * it safe.** It is only ever reached once the cheap gate has already fired, so
    * it can never *add* a push. That matters because the body is not a pure
-   * function of the document — it folds in `product.price.coa_revenue`,
+   * function of the document — it folds in `product.price.revenue_ledger_account`,
    * `product.xero_code`, the `tracking-categories` corpus and the `taxes` docs,
    * two of which ride process-lifetime memo caches with no TTL. As a suppressor,
    * two instances with divergent caches merely disagree about whether to skip;

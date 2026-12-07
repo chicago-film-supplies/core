@@ -3351,7 +3351,7 @@ Deno.test("isTaxableCoa: 4140 Pass Through is taxable, and the reason is not sym
 Deno.test("isTaxableCoa: an UNKNOWN coa is taxable — the asymmetry with the Xero push", () => {
   // The push uses `![4000,4200,4210].includes(coa ?? 0)`, i.e. unknown ⇒ NONE.
   // Mirroring that here would zero the tax on every ORDER line in the corpus,
-  // because an order line carries no `coa_revenue` at all. The gate must only
+  // because an order line carries no `ledger_account` at all. The gate must only
   // ever remove tax from a line it can positively identify as non-revenue.
   assertEquals(isTaxableCoa(undefined), true);
   assertEquals(isTaxableCoa(null), true);
@@ -3557,11 +3557,11 @@ Deno.test("calculateItemTax: a non-revenue COA taxes exactly like a revenue one"
   // Same line, three accounts, one answer. The middle one is where the retired
   // `isTaxableCoa` gate returned `[]`; the third is the `custom-`-line shape
   // that carries no account at all.
-  for (const coa_revenue of [4000, 4100, undefined] as const) {
-    const item = makeItem({ coa_revenue }, { taxes: [{ uid: "chi-rental-tax" }] });
+  for (const ledger_account of [4000, 4100, undefined] as const) {
+    const item = makeItem({ ledger_account }, { taxes: [{ uid: "chi-rental-tax" }] });
     const result = calculateItemTax(item, TAXES);
-    assertEquals(result.length, 1, `coa ${coa_revenue}`);
-    assertEquals(result[0].amount_cents, 1500, `coa ${coa_revenue}`);
+    assertEquals(result.length, 1, `coa ${ledger_account}`);
+    assertEquals(result[0].amount_cents, 1500, `coa ${ledger_account}`);
   }
 });
 
@@ -3572,11 +3572,11 @@ Deno.test("calculateItemPrice: the account does not move the total", () => {
   // in the same commit — `resolveXeroTaxType` no longer refuses a `TaxType` for
   // these accounts, so the two sides still agree. One alone recreates #409.
   const revenue = calculateItemPrice(
-    makeItem({ coa_revenue: 4000 }, { taxes: [{ uid: "chi-rental-tax" }] }),
+    makeItem({ ledger_account: 4000 }, { taxes: [{ uid: "chi-rental-tax" }] }),
     TAXES,
   );
   const nonRevenue = calculateItemPrice(
-    makeItem({ coa_revenue: 4100 }, { taxes: [{ uid: "chi-rental-tax" }] }),
+    makeItem({ ledger_account: 4100 }, { taxes: [{ uid: "chi-rental-tax" }] }),
     TAXES,
   );
   assertEquals(revenue.total_cents, 11500);

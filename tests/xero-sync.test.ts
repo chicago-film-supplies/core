@@ -43,7 +43,7 @@ Deno.test("xeroTaggedPaths: the invoice's set", () => {
     [
       "date",
       "due_date",
-      "items[].coa_revenue",
+      "items[].ledger_account",
       "items[].description",
       "items[].name",
       ...DISCOUNT_LEAVES,
@@ -83,7 +83,7 @@ Deno.test("xeroTaggedPaths: the order's (quote's) set", () => {
   assertEquals(
     xeroTaggedPaths(OrderSchema),
     [
-      "items[].coa_revenue",
+      "items[].ledger_account",
       "items[].description",
       "items[].name",
       ...DISCOUNT_LEAVES,
@@ -133,7 +133,7 @@ Deno.test("collectLeafPaths with inherit: one node under a tagged arm and an unt
 // ── the value walk ───────────────────────────────────────────────────
 
 const line = (uid: string, subtotal: number) => ({
-  uid, type: "rental", name: uid, quantity: 1, path: ["o", uid], coa_revenue: 4000, zero_priced: null,
+  uid, type: "rental", name: uid, quantity: 1, path: ["o", uid], ledger_account: 4000, zero_priced: null,
   uid_tracking_category: null,
   price: { subtotal_cents: subtotal, discount: null, taxes: [{ uid: "t", amount_cents: 10 }], total_cents: subtotal + 10 },
 });
@@ -154,7 +154,7 @@ Deno.test("xeroProjection: tagged leaves only, absent reads null, and a divider 
     subject: "Shoot",
     organization: { xero_id: "contact-1" },
     items: [{
-      uid: "tent", name: "tent", description: null, quantity: 1, zero_priced: null, coa_revenue: 4000,
+      uid: "tent", name: "tent", description: null, quantity: 1, zero_priced: null, ledger_account: 4000,
       uid_tracking_category: null,
       price: { subtotal_cents: 5000, discount: null, taxes: [{ uid: "t", amount_cents: 10, name: null, rate: null, type: null }], stated_cents: null },
     }],
@@ -179,10 +179,11 @@ Deno.test("xeroProjectionHash: the stored form is byte-stable", () => {
   // window (F16 Rollout; moved again by 6e-0b4 tagging `description`, and by
   // ruling 189 tagging `price.stated_cents`, spec C1: an absent tagged leaf
   // projects as `null`, so every stored invoice, bill and quote hash moves and
-  // api-cloudrun re-stamps the watermarks with no Xero write). FNV-1a 48 of the
+  // api-cloudrun re-stamps the watermarks with no Xero write; W2 renames the
+  // account key, re-stamped the same way at the cutover). FNV-1a 48 of the
   // canonical projection.
   assertEquals(inv(), hash48(canonicalJson(xeroProjection(InvoiceSchema, invoice()))));
-  assertEquals(inv(), "p7cpzc1sw");
+  assertEquals(inv(), "20kx5eke0h");
   assertEquals(billingXeroProjectionHash("payable", bill()), "2crghrk5q8");
 });
 
@@ -224,7 +225,7 @@ Deno.test("billingXeroSyncStatus receivable: every line leaf the body reads move
     { name: "Tent XL" },
     { description: "Tent, 20x20" },
     { quantity: 2 },
-    { coa_revenue: 4100 },
+    { ledger_account: 4100 },
     { uid_tracking_category: "cat-grip" },
     { zero_priced: false },
     { price: { ...line("tent", 5000).price, subtotal_cents: 5001 } },

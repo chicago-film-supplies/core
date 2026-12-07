@@ -6,7 +6,7 @@ import { assert, assertEquals } from "@std/assert";
 import { INVOICE_FIELD_CLASSES, INVOICE_FIELD_FREEZE, type InvoiceFieldClass, type InvoiceStatusType, type Side } from "../src/schemas/mod.ts";
 import { billingLineMoneyAgrees, frozenBillingChanges, frozenBillingMessage } from "../src/utils/billing-freeze.ts";
 
-const ACCOUNT = { receivable: "coa_revenue", payable: "ledger_account" } as const;
+const ACCOUNT = { receivable: "ledger_account", payable: "ledger_account" } as const;
 const WHO = { receivable: "organization", payable: "supplier" } as const;
 
 const line = (side: Side, uid: string, over: Record<string, unknown> = {}) => ({

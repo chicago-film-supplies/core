@@ -655,7 +655,7 @@ Deno.test("core#120: an order that is ONLY over-billed is offered the credit, no
   const pair = { uid: "dest", dates: { charge_windows: [window] } };
   const cam = (path: string[], quantity: number) => ({
     uid: "cam", type: "rental", name: "cam", description: "", quantity, path,
-    stock_method: "reserve", zero_priced: false, uid_tax_class: "TaxC1assDefau1tAAAAA",
+    stock_method: "reserve", zero_priced: false, ledger_account: 4000, uid_tax_class: "TaxC1assDefau1tAAAAA",
     price: {
       ...fdwPrice(1000, 5),
       subtotal_cents: 0,
@@ -717,7 +717,7 @@ const ADV_PAIR = { uid: "dest", dates: { charge_windows: [ADV_WINDOW] } };
 /** A rental line at `path`, priced as core#120's fixture prices it. */
 const advLine = (uid: string, path: string[], quantity: number) => ({
   uid, type: "rental", name: uid, description: "", quantity, path,
-  stock_method: "reserve", zero_priced: false, uid_tax_class: "TaxC1assDefau1tAAAAA",
+  stock_method: "reserve", zero_priced: false, ledger_account: 4000, uid_tax_class: "TaxC1assDefau1tAAAAA",
   price: { ...fdwPrice(1000, 5), subtotal_cents: 0, subtotal_discounted_cents: 0, discount: null, taxes: [], total_cents: 0, replacement_cents: 1000 },
 });
 const DEST_DIVIDER = { uid: "dest", type: "destination", name: "Venue", description: "", path: ["dest"] };

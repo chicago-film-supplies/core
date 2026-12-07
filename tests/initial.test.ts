@@ -202,7 +202,7 @@ Deno.test("getInitialValues — product price has correct structure", () => {
   assertEquals("taxes" in (price ?? {}), false);
   assertEquals(price?.discountable, true);
   // COA revenue codes are numeric — JS sorts object keys numerically, so first is 2210
-  assertEquals(price?.coa_revenue, 2210);
+  assertEquals(price?.revenue_ledger_account, 2210);
 });
 
 Deno.test("getInitialValues — order item input schema works", () => {

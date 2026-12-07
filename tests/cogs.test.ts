@@ -21,7 +21,7 @@ const WEEK: CogsActivationEntryType = {
   trigger: "activation",
   uid: "5f1d1b62-2c1a-4e8b-9d0e-7a6b5c4d3e2f",
   label: "Vision hotspot line",
-  coa_cost: 5100,
+  cost_ledger_account: 5100,
   provider: { uid: "VisionComms000000000", name: "Vision Communications" },
   ownership: "supplier",
   uid_price_formula: "VisionWeeklyFormula0",
@@ -36,7 +36,7 @@ const MONTH: CogsActivationEntryType = {
   ...WEEK,
   uid: "8a7b6c5d-4e3f-4a1b-9c2d-1e0f9a8b7c6d",
   label: "Verizon line",
-  coa_cost: 5150,
+  cost_ledger_account: 5150,
   provider: { uid: "Verizon0000000000000", name: "Verizon" },
   ownership: "cfs",
   uid_price_formula: "VerizonMonthlyFormul",
@@ -49,12 +49,12 @@ const MONTH: CogsActivationEntryType = {
 
 Deno.test("effectiveCogs: a sale product with no sale entry relieves to the derived 5000 default", () => {
   const got = effectiveCogs({ type: "sale" });
-  assertEquals(got, [{ trigger: "sale", formula: "average_cost", label: "Inventory relief", coa_cost: DEFAULT_SALE_COA_COST }]);
+  assertEquals(got, [{ trigger: "sale", formula: "average_cost", label: "Inventory relief", cost_ledger_account: DEFAULT_SALE_COA_COST }]);
   assertEquals(DEFAULT_SALE_COA_COST, 5000, "byte-identical to the literal the Xero item body sent");
 });
 
 Deno.test("effectiveCogs: a stored sale entry wins; a rental gets no sale default; activation entries pass through", () => {
-  const own = { trigger: "sale" as const, formula: "average_cost" as const, label: "Packaging", coa_cost: 5600 as const };
+  const own = { trigger: "sale" as const, formula: "average_cost" as const, label: "Packaging", cost_ledger_account: 5600 as const };
   assertEquals(effectiveCogs({ type: "sale", cogs: [own] }), [own]);
   assertEquals(effectiveCogs({ type: "rental" }), []);
   assertEquals(effectiveCogs({ type: "rental", cogs: [WEEK] }), [WEEK]);
@@ -71,14 +71,14 @@ Deno.test("cogsActivationEntry: finds by uid, never a sale entry", () => {
 
 Deno.test("CogsEntry: the union makes provider, ownership, formula, rates and uid required on activation and absent on sale", () => {
   assert(CogsEntry.safeParse(WEEK).success);
-  assert(CogsEntry.safeParse({ trigger: "sale", formula: "average_cost", label: "Relief", coa_cost: 5000 }).success);
+  assert(CogsEntry.safeParse({ trigger: "sale", formula: "average_cost", label: "Relief", cost_ledger_account: 5000 }).success);
   const { rates: _r, ...noRates } = WEEK;
   assert(!CogsEntry.safeParse(noRates).success, "an activation entry states its rates");
   assert(!CogsEntry.safeParse({ ...WEEK, rates: [] }).success, "at least one rate");
   const { uid_price_formula: _f, ...noFormula } = WEEK;
   assert(!CogsEntry.safeParse(noFormula).success, "an activation entry names its formula");
-  assert(!CogsEntry.safeParse({ trigger: "sale", formula: "average_cost", label: "R", coa_cost: 5000, provider: WEEK.provider }).success);
-  assert(!CogsEntry.safeParse({ ...WEEK, coa_cost: 6201 }).success, "6201 is not a Direct Costs account");
+  assert(!CogsEntry.safeParse({ trigger: "sale", formula: "average_cost", label: "R", cost_ledger_account: 5000, provider: WEEK.provider }).success);
+  assert(!CogsEntry.safeParse({ ...WEEK, cost_ledger_account: 6201 }).success, "6201 is not a Direct Costs account");
   assert(!CogsEntry.safeParse({ ...WEEK, rate_cents: 4500 }).success, "the retired rate_cents key is refused");
 });
 
@@ -106,7 +106,7 @@ Deno.test("Product.cogs: absent-only, one sale entry at most, activation uids un
   const product = getTestDoc(ProductSchema, {}, { now: mockTimestamp });
   assertEquals("cogs" in product, false, "a fixture states no cost rules");
   assert(ProductSchema.safeParse({ ...product, cogs: [WEEK, MONTH] }).success);
-  const sale = { trigger: "sale", formula: "average_cost", label: "R", coa_cost: 5000 };
+  const sale = { trigger: "sale", formula: "average_cost", label: "R", cost_ledger_account: 5000 };
   assert(!ProductSchema.safeParse({ ...product, cogs: [sale, sale] }).success);
   assert(!ProductSchema.safeParse({ ...product, cogs: [WEEK, { ...MONTH, uid: WEEK.uid }] }).success);
   assert(!ProductSchema.safeParse({ ...product, cogs: null }).success, "storage never holds null");

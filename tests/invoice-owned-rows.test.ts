@@ -44,7 +44,7 @@ const PF: OrderInvoiceFieldSync = { holidays: [], isHandled: () => false };
 function line(uid: string, path: string[], quantity = 1, baseCents = 1000): LineItem {
   return {
     uid, type: "rental", name: uid, description: "", quantity, path,
-    stock_method: "reserve", zero_priced: false, uid_tax_class: "TaxC1assDefau1tAAAAA",
+    stock_method: "reserve", zero_priced: false, ledger_account: 4000, uid_tax_class: "TaxC1assDefau1tAAAAA",
     price: {
       ...fdwPrice(baseCents, 5),
       subtotal_cents: baseCents * quantity,

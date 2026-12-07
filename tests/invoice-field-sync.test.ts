@@ -84,7 +84,7 @@ function line(uid: string, dest: string, over: { quantity?: number; name?: strin
   return {
     uid,
     type: "rental",
-    uid_tax_class: TAX_CLASS,
+    ledger_account: 4000, uid_tax_class: TAX_CLASS,
     name: over.name ?? "Folding chair",
     description: "",
     quantity: over.quantity ?? 2,
@@ -187,19 +187,19 @@ Deno.test("per field: a line the order MOVED appears once, at its new path, keep
   };
   const inv = invoiceOf(prev);
   const stored = rows(inv.items).find((r) => r.uid === CHAIR)!;
-  Object.assign(stored, { quantity: 4, xero_id: "LineXero", coa_revenue: 4010 });
+  Object.assign(stored, { quantity: 4, crms_id: 91, ledger_account: 4010 });
 
   const moved = lineAt(sync(prev, next, inv, FIELD).scopedItems, CHAIR);
   assertEquals(moved.length, 1, "one line, not two");
   assertEquals(moved[0].path, [ORDER, DEST_B, CHAIR]);
-  assertEquals([moved[0].quantity, moved[0].xero_id, moved[0].coa_revenue, moved[0].name], [4, "LineXero", 4010, "Moved chair"]);
+  assertEquals([moved[0].quantity, moved[0].crms_id, moved[0].ledger_account, moved[0].name], [4, 91, 4010, "Moved chair"]);
 });
 
 Deno.test("per field: when the order did not change, the scope comes back unchanged", () => {
   const d = dates(...WINDOW, 0);
   const order = { items: [divider(DEST_A), line(CHAIR, DEST_A), line(LAMP, DEST_A)], destinations: [pair(DEST_A, d)] };
   const inv = invoiceOf(order);
-  Object.assign(rows(inv.items).find((r) => r.uid === CHAIR)!, { quantity: 7, xero_id: "x" });
+  Object.assign(rows(inv.items).find((r) => r.uid === CHAIR)!, { quantity: 7, crms_id: 92 });
   (inv.destinations[0] as unknown as Record<string, unknown>).jurisdiction = "rantoul";
 
   const out = sync(order, structuredClone(order), inv, FIELD);

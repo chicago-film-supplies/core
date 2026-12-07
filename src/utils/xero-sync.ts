@@ -445,10 +445,8 @@ export interface XeroLineRefs {
  * carries**, on both sides and every role (6e-0b4 K2.3, replacing the
  * receivable-only `xeroAccrecLineRefs`).
  *
- * - **Account: the caller's.** The line's posting account differs by side
- *   (`coa_revenue ?? product's ?? 4800` on a receivable initiator or billing
- *   line until Phase 8, `ledger_account` everywhere else), and a side branch
- *   here is what `SIDE_COMPARISON_RE` refuses, so the caller passes it.
+ * - **Account: the caller's**, the line's own `ledger_account` on every role and
+ *   side: nothing falls back to a product's or to 4800.
  * - **Tracking: the line's category's option when Xero still knows it, else
  *   the product's** (owner, 2026-10-26). The option is looked up from the
  *   line's `uid_tracking_category` through `optionByCategoryUid` at build time;

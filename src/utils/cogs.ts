@@ -35,7 +35,7 @@ export const DEFAULT_SALE_COA_COST = 5000;
 /**
  * A product's cost rules as every reader must see them: the stored `cogs`,
  * plus the TYPE default — a `sale` product with no stored `sale` entry gets
- * `{ trigger: "sale", formula: "average_cost", coa_cost: 5000 }`.
+ * `{ trigger: "sale", formula: "average_cost", cost_ledger_account: 5000 }`.
  *
  * The default is derived rather than stored because stamping it would be a
  * write to every sale product, and each product write fans out to a Xero item
@@ -45,7 +45,7 @@ export function effectiveCogs(product: Pick<Product, "type" | "cogs">): CogsEntr
   const stored = product.cogs ?? [];
   if (product.type !== "sale" || stored.some((e) => e.trigger === "sale")) return [...stored];
   return [
-    { trigger: "sale", formula: "average_cost", label: "Inventory relief", coa_cost: DEFAULT_SALE_COA_COST },
+    { trigger: "sale", formula: "average_cost", label: "Inventory relief", cost_ledger_account: DEFAULT_SALE_COA_COST },
     ...stored,
   ];
 }

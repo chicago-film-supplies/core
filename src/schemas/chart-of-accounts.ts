@@ -22,7 +22,7 @@
  * cards and a dead account) and **one is non-numeric** (`2105-OLD`). Those six
  * are not mirrored. The boundary is structural rather than a judgment about
  * relevance: CFS references an account by numeric code everywhere it matters
- * (`String(coa_revenue)` becomes Xero's `AccountCode` on every pushed line), and
+ * (`String(ledger_account)` becomes Xero's `AccountCode` on every pushed line), and
  * an account with no numeric code cannot be referenced by a document line at all.
  * Keeping `code` an int also keeps it usable as Typesense's
  * `default_sorting_field`.

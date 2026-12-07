@@ -420,8 +420,8 @@ Deno.test("🔴 the revenue COA does not change what a line is taxed", () => {
   // allowed; absent is the `custom-`-line shape. One answer, three accounts,
   // under every jurisdiction.
   for (const destinations of [[at("Chicago")], [at("Frankfort")], [at("Rantoul")]]) {
-    const answers = ([4000, 4700, undefined] as const).map((coa_revenue) => {
-      const items = [makeItem({ coa_revenue })];
+    const answers = ([4000, 4700, undefined] as const).map((ledger_account) => {
+      const items = [makeItem({ ledger_account })];
       materialize(items, ctx({ destinations }));
       return px(items[0]).taxes.map((t) => t.uid);
     });
@@ -431,13 +431,13 @@ Deno.test("🔴 the revenue COA does not change what a line is taxed", () => {
   }
 });
 
-Deno.test("an ABSENT coa_revenue is not a special case any more", () => {
-  // It used to be load-bearing: order lines carry no `coa_revenue` at all — it
+Deno.test("an ABSENT ledger_account is not a special case any more", () => {
+  // It used to be load-bearing: order lines carry no `ledger_account` at all — it
   // lives on the product — so "unknown means taxable" was what kept the gate
   // from zeroing the tax on the entire order corpus. With no gate, `null` and
   // absent are simply not consulted.
   const noCoa = [makeItem()];
-  assertEquals(noCoa[0].coa_revenue ?? null, null);
+  assertEquals(noCoa[0].ledger_account ?? null, null);
   materialize(noCoa, ctx());
   assertEquals(px(noCoa[0]).taxes.length, 1);
 });

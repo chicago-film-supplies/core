@@ -10,7 +10,7 @@
  */
 
 import type {
-  COARevenueType,
+  COACodeType,
   ExchangedForEntryType,
   DiscountType,
   PriceModifierType,
@@ -154,29 +154,20 @@ export interface LineItem {
   uid_order?: string | null;
   /**
    * Revenue chart-of-accounts code — **where the line's income POSTS in Xero**.
-   * Stored on order and invoice lines alike (`LinePostingCore`); optional here
+   * Stored on order and invoice lines alike (`LedgerPostingCore`); optional here
    * because this shadow also types lines still being built.
    *
    * ⚠️ It does **not** decide taxability, and until 2026-08-20 it did. Owner:
    * *"an item's tax is item type × jurisdiction, it has nothing to do with
    * coa."* {@link isTaxableCoa} is the retired gate.
    *
-   * `COARevenueType`, not `number` — every schema that stores this field
-   * (`OrderDocLineItem`, `InvoiceDocLineItemType`, and the product) types it with
-   * `COARevenueEnum`, so a bare `number` here made this type *not* a supertype
-   * of the three it claims to generalise: a `LineItem` was not assignable to an
-   * `InvoiceDocLineItemType` on this one field, and the first projection that had to
-   * emit it hit TS2322.
-   *
-   * The looser `number` is still correct one layer down, on
-   * {@link PricingItem.coa_revenue} — that is the *input* surface, where an
-   * unresolved product COA legitimately arrives before anything has validated
-   * it, and {@link isTaxableCoa} keeps its `number` parameter for the same
-   * reason. Narrowing here does not narrow that: `COARevenueType` is a subtype
-   * of `number`, so a `LineItem` still satisfies `PricingItem`.
+   * `COACodeType`, the widest a stored line names: this type generalises both
+   * sides' rows. A receivable line narrows it to the revenue accounts
+   * (`ReceivableLedgerAccount`, `schemas/_items.ts`), and `null` is a payable
+   * kit header's (`isKitHeaderLine`).
    */
-  coa_revenue?: COARevenueType | null;
-  /** The line's tracking category (`LinePostingCore`) — a `tracking-categories` uid. */
+  ledger_account?: COACodeType | null;
+  /** The line's tracking category (`LedgerPostingCore`) — a `tracking-categories` uid. */
   uid_tracking_category?: string | null;
   /**
    * A PAYABLE line's stated net (purchase, bill and credit lines; the
@@ -287,7 +278,7 @@ export interface PricingItem {
    * pricing pipeline reads it any more, so an unresolved one no longer changes
    * a price; the Xero push still needs it for `AccountCode`.
    */
-  coa_revenue?: number | null;
+  ledger_account?: number | null;
 }
 
 /** A {@link PricingItem} that has passed {@link isPreTaxPricingItem}. */
@@ -1130,14 +1121,12 @@ export const TAXABLE_REVENUE_COAS: readonly number[] = [4000, 4140, 4200, 4210];
  * where CFS computed a tax it then told Xero not to charge and the difference
  * stood as a phantom `amount_due` on 19 invoices / $2,741.78.
  *
- * What it is FOR now: explaining the corpus the gate shaped. The invoice-sync
- * `coa_untaxes` arm (`@cfs/core/utils/invoices`) reads it to say why a frozen
- * invoice line carries no tax while its order line does. That is a statement
- * about documents already written.
+ * What it is FOR now: explaining the corpus the gate shaped — why a frozen
+ * invoice line carries no tax while its order line does.
  *
  * **`null`/`undefined` meant UNKNOWN, and unknown was TAXABLE** — the opposite
  * of the Xero push's `![4000, 4200, 4210].includes(coa ?? 0)`. That asymmetry
- * was deliberate (an order line carries no `coa_revenue` at all, so folding
+ * was deliberate (an order line carried no account at all then, so folding
  * unknown into "untaxable" would have zeroed the tax on every order line in the
  * corpus) and it is preserved here, because a historical explanation has to
  * reproduce the rule that ran — not a tidier one.

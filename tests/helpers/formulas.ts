@@ -110,8 +110,13 @@ export function businessDayWindow(days: number, startYmd = "2026-01-05"): { star
 export function catalogPrice(formula: PricingFormula, amountCents: number): {
   uid_price_formula: string;
   rates: { rate_key: string; amount_cents: number }[];
+  revenue_ledger_account: number;
 } {
-  return { uid_price_formula: formula.uid, rates: [{ rate_key: formula.segments[0].rate_key, amount_cents: amountCents }] };
+  return {
+    uid_price_formula: formula.uid,
+    rates: [{ rate_key: formula.segments[0].rate_key, amount_cents: amountCents }],
+    revenue_ledger_account: 4000,
+  };
 }
 
 /**

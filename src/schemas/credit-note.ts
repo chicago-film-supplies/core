@@ -258,7 +258,7 @@ const CreditNoteDocItemPriceSchema: z.ZodType<CreditNoteDocItemPrice> = z.strict
 /**
  * A credited line.
  *
- * **`coa_revenue` is required, not optional.** A credit spanning lines with
+ * **`ledger_account` is required, not optional.** A credit spanning lines with
  * different revenue accounts (#1689 hits 4000 and 4100; #1322 is all 4210)
  * cannot be posted correctly from a document-level amount, and apportioning it
  * afterwards is inferring cause from effect — the thing `schemas/transaction.ts` warns
@@ -275,7 +275,7 @@ const CreditNoteDocItemPriceSchema: z.ZodType<CreditNoteDocItemPrice> = z.strict
  *
  * They are routinely different, and collapsing them loses real information.
  * Measured on the live tenant: CN-1009 writes off 35 lines whose products are
- * rentals — `product.price.coa_revenue` 4000 Rental Income — and every one of
+ * rentals — `product.price.revenue_ledger_account` 4000 Rental Income — and every one of
  * them posts to **6900 Bad Debt**. Store only the posting account and the
  * revenue attribution that tracking-category rollups and the tax tables depend
  * on is gone; store only the revenue account and the write-off is invisible.
@@ -287,7 +287,7 @@ const CreditNoteDocItemPriceSchema: z.ZodType<CreditNoteDocItemPrice> = z.strict
  * - **`ledger_account`** — where this credit lands in the ledger. Any account in
  *   the `chart-of-accounts` catalog, including the expense range, which is
  *   exactly why it cannot be `COARevenueEnum`: that enum is shared with
- *   `Product.price.coa_revenue`, and widening it would make a catalog product
+ *   `Product.price.revenue_ledger_account`, and widening it would make a catalog product
  *   whose revenue account is Bad Debt Expense representable.
  */
 export interface CreditNoteDocLineItem {
@@ -299,14 +299,14 @@ export interface CreditNoteDocLineItem {
   price: CreditNoteDocItemPrice;
   /**
    * The account this credit posts to (ruling 34: `ledger_account`, one posting
-   * key on both sides; it replaced `coa_posting`). See
+   * key on both sides; it replaced the old posting key). See
    * {@link deriveCreditPostingAccount}: new notes derive it, history stores what
    * actually happened.
    */
   ledger_account: COACodeType;
   /**
    * The revenue account of the thing credited (ruling 34; it replaced
-   * `coa_revenue`). AR only: an AR credit can post away from the revenue it
+   * the old revenue key). AR only: an AR credit can post away from the revenue it
    * reverses (bad debt to 6900), so it records both accounts. **Nullable**,
    * matching `InvoiceDocLineItemType`: a credit can be raised on a free-text
    * line with no catalog product behind it (CN-1012's sole line has no
@@ -320,7 +320,6 @@ export interface CreditNoteDocLineItem {
    * no tracking today; the line carries the uid so it can.
    */
   uid_tracking_category: string | null;
-  xero_id: string | null;
   /**
    * **The billing document this line credits** (ruling 34, one name on both
    * sides): an invoice's uid here, a bill's on a supplier credit. Set together
@@ -446,7 +445,6 @@ const CreditNoteDocLineItemInner = z.strictObject({
   ledger_account: COACode,
   source_ledger_account: COARevenueEnum.nullable(),
   uid_tracking_category: FirestoreId.nullable(),
-  xero_id: XeroId.nullable(),
   // The payable pair's spelling (`purchase-bill.ts`), paired-presence refined below.
   // Required, `null` on an unpointed line (ruling 204 Q2, 204c).
   uid_billing: FirestoreId.nullable(),

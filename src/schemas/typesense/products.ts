@@ -3,11 +3,11 @@ import type { TypesenseCollectionConfig } from "./types.ts";
 /** Typesense collection config for products. */
 export const products: TypesenseCollectionConfig = {
   alias: "products",
-  version: 16,
+  version: 17,
   firestoreCollection: "products",
-  collectionName: "products_v16",
+  collectionName: "products_v17",
   schema: {
-    name: "products_v16",
+    name: "products_v17",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -37,7 +37,7 @@ export const products: TypesenseCollectionConfig = {
       // built from the hit prices at $0.
       { name: "price.base_percent", type: "float", optional: true },
       { name: "price.replacement_cents", type: "int64", optional: true, money: true },
-      { name: "price.coa_revenue", type: "int32", facet: true, optional: true },
+      { name: "price.revenue_ledger_account", type: "int32", facet: true, optional: true },
       { name: "price.discountable", type: "bool", facet: true, optional: true },
       { name: "webshop", type: "object", optional: true },
       { name: "webshop.available", type: "bool", facet: true, optional: true },
@@ -89,7 +89,7 @@ export const products: TypesenseCollectionConfig = {
       { name: "components.price.rates.rate_key", type: "string[]", facet: true, optional: true },
       { name: "components.price.rates.amount_cents", type: "int64[]", optional: true, money: true },
       { name: "components.price.replacement_cents", type: "int64[]", optional: true, money: true },
-      { name: "components.price.coa_revenue", type: "int32[]", facet: true, optional: true },
+      { name: "components.price.revenue_ledger_account", type: "int32[]", facet: true, optional: true },
       { name: "components.price.discountable", type: "bool[]", facet: true, optional: true },
       { name: "component_of", type: "object[]", optional: true },
       { name: "component_of.uid", type: "string[]", optional: true },
@@ -114,7 +114,7 @@ export const products: TypesenseCollectionConfig = {
       { name: "component_of.price.rates.rate_key", type: "string[]", facet: true, optional: true },
       { name: "component_of.price.rates.amount_cents", type: "int64[]", optional: true, money: true },
       { name: "component_of.price.replacement_cents", type: "int64[]", optional: true, money: true },
-      { name: "component_of.price.coa_revenue", type: "int32[]", facet: true, optional: true },
+      { name: "component_of.price.revenue_ledger_account", type: "int32[]", facet: true, optional: true },
       { name: "component_of.price.discountable", type: "bool[]", facet: true, optional: true },
       { name: "crms_stock_level_ids", type: "int64[]", optional: true },
       // `images` is declared as a nested object array, NOT as the flat

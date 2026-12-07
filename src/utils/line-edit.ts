@@ -24,8 +24,7 @@
  * the pricer owns, and `.meta({ server_owned: true })` (ruling 197) what a
  * client may echo but never change.
  *
- * Pure and side-generic; the per-side differences are entries in
- * {@link LINE_EDIT_SIDES}, never a branch on the document.
+ * Pure and side-generic.
  *
  * ⚠️ The returned line's DERIVED money (`subtotal_cents`, `taxes`, `total_cents`)
  * is stale by design: the writer prices the whole document (`priceDocument`).
@@ -62,23 +61,6 @@ export type LineEditGrain = typeof LINE_EDIT_GRAINS[number];
 
 /** The meta key marking a key a client may echo but never change (ruling 197). */
 export const SERVER_OWNED_META_KEY = "server_owned";
-
-/**
- * **What differs per SIDE, as entries** (ruling 33): the line's posting key, and
- * which rows are UNCOUNTED (carry no money and no account: a payable kit header,
- * `isKitHeaderLine`; the receivable side has none).
- */
-export const LINE_EDIT_SIDES: {
-  readonly [S in Side]: {
-    /** The line key naming the account it posts to. */
-    readonly account: "coa_revenue" | "ledger_account";
-    /** Is this stored row uncounted — no money, no account? */
-    readonly uncounted: (row: object) => boolean;
-  };
-} = {
-  receivable: { account: "coa_revenue", uncounted: () => false },
-  payable: { account: "ledger_account", uncounted: (row) => isKitHeaderLine(row) },
-};
 
 const GRAINS: {
   readonly [G in LineEditGrain]: {
@@ -331,10 +313,9 @@ function productUidOf(line: LineLike): string | null {
  * **Apply one change to one stored row** — the edited row, or every refusal.
  *
  * - A change to a `server_owned` key is refused (ruling 197).
- * - An UNCOUNTED row ({@link LINE_EDIT_SIDES}) takes no money and no account.
+ * - An UNCOUNTED row (a payable kit header, `isKitHeaderLine`) takes no money and no account.
  * - A COUNTED row's account may not be cleared (`account_required`, ruling
- *   205): no server fills an account, on either side. An echoed stored `null`
- *   (a custom receivable line, until Phase 8 states 4800) is no change.
+ *   205): no server fills an account, on either side.
  * - A cleared tracking category resets to the product's (none on a custom line).
  * - **A STATED line:** a change to its gross, quantity or discount terms — or a
  *   switch to stated — restates its discount cents through `applyDiscountTerms`
@@ -355,20 +336,19 @@ export function applyLineEdit(
   change: LineChange,
   ctx: LineEditContext,
 ): LineEditResult {
-  const side = LINE_EDIT_SIDES[GRAINS[grain].side];
   const refusals: LineEditRefusal[] = [];
   const serverOwned = new Set(lineEditKeys(grain).serverOwned);
-  const uncounted = side.uncounted(stored);
+  const uncounted = isKitHeaderLine(stored);
   for (const f of change.fields) {
     const path = f.key.split(".");
     if (serverOwned.has(f.key)) {
       refusals.push({ code: "server_owned", path, message: `${f.key} is the server's; a submitted row may echo it but not change it` });
     }
     const putsMoney = MONEY_KEYS.has(f.key) && !same(f.to, null) && !(f.key === "price.rates" && Array.isArray(f.to) && f.to.length === 0);
-    if (uncounted && (putsMoney || (f.key === side.account && f.to !== null))) {
+    if (uncounted && (putsMoney || (f.key === "ledger_account" && f.to !== null))) {
       refusals.push({ code: "uncounted_row", path, message: "an uncounted row carries no account or amount" });
     }
-    if (!uncounted && f.key === side.account && f.to === null) {
+    if (!uncounted && f.key === "ledger_account" && f.to === null) {
       refusals.push({ code: "account_required", path, message: "a line states the account it posts to; choose one rather than clearing it" });
     }
   }

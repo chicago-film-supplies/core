@@ -33,7 +33,7 @@ const CONTEXT: DocumentDiffContext = { formulas: FORMULAS, holidays: [] };
 function line(uid: string, path: string[], quantity: number, baseCents: number, extra: Record<string, unknown> = {}): LineItem {
   return {
     uid, type: "rental", name: uid, description: "", quantity, path,
-    stock_method: "reserve", zero_priced: false, uid_tax_class: "TaxC1assDefau1tAAAAA",
+    stock_method: "reserve", zero_priced: false, ledger_account: 4000, uid_tax_class: "TaxC1assDefau1tAAAAA",
     price: {
       ...fdwPrice(baseCents, 5),
       subtotal_cents: baseCents * quantity,

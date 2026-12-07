@@ -94,7 +94,7 @@ Deno.test("ProductSchema validates with components", () => {
         price: {
           ...datedPrice(FIXED, 0),
           replacement_cents: 10000,
-          coa_revenue: 4000,
+          revenue_ledger_account: 4000,
           discountable: false,
         },
       },
@@ -164,7 +164,7 @@ Deno.test("ProductSchema rejects rental component without price.replacement_cent
         stock_method: "bulk",
         crms_id: 200,
         quantity: 2,
-        price: { ...datedPrice(FIXED, 0), coa_revenue: 4000, discountable: false },
+        price: { ...datedPrice(FIXED, 0), revenue_ledger_account: 4000, discountable: false },
       },
     ],
   };
@@ -186,7 +186,7 @@ Deno.test("ProductSchema accepts rental component with stock_method none and no 
         stock_method: "none",
         crms_id: 200,
         quantity: 1,
-        price: { ...datedPrice(FIXED, 0), coa_revenue: 4000, discountable: false },
+        price: { ...datedPrice(FIXED, 0), revenue_ledger_account: 4000, discountable: false },
       },
     ],
   };
@@ -252,7 +252,7 @@ const validCreateInput = {
     // Required on the create input as of Wave 5b — `4000` is what rentals
     // actually carry in prod. Stated in the shared fixture so the negative
     // cases below still fail for the reason each one names.
-    coa_revenue: 4000 as const,
+    revenue_ledger_account: 4000 as const,
     discountable: true,
   },
   webshop: { available: false },
@@ -328,7 +328,7 @@ Deno.test("CreateProductInput requires price.replacement_cents for rental compon
     quantity: 2,
     price: {
       ...datedPrice(FIXED, 0),
-      coa_revenue: 4000,
+      revenue_ledger_account: 4000,
       discountable: false,
     },
   };
@@ -492,20 +492,20 @@ Deno.test("deriveProductImageUuids: follows images order, cutout beside its orig
   );
 });
 
-Deno.test("price.coa_revenue is REQUIRED on the document and on BOTH inputs", () => {
+Deno.test("price.revenue_ledger_account is REQUIRED on the document and on BOTH inputs", () => {
   // 568/568 in prod and dev carry the key (2026-08-23, `orderBy`
   // key-presence). Each arm drops exactly one field from an otherwise valid
-  // value, so this asserts `coa_revenue` rather than "something is missing".
-  const { coa_revenue: _a, ...priceWithoutCoa } = validProduct.price;
+  // value, so this asserts `revenue_ledger_account` rather than "something is missing".
+  const { revenue_ledger_account: _a, ...priceWithoutCoa } = validProduct.price;
   assertEquals(ProductSchema.safeParse({ ...validProduct, price: priceWithoutCoa }).success, false);
   assertEquals(ProductSchema.safeParse(validProduct).success, true);
 
-  const { coa_revenue: _b, ...createPriceWithoutCoa } = validCreateInput.price;
+  const { revenue_ledger_account: _b, ...createPriceWithoutCoa } = validCreateInput.price;
   assertEquals(CreateProductInput.safeParse({ ...validCreateInput, price: createPriceWithoutCoa }).success, false);
   assertEquals(CreateProductInput.safeParse(validCreateInput).success, true);
 
   // The UPDATE input is the one that mattered: `price` there is a WHOLE-OBJECT
-  // replacement, so an update omitting `coa_revenue` used to erase the stored
+  // replacement, so an update omitting `revenue_ledger_account` used to erase the stored
   // account rather than leave it alone.
   const update = { uid: validProduct.uid, version: 0, price: validCreateInput.price };
   assertEquals(UpdateProductInput.safeParse(update).success, true);
@@ -526,12 +526,12 @@ Deno.test("price.coa_revenue is REQUIRED on the document and on BOTH inputs", ()
     stock_method: "bulk",
     crms_id: 200,
     quantity: 2,
-    price: { ...datedPrice(FIXED, 0), replacement_cents: 10000, coa_revenue: 4000, discountable: false },
+    price: { ...datedPrice(FIXED, 0), replacement_cents: 10000, revenue_ledger_account: 4000, discountable: false },
   };
   assertEquals(ComponentSchema.safeParse(component).success, true);
-  const { coa_revenue: _c, ...componentPriceWithoutCoa } = component.price;
+  const { revenue_ledger_account: _c, ...componentPriceWithoutCoa } = component.price;
   const refused = ComponentSchema.safeParse({ ...component, price: componentPriceWithoutCoa });
-  assertEquals(refused.error?.issues.map((i) => i.path.join(".")), ["price.coa_revenue"]);
+  assertEquals(refused.error?.issues.map((i) => i.path.join(".")), ["price.revenue_ledger_account"]);
 });
 
 Deno.test("components require inclusion_type, price_overridden and zero_priced; component_of requires none", () => {
@@ -565,7 +565,7 @@ Deno.test("components require inclusion_type, price_overridden and zero_priced; 
     stock_method: "bulk",
     crms_id: 200,
     quantity: 2,
-    price: { ...datedPrice(FIXED, 0), replacement_cents: 10000, coa_revenue: 4000, discountable: false },
+    price: { ...datedPrice(FIXED, 0), replacement_cents: 10000, revenue_ledger_account: 4000, discountable: false },
   };
 
   assertEquals(ComponentSchema.safeParse(backRef).success, true);
@@ -620,7 +620,7 @@ const componentBaseForEcho = {
   stock_method: "bulk",
   crms_id: 300,
   quantity: 1,
-  price: { ...datedPrice(FIXED, 2500), replacement_cents: 10000, coa_revenue: 4000, discountable: false },
+  price: { ...datedPrice(FIXED, 2500), replacement_cents: 10000, revenue_ledger_account: 4000, discountable: false },
 };
 
 const storedComponent = {
@@ -634,7 +634,7 @@ const storedComponent = {
   inclusion_type: "default",
   zero_priced: false,
   price_overridden: ["rates"],
-  price: { ...datedPrice(FIXED, 1500), replacement_cents: 10000, coa_revenue: 4000, discountable: false },
+  price: { ...datedPrice(FIXED, 1500), replacement_cents: 10000, revenue_ledger_account: 4000, discountable: false },
 };
 
 Deno.test("an echoed stored product's components parse through both inputs, price_overridden stripped (api-cloudrun#879)", () => {
@@ -717,7 +717,7 @@ Deno.test("an authored component quantity is ≥ 0 with at most 4 decimals; the 
     inclusion_type: "default",
     zero_priced: false,
     price_overridden: [],
-    price: { ...datedPrice(FIXED, 0), replacement_cents: 10000, coa_revenue: 4000, discountable: false },
+    price: { ...datedPrice(FIXED, 0), replacement_cents: 10000, revenue_ledger_account: 4000, discountable: false },
   };
   const parses = (quantity: number) => AuthoredComponentSchema.safeParse({ ...authored, quantity }).success;
 
@@ -763,7 +763,7 @@ const componentBase = {
   stock_method: "bulk",
   crms_id: 200,
   quantity: 2,
-  price: { ...datedPrice(FIXED, 0), replacement_cents: 10000, coa_revenue: 4000, discountable: false },
+  price: { ...datedPrice(FIXED, 0), replacement_cents: 10000, revenue_ledger_account: 4000, discountable: false },
 };
 
 Deno.test("a component may be priced on any formula, with at least one rate", () => {
@@ -947,7 +947,7 @@ Deno.test("core#78: a component price cannot declare percent_of_total, nor a bas
     stock_method: "bulk",
     crms_id: 200,
     quantity: 2,
-    price: { ...datedPrice(FIXED, 0), replacement_cents: 10000, coa_revenue: 4000, discountable: false },
+    price: { ...datedPrice(FIXED, 0), replacement_cents: 10000, revenue_ledger_account: 4000, discountable: false },
   };
   // The control: the same component parses, so each refusal below is the price's alone.
   assertEquals(ComponentSchema.safeParse(component).success, true);

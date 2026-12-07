@@ -28,9 +28,9 @@ export {
 export {
   LEDGER_POSTING_FIELDS,
   LedgerPostingCore,
-  LINE_POSTING_FIELDS,
   LINE_TAX_FIELDS,
-  LinePostingCore,
+  CUSTOM_LINE_LEDGER_ACCOUNT,
+  ReceivableLedgerAccount,
   LineTaxCore,
 } from "./_items.ts";
 export {
@@ -529,7 +529,6 @@ export {
   ITEM_CONTRACTS,
   itemContract,
   checkItemContract,
-  checkCustomLineAccount,
   checkItemPriceFormula,
   checkLinePrice,
   checkLinePriceInput,

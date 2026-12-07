@@ -39,7 +39,7 @@ function line(over: Partial<LineItem>, price: Record<string, unknown>): LineItem
     name: "Chair",
     quantity: 3,
     path: ["line-1"],
-    uid_tax_class: "class-rental",
+    ledger_account: 4000, uid_tax_class: "class-rental",
     ...over,
     price: { ...seed.price, base_percent: null, taxes: [], ...legacyPrice({ base_cents: 10000, chargeable_days: 5, ...price }) },
   } as LineItem;
@@ -113,7 +113,7 @@ Deno.test("classifySharedFields: order → invoice, every shared key and its kin
     "derived items[].price.total_cents",
     "propagated items[].price.stated_cents",
     "homonym items[].crms_id",
-    "propagated items[].coa_revenue",
+    "propagated items[].ledger_account",
     "propagated items[].uid_tracking_category",
     "propagated items[].uid_tax_class",
     "propagated items[].uid_tax_class_override",
@@ -559,7 +559,7 @@ function invoiceLine(r: () => number): InvoiceDocLineItemType {
     ),
     "order-1",
   ) as InvoiceDocLineItemType;
-  return { ...projected, coa_revenue: 4000, xero_id: "inv-line-xero", crms_id: 77 };
+  return { ...projected, ledger_account: 4000, crms_id: 77 };
 }
 
 /** The mergeable leaf paths: propagated, and holding a value on the row. */
@@ -572,7 +572,7 @@ Deno.test("mergeSharedFields: an unedited line takes every propagating field fro
     const prev = invoiceLine(r);
     const next = structuredClone(prev);
     for (const path of mergeableLeaves(LINE_FIELDS, prev)) if (r() < 0.5) set(next, path, vary(get(prev, path), r));
-    const down: InvoiceDocLineItemType = { ...structuredClone(prev), xero_id: "kept", crms_id: 78 };
+    const down: InvoiceDocLineItemType = { ...structuredClone(prev), crms_id: 78 };
 
     const { merged, overridden } = mergeSharedFields(LINE_FIELDS, prev, next, down);
     assertEquals(overridden, []);
@@ -581,7 +581,7 @@ Deno.test("mergeSharedFields: an unedited line takes every propagating field fro
       assertEquals(get(merged, f.path), want, f.path);
     }
     // Downstream-only keys are never touched.
-    assertEquals([merged.xero_id, merged.crms_id], ["kept", 78]);
+    assertEquals(merged.crms_id, 78);
   }
 });
 

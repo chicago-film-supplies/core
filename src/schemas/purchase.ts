@@ -651,7 +651,7 @@ export const PurchaseLandedCostSchema: z.ZodType<PurchaseLandedCost> = z.strictO
  *   shared `quantity` (tagged `propagate: true`) now would make the existing
  *   purchase → bill merge overwrite a billed count with an ordered one.
  * - **Posting** — `LedgerPostingCore` (`ledger_account`, `uid_tracking_category`),
- *   which replaced `coa_posting`. The account a type may post to is
+ *   the one posting key. The account a type may post to is
  *   `SIDE_CONTRACTS.payable.posting_class`, refined per arm by
  *   {@link payablePostingIssues}.
  * - **Tax** — `LineTaxCore`; see {@link PurchaseLinePrice} for why an exempt

@@ -77,7 +77,7 @@ Deno.test("projection: an exchange line's list is carried ORDER-relative; a line
     name: "X",
     path: [EXCHANGE, X],
     quantity: 1,
-    uid_tax_class: "TaxC1assDefau1tAAAAA",
+    ledger_account: 4000, uid_tax_class: "TaxC1assDefau1tAAAAA",
     exchanged_for: [entry([PARENT, X])],
   } as LineItem;
   assertEquals((projectOrderItemToInvoiceItem(line, O) as { exchanged_for?: unknown }).exchanged_for, [entry([PARENT, X])]);

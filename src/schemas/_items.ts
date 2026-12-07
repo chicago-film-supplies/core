@@ -286,7 +286,7 @@ export const LineItemCore: {
  * ⭐ **Shared rather than copied, for the reason `LineItemCore` is**: the invoice
  * prices its OWN line through the same resolver, so an order line and the
  * invoice line projected from it must carry the same levers under the same
- * declaration. Spread by both grains directly after {@link LinePostingCore}, which is
+ * declaration. Spread by both grains directly after {@link LedgerPostingCore}, which is
  * where both already declared these keys, so no column moves.
  * `tests/item-shape-parity.test.ts` asserts instance identity on both.
  *
@@ -312,74 +312,50 @@ export const LINE_TAX_FIELDS: readonly ["uid_tax_class", "uid_tax_class_override
 ];
 
 /**
- * **Where the line's income POSTS, declared once for the two PRICED grains** — an
- * order line and an invoice line (api-cloudrun's line-tracking-uid plan, landed 2026-10-29 and since deleted).
- * Not a fulfillment line: it carries no price, so it posts nothing.
- *
- * - `coa_revenue` — Xero's `AccountCode`, closed by {@link COARevenueEnum}.
- * - `uid_tracking_category` — the `tracking-categories` document the line reports
- *   under, the field products already carry. A bare uid with no stored name
- *   (owner): core's merge, diff and freeze compare values whole, so a name copied
- *   at a different time would read as an operator override. The Xero option id is
- *   looked up from the category doc when a body is built, and templates read the
- *   name from an injected map.
- *
- * ⭐ **Both `propagate: true`, and that is a REVERSAL** (one owner, one rule).
- * The order line's `coa_revenue` used to be `propagate: false` with the invoice
- * owning it after projection (manager#309), and the invoice's tracking was a
- * name plus an option id in `INVOICE_ONLY_ITEM_FIELDS`. Now an invoice line
- * follows its order line on both until an operator changes one there — the
- * three-way merge's ordinary override, with no marker.
- *
- * **Required and nullable** on every stored priced line, because the line
- * comparator compares KEY SETS first — an absent key read as different has
- * caused three past incidents. `null` is a real answer on both: a custom line
- * has no product to post as (Xero still gets 4800 via `xeroLineRefs`, `utils/xero-sync.ts`),
- * and a product may have no category. The 2026-10-28 migration
- * (an api-cloudrun one-shot, since deleted) states both keys on
- * every stored order and invoice line.
- *
- * Spread by both grains where `coa_revenue` already sat, directly before
- * {@link LineTaxCore}; `tests/item-shape-parity.test.ts` asserts instance
- * identity on both.
- */
-export const LinePostingCore: {
-  coa_revenue: z.ZodNullable<z.ZodType<COARevenueType>>;
-  uid_tracking_category: z.ZodNullable<z.ZodType<string>>;
-} = {
-  coa_revenue: COARevenueEnum.nullable().meta({ propagate: true, xero: true }),
-  uid_tracking_category: FirestoreId.nullable().meta({ propagate: true, xero: true }),
-};
-
-/**
- * **Where a line POSTS, under the one key every priced grain will carry** —
+ * **Where a line POSTS, under the one key every priced grain carries** —
  * `ledger_account` (api-cloudrun's `one-document-model` plan; Odoo's single
  * `account_id` is the precedent). It means "this line posts to", whatever the
- * side.
+ * side. Order, invoice, purchase, bill and supplier-credit lines spread it; a
+ * fulfillment line carries no price and posts nothing.
  *
- * Today the PAYABLE grains spread it (purchase, bill and supplier-credit lines),
- * replacing their `coa_posting`. The receivable grains still spread
- * {@link LinePostingCore} until that plan's Phase 8 renames `coa_revenue` onto
- * this core and deletes the other.
+ * - `ledger_account` — REQUIRED (owner, 2026-11-07; W2 on the receivable side).
+ *   Each side narrows it in place: a receivable line to the revenue accounts
+ *   ({@link ReceivableLedgerAccount}), a payable `sale` or `rental` row to allow
+ *   the `null` of a kit header ({@link PayableKitLedgerAccount}). Which accounts
+ *   a type may name is `SIDE_CONTRACTS[side].posting_class` (`schemas/side.ts`).
+ * - `uid_tracking_category` — the `tracking-categories` document the line reports
+ *   under. A bare uid with no stored name (owner): core's merge, diff and freeze
+ *   compare values whole, so a name copied at a different time would read as an
+ *   operator override. `null` is a real answer (a product with no category). The
+ *   Xero option id is looked up when a body is built.
  *
- * - `ledger_account` — REQUIRED (owner, 2026-11-07), and non-null except on a
- *   payable `sale` or `rental` row, where `null` marks a kit header
- *   ({@link PayableKitLedgerAccount}). Which accounts a line may name is a per-ARM refine reading
- *   `SIDE_CONTRACTS[side].posting_class[type]` (`schemas/side.ts`), because one
- *   shared instance cannot hold a per-type class.
- * - `uid_tracking_category` — the SAME instance as {@link LinePostingCore}'s,
- *   so the two cores never disagree about tracking.
+ * Both `propagate: true`: an invoice line follows its order line, and a bill
+ * line its purchase line, until an operator changes one there.
  *
- * Both `propagate: true`: a bill line follows its purchase line until an
- * operator changes it there.
+ * Spread directly before {@link LineTaxCore}; `tests/item-shape-parity.test.ts`
+ * asserts instance identity.
  */
 export const LedgerPostingCore: {
   ledger_account: z.ZodType<COACodeType>;
   uid_tracking_category: z.ZodNullable<z.ZodType<string>>;
 } = {
   ledger_account: COACode.meta({ propagate: true, xero: true }),
-  uid_tracking_category: LinePostingCore.uid_tracking_category,
+  uid_tracking_category: FirestoreId.nullable().meta({ propagate: true, xero: true }),
 };
+
+/**
+ * `ledger_account` on an order or invoice line: a revenue account, never `null`.
+ * The client states it (the product's, or {@link CUSTOM_LINE_LEDGER_ACCOUNT});
+ * no server fills it (ruling 205). One instance, re-declared over the shared core
+ * on the two receivable grains and pinned by `tests/item-shape-parity.test.ts`.
+ *
+ * `seed: false`: the type-derived seed is the enum's first member, an account
+ * nobody chose.
+ */
+export const ReceivableLedgerAccount: z.ZodType<COARevenueType> = COARevenueEnum.meta({ propagate: true, xero: true, seed: false });
+
+/** The account a receivable line with no product starts at: what Xero has always posted it to. */
+export const CUSTOM_LINE_LEDGER_ACCOUNT: COARevenueType = 4800;
 
 /**
  * `ledger_account` on a payable `sale` or `rental` row. `null` marks a `stock_method:
@@ -396,8 +372,3 @@ export const LEDGER_POSTING_FIELDS: readonly ["ledger_account", "uid_tracking_ca
   "uid_tracking_category",
 ];
 
-/** The {@link LinePostingCore} keys, for code that copies the posting between grains. */
-export const LINE_POSTING_FIELDS: readonly ["coa_revenue", "uid_tracking_category"] = [
-  "coa_revenue",
-  "uid_tracking_category",
-];

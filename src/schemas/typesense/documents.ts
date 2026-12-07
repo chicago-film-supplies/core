@@ -703,7 +703,7 @@ export interface ProductDocumentComponent {
     /** The OPEN row per rate key — the api translator indexes no closed or future row. */
     rates?: Array<{ rate_key: string; amount_cents: number }>;
     replacement_cents?: number;
-    coa_revenue?: number;
+    revenue_ledger_account?: number;
     discountable?: boolean;
   };
 }
@@ -733,7 +733,7 @@ export interface ProductDocument {
     /** The percent-of-total percentage at 4dp — a rate, not cents. */
     base_percent?: number | null;
     replacement_cents?: number;
-    coa_revenue?: number;
+    revenue_ledger_account?: number;
     discountable?: boolean;
   };
   webshop?: {

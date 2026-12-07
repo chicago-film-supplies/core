@@ -398,7 +398,7 @@ const createProductRules: CollectionRule[] = [
       {
         source: ["price"],
         target: ["price"],
-        transform: "strips coa_revenue field",
+        transform: "strips revenue_ledger_account field",
       },
       { source: ["tags"], target: ["tags"], transform: "copies tag refs" },
       {
@@ -992,12 +992,12 @@ const updateProductPriceRules: CollectionRule[] = [
       },
       { source: ["price", "uid_price_formula"], target: ["components", "price", "uid_price_formula"] },
       { source: ["price", "replacement_cents"], target: ["components", "price", "replacement_cents"] },
-      { source: ["price", "coa_revenue"], target: ["components", "price", "coa_revenue"] },
+      { source: ["price", "revenue_ledger_account"], target: ["components", "price", "revenue_ledger_account"] },
       { source: ["price", "discountable"], target: ["components", "price", "discountable"] },
       { source: ["price", "rates"], target: ["component_of", "price", "rates"] },
       { source: ["price", "uid_price_formula"], target: ["component_of", "price", "uid_price_formula"] },
       { source: ["price", "replacement_cents"], target: ["component_of", "price", "replacement_cents"] },
-      { source: ["price", "coa_revenue"], target: ["component_of", "price", "coa_revenue"] },
+      { source: ["price", "revenue_ledger_account"], target: ["component_of", "price", "revenue_ledger_account"] },
       { source: ["price", "discountable"], target: ["component_of", "price", "discountable"] },
     ],
   },
@@ -1007,7 +1007,7 @@ const updateProductPriceRules: CollectionRule[] = [
     target: "webshop-products",
     mode: "fan-out",
     invariant:
-      "The webshop mirror of a refreshed component entry follows it, under a SECOND compare-and-set on a different document. Declared separately because a rule has exactly one target and the mirror is a different collection — the catalog cascade writes this same mirror under a rule declaring target products only, which is a declaration gap this rule deliberately does not copy. coa_revenue and base_percent are absent by CONSTRUCTION: the mirror is built by a key-by-key whitelist, not by deletion of unwanted keys.",
+      "The webshop mirror of a refreshed component entry follows it, under a SECOND compare-and-set on a different document. Declared separately because a rule has exactly one target and the mirror is a different collection — the catalog cascade writes this same mirror under a rule declaring target products only, which is a declaration gap this rule deliberately does not copy. revenue_ledger_account and base_percent are absent by CONSTRUCTION: the mirror is built by a key-by-key whitelist, not by deletion of unwanted keys.",
     enforced_by: [COMPONENT_PRICE_CASCADE_TESTED],
     trigger:
       "onUpdate:products — post-commit, follows update-product:price-to-components on those products carrying a webshop mirror",

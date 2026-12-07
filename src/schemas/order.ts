@@ -5,7 +5,7 @@ import { z } from "zod";
 import { FirestoreId, isProductShapedUid, ItemUid, ThreadId, XeroId } from "./_uid.ts";
 import { chicagoInstant, toChicagoYmd as toChicagoYmdForSchema } from "./_datetime.ts";
 import { DestinationDividerArm, GroupDividerArm } from "./_dividers.ts";
-import { LineItemCore, LinePostingCore, LineTaxCore } from "./_items.ts";
+import { LineItemCore, LedgerPostingCore, ReceivableLedgerAccount, LineTaxCore } from "./_items.ts";
 import { UnitSet } from "./unit.ts";
 import { type BookingBreakdown, breakdownObjectSchema } from "./_breakdown.ts";
 import type { BookingStatusType } from "./booking.ts";
@@ -17,7 +17,6 @@ import {
   type DocumentOrganizationSnapshotType,
   type AddressType,
   checkItemContract,
-  checkCustomLineAccount,
   checkZeroPricedAmount,
   checkZeroPricedComponents,
   checkZeroQuantityComponents,
@@ -1999,14 +1998,13 @@ export interface OrderItemLineType {
   order_number: number | null;
   uid_order: string | null;
   /**
-   * @see `OrderDocLineItemType.coa_revenue` — operator-authored, so it is accepted
+   * @see `OrderDocLineItemType.ledger_account` — operator-authored, so it is accepted
    * here. The client STATES it (pre-filled from the product, 4800 on a custom
-   * line); no server fills it (ruling 205). `null` is legal only on a custom
-   * line until the one-document-model plan's Phase 8 ({@link checkCustomLineAccount}),
-   * and clearing a stored account is refused (`account_required`, `utils/line-edit.ts`).
+   * line); no server fills it (ruling 205). Clearing
+   * it is refused (`account_required`, `utils/line-edit.ts`).
    */
-  coa_revenue: COARevenueType | null;
-  /** @see `OrderDocLineItemType.uid_tracking_category` — set/clear exactly as `coa_revenue`. */
+  ledger_account: COARevenueType;
+  /** @see `OrderDocLineItemType.uid_tracking_category` — set/clear exactly as `ledger_account`. */
   uid_tracking_category: string | null;
   /** @see `OrderDocLineItemType.uid_tax_class_override` — operator-authored, so it is accepted here. */
   uid_tax_class_override: string | null;
@@ -2043,11 +2041,11 @@ const OrderItemLineInner = z.object({
   quantity_per_parent: z.number().min(0).nullable(),
   order_number: z.int().nullable(),
   uid_order: FirestoreId.nullable(),
-  coa_revenue: COARevenueEnum.nullable(),
+  ledger_account: COARevenueEnum,
   uid_tracking_category: FirestoreId.nullable(),
   uid_tax_class_override: FirestoreId.nullable(),
   exchanged_for: ExchangedForList,
-}).superRefine(checkItemPriceFormula).superRefine(checkCustomLineAccount);
+}).superRefine(checkItemPriceFormula);
 
 /**
  * Zod schema for a billable order line (input). The bare Inner, exactly as
@@ -2524,17 +2522,17 @@ export interface OrderDocLineItemType {
    * a value sets it. A line built from a product starts at the product's.
    *
    * **Required + nullable, and SHARED with the invoice line** — see
-   * `LinePostingCore` (`schemas/_items.ts`), which declares it once for both
+   * `LedgerPostingCore` (`schemas/_items.ts`), which declares it once for both
    * priced grains and makes it propagate order → invoice. Every stored order line
    * states it since the 2026-10-28 migration; `null` on a custom line.
    */
-  coa_revenue: COARevenueType | null;
+  ledger_account: COARevenueType;
   /**
    * The `tracking-categories` document this line reports under — **a bare uid,
-   * with no stored name** (see `LinePostingCore`). Starts at the product's
+   * with no stored name** (see `LedgerPostingCore`). Starts at the product's
    * `uid_tracking_category`; `null` on a custom line, on a kit component (whose
    * catalog row carries no category until the server stamps the product's), and
-   * on a product with none. Settable on the input exactly as `coa_revenue` is.
+   * on a product with none. Settable on the input exactly as `ledger_account` is.
    */
   uid_tracking_category: string | null;
   /**
@@ -2624,14 +2622,15 @@ const OrderDocLineItemInner = z.strictObject({
   // invoice line (`_items.ts`), both `propagate: true`. That reverses
   // manager#309's `propagate: false`: the invoice follows its order line on both
   // until an operator overrides one there, by the ordinary three-way merge.
-  ...LinePostingCore,
+  ...LedgerPostingCore,
+  ledger_account: ReceivableLedgerAccount,
   // The class snapshot + the operator's class override — one declaration
   // shared with the invoice line (`_items.ts`).
   ...LineTaxCore,
   // Required, `[]` on a line that is not an exchange (ruling 204). See the
   // interface docblock.
   exchanged_for: ExchangedForList.meta({ shared: "value" }),
-}).superRefine(checkItemContract).superRefine(checkCustomLineAccount).superRefine(checkZeroPricedAmount).superRefine(checkFormulaLineMoney);
+}).superRefine(checkItemContract).superRefine(checkZeroPricedAmount).superRefine(checkFormulaLineMoney);
 
 export const OrderDocLineItem: z.ZodType<OrderDocLineItemType> = OrderDocLineItemInner;
 

@@ -13,7 +13,7 @@ import { typesenseAddressFields } from "./types.ts";
  * reached by query (`where("uid_invoice","==",…)`), not by search, and a journal
  * with no free-text field has nothing to match on.
  *
- * v4 (one-document-model F14, ruling 34): `items.coa_revenue` →
+ * v4 (one-document-model F14, ruling 34): the items' old account keys →
  * `items.source_ledger_account` and `xero_credit_note_id` → `xero_id`, with the
  * stored keys.
  */

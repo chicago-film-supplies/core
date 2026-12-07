@@ -39,7 +39,7 @@ const docLine = (over: Record<string, unknown> = {}) => ({
     stock_method: "none",
     zero_priced: null,
     uid_tax_class: "TaxC1assDefau1tAAAAA",
-    coa_revenue: 4000,
+    ledger_account: 4000,
     uid_tracking_category: null,
     price: { ...fdwPrice(0, 5), replacement_cents: null },
     path: [],
@@ -644,7 +644,7 @@ Deno.test("OrderSchema validates a complete document", () => {
         path: ["11111111-1111-4111-8111-111111111111", "550e8400-e29b-41d4-a716-446655440001"],
         quantity: 2,
         uid_tax_class: "TaxC1assDefau1tAAAAA",
-        coa_revenue: 4000,
+        ledger_account: 4000,
         uid_tracking_category: null,
         price: {
           ...docLine().price,
@@ -1179,7 +1179,7 @@ const feeLine = docLine({
   stock_method: "none",
   zero_priced: null,
   uid_tax_class: "TaxC1assDefau1tAAAAA",
-  coa_revenue: 4000,
+  ledger_account: 4000,
   uid_tracking_category: null,
   // A `percent_of_total` fee carries its rate in `base_percent` (a 4dp
   // percentage), never in `base_cents` — D1's split, enforced by
@@ -1404,13 +1404,13 @@ Deno.test("OrderDocItem: a stored line that omits zero_priced is refused — the
   );
 });
 
-Deno.test("OrderDocItem: a stored line must STATE both posting keys (`LinePostingCore`); `coa_revenue: null` only on a custom line (ruling 205)", () => {
+Deno.test("OrderDocItem: a stored line must STATE both posting keys (`LedgerPostingCore`), a custom line included", () => {
   assertEquals(OrderDocItem.safeParse({ ...docLine(), uid_tracking_category: null }).success, true, "control: a null category parses on a product line");
-  const productNull = OrderDocItem.safeParse({ ...docLine(), coa_revenue: null });
-  assertEquals(productNull.error?.issues.map((i) => i.path.join(".")), ["coa_revenue"], "a product line states its account");
+  const productNull = OrderDocItem.safeParse({ ...docLine(), ledger_account: null });
+  assertEquals(productNull.error?.issues.map((i) => i.path.join(".")), ["ledger_account"], "a product line states its account");
   const custom = "custom-0b9e2f4a-0000-4000-8000-000000000009";
-  assertEquals(OrderDocItem.safeParse({ ...docLine(), uid: custom, path: [custom], coa_revenue: null, uid_tracking_category: null }).success, true, "a custom line keeps its null until Phase 8");
-  for (const key of ["coa_revenue", "uid_tracking_category"] as const) {
+  assertEquals(OrderDocItem.safeParse({ ...docLine(), uid: custom, path: [custom], ledger_account: null, uid_tracking_category: null }).success, false, "a custom line states its account too");
+  for (const key of ["ledger_account", "uid_tracking_category"] as const) {
     const withoutKey = { ...docLine() } as Record<string, unknown>;
     delete withoutKey[key];
     const result = OrderDocItem.safeParse(withoutKey);
@@ -1419,15 +1419,15 @@ Deno.test("OrderDocItem: a stored line must STATE both posting keys (`LinePostin
   }
 });
 
-Deno.test("OrderItem input: both posting keys are REQUIRED (missing is a 400, ruling 204); `coa_revenue: null` only on a custom line (ruling 205)", () => {
+Deno.test("OrderItem input: both posting keys are REQUIRED (missing is a 400, ruling 204), and no line's account may be null", () => {
   const custom = "custom-0b9e2f4a-0000-4000-8000-000000000009";
-  assertEquals(OrderItem.safeParse(inputLine({ coa_revenue: null })).error?.issues.map((i) => i.path.join(".")), ["coa_revenue"], "no server fill: a product line states its account");
-  for (const over of [{ uid_tracking_category: null }, { uid: custom, coa_revenue: null, uid_tracking_category: null }, { coa_revenue: 4100, uid_tracking_category: "TrackCat000000000001" }]) {
+  assertEquals(OrderItem.safeParse(inputLine({ ledger_account: null })).error?.issues.map((i) => i.path.join(".")), ["ledger_account"], "no server fill: a product line states its account");
+  for (const over of [{ uid_tracking_category: null }, { uid: custom, ledger_account: 4800, uid_tracking_category: null }, { ledger_account: 4100, uid_tracking_category: "TrackCat000000000001" }]) {
     const r = OrderItem.safeParse(inputLine(over));
     assertEquals(r.success, true, JSON.stringify(over));
     assertEquals(r.success && Object.keys(over).every((k) => k in r.data), true, "a stated key reaches the handler, not stripped");
   }
-  for (const key of ["coa_revenue", "uid_tracking_category"] as const) {
+  for (const key of ["ledger_account", "uid_tracking_category"] as const) {
     const { [key]: _dropped, ...withoutKey } = inputLine();
     const r = OrderItem.safeParse(withoutKey);
     assertEquals(r.error?.issues.map((i) => i.path.join(".")), [key], `${key} omitted is refused by name`);
@@ -1515,7 +1515,7 @@ function orderLine(uid: string, path: string[], extra: Record<string, unknown> =
       path,
       quantity: 1,
       uid_tax_class: "TaxC1assDefau1tAAAAA",
-      coa_revenue: 4000,
+      ledger_account: 4000,
       uid_tracking_category: null,
       price: {
         ...fdwPrice(10000, 1),

@@ -1591,7 +1591,7 @@ const COA_BAD_DEBT: 6900;
 
 ### `COA_COST_CODES`
 
-The Direct Costs accounts a product's cost rule (`Product.cogs[].coa_cost`)
+The Direct Costs accounts a product's cost rule (`Product.cogs[].cost_ledger_account`)
 may post to — a POLICY subset, like the revenue codes above, because a schema
 can check a code against a list but not against the chart-of-accounts
 document's `type`. 5000–5700 as synced on 2026-10-28, plus `5150` "Cost of
@@ -1659,7 +1659,7 @@ npm `.d.ts` emit TRUNCATED a spread inside an `as const`, and no core gate
 could see it.
 
 ```ts
-const COMPONENT_PRICE_KEYS: "uid_price_formula" | "rates" | "replacement_cents" | "coa_revenue" | "discountable"[];
+const COMPONENT_PRICE_KEYS: "uid_price_formula" | "rates" | "replacement_cents" | "revenue_ledger_account" | "discountable"[];
 ```
 
 ### `COMPONENT_QUANTITY_DECIMALS`
@@ -1825,6 +1825,14 @@ section names the operator's task, and the two ladders' tasks differ in kind
 
 ```ts
 const CUSTODY_WORK_SECTIONS: readonly ["prep", "checkout", "return", "receive", "put_away", "send_back"];
+```
+
+### `CUSTOM_LINE_LEDGER_ACCOUNT`
+
+The account a receivable line with no product starts at: what Xero has always posted it to.
+
+```ts
+const CUSTOM_LINE_LEDGER_ACCOUNT: COARevenueType;
 ```
 
 ### `CacheGeocodes`
@@ -2481,7 +2489,7 @@ interface CogsActivationEntryType {
   trigger: "activation";
   uid: string;
   label: string;
-  coa_cost: COACostType;
+  cost_ledger_account: COACostType;
   provider: UidNameRefType;
   ownership: CogsOwnershipType;
   uid_price_formula: string;
@@ -2541,7 +2549,7 @@ interface CogsSaleEntryType {
   trigger: "sale";
   formula: "average_cost";
   label: string;
-  coa_cost: COACostType;
+  cost_ledger_account: COACostType;
 }
 ```
 
@@ -4056,7 +4064,7 @@ type CreditNoteDocItemType = CreditNoteDocLineItem | CreditDocBillingItemType | 
 
 A credited line.
 
-**`coa_revenue` is required, not optional.** A credit spanning lines with
+**`ledger_account` is required, not optional.** A credit spanning lines with
 different revenue accounts (#1689 hits 4000 and 4100; #1322 is all 4210)
 cannot be posted correctly from a document-level amount, and apportioning it
 afterwards is inferring cause from effect — the thing `schemas/transaction.ts` warns
@@ -4073,7 +4081,7 @@ goodwill note is flat (each line's path is `[uid]`).
 
 They are routinely different, and collapsing them loses real information.
 Measured on the live tenant: CN-1009 writes off 35 lines whose products are
-rentals — `product.price.coa_revenue` 4000 Rental Income — and every one of
+rentals — `product.price.revenue_ledger_account` 4000 Rental Income — and every one of
 them posts to **6900 Bad Debt**. Store only the posting account and the
 revenue attribution that tracking-category rollups and the tax tables depend
 on is gone; store only the revenue account and the write-off is invisible.
@@ -4085,7 +4093,7 @@ on is gone; store only the revenue account and the write-off is invisible.
 - **`ledger_account`** — where this credit lands in the ledger. Any account in
   the `chart-of-accounts` catalog, including the expense range, which is
   exactly why it cannot be `COARevenueEnum`: that enum is shared with
-  `Product.price.coa_revenue`, and widening it would make a catalog product
+  `Product.price.revenue_ledger_account`, and widening it would make a catalog product
   whose revenue account is Bad Debt Expense representable.
 
 ```ts
@@ -4099,7 +4107,6 @@ interface CreditNoteDocLineItem {
   ledger_account: COACodeType;
   source_ledger_account: COARevenueType | null;
   uid_tracking_category: string | null;
-  xero_id: string | null;
   uid_billing: string | null;
   path_billing_item: string[] | null;
   units_from: number | null;
@@ -7003,11 +7010,10 @@ interface InvoiceDocLineItemType {
   path: string[];
   zero_priced: boolean | null;
   quantity_per_parent: number | null;
-  coa_revenue: COARevenueType | null;
+  ledger_account: COARevenueType;
   uid_tracking_category: string | null;
   uid_tax_class: string;
   uid_tax_class_override: string | null;
-  xero_id: string | null;
   crms_id: number | string | null;
   substituted_for: SubstitutedForEntryType[];
   out_of_service: OutOfServiceEntryType[];
@@ -7171,7 +7177,7 @@ interface InvoiceItemInputLineType {
   quantity: number;
   price: InvoiceItemInputPriceType;
   path: string[];
-  coa_revenue: COARevenueType | null;
+  ledger_account: COARevenueType;
   uid_tracking_category: string | null;
   uid_tax_class_override: string | null;
   substituted_for: SubstitutedForEntryType[];
@@ -7465,14 +7471,6 @@ emit truncating an inferred tuple.
 const LINE_KINDS: readonly ["rate", "stated"];
 ```
 
-### `LINE_POSTING_FIELDS`
-
-The {@link LinePostingCore} keys, for code that copies the posting between grains.
-
-```ts
-const LINE_POSTING_FIELDS: readonly ["coa_revenue", "uid_tracking_category"];
-```
-
 ### `LINE_TAX_FIELDS`
 
 The {@link LineTaxCore} keys, for code that copies the levers between grains.
@@ -7600,26 +7598,28 @@ interface LeafPath {
 
 ### `LedgerPostingCore`
 
-**Where a line POSTS, under the one key every priced grain will carry** —
+**Where a line POSTS, under the one key every priced grain carries** —
 `ledger_account` (api-cloudrun's `one-document-model` plan; Odoo's single
 `account_id` is the precedent). It means "this line posts to", whatever the
-side.
+side. Order, invoice, purchase, bill and supplier-credit lines spread it; a
+fulfillment line carries no price and posts nothing.
 
-Today the PAYABLE grains spread it (purchase, bill and supplier-credit lines),
-replacing their `coa_posting`. The receivable grains still spread
-{@link LinePostingCore} until that plan's Phase 8 renames `coa_revenue` onto
-this core and deletes the other.
+- `ledger_account` — REQUIRED (owner, 2026-11-07; W2 on the receivable side).
+  Each side narrows it in place: a receivable line to the revenue accounts
+  ({@link ReceivableLedgerAccount}), a payable `sale` or `rental` row to allow
+  the `null` of a kit header ({@link PayableKitLedgerAccount}). Which accounts
+  a type may name is `SIDE_CONTRACTS[side].posting_class` (`schemas/side.ts`).
+- `uid_tracking_category` — the `tracking-categories` document the line reports
+  under. A bare uid with no stored name (owner): core's merge, diff and freeze
+  compare values whole, so a name copied at a different time would read as an
+  operator override. `null` is a real answer (a product with no category). The
+  Xero option id is looked up when a body is built.
 
-- `ledger_account` — REQUIRED (owner, 2026-11-07), and non-null except on a
-  payable `sale` or `rental` row, where `null` marks a kit header
-  ({@link PayableKitLedgerAccount}). Which accounts a line may name is a per-ARM refine reading
-  `SIDE_CONTRACTS[side].posting_class[type]` (`schemas/side.ts`), because one
-  shared instance cannot hold a per-type class.
-- `uid_tracking_category` — the SAME instance as {@link LinePostingCore}'s,
-  so the two cores never disagree about tracking.
+Both `propagate: true`: an invoice line follows its order line, and a bill
+line its purchase line, until an operator changes one there.
 
-Both `propagate: true`: a bill line follows its purchase line until an
-operator changes it there.
+Spread directly before {@link LineTaxCore}; `tests/item-shape-parity.test.ts`
+asserts instance identity.
 
 ```ts
 const LedgerPostingCore: typeLiteral;
@@ -7644,43 +7644,6 @@ One {@link LINE_KINDS} member.
 type LineKind = indexedAccess;
 ```
 
-### `LinePostingCore`
-
-**Where the line's income POSTS, declared once for the two PRICED grains** — an
-order line and an invoice line (api-cloudrun's line-tracking-uid plan, landed 2026-10-29 and since deleted).
-Not a fulfillment line: it carries no price, so it posts nothing.
-
-- `coa_revenue` — Xero's `AccountCode`, closed by {@link COARevenueEnum}.
-- `uid_tracking_category` — the `tracking-categories` document the line reports
-  under, the field products already carry. A bare uid with no stored name
-  (owner): core's merge, diff and freeze compare values whole, so a name copied
-  at a different time would read as an operator override. The Xero option id is
-  looked up from the category doc when a body is built, and templates read the
-  name from an injected map.
-
-⭐ **Both `propagate: true`, and that is a REVERSAL** (one owner, one rule).
-The order line's `coa_revenue` used to be `propagate: false` with the invoice
-owning it after projection (manager#309), and the invoice's tracking was a
-name plus an option id in `INVOICE_ONLY_ITEM_FIELDS`. Now an invoice line
-follows its order line on both until an operator changes one there — the
-three-way merge's ordinary override, with no marker.
-
-**Required and nullable** on every stored priced line, because the line
-comparator compares KEY SETS first — an absent key read as different has
-caused three past incidents. `null` is a real answer on both: a custom line
-has no product to post as (Xero still gets 4800 via `xeroLineRefs`, `utils/xero-sync.ts`),
-and a product may have no category. The 2026-10-28 migration
-(an api-cloudrun one-shot, since deleted) states both keys on
-every stored order and invoice line.
-
-Spread by both grains where `coa_revenue` already sat, directly before
-{@link LineTaxCore}; `tests/item-shape-parity.test.ts` asserts instance
-identity on both.
-
-```ts
-const LinePostingCore: typeLiteral;
-```
-
 ### `LineTaxCore`
 
 **The line's tax levers, declared once for the two PRICED grains** — an order
@@ -7694,7 +7657,7 @@ carries no price, so it has nothing to tax.
 ⭐ **Shared rather than copied, for the reason `LineItemCore` is**: the invoice
 prices its OWN line through the same resolver, so an order line and the
 invoice line projected from it must carry the same levers under the same
-declaration. Spread by both grains directly after {@link LinePostingCore}, which is
+declaration. Spread by both grains directly after {@link LedgerPostingCore}, which is
 where both already declared these keys, so no column moves.
 `tests/item-shape-parity.test.ts` asserts instance identity on both.
 
@@ -9741,7 +9704,7 @@ interface OrderDocLineItemType {
   zero_priced: boolean | null;
   quantity_per_parent: number | null;
   crms_id: number | null;
-  coa_revenue: COARevenueType | null;
+  ledger_account: COARevenueType;
   uid_tracking_category: string | null;
   uid_tax_class: string;
   uid_tax_class_override: string | null;
@@ -9904,7 +9867,7 @@ interface OrderItemLineType {
   quantity_per_parent: number | null;
   order_number: number | null;
   uid_order: string | null;
-  coa_revenue: COARevenueType | null;
+  ledger_account: COARevenueType;
   uid_tracking_category: string | null;
   uid_tax_class_override: string | null;
   exchanged_for: ExchangedForEntryType[];
@@ -11001,7 +10964,7 @@ interface PlainTransferLineInputType {
 
 Which accounts a line of one type may post to (its `ledger_account`):
 
-- `revenue` — `COA_REVENUE_CODES` (the receivable side, today read from `coa_revenue`);
+- `revenue` — `COA_REVENUE_CODES` (the receivable side);
 - `asset_or_expensed` — `COA_ASSET_CODES` plus the temporary
   `COA_EXPENSED_ASSET_CODES` (a payable `sale`);
 - `cost` — `COA_COST_CODES` (a payable `rental`);
@@ -11629,7 +11592,7 @@ interface ProductPrice {
   rates: DatedRate[];
   base_percent?: number | null;
   replacement_cents?: number | null;
-  coa_revenue: COARevenueType;
+  revenue_ledger_account: COARevenueType;
   discountable: boolean;
 }
 ```
@@ -13353,6 +13316,20 @@ Allowed reaction actions.
 
 ```ts
 type ReactionActionType = indexedAccess;
+```
+
+### `ReceivableLedgerAccount`
+
+`ledger_account` on an order or invoice line: a revenue account, never `null`.
+The client states it (the product's, or {@link CUSTOM_LINE_LEDGER_ACCOUNT});
+no server fills it (ruling 205). One instance, re-declared over the shared core
+on the two receivable grains and pinned by `tests/item-shape-parity.test.ts`.
+
+`seed: false`: the type-derived seed is the enum's first member, an account
+nobody chose.
+
+```ts
+const ReceivableLedgerAccount: z.ZodType<COARevenueType>;
 ```
 
 ### `RecordBookingSources`
@@ -18732,22 +18709,6 @@ non-negative; its status is {@link deriveCreditStatus}'s answer; and
 `query_by_sources` is `<collection>:<uid>` of each source, in order. Which
 sources a credit names is each side's own derivation, checked by its schema.
 
-### `checkCustomLineAccount(item: typeLiteral, ctx: z.RefinementCtx): void`
-
-**A receivable line's `coa_revenue` is `null` only on a custom line**
-(one-document-model ruling 205, the receivable form of ruling 204's S15): no
-server fills an account, so a product line states the account it posts to —
-the client pre-fills its product's. Attached to the order and invoice line,
-stored AND input, beside {@link checkItemPriceFormula}.
-
-A custom line (`custom-…`) may still store `null` until the plan's Phase 8
-states it as 4800, which is what Xero posts for it today (`xeroLineRefs`,
-`utils/xero-sync.ts`). Census 2026-11-27: every stored `null` in prod, dev
-and `test` is on a custom line (124 order and 10 invoice lines in prod).
-
-Reads `uid`, so it is an OBJECT-level refine: the shared `LinePostingCore`
-field instance stays untouched (`tests/item-shape-parity.test.ts`).
-
 ### `checkDatedRates(rates: readonly DatedRate[], ctx: z.RefinementCtx): void`
 
 Refine adapter for {@link datedRatesIssues}, for a `rates` array node.
@@ -21150,7 +21111,7 @@ const COA_ASSET_CODES: 1400 | 1999[];
 
 ### `COA_COST_CODES`
 
-The Direct Costs accounts a product's cost rule (`Product.cogs[].coa_cost`)
+The Direct Costs accounts a product's cost rule (`Product.cogs[].cost_ledger_account`)
 may post to — a POLICY subset, like the revenue codes above, because a schema
 can check a code against a list but not against the chart-of-accounts
 document's `type`. 5000–5700 as synced on 2026-10-28, plus `5150` "Cost of
@@ -23018,22 +22979,6 @@ one); its balance lies in `[0, total]`, which also keeps the total
 non-negative; its status is {@link deriveCreditStatus}'s answer; and
 `query_by_sources` is `<collection>:<uid>` of each source, in order. Which
 sources a credit names is each side's own derivation, checked by its schema.
-
-### `checkCustomLineAccount(item: typeLiteral, ctx: z.RefinementCtx): void`
-
-**A receivable line's `coa_revenue` is `null` only on a custom line**
-(one-document-model ruling 205, the receivable form of ruling 204's S15): no
-server fills an account, so a product line states the account it posts to —
-the client pre-fills its product's. Attached to the order and invoice line,
-stored AND input, beside {@link checkItemPriceFormula}.
-
-A custom line (`custom-…`) may still store `null` until the plan's Phase 8
-states it as 4800, which is what Xero posts for it today (`xeroLineRefs`,
-`utils/xero-sync.ts`). Census 2026-11-27: every stored `null` in prod, dev
-and `test` is on a custom line (124 order and 10 invoice lines in prod).
-
-Reads `uid`, so it is an OBJECT-level refine: the shared `LinePostingCore`
-field instance stays untouched (`tests/item-shape-parity.test.ts`).
 
 ### `checkDueDate(doc: DueDateCarrier, ctx: z.RefinementCtx): void`
 
@@ -26060,11 +26005,10 @@ interface InvoiceDocLineItemType {
   path: string[];
   zero_priced: boolean | null;
   quantity_per_parent: number | null;
-  coa_revenue: COARevenueType | null;
+  ledger_account: COARevenueType;
   uid_tracking_category: string | null;
   uid_tax_class: string;
   uid_tax_class_override: string | null;
-  xero_id: string | null;
   crms_id: number | string | null;
   substituted_for: SubstitutedForEntryType[];
   out_of_service: OutOfServiceEntryType[];
@@ -26222,7 +26166,7 @@ interface InvoiceItemInputLineType {
   quantity: number;
   price: InvoiceItemInputPriceType;
   path: string[];
-  coa_revenue: COARevenueType | null;
+  ledger_account: COARevenueType;
   uid_tracking_category: string | null;
   uid_tax_class_override: string | null;
   substituted_for: SubstitutedForEntryType[];
@@ -27678,7 +27622,7 @@ interface OrderDocLineItemType {
   zero_priced: boolean | null;
   quantity_per_parent: number | null;
   crms_id: number | null;
-  coa_revenue: COARevenueType | null;
+  ledger_account: COARevenueType;
   uid_tracking_category: string | null;
   uid_tax_class: string;
   uid_tax_class_override: string | null;
@@ -27817,7 +27761,7 @@ interface OrderItemLineType {
   quantity_per_parent: number | null;
   order_number: number | null;
   uid_order: string | null;
-  coa_revenue: COARevenueType | null;
+  ledger_account: COARevenueType;
   uid_tracking_category: string | null;
   uid_tax_class_override: string | null;
   exchanged_for: ExchangedForEntryType[];
@@ -30010,7 +29954,7 @@ npm `.d.ts` emit TRUNCATED a spread inside an `as const`, and no core gate
 could see it.
 
 ```ts
-const COMPONENT_PRICE_KEYS: "uid_price_formula" | "rates" | "replacement_cents" | "coa_revenue" | "discountable"[];
+const COMPONENT_PRICE_KEYS: "uid_price_formula" | "rates" | "replacement_cents" | "revenue_ledger_account" | "discountable"[];
 ```
 
 ### `COMPONENT_QUANTITY_DECIMALS`
@@ -30034,7 +29978,7 @@ interface CogsActivationEntryType {
   trigger: "activation";
   uid: string;
   label: string;
-  coa_cost: COACostType;
+  cost_ledger_account: COACostType;
   provider: UidNameRefType;
   ownership: CogsOwnershipType;
   uid_price_formula: string;
@@ -30094,7 +30038,7 @@ interface CogsSaleEntryType {
   trigger: "sale";
   formula: "average_cost";
   label: string;
-  coa_cost: COACostType;
+  cost_ledger_account: COACostType;
 }
 ```
 
@@ -30323,7 +30267,7 @@ interface ProductPrice {
   rates: DatedRate[];
   base_percent?: number | null;
   replacement_cents?: number | null;
-  coa_revenue: COARevenueType;
+  revenue_ledger_account: COARevenueType;
   discountable: boolean;
 }
 ```
@@ -33049,7 +32993,7 @@ type CreditNoteDocItemType = CreditNoteDocLineItem | CreditDocBillingItemType | 
 
 A credited line.
 
-**`coa_revenue` is required, not optional.** A credit spanning lines with
+**`ledger_account` is required, not optional.** A credit spanning lines with
 different revenue accounts (#1689 hits 4000 and 4100; #1322 is all 4210)
 cannot be posted correctly from a document-level amount, and apportioning it
 afterwards is inferring cause from effect — the thing `schemas/transaction.ts` warns
@@ -33066,7 +33010,7 @@ goodwill note is flat (each line's path is `[uid]`).
 
 They are routinely different, and collapsing them loses real information.
 Measured on the live tenant: CN-1009 writes off 35 lines whose products are
-rentals — `product.price.coa_revenue` 4000 Rental Income — and every one of
+rentals — `product.price.revenue_ledger_account` 4000 Rental Income — and every one of
 them posts to **6900 Bad Debt**. Store only the posting account and the
 revenue attribution that tracking-category rollups and the tax tables depend
 on is gone; store only the revenue account and the write-off is invisible.
@@ -33078,7 +33022,7 @@ on is gone; store only the revenue account and the write-off is invisible.
 - **`ledger_account`** — where this credit lands in the ledger. Any account in
   the `chart-of-accounts` catalog, including the expense range, which is
   exactly why it cannot be `COARevenueEnum`: that enum is shared with
-  `Product.price.coa_revenue`, and widening it would make a catalog product
+  `Product.price.revenue_ledger_account`, and widening it would make a catalog product
   whose revenue account is Bad Debt Expense representable.
 
 ```ts
@@ -33092,7 +33036,6 @@ interface CreditNoteDocLineItem {
   ledger_account: COACodeType;
   source_ledger_account: COARevenueType | null;
   uid_tracking_category: string | null;
-  xero_id: string | null;
   uid_billing: string | null;
   path_billing_item: string[] | null;
   units_from: number | null;
@@ -36838,7 +36781,7 @@ There is deliberately **no `settlements` collection here**: settlements are
 reached by query (`where("uid_invoice","==",…)`), not by search, and a journal
 with no free-text field has nothing to match on.
 
-v4 (one-document-model F14, ruling 34): `items.coa_revenue` →
+v4 (one-document-model F14, ruling 34): the items' old account keys →
 `items.source_ledger_account` and `xero_credit_note_id` → `xero_id`, with the
 stored keys.
 
@@ -46472,9 +46415,8 @@ interface InvoiceItem {
   uid_order?: string | null;
   description?: string;
   price?: PriceObject | InvoiceDocItemPriceType;
-  coa_revenue?: COARevenueType | null;
+  ledger_account?: COACodeType | null;
   uid_tracking_category?: string | null;
-  xero_id?: string | null;
   crms_id?: number | string | null;
   substituted_for?: SubstitutedForEntryType[];
   out_of_service?: OutOfServiceEntryType[];
@@ -46583,7 +46525,7 @@ interface LineItem {
   description?: string;
   order_number?: number | null;
   uid_order?: string | null;
-  coa_revenue?: COARevenueType | null;
+  ledger_account?: COACodeType | null;
   uid_tracking_category?: string | null;
   amount_cents?: number | null;
   uid_tax_class?: string | null;
@@ -46763,7 +46705,7 @@ interface PricingItem {
   quantity?: number;
   units_from?: number | null;
   price?: PricingPrice | null;
-  coa_revenue?: number | null;
+  ledger_account?: number | null;
 }
 ```
 
@@ -47194,9 +47136,7 @@ to change.
 🔴 **Never by uid alone** (core#129). A uid repeats within one scope — the
 same component standalone and inside a kit, or one sub-kit inside two kits —
 and a uid-keyed map let the LAST occurrence win, stamping one row's
-`xero_id` and `substituted_for` (then also its account and tracking) onto every
-row sharing its uid: duplicate Xero LineItemIDs and a doubled substitution
-offset.
+`substituted_for` onto every row sharing its uid: a doubled substitution offset.
 
 **Parameters**
 
@@ -47905,11 +47845,9 @@ the pointer (owner, 2026-10-03).
 
 ### `pickLinePostingFields(item: typeLiteral): typeLiteral`
 
-The `LINE_POSTING_FIELDS` a line carries, for a projection onto another
-grain. Both are required + nullable on every stored priced line, so each is
-stated UNCONDITIONALLY (`?? null`): the comparator compares KEY SETS, and a
-key whose presence depended on its value would read as a difference. `null`
-is a real answer on both (a custom line; a product with no category).
+The `LEDGER_POSTING_FIELDS` a receivable line carries, for a projection onto
+another grain. Both keys are always stated: the comparator compares KEY SETS,
+so a key whose presence depended on its value would read as a difference.
 
 ### `pickLineTaxFields(item: typeLiteral): typeLiteral`
 
@@ -47944,7 +47882,7 @@ paired line report a key-set difference at once. This file already records
 that happening three times (`base_percent`, `crms_id`,
 `price.discount_percent` — 8,015 of 8,978 paired lines), which is why
 the tax-class override and `price.taxes_base` below are spread
-CONDITIONALLY. The posting fields (`LinePostingCore`) are not: both are
+CONDITIONALLY. The posting fields (`LedgerPostingCore`) are not: both are
 required on both grains, so they are stated `?? null` like `zero_priced`.
 
 🔴 **So this key is the one that must NOT be conditional, and the population
@@ -48746,7 +48684,7 @@ interface LineItem {
   description?: string;
   order_number?: number | null;
   uid_order?: string | null;
-  coa_revenue?: COARevenueType | null;
+  ledger_account?: COACodeType | null;
   uid_tracking_category?: string | null;
   amount_cents?: number | null;
   uid_tax_class?: string | null;
@@ -49512,8 +49450,7 @@ the input's leaves say what a client may send, `.meta({ derived: true })` what
 the pricer owns, and `.meta({ server_owned: true })` (ruling 197) what a
 client may echo but never change.
 
-Pure and side-generic; the per-side differences are entries in
-{@link LINE_EDIT_SIDES}, never a branch on the document.
+Pure and side-generic.
 
 ⚠️ The returned line's DERIVED money (`subtotal_cents`, `taxes`, `total_cents`)
 is stale by design: the writer prices the whole document (`priceDocument`).
@@ -49546,16 +49483,6 @@ The closed refusal vocabulary (an explicit tuple, core#43).
 
 ```ts
 const LINE_EDIT_REFUSALS: readonly ["server_owned", "discount_exceeds_gross", "uncounted_row", "no_money_input", "account_required", "unit_cost_locked"];
-```
-
-### `LINE_EDIT_SIDES`
-
-**What differs per SIDE, as entries** (ruling 33): the line's posting key, and
-which rows are UNCOUNTED (carry no money and no account: a payable kit header,
-`isKitHeaderLine`; the receivable side has none).
-
-```ts
-const LINE_EDIT_SIDES: mapped;
 ```
 
 ### `LineChange`
@@ -49683,10 +49610,9 @@ const SERVER_OWNED_META_KEY: "server_owned";
 **Apply one change to one stored row** — the edited row, or every refusal.
 
 - A change to a `server_owned` key is refused (ruling 197).
-- An UNCOUNTED row ({@link LINE_EDIT_SIDES}) takes no money and no account.
+- An UNCOUNTED row (a payable kit header, `isKitHeaderLine`) takes no money and no account.
 - A COUNTED row's account may not be cleared (`account_required`, ruling
-  205): no server fills an account, on either side. An echoed stored `null`
-  (a custom receivable line, until Phase 8 states 4800) is no change.
+  205): no server fills an account, on either side.
 - A cleared tracking category resets to the product's (none on a custom line).
 - **A STATED line:** a change to its gross, quantity or discount terms — or a
   switch to stated — restates its discount cents through `applyDiscountTerms`
@@ -53006,7 +52932,7 @@ interface LineCatalogFacts {
   type: DocLineItemTypeType;
   stock_method: StockMethodType;
   zero_priced: boolean | null;
-  coa_revenue: COARevenueType | null;
+  ledger_account: COARevenueType;
   price: typeLiteral;
 }
 ```
@@ -53201,11 +53127,10 @@ subset could write a flag/price pair nothing else would.
   or rates ({@link checkLinePrice}); every other product states
   `base_percent: null`.
 
-### `deriveLineCatalogShape(product: CatalogLineSource, zeroPriced: boolean | null): Omit<LineCatalogFacts, "price">`
+### `deriveLineCatalogShape(product: CatalogLineSource, zeroPriced: boolean | null): Omit<LineCatalogFacts, "price" | "ledger_account">`
 
-The catalog facts of a line that carries NO price — type, stock method,
-`zero_priced` and the revenue account. A fulfillment row reads these and
-needs no formula.
+The catalog facts of a line that carries NO price — type, stock method and
+`zero_priced`. A fulfillment row reads these and needs no formula or account.
 
 ### `isDirectComponent(comp: typeLiteral): boolean`
 
@@ -53665,7 +53590,7 @@ interface LineItem {
   description?: string;
   order_number?: number | null;
   uid_order?: string | null;
-  coa_revenue?: COARevenueType | null;
+  ledger_account?: COACodeType | null;
   uid_tracking_category?: string | null;
   amount_cents?: number | null;
   uid_tax_class?: string | null;
@@ -53858,7 +53783,7 @@ interface PricingItem {
   quantity?: number;
   units_from?: number | null;
   price?: PricingPrice | null;
-  coa_revenue?: number | null;
+  ledger_account?: number | null;
 }
 ```
 
@@ -54842,14 +54767,12 @@ not a determining factor for tax."* The gate was deleted from
 where CFS computed a tax it then told Xero not to charge and the difference
 stood as a phantom `amount_due` on 19 invoices / $2,741.78.
 
-What it is FOR now: explaining the corpus the gate shaped. The invoice-sync
-`coa_untaxes` arm (`@cfs/core/utils/invoices`) reads it to say why a frozen
-invoice line carries no tax while its order line does. That is a statement
-about documents already written.
+What it is FOR now: explaining the corpus the gate shaped — why a frozen
+invoice line carries no tax while its order line does.
 
 **`null`/`undefined` meant UNKNOWN, and unknown was TAXABLE** — the opposite
 of the Xero push's `![4000, 4200, 4210].includes(coa ?? 0)`. That asymmetry
-was deliberate (an order line carries no `coa_revenue` at all, so folding
+was deliberate (an order line carried no account at all then, so folding
 unknown into "untaxable" would have zeroed the tax on every order line in the
 corpus) and it is preserved here, because a historical explanation has to
 reproduce the rule that ran — not a tidier one.
@@ -57906,7 +57829,7 @@ The activation entry `uid_cogs` names on a product, or `undefined`.
 
 A product's cost rules as every reader must see them: the stored `cogs`,
 plus the TYPE default — a `sale` product with no stored `sale` entry gets
-`{ trigger: "sale", formula: "average_cost", coa_cost: 5000 }`.
+`{ trigger: "sale", formula: "average_cost", cost_ledger_account: 5000 }`.
 
 The default is derived rather than stored because stamping it would be a
 write to every sale product, and each product write fans out to a Xero item
@@ -59215,7 +59138,7 @@ interface LineItem {
   description?: string;
   order_number?: number | null;
   uid_order?: string | null;
-  coa_revenue?: COARevenueType | null;
+  ledger_account?: COACodeType | null;
   uid_tracking_category?: string | null;
   amount_cents?: number | null;
   uid_tax_class?: string | null;
@@ -60266,14 +60189,12 @@ not a determining factor for tax."* The gate was deleted from
 where CFS computed a tax it then told Xero not to charge and the difference
 stood as a phantom `amount_due` on 19 invoices / $2,741.78.
 
-What it is FOR now: explaining the corpus the gate shaped. The invoice-sync
-`coa_untaxes` arm (`@cfs/core/utils/invoices`) reads it to say why a frozen
-invoice line carries no tax while its order line does. That is a statement
-about documents already written.
+What it is FOR now: explaining the corpus the gate shaped — why a frozen
+invoice line carries no tax while its order line does.
 
 **`null`/`undefined` meant UNKNOWN, and unknown was TAXABLE** — the opposite
 of the Xero push's `![4000, 4200, 4210].includes(coa ?? 0)`. That asymmetry
-was deliberate (an order line carries no `coa_revenue` at all, so folding
+was deliberate (an order line carried no account at all then, so folding
 unknown into "untaxable" would have zeroed the tax on every order line in the
 corpus) and it is preserved here, because a historical explanation has to
 reproduce the rule that ran — not a tidier one.
@@ -62365,10 +62286,8 @@ task may already have been superseded by this write.
 carries**, on both sides and every role (6e-0b4 K2.3, replacing the
 receivable-only `xeroAccrecLineRefs`).
 
-- **Account: the caller's.** The line's posting account differs by side
-  (`coa_revenue ?? product's ?? 4800` on a receivable initiator or billing
-  line until Phase 8, `ledger_account` everywhere else), and a side branch
-  here is what `SIDE_COMPARISON_RE` refuses, so the caller passes it.
+- **Account: the caller's**, the line's own `ledger_account` on every role and
+  side: nothing falls back to a product's or to 4800.
 - **Tracking: the line's category's option when Xero still knows it, else
   the product's** (owner, 2026-10-26). The option is looked up from the
   line's `uid_tracking_category` through `optionByCategoryUid` at build time;

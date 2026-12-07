@@ -53,7 +53,7 @@ import type {
   StockMethodType,
 } from "../schemas/mod.ts";
 import type { ProductDocument, ProductDocumentComponent } from "../schemas/typesense/mod.ts";
-import { isDividerItemType } from "../schemas/mod.ts";
+import { CUSTOM_LINE_LEDGER_ACCOUNT, isDividerItemType } from "../schemas/mod.ts";
 import { getItemSubtreeRange } from "./orders.ts";
 import {
   type CatalogRateLike,
@@ -101,7 +101,7 @@ export interface CatalogLineSource {
   readonly stock_method?: string;
   readonly price?: {
     /** The revenue account — a bare `number` on a Typesense hit, `COARevenueEnum`-written by the product writer. */
-    readonly coa_revenue?: number | null;
+    readonly revenue_ledger_account?: number | null;
     /** `null` exactly on a percent-of-total fee product. */
     readonly uid_price_formula?: string | null;
     /** Dated rows on a stored product; a search hit's OPEN rows, undated. */
@@ -140,8 +140,8 @@ export interface LineCatalogFacts {
   type: DocLineItemTypeType;
   stock_method: StockMethodType;
   zero_priced: boolean | null;
-  /** The catalog's revenue account, or `null` when it states none (`LinePostingCore`). */
-  coa_revenue: COARevenueType | null;
+  /** The account the catalog posts this product's revenue to (`ReceivableLedgerAccount`). */
+  ledger_account: COARevenueType;
   price: {
     /** `null` exactly on a percent-of-total fee product. */
     price_formula: PriceFormulaRef | null;
@@ -218,25 +218,37 @@ export function deriveLineCatalogFacts(
   zeroPriced: boolean | null,
   ctx: LinePriceSnapshotContext,
 ): LineCatalogFacts {
-  return { ...deriveLineCatalogShape(product, zeroPriced), price: deriveLineCatalogPrice(product, zeroPriced, ctx) };
+  return {
+    ...deriveLineCatalogShape(product, zeroPriced),
+    ledger_account: catalogLedgerAccount(product),
+    price: deriveLineCatalogPrice(product, zeroPriced, ctx),
+  };
 }
 
 /**
- * The catalog facts of a line that carries NO price — type, stock method,
- * `zero_priced` and the revenue account. A fulfillment row reads these and
- * needs no formula.
+ * The account a product line starts at: its catalog price's. A catalog entry that
+ * states none is refused by name, never defaulted (ruling 205).
+ */
+function catalogLedgerAccount(product: CatalogLineSource): COARevenueType {
+  const account = product.price?.revenue_ledger_account;
+  if (account == null) throw new Error("A catalog entry has no price.revenue_ledger_account, so its line has no account to post to");
+  // A Typesense hit projects the enum as a bare number; the product writer
+  // writes it from `COARevenueEnum`, so the field-level narrowing is sound.
+  return account as COARevenueType;
+}
+
+/**
+ * The catalog facts of a line that carries NO price — type, stock method and
+ * `zero_priced`. A fulfillment row reads these and needs no formula or account.
  */
 export function deriveLineCatalogShape(
   product: CatalogLineSource,
   zeroPriced: boolean | null,
-): Omit<LineCatalogFacts, "price"> {
+): Omit<LineCatalogFacts, "price" | "ledger_account"> {
   return {
     type: product.type as DocLineItemTypeType,
     stock_method: product.stock_method as StockMethodType,
     zero_priced: zeroPriced,
-    // A Typesense hit projects the enum as a bare number; the product writer
-    // writes it from `COARevenueEnum`, so the field-level narrowing is sound.
-    coa_revenue: (product.price?.coa_revenue as COARevenueType | null | undefined) ?? null,
   };
 }
 
@@ -402,8 +414,8 @@ export function buildOrderLineFromProduct(
     // type's default, which is the server's fallback too.
     uid_tax_class: doc.uid_tax_class || opts.taxClassForType(type),
     // Where the line posts — the product's, so the optimistic row matches the
-    // server stamp (`LinePostingCore`).
-    coa_revenue: facts.coa_revenue,
+    // server stamp (`LedgerPostingCore`).
+    ledger_account: facts.ledger_account,
     uid_tracking_category: doc.uid_tracking_category ?? null,
     uid_tax_class_override: null,
     exchanged_for: [],
@@ -482,8 +494,7 @@ export function buildCustomOrderLine(opts: CustomLineBuildOptions): OrderDocLine
     zero_priced: null,
     quantity_per_parent: null,
     uid_tax_class: opts.uid_tax_class,
-    // No product to post as: Xero still gets 4800 via the api's posting account and `xeroLineRefs`.
-    coa_revenue: null,
+    ledger_account: CUSTOM_LINE_LEDGER_ACCOUNT,
     uid_tracking_category: null,
     uid_tax_class_override: null,
     exchanged_for: [],
@@ -531,9 +542,8 @@ export function buildCustomInvoiceLine(
     quantity_per_parent: null,
     uid_tax_class: opts.uid_tax_class,
     uid_tax_class_override: null,
-    coa_revenue: null,
+    ledger_account: CUSTOM_LINE_LEDGER_ACCOUNT,
     uid_tracking_category: null,
-    xero_id: null,
     crms_id: null,
     substituted_for: [],
     out_of_service: [],
@@ -809,7 +819,7 @@ export function buildOrderComponentLines(
       // (`update-product:tracking-category-to-components`), so the optimistic
       // line matches the server stamp. An entry stamped before the mirror
       // existed states none and reads `null` until the save returns.
-      coa_revenue: facts.coa_revenue,
+      ledger_account: facts.ledger_account,
       uid_tracking_category: comp.uid_tracking_category ?? null,
       uid_tax_class_override: null,
       exchanged_for: [],

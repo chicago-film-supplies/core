@@ -217,9 +217,6 @@ export const PurchaseDocumentLinePriceSchema: z.ZodType<PurchaseDocumentLinePric
  * tracking). A PUSHED document carries none: CFS authored its lines, so the
  * settled-edit path pairs them by position, as it does an invoice's, and one
  * item may be two Xero lines (`splitExactLines`).
- *
- * ⚠️ Not the invoice line's `xero_id`, which is the PRODUCT's Xero `ItemID`
- * (api-cloudrun `productLineDenorms`). The names differ because the facts do.
  */
 interface PurchaseDocumentLineBase {
   uid: string;

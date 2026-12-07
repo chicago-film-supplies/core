@@ -61,7 +61,7 @@ export interface CogsSaleEntryType {
   trigger: "sale";
   formula: "average_cost";
   label: string;
-  coa_cost: COACostType;
+  cost_ledger_account: COACostType;
 }
 
 /**
@@ -76,7 +76,7 @@ export interface CogsActivationEntryType {
   /** `z.uuid()`. */
   uid: string;
   label: string;
-  coa_cost: COACostType;
+  cost_ledger_account: COACostType;
   /** Who bills the line — not always the unit's owner. A `{uid, name}` supplier snapshot. */
   provider: UidNameRefType;
   ownership: CogsOwnershipType;
@@ -104,13 +104,13 @@ const cogsSaleShape = {
   trigger: z.literal("sale"),
   formula: z.literal("average_cost").meta({ column: true, label: "Formula" }),
   label: z.string().min(1).max(100).meta({ pii: "none", column: true, label: "Label" }),
-  coa_cost: COACostEnum.meta({ column: true, label: "Account" }),
+  cost_ledger_account: COACostEnum.meta({ column: true, label: "Account" }),
 };
 const cogsActivationShape = {
   trigger: z.literal("activation"),
   uid: z.uuid(),
   label: z.string().min(1).max(100).meta({ pii: "none", column: true, label: "Label" }),
-  coa_cost: COACostEnum.meta({ column: true, label: "Account" }),
+  cost_ledger_account: COACostEnum.meta({ column: true, label: "Account" }),
   provider: UidNameRef.meta({ label: "Provider" }),
   ownership: CogsOwnershipEnum.meta({ column: true, label: "Ownership" }),
   uid_price_formula: FirestoreId,
@@ -219,7 +219,7 @@ export interface ProductComponent {
      * Census 2026-11-27: present on every stored component (prod 236, dev 253,
      * `test` 181). The webshop mirror's own component type omits it by design.
      */
-    coa_revenue: COARevenueType;
+    revenue_ledger_account: COARevenueType;
     discountable: boolean;
   };
 }
@@ -297,7 +297,7 @@ export const COMPONENT_PRICE_KEYS = [
   "uid_price_formula",
   "rates",
   "replacement_cents",
-  "coa_revenue",
+  "revenue_ledger_account",
   "discountable",
 ] as const;
 
@@ -342,17 +342,17 @@ export interface ProductPrice {
    * 🔴 **The optionality was an erasure path, not just a loose type.**
    * `UpdateProductInput.price` is a WHOLE-OBJECT replacement — `updateProduct`
    * substitutes the price wholesale rather than merging — so an update that
-   * omitted `coa_revenue` silently dropped the stored value. Both inputs
+   * omitted `revenue_ledger_account` silently dropped the stored value. Both inputs
    * require it as of this commit, which is what makes the document requirement
    * reachable rather than merely stated: tightening the document alone would
    * have turned that erasure into a 400 on a call that used to succeed.
    *
    * ⚠️ This is the TOP-LEVEL product price only. `ProductComponent.price` and
-   * the two `WebshopProduct` mirrors keep `coa_revenue` optional deliberately —
+   * the two `WebshopProduct` mirrors keep `revenue_ledger_account` optional deliberately —
    * `updateProduct` explicitly `delete`s it from every webshop component copy,
    * because the public catalogue has no business carrying a ledger account.
    */
-  coa_revenue: COARevenueType;
+  revenue_ledger_account: COARevenueType;
   discountable: boolean;
 }
 
@@ -640,7 +640,7 @@ const componentPriceShape = {
   base_percent: z.null().optional(),
   replacement_cents: z.int().nullable().optional().meta({ label: "Replacement" }),
   // Required (ruling 205): a component line states the account it posts to.
-  coa_revenue: COARevenueEnum,
+  revenue_ledger_account: COARevenueEnum,
   discountable: z.boolean(),
 };
 
@@ -890,7 +890,7 @@ export const ProductSchema: z.ZodType<Product> = z.strictObject({
     // declarations carry no meta either; this mirrors them exactly.
     base_percent: z.number().nullable().optional(),
     replacement_cents: z.int().nullable().optional().meta({ column: true, label: "Replacement Price" }),
-    coa_revenue: COARevenueEnum,
+    revenue_ledger_account: COARevenueEnum,
     // `.meta({ initial })` rather than `.default(true)`, for the reason stated on
     // `active` above — and here the annotation is load-bearing rather than
     // tidy: the type-derived zero for a boolean is `false`, so dropping the
@@ -1059,8 +1059,8 @@ export interface CreateProductInputType {
     rates: DatedRate[];
     base_percent?: number | null;
     replacement_cents?: number | null;
-    /** Required — see {@link ProductPrice.coa_revenue}. */
-    coa_revenue: COARevenueType;
+    /** Required — see {@link ProductPrice.revenue_ledger_account}. */
+    revenue_ledger_account: COARevenueType;
     discountable: boolean;
   };
   shipping?: {
@@ -1141,7 +1141,7 @@ export const CreateProductInput: z.ZodType<CreateProductInputType> = z.object({
     // See `ProductSchema.price` for why this carries no `.meta()`.
     base_percent: z.number().nullable().optional(),
     replacement_cents: z.int().nullable().optional(),
-    coa_revenue: COARevenueEnum,
+    revenue_ledger_account: COARevenueEnum,
     discountable: z.boolean(),
   }).superRefine(checkCatalogPrice),
   // Nullable to match storage — see `ProductSchema`. A client that has not
@@ -1221,9 +1221,9 @@ export interface UpdateProductInputType {
     /**
      * Required — `price` here is a WHOLE-OBJECT replacement, so an update
      * that omitted this erased the stored account. See
-     * {@link ProductPrice.coa_revenue}.
+     * {@link ProductPrice.revenue_ledger_account}.
      */
-    coa_revenue: COARevenueType;
+    revenue_ledger_account: COARevenueType;
     discountable: boolean;
   };
   shipping?: {
@@ -1288,7 +1288,7 @@ export const UpdateProductInput: z.ZodType<UpdateProductInputType> = z.object({
     // See `ProductSchema.price` for why this carries no `.meta()`.
     base_percent: z.number().nullable().optional(),
     replacement_cents: z.int().nullable().optional(),
-    coa_revenue: COARevenueEnum,
+    revenue_ledger_account: COARevenueEnum,
     // No `taxes`: product-level tax refs were retired (api-cloudrun#993); the
     // class catalog (`uid_tax_class`) decides a line's tax.
     discountable: z.boolean(),

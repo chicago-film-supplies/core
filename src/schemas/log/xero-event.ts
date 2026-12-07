@@ -383,7 +383,7 @@ export interface XeroEventLogRecord {
    */
   uid_product?: string;
   /**
-   * The `tracking-categories` uid a pushed line names (`LinePostingCore`), when
+   * The `tracking-categories` uid a pushed line names (`LedgerPostingCore`), when
    * its option did not resolve — so the category, not just the dead option id,
    * is in the log.
    */

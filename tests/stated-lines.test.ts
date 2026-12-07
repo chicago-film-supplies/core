@@ -24,7 +24,7 @@ const LIGHT = "prod-light";
 function statedLine(stated: number, quantity: number, cents: number): LineItem {
   return {
     uid: LIGHT, type: "rental", name: "Light", description: "", quantity, path: [D, LIGHT],
-    stock_method: "reserve", zero_priced: false, uid_tax_class: "TaxC1assDefau1tAAAAA",
+    stock_method: "reserve", zero_priced: false, ledger_account: 4000, uid_tax_class: "TaxC1assDefau1tAAAAA",
     price: {
       ...fdwPrice(1000, 5),
       stated_cents: stated,

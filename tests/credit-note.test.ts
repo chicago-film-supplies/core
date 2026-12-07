@@ -66,7 +66,6 @@ function makeCreditNote(overrides: Record<string, unknown> = {}) {
       source_ledger_account: 4000,
       ledger_account: 4000,
       uid_tracking_category: null,
-      xero_id: null,
       // Required, and false on every line this feature did not write — see
       // `schemas/credit-note.ts`. Stated explicitly rather than omitted, which is
       // the whole reason it is not optional.

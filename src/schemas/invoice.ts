@@ -5,7 +5,7 @@ import { z } from "zod";
 import { FirestoreId, ItemUid, OutOfServiceId, ThreadId, XeroId } from "./_uid.ts";
 import { chicagoStartOfDay } from "./_datetime.ts";
 import { DestinationSectionDividerArm, GroupDividerArm, OrderDividerArm } from "./_dividers.ts";
-import { LineItemCore, LinePostingCore, LineTaxCore } from "./_items.ts";
+import { LineItemCore, LedgerPostingCore, ReceivableLedgerAccount, LineTaxCore } from "./_items.ts";
 import { uploadcareRef } from "./uploadcare/ref.ts";
 import {
   type RenderParamsContext,
@@ -17,7 +17,6 @@ import {
   checkItemPriceFormula,
   checkLinePrice,
   checkLinePriceInput,
-  checkCustomLineAccount,
   checkDueDate,
   checkZeroPricedAmount,
   checkZeroPricedComponents,
@@ -345,8 +344,7 @@ export interface InvoiceFieldFreezeContract {
   xero_accepts_on_settled: boolean;
   /**
    * The document and line keys in the class, per side: the keys differ (an
-   * invoice's `organization` and `coa_revenue` are a bill's `supplier` and
-   * `ledger_account`) and the rule does not. Typed against the stored shapes, so
+   * invoice's `organization` is a bill's `supplier`) and the rule does not. Typed against the stored shapes, so
    * a misspelled member is a compile error rather than a field that never
    * freezes. Descriptive for `line_money`: the writers decide that class over
    * the REBUILT lines, not by comparing these keys.
@@ -400,7 +398,7 @@ export const INVOICE_FIELD_FREEZE: Readonly<
   ledger_account: {
     frozen_when: "frozen",
     xero_accepts_on_settled: false,
-    members: { receivable: ["coa_revenue"], payable: ["ledger_account"] },
+    members: { receivable: ["ledger_account"], payable: ["ledger_account"] },
   },
   tracking: {
     frozen_when: "void",
@@ -562,11 +560,11 @@ export interface InvoiceDocLineItemType {
   /** @see `LineItemCore.quantity_per_parent` (`schemas/_items.ts`) — the per-parent ratio, stamped at expansion. */
   quantity_per_parent: number | null;
   /**
-   * @see `OrderDocLineItemType.coa_revenue`. Shared with the order line
-   * (`LinePostingCore`), so it follows the order line until an operator
+   * @see `OrderDocLineItemType.ledger_account`. Shared with the order line
+   * (`LedgerPostingCore`), so it follows the order line until an operator
    * overrides it here. Required + nullable since the 2026-10-28 migration.
    */
-  coa_revenue: COARevenueType | null;
+  ledger_account: COARevenueType;
   /**
    * @see `OrderDocLineItemType.uid_tracking_category`. Replaced the stored
    * category NAME (`tracking_category`) and the Xero option id
@@ -581,8 +579,6 @@ export interface InvoiceDocLineItemType {
   uid_tax_class: string;
   /** @see `OrderDocLineItemType.uid_tax_class_override`. */
   uid_tax_class_override: string | null;
-  /** Server-set; `null` until set (ruling 204 Q2). */
-  xero_id: string | null;
   /** @deprecated Legacy CRMS field — not set on new invoices; `null` there (ruling 204 Q2). */
   crms_id: number | string | null;
   /**
@@ -761,11 +757,11 @@ const InvoiceDocLineItemInner = z.strictObject({
   // The account + the tracking category, and the tax levers — both shared with
   // the order line (`_items.ts`), so the projected line carries them under the
   // same declarations.
-  ...LinePostingCore,
+  ...LedgerPostingCore,
+  ledger_account: ReceivableLedgerAccount,
   ...LineTaxCore,
   // Server-set keys are present, `null` until set (ruling 204 Q2). The
   // deprecated `crms_opportunity_id` is deleted (no reader; unset by the window).
-  xero_id: XeroId.nullable(),
   crms_id: z.union([z.int(), z.string()]).nullable(),
   // Every key below is required with its empty value (ruling 204): `[]` for a
   // list of facts, `null` for a pointer path. See each interface docblock.
@@ -776,7 +772,7 @@ const InvoiceDocLineItemInner = z.strictObject({
   path_source_item: z.array(ItemUid).min(1).nullable(),
   units_from: UnitsFromField,
   exchanged_for: ExchangedForList,
-}).superRefine(checkItemPriceFormula).superRefine(checkCustomLineAccount).superRefine(checkZeroPricedAmount)
+}).superRefine(checkItemPriceFormula).superRefine(checkZeroPricedAmount)
   .superRefine(checkOutOfServiceLineType);
 
 // 🔴 `checkZeroPricedAmount` moved onto the **Inner** const on 2026-09-09, and
@@ -1541,8 +1537,8 @@ export interface InvoiceItemInputLineType {
   quantity: number;
   price: InvoiceItemInputPriceType;
   path: string[];
-  /** @see `OrderItemLineType.coa_revenue` — the same rule: stated by the client, `null` only on a custom line (ruling 205). */
-  coa_revenue: COARevenueType | null;
+  /** @see `OrderItemLineType.ledger_account` — the same rule: stated by the client, `null` only on a custom line (ruling 205). */
+  ledger_account: COARevenueType;
   /** @see `OrderItemLineType.uid_tracking_category` — the same set/clear rule. */
   uid_tracking_category: string | null;
   /** @see `OrderDocLineItemType.uid_tax_class_override` — operator-authored, so it is accepted here. */
@@ -1636,7 +1632,7 @@ const InvoiceItemInputLineInner = z.object({
   price: InvoiceItemInputPrice,
   path: z.array(ItemUid),
   // Every key below is required with its empty value (ruling 204).
-  coa_revenue: COARevenueEnum.nullable(),
+  ledger_account: COARevenueEnum,
   uid_tracking_category: FirestoreId.nullable(),
   uid_tax_class_override: FirestoreId.nullable(),
   substituted_for: SubstitutedForList,
@@ -1646,7 +1642,7 @@ const InvoiceItemInputLineInner = z.object({
   path_source_item: z.array(ItemUid).min(1).nullable(),
   units_from: UnitsFromField,
   exchanged_for: ExchangedForListInput,
-}).superRefine(checkItemPriceFormula).superRefine(checkCustomLineAccount).superRefine(checkOutOfServiceLineType);
+}).superRefine(checkItemPriceFormula).superRefine(checkOutOfServiceLineType);
 
 /** Zod schema for a billable invoice line (input). */
 export const InvoiceItemInputLine: z.ZodType<InvoiceItemInputLineType> =
@@ -1806,7 +1802,7 @@ export interface CreateInvoiceInputType {
    * order's jurisdiction now live on `destinations[i].jurisdiction` (migrated
    * 2026-08-21, 55 documents).
    *
-   * The precedent for the removal is #409, which stripped `coa_revenue` from
+   * The precedent for the removal is #409, which stripped `ledger_account` from
    * the input on the same argument: the account is server-resolved from the
    * product, and the client reads it rather than authoring it.
    *

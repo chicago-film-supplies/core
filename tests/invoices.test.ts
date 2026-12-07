@@ -86,7 +86,7 @@ const NO_DOC_DATES: OrderDocDatesType = {
 
 /** A priced line's required tax class (api-cloudrun#993); these tests price no tax from it. */
 const TAX_CLASS = "TaxC1assDefau1tAAAAA";
-const lineItemBase = { ...getInitialValues(InvoiceDocLineItem), uid_tax_class: TAX_CLASS };
+const lineItemBase = { ...getInitialValues(InvoiceDocLineItem), uid_tax_class: TAX_CLASS, ledger_account: 4000 as const };
 const priceBase = lineItemBase.price;
 const orderDividerBase = getInitialValues(InvoiceDocOrderItem);
 const destBase = getInitialValues(OrderDocDestinationItem);
@@ -94,8 +94,8 @@ const destBase = getInitialValues(OrderDocDestinationItem);
 /**
  * Narrow a doc item to its billable-line arm.
  *
- * These tests read line-only fields — `quantity`, `price`, `coa_revenue`,
- * `xero_id` — off results now typed as the full `InvoiceDocItemType` union, and
+ * These tests read line-only fields — `quantity`, `price`, `ledger_account`,
+ * `crms_id` — off results now typed as the full `InvoiceDocItemType` union, and
  * a divider carries none of them. The throw IS the assertion: a divider
  * arriving at one of these reads is a test failure, not something to
  * optional-chain past.
@@ -186,14 +186,14 @@ const lineItem1: InvoiceDocItemType = {
     total_cents: 20000,
   },
   path: [ORDER_DIV_1, DEST_1, ITEM_1],
-  coa_revenue: 4100,
+  ledger_account: 4100,
   tracking_category: "rentals",
 } as InvoiceDocItemType;
 
 const lineItem2: InvoiceDocItemType = {
   ...lineItemBase,
   uid: ITEM_2,
-  type: "sale", uid_tax_class: TAX_CLASS,
+  type: "sale", ledger_account: 4000, uid_tax_class: TAX_CLASS,
   name: "Tripod",
   quantity: 1,
   price: {
@@ -217,7 +217,7 @@ const orderDivider2: InvoiceDocItemType = {
 const lineItem3: InvoiceDocItemType = {
   ...lineItemBase,
   uid: ITEM_3,
-  type: "rental", uid_tax_class: TAX_CLASS,
+  type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS,
   name: "Camera",
   quantity: 1,
   price: {
@@ -246,8 +246,8 @@ Deno.test("flattenForXero removes destination, group, and order dividers", () =>
     { type: "order", uid: "o1", name: "Order", path: [] },
     { type: "destination", uid: "d1", name: "Venue", path: [] },
     { type: "group", uid: "g1", name: "Lighting", path: [] },
-    { type: "rental", uid_tax_class: TAX_CLASS, uid: "i1", name: "Light", quantity: 1, path: [] },
-    { type: "sale", uid_tax_class: TAX_CLASS, uid: "i2", name: "Tripod", quantity: 1, path: [] },
+    { type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, uid: "i1", name: "Light", quantity: 1, path: [] },
+    { type: "sale", ledger_account: 4000, uid_tax_class: TAX_CLASS, uid: "i2", name: "Tripod", quantity: 1, path: [] },
   ];
   const result = flattenForXero(items);
   assertEquals(result.length, 2);
@@ -297,8 +297,8 @@ Deno.test("removeOrderScopedItems removes order-div-2 scope, keeps order-div-1",
 Deno.test("buildOrderScopedItems prepends order divider uid to path", () => {
   const orderItems: LineItem[] = [
     { uid: "dest-1", type: "destination", name: "Venue", path: ["dest-1"] },
-    { uid: "item-1", type: "rental", uid_tax_class: TAX_CLASS, name: "Light", path: ["dest-1", "item-1"] },
-    { uid: "item-2", type: "rental", uid_tax_class: TAX_CLASS, name: "Camera", path: ["dest-1", "item-2"] },
+    { uid: "item-1", type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Light", path: ["dest-1", "item-1"] },
+    { uid: "item-2", type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Camera", path: ["dest-1", "item-2"] },
   ];
   const result = buildOrderScopedItems(orderItems, "order-div-1");
   assertEquals(result[0].path, ["order-div-1", "dest-1"]);
@@ -311,7 +311,7 @@ Deno.test("buildOrderScopedItems projects order-only fields off line items", () 
   const orderItems: LineItem[] = [
     {
       uid: ITEM_1,
-      coa_revenue: 4000, // a product line states its account (ruling 205)
+      ledger_account: 4000, // a product line states its account (ruling 205)
       type: "rental", uid_tax_class: TAX_CLASS,
       name: "Light",
       quantity: 2,
@@ -392,23 +392,23 @@ Deno.test("buildOrderScopedItems preserves group shape via OrderDocGroupItem", (
 
 // ── carryForwardOverrides ───────────────────────────────────────
 
-Deno.test("carryForwardOverrides preserves xero_id, and the account resets to the rebuilt line's (D6)", () => {
+Deno.test("carryForwardOverrides preserves crms_id, and the account resets to the rebuilt line's (D6)", () => {
   const rebuilt: InvoiceDocItemType[] = [
-    { ...lineItemBase, uid: "item-1", type: "rental", uid_tax_class: TAX_CLASS, name: "Light Updated", quantity: 3, path: [] },
-    { ...lineItemBase, uid: "item-new", type: "sale", uid_tax_class: TAX_CLASS, name: "New Item", quantity: 1, path: [] },
+    { ...lineItemBase, uid: "item-1", type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Light Updated", quantity: 3, path: [] },
+    { ...lineItemBase, uid: "item-new", type: "sale", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "New Item", quantity: 1, path: [] },
   ] as InvoiceDocItemType[];
   const existing: InvoiceItem[] = [
-    { uid: "item-1", type: "rental", uid_tax_class: TAX_CLASS, name: "Light", coa_revenue: 4100, xero_id: "00000000-0000-4000-8000-000000000001", path: [] },
-    { uid: "item-removed", type: "sale", uid_tax_class: TAX_CLASS, name: "Gone", coa_revenue: 4200, path: [] },
+    { uid: "item-1", type: "rental", uid_tax_class: TAX_CLASS, name: "Light", ledger_account: 4100, crms_id: 8801, path: [] },
+    { uid: "item-removed", type: "sale", uid_tax_class: TAX_CLASS, name: "Gone", ledger_account: 4200, path: [] },
   ];
   const result = carryForwardOverrides(rebuilt, existing);
   assertEquals(result[0].name, "Light Updated"); // rebuilt field
   assertEquals(asLine(result[0]).quantity, 3); // rebuilt field
-  // `coa_revenue` is a shared field (`LinePostingCore`), no longer invoice-only:
+  // `ledger_account` is a shared field (`LedgerPostingCore`), no longer invoice-only:
   // a resync resets it to the order's, which the rebuilt line already states.
-  assertEquals(asLine(result[0]).coa_revenue, null);
-  assertEquals(asLine(result[0]).xero_id, "00000000-0000-4000-8000-000000000001"); // carried forward
-  assertEquals(asLine(result[1]).coa_revenue, null); // new item, no override
+  assertEquals(asLine(result[0]).ledger_account, 4000);
+  assertEquals(asLine(result[0]).crms_id, 8801); // carried forward
+  assertEquals(asLine(result[1]).ledger_account, 4000); // new item, no override
 });
 
 // ── INVOICE_ONLY_ITEM_FIELDS: one list ───────────────────────────
@@ -419,28 +419,27 @@ Deno.test("carryForwardOverrides preserves xero_id, and the account resets to th
 
 /** The value-shaped invoice-only fields, populated, on one existing line. */
 const ALL_SIX_OVERRIDES = {
-  xero_id: "00000000-0000-4000-8000-0000000000a1",
   crms_id: 8812,
 } as const;
 
 /**
  * The posting fields — invoice-only until the line-tracking-uid campaign, now
- * `LinePostingCore` (shared, propagated). A resync must NOT carry them: it
+ * `LedgerPostingCore` (shared, propagated). A resync must NOT carry them: it
  * resets them to the order's (D6).
  */
-const POSTING_OVERRIDES = { coa_revenue: 4100, uid_tracking_category: "TrackCat000000000001" } as const;
+const POSTING_OVERRIDES = { ledger_account: 4100, uid_tracking_category: "TrackCat000000000001" } as const;
 
 Deno.test("carryForwardOverrides carries every invoice-only field, and NOT the posting fields", () => {
   const rebuilt = [
-    { ...lineItemBase, uid: "item-1", type: "rental", uid_tax_class: TAX_CLASS, name: "Light Updated", quantity: 3, path: [] },
+    { ...lineItemBase, uid: "item-1", type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Light Updated", quantity: 3, path: [] },
   ] as InvoiceDocItemType[];
   const existing: InvoiceItem[] = [
     { uid: "item-1", type: "rental", uid_tax_class: TAX_CLASS, name: "Light", path: [], ...ALL_SIX_OVERRIDES, ...POSTING_OVERRIDES },
   ];
 
   const out = carryForwardOverrides(rebuilt, existing)[0] as unknown as Record<string, unknown>;
-  for (const key of Object.keys(POSTING_OVERRIDES)) {
-    assertEquals(out[key], null, `posting field "${key}" must reset to the rebuilt line's, not be carried`);
+  for (const [key, want] of Object.entries({ ledger_account: 4000, uid_tracking_category: null })) {
+    assertEquals(out[key], want, `posting field "${key}" must reset to the rebuilt line's, not be carried`);
   }
 
   // The rebuilt body still wins…
@@ -466,17 +465,17 @@ Deno.test("carryForwardOverrides leaves the rebuilt value alone where the existi
       name: "Light",
       quantity: 1,
       path: [],
-      xero_id: "rebuilt-xero-id",
-      coa_revenue: 4200,
+      out_of_service: [{ uid: "rebuilt", quantity: 1 }],
+      ledger_account: 4200,
     },
   ] as InvoiceDocItemType[];
   // Only `crms_id` is carried; every other invoice-only key is `undefined` here.
-  const existing: InvoiceItem[] = [{ uid: "item-1", type: "rental", uid_tax_class: TAX_CLASS, name: "Light", path: [], crms_id: 8812 }];
+  const existing: InvoiceItem[] = [{ uid: "item-1", type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Light", path: [], crms_id: 8812 }];
 
   const out = carryForwardOverrides(rebuilt, existing)[0] as unknown as Record<string, unknown>;
   assertEquals(out.crms_id, 8812); // carried forward
-  assertEquals(out.xero_id, "rebuilt-xero-id"); // rebuilt value survives, not clobbered
-  assertEquals(out.coa_revenue, 4200); // rebuilt value survives, not clobbered
+  assertEquals(out.out_of_service, [{ uid: "rebuilt", quantity: 1 }]); // rebuilt value survives, not clobbered
+  assertEquals(out.ledger_account, 4200); // rebuilt value survives, not clobbered
 });
 
 Deno.test("fail-closed companion: the pre-2026-08-10 FOUR-field carry-forward disagrees", () => {
@@ -488,17 +487,16 @@ Deno.test("fail-closed companion: the pre-2026-08-10 FOUR-field carry-forward di
     existing: Record<string, unknown>,
   ): Record<string, unknown> => ({
     ...item,
-    ...(existing.coa_revenue !== undefined && { coa_revenue: existing.coa_revenue }),
+    ...(existing.ledger_account !== undefined && { ledger_account: existing.ledger_account }),
     ...(existing.tracking_category !== undefined && { tracking_category: existing.tracking_category }),
-    ...(existing.xero_id !== undefined && { xero_id: existing.xero_id }),
     ...(existing.xero_tracking_option_id !== undefined && { xero_tracking_option_id: existing.xero_tracking_option_id }),
   });
 
   const rebuilt = [
-    { ...lineItemBase, uid: "item-1", type: "rental", uid_tax_class: TAX_CLASS, name: "Light", quantity: 1, path: [] },
+    { ...lineItemBase, uid: "item-1", type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Light", quantity: 1, path: [] },
   ] as InvoiceDocItemType[];
   const existing: InvoiceItem[] = [
-    { uid: "item-1", type: "rental", uid_tax_class: TAX_CLASS, name: "Light", path: [], ...ALL_SIX_OVERRIDES },
+    { uid: "item-1", type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Light", path: [], ...ALL_SIX_OVERRIDES },
   ];
 
   const right = carryForwardOverrides(rebuilt, existing)[0] as unknown as Record<string, unknown>;
@@ -524,8 +522,8 @@ Deno.test("fail-closed companion: the pre-2026-08-10 FOUR-field carry-forward di
 Deno.test("syncOrderItems replaces scoped items and carries forward overrides", () => {
   const newOrderItems: LineItem[] = [
     { uid: DEST_1, type: "destination", name: "Venue Renamed", path: [DEST_1] },
-    { uid: ITEM_1, type: "rental", uid_tax_class: TAX_CLASS, name: "Spot Light v2", quantity: 5, path: [DEST_1, ITEM_1] },
-    { uid: ITEM_NEW, type: "service", uid_tax_class: TAX_CLASS, name: "Setup Fee", quantity: 1, path: [DEST_1, ITEM_NEW] },
+    { uid: ITEM_1, type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Spot Light v2", quantity: 5, path: [DEST_1, ITEM_1] },
+    { uid: ITEM_NEW, type: "service", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Setup Fee", quantity: 1, path: [DEST_1, ITEM_NEW] },
   ];
 
   const result = syncOrderItems(multiOrderInvoiceItems, newOrderItems, ORDER_DIV_1);
@@ -541,9 +539,8 @@ Deno.test("syncOrderItems replaces scoped items and carries forward overrides", 
   assertEquals(result[2].path, [ORDER_DIV_1, DEST_1, ITEM_1]);
   assertEquals(result[2].name, "Spot Light v2");
   assertEquals(asLine(result[2]).quantity, 5);
-  // A hard resync resets the account to the order line's (D6) — the order line
-  // states none here, so the projection's `null` stands.
-  assertEquals((result[2] as InvoiceItem).coa_revenue, null);
+  // A hard resync resets the account to the order line's (D6).
+  assertEquals((result[2] as InvoiceItem).ledger_account, 4000);
 
   assertEquals(result[3].path, [ORDER_DIV_1, DEST_1, ITEM_NEW]);
   assertEquals(result[3].name, "Setup Fee");
@@ -570,7 +567,7 @@ Deno.test("syncOrderItems projects order-only fields off new items (strict schem
     },
     {
       uid: ITEM_1,
-      coa_revenue: 4000, // a product line states its account (ruling 205)
+      ledger_account: 4000, // a product line states its account (ruling 205)
       type: "rental", uid_tax_class: TAX_CLASS,
       name: "Light",
       quantity: 1,
@@ -600,10 +597,10 @@ Deno.test("syncOrderItems projects order-only fields off new items (strict schem
 
 Deno.test("syncOrderItems preserves order when divider not found (appends)", () => {
   const items: InvoiceDocItemType[] = [
-    { ...lineItemBase, uid: "existing", type: "rental", uid_tax_class: TAX_CLASS, name: "Existing Item", quantity: 1, path: ["existing"] },
+    { ...lineItemBase, uid: "existing", type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Existing Item", quantity: 1, path: ["existing"] },
   ] as InvoiceDocItemType[];
   const orderItems: LineItem[] = [
-    { uid: "new-item", type: "sale", uid_tax_class: TAX_CLASS, name: "New", quantity: 1, path: ["new-item"] },
+    { uid: "new-item", type: "sale", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "New", quantity: 1, path: ["new-item"] },
   ];
   const result = syncOrderItems(items, orderItems, "unknown-divider");
   assertEquals(result.length, 2);
@@ -618,7 +615,7 @@ Deno.test("syncOrderToInvoiceSelective projects new items to invoice-line-item s
   const newOrderItems: LineItem[] = [
     {
       uid: ITEM_1,
-      coa_revenue: 4000, // a product line states its account (ruling 205)
+      ledger_account: 4000, // a product line states its account (ruling 205)
       type: "rental", uid_tax_class: TAX_CLASS,
       name: "Light",
       quantity: 1,
@@ -652,7 +649,7 @@ Deno.test("syncOrderToInvoiceSelective projects new items to invoice-line-item s
 function orderShapedLine(overrides: Partial<LineItem> = {}): LineItem {
   return {
     uid: ITEM_1,
-    type: "rental", uid_tax_class: TAX_CLASS,
+    type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS,
     name: "Light",
     description: "",
     quantity: 1,
@@ -688,8 +685,8 @@ Deno.test("syncOrderToInvoiceSelective projects synced items and carries forward
   const prevItem = orderShapedLine();
   const invoiceItem: InvoiceDocItemType = {
     ...buildOrderScopedItems([prevItem], ORDER_DIV_1)[0],
-    coa_revenue: 4100,
-    xero_id: "00000000-0000-4000-8000-000000000001",
+    ledger_account: 4100,
+    crms_id: 8801,
   } as InvoiceDocItemType;
   const newItem: LineItem = orderShapedLine({ name: "Light v2", quantity: 3 });
 
@@ -701,8 +698,8 @@ Deno.test("syncOrderToInvoiceSelective projects synced items and carries forward
   assertEquals(out.name, "Light v2");
   assertEquals(asLine(out).quantity, 3);
   // Carried forward from the overridden invoice item
-  assertEquals((out as InvoiceItem).coa_revenue, 4100);
-  assertEquals((out as InvoiceItem).xero_id, "00000000-0000-4000-8000-000000000001");
+  assertEquals((out as InvoiceItem).ledger_account, 4100);
+  assertEquals((out as InvoiceItem).crms_id, 8801);
   // Projected — strict on every key. The one thing it may NOT yet satisfy is the
   // money refine (ruling 8): line money is `derived`, so the merge keeps the
   // stored invoice's and `priceDocument` re-derives it at the new quantity before
@@ -733,7 +730,7 @@ Deno.test("`price.taxes_base` reaches an invoice by PROJECTION, and the merge ne
   // has. Asserting the merge carried it was asserting G2 back into existence.
   const prevItem = orderShapedLine();
   const withBase = orderShapedLine({
-    coa_revenue: 4000,
+    ledger_account: 4000,
     price: {
       taxes_base: [{ uid: "chirentaltax00000001", name: "Chicago Rental Tax", rate: 15, type: "percent" }],
     } as unknown as LineItem["price"],
@@ -812,45 +809,44 @@ Deno.test("per field: a NEW taxes_base no longer locks a line — G2 is gone", (
 });
 
 Deno.test("D3: an order's posting change reaches an UNEDITED invoice line, and an override survives it", () => {
-  // `LinePostingCore` is `propagate: true` (line-tracking-uid D3, reversing the
+  // `LedgerPostingCore` is `propagate: true` (line-tracking-uid D3, reversing the
   // old D5 under which the invoice owned the account once projected). So the
   // ordinary three-way rule decides both fields: prev 4000 / Cat A, invoice
   // untouched, next 4100 / Cat B → the invoice takes 4100 / Cat B.
   const CAT_A = "TrackCatAAAAAAAAAAAA";
   const CAT_B = "TrackCatBBBBBBBBBBBB";
-  const prev = orderShapedLine({ coa_revenue: 4000, uid_tracking_category: CAT_A });
-  const next = orderShapedLine({ coa_revenue: 4100, uid_tracking_category: CAT_B, name: "Renamed" });
+  const prev = orderShapedLine({ ledger_account: 4000, uid_tracking_category: CAT_A });
+  const next = orderShapedLine({ ledger_account: 4100, uid_tracking_category: CAT_B, name: "Renamed" });
   const stored = buildOrderScopedItems([prev], ORDER_DIV_1)[0];
-  assertEquals([(stored as InvoiceItem).coa_revenue, (stored as InvoiceItem).uid_tracking_category], [4000, CAT_A]);
+  assertEquals([(stored as InvoiceItem).ledger_account, (stored as InvoiceItem).uid_tracking_category], [4000, CAT_A]);
 
   const synced = syncOrderToInvoiceSelective([prev], [next], [stored], ORDER_DIV_1);
-  assertEquals([(synced[0] as InvoiceItem).coa_revenue, (synced[0] as InvoiceItem).uid_tracking_category], [4100, CAT_B]);
+  assertEquals([(synced[0] as InvoiceItem).ledger_account, (synced[0] as InvoiceItem).uid_tracking_category], [4100, CAT_B]);
   assertEquals((synced[0] as InvoiceItem).name, "Renamed", "the rest of the line follows too");
 
   // An operator override on the invoice is kept, per field: the account was
   // changed there, the category was not.
-  const overridden = { ...stored, coa_revenue: 4700 } as InvoiceDocItemType;
+  const overridden = { ...stored, ledger_account: 4700 } as InvoiceDocItemType;
   const kept = syncOrderToInvoiceSelective([prev], [next], [overridden], ORDER_DIV_1);
-  assertEquals((kept[0] as InvoiceItem).coa_revenue, 4700, "the invoice's own account survives the order edit");
+  assertEquals((kept[0] as InvoiceItem).ledger_account, 4700, "the invoice's own account survives the order edit");
   assertEquals((kept[0] as InvoiceItem).uid_tracking_category, CAT_B, "the un-overridden category still follows");
 });
 
-Deno.test("projection: the posting fields are stated on every projected line, `null` included", () => {
-  // Both keys are required + nullable on the stored invoice line, and the line
-  // comparator compares KEY SETS — so the projection states them whether or not
-  // the order line holds a value (`pickLinePostingFields`).
+Deno.test("projection: the posting fields are stated on every projected line, a `null` category included", () => {
+  // The line comparator compares KEY SETS, so the projection states both
+  // (`pickLinePostingFields`).
   const bare = buildOrderScopedItems([orderShapedLine()], ORDER_DIV_1)[0] as InvoiceItem;
-  assertEquals([bare.coa_revenue, bare.uid_tracking_category], [null, null]);
-  assert("coa_revenue" in bare && "uid_tracking_category" in bare);
+  assertEquals([bare.ledger_account, bare.uid_tracking_category], [4000, null]);
+  assert("ledger_account" in bare && "uid_tracking_category" in bare);
 
-  const orderLine = orderShapedLine({ coa_revenue: 4000 });
+  const orderLine = orderShapedLine({ ledger_account: 4200 });
   const projected = buildOrderScopedItems([orderLine], ORDER_DIV_1)[0];
-  assertEquals((projected as InvoiceItem).coa_revenue, 4000);
+  assertEquals((projected as InvoiceItem).ledger_account, 4200);
 
   // An invoice-side account the previous order never had is an override, and stays.
-  const overridden = { ...buildOrderScopedItems([orderShapedLine()], ORDER_DIV_1)[0], coa_revenue: 4100 } as InvoiceDocItemType;
+  const overridden = { ...buildOrderScopedItems([orderShapedLine()], ORDER_DIV_1)[0], ledger_account: 4100 } as InvoiceDocItemType;
   const synced = syncOrderToInvoiceSelective([orderShapedLine()], [orderLine], [overridden], ORDER_DIV_1);
-  assertEquals((synced[0] as InvoiceItem).coa_revenue, 4100, "the three-way merge keeps the invoice's own account");
+  assertEquals((synced[0] as InvoiceItem).ledger_account, 4100, "the three-way merge keeps the invoice's own account");
 });
 
 // ── Substitution on an invoice (manager#399) ────────────────────
@@ -1010,11 +1006,11 @@ Deno.test("rederiveInvoiceTotalsForAudit computes totals from billable items onl
     { uid: "dest", type: "destination", name: "Venue", path: [] },
     { uid: "group", type: "group", name: "Lighting", path: [] },
     makeItem(
-      { uid: "item-1", type: "rental", uid_tax_class: TAX_CLASS, name: "Spot Light", quantity: 2 },
+      { uid: "item-1", type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Spot Light", quantity: 2 },
       { base_cents: 10000, chargeable_days: 5, subtotal_cents: 20000, subtotal_discounted_cents: 20000, total_cents: 20000 },
     ),
     makeItem(
-      { uid: "item-2", type: "sale", uid_tax_class: TAX_CLASS, name: "Tripod", quantity: 1 },
+      { uid: "item-2", type: "sale", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Tripod", quantity: 1 },
       { base_cents: 30000, formula: "fixed", subtotal_cents: 30000, subtotal_discounted_cents: 30000, total_cents: 30000 },
     ),
   ];
@@ -1033,7 +1029,7 @@ Deno.test("rederiveInvoiceTotalsForAudit computes totals from billable items onl
 Deno.test("rederiveInvoiceTotalsForAudit applies discount", () => {
   const items: InvoiceItem[] = [
     makeItem(
-      { uid: "item-1", type: "rental", uid_tax_class: TAX_CLASS, name: "Light" },
+      { uid: "item-1", type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Light" },
       { base_cents: 10000, chargeable_days: 5, discount: { type: "percent", rate: 10, amount_cents: 1000 }, subtotal_cents: 10000, subtotal_discounted_cents: 9000, total_cents: 9000 },
     ),
   ];
@@ -1047,7 +1043,7 @@ Deno.test("rederiveInvoiceTotalsForAudit applies discount", () => {
 Deno.test("rederiveInvoiceTotalsForAudit with taxes", () => {
   const items: InvoiceItem[] = [
     makeItem(
-      { uid: "item-1", type: "rental", uid_tax_class: TAX_CLASS, name: "Light" },
+      { uid: "item-1", type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Light" },
       { base_cents: 10000, chargeable_days: 5, taxes: [{ uid: "chi-rental-tax", name: "Chicago Rental Tax", rate: 15, type: "percent", amount_cents: 1500 }], subtotal_cents: 10000, subtotal_discounted_cents: 10000, total_cents: 11500 },
     ),
   ];
@@ -1062,7 +1058,7 @@ Deno.test("rederiveInvoiceTotalsForAudit with taxes", () => {
 Deno.test("rederiveInvoiceTotalsForAudit with payments reduces amount_due", () => {
   const items: InvoiceItem[] = [
     makeItem(
-      { uid: "item-1", type: "rental", uid_tax_class: TAX_CLASS, name: "Light" },
+      { uid: "item-1", type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Light" },
       { base_cents: 100000, formula: "fixed", subtotal_cents: 100000, subtotal_discounted_cents: 100000, total_cents: 100000 },
     ),
   ];
@@ -1094,12 +1090,12 @@ Deno.test("rederiveInvoiceTotalsForAudit with empty items returns zeros", () => 
 Deno.test("rederiveInvoiceTotalsForAudit with transaction fee", () => {
   const items: InvoiceItem[] = [
     makeItem(
-      { uid: "item-1", type: "rental", uid_tax_class: TAX_CLASS, name: "Light" },
+      { uid: "item-1", type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Light" },
       { base_cents: 10000, formula: "fixed", subtotal_cents: 10000, subtotal_discounted_cents: 10000, total_cents: 10000 },
     ),
     // An ordinary line item — `percent_of_total` is what makes it a fee.
     makeItem(
-      { uid: "fee-1", type: "transaction_fee", uid_tax_class: TAX_CLASS, name: "Credit Card Fee" },
+      { uid: "fee-1", type: "transaction_fee", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Credit Card Fee" },
       { base_cents: 0, base_percent: 3, formula: "percent_of_total" },
     ),
   ];
@@ -1858,7 +1854,7 @@ const RESYNC_DEST: LineItem = {
   description: "", path: [DEST_1],
 };
 const RESYNC_LINE_A: LineItem = {
-  uid: ITEM_1, type: "rental", uid_tax_class: TAX_CLASS, name: "Spot Light", quantity: 2, path: [DEST_1, ITEM_1],
+  uid: ITEM_1, type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Spot Light", quantity: 2, path: [DEST_1, ITEM_1],
   stock_method: "reserve", order_number: 1001, uid_order: ORDER_ID_1, zero_priced: false,
   price: {
     ...fdwPrice(10000, 5),
@@ -1871,7 +1867,7 @@ const RESYNC_LINE_A: LineItem = {
   },
 } as unknown as LineItem;
 const RESYNC_LINE_B: LineItem = {
-  uid: ITEM_2, type: "sale", uid_tax_class: TAX_CLASS, name: "Tripod", quantity: 1, path: [DEST_1, ITEM_2],
+  uid: ITEM_2, type: "sale", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Tripod", quantity: 1, path: [DEST_1, ITEM_2],
   stock_method: "reserve", order_number: 1001, uid_order: ORDER_ID_1, zero_priced: false,
   price: {
     ...fixedPrice(30000),
@@ -1907,7 +1903,7 @@ const ITEM_C = "Item000000000000000C";
 
 /** A third order line, so one invoice can bill a strict subset of the order. */
 const RESYNC_LINE_C: LineItem = {
-  uid: ITEM_C, type: "replacement", uid_tax_class: TAX_CLASS, name: "Replacement: Spot Light", quantity: 1, path: [DEST_1, ITEM_C],
+  uid: ITEM_C, type: "replacement", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Replacement: Spot Light", quantity: 1, path: [DEST_1, ITEM_C],
   stock_method: "reserve", order_number: 1001, uid_order: ORDER_ID_1, zero_priced: false,
   price: {
     ...fixedPrice(50000),
@@ -2061,7 +2057,7 @@ Deno.test("computeOrderInvoiceCoverage: a transaction_fee on the invoice is neve
   const fee = {
     ...lineItemBase,
     uid: "Item00000000000000FEE",
-    type: "transaction_fee", uid_tax_class: TAX_CLASS,
+    type: "transaction_fee", ledger_account: 4000, uid_tax_class: TAX_CLASS,
     name: "Card Fee",
     quantity: 1,
     path: [ORDER_DIV_1, "Item00000000000000FEE"],
@@ -2080,7 +2076,7 @@ Deno.test("computeOrderInvoiceCoverage: an invoice-only product line IS unmatche
   const extra = {
     ...lineItemBase,
     uid: "custom-0000000000000001",
-    type: "service", uid_tax_class: TAX_CLASS,
+    type: "service", ledger_account: 4000, uid_tax_class: TAX_CLASS,
     name: "Shipping",
     quantity: 1,
     path: [ORDER_DIV_1, DEST_1, "custom-0000000000000001"],
@@ -2135,15 +2131,15 @@ Deno.test("resyncInvoiceLines per-line: re-projects only the targeted line, sibl
 Deno.test("resyncInvoiceLines per-line: carries forward invoice-only fields, resets the posting fields (D6)", () => {
   const inv = baselineInvoice().map((it) =>
     it.uid === ITEM_1
-      ? ({ ...it, coa_revenue: 4100, uid_tracking_category: "TrackCat000000000001", xero_id: "00000000-0000-4000-8000-000000000abc" } as InvoiceDocItemType)
+      ? ({ ...it, ledger_account: 4100, uid_tracking_category: "TrackCat000000000001", crms_id: 8802 } as InvoiceDocItemType)
       : it
   );
   const result = resyncInvoiceLines(inv, changedOrderItems(), ORDER_DIV_1, [[ORDER_DIV_1, DEST_1, ITEM_1]]);
   const a = asLine(result.find((i) => i.uid === ITEM_1)!);
   assertEquals(a.quantity, 9); // body snapped to the order
-  // The account and category reset to the order line's — which states neither.
-  assertEquals([a.coa_revenue, a.uid_tracking_category], [null, null]);
-  assertEquals(a.xero_id, "00000000-0000-4000-8000-000000000abc");
+  // The account and category reset to the order line's.
+  assertEquals([a.ledger_account, a.uid_tracking_category], [4000, null]);
+  assertEquals(a.crms_id, 8802);
 });
 
 Deno.test("resyncInvoiceLines per-line: an untargeted overridden line is left as-is", () => {
@@ -2222,7 +2218,7 @@ function sweepDocs(count: number): SweepDoc[] {
         continue;
       }
       if (rand(8) === 0) {
-        items.push(makeItem({ uid: `f-${d}-${i}`, type: "transaction_fee", uid_tax_class: TAX_CLASS, quantity: 1 }, {
+        items.push(makeItem({ uid: `f-${d}-${i}`, type: "transaction_fee", ledger_account: 4000, uid_tax_class: TAX_CLASS, quantity: 1 }, {
           formula: "percent_of_total",
           // A PERCENTAGE (0–6%), in its own field. Drawing this into
           // `base_cents` is the 100× D1 exists to prevent, and it would make
@@ -2339,7 +2335,7 @@ Deno.test("validateInvoiceItemPaths still recomputes at INVOICE depth after the 
   const items: InvoiceItem[] = [
     { ...orderDivider, path: [ORDER_DIV_1] } as InvoiceItem,
     { ...destItem, path: [ORDER_DIV_1, DEST_1] } as InvoiceItem,
-    makeItem({ uid: ITEM_1, type: "rental", uid_tax_class: TAX_CLASS, path: [ORDER_DIV_1, DEST_1, ITEM_1] }),
+    makeItem({ uid: ITEM_1, type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, path: [ORDER_DIV_1, DEST_1, ITEM_1] }),
   ];
   assertEquals(validateInvoiceItemPaths(items), []);
   // The same array judged at ORDER depth: `order` is not one of
@@ -2436,7 +2432,7 @@ Deno.test("adoptOrderDividerStructure: an invoice-only line is KEPT, at the root
   const order = groupedOrderItems();
   const custom = makeItem({
     uid: "custom-00000000-0000-4000-8000-00000000c001",
-    type: "sale", uid_tax_class: TAX_CLASS,
+    type: "sale", ledger_account: 4000, uid_tax_class: TAX_CLASS,
     name: "Rush fee",
     path: [ORDER_DIV_1, "custom-00000000-0000-4000-8000-00000000c001"],
   }) as unknown as InvoiceDocItemType;
@@ -2457,7 +2453,7 @@ Deno.test("invoiceScopeDividersMatch: compares divider paths, NOT all paths", ()
   const order = groupedOrderItems();
   const custom = makeItem({
     uid: "custom-00000000-0000-4000-8000-00000000c002",
-    type: "sale", uid_tax_class: TAX_CLASS,
+    type: "sale", ledger_account: 4000, uid_tax_class: TAX_CLASS,
     name: "Invoice-only",
     path: [ORDER_DIV_1, "custom-00000000-0000-4000-8000-00000000c002"],
   }) as unknown as InvoiceDocItemType;
@@ -2563,7 +2559,7 @@ Deno.test("adoptOrderDividerStructure: reads a parent from a PRE-NORMALIZED path
   const preNormalized: InvoiceDocItemType[] = [
     ...buildOrderScopedItems([{ ...RESYNC_LINE_A, path: [] } as LineItem], ORDER_DIV_1)
       .map((it) => ({ ...it, path: [] })),
-    makeItem({ uid: accessoryUid, type: "sale", uid_tax_class: TAX_CLASS, name: "Bulb", path: [principalUid] }) as unknown as InvoiceDocItemType,
+    makeItem({ uid: accessoryUid, type: "sale", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Bulb", path: [principalUid] }) as unknown as InvoiceDocItemType,
   ];
   const { items } = adoptOrderDividerStructure(preNormalized, order, ORDER_DIV_1);
   assertEquals(
@@ -2770,10 +2766,10 @@ Deno.test("syncOrderDestinationsSelective never emits an UNDEFINED field", () =>
 // `price.discount_percent`: 8,015 of 8,978 paired lines).
 //
 // ⚠️ **A conditional spread does NOT rescue it** — the condition is true for
-// every line, which is exactly what makes this different from `coa_revenue`,
+// every line, which is exactly what makes this different from `ledger_account`,
 // `taxed_as` and `price.taxes_base` above.
 Deno.test("manager#421 stage one: the invoice line SCHEMA accepts zero_priced", () => {
-  const line = { ...(buildOrderScopedItems([orderShapedLine({ coa_revenue: 4000 })], ORDER_DIV_1)[0] as InvoiceItem) };
+  const line = { ...(buildOrderScopedItems([orderShapedLine({ ledger_account: 4000 })], ORDER_DIV_1)[0] as InvoiceItem) };
   // ⚠️ The flag comes with every rate at 0, and that is invariant (1) rather than
   // fixture housekeeping. This arm originally set the flag ALONE on a priced
   // line — legal when it was written, because nothing tied the flag to the
@@ -3268,7 +3264,7 @@ Deno.test("syncOrderToInvoiceSelective keeps a SERVICE line billing a cleaning/m
 });
 
 Deno.test("InvoiceDocLineItem refuses out_of_service on a non-replacement line, and the retired uid_out_of_service anywhere", () => {
-  const projected = buildOrderScopedItems([orderShapedLine({ coa_revenue: 4000 })], ORDER_DIV_1)[0];
+  const projected = buildOrderScopedItems([orderShapedLine({ ledger_account: 4000 })], ORDER_DIV_1)[0];
   const link = [{ uid: "Oos00000000000000001", quantity: (projected as InvoiceItem).quantity }];
   const onRental = InvoiceDocLineItem.safeParse({ ...projected, out_of_service: link });
   assertEquals(onRental.success, false);

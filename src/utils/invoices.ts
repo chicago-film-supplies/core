@@ -88,11 +88,12 @@ import {
 import { closestAncestor, mapPathsAcrossRebuild, pairItemsAcrossRebuild, type PathedItem } from "./item-pairing.ts";
 import { interleaveStoredOnlyRows } from "./stored-only-rows.ts";
 import { followStatedParts, type PartSourceLike, requantifyPart } from "./price-document.ts";
-import type { COARevenueType, DocDestinationType, InvoiceDocDestinationType, InvoiceDocItemPriceType, InvoiceDocItemType, InvoiceDocLineItemType, InvoiceDocTotalsType, InvoiceStatusType, JurisdictionType, OrderDocDatesType, InvoiceDocDestinationItemType, SettlementReasonType, SettlementTypeType, SubstitutedForEntryType, PurchaseCreditStatusType } from "../schemas/mod.ts";
+import type { COACodeType, COARevenueType, DocDestinationType, InvoiceDocDestinationType, InvoiceDocItemPriceType, InvoiceDocItemType, InvoiceDocLineItemType, InvoiceDocTotalsType, InvoiceStatusType, JurisdictionType, OrderDocDatesType, InvoiceDocDestinationItemType, SettlementReasonType, SettlementTypeType, SubstitutedForEntryType, PurchaseCreditStatusType } from "../schemas/mod.ts";
 import { fitOutOfServiceEntries } from "./replacements.ts";
 import type { InitiatorAccount } from "./quantityAccounting.ts";
 import {
   billsOutOfService,
+  COA_REVENUE_CODES,
   creditIsLive,
   type OutOfServiceEntryType,
   getSettlementMultiplier,
@@ -162,9 +163,8 @@ export interface InvoiceItem extends LineItem {
   uid_order?: string | null;
   description?: string;
   price?: PriceObject | InvoiceDocItemPriceType;
-  coa_revenue?: COARevenueType | null;
+  ledger_account?: COACodeType | null;
   uid_tracking_category?: string | null;
-  xero_id?: string | null;
   crms_id?: number | string | null;
   /**
    * @see `InvoiceDocLineItemType.substituted_for` (manager#414). Declared here as
@@ -621,12 +621,12 @@ export function getXeroUnitAmountFromCents(subtotalCents: number, quantity: numb
  * sets before values and reported the ENTIRE CRMS-authored corpus
  * `out_of_sync`, with nothing thrown.
  *
- * ⚠️ Five literals, no spread. core#43 is the standing case where JSR's npm
+ * ⚠️ Plain literals, no spread. core#43 is the standing case where JSR's npm
  * `.d.ts` emit TRUNCATED a spread inside an `as const`, and no core gate could
  * see it.
  *
  * ⭐ **`substituted_for` is a member, and it is the only one that is not
- * merely an override.** The other four are values an invoice may hold instead of
+ * merely an override.** The others are values an invoice may hold instead of
  * its order's; this one is the record that the invoice deliberately bills a
  * DIFFERENT product. Being in the list buys the same thing either way —
  * {@link carryForwardOverrides} preserves it across a rebuild. What it does NOT
@@ -634,13 +634,12 @@ export function getXeroUnitAmountFromCents(subtotalCents: number, quantity: numb
  * {@link syncOrderToInvoiceSelective}'s anchor handling.
  */
 const INVOICE_ONLY_ITEM_FIELDS = [
-  // ⚠️ `coa_revenue` and the tracking category LEFT this list in the
-  // line-tracking-uid campaign (8 → 5): they are `LinePostingCore`, shared and
+  // ⚠️ `ledger_account` and the tracking category LEFT this list in the
+  // line-tracking-uid campaign (8 → 5): they are `LedgerPostingCore`, shared and
   // `propagate: true`, so an invoice line follows its order line on both until
   // an operator overrides one — one owner, one rule. This reverses
   // invoice-line-overrides D5, under which the invoice owned them after
   // projection and a resync carried them back.
-  "xero_id",
   "crms_id",
   "substituted_for",
   // The lost/damaged records a `replacement` line bills. Invoice-authored and
@@ -807,7 +806,7 @@ export function buildInvoiceDestinationDivider(
  * that happening three times (`base_percent`, `crms_id`,
  * `price.discount_percent` — 8,015 of 8,978 paired lines), which is why
  * the tax-class override and `price.taxes_base` below are spread
- * CONDITIONALLY. The posting fields (`LinePostingCore`) are not: both are
+ * CONDITIONALLY. The posting fields (`LedgerPostingCore`) are not: both are
  * required on both grains, so they are stated `?? null` like `zero_priced`.
  *
  * 🔴 **So this key is the one that must NOT be conditional, and the population
@@ -916,13 +915,12 @@ export function projectOrderItemToInvoiceItem(item: LineItem, orderDividerUid: s
     // The invoice-only keys, at their empty values: a rebuild carries a stored
     // line's own across (`INVOICE_ONLY_ITEM_FIELDS`), and the pointers are the
     // sync's and the remainder builder's to author.
-    xero_id: null,
     crms_id: null,
     substituted_for: [],
     out_of_service: [],
     path_source_item: null,
     units_from: null,
-    // The account + tracking category (`LinePostingCore`) — shared fields that
+    // The account + tracking category (`LedgerPostingCore`) — shared fields that
     // propagate, so the projection carries the order line's and the three-way
     // merge decides whether an invoice override keeps its own.
     ...pickLinePostingFields(item),
@@ -956,17 +954,19 @@ export function pickLineTaxFields(
 }
 
 /**
- * The `LINE_POSTING_FIELDS` a line carries, for a projection onto another
- * grain. Both are required + nullable on every stored priced line, so each is
- * stated UNCONDITIONALLY (`?? null`): the comparator compares KEY SETS, and a
- * key whose presence depended on its value would read as a difference. `null`
- * is a real answer on both (a custom line; a product with no category).
+ * The `LEDGER_POSTING_FIELDS` a receivable line carries, for a projection onto
+ * another grain. Both keys are always stated: the comparator compares KEY SETS,
+ * so a key whose presence depended on its value would read as a difference.
  */
 export function pickLinePostingFields(
-  item: { coa_revenue?: COARevenueType | null; uid_tracking_category?: string | null },
-): { coa_revenue: COARevenueType | null; uid_tracking_category: string | null } {
+  item: { uid: string; ledger_account?: COACodeType | null; uid_tracking_category?: string | null },
+): { ledger_account: COARevenueType; uid_tracking_category: string | null } {
+  const account = COA_REVENUE_CODES.find((code) => code === item.ledger_account);
+  if (account === undefined) {
+    throw new Error(`Line ${item.uid} posts to ${item.ledger_account ?? "no account"}; a receivable line states a revenue account`);
+  }
   return {
-    coa_revenue: item.coa_revenue ?? null,
+    ledger_account: account,
     uid_tracking_category: item.uid_tracking_category ?? null,
   };
 }
@@ -2561,9 +2561,7 @@ export function isInInvoiceAuthoredSubtree(
  * 🔴 **Never by uid alone** (core#129). A uid repeats within one scope — the
  * same component standalone and inside a kit, or one sub-kit inside two kits —
  * and a uid-keyed map let the LAST occurrence win, stamping one row's
- * `xero_id` and `substituted_for` (then also its account and tracking) onto every
- * row sharing its uid: duplicate Xero LineItemIDs and a doubled substitution
- * offset.
+ * `substituted_for` onto every row sharing its uid: a doubled substitution offset.
  *
  * @param rebuiltItems - Items rebuilt from the order
  * @param existingItems - Current invoice items (to carry forward overrides from)

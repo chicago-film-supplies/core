@@ -53,7 +53,7 @@ function product(over: Partial<ProductDocument> = {}): ProductDocument {
     active: true,
     component_only: false,
     updated_at: 0,
-    price: { ...catalogPrice(FIVE_DAY_WEEK, 10000), replacement_cents: 50000, coa_revenue: 4000 },
+    price: { ...catalogPrice(FIVE_DAY_WEEK, 10000), replacement_cents: 50000, revenue_ledger_account: 4000 },
     ...over,
   };
 }
@@ -82,7 +82,7 @@ const REAL_ORDER_UID = "Ord3rAAAAAAAAAAAAAAA";
 
 Deno.test("buildOrderLineFromProduct emits a schema-valid line, ancestry-only path", () => {
   const line = buildOrderLineFromProduct(
-    product({ uid: REAL_PRODUCT_UID, price: { ...catalogPrice(FIVE_DAY_WEEK, 10000), replacement_cents: 50000, coa_revenue: 4000 } }),
+    product({ uid: REAL_PRODUCT_UID, price: { ...catalogPrice(FIVE_DAY_WEEK, 10000), replacement_cents: 50000, revenue_ledger_account: 4000 } }),
     { ...OPTS, quantity: 3, uidOrder: REAL_ORDER_UID },
   );
 
@@ -141,7 +141,7 @@ Deno.test("buildOrderLineFromProduct carries a percent-of-total product's rate a
       uid: REAL_PRODUCT_UID,
       type: "transaction_fee",
       stock_method: "none",
-      price: { uid_price_formula: null, rates: [], base_percent: 4 },
+      price: { uid_price_formula: null, rates: [], base_percent: 4, revenue_ledger_account: 4700 },
     }),
     { ...OPTS, uidOrder: REAL_ORDER_UID },
   );
@@ -152,7 +152,7 @@ Deno.test("buildOrderLineFromProduct carries a percent-of-total product's rate a
 
   // Stray rates beside a null formula cannot break the biconditional.
   const stray = buildOrderLineFromProduct(
-    product({ type: "transaction_fee", price: { uid_price_formula: null, rates: [{ rate_key: "flat", amount_cents: 500 }], base_percent: 4 } }),
+    product({ type: "transaction_fee", price: { uid_price_formula: null, rates: [{ rate_key: "flat", amount_cents: 500 }], base_percent: 4, revenue_ledger_account: 4700 } }),
     OPTS,
   );
   assertEquals(stray.price.rates, []);
@@ -506,12 +506,14 @@ Deno.test("deriveLineCatalogFacts: the CATALOG formula is the line's, never the 
   assertEquals(deriveLineCatalogFacts(hangers, null, OPTS).price.price_formula, FIXED_REF);
   // There is no type default to fall back on: a catalog naming no formula, or
   // one the context has not loaded, is refused.
-  assertThrows(() => deriveLineCatalogFacts({ type: "rental", price: {} }, null, OPTS), Error, "names no formula");
+  assertThrows(() => deriveLineCatalogFacts({ type: "rental", price: { revenue_ledger_account: 4000 } }, null, OPTS), Error, "names no formula");
   assertThrows(
-    () => deriveLineCatalogFacts({ type: "rental", price: { uid_price_formula: "NotLoadedFormu1aAAAA" } }, null, OPTS),
+    () => deriveLineCatalogFacts({ type: "rental", price: { uid_price_formula: "NotLoadedFormu1aAAAA", revenue_ledger_account: 4000 } }, null, OPTS),
     Error,
     "not loaded",
   );
+  // Nor an account: a catalog entry stating none is refused, never defaulted.
+  assertThrows(() => deriveLineCatalogFacts({ ...hangers, price: { ...hangers.price, revenue_ledger_account: null } }, null, OPTS), Error, "no account to post to");
 });
 
 Deno.test("deriveLineCatalogFacts: the rates in force at asOf, else the open row", () => {
@@ -519,14 +521,14 @@ Deno.test("deriveLineCatalogFacts: the rates in force at asOf, else the open row
     { uid: "a", rate_key: "week", amount_cents: 1000, applied_from: "2026-01-01T00:00:00.000-06:00", applied_to: "2026-06-01T00:00:00.000-05:00" },
     { uid: "b", rate_key: "week", amount_cents: 1200, applied_from: "2026-06-01T00:00:00.000-05:00", applied_to: null },
   ];
-  const p = { type: "rental", stock_method: "bulk", price: { uid_price_formula: FIVE_DAY_WEEK.uid, rates } };
+  const p = { type: "rental", stock_method: "bulk", price: { uid_price_formula: FIVE_DAY_WEEK.uid, rates, revenue_ledger_account: 4000 } };
   assertEquals(base(deriveLineCatalogFacts(p, null, { formulas: FORMULAS, asOf: "2026-03-01T09:00:00.000-06:00" }).price), 1000);
   assertEquals(base(deriveLineCatalogFacts(p, null, { formulas: FORMULAS, asOf: "2026-07-01T09:00:00.000-05:00" }).price), 1200);
   assertEquals(base(deriveLineCatalogFacts(p, null, OPTS).price), 1200);
 });
 
 Deno.test("deriveLineCatalogFacts: a percent-of-total fee states the rate and no formula; others state base_percent null", () => {
-  const fee = { type: "transaction_fee", stock_method: "none", price: { uid_price_formula: null, rates: [], base_percent: 3 } };
+  const fee = { type: "transaction_fee", stock_method: "none", price: { uid_price_formula: null, rates: [], base_percent: 3, revenue_ledger_account: 4700 } };
   assertEquals(deriveLineCatalogFacts(fee, null, OPTS).price, { price_formula: null, rates: [], base_percent: 3, replacement_cents: null });
   const sale = { type: "sale", stock_method: "bulk", price: { ...catalogPrice(FIXED, 500), base_percent: 7 } };
   assertEquals(deriveLineCatalogFacts(sale, null, OPTS).price.base_percent, null);
@@ -750,19 +752,19 @@ Deno.test("posting: each line starts at its OWN catalog source's account and cat
   const CAT_B = "TrackCatBBBBBBBBBBBB";
   const doc = product({
     uid_tracking_category: CAT_KIT,
-    price: { ...catalogPrice(FIVE_DAY_WEEK, 10000), replacement_cents: 50000, coa_revenue: 4000 },
+    price: { ...catalogPrice(FIVE_DAY_WEEK, 10000), replacement_cents: 50000, revenue_ledger_account: 4000 },
     components: [
-      comp("B", ["A"], { uid_tracking_category: CAT_B, price: { ...catalogPrice(FIVE_DAY_WEEK, 1000), coa_revenue: 4100 } }),
+      comp("B", ["A"], { uid_tracking_category: CAT_B, price: { ...catalogPrice(FIVE_DAY_WEEK, 1000), revenue_ledger_account: 4100 } }),
       // An entry stamped before the mirror existed carries no category.
       comp("C", ["A"]),
     ],
   });
   const top = buildOrderLineFromProduct(doc, OPTS);
-  assertEquals([top.coa_revenue, top.uid_tracking_category], [4000, CAT_KIT]);
+  assertEquals([top.ledger_account, top.uid_tracking_category], [4000, CAT_KIT]);
   const [b, c] = buildOrderComponentLines(doc, OPTS);
   // A component takes ITS product's posting (the mirror), never the kit's.
-  assertEquals([b.coa_revenue, b.uid_tracking_category], [4100, CAT_B]);
-  assertEquals([c.coa_revenue, c.uid_tracking_category], [null, null]);
+  assertEquals([b.ledger_account, b.uid_tracking_category], [4100, CAT_B]);
+  assertEquals([c.ledger_account, c.uid_tracking_category], [4000, null]);
   const custom = buildCustomOrderLine({ type: "sale", formula: FIXED, taxes: [], uid_tax_class: DEFAULT_CLASS });
-  assertEquals([custom.coa_revenue, custom.uid_tracking_category], [null, null]);
+  assertEquals([custom.ledger_account, custom.uid_tracking_category], [4800, null]);
 });
