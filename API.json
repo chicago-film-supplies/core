@@ -4990,7 +4990,7 @@
           "kind": "interface",
           "name": "PreppedElsewhereType",
           "declaration": "interface PreppedElsewhereType {\n  uid: string;\n  uid_order: string;\n  name: string;\n  quantity: number;\n}",
-          "doc": "Another booking a check-out left short of the units it had prepped IN PLACE\n(api-cloudrun#1491): the check-out took units that booking had prepped with no\nstaging claim. A warning, never a 400. Declared here since 2026-12-09, where\nthe api held it beside core's responses (`preppedElsewhereResponse.ts`)."
+          "doc": "Another booking a check-out left short of the units it had prepped IN PLACE\n(api-cloudrun#1491): the check-out took units that booking had prepped with no\nstaging claim. A warning, never a 400. Declared here since 2026-12-09, where\nthe api held it beside core's responses (`preppedElsewhereResponse.ts`, since\ndeleted in api-cloudrun `75e34e577`, which took this declaration instead)."
         },
         {
           "kind": "interface",
@@ -11682,7 +11682,7 @@
           "kind": "interface",
           "name": "PreppedElsewhereType",
           "declaration": "interface PreppedElsewhereType {\n  uid: string;\n  uid_order: string;\n  name: string;\n  quantity: number;\n}",
-          "doc": "Another booking a check-out left short of the units it had prepped IN PLACE\n(api-cloudrun#1491): the check-out took units that booking had prepped with no\nstaging claim. A warning, never a 400. Declared here since 2026-12-09, where\nthe api held it beside core's responses (`preppedElsewhereResponse.ts`)."
+          "doc": "Another booking a check-out left short of the units it had prepped IN PLACE\n(api-cloudrun#1491): the check-out took units that booking had prepped with no\nstaging claim. A warning, never a 400. Declared here since 2026-12-09, where\nthe api held it beside core's responses (`preppedElsewhereResponse.ts`, since\ndeleted in api-cloudrun `75e34e577`, which took this declaration instead)."
         },
         {
           "kind": "variable",

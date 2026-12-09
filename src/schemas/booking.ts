@@ -699,7 +699,8 @@ export const StagedFromOtherRow: z.ZodType<StagedFromOtherRowType> = z.object({
  * Another booking a check-out left short of the units it had prepped IN PLACE
  * (api-cloudrun#1491): the check-out took units that booking had prepped with no
  * staging claim. A warning, never a 400. Declared here since 2026-12-09, where
- * the api held it beside core's responses (`preppedElsewhereResponse.ts`).
+ * the api held it beside core's responses (`preppedElsewhereResponse.ts`, since
+ * deleted in api-cloudrun `75e34e577`, which took this declaration instead).
  */
 export interface PreppedElsewhereType {
   /** The booking left short. */
