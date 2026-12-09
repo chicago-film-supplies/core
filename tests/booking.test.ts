@@ -1,9 +1,10 @@
 import { assertEquals } from "@std/assert";
 import { getInitialValues } from "../src/schemas/initial.ts";
-import { BookingSchema, isCustomLineBooking } from "../src/schemas/booking.ts";
+import { BookingSchema, BulkBookingUpdateResponse, isCustomLineBooking, UpdateBookingResponse } from "../src/schemas/booking.ts";
 import { breakdownObjectSchema } from "../src/schemas/_breakdown.ts";
 import { z } from "zod";
 import { mockTimestamp } from "./helpers/timestamp.ts";
+import { bookingId, fid, legUid } from "./helpers/ids.ts";
 
 const bookingBase = getInitialValues(BookingSchema) as Record<string, unknown>;
 const breakdownBase = bookingBase.breakdown as Record<string, unknown>;
@@ -193,4 +194,22 @@ Deno.test("a CUSTOM line books: uid_product is its custom- uid, with the same id
   // Any other shape is still refused: a product is a Firestore id, a custom line a `custom-` uid.
   assertEquals(BookingSchema.safeParse({ ...validBooking, uid_product: "custom-" }).success, false);
   assertEquals(BookingSchema.safeParse({ ...validBooking, uid_product: "LED-panel" }).success, false);
+});
+
+Deno.test("api-cloudrun#1594 item 5: both booking responses declare the rider's and the check-out's three warnings", () => {
+  const BOOKING = bookingId(fid("order1"), fid("product1"), legUid("leg1"));
+  const warnings = {
+    prepped_elsewhere: [{ uid: BOOKING, uid_order: fid("order2"), name: "Walkie", quantity: 2 }],
+    unprocessed_receipts: [{ uid: BOOKING, uid_purchase: fid("purchase1"), number: 12, name: "Walkie", quantity: 3 }],
+    put_away_without_shelf: [{ uid_product: fid("product1"), name: "Walkie", uid_store: fid("store1"), quantity: 3 }],
+  };
+  const single = { success: true, version: 2, oos_records_written: 0 };
+  const bulk = { success: true, oos_records_written: 0, results: [], failures: [], chunks: 1 };
+  for (const [name, schema, base] of [["single", UpdateBookingResponse, single], ["bulk", BulkBookingUpdateResponse, bulk]] as const) {
+    const ok = (schema as z.ZodType).safeParse({ ...base, ...warnings });
+    assertEquals(ok.success, true, `${name}: ${JSON.stringify(ok.error?.issues)}`);
+    assertEquals((schema as z.ZodType).safeParse(base).success, true, `${name}: each warning is absent when it did not happen`);
+    const zero = { ...base, put_away_without_shelf: [{ ...warnings.put_away_without_shelf[0], quantity: 0 }] };
+    assertEquals((schema as z.ZodType).safeParse(zero).success, false, `${name}: a warning of no units is never sent`);
+  }
 });

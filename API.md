@@ -1366,6 +1366,9 @@ interface BulkBookingUpdateResponseType {
   prep_shortfalls?: PrepShortfallType[];
   shelf_shortfalls?: ShelfShortfallType[];
   staged_from_other_rows?: StagedFromOtherRowType[];
+  prepped_elsewhere?: PreppedElsewhereType[];
+  unprocessed_receipts?: UnprocessedReceiptType[];
+  put_away_without_shelf?: PutAwayWithoutShelfType[];
 }
 ```
 
@@ -11085,6 +11088,30 @@ interface PrepShortfallType {
 }
 ```
 
+### `PreppedElsewhere`
+
+Zod schema for {@link PreppedElsewhereType}.
+
+```ts
+const PreppedElsewhere: z.ZodType<PreppedElsewhereType>;
+```
+
+### `PreppedElsewhereType`
+
+Another booking a check-out left short of the units it had prepped IN PLACE
+(api-cloudrun#1491): the check-out took units that booking had prepped with no
+staging claim. A warning, never a 400. Declared here since 2026-12-09, where
+the api held it beside core's responses (`preppedElsewhereResponse.ts`).
+
+```ts
+interface PreppedElsewhereType {
+  uid: string;
+  uid_order: string;
+  name: string;
+  quantity: number;
+}
+```
+
 ### `PreviewRecord`
 
 A cached rendered-PDF preview document.
@@ -13161,6 +13188,31 @@ Allowed purchase statuses. See {@link PURCHASE_STATUSES}.
 
 ```ts
 type PurchaseStatusType = indexedAccess;
+```
+
+### `PutAwayWithoutShelf`
+
+Zod schema for {@link PutAwayWithoutShelfType}.
+
+```ts
+const PutAwayWithoutShelf: z.ZodType<PutAwayWithoutShelfType>;
+```
+
+### `PutAwayWithoutShelfType`
+
+A ridden put-away that found NO storage shelf (api-cloudrun#1594 item 5): the
+product's ledger has no non-staging location in that store, so the units were
+put away where they stand, on the staging location. The step still goes
+through; the operator is told to give the product a shelf there. A warning,
+never a 400.
+
+```ts
+interface PutAwayWithoutShelfType {
+  uid_product: string;
+  name: string;
+  uid_store: string;
+  quantity: number;
+}
 ```
 
 ### `Quote`
@@ -17063,6 +17115,31 @@ interface UnplacedEndpoint {
 }
 ```
 
+### `UnprocessedReceipt`
+
+Zod schema for {@link UnprocessedReceiptType}.
+
+```ts
+const UnprocessedReceipt: z.ZodType<UnprocessedReceiptType>;
+```
+
+### `UnprocessedReceiptType`
+
+Units an order's prep or check-out took off a purchase's receipt that nobody
+had put away, by the put-away rider (`propagation/put-away-rider.ts`): the
+rider put them away in the same commit, and the operator is told the receipt
+was not processed. A warning, never a 400.
+
+```ts
+interface UnprocessedReceiptType {
+  uid: string;
+  uid_purchase: string;
+  number: number;
+  name: string;
+  quantity: number;
+}
+```
+
 ### `UpdateBillingSettingsInput`
 
 Body of `PUT /settings/billing`. `version` is the optimistic-lock check.
@@ -17143,6 +17220,9 @@ interface UpdateBookingResponseType {
   prep_shortfalls?: PrepShortfallType[];
   shelf_shortfalls?: ShelfShortfallType[];
   staged_from_other_rows?: StagedFromOtherRowType[];
+  prepped_elsewhere?: PreppedElsewhereType[];
+  unprocessed_receipts?: UnprocessedReceiptType[];
+  put_away_without_shelf?: PutAwayWithoutShelfType[];
 }
 ```
 
@@ -24023,6 +24103,9 @@ interface BulkBookingUpdateResponseType {
   prep_shortfalls?: PrepShortfallType[];
   shelf_shortfalls?: ShelfShortfallType[];
   staged_from_other_rows?: StagedFromOtherRowType[];
+  prepped_elsewhere?: PreppedElsewhereType[];
+  unprocessed_receipts?: UnprocessedReceiptType[];
+  put_away_without_shelf?: PutAwayWithoutShelfType[];
 }
 ```
 
@@ -24165,6 +24248,55 @@ interface PrepShortfallType {
 }
 ```
 
+### `PreppedElsewhere`
+
+Zod schema for {@link PreppedElsewhereType}.
+
+```ts
+const PreppedElsewhere: z.ZodType<PreppedElsewhereType>;
+```
+
+### `PreppedElsewhereType`
+
+Another booking a check-out left short of the units it had prepped IN PLACE
+(api-cloudrun#1491): the check-out took units that booking had prepped with no
+staging claim. A warning, never a 400. Declared here since 2026-12-09, where
+the api held it beside core's responses (`preppedElsewhereResponse.ts`).
+
+```ts
+interface PreppedElsewhereType {
+  uid: string;
+  uid_order: string;
+  name: string;
+  quantity: number;
+}
+```
+
+### `PutAwayWithoutShelf`
+
+Zod schema for {@link PutAwayWithoutShelfType}.
+
+```ts
+const PutAwayWithoutShelf: z.ZodType<PutAwayWithoutShelfType>;
+```
+
+### `PutAwayWithoutShelfType`
+
+A ridden put-away that found NO storage shelf (api-cloudrun#1594 item 5): the
+product's ledger has no non-staging location in that store, so the units were
+put away where they stand, on the staging location. The step still goes
+through; the operator is told to give the product a shelf there. A warning,
+never a 400.
+
+```ts
+interface PutAwayWithoutShelfType {
+  uid_product: string;
+  name: string;
+  uid_store: string;
+  quantity: number;
+}
+```
+
 ### `RECORD_STAGES`
 
 **The stages a record's units may be at on a booking, by its reason**: the
@@ -24235,6 +24367,31 @@ interface StagedFromOtherRowType {
 }
 ```
 
+### `UnprocessedReceipt`
+
+Zod schema for {@link UnprocessedReceiptType}.
+
+```ts
+const UnprocessedReceipt: z.ZodType<UnprocessedReceiptType>;
+```
+
+### `UnprocessedReceiptType`
+
+Units an order's prep or check-out took off a purchase's receipt that nobody
+had put away, by the put-away rider (`propagation/put-away-rider.ts`): the
+rider put them away in the same commit, and the operator is told the receipt
+was not processed. A warning, never a 400.
+
+```ts
+interface UnprocessedReceiptType {
+  uid: string;
+  uid_purchase: string;
+  number: number;
+  name: string;
+  quantity: number;
+}
+```
+
 ### `UpdateBookingInput`
 
 Zod schema for UpdateBookingInput.
@@ -24296,6 +24453,9 @@ interface UpdateBookingResponseType {
   prep_shortfalls?: PrepShortfallType[];
   shelf_shortfalls?: ShelfShortfallType[];
   staged_from_other_rows?: StagedFromOtherRowType[];
+  prepped_elsewhere?: PreppedElsewhereType[];
+  unprocessed_receipts?: UnprocessedReceiptType[];
+  put_away_without_shelf?: PutAwayWithoutShelfType[];
 }
 ```
 

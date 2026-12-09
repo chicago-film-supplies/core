@@ -614,6 +614,12 @@ export interface BulkBookingUpdateResponseType {
   shelf_shortfalls?: ShelfShortfallType[];
   /** See {@link StagedFromOtherRowType}. Absent when no step drew another row's claim. */
   staged_from_other_rows?: StagedFromOtherRowType[];
+  /** See {@link PreppedElsewhereType}. Absent when no other booking was left short. */
+  prepped_elsewhere?: PreppedElsewhereType[];
+  /** See {@link UnprocessedReceiptType}. Absent when no step rode a put-away. */
+  unprocessed_receipts?: UnprocessedReceiptType[];
+  /** See {@link PutAwayWithoutShelfType}. Absent when every ridden put-away found a shelf. */
+  put_away_without_shelf?: PutAwayWithoutShelfType[];
 }
 
 /**
@@ -689,6 +695,77 @@ export const StagedFromOtherRow: z.ZodType<StagedFromOtherRowType> = z.object({
   quantity: z.int().min(1),
 });
 
+/**
+ * Another booking a check-out left short of the units it had prepped IN PLACE
+ * (api-cloudrun#1491): the check-out took units that booking had prepped with no
+ * staging claim. A warning, never a 400. Declared here since 2026-12-09, where
+ * the api held it beside core's responses (`preppedElsewhereResponse.ts`).
+ */
+export interface PreppedElsewhereType {
+  /** The booking left short. */
+  uid: string;
+  uid_order: string;
+  name: string;
+  /** At most this many of its prepped units are no longer on hand. */
+  quantity: number;
+}
+
+/** Zod schema for {@link PreppedElsewhereType}. */
+export const PreppedElsewhere: z.ZodType<PreppedElsewhereType> = z.object({
+  uid: BookingId,
+  uid_order: FirestoreId,
+  name: z.string(),
+  quantity: z.int().min(1),
+});
+
+/**
+ * Units an order's prep or check-out took off a purchase's receipt that nobody
+ * had put away, by the put-away rider (`propagation/put-away-rider.ts`): the
+ * rider put them away in the same commit, and the operator is told the receipt
+ * was not processed. A warning, never a 400.
+ */
+export interface UnprocessedReceiptType {
+  /** The purchase's (inbound) booking the rider moved. */
+  uid: string;
+  uid_purchase: string;
+  /** The purchase's number. */
+  number: number;
+  name: string;
+  quantity: number;
+}
+
+/** Zod schema for {@link UnprocessedReceiptType}. */
+export const UnprocessedReceipt: z.ZodType<UnprocessedReceiptType> = z.object({
+  uid: BookingId,
+  uid_purchase: FirestoreId,
+  number: z.int().min(1),
+  name: z.string(),
+  quantity: z.int().min(1),
+});
+
+/**
+ * A ridden put-away that found NO storage shelf (api-cloudrun#1594 item 5): the
+ * product's ledger has no non-staging location in that store, so the units were
+ * put away where they stand, on the staging location. The step still goes
+ * through; the operator is told to give the product a shelf there. A warning,
+ * never a 400.
+ */
+export interface PutAwayWithoutShelfType {
+  uid_product: string;
+  name: string;
+  /** The store the product has no storage shelf in. */
+  uid_store: string;
+  quantity: number;
+}
+
+/** Zod schema for {@link PutAwayWithoutShelfType}. */
+export const PutAwayWithoutShelf: z.ZodType<PutAwayWithoutShelfType> = z.object({
+  uid_product: BookedProductUid,
+  name: z.string(),
+  uid_store: FirestoreId,
+  quantity: z.int().min(1),
+});
+
 export const BulkBookingUpdateResponse: z.ZodType<BulkBookingUpdateResponseType> =
   z.object({
     success: z.boolean(),
@@ -705,6 +782,9 @@ export const BulkBookingUpdateResponse: z.ZodType<BulkBookingUpdateResponseType>
     prep_shortfalls: z.array(PrepShortfall).optional(),
     shelf_shortfalls: z.array(ShelfShortfall).optional(),
     staged_from_other_rows: z.array(StagedFromOtherRow).optional(),
+    prepped_elsewhere: z.array(PreppedElsewhere).optional(),
+    unprocessed_receipts: z.array(UnprocessedReceipt).optional(),
+    put_away_without_shelf: z.array(PutAwayWithoutShelf).optional(),
   });
 
 /**
@@ -725,6 +805,12 @@ export interface UpdateBookingResponseType {
   shelf_shortfalls?: ShelfShortfallType[];
   /** See {@link StagedFromOtherRowType}. Absent when no step drew another row's claim. */
   staged_from_other_rows?: StagedFromOtherRowType[];
+  /** See {@link PreppedElsewhereType}. Absent when no other booking was left short. */
+  prepped_elsewhere?: PreppedElsewhereType[];
+  /** See {@link UnprocessedReceiptType}. Absent when the step rode no put-away. */
+  unprocessed_receipts?: UnprocessedReceiptType[];
+  /** See {@link PutAwayWithoutShelfType}. Absent when every ridden put-away found a shelf. */
+  put_away_without_shelf?: PutAwayWithoutShelfType[];
 }
 
 export const UpdateBookingResponse: z.ZodType<UpdateBookingResponseType> = z.object({
@@ -734,6 +820,9 @@ export const UpdateBookingResponse: z.ZodType<UpdateBookingResponseType> = z.obj
   prep_shortfalls: z.array(PrepShortfall).optional(),
   shelf_shortfalls: z.array(ShelfShortfall).optional(),
   staged_from_other_rows: z.array(StagedFromOtherRow).optional(),
+  prepped_elsewhere: z.array(PreppedElsewhere).optional(),
+  unprocessed_receipts: z.array(UnprocessedReceipt).optional(),
+  put_away_without_shelf: z.array(PutAwayWithoutShelf).optional(),
 });
 
 /** Zod schema for Booking. Key order is the column order. */
