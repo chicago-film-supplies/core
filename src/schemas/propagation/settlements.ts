@@ -239,7 +239,7 @@ const CREDIT_RELEASE_RESTORES_NOTE: EnforcementRef = {
 const ALLOCATION_REVERSED: EnforcementRef = {
   kind: "test",
   ref:
-    "api-cloudrun/tests/integration/purchases/purchaseCredits.test.ts::reverse allocation — an unsynced allocation is reversed and both documents refold, a synced one is refused",
+    "api-cloudrun/tests/integration/purchases/purchaseCredits.test.ts::reverse allocation — an unsynced allocation is reversed, both documents refold, and a second attempt is refused",
   clause:
     "reversing an allocation appends ONE credit_reversal naming it, keyed on the target so a second reversal is the same document; the bill's amount_credited_cents and the credit's remaining_credit_cents are both their journals folded, in the same commit conditioned on both versions; a replay writes nothing",
   gates: true,
