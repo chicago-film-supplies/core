@@ -202,6 +202,20 @@ Deno.test("checkZeroPricedAmount now runs when an INVOICE DOCUMENT parses", () =
   (zeroed.price as Record<string, unknown>).subtotal_discounted_cents = 0;
   (zeroed.price as Record<string, unknown>).total_cents = 0;
   assertEquals(InvoiceDocItem.safeParse(zeroed).success, true, "a genuinely zero-priced line must parse");
+
+  // api-cloudrun#1598: the receivable refine reads the same three measures as the
+  // payable one (`zeroPricedChargeIssue`), so a STATED total on a flagged line is
+  // refused too, at its own path; and several charged rates report ONE issue.
+  const issuePaths = (it: unknown) => {
+    const r = InvoiceDocItem.safeParse(it);
+    return r.success ? [] : r.error.issues.map((i) => i.path.join("."));
+  };
+  const stated = { ...zeroed, price: { ...zeroed.price, stated_cents: 3900, subtotal_cents: 3900, subtotal_discounted_cents: 3900, total_cents: 3900 } };
+  assertEquals(issuePaths(stated), ["price.stated_cents"]);
+  assertEquals(issuePaths({ ...stated, zero_priced: null }), [], "control: the same stated line unflagged");
+  const twoRates = line({ zero_priced: true });
+  (twoRates.price as Record<string, unknown>).rates = [{ rate_key: "week", amount_cents: 500 }, { rate_key: "day", amount_cents: 100 }];
+  assertEquals(issuePaths(twoRates).filter((p) => p.includes("rates")), ["price.rates.0.amount_cents"], "one issue, the first charged rate");
 });
 
 Deno.test("invoice items[].price.counts are integral rationals", () => {

@@ -926,10 +926,53 @@ export function calculateItemSubtotal(
  * `price-document.ts`, so the line pricer can raise it; that module re-exports it.
  */
 export class PriceRefusalError extends Error {
-  constructor(message: string) {
+  /**
+   * The line the refusal names, structurally, or `null` for one about the
+   * document or a pair. Its message keeps naming the line in words
+   * ({@link lineRefusalLabel}); a reader that must find the line reads this,
+   * never the text (owner-rulings 2026-12-09: a repeated uid made a text match
+   * mark every copy).
+   */
+  readonly line: PriceRefusalLine | null;
+  constructor(message: string, line: PriceRefusalLine | null = null) {
     super(message);
     this.name = "PriceRefusalError";
+    this.line = line;
   }
+}
+
+/** The key of a line a {@link PriceRefusalError} is about, as a dotted path under the line. */
+export type PriceRefusalField =
+  | "price.price_formula"
+  | "price.counts"
+  | "price.rates"
+  | "price.stated_cents"
+  | "amount_cents"
+  | "quantity"
+  | "type";
+
+/** The line a {@link PriceRefusalError} names. */
+export interface PriceRefusalLine {
+  /**
+   * The line's `path`, its row identity in the items the pricer was handed
+   * (the `cfs-items` rule; never an index, and never the uid, which repeats).
+   * On a credit note's pricing it is the CREDITED line's path on its invoice.
+   */
+  path: readonly string[];
+  /** The key the refusal is about, or `null` when it is about the line as a whole. */
+  field: PriceRefusalField | null;
+}
+
+/**
+ * **How a pricer refusal names a line in words**: `"<name>" (<uid>)`, or the
+ * uid alone when the line has no name (owner, 2026-12-09; api-cloudrun#1596,
+ * where an operator could not tell which line a uid-only refusal meant). Every
+ * line-naming `PriceRefusalError` uses it, so the uid stays in every message and
+ * a log search by uid still works.
+ */
+export function lineRefusalLabel(line: { uid: string; name?: string | null }): string {
+  const name = line.name ?? "";
+  return name.trim() === "" ? line.uid : `"${name}" (${line.uid})`;
 }
 
 /**

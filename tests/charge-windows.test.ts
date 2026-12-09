@@ -41,6 +41,7 @@ import {
   type CreditSourceLine,
   carriedLines,
   lineCounts,
+  lineRefusalLabel,
   PriceRefusalError,
   type PriceDocumentContext,
   priceCreditNote,
@@ -477,6 +478,65 @@ Deno.test("priceDocument: the line's FORMULA, not its type, decides whether it m
 
 Deno.test("priceDocument: a time-formula line under no pair is refused", () => {
   assertThrows(() => priceDocument([line(["order-divider"])], priceCtx(pairWith([5]))), PriceRefusalError, "under no destination pair with charge windows");
+});
+
+/** The refusal `fn` throws: its message and its structured line. */
+function refusal(fn: () => unknown): PriceRefusalError {
+  try {
+    fn();
+  } catch (e) {
+    if (e instanceof PriceRefusalError) return e;
+    throw e;
+  }
+  throw new Error("expected a PriceRefusalError");
+}
+
+Deno.test("owner-rulings 2026-12-09: every line-naming receivable refusal names the line by label AND path", () => {
+  const ctx = priceCtx(pairWith([5]));
+  const at = (it: LineItem) => it.path;
+  // No pair: the time line has nothing to meter.
+  const orphan = line(["order-divider"]);
+  const e1 = refusal(() => priceDocument([orphan], ctx));
+  assert(e1.message.startsWith(`Line "Hotspot" (${orphan.uid}) is on a time formula`), e1.message);
+  assertEquals(e1.line, { path: at(orphan), field: "price.counts" });
+  // A formula the context does not carry.
+  const stray = line(["D"]);
+  const strayed = { ...stray, price: { ...stray.price, price_formula: { ...stray.price?.price_formula, uid: "nosuchformula0000000" } } } as LineItem;
+  const e2 = refusal(() => priceDocument([strayed], ctx));
+  assertEquals([e2.message.includes(`"Hotspot" (${stray.uid})`), e2.line], [true, { path: at(stray), field: "price.price_formula" }]);
+  // An extension line that states no counts.
+  const ext = line(["O", "E"], { counts: [] });
+  const extCtx = priceCtx(chargeWindowContext([{ uid: "E", uid_source: "O", dates: { charge_windows: businessDayWindows([4]) } }]), {
+    kind: "invoice",
+    status: "draft",
+    has_settlement: false,
+  });
+  const e3 = refusal(() => priceDocument([EXT_DIVIDER, ext], extCtx));
+  assertEquals(e3.line, { path: at(ext), field: "price.counts" });
+  // A line with no name is named by its uid alone.
+  const nameless = { ...line(["order-divider"]), name: "" } as LineItem;
+  assert(refusal(() => priceDocument([nameless], ctx)).message.startsWith(`Line ${nameless.uid} is on`));
+  assertEquals(lineRefusalLabel({ uid: "u1", name: "  " }), "u1");
+  assertEquals(lineRefusalLabel({ uid: "u1", name: "Walkie" }), `"Walkie" (u1)`);
+});
+
+Deno.test("api-cloudrun#1598 (receivable): priceDocument refuses a zero_priced line that carries a charge, by name, on rates and on a stated total", () => {
+  const ctx = priceCtx(pairWith([5]));
+  const flagged = (over: Record<string, unknown>) => ({ ...line(["D"]), zero_priced: true, ...over }) as LineItem;
+  // A non-zero rate.
+  const rated = flagged({});
+  const e1 = refusal(() => priceDocument([rated], ctx));
+  assert(e1.message.startsWith(`Line "Hotspot" (${rated.uid}) is zero_priced and carries a charge`), e1.message);
+  assertEquals(e1.line, { path: rated.path, field: "price.rates" });
+  // A stated total (ruling 189), its rates zeroed.
+  const base = line(["D"]);
+  const zeroRates = (base.price?.rates ?? []).map((r) => ({ ...r, amount_cents: 0 }));
+  const stated = flagged({ price: { ...base.price, rates: zeroRates, stated_cents: 3900 } });
+  const e2 = refusal(() => priceDocument([stated], ctx));
+  assertEquals([e2.line?.field, e2.message.includes("price.stated_cents is 3900")], ["price.stated_cents", true]);
+  // Control: flagged and free prices; unflagged and charged prices.
+  priceDocument([flagged({ price: { ...base.price, rates: zeroRates } })], ctx);
+  priceDocument([line(["D"])], ctx);
 });
 
 Deno.test("priceDocument: a complete or canceled order keeps the stored days of the lines it already carried", () => {

@@ -18600,6 +18600,30 @@ the gate fail open a minute later.
 type XeroThrottleResetsAtSource = XeroResetsAtSource | "assumed_minute";
 ```
 
+### `ZeroPricedChargeIssue`
+
+What {@link zeroPricedChargeIssue} reports: the first measure carrying money.
+
+```ts
+interface ZeroPricedChargeIssue {
+  path: parenthesized[];
+  field: "price.stated_cents" | "price.rates" | "amount_cents";
+  message: string;
+}
+```
+
+### `ZeroPricedChargeLike`
+
+A line as {@link zeroPricedChargeIssue} reads it: every measure is optional, and absence charges nothing.
+
+```ts
+interface ZeroPricedChargeLike {
+  zero_priced?: boolean | null;
+  amount_cents?: number | null;
+  price?: typeLiteral | null;
+}
+```
+
 ### `ZeroPricedComponentFinding`
 
 One violation of either array-level invariant.
@@ -20550,6 +20574,22 @@ line a billing row bills from another position, initiator-relative) set to
 `pointer`; `undefined` clears it to `null` — the key is required on a billing
 LINE (ruling 204, class C). A row whose arm has no such key (a divider) is
 returned as it is when cleared.
+
+### `zeroPricedChargeIssue(line: ZeroPricedChargeLike): ZeroPricedChargeIssue | null`
+
+**A `zero_priced` line carries no charge, by ANY of its three money
+measures** — the one rule, both sides (api-cloudrun#1598; D7 of api-cloudrun's
+owner-rulings plan). The receivable refine ({@link checkZeroPricedAmount}),
+the payable one (`zeroPricedMoneyIssues`, `schemas/purchase.ts`) and
+`priceDocument`'s refusal all ask it, so a line refused by one is refused by
+all, named the same way.
+
+The measures, in the order a line's money is decided: a stated gross
+(`price.stated_cents`, which governs a line that also keeps rates, core#154),
+then a non-zero rate, then a non-zero `amount_cents`. A `zero_priced` line
+keeping a non-zero rate beside a stated `0` is still refused: its rate would
+price it the moment the total is cleared. `null` when the line is not flagged,
+or carries nothing.
 
 ### `zeroPricedFlaggedNonComponents(items: readonly ZeroPricedItemLike[]): ZeroPricedComponentFinding[]`
 
@@ -23054,6 +23094,30 @@ SENT, so a malformed id there is evidence to keep, not input to refuse.
 const XeroId: z.ZodType<string>;
 ```
 
+### `ZeroPricedChargeIssue`
+
+What {@link zeroPricedChargeIssue} reports: the first measure carrying money.
+
+```ts
+interface ZeroPricedChargeIssue {
+  path: parenthesized[];
+  field: "price.stated_cents" | "price.rates" | "amount_cents";
+  message: string;
+}
+```
+
+### `ZeroPricedChargeLike`
+
+A line as {@link zeroPricedChargeIssue} reads it: every measure is optional, and absence charges nothing.
+
+```ts
+interface ZeroPricedChargeLike {
+  zero_priced?: boolean | null;
+  amount_cents?: number | null;
+  price?: typeLiteral | null;
+}
+```
+
 ### `ZeroPricedComponentFinding`
 
 One violation of either array-level invariant.
@@ -23186,7 +23250,7 @@ formula's snapshot. An input names its formula ONE way, by the stored
 `price_formula` snapshot (only its `uid` is read): the `uid_price_formula`
 alias is retired (ruling 204 R3), so there is no second spelling to agree.
 
-### `checkZeroPricedAmount(item: typeLiteral, ctx: z.RefinementCtx): void`
+### `checkZeroPricedAmount(item: ZeroPricedChargeLike, ctx: z.RefinementCtx): void`
 
 **Invariant (1) of the `zero_priced` campaign: a line flagged `zero_priced`
 carries no charge.** Owner ruling, 2026-09-07: *"zero priced should prevent a
@@ -23214,6 +23278,10 @@ refinement on each grain's `items`.
 
 ⚠️ **A flagged line with NO price is fine** and is not reported: absence cannot
 charge anything, and dividers reach this check with `price: null`.
+
+The rule itself is {@link zeroPricedChargeIssue}, which reads all three money
+measures (a stated total, a rate, `amount_cents`) and reports ONE issue, so
+this refine and the payable one cannot disagree (api-cloudrun#1598).
 
 ### `checkZeroPricedComponents(items: readonly ZeroPricedItemLike[], ctx: z.RefinementCtx): void`
 
@@ -23454,6 +23522,22 @@ what flows on — i.e. route input validation. A writer that builds an address
 from a source that never passes through an input schema (the CRMS webhooks)
 still stores whatever it was handed. So consumers that care about the value
 must call {@link toUsStateCode} themselves rather than trusting storage.
+
+### `zeroPricedChargeIssue(line: ZeroPricedChargeLike): ZeroPricedChargeIssue | null`
+
+**A `zero_priced` line carries no charge, by ANY of its three money
+measures** — the one rule, both sides (api-cloudrun#1598; D7 of api-cloudrun's
+owner-rulings plan). The receivable refine ({@link checkZeroPricedAmount}),
+the payable one (`zeroPricedMoneyIssues`, `schemas/purchase.ts`) and
+`priceDocument`'s refusal all ask it, so a line refused by one is refused by
+all, named the same way.
+
+The measures, in the order a line's money is decided: a stated gross
+(`price.stated_cents`, which governs a line that also keeps rates, core#154),
+then a non-zero rate, then a non-zero `amount_cents`. A `zero_priced` line
+keeping a non-zero rate beside a stated `0` is still refused: its rate would
+price it the moment the total is cleared. `null` when the line is not flagged,
+or carries nothing.
 
 ### `zeroPricedFlaggedNonComponents(items: readonly ZeroPricedItemLike[]): ZeroPricedComponentFinding[]`
 
@@ -31639,10 +31723,10 @@ re-price. Schema-side because the document refine calls it and `schemas/`
 cannot import `sumPricedLines`; every step is a sum or an integer product, so
 nothing rounds. `taxes` and `transaction_fees` are `[]` on the payable side.
 
-### `zeroPricedMoneyIssues(item: typeLiteral): typeLiteral[]`
+### `zeroPricedMoneyIssues(item: ZeroPricedChargeLike): typeLiteral[]`
 
-A `zero_priced` payable line carries no charge. `checkZeroPricedAmount` reads
-`rates`, which a flat payable line does not have, so it would pass vacuously here.
+A `zero_priced` payable line carries no charge: the one rule both sides ask,
+`zeroPricedChargeIssue` (`schemas/common.ts`, api-cloudrun#1598), as an issue list.
 
 ## `@cfs/core/schemas/purchase-bill`
 
@@ -53938,6 +54022,25 @@ type PriceObject = Omit<OrderDocItemPriceType, "replacement_cents" | "base_perce
 
 _(class — see source)_
 
+### `PriceRefusalField`
+
+The key of a line a {@link PriceRefusalError} is about, as a dotted path under the line.
+
+```ts
+type PriceRefusalField = "price.price_formula" | "price.counts" | "price.rates" | "price.stated_cents" | "amount_cents" | "quantity" | "type";
+```
+
+### `PriceRefusalLine`
+
+The line a {@link PriceRefusalError} names.
+
+```ts
+interface PriceRefusalLine {
+  path: readonly string[];
+  field: PriceRefusalField | null;
+}
+```
+
 ### `PriceableLineItem`
 
 Any item that has pricing — pre-tax or transaction fee.
@@ -55006,6 +55109,14 @@ divider) and `productPath` its full path. Key anything per-parent on
 - `levels` — The document's divider hierarchy — `ORDER_ITEM_LEVELS`, or
 `INVOICE_ITEM_LEVELS` from `@cfs/core/utils/invoices`
 
+### `lineRefusalLabel(line: typeLiteral): string`
+
+**How a pricer refusal names a line in words**: `"<name>" (<uid>)`, or the
+uid alone when the line has no name (owner, 2026-12-09; api-cloudrun#1596,
+where an operator could not tell which line a uid-only refusal meant). Every
+line-naming `PriceRefusalError` uses it, so the uid stays in every message and
+a log search by uid still works.
+
 ### `mergeLegBack(items: readonly T[], args: typeLiteral): T[]`
 
 Put leg B's rows back on leg A and drop leg B — the order half of UNDOING a
@@ -55467,6 +55578,7 @@ The invoice-line surface a credit is priced from (api-cloudrun#997 D4).
 ```ts
 interface CreditSourceLine {
   uid: string;
+  name?: string | null;
   path: readonly string[];
   type: indexedAccess;
   quantity: number;
@@ -55615,6 +55727,25 @@ type PriceDocumentKind = ReceivableDocumentKind | PayableDocumentKind;
 
 _(class — see source)_
 
+### `PriceRefusalField`
+
+The key of a line a {@link PriceRefusalError} is about, as a dotted path under the line.
+
+```ts
+type PriceRefusalField = "price.price_formula" | "price.counts" | "price.rates" | "price.stated_cents" | "amount_cents" | "quantity" | "type";
+```
+
+### `PriceRefusalLine`
+
+The line a {@link PriceRefusalError} names.
+
+```ts
+interface PriceRefusalLine {
+  path: readonly string[];
+  field: PriceRefusalField | null;
+}
+```
+
 ### `PricedCreditNote`
 
 What {@link priceCreditNote} returns.
@@ -55696,6 +55827,8 @@ The line surface {@link priceStatedTotalLine} reads.
 ```ts
 interface StatedTotalLine {
   uid: string;
+  name?: string | null;
+  path?: readonly string[];
   quantity: number;
   amount_cents: number | null;
   price: typeLiteral;
@@ -55895,6 +56028,14 @@ answer alike) equal the part's. The net follows from the two.
 Five-day week's per-window minimum is the formula's own (`minimum.scope:
 "window"`), so a 2+ window line stores Σ `max(days, 5)` business days ÷ 5 and
 its own numbers multiply out to its subtotal.
+
+### `lineRefusalLabel(line: typeLiteral): string`
+
+**How a pricer refusal names a line in words**: `"<name>" (<uid>)`, or the
+uid alone when the line has no name (owner, 2026-12-09; api-cloudrun#1596,
+where an operator could not tell which line a uid-only refusal meant). Every
+line-naming `PriceRefusalError` uses it, so the uid stays in every message and
+a log search by uid still works.
 
 ### `meteredLineCounts(item: LineItem | PayableLine, ctx: Pick<PriceDocumentContext, "charge_windows" | "formulas" | "holidays">, _: unknown): TierCount[] | null`
 

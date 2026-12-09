@@ -74,6 +74,7 @@ import {
   SIDE_CONTRACTS,
   type TaxRefType,
   TERMINAL_ORDER_STATUSES,
+  zeroPricedChargeIssue,
 } from "../schemas/mod.ts";
 import {
   assembleLinePrice,
@@ -90,8 +91,11 @@ import {
   type LinePriceMoney,
   type LinePricingOptions,
   type PriceModifier,
+  lineRefusalLabel,
   type PriceObject,
   PriceRefusalError,
+  type PriceRefusalField,
+  type PriceRefusalLine,
   type StructuralItem,
   type Tax,
 } from "./orders.ts";
@@ -270,7 +274,7 @@ export function statedChargeWindows(destinations: readonly ChargeWindowPair[]): 
 }
 
 /** Re-exported from `./orders.ts`, which declares it below the line pricer. */
-export { PriceRefusalError };
+export { lineRefusalLabel, PriceRefusalError, type PriceRefusalField, type PriceRefusalLine };
 
 /**
  * A date-extension section (#680, D7): every line whose `path` starts with
@@ -419,7 +423,7 @@ export function priceLine(
 ): LinePriceMoney {
   const opts: LinePricingOptions = {};
   if (extension) opts.extension = true;
-  return computeLineMoney(item, taxes, item.uid, opts);
+  return computeLineMoney(item, taxes, lineRefusalLabel(item), opts);
 }
 
 /**
@@ -462,15 +466,51 @@ export function carriedLines<T extends PathedItem>(
   return new Map([...pairs].map(([item, stored]) => [item, stored.price?.counts ?? []]));
 }
 
+/** The structured line of a refusal about `item` ({@link PriceRefusalLine}). */
+function refusedAt(item: { path: readonly string[] }, field: PriceRefusalField | null): PriceRefusalLine {
+  return { path: item.path, field };
+}
+
+/**
+ * **A priced `zero_priced` line carrying a charge is refused, by name**
+ * (api-cloudrun#1598): the one rule both sides' refines ask
+ * (`zeroPricedChargeIssue`), raised here so every writer names the line rather
+ * than answering with the schema's opaque issue path. Asked of the PRICED line,
+ * whose three measures then agree (a payable stated line's `amount_cents` is the
+ * pricer's output).
+ */
+function refuseZeroPricedCharge(item: LineItem): void {
+  const issue = zeroPricedChargeIssue(item);
+  if (issue === null) return;
+  throw new PriceRefusalError(`Line ${lineRefusalLabel(item)} is zero_priced and carries a charge: ${issue.message}`, refusedAt(item, issue.field));
+}
+
+/**
+ * Run one line's pricing, and give any refusal it raises without a line the
+ * line's path: a refusal from inside the line pricer (`computeLineMoney`, which
+ * sees no path) still names its row structurally.
+ */
+function pricingLine<R>(item: { path: readonly string[] }, price: () => R): R {
+  try {
+    return price();
+  } catch (e) {
+    if (e instanceof PriceRefusalError && e.line === null) throw new PriceRefusalError(e.message, refusedAt(item, null));
+    throw e;
+  }
+}
+
 /** The formula a line names, from the context — refused by name when absent. */
 function formulaOf(item: LineItem, formulas: PricingFormulas): PricingFormula {
   const uid = item.price?.price_formula?.uid;
   if (!uid) {
-    throw new PriceRefusalError(`Line ${item.uid} names no price formula`);
+    throw new PriceRefusalError(`Line ${lineRefusalLabel(item)} names no price formula`, refusedAt(item, "price.price_formula"));
   }
   const formula = formulas.get(uid);
   if (!formula) {
-    throw new PriceRefusalError(`Line ${item.uid} names price formula ${uid}, which the pricing context does not carry`);
+    throw new PriceRefusalError(
+      `Line ${lineRefusalLabel(item)} names price formula ${uid}, which the pricing context does not carry`,
+      refusedAt(item, "price.price_formula"),
+    );
   }
   return formula;
 }
@@ -542,7 +582,7 @@ export function lineCounts(
   if (extensionFor(item, ctx.extensions)) {
     const stated = item.price.counts ?? [];
     if (stated.length === 0) {
-      throw new PriceRefusalError(`Line ${item.uid} sits in an extension section and states no counts to extend by`);
+      throw new PriceRefusalError(`Line ${lineRefusalLabel(item)} sits in an extension section and states no counts to extend by`, refusedAt(item, "price.counts"));
     }
     return [...stated];
   }
@@ -550,8 +590,9 @@ export function lineCounts(
   const counts = meteredLineCounts(item, ctx);
   if (counts === null) {
     throw new PriceRefusalError(
-      `Line ${item.uid} is on a time formula but under no destination pair with charge windows, so it has no time to bill. ` +
+      `Line ${lineRefusalLabel(item)} is on a time formula but under no destination pair with charge windows, so it has no time to bill. ` +
         "Move it under a destination, or give its pair charge dates",
+      refusedAt(item, "price.counts"),
     );
   }
   return counts;
@@ -669,7 +710,7 @@ export function chargeWindowPairViolations(
 }
 
 function extensionFor(
-  item: { uid: string; path: readonly string[] },
+  item: { uid: string; name?: string | null; path: readonly string[] },
   extensions: readonly PriceDocumentExtension[] | undefined,
 ): PriceDocumentExtension | undefined {
   if (!extensions?.length) return undefined;
@@ -679,7 +720,10 @@ function extensionFor(
   );
   if (match.length === 0) return undefined;
   if (match.length > 1) {
-    throw new PriceRefusalError(`Line ${item.uid} falls under ${match.length} extension sections; a line extends one window`);
+    throw new PriceRefusalError(
+      `Line ${lineRefusalLabel(item)} falls under ${match.length} extension sections; a line extends one window`,
+      refusedAt(item, null),
+    );
   }
   return match[0];
 }
@@ -687,6 +731,10 @@ function extensionFor(
 /** The line surface {@link priceStatedTotalLine} reads. */
 export interface StatedTotalLine {
   uid: string;
+  /** Names the line in a refusal ({@link lineRefusalLabel}); message only. */
+  name?: string | null;
+  /** The line's row identity, stated on a refusal's `line` when present. */
+  path?: readonly string[];
   quantity: number;
   amount_cents: number | null;
   price: {
@@ -736,7 +784,10 @@ export interface StatedTotalLine {
 export function priceStatedTotalLine(line: StatedTotalLine): LinePriceMoney {
   const stated = line.price.stated_cents ?? null;
   if (stated === null && line.price.price_formula.basis !== "time") {
-    throw new PriceRefusalError(`Line ${line.uid} is a flat RATE line (no price.stated_cents): it prices from its rates`);
+    throw new PriceRefusalError(
+      `Line ${lineRefusalLabel(line)} is a flat RATE line (no price.stated_cents): it prices from its rates`,
+      line.path === undefined ? null : { path: line.path, field: "price.stated_cents" },
+    );
   }
   let amount = line.amount_cents;
   let discount = line.price.discount === null ? null : { ...line.price.discount };
@@ -750,7 +801,9 @@ export function priceStatedTotalLine(line: StatedTotalLine): LinePriceMoney {
     gross = stated;
     if (discount !== null) discount = { ...discount, amount_cents: gross - amount };
   }
-  if (amount === null) throw new PriceRefusalError(`Line ${line.uid} states no amount`);
+  if (amount === null) {
+    throw new PriceRefusalError(`Line ${lineRefusalLabel(line)} states no amount`, line.path === undefined ? null : { path: line.path, field: "amount_cents" });
+  }
   const taxes = line.price.taxes.map((t) => ({
     uid: t.uid,
     name: t.name,
@@ -904,7 +957,10 @@ function payableLineMoney(item: LineItem, ctx: PayablePriceDocumentContext, pric
     // (ruling 108), its net written back as the line's `amount_cents`.
     if (price && lineKindOf({ price }) === "rate") {
       if ((price.rates ?? []).length === 0) {
-        throw new PriceRefusalError(`Line ${item.uid} is flat and states neither its gross (price.stated_cents) nor its rates`);
+        throw new PriceRefusalError(
+          `Line ${lineRefusalLabel(item)} is flat and states neither its gross (price.stated_cents) nor its rates`,
+          refusedAt(item, "price.stated_cents"),
+        );
       }
       const money = priceLine(item, pricing, extension);
       item.amount_cents = money.subtotal_discounted_cents;
@@ -921,17 +977,21 @@ function payableLineMoney(item: LineItem, ctx: PayablePriceDocumentContext, pric
   let counts: TierCount[] | null = stated.length > 0 ? [...stated] : null;
   // An extension row bills the days its section ADDS, stated by the writer (ruling 89).
   if (counts === null && extension) {
-    throw new PriceRefusalError(`Line ${item.uid} sits in an extension section and states no counts to extend by`);
+    throw new PriceRefusalError(`Line ${lineRefusalLabel(item)} sits in an extension section and states no counts to extend by`, refusedAt(item, "price.counts"));
   }
   if (counts === null) {
     if (!ctx.time) {
-      throw new PriceRefusalError(`Line ${item.uid} is priced by time and states no counts; the pricer was given no windows to meter`);
+      throw new PriceRefusalError(
+        `Line ${lineRefusalLabel(item)} is priced by time and states no counts; the pricer was given no windows to meter`,
+        refusedAt(item, "price.counts"),
+      );
     }
     counts = meteredLineCounts(item, ctx.time);
     if (counts === null) {
       throw new PriceRefusalError(
-        `Line ${item.uid} is on a time formula but under no destination pair with charge windows, so it has no time to bill. ` +
+        `Line ${lineRefusalLabel(item)} is on a time formula but under no destination pair with charge windows, so it has no time to bill. ` +
           "Give its pair charge dates",
+        refusedAt(item, "price.counts"),
       );
     }
   }
@@ -957,10 +1017,12 @@ function statedLineMoney(item: LineItem): LinePriceMoney {
 /** A payable line as {@link priceStatedTotalLine} reads it — its own fields, picked. */
 function statedLineOf(item: LineItem): StatedTotalLine {
   const price = item.price;
-  if (!price?.price_formula) throw new PriceRefusalError(`Line ${item.uid} carries no price formula`);
+  if (!price?.price_formula) throw new PriceRefusalError(`Line ${lineRefusalLabel(item)} carries no price formula`, refusedAt(item, "price.price_formula"));
   const stated = (price as { stated_cents?: number | null }).stated_cents;
   return {
     uid: item.uid,
+    name: item.name,
+    path: item.path,
     quantity: item.quantity ?? 0,
     amount_cents: item.amount_cents ?? null,
     price: {
@@ -1057,7 +1119,10 @@ export function priceDocument<T extends LineItem | PayableLine>(
   for (const item of out) {
     if (!isPriceableItem(item)) continue;
     if (payable) {
-      const money = payableLineMoney(item, ctx as PayablePriceDocumentContext, pricing, extensionFor(item, extensions) !== undefined);
+      const money = pricingLine(
+        item,
+        () => payableLineMoney(item, ctx as PayablePriceDocumentContext, pricing, extensionFor(item, extensions) !== undefined),
+      );
       const price = item.price;
       const taxesBase = (price as { taxes_base?: TaxRefType[] }).taxes_base;
       item.price = assembleLinePrice(
@@ -1066,13 +1131,14 @@ export function priceDocument<T extends LineItem | PayableLine>(
         item,
         taxesBase === undefined ? undefined : { taxesBase },
       ) as PriceObject;
+      refuseZeroPricedCharge(item);
       continue;
     }
     const extension = extensionFor(item, extensions);
     const formulaRef = item.price.price_formula == null ? null : priceFormulaRefOf(formulaOf(item, ctx.formulas));
     item.price = { ...item.price, price_formula: formulaRef, counts: lineCounts(item, { ...ctx, extensions }, carried) };
     const price = item.price;
-    const money: LinePriceMoney = priceLine(item, pricing, extension !== undefined);
+    const money: LinePriceMoney = pricingLine(item, () => priceLine(item, pricing, extension !== undefined));
     // ⚠️ Stage 1 has ALREADY written `taxes_base` on every pre-tax line, so it is
     // always present here, as the deleted `materializeDocumentTax` also left it.
     // That widens the key set of a stored line that never carried it (measured
@@ -1085,6 +1151,7 @@ export function priceDocument<T extends LineItem | PayableLine>(
       item,
       taxesBase === undefined ? undefined : { taxesBase },
     ) as PriceObject;
+    refuseZeroPricedCharge(item);
   }
 
   // ── Stage 4: percent fee lines store their costed amount ──
@@ -1097,7 +1164,10 @@ export function priceDocument<T extends LineItem | PayableLine>(
     if (item.quantity !== 1) {
       // Xero's UnitAmount is amount ÷ quantity, so a percent fee at any other
       // quantity would push a different unit price than the one CFS stored.
-      throw new PriceRefusalError(`Percent fee line ${item.uid} has quantity ${item.quantity}; a percent fee line is quantity 1`);
+      throw new PriceRefusalError(
+        `Percent fee line ${lineRefusalLabel(item)} has quantity ${item.quantity}; a percent fee line is quantity 1`,
+        refusedAt(item, "quantity"),
+      );
     }
     const amountCents = calculateTransactionFeeAmountCents(item, feeBasisCents);
     item.price = {
@@ -1434,6 +1504,8 @@ export function billingRowCreditMoney(args: {
 /** The invoice-line surface a credit is priced from (api-cloudrun#997 D4). */
 export interface CreditSourceLine {
   uid: string;
+  /** Names the line in a refusal ({@link lineRefusalLabel}); message only. */
+  name?: string | null;
   /** The line's path on the invoice — what places it in a date-extension section. */
   path: readonly string[];
   type: LineItem["type"];
@@ -1550,11 +1622,11 @@ export function priceCreditNote(
   const priced: LineItem[] = [];
   for (const { line, quantity, credited, credited_counts } of selection) {
     if (!Number.isInteger(quantity) || quantity <= 0) {
-      throw new PriceRefusalError(`Credit quantity for line ${line.uid} must be a positive integer, got ${quantity}`);
+      throw new PriceRefusalError(`Credit quantity for line ${lineRefusalLabel(line)} must be a positive integer, got ${quantity}`, refusedAt(line, "quantity"));
     }
     // A line in an extension section is credited as it was billed: at its own
     // stated added days, minimum skipped.
-    const extension = extensionFor({ uid: line.uid, path: line.path }, extensions);
+    const extension = extensionFor({ uid: line.uid, name: line.name, path: line.path }, extensions);
     const source = {
       uid: line.uid,
       path: [line.uid],
@@ -1570,13 +1642,17 @@ export function priceCreditNote(
       },
     } as LineItem;
     if (!isPreTaxItem(source)) {
-      throw new PriceRefusalError(`Line ${line.uid} has type "${line.type}", which cannot be credited — only a pre-tax line has a credit`);
+      throw new PriceRefusalError(
+        `Line ${lineRefusalLabel(line)} has type "${line.type}", which cannot be credited — only a pre-tax line has a credit`,
+        refusedAt(line, "type"),
+      );
     }
     let counts = [...line.price.counts];
     if (credited_counts !== undefined) {
       if (line.price.price_formula?.basis !== "time") {
         throw new PriceRefusalError(
-          `Line ${line.uid} is priced "${line.price.price_formula?.name ?? "from the document"}", which never read its time — there is no time of it to credit`,
+          `Line ${lineRefusalLabel(line)} is priced "${line.price.price_formula?.name ?? "from the document"}", which never read its time — there is no time of it to credit`,
+          refusedAt(line, "price.price_formula"),
         );
       }
       const keys = new Set(line.price.rates.map((r) => r.rate_key));
@@ -1585,7 +1661,8 @@ export function priceCreditNote(
         credited_counts.every((t) => t.num <= 0)
       ) {
         throw new PriceRefusalError(
-          `Credited counts for line ${line.uid} must name the line's own rate keys and credit a positive amount of time`,
+          `Credited counts for line ${lineRefusalLabel(line)} must name the line's own rate keys and credit a positive amount of time`,
+          refusedAt(line, "price.counts"),
         );
       }
       // ⚠️ The DECLARED counts are what the stored line credited, so a time

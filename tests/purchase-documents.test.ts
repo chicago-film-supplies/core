@@ -28,7 +28,7 @@ import {
   syncPurchaseToBills as syncBills,
   type SyncPurchaseToBillsArgs,
 } from "../src/utils/purchase-documents.ts";
-import { billingRowPart, chargeWindowContext, flatPayablePrice, partOf, priceDocument, PriceRefusalError, purchaseTotals } from "../src/utils/price-document.ts";
+import { billingRowPart, chargeWindowContext, flatPayablePrice, lineRefusalLabel, partOf, priceDocument, PriceRefusalError, purchaseTotals } from "../src/utils/price-document.ts";
 import type { PricingFormulas } from "../src/utils/price-formulas.ts";
 import type { TaxCatalog } from "../src/utils/tax-classes.ts";
 import { billProductLineInput, purchaseLineInput } from "./helpers/lines.ts";
@@ -70,7 +70,7 @@ import {
 } from "../src/schemas/mod.ts";
 import { computeItemPaths } from "../src/utils/orders.ts";
 import { accountBilling, actedBilledUnits } from "../src/utils/quantityAccounting.ts";
-import { purchaseLineMoneyIssues, purchaseTotalsIssues } from "../src/schemas/purchase.ts";
+import { purchaseLineMoneyIssues, purchaseTotalsIssues, zeroPricedMoneyIssues } from "../src/schemas/purchase.ts";
 import { applyDateEdit } from "../src/utils/dates.ts";
 import { orderLineClaimIssues } from "../src/utils/invoices.ts";
 import { initiatorActionsFor } from "../src/utils/document-actions.ts";
@@ -395,6 +395,57 @@ Deno.test("priceDocument (payable): a pushed time line with no counts and no win
   assertThrows(() => priceDocument([timeBillLine()], billCtx("pushed", false)), PriceRefusalError, "no windows to meter");
   const bare = { ...billCtx("pushed"), time: { formulas: FORMULAS, holidays: [], charge_windows: [] } };
   assertThrows(() => priceDocument([timeBillLine()], bare), PriceRefusalError, "no destination pair with charge windows");
+});
+
+/** The refusal `fn` throws: its message and its structured line. */
+function refusal(fn: () => unknown): PriceRefusalError {
+  try {
+    fn();
+  } catch (e) {
+    if (e instanceof PriceRefusalError) return e;
+    throw e;
+  }
+  throw new Error("expected a PriceRefusalError");
+}
+
+Deno.test("owner-rulings 2026-12-09 (payable): a line-naming refusal names the line by label AND path", () => {
+  const time = timeBillLine();
+  const e1 = refusal(() => priceDocument([time], billCtx("pushed", false)));
+  assert(e1.message.startsWith(`Line ${lineRefusalLabel(time)} is priced by time`), e1.message);
+  assertEquals(e1.line, { path: time.path, field: "price.counts" });
+  const flat = project(buyLine(), 10, 1);
+  const neither = { ...flat, price: { ...flat.price, stated_cents: null } };
+  const e2 = refusal(() => priceDocument([neither], payableCtx("purchase_bill")));
+  assert(e2.message.startsWith(`Line "Walkie Talkie" (${flat.uid}) is flat`), e2.message);
+  assertEquals(e2.line, { path: flat.path, field: "price.stated_cents" });
+});
+
+Deno.test("api-cloudrun#1598 (payable): priceDocument refuses a charged zero_priced line by name — a stated total, and a kept rate beside a stated 0 (core#154)", () => {
+  for (const kind of ["purchase", "bill"] as const) {
+    const ctx = payableCtx(kind === "purchase" ? "purchase" : "purchase_bill");
+    const base = kind === "purchase" ? buyLine() : project(buyLine(), 10, 3);
+    const flagged = (price: Record<string, unknown>) => ({ ...base, zero_priced: true, price: { ...base.price, discount: null, ...price } }) as PurchaseItem;
+    const e1 = refusal(() => priceDocument([flagged({ stated_cents: 3900 })], ctx));
+    assert(e1.message.startsWith(`Line "Walkie Talkie" (${base.uid}) is zero_priced and carries a charge`), `${kind}: ${e1.message}`);
+    assertEquals(e1.line, { path: base.path, field: "price.stated_cents" }, kind);
+    // A stated $0 that keeps a non-zero rate is refused too: the rate prices it once the total is cleared.
+    const e2 = refusal(() => priceDocument([flagged({ stated_cents: 0, rates: [{ rate_key: "flat", amount_cents: 500 }] })], ctx));
+    assertEquals(e2.line?.field, "price.rates", kind);
+    // Control: flagged and free.
+    const [free] = priceDocument([flagged({ stated_cents: 0 })], ctx).items as PurchaseItem[];
+    assertEquals(free.amount_cents, 0, kind);
+  }
+});
+
+Deno.test("api-cloudrun#1598: the payable refine reports the measure that carries the money, as the receivable one does", () => {
+  const price = payablePrice(0, { formula: FIXED_REF });
+  const issue = (over: Record<string, unknown>, amount: number | null = 0) =>
+    zeroPricedMoneyIssues({ zero_priced: true, amount_cents: amount, price: { ...price, ...over } }).map((i) => i.path.join("."));
+  assertEquals(issue({ stated_cents: 3900 }), ["price.stated_cents"]);
+  assertEquals(issue({ stated_cents: 0, rates: [{ rate_key: "flat", amount_cents: 500 }] }), ["price.rates.0.amount_cents"]);
+  assertEquals(issue({ stated_cents: null }, 700), ["amount_cents"]);
+  assertEquals(issue({ stated_cents: 0 }), [], "control: flagged and free");
+  assertEquals(zeroPricedMoneyIssues({ zero_priced: false, amount_cents: 700, price: { ...price, stated_cents: 700 } }), [], "control: not flagged");
 });
 
 /** The Vision line's account over `bills` and `credits`, the purchase's pair the fortnight (6e-0b2 F5). */

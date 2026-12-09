@@ -8438,6 +8438,18 @@
         },
         {
           "kind": "interface",
+          "name": "ZeroPricedChargeIssue",
+          "declaration": "interface ZeroPricedChargeIssue {\n  path: parenthesized[];\n  field: \"price.stated_cents\" | \"price.rates\" | \"amount_cents\";\n  message: string;\n}",
+          "doc": "What {@link zeroPricedChargeIssue} reports: the first measure carrying money."
+        },
+        {
+          "kind": "interface",
+          "name": "ZeroPricedChargeLike",
+          "declaration": "interface ZeroPricedChargeLike {\n  zero_priced?: boolean | null;\n  amount_cents?: number | null;\n  price?: typeLiteral | null;\n}",
+          "doc": "A line as {@link zeroPricedChargeIssue} reads it: every measure is optional, and absence charges nothing."
+        },
+        {
+          "kind": "interface",
           "name": "ZeroPricedComponentFinding",
           "declaration": "interface ZeroPricedComponentFinding {\n  readonly index: number;\n  readonly uid: string;\n  readonly name: string;\n  readonly parentType: string;\n}",
           "doc": "One violation of either array-level invariant."
@@ -9891,6 +9903,14 @@
         },
         {
           "kind": "function",
+          "name": "zeroPricedChargeIssue",
+          "signature": "zeroPricedChargeIssue(line: ZeroPricedChargeLike): ZeroPricedChargeIssue | null",
+          "doc": "**A `zero_priced` line carries no charge, by ANY of its three money\nmeasures** — the one rule, both sides (api-cloudrun#1598; D7 of api-cloudrun's\nowner-rulings plan). The receivable refine ({@link checkZeroPricedAmount}),\nthe payable one (`zeroPricedMoneyIssues`, `schemas/purchase.ts`) and\n`priceDocument`'s refusal all ask it, so a line refused by one is refused by\nall, named the same way.\n\nThe measures, in the order a line's money is decided: a stated gross\n(`price.stated_cents`, which governs a line that also keeps rates, core#154),\nthen a non-zero rate, then a non-zero `amount_cents`. A `zero_priced` line\nkeeping a non-zero rate beside a stated `0` is still refused: its rate would\nprice it the moment the total is cleared. `null` when the line is not flagged,\nor carries nothing.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "zeroPricedFlaggedNonComponents",
           "signature": "zeroPricedFlaggedNonComponents(items: readonly ZeroPricedItemLike[]): ZeroPricedComponentFinding[]",
           "doc": "**Invariant (2): a line flagged `zero_priced` is a COMPONENT.** Owner ruling\n2026-09-07 — the resolved parent must be a LINE, not a divider and not the\ndocument root.\n\nExported so `utils/orders.ts` can expose it to templates as\n`validateZeroPricedComponents` without a second implementation. Returns `[]`\nwhen every flagged line is a component.",
@@ -10995,6 +11015,18 @@
         },
         {
           "kind": "interface",
+          "name": "ZeroPricedChargeIssue",
+          "declaration": "interface ZeroPricedChargeIssue {\n  path: parenthesized[];\n  field: \"price.stated_cents\" | \"price.rates\" | \"amount_cents\";\n  message: string;\n}",
+          "doc": "What {@link zeroPricedChargeIssue} reports: the first measure carrying money."
+        },
+        {
+          "kind": "interface",
+          "name": "ZeroPricedChargeLike",
+          "declaration": "interface ZeroPricedChargeLike {\n  zero_priced?: boolean | null;\n  amount_cents?: number | null;\n  price?: typeLiteral | null;\n}",
+          "doc": "A line as {@link zeroPricedChargeIssue} reads it: every measure is optional, and absence charges nothing."
+        },
+        {
+          "kind": "interface",
           "name": "ZeroPricedComponentFinding",
           "declaration": "interface ZeroPricedComponentFinding {\n  readonly index: number;\n  readonly uid: string;\n  readonly name: string;\n  readonly parentType: string;\n}",
           "doc": "One violation of either array-level invariant."
@@ -11072,8 +11104,8 @@
         {
           "kind": "function",
           "name": "checkZeroPricedAmount",
-          "signature": "checkZeroPricedAmount(item: typeLiteral, ctx: z.RefinementCtx): void",
-          "doc": "**Invariant (1) of the `zero_priced` campaign: a line flagged `zero_priced`\ncarries no charge.** Owner ruling, 2026-09-07: *\"zero priced should prevent a\ncharge\"*, restated 2026-09-08 to cover the catalog grain too — the rule holds\nat EVERY grain, with no exceptions.\n\n🔴 **Nothing used to tie the flag to the amount, and that is precisely how the\ncorpus drifted.** `zero_priced` is applied to a price in exactly one place —\n`core/src/utils/order-lines.ts`, which zeroed the line's base for a flagged component —\nwhich runs client-side, ONCE, at line construction, and the resulting `0` is\nthen stored. Every pricer downstream reads the stored rates and never\nconsults the flag, so once a non-zero amount arrives by any route nothing\nre-zeroes it. Measured before this refinement existed: **53 order lines across\n35 documents** and **65 catalog component entries across 37 products**, both\nenvironments, including nine lines carrying $15,318 of charge on an ACTIVE\norder while its Xero quote correctly excluded them.\n\n⚠️ **PER-ITEM on purpose, unlike invariants (2) and (3).** This rule needs only\nthe item it is given — a flag and an amount on one object — so it is safe on\nthe 29 test sites that parse a line item in isolation. The other two (*a\nflagged line is a COMPONENT*, *a component STATES the flag*) cannot be\nexpressed here at all, because deciding componenthood requires the sibling\narray; both live in {@link checkZeroPricedComponents}, the array-level\nrefinement on each grain's `items`.\n\n⚠️ **A flagged line with NO price is fine** and is not reported: absence cannot\ncharge anything, and dividers reach this check with `price: null`.",
+          "signature": "checkZeroPricedAmount(item: ZeroPricedChargeLike, ctx: z.RefinementCtx): void",
+          "doc": "**Invariant (1) of the `zero_priced` campaign: a line flagged `zero_priced`\ncarries no charge.** Owner ruling, 2026-09-07: *\"zero priced should prevent a\ncharge\"*, restated 2026-09-08 to cover the catalog grain too — the rule holds\nat EVERY grain, with no exceptions.\n\n🔴 **Nothing used to tie the flag to the amount, and that is precisely how the\ncorpus drifted.** `zero_priced` is applied to a price in exactly one place —\n`core/src/utils/order-lines.ts`, which zeroed the line's base for a flagged component —\nwhich runs client-side, ONCE, at line construction, and the resulting `0` is\nthen stored. Every pricer downstream reads the stored rates and never\nconsults the flag, so once a non-zero amount arrives by any route nothing\nre-zeroes it. Measured before this refinement existed: **53 order lines across\n35 documents** and **65 catalog component entries across 37 products**, both\nenvironments, including nine lines carrying $15,318 of charge on an ACTIVE\norder while its Xero quote correctly excluded them.\n\n⚠️ **PER-ITEM on purpose, unlike invariants (2) and (3).** This rule needs only\nthe item it is given — a flag and an amount on one object — so it is safe on\nthe 29 test sites that parse a line item in isolation. The other two (*a\nflagged line is a COMPONENT*, *a component STATES the flag*) cannot be\nexpressed here at all, because deciding componenthood requires the sibling\narray; both live in {@link checkZeroPricedComponents}, the array-level\nrefinement on each grain's `items`.\n\n⚠️ **A flagged line with NO price is fine** and is not reported: absence cannot\ncharge anything, and dividers reach this check with `price: null`.\n\nThe rule itself is {@link zeroPricedChargeIssue}, which reads all three money\nmeasures (a stated total, a rate, `amount_cents`) and reports ONE issue, so\nthis refine and the payable one cannot disagree (api-cloudrun#1598).",
           "paramTags": [],
           "returnsTag": null
         },
@@ -11287,6 +11319,14 @@
           "name": "usState",
           "signature": "usState(): z.ZodType<string, string>",
           "doc": "Schema factory for `Address.region` — canonicalizes to the USPS code on\nparse, the same shape as `chicagoInstant()` for datetimes.\n\n⚠️ **A transform on a DOCUMENT schema does not rewrite what gets stored.**\n`validateBeforeWrite` discards `result.data` on purpose (it would strip\nFieldValue sentinels), so this only materializes where the parsed output is\nwhat flows on — i.e. route input validation. A writer that builds an address\nfrom a source that never passes through an input schema (the CRMS webhooks)\nstill stores whatever it was handed. So consumers that care about the value\nmust call {@link toUsStateCode} themselves rather than trusting storage.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "zeroPricedChargeIssue",
+          "signature": "zeroPricedChargeIssue(line: ZeroPricedChargeLike): ZeroPricedChargeIssue | null",
+          "doc": "**A `zero_priced` line carries no charge, by ANY of its three money\nmeasures** — the one rule, both sides (api-cloudrun#1598; D7 of api-cloudrun's\nowner-rulings plan). The receivable refine ({@link checkZeroPricedAmount}),\nthe payable one (`zeroPricedMoneyIssues`, `schemas/purchase.ts`) and\n`priceDocument`'s refusal all ask it, so a line refused by one is refused by\nall, named the same way.\n\nThe measures, in the order a line's money is decided: a stated gross\n(`price.stated_cents`, which governs a line that also keeps rates, core#154),\nthen a non-zero rate, then a non-zero `amount_cents`. A `zero_priced` line\nkeeping a non-zero rate beside a stated `0` is still refused: its rate would\nprice it the moment the total is cleared. `null` when the line is not flagged,\nor carries nothing.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -15152,8 +15192,8 @@
         {
           "kind": "function",
           "name": "zeroPricedMoneyIssues",
-          "signature": "zeroPricedMoneyIssues(item: typeLiteral): typeLiteral[]",
-          "doc": "A `zero_priced` payable line carries no charge. `checkZeroPricedAmount` reads\n`rates`, which a flat payable line does not have, so it would pass vacuously here.",
+          "signature": "zeroPricedMoneyIssues(item: ZeroPricedChargeLike): typeLiteral[]",
+          "doc": "A `zero_priced` payable line carries no charge: the one rule both sides ask,\n`zeroPricedChargeIssue` (`schemas/common.ts`, api-cloudrun#1598), as an issue list.",
           "paramTags": [],
           "returnsTag": null
         }
@@ -26364,6 +26404,18 @@
         },
         {
           "kind": "typeAlias",
+          "name": "PriceRefusalField",
+          "declaration": "type PriceRefusalField = \"price.price_formula\" | \"price.counts\" | \"price.rates\" | \"price.stated_cents\" | \"amount_cents\" | \"quantity\" | \"type\";",
+          "doc": "The key of a line a {@link PriceRefusalError} is about, as a dotted path under the line."
+        },
+        {
+          "kind": "interface",
+          "name": "PriceRefusalLine",
+          "declaration": "interface PriceRefusalLine {\n  path: readonly string[];\n  field: PriceRefusalField | null;\n}",
+          "doc": "The line a {@link PriceRefusalError} names."
+        },
+        {
+          "kind": "typeAlias",
           "name": "PriceableLineItem",
           "declaration": "type PriceableLineItem = PreTaxLineItem | TransactionFeeLineItem;",
           "doc": "Any item that has pricing — pre-tax or transaction fee."
@@ -26858,6 +26910,14 @@
         },
         {
           "kind": "function",
+          "name": "lineRefusalLabel",
+          "signature": "lineRefusalLabel(line: typeLiteral): string",
+          "doc": "**How a pricer refusal names a line in words**: `\"<name>\" (<uid>)`, or the\nuid alone when the line has no name (owner, 2026-12-09; api-cloudrun#1596,\nwhere an operator could not tell which line a uid-only refusal meant). Every\nline-naming `PriceRefusalError` uses it, so the uid stays in every message and\na log search by uid still works.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "mergeLegBack",
           "signature": "mergeLegBack(items: readonly T[], args: typeLiteral): T[]",
           "doc": "Put leg B's rows back on leg A and drop leg B — the order half of UNDOING a\nrental extension (api-cloudrun#1235),\nthe inverse of {@link moveLinesToLeg}.\n\n- **A row B shares with A merges by quantity.** B's path maps onto A by\n  swapping the leg and mapping each of B's groups onto A's group of the same\n  NAME ({@link moveLinesToLeg} cloned it under a fresh uid, keeping the name;\n  among same-named groups the one already holding most of its rows wins). A\n  row A still has (a remainder, or a kit kept at 0 for a component that\n  stayed) gains B's quantity.\n- **A row A no longer has is re-inserted** under its mapped parent: a\n  zero-priced row after its parent's last zero-priced child, any other row at\n  the end of its parent's block, and a row directly under the leg before the\n  leg's first group. So the zero-priced-first and contiguity invariants hold;\n  the original position among priced siblings is not recoverable and is not\n  attempted. A group A no longer has is recreated at the end of A's block.\n- **B's divider and every row in B's block are removed.**\n- **Rentals only**, as on the way out: anything else on B was not put there\n  by an extension.\n\n⚠️ **The output is pathed with the MAPPED paths but must still go through\n{@link computeItemPaths}**, which stays the one author of a path, and then be\nrepriced.",
@@ -27072,7 +27132,7 @@
         {
           "kind": "interface",
           "name": "CreditSourceLine",
-          "declaration": "interface CreditSourceLine {\n  uid: string;\n  path: readonly string[];\n  type: indexedAccess;\n  quantity: number;\n  price: typeLiteral;\n}",
+          "declaration": "interface CreditSourceLine {\n  uid: string;\n  name?: string | null;\n  path: readonly string[];\n  type: indexedAccess;\n  quantity: number;\n  price: typeLiteral;\n}",
           "doc": "The invoice-line surface a credit is priced from (api-cloudrun#997 D4)."
         },
         {
@@ -27148,6 +27208,18 @@
           "doc": "A pricer refusal caused by the document it was handed — a time-formula line\nunder no pair, a percent fee line of quantity ≠ 1, a line under two extension\nsections, a stated line in an extension, a formula the context does not\ncarry, a bad credit request — rather than by a fault in the pricer. The API\nmaps it to a 400; every other throw stays a 500. Declared here, below\n`price-document.ts`, so the line pricer can raise it; that module re-exports it."
         },
         {
+          "kind": "typeAlias",
+          "name": "PriceRefusalField",
+          "declaration": "type PriceRefusalField = \"price.price_formula\" | \"price.counts\" | \"price.rates\" | \"price.stated_cents\" | \"amount_cents\" | \"quantity\" | \"type\";",
+          "doc": "The key of a line a {@link PriceRefusalError} is about, as a dotted path under the line."
+        },
+        {
+          "kind": "interface",
+          "name": "PriceRefusalLine",
+          "declaration": "interface PriceRefusalLine {\n  path: readonly string[];\n  field: PriceRefusalField | null;\n}",
+          "doc": "The line a {@link PriceRefusalError} names."
+        },
+        {
           "kind": "interface",
           "name": "PricedCreditNote",
           "declaration": "interface PricedCreditNote {\n  prices: CreditLinePrice[];\n  units_from: parenthesized[];\n  totals: Omit<DocumentTotalsCore, \"transaction_fees\">;\n}",
@@ -27180,7 +27252,7 @@
         {
           "kind": "interface",
           "name": "StatedTotalLine",
-          "declaration": "interface StatedTotalLine {\n  uid: string;\n  quantity: number;\n  amount_cents: number | null;\n  price: typeLiteral;\n}",
+          "declaration": "interface StatedTotalLine {\n  uid: string;\n  name?: string | null;\n  path?: readonly string[];\n  quantity: number;\n  amount_cents: number | null;\n  price: typeLiteral;\n}",
           "doc": "The line surface {@link priceStatedTotalLine} reads."
         },
         {
@@ -27290,6 +27362,14 @@
           "name": "lineCounts",
           "signature": "lineCounts(item: LineItem, ctx: Pick<PriceDocumentContext, \"charge_windows\" | \"formulas\" | \"holidays\"> & typeLiteral, carried: ReadonlyMap<LineItem, readonly TierCount[]>): TierCount[]",
           "doc": "**A line's `counts`, the one derivation of them** (ruling 8).\n\n| line | `counts` |\n|---|---|\n| percent-of-total fee (no formula) | `[]` |\n| in an extension section | its OWN stated counts — the days the section adds |\n| in `carried` (a line a `complete`/`canceled` order already had) | its STORED row's counts |\n| on a flat formula | `[{ flat, 1, 1 }]` |\n| on a time formula under a pair with windows | what the formula meters from them |\n| on a time formula under no such pair | refused |\n\nFive-day week's per-window minimum is the formula's own (`minimum.scope:\n\"window\"`), so a 2+ window line stores Σ `max(days, 5)` business days ÷ 5 and\nits own numbers multiply out to its subtotal.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "lineRefusalLabel",
+          "signature": "lineRefusalLabel(line: typeLiteral): string",
+          "doc": "**How a pricer refusal names a line in words**: `\"<name>\" (<uid>)`, or the\nuid alone when the line has no name (owner, 2026-12-09; api-cloudrun#1596,\nwhere an operator could not tell which line a uid-only refusal meant). Every\nline-naming `PriceRefusalError` uses it, so the uid stays in every message and\na log search by uid still works.",
           "paramTags": [],
           "returnsTag": null
         },

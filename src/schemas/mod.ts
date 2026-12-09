@@ -552,6 +552,10 @@ export {
   zeroPricedUnstatedComponents,
   type ZeroPricedComponentFinding,
   type ZeroPricedItemLike,
+  // The one per-line `zero_priced` money rule, both sides (api-cloudrun#1598).
+  zeroPricedChargeIssue,
+  type ZeroPricedChargeIssue,
+  type ZeroPricedChargeLike,
   FULFILLMENT_LINE_ITEM_TYPES,
   SUBSTITUTABLE_ITEM_TYPES,
   CfsSourceCollectionEnum,

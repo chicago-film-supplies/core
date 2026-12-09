@@ -1572,26 +1572,77 @@ export function checkItemContract(
  *
  * ⚠️ **A flagged line with NO price is fine** and is not reported: absence cannot
  * charge anything, and dividers reach this check with `price: null`.
+ *
+ * The rule itself is {@link zeroPricedChargeIssue}, which reads all three money
+ * measures (a stated total, a rate, `amount_cents`) and reports ONE issue, so
+ * this refine and the payable one cannot disagree (api-cloudrun#1598).
  */
-export function checkZeroPricedAmount(
-  item: {
-    zero_priced?: boolean | null;
-    price?: { rates?: readonly { rate_key: string; amount_cents: number }[] } | null;
-  },
-  ctx: z.RefinementCtx,
-): void {
-  if (item.zero_priced !== true) return;
-  const rates = item.price?.rates ?? [];
-  rates.forEach((rate, i) => {
-    if (rate.amount_cents === 0) return;
-    ctx.addIssue({
-      code: "custom",
+export function checkZeroPricedAmount(item: ZeroPricedChargeLike, ctx: z.RefinementCtx): void {
+  const issue = zeroPricedChargeIssue(item);
+  if (issue !== null) ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
+}
+
+/** A line as {@link zeroPricedChargeIssue} reads it: every measure is optional, and absence charges nothing. */
+export interface ZeroPricedChargeLike {
+  zero_priced?: boolean | null;
+  /** A payable line's net (an output of the stated arm, an input on a linked time line). */
+  amount_cents?: number | null;
+  price?: {
+    rates?: readonly { rate_key?: string; amount_cents: number }[];
+    /** A stated line's gross (ruling 39). */
+    stated_cents?: number | null;
+  } | null;
+}
+
+/** What {@link zeroPricedChargeIssue} reports: the first measure carrying money. */
+export interface ZeroPricedChargeIssue {
+  path: (string | number)[];
+  /** The line key it is about, as a dotted path (a `PriceRefusalField`). */
+  field: "price.stated_cents" | "price.rates" | "amount_cents";
+  message: string;
+}
+
+/**
+ * **A `zero_priced` line carries no charge, by ANY of its three money
+ * measures** — the one rule, both sides (api-cloudrun#1598; D7 of api-cloudrun's
+ * owner-rulings plan). The receivable refine ({@link checkZeroPricedAmount}),
+ * the payable one (`zeroPricedMoneyIssues`, `schemas/purchase.ts`) and
+ * `priceDocument`'s refusal all ask it, so a line refused by one is refused by
+ * all, named the same way.
+ *
+ * The measures, in the order a line's money is decided: a stated gross
+ * (`price.stated_cents`, which governs a line that also keeps rates, core#154),
+ * then a non-zero rate, then a non-zero `amount_cents`. A `zero_priced` line
+ * keeping a non-zero rate beside a stated `0` is still refused: its rate would
+ * price it the moment the total is cleared. `null` when the line is not flagged,
+ * or carries nothing.
+ */
+export function zeroPricedChargeIssue(line: ZeroPricedChargeLike): ZeroPricedChargeIssue | null {
+  if (line.zero_priced !== true) return null;
+  const fix = "A flagged line carries no charge (api-cloudrun#917); if this line should be charged, clear zero_priced instead.";
+  const stated = line.price?.stated_cents ?? null;
+  if (stated !== null && stated !== 0) {
+    return {
+      path: ["price", "stated_cents"],
+      field: "price.stated_cents",
+      message: `zero_priced is true, so the line states no charge — its price.stated_cents is ${stated}. ${fix}`,
+    };
+  }
+  const rates = line.price?.rates ?? [];
+  const i = rates.findIndex((rate) => rate.amount_cents !== 0);
+  if (i >= 0) {
+    const rate = rates[i];
+    return {
       path: ["price", "rates", i, "amount_cents"],
-      message:
-        `zero_priced is true, so every rate must be 0 — "${rate.rate_key}" is ${rate.amount_cents}. ` +
-        `A flagged line carries no charge (api-cloudrun#917); if this line should be charged, clear zero_priced instead.`,
-    });
-  });
+      field: "price.rates",
+      message: `zero_priced is true, so every rate must be 0 — "${rate.rate_key ?? i}" is ${rate.amount_cents}. ${fix}`,
+    };
+  }
+  const amount = line.amount_cents ?? null;
+  if (amount !== null && amount !== 0) {
+    return { path: ["amount_cents"], field: "amount_cents", message: `zero_priced is true, so the line carries no charge — its amount_cents is ${amount}. ${fix}` };
+  }
+  return null;
 }
 
 /**

@@ -126,6 +126,8 @@ import {
   ActorRef,
   type ActorRefType,
   checkZeroPricedComponents,
+  type ZeroPricedChargeLike,
+  zeroPricedChargeIssue,
   COA_ASSET_CODES,
   COA_COST_CODES,
   COA_EXPENSED_ASSET_CODES,
@@ -905,25 +907,12 @@ export function kitHeaderIssues(
 }
 
 /**
- * A `zero_priced` payable line carries no charge. `checkZeroPricedAmount` reads
- * `rates`, which a flat payable line does not have, so it would pass vacuously here.
+ * A `zero_priced` payable line carries no charge: the one rule both sides ask,
+ * `zeroPricedChargeIssue` (`schemas/common.ts`, api-cloudrun#1598), as an issue list.
  */
-export function zeroPricedMoneyIssues(
-  item: {
-    zero_priced: boolean | null;
-    amount_cents: number | null;
-    price: { rates: readonly { amount_cents: number }[]; stated_cents?: number | null };
-  },
-): { path: (string | number)[]; message: string }[] {
-  if (item.zero_priced !== true) return [];
-  const stated = item.price.stated_cents ?? null;
-  if (
-    item.price.rates.some((r) => r.amount_cents !== 0) || (item.amount_cents !== null && item.amount_cents !== 0) ||
-    (stated !== null && stated !== 0)
-  ) {
-    return [{ path: ["amount_cents"], message: "a zero-priced line carries no charge" }];
-  }
-  return [];
+export function zeroPricedMoneyIssues(item: ZeroPricedChargeLike): { path: (string | number)[]; message: string }[] {
+  const issue = zeroPricedChargeIssue(item);
+  return issue === null ? [] : [{ path: issue.path, message: issue.message }];
 }
 
 /** Only a subrent states what its supplier charges for a lost unit. */
