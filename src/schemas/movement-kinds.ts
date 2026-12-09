@@ -1,6 +1,6 @@
 /**
  * **Movement kind codes and money facts** (custody unification ruling 222; W1
- * step C5, W2 step C12, `api-cloudrun/.claude/plans/custody-unification.md`).
+ * step C5, W2 step C12, `api-cloudrun/.claude/plans/custody-unification-RECORD.md`).
  *
  * ## Kind codes
  *

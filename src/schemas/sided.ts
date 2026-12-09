@@ -187,7 +187,7 @@ export type KeptSeparateId = typeof KEPT_SEPARATE_IDS[number];
 /**
  * **Every decision not to unify the two sides, with its reason** — the one
  * registry the custody and billing specs share
- * (`api-cloudrun/.claude/plans/custody-unification.md` § *`kept_separate`*). These are differences that live
+ * (`api-cloudrun/.claude/plans/custody-unification-RECORD.md` § *`kept_separate`*). These are differences that live
  * in BEHAVIOUR rather than in one table cell, so nothing else would record them.
  * A new entry is a decision; `tests/sided.test.ts` holds the id list to a
  * baseline that only shrinks.

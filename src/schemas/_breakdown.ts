@@ -36,7 +36,7 @@ import type { OOSReasonType } from "./common.ts";
 //
 // It lives HERE, the leaf module, rather than in `custody-ladders.ts`: the
 // breakdown's keys ARE the stages (W2 step C10,
-// `api-cloudrun/.claude/plans/custody-unification.md`), and `custody-ladders.ts`
+// `api-cloudrun/.claude/plans/custody-unification-RECORD.md`), and `custody-ladders.ts`
 // reaches this module back through `schemas/custody.ts`, so a value import the other
 // way would be a cycle. `custody-ladders.ts` re-exports every name below.
 

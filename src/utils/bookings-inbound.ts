@@ -3,7 +3,7 @@
  * onto its inbound booking, the booking's own status, the PURCHASE's status
  * read off its inbound bookings — each the twin of an
  * outbound function in `utils/bookings.ts`
- * (`api-cloudrun/.claude/plans/one-document-model.md` § *7a core spec*, C6–C7).
+ * (`api-cloudrun/.claude/plans/one-document-model-RECORD.md` § *7a core spec*, C6–C7).
  *
  * ⭐ **Each ladder has its own function; nothing branches on side** (C6). The
  * per-type key sets are the predicates in `schemas/_booking-types.ts`

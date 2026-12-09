@@ -1,7 +1,7 @@
 /**
  * The C1 baseline (`tests/fixtures/custody-baseline.json`): today's custody
  * answers per (ladder, line type, stored key), frozen on 2026-11-30 before
- * custody unification W1 (`api-cloudrun/.claude/plans/custody-unification.md`,
+ * custody unification W1 (`api-cloudrun/.claude/plans/custody-unification-RECORD.md`,
  * step C1), and its readers' one translation into stages.
  *
  * The fixture is a frozen literal. It still speaks the RETIRED stored keys

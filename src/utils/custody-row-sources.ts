@@ -1,7 +1,7 @@
 /**
  * **Why a custody projection's row exists — one classifier for both ladders**
  * (custody unification ruling 230; W1 step C8,
- * `api-cloudrun/.claude/plans/custody-unification.md`).
+ * `api-cloudrun/.claude/plans/custody-unification-RECORD.md`).
  *
  Both custody documents ask "why is this row here when the initiator has no
  * line at its path?", and {@link custodyRowSources} is the ONE answer, over one

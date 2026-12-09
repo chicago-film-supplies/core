@@ -1,6 +1,6 @@
 /**
  * The one line-edit module (one-document-model rulings 190–193, 195–197; spec S6
- * and S7, `api-cloudrun/.claude/plans/line-model-spec.md`). Expectations are
+ * and S7, `api-cloudrun/.claude/plans/line-model-spec-RECORD.md`). Expectations are
  * written out by hand; the two sweeps each carry a companion asserted to FAIL,
  * with a counter per arm (`cfs-money` § The sweep discipline).
  */

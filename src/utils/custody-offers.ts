@@ -1,6 +1,6 @@
 /**
  * **One offer function for both ladders** (custody unification ruling 219; W1
- * step C8, `api-cloudrun/.claude/plans/custody-unification.md`).
+ * step C8, `api-cloudrun/.claude/plans/custody-unification-RECORD.md`).
  *
  * What may an operator do next on one booking? Today the outbound ladder
  * answers with `custodyActionsFor` (`utils/custody.ts`), and the inbound one

@@ -1,6 +1,6 @@
 /**
  * **The custody stage table as a hand-written LITERAL** (custody unification
- * ruling 237, W2 step C10; `api-cloudrun/.claude/plans/custody-unification.md`).
+ * ruling 237, W2 step C10; `api-cloudrun/.claude/plans/custody-unification-RECORD.md`).
  *
  * W1 pinned `stageOwned` / `stageCloses` / `stageLive` / `stageIsHistory`
  * (`schemas/custody-ladders.ts`) equal to TODAY's functions through the old→new

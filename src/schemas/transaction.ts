@@ -515,7 +515,7 @@ export const MOVEMENT_TYPES = [
   // ever had), so a journal holding several intervals folds from empty.
   "enroll",
   "unenroll",
-  // ── custody unification W2 (rulings 212, 226, 287, 309; api-cloudrun/.claude/plans/custody-unification.md) ──
+  // ── custody unification W2 (rulings 212, 226, 287, 309; api-cloudrun/.claude/plans/custody-unification-RECORD.md) ──
   //
   // `mark_unrecovered` closes an OPEN outbound loss (ruling 212: `lost` is open,
   // `lost_unrecovered` its terminal twin). It moves no place and no cost: the

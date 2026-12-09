@@ -1,7 +1,7 @@
 /**
  * **`CUSTODY_TRANSITIONS`: one rule table for both custody ladders, keyed by
  * stage transition** (custody unification rulings 221 and 236; W1 step C4,
- * `api-cloudrun/.claude/plans/custody-unification.md`).
+ * `api-cloudrun/.claude/plans/custody-unification-RECORD.md`).
  *
  * Each entry is one move between two stages of the shared vocabulary
  * (`CUSTODY_STAGES`, `schemas/custody-ladders.ts`): `committed → staged` is

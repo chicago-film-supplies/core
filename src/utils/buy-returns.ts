@@ -1,7 +1,7 @@
 /**
  * **A Buy returned to its vendor: what it costs, and what it posts** (custody
  * unification rulings 227, 245–247, 282, 296, 338, 350;
- * `api-cloudrun/.claude/plans/custody-unification.md`).
+ * `api-cloudrun/.claude/plans/custody-unification-RECORD.md`).
  *
  * A return is `held → ended` (or an arrived-damaged unit's `damaged →
  * damaged_settled`) on a Buy's inbound booking, kind code `purchase_return`.

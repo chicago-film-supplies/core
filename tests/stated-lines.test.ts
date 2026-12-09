@@ -1,7 +1,7 @@
 /**
  * One-document-model ruling 189 — a line's money KIND belongs to the line, not
  * the side: an order or invoice line may STATE its total (`price.stated_cents`),
- * as a payable line does. Spec: `api-cloudrun/.claude/plans/line-model-spec.md`
+ * as a payable line does. Spec: `api-cloudrun/.claude/plans/line-model-spec-RECORD.md`
  * S1–S4 with C4/C5.
  *
  * The receivable half is new, so every expectation here is written out by hand:

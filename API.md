@@ -7463,7 +7463,7 @@ type JurisdictionType = indexedAccess;
 
 **Every decision not to unify the two sides, with its reason** — the one
 registry the custody and billing specs share
-(`api-cloudrun/.claude/plans/custody-unification.md` § *`kept_separate`*). These are differences that live
+(`api-cloudrun/.claude/plans/custody-unification-RECORD.md` § *`kept_separate`*). These are differences that live
 in BEHAVIOUR rather than in one table cell, so nothing else would record them.
 A new entry is a decision; `tests/sided.test.ts` holds the id list to a
 baseline that only shrinks.
@@ -23509,7 +23509,7 @@ Booking document schema — Firestore collection: `bookings`, BOTH ladders.
 
 One collection holds an order's bookings (`ladder: "outbound"`) and a
 purchase's (`ladder: "inbound"`), custody unification W2 step C13 (ruling
-233; `api-cloudrun/.claude/plans/custody-unification.md`). Every booking
+233; `api-cloudrun/.claude/plans/custody-unification-RECORD.md`). Every booking
 names the document it books as `source`, a `DocSource` narrowed to the
 ladder's collection (`CUSTODY_LADDERS[l].source_collection`). The ids are not
 prefixed: order and purchase uids are disjoint auto-ids, so `source.uid` (the
@@ -40898,7 +40898,7 @@ The inbound booking ladder's derivations: the projection of a purchase line
 onto its inbound booking, the booking's own status, the PURCHASE's status
 read off its inbound bookings — each the twin of an
 outbound function in `utils/bookings.ts`
-(`api-cloudrun/.claude/plans/one-document-model.md` § *7a core spec*, C6–C7).
+(`api-cloudrun/.claude/plans/one-document-model-RECORD.md` § *7a core spec*, C6–C7).
 
 ⭐ **Each ladder has its own function; nothing branches on side** (C6). The
 per-type key sets are the predicates in `schemas/_booking-types.ts`
@@ -41228,7 +41228,7 @@ sibling's units again. Chosen lines may be resynced until it settles.
 
 **A Buy returned to its vendor: what it costs, and what it posts** (custody
 unification rulings 227, 245–247, 282, 296, 338, 350;
-`api-cloudrun/.claude/plans/custody-unification.md`).
+`api-cloudrun/.claude/plans/custody-unification-RECORD.md`).
 
 A return is `held → ended` (or an arrived-damaged unit's `damaged →
 damaged_settled`) on a Buy's inbound booking, kind code `purchase_return`.
@@ -42358,7 +42358,7 @@ document only.
 ## `@cfs/core/utils/custody-offers`
 
 **One offer function for both ladders** (custody unification ruling 219; W1
-step C8, `api-cloudrun/.claude/plans/custody-unification.md`).
+step C8, `api-cloudrun/.claude/plans/custody-unification-RECORD.md`).
 
 What may an operator do next on one booking? Today the outbound ladder
 answers with `custodyActionsFor` (`utils/custody.ts`), and the inbound one
@@ -42514,7 +42514,7 @@ units are pooled, so any of a product's receipts may mark them.
 
 **Why a custody projection's row exists — one classifier for both ladders**
 (custody unification ruling 230; W1 step C8,
-`api-cloudrun/.claude/plans/custody-unification.md`).
+`api-cloudrun/.claude/plans/custody-unification-RECORD.md`).
 
  Both custody documents ask "why is this row here when the initiator has no
 line at its path?", and {@link custodyRowSources} is the ONE answer, over one
@@ -49550,7 +49550,7 @@ Returns `[]` for a legal array.
 
 **The one line-edit module, both sides, run twice** (one-document-model rulings
 190, 191, 193, 195–197; spec S6/S7 in
-`api-cloudrun/.claude/plans/line-model-spec.md`).
+`api-cloudrun/.claude/plans/line-model-spec-RECORD.md`).
 
 A client submits FULL rows (ruling 190): a submitted row IS the row, and an
 omitted key resets or re-derives. So "what did the operator change" is a

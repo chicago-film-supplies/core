@@ -3,7 +3,7 @@
  *
  * One collection holds an order's bookings (`ladder: "outbound"`) and a
  * purchase's (`ladder: "inbound"`), custody unification W2 step C13 (ruling
- * 233; `api-cloudrun/.claude/plans/custody-unification.md`). Every booking
+ * 233; `api-cloudrun/.claude/plans/custody-unification-RECORD.md`). Every booking
  * names the document it books as `source`, a `DocSource` narrowed to the
  * ladder's collection (`CUSTODY_LADDERS[l].source_collection`). The ids are not
  * prefixed: order and purchase uids are disjoint auto-ids, so `source.uid` (the

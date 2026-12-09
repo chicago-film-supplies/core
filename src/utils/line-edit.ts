@@ -1,7 +1,7 @@
 /**
  * **The one line-edit module, both sides, run twice** (one-document-model rulings
  * 190, 191, 193, 195–197; spec S6/S7 in
- * `api-cloudrun/.claude/plans/line-model-spec.md`).
+ * `api-cloudrun/.claude/plans/line-model-spec-RECORD.md`).
  *
  * A client submits FULL rows (ruling 190): a submitted row IS the row, and an
  * omitted key resets or re-derives. So "what did the operator change" is a

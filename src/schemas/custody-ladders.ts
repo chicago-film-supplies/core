@@ -1,7 +1,7 @@
 /**
  * **`CUSTODY_LADDERS`: one table holding both custody ladders** (custody
  * unification rulings 219, 220, 224, 236; W1 step C3,
- * `api-cloudrun/.claude/plans/custody-unification.md`).
+ * `api-cloudrun/.claude/plans/custody-unification-RECORD.md`).
  *
  * Both ladders, the outbound one (an order's bookings) and the inbound one (a
  * purchase's), are described here in ONE shape over ONE
