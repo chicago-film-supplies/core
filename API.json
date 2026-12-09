@@ -27221,6 +27221,36 @@
         },
         {
           "kind": "interface",
+          "name": "InvoicePricingDocument",
+          "declaration": "interface InvoicePricingDocument {\n  status: InvoiceStatusType;\n  date: string;\n  counterparty?: TaxOrganizationAxes | null;\n  tax_exempt?: boolean | null;\n  destinations?: ReadonlyArray<PricingDocumentPair | null | undefined>;\n  totals?: InvoiceSettledTotals;\n}",
+          "doc": "What {@link priceInvoiceDocument} reads off an invoice."
+        },
+        {
+          "kind": "interface",
+          "name": "InvoicePricingInputs",
+          "declaration": "interface InvoicePricingInputs {\n  catalog: TaxCatalog;\n  origin: JurisdictionType;\n}",
+          "doc": "What an invoice cannot supply about itself. No clock: its as-of falls back to its own `date`."
+        },
+        {
+          "kind": "interface",
+          "name": "InvoicePricingProbe",
+          "declaration": "interface InvoicePricingProbe {\n  probe: \"settled\";\n}",
+          "doc": "**Ask what a settled invoice's money WOULD be**, without re-pricing it.\n\nA settled or void invoice is never re-priced (D3), so {@link priceInvoiceDocument}\nrefuses it. A writer editing one still has to ask whether the edit MOVES money\n— and refuse it if so — so the probe prices the invoice as though issued and\nunsettled. Named rather than a boolean, so it cannot be set by accident; the\nresult is stored only where it agrees with the money already stored."
+        },
+        {
+          "kind": "interface",
+          "name": "OrderPricingDocument",
+          "declaration": "interface OrderPricingDocument {\n  status: OrderStatusType;\n  counterparty?: TaxOrganizationAxes | null;\n  tax_exempt?: boolean | null;\n  destinations?: ReadonlyArray<PricingDocumentPair | null | undefined>;\n}",
+          "doc": "What {@link priceOrderDocument} reads off an order."
+        },
+        {
+          "kind": "interface",
+          "name": "OrderPricingInputs",
+          "declaration": "interface OrderPricingInputs {\n  catalog: TaxCatalog;\n  origin: JurisdictionType;\n  stored_items: readonly StoredDaysRow[];\n  now: string;\n}",
+          "doc": "What an order cannot supply about itself."
+        },
+        {
+          "kind": "interface",
           "name": "PairChargeWindows",
           "declaration": "interface PairChargeWindows {\n  divider_path: readonly string[];\n  windows: readonly typeLiteral[];\n}",
           "doc": "The charge windows of one destination pair, as the pricer reads them."
@@ -27254,6 +27284,18 @@
           "name": "PayablePriceDocumentContext",
           "declaration": "interface PayablePriceDocumentContext {\n  document: PayableDocumentKind;\n  time?: typeLiteral;\n  tax: typeLiteral;\n}",
           "doc": "How a payable document is priced. There is no destination, organization,\nformula or window input: a payable line is taxed exempt at the store's origin\n(`SIDE_CONTRACTS.payable.tax`) and states its own money."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "PayablePricingDocument",
+          "declaration": "type PayablePricingDocument = typeLiteral | typeLiteral;",
+          "doc": "What {@link pricePayableDocument} reads off a payable document.\n\nA purchase names no pairs: it initiates, so its time lines commit nothing\nuntil its bills meter them. A bill or credit's pairs are the windows a pushed\ntime line meters — the document's own, or the scope a writer is building."
+        },
+        {
+          "kind": "interface",
+          "name": "PayablePricingInputs",
+          "declaration": "interface PayablePricingInputs {\n  catalog: TaxCatalog;\n  origin: JurisdictionType;\n}",
+          "doc": "What a payable document cannot supply about itself. Formulas and holidays are\nrequired for every kind, so a caller never prices a bill with nothing to meter\nits time with (manager#828)."
         },
         {
           "kind": "interface",
@@ -27302,6 +27344,12 @@
           "name": "PricedDocument",
           "declaration": "interface PricedDocument {\n  items: T[];\n  totals: DocumentTotalsCore;\n  replacement_total_cents: number | null;\n  warnings: UnreviewedTaxWarning[];\n}",
           "doc": "What {@link priceDocument} returns."
+        },
+        {
+          "kind": "interface",
+          "name": "PricingDocumentPair",
+          "declaration": "interface PricingDocumentPair {\n  uid?: string | null;\n  uid_source?: string;\n  jurisdiction?: JurisdictionType | null;\n  delivery?: typeLiteral | null;\n  dates?: typeLiteral | null;\n}",
+          "doc": "One destination pair as the entry points read it: the tax rule's leaves\n(`TaxDestination`), the as-of's `delivery_start`\n(`TaxSourcingDestination`) and the pricer's `charge_windows`\n({@link ChargeWindowPair}). Structural, and every field optional, because the\nmanager prices a mid-edit document whose pairs are not yet valid."
         },
         {
           "kind": "typeAlias",
@@ -27503,9 +27551,33 @@
         },
         {
           "kind": "function",
+          "name": "priceInvoiceDocument",
+          "signature": "priceInvoiceDocument(items: readonly T[], invoice: InvoicePricingDocument, inputs: InvoicePricingInputs, probe?: InvoicePricingProbe): PricedDocument<T>",
+          "doc": "**Price an INVOICE** — {@link priceDocument} under the context the invoice\nitself carries: its status and settlement, its own pairs' windows, and its tax\ncontext at its own rental start ({@link buildInvoiceTaxContext}). Past draft\nthe lines keep the rate versions they carry.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "priceLine",
           "signature": "priceLine(item: LineItem, taxes: Tax[], _: unknown): LinePriceMoney",
           "doc": "**Stage 2 for one line: the line pricer.** `priceDocument` prices every line\nthrough it, and so does the one reader that must price a line outside a\ndocument — the per-line account (`accountInitiator`, `./quantityAccounting.ts`),\nwhich prices a remainder and a billed row's extension (#997 D11).\n\nThe line must already carry its `counts` ({@link lineCounts}). `extension`\nmarks a line whose counts are the days an extension section ADDS, stated with\nthe minimum skipped — only a flat tax reads it, and is refused.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "priceOrderDocument",
+          "signature": "priceOrderDocument(items: readonly T[], order: OrderPricingDocument, inputs: OrderPricingInputs): PricedDocument<T>",
+          "doc": "**Price an ORDER** — {@link priceDocument} under the context the order itself\ncarries: its status and stored rows, its pairs' windows, and its tax context\nat its earliest delivery start (else `now`).",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "pricePayableDocument",
+          "signature": "pricePayableDocument(rows: readonly T[], doc: PayablePricingDocument, inputs: PayablePricingInputs): PricedDocument<T>",
+          "doc": "**Price a PURCHASE, BILL or CREDIT** — {@link priceDocument}'s payable arm,\nexempt at the store's origin as of the document's date; a bill or credit also\nmeters its time lines from its pairs' windows.",
           "paramTags": [],
           "returnsTag": null
         },

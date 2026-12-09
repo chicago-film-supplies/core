@@ -1010,6 +1010,11 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     // at write time; a template renders what was stored.
     "billingRowCreditMoney",
     "priceDocument",
+    // Its per-kind entry points (core#164): each assembles the context and calls
+    // `priceDocument` once, so they are write-time pricers for the same reason.
+    "priceOrderDocument",
+    "priceInvoiceDocument",
+    "pricePayableDocument",
     // Stage 2 for one line (#997 D11). Re-pricing a stored line at render time is
     // the disagreement above, one line at a time.
     "priceLine",

@@ -108,7 +108,8 @@ import {
   type RateSnapshot,
   type TierCount,
 } from "./price-formulas.ts";
-import { isPaidUp } from "../schemas/_invoice-freeze.ts";
+import { invoiceHasSettlement, type InvoiceSettledTotals, isPaidUp } from "../schemas/_invoice-freeze.ts";
+import type { AccountingContext } from "./quantityAccounting.ts";
 import {
   applyDiscountTerms,
   type FormulaDiscount,
@@ -121,7 +122,15 @@ import {
   statedLineSubtotals,
 } from "../schemas/_line-money.ts";
 import { pairItemsAcrossRebuild, type PathedItem } from "./item-pairing.ts";
-import { assignLineTaxes, type DocumentTaxContext, type UnreviewedTaxWarning } from "./taxes.ts";
+import {
+  assignLineTaxes,
+  buildDocumentTaxContext,
+  buildInvoiceTaxContext,
+  type DocumentTaxContext,
+  deriveOrderTaxAsOf,
+  type TaxOrganizationAxes,
+  type UnreviewedTaxWarning,
+} from "./taxes.ts";
 import { pricingTaxesOf, type TaxCatalog } from "./tax-classes.ts";
 
 /**
@@ -1189,6 +1198,225 @@ export function priceDocument<T extends LineItem | PayableLine>(
       : null,
     warnings,
   };
+}
+
+// ── One entry point per document kind: the context has one author (core#164) ──
+//
+// `priceDocument` is the one money author, but its CONTEXT was assembled by hand
+// at every call site — ten in the api, three in the manager — and the two sides
+// agreed only because both were written to the same pattern. A drift between
+// them is optimistic money on screen that the save does not store. Each entry
+// point below reads off the document everything the document carries, takes
+// from the caller only what it cannot (catalog, origin, formulas, holidays, a
+// stored read, a clock), and calls `priceDocument` ONCE. They do no arithmetic.
+//
+// Items come first, as in `priceDocument(items, ctx)`, the function they wrap.
+
+/**
+ * One destination pair as the entry points read it: the tax rule's leaves
+ * (`TaxDestination`), the as-of's `delivery_start`
+ * (`TaxSourcingDestination`) and the pricer's `charge_windows`
+ * ({@link ChargeWindowPair}). Structural, and every field optional, because the
+ * manager prices a mid-edit document whose pairs are not yet valid.
+ */
+export interface PricingDocumentPair {
+  /** The pair's identity — its destination divider's uid, the join key for both the tax rule and the windows. */
+  uid?: string | null;
+  /** Set on an invoice's pair: the order it is scoped to (ruling 109). */
+  uid_source?: string;
+  /** Level 1 of the tax rule. */
+  jurisdiction?: JurisdictionType | null;
+  delivery?: { uid?: string | null; address?: { city?: string; region?: string } | null } | null;
+  dates?: {
+    /** The as-of instant's source. */
+    delivery_start?: string | null;
+    /** `null` on a pair that bills no days. */
+    charge_windows?: readonly { start: string; end: string }[] | null;
+  } | null;
+}
+
+/** The pricer's windows from a document's pairs — a null pair skipped, a pair stating no windows billing none. */
+function pairWindows(destinations: ReadonlyArray<PricingDocumentPair | null | undefined> | undefined): PairChargeWindows[] {
+  // `?? null`, never `?? []`: core refuses an EMPTY array as a writer's mistake,
+  // while null is a pair that bills no days (api-cloudrun#1154).
+  return chargeWindowContext(
+    (destinations ?? []).flatMap((d) =>
+      d == null ? [] : [{ uid: d.uid, uid_source: d.uid_source, dates: { charge_windows: d.dates?.charge_windows ?? null } }]
+    ),
+  );
+}
+
+/** What {@link priceOrderDocument} reads off an order. */
+export interface OrderPricingDocument {
+  /** A `complete`/`canceled` order keeps the stored counts of the lines it carried. */
+  status: OrderStatusType;
+  /** The customer snapshot: level 2 of the tax rule, and half the exemption. */
+  counterparty?: TaxOrganizationAxes | null;
+  /** The document's own exemption — sticky with the customer's, never `??`. */
+  tax_exempt?: boolean | null;
+  destinations?: ReadonlyArray<PricingDocumentPair | null | undefined>;
+}
+
+/** What an order cannot supply about itself. */
+export interface OrderPricingInputs extends AccountingContext {
+  /** The WHOLE tax catalog — never a live-only filter; the as-of selects among versions. */
+  catalog: TaxCatalog;
+  /** `stores/{uid}.jurisdiction` of the order's store: asserted, never derived. */
+  origin: JurisdictionType;
+  /**
+   * The order's rows as STORED before this write — `[]` on a create. Never the
+   * edited items: those would mark every added line as carried (api-cloudrun#1341).
+   */
+  stored_items: readonly StoredDaysRow[];
+  /**
+   * The caller's clock, a UTC-Z instant — the as-of when no pair states a
+   * delivery start. A resolution instant handed to the tax resolver and never
+   * written, so not a stored business date (see {@link deriveOrderTaxAsOf}).
+   */
+  now: string;
+}
+
+/**
+ * **Price an ORDER** — {@link priceDocument} under the context the order itself
+ * carries: its status and stored rows, its pairs' windows, and its tax context
+ * at its earliest delivery start (else `now`).
+ */
+export function priceOrderDocument<T extends LineItem>(
+  items: readonly T[],
+  order: OrderPricingDocument,
+  inputs: OrderPricingInputs,
+): PricedDocument<T> {
+  return priceDocument(items, {
+    document: { kind: "order", status: order.status, stored_items: inputs.stored_items },
+    tax: buildDocumentTaxContext({
+      organization: order.counterparty,
+      documentExempt: order.tax_exempt,
+      destinations: order.destinations,
+      origin: inputs.origin,
+      catalog: inputs.catalog,
+      asOf: deriveOrderTaxAsOf(order.destinations, inputs.now),
+    }),
+    charge_windows: pairWindows(order.destinations),
+    formulas: inputs.formulas,
+    holidays: inputs.holidays,
+  });
+}
+
+/** What {@link priceInvoiceDocument} reads off an invoice. */
+export interface InvoicePricingDocument {
+  status: InvoiceStatusType;
+  /** The as-of fallback for an invoice with no dated pairs (`invoiceTaxAsOf`). */
+  date: string;
+  counterparty?: TaxOrganizationAxes | null;
+  tax_exempt?: boolean | null;
+  destinations?: ReadonlyArray<PricingDocumentPair | null | undefined>;
+  /**
+   * The settlement fold — whether the invoice is settled is read off it
+   * ({@link invoiceHasSettlement}). Absent on an invoice being created, which
+   * has no settlement.
+   */
+  totals?: InvoiceSettledTotals;
+}
+
+/** What an invoice cannot supply about itself. No clock: its as-of falls back to its own `date`. */
+export interface InvoicePricingInputs extends AccountingContext {
+  /** The WHOLE tax catalog. */
+  catalog: TaxCatalog;
+  /** The invoice's OWN store's jurisdiction, never the default store's. */
+  origin: JurisdictionType;
+}
+
+/**
+ * **Ask what a settled invoice's money WOULD be**, without re-pricing it.
+ *
+ * A settled or void invoice is never re-priced (D3), so {@link priceInvoiceDocument}
+ * refuses it. A writer editing one still has to ask whether the edit MOVES money
+ * — and refuse it if so — so the probe prices the invoice as though issued and
+ * unsettled. Named rather than a boolean, so it cannot be set by accident; the
+ * result is stored only where it agrees with the money already stored.
+ */
+export interface InvoicePricingProbe {
+  probe: "settled";
+}
+
+/**
+ * **Price an INVOICE** — {@link priceDocument} under the context the invoice
+ * itself carries: its status and settlement, its own pairs' windows, and its tax
+ * context at its own rental start ({@link buildInvoiceTaxContext}). Past draft
+ * the lines keep the rate versions they carry.
+ *
+ * @throws Error on a settled or void invoice, unless `probe` is given.
+ */
+export function priceInvoiceDocument<T extends LineItem>(
+  items: readonly T[],
+  invoice: InvoicePricingDocument,
+  inputs: InvoicePricingInputs,
+  probe?: InvoicePricingProbe,
+): PricedDocument<T> {
+  return priceDocument(items, {
+    document: probe
+      ? { kind: "invoice", status: "issued", has_settlement: false }
+      : {
+        kind: "invoice",
+        status: invoice.status,
+        has_settlement: invoice.totals !== undefined && invoiceHasSettlement({ totals: invoice.totals }),
+      },
+    tax: buildInvoiceTaxContext(invoice, inputs.catalog, inputs.origin),
+    charge_windows: pairWindows(invoice.destinations),
+    formulas: inputs.formulas,
+    holidays: inputs.holidays,
+  });
+}
+
+/**
+ * What {@link pricePayableDocument} reads off a payable document.
+ *
+ * A purchase names no pairs: it initiates, so its time lines commit nothing
+ * until its bills meter them. A bill or credit's pairs are the windows a pushed
+ * time line meters — the document's own, or the scope a writer is building.
+ */
+export type PayablePricingDocument =
+  | {
+    document: Extract<PayableDocumentKind, { kind: "purchase" }>;
+    /** The document's own date: the as-of. */
+    date: string;
+  }
+  | {
+    document: Exclude<PayableDocumentKind, { kind: "purchase" }>;
+    /** The document's own date: the as-of. */
+    date: string;
+    destinations: readonly ChargeWindowPair[];
+  };
+
+/**
+ * What a payable document cannot supply about itself. Formulas and holidays are
+ * required for every kind, so a caller never prices a bill with nothing to meter
+ * its time with (manager#828).
+ */
+export interface PayablePricingInputs extends AccountingContext {
+  /** The WHOLE tax catalog. */
+  catalog: TaxCatalog;
+  /** The store's jurisdiction, where an exempt line's `taxes_base` resolves. Not `PayableDocumentKind.origin`, which says who authored a bill. */
+  origin: JurisdictionType;
+}
+
+/**
+ * **Price a PURCHASE, BILL or CREDIT** — {@link priceDocument}'s payable arm,
+ * exempt at the store's origin as of the document's date; a bill or credit also
+ * meters its time lines from its pairs' windows.
+ */
+export function pricePayableDocument<T extends PayableLine>(
+  rows: readonly T[],
+  doc: PayablePricingDocument,
+  inputs: PayablePricingInputs,
+): PricedDocument<T> {
+  const tax = { origin: inputs.origin, catalog: inputs.catalog, asOf: doc.date };
+  if (!("destinations" in doc)) return priceDocument(rows, { document: doc.document, tax });
+  return priceDocument(rows, {
+    document: doc.document,
+    tax,
+    time: { formulas: inputs.formulas, holidays: inputs.holidays, charge_windows: chargeWindowContext(doc.destinations) },
+  });
 }
 
 // ── A credit of a billing row: one first-come function, both sides (F14 item 6) ──

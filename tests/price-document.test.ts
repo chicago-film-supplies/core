@@ -12,12 +12,16 @@ import {
   invoiceExtensionSections,
   type PriceDocumentContext,
   priceCreditNote,
+  type PayableLine,
   priceDocument,
+  priceInvoiceDocument,
+  priceOrderDocument,
+  pricePayableDocument,
   sumPricedLines,
   invoiceRepriceRefusal,
 } from "../src/utils/price-document.ts";
 import { linePairs } from "./helpers/charge-windows.ts";
-import { fdwCounts, FORMULAS, legacyPrice as legacyLinePrice, tier } from "./helpers/formulas.ts";
+import { businessDayWindows, fdwCounts, FORMULAS, legacyPrice as legacyLinePrice, tier } from "./helpers/formulas.ts";
 import { assignLineTaxes, type DocumentTaxContext, type TaxDestination } from "../src/utils/taxes.ts";
 import { pricingTaxesOf, type TaxCatalog } from "../src/utils/tax-classes.ts";
 import { type LegacyTax, type LegacyTaxRow, migrateLegacyTaxCatalog } from "./helpers/legacyTaxCatalog.ts";
@@ -552,4 +556,199 @@ Deno.test("invoiceRepriceRefusal: void and settled invoices refuse, an order nev
   assertEquals(invoiceRepriceRefusal({ kind: "invoice", status: "draft", has_settlement: false } as never), null);
   assert(invoiceRepriceRefusal({ kind: "invoice", status: "void", has_settlement: false } as never)?.includes("void"));
   assert(invoiceRepriceRefusal({ kind: "invoice", status: "authorised", has_settlement: true } as never)?.includes("settled"));
+});
+
+// ── The per-kind entry points (core#164) ─────────────────────────────
+//
+// Each entry point is checked against `priceDocument` under a context written
+// out BY HAND — never built by the entry point, or the check agrees with itself.
+// The fixture is chosen so that every field the entry point reads moves the
+// money: two pairs in two jurisdictions (the uid join), windows that disagree
+// with the lines' stated counts (charge_windows), a stored row whose counts
+// disagree with both (stored_items), and a Chicago rate that changes between
+// the two delivery starts (the as-of).
+
+const RATE_CHANGE = "2026-11-01T00:00:00.000-05:00";
+const CAT_DATED = catalogOf([
+  CATALOG[0],
+  { ...CATALOG[1], applied_to: RATE_CHANGE },
+  { ...CATALOG[1], uid: "chi-rental-tax-2", rate: 20, applied_from: RATE_CHANGE, applied_to: null },
+]);
+
+const WINDOW_A = businessDayWindows([7]);
+const WINDOW_B = businessDayWindows([9], "2026-11-02");
+const START_A = "2026-10-05T08:00:00.000-05:00";
+const START_B = "2026-11-02T08:00:00.000-06:00";
+const pairA = (src?: string) => ({
+  uid: "pair-a",
+  ...(src ? { uid_source: src } : {}),
+  jurisdiction: null,
+  delivery: { uid: "dest-a", address: { city: "Chicago", region: "IL" } },
+  dates: { delivery_start: START_A, charge_windows: WINDOW_A },
+});
+const pairB = (src?: string) => ({
+  uid: "pair-b",
+  ...(src ? { uid_source: src } : {}),
+  jurisdiction: null,
+  delivery: { uid: "dest-b", address: { city: "Frankfort", region: "IL" } },
+  dates: { delivery_start: START_B, charge_windows: WINDOW_B },
+});
+const divider = (uid: string, path: string[], type = "destination") =>
+  ({ ...lineItemBase, uid, type, name: uid, path }) as unknown as LineItem;
+
+/** An order's items: a Chicago rental under pair A, a Frankfort rental under pair B, both stating 5 days. */
+const orderItems = (): LineItem[] => [
+  divider("pair-a", ["pair-a"]),
+  line({ uid: "r1", path: ["pair-a", "r1"] }, { chargeable_days: 5 }),
+  divider("pair-b", ["pair-b"]),
+  line({ uid: "r2", path: ["pair-b", "r2"] }, { chargeable_days: 5 }),
+];
+/** The order's stored rows: r1 carried at 3 days, so a `complete` order keeps that. */
+const STORED_ROWS = [{ uid: "r1", path: ["pair-a", "r1"], price: { counts: fdwCounts(3) } }];
+
+const moneyOf = (priced: { items: LineItem[]; totals: { total_cents: number } }) => ({
+  lines: priced.items.filter((it) => it.type === "rental").map((it) => ({ uid: it.uid, ...p(it) })),
+  total: priced.totals.total_cents,
+});
+
+Deno.test("priceOrderDocument: prices exactly as priceDocument under the context written out by hand", () => {
+  const order = { status: "complete" as const, counterparty: { jurisdiction_claim: null, tax_exempt: false }, tax_exempt: false, destinations: [pairA(), null, pairB()] };
+  const now = "2027-03-01T12:00:00.000Z";
+  const viaEntry = priceOrderDocument(orderItems(), order, { catalog: CAT_DATED, origin: "chicago", formulas: FORMULAS, holidays: [], stored_items: STORED_ROWS, now });
+  const byHand = priceDocument(orderItems(), {
+    document: { kind: "order", status: "complete", stored_items: STORED_ROWS },
+    tax: {
+      destinations: [pairA(), null, pairB()],
+      organizationClaim: null,
+      origin: "chicago",
+      exempt: false,
+      catalog: CAT_DATED,
+      // The EARLIEST delivery start — pair A's, before the Chicago rate change.
+      asOf: START_A,
+      side: "receivable",
+    },
+    charge_windows: [{ divider_path: ["pair-a"], windows: WINDOW_A }, { divider_path: ["pair-b"], windows: WINDOW_B }],
+    formulas: FORMULAS,
+    holidays: [],
+  });
+  assertEquals(moneyOf(viaEntry), moneyOf(byHand));
+  assertEquals(viaEntry.replacement_total_cents, byHand.replacement_total_cents);
+  // The fixture is sensitive: r1 is carried at its STORED 3 days (week floor →
+  // 10000) at Chicago's pre-change 15%; r2 meters pair B's 9 days at Frankfort's 8%.
+  assertEquals(moneyOf(viaEntry).lines.map((l) => [l.uid, l.subtotal_cents, l.total_cents]), [["r1", 10000, 11500], ["r2", 18000, 19440]]);
+});
+
+Deno.test("priceOrderDocument: with no delivery start the as-of is the caller's `now`", () => {
+  const undated = { ...pairA(), dates: { delivery_start: null, charge_windows: WINDOW_A } };
+  const at = (now: string) =>
+    priceOrderDocument(orderItems().slice(0, 2), { status: "draft", destinations: [undated] }, {
+      catalog: CAT_DATED, origin: "chicago", formulas: FORMULAS, holidays: [], stored_items: [], now,
+    });
+  assertEquals(p(at("2026-10-15T12:00:00.000Z").items[1]).taxes.map((t) => t.amount_cents), [2100]);
+  assertEquals(p(at("2026-11-15T12:00:00.000Z").items[1]).taxes.map((t) => t.amount_cents), [2800]);
+});
+
+Deno.test("priceOrderDocument: the exemption is sticky from the customer, and a claim answers level 2", () => {
+  const price = (order: Parameters<typeof priceOrderDocument>[1]) =>
+    priceOrderDocument(orderItems(), order, { catalog: CAT_DATED, origin: "chicago", formulas: FORMULAS, holidays: [], stored_items: [], now: START_A });
+  const exempt = price({ status: "draft", counterparty: { tax_exempt: true }, tax_exempt: false, destinations: [pairA(), pairB()] });
+  assertEquals(exempt.items.flatMap((it) => it.type === "rental" ? p(it).taxes : []), []);
+  // …and from the document's own axis, the customer being taxable.
+  const docExempt = price({ status: "draft", counterparty: { tax_exempt: false }, tax_exempt: true, destinations: [pairA(), pairB()] });
+  assertEquals(docExempt.items.flatMap((it) => it.type === "rental" ? p(it).taxes : []), []);
+  // A Frankfort claim re-sources pair A, whose address says Chicago: 8%, not 15%.
+  const claimed = price({ status: "draft", counterparty: { jurisdiction_claim: "frankfort" }, destinations: [pairA(), pairB()] });
+  assertEquals(p(claimed.items[1]).taxes.map((t) => t.name), ["Frankfort Sales Tax"]);
+});
+
+/** An invoice's items: the order divider, then the order's pairs under it. */
+const invoiceItems = (): LineItem[] => [
+  divider("order-1", ["order-1"], "order"),
+  divider("pair-a", ["order-1", "pair-a"]),
+  line({ uid: "r1", path: ["order-1", "pair-a", "r1"] }, { chargeable_days: 5 }),
+  divider("pair-b", ["order-1", "pair-b"]),
+  line({ uid: "r2", path: ["order-1", "pair-b", "r2"] }, { chargeable_days: 5 }),
+];
+const UNSETTLED = { total_cents: 0, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0 };
+const invoiceDoc = (over: Partial<Parameters<typeof priceInvoiceDocument>[1]> = {}): Parameters<typeof priceInvoiceDocument>[1] => ({
+  status: "issued",
+  date: "2027-01-15T00:00:00.000-06:00",
+  counterparty: { jurisdiction_claim: null, tax_exempt: false },
+  tax_exempt: false,
+  destinations: [pairA("order-1"), pairB("order-1")],
+  totals: UNSETTLED,
+  ...over,
+});
+const INVOICE_INPUTS = { catalog: CAT_DATED, origin: "chicago" as const, formulas: FORMULAS, holidays: [] };
+
+Deno.test("priceInvoiceDocument: prices exactly as priceDocument under the context written out by hand", () => {
+  const byHand = priceDocument(invoiceItems(), {
+    document: { kind: "invoice", status: "issued", has_settlement: false },
+    tax: {
+      destinations: [pairA("order-1"), pairB("order-1")],
+      organizationClaim: null,
+      origin: "chicago",
+      exempt: false,
+      catalog: CAT_DATED,
+      asOf: START_A,
+      side: "receivable",
+    },
+    // An invoice pair's divider path is `[uid_source, pair.uid]` (ruling 109).
+    charge_windows: [{ divider_path: ["order-1", "pair-a"], windows: WINDOW_A }, { divider_path: ["order-1", "pair-b"], windows: WINDOW_B }],
+    formulas: FORMULAS,
+    holidays: [],
+  });
+  const viaEntry = priceInvoiceDocument(invoiceItems(), invoiceDoc(), INVOICE_INPUTS);
+  assertEquals(moneyOf(viaEntry), moneyOf(byHand));
+  // Sensitive: each line meters its OWN pair's windows (7 and 9 days), not its stated 5.
+  assertEquals(moneyOf(viaEntry).lines.map((l) => l.subtotal_cents), [14000, 18000]);
+});
+
+Deno.test("priceInvoiceDocument: an invoice with no dated pair resolves at its own date", () => {
+  const undated = (src: string) => ({ ...pairA(src), dates: { delivery_start: null, charge_windows: WINDOW_A } });
+  const priced = priceInvoiceDocument(invoiceItems().slice(0, 3), invoiceDoc({ destinations: [undated("order-1")] }), INVOICE_INPUTS);
+  // The invoice's date (2027-01-15) is past the change: Chicago at 20%.
+  assertEquals(p(priced.items[2]).taxes.map((t) => t.name), ["Chicago Rental Tax"]);
+  assertEquals(p(priced.items[2]).taxes.map((t) => t.amount_cents), [2800]);
+});
+
+Deno.test("priceInvoiceDocument: settlement is read off the totals, absent totals are unsettled, and a probe prices a settled one", () => {
+  const paid = invoiceDoc({ totals: { ...UNSETTLED, amount_paid_cents: 500 } });
+  assertThrows(() => priceInvoiceDocument(invoiceItems(), paid, INVOICE_INPUTS), Error, "settled invoice");
+  // A closure freezes exactly as a payment does (R1).
+  assertThrows(() => priceInvoiceDocument(invoiceItems(), invoiceDoc({ totals: { ...UNSETTLED, closure_count: 1 } }), INVOICE_INPUTS), Error, "settled invoice");
+  assertThrows(() => priceInvoiceDocument(invoiceItems(), invoiceDoc({ status: "void" }), INVOICE_INPUTS), Error, "void invoice");
+  // A create has no totals yet.
+  const created = priceInvoiceDocument(invoiceItems(), invoiceDoc({ status: "draft", totals: undefined }), INVOICE_INPUTS);
+  assertEquals(created.totals.total_cents > 0, true);
+  // The probe prices the settled (and the void) invoice as though issued.
+  const issued = priceInvoiceDocument(invoiceItems(), invoiceDoc(), INVOICE_INPUTS);
+  assertEquals(moneyOf(priceInvoiceDocument(invoiceItems(), paid, INVOICE_INPUTS, { probe: "settled" })), moneyOf(issued));
+  assertEquals(moneyOf(priceInvoiceDocument(invoiceItems(), invoiceDoc({ status: "void" }), INVOICE_INPUTS, { probe: "settled" })), moneyOf(issued));
+});
+
+const payableLine = (over: Record<string, unknown> = {}) => ({
+  ...line({ uid: "p1", path: ["p1"], type: "sale" }, { formula: "fixed", base_cents: 2500 }),
+  ...over,
+}) as unknown as PayableLine;
+
+Deno.test("pricePayableDocument: a purchase prices exempt at the store's origin as of its date, with no time context", () => {
+  const rows = [payableLine()];
+  const viaEntry = pricePayableDocument(rows, { document: { kind: "purchase" }, date: START_A }, {
+    catalog: CAT_DATED, origin: "chicago", formulas: FORMULAS, holidays: [],
+  });
+  const byHand = priceDocument(rows, { document: { kind: "purchase" }, tax: { origin: "chicago", catalog: CAT_DATED, asOf: START_A } });
+  assertEquals(viaEntry, byHand);
+});
+
+Deno.test("pricePayableDocument: a bill meters a time line from its pairs' windows", () => {
+  const rows = [divider("pair-a", ["pu-1", "pair-a"]), payableLine({ uid: "t1", path: ["pu-1", "pair-a", "t1"], type: "rental", price: { ...line({}, { chargeable_days: 5 }).price, counts: [] } })];
+  const doc = { document: { kind: "purchase_bill" as const, origin: "pushed" as const }, date: START_A, destinations: [pairA("pu-1")] };
+  const viaEntry = pricePayableDocument(rows as PayableLine[], doc, { catalog: CAT_DATED, origin: "chicago", formulas: FORMULAS, holidays: [] });
+  const byHand = priceDocument(rows as PayableLine[], {
+    document: { kind: "purchase_bill", origin: "pushed" },
+    tax: { origin: "chicago", catalog: CAT_DATED, asOf: START_A },
+    time: { formulas: FORMULAS, holidays: [], charge_windows: [{ divider_path: ["pu-1", "pair-a"], windows: WINDOW_A }] },
+  });
+  assertEquals(viaEntry, byHand);
 });
