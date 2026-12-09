@@ -727,7 +727,9 @@ const voidInvoiceFromXeroTransaction: TransactionDefinition = {
 //
 // The two voids an INITIATOR's write makes (billing rulings 263, 264), on both
 // sides, inside its transaction. A settled document is skipped by both, so no
-// credit is ever released here.
+// credit is ever released here. Neither voids where an operator's void would be
+// refused for a live credit it would strand (`voidStrandsCreditRefusal`,
+// api-cloudrun#1594 item 2): the initiator's write refuses instead.
 
 const VOID_BY_INITIATOR: EnforcementRef = {
   kind: "test",
@@ -736,12 +738,40 @@ const VOID_BY_INITIATOR: EnforcementRef = {
   gates: true,
 };
 
+/** Neither initiator void runs where it would strand a credit (api-cloudrun#1594 item 2), on either side. */
+const VOID_BY_INITIATOR_REFUSED: EnforcementRef[] = [
+  {
+    kind: "test",
+    ref: "core/tests/document-actions.test.ts::api-cloudrun#1594 item 2 (payable): a purchase's cancel REFUSES where voiding its bill would strand a credit, and still strips or voids otherwise",
+    clause: "a cancel refuses where voiding its bill would strand a supplier credit. Does NOT cover the api's 400.",
+    gates: true,
+  },
+  {
+    kind: "test",
+    ref: "core/tests/document-actions.test.ts::api-cloudrun#1594 item 2 (payable): an edit that leaves a bill billing nothing REFUSES where its void would strand a credit",
+    clause: "an edit that leaves a bill billing nothing refuses where its void would strand a supplier credit. Does NOT cover the api's 400.",
+    gates: true,
+  },
+  {
+    kind: "test",
+    ref: "core/tests/document-actions.test.ts::api-cloudrun#1594 item 2 (receivable): the twin — an order's cancel and an emptying edit refuse where the invoice's void would strand a credit note",
+    clause: "the receivable twin of both: an order's cancel and an emptying edit refuse where the invoice's void would strand a credit note. Does NOT cover the api's 400.",
+    gates: true,
+  },
+];
+
 /** The four rules of a void an initiator's write makes: the reap and the void row, per side. */
 function initiatorVoidRules(transaction: "void-invoice-from-cancel" | "void-invoice-from-edit"): CollectionRule[] {
   const receivable = { source: "invoices", target: "settlements", mode: "co-write", side: "receivable", transaction } as const;
   const payable = { source: "purchase-bills", target: "settlements", mode: "co-write", side: "payable", transaction } as const;
   return [
-    { id: `${transaction}:reap-settlements`, ...receivable, invariant: REAP_INVARIANT, enforced_by: [SETTLEMENT_TOTALS_FOLD], fields: REAP_FIELDS },
+    {
+      id: `${transaction}:reap-settlements`,
+      ...receivable,
+      invariant: REAP_INVARIANT,
+      enforced_by: [SETTLEMENT_TOTALS_FOLD, ...VOID_BY_INITIATOR_REFUSED],
+      fields: REAP_FIELDS,
+    },
     {
       id: `${transaction}:append-void-settlement`,
       ...receivable,
@@ -749,7 +779,13 @@ function initiatorVoidRules(transaction: "void-invoice-from-cancel" | "void-invo
       enforced_by: [SETTLEMENT_TOTALS_FOLD, SETTLEMENT_BUMPS_VERSION],
       fields: VOID_ROW_FIELDS,
     },
-    { id: `${transaction}:reap-bill-settlements`, ...payable, invariant: REAP_INVARIANT, enforced_by: [VOID_BY_INITIATOR], fields: REAP_FIELDS },
+    {
+      id: `${transaction}:reap-bill-settlements`,
+      ...payable,
+      invariant: REAP_INVARIANT,
+      enforced_by: [VOID_BY_INITIATOR, ...VOID_BY_INITIATOR_REFUSED],
+      fields: REAP_FIELDS,
+    },
     { id: `${transaction}:append-bill-void-settlement`, ...payable, invariant: VOID_ROW_INVARIANT, enforced_by: [VOID_BY_INITIATOR], fields: VOID_ROW_FIELDS },
   ];
 }
@@ -763,7 +799,7 @@ function initiatorVoidRules(transaction: "void-invoice-from-cancel" | "void-invo
 const voidInvoiceFromCancelTransaction: TransactionDefinition = {
   id: "void-invoice-from-cancel",
   description:
-    "An order or purchase is canceled and it was the LAST one an unsettled billing document billed: the document is voided rather than emptied — every live settlement is retracted, the `void` row is appended for `total_cents`, the totals fold, and `version` advances. Its lines and totals stay as the record of what was voided. An invoice's `query_by_orders` / `number_orders` and the order's `invoices[]` / `query_by_invoices` drop each other, so no mirror converger can re-link a canceled order; a bill keeps naming its purchase. A bill linked to the supplier's document in Xero is kept (billing ruling 298). Runs inside the initiator's own transaction: CFS commits first, and a document Xero holds is voided there by a queued push.",
+    "An order or purchase is canceled and it was the LAST one an unsettled billing document billed: the document is voided rather than emptied — every live settlement is retracted, the `void` row is appended for `total_cents`, the totals fold, and `version` advances. Its lines and totals stay as the record of what was voided. Where an operator's void of the document would be refused for a live credit it would strand (`voidStrandsCreditRefusal`, api-cloudrun#1594 item 2), nothing is voided: the whole cancel refuses (400 `ACTION_REFUSED`). An invoice's `query_by_orders` / `number_orders` and the order's `invoices[]` / `query_by_invoices` drop each other, so no mirror converger can re-link a canceled order; a bill keeps naming its purchase. A bill linked to the supplier's document in Xero is kept (billing ruling 298). Runs inside the initiator's own transaction: CFS commits first, and a document Xero holds is voided there by a queued push.",
   steps: [
     "void-invoice-from-cancel:reap-settlements",
     "void-invoice-from-cancel:append-void-settlement",
@@ -777,7 +813,7 @@ const voidInvoiceFromCancelTransaction: TransactionDefinition = {
 const voidInvoiceFromEditTransaction: TransactionDefinition = {
   id: "void-invoice-from-edit",
   description:
-    "An order or purchase edit leaves an unsettled billing document billing nothing (`emptiedBilling`, billing ruling 263): Xero ignores an empty `LineItems`, so it is voided as a cancel voids one, keeping the lines it had. A line the warehouse handled keeps its billing when its order or purchase line is removed (custody ruling 341), so a document billing one is not emptied; a bill linked to the supplier's document in Xero is kept (298). Both sides stay linked, and `void` converges onto the order or purchase. Runs inside the initiator's own transaction: CFS commits first, and a document Xero holds is voided there by a queued push.",
+    "An order or purchase edit leaves an unsettled billing document billing nothing (`emptiedBilling`, billing ruling 263): Xero ignores an empty `LineItems`, so it is voided as a cancel voids one, keeping the lines it had, or the edit refuses (400 `ACTION_REFUSED`) where that void would strand a live credit (`voidStrandsCreditRefusal`, api-cloudrun#1594 item 2). A line the warehouse handled keeps its billing when its order or purchase line is removed (custody ruling 341), so a document billing one is not emptied; a bill linked to the supplier's document in Xero is kept (298). Both sides stay linked, and `void` converges onto the order or purchase. Runs inside the initiator's own transaction: CFS commits first, and a document Xero holds is voided there by a queued push.",
   steps: [
     "void-invoice-from-edit:reap-settlements",
     "void-invoice-from-edit:append-void-settlement",

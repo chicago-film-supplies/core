@@ -83,8 +83,18 @@ import { billedNetAP } from "./helpers/account.ts";
 import { cancelOnBilling, resyncRefusal } from "../src/utils/billing-sync.ts";
 
 /** The sync with nothing handled by the warehouse, unless the case says so (ruling 341). */
-const syncPurchaseToBills = (args: Omit<SyncPurchaseToBillsArgs, "isHandled"> & Partial<Pick<SyncPurchaseToBillsArgs, "isHandled">>) =>
-  syncBills({ isHandled: () => false, ...args });
+const syncPurchaseToBills = (
+  args: Omit<SyncPurchaseToBillsArgs, "isHandled" | "void_contexts"> & Partial<Pick<SyncPurchaseToBillsArgs, "isHandled" | "void_contexts">>,
+) => syncBills({ isHandled: () => false, void_contexts: noCreditContexts(args), ...args });
+/**
+ * Each bill's void context as these fixtures have it, COMPLETE: no supplier
+ * credit exists, and the purchase is billed by exactly these bills, with its
+ * post-write rows (what `voidStrandsCreditRefusal` reads on an edit).
+ */
+function noCreditContexts(args: Pick<SyncPurchaseToBillsArgs, "next" | "bills">): SyncPurchaseToBillsArgs["void_contexts"] {
+  const ctx = { credits: [], initiators: [{ initiator: args.next, billing: args.bills, credits: [] }] };
+  return new Map(args.bills.map((b) => [b.uid, ctx]));
+}
 const TAX_CLASS = "TaxClassResale000000";
 
 /** An empty catalog: no class resolves a rate, so an exempt line's `taxes_base` is `[]`. */
@@ -522,7 +532,7 @@ Deno.test("syncPurchaseToBills: a line closed to 0 (removed, ruling 47) removes 
   const only = billDoc(1, [whole]);
   const [lone] = syncPurchaseToBillsOver([prevItem], [], [only]);
   assertEquals(lone.changed, false);
-  assertEquals(lone.emptied, "void");
+  assertEquals(lone.emptied, { outcome: "void" });
   assertEquals(lone.bill, only);
   // A bill linked to the supplier's own document in Xero is kept (298).
   const linked = billDoc(1, [whole], { origin: "linked", xero_id: "8a1b2c3d-0000-4000-8000-000000000003" });
@@ -530,7 +540,21 @@ Deno.test("syncPurchaseToBills: a line closed to 0 (removed, ruling 47) removes 
     prev: purchaseDoc([prevItem]), next: purchaseDoc([]), bills: [linked], tax: TAX,
     time: { formulas: FORMULAS, holidays: [] }, linked_cleared: new Set([linked.uid]),
   });
-  assertEquals([held.emptied, held.changed], ["keep", false]);
+  assertEquals([held.emptied, held.changed], [{ outcome: "keep" }, false]);
+});
+
+Deno.test("api-cloudrun#1594 item 2: syncPurchaseToBills fails closed on a bill it would void with no void context; a kept linked bill needs none", () => {
+  const prevItem = buyLine();
+  const whole = project(prevItem, 10, 3);
+  const base = { prev: purchaseDoc([prevItem]), next: purchaseDoc([]), tax: TAX, time: { formulas: FORMULAS, holidays: [] } };
+  assertThrows(() => syncPurchaseToBills({ ...base, bills: [billDoc(1, [whole])], void_contexts: new Map() }), Error, "void context was not read");
+  const linked = billDoc(1, [whole], { origin: "linked", xero_id: "8a1b2c3d-0000-4000-8000-000000000003" });
+  const [kept] = syncPurchaseToBills({ ...base, bills: [linked], linked_cleared: new Set([linked.uid]), void_contexts: new Map() });
+  assertEquals(kept.emptied, { outcome: "keep" });
+  // A bill the edit does not empty needs none either.
+  const other = buyLine({ uid: lid(5), path: [DIV, lid(5)] });
+  const [still] = syncPurchaseToBills({ ...base, next: purchaseDoc([other]), prev: purchaseDoc([prevItem, other]), bills: [billDoc(1, [whole, project(other, 10, 3)])], void_contexts: new Map() });
+  assertEquals(still.emptied, null);
 });
 
 Deno.test("ruling 341: received 8 of 10, line removed: the bill still bills it, and is not voided", () => {
@@ -540,7 +564,7 @@ Deno.test("ruling 341: received 8 of 10, line removed: the bill still bills it, 
     syncPurchaseToBills({ prev: purchaseDoc([bought]), next: purchaseDoc([]), bills: [bill], tax: TAX, time: { formulas: FORMULAS, holidays: [] }, isHandled })[0];
   const kept = over((path) => path.join("/") === bought.path.join("/"));
   assertEquals([kept.emptied, linesOf(kept.bill).map((l) => l.quantity)], [null, [10]]);
-  assertEquals(over(() => false).emptied, "void", "nothing handled: it goes");
+  assertEquals(over(() => false).emptied, { outcome: "void" }, "nothing handled: it goes");
   // The next edit finds it on neither revision, so it is the bill's own and stays.
   const [later] = syncPurchaseToBills({ prev: purchaseDoc([]), next: purchaseDoc([]), bills: [kept.bill], tax: TAX, time: { formulas: FORMULAS, holidays: [] } });
   assertEquals([later.emptied, linesOf(later.bill).length], [null, 1]);
@@ -568,7 +592,8 @@ Deno.test("ruling 261: a bill follows its purchase's subject and supplier, and a
 
 Deno.test("ruling 264: a canceled purchase comes off a bill that bills others, and voids one that bills only it", () => {
   const bill = billDoc(1, [project(buyLine(), 10, 3)]);
-  const cancel = (b: PurchaseBill, billed = [PURCHASE]) => cancelOnBilling("payable", b as never, PURCHASE, billed);
+  const noCredits = { credits: [], initiators: [] };
+  const cancel = (b: PurchaseBill, billed = [PURCHASE]) => cancelOnBilling("payable", b as never, PURCHASE, billed, noCredits);
   assertEquals(cancel(bill), { outcome: "void" });
   assertEquals(cancel({ ...bill, origin: "linked" }), { outcome: "keep" });
   assertEquals(cancel({ ...bill, status: "void" }), { outcome: "skip" });

@@ -73,6 +73,7 @@ import {
 } from "./substitutions.ts";
 import { keepProjectionCollection, classifySharedFields, fieldsUnder, sameSharedValue, type SharedField } from "./shared-fields.ts";
 import { type EmptiedBilling, emptiedBilling, mergeBillingHead } from "./billing-sync.ts";
+import type { CreditableContext } from "./document-actions.ts";
 import {
   resyncScopedLines,
   type ScopedResyncSide,
@@ -1075,8 +1076,9 @@ export interface PurchaseBillSync {
   changed: boolean;
   /**
    * The sync would leave the bill billing nothing (`emptiedBilling`, ruling 263),
-   * so `bill` is as it stood: the writer voids it, or reports a linked one it
-   * keeps. `null` otherwise.
+   * so `bill` is as it stood: the writer voids it, reports a linked one it keeps,
+   * or REFUSES the whole edit where the void would strand a credit
+   * (`outcome: "refuse"`, api-cloudrun#1594 item 2). `null` otherwise.
    */
   emptied: EmptiedBilling | null;
   /** Its purchase's new supplier was not taken (`mergeBillingHead`). */
@@ -1108,6 +1110,15 @@ export interface SyncPurchaseToBillsArgs {
    * (`computeCustodyEdit`'s `isHandled`)? Removing one leaves its billing (ruling 341).
    */
   isHandled: (path: readonly string[]) => boolean;
+  /**
+   * What voiding each bill would need to ask (`voidStrandsCreditRefusal`): every
+   * credit naming the bill, and every purchase it bills with its POST-write rows.
+   * Read for every bill the sync could void (live, unfrozen, not linked, billing
+   * this purchase). A bill the sync would void with no entry THROWS
+   * (`emptiedBilling`): a credit missed is a void wrongly allowed, so it is never
+   * read as `[]`. A linked bill needs none: it is kept, never voided.
+   */
+  void_contexts: ReadonlyMap<string, CreditableContext<"payable">>;
 }
 
 /**
@@ -1218,7 +1229,7 @@ export function syncPurchaseToBills(args: SyncPurchaseToBillsArgs): PurchaseBill
       ...followPurchaseParts(synced, scoped, args.prev, args.next),
       ...bill.items.slice(end),
     ]);
-    const emptied = emptiedBilling("payable", bill, rows);
+    const emptied = emptiedBilling("payable", bill, rows, args.void_contexts.get(bill.uid) ?? null);
     if (emptied !== null) return { ...untouched, emptied };
     const { head, counterparty_kept } = mergeBillingHead("payable", purchaseBillSharedDocFields(), args.prev, args.next, bill);
     const rowsMoved = !sameSharedValue(rows, bill.items) || !sameSharedValue(destinations, bill.destinations);

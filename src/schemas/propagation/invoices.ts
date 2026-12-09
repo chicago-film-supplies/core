@@ -127,6 +127,15 @@ const ORDER_SCOPED_REMOVAL: EnforcementRef = {
   gates: true,
 };
 
+/** The refuse arm of a cancel's or an emptying edit's invoice void (api-cloudrun#1594 item 2). */
+const INVOICE_VOID_REFUSED: EnforcementRef = {
+  kind: "test",
+  ref: "core/tests/document-actions.test.ts::api-cloudrun#1594 item 2 (receivable): the twin — an order's cancel and an emptying edit refuse where the invoice's void would strand a credit note",
+  clause:
+    "an invoice whose void would strand a live credit note (`voidStrandsCreditRefusal`, the operator's own rule) refuses the cancel or the edit instead. Does NOT cover the api mapping it to 400 `ACTION_REFUSED`, nor the completeness of the credits it reads.",
+  gates: true,
+};
+
 // ── create-invoice ──────────────────────────────────────────────────
 
 const createInvoiceRules: CollectionRule[] = [
@@ -222,7 +231,7 @@ const updateOrderInvoiceRules: CollectionRule[] = [
     mode: "co-write",
     invariant:
       "Unpaid invoices stay in sync with their source orders — items and destinations scoped by order are selectively synced (respecting invoice-side overrides); scalar fields (subject, reference, organization) co-write only while the invoice value still matches the prev order value",
-    enforced_by: [SELECTIVE_SYNC_SEMANTICS],
+    enforced_by: [SELECTIVE_SYNC_SEMANTICS, INVOICE_VOID_REFUSED],
     trigger:
       "items, destinations, subject, reference, or organization change on order — targets invoices where query_by_orders contains order uid AND the invoice has no unreversed settlement (an active CREDIT freezes it too: re-syncing items under a credit re-bakes the drift the credit exists to separate)",
     fields: [
@@ -236,7 +245,7 @@ const updateOrderInvoiceRules: CollectionRule[] = [
         source: ["items"],
         target: ["items"],
         transform:
-          "selective sync: compare prev order items to current invoice items by path — update only non-overridden items, add new items, remove deleted non-overridden items the warehouse never handled (a handled one keeps its billing, custody ruling 341; an invoice left billing nothing is voided, `void-invoice-from-edit`). Every invoice-only line field in `INVOICE_ONLY_ITEM_FIELDS` (`core/src/utils/invoices.ts`) is preserved; that list is the authority, so this clause names none of them by count. ⚠️ `substituted_for` is unlike the rest: it is a DIVERGENCE RECORD rather than a value, this sync authors it as well as preserving it, and it is RE-POINTED at X's current order path on every run (api-cloudrun#897) rather than carried forward untouched. `ledger_account` and `uid_tracking_category` are SHARED fields (`LedgerPostingCore`, `propagate: true`): an invoice line follows its order line on both, and an operator override on the invoice survives an order edit by the ordinary three-way merge — this reversed manager#309, under which the invoice owned them after projection. ⚠️ The account no longer moves Xero's tax treatment (api-cloudrun#596 deleted `isTaxableCoa`); it is purely an `AccountCode`.",
+          "selective sync: compare prev order items to current invoice items by path — update only non-overridden items, add new items, remove deleted non-overridden items the warehouse never handled (a handled one keeps its billing, custody ruling 341; an invoice left billing nothing is voided, `void-invoice-from-edit`, and where that void would strand a live credit note the edit refuses, 400 `ACTION_REFUSED`). Every invoice-only line field in `INVOICE_ONLY_ITEM_FIELDS` (`core/src/utils/invoices.ts`) is preserved; that list is the authority, so this clause names none of them by count. ⚠️ `substituted_for` is unlike the rest: it is a DIVERGENCE RECORD rather than a value, this sync authors it as well as preserving it, and it is RE-POINTED at X's current order path on every run (api-cloudrun#897) rather than carried forward untouched. `ledger_account` and `uid_tracking_category` are SHARED fields (`LedgerPostingCore`, `propagate: true`): an invoice line follows its order line on both, and an operator override on the invoice survives an order edit by the ordinary three-way merge — this reversed manager#309, under which the invoice owned them after projection. ⚠️ The account no longer moves Xero's tax treatment (api-cloudrun#596 deleted `isTaxableCoa`); it is purely an `AccountCode`.",
       },
       {
         source: ["items"],
@@ -274,8 +283,8 @@ const updateOrderInvoiceRules: CollectionRule[] = [
     target: "invoices",
     mode: "co-write",
     invariant:
-      "When an order is canceled, each unsettled invoice referencing it takes one of two arms. If the invoice bills OTHER orders too, it drops this order's scoped items, destinations, uid (query_by_orders) and number (number_orders) and re-prices. If this was its LAST order, it is VOIDED instead (transaction `void-invoice-from-cancel`) — its lines and totals stay as the record of what was voided, and only the two link arrays are dropped — so a cancel never leaves an issued, lineless $0 invoice holding its number (api-cloudrun#1154). Either way the order's own invoices[] / query_by_invoices drop the invoice (G1).",
-    enforced_by: [ORDER_SCOPED_REMOVAL],
+      "When an order is canceled, each unsettled invoice referencing it takes one of two arms. If the invoice bills OTHER orders too, it drops this order's scoped items, destinations, uid (query_by_orders) and number (number_orders) and re-prices. If this was its LAST order, it is VOIDED instead (transaction `void-invoice-from-cancel`) — its lines and totals stay as the record of what was voided, and only the two link arrays are dropped — so a cancel never leaves an issued, lineless $0 invoice holding its number (api-cloudrun#1154). Where an operator's void of that invoice would be refused for a live credit note it would strand (`voidStrandsCreditRefusal`, api-cloudrun#1594 item 2), the whole cancel refuses (400 `ACTION_REFUSED`) instead. Either way the order's own invoices[] / query_by_invoices drop the invoice (G1).",
+    enforced_by: [ORDER_SCOPED_REMOVAL, INVOICE_VOID_REFUSED],
     trigger:
       "status change to canceled — targets invoices where query_by_orders contains order uid AND the invoice has no unreversed settlement (payment or credit)",
     fields: [

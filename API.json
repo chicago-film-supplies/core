@@ -19385,7 +19385,7 @@
     },
     {
       "entrypoint": "@cfs/core/utils/billing-sync",
-      "moduleDoc": "**What an initiator's edit or cancel does to a billing document as a whole** —\none rule per question, for an invoice and a bill (billing rulings 261, 263,\n264, 268, 298, 300). The rows and pairs are the scoped sync's\n(`syncScopedDestinations`, `./invoices.ts`); this module answers the rest:\n\n- {@link mergeBillingHead} — which document fields follow the initiator.\n- {@link emptiedBilling} — a sync left it billing nothing.\n- {@link cancelOnBilling} — its initiator was canceled.\n- {@link resyncRefusal} — may an operator discard its overrides.\n\nPure. A void is the writer's: it keeps the document's lines and totals as the\nrecord of what was voided.\n\n```ts\nimport { cancelOnBilling, emptiedBilling, mergeBillingHead } from \"@cfs/core/utils/billing-sync\";\n```",
+      "moduleDoc": "**What an initiator's edit or cancel does to a billing document as a whole** —\none rule per question, for an invoice and a bill (billing rulings 261, 263,\n264, 268, 298, 300). The rows and pairs are the scoped sync's\n(`syncScopedDestinations`, `./invoices.ts`); this module answers the rest:\n\n- {@link mergeBillingHead} — which document fields follow the initiator.\n- {@link emptiedBilling} — a sync left it billing nothing.\n- {@link cancelOnBilling} — its initiator was canceled.\n- {@link resyncRefusal} — may an operator discard its overrides.\n\nPure. A void is the writer's: it keeps the document's lines and totals as the\nrecord of what was voided. Every arm that would void asks the operator's\ncredit rule first (`voidStrandsCreditRefusal`, api-cloudrun#1594 item 2), and\nreturns `{ outcome: \"refuse\" }` where an operator's void would be refused, so\nno writer voids where an operator could not.\n\n```ts\nimport { cancelOnBilling, emptiedBilling, mergeBillingHead } from \"@cfs/core/utils/billing-sync\";\n```",
       "symbols": [
         {
           "kind": "interface",
@@ -19396,7 +19396,7 @@
         {
           "kind": "typeAlias",
           "name": "CancelOnBilling",
-          "declaration": "type CancelOnBilling = typeLiteral | typeLiteral | typeLiteral;",
+          "declaration": "type CancelOnBilling = typeLiteral | typeLiteral | typeLiteral | typeLiteral | typeLiteral;",
           "doc": ""
         },
         {
@@ -19408,18 +19408,22 @@
         {
           "kind": "typeAlias",
           "name": "EmptiedBilling",
-          "declaration": "type EmptiedBilling = \"void\" | \"keep\";",
-          "doc": "Void the document, or keep it as it stands and report it: Xero ignores an empty `LineItems`, so it is never stored empty."
+          "declaration": "type EmptiedBilling = typeLiteral | typeLiteral;",
+          "doc": "Void the document, or keep it as it stands and report it: Xero ignores an\nempty `LineItems`, so it is never stored empty. Or REFUSE the write: voiding\nit would strand a credit, which an operator's void refuses too."
         },
         {
           "kind": "function",
           "name": "cancelOnBilling",
-          "signature": "cancelOnBilling(side: Side, billing: B, uidInitiator: string, billed: readonly string[]): CancelOnBilling<indexedAccess, indexedAccess>",
-          "doc": "**What an initiator's cancel does to one of its billing documents**, on both\nsides: its rows come off a document that bills others too, and a document that\nbills nothing else is voided. A settled or void document is left alone, and so\nis a LINKED bill, which states what the supplier charged.",
+          "signature": "cancelOnBilling(side: S, billing: B, uidInitiator: string, billed: readonly string[], ctx: CreditableContext<S>): CancelOnBilling<indexedAccess, indexedAccess>",
+          "doc": "**What an initiator's cancel does to one of its billing documents**, on both\nsides: its rows come off a document that bills others too, and a document that\nbills nothing else is voided. A settled or void document is left alone, and so\nis a LINKED bill, which states what the supplier charged. A void that would\nstrand a credit is REFUSED by the operator's rule (`voidStrandsCreditRefusal`),\nand the caller refuses the whole cancel (400 `ACTION_REFUSED`).",
           "paramTags": [
             {
               "name": "billed",
               "doc": "Every initiator the document bills (`query_by_orders`, `query_by_purchases`)"
+            },
+            {
+              "name": "ctx",
+              "doc": "Every credit naming the document and every initiator it bills.\nRead only on the void arm, so it must be COMPLETE for any document billing\nthis initiator alone: a credit missed is a void wrongly allowed."
             }
           ],
           "returnsTag": null
@@ -19427,8 +19431,21 @@
         {
           "kind": "function",
           "name": "emptiedBilling",
-          "signature": "emptiedBilling(side: Side, billing: object & typeLiteral, synced: readonly typeLiteral[]): EmptiedBilling | null",
-          "doc": "**What happens to a billing document a sync leaves billing nothing**, or `null`\nwhen it still bills something (or billed nothing before). It is VOIDED; a bill\nLINKED to the supplier's own document in Xero is kept, because CFS voids no\ndocument it did not write (298; `KEPT_SEPARATE.linked_bill_never_voided`).\n\nA line the warehouse handled does not go with its initiator line (ruling 341),\nso a document billing one is not empty.",
+          "signature": "emptiedBilling(side: S, billing: indexedAccess, synced: readonly typeLiteral[], ctx: CreditableContext<S> | null): EmptiedBilling | null",
+          "doc": "**What happens to a billing document a sync leaves billing nothing**, or `null`\nwhen it still bills something (or billed nothing before,\n{@link leavesBillingEmpty}). It is VOIDED; a bill LINKED to the supplier's own\ndocument in Xero is kept, because CFS voids no document it did not write (298;\n`KEPT_SEPARATE.linked_bill_never_voided`). A void that would strand a credit\nis REFUSED, by the operator's rule (`voidStrandsCreditRefusal`): the edit\nrefuses, it does not skip.\n\nA line the warehouse handled does not go with its initiator line (ruling 341),\nso a document billing one is not empty.",
+          "paramTags": [
+            {
+              "name": "ctx",
+              "doc": "Every credit naming the document and every initiator it bills,\nwith the initiator's POST-write rows. `null` only where the caller read none\nbecause the document cannot be voided here (a LINKED bill); reaching the\nvoid arm with `null` THROWS, because a credit missed is a void wrongly allowed."
+            }
+          ],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "leavesBillingEmpty",
+          "signature": "leavesBillingEmpty(billing: typeLiteral, synced: readonly typeLiteral[]): boolean",
+          "doc": "**Does a sync leave this billing document billing nothing?** It held a line\nbefore and holds none after. The one test {@link emptiedBilling} makes, for a\ncaller that must know before it has read the context a void needs.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -22373,7 +22390,15 @@
           "kind": "function",
           "name": "voidRefusal",
           "signature": "voidRefusal(side: S, doc: indexedAccess, credits: readonly indexedAccess[], initiators: readonly OfferInitiatorDocuments<S>[]): string | null",
-          "doc": "**Why an operator may not void this billing document, or `null`** (F15 item 4;\nruling 117). One rule, both sides:\n\n1. the status admits a void (`canOperatorTransition`);\n2. not a LINKED document (its money is Xero's: void it in Xero);\n3. nothing paid or credited against it, on the FOLDED totals (ruling 117 —\n   a CFS-recorded payment Xero has not yet seen is still money the operator\n   reverses first; release-on-void is how a payment silently disappeared);\n4. 🔴 **the POINTER arm**: no live credit has a line naming this document\n   (`uid_billing`). The fold arm below cannot see one: `placeCredits` skips a\n   credit line naming a billing document the fold is not reading, so a\n   pointed credit of the voided document never showed and was stranded;\n5. the FOLD arm: voiding leaves no flat initiator line it names billed below\n   zero by an unpointed reversing credit. A time line's billing is its metered\n   time, which a void cannot strand a credit under.\n\nA void from Xero is never refused and never reads this.",
+          "doc": "**Why an operator may not void this billing document, or `null`** (F15 item 4;\nruling 117). One rule, both sides:\n\n1. the status admits a void (`canOperatorTransition`);\n2. not a LINKED document (its money is Xero's: void it in Xero);\n3. nothing paid or credited against it, on the FOLDED totals (ruling 117 —\n   a CFS-recorded payment Xero has not yet seen is still money the operator\n   reverses first; release-on-void is how a payment silently disappeared);\n4–5. the CREDIT arms, {@link voidStrandsCreditRefusal}: no live credit would be\n   stranded by the void.\n\nA void from Xero is never refused and never reads this.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "voidStrandsCreditRefusal",
+          "signature": "voidStrandsCreditRefusal(side: S, doc: indexedAccess, ctx: CreditableContext<S>): string | null",
+          "doc": "**Why voiding this billing document would strand a credit, or `null`** —\n`voidRefusal`'s two credit arms, lifted out so every path that voids one\nasks the same rule (api-cloudrun#1594 item 2; one-document-model ruling 33):\nthe operator's void ({@link voidRefusal}), an initiator's cancel\n(`cancelOnBilling`) and an edit that leaves the document billing nothing\n(`emptiedBilling`), on both sides. No writer voids where an operator could\nnot. (Not the private `voidCreditRefusal` below, which asks whether a CREDIT\nmay itself be voided.)\n\n1. 🔴 **the POINTER arm**: no live credit has a line naming this document\n   (`uid_billing`). The fold arm below cannot see one: `placeCredits` skips a\n   credit line naming a billing document the fold is not reading, so a\n   pointed credit of the voided document never showed and was stranded;\n2. the FOLD arm: voiding leaves no flat initiator line it names billed below\n   zero by an unpointed reversing credit. A time line's billing is its metered\n   time, which a void cannot strand a credit under. The initiator's rows are\n   the ones that will be STORED: on an edit, its post-write rows.\n\nA void from Xero never reads this: Xero is the authority, and refusing its\nvoid would leave CFS disagreeing with the ledger.",
           "paramTags": [],
           "returnsTag": null
         }
@@ -27798,7 +27823,7 @@
         {
           "kind": "interface",
           "name": "SyncPurchaseToBillsArgs",
-          "declaration": "interface SyncPurchaseToBillsArgs {\n  prev: Purchase;\n  next: Purchase;\n  bills: readonly PurchaseBill[];\n  tax: Omit<indexedAccess, \"asOf\">;\n  time: typeLiteral;\n  linked_cleared?: ReadonlySet<string>;\n  isHandled: fnOrConstructor;\n}",
+          "declaration": "interface SyncPurchaseToBillsArgs {\n  prev: Purchase;\n  next: Purchase;\n  bills: readonly PurchaseBill[];\n  tax: Omit<indexedAccess, \"asOf\">;\n  time: typeLiteral;\n  linked_cleared?: ReadonlySet<string>;\n  isHandled: fnOrConstructor;\n  void_contexts: ReadonlyMap<string, CreditableContext<\"payable\">>;\n}",
           "doc": "{@link syncPurchaseToBills}' inputs."
         },
         {

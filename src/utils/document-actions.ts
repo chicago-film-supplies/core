@@ -547,13 +547,8 @@ export function closeRefusal(
  * 3. nothing paid or credited against it, on the FOLDED totals (ruling 117 —
  *    a CFS-recorded payment Xero has not yet seen is still money the operator
  *    reverses first; release-on-void is how a payment silently disappeared);
- * 4. 🔴 **the POINTER arm**: no live credit has a line naming this document
- *    (`uid_billing`). The fold arm below cannot see one: `placeCredits` skips a
- *    credit line naming a billing document the fold is not reading, so a
- *    pointed credit of the voided document never showed and was stranded;
- * 5. the FOLD arm: voiding leaves no flat initiator line it names billed below
- *    zero by an unpointed reversing credit. A time line's billing is its metered
- *    time, which a void cannot strand a credit under.
+ * 4–5. the CREDIT arms, {@link voidStrandsCreditRefusal}: no live credit would be
+ *    stranded by the void.
  *
  * A void from Xero is never refused and never reads this.
  */
@@ -570,6 +565,39 @@ export function voidRefusal<S extends Side>(
   if (doc.totals.amount_paid_cents > 0 || doc.totals.amount_credited_cents > 0) {
     return `${noun} ${doc.number} has payments or credits applied to it; remove them first`;
   }
+  return voidStrandsCreditRefusal(side, doc, { credits, initiators });
+}
+
+/**
+ * **Why voiding this billing document would strand a credit, or `null`** —
+ * `voidRefusal`'s two credit arms, lifted out so every path that voids one
+ * asks the same rule (api-cloudrun#1594 item 2; one-document-model ruling 33):
+ * the operator's void ({@link voidRefusal}), an initiator's cancel
+ * (`cancelOnBilling`) and an edit that leaves the document billing nothing
+ * (`emptiedBilling`), on both sides. No writer voids where an operator could
+ * not. (Not the private `voidCreditRefusal` below, which asks whether a CREDIT
+ * may itself be voided.)
+ *
+ * 1. 🔴 **the POINTER arm**: no live credit has a line naming this document
+ *    (`uid_billing`). The fold arm below cannot see one: `placeCredits` skips a
+ *    credit line naming a billing document the fold is not reading, so a
+ *    pointed credit of the voided document never showed and was stranded;
+ * 2. the FOLD arm: voiding leaves no flat initiator line it names billed below
+ *    zero by an unpointed reversing credit. A time line's billing is its metered
+ *    time, which a void cannot strand a credit under. The initiator's rows are
+ *    the ones that will be STORED: on an edit, its post-write rows.
+ *
+ * A void from Xero never reads this: Xero is the authority, and refusing its
+ * void would leave CFS disagreeing with the ledger.
+ */
+export function voidStrandsCreditRefusal<S extends Side>(
+  side: S,
+  doc: BillingOfferDocuments[S],
+  ctx: CreditableContext<S>,
+): string | null {
+  const data = ACTION_SIDES[side];
+  const noun = data.nouns.billing;
+  const { credits, initiators } = ctx;
   const pointed = credits.some((credit) =>
     creditIsLive(credit) &&
     (credit.items as readonly (KeyableCreditLine | CreditDividerRow)[]).some((line) =>

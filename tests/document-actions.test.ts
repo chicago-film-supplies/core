@@ -7,6 +7,7 @@
 import { assert, assertEquals, assertThrows } from "@std/assert";
 import { DOCUMENT_ACTION_IDS, DOCUMENT_ACTIONS, type InvoiceDocItemType, type PurchaseBill, type PurchaseCredit } from "../src/schemas/mod.ts";
 import * as cat from "../src/utils/document-actions.ts";
+import { cancelOnBilling, emptiedBilling } from "../src/utils/billing-sync.ts";
 import type { AccountedCreditNote } from "../src/utils/quantityAccounting.ts";
 import { fdwPrice } from "./helpers/formulas.ts";
 import { asCreditRows, payablePrice, withPayableMoney } from "./helpers/payable.ts";
@@ -111,6 +112,70 @@ Deno.test("void (receivable): the twin — refused while a live credit note rais
   // An unallocated note leaves the invoice's totals untouched, so ruling 117 alone does not see it.
   assert(cat.voidRefusal("receivable", invoice, [note("issued")], [])?.includes("credit note raised from it"));
   assertEquals(cat.voidRefusal("receivable", invoice, [note("void")], []), null);
+});
+
+// ── a void a WRITER makes asks the operator's credit rule (api-cloudrun#1594 item 2) ──
+
+// The payable FOLD arm: bill A bills 5 of line `x`; an unpointed reversing
+// supplier credit takes 2 back. Voiding A would leave `x` billed −2.
+const foldBill = { ...bill("A", [billRow(["x"], 5)]), destinations: [{ uid_source: PU }] } as unknown as PurchaseBill & { xero_id: string };
+const reversing = (status: PurchaseCredit["status"] = "issued") =>
+  ({ uid: "pc", status, destinations: [], items: asCreditRows([billRow(["x"], 2)]) }) as unknown as PurchaseCredit;
+const foldCtx = (credit: PurchaseCredit) => ({ credits: [credit], initiators: [{ initiator: purchase as never, billing: [foldBill], credits: [credit] }] });
+
+Deno.test("api-cloudrun#1594 item 2: voidStrandsCreditRefusal is voidRefusal's credit arms, and nothing else", () => {
+  // The fold arm.
+  const why = cat.voidStrandsCreditRefusal("payable", foldBill, foldCtx(reversing()));
+  assert(why?.includes("nothing billed under it"), String(why));
+  assertEquals(cat.voidRefusal("payable", foldBill, [reversing()], foldCtx(reversing()).initiators), why, "the operator's void asks the same rule");
+  assertEquals(cat.voidStrandsCreditRefusal("payable", foldBill, foldCtx(reversing("void"))), null, "a void credit strands nothing");
+  // The pointer arm.
+  const pointed = pointedCredit("A", ["x"], 2);
+  assert(cat.voidStrandsCreditRefusal("payable", foldBill, { credits: [pointed], initiators: [] })?.includes("raised from it"));
+  // Arms 1–3 are the operator's alone: a writer voids a document its rules have already chosen.
+  const paid = { ...foldBill, totals: { ...foldBill.totals, amount_paid_cents: 1 } };
+  assertEquals(cat.voidStrandsCreditRefusal("payable", paid, { credits: [], initiators: [] }), null);
+});
+
+Deno.test("api-cloudrun#1594 item 2 (payable): a purchase's cancel REFUSES where voiding its bill would strand a credit, and still strips or voids otherwise", () => {
+  const cancel = (credit: PurchaseCredit, billed = [PU]) => cancelOnBilling("payable", foldBill, PU, billed, foldCtx(credit));
+  const refused = cancel(reversing());
+  assertEquals(refused.outcome, "refuse");
+  assert(refused.outcome === "refuse" && refused.refusal.includes("void the supplier credit first"), JSON.stringify(refused));
+  assertEquals(cancel(reversing("void")), { outcome: "void" }, "control: the same bill with the credit voided");
+  // The pointer arm reaches the cancel too.
+  const pointed = pointedCredit("A", ["x"], 2);
+  assertEquals(cancelOnBilling("payable", foldBill, PU, [PU], { credits: [pointed], initiators: [] }).outcome, "refuse");
+  // A bill of other purchases too is stripped, not voided, so no credit rule applies.
+  assertEquals(cancel(reversing(), [PU, "testpurch90000000000"]).outcome, "strip");
+});
+
+Deno.test("api-cloudrun#1594 item 2 (payable): an edit that leaves a bill billing nothing REFUSES where its void would strand a credit", () => {
+  assertEquals(emptiedBilling("payable", foldBill, [], foldCtx(reversing("void"))), { outcome: "void" });
+  const refused = emptiedBilling("payable", foldBill, [], foldCtx(reversing()));
+  assert(refused?.outcome === "refuse" && refused.refusal.includes("nothing billed under it"), JSON.stringify(refused));
+  // Still billing something: not emptied, whatever the credits.
+  assertEquals(emptiedBilling("payable", foldBill, foldBill.items, foldCtx(reversing())), null);
+  // A LINKED bill is kept, never voided, so it needs no context; a pushed one fails closed without one.
+  assertEquals(emptiedBilling("payable", { ...foldBill, origin: "linked" }, [], null), { outcome: "keep" });
+  assertThrows(() => emptiedBilling("payable", foldBill, [], null), Error, "void context was not read");
+});
+
+Deno.test("api-cloudrun#1594 item 2 (receivable): the twin — an order's cancel and an emptying edit refuse where the invoice's void would strand a credit note", () => {
+  const ORD = "ord";
+  const invoice = {
+    uid: "inv", number: 2001, status: "issued" as const, xero_id: "x", destinations: [{ uid_source: ORD }],
+    items: [{ uid: ORD, type: "order", path: [ORD] }, { uid: "cam", type: "sale", path: [ORD, "cam"], quantity: 1 }] as unknown as InvoiceDocItemType[],
+    totals: { total_cents: 1000, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 1000 },
+  };
+  const note = (status: "issued" | "void") =>
+    ({ uid: "cn", status, items: [{ quantity: 1, uid_billing: "inv", path_billing_item: [ORD, "cam"], price: { counts: [] } }] }) as unknown as AccountedCreditNote;
+  const ctx = (status: "issued" | "void") => ({ credits: [note(status)], initiators: [] });
+  const cancel = cancelOnBilling("receivable", invoice as never, ORD, [ORD], ctx("issued"));
+  assert(cancel.outcome === "refuse" && cancel.refusal.includes("credit note raised from it"), JSON.stringify(cancel));
+  assertEquals(cancelOnBilling("receivable", invoice as never, ORD, [ORD], ctx("void")), { outcome: "void" });
+  assertEquals(emptiedBilling("receivable", invoice, [], ctx("issued"))?.outcome, "refuse");
+  assertEquals(emptiedBilling("receivable", invoice, [], ctx("void")), { outcome: "void" });
 });
 
 // ── credits: one offer, both sides (F15 item 5) ──────────────────────

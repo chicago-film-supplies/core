@@ -504,7 +504,15 @@ const PURCHASE_BILL_SYNC_SEMANTICS: EnforcementRef = {
 const CANCEL_ON_BILLS: EnforcementRef = {
   kind: "test",
   ref: "core/tests/purchase-documents.test.ts::ruling 264: a canceled purchase comes off a bill that bills others, and voids one that bills only it",
-  clause: "every arm: strip, void, a linked bill kept, a settled or void one skipped. Does NOT cover the writer's reads or the queued Xero push.",
+  clause: "the strip, void, keep and skip arms: strip, void, a linked bill kept, a settled or void one skipped. The refuse arm is `BILL_VOID_REFUSED`'s. Does NOT cover the writer's reads or the queued Xero push.",
+  gates: true,
+};
+
+/** The refuse arm of a cancel's or an emptying edit's void (api-cloudrun#1594 item 2). */
+const BILL_VOID_REFUSED: EnforcementRef = {
+  kind: "test",
+  ref: "core/tests/document-actions.test.ts::api-cloudrun#1594 item 2 (payable): a purchase's cancel REFUSES where voiding its bill would strand a credit, and still strips or voids otherwise",
+  clause: "a bill whose void would strand a supplier credit (`voidStrandsCreditRefusal`, the operator's own rule) refuses the cancel instead. Does NOT cover the api mapping it to 400 `ACTION_REFUSED`, nor the completeness of the credits it reads.",
   gates: true,
 };
 
@@ -586,8 +594,8 @@ const updatePurchaseBillRules: CollectionRule[] = [
     target: "purchase-bills",
     mode: "co-write",
     invariant:
-      "The payable twin of `update-order:status-to-invoices` (billing ruling 264): when a purchase is canceled, each unsettled bill of it takes one of two arms (`cancelOnBilling`). A bill of OTHER purchases too drops this one's rows, pairs and number and re-prices. A bill of this purchase alone is VOIDED (transaction `void-invoice-from-cancel`), keeping its lines as the record. A linked bill is left as it stands, for an operator: it states what the supplier charged.",
-    enforced_by: [CANCEL_ON_BILLS],
+      "The payable twin of `update-order:status-to-invoices` (billing ruling 264): when a purchase is canceled, each unsettled bill of it takes one of two arms (`cancelOnBilling`). A bill of OTHER purchases too drops this one's rows, pairs and number and re-prices. A bill of this purchase alone is VOIDED (transaction `void-invoice-from-cancel`), keeping its lines as the record, unless an operator's void of it would be refused for a live supplier credit it would strand (`voidStrandsCreditRefusal`): then the whole cancel refuses (400 `ACTION_REFUSED`), and nothing is written. A linked bill is left as it stands, for an operator: it states what the supplier charged.",
+    enforced_by: [CANCEL_ON_BILLS, BILL_VOID_REFUSED],
     transaction: "update-purchase",
     trigger: "status change to canceled — targets every bill in `query_by_bills` that is pushed, unsettled and not void",
     fields: [
@@ -603,7 +611,7 @@ const updatePurchaseBillRules: CollectionRule[] = [
     target: "purchase-bills",
     mode: "co-write",
     invariant:
-      "A pushed, unsettled bill stays in step with its purchase: each line follows the purchase line it projects on every shared field the bill has not overridden (D5, the order → invoice rule). Its pairs follow the same way, AS AN INVOICE'S DO (api-cloudrun#1469, reversing \"never follow\"): a hire move reaches a bill whose dates still equal the purchase's previous ones, and a bill whose single charge window still equals its own hire moves with it; a window the operator edited is what the SUPPLIER billed and stays. A bill of a whole line follows its quantity; a partial bill keeps its own. The bill's subject and supplier follow too, except that an issued bill Xero holds keeps the supplier it was sent under (`mergeBillingHead`, billing ruling 261). A line the warehouse handled keeps its billing when the purchase drops it (custody ruling 341), and a bill left billing nothing is voided (`void-invoice-from-edit`, 263) unless it is linked (298). Its pair keeps its collection leg while its own rows under that pair still rent (266). A linked bill is Xero's and is never written; a settled or voided one is frozen.",
+      "A pushed, unsettled bill stays in step with its purchase: each line follows the purchase line it projects on every shared field the bill has not overridden (D5, the order → invoice rule). Its pairs follow the same way, AS AN INVOICE'S DO (api-cloudrun#1469, reversing \"never follow\"): a hire move reaches a bill whose dates still equal the purchase's previous ones, and a bill whose single charge window still equals its own hire moves with it; a window the operator edited is what the SUPPLIER billed and stays. A bill of a whole line follows its quantity; a partial bill keeps its own. The bill's subject and supplier follow too, except that an issued bill Xero holds keeps the supplier it was sent under (`mergeBillingHead`, billing ruling 261). A line the warehouse handled keeps its billing when the purchase drops it (custody ruling 341), and a bill left billing nothing is voided (`void-invoice-from-edit`, 263) unless it is linked (298); where that void would strand a live supplier credit (`voidStrandsCreditRefusal`), the edit refuses (400 `ACTION_REFUSED`). Its pair keeps its collection leg while its own rows under that pair still rent (266). A linked bill is Xero's and is never written; a settled or voided one is frozen.",
     enforced_by: [PURCHASE_BILL_SYNC_SEMANTICS, BILL_PAIR_DATES_FOLLOW],
     transaction: "update-purchase",
     trigger:

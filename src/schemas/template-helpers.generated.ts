@@ -31,7 +31,7 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
 
   ],
   "billing-sync": [
-
+    { name: "leavesBillingEmpty", expr: "it.billing-sync.leavesBillingEmpty(billing, synced)", desc: "**Does a sync leave this billing document billing nothing?** It held a line before and holds none after. The one test {@link emptiedBilling} makes, for a caller that must know before it has read the context a void needs.", returns: "boolean" },
   ],
   "booking-id": [
 
@@ -148,6 +148,7 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
   ],
   "document-actions": [
     { name: "buildOverbillingCreditsFor", expr: "it.document-actions.buildOverbillingCreditsFor(side, initiator, ctx)", desc: "**The over-billing credits {@link initiatorActionsFor} offers**, over the SAME account (`credit_overbilling` is offered exactly when `notes` is non-empty). The payable over-billing supplier-credit create (one-document-model ruling 119) rebuilds it inside its transaction and caps each line by it, so the server and the menu's preview read one account rather than two built alike.", returns: "OverbillingCredits" },
+    { name: "voidStrandsCreditRefusal", expr: "it.document-actions.voidStrandsCreditRefusal(side, doc, ctx)", desc: "**Why voiding this billing document would strand a credit, or `null`** — `voidRefusal`'s two credit arms, lifted out so every path that voids one asks the same rule (api-cloudrun#1594 item 2; one-document-model ruling 33): the operator's void ({@link voidRefusal}), an initiator's cancel (`cancelOnBilling`) and an edit that leaves the document billing nothing (`emptiedBilling`), on both sides. No writer voids where an operator could not. (Not the private `voidCreditRefusal` below, which asks whether a CREDIT may itself be voided.)", returns: "string | null" },
   ],
   "documentDiff": [
 
