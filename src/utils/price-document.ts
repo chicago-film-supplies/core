@@ -798,7 +798,7 @@ export function withStatedTotalMoney<P extends StatedTotalLine["price"]>(
 
 /**
  * **The one builder of a FLAT payable line's price** — the declared half
- * (`price_formula`, `rates: []`, the discount record, the tax modifiers, and
+ * (`price_formula`, `rates`, the discount record, the tax modifiers, and
  * `counts`) plus the stated-total money
  * ({@link withStatedTotalMoney}). Every payable line builder calls it: the
  * purchase-line writer, the bill-line projector, a bill's charge line, a credit
@@ -808,9 +808,10 @@ export function withStatedTotalMoney<P extends StatedTotalLine["price"]>(
  * The line's net is the returned `subtotal_discounted_cents`, which the caller
  * writes to the line's `amount_cents`.
  *
- * A FLAT line only (`rates: []`); a time line's price is built by
- * `projectTimeLine` (`@cfs/core/utils/purchase-documents`) and priced by the
- * document pricer.
+ * A FLAT STATED line only; a time line's price is built by `projectTimeLine`
+ * (`@cfs/core/utils/purchase-documents`) and priced by the document pricer.
+ * `rates` are the formula's, kept for the record when the source states them
+ * (core#154): the stated gross is the line's money whatever they hold.
  *
  * **Its `counts` are the meter's one flat tier on every payable document**
  * ({@link FLAT_METER_COUNTS}, one-document-model ruling 108), the shape every AR
@@ -834,10 +835,15 @@ export function flatPayablePrice(args: {
   taxes_base?: readonly TaxRefType[];
   /** `"row_units"` on a credit line naming a billing row (`[]`); otherwise the flat tier. */
   counts?: "flat" | "row_units";
+  /**
+   * The formula's rates, kept beside the stated gross (core#154) so a switch
+   * back to the formula restores them. They price nothing here; default `[]`.
+   */
+  rates?: readonly RateSnapshot[];
 }): FlatPayablePrice {
   const declared = {
     price_formula: { ...args.price_formula },
-    rates: [] as never[],
+    rates: (args.rates ?? []).map((r) => ({ ...r })),
     discount: args.discount === null ? null : { ...args.discount },
     taxes: (args.taxes ?? []).map((t) => ({ ...t })),
     ...(args.taxes_base !== undefined ? { taxes_base: args.taxes_base.map((t) => ({ ...t })) } : {}),
@@ -850,9 +856,10 @@ export function flatPayablePrice(args: {
 /**
  * **A flat line's counts: the flat meter's one tier at `1/1`** (`meterUnits`'
  * `unit: "none"` arm, ruling 108). Keyed `"flat"`, the basis name and the key of
- * prod's one flat formula, which every stored AR flat line carries. A payable
- * flat line states no `rates`, so its tier's key prices nothing; the shape is
- * what the schemas read (`isFlatMeterCounts`, `schemas/purchase.ts`).
+ * prod's one flat formula, which every stored AR flat line carries. A stated
+ * payable flat line's `rates` price nothing (its gross does), so its tier's key
+ * prices nothing; the shape is what the schemas read (`isFlatMeterCounts`,
+ * `schemas/purchase.ts`).
  */
 export const FLAT_METER_COUNTS: readonly TierCount[] = Object.freeze([
   Object.freeze({ rate_key: "flat", num: 1, den: 1 }),
@@ -861,7 +868,8 @@ export const FLAT_METER_COUNTS: readonly TierCount[] = Object.freeze([
 /** What {@link flatPayablePrice} returns: a flat payable line price, money stated. */
 export interface FlatPayablePrice {
   price_formula: PriceFormulaRef;
-  rates: never[];
+  /** The formula's rates, kept for the record; the stated gross prices the line. */
+  rates: RateSnapshot[];
   discount: DiscountType | null;
   /** The stated gross. */
   stated_cents: number;

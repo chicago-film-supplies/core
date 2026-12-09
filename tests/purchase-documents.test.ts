@@ -28,7 +28,7 @@ import {
   syncPurchaseToBills as syncBills,
   type SyncPurchaseToBillsArgs,
 } from "../src/utils/purchase-documents.ts";
-import { chargeWindowContext, flatPayablePrice, partOf, priceDocument, PriceRefusalError, purchaseTotals } from "../src/utils/price-document.ts";
+import { billingRowPart, chargeWindowContext, flatPayablePrice, partOf, priceDocument, PriceRefusalError, purchaseTotals } from "../src/utils/price-document.ts";
 import type { PricingFormulas } from "../src/utils/price-formulas.ts";
 import type { TaxCatalog } from "../src/utils/tax-classes.ts";
 import { billProductLineInput, purchaseLineInput } from "./helpers/lines.ts";
@@ -44,7 +44,7 @@ import { inboundBookingIdFor, isReceivedDamagedRecord, PAYABLE_OOS_REASONS } fro
 import { movementId } from "../src/utils/movements.ts";
 import { priceFormulaRefOf } from "../src/utils/price-formulas.ts";
 import { frozenCumulativeShareCents, frozenFlatShareCents } from "./helpers/frozen-line-money.ts";
-import { applyDiscountTerms, lineUnitsCents, statedLine as pseudoLine } from "../src/utils/price-formulas.ts";
+import { applyDiscountTerms, lineUnitsCents, payableStoredMoney, statedLine as pseudoLine } from "../src/utils/price-formulas.ts";
 import {
   buildSupplierSnapshot,
   emptyBookingBreakdown,
@@ -2102,6 +2102,43 @@ Deno.test("priceDocument (payable): a stated line parses through the stored sche
   const [billLine] = priceDocument([statedLine(FLAT_7C, "bill", 21)], payableCtx("purchase_bill")).items as unknown as PurchaseDocumentItem[];
   const bill = PurchaseBillSchema.safeParse(billDoc(1, [billLine]));
   assert(bill.success, JSON.stringify(bill.error?.issues));
+});
+
+Deno.test("core#154: a STATED flat payable line may keep its formula's rates, and its gross still prices it", () => {
+  // $9.99 a unit would price 3 units at 2997; the stated gross is 100_001. Any
+  // reader that priced off the rates would land far from the stated money.
+  const rates = [{ rate_key: "flat", amount_cents: 999 }];
+  const withRates = (line: PurchaseItem) => ({ ...line, price: { ...line.price, rates } }) as PurchaseItem;
+
+  // The purchase line: priced at its gross, rates kept, and it parses.
+  const [purchaseLine] = priceDocument([withRates(statedLine(PERCENT_THIRD, "purchase", 33_334))], payableCtx("purchase")).items as PurchaseItem[];
+  assertEquals(purchaseLine.price.subtotal_cents, 100_001, "the stated gross prices it, not rates × counts");
+  assertEquals(purchaseLine.amount_cents, 66_667);
+  assertEquals(purchaseLine.price.rates, rates, "the rates are kept for the record");
+  const parsed = PurchaseSaleItemSchema.safeParse(purchaseLine);
+  assert(parsed.success, JSON.stringify(parsed.error?.issues));
+  assertEquals(purchaseLineMoneyIssues(purchaseLine), [], "the refine no longer refuses a stated line with rates");
+
+  // Its bill line: the projector carries the rates, and the money is the stated slice.
+  const billLine = project(purchaseLine, 10, 2) as PurchaseDocumentItem;
+  assertEquals(billLine.price.rates, rates, "projectPurchaseLineToBillLine passes the line's rates");
+  assertEquals(billLine.price.stated_cents, 66_667, "2 of 3 units of the stated gross");
+  const [pricedBill] = priceDocument([billLine], payableCtx("purchase_bill")).items as unknown as PurchaseDocumentItem[];
+  assertEquals(pricedBill.price.subtotal_cents, 66_667);
+  assertEquals(pricedBill.price.rates, rates);
+  const bill = PurchaseBillSchema.safeParse(billDoc(1, [pricedBill]));
+  assert(bill.success, JSON.stringify(bill.error?.issues));
+
+  // Every reader that branches on rates.length asks for the stated gross first.
+  const half = billingRowPart(pricedBill, 0, 1);
+  assertEquals(half.gross_cents, 33_334, "billingRowPart slices the stated gross, ignoring the rates");
+  assertEquals(payableStoredMoney(pricedBill).gross_cents, 66_667, "payableStoredMoney reads the stated gross");
+
+  // flatPayablePrice keeps given rates and defaults to none.
+  const args = { uid: lid(2), quantity: 3, stated_cents: 9_000, price_formula: FIXED_REF, discount: null };
+  assertEquals(flatPayablePrice({ ...args, rates }).rates, rates);
+  assertEquals(flatPayablePrice(args).rates, []);
+  assertEquals(flatPayablePrice({ ...args, rates }).subtotal_cents, 9_000, "the rates price nothing");
 });
 
 Deno.test("priceDocument (payable): a FLAT line stating no gross is a RATE line (ruling 189) — and one stating neither is refused", () => {

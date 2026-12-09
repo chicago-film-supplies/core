@@ -568,6 +568,8 @@ export function projectPurchaseLineToBillLine(
     discount: part.discount,
     taxes: item.price.taxes,
     taxes_base: item.price.taxes_base,
+    // A stated line keeps its formula's rates on the bill too (core#154).
+    rates: item.price.rates,
   });
   return lineOfArm(item, {
     ...projectedLineHead(item, opts.uid_purchase),

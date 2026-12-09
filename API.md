@@ -12701,10 +12701,11 @@ How a purchase line is priced (purchases-as-documents Phase 2 rulings 1, 2,
 discount, and the money `priceDocument` computes from them.
 
 - A flat line states its WHOLE gross cost in `price.stated_cents` (the
-  DECLARED stated total: a buy, a fixed-cost subrent, freight or a fee) and
-  carries `rates: []`. Measured: most stored buys cost a total that does not
-  divide by their quantity, and every reader slices the total
-  (`sliceStoredMoney`), so no per-unit rate is stored.
+  DECLARED stated total: a buy, a fixed-cost subrent, freight or a fee).
+  Measured: most stored buys cost a total that does not divide by their
+  quantity, and every reader slices the total (`sliceStoredMoney`), so no
+  per-unit rate prices it. It may still keep its formula's `rates` for the
+  record (core#154); they price nothing while the total is stated.
 - The COMPUTED half is the receivable line's money (`subtotal_cents`,
   `subtotal_discounted_cents`, `taxes`, `total_cents`) and the line's
   `amount_cents`, written by `priceDocument`'s stated-total arm (ruling 39,
@@ -20222,9 +20223,12 @@ The single-document money rule (ruling 1), shared by every arm and by the
 bill line. A refine rather than a union arm because it cuts across all four
 line types.
 
-- **flat, STATED** — states its GROSS (`price.stated_cents`) and no rates;
-  its `amount_cents` and computed money are what `priceDocument`'s
-  stated-total arm derives from it.
+- **flat, STATED** — states its GROSS (`price.stated_cents`); its
+  `amount_cents` and computed money are what `priceDocument`'s stated-total
+  arm derives from it. It MAY keep its formula's `rates` (core#154, owner
+  2026-12-09, aligned to the receivable rule): the stated total governs, and
+  every payable reader asks `lineKindOf` (stated first) before it reads
+  `rates`, so a switch back to the formula restores the rate it had.
 - **flat, RATE** (one-document-model ruling 189, which retired core beta B's
   "a flat line states its gross") — carries its formula's `rates`, and its
   `amount_cents` is exactly what `rates × counts` give at its units (a part's
@@ -31092,10 +31096,11 @@ How a purchase line is priced (purchases-as-documents Phase 2 rulings 1, 2,
 discount, and the money `priceDocument` computes from them.
 
 - A flat line states its WHOLE gross cost in `price.stated_cents` (the
-  DECLARED stated total: a buy, a fixed-cost subrent, freight or a fee) and
-  carries `rates: []`. Measured: most stored buys cost a total that does not
-  divide by their quantity, and every reader slices the total
-  (`sliceStoredMoney`), so no per-unit rate is stored.
+  DECLARED stated total: a buy, a fixed-cost subrent, freight or a fee).
+  Measured: most stored buys cost a total that does not divide by their
+  quantity, and every reader slices the total (`sliceStoredMoney`), so no
+  per-unit rate prices it. It may still keep its formula's `rates` for the
+  record (core#154); they price nothing while the total is stated.
 - The COMPUTED half is the receivable line's money (`subtotal_cents`,
   `subtotal_discounted_cents`, `taxes`, `total_cents`) and the line's
   `amount_cents`, written by `priceDocument`'s stated-total arm (ruling 39,
@@ -31600,9 +31605,12 @@ The single-document money rule (ruling 1), shared by every arm and by the
 bill line. A refine rather than a union arm because it cuts across all four
 line types.
 
-- **flat, STATED** — states its GROSS (`price.stated_cents`) and no rates;
-  its `amount_cents` and computed money are what `priceDocument`'s
-  stated-total arm derives from it.
+- **flat, STATED** — states its GROSS (`price.stated_cents`); its
+  `amount_cents` and computed money are what `priceDocument`'s stated-total
+  arm derives from it. It MAY keep its formula's `rates` (core#154, owner
+  2026-12-09, aligned to the receivable rule): the stated total governs, and
+  every payable reader asks `lineKindOf` (stated first) before it reads
+  `rates`, so a switch back to the formula restores the rate it had.
 - **flat, RATE** (one-document-model ruling 189, which retired core beta B's
   "a flat line states its gross") — carries its formula's `rates`, and its
   `amount_cents` is exactly what `rates × counts` give at its units (a part's
@@ -55426,9 +55434,10 @@ interface CreditSourceLine {
 
 **A flat line's counts: the flat meter's one tier at `1/1`** (`meterUnits`'
 `unit: "none"` arm, ruling 108). Keyed `"flat"`, the basis name and the key of
-prod's one flat formula, which every stored AR flat line carries. A payable
-flat line states no `rates`, so its tier's key prices nothing; the shape is
-what the schemas read (`isFlatMeterCounts`, `schemas/purchase.ts`).
+prod's one flat formula, which every stored AR flat line carries. A stated
+payable flat line's `rates` price nothing (its gross does), so its tier's key
+prices nothing; the shape is what the schemas read (`isFlatMeterCounts`,
+`schemas/purchase.ts`).
 
 ```ts
 const FLAT_METER_COUNTS: readonly TierCount[];
@@ -55441,7 +55450,7 @@ What {@link flatPayablePrice} returns: a flat payable line price, money stated.
 ```ts
 interface FlatPayablePrice {
   price_formula: PriceFormulaRef;
-  rates: never[];
+  rates: RateSnapshot[];
   discount: DiscountType | null;
   stated_cents: number;
   counts: TierCount[];
@@ -55751,7 +55760,7 @@ alone on purpose, carried into `counts` by the ruling-8 backfill.
 ### `flatPayablePrice(args: typeLiteral): FlatPayablePrice`
 
 **The one builder of a FLAT payable line's price** — the declared half
-(`price_formula`, `rates: []`, the discount record, the tax modifiers, and
+(`price_formula`, `rates`, the discount record, the tax modifiers, and
 `counts`) plus the stated-total money
 ({@link withStatedTotalMoney}). Every payable line builder calls it: the
 purchase-line writer, the bill-line projector, a bill's charge line, a credit
@@ -55761,9 +55770,10 @@ from one of them (`ORDER_DECLARED_PRICE_KEYS`' docblock, api-cloudrun#984).
 The line's net is the returned `subtotal_discounted_cents`, which the caller
 writes to the line's `amount_cents`.
 
-A FLAT line only (`rates: []`); a time line's price is built by
-`projectTimeLine` (`@cfs/core/utils/purchase-documents`) and priced by the
-document pricer.
+A FLAT STATED line only; a time line's price is built by `projectTimeLine`
+(`@cfs/core/utils/purchase-documents`) and priced by the document pricer.
+`rates` are the formula's, kept for the record when the source states them
+(core#154): the stated gross is the line's money whatever they hold.
 
 **Its `counts` are the meter's one flat tier on every payable document**
 ({@link FLAT_METER_COUNTS}, one-document-model ruling 108), the shape every AR

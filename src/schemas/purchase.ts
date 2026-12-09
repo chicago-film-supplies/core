@@ -319,10 +319,11 @@ const statedTotal = { propagate: true, shared_group: STATED_TOTAL_GROUP } as con
  * discount, and the money `priceDocument` computes from them.
  *
  * - A flat line states its WHOLE gross cost in `price.stated_cents` (the
- *   DECLARED stated total: a buy, a fixed-cost subrent, freight or a fee) and
- *   carries `rates: []`. Measured: most stored buys cost a total that does not
- *   divide by their quantity, and every reader slices the total
- *   (`sliceStoredMoney`), so no per-unit rate is stored.
+ *   DECLARED stated total: a buy, a fixed-cost subrent, freight or a fee).
+ *   Measured: most stored buys cost a total that does not divide by their
+ *   quantity, and every reader slices the total (`sliceStoredMoney`), so no
+ *   per-unit rate prices it. It may still keep its formula's `rates` for the
+ *   record (core#154); they price nothing while the total is stated.
  * - The COMPUTED half is the receivable line's money (`subtotal_cents`,
  *   `subtotal_discounted_cents`, `taxes`, `total_cents`) and the line's
  *   `amount_cents`, written by `priceDocument`'s stated-total arm (ruling 39,
@@ -435,9 +436,12 @@ export const PurchaseLinePriceSchema: z.ZodType<PurchaseLinePrice> = z.strictObj
  * bill line. A refine rather than a union arm because it cuts across all four
  * line types.
  *
- * - **flat, STATED** — states its GROSS (`price.stated_cents`) and no rates;
- *   its `amount_cents` and computed money are what `priceDocument`'s
- *   stated-total arm derives from it.
+ * - **flat, STATED** — states its GROSS (`price.stated_cents`); its
+ *   `amount_cents` and computed money are what `priceDocument`'s stated-total
+ *   arm derives from it. It MAY keep its formula's `rates` (core#154, owner
+ *   2026-12-09, aligned to the receivable rule): the stated total governs, and
+ *   every payable reader asks `lineKindOf` (stated first) before it reads
+ *   `rates`, so a switch back to the formula restores the rate it had.
  * - **flat, RATE** (one-document-model ruling 189, which retired core beta B's
  *   "a flat line states its gross") — carries its formula's `rates`, and its
  *   `amount_cents` is exactly what `rates × counts` give at its units (a part's
@@ -487,9 +491,6 @@ export function purchaseLineMoneyIssues(
     return issues;
   }
   if (item.amount_cents === null) issues.push({ path: ["amount_cents"], message: "a flat line states its amount" });
-  if (stated !== null && rates.length > 0) {
-    issues.push({ path: ["price", "rates"], message: "a stated flat line carries no rates; its gross is its money" });
-  }
   if (item.price && stated === null) {
     // A flat RATE line (ruling 189): its rates price it, at its units.
     if (rates.length === 0) {

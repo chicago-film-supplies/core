@@ -553,12 +553,16 @@ Deno.test("PurchaseSchema: a STANDING subrent's pair has collection_end null (D8
   assertEquals(purchaseHireWindow({ destinations: [purchasePair(D)] }, line()), null, "a store pair states no window");
 });
 
-Deno.test("PurchaseSchema: a flat line states an amount and no rates (ruling 1)", () => {
+Deno.test("PurchaseSchema: a flat line states an amount; a STATED one may keep its rates (ruling 1, core#154)", () => {
   // Each negative case breaks ONE half of the rule.
   assertEquals(issuePaths(PurchaseSchema, withItems([hireLine({ amount_cents: null })])), ["items.1.amount_cents"]);
-  assertEquals(issuePaths(PurchaseSchema, withItems([hireLine({ price: { ...flatPrice, rates: weeklyPrice.rates } })])), [
+  // Planted AFTER the builder, which restates the gross from the amount.
+  assertEquals(issuePaths(PurchaseSchema, withItems([{ ...hireLine(), price: { ...hireLine().price, stated_cents: null } }])), [
     "items.1.price.rates",
-  ]);
+  ], "a flat line stating neither its gross nor its rates is refused");
+  // core#154 (owner 2026-12-09, aligned to the receivable rule): a stated line
+  // keeps its formula's rates for the record, and its gross still prices it.
+  assertEquals(issuePaths(PurchaseSchema, withItems([hireLine({ price: { ...flatPrice, rates: weeklyPrice.rates } })])), []);
 });
 
 Deno.test("PurchaseSchema: a TIME line commits nothing — no amount, zero money; it carries its rates (Phase 3)", () => {
