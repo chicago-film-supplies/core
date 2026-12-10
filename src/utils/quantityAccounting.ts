@@ -125,6 +125,7 @@
  */
 import type {
   CreditNoteStatusType,
+  DividerItemType,
   Fulfillment,
   FulfillmentItemType,
   Invoice,
@@ -392,14 +393,15 @@ export interface AccountedCreditNoteItem extends KeyableCreditLine {
 }
 
 /**
- * A credit's divider row (ruling 107): a `billing`, `order`, `destination` or
- * `group` divider. It credits nothing, so every reader of a credit's rows skips
+ * A credit's divider row (ruling 107): any divider type, on either side — a
+ * `billing`, `order`, `purchase`, `destination` or `group` row, read off the
+ * item contracts as {@link isCreditDividerRow} reads it. It credits nothing, so every reader of a credit's rows skips
  * it ({@link isCreditDividerRow}); declared so a STORED note, dividers and all,
  * is what these readers take.
  */
 export interface CreditDividerRow {
   uid: string;
-  type: "billing" | "order" | "destination" | "group";
+  type: DividerItemType;
   path: readonly string[];
 }
 

@@ -761,7 +761,7 @@ export function creditableLines<S extends Side>(
     const timeCap = billedTime.num > 0
       ? Math.floor((unitTime.num * billedTime.den) / (unitTime.den * billedTime.num))
       : quantity;
-    const taken = rowCreditedBefore(keyed, line, live as never).quantity;
+    const taken = rowCreditedBefore(keyed, line, live).quantity;
     const entries = liveEntries(line, scope?.keys);
     const standIns = entries.reduce((n, e) => n + e.quantity, 0);
     const relative = line.path.slice(1);
@@ -898,7 +898,7 @@ export function creditParts<S extends Side>(
   if (root === undefined || n <= 0) return [];
   const notes = credits as readonly { status: string; items: readonly (KeyableCreditLine | CreditDividerRow)[] }[];
   const keyedRows = rows as unknown as { uid: string; path: string[] }[];
-  const c = rowCreditedBefore({ uid: billing.uid, rows: keyedRows }, root, notes as never).quantity;
+  const c = rowCreditedBefore({ uid: billing.uid, rows: keyedRows }, root, notes).quantity;
   const out: CreditPart[] = [{ path: [...root.path], uid: root.uid, quantity: n, bound: false }];
   const Q = root.quantity ?? 0;
   if (Q <= 0) return out;

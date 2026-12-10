@@ -45065,15 +45065,16 @@ interface BillingFoldSide {
 
 ### `CreditDividerRow`
 
-A credit's divider row (ruling 107): a `billing`, `order`, `destination` or
-`group` divider. It credits nothing, so every reader of a credit's rows skips
+A credit's divider row (ruling 107): any divider type, on either side — a
+`billing`, `order`, `purchase`, `destination` or `group` row, read off the
+item contracts as {@link isCreditDividerRow} reads it. It credits nothing, so every reader of a credit's rows skips
 it ({@link isCreditDividerRow}); declared so a STORED note, dividers and all,
 is what these readers take.
 
 ```ts
 interface CreditDividerRow {
   uid: string;
-  type: "billing" | "order" | "destination" | "group";
+  type: DividerItemType;
   path: readonly string[];
 }
 ```
@@ -57269,11 +57270,12 @@ their sum, so the screen shows what is stored.
 Entries are LIVE while the purchase still carries their X (`purchaseKeys`),
 as the fold reads them; a spent one stands in for nothing and is not copied.
 
-### `billLineCredited(uidBill: string, path: readonly string[], credits: readonly Pick<PurchaseCredit, "status" | "items">[]): BillLineCredited`
+### `billLineCredited(bill: Pick<PurchaseBill, "uid" | "items">, path: readonly string[], credits: readonly Pick<PurchaseCredit, "status" | "items">[]): BillLineCredited`
 
-**What live credits have taken from the bill line at `path` on bill
-`uidBill`** — every live credit line naming that `(uid_billing,
-path_billing_item)`. The per-line half of the credit cap (one-document-model 6d),
+**What live credits have taken from the bill line at `path` on `bill`** —
+every live credit line naming that `(uid_billing, path_billing_item)`, keyed
+by the one credit keyer ({@link rowCreditedBefore}, `keyCreditLines`): a time
+credit takes money and no units (R3), as the cap that offers it reads it. The per-line half of the credit cap (one-document-model 6d),
 the twin of AR's `creditableLines` prior-note sum.
 
 **The CREDITED view of the one credit fold** (ruling 84): marker-free, every

@@ -21493,8 +21493,8 @@
         {
           "kind": "interface",
           "name": "CreditDividerRow",
-          "declaration": "interface CreditDividerRow {\n  uid: string;\n  type: \"billing\" | \"order\" | \"destination\" | \"group\";\n  path: readonly string[];\n}",
-          "doc": "A credit's divider row (ruling 107): a `billing`, `order`, `destination` or\n`group` divider. It credits nothing, so every reader of a credit's rows skips\nit ({@link isCreditDividerRow}); declared so a STORED note, dividers and all,\nis what these readers take."
+          "declaration": "interface CreditDividerRow {\n  uid: string;\n  type: DividerItemType;\n  path: readonly string[];\n}",
+          "doc": "A credit's divider row (ruling 107): any divider type, on either side — a\n`billing`, `order`, `purchase`, `destination` or `group` row, read off the\nitem contracts as {@link isCreditDividerRow} reads it. It credits nothing, so every reader of a credit's rows skips\nit ({@link isCreditDividerRow}); declared so a STORED note, dividers and all,\nis what these readers take."
         },
         {
           "kind": "interface",
@@ -28069,8 +28069,8 @@
         {
           "kind": "function",
           "name": "billLineCredited",
-          "signature": "billLineCredited(uidBill: string, path: readonly string[], credits: readonly Pick<PurchaseCredit, \"status\" | \"items\">[]): BillLineCredited",
-          "doc": "**What live credits have taken from the bill line at `path` on bill\n`uidBill`** — every live credit line naming that `(uid_billing,\npath_billing_item)`. The per-line half of the credit cap (one-document-model 6d),\nthe twin of AR's `creditableLines` prior-note sum.\n\n**The CREDITED view of the one credit fold** (ruling 84): marker-free, every\nnon-void credit — the same liveness the AR cap reads (`creditableLines`). The\nREVERSED view is the billing fold's ({@link purchaseBillingFold}), gated on `reverses_billing`.\nA supplier credit has no draft state, so non-void is \"issued or applied\",\nexactly AR's netting liveness.\n\n⚠️ Keyed on the pointer as written, which goes stale when the bill row moves\n(owner ruling 22, as `path_billing_item` does on AR): a credit raised before a\nmove then no longer counts against the row. The pool cap\n({@link purchaseBillingFold}) still sees it.",
+          "signature": "billLineCredited(bill: Pick<PurchaseBill, \"uid\" | \"items\">, path: readonly string[], credits: readonly Pick<PurchaseCredit, \"status\" | \"items\">[]): BillLineCredited",
+          "doc": "**What live credits have taken from the bill line at `path` on `bill`** —\nevery live credit line naming that `(uid_billing, path_billing_item)`, keyed\nby the one credit keyer ({@link rowCreditedBefore}, `keyCreditLines`): a time\ncredit takes money and no units (R3), as the cap that offers it reads it. The per-line half of the credit cap (one-document-model 6d),\nthe twin of AR's `creditableLines` prior-note sum.\n\n**The CREDITED view of the one credit fold** (ruling 84): marker-free, every\nnon-void credit — the same liveness the AR cap reads (`creditableLines`). The\nREVERSED view is the billing fold's ({@link purchaseBillingFold}), gated on `reverses_billing`.\nA supplier credit has no draft state, so non-void is \"issued or applied\",\nexactly AR's netting liveness.\n\n⚠️ Keyed on the pointer as written, which goes stale when the bill row moves\n(owner ruling 22, as `path_billing_item` does on AR): a credit raised before a\nmove then no longer counts against the row. The pool cap\n({@link purchaseBillingFold}) still sees it.",
           "paramTags": [],
           "returnsTag": null
         },

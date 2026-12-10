@@ -108,6 +108,7 @@ import {
   type LineAccount,
   type PayableFoldBill,
   type PayableFoldCredit,
+  rowCreditedBefore,
 } from "./quantityAccounting.ts";
 
 export { purchaseBillIsLive, purchaseCreditIsLive };
@@ -250,16 +251,17 @@ export function billedPoolCreditMoney(args: {
 
 /** What live supplier credits have already taken from one bill line. */
 export interface BillLineCredited {
-  /** Σ quantity of live credit lines naming the bill line. */
+  /** Σ quantity of live UNITS credit lines naming the bill line; a time credit takes none (R3). */
   quantity: number;
-  /** Σ their `amount_cents`. */
+  /** Σ their net money, time credits included (`amount_cents`, which the schema holds equal to `price.subtotal_discounted_cents`). */
   amount_cents: number;
 }
 
 /**
- * **What live credits have taken from the bill line at `path` on bill
- * `uidBill`** — every live credit line naming that `(uid_billing,
- * path_billing_item)`. The per-line half of the credit cap (one-document-model 6d),
+ * **What live credits have taken from the bill line at `path` on `bill`** —
+ * every live credit line naming that `(uid_billing, path_billing_item)`, keyed
+ * by the one credit keyer ({@link rowCreditedBefore}, `keyCreditLines`): a time
+ * credit takes money and no units (R3), as the cap that offers it reads it. The per-line half of the credit cap (one-document-model 6d),
  * the twin of AR's `creditableLines` prior-note sum.
  *
  * **The CREDITED view of the one credit fold** (ruling 84): marker-free, every
@@ -274,25 +276,18 @@ export interface BillLineCredited {
  * ({@link purchaseBillingFold}) still sees it.
  */
 export function billLineCredited(
-  uidBill: string,
+  bill: Pick<PurchaseBill, "uid" | "items">,
   path: readonly string[],
   credits: readonly Pick<PurchaseCredit, "status" | "items">[],
 ): BillLineCredited {
-  const key = path.join("/");
-  const out: BillLineCredited = { quantity: 0, amount_cents: 0 };
-  for (const credit of credits) {
-    if (!purchaseCreditIsLive(credit)) continue;
-    // Every line row, kit headers included: a substitute kit's root is usually a
-    // $0 header, and a credit of it copies it (`billLineCreditParts`).
-    for (const line of credit.items) {
-      if (!isPurchaseLine(line)) continue;
-      const pointer = creditLineBillingPointer(line);
-      if (pointer === null || pointer.uid !== uidBill || pointer.path.join("/") !== key) continue;
-      out.quantity += line.quantity;
-      out.amount_cents += line.amount_cents;
-    }
-  }
-  return out;
+  // The one credit keyer and cap fold, both sides (F15 item 5): a time credit
+  // takes money and no units (R3). Every line row, kit headers included: a
+  // substitute kit's root is usually a $0 header, and a credit of it copies it
+  // (`billLineCreditParts`). The money is the line's net, which a payable line
+  // states twice and the schema holds equal (`price.subtotal_discounted_cents`
+  // === `amount_cents`).
+  const rows = bill.items.filter(isPurchaseLine);
+  return rowCreditedBefore({ uid: bill.uid, rows }, { path }, credits);
 }
 
 /**
@@ -416,9 +411,9 @@ export function billLineCreditParts(args: {
   if (subtree.length > 0 && memo_cents !== undefined) {
     throw new RangeError("a substitute kit's credit is priced from its rows, so it states no amount");
   }
-  const c = billLineCredited(bill.uid, path, credits).quantity;
+  const c = billLineCredited(bill, path, credits).quantity;
   const part = (line: PurchaseDocumentItem, from: number, to: number): BillLineCreditPart => {
-    const credited = billLineCredited(bill.uid, line.path, credits);
+    const credited = billLineCredited(bill, line.path, credits);
     const m = to - from;
     const live = (substitutedForOf(line) ?? []).filter((e) => purchaseKeys.has(e.path.join("/")));
     const money = billLineCreditMoney({

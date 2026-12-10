@@ -1146,17 +1146,38 @@ Deno.test("billLineCreditMoney: any run of credits of one bill line sums to exac
 Deno.test("billLineCredited: live credits naming that bill line, by bill AND path", () => {
   const P = "testpurch10000000000";
   const named = (uidBill: string, path: string[], quantity: number, amount_cents: number) =>
-    ({ type: "sale", path: [P, "x"], quantity, amount_cents, uid_billing: uidBill, path_billing_item: path }) as unknown as PurchaseDocumentItem;
+    ({
+      type: "sale", path: [P, "x"], quantity, amount_cents, uid_billing: uidBill, path_billing_item: path,
+      price: { counts: [], subtotal_discounted_cents: amount_cents },
+    }) as unknown as PurchaseDocumentItem;
+  const onBill = (uid: string) =>
+    ({ uid, items: [{ uid: "x", type: "sale", path: [P, "x"] }, { uid: "x", type: "sale", path: [P, "g", "x"] }] }) as unknown as Pick<PurchaseBill, "uid" | "items">;
   const credits = [
     credit([named("A", [P, "x"], 2, 200), named("B", [P, "x"], 5, 500)]),
     credit([named("A", [P, "x"], 1, 100)]),
     credit([named("A", [P, "x"], 4, 400)], "void"),
     credit([named("A", [P, "g", "x"], 3, 300)]),
   ];
-  assertEquals(billLineCredited("A", [P, "x"], credits), { quantity: 3, amount_cents: 300 });
-  assertEquals(billLineCredited("B", [P, "x"], credits), { quantity: 5, amount_cents: 500 });
-  assertEquals(billLineCredited("A", [P, "g", "x"], credits), { quantity: 3, amount_cents: 300 });
-  assertEquals(billLineCredited("C", [P, "x"], credits), { quantity: 0, amount_cents: 0 });
+  assertEquals(billLineCredited(onBill("A"), [P, "x"], credits), { quantity: 3, amount_cents: 300 });
+  assertEquals(billLineCredited(onBill("B"), [P, "x"], credits), { quantity: 5, amount_cents: 500 });
+  assertEquals(billLineCredited(onBill("A"), [P, "g", "x"], credits), { quantity: 3, amount_cents: 300 });
+  assertEquals(billLineCredited(onBill("C"), [P, "x"], credits), { quantity: 0, amount_cents: 0 });
+});
+
+Deno.test("billLineCredited: a TIME credit takes its money and NO units (R3), as the cap reads it (twin-module-collapse 4a)", () => {
+  // Measured 2026-12-10: 0 prod/dev supplier-credit lines name a bill row, so the
+  // drift this closes was latent. The old loop added every pointed line's quantity.
+  const P = "testpurch10000000000";
+  const bill = { uid: "A", items: [{ uid: "t", type: "service", path: [P, "t"], quantity: 3 }] } as unknown as Pick<PurchaseBill, "uid" | "items">;
+  const line = (quantity: number, amount_cents: number, counts: { rate_key: string; num: number; den: number }[]) =>
+    ({
+      type: "service", path: [P, "t"], quantity, amount_cents, uid_billing: "A", path_billing_item: [P, "t"],
+      price: { counts, subtotal_discounted_cents: amount_cents },
+    }) as unknown as PurchaseDocumentItem;
+  const time = credit([line(3, 900, [{ rate_key: "week", num: 1, den: 1 }])]);
+  const units = credit([line(1, 400, [])]);
+  assertEquals(billLineCredited(bill, [P, "t"], [time]), { quantity: 0, amount_cents: 900 });
+  assertEquals(billLineCredited(bill, [P, "t"], [time, units]), { quantity: 1, amount_cents: 1300 });
 });
 
 Deno.test("billedPoolCreditMoney: any split of a pool sums to exactly its money", () => {
