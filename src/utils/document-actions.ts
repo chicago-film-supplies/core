@@ -122,7 +122,7 @@ import {
   scaleTime,
   type TimeAmount,
 } from "./quantityAccounting.ts";
-import { collectSubstitutionAnchors, sliceSubstitutedFor } from "./substitutions.ts";
+import { sliceSubstitutedFor, substituteKitRoots } from "./substitutions.ts";
 import { type InitiatorLineCustody, NO_LINE_CUSTODY } from "./journal.ts";
 import { billableInitiator, type RemainderInitiators } from "./billing-remainder.ts";
 
@@ -664,18 +664,11 @@ function liveEntries(row: OfferRow, initiatorKeys: ReadonlySet<string> | undefin
  */
 function creditRows(items: readonly OfferRow[]): { offered: OfferRow[]; kits: Map<string, OfferRow[]> } {
   const rows = items.filter((r) => isLineItemType(r.type));
-  const withEntries = rows
-    .filter((r) => (r.substituted_for?.length ?? 0) > 0)
-    .map((r) => ({ path: r.path, substituted_for: r.substituted_for! }));
-  const roots = new Set(collectSubstitutionAnchors(withEntries).map((x) => pathKey(x.path)));
-  const components = new Set(withEntries.map((r) => pathKey(r.path)).filter((k) => !roots.has(k)));
-  const kits = new Map<string, OfferRow[]>();
-  for (const r of withEntries) {
-    const k = pathKey(r.path);
-    if (!roots.has(k)) continue;
-    const below = rows.filter((x) => x.path.length > r.path.length && r.path.every((p, i) => x.path[i] === p));
-    if (below.length > 0) kits.set(k, below);
-  }
+  const roots = substituteKitRoots(rows, (r) => r.substituted_for);
+  const components = new Set(
+    rows.filter((r) => (r.substituted_for?.length ?? 0) > 0 && !roots.has(pathKey(r.path))).map((r) => pathKey(r.path)),
+  );
+  const kits = new Map([...roots].filter(([, below]) => below.length > 0));
   const bound = new Set([...kits.values()].flat().map((r) => pathKey(r.path)));
   const offered = rows.filter((r) => {
     const k = pathKey(r.path);

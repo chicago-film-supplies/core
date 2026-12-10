@@ -13,6 +13,7 @@ import {
   repointExchangedFor,
   sliceSubstitutedFor,
   standInUnits,
+  substituteKitRoots,
   substitutionResync,
   unresolvedExchangedFor,
   exchangeEligibility,
@@ -486,4 +487,80 @@ Deno.test("sliceSubstitutedFor: the entries units (from, to] carry, first units 
   const first = sliceSubstitutedFor(entries, 0, 3);
   const second = sliceSubstitutedFor(entries, 3, 5);
   assertEquals([...first, ...second].reduce((n, e) => n + e.quantity, 0), 5);
+});
+
+// ── substituteKitRoots (api-cloudrun#1597 4e) ───────────────────────
+
+Deno.test("substituteKitRoots: a kit root binds its subtree, a lone substitute binds nothing, a component is no root", () => {
+  type Row = { path: string[]; substituted_for?: { path: string[]; quantity: number }[] };
+  const X = [{ path: ["x"], quantity: 2 }];
+  const rows: Row[] = [
+    { path: ["d", "y"], substituted_for: X },
+    { path: ["d", "y", "c1"], substituted_for: [{ path: ["x"], quantity: 4 }] },
+    { path: ["d", "y", "c2"] },
+    { path: ["d", "z"], substituted_for: [{ path: ["w"], quantity: 1 }] },
+    { path: ["d", "plain"] },
+  ];
+  const roots = substituteKitRoots(rows, (r) => r.substituted_for);
+  assertEquals([...roots.keys()], ["d/y", "d/z"]);
+  assertEquals(roots.get("d/y")!.map((r) => r.path.join("/")), ["d/y/c1", "d/y/c2"]);
+  assertEquals(roots.get("d/z"), []);
+  assertFalse(roots.has("d/y/c1"));
+});
+
+Deno.test("substituteKitRoots: equals the two inline rules it replaced over 2,000 random trees", () => {
+  type Row = { path: string[]; substituted_for?: { path: string[]; quantity: number }[] };
+  let seed = 0x1597;
+  const next = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(next() * xs.length)];
+  const below = (rows: readonly Row[], at: readonly string[]) =>
+    rows.filter((x) => x.path.length > at.length && at.every((p, i) => x.path[i] === p));
+  // The receivable rule as `creditRows` wrote it (frozen): every root, its subtree.
+  const oldCreditKits = (rows: readonly Row[]) => {
+    const withEntries = rows.filter((r) => (r.substituted_for?.length ?? 0) > 0)
+      .map((r) => ({ path: r.path, substituted_for: r.substituted_for! }));
+    const roots = new Set(collectSubstitutionAnchors(withEntries).map((x) => x.path.join("/")));
+    const out = new Map<string, Row[]>();
+    for (const r of withEntries) if (roots.has(r.path.join("/"))) out.set(r.path.join("/"), below(rows, r.path));
+    return out;
+  };
+  // The payable rule as `substituteKitSubtree` wrote it (frozen): one root's subtree.
+  const oldSubtree = (rows: readonly Row[], path: readonly string[]) => {
+    const entriesOf = (r: Row) => r.substituted_for ?? [];
+    const key = path.join("/");
+    const self = rows.find((r) => r.path.join("/") === key);
+    if (self === undefined || entriesOf(self).length === 0) return [];
+    const withEntries = rows.filter((r) => entriesOf(r).length > 0).map((r) => ({ path: r.path, substituted_for: entriesOf(r) }));
+    if (!collectSubstitutionAnchors(withEntries).some((a) => a.path.join("/") === key)) return [];
+    return below(rows, path);
+  };
+  let rootsSeen = 0;
+  for (let run = 0; run < 2000; run++) {
+    const paths: string[][] = [];
+    const grow = (parent: string[], depth: number) => {
+      const n = Math.floor(next() * 3) + (depth === 0 ? 1 : 0);
+      for (let i = 0; i < n; i++) {
+        const p = [...parent, `n${paths.length}`];
+        paths.push(p);
+        if (depth < 3) grow(p, depth + 1);
+      }
+    };
+    grow([], 0);
+    const xs = [["x1"], ["x2"], ["x3"]];
+    const rows: Row[] = paths.map((path) =>
+      next() < 0.4
+        ? { path, substituted_for: Array.from({ length: 1 + Math.floor(next() * 2) }, () => ({ path: pick(xs), quantity: 1 })) }
+        : { path }
+    );
+    const got = substituteKitRoots(rows, (r) => r.substituted_for);
+    assertEquals(got, oldCreditKits(rows), `run ${run}`);
+    for (const r of rows) assertEquals(got.get(r.path.join("/")) ?? [], oldSubtree(rows, r.path), `run ${run} ${r.path.join("/")}`);
+    rootsSeen += got.size;
+  }
+  assert(rootsSeen > 500, `the sweep reached ${rootsSeen} roots`);
 });

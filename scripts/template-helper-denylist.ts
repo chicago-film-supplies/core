@@ -1108,6 +1108,9 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "standInUnits",
     // A credit writer's slice of a bill row's stand-ins (one-document-model 6d).
     "sliceSubstitutedFor",
+    // Which rows a credit copies with a substitute kit's root (api-cloudrun#1597
+    // 4e) — a credit writer's and offer's rule, and it takes a callback.
+    "substituteKitRoots",
     "substitutionCredit",
     "substitutionResync",
   ],

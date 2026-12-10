@@ -24,7 +24,6 @@ import {
   type InitiatorStatus,
   BOOKING_STATUSES,
   type BookingStatusType,
-  ORDER_STATUS_TRAITS,
   PURCHASE_ITEM_TYPES,
   sidedValue,
 } from "../src/schemas/mod.ts";
@@ -239,18 +238,6 @@ Deno.test("initiator traits: the two sides differ only in what a plan creates an
     assertEquals([out.authored, out.plan_stage, out.booking_status], [inb.authored, inb.plan_stage, inb.booking_status], s);
     assertEquals([out.creates, inb.creates], CREATES[s], `${s} creates`);
   }
-});
-
-Deno.test("initiator traits: receivable equals ORDER_STATUS_TRAITS (authored, plan, booking status, books nothing)", () => {
-  for (const s of INITIATOR_STATUSES) {
-    const next = CUSTODY_LADDERS.outbound.initiator_statuses[s];
-    const old = ORDER_STATUS_TRAITS[s];
-    assertEquals(next.authored, old.authored, `${s} authored`);
-    assertEquals(next.plan_stage, old.planBucket, `${s} plan`);
-    assertEquals(next.creates === null, old.booksNothing, `${s} creates`);
-    assertEquals(next.booking_status, old.asBookingStatus, `${s} booking status`);
-  }
-  assertEquals(Object.keys(ORDER_STATUS_TRAITS).sort(), [...INITIATOR_STATUSES].sort());
 });
 
 // ── purchaseLineCoversAt ────────────────────────────────────────────

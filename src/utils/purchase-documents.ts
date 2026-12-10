@@ -66,10 +66,10 @@ import { lineKindOf, lineUnitsCents, type PayableMoneyLineLike, statedLine } fro
 import { fitOutOfServiceEntries } from "./replacements.ts";
 import type { ExchangedForEntryType, OutOfServiceEntryType } from "../schemas/mod.ts";
 import {
-  collectSubstitutionAnchors,
   type CreditableRow,
   type PathForwardMap,
   sliceSubstitutedFor,
+  substituteKitRoots,
 } from "./substitutions.ts";
 import { keepProjectionCollection, type SchemaPairFields, schemaPairFields, type SharedField } from "./shared-fields.ts";
 import { type EmptiedBilling, emptiedBilling, syncInitiatorToBilling } from "./billing-sync.ts";
@@ -339,14 +339,8 @@ export function substituteKitSubtree(
   rows: readonly PurchaseDocumentRow[],
   path: readonly string[],
 ): PurchaseDocumentItem[] {
-  const entriesOf = (r: PurchaseDocumentItem) => substitutedForOf(r) ?? [];
   const lines = rows.filter((r): r is PurchaseDocumentItem => isPurchaseLine(r));
-  const key = path.join("/");
-  const self = lines.find((r) => r.path.join("/") === key);
-  if (self === undefined || entriesOf(self).length === 0) return [];
-  const withEntries = lines.filter((r) => entriesOf(r).length > 0).map((r) => ({ path: r.path, substituted_for: entriesOf(r) }));
-  if (!collectSubstitutionAnchors(withEntries).some((a) => a.path.join("/") === key)) return [];
-  return lines.filter((r) => r.path.length > path.length && path.every((p, i) => r.path[i] === p));
+  return substituteKitRoots(lines, substitutedForOf).get(path.join("/")) ?? [];
 }
 
 /** One bill row a supplier credit copies: {@link billLineCreditParts}' element. */

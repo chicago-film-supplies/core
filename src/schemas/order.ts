@@ -9,7 +9,7 @@ import { LineItemCore, LedgerPostingCore, ReceivableLedgerAccount, LineTaxCore }
 import { UnitSet } from "./unit.ts";
 import { type BookingBreakdown, breakdownObjectSchema } from "./_breakdown.ts";
 import type { BookingStatusType } from "./booking.ts";
-import { INITIATOR_CREATE_STATUSES, type InitiatorCreateStatus, type InitiatorStatus } from "./custody-ladders.ts";
+import { CUSTODY_LADDERS, INITIATOR_CREATE_STATUSES, type InitiatorCreateStatus, type InitiatorStatus } from "./custody-ladders.ts";
 import {
   Address,
   AddressInput,
@@ -121,38 +121,50 @@ export interface OrderStatusTraits {
 }
 
 /**
+ * The traits {@link CUSTODY_LADDERS} already states for every initiator
+ * (`outbound.initiator_statuses`), which this table READS rather than restates.
+ */
+type LadderOrderStatusTrait = "authored" | "planBucket" | "asBookingStatus" | "booksNothing";
+
+/** One status's row: the ladder's four traits, then the order's own. */
+function orderStatusRow(
+  status: OrderStatusType,
+  own: Omit<OrderStatusTraits, LadderOrderStatusTrait>,
+): OrderStatusTraits {
+  const ladder = CUSTODY_LADDERS.outbound.initiator_statuses[status];
+  return {
+    authored: ladder.authored,
+    allocates: own.allocates,
+    frozen: own.frozen,
+    repriceable: own.repriceable,
+    billable: own.billable,
+    planBucket: ladder.plan_stage,
+    asBookingStatus: ladder.booking_status,
+    cardBearing: own.cardBearing,
+    booksNothing: ladder.creates === null,
+  };
+}
+
+/**
  * The table. `Record<OrderStatusType, …>`, so a new status is a compile error
  * here rather than a silent fall-through in a dozen sets.
+ *
+ * `authored`, `planBucket`, `asBookingStatus` and `booksNothing` are DERIVED
+ * from `CUSTODY_LADDERS.outbound.initiator_statuses` (`orderStatusRow`): the
+ * ladder is their one author, shared with the purchase, so only the order's
+ * own five traits are written here.
  *
  * ⚠️ **`complete`'s plan bucket is `committed`** (decision 2): a complete order
  * reopened by a raise books the raise as committed work, and the order re-derives
  * `active`. Its stored custody is kept, never re-projected.
  */
 export const ORDER_STATUS_TRAITS: Readonly<Record<OrderStatusType, OrderStatusTraits>> = {
-  draft: {
-    authored: true, allocates: false, frozen: false, repriceable: true, billable: false,
-    planBucket: null, asBookingStatus: null, cardBearing: false, booksNothing: true,
-  },
-  quoted: {
-    authored: true, allocates: false, frozen: false, repriceable: true, billable: true,
-    planBucket: "quoted", asBookingStatus: "quoted", cardBearing: true, booksNothing: false,
-  },
-  committed: {
-    authored: true, allocates: false, frozen: false, repriceable: true, billable: true,
-    planBucket: "committed", asBookingStatus: "committed", cardBearing: true, booksNothing: false,
-  },
-  active: {
-    authored: false, allocates: true, frozen: false, repriceable: false, billable: true,
-    planBucket: "committed", asBookingStatus: "active", cardBearing: true, booksNothing: false,
-  },
-  complete: {
-    authored: false, allocates: false, frozen: true, repriceable: false, billable: true,
-    planBucket: "committed", asBookingStatus: "complete", cardBearing: true, booksNothing: false,
-  },
-  canceled: {
-    authored: true, allocates: false, frozen: true, repriceable: false, billable: false,
-    planBucket: null, asBookingStatus: null, cardBearing: false, booksNothing: true,
-  },
+  draft: orderStatusRow("draft", { allocates: false, frozen: false, repriceable: true, billable: false, cardBearing: false }),
+  quoted: orderStatusRow("quoted", { allocates: false, frozen: false, repriceable: true, billable: true, cardBearing: true }),
+  committed: orderStatusRow("committed", { allocates: false, frozen: false, repriceable: true, billable: true, cardBearing: true }),
+  active: orderStatusRow("active", { allocates: true, frozen: false, repriceable: false, billable: true, cardBearing: true }),
+  complete: orderStatusRow("complete", { allocates: false, frozen: true, repriceable: false, billable: true, cardBearing: true }),
+  canceled: orderStatusRow("canceled", { allocates: false, frozen: true, repriceable: false, billable: false, cardBearing: false }),
 };
 
 /** The statuses whose `trait` is true, in {@link ORDER_STATUSES} order. */

@@ -202,6 +202,41 @@ export function collectSubstitutionAnchors(
   return anchors;
 }
 
+/**
+ * **The rows each substitute KIT root binds** — one rule for both sides
+ * (api-cloudrun#1475, #1597). A root is a row whose `substituted_for` anchors a
+ * substitution ({@link collectSubstitutionAnchors}); it binds the line rows
+ * strictly below it. A substituted kit's component carries a share of its
+ * root's entries, which a credit row cannot carry without the root above it, so
+ * a credit copies the root WITH what it binds and never a component alone.
+ *
+ * Side-neutral: the caller passes its own LINE rows (what counts as a line
+ * differs per side) and reads `substituted_for` through `entriesOf` (a payable
+ * row may lack the key).
+ *
+ * @param lines - The document's line rows, dividers already removed
+ * @param entriesOf - A row's `substituted_for` entries
+ * @returns Each root's key (`path.join("/")`) to the rows it binds, in `lines`
+ *   order; a root that binds nothing maps to `[]`. A row that is no root is absent.
+ */
+export function substituteKitRoots<R extends { readonly path: readonly string[] }>(
+  lines: readonly R[],
+  entriesOf: (row: R) => readonly MaybeSubstitutedForEntry[] | undefined,
+): Map<string, R[]> {
+  const withEntries: MaybeSubstitution[] = [];
+  for (const r of lines) {
+    const entries = entriesOf(r) ?? [];
+    if (entries.length > 0) withEntries.push({ path: r.path, substituted_for: entries });
+  }
+  const roots = new Set(collectSubstitutionAnchors(withEntries).map((a) => a.path.join("/")));
+  const bound = new Map<string, R[]>();
+  for (const r of withEntries) {
+    const key = r.path.join("/");
+    if (roots.has(key)) bound.set(key, lines.filter((x) => isStrictlyBelow(x.path, r.path)));
+  }
+  return bound;
+}
+
 /** Element-wise join for set keys; `\x1f` never occurs in a uid. */
 function joinKey(path: readonly string[]): string {
   return path.join("\x1f");

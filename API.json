@@ -1900,7 +1900,7 @@
           "kind": "variable",
           "name": "CreditNoteDocTotalsSchema",
           "declaration": "const CreditNoteDocTotalsSchema: z.ZodType<CreditNoteDocTotals>;",
-          "doc": "Zod schema for {@link CreditNoteDocTotals} — the CREDIT role's totals on both sides (ruling 105)."
+          "doc": "Zod schema for {@link CreditNoteDocTotals} — the CREDIT role's totals on both\nsides (ruling 105). Every field references `TotalsCore` per key\n(`tests/totals-parity.test.ts`); a credit carries no `transaction_fees`."
         },
         {
           "kind": "variable",
@@ -3094,7 +3094,7 @@
           "kind": "interface",
           "name": "InitiatorStatusTraits",
           "declaration": "interface InitiatorStatusTraits {\n  label: string;\n  authored: boolean;\n  creates: \"demand\" | \"supply\" | null;\n  plan_stage: \"quoted\" | \"committed\" | null;\n  booking_status: BookingStatusType | null;\n}",
-          "doc": "An initiator status's traits (ruling 228). The purchase's live only here;\nthe order's `ORDER_STATUS_TRAITS` carries more and is pinned equal on these\n(`tests/custody-status.test.ts`)."
+          "doc": "An initiator status's traits (ruling 228). The purchase's live only here;\nthe order's `ORDER_STATUS_TRAITS` carries more and DERIVES these four from\nthe outbound row (`schemas/order.ts`), so the two cannot disagree."
         },
         {
           "kind": "typeAlias",
@@ -4264,7 +4264,7 @@
           "kind": "variable",
           "name": "ORDER_STATUS_TRAITS",
           "declaration": "const ORDER_STATUS_TRAITS: Readonly<Record<OrderStatusType, OrderStatusTraits>>;",
-          "doc": "The table. `Record<OrderStatusType, …>`, so a new status is a compile error\nhere rather than a silent fall-through in a dozen sets.\n\n⚠️ **`complete`'s plan bucket is `committed`** (decision 2): a complete order\nreopened by a raise books the raise as committed work, and the order re-derives\n`active`. Its stored custody is kept, never re-projected."
+          "doc": "The table. `Record<OrderStatusType, …>`, so a new status is a compile error\nhere rather than a silent fall-through in a dozen sets.\n\n`authored`, `planBucket`, `asBookingStatus` and `booksNothing` are DERIVED\nfrom `CUSTODY_LADDERS.outbound.initiator_statuses` (`orderStatusRow`): the\nladder is their one author, shared with the purchase, so only the order's\nown five traits are written here.\n\n⚠️ **`complete`'s plan bucket is `committed`** (decision 2): a complete order\nreopened by a raise books the raise as committed work, and the order re-derives\n`active`. Its stored custody is kept, never re-projected."
         },
         {
           "kind": "variable",
@@ -5440,7 +5440,7 @@
           "kind": "variable",
           "name": "PurchaseBillTotalsSchema",
           "declaration": "const PurchaseBillTotalsSchema: z.ZodType<PurchaseBillTotals>;",
-          "doc": "Zod schema for PurchaseBillTotals."
+          "doc": "Zod schema for PurchaseBillTotals. The shared fields reference `TotalsCore`\nper key, as the invoice's do (`tests/totals-parity.test.ts`), so a column or\nlabel reaches every grain from one declaration.\n\n⚠️ **Except `total_cents`**, which keeps its own declaration: a bill's total\nis never negative (`.min(0)`), and `TotalsCore.total_cents` carries no bound\nbecause an order's or invoice's may be."
         },
         {
           "kind": "variable",
@@ -13322,7 +13322,7 @@
           "kind": "variable",
           "name": "ORDER_STATUS_TRAITS",
           "declaration": "const ORDER_STATUS_TRAITS: Readonly<Record<OrderStatusType, OrderStatusTraits>>;",
-          "doc": "The table. `Record<OrderStatusType, …>`, so a new status is a compile error\nhere rather than a silent fall-through in a dozen sets.\n\n⚠️ **`complete`'s plan bucket is `committed`** (decision 2): a complete order\nreopened by a raise books the raise as committed work, and the order re-derives\n`active`. Its stored custody is kept, never re-projected."
+          "doc": "The table. `Record<OrderStatusType, …>`, so a new status is a compile error\nhere rather than a silent fall-through in a dozen sets.\n\n`authored`, `planBucket`, `asBookingStatus` and `booksNothing` are DERIVED\nfrom `CUSTODY_LADDERS.outbound.initiator_statuses` (`orderStatusRow`): the\nladder is their one author, shared with the purchase, so only the order's\nown five traits are written here.\n\n⚠️ **`complete`'s plan bucket is `committed`** (decision 2): a complete order\nreopened by a raise books the raise as committed work, and the order re-derives\n`active`. Its stored custody is kept, never re-projected."
         },
         {
           "kind": "interface",
@@ -15405,7 +15405,7 @@
           "kind": "variable",
           "name": "PurchaseBillTotalsSchema",
           "declaration": "const PurchaseBillTotalsSchema: z.ZodType<PurchaseBillTotals>;",
-          "doc": "Zod schema for PurchaseBillTotals."
+          "doc": "Zod schema for PurchaseBillTotals. The shared fields reference `TotalsCore`\nper key, as the invoice's do (`tests/totals-parity.test.ts`), so a column or\nlabel reaches every grain from one declaration.\n\n⚠️ **Except `total_cents`**, which keeps its own declaration: a bill's total\nis never negative (`.min(0)`), and `TotalsCore.total_cents` carries no bound\nbecause an order's or invoice's may be."
         },
         {
           "kind": "variable",
@@ -15986,7 +15986,7 @@
           "kind": "variable",
           "name": "CreditNoteDocTotalsSchema",
           "declaration": "const CreditNoteDocTotalsSchema: z.ZodType<CreditNoteDocTotals>;",
-          "doc": "Zod schema for {@link CreditNoteDocTotals} — the CREDIT role's totals on both sides (ruling 105)."
+          "doc": "Zod schema for {@link CreditNoteDocTotals} — the CREDIT role's totals on both\nsides (ruling 105). Every field references `TotalsCore` per key\n(`tests/totals-parity.test.ts`); a credit carries no `transaction_fees`."
         },
         {
           "kind": "variable",
@@ -25497,6 +25497,23 @@
             }
           ],
           "returnsTag": "Units of the row that stand in for a live substitution"
+        },
+        {
+          "kind": "function",
+          "name": "substituteKitRoots",
+          "signature": "substituteKitRoots(lines: readonly R[], entriesOf: fnOrConstructor): Map<string, R[]>",
+          "doc": "**The rows each substitute KIT root binds** — one rule for both sides\n(api-cloudrun#1475, #1597). A root is a row whose `substituted_for` anchors a\nsubstitution ({@link collectSubstitutionAnchors}); it binds the line rows\nstrictly below it. A substituted kit's component carries a share of its\nroot's entries, which a credit row cannot carry without the root above it, so\na credit copies the root WITH what it binds and never a component alone.\n\nSide-neutral: the caller passes its own LINE rows (what counts as a line\ndiffers per side) and reads `substituted_for` through `entriesOf` (a payable\nrow may lack the key).",
+          "paramTags": [
+            {
+              "name": "lines",
+              "doc": "The document's line rows, dividers already removed"
+            },
+            {
+              "name": "entriesOf",
+              "doc": "A row's `substituted_for` entries"
+            }
+          ],
+          "returnsTag": "Each root's key (`path.join(\"/\")`) to the rows it binds, in `lines`\norder; a root that binds nothing maps to `[]`. A row that is no root is absent."
         },
         {
           "kind": "function",

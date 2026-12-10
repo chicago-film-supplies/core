@@ -4197,7 +4197,9 @@ interface CreditNoteDocTotals {
 
 ### `CreditNoteDocTotalsSchema`
 
-Zod schema for {@link CreditNoteDocTotals} — the CREDIT role's totals on both sides (ruling 105).
+Zod schema for {@link CreditNoteDocTotals} — the CREDIT role's totals on both
+sides (ruling 105). Every field references `TotalsCore` per key
+(`tests/totals-parity.test.ts`); a credit carries no `transaction_fees`.
 
 ```ts
 const CreditNoteDocTotalsSchema: z.ZodType<CreditNoteDocTotals>;
@@ -6740,8 +6742,8 @@ type InitiatorStatus = indexedAccess;
 ### `InitiatorStatusTraits`
 
 An initiator status's traits (ruling 228). The purchase's live only here;
-the order's `ORDER_STATUS_TRAITS` carries more and is pinned equal on these
-(`tests/custody-status.test.ts`).
+the order's `ORDER_STATUS_TRAITS` carries more and DERIVES these four from
+the outbound row (`schemas/order.ts`), so the two cannot disagree.
 
 ```ts
 interface InitiatorStatusTraits {
@@ -9352,6 +9354,11 @@ const ORDER_STATUS_AS_BOOKING_STATUS: Readonly<Record<OrderStatusType, BookingSt
 
 The table. `Record<OrderStatusType, …>`, so a new status is a compile error
 here rather than a silent fall-through in a dozen sets.
+
+`authored`, `planBucket`, `asBookingStatus` and `booksNothing` are DERIVED
+from `CUSTODY_LADDERS.outbound.initiator_statuses` (`orderStatusRow`): the
+ladder is their one author, shared with the purchase, so only the order's
+own five traits are written here.
 
 ⚠️ **`complete`'s plan bucket is `committed`** (decision 2): a complete order
 reopened by a raise books the raise as committed work, and the order re-derives
@@ -12084,7 +12091,13 @@ interface PurchaseBillTotals {
 
 ### `PurchaseBillTotalsSchema`
 
-Zod schema for PurchaseBillTotals.
+Zod schema for PurchaseBillTotals. The shared fields reference `TotalsCore`
+per key, as the invoice's do (`tests/totals-parity.test.ts`), so a column or
+label reaches every grain from one declaration.
+
+⚠️ **Except `total_cents`**, which keeps its own declaration: a bill's total
+is never negative (`.min(0)`), and `TotalsCore.total_cents` carries no bound
+because an order's or invoice's may be.
 
 ```ts
 const PurchaseBillTotalsSchema: z.ZodType<PurchaseBillTotals>;
@@ -27703,6 +27716,11 @@ const ORDER_STATUS_AS_BOOKING_STATUS: Readonly<Record<OrderStatusType, BookingSt
 The table. `Record<OrderStatusType, …>`, so a new status is a compile error
 here rather than a silent fall-through in a dozen sets.
 
+`authored`, `planBucket`, `asBookingStatus` and `booksNothing` are DERIVED
+from `CUSTODY_LADDERS.outbound.initiator_statuses` (`orderStatusRow`): the
+ladder is their one author, shared with the purchase, so only the order's
+own five traits are written here.
+
 ⚠️ **`complete`'s plan bucket is `committed`** (decision 2): a complete order
 reopened by a raise books the raise as committed work, and the order re-derives
 `active`. Its stored custody is kept, never re-projected.
@@ -32235,7 +32253,13 @@ interface PurchaseBillTotals {
 
 ### `PurchaseBillTotalsSchema`
 
-Zod schema for PurchaseBillTotals.
+Zod schema for PurchaseBillTotals. The shared fields reference `TotalsCore`
+per key, as the invoice's do (`tests/totals-parity.test.ts`), so a column or
+label reaches every grain from one declaration.
+
+⚠️ **Except `total_cents`**, which keeps its own declaration: a bill's total
+is never negative (`.min(0)`), and `TotalsCore.total_cents` carries no bound
+because an order's or invoice's may be.
 
 ```ts
 const PurchaseBillTotalsSchema: z.ZodType<PurchaseBillTotals>;
@@ -33457,7 +33481,9 @@ interface CreditNoteDocTotals {
 
 ### `CreditNoteDocTotalsSchema`
 
-Zod schema for {@link CreditNoteDocTotals} — the CREDIT role's totals on both sides (ruling 105).
+Zod schema for {@link CreditNoteDocTotals} — the CREDIT role's totals on both
+sides (ruling 105). Every field references `TotalsCore` per key
+(`tests/totals-parity.test.ts`); a credit carries no `transaction_fees`.
 
 ```ts
 const CreditNoteDocTotalsSchema: z.ZodType<CreditNoteDocTotals>;
@@ -52203,6 +52229,27 @@ count at the row's own path again. A row with no `substituted_for` returns 0.
 - `liveX` — Keys (`path.join("/")`) of the X paths whose anchors are live
 
 **Returns** — Units of the row that stand in for a live substitution
+
+### `substituteKitRoots(lines: readonly R[], entriesOf: fnOrConstructor): Map<string, R[]>`
+
+**The rows each substitute KIT root binds** — one rule for both sides
+(api-cloudrun#1475, #1597). A root is a row whose `substituted_for` anchors a
+substitution ({@link collectSubstitutionAnchors}); it binds the line rows
+strictly below it. A substituted kit's component carries a share of its
+root's entries, which a credit row cannot carry without the root above it, so
+a credit copies the root WITH what it binds and never a component alone.
+
+Side-neutral: the caller passes its own LINE rows (what counts as a line
+differs per side) and reads `substituted_for` through `entriesOf` (a payable
+row may lack the key).
+
+**Parameters**
+
+- `lines` — The document's line rows, dividers already removed
+- `entriesOf` — A row's `substituted_for` entries
+
+**Returns** — Each root's key (`path.join("/")`) to the rows it binds, in `lines`
+order; a root that binds nothing maps to `[]`. A row that is no root is absent.
 
 ### `substitutionCredit(orderItems: readonly CreditableRow[], direct: ReadonlyMap<string, number>): Map<string, number>`
 

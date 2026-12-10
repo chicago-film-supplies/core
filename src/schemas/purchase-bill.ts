@@ -110,6 +110,7 @@ import {
   PriceModifier,
   type PriceModifierType,
   TaxRef,
+  TotalsCore,
 } from "./order.ts";
 import { LedgerPostingCore, LineItemCore, LineTaxCore, PayableKitLedgerAccount } from "./_items.ts";
 import { BillingDividerArm, DestinationSectionDividerArm, GroupDividerArm } from "./_dividers.ts";
@@ -708,13 +709,21 @@ export interface PurchaseBillTotals {
   closure_count?: number;
 }
 
-/** Zod schema for PurchaseBillTotals. */
+/**
+ * Zod schema for PurchaseBillTotals. The shared fields reference `TotalsCore`
+ * per key, as the invoice's do (`tests/totals-parity.test.ts`), so a column or
+ * label reaches every grain from one declaration.
+ *
+ * ⚠️ **Except `total_cents`**, which keeps its own declaration: a bill's total
+ * is never negative (`.min(0)`), and `TotalsCore.total_cents` carries no bound
+ * because an order's or invoice's may be.
+ */
 export const PurchaseBillTotalsSchema: z.ZodType<PurchaseBillTotals> = z.strictObject({
-  subtotal_cents: z.int().meta({ column: true, label: "Subtotal" }),
-  subtotal_discounted_cents: z.int().meta({ column: true, label: "Discounted Subtotal" }),
-  discount_amount_cents: z.int().meta({ column: true, label: "Discount" }),
-  taxes: z.array(PriceModifier).meta({ label: "Tax" }),
-  transaction_fees: z.array(PriceModifier).meta({ label: "Transaction Fee" }),
+  subtotal_cents: TotalsCore.subtotal_cents,
+  subtotal_discounted_cents: TotalsCore.subtotal_discounted_cents,
+  discount_amount_cents: TotalsCore.discount_amount_cents,
+  taxes: TotalsCore.taxes,
+  transaction_fees: TotalsCore.transaction_fees,
   total_cents: z.int().min(0).meta({ column: true, label: "Total" }),
   amount_paid_cents: z.int().meta({ column: true, label: "Paid" }),
   amount_credited_cents: z.int().meta({ column: true, label: "Credited" }),

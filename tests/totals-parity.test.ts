@@ -33,7 +33,14 @@
  */
 import { assertEquals } from "@std/assert";
 import { InitiatorTotals, TotalsCore } from "../src/schemas/order.ts";
-import { InvoiceSchema, OrderSchema, PurchaseSchema } from "../src/schemas/mod.ts";
+import {
+  CreditNoteSchema,
+  InvoiceSchema,
+  OrderSchema,
+  PurchaseBillSchema,
+  PurchaseCreditSchema,
+  PurchaseSchema,
+} from "../src/schemas/mod.ts";
 
 /** The `z.strictObject` shape behind an annotated `z.ZodType<T>` schema. */
 // deno-lint-ignore no-explicit-any
@@ -56,17 +63,30 @@ function unwrapOptional(node: unknown): unknown {
   return def?.type === "optional" ? def.innerType : node;
 }
 
-const GRAINS = [
-  ["OrderSchema", OrderSchema],
-  ["InvoiceSchema", InvoiceSchema],
-  ["PurchaseSchema", PurchaseSchema],
-] as const;
+type TotalsKey = keyof typeof TotalsCore;
+const ALL_TOTALS = Object.keys(TotalsCore) as TotalsKey[];
 
-Deno.test("totals parity: every TotalsCore field is the SAME INSTANCE on both grains", () => {
+/**
+ * Each grain and the `TotalsCore` keys it must reference. A grain lists the
+ * subset it SHARES; a key it carries under its own declaration is left out
+ * here and named in the reason beside it (api-cloudrun#1597 4e).
+ */
+const GRAINS: readonly (readonly [string, unknown, readonly TotalsKey[]])[] = [
+  ["OrderSchema", OrderSchema, ALL_TOTALS],
+  ["InvoiceSchema", InvoiceSchema, ALL_TOTALS],
+  ["PurchaseSchema", PurchaseSchema, ALL_TOTALS],
+  // `total_cents` is its own: a bill's total carries `.min(0)`, TotalsCore's no bound.
+  ["PurchaseBillSchema", PurchaseBillSchema, ALL_TOTALS.filter((k) => k !== "total_cents")],
+  // A credit carries no `transaction_fees` at all (both sides share this node).
+  ["CreditNoteSchema", CreditNoteSchema, ALL_TOTALS.filter((k) => k !== "transaction_fees")],
+  ["PurchaseCreditSchema", PurchaseCreditSchema, ALL_TOTALS.filter((k) => k !== "transaction_fees")],
+];
+
+Deno.test("totals parity: every shared TotalsCore field is the SAME INSTANCE on every grain", () => {
   const wrong: string[] = [];
-  for (const [label, schema] of GRAINS) {
+  for (const [label, schema, keys] of GRAINS) {
     const shape = totalsShapeOf(schema, label);
-    for (const key of Object.keys(TotalsCore)) {
+    for (const key of keys) {
       if (!(key in shape)) {
         wrong.push(`${label}.totals is MISSING ${key}`);
         continue;
@@ -133,4 +153,17 @@ Deno.test("totals parity: replacement_total_cents is INITIATOR-ONLY, deliberatel
   assertEquals("replacement_total_cents" in totalsShapeOf(PurchaseSchema, "PurchaseSchema"), true);
   assertEquals("replacement_total_cents" in totalsShapeOf(InvoiceSchema, "InvoiceSchema"), false);
   assertEquals("replacement_total_cents" in TotalsCore, false);
+});
+
+Deno.test("totals parity: the bill's total_cents is its OWN node, and the credit has no transaction_fees", () => {
+  // The two exclusions above are facts about the schemas, not gaps in the
+  // list: asserted, so a later edit that changes either updates GRAINS too.
+  const bill = totalsShapeOf(PurchaseBillSchema, "PurchaseBillSchema");
+  assertEquals(bill.total_cents === TotalsCore.total_cents, false);
+  // deno-lint-ignore no-explicit-any
+  assertEquals((bill.total_cents as any).safeParse(-1).success, false);
+  assertEquals(TotalsCore.total_cents.safeParse(-1).success, true);
+  for (const [label, schema] of [["CreditNoteSchema", CreditNoteSchema], ["PurchaseCreditSchema", PurchaseCreditSchema]] as const) {
+    assertEquals("transaction_fees" in totalsShapeOf(schema, label), false, label);
+  }
 });

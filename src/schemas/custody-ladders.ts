@@ -106,8 +106,8 @@ export interface LadderStatusTraits {
 
 /**
  * An initiator status's traits (ruling 228). The purchase's live only here;
- * the order's `ORDER_STATUS_TRAITS` carries more and is pinned equal on these
- * (`tests/custody-status.test.ts`).
+ * the order's `ORDER_STATUS_TRAITS` carries more and DERIVES these four from
+ * the outbound row (`schemas/order.ts`), so the two cannot disagree.
  */
 export interface InitiatorStatusTraits {
   /** The operator-facing label on this side. */

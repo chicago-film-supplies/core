@@ -81,7 +81,7 @@ import {
   type InvoiceDocOrderItemType,
 } from "./invoice.ts";
 import { CreditRowCore } from "./billing-row.ts";
-import { checkDestinationJoin, leadingDividerViolations, type OrderDocGroupItemType } from "./order.ts";
+import { checkDestinationJoin, leadingDividerViolations, type OrderDocGroupItemType, TotalsCore } from "./order.ts";
 
 // ── Posting ──────────────────────────────────────────────────────
 
@@ -599,13 +599,17 @@ export interface CreditNoteDocTotals {
   total_cents: number;
 }
 
-/** Zod schema for {@link CreditNoteDocTotals} — the CREDIT role's totals on both sides (ruling 105). */
+/**
+ * Zod schema for {@link CreditNoteDocTotals} — the CREDIT role's totals on both
+ * sides (ruling 105). Every field references `TotalsCore` per key
+ * (`tests/totals-parity.test.ts`); a credit carries no `transaction_fees`.
+ */
 export const CreditNoteDocTotalsSchema: z.ZodType<CreditNoteDocTotals> = z.strictObject({
-  subtotal_cents: z.int().meta({ column: true, label: "Subtotal" }),
-  subtotal_discounted_cents: z.int().meta({ column: true, label: "Discounted Subtotal" }),
-  discount_amount_cents: z.int().meta({ column: true, label: "Discount" }),
-  taxes: z.array(PriceModifier).meta({ label: "Tax" }),
-  total_cents: z.int().meta({ column: true, label: "Total" }),
+  subtotal_cents: TotalsCore.subtotal_cents,
+  subtotal_discounted_cents: TotalsCore.subtotal_discounted_cents,
+  discount_amount_cents: TotalsCore.discount_amount_cents,
+  taxes: TotalsCore.taxes,
+  total_cents: TotalsCore.total_cents,
 });
 
 // ── Document ─────────────────────────────────────────────────────
