@@ -425,6 +425,7 @@ const NOT_PROSE: Record<string, string> = {
   "API.json": "generated deno-doc output — a projection of the `src` docstrings already scanned",
   "API.md": "generated deno-doc output — a projection of the `src` docstrings already scanned",
   "node_modules": "not tracked",
+  "tools": "release tooling: a package.json pin list and its generated npm lockfile, which cite nothing",
 };
 
 function assertEveryTopLevelIsAccountedFor(): void {
