@@ -1,13 +1,15 @@
-# zizmor configuration (actions-supply-chain Phase B6).
+# zizmor configuration (actions-supply-chain Phase B6, tightened in Phase C).
 #
-# Tags are accepted until Phase C (api-cloudrun#1487) pins every action through
-# .github/workflows/actions.lock. Phase C tightens this policy; do not widen it.
+# Every action is pinned through .github/workflows/actions.lock, which zizmor
+# reads: `hash-pin` passes a workflow the lock lists and fails one it does not.
+# It does NOT notice a listed workflow whose `uses:` has drifted from its lock
+# entry; the `verify-lockfile` job in workflows/zizmor.yaml does.
 rules:
   unpinned-uses:
     config:
       policies:
-        "*": ref-pin
-  # `./` → `$/` for local reusable workflows is Phase C's call: gh-actions-lock's
-  # --migrate-local-actions owns that rewrite.
+        "*": hash-pin
+  # Decided (api-cloudrun#1487): local calls stay `./`. A local reusable
+  # workflow already runs at the caller's commit, so `$/` pins nothing more.
   self-repository:
     disable: true
