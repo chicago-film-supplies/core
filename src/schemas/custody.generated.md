@@ -214,6 +214,7 @@ Every difference between the ladders that stays, with its reason (P1). A `gap` n
 | `billing_reprices_on_head_change` | business | An initiator edit re-prices an invoice when its counterparty, `tax_exempt` or `uid_store` moves, because tax resolves from them; a bill is tax-exempt, so only its rows or pairs moving re-price it. |  |
 | `billing_without_initiator_divider` | business | An invoice that does not carry its order's divider (one written before dividers) still takes the order's pairs through the pair-only sync; a bill is always built under its purchase's divider, so a bill without one is not the purchase's and is left alone. |  |
 | `kit_header_books_nothing` | business | A purchase kit header (`isKitHeaderLine`: a `stock_method: "none"` parent, `ledger_account: null`) receives nothing (ruling 4), so it books no inbound booking and an edit never keeps its row (`computePurchaseEditDelta`). An order's kit parent is a product CFS sends out, so it books and its row can be handled (`computeOrderEditDelta`). |  |
+| `void_credit_refold_shape` | gap | A void refolds the credits its retracted allocations drew on. An invoice void reads the notes and refolds them inside its transaction (`readVoidJournal`); a bill void reads the journal and the supplier credits outside it, refolds them there, and inside only re-checks each `version` (`commitBillVoid`). Both re-plan on a replay and write only when the plan moves. | api-cloudrun#1606: the bill void reads and refolds inside its transaction |
 
 ### Reading an initiator's bookings
 

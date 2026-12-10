@@ -121,6 +121,8 @@ const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
     // twin-module-collapse 4f (owner 2026-12-10): a purchase kit header books
     // nothing (ruling 4), named when its edit delta moved into core.
     "kit_header_books_nothing",
+    // twin-module-collapse 4c (api 1d1c52995): what is left once both voids re-plan.
+    "void_credit_refold_shape",
   ],
   // C6: today's two side differences in reading an initiator's bookings, declared; W2 makes both `same`.
   initiator_derivation: ["books_nothing", "kept_alone"],
