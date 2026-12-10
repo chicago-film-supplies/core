@@ -112,6 +112,7 @@
     "./utils/price-document": "./src/utils/price-document.ts",
     "./utils/price-formulas": "./src/utils/price-formulas.ts",
     "./utils/purchase-documents": "./src/utils/purchase-documents.ts",
+    "./utils/purchase-edit-delta": "./src/utils/purchase-edit-delta.ts",
     "./utils/purchase-receipts": "./src/utils/purchase-receipts.ts",
     "./utils/purchases": "./src/utils/purchases.ts",
     "./utils/organizations": "./src/utils/organizations.ts",

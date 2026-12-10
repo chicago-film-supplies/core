@@ -125,6 +125,10 @@ const BASELINE: Readonly<Record<string, number>> = {
   "src/utils/order-edit-delta.ts:side_predicate": 2,
   "src/utils/pick-sheet-fold.ts:kind": 1,
   "src/utils/purchase-documents.ts:side_predicate": 8,
+  // twin-module-collapse 4f: `isPurchaseLine(` in the kit-header guard, moved from
+  // api `src/lib/purchaseReceiptSync.ts` (its count falls there at the pin bump),
+  // and declared as `KEPT_SEPARATE.kit_header_books_nothing`.
+  "src/utils/purchase-edit-delta.ts:side_predicate": 1,
   "src/utils/purchases.ts:side_predicate": 1,
 "src/schemas/card.ts:collection": 2,
 };

@@ -9,12 +9,15 @@
  *
  * @module
  */
-import type { PurchaseStatusType } from "../schemas/purchase.ts";
+import type { Purchase, PurchaseStatusType } from "../schemas/purchase.ts";
+import type { PurchaseReceiptItemType, PurchaseReceiptLineItemType } from "../schemas/purchase-receipt.ts";
+import type { StockMethodType } from "../schemas/common.ts";
 import type { OrderDocDatesType } from "../schemas/order.ts";
 import type { FirestoreTimestampType } from "../schemas/common.ts";
 import { parseBookingId } from "./booking-id.ts";
 import { sumBreakdownKeys } from "./bookings.ts";
 import { initiatorIsOpen } from "./custody-status.ts";
+import { ORDER_ITEM_LEVELS } from "./orders.ts";
 
 // ── The receipt's derived fields (7a, owner 2026-11-11) ──────────────
 
@@ -140,4 +143,88 @@ export function receiptPathsPricedBy(
   const key = path.join("/");
   const standIns = rows.filter((r) => (r.substituted_for ?? []).some((e) => e.path.join("/") === key));
   return [[...path], ...standIns.map((r) => [...r.path]).filter((p) => p.join("/") !== key)];
+}
+
+// ── The purchase → receipt row projection (twin-module-collapse 4f) ──
+
+/** A row as {@link receiptLineOf} reads it: a purchase's, or a bill's. */
+export interface ReceiptRowSource {
+  uid: string;
+  type: string;
+  name: string;
+  description: string;
+  path: readonly string[];
+  quantity: number;
+  zero_priced: boolean | null;
+  quantity_per_parent: number | null;
+  exchanged_for: PurchaseReceiptLineItemType["exchanged_for"];
+}
+
+/**
+ * The receipt LINE a `sale` or `rental` row becomes, at `quantity_ordered` = its
+ * quantity; `null` for any other type. The twin of the fulfillment row a
+ * `buildFulfillment` line becomes.
+ *
+ * @param stockMethod - The product's, stamped at the row's FIRST write (ruling 215)
+ */
+export function receiptLineOf(row: ReceiptRowSource, stockMethod: StockMethodType): PurchaseReceiptLineItemType | null {
+  if (row.type !== "sale" && row.type !== "rental") return null;
+  return {
+    uid: row.uid,
+    type: row.type,
+    name: row.name,
+    description: row.description,
+    quantity: row.quantity,
+    zero_priced: row.zero_priced,
+    path: [...row.path],
+    quantity_ordered: row.quantity,
+    quantity_per_parent: row.quantity_per_parent,
+    exchanged_for: row.exchanged_for.map((e) => ({ ...e, path: [...e.path] })),
+    stock_method: stockMethod,
+    // The purchase's own line. One only a bill carries names it (the api's billing-only projection).
+    billing_lines: [],
+    // The receipt's own (ruling 337): a purchase line substitutes nothing.
+    substituted_for: [],
+  };
+}
+
+/** The receipt DIVIDER a destination or group becomes; `null` for any other type. */
+export function receiptDividerOf(
+  row: Pick<ReceiptRowSource, "uid" | "type" | "name" | "description" | "path">,
+): PurchaseReceiptItemType | null {
+  // The initiator's levels: a billing document's own scope divider is no receipt row.
+  const type = ORDER_ITEM_LEVELS.find((level) => level === row.type);
+  if (type === undefined) return null;
+  return { uid: row.uid, type, name: row.name, path: [...row.path], description: row.description };
+}
+
+/**
+ * The receipt rows a purchase projects: its dividers, and its `sale` / `rental`
+ * rows (kit headers included, for the tree), each at `quantity_ordered` = its
+ * quantity. A charge or replacement moves no custody and has no row.
+ *
+ * @param stockMethods - Each line product's `stock_method`, by row uid; a line
+ *   naming no product counts nothing (`"none"`)
+ */
+export function projectReceiptItems(
+  purchase: Pick<Purchase, "items">,
+  stockMethods: ReadonlyMap<string, StockMethodType>,
+): PurchaseReceiptItemType[] {
+  const rows: PurchaseReceiptItemType[] = [];
+  for (const row of purchase.items) {
+    const projected = row.type === "sale" || row.type === "rental"
+      ? receiptLineOf(
+        // An exchange line's take-back list (C16); a buy and a plain subrent state `[]`.
+        { ...row, exchanged_for: row.type === "rental" ? row.exchanged_for : [] },
+        // The product's, at the row's FIRST write; the merge carries the stored
+        // row's after (ruling 215).
+        stockMethods.get(row.uid) ?? "none",
+      )
+      : receiptDividerOf(row);
+    if (projected !== null) rows.push(projected);
+  }
+  // A charge placed under a row is dropped, which can leave a divider whose only
+  // child was that charge. Dividers stay: a pair follows its divider, and the
+  // purchase's tree is the receipt's.
+  return rows;
 }

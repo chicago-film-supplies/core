@@ -3411,7 +3411,7 @@
         {
           "kind": "variable",
           "name": "KEPT_SEPARATE_IDS",
-          "declaration": "const KEPT_SEPARATE_IDS: readonly [\"availability_sum_vs_min\", \"cause_carrying_movement_types\", \"no_charge\", \"finalize_transaction_shape\", \"ap_aging_and_statements\", \"open_out_of_service_liveness\", \"linked_bill_never_voided\", \"collection_leg_derived\", \"custody_edit_commit_shape\", \"cancel_unlinks_voided_billing\", \"billing_reprices_on_head_change\", \"billing_without_initiator_divider\"];",
+          "declaration": "const KEPT_SEPARATE_IDS: readonly [\"availability_sum_vs_min\", \"cause_carrying_movement_types\", \"no_charge\", \"finalize_transaction_shape\", \"ap_aging_and_statements\", \"open_out_of_service_liveness\", \"linked_bill_never_voided\", \"collection_leg_derived\", \"custody_edit_commit_shape\", \"cancel_unlinks_voided_billing\", \"billing_reprices_on_head_change\", \"billing_without_initiator_divider\", \"kit_header_books_nothing\"];",
           "doc": "The ids of {@link KEPT_SEPARATE}. Explicit tuple type rather than `as const`\nalone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple."
         },
         {
@@ -28308,6 +28308,33 @@
       ]
     },
     {
+      "entrypoint": "@cfs/core/utils/purchase-edit-delta",
+      "moduleDoc": "A purchase edit's handled rows: the inbound caller of\n{@link computeCustodyEdit} (`utils/custody-edit.ts`, which holds the rule —\nrulings 229, 323 and 334: an edit never changes a row the warehouse has\nhandled). The twin of `computeOrderEditDelta` (`utils/order-edit-delta.ts`).\n\nOne function, two callers that must agree: api-cloudrun's receipt sync\n(inside the purchase-edit transaction) and the manager's purchase edit prompt\n(before the edit is sent). The prompt fires exactly where the server keeps a\nrow.\n\nNot combined with the order's delta (twin-module-collapse, owner\n2026-12-10): each assembles its own ladder's lines and booking ids, and the\nrule they share is already one function.\n\nPure and db-free.",
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "computePurchaseEditDelta",
+          "signature": "computePurchaseEditDelta(args: typeLiteral): CustodyEdit",
+          "doc": "What one purchase edit must leave alone on its receipt.",
+          "paramTags": [
+            {
+              "name": "args.receiptRows",
+              "doc": "The stored receipt's rows; `[]` when there is none"
+            },
+            {
+              "name": "args.movements",
+              "doc": "The purchase's movements as stored, COMPLETE"
+            },
+            {
+              "name": "args.pending",
+              "doc": "The movements this same commit posts: a subrent\nextension's rebooks, a regroup's row moves. Empty for a plain edit.\n\n```ts\nconst delta = computePurchaseEditDelta({ prevPurchase, nextPurchase, receiptRows, movements, pending: [] });\nfor (const row of prevPurchase.items) {\nconst keep = delta.keepFor(row.path); // { quantity, quantity_ordered, sameGrain, handled, bookingId } | undefined\n}\n```"
+            }
+          ],
+          "returnsTag": null
+        }
+      ]
+    },
+    {
       "entrypoint": "@cfs/core/utils/purchase-receipts",
       "moduleDoc": "Purchase receipt derivations — the receipt's derived fields.\n\nThe receipt (`schemas/purchase-receipt.ts`) is the payable side's custody\ndocument, the twin of the fulfillment. Why a receipt row exists is the one\nclassifier both custody documents share, `custodyRowSources`\n(`utils/custody-row-sources.ts`); this module's own `receiptRowSources` was\ndeleted at the W2 cutover with the fulfillment's twin.",
       "symbols": [
@@ -28324,11 +28351,51 @@
           "doc": "The purchase pair fields {@link deriveReceiptDueAt} reads."
         },
         {
+          "kind": "interface",
+          "name": "ReceiptRowSource",
+          "declaration": "interface ReceiptRowSource {\n  uid: string;\n  type: string;\n  name: string;\n  description: string;\n  path: readonly string[];\n  quantity: number;\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  exchanged_for: indexedAccess;\n}",
+          "doc": "A row as {@link receiptLineOf} reads it: a purchase's, or a bill's."
+        },
+        {
           "kind": "function",
           "name": "deriveReceiptDueAt",
           "signature": "deriveReceiptDueAt(purchase: typeLiteral, bookings: readonly ReceiptBookingSource[]): typeLiteral",
           "doc": "When a receipt is next due: the earliest open leg across its inbound\nbookings, read off each booking's own pair (the booking id's leg segment).\n\n| the booking holds | it is due | at |\n|---|---|---|\n| units `committed` or `transit_to_holder` | to ARRIVE | `delivery_start` |\n| a SUBRENT's units `staged`, `held` or `transit_to_owner` | to go BACK | `collection_start`, else `collection_end` |\n\nThe receipt's twin of `deriveNextEventDate` (`utils/orders.ts`), with one\ndeliberate difference: the leg is decided PER BOOKING, not from a summed\nbreakdown, because the inbound ladder reads one stage two ways by type — a\nBuy's `held` is terminal, a Subrent's is held for return — so a purchase\nrollup cannot tell a send-back from a finished buy. `collection_start` is the\nhire end; `collection_end` is where supply ends, the later bound.\n\n`{ iso: null, fs: null }` on a complete or canceled purchase, and when no\nopen leg's pair states its date. The `_fs` is the winning pair's own, since\nthis module cannot mint a `Timestamp`.\n\n⭐ **An exchange leg's booking is dated by its PARENT leg** (C16, ruling 82):\npass the receipt-authored pairs alongside the purchase's, so a receipt-staged\nleg's units fold into the parent rather than being dropped as a booking with no\npair; an exchange leg's own window never drives the date. A swap unit still to\nARRIVE reads the parent's COLLECTION, not its delivery: the parent's arrival is\nhistory, so it would pull the family's due date into the past (owner,\n2026-11-13).",
           "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "projectReceiptItems",
+          "signature": "projectReceiptItems(purchase: Pick<Purchase, \"items\">, stockMethods: ReadonlyMap<string, StockMethodType>): PurchaseReceiptItemType[]",
+          "doc": "The receipt rows a purchase projects: its dividers, and its `sale` / `rental`\nrows (kit headers included, for the tree), each at `quantity_ordered` = its\nquantity. A charge or replacement moves no custody and has no row.",
+          "paramTags": [
+            {
+              "name": "stockMethods",
+              "doc": "Each line product's `stock_method`, by row uid; a line\nnaming no product counts nothing (`\"none\"`)"
+            }
+          ],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "receiptDividerOf",
+          "signature": "receiptDividerOf(row: Pick<ReceiptRowSource, \"uid\" | \"type\" | \"name\" | \"description\" | \"path\">): PurchaseReceiptItemType | null",
+          "doc": "The receipt DIVIDER a destination or group becomes; `null` for any other type.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "receiptLineOf",
+          "signature": "receiptLineOf(row: ReceiptRowSource, stockMethod: StockMethodType): PurchaseReceiptLineItemType | null",
+          "doc": "The receipt LINE a `sale` or `rental` row becomes, at `quantity_ordered` = its\nquantity; `null` for any other type. The twin of the fulfillment row a\n`buildFulfillment` line becomes.",
+          "paramTags": [
+            {
+              "name": "stockMethod",
+              "doc": "The product's, stamped at the row's FIRST write (ruling 215)"
+            }
+          ],
           "returnsTag": null
         },
         {

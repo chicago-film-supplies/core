@@ -7483,7 +7483,7 @@ The ids of {@link KEPT_SEPARATE}. Explicit tuple type rather than `as const`
 alone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple.
 
 ```ts
-const KEPT_SEPARATE_IDS: readonly ["availability_sum_vs_min", "cause_carrying_movement_types", "no_charge", "finalize_transaction_shape", "ap_aging_and_statements", "open_out_of_service_liveness", "linked_bill_never_voided", "collection_leg_derived", "custody_edit_commit_shape", "cancel_unlinks_voided_billing", "billing_reprices_on_head_change", "billing_without_initiator_divider"];
+const KEPT_SEPARATE_IDS: readonly ["availability_sum_vs_min", "cause_carrying_movement_types", "no_charge", "finalize_transaction_shape", "ap_aging_and_statements", "open_out_of_service_liveness", "linked_bill_never_voided", "collection_leg_derived", "custody_edit_commit_shape", "cancel_unlinks_voided_billing", "billing_reprices_on_head_change", "billing_without_initiator_divider", "kit_header_books_nothing"];
 ```
 
 ### `KeptSeparateId`
@@ -57700,6 +57700,42 @@ billing nothing is reported in `emptied` (ruling 263).
 `total_cents` and `amount_due_cents` move together (an unfrozen bill has no
 money settlement, so the identity holds with what is due).
 
+## `@cfs/core/utils/purchase-edit-delta`
+
+A purchase edit's handled rows: the inbound caller of
+{@link computeCustodyEdit} (`utils/custody-edit.ts`, which holds the rule —
+rulings 229, 323 and 334: an edit never changes a row the warehouse has
+handled). The twin of `computeOrderEditDelta` (`utils/order-edit-delta.ts`).
+
+One function, two callers that must agree: api-cloudrun's receipt sync
+(inside the purchase-edit transaction) and the manager's purchase edit prompt
+(before the edit is sent). The prompt fires exactly where the server keeps a
+row.
+
+Not combined with the order's delta (twin-module-collapse, owner
+2026-12-10): each assembles its own ladder's lines and booking ids, and the
+rule they share is already one function.
+
+Pure and db-free.
+
+### `computePurchaseEditDelta(args: typeLiteral): CustodyEdit`
+
+What one purchase edit must leave alone on its receipt.
+
+**Parameters**
+
+- `args.receiptRows` — The stored receipt's rows; `[]` when there is none
+- `args.movements` — The purchase's movements as stored, COMPLETE
+- `args.pending` — The movements this same commit posts: a subrent
+extension's rebooks, a regroup's row moves. Empty for a plain edit.
+
+```ts
+const delta = computePurchaseEditDelta({ prevPurchase, nextPurchase, receiptRows, movements, pending: [] });
+for (const row of prevPurchase.items) {
+const keep = delta.keepFor(row.path); // { quantity, quantity_ordered, sameGrain, handled, bookingId } | undefined
+}
+```
+
 ## `@cfs/core/utils/purchase-receipts`
 
 Purchase receipt derivations — the receipt's derived fields.
@@ -57735,6 +57771,24 @@ interface ReceiptPairSource {
 }
 ```
 
+### `ReceiptRowSource`
+
+A row as {@link receiptLineOf} reads it: a purchase's, or a bill's.
+
+```ts
+interface ReceiptRowSource {
+  uid: string;
+  type: string;
+  name: string;
+  description: string;
+  path: readonly string[];
+  quantity: number;
+  zero_priced: boolean | null;
+  quantity_per_parent: number | null;
+  exchanged_for: indexedAccess;
+}
+```
+
 ### `deriveReceiptDueAt(purchase: typeLiteral, bookings: readonly ReceiptBookingSource[]): typeLiteral`
 
 When a receipt is next due: the earliest open leg across its inbound
@@ -57763,6 +57817,31 @@ pair; an exchange leg's own window never drives the date. A swap unit still to
 ARRIVE reads the parent's COLLECTION, not its delivery: the parent's arrival is
 history, so it would pull the family's due date into the past (owner,
 2026-11-13).
+
+### `projectReceiptItems(purchase: Pick<Purchase, "items">, stockMethods: ReadonlyMap<string, StockMethodType>): PurchaseReceiptItemType[]`
+
+The receipt rows a purchase projects: its dividers, and its `sale` / `rental`
+rows (kit headers included, for the tree), each at `quantity_ordered` = its
+quantity. A charge or replacement moves no custody and has no row.
+
+**Parameters**
+
+- `stockMethods` — Each line product's `stock_method`, by row uid; a line
+naming no product counts nothing (`"none"`)
+
+### `receiptDividerOf(row: Pick<ReceiptRowSource, "uid" | "type" | "name" | "description" | "path">): PurchaseReceiptItemType | null`
+
+The receipt DIVIDER a destination or group becomes; `null` for any other type.
+
+### `receiptLineOf(row: ReceiptRowSource, stockMethod: StockMethodType): PurchaseReceiptLineItemType | null`
+
+The receipt LINE a `sale` or `rental` row becomes, at `quantity_ordered` = its
+quantity; `null` for any other type. The twin of the fulfillment row a
+`buildFulfillment` line becomes.
+
+**Parameters**
+
+- `stockMethod` — The product's, stamped at the row's FIRST write (ruling 215)
 
 ### `receiptPathsPricedBy(path: readonly string[], rows: ReadonlyArray<typeLiteral>): string[][]`
 

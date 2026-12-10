@@ -175,6 +175,7 @@ export const KEPT_SEPARATE_IDS: readonly [
   "cancel_unlinks_voided_billing",
   "billing_reprices_on_head_change",
   "billing_without_initiator_divider",
+  "kit_header_books_nothing",
 ] = [
   "availability_sum_vs_min",
   "cause_carrying_movement_types",
@@ -188,6 +189,7 @@ export const KEPT_SEPARATE_IDS: readonly [
   "cancel_unlinks_voided_billing",
   "billing_reprices_on_head_change",
   "billing_without_initiator_divider",
+  "kit_header_books_nothing",
 ];
 /** One {@link KEPT_SEPARATE_IDS} member. */
 export type KeptSeparateId = typeof KEPT_SEPARATE_IDS[number];
@@ -274,5 +276,12 @@ export const KEPT_SEPARATE: Readonly<Record<KeptSeparateId, SideDifference>> = {
     reason:
       "An invoice that does not carry its order's divider (one written before dividers) still takes the order's pairs through the " +
       "pair-only sync; a bill is always built under its purchase's divider, so a bill without one is not the purchase's and is left alone.",
+  },
+  kit_header_books_nothing: {
+    kind: "business",
+    reason:
+      "A purchase kit header (`isKitHeaderLine`: a `stock_method: \"none\"` parent, `ledger_account: null`) receives nothing (ruling 4), " +
+      "so it books no inbound booking and an edit never keeps its row (`computePurchaseEditDelta`). An order's kit parent is a product " +
+      "CFS sends out, so it books and its row can be handled (`computeOrderEditDelta`).",
   },
 };

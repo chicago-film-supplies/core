@@ -473,6 +473,12 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     // write-path join key, not something a document renders.
     "bookingIdsByPath",
   ],
+  // The purchase-edit custody decision, the twin of `order-edit-delta` above:
+  // write-path and prompt-path only; no render context holds movements or a
+  // previous purchase.
+  "purchase-edit-delta": [
+    "computePurchaseEditDelta",
+  ],
   "order-lines": [
     "buildOrderLineFromProduct", // stages an order line from the catalog
     "buildCustomOrderLine", // mints a `custom-` order line
@@ -947,6 +953,11 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // once; a template renders one document.
   "purchase-receipts": [
     "deriveReceiptDueAt",
+    // The purchase -> receipt row projection: it BUILDS receipt rows from a
+    // purchase, which a template is handed already written.
+    "projectReceiptItems",
+    "receiptDividerOf",
+    "receiptLineOf",
     "receiptPathsPricedBy",
     "receiptQueryByUidStore",
   ],

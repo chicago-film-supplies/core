@@ -213,6 +213,7 @@ Every difference between the ladders that stays, with its reason (P1). A `gap` n
 | `cancel_unlinks_voided_billing` | gap | An initiator cancel that voids its last billing document unlinks both sides on an invoice (the order and invoice link arrays drop, so the Xero void echo cannot re-link it, api-cloudrun#1154) and keeps the link on a voided bill. | api-cloudrun#1597 (twin-module-collapse 4c/4d): one cancel link rule |
 | `billing_reprices_on_head_change` | business | An initiator edit re-prices an invoice when its counterparty, `tax_exempt` or `uid_store` moves, because tax resolves from them; a bill is tax-exempt, so only its rows or pairs moving re-price it. |  |
 | `billing_without_initiator_divider` | business | An invoice that does not carry its order's divider (one written before dividers) still takes the order's pairs through the pair-only sync; a bill is always built under its purchase's divider, so a bill without one is not the purchase's and is left alone. |  |
+| `kit_header_books_nothing` | business | A purchase kit header (`isKitHeaderLine`: a `stock_method: "none"` parent, `ledger_account: null`) receives nothing (ruling 4), so it books no inbound booking and an edit never keeps its row (`computePurchaseEditDelta`). An order's kit parent is a product CFS sends out, so it books and its row can be handled (`computeOrderEditDelta`). |  |
 
 ### Reading an initiator's bookings
 

@@ -344,6 +344,9 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
     { name: "billTotalsBreakdown", expr: "it.purchase-documents.billTotalsBreakdown(priced)", desc: "**The one author of a bill's breakdown keys** (ruling 105, one totals shape per role): the invoice's five, read off `priceDocument`'s stage-5 sum. Every bill writer spreads it beside the settlement keys; a writer that only refolds the journal carries the stored ones.", returns: "Required<Pick<indexedAccess, \"subtotal_cents\" | \"subtotal_discounted_cents\" | \"discount_amount_cents\" | \"taxes\" | \"transaction_fees\">>" },
     { name: "substituteKitSubtree", expr: "it.purchase-documents.substituteKitSubtree(rows, path)", desc: "The rows a substitute KIT's root binds on a bill: its line rows strictly below it, when it is a substitution's root (W5) and has any. Empty for every other row, which a credit copies alone (ruling 23).", returns: "PurchaseDocumentItem[]" },
   ],
+  "purchase-edit-delta": [
+
+  ],
   "purchase-receipts": [
 
   ],

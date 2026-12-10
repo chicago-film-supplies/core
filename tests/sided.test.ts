@@ -118,6 +118,9 @@ const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
     "cancel_unlinks_voided_billing",
     "billing_reprices_on_head_change",
     "billing_without_initiator_divider",
+    // twin-module-collapse 4f (owner 2026-12-10): a purchase kit header books
+    // nothing (ruling 4), named when its edit delta moved into core.
+    "kit_header_books_nothing",
   ],
   // C6: today's two side differences in reading an initiator's bookings, declared; W2 makes both `same`.
   initiator_derivation: ["books_nothing", "kept_alone"],
