@@ -84,6 +84,8 @@ export type TransactionId =
   | "finalize-purchase"
   | "create-purchase-bill"
   | "update-purchase-bill"
+  | "resync-purchase-bill"
+  | "update-linked-bill-tracking"
   | "create-purchase-credit"
   | "void-purchase-credit"
   // store-transfers.ts

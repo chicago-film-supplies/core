@@ -112,6 +112,12 @@ const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
     // C20 (billing rulings 298, 284): the owner's, each named by the conformance pass.
     "linked_bill_never_voided",
     "collection_leg_derived",
+    // api-cloudrun#1597 (twin-module-collapse 1h, owner 2026-12-10): four differences
+    // the scoping found in behaviour and nothing recorded. Two are gaps with an owner.
+    "custody_edit_commit_shape",
+    "cancel_unlinks_voided_billing",
+    "billing_reprices_on_head_change",
+    "billing_without_initiator_divider",
   ],
   // C6: today's two side differences in reading an initiator's bookings, declared; W2 makes both `same`.
   initiator_derivation: ["books_nothing", "kept_alone"],

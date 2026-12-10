@@ -171,6 +171,10 @@ export const KEPT_SEPARATE_IDS: readonly [
   "open_out_of_service_liveness",
   "linked_bill_never_voided",
   "collection_leg_derived",
+  "custody_edit_commit_shape",
+  "cancel_unlinks_voided_billing",
+  "billing_reprices_on_head_change",
+  "billing_without_initiator_divider",
 ] = [
   "availability_sum_vs_min",
   "cause_carrying_movement_types",
@@ -180,6 +184,10 @@ export const KEPT_SEPARATE_IDS: readonly [
   "open_out_of_service_liveness",
   "linked_bill_never_voided",
   "collection_leg_derived",
+  "custody_edit_commit_shape",
+  "cancel_unlinks_voided_billing",
+  "billing_reprices_on_head_change",
+  "billing_without_initiator_divider",
 ];
 /** One {@link KEPT_SEPARATE_IDS} member. */
 export type KeptSeparateId = typeof KEPT_SEPARATE_IDS[number];
@@ -239,5 +247,32 @@ export const KEPT_SEPARATE: Readonly<Record<KeptSeparateId, SideDifference>> = {
     reason:
       "A billing pair keeps its collection leg while its own rows still rent, on both sides. Only an invoice then derives the customer's return " +
       "flag from the leg (billing ruling 284): a supplier's leg carries no customer flag.",
+  },
+  custody_edit_commit_shape: {
+    kind: "gap",
+    reason:
+      "A receipt edit stages its inbound bookings and the stock claim in the transaction that writes the receipt; a fulfillment edit " +
+      "commits the fulfillment and converges the order's bookings afterwards (`updateOrder`, then `recomputeOrderBookings` as the net), " +
+      "so the two disagree for that window.",
+    removed_by: "api-cloudrun#1605",
+  },
+  cancel_unlinks_voided_billing: {
+    kind: "gap",
+    reason:
+      "An initiator cancel that voids its last billing document unlinks both sides on an invoice (the order and invoice link arrays " +
+      "drop, so the Xero void echo cannot re-link it, api-cloudrun#1154) and keeps the link on a voided bill.",
+    removed_by: "api-cloudrun#1597 (twin-module-collapse 4c/4d): one cancel link rule",
+  },
+  billing_reprices_on_head_change: {
+    kind: "business",
+    reason:
+      "An initiator edit re-prices an invoice when its counterparty, `tax_exempt` or `uid_store` moves, because tax resolves from them; " +
+      "a bill is tax-exempt, so only its rows or pairs moving re-price it.",
+  },
+  billing_without_initiator_divider: {
+    kind: "business",
+    reason:
+      "An invoice that does not carry its order's divider (one written before dividers) still takes the order's pairs through the " +
+      "pair-only sync; a bill is always built under its purchase's divider, so a bill without one is not the purchase's and is left alone.",
   },
 };

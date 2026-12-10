@@ -786,6 +786,20 @@ const updatePurchaseBillTransaction: TransactionDefinition = {
   steps: ["update-purchase-bill:status-to-purchases", "buy-return:purchases-to-postings"],
 };
 
+const resyncPurchaseBillTransaction: TransactionDefinition = {
+  id: "resync-purchase-bill",
+  description:
+    "Resyncs a bill's lines from its purchases (`POST /purchase-bills/{uid}/resync`, the operator's hard snap): the named lines, or all of them, are rebuilt from the purchase and re-priced. Writes the bill alone and nothing to the purchase (billing is derived, ruling 42), so its only step is the Buy-return postings a changed billed count moves — fires on: a resync that rewrites the bill. Ran and logged under `update-purchase-bill` until api-cloudrun#1597, which turned the drift check off for it.",
+  steps: ["buy-return:purchases-to-postings"],
+};
+
+const updateLinkedBillTrackingTransaction: TransactionDefinition = {
+  id: "update-linked-bill-tracking",
+  description:
+    "Changes one line's tracking category on a LINKED bill (the supplier's own document in Xero): pushed to Xero first unless the bill is a reconciled card spend, then saved on the bill alone. Moves no line's billed count, so it propagates nothing. Ran and logged under `update-purchase-bill` until api-cloudrun#1597.",
+  steps: [],
+};
+
 const createPurchaseCreditTransaction: TransactionDefinition = {
   id: "create-purchase-credit",
   description:
@@ -1105,6 +1119,8 @@ export const purchases: PropagationModule = {
     finalizePurchaseTransaction,
     createPurchaseBillTransaction,
     updatePurchaseBillTransaction,
+    resyncPurchaseBillTransaction,
+    updateLinkedBillTrackingTransaction,
     createPurchaseCreditTransaction,
     voidPurchaseCreditTransaction,
   ],

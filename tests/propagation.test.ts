@@ -538,6 +538,8 @@ const PAYABLE_TRANSACTION_REASONS: Readonly<Record<string, string>> = {
   "finalize-purchase": "the inbound-ladder finalize; the outbound `finalize-order` reads a different ladder (C11)",
   "create-purchase-bill": "the bill create (push or link) is its own writer until the billing writers merge (6e-0d)",
   "update-purchase-bill": "the bill edit is its own writer until the billing writers merge (6e-0d)",
+  "resync-purchase-bill":
+    "the bill resync posts Buy-return movements, so it writes two collections and declares them; the invoice resync writes the invoice alone and declares no transaction (api-cloudrun `transactionIdentityCoverage`)",
   "create-purchase-credit": "the supplier-credit create is its own writer until the credit writers merge (6e-0d)",
   "void-purchase-credit": "the operator void of a supplier credit; collapses into `void-credit-note` with the credit writers (6e-0d)",
 };
