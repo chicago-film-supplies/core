@@ -149,6 +149,7 @@ The single shared CFS package, published to JSR as `@cfs/core`. Two namespaces w
 
 ## Publish
 - git commit, git push to beta branch, gh action will trigger semantic release and publish
+- 🔴 **Workflows are locked.** After adding a workflow or editing a `uses:` line, run `gh actions-lock` (once: `gh extension install github/gh-actions-lock`) and commit `.github/workflows/actions.lock` with it. GitHub refuses a workflow the lockfile does not list. Full reference: § *GitHub Actions: lockfiles and pins* in api-cloudrun's `infra-releases` skill.
 
 ### Before you cut the first beta of a piece of work — two checks, not one
 
