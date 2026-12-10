@@ -1,26 +1,14 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "config:recommended",
-    ":dependencyDashboard"
-  ],
+  "extends": ["config:recommended", ":dependencyDashboard"],
   "description": [
     "Release TOOLING only. Library dependencies in deno.json (zod, date-fns, currency.js, ...) change what api-cloudrun, manager and templates receive, so bumping one is a release decision, not upkeep — they stay off, as in the consumer repos' configs.",
     "Commits are chore(ci), which semantic-release treats as no-release, so merging a Renovate PR into beta does not cut a beta."
   ],
   "baseBranchPatterns": ["beta"],
   "schedule": ["before 5am"],
-  "enabledManagers": ["github-actions", "custom.regex"],
+  "enabledManagers": ["github-actions", "npm", "custom.regex"],
   "customManagers": [
-    {
-      "customType": "regex",
-      "description": "The exact semantic-release pins in publish.yaml's `npm install -g` list.",
-      "managerFilePatterns": ["/^\\.github/workflows/publish\\.yaml$/"],
-      "matchStrings": [
-        "\\s(?<depName>(?:@[a-z0-9-]+/)?[a-z0-9-]+)@(?<currentValue>\\d+\\.\\d+\\.\\d+)[ \\t]*\\\\?\\n"
-      ],
-      "datasourceTemplate": "npm"
-    },
     {
       "customType": "regex",
       "description": "The Deno CLI that runs checks and `deno publish`.",
@@ -38,6 +26,11 @@
       "semanticCommitScope": "ci"
     },
     {
+      "description": "The release tooling's lockfile (tools/release, actions-supply-chain B7). Wait 7 days, because this tree runs inside the job that holds contents: write and the JSR OIDC token.",
+      "matchManagers": ["npm"],
+      "minimumReleaseAge": "7 days"
+    },
+    {
       "description": "Held at 9.3.1 on purpose — see the comment above the install step in publish.yaml. Its 10.x line drags the floating @conventional-changelog/template chain back in, which broke every publish on 2026-08-18. Re-enable only together with a release-notes-generator that has moved to conventional-changelog-writer@9.",
       "matchPackageNames": ["conventional-changelog-conventionalcommits"],
       "enabled": false
@@ -47,5 +40,8 @@
       "matchPackageNames": ["semantic-release", "@semantic-release/*"],
       "groupName": "semantic-release"
     }
-  ]
+  ],
+  "npm": {
+    "managerFilePatterns": ["/^tools/release/package\\.json$/"]
+  }
 }

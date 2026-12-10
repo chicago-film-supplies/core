@@ -1,0 +1,41 @@
+# Workflow security lint (actions-supply-chain Phase B6).
+#
+# Runs only when something under .github/ changes, on both arms: `pull_request`
+# catches Renovate's action bumps;
+# `push` catches direct commits on beta, the documented workflow here.
+#
+# ONLINE (GH_TOKEN): offline mode drops the impostor-commit, ref-confusion and
+# known-vulnerable-actions audits. Config: .github/zizmor.yml, which accepts
+# tag refs until Phase C (api-cloudrun#1487) locks actions.
+name: zizmor
+
+on:
+  push:
+    branches: [main, beta]
+    paths: ['.github/**']
+  pull_request:
+    paths: ['.github/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zizmor-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  zizmor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Pinned: 1.33.0 is the first release that reads workflow lockfiles.
+      - name: Install zizmor
+        run: pipx install zizmor==1.33.1
+
+      - name: Lint workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --no-progress .github/workflows

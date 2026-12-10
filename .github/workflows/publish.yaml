@@ -45,6 +45,10 @@ concurrency:
   group: publish-${{ github.ref }}
   cancel-in-progress: false
 
+# Read-only by default; a job that writes asks for it (actions-supply-chain B1).
+permissions:
+  contents: read
+
 jobs:
   # Every check core has, from the one place they are defined. On this workflow
   # `release` has `needs: ci`, so nothing reaches JSR that has not passed all of
@@ -62,6 +66,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       # Exact, not v2.x: this CLI runs the publish, so a floating minor makes a
@@ -97,18 +102,18 @@ jobs:
       # resolves these at run time, so a green local tree and a green CI job say
       # nothing about whether a publish will succeed. Pinning is what makes the
       # answer a property of this file.
+      #
+      # ⭐ The pins live in tools/release/package.json with a COMMITTED lockfile
+      # (actions-supply-chain B7). Pinning the seven top-level packages fixed
+      # only seven of ~320: `npm install -g` re-resolved every transitive
+      # dependency on each run, inside a job holding contents: write and the
+      # JSR OIDC token. `npm ci` installs the locked tree exactly, and
+      # `--ignore-scripts` means no package's install script runs here. The
+      # lock carries no hasInstallScript, so nothing needs one.
       - name: Install semantic-release
-        run: |
-          npm install -g \
-            semantic-release@25.0.9 \
-            @semantic-release/commit-analyzer@13.0.1 \
-            @semantic-release/release-notes-generator@14.1.1 \
-            @semantic-release/exec@7.1.0 \
-            @semantic-release/git@11.0.1 \
-            @semantic-release/github@12.0.10 \
-            conventional-changelog-conventionalcommits@9.3.1
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix tools/release
 
       - name: Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: semantic-release
+        run: tools/release/node_modules/.bin/semantic-release

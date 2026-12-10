@@ -1,0 +1,13 @@
+# zizmor configuration (actions-supply-chain Phase B6).
+#
+# Tags are accepted until Phase C (api-cloudrun#1487) pins every action through
+# .github/workflows/actions.lock. Phase C tightens this policy; do not widen it.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": ref-pin
+  # `./` → `$/` for local reusable workflows is Phase C's call: gh-actions-lock's
+  # --migrate-local-actions owns that rewrite.
+  self-repository:
+    disable: true

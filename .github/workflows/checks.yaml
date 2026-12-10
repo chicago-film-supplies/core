@@ -27,6 +27,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       # Exact, not v2.x: this CLI runs the publish, so a floating minor makes a
       # publish's behaviour a property of the day it ran. Renovate bumps it.

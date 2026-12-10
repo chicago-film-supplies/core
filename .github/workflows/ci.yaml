@@ -27,6 +27,10 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# Read-only by default; a job that writes asks for it (actions-supply-chain B1).
+permissions:
+  contents: read
+
 jobs:
   ci:
     uses: ./.github/workflows/checks.yaml
