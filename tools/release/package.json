@@ -3,7 +3,7 @@
   "private": true,
   "description": "semantic-release and its plugins, for publish.yaml's release job ONLY. Exact pins plus a committed lockfile, so a publish resolves the same 400+ packages every time (actions-supply-chain B7). conventional-changelog-conventionalcommits is held at 9.3.1 on purpose: see the comment above the install step in .github/workflows/publish.yaml.",
   "dependencies": {
-    "semantic-release": "25.0.9",
+    "semantic-release": "26.0.1",
     "@semantic-release/commit-analyzer": "13.0.1",
     "@semantic-release/release-notes-generator": "14.1.1",
     "@semantic-release/exec": "7.1.0",
