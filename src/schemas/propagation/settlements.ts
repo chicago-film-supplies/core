@@ -791,18 +791,23 @@ function initiatorVoidRules(transaction: "void-invoice-from-cancel" | "void-invo
 }
 
 /**
- * ⚠️ **Its own id, never `void-invoice`'s.** There is no
- * `update-invoice:status-to-orders` step: an order's cancel UNLINKS both sides
- * (G1, api-cloudrun#453), so no order mirror is left to converge. A bill stays
- * linked, because the lines it keeps name its purchase.
+ * ⚠️ **Its own id, never `void-invoice`'s.** Both sides stay linked, as on
+ * `void-invoice-from-edit`: the voided document's lines still name its
+ * initiator, so `void` converges onto the order or purchase
+ * (twin-module-collapse, owner 2026-12-10; this replaced the receivable unlink
+ * of api-cloudrun#1154, declared until then as the `KEPT_SEPARATE` gap
+ * `cancel_unlinks_voided_billing`). The order's `invoices[]` entry turns `void`
+ * in the cancel's own transaction, so a canceled order never commits naming a
+ * live invoice (the G1 concern of api-cloudrun#453).
  */
 const voidInvoiceFromCancelTransaction: TransactionDefinition = {
   id: "void-invoice-from-cancel",
   description:
-    "An order or purchase is canceled and it was the LAST one an unsettled billing document billed: the document is voided rather than emptied — every live settlement is retracted, the `void` row is appended for `total_cents`, the totals fold, and `version` advances. Its lines and totals stay as the record of what was voided. Where an operator's void of the document would be refused for a live credit it would strand (`voidStrandsCreditRefusal`, api-cloudrun#1594 item 2), nothing is voided: the whole cancel refuses (400 `ACTION_REFUSED`). An invoice's `query_by_orders` / `number_orders` and the order's `invoices[]` / `query_by_invoices` drop each other, so no mirror converger can re-link a canceled order; a bill keeps naming its purchase. A bill linked to the supplier's document in Xero is kept (billing ruling 298). Runs inside the initiator's own transaction: CFS commits first, and a document Xero holds is voided there by a queued push.",
+    "An order or purchase is canceled and it was the LAST one an unsettled billing document billed: the document is voided rather than emptied — every live settlement is retracted, the `void` row is appended for `total_cents`, the totals fold, and `version` advances. Its lines and totals stay as the record of what was voided. Where an operator's void of the document would be refused for a live credit it would strand (`voidStrandsCreditRefusal`, api-cloudrun#1594 item 2), nothing is voided: the whole cancel refuses (400 `ACTION_REFUSED`). Both sides stay linked, and `void` converges onto the order or purchase: the order's `invoices[]` entry turns `void` in the cancel's own transaction, so a canceled order never names a live invoice. A bill linked to the supplier's document in Xero is kept (billing ruling 298). Runs inside the initiator's own transaction: CFS commits first, and a document Xero holds is voided there by a queued push.",
   steps: [
     "void-invoice-from-cancel:reap-settlements",
     "void-invoice-from-cancel:append-void-settlement",
+    "update-invoice:status-to-orders",
     "void-invoice-from-cancel:reap-bill-settlements",
     "void-invoice-from-cancel:append-bill-void-settlement",
     "update-purchase-bill:status-to-purchases",

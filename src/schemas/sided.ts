@@ -172,7 +172,6 @@ export const KEPT_SEPARATE_IDS: readonly [
   "linked_bill_never_voided",
   "collection_leg_derived",
   "custody_edit_commit_shape",
-  "cancel_unlinks_voided_billing",
   "billing_reprices_on_head_change",
   "billing_without_initiator_divider",
   "kit_header_books_nothing",
@@ -187,7 +186,6 @@ export const KEPT_SEPARATE_IDS: readonly [
   "linked_bill_never_voided",
   "collection_leg_derived",
   "custody_edit_commit_shape",
-  "cancel_unlinks_voided_billing",
   "billing_reprices_on_head_change",
   "billing_without_initiator_divider",
   "kit_header_books_nothing",
@@ -259,13 +257,6 @@ export const KEPT_SEPARATE: Readonly<Record<KeptSeparateId, SideDifference>> = {
       "commits the fulfillment and converges the order's bookings afterwards (`updateOrder`, then `recomputeOrderBookings` as the net), " +
       "so the two disagree for that window.",
     removed_by: "api-cloudrun#1605",
-  },
-  cancel_unlinks_voided_billing: {
-    kind: "gap",
-    reason:
-      "An initiator cancel that voids its last billing document unlinks both sides on an invoice (the order and invoice link arrays " +
-      "drop, so the Xero void echo cannot re-link it, api-cloudrun#1154) and keeps the link on a voided bill.",
-    removed_by: "api-cloudrun#1597 (twin-module-collapse 4c/4d): one cancel link rule",
   },
   billing_reprices_on_head_change: {
     kind: "business",

@@ -283,7 +283,7 @@ const updateOrderInvoiceRules: CollectionRule[] = [
     target: "invoices",
     mode: "co-write",
     invariant:
-      "When an order is canceled, each unsettled invoice referencing it takes one of two arms. If the invoice bills OTHER orders too, it drops this order's scoped items, destinations, uid (query_by_orders) and number (number_orders) and re-prices. If this was its LAST order, it is VOIDED instead (transaction `void-invoice-from-cancel`) — its lines and totals stay as the record of what was voided, and only the two link arrays are dropped — so a cancel never leaves an issued, lineless $0 invoice holding its number (api-cloudrun#1154). Where an operator's void of that invoice would be refused for a live credit note it would strand (`voidStrandsCreditRefusal`, api-cloudrun#1594 item 2), the whole cancel refuses (400 `ACTION_REFUSED`) instead. Either way the order's own invoices[] / query_by_invoices drop the invoice (G1).",
+      "When an order is canceled, each unsettled invoice referencing it takes one of two arms. If the invoice bills OTHER orders too, it drops this order's scoped items, destinations, uid (query_by_orders) and number (number_orders) and re-prices. If this was its LAST order, it is VOIDED instead (transaction `void-invoice-from-cancel`) — its lines and totals stay as the record of what was voided, and it stays linked to the order, as a voided bill stays linked to its purchase — so a cancel never leaves an issued, lineless $0 invoice holding its number (api-cloudrun#1154). Where an operator's void of that invoice would be refused for a live credit note it would strand (`voidStrandsCreditRefusal`, api-cloudrun#1594 item 2), the whole cancel refuses (400 `ACTION_REFUSED`) instead. On the strip arm the order's own invoices[] / query_by_invoices drop the invoice too (G1, api-cloudrun#453); on the void arm the order's entry turns `void` in the same transaction, so a canceled order never names a live invoice.",
     enforced_by: [ORDER_SCOPED_REMOVAL, INVOICE_VOID_REFUSED],
     trigger:
       "status change to canceled — targets invoices where query_by_orders contains order uid AND the invoice has no unreversed settlement (payment or credit)",
@@ -291,18 +291,18 @@ const updateOrderInvoiceRules: CollectionRule[] = [
       {
         source: ["uid"],
         target: ["query_by_orders"],
-        transform: "remove order uid from query_by_orders array",
+        transform: "remove order uid from query_by_orders array — the multi-order arm only; the last-link arm voids and stays linked",
       },
       {
         source: ["uid"],
         target: ["items"],
-        transform: "remove order divider and all items under its path scope",
+        transform: "remove order divider and all items under its path scope — the multi-order arm only; the last-link arm voids and stays linked",
       },
       {
         source: ["uid"],
         target: ["destinations"],
         transform:
-          "remove destination pairs scoped to this order (uid_order match)",
+          "remove destination pairs scoped to this order (uid_order match) — the multi-order arm only",
       },
       {
         source: [],

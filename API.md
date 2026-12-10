@@ -7483,7 +7483,7 @@ The ids of {@link KEPT_SEPARATE}. Explicit tuple type rather than `as const`
 alone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple.
 
 ```ts
-const KEPT_SEPARATE_IDS: readonly ["availability_sum_vs_min", "cause_carrying_movement_types", "no_charge", "finalize_transaction_shape", "ap_aging_and_statements", "open_out_of_service_liveness", "linked_bill_never_voided", "collection_leg_derived", "custody_edit_commit_shape", "cancel_unlinks_voided_billing", "billing_reprices_on_head_change", "billing_without_initiator_divider", "kit_header_books_nothing", "void_credit_refold_shape"];
+const KEPT_SEPARATE_IDS: readonly ["availability_sum_vs_min", "cause_carrying_movement_types", "no_charge", "finalize_transaction_shape", "ap_aging_and_statements", "open_out_of_service_liveness", "linked_bill_never_voided", "collection_leg_derived", "custody_edit_commit_shape", "billing_reprices_on_head_change", "billing_without_initiator_divider", "kit_header_books_nothing", "void_credit_refold_shape"];
 ```
 
 ### `KeptSeparateId`

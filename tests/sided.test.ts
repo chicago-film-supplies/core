@@ -113,9 +113,9 @@ const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
     "linked_bill_never_voided",
     "collection_leg_derived",
     // api-cloudrun#1597 (twin-module-collapse 1h, owner 2026-12-10): four differences
-    // the scoping found in behaviour and nothing recorded. Two are gaps with an owner.
+    // the scoping found in behaviour and nothing recorded. Two were gaps with an owner;
+    // `cancel_unlinks_voided_billing` is gone (owner 2026-12-10: the invoice stays linked, as the bill does).
     "custody_edit_commit_shape",
-    "cancel_unlinks_voided_billing",
     "billing_reprices_on_head_change",
     "billing_without_initiator_divider",
     // twin-module-collapse 4f (owner 2026-12-10): a purchase kit header books
