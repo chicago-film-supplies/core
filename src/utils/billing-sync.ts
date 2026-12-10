@@ -4,6 +4,7 @@
  * 264, 268, 298, 300). The rows and pairs are the scoped sync's
  * (`syncScopedDestinations`, `./invoices.ts`); this module answers the rest:
  *
+ * - {@link syncInitiatorToBilling} — one document's rows, pairs and head after an edit.
  * - {@link mergeBillingHead} — which document fields follow the initiator.
  * - {@link emptiedBilling} — a sync left it billing nothing.
  * - {@link cancelOnBilling} — its initiator was canceled.
@@ -16,12 +17,20 @@
  * no writer voids where an operator could not.
  *
  * ```ts
- * import { cancelOnBilling, emptiedBilling, mergeBillingHead } from "@cfs/core/utils/billing-sync";
+ * import { cancelOnBilling, emptiedBilling, syncInitiatorToBilling } from "@cfs/core/utils/billing-sync";
  * ```
  *
  * @module
  */
-import { INVOICE_FIELD_FREEZE, type InvoiceStatusType, type Side } from "../schemas/mod.ts";
+import {
+  INVOICE_FIELD_FREEZE,
+  type Invoice,
+  type InvoiceStatusType,
+  type Order,
+  type Purchase,
+  type PurchaseBill,
+  type Side,
+} from "../schemas/mod.ts";
 import {
   ACTION_SIDES,
   billingHoldsLines,
@@ -31,12 +40,19 @@ import {
 } from "./document-actions.ts";
 import {
   billingIsLive,
+  computeInvoiceItemPaths,
+  computePurchaseDocumentItemPaths,
   invoiceIsFrozen,
   type InvoiceItem,
   type InvoiceSettledTotals,
+  orderInvoiceSharedFields,
+  type OrderInvoiceFieldSync,
   removeOrderScopedItems,
+  syncOrderDestinationScope,
+  syncOrderDestinationsSelective,
 } from "./invoices.ts";
-import { mergeSharedFields, sameSharedValue, type SharedField } from "./shared-fields.ts";
+import { purchaseBillSharedFields, syncPurchaseDestinationScope } from "./purchase-documents.ts";
+import { deriveProjectionCollection, mergeSharedFields, sameSharedValue, type SharedField } from "./shared-fields.ts";
 
 // ── The document's own fields (261) ──────────────────────────────────
 
@@ -134,6 +150,177 @@ export function emptiedBilling<S extends Side>(
   }
   const refusal = voidStrandsCreditRefusal(side, billing, ctx);
   return refusal === null ? { outcome: "void" } : { outcome: "refuse", refusal };
+}
+
+// ── One document after an initiator edit (261, 263) ─────────────────
+
+/** The documents the billing sync reads and writes, per side. */
+export interface BillingSyncDocuments {
+  receivable: { initiator: Order; billing: Invoice; row: Invoice["items"][number]; pair: Invoice["destinations"][number] };
+  payable: { initiator: Purchase; billing: PurchaseBill; row: PurchaseBill["items"][number]; pair: PurchaseBill["destinations"][number] };
+}
+
+/**
+ * **What {@link syncInitiatorToBilling} needs to know about a SIDE** — every
+ * per-side difference of the per-document loop, as a cell (ruling 84: per-side
+ * data, one engine). Read only through {@link BILLING_SYNC_SIDES}.
+ */
+export interface BillingSyncSide<S extends Side> {
+  /** The scope divider's `type`: the initiator's block is the rows under it. */
+  scopeType: "order" | "purchase";
+  /** The shared document fields (subject, reference, counterparty, …), read off the two schemas. */
+  docFields(): readonly SharedField[];
+  /** The scoped three-way sync of the block's rows and the document's pairs, parts followed. */
+  syncScope(
+    prev: BillingSyncDocuments[S]["initiator"],
+    next: BillingSyncDocuments[S]["initiator"],
+    scoped: readonly BillingSyncDocuments[S]["row"][],
+    destinations: readonly BillingSyncDocuments[S]["pair"][],
+    mode: OrderInvoiceFieldSync,
+  ): { items: BillingSyncDocuments[S]["row"][]; destinations: BillingSyncDocuments[S]["pair"][] };
+  /**
+   * The pairs of a document with NO block for this initiator, or `null` when such
+   * a document is not the initiator's (`KEPT_SEPARATE.billing_without_initiator_divider`).
+   */
+  withoutScope(
+    prev: BillingSyncDocuments[S]["initiator"],
+    next: BillingSyncDocuments[S]["initiator"],
+    destinations: readonly BillingSyncDocuments[S]["pair"][],
+    mode: OrderInvoiceFieldSync,
+  ): BillingSyncDocuments[S]["pair"][] | null;
+  /** The document's canonical paths, at its own divider levels. */
+  itemPaths(rows: BillingSyncDocuments[S]["row"][]): BillingSyncDocuments[S]["row"][];
+  /** Head keys whose move re-prices the document (`KEPT_SEPARATE.billing_reprices_on_head_change`). */
+  pricingHeadKeys: readonly string[];
+}
+
+/**
+ * The receivable side. An invoice without its order's divider (one written
+ * before dividers) still takes the order's pairs, pair-only; each in-scope leg
+ * is settled on no rows, since none hangs under it (billing ruling 266).
+ */
+const RECEIVABLE_BILLING_SYNC: BillingSyncSide<"receivable"> = {
+  scopeType: "order",
+  docFields: () => orderInvoiceSharedFields().doc,
+  syncScope: (prev, next, scoped, destinations, mode) => {
+    const scope = syncOrderDestinationScope(prev, next, [...scoped], [...destinations], next.uid, mode);
+    return { items: scope.scopedItems, destinations: scope.destinations };
+  },
+  withoutScope: (prev, next, destinations, mode) => {
+    // No order divider, so no date-extension section can hang under one.
+    const synced = syncOrderDestinationsSelective(prev.destinations, next.destinations, [...destinations], next.uid, new Set(), mode);
+    const stored = new Map(destinations.map((pair) => [pair.uid, pair] as const));
+    return synced.destinations.map((pair) =>
+      pair.uid_source === next.uid ? deriveProjectionCollection(pair, stored.get(pair.uid), []) : pair
+    );
+  },
+  itemPaths: computeInvoiceItemPaths,
+  // Tax resolves from these, so their move re-prices an invoice.
+  pricingHeadKeys: ["counterparty", "tax_exempt", "uid_store"] satisfies readonly (keyof Invoice)[],
+};
+
+/** The payable side. A bill is tax-exempt, and always built under its purchase's divider. */
+const PAYABLE_BILLING_SYNC: BillingSyncSide<"payable"> = {
+  scopeType: "purchase",
+  docFields: () => purchaseBillSharedFields().doc,
+  syncScope: (prev, next, scoped, destinations, mode) => syncPurchaseDestinationScope(prev, next, scoped, destinations, mode),
+  withoutScope: () => null,
+  itemPaths: (rows) => computePurchaseDocumentItemPaths(rows),
+  pricingHeadKeys: [],
+};
+
+/**
+ * The two sides' billing-sync data. Both entries are defined here and call into
+ * `./invoices.ts` and `./purchase-documents.ts` only when run: this module and
+ * `./purchase-documents.ts` import each other, so an eager reference could read
+ * an uninitialised binding at load.
+ */
+export const BILLING_SYNC_SIDES: { [S in Side]: BillingSyncSide<S> } = {
+  receivable: RECEIVABLE_BILLING_SYNC,
+  payable: PAYABLE_BILLING_SYNC,
+};
+
+/** {@link syncInitiatorToBilling}'s inputs. */
+export interface BillingSyncArgs<S extends Side> {
+  prev: BillingSyncDocuments[S]["initiator"];
+  next: BillingSyncDocuments[S]["initiator"];
+  /** The billing document, already found unfrozen and live by the caller. */
+  billing: BillingSyncDocuments[S]["billing"];
+  /** The merge context: holidays settle a merged window's day counts, `isHandled` keeps a handled line's billing (ruling 341). */
+  mode: OrderInvoiceFieldSync;
+}
+
+/** {@link syncInitiatorToBilling}'s answer for one billing document. */
+export interface BillingSync<S extends Side> {
+  /** The document's rows after the sync, at canonical paths. Not yet re-priced. */
+  rows: BillingSyncDocuments[S]["row"][];
+  /** The document's pairs after the sync. */
+  destinations: BillingSyncDocuments[S]["pair"][];
+  /** The document keys that follow the initiator ({@link mergeBillingHead}). */
+  head: Record<string, unknown>;
+  /** The counterparty would have followed, and was kept. */
+  counterparty_kept: boolean;
+  /**
+   * The rows bill nothing where the document billed something
+   * ({@link leavesBillingEmpty}): the caller reads the void context and asks
+   * {@link emptiedBilling}, and writes none of the rest.
+   */
+  leavesEmpty: boolean;
+  /** The rows or the pairs state something new. */
+  moved: boolean;
+  /** The document must be re-priced: `moved`, or a head key tax resolves from moved. */
+  reprices: boolean;
+}
+
+/**
+ * **One billing document after its initiator's edit** — the per-document loop
+ * both writers run: the order → invoice sync (api-cloudrun `stageOrderInvoiceSync`)
+ * and the purchase → bill sync ({@link syncPurchaseToBills}). The initiator's
+ * block (the rows under its scope divider) takes the scoped three-way sync, the
+ * block goes back where its divider stands, every path is recomputed, and the
+ * document's own fields follow by the same rule. Every per-side difference is a
+ * cell of {@link BILLING_SYNC_SIDES}.
+ *
+ * Pure, and it decides nothing the caller has not read: freezing and liveness
+ * are checked before it, and pricing, the void context, the cancel arm and the
+ * write stay with the caller.
+ *
+ * @returns `null` when the document has no block for the initiator and its side
+ *   leaves such a document alone.
+ */
+export function syncInitiatorToBilling<S extends Side>(side: S, args: BillingSyncArgs<S>): BillingSync<S> | null {
+  const data: BillingSyncSide<S> = BILLING_SYNC_SIDES[side];
+  const { prev, next, billing, mode } = args;
+  const uid = next.uid;
+  const items: BillingSyncDocuments[S]["row"][] = billing.items;
+  const at = items.findIndex((row) => row.type === data.scopeType && row.uid === uid);
+  let rows: BillingSyncDocuments[S]["row"][];
+  let destinations: BillingSyncDocuments[S]["pair"][];
+  if (at < 0) {
+    const pairs = data.withoutScope(prev, next, billing.destinations, mode);
+    if (pairs === null) return null;
+    rows = items;
+    destinations = pairs;
+  } else {
+    const divider = items[at];
+    const inScope = (row: BillingSyncDocuments[S]["row"]) => row === divider || row.path[0] === uid;
+    const scope = data.syncScope(prev, next, items.filter((row) => row !== divider && row.path[0] === uid), billing.destinations, mode);
+    const rest = items.filter((row) => !inScope(row));
+    const before = items.slice(0, at).filter((row) => !inScope(row)).length;
+    rows = data.itemPaths([...rest.slice(0, before), divider, ...scope.items, ...rest.slice(before)]);
+    destinations = scope.destinations;
+  }
+  const { head, counterparty_kept } = mergeBillingHead(side, data.docFields(), prev, next, billing);
+  const moved = !sameSharedValue(rows, items) || !sameSharedValue(destinations, billing.destinations);
+  return {
+    rows,
+    destinations,
+    head,
+    counterparty_kept,
+    leavesEmpty: leavesBillingEmpty(billing, rows),
+    moved,
+    reprices: moved || data.pricingHeadKeys.some((key) => key in head),
+  };
 }
 
 // ── The initiator is canceled (264) ──────────────────────────────────

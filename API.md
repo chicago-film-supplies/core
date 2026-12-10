@@ -41390,6 +41390,7 @@ one rule per question, for an invoice and a bill (billing rulings 261, 263,
 264, 268, 298, 300). The rows and pairs are the scoped sync's
 (`syncScopedDestinations`, `./invoices.ts`); this module answers the rest:
 
+- {@link syncInitiatorToBilling} — one document's rows, pairs and head after an edit.
 - {@link mergeBillingHead} — which document fields follow the initiator.
 - {@link emptiedBilling} — a sync left it billing nothing.
 - {@link cancelOnBilling} — its initiator was canceled.
@@ -41402,7 +41403,18 @@ returns `{ outcome: "refuse" }` where an operator's void would be refused, so
 no writer voids where an operator could not.
 
 ```ts
-import { cancelOnBilling, emptiedBilling, mergeBillingHead } from "@cfs/core/utils/billing-sync";
+import { cancelOnBilling, emptiedBilling, syncInitiatorToBilling } from "@cfs/core/utils/billing-sync";
+```
+
+### `BILLING_SYNC_SIDES`
+
+The two sides' billing-sync data. Both entries are defined here and call into
+`./invoices.ts` and `./purchase-documents.ts` only when run: this module and
+`./purchase-documents.ts` import each other, so an eager reference could read
+an uninitialised binding at load.
+
+```ts
+const BILLING_SYNC_SIDES: mapped;
 ```
 
 ### `BillingHeadMerge`
@@ -41411,6 +41423,63 @@ import { cancelOnBilling, emptiedBilling, mergeBillingHead } from "@cfs/core/uti
 interface BillingHeadMerge {
   head: Record<string, unknown>;
   counterparty_kept: boolean;
+}
+```
+
+### `BillingSync`
+
+{@link syncInitiatorToBilling}'s answer for one billing document.
+
+```ts
+interface BillingSync {
+  rows: indexedAccess[];
+  destinations: indexedAccess[];
+  head: Record<string, unknown>;
+  counterparty_kept: boolean;
+  leavesEmpty: boolean;
+  moved: boolean;
+  reprices: boolean;
+}
+```
+
+### `BillingSyncArgs`
+
+{@link syncInitiatorToBilling}'s inputs.
+
+```ts
+interface BillingSyncArgs {
+  prev: indexedAccess;
+  next: indexedAccess;
+  billing: indexedAccess;
+  mode: OrderInvoiceFieldSync;
+}
+```
+
+### `BillingSyncDocuments`
+
+The documents the billing sync reads and writes, per side.
+
+```ts
+interface BillingSyncDocuments {
+  receivable: typeLiteral;
+  payable: typeLiteral;
+}
+```
+
+### `BillingSyncSide`
+
+**What {@link syncInitiatorToBilling} needs to know about a SIDE** — every
+per-side difference of the per-document loop, as a cell (ruling 84: per-side
+data, one engine). Read only through {@link BILLING_SYNC_SIDES}.
+
+```ts
+interface BillingSyncSide {
+  scopeType: "order" | "purchase";
+  pricingHeadKeys: readonly string[];
+  docFields(): readonly SharedField[];
+  syncScope(prev: indexedAccess, next: indexedAccess, scoped: readonly indexedAccess[], destinations: readonly indexedAccess[], mode: OrderInvoiceFieldSync): typeLiteral;
+  withoutScope(prev: indexedAccess, next: indexedAccess, destinations: readonly indexedAccess[], mode: OrderInvoiceFieldSync): indexedAccess[] | null;
+  itemPaths(rows: indexedAccess[]): indexedAccess[];
 }
 ```
 
@@ -41503,6 +41572,23 @@ it stays an operator's act.
 both sides. A settled or void document refuses. A WHOLE resync is draft-only:
 on an issued partial document it would refill the lines it left out and bill a
 sibling's units again. Chosen lines may be resynced until it settles.
+
+### `syncInitiatorToBilling(side: S, args: BillingSyncArgs<S>): BillingSync<S> | null`
+
+**One billing document after its initiator's edit** — the per-document loop
+both writers run: the order → invoice sync (api-cloudrun `stageOrderInvoiceSync`)
+and the purchase → bill sync ({@link syncPurchaseToBills}). The initiator's
+block (the rows under its scope divider) takes the scoped three-way sync, the
+block goes back where its divider stands, every path is recomputed, and the
+document's own fields follow by the same rule. Every per-side difference is a
+cell of {@link BILLING_SYNC_SIDES}.
+
+Pure, and it decides nothing the caller has not read: freezing and liveness
+are checked before it, and pricing, the void context, the cancel arm and the
+write stay with the caller.
+
+**Returns** — `null` when the document has no block for the initiator and its side
+leaves such a document alone.
 
 ## `@cfs/core/utils/buy-returns`
 
@@ -57530,6 +57616,20 @@ component's units. So a credit of such a kit copies the root WITH its subtree
 
 - `rows` — The bill's rows, dividers included
 - `path` — The candidate root's path on the bill
+
+### `syncPurchaseDestinationScope(prev: Purchase, next: Purchase, scoped: readonly PurchaseDocumentRow[], destinations: readonly PurchaseDocDestination[], mode: OrderInvoiceFieldSync): typeLiteral`
+
+**Sync one purchase's scope of a bill**: its rows and its pairs, the payable
+twin of `syncOrderDestinationScope` (`./invoices.ts`). The scoped engine
+(`syncScopedDestinations`) run with {@link payableScopedSync} and the payable
+pair side, then the part follow. `syncInitiatorToBilling`
+(`./billing-sync.ts`) reads it through `BILLING_SYNC_SIDES.payable`.
+
+A dropped pair is the purchase's own removal, so nothing here reports it.
+
+**Parameters**
+
+- `scoped` — The bill's rows under the purchase divider, without the divider
 
 ### `syncPurchaseToBills(args: SyncPurchaseToBillsArgs): PurchaseBillSync[]`
 

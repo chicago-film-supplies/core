@@ -691,7 +691,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // Listed in UTIL_MODULES only so the drift guard sees its exports.
   // `utils/billing-freeze.ts` judges what an EDIT of a settled document may change.
   // `utils/billing-sync.ts` decides what an initiator's edit or cancel does to a billing document.
-  "billing-sync": ["cancelOnBilling", "emptiedBilling", "mergeBillingHead", "resyncRefusal"],
+  "billing-sync": ["cancelOnBilling", "emptiedBilling", "mergeBillingHead", "resyncRefusal", "syncInitiatorToBilling"],
   "billing-freeze": ["billingLineMoneyAgrees", "frozenBillingChanges", "frozenBillingMessage"],
   // `utils/billing-remainder.ts` builds what is LEFT to bill on every source of a
   // billing document from each source's account over all its sibling documents
@@ -923,6 +923,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "rekeyPayableLines",
     "rekeyPayablePointer",
     "syncPurchaseToBills",
+    "syncPurchaseDestinationScope",
     "resyncPurchaseBillLines",
   ],
   replacements: [

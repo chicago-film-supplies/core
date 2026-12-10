@@ -71,8 +71,8 @@ import {
   type PathForwardMap,
   sliceSubstitutedFor,
 } from "./substitutions.ts";
-import { keepProjectionCollection, sameSharedValue, type SchemaPairFields, schemaPairFields, type SharedField } from "./shared-fields.ts";
-import { type EmptiedBilling, emptiedBilling, mergeBillingHead } from "./billing-sync.ts";
+import { keepProjectionCollection, type SchemaPairFields, schemaPairFields, type SharedField } from "./shared-fields.ts";
+import { type EmptiedBilling, emptiedBilling, syncInitiatorToBilling } from "./billing-sync.ts";
 import type { CreditableContext } from "./document-actions.ts";
 import {
   resyncScopedLines,
@@ -80,6 +80,7 @@ import {
   computePurchaseDocumentItemPaths,
   invoiceIsFrozen,
   type LineClaimSide,
+  type OrderInvoiceFieldSync,
   purchaseBillIsLive,
   purchaseCreditIsLive,
   type ScopedPairSide,
@@ -1145,6 +1146,38 @@ function followPurchaseParts(
 }
 
 /**
+ * **Sync one purchase's scope of a bill**: its rows and its pairs, the payable
+ * twin of `syncOrderDestinationScope` (`./invoices.ts`). The scoped engine
+ * (`syncScopedDestinations`) run with {@link payableScopedSync} and the payable
+ * pair side, then the part follow. `syncInitiatorToBilling`
+ * (`./billing-sync.ts`) reads it through `BILLING_SYNC_SIDES.payable`.
+ *
+ * A dropped pair is the purchase's own removal, so nothing here reports it.
+ *
+ * @param scoped - The bill's rows under the purchase divider, without the divider
+ */
+export function syncPurchaseDestinationScope(
+  prev: Purchase,
+  next: Purchase,
+  scoped: readonly PurchaseDocumentRow[],
+  destinations: readonly PurchaseDocDestination[],
+  mode: OrderInvoiceFieldSync,
+): { items: PurchaseDocumentRow[]; destinations: PurchaseDocDestination[] } {
+  const { side, prevItems, nextItems } = payableScopedSync(prev, next);
+  const synced = syncScopedDestinations(
+    { items: prevItems, destinations: prev.destinations },
+    { items: nextItems, destinations: next.destinations },
+    [...scoped],
+    [...destinations],
+    next.uid,
+    side,
+    PAYABLE_PAIR_SIDE,
+    mode,
+  );
+  return { items: followPurchaseParts(synced.items, scoped, prev, next), destinations: synced.destinations };
+}
+
+/**
  * **The purchase → bill three-way sync** (D5): the order → invoice sync's
  * engine (`syncScopedDestinations`) run on each bill's block for this purchase,
  * with {@link payableScopedSync}. Every rule is the invoice's — synced,
@@ -1166,50 +1199,30 @@ function followPurchaseParts(
  * money settlement, so the identity holds with what is due).
  */
 export function syncPurchaseToBills(args: SyncPurchaseToBillsArgs): PurchaseBillSync[] {
-  const uidPurchase = args.next.uid;
+  const mode = { holidays: args.time.holidays, isHandled: args.isHandled };
   return args.bills.map((bill) => {
     const untouched = { uid: bill.uid, bill, changed: false, emptied: null, counterparty_kept: false };
     if (bill.origin === "linked" && !args.linked_cleared?.has(bill.uid)) return untouched;
     if (!purchaseBillIsLive(bill) || invoiceIsFrozen(bill)) return untouched;
-    const start = bill.items.findIndex((r) => r.type === "purchase" && r.uid === uidPurchase);
-    if (start < 0) return untouched;
-    let end = start + 1;
-    while (end < bill.items.length && bill.items[end].path[0] === uidPurchase) end++;
-    const scoped = bill.items.slice(start + 1, end);
-    const { side, prevItems, nextItems } = payableScopedSync(args.prev, args.next);
-    // A dropped pair is the purchase's own removal, so nothing here reports it.
-    const { items: synced, destinations } = syncScopedDestinations(
-      { items: prevItems, destinations: args.prev.destinations },
-      { items: nextItems, destinations: args.next.destinations },
-      scoped,
-      bill.destinations,
-      uidPurchase,
-      side,
-      PAYABLE_PAIR_SIDE,
-      { holidays: args.time.holidays, isHandled: args.isHandled },
-    );
-    const rows = computePurchaseDocumentItemPaths([
-      ...bill.items.slice(0, start + 1),
-      ...followPurchaseParts(synced, scoped, args.prev, args.next),
-      ...bill.items.slice(end),
-    ]);
-    const emptied = emptiedBilling("payable", bill, rows, args.void_contexts.get(bill.uid) ?? null);
+    // `null`: the bill has no block for this purchase (KEPT_SEPARATE.billing_without_initiator_divider).
+    const sync = syncInitiatorToBilling("payable", { prev: args.prev, next: args.next, billing: bill, mode });
+    if (sync === null) return untouched;
+    const emptied = emptiedBilling("payable", bill, sync.rows, args.void_contexts.get(bill.uid) ?? null);
     if (emptied !== null) return { ...untouched, emptied };
-    const { head, counterparty_kept } = mergeBillingHead("payable", purchaseBillSharedFields().doc, args.prev, args.next, bill);
-    const rowsMoved = !sameSharedValue(rows, bill.items) || !sameSharedValue(destinations, bill.destinations);
-    if (!rowsMoved) {
+    const { head, counterparty_kept } = sync;
+    if (!sync.reprices) {
       return Object.keys(head).length === 0
         ? { ...untouched, counterparty_kept }
         : { uid: bill.uid, bill: { ...bill, ...head }, changed: true, emptied: null, counterparty_kept };
     }
-    const priced = priceDocument(rows, {
+    const priced = priceDocument(sync.rows, {
       document: { kind: "purchase_bill", origin: bill.origin },
       tax: { ...args.tax, asOf: bill.date },
-      time: { ...args.time, charge_windows: chargeWindowContext(destinations) },
+      time: { ...args.time, charge_windows: chargeWindowContext(sync.destinations) },
     });
     return {
       uid: bill.uid,
-      bill: { ...bill, ...head, items: priced.items, destinations, totals: withTotal(bill.totals, priced.totals) },
+      bill: { ...bill, ...head, items: priced.items, destinations: sync.destinations, totals: withTotal(bill.totals, priced.totals) },
       changed: true,
       emptied: null,
       counterparty_kept,
