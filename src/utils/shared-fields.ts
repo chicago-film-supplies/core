@@ -873,32 +873,78 @@ export function keepProjectionCollection<P extends Pick<ProjectionCollectionPair
   return next;
 }
 
+// ── Schema pairs: one classifier, memoised per pair (api-cloudrun#1597 4b) ───
+
+/**
+ * The fields two schemas share, split by the unit the merge runs on. Read from
+ * the two schemas by {@link classifySharedFields}, so there is no field list to
+ * drift. Every schema pair (order → invoice, order → fulfillment, purchase →
+ * bill, purchase → receipt) has this shape and is built by {@link schemaPairFields}.
+ */
+export interface SchemaPairFields {
+  /** One `items[]` row, paths relative to the row. */
+  line: readonly SharedField[];
+  /** One `destinations[]` pair, paths relative to the pair. */
+  pair: readonly SharedField[];
+  /** The document itself: every path that crosses an array is excluded. */
+  doc: readonly SharedField[];
+}
+
+const schemaPairMemo = new WeakMap<z.ZodType, WeakMap<z.ZodType, SchemaPairFields>>();
+
+/**
+ * **The ONE author of a schema pair's shared fields**, classified once per
+ * process per `(source, downstream)` instance pair.
+ *
+ * There used to be four, and they had drifted: the purchase → bill doc fields
+ * were filtered by an `items[]` / `destinations[]` prefix rather than by
+ * {@link fieldsUnder}, and were re-classified on every call. The two filters
+ * agree only while no other array is shared; `fieldsUnder(c, "")` is the rule,
+ * because a shared array that is not a row would otherwise reach the doc-level
+ * merge as a single opaque value.
+ *
+ * @param label the pair as it reads in an error, e.g. `"order → invoice"`.
+ * @throws Error when the classification reports a node it could not interpret,
+ *   or a shared value nobody declared — the merge would otherwise skip or copy
+ *   it silently.
+ */
+export function schemaPairFields(label: string, source: z.ZodType, downstream: z.ZodType): SchemaPairFields {
+  let bySource = schemaPairMemo.get(source);
+  const hit = bySource?.get(downstream);
+  if (hit) return hit;
+  const c = classifySharedFields(source, downstream);
+  if (c.unhandled.length > 0) {
+    throw new Error(`${label} shared fields unclassified: ${JSON.stringify(c.unhandled)}`);
+  }
+  if (c.undeclared.length > 0) {
+    throw new Error(
+      `${label} shared fields undeclared — tag each with .meta({ propagate: true }) ` +
+        `or .meta({ propagate: false }) if it is a homonym: ${c.undeclared.join(", ")}`,
+    );
+  }
+  const fields: SchemaPairFields = {
+    line: fieldsUnder(c, "items[]"),
+    pair: fieldsUnder(c, "destinations[]"),
+    doc: fieldsUnder(c, ""),
+  };
+  if (!bySource) {
+    bySource = new WeakMap();
+    schemaPairMemo.set(source, bySource);
+  }
+  bySource.set(downstream, fields);
+  return fields;
+}
+
 // ── The order → fulfillment schema pair (api-cloudrun#989) ──────────────────
 
 /**
- * The fields an order shares with its fulfillment, split by the unit the merge
- * runs on. Read from the two schemas by {@link classifySharedFields}, so there
- * is no field list here to drift.
+ * The fields an order shares with its fulfillment ({@link schemaPairFields}).
  *
  * The invoice sibling is `orderInvoiceSharedFields` in `utils/invoices.ts`.
  * This one lives here rather than in a `utils/fulfillments.ts` sibling because
  * that module is the template-helper namespace for `it.fulfillments` — every
  * export in it becomes a helper a template can call, and a schema-pair
  * classifier is a write-path concern with no document to render.
- */
-export interface OrderFulfillmentSharedFields {
-  /** One `items[]` row, paths relative to the row. */
-  line: readonly SharedField[];
-  /** One `destinations[]` pair, paths relative to the pair. */
-  pair: readonly SharedField[];
-  /** The document itself, every row excluded. */
-  doc: readonly SharedField[];
-}
-
-let orderFulfillmentSharedFieldsMemo: OrderFulfillmentSharedFields | undefined;
-
-/**
- * {@link OrderFulfillmentSharedFields}, classified once per process.
  *
  * ⭐ **Simpler than the invoice pair, and the schema is why.**
  * `Fulfillment.destinations` is `z.array(DocDestination)` — the ORDER's own pair
@@ -913,50 +959,18 @@ let orderFulfillmentSharedFieldsMemo: OrderFulfillmentSharedFields | undefined;
  * that reason. They stay on the caller's unconditional-copy list; the tag says
  * "not a propagated VALUE", not "leave it stale".
  *
- * @throws Error when the classification reports a node it could not interpret —
- *   the merge would otherwise silently skip that field.
+ * @throws Error as {@link schemaPairFields} does.
  */
-export function orderFulfillmentSharedFields(): OrderFulfillmentSharedFields {
-  if (orderFulfillmentSharedFieldsMemo) return orderFulfillmentSharedFieldsMemo;
-  const c = classifySharedFields(OrderSchema, FulfillmentSchema);
-  if (c.unhandled.length > 0) {
-    throw new Error(`order → fulfillment shared fields unclassified: ${JSON.stringify(c.unhandled)}`);
-  }
-  if (c.undeclared.length > 0) {
-    throw new Error(
-      `order → fulfillment shared fields undeclared — tag each with .meta({ propagate: true }) ` +
-        `or .meta({ propagate: false }) if it is a homonym: ${c.undeclared.join(", ")}`,
-    );
-  }
-  orderFulfillmentSharedFieldsMemo = {
-    line: fieldsUnder(c, "items[]"),
-    pair: fieldsUnder(c, "destinations[]"),
-    doc: fieldsUnder(c, ""),
-  };
-  return orderFulfillmentSharedFieldsMemo;
+export function orderFulfillmentSharedFields(): SchemaPairFields {
+  return schemaPairFields("order → fulfillment", OrderSchema, FulfillmentSchema);
 }
 
 // ── The purchase → receipt schema pair (7a C9) ──────────────────────────────
 
 /**
- * The fields a purchase shares with its receipt (`purchase-receipts`), split by
- * the unit the merge runs on — the payable twin of
- * {@link OrderFulfillmentSharedFields}, and the same shape for the same reason.
- */
-export interface PurchaseReceiptSharedFields {
-  /** One `items[]` row, paths relative to the row. */
-  line: readonly SharedField[];
-  /** One `destinations[]` pair, paths relative to the pair. */
-  pair: readonly SharedField[];
-  /** The document itself, every row excluded. */
-  doc: readonly SharedField[];
-}
-
-let purchaseReceiptSharedFieldsMemo: PurchaseReceiptSharedFields | undefined;
-
-/**
- * {@link PurchaseReceiptSharedFields}, classified once per process, over
- * `classifySharedFields(PurchaseSchema, PurchaseReceiptSchema)`.
+ * The fields a purchase shares with its receipt (`purchase-receipts`), over
+ * {@link schemaPairFields} — the payable twin of
+ * {@link orderFulfillmentSharedFields}, and the same shape for the same reason.
  *
  * As on the fulfillment, `PurchaseReceipt.destinations` is the purchase's own
  * pair schema, so the three arguments to {@link mergeSharedFields} are already in
@@ -974,28 +988,10 @@ let purchaseReceiptSharedFieldsMemo: PurchaseReceiptSharedFields | undefined;
  * writer sets them unconditionally, as it does a fulfillment's `number` and
  * `status`.
  *
- * @throws Error when the classification reports a node it could not interpret
- *   or a shared value nobody declared — the merge would otherwise skip or copy it
- *   silently.
+ * @throws Error as {@link schemaPairFields} does.
  */
-export function purchaseReceiptSharedFields(): PurchaseReceiptSharedFields {
-  if (purchaseReceiptSharedFieldsMemo) return purchaseReceiptSharedFieldsMemo;
-  const c = classifySharedFields(PurchaseSchema, PurchaseReceiptSchema);
-  if (c.unhandled.length > 0) {
-    throw new Error(`purchase → receipt shared fields unclassified: ${JSON.stringify(c.unhandled)}`);
-  }
-  if (c.undeclared.length > 0) {
-    throw new Error(
-      `purchase → receipt shared fields undeclared — tag each with .meta({ propagate: true }) ` +
-        `or .meta({ propagate: false }) if it is a homonym: ${c.undeclared.join(", ")}`,
-    );
-  }
-  purchaseReceiptSharedFieldsMemo = {
-    line: fieldsUnder(c, "items[]"),
-    pair: fieldsUnder(c, "destinations[]"),
-    doc: fieldsUnder(c, ""),
-  };
-  return purchaseReceiptSharedFieldsMemo;
+export function purchaseReceiptSharedFields(): SchemaPairFields {
+  return schemaPairFields("purchase → receipt", PurchaseSchema, PurchaseReceiptSchema);
 }
 
 /**

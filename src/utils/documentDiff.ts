@@ -198,8 +198,7 @@ import {
 import type { LineItem } from "./orders.ts";
 import {
   projectPurchaseLineForBill,
-  purchaseBillSharedDocFields,
-  purchaseBillSharedLineFields,
+  purchaseBillSharedFields,
 } from "./purchase-documents.ts";
 import { formulaMoneyMismatch } from "../schemas/_line-money.ts";
 import type { PricingFormulas } from "./price-document.ts";
@@ -1277,10 +1276,10 @@ const DIFF_SIDES: Readonly<Record<Side, DiffSideData>> = {
       // replacement bill would otherwise report `out_of_service` on every row.
       projectLine: (initiatorLine, billingLine) =>
         projectPurchaseLineForBill(initiatorLine as PurchaseItem, billingLine.quantity ?? 0) as unknown as LineItem,
-      sharedLineFields: purchaseBillSharedLineFields,
+      sharedLineFields: () => purchaseBillSharedFields().line,
       ownMoney: linkedTimeLineMoney,
     },
-    docFields: { billing: purchaseBillSharedDocFields, custody: () => purchaseReceiptSharedFields().doc },
+    docFields: { billing: () => purchaseBillSharedFields().doc, custody: () => purchaseReceiptSharedFields().doc },
   },
 };
 

@@ -41495,7 +41495,7 @@ it stays an operator's act.
 
 **Parameters**
 
-- `fields` — The side's shared document fields (`orderInvoiceSharedFields().doc`, `purchaseBillSharedDocFields()`)
+- `fields` — The side's shared document fields (`orderInvoiceSharedFields().doc`, `purchaseBillSharedFields().doc`)
 
 ### `resyncRefusal(side: Side, billing: typeLiteral, scope: "whole" | "lines"): string | null`
 
@@ -47019,20 +47019,6 @@ interface OrderInvoiceFieldSync {
 }
 ```
 
-### `OrderInvoiceSharedFields`
-
-The fields an order shares with an invoice, split by the unit the merge runs
-on. Read from the two schemas by {@link classifySharedFields}, so there is no
-field list here to drift.
-
-```ts
-interface OrderInvoiceSharedFields {
-  line: readonly SharedField[];
-  pair: readonly SharedField[];
-  doc: readonly SharedField[];
-}
-```
-
 ### `OrderLineClaimIssue`
 
 One move pointer a write must refuse — see {@link orderLineClaimIssues}.
@@ -48218,9 +48204,10 @@ Check whether any line item is a rental.
 
 Check whether any pre-tax line item has taxes applied.
 
-### `orderInvoiceSharedFields(): OrderInvoiceSharedFields`
+### `orderInvoiceSharedFields(): SchemaPairFields`
 
-{@link OrderInvoiceSharedFields}, classified once per process.
+The fields an order shares with an invoice ({@link schemaPairFields}), split
+by the unit the merge runs on.
 
 ### `orderLineClaimIssues(items: readonly parenthesized[], orderLines: fnOrConstructor, _: unknown, _: unknown): OrderLineClaimIssue[]`
 
@@ -57394,20 +57381,12 @@ untouched invoice line follows its order line. A partial bill differs on
 `utils/purchase-documents.ts` (which re-exports it) because that module
 imports this one.
 
-### `purchaseBillSharedDocFields(): readonly SharedField[]`
+### `purchaseBillSharedFields(): SchemaPairFields`
 
-The document-level fields a purchase and its bill share, read off the two
-schemas as the line fields are. Every entry comes off the classification, so a
-new shared key is compared by construction.
-
-### `purchaseBillSharedLineFields(): readonly SharedField[]`
-
-The line fields the purchase → bill merge follows, read off the two schemas
-(fail-closed: an undeclared shared key throws, as on the order side).
-
-### `purchaseBillSharedPairFields(): readonly SharedField[]`
-
-The pair fields the purchase → bill merge follows, read off the two schemas.
+The fields a purchase shares with its bill ({@link schemaPairFields}): the
+line fields the purchase → bill merge follows, the pair fields, and the
+document-level fields the head merge and the diff compare. Fail-closed: an
+undeclared shared key throws, as on the order side.
 
 ### `purchaseBillingFold(documents: PurchaseBilledDocuments): BilledByPath`
 
@@ -59182,26 +59161,6 @@ The meta key that marks a field as written by a derivation.
 const DERIVED_META_KEY: "derived";
 ```
 
-### `OrderFulfillmentSharedFields`
-
-The fields an order shares with its fulfillment, split by the unit the merge
-runs on. Read from the two schemas by {@link classifySharedFields}, so there
-is no field list here to drift.
-
-The invoice sibling is `orderInvoiceSharedFields` in `utils/invoices.ts`.
-This one lives here rather than in a `utils/fulfillments.ts` sibling because
-that module is the template-helper namespace for `it.fulfillments` — every
-export in it becomes a helper a template can call, and a schema-pair
-classifier is a write-path concern with no document to render.
-
-```ts
-interface OrderFulfillmentSharedFields {
-  line: readonly SharedField[];
-  pair: readonly SharedField[];
-  doc: readonly SharedField[];
-}
-```
-
 ### `PROPAGATE_META_KEY`
 
 The meta key that declares how a shared field propagates — `true` for an
@@ -59228,20 +59187,6 @@ interface ProjectionCollectionPair {
 }
 ```
 
-### `PurchaseReceiptSharedFields`
-
-The fields a purchase shares with its receipt (`purchase-receipts`), split by
-the unit the merge runs on — the payable twin of
-{@link OrderFulfillmentSharedFields}, and the same shape for the same reason.
-
-```ts
-interface PurchaseReceiptSharedFields {
-  line: readonly SharedField[];
-  pair: readonly SharedField[];
-  doc: readonly SharedField[];
-}
-```
-
 ### `SHARED_GROUP_META_KEY`
 
 The meta key that puts a shared scalar — or a `shared: "value"` field — in a
@@ -59262,6 +59207,21 @@ no identity apart from their position, so the array is taken or kept as a unit.
 
 ```ts
 const SHARED_META_KEY: "shared";
+```
+
+### `SchemaPairFields`
+
+The fields two schemas share, split by the unit the merge runs on. Read from
+the two schemas by {@link classifySharedFields}, so there is no field list to
+drift. Every schema pair (order → invoice, order → fulfillment, purchase →
+bill, purchase → receipt) has this shape and is built by {@link schemaPairFields}.
+
+```ts
+interface SchemaPairFields {
+  line: readonly SharedField[];
+  pair: readonly SharedField[];
+  doc: readonly SharedField[];
+}
 ```
 
 ### `SharedField`
@@ -59431,9 +59391,15 @@ unedited row.
 
 Pure: returns a new value, never mutates its arguments.
 
-### `orderFulfillmentSharedFields(): OrderFulfillmentSharedFields`
+### `orderFulfillmentSharedFields(): SchemaPairFields`
 
-{@link OrderFulfillmentSharedFields}, classified once per process.
+The fields an order shares with its fulfillment ({@link schemaPairFields}).
+
+The invoice sibling is `orderInvoiceSharedFields` in `utils/invoices.ts`.
+This one lives here rather than in a `utils/fulfillments.ts` sibling because
+that module is the template-helper namespace for `it.fulfillments` — every
+export in it becomes a helper a template can call, and a schema-pair
+classifier is a write-path concern with no document to render.
 
 ⭐ **Simpler than the invoice pair, and the schema is why.**
 `Fulfillment.destinations` is `z.array(DocDestination)` — the ORDER's own pair
@@ -59448,10 +59414,11 @@ order's number, and `FulfillmentSchema` reuses `ORDER_STATUSES` for exactly
 that reason. They stay on the caller's unconditional-copy list; the tag says
 "not a propagated VALUE", not "leave it stale".
 
-### `purchaseReceiptSharedFields(): PurchaseReceiptSharedFields`
+### `purchaseReceiptSharedFields(): SchemaPairFields`
 
-{@link PurchaseReceiptSharedFields}, classified once per process, over
-`classifySharedFields(PurchaseSchema, PurchaseReceiptSchema)`.
+The fields a purchase shares with its receipt (`purchase-receipts`), over
+{@link schemaPairFields} — the payable twin of
+{@link orderFulfillmentSharedFields}, and the same shape for the same reason.
 
 As on the fulfillment, `PurchaseReceipt.destinations` is the purchase's own
 pair schema, so the three arguments to {@link mergeSharedFields} are already in
@@ -59515,6 +59482,22 @@ window it cannot count.
 ### `sameSharedValue(a: unknown, b: unknown): boolean`
 
 Do two values state the same thing? See {@link canonicalizePayload}.
+
+### `schemaPairFields(label: string, source: z.ZodType, downstream: z.ZodType): SchemaPairFields`
+
+**The ONE author of a schema pair's shared fields**, classified once per
+process per `(source, downstream)` instance pair.
+
+There used to be four, and they had drifted: the purchase → bill doc fields
+were filtered by an `items[]` / `destinations[]` prefix rather than by
+{@link fieldsUnder}, and were re-classified on every call. The two filters
+agree only while no other array is shared; `fieldsUnder(c, "")` is the rule,
+because a shared array that is not a row would otherwise reach the doc-level
+merge as a single opaque value.
+
+**Parameters**
+
+- `label` — the pair as it reads in an error, e.g. `"order → invoice"`.
 
 ## `@cfs/core/utils/stored-only-rows`
 

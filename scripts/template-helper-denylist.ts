@@ -683,6 +683,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "purchaseReceiptSharedFields",
     "resolveMergedPairDates",
     "sameSharedValue",
+    "schemaPairFields",
   ],
   // `utils/quantityAccounting.ts` sums what an order's SIBLING invoices bill
   // (api-cloudrun#680). Every export needs the order and all of its linked
@@ -916,8 +917,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "billLineCredited",
     "billLineCreditMoney",
     "purchaseLineKey",
-    "purchaseBillSharedLineFields",
-    "purchaseBillSharedPairFields",
+    "purchaseBillSharedFields",
     "purchaseScopeDivider",
     // The W4K re-key author and its pointer rewrite: a migration's and a writer's.
     "rekeyPayableLines",

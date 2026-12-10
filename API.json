@@ -19569,7 +19569,7 @@
           "paramTags": [
             {
               "name": "fields",
-              "doc": "The side's shared document fields (`orderInvoiceSharedFields().doc`, `purchaseBillSharedDocFields()`)"
+              "doc": "The side's shared document fields (`orderInvoiceSharedFields().doc`, `purchaseBillSharedFields().doc`)"
             }
           ],
           "returnsTag": null
@@ -22676,12 +22676,6 @@
         },
         {
           "kind": "interface",
-          "name": "OrderInvoiceSharedFields",
-          "declaration": "interface OrderInvoiceSharedFields {\n  line: readonly SharedField[];\n  pair: readonly SharedField[];\n  doc: readonly SharedField[];\n}",
-          "doc": "The fields an order shares with an invoice, split by the unit the merge runs\non. Read from the two schemas by {@link classifySharedFields}, so there is no\nfield list here to drift."
-        },
-        {
-          "kind": "interface",
           "name": "OrderLineClaimIssue",
           "declaration": "interface OrderLineClaimIssue {\n  index: number;\n  path: string[];\n  claimed_path: string[];\n  reason: \"outside_order_block\" | \"not_a_line\" | \"order_unknown\";\n}",
           "doc": "One move pointer a write must refuse — see {@link orderLineClaimIssues}."
@@ -23351,8 +23345,8 @@
         {
           "kind": "function",
           "name": "orderInvoiceSharedFields",
-          "signature": "orderInvoiceSharedFields(): OrderInvoiceSharedFields",
-          "doc": "{@link OrderInvoiceSharedFields}, classified once per process.",
+          "signature": "orderInvoiceSharedFields(): SchemaPairFields",
+          "doc": "The fields an order shares with an invoice ({@link schemaPairFields}), split\nby the unit the merge runs on.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -28140,25 +28134,9 @@
         },
         {
           "kind": "function",
-          "name": "purchaseBillSharedDocFields",
-          "signature": "purchaseBillSharedDocFields(): readonly SharedField[]",
-          "doc": "The document-level fields a purchase and its bill share, read off the two\nschemas as the line fields are. Every entry comes off the classification, so a\nnew shared key is compared by construction.",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
-          "name": "purchaseBillSharedLineFields",
-          "signature": "purchaseBillSharedLineFields(): readonly SharedField[]",
-          "doc": "The line fields the purchase → bill merge follows, read off the two schemas\n(fail-closed: an undeclared shared key throws, as on the order side).",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
-          "name": "purchaseBillSharedPairFields",
-          "signature": "purchaseBillSharedPairFields(): readonly SharedField[]",
-          "doc": "The pair fields the purchase → bill merge follows, read off the two schemas.",
+          "name": "purchaseBillSharedFields",
+          "signature": "purchaseBillSharedFields(): SchemaPairFields",
+          "doc": "The fields a purchase shares with its bill ({@link schemaPairFields}): the\nline fields the purchase → bill merge follows, the pair fields, and the\ndocument-level fields the head merge and the diff compare. Fail-closed: an\nundeclared shared key throws, as on the order side.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -29219,12 +29197,6 @@
           "doc": "The meta key that marks a field as written by a derivation."
         },
         {
-          "kind": "interface",
-          "name": "OrderFulfillmentSharedFields",
-          "declaration": "interface OrderFulfillmentSharedFields {\n  line: readonly SharedField[];\n  pair: readonly SharedField[];\n  doc: readonly SharedField[];\n}",
-          "doc": "The fields an order shares with its fulfillment, split by the unit the merge\nruns on. Read from the two schemas by {@link classifySharedFields}, so there\nis no field list here to drift.\n\nThe invoice sibling is `orderInvoiceSharedFields` in `utils/invoices.ts`.\nThis one lives here rather than in a `utils/fulfillments.ts` sibling because\nthat module is the template-helper namespace for `it.fulfillments` — every\nexport in it becomes a helper a template can call, and a schema-pair\nclassifier is a write-path concern with no document to render."
-        },
-        {
           "kind": "variable",
           "name": "PROPAGATE_META_KEY",
           "declaration": "const PROPAGATE_META_KEY: \"propagate\";",
@@ -29237,12 +29209,6 @@
           "doc": "A projection pair as far as {@link deriveProjectionCollection} reads it."
         },
         {
-          "kind": "interface",
-          "name": "PurchaseReceiptSharedFields",
-          "declaration": "interface PurchaseReceiptSharedFields {\n  line: readonly SharedField[];\n  pair: readonly SharedField[];\n  doc: readonly SharedField[];\n}",
-          "doc": "The fields a purchase shares with its receipt (`purchase-receipts`), split by\nthe unit the merge runs on — the payable twin of\n{@link OrderFulfillmentSharedFields}, and the same shape for the same reason."
-        },
-        {
           "kind": "variable",
           "name": "SHARED_GROUP_META_KEY",
           "declaration": "const SHARED_GROUP_META_KEY: \"shared_group\";",
@@ -29253,6 +29219,12 @@
           "name": "SHARED_META_KEY",
           "declaration": "const SHARED_META_KEY: \"shared\";",
           "doc": "The meta key that marks a value merged whole: `.meta({ shared: \"value\" })`.\n\nFor a uid-less object array, which is neither a row array (no identity to match\nrows by) nor an array of scalars. `charge_windows` is the case: its windows have\nno identity apart from their position, so the array is taken or kept as a unit."
+        },
+        {
+          "kind": "interface",
+          "name": "SchemaPairFields",
+          "declaration": "interface SchemaPairFields {\n  line: readonly SharedField[];\n  pair: readonly SharedField[];\n  doc: readonly SharedField[];\n}",
+          "doc": "The fields two schemas share, split by the unit the merge runs on. Read from\nthe two schemas by {@link classifySharedFields}, so there is no field list to\ndrift. Every schema pair (order → invoice, order → fulfillment, purchase →\nbill, purchase → receipt) has this shape and is built by {@link schemaPairFields}."
         },
         {
           "kind": "interface",
@@ -29342,16 +29314,16 @@
         {
           "kind": "function",
           "name": "orderFulfillmentSharedFields",
-          "signature": "orderFulfillmentSharedFields(): OrderFulfillmentSharedFields",
-          "doc": "{@link OrderFulfillmentSharedFields}, classified once per process.\n\n⭐ **Simpler than the invoice pair, and the schema is why.**\n`Fulfillment.destinations` is `z.array(DocDestination)` — the ORDER's own pair\nschema — so all three arguments to {@link mergeSharedFields} are already in\nthe downstream shape and there is no `toInvoiceDestinationPair` analogue to\nwrite, and no `uid_order` to key on. Pairs match on `pair.uid` alone.\n\n⚠️ **`number` and `status` classify as `homonym` and the merge therefore skips\nthem, which is correct and is NOT the whole story.** On a fulfillment both are\ngenuine copies of the order's — the uid IS the order's uid, the number IS the\norder's number, and `FulfillmentSchema` reuses `ORDER_STATUSES` for exactly\nthat reason. They stay on the caller's unconditional-copy list; the tag says\n\"not a propagated VALUE\", not \"leave it stale\".",
+          "signature": "orderFulfillmentSharedFields(): SchemaPairFields",
+          "doc": "The fields an order shares with its fulfillment ({@link schemaPairFields}).\n\nThe invoice sibling is `orderInvoiceSharedFields` in `utils/invoices.ts`.\nThis one lives here rather than in a `utils/fulfillments.ts` sibling because\nthat module is the template-helper namespace for `it.fulfillments` — every\nexport in it becomes a helper a template can call, and a schema-pair\nclassifier is a write-path concern with no document to render.\n\n⭐ **Simpler than the invoice pair, and the schema is why.**\n`Fulfillment.destinations` is `z.array(DocDestination)` — the ORDER's own pair\nschema — so all three arguments to {@link mergeSharedFields} are already in\nthe downstream shape and there is no `toInvoiceDestinationPair` analogue to\nwrite, and no `uid_order` to key on. Pairs match on `pair.uid` alone.\n\n⚠️ **`number` and `status` classify as `homonym` and the merge therefore skips\nthem, which is correct and is NOT the whole story.** On a fulfillment both are\ngenuine copies of the order's — the uid IS the order's uid, the number IS the\norder's number, and `FulfillmentSchema` reuses `ORDER_STATUSES` for exactly\nthat reason. They stay on the caller's unconditional-copy list; the tag says\n\"not a propagated VALUE\", not \"leave it stale\".",
           "paramTags": [],
           "returnsTag": null
         },
         {
           "kind": "function",
           "name": "purchaseReceiptSharedFields",
-          "signature": "purchaseReceiptSharedFields(): PurchaseReceiptSharedFields",
-          "doc": "{@link PurchaseReceiptSharedFields}, classified once per process, over\n`classifySharedFields(PurchaseSchema, PurchaseReceiptSchema)`.\n\nAs on the fulfillment, `PurchaseReceipt.destinations` is the purchase's own\npair schema, so the three arguments to {@link mergeSharedFields} are already in\nthe receipt's shape and pairs match on `pair.uid` alone.\n\n⚠️ **`quantity` keeps the purchase's `stated_total` group, and on this pair the\ngroup has ONE member.** The receipt carries no `amount_cents` or\n`out_of_service`, so the group decides the physical quantity alone, which is\nexactly the per-field rule: an untouched row follows the purchase, a row the\nreceiver edited keeps its count.\n\n⚠️ **`number`, `status` and `reference` are homonyms here and the merge skips\nthem**: the purchase tags them `propagate: false` for its bills, and a tag on\neither schema decides. On a receipt they are copies of the purchase's, so the\nwriter sets them unconditionally, as it does a fulfillment's `number` and\n`status`.",
+          "signature": "purchaseReceiptSharedFields(): SchemaPairFields",
+          "doc": "The fields a purchase shares with its receipt (`purchase-receipts`), over\n{@link schemaPairFields} — the payable twin of\n{@link orderFulfillmentSharedFields}, and the same shape for the same reason.\n\nAs on the fulfillment, `PurchaseReceipt.destinations` is the purchase's own\npair schema, so the three arguments to {@link mergeSharedFields} are already in\nthe receipt's shape and pairs match on `pair.uid` alone.\n\n⚠️ **`quantity` keeps the purchase's `stated_total` group, and on this pair the\ngroup has ONE member.** The receipt carries no `amount_cents` or\n`out_of_service`, so the group decides the physical quantity alone, which is\nexactly the per-field rule: an untouched row follows the purchase, a row the\nreceiver edited keeps its count.\n\n⚠️ **`number`, `status` and `reference` are homonyms here and the merge skips\nthem**: the purchase tags them `propagate: false` for its bills, and a tag on\neither schema decides. On a receipt they are copies of the purchase's, so the\nwriter sets them unconditionally, as it does a fulfillment's `number` and\n`status`.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -29390,6 +29362,19 @@
           "signature": "sameSharedValue(a: unknown, b: unknown): boolean",
           "doc": "Do two values state the same thing? See {@link canonicalizePayload}.",
           "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "schemaPairFields",
+          "signature": "schemaPairFields(label: string, source: z.ZodType, downstream: z.ZodType): SchemaPairFields",
+          "doc": "**The ONE author of a schema pair's shared fields**, classified once per\nprocess per `(source, downstream)` instance pair.\n\nThere used to be four, and they had drifted: the purchase → bill doc fields\nwere filtered by an `items[]` / `destinations[]` prefix rather than by\n{@link fieldsUnder}, and were re-classified on every call. The two filters\nagree only while no other array is shared; `fieldsUnder(c, \"\")` is the rule,\nbecause a shared array that is not a row would otherwise reach the doc-level\nmerge as a single opaque value.",
+          "paramTags": [
+            {
+              "name": "label",
+              "doc": "the pair as it reads in an error, e.g. `\"order → invoice\"`."
+            }
+          ],
           "returnsTag": null
         }
       ]

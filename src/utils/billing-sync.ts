@@ -55,7 +55,7 @@ export interface BillingHeadMerge {
  * counterparty when following would change the Xero contact, so re-addressing
  * it stays an operator's act.
  *
- * @param fields - The side's shared document fields (`orderInvoiceSharedFields().doc`, `purchaseBillSharedDocFields()`)
+ * @param fields - The side's shared document fields (`orderInvoiceSharedFields().doc`, `purchaseBillSharedFields().doc`)
  */
 export function mergeBillingHead(
   side: Side,

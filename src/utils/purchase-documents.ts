@@ -71,7 +71,7 @@ import {
   type PathForwardMap,
   sliceSubstitutedFor,
 } from "./substitutions.ts";
-import { keepProjectionCollection, classifySharedFields, fieldsUnder, sameSharedValue, type SharedField } from "./shared-fields.ts";
+import { keepProjectionCollection, sameSharedValue, type SchemaPairFields, schemaPairFields, type SharedField } from "./shared-fields.ts";
 import { type EmptiedBilling, emptiedBilling, mergeBillingHead } from "./billing-sync.ts";
 import type { CreditableContext } from "./document-actions.ts";
 import {
@@ -893,35 +893,14 @@ function purchaseScopeBlock(
 
 // ── The purchase → bill sync ───────────────────────────────────
 
-let billFields: readonly SharedField[] | null = null;
-
 /**
- * The line fields the purchase → bill merge follows, read off the two schemas
- * (fail-closed: an undeclared shared key throws, as on the order side).
+ * The fields a purchase shares with its bill ({@link schemaPairFields}): the
+ * line fields the purchase → bill merge follows, the pair fields, and the
+ * document-level fields the head merge and the diff compare. Fail-closed: an
+ * undeclared shared key throws, as on the order side.
  */
-export function purchaseBillSharedLineFields(): readonly SharedField[] {
-  if (billFields !== null) return billFields;
-  const c = classifySharedFields(PurchaseSchema, PurchaseBillSchema);
-  if (c.unhandled.length > 0 || c.undeclared.length > 0) {
-    throw new Error(
-      `purchase → bill shared fields are not all declared: unhandled ${JSON.stringify(c.unhandled)}, ` +
-        `undeclared ${JSON.stringify(c.undeclared)}`,
-    );
-  }
-  billFields = fieldsUnder(c, "items[]");
-  return billFields;
-}
-
-/**
- * The document-level fields a purchase and its bill share, read off the two
- * schemas as the line fields are. Every entry comes off the classification, so a
- * new shared key is compared by construction.
- */
-export function purchaseBillSharedDocFields(): readonly SharedField[] {
-  purchaseBillSharedLineFields();
-  return classifySharedFields(PurchaseSchema, PurchaseBillSchema).fields.filter((f) =>
-    !f.path.startsWith("items[]") && !f.path.startsWith("destinations[]")
-  );
+export function purchaseBillSharedFields(): SchemaPairFields {
+  return schemaPairFields("purchase → bill", PurchaseSchema, PurchaseBillSchema);
 }
 
 let timeFields: readonly SharedField[] | null = null;
@@ -939,7 +918,7 @@ let timeFields: readonly SharedField[] | null = null;
  */
 function timeLineFields(): readonly SharedField[] {
   if (timeFields !== null) return timeFields;
-  timeFields = purchaseBillSharedLineFields().filter((f) => f.path !== "amount_cents");
+  timeFields = purchaseBillSharedFields().line.filter((f) => f.path !== "amount_cents");
   return timeFields;
 }
 
@@ -1057,7 +1036,7 @@ export function payableScopedSync(prev: Purchase, next: Purchase): {
       return row !== undefined && row.type !== "destination" && row.type !== "group" &&
           (row.price.price_formula.basis === "time" || lineKindOf(row) === "rate")
         ? timeLineFields()
-        : purchaseBillSharedLineFields();
+        : purchaseBillSharedFields().line;
     },
   };
   return { side, prevItems, nextItems };
@@ -1124,18 +1103,8 @@ function purchasePairForBill(pair: PurchaseDestination, uidPurchase: string): Pu
   return { uid_source: uidPurchase, ...pair };
 }
 
-let billPairFields: readonly SharedField[] | null = null;
-
-/** The pair fields the purchase → bill merge follows, read off the two schemas. */
-export function purchaseBillSharedPairFields(): readonly SharedField[] {
-  if (billPairFields !== null) return billPairFields;
-  purchaseBillSharedLineFields();
-  billPairFields = fieldsUnder(classifySharedFields(PurchaseSchema, PurchaseBillSchema), "destinations[]");
-  return billPairFields;
-}
-
 const PAYABLE_PAIR_SIDE: ScopedPairSide<PurchaseDestination, PurchaseDocDestination> = {
-  fields: purchaseBillSharedPairFields,
+  fields: () => purchaseBillSharedFields().pair,
   project: purchasePairForBill,
   settleCollection: keepProjectionCollection,
 };
@@ -1226,7 +1195,7 @@ export function syncPurchaseToBills(args: SyncPurchaseToBillsArgs): PurchaseBill
     ]);
     const emptied = emptiedBilling("payable", bill, rows, args.void_contexts.get(bill.uid) ?? null);
     if (emptied !== null) return { ...untouched, emptied };
-    const { head, counterparty_kept } = mergeBillingHead("payable", purchaseBillSharedDocFields(), args.prev, args.next, bill);
+    const { head, counterparty_kept } = mergeBillingHead("payable", purchaseBillSharedFields().doc, args.prev, args.next, bill);
     const rowsMoved = !sameSharedValue(rows, bill.items) || !sameSharedValue(destinations, bill.destinations);
     if (!rowsMoved) {
       return Object.keys(head).length === 0

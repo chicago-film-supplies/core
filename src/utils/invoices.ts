@@ -115,10 +115,10 @@ import { invoiceIsFrozen, type InvoiceSettledTotals } from "../schemas/_invoice-
 import { canonicalChargeWindows, chicagoDaysBetween } from "./dates.ts";
 import {
   deriveProjectionCollection,
-  classifySharedFields,
-  fieldsUnder,
   mergeSharedFields,
   resolveMergedPairDates,
+  type SchemaPairFields,
+  schemaPairFields,
   type SharedField,
 } from "./shared-fields.ts";
 import { agingBucketOf, type InvoiceAging } from "../schemas/mod.ts";
@@ -1052,45 +1052,13 @@ export function liveInvoiceAnchors(
 // ── Per-field sync — the ONLY mode (api-cloudrun#890) ───────────
 
 /**
- * The fields an order shares with an invoice, split by the unit the merge runs
- * on. Read from the two schemas by {@link classifySharedFields}, so there is no
- * field list here to drift.
- */
-export interface OrderInvoiceSharedFields {
-  /** One `items[]` row, paths relative to the row. */
-  line: readonly SharedField[];
-  /** One `destinations[]` pair, paths relative to the pair. */
-  pair: readonly SharedField[];
-  /** The document itself, every row excluded. */
-  doc: readonly SharedField[];
-}
-
-let orderInvoiceSharedFieldsMemo: OrderInvoiceSharedFields | undefined;
-
-/**
- * {@link OrderInvoiceSharedFields}, classified once per process.
+ * The fields an order shares with an invoice ({@link schemaPairFields}), split
+ * by the unit the merge runs on.
  *
- * @throws Error when the classification reports a node it could not interpret —
- *   the merge would otherwise silently skip that field.
+ * @throws Error as {@link schemaPairFields} does.
  */
-export function orderInvoiceSharedFields(): OrderInvoiceSharedFields {
-  if (orderInvoiceSharedFieldsMemo) return orderInvoiceSharedFieldsMemo;
-  const c = classifySharedFields(OrderSchema, InvoiceSchema);
-  if (c.unhandled.length > 0) {
-    throw new Error(`order → invoice shared fields unclassified: ${JSON.stringify(c.unhandled)}`);
-  }
-  if (c.undeclared.length > 0) {
-    throw new Error(
-      `order → invoice shared fields undeclared — tag each with .meta({ propagate: true }) ` +
-        `or .meta({ propagate: false }) if it is a homonym: ${c.undeclared.join(", ")}`,
-    );
-  }
-  orderInvoiceSharedFieldsMemo = {
-    line: fieldsUnder(c, "items[]"),
-    pair: fieldsUnder(c, "destinations[]"),
-    doc: fieldsUnder(c, ""),
-  };
-  return orderInvoiceSharedFieldsMemo;
+export function orderInvoiceSharedFields(): SchemaPairFields {
+  return schemaPairFields("order → invoice", OrderSchema, InvoiceSchema);
 }
 
 /**

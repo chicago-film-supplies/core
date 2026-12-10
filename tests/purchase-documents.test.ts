@@ -18,7 +18,7 @@ import {
   type PurchaseBilledDocuments,
   projectPurchaseLineToBillLine,
   purchaseBillIsLive,
-  purchaseBillSharedLineFields,
+  purchaseBillSharedFields,
   purchaseCreditIsLive,
   purchaseDocumentScope,
   billedPoolCreditMoney,
@@ -527,8 +527,8 @@ function purchaseDoc(items: PurchaseItem[]): Purchase {
   };
 }
 
-Deno.test("purchaseBillSharedLineFields: price follows as formula ATOM + rates VALUE + discount terms; quantity, amount, the stated gross and the out-of-service link as ONE group", () => {
-  const fields = purchaseBillSharedLineFields();
+Deno.test("purchaseBillSharedFields().line: price follows as formula ATOM + rates VALUE + discount terms; quantity, amount, the stated gross and the out-of-service link as ONE group", () => {
+  const fields = purchaseBillSharedFields().line;
   const kinds = Object.fromEntries(fields.map((f) => [f.path, f.kind]));
   assertEquals(kinds["price.price_formula"], "atom");
   assertEquals(kinds["price.rates"], "propagated");

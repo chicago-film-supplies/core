@@ -1,4 +1,4 @@
-import { assert, assertEquals } from "@std/assert";
+import { assert, assertEquals, assertThrows } from "@std/assert";
 import { businessDayWindows, fdwPrice, FORMULAS, legacyPrice } from "./helpers/formulas.ts";
 import { z } from "zod";
 import {
@@ -8,17 +8,22 @@ import {
   InvoiceSchema,
   OrderDocLineItem,
   OrderSchema,
+  PurchaseBillSchema,
+  PurchaseSchema,
 } from "../src/schemas/mod.ts";
 import type { LineItem } from "../src/utils/orders.ts";
 import { type PriceDocumentContext, priceDocument } from "../src/utils/price-document.ts";
 import { orderInvoiceSharedFields, projectOrderItemToInvoiceItem } from "../src/utils/invoices.ts";
+import { purchaseBillSharedFields } from "../src/utils/purchase-documents.ts";
 import {
   classifySharedFields,
   fieldsUnder,
   mergeSharedFields,
   orderFulfillmentSharedFields,
+  purchaseReceiptSharedFields,
   resolveMergedPairDates,
   sameSharedValue,
+  schemaPairFields,
   type SharedField,
   type SharedFieldClassification,
 } from "../src/utils/shared-fields.ts";
@@ -226,6 +231,74 @@ Deno.test("orderFulfillmentSharedFields: classified once, grouped by merge unit"
       "homonym created_at",
       "homonym updated_at",
     ],
+  );
+});
+
+// ── schemaPairFields: the ONE author of a pair's {line, pair, doc} (api-cloudrun#1597 4b)
+//
+// It replaced four accessors. Their output was snapshotted before the edit and
+// diffed after: byte-identical for all four pairs (2026-12-10). What these tests
+// hold is what the merge changed: one memo per pair, one doc rule.
+
+const PAIRS = {
+  "order → invoice": orderInvoiceSharedFields,
+  "order → fulfillment": orderFulfillmentSharedFields,
+  "purchase → receipt": purchaseReceiptSharedFields,
+  "purchase → bill": purchaseBillSharedFields,
+};
+
+Deno.test("schemaPairFields: every pair is classified once, and no two pairs share a memo", () => {
+  const seen = new Set<unknown>();
+  for (const [label, accessor] of Object.entries(PAIRS)) {
+    const a = accessor();
+    assert(a === accessor(), `${label}: memoized`);
+    assert(!seen.has(a), `${label}: its own memo entry`);
+    seen.add(a);
+    assert(a.line.length > 0 && a.pair.length > 0 && a.doc.length > 0, `${label}: every unit reached`);
+  }
+  // The memo is keyed on the schema INSTANCES, so the named accessor and a
+  // direct call over the same two schemas are one classification.
+  assert(schemaPairFields("any label", PurchaseSchema, PurchaseBillSchema) === purchaseBillSharedFields());
+});
+
+Deno.test("schemaPairFields: doc excludes EVERY array path, not just items[] and destinations[]", () => {
+  // The old purchase → bill doc accessor filtered by those two prefixes. Plant a
+  // third row array: the doc rule must drop it, and the line rule must not see it.
+  const tagged = z.string().meta({ propagate: true });
+  const build = () =>
+    z.strictObject({
+      head: tagged,
+      items: z.array(z.strictObject({ uid: z.string(), name: tagged })),
+      extras: z.array(z.strictObject({ uid: z.string(), note: tagged })),
+    });
+  const f = schemaPairFields("planted", build(), build());
+  assertEquals(f.doc.map((x) => x.path), ["head"]);
+  assertEquals(f.line.map((x) => x.path), ["name"]);
+  // Control: the classification DID reach the third array, so the doc rule is
+  // what dropped it.
+  assert(classifySharedFields(build(), build()).fields.some((x) => x.path === "extras[].note"));
+
+  for (const [label, accessor] of Object.entries(PAIRS)) {
+    assertEquals(accessor().doc.filter((x) => x.path.includes("[]")), [], label);
+  }
+});
+
+Deno.test("schemaPairFields: purchase → bill shares no array besides items[] and destinations[]", () => {
+  // While this holds, the old prefix filter and fieldsUnder(c, "") give the same
+  // doc set. If a shared array appears, it is dropped from the doc merge; decide
+  // whether it needs its own row unit before relaxing this.
+  const others = classifySharedFields(PurchaseSchema, PurchaseBillSchema).fields
+    .map((x) => x.path)
+    .filter((p) => p.includes("[]") && !p.startsWith("items[]") && !p.startsWith("destinations[]"));
+  assertEquals(others, []);
+});
+
+Deno.test("schemaPairFields: an undeclared shared key throws, naming the pair", () => {
+  const bare = () => z.strictObject({ shared: z.string() });
+  assertThrows(
+    () => schemaPairFields("planted → pair", bare(), bare()),
+    Error,
+    "planted → pair shared fields undeclared — tag each with .meta({ propagate: true }) or .meta({ propagate: false }) if it is a homonym: shared",
   );
 });
 
