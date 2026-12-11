@@ -171,11 +171,9 @@ export const KEPT_SEPARATE_IDS: readonly [
   "open_out_of_service_liveness",
   "linked_bill_never_voided",
   "collection_leg_derived",
-  "custody_edit_commit_shape",
   "billing_reprices_on_head_change",
   "billing_without_initiator_divider",
   "kit_header_books_nothing",
-  "void_credit_refold_shape",
 ] = [
   "availability_sum_vs_min",
   "cause_carrying_movement_types",
@@ -185,11 +183,9 @@ export const KEPT_SEPARATE_IDS: readonly [
   "open_out_of_service_liveness",
   "linked_bill_never_voided",
   "collection_leg_derived",
-  "custody_edit_commit_shape",
   "billing_reprices_on_head_change",
   "billing_without_initiator_divider",
   "kit_header_books_nothing",
-  "void_credit_refold_shape",
 ];
 /** One {@link KEPT_SEPARATE_IDS} member. */
 export type KeptSeparateId = typeof KEPT_SEPARATE_IDS[number];
@@ -250,14 +246,6 @@ export const KEPT_SEPARATE: Readonly<Record<KeptSeparateId, SideDifference>> = {
       "A billing pair keeps its collection leg while its own rows still rent, on both sides. Only an invoice then derives the customer's return " +
       "flag from the leg (billing ruling 284): a supplier's leg carries no customer flag.",
   },
-  custody_edit_commit_shape: {
-    kind: "gap",
-    reason:
-      "A receipt edit stages its inbound bookings and the stock claim in the transaction that writes the receipt; a fulfillment edit " +
-      "commits the fulfillment and converges the order's bookings afterwards (`updateOrder`, then `recomputeOrderBookings` as the net), " +
-      "so the two disagree for that window.",
-    removed_by: "api-cloudrun#1605",
-  },
   billing_reprices_on_head_change: {
     kind: "business",
     reason:
@@ -276,13 +264,5 @@ export const KEPT_SEPARATE: Readonly<Record<KeptSeparateId, SideDifference>> = {
       "A purchase kit header (`isKitHeaderLine`: a `stock_method: \"none\"` parent, `ledger_account: null`) receives nothing (ruling 4), " +
       "so it books no inbound booking and an edit never keeps its row (`computePurchaseEditDelta`). An order's kit parent is a product " +
       "CFS sends out, so it books and its row can be handled (`computeOrderEditDelta`).",
-  },
-  void_credit_refold_shape: {
-    kind: "gap",
-    reason:
-      "A void refolds the credits its retracted allocations drew on. An invoice void reads the notes and refolds them inside its " +
-      "transaction (`readVoidJournal`); a bill void reads the journal and the supplier credits outside it, refolds them there, and " +
-      "inside only re-checks each `version` (`commitBillVoid`). Both re-plan on a replay and write only when the plan moves.",
-    removed_by: "api-cloudrun#1606: the bill void reads and refolds inside its transaction",
   },
 };

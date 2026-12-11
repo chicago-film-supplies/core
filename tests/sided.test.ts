@@ -113,16 +113,16 @@ const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
     "linked_bill_never_voided",
     "collection_leg_derived",
     // api-cloudrun#1597 (twin-module-collapse 1h, owner 2026-12-10): four differences
-    // the scoping found in behaviour and nothing recorded. Two were gaps with an owner;
-    // `cancel_unlinks_voided_billing` is gone (owner 2026-12-10: the invoice stays linked, as the bill does).
-    "custody_edit_commit_shape",
+    // the scoping found in behaviour and nothing recorded. `cancel_unlinks_voided_billing`
+    // is gone (owner 2026-12-10: the invoice stays linked, as the bill does), and so is the
+    // gap `custody_edit_commit_shape` (api-cloudrun#1605: a fulfillment edit books in its own transaction).
     "billing_reprices_on_head_change",
     "billing_without_initiator_divider",
     // twin-module-collapse 4f (owner 2026-12-10): a purchase kit header books
     // nothing (ruling 4), named when its edit delta moved into core.
     "kit_header_books_nothing",
-    // twin-module-collapse 4c (api 1d1c52995): what is left once both voids re-plan.
-    "void_credit_refold_shape",
+    // twin-module-collapse 4c's `void_credit_refold_shape` is gone (api-cloudrun#1606: the
+    // bill void refolds its supplier credits inside its own transaction, as the invoice void does).
   ],
   // C6: today's two side differences in reading an initiator's bookings, declared; W2 makes both `same`.
   initiator_derivation: ["books_nothing", "kept_alone"],
