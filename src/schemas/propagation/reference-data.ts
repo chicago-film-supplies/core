@@ -577,7 +577,7 @@ const recomputeHolidayDraftPurchaseRules: CollectionRule[] = [
     source: "purchases",
     target: "purchase-bills",
     mode: "fan-out",
-    invariant: "A recomputed draft purchase re-syncs its unsettled bills, whose time lines meter the new day counts; a settled, void or linked bill stays as it is",
+    invariant: "A recomputed draft purchase re-syncs its unsettled bills, whose RATE time lines meter the new day counts (a stated time line keeps its gross); a settled or void bill stays as it is, and an unpaid linked bill follows only when Xero still holds it as CFS does (api-cloudrun#1608)",
     trigger: "draft-purchase recompute — the purchase → bill sync (`syncPurchaseToBills`)",
     fields: [
       { source: ["destinations", "dates"], target: ["items", "price", "counts"], transform: "re-metered by priceDocument from the bill's own pairs" },
