@@ -60,6 +60,7 @@ export type TransactionId =
   | "finalize-order"
   | "extend-rental"
   | "undo-extend-rental"
+  | "reopen-order"
   // out-of-service.ts
   | "create-out-of-service-record"
   | "update-out-of-service-record"
@@ -446,6 +447,7 @@ export type RuleId =
   // fulfillments.ts
   | "update-fulfillment-items:items-self"
   | "update-fulfillment-items:fulfillment-to-cards"
+  | "update-fulfillment-items:fulfillment-to-bookings"
   | "update-fulfillment-destinations:pairs-self"
   | "update-fulfillment-destinations:fulfillment-to-cards"
   | "create-fulfillment-exchange:leg-self"

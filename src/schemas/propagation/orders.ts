@@ -1747,6 +1747,28 @@ const undoExtendRentalTransaction: TransactionDefinition = {
   ],
 };
 
+// ── reopen-order ──────────────────────────────────────────────────
+//
+// A complete or canceled order whose bookings read live again REOPENS (decision
+// 2), and a reopen reprices (decision 3): a frozen order keeps its lines' stored
+// days, a live one derives them from its windows. `updateOrder` reprices the
+// reopens it makes itself, in its own transaction. Every other reopen is made by
+// `finalizeOrderBookings` from the bookings as they stand (a picker raise, a lever
+// undo), and finalize reprices nothing, so it runs this one afterwards
+// (api-cloudrun#1605). Its own id rather than a borrowed one; it reuses the
+// `update-order:*` rules its write fires, as `extend-rental` does.
+
+const reopenOrderTransaction: TransactionDefinition = {
+  id: "reopen-order",
+  description:
+    "Reprices an order that finalize reopened: refreshes its organization snapshot (a reopened order is live business again), re-derives its lines' days and totals through the order pricer, and syncs the invoices whose lines follow the order (the three-way sync, which skips a settled, paid or void invoice). Runs after finalize commits the status move — fires on: a finalize that moves the order from `complete` or `canceled` to a live status. A no-op when nothing moves.",
+  steps: [
+    "update-order:org-to-order",
+    "update-order:order-self-derive",
+    "update-order:items-to-invoices",
+  ],
+};
+
 // ── Module ──────────────────────────────────────────────────────────
 /** Everything `propagation/orders.ts` contributes to the propagation catalog. */
 export const orders: PropagationModule = {
@@ -1772,5 +1794,6 @@ export const orders: PropagationModule = {
     finalizeOrderTransaction,
     extendRentalTransaction,
     undoExtendRentalTransaction,
+    reopenOrderTransaction,
   ],
 };

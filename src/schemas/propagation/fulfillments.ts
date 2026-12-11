@@ -200,14 +200,21 @@ const updateFulfillmentItemsTransaction: TransactionDefinition = {
   description:
     "Picker write to a fulfillment's items. Validates against the underlying order " +
     "and Product.alternates[], or as a line the order lacks (`custody_extra`, ruling 230), applies optimistic concurrency via version, and " +
-    "writes the fulfillment and its event cards. After that commit, a changed substitution " +
-    "anchor or (path, quantity) set runs updateOrder, which reconciles the order's " +
-    "bookings and stock under its own transaction (api-cloudrun#882). A row it moves within its " +
+    "writes the fulfillment and its event cards. A changed substitution anchor or (path, quantity) " +
+    "set reconciles the order's bookings in the same transaction and claims their `stock-locks` " +
+    "(api-cloudrun#1605; until then a post-commit updateOrder did it, api-cloudrun#882) — fires on: " +
+    "that change. `stock/{P}` is rebuilt via {@link STOCK_STEPS} and finalize is enqueued after the " +
+    "commit. A row it moves within its " +
     "booking grain re-attributes its custody with a row-move pair in the same commit " +
     "(ruling 65a, D7) — fires on: a row holding custody changing path within its grain.",
   steps: [
     "update-fulfillment-items:items-self",
     "update-fulfillment-items:fulfillment-to-cards",
+    "update-fulfillment-items:fulfillment-to-bookings",
+    // A stored substitution's prepped units move as a journaled transfer.
+    "custody-transfer:bookings-to-transactions",
+    "units:transactions-to-roster",
+    ...STOCK_STEPS,
     "update-order:order-to-row-moves",
     "update-order:row-moves-to-out-of-service",
     "update-order:row-moves-to-bookings",
@@ -217,6 +224,56 @@ const updateFulfillmentItemsTransaction: TransactionDefinition = {
     "cowrite-thread:thread-to-cards",
   ],
 };
+
+const DESTINATION_EDIT_CONVERGES_BOOKINGS: EnforcementRef = {
+  kind: "test",
+  ref:
+    "api-cloudrun/tests/integration/fulfillment/fulfillmentDestinations.test.ts::the edit converges the order's bookings onto the new window",
+  clause:
+    "a pair edit moves the order's bookings onto the edited window in the edit's own commit.",
+  gates: true,
+};
+
+const EXCHANGE_LEG_BOOKS: EnforcementRef = {
+  kind: "test",
+  ref:
+    "api-cloudrun/tests/integration/fulfillment/fulfillmentExchanges.test.ts::an opted-in component goes out under Y on the exchange leg, with its own booking",
+  clause: "an exchange leg's rows book under the exchange leg in the staging commit.",
+  gates: true,
+};
+
+/**
+ * The bookings follow a fulfillment edit IN the edit's transaction (api-cloudrun#1605).
+ * Until then each writer committed, then drove an organization-echo `updateOrder`
+ * (bumping the order's `version` as a bot on every picker save) or, after a lost
+ * race, a recompute that staged no stock claim. Owned here, reused by the other two
+ * edit transactions, as `reconcile-order-from-invoices:fulfillments-to-bookings` is
+ * the same projection for its own writer.
+ */
+const fulfillmentEditBookingRules: CollectionRule[] = [
+  {
+    id: "update-fulfillment-items:fulfillment-to-bookings",
+    source: "fulfillments",
+    target: "bookings",
+    mode: "derive",
+    invariant:
+      "A fulfillment edit reconciles the order's bookings against the fulfillment AS IT WILL BE STORED, in the same transaction: " +
+      "the row's count is the booking's physical `quantity` and the order's stays `quantity_ordered`; a booking's window is its " +
+      "EFFECTIVE pair's; a substitution moves only prepped custody (an unprep on X, a prep on Y, journaled); a booking with custody " +
+      "history is kept rather than deleted. The order document is not written: its status follows from the bookings through finalize.",
+    enforced_by: [PICKER_WRITE_CASCADES, DESTINATION_EDIT_CONVERGES_BOOKINGS, EXCHANGE_LEG_BOOKS],
+    transaction: "update-fulfillment-items",
+    fields: [
+      { source: ["items", "quantity"], target: ["quantity"] },
+      {
+        source: ["items"],
+        target: ["quantity_ordered"],
+        transform: "the order line's quantity; 0 on a kept row; `quantity_ordered ?? quantity` on a row the order lacks",
+      },
+      { source: ["destinations", "dates"], target: ["dates"], transform: "buildBookingDates(the effective pair's dates, type)" },
+    ],
+  },
+];
 
 const updateFulfillmentItemsCardRules: CollectionRule[] = [
   {
@@ -419,21 +476,12 @@ const updateFulfillmentDestinationsTransaction: TransactionDefinition = {
   description:
     "An operator's edit to a fulfillment's destination pair fields — the window it " +
     "was actually picked for, and where it actually went. Optimistic concurrency via " +
-    "version; writes only the fulfillment doc itself.\n\n" +
-    "🔴 The BOOKINGS that follow are not a step of this transaction. A booking's " +
-    "window is built from the fulfillment's EFFECTIVE pair (api-cloudrun#989 item 4), " +
-    "and `buildBookingDates` has exactly one author, in `updateOrder`. So this route " +
-    "converges them by driving an organization-echo `updateOrder` afterwards, " +
-    "best-effort, exactly as the items writer does after a substitution — which fires " +
-    "`update-order` and is recorded under that transaction, not this one. If that call " +
-    "loses a version race the bookings converge on the next order write instead.\n\n" +
-    "⚠️ That convergence has NO `enforced_by` entry here, and the omission is deliberate " +
-    "rather than a gap in the catalog: `enforced_by` attaches to a RULE, and the " +
-    "convergence is not a step of this transaction. It is asserted by the api-side step " +
-    "\"the edit converges the order's bookings onto the new window\" in " +
-    "tests/integration/fulfillment/fulfillmentDestinations.test.ts, which covers the " +
-    "OUTCOME only — not the accelerator's mechanism, and not the lost-race window above, " +
-    "which nothing measures.\n\n" +
+    "version. Writes the fulfillment, its event cards, and the order's bookings: a booking's " +
+    "window is built from the fulfillment's EFFECTIVE pair (api-cloudrun#989 item 4) by " +
+    "`buildBookingDates`, which `reconcileOrderBookings` calls, so the reconcile runs in this " +
+    "transaction (api-cloudrun#1605; until then a post-commit organization-echo `updateOrder` did " +
+    "it, best-effort). Rebuilds `stock/{P}` via {@link STOCK_STEPS} — fires on: a pair edit that " +
+    "moves a booking.\n\n" +
     "⚠️ Availability is ADVISORY here, by owner ruling: an edited window that oversells " +
     "is recorded by the rebuild's `stock_oversold` warning, not refused. Every operator " +
     "claim path in `api-cloudrun/src/lib/stockGate.ts` is advisory and only `public-booking` is hard; " +
@@ -441,6 +489,10 @@ const updateFulfillmentDestinationsTransaction: TransactionDefinition = {
   steps: [
     "update-fulfillment-destinations:pairs-self",
     "update-fulfillment-destinations:fulfillment-to-cards",
+    "update-fulfillment-items:fulfillment-to-bookings",
+    "custody-transfer:bookings-to-transactions",
+    "units:transactions-to-roster",
+    ...STOCK_STEPS,
     // A card the edit makes newly derivable mints its thread in the same
     // transaction, exactly as the order writers do.
     "cowrite-thread:cards-to-thread",
@@ -531,12 +583,10 @@ const createFulfillmentExchangeTransaction: TransactionDefinition = {
     "with its `reason`. Chaining is FLAT: the pair always names the original leg, and " +
     "a later exchange may name a row on an earlier exchange leg of it (api-cloudrun#1116). " +
     "Optimistic concurrency via `version`; writes the fulfillment doc and its cards.\n\n" +
-    "🔴 The BOOKINGS that follow are not a step of this transaction, for exactly the " +
-    "reason `update-fulfillment-destinations` records: `buildBookingDates` has one " +
-    "author and it is in `updateOrder`. The leg reaches the booking projection as an " +
-    "INPUT (`api-cloudrun/src/lib/exchangeLegs.ts`, the api-cloudrun#882 pattern), so " +
-    "the next order write creates the exchange line's booking whether or not the " +
-    "best-effort organization echo this route fires wins its version race.\n\n" +
+    "The exchange line's booking is reconciled in this transaction from the fulfillment as " +
+    "it will be stored (api-cloudrun#1605; until then a post-commit organization-echo " +
+    "`updateOrder` did it, best-effort), and `stock/{P}` is rebuilt via {@link STOCK_STEPS} — " +
+    "fires on: an exchange that books a line.\n\n" +
     "⚠️ The unit taken back, X, is NOT touched here. For `disposition: \"same_trip\"` it " +
     "moves when the exchange's own trip is checked out (the rider in " +
     "`api-cloudrun/src/lib/exchangeCustody.ts`): `held → damaged`, `held → cleaning` or " +
@@ -547,6 +597,10 @@ const createFulfillmentExchangeTransaction: TransactionDefinition = {
   steps: [
     "create-fulfillment-exchange:leg-self",
     "create-fulfillment-exchange:fulfillment-to-cards",
+    "update-fulfillment-items:fulfillment-to-bookings",
+    "custody-transfer:bookings-to-transactions",
+    "units:transactions-to-roster",
+    ...STOCK_STEPS,
     "update-order:order-to-row-moves",
     "update-order:row-moves-to-out-of-service",
     "update-order:row-moves-to-bookings",
@@ -691,6 +745,7 @@ export const fulfillments: PropagationModule = {
   rules: [
     ...updateFulfillmentItemsRules,
     ...updateFulfillmentItemsCardRules,
+    ...fulfillmentEditBookingRules,
     ...updateFulfillmentDestinationsRules,
     ...updateFulfillmentDestinationsCardRules,
     ...createFulfillmentExchangeRules,
