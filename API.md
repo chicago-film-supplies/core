@@ -56955,6 +56955,7 @@ interface TimeCreditArgs {
   units: number;
   credited: readonly TierCountLike[];
   prior?: readonly TierCountLike[];
+  units_credited: number;
 }
 ```
 

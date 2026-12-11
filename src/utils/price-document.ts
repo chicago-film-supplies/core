@@ -2040,11 +2040,12 @@ export function priceCreditNote(
         refusedAt(line, "price.counts"),
       );
     }
-    // `rowCreditedBefore`'s counts are the row's TOTAL time taken; per unit of the units credited now.
+    // `rowCreditedBefore`'s counts are the row's TOTAL time taken; per unit of the units
+    // credited now. Its `quantity`, the units whole-unit credits took, goes in whole (core#166).
     const prior = credited.counts.map((t) => ({ ...t, den: t.den * quantity }));
     let part: MoneySlice;
     try {
-      part = timeCreditMoney(row, { units: quantity, credited: moved, prior });
+      part = timeCreditMoney(row, { units: quantity, credited: moved, prior, units_credited: credited.quantity });
     } catch (error) {
       if (error instanceof RangeError) throw new PriceRefusalError(`Line ${lineRefusalLabel(line)}: ${error.message}`, refusedAt(line, "price.counts"));
       throw error;

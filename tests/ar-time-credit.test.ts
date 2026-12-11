@@ -18,7 +18,7 @@ import {
   timeCreditRowOf,
   type TimeCreditSourceRow,
 } from "../src/utils/price-document.ts";
-import { combineTierCounts, priceFromFormula, type TierCount } from "../src/utils/price-formulas.ts";
+import { combineTierCounts, priceFromFormula, type TierCount, timeCreditMoney } from "../src/utils/price-formulas.ts";
 import { businessDayWindow, FDW_REF, FIXED_REF, FORMULAS, tier } from "./helpers/formulas.ts";
 
 function mulberry32(seed: number): () => number {
@@ -248,4 +248,50 @@ Deno.test("timeCreditRowOf: a counts-less row (a LINKED bill row) meters its pai
   // A row that states counts is itself: a rate row.
   const rate = timeCreditRowOf({ ...row, price: { ...row.price, counts: [tier("week", 10, 5)] } });
   assertEquals(rate.price.stated_cents, null);
+});
+
+Deno.test("priceCreditNote (AR): whole units first, then the rest's time — sums to the row within 2¢; ignoring the unit credits over-credits (core#166)", () => {
+  const rand = mulberry32(166);
+  let rows = 0, overCredited = 0, worst = 0;
+  for (let n = 0; n < 3_000; n++) {
+    const arm = (["percent", "flat", "stated"] as const)[n % 3];
+    const quantity = int(rand, 2, 6);
+    const days = int(rand, 5, 40);
+    const row = rowOf(rand, arm, quantity, days);
+    const unitsFirst = int(rand, 1, quantity - 1);
+    const none = { quantity: 0, amount_cents: 0, counts: [] };
+    // Units (0, unitsFirst] credited whole, first-come.
+    const unitPart = priceCreditNote([{ line: row.line, quantity: unitsFirst, credited: none }], [], []).prices[0];
+    const credited = { quantity: unitsFirst, amount_cents: unitPart.subtotal_discounted_cents, counts: [] };
+    // Then every remaining unit gives back its whole time.
+    const rest = quantity - unitsFirst;
+    const timePart = priceCreditNote(
+      [{ line: row.line, quantity: rest, credited, credited_counts: [tier("week", days, 5)] }],
+      [],
+      [],
+    ).prices[0];
+    const net = unitPart.subtotal_discounted_cents + timePart.subtotal_discounted_cents;
+    const gross = unitPart.subtotal_cents + timePart.subtotal_cents;
+    worst = Math.max(worst, Math.abs(net - row.net), Math.abs(gross - row.gross));
+    assert(Math.abs(net - row.net) <= 2 && Math.abs(gross - row.gross) <= 2, `${arm} ${row.line.uid}: ${net}/${gross} vs ${row.net}/${row.gross}`);
+    // There is no time left on the row: one more day is refused.
+    assertThrows(
+      () => priceCreditNote([{ line: row.line, quantity: 1, credited: { ...credited, counts: [tier("week", rest * days, 5)] }, credited_counts: [tier("week", 1, 5)] }], [], []),
+      Error,
+      "more time than the row billed",
+    );
+    // Naming the units the unit credit took is refused…
+    assertThrows(
+      () => priceCreditNote([{ line: row.line, quantity, credited, credited_counts: [tier("week", 1, 5)] }], [], []),
+      Error,
+      "whole-unit credits left",
+    );
+    // …and the companion, the pre-#166 form, is exactly that: every unit's time taken
+    // back as if no unit had been credited, which credits the credited units twice.
+    const ignoring = timeCreditMoney(timeCreditRowOf(row.line), { units: quantity, credited: [tier("week", days, 5)], units_credited: 0 });
+    if (unitPart.subtotal_discounted_cents + ignoring.net_cents > row.net + 2) overCredited++;
+    rows++;
+  }
+  assert(overCredited > rows / 2, `ignoring the unit credits over-credited only ${overCredited} of ${rows}`);
+  console.log(`  units-then-time: worst ${worst}¢ off the row; ignoring the unit credits over-credited ${overCredited} of ${rows}`);
 });

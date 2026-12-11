@@ -27837,7 +27837,7 @@
         {
           "kind": "interface",
           "name": "TimeCreditArgs",
-          "declaration": "interface TimeCreditArgs {\n  units: number;\n  credited: readonly TierCountLike[];\n  prior?: readonly TierCountLike[];\n}",
+          "declaration": "interface TimeCreditArgs {\n  units: number;\n  credited: readonly TierCountLike[];\n  prior?: readonly TierCountLike[];\n  units_credited: number;\n}",
           "doc": "What a time credit takes back from one billing row."
         },
         {

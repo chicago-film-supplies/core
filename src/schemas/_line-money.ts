@@ -511,6 +511,13 @@ export interface TimeCreditArgs {
    * does not matter.
    */
   prior?: readonly TierCountLike[];
+  /**
+   * Units of the row whole-unit credits already took back in full (core#166):
+   * their time is gone with them, so it leaves the row's total, and a time credit
+   * may name only the units left (`units ≤ quantity − units_credited`). Required:
+   * a caller that omits it double-credits those units' time.
+   */
+  units_credited: number;
 }
 
 /**
@@ -547,17 +554,35 @@ export function timeCreditMoney(row: TimeCreditRowLike, args: TimeCreditArgs): M
   // A zero tier moves no time: an offer states an unmoved tier as `0` (or `-0`),
   // and a stored credit may carry one, so it is never read as a foreign key.
   const credited = args.credited.filter((t) => t.num !== 0);
-  const prior = (args.prior ?? []).filter((t) => t.num !== 0);
-  const { units } = args;
+  const timeTaken = (args.prior ?? []).filter((t) => t.num !== 0);
+  const { units, units_credited: unitsCredited } = args;
   assertUnits(units);
+  assertUnits(unitsCredited);
   const quantity = row.quantity;
   if (units > quantity) throw new RangeError(`A time credit of ${units} unit(s) exceeds the row's ${quantity}`);
+  const open = quantity - unitsCredited;
+  if (units > open) {
+    throw new RangeError(`A time credit of ${units} unit(s) exceeds the ${Math.max(0, open)} the row's whole-unit credits left`);
+  }
   const billed = row.price.counts;
   const keys = new Set(billed.map((t) => t.rate_key));
-  for (const t of [...credited, ...prior]) {
+  for (const t of [...credited, ...timeTaken]) {
     if (!keys.has(t.rate_key)) throw new RangeError(`A time credit names tier "${t.rate_key}", which the row does not bill`);
     if (t.num < 0 || t.den <= 0) throw new RangeError(`A time credit's tier "${t.rate_key}" is negative`);
   }
+  if (units === 0 || quantity === 0) {
+    if (weightedTiers([{ k: 1, tiers: billed }, { k: -1, tiers: credited }]).some((t) => t.num < 0)) {
+      throw new RangeError("A time credit takes back more time than the row billed");
+    }
+    return { gross_cents: 0, discount_cents: 0, net_cents: 0 };
+  }
+  // Every time the row has given back, per unit of this credit's units: earlier
+  // time credits, and the whole time of each unit a whole-unit credit took
+  // (core#166 — without it, those units' time is credited twice).
+  const prior = weightedTiers([
+    { k: 1, tiers: timeTaken },
+    { k: unitsCredited, tiers: billed.map((t) => ({ ...t, den: t.den * units })) },
+  ]);
   const before = weightedTiers([{ k: 1, tiers: billed }, { k: -1, tiers: prior }]);
   const after = weightedTiers([{ k: 1, tiers: before }, { k: -1, tiers: credited }]);
   // A unit gives back at most the time it billed, and the row at most the time it
@@ -569,7 +594,6 @@ export function timeCreditMoney(row: TimeCreditRowLike, args: TimeCreditArgs): M
   const overRow = weightedTiers([{ k: quantity, tiers: billed }, { k: -units, tiers: prior }, { k: -units, tiers: credited }])
     .some((t) => t.num < 0);
   if (overUnit || overRow) throw new RangeError("A time credit takes back more time than the row billed");
-  if (units === 0 || quantity === 0) return { gross_cents: 0, discount_cents: 0, net_cents: 0 };
 
   // The row's tiers when `units` of its units carry `c` and the rest the billed counts.
   const rowTiers = (from: number, c: readonly TierCountLike[]) =>

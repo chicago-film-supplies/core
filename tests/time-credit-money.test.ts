@@ -140,7 +140,7 @@ Deno.test("timeCreditMoney: each credit is near exact (1¢; a stated net 2¢), a
     for (let c = 1; c < cuts.length; c++) {
       const prior = fractionOf(row.price.counts, cuts[c - 1], m);
       const credited = fractionOf(row.price.counts, cuts[c] - cuts[c - 1], m);
-      const got = timeCreditMoney(row, { units: row.quantity, credited, prior });
+      const got = timeCreditMoney(row, { units_credited: 0, units: row.quantity, credited, prior });
       assertEquals(got.net_cents, got.gross_cents - got.discount_cents, "net = gross − discount");
       const exact = exactCredit(row, row.quantity, credited);
       assert(within(got.gross_cents, exact.gross, 1), `gross ${got.gross_cents} beyond 1¢ (${arm})`);
@@ -165,7 +165,7 @@ Deno.test("timeCreditMoney: each credit is near exact (1¢; a stated net 2¢), a
     // A PARTIAL credit: some units, part of the time — still within 1¢.
     const units = int(rand, 1, row.quantity);
     const credited = fractionOf(row.price.counts, int(rand, 1, m), m);
-    const got = timeCreditMoney(row, { units, credited });
+    const got = timeCreditMoney(row, { units_credited: 0, units, credited });
     const exact = exactCredit(row, units, credited);
     assert(within(got.gross_cents, exact.gross, 1) && within(got.net_cents, exact.net, arm === "stated" ? 2 : 1), `partial credit beyond its bound (${arm})`);
     if (units < row.quantity) partial++;
@@ -204,14 +204,14 @@ Deno.test("timeCreditMoney: a worked example — 2 units, 10 days billed, 3 days
     price: { rates: [{ rate_key: "week", amount_cents: 10000 }], counts: [{ rate_key: "week", num: 2, den: 1 }], discount: null, stated_cents: null },
   };
   // 2 × 10000 × 3/5 = 12000¢.
-  assertEquals(timeCreditMoney(row, { units: 2, credited: [{ rate_key: "week", num: 3, den: 5 }] }), {
+  assertEquals(timeCreditMoney(row, { units_credited: 0, units: 2, credited: [{ rate_key: "week", num: 3, den: 5 }] }), {
     gross_cents: 12000,
     discount_cents: 0,
     net_cents: 12000,
   });
   // The same row, LINKED: Xero stated 19,999¢ for it, so the credit is 3/10 of that.
   const linked: TimeCreditRowLike = { ...row, price: { ...row.price, stated_cents: 19999 } };
-  assertEquals(timeCreditMoney(linked, { units: 2, credited: [{ rate_key: "week", num: 3, den: 5 }] }).net_cents, 6000);
+  assertEquals(timeCreditMoney(linked, { units_credited: 0, units: 2, credited: [{ rate_key: "week", num: 3, den: 5 }] }).net_cents, 6000);
 });
 
 Deno.test("timeCreditMoney: refusals", () => {
@@ -220,19 +220,19 @@ Deno.test("timeCreditMoney: refusals", () => {
     price: { rates: [{ rate_key: "week", amount_cents: 10000 }], counts: [{ rate_key: "week", num: 2, den: 1 }], discount: null, stated_cents: null },
   };
   const week = (num: number, den = 1) => [{ rate_key: "week", num, den }];
-  assertThrows(() => timeCreditMoney(row, { units: 3, credited: week(1) }), RangeError, "exceeds");
-  assertThrows(() => timeCreditMoney(row, { units: 1, credited: [{ rate_key: "day", num: 1, den: 1 }] }), RangeError, "does not bill");
-  assertThrows(() => timeCreditMoney(row, { units: 1, credited: week(-1) }), RangeError, "negative");
-  assertThrows(() => timeCreditMoney(row, { units: 1, credited: week(3) }), RangeError, "more time");
+  assertThrows(() => timeCreditMoney(row, { units_credited: 0, units: 3, credited: week(1) }), RangeError, "exceeds");
+  assertThrows(() => timeCreditMoney(row, { units_credited: 0, units: 1, credited: [{ rate_key: "day", num: 1, den: 1 }] }), RangeError, "does not bill");
+  assertThrows(() => timeCreditMoney(row, { units_credited: 0, units: 1, credited: week(-1) }), RangeError, "negative");
+  assertThrows(() => timeCreditMoney(row, { units_credited: 0, units: 1, credited: week(3) }), RangeError, "more time");
   // The bound is the row's TOTAL time (2 units × 2 weeks): 3.5 taken + 1 is over it…
-  assertThrows(() => timeCreditMoney(row, { units: 1, credited: week(1), prior: week(7, 2) }), RangeError, "more time");
+  assertThrows(() => timeCreditMoney(row, { units_credited: 0, units: 1, credited: week(1), prior: week(7, 2) }), RangeError, "more time");
   // …while 1.5 taken + 1 is not, though it reads negative PER UNIT (2 − 1.5 − 1): `prior`
   // is a total spread over this credit's units, so units that gave back their whole time
   // in an earlier credit must not refuse the others' (the AR sweep's by-units path).
-  assertEquals(timeCreditMoney(row, { units: 1, credited: week(1), prior: week(3, 2) }).net_cents, 10000);
+  assertEquals(timeCreditMoney(row, { units_credited: 0, units: 1, credited: week(1), prior: week(3, 2) }).net_cents, 10000);
   const free: TimeCreditRowLike = { ...row, price: { ...row.price, rates: [{ rate_key: "week", amount_cents: 0 }], stated_cents: 500 } };
-  assertThrows(() => timeCreditMoney(free, { units: 1, credited: week(1) }), RangeError, "$0");
-  assertEquals(timeCreditMoney(row, { units: 0, credited: week(1) }), { gross_cents: 0, discount_cents: 0, net_cents: 0 });
+  assertThrows(() => timeCreditMoney(free, { units_credited: 0, units: 1, credited: week(1) }), RangeError, "$0");
+  assertEquals(timeCreditMoney(row, { units_credited: 0, units: 0, credited: week(1) }), { gross_cents: 0, discount_cents: 0, net_cents: 0 });
 });
 
 Deno.test("timeCreditMoney: a ZERO tier (an offer's unmoved `-0`, or one a stored credit carries) is no foreign key", () => {
@@ -242,8 +242,23 @@ Deno.test("timeCreditMoney: a ZERO tier (an offer's unmoved `-0`, or one a store
   };
   const zero = { rate_key: "month", num: -0, den: 1 };
   assertEquals(
-    timeCreditMoney(row, { units: 1, credited: [{ rate_key: "week", num: 1, den: 1 }, zero], prior: [zero] }).net_cents,
+    timeCreditMoney(row, { units_credited: 0, units: 1, credited: [{ rate_key: "week", num: 1, den: 1 }, zero], prior: [zero] }).net_cents,
     10000,
   );
-  assertThrows(() => timeCreditMoney(row, { units: 1, credited: [{ rate_key: "month", num: 1, den: 1 }] }), RangeError, "does not bill");
+  assertThrows(() => timeCreditMoney(row, { units_credited: 0, units: 1, credited: [{ rate_key: "month", num: 1, den: 1 }] }), RangeError, "does not bill");
+});
+
+Deno.test("timeCreditMoney: units a whole-unit credit took are gone, time included (core#166)", () => {
+  // 2 units × 2 weeks at 10000/week. A units credit took unit 2 back in full.
+  const row: TimeCreditRowLike = {
+    quantity: 2,
+    price: { rates: [{ rate_key: "week", amount_cents: 10000 }], counts: [{ rate_key: "week", num: 2, den: 1 }], discount: null, stated_cents: null },
+  };
+  const week = (num: number) => [{ rate_key: "week", num, den: 1 }];
+  // Only one unit is left to take time back from…
+  assertThrows(() => timeCreditMoney(row, { units: 2, credited: week(1), units_credited: 1 }), RangeError, "whole-unit credits left");
+  // …and it gives back at most its own two weeks: 20000, never the credited unit's too.
+  assertEquals(timeCreditMoney(row, { units: 1, credited: week(2), units_credited: 1 }).net_cents, 20000);
+  assertThrows(() => timeCreditMoney(row, { units: 1, credited: week(1), prior: week(2), units_credited: 1 }), RangeError, "more time");
+  assertThrows(() => timeCreditMoney(row, { units: 1, credited: week(1), units_credited: 2 }), RangeError, "whole-unit credits left");
 });

@@ -201,7 +201,7 @@ Deno.test("buildOverbillingCredits (payable): a shortened window on a PUSHED tim
   );
   // 2 × 10000 × 3/5 = 12000¢ off a row the formula stores at 40000¢.
   const line = out.notes[0].lines[0];
-  assertEquals(timeCreditMoney(timeRowOf(bill), { units: line.quantity, credited: line.credited_counts! }).net_cents, 12000);
+  assertEquals(timeCreditMoney(timeRowOf(bill), { units_credited: 0, units: line.quantity, credited: line.credited_counts! }).net_cents, 12000);
 });
 
 Deno.test("buildOverbillingCredits (payable): the same shortening on a LINKED time row is offered alike, and slices Xero's gross", () => {
@@ -211,5 +211,5 @@ Deno.test("buildOverbillingCredits (payable): the same shortening on a LINKED ti
   assertEquals(out.notes.flatMap((n) => n.lines.map((l) => [n.uid_billing, l.quantity, l.credited_counts])), [["bill-1", 2, [tier("week", 3, 5)]]]);
   // 3 of the 10 billed days of Xero's 39999¢: 39999 − round(39999 × 7/10) = 39999 − 27999.
   const line = out.notes[0].lines[0];
-  assertEquals(timeCreditMoney(timeRowOf(bill), { units: line.quantity, credited: line.credited_counts! }).net_cents, 12000);
+  assertEquals(timeCreditMoney(timeRowOf(bill), { units_credited: 0, units: line.quantity, credited: line.credited_counts! }).net_cents, 12000);
 });
