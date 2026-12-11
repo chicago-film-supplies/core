@@ -165,24 +165,17 @@ export type ReceivableDocumentKind =
   | { kind: "invoice"; status: InvoiceStatusType; has_settlement: boolean };
 
 /**
- * A payable document. No arm carries a refusal: a payable line's money is its
- * stated `amount_cents`, so pricing reproduces it rather than moving it — a
- * LINKED document's amount is Xero's, stamped by the link writer, and prices to
- * exactly that. What may be EDITED on a settled bill is the freeze table's
- * question (`PURCHASE_BILL_FIELD_FREEZE`), asked by the writer.
+ * A payable document. No arm carries a refusal: a payable line prices by its
+ * own money kind (`lineKindOf`, ruling 189), never by who authored the document
+ * — a STATED line's money is its gross less its discount cents, a RATE line's is
+ * its `rates × counts`. A LINKED document's line states Xero's money where the
+ * link could pair it (`stampLinkedMoney`) and is a rate line otherwise
+ * (api-cloudrun#1608). What may be EDITED on a settled bill is the freeze
+ * table's question (`PURCHASE_BILL_FIELD_FREEZE`), asked by the writer.
  */
 export type PayableDocumentKind =
   | { kind: "purchase" }
-  | {
-    kind: "purchase_bill" | "purchase_credit";
-    /**
-     * Who authored the document — only a TIME line reads it. A pushed line's
-     * money is metered from its counts; a LINKED line's is the amount Xero
-     * holds, stamped by the link writer, so it prices as a stated total.
-     * Absent reads as `pushed`.
-     */
-    origin?: "pushed" | "linked";
-  };
+  | { kind: "purchase_bill" | "purchase_credit" };
 
 /** Every document `priceDocument` prices, on either side. */
 export type PriceDocumentKind = ReceivableDocumentKind | PayableDocumentKind;
@@ -771,21 +764,16 @@ export interface StatedTotalLine {
 /**
  * **The stated-total arm: a payable line's money is its stated amount.**
  *
- * Two inputs, by what the line states:
+ * Its input is the stated GROSS, `price.stated_cents` (one-document-model
+ * ruling 39, D7), priced by THE stated pricer both sides share
+ * (`statedLineSubtotals`, ruling 189): the net is `stated_cents −
+ * discount.amount_cents`, the declared discount CENTS, so a rate is never
+ * re-applied to a line — a part's cents are its slice of its source's.
+ * `amount_cents` is ignored here and re-derived by the caller. A line stating
+ * no gross is a RATE line on either basis (ruling 189; for a time line,
+ * api-cloudrun#1608): it prices from its rates, never here.
  *
- * - **`price.stated_cents` set** (one-document-model ruling 39, D7): the GROSS,
- *   priced by THE stated pricer both sides share (`statedLineSubtotals`, ruling
- *   189): the net is `stated_cents − discount.amount_cents`, the declared
- *   discount CENTS, so a rate is never re-applied to a line — a part's cents are
- *   its slice of its source's. `amount_cents` is ignored here and re-derived by
- *   the caller.
- * - **absent or `null`**, on a TIME line only (a linked bill's time line, whose
- *   `amount_cents` is Xero's net): `subtotal_cents` = net +
- *   `discount.amount_cents`, the discount record being DECLARED (what came off).
- *   A FLAT line stating no gross is a RATE line since ruling 189 (spec S4): it
- *   prices from its rates through `computeLineMoney`, never here.
- *
- * Either way:
+ * Then:
  *
  * - `subtotal_discounted_cents` = the net CFS pays;
  * - `taxes` re-amounted on the net from each tax's own rate and type
@@ -797,35 +785,28 @@ export interface StatedTotalLine {
  * not re-derived from rates. Exported for the projectors that default a bill
  * or credit line from its purchase line before the writer prices the document.
  *
- * Basis-blind: a LINKED time line's stated amount is Xero's money and prices
- * through here too.
+ * Basis-blind: a stated TIME line (a linked one the link paired to Xero's
+ * money, or one an operator stated) prices through here too.
  *
- * @throws PriceRefusalError on a flat RATE line (it prices from its rates), and
- * on a time line that states neither a total nor an amount.
+ * @throws PriceRefusalError on a RATE line (no `price.stated_cents`): it prices
+ * from its rates.
  */
 export function priceStatedTotalLine(line: StatedTotalLine): LinePriceMoney {
   const stated = line.price.stated_cents ?? null;
-  if (stated === null && line.price.price_formula.basis !== "time") {
+  if (stated === null) {
     throw new PriceRefusalError(
-      `Line ${lineRefusalLabel(line)} is a flat RATE line (no price.stated_cents): it prices from its rates`,
+      `Line ${lineRefusalLabel(line)} is a RATE line (no price.stated_cents): it prices from its rates`,
       line.path === undefined ? null : { path: line.path, field: "price.stated_cents" },
     );
   }
-  let amount = line.amount_cents;
+  // D7: the stated GROSS less its discount CENTS, by the one stated pricer. A
+  // rate is never re-applied here: it became cents when the price was stated
+  // (`applyDiscountTerms`), and a part's cents are its slice of its source's.
   let discount = line.price.discount === null ? null : { ...line.price.discount };
-  let gross: number | null = null;
-  if (stated !== null) {
-    // D7: the stated GROSS less its discount CENTS, by the one stated pricer. A
-    // rate is never re-applied here: it became cents when the price was stated
-    // (`applyDiscountTerms`), and a part's cents are its slice of its source's.
-    const money = statedLineSubtotals({ quantity: line.quantity, price: { stated_cents: stated, discount } });
-    amount = money.subtotal_discounted_cents;
-    gross = stated;
-    if (discount !== null) discount = { ...discount, amount_cents: gross - amount };
-  }
-  if (amount === null) {
-    throw new PriceRefusalError(`Line ${lineRefusalLabel(line)} states no amount`, line.path === undefined ? null : { path: line.path, field: "amount_cents" });
-  }
+  const money = statedLineSubtotals({ quantity: line.quantity, price: { stated_cents: stated, discount } });
+  const amount = money.subtotal_discounted_cents;
+  const gross = stated;
+  if (discount !== null) discount = { ...discount, amount_cents: gross - amount };
   const taxes = line.price.taxes.map((t) => ({
     uid: t.uid,
     name: t.name,
@@ -836,7 +817,7 @@ export function priceStatedTotalLine(line: StatedTotalLine): LinePriceMoney {
   let taxSum = 0;
   for (const t of taxes) taxSum += t.amount_cents;
   return {
-    subtotal_cents: gross ?? amount + (discount?.amount_cents ?? 0),
+    subtotal_cents: gross,
     subtotal_discounted_cents: amount,
     discount,
     taxes,
@@ -958,18 +939,22 @@ export interface FlatPayablePrice {
 }
 
 /**
- * **A payable line's money** — one of three arms, read off the line's basis,
- * the document kind and its authorship (one-document-model Phase 3):
+ * **A payable line's money**, read off the line's basis, its own money kind
+ * (`lineKindOf`, ruling 189) and the document kind — never the document's
+ * authorship (api-cloudrun#1608):
  *
  * | line | money |
  * |---|---|
- * | flat, anywhere | its stated gross less its discount cents ({@link priceStatedTotalLine}) |
+ * | flat, stated | its stated gross less its discount cents ({@link priceStatedTotalLine}) |
+ * | flat, rate | `rates × counts` (`priceLine`) |
  * | time, on a PURCHASE | zero: a time line commits nothing up front; its bills decide its cost |
- * | time, on a LINKED bill or credit | the amount Xero holds, as a stated total |
- * | time, on a PUSHED bill or credit | `rates × counts`, the order line's rule (`priceLine`), where `counts` are the line's own when it states them (the count-based remaining a writer seeds, 0b ruling 3) and otherwise metered from its pair's windows |
+ * | time, stated, on a bill or credit | its stated gross less its discount cents — a linked line the link paired to Xero's money, or an operator's stated total |
+ * | time, rate, on a bill or credit | `rates × counts`, the order line's rule (`priceLine`), where `counts` are the line's own when it states them (the count-based remaining a writer seeds, 0b ruling 3) and otherwise metered from its pair's windows |
  *
- * The pushed time arm writes the metered `counts` onto the line's price and its
- * net onto `amount_cents`, so the stored line states the money it carries.
+ * The rate time arm writes the metered `counts` onto the line's price and its
+ * net onto `amount_cents`, so the stored line states the money it carries. A
+ * stated time line in an extension section is refused, as on AR
+ * (`calculateItemTax`): an extension bills added days, not a total.
  */
 function payableLineMoney(item: LineItem, ctx: PayablePriceDocumentContext, pricing: Tax[], extension: boolean): LinePriceMoney {
   const price = item.price;
@@ -994,7 +979,15 @@ function payableLineMoney(item: LineItem, ctx: PayablePriceDocumentContext, pric
     const discount = price.discount ? { ...price.discount, amount_cents: 0 } : null;
     return { subtotal_cents: 0, subtotal_discounted_cents: 0, discount, taxes: [], total_cents: 0 };
   }
-  if ("origin" in ctx.document && ctx.document.origin === "linked") return statedLineMoney(item);
+  if (lineKindOf({ price }) === "stated") {
+    if (extension) {
+      throw new PriceRefusalError(
+        `Line ${lineRefusalLabel(item)} states a total and sits in an extension section: an extension bills added days, not a total`,
+        refusedAt(item, "price.stated_cents"),
+      );
+    }
+    return statedLineMoney(item);
+  }
   const stated = (price.counts ?? []) as TierCount[];
   let counts: TierCount[] | null = stated.length > 0 ? [...stated] : null;
   // An extension row bills the days its section ADDS, stated by the writer (ruling 89).
@@ -1032,7 +1025,7 @@ function payableLineMoney(item: LineItem, ctx: PayablePriceDocumentContext, pric
 function statedLineMoney(item: LineItem): LinePriceMoney {
   const line = statedLineOf(item);
   const money = priceStatedTotalLine(line);
-  if ((line.price.stated_cents ?? null) !== null) item.amount_cents = money.subtotal_discounted_cents;
+  item.amount_cents = money.subtotal_discounted_cents;
   return money;
 }
 
@@ -1409,7 +1402,7 @@ export type PayablePricingDocument =
 export interface PayablePricingInputs extends AccountingContext {
   /** The WHOLE tax catalog. */
   catalog: TaxCatalog;
-  /** The store's jurisdiction, where an exempt line's `taxes_base` resolves. Not `PayableDocumentKind.origin`, which says who authored a bill. */
+  /** The store's jurisdiction, where an exempt line's `taxes_base` resolves. Not a bill's `origin`, which says who authored it and prices nothing. */
   origin: JurisdictionType;
 }
 
@@ -1463,12 +1456,13 @@ export interface BillingRowMoneyLike {
  *   function, `formula(after) − formula(before)`, the gross and the discount each
  *   a difference of cumulative values. Its stored money is itself the formula at
  *   its quantity, so slicing that total would round twice; the formula rounds
- *   once. A payable TIME row is a rate row, and moved from a slice of its stored
- *   net to this (±1¢ on a part).
+ *   once. A payable TIME row stating no gross is a rate row, and moved from a
+ *   slice of its stored net to this (±1¢ on a part).
  * - **a STATED row** (`price.stated_cents`): its stated gross and declared
  *   discount cents sliced (`sliceStoredMoney`). There is no formula to re-run,
- *   so the stated gross is the truth. A LINKED time row is one: its stated
- *   total governs its rates (`statedOf`). Prod, 2026-11-23: all 534 payable
+ *   so the stated gross is the truth. A stated TIME row is one, whichever
+ *   document authored it (api-cloudrun#1608): its stated total governs its
+ *   rates (`statedOf`). Prod, 2026-11-23: all 534 payable
  *   rows are flat and stated, so ruling 178 moved no stored money.
  * - **neither** (a frozen CRMS row, a credit row): its stored gross and net.
  *

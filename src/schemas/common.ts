@@ -1585,7 +1585,7 @@ export function checkZeroPricedAmount(item: ZeroPricedChargeLike, ctx: z.Refinem
 /** A line as {@link zeroPricedChargeIssue} reads it: every measure is optional, and absence charges nothing. */
 export interface ZeroPricedChargeLike {
   zero_priced?: boolean | null;
-  /** A payable line's net (an output of the stated arm, an input on a linked time line). */
+  /** A payable line's net (an output of the pricer, stated or rate). */
   amount_cents?: number | null;
   price?: {
     rates?: readonly { rate_key?: string; amount_cents: number }[];

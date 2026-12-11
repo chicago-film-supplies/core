@@ -1210,15 +1210,23 @@ const billTimeLine = (over: Record<string, unknown> = {}) =>
   });
 const t9000 = { total_cents: 9000, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 9000 };
 
-Deno.test("PurchaseBillSchema: a TIME line states its amount; a PUSHED one states the counts it bills (Phase 3)", () => {
+Deno.test("PurchaseBillSchema: a TIME line states its amount, and the counts it bills or a stated gross, on either origin (Phase 3, api-cloudrun#1608)", () => {
   for (const origin of ["pushed", "linked"] as const) {
     const doc = bill({ origin, xero_id: origin === "linked" ? XERO_ID : null, items: [billTimeLine()], totals: t9000 });
     assertEquals(issuePaths(PurchaseBillSchema, doc), [], origin);
   }
   const uncounted = billTimeLine({ price: { ...weeklyDocPrice, counts: [] } });
   assertEquals(issuePaths(PurchaseBillSchema, bill({ items: [uncounted], totals: t9000 })), ["items.2.price.counts"]);
-  // A linked line's money is Xero's; its counts are what the link could read.
-  assertEquals(issuePaths(PurchaseBillSchema, bill({ origin: "linked", xero_id: XERO_ID, items: [uncounted], totals: t9000 })), []);
+  // The line's money kind is its own (ruling 189): an unstated time line is a
+  // RATE line on a linked bill too, so it states its counts there as well.
+  assertEquals(issuePaths(PurchaseBillSchema, bill({ origin: "linked", xero_id: XERO_ID, items: [uncounted], totals: t9000 })), ["items.2.price.counts"]);
+  // A STATED one (Xero's money the link paired to it) needs none, on either origin.
+  const timeLine = billTimeLine({ price: { ...weeklyDocPrice, counts: [] } });
+  const statedUncounted = { ...timeLine, price: { ...timeLine.price, stated_cents: 9000 } };
+  for (const origin of ["pushed", "linked"] as const) {
+    const doc = bill({ origin, xero_id: origin === "linked" ? XERO_ID : null, items: [statedUncounted], totals: t9000 });
+    assertEquals(issuePaths(PurchaseBillSchema, doc), [], origin);
+  }
   assertEquals(issuePaths(PurchaseBillSchema, bill({ items: [billTimeLine({ price: { ...weeklyDocPrice, counts: [{ rate_key: "week", num: 2, den: 1 }], rates: [] } })], totals: t9000 })), [
     "items.2.price.rates",
   ]);

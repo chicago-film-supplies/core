@@ -749,10 +749,10 @@ Deno.test("pricePayableDocument: a purchase prices exempt at the store's origin 
 
 Deno.test("pricePayableDocument: a bill meters a time line from its pairs' windows", () => {
   const rows = [divider("pair-a", ["pu-1", "pair-a"]), payableLine({ uid: "t1", path: ["pu-1", "pair-a", "t1"], type: "rental", price: { ...line({}, { chargeable_days: 5 }).price, counts: [] } })];
-  const doc = { document: { kind: "purchase_bill" as const, origin: "pushed" as const }, date: START_A, destinations: [pairA("pu-1")] };
+  const doc = { document: { kind: "purchase_bill" as const }, date: START_A, destinations: [pairA("pu-1")] };
   const viaEntry = pricePayableDocument(rows as PayableLine[], doc, { catalog: CAT_DATED, origin: "chicago", formulas: FORMULAS, holidays: [] });
   const byHand = priceDocument(rows as PayableLine[], {
-    document: { kind: "purchase_bill", origin: "pushed" },
+    document: { kind: "purchase_bill" },
     tax: { origin: "chicago", catalog: CAT_DATED, asOf: START_A },
     time: { formulas: FORMULAS, holidays: [], charge_windows: [{ divider_path: ["pu-1", "pair-a"], windows: WINDOW_A }] },
   });

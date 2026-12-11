@@ -117,7 +117,8 @@ export function priceFromFormula(
  * The line surface {@link lineMoneyAtCents} reads: a line's money comes from its
  * `rates` (and `counts`), or from a total over its quantity in
  * `price.stated_cents` (the GROSS, before `discount`). When both are present the
- * stated total governs (a LINKED time line: Xero's money, the formula's rates).
+ * stated total governs (a stated time line: a linked one's Xero money, or an
+ * operator's total, beside the formula's rates).
  */
 export interface LineMoneyLike {
   /** Read only to refuse a line whose money is the document's (`pricing: "from_total"`). */
@@ -142,7 +143,7 @@ export interface LineMoneyLike {
 /**
  * **The one predicate for how a line's money is stated** (6e-0b4 K7): `stated`
  * when it carries `price.stated_cents`, else `rate`. A stated total GOVERNS a
- * line that also carries rates (a LINKED time line). It reads the key alone, so
+ * line that also carries rates (a stated time line, on either origin). It reads the key alone, so
  * it answers for any line, a `transaction_fee` included (whose stored money is
  * a rate line's); {@link statedOf} is the money step's guarded read of it.
  */
@@ -162,8 +163,9 @@ export function statedOf(line: LineMoneyLike): number | null {
   if (lineKindOf(line) === "rate") return null;
   const stated = line.price.stated_cents as number;
   if (!Number.isInteger(stated)) throw new Error(`price.stated_cents is integer cents, got ${stated}`);
-  // A stated total GOVERNS a line that also carries rates: a LINKED time line's
-  // money is Xero's, and its rates are the formula's, kept for the record.
+  // A stated total GOVERNS a line that also carries rates: a stated time line's
+  // money is its gross (a linked one's is Xero's), and its rates are the
+  // formula's, kept for the record.
   return stated;
 }
 
@@ -250,7 +252,8 @@ export const STATED_TOTAL_GROUP = "stated_total";
  *   discount's CENTS are the money, turned from the rate once at the operator's
  *   edit (`applyDiscountTerms`), and a part of the line slices the stored gross
  *   and cents (`sliceStoredMoney`). A stated total governs a line that also
- *   carries rates (a LINKED time line: Xero's money).
+ *   carries rates (a stated time line: a linked one the link paired to Xero's
+ *   money, or an operator's total).
  *
  * In the {@link STATED_TOTAL_GROUP} merge group with `quantity`: it is a total,
  * so it follows or is kept with the quantity it is over. `xero: true` because a
@@ -377,24 +380,20 @@ export interface MoneySlice {
 
 /**
  * A stored payable line's money as a part slices it (D7): its stated GROSS
- * (`price.stated_cents`) and its discount in cents. A TIME line slices its
- * stored net with no discount: its money is its counts priced (or Xero's,
- * linked), so what a part takes of it is a share of that.
+ * (`price.stated_cents`) and its discount in cents, on either basis.
  *
- * ⚠️ **A STATED line only** since ruling 189: a flat line may be a RATE line,
- * whose parts price by the formula at `units_from` (ruling 174), never by a
- * slice. Ask the one part door, `billingRowPart`
- * (`@cfs/core/utils/price-document`), which dispatches on the line's kind.
+ * ⚠️ **A STATED line only** since ruling 189: a line of either basis may be a
+ * RATE line (a time line too, api-cloudrun#1608), whose parts price by the
+ * formula at `units_from` (ruling 174), never by a slice. Ask the one part
+ * door, `billingRowPart` (`@cfs/core/utils/price-document`), which dispatches
+ * on the line's kind.
  *
- * @throws Error on a flat line that states no gross (a rate line): there is
- * nothing to slice, and reading its net as the gross would be wrong.
+ * @throws Error on a line that states no gross (a rate line): there is nothing
+ * to slice, and reading its net as the gross would be wrong.
  */
 export function payableStoredMoney(line: PayableMoneyLineLike): StoredLineMoney {
-  if (line.price.price_formula?.basis === "time") {
-    return { quantity: line.quantity, gross_cents: line.amount_cents ?? 0, discount_cents: 0 };
-  }
   const gross = line.price.stated_cents ?? null;
-  if (gross === null) throw new Error("payableStoredMoney: a flat RATE line has no stated gross to slice; use billingRowPart");
+  if (gross === null) throw new Error("payableStoredMoney: a RATE line has no stated gross to slice; use billingRowPart");
   return { quantity: line.quantity, gross_cents: gross, discount_cents: line.price.discount?.amount_cents ?? 0 };
 }
 
@@ -538,7 +537,7 @@ export interface TimeCreditArgs {
  *   money, so the row's money is never re-derived at the part's own gross — the
  *   old receivable form (`priceLine` at `credited_counts`, retired in Phase 2b)
  *   re-applied the discount rate to the part's gross and drifted 1¢.
- * - **a STATED row** (a LINKED time row: Xero's gross governs its rates): `M`
+ * - **a STATED row** (a stated time row: its gross governs its rates): `M`
  *   slices the stored gross and discount CENTS by the share of the row's time
  *   value the counts keep (`exactGross` at the row's rates), each on the
  *   cumulative value, rounded once. A part inherits money; it never re-prices.

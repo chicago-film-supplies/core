@@ -536,15 +536,13 @@ const docItemShape = {
  * A line's own shape rules — the purchase line's flat rule and stated-total
  * money (`purchaseLineMoneyIssues`), the type's posting class
  * (`payablePostingIssues`), and the bill line's: a flat line meters no counts,
- * and a pushed time line states the counts its money is priced from.
- *
- * `origin` decides the one rule that differs by authorship: a pushed time line
- * states its counts. Either way a line's computed money follows from its
+ * and an unpointed time line states the counts its money is priced from, or a
+ * stated gross. No rule differs by authorship (api-cloudrun#1608): a line's
+ * money kind is its own (ruling 189), and its computed money follows from its
  * stated `amount_cents`.
  */
 function documentLineIssues(
   item: PurchaseDocumentItem,
-  origin: PurchaseDocumentOriginType,
 ): { path: (string | number)[]; message: string }[] {
   const issues = purchaseLineMoneyIssues(
     {
@@ -561,11 +559,10 @@ function documentLineIssues(
   issues.push(...payablePostingIssues(item.type, item.ledger_account, "billing"), ...kitHeaderIssues(item), ...zeroPricedMoneyIssues(item));
   // The credit line's shape rules, shared with the AR note and keyed on the
   // POINTER (ruling 34; Q4 ruling 106, Q6 ruling 108): an unpointed time line
-  // states the counts it moves — a pushed one, since a linked one's money is
-  // Xero's and its counts are whatever the link could read — and a pointed line
-  // states only the time it takes back (`[]` = whole units of the bill row).
-  // A flat line's own counts are `purchaseLineMoneyIssues`'.
-  issues.push(...creditLineShapeIssues(item, { linked: origin === "linked" }));
+  // states the counts it moves or a stated gross, on either origin, and a
+  // pointed line states only the time it takes back (`[]` = whole units of the
+  // bill row). A flat line's own counts are `purchaseLineMoneyIssues`'.
+  issues.push(...creditLineShapeIssues(item));
   return issues;
 }
 
@@ -654,7 +651,7 @@ function documentItemsIssues(
     // Keyed by its product, or `custom-` (W4K), as a purchase line is.
     const uidMessage = payableLineUidIssue(item);
     if (uidMessage !== null) ctx.addIssue({ code: "custom", path: ["items", i, "uid"], message: uidMessage });
-    for (const issue of documentLineIssues(item, doc.origin)) {
+    for (const issue of documentLineIssues(item)) {
       ctx.addIssue({ code: "custom", path: ["items", i, ...issue.path], message: issue.message });
     }
   });

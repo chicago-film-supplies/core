@@ -611,8 +611,7 @@ function lineOfArm(item: PurchaseItem, core: ProjectedLineCore, quantity: number
  * priced from its rates (ruling 189, given `unitsFrom`, its part's first unit):
  * the purchase line's formula,
  * rates and discount terms, the seeded `counts` (or `[]`), and zero money. The
- * writer prices the bill with `priceDocument` (`origin: "pushed"` and its
- * `time` context), whose time arm meters an empty `counts` from the bill's pair
+ * writer prices the bill with `priceDocument` (its `time` context), whose time arm meters an empty `counts` from the bill's pair
  * and writes the line's money and `amount_cents` (one-document-model Phase 3).
  */
 function projectTimeLine(item: PurchaseItem, opts: ProjectBillLineOptions, unitsFrom?: number): PurchaseDocumentItem {
@@ -1212,7 +1211,7 @@ export function syncPurchaseToBills(args: SyncPurchaseToBillsArgs): PurchaseBill
         : { uid: bill.uid, bill: { ...bill, ...head }, changed: true, emptied: null, counterparty_kept };
     }
     const priced = priceDocument(sync.rows, {
-      document: { kind: "purchase_bill", origin: bill.origin },
+      document: { kind: "purchase_bill" },
       tax: { ...args.tax, asOf: bill.date },
       time: { ...args.time, charge_windows: chargeWindowContext(sync.destinations) },
     });

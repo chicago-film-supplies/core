@@ -19193,15 +19193,16 @@ by its default partition.
 The billing row a credit line names (`uid_billing` + `path_billing_item`), or
 `null` for an unpointed line.
 
-### `creditLineShapeIssues(line: typeLiteral, _: unknown): typeLiteral[]`
+### `creditLineShapeIssues(line: typeLiteral): typeLiteral[]`
 
 **The credit line's shape rules, both sides** (ruling 34; Q4 ruling 106, Q6
 ruling 108), keyed on the POINTER rather than the document type:
 
 - the pointer pair is set together (the payable rule, `purchase-bill.ts`);
-- a time-basis line naming no billing row states the time it moves of its own
-  (`counts` non-empty) — an unpointed credit, like an invoice line, prices
-  itself;
+- a time-basis line naming no billing row states the money it moves of its
+  own — its counts, or a stated gross (`price.stated_cents`, ruling 189: the
+  line's money kind is the line's, on either origin, api-cloudrun#1608) — an
+  unpointed credit, like an invoice line, prices itself;
 - a line naming a billing row states only the time it takes BACK: empty
   `counts` = whole units of the named row, non-empty = time per unit, which
   only a time-basis row has (a flat row's `[flat 1/1]` copied onto a units
@@ -33609,15 +33610,16 @@ read this now.
 The billing row a credit line names (`uid_billing` + `path_billing_item`), or
 `null` for an unpointed line.
 
-### `creditLineShapeIssues(line: typeLiteral, _: unknown): typeLiteral[]`
+### `creditLineShapeIssues(line: typeLiteral): typeLiteral[]`
 
 **The credit line's shape rules, both sides** (ruling 34; Q4 ruling 106, Q6
 ruling 108), keyed on the POINTER rather than the document type:
 
 - the pointer pair is set together (the payable rule, `purchase-bill.ts`);
-- a time-basis line naming no billing row states the time it moves of its own
-  (`counts` non-empty) — an unpointed credit, like an invoice line, prices
-  itself;
+- a time-basis line naming no billing row states the money it moves of its
+  own — its counts, or a stated gross (`price.stated_cents`, ruling 189: the
+  line's money kind is the line's, on either origin, api-cloudrun#1608) — an
+  unpointed credit, like an invoice line, prices itself;
 - a line naming a billing row states only the time it takes BACK: empty
   `counts` = whole units of the named row, non-empty = time per unit, which
   only a time-basis row has (a flat row's `[flat 1/1]` copied onto a units
@@ -56041,11 +56043,13 @@ type PartSourceLike = BillingRowMoneyLike & typeLiteral;
 
 ### `PayableDocumentKind`
 
-A payable document. No arm carries a refusal: a payable line's money is its
-stated `amount_cents`, so pricing reproduces it rather than moving it — a
-LINKED document's amount is Xero's, stamped by the link writer, and prices to
-exactly that. What may be EDITED on a settled bill is the freeze table's
-question (`PURCHASE_BILL_FIELD_FREEZE`), asked by the writer.
+A payable document. No arm carries a refusal: a payable line prices by its
+own money kind (`lineKindOf`, ruling 189), never by who authored the document
+— a STATED line's money is its gross less its discount cents, a RATE line's is
+its `rates × counts`. A LINKED document's line states Xero's money where the
+link could pair it (`stampLinkedMoney`) and is a rate line otherwise
+(api-cloudrun#1608). What may be EDITED on a settled bill is the freeze
+table's question (`PURCHASE_BILL_FIELD_FREEZE`), asked by the writer.
 
 ```ts
 type PayableDocumentKind = typeLiteral | typeLiteral;
@@ -56333,12 +56337,13 @@ ruling 178; it replaced the per-side `BILLING_ROW_PART`):
   function, `formula(after) − formula(before)`, the gross and the discount each
   a difference of cumulative values. Its stored money is itself the formula at
   its quantity, so slicing that total would round twice; the formula rounds
-  once. A payable TIME row is a rate row, and moved from a slice of its stored
-  net to this (±1¢ on a part).
+  once. A payable TIME row stating no gross is a rate row, and moved from a
+  slice of its stored net to this (±1¢ on a part).
 - **a STATED row** (`price.stated_cents`): its stated gross and declared
   discount cents sliced (`sliceStoredMoney`). There is no formula to re-run,
-  so the stated gross is the truth. A LINKED time row is one: its stated
-  total governs its rates (`statedOf`). Prod, 2026-11-23: all 534 payable
+  so the stated gross is the truth. A stated TIME row is one, whichever
+  document authored it (api-cloudrun#1608): its stated total governs its
+  rates (`statedOf`). Prod, 2026-11-23: all 534 payable
   rows are flat and stated, so ruling 178 moved no stored money.
 - **neither** (a frozen CRMS row, a credit row): its stored gross and net.
 
@@ -56594,21 +56599,16 @@ meters its time lines from its pairs' windows.
 
 **The stated-total arm: a payable line's money is its stated amount.**
 
-Two inputs, by what the line states:
+Its input is the stated GROSS, `price.stated_cents` (one-document-model
+ruling 39, D7), priced by THE stated pricer both sides share
+(`statedLineSubtotals`, ruling 189): the net is `stated_cents −
+discount.amount_cents`, the declared discount CENTS, so a rate is never
+re-applied to a line — a part's cents are its slice of its source's.
+`amount_cents` is ignored here and re-derived by the caller. A line stating
+no gross is a RATE line on either basis (ruling 189; for a time line,
+api-cloudrun#1608): it prices from its rates, never here.
 
-- **`price.stated_cents` set** (one-document-model ruling 39, D7): the GROSS,
-  priced by THE stated pricer both sides share (`statedLineSubtotals`, ruling
-  189): the net is `stated_cents − discount.amount_cents`, the declared
-  discount CENTS, so a rate is never re-applied to a line — a part's cents are
-  its slice of its source's. `amount_cents` is ignored here and re-derived by
-  the caller.
-- **absent or `null`**, on a TIME line only (a linked bill's time line, whose
-  `amount_cents` is Xero's net): `subtotal_cents` = net +
-  `discount.amount_cents`, the discount record being DECLARED (what came off).
-  A FLAT line stating no gross is a RATE line since ruling 189 (spec S4): it
-  prices from its rates through `computeLineMoney`, never here.
-
-Either way:
+Then:
 
 - `subtotal_discounted_cents` = the net CFS pays;
 - `taxes` re-amounted on the net from each tax's own rate and type
@@ -56620,8 +56620,8 @@ The twin of stage 4's fee arm: a declared amount stored as the line's money,
 not re-derived from rates. Exported for the projectors that default a bill
 or credit line from its purchase line before the writer prices the document.
 
-Basis-blind: a LINKED time line's stated amount is Xero's money and prices
-through here too.
+Basis-blind: a stated TIME line (a linked one the link paired to Xero's
+money, or one an operator stated) prices through here too.
 
 ### `purchaseTotals(items: readonly PurchaseRow[]): InitiatorTotalsType`
 
@@ -56796,7 +56796,8 @@ interface FormulaDiscount {
 The line surface {@link lineMoneyAtCents} reads: a line's money comes from its
 `rates` (and `counts`), or from a total over its quantity in
 `price.stated_cents` (the GROSS, before `discount`). When both are present the
-stated total governs (a LINKED time line: Xero's money, the formula's rates).
+stated total governs (a stated time line: a linked one's Xero money, or an
+operator's total, beside the formula's rates).
 
 ```ts
 interface LineMoneyLike {
@@ -57058,7 +57059,7 @@ parts' records sum to the whole line's.
 
 **The one predicate for how a line's money is stated** (6e-0b4 K7): `stated`
 when it carries `price.stated_cents`, else `rate`. A stated total GOVERNS a
-line that also carries rates (a LINKED time line). It reads the key alone, so
+line that also carries rates (a stated time line, on either origin). It reads the key alone, so
 it answers for any line, a `transaction_fee` included (whose stored money is
 a rate line's); {@link statedOf} is the money step's guarded read of it.
 
@@ -57117,14 +57118,13 @@ The amount of `rateKey`'s OPEN row (`applied_to: null`), or `null` when the key 
 ### `payableStoredMoney(line: PayableMoneyLineLike): StoredLineMoney`
 
 A stored payable line's money as a part slices it (D7): its stated GROSS
-(`price.stated_cents`) and its discount in cents. A TIME line slices its
-stored net with no discount: its money is its counts priced (or Xero's,
-linked), so what a part takes of it is a share of that.
+(`price.stated_cents`) and its discount in cents, on either basis.
 
-⚠️ **A STATED line only** since ruling 189: a flat line may be a RATE line,
-whose parts price by the formula at `units_from` (ruling 174), never by a
-slice. Ask the one part door, `billingRowPart`
-(`@cfs/core/utils/price-document`), which dispatches on the line's kind.
+⚠️ **A STATED line only** since ruling 189: a line of either basis may be a
+RATE line (a time line too, api-cloudrun#1608), whose parts price by the
+formula at `units_from` (ruling 174), never by a slice. Ask the one part
+door, `billingRowPart` (`@cfs/core/utils/price-document`), which dispatches
+on the line's kind.
 
 ### `priceFormulaRefOf(formula: PricingFormula): PriceFormulaRef`
 
@@ -57257,7 +57257,7 @@ dispatched on what the row's money IS, as `billingRowPart` is:
   money, so the row's money is never re-derived at the part's own gross — the
   old receivable form (`priceLine` at `credited_counts`, retired in Phase 2b)
   re-applied the discount rate to the part's gross and drifted 1¢.
-- **a STATED row** (a LINKED time row: Xero's gross governs its rates): `M`
+- **a STATED row** (a stated time row: its gross governs its rates): `M`
   slices the stored gross and discount CENTS by the share of the row's time
   value the counts keep (`exactGross` at the row's rates), each on the
   cumulative value, rounded once. A part inherits money; it never re-prices.

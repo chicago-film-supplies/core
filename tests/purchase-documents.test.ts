@@ -45,6 +45,7 @@ import { movementId } from "../src/utils/movements.ts";
 import { priceFormulaRefOf } from "../src/utils/price-formulas.ts";
 import { frozenCumulativeShareCents, frozenFlatShareCents } from "./helpers/frozen-line-money.ts";
 import { applyDiscountTerms, lineUnitsCents, payableStoredMoney, statedLine as pseudoLine } from "../src/utils/price-formulas.ts";
+import { timeCreditMoney, type TimeCreditRowLike } from "../src/schemas/_line-money.ts";
 import {
   buildSupplierSnapshot,
   emptyBookingBreakdown,
@@ -353,8 +354,8 @@ const chargedPair = () => {
   const pair = purchasePair(DIV, { start: jan(1), end: null });
   return { ...pair, dates: { ...pair.dates, charge_windows: [{ start: jan(1), end: jan(15) }] } };
 };
-const billCtx = (origin: "pushed" | "linked", time = true) => ({
-  document: { kind: "purchase_bill" as const, origin },
+const billCtx = (time = true) => ({
+  document: { kind: "purchase_bill" as const },
   tax: { ...TAX, asOf: jan(20) },
   ...(time
     ? { time: { formulas: FORMULAS, holidays: [], charge_windows: chargeWindowContext([{ uid_source: PURCHASE, ...chargedPair() }]) } }
@@ -370,11 +371,11 @@ Deno.test("priceDocument (payable): a TIME purchase line commits nothing — zer
 });
 
 Deno.test("priceDocument (payable): a PUSHED time bill line is metered from its pair and priced rates × counts", () => {
-  const [metered] = priceDocument([timeBillLine()], billCtx("pushed")).items;
+  const [metered] = priceDocument([timeBillLine()], billCtx()).items;
   assertEquals(metered.price.counts, WEEK_2);
   assertEquals([metered.amount_cents, metered.price.subtotal_discounted_cents, metered.price.total_cents], [18000, 18000, 18000]);
   // Stated counts (the remaining-to-bill seed) are the line's own and win over the meter.
-  const [stated] = priceDocument([timeBillLine(WEEK_1)], billCtx("pushed")).items;
+  const [stated] = priceDocument([timeBillLine(WEEK_1)], billCtx()).items;
   assertEquals(stated.price.counts, WEEK_1);
   assertEquals(stated.amount_cents, 9000);
   const r = PurchaseBillSchema.safeParse({
@@ -384,16 +385,64 @@ Deno.test("priceDocument (payable): a PUSHED time bill line is metered from its 
   assert(r.success, JSON.stringify(r.error?.issues));
 });
 
-Deno.test("priceDocument (payable): a LINKED time bill line keeps Xero's amount", () => {
-  const linked = { ...timeBillLine(WEEK_2), amount_cents: 17500 };
-  const [priced] = priceDocument([linked], billCtx("linked")).items;
-  assertEquals([priced.amount_cents, priced.price.total_cents], [17500, 17500]);
-  assertEquals(priced.price.counts, WEEK_2, "its counts are whatever the link stated");
+/** A time bill line that STATES its gross (ruling 189): a linked one the link paired to Xero's money, or an operator's total. */
+const statedTimeBillLine = (stated: number, counts = WEEK_2) => {
+  const line = timeBillLine(counts);
+  return { ...line, price: { ...line.price, stated_cents: stated } };
+};
+const LINKED = { origin: "linked" as const, xero_id: "8a1b2c3d-0000-4000-8000-000000000004" };
+
+Deno.test("priceDocument (payable): a time bill line prices by its OWN kind, never the bill's origin (api-cloudrun#1608)", () => {
+  // Stated: its gross is the money, its counts are kept for the record.
+  const [stated] = priceDocument([statedTimeBillLine(17500)], billCtx()).items as PurchaseDocumentItem[];
+  assertEquals([stated.amount_cents, stated.price.subtotal_cents, stated.price.total_cents], [17500, 17500, 17500]);
+  assertEquals(stated.price.counts, WEEK_2, "its counts are whatever it stated");
+  // Unstated: a RATE line, metered from its pair whatever amount it carried in.
+  const [rate] = priceDocument([{ ...timeBillLine(), amount_cents: 17500 }], billCtx()).items as PurchaseDocumentItem[];
+  assertEquals(rate.price.counts, WEEK_2);
+  assertEquals([rate.amount_cents, rate.price.total_cents], [18000, 18000], "an unstated linked time line meters to its pushed twin's cents");
+  // A stated time line with a discount: net = gross − discount cents (D7).
+  const discounted = statedTimeBillLine(20000);
+  discounted.price = { ...discounted.price, discount: { type: "flat", rate: 10, amount_cents: 2000 } } as typeof discounted.price;
+  const [net] = priceDocument([discounted], billCtx()).items as PurchaseDocumentItem[];
+  assertEquals([net.amount_cents, net.price.subtotal_cents, net.price.discount?.amount_cents], [18000, 20000, 2000]);
+  // Every one parses on a PUSHED and a LINKED bill — the pushed stated line was unwritable before #1608.
+  for (const line of [stated, rate, net]) {
+    for (const over of [{}, LINKED]) {
+      const r = PurchaseBillSchema.safeParse({
+        ...billDoc(1, [line], over),
+        destinations: [{ uid_source: PURCHASE, ...chargedPair() }],
+      });
+      assert(r.success, JSON.stringify(r.error?.issues));
+    }
+  }
+  // The part door and the time credit read the line's money as the pricer stored it.
+  for (const line of [stated, rate, net]) {
+    const whole = billingRowPart(line, 0, line.quantity);
+    assertEquals([whole.net_cents, whole.gross_cents], [line.amount_cents, line.price.subtotal_cents], `billingRowPart, ${line.amount_cents}`);
+    const one = billingRowPart(line, 0, 1).net_cents + billingRowPart(line, 1, 2).net_cents;
+    assertEquals(one, line.amount_cents, "its parts sum to it");
+    const timeBack = timeCreditMoney(line as unknown as TimeCreditRowLike, { units_credited: 0, units: line.quantity, credited: line.price.counts });
+    assertEquals(timeBack.net_cents, line.amount_cents, `timeCreditMoney of all its time, ${line.amount_cents}`);
+  }
+});
+
+Deno.test("priceDocument (payable): an unpointed time bill line stating neither counts nor a gross is refused on either origin (api-cloudrun#1608)", () => {
+  const bare = { ...timeBillLine(), amount_cents: 17500 };
+  for (const over of [{}, LINKED]) {
+    const r = PurchaseBillSchema.safeParse({ ...billDoc(1, [bare], over), destinations: [{ uid_source: PURCHASE, ...chargedPair() }] });
+    assert(!r.success);
+    assert(r.error.issues.some((i) => i.path.join(".").endsWith("price.counts")), JSON.stringify(r.error.issues));
+  }
+  // A stated gross is the other way to say what it moves.
+  const stated = { ...statedTimeBillLine(17500), price: { ...statedTimeBillLine(17500).price, counts: [] } };
+  const [priced] = priceDocument([stated], billCtx(false)).items as PurchaseDocumentItem[];
+  assertEquals(priced.amount_cents, 17500, "a stated time line needs no windows to meter");
 });
 
 Deno.test("priceDocument (payable): a pushed time line with no counts and no windows is refused by name", () => {
-  assertThrows(() => priceDocument([timeBillLine()], billCtx("pushed", false)), PriceRefusalError, "no windows to meter");
-  const bare = { ...billCtx("pushed"), time: { formulas: FORMULAS, holidays: [], charge_windows: [] } };
+  assertThrows(() => priceDocument([timeBillLine()], billCtx(false)), PriceRefusalError, "no windows to meter");
+  const bare = { ...billCtx(), time: { formulas: FORMULAS, holidays: [], charge_windows: [] } };
   assertThrows(() => priceDocument([timeBillLine()], bare), PriceRefusalError, "no destination pair with charge windows");
 });
 
@@ -410,7 +459,7 @@ function refusal(fn: () => unknown): PriceRefusalError {
 
 Deno.test("owner-rulings 2026-12-09 (payable): a line-naming refusal names the line by label AND path", () => {
   const time = timeBillLine();
-  const e1 = refusal(() => priceDocument([time], billCtx("pushed", false)));
+  const e1 = refusal(() => priceDocument([time], billCtx(false)));
   assert(e1.message.startsWith(`Line ${lineRefusalLabel(time)} is priced by time`), e1.message);
   assertEquals(e1.line, { path: time.path, field: "price.counts" });
   const flat = project(buyLine(), 10, 1);
@@ -476,7 +525,7 @@ Deno.test("syncPurchaseToBills: a TIME line's quantity follows on its own and th
   const nextItem = { ...prevItem, quantity: 3 } as PurchaseItem;
   const prev = { ...purchaseDoc([prevItem]), destinations: [chargedPair()] };
   const next = { ...purchaseDoc([nextItem]), destinations: [chargedPair()] };
-  const [line] = priceDocument([timeBillLine()], billCtx("pushed")).items;
+  const [line] = priceDocument([timeBillLine()], billCtx()).items;
   const bill = { ...billDoc(1, [line]), destinations: [{ uid_source: PURCHASE, ...chargedPair() }] };
   parses(bill);
   const [out] = syncPurchaseToBills({ prev, next, bills: [bill], tax: TAX, time: { formulas: FORMULAS, holidays: [] } });
@@ -2346,7 +2395,7 @@ Deno.test("syncPurchaseToBills: a bill's extension section rides a purchase edit
   };
   const item = visionLine();
   const purchase = { ...purchaseDoc([item]), destinations: [threeWeeks()] };
-  const [own] = priceDocument([timeBillLine()], billCtx("pushed")).items;
+  const [own] = priceDocument([timeBillLine()], billCtx()).items;
   const first = { ...billDoc(1, [own]), destinations: [{ uid_source: PURCHASE, ...chargedPair() }] };
   const account = accountBilling("payable", purchaseInitiator(purchase), [first], [], { formulas: FORMULAS, holidays: [] }, new Map());
   const line = account.lines.find((l) => l.path.join("/") === item.path.join("/"))!;
@@ -2354,7 +2403,7 @@ Deno.test("syncPurchaseToBills: a bill's extension section rides a purchase edit
   const built = buildRemainder("payable", [{ initiator: { ...purchase, number: 1 } as never, account }], () => "eeeeeeee-0000-4000-8000-000000000001");
   const sections = { items: built.items.filter((r) => r.type !== "purchase" && r.path[1] !== DIV), destinations: built.destinations.filter((d) => d.uid !== chargedPair().uid) };
   const priced = priceDocument([...SCOPE, ...sections.items], {
-    ...billCtx("pushed"),
+    ...billCtx(),
     time: { formulas: FORMULAS, holidays: [], charge_windows: chargeWindowContext([{ uid_source: PURCHASE, ...threeWeeks() }, ...sections.destinations]) },
   }).items;
   const total = priced.filter(isPurchaseLine).reduce((t, l) => t + (l as PurchaseDocumentItem).amount_cents, 0);

@@ -65,7 +65,7 @@ import {
   TierCountSchema,
   type TierCountType,
 } from "./price-formula.ts";
-import { checkItemsLineMoney, StatedCore, UnitsFromField } from "./_line-money.ts";
+import { checkItemsLineMoney, lineKindOf, StatedCore, UnitsFromField } from "./_line-money.ts";
 import {
   Discount,
   type DiscountType,
@@ -479,9 +479,10 @@ export function creditLineBillingPointer(
  * ruling 108), keyed on the POINTER rather than the document type:
  *
  * - the pointer pair is set together (the payable rule, `purchase-bill.ts`);
- * - a time-basis line naming no billing row states the time it moves of its own
- *   (`counts` non-empty) — an unpointed credit, like an invoice line, prices
- *   itself;
+ * - a time-basis line naming no billing row states the money it moves of its
+ *   own — its counts, or a stated gross (`price.stated_cents`, ruling 189: the
+ *   line's money kind is the line's, on either origin, api-cloudrun#1608) — an
+ *   unpointed credit, like an invoice line, prices itself;
  * - a line naming a billing row states only the time it takes BACK: empty
  *   `counts` = whole units of the named row, non-empty = time per unit, which
  *   only a time-basis row has (a flat row's `[flat 1/1]` copied onto a units
@@ -494,15 +495,8 @@ export function creditLineShapeIssues(
   line: {
     uid_billing?: string | null;
     path_billing_item?: string[] | null;
-    price: { price_formula: { basis: string } | null; counts: readonly unknown[] };
+    price: { price_formula: { basis: string } | null; counts: readonly unknown[]; stated_cents?: number | null };
   },
-  opts: {
-    /**
-     * A LINKED payable document's money is Xero's, so an unpointed time line
-     * there states whatever counts the link could read (`purchase-bill.ts`).
-     */
-    linked?: boolean;
-  } = {},
 ): { path: (string | number)[]; message: string }[] {
   const issues: { path: (string | number)[]; message: string }[] = [];
   // A CLAIM is a non-null pointer: every credit line states both keys, `null`
@@ -513,8 +507,8 @@ export function creditLineShapeIssues(
   const pointed = line.path_billing_item != null;
   const time = line.price.price_formula?.basis === "time";
   const counts = line.price.counts.length;
-  if (!pointed && time && counts === 0 && opts.linked !== true) {
-    issues.push({ path: ["price", "counts"], message: "a time line naming no billing row states the counts it moves" });
+  if (!pointed && time && counts === 0 && lineKindOf(line) === "rate") {
+    issues.push({ path: ["price", "counts"], message: "a time line naming no billing row states the counts it moves, or a stated gross" });
   }
   if (pointed && !time && counts > 0) {
     issues.push({
