@@ -912,33 +912,29 @@ export function applyMovementToLedger(
   }
 
   // ── Placement ──
-  for (const line of movement.lines) {
-    for (const end of ["from", "to"] as const) {
-      const source = line.location[end];
-      if (source === null || source.collection !== "locations") continue;
-      const placement = placements.get(source.uid);
-      if (!placement) continue;
-      const sign = end === "to" ? 1 : -1;
-      const store = upsertStore(next, placement.uid_store);
-      const location = upsertLocation(store, source.uid);
-      // Refreshed on every touch, not only on create, so a renamed store or a
-      // re-flagged default self-heals on the next movement instead of needing a
-      // cascade of its own.
-      store.name = placement.store_name;
-      store.default = placement.store_default;
-      location.name = placement.name;
-      location.default = placement.default;
-      location.max = placement.max;
-      if (placement.role !== undefined) location.role = placement.role;
-      location.quantity += line.quantity * sign;
-      store.quantity += line.quantity * sign;
-      // The shelf's own out-of-service count moves with a flag on this
-      // endpoint — see `endpointServiceReason`. Written only when touched, so
-      // `undefined` keeps meaning "never written" (`StoreBreakdownLocationSchema`).
-      if (endpointServiceReason(movement, end, "locations", null) !== null) {
-        location.quantity_out_of_service = (location.quantity_out_of_service ?? 0) +
-          line.quantity * sign;
-      }
+  // Read off `shelfEndpoints`, the same list `shelfDelta` sums, so the shelf
+  // history walk (`firstShelfShortfall`) cannot disagree with this fold.
+  for (const endpoint of shelfEndpoints(movement)) {
+    const placement = placements.get(endpoint.uid_location);
+    if (!placement) continue;
+    const store = upsertStore(next, placement.uid_store);
+    const location = upsertLocation(store, endpoint.uid_location);
+    // Refreshed on every touch, not only on create, so a renamed store or a
+    // re-flagged default self-heals on the next movement instead of needing a
+    // cascade of its own.
+    store.name = placement.store_name;
+    store.default = placement.store_default;
+    location.name = placement.name;
+    location.default = placement.default;
+    location.max = placement.max;
+    if (placement.role !== undefined) location.role = placement.role;
+    location.quantity += endpoint.quantity;
+    store.quantity += endpoint.quantity;
+    // The shelf's own out-of-service count moves with a flag on this
+    // endpoint — see `endpointServiceReason`. Written only when touched, so
+    // `undefined` keeps meaning "never written" (`StoreBreakdownLocationSchema`).
+    if (endpoint.flagged) {
+      location.quantity_out_of_service = (location.quantity_out_of_service ?? 0) + endpoint.quantity;
     }
   }
 
@@ -966,6 +962,85 @@ export function applyMovementToLedger(
     countClosedHeld: 0,
     ownedUnderflowUnits,
   };
+}
+
+// ── The shelf count ─────────────────────────────────────────────────
+
+/** One line endpoint at a shelf, as {@link shelfEndpoints} lists it. */
+export interface ShelfEndpoint {
+  uid_location: string;
+  /** `+q` for units arriving (a line's `to`), `−q` for units leaving (its `from`). */
+  quantity: number;
+  /** Whether the units carry an out-of-service flag at this end (`endpointServiceReason`). */
+  flagged: boolean;
+}
+
+/**
+ * Every line endpoint of `movement` that stands at a shelf (`locations`), in
+ * line order, `from` before `to`.
+ *
+ * It is what `applyMovementToLedger` folds into `store_breakdown`, and what
+ * {@link shelfDelta} sums, so the two cannot disagree about what a movement
+ * does to a shelf.
+ */
+export function shelfEndpoints(movement: Pick<Movement, "lines" | "custody" | "service">): ShelfEndpoint[] {
+  const out: ShelfEndpoint[] = [];
+  for (const line of movement.lines) {
+    for (const end of ["from", "to"] as const) {
+      const place = line.location[end];
+      if (place === null || place.collection !== "locations") continue;
+      out.push({
+        uid_location: place.uid,
+        quantity: end === "to" ? line.quantity : -line.quantity,
+        flagged: endpointServiceReason(movement, end, "locations", null) !== null,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * A movement's change to the product's IN-SERVICE units ON SHELVES: the units
+ * an outbound step can take, summed over every location (staging included).
+ * `null` for a `count_close`, which empties the shelves absolutely, so the
+ * count before it cannot be derived from the count after.
+ *
+ * 🔴 **Not `quantity_held` and not `quantity_in_service`.** Both count custody,
+ * and a rental check-out moves units from a shelf to its booking, so held and
+ * in-service do not change. A walk over either could not see a check-out at all.
+ *
+ * - a check-out or a send-back: `−q`; a check-in or a receipt: `+q`;
+ * - a flag `{null → r}` on a shelf: `−q`, and its clear `+q`;
+ * - a transfer, a prep or a put-away: `0` (shelf to shelf);
+ * - a unit off-shelf (at a booking or a record) moving between them: `0`;
+ * - `enroll` / `unenroll` and a returned Buy's posting: `0`, as the applier
+ *   leaves the shelves alone for them.
+ *
+ * Counts only. 🔴 It never reads or returns cost: basis is applied in recorded
+ * order (`recordOrder`, `utils/journal.ts`), and a date-order cost walk would
+ * misprice a backdated step (`costOfUnits` returns 0 at a non-positive count).
+ */
+export function shelfDelta(movement: Pick<Movement, "type" | "lines" | "custody" | "service">): number | null {
+  if (movement.type === "count_close") return null;
+  if (movement.type === "enroll" || movement.type === "unenroll" || isReturnPostingType(movement.type)) return 0;
+  return shelfEndpoints(movement).reduce((sum, e) => sum + (e.flagged ? 0 : e.quantity), 0);
+}
+
+/**
+ * Today's in-service units on shelves: {@link shelfDelta}'s quantity, read off
+ * the ledger. `null` for an uncounted ledger (`quantity_held: null`), which has
+ * no shelves. Units rented in count: they stand on a shelf like owned ones.
+ *
+ * ⚠️ A location whose `quantity_out_of_service` was never written counts as
+ * unflagged (`StoreBreakdownLocationSchema`).
+ */
+export function shelfNow(ledger: Pick<InventoryLedger, "quantity_held" | "store_breakdown">): number | null {
+  if (ledger.quantity_held === null) return null;
+  let total = 0;
+  for (const store of ledger.store_breakdown) {
+    for (const location of store.locations) total += location.quantity - (location.quantity_out_of_service ?? 0);
+  }
+  return total;
 }
 
 /**

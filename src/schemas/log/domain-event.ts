@@ -154,6 +154,17 @@ export const DOMAIN_EVENT_MSGS = [
   // requested, moved }] }`. A product whose ledger holds 0 is usually a count
   // that was never received, not stock that is gone.
   "checkout_shelf_shortfall",
+  // A BACKDATED custody step left the product's shelf history short: at
+  // `as_of` the record holds `shortfall` fewer in-service units on shelves than
+  // the steps need (`firstShelfShortfall`, `@cfs/core/utils/journal`).
+  // **ADVISORY** (backdated-custody ruling 1): today's count is fine, so the
+  // write lands and the response carries `history_shortfalls`; this line is the
+  // durable trail of a missing earlier fact (a purchase, receipt or return).
+  // One line per product, after commit, at `warn`: `{ uid_product, as_of,
+  // shortfall }` plus the lever's document, `uid_fulfillment` on the outbound
+  // lever and `uid_purchase` on the inbound one (a receipt's uid is its
+  // purchase's). Emitted from api-cloudrun's custody lever.
+  "custody_history_shortfall",
   // A booking PUT on an operator route sent an absolute breakdown whose delta
   // `decomposeCustodyDelta` (`@cfs/core/utils/custody`) could not pair into
   // custody rules — a change the journal records nothing for. **SHADOW, not a
@@ -382,6 +393,12 @@ export interface DomainEventLogRecord {
   uid_purchase?: string;
   /** `purchase_landed_cost_stranded` — the landed cents no receipt can now price. */
   stranded_cents?: number;
+  /** `custody_history_shortfall` — the fulfillment whose outbound lever wrote the steps. */
+  uid_fulfillment?: string;
+  /** `custody_history_shortfall` — the first instant the request left short. */
+  as_of?: string;
+  /** `custody_history_shortfall` — the most units short at any instant from `as_of` on. */
+  shortfall?: number;
   [key: string]: unknown;
 }
 
@@ -409,4 +426,7 @@ export const DomainEventLogRecordSchema: z.ZodType<DomainEventLogRecord> = z.obj
   uid_source: z.string().optional(),
   uid_purchase: z.string().optional(),
   stranded_cents: z.int().optional(),
+  uid_fulfillment: z.string().optional(),
+  as_of: z.string().optional(),
+  shortfall: z.int().optional(),
 }).passthrough().meta({ title: "DomainEventLogRecord" });

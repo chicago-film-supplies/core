@@ -459,8 +459,10 @@ export interface UpdateBookingInputType {
   uuid_session: string;
   /**
    * The physical instant the step happened, for a step recorded after the fact
-   * (a check-in typed the next morning). Absent is now. Every movement the
-   * request writes takes it as its `date`. The same field on both levers
+   * (a check-in typed the next morning). Absent is now. It is the DEFAULT: every
+   * movement the request writes takes it as its `date`, unless its action
+   * states its own (`BookingAction.date`, backdated-custody ruling 3). The same
+   * field on both levers
    * (ruling 76; the inbound twin is `BulkInboundBookingUpdateInputType.date`).
    *
    * 🔴 **The api bounds it** (rulings 76, 77). It refuses a date LATER than now:
@@ -548,7 +550,7 @@ export interface BulkBookingUpdateInputType {
    * {@link UpdateBookingInputType.uuid_session}.
    */
   uuid_session: string;
-  /** The physical instant of every step in the request; see {@link UpdateBookingInputType.date}. */
+  /** The physical instant of every step that states no `date` of its own; see {@link UpdateBookingInputType.date}. */
   date?: string;
   /** Stamped on every movement; see {@link UpdateBookingInputType.reference}. */
   reference?: string;
@@ -612,6 +614,8 @@ export interface BulkBookingUpdateResponseType {
   prep_shortfalls?: PrepShortfallType[];
   /** See {@link ShelfShortfallType}. Absent when every check-out was covered. */
   shelf_shortfalls?: ShelfShortfallType[];
+  /** See {@link HistoryShortfallType}. Absent when no backdated step left the record short. */
+  history_shortfalls?: HistoryShortfallType[];
   /** See {@link StagedFromOtherRowType}. Absent when no step drew another row's claim. */
   staged_from_other_rows?: StagedFromOtherRowType[];
   /** See {@link PreppedElsewhereType}. Absent when no other booking was left short. */
@@ -644,6 +648,34 @@ export const ShelfShortfall: z.ZodType<ShelfShortfallType> = z.object({
   uid: BookingId,
   requested: z.int().min(1),
   moved: z.int().min(0),
+});
+
+/**
+ * A backdated request that leaves the product's shelf history SHORT: at
+ * `as_of`, the record has `shortfall` fewer in-service units on shelves than
+ * the steps need (`firstShelfShortfall`, `@cfs/core/utils/journal`). The write
+ * still goes through (backdated-custody ruling 1): the count today is fine, so
+ * the record is missing an earlier fact, usually a purchase, a receipt or a
+ * return dated before `as_of`. Today's count is never this warning: a step that
+ * would make TODAY short is a 400.
+ *
+ * Counted against the steps the request adds: history that was already short
+ * is not reported again. Distinct from {@link ShelfShortfallType}, which is a
+ * check-out cut short against today's shelves.
+ */
+export interface HistoryShortfallType {
+  uid_product: string;
+  /** The first instant the request leaves short, as the movements' own `date` states it. */
+  as_of: string;
+  /** The most units short at any instant from `as_of` on. */
+  shortfall: number;
+}
+
+/** Zod schema for {@link HistoryShortfallType}. */
+export const HistoryShortfall: z.ZodType<HistoryShortfallType> = z.object({
+  uid_product: BookedProductUid,
+  as_of: chicagoInstant(),
+  shortfall: z.int().min(1),
 });
 
 /**
@@ -782,6 +814,7 @@ export const BulkBookingUpdateResponse: z.ZodType<BulkBookingUpdateResponseType>
     chunks: z.int().min(0),
     prep_shortfalls: z.array(PrepShortfall).optional(),
     shelf_shortfalls: z.array(ShelfShortfall).optional(),
+    history_shortfalls: z.array(HistoryShortfall).optional(),
     staged_from_other_rows: z.array(StagedFromOtherRow).optional(),
     prepped_elsewhere: z.array(PreppedElsewhere).optional(),
     unprocessed_receipts: z.array(UnprocessedReceipt).optional(),
@@ -804,6 +837,8 @@ export interface UpdateBookingResponseType {
   prep_shortfalls?: PrepShortfallType[];
   /** See {@link ShelfShortfallType}. Absent when the check-out was covered. */
   shelf_shortfalls?: ShelfShortfallType[];
+  /** See {@link HistoryShortfallType}. Absent when no backdated step left the record short. */
+  history_shortfalls?: HistoryShortfallType[];
   /** See {@link StagedFromOtherRowType}. Absent when no step drew another row's claim. */
   staged_from_other_rows?: StagedFromOtherRowType[];
   /** See {@link PreppedElsewhereType}. Absent when no other booking was left short. */
@@ -820,6 +855,7 @@ export const UpdateBookingResponse: z.ZodType<UpdateBookingResponseType> = z.obj
   oos_records_written: z.int().min(0),
   prep_shortfalls: z.array(PrepShortfall).optional(),
   shelf_shortfalls: z.array(ShelfShortfall).optional(),
+  history_shortfalls: z.array(HistoryShortfall).optional(),
   staged_from_other_rows: z.array(StagedFromOtherRow).optional(),
   prepped_elsewhere: z.array(PreppedElsewhere).optional(),
   unprocessed_receipts: z.array(UnprocessedReceipt).optional(),

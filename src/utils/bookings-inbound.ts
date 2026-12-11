@@ -266,6 +266,12 @@ export interface InboundCustodyTransition {
   units: number[];
   /** The purchase row the step acts for (ruling 65). */
   path_source_item: string[];
+  /**
+   * The action's own `date` (backdated-custody ruling 3; `CustodyTransition.date`), carried so the writer
+   * resolves `date ?? the request's date ?? now` per movement without matching
+   * a transition back to its action. Absent when the action stated none.
+   */
+  date?: string;
 }
 
 /** What a list of inbound actions does to a booking — the twin of `CustodyApplication`. */
@@ -373,6 +379,7 @@ export function applyInboundCustodyActions(
         : { from: inboundService(step.service.from), to: inboundService(step.service.to) },
       units: named,
       path_source_item: [...action.path_source_item],
+      ...(action.date !== undefined ? { date: action.date } : {}),
     });
   }
   return {

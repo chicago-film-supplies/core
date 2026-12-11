@@ -136,6 +136,12 @@ export interface CustodyTransition {
    * the row, or splits the delta per row first.
    */
   path_source_item: string[] | null;
+  /**
+   * The action's own `date` (backdated-custody ruling 3), carried so the writer
+   * resolves `date ?? the request's date ?? now` per movement without matching
+   * a transition back to its action. Absent when the action stated none.
+   */
+  date?: string;
 }
 
 /**
@@ -287,6 +293,7 @@ export function applyCustodyActions(
       service: serviceFor(rule),
       units: action.units ? [...action.units] : [],
       path_source_item: [...action.path_source_item],
+      ...(action.date !== undefined ? { date: action.date } : {}),
     });
   }
   return {

@@ -229,6 +229,12 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "negateLines", // reversal transform — write-path only
     "heldDelta", // conservation arithmetic over a line
     "movementHeldDelta", // ditto, over a movement
+    // The shelf count a backdated write is judged against (backdated-custody
+    // Phase B): a writer's warning over the product's journal and ledger, which
+    // a render is not handed.
+    "shelfDelta",
+    "shelfEndpoints",
+    "shelfNow",
     "costOfUnits", // basis arithmetic — money math, not presentation
     // The movement id's author and parser (ruling 99): a write mints ids; a render reads none.
     "movementId",
@@ -635,6 +641,9 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "custodyNetBySourceItem",
     // The backdated-step bound (ruling 76): a writer's refusal, never a render.
     "firstNegativePrefix",
+    // The shelf-history warning (backdated-custody ruling 1): a writer's, over
+    // the product's movements, which a render is not handed.
+    "firstShelfShortfall",
     "foldJournal",
     "journalOrder",
     "ladderHistoryKeys",
@@ -1168,6 +1177,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // api's refusing writers and the manager's pickers; a template holds no unit
   // document either.
   units: [
+    "foldRosterSession", // the roster fold over one write, missed trips included — write-path only
     "foldRosterUnits",
     "normalizeUnitSet",
     "parseUnitRanges",

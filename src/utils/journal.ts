@@ -70,6 +70,7 @@ import {
   INBOUND_RETURNED_KEYS,
   locationRole,
   type LocationRoleType,
+  type Movement,
   OUTBOUND_RECEIVED_KEYS,
   OUTBOUND_RETURNED_KEYS,
   type MovementCustodyType,
@@ -80,6 +81,7 @@ import {
 import type { FirestoreTimestampType, FirestoreTimestampValue } from "../schemas/common.ts";
 import { breakdownQuantity } from "./bookings.ts";
 import { parseBookingId } from "./booking-id.ts";
+import { shelfDelta } from "./movements.ts";
 import { foldRosterUnits, RosterFoldError, type RosterMovement, type RosterUnits } from "./units.ts";
 
 // ── The one order ────────────────────────────────────────────────────
@@ -1042,6 +1044,100 @@ export function unitOutSpells(): JournalProjection<UnitOutSpells, UnitJournalMov
       }
       state.roster = next;
     },
+  };
+}
+
+// ── The shelf history ────────────────────────────────────────────────
+
+/** A movement as {@link firstShelfShortfall} reads it: its instant and what it does to the shelves. */
+export type ShelfHistoryStep = Pick<Movement, "date" | "type" | "lines" | "custody" | "service">;
+
+/**
+ * Where a backdated request first makes the product's shelf history short,
+ * or `null` when it does not.
+ *
+ * The count at an instant `t` is today's minus everything dated after `t`
+ * (owner, backdated-custody ruling 2): `shelfNow − Σ shelfDelta(m), date > t`.
+ * Walking BACK from today needs only the movements dated on or after the
+ * request's earliest step, never the whole history, so it does not depend on
+ * older history being complete.
+ *
+ * - `onShelf` — today's in-service units on shelves BEFORE the request
+ *   (`shelfNow`, `utils/movements.ts`). `null` (uncounted) answers `null`.
+ * - `recorded` — the product's stored movements dated on or after the
+ *   request's earliest step. Older ones are ignored, so passing more is safe.
+ * - `added` — the steps the request adds, at their resolved dates.
+ *
+ * **It judges only what the request adds**, as the api's
+ * `stepTurnsJournalNegative` judges a booking's journal: an instant counts
+ * when the request takes it below zero, or further below than it already was.
+ * A product whose history is already short can still be written to, and the
+ * part that was already short is not this request's.
+ *
+ * Every movement at one instant is one step: the shelf is judged after all of
+ * them (`journalOrder` breaks a tie by number, which a request's own steps do
+ * not have yet). `as_of` is the first instant the request leaves short;
+ * `shortfall` is the most units short at any instant from then on, which is
+ * the quantity a missing purchase, receipt or return dated before `as_of`
+ * would have to supply.
+ *
+ * A count boundary (`count_open` / `count_close`) among `recorded` ends the
+ * walk: before it the product was uncounted, so nothing earlier is judged.
+ *
+ * ⚠️ **Product grain, not per location** (owner, backdated-custody plan
+ * § Decisions): a transfer after the step would make a per-location history
+ * short when nothing is wrong. And 🔴 **counts only**: cost stays in recorded
+ * order, and this must never become a cost walk.
+ */
+export function firstShelfShortfall(
+  onShelf: number | null,
+  recorded: readonly ShelfHistoryStep[],
+  added: readonly ShelfHistoryStep[],
+): { as_of: string; shortfall: number } | null {
+  if (onShelf === null || added.length === 0) return null;
+  const ms = (m: ShelfHistoryStep) => Date.parse(m.date);
+  const earliest = Math.min(...added.map(ms));
+  let boundary = -Infinity;
+  for (const m of recorded) {
+    if ((m.type === "count_open" || m.type === "count_close") && ms(m) > boundary) boundary = ms(m);
+  }
+
+  // Each instant from the earliest step on, with the deltas dated at it.
+  const instants = new Map<number, { date: string; recorded: number; added: number }>();
+  const at = (m: ShelfHistoryStep) => {
+    const t = ms(m);
+    let slot = instants.get(t);
+    if (slot === undefined) instants.set(t, slot = { date: m.date, recorded: 0, added: 0 });
+    return slot;
+  };
+  for (const m of recorded) {
+    if (ms(m) < earliest) continue;
+    // A close is the walk's floor (`boundary`), never stepped across.
+    at(m).recorded += shelfDelta(m) ?? 0;
+  }
+  for (const m of added) at(m).added += shelfDelta(m) ?? 0;
+
+  // Back from today: `without` is the stored history at each instant, after
+  // every movement dated at it; `with` adds the request's steps dated up to it.
+  const ordered = [...instants.entries()].sort(([a], [b]) => b - a);
+  let addedAfter = 0;
+  let without = onShelf;
+  const judged: { date: string; excess: number }[] = [];
+  const addedTotal = ordered.reduce((sum, [, s]) => sum + s.added, 0);
+  for (const [t, slot] of ordered) {
+    if (t < boundary) break;
+    const withRequest = without + addedTotal - addedAfter;
+    const excess = Math.max(0, -withRequest) - Math.max(0, -without);
+    judged.push({ date: slot.date, excess });
+    addedAfter += slot.added;
+    without -= slot.recorded;
+  }
+  judged.reverse();
+  const first = judged.findIndex((j) => j.excess > 0);
+  if (first === -1) return null;
+  return {
+    as_of: judged[first].date,
+    shortfall: Math.max(...judged.slice(first).map((j) => j.excess)),
   };
 }
 

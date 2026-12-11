@@ -17,7 +17,7 @@ export interface CrossDocumentLeverInputType {
    * is not checked; a stale one is a 409.
    */
   versions?: Record<string, number>;
-  /** The physical instant of every step; see `UpdateBookingInputType.date`. */
+  /** The physical instant of every step that states no `date` of its own; see `UpdateBookingInputType.date`. */
   date?: string;
   /** Stamped on every movement: a delivery note, a waybill (ruling 253). */
   reference?: string;

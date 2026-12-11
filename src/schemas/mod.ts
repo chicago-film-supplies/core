@@ -1198,6 +1198,8 @@ export {
   type PrepShortfallType,
   ShelfShortfall,
   type ShelfShortfallType,
+  HistoryShortfall,
+  type HistoryShortfallType,
   BOOKING_SOURCE_COLLECTIONS,
   BOOKING_TYPES,
   type BookingLadderField,

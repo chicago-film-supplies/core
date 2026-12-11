@@ -68,6 +68,18 @@ export interface InboundBookingActionType {
   allocations?: MovementAllocationInputType[];
   units?: MovementUnitInputType[];
   uid_out_of_service?: string;
+  /**
+   * The physical instant THIS step happened, when it differs from the rest of
+   * the request (backdated-custody ruling 3). Absent takes the request's
+   * `date`, and absent there too is now. The api bounds it exactly as it bounds
+   * the request's `date` ({@link BulkInboundBookingUpdateInputType.date}).
+   *
+   * ⚠️ **Release order:** this schema is a stripping `z.object`, so an api older
+   * than this field DROPS it silently and records the step at the request's
+   * date, or at now. The api release that reads it must be live in prod before
+   * the manager sends it.
+   */
+  date?: string;
 }
 
 /** Zod schema for {@link InboundBookingActionType}. */
@@ -78,6 +90,7 @@ export const InboundBookingAction: z.ZodType<InboundBookingActionType> = z.objec
   allocations: z.array(MovementAllocationInput).min(1).optional(),
   units: z.array(MovementUnitInput).optional(),
   uid_out_of_service: OutOfServiceId.optional(),
+  date: chicagoInstant().optional(),
 }).superRefine((a, ctx) => {
   const slot = transitionSlot("inbound", a.transition);
   if (a.uid_out_of_service !== undefined && !slot.wire_extras.includes("uid_out_of_service")) {
@@ -210,10 +223,11 @@ export const InboundBookingUpdate: z.ZodType<InboundBookingUpdateType> = z.objec
  * - `uuid_session` — ONE session for the operator action, reused across retries
  *   (see `UpdateBookingInputType.uuid_session`); each row's movements take the
  *   row's sub-session under it.
- * - `date` — the physical instant the steps happened; absent is now. The same
- *   field as the outbound lever's (ruling 76), with the same api bounds: never
- *   later than now, never a date that replays a bucket negative, never inside
- *   Xero's live lock date for a step that posts (`UpdateBookingInputType.date`).
+ * - `date` — the physical instant of every step that states no
+ *   `InboundBookingAction.date` of its own; absent is now. The same field as
+ *   the outbound lever's (ruling 76), with the same api bounds: never later
+ *   than now, never a date that replays a bucket negative, never inside Xero's
+ *   live lock date for a step that posts (`UpdateBookingInputType.date`).
  * - `reference` — the supplier's delivery note, stamped on every movement.
  */
 export interface BulkInboundBookingUpdateInputType {

@@ -640,6 +640,38 @@ Deno.test("unitOutSpells: a check-out opens a spell, a rebook pair moves it, a c
   assertEquals(state.spells.get(3002), undefined, "a unit that never left has no spell");
 });
 
+Deno.test("unitOutSpells: a missed trip entered after B's check-out lands on its own days (journalOrder)", () => {
+  const day = (d: number) => `2026-10-0${d}T00:00:00.000-05:00`;
+  const enroll = unitMove("enroll", [3001], { lines: [line([3001], SHELF_L, SHELF_L)], date: day(1) });
+  // B's check-out is RECORDED first (lower number), dated day 5.
+  const bOut = unitMove("check_out", [3001], {
+    uid_booking: BK_B,
+    custody: { from: "committed", to: "held" },
+    lines: [line([3001], SHELF_L, BK_B)],
+    date: day(5),
+  });
+  // A's trip is recorded later, dated days 2 and 4.
+  const aOut = unitMove("check_out", [3001], {
+    uid_booking: BK_A,
+    custody: { from: "committed", to: "held" },
+    lines: [line([3001], SHELF_L, BK_A)],
+    date: day(2),
+  });
+  const aBack = unitMove("check_in", [3001], {
+    uid_booking: BK_A,
+    custody: { from: "held", to: "ended" },
+    lines: [line([3001], BK_A, SHELF_L)],
+    date: day(4),
+  });
+  assert(bOut.number < aOut.number, "B's check-out was recorded before A's trip");
+  const [state] = foldJournal([enroll, bOut, aOut, aBack], [unitOutSpells()] as const);
+  assertEquals(state.findings, []);
+  assertEquals(state.spells.get(3001), [
+    { uid_booking: BK_A, start: day(2), end: day(4) },
+    { uid_booking: BK_B, start: day(5), end: null },
+  ]);
+});
+
 Deno.test("unitOutSpells: an enroll onto a booking is unattributed_out — no spell — until a rebook writes the booking down", () => {
   const enroll = unitMove("enroll", [3010], { lines: [line([3010], BK_A, BK_A)] });
   const [seeded] = foldJournal([enroll], [unitOutSpells()] as const);

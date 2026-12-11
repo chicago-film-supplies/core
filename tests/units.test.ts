@@ -11,6 +11,7 @@ import {
   type BookingBreakdown,
   type CustodyStage,
   type BookingUnitSetsType,
+  type DocSourceType,
   MOVEMENT_CONTRACTS,
   MOVEMENT_KINDS,
   type MovementKindCode,
@@ -20,7 +21,9 @@ import {
 import { applyCustodyActions, CustodyRefusal, type CustodyTransition } from "../src/utils/custody.ts";
 import { untrackedUnitCount } from "../src/utils/bookings.ts";
 import {
+  foldRosterSession,
   foldRosterUnits,
+  type RosterSessionMovement,
   rosterUnitsForBucket,
   unflaggedShelfUnits,
   formatUnitRanges,
@@ -522,6 +525,101 @@ Deno.test("foldRosterUnits does not mutate its input", () => {
   const snapshot = structuredClone(roster);
   foldRosterUnits(roster, ownership("adjustment_decrease", [1001], SHELF, null));
   assertEquals(roster, snapshot);
+});
+
+// ── a missed trip (backdated-custody Phase B item 6) ─────────────────
+
+const TRIP_SESSION = "5d1e2c3b-4a59-4f68-8e7d-6c5b4a392817";
+const B_SESSION = "7e6d5c4b-3a29-4f18-9e07-d6c5b4a39281";
+const TRIP_OUTCOME_IDS = ["held_to_ended", "held_to_lost", "held_to_damaged", "held_to_cleaning", "held_to_maintenance"] as const;
+
+/** The movements of one save, as the api writes them: one session, the booking named. */
+function sessionOf(
+  actions: BookingActionType[],
+  opts: { booking?: string; session?: string; from?: Partial<BookingBreakdown>; units?: Partial<BookingUnitSetsType> } = {},
+): RosterSessionMovement[] {
+  const booking = opts.booking ?? BOOKING;
+  const applied = applyCustodyActions(tracked(opts.from ?? { committed: 2 }, opts.units ?? {}), actions);
+  return applied.transitions.map((t) => {
+    const m = movementFor(t);
+    const at = (p: DocSourceType | null) => (p?.collection === "bookings" ? place("bookings", booking) : p);
+    return {
+      ...m,
+      uid: m.uid.replace(BOOKING, booking),
+      uid_booking: booking,
+      uuid_session: opts.session ?? TRIP_SESSION,
+      lines: m.lines.map((l) => ({ ...l, location: { from: at(l.location.from), to: at(l.location.to) } })),
+    };
+  });
+}
+
+/** A missed trip on unit 1001: prep, check-out, and the outcome, in one save. */
+const tripOf = (outcome: typeof TRIP_OUTCOME_IDS[number]) =>
+  sessionOf([act("committed_to_staged", [1001]), act("staged_to_held", [1001]), act(outcome, [1001])]);
+
+/** Unit 1001 out on LEG_B today, through B's own prep and check-out. */
+const bCheckOut = () =>
+  sessionOf([act("committed_to_staged", [1001]), act("staged_to_held", [1001])], { booking: LEG_B, session: B_SESSION });
+
+Deno.test("foldRosterSession: a trip whose unit is still on the shelf folds exactly as movement by movement", () => {
+  for (const outcome of TRIP_OUTCOME_IDS) {
+    const trip = tripOf(outcome);
+    const stepwise = trip.reduce(foldRosterUnits, shelfRoster([1001]));
+    assertEquals(foldRosterSession(shelfRoster([1001]), trip), stepwise, outcome);
+  }
+});
+
+Deno.test("foldRosterSession: a trip whose unit is out on B today — a return passes, a loss and every flag refuse", () => {
+  const outOnB = bCheckOut().reduce(foldRosterUnits, shelfRoster([1001]));
+  assertEquals(outOnB["1001"], { state: "out", uid_booking: LEG_B });
+  // Movement by movement, every outcome is refused at the check-out.
+  for (const outcome of TRIP_OUTCOME_IDS) {
+    assertThrows(() => tripOf(outcome).reduce(foldRosterUnits, outOnB), RosterFoldError, `out on ${LEG_B}`);
+  }
+  assertEquals(foldRosterSession(outOnB, tripOf("held_to_ended")), outOnB, "a clean return to the shelf it left nets to nothing");
+  assertThrows(() => foldRosterSession(outOnB, tripOf("held_to_lost")), RosterFoldError, "cannot have gone lost");
+  for (const outcome of ["held_to_damaged", "held_to_cleaning", "held_to_maintenance"] as const) {
+    assertThrows(() => foldRosterSession(outOnB, tripOf(outcome)), RosterFoldError, "must have ended before that check-out");
+  }
+});
+
+Deno.test("foldRosterSession: a return that lands on another shelf than the trip left is the movement-by-movement refusal", () => {
+  const outOnB = bCheckOut().reduce(foldRosterUnits, shelfRoster([1001]));
+  const trip = tripOf("held_to_ended");
+  const last = trip[trip.length - 1];
+  const moved = [...trip.slice(0, -1), {
+    ...last,
+    lines: last.lines.map((l) => ({ ...l, location: { ...l.location, to: place("locations", OTHER_SHELF) } })),
+  }];
+  assertThrows(() => foldRosterSession(outOnB, moved), RosterFoldError, `out on ${LEG_B}`);
+});
+
+Deno.test("foldRosterSession: units off the trip fold as they always have, in the same save", () => {
+  const roster = { ...bCheckOut().reduce(foldRosterUnits, shelfRoster([1001])), ...shelfRoster([1002]) };
+  const save = sessionOf([
+    act("committed_to_staged", [1001, 1002]),
+    act("staged_to_held", [1001, 1002]),
+    act("held_to_ended", [1001]),
+  ]);
+  const next = foldRosterSession(roster, save);
+  assertEquals(next["1001"], { state: "out", uid_booking: LEG_B }, "the trip unit is where B left it");
+  assertEquals(next["1002"], { state: "out", uid_booking: BOOKING }, "the other unit went out and stayed out");
+});
+
+Deno.test("foldRosterSession: a replay of [B's check-out, A's trip] in recorded order reproduces the writer's roster", () => {
+  // The writer: B's save, then A's save, each folded as its own group.
+  const written = foldRosterSession(foldRosterSession(shelfRoster([1001]), bCheckOut()), tripOf("held_to_ended"));
+  // The replay (`replayOrder`, recorded order) folds the same groups in the same order.
+  const replayed = [bCheckOut(), tripOf("held_to_ended")].reduce(foldRosterSession, shelfRoster([1001]));
+  assertEquals(replayed, written);
+  assertEquals(replayed["1001"], { state: "out", uid_booking: LEG_B });
+});
+
+Deno.test("foldRosterSession: a check-out and its outcome in DIFFERENT sessions are not a trip", () => {
+  const outOnB = bCheckOut().reduce(foldRosterUnits, shelfRoster([1001]));
+  const out = sessionOf([act("committed_to_staged", [1001]), act("staged_to_held", [1001])]);
+  const back = sessionOf([act("held_to_ended", [1001])], { session: B_SESSION, from: { held: 1 }, units: { held: [1001] } });
+  assertThrows(() => foldRosterSession(outOnB, [...out, ...back]), RosterFoldError, `out on ${LEG_B}`);
 });
 
 // ── serialAt ─────────────────────────────────────────────────────────

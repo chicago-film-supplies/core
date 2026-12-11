@@ -44,6 +44,7 @@
  */
 import { z } from "zod";
 import { BookingId, FirestoreId, ItemUid, OutOfServiceId } from "./_uid.ts";
+import { chicagoInstant } from "./_datetime.ts";
 import { UnitSet } from "./unit.ts";
 import { rowOffBookingIssue } from "../utils/booking-id.ts";
 import {
@@ -300,6 +301,21 @@ export interface BookingActionType {
    * mark. The api refuses a mark that needs the answer and has none.
    */
   hires?: HireShareType[];
+  /**
+   * The physical instant THIS step happened, when it differs from the rest of
+   * the request: a missed trip's check-out on one day and its return on another
+   * (backdated-custody ruling 3). Absent takes the request's `date`, and absent
+   * there too is now. The api bounds it exactly as it bounds the request's
+   * `date` ({@link UpdateBookingInputType.date}): never later than now, never a
+   * date that replays the booking's journal negative, never inside Xero's live
+   * lock date for a step that posts.
+   *
+   * ⚠️ **Release order:** this schema is a stripping `z.object`, so an api older
+   * than this field DROPS it silently and records the step at the request's
+   * date, or at now. The api release that reads it must be live in prod before
+   * the manager sends it.
+   */
+  date?: string;
 }
 
 /** Zod schema for {@link BookingActionType}. */
@@ -312,6 +328,7 @@ export const BookingAction: z.ZodType<BookingActionType> = z.object({
   uid_credit_note: FirestoreId.optional(),
   uid_location: FirestoreId.optional(),
   hires: HireShares.optional(),
+  date: chicagoInstant().optional(),
 }).superRefine((a, ctx) => {
   if (a.hires === undefined) return;
   const issue = allowsWireExtra(a.transition, "hires")

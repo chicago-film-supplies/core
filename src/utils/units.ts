@@ -15,16 +15,20 @@
  */
 import {
   CUSTODY_LADDERS,
+  CUSTODY_TRANSITION_IDS,
+  CUSTODY_TRANSITIONS,
   type CustodyStage,
   type DocSourceType,
   isChainStage,
   isCustomerCustodyStep,
+  isLadderTransitionId,
   MAX_UNITS_PER_ROSTER,
   OFF_CHAIN_STAGES,
   type Movement,
   OOS_FLAG_REASONS,
   type OOSFlagReasonType,
   type SerialChangeReasonType,
+  transitionSlot,
   type UidNameRefType,
   type UnitRosterEntryType,
   type UnitType,
@@ -890,4 +894,195 @@ export function foldRosterUnits(roster: RosterUnits, m: RosterMovement): RosterU
     throw new RosterFoldError(`"${m.type}"'s lines must move exactly the units it names`);
   }
   return next;
+}
+
+// ── A missed trip ────────────────────────────────────────────────────
+
+/** A movement as {@link foldRosterSession} reads it: the roster fold's fields plus its session. */
+export type RosterSessionMovement = RosterMovement & Pick<Movement, "uuid_session">;
+
+/**
+ * What a movement's custody step is on its ladder's work page: a FORWARD step's
+ * section (`prep`, `checkout`, `return`, …), or `null` for an undo, a step off
+ * the table, or a movement on a ladder the roster does not name. Read off
+ * `CUSTODY_TRANSITIONS` rather than stage names, which mean different places
+ * on the two ladders.
+ */
+function forwardSection(m: RosterMovement): string | null {
+  if (!onRosterLadder(m) || m.ladder === null || m.custody === null) return null;
+  const { from, to } = m.custody;
+  const ladder = m.ladder;
+  const id = CUSTODY_TRANSITION_IDS.find((t) => CUSTODY_TRANSITIONS[t].from === from && CUSTODY_TRANSITIONS[t].to === to);
+  if (id === undefined || !isLadderTransitionId(ladder, id)) return null;
+  const slot = transitionSlot(ladder, id);
+  return slot.direction === "forward" ? slot.section : null;
+}
+
+/** One unit's trip: indices into the folded list, in order (a prep, when there is one; the check-out; the outcome). */
+interface RosterTrip {
+  unit: number;
+  uid_booking: string;
+  steps: number[];
+}
+
+/** `m` with its units narrowed to those `keep` accepts, each line's quantity following its units. */
+function narrowUnits(m: RosterMovement, keep: (n: number) => boolean): RosterMovement {
+  return {
+    ...m,
+    units: m.units.filter((u) => keep(u.number)),
+    lines: m.lines.flatMap((l) => {
+      if (l.units === undefined) return [l];
+      const units = l.units.filter(keep);
+      return units.length === 0 ? [] : [{ ...l, units, quantity: units.length }];
+    }),
+  };
+}
+
+/**
+ * The trips in `movements`: per (session, booking, unit), a forward
+ * `checkout` step followed by a forward `return` step OUT OF the stage the
+ * check-out reached, naming the same unit, with the forward `prep` before it
+ * when the session holds one. A `return` step out of any other stage (a
+ * returned unit marked afterwards) is not a trip's outcome.
+ */
+function rosterTrips(movements: readonly RosterSessionMovement[]): RosterTrip[] {
+  const trips: RosterTrip[] = [];
+  const key = (m: RosterSessionMovement, n: number) => `${m.uuid_session}|${m.uid_booking}|${n}`;
+  const prepAt = new Map<string, number>();
+  const outAt = new Map<string, number>();
+  movements.forEach((m, i) => {
+    const section = forwardSection(m);
+    if (section === null || m.uid_booking === null) return;
+    for (const { number: n } of m.units) {
+      const k = key(m, n);
+      const out = outAt.get(k);
+      if (section === "prep") prepAt.set(k, i);
+      else if (section === "checkout") outAt.set(k, i);
+      else if (section === "return" && out !== undefined && movements[out].custody?.to === m.custody?.from) {
+        const prep = prepAt.get(k);
+        trips.push({
+          unit: n,
+          uid_booking: m.uid_booking,
+          steps: prep !== undefined && prep < out ? [prep, out, i] : [out, i],
+        });
+        outAt.delete(k);
+      }
+    }
+  });
+  return trips;
+}
+
+/**
+ * A missed trip the roster cannot fold movement by movement, judged on its net.
+ * `cause` is what the movement-by-movement fold refused with.
+ */
+function foldMissedTrip(
+  roster: RosterUnits,
+  trip: RosterTrip,
+  steps: readonly RosterMovement[],
+  cause: RosterFoldError,
+): RosterUnits {
+  const n = trip.unit;
+  const entry = roster[String(n)];
+  const outcome = steps[steps.length - 1];
+  const stage = outcome.custody?.to ?? "no";
+  const lineOf = (m: RosterMovement) => m.lines.find((l) => l.units?.includes(n));
+  const firstLined = steps.find((s) => lineOf(s) !== undefined);
+  const leaves = firstLined === undefined ? null : lineOf(firstLined)!.location.from;
+  const lands = lineOf(outcome)?.location.to ?? null;
+  const landsFlagged = lands?.collection === "locations" && shelfFlag(outcome, "to") !== null;
+
+  // A clean return to the shelf the trip left: nothing changed, wherever the
+  // unit has been since. It only has to still be active.
+  if (
+    entry !== undefined && leaves?.collection === "locations" && lands?.collection === "locations" &&
+    leaves.uid === lands.uid && !landsFlagged
+  ) return roster;
+
+  // Prepped or out on ANOTHER booking, or out on one nobody recorded.
+  const elsewhere = isBookingBound(entry) &&
+    !(entry !== undefined && "uid_booking" in entry && entry.uid_booking === trip.uid_booking);
+  if (elsewhere && lands?.collection === "out-of-service") {
+    throw new RosterFoldError(
+      `unit ${n} is ${describe(entry)} today, so it cannot have gone ${stage} on ${trip.uid_booking}'s trip`,
+      n,
+    );
+  }
+  if (elsewhere && landsFlagged) {
+    throw new RosterFoldError(
+      `unit ${n} is ${describe(entry)} today, so its ${stage} record must have ended before that check-out, and a ` +
+        `record ends on the record, not in a custody save`,
+      n,
+    );
+  }
+  throw cause;
+}
+
+/**
+ * Fold one write's movements into a roster, judging a MISSED TRIP on its net
+ * (backdated-custody Phase B item 6). The one author of that rule: api-cloudrun's
+ * ledger writer folds a commit group with it, and `audit-unit-replay` folds the
+ * same group with it, so a trip the writer accepted replays clean.
+ *
+ * A trip is a check-out (into `held` from `staged` or `committed`) followed, in the same session and on the same booking,
+ * by a forward step out of `held` naming the same unit: a check-out an operator
+ * forgot, entered with its outcome in one request. The movements are dated in
+ * the past, but the roster is current-state, so the check-out's `from` is
+ * checked against where the unit stands TODAY, which may be out on order B.
+ *
+ * Each trip unit is first folded movement by movement, exactly as
+ * {@link foldRosterUnits} would (a unit still on the shelf the trip left). Only
+ * when that refuses is the trip judged on its net:
+ *
+ * | outcome | today the unit is | result |
+ * |---|---|---|
+ * | `ended`, back to the shelf it left | anywhere on the roster | unchanged |
+ * | `lost` | out on another booking | refused: a lost unit does not go out again |
+ * | `damaged` / `cleaning` / `maintenance` | out on another booking | refused, naming it |
+ * | anything | anywhere else | the movement-by-movement refusal |
+ *
+ * A flag outcome is refused rather than closed, because ending a record
+ * (`return_to_service`) is a record event with no booking ladder, so it cannot
+ * be dated inside a custody save.
+ *
+ * ⚠️ **Where the unit stood on the trip's day is not checked**: the roster is
+ * current-state. That gap is the serial twin of the shelf-history warning
+ * (`firstShelfShortfall`, `utils/journal.ts`): past state is reported, not
+ * refused. Every other movement, and every unit not on a trip, folds exactly as
+ * `foldRosterUnits` folds it, in list order.
+ */
+export function foldRosterSession(
+  roster: RosterUnits,
+  movements: readonly RosterSessionMovement[],
+): RosterUnits {
+  const trips = rosterTrips(movements);
+  const tripUnitsAt = new Map<number, Set<number>>();
+  const tripsEndingAt = new Map<number, RosterTrip[]>();
+  for (const trip of trips) {
+    for (const i of trip.steps) {
+      const set = tripUnitsAt.get(i) ?? new Set<number>();
+      set.add(trip.unit);
+      tripUnitsAt.set(i, set);
+    }
+    const end = trip.steps[trip.steps.length - 1];
+    tripsEndingAt.set(end, [...(tripsEndingAt.get(end) ?? []), trip]);
+  }
+
+  let current = roster;
+  movements.forEach((m, i) => {
+    const excluded = tripUnitsAt.get(i);
+    current = foldRosterUnits(current, excluded === undefined ? m : narrowUnits(m, (n) => !excluded.has(n)));
+    for (const trip of tripsEndingAt.get(i) ?? []) {
+      const steps = trip.steps.map((j) => narrowUnits(movements[j], (n) => n === trip.unit));
+      try {
+        let next = current;
+        for (const s of steps) next = foldRosterUnits(next, s);
+        current = next;
+      } catch (e) {
+        if (!(e instanceof RosterFoldError)) throw e;
+        current = foldMissedTrip(current, trip, steps, e);
+      }
+    }
+  });
+  return current;
 }

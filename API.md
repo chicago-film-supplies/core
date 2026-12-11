@@ -969,6 +969,7 @@ interface BookingActionType {
   uid_credit_note?: string;
   uid_location?: string;
   hires?: HireShareType[];
+  date?: string;
 }
 ```
 
@@ -1365,6 +1366,7 @@ interface BulkBookingUpdateResponseType {
   chunks: number;
   prep_shortfalls?: PrepShortfallType[];
   shelf_shortfalls?: ShelfShortfallType[];
+  history_shortfalls?: HistoryShortfallType[];
   staged_from_other_rows?: StagedFromOtherRowType[];
   prepped_elsewhere?: PreppedElsewhereType[];
   unprocessed_receipts?: UnprocessedReceiptType[];
@@ -1389,10 +1391,11 @@ of `BulkBookingUpdateInput` (`PUT /fulfillments/{uid}/bookings`).
 - `uuid_session` — ONE session for the operator action, reused across retries
   (see `UpdateBookingInputType.uuid_session`); each row's movements take the
   row's sub-session under it.
-- `date` — the physical instant the steps happened; absent is now. The same
-  field as the outbound lever's (ruling 76), with the same api bounds: never
-  later than now, never a date that replays a bucket negative, never inside
-  Xero's live lock date for a step that posts (`UpdateBookingInputType.date`).
+- `date` — the physical instant of every step that states no
+  `InboundBookingAction.date` of its own; absent is now. The same field as
+  the outbound lever's (ruling 76), with the same api bounds: never later
+  than now, never a date that replays a bucket negative, never inside Xero's
+  live lock date for a step that posts (`UpdateBookingInputType.date`).
 - `reference` — the supplier's delivery note, stamped on every movement.
 
 ```ts
@@ -6222,6 +6225,36 @@ which the writer refuses where more than one answer is possible.
 const HireShares: z.ZodType<HireShareType[]>;
 ```
 
+### `HistoryShortfall`
+
+Zod schema for {@link HistoryShortfallType}.
+
+```ts
+const HistoryShortfall: z.ZodType<HistoryShortfallType>;
+```
+
+### `HistoryShortfallType`
+
+A backdated request that leaves the product's shelf history SHORT: at
+`as_of`, the record has `shortfall` fewer in-service units on shelves than
+the steps need (`firstShelfShortfall`, `@cfs/core/utils/journal`). The write
+still goes through (backdated-custody ruling 1): the count today is fine, so
+the record is missing an earlier fact, usually a purchase, a receipt or a
+return dated before `as_of`. Today's count is never this warning: a step that
+would make TODAY short is a 400.
+
+Counted against the steps the request adds: history that was already short
+is not reported again. Distinct from {@link ShelfShortfallType}, which is a
+check-out cut short against today's shelves.
+
+```ts
+interface HistoryShortfallType {
+  uid_product: string;
+  as_of: string;
+  shortfall: number;
+}
+```
+
 ### `HolidayDates`
 
 Full Firestore document for a single holiday date entry.
@@ -6608,6 +6641,7 @@ interface InboundBookingActionType {
   allocations?: MovementAllocationInputType[];
   units?: MovementUnitInputType[];
   uid_out_of_service?: string;
+  date?: string;
 }
 ```
 
@@ -17233,6 +17267,7 @@ interface UpdateBookingResponseType {
   oos_records_written: number;
   prep_shortfalls?: PrepShortfallType[];
   shelf_shortfalls?: ShelfShortfallType[];
+  history_shortfalls?: HistoryShortfallType[];
   staged_from_other_rows?: StagedFromOtherRowType[];
   prepped_elsewhere?: PreppedElsewhereType[];
   unprocessed_receipts?: UnprocessedReceiptType[];
@@ -24117,6 +24152,7 @@ interface BulkBookingUpdateResponseType {
   chunks: number;
   prep_shortfalls?: PrepShortfallType[];
   shelf_shortfalls?: ShelfShortfallType[];
+  history_shortfalls?: HistoryShortfallType[];
   staged_from_other_rows?: StagedFromOtherRowType[];
   prepped_elsewhere?: PreppedElsewhereType[];
   unprocessed_receipts?: UnprocessedReceiptType[];
@@ -24153,6 +24189,36 @@ orders in one request. `versions` is keyed by order uid. Its inbound twin is
 ```ts
 interface CrossOrderBookingUpdateInputType {
   updates: BookingUpdateType[];
+}
+```
+
+### `HistoryShortfall`
+
+Zod schema for {@link HistoryShortfallType}.
+
+```ts
+const HistoryShortfall: z.ZodType<HistoryShortfallType>;
+```
+
+### `HistoryShortfallType`
+
+A backdated request that leaves the product's shelf history SHORT: at
+`as_of`, the record has `shortfall` fewer in-service units on shelves than
+the steps need (`firstShelfShortfall`, `@cfs/core/utils/journal`). The write
+still goes through (backdated-custody ruling 1): the count today is fine, so
+the record is missing an earlier fact, usually a purchase, a receipt or a
+return dated before `as_of`. Today's count is never this warning: a step that
+would make TODAY short is a 400.
+
+Counted against the steps the request adds: history that was already short
+is not reported again. Distinct from {@link ShelfShortfallType}, which is a
+check-out cut short against today's shelves.
+
+```ts
+interface HistoryShortfallType {
+  uid_product: string;
+  as_of: string;
+  shortfall: number;
 }
 ```
 
@@ -24468,6 +24534,7 @@ interface UpdateBookingResponseType {
   oos_records_written: number;
   prep_shortfalls?: PrepShortfallType[];
   shelf_shortfalls?: ShelfShortfallType[];
+  history_shortfalls?: HistoryShortfallType[];
   staged_from_other_rows?: StagedFromOtherRowType[];
   prepped_elsewhere?: PreppedElsewhereType[];
   unprocessed_receipts?: UnprocessedReceiptType[];
@@ -24520,10 +24587,11 @@ of `BulkBookingUpdateInput` (`PUT /fulfillments/{uid}/bookings`).
 - `uuid_session` — ONE session for the operator action, reused across retries
   (see `UpdateBookingInputType.uuid_session`); each row's movements take the
   row's sub-session under it.
-- `date` — the physical instant the steps happened; absent is now. The same
-  field as the outbound lever's (ruling 76), with the same api bounds: never
-  later than now, never a date that replays a bucket negative, never inside
-  Xero's live lock date for a step that posts (`UpdateBookingInputType.date`).
+- `date` — the physical instant of every step that states no
+  `InboundBookingAction.date` of its own; absent is now. The same field as
+  the outbound lever's (ruling 76), with the same api bounds: never later
+  than now, never a date that replays a bucket negative, never inside Xero's
+  live lock date for a step that posts (`UpdateBookingInputType.date`).
 - `reference` — the supplier's delivery note, stamped on every movement.
 
 ```ts
@@ -24587,6 +24655,7 @@ interface InboundBookingActionType {
   allocations?: MovementAllocationInputType[];
   units?: MovementUnitInputType[];
   uid_out_of_service?: string;
+  date?: string;
 }
 ```
 
@@ -24709,6 +24778,7 @@ interface BookingActionType {
   uid_credit_note?: string;
   uid_location?: string;
   hires?: HireShareType[];
+  date?: string;
 }
 ```
 
@@ -38719,7 +38789,7 @@ type CloudTaskEventMsg = indexedAccess;
 Msg literals this archetype absorbs.
 
 ```ts
-const DOMAIN_EVENT_MSGS: "afterOrderWrite_order_not_found" | "store_destination_no_default" | "after_order_write_no_changes" | "after_product_write_no_changes" | "after_product_write_not_found" | "after_product_write_skip_create" | "update_order_no_changes" | "order_invoice_count_high" | "invoice_created" | "invoice_updated" | "organization_check_failed" | "organization_no_xero_id" | "organization_xero_id_shared" | "organization_merged" | "item_path_invariant_failed" | "order_invoice_mirror_repaired" | "document_ref_mirror_repaired" | "cascade_converged" | "location_cascade_skip" | "location_reversal_skip" | "location_quantity_negative" | "stock_recalc_item_added" | "stock_recalc_item_modified" | "stock_recalc_item_removed" | "stock_recalc_items" | "stock_recalc_status_changed" | "stock_oversold" | "oos_overbilled" | "checkout_shelf_shortfall" | "custody_delta_unmatched" | "substitution_custody_kept" | "fulfillment_custom_item_qty_override" | "fulfillment_sync_items_skipped_no_bookings" | "fulfillment_sync_frozen_rows" | "recurrence_horizon_failed" | "tax_priced_on_unreviewed_rate" | "invoice_sync_organization_kept" | "destination_pair_unjoined" | "purchase_landed_cost_stranded"[];
+const DOMAIN_EVENT_MSGS: "afterOrderWrite_order_not_found" | "store_destination_no_default" | "after_order_write_no_changes" | "after_product_write_no_changes" | "after_product_write_not_found" | "after_product_write_skip_create" | "update_order_no_changes" | "order_invoice_count_high" | "invoice_created" | "invoice_updated" | "organization_check_failed" | "organization_no_xero_id" | "organization_xero_id_shared" | "organization_merged" | "item_path_invariant_failed" | "order_invoice_mirror_repaired" | "document_ref_mirror_repaired" | "cascade_converged" | "location_cascade_skip" | "location_reversal_skip" | "location_quantity_negative" | "stock_recalc_item_added" | "stock_recalc_item_modified" | "stock_recalc_item_removed" | "stock_recalc_items" | "stock_recalc_status_changed" | "stock_oversold" | "oos_overbilled" | "checkout_shelf_shortfall" | "custody_history_shortfall" | "custody_delta_unmatched" | "substitution_custody_kept" | "fulfillment_custom_item_qty_override" | "fulfillment_sync_items_skipped_no_bookings" | "fulfillment_sync_frozen_rows" | "recurrence_horizon_failed" | "tax_priced_on_unreviewed_rate" | "invoice_sync_organization_kept" | "destination_pair_unjoined" | "purchase_landed_cost_stranded"[];
 ```
 
 ### `DmarcAggregateLogRecord`
@@ -38796,6 +38866,9 @@ interface DomainEventLogRecord {
   uid_source?: string;
   uid_purchase?: string;
   stranded_cents?: number;
+  uid_fulfillment?: string;
+  as_of?: string;
+  shortfall?: number;
 }
 ```
 
@@ -41221,6 +41294,7 @@ interface InboundCustodyTransition {
   service: typeLiteral | null;
   units: number[];
   path_source_item: string[];
+  date?: string;
 }
 ```
 
@@ -41972,6 +42046,7 @@ interface CustodyTransition {
   service: typeLiteral | null;
   units: number[];
   path_source_item: string[] | null;
+  date?: string;
 }
 ```
 
@@ -50482,6 +50557,14 @@ interface RowShare {
 }
 ```
 
+### `ShelfHistoryStep`
+
+A movement as {@link firstShelfShortfall} reads it: its instant and what it does to the shelves.
+
+```ts
+type ShelfHistoryStep = Pick<Movement, "date" | "type" | "lines" | "custody" | "service">;
+```
+
 ### `SourceItemMovement`
 
 A movement as {@link custodyNetBySourceItem} reads it.
@@ -50793,6 +50876,44 @@ the replay identity is a sum and order-free, so this is its one
 order-dependent check, and the api refuses a step whose `date` makes the
 booking's journal plus the new step fail it — a step dated before the step
 that filled its source bucket. Pass the booking's events WITH the new one.
+
+### `firstShelfShortfall(onShelf: number | null, recorded: readonly ShelfHistoryStep[], added: readonly ShelfHistoryStep[]): typeLiteral | null`
+
+Where a backdated request first makes the product's shelf history short,
+or `null` when it does not.
+
+The count at an instant `t` is today's minus everything dated after `t`
+(owner, backdated-custody ruling 2): `shelfNow − Σ shelfDelta(m), date > t`.
+Walking BACK from today needs only the movements dated on or after the
+request's earliest step, never the whole history, so it does not depend on
+older history being complete.
+
+- `onShelf` — today's in-service units on shelves BEFORE the request
+  (`shelfNow`, `utils/movements.ts`). `null` (uncounted) answers `null`.
+- `recorded` — the product's stored movements dated on or after the
+  request's earliest step. Older ones are ignored, so passing more is safe.
+- `added` — the steps the request adds, at their resolved dates.
+
+**It judges only what the request adds**, as the api's
+`stepTurnsJournalNegative` judges a booking's journal: an instant counts
+when the request takes it below zero, or further below than it already was.
+A product whose history is already short can still be written to, and the
+part that was already short is not this request's.
+
+Every movement at one instant is one step: the shelf is judged after all of
+them (`journalOrder` breaks a tie by number, which a request's own steps do
+not have yet). `as_of` is the first instant the request leaves short;
+`shortfall` is the most units short at any instant from then on, which is
+the quantity a missing purchase, receipt or return dated before `as_of`
+would have to supply.
+
+A count boundary (`count_open` / `count_close`) among `recorded` ends the
+walk: before it the product was uncounted, so nothing earlier is judged.
+
+⚠️ **Product grain, not per location** (owner, backdated-custody plan
+§ Decisions): a transfer after the step would make a per-location history
+short when nothing is wrong. And 🔴 **counts only**: cost stays in recorded
+order, and this must never become a cost walk.
 
 ### `foldJournal(movements: readonly M[], projections: P): ProjectionStates<P>`
 
@@ -52788,6 +52909,18 @@ Why {@link reclassPairReversal} refuses a pair.
 type ReclassPairRefusalCode = "not_reclass" | "not_a_pair" | "is_reversal";
 ```
 
+### `ShelfEndpoint`
+
+One line endpoint at a shelf, as {@link shelfEndpoints} lists it.
+
+```ts
+interface ShelfEndpoint {
+  uid_location: string;
+  quantity: number;
+  flagged: boolean;
+}
+```
+
 ### `StandaloneReversalRefusal`
 
 {@link standaloneReversalRefusal}'s answer: the class, and the document that owns the movement.
@@ -53202,6 +53335,46 @@ born counted needs nothing written at all.
 
 ⚠️ **Pass the journal in the order the replay folds it** (`replayOrder`,
 `utils/journal.ts`): "first" here is first in the array as given.
+
+### `shelfDelta(movement: Pick<Movement, "type" | "lines" | "custody" | "service">): number | null`
+
+A movement's change to the product's IN-SERVICE units ON SHELVES: the units
+an outbound step can take, summed over every location (staging included).
+`null` for a `count_close`, which empties the shelves absolutely, so the
+count before it cannot be derived from the count after.
+
+🔴 **Not `quantity_held` and not `quantity_in_service`.** Both count custody,
+and a rental check-out moves units from a shelf to its booking, so held and
+in-service do not change. A walk over either could not see a check-out at all.
+
+- a check-out or a send-back: `−q`; a check-in or a receipt: `+q`;
+- a flag `{null → r}` on a shelf: `−q`, and its clear `+q`;
+- a transfer, a prep or a put-away: `0` (shelf to shelf);
+- a unit off-shelf (at a booking or a record) moving between them: `0`;
+- `enroll` / `unenroll` and a returned Buy's posting: `0`, as the applier
+  leaves the shelves alone for them.
+
+Counts only. 🔴 It never reads or returns cost: basis is applied in recorded
+order (`recordOrder`, `utils/journal.ts`), and a date-order cost walk would
+misprice a backdated step (`costOfUnits` returns 0 at a non-positive count).
+
+### `shelfEndpoints(movement: Pick<Movement, "lines" | "custody" | "service">): ShelfEndpoint[]`
+
+Every line endpoint of `movement` that stands at a shelf (`locations`), in
+line order, `from` before `to`.
+
+It is what `applyMovementToLedger` folds into `store_breakdown`, and what
+{@link shelfDelta} sums, so the two cannot disagree about what a movement
+does to a shelf.
+
+### `shelfNow(ledger: Pick<InventoryLedger, "quantity_held" | "store_breakdown">): number | null`
+
+Today's in-service units on shelves: {@link shelfDelta}'s quantity, read off
+the ledger. `null` for an uncounted ledger (`quantity_held: null`), which has
+no shelves. Units rented in count: they stand on a shelf like owned ones.
+
+⚠️ A location whose `quantity_out_of_service` was never written counts as
+unflagged (`StoreBreakdownLocationSchema`).
 
 ### `standaloneReversalRefusal(m: Partial<Pick<Movement, "type" | "ladder" | "uid_booking" | "sources" | "lines" | "service">>): StandaloneReversalRefusal | null`
 
@@ -61547,6 +61720,14 @@ The movement fields the fold reads.
 type RosterMovement = Pick<Movement, "uid" | "type" | "ladder" | "uid_booking" | "custody" | "service" | "lines" | "units" | "sources" | "path_source_item">;
 ```
 
+### `RosterSessionMovement`
+
+A movement as {@link foldRosterSession} reads it: the roster fold's fields plus its session.
+
+```ts
+type RosterSessionMovement = RosterMovement & Pick<Movement, "uuid_session">;
+```
+
 ### `RosterUnits`
 
 A roster's `units` map: unit number (as a key) → where it is.
@@ -61592,6 +61773,40 @@ Why one piece of range text was refused.
 ```ts
 type UnitRangeErrorKind = "syntax" | "reversed" | "overlap" | "too_many";
 ```
+
+### `foldRosterSession(roster: RosterUnits, movements: readonly RosterSessionMovement[]): RosterUnits`
+
+Fold one write's movements into a roster, judging a MISSED TRIP on its net
+(backdated-custody Phase B item 6). The one author of that rule: api-cloudrun's
+ledger writer folds a commit group with it, and `audit-unit-replay` folds the
+same group with it, so a trip the writer accepted replays clean.
+
+A trip is a check-out (into `held` from `staged` or `committed`) followed, in the same session and on the same booking,
+by a forward step out of `held` naming the same unit: a check-out an operator
+forgot, entered with its outcome in one request. The movements are dated in
+the past, but the roster is current-state, so the check-out's `from` is
+checked against where the unit stands TODAY, which may be out on order B.
+
+Each trip unit is first folded movement by movement, exactly as
+{@link foldRosterUnits} would (a unit still on the shelf the trip left). Only
+when that refuses is the trip judged on its net:
+
+| outcome | today the unit is | result |
+|---|---|---|
+| `ended`, back to the shelf it left | anywhere on the roster | unchanged |
+| `lost` | out on another booking | refused: a lost unit does not go out again |
+| `damaged` / `cleaning` / `maintenance` | out on another booking | refused, naming it |
+| anything | anywhere else | the movement-by-movement refusal |
+
+A flag outcome is refused rather than closed, because ending a record
+(`return_to_service`) is a record event with no booking ladder, so it cannot
+be dated inside a custody save.
+
+⚠️ **Where the unit stood on the trip's day is not checked**: the roster is
+current-state. That gap is the serial twin of the shelf-history warning
+(`firstShelfShortfall`, `utils/journal.ts`): past state is reported, not
+refused. Every other movement, and every unit not on a trip, folds exactly as
+`foldRosterUnits` folds it, in list order.
 
 ### `foldRosterUnits(roster: RosterUnits, m: RosterMovement): RosterUnits`
 
