@@ -1743,11 +1743,6 @@ export function accountInitiator(
             path_billing_item: [...(row.item.path ?? [])],
             order_path: [...path],
             quantity: take,
-            // The side's part door, the function the credit itself is priced
-            // through (ruling 88, F14 item 6): AR's rate pricer reads `rates ×
-            // counts`, so a FLAT payable row (no rates) previewed $0 under it and
-            // throws once it states its flat tier (ruling 108).
-            preview_cents: billingRowPart(row.item as BillingRowMoneyLike, 0, take).net_cents,
           });
         }
         if (left > 0) refused.push(`${left} unit(s) over-billed beyond any attributable billing row in the credit pool`);
@@ -1769,7 +1764,6 @@ export function accountInitiator(
         order_path: [...path],
         quantity: group.quantity,
         credited_counts: countsMagnitude(group.item, group.extension_counts),
-        preview_cents: Math.abs(subtotalCents({ ...group.item, quantity: group.quantity } as LineItem, group.extension_counts)),
       });
     }
 
@@ -2129,8 +2123,6 @@ export interface OverbillingCreditLine {
    * the group's `extension_counts` (ruling 8). Absent on an ordinary unit credit.
    */
   credited_counts?: TierCount[];
-  /** Pre-tax preview cents, priced from the row the note will be priced from. */
-  preview_cents: number;
 }
 
 /** One credit note the offer would raise — a note belongs to exactly ONE invoice. */
@@ -2138,8 +2130,6 @@ export interface OverbillingCreditNote {
   /** The billing document the note is raised from: `CreateCreditNoteInput.uid_billing` (one-document-model ruling 169). */
   uid_billing: string;
   lines: OverbillingCreditLine[];
-  /** Σ `preview_cents`, pre-tax. */
-  preview_cents: number;
 }
 
 /** @see {@link buildOverbillingCredits} */
@@ -2283,7 +2273,7 @@ export function buildOverbillingCredits(account: InitiatorAccount): OverbillingC
   }
   const header = (uid: string) => account.documents.get(uid);
   const notes = [...perBilling.entries()]
-    .map(([uid_billing, lines]) => ({ uid_billing, lines, preview_cents: lines.reduce((t, l) => t + l.preview_cents, 0) }))
+    .map(([uid_billing, lines]) => ({ uid_billing, lines }))
     .sort((a, b) => {
       const owedOn = (uid: string) => header(uid)?.amount_due_cents ?? 0;
       if ((owedOn(a.uid_billing) > 0) !== (owedOn(b.uid_billing) > 0)) return owedOn(a.uid_billing) > 0 ? -1 : 1;

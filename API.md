@@ -45392,7 +45392,6 @@ interface OverbillingCreditLine {
   order_path: string[];
   quantity: number;
   credited_counts?: TierCount[];
-  preview_cents: number;
 }
 ```
 
@@ -45404,7 +45403,6 @@ One credit note the offer would raise — a note belongs to exactly ONE invoice.
 interface OverbillingCreditNote {
   uid_billing: string;
   lines: OverbillingCreditLine[];
-  preview_cents: number;
 }
 ```
 

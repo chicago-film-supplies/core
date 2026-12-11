@@ -836,7 +836,7 @@ Deno.test("buildOverbillingCredits: over-billed units become one credit line aga
   const out = overbillingOf(src(lightOrder(2)), invoices, CTX);
   assertEquals(out.notes.length, 1);
   assertEquals(out.notes[0].uid_billing, "a");
-  assertEquals(out.notes[0].lines.map((l) => [l.order_path.join("/"), l.quantity, l.preview_cents]), [[lightKey, 3, 3000]]);
+  assertEquals(out.notes[0].lines.map((l) => [l.order_path.join("/"), l.quantity]), [[lightKey, 3]]);
   // The row identity it will credit is the INVOICE path, not the order path.
   assertEquals(out.notes[0].lines[0].path_billing_item, [O, D, G, LIGHT]);
   assertEquals([out.refused, out.crms_authored, out.unaligned], [[], [], []]);
@@ -869,13 +869,13 @@ Deno.test("buildOverbillingCredits: a DRAFT biller is refused — edit the draft
 
 Deno.test("buildOverbillingCredits: a shortened window credits TIME against the row that last billed them", () => {
   // Billed 18 days ending later; the order now charges 15 — a 3-day shortening.
-  // 2 × 1000 × 3 ÷ 5 = 1200¢, and the line carries `credited_counts`, not units.
+  // The line carries `credited_counts`, not units; its money is the credit's to price.
   const invoices = [biller("a", lightOrder(2, 18), 2001, 5000)];
   const out = overbillingOf(src(lightOrder(2, 15), 15), invoices, CTX);
   assertEquals(out.notes.length, 1);
   assertEquals(
-    out.notes[0].lines.map((l) => [l.quantity, l.credited_counts, l.preview_cents]),
-    [[2, [tier("week", 3, 5)], 1200]],
+    out.notes[0].lines.map((l) => [l.quantity, l.credited_counts]),
+    [[2, [tier("week", 3, 5)]]],
   );
 });
 

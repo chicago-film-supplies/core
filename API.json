@@ -21615,13 +21615,13 @@
         {
           "kind": "interface",
           "name": "OverbillingCreditLine",
-          "declaration": "interface OverbillingCreditLine {\n  uid_billing: string;\n  path_billing_item: string[];\n  order_path: string[];\n  quantity: number;\n  credited_counts?: TierCount[];\n  preview_cents: number;\n}",
+          "declaration": "interface OverbillingCreditLine {\n  uid_billing: string;\n  path_billing_item: string[];\n  order_path: string[];\n  quantity: number;\n  credited_counts?: TierCount[];\n}",
           "doc": "One credit-note line the offer would raise."
         },
         {
           "kind": "interface",
           "name": "OverbillingCreditNote",
-          "declaration": "interface OverbillingCreditNote {\n  uid_billing: string;\n  lines: OverbillingCreditLine[];\n  preview_cents: number;\n}",
+          "declaration": "interface OverbillingCreditNote {\n  uid_billing: string;\n  lines: OverbillingCreditLine[];\n}",
           "doc": "One credit note the offer would raise — a note belongs to exactly ONE invoice."
         },
         {
