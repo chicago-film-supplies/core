@@ -663,7 +663,7 @@ Deno.test("priceDocument: an extension line bills its OWN stated counts, unfloor
   assertThrows(() => priceExt([]), PriceRefusalError, "states no counts");
 });
 
-const NONE_CREDITED = { quantity: 0, amount_cents: 0 };
+const NONE_CREDITED = { quantity: 0, amount_cents: 0, counts: [] };
 
 Deno.test("priceCreditNote: a line billed on a multi-window pair is credited at its stored counts", () => {
   const src = (counts: { rate_key: string; num: number; den: number }[]): CreditSourceLine => ({

@@ -353,7 +353,7 @@ Deno.test("…and a fee costed on the PRE-TAX basis DOES disagree with it", () =
 // ── Credit notes: priced from the invoice line (#997 D4) ──
 
 /** No prior credit of the row: a credit takes its units from the first. */
-const NONE_CREDITED = { quantity: 0, amount_cents: 0 };
+const NONE_CREDITED = { quantity: 0, amount_cents: 0, counts: [] };
 
 const creditSource = (over: Partial<LineItem> = {}, price: Record<string, unknown> = {}) =>
   line(over, price) as unknown as Parameters<typeof priceCreditNote>[0][number]["line"];
@@ -443,15 +443,13 @@ Deno.test("priceCreditNote: credited_counts must name the line's own keys and cr
   }
 });
 
-Deno.test("priceCreditNote: a days credit composes to within a cent or two of re-charging the difference", () => {
-  // ⚠️ The SHIPPED property, stated rather than asserted away. The credit mirrors
-  // the EXTENSION — it is priced at the credited days directly — so
-  // `charged(billed) − credit(credited)` sits a rounding apart from
-  // `charged(billed − credited)`. Both round once; they round different products.
-  // Do NOT "fix" this by pricing the credit as a difference of two charges: a
-  // credit line stores its own declared half beside its money, and
-  // `assembleLinePrice` is the one door.
-  let worst = 0;
+Deno.test("priceCreditNote: a days credit is EXACTLY the difference of two charges (D7); pricing it at its own days is not", () => {
+  // Overbilling plan Phase 2b (owner, 2026-12-10): a time credit is a DIFFERENCE
+  // of the row's cumulative money (`timeCreditMoney`), so
+  // `charged(billed) − credit(credited) === charged(billed − credited)` to the cent.
+  // It used to be priced at the credited days directly, like an extension, which
+  // sat a rounding (≤ 2¢) apart. The companion keeps that form and asserts it misses.
+  let checked = 0, ownDaysMissed = 0;
   for (let base = 101; base <= 999; base += 7) {
     for (let billedDays = 6; billedDays <= 20; billedDays += 3) {
       for (let credited = 1; credited < billedDays - 4; credited += 2) {
@@ -467,12 +465,20 @@ Deno.test("priceCreditNote: a days credit composes to within a cent or two of re
           [],
           [],
         ).prices[0].subtotal_cents;
-        worst = Math.max(worst, Math.abs((at(billedDays) - credit) - at(billedDays - credited)));
+        assertEquals(at(billedDays) - credit, at(billedDays - credited), `base ${base}, ${billedDays} days, ${credited} back`);
+        // The old form: the credited days priced as their own line.
+        const ownDays = priceCreditNote(
+          [{ credited: NONE_CREDITED, line: creditSource({ quantity: 1 }, { base_cents: base, counts: [tier("week", credited, 5)], taxes: [] }), quantity: 1 }],
+          [],
+          [],
+        ).prices[0].subtotal_cents;
+        if (at(billedDays) - ownDays !== at(billedDays - credited)) ownDaysMissed++;
+        checked++;
       }
     }
   }
-  assert(worst <= 2, `composition residual grew to ${worst}¢ — the pricer changed, not the rounding`);
-  console.log(`  credit composition residual: worst ${worst}¢ (expected ≤ 2¢, a rounding apart)`);
+  assert(ownDaysMissed > 0, `pricing the credited days as their own line matched all ${checked} — the corpus does not discriminate`);
+  console.log(`  own-days pricing missed ${ownDaysMissed} of ${checked}; the difference form missed 0`);
 });
 
 Deno.test("priceCreditNote: whole-unit credits are first-come PARTS of the row — credited in parts, they sum to the row exactly (ruling 34 F14 item 6)", () => {
@@ -491,7 +497,7 @@ Deno.test("priceCreditNote: whole-unit credits are first-come PARTS of the row �
       // Credit 1 unit at a time, first-come.
       let c = 0, net = 0, gross = 0, perLine = 0;
       while (c < q) {
-        const parted = priceCreditNote([{ credited: { quantity: c, amount_cents: net }, line: src, quantity: 1 }], [], []);
+        const parted = priceCreditNote([{ credited: { quantity: c, amount_cents: net, counts: [] }, line: src, quantity: 1 }], [], []);
         // Each part states where it starts on the row, as the payable credit stores it (ruling 174).
         assertEquals(parted.units_from, [c]);
         const part = parted.prices[0];
@@ -519,7 +525,7 @@ Deno.test("priceCreditNote: a whole-unit credit states NO counts of its own (rul
 Deno.test("priceCreditNote: a credit takes units AFTER those already credited, and refuses more than are left", () => {
   const src = creditSource({ quantity: 2 }, { base_cents: 10000, chargeable_days: 10, taxes: [] });
   assertThrows(
-    () => priceCreditNote([{ credited: { quantity: 2, amount_cents: 40000 }, line: src, quantity: 1 }], [], []),
+    () => priceCreditNote([{ credited: { quantity: 2, amount_cents: 40000, counts: [] }, line: src, quantity: 1 }], [], []),
     RangeError,
     "left on the billing row",
   );

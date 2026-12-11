@@ -1112,7 +1112,8 @@ Deno.test("rowCreditedBefore: units from unit credits, money from every keyed cr
     { status: "void", items: [n(4, 8000)] }, // void: nothing
     { status: "issued", items: [n(3, 6000, { uid_billing: "b" })] }, // another invoice: not this row
   ]);
-  assertEquals(out, { quantity: 1, amount_cents: 3200 });
+  // The time credit's TOTAL time: 2 units × fdwCounts(3) (a week each, the minimum) = 2 weeks.
+  assertEquals(out, { quantity: 1, amount_cents: 3200, counts: [{ rate_key: "week", num: 2, den: 1 }] });
   // `unitsCreditedBefore` is its unit half.
   assertEquals(unitsCreditedBefore({ uid: "a", rows }, row, [{ status: "issued", items: [n(1, 2000)] }]), 1);
 });

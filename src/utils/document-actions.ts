@@ -118,7 +118,7 @@ import {
   type LineAccount,
   type OverbillingCredits,
   remainingBilling,
-  rowCreditedBefore,
+  unitsCreditedBefore,
   scaleTime,
   type TimeAmount,
 } from "./quantityAccounting.ts";
@@ -695,7 +695,7 @@ export interface CreditableContext<S extends Side> {
  *   time credit by its own; ruling 106).
  * - **First-come units, one segment per credit**: a row's first units stand in
  *   for its live substitution entries, in stored order, then its own. Only a
- *   UNITS credit advances `c` (`rowCreditedBefore`); a time credit takes time,
+ *   UNITS credit advances `c` (`unitsCreditedBefore`); a time credit takes time,
  *   never units (R3). A credit row's fold splits its money over its entries, so
  *   a credit spanning two segments could move a cent between two lines.
  * - **Time lines on both sides; $0 lines on both** (ruling 118): a $0 line
@@ -754,7 +754,7 @@ export function creditableLines<S extends Side>(
     const timeCap = billedTime.num > 0
       ? Math.floor((unitTime.num * billedTime.den) / (unitTime.den * billedTime.num))
       : quantity;
-    const taken = rowCreditedBefore(keyed, line, live).quantity;
+    const taken = unitsCreditedBefore(keyed, line, live);
     const entries = liveEntries(line, scope?.keys);
     const standIns = entries.reduce((n, e) => n + e.quantity, 0);
     const relative = line.path.slice(1);
@@ -891,7 +891,7 @@ export function creditParts<S extends Side>(
   if (root === undefined || n <= 0) return [];
   const notes = credits as readonly { status: string; items: readonly (KeyableCreditLine | CreditDividerRow)[] }[];
   const keyedRows = rows as unknown as { uid: string; path: string[] }[];
-  const c = rowCreditedBefore({ uid: billing.uid, rows: keyedRows }, root, notes).quantity;
+  const c = unitsCreditedBefore({ uid: billing.uid, rows: keyedRows }, root, notes);
   const out: CreditPart[] = [{ path: [...root.path], uid: root.uid, quantity: n, bound: false }];
   const Q = root.quantity ?? 0;
   if (Q <= 0) return out;

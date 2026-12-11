@@ -504,7 +504,12 @@ export interface TimeCreditArgs {
   units: number;
   /** The time this credit takes back per unit, as tier counts (every tier `≥ 0`, keys the row's own). */
   credited: readonly TierCountLike[];
-  /** Time earlier live credits already took back from those units; `[]` when none. */
+  /**
+   * Time earlier live credits already took back from the ROW, spread over these
+   * `units` (the row's total taken ÷ `units`, per tier); `[]` when none. Only the
+   * row's total time enters its money, so which units an earlier credit named
+   * does not matter.
+   */
   prior?: readonly TierCountLike[];
 }
 
@@ -524,8 +529,8 @@ export interface TimeCreditArgs {
  *   quantity 1 (from its `units_from`, as {@link formulaPartMoney}), each figure
  *   rounded ONCE from the exact rational. `M(billed)` is exactly the row's stored
  *   money, so the row's money is never re-derived at the part's own gross — the
- *   receivable `priceLine`-at-`credited_counts` form re-applies the discount rate
- *   to the part's gross and drifts 1¢.
+ *   old receivable form (`priceLine` at `credited_counts`, retired in Phase 2b)
+ *   re-applied the discount rate to the part's gross and drifted 1¢.
  * - **a STATED row** (a LINKED time row: Xero's gross governs its rates): `M`
  *   slices the stored gross and discount CENTS by the share of the row's time
  *   value the counts keep (`exactGross` at the row's rates), each on the
@@ -539,8 +544,11 @@ export interface TimeCreditArgs {
  *   stated row whose rates price its counts to $0 (there is no share to take).
  */
 export function timeCreditMoney(row: TimeCreditRowLike, args: TimeCreditArgs): MoneySlice {
-  const { units, credited } = args;
-  const prior = args.prior ?? [];
+  // A zero tier moves no time: an offer states an unmoved tier as `0` (or `-0`),
+  // and a stored credit may carry one, so it is never read as a foreign key.
+  const credited = args.credited.filter((t) => t.num !== 0);
+  const prior = (args.prior ?? []).filter((t) => t.num !== 0);
+  const { units } = args;
   assertUnits(units);
   const quantity = row.quantity;
   if (units > quantity) throw new RangeError(`A time credit of ${units} unit(s) exceeds the row's ${quantity}`);
@@ -552,7 +560,15 @@ export function timeCreditMoney(row: TimeCreditRowLike, args: TimeCreditArgs): M
   }
   const before = weightedTiers([{ k: 1, tiers: billed }, { k: -1, tiers: prior }]);
   const after = weightedTiers([{ k: 1, tiers: before }, { k: -1, tiers: credited }]);
-  if (after.some((t) => t.num < 0)) throw new RangeError("A time credit takes back more time than the row billed");
+  // A unit gives back at most the time it billed, and the row at most the time it
+  // has left. The bound is on the row's TOTAL time, never on `after` per unit:
+  // `prior` is a total spread over this credit's units, so units that each gave
+  // back their whole time earlier read as negative per unit here while the row
+  // still has these units' time left.
+  const overUnit = weightedTiers([{ k: 1, tiers: billed }, { k: -1, tiers: credited }]).some((t) => t.num < 0);
+  const overRow = weightedTiers([{ k: quantity, tiers: billed }, { k: -units, tiers: prior }, { k: -units, tiers: credited }])
+    .some((t) => t.num < 0);
+  if (overUnit || overRow) throw new RangeError("A time credit takes back more time than the row billed");
   if (units === 0 || quantity === 0) return { gross_cents: 0, discount_cents: 0, net_cents: 0 };
 
   // The row's tiers when `units` of its units carry `c` and the rest the billed counts.

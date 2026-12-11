@@ -256,6 +256,8 @@ export interface BillLineCredited {
   quantity: number;
   /** Σ their net money, time credits included (`amount_cents`, which the schema holds equal to `price.subtotal_discounted_cents`). */
   amount_cents: number;
+  /** The bill line's TOTAL time live time credits took back: Σ quantity × counts; `[]` when none (`rowCreditedBefore`). */
+  counts: TierCount[];
 }
 
 /**
@@ -313,7 +315,7 @@ export function billLineCredited(
  */
 export function billLineCreditMoney(args: {
   line: PayableMoneyLineLike & { amount_cents: number; price: { discount: DiscountType | null } };
-  credited: BillLineCredited;
+  credited: Pick<BillLineCredited, "quantity" | "amount_cents">;
   n: number;
   memo_cents?: number;
 }): CreditMoney {

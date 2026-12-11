@@ -1158,10 +1158,10 @@ Deno.test("billLineCredited: live credits naming that bill line, by bill AND pat
     credit([named("A", [P, "x"], 4, 400)], "void"),
     credit([named("A", [P, "g", "x"], 3, 300)]),
   ];
-  assertEquals(billLineCredited(onBill("A"), [P, "x"], credits), { quantity: 3, amount_cents: 300 });
-  assertEquals(billLineCredited(onBill("B"), [P, "x"], credits), { quantity: 5, amount_cents: 500 });
-  assertEquals(billLineCredited(onBill("A"), [P, "g", "x"], credits), { quantity: 3, amount_cents: 300 });
-  assertEquals(billLineCredited(onBill("C"), [P, "x"], credits), { quantity: 0, amount_cents: 0 });
+  assertEquals(billLineCredited(onBill("A"), [P, "x"], credits), { quantity: 3, amount_cents: 300, counts: [] });
+  assertEquals(billLineCredited(onBill("B"), [P, "x"], credits), { quantity: 5, amount_cents: 500, counts: [] });
+  assertEquals(billLineCredited(onBill("A"), [P, "g", "x"], credits), { quantity: 3, amount_cents: 300, counts: [] });
+  assertEquals(billLineCredited(onBill("C"), [P, "x"], credits), { quantity: 0, amount_cents: 0, counts: [] });
 });
 
 Deno.test("billLineCredited: a TIME credit takes its money and NO units (R3), as the cap reads it (twin-module-collapse 4a)", () => {
@@ -1176,8 +1176,8 @@ Deno.test("billLineCredited: a TIME credit takes its money and NO units (R3), as
     }) as unknown as PurchaseDocumentItem;
   const time = credit([line(3, 900, [{ rate_key: "week", num: 1, den: 1 }])]);
   const units = credit([line(1, 400, [])]);
-  assertEquals(billLineCredited(bill, [P, "t"], [time]), { quantity: 0, amount_cents: 900 });
-  assertEquals(billLineCredited(bill, [P, "t"], [time, units]), { quantity: 1, amount_cents: 1300 });
+  assertEquals(billLineCredited(bill, [P, "t"], [time]), { quantity: 0, amount_cents: 900, counts: [{ rate_key: "week", num: 3, den: 1 }] });
+  assertEquals(billLineCredited(bill, [P, "t"], [time, units]), { quantity: 1, amount_cents: 1300, counts: [{ rate_key: "week", num: 3, den: 1 }] });
 });
 
 Deno.test("billedPoolCreditMoney: any split of a pool sums to exactly its money", () => {

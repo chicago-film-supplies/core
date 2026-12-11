@@ -224,8 +224,26 @@ Deno.test("timeCreditMoney: refusals", () => {
   assertThrows(() => timeCreditMoney(row, { units: 1, credited: [{ rate_key: "day", num: 1, den: 1 }] }), RangeError, "does not bill");
   assertThrows(() => timeCreditMoney(row, { units: 1, credited: week(-1) }), RangeError, "negative");
   assertThrows(() => timeCreditMoney(row, { units: 1, credited: week(3) }), RangeError, "more time");
-  assertThrows(() => timeCreditMoney(row, { units: 1, credited: week(1), prior: week(3, 2) }), RangeError, "more time");
+  // The bound is the row's TOTAL time (2 units × 2 weeks): 3.5 taken + 1 is over it…
+  assertThrows(() => timeCreditMoney(row, { units: 1, credited: week(1), prior: week(7, 2) }), RangeError, "more time");
+  // …while 1.5 taken + 1 is not, though it reads negative PER UNIT (2 − 1.5 − 1): `prior`
+  // is a total spread over this credit's units, so units that gave back their whole time
+  // in an earlier credit must not refuse the others' (the AR sweep's by-units path).
+  assertEquals(timeCreditMoney(row, { units: 1, credited: week(1), prior: week(3, 2) }).net_cents, 10000);
   const free: TimeCreditRowLike = { ...row, price: { ...row.price, rates: [{ rate_key: "week", amount_cents: 0 }], stated_cents: 500 } };
   assertThrows(() => timeCreditMoney(free, { units: 1, credited: week(1) }), RangeError, "$0");
   assertEquals(timeCreditMoney(row, { units: 0, credited: week(1) }), { gross_cents: 0, discount_cents: 0, net_cents: 0 });
+});
+
+Deno.test("timeCreditMoney: a ZERO tier (an offer's unmoved `-0`, or one a stored credit carries) is no foreign key", () => {
+  const row: TimeCreditRowLike = {
+    quantity: 2,
+    price: { rates: [{ rate_key: "week", amount_cents: 10000 }], counts: [{ rate_key: "week", num: 2, den: 1 }], discount: null, stated_cents: null },
+  };
+  const zero = { rate_key: "month", num: -0, den: 1 };
+  assertEquals(
+    timeCreditMoney(row, { units: 1, credited: [{ rate_key: "week", num: 1, den: 1 }, zero], prior: [zero] }).net_cents,
+    10000,
+  );
+  assertThrows(() => timeCreditMoney(row, { units: 1, credited: [{ rate_key: "month", num: 1, den: 1 }] }), RangeError, "does not bill");
 });

@@ -109,7 +109,7 @@ import {
   type TierCount,
 } from "./price-formulas.ts";
 import { invoiceHasSettlement, type InvoiceSettledTotals, isPaidUp } from "../schemas/_invoice-freeze.ts";
-import type { AccountingContext } from "./quantityAccounting.ts";
+import type { AccountingContext, RowCredited } from "./quantityAccounting.ts";
 import {
   applyDiscountTerms,
   type FormulaDiscount,
@@ -120,6 +120,8 @@ import {
   type MoneySlice,
   sliceStoredMoney,
   statedLineSubtotals,
+  timeCreditMoney,
+  type TimeCreditRowLike,
 } from "../schemas/_line-money.ts";
 import { pairItemsAcrossRebuild, type PathedItem } from "./item-pairing.ts";
 import {
@@ -508,8 +510,21 @@ function pricingLine<R>(item: { path: readonly string[] }, price: () => R): R {
   }
 }
 
+/**
+ * What metering reads of a line, on either side: its path (which pair it hangs
+ * under), the formula it names and that formula's rates. A bill or credit row
+ * meters exactly as an order line does.
+ */
+export interface MeterableLine {
+  /** Names the line in a refusal ({@link lineRefusalLabel}); message only. */
+  uid: string;
+  name?: string | null;
+  path: readonly string[];
+  price?: { price_formula?: { uid: string } | null; rates?: readonly RateSnapshot[] } | null;
+}
+
 /** The formula a line names, from the context — refused by name when absent. */
-function formulaOf(item: LineItem, formulas: PricingFormulas): PricingFormula {
+function formulaOf(item: MeterableLine, formulas: PricingFormulas): PricingFormula {
   const uid = item.price?.price_formula?.uid;
   if (!uid) {
     throw new PriceRefusalError(`Line ${lineRefusalLabel(item)} names no price formula`, refusedAt(item, "price.price_formula"));
@@ -538,12 +553,10 @@ function formulaOf(item: LineItem, formulas: PricingFormulas): PricingFormula {
  * re-metering an extension row over its own (extension) pair (6e-0b2 F5).
  */
 export function meteredLineCounts(
-  item: LineItem | PayableLine,
+  line: MeterableLine,
   ctx: Pick<PriceDocumentContext, "charge_windows" | "formulas" | "holidays">,
   opts: { minimum?: boolean } = {},
 ): TierCount[] | null {
-  // A bill line meters as an order line does: only its path, formula and rates are read.
-  const line = item as LineItem;
   const formula = formulaOf(line, ctx.formulas);
   if (formula.meter.source === "none") {
     return meterUnits(formula, { windows: [], holidays: ctx.holidays }).tiers;
@@ -1729,6 +1742,92 @@ export function billingRowCreditMoney(args: {
   };
 }
 
+/** A billing row a TIME credit is priced from, on either side ({@link timeCreditRowOf}). */
+export interface TimeCreditSourceRow extends MeterableLine {
+  type?: LineItem["type"];
+  quantity: number;
+  units_from?: number | null;
+  price: {
+    price_formula: { uid: string; basis: string; name?: string } | null;
+    rates: readonly RateSnapshot[];
+    counts: readonly TierCount[];
+    /** The row's discount terms, with its stored cents when it states them (D7). */
+    discount: (FormulaDiscount & { amount_cents?: number }) | null;
+    stated_cents?: number | null;
+    /** The row's stored gross and net: a counts-less row's money is these. */
+    subtotal_cents?: number;
+    subtotal_discounted_cents?: number;
+  };
+}
+
+/** What meters a counts-less billing row: its document's pairs, and the pricing inputs. */
+export interface TimeCreditMeter {
+  /** The billing document's destination pairs, whose windows the row hangs under. */
+  destinations: readonly ChargeWindowPair[];
+  formulas: PricingFormulas;
+  holidays: readonly string[];
+}
+
+/**
+ * **A billing row as {@link timeCreditMoney} reads it** — side-blind, so the AR
+ * credit note ({@link priceCreditNote}), the payable supplier credit and the
+ * manager's preview price one time credit the same way (api-cloudrun#1607).
+ *
+ * | row | what it becomes |
+ * |---|---|
+ * | states `counts`, no stated total | itself: a RATE row, priced `rates × counts` |
+ * | states a total (`price.stated_cents`) | a STATED row over that gross and its discount cents |
+ * | states NO counts (a LINKED bill row) | a STATED row over its stored gross and net, its billed time METERED from its pair's windows |
+ *
+ * The third arm is what the billing fold reads such a row as (`meterWindows`), and
+ * so what the over-billing offer was computed against: its money is Xero's, never
+ * a re-price of `rates × counts`, so a credit takes a SHARE of it.
+ *
+ * ⚠️ A stated row's discount cents are its stored ones (D7). A row that carries
+ * terms with no cents states its discount as `subtotal − subtotal_discounted`.
+ *
+ * @throws PriceRefusalError on a row not priced by time (it never read its time,
+ *   so there is none to take back), a counts-less row with no `meter`, no pair
+ *   with windows over it, or no stored gross.
+ */
+export function timeCreditRowOf(row: TimeCreditSourceRow, meter?: TimeCreditMeter): TimeCreditRowLike {
+  const price = row.price;
+  if (price.price_formula?.basis !== "time") {
+    throw new PriceRefusalError(
+      `Line ${lineRefusalLabel(row)} is priced "${price.price_formula?.name ?? "from the document"}", which never read its time — there is no time of it to credit`,
+      refusedAt(row, "price.price_formula"),
+    );
+  }
+  const head = {
+    ...(row.type !== undefined ? { type: row.type } : {}),
+    quantity: row.quantity,
+    units_from: row.units_from ?? null,
+  };
+  const discountCents = (terms: FormulaDiscount & { amount_cents?: number }) =>
+    terms.amount_cents ?? (price.subtotal_cents ?? 0) - (price.subtotal_discounted_cents ?? 0);
+  const discount = price.discount === null ? null : { rate: price.discount.rate, type: price.discount.type, amount_cents: discountCents(price.discount) };
+  if (price.counts.length > 0) {
+    const stated = price.stated_cents ?? null;
+    return { ...head, price: { rates: price.rates, counts: price.counts, discount, stated_cents: stated } };
+  }
+  if (meter === undefined) {
+    throw new PriceRefusalError(`Line ${lineRefusalLabel(row)} states no billed time, and no windows were given to meter it`, refusedAt(row, "price.counts"));
+  }
+  const counts = meteredLineCounts(row, { charge_windows: statedChargeWindows(meter.destinations), formulas: meter.formulas, holidays: meter.holidays });
+  if (counts === null || counts.length === 0) {
+    throw new PriceRefusalError(`Line ${lineRefusalLabel(row)} states no billed time and its pair has no window to meter`, refusedAt(row, "price.counts"));
+  }
+  const gross = price.stated_cents ?? price.subtotal_cents;
+  if (gross === undefined) {
+    throw new PriceRefusalError(`Line ${lineRefusalLabel(row)} states no billed time and no stored gross to take a share of`, refusedAt(row, "price.counts"));
+  }
+  // Its stored money governs: the discount is what the stored net leaves of the gross.
+  const stored = price.discount === null || price.subtotal_discounted_cents === undefined
+    ? discount
+    : { rate: price.discount.rate, type: price.discount.type, amount_cents: gross - price.subtotal_discounted_cents };
+  return { ...head, price: { rates: price.rates, counts, discount: stored, stated_cents: gross } };
+}
+
 /** The invoice-line surface a credit is priced from (api-cloudrun#997 D4). */
 export interface CreditSourceLine {
   uid: string;
@@ -1742,7 +1841,8 @@ export interface CreditSourceLine {
     price_formula: PriceFormulaRef | null;
     rates: readonly RateSnapshot[];
     counts: readonly TierCount[];
-    discount: { rate: number; type: "percent" | "flat" } | null;
+    /** The row's discount terms, with its stored cents (D7), which a STATED row's time credit slices. */
+    discount: { rate: number; type: "percent" | "flat"; amount_cents?: number } | null;
     taxes: readonly { uid: string }[];
     /** A stated row's gross total; the receivable part door slices it. */
     stated_cents?: number | null;
@@ -1757,11 +1857,12 @@ export interface CreditSelectionLine<L extends CreditSourceLine = CreditSourceLi
   line: L;
   quantity: number;
   /**
-   * What live credits already took of this row: whole units (a time credit takes
-   * none, R3) and money. A whole-unit credit prices units `(c, c + quantity]`
-   * FIRST-COME ({@link billingRowCreditMoney}); a time credit ignores it.
+   * What live credits already took of this row (`rowCreditedBefore`): whole units
+   * (a time credit takes none, R3), money, and the row's total time taken back. A
+   * whole-unit credit prices units `(c, c + quantity]` FIRST-COME
+   * ({@link billingRowCreditMoney}); a time credit is priced net of `counts`.
    */
-  credited: { quantity: number; amount_cents: number };
+  credited: RowCredited;
   /**
    * Credit TIME rather than whole units: a charge window the order SHORTENED
    * after this line was billed (api-cloudrun#1028 phase 1c) — the magnitude of
@@ -1770,9 +1871,10 @@ export interface CreditSelectionLine<L extends CreditSourceLine = CreditSourceLi
    * 🔴 **A difference of METERED counts, never a count of calendar days.** Both
    * sides were metered through the line's formula with its minimum (Five-day
    * week floors EACH window at five), so a window that shrank from 7 calendar
-   * days to 6 credits nothing at all. The credit is priced at these counts
-   * directly — pricing it as an ordinary line of N days would floor to a week
-   * and credit more than was billed.
+   * days to 6 credits nothing at all. The credit takes these counts back from the
+   * row's billed counts and is priced as the difference (`timeCreditMoney`) —
+   * pricing it as an ordinary line of N days would floor to a week and credit
+   * more than was billed.
    *
    * ⚠️ Refused on a flat-formula line: it never read its time, so there is no
    * time of it to give back.
@@ -1820,21 +1922,25 @@ export interface PricedCreditNote {
  *   whole row, to the cent. Its `counts` are `[]` (ruling 106: a units credit
  *   of a named row states no time of its own). Its taxes are each tax of the
  *   row priced on the part's net.
- * - **A time credit** ({@link CreditSelectionLine.credited_counts}) is priced at
- *   those counts through {@link priceLine}, minimum already out of them, and
- *   stores them.
+ * - **A time credit** ({@link CreditSelectionLine.credited_counts}) is a
+ *   DIFFERENCE of the row's cumulative money ({@link timeCreditRowOf} →
+ *   `timeCreditMoney`), net of the time live credits already took back, so
+ *   successive credits telescope onto the row (cfs-money D7, overbilling plan
+ *   Phase 2b). It never re-prices the part at its own counts, which re-applies
+ *   the discount rate to the part's gross and drifts 1¢. A STATED row is credited
+ *   a share of its stated gross and discount cents. Stored as a part (`stated_cents:
+ *   null`), its counts the time taken back, taxed on its net; a flat (per-unit) tax
+ *   is refused, since it takes no units. A row stating no counts is refused.
  * - **Stage 1 is deliberately skipped.** The line keeps the tax refs STORED on
  *   the invoice line, so a credit is taxed at the rate that was charged.
  * - **No D3 refusal.** Credit is raised on settled invoices as a matter of
  *   course; crediting prices a NEW document and moves no invoice money.
  * - **Totals are stage 5's sum** ({@link sumPricedLines}).
- * - **A line may credit TIME instead of whole units** —
- *   {@link CreditSelectionLine.credited_counts}: the line is priced at those
- *   counts, minimum already out of them.
  *
  * Whole-count rate rows price exactly as before; a row with a fractional count
  * or a percent discount moves by up to 1¢ per part against the per-line price
  * it replaced, which ruling 39 overruled (a credit is a part, not a re-charge).
+ * A time credit moves the same way (Phase 2b).
  *
  * @throws Error on a line that is not a pre-tax line (a divider or a fee has no
  *   credit), on a quantity that is not a positive integer, and when assembled
@@ -1875,71 +1981,87 @@ export function priceCreditNote(
         refusedAt(line, "type"),
       );
     }
-    let counts = [...line.price.counts];
-    if (credited_counts !== undefined) {
-      if (line.price.price_formula?.basis !== "time") {
-        throw new PriceRefusalError(
-          `Line ${lineRefusalLabel(line)} is priced "${line.price.price_formula?.name ?? "from the document"}", which never read its time — there is no time of it to credit`,
-          refusedAt(line, "price.price_formula"),
-        );
-      }
-      const keys = new Set(line.price.rates.map((r) => r.rate_key));
-      if (
-        credited_counts.length === 0 || credited_counts.some((t) => !keys.has(t.rate_key) || t.den < 1) ||
-        credited_counts.every((t) => t.num <= 0)
-      ) {
-        throw new PriceRefusalError(
-          `Credited counts for line ${lineRefusalLabel(line)} must name the line's own rate keys and credit a positive amount of time`,
-          refusedAt(line, "price.counts"),
-        );
-      }
-      // ⚠️ The DECLARED counts are what the stored line credited, so a time
-      // credit carries the credited counts rather than the invoice line's own.
-      counts = credited_counts.map((t) => ({ ...t }));
-    }
+    // The row's taxes, each priced on the part's net. A time credit takes no
+    // units, so a flat (per-unit) tax has nothing to price it on.
+    const partTaxes = (net: number, time: boolean): PriceModifier[] =>
+      line.price.taxes.map((ref) => {
+        const taxDoc = taxes.find((t) => t.uid === ref.uid);
+        if (!taxDoc) throw new PriceRefusalError(`Unknown tax uid: ${ref.uid}`);
+        if (taxDoc.type === "flat" && (extension !== undefined || time)) {
+          throw new PriceRefusalError(
+            `${time ? "A time credit" : "An extension line"} cannot carry the flat tax "${taxDoc.name}"`,
+            refusedAt(line, null),
+          );
+        }
+        return { uid: taxDoc.uid, name: taxDoc.name, rate: taxDoc.rate, type: taxDoc.type, amount_cents: computeItemTaxAmountCents(taxDoc, net, quantity) };
+      });
+    // A part of the row, stored as the unit arm stores one: its gross, its slice
+    // of the row's discount cents, its net, `stated_cents: null` (ruling 204).
+    const storePart = (
+      counts: TierCount[],
+      part: { gross_cents: number; net_cents: number; discount: DiscountType | null },
+      lineTaxes: PriceModifier[],
+    ) => {
+      const partItem = { ...source, price: { ...source.price, counts } } as LineItem;
+      const price = assembleLinePrice(
+        { price_formula: line.price.price_formula, rates: [...line.price.rates], counts },
+        {
+          subtotal_cents: part.gross_cents,
+          subtotal_discounted_cents: part.net_cents,
+          discount: part.discount,
+          taxes: lineTaxes,
+          total_cents: part.net_cents + lineTaxes.reduce((sum, t) => sum + t.amount_cents, 0),
+        },
+        partItem,
+      ) as Omit<CreditLinePrice, "base_percent" | "stated_cents">;
+      prices.push({ ...price, base_percent: null, stated_cents: null });
+      priced.push({ ...partItem, price } as LineItem);
+    };
     if (credited_counts === undefined) {
       // A whole-unit credit: a first-come part of the row, taxed on its net.
       const part = billingRowCreditMoney({ side: "receivable", row: line, credited, n: quantity });
-      const lineTaxes: PriceModifier[] = line.price.taxes.map((ref) => {
-        const taxDoc = taxes.find((t) => t.uid === ref.uid);
-        if (!taxDoc) throw new PriceRefusalError(`Unknown tax uid: ${ref.uid}`);
-        if (extension !== undefined && taxDoc.type === "flat") {
-          throw new PriceRefusalError(`An extension line cannot carry the flat tax "${taxDoc.name}"`);
-        }
-        return {
-          uid: taxDoc.uid,
-          name: taxDoc.name,
-          rate: taxDoc.rate,
-          type: taxDoc.type,
-          amount_cents: computeItemTaxAmountCents(taxDoc, part.amount_cents, quantity),
-        };
-      });
-      const unitItem = { ...source, price: { ...source.price, counts: [] } } as LineItem;
-      const price = assembleLinePrice(
-        { price_formula: line.price.price_formula, rates: [...line.price.rates], counts: [] },
-        {
-          subtotal_cents: part.stated_cents,
-          subtotal_discounted_cents: part.amount_cents,
-          discount: part.discount,
-          taxes: lineTaxes,
-          total_cents: part.amount_cents + lineTaxes.reduce((sum, t) => sum + t.amount_cents, 0),
-        },
-        unitItem,
-      ) as Omit<CreditLinePrice, "base_percent" | "stated_cents">;
-      prices.push({ ...price, base_percent: null, stated_cents: null });
+      storePart([], { gross_cents: part.stated_cents, net_cents: part.amount_cents, discount: part.discount }, partTaxes(part.amount_cents, false));
       unitsFrom.push(part.units_from);
-      priced.push({ ...unitItem, price } as LineItem);
       continue;
     }
-    const item = { ...source, price: { ...source.price, counts } } as LineItem;
-    const price = assembleLinePrice(
-      { price_formula: line.price.price_formula, rates: [...line.price.rates], counts },
-      priceLine(item, taxes, credited_counts !== undefined || extension !== undefined),
-      item,
-    ) as Omit<CreditLinePrice, "base_percent" | "stated_cents">;
-    prices.push({ ...price, base_percent: null, stated_cents: null });
+    // A TIME credit: a DIFFERENCE of the row's cumulative money, net of the time
+    // live credits already took back of it (`timeCreditMoney`, cfs-money D7). It
+    // never re-prices the part at its own counts, which re-applies the discount
+    // rate to the part's gross and drifts 1¢.
+    // Every CFS-priced invoice row states its counts (census 2026-12-10: 0 of
+    // 8,791 prod time rows state none), so no meter: a row that states none is refused.
+    const row = timeCreditRowOf(line);
+    const keys = new Set(row.price.counts.map((t) => t.rate_key));
+    // The tiers that move: an offer states an unmoved tier as `0` (or `-0`).
+    const moved = credited_counts.filter((t) => t.num !== 0).map((t) => ({ rate_key: t.rate_key, num: t.num, den: t.den }));
+    if (moved.length === 0 || moved.some((t) => !keys.has(t.rate_key) || t.den < 1 || t.num < 0)) {
+      throw new PriceRefusalError(
+        `Credited counts for line ${lineRefusalLabel(line)} must name the line's own billed tiers and credit a positive amount of time`,
+        refusedAt(line, "price.counts"),
+      );
+    }
+    // `rowCreditedBefore`'s counts are the row's TOTAL time taken; per unit of the units credited now.
+    const prior = credited.counts.map((t) => ({ ...t, den: t.den * quantity }));
+    let part: MoneySlice;
+    try {
+      part = timeCreditMoney(row, { units: quantity, credited: moved, prior });
+    } catch (error) {
+      if (error instanceof RangeError) throw new PriceRefusalError(`Line ${lineRefusalLabel(line)}: ${error.message}`, refusedAt(line, "price.counts"));
+      throw error;
+    }
+    // ⚠️ The DECLARED counts are what the stored line credited, so a time
+    // credit carries the credited counts rather than the invoice line's own.
+    const terms = line.price.discount;
+    storePart(
+      moved,
+      {
+        gross_cents: part.gross_cents,
+        net_cents: part.net_cents,
+        discount: terms === null ? null : { rate: terms.rate, type: terms.type, amount_cents: part.discount_cents },
+      },
+      partTaxes(part.net_cents, true),
+    );
     unitsFrom.push(null);
-    priced.push({ ...item, price } as LineItem);
   }
   const { transaction_fees: _fees, ...totals } = sumPricedLines(priced);
   return { prices, units_from: unitsFrom, totals };

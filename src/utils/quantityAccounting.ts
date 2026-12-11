@@ -518,36 +518,66 @@ export function unitsCreditedBefore(
   row: Pick<KeyedBillingRow, "path">,
   notes: readonly { status: string; items: readonly (KeyableCreditLine | CreditDividerRow)[] }[],
 ): number {
-  return rowCreditedBefore(billing, row, notes).quantity;
+  const k = key(row.path);
+  let units = 0;
+  for (const note of notes) {
+    if (!creditIsLive(note)) continue;
+    for (const credit of keyCreditLines(billing, note.items).keyed) {
+      if (credit.kind === "units" && key(credit.row.path) === k) units += credit.line.quantity;
+    }
+  }
+  return units;
 }
 
 /**
  * **What the LIVE `notes` (`creditIsLive`, ruling 171) already took of `row`**: whole units
- * ({@link unitsCreditedBefore}'s `c`) and money, the net of every keyed credit
- * line on it, time credits included (they take money, not units, R3). The AR
- * twin of the payable `billLineCredited`, and the `credited` a first-come
- * credit is priced from (`priceCreditNote`, `billingRowCreditMoney`).
+ * ({@link unitsCreditedBefore}'s `c`), money, the net of every keyed credit
+ * line on it, time credits included (they take money, not units, R3), and
+ * `counts`, the row's TOTAL time the time credits took back (Σ quantity ×
+ * counts over its keyed time lines; `[]` when none). The AR twin of the payable
+ * `billLineCredited`, and the `credited` a first-come credit is priced from
+ * (`priceCreditNote`, `billingRowCreditMoney`); a time credit is priced net of
+ * `counts` (`timeCreditMoney`'s `prior`). Read on either side: a payable
+ * credit's lines key the same way.
  */
 export function rowCreditedBefore(
   billing: { uid: string; rows: readonly KeyedBillingRow[] },
   row: Pick<KeyedBillingRow, "path">,
-  notes: readonly {
-    status: string;
-    items: readonly ((KeyableCreditLine & { price?: { subtotal_discounted_cents?: number } }) | CreditDividerRow)[];
-  }[],
-): { quantity: number; amount_cents: number } {
+  notes: readonly { status: string; items: readonly (TimedCreditLine | CreditDividerRow)[] }[],
+): RowCredited {
   const k = key(row.path);
-  const out = { quantity: 0, amount_cents: 0 };
+  const out: RowCredited = { quantity: 0, amount_cents: 0, counts: [] };
   for (const note of notes) {
     // One credit liveness rule (ruling 171): a draft note caps nothing.
     if (!creditIsLive(note)) continue;
-    for (const credit of keyCreditLines(billing, note.items).keyed) {
+    for (const credit of keyCreditLines<TimedCreditLine, KeyedBillingRow>(billing, note.items).keyed) {
       if (key(credit.row.path) !== k) continue;
       if (credit.kind === "units") out.quantity += credit.line.quantity;
+      else {
+        // Only the row's TOTAL time enters its money, so the units each time
+        // credit named do not matter: Σ quantity × counts.
+        const n = credit.line.quantity;
+        out.counts = combineTierCounts(out.counts, (credit.line.price?.counts ?? []).map((t) => ({ ...t, num: t.num * n })), 1);
+      }
       out.amount_cents += credit.line.price?.subtotal_discounted_cents ?? 0;
     }
   }
   return out;
+}
+
+/** A credit line {@link rowCreditedBefore} reads: its time is tiered, and its money is its net. */
+export interface TimedCreditLine extends KeyableCreditLine {
+  price?: { counts?: readonly TierCount[]; subtotal_discounted_cents?: number };
+}
+
+/** What live credits already took of one billing row ({@link rowCreditedBefore}). */
+export interface RowCredited {
+  /** Whole units credited. */
+  quantity: number;
+  /** The net money credited, time credits included. */
+  amount_cents: number;
+  /** The row's total time the time credits took back: Σ quantity × counts. `[]` when none. */
+  counts: TierCount[];
 }
 
 const key = (path: readonly string[]): string => path.join("/");

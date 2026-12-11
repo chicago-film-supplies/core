@@ -21668,9 +21668,21 @@
         },
         {
           "kind": "interface",
+          "name": "RowCredited",
+          "declaration": "interface RowCredited {\n  quantity: number;\n  amount_cents: number;\n  counts: TierCount[];\n}",
+          "doc": "What live credits already took of one billing row ({@link rowCreditedBefore})."
+        },
+        {
+          "kind": "interface",
           "name": "TimeAmount",
           "declaration": "interface TimeAmount {\n  num: number;\n  den: number;\n}",
           "doc": "An exact, non-negative-denominator rational — a quantity of a formula's periods."
+        },
+        {
+          "kind": "interface",
+          "name": "TimedCreditLine",
+          "declaration": "interface TimedCreditLine {\n  price?: typeLiteral;\n}",
+          "doc": "A credit line {@link rowCreditedBefore} reads: its time is tiered, and its money is its net."
         },
         {
           "kind": "interface",
@@ -21943,8 +21955,8 @@
         {
           "kind": "function",
           "name": "rowCreditedBefore",
-          "signature": "rowCreditedBefore(billing: typeLiteral, row: Pick<KeyedBillingRow, \"path\">, notes: readonly typeLiteral[]): typeLiteral",
-          "doc": "**What the LIVE `notes` (`creditIsLive`, ruling 171) already took of `row`**: whole units\n({@link unitsCreditedBefore}'s `c`) and money, the net of every keyed credit\nline on it, time credits included (they take money, not units, R3). The AR\ntwin of the payable `billLineCredited`, and the `credited` a first-come\ncredit is priced from (`priceCreditNote`, `billingRowCreditMoney`).",
+          "signature": "rowCreditedBefore(billing: typeLiteral, row: Pick<KeyedBillingRow, \"path\">, notes: readonly typeLiteral[]): RowCredited",
+          "doc": "**What the LIVE `notes` (`creditIsLive`, ruling 171) already took of `row`**: whole units\n({@link unitsCreditedBefore}'s `c`), money, the net of every keyed credit\nline on it, time credits included (they take money, not units, R3), and\n`counts`, the row's TOTAL time the time credits took back (Σ quantity ×\ncounts over its keyed time lines; `[]` when none). The AR twin of the payable\n`billLineCredited`, and the `credited` a first-come credit is priced from\n(`priceCreditNote`, `billingRowCreditMoney`); a time credit is priced net of\n`counts` (`timeCreditMoney`'s `prior`). Read on either side: a payable\ncredit's lines key the same way.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -22468,7 +22480,7 @@
           "kind": "function",
           "name": "creditableLines",
           "signature": "creditableLines(side: S, billing: Pick<OfferBillingCore, \"uid\" | \"status\" | \"items\">, ctx: CreditableContext<S>): CreditableLine[]",
-          "doc": "**What each line of a billing document may still be credited** — ONE function,\nboth sides (ruling 43's second clause; F15 item 5).\n\n- **A unit-TIME budget**: `billed × billed_time − Σ prior`, exact, every prior\n  credit line keyed to the row counted (a units credit by the row's time, a\n  time credit by its own; ruling 106).\n- **First-come units, one segment per credit**: a row's first units stand in\n  for its live substitution entries, in stored order, then its own. Only a\n  UNITS credit advances `c` (`rowCreditedBefore`); a time credit takes time,\n  never units (R3). A credit row's fold splits its money over its entries, so\n  a credit spanning two segments could move a cent between two lines.\n- **Time lines on both sides; $0 lines on both** (ruling 118): a $0 line\n  credits no money, but a units credit of it un-bills units the fold counts.\n- **A substitute kit's root** is offered for its whole subtree, a $0 header\n  included; its components never alone ({@link creditRows}).\n- **The pool**, both sides (billing ruling 279): never more units than issued\n  billing still bills on the initiator line the row bills, so an unpointed credit\n  counts too. A row that bills no initiator line (one the document added, an\n  extension's, or any row of a document off its initiator's layout) has no pool,\n  and nor does one whose initiator the context lacks.\n\nA document not live in Xero offers nothing.",
+          "doc": "**What each line of a billing document may still be credited** — ONE function,\nboth sides (ruling 43's second clause; F15 item 5).\n\n- **A unit-TIME budget**: `billed × billed_time − Σ prior`, exact, every prior\n  credit line keyed to the row counted (a units credit by the row's time, a\n  time credit by its own; ruling 106).\n- **First-come units, one segment per credit**: a row's first units stand in\n  for its live substitution entries, in stored order, then its own. Only a\n  UNITS credit advances `c` (`unitsCreditedBefore`); a time credit takes time,\n  never units (R3). A credit row's fold splits its money over its entries, so\n  a credit spanning two segments could move a cent between two lines.\n- **Time lines on both sides; $0 lines on both** (ruling 118): a $0 line\n  credits no money, but a units credit of it un-bills units the fold counts.\n- **A substitute kit's root** is offered for its whole subtree, a $0 header\n  included; its components never alone ({@link creditRows}).\n- **The pool**, both sides (billing ruling 279): never more units than issued\n  billing still bills on the initiator line the row bills, so an unpointed credit\n  counts too. A row that bills no initiator line (one the document added, an\n  extension's, or any row of a document off its initiator's layout) has no pool,\n  and nor does one whose initiator the context lacks.\n\nA document not live in Xero offers nothing.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -27247,7 +27259,7 @@
         {
           "kind": "interface",
           "name": "CreditSelectionLine",
-          "declaration": "interface CreditSelectionLine {\n  line: L;\n  quantity: number;\n  credited: typeLiteral;\n  credited_counts?: readonly TierCount[];\n}",
+          "declaration": "interface CreditSelectionLine {\n  line: L;\n  quantity: number;\n  credited: RowCredited;\n  credited_counts?: readonly TierCount[];\n}",
           "doc": "One invoice line to credit, and how many of it."
         },
         {
@@ -27285,6 +27297,12 @@
           "name": "InvoicePricingProbe",
           "declaration": "interface InvoicePricingProbe {\n  probe: \"settled\";\n}",
           "doc": "**Ask what a settled invoice's money WOULD be**, without re-pricing it.\n\nA settled or void invoice is never re-priced (D3), so {@link priceInvoiceDocument}\nrefuses it. A writer editing one still has to ask whether the edit MOVES money\n— and refuse it if so — so the probe prices the invoice as though issued and\nunsettled. Named rather than a boolean, so it cannot be set by accident; the\nresult is stored only where it agrees with the money already stored."
+        },
+        {
+          "kind": "interface",
+          "name": "MeterableLine",
+          "declaration": "interface MeterableLine {\n  uid: string;\n  name?: string | null;\n  path: readonly string[];\n  price?: typeLiteral | null;\n}",
+          "doc": "What metering reads of a line, on either side: its path (which pair it hangs\nunder), the formula it names and that formula's rates. A bill or credit row\nmeters exactly as an order line does."
         },
         {
           "kind": "interface",
@@ -27431,6 +27449,18 @@
           "doc": "A stored order row as {@link carriedLines} reads it: its identity, and the counts it carries."
         },
         {
+          "kind": "interface",
+          "name": "TimeCreditMeter",
+          "declaration": "interface TimeCreditMeter {\n  destinations: readonly ChargeWindowPair[];\n  formulas: PricingFormulas;\n  holidays: readonly string[];\n}",
+          "doc": "What meters a counts-less billing row: its document's pairs, and the pricing inputs."
+        },
+        {
+          "kind": "interface",
+          "name": "TimeCreditSourceRow",
+          "declaration": "interface TimeCreditSourceRow {\n  type?: indexedAccess;\n  quantity: number;\n  units_from?: number | null;\n  price: typeLiteral;\n}",
+          "doc": "A billing row a TIME credit is priced from, on either side ({@link timeCreditRowOf})."
+        },
+        {
           "kind": "function",
           "name": "billingRowCreditMoney",
           "signature": "billingRowCreditMoney(args: typeLiteral): CreditMoney",
@@ -27545,7 +27575,7 @@
         {
           "kind": "function",
           "name": "meteredLineCounts",
-          "signature": "meteredLineCounts(item: LineItem | PayableLine, ctx: Pick<PriceDocumentContext, \"charge_windows\" | \"formulas\" | \"holidays\">, _: unknown): TierCount[] | null",
+          "signature": "meteredLineCounts(line: MeterableLine, ctx: Pick<PriceDocumentContext, \"charge_windows\" | \"formulas\" | \"holidays\">, _: unknown): TierCount[] | null",
           "doc": "**What a line's formula meters from its pair's windows** — `null` when the\nline hangs under no pair with windows. A flat formula meters no time and\nanswers `[{ flat, 1, 1 }]` wherever the line sits.\n\n⚠️ **It knows nothing about extension sections or carried lines**, which keep\ncounts they STATE. {@link lineCounts} owns that; this is the window half,\nsplit out so the invoice sync comparator can ask the same question\n(core#112).\n\n`opts.minimum: false` meters without the formula's minimum: a bill edit\nre-metering an extension row over its own (extension) pair (6e-0b2 F5).",
           "paramTags": [],
           "returnsTag": null
@@ -27562,7 +27592,7 @@
           "kind": "function",
           "name": "priceCreditNote",
           "signature": "priceCreditNote(selection: readonly CreditSelectionLine[], taxes: Tax[], extensions: readonly PriceDocumentExtension[]): PricedCreditNote",
-          "doc": "**Price a credit note from the invoice lines it credits** (api-cloudrun#997 D4).\nThe server stores this result, and the manager renders it as a preview.\n\n- **A whole-unit credit is a PART of its invoice row** (ruling 34 F14 item\n  6, ruling 39): units `(c, c + n]` priced first-come through\n  {@link billingRowCreditMoney}, so two partial credits of a row sum to the\n  whole row, to the cent. Its `counts` are `[]` (ruling 106: a units credit\n  of a named row states no time of its own). Its taxes are each tax of the\n  row priced on the part's net.\n- **A time credit** ({@link CreditSelectionLine.credited_counts}) is priced at\n  those counts through {@link priceLine}, minimum already out of them, and\n  stores them.\n- **Stage 1 is deliberately skipped.** The line keeps the tax refs STORED on\n  the invoice line, so a credit is taxed at the rate that was charged.\n- **No D3 refusal.** Credit is raised on settled invoices as a matter of\n  course; crediting prices a NEW document and moves no invoice money.\n- **Totals are stage 5's sum** ({@link sumPricedLines}).\n- **A line may credit TIME instead of whole units** —\n  {@link CreditSelectionLine.credited_counts}: the line is priced at those\n  counts, minimum already out of them.\n\nWhole-count rate rows price exactly as before; a row with a fractional count\nor a percent discount moves by up to 1¢ per part against the per-line price\nit replaced, which ruling 39 overruled (a credit is a part, not a re-charge).",
+          "doc": "**Price a credit note from the invoice lines it credits** (api-cloudrun#997 D4).\nThe server stores this result, and the manager renders it as a preview.\n\n- **A whole-unit credit is a PART of its invoice row** (ruling 34 F14 item\n  6, ruling 39): units `(c, c + n]` priced first-come through\n  {@link billingRowCreditMoney}, so two partial credits of a row sum to the\n  whole row, to the cent. Its `counts` are `[]` (ruling 106: a units credit\n  of a named row states no time of its own). Its taxes are each tax of the\n  row priced on the part's net.\n- **A time credit** ({@link CreditSelectionLine.credited_counts}) is a\n  DIFFERENCE of the row's cumulative money ({@link timeCreditRowOf} →\n  `timeCreditMoney`), net of the time live credits already took back, so\n  successive credits telescope onto the row (cfs-money D7, overbilling plan\n  Phase 2b). It never re-prices the part at its own counts, which re-applies\n  the discount rate to the part's gross and drifts 1¢. A STATED row is credited\n  a share of its stated gross and discount cents. Stored as a part (`stated_cents:\n  null`), its counts the time taken back, taxed on its net; a flat (per-unit) tax\n  is refused, since it takes no units. A row stating no counts is refused.\n- **Stage 1 is deliberately skipped.** The line keeps the tax refs STORED on\n  the invoice line, so a credit is taxed at the rate that was charged.\n- **No D3 refusal.** Credit is raised on settled invoices as a matter of\n  course; crediting prices a NEW document and moves no invoice money.\n- **Totals are stage 5's sum** ({@link sumPricedLines}).\n\nWhole-count rate rows price exactly as before; a row with a fractional count\nor a percent discount moves by up to 1¢ per part against the per-line price\nit replaced, which ruling 39 overruled (a credit is a part, not a re-charge).\nA time credit moves the same way (Phase 2b).",
           "paramTags": [],
           "returnsTag": null
         },
@@ -27675,6 +27705,14 @@
           "name": "sumPricedLines",
           "signature": "sumPricedLines(items: readonly LineItem[]): DocumentTotalsCore",
           "doc": "**Stage 5 on its own: a document's totals as the SUM of its stored line\nmoney.** Nothing is re-priced.\n\n`priceDocument` calls it after pricing. It is exported for the reader that\nmust total a document without pricing it — the manager when no tax catalog is\nloaded, where the contract is \"fold the stored lines, never re-price\".\n\n- `subtotal_cents`, `subtotal_discounted_cents` and the discount are summed\n  over PRE-TAX lines only, as the totals always have been.\n- `taxes` aggregates each pre-tax line's stored taxes by NAME, in first-seen\n  order, dropping zero amounts.\n- `transaction_fees` aggregates fee lines' stored `total_cents`.\n- `total_cents` = `subtotal_discounted` + Σ tax + Σ fees.\n\n⚠️ A percent fee line stored before D6 carries `total_cents: 0`, so a document\nnot yet re-priced by `priceDocument` folds with no fee. Re-pricing it stores\nthe amount (api-cloudrun#997 step 7 re-prices the two live ones).",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "timeCreditRowOf",
+          "signature": "timeCreditRowOf(row: TimeCreditSourceRow, meter?: TimeCreditMeter): TimeCreditRowLike",
+          "doc": "**A billing row as {@link timeCreditMoney} reads it** — side-blind, so the AR\ncredit note ({@link priceCreditNote}), the payable supplier credit and the\nmanager's preview price one time credit the same way (api-cloudrun#1607).\n\n| row | what it becomes |\n|---|---|\n| states `counts`, no stated total | itself: a RATE row, priced `rates × counts` |\n| states a total (`price.stated_cents`) | a STATED row over that gross and its discount cents |\n| states NO counts (a LINKED bill row) | a STATED row over its stored gross and net, its billed time METERED from its pair's windows |\n\nThe third arm is what the billing fold reads such a row as (`meterWindows`), and\nso what the over-billing offer was computed against: its money is Xero's, never\na re-price of `rates × counts`, so a credit takes a SHARE of it.\n\n⚠️ A stated row's discount cents are its stored ones (D7). A row that carries\nterms with no cents states its discount as `subtotal − subtotal_discounted`.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -28020,7 +28058,7 @@
           "kind": "function",
           "name": "timeCreditMoney",
           "signature": "timeCreditMoney(row: TimeCreditRowLike, args: TimeCreditArgs): MoneySlice",
-          "doc": "**The money a TIME credit takes back from one billing row** (api-cloudrun#1607):\na DIFFERENCE of the row's cumulative money, never a re-price of the part (D6/D7,\n`cfs-money` § Partition). With `M(c)` = the row's money when `units` of its\nunits carry counts `c` and the rest keep the billed counts,\n\n```\ncredit = M(billed − prior) − M(billed − prior − credited)\n```\n\ndispatched on what the row's money IS, as `billingRowPart` is:\n\n- **a RATE row:** `M` is `priceFromFormula` over the row's weighted tiers at\n  quantity 1 (from its `units_from`, as {@link formulaPartMoney}), each figure\n  rounded ONCE from the exact rational. `M(billed)` is exactly the row's stored\n  money, so the row's money is never re-derived at the part's own gross — the\n  receivable `priceLine`-at-`credited_counts` form re-applies the discount rate\n  to the part's gross and drifts 1¢.\n- **a STATED row** (a LINKED time row: Xero's gross governs its rates): `M`\n  slices the stored gross and discount CENTS by the share of the row's time\n  value the counts keep (`exactGross` at the row's rates), each on the\n  cumulative value, rounded once. A part inherits money; it never re-prices.\n\nSuccessive credits telescope, and crediting every unit's whole time returns\nthe row's money exactly on all three figures.",
+          "doc": "**The money a TIME credit takes back from one billing row** (api-cloudrun#1607):\na DIFFERENCE of the row's cumulative money, never a re-price of the part (D6/D7,\n`cfs-money` § Partition). With `M(c)` = the row's money when `units` of its\nunits carry counts `c` and the rest keep the billed counts,\n\n```\ncredit = M(billed − prior) − M(billed − prior − credited)\n```\n\ndispatched on what the row's money IS, as `billingRowPart` is:\n\n- **a RATE row:** `M` is `priceFromFormula` over the row's weighted tiers at\n  quantity 1 (from its `units_from`, as {@link formulaPartMoney}), each figure\n  rounded ONCE from the exact rational. `M(billed)` is exactly the row's stored\n  money, so the row's money is never re-derived at the part's own gross — the\n  old receivable form (`priceLine` at `credited_counts`, retired in Phase 2b)\n  re-applied the discount rate to the part's gross and drifted 1¢.\n- **a STATED row** (a LINKED time row: Xero's gross governs its rates): `M`\n  slices the stored gross and discount CENTS by the share of the row's time\n  value the counts keep (`exactGross` at the row's rates), each on the\n  cumulative value, rounded once. A part inherits money; it never re-prices.\n\nSuccessive credits telescope, and crediting every unit's whole time returns\nthe row's money exactly on all three figures.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -28056,7 +28094,7 @@
         {
           "kind": "interface",
           "name": "BillLineCredited",
-          "declaration": "interface BillLineCredited {\n  quantity: number;\n  amount_cents: number;\n}",
+          "declaration": "interface BillLineCredited {\n  quantity: number;\n  amount_cents: number;\n  counts: TierCount[];\n}",
           "doc": "What live supplier credits have already taken from one bill line."
         },
         {

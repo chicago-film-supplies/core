@@ -45474,6 +45474,18 @@ interface RemainingBilling {
 }
 ```
 
+### `RowCredited`
+
+What live credits already took of one billing row ({@link rowCreditedBefore}).
+
+```ts
+interface RowCredited {
+  quantity: number;
+  amount_cents: number;
+  counts: TierCount[];
+}
+```
+
 ### `TimeAmount`
 
 An exact, non-negative-denominator rational — a quantity of a formula's periods.
@@ -45482,6 +45494,16 @@ An exact, non-negative-denominator rational — a quantity of a formula's period
 interface TimeAmount {
   num: number;
   den: number;
+}
+```
+
+### `TimedCreditLine`
+
+A credit line {@link rowCreditedBefore} reads: its time is tiered, and its money is its net.
+
+```ts
+interface TimedCreditLine {
+  price?: typeLiteral;
 }
 ```
 
@@ -45784,13 +45806,17 @@ TIME is its owed extension groups (`LineAccount.remaining.owed`), not this.
 - `billedUnits` — Acted billed units, ≥ 0
 - `returnedUnits` — Units given back that no document need ever bill ({@link returnedUnbilled})
 
-### `rowCreditedBefore(billing: typeLiteral, row: Pick<KeyedBillingRow, "path">, notes: readonly typeLiteral[]): typeLiteral`
+### `rowCreditedBefore(billing: typeLiteral, row: Pick<KeyedBillingRow, "path">, notes: readonly typeLiteral[]): RowCredited`
 
 **What the LIVE `notes` (`creditIsLive`, ruling 171) already took of `row`**: whole units
-({@link unitsCreditedBefore}'s `c`) and money, the net of every keyed credit
-line on it, time credits included (they take money, not units, R3). The AR
-twin of the payable `billLineCredited`, and the `credited` a first-come
-credit is priced from (`priceCreditNote`, `billingRowCreditMoney`).
+({@link unitsCreditedBefore}'s `c`), money, the net of every keyed credit
+line on it, time credits included (they take money, not units, R3), and
+`counts`, the row's TOTAL time the time credits took back (Σ quantity ×
+counts over its keyed time lines; `[]` when none). The AR twin of the payable
+`billLineCredited`, and the `credited` a first-come credit is priced from
+(`priceCreditNote`, `billingRowCreditMoney`); a time credit is priced net of
+`counts` (`timeCreditMoney`'s `prior`). Read on either side: a payable
+credit's lines key the same way.
 
 ### `sameWindowDates(a: readonly WindowBounds[], b: readonly WindowBounds[]): boolean`
 
@@ -46630,7 +46656,7 @@ both sides (ruling 43's second clause; F15 item 5).
   time credit by its own; ruling 106).
 - **First-come units, one segment per credit**: a row's first units stand in
   for its live substitution entries, in stored order, then its own. Only a
-  UNITS credit advances `c` (`rowCreditedBefore`); a time credit takes time,
+  UNITS credit advances `c` (`unitsCreditedBefore`); a time credit takes time,
   never units (R3). A credit row's fold splits its money over its entries, so
   a credit spanning two segments could move a cent between two lines.
 - **Time lines on both sides; $0 lines on both** (ruling 118): a $0 line
@@ -55847,7 +55873,7 @@ One invoice line to credit, and how many of it.
 interface CreditSelectionLine {
   line: L;
   quantity: number;
-  credited: typeLiteral;
+  credited: RowCredited;
   credited_counts?: readonly TierCount[];
 }
 ```
@@ -55938,6 +55964,21 @@ result is stored only where it agrees with the money already stored.
 ```ts
 interface InvoicePricingProbe {
   probe: "settled";
+}
+```
+
+### `MeterableLine`
+
+What metering reads of a line, on either side: its path (which pair it hangs
+under), the formula it names and that formula's rates. A bill or credit row
+meters exactly as an order line does.
+
+```ts
+interface MeterableLine {
+  uid: string;
+  name?: string | null;
+  path: readonly string[];
+  price?: typeLiteral | null;
 }
 ```
 
@@ -56237,6 +56278,31 @@ interface StoredDaysRow {
 }
 ```
 
+### `TimeCreditMeter`
+
+What meters a counts-less billing row: its document's pairs, and the pricing inputs.
+
+```ts
+interface TimeCreditMeter {
+  destinations: readonly ChargeWindowPair[];
+  formulas: PricingFormulas;
+  holidays: readonly string[];
+}
+```
+
+### `TimeCreditSourceRow`
+
+A billing row a TIME credit is priced from, on either side ({@link timeCreditRowOf}).
+
+```ts
+interface TimeCreditSourceRow {
+  type?: indexedAccess;
+  quantity: number;
+  units_from?: number | null;
+  price: typeLiteral;
+}
+```
+
 ### `billingRowCreditMoney(args: typeLiteral): CreditMoney`
 
 **What a credit of `n` units of one billing row is worth, on both sides**
@@ -56429,7 +56495,7 @@ where an operator could not tell which line a uid-only refusal meant). Every
 line-naming `PriceRefusalError` uses it, so the uid stays in every message and
 a log search by uid still works.
 
-### `meteredLineCounts(item: LineItem | PayableLine, ctx: Pick<PriceDocumentContext, "charge_windows" | "formulas" | "holidays">, _: unknown): TierCount[] | null`
+### `meteredLineCounts(line: MeterableLine, ctx: Pick<PriceDocumentContext, "charge_windows" | "formulas" | "holidays">, _: unknown): TierCount[] | null`
 
 **What a line's formula meters from its pair's windows** — `null` when the
 line hangs under no pair with windows. A flat formula meters no time and
@@ -56462,21 +56528,25 @@ The server stores this result, and the manager renders it as a preview.
   whole row, to the cent. Its `counts` are `[]` (ruling 106: a units credit
   of a named row states no time of its own). Its taxes are each tax of the
   row priced on the part's net.
-- **A time credit** ({@link CreditSelectionLine.credited_counts}) is priced at
-  those counts through {@link priceLine}, minimum already out of them, and
-  stores them.
+- **A time credit** ({@link CreditSelectionLine.credited_counts}) is a
+  DIFFERENCE of the row's cumulative money ({@link timeCreditRowOf} →
+  `timeCreditMoney`), net of the time live credits already took back, so
+  successive credits telescope onto the row (cfs-money D7, overbilling plan
+  Phase 2b). It never re-prices the part at its own counts, which re-applies
+  the discount rate to the part's gross and drifts 1¢. A STATED row is credited
+  a share of its stated gross and discount cents. Stored as a part (`stated_cents:
+  null`), its counts the time taken back, taxed on its net; a flat (per-unit) tax
+  is refused, since it takes no units. A row stating no counts is refused.
 - **Stage 1 is deliberately skipped.** The line keeps the tax refs STORED on
   the invoice line, so a credit is taxed at the rate that was charged.
 - **No D3 refusal.** Credit is raised on settled invoices as a matter of
   course; crediting prices a NEW document and moves no invoice money.
 - **Totals are stage 5's sum** ({@link sumPricedLines}).
-- **A line may credit TIME instead of whole units** —
-  {@link CreditSelectionLine.credited_counts}: the line is priced at those
-  counts, minimum already out of them.
 
 Whole-count rate rows price exactly as before; a row with a fractional count
 or a percent discount moves by up to 1¢ per part against the per-line price
 it replaced, which ruling 39 overruled (a credit is a part, not a re-charge).
+A time credit moves the same way (Phase 2b).
 
 ### `priceDocument(items: readonly T[], ctx: PriceDocumentContext): PricedDocument<T>`
 
@@ -56614,6 +56684,25 @@ loaded, where the contract is "fold the stored lines, never re-price".
 ⚠️ A percent fee line stored before D6 carries `total_cents: 0`, so a document
 not yet re-priced by `priceDocument` folds with no fee. Re-pricing it stores
 the amount (api-cloudrun#997 step 7 re-prices the two live ones).
+
+### `timeCreditRowOf(row: TimeCreditSourceRow, meter?: TimeCreditMeter): TimeCreditRowLike`
+
+**A billing row as {@link timeCreditMoney} reads it** — side-blind, so the AR
+credit note ({@link priceCreditNote}), the payable supplier credit and the
+manager's preview price one time credit the same way (api-cloudrun#1607).
+
+| row | what it becomes |
+|---|---|
+| states `counts`, no stated total | itself: a RATE row, priced `rates × counts` |
+| states a total (`price.stated_cents`) | a STATED row over that gross and its discount cents |
+| states NO counts (a LINKED bill row) | a STATED row over its stored gross and net, its billed time METERED from its pair's windows |
+
+The third arm is what the billing fold reads such a row as (`meterWindows`), and
+so what the over-billing offer was computed against: its money is Xero's, never
+a re-price of `rates × counts`, so a credit takes a SHARE of it.
+
+⚠️ A stated row's discount cents are its stored ones (D7). A row that carries
+terms with no cents states its discount as `subtotal − subtotal_discounted`.
 
 ### `withPart(row: R, quantity: number, part: PartMoney, from: number | null): R`
 
@@ -57165,8 +57254,8 @@ dispatched on what the row's money IS, as `billingRowPart` is:
   quantity 1 (from its `units_from`, as {@link formulaPartMoney}), each figure
   rounded ONCE from the exact rational. `M(billed)` is exactly the row's stored
   money, so the row's money is never re-derived at the part's own gross — the
-  receivable `priceLine`-at-`credited_counts` form re-applies the discount rate
-  to the part's gross and drifts 1¢.
+  old receivable form (`priceLine` at `credited_counts`, retired in Phase 2b)
+  re-applied the discount rate to the part's gross and drifted 1¢.
 - **a STATED row** (a LINKED time row: Xero's gross governs its rates): `M`
   slices the stored gross and discount CENTS by the share of the row's time
   value the counts keep (`exactGross` at the row's rates), each on the
@@ -57262,6 +57351,7 @@ What live supplier credits have already taken from one bill line.
 interface BillLineCredited {
   quantity: number;
   amount_cents: number;
+  counts: TierCount[];
 }
 ```
 
