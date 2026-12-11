@@ -27797,6 +27797,18 @@
           "doc": "One tier's metered count, an exact rational. `den > 0`, reduced. A count may\nbe zero, and a STATED count (an extension section's added days) may be\nnegative."
         },
         {
+          "kind": "interface",
+          "name": "TimeCreditArgs",
+          "declaration": "interface TimeCreditArgs {\n  units: number;\n  credited: readonly TierCountLike[];\n  prior?: readonly TierCountLike[];\n}",
+          "doc": "What a time credit takes back from one billing row."
+        },
+        {
+          "kind": "interface",
+          "name": "TimeCreditRowLike",
+          "declaration": "interface TimeCreditRowLike {\n  price: indexedAccess & typeLiteral;\n}",
+          "doc": "A billing row a time credit reads: a line, with a stated row's declared discount CENTS (D7)."
+        },
+        {
           "kind": "function",
           "name": "applyDiscountTerms",
           "signature": "applyDiscountTerms(grossCents: number, quantity: number, terms: FormulaDiscount | null): typeLiteral",
@@ -28001,6 +28013,14 @@
           "name": "statedUnits",
           "signature": "statedUnits(formula: PriceFormulaRule, count: number, opts: typeLiteral): TierCount[]",
           "doc": "**A STATED count → tier counts**, for a line whose count wins over the meter:\nan operator-edited `chargeable_days`, an extension section's added days, a\ncarried line. Only a single-segment count formula (`week`/`day`) or a flat\none can take a stated count — a ladder has no single number to state.\n\n`minimum: false` skips the floor (an extension section: its minimum was\ncharged on the invoice being extended), and the count may then be zero or\nnegative.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "timeCreditMoney",
+          "signature": "timeCreditMoney(row: TimeCreditRowLike, args: TimeCreditArgs): MoneySlice",
+          "doc": "**The money a TIME credit takes back from one billing row** (api-cloudrun#1607):\na DIFFERENCE of the row's cumulative money, never a re-price of the part (D6/D7,\n`cfs-money` § Partition). With `M(c)` = the row's money when `units` of its\nunits carry counts `c` and the rest keep the billed counts,\n\n```\ncredit = M(billed − prior) − M(billed − prior − credited)\n```\n\ndispatched on what the row's money IS, as `billingRowPart` is:\n\n- **a RATE row:** `M` is `priceFromFormula` over the row's weighted tiers at\n  quantity 1 (from its `units_from`, as {@link formulaPartMoney}), each figure\n  rounded ONCE from the exact rational. `M(billed)` is exactly the row's stored\n  money, so the row's money is never re-derived at the part's own gross — the\n  receivable `priceLine`-at-`credited_counts` form re-applies the discount rate\n  to the part's gross and drifts 1¢.\n- **a STATED row** (a LINKED time row: Xero's gross governs its rates): `M`\n  slices the stored gross and discount CENTS by the share of the row's time\n  value the counts keep (`exactGross` at the row's rates), each on the\n  cumulative value, rounded once. A part inherits money; it never re-prices.\n\nSuccessive credits telescope, and crediting every unit's whole time returns\nthe row's money exactly on all three figures.",
           "paramTags": [],
           "returnsTag": null
         },

@@ -1871,9 +1871,20 @@ export function accountBilling<S extends Side>(
  */
 function subtotalCents(item: LineItem, extensionCounts?: readonly TierCount[]): number {
   if (!isPreTaxItem(item)) return 0;
+  // An extension's days are priced on the billed row's TERMS (ruling 175, as the
+  // remainder's `extensionLine` bills them), never on a stated total: a STATED
+  // row (a LINKED time row, Xero's gross) states money for the days it billed,
+  // not for added or removed ones, and the pricer refuses it in an extension
+  // (api-cloudrun#1607: the payable account threw on a linked row whose window
+  // moved). The credit for a shortening slices the stated gross instead
+  // (`timeCreditMoney`).
   const untaxed = {
     ...item,
-    price: { ...item.price, taxes: [], ...(extensionCounts ? { counts: [...extensionCounts] } : {}) },
+    price: {
+      ...item.price,
+      taxes: [],
+      ...(extensionCounts ? { counts: [...extensionCounts], stated_cents: null } : {}),
+    },
   } as LineItem;
   return priceLine(untaxed, [], extensionCounts !== undefined).subtotal_discounted_cents;
 }

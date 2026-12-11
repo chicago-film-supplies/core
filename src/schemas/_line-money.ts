@@ -440,6 +440,163 @@ export function applyDiscountTerms(
   return { amount_cents: grossCents - off, discount: { rate: terms.rate, type: terms.type, amount_cents: off } };
 }
 
+// ── A time credit: a part along the COUNTS axis (api-cloudrun#1607) ──────
+
+/** An exact non-negative-denominator rational. */
+interface Ratio {
+  num: bigint;
+  den: bigint;
+}
+
+const absBig = (x: bigint): bigint => (x < 0n ? -x : x);
+
+/**
+ * Tier-wise `Σ k × tiers`, each tier reduced and exact — the local twin of
+ * `combineTierCounts` (`@cfs/core/utils/price-formulas`), which this file may
+ * not import (module docblock).
+ */
+function weightedTiers(terms: readonly { k: number; tiers: readonly TierCountLike[] }[]): TierCountLike[] {
+  const acc = new Map<string, Ratio>();
+  for (const { k, tiers } of terms) {
+    for (const t of tiers) {
+      const a = acc.get(t.rate_key) ?? { num: 0n, den: 1n };
+      const num = a.num * BigInt(t.den) + BigInt(k) * BigInt(t.num) * a.den;
+      const den = a.den * BigInt(t.den);
+      const g = gcd(absBig(num), den);
+      acc.set(t.rate_key, { num: num / g, den: den / g });
+    }
+  }
+  return [...acc].map(([rate_key, r]) => {
+    const num = Number(r.num);
+    const den = Number(r.den);
+    if (!Number.isSafeInteger(num) || !Number.isSafeInteger(den)) {
+      throw new RangeError(`Tier "${rate_key}" counts overflow a safe integer`);
+    }
+    return { rate_key, num, den };
+  });
+}
+
+/** The EXACT pre-discount money of `tiers` at `rates`, per unit: `Σ rate × num ÷ den`. */
+function exactGross(rates: readonly RateSnapshot[], tiers: readonly TierCountLike[]): Ratio {
+  const byKey = new Map(rates.map((r) => [r.rate_key, r.amount_cents]));
+  let num = 0n;
+  let den = 1n;
+  for (const t of tiers) {
+    const amount = byKey.get(t.rate_key);
+    if (amount === undefined) throw new Error(`No rate for key "${t.rate_key}"`);
+    const d = BigInt(t.den);
+    num = num * d + BigInt(amount) * BigInt(t.num) * den;
+    den = den * d;
+  }
+  return { num, den };
+}
+
+/** A billing row a time credit reads: a line, with a stated row's declared discount CENTS (D7). */
+export interface TimeCreditRowLike extends LineMoneyLike {
+  price: LineMoneyLike["price"] & {
+    discount: (FormulaDiscount & { amount_cents?: number }) | null;
+  };
+}
+
+/** What a time credit takes back from one billing row. */
+export interface TimeCreditArgs {
+  /** The row's units whose time is shortened: `0..quantity`. */
+  units: number;
+  /** The time this credit takes back per unit, as tier counts (every tier `≥ 0`, keys the row's own). */
+  credited: readonly TierCountLike[];
+  /** Time earlier live credits already took back from those units; `[]` when none. */
+  prior?: readonly TierCountLike[];
+}
+
+/**
+ * **The money a TIME credit takes back from one billing row** (api-cloudrun#1607):
+ * a DIFFERENCE of the row's cumulative money, never a re-price of the part (D6/D7,
+ * `cfs-money` § Partition). With `M(c)` = the row's money when `units` of its
+ * units carry counts `c` and the rest keep the billed counts,
+ *
+ * ```
+ * credit = M(billed − prior) − M(billed − prior − credited)
+ * ```
+ *
+ * dispatched on what the row's money IS, as `billingRowPart` is:
+ *
+ * - **a RATE row:** `M` is `priceFromFormula` over the row's weighted tiers at
+ *   quantity 1 (from its `units_from`, as {@link formulaPartMoney}), each figure
+ *   rounded ONCE from the exact rational. `M(billed)` is exactly the row's stored
+ *   money, so the row's money is never re-derived at the part's own gross — the
+ *   receivable `priceLine`-at-`credited_counts` form re-applies the discount rate
+ *   to the part's gross and drifts 1¢.
+ * - **a STATED row** (a LINKED time row: Xero's gross governs its rates): `M`
+ *   slices the stored gross and discount CENTS by the share of the row's time
+ *   value the counts keep (`exactGross` at the row's rates), each on the
+ *   cumulative value, rounded once. A part inherits money; it never re-prices.
+ *
+ * Successive credits telescope, and crediting every unit's whole time returns
+ * the row's money exactly on all three figures.
+ *
+ * @throws {RangeError} on a credited tier below 0, a key the row's counts do not
+ *   carry, `units` outside `0..quantity`, more time than the row billed, or a
+ *   stated row whose rates price its counts to $0 (there is no share to take).
+ */
+export function timeCreditMoney(row: TimeCreditRowLike, args: TimeCreditArgs): MoneySlice {
+  const { units, credited } = args;
+  const prior = args.prior ?? [];
+  assertUnits(units);
+  const quantity = row.quantity;
+  if (units > quantity) throw new RangeError(`A time credit of ${units} unit(s) exceeds the row's ${quantity}`);
+  const billed = row.price.counts;
+  const keys = new Set(billed.map((t) => t.rate_key));
+  for (const t of [...credited, ...prior]) {
+    if (!keys.has(t.rate_key)) throw new RangeError(`A time credit names tier "${t.rate_key}", which the row does not bill`);
+    if (t.num < 0 || t.den <= 0) throw new RangeError(`A time credit's tier "${t.rate_key}" is negative`);
+  }
+  const before = weightedTiers([{ k: 1, tiers: billed }, { k: -1, tiers: prior }]);
+  const after = weightedTiers([{ k: 1, tiers: before }, { k: -1, tiers: credited }]);
+  if (after.some((t) => t.num < 0)) throw new RangeError("A time credit takes back more time than the row billed");
+  if (units === 0 || quantity === 0) return { gross_cents: 0, discount_cents: 0, net_cents: 0 };
+
+  // The row's tiers when `units` of its units carry `c` and the rest the billed counts.
+  const rowTiers = (from: number, c: readonly TierCountLike[]) =>
+    weightedTiers([{ k: from + quantity - units, tiers: billed }, { k: units, tiers: c }]);
+
+  const stated = statedOf(row);
+  if (stated === null) {
+    const { rates, discount } = row.price;
+    const from = row.units_from ?? 0;
+    const base = from === 0 ? null : priceFromFormula(rates, weightedTiers([{ k: from, tiers: billed }]), 1, discount);
+    const m = (c: readonly TierCountLike[]) => {
+      const at = priceFromFormula(rates, rowTiers(from, c), 1, discount);
+      return {
+        gross: at.subtotal_cents - (base?.subtotal_cents ?? 0),
+        net: at.subtotal_discounted_cents - (base?.subtotal_discounted_cents ?? 0),
+      };
+    };
+    const hi = m(before);
+    const lo = m(after);
+    const gross = hi.gross - lo.gross;
+    const net = hi.net - lo.net;
+    return { gross_cents: gross, discount_cents: gross - net, net_cents: net };
+  }
+
+  // A stated row: the share of its time value the counts keep, over the whole.
+  const whole = exactGross(row.price.rates, billed);
+  if (whole.num === 0n) throw new RangeError("A stated time row whose rates price its counts to $0 has no time share to credit");
+  const kept = (c: readonly TierCountLike[]): Ratio => {
+    const part = exactGross(row.price.rates, rowTiers(0, c));
+    const num = part.num * whole.den;
+    const den = part.den * whole.num * BigInt(quantity);
+    // roundDivHalfAwayFromZero takes a positive denominator: a credit row's rates may be negative.
+    return den < 0n ? { num: -num, den: -den } : { num, den };
+  };
+  const shareOf = (cents: number, w: Ratio) => roundDivHalfAwayFromZero(BigInt(cents) * w.num, w.den);
+  const discountCents = row.price.discount?.amount_cents ?? 0;
+  const wHi = kept(before);
+  const wLo = kept(after);
+  const gross = Number(shareOf(stated, wHi) - shareOf(stated, wLo));
+  const discount = Number(shareOf(discountCents, wHi) - shareOf(discountCents, wLo));
+  return { gross_cents: gross, discount_cents: discount, net_cents: gross - discount };
+}
+
 /** The line surface {@link statedLineSubtotals} reads: a stated gross and its discount. */
 export interface StatedPricedLineLike {
   quantity: number;

@@ -1214,5 +1214,8 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "openRateAmount",
     "ratesForFormula",
     "withOpenRateAmount",
+    // The money a supplier time credit WRITES (api-cloudrun#1607): a writer's
+    // rule, and a render prints the credit line's stored cents.
+    "timeCreditMoney",
   ],
 };

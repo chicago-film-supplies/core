@@ -406,9 +406,10 @@ const ROUND_DIV_DECL_RE = /^\s*export\s+function\s+roundDivHalf/;
 
 const ROUND_DIV_SITES = new Map<string, { count: number; why: string }>([
   ["src/schemas/_line-money.ts", {
-    count: 5,
-    why: "THE line money: priceFromFormula's three single roundings (subtotal, percent net, flat net) " +
-      "and the stated arm's gross and percent net",
+    count: 6,
+    why: "THE line money: priceFromFormula's three single roundings (subtotal, percent net, flat net), " +
+      "the stated arm's gross and percent net, and timeCreditMoney's stated arm: a CUMULATIVE share of " +
+      "a stated row's stored cents (each figure rounded once, the credit their difference)",
   }],
   ["src/utils/money.ts", {
     count: 2,

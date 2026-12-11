@@ -56857,6 +56857,28 @@ interface TierCount {
 }
 ```
 
+### `TimeCreditArgs`
+
+What a time credit takes back from one billing row.
+
+```ts
+interface TimeCreditArgs {
+  units: number;
+  credited: readonly TierCountLike[];
+  prior?: readonly TierCountLike[];
+}
+```
+
+### `TimeCreditRowLike`
+
+A billing row a time credit reads: a line, with a stated row's declared discount CENTS (D7).
+
+```ts
+interface TimeCreditRowLike {
+  price: indexedAccess & typeLiteral;
+}
+```
+
 ### `applyDiscountTerms(grossCents: number, quantity: number, terms: FormulaDiscount | null): typeLiteral`
 
 **The ONE place a discount RATE becomes money on a stated line** (D7): when an
@@ -57125,6 +57147,33 @@ one can take a stated count — a ladder has no single number to state.
 `minimum: false` skips the floor (an extension section: its minimum was
 charged on the invoice being extended), and the count may then be zero or
 negative.
+
+### `timeCreditMoney(row: TimeCreditRowLike, args: TimeCreditArgs): MoneySlice`
+
+**The money a TIME credit takes back from one billing row** (api-cloudrun#1607):
+a DIFFERENCE of the row's cumulative money, never a re-price of the part (D6/D7,
+`cfs-money` § Partition). With `M(c)` = the row's money when `units` of its
+units carry counts `c` and the rest keep the billed counts,
+
+```
+credit = M(billed − prior) − M(billed − prior − credited)
+```
+
+dispatched on what the row's money IS, as `billingRowPart` is:
+
+- **a RATE row:** `M` is `priceFromFormula` over the row's weighted tiers at
+  quantity 1 (from its `units_from`, as {@link formulaPartMoney}), each figure
+  rounded ONCE from the exact rational. `M(billed)` is exactly the row's stored
+  money, so the row's money is never re-derived at the part's own gross — the
+  receivable `priceLine`-at-`credited_counts` form re-applies the discount rate
+  to the part's gross and drifts 1¢.
+- **a STATED row** (a LINKED time row: Xero's gross governs its rates): `M`
+  slices the stored gross and discount CENTS by the share of the row's time
+  value the counts keep (`exactGross` at the row's rates), each on the
+  cumulative value, rounded once. A part inherits money; it never re-prices.
+
+Successive credits telescope, and crediting every unit's whole time returns
+the row's money exactly on all three figures.
 
 ### `withOpenRateAmount(rates: readonly DatedRate[], rateKey: string, amountCents: number, changedAt: string, _: unknown): DatedRate[]`
 

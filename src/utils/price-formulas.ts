@@ -634,6 +634,9 @@ export {
   type StatedPricedLineLike,
   statedOf,
   statedUnitGrossCents,
+  type TimeCreditArgs,
+  timeCreditMoney,
+  type TimeCreditRowLike,
 } from "../schemas/_line-money.ts";
 import type { RateSnapshot } from "../schemas/_line-money.ts";
 import type { DocLineItemTypeType } from "../schemas/common.ts";
