@@ -1324,7 +1324,9 @@ export function initiatorActionsFor<S extends Side>(
   for (const l of lines) {
     line("remove_item", l.path);
     const hasFormula = Boolean((l.item.price as { price_formula?: unknown } | undefined)?.price_formula);
-    if (hasFormula && !initiatorLineTouched(side, l, custodyOf(l.path))) line("change_basis", l.path);
+    const custody = custodyOf(l.path);
+    const facts = { type: l.item.type, received: custody.received, touched: initiatorLineTouched(side, l, custody) };
+    if (hasFormula && !initiatorFieldIsFrozen(side, initiator, "basis", facts)) line("change_basis", l.path);
   }
   // A kit header has no receipt or bill of its own; removing it takes its subtree.
   for (const header of account.lines.filter((l) => isKitHeaderLine(l.item))) line("remove_item", header.path);

@@ -50423,7 +50423,8 @@ const SERVER_OWNED_META_KEY: "server_owned";
   states no new gross keeps it, except on a PURCHASE, where the gross follows the
   units (ruling 342: $100 for 10, cut to 6, is $60). A payable line's
   `amount_cents` is the net.
-- **A received Buy keeps its UNIT COST** (ruling 289, `unit_cost_locked`): it is
+- **A received Buy keeps its UNIT COST** (ruling 289, `unit_cost_locked`;
+  `INITIATOR_FIELD_FREEZE.unit_cost`): it is
   the received units' basis. Its quantity still moves, at that cost.
 - **A RATE line:** its money is `rates × counts`; a switch from stated needs
   rates (`no_money_input`). A payable line's `amount_cents` is the net where

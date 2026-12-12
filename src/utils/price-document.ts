@@ -73,7 +73,6 @@ import {
   type Side,
   SIDE_CONTRACTS,
   type TaxRefType,
-  TERMINAL_ORDER_STATUSES,
   zeroPricedChargeIssue,
 } from "../schemas/mod.ts";
 import {
@@ -123,6 +122,7 @@ import {
   timeCreditMoney,
   type TimeCreditRowLike,
 } from "../schemas/_line-money.ts";
+import { initiatorFieldIsFrozen } from "./field-freeze.ts";
 import { pairItemsAcrossRebuild, type PathedItem } from "./item-pairing.ts";
 import {
   assignLineTaxes,
@@ -465,7 +465,7 @@ export function carriedLines<T extends PathedItem>(
   items: readonly T[],
   document: PriceDocumentKind,
 ): ReadonlyMap<T, readonly TierCount[]> {
-  if (!("stored_items" in document) || !TERMINAL_ORDER_STATUSES.includes(document.status)) return new Map();
+  if (!("stored_items" in document) || !initiatorFieldIsFrozen("receivable", document, "line_days")) return new Map();
   const pairs = pairItemsAcrossRebuild(items, document.stored_items).forward;
   return new Map([...pairs].map(([item, stored]) => [item, stored.price?.counts ?? []]));
 }
@@ -672,9 +672,14 @@ export interface ChargeWindowPairViolation {
  * the other case: a void, paid or settled invoice is still written
  * (`updateInvoice` admits non-money edits on one), and it carries its stored
  * counts through by design (charge-windows decision 10).
+ *
+ * The order arm is `INITIATOR_FIELD_FREEZE.line_days`, as {@link carriedLines}'
+ * is. The invoice arm is `invoiceIsFrozen` over a kind that states
+ * `has_settlement` rather than its totals; `tests/charge-windows.test.ts` holds
+ * the two equal.
  */
 function keepsStoredLineDays(document: ReceivableDocumentKind): boolean {
-  if (!("has_settlement" in document)) return TERMINAL_ORDER_STATUSES.includes(document.status);
+  if (!("has_settlement" in document)) return initiatorFieldIsFrozen("receivable", document, "line_days");
   return document.status === "void" || isPaidUp(document.status) || document.has_settlement;
 }
 

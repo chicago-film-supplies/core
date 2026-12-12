@@ -49,6 +49,7 @@ import {
   UpdatePurchaseInput,
 } from "../schemas/mod.ts";
 import { applyDiscountTerms, formulaPartMoney, lineKindOf, lineUnitsCents, statedLine } from "../schemas/_line-money.ts";
+import { initiatorFieldIsFrozen } from "./field-freeze.ts";
 import { pairItemsAcrossRebuild, type PathedItem } from "./item-pairing.ts";
 import { sameSharedValue } from "./shared-fields.ts";
 
@@ -323,7 +324,8 @@ function productUidOf(line: LineLike): string | null {
  *   states no new gross keeps it, except on a PURCHASE, where the gross follows the
  *   units (ruling 342: $100 for 10, cut to 6, is $60). A payable line's
  *   `amount_cents` is the net.
- * - **A received Buy keeps its UNIT COST** (ruling 289, `unit_cost_locked`): it is
+ * - **A received Buy keeps its UNIT COST** (ruling 289, `unit_cost_locked`;
+ *   `INITIATOR_FIELD_FREEZE.unit_cost`): it is
  *   the received units' basis. Its quantity still moves, at that cost.
  * - **A RATE line:** its money is `rates × counts`; a switch from stated needs
  *   rates (`no_money_input`). A payable line's `amount_cents` is the net where
@@ -388,7 +390,7 @@ export function applyLineEdit(
   if (lineKindOf(line as { price: { stated_cents?: number | null } }) === "stated") {
     const kindSwitched = lineKindOf(stored as { price: { stated_cents?: number | null } }) !== "stated";
     if (!kindSwitched && ![...changed].some((k) => STATED_MONEY_KEYS.has(k))) return { ok: true, line };
-    const { grossOnQuantity } = GRAINS[grain];
+    const { grossOnQuantity, side } = GRAINS[grain];
     const was = stored as { type?: unknown; path?: string[]; quantity?: number; price?: { stated_cents?: number | null } };
     // The gross at the same unit cost: what the units cost at the quantity the row now states.
     const atUnitCost = !kindSwitched && grossOnQuantity === "scaled" && typeof was.quantity === "number" && was.quantity > 0
@@ -397,7 +399,10 @@ export function applyLineEdit(
     if (atUnitCost !== null && !changed.has("price.stated_cents")) price.stated_cents = atUnitCost;
     const gross = price.stated_cents as number;
     const repriced = atUnitCost !== null && gross !== atUnitCost ? "stated_cents" : [...changed].some((k) => k.startsWith("price.discount")) ? "discount" : null;
-    if (grossOnQuantity === "scaled" && was.type === "sale" && repriced !== null && ctx.receivedAt(was.path ?? []) > 0) {
+    // Only a purchase states a unit cost (`scaled`); WHEN it is locked is the freeze table's.
+    const unitCostFrozen = () =>
+      initiatorFieldIsFrozen(side, null, "unit_cost", { type: String(was.type), received: ctx.receivedAt(was.path ?? []) });
+    if (grossOnQuantity === "scaled" && repriced !== null && unitCostFrozen()) {
       return {
         ok: false,
         refusals: [{

@@ -19,7 +19,9 @@ import { businessDayWindow, businessDayWindows, fdwCounts, fdwPrice, fixedPrice,
 import {
   ChargeWindow,
   getInitialValues,
+  INVOICE_STATUS_CONTRACTS,
   InvoiceSchema,
+  type InvoiceStatusType,
   OrderDates,
   OrderDocDates,
   OrderDocLineItem,
@@ -34,6 +36,7 @@ import {
   chargeWindowBusinessDays,
   type DateEditResult,
 } from "../src/utils/dates.ts";
+import { invoiceHasSettlement, invoiceIsFrozen } from "../src/utils/invoices.ts";
 import type { LineItem } from "../src/utils/orders.ts";
 import {
   chargeWindowContext,
@@ -754,6 +757,23 @@ Deno.test("chargeWindowPairViolations: a document that keeps its stored days is 
   for (const document of live) {
     assertEquals(chargeWindowPairViolations(items, { document, charge_windows: windows, ...PAIR_CTX }).length, 1, `${document.kind}/${document.status}`);
   }
+});
+
+Deno.test("chargeWindowPairViolations: an invoice keeps its stored days exactly while invoiceIsFrozen", () => {
+  // The kind states `has_settlement`, not totals, so the pricer cannot call the
+  // predicate itself. Every status, against each way a document settles.
+  const NONE = { amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0 };
+  const settled = [NONE, { ...NONE, amount_paid_cents: 1 }, { ...NONE, amount_credited_cents: 1 }, { ...NONE, amount_void_cents: 1 }, { ...NONE, closure_count: 1 }];
+  const seen = new Set<boolean>();
+  for (const status of Object.keys(INVOICE_STATUS_CONTRACTS) as InvoiceStatusType[]) {
+    for (const totals of settled) {
+      const document = { kind: "invoice", status, has_settlement: invoiceHasSettlement({ totals }) } as const;
+      const kept = chargeWindowPairViolations([storedLine(9)], { document, charge_windows: pairWith([3, 4, 2]), ...PAIR_CTX }).length === 0;
+      assertEquals(kept, invoiceIsFrozen({ status, totals }), `${status} ${JSON.stringify(totals)}`);
+      seen.add(kept);
+    }
+  }
+  assertEquals(seen.size, 2, "both answers were reached");
 });
 
 Deno.test("chargeWindowPairViolations: an extension line bills the days it ADDS, not its pair's total", () => {
