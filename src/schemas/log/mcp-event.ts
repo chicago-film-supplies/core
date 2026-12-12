@@ -28,8 +28,25 @@ export const MCP_EVENT_MSGS = [
    */
   "mcp_result_capped",
   "mcp_template_tool_error",
+  /**
+   * One tool call, on any of the three servers, whatever its outcome. Join on
+   * `trace_id` for the request, transaction and propagation records it caused.
+   * Argument NAMES only: the values hold customer data.
+   */
+  "mcp_tool_call",
   "mcp_template_tools_registered",
 ] as const;
+
+const MCP_SERVERS = ["cfs", "xero", "templates"] as const;
+/** Which MCP server a tool belongs to. */
+export type McpServerName = (typeof MCP_SERVERS)[number];
+
+const MCP_TOOL_OUTCOMES = ["ok", "error", "refused", "capped"] as const;
+/**
+ * How a tool call ended. `refused` is a 401 or 403 from the route; `capped` is
+ * an answer too large to return; `error` is every other failure.
+ */
+export type McpToolOutcome = (typeof MCP_TOOL_OUTCOMES)[number];
 
 /** Discriminated msg union for MCP-archetype log records. */
 export type McpEventMsg = (typeof MCP_EVENT_MSGS)[number];
@@ -40,6 +57,16 @@ export interface McpEventLogRecord {
   msg: McpEventMsg;
   ts: string;
   tool?: string;
+  server?: McpServerName;
+  outcome?: McpToolOutcome;
+  /** HTTP status of the inner request. */
+  status?: number;
+  duration_ms?: number;
+  /** Length of the result text, before any cap. */
+  chars?: number;
+  /** Names of the arguments sent, limited to those the tool declares. */
+  arg_names?: string[];
+  error_code?: string;
   request_id?: string;
   method?: string;
   path?: string;
@@ -55,4 +82,10 @@ export const McpEventLogRecordSchema: z.ZodType<McpEventLogRecord> = z.object({
   ...baseLogFields,
   msg: z.enum(MCP_EVENT_MSGS),
   tool: z.string().optional(),
+  server: z.enum(MCP_SERVERS).optional(),
+  outcome: z.enum(MCP_TOOL_OUTCOMES).optional(),
+  status: z.number().optional(),
+  chars: z.number().optional(),
+  arg_names: z.array(z.string()).optional(),
+  error_code: z.string().optional(),
 }).passthrough().meta({ title: "McpEventLogRecord" });

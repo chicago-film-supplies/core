@@ -306,6 +306,19 @@ interface ActivitySubjectType {
 }
 ```
 
+### `ActorClientType`
+
+The connected app that acted for a person. `client_id` keeps its OAuth name.
+`name` is whatever the app called itself when it registered, so it is a label
+and never proof of who the app is.
+
+```ts
+interface ActorClientType {
+  client_id: string;
+  name: string;
+}
+```
+
 ### `ActorKind`
 
 Whether the actor is a person, a named integration, or a migration/seed script.
@@ -340,10 +353,16 @@ actors (e.g. integrations, scheduled jobs) use a synthetic uid such as
 `"manager-bot"` with a matching display name. Name changes on the source
 user fan out via the `update-user:name-to-actor-refs` propagation rule.
 
+`uid` is always the person answerable for the change. `client` is present only
+when a connected app made it with that person's token, and names the app. Its
+absence is a fact (the person used the manager, or the actor is a bot), which
+is why it is optional and not nullable.
+
 ```ts
 interface ActorRefType {
   uid: string;
   name: string;
+  client?: ActorClientType;
 }
 ```
 
@@ -748,6 +767,8 @@ interface BaseLogFields {
   path?: string;
   route?: string;
   user_id?: string;
+  client_id?: string;
+  via?: Via;
   subject?: string;
   trace_id?: string;
   span_id?: string;
@@ -8394,6 +8415,7 @@ interface McpOAuthAuthorizeRequest {
   state?: string;
   code_challenge: string;
   code_challenge_method: "S256";
+  resource?: string;
   created_at: number;
   expiresAt: FirestoreTimestampType;
 }
@@ -8437,9 +8459,11 @@ interface McpOAuthCode {
   user_uid: string;
   client_id: string;
   scope: string;
+  permissions?: string[];
   redirect_uri: string;
   code_challenge: string;
   code_challenge_method: "S256";
+  resource?: string;
   created_at: number;
   expiresAt: FirestoreTimestampType;
 }
@@ -8462,6 +8486,9 @@ interface McpOAuthToken {
   user_uid: string;
   client_id: string;
   scope: string;
+  permissions?: string[];
+  resource?: string;
+  client_name?: string;
   created_at: number;
   expiresAt: FirestoreTimestampType;
 }
@@ -10551,7 +10578,7 @@ interface OwnershipEdge {
 The full catalog of permissions. Adding a new route? Add its permission here first.
 
 ```ts
-const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "users.assignRoles" | "roles.read" | "roles.edit" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole"[];
+const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "users.assignRoles" | "roles.read" | "roles.edit" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole"[];
 ```
 
 ### `PICK_SHEET_GATES`
@@ -18549,6 +18576,23 @@ interface ValidationIssue {
 }
 ```
 
+### `Via`
+
+How the caller proved who they are: a browser session, a connected app's
+token, or a Google service token.
+
+```ts
+type Via = indexedAccess;
+```
+
+### `ViaEnum`
+
+Zod enum for {@link Via}.
+
+```ts
+const ViaEnum: z.ZodType<Via>;
+```
+
 ### `VoidBillingInput`
 
 Zod schema for {@link VoidBillingInputType}.
@@ -21277,6 +21321,19 @@ of the wrong shape throws, a missing key does not.
 
 ## `@cfs/core/schemas/common`
 
+### `ActorClientType`
+
+The connected app that acted for a person. `client_id` keeps its OAuth name.
+`name` is whatever the app called itself when it registered, so it is a label
+and never proof of who the app is.
+
+```ts
+interface ActorClientType {
+  client_id: string;
+  name: string;
+}
+```
+
 ### `ActorRef`
 
 Zod schema for an actor reference.
@@ -21295,10 +21352,16 @@ actors (e.g. integrations, scheduled jobs) use a synthetic uid such as
 `"manager-bot"` with a matching display name. Name changes on the source
 user fan out via the `update-user:name-to-actor-refs` propagation rule.
 
+`uid` is always the person answerable for the change. `client` is present only
+when a connected app made it with that person's token, and names the app. Its
+absence is a fact (the person used the manager, or the actor is a bot), which
+is why it is optional and not nullable.
+
 ```ts
 interface ActorRefType {
   uid: string;
   name: string;
+  client?: ActorClientType;
 }
 ```
 
@@ -38766,6 +38829,7 @@ interface AccessControlEventLogRecord {
   ts: string;
   role_name?: string;
   permission?: string;
+  reason?: string;
   role_name_old?: string;
   role_name_new?: string;
   unknown_permission?: string;
@@ -38809,6 +38873,8 @@ interface BaseLogFields {
   path?: string;
   route?: string;
   user_id?: string;
+  client_id?: string;
+  via?: Via;
   subject?: string;
   trace_id?: string;
   span_id?: string;
@@ -39352,7 +39418,7 @@ const LogRecordSchema: z.ZodType<LogRecord>;
 Msg literals this archetype absorbs.
 
 ```ts
-const MCP_EVENT_MSGS: "mcp_autogen_tool_error" | "mcp_autogen_tools_registered" | "mcp_bearer_invalid" | "mcp_bearer_unconfigured" | "mcp_legacy_bearer_used" | "mcp_result_capped" | "mcp_template_tool_error" | "mcp_template_tools_registered"[];
+const MCP_EVENT_MSGS: "mcp_autogen_tool_error" | "mcp_autogen_tools_registered" | "mcp_bearer_invalid" | "mcp_bearer_unconfigured" | "mcp_legacy_bearer_used" | "mcp_result_capped" | "mcp_template_tool_error" | "mcp_tool_call" | "mcp_template_tools_registered"[];
 ```
 
 ### `MSG_SCHEMA_REGISTRY`
@@ -39381,6 +39447,13 @@ interface McpEventLogRecord {
   msg: McpEventMsg;
   ts: string;
   tool?: string;
+  server?: McpServerName;
+  outcome?: McpToolOutcome;
+  status?: number;
+  duration_ms?: number;
+  chars?: number;
+  arg_names?: string[];
+  error_code?: string;
   request_id?: string;
   method?: string;
   path?: string;
@@ -39407,12 +39480,29 @@ Discriminated msg union for MCP-archetype log records.
 type McpEventMsg = indexedAccess;
 ```
 
+### `McpServerName`
+
+Which MCP server a tool belongs to.
+
+```ts
+type McpServerName = indexedAccess;
+```
+
+### `McpToolOutcome`
+
+How a tool call ended. `refused` is a 401 or 403 from the route; `capped` is
+an answer too large to return; `error` is every other failure.
+
+```ts
+type McpToolOutcome = indexedAccess;
+```
+
 ### `OAUTH_EVENT_MSGS`
 
 Msg literals this archetype absorbs.
 
 ```ts
-const OAUTH_EVENT_MSGS: "oauth_401_retry" | "oauth_alert_email_failed" | "oauth_refresh_attempt" | "oauth_refresh_chain_broken" | "oauth_refresh_failed_response" | "oauth_refresh_scheduled" | "oauth_refresh_stale_task" | "oauth_token_exchanged" | "oauth_token_expired_refreshing" | "oauth_token_refresh_skipped" | "oauth_token_refreshed" | "oauth_token_response" | "mcp_oauth_authorize_staged" | "mcp_oauth_client_registered" | "mcp_oauth_code_consume_failed" | "mcp_oauth_consent_approved" | "mcp_oauth_consent_denied" | "mcp_oauth_scope_denied" | "mcp_oauth_token_invalid" | "mcp_oauth_token_minted" | "mcp_oauth_token_revoked" | "mcp_oauth_user_missing" | "token_refresh_failed" | "xero_token_exchange_failed"[];
+const OAUTH_EVENT_MSGS: "oauth_401_retry" | "oauth_alert_email_failed" | "oauth_refresh_attempt" | "oauth_refresh_chain_broken" | "oauth_refresh_failed_response" | "oauth_refresh_scheduled" | "oauth_refresh_stale_task" | "oauth_token_exchanged" | "oauth_token_expired_refreshing" | "oauth_token_refresh_skipped" | "oauth_token_refreshed" | "oauth_token_response" | "mcp_oauth_authorize_staged" | "mcp_oauth_client_registered" | "mcp_oauth_client_rejected" | "mcp_oauth_code_consume_failed" | "mcp_oauth_consent_approved" | "mcp_oauth_consent_denied" | "mcp_oauth_scope_denied" | "mcp_oauth_token_expired" | "mcp_oauth_token_invalid" | "mcp_oauth_token_minted" | "mcp_oauth_token_revoked" | "mcp_oauth_user_missing" | "token_refresh_failed" | "xero_token_exchange_failed"[];
 ```
 
 ### `OAuthEventLogRecord`
@@ -39990,6 +40080,23 @@ interface ValidationIssue {
   keys?: string[];
   expected?: string;
 }
+```
+
+### `Via`
+
+How the caller proved who they are: a browser session, a connected app's
+token, or a Google service token.
+
+```ts
+type Via = indexedAccess;
+```
+
+### `ViaEnum`
+
+Zod enum for {@link Via}.
+
+```ts
+const ViaEnum: z.ZodType<Via>;
 ```
 
 ### `XERO_EVENT_MSGS`
@@ -40659,7 +40766,7 @@ const RoleSummarySchema: z.ZodType<RoleSummary>;
 The full catalog of permissions. Adding a new route? Add its permission here first.
 
 ```ts
-const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "users.assignRoles" | "roles.read" | "roles.edit" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole"[];
+const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "users.assignRoles" | "roles.read" | "roles.edit" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole"[];
 ```
 
 ### `Permission`

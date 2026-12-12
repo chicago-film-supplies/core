@@ -121,6 +121,12 @@
           "doc": "The document a feed row is about."
         },
         {
+          "kind": "interface",
+          "name": "ActorClientType",
+          "declaration": "interface ActorClientType {\n  client_id: string;\n  name: string;\n}",
+          "doc": "The connected app that acted for a person. `client_id` keeps its OAuth name.\n`name` is whatever the app called itself when it registered, so it is a label\nand never proof of who the app is."
+        },
+        {
           "kind": "typeAlias",
           "name": "ActorKind",
           "declaration": "type ActorKind = indexedAccess;",
@@ -141,8 +147,8 @@
         {
           "kind": "interface",
           "name": "ActorRefType",
-          "declaration": "interface ActorRefType {\n  uid: string;\n  name: string;\n}",
-          "doc": "Actor reference — embedded `{uid, name}` for `created_by` / `updated_by` /\n`deleted_by` fields across document schemas. The `name` is denormalized at\nwrite time by the server via `deriveName(parts)` (with `uid` as a fallback\nwhen all parts are empty — see `buildActorRef` in api-cloudrun). Non-human\nactors (e.g. integrations, scheduled jobs) use a synthetic uid such as\n`\"manager-bot\"` with a matching display name. Name changes on the source\nuser fan out via the `update-user:name-to-actor-refs` propagation rule."
+          "declaration": "interface ActorRefType {\n  uid: string;\n  name: string;\n  client?: ActorClientType;\n}",
+          "doc": "Actor reference — embedded `{uid, name}` for `created_by` / `updated_by` /\n`deleted_by` fields across document schemas. The `name` is denormalized at\nwrite time by the server via `deriveName(parts)` (with `uid` as a fallback\nwhen all parts are empty — see `buildActorRef` in api-cloudrun). Non-human\nactors (e.g. integrations, scheduled jobs) use a synthetic uid such as\n`\"manager-bot\"` with a matching display name. Name changes on the source\nuser fan out via the `update-user:name-to-actor-refs` propagation rule.\n\n`uid` is always the person answerable for the change. `client` is present only\nwhen a connected app made it with that person's token, and names the app. Its\nabsence is a fact (the person used the manager, or the actor is a bot), which\nis why it is optional and not nullable."
         },
         {
           "kind": "variable",
@@ -321,7 +327,7 @@
         {
           "kind": "interface",
           "name": "BaseLogFields",
-          "declaration": "interface BaseLogFields {\n  level: LogLevelType;\n  ts: string;\n  request_id?: string;\n  method?: string;\n  path?: string;\n  route?: string;\n  user_id?: string;\n  subject?: string;\n  trace_id?: string;\n  span_id?: string;\n  duration_ms?: number;\n  dry_run?: boolean;\n  error_name?: string;\n  error_message?: string;\n  error_stack?: string;\n}",
+          "declaration": "interface BaseLogFields {\n  level: LogLevelType;\n  ts: string;\n  request_id?: string;\n  method?: string;\n  path?: string;\n  route?: string;\n  user_id?: string;\n  client_id?: string;\n  via?: Via;\n  subject?: string;\n  trace_id?: string;\n  span_id?: string;\n  duration_ms?: number;\n  dry_run?: boolean;\n  error_name?: string;\n  error_message?: string;\n  error_stack?: string;\n}",
           "doc": "TypeScript shape of {@link baseLogFields} — for use in archetype\ninterfaces that want to declare the envelope explicitly."
         },
         {
@@ -3843,7 +3849,7 @@
         {
           "kind": "interface",
           "name": "McpOAuthAuthorizeRequest",
-          "declaration": "interface McpOAuthAuthorizeRequest {\n  uid: string;\n  user_uid: string;\n  client_id: string;\n  scope: string;\n  redirect_uri: string;\n  state?: string;\n  code_challenge: string;\n  code_challenge_method: \"S256\";\n  created_at: number;\n  expiresAt: FirestoreTimestampType;\n}",
+          "declaration": "interface McpOAuthAuthorizeRequest {\n  uid: string;\n  user_uid: string;\n  client_id: string;\n  scope: string;\n  redirect_uri: string;\n  state?: string;\n  code_challenge: string;\n  code_challenge_method: \"S256\";\n  resource?: string;\n  created_at: number;\n  expiresAt: FirestoreTimestampType;\n}",
           "doc": "Short-lived staging state for an in-flight authorization request.\n\n`uid` is the Firestore document id. It was called `id` until core#58; see\n`core/CLAUDE.md` § *UID property naming*.\n\n⚠️ **Note the deliberate asymmetry with `client_id` two interfaces above**,\nwhich does NOT get renamed. That one is an OAuth 2.1 / RFC 7591 wire name on\nthe one surface whose job is to mirror an external spec, so it is a sanctioned\ncarve-out. This field was only ever our own doc id under a non-conforming\nname.\n\nCheap to rename: a 10-minute TTL, and the read PARSES, so an unmigrated\ndocument fails closed as a consent-page 404 rather than yielding `undefined`.\nThe blast radius is any handshake in flight across the deploy."
         },
         {
@@ -3867,7 +3873,7 @@
         {
           "kind": "interface",
           "name": "McpOAuthCode",
-          "declaration": "interface McpOAuthCode {\n  user_uid: string;\n  client_id: string;\n  scope: string;\n  redirect_uri: string;\n  code_challenge: string;\n  code_challenge_method: \"S256\";\n  created_at: number;\n  expiresAt: FirestoreTimestampType;\n}",
+          "declaration": "interface McpOAuthCode {\n  user_uid: string;\n  client_id: string;\n  scope: string;\n  permissions?: string[];\n  redirect_uri: string;\n  code_challenge: string;\n  code_challenge_method: \"S256\";\n  resource?: string;\n  created_at: number;\n  expiresAt: FirestoreTimestampType;\n}",
           "doc": "A single-use authorization code (stored under sha256(code))."
         },
         {
@@ -3879,7 +3885,7 @@
         {
           "kind": "interface",
           "name": "McpOAuthToken",
-          "declaration": "interface McpOAuthToken {\n  user_uid: string;\n  client_id: string;\n  scope: string;\n  created_at: number;\n  expiresAt: FirestoreTimestampType;\n}",
+          "declaration": "interface McpOAuthToken {\n  user_uid: string;\n  client_id: string;\n  scope: string;\n  permissions?: string[];\n  resource?: string;\n  client_name?: string;\n  created_at: number;\n  expiresAt: FirestoreTimestampType;\n}",
           "doc": "An opaque access token (stored under sha256(token))."
         },
         {
@@ -4767,7 +4773,7 @@
         {
           "kind": "variable",
           "name": "PERMISSIONS",
-          "declaration": "const PERMISSIONS: \"orders.create\" | \"orders.read\" | \"orders.update\" | \"orders.delete\" | \"orders.search\" | \"orders.checkout\" | \"orders.return\" | \"products.create\" | \"products.read\" | \"products.update\" | \"products.delete\" | \"products.search\" | \"webshopProducts.read\" | \"webshopProducts.search\" | \"contacts.create\" | \"contacts.read\" | \"contacts.update\" | \"contacts.delete\" | \"contacts.search\" | \"organizations.create\" | \"organizations.read\" | \"organizations.update\" | \"organizations.delete\" | \"organizations.search\" | \"transactions.create\" | \"transactions.read\" | \"transactions.update\" | \"transactions.delete\" | \"invoices.create\" | \"invoices.read\" | \"invoices.update\" | \"invoices.delete\" | \"invoices.search\" | \"settlements.create\" | \"settlements.read\" | \"settlements.reverse\" | \"creditNotes.create\" | \"creditNotes.read\" | \"creditNotes.update\" | \"creditNotes.void\" | \"creditNotes.search\" | \"quotes.create\" | \"quotes.read\" | \"quotes.update\" | \"quotes.delete\" | \"statements.create\" | \"statements.read\" | \"statements.update\" | \"statements.delete\" | \"locations.create\" | \"locations.read\" | \"locations.update\" | \"locations.delete\" | \"locations.search\" | \"locationTypes.create\" | \"locationTypes.read\" | \"locationTypes.update\" | \"locationTypes.delete\" | \"departmentTypes.create\" | \"departmentTypes.read\" | \"departmentTypes.update\" | \"departmentTypes.delete\" | \"stores.create\" | \"stores.read\" | \"stores.update\" | \"stores.delete\" | \"stores.search\" | \"taxCodes.create\" | \"taxCodes.read\" | \"taxCodes.update\" | \"taxRates.create\" | \"taxRates.read\" | \"taxRates.update\" | \"taxClasses.create\" | \"taxClasses.read\" | \"taxClasses.update\" | \"priceFormulas.create\" | \"priceFormulas.read\" | \"priceFormulas.update\" | \"suppliers.create\" | \"suppliers.read\" | \"suppliers.update\" | \"suppliers.delete\" | \"suppliers.search\" | \"tags.create\" | \"tags.read\" | \"tags.update\" | \"tags.delete\" | \"tags.search\" | \"trackingCategories.create\" | \"trackingCategories.read\" | \"trackingCategories.update\" | \"trackingCategories.delete\" | \"trackingCategories.search\" | \"holidays.create\" | \"holidays.read\" | \"holidays.update\" | \"holidays.delete\" | \"billingSettings.update\" | \"templates.create\" | \"templates.read\" | \"templates.search\" | \"templates.propose\" | \"templates.release\" | \"templates.merge\" | \"templates.rollback\" | \"templates.blessGolden\" | \"templates.archive\" | \"lists.create\" | \"lists.read\" | \"lists.update\" | \"lists.delete\" | \"cards.create\" | \"cards.read\" | \"cards.update\" | \"cards.delete\" | \"cards.search\" | \"recurrences.create\" | \"recurrences.read\" | \"recurrences.update\" | \"recurrences.delete\" | \"bookings.read\" | \"bookings.search\" | \"bookings.update\" | \"chartOfAccounts.read\" | \"chartOfAccounts.search\" | \"dateHelpers.read\" | \"destinations.read\" | \"destinations.search\" | \"destinations.update\" | \"ledgers.read\" | \"fulfillment.read\" | \"fulfillment.search\" | \"fulfillment.update\" | \"fulfillment.reset\" | \"outOfService.create\" | \"outOfService.read\" | \"outOfService.update\" | \"outOfService.delete\" | \"outOfService.search\" | \"purchases.create\" | \"purchases.read\" | \"purchases.search\" | \"purchases.update\" | \"purchases.delete\" | \"bills.create\" | \"bills.read\" | \"bills.update\" | \"bills.delete\" | \"bills.search\" | \"supplierCredits.create\" | \"supplierCredits.read\" | \"supplierCredits.update\" | \"supplierCredits.void\" | \"supplierCredits.search\" | \"receipts.read\" | \"receipts.search\" | \"receipts.update\" | \"receipts.reset\" | \"stockSummaries.read\" | \"typesenseSync.read\" | \"units.create\" | \"units.read\" | \"units.update\" | \"units.activate\" | \"users.read\" | \"users.update\" | \"users.delete\" | \"users.invite\" | \"users.search\" | \"users.assignRoles\" | \"roles.read\" | \"roles.edit\" | \"threads.create\" | \"threads.read\" | \"threads.update\" | \"threads.search\" | \"comments.create\" | \"comments.read\" | \"comments.update\" | \"comments.delete\" | \"comments.moderate\" | \"comments.search\" | \"comments.react\" | \"uploads.sign\" | \"activities.read\" | \"reports.read\" | \"reports.readFinancial\" | \"admin.reindex\" | \"admin.validate\" | \"admin.sync\" | \"admin.previewRole\"[];",
+          "declaration": "const PERMISSIONS: \"orders.create\" | \"orders.read\" | \"orders.update\" | \"orders.delete\" | \"orders.search\" | \"orders.checkout\" | \"orders.return\" | \"products.create\" | \"products.read\" | \"products.update\" | \"products.delete\" | \"products.search\" | \"webshopProducts.read\" | \"webshopProducts.search\" | \"contacts.create\" | \"contacts.read\" | \"contacts.update\" | \"contacts.delete\" | \"contacts.search\" | \"organizations.create\" | \"organizations.read\" | \"organizations.update\" | \"organizations.delete\" | \"organizations.search\" | \"transactions.create\" | \"transactions.read\" | \"transactions.update\" | \"transactions.delete\" | \"invoices.create\" | \"invoices.read\" | \"invoices.update\" | \"invoices.delete\" | \"invoices.search\" | \"settlements.create\" | \"settlements.read\" | \"settlements.reverse\" | \"creditNotes.create\" | \"creditNotes.read\" | \"creditNotes.update\" | \"creditNotes.void\" | \"creditNotes.search\" | \"quotes.create\" | \"quotes.read\" | \"quotes.update\" | \"quotes.delete\" | \"statements.create\" | \"statements.read\" | \"statements.update\" | \"statements.delete\" | \"locations.create\" | \"locations.read\" | \"locations.update\" | \"locations.delete\" | \"locations.search\" | \"locationTypes.create\" | \"locationTypes.read\" | \"locationTypes.update\" | \"locationTypes.delete\" | \"departmentTypes.create\" | \"departmentTypes.read\" | \"departmentTypes.update\" | \"departmentTypes.delete\" | \"stores.create\" | \"stores.read\" | \"stores.update\" | \"stores.delete\" | \"stores.search\" | \"taxCodes.create\" | \"taxCodes.read\" | \"taxCodes.update\" | \"taxRates.create\" | \"taxRates.read\" | \"taxRates.update\" | \"taxClasses.create\" | \"taxClasses.read\" | \"taxClasses.update\" | \"priceFormulas.create\" | \"priceFormulas.read\" | \"priceFormulas.update\" | \"suppliers.create\" | \"suppliers.read\" | \"suppliers.update\" | \"suppliers.delete\" | \"suppliers.search\" | \"tags.create\" | \"tags.read\" | \"tags.update\" | \"tags.delete\" | \"tags.search\" | \"trackingCategories.create\" | \"trackingCategories.read\" | \"trackingCategories.update\" | \"trackingCategories.delete\" | \"trackingCategories.search\" | \"holidays.create\" | \"holidays.read\" | \"holidays.update\" | \"holidays.delete\" | \"billingSettings.update\" | \"templates.create\" | \"templates.read\" | \"templates.search\" | \"templates.propose\" | \"templates.release\" | \"templates.merge\" | \"templates.rollback\" | \"templates.blessGolden\" | \"templates.archive\" | \"lists.create\" | \"lists.read\" | \"lists.update\" | \"lists.delete\" | \"cards.create\" | \"cards.read\" | \"cards.update\" | \"cards.delete\" | \"cards.search\" | \"recurrences.create\" | \"recurrences.read\" | \"recurrences.update\" | \"recurrences.delete\" | \"bookings.read\" | \"bookings.search\" | \"bookings.update\" | \"chartOfAccounts.read\" | \"chartOfAccounts.search\" | \"dateHelpers.read\" | \"destinations.read\" | \"destinations.search\" | \"destinations.update\" | \"ledgers.read\" | \"fulfillment.read\" | \"fulfillment.search\" | \"fulfillment.update\" | \"fulfillment.reset\" | \"outOfService.create\" | \"outOfService.read\" | \"outOfService.update\" | \"outOfService.delete\" | \"outOfService.search\" | \"purchases.create\" | \"purchases.read\" | \"purchases.search\" | \"purchases.update\" | \"purchases.delete\" | \"bills.create\" | \"bills.read\" | \"bills.update\" | \"bills.delete\" | \"bills.search\" | \"supplierCredits.create\" | \"supplierCredits.read\" | \"supplierCredits.update\" | \"supplierCredits.void\" | \"supplierCredits.search\" | \"receipts.read\" | \"receipts.search\" | \"receipts.update\" | \"receipts.reset\" | \"stockSummaries.read\" | \"typesenseSync.read\" | \"units.create\" | \"units.read\" | \"units.update\" | \"units.activate\" | \"users.read\" | \"users.update\" | \"users.delete\" | \"users.invite\" | \"users.search\" | \"users.assignRoles\" | \"roles.read\" | \"roles.edit\" | \"threads.create\" | \"threads.read\" | \"threads.update\" | \"threads.search\" | \"comments.create\" | \"comments.read\" | \"comments.update\" | \"comments.delete\" | \"comments.moderate\" | \"comments.search\" | \"comments.react\" | \"uploads.sign\" | \"activities.read\" | \"reports.read\" | \"reports.readFinancial\" | \"xero.read\" | \"admin.reindex\" | \"admin.validate\" | \"admin.sync\" | \"admin.previewRole\"[];",
           "doc": "The full catalog of permissions. Adding a new route? Add its permission here first."
         },
         {
@@ -8443,6 +8449,18 @@
           "doc": "Single Zod issue, structurally."
         },
         {
+          "kind": "typeAlias",
+          "name": "Via",
+          "declaration": "type Via = indexedAccess;",
+          "doc": "How the caller proved who they are: a browser session, a connected app's\ntoken, or a Google service token."
+        },
+        {
+          "kind": "variable",
+          "name": "ViaEnum",
+          "declaration": "const ViaEnum: z.ZodType<Via>;",
+          "doc": "Zod enum for {@link Via}."
+        },
+        {
           "kind": "variable",
           "name": "VoidBillingInput",
           "declaration": "const VoidBillingInput: z.ZodType<VoidBillingInputType>;",
@@ -10230,6 +10248,12 @@
       "moduleDoc": "",
       "symbols": [
         {
+          "kind": "interface",
+          "name": "ActorClientType",
+          "declaration": "interface ActorClientType {\n  client_id: string;\n  name: string;\n}",
+          "doc": "The connected app that acted for a person. `client_id` keeps its OAuth name.\n`name` is whatever the app called itself when it registered, so it is a label\nand never proof of who the app is."
+        },
+        {
           "kind": "variable",
           "name": "ActorRef",
           "declaration": "const ActorRef: z.ZodType<ActorRefType>;",
@@ -10238,8 +10262,8 @@
         {
           "kind": "interface",
           "name": "ActorRefType",
-          "declaration": "interface ActorRefType {\n  uid: string;\n  name: string;\n}",
-          "doc": "Actor reference — embedded `{uid, name}` for `created_by` / `updated_by` /\n`deleted_by` fields across document schemas. The `name` is denormalized at\nwrite time by the server via `deriveName(parts)` (with `uid` as a fallback\nwhen all parts are empty — see `buildActorRef` in api-cloudrun). Non-human\nactors (e.g. integrations, scheduled jobs) use a synthetic uid such as\n`\"manager-bot\"` with a matching display name. Name changes on the source\nuser fan out via the `update-user:name-to-actor-refs` propagation rule."
+          "declaration": "interface ActorRefType {\n  uid: string;\n  name: string;\n  client?: ActorClientType;\n}",
+          "doc": "Actor reference — embedded `{uid, name}` for `created_by` / `updated_by` /\n`deleted_by` fields across document schemas. The `name` is denormalized at\nwrite time by the server via `deriveName(parts)` (with `uid` as a fallback\nwhen all parts are empty — see `buildActorRef` in api-cloudrun). Non-human\nactors (e.g. integrations, scheduled jobs) use a synthetic uid such as\n`\"manager-bot\"` with a matching display name. Name changes on the source\nuser fan out via the `update-user:name-to-actor-refs` propagation rule.\n\n`uid` is always the person answerable for the change. `client` is present only\nwhen a connected app made it with that person's token, and names the app. Its\nabsence is a fact (the person used the manager, or the actor is a bot), which\nis why it is optional and not nullable."
         },
         {
           "kind": "variable",
@@ -18232,7 +18256,7 @@
         {
           "kind": "interface",
           "name": "AccessControlEventLogRecord",
-          "declaration": "interface AccessControlEventLogRecord {\n  level: LogLevelType;\n  msg: AccessControlEventMsg;\n  ts: string;\n  role_name?: string;\n  permission?: string;\n  role_name_old?: string;\n  role_name_new?: string;\n  unknown_permission?: string;\n  request_id?: string;\n  method?: string;\n  path?: string;\n  route?: string;\n  user_id?: string;\n  trace_id?: string;\n  span_id?: string;\n}",
+          "declaration": "interface AccessControlEventLogRecord {\n  level: LogLevelType;\n  msg: AccessControlEventMsg;\n  ts: string;\n  role_name?: string;\n  permission?: string;\n  reason?: string;\n  role_name_old?: string;\n  role_name_new?: string;\n  unknown_permission?: string;\n  request_id?: string;\n  method?: string;\n  path?: string;\n  route?: string;\n  user_id?: string;\n  trace_id?: string;\n  span_id?: string;\n}",
           "doc": "Structured log entry for any RBAC / role / preview-role event."
         },
         {
@@ -18250,7 +18274,7 @@
         {
           "kind": "interface",
           "name": "BaseLogFields",
-          "declaration": "interface BaseLogFields {\n  level: LogLevelType;\n  ts: string;\n  request_id?: string;\n  method?: string;\n  path?: string;\n  route?: string;\n  user_id?: string;\n  subject?: string;\n  trace_id?: string;\n  span_id?: string;\n  duration_ms?: number;\n  dry_run?: boolean;\n  error_name?: string;\n  error_message?: string;\n  error_stack?: string;\n}",
+          "declaration": "interface BaseLogFields {\n  level: LogLevelType;\n  ts: string;\n  request_id?: string;\n  method?: string;\n  path?: string;\n  route?: string;\n  user_id?: string;\n  client_id?: string;\n  via?: Via;\n  subject?: string;\n  trace_id?: string;\n  span_id?: string;\n  duration_ms?: number;\n  dry_run?: boolean;\n  error_name?: string;\n  error_message?: string;\n  error_stack?: string;\n}",
           "doc": "TypeScript shape of {@link baseLogFields} — for use in archetype\ninterfaces that want to declare the envelope explicitly."
         },
         {
@@ -18466,7 +18490,7 @@
         {
           "kind": "variable",
           "name": "MCP_EVENT_MSGS",
-          "declaration": "const MCP_EVENT_MSGS: \"mcp_autogen_tool_error\" | \"mcp_autogen_tools_registered\" | \"mcp_bearer_invalid\" | \"mcp_bearer_unconfigured\" | \"mcp_legacy_bearer_used\" | \"mcp_result_capped\" | \"mcp_template_tool_error\" | \"mcp_template_tools_registered\"[];",
+          "declaration": "const MCP_EVENT_MSGS: \"mcp_autogen_tool_error\" | \"mcp_autogen_tools_registered\" | \"mcp_bearer_invalid\" | \"mcp_bearer_unconfigured\" | \"mcp_legacy_bearer_used\" | \"mcp_result_capped\" | \"mcp_template_tool_error\" | \"mcp_tool_call\" | \"mcp_template_tools_registered\"[];",
           "doc": "Msg literals this archetype absorbs."
         },
         {
@@ -18478,7 +18502,7 @@
         {
           "kind": "interface",
           "name": "McpEventLogRecord",
-          "declaration": "interface McpEventLogRecord {\n  level: LogLevelType;\n  msg: McpEventMsg;\n  ts: string;\n  tool?: string;\n  request_id?: string;\n  method?: string;\n  path?: string;\n  route?: string;\n  user_id?: string;\n  trace_id?: string;\n  span_id?: string;\n}",
+          "declaration": "interface McpEventLogRecord {\n  level: LogLevelType;\n  msg: McpEventMsg;\n  ts: string;\n  tool?: string;\n  server?: McpServerName;\n  outcome?: McpToolOutcome;\n  status?: number;\n  duration_ms?: number;\n  chars?: number;\n  arg_names?: string[];\n  error_code?: string;\n  request_id?: string;\n  method?: string;\n  path?: string;\n  route?: string;\n  user_id?: string;\n  trace_id?: string;\n  span_id?: string;\n}",
           "doc": "Structured log entry for any MCP tool / bearer-auth event."
         },
         {
@@ -18494,9 +18518,21 @@
           "doc": "Discriminated msg union for MCP-archetype log records."
         },
         {
+          "kind": "typeAlias",
+          "name": "McpServerName",
+          "declaration": "type McpServerName = indexedAccess;",
+          "doc": "Which MCP server a tool belongs to."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "McpToolOutcome",
+          "declaration": "type McpToolOutcome = indexedAccess;",
+          "doc": "How a tool call ended. `refused` is a 401 or 403 from the route; `capped` is\nan answer too large to return; `error` is every other failure."
+        },
+        {
           "kind": "variable",
           "name": "OAUTH_EVENT_MSGS",
-          "declaration": "const OAUTH_EVENT_MSGS: \"oauth_401_retry\" | \"oauth_alert_email_failed\" | \"oauth_refresh_attempt\" | \"oauth_refresh_chain_broken\" | \"oauth_refresh_failed_response\" | \"oauth_refresh_scheduled\" | \"oauth_refresh_stale_task\" | \"oauth_token_exchanged\" | \"oauth_token_expired_refreshing\" | \"oauth_token_refresh_skipped\" | \"oauth_token_refreshed\" | \"oauth_token_response\" | \"mcp_oauth_authorize_staged\" | \"mcp_oauth_client_registered\" | \"mcp_oauth_code_consume_failed\" | \"mcp_oauth_consent_approved\" | \"mcp_oauth_consent_denied\" | \"mcp_oauth_scope_denied\" | \"mcp_oauth_token_invalid\" | \"mcp_oauth_token_minted\" | \"mcp_oauth_token_revoked\" | \"mcp_oauth_user_missing\" | \"token_refresh_failed\" | \"xero_token_exchange_failed\"[];",
+          "declaration": "const OAUTH_EVENT_MSGS: \"oauth_401_retry\" | \"oauth_alert_email_failed\" | \"oauth_refresh_attempt\" | \"oauth_refresh_chain_broken\" | \"oauth_refresh_failed_response\" | \"oauth_refresh_scheduled\" | \"oauth_refresh_stale_task\" | \"oauth_token_exchanged\" | \"oauth_token_expired_refreshing\" | \"oauth_token_refresh_skipped\" | \"oauth_token_refreshed\" | \"oauth_token_response\" | \"mcp_oauth_authorize_staged\" | \"mcp_oauth_client_registered\" | \"mcp_oauth_client_rejected\" | \"mcp_oauth_code_consume_failed\" | \"mcp_oauth_consent_approved\" | \"mcp_oauth_consent_denied\" | \"mcp_oauth_scope_denied\" | \"mcp_oauth_token_expired\" | \"mcp_oauth_token_invalid\" | \"mcp_oauth_token_minted\" | \"mcp_oauth_token_revoked\" | \"mcp_oauth_user_missing\" | \"token_refresh_failed\" | \"xero_token_exchange_failed\"[];",
           "doc": "Msg literals this archetype absorbs."
         },
         {
@@ -18732,6 +18768,18 @@
           "name": "ValidationIssue",
           "declaration": "interface ValidationIssue {\n  path?: parenthesized[];\n  code?: string;\n  message?: string;\n  keys?: string[];\n  expected?: string;\n}",
           "doc": "Single Zod issue, structurally."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "Via",
+          "declaration": "type Via = indexedAccess;",
+          "doc": "How the caller proved who they are: a browser session, a connected app's\ntoken, or a Google service token."
+        },
+        {
+          "kind": "variable",
+          "name": "ViaEnum",
+          "declaration": "const ViaEnum: z.ZodType<Via>;",
+          "doc": "Zod enum for {@link Via}."
         },
         {
           "kind": "variable",
@@ -19040,7 +19088,7 @@
         {
           "kind": "variable",
           "name": "PERMISSIONS",
-          "declaration": "const PERMISSIONS: \"orders.create\" | \"orders.read\" | \"orders.update\" | \"orders.delete\" | \"orders.search\" | \"orders.checkout\" | \"orders.return\" | \"products.create\" | \"products.read\" | \"products.update\" | \"products.delete\" | \"products.search\" | \"webshopProducts.read\" | \"webshopProducts.search\" | \"contacts.create\" | \"contacts.read\" | \"contacts.update\" | \"contacts.delete\" | \"contacts.search\" | \"organizations.create\" | \"organizations.read\" | \"organizations.update\" | \"organizations.delete\" | \"organizations.search\" | \"transactions.create\" | \"transactions.read\" | \"transactions.update\" | \"transactions.delete\" | \"invoices.create\" | \"invoices.read\" | \"invoices.update\" | \"invoices.delete\" | \"invoices.search\" | \"settlements.create\" | \"settlements.read\" | \"settlements.reverse\" | \"creditNotes.create\" | \"creditNotes.read\" | \"creditNotes.update\" | \"creditNotes.void\" | \"creditNotes.search\" | \"quotes.create\" | \"quotes.read\" | \"quotes.update\" | \"quotes.delete\" | \"statements.create\" | \"statements.read\" | \"statements.update\" | \"statements.delete\" | \"locations.create\" | \"locations.read\" | \"locations.update\" | \"locations.delete\" | \"locations.search\" | \"locationTypes.create\" | \"locationTypes.read\" | \"locationTypes.update\" | \"locationTypes.delete\" | \"departmentTypes.create\" | \"departmentTypes.read\" | \"departmentTypes.update\" | \"departmentTypes.delete\" | \"stores.create\" | \"stores.read\" | \"stores.update\" | \"stores.delete\" | \"stores.search\" | \"taxCodes.create\" | \"taxCodes.read\" | \"taxCodes.update\" | \"taxRates.create\" | \"taxRates.read\" | \"taxRates.update\" | \"taxClasses.create\" | \"taxClasses.read\" | \"taxClasses.update\" | \"priceFormulas.create\" | \"priceFormulas.read\" | \"priceFormulas.update\" | \"suppliers.create\" | \"suppliers.read\" | \"suppliers.update\" | \"suppliers.delete\" | \"suppliers.search\" | \"tags.create\" | \"tags.read\" | \"tags.update\" | \"tags.delete\" | \"tags.search\" | \"trackingCategories.create\" | \"trackingCategories.read\" | \"trackingCategories.update\" | \"trackingCategories.delete\" | \"trackingCategories.search\" | \"holidays.create\" | \"holidays.read\" | \"holidays.update\" | \"holidays.delete\" | \"billingSettings.update\" | \"templates.create\" | \"templates.read\" | \"templates.search\" | \"templates.propose\" | \"templates.release\" | \"templates.merge\" | \"templates.rollback\" | \"templates.blessGolden\" | \"templates.archive\" | \"lists.create\" | \"lists.read\" | \"lists.update\" | \"lists.delete\" | \"cards.create\" | \"cards.read\" | \"cards.update\" | \"cards.delete\" | \"cards.search\" | \"recurrences.create\" | \"recurrences.read\" | \"recurrences.update\" | \"recurrences.delete\" | \"bookings.read\" | \"bookings.search\" | \"bookings.update\" | \"chartOfAccounts.read\" | \"chartOfAccounts.search\" | \"dateHelpers.read\" | \"destinations.read\" | \"destinations.search\" | \"destinations.update\" | \"ledgers.read\" | \"fulfillment.read\" | \"fulfillment.search\" | \"fulfillment.update\" | \"fulfillment.reset\" | \"outOfService.create\" | \"outOfService.read\" | \"outOfService.update\" | \"outOfService.delete\" | \"outOfService.search\" | \"purchases.create\" | \"purchases.read\" | \"purchases.search\" | \"purchases.update\" | \"purchases.delete\" | \"bills.create\" | \"bills.read\" | \"bills.update\" | \"bills.delete\" | \"bills.search\" | \"supplierCredits.create\" | \"supplierCredits.read\" | \"supplierCredits.update\" | \"supplierCredits.void\" | \"supplierCredits.search\" | \"receipts.read\" | \"receipts.search\" | \"receipts.update\" | \"receipts.reset\" | \"stockSummaries.read\" | \"typesenseSync.read\" | \"units.create\" | \"units.read\" | \"units.update\" | \"units.activate\" | \"users.read\" | \"users.update\" | \"users.delete\" | \"users.invite\" | \"users.search\" | \"users.assignRoles\" | \"roles.read\" | \"roles.edit\" | \"threads.create\" | \"threads.read\" | \"threads.update\" | \"threads.search\" | \"comments.create\" | \"comments.read\" | \"comments.update\" | \"comments.delete\" | \"comments.moderate\" | \"comments.search\" | \"comments.react\" | \"uploads.sign\" | \"activities.read\" | \"reports.read\" | \"reports.readFinancial\" | \"admin.reindex\" | \"admin.validate\" | \"admin.sync\" | \"admin.previewRole\"[];",
+          "declaration": "const PERMISSIONS: \"orders.create\" | \"orders.read\" | \"orders.update\" | \"orders.delete\" | \"orders.search\" | \"orders.checkout\" | \"orders.return\" | \"products.create\" | \"products.read\" | \"products.update\" | \"products.delete\" | \"products.search\" | \"webshopProducts.read\" | \"webshopProducts.search\" | \"contacts.create\" | \"contacts.read\" | \"contacts.update\" | \"contacts.delete\" | \"contacts.search\" | \"organizations.create\" | \"organizations.read\" | \"organizations.update\" | \"organizations.delete\" | \"organizations.search\" | \"transactions.create\" | \"transactions.read\" | \"transactions.update\" | \"transactions.delete\" | \"invoices.create\" | \"invoices.read\" | \"invoices.update\" | \"invoices.delete\" | \"invoices.search\" | \"settlements.create\" | \"settlements.read\" | \"settlements.reverse\" | \"creditNotes.create\" | \"creditNotes.read\" | \"creditNotes.update\" | \"creditNotes.void\" | \"creditNotes.search\" | \"quotes.create\" | \"quotes.read\" | \"quotes.update\" | \"quotes.delete\" | \"statements.create\" | \"statements.read\" | \"statements.update\" | \"statements.delete\" | \"locations.create\" | \"locations.read\" | \"locations.update\" | \"locations.delete\" | \"locations.search\" | \"locationTypes.create\" | \"locationTypes.read\" | \"locationTypes.update\" | \"locationTypes.delete\" | \"departmentTypes.create\" | \"departmentTypes.read\" | \"departmentTypes.update\" | \"departmentTypes.delete\" | \"stores.create\" | \"stores.read\" | \"stores.update\" | \"stores.delete\" | \"stores.search\" | \"taxCodes.create\" | \"taxCodes.read\" | \"taxCodes.update\" | \"taxRates.create\" | \"taxRates.read\" | \"taxRates.update\" | \"taxClasses.create\" | \"taxClasses.read\" | \"taxClasses.update\" | \"priceFormulas.create\" | \"priceFormulas.read\" | \"priceFormulas.update\" | \"suppliers.create\" | \"suppliers.read\" | \"suppliers.update\" | \"suppliers.delete\" | \"suppliers.search\" | \"tags.create\" | \"tags.read\" | \"tags.update\" | \"tags.delete\" | \"tags.search\" | \"trackingCategories.create\" | \"trackingCategories.read\" | \"trackingCategories.update\" | \"trackingCategories.delete\" | \"trackingCategories.search\" | \"holidays.create\" | \"holidays.read\" | \"holidays.update\" | \"holidays.delete\" | \"billingSettings.update\" | \"templates.create\" | \"templates.read\" | \"templates.search\" | \"templates.propose\" | \"templates.release\" | \"templates.merge\" | \"templates.rollback\" | \"templates.blessGolden\" | \"templates.archive\" | \"lists.create\" | \"lists.read\" | \"lists.update\" | \"lists.delete\" | \"cards.create\" | \"cards.read\" | \"cards.update\" | \"cards.delete\" | \"cards.search\" | \"recurrences.create\" | \"recurrences.read\" | \"recurrences.update\" | \"recurrences.delete\" | \"bookings.read\" | \"bookings.search\" | \"bookings.update\" | \"chartOfAccounts.read\" | \"chartOfAccounts.search\" | \"dateHelpers.read\" | \"destinations.read\" | \"destinations.search\" | \"destinations.update\" | \"ledgers.read\" | \"fulfillment.read\" | \"fulfillment.search\" | \"fulfillment.update\" | \"fulfillment.reset\" | \"outOfService.create\" | \"outOfService.read\" | \"outOfService.update\" | \"outOfService.delete\" | \"outOfService.search\" | \"purchases.create\" | \"purchases.read\" | \"purchases.search\" | \"purchases.update\" | \"purchases.delete\" | \"bills.create\" | \"bills.read\" | \"bills.update\" | \"bills.delete\" | \"bills.search\" | \"supplierCredits.create\" | \"supplierCredits.read\" | \"supplierCredits.update\" | \"supplierCredits.void\" | \"supplierCredits.search\" | \"receipts.read\" | \"receipts.search\" | \"receipts.update\" | \"receipts.reset\" | \"stockSummaries.read\" | \"typesenseSync.read\" | \"units.create\" | \"units.read\" | \"units.update\" | \"units.activate\" | \"users.read\" | \"users.update\" | \"users.delete\" | \"users.invite\" | \"users.search\" | \"users.assignRoles\" | \"roles.read\" | \"roles.edit\" | \"threads.create\" | \"threads.read\" | \"threads.update\" | \"threads.search\" | \"comments.create\" | \"comments.read\" | \"comments.update\" | \"comments.delete\" | \"comments.moderate\" | \"comments.search\" | \"comments.react\" | \"uploads.sign\" | \"activities.read\" | \"reports.read\" | \"reports.readFinancial\" | \"xero.read\" | \"admin.reindex\" | \"admin.validate\" | \"admin.sync\" | \"admin.previewRole\"[];",
           "doc": "The full catalog of permissions. Adding a new route? Add its permission here first."
         },
         {

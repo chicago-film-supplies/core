@@ -331,6 +331,11 @@ export const PERMISSIONS = [
   "reports.read",
   "reports.readFinancial",
 
+  // Reading the Xero ledger itself, through the `/mcp/xero` tools. Its own
+  // resource because it reaches what CFS never stores (bank lines, payroll,
+  // every contact), so no CFS read permission stands in for it.
+  "xero.read",
+
   "admin.reindex",
   "admin.validate",
   "admin.sync",

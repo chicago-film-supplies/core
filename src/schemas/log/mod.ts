@@ -18,7 +18,7 @@ import type { z } from "zod";
 export { LogRecordSchema, type LogRecord } from "./envelope.ts";
 
 // Shared envelope fields + log-level type.
-export { LogLevelEnum, type BaseLogFields, type LogLevelType } from "./base.ts";
+export { LogLevelEnum, type BaseLogFields, type LogLevelType, type Via, ViaEnum } from "./base.ts";
 
 // PII vocabulary re-export — kept here for backward compat with the
 // pre-split log.ts which exported PiiClassification at this path.
@@ -122,6 +122,8 @@ export {
   McpEventLogRecordSchema,
   type McpEventLogRecord,
   type McpEventMsg,
+  type McpServerName,
+  type McpToolOutcome,
 } from "./mcp-event.ts";
 export {
   OAUTH_EVENT_MSGS,

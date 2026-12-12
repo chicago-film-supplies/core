@@ -42,6 +42,8 @@ export interface AccessControlEventLogRecord {
   ts: string;
   role_name?: string;
   permission?: string;
+  /** `permission_denied`: why, when it was not a missing permission (`token_policy`, `token_scope`). */
+  reason?: string;
   /** Role rename: the name being moved away from. */
   role_name_old?: string;
   /** Role rename: the name being moved to. */
@@ -72,4 +74,5 @@ export const AccessControlEventLogRecordSchema: z.ZodType<AccessControlEventLogR
   role_name_old: z.string().optional(),
   role_name_new: z.string().optional(),
   permission: z.string().optional(),
+  reason: z.string().optional(),
 }).passthrough().meta({ title: "AccessControlEventLogRecord" });

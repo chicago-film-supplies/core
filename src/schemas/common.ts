@@ -929,9 +929,25 @@ export const UidNameRefInput: z.ZodType<UidNameRefType> = UidNameRefObject.strip
  * actors (e.g. integrations, scheduled jobs) use a synthetic uid such as
  * `"manager-bot"` with a matching display name. Name changes on the source
  * user fan out via the `update-user:name-to-actor-refs` propagation rule.
+ *
+ * `uid` is always the person answerable for the change. `client` is present only
+ * when a connected app made it with that person's token, and names the app. Its
+ * absence is a fact (the person used the manager, or the actor is a bot), which
+ * is why it is optional and not nullable.
  */
 export interface ActorRefType {
   uid: string;
+  name: string;
+  client?: ActorClientType;
+}
+
+/**
+ * The connected app that acted for a person. `client_id` keeps its OAuth name.
+ * `name` is whatever the app called itself when it registered, so it is a label
+ * and never proof of who the app is.
+ */
+export interface ActorClientType {
+  client_id: string;
   name: string;
 }
 
@@ -943,6 +959,10 @@ export const ActorRef: z.ZodType<ActorRefType> = z.strictObject({
   // — deferred to a future migration before a strict ActorId can be applied.
   uid: z.string().min(1),
   name: NameField,
+  client: z.strictObject({
+    client_id: z.string().min(1),
+    name: NameField,
+  }).optional(),
 });
 
 // ── Shared enums ────────────────────────────────────────────────────

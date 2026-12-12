@@ -582,6 +582,7 @@ export {
   type FirestoreTimestampValue,
   type FirestoreFieldValue,
   type UidNameRefType,
+  type ActorClientType,
   type ActorRefType,
   type NameParts,
   type NamePartsInput,
@@ -657,6 +658,8 @@ export {
   LogLevelEnum,
   type BaseLogFields,
   type LogLevelType,
+  type Via,
+  ViaEnum,
   type PiiClassification,
   // Typed archetype arms (Phase 0: ~10; more added by big-bang migration)
   PropagationLogRecordSchema,

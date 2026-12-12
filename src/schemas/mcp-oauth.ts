@@ -14,7 +14,7 @@
  * extension), validated structurally via the shared `FirestoreTimestamp`.
  */
 import { z } from "zod";
-import { FirestoreTimestamp, type FirestoreTimestampType } from "./common.ts";
+import { FirestoreTimestamp, type FirestoreTimestampType, NameField } from "./common.ts";
 
 /** A registered MCP client (dynamic client registration). */
 export interface McpOAuthClient {
@@ -70,6 +70,8 @@ export interface McpOAuthAuthorizeRequest {
   state?: string;
   code_challenge: string;
   code_challenge_method: "S256";
+  /** The MCP endpoint the app asked to use (RFC 8707). Absent when it named none. */
+  resource?: string;
   created_at: number;
   expiresAt: FirestoreTimestampType;
 }
@@ -84,6 +86,7 @@ export const McpOAuthAuthorizeRequestSchema: z.ZodType<McpOAuthAuthorizeRequest>
   state: z.string().optional(),
   code_challenge: z.string(),
   code_challenge_method: z.literal("S256"),
+  resource: z.url().optional(),
   created_at: z.number(),
   expiresAt: FirestoreTimestamp,
 }).meta({
@@ -101,9 +104,18 @@ export interface McpOAuthCode {
   user_uid: string;
   client_id: string;
   scope: string;
+  /**
+   * The most this app may do, as permission strings. It can only narrow what the
+   * person may do: absent means no narrowing, `[]` means nothing. Strings and
+   * not the `Permission` enum, as on a role, so retiring a permission does not
+   * make a live token unreadable.
+   */
+  permissions?: string[];
   redirect_uri: string;
   code_challenge: string;
   code_challenge_method: "S256";
+  /** The MCP endpoint the app asked to use (RFC 8707). Absent when it named none. */
+  resource?: string;
   created_at: number;
   expiresAt: FirestoreTimestampType;
 }
@@ -113,9 +125,11 @@ export const McpOAuthCodeSchema: z.ZodType<McpOAuthCode> = z.strictObject({
   user_uid: z.string().meta({ column: true, label: "User" }),
   client_id: z.string().meta({ column: true, label: "Client ID" }),
   scope: z.string(),
+  permissions: z.array(z.string()).optional(),
   redirect_uri: z.url(),
   code_challenge: z.string(),
   code_challenge_method: z.literal("S256"),
+  resource: z.url().optional(),
   created_at: z.number(),
   expiresAt: FirestoreTimestamp,
 }).meta({
@@ -133,6 +147,17 @@ export interface McpOAuthToken {
   user_uid: string;
   client_id: string;
   scope: string;
+  /**
+   * The most this app may do, as permission strings. It can only narrow what the
+   * person may do: absent means no narrowing, `[]` means nothing. Strings and
+   * not the `Permission` enum, as on a role, so retiring a permission does not
+   * make a live token unreadable.
+   */
+  permissions?: string[];
+  /** The MCP endpoint this token is for (RFC 8707). Absent means any its scope allows. */
+  resource?: string;
+  /** The app's name when the token was minted. Copied onto `ActorRef.client`. */
+  client_name?: string;
   created_at: number;
   expiresAt: FirestoreTimestampType;
 }
@@ -142,6 +167,9 @@ export const McpOAuthTokenSchema: z.ZodType<McpOAuthToken> = z.strictObject({
   user_uid: z.string().meta({ column: true, label: "User" }),
   client_id: z.string().meta({ column: true, label: "Client ID" }),
   scope: z.string(),
+  permissions: z.array(z.string()).optional(),
+  resource: z.url().optional(),
+  client_name: NameField.optional(),
   created_at: z.number(),
   expiresAt: FirestoreTimestamp,
 }).meta({

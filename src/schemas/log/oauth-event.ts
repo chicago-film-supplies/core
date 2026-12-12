@@ -31,10 +31,15 @@ export const OAUTH_EVENT_MSGS = [
   "oauth_token_response",
   "mcp_oauth_authorize_staged",
   "mcp_oauth_client_registered",
+  /** A registration refused, because no return address it offered is allowed. */
+  "mcp_oauth_client_rejected",
   "mcp_oauth_code_consume_failed",
   "mcp_oauth_consent_approved",
   "mcp_oauth_consent_denied",
   "mcp_oauth_scope_denied",
+  /** A token that was good and has passed its 30 days. The app must sign in again. */
+  "mcp_oauth_token_expired",
+  /** A token that names nothing we issued, or was already revoked. */
   "mcp_oauth_token_invalid",
   "mcp_oauth_token_minted",
   "mcp_oauth_token_revoked",

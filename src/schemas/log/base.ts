@@ -56,6 +56,17 @@ export type LogLevelType = (typeof LOG_LEVELS)[number];
 /** Zod enum for log levels — exported for reuse in arm schemas. */
 export const LogLevelEnum: z.ZodType<LogLevelType> = z.enum(LOG_LEVELS);
 
+const VIAS = ["session", "token", "service"] as const;
+
+/**
+ * How the caller proved who they are: a browser session, a connected app's
+ * token, or a Google service token.
+ */
+export type Via = (typeof VIAS)[number];
+
+/** Zod enum for {@link Via}. */
+export const ViaEnum: z.ZodType<Via> = z.enum(VIAS);
+
 /**
  * Common envelope fields shared by every typed log record arm.
  * Spread via `...baseLogFields` in each archetype schema.
@@ -82,6 +93,11 @@ export const baseLogFields: {
     pii: "none",
     note: "opaque internal id; retention-bounded; redactable on DSAR",
   }).optional(),
+  client_id: z.string().meta({
+    pii: "none",
+    note: "the connected app's OAuth client id, when one acted for the user",
+  }).optional(),
+  via: ViaEnum.meta({ pii: "none", note: "which credential the caller used" }).optional(),
   subject: z.string().meta({
     pii: "none",
     note: "namespaced id of the thing a request is about, e.g. crms_opportunity:1234",
@@ -107,6 +123,8 @@ export interface BaseLogFields {
   path?: string;
   route?: string;
   user_id?: string;
+  client_id?: string;
+  via?: Via;
   subject?: string;
   trace_id?: string;
   span_id?: string;
