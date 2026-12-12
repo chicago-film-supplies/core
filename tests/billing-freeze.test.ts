@@ -2,7 +2,7 @@
  * The one freeze judge (billing rulings 280, 299): what an edit of a settled
  * billing document may not change, per class, on both sides.
  */
-import { assert, assertEquals, assertThrows } from "@std/assert";
+import { assert, assertEquals, assertNotEquals, assertThrows } from "@std/assert";
 import { INVOICE_FIELD_CLASSES, INVOICE_FIELD_FREEZE, INVOICE_STATUS_CONTRACTS, type InvoiceFieldClass, type InvoiceStatusType, type Side, SIDES } from "../src/schemas/mod.ts";
 import { assertBillingEdit, billingLineMoneyAgrees, frozenBillingChanges, frozenBillingMessage } from "../src/utils/billing-freeze.ts";
 import { DocumentActionRefusal } from "../src/utils/document-actions.ts";
@@ -151,6 +151,8 @@ Deno.test("billingFieldLock: frozen, or settled and not taken by Xero", () => {
   assertEquals(locks("payable", { xero_document: "bank_transaction" }), { counterparty: F, ...settledMoney, tracking: null, text: F });
   for (const side of SIDES) {
     for (const c of INVOICE_FIELD_CLASSES) assertEquals(billingFieldLock(side, doc(side, "issued"), c), null, `${side} ${c}`);
+    // Xero edits nothing that is voided, so an editor offers no class of a void document.
+    for (const c of INVOICE_FIELD_CLASSES) assertNotEquals(billingFieldLock(side, doc(side, "void"), c), null, `void ${side} ${c}`);
   }
 });
 

@@ -49559,7 +49559,8 @@ exclude self from `path` — use {@link validateComponentUniqueness} for them.
 
 **Does Xero take a change to this class on a document it holds a payment or
 credit against?** The one reader of `INVOICE_FIELD_FREEZE`'s
-`xero_takes_settled_edit`, for the settled edit push. A card bill takes none.
+`xero_takes_settled_edit`, for the settled edit push. A card bill takes none,
+and neither does a void document: Xero edits nothing that is `VOIDED`.
 
 ## `@cfs/core/utils/fulfillment-booking-rows`
 

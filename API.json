@@ -24081,7 +24081,7 @@
           "kind": "function",
           "name": "xeroAcceptsOnSettled",
           "signature": "xeroAcceptsOnSettled(side: S, doc: indexedAccess, cls: InvoiceFieldClass): boolean",
-          "doc": "**Does Xero take a change to this class on a document it holds a payment or\ncredit against?** The one reader of `INVOICE_FIELD_FREEZE`'s\n`xero_takes_settled_edit`, for the settled edit push. A card bill takes none.",
+          "doc": "**Does Xero take a change to this class on a document it holds a payment or\ncredit against?** The one reader of `INVOICE_FIELD_FREEZE`'s\n`xero_takes_settled_edit`, for the settled edit push. A card bill takes none,\nand neither does a void document: Xero edits nothing that is `VOIDED`.",
           "paramTags": [],
           "returnsTag": null
         }

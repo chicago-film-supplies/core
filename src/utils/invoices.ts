@@ -303,10 +303,11 @@ export function invoiceFieldIsFrozen<S extends Side>(side: S, doc: FreezableBill
 /**
  * **Does Xero take a change to this class on a document it holds a payment or
  * credit against?** The one reader of `INVOICE_FIELD_FREEZE`'s
- * `xero_takes_settled_edit`, for the settled edit push. A card bill takes none.
+ * `xero_takes_settled_edit`, for the settled edit push. A card bill takes none,
+ * and neither does a void document: Xero edits nothing that is `VOIDED`.
  */
 export function xeroAcceptsOnSettled<S extends Side>(side: S, doc: FreezableBillingDocuments[S], cls: InvoiceFieldClass): boolean {
-  return !isCardBill(doc) && sidedValue(INVOICE_FIELD_FREEZE[cls].xero_takes_settled_edit, side)!;
+  return doc.status !== "void" && !isCardBill(doc) && sidedValue(INVOICE_FIELD_FREEZE[cls].xero_takes_settled_edit, side)!;
 }
 
 /** Why a field is locked in an editor: {@link billingFieldLock}. */
