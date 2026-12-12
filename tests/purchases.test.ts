@@ -1013,12 +1013,15 @@ Deno.test("PurchaseBillSchema accepts a pushed ACCPAY, a linked ACCPAY and a car
   );
 });
 
-Deno.test("PurchaseBillSchema: a PUSHED bill's total is its items'; a LINKED bill's is Xero's and exempt", () => {
+Deno.test("PurchaseBillSchema: a bill's total is its items', pushed or linked; a voided linked bill keeps what it held", () => {
   const off = { total_cents: 141000, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 141000 };
+  const voided = { ...off, amount_void_cents: 141000, amount_due_cents: 0 };
+  const linked = { origin: "linked", xero_id: XERO_ID };
   assertEquals(issuePaths(PurchaseBillSchema, bill({ totals: off })), ["totals.total_cents"]);
-  // P0: 21 of 299 historic documents disagree with the CFS basis — linking
-  // them must not be refused.
-  assertEquals(issuePaths(PurchaseBillSchema, bill({ totals: off, origin: "linked", xero_id: XERO_ID })), []);
+  assertEquals(issuePaths(PurchaseBillSchema, bill({ totals: off, ...linked })), ["totals.total_cents"]);
+  // BILL-141 and BILL-183: voided with a total that nets off a negative Xero line.
+  assertEquals(issuePaths(PurchaseBillSchema, bill({ totals: voided, status: "void", ...linked })), []);
+  assertEquals(issuePaths(PurchaseBillSchema, bill({ totals: voided, status: "void" })), ["totals.total_cents"]);
 });
 
 Deno.test("PurchaseBillSchema: direct items count toward a pushed total, in the same array", () => {
@@ -1067,30 +1070,31 @@ Deno.test("PurchaseBillSchema: a line sits AT the purchase line it bills; `path_
 
 Deno.test("PurchaseBillSchema: several rows may bill one purchase line (a split); row identity is the path", () => {
   const linked = { origin: "linked", xero_id: XERO_ID };
+  const two = { ...linked, totals: { ...BILL_SETTLED, total_cents: 281970, amount_due_cents: 281970 } };
   // Two rows at one path.
-  assertEquals(issuePaths(PurchaseBillSchema, bill({ ...linked, items: [billItem(), billItem()] })), ["items.3.path"]);
+  assertEquals(issuePaths(PurchaseBillSchema, bill({ ...two, items: [billItem(), billItem()] })), ["items.3.path"]);
   // Two rows of ONE product billing two purchase lines is fine (D2).
-  assertEquals(issuePaths(PurchaseBillSchema, bill({ ...linked, items: [billItem(), billItem({ uid: lid(9) })] })), []);
+  assertEquals(issuePaths(PurchaseBillSchema, bill({ ...two, items: [billItem(), billItem({ uid: lid(9) })] })), []);
   // A moved row billing the line another row bills at its own path: a split.
   assertEquals(
-    issuePaths(PurchaseBillSchema, bill({ ...linked, items: [billItem(), billItem({ uid: lid(9), path_source_item: [D, iuid(1)] })] })),
+    issuePaths(PurchaseBillSchema, bill({ ...two, items: [billItem(), billItem({ uid: lid(9), path_source_item: [D, iuid(1)] })] })),
     [],
   );
   // Two moved rows billing one line.
   assertEquals(
     issuePaths(
       PurchaseBillSchema,
-      bill({ ...linked, items: [billItem({ uid: lid(8), path_source_item: [D, iuid(7)] }), billItem({ uid: lid(9), path_source_item: [D, iuid(7)] })] }),
+      bill({ ...two, items: [billItem({ uid: lid(8), path_source_item: [D, iuid(7)] }), billItem({ uid: lid(9), path_source_item: [D, iuid(7)] })] }),
     ),
     [],
   );
   assertEquals(issuePaths(PurchaseBillSchema, bill({ ...linked, items: [billItem({ path: [P, D, iuid(9)] })] })), ["items.2.path"]);
-  // `.min(1)` and the value rule both name `items`; either is the refusal.
+  // `.min(1)` and the value rule both name `items`; nothing sums to the total either.
   assertEquals(
     [...new Set(issuePaths(PurchaseBillSchema, bill({ ...linked, rows: [], destinations: [], query_by_purchases: [], number_purchases: [] })))],
-    ["items"],
+    ["items", "totals.total_cents"],
   );
-  assertEquals([...new Set(issuePaths(PurchaseBillSchema, bill({ ...linked, items: [] })))], ["items"]);
+  assertEquals([...new Set(issuePaths(PurchaseBillSchema, bill({ ...linked, items: [] })))], ["items", "totals.total_cents"]);
 });
 
 Deno.test("PurchaseBillSchema: a purchase-linked bill leads with its purchase divider, and its mirrors name the dividers", () => {
@@ -1546,15 +1550,16 @@ Deno.test("PurchaseCreditSchema: remaining credit lies within [0, total]", () =>
 Deno.test("PurchaseCreditSchema: a rebate may carry only charge items, but a credit with value names one", () => {
   const rebate = billDirect({ name: "Volume rebate", ledger_account: 5000, amount_cents: 2000 });
   assertEquals(issuePaths(PurchaseCreditSchema, credit({ items: [rebate], total_cents: 2000, remaining_credit_cents: 2000 })), []);
-  // Linked, so the pushed-total rule stays out of it and the ONE issue is this one.
   assertEquals(
     issuePaths(PurchaseCreditSchema, credit({ items: [], origin: "linked", xero_id: XERO_ID, total_cents: 2000, remaining_credit_cents: 2000 })),
-    ["items"],
+    ["items", "totals.total_cents"],
   );
 });
 
-Deno.test("PurchaseCreditSchema: a PUSHED credit's total is its items', at the credit's own totals.total_cents", () => {
-  assertEquals(issuePaths(PurchaseCreditSchema, credit({ total_cents: 47000, remaining_credit_cents: 47000 })), ["totals.total_cents"]);
+Deno.test("PurchaseCreditSchema: a credit's total is its items', pushed or linked, at the credit's own totals.total_cents", () => {
+  const off = { total_cents: 47000, remaining_credit_cents: 47000 };
+  assertEquals(issuePaths(PurchaseCreditSchema, credit(off)), ["totals.total_cents"]);
+  assertEquals(issuePaths(PurchaseCreditSchema, credit({ ...off, origin: "linked", xero_id: XERO_ID })), ["totals.total_cents"]);
 });
 
 Deno.test("CreatePurchaseCreditInput: a pushed credit names its bill and an item or a direct item (ruling 169)", () => {

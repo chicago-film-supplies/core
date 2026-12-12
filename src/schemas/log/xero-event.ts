@@ -286,6 +286,11 @@ export const XERO_EVENT_MSGS = [
   // `deleted_spends: 0` from a read that came back with nothing. A run that
   // throws emits none of it. `info`. Carries the sweep's counts.
   "xero_bill_sweep_completed",
+  // The daily comparison of every live purchase bill with the Xero document it
+  // names (`checkBillParity`): one record per run, healthy or not, so an alert
+  // reads the newest run's `bills_mismatched` as STATE and its absence as a dead
+  // check. `info` when every bill agrees, `warn` otherwise.
+  "xero_bill_parity_checked",
 ] as const;
 
 /** Discriminated msg union for Xero-archetype log records. */
@@ -359,6 +364,14 @@ export interface XeroEventLogRecord {
   deleted_spends?: number;
   /** `xero_bill_sweep_completed` — card bills this run voided. */
   spend_bills_voided?: number;
+  /** `xero_bill_parity_checked` — live bills compared. Never 0 in prod. */
+  bills_checked?: number;
+  /** `xero_bill_parity_checked` — of those, the ones Xero holds differently, or no longer holds. */
+  bills_mismatched?: number;
+  /** `xero_bill_parity_checked` — pushed bills left out because an edit of theirs is still on its way to Xero. */
+  bills_in_flight?: number;
+  /** `xero_bill_parity_checked` — each mismatched bill and how it differs, the first 20. */
+  mismatches?: string;
   /** Which manual-intervention seam fired. @see `xero_manual_intervention_required` */
   seam?: string;
   /** What a human must do about it — carried into the alert annotation. */
@@ -472,6 +485,10 @@ export const XeroEventLogRecordSchema: z.ZodType<XeroEventLogRecord> = z.object(
   uid_supplier: z.string().optional(),
   xero_bank_transaction_id: z.string().optional(),
   movement_candidates: z.int().optional(),
+  bills_checked: z.int().optional(),
+  bills_mismatched: z.int().optional(),
+  bills_in_flight: z.int().optional(),
+  mismatches: z.string().optional(),
   purchase_bill_candidates: z.int().optional(),
   open_bill_candidates: z.int().optional(),
   purchase_credit_candidates: z.int().optional(),

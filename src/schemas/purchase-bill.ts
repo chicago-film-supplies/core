@@ -38,11 +38,13 @@
  *   the share itself asserted by the writer, which holds the purchase.
  * - **`linked`** — an existing Xero document CFS attaches to without pushing:
  *   every backfilled bill, and an operator linking a bill or card payment
- *   entered in Xero. Its total is XERO's, stored as Xero has it. P0 measured 21
- *   of 299 historic documents whose purchase-account lines disagree with the
- *   CFS basis (lines never received, lines coded off the purchase accounts), so
- *   a linked bill is EXEMPT from the share rule — the difference is reported by
- *   an audit, never refused.
+ *   entered in Xero. Its total is XERO's, and it holds every line of that
+ *   document, so its lines sum to the total exactly as a pushed bill's do
+ *   (owner, 2026-12-12: Xero is the source of truth for bills, and a divergence
+ *   is prevented, never supported). A Xero line that bills no purchase line is a
+ *   charge on the bill alone, which the purchase ↔ bill diff shows. What is
+ *   exempt is the SHARE: a linked line's money is Xero's, whatever its purchase
+ *   line's cumulative share would be.
  *
  * A **card-paid purchase is a linked `bank_transaction` bill** (owner,
  * 2026-10-05; 276 of the 299 historic documents are SPEND). It is never pushed,
@@ -631,10 +633,11 @@ export const PurchaseDocumentRowSchema: z.ZodType<PurchaseDocumentRow> = z.discr
 ]);
 
 function documentItemsIssues(
-  doc: { origin: PurchaseDocumentOriginType; items: PurchaseDocumentRow[] },
+  doc: { items: PurchaseDocumentRow[] },
   total: number,
   totalPath: (string | number)[],
   ctx: z.RefinementCtx,
+  opts: { sums: boolean } = { sums: true },
 ): void {
   const paths = new Set<string>();
   doc.items.forEach((row, i) => {
@@ -661,15 +664,15 @@ function documentItemsIssues(
   if (lines.length === 0 && total > 0) {
     ctx.addIssue({ code: "custom", path: ["items"], message: "a document with value names at least one item" });
   }
-  // A linked document's total is Xero's and is exempt (module docblock). The
-  // sum reads the PRICED money, as `priceDocument`'s stage 5 totals it.
-  if (doc.origin === "pushed") {
+  // On a linked document as on a pushed one (module docblock). The sum reads the
+  // PRICED money, as `priceDocument`'s stage 5 totals it.
+  if (opts.sums) {
     const sum = lines.reduce((s, item) => s + item.price.total_cents, 0);
     if (sum !== total) {
       ctx.addIssue({
         code: "custom",
         path: totalPath,
-        message: `a pushed document's total ${total} must equal its items' ${sum}`,
+        message: `a document's total ${total} must equal its items' ${sum}`,
       });
     }
   }
@@ -845,7 +848,9 @@ export interface PurchaseBill {
 }
 
 function checkPurchaseBill(b: PurchaseBill, ctx: z.RefinementCtx): void {
-  documentItemsIssues(b, b.totals.total_cents, ["totals", "total_cents"], ctx);
+  // A VOIDED linked bill keeps what it held: it bills nothing, and BILL-141 and
+  // BILL-183 (2026-12-12) were voided for the negative line their total nets off.
+  documentItemsIssues(b, b.totals.total_cents, ["totals", "total_cents"], ctx, { sums: b.origin === "pushed" || !isVoided(b) });
   purchaseScopeIssues(b, ctx);
   checkLeadingDivider("purchase_document")(b, ctx);
   checkDestinationJoin(b, ctx);
