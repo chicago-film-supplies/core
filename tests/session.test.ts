@@ -4,7 +4,7 @@ import { mockTimestamp } from "./helpers/timestamp.ts";
 
 Deno.test("SessionSchema validates a complete session document", () => {
   const result = SessionSchema.safeParse({
-    uid: "a".repeat(40),
+    uid: "a".repeat(64),
     user_id: "testuser100000000000",
     anonymous: false,
     expiresAt: mockTimestamp,
@@ -16,7 +16,7 @@ Deno.test("SessionSchema validates a complete session document", () => {
 
 Deno.test("SessionSchema validates an anonymous session", () => {
   const result = SessionSchema.safeParse({
-    uid: "b".repeat(40),
+    uid: "b".repeat(64),
     user_id: "",
     anonymous: true,
     expiresAt: mockTimestamp,
@@ -38,14 +38,26 @@ Deno.test("SessionSchema rejects session ID with wrong length", () => {
   assertEquals(result.success, false);
 });
 
+Deno.test("SessionSchema rejects a raw 40-character session token as its id", () => {
+  const result = SessionSchema.safeParse({
+    uid: "a".repeat(40),
+    user_id: "testuser100000000000",
+    anonymous: false,
+    expiresAt: mockTimestamp,
+    created_at: 1700000000000,
+    user_agent: "Mozilla/5.0",
+  });
+  assertEquals(result.success, false);
+});
+
 Deno.test("SessionSchema rejects missing required fields", () => {
-  const result = SessionSchema.safeParse({ uid: "a".repeat(40) });
+  const result = SessionSchema.safeParse({ uid: "a".repeat(64) });
   assertEquals(result.success, false);
 });
 
 Deno.test("SessionSchema rejects additional properties", () => {
   const result = SessionSchema.safeParse({
-    uid: "a".repeat(40),
+    uid: "a".repeat(64),
     user_id: "testuser100000000000",
     anonymous: false,
     expiresAt: mockTimestamp,
@@ -58,7 +70,7 @@ Deno.test("SessionSchema rejects additional properties", () => {
 
 Deno.test("SessionSchema rejects non-number created_at", () => {
   const result = SessionSchema.safeParse({
-    uid: "a".repeat(40),
+    uid: "a".repeat(64),
     user_id: "testuser100000000000",
     anonymous: false,
     expiresAt: mockTimestamp,

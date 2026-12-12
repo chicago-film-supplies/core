@@ -73,7 +73,6 @@ export interface User extends NameParts {
   uid: string;
   email: string;
   name: string;
-  password_hash: string;
   email_verified: boolean;
   uid_contact?: string | null;
   roles?: string[];
@@ -92,7 +91,6 @@ export const UserSchema: z.ZodType<User> = z.strictObject({
   email: Email.meta({ column: true, label: "Email" }),
   ...NamePartsFields,
   name: NameField.meta({ column: true, label: "Name" }),
-  password_hash: z.string().min(1).meta({ pii: "redact" }),
   // Required (no `.default(false)`): the Typesense config declares it so, and a
   // `.default()` never materializes on a write — see the note in `product.ts`.
   email_verified: z.boolean(),

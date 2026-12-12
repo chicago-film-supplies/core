@@ -11,7 +11,6 @@ const base = {
   last_name: null,
   pronunciation: null,
   name: "Alex",
-  password_hash: "$argon2id$v=19$m=19456,t=2,p=1$abc$def",
   email_verified: false,
   prefs_firestore: {},
   prefs_typesense: {},
@@ -52,8 +51,8 @@ Deno.test("UserSchema rejects invalid email", () => {
   assertEquals(result.success, false);
 });
 
-Deno.test("UserSchema rejects empty password_hash", () => {
-  const result = UserSchema.safeParse({ ...base, password_hash: "" });
+Deno.test("UserSchema refuses a password_hash: it lives in user-credentials", () => {
+  const result = UserSchema.safeParse({ ...base, password_hash: "$argon2id$v=19$abc" });
   assertEquals(result.success, false);
 });
 

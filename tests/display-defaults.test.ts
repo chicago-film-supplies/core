@@ -7,7 +7,7 @@ import { TypesenseConfigSchema } from "../src/schemas/typesense-config.ts";
 import { typesenseSchemas } from "../src/schemas/typesense/mod.ts";
 
 /** Collections that are not client-readable and don't need display prefs. */
-const EXCLUDED_COLLECTIONS = new Set(["session", "sessions"]);
+const EXCLUDED_COLLECTIONS = new Set(["session", "sessions", "user-credentials"]);
 
 /**
  * Deduplicate the schemas record by identity — returns one [key[], schema]

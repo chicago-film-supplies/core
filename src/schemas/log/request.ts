@@ -26,6 +26,8 @@ export interface RequestLogRecord {
   trace_id?: string;
   span_id?: string;
   dry_run?: boolean;
+  /** Why a 4xx was refused: the response body's `code`, or one derived from the status. */
+  error_code?: string;
   [key: string]: unknown;
 }
 
@@ -36,4 +38,5 @@ export const RequestLogRecordSchema: z.ZodType<RequestLogRecord> = z.object({
   route: z.string(),
   status: z.number(),
   duration_ms: z.number(),
+  error_code: z.string().optional(),
 }).passthrough().meta({ title: "RequestLogRecord" });

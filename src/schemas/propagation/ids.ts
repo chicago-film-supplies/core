@@ -374,10 +374,12 @@ export type RuleId =
   | "update-contact:orgs-change"
   | "update-contact:name-to-user"
   // users.ts
+  | "create-user:store-credentials"
   | "create-user:link-to-contact"
   | "update-user:name-to-contact"
   | "update-user:name-to-actor-refs"
   | "delete-user:unlink-contact"
+  | "delete-user:delete-credentials"
   // invoices.ts
   | "create-invoice:invoice-to-orders"
   | "update-invoice:status-to-orders"

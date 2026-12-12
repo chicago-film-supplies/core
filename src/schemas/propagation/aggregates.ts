@@ -101,6 +101,7 @@ export const aggregates: AggregateDefinition[] = [
       "sessions",
       "email-verifications",
       "password-resets",
+      "user-credentials",
       "rate-limits",
       "typesense-config",
       "cache-geocodes",

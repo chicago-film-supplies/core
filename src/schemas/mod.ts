@@ -277,6 +277,11 @@ export {
 } from "./email-verification.ts";
 
 export {
+  UserCredentialsSchema,
+  type UserCredentials,
+} from "./user-credentials.ts";
+
+export {
   PasswordResetSchema,
   type PasswordReset,
 } from "./password-reset.ts";
@@ -1993,6 +1998,7 @@ import type { UploadcareSweepRun } from "./uploadcare-sweep.ts";
 import type { Activity } from "./activity.ts";
 import type { UploadcareWorkListEntry } from "./uploadcare-worklist.ts";
 import type { User } from "./user.ts";
+import type { UserCredentials } from "./user-credentials.ts";
 import type { Destination } from "./destination.ts";
 import type { WebhookEvent } from "./webhook-event.ts";
 import type { WebshopProduct } from "./webshop-product.ts";
@@ -2103,6 +2109,7 @@ import { ThreadSchema } from "./thread.ts";
 import { TrackingCategorySchema } from "./tracking-category.ts";
 import { MovementSchema } from "./transaction.ts";
 import { UserSchema } from "./user.ts";
+import { UserCredentialsSchema } from "./user-credentials.ts";
 import { TypesenseConfigSchema } from "./typesense-config.ts";
 import { UploadcareSweepRunSchema } from "./uploadcare-sweep.ts";
 import { ActivitySchema } from "./activity.ts";
@@ -2269,6 +2276,7 @@ export interface CollectionDocs {
   "unit-rosters": UnitRoster;
   user: User;
   users: User;
+  "user-credentials": UserCredentials;
   "webhook-event": WebhookEvent;
   "webhook-events": WebhookEvent;
   events: WebhookEvent;
@@ -2366,6 +2374,7 @@ const schemasTyped: { [C in CollectionName]: z.ZodType<CollectionDocs[C]> } = {
   "unit": UnitSchema, "units": UnitSchema,
   "unit-roster": UnitRosterSchema, "unit-rosters": UnitRosterSchema,
   "user": UserSchema, "users": UserSchema,
+  "user-credentials": UserCredentialsSchema,
   "webhook-event": WebhookEventSchema_, "webhook-events": WebhookEventSchema_,
   // `events` is the inbound-webhook idempotency subcollection webhooks/{service}/events.
   "events": WebhookEventSchema_,

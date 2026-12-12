@@ -42,6 +42,18 @@ const USER_LINKED_TO_CONTACT_AT_REGISTER: EnforcementRef = {
 
 const createUserRules: CollectionRule[] = [
   {
+    id: "create-user:store-credentials",
+    source: "users",
+    target: "user-credentials",
+    mode: "co-write",
+    invariant:
+      "A password hash is stored under the user's uid and never on the user document",
+    transaction: "create-user",
+    fields: [
+      { source: ["uid"], target: ["uid"] },
+    ],
+  },
+  {
     id: "create-user:link-to-contact",
     source: "users",
     target: "contacts",
@@ -59,8 +71,8 @@ const createUserRules: CollectionRule[] = [
 const createUserTransaction: TransactionDefinition = {
   id: "create-user",
   description:
-    "Creates a user; if email matches an existing contact, links bidirectionally.",
-  steps: ["create-user:link-to-contact"],
+    "Creates a user and their password; if email matches an existing contact, links bidirectionally.",
+  steps: ["create-user:store-credentials", "create-user:link-to-contact"],
 };
 
 // ── update-user ───────────────────────────────────────────────────
@@ -167,13 +179,24 @@ const deleteUserRules: CollectionRule[] = [
       { source: [], target: ["uid_user"], transform: "clear" },
     ],
   },
+  {
+    id: "delete-user:delete-credentials",
+    source: "users",
+    target: "user-credentials",
+    mode: "co-write",
+    invariant: "A deleted user keeps no password",
+    transaction: "delete-user",
+    fields: [
+      { source: ["uid"], target: ["uid"], transform: "deleted" },
+    ],
+  },
 ];
 
 const deleteUserTransaction: TransactionDefinition = {
   id: "delete-user",
   description:
-    "Soft-deletes a user and clears the linked contact's uid_user back-reference.",
-  steps: ["delete-user:unlink-contact"],
+    "Soft-deletes a user, deletes their password and clears the linked contact's uid_user back-reference.",
+  steps: ["delete-user:unlink-contact", "delete-user:delete-credentials"],
 };
 
 // ── Module ──────────────────────────────────────────────────────────

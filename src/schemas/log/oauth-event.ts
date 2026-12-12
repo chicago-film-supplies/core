@@ -37,6 +37,7 @@ export const OAUTH_EVENT_MSGS = [
   "mcp_oauth_scope_denied",
   "mcp_oauth_token_invalid",
   "mcp_oauth_token_minted",
+  "mcp_oauth_token_revoked",
   "mcp_oauth_user_missing",
   "token_refresh_failed",
   "xero_token_exchange_failed",

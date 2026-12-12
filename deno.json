@@ -49,6 +49,7 @@
     "./schemas/unit": "./src/schemas/unit.ts",
     "./schemas/unit-roster": "./src/schemas/unit-roster.ts",
     "./schemas/user": "./src/schemas/user.ts",
+    "./schemas/user-credentials": "./src/schemas/user-credentials.ts",
     "./schemas/webshop-product": "./src/schemas/webshop-product.ts",
     "./schemas/typesense": "./src/schemas/typesense/mod.ts",
     "./schemas/typesense/cards": "./src/schemas/typesense/cards.ts",

@@ -448,9 +448,9 @@ halves moved by different amounts and no arithmetic on the old numbers reaches t
 - **The doc id is a credential** — `email-verifications`, `password-resets`,
   `mcp-oauth-codes`, `mcp-oauth-tokens`. The id is the bearer token (or `sha256(token)`), so copying
   it into the body widens what a log or export leak reveals and buys nothing: no reader needs it.
-  ⚠️ Stated plainly, the package is **already inconsistent here** — `sessions` copies its token into
-  the body as `id`, and `template_previews.uid` is itself a bearer token. The argument is "no reader
-  needs it", not "this is a new security boundary".
+  ⚠️ Two neighbours do declare `uid`: `template_previews.uid` is itself a bearer token, and
+  `sessions.uid` is `sha256(token)`, which readers use as the session's name. The argument is "no
+  reader needs it", not "this is a new security boundary".
 - **A natural key that is not in the body** — `counters`, `rate-limits`, `cache-geocodes`,
   `uploadcare-sweep`. Hot-path or TTL-swept plumbing with no readers of a body id.
   `cache-geocodes` would be worse than neutral: its id is `normalizeQuery(q)` while the body's
@@ -470,9 +470,7 @@ halves moved by different amounts and no arithmetic on the old numbers reaches t
 
   ~~The rest of that class (`sessions.id`, `webhook-events.id`, `mcp-oauth-authorize-requests.id`)
   are **not** carve-outs and are being renamed (core#58).~~ **DONE** — all three declare `uid`, which
-  is where 6 of the 41 → 47 movement came from. ⚠️ The paragraph above it still says the package is
-  "already inconsistent here" because `sessions` copies its token into the body as `id`; that
-  sentence stands, and it is now the only member of its own observation.
+  is where 6 of the 41 → 47 movement came from.
 
 Also deliberately loose, and not carve-outs from this rule so much as different questions:
 `ActorRef.uid` (free-form historical actors), and the polymorphic `DocSource.uid` / `UidNameRef.uid`.
