@@ -454,9 +454,6 @@ export const PurchaseLinePriceSchema: z.ZodType<PurchaseLinePrice> = z.strictObj
  *   (`grain: "document"`) it states its amount — `rates × counts` metered from
  *   its pair's windows on a pushed document, Xero's on a linked one — and its
  *   money follows from that amount as a flat line's does.
- *
- * @param frozen the document can no longer be repriced, so its computed money is
- *   not checked against its amount or its `rates × counts`; its shape still is.
  */
 export function purchaseLineMoneyIssues(
   item: {
@@ -473,7 +470,6 @@ export function purchaseLineMoneyIssues(
     pointed?: boolean;
   },
   grain: "purchase" | "document" = "purchase",
-  frozen = false,
 ): { path: (string | number)[]; message: string }[] {
   const issues: { path: (string | number)[]; message: string }[] = [];
   const basis = item.price?.price_formula.basis ?? "flat";
@@ -493,7 +489,7 @@ export function purchaseLineMoneyIssues(
       return issues;
     }
     if (item.amount_cents === null) issues.push({ path: ["amount_cents"], message: "a bill or credit line states its amount" });
-    else if (item.price && !frozen) issues.push(...statedTotalMoneyIssues(item.price, item.amount_cents));
+    else if (item.price) issues.push(...statedTotalMoneyIssues(item.price, item.amount_cents));
     return issues;
   }
   if (item.amount_cents === null) issues.push({ path: ["amount_cents"], message: "a flat line states its amount" });
@@ -501,7 +497,7 @@ export function purchaseLineMoneyIssues(
     // A flat RATE line (ruling 189): its rates price it, at its units.
     if (rates.length === 0) {
       issues.push({ path: ["price", "rates"], message: "a flat line states its gross (price.stated_cents) or carries its rates" });
-    } else if (!frozen && item.amount_cents !== null && typeof item.quantity === "number") {
+    } else if (item.amount_cents !== null && typeof item.quantity === "number") {
       const expected = formulaMoneyMismatch(item.price, item.quantity, item.amount_cents, item.units_from ?? null);
       if (expected !== null) {
         issues.push({
@@ -517,7 +513,7 @@ export function purchaseLineMoneyIssues(
   if (item.price && item.pointed !== true && (counts === undefined || !isFlatMeterCounts(counts))) {
     issues.push({ path: ["price", "counts"], message: "a flat line's counts are its one tier at 1/1" });
   }
-  if (!frozen && item.price && item.amount_cents !== null) {
+  if (item.price && item.amount_cents !== null) {
     issues.push(...statedTotalMoneyIssues(item.price, item.amount_cents));
   }
   return issues;
