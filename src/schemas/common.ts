@@ -3180,7 +3180,9 @@ export interface SupplierSnapshotType extends CounterpartySnapshotType {
  */
 export const SupplierSnapshot: z.ZodType<SupplierSnapshotType> = z
   .strictObject({
-    uid: FirestoreId,
+    // `xero: true`: a bill's push sends its supplier's contact, so a bill moved to
+    // another supplier is out of step with Xero. Only the bill's projection reads it.
+    uid: FirestoreId.meta({ xero: true }),
     path: z.array(OrgPathNode).length(1).meta({ column: true }),
   })
   .superRefine(checkDocumentOrganizationSnapshot)

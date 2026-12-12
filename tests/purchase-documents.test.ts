@@ -2628,3 +2628,34 @@ Deno.test("F12: the cause is read off the record's id — a legacy auto-id reads
   assertEquals(purchaseOutOfServiceInputs(purchase, undefined, [record], [voided])[0].invoiced, 0);
   assertEquals(PAYABLE_OOS_REASONS, ["lost", "damaged"]);
 });
+
+// ── a frozen document keeps the money it stored (owner, 2026-12-11) ──
+
+Deno.test("PurchaseBillSchema: money its amount does not reproduce is refused on a live bill, kept on a settled one", () => {
+  const line = project(buyLine(), 10, 3);
+  const off = { ...line, price: { ...line.price, subtotal_cents: line.price.subtotal_cents + 1 } } as PurchaseDocumentItem;
+  const total = line.amount_cents;
+  const paid: Partial<PurchaseBill> = {
+    status: "paid",
+    xero_id: "0f0f0f0f-0000-4000-8000-000000000001",
+    totals: { ...BILL_BREAKDOWN, total_cents: total, amount_paid_cents: total, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 0 },
+  };
+  const issues = (over: Partial<PurchaseBill>, item: PurchaseDocumentItem) =>
+    PurchaseBillSchema.safeParse(billDoc(1, [item], over)).error?.issues.map((i) => i.path.join(".")) ?? [];
+  assertEquals(issues({}, line), [], "control: the honest line parses");
+  assertEquals(issues({}, off), ["items.2.price.subtotal_cents"]);
+  assertEquals(issues(paid, off), [], "a settled bill is never repriced, so it keeps what it stored");
+  // The exemption is the money alone: a settled line's shape is still checked.
+  assertEquals(issues(paid, { ...off, price: { ...off.price, counts: [] } } as PurchaseDocumentItem), ["items.2.price.counts"]);
+});
+
+Deno.test("purchaseLineMoneyIssues: `frozen` skips the computed money on a flat rate and a time line, never the shape", () => {
+  const price = { ...project(buyLine(), 10, 3).price, stated_cents: null, rates: [{ rate_key: "flat", amount_cents: 100 }] };
+  const rate = { price, amount_cents: 301, quantity: 3 };
+  assert(purchaseLineMoneyIssues(rate, "document").length > 0);
+  assertEquals(purchaseLineMoneyIssues(rate, "document", true), []);
+  const time = { price: { ...price, price_formula: priceFormulaRefOf(VISION), rates: VISION_RATES }, amount_cents: 301, quantity: 3 };
+  assert(purchaseLineMoneyIssues(time, "document").length > 0);
+  assertEquals(purchaseLineMoneyIssues(time, "document", true), []);
+  assertEquals(purchaseLineMoneyIssues({ ...time, price: { ...time.price, rates: [] } }, "document", true).length, 1);
+});

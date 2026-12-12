@@ -279,7 +279,7 @@ export function billingXeroProjectionHash<S extends Side>(side: S, doc: Partial<
  * - `not_applicable` — no Xero twin to keep in step: a draft or a void; a
  *   `paid` / `credited` document no push has recorded a hash for (its status's
  *   `tracks_xero_edits` is `"once_pushed"`); a LINKED payable document once
- *   settled (its money is Xero's, so CFS sends it nothing).
+ *   settled (its edits reach Xero before CFS stores them, so none is waiting).
  */
 export type BillingXeroSyncStatus = "in_sync" | "out_of_sync" | "unknown" | "not_applicable";
 
@@ -300,8 +300,8 @@ export function billingXeroSyncStatus<S extends Side>(
   const tracks = (INVOICE_STATUS_CONTRACTS as Record<string, InvoiceStatusContract | undefined>)[doc.status]
     ?.tracks_xero_edits ?? null;
   if (tracks === null) return "not_applicable";
-  // A LINKED document's money and lines are Xero's: once settled CFS sends it
-  // nothing. The receivable side is never linked.
+  // A LINKED document's money and lines are Xero's. Once settled, an edit is sent to
+  // Xero first and stored only if Xero took it, so there is never one to push.
   if (
     ACTION_SIDES[side].authorship(doc) === "linked" &&
     invoiceIsFrozen(doc as BillingXeroDocuments["payable"])

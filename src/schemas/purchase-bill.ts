@@ -117,7 +117,7 @@ import { BillingDividerArm, DestinationSectionDividerArm, GroupDividerArm } from
 import { type CreditDocBillingItemType, CreditNoteDocTotalsSchema, type CreditNoteDocTotals, creditLineShapeIssues } from "./credit-note.ts";
 import type { InvoiceDocDestinationItemType } from "./invoice.ts";
 import { type PriceFormulaRef, PriceFormulaRefInput, PriceFormulaRefSchema, RateKey, RateSnapshotSchema, TierCountSchema, type TierCountType } from "./price-formula.ts";
-import { deriveInvoiceStatus, isVoided } from "./_invoice-freeze.ts";
+import { deriveInvoiceStatus, invoiceIsFrozen, isVoided } from "./_invoice-freeze.ts";
 import { INVOICE_STATUS_CONTRACTS } from "./invoice.ts";
 import {
   type OutOfServiceLinkCarrier,
@@ -540,9 +540,14 @@ const docItemShape = {
  * stated gross. No rule differs by authorship (api-cloudrun#1608): a line's
  * money kind is its own (ruling 189), and its computed money follows from its
  * stated `amount_cents`.
+ *
+ * `frozen`: the document can no longer be repriced, so its line keeps the money it
+ * stored and only its shape is checked (the invoice's and credit note's rule,
+ * `checkItemsLineMoney`; owner, 2026-12-11).
  */
 function documentLineIssues(
   item: PurchaseDocumentItem,
+  frozen: boolean,
 ): { path: (string | number)[]; message: string }[] {
   const issues = purchaseLineMoneyIssues(
     {
@@ -553,6 +558,7 @@ function documentLineIssues(
       pointed: item.path_billing_item != null,
     },
     "document",
+    frozen,
   );
   // A bill line and a supplier credit line share this check; the payable credit
   // class IS the billing class (`schemas/side.ts`, pinned in `tests/side.test.ts`).
@@ -635,6 +641,7 @@ function documentItemsIssues(
   total: number,
   totalPath: (string | number)[],
   ctx: z.RefinementCtx,
+  frozen: boolean,
 ): void {
   const paths = new Set<string>();
   doc.items.forEach((row, i) => {
@@ -651,7 +658,7 @@ function documentItemsIssues(
     // Keyed by its product, or `custom-` (W4K), as a purchase line is.
     const uidMessage = payableLineUidIssue(item);
     if (uidMessage !== null) ctx.addIssue({ code: "custom", path: ["items", i, "uid"], message: uidMessage });
-    for (const issue of documentLineIssues(item)) {
+    for (const issue of documentLineIssues(item, frozen)) {
       ctx.addIssue({ code: "custom", path: ["items", i, ...issue.path], message: issue.message });
     }
   });
@@ -845,7 +852,7 @@ export interface PurchaseBill {
 }
 
 function checkPurchaseBill(b: PurchaseBill, ctx: z.RefinementCtx): void {
-  documentItemsIssues(b, b.totals.total_cents, ["totals", "total_cents"], ctx);
+  documentItemsIssues(b, b.totals.total_cents, ["totals", "total_cents"], ctx, invoiceIsFrozen(b));
   purchaseScopeIssues(b, ctx);
   checkLeadingDivider("purchase_document")(b, ctx);
   checkDestinationJoin(b, ctx);
@@ -1075,7 +1082,7 @@ function checkPurchaseCredit(c: PurchaseCredit, ctx: z.RefinementCtx): void {
   // The supplier credit's old top-level total was `.min(0)`; it keeps that bound.
   if (total < 0) ctx.addIssue({ code: "custom", path: ["totals", "total_cents"], message: "a supplier credit's total is not negative" });
   checkCreditRole(c, ctx);
-  documentItemsIssues(c, total, ["totals", "total_cents"], ctx);
+  documentItemsIssues(c, total, ["totals", "total_cents"], ctx, c.status === "applied" || c.status === "void");
   if (c.totals.taxes.length > 0) {
     ctx.addIssue({ code: "custom", path: ["totals", "taxes"], message: "a supplier credit carries no taxes: the payable side is exempt" });
   }

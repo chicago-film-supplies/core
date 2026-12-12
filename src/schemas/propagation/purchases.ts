@@ -782,7 +782,7 @@ const createPurchaseBillTransaction: TransactionDefinition = {
 const updatePurchaseBillTransaction: TransactionDefinition = {
   id: "update-purchase-bill",
   description:
-    "Edits a PUSHED, unsettled bill (`PUT /purchase-bills/{uid}`, D5), and ISSUES a draft one (`status: \"issued\"`, the invoice's twin, ruling 160), which enqueues its first Xero post and converges the bill's status onto its purchases — fires on: an issue. Any line's shared field may be overridden until the bill settles, exactly the invoice rule; the writer re-prices the edited bill with `priceDocument` (payable arm), whose stated-total arm states each line's money from its amount and discount. Refused on a linked bill (Xero is authoritative) and, per field class, on a frozen one (`INVOICE_FIELD_FREEZE`). The accepted edit is pushed to Xero after the commit by the ACCPAY edit push — GET-modify-POST against Xero's own InvoiceID, hash-gated so an unchanged body pushes nothing. Editing a line's quantity moves what the billing fold bills at its purchase line, and nothing is written to the purchase (ruling 42).",
+    "Edits a bill, pushed or linked (`PUT /purchase-bills/{uid}`, D5), and ISSUES a draft one (`status: \"issued\"`, the invoice's twin, ruling 160), which enqueues its first Xero post and converges the bill's status onto its purchases — fires on: an issue. Any line's shared field may be overridden until the bill settles, exactly the invoice rule; the writer re-prices the edited bill with `priceDocument` (payable arm), whose stated-total arm states each line's money from its amount and discount. A settled bill refuses each frozen field class (`INVOICE_FIELD_FREEZE`) and keeps its stored totals. The accepted edit is pushed to Xero after the commit by the ACCPAY edit push — GET-modify-POST against Xero's own InvoiceID, hash-gated so an unchanged body pushes nothing — except on a settled LINKED bill, whose changed fields reach Xero before the commit, and a card bill, whose tracking is saved in CFS only. Editing a line's quantity moves what the billing fold bills at its purchase line, and nothing is written to the purchase (ruling 42).",
   steps: ["update-purchase-bill:status-to-purchases", "buy-return:purchases-to-postings"],
 };
 
@@ -791,13 +791,6 @@ const resyncPurchaseBillTransaction: TransactionDefinition = {
   description:
     "Resyncs a bill's lines from its purchases (`POST /purchase-bills/{uid}/resync`, the operator's hard snap): the named lines, or all of them, are rebuilt from the purchase and re-priced. Writes the bill alone and nothing to the purchase (billing is derived, ruling 42), so its only step is the Buy-return postings a changed billed count moves — fires on: a resync that rewrites the bill. Ran and logged under `update-purchase-bill` until api-cloudrun#1597, which turned the drift check off for it.",
   steps: ["buy-return:purchases-to-postings"],
-};
-
-const updateLinkedBillTrackingTransaction: TransactionDefinition = {
-  id: "update-linked-bill-tracking",
-  description:
-    "Changes one line's tracking category on a LINKED bill (the supplier's own document in Xero): pushed to Xero first unless the bill is a reconciled card spend, then saved on the bill alone. Moves no line's billed count, so it propagates nothing. Ran and logged under `update-purchase-bill` until api-cloudrun#1597.",
-  steps: [],
 };
 
 const createPurchaseCreditTransaction: TransactionDefinition = {
@@ -1120,7 +1113,6 @@ export const purchases: PropagationModule = {
     createPurchaseBillTransaction,
     updatePurchaseBillTransaction,
     resyncPurchaseBillTransaction,
-    updateLinkedBillTrackingTransaction,
     createPurchaseCreditTransaction,
     voidPurchaseCreditTransaction,
   ],

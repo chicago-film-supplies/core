@@ -63,6 +63,7 @@ Deno.test("xeroTaggedPaths: the invoice's set", () => {
 
 Deno.test("xeroTaggedPaths: the bill's set", () => {
   assertEquals(xeroTaggedPaths(PurchaseBillSchema), [
+    "counterparty.uid",
     "date",
     "due_date",
     "items[].amount_cents",
@@ -184,7 +185,7 @@ Deno.test("xeroProjectionHash: the stored form is byte-stable", () => {
   // canonical projection.
   assertEquals(inv(), hash48(canonicalJson(xeroProjection(InvoiceSchema, invoice()))));
   assertEquals(inv(), "5dy3gg2lk");
-  assertEquals(billingXeroProjectionHash("payable", bill()), "2crghrk5q8");
+  assertEquals(billingXeroProjectionHash("payable", bill()), "12gohshp7j");
 });
 
 Deno.test("xeroProjectionHash: a rate ↔ stated flip with the SAME net moves the hash (why stated_cents is tagged, ruling 189)", () => {
@@ -361,6 +362,7 @@ Deno.test("billingXeroProjectionHash payable: every field the body reads moves i
   const edits: Record<string, unknown>[] = [
     { date: "2026-10-20T00:00:00.000-05:00" },
     { due_date: "2026-11-19T00:00:00.000-06:00" },
+    { counterparty: { uid: "other-supplier", path: [] } },
     { reference: "INV-8" },
     { items: [{ ...item, name: "Cart" }] },
     { items: [{ ...item, quantity: 4 }] },
@@ -399,7 +401,7 @@ Deno.test("billingXeroSyncStatus payable: each answer", () => {
   assertEquals(
     billingXeroSyncStatus("payable", bill({ origin: "linked", status: "part_paid", totals: { ...PAID_TOTALS, amount_paid_cents: 1 } }), current),
     "not_applicable",
-    "a settled linked bill takes tracking alone",
+    "a settled linked bill's edit reaches Xero before CFS, so nothing waits to be pushed",
   );
 });
 
