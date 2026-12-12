@@ -6642,8 +6642,8 @@ pushes all read it, through `invoiceFieldIsFrozen` and `billingFieldLock`
 
 **The rule follows Xero's** (owner, 2026-10-26; bills, 2026-12-11). Once a
 payment or credit is on it, an invoice's counterparty, date, line money and
-accounts are locked. A bill's counterparty is not: Xero takes a new contact on a
-paid ACCPAY. Tracking stays editable and freezes only on `void`.
+accounts are locked. A bill's counterparty and accounts are not: Xero takes both
+on a paid ACCPAY. Tracking stays editable and freezes only on `void`.
 
 ⚠️ `text` is `"never"`, and the document-level initiator → billing sync must
 NOT route through it: that sync freezes the whole document on
@@ -26409,8 +26409,8 @@ pushes all read it, through `invoiceFieldIsFrozen` and `billingFieldLock`
 
 **The rule follows Xero's** (owner, 2026-10-26; bills, 2026-12-11). Once a
 payment or credit is on it, an invoice's counterparty, date, line money and
-accounts are locked. A bill's counterparty is not: Xero takes a new contact on a
-paid ACCPAY. Tracking stays editable and freezes only on `void`.
+accounts are locked. A bill's counterparty and accounts are not: Xero takes both
+on a paid ACCPAY. Tracking stays editable and freezes only on `void`.
 
 ⚠️ `text` is `"never"`, and the document-level initiator → billing sync must
 NOT route through it: that sync freezes the whole document on
@@ -46142,8 +46142,8 @@ credits take no units (R3), so they do not advance it.
 the one judge, for an invoice and a bill (billing rulings 280, 299). It reads
 `INVOICE_FIELD_FREEZE` (`../schemas/invoice.ts`) through `invoiceFieldIsFrozen`, so
 what a settled document refuses is the table's answer and never this module's:
-on both sides its date, its line money and its accounts, and on an invoice its
-counterparty too. {@link assertBillingEdit} is the refusal every writer throws.
+on both sides its date and its line money, and on an invoice its counterparty
+and its accounts too. {@link assertBillingEdit} is the refusal every writer throws.
 
 🔴 **Compared by VALUE, never by key presence.** The manager sends whole
 documents, so an unchanged date, counterparty or line rides beside the one

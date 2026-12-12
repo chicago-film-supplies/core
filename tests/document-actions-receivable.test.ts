@@ -470,7 +470,7 @@ Deno.test("D4 INVOICE_FIELD_FREEZE: every class has a row, and no field sits in 
   // What an accepted edit has shown, stated literally: ACCREC tracking alone; ACCPAY its contact and text too.
   const taken = (side: "receivable" | "payable") => INVOICE_FIELD_CLASSES.filter((c) => sidedValue(INVOICE_FIELD_FREEZE[c].xero_takes_settled_edit, side));
   assertEquals(taken("receivable"), ["tracking"]);
-  assertEquals(taken("payable"), ["counterparty", "tracking", "text"]);
+  assertEquals(taken("payable"), ["counterparty", "ledger_account", "tracking", "text"]);
 });
 
 Deno.test("ruling 117 void: refused while anything is paid or credited against the invoice, Xero's or CFS's", () => {

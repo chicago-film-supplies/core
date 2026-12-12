@@ -1275,14 +1275,14 @@ Deno.test("invoiceIsFrozen on a bill: money settled ≠ 0, by VALUE — reversed
   assertEquals(invoiceIsFrozen(t({}, "void")), true, "a $0 void settles no money");
 });
 
-Deno.test("INVOICE_FIELD_FREEZE on a bill: a settled one keeps its date, money and accounts; a card bill keeps everything but tracking", () => {
+Deno.test("INVOICE_FIELD_FREEZE on a bill: a settled one keeps its date and money; a card bill keeps everything but tracking", () => {
   const paid = { status: "paid" as const, totals: { ...bill().totals, amount_paid_cents: 140985, amount_due_cents: 0 } };
   const voided = { status: "void" as const, totals: { ...bill().totals, amount_void_cents: 140985, amount_due_cents: 0 } };
   const open = { status: "issued" as const, totals: bill().totals };
   const frozenOn = (b: typeof open | typeof paid | typeof voided, xero_document: "invoice" | "bank_transaction" = "invoice") =>
     INVOICE_FIELD_CLASSES.filter((c) => invoiceFieldIsFrozen("payable", { ...b, xero_document }, c));
   assertEquals(frozenOn(open), []);
-  assertEquals(frozenOn(paid), ["date", "line_money", "ledger_account"]);
+  assertEquals(frozenOn(paid), ["date", "line_money"]);
   assertEquals(frozenOn(voided), ["counterparty", "date", "line_money", "ledger_account", "tracking"]);
   assertEquals(frozenOn(paid, "bank_transaction"), ["counterparty", "date", "line_money", "ledger_account", "text"]);
 });

@@ -3,8 +3,8 @@
  * the one judge, for an invoice and a bill (billing rulings 280, 299). It reads
  * `INVOICE_FIELD_FREEZE` (`../schemas/invoice.ts`) through `invoiceFieldIsFrozen`, so
  * what a settled document refuses is the table's answer and never this module's:
- * on both sides its date, its line money and its accounts, and on an invoice its
- * counterparty too. {@link assertBillingEdit} is the refusal every writer throws.
+ * on both sides its date and its line money, and on an invoice its counterparty
+ * and its accounts too. {@link assertBillingEdit} is the refusal every writer throws.
  *
  * 🔴 **Compared by VALUE, never by key presence.** The manager sends whole
  * documents, so an unchanged date, counterparty or line rides beside the one
