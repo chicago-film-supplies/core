@@ -26,6 +26,7 @@ import {
   syncOrderDestinationsSelective,
 } from "../src/utils/invoices.ts";
 import {
+  initiatorTakesBillingProjection,
   leavesBillingEmpty,
   mergeBillingHead,
   syncInitiatorToBilling,
@@ -37,6 +38,7 @@ import {
 } from "../src/utils/purchase-documents.ts";
 import { deriveProjectionCollection, sameSharedValue } from "../src/utils/shared-fields.ts";
 import {
+  INITIATOR_STATUSES,
   type DocDestinationType,
   type Invoice,
   InvoiceSchema,
@@ -407,4 +409,10 @@ Deno.test("syncInitiatorToBilling (payable) agrees with the frozen syncPurchaseT
     if (Object.keys(got.head).length > 0) headRuns++;
   }
   for (const [arm, n] of Object.entries({ movedRuns, emptyRuns, declinedRuns, headRuns })) assert(n > 20, `${arm}: ${n}`);
+});
+
+Deno.test("initiatorTakesBillingProjection: live, booked business only", () => {
+  // The set both projection writers spelled by hand, frozen here as the oracle.
+  const skipped = ["draft", "canceled", "complete"];
+  assertEquals(INITIATOR_STATUSES.filter((status) => !initiatorTakesBillingProjection({ status })).sort(), [...skipped].sort());
 });

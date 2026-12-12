@@ -1,6 +1,6 @@
 /**
- * `INITIATOR_FIELD_FREEZE` and `CUSTODY_FIELD_FREEZE`, and their readers
- * (`utils/field-freeze.ts`): every class has a row, every row says who enforces
+ * Every freeze table's rows, and the readers of `INITIATOR_FIELD_FREEZE` and
+ * `CUSTODY_FIELD_FREEZE` (`utils/field-freeze.ts`): every class has a row, every row says who enforces
  * it, and each `frozen_when` freezes exactly when it says.
  */
 import { assert, assertEquals, assertThrows } from "@std/assert";
@@ -8,9 +8,12 @@ import {
   CUSTODY_FIELD_CLASSES,
   CUSTODY_FIELD_FREEZE,
   type CustodyStage,
+  type FreezeEnforcement,
   INITIATOR_FIELD_CLASSES,
   INITIATOR_FIELD_FREEZE,
   INITIATOR_STATUSES,
+  INVOICE_FIELD_FREEZE,
+  OOS_FIELD_FREEZE,
   type InitiatorFieldClass,
   type InitiatorStatus,
   PLAN_STAGES,
@@ -19,7 +22,7 @@ import {
   unitsPastPlan,
 } from "../src/schemas/mod.ts";
 import { assertInitiatorEdit, DocumentActionRefusal, initiatorActionsFor } from "../src/utils/document-actions.ts";
-import { custodyFieldIsFrozen, initiatorFieldIsFrozen } from "../src/utils/field-freeze.ts";
+import { custodyFieldIsFrozen, initiatorFieldIsFrozen, rowUnitsIn } from "../src/utils/field-freeze.ts";
 
 // ── the tables ───────────────────────────────────────────────────────
 
@@ -50,7 +53,8 @@ Deno.test("every refuse row names its refusing call sites, and each core/ one re
   const shape = /^[a-z0-9-]+\/[A-Za-z0-9_./-]+\.ts::.+$/;
   let refusing = 0;
   let resolved = 0;
-  for (const [cls, row] of [...Object.entries(INITIATOR_FIELD_FREEZE), ...Object.entries(CUSTODY_FIELD_FREEZE)]) {
+  const tables = [INVOICE_FIELD_FREEZE, INITIATOR_FIELD_FREEZE, CUSTODY_FIELD_FREEZE, OOS_FIELD_FREEZE];
+  for (const [cls, row] of tables.flatMap((t): [string, FreezeEnforcement][] => Object.entries(t))) {
     if (row.enforced !== "refuse") continue;
     refusing++;
     assert(row.enforced_by.length > 0, cls);
@@ -63,7 +67,7 @@ Deno.test("every refuse row names its refusing call sites, and each core/ one re
       resolved++;
     }
   }
-  assert(refusing >= 7 && resolved >= 1, `only ${refusing} refusing rows and ${resolved} core refs reached`);
+  assert(refusing >= 19 && resolved >= 1, `only ${refusing} refusing rows and ${resolved} core refs reached`);
 });
 
 // ── the initiator reader ─────────────────────────────────────────────
@@ -165,4 +169,14 @@ Deno.test("unitsPastPlan counts every stage but the plan's, returned and lost un
   const stages: Partial<Record<CustodyStage, number>> = { quoted: 1, committed: 2, staged: 4, held: 8, ended: 16, lost: 32 };
   assertEquals(unitsPastPlan(stages), 60);
   assertEquals(unitsPastPlan(Object.fromEntries(PLAN_STAGES.map((s) => [s, 5]))), 0);
+});
+
+Deno.test("rowUnitsIn: the ladder's received units, less staged units swapped out, plus units swapped in", () => {
+  const stages = { committed: 4, transit_to_holder: 1, staged: 2, held: 3, ended: 1, lost: 1 };
+  assertEquals(rowUnitsIn("outbound", stages), 8, "every stage past the plan");
+  assertEquals(rowUnitsIn("inbound", stages), 7, "a unit still arriving is not in");
+  assertEquals(rowUnitsIn("outbound", stages, { out: 1 }), 7);
+  assertEquals(rowUnitsIn("outbound", stages, { out: 5 }), 6, "only the staged units follow a swap");
+  assertEquals(rowUnitsIn("inbound", { staged: 5 }, { in: 2 }), 7, "a receipt row taking units from X holds them too");
+  assertEquals(rowUnitsIn("inbound", {}), 0);
 });

@@ -7,6 +7,8 @@
  * @module
  */
 import {
+  type BookingBreakdown,
+  type BookingLadderType,
   CUSTODY_FIELD_FREEZE,
   type CustodyFieldClass,
   INITIATOR_FIELD_FREEZE,
@@ -15,6 +17,7 @@ import {
   type Side,
   TERMINAL_ORDER_STATUSES,
 } from "../schemas/mod.ts";
+import { lineCustodyOfNet } from "./journal.ts";
 
 /**
  * One initiator line's facts. `received` and `touched` are optional because a
@@ -73,12 +76,31 @@ export function initiatorFieldIsFrozen(
 
 /** A custody row's quantity edit, as {@link custodyFieldIsFrozen} judges it. */
 export interface CustodyRowEdit {
-  /** Units the row has moved past the plan: `unitsPastPlan` of its stages, or the writer's own received count. */
+  /** Units that came in or went out at the row: {@link rowUnitsIn}. */
   units_in: number;
   /** The row's quantity before the edit. */
   quantity: number;
   /** The quantity the edit states; 0 when it removes the row. */
   next_quantity: number;
+}
+
+/**
+ * **How many units of this custody row are in: the floor under its quantity.**
+ * One count for a fulfillment row and a receipt row, the writers' and the
+ * editors' alike: the ladder's received units (`lineCustodyOfNet`), returned and
+ * lost ones included. On the inbound ladder a unit still in transit to CFS is not in.
+ *
+ * @param stages the row's own net custody by stage, never its booking's: two rows may share one
+ * @param swap units this same edit moves by a substitution: `out` to the row
+ *   standing in for this one, `in` from the row this one stands in for. Only
+ *   staged units follow a swap, so no more than the row's own come off.
+ */
+export function rowUnitsIn(
+  ladder: BookingLadderType,
+  stages: Readonly<Partial<BookingBreakdown>>,
+  swap: { out?: number; in?: number } = {},
+): number {
+  return lineCustodyOfNet(ladder, stages).received - Math.min(swap.out ?? 0, stages.staged ?? 0) + (swap.in ?? 0);
 }
 
 /**

@@ -727,8 +727,10 @@ export function stageIsHistory(stage: CustodyStage): boolean {
 
 /**
  * **Units of a breakdown that are past the plan** ({@link stageIsHistory}): units
- * already back, lost or damaged included, because they were handled. The floor a
- * custody row's quantity may not be lowered past (`CUSTODY_FIELD_FREEZE`).
+ * already back, lost or damaged included, because they were handled. The floor
+ * under a custody row's quantity is not this but `rowUnitsIn`
+ * (`@cfs/core/utils/field-freeze`): on the inbound ladder a unit in transit is
+ * past the plan and not yet in.
  */
 export function unitsPastPlan(stages: Readonly<Partial<Record<CustodyStage, number>>>): number {
   let n = 0;

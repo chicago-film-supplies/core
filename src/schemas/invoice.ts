@@ -55,6 +55,8 @@ import {
 } from "./price-formula.ts";
 import { checkItemsLineMoney, StatedCore, UnitsFromField } from "./_line-money.ts";
 import { deriveInvoiceStatus, invoiceIsFrozen, isVoided } from "./_invoice-freeze.ts";
+import type { FreezeEnforcement } from "./initiator-freeze.ts";
+import type { SidedCell } from "./sided.ts";
 import type {
   PurchaseBill,
   PurchaseDocumentProductItem,
@@ -319,35 +321,56 @@ export const INVOICE_FIELD_CLASSES: readonly [
 /** One of {@link INVOICE_FIELD_CLASSES}. */
 export type InvoiceFieldClass = typeof INVOICE_FIELD_CLASSES[number];
 
-/** When a field class freezes, and what Xero does with it once settled. */
-export interface InvoiceFieldFreezeContract {
+/**
+ * When a billing field class freezes:
+ *
+ * - `"frozen"` — while `invoiceIsFrozen` (`@cfs/core/utils/invoices`): a live
+ *   settlement or closure, or a `paid` / `credited` / `void` status.
+ * - `"void"` — only on a `void` document.
+ * - `"never"` — always editable.
+ */
+export type BillingFrozenWhen = "frozen" | "void" | "never";
+
+/** When a field class freezes, who refuses it, and what Xero does with it once settled. */
+export type InvoiceFieldFreezeContract = FreezeEnforcement & {
+  /** When the class freezes, per side: a supplier bill follows what Xero refuses on an ACCPAY. */
+  frozen_when: SidedCell<BillingFrozenWhen>;
   /**
-   * - `"frozen"` — while `invoiceIsFrozen` (`@cfs/core/utils/invoices`): a live
-   *   settlement or closure, or a `paid` / `credited` / `void` status.
-   * - `"void"` — only on a `void` document.
-   * - `"never"` — always editable.
+   * When it freezes on a payable CARD bill (`xero_document: "bank_transaction"`)
+   * instead: a reconciled SPEND, which Xero refuses every edit to (billing ruling
+   * 260). Its tracking alone stays editable, saved in CFS only.
    */
-  frozen_when: "frozen" | "void" | "never";
+  card_bill_frozen_when: BillingFrozenWhen;
   /**
    * Does Xero accept a change to this class on a document it holds a payment or
-   * credit allocation against? Read by the Xero edit push, which on a settled
-   * document may push only when every changed class says `true`.
+   * credit allocation against, per side (ACCREC, ACCPAY)? Read by the Xero edit
+   * push, which on a settled document may push only when every changed class says
+   * `true`, and by `billingFieldLock`. A card bill takes no edit at all, whatever
+   * this says, so read it through `xeroAcceptsOnSettled` (`@cfs/core/utils/invoices`)
+   * and never as a truthy value: the cell is an object.
    *
-   * `true` only where an edit Xero has ALREADY ACCEPTED shows it: tracking-only
-   * edits on paid invoices (2026-10-26, from prod history, including #1689 with
-   * a payment and a credit allocation) and on a paid ACCPAY (BILL-267, probed
-   * 2026-11-08). They were accepted only in the shape that GETs the document and
-   * round-trips Xero's own lines by `LineItemID`, changing nothing but
-   * `Tracking`. `false` is "not shown", which is not "refused" — it keeps the
-   * push at its manual seam.
+   * `true` only where an edit Xero has ALREADY ACCEPTED shows it:
+   *
+   * - **tracking**, both sides: paid invoices (2026-10-26, from prod history,
+   *   including #1689 with a payment and a credit allocation) and a paid ACCPAY
+   *   (BILL-267, 2026-11-08). Accepted only in the shape that GETs the document
+   *   and round-trips Xero's own lines by `LineItemID`.
+   * - **counterparty and text on an ACCPAY**: contact, reference, due date and
+   *   line description, each changed alone on a paid bill and re-read
+   *   (2026-12-11). The same probe saw `date` refused.
+   *
+   * `false` is "not shown", which is not "refused": it keeps the push at its
+   * manual seam. ACCREC text and counterparty have not been probed. Xero opened
+   * paid bills to edits of "non financial fields" (changelog, 2026-03-19), so line
+   * money is not among them; it does not say which the account is.
    */
-  xero_accepts_on_settled: boolean;
+  xero_takes_settled_edit: SidedCell<boolean>;
   /**
    * The document and line keys in the class, per side: a bill line also states its
-   * `amount_cents`, and the rule does not differ. Typed against the stored shapes, so
-   * a misspelled member is a compile error rather than a field that never
-   * freezes. Descriptive for `line_money`: the writers decide that class over
-   * the REBUILT lines, not by comparing these keys.
+   * `amount_cents`. Typed against the stored shapes, so a misspelled member is a
+   * compile error rather than a field that never freezes. Descriptive for
+   * `line_money`: the writers decide that class over the REBUILT lines, not by
+   * comparing these keys.
    */
   members: {
     receivable: readonly (keyof Invoice | keyof InvoiceDocLineItemType)[];
@@ -358,16 +381,24 @@ export interface InvoiceFieldFreezeContract {
       | keyof PurchaseDocumentReplacementItem
     )[];
   };
-}
+};
+
+/** The one assert per writer that refuses every frozen class: one judge (`frozenBillingChanges`) decides them all. */
+const BILLING_EDIT_REFUSERS: readonly [string, ...string[]] = [
+  'api-cloudrun/src/services/invoices.ts::assertBillingEdit("receivable"',
+  'api-cloudrun/src/services/purchaseBills.ts::assertBillingEdit("payable"',
+];
 
 /**
  * **The one field-class freeze table**, for invoices and supplier bills. The
  * writers' refusals, the offers (`edit_items.frozen_classes`) and the Xero edit
- * pushes all read it, through `invoiceFieldIsFrozen` (`@cfs/core/utils/invoices`).
+ * pushes all read it, through `invoiceFieldIsFrozen` and `billingFieldLock`
+ * (`@cfs/core/utils/invoices`).
  *
- * **The rule follows Xero's** (owner, 2026-10-26): the account is locked once
- * settled; tracking stays editable on a settled document, because Xero accepts a
- * tracking-only edit there, and freezes only on `void`.
+ * **The rule follows Xero's** (owner, 2026-10-26; bills, 2026-12-11). Once a
+ * payment or credit is on it, an invoice's counterparty, date, line money and
+ * accounts are locked. A bill's counterparty is not: Xero takes a new contact on a
+ * paid ACCPAY. Tracking stays editable and freezes only on `void`.
  *
  * ⚠️ `text` is `"never"`, and the document-level initiator → billing sync must
  * NOT route through it: that sync freezes the whole document on
@@ -378,37 +409,69 @@ export const INVOICE_FIELD_FREEZE: Readonly<
   Record<InvoiceFieldClass, InvoiceFieldFreezeContract>
 > = {
   counterparty: {
-    frozen_when: "frozen",
-    xero_accepts_on_settled: false,
+    frozen_when: {
+      receivable: "frozen",
+      payable: "void",
+      kind: "xero_forced",
+      reason: "Xero takes a new contact on a paid ACCPAY (probed 2026-12-11); on a paid ACCREC it is not shown",
+    },
+    card_bill_frozen_when: "frozen",
+    xero_takes_settled_edit: {
+      receivable: false,
+      payable: true,
+      kind: "xero_forced",
+      reason: "a paid ACCPAY took a contact change (probed 2026-12-11); an ACCREC has not been probed",
+    },
+    enforced: "refuse",
+    enforced_by: BILLING_EDIT_REFUSERS,
     members: { receivable: ["counterparty"], payable: ["counterparty"] },
   },
   date: {
-    frozen_when: "frozen",
-    xero_accepts_on_settled: false,
+    frozen_when: { same: "frozen" },
+    card_bill_frozen_when: "frozen",
+    xero_takes_settled_edit: { same: false },
+    enforced: "refuse",
+    enforced_by: BILLING_EDIT_REFUSERS,
     members: { receivable: ["date"], payable: ["date"] },
   },
   line_money: {
-    frozen_when: "frozen",
-    xero_accepts_on_settled: false,
+    frozen_when: { same: "frozen" },
+    card_bill_frozen_when: "frozen",
+    xero_takes_settled_edit: { same: false },
+    enforced: "refuse",
+    enforced_by: BILLING_EDIT_REFUSERS,
     members: {
       receivable: ["quantity", "price", "uid_tax_class", "uid_tax_class_override"],
       payable: ["quantity", "amount_cents", "price", "uid_tax_class", "uid_tax_class_override"],
     },
   },
   ledger_account: {
-    frozen_when: "frozen",
-    xero_accepts_on_settled: false,
+    frozen_when: { same: "frozen" },
+    card_bill_frozen_when: "frozen",
+    xero_takes_settled_edit: { same: false },
+    enforced: "refuse",
+    enforced_by: BILLING_EDIT_REFUSERS,
     members: { receivable: ["ledger_account"], payable: ["ledger_account"] },
   },
   tracking: {
-    frozen_when: "void",
-    xero_accepts_on_settled: true,
+    frozen_when: { same: "void" },
+    card_bill_frozen_when: "void",
+    xero_takes_settled_edit: { same: true },
+    enforced: "refuse",
+    enforced_by: BILLING_EDIT_REFUSERS,
     members: { receivable: ["uid_tracking_category"], payable: ["uid_tracking_category"] },
   },
   text: {
-    frozen_when: "never",
-    // Not shown either way: the accepted settled edits changed only Tracking.
-    xero_accepts_on_settled: false,
+    frozen_when: { same: "never" },
+    card_bill_frozen_when: "frozen",
+    xero_takes_settled_edit: {
+      receivable: false,
+      payable: true,
+      kind: "xero_forced",
+      reason: "a paid ACCPAY took a reference, due date and line description change (probed 2026-12-11); an ACCREC has not been probed",
+    },
+    enforced: "refuse",
+    enforced_by: ['api-cloudrun/src/services/purchaseBills.ts::assertBillingEdit("payable"'],
     members: {
       receivable: ["reference", "subject", "due_date", "name", "description"],
       payable: ["reference", "subject", "due_date", "name", "description"],

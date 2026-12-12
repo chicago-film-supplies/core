@@ -2,16 +2,16 @@
  * **Which frozen field classes an edit of a billing document would change** —
  * the one judge, for an invoice and a bill (billing rulings 280, 299). It reads
  * `INVOICE_FIELD_FREEZE` (`../schemas/invoice.ts`) through `invoiceFieldIsFrozen`, so
- * a settled document refuses the same classes on both sides: its counterparty,
- * its date, its line money and its accounts. Its tracking freezes only when it
- * is void, and its text (reference, subject, due date, names) never.
+ * what a settled document refuses is the table's answer and never this module's:
+ * on both sides its date, its line money and its accounts, and on an invoice its
+ * counterparty too. {@link assertBillingEdit} is the refusal every writer throws.
  *
  * 🔴 **Compared by VALUE, never by key presence.** The manager sends whole
  * documents, so an unchanged date, counterparty or line rides beside the one
  * field that moved, and a presence test would refuse every echo.
  *
  * ```ts
- * import { frozenBillingChanges, frozenBillingMessage } from "@cfs/core/utils/billing-freeze";
+ * import { assertBillingEdit, frozenBillingChanges } from "@cfs/core/utils/billing-freeze";
  * ```
  *
  * @module
@@ -23,17 +23,13 @@ import {
   type InvoiceStatusType,
   type Side,
 } from "../schemas/mod.ts";
-import { ACTION_SIDES } from "./document-actions.ts";
-import { invoiceFieldIsFrozen, type InvoiceSettledTotals } from "./invoices.ts";
+import { ACTION_SIDES, DocumentActionRefusal } from "./document-actions.ts";
+import { type FreezableBillingDocuments, invoiceFieldIsFrozen } from "./invoices.ts";
 import { pairItemsAcrossRebuild, type PathedItem } from "./item-pairing.ts";
 import { sameSharedValue } from "./shared-fields.ts";
 
-/** A stored billing document, as the judge reads it. */
-export interface FreezableBilling {
-  status: InvoiceStatusType;
-  totals: InvoiceSettledTotals;
-  items: readonly PathedItem[];
-}
+/** A stored billing document, as the judge reads it: the freeze's own facts and the rows. */
+export type FreezableBilling<S extends Side> = FreezableBillingDocuments[S] & { items: readonly PathedItem[] };
 
 /** A billing line's money surface. */
 interface MoneyLine {
@@ -94,12 +90,12 @@ function sameField(a: unknown, b: unknown): boolean {
  * is compared with the row it was. A NEW row changes no class but the money.
  * Pass rows already PRICED: their money is compared as stored.
  */
-export function frozenBillingChanges(
-  side: Side,
-  stored: FreezableBilling,
+export function frozenBillingChanges<S extends Side>(
+  side: S,
+  stored: FreezableBilling<S>,
   next: { items?: readonly PathedItem[] },
 ): InvoiceFieldClass[] {
-  const classes = INVOICE_FIELD_CLASSES.filter((cls) => invoiceFieldIsFrozen(stored, cls));
+  const classes = INVOICE_FIELD_CLASSES.filter((cls) => invoiceFieldIsFrozen(side, stored, cls));
   if (classes.length === 0) return [];
   const pairs: [object, object][] = [];
   if (next.items !== undefined) {
@@ -137,4 +133,22 @@ export function frozenBillingMessage(side: Side, doc: { status: InvoiceStatusTyp
     ? `the ${nouns.billing} is void, so its ${names} cannot change`
     : `the ${nouns.billing} has a payment or ${nouns.credit} on it, so its ${names} cannot change; ` +
       `take that off first, or void the ${nouns.billing} and make a new one`;
+}
+
+/**
+ * **Refuse an edit that would change a frozen field class of an invoice or a
+ * bill** ({@link frozenBillingChanges}). The billing twin of `assertInitiatorEdit`:
+ * apart from `assertBillingAction` because it judges the edited document and not
+ * an offer. Operator routes only; pass the document as it would be stored, priced.
+ *
+ * @throws DocumentActionRefusal naming every frozen class the edit changes.
+ */
+export function assertBillingEdit<S extends Side>(
+  side: S,
+  stored: FreezableBilling<S> & { number: number },
+  next: { items?: readonly PathedItem[] },
+): void {
+  const classes = frozenBillingChanges(side, stored, next);
+  if (classes.length === 0) return;
+  throw new DocumentActionRefusal("edit_items", `${ACTION_SIDES[side].nouns.billing} ${stored.number}: ${frozenBillingMessage(side, stored, classes)}`);
 }

@@ -1268,6 +1268,12 @@ export {
   type CustodyFieldClass,
   type CustodyFieldFreezeContract,
 } from "./custody-freeze.ts";
+export {
+  OOS_FIELD_CLASSES,
+  OOS_FIELD_FREEZE,
+  type OOSFieldClass,
+  type OOSFieldFreezeContract,
+} from "./out-of-service-freeze.ts";
 
 export {
   ACCEPTS_PAYMENT_STATUSES,
@@ -1280,6 +1286,7 @@ export {
   INVOICE_FIELD_CLASSES,
   INVOICE_FIELD_FREEZE,
   type InvoiceFieldClass,
+  type BillingFrozenWhen,
   type InvoiceFieldFreezeContract,
   InvoiceDocDestination,
   InvoiceDestinationInput,

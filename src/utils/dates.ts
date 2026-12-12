@@ -903,6 +903,17 @@ function windowsAdjacent(earlierEnd: string, laterStart: string, holidays: reado
   return countCfsBusinessDays(from, to, [...holidays]).days === 0;
 }
 
+/**
+ * **Are this pair's charge windows frozen?** They are on a pair that opens a
+ * date-extension section (a divider carrying `path_extension_for`): its days are
+ * the days added past what was billed, so they are derived and never edited. Its
+ * possession dates may still move. Read by {@link applyDateEdit}, and by a writer
+ * that takes windows as stated.
+ */
+export function chargeWindowsAreFrozen(pair: Pick<DateEditContext, "extension">): boolean {
+  return pair.extension === true;
+}
+
 /** Order, overlap, adjacency and walkability — the checks a stored pair must pass. */
 function checkWindows(
   windows: readonly ChargeWindowLike[],
@@ -963,7 +974,7 @@ export function applyDateEdit<D extends ChargeDates>(
 
   const editsWindows = edit.type === "set_window" || edit.type === "set_window_days" ||
     edit.type === "add_window" || edit.type === "remove_window" || edit.type === "reset_windows";
-  if (ctx.extension && editsWindows) return { error: "extension_window" };
+  if (editsWindows && chargeWindowsAreFrozen(ctx)) return { error: "extension_window" };
 
   /** Move possession, then apply both follow rules against `prev`. */
   const moveP = (delivery: string | null | undefined, collection: string | null | undefined): void => {

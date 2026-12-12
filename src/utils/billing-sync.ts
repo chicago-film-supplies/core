@@ -9,6 +9,8 @@
  * - {@link emptiedBilling} — a sync left it billing nothing.
  * - {@link cancelOnBilling} — its initiator was canceled.
  * - {@link resyncRefusal} — may an operator discard its overrides.
+ * - {@link initiatorTakesBillingProjection} — may a line only billing carries reach
+ *   the initiator's custody document.
  *
  * Pure. A void is the writer's: it keeps the document's lines and totals as the
  * record of what was voided. Every arm that would void asks the operator's
@@ -23,6 +25,8 @@
  * @module
  */
 import {
+  BOOKS_NOTHING_ORDER_STATUSES,
+  type InitiatorStatus,
   INVOICE_FIELD_FREEZE,
   type Invoice,
   type InvoiceStatusType,
@@ -30,6 +34,7 @@ import {
   type Purchase,
   type PurchaseBill,
   type Side,
+  TERMINAL_ORDER_STATUSES,
 } from "../schemas/mod.ts";
 import {
   ACTION_SIDES,
@@ -403,4 +408,16 @@ export function resyncRefusal(
     return `only a draft ${noun} can be resynced whole; choose the lines to resync instead`;
   }
   return null;
+}
+
+// ── The way back: billing-only lines (custody ruling 215) ────────────
+
+/**
+ * **May a line only a billing document carries be projected onto this order's
+ * fulfillment or this purchase's receipt?** One rule, both sides: not where the
+ * initiator books nothing (`draft`, `canceled`), and not on finished business,
+ * because a new open booking would reopen a `complete` one.
+ */
+export function initiatorTakesBillingProjection(initiator: { status: InitiatorStatus }): boolean {
+  return !BOOKS_NOTHING_ORDER_STATUSES.includes(initiator.status) && !TERMINAL_ORDER_STATUSES.includes(initiator.status);
 }

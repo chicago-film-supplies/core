@@ -106,8 +106,10 @@ import {
   isLineItemType,
   OrderSchema,
   SETTLEMENT_CONTRACTS,
+  type PurchaseBill,
   type Side,
   SIDE_OF_COLLECTION,
+  sidedValue,
   withRowSourcePath,
 } from "../schemas/mod.ts";
 import { fromCentsBig, roundDivHalfAwayFromZero } from "./money.ts";
@@ -267,26 +269,66 @@ export {
   isPaidUp,
 } from "../schemas/_invoice-freeze.ts";
 
+/** What the billing freeze readers take, per side. A bill states which Xero document it is: a card bill freezes by its own column. */
+export interface FreezableBillingDocuments {
+  receivable: { status: InvoiceStatusType; totals: InvoiceSettledTotals };
+  payable: { status: InvoiceStatusType; totals: InvoiceSettledTotals } & Pick<PurchaseBill, "xero_document">;
+}
+
+/** A payable bill a card paid: a reconciled Xero bank transaction, not an ACCPAY. */
+function isCardBill(doc: FreezableBillingDocuments[Side]): boolean {
+  return "xero_document" in doc && doc.xero_document === "bank_transaction";
+}
+
 /**
- * **May an operator still change fields of this class on this invoice?** — the
- * accessor over `INVOICE_FIELD_FREEZE` (`@cfs/core/schemas`), and the only way
- * to read it. `true` means frozen.
+ * **May an operator still change fields of this class on this invoice or
+ * bill?** — the accessor over `INVOICE_FIELD_FREEZE` (`@cfs/core/schemas`), and
+ * the only way to read its freeze columns. `true` means frozen.
  *
  * A `"frozen"` class follows {@link invoiceIsFrozen}, a `"void"` class freezes
- * only on a void invoice, and a `"never"` class is always editable.
+ * only on a void document, and a `"never"` class is always editable.
  */
-export function invoiceFieldIsFrozen(
-  invoice: { status: InvoiceStatusType; totals: InvoiceSettledTotals },
-  cls: InvoiceFieldClass,
-): boolean {
-  switch (INVOICE_FIELD_FREEZE[cls].frozen_when) {
+export function invoiceFieldIsFrozen<S extends Side>(side: S, doc: FreezableBillingDocuments[S], cls: InvoiceFieldClass): boolean {
+  const row = INVOICE_FIELD_FREEZE[cls];
+  switch (isCardBill(doc) ? row.card_bill_frozen_when : sidedValue(row.frozen_when, side)!) {
     case "frozen":
-      return invoiceIsFrozen(invoice);
+      return invoiceIsFrozen(doc);
     case "void":
-      return invoice.status === "void";
+      return doc.status === "void";
     case "never":
       return false;
   }
+}
+
+/**
+ * **Does Xero take a change to this class on a document it holds a payment or
+ * credit against?** The one reader of `INVOICE_FIELD_FREEZE`'s
+ * `xero_takes_settled_edit`, for the settled edit push. A card bill takes none.
+ */
+export function xeroAcceptsOnSettled<S extends Side>(side: S, doc: FreezableBillingDocuments[S], cls: InvoiceFieldClass): boolean {
+  return !isCardBill(doc) && sidedValue(INVOICE_FIELD_FREEZE[cls].xero_takes_settled_edit, side)!;
+}
+
+/** Why a field is locked in an editor: {@link billingFieldLock}. */
+export type BillingFieldLock =
+  /** The API refuses the change ({@link invoiceFieldIsFrozen}). */
+  | "frozen"
+  /** The API takes it, but the document is settled and Xero is not known to, so CFS and Xero would disagree. */
+  | "not_taken_by_xero";
+
+/**
+ * **Should an editor lock this field, and why?** (billing ruling 258), or `null`
+ * when it may be edited. Wider than {@link invoiceFieldIsFrozen} on purpose: a
+ * settled invoice's subject is not frozen, but its edit would reach only the
+ * push's manual seam.
+ *
+ * A card bill's tracking is saved in CFS only (billing ruling 260), so Xero not
+ * taking it locks nothing.
+ */
+export function billingFieldLock<S extends Side>(side: S, doc: FreezableBillingDocuments[S], cls: InvoiceFieldClass): BillingFieldLock | null {
+  if (invoiceFieldIsFrozen(side, doc, cls)) return "frozen";
+  if (isCardBill(doc) || !invoiceIsFrozen(doc)) return null;
+  return xeroAcceptsOnSettled(side, doc, cls) ? null : "not_taken_by_xero";
 }
 
 /**

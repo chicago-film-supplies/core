@@ -421,6 +421,8 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "invoiceHasMoneySettlement",
     "invoiceIsFrozen",
     "invoiceFieldIsFrozen", // its per-class form over INVOICE_FIELD_FREEZE — same reason
+    "billingFieldLock", // the editor's lock over the same table
+    "xeroAcceptsOnSettled", // the edit push's question
     "billingIsLive", // the one billing liveness rule — a template reads the document's stored totals
     "purchaseBillIsLive", // the one bill liveness rule — a template reads a bill's stored totals
     "purchaseCreditIsLive", // its supplier-credit twin, same reason
@@ -706,8 +708,8 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // Listed in UTIL_MODULES only so the drift guard sees its exports.
   // `utils/billing-freeze.ts` judges what an EDIT of a settled document may change.
   // `utils/billing-sync.ts` decides what an initiator's edit or cancel does to a billing document.
-  "billing-sync": ["cancelOnBilling", "emptiedBilling", "mergeBillingHead", "resyncRefusal", "syncInitiatorToBilling"],
-  "billing-freeze": ["billingLineMoneyAgrees", "frozenBillingChanges", "frozenBillingMessage"],
+  "billing-sync": ["cancelOnBilling", "emptiedBilling", "mergeBillingHead", "initiatorTakesBillingProjection", "resyncRefusal", "syncInitiatorToBilling"],
+  "billing-freeze": ["assertBillingEdit", "billingLineMoneyAgrees", "frozenBillingChanges", "frozenBillingMessage"],
   // `utils/billing-remainder.ts` builds what is LEFT to bill on every source of a
   // billing document from each source's account over all its sibling documents
   // (one-document-model 6e-0d2); a template renders one document and holds none
@@ -886,6 +888,10 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   "out-of-service": [
     "deriveOOSStatus",
     "emptyOOSBreakdown",
+    // The record's freeze: an edit's question, as `field-freeze` below.
+    "oosEditRefusal",
+    "oosEditReopens",
+    "oosFieldIsFrozen",
     "sumOOSBreakdown",
   ],
   // Write-path rules (api-cloudrun#1210): the price of a receipt or bill item,
@@ -1101,7 +1107,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   ],
   // `utils/field-freeze.ts` answers whether a field is still EDITABLE: the
   // initiator and custody twins of `invoiceFieldIsFrozen`, denied for its reason.
-  "field-freeze": ["custodyFieldIsFrozen", "initiatorFieldIsFrozen"],
+  "field-freeze": ["custodyFieldIsFrozen", "initiatorFieldIsFrozen", "rowUnitsIn"],
   // `utils/line-edit.ts` (one-document-model ruling 191) judges an operator's edit
   // to a stored line before it is written. A template renders a document whose
   // edits were all judged already, so nothing here belongs in a render context.
@@ -1165,6 +1171,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   dates: [
     "addChicagoDays",
     "applyDateEdit",
+    "chargeWindowsAreFrozen",
     "canonicalChargeWindows",
     "chicagoDaysBetween",
     "chicagoToday",

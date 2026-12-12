@@ -66,7 +66,7 @@ const classCatalogRules: CollectionRule[] = [
     invariant:
       "A new rate of a code must reach every order that still re-resolves its tax NOW rather than on whatever write happens to come next; frozen orders keep the rate they were quoted and billed at. The successor of the retired `supersede-tax:recompute-live-orders`.",
     trigger:
-      "POST /taxes-codes/{uid}/rates — coalesced Cloud Task over REPRICEABLE_ORDER_STATUSES (draft, quoted, reserved), unconditionally: a no-op recompute writes nothing. ⚠️ It lands whatever drift was ALREADY pending on every live order, not only those resolving this code — measure that before adding a rate.",
+      "POST /taxes-codes/{uid}/rates — coalesced Cloud Task over REPRICEABLE_ORDER_STATUSES (every order that is not complete or canceled), unconditionally: a no-op recompute writes nothing. ⚠️ It lands whatever drift was ALREADY pending on every live order, not only those resolving this code — measure that before adding a rate.",
     fields: RECOMPUTE_FIELDS,
   },
   {

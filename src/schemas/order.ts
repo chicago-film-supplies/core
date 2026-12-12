@@ -100,9 +100,9 @@ void _orderIsInitiator;
  * - `authored` — an operator sets it (`INITIATOR_USER_STATUSES`); otherwise it
  *   is read off the bookings (`INITIATOR_COMPUTED_STATUSES`).
  * - `allocates` — bookings claim specific shelf units (the allocator runs).
- * - `frozen` — the order is finished business: its stored days and taxes stand.
+ * - `frozen` — the order is finished business: its stored days and taxes stand,
+ *   and no tax or rate change reprices it ({@link REPRICEABLE_ORDER_STATUSES}).
  *   Not an edit lock: what an edit may change is `INITIATOR_FIELD_FREEZE`'s answer.
- * - `repriceable` — a tax or rate change may reprice the order's lines.
  * - `billable` — a Xero quote is live for it.
  * - `planBucket` — where a booking's unstarted units sit; `null` books nothing.
  * - `asBookingStatus` — the status a fresh booking takes; `null` writes none.
@@ -113,7 +113,6 @@ export interface OrderStatusTraits {
   authored: boolean;
   allocates: boolean;
   frozen: boolean;
-  repriceable: boolean;
   billable: boolean;
   planBucket: "quoted" | "committed" | null;
   asBookingStatus: BookingStatusType | null;
@@ -137,7 +136,6 @@ function orderStatusRow(
     authored: ladder.authored,
     allocates: own.allocates,
     frozen: own.frozen,
-    repriceable: own.repriceable,
     billable: own.billable,
     planBucket: ladder.plan_stage,
     asBookingStatus: ladder.booking_status,
@@ -153,19 +151,19 @@ function orderStatusRow(
  * `authored`, `planBucket`, `asBookingStatus` and `booksNothing` are DERIVED
  * from `CUSTODY_LADDERS.outbound.initiator_statuses` (`orderStatusRow`): the
  * ladder is their one author, shared with the purchase, so only the order's
- * own five traits are written here.
+ * own four traits are written here.
  *
  * ⚠️ **`complete`'s plan bucket is `committed`** (decision 2): a complete order
  * reopened by a raise books the raise as committed work, and the order re-derives
  * `active`. Its stored custody is kept, never re-projected.
  */
 export const ORDER_STATUS_TRAITS: Readonly<Record<OrderStatusType, OrderStatusTraits>> = {
-  draft: orderStatusRow("draft", { allocates: false, frozen: false, repriceable: true, billable: false, cardBearing: false }),
-  quoted: orderStatusRow("quoted", { allocates: false, frozen: false, repriceable: true, billable: true, cardBearing: true }),
-  committed: orderStatusRow("committed", { allocates: false, frozen: false, repriceable: true, billable: true, cardBearing: true }),
-  active: orderStatusRow("active", { allocates: true, frozen: false, repriceable: false, billable: true, cardBearing: true }),
-  complete: orderStatusRow("complete", { allocates: false, frozen: true, repriceable: false, billable: true, cardBearing: true }),
-  canceled: orderStatusRow("canceled", { allocates: false, frozen: true, repriceable: false, billable: false, cardBearing: false }),
+  draft: orderStatusRow("draft", { allocates: false, frozen: false, billable: false, cardBearing: false }),
+  quoted: orderStatusRow("quoted", { allocates: false, frozen: false, billable: true, cardBearing: true }),
+  committed: orderStatusRow("committed", { allocates: false, frozen: false, billable: true, cardBearing: true }),
+  active: orderStatusRow("active", { allocates: true, frozen: false, billable: true, cardBearing: true }),
+  complete: orderStatusRow("complete", { allocates: false, frozen: true, billable: true, cardBearing: true }),
+  canceled: orderStatusRow("canceled", { allocates: false, frozen: true, billable: false, cardBearing: false }),
 };
 
 /** The statuses whose `trait` is true, in {@link ORDER_STATUSES} order. */
@@ -200,8 +198,16 @@ export const ORDER_STATUS_AS_BOOKING_STATUS: Readonly<Record<OrderStatusType, Bo
 /** Finished business, `{complete, canceled}` (`frozen`): stored days and taxes stand. */
 export const TERMINAL_ORDER_STATUSES: readonly OrderStatusType[] = statusesWhere("frozen");
 
-/** A tax or rate change may reprice these (`repriceable`): `{draft, quoted, committed}`. */
-export const REPRICEABLE_ORDER_STATUSES: readonly OrderStatusType[] = statusesWhere("repriceable");
+/**
+ * A tax or rate change may reprice these: every status but finished business
+ * ({@link TERMINAL_ORDER_STATUSES}), so `{draft, quoted, committed, active}`.
+ *
+ * The complement, not a trait of its own: whether a status keeps its stored days
+ * (`INITIATOR_FIELD_FREEZE.line_days`) and whether a rate change may move its
+ * money are one question. As two columns they disagreed on `active`, which was
+ * neither repriceable nor frozen until 2026-12-11 (owner).
+ */
+export const REPRICEABLE_ORDER_STATUSES: readonly OrderStatusType[] = ORDER_STATUSES.filter((s) => !ORDER_STATUS_TRAITS[s].frozen);
 
 /** These carry live event cards (`cardBearing`): `{quoted, committed, active, complete}`. */
 export const CARD_BEARING_ORDER_STATUSES: readonly OrderStatusType[] = statusesWhere("cardBearing");

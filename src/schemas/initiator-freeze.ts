@@ -8,9 +8,10 @@
  * so the writers' refusals, the offers (`edit_items.frozen_classes`) and the
  * manager's locks are one answer.
  *
- * Three tables rather than one because the roles read different facts: billing
- * reads settled money, an initiator its status and each line's custody and
- * billing, a custody document each row's stages.
+ * One table per role rather than one for all, because the roles read different
+ * facts: billing reads settled money, an initiator its status and each line's
+ * custody and billing, a custody document each row's stages, and an
+ * out-of-service record (`schemas/out-of-service-freeze.ts`) its closed statuses.
  *
  * @module
  */

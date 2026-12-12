@@ -349,6 +349,12 @@
           "doc": "The `billing` collection on side `S`."
         },
         {
+          "kind": "typeAlias",
+          "name": "BillingFrozenWhen",
+          "declaration": "type BillingFrozenWhen = \"frozen\" | \"void\" | \"never\";",
+          "doc": "When a billing field class freezes:\n\n- `\"frozen\"` — while `invoiceIsFrozen` (`@cfs/core/utils/invoices`): a live\n  settlement or closure, or a `paid` / `credited` / `void` status.\n- `\"void\"` — only on a `void` document.\n- `\"never\"` — always editable."
+        },
+        {
           "kind": "variable",
           "name": "BillingLineRef",
           "declaration": "const BillingLineRef: z.ZodType<BillingLineRefType>;",
@@ -3046,7 +3052,7 @@
           "kind": "variable",
           "name": "INVOICE_FIELD_FREEZE",
           "declaration": "const INVOICE_FIELD_FREEZE: Readonly<Record<InvoiceFieldClass, InvoiceFieldFreezeContract>>;",
-          "doc": "**The one field-class freeze table**, for invoices and supplier bills. The\nwriters' refusals, the offers (`edit_items.frozen_classes`) and the Xero edit\npushes all read it, through `invoiceFieldIsFrozen` (`@cfs/core/utils/invoices`).\n\n**The rule follows Xero's** (owner, 2026-10-26): the account is locked once\nsettled; tracking stays editable on a settled document, because Xero accepts a\ntracking-only edit there, and freezes only on `void`.\n\n⚠️ `text` is `\"never\"`, and the document-level initiator → billing sync must\nNOT route through it: that sync freezes the whole document on\n`invoiceIsFrozen`. Reading the text class there would let an order edit\nrewrite a paid invoice's subject."
+          "doc": "**The one field-class freeze table**, for invoices and supplier bills. The\nwriters' refusals, the offers (`edit_items.frozen_classes`) and the Xero edit\npushes all read it, through `invoiceFieldIsFrozen` and `billingFieldLock`\n(`@cfs/core/utils/invoices`).\n\n**The rule follows Xero's** (owner, 2026-10-26; bills, 2026-12-11). Once a\npayment or credit is on it, an invoice's counterparty, date, line money and\naccounts are locked. A bill's counterparty is not: Xero takes a new contact on a\npaid ACCPAY. Tracking stays editable and freezes only on `void`.\n\n⚠️ `text` is `\"never\"`, and the document-level initiator → billing sync must\nNOT route through it: that sync freezes the whole document on\n`invoiceIsFrozen`. Reading the text class there would let an order edit\nrewrite a paid invoice's subject."
         },
         {
           "kind": "variable",
@@ -3319,10 +3325,10 @@
           "doc": "One of {@link INVOICE_FIELD_CLASSES}."
         },
         {
-          "kind": "interface",
+          "kind": "typeAlias",
           "name": "InvoiceFieldFreezeContract",
-          "declaration": "interface InvoiceFieldFreezeContract {\n  frozen_when: \"frozen\" | \"void\" | \"never\";\n  xero_accepts_on_settled: boolean;\n  members: typeLiteral;\n}",
-          "doc": "When a field class freezes, and what Xero does with it once settled."
+          "declaration": "type InvoiceFieldFreezeContract = FreezeEnforcement & typeLiteral;",
+          "doc": "When a field class freezes, who refuses it, and what Xero does with it once settled."
         },
         {
           "kind": "typeAlias",
@@ -4208,6 +4214,18 @@
         },
         {
           "kind": "typeAlias",
+          "name": "OOSFieldClass",
+          "declaration": "type OOSFieldClass = indexedAccess;",
+          "doc": "One of {@link OOS_FIELD_CLASSES}."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "OOSFieldFreezeContract",
+          "declaration": "type OOSFieldFreezeContract = FreezeEnforcement & typeLiteral;",
+          "doc": "When an out-of-service field class freezes, what a writer then does, and what it covers."
+        },
+        {
+          "kind": "typeAlias",
           "name": "OOSFlagReasonType",
           "declaration": "type OOSFlagReasonType = indexedAccess;",
           "doc": "A reason a unit can be flagged for on a shelf."
@@ -4292,6 +4310,18 @@
         },
         {
           "kind": "variable",
+          "name": "OOS_FIELD_CLASSES",
+          "declaration": "const OOS_FIELD_CLASSES: readonly [\"breakdown\", \"reason\", \"status\", \"supplier\", \"dates\", \"destination\"];",
+          "doc": "The classes an out-of-service record's editable fields fall into.\n\nExplicit tuple type rather than `as const` alone: core#43 is JSR's npm\n`.d.ts` emit truncating an inferred tuple."
+        },
+        {
+          "kind": "variable",
+          "name": "OOS_FIELD_FREEZE",
+          "declaration": "const OOS_FIELD_FREEZE: Readonly<Record<OOSFieldClass, OOSFieldFreezeContract>>;",
+          "doc": "**The one freeze table for out-of-service records.** A closed record's\nmovements are in the ledger, so nothing on it changes until it is reopened\n(supplier, dates and destination: owner, 2026-12-11).\n\nIts owner (`hire`) is not a class: an owner change moves only open units, and a\nclosed record has none (`planOwnerChange`)."
+        },
+        {
+          "kind": "variable",
           "name": "OOS_FLAG_REASONS",
           "declaration": "const OOS_FLAG_REASONS: \"cleaning\" | \"damaged\" | \"maintenance\"[];",
           "doc": "The reasons a unit can be FLAGGED for while it stays on a shelf — every\nreason but `lost`. Owner, 2026-09-25: a lost unit is on no shelf anywhere,\nwhile a damaged, cleaning or maintenance unit has a location. So `lost` is a\nPLACE (the unit stands at its out-of-service record) and these three are a\nSTATE. The `flag` movement and an in-place reason edit take these only."
@@ -4336,7 +4366,7 @@
           "kind": "variable",
           "name": "ORDER_STATUS_TRAITS",
           "declaration": "const ORDER_STATUS_TRAITS: Readonly<Record<OrderStatusType, OrderStatusTraits>>;",
-          "doc": "The table. `Record<OrderStatusType, …>`, so a new status is a compile error\nhere rather than a silent fall-through in a dozen sets.\n\n`authored`, `planBucket`, `asBookingStatus` and `booksNothing` are DERIVED\nfrom `CUSTODY_LADDERS.outbound.initiator_statuses` (`orderStatusRow`): the\nladder is their one author, shared with the purchase, so only the order's\nown five traits are written here.\n\n⚠️ **`complete`'s plan bucket is `committed`** (decision 2): a complete order\nreopened by a raise books the raise as committed work, and the order re-derives\n`active`. Its stored custody is kept, never re-projected."
+          "doc": "The table. `Record<OrderStatusType, …>`, so a new status is a compile error\nhere rather than a silent fall-through in a dozen sets.\n\n`authored`, `planBucket`, `asBookingStatus` and `booksNothing` are DERIVED\nfrom `CUSTODY_LADDERS.outbound.initiator_statuses` (`orderStatusRow`): the\nladder is their one author, shared with the purchase, so only the order's\nown four traits are written here.\n\n⚠️ **`complete`'s plan bucket is `committed`** (decision 2): a complete order\nreopened by a raise books the raise as committed work, and the order re-derives\n`active`. Its stored custody is kept, never re-projected."
         },
         {
           "kind": "variable",
@@ -4575,8 +4605,8 @@
         {
           "kind": "interface",
           "name": "OrderStatusTraits",
-          "declaration": "interface OrderStatusTraits {\n  authored: boolean;\n  allocates: boolean;\n  frozen: boolean;\n  repriceable: boolean;\n  billable: boolean;\n  planBucket: \"quoted\" | \"committed\" | null;\n  asBookingStatus: BookingStatusType | null;\n  cardBearing: boolean;\n  booksNothing: boolean;\n}",
-          "doc": "Everything the system decides from an order's status, as ONE row per status\n(stock campaign P1). Every status subset below is DERIVED from this table;\nabout a dozen hand-written `[\"complete\", \"canceled\"]`-style lists across the\napi, the manager and scripts had drifted (a \"frozen\" order meant two\ndifferent sets in two audits; a card-bearing order meant two in two writers).\n\n- `authored` — an operator sets it (`INITIATOR_USER_STATUSES`); otherwise it\n  is read off the bookings (`INITIATOR_COMPUTED_STATUSES`).\n- `allocates` — bookings claim specific shelf units (the allocator runs).\n- `frozen` — the order is finished business: its stored days and taxes stand.\n  Not an edit lock: what an edit may change is `INITIATOR_FIELD_FREEZE`'s answer.\n- `repriceable` — a tax or rate change may reprice the order's lines.\n- `billable` — a Xero quote is live for it.\n- `planBucket` — where a booking's unstarted units sit; `null` books nothing.\n- `asBookingStatus` — the status a fresh booking takes; `null` writes none.\n- `cardBearing` — the order has live event cards.\n- `booksNothing` — the projection keeps no plan for it (custody stays)."
+          "declaration": "interface OrderStatusTraits {\n  authored: boolean;\n  allocates: boolean;\n  frozen: boolean;\n  billable: boolean;\n  planBucket: \"quoted\" | \"committed\" | null;\n  asBookingStatus: BookingStatusType | null;\n  cardBearing: boolean;\n  booksNothing: boolean;\n}",
+          "doc": "Everything the system decides from an order's status, as ONE row per status\n(stock campaign P1). Every status subset below is DERIVED from this table;\nabout a dozen hand-written `[\"complete\", \"canceled\"]`-style lists across the\napi, the manager and scripts had drifted (a \"frozen\" order meant two\ndifferent sets in two audits; a card-bearing order meant two in two writers).\n\n- `authored` — an operator sets it (`INITIATOR_USER_STATUSES`); otherwise it\n  is read off the bookings (`INITIATOR_COMPUTED_STATUSES`).\n- `allocates` — bookings claim specific shelf units (the allocator runs).\n- `frozen` — the order is finished business: its stored days and taxes stand,\n  and no tax or rate change reprices it ({@link REPRICEABLE_ORDER_STATUSES}).\n  Not an edit lock: what an edit may change is `INITIATOR_FIELD_FREEZE`'s answer.\n- `billable` — a Xero quote is live for it.\n- `planBucket` — where a booking's unstarted units sit; `null` books nothing.\n- `asBookingStatus` — the status a fresh booking takes; `null` writes none.\n- `cardBearing` — the order has live event cards.\n- `booksNothing` — the projection keeps no plan for it (custody stays)."
         },
         {
           "kind": "typeAlias",
@@ -6088,7 +6118,7 @@
           "kind": "variable",
           "name": "REPRICEABLE_ORDER_STATUSES",
           "declaration": "const REPRICEABLE_ORDER_STATUSES: readonly OrderStatusType[];",
-          "doc": "A tax or rate change may reprice these (`repriceable`): `{draft, quoted, committed}`."
+          "doc": "A tax or rate change may reprice these: every status but finished business\n({@link TERMINAL_ORDER_STATUSES}), so `{draft, quoted, committed, active}`.\n\nThe complement, not a trait of its own: whether a status keeps its stored days\n(`INITIATOR_FIELD_FREEZE.line_days`) and whether a rate change may move its\nmoney are one question. As two columns they disagreed on `active`, which was\nneither repriceable nor frozen until 2026-12-11 (owner)."
         },
         {
           "kind": "variable",
@@ -9973,7 +10003,7 @@
           "kind": "function",
           "name": "unitsPastPlan",
           "signature": "unitsPastPlan(stages: Readonly<Partial<Record<CustodyStage, number>>>): number",
-          "doc": "**Units of a breakdown that are past the plan** ({@link stageIsHistory}): units\nalready back, lost or damaged included, because they were handled. The floor a\ncustody row's quantity may not be lowered past (`CUSTODY_FIELD_FREEZE`).",
+          "doc": "**Units of a breakdown that are past the plan** ({@link stageIsHistory}): units\nalready back, lost or damaged included, because they were handled. The floor\nunder a custody row's quantity is not this but `rowUnitsIn`\n(`@cfs/core/utils/field-freeze`): on the inbound ladder a unit in transit is\npast the plan and not yet in.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -12647,6 +12677,12 @@
           "doc": "Statuses that still admit a further payment. Excludes `paid` deliberately."
         },
         {
+          "kind": "typeAlias",
+          "name": "BillingFrozenWhen",
+          "declaration": "type BillingFrozenWhen = \"frozen\" | \"void\" | \"never\";",
+          "doc": "When a billing field class freezes:\n\n- `\"frozen\"` — while `invoiceIsFrozen` (`@cfs/core/utils/invoices`): a live\n  settlement or closure, or a `paid` / `credited` / `void` status.\n- `\"void\"` — only on a `void` document.\n- `\"never\"` — always editable."
+        },
+        {
           "kind": "variable",
           "name": "CreateInvoiceInput",
           "declaration": "const CreateInvoiceInput: z.ZodType<CreateInvoiceInputType>;",
@@ -12668,7 +12704,7 @@
           "kind": "variable",
           "name": "INVOICE_FIELD_FREEZE",
           "declaration": "const INVOICE_FIELD_FREEZE: Readonly<Record<InvoiceFieldClass, InvoiceFieldFreezeContract>>;",
-          "doc": "**The one field-class freeze table**, for invoices and supplier bills. The\nwriters' refusals, the offers (`edit_items.frozen_classes`) and the Xero edit\npushes all read it, through `invoiceFieldIsFrozen` (`@cfs/core/utils/invoices`).\n\n**The rule follows Xero's** (owner, 2026-10-26): the account is locked once\nsettled; tracking stays editable on a settled document, because Xero accepts a\ntracking-only edit there, and freezes only on `void`.\n\n⚠️ `text` is `\"never\"`, and the document-level initiator → billing sync must\nNOT route through it: that sync freezes the whole document on\n`invoiceIsFrozen`. Reading the text class there would let an order edit\nrewrite a paid invoice's subject."
+          "doc": "**The one field-class freeze table**, for invoices and supplier bills. The\nwriters' refusals, the offers (`edit_items.frozen_classes`) and the Xero edit\npushes all read it, through `invoiceFieldIsFrozen` and `billingFieldLock`\n(`@cfs/core/utils/invoices`).\n\n**The rule follows Xero's** (owner, 2026-10-26; bills, 2026-12-11). Once a\npayment or credit is on it, an invoice's counterparty, date, line money and\naccounts are locked. A bill's counterparty is not: Xero takes a new contact on a\npaid ACCPAY. Tracking stays editable and freezes only on `void`.\n\n⚠️ `text` is `\"never\"`, and the document-level initiator → billing sync must\nNOT route through it: that sync freezes the whole document on\n`invoiceIsFrozen`. Reading the text class there would let an order edit\nrewrite a paid invoice's subject."
         },
         {
           "kind": "variable",
@@ -12773,10 +12809,10 @@
           "doc": "One of {@link INVOICE_FIELD_CLASSES}."
         },
         {
-          "kind": "interface",
+          "kind": "typeAlias",
           "name": "InvoiceFieldFreezeContract",
-          "declaration": "interface InvoiceFieldFreezeContract {\n  frozen_when: \"frozen\" | \"void\" | \"never\";\n  xero_accepts_on_settled: boolean;\n  members: typeLiteral;\n}",
-          "doc": "When a field class freezes, and what Xero does with it once settled."
+          "declaration": "type InvoiceFieldFreezeContract = FreezeEnforcement & typeLiteral;",
+          "doc": "When a field class freezes, who refuses it, and what Xero does with it once settled."
         },
         {
           "kind": "variable",
@@ -13414,7 +13450,7 @@
           "kind": "variable",
           "name": "ORDER_STATUS_TRAITS",
           "declaration": "const ORDER_STATUS_TRAITS: Readonly<Record<OrderStatusType, OrderStatusTraits>>;",
-          "doc": "The table. `Record<OrderStatusType, …>`, so a new status is a compile error\nhere rather than a silent fall-through in a dozen sets.\n\n`authored`, `planBucket`, `asBookingStatus` and `booksNothing` are DERIVED\nfrom `CUSTODY_LADDERS.outbound.initiator_statuses` (`orderStatusRow`): the\nladder is their one author, shared with the purchase, so only the order's\nown five traits are written here.\n\n⚠️ **`complete`'s plan bucket is `committed`** (decision 2): a complete order\nreopened by a raise books the raise as committed work, and the order re-derives\n`active`. Its stored custody is kept, never re-projected."
+          "doc": "The table. `Record<OrderStatusType, …>`, so a new status is a compile error\nhere rather than a silent fall-through in a dozen sets.\n\n`authored`, `planBucket`, `asBookingStatus` and `booksNothing` are DERIVED\nfrom `CUSTODY_LADDERS.outbound.initiator_statuses` (`orderStatusRow`): the\nladder is their one author, shared with the purchase, so only the order's\nown four traits are written here.\n\n⚠️ **`complete`'s plan bucket is `committed`** (decision 2): a complete order\nreopened by a raise books the raise as committed work, and the order re-derives\n`active`. Its stored custody is kept, never re-projected."
         },
         {
           "kind": "interface",
@@ -13569,8 +13605,8 @@
         {
           "kind": "interface",
           "name": "OrderStatusTraits",
-          "declaration": "interface OrderStatusTraits {\n  authored: boolean;\n  allocates: boolean;\n  frozen: boolean;\n  repriceable: boolean;\n  billable: boolean;\n  planBucket: \"quoted\" | \"committed\" | null;\n  asBookingStatus: BookingStatusType | null;\n  cardBearing: boolean;\n  booksNothing: boolean;\n}",
-          "doc": "Everything the system decides from an order's status, as ONE row per status\n(stock campaign P1). Every status subset below is DERIVED from this table;\nabout a dozen hand-written `[\"complete\", \"canceled\"]`-style lists across the\napi, the manager and scripts had drifted (a \"frozen\" order meant two\ndifferent sets in two audits; a card-bearing order meant two in two writers).\n\n- `authored` — an operator sets it (`INITIATOR_USER_STATUSES`); otherwise it\n  is read off the bookings (`INITIATOR_COMPUTED_STATUSES`).\n- `allocates` — bookings claim specific shelf units (the allocator runs).\n- `frozen` — the order is finished business: its stored days and taxes stand.\n  Not an edit lock: what an edit may change is `INITIATOR_FIELD_FREEZE`'s answer.\n- `repriceable` — a tax or rate change may reprice the order's lines.\n- `billable` — a Xero quote is live for it.\n- `planBucket` — where a booking's unstarted units sit; `null` books nothing.\n- `asBookingStatus` — the status a fresh booking takes; `null` writes none.\n- `cardBearing` — the order has live event cards.\n- `booksNothing` — the projection keeps no plan for it (custody stays)."
+          "declaration": "interface OrderStatusTraits {\n  authored: boolean;\n  allocates: boolean;\n  frozen: boolean;\n  billable: boolean;\n  planBucket: \"quoted\" | \"committed\" | null;\n  asBookingStatus: BookingStatusType | null;\n  cardBearing: boolean;\n  booksNothing: boolean;\n}",
+          "doc": "Everything the system decides from an order's status, as ONE row per status\n(stock campaign P1). Every status subset below is DERIVED from this table;\nabout a dozen hand-written `[\"complete\", \"canceled\"]`-style lists across the\napi, the manager and scripts had drifted (a \"frozen\" order meant two\ndifferent sets in two audits; a card-bearing order meant two in two writers).\n\n- `authored` — an operator sets it (`INITIATOR_USER_STATUSES`); otherwise it\n  is read off the bookings (`INITIATOR_COMPUTED_STATUSES`).\n- `allocates` — bookings claim specific shelf units (the allocator runs).\n- `frozen` — the order is finished business: its stored days and taxes stand,\n  and no tax or rate change reprices it ({@link REPRICEABLE_ORDER_STATUSES}).\n  Not an edit lock: what an edit may change is `INITIATOR_FIELD_FREEZE`'s answer.\n- `billable` — a Xero quote is live for it.\n- `planBucket` — where a booking's unstarted units sit; `null` books nothing.\n- `asBookingStatus` — the status a fresh booking takes; `null` writes none.\n- `cardBearing` — the order has live event cards.\n- `booksNothing` — the projection keeps no plan for it (custody stays)."
         },
         {
           "kind": "typeAlias",
@@ -13618,7 +13654,7 @@
           "kind": "variable",
           "name": "REPRICEABLE_ORDER_STATUSES",
           "declaration": "const REPRICEABLE_ORDER_STATUSES: readonly OrderStatusType[];",
-          "doc": "A tax or rate change may reprice these (`repriceable`): `{draft, quoted, committed}`."
+          "doc": "A tax or rate change may reprice these: every status but finished business\n({@link TERMINAL_ORDER_STATUSES}), so `{draft, quoted, committed, active}`.\n\nThe complement, not a trait of its own: whether a status keeps its stored days\n(`INITIATOR_FIELD_FREEZE.line_days`) and whether a rate change may move its\nmoney are one question. As two columns they disagreed on `active`, which was\nneither repriceable nor frozen until 2026-12-11 (owner)."
         },
         {
           "kind": "variable",
@@ -19589,7 +19625,7 @@
     },
     {
       "entrypoint": "@cfs/core/utils/billing-sync",
-      "moduleDoc": "**What an initiator's edit or cancel does to a billing document as a whole** —\none rule per question, for an invoice and a bill (billing rulings 261, 263,\n264, 268, 298, 300). The rows and pairs are the scoped sync's\n(`syncScopedDestinations`, `./invoices.ts`); this module answers the rest:\n\n- {@link syncInitiatorToBilling} — one document's rows, pairs and head after an edit.\n- {@link mergeBillingHead} — which document fields follow the initiator.\n- {@link emptiedBilling} — a sync left it billing nothing.\n- {@link cancelOnBilling} — its initiator was canceled.\n- {@link resyncRefusal} — may an operator discard its overrides.\n\nPure. A void is the writer's: it keeps the document's lines and totals as the\nrecord of what was voided. Every arm that would void asks the operator's\ncredit rule first (`voidStrandsCreditRefusal`, api-cloudrun#1594 item 2), and\nreturns `{ outcome: \"refuse\" }` where an operator's void would be refused, so\nno writer voids where an operator could not.\n\n```ts\nimport { cancelOnBilling, emptiedBilling, syncInitiatorToBilling } from \"@cfs/core/utils/billing-sync\";\n```",
+      "moduleDoc": "**What an initiator's edit or cancel does to a billing document as a whole** —\none rule per question, for an invoice and a bill (billing rulings 261, 263,\n264, 268, 298, 300). The rows and pairs are the scoped sync's\n(`syncScopedDestinations`, `./invoices.ts`); this module answers the rest:\n\n- {@link syncInitiatorToBilling} — one document's rows, pairs and head after an edit.\n- {@link mergeBillingHead} — which document fields follow the initiator.\n- {@link emptiedBilling} — a sync left it billing nothing.\n- {@link cancelOnBilling} — its initiator was canceled.\n- {@link resyncRefusal} — may an operator discard its overrides.\n- {@link initiatorTakesBillingProjection} — may a line only billing carries reach\n  the initiator's custody document.\n\nPure. A void is the writer's: it keeps the document's lines and totals as the\nrecord of what was voided. Every arm that would void asks the operator's\ncredit rule first (`voidStrandsCreditRefusal`, api-cloudrun#1594 item 2), and\nreturns `{ outcome: \"refuse\" }` where an operator's void would be refused, so\nno writer voids where an operator could not.\n\n```ts\nimport { cancelOnBilling, emptiedBilling, syncInitiatorToBilling } from \"@cfs/core/utils/billing-sync\";\n```",
       "symbols": [
         {
           "kind": "variable",
@@ -19673,6 +19709,14 @@
               "doc": "Every credit naming the document and every initiator it bills,\nwith the initiator's POST-write rows. `null` only where the caller read none\nbecause the document cannot be voided here (a LINKED bill); reaching the\nvoid arm with `null` THROWS, because a credit missed is a void wrongly allowed."
             }
           ],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "initiatorTakesBillingProjection",
+          "signature": "initiatorTakesBillingProjection(initiator: typeLiteral): boolean",
+          "doc": "**May a line only a billing document carries be projected onto this order's\nfulfillment or this purchase's receipt?** One rule, both sides: not where the\ninitiator books nothing (`draft`, `canceled`), and not on finished business,\nbecause a new open booking would reopen a `complete` one.",
+          "paramTags": [],
           "returnsTag": null
         },
         {
@@ -21113,6 +21157,14 @@
         },
         {
           "kind": "function",
+          "name": "chargeWindowsAreFrozen",
+          "signature": "chargeWindowsAreFrozen(pair: Pick<DateEditContext, \"extension\">): boolean",
+          "doc": "**Are this pair's charge windows frozen?** They are on a pair that opens a\ndate-extension section (a divider carrying `path_extension_for`): its days are\nthe days added past what was billed, so they are derived and never edited. Its\npossession dates may still move. Read by {@link applyDateEdit}, and by a writer\nthat takes windows as stated.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "chargeWindowsOf",
           "signature": "chargeWindowsOf(dates: ChargeDates): ChargeWindowLike[] | null",
           "doc": "A copy of a pair's windows, or `null` when it states none (a draft whose dates\nhave not been authored yet). Every stored pair has at least one window.",
@@ -22102,13 +22154,21 @@
     },
     {
       "entrypoint": "@cfs/core/utils/billing-freeze",
-      "moduleDoc": "**Which frozen field classes an edit of a billing document would change** —\nthe one judge, for an invoice and a bill (billing rulings 280, 299). It reads\n`INVOICE_FIELD_FREEZE` (`../schemas/invoice.ts`) through `invoiceFieldIsFrozen`, so\na settled document refuses the same classes on both sides: its counterparty,\nits date, its line money and its accounts. Its tracking freezes only when it\nis void, and its text (reference, subject, due date, names) never.\n\n🔴 **Compared by VALUE, never by key presence.** The manager sends whole\ndocuments, so an unchanged date, counterparty or line rides beside the one\nfield that moved, and a presence test would refuse every echo.\n\n```ts\nimport { frozenBillingChanges, frozenBillingMessage } from \"@cfs/core/utils/billing-freeze\";\n```",
+      "moduleDoc": "**Which frozen field classes an edit of a billing document would change** —\nthe one judge, for an invoice and a bill (billing rulings 280, 299). It reads\n`INVOICE_FIELD_FREEZE` (`../schemas/invoice.ts`) through `invoiceFieldIsFrozen`, so\nwhat a settled document refuses is the table's answer and never this module's:\non both sides its date, its line money and its accounts, and on an invoice its\ncounterparty too. {@link assertBillingEdit} is the refusal every writer throws.\n\n🔴 **Compared by VALUE, never by key presence.** The manager sends whole\ndocuments, so an unchanged date, counterparty or line rides beside the one\nfield that moved, and a presence test would refuse every echo.\n\n```ts\nimport { assertBillingEdit, frozenBillingChanges } from \"@cfs/core/utils/billing-freeze\";\n```",
       "symbols": [
         {
-          "kind": "interface",
+          "kind": "typeAlias",
           "name": "FreezableBilling",
-          "declaration": "interface FreezableBilling {\n  status: InvoiceStatusType;\n  totals: InvoiceSettledTotals;\n  items: readonly PathedItem[];\n}",
-          "doc": "A stored billing document, as the judge reads it."
+          "declaration": "type FreezableBilling = indexedAccess & typeLiteral;",
+          "doc": "A stored billing document, as the judge reads it: the freeze's own facts and the rows."
+        },
+        {
+          "kind": "function",
+          "name": "assertBillingEdit",
+          "signature": "assertBillingEdit(side: S, stored: FreezableBilling<S> & typeLiteral, next: typeLiteral): void",
+          "doc": "**Refuse an edit that would change a frozen field class of an invoice or a\nbill** ({@link frozenBillingChanges}). The billing twin of `assertInitiatorEdit`:\napart from `assertBillingAction` because it judges the edited document and not\nan offer. Operator routes only; pass the document as it would be stored, priced.",
+          "paramTags": [],
+          "returnsTag": null
         },
         {
           "kind": "function",
@@ -22121,7 +22181,7 @@
         {
           "kind": "function",
           "name": "frozenBillingChanges",
-          "signature": "frozenBillingChanges(side: Side, stored: FreezableBilling, next: typeLiteral): InvoiceFieldClass[]",
+          "signature": "frozenBillingChanges(side: S, stored: FreezableBilling<S>, next: typeLiteral): InvoiceFieldClass[]",
           "doc": "**The frozen classes `next` would change on `stored`**, in class order; empty\nwhen the edit may be made. Only what `next` states is judged, so a caller may\npass an update input, or the document it would store.\n\nLines are paired across the rebuild (`pairItemsAcrossRebuild`), so a moved row\nis compared with the row it was. A NEW row changes no class but the money.\nPass rows already PRICED: their money is compared as stored.",
           "paramTags": [],
           "returnsTag": null
@@ -22291,7 +22351,7 @@
         {
           "kind": "typeAlias",
           "name": "BillingActionRequest",
-          "declaration": "type BillingActionRequest = typeLiteral | typeLiteral | typeLiteral | typeLiteral | typeLiteral | typeLiteral | parenthesized;",
+          "declaration": "type BillingActionRequest = typeLiteral | typeLiteral | typeLiteral | typeLiteral | typeLiteral | parenthesized;",
           "doc": "What an operator route asks to do to a billing document: each request carries only what its action reads."
         },
         {
@@ -22490,7 +22550,7 @@
           "kind": "function",
           "name": "assertBillingAction",
           "signature": "assertBillingAction(side: S, doc: indexedAccess, request: BillingActionRequest<S>): void",
-          "doc": "Refuse a billing action the catalog does not offer, or one past its offer's limit. Operator routes only.",
+          "doc": "Refuse a billing action the catalog does not offer, or one past its offer's\nlimit. Operator routes only. An EDIT is `assertBillingEdit`'s\n(`utils/billing-freeze.ts`): it is judged by the fields it would change.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -22708,6 +22768,23 @@
             }
           ],
           "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "rowUnitsIn",
+          "signature": "rowUnitsIn(ladder: BookingLadderType, stages: Readonly<Partial<BookingBreakdown>>, _: unknown): number",
+          "doc": "**How many units of this custody row are in: the floor under its quantity.**\nOne count for a fulfillment row and a receipt row, the writers' and the\neditors' alike: the ladder's received units (`lineCustodyOfNet`), returned and\nlost ones included. On the inbound ladder a unit still in transit to CFS is not in.",
+          "paramTags": [
+            {
+              "name": "stages",
+              "doc": "the row's own net custody by stage, never its booking's: two rows may share one"
+            },
+            {
+              "name": "swap",
+              "doc": "units this same edit moves by a substitution: `out` to the row\nstanding in for this one, `in` from the row this one stands in for. Only\nstaged units follow a swap, so no more than the row's own come off."
+            }
+          ],
+          "returnsTag": null
         }
       ]
     },
@@ -22762,6 +22839,12 @@
           "doc": "A uid that identifies more than one line on at least one side, so the k-th\noccurrence pairing in {@link adoptOrderDividerStructure} is a guess rather\nthan a fact. Reported, never silently resolved."
         },
         {
+          "kind": "typeAlias",
+          "name": "BillingFieldLock",
+          "declaration": "type BillingFieldLock = \"frozen\" | \"not_taken_by_xero\";",
+          "doc": "Why a field is locked in an editor: {@link billingFieldLock}."
+        },
+        {
           "kind": "variable",
           "name": "CREDIT_NOTE_ITEM_LEVELS",
           "declaration": "const CREDIT_NOTE_ITEM_LEVELS: \"billing\" | \"order\" | \"destination\" | \"group\"[];",
@@ -22784,6 +22867,12 @@
           "name": "DroppedInvoiceDestination",
           "declaration": "interface DroppedInvoiceDestination {\n  uid_order: string;\n  uid: string | null;\n  delivery_uid: string | null;\n  collection_uid: string | null;\n  jurisdiction: JurisdictionType | null;\n  reason: \"removed_from_order\" | \"divider_absent\";\n}",
           "doc": "One invoice destination pair that {@link syncOrderDestinationsSelective} or\n{@link syncOrderDestinationScope} removed. The ordinary way to be removed is\nthat the order deleted a pair the invoice had not edited\n(`removed_from_order`), which is the intended behaviour and is reported for\ncompleteness, not because anything is wrong.\n\n⚠️ **There used to be a second reason, `key_names_no_order_pair`, and core#124\nmade it unreachable rather than reported.** It named a pair on NEITHER order —\n`prev` undefined, so the override check never ran and the pair was dropped\nwithout its payload being compared to anything (api-cloudrun#663 was the\naddress re-key that made most of them; the 239-of-989 count measured that\npre-re-key key). Such a pair is now the invoice's own and is KEPT: the same\n\"absent from both orders\" rule the rows follow. `reason` stays a field so a\nconsumer's narrowing reads as one, and a future second reason is additive."
+        },
+        {
+          "kind": "interface",
+          "name": "FreezableBillingDocuments",
+          "declaration": "interface FreezableBillingDocuments {\n  receivable: typeLiteral;\n  payable: typeLiteral & Pick<PurchaseBill, \"xero_document\">;\n}",
+          "doc": "What the billing freeze readers take, per side. A bill states which Xero document it is: a card bill freezes by its own column."
         },
         {
           "kind": "typeAlias",
@@ -23031,6 +23120,14 @@
               "doc": "The report's as-of invoice date."
             }
           ],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "billingFieldLock",
+          "signature": "billingFieldLock(side: S, doc: indexedAccess, cls: InvoiceFieldClass): BillingFieldLock | null",
+          "doc": "**Should an editor lock this field, and why?** (billing ruling 258), or `null`\nwhen it may be edited. Wider than {@link invoiceFieldIsFrozen} on purpose: a\nsettled invoice's subject is not frozen, but its edit would reach only the\npush's manual seam.\n\nA card bill's tracking is saved in CFS only (billing ruling 260), so Xero not\ntaking it locks nothing.",
+          "paramTags": [],
           "returnsTag": null
         },
         {
@@ -23362,8 +23459,8 @@
         {
           "kind": "function",
           "name": "invoiceFieldIsFrozen",
-          "signature": "invoiceFieldIsFrozen(invoice: typeLiteral, cls: InvoiceFieldClass): boolean",
-          "doc": "**May an operator still change fields of this class on this invoice?** — the\naccessor over `INVOICE_FIELD_FREEZE` (`@cfs/core/schemas`), and the only way\nto read it. `true` means frozen.\n\nA `\"frozen\"` class follows {@link invoiceIsFrozen}, a `\"void\"` class freezes\nonly on a void invoice, and a `\"never\"` class is always editable.",
+          "signature": "invoiceFieldIsFrozen(side: S, doc: indexedAccess, cls: InvoiceFieldClass): boolean",
+          "doc": "**May an operator still change fields of this class on this invoice or\nbill?** — the accessor over `INVOICE_FIELD_FREEZE` (`@cfs/core/schemas`), and\nthe only way to read its freeze columns. `true` means frozen.\n\nA `\"frozen\"` class follows {@link invoiceIsFrozen}, a `\"void\"` class freezes\nonly on a void document, and a `\"never\"` class is always editable.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -23899,6 +23996,14 @@
           "name": "validatePurchaseDocumentItemPaths",
           "signature": "validatePurchaseDocumentItemPaths(items: T[]): ItemPathIssue[]",
           "doc": "{@link validateInvoiceItemPaths}' twin at {@link PURCHASE_DOCUMENT_ITEM_LEVELS}.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "xeroAcceptsOnSettled",
+          "signature": "xeroAcceptsOnSettled(side: S, doc: indexedAccess, cls: InvoiceFieldClass): boolean",
+          "doc": "**Does Xero take a change to this class on a document it holds a payment or\ncredit against?** The one reader of `INVOICE_FIELD_FREEZE`'s\n`xero_takes_settled_edit`, for the settled edit push. A card bill takes none.",
           "paramTags": [],
           "returnsTag": null
         }
@@ -26246,6 +26351,18 @@
       "moduleDoc": "Out-of-service record helpers — the status rule and the breakdown sums.\n\n`deriveOOSStatus` used to live in api-cloudrun `src/services/outOfService.ts`\nwhile the booking path wrote a literal `status: \"active\"` beside it. One rule,\none author: both writers and the manager's preview read this.",
       "symbols": [
         {
+          "kind": "typeAlias",
+          "name": "FreezableOOS",
+          "declaration": "type FreezableOOS = Pick<OutOfService, \"number\" | \"status\" | \"reason\" | \"breakdown\" | \"dates\" | \"supplier\" | \"destination\">;",
+          "doc": "A stored record, as the freeze reads it."
+        },
+        {
+          "kind": "interface",
+          "name": "OOSRecordEdit",
+          "declaration": "interface OOSRecordEdit {\n  status?: OOSStatusType;\n  reason?: OOSReasonType;\n  breakdown?: OOSBreakdown;\n  supplier?: typeLiteral | null;\n  dates?: typeLiteral;\n  destination?: typeLiteral | null;\n}",
+          "doc": "An edit of a record, as the freeze judges it: only what the request STATES.\n\n⚠️ `breakdown` is the COMPLETE next breakdown. An omitted bucket reads as 0,\nwhich would look like units leaving it. The writer's own changes are not part\nof the edit: it clears `dates.end` when a record reopens."
+        },
+        {
           "kind": "function",
           "name": "deriveOOSStatus",
           "signature": "deriveOOSStatus(record: Pick<OutOfService, \"quantity\" | \"breakdown\" | \"canceled_at\">): OOSStatusType",
@@ -26266,6 +26383,30 @@
           "name": "oosCancelRefusal",
           "signature": "oosCancelRefusal(record: Pick<OutOfService, \"quantity\" | \"breakdown\" | \"canceled_at\">): string | null",
           "doc": "Why a record may not be canceled, or `null` when it may — the api's refusal,\nwhich the manager's Cancel Record button did not check (gap G11 (a)). A record\nwith units still flagged on a shelf or away at a vendor describes units that\nare out of service now; canceling it would put them back into service with no\nmovement. Return them to service or write them off first.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "oosEditRefusal",
+          "signature": "oosEditRefusal(record: FreezableOOS, edit: OOSRecordEdit): string | null",
+          "doc": "**Why an edit of an out-of-service record is refused, or `null`**: it would\nchange a frozen class ({@link oosFieldIsFrozen}). Compared by VALUE, so an echoed\nfield is never refused. The move between buckets is judged separately\n(`serviceBreakdownViolation`, `@cfs/core/utils/custody`).",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "oosEditReopens",
+          "signature": "oosEditReopens(record: Pick<OutOfService, \"breakdown\">, edit: Pick<OOSRecordEdit, \"breakdown\" | \"status\">): boolean",
+          "doc": "**Does this edit reopen a closed record?** It does when units leave a resolved\nbucket (`OOS_BREAKDOWN_TERMINAL_KEYS`): found after a write-off, a supplier\nsettle that was a mistake, or a return to service undone (rulings 325, 330).\nAn edit that also cancels the record reopens nothing.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "oosFieldIsFrozen",
+          "signature": "oosFieldIsFrozen(record: Pick<OutOfService, \"status\" | \"breakdown\">, cls: OOSFieldClass, _: unknown): boolean",
+          "doc": "**May an operator still change this class of field on an out-of-service\nrecord?** The accessor over `OOS_FIELD_FREEZE`; `true` means frozen. Pass\n`edit` when judging a write that may reopen the record.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -27527,7 +27668,7 @@
           "kind": "typeAlias",
           "name": "PayableDocumentKind",
           "declaration": "type PayableDocumentKind = typeLiteral | typeLiteral;",
-          "doc": "A payable document. No arm carries a refusal: a payable line prices by its\nown money kind (`lineKindOf`, ruling 189), never by who authored the document\n— a STATED line's money is its gross less its discount cents, a RATE line's is\nits `rates × counts`. A LINKED document's line states Xero's money where the\nlink could pair it (`stampLinkedMoney`) and is a rate line otherwise\n(api-cloudrun#1608). What may be EDITED on a settled bill is the freeze\ntable's question (`PURCHASE_BILL_FIELD_FREEZE`), asked by the writer."
+          "doc": "A payable document. No arm carries a refusal: a payable line prices by its\nown money kind (`lineKindOf`, ruling 189), never by who authored the document\n— a STATED line's money is its gross less its discount cents, a RATE line's is\nits `rates × counts`. A LINKED document's line states Xero's money where the\nlink could pair it (`stampLinkedMoney`) and is a rate line otherwise\n(api-cloudrun#1608). What may be EDITED on a settled bill is the freeze\ntable's question (`INVOICE_FIELD_FREEZE`), asked by the writer."
         },
         {
           "kind": "typeAlias",

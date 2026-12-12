@@ -961,7 +961,7 @@ export function billingActionsFor<S extends Side>(
   }
   const lines = creditableLines(side, doc, ctx).filter((l) => l.units > 0 || l.unit_time.num > 0);
   if (lines.length > 0) offer("add_credit", { lines });
-  const frozen = INVOICE_FIELD_CLASSES.filter((cls) => invoiceFieldIsFrozen(doc, cls));
+  const frozen = INVOICE_FIELD_CLASSES.filter((cls) => invoiceFieldIsFrozen(side, doc, cls));
   offer("edit_items", { money_frozen: frozen.includes("line_money"), frozen_classes: frozen });
   if (!frozen.includes("date")) offer("edit_date");
   if (!frozen.includes("counterparty")) offer("edit_counterparty");
@@ -971,17 +971,19 @@ export function billingActionsFor<S extends Side>(
 
 /** What an operator route asks to do to a billing document: each request carries only what its action reads. */
 export type BillingActionRequest<S extends Side> =
-  | { action: "issue" | "close" | "edit_date" | "edit_counterparty" }
+  | { action: "issue" | "close" }
   | { action: "add_payment" | "allocate_credit"; amount_cents: number }
   /** The target row and any row that names it — never the whole list (module doc). */
   | { action: "reverse_settlement"; uid_settlement: string; settlements: readonly OfferSettlement[] }
   | { action: "void"; credits: readonly BillingFoldDocuments[S]["credit"][]; initiators: readonly OfferInitiatorDocuments<S>[] }
   | { action: "push_to_xero"; xero_sync_status: BillingXeroSyncStatus }
-  /** `money_moved` is the server's `lineMoneyAgrees` answer, negated. */
-  | { action: "edit_items"; money_moved: boolean }
   | ({ action: "add_credit"; lines: readonly CappedCreditLine[] } & CreditableContext<S>);
 
-/** Refuse a billing action the catalog does not offer, or one past its offer's limit. Operator routes only. */
+/**
+ * Refuse a billing action the catalog does not offer, or one past its offer's
+ * limit. Operator routes only. An EDIT is `assertBillingEdit`'s
+ * (`utils/billing-freeze.ts`): it is judged by the fields it would change.
+ */
 export function assertBillingAction<S extends Side>(
   side: S,
   doc: BillingOfferDocuments[S],
@@ -1003,11 +1005,6 @@ export function assertBillingAction<S extends Side>(
       return why(issueRefusal(side, doc));
     case "close":
       return why(closeRefusal(side, doc));
-    case "edit_date":
-    case "edit_counterparty": {
-      const cls: InvoiceFieldClass = request.action === "edit_date" ? "date" : "counterparty";
-      return why(invoiceFieldIsFrozen(doc, cls) ? `the ${noun}'s ${cls} is frozen` : null);
-    }
     case "add_payment": {
       if (request.amount_cents <= 0) refuse("a payment must be more than $0");
       const due = doc.totals.amount_due_cents;
@@ -1032,8 +1029,6 @@ export function assertBillingAction<S extends Side>(
       return why(voidRefusal(side, doc, request.credits, request.initiators));
     case "push_to_xero":
       return why(pushRefusal(side, doc, request.xero_sync_status));
-    case "edit_items":
-      return why(request.money_moved && invoiceFieldIsFrozen(doc, "line_money") ? `cannot reprice a settled ${noun}` : null);
     case "add_credit":
       return why(creditRefusal(side, doc, request, request.lines));
   }

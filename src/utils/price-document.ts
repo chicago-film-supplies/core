@@ -107,7 +107,7 @@ import {
   type RateSnapshot,
   type TierCount,
 } from "./price-formulas.ts";
-import { invoiceHasSettlement, type InvoiceSettledTotals, isPaidUp } from "../schemas/_invoice-freeze.ts";
+import { billingFreezes, invoiceHasSettlement, type InvoiceSettledTotals } from "../schemas/_invoice-freeze.ts";
 import type { AccountingContext, RowCredited } from "./quantityAccounting.ts";
 import {
   applyDiscountTerms,
@@ -171,7 +171,7 @@ export type ReceivableDocumentKind =
  * its `rates × counts`. A LINKED document's line states Xero's money where the
  * link could pair it (`stampLinkedMoney`) and is a rate line otherwise
  * (api-cloudrun#1608). What may be EDITED on a settled bill is the freeze
- * table's question (`PURCHASE_BILL_FIELD_FREEZE`), asked by the writer.
+ * table's question (`INVOICE_FIELD_FREEZE`), asked by the writer.
  */
 export type PayableDocumentKind =
   | { kind: "purchase" }
@@ -393,12 +393,10 @@ export interface PricedDocument<T> {
 export function invoiceRepriceRefusal(document: PriceDocumentKind): string | null {
   // Only an invoice states whether it is settled; an order always reprices, and a bill is judged by its freeze.
   if (!("has_settlement" in document)) return null;
+  if (!billingFreezes(document.status, document.has_settlement)) return null;
   if (document.status === "void") return "Cannot price a void invoice: its money is retracted, not re-priced";
-  if (isPaidUp(document.status) || document.has_settlement) {
-    return `Cannot price a settled invoice (status "${document.status}"): its money is agreed. ` +
-      "Void it and issue a new one, or reverse the settlement first";
-  }
-  return null;
+  return `Cannot price a settled invoice (status "${document.status}"): its money is agreed. ` +
+    "Void it and issue a new one, or reverse the settlement first";
 }
 
 /** Refuse a document whose money may not move (D3). */
@@ -674,13 +672,12 @@ export interface ChargeWindowPairViolation {
  * counts through by design (charge-windows decision 10).
  *
  * The order arm is `INITIATOR_FIELD_FREEZE.line_days`, as {@link carriedLines}'
- * is. The invoice arm is `invoiceIsFrozen` over a kind that states
- * `has_settlement` rather than its totals; `tests/charge-windows.test.ts` holds
- * the two equal.
+ * is. The invoice arm is {@link billingFreezes}, the predicate `invoiceIsFrozen`
+ * reads, over a kind that states `has_settlement` rather than its totals.
  */
 function keepsStoredLineDays(document: ReceivableDocumentKind): boolean {
   if (!("has_settlement" in document)) return initiatorFieldIsFrozen("receivable", document, "line_days");
-  return document.status === "void" || isPaidUp(document.status) || document.has_settlement;
+  return billingFreezes(document.status, document.has_settlement);
 }
 
 /** Two count lists name the same tiers with the same exact values. */

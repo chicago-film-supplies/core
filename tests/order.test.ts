@@ -1075,7 +1075,8 @@ Deno.test("order status traits: user and computed statuses partition ORDER_STATU
 Deno.test("order status traits: every derived subset equals the hand-written set it replaced (stock campaign P1)", () => {
   // The literal each consumer spelled by hand, frozen here as the oracle.
   assertEquals([...TERMINAL_ORDER_STATUSES], ["complete", "canceled"]);
-  assertEquals([...REPRICEABLE_ORDER_STATUSES], ["draft", "quoted", "committed"]);
+  // `active` joined on 2026-12-11 (owner): a live order takes a rate change until it is finished.
+  assertEquals([...REPRICEABLE_ORDER_STATUSES], ["draft", "quoted", "committed", "active"]);
   assertEquals([...CARD_BEARING_ORDER_STATUSES], ["quoted", "committed", "active", "complete"]);
   assertEquals([...BILLABLE_ORDER_STATUSES], ["quoted", "committed", "active", "complete"]);
   assertEquals([...BOOKS_NOTHING_ORDER_STATUSES], ["draft", "canceled"]);

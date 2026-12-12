@@ -16,6 +16,7 @@ import {
   DOCUMENT_ACTIONS,
   INVOICE_FIELD_CLASSES,
   INVOICE_FIELD_FREEZE,
+  sidedValue,
   INVOICE_STATUS_CONTRACTS,
   type DocumentActionId,
   type InvoiceDocItemType,
@@ -59,8 +60,7 @@ type InvoiceRequest =
   | { action: "add_payment"; amount_cents: number }
   | { action: "reverse_settlement"; uid_settlement: string }
   | { action: "add_credit"; invoice_number: number; lines: readonly cat.CappedCreditLine[] }
-  | { action: "edit_items"; money_moved: boolean }
-  | { action: "issue" | "void" | "close" | "edit_counterparty" | "edit_date" | "push_to_xero" };
+  | { action: "issue" | "void" | "close" | "push_to_xero" };
 function assertInvoiceAction(inv: OfferInvoice, ctx: InvoiceCtx, request: InvoiceRequest): void {
   const doc = asDoc(inv);
   const c = billingCtx(ctx);
@@ -430,8 +430,6 @@ Deno.test("D8 edit_items: always offered; money frozen with the freeze, labels n
   }
   const paidUp = invoice("part_paid", { amount_paid_cents: 1 });
   assertEquals(invoiceActionsFor(paidUp).find((x) => x.action === "edit_items")!.money_frozen, true, "a partial payment freezes money");
-  assertThrows(() => assertInvoiceAction(paidUp, {}, { action: "edit_items", money_moved: true }), InvoiceActionRefusal, "settled");
-  assertInvoiceAction(paidUp, {}, { action: "edit_items", money_moved: false });
   // A closed $0 invoice is frozen (R1); reopening it unfreezes.
   const closed = invoice("paid", { total_cents: 0, closure_count: 1 });
   assertEquals(has(invoiceActionsFor(closed), "edit_counterparty"), false);
@@ -450,12 +448,12 @@ Deno.test("D4 frozen_classes: literal per fixture — draft, issued, part_paid w
     const o = invoiceActionsFor(inv).find((x) => x.action === "edit_items")!;
     assertEquals(o.frozen_classes, want, label);
     assertEquals(o.money_frozen, want.includes("line_money"), label);
-    assertEquals(INVOICE_FIELD_CLASSES.filter((c) => invoiceFieldIsFrozen(inv, c)), want, label);
+    assertEquals(INVOICE_FIELD_CLASSES.filter((c) => invoiceFieldIsFrozen("receivable", inv, c)), want, label);
     assertEquals(has(invoiceActionsFor(inv), "edit_counterparty"), !want.includes("counterparty"), label);
     assertEquals(has(invoiceActionsFor(inv), "edit_date"), !want.includes("date"), label);
   }
   // The text class is never frozen — on a void invoice included.
-  assertEquals(invoiceFieldIsFrozen(invoice("void"), "text"), false);
+  assertEquals(invoiceFieldIsFrozen("receivable", invoice("void"), "text"), false);
 });
 
 Deno.test("D4 INVOICE_FIELD_FREEZE: every class has a row, and no field sits in two classes", () => {
@@ -469,9 +467,10 @@ Deno.test("D4 INVOICE_FIELD_FREEZE: every class has a row, and no field sits in 
       }
     }
   }
-  // Phase 0's ruling, stated literally: Xero takes a settled tracking edit, not an account change.
-  assertEquals(INVOICE_FIELD_FREEZE.tracking.xero_accepts_on_settled, true);
-  assertEquals(INVOICE_FIELD_FREEZE.ledger_account.xero_accepts_on_settled, false);
+  // What an accepted edit has shown, stated literally: ACCREC tracking alone; ACCPAY its contact and text too.
+  const taken = (side: "receivable" | "payable") => INVOICE_FIELD_CLASSES.filter((c) => sidedValue(INVOICE_FIELD_FREEZE[c].xero_takes_settled_edit, side));
+  assertEquals(taken("receivable"), ["tracking"]);
+  assertEquals(taken("payable"), ["counterparty", "tracking", "text"]);
 });
 
 Deno.test("ruling 117 void: refused while anything is paid or credited against the invoice, Xero's or CFS's", () => {

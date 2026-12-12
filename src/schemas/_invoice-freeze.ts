@@ -84,7 +84,18 @@ export function invoiceHasSettlement(invoice: { totals: InvoiceSettledTotals }):
 export function invoiceIsFrozen(
   invoice: { status: InvoiceStatusType; totals: InvoiceSettledTotals },
 ): boolean {
-  return invoiceHasSettlement(invoice) || isPaidUp(invoice.status) || invoice.status === "void";
+  return billingFreezes(invoice.status, invoiceHasSettlement(invoice));
+}
+
+/**
+ * **The one spelling of "settled, paid up or void"**, over a status and whether
+ * anything is settled. {@link invoiceIsFrozen} reads the second off the totals;
+ * the pricer's document kind states it (`has_settlement`,
+ * `utils/price-document.ts`), because it prices a document whose totals it is
+ * about to write.
+ */
+export function billingFreezes(status: InvoiceStatusType, hasSettlement: boolean): boolean {
+  return hasSettlement || isPaidUp(status) || status === "void";
 }
 
 /** The fields {@link isVoided} reads: a billing document's void stamp and its void money. */

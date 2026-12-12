@@ -40,9 +40,13 @@ Deno.test("a bill is re-addressed and paid as an invoice is (rulings 50, 134): n
     uid: "b", number: 9, status: "issued" as const, origin: "pushed" as const, xero_document: "invoice" as const, xero_id: "x", items: [],
     totals: { total_cents: 100, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 100 },
   };
-  cat.assertBillingAction("payable", bill, { action: "edit_counterparty" });
+  const readdressed = (doc: cat.BillingOfferDocuments["payable"]) =>
+    cat.billingActionsFor("payable", doc, { settlements: [], credits: [], initiators: [], xero_sync_status: "in_sync" }).some((o) => o.action === "edit_counterparty");
   const settled = { ...bill, totals: { ...bill.totals, amount_paid_cents: 40, amount_due_cents: 60 } };
-  assertThrows(() => cat.assertBillingAction("payable", settled, { action: "edit_counterparty" }), cat.DocumentActionRefusal, "counterparty is frozen");
+  // Xero takes a new contact on a paid ACCPAY and none on a reconciled card SPEND (owner, 2026-12-11).
+  assertEquals([bill, settled, { ...settled, origin: "linked" as const }].map(readdressed), [true, true, true]);
+  assertEquals(readdressed({ ...settled, origin: "linked", xero_document: "bank_transaction" }), false);
+  assertEquals(readdressed({ ...bill, status: "void" }), false);
   // 6e-0b3 removed the payment and refund gaps: a bill payment is the operator's to record now.
   cat.assertBillingAction("payable", bill, { action: "add_payment", amount_cents: 1 });
 });
