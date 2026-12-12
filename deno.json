@@ -90,6 +90,7 @@
     "./utils/billing-freeze": "./src/utils/billing-freeze.ts",
     "./utils/billing-remainder": "./src/utils/billing-remainder.ts",
     "./utils/document-actions": "./src/utils/document-actions.ts",
+    "./utils/field-freeze": "./src/utils/field-freeze.ts",
     "./utils/icons": "./src/utils/icons.ts",
     "./utils/invoices": "./src/utils/invoices.ts",
     "./utils/fulfillment-booking-rows": "./src/utils/fulfillment-booking-rows.ts",

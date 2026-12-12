@@ -1730,6 +1730,25 @@ states; a receivable credit note is CFS's own, priced from the row it credits.
 const CREDIT_STATES_AMOUNT: SidedCell<boolean>;
 ```
 
+### `CUSTODY_FIELD_CLASSES`
+
+The classes a custody document's editable fields fall into.
+
+Explicit tuple type rather than `as const` alone: core#43 is JSR's npm
+`.d.ts` emit truncating an inferred tuple.
+
+```ts
+const CUSTODY_FIELD_CLASSES: readonly ["quantity"];
+```
+
+### `CUSTODY_FIELD_FREEZE`
+
+**The one freeze table for fulfillments and purchase receipts** (owner, 2026-12-11): the rule is the same on both sides.
+
+```ts
+const CUSTODY_FIELD_FREEZE: Readonly<Record<CustodyFieldClass, CustodyFieldFreezeContract>>;
+```
+
 ### `CUSTODY_HISTORY_KEYS`
 
 Every stage but the plan: units something physically happened to. A booking
@@ -4341,6 +4360,22 @@ interface CrossReceiptBookingUpdateInputType {
 }
 ```
 
+### `CustodyFieldClass`
+
+One of {@link CUSTODY_FIELD_CLASSES}.
+
+```ts
+type CustodyFieldClass = indexedAccess;
+```
+
+### `CustodyFieldFreezeContract`
+
+When a custody field class freezes, what a writer then does, and what it covers.
+
+```ts
+type CustodyFieldFreezeContract = FreezeEnforcement & typeLiteral;
+```
+
 ### `CustodyLadder`
 
 One ladder.
@@ -5855,6 +5890,30 @@ interface FoundDuringType {
 }
 ```
 
+### `FreezeEnforcement`
+
+What a writer does with a change to a frozen field, and where:
+
+- `"refuse"` — the write is a 400. `enforced_by` names every refusing call site
+  as `<repo>/<path>::<anchor>`, the propagation catalog's form: the anchor is a
+  literal that occurs in the file, never a line number. Each repo's suite
+  resolves the refs it can see.
+- `"keep"` — nothing is refused; the derivation reuses the stored value.
+
+```ts
+type FreezeEnforcement = typeLiteral | typeLiteral;
+```
+
+### `FreezeNotApplicable`
+
+A side on which a class names no field, and why. The class is never frozen there.
+
+```ts
+interface FreezeNotApplicable {
+  not_applicable: string;
+}
+```
+
 ### `FromTotalItemType`
 
 The `pricing: "from_total"` members — priced FROM the document total rather
@@ -6503,6 +6562,31 @@ declared gaps. A new difference here is a `Sided` cell with its reason.
 const INITIATOR_DERIVATION: Sided<InitiatorDerivationCase, InitiatorDerivationRule>;
 ```
 
+### `INITIATOR_FIELD_CLASSES`
+
+The classes an initiator's editable fields fall into.
+
+Explicit tuple type rather than `as const` alone: core#43 is JSR's npm
+`.d.ts` emit truncating an inferred tuple.
+
+```ts
+const INITIATOR_FIELD_CLASSES: readonly ["items", "unit_cost", "hire_start", "basis", "product", "grain", "line_days"];
+```
+
+### `INITIATOR_FIELD_FREEZE`
+
+**The one freeze table for orders and purchases.**
+
+⚠️ `items` freezes on `canceled` ALONE. A `complete` initiator takes an edit,
+which reopens it (`deriveInitiatorStatus`): finished business is not an edit lock.
+
+⚠️ `basis` on an order is withheld by the offer (`change_basis`) but refused by
+no order writer, so its `enforced_by` names the purchase writer only.
+
+```ts
+const INITIATOR_FIELD_FREEZE: Readonly<Record<InitiatorFieldClass, InitiatorFieldFreezeContract>>;
+```
+
 ### `INITIATOR_STATUSES`
 
 An initiator's status on either side (C6's `deriveInitiatorStatus`).
@@ -6763,6 +6847,22 @@ What a derived (non-standing) initiator status reads on a case:
 
 ```ts
 type InitiatorDerivationRule = "stands" | "complete" | "counts";
+```
+
+### `InitiatorFieldClass`
+
+One of {@link INITIATOR_FIELD_CLASSES}.
+
+```ts
+type InitiatorFieldClass = indexedAccess;
+```
+
+### `InitiatorFieldFreezeContract`
+
+When an initiator field class freezes, what a writer then does, and what it covers.
+
+```ts
+type InitiatorFieldFreezeContract = FreezeEnforcement & typeLiteral;
 ```
 
 ### `InitiatorStatus`
@@ -10002,6 +10102,7 @@ different sets in two audits; a card-bearing order meant two in two writers).
   is read off the bookings (`INITIATOR_COMPUTED_STATUSES`).
 - `allocates` — bookings claim specific shelf units (the allocator runs).
 - `frozen` — the order is finished business: its stored days and taxes stand.
+  Not an edit lock: what an edit may change is `INITIATOR_FIELD_FREEZE`'s answer.
 - `repriceable` — a tax or rate change may reprice the order's lines.
 - `billable` — a Xero quote is live for it.
 - `planBucket` — where a booking's unstarted units sit; `null` books nothing.
@@ -20651,6 +20752,12 @@ Display defaults for every Typesense collection, derived from collection config.
 const typesenseDisplayDefaults: Record<string, TypesenseDisplayDefaults>;
 ```
 
+### `unitsPastPlan(stages: Readonly<Partial<Record<CustodyStage, number>>>): number`
+
+**Units of a breakdown that are past the plan** ({@link stageIsHistory}): units
+already back, lost or damaged included, because they were handled. The floor a
+custody row's quantity may not be lowered past (`CUSTODY_FIELD_FREEZE`).
+
 ### `unplacedEndpoints(status: string, destinations: ReadonlyArray<PlaceablePair>, items: ReadonlyArray<unknown>): UnplacedEndpoint[]`
 
 Every endpoint half a document at `status` is missing — the rule
@@ -28256,6 +28363,7 @@ different sets in two audits; a card-bearing order meant two in two writers).
   is read off the bookings (`INITIATOR_COMPUTED_STATUSES`).
 - `allocates` — bookings claim specific shelf units (the allocator runs).
 - `frozen` — the order is finished business: its stored days and taxes stand.
+  Not an edit lock: what an edit may change is `INITIATOR_FIELD_FREEZE`'s answer.
 - `repriceable` — a tax or rate change may reprice the order's lines.
 - `billable` — a Xero quote is live for it.
 - `planBucket` — where a booking's unstarted units sit; `null` books nothing.
@@ -46395,7 +46503,7 @@ interface DocumentActionOffer {
   lines?: CreditableLine[];
   bill_lines?: BillableLine[];
   money_frozen?: boolean;
-  frozen_classes?: readonly InvoiceFieldClass[];
+  frozen_classes?: readonly parenthesized[];
 }
 ```
 
@@ -46473,6 +46581,14 @@ type InitiatorAdvisoryUnansweredReason = "billing_unread" | "credits_unread" | "
 
 ```ts
 type InitiatorBillingAdvisory = typeLiteral | typeLiteral;
+```
+
+### `InitiatorEditRequest`
+
+What an operator route asks to change on an initiator, judged on the initiator alone.
+
+```ts
+type InitiatorEditRequest = typeLiteral;
 ```
 
 ### `InitiatorLineCustody`
@@ -46635,6 +46751,17 @@ Refuse a credit action the catalog does not offer, or one past its limit. Operat
 
 Refuse an initiator action the catalog does not offer. Operator routes only.
 
+### `assertInitiatorEdit(side: Side, initiator: typeLiteral, request: InitiatorEditRequest): void`
+
+**Refuse an edit to a frozen field class of an order or a purchase**, by
+`INITIATOR_FIELD_FREEZE`. Apart from {@link assertInitiatorAction} because a
+frozen `edit_items` is still OFFERED (naming its frozen classes), so membership
+in the offers cannot refuse it, and because it needs no offer context.
+
+Call it when the write changes an item or a destination, with the status the
+write will LEAVE the initiator at, so one write may reopen and edit. Operator
+routes only.
+
 ### `billingActionsFor(side: S, doc: indexedAccess, ctx: BillingOfferContext<S>): DocumentActionOffer[]`
 
 **Every action an operator may take on this billing document** (F15 items 3–4).
@@ -46762,6 +46889,8 @@ offers follow the initiator-level ones, in line order.
 - `create_replacement_billing` / `create_service_charge_billing` — their unit counts.
 - `credit_overbilling` — `buildOverbillingCredits` offers at least one note.
 - `add_credit` — (payable, until ruling 112) any billing document exists.
+- `edit_items` — always; `frozen_classes` from `INITIATOR_FIELD_FREEZE`. `items`
+  among them means no row may change ({@link assertInitiatorEdit} refuses it).
 - per line: `remove_item`, on a kit header too (it takes its
   subtree); `change_basis` on an untouched line ({@link initiatorLineTouched})
   with a formula.
@@ -46871,6 +47000,58 @@ may itself be voided.)
 
 A void from Xero never reads this: Xero is the authority, and refusing its
 void would leave CFS disagreeing with the ledger.
+
+## `@cfs/core/utils/field-freeze`
+
+**May an operator still change this field of an initiator or a custody
+document?** — the readers over `INITIATOR_FIELD_FREEZE` and
+`CUSTODY_FIELD_FREEZE`, and the only way to read either. `true` means frozen.
+The billing twin is `invoiceFieldIsFrozen` (`@cfs/core/utils/invoices`).
+
+### `CustodyRowEdit`
+
+A custody row's quantity edit, as {@link custodyFieldIsFrozen} judges it.
+
+```ts
+interface CustodyRowEdit {
+  units_in: number;
+  quantity: number;
+  next_quantity: number;
+}
+```
+
+### `InitiatorLineFacts`
+
+One initiator line's facts. `received` and `touched` are optional because a
+caller may not hold both, but a class that reads a missing one THROWS: an
+unknown is never answered as "not frozen".
+
+```ts
+interface InitiatorLineFacts {
+  type: string;
+  received?: number;
+  touched?: boolean;
+}
+```
+
+### `custodyFieldIsFrozen(cls: CustodyFieldClass, edit: CustodyRowEdit): boolean`
+
+**Would this edit change a frozen field of a fulfillment or receipt row?** One
+rule for both sides. A picker's input may therefore go as low as
+`min(quantity, units_in)` and as high as it likes.
+
+### `initiatorFieldIsFrozen(side: Side, initiator: typeLiteral | null, cls: InitiatorFieldClass, line?: InitiatorLineFacts): boolean`
+
+**Is this class of field frozen on this order or purchase?**
+
+A class the side has no field for (`not_applicable`), or the line's type does
+not carry (`line_types`), is never frozen.
+
+**Parameters**
+
+- `initiator` — the status the write will LEAVE the initiator at, so one write
+may reopen and edit. `null` where the caller holds none, which only a
+line-scope class allows.
 
 ## `@cfs/core/utils/icons`
 

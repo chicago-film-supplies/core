@@ -1028,7 +1028,7 @@ const custodyTransferRules: CollectionRule[] = [
 const updateOrderTransaction: TransactionDefinition = {
   id: "update-order",
   description:
-    "Updates an order, diffing items/status/dates to create/update/delete bookings, rebuild the `stock/{P}` projection, rebuild event cards, and refresh the fulfillment view. Rebuilds `stock/{P}` via {@link STOCK_STEPS} — fires on: Adding, changing or removing an order's bookings — a removed booking is simply absent from the rebuilt array.",
+    "Updates an order, diffing items/status/dates to create/update/delete bookings, rebuild the `stock/{P}` projection, rebuild event cards, and refresh the fulfillment view. On a canceled order an items or destinations change is refused (400 `ACTION_REFUSED`, `INITIATOR_FIELD_FREEZE.items`), judged at the status the write leaves; a complete one takes it and reopens. Rebuilds `stock/{P}` via {@link STOCK_STEPS} — fires on: Adding, changing or removing an order's bookings — a removed booking is simply absent from the rebuilt array.",
   steps: [
     "update-order:org-to-order",
     "update-order:order-self-derive",

@@ -90,6 +90,7 @@ import * as custodyOfferUtils from "../src/utils/custody-offers.ts";
 import * as custodyLegUtils from "../src/utils/custody-legs.ts";
 import * as custodySectionUtils from "../src/utils/custody-sections.ts";
 import * as documentActionUtils from "../src/utils/document-actions.ts";
+import * as fieldFreezeUtils from "../src/utils/field-freeze.ts";
 
 import { templateHelpers } from "../src/schemas/template-helpers.generated.ts";
 import {
@@ -187,6 +188,7 @@ const UTIL_MODULES: Record<string, Record<string, unknown>> = {
   "custody-legs": custodyLegUtils,
   "custody-sections": custodySectionUtils,
   "document-actions": documentActionUtils,
+  "field-freeze": fieldFreezeUtils,
   icons: iconUtils,
   fulfillments: fulfillmentUtils,
   // Same exception as `citations` and `template-lint`: `utils/fulfillment-items.ts`

@@ -101,6 +101,7 @@ void _orderIsInitiator;
  *   is read off the bookings (`INITIATOR_COMPUTED_STATUSES`).
  * - `allocates` — bookings claim specific shelf units (the allocator runs).
  * - `frozen` — the order is finished business: its stored days and taxes stand.
+ *   Not an edit lock: what an edit may change is `INITIATOR_FIELD_FREEZE`'s answer.
  * - `repriceable` — a tax or rate change may reprice the order's lines.
  * - `billable` — a Xero quote is live for it.
  * - `planBucket` — where a booking's unstarted units sit; `null` books nothing.

@@ -104,6 +104,7 @@ export {
   stageCloses,
   type StageEntry,
   stageIsHistory,
+  unitsPastPlan,
   stageBlocksCancel,
   stageLive,
   stageOwned,
@@ -1252,6 +1253,21 @@ export {
   type DocumentActionId,
   type DocumentActionRole,
 } from "./document-action.ts";
+
+export {
+  type FreezeEnforcement,
+  type FreezeNotApplicable,
+  INITIATOR_FIELD_CLASSES,
+  INITIATOR_FIELD_FREEZE,
+  type InitiatorFieldClass,
+  type InitiatorFieldFreezeContract,
+} from "./initiator-freeze.ts";
+export {
+  CUSTODY_FIELD_CLASSES,
+  CUSTODY_FIELD_FREEZE,
+  type CustodyFieldClass,
+  type CustodyFieldFreezeContract,
+} from "./custody-freeze.ts";
 
 export {
   ACCEPTS_PAYMENT_STATUSES,

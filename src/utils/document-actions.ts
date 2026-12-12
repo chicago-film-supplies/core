@@ -63,6 +63,10 @@ import {
   DOCUMENT_ACTIONS,
   type DocumentActionId,
   type DocumentActionRole,
+  INITIATOR_FIELD_CLASSES,
+  INITIATOR_FIELD_FREEZE,
+  type InitiatorFieldClass,
+  type InitiatorStatus,
   INVOICE_FIELD_CLASSES,
   INVOICE_STATUS_CONTRACTS,
   type InvoiceFieldClass,
@@ -122,6 +126,7 @@ import {
   scaleTime,
   type TimeAmount,
 } from "./quantityAccounting.ts";
+import { initiatorFieldIsFrozen } from "./field-freeze.ts";
 import { sliceSubstitutedFor, substituteKitRoots } from "./substitutions.ts";
 import { type InitiatorLineCustody, NO_LINE_CUSTODY } from "./journal.ts";
 import { billableInitiator, type RemainderInitiators } from "./billing-remainder.ts";
@@ -382,10 +387,15 @@ export interface DocumentActionOffer {
   lines?: CreditableLine[];
   /** `create_billing`: every initiator line with something to bill (ruling 114). May be empty: an unexpected charge is billable too. */
   bill_lines?: BillableLine[];
-  /** `edit_items`: whether `line_money` is among `frozen_classes`. */
+  /** `edit_items` on a billing document: whether `line_money` is among `frozen_classes`. */
   money_frozen?: boolean;
-  /** `edit_items`: every frozen field class, in `INVOICE_FIELD_CLASSES` order. */
-  frozen_classes?: readonly InvoiceFieldClass[];
+  /**
+   * `edit_items`: every frozen field class, in its table's order. On a billing
+   * document, `INVOICE_FIELD_CLASSES`; on an initiator, the DOCUMENT-scope
+   * `INITIATOR_FIELD_CLASSES` (a line-scope class is asked per line, through
+   * `initiatorFieldIsFrozen`).
+   */
+  frozen_classes?: readonly (InvoiceFieldClass | InitiatorFieldClass)[];
 }
 
 const pathKey = (path: readonly string[]): string => path.join("/");
@@ -1267,6 +1277,8 @@ export function buildOverbillingCreditsFor<S extends Side>(
  * - `create_replacement_billing` / `create_service_charge_billing` — their unit counts.
  * - `credit_overbilling` — `buildOverbillingCredits` offers at least one note.
  * - `add_credit` — (payable, until ruling 112) any billing document exists.
+ * - `edit_items` — always; `frozen_classes` from `INITIATOR_FIELD_FREEZE`. `items`
+ *   among them means no row may change ({@link assertInitiatorEdit} refuses it).
  * - per line: `remove_item`, on a kit header too (it takes its
  *   subtree); `change_basis` on an untouched line ({@link initiatorLineTouched})
  *   with a formula.
@@ -1300,6 +1312,11 @@ export function initiatorActionsFor<S extends Side>(
   // A credit draws on issued billing only (ruling 162), so a purchase or order
   // billed only by drafts offers none: the server would refuse it.
   if (ctx.billing.some((b) => billingInCreditPool(b))) offer("add_credit");
+  offer("edit_items", {
+    frozen_classes: INITIATOR_FIELD_CLASSES.filter((cls) =>
+      INITIATOR_FIELD_FREEZE[cls].scope === "document" && initiatorFieldIsFrozen(side, initiator, cls)
+    ),
+  });
 
   const line = (action: DocumentActionId, path: readonly string[]) => {
     if (sideOffers(side, "initiator", action)) offers.push({ key: lineActionKey(action, path), action, path: [...path] });
@@ -1538,6 +1555,37 @@ export function assertInitiatorAction<S extends Side>(
       ? `${noun} ${initiator.number} is canceled and cannot be billed`
       : `"${request.action}" has nothing to do on ${noun} ${initiator.number} as it stands`,
   );
+}
+
+/** What an operator route asks to change on an initiator, judged on the initiator alone. */
+export type InitiatorEditRequest = { action: "edit_items" };
+
+/**
+ * **Refuse an edit to a frozen field class of an order or a purchase**, by
+ * `INITIATOR_FIELD_FREEZE`. Apart from {@link assertInitiatorAction} because a
+ * frozen `edit_items` is still OFFERED (naming its frozen classes), so membership
+ * in the offers cannot refuse it, and because it needs no offer context.
+ *
+ * Call it when the write changes an item or a destination, with the status the
+ * write will LEAVE the initiator at, so one write may reopen and edit. Operator
+ * routes only.
+ */
+export function assertInitiatorEdit(
+  side: Side,
+  initiator: { number: number; status: InitiatorStatus },
+  request: InitiatorEditRequest,
+): void {
+  const { action } = request;
+  const noun = ACTION_SIDES[side].nouns.initiator;
+  const gap = ACTION_GAPS[side][action];
+  if (gap !== undefined) throw new DocumentActionRefusal(action, `${action} is not available on ${a(noun)}: ${gap.reason}`);
+  switch (action) {
+    case "edit_items":
+      if (initiatorFieldIsFrozen(side, initiator, "items")) {
+        throw new DocumentActionRefusal(action, `${noun} ${initiator.number} is ${initiator.status}, so its items cannot change`);
+      }
+      return;
+  }
 }
 
 // ── the remainder (ruling 101) ───────────────────────────────────────

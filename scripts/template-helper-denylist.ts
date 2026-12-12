@@ -774,6 +774,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "assertBillingAction",
     "assertCreditAction",
     "assertInitiatorAction",
+    "assertInitiatorEdit",
     "billingActionsFor",
     "billingHoldsLines",
     "closeRefusal",
@@ -1098,6 +1099,9 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   "item-rules": [
     "itemArrayIssues",
   ],
+  // `utils/field-freeze.ts` answers whether a field is still EDITABLE: the
+  // initiator and custody twins of `invoiceFieldIsFrozen`, denied for its reason.
+  "field-freeze": ["custodyFieldIsFrozen", "initiatorFieldIsFrozen"],
   // `utils/line-edit.ts` (one-document-model ruling 191) judges an operator's edit
   // to a stored line before it is written. A template renders a document whose
   // edits were all judged already, so nothing here belongs in a render context.

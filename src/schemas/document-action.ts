@@ -124,7 +124,7 @@ export const DOCUMENT_ACTIONS: Readonly<Record<DocumentActionId, DocumentActionD
   close: { roles: ["billing"], per_line: false, description: "Mark a $0 billing document paid (a closure row)." },
   add_payment: { roles: ["billing"], per_line: false, description: "Record a payment, up to the amount due." },
   reverse_settlement: { roles: ["billing"], per_line: false, description: "Reverse one settlement row, a closure included." },
-  edit_items: { roles: ["billing"], per_line: false, description: "Edit lines; each field class freezes per INVOICE_FIELD_FREEZE." },
+  edit_items: { roles: ["billing", "initiator"], per_line: false, description: "Edit lines; each field class freezes per its role's freeze table." },
   edit_date: { roles: ["billing"], per_line: false, description: "Change the document date." },
   edit_counterparty: { roles: ["billing"], per_line: false, description: "Re-address the document to another customer or supplier." },
   push_to_xero: { roles: ["billing"], per_line: false, description: "Re-push a billing document Xero is behind on." },

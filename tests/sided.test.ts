@@ -33,6 +33,7 @@ import { RETURN_NETS_REMAINDER } from "../src/utils/quantityAccounting.ts";
  * the two `credit` entries state those answers. C20 (2026-12-06) added
  * `payable:initiator:create_replacement_billing`: its gap is closed
  * (api-cloudrun#1584). C20b added `payable:billing:edit_counterparty` (ruling 50).
+ * 2026-12-11 added `edit_items` on both initiators (`INITIATOR_FIELD_FREEZE`).
  */
 const BASELINE: {
   offers: string[];

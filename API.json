@@ -836,6 +836,18 @@
         },
         {
           "kind": "variable",
+          "name": "CUSTODY_FIELD_CLASSES",
+          "declaration": "const CUSTODY_FIELD_CLASSES: readonly [\"quantity\"];",
+          "doc": "The classes a custody document's editable fields fall into.\n\nExplicit tuple type rather than `as const` alone: core#43 is JSR's npm\n`.d.ts` emit truncating an inferred tuple."
+        },
+        {
+          "kind": "variable",
+          "name": "CUSTODY_FIELD_FREEZE",
+          "declaration": "const CUSTODY_FIELD_FREEZE: Readonly<Record<CustodyFieldClass, CustodyFieldFreezeContract>>;",
+          "doc": "**The one freeze table for fulfillments and purchase receipts** (owner, 2026-12-11): the rule is the same on both sides."
+        },
+        {
+          "kind": "variable",
           "name": "CUSTODY_HISTORY_KEYS",
           "declaration": "const CUSTODY_HISTORY_KEYS: readonly [\"transit_to_holder\", \"staged\", \"held\", \"transit_to_owner\", \"ended\", \"lost\", \"damaged\", \"cleaning\", \"maintenance\", \"lost_unrecovered\", \"damaged_settled\"];",
           "doc": "Every stage but the plan: units something physically happened to. A booking\nholding any is part of what happened, so an order edit keeps it\n(api-cloudrun#1147), and it is the set a serialized booking names units in\n({@link BOOKING_UNIT_BUCKETS}, the same stages alphabetized — pinned below).\nThe same on both ladders."
@@ -1975,6 +1987,18 @@
           "doc": "Body of `PUT /purchase-receipts/bookings`: inbound steps on bookings of ANY\nnumber of purchases in one request (ruling 250), the twin of\n`CrossOrderBookingUpdateInput`. `versions` is keyed by receipt uid."
         },
         {
+          "kind": "typeAlias",
+          "name": "CustodyFieldClass",
+          "declaration": "type CustodyFieldClass = indexedAccess;",
+          "doc": "One of {@link CUSTODY_FIELD_CLASSES}."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "CustodyFieldFreezeContract",
+          "declaration": "type CustodyFieldFreezeContract = FreezeEnforcement & typeLiteral;",
+          "doc": "When a custody field class freezes, what a writer then does, and what it covers."
+        },
+        {
           "kind": "interface",
           "name": "CustodyLadder",
           "declaration": "interface CustodyLadder {\n  side: Side;\n  source_collection: BookingSourceCollection;\n  booking_fields: BookingLadderFields;\n  stages: Readonly<Record<CustodyStage, StageEntry>>;\n  line_types: Readonly<Record<BookingTypeType, LineTypeEntry>>;\n  sections: readonly LadderSectionId[];\n  section_labels: Readonly<Partial<Record<LadderSectionId, string>>>;\n  staging: CustodyStage;\n  roster_names_bookings: boolean;\n  statuses: Readonly<Record<BookingStatusType, LadderStatusTraits>>;\n  initiator_statuses: Readonly<Record<InitiatorStatus, InitiatorStatusTraits>>;\n}",
@@ -2672,6 +2696,18 @@
         },
         {
           "kind": "typeAlias",
+          "name": "FreezeEnforcement",
+          "declaration": "type FreezeEnforcement = typeLiteral | typeLiteral;",
+          "doc": "What a writer does with a change to a frozen field, and where:\n\n- `\"refuse\"` — the write is a 400. `enforced_by` names every refusing call site\n  as `<repo>/<path>::<anchor>`, the propagation catalog's form: the anchor is a\n  literal that occurs in the file, never a line number. Each repo's suite\n  resolves the refs it can see.\n- `\"keep\"` — nothing is refused; the derivation reuses the stored value."
+        },
+        {
+          "kind": "interface",
+          "name": "FreezeNotApplicable",
+          "declaration": "interface FreezeNotApplicable {\n  not_applicable: string;\n}",
+          "doc": "A side on which a class names no field, and why. The class is never frozen there."
+        },
+        {
+          "kind": "typeAlias",
           "name": "FromTotalItemType",
           "declaration": "type FromTotalItemType = indexedAccess;",
           "doc": "The `pricing: \"from_total\"` members — priced FROM the document total rather\nthan into it, which is what makes a percent-of-total price (`base_percent`) legal on them."
@@ -2978,6 +3014,18 @@
         },
         {
           "kind": "variable",
+          "name": "INITIATOR_FIELD_CLASSES",
+          "declaration": "const INITIATOR_FIELD_CLASSES: readonly [\"items\", \"unit_cost\", \"hire_start\", \"basis\", \"product\", \"grain\", \"line_days\"];",
+          "doc": "The classes an initiator's editable fields fall into.\n\nExplicit tuple type rather than `as const` alone: core#43 is JSR's npm\n`.d.ts` emit truncating an inferred tuple."
+        },
+        {
+          "kind": "variable",
+          "name": "INITIATOR_FIELD_FREEZE",
+          "declaration": "const INITIATOR_FIELD_FREEZE: Readonly<Record<InitiatorFieldClass, InitiatorFieldFreezeContract>>;",
+          "doc": "**The one freeze table for orders and purchases.**\n\n⚠️ `items` freezes on `canceled` ALONE. A `complete` initiator takes an edit,\nwhich reopens it (`deriveInitiatorStatus`): finished business is not an edit lock.\n\n⚠️ `basis` on an order is withheld by the offer (`change_basis`) but refused by\nno order writer, so its `enforced_by` names the purchase writer only."
+        },
+        {
+          "kind": "variable",
           "name": "INITIATOR_STATUSES",
           "declaration": "const INITIATOR_STATUSES: readonly [\"draft\", \"quoted\", \"committed\", \"active\", \"complete\", \"canceled\"];",
           "doc": "An initiator's status on either side (C6's `deriveInitiatorStatus`)."
@@ -3095,6 +3143,18 @@
           "name": "InitiatorDerivationRule",
           "declaration": "type InitiatorDerivationRule = \"stands\" | \"complete\" | \"counts\";",
           "doc": "What a derived (non-standing) initiator status reads on a case:\n\n- `stands` — the stored status stands: there is no work to read a phase off;\n- `complete` — the initiator is complete;\n- `counts` — the bookings are read like any others."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "InitiatorFieldClass",
+          "declaration": "type InitiatorFieldClass = indexedAccess;",
+          "doc": "One of {@link INITIATOR_FIELD_CLASSES}."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "InitiatorFieldFreezeContract",
+          "declaration": "type InitiatorFieldFreezeContract = FreezeEnforcement & typeLiteral;",
+          "doc": "When an initiator field class freezes, what a writer then does, and what it covers."
         },
         {
           "kind": "typeAlias",
@@ -4516,7 +4576,7 @@
           "kind": "interface",
           "name": "OrderStatusTraits",
           "declaration": "interface OrderStatusTraits {\n  authored: boolean;\n  allocates: boolean;\n  frozen: boolean;\n  repriceable: boolean;\n  billable: boolean;\n  planBucket: \"quoted\" | \"committed\" | null;\n  asBookingStatus: BookingStatusType | null;\n  cardBearing: boolean;\n  booksNothing: boolean;\n}",
-          "doc": "Everything the system decides from an order's status, as ONE row per status\n(stock campaign P1). Every status subset below is DERIVED from this table;\nabout a dozen hand-written `[\"complete\", \"canceled\"]`-style lists across the\napi, the manager and scripts had drifted (a \"frozen\" order meant two\ndifferent sets in two audits; a card-bearing order meant two in two writers).\n\n- `authored` — an operator sets it (`INITIATOR_USER_STATUSES`); otherwise it\n  is read off the bookings (`INITIATOR_COMPUTED_STATUSES`).\n- `allocates` — bookings claim specific shelf units (the allocator runs).\n- `frozen` — the order is finished business: its stored days and taxes stand.\n- `repriceable` — a tax or rate change may reprice the order's lines.\n- `billable` — a Xero quote is live for it.\n- `planBucket` — where a booking's unstarted units sit; `null` books nothing.\n- `asBookingStatus` — the status a fresh booking takes; `null` writes none.\n- `cardBearing` — the order has live event cards.\n- `booksNothing` — the projection keeps no plan for it (custody stays)."
+          "doc": "Everything the system decides from an order's status, as ONE row per status\n(stock campaign P1). Every status subset below is DERIVED from this table;\nabout a dozen hand-written `[\"complete\", \"canceled\"]`-style lists across the\napi, the manager and scripts had drifted (a \"frozen\" order meant two\ndifferent sets in two audits; a card-bearing order meant two in two writers).\n\n- `authored` — an operator sets it (`INITIATOR_USER_STATUSES`); otherwise it\n  is read off the bookings (`INITIATOR_COMPUTED_STATUSES`).\n- `allocates` — bookings claim specific shelf units (the allocator runs).\n- `frozen` — the order is finished business: its stored days and taxes stand.\n  Not an edit lock: what an edit may change is `INITIATOR_FIELD_FREEZE`'s answer.\n- `repriceable` — a tax or rate change may reprice the order's lines.\n- `billable` — a Xero quote is live for it.\n- `planBucket` — where a booking's unstarted units sit; `null` books nothing.\n- `asBookingStatus` — the status a fresh booking takes; `null` writes none.\n- `cardBearing` — the order has live event cards.\n- `booksNothing` — the projection keeps no plan for it (custody stays)."
         },
         {
           "kind": "typeAlias",
@@ -9911,6 +9971,14 @@
         },
         {
           "kind": "function",
+          "name": "unitsPastPlan",
+          "signature": "unitsPastPlan(stages: Readonly<Partial<Record<CustodyStage, number>>>): number",
+          "doc": "**Units of a breakdown that are past the plan** ({@link stageIsHistory}): units\nalready back, lost or damaged included, because they were handled. The floor a\ncustody row's quantity may not be lowered past (`CUSTODY_FIELD_FREEZE`).",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "unplacedEndpoints",
           "signature": "unplacedEndpoints(status: string, destinations: ReadonlyArray<PlaceablePair>, items: ReadonlyArray<unknown>): UnplacedEndpoint[]",
           "doc": "Every endpoint half a document at `status` is missing — the rule\n{@link checkStoredEndpoints} enforces on the stored schemas, as data, so a\nWRITER can refuse the same input with a 400 before it builds a document the\nschema would reject with a 500. One author: the refinement is this function\nplus an `addIssue` per entry. Empty for every {@link UNPLACED_STATUSES} member\n— a draft, a canceled order or fulfillment, a void invoice.\n\n🔴 **`items` is what decides a `null` collection leg** (api-cloudrun#1154).\nA document whose items hold no line that comes back has nothing to collect,\nso its collection leg may be `null`; one that holds a rental needs a PLACED\nleg on every pair, and a `null` there is one `endpoint` gap. Without `items`\nthis function could not tell the two apart, which is why the signature grew.\n\n⚠️ **It does not require `null` on a sales-only document.** A placed\ncollection there is still accepted: 160 sales-only orders per project store\none today, and the refusal waits until the backfill has nulled them —\n`normalizeCollectionLegs` (`@cfs/core/utils/orders`) is what writes the\n`null` in the meantime.",
@@ -13502,7 +13570,7 @@
           "kind": "interface",
           "name": "OrderStatusTraits",
           "declaration": "interface OrderStatusTraits {\n  authored: boolean;\n  allocates: boolean;\n  frozen: boolean;\n  repriceable: boolean;\n  billable: boolean;\n  planBucket: \"quoted\" | \"committed\" | null;\n  asBookingStatus: BookingStatusType | null;\n  cardBearing: boolean;\n  booksNothing: boolean;\n}",
-          "doc": "Everything the system decides from an order's status, as ONE row per status\n(stock campaign P1). Every status subset below is DERIVED from this table;\nabout a dozen hand-written `[\"complete\", \"canceled\"]`-style lists across the\napi, the manager and scripts had drifted (a \"frozen\" order meant two\ndifferent sets in two audits; a card-bearing order meant two in two writers).\n\n- `authored` — an operator sets it (`INITIATOR_USER_STATUSES`); otherwise it\n  is read off the bookings (`INITIATOR_COMPUTED_STATUSES`).\n- `allocates` — bookings claim specific shelf units (the allocator runs).\n- `frozen` — the order is finished business: its stored days and taxes stand.\n- `repriceable` — a tax or rate change may reprice the order's lines.\n- `billable` — a Xero quote is live for it.\n- `planBucket` — where a booking's unstarted units sit; `null` books nothing.\n- `asBookingStatus` — the status a fresh booking takes; `null` writes none.\n- `cardBearing` — the order has live event cards.\n- `booksNothing` — the projection keeps no plan for it (custody stays)."
+          "doc": "Everything the system decides from an order's status, as ONE row per status\n(stock campaign P1). Every status subset below is DERIVED from this table;\nabout a dozen hand-written `[\"complete\", \"canceled\"]`-style lists across the\napi, the manager and scripts had drifted (a \"frozen\" order meant two\ndifferent sets in two audits; a card-bearing order meant two in two writers).\n\n- `authored` — an operator sets it (`INITIATOR_USER_STATUSES`); otherwise it\n  is read off the bookings (`INITIATOR_COMPUTED_STATUSES`).\n- `allocates` — bookings claim specific shelf units (the allocator runs).\n- `frozen` — the order is finished business: its stored days and taxes stand.\n  Not an edit lock: what an edit may change is `INITIATOR_FIELD_FREEZE`'s answer.\n- `repriceable` — a tax or rate change may reprice the order's lines.\n- `billable` — a Xero quote is live for it.\n- `planBucket` — where a booking's unstarted units sit; `null` books nothing.\n- `asBookingStatus` — the status a fresh booking takes; `null` writes none.\n- `cardBearing` — the order has live event cards.\n- `booksNothing` — the projection keeps no plan for it (custody stays)."
         },
         {
           "kind": "typeAlias",
@@ -22289,7 +22357,7 @@
         {
           "kind": "interface",
           "name": "DocumentActionOffer",
-          "declaration": "interface DocumentActionOffer {\n  key: string;\n  action: DocumentActionId;\n  path?: string[];\n  max_cents?: number;\n  uid_settlement?: string;\n  lines?: CreditableLine[];\n  bill_lines?: BillableLine[];\n  money_frozen?: boolean;\n  frozen_classes?: readonly InvoiceFieldClass[];\n}",
+          "declaration": "interface DocumentActionOffer {\n  key: string;\n  action: DocumentActionId;\n  path?: string[];\n  max_cents?: number;\n  uid_settlement?: string;\n  lines?: CreditableLine[];\n  bill_lines?: BillableLine[];\n  money_frozen?: boolean;\n  frozen_classes?: readonly parenthesized[];\n}",
           "doc": "One action the UI may offer. `key` is what a menu de-duplicates on: the action\nid, `<id>:<path>` for a per-line action, or `reverse_settlement:<uid>`."
         },
         {
@@ -22339,6 +22407,12 @@
           "name": "InitiatorBillingAdvisory",
           "declaration": "type InitiatorBillingAdvisory = typeLiteral | typeLiteral;",
           "doc": "{@link initiatorBillingAdvisory}'s answer."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "InitiatorEditRequest",
+          "declaration": "type InitiatorEditRequest = typeLiteral;",
+          "doc": "What an operator route asks to change on an initiator, judged on the initiator alone."
         },
         {
           "kind": "interface",
@@ -22438,6 +22512,14 @@
         },
         {
           "kind": "function",
+          "name": "assertInitiatorEdit",
+          "signature": "assertInitiatorEdit(side: Side, initiator: typeLiteral, request: InitiatorEditRequest): void",
+          "doc": "**Refuse an edit to a frozen field class of an order or a purchase**, by\n`INITIATOR_FIELD_FREEZE`. Apart from {@link assertInitiatorAction} because a\nfrozen `edit_items` is still OFFERED (naming its frozen classes), so membership\nin the offers cannot refuse it, and because it needs no offer context.\n\nCall it when the write changes an item or a destination, with the status the\nwrite will LEAVE the initiator at, so one write may reopen and edit. Operator\nroutes only.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "billingActionsFor",
           "signature": "billingActionsFor(side: S, doc: indexedAccess, ctx: BillingOfferContext<S>): DocumentActionOffer[]",
           "doc": "**Every action an operator may take on this billing document** (F15 items 3–4).\n\n- `issue` — {@link issueRefusal}, on both sides: a pushed bill is born\n  `draft` (one-document-model rulings 41, 160) and issued as an invoice is,\n  with no branch; an empty draft is not offered it (api-cloudrun#1536).\n- `void` — {@link voidRefusal}.\n- `close` — {@link closeRefusal}.\n- `add_payment` — the status `accepts_payment`, something is due and the side\n  takes settlement on it (a card bill does not); `max_cents` is the amount due.\n- `allocate_credit` — the document has credit room (due, and the side takes credit on it).\n- `reverse_settlement` — one offer per reversible row ({@link reversalRefusal}); a\n  $0 document is un-closed by reversing its closure row (ruling 115).\n- `add_credit` — a status live in Xero with credit left on a line ({@link creditableLines}).\n- `edit_items` — always; `frozen_classes` from `INVOICE_FIELD_FREEZE`, both sides.\n- `edit_date` / `edit_counterparty` — while their field class is not frozen.\n- `push_to_xero` — {@link pushRefusal}.\n\nGaps ({@link ACTION_GAPS}) are never offered.",
@@ -22512,7 +22594,7 @@
           "kind": "function",
           "name": "initiatorActionsFor",
           "signature": "initiatorActionsFor(side: S, initiator: indexedAccess, ctx: InitiatorOfferContext<S>): DocumentActionOffer[]",
-          "doc": "**Every action an operator may take on this initiator and its lines.** Per-line\noffers follow the initiator-level ones, in line order.\n\n- `create_billing` — the initiator is not canceled; `bill_lines` names every\n  line with something to bill (ruling 114): a flat line's units the account\n  leaves (`remaining.units`), a TIME line its ordered units (what is left of its\n  time is the one remainder builder's, `buildRemainder`).\n- `create_remaining_billing` — the account finds a line the remainder would bill\n  ({@link remainingBilling}). An over-billed line is not one: it is `credit_overbilling`'s.\n- `create_replacement_billing` / `create_service_charge_billing` — their unit counts.\n- `credit_overbilling` — `buildOverbillingCredits` offers at least one note.\n- `add_credit` — (payable, until ruling 112) any billing document exists.\n- per line: `remove_item`, on a kit header too (it takes its\n  subtree); `change_basis` on an untouched line ({@link initiatorLineTouched})\n  with a formula.",
+          "doc": "**Every action an operator may take on this initiator and its lines.** Per-line\noffers follow the initiator-level ones, in line order.\n\n- `create_billing` — the initiator is not canceled; `bill_lines` names every\n  line with something to bill (ruling 114): a flat line's units the account\n  leaves (`remaining.units`), a TIME line its ordered units (what is left of its\n  time is the one remainder builder's, `buildRemainder`).\n- `create_remaining_billing` — the account finds a line the remainder would bill\n  ({@link remainingBilling}). An over-billed line is not one: it is `credit_overbilling`'s.\n- `create_replacement_billing` / `create_service_charge_billing` — their unit counts.\n- `credit_overbilling` — `buildOverbillingCredits` offers at least one note.\n- `add_credit` — (payable, until ruling 112) any billing document exists.\n- `edit_items` — always; `frozen_classes` from `INITIATOR_FIELD_FREEZE`. `items`\n  among them means no row may change ({@link assertInitiatorEdit} refuses it).\n- per line: `remove_item`, on a kit header too (it takes its\n  subtree); `change_basis` on an untouched line ({@link initiatorLineTouched})\n  with a formula.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -22586,6 +22668,45 @@
           "signature": "voidStrandsCreditRefusal(side: S, doc: indexedAccess, ctx: CreditableContext<S>): string | null",
           "doc": "**Why voiding this billing document would strand a credit, or `null`** —\n`voidRefusal`'s two credit arms, lifted out so every path that voids one\nasks the same rule (api-cloudrun#1594 item 2; one-document-model ruling 33):\nthe operator's void ({@link voidRefusal}), an initiator's cancel\n(`cancelOnBilling`) and an edit that leaves the document billing nothing\n(`emptiedBilling`), on both sides. No writer voids where an operator could\nnot. (Not the private `voidCreditRefusal` below, which asks whether a CREDIT\nmay itself be voided.)\n\n1. 🔴 **the POINTER arm**: no live credit has a line naming this document\n   (`uid_billing`). The fold arm below cannot see one: `placeCredits` skips a\n   credit line naming a billing document the fold is not reading, so a\n   pointed credit of the voided document never showed and was stranded;\n2. the FOLD arm: voiding leaves no flat initiator line it names billed below\n   zero by an unpointed reversing credit. A time line's billing is its metered\n   time, which a void cannot strand a credit under. The initiator's rows are\n   the ones that will be STORED: on an edit, its post-write rows.\n\nA void from Xero never reads this: Xero is the authority, and refusing its\nvoid would leave CFS disagreeing with the ledger.",
           "paramTags": [],
+          "returnsTag": null
+        }
+      ]
+    },
+    {
+      "entrypoint": "@cfs/core/utils/field-freeze",
+      "moduleDoc": "**May an operator still change this field of an initiator or a custody\ndocument?** — the readers over `INITIATOR_FIELD_FREEZE` and\n`CUSTODY_FIELD_FREEZE`, and the only way to read either. `true` means frozen.\nThe billing twin is `invoiceFieldIsFrozen` (`@cfs/core/utils/invoices`).",
+      "symbols": [
+        {
+          "kind": "interface",
+          "name": "CustodyRowEdit",
+          "declaration": "interface CustodyRowEdit {\n  units_in: number;\n  quantity: number;\n  next_quantity: number;\n}",
+          "doc": "A custody row's quantity edit, as {@link custodyFieldIsFrozen} judges it."
+        },
+        {
+          "kind": "interface",
+          "name": "InitiatorLineFacts",
+          "declaration": "interface InitiatorLineFacts {\n  type: string;\n  received?: number;\n  touched?: boolean;\n}",
+          "doc": "One initiator line's facts. `received` and `touched` are optional because a\ncaller may not hold both, but a class that reads a missing one THROWS: an\nunknown is never answered as \"not frozen\"."
+        },
+        {
+          "kind": "function",
+          "name": "custodyFieldIsFrozen",
+          "signature": "custodyFieldIsFrozen(cls: CustodyFieldClass, edit: CustodyRowEdit): boolean",
+          "doc": "**Would this edit change a frozen field of a fulfillment or receipt row?** One\nrule for both sides. A picker's input may therefore go as low as\n`min(quantity, units_in)` and as high as it likes.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "initiatorFieldIsFrozen",
+          "signature": "initiatorFieldIsFrozen(side: Side, initiator: typeLiteral | null, cls: InitiatorFieldClass, line?: InitiatorLineFacts): boolean",
+          "doc": "**Is this class of field frozen on this order or purchase?**\n\nA class the side has no field for (`not_applicable`), or the line's type does\nnot carry (`line_types`), is never frozen.",
+          "paramTags": [
+            {
+              "name": "initiator",
+              "doc": "the status the write will LEAVE the initiator at, so one write\nmay reopen and edit. `null` where the caller holds none, which only a\nline-scope class allows."
+            }
+          ],
           "returnsTag": null
         }
       ]

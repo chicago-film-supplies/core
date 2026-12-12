@@ -49,6 +49,7 @@
  * @module
  */
 import {
+  CUSTODY_STAGES,
   type ChainStage,
   type CustodyStage,
   INBOUND_STAGE_LABELS,
@@ -722,4 +723,15 @@ export function stageLive<L extends BookingLadderType>(ladder: L, type: BookingT
 /** **Whether units at `stage` are custody history** — anything past the plan. */
 export function stageIsHistory(stage: CustodyStage): boolean {
   return !(PLAN_STAGES as readonly string[]).includes(stage);
+}
+
+/**
+ * **Units of a breakdown that are past the plan** ({@link stageIsHistory}): units
+ * already back, lost or damaged included, because they were handled. The floor a
+ * custody row's quantity may not be lowered past (`CUSTODY_FIELD_FREEZE`).
+ */
+export function unitsPastPlan(stages: Readonly<Partial<Record<CustodyStage, number>>>): number {
+  let n = 0;
+  for (const stage of CUSTODY_STAGES) if (stageIsHistory(stage)) n += stages[stage] ?? 0;
+  return n;
 }
