@@ -5,6 +5,15 @@
 **Origin:** a contact review in which one person appeared as "Nate" in CFS and "Nathan" everywhere else. A production search for "Nathan" returns 0 contacts.
 **Related:** `core/src/schemas/contact.ts`, `core/src/schemas/typesense/contacts.ts`, `api-cloudrun/src/lib/typesenseTranslate.ts`, `api-cloudrun/src/lib/organizationNameIndex.ts`, `api-cloudrun/src/services/reindexTypesense.ts`
 
+> ## ⚠️ STATUS UPDATE 2026-12-13 — the contact import has run; the production counts below predate it
+>
+> Production now holds **553 contacts**, not 205: 348 were created and 123 updated. Every phone the import
+> added is already E.164, and the older ones keep their old formats, so **re-measure § *Measured facts*
+> before sizing the backfill**. The design is unaffected. Still nothing built here, and this follows
+> `api-cloudrun/.claude/plans/contact-merge.md`, whose private `phoneKey` (src/utils/contact-merge.ts, on
+> the unpushed branch `contact-merge`) is replaced by `parsePhone` when it ships. The context
+> recommendation below still stands.
+
 ## START HERE
 
 Nothing is built. This spec adds two ways to find a person by another name, and gives every stored phone one format, in the same cutover. Start with Phase 1. First command:
