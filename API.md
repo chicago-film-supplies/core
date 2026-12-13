@@ -41873,10 +41873,12 @@ one rule per question, for an invoice and a bill (billing rulings 261, 263,
 (`syncScopedDestinations`, `./invoices.ts`); this module answers the rest:
 
 - {@link syncInitiatorToBilling} — one document's rows, pairs and head after an edit.
+- {@link pointRowsAtMovedLines} — a document the edit may not rearrange still names the lines it bills.
 - {@link mergeBillingHead} — which document fields follow the initiator.
 - {@link emptiedBilling} — a sync left it billing nothing.
 - {@link cancelOnBilling} — its initiator was canceled.
 - {@link resyncRefusal} — may an operator discard its overrides.
+- {@link unitsBilledElsewhere}, {@link resyncLinesRefusal} — what a resynced line has left to bill.
 - {@link initiatorTakesBillingProjection} — may a line only billing carries reach
   the initiator's custody document.
 
@@ -41986,6 +41988,17 @@ interface CancelableBilling {
 }
 ```
 
+### `ElsewhereBilling`
+
+{@link unitsBilledElsewhere}'s answer.
+
+```ts
+interface ElsewhereBilling {
+  lines: Map<string, BilledElsewhere>;
+  unaligned: string[];
+}
+```
+
 ### `EmptiedBilling`
 
 Void the document, or keep it as it stands and report it: Xero ignores an
@@ -42057,6 +42070,46 @@ it stays an operator's act.
 
 - `fields` — The side's shared document fields (`orderInvoiceSharedFields().doc`, `purchaseBillSharedFields().doc`)
 
+### `pointRowsAtMovedLines(scopeUid: string, prev: readonly LineItem[], next: readonly LineItem[], rows: readonly R[]): R[] | null`
+
+**A billing document's rows, still naming the initiator lines they bill after an
+edit moved some** — for a document the sync leaves alone: settled, linked and not
+cleared, or holding a row for a live credit. Both sides, and a supplier credit
+whose lines name no bill row (owner, 2026-12-12).
+
+A row bills its line by PATH, and a path moves with the dividers above it. These
+rows may not move, so each states where its line is now (`path_source_item`), which
+the fold, the alignment rule and the diff already read ({@link orderLineClaims}).
+Without it a paid line that moved reads as never billed, and is offered again.
+
+🔴 **Only pointers are restated** (`path_source_item`, and a `substituted_for`
+entry's `path`): no row, quantity or money. That is identity, not an edit, so no
+freeze applies and Xero has nothing to learn.
+
+- A kit states it on its ROOT; the components follow by suffix.
+- A line back at the row's own path clears the pointer.
+- A line the edit REMOVED is left as it is: the diff shows it.
+- A row in a date-extension section is left alone. It bills time at the leg it
+  extends and no units, and a pointer would make it bill units.
+
+**Parameters**
+
+- `scopeUid` — The initiator's uid: the scope divider its rows sit under
+- `prev` — The initiator's rows before the edit
+- `next` — Its rows after, at canonical paths
+
+**Returns** — The rows, or `null` when none of them has a line that moved
+
+### `resyncLinesRefusal(side: Side, initiator: BillingFoldInitiator, paths: readonly parenthesized[], elsewhere: ElsewhereBilling): string | null`
+
+**Why these lines may not be resynced, or `null`** — the second half of the
+per-line gate, after {@link resyncRefusal}: another document's layout hides what it
+bills (ruling 177), or other documents already bill every unit of a chosen line.
+
+**Parameters**
+
+- `paths` — The chosen lines, initiator-relative
+
 ### `resyncRefusal(side: Side, billing: typeLiteral, scope: "whole" | "lines"): string | null`
 
 **Why an operator may not resync this billing document, or `null`** — one gate,
@@ -42080,6 +42133,18 @@ write stay with the caller.
 
 **Returns** — `null` when the document has no block for the initiator and its side
 leaves such a document alone.
+
+### `unitsBilledElsewhere(side: S, initiator: BillingFoldInitiator, uidBilling: string, billing: readonly indexedAccess[], credits: readonly indexedAccess[]): ElsewhereBilling`
+
+**What an initiator's OTHER live billing documents bill of each of its lines** —
+the `elsewhere` a per-line resync takes, on both sides. The units are the one
+billing fold's, net of credits and counting substitutes; the ranges are the rows'
+own (`units_from`), so a resynced line covers units no other row does.
+
+**Parameters**
+
+- `billing` — Every billing document of the initiator; `uidBilling` and dead ones are left out
+- `credits` — Every credit on the initiator
 
 ## `@cfs/core/utils/buy-returns`
 
@@ -45974,11 +46039,14 @@ interface RowCredited {
 
 ### `StrandedCreditLine`
 
-One live credit line whose billing row has gone, and so has nothing to follow.
+One live credit line the write leaves without its billing row, or without enough
+of it: the row has gone (`units_left: null`), or it was cut to `units_left`, fewer
+than live credits already took back.
 
 ```ts
 interface StrandedCreditLine {
   uid_credit: string;
+  units_left: number | null;
   name: string;
   path: string[];
 }
@@ -46323,6 +46391,11 @@ never guessed at, when:
 - it left its initiator's block, which would change what the credit is `sources`d from;
 - rows of its uid went missing in the same write and the pairing had to choose
   which: the survivor may be the uncredited one.
+
+⭐ **And a write may not cut a row below the units credited from it** (core#139):
+credit 4 of 5, then bill 1, and the customer is owed three units twice over. Only
+a write that LOWERS the row is refused, so a row already short stays editable. A
+time credit takes no units and limits nothing.
 
 A pointer that named no row before the write was stale already and is left alone.
 
@@ -47241,9 +47314,9 @@ A document not live in Xero offers nothing.
 
 ### `creditedRowRefusal(side: Side, stranded: readonly StrandedCreditLine[]): string | null`
 
-Why a write may not remove, merge or re-home these billing rows, or `null` when
-`stranded` is empty: each has a live credit with no row left to follow
-(`repointCredits`). An operator's edit refuses with this; a sync skips the
+Why a write may not remove, merge, re-home or cut these billing rows, or `null`
+when `stranded` is empty: each has a live credit with no row left to follow, or
+with fewer units left than it took (`repointCredits`). An operator's edit refuses with this; a sync skips the
 document instead, as it skips a frozen one, and the diff shows the difference.
 
 ### `initiatorActionsFor(side: S, initiator: indexedAccess, ctx: InitiatorOfferContext<S>): DocumentActionOffer[]`
@@ -47537,6 +47610,19 @@ interface AmbiguousItemPairing {
   uid: string;
   invoiceOccurrences: number;
   orderOccurrences: number;
+}
+```
+
+### `BilledElsewhere`
+
+What OTHER live billing documents bill of one initiator line: whole units net of
+credits, and the unit ranges their rows hold. Built by `unitsBilledElsewhere`
+(`./billing-sync.ts`), keyed by the line's initiator-relative path.
+
+```ts
+interface BilledElsewhere {
+  units: number;
+  ranges: readonly typeLiteral[];
 }
 ```
 
@@ -48002,6 +48088,8 @@ interface ScopedResyncSide {
   scopeType: "order" | "purchase";
   ownFields: readonly string[];
   project(source: S, scopeUid: string): R;
+  requantify(row: R, quantity: number, source: S | undefined): R;
+  part(row: R, source: S, from: number, quantity: number): R;
 }
 ```
 
@@ -48030,6 +48118,7 @@ interface ScopedSyncSide {
   lineFields(item: LineItem): readonly SharedField[];
   isStructural(item: LineItem): boolean;
   requantify(row: R, quantity: number, ctx: typeLiteral): R;
+  adoptUnits(row: R, source: LineItem, heldUnits: number): R;
 }
 ```
 
@@ -49200,7 +49289,7 @@ starts with the order divider's uid removed.
 
 **Returns** — Items with the order scope removed
 
-### `resyncInvoiceLines(currentInvoiceItems: InvoiceDocItemType[], orderItems: LineItem[], orderDividerUid: string, targetPaths?: string[][]): InvoiceDocItemType[]`
+### `resyncInvoiceLines(currentInvoiceItems: InvoiceDocItemType[], orderItems: LineItem[], orderDividerUid: string, targetPaths?: string[][], elsewhere?: ReadonlyMap<string, BilledElsewhere>): InvoiceDocItemType[]`
 
 Re-project an order's lines into an invoice, on demand.
 
@@ -49221,20 +49310,32 @@ resets a line's account and tracking category to the order's (D6).
   the order — a hard snap-to-order, so price overrides are discarded and lines
   the order dropped are removed. Delegates to {@link syncOrderItems}.
 - `targetPaths` given → **per-line**: only lines at those full, divider-scoped
-  paths are replaced with a fresh projection of the matching order line; every
-  other line — siblings and untargeted overrides — is left untouched. A target
+  paths are replaced with a fresh projection of the matching order line, at the
+  units `elsewhere` leaves it; every other line — siblings and untargeted
+  overrides — is left untouched, except one sharing a substitution with a chosen
+  line, which is undone on both. A target
   path the order no longer has is left as-is (use a whole resync to drop
   removed lines); a target path not on the invoice is a no-op.
 
 The caller re-linearizes paths via {@link computeInvoiceItemPaths} and
 re-prices it with `priceDocument` before writing.
 
-### `resyncScopedLines(side: ScopedResyncSide<S, R>, current: readonly R[], source: readonly S[], scopeUid: string, targetPaths?: readonly string[][]): R[]`
+### `resyncScopedLines(side: ScopedResyncSide<S, R>, current: readonly R[], source: readonly S[], scopeUid: string, targetPaths?: readonly string[][], _: unknown): R[]`
 
 **Re-project an initiator's lines onto a billing document, on demand** —
 {@link resyncInvoiceLines}' engine, for an invoice and a bill (billing ruling
 268). `targetPaths` omitted snaps the whole scope to the initiator; given, only
 those lines. `resyncRefusal` (`./billing-sync.ts`) says which a document takes.
+
+**A chosen line loses EVERY difference from its source line, and a substitution is
+a difference two lines share** (owner, 2026-12-12). So resyncing the substitute, or
+the line it stands in for, undoes it on both ({@link undoSubstitutions}). No other
+line is touched.
+
+⭐ **And it bills only what is LEFT** (owner, 2026-12-12): with `elsewhere`, a line
+takes its source's quantity less what other documents bill of it, over units none
+of them holds. A line with nothing left is untouched here; the writer refuses it
+first (`resyncLinesRefusal`). A whole resync ignores `elsewhere` (ruling 300).
 
 ### `settledCents(totals: Pick<InvoiceSettledTotals, SettlementBucket>): number`
 
@@ -49417,6 +49518,9 @@ removed survives exactly while some kept row hangs beneath it.
   row the order does not carry is placed after X's subtree. Entries are
   re-pointed when X moves; once the order drops X, the entry and its units go
   with it (owner, 2026-09-16)
+- **Adopted**: the initiator takes up the substitute's own product at its path.
+  A row that billed only stand-in units follows the new line (core#139); one
+  billing units of its own is an override and stays
 - **Moved** (`path_source_item`, core#125): a row billing order line X from
   another position is merged against X where it stands, re-pointed when X
   moves, and removed with X unless overridden — then kept with its pointer
@@ -57091,6 +57195,22 @@ interface TimeCreditSourceRow {
 }
 ```
 
+### `adoptSourceUnits(row: R, source: PartSourceLike, heldUnits: number): R`
+
+**A substitute whose product the initiator now carries, at that line's units**
+(core#139): it billed none of its own, only units standing in for another line,
+so its own part is the initiator's from here on. A RATE row keeps its rate and
+takes the quantity. A STATED row takes the line's stated money with the
+quantity, because the two are one value; over a rate line it has no money to
+take, and keeps its own per-unit money over `heldUnits`, the count it stored.
+
+### `asPartOfSource(row: R, source: PartSourceLike, from: number, quantity: number): R`
+
+**A freshly projected row as units `(from, from + quantity]` of its source**, on
+both sides: what a resynced line bills when other documents bill the rest. A RATE
+row states where its units start and the pricer does the rest; a STATED one
+carries its slice. So the parts of a line sum to it exactly.
+
 ### `billingRowCreditMoney(args: typeLiteral): CreditMoney`
 
 **What a credit of `n` units of one billing row is worth, on both sides**
@@ -58559,7 +58679,7 @@ line's `path_source_item` and `substituted_for`, and a movement's
 `path_source_item` (one-document-model ruling 65a), take the PURCHASE's; a credit's `path_billing_item` takes
 the BILL's.
 
-### `resyncPurchaseBillLines(currentBillItems: readonly PurchaseDocumentRow[], purchase: Pick<Purchase, "uid" | "items">, targetPaths?: readonly string[][]): PurchaseDocumentRow[]`
+### `resyncPurchaseBillLines(currentBillItems: readonly PurchaseDocumentRow[], purchase: Pick<Purchase, "uid" | "items">, targetPaths?: readonly string[][], elsewhere?: ReadonlyMap<string, BilledElsewhere>): PurchaseDocumentRow[]`
 
 **Re-project a purchase's lines onto one of its bills, on demand** —
 `resyncInvoiceLines`' twin: the whole purchase, or only the lines at

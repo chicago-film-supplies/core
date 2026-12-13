@@ -92,3 +92,23 @@ Deno.test("edge: no saved PDF can go stale on a pointer move, because no source 
   const kind: SourceHashKind = "credit-note";
   assertEquals(kind, "credit-note");
 });
+
+for (const side of SIDES) {
+  const row = ROW[side];
+  const at = [O, D, G1, X];
+  const cut = (from: number, to: number, ...credits: ReturnType<typeof credit>[]) =>
+    repointCredits({ uid: BILL, items: [row(at, from)] }, [row(at, to)], credits).stranded;
+
+  Deno.test(`${side}: a row is not cut below the units its credits took back`, () => {
+    const four = credit(side, at, 4);
+    const refused = cut(5, 1, four);
+    assertEquals(refused.map((s) => s.units_left), [1]);
+    const reason = creditedRowRefusal(side, refused)!;
+    assert(reason.includes("than the 1 this would leave billed") && reason.includes("void the"), reason);
+    assertEquals(cut(5, 4, four), [], "down to exactly what was credited is allowed");
+    assertEquals(cut(5, 3, credit(side, at, 2), credit(side, at, 2)).length, 2, "credits are summed");
+    assertEquals(cut(5, 1, credit(side, at, 4, { status: "void" })), [], "control: a void credit took nothing");
+    assertEquals(cut(3, 3, four), [], "a row already short stays editable");
+    assertEquals(cut(3, 4, four), [], "and may be raised");
+  });
+}

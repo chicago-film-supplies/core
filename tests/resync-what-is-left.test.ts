@@ -1,0 +1,86 @@
+/**
+ * A resynced line bills what other documents have LEFT of it (owner, 2026-12-12;
+ * core#139). It used to take the source's whole quantity, so a line split over two
+ * invoices was billed past what was ordered.
+ */
+import { assertEquals, assertMatch } from "@std/assert";
+import type { InvoiceDocItemType } from "../src/schemas/mod.ts";
+import type { LineItem } from "../src/utils/orders.ts";
+import { resyncLinesRefusal, unitsBilledElsewhere } from "../src/utils/billing-sync.ts";
+import { resyncInvoiceLines } from "../src/utils/invoices.ts";
+import { resyncPurchaseBillLines } from "../src/utils/purchase-documents.ts";
+import { fixedPrice } from "./helpers/formulas.ts";
+import { fid, legUid } from "./helpers/ids.ts";
+import { billProductLine, invoiceLine, orderLine } from "./helpers/lines.ts";
+import { payableDocPrice } from "./helpers/payable.ts";
+
+const O = fid("order"), D = legUid("leg"), X = fid("light"), Y = fid("stand");
+const leg = { uid: D, type: "destination", name: "Leg", path: [D], description: "" } as LineItem;
+const scope = [{ uid: O, type: "order", name: "Order", path: [O], description: "" }, { ...leg, path: [O, D] }] as InvoiceDocItemType[];
+const asked = (uid: string, quantity: number, over = {}): LineItem =>
+  orderLine({ uid, type: "sale", path: [D, uid], quantity, price: fixedPrice(100), ...over }) as LineItem;
+const billed = (uid: string, quantity: number, over = {}): InvoiceDocItemType =>
+  invoiceLine({ uid, type: "sale", path: [O, D, uid], quantity, price: fixedPrice(100), ...over }) as InvoiceDocItemType;
+const invoice = (uid: string, ...rows: InvoiceDocItemType[]) => ({ uid, number: 1, status: "issued", crms_id: null, items: [...scope, ...rows] });
+
+type Part = { uid: string; quantity: number; units_from: number | null };
+const resync = (order: LineItem[], mine: InvoiceDocItemType[], others: unknown[], credits: unknown[] = [], uid = X) => {
+  const initiator = { uid: O, items: [leg, ...order] };
+  const elsewhere = unitsBilledElsewhere("receivable", initiator as never, "mine", [invoice("mine", ...mine), ...others] as never, credits as never);
+  const refusal = resyncLinesRefusal("receivable", initiator as never, [[D, uid]], elsewhere);
+  const rows = resyncInvoiceLines([...scope, ...mine], initiator.items, O, [[O, D, uid]], elsewhere.lines) as unknown as (Part & { type: string })[];
+  return { refusal, rows: rows.filter((r) => r.type === "sale").map((r) => [r.uid, r.quantity, r.units_from ?? 0]) };
+};
+
+Deno.test("a line split over two invoices takes the units the other leaves", () => {
+  assertEquals(resync([asked(X, 5)], [billed(X, 1, { units_from: 2 })], [invoice("other", billed(X, 2))]), { refusal: null, rows: [[X, 3, 2]] });
+});
+
+Deno.test("the FIRST invoice of a split restarts at its own units, never over the other's", () => {
+  assertEquals(resync([asked(X, 5)], [billed(X, 1)], [invoice("other", billed(X, 3, { units_from: 2 }))]), { refusal: null, rows: [[X, 2, 0]] });
+});
+
+Deno.test("controls: nothing billed elsewhere, or a void invoice, gives the whole line", () => {
+  assertEquals(resync([asked(X, 5)], [billed(X, 1)], []).rows, [[X, 5, 0]]);
+  assertEquals(resync([asked(X, 5)], [billed(X, 1)], [{ ...invoice("other", billed(X, 2)), status: "void" }]).rows, [[X, 5, 0]]);
+});
+
+Deno.test("a substitute on another invoice counts against the line it stands in for", () => {
+  const other = invoice("other", billed(Y, 2, { substituted_for: [{ path: [D, X], quantity: 2 }] }));
+  assertEquals(resync([asked(X, 5)], [billed(X, 1)], [other]).rows.map((r) => r[1]), [3]);
+});
+
+Deno.test("units credited on the other invoice are left to bill again", () => {
+  // No counts of its own: a credit stating counts takes time back, and no units.
+  const line = billed(X, 1) as unknown as { price: object };
+  const credit = { uid: "c", number: 1, status: "issued", items: [{ ...line, price: { ...line.price, counts: [] }, reverses_billing: true, uid_billing: "other", path_billing_item: [O, D, X] }] };
+  assertEquals(resync([asked(X, 5)], [billed(X, 1)], [invoice("other", billed(X, 2))], [credit]).rows.map((r) => r[1]), [4]);
+});
+
+Deno.test("undoing a substitution gives back no more than is left", () => {
+  const mine = [billed(Y, 5, { substituted_for: [{ path: [D, X], quantity: 5 }] })];
+  assertEquals(resync([asked(X, 5)], mine, [invoice("other", billed(X, 2))], [], Y).rows, [[X, 3, 2]]);
+});
+
+Deno.test("refused, and untouched, when nothing is left or the other invoice cannot be read", () => {
+  const full = resync([asked(X, 5)], [billed(X, 1)], [invoice("other", billed(X, 5))]);
+  assertMatch(full.refusal!, /other invoices already bill all of/);
+  assertEquals(full.rows, [[X, 1, 0]]);
+  const elsewhere = { uid: legUid("group"), type: "group", name: "G", description: "" };
+  const order = [{ ...elsewhere, path: [D, elsewhere.uid] } as LineItem, asked(X, 5)];
+  const misplaced = { ...invoice("other"), items: [scope[0], { ...elsewhere, path: [O, elsewhere.uid] }, { ...billed(X, 2), path: [O, elsewhere.uid, X] }] };
+  assertMatch(resync(order, [billed(X, 1)], [misplaced]).refusal!, /laid out differently/);
+});
+
+Deno.test("payable, a stated line: the two bills' amounts sum to the purchase line's exact cents", () => {
+  // $100.00 over 3 units: the parts are 3333 + 6667, never two roundings of their own.
+  const row = (quantity: number, cents: number, over = {}) =>
+    billProductLine({ uid: X, type: "sale", path: [O, D, X], quantity, ledger_account: 5000, amount_cents: cents, price: payableDocPrice(cents), ...over });
+  const dividers = [{ uid: O, type: "purchase", name: "PO", path: [O], description: "" }, scope[1]];
+  const purchase = { uid: O, items: [leg, { ...row(3, 10_000), path: [D, X] }] };
+  const bill = (uid: string, line: object) => ({ uid, number: 1, status: "issued", origin: "pushed", items: [...dividers, line] });
+  const other = bill("other", row(1, 3333)), mine = bill("mine", row(1, 50, { units_from: 1 }));
+  const elsewhere = unitsBilledElsewhere("payable", purchase as never, "mine", [other, mine] as never, []);
+  const line = resyncPurchaseBillLines(mine.items as never, purchase as never, [[O, D, X]], elsewhere.lines).at(-1) as unknown as Part & { amount_cents: number };
+  assertEquals([line.quantity, line.units_from, line.amount_cents], [2, 1, 6667]);
+});

@@ -537,9 +537,14 @@ export interface RepointableCredit {
   items: readonly object[];
 }
 
-/** One live credit line whose billing row has gone, and so has nothing to follow. */
+/**
+ * One live credit line the write leaves without its billing row, or without enough
+ * of it: the row has gone (`units_left: null`), or it was cut to `units_left`, fewer
+ * than live credits already took back.
+ */
 export interface StrandedCreditLine {
   uid_credit: string;
+  units_left: number | null;
   /** The credited row's name on the billing document, else its uid. */
   name: string;
   /** Where the row stood on the billing document. */
@@ -565,6 +570,11 @@ export interface StrandedCreditLine {
  * - rows of its uid went missing in the same write and the pairing had to choose
  *   which: the survivor may be the uncredited one.
  *
+ * ⭐ **And a write may not cut a row below the units credited from it** (core#139):
+ * credit 4 of 5, then bill 1, and the customer is owed three units twice over. Only
+ * a write that LOWERS the row is refused, so a row already short stays editable. A
+ * time credit takes no units and limits nothing.
+ *
  * A pointer that named no row before the write was stale already and is left alone.
  *
  * Pure. The caller writes `credits` in the transaction that writes the billing
@@ -588,6 +598,15 @@ export function repointCredits<C extends RepointableCredit>(
 
   const out: C[] = [];
   const stranded: StrandedCreditLine[] = [];
+  const unitsOf = (row: object) => (row as { quantity?: number }).quantity ?? 0;
+  const credited = new Map<string, number>();
+  for (const credit of credits) {
+    if (!creditIsLive(credit)) continue;
+    const { keyed } = keyCreditLines({ uid: stored.uid, rows: was as KeyedBillingRow[] }, credit.items as readonly (KeyableCreditLine | CreditDividerRow)[]);
+    for (const { line, row, kind } of keyed) {
+      if (kind === "units") credited.set(key(row.path), (credited.get(key(row.path)) ?? 0) + line.quantity);
+    }
+  }
   for (const credit of credits) {
     if (!creditIsLive(credit)) continue;
     let moved = false;
@@ -596,10 +615,15 @@ export function repointCredits<C extends RepointableCredit>(
       if (pointer === null || pointer.uid !== stored.uid) return line;
       const row = byPath.get(key(pointer.path));
       if (row === undefined) return line;
-      const to = forward.get(row)?.path;
+      const after = forward.get(row);
+      const to = after?.path;
+      if (after !== undefined && unitsOf(after) < unitsOf(row) && unitsOf(after) < (credited.get(key(pointer.path)) ?? 0)) {
+        stranded.push({ uid_credit: credit.uid, units_left: unitsOf(after), name: row.name ?? row.uid, path: [...pointer.path] });
+        return line;
+      }
       if (to !== undefined && key(to) === key(pointer.path)) return line;
       if (to === undefined || to[0] !== pointer.path[0] || guessed.has(row.uid)) {
-        stranded.push({ uid_credit: credit.uid, name: row.name ?? row.uid, path: [...pointer.path] });
+        stranded.push({ uid_credit: credit.uid, units_left: null, name: row.name ?? row.uid, path: [...pointer.path] });
         return line;
       }
       moved = true;

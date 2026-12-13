@@ -75,6 +75,7 @@ import { keepProjectionCollection, type SchemaPairFields, schemaPairFields, type
 import { type EmptiedBilling, emptiedBilling, syncInitiatorToBilling } from "./billing-sync.ts";
 import type { CreditableContext } from "./document-actions.ts";
 import {
+  type BilledElsewhere,
   resyncScopedLines,
   type ScopedResyncSide,
   computePurchaseDocumentItemPaths,
@@ -98,6 +99,8 @@ import {
   type PayablePriceDocumentContext,
   priceDocument,
   type PricingFormulas,
+  adoptSourceUnits,
+  asPartOfSource,
   requantifyPart,
 } from "./price-document.ts";
 import { meanTierCounts, type TierCount } from "./price-formulas.ts";
@@ -1020,6 +1023,13 @@ export function payableScopedSync(prev: Purchase, next: Purchase): {
       // still exactly its slice follows the slice, a rate row is quantity alone.
       return requantifyPart(row as PurchaseDocumentItem, quantity, src, scaleFrom) as typeof row;
     },
+    adoptUnits: (row, source, heldUnits) => {
+      const line = original.get(source);
+      if (!("price" in row) || line === undefined || !("price" in line) || row.price.price_formula.basis === "time") {
+        return { ...row, quantity: source.quantity ?? 0 } as typeof row;
+      }
+      return adoptSourceUnits(row, line, heldUnits);
+    },
     project: (item, scopeUid) => {
       const row = original.get(item);
       if (row === undefined) throw new Error(`payableScopedSync: row ${item.uid} is not one of the purchase's`);
@@ -1271,6 +1281,12 @@ const PAYABLE_RESYNC: ScopedResyncSide<PurchaseRow, PurchaseDocumentRow> = {
   scopeType: "purchase",
   project: projectPurchaseRowForBill,
   ownFields: BILL_ONLY_ITEM_FIELDS,
+  requantify: (row, quantity, source) =>
+    "price" in row && row.price.price_formula.basis !== "time"
+      ? requantifyPart(row, quantity, source !== undefined && "price" in source ? source : undefined, row.quantity)
+      : { ...row, quantity } as typeof row,
+  part: (row, source, from, quantity) =>
+    "price" in row && "price" in source ? asPartOfSource(row, source, from, quantity) : { ...row, quantity } as typeof row,
 };
 
 /**
@@ -1286,8 +1302,9 @@ export function resyncPurchaseBillLines(
   currentBillItems: readonly PurchaseDocumentRow[],
   purchase: Pick<Purchase, "uid" | "items">,
   targetPaths?: readonly string[][],
+  elsewhere?: ReadonlyMap<string, BilledElsewhere>,
 ): PurchaseDocumentRow[] {
-  return resyncScopedLines(PAYABLE_RESYNC, currentBillItems, purchase.items, purchase.uid, targetPaths);
+  return resyncScopedLines(PAYABLE_RESYNC, currentBillItems, purchase.items, purchase.uid, targetPaths, elsewhere);
 }
 
 // ── Re-keying payable lines by product (W4K) ─────────────────────

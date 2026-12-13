@@ -934,14 +934,18 @@ export function overbillingCreditRefusal(
 }
 
 /**
- * Why a write may not remove, merge or re-home these billing rows, or `null` when
- * `stranded` is empty: each has a live credit with no row left to follow
- * (`repointCredits`). An operator's edit refuses with this; a sync skips the
+ * Why a write may not remove, merge, re-home or cut these billing rows, or `null`
+ * when `stranded` is empty: each has a live credit with no row left to follow, or
+ * with fewer units left than it took (`repointCredits`). An operator's edit refuses with this; a sync skips the
  * document instead, as it skips a frozen one, and the diff shows the difference.
  */
 export function creditedRowRefusal(side: Side, stranded: readonly StrandedCreditLine[]): string | null {
   if (stranded.length === 0) return null;
   const { credit, initiator } = ACTION_SIDES[side].nouns;
+  const cut = stranded.find((s) => s.units_left !== null);
+  if (cut !== undefined) {
+    return `${a(credit)} already takes back more of "${cut.name}" than the ${cut.units_left} this would leave billed; void the ${credit} first`;
+  }
   const names = [...new Set(stranded.map((s) => `"${s.name}"`))].join(", ");
   return `${a(credit)} was raised from ${names}, so that line cannot be removed, merged or moved to another ${initiator}; void the ${credit} first`;
 }

@@ -80,14 +80,17 @@ export {
 
 import {
   collectSubstitutionAnchors,
+  directSubstitutionCredit,
   isAtOrBelow,
   isStrictlyBelow,
+  liveSubstitutionAnchors,
+  substitutionCredit,
   type SubstitutionAnchor,
   substitutionResync,
 } from "./substitutions.ts";
 import { closestAncestor, mapPathsAcrossRebuild, pairItemsAcrossRebuild, type PathedItem } from "./item-pairing.ts";
 import { interleaveStoredOnlyRows } from "./stored-only-rows.ts";
-import { followStatedParts, type PartSourceLike, requantifyPart } from "./price-document.ts";
+import { adoptSourceUnits, asPartOfSource, followStatedParts, type PartSourceLike, requantifyPart } from "./price-document.ts";
 import type { COACodeType, COARevenueType, DocDestinationType, InvoiceDocDestinationType, InvoiceDocItemPriceType, InvoiceDocItemType, InvoiceDocLineItemType, InvoiceDocTotalsType, InvoiceStatusType, JurisdictionType, OrderDocDatesType, InvoiceDocDestinationItemType, SettlementReasonType, SettlementTypeType, SubstitutedForEntryType, PurchaseCreditStatusType } from "../schemas/mod.ts";
 import { fitOutOfServiceEntries } from "./replacements.ts";
 import {
@@ -1184,6 +1187,12 @@ export interface ScopedSyncSide<R extends InvoiceItem = InvoiceDocItemType> {
    * row's quantity, so units a spent entry took leave with their money.
    */
   requantify(row: R, quantity: number, ctx: { source: LineItem | undefined; scaleFrom?: number }): R;
+  /**
+   * A substitute that billed none of its own units, once the initiator carries its
+   * product: the row at `source`'s units and money (`adoptSourceUnits`).
+   * `heldUnits` is the count the document stored.
+   */
+  adoptUnits(row: R, source: LineItem, heldUnits: number): R;
 }
 
 /** The receivable side: order → invoice. */
@@ -1198,6 +1207,10 @@ export const RECEIVABLE_SCOPED_SYNC: ScopedSyncSide = {
     isPreTaxItem(row as LineItem) && (source === undefined || isPreTaxItem(source))
       ? requantifyPart(row as PartSourceLike & { units_from?: number | null }, quantity, source as PartSourceLike | undefined, scaleFrom) as typeof row
       : { ...row, quantity },
+  adoptUnits: (row, source, heldUnits) =>
+    isPreTaxItem(row as LineItem) && isPreTaxItem(source)
+      ? adoptSourceUnits(row as PartSourceLike & { units_from?: number | null }, source as PartSourceLike, heldUnits) as typeof row
+      : { ...row, quantity: source.quantity ?? 0 },
 };
 
 /**
@@ -1358,6 +1371,9 @@ function mergePair(
  *   row the order does not carry is placed after X's subtree. Entries are
  *   re-pointed when X moves; once the order drops X, the entry and its units go
  *   with it (owner, 2026-09-16)
+ * - **Adopted**: the initiator takes up the substitute's own product at its path.
+ *   A row that billed only stand-in units follows the new line (core#139); one
+ *   billing units of its own is an override and stays
  * - **Moved** (`path_source_item`, core#125): a row billing order line X from
  *   another position is merged against X where it stands, re-pointed when X
  *   moves, and removed with X unless overridden — then kept with its pointer
@@ -1549,6 +1565,20 @@ function syncScopedItems<R extends InvoiceItem>(
   };
   const currentInvoiceItems = storedInvoiceItems.map(normalize);
 
+  /**
+   * Substitutes billing NONE of their own units, by order-relative key → the units
+   * stored. ⚠️ Narrower than custody on purpose: there the order's quantity wins
+   * whatever the row's own part was; here an own part is an override and stays.
+   */
+  const standsInOnly = new Map<string, number>();
+  currentInvoiceItems.forEach((row, i) => {
+    if (!isLineItemType(row.type) || isInExtensionSection(row.path, orderDividerUid, extensionTargets)) return;
+    const held = (storedInvoiceItems[i] as InvoiceItem).quantity ?? 0;
+    // Every row of a substitute kit carries its own entry, so a component is judged as its root is.
+    const live = (row.substituted_for ?? []).some((e) => resync.anchorsPrev.some((a) => itemPathKey(a.substitutedFor) === itemPathKey(e.path)));
+    if (held > 0 && (row as InvoiceItem).quantity === 0 && live) standsInOnly.set(itemPathKey(relOf(row)), held);
+  });
+
   // ── move-pointer claims (core#125; `path_source_item`, ruling 109) ──
   //
   // A row that bills order line X from another position IS X: merged three-way
@@ -1720,6 +1750,10 @@ function syncScopedItems<R extends InvoiceItem>(
     } else if (prevItem) {
       // Each shared field follows the order unless the invoice overrode it.
       emit(mergeLine(prevItem, newItem, invoiceItem, orderDividerUid));
+    } else if (standsInOnly.has(pathKey)) {
+      // The initiator took up the substitute itself. Its own part was 0 units, which
+      // is no override, so it follows the new line; the rate and labels it bills stay.
+      emit(side.adoptUnits(invoiceItem, newItem, standsInOnly.get(pathKey)!));
     } else {
       // Overridden or no prev item — keep invoice item unchanged
       emit(invoiceItem);
@@ -2601,8 +2635,10 @@ export function syncOrderItems(
  *   the order — a hard snap-to-order, so price overrides are discarded and lines
  *   the order dropped are removed. Delegates to {@link syncOrderItems}.
  * - `targetPaths` given → **per-line**: only lines at those full, divider-scoped
- *   paths are replaced with a fresh projection of the matching order line; every
- *   other line — siblings and untargeted overrides — is left untouched. A target
+ *   paths are replaced with a fresh projection of the matching order line, at the
+ *   units `elsewhere` leaves it; every other line — siblings and untargeted
+ *   overrides — is left untouched, except one sharing a substitution with a chosen
+ *   line, which is undone on both. A target
  *   path the order no longer has is left as-is (use a whole resync to drop
  *   removed lines); a target path not on the invoice is a no-op.
  *
@@ -2614,8 +2650,9 @@ export function resyncInvoiceLines(
   orderItems: LineItem[],
   orderDividerUid: string,
   targetPaths?: string[][],
+  elsewhere?: ReadonlyMap<string, BilledElsewhere>,
 ): InvoiceDocItemType[] {
-  return resyncScopedLines(RECEIVABLE_RESYNC, currentInvoiceItems, orderItems, orderDividerUid, targetPaths);
+  return resyncScopedLines(RECEIVABLE_RESYNC, currentInvoiceItems, orderItems, orderDividerUid, targetPaths, elsewhere);
 }
 
 /** What a resync needs to know about a SIDE (billing ruling 268). */
@@ -2626,12 +2663,44 @@ export interface ScopedResyncSide<S extends PathedItem, R extends InvoiceItem> {
   project(source: S, scopeUid: string): R;
   /** The line keys the billing document OWNS, which a resync carries over ({@link INVOICE_ONLY_ITEM_FIELDS}). */
   ownFields: readonly string[];
+  /** The row at a new `quantity` with its money to match ({@link ScopedSyncSide.requantify}); `source` is its initiator line. */
+  requantify(row: R, quantity: number, source: S | undefined): R;
+  /** A projected row as units `(from, from + quantity]` of its source line (`asPartOfSource`). */
+  part(row: R, source: S, from: number, quantity: number): R;
+}
+
+/**
+ * What OTHER live billing documents bill of one initiator line: whole units net of
+ * credits, and the unit ranges their rows hold. Built by `unitsBilledElsewhere`
+ * (`./billing-sync.ts`), keyed by the line's initiator-relative path.
+ */
+export interface BilledElsewhere {
+  units: number;
+  ranges: readonly { from: number; to: number }[];
+}
+
+/**
+ * The first unit `quantity` units can start at without crossing a range another
+ * document bills: `preferred` (where the row stands already) when it is free.
+ */
+function freeUnits(elsewhere: BilledElsewhere | undefined, quantity: number, preferred: number): number {
+  const ranges = elsewhere?.ranges ?? [];
+  const free = (from: number) => ranges.every((r) => from + quantity <= r.from || from >= r.to);
+  if (free(preferred)) return preferred;
+  // Past every range is always free, so one of these answers.
+  return [0, ...ranges.map((r) => r.to)].sort((a, b) => a - b).find(free) ?? 0;
 }
 
 const RECEIVABLE_RESYNC: ScopedResyncSide<LineItem, InvoiceDocItemType> = {
   scopeType: "order",
   project: projectOrderItemToInvoiceItem,
   ownFields: INVOICE_ONLY_ITEM_FIELDS,
+  requantify: (row, quantity, source) =>
+    RECEIVABLE_SCOPED_SYNC.requantify(row, quantity, { source, scaleFrom: (row as InvoiceItem).quantity ?? 0 }),
+  part: (row, source, from, quantity) =>
+    isPreTaxItem(row as LineItem) && isPreTaxItem(source)
+      ? asPartOfSource(row as PartSourceLike & { units_from?: number | null }, source as PartSourceLike, from, quantity) as typeof row
+      : { ...row, quantity } as typeof row,
 };
 
 /** `fresh`, with the keys `existing` owns. */
@@ -2693,6 +2762,16 @@ function withoutRestoredClaims<R extends InvoiceItem>(scope: readonly R[], scope
  * {@link resyncInvoiceLines}' engine, for an invoice and a bill (billing ruling
  * 268). `targetPaths` omitted snaps the whole scope to the initiator; given, only
  * those lines. `resyncRefusal` (`./billing-sync.ts`) says which a document takes.
+ *
+ * **A chosen line loses EVERY difference from its source line, and a substitution is
+ * a difference two lines share** (owner, 2026-12-12). So resyncing the substitute, or
+ * the line it stands in for, undoes it on both ({@link undoSubstitutions}). No other
+ * line is touched.
+ *
+ * ⭐ **And it bills only what is LEFT** (owner, 2026-12-12): with `elsewhere`, a line
+ * takes its source's quantity less what other documents bill of it, over units none
+ * of them holds. A line with nothing left is untouched here; the writer refuses it
+ * first (`resyncLinesRefusal`). A whole resync ignores `elsewhere` (ruling 300).
  */
 export function resyncScopedLines<S extends PathedItem, R extends InvoiceItem>(
   side: ScopedResyncSide<S, R>,
@@ -2700,17 +2779,129 @@ export function resyncScopedLines<S extends PathedItem, R extends InvoiceItem>(
   source: readonly S[],
   scopeUid: string,
   targetPaths?: readonly string[][],
+  elsewhere: ReadonlyMap<string, BilledElsewhere> = new Map(),
 ): R[] {
   if (!targetPaths) return snapScopeToInitiator(side, current, source, scopeUid);
   const byPath = new Map(source.map((row) => [itemPathKey(row.path ?? []), row]));
-  const targets = new Set(targetPaths.map((p) => itemPathKey(stripOrderPrefix([...p], scopeUid))));
-  return current.map((row) => {
+  const paths = targetPaths.map((p) => stripOrderPrefix([...p], scopeUid));
+  const targets = new Set(paths.map(itemPathKey));
+  return undoSubstitutions(side, current, source, scopeUid, paths, elsewhere).map((row) => {
     if ((row.type === side.scopeType && row.uid === scopeUid) || row.path[0] !== scopeUid) return row;
     const rel = itemPathKey(stripOrderPrefix(row.path, scopeUid));
     const from = targets.has(rel) ? byPath.get(rel) : undefined;
     // A line the initiator dropped is left as it is: a whole resync removes it.
-    return from === undefined ? row : withOwnFields(side.ownFields, side.project(from, scopeUid), row);
+    if (from === undefined) return row;
+    const fresh = withOwnFields(side.ownFields, side.project(from, scopeUid), row);
+    const others = elsewhere.get(rel);
+    if (others === undefined || !isLineItemType(row.type)) return fresh;
+    const quantity = (fresh.quantity ?? 0) - others.units;
+    if (quantity <= 0) return row;
+    return side.part(fresh, from, freeUnits(others, quantity, (row as { units_from?: number | null }).units_from ?? 0), quantity);
   });
+}
+
+/**
+ * `current` with every substitution a chosen line takes part in undone: the
+ * substitute gives up the units it stood in for, and the line it stood in for gets
+ * them back, with the money of each.
+ *
+ * - Choosing the SUBSTITUTE, or any row of a substitute kit, undoes that one only:
+ *   another row standing in for the same line keeps its claim.
+ * - Choosing the LINE, or any row of its kit, undoes every claim on it.
+ * - A row left billing nothing goes, with what is under it.
+ * - A line the document no longer holds is put back where its source has it.
+ * - A claim on a line the initiator no longer carries is spent and stays as stored.
+ */
+function undoSubstitutions<S extends PathedItem, R extends InvoiceItem>(
+  side: ScopedResyncSide<S, R>,
+  current: readonly R[],
+  source: readonly S[],
+  scopeUid: string,
+  chosen: readonly (readonly string[])[],
+  elsewhere: ReadonlyMap<string, BilledElsewhere>,
+): readonly R[] {
+  const relOf = (row: R) => row.path.slice(1);
+  const isScopedLine = (row: R) => isLineItemType(row.type) && row.path[0] === scopeUid;
+  const sourceLines = (source as readonly (S & { type: string; quantity?: number; path: string[] })[]).filter((s) => isLineItemType(s.type));
+  const undone = liveSubstitutionAnchors(
+    sourceLines,
+    collectSubstitutionAnchors(current.filter(isScopedLine).map((row) => ({ path: relOf(row), substituted_for: row.substituted_for }))),
+  ).filter((a) => chosen.some((c) => isAtOrBelow(c, a.path) || isAtOrBelow(c, a.substitutedFor)));
+  if (undone.length === 0) return current;
+
+  const sourceAt = new Map(source.map((s) => [itemPathKey(s.path ?? []), s]));
+  // ── The substitutes give up their stand-in units ──
+  const gone: string[][] = [];
+  const rows: R[] = [];
+  for (const row of current) {
+    if (!isScopedLine(row)) {
+      rows.push(row);
+      continue;
+    }
+    const rel = relOf(row);
+    if (gone.some((g) => isStrictlyBelow(rel, g))) continue;
+    const entries = row.substituted_for ?? [];
+    const kept = entries.filter((e) => !undone.some((a) => isAtOrBelow(rel, a.path) && itemPathKey(a.substitutedFor) === itemPathKey(e.path)));
+    if (kept.length === entries.length) {
+      rows.push(row);
+      continue;
+    }
+    const held = row.quantity ?? 0;
+    const quantity = held - entries.reduce((n, e) => n + e.quantity, 0) + kept.reduce((n, e) => n + e.quantity, 0);
+    if (quantity <= 0) gone.push(rel);
+    else rows.push({ ...side.requantify(row, quantity, sourceAt.get(itemPathKey(rel))), substituted_for: kept });
+  }
+
+  // ── The lines they stood in for get the units back, components by the source's ratio ──
+  const claims = orderLineClaims(rows.filter((r) => r.path[0] === scopeUid), scopeUid);
+  for (const [key, stoodIn] of substitutionCredit(sourceLines, directSubstitutionCredit(undone))) {
+    const at = rows.findIndex((row) => isScopedLine(row) && itemPathKey(claims.get(itemPathKey(relOf(row))) ?? relOf(row)) === key);
+    const from = sourceAt.get(key)!;
+    const held = at < 0 ? 0 : rows[at].quantity ?? 0;
+    const others = elsewhere.get(key);
+    // Never past what the source has left: another document may already bill these units.
+    const whole = side.project(from, scopeUid);
+    const units = others === undefined ? stoodIn : Math.min(stoodIn, (whole.quantity ?? 0) - others.units - held);
+    if (units <= 0) continue;
+    if (at >= 0) rows[at] = side.requantify(rows[at], held + units, from);
+    else putBack(side, rows, source, scopeUid, side.part(whole, from, freeUnits(others, units, 0), units));
+  }
+  return rows;
+}
+
+/**
+ * Insert a source row the document lacks where its source has it: after the nearest
+ * earlier sibling the document holds, else first under its parent. A parent it lacks
+ * is put back first. `computeItemPaths` reads the divider stack off the array, so a
+ * divider goes AFTER its parent's loose lines, which it would otherwise capture.
+ */
+function putBack<S extends PathedItem, R extends InvoiceItem>(
+  side: ScopedResyncSide<S, R>,
+  rows: R[],
+  source: readonly S[],
+  scopeUid: string,
+  row: R,
+): void {
+  const indexOf = (path: readonly string[]) => rows.findIndex((r) => itemPathKey(r.path) === itemPathKey(path));
+  const parent = row.path.slice(0, -1);
+  if (parent.length > 1 && indexOf(parent) < 0) {
+    const above = source.find((s) => itemPathKey(s.path ?? []) === itemPathKey(parent.slice(1)));
+    if (above !== undefined) putBack(side, rows, source, scopeUid, side.project(above, scopeUid));
+  }
+  let at = indexOf(parent);
+  for (const s of source) {
+    const path = [scopeUid, ...(s.path ?? [])];
+    if (itemPathKey(path) === itemPathKey(row.path)) break;
+    if (path.length !== row.path.length || !isStrictlyBelow(path, parent)) continue;
+    const sibling = indexOf(path);
+    if (sibling < 0) continue;
+    at = sibling;
+    while (at + 1 < rows.length && isStrictlyBelow(rows[at + 1].path, path)) at++;
+  }
+  if (isDividerItemType(row.type)) {
+    while (at + 1 < rows.length && isStrictlyBelow(rows[at + 1].path, parent) && !isDividerItemType(rows[at + 1].type)) at++;
+  }
+  rows.splice(at + 1, 0, row);
 }
 
 // ── Top-level field co-write helpers ────────────────────────────

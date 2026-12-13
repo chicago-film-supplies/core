@@ -5,10 +5,12 @@
  * (`syncScopedDestinations`, `./invoices.ts`); this module answers the rest:
  *
  * - {@link syncInitiatorToBilling} — one document's rows, pairs and head after an edit.
+ * - {@link pointRowsAtMovedLines} — a document the edit may not rearrange still names the lines it bills.
  * - {@link mergeBillingHead} — which document fields follow the initiator.
  * - {@link emptiedBilling} — a sync left it billing nothing.
  * - {@link cancelOnBilling} — its initiator was canceled.
  * - {@link resyncRefusal} — may an operator discard its overrides.
+ * - {@link unitsBilledElsewhere}, {@link resyncLinesRefusal} — what a resynced line has left to bill.
  * - {@link initiatorTakesBillingProjection} — may a line only billing carries reach
  *   the initiator's custody document.
  *
@@ -33,8 +35,10 @@ import {
   type Order,
   type Purchase,
   type PurchaseBill,
+  isLineItemType,
   type Side,
   TERMINAL_ORDER_STATUSES,
+  withRowSourcePath,
 } from "../schemas/mod.ts";
 import {
   ACTION_SIDES,
@@ -43,19 +47,26 @@ import {
   type CreditableContext,
   voidStrandsCreditRefusal,
 } from "./document-actions.ts";
+import { billedByPath, type BillingFoldDocuments, type BillingFoldInitiator } from "./quantityAccounting.ts";
 import {
+  type BilledElsewhere,
   billingIsLive,
   computeInvoiceItemPaths,
   computePurchaseDocumentItemPaths,
+  extensionSectionTargets,
   invoiceIsFrozen,
   type InvoiceItem,
   type InvoiceSettledTotals,
+  isInExtensionSection,
   orderInvoiceSharedFields,
+  orderLineClaims,
   type OrderInvoiceFieldSync,
   removeOrderScopedItems,
   syncOrderDestinationScope,
   syncOrderDestinationsSelective,
 } from "./invoices.ts";
+import { mapPathsAcrossRebuild } from "./item-pairing.ts";
+import type { LineItem } from "./orders.ts";
 import { purchaseBillSharedFields, syncPurchaseDestinationScope } from "./purchase-documents.ts";
 import { deriveProjectionCollection, mergeSharedFields, sameSharedValue, type SharedField } from "./shared-fields.ts";
 
@@ -328,6 +339,79 @@ export function syncInitiatorToBilling<S extends Side>(side: S, args: BillingSyn
   };
 }
 
+// ── A document the edit may not rearrange (api-cloudrun#1638) ────────
+
+/** The key {@link orderLineClaims} answers by. */
+const pathKey = (path: readonly string[]): string => path.join("/");
+
+/**
+ * **A billing document's rows, still naming the initiator lines they bill after an
+ * edit moved some** — for a document the sync leaves alone: settled, linked and not
+ * cleared, or holding a row for a live credit. Both sides, and a supplier credit
+ * whose lines name no bill row (owner, 2026-12-12).
+ *
+ * A row bills its line by PATH, and a path moves with the dividers above it. These
+ * rows may not move, so each states where its line is now (`path_source_item`), which
+ * the fold, the alignment rule and the diff already read ({@link orderLineClaims}).
+ * Without it a paid line that moved reads as never billed, and is offered again.
+ *
+ * 🔴 **Only pointers are restated** (`path_source_item`, and a `substituted_for`
+ * entry's `path`): no row, quantity or money. That is identity, not an edit, so no
+ * freeze applies and Xero has nothing to learn.
+ *
+ * - A kit states it on its ROOT; the components follow by suffix.
+ * - A line back at the row's own path clears the pointer.
+ * - A line the edit REMOVED is left as it is: the diff shows it.
+ * - A row in a date-extension section is left alone. It bills time at the leg it
+ *   extends and no units, and a pointer would make it bill units.
+ *
+ * @param scopeUid - The initiator's uid: the scope divider its rows sit under
+ * @param prev - The initiator's rows before the edit
+ * @param next - Its rows after, at canonical paths
+ * @returns The rows, or `null` when none of them has a line that moved
+ */
+export function pointRowsAtMovedLines<R extends InvoiceItem>(
+  scopeUid: string,
+  prev: readonly LineItem[],
+  next: readonly LineItem[],
+  rows: readonly R[],
+): R[] | null {
+  const lines = (items: readonly LineItem[]) => items.filter((it) => isLineItemType(it.type));
+  const now = mapPathsAcrossRebuild(lines(prev), lines(next));
+  const scoped = rows.filter((row) => row.path[0] === scopeUid);
+  const claims = orderLineClaims(scoped, scopeUid);
+  const extensions = extensionSectionTargets(scoped, scopeUid);
+  // Root first, so a component is judged against what its root now states.
+  const stated = new Map<string, readonly string[]>();
+  const pointers = new Map<R, readonly string[] | undefined>();
+  const billable = scoped.filter((row) => isLineItemType(row.type) && !isInExtensionSection(row.path, scopeUid, extensions));
+  for (const row of [...billable].sort((a, b) => a.path.length - b.path.length)) {
+    const rel = row.path.slice(1);
+    const was = claims.get(pathKey(rel)) ?? rel;
+    const line = now.toPath(was) ?? was;
+    const root = stated.get(pathKey(rel.slice(0, -1)));
+    const inherited = root === undefined ? rel : [...root, rel.at(-1)!];
+    stated.set(pathKey(rel), line);
+    pointers.set(row, pathKey(line) === pathKey(inherited) ? undefined : line);
+  }
+  let moved = false;
+  const out = rows.map((row) => {
+    let next = row;
+    if (pointers.has(row)) {
+      const pointer = pointers.get(row);
+      const stored = (row as R & { path_source_item?: string[] | null }).path_source_item ?? undefined;
+      if (pathKey(pointer ?? []) !== pathKey(stored ?? [])) next = withRowSourcePath(next, pointer);
+    }
+    const entries = next.substituted_for ?? [];
+    if (row.path[0] === scopeUid && entries.some((e) => pathKey(now.toPath(e.path) ?? e.path) !== pathKey(e.path))) {
+      next = { ...next, substituted_for: entries.map((e) => ({ ...e, path: [...(now.toPath(e.path) ?? e.path)] })) };
+    }
+    if (next !== row) moved = true;
+    return next;
+  });
+  return moved ? out : null;
+}
+
 // ── The initiator is canceled (264) ──────────────────────────────────
 
 /** A billing document as {@link cancelOnBilling} reads it. */
@@ -408,6 +492,80 @@ export function resyncRefusal(
     return `only a draft ${noun} can be resynced whole; choose the lines to resync instead`;
   }
   return null;
+}
+
+/** {@link unitsBilledElsewhere}'s answer. */
+export interface ElsewhereBilling {
+  /** By initiator-relative path: what the other documents bill of each line. */
+  lines: Map<string, BilledElsewhere>;
+  /** Other live documents laid out differently from the initiator, so not counted. */
+  unaligned: string[];
+}
+
+/**
+ * **What an initiator's OTHER live billing documents bill of each of its lines** —
+ * the `elsewhere` a per-line resync takes, on both sides. The units are the one
+ * billing fold's, net of credits and counting substitutes; the ranges are the rows'
+ * own (`units_from`), so a resynced line covers units no other row does.
+ *
+ * @param billing - Every billing document of the initiator; `uidBilling` and dead ones are left out
+ * @param credits - Every credit on the initiator
+ */
+export function unitsBilledElsewhere<S extends Side>(
+  side: S,
+  initiator: BillingFoldInitiator,
+  uidBilling: string,
+  billing: readonly BillingFoldDocuments[S]["billing"][],
+  credits: readonly BillingFoldDocuments[S]["credit"][],
+): ElsewhereBilling {
+  const others = billing.filter((doc) => doc.uid !== uidBilling && billingIsLive(doc));
+  const fold = billedByPath(side, initiator, others, credits);
+  const lines = new Map<string, BilledElsewhere>();
+  const compared = new Set(fold.compared);
+  const ranges = new Map<string, { from: number; to: number }[]>();
+  for (const doc of others) {
+    if (!compared.has(doc.uid)) continue;
+    const scoped = (doc.items as readonly InvoiceItem[]).filter((row) => row.path[0] === initiator.uid);
+    const claims = orderLineClaims(scoped, initiator.uid);
+    const extensions = extensionSectionTargets(scoped, initiator.uid);
+    for (const row of scoped) {
+      if (!isLineItemType(row.type) || isInExtensionSection(row.path, initiator.uid, extensions)) continue;
+      const rel = row.path.slice(1);
+      const key = pathKey(claims.get(pathKey(rel)) ?? rel);
+      const from = (row as InvoiceItem & { units_from?: number | null }).units_from ?? 0;
+      ranges.set(key, [...(ranges.get(key) ?? []), { from, to: from + (row.quantity ?? 0) }]);
+    }
+  }
+  for (const [key, billed] of fold.byPath) {
+    if (billed.quantity > 0) lines.set(key, { units: billed.quantity, ranges: ranges.get(key) ?? [] });
+  }
+  return { lines, unaligned: fold.unaligned };
+}
+
+/**
+ * **Why these lines may not be resynced, or `null`** — the second half of the
+ * per-line gate, after {@link resyncRefusal}: another document's layout hides what it
+ * bills (ruling 177), or other documents already bill every unit of a chosen line.
+ *
+ * @param paths - The chosen lines, initiator-relative
+ */
+export function resyncLinesRefusal(
+  side: Side,
+  initiator: BillingFoldInitiator,
+  paths: readonly (readonly string[])[],
+  elsewhere: ElsewhereBilling,
+): string | null {
+  const { billing, initiator: noun } = ACTION_SIDES[side].nouns;
+  if (elsewhere.unaligned.length > 0) {
+    return `another ${billing} of this ${noun} is laid out differently from it, so what is left to bill cannot be counted`;
+  }
+  const chosen = new Set(paths.map(pathKey));
+  const full = initiator.items.filter((line) =>
+    isLineItemType(line.type) && chosen.has(pathKey(line.path ?? [])) && (line.quantity ?? 0) > 0 &&
+    (elsewhere.lines.get(pathKey(line.path ?? []))?.units ?? 0) >= (line.quantity ?? 0)
+  );
+  if (full.length === 0) return null;
+  return `other ${billing}s already bill all of ${full.map((line) => `"${line.name}"`).join(", ")}`;
 }
 
 // ── The way back: billing-only lines (custody ruling 215) ────────────

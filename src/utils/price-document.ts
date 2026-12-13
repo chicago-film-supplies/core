@@ -1673,6 +1673,31 @@ export function requantifyPart<R extends PartRow>(
 }
 
 /**
+ * **A freshly projected row as units `(from, from + quantity]` of its source**, on
+ * both sides: what a resynced line bills when other documents bill the rest. A RATE
+ * row states where its units start and the pricer does the rest; a STATED one
+ * carries its slice. So the parts of a line sum to it exactly.
+ */
+export function asPartOfSource<R extends PartRow>(row: R, source: PartSourceLike, from: number, quantity: number): R {
+  const placed = { ...row, units_from: from > 0 ? from : null };
+  return lineKindOf(source) === "rate" ? { ...placed, quantity } : withPart(placed, quantity, partOf(source, from, from + quantity), null);
+}
+
+/**
+ * **A substitute whose product the initiator now carries, at that line's units**
+ * (core#139): it billed none of its own, only units standing in for another line,
+ * so its own part is the initiator's from here on. A RATE row keeps its rate and
+ * takes the quantity. A STATED row takes the line's stated money with the
+ * quantity, because the two are one value; over a rate line it has no money to
+ * take, and keeps its own per-unit money over `heldUnits`, the count it stored.
+ */
+export function adoptSourceUnits<R extends PartRow>(row: R, source: PartSourceLike, heldUnits: number): R {
+  if (lineKindOf(row) === "rate") return { ...row, quantity: source.quantity };
+  if (lineKindOf(source) === "stated") return withPart(row, source.quantity, partOf(source, 0, source.quantity), null);
+  return withPart(row, source.quantity, partOf({ ...row, quantity: heldUnits }, 0, source.quantity), null);
+}
+
+/**
  * One credit line's money (one-document-model 6e-0b1 D4, D7): by default the
  * slice of what is credited; a supplier's MEMO overrides it as the credit line's
  * own `price.stated_cents` with `discount: null` (a memo is net).
