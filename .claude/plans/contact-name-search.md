@@ -352,6 +352,25 @@ Without this phase, quotes and packing lists print `+13124981810`.
 
 The added permissions can stay: the old build still parses those roles.
 
+### Phase 6 — the `cfs-contacts` skill
+**Launch from:** `claude-plugins/`
+**Skills:** `cfs-skills:cfs-citations`, `cfs-skills:cfs-plan-docs`
+**Read (not auto-loaded from here):** `core/CLAUDE.md`, this plan
+
+Written **after** the cutover is verified, from the code as shipped. Written earlier, it would describe things that do not exist yet. It is the last step, because this plan is deleted once the work lands and the reasoning needs a home.
+
+- [ ] A shared skill, `cfs-contacts`, in the `cfs-skills` plugin. Keep it short, and link to the skills that own organizations, sign-in and search setup instead of repeating them. It covers:
+  - **Names:** what goes in the first name, in alternates and in synonyms, and why alternates never appear on documents
+  - **Copies:** which records carry a contact's name or phone, which update on a change, and which stay as they were
+  - **Phones:** one stored format, one parser, and why inputs convert while storage only checks
+  - **Order:** the first email and the first phone are the primary ones
+  - **Search:** how alternates reach each index, and why finished orders are included
+  - **Duplicates:** suggest, never merge automatically
+  - **Rejected ideas**, from the list below, so they are not proposed again
+
+  Proof: every rule cites a file that exists, and a fresh session in each of `core/`, `api-cloudrun/`, `templates/` and `manager/` lists the skill
+- [ ] Anything unfinished becomes a GitHub issue, then this plan is deleted
+
 ## Rejected
 
 - **Changing stemming to separate Harris from Harry.** Turning it off loses singular and plural company matches ("productions" no longer finds "Production"), stemming only the company names breaks them too, and a stemming dictionary works but has to be maintained by hand. Not worth it (owner, 2026-12-13).
