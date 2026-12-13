@@ -16,7 +16,7 @@ What Phase 3 did differently from § Design, each for a reason:
 - **The bill's Xero message still follows CFS's freeze**, and only the invoice's reads what Xero holds, because that is what each side's push reads. The difference is a table cell (`SIDE_DOCUMENTS.settledPushReads`).
 - **The status menu says why a draft cannot be issued**, in core's `issueRefusal` words.
 
-**Phase 2b (owner, 2026-12-12): four more defects, one beta.** Specified in `manager/.claude/plans/document-diff-pulls.md` (manager#472), whose manager buttons wait for this beta, and in api-cloudrun#1638.
+**Phase 2b (owner, 2026-12-12): four more defects, one beta.** Specified in `manager/.claude/plans/document-diff-pulls.md` (manager#472; deleted when it was released in manager 35.12.0), and in api-cloudrun#1638.
 
 - A line a settled document bills may move, on both sides: the row names the line's new path (`pointRowsAtMovedLines`). The purchase's refusal is gone, as "no good reason for the difference" (owner).
 - An order that takes up its invoice's substitute keeps the row.
