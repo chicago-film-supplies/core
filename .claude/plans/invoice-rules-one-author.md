@@ -1,14 +1,14 @@
 # core#139: finish giving each invoice rule one author
 
-**Date:** 2026-12-12 • **Repo:** core (+ api-cloudrun, manager) • **Status:** Phases 1, 2, 2b and 3 are on `main` (dev and preview); the production release is left
+**Date:** 2026-12-12 • **Repo:** core (+ api-cloudrun, manager) • **Status:** released 2026-12-13; a one-day check is left, then close
 **Origin:** chicago-film-supplies/core#139, every claim re-checked on 2026-12-12 against core `283996f1`, api-cloudrun `f8867675f`, manager `58e07511`
 **Related:** `api-cloudrun/.claude/plans/freeze-centralization-RECORD.md` (the edit-lock half, done), `api-cloudrun/.claude/plans/one-document-model-RECORD.md` (rulings 22, 84, 162, 171), `api-cloudrun/.claude/skills/cfs-invoices/SKILL.md`
 
 ## START HERE
 
-Phase 1 is published as `10.0.0-beta.828`. Phase 2 is on api-cloudrun `main` (`63668f73d`). Phase 2b, below, is published as `10.0.0-beta.829` and on api-cloudrun `main` (`a2eaa821d`, dev only). Phase 3 is on manager `main` (`f7602560`, preview only), on `.829`. Next: § Release, which needs the owner's go-ahead.
+All phases are released on core `10.0.0-beta.829`: manager 35.11.0, then API 0.447.0. The before and after checks in § Release passed.
 
-⚠️ **manager#472's buttons wait for the production API to run `.829`** (agreed with that session, 2026-12-12). Its manager commits landed with this phase's push. Tell it when the API is released.
+**Next, from 2026-12-14:** the last two items of § Release. `manager/.claude/plans/document-diff-pulls.md` cites this path, so fix that when deleting this plan.
 
 What Phase 3 did differently from § Design, each for a reason:
 
@@ -174,7 +174,7 @@ Extend `api-cloudrun/tests/unit/handWrittenEditGate.test.ts`, and add a core twi
 - [x] Tests: a draft with lines is absent from aging and both statement formats, while a void still nets to zero; a merge leaves a paid invoice's address alone; pushing an unlinked issued invoice enqueues an issue; a credit refusal is 400. Proof: the named files under `api-cloudrun/tests/` pass
 - [x] Add the replay test to `api-cloudrun/tests/unit/`: after `repointCredits`, a retry naming the new path matches and one naming the old path does not
 - [x] Emit the five credit-pointer steps from their writers, in the pin-bump commit. Proof: `api-cloudrun/tests/unit/propagationCoverage.test.ts`
-- [ ] Aging is unchanged in prod, since no draft carries money. Proof: `get_reports_ar_aging` totals match before and after release
+- [x] Aging is unchanged in prod, since no draft carries money. Proof: `get_reports_ar_aging` totals match before and after release
 - [x] Rewrite the 409 expectations in `api-cloudrun/tests/integration/creditNotes/creditNotes.test.ts` and `api-cloudrun/tests/unit/creditNoteCap.test.ts`, and the sweep case in `api-cloudrun/tests/integration/invoices/billingEditSweep.test.ts`. Proof: those files pass
 - [x] Update the `cfs-invoices`, `organization-tree` and `write-path-invariants` skills, and in the plugin `cfs-items` and `cfs-order-projections`. Proof: citation audit
 
@@ -188,7 +188,7 @@ Extend `api-cloudrun/tests/unit/handWrittenEditGate.test.ts`, and add a core twi
 ### Release
 **Launch from:** `api-cloudrun/`
 **Skills:** `cfs-skills:cfs-release-order`, `cfs-skills:cfs-obs`, `api-cloudrun:infra-releases`
-- [ ] Manager first, then the API, in one sitting. The Push button on an unlinked invoice comes with the core pin, so for those minutes the old API would refuse it. Accepted: prod has no such invoice. Re-check just before release. Proof: `requires-manager` is green, and the count of live invoices with no `xero_id` is 0
+- [x] Manager first, then the API, in one sitting. The Push button on an unlinked invoice comes with the core pin, so for those minutes the old API would refuse it. Accepted: prod has no such invoice. Re-check just before release. Proof: `requires-manager` is green, and the count of live invoices with no `xero_id` is 0
 - [ ] Count 400 and 409 responses for a day on `PUT /invoices` and `POST /credit-notes`. Proof: VictoriaLogs query, each 400 read
 - [ ] Close core#139 with the verdict table, and delete the promoted plan
 
