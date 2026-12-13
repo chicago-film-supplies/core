@@ -554,10 +554,6 @@ export type RuleId =
   | "delete-card-scope-following:truncate-recurrence"
   | "delete-card-scope-all:cascade-siblings"
   | "delete-card-scope-all:delete-recurrence"
-  // uploadcare.ts
-  | "generate-invoice-pdf:upload-to-worklist"
-  | "generate-quote-pdf:upload-to-worklist"
-  | "generate-statement-pdf:upload-to-worklist"
   // stock.ts
   | "stock:ledger-to-stock"
   | "stock:bookings-to-stock"

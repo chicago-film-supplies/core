@@ -14,8 +14,8 @@
  * and anything below depth 2 were equally invisible.
  *
  * `collectLeafPaths` (`src/schemas/zod-walk.ts`) already does that traversal,
- * fails closed on any node type it does not recognise, and is exercised by the
- * Uploadcare authoring lint. Reusing it means one walker to keep correct.
+ * and fails closed on any node type it does not recognise. Reusing it means one
+ * walker to keep correct.
  *
  * ## The two things that make this sound
  *

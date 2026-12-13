@@ -53,7 +53,7 @@ import {
   type OrgPathNodeType,
   TimestampFields,
 } from "./common.ts";
-import { uploadcareRef } from "./uploadcare/ref.ts";
+import { StatementFileKey } from "./file-key.ts";
 import { type RenderParamsContext, RenderParamsContextSchema } from "./template-version.ts";
 import {
   AGING_ANCHORS,
@@ -144,7 +144,8 @@ export interface StatementDocument {
    * one claimed without fetching a PDF.
    */
   closing_balance_cents: number;
-  uploadcare_uuid: string | null;
+  /** The PDF: `statements/{uuid}.pdf`. */
+  file_key: string;
   /**
    * The render params this PDF was actually rendered at — the map
    * `resolveRenderParams` returned, handed back rather than re-derived. `{}`
@@ -156,7 +157,7 @@ export interface StatementDocument {
    * time (core#74). `null` = not recorded.
    */
   params_context: RenderParamsContext | null;
-  /** Soft-delete. The CDN file is deliberately kept — see `Quote.deleted_at`. */
+  /** Soft-delete. The stored file is deliberately kept — see `Quote.deleted_at`. */
   deleted_at: FirestoreTimestampType | null;
   created_by: ActorRefType;
   created_at: FirestoreTimestampType;
@@ -175,7 +176,7 @@ export const StatementDocumentSchema: z.ZodType<StatementDocument> = z.strictObj
   number: z.int().min(1).meta({ column: true, label: "Number" }),
   request: StatementRequestSnapshotSchema,
   closing_balance_cents: z.int(),
-  uploadcare_uuid: uploadcareRef(z.string().nullable()),
+  file_key: StatementFileKey,
   params: z.record(z.string(), z.boolean()),
   // Required and NULLABLE, never optional — `null` is a real answer ("not
   // recorded") and absent is not. No `.default(null)`: a default never

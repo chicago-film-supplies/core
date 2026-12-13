@@ -27,7 +27,7 @@
 import { z } from "zod";
 import { CardId, FirestoreId, ListId, ThreadId } from "./_uid.ts";
 import { chicagoInstant } from "./_datetime.ts";
-import { uploadcareRef } from "./uploadcare/ref.ts";
+import { AttachmentFileKey, parseFileKey } from "./file-key.ts";
 import {
   ActorRef,
   type ActorRefType,
@@ -171,9 +171,10 @@ export type CardAttachmentTypeEnum = typeof CARD_ATTACHMENT_TYPES[number];
 export const CardAttachmentTypeEnumSchema: z.ZodType<CardAttachmentTypeEnum> =
   z.enum(CARD_ATTACHMENT_TYPES);
 
-/** A single attachment on a card (Uploadcare UUID + display metadata). */
+/** A single attachment on a card: the file and how to show it. */
 export interface CardAttachmentType {
-  uid: string;
+  /** The file, and the attachment's identity on its card. May be another document's file. */
+  file_key: string;
   type: CardAttachmentTypeEnum;
   filename: string;
   mime_type: string;
@@ -187,7 +188,7 @@ export interface CardAttachmentType {
  * One node, seven consumers — `CardSchema`, `RecurrenceSchema`'s prototype, and
  * the create/update inputs of both all reference this same instance, and
  * `z.globalRegistry` is a WeakMap keyed on the instance. So the single
- * `uploadcareRef()` below annotates `uid` for every one of them.
+ * meta on a field below reaches every one of them.
  *
  * ⚠️ **This used to justify itself with "no `.extend()` / `.omit()` / `.pick()`
  * anywhere in `src/schemas/`", and that was FALSE for five weeks** —
@@ -204,13 +205,16 @@ export interface CardAttachmentType {
  * one part of the guarantee — the other part reddens.
  */
 export const CardAttachment: z.ZodType<CardAttachmentType> = z.strictObject({
-  uid: uploadcareRef(z.uuid()),
+  file_key: AttachmentFileKey,
   type: CardAttachmentTypeEnumSchema.meta({ column: true, label: "Type" }),
   filename: z.string().min(1).max(260).meta({ pii: "mask", column: true, label: "Filename" }),
   mime_type: z.string().min(1).max(120),
   size_bytes: z.int().min(0),
   locked: z.boolean(),
-});
+}).refine(
+  (attachment) => parseFileKey(attachment.file_key)?.content_type === attachment.mime_type,
+  { message: "mime_type must be the content type of file_key", path: ["mime_type"] },
+);
 
 // ── Organization (denormalized) ─────────────────────────────────────
 

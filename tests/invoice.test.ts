@@ -1130,7 +1130,7 @@ Deno.test("InvoiceSchema accepts a pdf_versions row carrying its render params",
     ...validInvoice,
     pdf_versions: [{
       version: 1,
-      uploadcare_uuid: "11111111-2222-4333-8444-555555555555",
+      file_key: `invoices/${validInvoice.uid}/11111111-2222-4333-8444-555555555555.pdf`,
       created_at: mockTimestamp,
       created_by: { uid: "u1000000000000000000", name: "Tester" },
       deleted_at: null,
@@ -1150,7 +1150,7 @@ Deno.test("InvoiceSchema rejects a pdf_versions row with no source_hash", () => 
     ...validInvoice,
     pdf_versions: [{
       version: 1,
-      uploadcare_uuid: "11111111-2222-4333-8444-555555555555",
+      file_key: `invoices/${validInvoice.uid}/11111111-2222-4333-8444-555555555555.pdf`,
       created_at: mockTimestamp,
       created_by: { uid: "u1000000000000000000", name: "Tester" },
       deleted_at: null,
@@ -1166,7 +1166,7 @@ Deno.test("InvoiceSchema rejects a pdf_versions row with no params key", () => {
     ...validInvoice,
     pdf_versions: [{
       version: 1,
-      uploadcare_uuid: "11111111-2222-4333-8444-555555555555",
+      file_key: `invoices/${validInvoice.uid}/11111111-2222-4333-8444-555555555555.pdf`,
       created_at: mockTimestamp,
       created_by: { uid: "u1000000000000000000", name: "Tester" },
       deleted_at: null,
@@ -1181,7 +1181,7 @@ Deno.test("InvoiceSchema rejects a non-boolean render param value", () => {
     ...validInvoice,
     pdf_versions: [{
       version: 1,
-      uploadcare_uuid: "11111111-2222-4333-8444-555555555555",
+      file_key: `invoices/${validInvoice.uid}/11111111-2222-4333-8444-555555555555.pdf`,
       created_at: mockTimestamp,
       created_by: { uid: "u1000000000000000000", name: "Tester" },
       deleted_at: null,
@@ -1217,7 +1217,7 @@ Deno.test("InvoiceSchema requires params_context on a pdf_versions row", () => {
     ...validInvoice,
     pdf_versions: [{
       version: 1,
-      uploadcare_uuid: "11111111-2222-4333-8444-555555555555",
+      file_key: `invoices/${validInvoice.uid}/11111111-2222-4333-8444-555555555555.pdf`,
       created_at: mockTimestamp,
       created_by: { uid: "u1000000000000000000", name: "Tester" },
       deleted_at: null,

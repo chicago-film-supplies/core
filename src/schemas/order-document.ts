@@ -2,26 +2,23 @@
  * OrderDocument schema — Firestore subcollection: orders/{uid}/documents
  *
  * Metadata for the generated PDFs (quote + packing list) an order produces.
- * The packing list is rendered ON READ by api-cloudrun's `resolvePackingListUuid`
- * (`GET /packing-list?number=`) and uploaded to the Uploadcare CDN; the
+ * The packing list is rendered ON READ by api-cloudrun's `resolvePackingList`
+ * (`GET /packing-list?number=`) and stored in R2; the
  * `processOrderDocs` Cloud Task that used to write this collection was deleted
  * with api-cloudrun#1129. There are no server timestamps — `orderUpdatedAt` is
  * the order's `updated_at` at render time.
  *
- * ⭐ **This type carries `uid` AND `uuid` side by side, which is the convention's
- * clearest illustration** (`core/CLAUDE.md` § *UID property naming*): `uid` is
- * the Firestore document id, `uuid` is an Uploadcare CDN file id — someone
- * else's identifier, which is exactly what `uuid` is reserved to mean.
+ * `uid` is the Firestore document id; `file_key` is where its PDF is stored.
  *
  * ⚠️ **This docstring used to say "the doc id is an auto-id". It was wrong.**
  * `processOrderDocs` derives the id from the filename via `orderDocumentId(name)`,
  * so it has been deterministic — `"quote"` / `"packing-list"` — the whole time.
  * That is why `uid` can be stamped with **no id change and no re-keying**.
  *
- * 🔴 **`uid` is the DOCUMENT id, never `uuid`.** The write is validated
+ * 🔴 **`uid` is the DOCUMENT id, never the file.** The write is validated
  * (`processOrderDocs`' `transaction.set` routes through `validatedSet`), so
  * adding this field ACTIVATES api-cloudrun's `uid === ref.id` drift guard on a
- * path where it previously did nothing. Setting it to the Uploadcare `uuid`
+ * path where it previously did nothing. Setting it to the file's name
  * would fail every write.
  *
  * **`uid` is REQUIRED**, as of the backfill completing in both environments
@@ -46,7 +43,7 @@
  */
 import { z } from "zod";
 import { FirestoreTimestamp, type FirestoreTimestampType } from "./common.ts";
-import { uploadcareRef } from "./uploadcare/ref.ts";
+import { OrderDocumentFileKey } from "./file-key.ts";
 import { type RenderParamsContext, RenderParamsContextSchema } from "./template-version.ts";
 
 /** Metadata for a single generated order document (quote / packing list PDF). */
@@ -56,7 +53,11 @@ export interface OrderDocument {
    * filename.
    */
   uid: string;
-  uuid: string;
+  /**
+   * The PDF: a packing list, or a quote from the CRMS era, which has no document
+   * in `quotes`.
+   */
+  file_key: string;
   mime: string;
   name: string;
   orderUpdatedAt: FirestoreTimestampType;
@@ -91,10 +92,9 @@ export const OrderDocumentSchema: z.ZodType<OrderDocument> = z.strictObject({
   // can see it at all — a document whose id field is not called `uid` passes
   // that guard silently.
   uid: z.string().min(1),
-  // Uploadcare CDN file id — kept a plain non-empty string (not z.uuid()) so a
-  // non-UUID CDN id can never block a regen write.
-  uuid: uploadcareRef(z.string().min(1)),
-  mime: z.string().min(1).meta({ column: true, label: "Type" }),
+  file_key: OrderDocumentFileKey,
+  // Every key an order document may hold is a PDF's.
+  mime: z.literal("application/pdf").meta({ column: true, label: "Type" }),
   name: z.string().min(1).meta({ column: true, label: "Name" }),
   orderUpdatedAt: FirestoreTimestamp,
   // Required — see `Quote.source_hash`.

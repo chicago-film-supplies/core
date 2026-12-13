@@ -254,6 +254,12 @@
         },
         {
           "kind": "variable",
+          "name": "AttachmentFileKey",
+          "declaration": "const AttachmentFileKey: z.ZodType<string>;",
+          "doc": "What a card may attach: its own file, or another document's. Golden PNGs are\nreview images, not documents, so they are left out."
+        },
+        {
+          "kind": "variable",
           "name": "AuthoredComponentSchema",
           "declaration": "const AuthoredComponentSchema: z.ZodType<AuthoredProductComponent>;",
           "doc": "Schema for an authored `components` entry — {@link ComponentSchema} with\n`inclusion_type` required.\n\n**Storage only.** `CreateProductInput` / `UpdateProductInput` deliberately keep\nthe unauthored shape (their stripping twin of `ComponentSchema`), so a client may omit `inclusion_type` and the WRITER fills\n`\"default\"` — the reading manager's new-component form already takes, as did\n`crmsProduct.ts` before it was deleted on 2026-09-05 with the outbound CRMS\nhalf. Requiring it at the boundary instead would 400 any client that\nhas not been rebuilt, and manager is pinned several betas back on purpose\n(manager#265). Normalize at the writer, guard at storage: no undefined can\nreach a stored document either way, which is what the expanders need."
@@ -958,13 +964,13 @@
           "kind": "variable",
           "name": "CardAttachment",
           "declaration": "const CardAttachment: z.ZodType<CardAttachmentType>;",
-          "doc": "Zod schema for a card attachment.\n\nOne node, seven consumers — `CardSchema`, `RecurrenceSchema`'s prototype, and\nthe create/update inputs of both all reference this same instance, and\n`z.globalRegistry` is a WeakMap keyed on the instance. So the single\n`uploadcareRef()` below annotates `uid` for every one of them.\n\n⚠️ **This used to justify itself with \"no `.extend()` / `.omit()` / `.pick()`\nanywhere in `src/schemas/`\", and that was FALSE for five weeks** —\n`product.ts` gained one in `91ea625` (2026-07-29) and nothing noticed\n(core#82). The conclusion held the whole time, but by accident of *which*\nobject was extended rather than by the global absence it claimed. A comment\nasserting an unchecked premise is worse than no comment: it reads as verified.\n\n⭐ **What holds it up now is a test, not a sentence.** Composition goes through\n`extendChecked` (`_extend.ts`), which captures the (base, derived) pair at\nconstruction, and `tests/meta-preservation.test.ts` both forbids a bare\n`.extend()`/`.merge()` in `src/` and diffs every re-declared field's\nannotations against its base. So the reachability argument above is only ever\none part of the guarantee — the other part reddens."
+          "doc": "Zod schema for a card attachment.\n\nOne node, seven consumers — `CardSchema`, `RecurrenceSchema`'s prototype, and\nthe create/update inputs of both all reference this same instance, and\n`z.globalRegistry` is a WeakMap keyed on the instance. So the single\nmeta on a field below reaches every one of them.\n\n⚠️ **This used to justify itself with \"no `.extend()` / `.omit()` / `.pick()`\nanywhere in `src/schemas/`\", and that was FALSE for five weeks** —\n`product.ts` gained one in `91ea625` (2026-07-29) and nothing noticed\n(core#82). The conclusion held the whole time, but by accident of *which*\nobject was extended rather than by the global absence it claimed. A comment\nasserting an unchecked premise is worse than no comment: it reads as verified.\n\n⭐ **What holds it up now is a test, not a sentence.** Composition goes through\n`extendChecked` (`_extend.ts`), which captures the (base, derived) pair at\nconstruction, and `tests/meta-preservation.test.ts` both forbids a bare\n`.extend()`/`.merge()` in `src/` and diffs every re-declared field's\nannotations against its base. So the reachability argument above is only ever\none part of the guarantee — the other part reddens."
         },
         {
           "kind": "interface",
           "name": "CardAttachmentType",
-          "declaration": "interface CardAttachmentType {\n  uid: string;\n  type: CardAttachmentTypeEnum;\n  filename: string;\n  mime_type: string;\n  size_bytes: number;\n  locked: boolean;\n}",
-          "doc": "A single attachment on a card (Uploadcare UUID + display metadata)."
+          "declaration": "interface CardAttachmentType {\n  file_key: string;\n  type: CardAttachmentTypeEnum;\n  filename: string;\n  mime_type: string;\n  size_bytes: number;\n  locked: boolean;\n}",
+          "doc": "A single attachment on a card: the file and how to show it."
         },
         {
           "kind": "typeAlias",
@@ -1007,6 +1013,12 @@
           "name": "CardDeleted",
           "declaration": "type CardDeleted = EventEnvelope<Card> & typeLiteral;",
           "doc": ""
+        },
+        {
+          "kind": "variable",
+          "name": "CardFileKey",
+          "declaration": "const CardFileKey: z.ZodType<string>;",
+          "doc": "`cards/{uuid}.{ext}` — a file that belongs to a card and to no other document."
         },
         {
           "kind": "variable",
@@ -1263,7 +1275,7 @@
         {
           "kind": "interface",
           "name": "CollectionDocs",
-          "declaration": "interface CollectionDocs {\n  activity: Activity;\n  activities: Activity;\n  booking: Booking;\n  bookings: Booking;\n  card: Card;\n  cards: Card;\n  counter: Counter;\n  counters: Counter;\n  cache-geocodes: CacheGeocodes;\n  chart-of-accounts: ChartOfAccounts;\n  comment: Comment;\n  comments: Comment;\n  contact: Contact;\n  contacts: Contact;\n  destination: Destination;\n  destinations: Destination;\n  email-verification: EmailVerification;\n  email-verifications: EmailVerification;\n  holiday-dates: HolidayDates;\n  dates: HolidayDates;\n  holiday-definition: HolidayDefinition;\n  holiday-definitions: HolidayDefinition;\n  holiday-snapshot: HolidaySnapshot;\n  settings: SettingsDocument;\n  inventory-ledger: InventoryLedger;\n  inventory-ledgers: InventoryLedger;\n  invite: Invite;\n  invites: Invite;\n  invoice: Invoice;\n  invoices: Invoice;\n  list: List;\n  lists: List;\n  location: Location;\n  locations: Location;\n  location-type: LocationType;\n  location-types: LocationType;\n  department-type: DepartmentType;\n  department-types: DepartmentType;\n  order: Order;\n  orders: Order;\n  fulfillment: Fulfillment;\n  fulfillments: Fulfillment;\n  organization: Organization;\n  organizations: Organization;\n  out-of-service: OutOfService;\n  password-reset: PasswordReset;\n  password-resets: PasswordReset;\n  product: Product;\n  products: Product;\n  quote: Quote;\n  quotes: Quote;\n  statement-documents: StatementDocument;\n  template: Template;\n  templates: Template;\n  templates-versions: TemplateVersion;\n  template-components: TemplateComponent;\n  rate-limit: RateLimit;\n  rate-limits: RateLimit;\n  recurrence: Recurrence;\n  recurrences: Recurrence;\n  role: Role;\n  roles: Role;\n  session: Session;\n  sessions: Session;\n  credit-note: CreditNote;\n  credit-notes: CreditNote;\n  settlement: Settlement;\n  settlements: Settlement;\n  supplier: Supplier;\n  suppliers: Supplier;\n  purchase: Purchase;\n  purchases: Purchase;\n  purchase-receipt: PurchaseReceipt;\n  purchase-receipts: PurchaseReceipt;\n  purchase-bill: PurchaseBill;\n  purchase-bills: PurchaseBill;\n  purchase-credit: PurchaseCredit;\n  purchase-credits: PurchaseCredit;\n  stock: Stock;\n  stock-lock: StockLock;\n  stock-locks: StockLock;\n  store: Store;\n  stores: Store;\n  tag: Tag;\n  tags: Tag;\n  taxes-codes: TaxCode;\n  taxes-rates: TaxRate;\n  taxes-classes: TaxClass;\n  price-formula: PriceFormula;\n  price-formulas: PriceFormula;\n  thread: Thread;\n  threads: Thread;\n  tracking-category: TrackingCategory;\n  tracking-categories: TrackingCategory;\n  transaction: Movement;\n  transactions: Movement;\n  unit: UnitType;\n  units: UnitType;\n  unit-roster: UnitRoster;\n  unit-rosters: UnitRoster;\n  user: User;\n  users: User;\n  user-credentials: UserCredentials;\n  webhook-event: WebhookEvent;\n  webhook-events: WebhookEvent;\n  events: WebhookEvent;\n  webshop-product: WebshopProduct;\n  webshop-products: WebshopProduct;\n  typesense-config: TypesenseConfig;\n  typesense: TypesenseConfig;\n  uploadcare-sweep: UploadcareSweepRun;\n  uploadcare-worklist: UploadcareWorkListEntry;\n  xero-budget: XeroBudget;\n  xero-sync: XeroSyncState;\n  documents: OrderDocument;\n  template_previews: PreviewRecord;\n  mcp-oauth-clients: McpOAuthClient;\n  mcp-oauth-authorize-requests: McpOAuthAuthorizeRequest;\n  mcp-oauth-codes: McpOAuthCode;\n  mcp-oauth-tokens: McpOAuthToken;\n}",
+          "declaration": "interface CollectionDocs {\n  activity: Activity;\n  activities: Activity;\n  booking: Booking;\n  bookings: Booking;\n  card: Card;\n  cards: Card;\n  counter: Counter;\n  counters: Counter;\n  cache-geocodes: CacheGeocodes;\n  chart-of-accounts: ChartOfAccounts;\n  comment: Comment;\n  comments: Comment;\n  contact: Contact;\n  contacts: Contact;\n  destination: Destination;\n  destinations: Destination;\n  email-verification: EmailVerification;\n  email-verifications: EmailVerification;\n  holiday-dates: HolidayDates;\n  dates: HolidayDates;\n  holiday-definition: HolidayDefinition;\n  holiday-definitions: HolidayDefinition;\n  holiday-snapshot: HolidaySnapshot;\n  settings: SettingsDocument;\n  inventory-ledger: InventoryLedger;\n  inventory-ledgers: InventoryLedger;\n  invite: Invite;\n  invites: Invite;\n  invoice: Invoice;\n  invoices: Invoice;\n  list: List;\n  lists: List;\n  location: Location;\n  locations: Location;\n  location-type: LocationType;\n  location-types: LocationType;\n  department-type: DepartmentType;\n  department-types: DepartmentType;\n  order: Order;\n  orders: Order;\n  fulfillment: Fulfillment;\n  fulfillments: Fulfillment;\n  organization: Organization;\n  organizations: Organization;\n  out-of-service: OutOfService;\n  password-reset: PasswordReset;\n  password-resets: PasswordReset;\n  product: Product;\n  products: Product;\n  quote: Quote;\n  quotes: Quote;\n  statement-documents: StatementDocument;\n  template: Template;\n  templates: Template;\n  templates-versions: TemplateVersion;\n  template-components: TemplateComponent;\n  rate-limit: RateLimit;\n  rate-limits: RateLimit;\n  recurrence: Recurrence;\n  recurrences: Recurrence;\n  role: Role;\n  roles: Role;\n  session: Session;\n  sessions: Session;\n  credit-note: CreditNote;\n  credit-notes: CreditNote;\n  settlement: Settlement;\n  settlements: Settlement;\n  supplier: Supplier;\n  suppliers: Supplier;\n  purchase: Purchase;\n  purchases: Purchase;\n  purchase-receipt: PurchaseReceipt;\n  purchase-receipts: PurchaseReceipt;\n  purchase-bill: PurchaseBill;\n  purchase-bills: PurchaseBill;\n  purchase-credit: PurchaseCredit;\n  purchase-credits: PurchaseCredit;\n  stock: Stock;\n  stock-lock: StockLock;\n  stock-locks: StockLock;\n  store: Store;\n  stores: Store;\n  tag: Tag;\n  tags: Tag;\n  taxes-codes: TaxCode;\n  taxes-rates: TaxRate;\n  taxes-classes: TaxClass;\n  price-formula: PriceFormula;\n  price-formulas: PriceFormula;\n  thread: Thread;\n  threads: Thread;\n  tracking-category: TrackingCategory;\n  tracking-categories: TrackingCategory;\n  transaction: Movement;\n  transactions: Movement;\n  unit: UnitType;\n  units: UnitType;\n  unit-roster: UnitRoster;\n  unit-rosters: UnitRoster;\n  user: User;\n  users: User;\n  user-credentials: UserCredentials;\n  webhook-event: WebhookEvent;\n  webhook-events: WebhookEvent;\n  events: WebhookEvent;\n  webshop-product: WebshopProduct;\n  webshop-products: WebshopProduct;\n  typesense-config: TypesenseConfig;\n  typesense: TypesenseConfig;\n  xero-budget: XeroBudget;\n  xero-sync: XeroSyncState;\n  documents: OrderDocument;\n  template_previews: PreviewRecord;\n  mcp-oauth-clients: McpOAuthClient;\n  mcp-oauth-authorize-requests: McpOAuthAuthorizeRequest;\n  mcp-oauth-codes: McpOAuthCode;\n  mcp-oauth-tokens: McpOAuthToken;\n}",
           "doc": "The ONE place a collection name is bound to its document type.\n\n`schemas` below is annotated by a mapped type over this interface, so the two\ncannot drift: a key here with no entry there is an error at the object\nliteral, and an entry there with no key here is an excess property. That is\nthe compiler enforcing the parity — not a test that can go stale, and not the\n\"parity assertion between two hand-maintained lists\" the workspace rules warn\nabout. It fails at `deno task check`.\n\n⚠️ **Both halves are written out explicitly, and that is deliberate.** JSR's\nnpm declaration emit is SYNTACTIC — it writes declarations without running\ninference — so a type it has to COMPUTE from an initializer can publish\nwrongly to npm consumers while Deno consumers, this suite, `deno task check`\nand `deno publish --dry-run` all agree with the source. That is core#43: nine\n`as const` members emitted as one, and 57 phantom type errors on manager's\nnext pin bump. An interface and a written mapped-type annotation are text the\nemitter copies verbatim, so neither needs expanding.\n\n⚠️ Measured 2026-08-14, because the obvious reasoning is wrong: the\ninference-requiring form (`= {…} satisfies Record<string, z.ZodType>` plus\n`keyof typeof`) **also passes** `deno publish --dry-run`'s slow-types check.\nPassing that check is NOT evidence the emit is right. The explicit form is\nchosen because it needs no expansion at all, which is a reasoned preference\nrather than a measured one.\n\n⚠️ The line above used to add *\"core#44 closed as 'no post-publish declaration\ngate', so nothing here can see a wrong published declaration.\"* **That is no\nlonger true**: core#44 reopened on a second divergence and\n`deno task check:declarations` now runs `isolatedDeclarations` over all of\n`src/`. It is still not a check of JSR's *emitter* — it is a conservative\nover-approximation of it — so \"passing does not prove the emit is right\"\nsurvives; what does not survive is \"nothing can see it\".\n\nSingular and plural both appear because the registry has always carried both.\n⚠️ The singular half may be vestigial — there are zero literal `schemas[\"order\"]`\n-style lookups across api-cloudrun, manager and templates, and every call site\nfound passes a plural or the literal `\"events\"`. Removing them would halve this\nfile's hand-written surface, but it is a breaking change to a published API and\nwants the dynamic callers' domain established first. Not folded in here."
         },
         {
@@ -2588,6 +2600,18 @@
         },
         {
           "kind": "variable",
+          "name": "FILE_KINDS",
+          "declaration": "const FILE_KINDS: readonly [\"quote\", \"invoice\", \"statement\", \"packing_list\", \"card\", \"golden_diff\"];",
+          "doc": "What a stored file is. Decides its key prefix, its types and its size limit."
+        },
+        {
+          "kind": "variable",
+          "name": "FILE_KIND_CONTRACTS",
+          "declaration": "const FILE_KIND_CONTRACTS: Readonly<Record<FileKind, FileKindContract>>;",
+          "doc": "The contract for every {@link FileKind}.\n\nLimits sit well above the largest file stored on 2026-12-13: 184,147 bytes\nfor a document and 532,422 for a golden PNG."
+        },
+        {
+          "kind": "variable",
           "name": "FIRESTORE_TIMESTAMP_META",
           "declaration": "const FIRESTORE_TIMESTAMP_META: \"firestoreTimestamp\";",
           "doc": "Meta key marking a node as the {@link FirestoreTimestamp} custom type.\n\n`isDateLikeNode` used to recognise it by **instance identity** — the only\nhandle a `z.custom()` offers, since its `def.type` is the uninformative\n`\"custom\"`. That was safe exactly as long as nobody annotated a timestamp\nfield, because **`.meta()` clones**: `FirestoreTimestamp.meta({ label })` is a\ndifferent instance, the identity test fails, and a `created_at` column\nsilently stops rendering as a date and starts printing a raw epoch. Declaring\ndisplay columns means annotating `created_at` / `updated_at` / `activity_at`,\nso the identity test had to go.\n\nA meta marker survives the clone because `.meta()` **merges**: the clone\ncarries both this key and whatever the annotation added."
@@ -2623,6 +2647,30 @@
           "doc": "Path segments into a document — e.g. [\"organization\", \"uid\"]. Empty = computed/metadata."
         },
         {
+          "kind": "variable",
+          "name": "FileKey",
+          "declaration": "const FileKey: z.ZodType<string>;",
+          "doc": "Any file key."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "FileKind",
+          "declaration": "type FileKind = indexedAccess;",
+          "doc": "One of {@link FILE_KINDS}."
+        },
+        {
+          "kind": "interface",
+          "name": "FileKindContract",
+          "declaration": "interface FileKindContract {\n  prefix: string;\n  types: readonly FileType[];\n  max_bytes: number;\n}",
+          "doc": "What one kind of file may be."
+        },
+        {
+          "kind": "interface",
+          "name": "FileType",
+          "declaration": "interface FileType {\n  ext: string;\n  content_type: string;\n}",
+          "doc": "A file extension and the one content type it stands for."
+        },
+        {
           "kind": "interface",
           "name": "FirestoreDisplayDefaults",
           "declaration": "interface FirestoreDisplayDefaults {\n  columns: string[];\n  filters: Record<string, parenthesized[]>;\n  sort: typeLiteral;\n  groupBy?: GroupByAxis[];\n}",
@@ -2649,8 +2697,8 @@
         {
           "kind": "variable",
           "name": "FirestoreId",
-          "declaration": "const FirestoreId: z.ZodType<string>;",
-          "doc": "Atomic Firestore auto-generated document id (`[A-Za-z0-9]{20}`)."
+          "declaration": "const FirestoreId: z.ZodString;",
+          "doc": "Atomic Firestore auto-generated document id (`[A-Za-z0-9]{20}`). Typed\n`ZodString` so another module can embed it in a `z.templateLiteral`."
         },
         {
           "kind": "variable",
@@ -2817,8 +2865,14 @@
         {
           "kind": "interface",
           "name": "GoldenDiff",
-          "declaration": "interface GoldenDiff {\n  fixture: string;\n  verdict: GoldenDiffVerdict;\n  delta: number;\n  image_uuids: typeLiteral;\n  sha: string;\n  checked_at: FirestoreTimestampType;\n  largest_blob?: typeLiteral;\n  git_path?: string;\n}",
-          "doc": "Per-fixture golden visual-diff result for a draft branch. The CI golden-diff\npath fans out over the family's git-canonical fixtures (`fixtures/<gp>/*.json`)\nand persists one entry per fixture so the manager can render the\napprove-to-merge review row-by-row. `image_uuids` are Uploadcare UUIDs\n(served via ucarecdn.com); `fixture` is the slug join key\n(`fixtures/<gp>/<slug>.json`)."
+          "declaration": "interface GoldenDiff {\n  fixture: string;\n  verdict: GoldenDiffVerdict;\n  delta: number;\n  image_keys: typeLiteral;\n  sha: string;\n  checked_at: FirestoreTimestampType;\n  largest_blob?: typeLiteral;\n  git_path?: string;\n}",
+          "doc": "Per-fixture golden visual-diff result for a draft branch. The CI golden-diff\npath fans out over the family's git-canonical fixtures (`fixtures/<gp>/*.json`)\nand persists one entry per fixture so the manager can render the\napprove-to-merge review row-by-row. `image_keys` are the review\nimages' file keys; `fixture` is the slug join key\n(`fixtures/<gp>/<slug>.json`)."
+        },
+        {
+          "kind": "variable",
+          "name": "GoldenDiffFileKey",
+          "declaration": "const GoldenDiffFileKey: z.ZodType<string>;",
+          "doc": "`golden-diffs/{uuid}.png`"
         },
         {
           "kind": "variable",
@@ -3335,6 +3389,12 @@
           "name": "InvoiceFieldFreezeContract",
           "declaration": "type InvoiceFieldFreezeContract = FreezeEnforcement & typeLiteral;",
           "doc": "When a field class freezes, who refuses it, and what Xero does with it once settled."
+        },
+        {
+          "kind": "variable",
+          "name": "InvoiceFileKey",
+          "declaration": "const InvoiceFileKey: z.ZodType<string>;",
+          "doc": "`invoices/{invoice uid}/{uuid}.pdf`"
         },
         {
           "kind": "typeAlias",
@@ -4539,8 +4599,14 @@
         {
           "kind": "interface",
           "name": "OrderDocument",
-          "declaration": "interface OrderDocument {\n  uid: string;\n  uuid: string;\n  mime: string;\n  name: string;\n  orderUpdatedAt: FirestoreTimestampType;\n  source_hash: string;\n  params_context?: RenderParamsContext;\n}",
+          "declaration": "interface OrderDocument {\n  uid: string;\n  file_key: string;\n  mime: string;\n  name: string;\n  orderUpdatedAt: FirestoreTimestampType;\n  source_hash: string;\n  params_context?: RenderParamsContext;\n}",
           "doc": "Metadata for a single generated order document (quote / packing list PDF)."
+        },
+        {
+          "kind": "variable",
+          "name": "OrderDocumentFileKey",
+          "declaration": "const OrderDocumentFileKey: z.ZodType<string>;",
+          "doc": "What an order document points at: its packing list, or a CRMS-era quote."
         },
         {
           "kind": "variable",
@@ -4861,10 +4927,22 @@
           "doc": "A purchase's status: the initiator vocabulary, shared with the order since\nthe W2 cutover (ruling 228), labelled per side\n(`CUSTODY_LADDERS.inbound.initiator_statuses`, which also holds its traits).\n\n- `draft` — being written; books no supply.\n- `quoted` — an RFQ: its bookings sit in `quoted`, which supplies nothing.\n- `committed` — ordered from the supplier: the plan supplies.\n- `active` / `complete` — read off the inbound bookings by\n  `deriveInitiatorStatus` (`@cfs/core/utils/custody-status`).\n- `canceled` — an operator cancel, refused while custody is live.\n\nWhich an operator writes, which a create may carry and which moves are legal\nare `INITIATOR_USER_STATUSES`, `INITIATOR_CREATE_STATUSES` and\n`initiatorStatusTransitions` (`schemas/custody-ladders.ts`), one rule for both\nsides.\n\nPartial progress — some received, some billed — is read off the buckets, not\nencoded here. A status per stage (`partially_received`, `billed`, …) would be\na second rendering of numbers the item already carries."
         },
         {
+          "kind": "variable",
+          "name": "PackingListFileKey",
+          "declaration": "const PackingListFileKey: z.ZodType<string>;",
+          "doc": "`packing-lists/{order uid}/{name}.pdf`. The name is a hash of what the file\nwas rendered from, or the Uploadcare uuid of a file moved from there."
+        },
+        {
           "kind": "typeAlias",
           "name": "PairCoreType",
           "declaration": "type PairCoreType = Pick<DocDestinationType, \"uid\" | \"dates\" | \"delivery\" | \"collection\">;",
           "doc": "The side-neutral half of a destination pair — identity, dates and the two\nendpoints — shared by BOTH sides (one-document-model Phase 3). A supplier leg\nhas no collecting/returning flags and no customer jurisdiction; its exchange-leg\nmarker is the receivable one's instance, added by the purchase pair itself\n(`PurchaseDestination`, ruling 81), never here. Read off {@link DocDestinationType}\nso the two cannot drift."
+        },
+        {
+          "kind": "interface",
+          "name": "ParsedFileKey",
+          "declaration": "interface ParsedFileKey {\n  kind: FileKind;\n  owner: string | null;\n  name: string;\n  ext: string;\n  content_type: string;\n}",
+          "doc": "A file key read back into its parts."
         },
         {
           "kind": "interface",
@@ -6069,7 +6147,7 @@
         {
           "kind": "interface",
           "name": "Quote",
-          "declaration": "interface Quote {\n  uid: string;\n  uid_order: string;\n  order_number: number;\n  version: number;\n  uploadcare_uuid: string;\n  params: Record<string, boolean>;\n  params_context: RenderParamsContext | null;\n  source_hash: string;\n  deleted_at: FirestoreTimestampType | null;\n  expires_at: FirestoreTimestampType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Quote {\n  uid: string;\n  uid_order: string;\n  order_number: number;\n  version: number;\n  file_key: string;\n  params: Record<string, boolean>;\n  params_context: RenderParamsContext | null;\n  source_hash: string;\n  deleted_at: FirestoreTimestampType | null;\n  expires_at: FirestoreTimestampType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A PDF quote document associated with an order."
         },
         {
@@ -6083,6 +6161,12 @@
           "name": "QuoteDeleted",
           "declaration": "type QuoteDeleted = EventEnvelope<Quote> & typeLiteral;",
           "doc": ""
+        },
+        {
+          "kind": "variable",
+          "name": "QuoteFileKey",
+          "declaration": "const QuoteFileKey: z.ZodType<string>;",
+          "doc": "`quotes/{order uid}/{uuid}.pdf`"
         },
         {
           "kind": "variable",
@@ -6429,7 +6513,7 @@
         {
           "kind": "typeAlias",
           "name": "RuleId",
-          "declaration": "type RuleId = \"create-order:org-to-order\" | \"create-order:products-to-order-items\" | \"create-order:order-self-derive\" | \"create-order:order-to-bookings\" | \"create-order:ledger-to-bookings\" | \"create-order:fulfillment-to-cards\" | \"create-order:order-to-fulfillment\" | \"update-order:org-to-order\" | \"update-order:order-self-derive\" | \"update-order:order-to-bookings\" | \"update-order:grain-carry-to-bookings\" | \"update-order:bookings-to-order\" | \"custody-transfer:bookings-to-transactions\" | \"update-order:grain-carry-to-transactions\" | \"update-order:order-to-row-moves\" | \"update-order:row-moves-to-out-of-service\" | \"update-order:row-moves-to-bookings\" | \"custody-transfer:bookings-to-out-of-service\" | \"update-order:ledger-to-bookings\" | \"update-order:fulfillment-to-cards\" | \"update-order:order-to-fulfillment\" | \"finalize-order:order-to-bookings\" | \"update-booking:booking-to-self\" | \"update-booking:booking-to-out-of-service\" | \"update-booking:booking-to-transactions\" | \"update-booking:transactions-to-ledger\" | \"update-booking:transactions-to-locations\" | \"update-booking:booking-to-order\" | \"update-booking:booking-to-cards\" | \"extend-rental:rebook-to-bookings\" | \"extend-rental:bookings-to-transactions\" | \"undo-extend-rental:rebook-to-bookings\" | \"undo-extend-rental:bookings-to-transactions\" | \"extend-subrent:rebook-to-inbound-bookings\" | \"extend-subrent:inbound-bookings-to-transactions\" | \"undo-extend-subrent:rebook-to-inbound-bookings\" | \"undo-extend-subrent:inbound-bookings-to-transactions\" | \"update-purchase:purchase-to-bills\" | \"update-purchase:status-to-bills\" | \"update-purchase:purchase-to-row-moves\" | \"update-purchase:row-moves-to-out-of-service\" | \"update-purchase:row-moves-to-bookings\" | \"create-purchase-bill:bill-to-purchase\" | \"create-purchase-bill:bill-to-settlements\" | \"update-purchase-bill:status-to-purchases\" | \"update-purchase-bill:rows-to-purchase-credits\" | \"update-purchase:bill-rows-to-purchase-credits\" | \"resync-purchase-bill:rows-to-purchase-credits\" | \"update-purchase-credit:status-to-purchases\" | \"purchase-card:purchases-to-card\" | \"purchase-custody:purchase-to-receipt\" | \"purchase-custody:receipt-to-inbound-bookings\" | \"purchase-custody:inbound-bookings-to-purchase\" | \"update-inbound-booking:booking-to-transactions\" | \"update-inbound-booking:booking-to-out-of-service\" | \"create-receipt-exchange:leg-self\" | \"update-out-of-service-record:record-to-inbound-booking\" | \"buy-return:purchases-to-postings\" | \"update-receipt-items:items-self\" | \"update-receipt-destinations:pairs-self\" | \"reset-receipt:rebuild-from-purchase\" | \"reconcile-purchase-from-bills:bills-to-receipts\" | \"put-away-rider:bookings-to-bookings\" | \"put-away-rider:bookings-to-transactions\" | \"hire-custody:bookings-to-bookings\" | \"hire-custody:bookings-to-transactions\" | \"hire-custody:bookings-to-out-of-service\" | \"hire-custody:record-to-bookings\" | \"hire-custody:owner-to-bookings\" | \"create-out-of-service-record:sources-to-record\" | \"create-out-of-service-record:products-to-record\" | \"create-out-of-service-record:record-to-transactions\" | \"create-out-of-service-record:transactions-to-ledger\" | \"update-out-of-service-record:record-to-transactions\" | \"update-out-of-service-record:record-to-record\" | \"update-out-of-service-record:transactions-to-ledger\" | \"reclassify-out-of-service-record:record-to-booking\" | \"reclassify-out-of-service-record:record-to-record\" | \"create-transaction:transaction-to-ledger\" | \"create-transaction:transaction-to-locations\" | \"reverse-transaction:transaction-to-ledger\" | \"reverse-transaction:transaction-to-locations\" | \"reclass-stock:transaction-to-ledger\" | \"reclass-stock:transaction-to-locations\" | \"reverse-stock-reclass:transaction-to-ledger\" | \"reverse-stock-reclass:transaction-to-locations\" | \"create-store-transfer:transaction-to-ledger\" | \"create-store-transfer:transaction-to-locations\" | \"create-store-transfer:transaction-to-out-of-service\" | \"create-store-transfer:transaction-to-bookings\" | \"create-product:product-to-tags\" | \"create-product:product-to-tracking-categories\" | \"create-product:product-to-components\" | \"create-product:product-to-ledger\" | \"create-product:product-to-webshop\" | \"update-product:catalog-to-components\" | \"update-product:components-to-components\" | \"update-product:component-entry-to-parents\" | \"update-product:name-to-locations\" | \"update-product:name-to-tags\" | \"update-product:name-to-tracking-categories\" | \"update-product:name-to-out-of-service\" | \"update-product:to-webshop\" | \"update-product:to-linked-twin\" | \"update-product:linked-twin-to-webshop\" | \"update-product:linked-twin-to-tracking-categories\" | \"update-product:tags-to-tags\" | \"update-product:tracking-category-change\" | \"update-product:tracking-category-to-components\" | \"update-product:stock-method-change\" | \"update-product:stock-method-to-count-movement\" | \"update-product:type-change\" | \"update-product:price-to-components\" | \"update-product:price-to-webshop-components\" | \"update-product:product-to-draft-orders\" | \"create-org:org-to-contacts\" | \"create-org:node-to-tree\" | \"create-org:mint-derived-project\" | \"merge-org:loser-to-orders\" | \"merge-org:loser-to-invoices\" | \"merge-org:loser-to-credit-notes\" | \"merge-org:loser-to-settlements\" | \"merge-org:loser-to-bookings\" | \"merge-org:loser-to-fulfillments\" | \"merge-org:loser-to-cards\" | \"merge-org:loser-to-out-of-service\" | \"merge-org:loser-to-contacts\" | \"merge-org:activity-to-survivor\" | \"merge-org:merged-from-to-survivor\" | \"merge-org:delete-loser\" | \"merge-org:tombstone-loser\" | \"merge-org:merged-to-to-tombstones\" | \"merge-org:tombstone-parent\" | \"merge-org:thread-comments-to-survivor\" | \"update-department-type:name-to-departments\" | \"update-org:name-to-orders\" | \"update-org:billing-to-orders\" | \"update-org:name-to-invoices\" | \"update-org:name-to-bookings\" | \"update-org:name-to-fulfillments\" | \"update-org:name-to-cards\" | \"update-org:billing-to-invoices\" | \"update-org:tax-axes-to-orders\" | \"update-org:contacts-change\" | \"update-org:name-to-descendants\" | \"reparent-destination:tree-to-node\" | \"reparent-destination:place-name-to-units\" | \"reparent-org:tree-to-descendants\" | \"reparent-org:activity-to-new-ancestors\" | \"stamp-org-activity:orders-to-organizations\" | \"stamp-org-activity:invoices-to-organizations\" | \"create-contact:contact-to-orgs\" | \"create-contact:link-to-user\" | \"update-contact:name-to-orgs\" | \"update-contact:name-to-orders\" | \"update-contact:phones-to-orders\" | \"update-contact:name-to-fulfillments\" | \"update-contact:phones-to-fulfillments\" | \"update-contact:name-to-invoices\" | \"update-contact:phones-to-invoices\" | \"update-contact:orgs-change\" | \"update-contact:name-to-user\" | \"create-user:store-credentials\" | \"create-user:link-to-contact\" | \"update-user:name-to-contact\" | \"update-user:name-to-actor-refs\" | \"delete-user:unlink-contact\" | \"delete-user:delete-credentials\" | \"create-invoice:invoice-to-orders\" | \"update-invoice:status-to-orders\" | \"update-invoice:rows-to-credit-notes\" | \"update-order:invoice-rows-to-credit-notes\" | \"update-order:items-to-invoices\" | \"update-order:status-to-invoices\" | \"create-settlement:settlement-to-invoice\" | \"reverse-settlement:reverser-to-invoice\" | \"reverse-settlement:release-to-credit-note\" | \"close-invoice:closure-to-invoice\" | \"sync-xero-settlement:xero-to-settlements\" | \"sync-xero-settlement:settlements-to-invoice\" | \"void-invoice:reap-settlements\" | \"void-invoice:append-void-settlement\" | \"void-invoice-from-xero:reap-settlements\" | \"void-invoice-from-xero:append-void-settlement\" | \"void-invoice-from-cancel:reap-settlements\" | \"void-invoice-from-cancel:append-void-settlement\" | \"void-invoice-from-edit:reap-settlements\" | \"void-invoice-from-edit:append-void-settlement\" | \"create-credit-note:number-from-counter\" | \"create-credit-note:posting-account\" | \"update-credit-note:note-to-orders\" | \"allocate-credit-note:note-to-settlements\" | \"allocate-credit-note:settlements-to-invoices\" | \"create-settlement:settlement-to-bill\" | \"reverse-settlement:reverser-to-bill\" | \"reverse-settlement:release-to-purchase-credit\" | \"close-invoice:closure-to-bill\" | \"sync-xero-settlement:xero-to-bill-settlements\" | \"sync-xero-settlement:settlements-to-bill\" | \"sync-xero-settlement:settlements-to-purchase-credit\" | \"sync-xero-settlement:settlements-to-credit-note\" | \"void-invoice:reap-bill-settlements\" | \"void-invoice:append-bill-void-settlement\" | \"void-invoice-from-xero:reap-bill-settlements\" | \"void-invoice-from-xero:append-bill-void-settlement\" | \"void-invoice-from-xero:settlements-to-purchase-credit\" | \"void-invoice-from-cancel:reap-bill-settlements\" | \"void-invoice-from-cancel:append-bill-void-settlement\" | \"void-invoice-from-edit:reap-bill-settlements\" | \"void-invoice-from-edit:append-bill-void-settlement\" | \"allocate-credit-note:purchase-credit-to-settlements\" | \"allocate-credit-note:settlements-to-bill\" | \"allocate-credit-note:settlements-to-purchase-credit\" | \"record-credit-note-refund:purchase-credit-refund-to-settlements\" | \"record-credit-note-refund:settlements-to-purchase-credit\" | \"sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements\" | \"sync-xero-credit-note-refunds:settlements-to-purchase-credit\" | \"reverse-credit-note-refund:purchase-credit-reverser-to-settlements\" | \"reverse-credit-note-refund:settlements-to-purchase-credit\" | \"allocate-credit-note:remaining-credit\" | \"void-credit-note:status\" | \"void-credit-note-from-xero:void-to-settlements\" | \"void-credit-note-from-xero:settlements-to-invoices\" | \"void-credit-note-from-xero:settlements-to-credit-note\" | \"void-credit-note-from-xero:purchase-credit-void-to-settlements\" | \"void-credit-note-from-xero:settlements-to-bill\" | \"void-credit-note-from-xero:settlements-to-purchase-credit\" | \"record-credit-note-refund:refund-to-settlements\" | \"record-credit-note-refund:settlements-to-credit-note\" | \"sync-xero-credit-note-refunds:xero-to-settlements\" | \"sync-xero-credit-note-refunds:settlements-to-credit-note\" | \"reverse-credit-note-refund:reverser-to-settlements\" | \"reverse-credit-note-refund:settlements-to-credit-note\" | \"update-fulfillment-items:items-self\" | \"update-fulfillment-items:fulfillment-to-cards\" | \"update-fulfillment-items:fulfillment-to-bookings\" | \"update-fulfillment-destinations:pairs-self\" | \"update-fulfillment-destinations:fulfillment-to-cards\" | \"create-fulfillment-exchange:leg-self\" | \"create-fulfillment-exchange:fulfillment-to-cards\" | \"reset-fulfillment:rebuild-from-order\" | \"reset-fulfillment:fulfillment-to-cards\" | \"reconcile-fulfillment-cards:fulfillment-to-cards\" | \"reconcile-order-from-invoices:invoices-to-fulfillments\" | \"reconcile-order-from-invoices:fulfillments-to-bookings\" | \"create-tax-rate:recompute-live-orders\" | \"create-tax-rate:recompute-live-invoices\" | \"update-tax-class:name-to-products\" | \"update-tax-class:name-to-webshop-products\" | \"update-tax-class:codes-recompute-live-orders\" | \"update-tax-class:codes-recompute-live-invoices\" | \"update-product:tax-class-to-live-orders\" | \"update-product:tax-class-to-components\" | \"update-product:tax-class-to-webshop-components\" | \"update-tag:name-to-products\" | \"delete-tag:remove-from-products\" | \"update-tracking-category:name-to-products\" | \"update-location-type:capacities-to-locations\" | \"update-location:name-to-inventory-ledgers\" | \"update-location:placement-to-inventory-ledgers\" | \"update-location:name-to-bookings\" | \"update-location:name-to-out-of-service\" | \"update-location:name-to-transactions\" | \"update-location:default-name-to-store\" | \"holiday-definition:materialize-dates\" | \"holiday-dates:rematerialize-snapshot\" | \"holiday-change:recompute-draft-orders\" | \"holiday-change:recompute-draft-invoices\" | \"holiday-change:recompute-draft-purchases\" | \"holiday-change:recompute-draft-bills\" | \"create-store:unset-sibling-defaults\" | \"update-store:unset-sibling-defaults\" | \"update-store:deactivate-locations\" | \"create-location:default-location-to-store\" | \"update-location:set-default-to-store\" | \"set-location-product-default:clear-sibling-defaults\" | \"cowrite-thread:orders-to-thread\" | \"cowrite-thread:thread-to-orders\" | \"cowrite-thread:invoices-to-thread\" | \"cowrite-thread:thread-to-invoices\" | \"cowrite-thread:contacts-to-thread\" | \"cowrite-thread:thread-to-contacts\" | \"cowrite-thread:organizations-to-thread\" | \"cowrite-thread:thread-to-organizations\" | \"cowrite-thread:products-to-thread\" | \"cowrite-thread:thread-to-products\" | \"cowrite-thread:roles-to-thread\" | \"cowrite-thread:thread-to-roles\" | \"cowrite-thread:out-of-service-to-thread\" | \"cowrite-thread:thread-to-out-of-service\" | \"cowrite-thread:credit-notes-to-thread\" | \"cowrite-thread:thread-to-credit-notes\" | \"cowrite-thread:purchases-to-thread\" | \"cowrite-thread:thread-to-purchases\" | \"cowrite-thread:purchase-bills-to-thread\" | \"cowrite-thread:thread-to-purchase-bills\" | \"cowrite-thread:purchase-credits-to-thread\" | \"cowrite-thread:thread-to-purchase-credits\" | \"create-comment:thread-to-comment\" | \"create-comment:comment-to-thread\" | \"delete-comment:comment-to-thread\" | \"cowrite-thread:cards-to-thread\" | \"cowrite-thread:thread-to-cards\" | \"delete-card:cascade-thread\" | \"delete-card:cascade-comments\" | \"create-template:thread\" | \"create-template:thread-to-family\" | \"manage-draft:family-rollup\" | \"manage-draft:component-family-rollup\" | \"manage-draft:version-to-thread\" | \"manage-draft:thread-to-version\" | \"publish-template:seq\" | \"publish-template:version-flip\" | \"publish-template:family-rollup\" | \"publish-template:component-family-rollup\" | \"create-recurrence:fan-out-cards\" | \"materialize-horizon:fan-out-cards\" | \"update-recurrence:fan-out-prototype\" | \"update-recurrence:rematerialize-future\" | \"delete-recurrence:fan-out-cards\" | \"update-card-scope-following:cascade-future-siblings\" | \"update-card-scope-all:update-recurrence-prototype\" | \"update-card-scope-all:cascade-siblings\" | \"delete-card-scope-this:append-exception-date\" | \"delete-card-scope-following:cascade-future-siblings\" | \"delete-card-scope-following:truncate-recurrence\" | \"delete-card-scope-all:cascade-siblings\" | \"delete-card-scope-all:delete-recurrence\" | \"generate-invoice-pdf:upload-to-worklist\" | \"generate-quote-pdf:upload-to-worklist\" | \"generate-statement-pdf:upload-to-worklist\" | \"stock:ledger-to-stock\" | \"stock:bookings-to-stock\" | \"stock:oos-to-stock\" | \"stock:inbound-bookings-to-stock\" | \"stock:seed-ledger-to-stock\" | \"units:transactions-to-roster\" | \"units:transactions-to-units\" | \"units:product-to-roster\" | \"units:product-to-units\" | \"units:product-to-bookings\" | \"units:product-to-out-of-service\" | \"units:product-to-enroll-movement\" | \"create-units:product-to-units\";",
+          "declaration": "type RuleId = \"create-order:org-to-order\" | \"create-order:products-to-order-items\" | \"create-order:order-self-derive\" | \"create-order:order-to-bookings\" | \"create-order:ledger-to-bookings\" | \"create-order:fulfillment-to-cards\" | \"create-order:order-to-fulfillment\" | \"update-order:org-to-order\" | \"update-order:order-self-derive\" | \"update-order:order-to-bookings\" | \"update-order:grain-carry-to-bookings\" | \"update-order:bookings-to-order\" | \"custody-transfer:bookings-to-transactions\" | \"update-order:grain-carry-to-transactions\" | \"update-order:order-to-row-moves\" | \"update-order:row-moves-to-out-of-service\" | \"update-order:row-moves-to-bookings\" | \"custody-transfer:bookings-to-out-of-service\" | \"update-order:ledger-to-bookings\" | \"update-order:fulfillment-to-cards\" | \"update-order:order-to-fulfillment\" | \"finalize-order:order-to-bookings\" | \"update-booking:booking-to-self\" | \"update-booking:booking-to-out-of-service\" | \"update-booking:booking-to-transactions\" | \"update-booking:transactions-to-ledger\" | \"update-booking:transactions-to-locations\" | \"update-booking:booking-to-order\" | \"update-booking:booking-to-cards\" | \"extend-rental:rebook-to-bookings\" | \"extend-rental:bookings-to-transactions\" | \"undo-extend-rental:rebook-to-bookings\" | \"undo-extend-rental:bookings-to-transactions\" | \"extend-subrent:rebook-to-inbound-bookings\" | \"extend-subrent:inbound-bookings-to-transactions\" | \"undo-extend-subrent:rebook-to-inbound-bookings\" | \"undo-extend-subrent:inbound-bookings-to-transactions\" | \"update-purchase:purchase-to-bills\" | \"update-purchase:status-to-bills\" | \"update-purchase:purchase-to-row-moves\" | \"update-purchase:row-moves-to-out-of-service\" | \"update-purchase:row-moves-to-bookings\" | \"create-purchase-bill:bill-to-purchase\" | \"create-purchase-bill:bill-to-settlements\" | \"update-purchase-bill:status-to-purchases\" | \"update-purchase-bill:rows-to-purchase-credits\" | \"update-purchase:bill-rows-to-purchase-credits\" | \"resync-purchase-bill:rows-to-purchase-credits\" | \"update-purchase-credit:status-to-purchases\" | \"purchase-card:purchases-to-card\" | \"purchase-custody:purchase-to-receipt\" | \"purchase-custody:receipt-to-inbound-bookings\" | \"purchase-custody:inbound-bookings-to-purchase\" | \"update-inbound-booking:booking-to-transactions\" | \"update-inbound-booking:booking-to-out-of-service\" | \"create-receipt-exchange:leg-self\" | \"update-out-of-service-record:record-to-inbound-booking\" | \"buy-return:purchases-to-postings\" | \"update-receipt-items:items-self\" | \"update-receipt-destinations:pairs-self\" | \"reset-receipt:rebuild-from-purchase\" | \"reconcile-purchase-from-bills:bills-to-receipts\" | \"put-away-rider:bookings-to-bookings\" | \"put-away-rider:bookings-to-transactions\" | \"hire-custody:bookings-to-bookings\" | \"hire-custody:bookings-to-transactions\" | \"hire-custody:bookings-to-out-of-service\" | \"hire-custody:record-to-bookings\" | \"hire-custody:owner-to-bookings\" | \"create-out-of-service-record:sources-to-record\" | \"create-out-of-service-record:products-to-record\" | \"create-out-of-service-record:record-to-transactions\" | \"create-out-of-service-record:transactions-to-ledger\" | \"update-out-of-service-record:record-to-transactions\" | \"update-out-of-service-record:record-to-record\" | \"update-out-of-service-record:transactions-to-ledger\" | \"reclassify-out-of-service-record:record-to-booking\" | \"reclassify-out-of-service-record:record-to-record\" | \"create-transaction:transaction-to-ledger\" | \"create-transaction:transaction-to-locations\" | \"reverse-transaction:transaction-to-ledger\" | \"reverse-transaction:transaction-to-locations\" | \"reclass-stock:transaction-to-ledger\" | \"reclass-stock:transaction-to-locations\" | \"reverse-stock-reclass:transaction-to-ledger\" | \"reverse-stock-reclass:transaction-to-locations\" | \"create-store-transfer:transaction-to-ledger\" | \"create-store-transfer:transaction-to-locations\" | \"create-store-transfer:transaction-to-out-of-service\" | \"create-store-transfer:transaction-to-bookings\" | \"create-product:product-to-tags\" | \"create-product:product-to-tracking-categories\" | \"create-product:product-to-components\" | \"create-product:product-to-ledger\" | \"create-product:product-to-webshop\" | \"update-product:catalog-to-components\" | \"update-product:components-to-components\" | \"update-product:component-entry-to-parents\" | \"update-product:name-to-locations\" | \"update-product:name-to-tags\" | \"update-product:name-to-tracking-categories\" | \"update-product:name-to-out-of-service\" | \"update-product:to-webshop\" | \"update-product:to-linked-twin\" | \"update-product:linked-twin-to-webshop\" | \"update-product:linked-twin-to-tracking-categories\" | \"update-product:tags-to-tags\" | \"update-product:tracking-category-change\" | \"update-product:tracking-category-to-components\" | \"update-product:stock-method-change\" | \"update-product:stock-method-to-count-movement\" | \"update-product:type-change\" | \"update-product:price-to-components\" | \"update-product:price-to-webshop-components\" | \"update-product:product-to-draft-orders\" | \"create-org:org-to-contacts\" | \"create-org:node-to-tree\" | \"create-org:mint-derived-project\" | \"merge-org:loser-to-orders\" | \"merge-org:loser-to-invoices\" | \"merge-org:loser-to-credit-notes\" | \"merge-org:loser-to-settlements\" | \"merge-org:loser-to-bookings\" | \"merge-org:loser-to-fulfillments\" | \"merge-org:loser-to-cards\" | \"merge-org:loser-to-out-of-service\" | \"merge-org:loser-to-contacts\" | \"merge-org:activity-to-survivor\" | \"merge-org:merged-from-to-survivor\" | \"merge-org:delete-loser\" | \"merge-org:tombstone-loser\" | \"merge-org:merged-to-to-tombstones\" | \"merge-org:tombstone-parent\" | \"merge-org:thread-comments-to-survivor\" | \"update-department-type:name-to-departments\" | \"update-org:name-to-orders\" | \"update-org:billing-to-orders\" | \"update-org:name-to-invoices\" | \"update-org:name-to-bookings\" | \"update-org:name-to-fulfillments\" | \"update-org:name-to-cards\" | \"update-org:billing-to-invoices\" | \"update-org:tax-axes-to-orders\" | \"update-org:contacts-change\" | \"update-org:name-to-descendants\" | \"reparent-destination:tree-to-node\" | \"reparent-destination:place-name-to-units\" | \"reparent-org:tree-to-descendants\" | \"reparent-org:activity-to-new-ancestors\" | \"stamp-org-activity:orders-to-organizations\" | \"stamp-org-activity:invoices-to-organizations\" | \"create-contact:contact-to-orgs\" | \"create-contact:link-to-user\" | \"update-contact:name-to-orgs\" | \"update-contact:name-to-orders\" | \"update-contact:phones-to-orders\" | \"update-contact:name-to-fulfillments\" | \"update-contact:phones-to-fulfillments\" | \"update-contact:name-to-invoices\" | \"update-contact:phones-to-invoices\" | \"update-contact:orgs-change\" | \"update-contact:name-to-user\" | \"create-user:store-credentials\" | \"create-user:link-to-contact\" | \"update-user:name-to-contact\" | \"update-user:name-to-actor-refs\" | \"delete-user:unlink-contact\" | \"delete-user:delete-credentials\" | \"create-invoice:invoice-to-orders\" | \"update-invoice:status-to-orders\" | \"update-invoice:rows-to-credit-notes\" | \"update-order:invoice-rows-to-credit-notes\" | \"update-order:items-to-invoices\" | \"update-order:status-to-invoices\" | \"create-settlement:settlement-to-invoice\" | \"reverse-settlement:reverser-to-invoice\" | \"reverse-settlement:release-to-credit-note\" | \"close-invoice:closure-to-invoice\" | \"sync-xero-settlement:xero-to-settlements\" | \"sync-xero-settlement:settlements-to-invoice\" | \"void-invoice:reap-settlements\" | \"void-invoice:append-void-settlement\" | \"void-invoice-from-xero:reap-settlements\" | \"void-invoice-from-xero:append-void-settlement\" | \"void-invoice-from-cancel:reap-settlements\" | \"void-invoice-from-cancel:append-void-settlement\" | \"void-invoice-from-edit:reap-settlements\" | \"void-invoice-from-edit:append-void-settlement\" | \"create-credit-note:number-from-counter\" | \"create-credit-note:posting-account\" | \"update-credit-note:note-to-orders\" | \"allocate-credit-note:note-to-settlements\" | \"allocate-credit-note:settlements-to-invoices\" | \"create-settlement:settlement-to-bill\" | \"reverse-settlement:reverser-to-bill\" | \"reverse-settlement:release-to-purchase-credit\" | \"close-invoice:closure-to-bill\" | \"sync-xero-settlement:xero-to-bill-settlements\" | \"sync-xero-settlement:settlements-to-bill\" | \"sync-xero-settlement:settlements-to-purchase-credit\" | \"sync-xero-settlement:settlements-to-credit-note\" | \"void-invoice:reap-bill-settlements\" | \"void-invoice:append-bill-void-settlement\" | \"void-invoice-from-xero:reap-bill-settlements\" | \"void-invoice-from-xero:append-bill-void-settlement\" | \"void-invoice-from-xero:settlements-to-purchase-credit\" | \"void-invoice-from-cancel:reap-bill-settlements\" | \"void-invoice-from-cancel:append-bill-void-settlement\" | \"void-invoice-from-edit:reap-bill-settlements\" | \"void-invoice-from-edit:append-bill-void-settlement\" | \"allocate-credit-note:purchase-credit-to-settlements\" | \"allocate-credit-note:settlements-to-bill\" | \"allocate-credit-note:settlements-to-purchase-credit\" | \"record-credit-note-refund:purchase-credit-refund-to-settlements\" | \"record-credit-note-refund:settlements-to-purchase-credit\" | \"sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements\" | \"sync-xero-credit-note-refunds:settlements-to-purchase-credit\" | \"reverse-credit-note-refund:purchase-credit-reverser-to-settlements\" | \"reverse-credit-note-refund:settlements-to-purchase-credit\" | \"allocate-credit-note:remaining-credit\" | \"void-credit-note:status\" | \"void-credit-note-from-xero:void-to-settlements\" | \"void-credit-note-from-xero:settlements-to-invoices\" | \"void-credit-note-from-xero:settlements-to-credit-note\" | \"void-credit-note-from-xero:purchase-credit-void-to-settlements\" | \"void-credit-note-from-xero:settlements-to-bill\" | \"void-credit-note-from-xero:settlements-to-purchase-credit\" | \"record-credit-note-refund:refund-to-settlements\" | \"record-credit-note-refund:settlements-to-credit-note\" | \"sync-xero-credit-note-refunds:xero-to-settlements\" | \"sync-xero-credit-note-refunds:settlements-to-credit-note\" | \"reverse-credit-note-refund:reverser-to-settlements\" | \"reverse-credit-note-refund:settlements-to-credit-note\" | \"update-fulfillment-items:items-self\" | \"update-fulfillment-items:fulfillment-to-cards\" | \"update-fulfillment-items:fulfillment-to-bookings\" | \"update-fulfillment-destinations:pairs-self\" | \"update-fulfillment-destinations:fulfillment-to-cards\" | \"create-fulfillment-exchange:leg-self\" | \"create-fulfillment-exchange:fulfillment-to-cards\" | \"reset-fulfillment:rebuild-from-order\" | \"reset-fulfillment:fulfillment-to-cards\" | \"reconcile-fulfillment-cards:fulfillment-to-cards\" | \"reconcile-order-from-invoices:invoices-to-fulfillments\" | \"reconcile-order-from-invoices:fulfillments-to-bookings\" | \"create-tax-rate:recompute-live-orders\" | \"create-tax-rate:recompute-live-invoices\" | \"update-tax-class:name-to-products\" | \"update-tax-class:name-to-webshop-products\" | \"update-tax-class:codes-recompute-live-orders\" | \"update-tax-class:codes-recompute-live-invoices\" | \"update-product:tax-class-to-live-orders\" | \"update-product:tax-class-to-components\" | \"update-product:tax-class-to-webshop-components\" | \"update-tag:name-to-products\" | \"delete-tag:remove-from-products\" | \"update-tracking-category:name-to-products\" | \"update-location-type:capacities-to-locations\" | \"update-location:name-to-inventory-ledgers\" | \"update-location:placement-to-inventory-ledgers\" | \"update-location:name-to-bookings\" | \"update-location:name-to-out-of-service\" | \"update-location:name-to-transactions\" | \"update-location:default-name-to-store\" | \"holiday-definition:materialize-dates\" | \"holiday-dates:rematerialize-snapshot\" | \"holiday-change:recompute-draft-orders\" | \"holiday-change:recompute-draft-invoices\" | \"holiday-change:recompute-draft-purchases\" | \"holiday-change:recompute-draft-bills\" | \"create-store:unset-sibling-defaults\" | \"update-store:unset-sibling-defaults\" | \"update-store:deactivate-locations\" | \"create-location:default-location-to-store\" | \"update-location:set-default-to-store\" | \"set-location-product-default:clear-sibling-defaults\" | \"cowrite-thread:orders-to-thread\" | \"cowrite-thread:thread-to-orders\" | \"cowrite-thread:invoices-to-thread\" | \"cowrite-thread:thread-to-invoices\" | \"cowrite-thread:contacts-to-thread\" | \"cowrite-thread:thread-to-contacts\" | \"cowrite-thread:organizations-to-thread\" | \"cowrite-thread:thread-to-organizations\" | \"cowrite-thread:products-to-thread\" | \"cowrite-thread:thread-to-products\" | \"cowrite-thread:roles-to-thread\" | \"cowrite-thread:thread-to-roles\" | \"cowrite-thread:out-of-service-to-thread\" | \"cowrite-thread:thread-to-out-of-service\" | \"cowrite-thread:credit-notes-to-thread\" | \"cowrite-thread:thread-to-credit-notes\" | \"cowrite-thread:purchases-to-thread\" | \"cowrite-thread:thread-to-purchases\" | \"cowrite-thread:purchase-bills-to-thread\" | \"cowrite-thread:thread-to-purchase-bills\" | \"cowrite-thread:purchase-credits-to-thread\" | \"cowrite-thread:thread-to-purchase-credits\" | \"create-comment:thread-to-comment\" | \"create-comment:comment-to-thread\" | \"delete-comment:comment-to-thread\" | \"cowrite-thread:cards-to-thread\" | \"cowrite-thread:thread-to-cards\" | \"delete-card:cascade-thread\" | \"delete-card:cascade-comments\" | \"create-template:thread\" | \"create-template:thread-to-family\" | \"manage-draft:family-rollup\" | \"manage-draft:component-family-rollup\" | \"manage-draft:version-to-thread\" | \"manage-draft:thread-to-version\" | \"publish-template:seq\" | \"publish-template:version-flip\" | \"publish-template:family-rollup\" | \"publish-template:component-family-rollup\" | \"create-recurrence:fan-out-cards\" | \"materialize-horizon:fan-out-cards\" | \"update-recurrence:fan-out-prototype\" | \"update-recurrence:rematerialize-future\" | \"delete-recurrence:fan-out-cards\" | \"update-card-scope-following:cascade-future-siblings\" | \"update-card-scope-all:update-recurrence-prototype\" | \"update-card-scope-all:cascade-siblings\" | \"delete-card-scope-this:append-exception-date\" | \"delete-card-scope-following:cascade-future-siblings\" | \"delete-card-scope-following:truncate-recurrence\" | \"delete-card-scope-all:cascade-siblings\" | \"delete-card-scope-all:delete-recurrence\" | \"stock:ledger-to-stock\" | \"stock:bookings-to-stock\" | \"stock:oos-to-stock\" | \"stock:inbound-bookings-to-stock\" | \"stock:seed-ledger-to-stock\" | \"units:transactions-to-roster\" | \"units:transactions-to-units\" | \"units:product-to-roster\" | \"units:product-to-units\" | \"units:product-to-bookings\" | \"units:product-to-out-of-service\" | \"units:product-to-enroll-movement\" | \"create-units:product-to-units\";",
           "doc": "Every `CollectionRule.id` in the catalog.\n\nA rule id is NOT always prefixed with the transaction that fires it — many rules\nare standalone single-rule cascades with no transaction at all\n(`update-tax-class:*`, `holiday-*`, `generate-*-pdf:*`), and several prefixes are\ndeliberately shorter than the transaction name (`create-org:*` under\n`create-organization`). Read the prefix as a namespace, never as a join key."
         },
         {
@@ -6837,7 +6921,7 @@
         {
           "kind": "interface",
           "name": "StatementDocument",
-          "declaration": "interface StatementDocument {\n  uid: string;\n  uid_organization: string;\n  organization_path: OrgPathNodeType[];\n  version: number;\n  number: number;\n  request: StatementRequestSnapshot;\n  closing_balance_cents: number;\n  uploadcare_uuid: string | null;\n  params: Record<string, boolean>;\n  params_context: RenderParamsContext | null;\n  deleted_at: FirestoreTimestampType | null;\n  created_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface StatementDocument {\n  uid: string;\n  uid_organization: string;\n  organization_path: OrgPathNodeType[];\n  version: number;\n  number: number;\n  request: StatementRequestSnapshot;\n  closing_balance_cents: number;\n  file_key: string;\n  params: Record<string, boolean>;\n  params_context: RenderParamsContext | null;\n  deleted_at: FirestoreTimestampType | null;\n  created_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "One saved org-statement PDF."
         },
         {
@@ -6851,6 +6935,12 @@
           "name": "StatementDocumentSchema",
           "declaration": "const StatementDocumentSchema: z.ZodType<StatementDocument>;",
           "doc": "Zod schema for {@link StatementDocument}."
+        },
+        {
+          "kind": "variable",
+          "name": "StatementFileKey",
+          "declaration": "const StatementFileKey: z.ZodType<string>;",
+          "doc": "`statements/{uuid}.pdf`"
         },
         {
           "kind": "variable",
@@ -8359,54 +8449,6 @@
           "doc": "Input type for updating a variable-date holiday (full rule replacement)."
         },
         {
-          "kind": "variable",
-          "name": "UploadcareOwnerCollectionEnum",
-          "declaration": "const UploadcareOwnerCollectionEnum: z.ZodType<UploadcareOwnerCollectionType>;",
-          "doc": "Zod schema for {@link UploadcareOwnerCollectionType}."
-        },
-        {
-          "kind": "typeAlias",
-          "name": "UploadcareOwnerCollectionType",
-          "declaration": "type UploadcareOwnerCollectionType = indexedAccess;",
-          "doc": "Which collection the owning document lives in."
-        },
-        {
-          "kind": "interface",
-          "name": "UploadcareSweepRun",
-          "declaration": "interface UploadcareSweepRun {\n  ref_counts: Record<string, number>;\n  recorded_at: FirestoreTimestampType;\n}",
-          "doc": "One recorded sweep run."
-        },
-        {
-          "kind": "variable",
-          "name": "UploadcareSweepRunSchema",
-          "declaration": "const UploadcareSweepRunSchema: z.ZodType<UploadcareSweepRun>;",
-          "doc": "Zod schema for UploadcareSweepRun."
-        },
-        {
-          "kind": "variable",
-          "name": "UploadcareUploadKindEnum",
-          "declaration": "const UploadcareUploadKindEnum: z.ZodType<UploadcareUploadKindType>;",
-          "doc": "Zod schema for {@link UploadcareUploadKindType}."
-        },
-        {
-          "kind": "typeAlias",
-          "name": "UploadcareUploadKindType",
-          "declaration": "type UploadcareUploadKindType = indexedAccess;",
-          "doc": "What produced the file."
-        },
-        {
-          "kind": "interface",
-          "name": "UploadcareWorkListEntry",
-          "declaration": "interface UploadcareWorkListEntry {\n  uuid: string;\n  uid_document: string;\n  collection: UploadcareOwnerCollectionType;\n  kind: UploadcareUploadKindType;\n  filename: string;\n  version_source: number | null;\n  created_at: FirestoreTimestampType;\n  expires_at: FirestoreTimestampType;\n}",
-          "doc": "One uploaded CDN file, recorded by the producer that uploaded it."
-        },
-        {
-          "kind": "variable",
-          "name": "UploadcareWorkListEntrySchema",
-          "declaration": "const UploadcareWorkListEntrySchema: z.ZodType<UploadcareWorkListEntry>;",
-          "doc": "Zod schema for {@link UploadcareWorkListEntry}.\n\nNo `env` field, deliberately. The collection is excluded from the prod → dev\nmirror, so every entry in a database was written by that database and the\nfield could only ever restate which project you are already talking to — a\ncopy that can drift, for a fact that cannot. The one thing it would buy is\nletting dev skip `isDevOwnedFile`'s metadata round trip before a delete, which\nis not worth a redundant column."
-        },
-        {
           "kind": "interface",
           "name": "User",
           "declaration": "interface User {\n  uid: string;\n  email: string;\n  name: string;\n  email_verified: boolean;\n  uid_contact?: string | null;\n  roles?: string[];\n  token_version?: number;\n  version: number;\n  prefs_firestore: Record<string, FirestoreDisplayPrefs>;\n  prefs_typesense: Record<string, TypesenseDisplayPrefs>;\n  deleted_at?: FirestoreTimestampType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
@@ -8735,6 +8777,14 @@
         },
         {
           "kind": "function",
+          "name": "cardFileKey",
+          "signature": "cardFileKey(uuid: string, ext: string): string",
+          "doc": "The key of a file that belongs to a card.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "chainIndex",
           "signature": "chainIndex(stage: CustodyStage): number",
           "doc": "A chain stage's position, or -1 for an off-chain stage.",
@@ -8881,7 +8931,7 @@
           "kind": "function",
           "name": "collectLeafPaths",
           "signature": "collectLeafPaths(schema: z.ZodType, opts?: typeLiteral): CollectLeafPathsResult",
-          "doc": "Walk a schema and collect every scalar leaf with its dotted path and merged\nmeta. Backs the Uploadcare authoring lint (`schemas/uploadcare/`) — a third\nmeta-collecting walker alongside `applyPii` and `getServerSortableColumns`,\nneither of which is reusable here (the latter is depth-capped at 1 and skips\narrays entirely).\n\n**It fails CLOSED.** A walker that emits unrecognised nodes as leaves would\nsilently swallow their subtree — a field named `attachments` typed\n`z.tuple([...])` would vanish from the walk and be invisible to every\nassertion built on it. So the type allowlist is two-sided: descend the known\ncontainers, emit the known scalars, and push everything else into\n`unhandled`, which callers are expected to assert is empty.\n\nTraversal:\n- **transparent wrappers** (`optional`, `default`, `nullable`, `prefault`,\n  `catch`, `readonly`, `nonoptional`) and **pipes** (`def.in` — the input side\n  of `chicagoInstant()` et al) are walked through, merging meta at each level;\n- **object** → each field, `path.key`;\n- **array** → the element, `path[]`;\n- **record** → the value type, `path.<key>` (dynamic keys aren't enumerable);\n- **union / discriminatedUnion** → every member at the *same* path, deduped by\n  (path, node identity) so shared nodes are visited once.\n\nMeta does **not** cross a container boundary by default: an object's\nschema-level `.meta({ title, collection })` must not leak onto its fields, and\nby symmetry an annotation on an array node does not reach its element.\nAnnotate the leaf.\n\n`opts.inherit` names the meta keys that DO cross, for annotations whose whole\npoint is to cover a subtree. `pii` is the motivating case: `Address` is tagged\n`.nullable().meta({ pii: \"mask\" })` on the object, and the runtime walker\n(`pii/walker.ts` `applyTagged`) pushes that tag down to every leaf, with a\nchild's own tag winning and `pii: \"none\"` opting back out — exactly the\n`{...inherited, ...own}` merge this function already performs through\nwrappers. Without it, the PII lint would report every leaf under a correctly\ntagged `Address` as a violation (measured: 213 of them).\n\nDefault `[]` — no key crosses, so every existing caller is bit-identical.\n\n`maxDepth` defaults to **24**. Wrappers are nodes, so depth counts them: the\ndeepest chain in core today measures 11, and an obvious-looking 12 would have\nbeen one `.optional().nullable()` away from silently truncating. Hitting the\ncap pushes a `__depth_cap__` entry into `unhandled` rather than returning\nquietly.",
+          "doc": "Walk a schema and collect every scalar leaf with its dotted path and merged\nmeta. Backs the schema-wide lints (`tests/pii.test.ts`) — a third\nmeta-collecting walker alongside `applyPii` and `getServerSortableColumns`,\nneither of which is reusable here (the latter is depth-capped at 1 and skips\narrays entirely).\n\n**It fails CLOSED.** A walker that emits unrecognised nodes as leaves would\nsilently swallow their subtree — a field named `attachments` typed\n`z.tuple([...])` would vanish from the walk and be invisible to every\nassertion built on it. So the type allowlist is two-sided: descend the known\ncontainers, emit the known scalars, and push everything else into\n`unhandled`, which callers are expected to assert is empty.\n\nTraversal:\n- **transparent wrappers** (`optional`, `default`, `nullable`, `prefault`,\n  `catch`, `readonly`, `nonoptional`) and **pipes** (`def.in` — the input side\n  of `chicagoInstant()` et al) are walked through, merging meta at each level;\n- **object** → each field, `path.key`;\n- **array** → the element, `path[]`;\n- **record** → the value type, `path.<key>` (dynamic keys aren't enumerable);\n- **union / discriminatedUnion** → every member at the *same* path, deduped by\n  (path, node identity) so shared nodes are visited once.\n\nMeta does **not** cross a container boundary by default: an object's\nschema-level `.meta({ title, collection })` must not leak onto its fields, and\nby symmetry an annotation on an array node does not reach its element.\nAnnotate the leaf.\n\n`opts.inherit` names the meta keys that DO cross, for annotations whose whole\npoint is to cover a subtree. `pii` is the motivating case: `Address` is tagged\n`.nullable().meta({ pii: \"mask\" })` on the object, and the runtime walker\n(`pii/walker.ts` `applyTagged`) pushes that tag down to every leaf, with a\nchild's own tag winning and `pii: \"none\"` opting back out — exactly the\n`{...inherited, ...own}` merge this function already performs through\nwrappers. Without it, the PII lint would report every leaf under a correctly\ntagged `Address` as a violation (measured: 213 of them).\n\nDefault `[]` — no key crosses, so every existing caller is bit-identical.\n\n`maxDepth` defaults to **24**. Wrappers are nodes, so depth counts them: the\ndeepest chain in core today measures 11, and an obvious-looking 12 would have\nbeen one `.optional().nullable()` away from silently truncating. Hitting the\ncap pushes a `__depth_cap__` entry into `unhandled` rather than returning\nquietly.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -9226,6 +9276,14 @@
         },
         {
           "kind": "function",
+          "name": "goldenDiffFileKey",
+          "signature": "goldenDiffFileKey(uuid: string): string",
+          "doc": "The key of a golden visual-diff image.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "hasCollectionLine",
           "signature": "hasCollectionLine(items: ReadonlyArray<unknown>): boolean",
           "doc": "Whether ANY row of these items comes back on a collection leg — i.e. whether\nthe document needs a collection leg at all.\n\n🔴 **Document-wide, not per pair** (owner, 2026-09-28). A per-pair rule would\nbe a fourth definition of \"needs a collection\" beside the manager's\norder-wide `showCollectionFor`. Evaluated on EACH document's own items: a\nfulfillment keeps a `quantity_ordered: 0` rental while custody is out, and an\ninvoice keeps lines its order dropped, so the three documents can answer\ndifferently and each answer is right for its own document.",
@@ -9277,6 +9335,14 @@
           "name": "inverseTransition",
           "signature": "inverseTransition(id: CustodyTransitionId): CustodyTransitionId",
           "doc": "The inverse of `id`: the reverse transition. Total; the table test proves every reverse exists.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "invoiceFileKey",
+          "signature": "invoiceFileKey(uidInvoice: string, uuid: string): string",
+          "doc": "The key of one saved invoice version.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -9679,6 +9745,22 @@
         },
         {
           "kind": "function",
+          "name": "packingListFileKey",
+          "signature": "packingListFileKey(uidOrder: string, name: string): string",
+          "doc": "The key of a packing list. `name` is a sha256 in hex, or a moved file's uuid.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "parseFileKey",
+          "signature": "parseFileKey(key: string): ParsedFileKey | null",
+          "doc": "Read a key back into its parts, or `null` when it is not a {@link FileKey}.\nSafe on untrusted input.\n\nIt cannot tell a saved quote from a CRMS-era one: both are `quote`.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "payableInputUidIssue",
           "signature": "payableInputUidIssue(line: typeLiteral): string | null",
           "doc": "Why a line INPUT carries a uid that cannot be its product, or `null`: a\n`sale` or `rental` input names its product BY its uid, so a `custom-` one is\nrefused. Any `service` or `replacement` input uid is accepted: the writer\nkeeps a catalog one (after checking the product's type) and mints `custom-`\nfor the rest.",
@@ -9839,6 +9921,14 @@
         },
         {
           "kind": "function",
+          "name": "quoteFileKey",
+          "signature": "quoteFileKey(uidOrder: string, uuid: string): string",
+          "doc": "The key of a saved quote, or of a CRMS-era one.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "recordBookingSources",
           "signature": "recordBookingSources(queryBySources: readonly string[]): RecordBookingSources",
           "doc": "**Which ladder each of a record's `bookings:` sources is on.** Both ladders'\nbookings are one collection (W2 C13, ruling 233), so the source prefix no\nlonger says; the booking id's first segment does, because order and purchase\nuids are disjoint (ruling 233: a `source.uid` equality states the ladder).\n\nA booking is INBOUND exactly when the record also names `purchases:<its first\nsegment>` — every record a purchase settles or receives names its purchase,\nwhich is the key `purchaseOutOfServiceInputs` (`@cfs/core/utils/quantityAccounting`)\nfinds it by. Every other booking source is OUTBOUND, as every `bookings:`\nsource was before the inbound collection folded in.\n\nThe one reader of a record's booking sources by ladder; the api's\n`recordOwner` and `lossUndoRefusal` read it rather than a prefix.",
@@ -9976,6 +10066,14 @@
           "name": "stageOwned",
           "signature": "stageOwned(ladder: L, type: BookingTypeType, stage: CustodyStage): boolean",
           "doc": "**Whether CFS owns units at `stage`** (ruling 224): on the chain, the\ninitial ownership with each edge applied whose `to` the stage has reached;\noff it, the origin stage's ownership unless the line type overrides it.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "statementFileKey",
+          "signature": "statementFileKey(uuid: string): string",
+          "doc": "The key of a saved organization statement.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -10178,7 +10276,7 @@
         {
           "kind": "typeAlias",
           "name": "RuleId",
-          "declaration": "type RuleId = \"create-order:org-to-order\" | \"create-order:products-to-order-items\" | \"create-order:order-self-derive\" | \"create-order:order-to-bookings\" | \"create-order:ledger-to-bookings\" | \"create-order:fulfillment-to-cards\" | \"create-order:order-to-fulfillment\" | \"update-order:org-to-order\" | \"update-order:order-self-derive\" | \"update-order:order-to-bookings\" | \"update-order:grain-carry-to-bookings\" | \"update-order:bookings-to-order\" | \"custody-transfer:bookings-to-transactions\" | \"update-order:grain-carry-to-transactions\" | \"update-order:order-to-row-moves\" | \"update-order:row-moves-to-out-of-service\" | \"update-order:row-moves-to-bookings\" | \"custody-transfer:bookings-to-out-of-service\" | \"update-order:ledger-to-bookings\" | \"update-order:fulfillment-to-cards\" | \"update-order:order-to-fulfillment\" | \"finalize-order:order-to-bookings\" | \"update-booking:booking-to-self\" | \"update-booking:booking-to-out-of-service\" | \"update-booking:booking-to-transactions\" | \"update-booking:transactions-to-ledger\" | \"update-booking:transactions-to-locations\" | \"update-booking:booking-to-order\" | \"update-booking:booking-to-cards\" | \"extend-rental:rebook-to-bookings\" | \"extend-rental:bookings-to-transactions\" | \"undo-extend-rental:rebook-to-bookings\" | \"undo-extend-rental:bookings-to-transactions\" | \"extend-subrent:rebook-to-inbound-bookings\" | \"extend-subrent:inbound-bookings-to-transactions\" | \"undo-extend-subrent:rebook-to-inbound-bookings\" | \"undo-extend-subrent:inbound-bookings-to-transactions\" | \"update-purchase:purchase-to-bills\" | \"update-purchase:status-to-bills\" | \"update-purchase:purchase-to-row-moves\" | \"update-purchase:row-moves-to-out-of-service\" | \"update-purchase:row-moves-to-bookings\" | \"create-purchase-bill:bill-to-purchase\" | \"create-purchase-bill:bill-to-settlements\" | \"update-purchase-bill:status-to-purchases\" | \"update-purchase-bill:rows-to-purchase-credits\" | \"update-purchase:bill-rows-to-purchase-credits\" | \"resync-purchase-bill:rows-to-purchase-credits\" | \"update-purchase-credit:status-to-purchases\" | \"purchase-card:purchases-to-card\" | \"purchase-custody:purchase-to-receipt\" | \"purchase-custody:receipt-to-inbound-bookings\" | \"purchase-custody:inbound-bookings-to-purchase\" | \"update-inbound-booking:booking-to-transactions\" | \"update-inbound-booking:booking-to-out-of-service\" | \"create-receipt-exchange:leg-self\" | \"update-out-of-service-record:record-to-inbound-booking\" | \"buy-return:purchases-to-postings\" | \"update-receipt-items:items-self\" | \"update-receipt-destinations:pairs-self\" | \"reset-receipt:rebuild-from-purchase\" | \"reconcile-purchase-from-bills:bills-to-receipts\" | \"put-away-rider:bookings-to-bookings\" | \"put-away-rider:bookings-to-transactions\" | \"hire-custody:bookings-to-bookings\" | \"hire-custody:bookings-to-transactions\" | \"hire-custody:bookings-to-out-of-service\" | \"hire-custody:record-to-bookings\" | \"hire-custody:owner-to-bookings\" | \"create-out-of-service-record:sources-to-record\" | \"create-out-of-service-record:products-to-record\" | \"create-out-of-service-record:record-to-transactions\" | \"create-out-of-service-record:transactions-to-ledger\" | \"update-out-of-service-record:record-to-transactions\" | \"update-out-of-service-record:record-to-record\" | \"update-out-of-service-record:transactions-to-ledger\" | \"reclassify-out-of-service-record:record-to-booking\" | \"reclassify-out-of-service-record:record-to-record\" | \"create-transaction:transaction-to-ledger\" | \"create-transaction:transaction-to-locations\" | \"reverse-transaction:transaction-to-ledger\" | \"reverse-transaction:transaction-to-locations\" | \"reclass-stock:transaction-to-ledger\" | \"reclass-stock:transaction-to-locations\" | \"reverse-stock-reclass:transaction-to-ledger\" | \"reverse-stock-reclass:transaction-to-locations\" | \"create-store-transfer:transaction-to-ledger\" | \"create-store-transfer:transaction-to-locations\" | \"create-store-transfer:transaction-to-out-of-service\" | \"create-store-transfer:transaction-to-bookings\" | \"create-product:product-to-tags\" | \"create-product:product-to-tracking-categories\" | \"create-product:product-to-components\" | \"create-product:product-to-ledger\" | \"create-product:product-to-webshop\" | \"update-product:catalog-to-components\" | \"update-product:components-to-components\" | \"update-product:component-entry-to-parents\" | \"update-product:name-to-locations\" | \"update-product:name-to-tags\" | \"update-product:name-to-tracking-categories\" | \"update-product:name-to-out-of-service\" | \"update-product:to-webshop\" | \"update-product:to-linked-twin\" | \"update-product:linked-twin-to-webshop\" | \"update-product:linked-twin-to-tracking-categories\" | \"update-product:tags-to-tags\" | \"update-product:tracking-category-change\" | \"update-product:tracking-category-to-components\" | \"update-product:stock-method-change\" | \"update-product:stock-method-to-count-movement\" | \"update-product:type-change\" | \"update-product:price-to-components\" | \"update-product:price-to-webshop-components\" | \"update-product:product-to-draft-orders\" | \"create-org:org-to-contacts\" | \"create-org:node-to-tree\" | \"create-org:mint-derived-project\" | \"merge-org:loser-to-orders\" | \"merge-org:loser-to-invoices\" | \"merge-org:loser-to-credit-notes\" | \"merge-org:loser-to-settlements\" | \"merge-org:loser-to-bookings\" | \"merge-org:loser-to-fulfillments\" | \"merge-org:loser-to-cards\" | \"merge-org:loser-to-out-of-service\" | \"merge-org:loser-to-contacts\" | \"merge-org:activity-to-survivor\" | \"merge-org:merged-from-to-survivor\" | \"merge-org:delete-loser\" | \"merge-org:tombstone-loser\" | \"merge-org:merged-to-to-tombstones\" | \"merge-org:tombstone-parent\" | \"merge-org:thread-comments-to-survivor\" | \"update-department-type:name-to-departments\" | \"update-org:name-to-orders\" | \"update-org:billing-to-orders\" | \"update-org:name-to-invoices\" | \"update-org:name-to-bookings\" | \"update-org:name-to-fulfillments\" | \"update-org:name-to-cards\" | \"update-org:billing-to-invoices\" | \"update-org:tax-axes-to-orders\" | \"update-org:contacts-change\" | \"update-org:name-to-descendants\" | \"reparent-destination:tree-to-node\" | \"reparent-destination:place-name-to-units\" | \"reparent-org:tree-to-descendants\" | \"reparent-org:activity-to-new-ancestors\" | \"stamp-org-activity:orders-to-organizations\" | \"stamp-org-activity:invoices-to-organizations\" | \"create-contact:contact-to-orgs\" | \"create-contact:link-to-user\" | \"update-contact:name-to-orgs\" | \"update-contact:name-to-orders\" | \"update-contact:phones-to-orders\" | \"update-contact:name-to-fulfillments\" | \"update-contact:phones-to-fulfillments\" | \"update-contact:name-to-invoices\" | \"update-contact:phones-to-invoices\" | \"update-contact:orgs-change\" | \"update-contact:name-to-user\" | \"create-user:store-credentials\" | \"create-user:link-to-contact\" | \"update-user:name-to-contact\" | \"update-user:name-to-actor-refs\" | \"delete-user:unlink-contact\" | \"delete-user:delete-credentials\" | \"create-invoice:invoice-to-orders\" | \"update-invoice:status-to-orders\" | \"update-invoice:rows-to-credit-notes\" | \"update-order:invoice-rows-to-credit-notes\" | \"update-order:items-to-invoices\" | \"update-order:status-to-invoices\" | \"create-settlement:settlement-to-invoice\" | \"reverse-settlement:reverser-to-invoice\" | \"reverse-settlement:release-to-credit-note\" | \"close-invoice:closure-to-invoice\" | \"sync-xero-settlement:xero-to-settlements\" | \"sync-xero-settlement:settlements-to-invoice\" | \"void-invoice:reap-settlements\" | \"void-invoice:append-void-settlement\" | \"void-invoice-from-xero:reap-settlements\" | \"void-invoice-from-xero:append-void-settlement\" | \"void-invoice-from-cancel:reap-settlements\" | \"void-invoice-from-cancel:append-void-settlement\" | \"void-invoice-from-edit:reap-settlements\" | \"void-invoice-from-edit:append-void-settlement\" | \"create-credit-note:number-from-counter\" | \"create-credit-note:posting-account\" | \"update-credit-note:note-to-orders\" | \"allocate-credit-note:note-to-settlements\" | \"allocate-credit-note:settlements-to-invoices\" | \"create-settlement:settlement-to-bill\" | \"reverse-settlement:reverser-to-bill\" | \"reverse-settlement:release-to-purchase-credit\" | \"close-invoice:closure-to-bill\" | \"sync-xero-settlement:xero-to-bill-settlements\" | \"sync-xero-settlement:settlements-to-bill\" | \"sync-xero-settlement:settlements-to-purchase-credit\" | \"sync-xero-settlement:settlements-to-credit-note\" | \"void-invoice:reap-bill-settlements\" | \"void-invoice:append-bill-void-settlement\" | \"void-invoice-from-xero:reap-bill-settlements\" | \"void-invoice-from-xero:append-bill-void-settlement\" | \"void-invoice-from-xero:settlements-to-purchase-credit\" | \"void-invoice-from-cancel:reap-bill-settlements\" | \"void-invoice-from-cancel:append-bill-void-settlement\" | \"void-invoice-from-edit:reap-bill-settlements\" | \"void-invoice-from-edit:append-bill-void-settlement\" | \"allocate-credit-note:purchase-credit-to-settlements\" | \"allocate-credit-note:settlements-to-bill\" | \"allocate-credit-note:settlements-to-purchase-credit\" | \"record-credit-note-refund:purchase-credit-refund-to-settlements\" | \"record-credit-note-refund:settlements-to-purchase-credit\" | \"sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements\" | \"sync-xero-credit-note-refunds:settlements-to-purchase-credit\" | \"reverse-credit-note-refund:purchase-credit-reverser-to-settlements\" | \"reverse-credit-note-refund:settlements-to-purchase-credit\" | \"allocate-credit-note:remaining-credit\" | \"void-credit-note:status\" | \"void-credit-note-from-xero:void-to-settlements\" | \"void-credit-note-from-xero:settlements-to-invoices\" | \"void-credit-note-from-xero:settlements-to-credit-note\" | \"void-credit-note-from-xero:purchase-credit-void-to-settlements\" | \"void-credit-note-from-xero:settlements-to-bill\" | \"void-credit-note-from-xero:settlements-to-purchase-credit\" | \"record-credit-note-refund:refund-to-settlements\" | \"record-credit-note-refund:settlements-to-credit-note\" | \"sync-xero-credit-note-refunds:xero-to-settlements\" | \"sync-xero-credit-note-refunds:settlements-to-credit-note\" | \"reverse-credit-note-refund:reverser-to-settlements\" | \"reverse-credit-note-refund:settlements-to-credit-note\" | \"update-fulfillment-items:items-self\" | \"update-fulfillment-items:fulfillment-to-cards\" | \"update-fulfillment-items:fulfillment-to-bookings\" | \"update-fulfillment-destinations:pairs-self\" | \"update-fulfillment-destinations:fulfillment-to-cards\" | \"create-fulfillment-exchange:leg-self\" | \"create-fulfillment-exchange:fulfillment-to-cards\" | \"reset-fulfillment:rebuild-from-order\" | \"reset-fulfillment:fulfillment-to-cards\" | \"reconcile-fulfillment-cards:fulfillment-to-cards\" | \"reconcile-order-from-invoices:invoices-to-fulfillments\" | \"reconcile-order-from-invoices:fulfillments-to-bookings\" | \"create-tax-rate:recompute-live-orders\" | \"create-tax-rate:recompute-live-invoices\" | \"update-tax-class:name-to-products\" | \"update-tax-class:name-to-webshop-products\" | \"update-tax-class:codes-recompute-live-orders\" | \"update-tax-class:codes-recompute-live-invoices\" | \"update-product:tax-class-to-live-orders\" | \"update-product:tax-class-to-components\" | \"update-product:tax-class-to-webshop-components\" | \"update-tag:name-to-products\" | \"delete-tag:remove-from-products\" | \"update-tracking-category:name-to-products\" | \"update-location-type:capacities-to-locations\" | \"update-location:name-to-inventory-ledgers\" | \"update-location:placement-to-inventory-ledgers\" | \"update-location:name-to-bookings\" | \"update-location:name-to-out-of-service\" | \"update-location:name-to-transactions\" | \"update-location:default-name-to-store\" | \"holiday-definition:materialize-dates\" | \"holiday-dates:rematerialize-snapshot\" | \"holiday-change:recompute-draft-orders\" | \"holiday-change:recompute-draft-invoices\" | \"holiday-change:recompute-draft-purchases\" | \"holiday-change:recompute-draft-bills\" | \"create-store:unset-sibling-defaults\" | \"update-store:unset-sibling-defaults\" | \"update-store:deactivate-locations\" | \"create-location:default-location-to-store\" | \"update-location:set-default-to-store\" | \"set-location-product-default:clear-sibling-defaults\" | \"cowrite-thread:orders-to-thread\" | \"cowrite-thread:thread-to-orders\" | \"cowrite-thread:invoices-to-thread\" | \"cowrite-thread:thread-to-invoices\" | \"cowrite-thread:contacts-to-thread\" | \"cowrite-thread:thread-to-contacts\" | \"cowrite-thread:organizations-to-thread\" | \"cowrite-thread:thread-to-organizations\" | \"cowrite-thread:products-to-thread\" | \"cowrite-thread:thread-to-products\" | \"cowrite-thread:roles-to-thread\" | \"cowrite-thread:thread-to-roles\" | \"cowrite-thread:out-of-service-to-thread\" | \"cowrite-thread:thread-to-out-of-service\" | \"cowrite-thread:credit-notes-to-thread\" | \"cowrite-thread:thread-to-credit-notes\" | \"cowrite-thread:purchases-to-thread\" | \"cowrite-thread:thread-to-purchases\" | \"cowrite-thread:purchase-bills-to-thread\" | \"cowrite-thread:thread-to-purchase-bills\" | \"cowrite-thread:purchase-credits-to-thread\" | \"cowrite-thread:thread-to-purchase-credits\" | \"create-comment:thread-to-comment\" | \"create-comment:comment-to-thread\" | \"delete-comment:comment-to-thread\" | \"cowrite-thread:cards-to-thread\" | \"cowrite-thread:thread-to-cards\" | \"delete-card:cascade-thread\" | \"delete-card:cascade-comments\" | \"create-template:thread\" | \"create-template:thread-to-family\" | \"manage-draft:family-rollup\" | \"manage-draft:component-family-rollup\" | \"manage-draft:version-to-thread\" | \"manage-draft:thread-to-version\" | \"publish-template:seq\" | \"publish-template:version-flip\" | \"publish-template:family-rollup\" | \"publish-template:component-family-rollup\" | \"create-recurrence:fan-out-cards\" | \"materialize-horizon:fan-out-cards\" | \"update-recurrence:fan-out-prototype\" | \"update-recurrence:rematerialize-future\" | \"delete-recurrence:fan-out-cards\" | \"update-card-scope-following:cascade-future-siblings\" | \"update-card-scope-all:update-recurrence-prototype\" | \"update-card-scope-all:cascade-siblings\" | \"delete-card-scope-this:append-exception-date\" | \"delete-card-scope-following:cascade-future-siblings\" | \"delete-card-scope-following:truncate-recurrence\" | \"delete-card-scope-all:cascade-siblings\" | \"delete-card-scope-all:delete-recurrence\" | \"generate-invoice-pdf:upload-to-worklist\" | \"generate-quote-pdf:upload-to-worklist\" | \"generate-statement-pdf:upload-to-worklist\" | \"stock:ledger-to-stock\" | \"stock:bookings-to-stock\" | \"stock:oos-to-stock\" | \"stock:inbound-bookings-to-stock\" | \"stock:seed-ledger-to-stock\" | \"units:transactions-to-roster\" | \"units:transactions-to-units\" | \"units:product-to-roster\" | \"units:product-to-units\" | \"units:product-to-bookings\" | \"units:product-to-out-of-service\" | \"units:product-to-enroll-movement\" | \"create-units:product-to-units\";",
+          "declaration": "type RuleId = \"create-order:org-to-order\" | \"create-order:products-to-order-items\" | \"create-order:order-self-derive\" | \"create-order:order-to-bookings\" | \"create-order:ledger-to-bookings\" | \"create-order:fulfillment-to-cards\" | \"create-order:order-to-fulfillment\" | \"update-order:org-to-order\" | \"update-order:order-self-derive\" | \"update-order:order-to-bookings\" | \"update-order:grain-carry-to-bookings\" | \"update-order:bookings-to-order\" | \"custody-transfer:bookings-to-transactions\" | \"update-order:grain-carry-to-transactions\" | \"update-order:order-to-row-moves\" | \"update-order:row-moves-to-out-of-service\" | \"update-order:row-moves-to-bookings\" | \"custody-transfer:bookings-to-out-of-service\" | \"update-order:ledger-to-bookings\" | \"update-order:fulfillment-to-cards\" | \"update-order:order-to-fulfillment\" | \"finalize-order:order-to-bookings\" | \"update-booking:booking-to-self\" | \"update-booking:booking-to-out-of-service\" | \"update-booking:booking-to-transactions\" | \"update-booking:transactions-to-ledger\" | \"update-booking:transactions-to-locations\" | \"update-booking:booking-to-order\" | \"update-booking:booking-to-cards\" | \"extend-rental:rebook-to-bookings\" | \"extend-rental:bookings-to-transactions\" | \"undo-extend-rental:rebook-to-bookings\" | \"undo-extend-rental:bookings-to-transactions\" | \"extend-subrent:rebook-to-inbound-bookings\" | \"extend-subrent:inbound-bookings-to-transactions\" | \"undo-extend-subrent:rebook-to-inbound-bookings\" | \"undo-extend-subrent:inbound-bookings-to-transactions\" | \"update-purchase:purchase-to-bills\" | \"update-purchase:status-to-bills\" | \"update-purchase:purchase-to-row-moves\" | \"update-purchase:row-moves-to-out-of-service\" | \"update-purchase:row-moves-to-bookings\" | \"create-purchase-bill:bill-to-purchase\" | \"create-purchase-bill:bill-to-settlements\" | \"update-purchase-bill:status-to-purchases\" | \"update-purchase-bill:rows-to-purchase-credits\" | \"update-purchase:bill-rows-to-purchase-credits\" | \"resync-purchase-bill:rows-to-purchase-credits\" | \"update-purchase-credit:status-to-purchases\" | \"purchase-card:purchases-to-card\" | \"purchase-custody:purchase-to-receipt\" | \"purchase-custody:receipt-to-inbound-bookings\" | \"purchase-custody:inbound-bookings-to-purchase\" | \"update-inbound-booking:booking-to-transactions\" | \"update-inbound-booking:booking-to-out-of-service\" | \"create-receipt-exchange:leg-self\" | \"update-out-of-service-record:record-to-inbound-booking\" | \"buy-return:purchases-to-postings\" | \"update-receipt-items:items-self\" | \"update-receipt-destinations:pairs-self\" | \"reset-receipt:rebuild-from-purchase\" | \"reconcile-purchase-from-bills:bills-to-receipts\" | \"put-away-rider:bookings-to-bookings\" | \"put-away-rider:bookings-to-transactions\" | \"hire-custody:bookings-to-bookings\" | \"hire-custody:bookings-to-transactions\" | \"hire-custody:bookings-to-out-of-service\" | \"hire-custody:record-to-bookings\" | \"hire-custody:owner-to-bookings\" | \"create-out-of-service-record:sources-to-record\" | \"create-out-of-service-record:products-to-record\" | \"create-out-of-service-record:record-to-transactions\" | \"create-out-of-service-record:transactions-to-ledger\" | \"update-out-of-service-record:record-to-transactions\" | \"update-out-of-service-record:record-to-record\" | \"update-out-of-service-record:transactions-to-ledger\" | \"reclassify-out-of-service-record:record-to-booking\" | \"reclassify-out-of-service-record:record-to-record\" | \"create-transaction:transaction-to-ledger\" | \"create-transaction:transaction-to-locations\" | \"reverse-transaction:transaction-to-ledger\" | \"reverse-transaction:transaction-to-locations\" | \"reclass-stock:transaction-to-ledger\" | \"reclass-stock:transaction-to-locations\" | \"reverse-stock-reclass:transaction-to-ledger\" | \"reverse-stock-reclass:transaction-to-locations\" | \"create-store-transfer:transaction-to-ledger\" | \"create-store-transfer:transaction-to-locations\" | \"create-store-transfer:transaction-to-out-of-service\" | \"create-store-transfer:transaction-to-bookings\" | \"create-product:product-to-tags\" | \"create-product:product-to-tracking-categories\" | \"create-product:product-to-components\" | \"create-product:product-to-ledger\" | \"create-product:product-to-webshop\" | \"update-product:catalog-to-components\" | \"update-product:components-to-components\" | \"update-product:component-entry-to-parents\" | \"update-product:name-to-locations\" | \"update-product:name-to-tags\" | \"update-product:name-to-tracking-categories\" | \"update-product:name-to-out-of-service\" | \"update-product:to-webshop\" | \"update-product:to-linked-twin\" | \"update-product:linked-twin-to-webshop\" | \"update-product:linked-twin-to-tracking-categories\" | \"update-product:tags-to-tags\" | \"update-product:tracking-category-change\" | \"update-product:tracking-category-to-components\" | \"update-product:stock-method-change\" | \"update-product:stock-method-to-count-movement\" | \"update-product:type-change\" | \"update-product:price-to-components\" | \"update-product:price-to-webshop-components\" | \"update-product:product-to-draft-orders\" | \"create-org:org-to-contacts\" | \"create-org:node-to-tree\" | \"create-org:mint-derived-project\" | \"merge-org:loser-to-orders\" | \"merge-org:loser-to-invoices\" | \"merge-org:loser-to-credit-notes\" | \"merge-org:loser-to-settlements\" | \"merge-org:loser-to-bookings\" | \"merge-org:loser-to-fulfillments\" | \"merge-org:loser-to-cards\" | \"merge-org:loser-to-out-of-service\" | \"merge-org:loser-to-contacts\" | \"merge-org:activity-to-survivor\" | \"merge-org:merged-from-to-survivor\" | \"merge-org:delete-loser\" | \"merge-org:tombstone-loser\" | \"merge-org:merged-to-to-tombstones\" | \"merge-org:tombstone-parent\" | \"merge-org:thread-comments-to-survivor\" | \"update-department-type:name-to-departments\" | \"update-org:name-to-orders\" | \"update-org:billing-to-orders\" | \"update-org:name-to-invoices\" | \"update-org:name-to-bookings\" | \"update-org:name-to-fulfillments\" | \"update-org:name-to-cards\" | \"update-org:billing-to-invoices\" | \"update-org:tax-axes-to-orders\" | \"update-org:contacts-change\" | \"update-org:name-to-descendants\" | \"reparent-destination:tree-to-node\" | \"reparent-destination:place-name-to-units\" | \"reparent-org:tree-to-descendants\" | \"reparent-org:activity-to-new-ancestors\" | \"stamp-org-activity:orders-to-organizations\" | \"stamp-org-activity:invoices-to-organizations\" | \"create-contact:contact-to-orgs\" | \"create-contact:link-to-user\" | \"update-contact:name-to-orgs\" | \"update-contact:name-to-orders\" | \"update-contact:phones-to-orders\" | \"update-contact:name-to-fulfillments\" | \"update-contact:phones-to-fulfillments\" | \"update-contact:name-to-invoices\" | \"update-contact:phones-to-invoices\" | \"update-contact:orgs-change\" | \"update-contact:name-to-user\" | \"create-user:store-credentials\" | \"create-user:link-to-contact\" | \"update-user:name-to-contact\" | \"update-user:name-to-actor-refs\" | \"delete-user:unlink-contact\" | \"delete-user:delete-credentials\" | \"create-invoice:invoice-to-orders\" | \"update-invoice:status-to-orders\" | \"update-invoice:rows-to-credit-notes\" | \"update-order:invoice-rows-to-credit-notes\" | \"update-order:items-to-invoices\" | \"update-order:status-to-invoices\" | \"create-settlement:settlement-to-invoice\" | \"reverse-settlement:reverser-to-invoice\" | \"reverse-settlement:release-to-credit-note\" | \"close-invoice:closure-to-invoice\" | \"sync-xero-settlement:xero-to-settlements\" | \"sync-xero-settlement:settlements-to-invoice\" | \"void-invoice:reap-settlements\" | \"void-invoice:append-void-settlement\" | \"void-invoice-from-xero:reap-settlements\" | \"void-invoice-from-xero:append-void-settlement\" | \"void-invoice-from-cancel:reap-settlements\" | \"void-invoice-from-cancel:append-void-settlement\" | \"void-invoice-from-edit:reap-settlements\" | \"void-invoice-from-edit:append-void-settlement\" | \"create-credit-note:number-from-counter\" | \"create-credit-note:posting-account\" | \"update-credit-note:note-to-orders\" | \"allocate-credit-note:note-to-settlements\" | \"allocate-credit-note:settlements-to-invoices\" | \"create-settlement:settlement-to-bill\" | \"reverse-settlement:reverser-to-bill\" | \"reverse-settlement:release-to-purchase-credit\" | \"close-invoice:closure-to-bill\" | \"sync-xero-settlement:xero-to-bill-settlements\" | \"sync-xero-settlement:settlements-to-bill\" | \"sync-xero-settlement:settlements-to-purchase-credit\" | \"sync-xero-settlement:settlements-to-credit-note\" | \"void-invoice:reap-bill-settlements\" | \"void-invoice:append-bill-void-settlement\" | \"void-invoice-from-xero:reap-bill-settlements\" | \"void-invoice-from-xero:append-bill-void-settlement\" | \"void-invoice-from-xero:settlements-to-purchase-credit\" | \"void-invoice-from-cancel:reap-bill-settlements\" | \"void-invoice-from-cancel:append-bill-void-settlement\" | \"void-invoice-from-edit:reap-bill-settlements\" | \"void-invoice-from-edit:append-bill-void-settlement\" | \"allocate-credit-note:purchase-credit-to-settlements\" | \"allocate-credit-note:settlements-to-bill\" | \"allocate-credit-note:settlements-to-purchase-credit\" | \"record-credit-note-refund:purchase-credit-refund-to-settlements\" | \"record-credit-note-refund:settlements-to-purchase-credit\" | \"sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements\" | \"sync-xero-credit-note-refunds:settlements-to-purchase-credit\" | \"reverse-credit-note-refund:purchase-credit-reverser-to-settlements\" | \"reverse-credit-note-refund:settlements-to-purchase-credit\" | \"allocate-credit-note:remaining-credit\" | \"void-credit-note:status\" | \"void-credit-note-from-xero:void-to-settlements\" | \"void-credit-note-from-xero:settlements-to-invoices\" | \"void-credit-note-from-xero:settlements-to-credit-note\" | \"void-credit-note-from-xero:purchase-credit-void-to-settlements\" | \"void-credit-note-from-xero:settlements-to-bill\" | \"void-credit-note-from-xero:settlements-to-purchase-credit\" | \"record-credit-note-refund:refund-to-settlements\" | \"record-credit-note-refund:settlements-to-credit-note\" | \"sync-xero-credit-note-refunds:xero-to-settlements\" | \"sync-xero-credit-note-refunds:settlements-to-credit-note\" | \"reverse-credit-note-refund:reverser-to-settlements\" | \"reverse-credit-note-refund:settlements-to-credit-note\" | \"update-fulfillment-items:items-self\" | \"update-fulfillment-items:fulfillment-to-cards\" | \"update-fulfillment-items:fulfillment-to-bookings\" | \"update-fulfillment-destinations:pairs-self\" | \"update-fulfillment-destinations:fulfillment-to-cards\" | \"create-fulfillment-exchange:leg-self\" | \"create-fulfillment-exchange:fulfillment-to-cards\" | \"reset-fulfillment:rebuild-from-order\" | \"reset-fulfillment:fulfillment-to-cards\" | \"reconcile-fulfillment-cards:fulfillment-to-cards\" | \"reconcile-order-from-invoices:invoices-to-fulfillments\" | \"reconcile-order-from-invoices:fulfillments-to-bookings\" | \"create-tax-rate:recompute-live-orders\" | \"create-tax-rate:recompute-live-invoices\" | \"update-tax-class:name-to-products\" | \"update-tax-class:name-to-webshop-products\" | \"update-tax-class:codes-recompute-live-orders\" | \"update-tax-class:codes-recompute-live-invoices\" | \"update-product:tax-class-to-live-orders\" | \"update-product:tax-class-to-components\" | \"update-product:tax-class-to-webshop-components\" | \"update-tag:name-to-products\" | \"delete-tag:remove-from-products\" | \"update-tracking-category:name-to-products\" | \"update-location-type:capacities-to-locations\" | \"update-location:name-to-inventory-ledgers\" | \"update-location:placement-to-inventory-ledgers\" | \"update-location:name-to-bookings\" | \"update-location:name-to-out-of-service\" | \"update-location:name-to-transactions\" | \"update-location:default-name-to-store\" | \"holiday-definition:materialize-dates\" | \"holiday-dates:rematerialize-snapshot\" | \"holiday-change:recompute-draft-orders\" | \"holiday-change:recompute-draft-invoices\" | \"holiday-change:recompute-draft-purchases\" | \"holiday-change:recompute-draft-bills\" | \"create-store:unset-sibling-defaults\" | \"update-store:unset-sibling-defaults\" | \"update-store:deactivate-locations\" | \"create-location:default-location-to-store\" | \"update-location:set-default-to-store\" | \"set-location-product-default:clear-sibling-defaults\" | \"cowrite-thread:orders-to-thread\" | \"cowrite-thread:thread-to-orders\" | \"cowrite-thread:invoices-to-thread\" | \"cowrite-thread:thread-to-invoices\" | \"cowrite-thread:contacts-to-thread\" | \"cowrite-thread:thread-to-contacts\" | \"cowrite-thread:organizations-to-thread\" | \"cowrite-thread:thread-to-organizations\" | \"cowrite-thread:products-to-thread\" | \"cowrite-thread:thread-to-products\" | \"cowrite-thread:roles-to-thread\" | \"cowrite-thread:thread-to-roles\" | \"cowrite-thread:out-of-service-to-thread\" | \"cowrite-thread:thread-to-out-of-service\" | \"cowrite-thread:credit-notes-to-thread\" | \"cowrite-thread:thread-to-credit-notes\" | \"cowrite-thread:purchases-to-thread\" | \"cowrite-thread:thread-to-purchases\" | \"cowrite-thread:purchase-bills-to-thread\" | \"cowrite-thread:thread-to-purchase-bills\" | \"cowrite-thread:purchase-credits-to-thread\" | \"cowrite-thread:thread-to-purchase-credits\" | \"create-comment:thread-to-comment\" | \"create-comment:comment-to-thread\" | \"delete-comment:comment-to-thread\" | \"cowrite-thread:cards-to-thread\" | \"cowrite-thread:thread-to-cards\" | \"delete-card:cascade-thread\" | \"delete-card:cascade-comments\" | \"create-template:thread\" | \"create-template:thread-to-family\" | \"manage-draft:family-rollup\" | \"manage-draft:component-family-rollup\" | \"manage-draft:version-to-thread\" | \"manage-draft:thread-to-version\" | \"publish-template:seq\" | \"publish-template:version-flip\" | \"publish-template:family-rollup\" | \"publish-template:component-family-rollup\" | \"create-recurrence:fan-out-cards\" | \"materialize-horizon:fan-out-cards\" | \"update-recurrence:fan-out-prototype\" | \"update-recurrence:rematerialize-future\" | \"delete-recurrence:fan-out-cards\" | \"update-card-scope-following:cascade-future-siblings\" | \"update-card-scope-all:update-recurrence-prototype\" | \"update-card-scope-all:cascade-siblings\" | \"delete-card-scope-this:append-exception-date\" | \"delete-card-scope-following:cascade-future-siblings\" | \"delete-card-scope-following:truncate-recurrence\" | \"delete-card-scope-all:cascade-siblings\" | \"delete-card-scope-all:delete-recurrence\" | \"stock:ledger-to-stock\" | \"stock:bookings-to-stock\" | \"stock:oos-to-stock\" | \"stock:inbound-bookings-to-stock\" | \"stock:seed-ledger-to-stock\" | \"units:transactions-to-roster\" | \"units:transactions-to-units\" | \"units:product-to-roster\" | \"units:product-to-units\" | \"units:product-to-bookings\" | \"units:product-to-out-of-service\" | \"units:product-to-enroll-movement\" | \"create-units:product-to-units\";",
           "doc": "Every `CollectionRule.id` in the catalog.\n\nA rule id is NOT always prefixed with the transaction that fires it — many rules\nare standalone single-rule cascades with no transaction at all\n(`update-tax-class:*`, `holiday-*`, `generate-*-pdf:*`), and several prefixes are\ndeliberately shorter than the transaction name (`create-org:*` under\n`create-organization`). Read the prefix as a namespace, never as a join key."
         },
         {
@@ -10628,8 +10726,8 @@
         {
           "kind": "variable",
           "name": "FirestoreId",
-          "declaration": "const FirestoreId: z.ZodType<string>;",
-          "doc": "Atomic Firestore auto-generated document id (`[A-Za-z0-9]{20}`)."
+          "declaration": "const FirestoreId: z.ZodString;",
+          "doc": "Atomic Firestore auto-generated document id (`[A-Za-z0-9]{20}`). Typed\n`ZodString` so another module can embed it in a `z.templateLiteral`."
         },
         {
           "kind": "variable",
@@ -12202,13 +12300,13 @@
           "kind": "variable",
           "name": "CardAttachment",
           "declaration": "const CardAttachment: z.ZodType<CardAttachmentType>;",
-          "doc": "Zod schema for a card attachment.\n\nOne node, seven consumers — `CardSchema`, `RecurrenceSchema`'s prototype, and\nthe create/update inputs of both all reference this same instance, and\n`z.globalRegistry` is a WeakMap keyed on the instance. So the single\n`uploadcareRef()` below annotates `uid` for every one of them.\n\n⚠️ **This used to justify itself with \"no `.extend()` / `.omit()` / `.pick()`\nanywhere in `src/schemas/`\", and that was FALSE for five weeks** —\n`product.ts` gained one in `91ea625` (2026-07-29) and nothing noticed\n(core#82). The conclusion held the whole time, but by accident of *which*\nobject was extended rather than by the global absence it claimed. A comment\nasserting an unchecked premise is worse than no comment: it reads as verified.\n\n⭐ **What holds it up now is a test, not a sentence.** Composition goes through\n`extendChecked` (`_extend.ts`), which captures the (base, derived) pair at\nconstruction, and `tests/meta-preservation.test.ts` both forbids a bare\n`.extend()`/`.merge()` in `src/` and diffs every re-declared field's\nannotations against its base. So the reachability argument above is only ever\none part of the guarantee — the other part reddens."
+          "doc": "Zod schema for a card attachment.\n\nOne node, seven consumers — `CardSchema`, `RecurrenceSchema`'s prototype, and\nthe create/update inputs of both all reference this same instance, and\n`z.globalRegistry` is a WeakMap keyed on the instance. So the single\nmeta on a field below reaches every one of them.\n\n⚠️ **This used to justify itself with \"no `.extend()` / `.omit()` / `.pick()`\nanywhere in `src/schemas/`\", and that was FALSE for five weeks** —\n`product.ts` gained one in `91ea625` (2026-07-29) and nothing noticed\n(core#82). The conclusion held the whole time, but by accident of *which*\nobject was extended rather than by the global absence it claimed. A comment\nasserting an unchecked premise is worse than no comment: it reads as verified.\n\n⭐ **What holds it up now is a test, not a sentence.** Composition goes through\n`extendChecked` (`_extend.ts`), which captures the (base, derived) pair at\nconstruction, and `tests/meta-preservation.test.ts` both forbids a bare\n`.extend()`/`.merge()` in `src/` and diffs every re-declared field's\nannotations against its base. So the reachability argument above is only ever\none part of the guarantee — the other part reddens."
         },
         {
           "kind": "interface",
           "name": "CardAttachmentType",
-          "declaration": "interface CardAttachmentType {\n  uid: string;\n  type: CardAttachmentTypeEnum;\n  filename: string;\n  mime_type: string;\n  size_bytes: number;\n  locked: boolean;\n}",
-          "doc": "A single attachment on a card (Uploadcare UUID + display metadata)."
+          "declaration": "interface CardAttachmentType {\n  file_key: string;\n  type: CardAttachmentTypeEnum;\n  filename: string;\n  mime_type: string;\n  size_bytes: number;\n  locked: boolean;\n}",
+          "doc": "A single attachment on a card: the file and how to show it."
         },
         {
           "kind": "typeAlias",
@@ -18033,7 +18131,7 @@
         {
           "kind": "interface",
           "name": "Quote",
-          "declaration": "interface Quote {\n  uid: string;\n  uid_order: string;\n  order_number: number;\n  version: number;\n  uploadcare_uuid: string;\n  params: Record<string, boolean>;\n  params_context: RenderParamsContext | null;\n  source_hash: string;\n  deleted_at: FirestoreTimestampType | null;\n  expires_at: FirestoreTimestampType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Quote {\n  uid: string;\n  uid_order: string;\n  order_number: number;\n  version: number;\n  file_key: string;\n  params: Record<string, boolean>;\n  params_context: RenderParamsContext | null;\n  source_hash: string;\n  deleted_at: FirestoreTimestampType | null;\n  expires_at: FirestoreTimestampType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A PDF quote document associated with an order."
         },
         {
@@ -18255,7 +18353,7 @@
     },
     {
       "entrypoint": "@cfs/core/schemas/template-schemas",
-      "moduleDoc": "Collection → the Zod schema a template's `it.doc` is validated against.\n\nThe companion of `TEMPLATE_COLLECTION_UTILS` (`schemas/template-context.ts`):\nthat map answers *which helpers does this collection get*, this one answers\n*what shape is its document*. Both are keyed on the same\n`TemplateCollectionType` and both are `Partial` — a collection need not have\neither.\n\n## Why this is not just `schemaFor(collection)`\n\nBecause a template SOURCE is not always a Firestore collection.\n`movement-sessions` is the fold of `transactions where uuid_session == …` —\nthe operator action a receipt is printed at — and no document is stored at\nthat path (api-cloudrun#700). Resolving sources through the Firestore\ncollection registry made \"is a template source\" and \"is a collection\" the\nsame question; they are not, and this map is where they stop being.\n\nEvery entry that IS a collection names the same schema instance\n`schemaFor` returns, asserted by identity in `tests/template-schemas.test.ts`\nrather than trusted — a second table that merely *agrees* today is a table\nthat drifts.\n\n## Absences are answers\n\n`packing_lists` and `receipts` are TARGETS with no schema, and templates\n*produce* those rather than compute over them, so there is nothing to\nvalidate and nothing to walk. The generated field reference\n(`schemas/template-schema-fields.generated.ts`) is `Partial` for exactly this\nreason, and its staleness test asserts `packing_lists` stays absent.\n\n⚠️ **A source, unlike a target, must be present.** Fixture validation, fixture\nPII sanitisation and the field reference panel all resolve through here, so a\nsource with no entry ships a family that can hold no fixture, therefore no\ngolden, therefore no gate. `tests/schema-fields.test.ts` refuses it.\n\n## What a non-collection source is, and is NOT, swept by\n\nSeveral of this package's ratchets derive their corpus from the `schemas`\nrecord, so a schema outside it is outside them. Stated rather than left to be\ndiscovered, because an unnamed gap reads as covered:\n\n- **`tests/pii.test.ts` — COVERED, via a fourth arm added for exactly this.**\n  A receipt is printed and handed to a customer and its fixtures are committed\n  to git, so an untagged name or email is a permanent leak. Measured before\n  the arm existed: a planted untagged `email` on `MovementSessionSchema`\n  passed all nine assertions.\n- **`tests/inert-defaults.test.ts` — COVERED already**, because it scans the\n  `schemas/mod.ts` barrel rather than the registry.\n- **`tests/uploadcareRef.test.ts` — NOT covered, and correctly so.** That lint\n  exists so the CDN sweep can tell a live file reference from a dead one; a\n  document that is never stored holds no reference the sweep could reach, so\n  there is nothing for it to protect. The asymmetry with PII above is the\n  point: a fixture leaks PII forever and cannot orphan a CDN file.\n- **`typesense-parity` / `display-columns` / `display-defaults` / `testing` /\n  `initial` — NOT covered, and inapplicable**: each answers a question about a\n  Firestore collection (an index, a column set, a seeded test document).",
+      "moduleDoc": "Collection → the Zod schema a template's `it.doc` is validated against.\n\nThe companion of `TEMPLATE_COLLECTION_UTILS` (`schemas/template-context.ts`):\nthat map answers *which helpers does this collection get*, this one answers\n*what shape is its document*. Both are keyed on the same\n`TemplateCollectionType` and both are `Partial` — a collection need not have\neither.\n\n## Why this is not just `schemaFor(collection)`\n\nBecause a template SOURCE is not always a Firestore collection.\n`movement-sessions` is the fold of `transactions where uuid_session == …` —\nthe operator action a receipt is printed at — and no document is stored at\nthat path (api-cloudrun#700). Resolving sources through the Firestore\ncollection registry made \"is a template source\" and \"is a collection\" the\nsame question; they are not, and this map is where they stop being.\n\nEvery entry that IS a collection names the same schema instance\n`schemaFor` returns, asserted by identity in `tests/template-schemas.test.ts`\nrather than trusted — a second table that merely *agrees* today is a table\nthat drifts.\n\n## Absences are answers\n\n`packing_lists` and `receipts` are TARGETS with no schema, and templates\n*produce* those rather than compute over them, so there is nothing to\nvalidate and nothing to walk. The generated field reference\n(`schemas/template-schema-fields.generated.ts`) is `Partial` for exactly this\nreason, and its staleness test asserts `packing_lists` stays absent.\n\n⚠️ **A source, unlike a target, must be present.** Fixture validation, fixture\nPII sanitisation and the field reference panel all resolve through here, so a\nsource with no entry ships a family that can hold no fixture, therefore no\ngolden, therefore no gate. `tests/schema-fields.test.ts` refuses it.\n\n## What a non-collection source is, and is NOT, swept by\n\nSeveral of this package's ratchets derive their corpus from the `schemas`\nrecord, so a schema outside it is outside them. Stated rather than left to be\ndiscovered, because an unnamed gap reads as covered:\n\n- **`tests/pii.test.ts` — COVERED, via a fourth arm added for exactly this.**\n  A receipt is printed and handed to a customer and its fixtures are committed\n  to git, so an untagged name or email is a permanent leak. Measured before\n  the arm existed: a planted untagged `email` on `MovementSessionSchema`\n  passed all nine assertions.\n- **`tests/inert-defaults.test.ts` — COVERED already**, because it scans the\n  `schemas/mod.ts` barrel rather than the registry.\n- **`typesense-parity` / `display-columns` / `display-defaults` / `testing` /\n  `initial` — NOT covered, and inapplicable**: each answers a question about a\n  Firestore collection (an index, a column set, a seeded test document).",
       "symbols": [
         {
           "kind": "variable",
@@ -18478,13 +18576,13 @@
         {
           "kind": "variable",
           "name": "INTEGRATION_EVENT_MSGS",
-          "declaration": "const INTEGRATION_EVENT_MSGS: \"uploadcare_file_not_found\" | \"uploadcare_orphan_batch_failed\" | \"uploadcare_orphan_cleanup_failed\" | \"uploadcare_orphan_sweep_completed\" | \"dmarc_report_ingest_failed\" | \"dmarc_report_processor_run\" | \"eventarc_duplicate_event\" | \"eventarc_processed\" | \"activity_captured\" | \"activity_skipped\" | \"trello_locked\" | \"trello_newer_update_detected\" | \"trello_no_new_updates\" | \"trello_queue_error\" | \"mirror_deleted\" | \"mirror_failed\" | \"mirror_set\" | \"mirror_set_failed_terminal\" | \"mirror_set_queue_failed\" | \"mirror_skipped_stale\" | \"dns_record_check\" | \"dns_record_check_resolve_failed\" | \"location_integrity_check\" | \"location_integrity_check_failed\" | \"order_projection_check\" | \"order_projection_check_failed\" | \"organization_tree_check\" | \"organization_tree_check_failed\" | \"component_graph_check\" | \"component_graph_check_failed\" | \"stock_summary_sweep\" | \"settlement_totals_sweep\" | \"booking_drift_sweep\" | \"il_tax_rate_check\" | \"tax_expiry_check\" | \"sync_collection_completed\" | \"sync_collection_skipped\" | \"sync_started\" | \"geocode_cache_write_failed\" | \"geocode_poi_fallback\" | \"geocoding_failed\" | \"user_name_cascade_batch\" | \"customer_linking_failed\"[];",
+          "declaration": "const INTEGRATION_EVENT_MSGS: \"uploadcare_file_not_found\" | \"uploadcare_orphan_batch_failed\" | \"uploadcare_orphan_cleanup_failed\" | \"uploadcare_orphan_sweep_completed\" | \"file_store_put_failed\" | \"file_store_delete_failed\" | \"file_not_found\" | \"file_link_minted\" | \"file_link_refused\" | \"file_deleted\" | \"dmarc_report_ingest_failed\" | \"dmarc_report_processor_run\" | \"eventarc_duplicate_event\" | \"eventarc_processed\" | \"activity_captured\" | \"activity_skipped\" | \"trello_locked\" | \"trello_newer_update_detected\" | \"trello_no_new_updates\" | \"trello_queue_error\" | \"mirror_deleted\" | \"mirror_failed\" | \"mirror_set\" | \"mirror_set_failed_terminal\" | \"mirror_set_queue_failed\" | \"mirror_skipped_stale\" | \"dns_record_check\" | \"dns_record_check_resolve_failed\" | \"location_integrity_check\" | \"location_integrity_check_failed\" | \"order_projection_check\" | \"order_projection_check_failed\" | \"organization_tree_check\" | \"organization_tree_check_failed\" | \"component_graph_check\" | \"component_graph_check_failed\" | \"stock_summary_sweep\" | \"settlement_totals_sweep\" | \"booking_drift_sweep\" | \"il_tax_rate_check\" | \"tax_expiry_check\" | \"sync_collection_completed\" | \"sync_collection_skipped\" | \"sync_started\" | \"geocode_cache_write_failed\" | \"geocode_poi_fallback\" | \"geocoding_failed\" | \"user_name_cascade_batch\" | \"customer_linking_failed\"[];",
           "doc": "Msg literals this archetype absorbs."
         },
         {
           "kind": "interface",
           "name": "IntegrationEventLogRecord",
-          "declaration": "interface IntegrationEventLogRecord {\n  level: LogLevelType;\n  msg: IntegrationEventMsg;\n  ts: string;\n  service?: string;\n  document_path?: string;\n  request_id?: string;\n  method?: string;\n  path?: string;\n  route?: string;\n  user_id?: string;\n  trace_id?: string;\n  span_id?: string;\n  lag_ms?: number;\n  checked?: number;\n  divergent?: number;\n  pending?: number;\n  expired?: number;\n  expiring_soon?: number;\n  drifted?: number;\n  unreproduced?: number;\n  pins_stale?: number;\n  journal_scars?: number;\n  negative_buckets?: number;\n  repaired?: number;\n  failed?: number;\n  record?: string;\n  name?: string;\n  kind?: string;\n  hash?: string;\n  expected_hash?: string;\n  drift?: \"true\" | \"false\";\n  invariant?: string;\n  doc_id?: string;\n  detail?: string;\n  partition?: string;\n  files_scanned?: number;\n  orphans_found?: number;\n  deleted?: number;\n  orphans_excluding_golden?: number;\n  abort_reason?: string;\n  displacement_files?: number;\n  displacement_groups?: number;\n  displacement_group_names?: string[];\n  collection?: string;\n  reason?: string;\n  activity_id?: string;\n  message_id?: string;\n}",
+          "declaration": "interface IntegrationEventLogRecord {\n  level: LogLevelType;\n  msg: IntegrationEventMsg;\n  ts: string;\n  service?: string;\n  document_path?: string;\n  request_id?: string;\n  method?: string;\n  path?: string;\n  route?: string;\n  user_id?: string;\n  trace_id?: string;\n  span_id?: string;\n  lag_ms?: number;\n  checked?: number;\n  divergent?: number;\n  pending?: number;\n  expired?: number;\n  expiring_soon?: number;\n  drifted?: number;\n  unreproduced?: number;\n  pins_stale?: number;\n  journal_scars?: number;\n  negative_buckets?: number;\n  repaired?: number;\n  failed?: number;\n  record?: string;\n  name?: string;\n  kind?: string;\n  hash?: string;\n  expected_hash?: string;\n  drift?: \"true\" | \"false\";\n  invariant?: string;\n  doc_id?: string;\n  detail?: string;\n  file_key?: string;\n  partition?: string;\n  files_scanned?: number;\n  orphans_found?: number;\n  deleted?: number;\n  orphans_excluding_golden?: number;\n  abort_reason?: string;\n  displacement_files?: number;\n  displacement_groups?: number;\n  displacement_group_names?: string[];\n  collection?: string;\n  reason?: string;\n  activity_id?: string;\n  message_id?: string;\n}",
           "doc": "Structured log entry for any external-integration event."
         },
         {
@@ -18972,130 +19070,154 @@
       ]
     },
     {
-      "entrypoint": "@cfs/core/schemas/uploadcare",
-      "moduleDoc": "",
+      "entrypoint": "@cfs/core/schemas/file-key",
+      "moduleDoc": "File keys — where a private file sits in the R2 bucket behind `files.`.\n\nA key is the whole reference: a document stores it as `file_key`, the API\nsigns a link to it, and the bucket is listed by it. So a key names its kind\nand, where one exists, its owning document.\n\n| Kind | Key |\n|---|---|\n| `quote` | `quotes/{order uid}/{uuid}.pdf` |\n| `invoice` | `invoices/{invoice uid}/{uuid}.pdf` |\n| `statement` | `statements/{uuid}.pdf` |\n| `packing_list` | `packing-lists/{order uid}/{uuid or sha256}.pdf` |\n| `card` | `cards/{uuid}.{pdf,png,jpg,webp}` |\n| `golden_diff` | `golden-diffs/{uuid}.png` |\n\n- **Make a key with its builder, never by hand.** Each parses its own output.\n- **A statement key carries no organization uid**, so a link to one does not\n  reveal who it is for.\n- **Uuids are lowercase only.** R2 keys are case-sensitive and `z.uuid()` is\n  not, so one file could otherwise have two keys.\n- The `files.` Worker holds a copy of these shapes\n  (`api-cloudrun/infra/cloudflare-files/files-worker.js`), because Terraform\n  uploads it without a build. An api-cloudrun test checks that they agree.",
       "symbols": [
         {
           "kind": "variable",
-          "name": "MEDIA_CONTAINER_RE",
-          "declaration": "const MEDIA_CONTAINER_RE: RegExp;",
-          "doc": "Field/parent names that conventionally *contain* CDN files.\n\n**Do not widen this list.** Adding `icons?|logos?|…` makes `lists::icon`\n(`list.ts`, a UI icon/colour pair) a candidate with no exemption, and the\nlint fails on day one for a field that has nothing to do with the CDN. The\nresidual — a CDN field named `logo` or `signature` — is deliberately left to\nthe harvest, which does not care what a field is called."
+          "name": "AttachmentFileKey",
+          "declaration": "const AttachmentFileKey: z.ZodType<string>;",
+          "doc": "What a card may attach: its own file, or another document's. Golden PNGs are\nreview images, not documents, so they are left out."
         },
         {
           "kind": "variable",
-          "name": "UPLOADCARE_CANDIDATE_EXEMPTIONS",
-          "declaration": "const UPLOADCARE_CANDIDATE_EXEMPTIONS: ReadonlyMap<string, string>;",
-          "doc": "Candidate leaves the lint should not flag. Keyed `<collection>::<leaf path>`.\n\nTwo kinds live here. Most are leaves that simply are **not** CDN file ids\n(`alt`, `filename`, `mime_type`). One — `uploadcare-worklist::uuid` —\ngenuinely **is** a CDN id and is exempted anyway, because annotating it would\nenlist a transient producer work list into the hand-written extractors, the\n`.select()` projections and the `EXPECTED_REF_PATHS` snapshot, and so into the\n`refCounts` scan-anomaly canary.\n\n⚠️ Its protection does NOT come from the value harvest, unlike every other\nentry here: `uploadcare-worklist` is excluded from that harvest on purpose\n(an entry names a file that is usually about to be deleted). What protects a\nwork-listed file is the LIVE reference on its owning document.\n\nA stale entry here is an ergonomics bug, never a data-loss bug — the harvest\nprotects files regardless of what this map says. `uploadcareRef.test.ts`\nasserts in both directions, so an exemption for a field that no longer exists\nfails the build."
+          "name": "CardFileKey",
+          "declaration": "const CardFileKey: z.ZodType<string>;",
+          "doc": "`cards/{uuid}.{ext}` — a file that belongs to a card and to no other document."
         },
         {
           "kind": "variable",
-          "name": "UPLOADCARE_COLLECTION_KEYS",
-          "declaration": "const UPLOADCARE_COLLECTION_KEYS: \"quotes\" | \"invoices\" | \"products\" | \"cards\" | \"recurrences\" | \"templates-versions\" | \"documents\"[];",
-          "doc": "The collections that hold CDN refs today, **pinned**.\n\nPinned rather than derived because the `schemas` record deliberately maps a\nsingular *and* a plural key to the same instance (`\"card\"` and `\"cards\"` are\nthe same node), so \"dedupe by instance\" is underdetermined — first-wins gives\nthe singular, last-wins the plural, and only one of them is the Firestore\ncollection name the sweep counts against.\n\nThese are `schemas`-record keys, NOT the schema-level `.meta({ collection })`:\n`OrderDocumentSchema`'s meta reads `\"orders/{uid}/documents\"`, which matches\nneither the sweep's `collectionCounts` keys nor `db.collectionGroup(\"documents\")`."
+          "name": "FILE_KINDS",
+          "declaration": "const FILE_KINDS: readonly [\"quote\", \"invoice\", \"statement\", \"packing_list\", \"card\", \"golden_diff\"];",
+          "doc": "What a stored file is. Decides its key prefix, its types and its size limit."
         },
         {
           "kind": "variable",
-          "name": "UPLOADCARE_REF_META",
-          "declaration": "const UPLOADCARE_REF_META: \"uploadcareRef\";",
-          "doc": "The `.meta()` key `uploadcareRef()` sets. Read by the walker + the lint."
+          "name": "FILE_KIND_CONTRACTS",
+          "declaration": "const FILE_KIND_CONTRACTS: Readonly<Record<FileKind, FileKindContract>>;",
+          "doc": "The contract for every {@link FileKind}.\n\nLimits sit well above the largest file stored on 2026-12-13: 184,147 bytes\nfor a document and 532,422 for a golden PNG."
+        },
+        {
+          "kind": "variable",
+          "name": "FileKey",
+          "declaration": "const FileKey: z.ZodType<string>;",
+          "doc": "Any file key."
         },
         {
           "kind": "typeAlias",
-          "name": "UploadcareCollectionKey",
-          "declaration": "type UploadcareCollectionKey = indexedAccess;",
-          "doc": "A key of {@link UPLOADCARE_COLLECTION_KEYS}."
-        },
-        {
-          "kind": "function",
-          "name": "isUploadcareCandidate",
-          "signature": "isUploadcareCandidate(leaf: LeafPath): boolean",
-          "doc": "True when a leaf looks like it holds an Uploadcare CDN file id.\n\nThe `type === \"string\"` gate is REQUIRED, not cosmetic: without it the\npredicate also matches `attachments[].{type,size_bytes,locked}` and yields 19\ncandidates instead of 13.\n\nA `format === \"uuid\"` heuristic is unusable as an arm here — dozens of leaves\ncarry it, because `ItemUid` is a union containing `z.uuid()` and spreads\nthrough orders / invoices / fulfillments / tags / stores, and every `xero_id`\nis a `z.uuid()` too.",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
-          "name": "uploadcareRef",
-          "signature": "uploadcareRef(schema: T): T",
-          "doc": "Mark a schema node as holding an Uploadcare CDN file id.\n\nWrap the **leaf**, not its container: `z.array(uploadcareRef(z.string()))`,\nnever `uploadcareRef(z.array(z.string()))`. `collectLeafPaths` merges meta\ndown a node's own wrapper chain (`.optional()`, `.nullable()`, …) but not\nacross a container boundary, so an annotation on the array node would be\ninvisible to `uploadcareRefPaths()`. The lint catches that: the element leaf\nstays an unwrapped candidate and assertion 1 fails.",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
-          "name": "uploadcareRefPaths",
-          "signature": "uploadcareRefPaths(): Record<string, string[]>",
-          "doc": "Every `uploadcareRef()`-annotated leaf, grouped by collection.\n\nPaths carry `collectLeafPaths`' container markers, e.g.\n`{ invoices: [\"uploadcare_uuid\", \"pdf_versions[].uploadcare_uuid\"] }`.\nSorted for a stable snapshot.",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
-          "name": "uploadcareSelectFields",
-          "signature": "uploadcareSelectFields(collection: string): string[]",
-          "doc": "The top-level Firestore field names a `.select()` projection must carry to\nreach every CDN ref in `collection` — the first path segment of each ref,\ncontainer markers stripped (`pdf_versions[].uploadcare_uuid` → `pdf_versions`).\n\nThrows on an unknown collection rather than returning `[]`: an empty\nprojection would silently under-count the sweep's canary.",
-          "paramTags": [],
-          "returnsTag": null
-        }
-      ]
-    },
-    {
-      "entrypoint": "@cfs/core/schemas/uploadcare-sweep",
-      "moduleDoc": "",
-      "symbols": [
-        {
-          "kind": "interface",
-          "name": "UploadcareSweepRun",
-          "declaration": "interface UploadcareSweepRun {\n  ref_counts: Record<string, number>;\n  recorded_at: FirestoreTimestampType;\n}",
-          "doc": "One recorded sweep run."
-        },
-        {
-          "kind": "variable",
-          "name": "UploadcareSweepRunSchema",
-          "declaration": "const UploadcareSweepRunSchema: z.ZodType<UploadcareSweepRun>;",
-          "doc": "Zod schema for UploadcareSweepRun."
-        }
-      ]
-    },
-    {
-      "entrypoint": "@cfs/core/schemas/uploadcare-worklist",
-      "moduleDoc": "",
-      "symbols": [
-        {
-          "kind": "variable",
-          "name": "UploadcareOwnerCollectionEnum",
-          "declaration": "const UploadcareOwnerCollectionEnum: z.ZodType<UploadcareOwnerCollectionType>;",
-          "doc": "Zod schema for {@link UploadcareOwnerCollectionType}."
-        },
-        {
-          "kind": "typeAlias",
-          "name": "UploadcareOwnerCollectionType",
-          "declaration": "type UploadcareOwnerCollectionType = indexedAccess;",
-          "doc": "Which collection the owning document lives in."
-        },
-        {
-          "kind": "variable",
-          "name": "UploadcareUploadKindEnum",
-          "declaration": "const UploadcareUploadKindEnum: z.ZodType<UploadcareUploadKindType>;",
-          "doc": "Zod schema for {@link UploadcareUploadKindType}."
-        },
-        {
-          "kind": "typeAlias",
-          "name": "UploadcareUploadKindType",
-          "declaration": "type UploadcareUploadKindType = indexedAccess;",
-          "doc": "What produced the file."
+          "name": "FileKind",
+          "declaration": "type FileKind = indexedAccess;",
+          "doc": "One of {@link FILE_KINDS}."
         },
         {
           "kind": "interface",
-          "name": "UploadcareWorkListEntry",
-          "declaration": "interface UploadcareWorkListEntry {\n  uuid: string;\n  uid_document: string;\n  collection: UploadcareOwnerCollectionType;\n  kind: UploadcareUploadKindType;\n  filename: string;\n  version_source: number | null;\n  created_at: FirestoreTimestampType;\n  expires_at: FirestoreTimestampType;\n}",
-          "doc": "One uploaded CDN file, recorded by the producer that uploaded it."
+          "name": "FileKindContract",
+          "declaration": "interface FileKindContract {\n  prefix: string;\n  types: readonly FileType[];\n  max_bytes: number;\n}",
+          "doc": "What one kind of file may be."
+        },
+        {
+          "kind": "interface",
+          "name": "FileType",
+          "declaration": "interface FileType {\n  ext: string;\n  content_type: string;\n}",
+          "doc": "A file extension and the one content type it stands for."
         },
         {
           "kind": "variable",
-          "name": "UploadcareWorkListEntrySchema",
-          "declaration": "const UploadcareWorkListEntrySchema: z.ZodType<UploadcareWorkListEntry>;",
-          "doc": "Zod schema for {@link UploadcareWorkListEntry}.\n\nNo `env` field, deliberately. The collection is excluded from the prod → dev\nmirror, so every entry in a database was written by that database and the\nfield could only ever restate which project you are already talking to — a\ncopy that can drift, for a fact that cannot. The one thing it would buy is\nletting dev skip `isDevOwnedFile`'s metadata round trip before a delete, which\nis not worth a redundant column."
+          "name": "GoldenDiffFileKey",
+          "declaration": "const GoldenDiffFileKey: z.ZodType<string>;",
+          "doc": "`golden-diffs/{uuid}.png`"
+        },
+        {
+          "kind": "variable",
+          "name": "InvoiceFileKey",
+          "declaration": "const InvoiceFileKey: z.ZodType<string>;",
+          "doc": "`invoices/{invoice uid}/{uuid}.pdf`"
+        },
+        {
+          "kind": "variable",
+          "name": "OrderDocumentFileKey",
+          "declaration": "const OrderDocumentFileKey: z.ZodType<string>;",
+          "doc": "What an order document points at: its packing list, or a CRMS-era quote."
+        },
+        {
+          "kind": "variable",
+          "name": "PackingListFileKey",
+          "declaration": "const PackingListFileKey: z.ZodType<string>;",
+          "doc": "`packing-lists/{order uid}/{name}.pdf`. The name is a hash of what the file\nwas rendered from, or the Uploadcare uuid of a file moved from there."
+        },
+        {
+          "kind": "interface",
+          "name": "ParsedFileKey",
+          "declaration": "interface ParsedFileKey {\n  kind: FileKind;\n  owner: string | null;\n  name: string;\n  ext: string;\n  content_type: string;\n}",
+          "doc": "A file key read back into its parts."
+        },
+        {
+          "kind": "variable",
+          "name": "QuoteFileKey",
+          "declaration": "const QuoteFileKey: z.ZodType<string>;",
+          "doc": "`quotes/{order uid}/{uuid}.pdf`"
+        },
+        {
+          "kind": "variable",
+          "name": "StatementFileKey",
+          "declaration": "const StatementFileKey: z.ZodType<string>;",
+          "doc": "`statements/{uuid}.pdf`"
+        },
+        {
+          "kind": "function",
+          "name": "cardFileKey",
+          "signature": "cardFileKey(uuid: string, ext: string): string",
+          "doc": "The key of a file that belongs to a card.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "goldenDiffFileKey",
+          "signature": "goldenDiffFileKey(uuid: string): string",
+          "doc": "The key of a golden visual-diff image.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "invoiceFileKey",
+          "signature": "invoiceFileKey(uidInvoice: string, uuid: string): string",
+          "doc": "The key of one saved invoice version.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "packingListFileKey",
+          "signature": "packingListFileKey(uidOrder: string, name: string): string",
+          "doc": "The key of a packing list. `name` is a sha256 in hex, or a moved file's uuid.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "parseFileKey",
+          "signature": "parseFileKey(key: string): ParsedFileKey | null",
+          "doc": "Read a key back into its parts, or `null` when it is not a {@link FileKey}.\nSafe on untrusted input.\n\nIt cannot tell a saved quote from a CRMS-era one: both are `quote`.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "quoteFileKey",
+          "signature": "quoteFileKey(uidOrder: string, uuid: string): string",
+          "doc": "The key of a saved quote, or of a CRMS-era one.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "statementFileKey",
+          "signature": "statementFileKey(uuid: string): string",
+          "doc": "The key of a saved organization statement.",
+          "paramTags": [],
+          "returnsTag": null
         }
       ]
     },

@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { FirestoreId, QuoteId } from "./_uid.ts";
 import { FirestoreTimestamp, type FirestoreTimestampType } from "./common.ts";
-import { uploadcareRef } from "./uploadcare/ref.ts";
+import { parseFileKey, QuoteFileKey } from "./file-key.ts";
 import { type RenderParamsContext, RenderParamsContextSchema } from "./template-version.ts";
 
 /** A PDF quote document associated with an order. */
@@ -16,7 +16,8 @@ export interface Quote {
   uid_order: string;
   order_number: number;
   version: number;
-  uploadcare_uuid: string;
+  /** The PDF, under its own order: `quotes/{uid_order}/{uuid}.pdf`. */
+  file_key: string;
   /**
    * The render params this PDF was actually rendered at — the map
    * `resolveRenderParams` returned inside `renderDocument`, handed back by it
@@ -61,7 +62,7 @@ export const QuoteSchema: z.ZodType<Quote> = z.strictObject({
   order_number: z.number().meta({ column: true, label: "Order #" }),
   version: z.int().min(0),
   // Non-null since the draft (the only artifact without a PDF yet) went away.
-  uploadcare_uuid: uploadcareRef(z.string()),
+  file_key: QuoteFileKey,
   params: z.record(z.string(), z.boolean()),
   // Required and NULLABLE, never optional: `null` is a real answer ("not
   // recorded") and absent is not. No `.default(null)` — a default never
@@ -77,7 +78,10 @@ export const QuoteSchema: z.ZodType<Quote> = z.strictObject({
   expires_at: FirestoreTimestamp.nullable(),
   created_at: FirestoreTimestamp.meta({ column: true, label: "Created" }),
   updated_at: FirestoreTimestamp.meta({ column: true, label: "Updated" }),
-}).meta({
+}).refine(
+  (quote) => parseFileKey(quote.file_key)?.owner === quote.uid_order,
+  { message: "file_key must sit under this quote's order", path: ["file_key"] },
+).meta({
   title: "Quote",
   collection: "quotes",
   displayDefaults: {

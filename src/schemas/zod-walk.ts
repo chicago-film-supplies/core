@@ -470,8 +470,8 @@ const LEAF_TYPES: ReadonlySet<string> = new Set([
 
 /** A scalar leaf reached by {@link collectLeafPaths}. */
 export interface LeafPath {
-  /** Dotted path with container markers: `pdf_versions[].uploadcare_uuid`,
-   *  `images[]`, `golden_results[].image_uuids.candidate`, `content.<key>`. */
+  /** Dotted path with container markers: `pdf_versions[].file_key`,
+   *  `images[]`, `golden_results[].image_keys.candidate`, `content.<key>`. */
   path: string;
   /** The leaf node, wrappers stripped. */
   node: z.ZodType;
@@ -493,7 +493,7 @@ export interface CollectLeafPathsResult {
 
 /**
  * Walk a schema and collect every scalar leaf with its dotted path and merged
- * meta. Backs the Uploadcare authoring lint (`schemas/uploadcare/`) — a third
+ * meta. Backs the schema-wide lints (`tests/pii.test.ts`) — a third
  * meta-collecting walker alongside `applyPii` and `getServerSortableColumns`,
  * neither of which is reusable here (the latter is depth-capped at 1 and skips
  * arrays entirely).

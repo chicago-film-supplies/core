@@ -1605,18 +1605,29 @@ export {
 } from "./typesense-config.ts";
 
 export {
-  UploadcareSweepRunSchema,
-  type UploadcareSweepRun,
-} from "./uploadcare-sweep.ts";
-
-export {
-  UploadcareOwnerCollectionEnum,
-  type UploadcareOwnerCollectionType,
-  UploadcareUploadKindEnum,
-  type UploadcareUploadKindType,
-  type UploadcareWorkListEntry,
-  UploadcareWorkListEntrySchema,
-} from "./uploadcare-worklist.ts";
+  FILE_KINDS,
+  FILE_KIND_CONTRACTS,
+  FileKey,
+  AttachmentFileKey,
+  CardFileKey,
+  GoldenDiffFileKey,
+  InvoiceFileKey,
+  OrderDocumentFileKey,
+  PackingListFileKey,
+  QuoteFileKey,
+  StatementFileKey,
+  cardFileKey,
+  goldenDiffFileKey,
+  invoiceFileKey,
+  packingListFileKey,
+  parseFileKey,
+  quoteFileKey,
+  statementFileKey,
+  type FileKind,
+  type FileKindContract,
+  type FileType,
+  type ParsedFileKey,
+} from "./file-key.ts";
 
 export {
   WebhookEventSchema,
@@ -2000,9 +2011,7 @@ import type { PriceFormula } from "./price-formula.ts";
 import type { TrackingCategory } from "./tracking-category.ts";
 import type { Movement } from "./transaction.ts";
 import type { TypesenseConfig } from "./typesense-config.ts";
-import type { UploadcareSweepRun } from "./uploadcare-sweep.ts";
 import type { Activity } from "./activity.ts";
-import type { UploadcareWorkListEntry } from "./uploadcare-worklist.ts";
 import type { User } from "./user.ts";
 import type { UserCredentials } from "./user-credentials.ts";
 import type { Destination } from "./destination.ts";
@@ -2117,9 +2126,7 @@ import { MovementSchema } from "./transaction.ts";
 import { UserSchema } from "./user.ts";
 import { UserCredentialsSchema } from "./user-credentials.ts";
 import { TypesenseConfigSchema } from "./typesense-config.ts";
-import { UploadcareSweepRunSchema } from "./uploadcare-sweep.ts";
 import { ActivitySchema } from "./activity.ts";
-import { UploadcareWorkListEntrySchema } from "./uploadcare-worklist.ts";
 import { WebhookEventSchema as WebhookEventSchema_ } from "./webhook-event.ts";
 import { WebshopProductSchema } from "./webshop-product.ts";
 import { XeroBudgetSchema as XeroBudgetSchema_ } from "./xero-budget.ts";
@@ -2290,8 +2297,6 @@ export interface CollectionDocs {
   "webshop-products": WebshopProduct;
   "typesense-config": TypesenseConfig;
   typesense: TypesenseConfig;
-  "uploadcare-sweep": UploadcareSweepRun;
-  "uploadcare-worklist": UploadcareWorkListEntry;
   "xero-budget": XeroBudget;
   "xero-sync": XeroSyncState;
   documents: OrderDocument;
@@ -2386,10 +2391,6 @@ const schemasTyped: { [C in CollectionName]: z.ZodType<CollectionDocs[C]> } = {
   "events": WebhookEventSchema_,
   "webshop-product": WebshopProductSchema, "webshop-products": WebshopProductSchema,
   "typesense-config": TypesenseConfigSchema, "typesense": TypesenseConfigSchema,
-  "uploadcare-sweep": UploadcareSweepRunSchema,
-  // One key rather than the usual singular/plural pair: "worklist" already
-  // reads as both, the way `stock` does.
-  "uploadcare-worklist": UploadcareWorkListEntrySchema,
   // Singleton `xero-budget/current` — the persisted daily-quota snapshot the
   // Xero gate reads pre-flight. Deliberately NOT a `config/…` doc: `config` is
   // in api-cloudrun's UNVALIDATED_COLLECTIONS, which would exempt it from

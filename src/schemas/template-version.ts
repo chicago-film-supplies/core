@@ -19,7 +19,7 @@
  */
 import { z } from "zod";
 import { FirestoreId } from "./_uid.ts";
-import { uploadcareRef } from "./uploadcare/ref.ts";
+import { GoldenDiffFileKey } from "./file-key.ts";
 import {
   ActorRef,
   type ActorRefType,
@@ -211,8 +211,8 @@ export type GoldenDiffVerdict = typeof GOLDEN_DIFF_VERDICTS[number];
  * Per-fixture golden visual-diff result for a draft branch. The CI golden-diff
  * path fans out over the family's git-canonical fixtures (`fixtures/<gp>/*.json`)
  * and persists one entry per fixture so the manager can render the
- * approve-to-merge review row-by-row. `image_uuids` are Uploadcare UUIDs
- * (served via ucarecdn.com); `fixture` is the slug join key
+ * approve-to-merge review row-by-row. `image_keys` are the review
+ * images' file keys; `fixture` is the slug join key
  * (`fixtures/<gp>/<slug>.json`).
  */
 export interface GoldenDiff {
@@ -221,7 +221,7 @@ export interface GoldenDiff {
   fixture: string;
   verdict: GoldenDiffVerdict;
   delta: number;
-  /** Uploadcare UUIDs for the review images. `candidate` is the PR-head render
+  /** File keys of the review images. `candidate` is the PR-head render
    * and `diff` the pixel overlay.
    *
    * ⚠️ **There is no `baseline` key, and its absence is the point.** It used to
@@ -233,7 +233,7 @@ export interface GoldenDiff {
    * that route, so the stored copies were purged (30 files across 3 prod
    * documents, 2026-09-07) before this key was dropped — purge precedes drop,
    * because a `z.strictObject` rejects an undeclared key that is still stored. */
-  image_uuids: { candidate?: string; diff?: string };
+  image_keys: { candidate?: string; diff?: string };
   /** PR head sha the verdict was computed at. */
   sha: string;
   checked_at: FirestoreTimestampType;
@@ -297,9 +297,9 @@ export const GoldenDiffSchema: z.ZodType<GoldenDiff> = z.strictObject({
   fixture: z.string().min(1).max(200),
   verdict: z.enum(GOLDEN_DIFF_VERDICTS),
   delta: z.number(),
-  image_uuids: z.strictObject({
-    candidate: uploadcareRef(z.string().optional()),
-    diff: uploadcareRef(z.string().optional()),
+  image_keys: z.strictObject({
+    candidate: GoldenDiffFileKey.optional(),
+    diff: GoldenDiffFileKey.optional(),
   }),
   sha: z.string().min(1),
   checked_at: FirestoreTimestamp,

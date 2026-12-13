@@ -6,7 +6,7 @@ import { FirestoreId, ItemUid, OutOfServiceId, ThreadId, XeroId } from "./_uid.t
 import { chicagoStartOfDay } from "./_datetime.ts";
 import { DestinationSectionDividerArm, GroupDividerArm, OrderDividerArm } from "./_dividers.ts";
 import { LineItemCore, LedgerPostingCore, ReceivableLedgerAccount, LineTaxCore } from "./_items.ts";
-import { uploadcareRef } from "./uploadcare/ref.ts";
+import { InvoiceFileKey, parseFileKey } from "./file-key.ts";
 import {
   type RenderParamsContext,
   RenderParamsContextSchema,
@@ -1351,7 +1351,8 @@ export interface Invoice {
   xero_id: string | null;
   pdf_versions: Array<{
     version: number;
-    uploadcare_uuid: string;
+    /** The PDF, under this invoice: `invoices/{uid}/{uuid}.pdf`. */
+    file_key: string;
     created_at: FirestoreTimestampType;
     created_by: ActorRefType;
     deleted_at: FirestoreTimestampType | null;
@@ -1492,7 +1493,7 @@ export const InvoiceSchema: z.ZodType<Invoice> = z.strictObject({
   // `saveInvoicePdfVersion` and lists these rows.
   pdf_versions: z.array(z.strictObject({
     version: z.number(),
-    uploadcare_uuid: uploadcareRef(z.string()),
+    file_key: InvoiceFileKey,
     created_at: FirestoreTimestamp,
     // Not a display column — this is the PDF version's author, not the
     // invoice's, and it sits inside an array nothing tabulates.
@@ -1519,6 +1520,16 @@ export const InvoiceSchema: z.ZodType<Invoice> = z.strictObject({
   ...TimestampFields,
 }).superRefine(checkStoredEndpoints).superRefine(checkLeadingDivider("invoice"))
   .superRefine(checkInvoiceExchangedFor).superRefine(checkDueDate)
+  .superRefine((inv, ctx) => {
+    inv.pdf_versions.forEach((version, index) => {
+      if (parseFileKey(version.file_key)?.owner === inv.uid) return;
+      ctx.addIssue({
+        code: "custom",
+        path: ["pdf_versions", index, "file_key"],
+        message: "file_key must sit under this invoice",
+      });
+    });
+  })
   // Line money is checked only while the invoice may still be repriced — see
   // `checkItemsLineMoney` for why a frozen invoice keeps money no counts reproduce.
   .superRefine((inv, ctx) => {

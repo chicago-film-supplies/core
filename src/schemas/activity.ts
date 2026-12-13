@@ -38,9 +38,7 @@
  * timestamp field passes — `local.firestore_ttls` in
  * `api-cloudrun/infra/firestore.tf` maps a collection to that field name. A TTL
  * registered against a field no document carries is **silently inert**: nothing
- * errors, nothing logs, and the collection grows forever. Same shape as
- * `uploadcare-worklist`, which is the structural precedent for this whole
- * document (`created_at` + `expires_at`, no `updated_at`).
+ * errors, nothing logs, and the collection grows forever.
  *
  * Horizon is 400 days, set by the writer. It must outlive the 90-day
  * VictoriaLogs retention that `request_id` drills into, so a row can outlive
@@ -82,8 +80,7 @@ import { PERMISSIONS, type Permission } from "./permissions.ts";
  * carries `counters`, `sessions`, `rate-limits`, `cache-geocodes` and ~40 more
  * that have no actor and can never be a feed subject; `CollectionName` would
  * type-check every one of them, and buy no runtime validation, which is the
- * whole point of the field. Same reasoning `uploadcare-worklist.ts` records for
- * its own pinned list.
+ * whole point of the field.
  *
  * ⚠️ **And deliberately NOT `CFS_SOURCE_COLLECTIONS`.** Measured against this
  * list: it would DROP 10 of these (`chart-of-accounts`, `comments`,

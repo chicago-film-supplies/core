@@ -52,7 +52,6 @@ const ID_LESS_COLLECTIONS: Record<string, string> = {
   // Hot-path or TTL-swept plumbing with no reader of a body id.
   "counters": "doc id is the counter name; the body is a bare {count} with no reader of its own id",
   "rate-limits": "doc id is the composite rate-limit key; hot path, TTL-swept, no reader",
-  "uploadcare-sweep": "doc id is the partition's baseline name (last-run-prod / last-run-dev)",
   // ⚠️ Worse than neutral for this one: the id is `normalizeQuery(q)` while the
   // body's `query` is the RAW string, so a `uid` would be a THIRD representation
   // of one key rather than a mirror of the id.
@@ -157,7 +156,7 @@ Deno.test("a declared idField names a REAL, required, string leaf", () => {
     //
     // ⚠️ Tested by rejecting a NON-string rather than by accepting a guessed
     // one. The first version of this probed with plausible-looking ids and
-    // failed on `uploadcare-worklist.uuid` — a perfectly correct `z.uuid()` that
+    // failed on a perfectly correct `z.uuid()` id, which
     // simply rejects strings which are not UUIDs. A guard that demands a field
     // accept the values the TEST happens to imagine is testing the test.
     const leafSchema = leaf as z.ZodType;
@@ -219,7 +218,6 @@ Deno.test("the three carve-outs are pinned BY NAME, and their idField values are
   const expected: Record<string, string> = {
     roles: "name",
     "mcp-oauth-clients": "client_id",
-    "uploadcare-worklist": "uuid",
   };
   for (const [collection, field] of Object.entries(expected)) {
     const schema = (schemas as Record<string, z.ZodType | undefined>)[collection];

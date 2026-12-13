@@ -41,7 +41,7 @@ Deno.test("GoldenDiffSchema accepts a per-fixture match result", () => {
     fixture: "order-841",
     verdict: "match",
     delta: 0.0001,
-    image_uuids: { candidate: "uc-1", diff: "uc-2" },
+    image_keys: { candidate: "golden-diffs/a1111111-2222-4333-8444-555555555555.png", diff: "golden-diffs/b1111111-2222-4333-8444-555555555555.png" },
     sha: "deadbeef",
     checked_at: mockTimestamp,
   });
@@ -53,7 +53,7 @@ Deno.test("GoldenDiffSchema accepts an optional git_path — the family a row ve
     fixture: "order-841",
     verdict: "match",
     delta: 0.0001,
-    image_uuids: { candidate: "uc-1", diff: "uc-2" },
+    image_keys: { candidate: "golden-diffs/a1111111-2222-4333-8444-555555555555.png", diff: "golden-diffs/b1111111-2222-4333-8444-555555555555.png" },
     sha: "deadbeef",
     checked_at: mockTimestamp,
     git_path: "quote",
@@ -66,7 +66,7 @@ Deno.test("GoldenDiffSchema — a row with no git_path (pre-existing shape) stil
     fixture: "order-841",
     verdict: "match",
     delta: 0.0001,
-    image_uuids: { candidate: "uc-1", diff: "uc-2" },
+    image_keys: { candidate: "golden-diffs/a1111111-2222-4333-8444-555555555555.png", diff: "golden-diffs/b1111111-2222-4333-8444-555555555555.png" },
     sha: "deadbeef",
     checked_at: mockTimestamp,
   });
@@ -79,7 +79,7 @@ Deno.test("GoldenDiffSchema — largest_blob accepts a measurement or absence �
     fixture: "order-841",
     verdict: "diff" as const,
     delta: 0.0004,
-    image_uuids: {},
+    image_keys: {},
     sha: "deadbeef",
     checked_at: mockTimestamp,
   };
@@ -107,7 +107,7 @@ Deno.test("GoldenDiffSchema — largest_blob is strict, and a fractional pixel c
     fixture: "order-841",
     verdict: "diff" as const,
     delta: 0.0004,
-    image_uuids: {},
+    image_keys: {},
     sha: "deadbeef",
     checked_at: mockTimestamp,
   };
@@ -136,7 +136,7 @@ Deno.test("GoldenDiffSchema requires the fixture slug", () => {
   const res = GoldenDiffSchema.safeParse({
     verdict: "match",
     delta: 0,
-    image_uuids: {},
+    image_keys: {},
     sha: "deadbeef",
     checked_at: mockTimestamp,
   });
@@ -148,7 +148,7 @@ Deno.test("GoldenDiffSchema accepts the no-fixtures verdict", () => {
     fixture: "_",
     verdict: "no-fixtures",
     delta: 0,
-    image_uuids: {},
+    image_keys: {},
     sha: "deadbeef",
     checked_at: mockTimestamp,
   });
@@ -178,7 +178,7 @@ Deno.test("TemplateVersionSchema accepts a draft with golden_results array", () 
         fixture: "order-841",
         verdict: "match",
         delta: 0,
-        image_uuids: {},
+        image_keys: {},
         sha: "deadbeef",
         checked_at: mockTimestamp,
       },

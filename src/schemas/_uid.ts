@@ -17,12 +17,11 @@
  * | `MovementId`     | `{uuid}|{type}|{BookedProductUid\|BookingId}` | `transactions.uid` for journal events (see below) |
  * | `OutOfServiceId` | `FirestoreId \| MovementId`              | `out-of-service.uid` — TWO populations, see below |
  * | `UnitId`         | `unit-{number}`                         | `units.uid`, and `MovementUnit.uid_unit` — derived from the unit number, see below |
- * | *(none)*         | third-party uuid                        | `uploadcare-worklist.uuid` — an Uploadcare id, so `uuid` not `uid`; see the carve-outs below |
  *
  * Carve-outs that intentionally stay looser: `ActorRef.uid` (free-form
  * historical actors — see `schemas/common.ts`), `DocSource.uid` / `UidNameRef.uid`
  * (polymorphic), divider-item `uid` (native `z.uuid()`), and third-party
- * UUIDs (`uploadcare_uuid`, `xero_id`).
+ * UUIDs (`xero_id`).
  *
  * ## 🔴 One id is DERIVED and still shaped like an auto-id — nothing records it
  *
@@ -126,8 +125,8 @@
  *
  * > `uid` / `uid_{domain}` is a Firestore **document id** — a native auto-id or
  * > a CFS deterministic composite.
- * > `uuid` is an **actual UUID from elsewhere** (Uploadcare, some line-item
- * > types) — which is why the table's last row is `uuid` and not `uid`.
+ * > `uuid` is an **actual UUID from elsewhere** (some line-item types). A stored
+ * > file is neither: it is named by a `file_key` (`schemas/file-key.ts`).
  *
  * It governs document identity and cross-document references. Array-element ids
  * are the separate concern `ItemUid` above already types.
@@ -137,10 +136,9 @@
  * token, so copying it into the body only widens a leak), a natural-key class
  * (hot-path plumbing with no reader of a body id), one genuine gap
  * (`orders/{uid}/documents`), and a class whose id sits in the body under
- * another name. Of that last class exactly three are sanctioned:
- * **`roles.name`** (security rules can only `get()` by path, never query),
- * **`mcp-oauth-clients.client_id`** (an RFC 7591 wire name), and
- * **`uploadcare-worklist.uuid`** (already correct — it IS an Uploadcare UUID).
+ * another name. Of that last class exactly two are sanctioned:
+ * **`roles.name`** (security rules can only `get()` by path, never query) and
+ * **`mcp-oauth-clients.client_id`** (an RFC 7591 wire name).
  * `core/CLAUDE.md` § *UID property naming* carries the full table and the
  * reasoning.
  *
@@ -164,8 +162,11 @@ const FIRESTORE_ID = "[A-Za-z0-9]{20}";
 /** Internal, un-annotated so `z.templateLiteral` can read its pattern. */
 const firestoreId = z.string().regex(new RegExp(`^${FIRESTORE_ID}$`), "Must be a Firestore document id");
 
-/** Atomic Firestore auto-generated document id (`[A-Za-z0-9]{20}`). */
-export const FirestoreId: z.ZodType<string> = firestoreId;
+/**
+ * Atomic Firestore auto-generated document id (`[A-Za-z0-9]{20}`). Typed
+ * `ZodString` so another module can embed it in a `z.templateLiteral`.
+ */
+export const FirestoreId: z.ZodString = firestoreId;
 
 /**
  * A custom-product line-item id: `"custom-"` + a native UUID (newer items) or a

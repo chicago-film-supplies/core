@@ -4,7 +4,6 @@
 import { z } from "zod";
 import { extendChecked } from "./_extend.ts";
 import { FirestoreId, ThreadId, XeroId } from "./_uid.ts";
-import { uploadcareRef } from "./uploadcare/ref.ts";
 import { checkDatedRates, type DatedRate, DatedRateInput, DatedRateSchema, datedRatesIssues } from "./price-formula.ts";
 import {
   ActorRef,
@@ -965,8 +964,8 @@ export const ProductSchema: z.ZodType<Product> = z.strictObject({
   // Nobody has uploaded a product photo yet — that is all the count means.
   // Measured 2026-08-23; CLAUDE.md § "Is a field dead?".
   images: z.array(z.strictObject({
-    uuid: uploadcareRef(z.string()),
-    uuid_cutout: uploadcareRef(z.string().nullable()),
+    uuid: z.string(),
+    uuid_cutout: z.string().nullable(),
     alt: z.string().max(300).nullable(),
     width: z.number().int().positive().nullable(),
     height: z.number().int().positive().nullable(),
@@ -977,7 +976,7 @@ export const ProductSchema: z.ZodType<Product> = z.strictObject({
   // an untouched legacy doc from a drifted write.
   // 0 of 568 prod products carry the KEY (2026-08-23) — one step deader-looking
   // than `images` above, and dead for the same non-reason. Read that note.
-  query_by_images: z.array(uploadcareRef(z.string())).optional(),
+  query_by_images: z.array(z.string()).optional(),
   xero_id: XeroId.nullable(),
   // Optional (not `.nullable()`-required) so the ~531 existing product docs
   // validate unchanged before the backfill lands.

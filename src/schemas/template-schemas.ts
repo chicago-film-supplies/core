@@ -47,11 +47,6 @@
  *   passed all nine assertions.
  * - **`tests/inert-defaults.test.ts` — COVERED already**, because it scans the
  *   `schemas/mod.ts` barrel rather than the registry.
- * - **`tests/uploadcareRef.test.ts` — NOT covered, and correctly so.** That lint
- *   exists so the CDN sweep can tell a live file reference from a dead one; a
- *   document that is never stored holds no reference the sweep could reach, so
- *   there is nothing for it to protect. The asymmetry with PII above is the
- *   point: a fixture leaks PII forever and cannot orphan a CDN file.
  * - **`typesense-parity` / `display-columns` / `display-defaults` / `testing` /
  *   `initial` — NOT covered, and inapplicable**: each answers a question about a
  *   Firestore collection (an index, a column set, a seeded test document).

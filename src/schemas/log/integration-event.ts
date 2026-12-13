@@ -1,5 +1,5 @@
 /**
- * External-integration archetype — CRMS, Uploadcare, DMARC ingest,
+ * External-integration archetype — file storage (R2), DMARC ingest,
  * Eventarc dispatch, Trello sync, devReplica mirror,
  * generic sync orchestration, geocoding via Mapbox, and other small
  * pipelines that don't warrant a per-service archetype.
@@ -16,10 +16,21 @@ import { baseLogFields, type LogLevelType } from "./base.ts";
 
 /** Msg literals this archetype absorbs. */
 export const INTEGRATION_EVENT_MSGS = [
+  // RETIRED with Uploadcare (api-cloudrun#1643): nothing emits these. They stay
+  // until the last stored record ages out; api-cloudrun's `logRecordCoverage`
+  // holds the `droppableAfter` date.
   "uploadcare_file_not_found",
   "uploadcare_orphan_batch_failed",
   "uploadcare_orphan_cleanup_failed",
   "uploadcare_orphan_sweep_completed",
+  // The R2 file store. `file_link_minted` and `file_deleted` carry who asked;
+  // no record carries a signature.
+  "file_store_put_failed",
+  "file_store_delete_failed",
+  "file_not_found",
+  "file_link_minted",
+  "file_link_refused",
+  "file_deleted",
   "dmarc_report_ingest_failed",
   "dmarc_report_processor_run",
   "eventarc_duplicate_event",
@@ -340,6 +351,10 @@ export interface IntegrationEventLogRecord {
   doc_id?: string;
   detail?: string;
 
+  // ── File store (`file_*`) ─────────────────────────────────────────
+  /** The object's key in the bucket. */
+  file_key?: string;
+
   // ── Uploadcare orphan sweep (`uploadcare_orphan_sweep_completed`) ─
   /** Which corpus partition the run scanned (`prod`, `dev`, …). */
   partition?: string;
@@ -429,6 +444,7 @@ export const IntegrationEventLogRecordSchema: z.ZodType<IntegrationEventLogRecor
   orphans_found: z.int().optional(),
   deleted: z.int().optional(),
   orphans_excluding_golden: z.int().optional(),
+  file_key: z.string().optional(),
   abort_reason: z.string().optional(),
   displacement_files: z.int().optional(),
   displacement_groups: z.int().optional(),

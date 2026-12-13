@@ -421,7 +421,9 @@ turned every timestamp column into a raw epoch until it was changed to read the
 
 > **`uid` / `uid_{domain}` refers to a Firestore DOCUMENT ID** — a native auto-id or a CFS
 > deterministic composite.
-> **`uuid` refers to an actual UUID from elsewhere** (Uploadcare, some line-item types).
+> **`uuid` refers to an actual UUID from elsewhere** (some line-item types). A stored
+> file is neither: it is named by a `file_key` (`src/schemas/file-key.ts`), made only by that
+> module's builders.
 
 ⚠️ This line previously read *"`uid` … for the document's own **user** ID"*, which is wrong in a way
 that matters: `uid` is the document's own **document** id on every collection, and only
@@ -451,22 +453,20 @@ halves moved by different amounts and no arithmetic on the old numbers reaches t
   ⚠️ Two neighbours do declare `uid`: `template_previews.uid` is itself a bearer token, and
   `sessions.uid` is `sha256(token)`, which readers use as the session's name. The argument is "no
   reader needs it", not "this is a new security boundary".
-- **A natural key that is not in the body** — `counters`, `rate-limits`, `cache-geocodes`,
-  `uploadcare-sweep`. Hot-path or TTL-swept plumbing with no readers of a body id.
+- **A natural key that is not in the body** — `counters`, `rate-limits`, `cache-geocodes`.
+  Hot-path or TTL-swept plumbing with no readers of a body id.
   `cache-geocodes` would be worse than neutral: its id is `normalizeQuery(q)` while the body's
   `query` is the raw string, so a `uid` would be a **third** representation of one key.
 - ~~**A child document with no identity at all** — `orders/{uid}/documents`.~~ **CLOSED (core#58).**
   `OrderDocument` declares `uid`, so this class is empty. Kept as a line rather than deleted because
   it was the one entry described as a gap rather than a carve-out, and "it was fixed" is what a
   reader of the old list needs.
-- **The id is in the body under another name.** Three of these are **sanctioned carve-outs**, each
+- **The id is in the body under another name.** Two of these are **sanctioned carve-outs**, each
   for a reason that is not "we forgot":
   - **`roles.name`** — the doc id must BE the claim string, because `manager/firestore.rules` can
     only `get()` by path and never query. Full argument in `.claude/plans/roles-campaign.md`.
   - **`mcp-oauth-clients.client_id`** — an OAuth 2.1 / RFC 7591 wire name, on the one surface whose
     job is to mirror an external spec.
-  - **`uploadcare-worklist.uuid`** — already correct: it genuinely **is** an Uploadcare UUID that
-    doubles as the doc id, which is precisely what `uuid` means.
 
   ~~The rest of that class (`sessions.id`, `webhook-events.id`, `mcp-oauth-authorize-requests.id`)
   are **not** carve-outs and are being renamed (core#58).~~ **DONE** — all three declare `uid`, which

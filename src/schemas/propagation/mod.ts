@@ -54,7 +54,6 @@ import { threads } from "./threads.ts";
 import { cards } from "./cards.ts";
 import { templates } from "./templates.ts";
 import { recurrences } from "./recurrences.ts";
-import { uploadcare } from "./uploadcare.ts";
 import { stock } from "./stock.ts";
 import { units } from "./units.ts";
 import { hireCustody } from "./hire-custody.ts";
@@ -120,7 +119,6 @@ const MODULES: readonly PropagationModule[] = [
   cards,
   templates,
   recurrences,
-  uploadcare,
   stock,
   units,
   hireCustody,

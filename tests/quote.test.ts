@@ -21,7 +21,7 @@ function baseQuote(extra: Record<string, unknown> = {}): Record<string, unknown>
     uid_order: "testorder10000000000",
     order_number: 1000,
     version: 1,
-    uploadcare_uuid: "11111111-2222-4333-8444-555555555555",
+    file_key: "quotes/testorder10000000000/11111111-2222-4333-8444-555555555555.pdf",
     params: {},
     params_context: null,
     source_hash: "1:abc123def",
@@ -125,6 +125,6 @@ Deno.test("QuoteSchema rejects the retired is_draft key", () => {
 
 Deno.test("QuoteSchema rejects the draft shape — null version, null uuid, :draft uid", () => {
   assertEquals(QuoteSchema.safeParse(baseQuote({ version: null })).success, false);
-  assertEquals(QuoteSchema.safeParse(baseQuote({ uploadcare_uuid: null })).success, false);
+  assertEquals(QuoteSchema.safeParse(baseQuote({ file_key: null })).success, false);
   assertEquals(QuoteSchema.safeParse(baseQuote({ uid: "testorder10000000000:draft" })).success, false);
 });
