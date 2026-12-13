@@ -1,7 +1,7 @@
 # Contacts: alternate names, name synonyms and phone numbers
 
-**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, manager) • **Status:** planned
-**Reviewed:** 2026-12-13, against core `b7e157cb`, by two read-only conformance passes (schema and permissions; indexes and rollout). Their corrections are included.
+**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, templates, manager) • **Status:** planned
+**Reviewed:** 2026-12-13, against core `b7e157cb`, by four read-only conformance passes (names: schema and permissions, indexes and rollout; phones: schema and validation, invoice index and backfill). Their corrections are included.
 **Origin:** a contact review in which one person appeared as "Nate" in CFS and "Nathan" everywhere else. A production search for "Nathan" returns 0 contacts.
 **Related:** `core/src/schemas/contact.ts`, `core/src/schemas/typesense/contacts.ts`, `api-cloudrun/src/lib/typesenseTranslate.ts`, `api-cloudrun/src/lib/organizationNameIndex.ts`, `api-cloudrun/src/services/reindexTypesense.ts`
 
@@ -71,7 +71,7 @@ alternate_names: z.array(AlternateName).max(20).meta({ column: true, label: "Als
 - `AlternateName` is a trimmed string, 1 to 150 characters, `pii: "mask"`.
 - Required on the stored document, `[]` when empty, matching `emails` and `phones`. No `.default()`.
 - Optional on `CreateContactInput` and `UpdateContactInput`; the writer supplies `[]` on create.
-- A refine refuses entries that repeat each other or equal `name`, compared case-folded. The one fold helper lives in `core/src/schemas/common.ts` beside `deriveName` (utils import schemas, not the reverse), re-exported from `core/src/utils/contact-name.ts`, using `toLowerCase`.
+- A refine refuses entries that repeat each other or equal `name`, compared case-folded. The one fold helper lives in `core/src/schemas/common.ts` beside `deriveName` (a schema refine uses it), re-exported from `core/src/utils/contact-name.ts`, using `toLowerCase`.
 - **An entry holds only what differs.** Nate Birkett stores `["Nathan"]`, not `["Nathan Birkett"]`, so it survives a surname change. A full stage name is stored whole.
 - It is **not** added to `NamePartsFields`. That block is spread into organizations, orders, fulfillments, invoices, destinations, users and invites.
 - `deriveName` never reads it. It appears on no document, PDF or customer-facing page.
@@ -96,7 +96,7 @@ Alternates are composed when a document is indexed, from the live contact, joine
 | orders | `destinations.delivery.contact.alternate_names`, `destinations.collection.contact.alternate_names` | composed |
 | fulfillments | same two | composed |
 | cards | `destination.contact.alternate_names` | composed |
-| invoices | `destinations.delivery.contact.*` and `destinations.collection.contact.*`: `uid`, name parts, `name`, `alternate_names` | names stored, alternates composed |
+| invoices | `destinations.delivery.contact.*` and `destinations.collection.contact.*`: `uid`, name parts, `name`, `alternate_names`. Declare the parent object for both legs too, or operator search skips all of them | names stored, alternates composed |
 
 All are `string[]`, optional on the composed ones, placed directly after the name fields, with no custom weights and `stem: true`, matching the name fields beside them.
 
@@ -115,7 +115,7 @@ All are `string[]`, optional on the composed ones, placed directly after the nam
 | orders, fulfillments | `query_by_contacts array-contains uid`, **every status** |
 | organizations | `query_by_contacts array-contains uid` |
 | cards | `destination.contact.uid == uid` |
-| invoices | the invoice index itself, filtered on contact uid. Firestore cannot query inside `destinations[]`, and an invoice may name a different contact from its order |
+| invoices | the invoice index itself, filtered on contact uid. Firestore cannot query inside `destinations[]`, and an invoice may name a different contact from its order. Use the export endpoint, so no page is missed. This is a new pattern; it is acceptable because it only refreshes an index and writes no document |
 
 The existing contact cascade excludes terminal orders. This lookup must not reuse that scan. No new Firestore index is needed. Failures are logged per document and never fail the save.
 
@@ -158,12 +158,12 @@ The existing contact cascade excludes terminal orders. This lookup must not reus
 
 ```ts
 parsePhone(text: string): { ok: true; value: string } | { ok: false; kind: PhoneErrorKind }
-formatPhone(e164: string): string   // (312) 498-1810, or +44 20 7946 0958
+formatPhone(text: string): string   // (312) 498-1810, or +44 20 7946 0958
 ```
 
-Both are synchronous, pure and idempotent on finished numbers. They are the only code that knows which library is used.
+Both are synchronous, pure and idempotent on finished numbers. They are the only code that knows which library is used. `formatPhone` returns anything that is not E.164 unchanged, so it is safe to release before the backfill. Export `PhoneErrorKind` and the result type by name. The file imports nothing from `core/src/schemas/mod.ts`, or it creates a cycle.
 
-**Library: `libphonenumber-js/min`, pinned exactly.** About 30 to 45 KB gzipped, so export it from its own subpath. The alternative was hand-written rules. Those match it for US/Canada numbers, but store some foreign numbers wrong without any error: `+44 (0)20 …` keeps its zero, and no simple rule fixes that because Italian numbers need theirs. Other libraries were larger, rejected foreign landlines, or are too new.
+**Library: `libphonenumber-js/min`, pinned exactly.** About 30 to 45 KB gzipped. Its own subpath does not keep it out of a bundle, because `PhoneInput` brings it into `@cfs/core/schemas`. Accept that, and measure the manager bundle before and after. The alternative was hand-written rules. Those match it for US/Canada numbers, but store some foreign numbers wrong without any error: `+44 (0)20 …` keeps its zero, and no simple rule fixes that because Italian numbers need theirs. Other libraries were larger, rejected foreign landlines, or are too new.
 
 **What the wrapper must do**, because version 1.13.18 has two open defects (a regular expression that can hang on crafted input, and one that gives alternating answers):
 
@@ -184,25 +184,37 @@ PhoneInput = z.string().transform(parsePhone…).pipe(z.e164())   // input
 - `validateBeforeWrite` saves the original object, so a converting rule in a stored schema would pass and still save the unconverted text. Add a test that refuses a transform, pipe or overwrite on any stored phone.
 - Writers that bypass input schemas (scripts, imports) call `parsePhone` themselves. The stored schema refuses the write if one forgets.
 - Input lists refuse duplicates after conversion.
-- Keep `pii: "mask"` and `cell: "phone"`, applied last. The OpenAPI generator does not know `z.e164()`, so state the format in the metadata.
+- **Cards and recurrences reuse the stored endpoint as an input** (`core/src/schemas/card.ts`, `core/src/schemas/recurrence.ts`), so they would refuse a typed phone. Switch them to `DocDestinationEndpointInput` in `core/src/schemas/order.ts`, and delete the entries this clears from `core/tests/input-strictness.test.ts`.
+- Keep `pii: "mask"` and `cell: "phone"`, applied last. The OpenAPI generator does not know `z.e164()`, so state the format in the metadata, on the inner string: `sanitizeSchemaForOpenApi` keeps only the input side of a pipe.
 
 **A foreign number typed without `+` is the remaining risk.** `55 1234 5678` from Mexico City reads as a US number in area code 551, and no check can tell. So the manager shows what it understood, country included, before saving.
 
-**Display.** The manager, and the templates `templates/partials/shared/items-grid.eta` and `templates/partials/shared/destinations.eta`, print through `formatPhone`. The manager offers both call and text links; today it offers only text.
+**Privacy filters must learn the new format before the backfill.** They look for separators, so `+13124981810` would pass through unmasked:
+
+- the API log filter, `api-cloudrun/src/lib/logger.ts`
+- the fixture check in `core/src/utils/template-lint.ts`
+- `templates/scripts/lint-pii.ts` and `templates/scripts/scan-fixture-history.ts`
+- the fake-phone generator in `core/src/utils/fixture-pii.ts`, which must produce and recognize E.164. Its area code comes from a hash and may not be a possible one; check it.
+
+Add `phones_str` to both PII lists beside `alternate_names`.
+
+**Display.** The manager, and the templates `templates/partials/shared/items-grid.eta` and `templates/partials/shared/destinations.eta`, print through `formatPhone`. The manager offers both call and text links; today it offers only text. Four manager sites: `manager/src/components/TableCell.tsx`, `manager/src/components/collection-cells/CellContact.tsx`, `manager/src/components/ManageStringList.tsx` and `manager/src/components/orders/OrderDestination.tsx`. The field's own `pattern` and `minlength` go, or the browser refuses text before `parsePhone` sees it.
 
 **Search.** Two defects today: `6305188686` does not match `(630) 518-8686`, and a query with no letters uses `getQueryByNumberFields`, which for contacts returns `crms_id_str` alone.
 
 - Add `phones_str` (`string[]`) to contacts and organizations, built at index time: the full digits, the national digits, the last seven and the last four.
 - `_str` has meant "mirror of a numeric field" until now. This extends it on purpose, so it needs its own producer and `DERIVED_FIELDS` entries.
-- Typos off for this field, and enough prefix candidates that an area code returns every match.
+- Typos off for this field, and enough prefix candidates that an area code returns every match. Both are query settings, made in the same two places as `demote_synonym_match`.
+- A query with no letters that looks like a phone is reduced to digits before it is sent. Matching `+1 630 518 8686` otherwise depends on Typesense joining the pieces, which is untested.
 - `getQueryByNumberFields` admits `string[]`. That also brings in `invoices.number_orders_str`, so typing an order number finds its invoices.
 
 **Backfill.** Phones are stored on contacts, organizations, orders, fulfillments, invoices, cards, credit notes, recurrences, purchases, purchase receipts, bills and purchase credits.
 
-- The dry run lists every value that does not convert. Those are fixed by hand first. Nothing is guessed or dropped.
-- Paid and frozen invoices are rewritten by this script only. It changes the phone strings and proves every other field is identical before and after.
-- `version` is held, and the consumer queues are checked empty before reopening, per the `queueing` skill.
-- **Saved PDFs.** Orders and invoices carry a content fingerprint (`core/src/utils/contentHash.ts`), and a reformatted phone changes it. Where a saved quote, invoice or packing list was current beforehand, the script updates its `source_hash`, so nothing is regenerated. One that was already stale stays stale.
+- The dry run lists every value that does not convert, and every contact or organization where two entries become the same number. Those are settled by hand first. Nothing is guessed or dropped.
+- Paid and frozen invoices are rewritten by this script only. It changes the phone strings and stamps `updated_by` as `BOT_MIGRATION`, and proves every other field is identical before and after. Without that stamp the activity feed credits each record's last editor.
+- Orders, fulfillments and invoices convert in one run. Half converted, an order edit would read the old copy as an operator's override and keep it.
+- `version` is held. The writes still queue work, because a phone counts as a real change: a Trello task per order, a calendar task per event card, and a Xero task for any document already out of step with Xero. Phase 5 clears those before reopening.
+- **Saved PDFs.** Each saved quote and invoice PDF stores a fingerprint of its document (`source_hash`), and contact phones are part of it. Where the stored fingerprint **equals** the document's hash before the rewrite, the script sets the new one, as `api-cloudrun/scripts/backfill-full-row-shape.ts` does. Equality, not "not stale": a missing or older-version fingerprint also reads as not stale. `SOURCE_HASH_VERSION` does not change. Packing lists are a cache and are left to re-render.
 
 ### 5. Manager
 
@@ -243,7 +255,9 @@ PhoneInput = z.string().transform(parsePhone…).pipe(z.e164())   // input
 - [ ] Docblock on `Contact.emails` stating that the first entry is primary
 - [ ] `name-synonyms` schema, inputs, registry entries, permissions, log events and propagation ids — proof: `deno task check`
 - [ ] `parsePhone` and `formatPhone` — proof: one shared case file run in Deno and in the manager's test build: every current format, the hidden character, UK `(0)`, Italy, Mexico with and without the old `1`, Argentina, `011`, too short, too long, letters, an extension, `;phone-context=`, and parsing twice
-- [ ] `Phone` tightened and `PhoneInput` added on every input — proof: a test that no stored phone converts, and `audit:reparse` listing exactly the documents the backfill will fix
+- [ ] Privacy filters and the fake-phone generator recognize E.164 — proof: a test that `+13125550142` is masked, and one that the generator's output passes `Phone`
+- [ ] Test fixtures converted across core, api-cloudrun and manager (about 20 lines; check `1111111111` and `9999999999` against `isPossible()`), and an E.164 candidate in `core/src/schemas/testing.ts`
+- [ ] `Phone` tightened and `PhoneInput` added on every input, cards and recurrences included — proof: a test that no stored phone converts, and `audit:reparse` listing exactly the documents the backfill will fix
 - [ ] Typesense configs: alternates on six indexes, contact names on invoices, `phones_str` on two, `synonym_sets`, version bumps — proof: `core/tests/typesenseFieldCoverage.test.ts`, with the composed fields in its `DERIVED_FIELDS`
 - [ ] `getQueryByStringFields` includes alternates for all six indexes, and contact names on invoices, and `getQueryByNumberFields` includes `phones_str` — proof: a test asserting both lists
 - [ ] New symbols exported from `core/src/schemas/mod.ts` — proof: `deno eval` that references each one
@@ -256,6 +270,7 @@ PhoneInput = z.string().transform(parsePhone…).pipe(z.e164())   // input
 
 - [ ] Contact writers supply and validate `alternate_names` — proof: `deno task test --only tests/integration/contacts/contacts.test.ts`
 - [ ] Composer and refresh — proof: a test that adds an alternate to a contact on a **completed** order and finds the order document re-indexed with it, and one where the contacts read is empty and indexing throws
+- [ ] The log filter masks E.164, released **before** the backfill — proof: a unit test on free text
 - [ ] `phones_str` producer — proof: unit cases for a US and a UK number
 - [ ] `name-synonyms` routes and service — proof: create, update, delete, duplicate group refused, word shared by two groups allowed
 - [ ] `syncSynonyms` links several sets — proof: products keeps its four groups after a rebuild
@@ -263,7 +278,18 @@ PhoneInput = z.string().transform(parsePhone…).pipe(z.e164())   // input
 - [ ] A ratchet that every alternates write calls the refresh, modeled on `api-cloudrun/tests/unit/organizationNameIndexCoverage.test.ts`
 - [ ] Scripts, dry-run by default: the alternates and phone backfill (dev, `test` and prod), with the PDF fingerprint update, the direct loader for the starting synonyms, and the rebuild runner
 
-### Phase 3 — manager
+### Phase 3 — templates
+**Launch from:** `templates/`
+**Skills:** `cfs-skills:cfs-template-authoring`, `cfs-skills:cfs-release-order`
+**Read (not auto-loaded from here):** `core/CLAUDE.md`, `api-cloudrun/.claude/skills/templates/SKILL.md`
+
+Without this phase, quotes and packing lists print `+13124981810`.
+
+- [ ] A `phone` helper namespace for templates: `core/src/schemas/template-context.ts`, `api-cloudrun/src/lib/templates/eta.ts`, `templates/scripts/preview.ts`, and the regenerated helper list — proof: `check:generated`. The core and API halves land with Phases 1 and 2
+- [ ] Both partials print through it — proof: a render of one old-format and one E.164 phone, both reading `(312) 555-0142`
+- [ ] Fixtures converted (`templates/fixtures/quote/multi-dest.json` and two packing-list fixtures) and goldens reviewed — proof: the fixture check and the template checks pass on the new pin
+
+### Phase 4 — manager
 **Launch from:** `manager/`
 **Skills:** `cfs-skills:cfs-auth`, `manager:data-layer`, `manager:design-system`, `manager:testing-conventions`, `manager:manager-gates`
 **Read (not auto-loaded from here):** `core/CLAUDE.md`
@@ -274,7 +300,7 @@ PhoneInput = z.string().transform(parsePhone…).pipe(z.e164())   // input
 - [ ] Contact page lists the person's invoices beside their orders
 - [ ] `demote_synonym_match` in the search wrapper — proof: a test on the request it sends
 
-### Phase 4 — cutover
+### Phase 5 — cutover
 **Launch from:** `api-cloudrun/`
 **Skills:** `cfs-skills:cfs-release-order`, `api-cloudrun:infra-releases`, `api-cloudrun:queueing`
 **Read (not auto-loaded from here):** `core/CLAUDE.md`
@@ -293,12 +319,13 @@ PhoneInput = z.string().transform(parsePhone…).pipe(z.e164())   // input
 1. [ ] Capture the current contact search results that the checks below compare against.
 2. [ ] Open the window: `api-cloudrun/scripts/maintenance.ts --env=prod --on --write`.
 3. [ ] Release the API. It goes **before** the manager: the manager searches every declared column, and Typesense rejects a search naming a field the live index lacks. The `requires-manager` check will be red for this release. It is advisory; say so on the PR. Then seed the roles with the new permissions (`api-cloudrun/scripts/seed-rbac.ts --write`).
-4. [ ] Backfill alternates (`[]` on every contact) and phones (every stored copy). Proof: `audit:reparse` reports 0 failures across all collections, and 0 saved PDFs changed from current to stale. This must finish before step 6: one contact without the key is rejected and the new index never goes live.
+4. [ ] Backfill alternates (`[]` on every contact) and phones (every stored copy). Proof: `audit:reparse` reports 0 failures across all collections, and 0 saved quote or invoice PDFs changed from current to stale. This must finish before step 6: one contact without the key is rejected and the new index never goes live.
 5. [ ] Load the starting synonyms with a script that writes Firestore and Typesense **directly**. The window refuses writes through the API.
 6. [ ] Rebuild the indexes from a checkout of the released tag, with prod's Typesense host and key: call `syncTypesenseCollections()`, then `runReindexWorker(alias)` for each alias. Not through the hourly job or the admin route: the window pauses or refuses both. The order matters, because the worker builds whatever hash the sync last stored. Proof: `intended_hash == schema_hash` for each rebuilt index.
 7. [ ] Run the checks below.
-8. [ ] Release the manager.
-9. [ ] Close the window: `--off --write`. Tasks queued during the window run now.
+8. [ ] Publish the templates, then release the manager.
+9. [ ] Clear what the rewrite queued, following the same step in the custody record: purge the five Xero queues that step 2 drained, and in the others delete only tasks created during the window. **Never purge `xeroWebhookQueue`:** those are real payments. Proof: every queue empty apart from that one.
+10. [ ] Close the window: `--off --write`. `--off` never purges, so anything left runs now.
 
 **Checks before reopening:**
 
@@ -310,13 +337,14 @@ PhoneInput = z.string().transform(parsePhone…).pipe(z.e164())   // input
 | contacts "6305188686", "630-518-8686", "+1 630 518 8686", "5188686", "8686" | Nate Birkett each time |
 | contacts "630" | everyone in area code 630 |
 | invoices "Nathan" | Nate Birkett's paid invoices |
-| a saved PDF of a paid invoice | still reported current |
+| a saved PDF of a paid invoice, saved after 2026-09-25 | still reported current |
+| a newly rendered quote and packing list | phones read `(312) 498-1810` |
 | products "trash" | garbage products still found |
 | contacts "productions", "production", "studios", "films" | the same contacts as before the cutover, captured beforehand |
 
 **Rollback**, with the window still open:
 
-1. If the manager was released, put it back **first**. A new manager on old indexes searches fields that are not there.
+1. If the manager and templates were released, put them back **first**. A new manager on old indexes searches fields that are not there.
 2. Remove `alternate_names` from every contact. The old build refuses a contact that carries it. Phones can stay converted: E.164 passes the old rule.
 3. Put back the previous API release.
 4. Rebuild the indexes from a checkout of the **old** tag, with the same two calls as step 6. The old indexes are deleted once the new ones go live, so there is nothing to switch back to.
