@@ -353,13 +353,14 @@ export interface DocumentMovedEntry {
  * while a unit more went out the door is aligned with the order and not with
  * reality, and the operator needs both facts to decide.
  *
- * Emitted only when at least one ALIGNED invoice for the order was passed: an
- * order not yet invoiced is not flagged line by line, and an unaligned invoice
- * cannot vouch for or against any line. Then it is emitted when invoiced
- * differs from ordered, when the order's window adds days to units already
- * invoiced, or when fulfilled differs from BOTH of the others. The last clause
- * is deliberately narrow: fulfilled agreeing with ordered adds nothing the
- * ordered-vs-invoiced half does not already say.
+ * Emitted only when at least one ALIGNED invoice for the order was passed, or a
+ * live credit took something back at the line: an order not yet invoiced is not
+ * flagged line by line, and an unaligned invoice cannot vouch for or against any
+ * line. Then it is emitted when invoiced differs from ordered, when the order's
+ * window adds days to units already invoiced, or when a stated line's billed
+ * money differs (`LineAccount.disagrees`). `fulfilled` is shown and never a
+ * trigger on an order line (ruling 35); a row only the fulfillment carries gets
+ * an entry when its count differs from what is invoiced.
  *
  * Summed across invoices: an order is routinely billed across several, so
  * "this invoice bills 3 of 5" says nothing when a sibling bills the other 2.
