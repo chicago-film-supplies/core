@@ -780,8 +780,8 @@ export interface ProductDocument {
    * same reason core#57 survived, recorded in that test's own docblock.
    *
    * Typesense flattens these to `images.uuid = [...]` etc.; `width`/`height` are
-   * declared for the size ladder `manager/src/components/products/ProductImages.tsx`
-   * documents (manager#263), which reads a Firestore row and not a hit.
+   * declared for a size ladder that reads a Firestore row and not a hit
+   * (manager#263). Nothing reads them today.
    */
   images?: Array<{
     uuid?: string;
