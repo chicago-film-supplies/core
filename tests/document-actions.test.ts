@@ -38,7 +38,7 @@ Deno.test("an offer function lists only ids whose roles include its role, on bot
 Deno.test("a bill is re-addressed and paid as an invoice is (rulings 50, 134): neither is a gap any more", () => {
   const bill = {
     uid: "b", number: 9, status: "issued" as const, origin: "pushed" as const, xero_document: "invoice" as const, xero_id: "x", items: [],
-    totals: { total_cents: 100, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 100 },
+    destinations: [], totals: { total_cents: 100, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 100 },
   };
   const readdressed = (doc: cat.BillingOfferDocuments["payable"]) =>
     cat.billingActionsFor("payable", doc, { settlements: [], credits: [], initiators: [], xero_sync_status: "in_sync" }).some((o) => o.action === "edit_counterparty");
@@ -53,7 +53,7 @@ Deno.test("a bill is re-addressed and paid as an invoice is (rulings 50, 134): n
 
 Deno.test("a card bill takes no operator payment, offered or asserted, even with a balance (ruling 134)", () => {
   const totals = { total_cents: 100, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 100 };
-  const accpay = { uid: "b", number: 9, status: "issued" as const, origin: "linked" as const, xero_document: "invoice" as const, xero_id: "x", items: [], totals };
+  const accpay = { uid: "b", number: 9, status: "issued" as const, origin: "linked" as const, xero_document: "invoice" as const, xero_id: "x", items: [], destinations: [], totals };
   const card = { ...accpay, xero_document: "bank_transaction" as const };
   const e = assertThrows(
     () => cat.assertBillingAction("payable", card, { action: "add_payment", amount_cents: 1 }),
@@ -109,7 +109,7 @@ Deno.test("void (payable): refused while a live supplier credit raised from the 
 Deno.test("void (receivable): the twin — refused while a live credit note raised from the invoice names it (F15 item 4)", () => {
   const invoice = {
     uid: "inv", number: 2001, status: "issued" as const, xero_id: "x", items: [] as InvoiceDocItemType[],
-    totals: { total_cents: 1000, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 1000 },
+    destinations: [], totals: { total_cents: 1000, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 1000 },
   };
   const note = (status: "issued" | "void") =>
     ({ uid: "cn", status, items: [{ quantity: 1, uid_billing: "inv", path_billing_item: ["ord", "cam"], price: { counts: [] } }] }) as unknown as AccountedCreditNote;
@@ -122,7 +122,7 @@ Deno.test("void (receivable): the twin — refused while a live credit note rais
 
 // The payable FOLD arm: bill A bills 5 of line `x`; an unpointed reversing
 // supplier credit takes 2 back. Voiding A would leave `x` billed −2.
-const foldBill = { ...bill("A", [billRow(["x"], 5)]), destinations: [{ uid_source: PU }] } as unknown as PurchaseBill & { xero_id: string };
+const foldBill = { ...bill("A", [billRow(["x"], 5)]), destinations: [{ delivery: null, uid_source: PU }] } as unknown as PurchaseBill & { xero_id: string };
 const reversing = (status: PurchaseCredit["status"] = "issued") =>
   ({ uid: "pc", status, destinations: [], items: asCreditRows([billRow(["x"], 2)]) }) as unknown as PurchaseCredit;
 const foldCtx = (credit: PurchaseCredit) => ({ credits: [credit], initiators: [{ initiator: purchase as never, billing: [foldBill], credits: [credit] }] });
@@ -168,7 +168,7 @@ Deno.test("api-cloudrun#1594 item 2 (payable): an edit that leaves a bill billin
 Deno.test("api-cloudrun#1594 item 2 (receivable): the twin — an order's cancel and an emptying edit refuse where the invoice's void would strand a credit note", () => {
   const ORD = "ord";
   const invoice = {
-    uid: "inv", number: 2001, status: "issued" as const, xero_id: "x", destinations: [{ uid_source: ORD }],
+    uid: "inv", number: 2001, status: "issued" as const, xero_id: "x", destinations: [{ delivery: null, uid_source: ORD }],
     items: [{ uid: ORD, type: "order", path: [ORD] }, { uid: "cam", type: "sale", path: [ORD, "cam"], quantity: 1 }] as unknown as InvoiceDocItemType[],
     totals: { total_cents: 1000, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 1000 },
   };

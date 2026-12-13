@@ -7468,6 +7468,7 @@ interface InvoiceStatusContract {
   settled: boolean;
   accepts_payment: boolean;
   tracks_xero_edits: "always" | "once_pushed" | null;
+  counts_as_billed: boolean;
 }
 ```
 
@@ -7650,7 +7651,7 @@ The ids of {@link KEPT_SEPARATE}. Explicit tuple type rather than `as const`
 alone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple.
 
 ```ts
-const KEPT_SEPARATE_IDS: readonly ["availability_sum_vs_min", "cause_carrying_movement_types", "no_charge", "finalize_transaction_shape", "ap_aging_and_statements", "open_out_of_service_liveness", "linked_bill_never_voided", "collection_leg_derived", "billing_reprices_on_head_change", "billing_without_initiator_divider", "kit_header_books_nothing"];
+const KEPT_SEPARATE_IDS: readonly ["availability_sum_vs_min", "cause_carrying_movement_types", "no_charge", "finalize_transaction_shape", "ap_aging_and_statements", "open_out_of_service_liveness", "linked_bill_never_voided", "collection_leg_derived", "billing_reprices_on_head_change", "billing_without_initiator_divider", "kit_header_books_nothing", "issue_requires_placed_legs"];
 ```
 
 ### `KeptSeparateId`
@@ -14166,7 +14167,7 @@ deliberately shorter than the transaction name (`create-org:*` under
 `create-organization`). Read the prefix as a namespace, never as a join key.
 
 ```ts
-type RuleId = "create-order:org-to-order" | "create-order:products-to-order-items" | "create-order:order-self-derive" | "create-order:order-to-bookings" | "create-order:ledger-to-bookings" | "create-order:fulfillment-to-cards" | "create-order:order-to-fulfillment" | "update-order:org-to-order" | "update-order:order-self-derive" | "update-order:order-to-bookings" | "update-order:grain-carry-to-bookings" | "update-order:bookings-to-order" | "custody-transfer:bookings-to-transactions" | "update-order:grain-carry-to-transactions" | "update-order:order-to-row-moves" | "update-order:row-moves-to-out-of-service" | "update-order:row-moves-to-bookings" | "custody-transfer:bookings-to-out-of-service" | "update-order:ledger-to-bookings" | "update-order:fulfillment-to-cards" | "update-order:order-to-fulfillment" | "finalize-order:order-to-bookings" | "update-booking:booking-to-self" | "update-booking:booking-to-out-of-service" | "update-booking:booking-to-transactions" | "update-booking:transactions-to-ledger" | "update-booking:transactions-to-locations" | "update-booking:booking-to-order" | "update-booking:booking-to-cards" | "extend-rental:rebook-to-bookings" | "extend-rental:bookings-to-transactions" | "undo-extend-rental:rebook-to-bookings" | "undo-extend-rental:bookings-to-transactions" | "extend-subrent:rebook-to-inbound-bookings" | "extend-subrent:inbound-bookings-to-transactions" | "undo-extend-subrent:rebook-to-inbound-bookings" | "undo-extend-subrent:inbound-bookings-to-transactions" | "update-purchase:purchase-to-bills" | "update-purchase:status-to-bills" | "update-purchase:purchase-to-row-moves" | "update-purchase:row-moves-to-out-of-service" | "update-purchase:row-moves-to-bookings" | "create-purchase-bill:bill-to-purchase" | "create-purchase-bill:bill-to-settlements" | "update-purchase-bill:status-to-purchases" | "update-purchase-credit:status-to-purchases" | "purchase-card:purchases-to-card" | "purchase-custody:purchase-to-receipt" | "purchase-custody:receipt-to-inbound-bookings" | "purchase-custody:inbound-bookings-to-purchase" | "update-inbound-booking:booking-to-transactions" | "update-inbound-booking:booking-to-out-of-service" | "create-receipt-exchange:leg-self" | "update-out-of-service-record:record-to-inbound-booking" | "buy-return:purchases-to-postings" | "update-receipt-items:items-self" | "update-receipt-destinations:pairs-self" | "reset-receipt:rebuild-from-purchase" | "reconcile-purchase-from-bills:bills-to-receipts" | "put-away-rider:bookings-to-bookings" | "put-away-rider:bookings-to-transactions" | "hire-custody:bookings-to-bookings" | "hire-custody:bookings-to-transactions" | "hire-custody:bookings-to-out-of-service" | "hire-custody:record-to-bookings" | "hire-custody:owner-to-bookings" | "create-out-of-service-record:sources-to-record" | "create-out-of-service-record:products-to-record" | "create-out-of-service-record:record-to-transactions" | "create-out-of-service-record:transactions-to-ledger" | "update-out-of-service-record:record-to-transactions" | "update-out-of-service-record:record-to-record" | "update-out-of-service-record:transactions-to-ledger" | "reclassify-out-of-service-record:record-to-booking" | "reclassify-out-of-service-record:record-to-record" | "create-transaction:transaction-to-ledger" | "create-transaction:transaction-to-locations" | "reverse-transaction:transaction-to-ledger" | "reverse-transaction:transaction-to-locations" | "reclass-stock:transaction-to-ledger" | "reclass-stock:transaction-to-locations" | "reverse-stock-reclass:transaction-to-ledger" | "reverse-stock-reclass:transaction-to-locations" | "create-store-transfer:transaction-to-ledger" | "create-store-transfer:transaction-to-locations" | "create-store-transfer:transaction-to-out-of-service" | "create-store-transfer:transaction-to-bookings" | "create-product:product-to-tags" | "create-product:product-to-tracking-categories" | "create-product:product-to-components" | "create-product:product-to-ledger" | "create-product:product-to-webshop" | "update-product:catalog-to-components" | "update-product:components-to-components" | "update-product:component-entry-to-parents" | "update-product:name-to-locations" | "update-product:name-to-tags" | "update-product:name-to-tracking-categories" | "update-product:name-to-out-of-service" | "update-product:to-webshop" | "update-product:to-linked-twin" | "update-product:linked-twin-to-webshop" | "update-product:linked-twin-to-tracking-categories" | "update-product:tags-to-tags" | "update-product:tracking-category-change" | "update-product:tracking-category-to-components" | "update-product:stock-method-change" | "update-product:stock-method-to-count-movement" | "update-product:type-change" | "update-product:price-to-components" | "update-product:price-to-webshop-components" | "update-product:product-to-draft-orders" | "create-org:org-to-contacts" | "create-org:node-to-tree" | "create-org:mint-derived-project" | "merge-org:loser-to-orders" | "merge-org:loser-to-invoices" | "merge-org:loser-to-credit-notes" | "merge-org:loser-to-settlements" | "merge-org:loser-to-bookings" | "merge-org:loser-to-fulfillments" | "merge-org:loser-to-cards" | "merge-org:loser-to-out-of-service" | "merge-org:loser-to-contacts" | "merge-org:activity-to-survivor" | "merge-org:merged-from-to-survivor" | "merge-org:delete-loser" | "merge-org:tombstone-loser" | "merge-org:merged-to-to-tombstones" | "merge-org:tombstone-parent" | "merge-org:thread-comments-to-survivor" | "update-department-type:name-to-departments" | "update-org:name-to-orders" | "update-org:billing-to-orders" | "update-org:name-to-invoices" | "update-org:name-to-bookings" | "update-org:name-to-fulfillments" | "update-org:name-to-cards" | "update-org:billing-to-invoices" | "update-org:tax-axes-to-orders" | "update-org:contacts-change" | "update-org:name-to-descendants" | "reparent-destination:tree-to-node" | "reparent-destination:place-name-to-units" | "reparent-org:tree-to-descendants" | "reparent-org:activity-to-new-ancestors" | "stamp-org-activity:orders-to-organizations" | "stamp-org-activity:invoices-to-organizations" | "create-contact:contact-to-orgs" | "create-contact:link-to-user" | "update-contact:name-to-orgs" | "update-contact:name-to-orders" | "update-contact:phones-to-orders" | "update-contact:name-to-fulfillments" | "update-contact:phones-to-fulfillments" | "update-contact:name-to-invoices" | "update-contact:phones-to-invoices" | "update-contact:orgs-change" | "update-contact:name-to-user" | "create-user:store-credentials" | "create-user:link-to-contact" | "update-user:name-to-contact" | "update-user:name-to-actor-refs" | "delete-user:unlink-contact" | "delete-user:delete-credentials" | "create-invoice:invoice-to-orders" | "update-invoice:status-to-orders" | "update-order:items-to-invoices" | "update-order:status-to-invoices" | "create-settlement:settlement-to-invoice" | "reverse-settlement:reverser-to-invoice" | "reverse-settlement:release-to-credit-note" | "close-invoice:closure-to-invoice" | "sync-xero-settlement:xero-to-settlements" | "sync-xero-settlement:settlements-to-invoice" | "void-invoice:reap-settlements" | "void-invoice:append-void-settlement" | "void-invoice-from-xero:reap-settlements" | "void-invoice-from-xero:append-void-settlement" | "void-invoice-from-cancel:reap-settlements" | "void-invoice-from-cancel:append-void-settlement" | "void-invoice-from-edit:reap-settlements" | "void-invoice-from-edit:append-void-settlement" | "create-credit-note:number-from-counter" | "create-credit-note:posting-account" | "update-credit-note:note-to-orders" | "allocate-credit-note:note-to-settlements" | "allocate-credit-note:settlements-to-invoices" | "create-settlement:settlement-to-bill" | "reverse-settlement:reverser-to-bill" | "reverse-settlement:release-to-purchase-credit" | "close-invoice:closure-to-bill" | "sync-xero-settlement:xero-to-bill-settlements" | "sync-xero-settlement:settlements-to-bill" | "sync-xero-settlement:settlements-to-purchase-credit" | "sync-xero-settlement:settlements-to-credit-note" | "void-invoice:reap-bill-settlements" | "void-invoice:append-bill-void-settlement" | "void-invoice-from-xero:reap-bill-settlements" | "void-invoice-from-xero:append-bill-void-settlement" | "void-invoice-from-xero:settlements-to-purchase-credit" | "void-invoice-from-cancel:reap-bill-settlements" | "void-invoice-from-cancel:append-bill-void-settlement" | "void-invoice-from-edit:reap-bill-settlements" | "void-invoice-from-edit:append-bill-void-settlement" | "allocate-credit-note:purchase-credit-to-settlements" | "allocate-credit-note:settlements-to-bill" | "allocate-credit-note:settlements-to-purchase-credit" | "record-credit-note-refund:purchase-credit-refund-to-settlements" | "record-credit-note-refund:settlements-to-purchase-credit" | "sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-purchase-credit" | "reverse-credit-note-refund:purchase-credit-reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-purchase-credit" | "allocate-credit-note:remaining-credit" | "void-credit-note:status" | "void-credit-note-from-xero:void-to-settlements" | "void-credit-note-from-xero:settlements-to-invoices" | "void-credit-note-from-xero:settlements-to-credit-note" | "void-credit-note-from-xero:purchase-credit-void-to-settlements" | "void-credit-note-from-xero:settlements-to-bill" | "void-credit-note-from-xero:settlements-to-purchase-credit" | "record-credit-note-refund:refund-to-settlements" | "record-credit-note-refund:settlements-to-credit-note" | "sync-xero-credit-note-refunds:xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-credit-note" | "reverse-credit-note-refund:reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-credit-note" | "update-fulfillment-items:items-self" | "update-fulfillment-items:fulfillment-to-cards" | "update-fulfillment-items:fulfillment-to-bookings" | "update-fulfillment-destinations:pairs-self" | "update-fulfillment-destinations:fulfillment-to-cards" | "create-fulfillment-exchange:leg-self" | "create-fulfillment-exchange:fulfillment-to-cards" | "reset-fulfillment:rebuild-from-order" | "reset-fulfillment:fulfillment-to-cards" | "reconcile-fulfillment-cards:fulfillment-to-cards" | "reconcile-order-from-invoices:invoices-to-fulfillments" | "reconcile-order-from-invoices:fulfillments-to-bookings" | "create-tax-rate:recompute-live-orders" | "create-tax-rate:recompute-live-invoices" | "update-tax-class:name-to-products" | "update-tax-class:name-to-webshop-products" | "update-tax-class:codes-recompute-live-orders" | "update-tax-class:codes-recompute-live-invoices" | "update-product:tax-class-to-live-orders" | "update-product:tax-class-to-components" | "update-product:tax-class-to-webshop-components" | "update-tag:name-to-products" | "delete-tag:remove-from-products" | "update-tracking-category:name-to-products" | "update-location-type:capacities-to-locations" | "update-location:name-to-inventory-ledgers" | "update-location:placement-to-inventory-ledgers" | "update-location:name-to-bookings" | "update-location:name-to-out-of-service" | "update-location:name-to-transactions" | "update-location:default-name-to-store" | "holiday-definition:materialize-dates" | "holiday-dates:rematerialize-snapshot" | "holiday-change:recompute-draft-orders" | "holiday-change:recompute-draft-invoices" | "holiday-change:recompute-draft-purchases" | "holiday-change:recompute-draft-bills" | "create-store:unset-sibling-defaults" | "update-store:unset-sibling-defaults" | "update-store:deactivate-locations" | "create-location:default-location-to-store" | "update-location:set-default-to-store" | "set-location-product-default:clear-sibling-defaults" | "cowrite-thread:orders-to-thread" | "cowrite-thread:thread-to-orders" | "cowrite-thread:invoices-to-thread" | "cowrite-thread:thread-to-invoices" | "cowrite-thread:contacts-to-thread" | "cowrite-thread:thread-to-contacts" | "cowrite-thread:organizations-to-thread" | "cowrite-thread:thread-to-organizations" | "cowrite-thread:products-to-thread" | "cowrite-thread:thread-to-products" | "cowrite-thread:roles-to-thread" | "cowrite-thread:thread-to-roles" | "cowrite-thread:out-of-service-to-thread" | "cowrite-thread:thread-to-out-of-service" | "cowrite-thread:credit-notes-to-thread" | "cowrite-thread:thread-to-credit-notes" | "cowrite-thread:purchases-to-thread" | "cowrite-thread:thread-to-purchases" | "cowrite-thread:purchase-bills-to-thread" | "cowrite-thread:thread-to-purchase-bills" | "cowrite-thread:purchase-credits-to-thread" | "cowrite-thread:thread-to-purchase-credits" | "create-comment:thread-to-comment" | "create-comment:comment-to-thread" | "delete-comment:comment-to-thread" | "cowrite-thread:cards-to-thread" | "cowrite-thread:thread-to-cards" | "delete-card:cascade-thread" | "delete-card:cascade-comments" | "create-template:thread" | "create-template:thread-to-family" | "manage-draft:family-rollup" | "manage-draft:component-family-rollup" | "manage-draft:version-to-thread" | "manage-draft:thread-to-version" | "publish-template:seq" | "publish-template:version-flip" | "publish-template:family-rollup" | "publish-template:component-family-rollup" | "create-recurrence:fan-out-cards" | "materialize-horizon:fan-out-cards" | "update-recurrence:fan-out-prototype" | "update-recurrence:rematerialize-future" | "delete-recurrence:fan-out-cards" | "update-card-scope-following:cascade-future-siblings" | "update-card-scope-all:update-recurrence-prototype" | "update-card-scope-all:cascade-siblings" | "delete-card-scope-this:append-exception-date" | "delete-card-scope-following:cascade-future-siblings" | "delete-card-scope-following:truncate-recurrence" | "delete-card-scope-all:cascade-siblings" | "delete-card-scope-all:delete-recurrence" | "generate-invoice-pdf:upload-to-worklist" | "generate-quote-pdf:upload-to-worklist" | "generate-statement-pdf:upload-to-worklist" | "stock:ledger-to-stock" | "stock:bookings-to-stock" | "stock:oos-to-stock" | "stock:inbound-bookings-to-stock" | "stock:seed-ledger-to-stock" | "units:transactions-to-roster" | "units:transactions-to-units" | "units:product-to-roster" | "units:product-to-units" | "units:product-to-bookings" | "units:product-to-out-of-service" | "units:product-to-enroll-movement" | "create-units:product-to-units";
+type RuleId = "create-order:org-to-order" | "create-order:products-to-order-items" | "create-order:order-self-derive" | "create-order:order-to-bookings" | "create-order:ledger-to-bookings" | "create-order:fulfillment-to-cards" | "create-order:order-to-fulfillment" | "update-order:org-to-order" | "update-order:order-self-derive" | "update-order:order-to-bookings" | "update-order:grain-carry-to-bookings" | "update-order:bookings-to-order" | "custody-transfer:bookings-to-transactions" | "update-order:grain-carry-to-transactions" | "update-order:order-to-row-moves" | "update-order:row-moves-to-out-of-service" | "update-order:row-moves-to-bookings" | "custody-transfer:bookings-to-out-of-service" | "update-order:ledger-to-bookings" | "update-order:fulfillment-to-cards" | "update-order:order-to-fulfillment" | "finalize-order:order-to-bookings" | "update-booking:booking-to-self" | "update-booking:booking-to-out-of-service" | "update-booking:booking-to-transactions" | "update-booking:transactions-to-ledger" | "update-booking:transactions-to-locations" | "update-booking:booking-to-order" | "update-booking:booking-to-cards" | "extend-rental:rebook-to-bookings" | "extend-rental:bookings-to-transactions" | "undo-extend-rental:rebook-to-bookings" | "undo-extend-rental:bookings-to-transactions" | "extend-subrent:rebook-to-inbound-bookings" | "extend-subrent:inbound-bookings-to-transactions" | "undo-extend-subrent:rebook-to-inbound-bookings" | "undo-extend-subrent:inbound-bookings-to-transactions" | "update-purchase:purchase-to-bills" | "update-purchase:status-to-bills" | "update-purchase:purchase-to-row-moves" | "update-purchase:row-moves-to-out-of-service" | "update-purchase:row-moves-to-bookings" | "create-purchase-bill:bill-to-purchase" | "create-purchase-bill:bill-to-settlements" | "update-purchase-bill:status-to-purchases" | "update-purchase-bill:rows-to-purchase-credits" | "update-purchase:bill-rows-to-purchase-credits" | "resync-purchase-bill:rows-to-purchase-credits" | "update-purchase-credit:status-to-purchases" | "purchase-card:purchases-to-card" | "purchase-custody:purchase-to-receipt" | "purchase-custody:receipt-to-inbound-bookings" | "purchase-custody:inbound-bookings-to-purchase" | "update-inbound-booking:booking-to-transactions" | "update-inbound-booking:booking-to-out-of-service" | "create-receipt-exchange:leg-self" | "update-out-of-service-record:record-to-inbound-booking" | "buy-return:purchases-to-postings" | "update-receipt-items:items-self" | "update-receipt-destinations:pairs-self" | "reset-receipt:rebuild-from-purchase" | "reconcile-purchase-from-bills:bills-to-receipts" | "put-away-rider:bookings-to-bookings" | "put-away-rider:bookings-to-transactions" | "hire-custody:bookings-to-bookings" | "hire-custody:bookings-to-transactions" | "hire-custody:bookings-to-out-of-service" | "hire-custody:record-to-bookings" | "hire-custody:owner-to-bookings" | "create-out-of-service-record:sources-to-record" | "create-out-of-service-record:products-to-record" | "create-out-of-service-record:record-to-transactions" | "create-out-of-service-record:transactions-to-ledger" | "update-out-of-service-record:record-to-transactions" | "update-out-of-service-record:record-to-record" | "update-out-of-service-record:transactions-to-ledger" | "reclassify-out-of-service-record:record-to-booking" | "reclassify-out-of-service-record:record-to-record" | "create-transaction:transaction-to-ledger" | "create-transaction:transaction-to-locations" | "reverse-transaction:transaction-to-ledger" | "reverse-transaction:transaction-to-locations" | "reclass-stock:transaction-to-ledger" | "reclass-stock:transaction-to-locations" | "reverse-stock-reclass:transaction-to-ledger" | "reverse-stock-reclass:transaction-to-locations" | "create-store-transfer:transaction-to-ledger" | "create-store-transfer:transaction-to-locations" | "create-store-transfer:transaction-to-out-of-service" | "create-store-transfer:transaction-to-bookings" | "create-product:product-to-tags" | "create-product:product-to-tracking-categories" | "create-product:product-to-components" | "create-product:product-to-ledger" | "create-product:product-to-webshop" | "update-product:catalog-to-components" | "update-product:components-to-components" | "update-product:component-entry-to-parents" | "update-product:name-to-locations" | "update-product:name-to-tags" | "update-product:name-to-tracking-categories" | "update-product:name-to-out-of-service" | "update-product:to-webshop" | "update-product:to-linked-twin" | "update-product:linked-twin-to-webshop" | "update-product:linked-twin-to-tracking-categories" | "update-product:tags-to-tags" | "update-product:tracking-category-change" | "update-product:tracking-category-to-components" | "update-product:stock-method-change" | "update-product:stock-method-to-count-movement" | "update-product:type-change" | "update-product:price-to-components" | "update-product:price-to-webshop-components" | "update-product:product-to-draft-orders" | "create-org:org-to-contacts" | "create-org:node-to-tree" | "create-org:mint-derived-project" | "merge-org:loser-to-orders" | "merge-org:loser-to-invoices" | "merge-org:loser-to-credit-notes" | "merge-org:loser-to-settlements" | "merge-org:loser-to-bookings" | "merge-org:loser-to-fulfillments" | "merge-org:loser-to-cards" | "merge-org:loser-to-out-of-service" | "merge-org:loser-to-contacts" | "merge-org:activity-to-survivor" | "merge-org:merged-from-to-survivor" | "merge-org:delete-loser" | "merge-org:tombstone-loser" | "merge-org:merged-to-to-tombstones" | "merge-org:tombstone-parent" | "merge-org:thread-comments-to-survivor" | "update-department-type:name-to-departments" | "update-org:name-to-orders" | "update-org:billing-to-orders" | "update-org:name-to-invoices" | "update-org:name-to-bookings" | "update-org:name-to-fulfillments" | "update-org:name-to-cards" | "update-org:billing-to-invoices" | "update-org:tax-axes-to-orders" | "update-org:contacts-change" | "update-org:name-to-descendants" | "reparent-destination:tree-to-node" | "reparent-destination:place-name-to-units" | "reparent-org:tree-to-descendants" | "reparent-org:activity-to-new-ancestors" | "stamp-org-activity:orders-to-organizations" | "stamp-org-activity:invoices-to-organizations" | "create-contact:contact-to-orgs" | "create-contact:link-to-user" | "update-contact:name-to-orgs" | "update-contact:name-to-orders" | "update-contact:phones-to-orders" | "update-contact:name-to-fulfillments" | "update-contact:phones-to-fulfillments" | "update-contact:name-to-invoices" | "update-contact:phones-to-invoices" | "update-contact:orgs-change" | "update-contact:name-to-user" | "create-user:store-credentials" | "create-user:link-to-contact" | "update-user:name-to-contact" | "update-user:name-to-actor-refs" | "delete-user:unlink-contact" | "delete-user:delete-credentials" | "create-invoice:invoice-to-orders" | "update-invoice:status-to-orders" | "update-invoice:rows-to-credit-notes" | "update-order:invoice-rows-to-credit-notes" | "update-order:items-to-invoices" | "update-order:status-to-invoices" | "create-settlement:settlement-to-invoice" | "reverse-settlement:reverser-to-invoice" | "reverse-settlement:release-to-credit-note" | "close-invoice:closure-to-invoice" | "sync-xero-settlement:xero-to-settlements" | "sync-xero-settlement:settlements-to-invoice" | "void-invoice:reap-settlements" | "void-invoice:append-void-settlement" | "void-invoice-from-xero:reap-settlements" | "void-invoice-from-xero:append-void-settlement" | "void-invoice-from-cancel:reap-settlements" | "void-invoice-from-cancel:append-void-settlement" | "void-invoice-from-edit:reap-settlements" | "void-invoice-from-edit:append-void-settlement" | "create-credit-note:number-from-counter" | "create-credit-note:posting-account" | "update-credit-note:note-to-orders" | "allocate-credit-note:note-to-settlements" | "allocate-credit-note:settlements-to-invoices" | "create-settlement:settlement-to-bill" | "reverse-settlement:reverser-to-bill" | "reverse-settlement:release-to-purchase-credit" | "close-invoice:closure-to-bill" | "sync-xero-settlement:xero-to-bill-settlements" | "sync-xero-settlement:settlements-to-bill" | "sync-xero-settlement:settlements-to-purchase-credit" | "sync-xero-settlement:settlements-to-credit-note" | "void-invoice:reap-bill-settlements" | "void-invoice:append-bill-void-settlement" | "void-invoice-from-xero:reap-bill-settlements" | "void-invoice-from-xero:append-bill-void-settlement" | "void-invoice-from-xero:settlements-to-purchase-credit" | "void-invoice-from-cancel:reap-bill-settlements" | "void-invoice-from-cancel:append-bill-void-settlement" | "void-invoice-from-edit:reap-bill-settlements" | "void-invoice-from-edit:append-bill-void-settlement" | "allocate-credit-note:purchase-credit-to-settlements" | "allocate-credit-note:settlements-to-bill" | "allocate-credit-note:settlements-to-purchase-credit" | "record-credit-note-refund:purchase-credit-refund-to-settlements" | "record-credit-note-refund:settlements-to-purchase-credit" | "sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-purchase-credit" | "reverse-credit-note-refund:purchase-credit-reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-purchase-credit" | "allocate-credit-note:remaining-credit" | "void-credit-note:status" | "void-credit-note-from-xero:void-to-settlements" | "void-credit-note-from-xero:settlements-to-invoices" | "void-credit-note-from-xero:settlements-to-credit-note" | "void-credit-note-from-xero:purchase-credit-void-to-settlements" | "void-credit-note-from-xero:settlements-to-bill" | "void-credit-note-from-xero:settlements-to-purchase-credit" | "record-credit-note-refund:refund-to-settlements" | "record-credit-note-refund:settlements-to-credit-note" | "sync-xero-credit-note-refunds:xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-credit-note" | "reverse-credit-note-refund:reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-credit-note" | "update-fulfillment-items:items-self" | "update-fulfillment-items:fulfillment-to-cards" | "update-fulfillment-items:fulfillment-to-bookings" | "update-fulfillment-destinations:pairs-self" | "update-fulfillment-destinations:fulfillment-to-cards" | "create-fulfillment-exchange:leg-self" | "create-fulfillment-exchange:fulfillment-to-cards" | "reset-fulfillment:rebuild-from-order" | "reset-fulfillment:fulfillment-to-cards" | "reconcile-fulfillment-cards:fulfillment-to-cards" | "reconcile-order-from-invoices:invoices-to-fulfillments" | "reconcile-order-from-invoices:fulfillments-to-bookings" | "create-tax-rate:recompute-live-orders" | "create-tax-rate:recompute-live-invoices" | "update-tax-class:name-to-products" | "update-tax-class:name-to-webshop-products" | "update-tax-class:codes-recompute-live-orders" | "update-tax-class:codes-recompute-live-invoices" | "update-product:tax-class-to-live-orders" | "update-product:tax-class-to-components" | "update-product:tax-class-to-webshop-components" | "update-tag:name-to-products" | "delete-tag:remove-from-products" | "update-tracking-category:name-to-products" | "update-location-type:capacities-to-locations" | "update-location:name-to-inventory-ledgers" | "update-location:placement-to-inventory-ledgers" | "update-location:name-to-bookings" | "update-location:name-to-out-of-service" | "update-location:name-to-transactions" | "update-location:default-name-to-store" | "holiday-definition:materialize-dates" | "holiday-dates:rematerialize-snapshot" | "holiday-change:recompute-draft-orders" | "holiday-change:recompute-draft-invoices" | "holiday-change:recompute-draft-purchases" | "holiday-change:recompute-draft-bills" | "create-store:unset-sibling-defaults" | "update-store:unset-sibling-defaults" | "update-store:deactivate-locations" | "create-location:default-location-to-store" | "update-location:set-default-to-store" | "set-location-product-default:clear-sibling-defaults" | "cowrite-thread:orders-to-thread" | "cowrite-thread:thread-to-orders" | "cowrite-thread:invoices-to-thread" | "cowrite-thread:thread-to-invoices" | "cowrite-thread:contacts-to-thread" | "cowrite-thread:thread-to-contacts" | "cowrite-thread:organizations-to-thread" | "cowrite-thread:thread-to-organizations" | "cowrite-thread:products-to-thread" | "cowrite-thread:thread-to-products" | "cowrite-thread:roles-to-thread" | "cowrite-thread:thread-to-roles" | "cowrite-thread:out-of-service-to-thread" | "cowrite-thread:thread-to-out-of-service" | "cowrite-thread:credit-notes-to-thread" | "cowrite-thread:thread-to-credit-notes" | "cowrite-thread:purchases-to-thread" | "cowrite-thread:thread-to-purchases" | "cowrite-thread:purchase-bills-to-thread" | "cowrite-thread:thread-to-purchase-bills" | "cowrite-thread:purchase-credits-to-thread" | "cowrite-thread:thread-to-purchase-credits" | "create-comment:thread-to-comment" | "create-comment:comment-to-thread" | "delete-comment:comment-to-thread" | "cowrite-thread:cards-to-thread" | "cowrite-thread:thread-to-cards" | "delete-card:cascade-thread" | "delete-card:cascade-comments" | "create-template:thread" | "create-template:thread-to-family" | "manage-draft:family-rollup" | "manage-draft:component-family-rollup" | "manage-draft:version-to-thread" | "manage-draft:thread-to-version" | "publish-template:seq" | "publish-template:version-flip" | "publish-template:family-rollup" | "publish-template:component-family-rollup" | "create-recurrence:fan-out-cards" | "materialize-horizon:fan-out-cards" | "update-recurrence:fan-out-prototype" | "update-recurrence:rematerialize-future" | "delete-recurrence:fan-out-cards" | "update-card-scope-following:cascade-future-siblings" | "update-card-scope-all:update-recurrence-prototype" | "update-card-scope-all:cascade-siblings" | "delete-card-scope-this:append-exception-date" | "delete-card-scope-following:cascade-future-siblings" | "delete-card-scope-following:truncate-recurrence" | "delete-card-scope-all:cascade-siblings" | "delete-card-scope-all:delete-recurrence" | "generate-invoice-pdf:upload-to-worklist" | "generate-quote-pdf:upload-to-worklist" | "generate-statement-pdf:upload-to-worklist" | "stock:ledger-to-stock" | "stock:bookings-to-stock" | "stock:oos-to-stock" | "stock:inbound-bookings-to-stock" | "stock:seed-ledger-to-stock" | "units:transactions-to-roster" | "units:transactions-to-units" | "units:product-to-roster" | "units:product-to-units" | "units:product-to-bookings" | "units:product-to-out-of-service" | "units:product-to-enroll-movement" | "create-units:product-to-units";
 ```
 
 ### `SEEDED_ROLE_NAMES`
@@ -19086,9 +19087,28 @@ A pair's scope is its `uid_source`, one key on both sides (ruling 109).
 {@link InvoiceStatusContract.live_in_xero}, so an issued, part-paid, paid or
 credited invoice or bill, never a `draft` or a `void` one, on BOTH sides (one
 vocabulary). One-document-model ruling 162: a draft still counts as BILLED in
-remaining-to-bill (the fold's own liveness, `status !== "void"`), but no credit
+remaining-to-bill (the fold's own liveness, {@link billingIsLive}), but no credit
 draws on it; edit the draft instead. A status outside the vocabulary answers
 `false`.
+
+### `billingIsLive(billing: typeLiteral): boolean`
+
+**Is this billing document live — do its lines count as billed?** One rule for
+an invoice and a bill (billing ruling 279), and the one spelling of "not void":
+{@link InvoiceStatusContract.counts_as_billed}. A status outside the vocabulary
+answers `false`, as {@link billingInCreditPool} does.
+
+### `billingIsOwed(billing: typeLiteral): boolean`
+
+**Is money owed on this billing document?** — it is on the account
+({@link billingOnAccount}) and something is due. The aging population.
+
+### `billingOnAccount(billing: typeLiteral): boolean`
+
+**Does this billing document belong on an account statement?** — it was issued
+(core#139, owner ruling 1 of 2026-12-12): {@link InvoiceStatusContract.reached_xero}.
+A draft is off it, because the counterparty was never sent one. A `void` stays
+ON it, so its retraction prints beside it and the two net to zero.
 
 ### `billsOutOfService(line: OutOfServiceLinkCarrier): boolean`
 
@@ -21114,7 +21134,7 @@ deliberately shorter than the transaction name (`create-org:*` under
 `create-organization`). Read the prefix as a namespace, never as a join key.
 
 ```ts
-type RuleId = "create-order:org-to-order" | "create-order:products-to-order-items" | "create-order:order-self-derive" | "create-order:order-to-bookings" | "create-order:ledger-to-bookings" | "create-order:fulfillment-to-cards" | "create-order:order-to-fulfillment" | "update-order:org-to-order" | "update-order:order-self-derive" | "update-order:order-to-bookings" | "update-order:grain-carry-to-bookings" | "update-order:bookings-to-order" | "custody-transfer:bookings-to-transactions" | "update-order:grain-carry-to-transactions" | "update-order:order-to-row-moves" | "update-order:row-moves-to-out-of-service" | "update-order:row-moves-to-bookings" | "custody-transfer:bookings-to-out-of-service" | "update-order:ledger-to-bookings" | "update-order:fulfillment-to-cards" | "update-order:order-to-fulfillment" | "finalize-order:order-to-bookings" | "update-booking:booking-to-self" | "update-booking:booking-to-out-of-service" | "update-booking:booking-to-transactions" | "update-booking:transactions-to-ledger" | "update-booking:transactions-to-locations" | "update-booking:booking-to-order" | "update-booking:booking-to-cards" | "extend-rental:rebook-to-bookings" | "extend-rental:bookings-to-transactions" | "undo-extend-rental:rebook-to-bookings" | "undo-extend-rental:bookings-to-transactions" | "extend-subrent:rebook-to-inbound-bookings" | "extend-subrent:inbound-bookings-to-transactions" | "undo-extend-subrent:rebook-to-inbound-bookings" | "undo-extend-subrent:inbound-bookings-to-transactions" | "update-purchase:purchase-to-bills" | "update-purchase:status-to-bills" | "update-purchase:purchase-to-row-moves" | "update-purchase:row-moves-to-out-of-service" | "update-purchase:row-moves-to-bookings" | "create-purchase-bill:bill-to-purchase" | "create-purchase-bill:bill-to-settlements" | "update-purchase-bill:status-to-purchases" | "update-purchase-credit:status-to-purchases" | "purchase-card:purchases-to-card" | "purchase-custody:purchase-to-receipt" | "purchase-custody:receipt-to-inbound-bookings" | "purchase-custody:inbound-bookings-to-purchase" | "update-inbound-booking:booking-to-transactions" | "update-inbound-booking:booking-to-out-of-service" | "create-receipt-exchange:leg-self" | "update-out-of-service-record:record-to-inbound-booking" | "buy-return:purchases-to-postings" | "update-receipt-items:items-self" | "update-receipt-destinations:pairs-self" | "reset-receipt:rebuild-from-purchase" | "reconcile-purchase-from-bills:bills-to-receipts" | "put-away-rider:bookings-to-bookings" | "put-away-rider:bookings-to-transactions" | "hire-custody:bookings-to-bookings" | "hire-custody:bookings-to-transactions" | "hire-custody:bookings-to-out-of-service" | "hire-custody:record-to-bookings" | "hire-custody:owner-to-bookings" | "create-out-of-service-record:sources-to-record" | "create-out-of-service-record:products-to-record" | "create-out-of-service-record:record-to-transactions" | "create-out-of-service-record:transactions-to-ledger" | "update-out-of-service-record:record-to-transactions" | "update-out-of-service-record:record-to-record" | "update-out-of-service-record:transactions-to-ledger" | "reclassify-out-of-service-record:record-to-booking" | "reclassify-out-of-service-record:record-to-record" | "create-transaction:transaction-to-ledger" | "create-transaction:transaction-to-locations" | "reverse-transaction:transaction-to-ledger" | "reverse-transaction:transaction-to-locations" | "reclass-stock:transaction-to-ledger" | "reclass-stock:transaction-to-locations" | "reverse-stock-reclass:transaction-to-ledger" | "reverse-stock-reclass:transaction-to-locations" | "create-store-transfer:transaction-to-ledger" | "create-store-transfer:transaction-to-locations" | "create-store-transfer:transaction-to-out-of-service" | "create-store-transfer:transaction-to-bookings" | "create-product:product-to-tags" | "create-product:product-to-tracking-categories" | "create-product:product-to-components" | "create-product:product-to-ledger" | "create-product:product-to-webshop" | "update-product:catalog-to-components" | "update-product:components-to-components" | "update-product:component-entry-to-parents" | "update-product:name-to-locations" | "update-product:name-to-tags" | "update-product:name-to-tracking-categories" | "update-product:name-to-out-of-service" | "update-product:to-webshop" | "update-product:to-linked-twin" | "update-product:linked-twin-to-webshop" | "update-product:linked-twin-to-tracking-categories" | "update-product:tags-to-tags" | "update-product:tracking-category-change" | "update-product:tracking-category-to-components" | "update-product:stock-method-change" | "update-product:stock-method-to-count-movement" | "update-product:type-change" | "update-product:price-to-components" | "update-product:price-to-webshop-components" | "update-product:product-to-draft-orders" | "create-org:org-to-contacts" | "create-org:node-to-tree" | "create-org:mint-derived-project" | "merge-org:loser-to-orders" | "merge-org:loser-to-invoices" | "merge-org:loser-to-credit-notes" | "merge-org:loser-to-settlements" | "merge-org:loser-to-bookings" | "merge-org:loser-to-fulfillments" | "merge-org:loser-to-cards" | "merge-org:loser-to-out-of-service" | "merge-org:loser-to-contacts" | "merge-org:activity-to-survivor" | "merge-org:merged-from-to-survivor" | "merge-org:delete-loser" | "merge-org:tombstone-loser" | "merge-org:merged-to-to-tombstones" | "merge-org:tombstone-parent" | "merge-org:thread-comments-to-survivor" | "update-department-type:name-to-departments" | "update-org:name-to-orders" | "update-org:billing-to-orders" | "update-org:name-to-invoices" | "update-org:name-to-bookings" | "update-org:name-to-fulfillments" | "update-org:name-to-cards" | "update-org:billing-to-invoices" | "update-org:tax-axes-to-orders" | "update-org:contacts-change" | "update-org:name-to-descendants" | "reparent-destination:tree-to-node" | "reparent-destination:place-name-to-units" | "reparent-org:tree-to-descendants" | "reparent-org:activity-to-new-ancestors" | "stamp-org-activity:orders-to-organizations" | "stamp-org-activity:invoices-to-organizations" | "create-contact:contact-to-orgs" | "create-contact:link-to-user" | "update-contact:name-to-orgs" | "update-contact:name-to-orders" | "update-contact:phones-to-orders" | "update-contact:name-to-fulfillments" | "update-contact:phones-to-fulfillments" | "update-contact:name-to-invoices" | "update-contact:phones-to-invoices" | "update-contact:orgs-change" | "update-contact:name-to-user" | "create-user:store-credentials" | "create-user:link-to-contact" | "update-user:name-to-contact" | "update-user:name-to-actor-refs" | "delete-user:unlink-contact" | "delete-user:delete-credentials" | "create-invoice:invoice-to-orders" | "update-invoice:status-to-orders" | "update-order:items-to-invoices" | "update-order:status-to-invoices" | "create-settlement:settlement-to-invoice" | "reverse-settlement:reverser-to-invoice" | "reverse-settlement:release-to-credit-note" | "close-invoice:closure-to-invoice" | "sync-xero-settlement:xero-to-settlements" | "sync-xero-settlement:settlements-to-invoice" | "void-invoice:reap-settlements" | "void-invoice:append-void-settlement" | "void-invoice-from-xero:reap-settlements" | "void-invoice-from-xero:append-void-settlement" | "void-invoice-from-cancel:reap-settlements" | "void-invoice-from-cancel:append-void-settlement" | "void-invoice-from-edit:reap-settlements" | "void-invoice-from-edit:append-void-settlement" | "create-credit-note:number-from-counter" | "create-credit-note:posting-account" | "update-credit-note:note-to-orders" | "allocate-credit-note:note-to-settlements" | "allocate-credit-note:settlements-to-invoices" | "create-settlement:settlement-to-bill" | "reverse-settlement:reverser-to-bill" | "reverse-settlement:release-to-purchase-credit" | "close-invoice:closure-to-bill" | "sync-xero-settlement:xero-to-bill-settlements" | "sync-xero-settlement:settlements-to-bill" | "sync-xero-settlement:settlements-to-purchase-credit" | "sync-xero-settlement:settlements-to-credit-note" | "void-invoice:reap-bill-settlements" | "void-invoice:append-bill-void-settlement" | "void-invoice-from-xero:reap-bill-settlements" | "void-invoice-from-xero:append-bill-void-settlement" | "void-invoice-from-xero:settlements-to-purchase-credit" | "void-invoice-from-cancel:reap-bill-settlements" | "void-invoice-from-cancel:append-bill-void-settlement" | "void-invoice-from-edit:reap-bill-settlements" | "void-invoice-from-edit:append-bill-void-settlement" | "allocate-credit-note:purchase-credit-to-settlements" | "allocate-credit-note:settlements-to-bill" | "allocate-credit-note:settlements-to-purchase-credit" | "record-credit-note-refund:purchase-credit-refund-to-settlements" | "record-credit-note-refund:settlements-to-purchase-credit" | "sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-purchase-credit" | "reverse-credit-note-refund:purchase-credit-reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-purchase-credit" | "allocate-credit-note:remaining-credit" | "void-credit-note:status" | "void-credit-note-from-xero:void-to-settlements" | "void-credit-note-from-xero:settlements-to-invoices" | "void-credit-note-from-xero:settlements-to-credit-note" | "void-credit-note-from-xero:purchase-credit-void-to-settlements" | "void-credit-note-from-xero:settlements-to-bill" | "void-credit-note-from-xero:settlements-to-purchase-credit" | "record-credit-note-refund:refund-to-settlements" | "record-credit-note-refund:settlements-to-credit-note" | "sync-xero-credit-note-refunds:xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-credit-note" | "reverse-credit-note-refund:reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-credit-note" | "update-fulfillment-items:items-self" | "update-fulfillment-items:fulfillment-to-cards" | "update-fulfillment-items:fulfillment-to-bookings" | "update-fulfillment-destinations:pairs-self" | "update-fulfillment-destinations:fulfillment-to-cards" | "create-fulfillment-exchange:leg-self" | "create-fulfillment-exchange:fulfillment-to-cards" | "reset-fulfillment:rebuild-from-order" | "reset-fulfillment:fulfillment-to-cards" | "reconcile-fulfillment-cards:fulfillment-to-cards" | "reconcile-order-from-invoices:invoices-to-fulfillments" | "reconcile-order-from-invoices:fulfillments-to-bookings" | "create-tax-rate:recompute-live-orders" | "create-tax-rate:recompute-live-invoices" | "update-tax-class:name-to-products" | "update-tax-class:name-to-webshop-products" | "update-tax-class:codes-recompute-live-orders" | "update-tax-class:codes-recompute-live-invoices" | "update-product:tax-class-to-live-orders" | "update-product:tax-class-to-components" | "update-product:tax-class-to-webshop-components" | "update-tag:name-to-products" | "delete-tag:remove-from-products" | "update-tracking-category:name-to-products" | "update-location-type:capacities-to-locations" | "update-location:name-to-inventory-ledgers" | "update-location:placement-to-inventory-ledgers" | "update-location:name-to-bookings" | "update-location:name-to-out-of-service" | "update-location:name-to-transactions" | "update-location:default-name-to-store" | "holiday-definition:materialize-dates" | "holiday-dates:rematerialize-snapshot" | "holiday-change:recompute-draft-orders" | "holiday-change:recompute-draft-invoices" | "holiday-change:recompute-draft-purchases" | "holiday-change:recompute-draft-bills" | "create-store:unset-sibling-defaults" | "update-store:unset-sibling-defaults" | "update-store:deactivate-locations" | "create-location:default-location-to-store" | "update-location:set-default-to-store" | "set-location-product-default:clear-sibling-defaults" | "cowrite-thread:orders-to-thread" | "cowrite-thread:thread-to-orders" | "cowrite-thread:invoices-to-thread" | "cowrite-thread:thread-to-invoices" | "cowrite-thread:contacts-to-thread" | "cowrite-thread:thread-to-contacts" | "cowrite-thread:organizations-to-thread" | "cowrite-thread:thread-to-organizations" | "cowrite-thread:products-to-thread" | "cowrite-thread:thread-to-products" | "cowrite-thread:roles-to-thread" | "cowrite-thread:thread-to-roles" | "cowrite-thread:out-of-service-to-thread" | "cowrite-thread:thread-to-out-of-service" | "cowrite-thread:credit-notes-to-thread" | "cowrite-thread:thread-to-credit-notes" | "cowrite-thread:purchases-to-thread" | "cowrite-thread:thread-to-purchases" | "cowrite-thread:purchase-bills-to-thread" | "cowrite-thread:thread-to-purchase-bills" | "cowrite-thread:purchase-credits-to-thread" | "cowrite-thread:thread-to-purchase-credits" | "create-comment:thread-to-comment" | "create-comment:comment-to-thread" | "delete-comment:comment-to-thread" | "cowrite-thread:cards-to-thread" | "cowrite-thread:thread-to-cards" | "delete-card:cascade-thread" | "delete-card:cascade-comments" | "create-template:thread" | "create-template:thread-to-family" | "manage-draft:family-rollup" | "manage-draft:component-family-rollup" | "manage-draft:version-to-thread" | "manage-draft:thread-to-version" | "publish-template:seq" | "publish-template:version-flip" | "publish-template:family-rollup" | "publish-template:component-family-rollup" | "create-recurrence:fan-out-cards" | "materialize-horizon:fan-out-cards" | "update-recurrence:fan-out-prototype" | "update-recurrence:rematerialize-future" | "delete-recurrence:fan-out-cards" | "update-card-scope-following:cascade-future-siblings" | "update-card-scope-all:update-recurrence-prototype" | "update-card-scope-all:cascade-siblings" | "delete-card-scope-this:append-exception-date" | "delete-card-scope-following:cascade-future-siblings" | "delete-card-scope-following:truncate-recurrence" | "delete-card-scope-all:cascade-siblings" | "delete-card-scope-all:delete-recurrence" | "generate-invoice-pdf:upload-to-worklist" | "generate-quote-pdf:upload-to-worklist" | "generate-statement-pdf:upload-to-worklist" | "stock:ledger-to-stock" | "stock:bookings-to-stock" | "stock:oos-to-stock" | "stock:inbound-bookings-to-stock" | "stock:seed-ledger-to-stock" | "units:transactions-to-roster" | "units:transactions-to-units" | "units:product-to-roster" | "units:product-to-units" | "units:product-to-bookings" | "units:product-to-out-of-service" | "units:product-to-enroll-movement" | "create-units:product-to-units";
+type RuleId = "create-order:org-to-order" | "create-order:products-to-order-items" | "create-order:order-self-derive" | "create-order:order-to-bookings" | "create-order:ledger-to-bookings" | "create-order:fulfillment-to-cards" | "create-order:order-to-fulfillment" | "update-order:org-to-order" | "update-order:order-self-derive" | "update-order:order-to-bookings" | "update-order:grain-carry-to-bookings" | "update-order:bookings-to-order" | "custody-transfer:bookings-to-transactions" | "update-order:grain-carry-to-transactions" | "update-order:order-to-row-moves" | "update-order:row-moves-to-out-of-service" | "update-order:row-moves-to-bookings" | "custody-transfer:bookings-to-out-of-service" | "update-order:ledger-to-bookings" | "update-order:fulfillment-to-cards" | "update-order:order-to-fulfillment" | "finalize-order:order-to-bookings" | "update-booking:booking-to-self" | "update-booking:booking-to-out-of-service" | "update-booking:booking-to-transactions" | "update-booking:transactions-to-ledger" | "update-booking:transactions-to-locations" | "update-booking:booking-to-order" | "update-booking:booking-to-cards" | "extend-rental:rebook-to-bookings" | "extend-rental:bookings-to-transactions" | "undo-extend-rental:rebook-to-bookings" | "undo-extend-rental:bookings-to-transactions" | "extend-subrent:rebook-to-inbound-bookings" | "extend-subrent:inbound-bookings-to-transactions" | "undo-extend-subrent:rebook-to-inbound-bookings" | "undo-extend-subrent:inbound-bookings-to-transactions" | "update-purchase:purchase-to-bills" | "update-purchase:status-to-bills" | "update-purchase:purchase-to-row-moves" | "update-purchase:row-moves-to-out-of-service" | "update-purchase:row-moves-to-bookings" | "create-purchase-bill:bill-to-purchase" | "create-purchase-bill:bill-to-settlements" | "update-purchase-bill:status-to-purchases" | "update-purchase-bill:rows-to-purchase-credits" | "update-purchase:bill-rows-to-purchase-credits" | "resync-purchase-bill:rows-to-purchase-credits" | "update-purchase-credit:status-to-purchases" | "purchase-card:purchases-to-card" | "purchase-custody:purchase-to-receipt" | "purchase-custody:receipt-to-inbound-bookings" | "purchase-custody:inbound-bookings-to-purchase" | "update-inbound-booking:booking-to-transactions" | "update-inbound-booking:booking-to-out-of-service" | "create-receipt-exchange:leg-self" | "update-out-of-service-record:record-to-inbound-booking" | "buy-return:purchases-to-postings" | "update-receipt-items:items-self" | "update-receipt-destinations:pairs-self" | "reset-receipt:rebuild-from-purchase" | "reconcile-purchase-from-bills:bills-to-receipts" | "put-away-rider:bookings-to-bookings" | "put-away-rider:bookings-to-transactions" | "hire-custody:bookings-to-bookings" | "hire-custody:bookings-to-transactions" | "hire-custody:bookings-to-out-of-service" | "hire-custody:record-to-bookings" | "hire-custody:owner-to-bookings" | "create-out-of-service-record:sources-to-record" | "create-out-of-service-record:products-to-record" | "create-out-of-service-record:record-to-transactions" | "create-out-of-service-record:transactions-to-ledger" | "update-out-of-service-record:record-to-transactions" | "update-out-of-service-record:record-to-record" | "update-out-of-service-record:transactions-to-ledger" | "reclassify-out-of-service-record:record-to-booking" | "reclassify-out-of-service-record:record-to-record" | "create-transaction:transaction-to-ledger" | "create-transaction:transaction-to-locations" | "reverse-transaction:transaction-to-ledger" | "reverse-transaction:transaction-to-locations" | "reclass-stock:transaction-to-ledger" | "reclass-stock:transaction-to-locations" | "reverse-stock-reclass:transaction-to-ledger" | "reverse-stock-reclass:transaction-to-locations" | "create-store-transfer:transaction-to-ledger" | "create-store-transfer:transaction-to-locations" | "create-store-transfer:transaction-to-out-of-service" | "create-store-transfer:transaction-to-bookings" | "create-product:product-to-tags" | "create-product:product-to-tracking-categories" | "create-product:product-to-components" | "create-product:product-to-ledger" | "create-product:product-to-webshop" | "update-product:catalog-to-components" | "update-product:components-to-components" | "update-product:component-entry-to-parents" | "update-product:name-to-locations" | "update-product:name-to-tags" | "update-product:name-to-tracking-categories" | "update-product:name-to-out-of-service" | "update-product:to-webshop" | "update-product:to-linked-twin" | "update-product:linked-twin-to-webshop" | "update-product:linked-twin-to-tracking-categories" | "update-product:tags-to-tags" | "update-product:tracking-category-change" | "update-product:tracking-category-to-components" | "update-product:stock-method-change" | "update-product:stock-method-to-count-movement" | "update-product:type-change" | "update-product:price-to-components" | "update-product:price-to-webshop-components" | "update-product:product-to-draft-orders" | "create-org:org-to-contacts" | "create-org:node-to-tree" | "create-org:mint-derived-project" | "merge-org:loser-to-orders" | "merge-org:loser-to-invoices" | "merge-org:loser-to-credit-notes" | "merge-org:loser-to-settlements" | "merge-org:loser-to-bookings" | "merge-org:loser-to-fulfillments" | "merge-org:loser-to-cards" | "merge-org:loser-to-out-of-service" | "merge-org:loser-to-contacts" | "merge-org:activity-to-survivor" | "merge-org:merged-from-to-survivor" | "merge-org:delete-loser" | "merge-org:tombstone-loser" | "merge-org:merged-to-to-tombstones" | "merge-org:tombstone-parent" | "merge-org:thread-comments-to-survivor" | "update-department-type:name-to-departments" | "update-org:name-to-orders" | "update-org:billing-to-orders" | "update-org:name-to-invoices" | "update-org:name-to-bookings" | "update-org:name-to-fulfillments" | "update-org:name-to-cards" | "update-org:billing-to-invoices" | "update-org:tax-axes-to-orders" | "update-org:contacts-change" | "update-org:name-to-descendants" | "reparent-destination:tree-to-node" | "reparent-destination:place-name-to-units" | "reparent-org:tree-to-descendants" | "reparent-org:activity-to-new-ancestors" | "stamp-org-activity:orders-to-organizations" | "stamp-org-activity:invoices-to-organizations" | "create-contact:contact-to-orgs" | "create-contact:link-to-user" | "update-contact:name-to-orgs" | "update-contact:name-to-orders" | "update-contact:phones-to-orders" | "update-contact:name-to-fulfillments" | "update-contact:phones-to-fulfillments" | "update-contact:name-to-invoices" | "update-contact:phones-to-invoices" | "update-contact:orgs-change" | "update-contact:name-to-user" | "create-user:store-credentials" | "create-user:link-to-contact" | "update-user:name-to-contact" | "update-user:name-to-actor-refs" | "delete-user:unlink-contact" | "delete-user:delete-credentials" | "create-invoice:invoice-to-orders" | "update-invoice:status-to-orders" | "update-invoice:rows-to-credit-notes" | "update-order:invoice-rows-to-credit-notes" | "update-order:items-to-invoices" | "update-order:status-to-invoices" | "create-settlement:settlement-to-invoice" | "reverse-settlement:reverser-to-invoice" | "reverse-settlement:release-to-credit-note" | "close-invoice:closure-to-invoice" | "sync-xero-settlement:xero-to-settlements" | "sync-xero-settlement:settlements-to-invoice" | "void-invoice:reap-settlements" | "void-invoice:append-void-settlement" | "void-invoice-from-xero:reap-settlements" | "void-invoice-from-xero:append-void-settlement" | "void-invoice-from-cancel:reap-settlements" | "void-invoice-from-cancel:append-void-settlement" | "void-invoice-from-edit:reap-settlements" | "void-invoice-from-edit:append-void-settlement" | "create-credit-note:number-from-counter" | "create-credit-note:posting-account" | "update-credit-note:note-to-orders" | "allocate-credit-note:note-to-settlements" | "allocate-credit-note:settlements-to-invoices" | "create-settlement:settlement-to-bill" | "reverse-settlement:reverser-to-bill" | "reverse-settlement:release-to-purchase-credit" | "close-invoice:closure-to-bill" | "sync-xero-settlement:xero-to-bill-settlements" | "sync-xero-settlement:settlements-to-bill" | "sync-xero-settlement:settlements-to-purchase-credit" | "sync-xero-settlement:settlements-to-credit-note" | "void-invoice:reap-bill-settlements" | "void-invoice:append-bill-void-settlement" | "void-invoice-from-xero:reap-bill-settlements" | "void-invoice-from-xero:append-bill-void-settlement" | "void-invoice-from-xero:settlements-to-purchase-credit" | "void-invoice-from-cancel:reap-bill-settlements" | "void-invoice-from-cancel:append-bill-void-settlement" | "void-invoice-from-edit:reap-bill-settlements" | "void-invoice-from-edit:append-bill-void-settlement" | "allocate-credit-note:purchase-credit-to-settlements" | "allocate-credit-note:settlements-to-bill" | "allocate-credit-note:settlements-to-purchase-credit" | "record-credit-note-refund:purchase-credit-refund-to-settlements" | "record-credit-note-refund:settlements-to-purchase-credit" | "sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-purchase-credit" | "reverse-credit-note-refund:purchase-credit-reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-purchase-credit" | "allocate-credit-note:remaining-credit" | "void-credit-note:status" | "void-credit-note-from-xero:void-to-settlements" | "void-credit-note-from-xero:settlements-to-invoices" | "void-credit-note-from-xero:settlements-to-credit-note" | "void-credit-note-from-xero:purchase-credit-void-to-settlements" | "void-credit-note-from-xero:settlements-to-bill" | "void-credit-note-from-xero:settlements-to-purchase-credit" | "record-credit-note-refund:refund-to-settlements" | "record-credit-note-refund:settlements-to-credit-note" | "sync-xero-credit-note-refunds:xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-credit-note" | "reverse-credit-note-refund:reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-credit-note" | "update-fulfillment-items:items-self" | "update-fulfillment-items:fulfillment-to-cards" | "update-fulfillment-items:fulfillment-to-bookings" | "update-fulfillment-destinations:pairs-self" | "update-fulfillment-destinations:fulfillment-to-cards" | "create-fulfillment-exchange:leg-self" | "create-fulfillment-exchange:fulfillment-to-cards" | "reset-fulfillment:rebuild-from-order" | "reset-fulfillment:fulfillment-to-cards" | "reconcile-fulfillment-cards:fulfillment-to-cards" | "reconcile-order-from-invoices:invoices-to-fulfillments" | "reconcile-order-from-invoices:fulfillments-to-bookings" | "create-tax-rate:recompute-live-orders" | "create-tax-rate:recompute-live-invoices" | "update-tax-class:name-to-products" | "update-tax-class:name-to-webshop-products" | "update-tax-class:codes-recompute-live-orders" | "update-tax-class:codes-recompute-live-invoices" | "update-product:tax-class-to-live-orders" | "update-product:tax-class-to-components" | "update-product:tax-class-to-webshop-components" | "update-tag:name-to-products" | "delete-tag:remove-from-products" | "update-tracking-category:name-to-products" | "update-location-type:capacities-to-locations" | "update-location:name-to-inventory-ledgers" | "update-location:placement-to-inventory-ledgers" | "update-location:name-to-bookings" | "update-location:name-to-out-of-service" | "update-location:name-to-transactions" | "update-location:default-name-to-store" | "holiday-definition:materialize-dates" | "holiday-dates:rematerialize-snapshot" | "holiday-change:recompute-draft-orders" | "holiday-change:recompute-draft-invoices" | "holiday-change:recompute-draft-purchases" | "holiday-change:recompute-draft-bills" | "create-store:unset-sibling-defaults" | "update-store:unset-sibling-defaults" | "update-store:deactivate-locations" | "create-location:default-location-to-store" | "update-location:set-default-to-store" | "set-location-product-default:clear-sibling-defaults" | "cowrite-thread:orders-to-thread" | "cowrite-thread:thread-to-orders" | "cowrite-thread:invoices-to-thread" | "cowrite-thread:thread-to-invoices" | "cowrite-thread:contacts-to-thread" | "cowrite-thread:thread-to-contacts" | "cowrite-thread:organizations-to-thread" | "cowrite-thread:thread-to-organizations" | "cowrite-thread:products-to-thread" | "cowrite-thread:thread-to-products" | "cowrite-thread:roles-to-thread" | "cowrite-thread:thread-to-roles" | "cowrite-thread:out-of-service-to-thread" | "cowrite-thread:thread-to-out-of-service" | "cowrite-thread:credit-notes-to-thread" | "cowrite-thread:thread-to-credit-notes" | "cowrite-thread:purchases-to-thread" | "cowrite-thread:thread-to-purchases" | "cowrite-thread:purchase-bills-to-thread" | "cowrite-thread:thread-to-purchase-bills" | "cowrite-thread:purchase-credits-to-thread" | "cowrite-thread:thread-to-purchase-credits" | "create-comment:thread-to-comment" | "create-comment:comment-to-thread" | "delete-comment:comment-to-thread" | "cowrite-thread:cards-to-thread" | "cowrite-thread:thread-to-cards" | "delete-card:cascade-thread" | "delete-card:cascade-comments" | "create-template:thread" | "create-template:thread-to-family" | "manage-draft:family-rollup" | "manage-draft:component-family-rollup" | "manage-draft:version-to-thread" | "manage-draft:thread-to-version" | "publish-template:seq" | "publish-template:version-flip" | "publish-template:family-rollup" | "publish-template:component-family-rollup" | "create-recurrence:fan-out-cards" | "materialize-horizon:fan-out-cards" | "update-recurrence:fan-out-prototype" | "update-recurrence:rematerialize-future" | "delete-recurrence:fan-out-cards" | "update-card-scope-following:cascade-future-siblings" | "update-card-scope-all:update-recurrence-prototype" | "update-card-scope-all:cascade-siblings" | "delete-card-scope-this:append-exception-date" | "delete-card-scope-following:cascade-future-siblings" | "delete-card-scope-following:truncate-recurrence" | "delete-card-scope-all:cascade-siblings" | "delete-card-scope-all:delete-recurrence" | "generate-invoice-pdf:upload-to-worklist" | "generate-quote-pdf:upload-to-worklist" | "generate-statement-pdf:upload-to-worklist" | "stock:ledger-to-stock" | "stock:bookings-to-stock" | "stock:oos-to-stock" | "stock:inbound-bookings-to-stock" | "stock:seed-ledger-to-stock" | "units:transactions-to-roster" | "units:transactions-to-units" | "units:product-to-roster" | "units:product-to-units" | "units:product-to-bookings" | "units:product-to-out-of-service" | "units:product-to-enroll-movement" | "create-units:product-to-units";
 ```
 
 ### `TransactionDefinition`
@@ -26966,6 +26986,7 @@ interface InvoiceStatusContract {
   settled: boolean;
   accepts_payment: boolean;
   tracks_xero_edits: "always" | "once_pushed" | null;
+  counts_as_billed: boolean;
 }
 ```
 
@@ -27071,9 +27092,28 @@ interface VoidBillingInputType {
 {@link InvoiceStatusContract.live_in_xero}, so an issued, part-paid, paid or
 credited invoice or bill, never a `draft` or a `void` one, on BOTH sides (one
 vocabulary). One-document-model ruling 162: a draft still counts as BILLED in
-remaining-to-bill (the fold's own liveness, `status !== "void"`), but no credit
+remaining-to-bill (the fold's own liveness, {@link billingIsLive}), but no credit
 draws on it; edit the draft instead. A status outside the vocabulary answers
 `false`.
+
+### `billingIsLive(billing: typeLiteral): boolean`
+
+**Is this billing document live — do its lines count as billed?** One rule for
+an invoice and a bill (billing ruling 279), and the one spelling of "not void":
+{@link InvoiceStatusContract.counts_as_billed}. A status outside the vocabulary
+answers `false`, as {@link billingInCreditPool} does.
+
+### `billingIsOwed(billing: typeLiteral): boolean`
+
+**Is money owed on this billing document?** — it is on the account
+({@link billingOnAccount}) and something is due. The aging population.
+
+### `billingOnAccount(billing: typeLiteral): boolean`
+
+**Does this billing document belong on an account statement?** — it was issued
+(core#139, owner ruling 1 of 2026-12-12): {@link InvoiceStatusContract.reached_xero}.
+A draft is off it, because the counterparty was never sent one. A `void` stays
+ON it, so its retraction prints beside it and the two net to zero.
 
 ### `canOperatorTransition(from: string, to: string): boolean`
 
@@ -45908,6 +45948,18 @@ interface RemainingBilling {
 }
 ```
 
+### `RepointableCredit`
+
+A credit document as {@link repointCredits} reads it.
+
+```ts
+interface RepointableCredit {
+  uid: string;
+  status: string;
+  items: readonly object[];
+}
+```
+
 ### `RowCredited`
 
 What live credits already took of one billing row ({@link rowCreditedBefore}).
@@ -45917,6 +45969,18 @@ interface RowCredited {
   quantity: number;
   amount_cents: number;
   counts: TierCount[];
+}
+```
+
+### `StrandedCreditLine`
+
+One live credit line whose billing row has gone, and so has nothing to follow.
+
+```ts
+interface StrandedCreditLine {
+  uid_credit: string;
+  name: string;
+  path: string[];
 }
 ```
 
@@ -46240,6 +46304,38 @@ TIME is its owed extension groups (`LineAccount.remaining.owed`), not this.
 - `billedUnits` — Acted billed units, ≥ 0
 - `returnedUnits` — Units given back that no document need ever bill ({@link returnedUnbilled})
 
+### `repointCredits(stored: typeLiteral, next: readonly parenthesized[], credits: readonly C[]): typeLiteral`
+
+**A credit follows the billing row it names** (core#139, owner ruling 4 of
+2026-12-12) — for an invoice and a bill alike. A credit line names its row by
+PATH, and a path moves with the dividers above it, so a writer that moves rows
+carries each live credit's `path_billing_item` forward, as `repointExchangedFor`
+carries an exchange's. That is IDENTITY, not a decision: the same row, at its
+new position, with the same units already credited from its first.
+
+🔴 **Only the pointer moves.** The credit's own rows and their `path` stay as
+issued: a path is a row identity within ONE document, and the credit records
+where the line stood.
+
+Rows are paired by `pairItemsAcrossRebuild`. A credited row is `stranded`,
+never guessed at, when:
+- it pairs with nothing: deleted, or merged into another row;
+- it left its initiator's block, which would change what the credit is `sources`d from;
+- rows of its uid went missing in the same write and the pairing had to choose
+  which: the survivor may be the uncredited one.
+
+A pointer that named no row before the write was stale already and is left alone.
+
+Pure. The caller writes `credits` in the transaction that writes the billing
+document, bumping each one's `version`, and refuses (`creditedRowRefusal`) or,
+on a sync, skips the document when `stranded` is non-empty.
+
+**Parameters**
+
+- `stored` — The billing document before the write
+- `next` — Its rows as they will be stored, at canonical paths
+- `credits` — Every credit naming the document; void ones are skipped
+
 ### `rowCreditedBefore(billing: typeLiteral, row: Pick<KeyedBillingRow, "path">, notes: readonly typeLiteral[]): RowCredited`
 
 **What the LIVE `notes` (`creditIsLive`, ruling 171) already took of `row`**: whole units
@@ -46326,7 +46422,7 @@ bill** ({@link frozenBillingChanges}). The billing twin of `assertInitiatorEdit`
 apart from `assertBillingAction` because it judges the edited document and not
 an offer. Operator routes only; pass the document as it would be stored, priced.
 
-### `billingLineMoneyAgrees(stored: readonly PathedItem[], next: readonly PathedItem[]): boolean`
+### `billingLineMoneyAgrees(side: Side, stored: readonly PathedItem[], next: readonly PathedItem[]): boolean`
 
 **Do two item arrays charge exactly the same money?** Keyed by `path`, so a
 reorder agrees and a move does not: a path is the row's identity, so a moved
@@ -46586,7 +46682,7 @@ never an `if side`, each entry a domain fact with its reason (ruling 51).
 ```ts
 interface ActionSide {
   nouns: Readonly<Record<DocumentActionRole | "counterparty", string>>;
-  pushCreates: boolean;
+  issueNeedsPlacedLegs: boolean;
   authorship(doc: object): BillingAuthorship;
   takesSettlement(doc: object): boolean;
   trackingReachesXero(doc: object): boolean;
@@ -46896,6 +46992,7 @@ interface OfferBillingCore {
   status: InvoiceStatusType;
   totals: InvoiceSettledTotals & typeLiteral;
   items: readonly OfferRow[];
+  destinations: readonly PlaceablePair[];
   xero_id: string | null;
 }
 ```
@@ -46943,6 +47040,19 @@ A settlement row as `reverse_settlement` reads it.
 
 ```ts
 type OfferSettlement = Pick<Settlement, "uid" | "type" | "reverses" | "xero_id">;
+```
+
+### `OverbillingCreditRequest`
+
+A requested over-billing credit line, as {@link overbillingCreditRefusal} reads it.
+
+```ts
+interface OverbillingCreditRequest {
+  path: readonly string[];
+  name: string;
+  quantity: number;
+  time: boolean;
+}
 ```
 
 ### `RemainingBilling`
@@ -47025,9 +47135,9 @@ routes only.
   with no branch; an empty draft is not offered it (api-cloudrun#1536).
 - `void` — {@link voidRefusal}.
 - `close` — {@link closeRefusal}.
-- `add_payment` — the status `accepts_payment`, something is due and the side
-  takes settlement on it (a card bill does not); `max_cents` is the amount due.
-- `allocate_credit` — the document has credit room (due, and the side takes credit on it).
+- `add_payment` / `allocate_credit` — the document has room ({@link settlementRoom}):
+  the status `accepts_payment`, something is due and the side settles on it (a
+  card bill does not); `max_cents` is the amount due.
 - `reverse_settlement` — one offer per reversible row ({@link reversalRefusal}); a
   $0 document is un-closed by reversing its closure row (ruling 115).
 - `add_credit` — a status live in Xero with credit left on a line ({@link creditableLines}).
@@ -47129,6 +47239,13 @@ both sides (ruling 43's second clause; F15 item 5).
 
 A document not live in Xero offers nothing.
 
+### `creditedRowRefusal(side: Side, stranded: readonly StrandedCreditLine[]): string | null`
+
+Why a write may not remove, merge or re-home these billing rows, or `null` when
+`stranded` is empty: each has a live credit with no row left to follow
+(`repointCredits`). An operator's edit refuses with this; a sync skips the
+document instead, as it skips a frozen one, and the diff shows the difference.
+
 ### `initiatorActionsFor(side: S, initiator: indexedAccess, ctx: InitiatorOfferContext<S>): DocumentActionOffer[]`
 
 **Every action an operator may take on this initiator and its lines.** Per-line
@@ -47180,7 +47297,7 @@ moved across bases. It MAY be removed or reduced (custody unification rulings
 229, 323): a handled row stays on the custody document and a billed one on its
 bill, and the difference is surfaced.
 
-### `issueRefusal(side: Side, doc: Pick<OfferBillingCore, "status" | "items">): string | null`
+### `issueRefusal(side: Side, doc: Pick<OfferBillingCore, "status" | "items" | "destinations">): string | null`
 
 Why an operator may not issue this billing document, or `null` when it may —
 one rule for an invoice and a bill: the status admits `issued`, and the
@@ -47188,17 +47305,34 @@ document holds a line ({@link billingHoldsLines}). A draft may be empty (a
 dividers-only create, api-cloudrun#1536), but Xero keeps a document's
 existing lines when an edit sends none, so an empty one is never issued.
 
+An invoice also names the place of every leg its goods use, which is what
+`InvoiceSchema` refuses past draft (`unplacedEndpoints`): asked here at the
+status it would MOVE to, since a draft reports no gap. Pass the rows and legs
+as they will be stored, so one save may set the address and issue.
+
 ### `lineActionKey(action: DocumentActionId, path: readonly string[]): string`
 
 A per-line offer's key: the action and the line's path, the row identity.
+
+### `overbillingCreditRefusal(side: Side, initiator: typeLiteral, billing: typeLiteral, offer: OverbillingCredits, requested: readonly OverbillingCreditRequest[]): string | null`
+
+**Why an over-billing credit asks for more than the over-billing, or `null`** —
+both sides (core#139). `offer` is the initiator's over-billing
+(`buildOverbillingCreditsFor`), rebuilt inside the create's transaction, so a
+client cannot credit against an offer that has since moved. Requests naming one
+row are SUMMED per kind, as {@link creditRefusal} sums them. Whether the document
+bills that initiator at all is the caller's own check.
 
 ### `pushRefusal(side: S, doc: indexedAccess, status: BillingXeroSyncStatus): string | null`
 
 Why an operator may not ask for this billing document to be pushed to Xero, or
 `null`. One refusal (F15 item 4): a status that tracks Xero edits, a sync
-status Xero is behind on, a document already linked where the side's push
-does not create ({@link ActionSide.pushCreates}), and never a LINKED document
-once settled.
+status Xero is behind on, and never a LINKED document once settled.
+
+An issued document Xero has not got reads `out_of_sync`, so it is offered on
+both sides and the push CREATES it: the remedy for an issue Xero refused
+(core#139; it supersedes billing ruling 279's note that an invoice is "pushed
+by issuing it", which an already-issued one cannot be).
 
 ### `remainingBilling(account: InitiatorAccount): RemainingBilling`
 
@@ -47224,7 +47358,8 @@ ruling 117). One rule, both sides:
 
 1. the status admits a void (`canOperatorTransition`);
 2. not a LINKED document (its money is Xero's: void it in Xero);
-3. nothing paid or credited against it, on the FOLDED totals (ruling 117 —
+3. no money settled against it (`invoiceHasMoneySettlement`, the freeze's own
+   test: a bucket driven NEGATIVE still moved money), on the FOLDED totals (ruling 117 —
    a CFS-recorded payment Xero has not yet seen is still money the operator
    reverses first; release-on-void is how a payment silently disappeared);
 4–5. the CREDIT arms, {@link voidStrandsCreditRefusal}: no live credit would be
@@ -47669,17 +47804,6 @@ interface OrderDestinationSyncResult {
 }
 ```
 
-### `OrderInvoiceCoverage`
-
-```ts
-interface OrderInvoiceCoverage {
-  uninvoiced: LineItem[];
-  unmatched: UnmatchedInvoiceLine[];
-  compared: string[];
-  unaligned: string[];
-}
-```
-
 ### `OrderInvoiceFieldSync`
 
 The context the per-field order → invoice sync needs beyond the documents.
@@ -47909,6 +48033,14 @@ interface ScopedSyncSide {
 }
 ```
 
+### `SettlementBucket`
+
+A billing document's money bucket: where a settlement type's cents are summed.
+
+```ts
+type SettlementBucket = NonNullable<indexedAccess>;
+```
+
 ### `SettlementFoldRow`
 
 A settlement row as the folds read it: what moved, and the refs that say
@@ -48005,17 +48137,6 @@ interface TransactionFeeLineItem {
   type: FromTotalItemType;
   quantity: number;
   price: PriceObject;
-}
-```
-
-### `UnmatchedInvoiceLine`
-
-An invoice line with no counterpart on the order it is scoped to.
-
-```ts
-interface UnmatchedInvoiceLine {
-  invoiceUid: string;
-  item: InvoiceItem;
 }
 ```
 
@@ -48120,9 +48241,24 @@ push's manual seam.
 A card bill's tracking is saved in CFS only (billing ruling 260), so Xero not
 taking it locks nothing.
 
-### `billingIsLive(doc: typeLiteral): boolean`
+### `billingIsLive(billing: typeLiteral): boolean`
 
-**Is this billing document live — not voided?** One rule for an invoice and a bill (billing ruling 279).
+**Is this billing document live — do its lines count as billed?** One rule for
+an invoice and a bill (billing ruling 279), and the one spelling of "not void":
+{@link InvoiceStatusContract.counts_as_billed}. A status outside the vocabulary
+answers `false`, as {@link billingInCreditPool} does.
+
+### `billingIsOwed(billing: typeLiteral): boolean`
+
+**Is money owed on this billing document?** — it is on the account
+({@link billingOnAccount}) and something is due. The aging population.
+
+### `billingOnAccount(billing: typeLiteral): boolean`
+
+**Does this billing document belong on an account statement?** — it was issued
+(core#139, owner ruling 1 of 2026-12-12): {@link InvoiceStatusContract.reached_xero}.
+A draft is off it, because the counterparty was never sent one. A `void` stays
+ON it, so its retraction prints beside it and the two net to zero.
 
 ### `buildInvoiceDestinationDivider(source: typeLiteral, _: unknown): InvoiceDocDestinationItemType`
 
@@ -48222,27 +48358,6 @@ there were three copies.
   ⚠️ This compares INSTANTS; it does not certify the FORM. A raw map is never
   a legal stored value (the `cfs-datetime` skill), and finding one is the
   datetime audit's job and api-cloudrun#1146's, not this comparison's.
-
-### `carryForwardOverrides(rebuiltItems: InvoiceDocItemType[], existingItems: InvoiceItem[]): InvoiceDocItemType[]`
-
-Carry forward invoice-specific overrides from existing items to rebuilt items.
-A rebuilt row takes the {@link INVOICE_ONLY_ITEM_FIELDS} of the existing row it
-PAIRS with — exact path, then `(uid, component ancestry, k)`, then `(uid, k)`
-({@link pairItemsAcrossRebuild}). The field list is not restated here on
-purpose; this delegates to {@link pickInvoiceOnlyFields} so there is one place
-to change.
-
-🔴 **Never by uid alone** (core#129). A uid repeats within one scope — the
-same component standalone and inside a kit, or one sub-kit inside two kits —
-and a uid-keyed map let the LAST occurrence win, stamping one row's
-`substituted_for` onto every row sharing its uid: a doubled substitution offset.
-
-**Parameters**
-
-- `rebuiltItems` — Items rebuilt from the order
-- `existingItems` — Current invoice items (to carry forward overrides from)
-
-**Returns** — Rebuilt items with invoice-specific overrides applied
 
 ### `componentDepthOf(items: readonly typeLiteral[]): fnOrConstructor`
 
@@ -48356,54 +48471,6 @@ parents): a parent and its full subtree occupy a contiguous index range, so
 `getItemSubtreeRange` and `getGroupItems` can rely on path-prefix matching
 alone. A correctly-pathed document is a fixed point. Unconditionally: every
 returned `path` is non-empty and ends in the item's own uid.
-
-### `computeOrderInvoiceCoverage(account: InitiatorAccount): OrderInvoiceCoverage`
-
-**Is this order fully invoiced?** — the ORDER-first, union-across-invoices
-question. It unions every linked invoice, so a line billed on invoice A is
-covered even though invoice B lacks it: prod order #1000 is billed by #2385
-and #2388, neither carries the whole order, and exactly one line is
-genuinely unbilled.
-
-It deliberately says nothing about lines that DIFFER. A matched-but-drifted
-line is covered here and is the diff's subject (`computeDocumentDiffs`);
-measured 2026-08-25 the corpus carries 1,653 drifted lines against 177
-uninvoiced ones, so folding the two would bury this answer in the other's.
-
-**A reader of the account** (one-document-model 6e-0b2 F9): `uninvoiced` is
-every order line with units that no live billing row or reversing credit
-NAMES (`LineAccount.named`, among lines with `ordered > 0`), and `unmatched` is
-the account's `document_only` lines — so the banner, the diff, the remainder
-and the over-billing offer read one fold and cannot disagree about which rows
-are the order's. A substituted line is named by its substitute, a moved line
-by the row that claims it, and a fully credited line by its credit.
-
-⚠️ **`void` invoices are skipped, drafts are NOT.** A draft states the intent
-to bill and is one click from doing so; measured on the whole prod corpus,
-excluding drafts changes the answer on **0** orders, so the simpler rule costs
-nothing. Voiding, by contrast, un-bills — counting a void invoice's lines as
-covered is how an order reads fully invoiced while nobody is being charged.
-
-🔴 **Fail-closed on alignment, and that gate is the difference between a
-signal and an artifact.** The comparison is keyed on `path`, so where the two
-trees disagree structurally no pair is ever compared and EVERY order line
-would report uninvoiced. **966 of 969 prod pairs were unaligned on 2026-08-10**
-(CRMS-authored invoices carried none of their order's `group` dividers), and
-`repair-invoice-structure.ts` took it to 0: alignment is a measurement, not a
-property. If ANY linked scope is unaligned, both lists come back **empty** and
-the uid is in `unaligned`, so the caller renders "not computed". A partial
-union fails in the dangerous direction: an unaligned scope's lines read UNBILLED.
-
-⚠️ **`unmatched` is not a defect count**, and it is the fulfillment projection's
-input, not every row the order lacks: a `replacement`, an out-of-service charge,
-a `transaction_fee`, an extension row and a substitute are billed on purpose
-and are not in it. Nothing in the stored state separates "the order dropped
-this line after it was billed" from "an operator added it on the invoice on
-purpose". `custom-` uids are NOT filtered — that is a presentation judgment.
-
-**Parameters**
-
-- `account` — `accountBilling("receivable", …)` over every invoice linked to the order (live or void) and their credit notes
 
 ### `computePurchaseDocumentItemPaths(items: T[]): T[]`
 
@@ -48859,7 +48926,7 @@ substitution"* — a locked value is what let an order-side reparent resurrect X
 (api-cloudrun#897). The sync is the only place that can do this: it is the one
 caller holding both revisions of the order. Every downstream reader — the wire
 guard, `api-cloudrun/scripts/audit-fulfillment-diff.ts`, `computeDocumentDiffs`,
-{@link computeOrderInvoiceCoverage} — sees only the current order.
+the billing fold — sees only the current order.
 
 **Parameters**
 
@@ -49168,6 +49235,18 @@ re-prices it with `priceDocument` before writing.
 {@link resyncInvoiceLines}' engine, for an invoice and a bill (billing ruling
 268). `targetPaths` omitted snaps the whole scope to the initiator; given, only
 those lines. `resyncRefusal` (`./billing-sync.ts`) says which a document takes.
+
+### `settledCents(totals: Pick<InvoiceSettledTotals, SettlementBucket>): number`
+
+**Everything settled on a billing document** — paid, credited and voided — off
+its STORED totals, so `total_cents − settledCents === amount_due_cents`. It
+reads the buckets and folds nothing: {@link recomputeSettlementTotals} is what
+writes them.
+
+### `settlementTypesOf(bucket: SettlementBucket): SettlementTypeType[]`
+
+**The settlement types that feed one money bucket**, in vocabulary order: a
+payment and its reversal, a credit and its reversal, a void and its reversal.
 
 ### `statedUnitGrossCents(line: StatedPricedLineLike): number | null`
 
@@ -50382,7 +50461,7 @@ degrades to the pre-#897 behaviour rather than to something new.
 The row-level pairing behind {@link mapPathsAcrossRebuild}: exact path, then
 `(uid, component ancestry, k)`, then `(uid, k)` — handed back by OBJECT
 identity, for a caller that carries values from one row onto its counterpart
-rather than translating paths (`carryForwardOverrides`,
+rather than translating paths (the resync's `snapScopeToInitiator`,
 `adoptOrderDividerStructure`, core#129).
 
 ⚠️ **Both sides' paths must be in ONE path space.** The signature is a filter
@@ -52428,7 +52507,7 @@ several directions by two repos.
 
 A substitution makes a document diverge from its order deliberately, and
 every guard over that document has to be relaxed by *exactly* the amount the
-substitution licenses — no more, no less. There are six askers today:
+substitution licenses — no more, no less. There are five askers today:
 
 | asked by | of what | direction |
 |---|---|---|
@@ -52436,9 +52515,8 @@ substitution licenses — no more, no less. There are six askers today:
 | `api-cloudrun/src/services/fulfillmentEdits.ts` — the counterpart guard | a SUBMITTED row with no order line | is it strictly below some substitution's own path? |
 | `api-cloudrun/scripts/audit-fulfillment-diff.ts` | an ORDER line with no fulfillment row | is it at or below some entry's X? |
 | {@link syncOrderToInvoiceSelective} | an ORDER line the invoice does not carry | is it at or below some entry's X? |
-| {@link computeOrderInvoiceCoverage} | an order line with no invoice line | is it at or below some entry's X? |
 
-Four of the five are the same question, and the wire boundary, the audit and
+Four of them are the same question, and the wire boundary, the audit and
 the projection **must** answer it identically — an audit stricter than the
 guard reports correct data as a finding, and one that is looser certifies
 what the guard would have refused. Sharing the predicate is what makes "the
@@ -58248,10 +58326,10 @@ REVERSED view is the billing fold's ({@link purchaseBillingFold}), gated on `rev
 A supplier credit has no draft state, so non-void is "issued or applied",
 exactly AR's netting liveness.
 
-⚠️ Keyed on the pointer as written, which goes stale when the bill row moves
-(owner ruling 22, as `path_billing_item` does on AR): a credit raised before a
-move then no longer counts against the row. The pool cap
-({@link purchaseBillingFold}) still sees it.
+Keyed on the pointer, which every writer that moves a bill row carries forward
+(`repointCredits`, core#139). A pointer left stale names no row, so it counts
+neither here nor in the pool ({@link purchaseBillingFold} reports its credit
+`credits_unkeyed`).
 
 ### `billTotalsBreakdown(priced: DocumentTotalsCore): Required<Pick<indexedAccess, "subtotal_cents" | "subtotal_discounted_cents" | "discount_amount_cents" | "taxes" | "transaction_fees">>`
 

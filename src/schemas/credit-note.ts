@@ -336,7 +336,10 @@ export interface CreditNoteDocLineItem {
    * `path[0] === uid_billing` (ruling 107).
    */
   uid_billing: string | null;
-  /** The `path` of the billing row credited, on its own document (ruling 34); `null` unpointed. */
+  /**
+   * The `path` of the billing row credited, on its own document (ruling 34); `null`
+   * unpointed. It follows the row when a write moves it (`repointCredits`, core#139).
+   */
   path_billing_item: string[] | null;
   /**
    * The first unit of its SOURCE line this line covers (one-document-model ruling
@@ -350,6 +353,9 @@ export interface CreditNoteDocLineItem {
    * The row's identity on this note, self-inclusive (ruling 107):
    * `[uid_billing, ...billing row path]` for a pointed line, `[uid]` for a flat
    * historic one (the F14 migration wrote it on every stored line, 2026-11-18).
+   *
+   * That is where the row stood WHEN CREDITED. If the billing row later moves,
+   * {@link path_billing_item} follows it and this stays as issued (core#139).
    */
   path: string[];
   /**

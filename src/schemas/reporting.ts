@@ -27,12 +27,16 @@
  *
  * ## The one rule that decides membership
  *
- * 🔴 **The aging population is `totals.amount_due_cents > 0`, never a status
- * set.** `INVOICE_STATUS_CONTRACTS` ({@link ./invoice.ts}) deliberately has no
- * `amounts` column, and paging prod killed both candidate rules: `paid ⟹
- * amount_due <= 0` fails on **20 of 813**, `issued ⟹ amount_paid == 0` fails on
- * **75 of 98** (measured 2026-09-07). A status is a workflow position; the
- * balance is a number, and only the number is the receivable.
+ * 🔴 **The aging population is an ISSUED document with something due**
+ * (`billingIsOwed`, {@link ./invoice.ts}; owner, 2026-12-12). The balance says HOW
+ * MUCH is owed and no status stands in for it; the status says only whether the
+ * customer was ever sent the document, so a draft with lines is not a receivable.
+ * A statement takes every issued document, void ones included (`billingOnAccount`):
+ * it replays the journal, where a void nets its invoice to zero.
+ *
+ * This read "never a status set" until then, because stored statuses disagreed
+ * with the balances (2026-09-07). The schemas now refine `status` against the
+ * totals, so that reason is gone.
  *
  * @module
  */

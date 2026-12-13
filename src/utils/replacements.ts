@@ -56,7 +56,7 @@ import {
   outOfServiceEntries,
   type OutOfServiceLinkCarrier,
 } from "../schemas/common.ts";
-import { OOS_BREAKDOWN_KEYS, transitionSlot, oosBucketUnits, OUT_OF_SERVICE_KEYS, type OOSUnitsType, type UnitType } from "../schemas/mod.ts";
+import { billingIsLive, OOS_BREAKDOWN_KEYS, transitionSlot, oosBucketUnits, OUT_OF_SERVICE_KEYS, type OOSUnitsType, type UnitType } from "../schemas/mod.ts";
 
 /**
  * Whether a unit marked into `reason` off `held` may be billed to the customer:
@@ -226,7 +226,7 @@ export function billedOutOfService(
 ): Map<string, number> {
   const billed = new Map<string, number>();
   for (const invoice of invoices) {
-    if (invoice.status === "void" || invoice.uid === excludeInvoiceUid) continue;
+    if (!billingIsLive(invoice) || invoice.uid === excludeInvoiceUid) continue;
     for (const item of invoice.items) {
       for (const entry of outOfServiceEntries(item)) {
         billed.set(entry.uid, (billed.get(entry.uid) ?? 0) + entry.quantity);

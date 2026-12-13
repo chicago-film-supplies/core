@@ -90,8 +90,10 @@ import { interleaveStoredOnlyRows } from "./stored-only-rows.ts";
 import { followStatedParts, type PartSourceLike, requantifyPart } from "./price-document.ts";
 import type { COACodeType, COARevenueType, DocDestinationType, InvoiceDocDestinationType, InvoiceDocItemPriceType, InvoiceDocItemType, InvoiceDocLineItemType, InvoiceDocTotalsType, InvoiceStatusType, JurisdictionType, OrderDocDatesType, InvoiceDocDestinationItemType, SettlementReasonType, SettlementTypeType, SubstitutedForEntryType, PurchaseCreditStatusType } from "../schemas/mod.ts";
 import { fitOutOfServiceEntries } from "./replacements.ts";
-import type { InitiatorAccount } from "./quantityAccounting.ts";
 import {
+  billingIsLive,
+  billingIsOwed,
+  billingOnAccount,
   billsOutOfService,
   COA_REVENUE_CODES,
   creditIsLive,
@@ -106,6 +108,7 @@ import {
   isLineItemType,
   OrderSchema,
   SETTLEMENT_CONTRACTS,
+  type SettlementContract,
   type PurchaseBill,
   type Side,
   SIDE_OF_COLLECTION,
@@ -170,9 +173,8 @@ export interface InvoiceItem extends LineItem {
   crms_id?: number | string | null;
   /**
    * @see `InvoiceDocLineItemType.substituted_for` (manager#414). Declared here as
-   * well as on the stored schema because {@link InvoiceOnlyOverrides} is
-   * `Pick<InvoiceItem, …>` — a member of {@link INVOICE_ONLY_ITEM_FIELDS}
-   * missing from this shadow does not compile.
+   * well as on the stored schema because the sync
+   * and the resync read it off this looser shape.
    */
   substituted_for?: SubstitutedForEntryType[];
   /** @see `InvoiceDocLineItemType.out_of_service` — a `replacement` or `service` line's only, read through `outOfServiceEntries`. */
@@ -350,10 +352,9 @@ export function invoiceStatusTracksXeroEdits(status: string): boolean {
     ?.tracks_xero_edits ?? null) !== null;
 }
 
-/** **Is this billing document live — not voided?** One rule for an invoice and a bill (billing ruling 279). */
-export function billingIsLive(doc: { status: string }): boolean {
-  return doc.status !== "void";
-}
+// The billing role's three population questions, declared beside the status table
+// they read (`schemas/invoice.ts`) and re-exported, as the freeze predicates are.
+export { billingIsLive, billingIsOwed, billingOnAccount };
 
 /**
  * {@link billingIsLive} of a bill. Declared here rather than in
@@ -394,6 +395,32 @@ export function liveSettlements<T extends { uid: string; reverses: string | null
     settlements.map((s) => s.reverses).filter((r): r is string => r !== null),
   );
   return settlements.filter((s) => !reversed.has(s.uid));
+}
+
+/** A billing document's money bucket: where a settlement type's cents are summed. */
+export type SettlementBucket = NonNullable<SettlementContract["sums_into"]>;
+
+/**
+ * **The settlement types that feed one money bucket**, in vocabulary order: a
+ * payment and its reversal, a credit and its reversal, a void and its reversal.
+ */
+export function settlementTypesOf(bucket: SettlementBucket): SettlementTypeType[] {
+  return (Object.keys(SETTLEMENT_CONTRACTS) as SettlementTypeType[]).filter((type) => SETTLEMENT_CONTRACTS[type].sums_into === bucket);
+}
+
+/** Each bucket ONCE: a type and its reversal share one, so a sum per type would count it twice. */
+const SETTLEMENT_BUCKETS: readonly SettlementBucket[] = [
+  ...new Set(Object.values(SETTLEMENT_CONTRACTS).flatMap((c) => c.sums_into ?? [])),
+];
+
+/**
+ * **Everything settled on a billing document** — paid, credited and voided — off
+ * its STORED totals, so `total_cents − settledCents === amount_due_cents`. It
+ * reads the buckets and folds nothing: {@link recomputeSettlementTotals} is what
+ * writes them.
+ */
+export function settledCents(totals: Pick<InvoiceSettledTotals, SettlementBucket>): number {
+  return SETTLEMENT_BUCKETS.reduce((sum, bucket) => sum + totals[bucket], 0);
 }
 
 /**
@@ -656,13 +683,8 @@ export function getXeroUnitAmountFromCents(subtotalCents: number, quantity: numb
 /**
  * The line fields an invoice OWNS rather than inheriting from its order.
  *
- * ONE list. The type ({@link InvoiceOnlyOverrides}), the picker
- * ({@link pickInvoiceOnlyFields}) and the carry-forward
- * ({@link carryForwardOverrides}) are all derived from it — because four
- * hand-maintained copies of one fact is how `crms_id` came to be absent from
- * every one of them while the retired sync badge's comparator compared key
- * sets before values and reported the ENTIRE CRMS-authored corpus
- * `out_of_sync`, with nothing thrown.
+ * ONE list, read by the resync ({@link RECEIVABLE_RESYNC}). Four hand-maintained
+ * copies of it once existed, and `crms_id` was absent from every one.
  *
  * ⚠️ Plain literals, no spread. core#43 is the standing case where JSR's npm
  * `.d.ts` emit TRUNCATED a spread inside an `as const`, and no core gate could
@@ -671,10 +693,10 @@ export function getXeroUnitAmountFromCents(subtotalCents: number, quantity: numb
  * ⭐ **`substituted_for` is a member, and it is the only one that is not
  * merely an override.** The others are values an invoice may hold instead of
  * its order's; this one is the record that the invoice deliberately bills a
- * DIFFERENT product. Being in the list buys the same thing either way —
- * {@link carryForwardOverrides} preserves it across a rebuild. What it does NOT
- * buy is survival of the row itself; that is
- * {@link syncOrderToInvoiceSelective}'s anchor handling.
+ * DIFFERENT product. What being listed does NOT buy is survival of the row
+ * itself; that is {@link syncOrderToInvoiceSelective}'s anchor handling. And a
+ * WHOLE resync drops the claims on every line it restores
+ * ({@link withoutRestoredClaims}): that line bills its own units again.
  */
 const INVOICE_ONLY_ITEM_FIELDS = [
   // ⚠️ `ledger_account` and the tracking category LEFT this list in the
@@ -1014,36 +1036,6 @@ export function pickLinePostingFields(
   };
 }
 
-/**
- * The fields an invoice line may override against its source order line —
- * the type-level twin of {@link INVOICE_ONLY_ITEM_FIELDS}, DERIVED from it
- * rather than restated beside it.
- *
- * Named as its own type because the return of {@link pickInvoiceOnlyFields} is
- * SPREAD over a projected item. `Partial<InvoiceItem>` would let that spread
- * legally overwrite `type`, `uid` or `path` — the row's identity — so the wide
- * type was a licence the function never wanted and does not use.
- */
-type InvoiceOnlyOverrides = Partial<
-  Pick<InvoiceItem, typeof INVOICE_ONLY_ITEM_FIELDS[number]>
->;
-
-/**
- * Pick only invoice-only override fields from an invoice item.
- * Used to carry forward overrides when replacing an item with updated order data.
- *
- * A loop over {@link INVOICE_ONLY_ITEM_FIELDS}, not one `if` per field: the
- * whole point of the tuple is that adding a field here is a single edit.
- */
-function pickInvoiceOnlyFields(item: InvoiceItem): InvoiceOnlyOverrides {
-  const result: Record<string, unknown> = {};
-  const source = item as unknown as Record<string, unknown>;
-  for (const key of INVOICE_ONLY_ITEM_FIELDS) {
-    if (source[key] !== undefined) result[key] = source[key];
-  }
-  return result as InvoiceOnlyOverrides;
-}
-
 // ── Substitutions on an invoice ─────────────────────────────────
 
 /**
@@ -1069,7 +1061,7 @@ function pickInvoiceOnlyFields(item: InvoiceItem): InvoiceOnlyOverrides {
  * (api-cloudrun#897). The sync is the only place that can do this: it is the one
  * caller holding both revisions of the order. Every downstream reader — the wire
  * guard, `api-cloudrun/scripts/audit-fulfillment-diff.ts`, `computeDocumentDiffs`,
- * {@link computeOrderInvoiceCoverage} — sees only the current order.
+ * the billing fold — sees only the current order.
  *
  * @param scopedInvoiceItems - This order divider's invoice items
  * @param orderItems - The order's CURRENT items
@@ -2562,38 +2554,6 @@ export function isInInvoiceAuthoredSubtree(
 }
 
 /**
- * Carry forward invoice-specific overrides from existing items to rebuilt items.
- * A rebuilt row takes the {@link INVOICE_ONLY_ITEM_FIELDS} of the existing row it
- * PAIRS with — exact path, then `(uid, component ancestry, k)`, then `(uid, k)`
- * ({@link pairItemsAcrossRebuild}). The field list is not restated here on
- * purpose; this delegates to {@link pickInvoiceOnlyFields} so there is one place
- * to change.
- *
- * 🔴 **Never by uid alone** (core#129). A uid repeats within one scope — the
- * same component standalone and inside a kit, or one sub-kit inside two kits —
- * and a uid-keyed map let the LAST occurrence win, stamping one row's
- * `substituted_for` onto every row sharing its uid: a doubled substitution offset.
- *
- * @param rebuiltItems - Items rebuilt from the order
- * @param existingItems - Current invoice items (to carry forward overrides from)
- * @returns Rebuilt items with invoice-specific overrides applied
- */
-export function carryForwardOverrides(rebuiltItems: InvoiceDocItemType[], existingItems: InvoiceItem[]): InvoiceDocItemType[] {
-  const { forward } = pairItemsAcrossRebuild(
-    rebuiltItems.filter((it) => it.uid),
-    existingItems.filter((it) => it.uid),
-  );
-
-  return rebuiltItems.map((item) => {
-    const existing = forward.get(item);
-    if (!existing) return item;
-
-    // What the four hand-inlined conditional spreads were doing, expressed once.
-    return { ...item, ...pickInvoiceOnlyFields(existing) };
-  });
-}
-
-/**
  * Sync a single order's items into an invoice's items array.
  * Replaces all items scoped to the order divider with rebuilt items from the order,
  * carrying forward invoice-specific overrides on matched uids.
@@ -2695,18 +2655,37 @@ function snapScopeToInitiator<S extends PathedItem, R extends InvoiceItem>(
   const rebuilt = source.map((row) => side.project(row, scopeUid));
   const { forward } = pairItemsAcrossRebuild(rebuilt.filter((r) => r.uid), existing.filter((r) => r.uid));
   const held = new Set(rebuilt.map((r) => itemPathKey(r.path)));
-  const scope = [
+  const scope = withoutRestoredClaims([
     ...rebuilt.map((row) => {
       const was = forward.get(row);
       return was === undefined ? row : withOwnFields(side.ownFields, row, was);
     }),
     // Rows billing a lost or damaged record the initiator does not carry: it has nothing to say about them.
     ...existing.filter((r) => billsOutOfService(r) && !held.has(itemPathKey(r.path))),
-  ];
+  ], scopeUid);
   const at = current.findIndex(isDivider);
   if (at === -1) return [...current.filter((r) => !inScope(r)), ...scope];
   const outside = (rows: readonly R[]) => rows.filter((r) => !inScope(r) && !isDivider(r));
   return [...outside(current.slice(0, at)), current[at], ...scope, ...outside(current.slice(at + 1))];
+}
+
+/**
+ * **A snapped scope, without the substitution claims on lines it restored**
+ * (core#139). A whole resync puts every initiator line back with its whole
+ * quantity, so a carried `substituted_for` entry naming one would bill those units
+ * a second time, and the substitute's own line, also back at its initiator
+ * quantity, would bill none of its own. A claim on a line the initiator no longer
+ * carries is spent and stays as it was.
+ */
+function withoutRestoredClaims<R extends InvoiceItem>(scope: readonly R[], scopeUid: string): R[] {
+  const restored = new Set(
+    scope.filter((r) => isLineItemType(r.type) && (r.quantity ?? 0) > 0).map((r) => itemPathKey(stripOrderPrefix(r.path, scopeUid))),
+  );
+  return scope.map((row) => {
+    const entries = row.substituted_for ?? [];
+    const kept = entries.filter((e) => !restored.has(itemPathKey(e.path)));
+    return kept.length === entries.length ? row : { ...row, substituted_for: kept };
+  });
 }
 
 /**
@@ -2732,97 +2711,6 @@ export function resyncScopedLines<S extends PathedItem, R extends InvoiceItem>(
     // A line the initiator dropped is left as it is: a whole resync removes it.
     return from === undefined ? row : withOwnFields(side.ownFields, side.project(from, scopeUid), row);
   });
-}
-
-// ── Order-first coverage ────────────────────────────────────────
-
-/** An invoice line with no counterpart on the order it is scoped to. */
-export interface UnmatchedInvoiceLine {
-  /** The first invoice billing it — an order can be billed by several. */
-  invoiceUid: string;
-  item: InvoiceItem;
-}
-
-/** @see {@link computeOrderInvoiceCoverage} */
-export interface OrderInvoiceCoverage {
-  /**
-   * Order LINE items with units that no live billing row or reversing credit
-   * names, in the order's own document order.
-   */
-  uninvoiced: LineItem[];
-  /**
-   * The account's `document_only` lines: what the invoices bill under this
-   * order's divider that the order does not carry, one per ORDER-relative path,
-   * quantity summed across invoices (`invoiceUid` is the first invoice billing
-   * it) — then each row `document_only` could name no leg for (`skipped`), at its
-   * INVOICE path, so none is dropped from the count.
-   */
-  unmatched: UnmatchedInvoiceLine[];
-  /** Invoice uids that contributed to the answer. */
-  compared: string[];
-  /**
-   * Invoice uids whose scope is hung on a DIFFERENT divider skeleton. They
-   * contribute to neither list — see the warning on the function.
-   */
-  unaligned: string[];
-}
-
-/**
- * **Is this order fully invoiced?** — the ORDER-first, union-across-invoices
- * question. It unions every linked invoice, so a line billed on invoice A is
- * covered even though invoice B lacks it: prod order #1000 is billed by #2385
- * and #2388, neither carries the whole order, and exactly one line is
- * genuinely unbilled.
- *
- * It deliberately says nothing about lines that DIFFER. A matched-but-drifted
- * line is covered here and is the diff's subject (`computeDocumentDiffs`);
- * measured 2026-08-25 the corpus carries 1,653 drifted lines against 177
- * uninvoiced ones, so folding the two would bury this answer in the other's.
- *
- * **A reader of the account** (one-document-model 6e-0b2 F9): `uninvoiced` is
- * every order line with units that no live billing row or reversing credit
- * NAMES (`LineAccount.named`, among lines with `ordered > 0`), and `unmatched` is
- * the account's `document_only` lines — so the banner, the diff, the remainder
- * and the over-billing offer read one fold and cannot disagree about which rows
- * are the order's. A substituted line is named by its substitute, a moved line
- * by the row that claims it, and a fully credited line by its credit.
- *
- * ⚠️ **`void` invoices are skipped, drafts are NOT.** A draft states the intent
- * to bill and is one click from doing so; measured on the whole prod corpus,
- * excluding drafts changes the answer on **0** orders, so the simpler rule costs
- * nothing. Voiding, by contrast, un-bills — counting a void invoice's lines as
- * covered is how an order reads fully invoiced while nobody is being charged.
- *
- * 🔴 **Fail-closed on alignment, and that gate is the difference between a
- * signal and an artifact.** The comparison is keyed on `path`, so where the two
- * trees disagree structurally no pair is ever compared and EVERY order line
- * would report uninvoiced. **966 of 969 prod pairs were unaligned on 2026-08-10**
- * (CRMS-authored invoices carried none of their order's `group` dividers), and
- * `repair-invoice-structure.ts` took it to 0: alignment is a measurement, not a
- * property. If ANY linked scope is unaligned, both lists come back **empty** and
- * the uid is in `unaligned`, so the caller renders "not computed". A partial
- * union fails in the dangerous direction: an unaligned scope's lines read UNBILLED.
- *
- * ⚠️ **`unmatched` is not a defect count**, and it is the fulfillment projection's
- * input, not every row the order lacks: a `replacement`, an out-of-service charge,
- * a `transaction_fee`, an extension row and a substitute are billed on purpose
- * and are not in it. Nothing in the stored state separates "the order dropped
- * this line after it was billed" from "an operator added it on the invoice on
- * purpose". `custom-` uids are NOT filtered — that is a presentation judgment.
- *
- * @param account - `accountBilling("receivable", …)` over every invoice linked to the order (live or void) and their credit notes
- */
-export function computeOrderInvoiceCoverage(account: InitiatorAccount): OrderInvoiceCoverage {
-  const { compared, unaligned } = account;
-  if (unaligned.length > 0) return { uninvoiced: [], unmatched: [], compared, unaligned };
-  const uninvoiced = account.lines.filter((line) => !line.named && line.ordered > 0).map((line) => line.item);
-  const { lines, documentUids, skipped } = account.document_only;
-  const unmatched: UnmatchedInvoiceLine[] = [
-    ...lines.map((item) => ({ invoiceUid: documentUids.get(itemPathKey(item.path ?? []))?.[0] ?? "", item: item as InvoiceItem })),
-    // A row no leg could be named for is still billed beyond the order: counted, at its document path.
-    ...skipped.map((s) => ({ invoiceUid: s.documentUid, item: s.item })),
-  ];
-  return { uninvoiced, unmatched, compared, unaligned };
 }
 
 // ── Top-level field co-write helpers ────────────────────────────

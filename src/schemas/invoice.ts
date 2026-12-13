@@ -158,6 +158,13 @@ export interface InvoiceStatusContract {
    * a test holds the two together, because they used to be hand-kept copies.
    */
   tracks_xero_edits: "always" | "once_pushed" | null;
+  /**
+   * Do this document's lines count as BILLED? `false` only on `void`: a draft
+   * bills (one-document-model ruling 162), which is why this is neither
+   * {@link live_in_xero} nor {@link reached_xero}. Read it through
+   * {@link billingIsLive}.
+   */
+  counts_as_billed: boolean;
 }
 
 /**
@@ -186,6 +193,7 @@ export const INVOICE_STATUS_CONTRACTS: Readonly<
     settled: false,
     accepts_payment: false,
     tracks_xero_edits: null,
+    counts_as_billed: true,
   },
   issued: {
     operator_moves: ["void"],
@@ -194,6 +202,7 @@ export const INVOICE_STATUS_CONTRACTS: Readonly<
     settled: false,
     accepts_payment: true,
     tracks_xero_edits: "always",
+    counts_as_billed: true,
   },
   part_paid: {
     operator_moves: ["void"],
@@ -202,6 +211,7 @@ export const INVOICE_STATUS_CONTRACTS: Readonly<
     settled: false,
     accepts_payment: true,
     tracks_xero_edits: "always",
+    counts_as_billed: true,
   },
   paid: {
     operator_moves: ["void"],
@@ -210,6 +220,7 @@ export const INVOICE_STATUS_CONTRACTS: Readonly<
     settled: true,
     accepts_payment: false,
     tracks_xero_edits: "once_pushed",
+    counts_as_billed: true,
   },
   // `paid`, settled wholly by credit. A separate status so an operator can tell
   // the two apart; every column answers as `paid` does.
@@ -220,6 +231,7 @@ export const INVOICE_STATUS_CONTRACTS: Readonly<
     settled: true,
     accepts_payment: false,
     tracks_xero_edits: "once_pushed",
+    counts_as_billed: true,
   },
   void: {
     operator_moves: [],
@@ -228,6 +240,7 @@ export const INVOICE_STATUS_CONTRACTS: Readonly<
     settled: true,
     accepts_payment: false,
     tracks_xero_edits: null,
+    counts_as_billed: false,
   },
 };
 
@@ -236,12 +249,40 @@ export const INVOICE_STATUS_CONTRACTS: Readonly<
  * {@link InvoiceStatusContract.live_in_xero}, so an issued, part-paid, paid or
  * credited invoice or bill, never a `draft` or a `void` one, on BOTH sides (one
  * vocabulary). One-document-model ruling 162: a draft still counts as BILLED in
- * remaining-to-bill (the fold's own liveness, `status !== "void"`), but no credit
+ * remaining-to-bill (the fold's own liveness, {@link billingIsLive}), but no credit
  * draws on it; edit the draft instead. A status outside the vocabulary answers
  * `false`.
  */
 export function billingInCreditPool(billing: { status: string }): boolean {
   return (INVOICE_STATUS_CONTRACTS as Record<string, InvoiceStatusContract | undefined>)[billing.status]?.live_in_xero ?? false;
+}
+
+/**
+ * **Is this billing document live — do its lines count as billed?** One rule for
+ * an invoice and a bill (billing ruling 279), and the one spelling of "not void":
+ * {@link InvoiceStatusContract.counts_as_billed}. A status outside the vocabulary
+ * answers `false`, as {@link billingInCreditPool} does.
+ */
+export function billingIsLive(billing: { status: string }): boolean {
+  return (INVOICE_STATUS_CONTRACTS as Record<string, InvoiceStatusContract | undefined>)[billing.status]?.counts_as_billed ?? false;
+}
+
+/**
+ * **Does this billing document belong on an account statement?** — it was issued
+ * (core#139, owner ruling 1 of 2026-12-12): {@link InvoiceStatusContract.reached_xero}.
+ * A draft is off it, because the counterparty was never sent one. A `void` stays
+ * ON it, so its retraction prints beside it and the two net to zero.
+ */
+export function billingOnAccount(billing: { status: string }): boolean {
+  return (INVOICE_STATUS_CONTRACTS as Record<string, InvoiceStatusContract | undefined>)[billing.status]?.reached_xero ?? false;
+}
+
+/**
+ * **Is money owed on this billing document?** — it is on the account
+ * ({@link billingOnAccount}) and something is due. The aging population.
+ */
+export function billingIsOwed(billing: { status: string; totals: { amount_due_cents: number } }): boolean {
+  return billingOnAccount(billing) && billing.totals.amount_due_cents > 0;
 }
 
 /**
@@ -720,9 +761,8 @@ export interface InvoiceDocLineItemType {
    * line and the row survives as an override, the sync drops this key and the
    * row is plainly invoice-authored.
    *
-   * ⚠️ **NOT an invoice-only override field.** `carryForwardOverrides` matches
-   * by `uid`, which repeats within a document, so carrying it would stamp the
-   * pointer onto another occurrence of the same product.
+   * ⚠️ **NOT an invoice-only override field.** A resync rebuilds every row at
+   * its order line's own path, where this pointer would claim the row itself.
    *
    * Required, `null` on a row that sits at its own source path (ruling 204,
    * class C: a POINTER path's empty value is `null`, never `[]`).

@@ -294,7 +294,7 @@ export function mapPathsAcrossRebuild<A extends PathedItem, B extends PathedItem
  * The row-level pairing behind {@link mapPathsAcrossRebuild}: exact path, then
  * `(uid, component ancestry, k)`, then `(uid, k)` — handed back by OBJECT
  * identity, for a caller that carries values from one row onto its counterpart
- * rather than translating paths (`carryForwardOverrides`,
+ * rather than translating paths (the resync's `snapScopeToInitiator`,
  * `adoptOrderDividerStructure`, core#129).
  *
  * ⚠️ **Both sides' paths must be in ONE path space.** The signature is a filter

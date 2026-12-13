@@ -424,6 +424,10 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "billingFieldLock", // the editor's lock over the same table
     "xeroAcceptsOnSettled", // the edit push's question
     "billingIsLive", // the one billing liveness rule — a template reads the document's stored totals
+    "billingOnAccount", // which documents a statement lists — its reader decides, not the render
+    "billingIsOwed", // the aging population, same reason
+    "settledCents", // a template reads the stored buckets
+    "settlementTypesOf", // which types feed a bucket — the store's optimistic fold
     "purchaseBillIsLive", // the one bill liveness rule — a template reads a bill's stored totals
     "purchaseCreditIsLive", // its supplier-credit twin, same reason
     // Settlement liveness, for MATCHING rows (the reap, the edit push's held
@@ -440,7 +444,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "syncOrderDestinationsSelective", // selective destination sync
     "syncOrderDestinationScope", // one-row destination sync (write-path, api-cloudrun#664)
     "orderInvoiceSharedFields", // per-field sync field classification — write-path only
-    "carryForwardOverrides", // invoice-only override carryforward
     "buildOrderScopedItems", // order → invoice projection (write-path)
     "removeOrderScopedItems", // items mutation (write-path)
     "removeOrderScopedDestinations", // destinations mutation (write-path)
@@ -457,10 +460,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "isInInvoiceAuthoredSubtree", // membership test over those roots — sync + accounting
     "orderLineClaims", // which rows bill an order line from elsewhere (core#125) — sync + accounting + diff
     "orderLineClaimIssues", // the write-time check on those pointers (core#125 D3) — api write path
-    // Order-first coverage. Not a render helper: it needs every LINKED
-    // INVOICE's items, which a render context never holds (a template is
-    // handed one document), and its answer is an operator advisory.
-    "computeOrderInvoiceCoverage",
     // The live substitution anchors of one invoice scope against its CURRENT
     // order — exported for `utils/quantityAccounting.ts`. Needs the order's
     // items beside the invoice's, which a render context never holds.
@@ -751,6 +750,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "keyCreditLines",
     "creditLinePointer",
     "unitsCreditedBefore",
+    "repointCredits", // moves a credit's row pointer — write path
     // Exact rational arithmetic over a credit budget's unit-time. A template
     // renders stored counts; it never computes a cap.
     "addTime",
@@ -783,6 +783,8 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "creditActionsFor",
     "creditParts",
     "creditRefusal",
+    "creditedRowRefusal",
+    "overbillingCreditRefusal",
     "creditableLines",
     "initiatorActionsFor",
     // Ruling 210's billing advisory is not a write, but it reads every billing

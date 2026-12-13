@@ -273,10 +273,10 @@ export interface BillLineCredited {
  * A supplier credit has no draft state, so non-void is "issued or applied",
  * exactly AR's netting liveness.
  *
- * ⚠️ Keyed on the pointer as written, which goes stale when the bill row moves
- * (owner ruling 22, as `path_billing_item` does on AR): a credit raised before a
- * move then no longer counts against the row. The pool cap
- * ({@link purchaseBillingFold}) still sees it.
+ * Keyed on the pointer, which every writer that moves a bill row carries forward
+ * (`repointCredits`, core#139). A pointer left stale names no row, so it counts
+ * neither here nor in the pool ({@link purchaseBillingFold} reports its credit
+ * `credits_unkeyed`).
  */
 export function billLineCredited(
   bill: Pick<PurchaseBill, "uid" | "items">,

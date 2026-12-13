@@ -163,6 +163,7 @@ import {
   standInUnits,
   substitutionCredit,
 } from "./substitutions.ts";
+import { pairItemsAcrossRebuild, type PathedItem } from "./item-pairing.ts";
 import { BILLABLE_OOS_REASONS, billedOutOfService, type ReplacementBillingInvoice } from "./replacements.ts";
 import { bookingIdsByPath } from "./order-edit-delta.ts";
 import { parseBookingId } from "./booking-id.ts";
@@ -527,6 +528,87 @@ export function unitsCreditedBefore(
     }
   }
   return units;
+}
+
+/** A credit document as {@link repointCredits} reads it. */
+export interface RepointableCredit {
+  uid: string;
+  status: string;
+  items: readonly object[];
+}
+
+/** One live credit line whose billing row has gone, and so has nothing to follow. */
+export interface StrandedCreditLine {
+  uid_credit: string;
+  /** The credited row's name on the billing document, else its uid. */
+  name: string;
+  /** Where the row stood on the billing document. */
+  path: string[];
+}
+
+/**
+ * **A credit follows the billing row it names** (core#139, owner ruling 4 of
+ * 2026-12-12) — for an invoice and a bill alike. A credit line names its row by
+ * PATH, and a path moves with the dividers above it, so a writer that moves rows
+ * carries each live credit's `path_billing_item` forward, as `repointExchangedFor`
+ * carries an exchange's. That is IDENTITY, not a decision: the same row, at its
+ * new position, with the same units already credited from its first.
+ *
+ * 🔴 **Only the pointer moves.** The credit's own rows and their `path` stay as
+ * issued: a path is a row identity within ONE document, and the credit records
+ * where the line stood.
+ *
+ * Rows are paired by `pairItemsAcrossRebuild`. A credited row is `stranded`,
+ * never guessed at, when:
+ * - it pairs with nothing: deleted, or merged into another row;
+ * - it left its initiator's block, which would change what the credit is `sources`d from;
+ * - rows of its uid went missing in the same write and the pairing had to choose
+ *   which: the survivor may be the uncredited one.
+ *
+ * A pointer that named no row before the write was stale already and is left alone.
+ *
+ * Pure. The caller writes `credits` in the transaction that writes the billing
+ * document, bumping each one's `version`, and refuses (`creditedRowRefusal`) or,
+ * on a sync, skips the document when `stranded` is non-empty.
+ *
+ * @param stored - The billing document before the write
+ * @param next - Its rows as they will be stored, at canonical paths
+ * @param credits - Every credit naming the document; void ones are skipped
+ */
+export function repointCredits<C extends RepointableCredit>(
+  stored: { uid: string; items: readonly (PathedItem & { type: string; name?: string })[] },
+  next: readonly (PathedItem & { type: string })[],
+  credits: readonly C[],
+): { credits: C[]; stranded: StrandedCreditLine[] } {
+  const lines = <R extends { type: string }>(rows: readonly R[]) => rows.filter((r) => isLineItemType(r.type));
+  const was = lines(stored.items);
+  const { forward, ambiguous } = pairItemsAcrossRebuild(was, lines(next));
+  const guessed = new Set(ambiguous.filter((a) => a.fromOccurrences > a.toOccurrences).map((a) => a.uid));
+  const byPath = new Map(was.map((r) => [key(r.path ?? []), r] as const));
+
+  const out: C[] = [];
+  const stranded: StrandedCreditLine[] = [];
+  for (const credit of credits) {
+    if (!creditIsLive(credit)) continue;
+    let moved = false;
+    const items = credit.items.map((line) => {
+      const pointer = creditLinePointer(line as KeyableCreditLine);
+      if (pointer === null || pointer.uid !== stored.uid) return line;
+      const row = byPath.get(key(pointer.path));
+      if (row === undefined) return line;
+      const to = forward.get(row)?.path;
+      if (to !== undefined && key(to) === key(pointer.path)) return line;
+      if (to === undefined || to[0] !== pointer.path[0] || guessed.has(row.uid)) {
+        stranded.push({ uid_credit: credit.uid, name: row.name ?? row.uid, path: [...pointer.path] });
+        return line;
+      }
+      moved = true;
+      return { ...line, path_billing_item: [...to] };
+    });
+    if (moved) out.push({ ...credit, items });
+  }
+  // All or nothing: a caller that ignored `stranded` must not half-apply the moves.
+  return stranded.length > 0 ? { credits: [], stranded } : { credits: out, stranded };
 }
 
 /**
@@ -1546,7 +1628,7 @@ export function orderOutOfServiceInputs(
     for (const { path } of bookingIdsByPath(doc as Order)) rows.add(path.join("/"));
   }
   const invoicedByRecord = billedOutOfService(
-    invoices.filter((i) => i.status !== "void") as ReplacementBillingInvoice[],
+    invoices.filter(billingIsLive) as ReplacementBillingInvoice[],
   );
   return billable.map((record) => {
     // ⚠️ Deliberately NOT every terminal bucket (api-cloudrun#1360, D6).
@@ -2143,7 +2225,7 @@ function groupExtensions(
 /** The uids of the LIVE invoices CRMS authored — a remainder refuses when any exist. */
 export function crmsAuthoredInvoices(invoices: readonly AccountedInvoice[]): string[] {
   return invoices
-    .filter((invoice) => invoice.status !== "void" && invoice.crms_id !== undefined && invoice.crms_id !== null && invoice.crms_id !== "")
+    .filter((invoice) => billingIsLive(invoice) && invoice.crms_id !== undefined && invoice.crms_id !== null && invoice.crms_id !== "")
     .map((invoice) => invoice.uid);
 }
 

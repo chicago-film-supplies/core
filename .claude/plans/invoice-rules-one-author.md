@@ -1,18 +1,25 @@
 # core#139: finish giving each invoice rule one author
 
-**Date:** 2026-12-12 • **Repo:** core (+ api-cloudrun, manager) • **Status:** planned
+**Date:** 2026-12-12 • **Repo:** core (+ api-cloudrun, manager) • **Status:** Phase 1 built and committed, not published
 **Origin:** chicago-film-supplies/core#139, every claim re-checked on 2026-12-12 against core `283996f1`, api-cloudrun `f8867675f`, manager `58e07511`
 **Related:** `api-cloudrun/.claude/plans/freeze-centralization-RECORD.md` (the edit-lock half, done), `api-cloudrun/.claude/plans/one-document-model-RECORD.md` (rulings 22, 84, 162, 171), `api-cloudrun/.claude/skills/cfs-invoices/SKILL.md`
 
 ## START HERE
 
-Approved by the owner on 2026-12-12; no code is written yet. Start at Phase 1, from `core/`. The first build step is the failing tests, not the functions. First command:
+Phase 1 is built and committed on core `beta`. Next: publish it, then Phase 2 from `api-cloudrun/`.
 
-```bash
-git -C core status -sb && git -C core log --oneline -5 origin/beta
-```
+🔴 **The publish blocks every api-cloudrun pin bump until Phase 2 lands**, Renovate's included. This beta declares five propagation steps (`core/src/schemas/propagation/credit-pointer.ts`), and api-cloudrun's propagation coverage refuses a declared step that no writer emits. So publish when Phase 2 can follow at once.
 
-If core, api-cloudrun or manager has moved past the commits in **Origin**, re-check any function named below before editing it.
+What Phase 1 did differently from § Design, each for a reason:
+
+- **`repointCredits(stored, next, credits)` takes no side**: nothing in it differs by side. `creditedRowRefusal(side, stranded)` words the refusal.
+- **It also refuses a GUESS.** When rows of one product moved and one went in the same write, the pairing cannot say which survived, so the credit is stranded rather than moved to what may be the wrong row.
+- **A whole resync DROPS a substitute's claim on a line it restored**, rather than trimming it by units. The substitute's own line is also back at its order quantity, so any claim left would leave that line unbilled. The two rules agree whenever the claim is no larger than the order line.
+- **`settlementRoom`** is the one room function (was `creditRoom`), still private.
+- **The coverage tests kept their facts.** They now read the account through a lens in `core/tests/helpers/account.ts`; only the alignment gate moves to the audit script.
+- The resync of an INVOICE logs no transaction of its own today; its credit writes go under `update-invoice:rows-to-credit-notes`.
+
+Consumers type-checked against this tree on 2026-12-12: the manager is clean, and api-cloudrun breaks only in `api-cloudrun/scripts/audit-order-invoice-coverage.ts`, as planned.
 
 ## Context
 
@@ -70,7 +77,7 @@ The owner pointed out (2026-12-12) that substitutions, exchanges and extensions 
   - Ruling 4: `repointCredits(side, stored, next, credits)` returns the credits to rewrite and the credited rows with nowhere to go; `creditedRowRefusal` words the latter. One function, both sides. Fix the docblock on `billLineCredited`, which says the pool cap still sees a stale pointer; it does not.
 - **Frozen money:** `moneyOf` (`core/src/utils/billing-freeze.ts`) also compares `price.stated_cents`, absent equal to `null`, only on a side whose `xero_line_money` tells the two apart (receivable). A bill sends Xero the same shape either way, so comparing it there would refuse a harmless edit.
 - **Coverage:** delete `computeOrderInvoiceCoverage`, its two types, its denylist entry and its test helper. `api-cloudrun/scripts/audit-order-invoice-coverage.ts` takes the body over, including `document_only` and the alignment gate, in the same commit as the API pin bump.
-- **Line key census, as a test rather than a merged list:** core/tests/billing-line-keys.test.ts (to be created) holds an exhaustive `Record` over the invoice line's keys, and one over the bill line's. Each key states:
+- **Line key census, as a test rather than a merged list:** `core/tests/billing-line-keys.test.ts` holds an exhaustive `Record` over the invoice line's keys, and one over the bill line's. Each key states:
   - its freeze class, or why it has none;
   - whether a client sends it or the server authors it;
   - whether a resync carries, re-projects or resets it.
@@ -126,20 +133,23 @@ Extend `api-cloudrun/tests/unit/handWrittenEditGate.test.ts`, and add a core twi
 **Read (not auto-loaded from here):** `core/CLAUDE.md`, `api-cloudrun/.claude/skills/cfs-invoices/SKILL.md`
 - [x] Plan promoted to this file
 - [x] `core-conformance` run 2026-12-12 over three dimensions; every accidental divergence is fixed in § Design above
-- [ ] Write failing tests first for the four behaviour changes: a fee-only invoice offers no credit; moving a credited row moves the credit's pointer and leaves 0 more to credit, while deleting or merging it is refused; a rate/stated switch on a paid line is refused; issue is refused with a missing address. Proof: red, then green
-- [ ] Check two edges of `repointCredits`: whether a pointer change marks a saved credit PDF stale (`core/src/utils/contentHash.ts`), and what a replayed credit create does after a move (`api-cloudrun/src/lib/derivedId.ts` compares the path). Proof: a test for each
-- [ ] Resync fault, confirmed by two readings and not yet by a test: a whole resync restores every order line AND carries a substitute's claim on it, so the units can be billed twice. Proof: a failing test first; then the resync trims a carried claim by the units the restored line bills
-- [ ] Build § core. Proof: `deno task check && deno task lint && deno task check:declarations && deno task check:generated && deno task test`
-- [ ] Rewrite the tests that pin the old answers, reading each one first: `core/tests/document-actions-receivable.test.ts` (unlinked push refused; draft fixture without addresses), `core/tests/invoices.test.ts`, `core/tests/invoice-moved-lines.test.ts`, `core/tests/items-parent-ancestry.test.ts`, `core/tests/quantityAccounting.test.ts`. Proof: the commit body says why each changed
-- [ ] Type-check both consumers against the working tree before publishing. Proof: `deno task check` in `api-cloudrun/`, the manager typecheck
+- [x] Write failing tests first for the four behaviour changes: a fee-only invoice offers no credit; moving a credited row moves the credit's pointer and leaves 0 more to credit, while deleting or merging it is refused; a rate/stated switch on a paid line is refused; issue is refused with a missing address. Proof: red, then green
+- [x] Check two edges of `repointCredits`: whether a pointer change marks a saved credit PDF stale (`core/src/utils/contentHash.ts`), and what a replayed credit create does after a move (`api-cloudrun/src/lib/derivedId.ts` compares the path). Proof: a test for each. **Answer:** no saved credit PDF exists and no source hash covers a credit (pinned in `core/tests/credit-follows-row.test.ts`). A replay naming the OLD path is a 409, as it is today, and never a second credit, because the document id comes from the session (proved against `api-cloudrun/src/lib/derivedId.ts`; its lasting test is a Phase 2 item)
+- [x] Resync fault, confirmed by two readings and not yet by a test: a whole resync restores every order line AND carries a substitute's claim on it, so the units can be billed twice. Proof: a failing test first; then the resync trims a carried claim by the units the restored line bills
+- [x] Build § core. Proof: `deno task check && deno task lint && deno task check:declarations && deno task check:generated && deno task test`
+- [x] Rewrite the tests that pin the old answers, reading each one first: `core/tests/document-actions-receivable.test.ts` (unlinked push refused; draft fixture without addresses), `core/tests/invoices.test.ts`, `core/tests/invoice-moved-lines.test.ts`, `core/tests/items-parent-ancestry.test.ts`, `core/tests/quantityAccounting.test.ts`. Proof: the commit body says why each changed
+- [x] Type-check both consumers against the working tree before publishing. Proof: `deno task check` in `api-cloudrun/`, the manager typecheck
 - [ ] Push `beta` as `feat!`. Proof: a barrel import of each new symbol from the published version
 
 ### Phase 2 — api-cloudrun
 **Launch from:** `api-cloudrun/`
 **Skills:** `api-cloudrun:cfs-invoices`, `api-cloudrun:organization-tree`, `api-cloudrun:xero-writes`, `api-cloudrun:cfs-testing`, `api-cloudrun:firestore-transactions`, `cfs-skills:cfs-money`, `cfs-skills:cfs-external-systems`, `cfs-skills:cfs-worktrees`
 **Read (not auto-loaded from here):** `core/CLAUDE.md`
+**Tests:** seed with core's `getTestDoc`, and `testFid()` for ids; register a new hermetic ratchet in `api-cloudrun/scripts/gate.sh`
 - [ ] Bump the pin and build § api-cloudrun. Proof: `deno task check`
 - [ ] Tests: a draft with lines is absent from aging and both statement formats, while a void still nets to zero; a merge leaves a paid invoice's address alone; pushing an unlinked issued invoice enqueues an issue; a credit refusal is 400. Proof: the named files under `api-cloudrun/tests/` pass
+- [ ] Add the replay test to `api-cloudrun/tests/unit/`: after `repointCredits`, a retry naming the new path matches and one naming the old path does not
+- [ ] Emit the five credit-pointer steps from their writers, in the pin-bump commit. Proof: `api-cloudrun/tests/unit/propagationCoverage.test.ts`
 - [ ] Aging is unchanged in prod, since no draft carries money. Proof: `get_reports_ar_aging` totals match before and after release
 - [ ] Rewrite the 409 expectations in `api-cloudrun/tests/integration/creditNotes/creditNotes.test.ts` and `api-cloudrun/tests/unit/creditNoteCap.test.ts`, and the sweep case in `api-cloudrun/tests/integration/invoices/billingEditSweep.test.ts`. Proof: those files pass
 - [ ] Update the `cfs-invoices`, `organization-tree` and `write-path-invariants` skills, and in the plugin `cfs-items` and `cfs-order-projections`. Proof: citation audit

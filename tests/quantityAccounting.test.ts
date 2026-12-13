@@ -326,7 +326,7 @@ Deno.test("quantityAccounting: an extension naming no order divider is an unalig
   assertEquals([result.lines, result.unaligned], [[], ["b"]]);
 });
 
-Deno.test("computeOrderInvoiceCoverage: extension lines neither cover a line nor stand unmatched", () => {
+Deno.test("coverage: extension lines neither cover a line nor stand unmatched", () => {
   const order = lightOrder(2, 7);
   const onlyExtension = coverageOf(O, order, [extensionInvoice("b", 2, 2)]);
   assertEquals([onlyExtension.compared, onlyExtension.unaligned, onlyExtension.unmatched], [["b"], [], []]);

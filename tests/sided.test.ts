@@ -122,6 +122,9 @@ const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
     // twin-module-collapse 4f (owner 2026-12-10): a purchase kit header books
     // nothing (ruling 4), named when its edit delta moved into core.
     "kit_header_books_nothing",
+    // core#139 (owner-approved plan, 2026-12-12): the schema already refuses an issued
+    // invoice with an unplaced leg and has no such rule for a bill; issuing now says so first.
+    "issue_requires_placed_legs",
     // twin-module-collapse 4c's `void_credit_refold_shape` is gone (api-cloudrun#1606: the
     // bill void refolds its supplier credits inside its own transaction, as the invoice void does).
   ],

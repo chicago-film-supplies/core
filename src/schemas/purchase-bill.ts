@@ -261,7 +261,11 @@ interface PurchaseDocumentLineBase {
    * unpointed one.
    */
   uid_billing?: string | null;
-  /** The `path` of the bill row credited, on the bill (ruling 34); `null` on an unpointed credit line. */
+  /**
+   * The `path` of the bill row credited, on the bill (ruling 34); `null` on an
+   * unpointed credit line. It follows the row when a write moves it
+   * (`repointCredits`, core#139); the credit line's own `path` stays as issued.
+   */
   path_billing_item?: string[] | null;
   /**
    * **The first unit of its SOURCE line this line covers** (one-document-model

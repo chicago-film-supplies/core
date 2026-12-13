@@ -106,7 +106,7 @@ Deno.test("seed: two rows of ONE booking quoting different values — the record
 });
 
 Deno.test("seed: billed units are subtracted, and a void invoice bills nothing", () => {
-  const partly = invoice("inv1", "authorised", [["oosVest", 5]]);
+  const partly = invoice("inv1", "issued", [["oosVest", 5]]);
   const voided = invoice("inv2", "void", [["oosVest", 2], ["oosCone", 1]]);
   const seeds = seedReplacementLines(order, [vests, cone], [partly, voided], products, noUnits);
   assertEquals(seeds.map((s) => [s.uid_out_of_service, s.quantity]), [["oosVest", 2], ["oosCone", 1]]);
@@ -192,13 +192,13 @@ Deno.test("seed: a custom line (no twin) has no product description to carry", (
 });
 
 Deno.test("billed sum excludes the invoice being rewritten", () => {
-  const inv = invoice("inv1", "authorised", [["oosVest", 5]]);
+  const inv = invoice("inv1", "issued", [["oosVest", 5]]);
   assertEquals(billedOutOfService([inv]).get("oosVest"), 5);
   assertEquals(billedOutOfService([inv], "inv1").get("oosVest"), undefined);
 });
 
 Deno.test("overbilled: refuses past the record's quantity, counting other invoices", () => {
-  const other = invoice("inv1", "authorised", [["oosVest", 5]]);
+  const other = invoice("inv1", "issued", [["oosVest", 5]]);
   assertEquals(overbilledOutOfService([{ quantity: 2, out_of_service: [{ uid: "oosVest", quantity: 2 }] }], [vests], [other], "inv2"), []);
   assertEquals(
     overbilledOutOfService([{ quantity: 3, out_of_service: [{ uid: "oosVest", quantity: 3 }] }], [vests], [other], "inv2"),

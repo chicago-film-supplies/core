@@ -147,6 +147,10 @@ const DESTINATION_CONTACT_PHONE_FIELDS: FieldMapping[] = (["delivery", "collecti
     target: ["destinations", leg, "contact", "phones"],
   }));
 
+/** Where the two invoice cascades stop, and why. */
+const INVOICE_CONTACT_SCOPE =
+  " It stops at an order that is `complete`, so an unpaid invoice of one keeps the contact it has: the contact is who was on site for a finished job (owner, 2026-12-12). An invoice `invoiceIsFrozen` answers for is never rewritten.";
+
 const updateContactRules: CollectionRule[] = [
   {
     id: "update-contact:name-to-orgs",
@@ -242,7 +246,7 @@ const updateContactRules: CollectionRule[] = [
     target: "invoices",
     mode: "fan-out",
     invariant:
-      "An active invoice's delivery/collection contact snapshot carries the contact's current name",
+      "An active invoice's delivery/collection contact snapshot carries the contact's current name." + INVOICE_CONTACT_SCOPE,
     transaction: "update-contact",
     trigger:
       "name change — active invoices (not paid/void) of the orders the order cascade rewrote; only endpoints whose contact.uid is the edited contact",
@@ -258,7 +262,7 @@ const updateContactRules: CollectionRule[] = [
     target: "invoices",
     mode: "fan-out",
     invariant:
-      "An active invoice's delivery/collection contact snapshot carries the contact's current phones",
+      "An active invoice's delivery/collection contact snapshot carries the contact's current phones." + INVOICE_CONTACT_SCOPE,
     transaction: "update-contact",
     trigger: "phones change — same scope as the name rule",
     enforced_by: [

@@ -212,6 +212,7 @@ Every difference between the ladders that stays, with its reason (P1). A `gap` n
 | `billing_reprices_on_head_change` | business | An initiator edit re-prices an invoice when its counterparty, `tax_exempt` or `uid_store` moves, because tax resolves from them; a bill is tax-exempt, so only its rows or pairs moving re-price it. |  |
 | `billing_without_initiator_divider` | business | An invoice that does not carry its order's divider (one written before dividers) still takes the order's pairs through the pair-only sync; a bill is always built under its purchase's divider, so a bill without one is not the purchase's and is left alone. |  |
 | `kit_header_books_nothing` | business | A purchase kit header (`isKitHeaderLine`: a `stock_method: "none"` parent, `ledger_account: null`) receives nothing (ruling 4), so it books no inbound booking and an edit never keeps its row (`computePurchaseEditDelta`). An order's kit parent is a product CFS sends out, so it books and its row can be handled (`computeOrderEditDelta`). |  |
+| `issue_requires_placed_legs` | business | An invoice is issued only once every leg names its place, because an invoice's legs decide its sales tax and print on it. A bill records what the supplier stated, is tax-exempt and is never sent to anyone, so a missing address does not hold it. |  |
 
 ### Reading an initiator's bookings
 

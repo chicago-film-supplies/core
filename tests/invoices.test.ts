@@ -10,7 +10,6 @@ import {
   buildInvoiceDestinationDivider,
   buildOrderScopedItems,
   rederiveInvoiceTotalsForAudit,
-  carryForwardOverrides,
   computeInvoiceItemPaths,
   deriveInvoiceStatus,
   flattenForXero,
@@ -390,131 +389,30 @@ Deno.test("buildOrderScopedItems preserves group shape via OrderDocGroupItem", (
   assertEquals(result.success, true, JSON.stringify(result.success ? {} : result.error.issues, null, 2));
 });
 
-// ── carryForwardOverrides ───────────────────────────────────────
-
-Deno.test("carryForwardOverrides preserves crms_id, and the account resets to the rebuilt line's (D6)", () => {
-  const rebuilt: InvoiceDocItemType[] = [
-    { ...lineItemBase, uid: "item-1", type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Light Updated", quantity: 3, path: [] },
-    { ...lineItemBase, uid: "item-new", type: "sale", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "New Item", quantity: 1, path: [] },
-  ] as InvoiceDocItemType[];
-  const existing: InvoiceItem[] = [
-    { uid: "item-1", type: "rental", uid_tax_class: TAX_CLASS, name: "Light", ledger_account: 4100, crms_id: 8801, path: [] },
-    { uid: "item-removed", type: "sale", uid_tax_class: TAX_CLASS, name: "Gone", ledger_account: 4200, path: [] },
-  ];
-  const result = carryForwardOverrides(rebuilt, existing);
-  assertEquals(result[0].name, "Light Updated"); // rebuilt field
-  assertEquals(asLine(result[0]).quantity, 3); // rebuilt field
-  // `ledger_account` is a shared field (`LedgerPostingCore`), no longer invoice-only:
-  // a resync resets it to the order's, which the rebuilt line already states.
-  assertEquals(asLine(result[0]).ledger_account, 4000);
-  assertEquals(asLine(result[0]).crms_id, 8801); // carried forward
-  assertEquals(asLine(result[1]).ledger_account, 4000); // new item, no override
-});
-
-// ── INVOICE_ONLY_ITEM_FIELDS: one list ───────────────────────────
+// ── INVOICE_ONLY_ITEM_FIELDS, through the live resync ─────────────
 //
-// `pickInvoiceOnlyFields` is module-private, so it is asserted through
-// `carryForwardOverrides` — its only production consumer and the surface that
-// used to hand-inline the same four conditional spreads.
+// The list is module-private, so it is asserted through `resyncInvoiceLines`, the
+// function production calls. These used to test `carryForwardOverrides`, which
+// nothing called (core#139).
 
-/** The value-shaped invoice-only fields, populated, on one existing line. */
-const ALL_SIX_OVERRIDES = {
-  crms_id: 8812,
-} as const;
-
-/**
- * The posting fields — invoice-only until the line-tracking-uid campaign, now
- * `LedgerPostingCore` (shared, propagated). A resync must NOT carry them: it
- * resets them to the order's (D6).
- */
-const POSTING_OVERRIDES = { ledger_account: 4100, uid_tracking_category: "TrackCat000000000001" } as const;
-
-Deno.test("carryForwardOverrides carries every invoice-only field, and NOT the posting fields", () => {
-  const rebuilt = [
-    { ...lineItemBase, uid: "item-1", type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Light Updated", quantity: 3, path: [] },
-  ] as InvoiceDocItemType[];
-  const existing: InvoiceItem[] = [
-    { uid: "item-1", type: "rental", uid_tax_class: TAX_CLASS, name: "Light", path: [], ...ALL_SIX_OVERRIDES, ...POSTING_OVERRIDES },
-  ];
-
-  const out = carryForwardOverrides(rebuilt, existing)[0] as unknown as Record<string, unknown>;
-  for (const [key, want] of Object.entries({ ledger_account: 4000, uid_tracking_category: null })) {
-    assertEquals(out[key], want, `posting field "${key}" must reset to the rebuilt line's, not be carried`);
-  }
-
-  // The rebuilt body still wins…
-  assertEquals(out.name, "Light Updated");
-  assertEquals(out.quantity, 3);
-  // …and every invoice-only field is carried, including the two that were
-  // missing from all four hand-maintained copies of the list.
-  for (const [key, value] of Object.entries(ALL_SIX_OVERRIDES)) {
-    assertEquals(out[key], value, `invoice-only field "${key}" was not carried forward`);
-  }
-});
-
-Deno.test("carryForwardOverrides leaves the rebuilt value alone where the existing line has no override", () => {
-  // All six are schema defaults (`getInitialValues` → `null`), so "absent" on a
-  // real line means `undefined`, which `pickInvoiceOnlyFields` skips. The
-  // property under test is that a missing override does not CLOBBER the
-  // rebuilt item — so the rebuilt values are made distinguishable.
-  const rebuilt = [
-    {
-      ...lineItemBase,
-      uid: "item-1",
-      type: "rental", uid_tax_class: TAX_CLASS,
-      name: "Light",
-      quantity: 1,
-      path: [],
-      out_of_service: [{ uid: "rebuilt", quantity: 1 }],
-      ledger_account: 4200,
-    },
-  ] as InvoiceDocItemType[];
-  // Only `crms_id` is carried; every other invoice-only key is `undefined` here.
-  const existing: InvoiceItem[] = [{ uid: "item-1", type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Light", path: [], crms_id: 8812 }];
-
-  const out = carryForwardOverrides(rebuilt, existing)[0] as unknown as Record<string, unknown>;
-  assertEquals(out.crms_id, 8812); // carried forward
-  assertEquals(out.out_of_service, [{ uid: "rebuilt", quantity: 1 }]); // rebuilt value survives, not clobbered
-  assertEquals(out.ledger_account, 4200); // rebuilt value survives, not clobbered
-});
-
-Deno.test("fail-closed companion: the pre-2026-08-10 FOUR-field carry-forward disagrees", () => {
-  // Sweeps the implementation this change replaced — four literal conditional
-  // spreads — and asserts it DISAGREES. An oracle that has drifted into a
-  // restatement of its implementation passes forever and proves nothing.
-  const wrongCarryForward = (
-    item: Record<string, unknown>,
-    existing: Record<string, unknown>,
-  ): Record<string, unknown> => ({
-    ...item,
-    ...(existing.ledger_account !== undefined && { ledger_account: existing.ledger_account }),
-    ...(existing.tracking_category !== undefined && { tracking_category: existing.tracking_category }),
-    ...(existing.xero_tracking_option_id !== undefined && { xero_tracking_option_id: existing.xero_tracking_option_id }),
-  });
-
-  const rebuilt = [
-    { ...lineItemBase, uid: "item-1", type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Light", quantity: 1, path: [] },
-  ] as InvoiceDocItemType[];
-  const existing: InvoiceItem[] = [
-    { uid: "item-1", type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name: "Light", path: [], ...ALL_SIX_OVERRIDES },
-  ];
-
-  const right = carryForwardOverrides(rebuilt, existing)[0] as unknown as Record<string, unknown>;
-  const wrong = wrongCarryForward(
-    rebuilt[0] as unknown as Record<string, unknown>,
-    existing[0] as unknown as Record<string, unknown>,
+Deno.test("resync carries every invoice-only field and resets the posting fields, whole and per line (D6)", () => {
+  const path = [ORDER_DIV_1, DEST_1, ITEM_1];
+  const records = [{ uid: "Record00000000000001", quantity: 2 }];
+  // Names an order line this order does not carry, so no resync restores it.
+  const claims = [{ path: [DEST_1, "Gone0000000000000001"], quantity: 1 }];
+  const stored = baselineInvoice().map((it) =>
+    it.uid !== ITEM_1 ? it : { ...it, name: "Renamed", crms_id: 8812, out_of_service: records, substituted_for: claims, ledger_account: 4100, uid_tracking_category: "TrackCat000000000001" } as InvoiceDocItemType
   );
-
-  // The two CRMS fields are exactly what the old form dropped: the override is
-  // discarded and the rebuilt item's schema default (`null`) stands instead —
-  // which is indistinguishable from "this line has no CRMS id" downstream.
-  assertEquals(right.crms_id, 8812);
-  assertEquals(wrong.crms_id, null);
-  assertEquals(
-    JSON.stringify(right) === JSON.stringify(wrong),
-    false,
-    "the four-field form must not agree with the six-field one",
-  );
+  for (const targets of [undefined, [path]]) {
+    const out = resyncInvoiceLines(stored, changedOrderItems(), ORDER_DIV_1, targets);
+    const a = asLine(out.find((i) => i.uid === ITEM_1)!);
+    assertEquals([a.name, a.quantity], ["Spot Light", 9], "the body is the order's");
+    assertEquals([a.ledger_account, a.uid_tracking_category], [4000, null], "the posting fields reset");
+    assertEquals([a.crms_id, a.out_of_service, a.substituted_for], [8812, records, claims], "the invoice's own fields are carried");
+    // A row with nothing of its own keeps the projection's values.
+    const b = asLine(out.find((i) => i.uid === ITEM_2)!);
+    assertEquals([b.crms_id, b.out_of_service, b.substituted_for], [null, [], []]);
+  }
 });
 
 // ── syncOrderItems ──────────────────────────────────────────────
@@ -980,17 +878,12 @@ Deno.test("substitution: order↔invoice coverage reports neither half as an ano
   );
 });
 
-Deno.test("substitution: the divergence record is invoice-owned, so a rebuild carries it", () => {
-  // `substituted_for` is in INVOICE_ONLY_ITEM_FIELDS, so it is carried across a
-  // rebuild rather than dropped.
+Deno.test("substitution: the divergence record is invoice-owned, so a resync carries it", () => {
+  // X (ITEM_1) is gone from the order here, so no restored line releases the claim;
+  // the case where the resync DOES restore X is `tests/invoice-rules-one-author.test.ts`.
   const orderY = orderShapedLine({ uid: ITEM_Y, name: "Light Y", path: [DEST_1, ITEM_Y] });
-  assertEquals(
-    (carryForwardOverrides(
-      buildOrderScopedItems([orderY], ORDER_DIV_1),
-      [substitutedLine() as InvoiceItem],
-    )[0] as InvoiceItem).substituted_for,
-    [{ path: [DEST_1, ITEM_1], quantity: 1 }],
-  );
+  const out = resyncInvoiceLines([orderDivider, substitutedLine() as InvoiceDocItemType], [orderY], ORDER_DIV_1);
+  assertEquals((out.find((i) => i.uid === ITEM_Y) as InvoiceItem).substituted_for, [{ path: [DEST_1, ITEM_1], quantity: 1 }]);
 });
 
 // ── rederiveInvoiceTotalsForAudit (formerly calculateInvoiceTotals) ─────────────────────────────────────
@@ -1897,7 +1790,7 @@ function changedOrderItems(): LineItem[] {
   ];
 }
 
-// ── computeOrderInvoiceCoverage (order-first, union across invoices) ──
+// ── The account: what an order's invoices leave unbilled, and bill beyond it ──
 
 const ITEM_C = "Item000000000000000C";
 
@@ -1927,7 +1820,7 @@ function invoiceBilling(uid: string, lines: LineItem[], status: InvoiceStatusTyp
   };
 }
 
-Deno.test("computeOrderInvoiceCoverage: unions across invoices — a line billed by ONE of two is covered", () => {
+Deno.test("coverage: unions across invoices — a line billed by ONE of two is covered", () => {
   // The prod #1000 shape: neither invoice carries the whole order, and between
   // them they carry all of it. An invoice-first answer calls every line
   // out_of_sync on at least one invoice; the union calls the order clean.
@@ -1941,7 +1834,7 @@ Deno.test("computeOrderInvoiceCoverage: unions across invoices — a line billed
   assertEquals(result.unaligned.length, 0);
 });
 
-Deno.test("computeOrderInvoiceCoverage: the line no invoice bills is the only one reported", () => {
+Deno.test("coverage: the line no invoice bills is the only one reported", () => {
   // #1000's real state: `6Hs34R9G6D6467yzElQI`, a priced replacement on neither
   // invoice. One line, not "every line the other invoice lacks".
   const result = coverageOf(ORDER_DIV_1, THREE_LINE_ORDER, [
@@ -1951,7 +1844,7 @@ Deno.test("computeOrderInvoiceCoverage: the line no invoice bills is the only on
   assertEquals(result.uninvoiced.map((i) => i.uid), [ITEM_C]);
 });
 
-Deno.test("computeOrderInvoiceCoverage: dividers are structure and are never 'uninvoiced'", () => {
+Deno.test("coverage: dividers are structure and are never 'uninvoiced'", () => {
   // The destination divider is on both documents, but even an invoice that
   // carried no divider at all must not make one show up as an unbilled item.
   const result = coverageOf(ORDER_DIV_1, THREE_LINE_ORDER, [
@@ -1961,7 +1854,7 @@ Deno.test("computeOrderInvoiceCoverage: dividers are structure and are never 'un
   assertEquals(result.uninvoiced.some((i) => i.uid === DEST_1), false);
 });
 
-Deno.test("computeOrderInvoiceCoverage: a VOID invoice covers nothing", () => {
+Deno.test("coverage: a VOID invoice covers nothing", () => {
   // Voiding un-bills. Counting its lines as covered is how an order reads
   // fully invoiced while nobody is being charged.
   const result = coverageOf(ORDER_DIV_1, THREE_LINE_ORDER, [
@@ -1971,7 +1864,7 @@ Deno.test("computeOrderInvoiceCoverage: a VOID invoice covers nothing", () => {
   assertEquals(result.compared.length, 0);
 });
 
-Deno.test("computeOrderInvoiceCoverage: a DRAFT invoice does cover", () => {
+Deno.test("coverage: a DRAFT invoice does cover", () => {
   // Deliberate, and measured: excluding drafts changes the answer on 0 prod
   // orders, so the simpler rule costs nothing.
   const result = coverageOf(ORDER_DIV_1, THREE_LINE_ORDER, [
@@ -1980,12 +1873,10 @@ Deno.test("computeOrderInvoiceCoverage: a DRAFT invoice does cover", () => {
   assertEquals(result.uninvoiced.length, 0);
 });
 
-Deno.test("computeOrderInvoiceCoverage: an UNALIGNED scope is reported and counted NOWHERE", () => {
-  // 🔴 The artifact this gate exists to prevent. Strip the destination divider
+Deno.test("coverage: an UNALIGNED scope is reported, and the account refuses to act on it", () => {
+  // 🔴 The artifact the refusal exists to prevent. Strip the destination divider
   // from the invoice and every path is one segment short, so a path-keyed diff
-  // pairs nothing: without the gate this returns all three lines uninvoiced AND
-  // all three unmatched — which is exactly what 966 of 969 prod pairs looked
-  // like on 2026-08-10. The assertion is `0`, not `3`.
+  // pairs nothing — which is what 966 of 969 prod pairs looked like on 2026-08-10.
   const flattened = [
     orderDivider,
     ...buildOrderScopedItems(THREE_LINE_ORDER, ORDER_DIV_1)
@@ -1997,13 +1888,12 @@ Deno.test("computeOrderInvoiceCoverage: an UNALIGNED scope is reported and count
   ]);
   assertEquals(result.unaligned, ["Invoice00000000002385"]);
   assertEquals(result.compared.length, 0);
-  assertEquals(result.uninvoiced.length, 0);
-  assertEquals(result.unmatched.length, 0);
+  assertEquals(result.refused, true);
+  // Why a reader must honour `refused`: unaligned, every order line reads unbilled.
+  assertEquals(result.uninvoiced.length, 3);
 
-  // Fail-closed companion, inline: the 0s above must be the GATE, not an empty
-  // input. Run the same path-keyed pairing the function would have run without
-  // it and show it pairs nothing — 3 order lines with no invoice counterpart
-  // and 3 invoice lines with no order counterpart, which is the artifact.
+  // Path-keyed, the two trees share nothing: 3 order lines with no invoice
+  // counterpart and 3 invoice lines with no order counterpart.
   assertEquals(invoiceScopeDividersMatch(flattened, THREE_LINE_ORDER, ORDER_DIV_1), false);
   const invoiceRelKeys = new Set(
     flattened.filter((it) => isInvoiceLineItem(it as InvoiceDocItemType)).map((it) => it.path.slice(1).join("/")),
@@ -2016,7 +1906,7 @@ Deno.test("computeOrderInvoiceCoverage: an UNALIGNED scope is reported and count
   assertEquals([...orderKeys].filter((k) => invoiceRelKeys.has(k)).length, 0);
 });
 
-Deno.test("computeOrderInvoiceCoverage: one unaligned scope suppresses the WHOLE answer", () => {
+Deno.test("coverage: one unaligned scope refuses the WHOLE account", () => {
   // Not just its own contribution. An aligned sibling's coverage is real but
   // partial, and a partial union is indistinguishable from a complete one at
   // the call site — so it would report the unaligned invoice's lines as unbilled.
@@ -2033,24 +1923,23 @@ Deno.test("computeOrderInvoiceCoverage: one unaligned scope suppresses the WHOLE
   ]);
   assertEquals(result.compared, ["Invoice00000000002385"]);
   assertEquals(result.unaligned, ["Invoice00000000002388"]);
-  assertEquals(result.uninvoiced.length, 0); // NOT [ITEM_C] — that would be a guess
+  assertEquals(result.refused, true, "an aligned sibling's answer is partial");
 });
 
-Deno.test("computeOrderInvoiceCoverage: an aligned corpus still answers — the gate is not a mute button", () => {
-  // Companion to the two above, and the reason they are credible: a suppressed
-  // answer and a clean one both read `uninvoiced: []`, so prove the aligned
-  // path produces a NON-EMPTY answer from the same shape. Re-run the previous
-  // test's inputs with the second invoice hung on the order's real skeleton.
+Deno.test("coverage: an aligned corpus is not refused, and answers", () => {
+  // Companion to the two above: the previous test's inputs, with the second
+  // invoice hung on the order's real skeleton.
   const result = coverageOf(ORDER_DIV_1, THREE_LINE_ORDER, [
     invoiceBilling("Invoice00000000002385", [RESYNC_LINE_A, RESYNC_LINE_B]),
     invoiceBilling("Invoice00000000002388", []),
   ]);
   assertEquals(result.unaligned.length, 0);
+  assertEquals(result.refused, false);
   assertEquals(result.compared.length, 2);
   assertEquals(result.uninvoiced.map((i) => i.uid), [ITEM_C]);
 });
 
-Deno.test("computeOrderInvoiceCoverage: a transaction_fee on the invoice is never 'unmatched'", () => {
+Deno.test("coverage: a transaction_fee on the invoice is never 'unmatched'", () => {
   // A card fee is a document-level charge with no order counterpart by
   // construction — prod #2385 and #2388 both carry one. Reporting it would fire
   // on every card-paid invoice in the corpus.
@@ -2069,7 +1958,7 @@ Deno.test("computeOrderInvoiceCoverage: a transaction_fee on the invoice is neve
   assertEquals(result.unmatched.length, 0);
 });
 
-Deno.test("computeOrderInvoiceCoverage: an invoice-only product line IS unmatched, once across invoices", () => {
+Deno.test("coverage: an invoice-only product line IS unmatched, once across invoices", () => {
   // A `custom-` line or a replacement raised at billing is genuinely on the
   // invoice and not on the order. It is reported — and deduped by path, so two
   // invoices carrying the same added line count it once, not twice.
@@ -2092,7 +1981,7 @@ Deno.test("computeOrderInvoiceCoverage: an invoice-only product line IS unmatche
   assertEquals(result.unmatched[0].invoiceUid, "Invoice00000000002385");
 });
 
-Deno.test("computeOrderInvoiceCoverage: the same uid at two paths is two rows", () => {
+Deno.test("coverage: the same uid at two paths is two rows", () => {
   // `uid` is NOT a row identity — it repeats within one document on 18% of prod
   // orders. The same product as a standalone line and as a component of another
   // must be covered independently.
@@ -2107,7 +1996,7 @@ Deno.test("computeOrderInvoiceCoverage: the same uid at two paths is two rows", 
   assertEquals(result.uninvoiced[0].path, [DEST_1, ITEM_1, ITEM_2]);
 });
 
-Deno.test("computeOrderInvoiceCoverage: an invoice with no scoped items is compared, not unaligned", () => {
+Deno.test("coverage: an invoice with no scoped items is compared, not unaligned", () => {
   // An invoice linked to the order that bills none of it is an order this
   // invoice does not cover — not a structural disagreement, so it must not
   // suppress the answer the way `unaligned` does.
@@ -2634,7 +2523,7 @@ Deno.test("a jurisdiction override does NOT freeze the rest of the pair", () => 
 });
 
 Deno.test("an INHERITED pair still accepts the order's changed jurisdiction — the nullish trap", () => {
-  // 🔴 The A3 defect a `pickInvoiceOnlyFields`-shaped "present on the invoice
+  // 🔴 The A3 defect an "present on the invoice
   // wins" carry would ship. The two documents spell "asserts nothing"
   // differently: `buildDestinationPair` DELETES the key on the order side, while
   // `toInvoiceDestinationPair` normalizes it to `null` on the invoice side. So

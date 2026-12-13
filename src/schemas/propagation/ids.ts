@@ -251,6 +251,9 @@ export type RuleId =
   | "create-purchase-bill:bill-to-purchase"
   | "create-purchase-bill:bill-to-settlements"
   | "update-purchase-bill:status-to-purchases"
+  | "update-purchase-bill:rows-to-purchase-credits"
+  | "update-purchase:bill-rows-to-purchase-credits"
+  | "resync-purchase-bill:rows-to-purchase-credits"
   | "update-purchase-credit:status-to-purchases"
   | "purchase-card:purchases-to-card"
   | "purchase-custody:purchase-to-receipt"
@@ -382,6 +385,8 @@ export type RuleId =
   // invoices.ts
   | "create-invoice:invoice-to-orders"
   | "update-invoice:status-to-orders"
+  | "update-invoice:rows-to-credit-notes"
+  | "update-order:invoice-rows-to-credit-notes"
   | "update-order:items-to-invoices"
   | "update-order:status-to-invoices"
   // settlements.ts

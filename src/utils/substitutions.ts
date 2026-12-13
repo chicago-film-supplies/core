@@ -6,7 +6,7 @@
  *
  * A substitution makes a document diverge from its order deliberately, and
  * every guard over that document has to be relaxed by *exactly* the amount the
- * substitution licenses — no more, no less. There are six askers today:
+ * substitution licenses — no more, no less. There are five askers today:
  *
  * | asked by | of what | direction |
  * |---|---|---|
@@ -14,9 +14,8 @@
  * | `api-cloudrun/src/services/fulfillmentEdits.ts` — the counterpart guard | a SUBMITTED row with no order line | is it strictly below some substitution's own path? |
  * | `api-cloudrun/scripts/audit-fulfillment-diff.ts` | an ORDER line with no fulfillment row | is it at or below some entry's X? |
  * | {@link syncOrderToInvoiceSelective} | an ORDER line the invoice does not carry | is it at or below some entry's X? |
- * | {@link computeOrderInvoiceCoverage} | an order line with no invoice line | is it at or below some entry's X? |
  *
- * Four of the five are the same question, and the wire boundary, the audit and
+ * Four of them are the same question, and the wire boundary, the audit and
  * the projection **must** answer it identically — an audit stricter than the
  * guard reports correct data as a finding, and one that is looser certifies
  * what the guard would have refused. Sharing the predicate is what makes "the

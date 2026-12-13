@@ -20,7 +20,7 @@ import {
   validateItemUniqueness,
 } from "../src/utils/orders.ts";
 import { rebuildFulfillmentItems } from "../src/utils/fulfillment-items.ts";
-import { adoptOrderDividerStructure, carryForwardOverrides, type InvoiceItem } from "../src/utils/invoices.ts";
+import { adoptOrderDividerStructure, resyncInvoiceLines } from "../src/utils/invoices.ts";
 import { type ReplacementSourceProduct, seedReplacementLines } from "../src/utils/replacements.ts";
 import { componentSignatureHash } from "../src/utils/booking-id.ts";
 import type { FulfillmentItemType, FulfillmentLineItemType } from "../src/schemas/fulfillment.ts";
@@ -230,25 +230,19 @@ Deno.test("rebuildFulfillmentItems: a substitution under leg 2's kit stays on le
   assertEquals(out[at - 1].path, [D2, G2, MIRROR, CORD]);
 });
 
-// ── carryForwardOverrides ────────────────────────────────────────
+// ── the resync's pairing ────────────────────────────────────────
 
-Deno.test("carryForwardOverrides: two rows sharing a uid each keep their OWN crms_id", () => {
+Deno.test("resync: two rows sharing a uid each keep their OWN crms_id", () => {
   const at = (p: string[]) => [ORDER, D, G, ...p];
-  const rebuilt = [
-    line(CORD, at([CORD])),
-    line(PLUG, at([CORD, PLUG])),
-    line(MIRROR, at([MIRROR])),
-    line(CORD, at([MIRROR, CORD])),
-    line(PLUG, at([MIRROR, CORD, PLUG])),
-  ] as InvoiceDocItemType[];
+  const order = [[CORD], [CORD, PLUG], [MIRROR], [MIRROR, CORD], [MIRROR, CORD, PLUG]].map((p) => line(p.at(-1)!, [D, G, ...p], { ledger_account: 4000, uid_tax_class: "TaxC1assDefau1tAAAAA" }));
   const existing = [
     line(CORD, at([CORD])),
     line(PLUG, at([CORD, PLUG]), { crms_id: 4100 }),
     line(MIRROR, at([MIRROR])),
     line(CORD, at([MIRROR, CORD])),
     line(PLUG, at([MIRROR, CORD, PLUG]), { crms_id: 4200 }),
-  ] as InvoiceItem[];
-  const out = carryForwardOverrides(rebuilt, existing) as Row[];
+  ] as InvoiceDocItemType[];
+  const out = resyncInvoiceLines(existing, order as LineItem[], ORDER) as Row[];
   const plugs = out.filter((i) => i.uid === PLUG).map((i) => [i.path, i.crms_id]);
   assertEquals(plugs, [
     [at([CORD, PLUG]), 4100],

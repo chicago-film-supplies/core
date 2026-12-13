@@ -22,6 +22,7 @@ import {
   type InvoiceFieldClass,
   type InvoiceStatusType,
   type Side,
+  SIDE_CONTRACTS,
 } from "../schemas/mod.ts";
 import { ACTION_SIDES, DocumentActionRefusal } from "./document-actions.ts";
 import { type FreezableBillingDocuments, invoiceFieldIsFrozen } from "./invoices.ts";
@@ -40,6 +41,7 @@ interface MoneyLine {
     subtotal_cents: number;
     subtotal_discounted_cents: number;
     total_cents: number;
+    stated_cents?: number | null;
     discount?: { rate: number; type: string; amount_cents?: number } | null;
     taxes?: readonly { uid: string; type: string; rate: number; amount_cents: number }[] | null;
   };
@@ -48,14 +50,26 @@ interface MoneyLine {
 /** A rate is 4dp: two equal at that precision are one rate. */
 const rate4 = (rate: number | null | undefined): number | null => rate == null ? null : Math.round(rate * 10_000);
 
+/**
+ * Does a billing line's Xero body depend on whether its money is STATED or rated
+ * (`SIDE_CONTRACTS.xero_line_money`)? An invoice line sends a unit amount and a
+ * discount rate when rated and an exact split when stated, so switching one at the
+ * same total still changes the settled document. A bill line is a split either way.
+ */
+const statedReachesXero = (side: Side): boolean => {
+  const { rate, stated } = SIDE_CONTRACTS[side].xero_line_money.billing;
+  return rate !== stated;
+};
+
 /** What a line charges, whole cents and 4dp rates, its two lists in a fixed order. */
-function moneyOf({ quantity, price }: MoneyLine) {
+function moneyOf(side: Side, { quantity, price }: MoneyLine) {
   const by = <T>(list: readonly T[] | null | undefined, k: (t: T) => string): T[] =>
     [...(list ?? [])].sort((a, b) => k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0);
   return {
     quantity: quantity ?? 0,
     rates: by(price.rates, (r) => r.rate_key).map((r) => [r.rate_key, r.amount_cents]),
     base_percent: rate4(price.base_percent),
+    stated: statedReachesXero(side) ? price.stated_cents ?? null : null,
     money: [price.subtotal_cents, price.subtotal_discounted_cents, price.total_cents],
     discount: price.discount == null ? null : [price.discount.type, rate4(price.discount.rate), price.discount.amount_cents ?? null],
     taxes: by(price.taxes, (t) => t.uid).map((t) => [t.uid, t.type, rate4(t.rate), t.amount_cents]),
@@ -67,9 +81,9 @@ function moneyOf({ quantity, price }: MoneyLine) {
  * reorder agrees and a move does not: a path is the row's identity, so a moved
  * line is one removed and one added. Any added or removed line disagrees.
  */
-export function billingLineMoneyAgrees(stored: readonly PathedItem[], next: readonly PathedItem[]): boolean {
+export function billingLineMoneyAgrees(side: Side, stored: readonly PathedItem[], next: readonly PathedItem[]): boolean {
   const priced = (rows: readonly PathedItem[]) =>
-    new Map(rows.filter((r) => (r as Partial<MoneyLine>).price != null).map((r) => [(r.path ?? []).join("/"), moneyOf(r as unknown as MoneyLine)]));
+    new Map(rows.filter((r) => (r as Partial<MoneyLine>).price != null).map((r) => [(r.path ?? []).join("/"), moneyOf(side, r as unknown as MoneyLine)]));
   const a = priced(stored);
   const b = priced(next);
   return a.size === b.size && [...a].every(([k, money]) => b.has(k) && sameSharedValue(money, b.get(k)));
@@ -107,7 +121,7 @@ export function frozenBillingChanges<S extends Side>(
   }
   const valueOf = (o: object, k: string) => (o as Record<string, unknown>)[k];
   return classes.filter((cls) => {
-    if (cls === "line_money") return next.items !== undefined && !billingLineMoneyAgrees(stored.items, next.items);
+    if (cls === "line_money") return next.items !== undefined && !billingLineMoneyAgrees(side, stored.items, next.items);
     return INVOICE_FIELD_FREEZE[cls].members[side].some((member) =>
       (valueOf(next, member) !== undefined && !sameField(valueOf(stored, member), valueOf(next, member))) ||
       pairs.some(([was, row]) => !sameSharedValue(valueOf(was, member), valueOf(row, member)))

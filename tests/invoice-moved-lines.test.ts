@@ -17,7 +17,7 @@ import { CreditNoteDocLineItem, InvoiceDocLineItem, InvoiceItemInputLine } from 
 import { getInitialValues } from "../src/schemas/initial.ts";
 import {
   buildOrderScopedItems,
-  carryForwardOverrides,
+  resyncInvoiceLines,
   type InvoiceDestinationPair,
   type InvoiceItem,
   invoiceScopeDividersMatch,
@@ -348,10 +348,8 @@ Deno.test("🔴 D3: a pointer must sit in an order block and name a LINE of that
 
 // ── The field ───────────────────────────────────────────────────────
 
-Deno.test("field: a uid-keyed carry-forward does NOT spread it to another occurrence", () => {
-  const stored = byKey(movedInvoice(), AT)!;
-  const rebuilt = buildOrderScopedItems(orderItems(), O);
-  const carried = carryForwardOverrides(rebuilt, [stored]).find((it) => it.uid === CSTAND)!;
+Deno.test("field: a whole resync does not carry it: the row is back at its order line's own path", () => {
+  const carried = resyncInvoiceLines(movedInvoice() as InvoiceDocItemType[], orderItems(), O).find((it) => it.uid === CSTAND)!;
   assertEquals(pointer(carried), null);
 });
 

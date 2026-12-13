@@ -43,6 +43,7 @@ import { users } from "./users.ts";
 import { invoices } from "./invoices.ts";
 import { settlements } from "./settlements.ts";
 import { creditNotes } from "./credit-notes.ts";
+import { creditPointer } from "./credit-pointer.ts";
 import { fulfillments } from "./fulfillments.ts";
 import { taxes } from "./taxes.ts";
 import { priceFormulas } from "./price-formulas.ts";
@@ -108,6 +109,7 @@ const MODULES: readonly PropagationModule[] = [
   invoices,
   settlements,
   creditNotes,
+  creditPointer,
   fulfillments,
   taxes,
   priceFormulas,

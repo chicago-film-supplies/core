@@ -1054,6 +1054,7 @@ const updateOrderTransaction: TransactionDefinition = {
     "update-order:order-to-fulfillment",
     "update-order:items-to-invoices",
     "update-order:status-to-invoices",
+    "update-order:invoice-rows-to-credit-notes",
   ],
 };
 

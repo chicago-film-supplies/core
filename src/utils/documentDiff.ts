@@ -141,7 +141,7 @@
  *
  * - **A `void` invoice is dropped before anything is compared**: it bills
  *   nothing, covers nothing, and produces no line, pair or unaligned entry —
- *   the same rule `computeOrderInvoiceCoverage` follows. Viewing a void invoice
+ *   the billing fold's own liveness (`billingIsLive`). Viewing a void invoice
  *   therefore yields an empty map; the caller says so rather than showing a
  *   clean table.
  * - **A canceled order is not compared against its invoices** — no line

@@ -33,11 +33,14 @@ import { DocumentActionRefusal, type DocumentActionOffer } from "../src/utils/do
 // assertion below states the catalog's own ids and behaviour.
 type InvoiceActionOffer = DocumentActionOffer;
 const InvoiceActionRefusal = DocumentActionRefusal;
-type OfferInvoice = Omit<cat.BillingOfferDocuments["receivable"], "number" | "items" | "xero_id"> & {
+type OfferInvoice = Omit<cat.BillingOfferDocuments["receivable"], "number" | "items" | "destinations" | "xero_id"> & {
   number?: number;
   items?: readonly InvoiceDocItemType[];
+  destinations?: cat.BillingOfferDocuments["receivable"]["destinations"];
   xero_id?: string | null;
 };
+/** A leg that names both its places, so `issue` is judged on its other terms. */
+const PLACED_LEG = { delivery: { uid: "a", address: {} }, collection: { uid: "b", address: {} } };
 type CappedNote = { status: string; items: readonly unknown[] };
 type OfferCreditNote = Omit<cat.CreditOfferDocuments["receivable"], "uid">;
 type OfferOrder = cat.InitiatorOfferDocuments["receivable"];
@@ -48,7 +51,7 @@ interface InvoiceCtx {
   xero_sync_status?: BillingXeroSyncStatus;
 }
 const asDoc = (inv: OfferInvoice): cat.BillingOfferDocuments["receivable"] =>
-  ({ ...inv, number: inv.number ?? 2001, items: (inv.items ?? []) as never, xero_id: inv.xero_id ?? null });
+  ({ ...inv, number: inv.number ?? 2001, items: (inv.items ?? []) as never, destinations: inv.destinations ?? [PLACED_LEG], xero_id: inv.xero_id ?? null });
 const billingCtx = (ctx: InvoiceCtx = {}): cat.BillingOfferContext<"receivable"> => ({
   settlements: ctx.settlements ?? [],
   credits: (ctx.creditNotes ?? []) as never,
@@ -488,7 +491,7 @@ Deno.test("ruling 117 void: refused while anything is paid or credited against t
 
 // ── push to Xero (api-cloudrun#1332) ─────────────────────────────────
 
-Deno.test("api-cloudrun#1332 push_to_xero: a linked issued/part_paid/paid invoice whose Xero twin is not known in sync", () => {
+Deno.test("api-cloudrun#1332 push_to_xero: an issued/part_paid/paid invoice whose Xero twin is not known in sync", () => {
   // Exhaustiveness of the hand-written list: an `BillingXeroSyncStatus` member
   // missing from it would be a status this block never tries.
   const _all: Record<BillingXeroSyncStatus, true> = { in_sync: true, out_of_sync: true, unknown: true, not_applicable: true };
@@ -511,11 +514,13 @@ Deno.test("api-cloudrun#1332 push_to_xero: a linked issued/part_paid/paid invoic
       }
     }
   }
-  // Unlinked: the issue POST never landed, so an EDIT push has nothing to edit.
+  // Unlinked: Xero refused the issue POST, and an issued invoice cannot be issued
+  // again, so the push is the only retry (core#139). A draft still is not pushed.
   for (const xero_id of [null, undefined]) {
     const unlinked = { ...invoice("issued"), xero_id };
-    assertEquals(has(invoiceActionsFor(unlinked, { xero_sync_status: "out_of_sync" }), "push_to_xero"), false, String(xero_id));
-    assertThrows(() => assertInvoiceAction(unlinked, { xero_sync_status: "out_of_sync" }, { action: "push_to_xero" }), InvoiceActionRefusal, "not linked");
+    assertEquals(has(invoiceActionsFor(unlinked, { xero_sync_status: "out_of_sync" }), "push_to_xero"), true, String(xero_id));
+    assertInvoiceAction(unlinked, { xero_sync_status: "out_of_sync" }, { action: "push_to_xero" });
+    assertEquals(has(invoiceActionsFor({ ...invoice("draft"), xero_id }, { xero_sync_status: "out_of_sync" }), "push_to_xero"), false);
   }
   // A caller that did not read the sidecar is not offered the push.
   const linked = { ...invoice("issued"), xero_id: "x-1" };

@@ -88,11 +88,11 @@ Deno.test("billingLineMoneyAgrees reads every money key, and a rate at 4dp", () 
   const with_ = (over: object) => ({ ...a, price: { ...a.price, ...over } });
   const changes: object[] = [
     { rates: [{ rate_key: "flat", amount_cents: 501 }] }, { subtotal_cents: 1 }, { subtotal_discounted_cents: 1 }, { total_cents: 1 },
-    { discount: null }, { discount: { rate: 10.0001, type: "percent", amount_cents: 100 } }, { base_percent: 3 },
+    { discount: null }, { discount: { rate: 10.0001, type: "percent", amount_cents: 100 } }, { base_percent: 3 }, { stated_cents: 1_000 },
     { taxes: [] }, { taxes: [{ uid: "t", type: "percent", rate: 10, amount_cents: 91 }] },
   ];
-  for (const c of changes) assert(!billingLineMoneyAgrees([a], [with_(c)]), JSON.stringify(c));
-  assert(billingLineMoneyAgrees([a], [with_({ discount: { rate: 10 + 1e-9, type: "percent", amount_cents: 100 } })]));
+  for (const c of changes) assert(!billingLineMoneyAgrees("receivable", [a], [with_(c)]), JSON.stringify(c));
+  assert(billingLineMoneyAgrees("receivable", [a], [with_({ discount: { rate: 10 + 1e-9, type: "percent", amount_cents: 100 } })]));
 });
 
 Deno.test("the message names the document and what is frozen", () => {

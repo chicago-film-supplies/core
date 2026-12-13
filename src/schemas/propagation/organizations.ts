@@ -828,7 +828,12 @@ function chainRepointRule(
 }
 
 /** The three billing documents that carry the full resolved snapshot. */
-function snapshotRepointRule(id: RuleId, target: "orders" | "invoices" | "credit-notes"): CollectionRule {
+function snapshotRepointRule(
+  id: RuleId,
+  target: "orders" | "invoices" | "credit-notes",
+  /** What the document does with the survivor's billing address, where it does not just take it. */
+  address: { transform: string; note: string } = { transform: "resolved up the chain", note: "" },
+): CollectionRule {
   return {
     id,
     source: "organizations",
@@ -838,20 +843,29 @@ function snapshotRepointRule(id: RuleId, target: "orders" | "invoices" | "credit
       ` A ${target} document takes the survivor's RESOLVED snapshot (\`buildResolvedOrganizationSnapshot\`), the same one a new document would freeze.` +
       (target === "orders"
         ? " Its `version` is bumped on purpose: `orders.xero_id` is the Xero QUOTE, and the bump re-pushes it under the survivor's contact — against the ~1,000/day Xero cap, so the count is logged before the merge starts."
-        : " An invoice or credit-note repoint reaches Xero when it changes the Xero projection (`shouldEnqueueInvoiceEditPush` enqueues on ANY change to it, not only a status transition), which is why a merge repoints one only across a shared or absent contact and otherwise leaves it on a tombstone."),
+        : " An invoice or credit-note repoint reaches Xero when it changes the Xero projection (`shouldEnqueueInvoiceEditPush` enqueues on ANY change to it, not only a status transition), which is why a merge repoints one only across a shared or absent contact and otherwise leaves it on a tombstone.") +
+      address.note,
     enforced_by: MERGE_ENFORCEMENT,
     transaction: "merge-organization",
     fields: [
       { source: ["uid"], target: ["counterparty", "uid"] },
       { source: ["path"], target: ["counterparty", "path"] },
-      { source: ["billing_address"], target: ["counterparty", "billing_address"], transform: "resolved up the chain" },
+      {
+        source: ["billing_address"],
+        target: ["counterparty", "billing_address"],
+        transform: address.transform,
+      },
     ],
   };
 }
 
 const mergeOrganizationRules: CollectionRule[] = [
   snapshotRepointRule("merge-org:loser-to-orders", "orders"),
-  snapshotRepointRule("merge-org:loser-to-invoices", "invoices"),
+  snapshotRepointRule("merge-org:loser-to-invoices", "invoices", {
+    transform: "resolved up the chain; KEPT on a frozen invoice (`invoiceIsFrozen`)",
+    note:
+      " A FROZEN invoice (`invoiceIsFrozen`: paid, part-paid, credited or void) keeps its own `billing_address`, the address it was settled under, and takes only the survivor's link and path (owner, 2026-12-12).",
+  }),
   snapshotRepointRule("merge-org:loser-to-credit-notes", "credit-notes"),
   {
     id: "merge-org:loser-to-settlements",

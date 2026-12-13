@@ -174,6 +174,7 @@ export const KEPT_SEPARATE_IDS: readonly [
   "billing_reprices_on_head_change",
   "billing_without_initiator_divider",
   "kit_header_books_nothing",
+  "issue_requires_placed_legs",
 ] = [
   "availability_sum_vs_min",
   "cause_carrying_movement_types",
@@ -186,6 +187,7 @@ export const KEPT_SEPARATE_IDS: readonly [
   "billing_reprices_on_head_change",
   "billing_without_initiator_divider",
   "kit_header_books_nothing",
+  "issue_requires_placed_legs",
 ];
 /** One {@link KEPT_SEPARATE_IDS} member. */
 export type KeptSeparateId = typeof KEPT_SEPARATE_IDS[number];
@@ -264,5 +266,11 @@ export const KEPT_SEPARATE: Readonly<Record<KeptSeparateId, SideDifference>> = {
       "A purchase kit header (`isKitHeaderLine`: a `stock_method: \"none\"` parent, `ledger_account: null`) receives nothing (ruling 4), " +
       "so it books no inbound booking and an edit never keeps its row (`computePurchaseEditDelta`). An order's kit parent is a product " +
       "CFS sends out, so it books and its row can be handled (`computeOrderEditDelta`).",
+  },
+  issue_requires_placed_legs: {
+    kind: "business",
+    reason:
+      "An invoice is issued only once every leg names its place, because an invoice's legs decide its sales tax and print on it. " +
+      "A bill records what the supplier stated, is tax-exempt and is never sent to anyone, so a missing address does not hold it.",
   },
 };

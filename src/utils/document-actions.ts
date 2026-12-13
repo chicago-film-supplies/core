@@ -74,7 +74,9 @@ import {
   type InvoiceStatusType,
   isKitHeaderLine,
   isLineItemType,
+  itemContract,
   type Order,
+  type PlaceablePair,
   type Purchase,
   type PurchaseBill,
   type PurchaseCredit,
@@ -88,6 +90,7 @@ import {
   type SidedView,
   SIDES,
   type SharedLineType,
+  unplacedEndpoints,
 } from "../schemas/mod.ts";
 import {
   billingIsLive,
@@ -124,6 +127,7 @@ import {
   remainingBilling,
   unitsCreditedBefore,
   scaleTime,
+  type StrandedCreditLine,
   type TimeAmount,
 } from "./quantityAccounting.ts";
 import { initiatorFieldIsFrozen } from "./field-freeze.ts";
@@ -182,13 +186,10 @@ export interface ActionSide {
    */
   trackingReachesXero(doc: object): boolean;
   /**
-   * May an operator push a billing document Xero has not got yet? The create
-   * idempotency differs (`SIDE_CONTRACTS` list, ruling 51): an invoice `POST`
-   * upserts on its number, so an unlinked invoice is pushed by ISSUING it; the
-   * bill task reads before it creates, and that read is the only remedy for a
-   * create Xero refused.
+   * Is a billing document issued only once every leg names its place?
+   * `KEPT_SEPARATE.issue_requires_placed_legs` holds the reason.
    */
-  pushCreates: boolean;
+  issueNeedsPlacedLegs: boolean;
   /**
    * The key two documents must share for credit to move between them: the Xero
    * CONTACT on the receivable side (two departments under one contact share a
@@ -204,7 +205,7 @@ export const ACTION_SIDES: Readonly<Record<Side, ActionSide>> = {
     authorship: () => "cfs",
     takesSettlement: () => true,
     trackingReachesXero: () => true,
-    pushCreates: false,
+    issueNeedsPlacedLegs: true,
     counterparty: (doc) => (doc as { counterparty?: { xero_id?: string | null } }).counterparty?.xero_id ?? null,
   },
   payable: {
@@ -212,7 +213,7 @@ export const ACTION_SIDES: Readonly<Record<Side, ActionSide>> = {
     authorship: (doc) => (doc as { origin?: string }).origin === "linked" ? "linked" : "pushed",
     takesSettlement: (doc) => (doc as { xero_document?: string }).xero_document === "invoice",
     trackingReachesXero: (doc) => (doc as { xero_document?: string }).xero_document === "invoice",
-    pushCreates: true,
+    issueNeedsPlacedLegs: false,
     counterparty: (doc) => (doc as { counterparty?: { uid: string } }).counterparty?.uid ?? null,
   },
 };
@@ -448,6 +449,8 @@ export interface OfferBillingCore {
   totals: InvoiceSettledTotals & { total_cents: number; amount_due_cents: number };
   /** Its rows, dividers included. */
   items: readonly OfferRow[];
+  /** Its legs: an invoice is not issued while one names no place ({@link issueRefusal}). */
+  destinations: readonly PlaceablePair[];
   xero_id: string | null;
 }
 
@@ -527,11 +530,20 @@ export function billingHoldsLines(items: readonly { type: string }[]): boolean {
  * document holds a line ({@link billingHoldsLines}). A draft may be empty (a
  * dividers-only create, api-cloudrun#1536), but Xero keeps a document's
  * existing lines when an edit sends none, so an empty one is never issued.
+ *
+ * An invoice also names the place of every leg its goods use, which is what
+ * `InvoiceSchema` refuses past draft (`unplacedEndpoints`): asked here at the
+ * status it would MOVE to, since a draft reports no gap. Pass the rows and legs
+ * as they will be stored, so one save may set the address and issue.
  */
-export function issueRefusal(side: Side, doc: Pick<OfferBillingCore, "status" | "items">): string | null {
+export function issueRefusal(side: Side, doc: Pick<OfferBillingCore, "status" | "items" | "destinations">): string | null {
   const noun = ACTION_SIDES[side].nouns.billing;
   if (!canOperatorTransition(doc.status, "issued")) return `${a(doc.status)} ${noun} cannot be issued`;
   if (!billingHoldsLines(doc.items)) return `the ${noun} holds no lines: add a line before issuing it`;
+  if (ACTION_SIDES[side].issueNeedsPlacedLegs) {
+    const legs = [...new Set(unplacedEndpoints("issued", doc.destinations, doc.items).map((gap) => gap.side))];
+    if (legs.length > 0) return `the ${noun} has no ${legs.join(" or ")} address on every destination: add it before issuing`;
+  }
   return null;
 }
 
@@ -554,7 +566,8 @@ export function closeRefusal(
  *
  * 1. the status admits a void (`canOperatorTransition`);
  * 2. not a LINKED document (its money is Xero's: void it in Xero);
- * 3. nothing paid or credited against it, on the FOLDED totals (ruling 117 —
+ * 3. no money settled against it (`invoiceHasMoneySettlement`, the freeze's own
+ *    test: a bucket driven NEGATIVE still moved money), on the FOLDED totals (ruling 117 —
  *    a CFS-recorded payment Xero has not yet seen is still money the operator
  *    reverses first; release-on-void is how a payment silently disappeared);
  * 4–5. the CREDIT arms, {@link voidStrandsCreditRefusal}: no live credit would be
@@ -572,7 +585,7 @@ export function voidRefusal<S extends Side>(
   const noun = data.nouns.billing;
   if (!canOperatorTransition(doc.status, "void")) return `${a(doc.status)} ${noun} cannot be voided`;
   if (data.authorship(doc) === "linked") return `${noun} ${doc.number} is linked to a document in Xero; void it in Xero`;
-  if (doc.totals.amount_paid_cents > 0 || doc.totals.amount_credited_cents > 0) {
+  if (invoiceHasMoneySettlement(doc)) {
     return `${noun} ${doc.number} has payments or credits applied to it; remove them first`;
   }
   return voidStrandsCreditRefusal(side, doc, { credits, initiators });
@@ -637,14 +650,16 @@ export function voidStrandsCreditRefusal<S extends Side>(
 /**
  * Why an operator may not ask for this billing document to be pushed to Xero, or
  * `null`. One refusal (F15 item 4): a status that tracks Xero edits, a sync
- * status Xero is behind on, a document already linked where the side's push
- * does not create ({@link ActionSide.pushCreates}), and never a LINKED document
- * once settled.
+ * status Xero is behind on, and never a LINKED document once settled.
+ *
+ * An issued document Xero has not got reads `out_of_sync`, so it is offered on
+ * both sides and the push CREATES it: the remedy for an issue Xero refused
+ * (core#139; it supersedes billing ruling 279's note that an invoice is "pushed
+ * by issuing it", which an already-issued one cannot be).
  */
 export function pushRefusal<S extends Side>(side: S, doc: BillingOfferDocuments[S], status: BillingXeroSyncStatus): string | null {
   const noun = ACTION_SIDES[side].nouns.billing;
   if (!invoiceStatusTracksXeroEdits(doc.status)) return `${a(doc.status)} ${noun} is not pushed to Xero`;
-  if (!doc.xero_id && !ACTION_SIDES[side].pushCreates) return `the ${noun} is not linked to Xero; it is pushed by issuing it`;
   // A LINKED document's money is Xero's: once settled, CFS does not push it.
   if (ACTION_SIDES[side].authorship(doc) === "linked" && invoiceIsFrozen(doc)) {
     return `${noun} ${doc.number} is linked to a Xero document that has a payment or credit, so CFS does not push it`;
@@ -653,8 +668,13 @@ export function pushRefusal<S extends Side>(side: S, doc: BillingOfferDocuments[
   return null;
 }
 
-/** The most credit a billing document can take now: what is due, where it accepts payment and the side takes credit on it. */
-function creditRoom<S extends Side>(side: S, doc: BillingOfferDocuments[S]): number {
+/**
+ * **The most money a billing document can take now**, as a payment or as credit:
+ * what is due, where its status accepts payment and the side settles on it. The
+ * one answer behind `add_payment`, `allocate_credit` and a credit's own
+ * allocation; each keeps its own words for a `0`.
+ */
+function settlementRoom(side: Side, doc: { status: string; totals: { amount_due_cents: number } }): number {
   if (!statusContract(doc.status)?.accepts_payment || !ACTION_SIDES[side].takesSettlement(doc)) return 0;
   return Math.max(0, doc.totals.amount_due_cents);
 }
@@ -671,6 +691,9 @@ function liveEntries(row: OfferRow, initiatorKeys: ReadonlySet<string> | undefin
  * of the root's entries, which a credit row cannot carry without its root above
  * it (api-cloudrun#1475), so a credit of such a kit copies the root WITH its
  * subtree and a component is never offered alone.
+ *
+ * A line priced FROM the total (a `transaction_fee`) is not offered: it bills no
+ * units of its own, and no credit line can state one. It still counts as a row.
  */
 function creditRows(items: readonly OfferRow[]): { offered: OfferRow[]; kits: Map<string, OfferRow[]> } {
   const rows = items.filter((r) => isLineItemType(r.type));
@@ -682,7 +705,7 @@ function creditRows(items: readonly OfferRow[]): { offered: OfferRow[]; kits: Ma
   const bound = new Set([...kits.values()].flat().map((r) => pathKey(r.path)));
   const offered = rows.filter((r) => {
     const k = pathKey(r.path);
-    if (components.has(k) || bound.has(k)) return false;
+    if (components.has(k) || bound.has(k) || itemContract(r.type)?.pricing !== "pre_tax") return false;
     return !isKitHeaderLine(r) || kits.has(k);
   });
   return { offered, kits };
@@ -859,6 +882,70 @@ export function creditRefusal<S extends Side>(
   return null;
 }
 
+/** A requested over-billing credit line, as {@link overbillingCreditRefusal} reads it. */
+export interface OverbillingCreditRequest {
+  /** The billing row it credits. */
+  path: readonly string[];
+  name: string;
+  quantity: number;
+  /** A credit of TIME on `quantity` units, not of units: carried by the request, never inferred from its counts. */
+  time: boolean;
+}
+
+/**
+ * **Why an over-billing credit asks for more than the over-billing, or `null`** —
+ * both sides (core#139). `offer` is the initiator's over-billing
+ * (`buildOverbillingCreditsFor`), rebuilt inside the create's transaction, so a
+ * client cannot credit against an offer that has since moved. Requests naming one
+ * row are SUMMED per kind, as {@link creditRefusal} sums them. Whether the document
+ * bills that initiator at all is the caller's own check.
+ */
+export function overbillingCreditRefusal(
+  side: Side,
+  initiator: { number: number },
+  billing: { uid: string; number: number },
+  offer: OverbillingCredits,
+  requested: readonly OverbillingCreditRequest[],
+): string | null {
+  const { nouns } = ACTION_SIDES[side];
+  const of = `${nouns.initiator} ${initiator.number}`;
+  if (offer.notes.length === 0) {
+    const refused = offer.refused.length > 0 ? ` (${offer.refused.length} line(s) refused: ${offer.refused[0].reason})` : "";
+    return `${of} has no over-billing left to credit${refused}`;
+  }
+  const keyOf = (path: readonly string[], time: boolean) => `${pathKey(path)}|${time ? "time" : "units"}`;
+  const allowed = new Map<string, number>();
+  for (const line of offer.notes.flatMap((n) => n.lines)) {
+    if (line.uid_billing !== billing.uid) continue;
+    const k = keyOf(line.path_billing_item, line.credited_counts !== undefined);
+    allowed.set(k, (allowed.get(k) ?? 0) + line.quantity);
+  }
+  const asked = new Map<string, number>();
+  for (const line of requested) {
+    const k = keyOf(line.path, line.time);
+    const quantity = (asked.get(k) ?? 0) + line.quantity;
+    asked.set(k, quantity);
+    const cap = allowed.get(k) ?? 0;
+    if (quantity > cap) {
+      return `crediting ${quantity}${line.time ? " (by time)" : ""} of "${line.name}" exceeds what ${of} was over-billed on ${nouns.billing} ${billing.number} (${cap})`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Why a write may not remove, merge or re-home these billing rows, or `null` when
+ * `stranded` is empty: each has a live credit with no row left to follow
+ * (`repointCredits`). An operator's edit refuses with this; a sync skips the
+ * document instead, as it skips a frozen one, and the diff shows the difference.
+ */
+export function creditedRowRefusal(side: Side, stranded: readonly StrandedCreditLine[]): string | null {
+  if (stranded.length === 0) return null;
+  const { credit, initiator } = ACTION_SIDES[side].nouns;
+  const names = [...new Set(stranded.map((s) => `"${s.name}"`))].join(", ");
+  return `${a(credit)} was raised from ${names}, so that line cannot be removed, merged or moved to another ${initiator}; void the ${credit} first`;
+}
+
 /** One row a credit of `n` units of a billing row pre-fills: {@link creditParts}' element. */
 export interface CreditPart {
   /** The billing row's path. */
@@ -923,9 +1010,9 @@ export function creditParts<S extends Side>(
  *   with no branch; an empty draft is not offered it (api-cloudrun#1536).
  * - `void` — {@link voidRefusal}.
  * - `close` — {@link closeRefusal}.
- * - `add_payment` — the status `accepts_payment`, something is due and the side
- *   takes settlement on it (a card bill does not); `max_cents` is the amount due.
- * - `allocate_credit` — the document has credit room (due, and the side takes credit on it).
+ * - `add_payment` / `allocate_credit` — the document has room ({@link settlementRoom}):
+ *   the status `accepts_payment`, something is due and the side settles on it (a
+ *   card bill does not); `max_cents` is the amount due.
  * - `reverse_settlement` — one offer per reversible row ({@link reversalRefusal}); a
  *   $0 document is un-closed by reversing its closure row (ruling 115).
  * - `add_credit` — a status live in Xero with credit left on a line ({@link creditableLines}).
@@ -949,10 +1036,11 @@ export function billingActionsFor<S extends Side>(
   if (issueRefusal(side, doc) === null) offer("issue");
   if (voidRefusal(side, doc, ctx.credits, ctx.initiators) === null) offer("void");
   if (closeRefusal(side, doc) === null) offer("close");
-  const due = doc.totals.amount_due_cents;
-  if (contract.accepts_payment && due > 0 && ACTION_SIDES[side].takesSettlement(doc)) offer("add_payment", { max_cents: due });
-  const room = creditRoom(side, doc);
-  if (room > 0) offer("allocate_credit", { max_cents: room });
+  const room = settlementRoom(side, doc);
+  if (room > 0) {
+    offer("add_payment", { max_cents: room });
+    offer("allocate_credit", { max_cents: room });
+  }
   if (sideOffers(side, "billing", "reverse_settlement")) {
     for (const row of ctx.settlements) {
       if (reversalRefusal(row, ctx.settlements) !== null) continue;
@@ -999,7 +1087,7 @@ export function assertBillingAction<S extends Side>(
   };
   const gap = ACTION_GAPS[side][action];
   if (gap !== undefined) refuse(`${action} is not available on ${a(noun)}: ${gap.reason}`);
-  const contract = statusContract(doc.status) ?? refuse(`${noun} status "${doc.status}" admits no action`);
+  if (!statusContract(doc.status)) refuse(`${noun} status "${doc.status}" admits no action`);
   switch (request.action) {
     case "issue":
       return why(issueRefusal(side, doc));
@@ -1007,15 +1095,20 @@ export function assertBillingAction<S extends Side>(
       return why(closeRefusal(side, doc));
     case "add_payment": {
       if (request.amount_cents <= 0) refuse("a payment must be more than $0");
-      const due = doc.totals.amount_due_cents;
-      if (!contract.accepts_payment || due <= 0) refuse(`${a(doc.status)} ${noun} with ${due} cents due does not accept a payment`);
-      if (!ACTION_SIDES[side].takesSettlement(doc)) refuse(`a card ${noun} is born paid by its bank transaction and takes no payment`);
-      if (request.amount_cents > due) refuse(`a payment of ${request.amount_cents} cents exceeds the amount due (${due} cents)`);
+      const room = settlementRoom(side, doc);
+      if (room === 0) {
+        refuse(
+          ACTION_SIDES[side].takesSettlement(doc)
+            ? `${a(doc.status)} ${noun} with ${doc.totals.amount_due_cents} cents due does not accept a payment`
+            : `a card ${noun} is born paid by its bank transaction and takes no payment`,
+        );
+      }
+      if (request.amount_cents > room) refuse(`a payment of ${request.amount_cents} cents exceeds the amount due (${room} cents)`);
       return;
     }
     case "allocate_credit": {
       if (request.amount_cents <= 0) refuse("an allocation must be more than $0");
-      const room = creditRoom(side, doc);
+      const room = settlementRoom(side, doc);
       if (room === 0) refuse(`${noun} ${doc.number} has nothing due to allocate credit to`);
       if (request.amount_cents > room) refuse(`an allocation of ${request.amount_cents} cents exceeds the ${room} cents due`);
       return;
@@ -1090,8 +1183,11 @@ function allocationRefusal<S extends Side>(side: S, credit: CreditOfferDocuments
   if (credit.remaining_credit_cents <= 0) return `the ${noun} has no credit left`;
   if (target === null) return null;
   const billing = data.nouns.billing;
-  if (!statusContract(target.status)?.accepts_payment || !data.takesSettlement(target)) return `${a(target.status)} ${billing} does not accept credit`;
-  if (target.totals.amount_due_cents <= 0) return `the ${billing} has nothing due`;
+  if (settlementRoom(side, target) === 0) {
+    return statusContract(target.status)?.accepts_payment && data.takesSettlement(target)
+      ? `the ${billing} has nothing due`
+      : `${a(target.status)} ${billing} does not accept credit`;
+  }
   const key = data.counterparty(credit);
   if (key === null || key !== data.counterparty(target)) return `the ${noun} and the ${billing} are not on the same counterparty`;
   return null;

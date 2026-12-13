@@ -22,7 +22,6 @@ import {
   type OverbillingCredits,
 } from "../../src/utils/quantityAccounting.ts";
 import { buildRemainingInvoice, type RemainingInvoice, type RemainingOrderSource } from "../../src/utils/billing-remainder.ts";
-import { computeOrderInvoiceCoverage, type OrderInvoiceCoverage } from "../../src/utils/invoices.ts";
 import type { LineItem } from "../../src/utils/orders.ts";
 import type { DocDestinationType } from "../../src/schemas/mod.ts";
 import { type PurchaseBilledDocuments, purchaseBillingFold } from "../../src/utils/purchase-documents.ts";
@@ -140,13 +139,23 @@ export function overbillingOf(
   return buildOverbillingCredits(orderAccount(order.uid, order.items, invoices, order.destinations, ctx, creditNotes));
 }
 
-/** `computeOrderInvoiceCoverage` over an order's account with no credit notes. */
-export function coverageOf(
-  orderUid: string,
-  items: readonly LineItem[],
-  invoices: readonly AccountedInvoice[],
-): OrderInvoiceCoverage {
-  return computeOrderInvoiceCoverage(orderAccount(orderUid, items, invoices));
+/**
+ * What an order's invoices leave unbilled and bill beyond it, read straight off
+ * the account: the order lines nothing names, and `document_only`. Not gated on
+ * alignment; `refused` is the account's own answer to that.
+ */
+export function coverageOf(orderUid: string, items: readonly LineItem[], invoices: readonly AccountedInvoice[]) {
+  const { compared, unaligned, refused, lines, document_only } = orderAccount(orderUid, items, invoices);
+  return {
+    uninvoiced: lines.filter((l) => !l.named && l.ordered > 0).map((l) => l.item),
+    unmatched: [
+      ...document_only.lines.map((item) => ({ invoiceUid: document_only.documentUids.get((item.path ?? []).join("/"))?.[0] ?? "", item })),
+      ...document_only.skipped.map((s) => ({ invoiceUid: s.documentUid, item: s.item })),
+    ],
+    compared,
+    unaligned,
+    refused,
+  };
 }
 
 /** `{ quantity, amount_cents }` the payable fold bills at one purchase line — the deleted `purchaseLineBilledNet`'s answer. */
