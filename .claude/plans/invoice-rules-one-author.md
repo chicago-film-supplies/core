@@ -6,7 +6,9 @@
 
 ## START HERE
 
-Phase 1 is published as `10.0.0-beta.828`. Phase 2 is on api-cloudrun `main` (`63668f73d`). Phase 2b, below, is the next beta and its API half. Next: Phase 3 from `manager/`, on Phase 2b's beta and not `.828`.
+Phase 1 is published as `10.0.0-beta.828`. Phase 2 is on api-cloudrun `main` (`63668f73d`). Phase 2b, below, is published as `10.0.0-beta.829` and on api-cloudrun `main` (`a2eaa821d`, dev only). Next: Phase 3 from `manager/`, on `.829`.
+
+⚠️ **Phase 3 goes before manager#472's buttons** (agreed with that session, 2026-12-12): it edits no existing manager file until this phase lands, and pushes no wired button until the prod API runs `.829`. Tell it when each happens. Local manager `main` holds its `a32953a4` and `8b55a118`, which may ride this phase's push (owner).
 
 **Phase 2b (owner, 2026-12-12): four more defects, one beta.** Specified in `manager/.claude/plans/document-diff-pulls.md` (manager#472), whose manager buttons wait for this beta, and in api-cloudrun#1638.
 
@@ -17,7 +19,7 @@ Phase 1 is published as `10.0.0-beta.828`. Phase 2 is on api-cloudrun `main` (`6
 
 Production, 2026-12-12: 4 paid CRMS-era invoices hold a row whose line sits elsewhere, no open document holds a substitute, and no live customer credit lacks an invoice pointer. No repair is planned.
 
-⚠️ **The manager has to take `beta.828` before the API RELEASES** (§ Release). On dev nothing is blocked.
+⚠️ **The manager has to take `beta.829` before the API RELEASES** (§ Release). On dev nothing is blocked.
 
 What Phase 2 did differently from § Design, each for a reason:
 
