@@ -1,14 +1,30 @@
 # core#139: finish giving each invoice rule one author
 
-**Date:** 2026-12-12 • **Repo:** core (+ api-cloudrun, manager) • **Status:** Phase 1 built and committed, not published
+**Date:** 2026-12-12 • **Repo:** core (+ api-cloudrun, manager) • **Status:** Phase 1 published (`10.0.0-beta.828`), Phase 2 built in api-cloudrun
 **Origin:** chicago-film-supplies/core#139, every claim re-checked on 2026-12-12 against core `283996f1`, api-cloudrun `f8867675f`, manager `58e07511`
 **Related:** `api-cloudrun/.claude/plans/freeze-centralization-RECORD.md` (the edit-lock half, done), `api-cloudrun/.claude/plans/one-document-model-RECORD.md` (rulings 22, 84, 162, 171), `api-cloudrun/.claude/skills/cfs-invoices/SKILL.md`
 
 ## START HERE
 
-Phase 1 is built and committed on core `beta`. Next: publish it, then Phase 2 from `api-cloudrun/`.
+Phase 1 is published as `10.0.0-beta.828`. Phase 2 is on api-cloudrun `main` (`63668f73d`). Phase 2b, below, is the next beta and its API half. Next: Phase 3 from `manager/`, on Phase 2b's beta and not `.828`.
 
-🔴 **The publish blocks every api-cloudrun pin bump until Phase 2 lands**, Renovate's included. This beta declares five propagation steps (`core/src/schemas/propagation/credit-pointer.ts`), and api-cloudrun's propagation coverage refuses a declared step that no writer emits. So publish when Phase 2 can follow at once.
+**Phase 2b (owner, 2026-12-12): four more defects, one beta.** Specified in `manager/.claude/plans/document-diff-pulls.md` (manager#472), whose manager buttons wait for this beta, and in api-cloudrun#1638.
+
+- A line a settled document bills may move, on both sides: the row names the line's new path (`pointRowsAtMovedLines`). The purchase's refusal is gone, as "no good reason for the difference" (owner).
+- An order that takes up its invoice's substitute keeps the row.
+- A per-line resync undoes a substitution on both lines, and takes only the units other documents leave (`unitsBilledElsewhere`). It starts at units no other row holds, not "after the units billed elsewhere" as the spec had it, which overlapped when the FIRST invoice was resynced.
+- No write cuts a row below the units a live credit took.
+
+Production, 2026-12-12: 4 paid CRMS-era invoices hold a row whose line sits elsewhere, no open document holds a substitute, and no live customer credit lacks an invoice pointer. No repair is planned.
+
+⚠️ **The manager has to take `beta.828` before the API RELEASES** (§ Release). On dev nothing is blocked.
+
+What Phase 2 did differently from § Design, each for a reason:
+
+- **The purchase edit's own move check reads a credit's POINTER now.** `assertBillingFollowedMoves` (`api-cloudrun/src/lib/purchaseRowMoves.ts`) judged a supplier credit by its own path, so it would have refused every move ruling 4 allows.
+- **One call answers the over-billing refusal**, core's `overbillingCreditRefusal`, on both sides. `assertInitiatorAction` `credit_overbilling` asks the same account and gives a vaguer message, so it is not called as well.
+- **An order cancel that would strip a credited row** off an invoice billing other orders too leaves that invoice alone, as the sync does. A cancel that would VOID a credited invoice still refuses, as before.
+- **A resynced invoice reports its credits under `update-invoice`**, and only when one moved.
 
 What Phase 1 did differently from § Design, each for a reason:
 
@@ -139,20 +155,20 @@ Extend `api-cloudrun/tests/unit/handWrittenEditGate.test.ts`, and add a core twi
 - [x] Build § core. Proof: `deno task check && deno task lint && deno task check:declarations && deno task check:generated && deno task test`
 - [x] Rewrite the tests that pin the old answers, reading each one first: `core/tests/document-actions-receivable.test.ts` (unlinked push refused; draft fixture without addresses), `core/tests/invoices.test.ts`, `core/tests/invoice-moved-lines.test.ts`, `core/tests/items-parent-ancestry.test.ts`, `core/tests/quantityAccounting.test.ts`. Proof: the commit body says why each changed
 - [x] Type-check both consumers against the working tree before publishing. Proof: `deno task check` in `api-cloudrun/`, the manager typecheck
-- [ ] Push `beta` as `feat!`. Proof: a barrel import of each new symbol from the published version
+- [x] Push `beta` as `feat!`. Proof: a barrel import of each new symbol from the published version
 
 ### Phase 2 — api-cloudrun
 **Launch from:** `api-cloudrun/`
 **Skills:** `api-cloudrun:cfs-invoices`, `api-cloudrun:organization-tree`, `api-cloudrun:xero-writes`, `api-cloudrun:cfs-testing`, `api-cloudrun:firestore-transactions`, `cfs-skills:cfs-money`, `cfs-skills:cfs-external-systems`, `cfs-skills:cfs-worktrees`
 **Read (not auto-loaded from here):** `core/CLAUDE.md`
 **Tests:** seed with core's `getTestDoc`, and `testFid()` for ids; register a new hermetic ratchet in `api-cloudrun/scripts/gate.sh`
-- [ ] Bump the pin and build § api-cloudrun. Proof: `deno task check`
-- [ ] Tests: a draft with lines is absent from aging and both statement formats, while a void still nets to zero; a merge leaves a paid invoice's address alone; pushing an unlinked issued invoice enqueues an issue; a credit refusal is 400. Proof: the named files under `api-cloudrun/tests/` pass
-- [ ] Add the replay test to `api-cloudrun/tests/unit/`: after `repointCredits`, a retry naming the new path matches and one naming the old path does not
-- [ ] Emit the five credit-pointer steps from their writers, in the pin-bump commit. Proof: `api-cloudrun/tests/unit/propagationCoverage.test.ts`
+- [x] Bump the pin and build § api-cloudrun. Proof: `deno task check`
+- [x] Tests: a draft with lines is absent from aging and both statement formats, while a void still nets to zero; a merge leaves a paid invoice's address alone; pushing an unlinked issued invoice enqueues an issue; a credit refusal is 400. Proof: the named files under `api-cloudrun/tests/` pass
+- [x] Add the replay test to `api-cloudrun/tests/unit/`: after `repointCredits`, a retry naming the new path matches and one naming the old path does not
+- [x] Emit the five credit-pointer steps from their writers, in the pin-bump commit. Proof: `api-cloudrun/tests/unit/propagationCoverage.test.ts`
 - [ ] Aging is unchanged in prod, since no draft carries money. Proof: `get_reports_ar_aging` totals match before and after release
-- [ ] Rewrite the 409 expectations in `api-cloudrun/tests/integration/creditNotes/creditNotes.test.ts` and `api-cloudrun/tests/unit/creditNoteCap.test.ts`, and the sweep case in `api-cloudrun/tests/integration/invoices/billingEditSweep.test.ts`. Proof: those files pass
-- [ ] Update the `cfs-invoices`, `organization-tree` and `write-path-invariants` skills, and in the plugin `cfs-items` and `cfs-order-projections`. Proof: citation audit
+- [x] Rewrite the 409 expectations in `api-cloudrun/tests/integration/creditNotes/creditNotes.test.ts` and `api-cloudrun/tests/unit/creditNoteCap.test.ts`, and the sweep case in `api-cloudrun/tests/integration/invoices/billingEditSweep.test.ts`. Proof: those files pass
+- [x] Update the `cfs-invoices`, `organization-tree` and `write-path-invariants` skills, and in the plugin `cfs-items` and `cfs-order-projections`. Proof: citation audit
 
 ### Phase 3 — manager
 **Launch from:** `manager/`
