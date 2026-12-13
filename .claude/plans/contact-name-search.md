@@ -72,7 +72,7 @@ alternate_names: z.array(AlternateName).max(20).meta({ column: true, label: "Als
 - Required on the stored document, `[]` when empty, matching `emails` and `phones`. No `.default()`.
 - Optional on `CreateContactInput` and `UpdateContactInput`; the writer supplies `[]` on create.
 - A refine refuses entries that repeat each other or equal `name`, compared case-folded. The one fold helper lives in `core/src/schemas/common.ts` beside `deriveName` (a schema refine uses it), re-exported from `core/src/utils/contact-name.ts`, using `toLowerCase`.
-- **An entry holds only what differs.** Nate Birkett stores `["Nathan"]`, not `["Nathan Birkett"]`, so it survives a surname change. A full stage name is stored whole.
+- **An entry holds only what differs.** Nate Example stores `["Nathan"]`, not `["Nathan Example"]`, so it survives a surname change. A full stage name is stored whole.
 - It is **not** added to `NamePartsFields`. That block is spread into organizations, orders, fulfillments, invoices, destinations, users and invites.
 - `deriveName` never reads it. It appears on no document, PDF or customer-facing page.
 - A rename never adds the old name automatically. A former name is added deliberately and can be removed.
@@ -152,13 +152,13 @@ The existing contact cascade excludes terminal orders. This lookup must not reus
 
 ### 4. Phones
 
-**Stored format.** E.164: `+13124981810`. `phones` stays a list of strings, first entry primary. Considered and not taken: an object per number with the typed text, a label and an extension. Every current value converts without loss, and the list is copied onto ten kinds of document.
+**Stored format.** E.164: `+13125550142`. `phones` stays a list of strings, first entry primary. Considered and not taken: an object per number with the typed text, a label and an extension. Every current value converts without loss, and the list is copied onto ten kinds of document.
 
 **One parser, in core**, in a new file src/utils/phone.ts, following `parseUnitRanges` in `core/src/utils/units.ts` (the manager's input already calls that one directly):
 
 ```ts
 parsePhone(text: string): { ok: true; value: string } | { ok: false; kind: PhoneErrorKind }
-formatPhone(text: string): string   // (312) 498-1810, or +44 20 7946 0958
+formatPhone(text: string): string   // (312) 555-0142, or +44 20 7946 0958
 ```
 
 Both are synchronous, pure and idempotent on finished numbers. They are the only code that knows which library is used. `formatPhone` returns anything that is not E.164 unchanged, so it is safe to release before the backfill. Export `PhoneErrorKind` and the result type by name. The file imports nothing from `core/src/schemas/mod.ts`, or it creates a cycle.
@@ -189,7 +189,7 @@ PhoneInput = z.string().transform(parsePhone…).pipe(z.e164())   // input
 
 **A foreign number typed without `+` is the remaining risk.** `55 1234 5678` from Mexico City reads as a US number in area code 551, and no check can tell. So the manager shows what it understood, country included, before saving.
 
-**Privacy filters must learn the new format before the backfill.** They look for separators, so `+13124981810` would pass through unmasked:
+**Privacy filters must learn the new format before the backfill.** They look for separators, so `+13125550142` would pass through unmasked:
 
 - the API log filter, `api-cloudrun/src/lib/logger.ts`
 - the fixture check in `core/src/utils/template-lint.ts`
@@ -200,12 +200,12 @@ Add `phones_str` to both PII lists beside `alternate_names`.
 
 **Display.** The manager, and the templates `templates/partials/shared/items-grid.eta` and `templates/partials/shared/destinations.eta`, print through `formatPhone`. The manager offers both call and text links; today it offers only text. Four manager sites: `manager/src/components/TableCell.tsx`, `manager/src/components/collection-cells/CellContact.tsx`, `manager/src/components/ManageStringList.tsx` and `manager/src/components/orders/OrderDestination.tsx`. The field's own `pattern` and `minlength` go, or the browser refuses text before `parsePhone` sees it.
 
-**Search.** Two defects today: `6305188686` does not match `(630) 518-8686`, and a query with no letters uses `getQueryByNumberFields`, which for contacts returns `crms_id_str` alone.
+**Search.** Two defects today: `3125550142` does not match `(312) 555-0142`, and a query with no letters uses `getQueryByNumberFields`, which for contacts returns `crms_id_str` alone.
 
 - Add `phones_str` (`string[]`) to contacts and organizations, built at index time: the full digits, the national digits, the last seven and the last four.
 - `_str` has meant "mirror of a numeric field" until now. This extends it on purpose, so it needs its own producer and `DERIVED_FIELDS` entries.
 - Typos off for this field, and enough prefix candidates that an area code returns every match. Both are query settings, made in the same two places as `demote_synonym_match`.
-- A query with no letters that looks like a phone is reduced to digits before it is sent. Matching `+1 630 518 8686` otherwise depends on Typesense joining the pieces, which is untested.
+- A query with no letters that looks like a phone is reduced to digits before it is sent. Matching `+1 312 555 0142` otherwise depends on Typesense joining the pieces, which is untested.
 - `getQueryByNumberFields` admits `string[]`. That also brings in `invoices.number_orders_str`, so typing an order number finds its invoices.
 
 **Backfill.** Phones are stored on contacts, organizations, orders, fulfillments, invoices, cards, credit notes, recurrences, purchases, purchase receipts, bills and purchase credits.
@@ -230,7 +230,7 @@ Add `phones_str` to both PII lists beside `alternate_names`.
 **Adding an alternate** offers the wider choice inline, never as a pop-up:
 
 > **Nathan** applies to:
-> ● Just Nate Birkett
+> ● Just Nate Example
 > ○ Everyone named Nate (Nate ↔ Nathan)
 
 | Rule | Behavior |
@@ -283,7 +283,7 @@ Add `phones_str` to both PII lists beside `alternate_names`.
 **Skills:** `cfs-skills:cfs-template-authoring`, `cfs-skills:cfs-release-order`
 **Read (not auto-loaded from here):** `core/CLAUDE.md`, `api-cloudrun/.claude/skills/templates/SKILL.md`
 
-Without this phase, quotes and packing lists print `+13124981810`.
+Without this phase, quotes and packing lists print `+13125550142`.
 
 - [ ] A `phone` helper namespace for templates: `core/src/schemas/template-context.ts`, `api-cloudrun/src/lib/templates/eta.ts`, `templates/scripts/preview.ts`, and the regenerated helper list — proof: `check:generated`. The core and API halves land with Phases 1 and 2
 - [ ] Both partials print through it — proof: a render of one old-format and one E.164 phone, both reading `(312) 555-0142`
@@ -329,16 +329,18 @@ Without this phase, quotes and packing lists print `+13124981810`.
 
 **Checks before reopening:**
 
+**This repository is public.** The names and numbers here are fictional. Pick real contacts for these checks at cutover, and keep them and the captured results out of the repo.
+
 | Search | Expect |
 |---|---|
-| contacts "Nathan" | Nate Birkett |
-| contacts "Timothy Voelker", sorted by relevance | Tim Voelker first |
-| orders "Nathan Birkett" | his completed orders |
-| contacts "6305188686", "630-518-8686", "+1 630 518 8686", "5188686", "8686" | Nate Birkett each time |
-| contacts "630" | everyone in area code 630 |
-| invoices "Nathan" | Nate Birkett's paid invoices |
+| contacts "Nathan" | Nate Example |
+| contacts "Timothy Sample", sorted by relevance | Tim Sample first |
+| orders "Nathan Example" | his completed orders |
+| contacts "3125550142", "312-555-0142", "+1 312 555 0142", "5550142", "0142" | Nate Example each time |
+| contacts "312" | everyone in area code 312 |
+| invoices "Nathan" | Nate Example's paid invoices |
 | a saved PDF of a paid invoice, saved after 2026-09-25 | still reported current |
-| a newly rendered quote and packing list | phones read `(312) 498-1810` |
+| a newly rendered quote and packing list | phones read `(312) 555-0142` |
 | products "trash" | garbage products still found |
 | contacts "productions", "production", "studios", "films" | the same contacts as before the cutover, captured beforehand |
 
