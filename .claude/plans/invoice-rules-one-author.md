@@ -1,14 +1,20 @@
 # core#139: finish giving each invoice rule one author
 
-**Date:** 2026-12-12 • **Repo:** core (+ api-cloudrun, manager) • **Status:** Phase 1 published (`10.0.0-beta.828`), Phase 2 built in api-cloudrun
+**Date:** 2026-12-12 • **Repo:** core (+ api-cloudrun, manager) • **Status:** Phases 1, 2, 2b and 3 are on `main` (dev and preview); the production release is left
 **Origin:** chicago-film-supplies/core#139, every claim re-checked on 2026-12-12 against core `283996f1`, api-cloudrun `f8867675f`, manager `58e07511`
 **Related:** `api-cloudrun/.claude/plans/freeze-centralization-RECORD.md` (the edit-lock half, done), `api-cloudrun/.claude/plans/one-document-model-RECORD.md` (rulings 22, 84, 162, 171), `api-cloudrun/.claude/skills/cfs-invoices/SKILL.md`
 
 ## START HERE
 
-Phase 1 is published as `10.0.0-beta.828`. Phase 2 is on api-cloudrun `main` (`63668f73d`). Phase 2b, below, is published as `10.0.0-beta.829` and on api-cloudrun `main` (`a2eaa821d`, dev only). Next: Phase 3 from `manager/`, on `.829`.
+Phase 1 is published as `10.0.0-beta.828`. Phase 2 is on api-cloudrun `main` (`63668f73d`). Phase 2b, below, is published as `10.0.0-beta.829` and on api-cloudrun `main` (`a2eaa821d`, dev only). Phase 3 is on manager `main` (`f7602560`, preview only), on `.829`. Next: § Release, which needs the owner's go-ahead.
 
-⚠️ **Phase 3 goes before manager#472's buttons** (agreed with that session, 2026-12-12): it edits no existing manager file until this phase lands, and pushes no wired button until the prod API runs `.829`. Tell it when each happens. Local manager `main` holds its `a32953a4` and `8b55a118`, which may ride this phase's push (owner).
+⚠️ **manager#472's buttons wait for the production API to run `.829`** (agreed with that session, 2026-12-12). Its manager commits landed with this phase's push. Tell it when the API is released.
+
+What Phase 3 did differently from § Design, each for a reason:
+
+- **A PAID bill may change its supplier too.** Core's freeze table leaves it open, because Xero takes it there; only a void bill or a card payment locks it. § Design said "a pushed unpaid bill".
+- **The bill's Xero message still follows CFS's freeze**, and only the invoice's reads what Xero holds, because that is what each side's push reads. The difference is a table cell (`SIDE_DOCUMENTS.settledPushReads`).
+- **The status menu says why a draft cannot be issued**, in core's `issueRefusal` words.
 
 **Phase 2b (owner, 2026-12-12): four more defects, one beta.** Specified in `manager/.claude/plans/document-diff-pulls.md` (manager#472), whose manager buttons wait for this beta, and in api-cloudrun#1638.
 
@@ -176,8 +182,8 @@ Extend `api-cloudrun/tests/unit/handWrittenEditGate.test.ts`, and add a core twi
 **Launch from:** `manager/`
 **Skills:** `manager:testing-conventions`, `manager:manager-gates`, `manager:design-system`, `cfs-skills:cfs-release-order`
 **Read (not auto-loaded from here):** `core/src/utils/document-actions.ts`
-- [ ] Bump the pin and build § manager. Rewrite `manager/tests/routes/BillingDetail.payable.test.tsx`, which pins the old supplier rule, and `manager/tests/components/BillingXeroSyncNotice.test.tsx`, which pins "no button". Proof: `npm run gate`, `npx vitest run`
-- [ ] On preview: a draft with no address does not offer Issue and says why; a pushed unpaid bill's supplier can be edited. Proof: Playwright on dev, read back with `db_purchase_bills_get`
+- [x] Bump the pin and build § manager. Rewrite `manager/tests/routes/BillingDetail.payable.test.tsx`, which pins the old supplier rule, and `manager/tests/components/BillingXeroSyncNotice.test.tsx`, which pins "no button". Proof: `npm run gate`, `npx vitest run`
+- [x] In a browser, the new build on the dev API: a draft that cannot be issued does not offer Issue and says why (checked on one with no lines; dev holds no draft missing an address, so that case is proven by the route test); a pushed unpaid bill's supplier can be edited. Proof: Playwright, read back with `db_purchase_bills_get` (CFS-BILL-305 there and back)
 
 ### Release
 **Launch from:** `api-cloudrun/`
