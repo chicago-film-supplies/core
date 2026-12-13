@@ -11,12 +11,13 @@ import { resyncInvoiceLines } from "../src/utils/invoices.ts";
 import { resyncPurchaseBillLines } from "../src/utils/purchase-documents.ts";
 import { fixedPrice } from "./helpers/formulas.ts";
 import { fid, legUid } from "./helpers/ids.ts";
-import { billProductLine, invoiceLine, orderLine } from "./helpers/lines.ts";
-import { payableDocPrice } from "./helpers/payable.ts";
+import { billingDestinationDivider, billProductLine, creditNoteLine, invoiceLine, orderLine } from "./helpers/lines.ts";
+import { payableDocPrice, purchaseDivider } from "./helpers/payable.ts";
 
 const O = fid("order"), D = legUid("leg"), X = fid("light"), Y = fid("stand");
-const leg = { uid: D, type: "destination", name: "Leg", path: [D], description: "" } as LineItem;
-const scope = [{ uid: O, type: "order", name: "Order", path: [O], description: "" }, { ...leg, path: [O, D] }] as InvoiceDocItemType[];
+// A leg divider is the same row on an order and a purchase.
+const leg = purchaseDivider(D, "Leg") as LineItem;
+const scope = [{ uid: O, type: "order", name: "Order", path: [O], description: "" }, billingDestinationDivider({ uid: D, name: "Leg", path: [O, D] })] as InvoiceDocItemType[];
 const asked = (uid: string, quantity: number, over = {}): LineItem =>
   orderLine({ uid, type: "sale", path: [D, uid], quantity, price: fixedPrice(100), ...over }) as LineItem;
 const billed = (uid: string, quantity: number, over = {}): InvoiceDocItemType =>
@@ -52,8 +53,8 @@ Deno.test("a substitute on another invoice counts against the line it stands in 
 
 Deno.test("units credited on the other invoice are left to bill again", () => {
   // No counts of its own: a credit stating counts takes time back, and no units.
-  const line = billed(X, 1) as unknown as { price: object };
-  const credit = { uid: "c", number: 1, status: "issued", items: [{ ...line, price: { ...line.price, counts: [] }, reverses_billing: true, uid_billing: "other", path_billing_item: [O, D, X] }] };
+  const line = creditNoteLine({ uid: X, type: "sale", path: ["other", O, D, X], quantity: 1, reverses_billing: true, uid_billing: "other", path_billing_item: [O, D, X], price: { counts: [] } });
+  const credit = { uid: "c", number: 1, status: "issued", items: [line] };
   assertEquals(resync([asked(X, 5)], [billed(X, 1)], [invoice("other", billed(X, 2))], [credit]).rows.map((r) => r[1]), [4]);
 });
 

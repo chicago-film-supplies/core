@@ -9,11 +9,13 @@ import type { LineItem } from "../src/utils/orders.ts";
 import { computeInvoiceItemPaths, resyncInvoiceLines, syncOrderToInvoiceSelective } from "../src/utils/invoices.ts";
 import { fixedPrice } from "./helpers/formulas.ts";
 import { fid, legUid } from "./helpers/ids.ts";
-import { invoiceLine, orderLine } from "./helpers/lines.ts";
+import { billingDestinationDivider, invoiceLine, orderLine } from "./helpers/lines.ts";
+import { purchaseDivider } from "./helpers/payable.ts";
 
 const O = fid("order"), D = legUid("leg"), X = fid("light"), Y = fid("stand"), PART = fid("part");
-const leg = { uid: D, type: "destination", name: "Leg", path: [D], description: "" } as LineItem;
-const onInvoice = { ...leg, path: [O, D] } as InvoiceDocItemType;
+// A leg divider is the same row on an order and a purchase.
+const leg = purchaseDivider(D, "Leg") as LineItem;
+const onInvoice = billingDestinationDivider({ uid: D, name: "Leg", path: [O, D] }) as InvoiceDocItemType;
 const asked = (path: string[], quantity: number, cents = 100): LineItem =>
   orderLine({ uid: path.at(-1)!, type: "sale", path: [D, ...path], quantity, price: fixedPrice(cents) }) as LineItem;
 const billed = (path: string[], quantity: number, standsFor = 0, cents = 100): InvoiceDocItemType =>

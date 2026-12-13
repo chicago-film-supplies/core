@@ -15,8 +15,8 @@ import type { PurchaseRow } from "../src/schemas/mod.ts";
 import { orderAccount } from "./helpers/account.ts";
 import { fixedPrice } from "./helpers/formulas.ts";
 import { fid, legUid } from "./helpers/ids.ts";
-import { billProductLine, invoiceLine, orderLine } from "./helpers/lines.ts";
-import { payableDocPrice } from "./helpers/payable.ts";
+import { billingDestinationDivider, billProductLine, invoiceLine, orderLine } from "./helpers/lines.ts";
+import { asCreditRows, payableDocPrice } from "./helpers/payable.ts";
 
 const O = fid("order"), D = legUid("leg"), D2 = legUid("second leg"), G1 = legUid("one"), G2 = legUid("two");
 const X = fid("light"), Y = fid("stand"), KIT = fid("kit"), PART = fid("part");
@@ -27,7 +27,8 @@ const line = (path: string[], quantity = 5): LineItem =>
 const scope: InvoiceItem = { uid: O, type: "order", name: "Order", path: [O], description: "" } as InvoiceItem;
 const billed = (path: string[], quantity = 5, over: Partial<ReturnType<typeof invoiceLine>> = {}): InvoiceItem =>
   invoiceLine({ uid: path.at(-1)!, type: "sale", path: [O, ...path], quantity, price: fixedPrice(100), ...over }) as InvoiceItem;
-const under = (d: LineItem): InvoiceItem => ({ ...d, path: [O, ...d.path!] }) as InvoiceItem;
+const under = (d: LineItem): InvoiceItem =>
+  (d.type === "destination" ? billingDestinationDivider({ uid: d.uid, name: d.name, path: [O, ...d.path!] }) : { ...d, path: [O, ...d.path!] }) as InvoiceItem;
 
 const PREV = [divider("destination", [D]), divider("group", [D, G1]), line([D, G1, X]), divider("group", [D, G2]), line([D, G2, Y], 2)];
 const ROWS = [scope, ...PREV.slice(0, 2).map(under), billed([D, G1, X]), under(PREV[3]), billed([D, G2, Y], 2)];
@@ -101,7 +102,7 @@ Deno.test("payable: a paid bill and a credit naming no bill row both follow the 
   const purchaseDivider = { uid: O, type: "purchase", name: "PO", path: [O], description: "" };
   const dividers = PREV.slice(0, 2).map(under);
   const bill = [purchaseDivider, ...dividers, row([D, G1, X], 5)] as unknown as InvoiceItem[];
-  const credit = [purchaseDivider, ...dividers, row([D, G1, X], 2, { reverses_billing: true })] as unknown as InvoiceItem[];
+  const credit = [purchaseDivider, ...dividers, ...asCreditRows([row([D, G1, X], 2)])] as unknown as InvoiceItem[];
   const next = NEXT["to another group"];
   const at = (b: readonly InvoiceItem[], c: readonly InvoiceItem[]) =>
     purchaseBillingFold({
