@@ -1,0 +1,345 @@
+# Contacts: alternate names, name synonyms and phone numbers
+
+**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, manager) • **Status:** planned
+**Reviewed:** 2026-12-13, against core `b7e157cb`, by two read-only conformance passes (schema and permissions; indexes and rollout). Their corrections are included.
+**Origin:** a contact review in which one person appeared as "Nate" in CFS and "Nathan" everywhere else. A production search for "Nathan" returns 0 contacts.
+**Related:** `core/src/schemas/contact.ts`, `core/src/schemas/typesense/contacts.ts`, `api-cloudrun/src/lib/typesenseTranslate.ts`, `api-cloudrun/src/lib/organizationNameIndex.ts`, `api-cloudrun/src/services/reindexTypesense.ts`
+
+## START HERE
+
+Nothing is built. This spec adds two ways to find a person by another name, and gives every stored phone one format, in the same cutover. Start with Phase 1. First command:
+
+```sh
+git -C core show origin/beta:CLAUDE.md
+```
+
+| Piece | What it is | Where it lives |
+|---|---|---|
+| **Alternates** | Facts about one person: a stage name, a former surname, a confirmed "Nathan" | `contacts.alternate_names` in Firestore, composed into the indexes that carry contact names |
+| **Synonyms** | Shared rules: Tim ↔ Timothy for everyone | A new `name-synonyms` collection, edited in the manager, pushed to one Typesense synonym set |
+| **Phones** | One stored format (E.164), one shared parser, search in any format | `parsePhone` / `formatPhone` in core, and every document that stores a phone |
+
+## Owner decisions (2026-12-13)
+
+1. `alternate_names` is an array of strings on the contact. Not per name part, not typed objects.
+2. Alternates are stored **only** on the contact and composed into the search indexes. They are not copied into orders, fulfillments, invoices or organizations.
+3. Synonyms are edited in the manager.
+4. When an operator adds an alternate, the form offers "just this person" (default) or "everyone named X".
+5. Synonyms are **shown** on a contact, never copied onto it automatically. An operator may confirm one as an alternate.
+6. Hard cutover in a maintenance window. No compatibility shims.
+7. Stemming stays as it is in every index. "Harris" also returning "Harry" is accepted.
+8. Invoices join the searchable set: contact names and alternates, from data invoices already store.
+9. Phones are validated by one synchronous function in core, used by the API and the manager. Input schemas (`z.object`) convert; stored schemas (`z.strictObject`) accept only the finished format. **Every stored copy is tightened and backfilled**, finished orders and paid invoices included.
+10. The starting synonym list leaves out names that are ordinary words (Bill, Art, Will, Mark, Grant).
+11. The first entry of `contacts.emails` is the primary email. Nothing in the schema says so today; Phase 1 documents it.
+
+## Measured facts
+
+Production, 2026-12-13, read-only:
+
+| Fact | Value |
+|---|---|
+| Contacts | 205 |
+| Orders naming a contact (`query_by_contacts` non-empty) | 31 of 1,098 |
+| Cards naming a contact | 64 |
+| Destinations with a non-empty `contacts` list | **0 of 284** |
+| Users linked to a contact (`uid_contact`) | **0** |
+| Invoices naming a contact | 28 of the 30 on orders that name one |
+| Phones on contacts and organizations | 79 values in 10 formats. All are valid-length US/Canada-style numbers, one carries a hidden U+202C. None has an extension |
+| Typesense server | 30.2, the latest release |
+
+Local Typesense 30.2 with fictional people, 2026-12-13:
+
+- "Nathan" in `alternate_names` plus a surname in another field matches, in either word order and with a typo in either word.
+- Listed after the name fields, alternates rank below real name matches. Listed first, they outrank them.
+- A synonym pair works in both directions. Groups that share a word do not chain: Alexander does not match Alexandra through Alex.
+- Without `demote_synonym_match`, "Jim Reed" ranks James Reed first. With it, Jim is first.
+- Editing a synonym set takes effect immediately, with no reindex, and a search-only key scoped to one collection can use it.
+- Synonyms do not expand a partly typed or misspelled word.
+
+**Not tested:** synonyms in an index that also carries stemmed organization names, a phone typed with a country code, and behavior at production size.
+
+## Design
+
+### 1. `alternate_names` on the contact
+
+```ts
+// core/src/schemas/contact.ts
+alternate_names: z.array(AlternateName).max(20).meta({ column: true, label: "Also Known As" })
+```
+
+- `AlternateName` is a trimmed string, 1 to 150 characters, `pii: "mask"`.
+- Required on the stored document, `[]` when empty, matching `emails` and `phones`. No `.default()`.
+- Optional on `CreateContactInput` and `UpdateContactInput`; the writer supplies `[]` on create.
+- A refine refuses entries that repeat each other or equal `name`, compared case-folded. The one fold helper lives in `core/src/schemas/common.ts` beside `deriveName` (utils import schemas, not the reverse), re-exported from `core/src/utils/contact-name.ts`, using `toLowerCase`.
+- **An entry holds only what differs.** Nate Birkett stores `["Nathan"]`, not `["Nathan Birkett"]`, so it survives a surname change. A full stage name is stored whole.
+- It is **not** added to `NamePartsFields`. That block is spread into organizations, orders, fulfillments, invoices, destinations, users and invites.
+- `deriveName` never reads it. It appears on no document, PDF or customer-facing page.
+- A rename never adds the old name automatically. A former name is added deliberately and can be removed.
+
+**Writers that must supply the key:** five literals. `createContact` in `api-cloudrun/src/services/contacts.ts`, and four in `api-cloudrun/src/services/organizations.ts` (two on create, two on update). All are typed `Contact`, so the compiler catches an omission. `NewContactInput` does not take alternates; those writers store `[]`.
+
+**Trimming** happens in the input schema or the writer. `validateBeforeWrite` discards parsed output, so a `.trim()` on the stored schema would change nothing; storage refuses an untrimmed entry instead.
+
+**A rename that makes `name` equal an existing alternate** drops that alternate in the writer, so the refine never blocks a rename.
+
+**PII.** `alternate_names` matches no sensitive pattern, so add it to both `core/src/schemas/pii/dictionary.ts` and `core/src/schemas/pii/runtime-denylist.ts`.
+
+### 2. Alternates in the search indexes
+
+Alternates are composed when a document is indexed, from the live contact, joined by `contact.uid`. This is the mechanism `organizations.name` already uses on contacts (`composeEdgeOrgNames`).
+
+| Index | Field | Source |
+|---|---|---|
+| contacts | `alternate_names` | stored |
+| organizations | `contacts.alternate_names` | composed |
+| orders | `destinations.delivery.contact.alternate_names`, `destinations.collection.contact.alternate_names` | composed |
+| fulfillments | same two | composed |
+| cards | `destination.contact.alternate_names` | composed |
+| invoices | `destinations.delivery.contact.*` and `destinations.collection.contact.*`: `uid`, name parts, `name`, `alternate_names` | names stored, alternates composed |
+
+All are `string[]`, optional on the composed ones, placed directly after the name fields, with no custom weights and `stem: true`, matching the name fields beside them.
+
+**Not included, with the reason:** destinations (0 of 284 carry a contact, and no update rule maintains them), users (0 linked to a contact). Synonyms still apply to users.
+
+**Why not a stored fan-out.** The name cascade skips terminal orders and settled or frozen invoices by design. An alternate added later would never reach a completed order, and backfilling would rewrite frozen invoices. Composing at index time reaches every order, completed ones included, and changes no document.
+
+**Composer.** A sibling of `api-cloudrun/src/lib/organizationNames.ts`: uid → alternates, 60 s cache, read from Firestore, and it throws when the contacts read returns zero documents. An empty alternates map is legitimate; zero contacts is not.
+
+`translateForTypesense` takes the organization names as a required third argument so a caller cannot forget it. Replace that argument with one required object holding both maps. Do not default either, and load each map only for the indexes that need it. Three non-test callers: `api-cloudrun/src/lib/typesense.ts`, `api-cloudrun/src/services/reindexTypesense.ts` and `api-cloudrun/scripts/audit-typesense-int-fields.ts`. Compose on the source document, **before** undeclared fields are stripped, beside the existing organization-name step.
+
+**Refresh.** When `alternate_names` changes, invalidate the cache first, then re-index every carrier. Same shape as `refreshOrganizationNameIndex`:
+
+| Carrier | Lookup |
+|---|---|
+| orders, fulfillments | `query_by_contacts array-contains uid`, **every status** |
+| organizations | `query_by_contacts array-contains uid` |
+| cards | `destination.contact.uid == uid` |
+| invoices | the invoice index itself, filtered on contact uid. Firestore cannot query inside `destinations[]`, and an invoice may name a different contact from its order |
+
+The existing contact cascade excludes terminal orders. This lookup must not reuse that scan. No new Firestore index is needed. Failures are logged per document and never fail the save.
+
+### 3. Synonyms
+
+**Collection `name-synonyms`**, modeled on `core/src/schemas/department-type.ts`:
+
+```ts
+{ uid, names: string[], names_key: string, version, created_by, updated_by, created_at, updated_at }
+```
+
+- `names`: 2 to 10 single words, stored lower-case, sorted, unique.
+- `names_key`: derived from `names`, refused by the schema if it disagrees, and queried by equality for the uniqueness guard.
+- One word may appear in several groups. That is how Alex covers Alexander and Alexandra without joining them.
+- **Delete is a real delete.** Department types only deactivate because other documents point at them. Nothing points at a synonym group.
+- Permissions: `nameSynonyms.create`, `.read`, `.update`, `.delete`. Deploy first, then seed the roles at once: a permission string the running build does not know logs an alert. Any role that can read contacts needs `nameSynonyms.read`, warehouse included, and hand-made roles need a manual edit.
+
+**Typesense.** One set, `person-names`, linked to contacts, users, organizations, orders, fulfillments, cards and invoices. Item id is the group's `uid`.
+
+- Products keeps its own set. It has four live groups in `core/src/schemas/typesense/products.ts`, so the `synonyms` config key stays.
+- Add an optional `synonym_sets` key to `TypesenseCollectionConfig` naming shared sets.
+- `syncSynonyms` currently links exactly one set and overwrites the list. It must link the collection's own set plus the shared ones, on both call sites. It also returns early when `synonyms` is empty, which is true of all seven person indexes, so as written the shared set would never link.
+- The synonym **link** must be added to the schema hash (`api-cloudrun/src/lib/typesenseReindexHash.ts`, which covers only `schema` and `synonyms` today); the group **contents** are not, because an edit must not rebuild seven indexes.
+
+**Writing.** The API saves to Firestore, then replaces the whole set from a fresh read. `sync-typesense-hourly` re-pushes it (new work: synonyms are only pushed during a reindex today), which repairs a failed push and the case where two saves overlap and the older read lands last. An empty collection is legitimate and pushes an empty set; a failed read pushes nothing.
+
+**Registries the new collection joins:** `CollectionDocs` and the schema registry in `core/src/schemas/mod.ts` (singular and plural), `READABLE_COLLECTIONS`, the manager store and its listener ratchet, the rules file, and `MIRRORED_ROOTS` in `api-cloudrun/scripts/reset-dev-from-prod.ts`, without which the weekly dev reset stops. Three transactions with no steps: `create-`, `update-` and `delete-name-synonym`.
+
+**Activity feed: left out.** The feed allows 30 distinct read permissions and uses 29. This collection would take the last one. The version and actor fields still record who last edited a group.
+
+**Searching.** `demote_synonym_match: true` is set in two places only: the manager's search wrapper (`manager/src/primitives/createTypesenseSearch.ts`) and the API's `api-cloudrun/src/services/search.ts`. Not at each call site. The manager wrapper has two branches (single and multi-search) and needs it on both. The installed `typesense` 3.0.6 client has no type for the option, so its parameter type needs widening. Demotion only matters when results sort by relevance: the API search defaults to name order, and so does a manager table with a saved sort. This also applies to product searches, which is intended: an exact "trash" should beat "garbage".
+
+**Starting list.** 20 to 30 common pairs, reviewed by the owner before the cutover. Leave out names that are ordinary words in order text (Bill, Art, Will, Mark, Grant) unless the owner asks for them: in the test, "Timothy" matched an order called "tim tams".
+
+### 4. Phones
+
+**Stored format.** E.164: `+13124981810`. `phones` stays a list of strings, first entry primary. Considered and not taken: an object per number with the typed text, a label and an extension. Every current value converts without loss, and the list is copied onto ten kinds of document.
+
+**One parser, in core**, in a new file src/utils/phone.ts, following `parseUnitRanges` in `core/src/utils/units.ts` (the manager's input already calls that one directly):
+
+```ts
+parsePhone(text: string): { ok: true; value: string } | { ok: false; kind: PhoneErrorKind }
+formatPhone(e164: string): string   // (312) 498-1810, or +44 20 7946 0958
+```
+
+Both are synchronous, pure and idempotent on finished numbers. They are the only code that knows which library is used.
+
+**Library: `libphonenumber-js/min`, pinned exactly.** About 30 to 45 KB gzipped, so export it from its own subpath. The alternative was hand-written rules. Those match it for US/Canada numbers, but store some foreign numbers wrong without any error: `+44 (0)20 …` keeps its zero, and no simple rule fixes that because Italian numbers need theirs. Other libraries were larger, rejected foreign landlines, or are too new.
+
+**What the wrapper must do**, because version 1.13.18 has two open defects (a regular expression that can hang on crafted input, and one that gives alternating answers):
+
+1. Refuse text over 40 characters, and anything containing `;phone-context=`, before calling the library. That avoids both defects.
+2. Strip hidden direction marks (U+200E, U+202A to U+202C).
+3. Parse with default region US.
+4. Require `isPossible()`. Never use `isValid()`: its patterns go stale and reject new numbers.
+5. Refuse an extension, with its own message. None exist today and the manager's field cannot accept one now. Adding them later is additive.
+6. Refuse letters. The library cuts `1-800-FLOWERS` to `1-800`.
+
+**Schemas.**
+
+```ts
+Phone      = z.e164()                                           // stored
+PhoneInput = z.string().transform(parsePhone…).pipe(z.e164())   // input
+```
+
+- `validateBeforeWrite` saves the original object, so a converting rule in a stored schema would pass and still save the unconverted text. Add a test that refuses a transform, pipe or overwrite on any stored phone.
+- Writers that bypass input schemas (scripts, imports) call `parsePhone` themselves. The stored schema refuses the write if one forgets.
+- Input lists refuse duplicates after conversion.
+- Keep `pii: "mask"` and `cell: "phone"`, applied last. The OpenAPI generator does not know `z.e164()`, so state the format in the metadata.
+
+**A foreign number typed without `+` is the remaining risk.** `55 1234 5678` from Mexico City reads as a US number in area code 551, and no check can tell. So the manager shows what it understood, country included, before saving.
+
+**Display.** The manager, and the templates `templates/partials/shared/items-grid.eta` and `templates/partials/shared/destinations.eta`, print through `formatPhone`. The manager offers both call and text links; today it offers only text.
+
+**Search.** Two defects today: `6305188686` does not match `(630) 518-8686`, and a query with no letters uses `getQueryByNumberFields`, which for contacts returns `crms_id_str` alone.
+
+- Add `phones_str` (`string[]`) to contacts and organizations, built at index time: the full digits, the national digits, the last seven and the last four.
+- `_str` has meant "mirror of a numeric field" until now. This extends it on purpose, so it needs its own producer and `DERIVED_FIELDS` entries.
+- Typos off for this field, and enough prefix candidates that an area code returns every match.
+- `getQueryByNumberFields` admits `string[]`. That also brings in `invoices.number_orders_str`, so typing an order number finds its invoices.
+
+**Backfill.** Phones are stored on contacts, organizations, orders, fulfillments, invoices, cards, credit notes, recurrences, purchases, purchase receipts, bills and purchase credits.
+
+- The dry run lists every value that does not convert. Those are fixed by hand first. Nothing is guessed or dropped.
+- Paid and frozen invoices are rewritten by this script only. It changes the phone strings and proves every other field is identical before and after.
+- `version` is held, and the consumer queues are checked empty before reopening, per the `queueing` skill.
+- **Saved PDFs.** Orders and invoices carry a content fingerprint (`core/src/utils/contentHash.ts`), and a reformatted phone changes it. Where a saved quote, invoice or packing list was current beforehand, the script updates its `source_hash`, so nothing is regenerated. One that was already stale stays stale.
+
+### 5. Manager
+
+**Contact page.** Below the name:
+
+> **Also known as:** Stage Name ✕
+> **Also found by:** Alexander **+** Alexandra **+**
+
+- The first line is `alternate_names`. The second is read from `name-synonyms` for the contact's first name, and is never saved.
+- **+** saves that name as an alternate for this person.
+- A hit that matched an alternate says which one.
+
+**Adding an alternate** offers the wider choice inline, never as a pop-up:
+
+> **Nathan** applies to:
+> ● Just Nate Birkett
+> ○ Everyone named Nate (Nate ↔ Nathan)
+
+| Rule | Behavior |
+|---|---|
+| Default | Just this person |
+| Shown when | The entry is one word, the pair is not already a synonym, and the user holds `nameSynonyms.create` |
+| "Everyone" saves | A new two-name group, and **no** alternate |
+| Existing groups | Never extended automatically. Adding Nathan to Nate ↔ Nathaniel would make Nathan match Nathaniel |
+| Before saving | Show which other contacts are affected |
+| Pair already a synonym | Say so, and still allow saving it as a confirmed alternate |
+
+**Settings page.** A "Name synonyms" section beside `manager/src/components/settings/DepartmentTypeManager.tsx`: list, add, edit, delete. Deleting warns that contacts relying on the pair will no longer be found by it.
+
+## Remaining
+
+### Phase 1 — core
+**Launch from:** `core/`
+**Skills:** `cfs-skills:cfs-release-order`, `cfs-skills:core-conformance`, `cfs-skills:cfs-auth`
+**Read (not auto-loaded from here):** `api-cloudrun/CLAUDE.md`
+
+- [ ] `alternate_names` on the contact document and inputs, with the fold helper and refine — proof: `deno task test`, with one case each for a duplicate, a case-only duplicate, and an entry equal to `name`
+- [ ] Docblock on `Contact.emails` stating that the first entry is primary
+- [ ] `name-synonyms` schema, inputs, registry entries, permissions, log events and propagation ids — proof: `deno task check`
+- [ ] `parsePhone` and `formatPhone` — proof: one shared case file run in Deno and in the manager's test build: every current format, the hidden character, UK `(0)`, Italy, Mexico with and without the old `1`, Argentina, `011`, too short, too long, letters, an extension, `;phone-context=`, and parsing twice
+- [ ] `Phone` tightened and `PhoneInput` added on every input — proof: a test that no stored phone converts, and `audit:reparse` listing exactly the documents the backfill will fix
+- [ ] Typesense configs: alternates on six indexes, contact names on invoices, `phones_str` on two, `synonym_sets`, version bumps — proof: `core/tests/typesenseFieldCoverage.test.ts`, with the composed fields in its `DERIVED_FIELDS`
+- [ ] `getQueryByStringFields` includes alternates for all six indexes, and contact names on invoices, and `getQueryByNumberFields` includes `phones_str` — proof: a test asserting both lists
+- [ ] New symbols exported from `core/src/schemas/mod.ts` — proof: `deno eval` that references each one
+- [ ] The API consumer written against local core before publishing, both the read and the write side
+
+### Phase 2 — API
+**Launch from:** `api-cloudrun/`
+**Skills:** `cfs-skills:cfs-release-order`, `cfs-skills:cfs-auth`, `cfs-skills:cfs-worktrees`, `api-cloudrun:write-path-invariants`, `api-cloudrun:firestore-transactions`, `api-cloudrun:cfs-testing`, `api-cloudrun:logging-propagation`, `api-cloudrun:infra-releases`
+**Read (not auto-loaded from here):** `core/CLAUDE.md`
+
+- [ ] Contact writers supply and validate `alternate_names` — proof: `deno task test --only tests/integration/contacts/contacts.test.ts`
+- [ ] Composer and refresh — proof: a test that adds an alternate to a contact on a **completed** order and finds the order document re-indexed with it, and one where the contacts read is empty and indexing throws
+- [ ] `phones_str` producer — proof: unit cases for a US and a UK number
+- [ ] `name-synonyms` routes and service — proof: create, update, delete, duplicate group refused, word shared by two groups allowed
+- [ ] `syncSynonyms` links several sets — proof: products keeps its four groups after a rebuild
+- [ ] The hourly sync re-pushes the synonym set — proof: delete the set in dev, run the job, set restored
+- [ ] A ratchet that every alternates write calls the refresh, modeled on `api-cloudrun/tests/unit/organizationNameIndexCoverage.test.ts`
+- [ ] Scripts, dry-run by default: the alternates and phone backfill (dev, `test` and prod), with the PDF fingerprint update, the direct loader for the starting synonyms, and the rebuild runner
+
+### Phase 3 — manager
+**Launch from:** `manager/`
+**Skills:** `cfs-skills:cfs-auth`, `manager:data-layer`, `manager:design-system`, `manager:testing-conventions`, `manager:manager-gates`
+**Read (not auto-loaded from here):** `core/CLAUDE.md`
+
+- [ ] Contact page lines and the inline choice — proof: component tests for every row of the rules table
+- [ ] Settings section, plus the `manager/firestore.rules` read grant — proof: the rules test
+- [ ] Phone field calls `parsePhone` on add **and** edit (edit has no check today) and shows the country and number it understood; `formatPhone` everywhere a phone is shown — proof: component tests, including `55 1234 5678`
+- [ ] Contact page lists the person's invoices beside their orders
+- [ ] `demote_synonym_match` in the search wrapper — proof: a test on the request it sends
+
+### Phase 4 — cutover
+**Launch from:** `api-cloudrun/`
+**Skills:** `cfs-skills:cfs-release-order`, `api-cloudrun:infra-releases`, `api-cloudrun:queueing`
+**Read (not auto-loaded from here):** `core/CLAUDE.md`
+
+`ContactSchema` is strict, so a contact carrying the key is refused by the old build and one missing it is refused by the new build. The window is what makes that safe. The worked example for every step here is `api-cloudrun/.claude/plans/custody-unification-RECORD.md`.
+
+**Before the prod window, in dev:**
+
+- [ ] Convert the `test` database **before** pushing the API. The pre-push suite reads it, so the push fails otherwise.
+- [ ] Pause the `mirror-top-level` trigger from the dev backfill until prod is converted. Each prod contact write replaces the dev document without the new key, and the new dev build then refuses to write it.
+- [ ] Do not leave dev converted and prod unconverted across the Sunday 03:00 reset. It re-imports unconverted contacts.
+- [ ] Rehearse the whole sequence below, rollback included.
+
+**Prod:**
+
+1. [ ] Capture the current contact search results that the checks below compare against.
+2. [ ] Open the window: `api-cloudrun/scripts/maintenance.ts --env=prod --on --write`.
+3. [ ] Release the API. It goes **before** the manager: the manager searches every declared column, and Typesense rejects a search naming a field the live index lacks. The `requires-manager` check will be red for this release. It is advisory; say so on the PR. Then seed the roles with the new permissions (`api-cloudrun/scripts/seed-rbac.ts --write`).
+4. [ ] Backfill alternates (`[]` on every contact) and phones (every stored copy). Proof: `audit:reparse` reports 0 failures across all collections, and 0 saved PDFs changed from current to stale. This must finish before step 6: one contact without the key is rejected and the new index never goes live.
+5. [ ] Load the starting synonyms with a script that writes Firestore and Typesense **directly**. The window refuses writes through the API.
+6. [ ] Rebuild the indexes from a checkout of the released tag, with prod's Typesense host and key: call `syncTypesenseCollections()`, then `runReindexWorker(alias)` for each alias. Not through the hourly job or the admin route: the window pauses or refuses both. The order matters, because the worker builds whatever hash the sync last stored. Proof: `intended_hash == schema_hash` for each rebuilt index.
+7. [ ] Run the checks below.
+8. [ ] Release the manager.
+9. [ ] Close the window: `--off --write`. Tasks queued during the window run now.
+
+**Checks before reopening:**
+
+| Search | Expect |
+|---|---|
+| contacts "Nathan" | Nate Birkett |
+| contacts "Timothy Voelker", sorted by relevance | Tim Voelker first |
+| orders "Nathan Birkett" | his completed orders |
+| contacts "6305188686", "630-518-8686", "+1 630 518 8686", "5188686", "8686" | Nate Birkett each time |
+| contacts "630" | everyone in area code 630 |
+| invoices "Nathan" | Nate Birkett's paid invoices |
+| a saved PDF of a paid invoice | still reported current |
+| products "trash" | garbage products still found |
+| contacts "productions", "production", "studios", "films" | the same contacts as before the cutover, captured beforehand |
+
+**Rollback**, with the window still open:
+
+1. If the manager was released, put it back **first**. A new manager on old indexes searches fields that are not there.
+2. Remove `alternate_names` from every contact. The old build refuses a contact that carries it. Phones can stay converted: E.164 passes the old rule.
+3. Put back the previous API release.
+4. Rebuild the indexes from a checkout of the **old** tag, with the same two calls as step 6. The old indexes are deleted once the new ones go live, so there is nothing to switch back to.
+5. Hold `main`, or the next release ships the change again.
+
+The added permissions can stay: the old build still parses those roles.
+
+## Rejected
+
+- **Changing stemming to separate Harris from Harry.** Turning it off loses singular and plural company matches ("productions" no longer finds "Production"), stemming only the company names breaks them too, and a stemming dictionary works but has to be maintained by hand. Not worth it (owner, 2026-12-13).
+- **Typed alternates** (`{ value, kind }`). Nothing would behave differently by kind. Former names that need restricted visibility should get their own field.
+- **One list per name part.** Loses which parts belong together and has no place for a stage name.
+- **A public nickname dictionary.** In one, 583 of 1,426 nicknames map to several names.
+- **Synonyms only, or alternates only.** Synonyms cannot hold a stage name. Alternates make an operator repeat Tim ↔ Timothy on every Tim.
+- **Automatic merging on a name match.** A match may suggest a duplicate. A person decides.
+
+## Open questions
+
+1. Does the Typesense API key the service uses carry synonym-set permissions? Products' groups suggest so; confirm in both environments.
+2. Are former names allowed only when the person is happy to be found that way? Proposed yes, as a line of help text. Not yet confirmed by the owner.
+3. How many purchases, bills, credits, credit notes and recurrences store a phone? Not counted; the dry run answers it.
+4. `libphonenumber-js` behavior above comes from its source and documentation, not from running it. The Phase 1 cases settle it before anything depends on it.
+
+## Context recommendation
+**Context:** CLEAR CONTEXT — the spec carries the measurements, and the planning session was mostly research.
+**Execute with:** opus — a missing composed name or a wrong cutover order fails silently and passes type checks.
