@@ -80,6 +80,7 @@
     "./utils/custody-sections": "./src/utils/custody-sections.ts",
     "./utils/custody-status": "./src/utils/custody-status.ts",
     "./utils/cards": "./src/utils/cards.ts",
+    "./utils/contact-merge": "./src/utils/contact-merge.ts",
     "./utils/contact-name": "./src/utils/contact-name.ts",
     "./utils/contentHash": "./src/utils/contentHash.ts",
     "./utils/dates": "./src/utils/dates.ts",

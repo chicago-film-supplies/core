@@ -1395,7 +1395,7 @@
         {
           "kind": "interface",
           "name": "Contact",
-          "declaration": "interface Contact {\n  uid: string;\n  name: string;\n  crms_id?: number;\n  emails: string[];\n  phones: string[];\n  organizations: ContactOrganizationType[];\n  query_by_organizations: string[];\n  uid_user?: string;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Contact {\n  uid: string;\n  name: string;\n  crms_id?: number;\n  emails: string[];\n  phones: string[];\n  organizations: ContactOrganizationType[];\n  query_by_organizations: string[];\n  uid_user?: string;\n  uid_thread: string;\n  merged_from?: string[];\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full contact document schema (Firestore document shape)."
         },
         {
@@ -12525,7 +12525,7 @@
         {
           "kind": "interface",
           "name": "Contact",
-          "declaration": "interface Contact {\n  uid: string;\n  name: string;\n  crms_id?: number;\n  emails: string[];\n  phones: string[];\n  organizations: ContactOrganizationType[];\n  query_by_organizations: string[];\n  uid_user?: string;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Contact {\n  uid: string;\n  name: string;\n  crms_id?: number;\n  emails: string[];\n  phones: string[];\n  organizations: ContactOrganizationType[];\n  query_by_organizations: string[];\n  uid_user?: string;\n  uid_thread: string;\n  merged_from?: string[];\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full contact document schema (Firestore document shape)."
         },
         {
@@ -21235,6 +21235,42 @@
           "name": "purchaseCardDue",
           "signature": "purchaseCardDue(purchase: Pick<Purchase, \"destinations\">, bookings: readonly PurchaseCardBooking[]): string | null",
           "doc": "The instant a subrent return card is dated at: the EARLIEST due-back (its\npair's `dates.collection_end`) among Subrent bookings still OPEN — units in\ncustody, or units still to arrive — or, once nothing is open, the earliest\ndue-back of any, so a completed card keeps a stable date.\n\nThe window is read off the booking's LEG on the purchase (the booking id's\nleg segment, `parseBookingId`), not off the booking's own `dates`: an\nexchange leg's booking is due with its PARENT leg (C16), because a purchase\nhas ONE card and an exchange leg's own window never drives it. A booking\nwhose leg is gone (a kept booking) has no due-back.\n\n`null` when no Subrent booking has a due-back: a purchase with no subrent, or\none whose subrents are all STANDING (`collection_end: null`).",
+          "paramTags": [],
+          "returnsTag": null
+        }
+      ]
+    },
+    {
+      "entrypoint": "@cfs/core/utils/contact-merge",
+      "moduleDoc": "Combining two contact records into one — the pure half of a contact merge.\n\n```ts\nimport { combineContacts, contactMergeRefusal } from \"@cfs/core/utils/contact-merge\";\n\nconst refusal = contactMergeRefusal(survivor, removed); // null when the two may merge\nconst combined = combineContacts(survivor, removed);\n```\n\nThe API's merge and the preview an operator confirms both call these, so what\nis shown is what is written. They decide the two records' own content; which\ndocuments point at the removed contact, and moving them, is the API's.\n\n**Every function is idempotent**: combining the result with the same removed\nrecord again changes nothing. A merge that stops part-way is resumed by\nsending it again, when the survivor already holds the combined record.",
+      "symbols": [
+        {
+          "kind": "typeAlias",
+          "name": "ContactMergeRefusal",
+          "declaration": "type ContactMergeRefusal = \"same_contact\" | \"different_users\";",
+          "doc": "Why two contacts may not merge."
+        },
+        {
+          "kind": "function",
+          "name": "combineContacts",
+          "signature": "combineContacts(survivor: Contact, removed: Contact): Contact",
+          "doc": "The survivor as it stands after `removed` is merged into it.\n\n- Its name, pronunciation, `crms_id` and thread are its own.\n- Emails and phones are its own first, in order, then what `removed` adds. The\n  first entry is the primary, so the survivor's primary is kept.\n- Organizations are both records', without repeats.\n- The linked user is whichever record has one.\n- `merged_from` gains the removed uid and everything merged into that before.\n\n⚠️ **Roles are not here.** They are stored on the organization\n(`organizations.contacts[].roles`), so {@link combineOrganizationContacts}\ncombines them, per organization.\n\n`version` and the write stamps are left as the survivor's: the writer sets them.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "combineOrganizationContacts",
+          "signature": "combineOrganizationContacts(contacts: readonly OrganizationContactType[], survivor: Pick<Contact, \"uid\" | \"first_name\" | \"middle_name\" | \"last_name\" | \"pronunciation\" | \"name\">, removedUid: string): OrganizationContactType[]",
+          "doc": "One organization's `contacts[]` after the merge: a single entry for the\nsurvivor, under its current name, holding the roles of both.\n\nIt stands where the survivor's entry stood, or where the removed contact's did\nwhen the survivor had none. Every other entry is untouched, and an organization\nnaming neither contact is returned as it is. Rebuild `query_by_contacts` from\nthe result.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "contactMergeRefusal",
+          "signature": "contactMergeRefusal(survivor: Pick<Contact, \"uid\" | \"uid_user\">, removed: Pick<Contact, \"uid\" | \"uid_user\">): ContactMergeRefusal | null",
+          "doc": "Whether two contacts may merge, or why not.\n\n`different_users`: each is linked to its own user account, and a contact holds\none. Which account is the person's is the operator's to settle first.",
           "paramTags": [],
           "returnsTag": null
         }

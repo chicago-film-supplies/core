@@ -36,6 +36,7 @@ import * as cogsUtils from "../src/utils/cogs.ts";
 import * as priceFormulaUtils from "../src/utils/price-formulas.ts";
 import * as cardUtils from "../src/utils/cards.ts";
 import * as contentHashUtils from "../src/utils/contentHash.ts";
+import * as contactMergeUtils from "../src/utils/contact-merge.ts";
 import * as contactNameUtils from "../src/utils/contact-name.ts";
 import * as dateUtils from "../src/utils/dates.ts";
 import * as destinationUtils from "../src/utils/destinations.ts";
@@ -126,6 +127,9 @@ const UTIL_MODULES: Record<string, Record<string, unknown>> = {
   "buy-returns": buyReturnsUtils,
   destinations: destinationUtils,
   cards: cardUtils,
+  // Combines two stored records for the API's merge and its preview. A template
+  // renders one document. Listed so the drift guard sees its exports.
+  "contact-merge": contactMergeUtils,
   "contact-name": contactNameUtils,
   // Same exception as `documentDiff`: `utils/contentHash.ts` fingerprints a
   // document for the API's task dedup and the manager's "saved version is out of

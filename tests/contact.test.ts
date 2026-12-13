@@ -239,3 +239,9 @@ Deno.test("UpdateUserInput and AcceptInviteInput are deliberately NOT on the cle
     assertEquals(AcceptInviteInput.safeParse(body).success, true);
   });
 });
+
+Deno.test("ContactSchema accepts merged_from, and refuses a contact merged into itself", () => {
+  assertEquals(ContactSchema.safeParse(validContact({ merged_from: ["testremoved000000000"] })).success, true);
+  const self = ContactSchema.safeParse(validContact({ merged_from: ["testabc1230000000000"] }));
+  assertEquals(self.error?.issues.map((i) => i.path.join(".")), ["merged_from"]);
+});

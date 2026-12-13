@@ -82,11 +82,38 @@ export interface Contact extends NameParts {
    * that field optional.
    */
   uid_thread: string;
+  /**
+   * The uids of every contact MERGED into this one, carried transitively:
+   * `survivor ∪ removed ∪ removed.merged_from` at each merge.
+   *
+   * The twin of `Organization.merged_from`, for the same reason. A merge
+   * deletes the removed contact and leaves HISTORY naming it (an activity's
+   * `subject`, a comment's `sources`), and this is what finds that history again.
+   * It also lets a merge that stopped part-way be recognised when it is sent
+   * again, so it is written first.
+   *
+   * There is no `merged_to`: a contact carries no money and no Xero record, so
+   * nothing has to stay behind on a tombstone.
+   *
+   * Optional, and absent means `[]`: only a merge writes it.
+   */
+  merged_from?: string[];
   version: number;
   created_by: ActorRefType;
   updated_by: ActorRefType;
   created_at: FirestoreTimestampType;
   updated_at: FirestoreTimestampType;
+}
+
+/** A contact is never listed as merged into itself — the organization rule's twin. */
+function checkContactMergeLink(doc: Contact, ctx: z.RefinementCtx): void {
+  if (doc.merged_from?.includes(doc.uid)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["merged_from"],
+      message: `a contact cannot have been merged into itself — merged_from must not contain uid (${doc.uid})`,
+    });
+  }
 }
 
 /** Zod schema for a full contact Firestore document. */
@@ -111,11 +138,12 @@ export const ContactSchema: z.ZodType<Contact> = z.strictObject({
   // dead?" — absence here is a fact about the linking flow, not this field.
   uid_user: FirestoreId.optional(),
   uid_thread: ThreadId,
+  merged_from: z.array(FirestoreId).optional(),
   version: z.int().min(0).default(0),
   created_by: ActorRef.meta({ column: true, label: "Created By" }),
   updated_by: ActorRef.meta({ column: true, label: "Updated By" }),
   ...TimestampFields,
-}).meta({
+}).superRefine(checkContactMergeLink).meta({
   title: "Contact",
   collection: "contacts",
   displayDefaults: {

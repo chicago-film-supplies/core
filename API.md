@@ -3068,6 +3068,7 @@ interface Contact {
   query_by_organizations: string[];
   uid_user?: string;
   uid_thread: string;
+  merged_from?: string[];
   version: number;
   created_by: ActorRefType;
   updated_by: ActorRefType;
@@ -25968,6 +25969,7 @@ interface Contact {
   query_by_organizations: string[];
   uid_user?: string;
   uid_thread: string;
+  merged_from?: string[];
   version: number;
   created_by: ActorRefType;
   updated_by: ActorRefType;
@@ -44308,6 +44310,67 @@ whose leg is gone (a kept booking) has no due-back.
 
 `null` when no Subrent booking has a due-back: a purchase with no subrent, or
 one whose subrents are all STANDING (`collection_end: null`).
+
+## `@cfs/core/utils/contact-merge`
+
+Combining two contact records into one — the pure half of a contact merge.
+
+```ts
+import { combineContacts, contactMergeRefusal } from "@cfs/core/utils/contact-merge";
+
+const refusal = contactMergeRefusal(survivor, removed); // null when the two may merge
+const combined = combineContacts(survivor, removed);
+```
+
+The API's merge and the preview an operator confirms both call these, so what
+is shown is what is written. They decide the two records' own content; which
+documents point at the removed contact, and moving them, is the API's.
+
+**Every function is idempotent**: combining the result with the same removed
+record again changes nothing. A merge that stops part-way is resumed by
+sending it again, when the survivor already holds the combined record.
+
+### `ContactMergeRefusal`
+
+Why two contacts may not merge.
+
+```ts
+type ContactMergeRefusal = "same_contact" | "different_users";
+```
+
+### `combineContacts(survivor: Contact, removed: Contact): Contact`
+
+The survivor as it stands after `removed` is merged into it.
+
+- Its name, pronunciation, `crms_id` and thread are its own.
+- Emails and phones are its own first, in order, then what `removed` adds. The
+  first entry is the primary, so the survivor's primary is kept.
+- Organizations are both records', without repeats.
+- The linked user is whichever record has one.
+- `merged_from` gains the removed uid and everything merged into that before.
+
+⚠️ **Roles are not here.** They are stored on the organization
+(`organizations.contacts[].roles`), so {@link combineOrganizationContacts}
+combines them, per organization.
+
+`version` and the write stamps are left as the survivor's: the writer sets them.
+
+### `combineOrganizationContacts(contacts: readonly OrganizationContactType[], survivor: Pick<Contact, "uid" | "first_name" | "middle_name" | "last_name" | "pronunciation" | "name">, removedUid: string): OrganizationContactType[]`
+
+One organization's `contacts[]` after the merge: a single entry for the
+survivor, under its current name, holding the roles of both.
+
+It stands where the survivor's entry stood, or where the removed contact's did
+when the survivor had none. Every other entry is untouched, and an organization
+naming neither contact is returned as it is. Rebuild `query_by_contacts` from
+the result.
+
+### `contactMergeRefusal(survivor: Pick<Contact, "uid" | "uid_user">, removed: Pick<Contact, "uid" | "uid_user">): ContactMergeRefusal | null`
+
+Whether two contacts may merge, or why not.
+
+`different_users`: each is linked to its own user account, and a contact holds
+one. Which account is the person's is the operator's to settle first.
 
 ## `@cfs/core/utils/contact-name`
 

@@ -1081,6 +1081,12 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // siblings — so a template calling this would be re-deriving, from a string
   // `deriveName` produced, the very fields it was produced from. Same trap as
   // re-deriving `totals` at render time: a document disagreeing with itself.
+  // Write-path: the merge and its preview. A render holds no second contact.
+  "contact-merge": [
+    "combineContacts",
+    "combineOrganizationContacts",
+    "contactMergeRefusal",
+  ],
   "contact-name": [
     "splitFullName",
   ],
