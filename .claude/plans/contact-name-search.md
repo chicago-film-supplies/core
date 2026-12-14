@@ -1,19 +1,30 @@
 # Contacts: alternate names, name synonyms and phone numbers
 
-**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, templates, manager) • **Status:** planned
+**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, templates, manager) • **Status:** Phase 1a done in core; 1b not started
 **Reviewed:** 2026-12-13, against core `b7e157cb`, by four read-only conformance passes (names: schema and permissions, indexes and rollout; phones: schema and validation, invoice index and backfill). Their corrections are included.
 **Origin:** a contact review in which one person appeared as "Nate" in CFS and "Nathan" everywhere else. A production search for "Nathan" returns 0 contacts.
 **Related:** `core/src/schemas/contact.ts`, `core/src/schemas/typesense/contacts.ts`, `api-cloudrun/src/lib/typesenseTranslate.ts`, `api-cloudrun/src/lib/organizationNameIndex.ts`, `api-cloudrun/src/services/reindexTypesense.ts`
 
-> ## ⚠️ STATUS UPDATE 2026-12-13 (night) — checked against the code and production; ready to start
+> ## ⚠️ STATUS UPDATE 2026-12-13 (late) — Phase 1a is built; next is 1b, on a held branch
 >
-> Nothing is built. What it waited for is done: the contact import is in, and contact merging is live with no
-> name held twice. The check added: the merge must combine alternates (§ 1), Phase 1 is split so it does not
-> block other core work, and the counts are re-measured. The context recommendation below still stands.
+> **Done:** `parsePhone`, `formatPhone` and their shared case file, core's privacy filters and fake-phone
+> generator, the `emails` docblock, `parsePhone` in the contact merge, and the test fixtures. The library was
+> run, not only read: 38 cases agree under Deno, Node and a Vite bundle (about 35 KB gzipped).
+>
+> **Learned:**
+> - Mexico's retired `+52 1 …` form is **refused** as too long. The library keeps the extra `1`, and no rule
+>   here drops it.
+> - `1111111111` and `5550123456` are accepted. Only length is checked (`isPossible()`).
+> - Newly captured template fixtures carry E.164 phones, so they print as `+1…` until Phase 3.
+> - Adding `phone` to `ALWAYS_ON_UTIL_NAMESPACES` is **not** in 1a. The API must inject the namespace in the
+>   same pin bump. It can ship before the cutover, because `formatPhone` leaves older formats alone.
+> - `templates/scripts/lint-pii.ts` and `templates/scripts/scan-fixture-history.ts` had no checkbox. Phase 3 has one now.
+>
+> Contact merging is live and the contact import is in. The context recommendation below still stands.
 
 ## START HERE
 
-Nothing is built. This spec adds two ways to find a person by another name, and gives every stored phone one format, in the same cutover. Start with Phase 1. First command:
+This spec adds two ways to find a person by another name, and gives every stored phone one format, in the same cutover. Phase 1a is published. Start with Phase 1b. First command:
 
 ```sh
 git show origin/beta:CLAUDE.md   # from core/
@@ -164,7 +175,7 @@ The existing contact cascade excludes terminal orders. This lookup must not reus
 
 **Stored format.** E.164: `+13125550142`. `phones` stays a list of strings, first entry primary. Considered and not taken: an object per number with the typed text, a label and an extension. Every current value converts without loss, and the list is copied onto ten kinds of document.
 
-**One parser, in core**, in a new file src/utils/phone.ts, following `parseUnitRanges` in `core/src/utils/units.ts` (the manager's input already calls that one directly):
+**One parser, in core**, in `core/src/utils/phone.ts`, following `parseUnitRanges` in `core/src/utils/units.ts` (the manager's input already calls that one directly):
 
 ```ts
 parsePhone(text: string): { ok: true; value: string } | { ok: false; kind: PhoneErrorKind }
@@ -266,13 +277,13 @@ Add `phones_str` to both PII lists beside `alternate_names`.
 - **1a, published as soon as it is done.** Nothing in it refuses a document or an input that is accepted today: `parsePhone` and `formatPhone`, the privacy filters and the fake-phone generator, the converted fixtures, the `emails` docblock, and `parsePhone` in place of the private `phoneKey` in `core/src/utils/contact-merge.ts`.
 - **1b, held on a branch until the cutover is scheduled.** Everything else below. Phases 2 to 4 are written against it locally. Pick a branch name that does not publish to JSR (`cfs-skills:cfs-worktrees`).
 
-- [ ] `combineContacts` merges alternates, and `phoneKey` is gone — proof: `deno task test`, with a case for each record's alternates, one equal to the kept name, and combining twice
+- [ ] `combineContacts` merges alternates (`phoneKey` went in 1a) — proof: `deno task test`, with a case for each record's alternates, one equal to the kept name, and combining twice
 - [ ] `alternate_names` on the contact document and inputs, with the fold helper and refine — proof: `deno task test`, with one case each for a duplicate, a case-only duplicate, and an entry equal to `name`
-- [ ] Docblock on `Contact.emails` stating that the first entry is primary
+- [x] Docblock on `Contact.emails` stating that the first entry is primary
 - [ ] `name-synonyms` schema, inputs, registry entries, permissions, log events and propagation ids — proof: `deno task check`
-- [ ] `parsePhone` and `formatPhone` — proof: one shared case file run in Deno and in the manager's test build: every current format, the hidden character, UK `(0)`, Italy, Mexico with and without the old `1`, Argentina, `011`, too short, too long, letters, an extension, `;phone-context=`, and parsing twice
-- [ ] Privacy filters and the fake-phone generator recognize E.164 — proof: a test that `+13125550142` is masked, and one that the generator's output passes `Phone`
-- [ ] Test fixtures converted across core, api-cloudrun and manager (about 20 lines; check `1111111111` and `9999999999` against `isPossible()`), and an E.164 candidate in `core/src/schemas/testing.ts`
+- [x] `parsePhone` and `formatPhone` (`core/src/utils/phone.ts`, cases in `core/src/utils/phone-cases.ts`) — proof: one shared case file run in Deno and in the manager's test build: every current format, the hidden character, UK `(0)`, Italy, Mexico with and without the old `1`, Argentina, `011`, too short, too long, letters, an extension, `;phone-context=`, and parsing twice
+- [x] Core's privacy filters and the fake-phone generator recognize E.164 (the API log filter is Phase 2, the templates scripts Phase 3) — proof: a test that `+13125550142` is masked, and one that the generator's output passes `Phone`
+- [x] Test fixtures converted across core, api-cloudrun and manager, and an E.164 candidate in `core/src/schemas/testing.ts`
 - [ ] `Phone` tightened and `PhoneInput` added on every input, cards and recurrences included — proof: a test that no stored phone converts, and `audit:reparse` listing exactly the documents the backfill will fix
 - [ ] Typesense configs: alternates on six indexes, contact names on invoices, `phones_str` on two, `synonym_sets`, version bumps — proof: `core/tests/typesenseFieldCoverage.test.ts`, with the composed fields in its `DERIVED_FIELDS`
 - [ ] `getQueryByStringFields` includes alternates for all six indexes, and contact names on invoices, and `getQueryByNumberFields` includes `phones_str` — proof: a test asserting both lists
@@ -304,6 +315,7 @@ Without this phase, quotes and packing lists print `+13125550142`.
 
 - [ ] A `phone` helper namespace for templates: `core/src/schemas/template-context.ts`, `api-cloudrun/src/lib/templates/eta.ts`, `templates/scripts/preview.ts`, and the regenerated helper list — proof: `check:generated`. The core and API halves land with Phases 1 and 2
 - [ ] Both partials print through it — proof: a render of one old-format and one E.164 phone, both reading `(312) 555-0142`
+- [ ] `templates/scripts/lint-pii.ts` and `templates/scripts/scan-fixture-history.ts` recognize E.164, as a finding and as a masked value
 - [ ] Fixtures converted (`templates/fixtures/quote/multi-dest.json` and two packing-list fixtures) and goldens reviewed — proof: the fixture check and the template checks pass on the new pin
 
 ### Phase 4 — manager
@@ -406,7 +418,7 @@ Written **after** the cutover is verified, from the code as shipped. Written ear
 1. Does the Typesense API key the service uses carry synonym-set permissions? Products' groups suggest so; confirm in both environments.
 2. Are former names allowed only when the person is happy to be found that way? Proposed yes, as a line of help text. Not yet confirmed by the owner.
 3. ~~How many purchases, bills, credits, credit notes and recurrences store a phone?~~ **None** (production, 2026-12-13). Keep them in the script, which then finds nothing.
-4. `libphonenumber-js` behavior above comes from its source and documentation, not from running it. The Phase 1 cases settle it before anything depends on it.
+4. ~~`libphonenumber-js` behavior above comes from its source and documentation.~~ Settled by running it in Phase 1a.
 
 ## Context recommendation
 **Context:** CLEAR CONTEXT — the spec carries the measurements, and the planning session was mostly research.
