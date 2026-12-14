@@ -465,6 +465,11 @@ export {
   DocSource,
   Email,
   Phone,
+  AlternateName,
+  alternateNameIssues,
+  foldPersonName,
+  MAX_ALTERNATE_NAMES,
+  withoutOwnName,
   FirestoreTimestamp,
   timestampInstant,
   TimestampFields,
@@ -889,6 +894,18 @@ export {
   type CreateDepartmentTypeInputType,
   type UpdateDepartmentTypeInputType,
 } from "./department-type.ts";
+
+export {
+  CreateNameSynonymInput,
+  type CreateNameSynonymInputType,
+  NAME_SYNONYM_LIMITS,
+  type NameSynonym,
+  nameSynonymKey,
+  NameSynonymSchema,
+  normalizeSynonymNames,
+  UpdateNameSynonymInput,
+  type UpdateNameSynonymInputType,
+} from "./name-synonym.ts";
 
 export {
   SupplierSchema,
@@ -1978,6 +1995,7 @@ import type { Invite } from "./invite.ts";
 import type { Invoice } from "./invoice.ts";
 import type { Location } from "./location.ts";
 import type { DepartmentType } from "./department-type.ts";
+import type { NameSynonym } from "./name-synonym.ts";
 import type { LocationType } from "./location-type.ts";
 import type { Order } from "./order.ts";
 import type { Organization } from "./organization.ts";
@@ -2090,6 +2108,7 @@ import { InviteSchema } from "./invite.ts";
 import { InvoiceSchema } from "./invoice.ts";
 import { LocationSchema } from "./location.ts";
 import { DepartmentTypeSchema } from "./department-type.ts";
+import { NameSynonymSchema } from "./name-synonym.ts";
 import { LocationTypeSchema } from "./location-type.ts";
 import { OrderSchema } from "./order.ts";
 import { OrganizationSchema } from "./organization.ts";
@@ -2220,6 +2239,8 @@ export interface CollectionDocs {
   "location-types": LocationType;
   "department-type": DepartmentType;
   "department-types": DepartmentType;
+  "name-synonym": NameSynonym;
+  "name-synonyms": NameSynonym;
   order: Order;
   orders: Order;
   fulfillment: Fulfillment;
@@ -2347,6 +2368,7 @@ const schemasTyped: { [C in CollectionName]: z.ZodType<CollectionDocs[C]> } = {
   "location": LocationSchema, "locations": LocationSchema,
   "location-type": LocationTypeSchema, "location-types": LocationTypeSchema,
   "department-type": DepartmentTypeSchema, "department-types": DepartmentTypeSchema,
+  "name-synonym": NameSynonymSchema, "name-synonyms": NameSynonymSchema,
   "order": OrderSchema, "orders": OrderSchema,
   "fulfillment": FulfillmentSchema, "fulfillments": FulfillmentSchema,
   "organization": OrganizationSchema, "organizations": OrganizationSchema,
@@ -2596,14 +2618,17 @@ export function getQueryByStringFields(alias: string): string {
 
 /**
  * The `query_by` for a query with no letters in it — the `_str` mirrors, which
- * carry numbers (and rendered money) as searchable text. `""` for an unknown
- * alias.
+ * carry numbers (and rendered money) as searchable text, and `phones_str`. `""`
+ * for an unknown alias.
+ *
+ * A query that reads as a phone number goes through `phoneSearchQuery`
+ * (`utils/phone.ts`) first, because `phones_str` holds digits alone.
  */
 export function getQueryByNumberFields(alias: string): string {
   const config = typesenseSchemas[alias as keyof typeof typesenseSchemas];
   if (!config) return "";
   return config.schema.fields
-    .filter((f) => f.type === "string" && f.name.endsWith("_str"))
+    .filter((f) => (f.type === "string" || f.type === "string[]") && f.name.endsWith("_str"))
     .map((f) => f.name)
     .join(",");
 }

@@ -34,6 +34,9 @@ export const SENSITIVE_EXACT: ReadonlySet<string> = new Set([
   "token",
   "user_id",
   "phones",
+  // The search mirror of `phones`, and a contact's other names.
+  "phones_str",
+  "alternate_names",
   "billing_address",
   "address",
   // The invoice/credit-note notes field. Named here so the ratchet forces a

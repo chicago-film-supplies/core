@@ -5,6 +5,7 @@ import { z } from "zod";
 import { AnyUid, FirestoreId, ItemUid, OutOfServiceId, XeroId } from "./_uid.ts";
 import { usState } from "./_usState.ts";
 import { extendChecked } from "./_extend.ts";
+import { parsePhone, PHONE_ERROR_MESSAGES } from "../utils/phone.ts";
 
 // Re-export the id validators so consumers can import them from the package root.
 export { AnyUid, BookedProductUid, BookingId, CardId, EventCardId, FirestoreId, isCustomItemUid, isProductShapedUid, ItemUid, ListId, MovementId, OutOfServiceId, QuoteId, RoleId, StatementDocumentId, SEEDED_ROLE_NAMES, type SeededRoleName, ThreadId, UnitId, XeroId } from "./_uid.ts";
@@ -507,7 +508,12 @@ export const TimestampFields: {
 export const Email: z.ZodType<string> = z.email("Must be a valid email address").min(5).max(254).meta({ pii: "mask" });
 
 /**
- * Phone string with length constraints.
+ * A STORED phone number: E.164, `+13125550142`.
+ *
+ * It checks and never converts. `validateBeforeWrite` saves the object it was
+ * given rather than the parsed one, so a converting rule here would pass and
+ * still store the unconverted text. Inputs take {@link PhoneInput}; a writer that
+ * has no input schema (a script, an import) calls `parsePhone` itself.
  *
  * Carries `cell: "phone"` because a phone number is the one display type Zod
  * cannot discriminate — it is a `z.string()` with a regex, structurally
@@ -516,10 +522,100 @@ export const Email: z.ZodType<string> = z.email("Must be a valid email address")
  * such marker: `z.email()` has its own `format`.)
  */
 export const Phone: z.ZodType<string> = z
-  .string()
-  .min(10, "Phone number must be at least 10 characters")
-  .max(20, "Phone number must not exceed 20 characters")
+  .e164("Phone number must be in E.164 form, e.g. +13125550142")
   .meta({ pii: "mask", cell: "phone" });
+
+/**
+ * A phone number as an INPUT takes it: any spelling `parsePhone` reads, converted
+ * to the stored form.
+ *
+ * The format is described on the inner string because the OpenAPI generator keeps
+ * only the input side of a pipe.
+ */
+export const PhoneInput: z.ZodType<string> = z
+  .string()
+  .meta({
+    pii: "mask",
+    description: "A phone number in any common format. Read as US/Canada without a leading +, and stored as E.164.",
+  })
+  .transform((text, ctx) => {
+    const parsed = parsePhone(text);
+    if (parsed.ok) return parsed.value;
+    ctx.addIssue({ code: "custom", message: PHONE_ERROR_MESSAGES[parsed.kind], params: { kind: parsed.kind } });
+    return z.NEVER;
+  })
+  .pipe(z.e164())
+  .meta({ pii: "mask", cell: "phone" });
+
+/** A list of {@link PhoneInput}, refusing two entries that are one number. */
+export const PhoneListInput: z.ZodType<string[]> = z.array(PhoneInput).superRefine((phones, ctx) => {
+  phones.forEach((phone, i) => {
+    if (phones.indexOf(phone) !== i) {
+      ctx.addIssue({ code: "custom", path: [i], message: "This phone number is already in the list" });
+    }
+  });
+});
+
+/**
+ * The ONE comparison of two person names: trimmed and lower-cased.
+ *
+ * ⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the
+ * runtime's locale.
+ */
+export function foldPersonName(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+/**
+ * One stored alternate name. Refuses surrounding space rather than trimming it,
+ * for the reason {@link Phone} does not convert.
+ */
+export const AlternateName: z.ZodType<string> = z
+  .string()
+  .min(1)
+  .max(150)
+  .regex(/^\S(?:.*\S)?$/su, "An alternate name must not start or end with a space")
+  .meta({ pii: "mask" });
+
+/**
+ * `alternates` without the contact's own `name`. Every writer that sets either one
+ * calls it, so a rename onto an existing alternate drops that alternate instead of
+ * being refused by {@link alternateNameIssues}.
+ */
+export function withoutOwnName(alternates: readonly string[], name: string): string[] {
+  const own = foldPersonName(name);
+  return alternates.filter((entry) => foldPersonName(entry) !== own);
+}
+
+/** The most alternate names one contact holds. */
+export const MAX_ALTERNATE_NAMES = 20;
+
+/**
+ * Why a contact's `alternate_names` are refused, as `[index, message]` pairs: an
+ * entry that repeats another, or that equals the contact's own `name`.
+ */
+export function alternateNameIssues(
+  alternates: readonly string[],
+  name?: string,
+): Array<[number, string]> {
+  const seen = new Set<string>();
+  const own = name === undefined ? null : foldPersonName(name);
+  return alternates.flatMap((entry, i): Array<[number, string]> => {
+    const key = foldPersonName(entry);
+    if (key === own) return [[i, "an alternate name must differ from the contact's name"]];
+    if (seen.has(key)) return [[i, "this alternate name is already in the list"]];
+    seen.add(key);
+    return [];
+  });
+}
+
+/** `alternate_names` as an input takes it: trimmed, and refusing a repeat. */
+export const AlternateNamesInput: z.ZodType<string[]> = z
+  .array(z.string().trim().min(1).max(150).meta({ pii: "mask" }))
+  .max(MAX_ALTERNATE_NAMES)
+  .superRefine((alternates, ctx) => {
+    for (const [i, message] of alternateNameIssues(alternates)) ctx.addIssue({ code: "custom", path: [i], message });
+  });
 
 /**
  * Split name fields for a STORED document — spread into a `z.strictObject()`.

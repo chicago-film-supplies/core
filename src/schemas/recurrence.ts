@@ -57,6 +57,7 @@ import {
 } from "./card.ts";
 import {
   DocDestinationEndpoint,
+  DocDestinationEndpointInput,
   type DocDestinationEndpointType,
 } from "./order.ts";
 
@@ -292,7 +293,7 @@ export const CreateRecurrenceInput: z.ZodType<CreateRecurrenceInputType> = z
       body: CommentBody.nullable().optional(),
       body_text: z.string().max(20000).meta({ pii: "mask" }).optional(),
       status: CardStatusEnum.optional(),
-      destination: DocDestinationEndpoint.nullable().optional(),
+      destination: DocDestinationEndpointInput.nullable().optional(),
       sources: CardSources.optional(),
       attachments: z.array(CardAttachment).optional(),
       uid_assignees: z.array(FirestoreId).optional(),
@@ -340,7 +341,7 @@ export const UpdateRecurrenceInput: z.ZodType<UpdateRecurrenceInputType> = z
       body: CommentBody.nullable().optional(),
       body_text: z.string().max(20000).meta({ pii: "mask" }).optional(),
       status: CardStatusEnum.optional(),
-      destination: DocDestinationEndpoint.nullable().optional(),
+      destination: DocDestinationEndpointInput.nullable().optional(),
       sources: CardSources.optional(),
       attachments: z.array(CardAttachment).optional(),
       uid_assignees: z.array(FirestoreId).optional(),

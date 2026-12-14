@@ -1087,13 +1087,19 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "combineOrganizationContacts",
     "contactMergeRefusal",
   ],
+  // Comparison and write-path helpers. Alternates are printed on no document.
   "contact-name": [
+    "foldPersonName",
     "splitFullName",
+    "withoutOwnName",
   ],
   // Write-path: it reads what an operator typed. A document holds the finished
   // number, and `formatPhone` beside it is what a template prints it with.
+  // The other two are the search index's forms.
   phone: [
     "parsePhone",
+    "phoneSearchForms",
+    "phoneSearchQuery",
   ],
   // The substitution predicates, denylisted wholesale. They answer *"is this
   // row's absence or presence explained by a substitution?"* — a question about

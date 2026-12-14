@@ -46,6 +46,7 @@ import { CUSTODY_LADDERS, CUSTODY_WORK_SECTIONS, type CustodyWorkSection } from 
 import type { BookingLadderType } from "./transaction.ts";
 import {
   DocDestinationEndpoint,
+  DocDestinationEndpointInput,
   type DocDestinationEndpointType,
 } from "./order.ts";
 
@@ -686,7 +687,7 @@ export const CreateCardInput: z.ZodType<CreateCardInputType> = z.object({
   body_text: z.string().max(20000).meta({ pii: "mask" }).optional(),
   dates: CardDates.optional(),
   all_day: z.boolean().optional(),
-  destination: DocDestinationEndpoint.nullable().optional(),
+  destination: DocDestinationEndpointInput.nullable().optional(),
   organization: CardOrganization.nullable().optional(),
   sources: CardSources.optional(),
   attachments: z.array(CardAttachment).optional(),
@@ -749,7 +750,7 @@ export const UpdateCardInput: z.ZodType<UpdateCardInputType> = z.object({
   body_text: z.string().max(20000).meta({ pii: "mask" }).optional(),
   dates: CardDates.optional(),
   all_day: z.boolean().optional(),
-  destination: DocDestinationEndpoint.nullable().optional(),
+  destination: DocDestinationEndpointInput.nullable().optional(),
   organization: CardOrganization.nullable().optional(),
   sources: CardSources.optional(),
   attachments: z.array(CardAttachment).optional(),

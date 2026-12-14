@@ -38,6 +38,7 @@ import {
   NamePartsFieldsInput,
   type NamePartsInput,
   Phone,
+  PhoneListInput,
   RATE_UNIT_META,
   RateTypeEnum,
   type RateType,
@@ -432,7 +433,7 @@ export const DestinationContact: z.ZodType<DestinationContactType> = z.object({
   uid: FirestoreId,
   ...NamePartsFieldsInput,
   name: NameField,
-  phones: z.array(Phone).optional(),
+  phones: PhoneListInput.optional(),
 });
 
 /**
@@ -517,7 +518,7 @@ export const DocDestinationEndpointInput: z.ZodType<DocDestinationEndpointType> 
   uid: FirestoreId.nullable(),
   address: AddressInput,
   instructions: z.string().meta({ pii: "mask" }).nullable(),
-  contact: z.object({ uid: FirestoreId, ...NamePartsFields, name: NameField, phones: z.array(Phone) }).nullable(),
+  contact: z.object({ uid: FirestoreId, ...NamePartsFields, name: NameField, phones: PhoneListInput }).nullable(),
 });
 
 /** What happens to the unit an exchange line is going out against. */

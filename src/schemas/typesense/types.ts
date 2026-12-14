@@ -330,6 +330,17 @@ export const TypesenseDisplayDefaultsSchema: z.ZodType<TypesenseDisplayDefaults>
   groupBy: z.array(GroupByAxisSchema).optional(),
 });
 
+/**
+ * The shared synonym set holding every `name-synonyms` group (Tim ↔ Timothy).
+ *
+ * Its CONTENTS are data, edited in the manager and pushed by the API, so they are
+ * in no config. A config names the set to use it.
+ */
+export const PERSON_NAMES_SYNONYM_SET = "person-names" as const;
+
+/** A synonym set several collections use. */
+export type SharedSynonymSet = "person-names";
+
 /** Full collection config with alias, version, and Firestore mapping. */
 export interface TypesenseCollectionConfig {
   alias: string;
@@ -347,7 +358,16 @@ export interface TypesenseCollectionConfig {
   firestoreCollection: CollectionName;
   collectionName: string;
   schema: TypesenseSchema;
+  /** The collection's OWN rules, held in a set named for it. */
   synonyms: TypesenseSynonym[];
+  /**
+   * The shared sets this collection uses as well, by name.
+   *
+   * The LINK belongs in the reindex hash, so adding one takes effect. A set's
+   * contents do not: editing a set applies at once, and must not rebuild every
+   * index that uses it.
+   */
+  synonym_sets?: readonly SharedSynonymSet[];
   displayDefaults: TypesenseDisplayDefaults;
   /** Whether this collection is actively synced to Typesense. Defaults to true. */
   enabled?: boolean;
@@ -378,6 +398,7 @@ export const TypesenseCollectionConfigSchema: z.ZodType<TypesenseCollectionConfi
   collectionName: z.string(),
   schema: TypesenseSchemaSchema,
   synonyms: z.array(TypesenseSynonymSchema),
+  synonym_sets: z.array(z.enum([PERSON_NAMES_SYNONYM_SET])).readonly().optional(),
   displayDefaults: TypesenseDisplayDefaultsSchema,
   enabled: z.boolean().optional(),
   pulseShards: z.int().positive().optional(),

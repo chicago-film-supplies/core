@@ -99,6 +99,10 @@ export type TransactionId =
   // organizations.ts
   | "create-department-type"
   | "update-department-type"
+  // name-synonyms.ts
+  | "create-name-synonym"
+  | "update-name-synonym"
+  | "delete-name-synonym"
   // suppliers.ts
   | "create-supplier"
   | "update-supplier"

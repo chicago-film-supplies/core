@@ -1,14 +1,14 @@
 import type { TypesenseCollectionConfig } from "./types.ts";
-import { typesenseAddressFields } from "./types.ts";
+import { PERSON_NAMES_SYNONYM_SET, typesenseAddressFields } from "./types.ts";
 
 /** Typesense collection config for invoices. */
 export const invoices: TypesenseCollectionConfig = {
   alias: "invoices",
-  version: 13,
+  version: 14,
   firestoreCollection: "invoices",
-  collectionName: "invoices_v13",
+  collectionName: "invoices_v14",
   schema: {
-    name: "invoices_v13",
+    name: "invoices_v14",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -36,6 +36,29 @@ export const invoices: TypesenseCollectionConfig = {
       // filterable epoch-ms arrays are projected — they back the date-range
       // filter on /invoices ("any destination delivering in the window").
       { name: "destinations", type: "object[]", optional: true },
+      // Who each leg was addressed to, so an invoice is found by the person on site.
+      // The parent objects are declared because the operator search rule needs the
+      // contact COLUMN to cover these fields, and an undeclared parent is no column.
+      { name: "destinations.delivery", type: "object[]", optional: true },
+      { name: "destinations.delivery.contact", type: "object[]", optional: true },
+      { name: "destinations.delivery.contact.uid", type: "string[]", facet: false, optional: true },
+      { name: "destinations.delivery.contact.first_name", type: "string[]", stem: true, facet: false, optional: true },
+      { name: "destinations.delivery.contact.middle_name", type: "string[]", stem: true, facet: false, optional: true },
+      { name: "destinations.delivery.contact.last_name", type: "string[]", stem: true, facet: false, optional: true },
+      { name: "destinations.delivery.contact.pronunciation", type: "string[]", stem: true, facet: false, optional: true },
+      { name: "destinations.delivery.contact.name", type: "string[]", stem: true, facet: false, optional: true },
+      // COMPOSED at index time from the live contact. Stored nowhere on this document.
+      { name: "destinations.delivery.contact.alternate_names", type: "string[]", stem: true, facet: false, optional: true },
+      { name: "destinations.collection", type: "object[]", optional: true },
+      { name: "destinations.collection.contact", type: "object[]", optional: true },
+      { name: "destinations.collection.contact.uid", type: "string[]", facet: false, optional: true },
+      { name: "destinations.collection.contact.first_name", type: "string[]", stem: true, facet: false, optional: true },
+      { name: "destinations.collection.contact.middle_name", type: "string[]", stem: true, facet: false, optional: true },
+      { name: "destinations.collection.contact.last_name", type: "string[]", stem: true, facet: false, optional: true },
+      { name: "destinations.collection.contact.pronunciation", type: "string[]", stem: true, facet: false, optional: true },
+      { name: "destinations.collection.contact.name", type: "string[]", stem: true, facet: false, optional: true },
+      // COMPOSED at index time from the live contact. Stored nowhere on this document.
+      { name: "destinations.collection.contact.alternate_names", type: "string[]", stem: true, facet: false, optional: true },
       { name: "destinations.dates", type: "object[]", optional: true },
       { name: "destinations.dates.delivery_start_fs", type: "int64[]", index: true, facet: false, optional: true },
       { name: "destinations.dates.delivery_end_fs", type: "int64[]", index: true, facet: false, optional: true },
@@ -82,6 +105,7 @@ export const invoices: TypesenseCollectionConfig = {
     default_sorting_field: "number",
   },
   synonyms: [],
+  synonym_sets: [PERSON_NAMES_SYNONYM_SET],
   pulseShards: 1,
   displayDefaults: {
     columns: ["number", "counterparty.name", "reference", "subject", "status"],

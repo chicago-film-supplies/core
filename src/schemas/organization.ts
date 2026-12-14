@@ -21,6 +21,7 @@ import {
   OrgPathNode,
   type OrgPathNodeType,
   Phone,
+  PhoneListInput,
   TimestampFields,
 } from "./common.ts";
 
@@ -616,7 +617,7 @@ export const NewContactInput: z.ZodType<NewContactInputType> = z.object({
   uid: FirestoreId,
   ...NamePartsFieldsInput,
   emails: z.array(Email).optional(),
-  phones: z.array(Phone).optional(),
+  phones: PhoneListInput.optional(),
 });
 
 /**
@@ -676,7 +677,7 @@ export const CreateOrganizationInput: z.ZodType<CreateOrganizationInputType> = z
   contacts: z.array(OrganizationContact).optional(),
   newContacts: z.array(NewContactInput).nullable().optional(),
   emails: z.array(Email).optional(),
-  phones: z.array(Phone).optional(),
+  phones: PhoneListInput.optional(),
 });
 
 /**
@@ -729,6 +730,6 @@ export const UpdateOrganizationInput: z.ZodType<UpdateOrganizationInputType> = z
   contacts: z.array(OrganizationContact).optional(),
   newContacts: z.array(NewContactInput).nullable().optional(),
   emails: z.array(Email).optional(),
-  phones: z.array(Phone).optional(),
+  phones: PhoneListInput.optional(),
   version: z.int().min(0),
 });

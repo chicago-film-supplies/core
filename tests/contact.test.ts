@@ -33,6 +33,7 @@ const validContact = (overrides: Record<string, unknown> = {}) => ({
   last_name: null,
   pronunciation: null,
   name: "John",
+  alternate_names: [] as string[],
   emails: [] as string[],
   phones: [] as string[],
   organizations: [] as Array<{ uid: string }>,
@@ -244,4 +245,50 @@ Deno.test("ContactSchema accepts merged_from, and refuses a contact merged into 
   assertEquals(ContactSchema.safeParse(validContact({ merged_from: ["testremoved000000000"] })).success, true);
   const self = ContactSchema.safeParse(validContact({ merged_from: ["testabc1230000000000"] }));
   assertEquals(self.error?.issues.map((i) => i.path.join(".")), ["merged_from"]);
+});
+
+// ── alternate_names ──────────────────────────────────────────────────
+
+const issuePaths = (doc: unknown): string[] => {
+  const result = ContactSchema.safeParse(doc);
+  return result.success ? [] : result.error.issues.map((i) => i.path.join("."));
+};
+
+Deno.test("ContactSchema requires alternate_names PRESENT; `[]` is how a contact has none", () => {
+  const { alternate_names: _omitted, ...without } = validContact();
+  assertEquals(issuePaths(without), ["alternate_names"]);
+  assertEquals(issuePaths(validContact({ alternate_names: ["Jack", "Stage Name", "O'Neil"] })), []);
+});
+
+Deno.test("ContactSchema refuses an alternate that repeats another, in the same case or not", () => {
+  assertEquals(issuePaths(validContact({ alternate_names: ["Jack", "Jack"] })), ["alternate_names.1"]);
+  assertEquals(issuePaths(validContact({ alternate_names: ["Jack", "JACK"] })), ["alternate_names.1"]);
+});
+
+Deno.test("ContactSchema refuses an alternate equal to the contact's own name", () => {
+  assertEquals(issuePaths(validContact({ alternate_names: ["john"] })), ["alternate_names.0"]);
+});
+
+Deno.test("ContactSchema refuses an untrimmed or empty alternate, and more than twenty", () => {
+  for (const bad of ["", " ", " Jack", "Jack ", "x".repeat(151)]) {
+    assert(issuePaths(validContact({ alternate_names: [bad] })).includes("alternate_names.0"), JSON.stringify(bad));
+  }
+  const many = (n: number) => Array.from({ length: n }, (_, i) => `Name ${i}`);
+  assertEquals(issuePaths(validContact({ alternate_names: many(20) })), []);
+  assertEquals(issuePaths(validContact({ alternate_names: many(21) })), ["alternate_names"]);
+});
+
+Deno.test("contact inputs trim alternates, refuse a repeat, and do not require the key", () => {
+  const create = { uid: "testabc1230000000000", first_name: "John" };
+  assertEquals(CreateContactInput.parse({ ...create, alternate_names: [" Jack "] }).alternate_names, ["Jack"]);
+  assertEquals(CreateContactInput.safeParse({ ...create, alternate_names: ["Jack", "jack "] }).success, false);
+  assertEquals("alternate_names" in CreateContactInput.parse(create), false);
+  assertEquals(UpdateContactInput.parse({ version: 1, alternate_names: ["Jack "] }).alternate_names, ["Jack"]);
+});
+
+Deno.test("contact inputs convert phones, and refuse two spellings of one number", () => {
+  const phones = (list: string[]) => UpdateContactInput.safeParse({ version: 1, phones: list });
+  assertEquals(phones(["(312) 555-0142", "+44 20 7946 0958"]).data?.phones, ["+13125550142", "+442079460958"]);
+  const twice = phones(["(312) 555-0142", "312-555-0142"]);
+  assertEquals(twice.error?.issues.map((i) => i.path), [["phones", 1]]);
 });

@@ -70,7 +70,7 @@ import { z } from "zod";
 
 import { FIRESTORE_TIMESTAMP_META, FirestoreTimestamp } from "../src/schemas/common.ts";
 import { InvoiceSchema } from "../src/schemas/invoice.ts";
-import { coveringColumn, getQueryByStringFields, schemaFor } from "../src/schemas/mod.ts";
+import { coveringColumn, getQueryByNumberFields, getQueryByStringFields, schemaFor } from "../src/schemas/mod.ts";
 import { typesenseSchemas } from "../src/schemas/typesense/mod.ts";
 import { isStrippedAtIndexTime } from "../src/schemas/typesense/types.ts";
 import type { TypesenseField } from "../src/schemas/typesense/types.ts";
@@ -182,6 +182,21 @@ const DERIVED_FIELDS: Record<string, string> = {
   // `destinations_v6` declares no `organizations.*` at all (api-cloudrun#654).
   // The stale-entry arm below is what would have caught leaving it.
   "contacts:organizations.name": "composeOrgName joined through the LIVE organization — the stored scalar was removed (api-cloudrun#782)",
+  // ── `alternate_names`, joined through the LIVE contact by `contact.uid`, as
+  //    `contacts:organizations.name` is through the organization. Stored on the
+  //    contact alone, so a finished order is found by a name added later.
+  //    Composed on the SOURCE document, before undeclared fields are stripped.
+  "organizations:contacts.alternate_names": "the live contact's alternate_names, joined by contact.uid in api-cloudrun's translateForTypesense",
+  "orders:destinations.delivery.contact.alternate_names": "the live contact's alternate_names, joined by contact.uid in api-cloudrun's translateForTypesense",
+  "orders:destinations.collection.contact.alternate_names": "the live contact's alternate_names, joined by contact.uid in api-cloudrun's translateForTypesense",
+  "fulfillments:destinations.delivery.contact.alternate_names": "the live contact's alternate_names, joined by contact.uid in api-cloudrun's translateForTypesense",
+  "fulfillments:destinations.collection.contact.alternate_names": "the live contact's alternate_names, joined by contact.uid in api-cloudrun's translateForTypesense",
+  "cards:destination.contact.alternate_names": "the live contact's alternate_names, joined by contact.uid in api-cloudrun's translateForTypesense",
+  "invoices:destinations.delivery.contact.alternate_names": "the live contact's alternate_names, joined by contact.uid in api-cloudrun's translateForTypesense",
+  "invoices:destinations.collection.contact.alternate_names": "the live contact's alternate_names, joined by contact.uid in api-cloudrun's translateForTypesense",
+  // `phones` is text, so the numeric `_str` rule does not cover its mirror.
+  "contacts:phones_str": "phoneSearchForms (@cfs/core/utils/phone) over phones[]",
+  "organizations:phones_str": "phoneSearchForms (@cfs/core/utils/phone) over phones[]",
   "orders:dates": "deriveOrderDateEnvelope — synthesized, never stored",
   "orders:dates.delivery_start_fs": "deriveOrderDateEnvelope — envelope min over destinations[]",
   "orders:dates.delivery_end_fs": "deriveOrderDateEnvelope — envelope max over destinations[]",
@@ -479,6 +494,44 @@ Deno.test("operator query_by: opted-in facets are searched, vocabulary facets an
 
   assert(getQueryByStringFields("cards").split(",").includes("destination.contact.name"));
   assertEquals(getQueryByStringFields("not-a-collection"), "");
+});
+
+Deno.test("operator query_by: a person's other names are searched wherever their name is, and after it", () => {
+  const legs = ["destinations.delivery.contact", "destinations.collection.contact"];
+  const carriers: Record<string, string[]> = {
+    contacts: [""],
+    organizations: ["contacts"],
+    orders: legs,
+    fulfillments: legs,
+    cards: ["destination.contact"],
+    invoices: legs,
+  };
+  for (const [alias, prefixes] of Object.entries(carriers)) {
+    const fields = getQueryByStringFields(alias).split(",");
+    for (const prefix of prefixes) {
+      const at = (key: string) => fields.indexOf(prefix === "" ? key : `${prefix}.${key}`);
+      const names = ["name", "first_name", "middle_name", "last_name"].map(at).filter((i) => i >= 0);
+      assert(names.length > 0, `${alias}:${prefix} searches no name`);
+      assert(at("alternate_names") > Math.max(...names), `${alias}:${prefix} ${fields}`);
+    }
+  }
+  const invoices = getQueryByStringFields("invoices").split(",");
+  for (const leg of legs) assert(invoices.includes(`${leg}.name`), `invoices query_by lacks ${leg}.name`);
+});
+
+Deno.test("operator query_by: a query with no letters reaches phones, and an invoice's order numbers", () => {
+  assertEquals(getQueryByNumberFields("contacts"), "crms_id_str,phones_str");
+  assertEquals(getQueryByNumberFields("organizations"), "crms_id_str,phones_str");
+  assert(getQueryByNumberFields("invoices").split(",").includes("number_orders_str"));
+  for (const alias of ["contacts", "organizations"]) {
+    assert(!getQueryByStringFields(alias).split(",").includes("phones_str"), `${alias} searches phones_str as text`);
+  }
+});
+
+Deno.test("shared synonyms: every index carrying a person's name uses the person-names set, and no other does", () => {
+  const using = Object.values(typesenseSchemas)
+    .filter((c) => c.synonym_sets?.includes("person-names")).map((c) => c.alias).sort();
+  assertEquals(using, ["cards", "contacts", "fulfillments", "invoices", "orders", "organizations", "users"]);
 });
 
 // ── Display defaults name declared fields ───────────────────────────

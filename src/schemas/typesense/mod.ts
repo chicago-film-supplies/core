@@ -6,6 +6,7 @@
  */
 export type {
   GroupByAxis,
+  SharedSynonymSet,
   TypesenseCollectionConfig,
   TypesenseDisplayDefaults,
   TypesenseField,
@@ -19,6 +20,7 @@ export type {
 export {
   GroupByAxisSchema,
   isStrippedAtIndexTime,
+  PERSON_NAMES_SYNONYM_SET,
   QUERY_BY_PREFIX,
   TypesenseFieldTypeEnum,
   TypesenseFieldSchema,

@@ -23,6 +23,7 @@ const contact = (uid: string, over: Partial<Contact> = {}): Contact => ({
   last_name: "Example",
   pronunciation: null,
   name: "Nate Example",
+  alternate_names: [],
   emails: [],
   phones: [],
   organizations: [],
@@ -97,9 +98,9 @@ Deno.test("combineContacts takes whichever linked user exists, and adds no key w
 });
 
 Deno.test("a pair linked to two users, or to itself, is refused", () => {
-  assertEquals(contactMergeRefusal({ uid: A, uid_user: USER1 }, { uid: B, uid_user: USER2 }), "different_users");
-  assertEquals(contactMergeRefusal({ uid: A, uid_user: USER1 }, { uid: B, uid_user: USER1 }), null);
-  assertEquals(contactMergeRefusal({ uid: A }, { uid: A }), "same_contact");
+  assertEquals(contactMergeRefusal(contact(A, { uid_user: USER1 }), contact(B, { uid_user: USER2 })), "different_users");
+  assertEquals(contactMergeRefusal(contact(A, { uid_user: USER1 }), contact(B, { uid_user: USER1 })), null);
+  assertEquals(contactMergeRefusal(contact(A), contact(A)), "same_contact");
   assertThrows(() => combineContacts(contact(A, { uid_user: USER1 }), contact(B, { uid_user: USER2 })), Error, "different_users");
 });
 
@@ -135,4 +136,42 @@ Deno.test("combineOrganizationContacts replaces the removed entry in place, and 
     [entry(A, ["Producer"]), other],
   );
   assertEquals(combineOrganizationContacts([other], contact(A), B), [other]);
+});
+
+Deno.test("combineContacts puts the survivor's alternates first, then the removed record's, then the operator's", () => {
+  const survivor = contact(A, { alternate_names: ["Stage Name"] });
+  const removed = contact(B, { name: "Nathan Example", alternate_names: ["STAGE name", "Former"] });
+  assertEquals(combineContacts(survivor, removed).alternate_names, ["Stage Name", "Former"]);
+  assertEquals(
+    combineContacts(survivor, removed, { alternate_name: "Nathan" }).alternate_names,
+    ["Stage Name", "Former", "Nathan"],
+  );
+});
+
+Deno.test("combineContacts drops an alternate equal to the kept name, and the result is a valid contact", () => {
+  const out = combineContacts(contact(A), contact(B, { name: "N. Example", alternate_names: ["nate example", "Nathan"] }), {
+    alternate_name: "Nate Example",
+  });
+  assertEquals(out.alternate_names, ["Nathan"]);
+  assertEquals(ContactSchema.safeParse(out).success, true);
+});
+
+Deno.test("combineContacts adds the same alternates once, however often the merge is sent", () => {
+  const removed = contact(B, { alternate_names: ["Former"] });
+  const options = { alternate_name: "Nathan" };
+  const once = combineContacts(contact(A, { alternate_names: ["Stage Name"] }), removed, options);
+  assertEquals(combineContacts(once, removed, options), once);
+  // A resumed merge does not know what the first request ticked.
+  assertEquals(combineContacts(once, removed), once);
+});
+
+Deno.test("contactMergeRefusal refuses more alternates than a contact holds, rather than dropping some", () => {
+  const names = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i}`);
+  const survivor = contact(A, { alternate_names: names("a", 10) });
+  assertEquals(contactMergeRefusal(survivor, contact(B, { alternate_names: names("b", 10) })), null);
+  assertEquals(contactMergeRefusal(survivor, contact(B, { alternate_names: names("b", 11) })), "too_many_alternate_names");
+  assertEquals(
+    contactMergeRefusal(survivor, contact(B, { alternate_names: names("b", 10) }), { alternate_name: "Nathan" }),
+    "too_many_alternate_names",
+  );
 });

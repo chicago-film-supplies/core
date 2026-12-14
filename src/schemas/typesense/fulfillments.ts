@@ -1,5 +1,5 @@
 import type { TypesenseCollectionConfig } from "./types.ts";
-import { typesenseAddressFields } from "./types.ts";
+import { PERSON_NAMES_SYNONYM_SET, typesenseAddressFields } from "./types.ts";
 
 /**
  * Typesense collection config for the sanitized fulfillment order view.
@@ -17,11 +17,11 @@ import { typesenseAddressFields } from "./types.ts";
  */
 export const fulfillments: TypesenseCollectionConfig = {
   alias: "fulfillments",
-  version: 9,
+  version: 10,
   firestoreCollection: "fulfillments",
-  collectionName: "fulfillments_v9",
+  collectionName: "fulfillments_v10",
   schema: {
-    name: "fulfillments_v9",
+    name: "fulfillments_v10",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -54,6 +54,8 @@ export const fulfillments: TypesenseCollectionConfig = {
       { name: "destinations.delivery.contact.middle_name", type: "string[]", stem: true, optional: true },
       { name: "destinations.delivery.contact.last_name", type: "string[]", stem: true, optional: true },
       { name: "destinations.delivery.contact.pronunciation", type: "string[]", stem: true, optional: true },
+      // COMPOSED at index time from the live contact. Stored nowhere on this document.
+      { name: "destinations.delivery.contact.alternate_names", type: "string[]", stem: true, facet: false, optional: true },
       { name: "destinations.collection", type: "object[]", optional: true },
       ...typesenseAddressFields("destinations.collection.address", { array: true }),
       { name: "destinations.collection.instructions", type: "string[]", stem: true, optional: true },
@@ -64,6 +66,8 @@ export const fulfillments: TypesenseCollectionConfig = {
       { name: "destinations.collection.contact.middle_name", type: "string[]", stem: true, optional: true },
       { name: "destinations.collection.contact.last_name", type: "string[]", stem: true, optional: true },
       { name: "destinations.collection.contact.pronunciation", type: "string[]", stem: true, optional: true },
+      // COMPOSED at index time from the live contact. Stored nowhere on this document.
+      { name: "destinations.collection.contact.alternate_names", type: "string[]", stem: true, facet: false, optional: true },
       { name: "destinations.dates", type: "object[]", optional: true },
       { name: "destinations.dates.delivery_start_fs", type: "int64[]", index: true, facet: false, optional: true },
       { name: "destinations.dates.delivery_end_fs", type: "int64[]", index: true, facet: false, optional: true },
@@ -103,6 +107,7 @@ export const fulfillments: TypesenseCollectionConfig = {
     default_sorting_field: "number",
   },
   synonyms: [],
+  synonym_sets: [PERSON_NAMES_SYNONYM_SET],
   pulseShards: 1,
   displayDefaults: {
     columns: ["number", "counterparty.name", "subject", "dates.delivery_start_fs", "dates.collection_start_fs", "status", "due_at_fs"],

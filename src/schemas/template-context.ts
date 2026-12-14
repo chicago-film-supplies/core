@@ -104,8 +104,11 @@ export const TEMPLATE_COLLECTION_UTILS: Partial<Record<TemplateCollectionType, s
  * api-cloudrun#782 needs before the stored
  * `name` beside it can be dropped. The rest of the namespace is write-path
  * machinery or returns document IDs.
+ *
+ * `phone` is always on because a stored phone is E.164 and every document names a
+ * contact: without `it.phone.formatPhone`, a quote prints `+13125550142`.
  */
-export const ALWAYS_ON_UTIL_NAMESPACES: readonly string[] = ["dates", "money", "icons", "organizations"];
+export const ALWAYS_ON_UTIL_NAMESPACES: readonly string[] = ["dates", "money", "icons", "organizations", "phone"];
 
 /**
  * Third-party libraries injected as `it.*` globals for every template

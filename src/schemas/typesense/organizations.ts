@@ -1,14 +1,14 @@
 import type { TypesenseCollectionConfig } from "./types.ts";
-import { typesenseAddressFields } from "./types.ts";
+import { PERSON_NAMES_SYNONYM_SET, typesenseAddressFields } from "./types.ts";
 
 /** Typesense collection config for organizations. */
 export const organizations: TypesenseCollectionConfig = {
   alias: "organizations",
-  version: 16,
+  version: 17,
   firestoreCollection: "organizations",
-  collectionName: "organizations_v16",
+  collectionName: "organizations_v17",
   schema: {
-    name: "organizations_v16",
+    name: "organizations_v17",
     enable_nested_fields: true,
     // `/` joins the composed name's segments (`ORG_NAME_DELIMITER`), so without
     // it a search for "Locations" cannot match
@@ -136,6 +136,10 @@ export const organizations: TypesenseCollectionConfig = {
       { name: "tax_exempt", type: "bool", facet: true, optional: true },
       { name: "emails", type: "string[]", stem: true, optional: true },
       { name: "phones", type: "string[]", optional: true },
+      // DERIVED at index time (`phoneSearchForms`, `@cfs/core/utils/phone`): the full
+      // digits, the national digits, the last seven and the last four. `phones`
+      // holds E.164, which none of those but the first would match.
+      { name: "phones_str", type: "string[]", index: true, sort: false, facet: false, optional: true },
       // 🔴 **`parentOptional` must be TRUE: `Organization.billing_address` is
       // `Address.nullable()` and always has been.** The config claimed the object
       // was required, and Typesense answers `HTTP 400 — Field billing_address has
@@ -157,6 +161,8 @@ export const organizations: TypesenseCollectionConfig = {
       { name: "contacts.middle_name", type: "string[]", stem: true, facet: false, optional: true },
       { name: "contacts.last_name", type: "string[]", stem: true, facet: false, optional: true },
       { name: "contacts.pronunciation", type: "string[]", stem: true, facet: false, optional: true },
+      // COMPOSED at index time from the live contact. Stored nowhere on this document.
+      { name: "contacts.alternate_names", type: "string[]", stem: true, facet: false, optional: true },
       { name: "contacts.roles", type: "string[]", facet: false, optional: true },
       { name: "created_by", type: "object", optional: true },
       { name: "created_by.uid", type: "string", facet: true, optional: true },
@@ -188,6 +194,7 @@ export const organizations: TypesenseCollectionConfig = {
     default_sorting_field: "updated_at",
   },
   synonyms: [],
+  synonym_sets: [PERSON_NAMES_SYNONYM_SET],
   pulseShards: 1,
   displayDefaults: {
     columns: ["name", "contacts", "emails", "phones"],

@@ -17,19 +17,18 @@ Deno.test("Email shows custom error for invalid format", () => {
   }
 });
 
-Deno.test("Phone shows custom error for too-short value", () => {
-  const result = Phone.safeParse("123");
-  assertEquals(result.success, false);
-  if (!result.success) {
-    assertEquals(getMessages(result).includes("Phone number must be at least 10 characters"), true);
-  }
-});
+Deno.test("a stored Phone names the form it must take; a typed one says what is wrong with it", () => {
+  const stored = Phone.safeParse("(312) 555-0142");
+  assertEquals(stored.success ? [] : getMessages(stored), ["Phone number must be in E.164 form, e.g. +13125550142"]);
 
-Deno.test("Phone shows custom error for too-long value", () => {
-  const result = Phone.safeParse("1".repeat(21));
-  assertEquals(result.success, false);
-  if (!result.success) {
-    assertEquals(getMessages(result).includes("Phone number must not exceed 20 characters"), true);
+  const typed: Array<[string, string]> = [
+    ["123", "This phone number is too short"],
+    ["1".repeat(21), "This phone number is too long"],
+    ["", "Enter a phone number"],
+  ];
+  for (const [phone, message] of typed) {
+    const result = CreateContactInput.safeParse({ uid: "testabc1230000000000", first_name: "Nate", phones: [phone] });
+    assertEquals(result.success ? [] : getMessages(result), [message], phone);
   }
 });
 

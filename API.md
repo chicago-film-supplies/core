@@ -171,6 +171,9 @@ api-cloudrun#782 needs before the stored
 `name` beside it can be dropped. The rest of the namespace is write-path
 machinery or returns document IDs.
 
+`phone` is always on because a stored phone is E.164 and every document names a
+contact: without `it.phone.formatPhone`, a quote prints `+13125550142`.
+
 ```ts
 const ALWAYS_ON_UTIL_NAMESPACES: readonly string[];
 ```
@@ -565,6 +568,15 @@ Zod schema for {@link AgingTotals}.
 
 ```ts
 const AgingTotalsSchema: z.ZodType<AgingTotals>;
+```
+
+### `AlternateName`
+
+One stored alternate name. Refuses surrounding space rather than trimming it,
+for the reason {@link Phone} does not convert.
+
+```ts
+const AlternateName: z.ZodType<string>;
 ```
 
 ### `AnyUid`
@@ -2767,6 +2779,8 @@ interface CollectionDocs {
   location-types: LocationType;
   department-type: DepartmentType;
   department-types: DepartmentType;
+  name-synonym: NameSynonym;
+  name-synonyms: NameSynonym;
   order: Order;
   orders: Order;
   fulfillment: Fulfillment;
@@ -3061,6 +3075,7 @@ Full contact document schema (Firestore document shape).
 interface Contact {
   uid: string;
   name: string;
+  alternate_names: string[];
   crms_id?: number;
   emails: string[];
   phones: string[];
@@ -3268,6 +3283,7 @@ interface CreateContactInputType {
   uid: string;
   emails?: string[];
   phones?: string[];
+  alternate_names?: string[];
   organizations?: ContactOrganizationType[];
 }
 ```
@@ -3481,6 +3497,24 @@ interface CreateLocationTypeInputType {
   name: string;
   product_capacities?: Record<string, typeLiteral>;
   dimensions?: typeLiteral | null;
+}
+```
+
+### `CreateNameSynonymInput`
+
+Input schema for creating a name-synonym group.
+
+```ts
+const CreateNameSynonymInput: z.ZodType<CreateNameSynonymInputType>;
+```
+
+### `CreateNameSynonymInputType`
+
+Input type for creating a name-synonym group.
+
+```ts
+interface CreateNameSynonymInputType {
+  names: string[];
 }
 ```
 
@@ -8292,6 +8326,14 @@ interface LoginInputType {
 }
 ```
 
+### `MAX_ALTERNATE_NAMES`
+
+The most alternate names one contact holds.
+
+```ts
+const MAX_ALTERNATE_NAMES: 20;
+```
+
 ### `MAX_UNITS_PER_CREATE`
 
 The most units one create may mint, in either mode.
@@ -9087,6 +9129,14 @@ interface MovementUnitType {
 }
 ```
 
+### `NAME_SYNONYM_LIMITS`
+
+The fewest and most names in one group.
+
+```ts
+const NAME_SYNONYM_LIMITS: Readonly<typeLiteral>;
+```
+
 ### `NameField`
 
 Zod field for the denormalized `name` on stored documents (Contact, User,
@@ -9218,6 +9268,31 @@ interface NamePartsInput {
   last_name?: string | null;
   pronunciation?: string | null;
 }
+```
+
+### `NameSynonym`
+
+A name-synonym group in Firestore.
+
+```ts
+interface NameSynonym {
+  uid: string;
+  names: string[];
+  names_key: string;
+  version: number;
+  created_by: ActorRefType;
+  updated_by: ActorRefType;
+  created_at: FirestoreTimestampType;
+  updated_at: FirestoreTimestampType;
+}
+```
+
+### `NameSynonymSchema`
+
+Zod schema for NameSynonym.
+
+```ts
+const NameSynonymSchema: z.ZodType<NameSynonym>;
 ```
 
 ### `NewContactInput`
@@ -10678,7 +10753,7 @@ interface OwnershipEdge {
 The full catalog of permissions. Adding a new route? Add its permission here first.
 
 ```ts
-const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "users.assignRoles" | "roles.read" | "roles.edit" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole"[];
+const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "users.assignRoles" | "roles.read" | "roles.edit" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole"[];
 ```
 
 ### `PICK_SHEET_GATES`
@@ -11052,7 +11127,12 @@ type Permission = indexedAccess;
 
 ### `Phone`
 
-Phone string with length constraints.
+A STORED phone number: E.164, `+13125550142`.
+
+It checks and never converts. `validateBeforeWrite` saves the object it was
+given rather than the parsed one, so a converting rule here would pass and
+still store the unconverted text. Inputs take {@link PhoneInput}; a writer that
+has no input schema (a script, an import) calls `parsePhone` itself.
 
 Carries `cell: "phone"` because a phone number is the one display type Zod
 cannot discriminate — it is a `z.string()` with a regex, structurally
@@ -16880,7 +16960,7 @@ Every `TransactionDefinition.id` in the catalog.
 now, not by the shape of the call that consumes them.
 
 ```ts
-type TransactionId = "create-order" | "update-order" | "update-booking" | "bulk-checkout-order" | "bulk-return-order" | "bulk-fulfillment-bookings" | "cross-order-bookings" | "finalize-order" | "extend-rental" | "undo-extend-rental" | "reopen-order" | "create-out-of-service-record" | "update-out-of-service-record" | "reclassify-out-of-service-record" | "create-transaction" | "reverse-transaction" | "reclass-stock" | "reverse-stock-reclass" | "create-purchase" | "update-purchase" | "extend-subrent" | "undo-extend-subrent" | "update-inbound-booking" | "create-receipt-exchange" | "update-receipt-items" | "update-receipt-destinations" | "reset-receipt" | "cross-receipt-bookings" | "reconcile-purchase-from-bills" | "finalize-purchase" | "create-purchase-bill" | "update-purchase-bill" | "resync-purchase-bill" | "create-purchase-credit" | "void-purchase-credit" | "create-store-transfer" | "create-units" | "update-unit" | "create-product" | "update-product" | "create-department-type" | "update-department-type" | "create-supplier" | "update-supplier" | "reparent-destination" | "create-organization" | "update-organization" | "reparent-organization" | "organization-activity-stamp" | "merge-organization" | "create-contact" | "update-contact" | "merge-contact" | "create-user" | "update-user" | "delete-user" | "create-invoice" | "update-invoice" | "create-settlement" | "reverse-settlement" | "close-invoice" | "sync-xero-settlement" | "void-invoice" | "void-invoice-from-xero" | "void-invoice-from-cancel" | "void-invoice-from-edit" | "create-credit-note" | "allocate-credit-note" | "void-credit-note" | "void-credit-note-from-xero" | "record-credit-note-refund" | "sync-xero-credit-note-refunds" | "reverse-credit-note-refund" | "update-fulfillment-items" | "update-fulfillment-destinations" | "create-fulfillment-exchange" | "reset-fulfillment" | "reconcile-fulfillment-cards" | "reconcile-order-from-invoices" | "create-tax-code" | "update-tax-code" | "create-tax-rate" | "update-tax-rate" | "create-tax-class" | "update-tax-class" | "create-price-formula" | "update-price-formula" | "create-holiday-definition" | "update-holiday-definition" | "delete-holiday-definition" | "create-location" | "update-location" | "set-location-product-default" | "create-role" | "create-comment" | "delete-comment" | "create-card" | "delete-card" | "create-template" | "manage-draft" | "publish-template" | "create-recurrence" | "materialize-horizon" | "update-recurrence" | "delete-recurrence" | "update-card-scope-following" | "update-card-scope-all" | "delete-card-scope-this" | "delete-card-scope-following" | "delete-card-scope-all";
+type TransactionId = "create-order" | "update-order" | "update-booking" | "bulk-checkout-order" | "bulk-return-order" | "bulk-fulfillment-bookings" | "cross-order-bookings" | "finalize-order" | "extend-rental" | "undo-extend-rental" | "reopen-order" | "create-out-of-service-record" | "update-out-of-service-record" | "reclassify-out-of-service-record" | "create-transaction" | "reverse-transaction" | "reclass-stock" | "reverse-stock-reclass" | "create-purchase" | "update-purchase" | "extend-subrent" | "undo-extend-subrent" | "update-inbound-booking" | "create-receipt-exchange" | "update-receipt-items" | "update-receipt-destinations" | "reset-receipt" | "cross-receipt-bookings" | "reconcile-purchase-from-bills" | "finalize-purchase" | "create-purchase-bill" | "update-purchase-bill" | "resync-purchase-bill" | "create-purchase-credit" | "void-purchase-credit" | "create-store-transfer" | "create-units" | "update-unit" | "create-product" | "update-product" | "create-department-type" | "update-department-type" | "create-name-synonym" | "update-name-synonym" | "delete-name-synonym" | "create-supplier" | "update-supplier" | "reparent-destination" | "create-organization" | "update-organization" | "reparent-organization" | "organization-activity-stamp" | "merge-organization" | "create-contact" | "update-contact" | "merge-contact" | "create-user" | "update-user" | "delete-user" | "create-invoice" | "update-invoice" | "create-settlement" | "reverse-settlement" | "close-invoice" | "sync-xero-settlement" | "void-invoice" | "void-invoice-from-xero" | "void-invoice-from-cancel" | "void-invoice-from-edit" | "create-credit-note" | "allocate-credit-note" | "void-credit-note" | "void-credit-note-from-xero" | "record-credit-note-refund" | "sync-xero-credit-note-refunds" | "reverse-credit-note-refund" | "update-fulfillment-items" | "update-fulfillment-destinations" | "create-fulfillment-exchange" | "reset-fulfillment" | "reconcile-fulfillment-cards" | "reconcile-order-from-invoices" | "create-tax-code" | "update-tax-code" | "create-tax-rate" | "update-tax-rate" | "create-tax-class" | "update-tax-class" | "create-price-formula" | "update-price-formula" | "create-holiday-definition" | "update-holiday-definition" | "delete-holiday-definition" | "create-location" | "update-location" | "set-location-product-default" | "create-role" | "create-comment" | "delete-comment" | "create-card" | "delete-card" | "create-template" | "manage-draft" | "publish-template" | "create-recurrence" | "materialize-horizon" | "update-recurrence" | "delete-recurrence" | "update-card-scope-following" | "update-card-scope-all" | "delete-card-scope-this" | "delete-card-scope-following" | "delete-card-scope-all";
 ```
 
 ### `TransactionLogRecord`
@@ -17699,6 +17779,7 @@ interface UpdateContactInputType {
   uid?: string;
   emails?: string[];
   phones?: string[];
+  alternate_names?: string[];
   organizations?: ContactOrganizationType[];
   version: number;
 }
@@ -17901,6 +17982,26 @@ interface UpdateLocationTypeInputType {
   product_capacities?: Record<string, typeLiteral>;
   dimensions?: typeLiteral | null;
   active?: boolean;
+  version: number;
+}
+```
+
+### `UpdateNameSynonymInput`
+
+Input schema for updating a name-synonym group.
+
+```ts
+const UpdateNameSynonymInput: z.ZodType<UpdateNameSynonymInputType>;
+```
+
+### `UpdateNameSynonymInputType`
+
+Input type for updating a name-synonym group. `names` is the whole group.
+
+```ts
+interface UpdateNameSynonymInputType {
+  uid: string;
+  names: string[];
   version: number;
 }
 ```
@@ -19097,6 +19198,11 @@ exactly `numbers` — the input's own list — each unit once. Shared by
 `CreateTransactionInput` and `CreateOutOfServiceInput`, so the two inputs
 that place units on shelves cannot disagree about it.
 
+### `alternateNameIssues(alternates: readonly string[], name?: string): Array<[number, string]>`
+
+Why a contact's `alternate_names` are refused, as `[index, message]` pairs: an
+entry that repeats another, or that equals the contact's own `name`.
+
 ### `availableUtilNamespaces(sources: readonly TemplateCollectionType[], targets: readonly TemplateCollectionType[]): string[]`
 
 Resolve the `@cfs/core/utils` namespaces available to a template, as the union
@@ -19791,6 +19897,13 @@ Stored as `DepartmentType.name_key`, and the uniqueness guard compares on it.
 ⚠️ `toLowerCase`, not `toLocaleLowerCase` — the result is a stored key, so it
 must not depend on the runtime's locale (Turkish `I` folds differently).
 
+### `foldPersonName(name: string): string`
+
+The ONE comparison of two person names: trimmed and lower-cased.
+
+⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the
+runtime's locale.
+
 ### `foundDuringKey(found: FoundDuringType | null): string | null`
 
 {@link OutOfService.query_by_found_during} for a pointer, or `null` for none.
@@ -19875,8 +19988,11 @@ node when reading field-level meta.
 ### `getQueryByNumberFields(alias: string): string`
 
 The `query_by` for a query with no letters in it — the `_str` mirrors, which
-carry numbers (and rendered money) as searchable text. `""` for an unknown
-alias.
+carry numbers (and rendered money) as searchable text, and `phones_str`. `""`
+for an unknown alias.
+
+A query that reads as a phone number goes through `phoneSearchQuery`
+(`utils/phone.ts`) first, because `phones_str` holds digits alone.
 
 ### `getQueryByStringFields(alias: string): string`
 
@@ -20467,6 +20583,14 @@ its type's contract.
 resolved by the movement's own `sources[]` (a credit note) and its product's
 type (the decrease offset).
 
+### `nameSynonymKey(names: readonly string[]): string`
+
+The key two groups share exactly when they hold the same names. A name holds no space.
+
+### `normalizeSynonymNames(names: readonly string[]): string[]`
+
+The one stored form of a group: folded by `foldPersonName`, without repeats, sorted.
+
 ### `oosBucketQuantity(b: Partial<OOSBreakdown>, key: OOSBreakdownKeyType): number`
 
 One bucket of a breakdown, reading an ABSENT key as 0 — the way a
@@ -21042,6 +21166,12 @@ line a billing row bills from another position, initiator-relative) set to
 LINE (ruling 204, class C). A row whose arm has no such key (a divider) is
 returned as it is when cleared.
 
+### `withoutOwnName(alternates: readonly string[], name: string): string[]`
+
+`alternates` without the contact's own `name`. Every writer that sets either one
+calls it, so a rename onto an existing alternate drops that alternate instead of
+being refused by {@link alternateNameIssues}.
+
 ### `zeroPricedChargeIssue(line: ZeroPricedChargeLike): ZeroPricedChargeIssue | null`
 
 **A `zero_priced` line carries no charge, by ANY of its three money
@@ -21244,7 +21374,7 @@ Every `TransactionDefinition.id` in the catalog.
 now, not by the shape of the call that consumes them.
 
 ```ts
-type TransactionId = "create-order" | "update-order" | "update-booking" | "bulk-checkout-order" | "bulk-return-order" | "bulk-fulfillment-bookings" | "cross-order-bookings" | "finalize-order" | "extend-rental" | "undo-extend-rental" | "reopen-order" | "create-out-of-service-record" | "update-out-of-service-record" | "reclassify-out-of-service-record" | "create-transaction" | "reverse-transaction" | "reclass-stock" | "reverse-stock-reclass" | "create-purchase" | "update-purchase" | "extend-subrent" | "undo-extend-subrent" | "update-inbound-booking" | "create-receipt-exchange" | "update-receipt-items" | "update-receipt-destinations" | "reset-receipt" | "cross-receipt-bookings" | "reconcile-purchase-from-bills" | "finalize-purchase" | "create-purchase-bill" | "update-purchase-bill" | "resync-purchase-bill" | "create-purchase-credit" | "void-purchase-credit" | "create-store-transfer" | "create-units" | "update-unit" | "create-product" | "update-product" | "create-department-type" | "update-department-type" | "create-supplier" | "update-supplier" | "reparent-destination" | "create-organization" | "update-organization" | "reparent-organization" | "organization-activity-stamp" | "merge-organization" | "create-contact" | "update-contact" | "merge-contact" | "create-user" | "update-user" | "delete-user" | "create-invoice" | "update-invoice" | "create-settlement" | "reverse-settlement" | "close-invoice" | "sync-xero-settlement" | "void-invoice" | "void-invoice-from-xero" | "void-invoice-from-cancel" | "void-invoice-from-edit" | "create-credit-note" | "allocate-credit-note" | "void-credit-note" | "void-credit-note-from-xero" | "record-credit-note-refund" | "sync-xero-credit-note-refunds" | "reverse-credit-note-refund" | "update-fulfillment-items" | "update-fulfillment-destinations" | "create-fulfillment-exchange" | "reset-fulfillment" | "reconcile-fulfillment-cards" | "reconcile-order-from-invoices" | "create-tax-code" | "update-tax-code" | "create-tax-rate" | "update-tax-rate" | "create-tax-class" | "update-tax-class" | "create-price-formula" | "update-price-formula" | "create-holiday-definition" | "update-holiday-definition" | "delete-holiday-definition" | "create-location" | "update-location" | "set-location-product-default" | "create-role" | "create-comment" | "delete-comment" | "create-card" | "delete-card" | "create-template" | "manage-draft" | "publish-template" | "create-recurrence" | "materialize-horizon" | "update-recurrence" | "delete-recurrence" | "update-card-scope-following" | "update-card-scope-all" | "delete-card-scope-this" | "delete-card-scope-following" | "delete-card-scope-all";
+type TransactionId = "create-order" | "update-order" | "update-booking" | "bulk-checkout-order" | "bulk-return-order" | "bulk-fulfillment-bookings" | "cross-order-bookings" | "finalize-order" | "extend-rental" | "undo-extend-rental" | "reopen-order" | "create-out-of-service-record" | "update-out-of-service-record" | "reclassify-out-of-service-record" | "create-transaction" | "reverse-transaction" | "reclass-stock" | "reverse-stock-reclass" | "create-purchase" | "update-purchase" | "extend-subrent" | "undo-extend-subrent" | "update-inbound-booking" | "create-receipt-exchange" | "update-receipt-items" | "update-receipt-destinations" | "reset-receipt" | "cross-receipt-bookings" | "reconcile-purchase-from-bills" | "finalize-purchase" | "create-purchase-bill" | "update-purchase-bill" | "resync-purchase-bill" | "create-purchase-credit" | "void-purchase-credit" | "create-store-transfer" | "create-units" | "update-unit" | "create-product" | "update-product" | "create-department-type" | "update-department-type" | "create-name-synonym" | "update-name-synonym" | "delete-name-synonym" | "create-supplier" | "update-supplier" | "reparent-destination" | "create-organization" | "update-organization" | "reparent-organization" | "organization-activity-stamp" | "merge-organization" | "create-contact" | "update-contact" | "merge-contact" | "create-user" | "update-user" | "delete-user" | "create-invoice" | "update-invoice" | "create-settlement" | "reverse-settlement" | "close-invoice" | "sync-xero-settlement" | "void-invoice" | "void-invoice-from-xero" | "void-invoice-from-cancel" | "void-invoice-from-edit" | "create-credit-note" | "allocate-credit-note" | "void-credit-note" | "void-credit-note-from-xero" | "record-credit-note-refund" | "sync-xero-credit-note-refunds" | "reverse-credit-note-refund" | "update-fulfillment-items" | "update-fulfillment-destinations" | "create-fulfillment-exchange" | "reset-fulfillment" | "reconcile-fulfillment-cards" | "reconcile-order-from-invoices" | "create-tax-code" | "update-tax-code" | "create-tax-rate" | "update-tax-rate" | "create-tax-class" | "update-tax-class" | "create-price-formula" | "update-price-formula" | "create-holiday-definition" | "update-holiday-definition" | "delete-holiday-definition" | "create-location" | "update-location" | "set-location-product-default" | "create-role" | "create-comment" | "delete-comment" | "create-card" | "delete-card" | "create-template" | "manage-draft" | "publish-template" | "create-recurrence" | "materialize-horizon" | "update-recurrence" | "delete-recurrence" | "update-card-scope-following" | "update-card-scope-all" | "delete-card-scope-this" | "delete-card-scope-following" | "delete-card-scope-all";
 ```
 
 ### `aggregates`
@@ -21509,6 +21639,23 @@ interface AddressType {
   address_coordinates?: CoordinatesType | null;
   user_coordinates?: CoordinatesType | null;
 }
+```
+
+### `AlternateName`
+
+One stored alternate name. Refuses surrounding space rather than trimming it,
+for the reason {@link Phone} does not convert.
+
+```ts
+const AlternateName: z.ZodType<string>;
+```
+
+### `AlternateNamesInput`
+
+`alternate_names` as an input takes it: trimmed, and refusing a repeat.
+
+```ts
+const AlternateNamesInput: z.ZodType<string[]>;
 ```
 
 ### `AnyUid`
@@ -22467,6 +22614,14 @@ A location's role.
 type LocationRoleType = indexedAccess;
 ```
 
+### `MAX_ALTERNATE_NAMES`
+
+The most alternate names one contact holds.
+
+```ts
+const MAX_ALTERNATE_NAMES: 20;
+```
+
 ### `MovementId`
 
 `transactions.uid` for a movement-journal event — the deterministic composite
@@ -23005,7 +23160,12 @@ interface PatchNameParts {
 
 ### `Phone`
 
-Phone string with length constraints.
+A STORED phone number: E.164, `+13125550142`.
+
+It checks and never converts. `validateBeforeWrite` saves the object it was
+given rather than the parsed one, so a converting rule here would pass and
+still store the unconverted text. Inputs take {@link PhoneInput}; a writer that
+has no input schema (a script, an import) calls `parsePhone` itself.
 
 Carries `cell: "phone"` because a phone number is the one display type Zod
 cannot discriminate — it is a `z.string()` with a regex, structurally
@@ -23015,6 +23175,26 @@ such marker: `z.email()` has its own `format`.)
 
 ```ts
 const Phone: z.ZodType<string>;
+```
+
+### `PhoneInput`
+
+A phone number as an INPUT takes it: any spelling `parsePhone` reads, converted
+to the stored form.
+
+The format is described on the inner string because the OpenAPI generator keeps
+only the input side of a pipe.
+
+```ts
+const PhoneInput: z.ZodType<string>;
+```
+
+### `PhoneListInput`
+
+A list of {@link PhoneInput}, refusing two entries that are one number.
+
+```ts
+const PhoneListInput: z.ZodType<string[]>;
 ```
 
 ### `PreTaxItemType`
@@ -23637,6 +23817,11 @@ interface ZeroPricedItemLike {
 }
 ```
 
+### `alternateNameIssues(alternates: readonly string[], name?: string): Array<[number, string]>`
+
+Why a contact's `alternate_names` are refused, as `[index, message]` pairs: an
+entry that repeats another, or that equals the contact's own `name`.
+
 ### `billsOutOfService(line: OutOfServiceLinkCarrier): boolean`
 
 Whether a line bills an out-of-service record at all. Reads a CLAIM as a
@@ -23832,6 +24017,13 @@ two entries on one path.
 
 A row's `exchanged_for` entries, with absent read as none.
 
+### `foldPersonName(name: string): string`
+
+The ONE comparison of two person names: trimmed and lower-cased.
+
+⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the
+runtime's locale.
+
 ### `getSettlementMultiplier(type: SettlementTypeType): 1 | -1`
 
 `+1` for a settlement that increases the total it feeds, `-1` for one that
@@ -24009,6 +24201,12 @@ what flows on — i.e. route input validation. A writer that builds an address
 from a source that never passes through an input schema (the CRMS webhooks)
 still stores whatever it was handed. So consumers that care about the value
 must call {@link toUsStateCode} themselves rather than trusting storage.
+
+### `withoutOwnName(alternates: readonly string[], name: string): string[]`
+
+`alternates` without the contact's own `name`. Every writer that sets either one
+calls it, so a rename onto an existing alternate drops that alternate instead of
+being refused by {@link alternateNameIssues}.
 
 ### `zeroPricedChargeIssue(line: ZeroPricedChargeLike): ZeroPricedChargeIssue | null`
 
@@ -25962,6 +26160,7 @@ Full contact document schema (Firestore document shape).
 interface Contact {
   uid: string;
   name: string;
+  alternate_names: string[];
   crms_id?: number;
   emails: string[];
   phones: string[];
@@ -26047,6 +26246,7 @@ interface CreateContactInputType {
   uid: string;
   emails?: string[];
   phones?: string[];
+  alternate_names?: string[];
   organizations?: ContactOrganizationType[];
 }
 ```
@@ -26076,6 +26276,7 @@ interface UpdateContactInputType {
   uid?: string;
   emails?: string[];
   phones?: string[];
+  alternate_names?: string[];
   organizations?: ContactOrganizationType[];
   version: number;
 }
@@ -36645,8 +36846,10 @@ interface ContactDocument {
   pronunciation?: string;
   crms_id?: number;
   crms_id_str?: string;
+  alternate_names: string[];
   emails: string[];
   phones: string[];
+  phones_str?: string[];
   organizations?: Array<typeLiteral>;
   created_by?: TypesenseActorRef;
   updated_by?: TypesenseActorRef;
@@ -36865,6 +37068,7 @@ interface OrganizationDocument {
   tax_exempt?: boolean;
   emails?: string[];
   phones?: string[];
+  phones_str?: string[];
   billing_address: TypesenseAddressFields;
   contacts: Array<typeLiteral>;
   created_by?: TypesenseActorRef;
@@ -36900,6 +37104,17 @@ interface OutOfServiceDocument {
   created_at?: number;
   updated_at: number;
 }
+```
+
+### `PERSON_NAMES_SYNONYM_SET`
+
+The shared synonym set holding every `name-synonyms` group (Tim ↔ Timothy).
+
+Its CONTENTS are data, edited in the manager and pushed by the API, so they are
+in no config. A config names the set to use it.
+
+```ts
+const PERSON_NAMES_SYNONYM_SET: "person-names";
 ```
 
 ### `PULSE_COLLECTION`
@@ -37150,6 +37365,14 @@ with the `filter_by` its key must embed, are {@link BOOKINGS_LADDER_SEARCH_FILTE
 const SEARCH_PERMISSION_BY_ALIAS: Partial<Record<TypesenseAlias, Permission>>;
 ```
 
+### `SharedSynonymSet`
+
+A synonym set several collections use.
+
+```ts
+type SharedSynonymSet = "person-names";
+```
+
 ### `StoreDocument`
 
 Typesense document type for stores.
@@ -37324,6 +37547,7 @@ interface TypesenseCollectionConfig {
   collectionName: string;
   schema: TypesenseSchema;
   synonyms: TypesenseSynonym[];
+  synonym_sets?: readonly SharedSynonymSet[];
   displayDefaults: TypesenseDisplayDefaults;
   enabled?: boolean;
   pulseShards?: number;
@@ -38728,6 +38952,9 @@ from a frozen `DocumentOrganizationSnapshot.path`, which is what
 api-cloudrun#782 needs before the stored
 `name` beside it can be dropped. The rest of the namespace is write-path
 machinery or returns document IDs.
+
+`phone` is always on because a stored phone is E.164 and every document names a
+contact: without `it.phone.formatPhone`, a quote prints `+13125550142`.
 
 ```ts
 const ALWAYS_ON_UTIL_NAMESPACES: readonly string[];
@@ -40892,7 +41119,7 @@ const RoleSummarySchema: z.ZodType<RoleSummary>;
 The full catalog of permissions. Adding a new route? Add its permission here first.
 
 ```ts
-const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "users.assignRoles" | "roles.read" | "roles.edit" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole"[];
+const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "users.assignRoles" | "roles.read" | "roles.edit" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole"[];
 ```
 
 ### `Permission`
@@ -44334,21 +44561,33 @@ documents point at the removed contact, and moving them, is the API's.
 record again changes nothing. A merge that stops part-way is resumed by
 sending it again, when the survivor already holds the combined record.
 
+### `CombineContactsOptions`
+
+What an operator adds to a merge, beyond the two records.
+
+```ts
+interface CombineContactsOptions {
+  alternate_name?: string;
+}
+```
+
 ### `ContactMergeRefusal`
 
 Why two contacts may not merge.
 
 ```ts
-type ContactMergeRefusal = "same_contact" | "different_users";
+type ContactMergeRefusal = "same_contact" | "different_users" | "too_many_alternate_names";
 ```
 
-### `combineContacts(survivor: Contact, removed: Contact): Contact`
+### `combineContacts(survivor: Contact, removed: Contact, _: unknown): Contact`
 
 The survivor as it stands after `removed` is merged into it.
 
 - Its name, pronunciation, `crms_id` and thread are its own.
 - Emails and phones are its own first, in order, then what `removed` adds. The
   first entry is the primary, so the survivor's primary is kept.
+- Alternate names are its own first, then what `removed` adds, then
+  `options.alternate_name`. The removed record's NAME is not added by itself.
 - Organizations are both records', without repeats.
 - The linked user is whichever record has one.
 - `merged_from` gains the removed uid and everything merged into that before.
@@ -44369,12 +44608,15 @@ when the survivor had none. Every other entry is untouched, and an organization
 naming neither contact is returned as it is. Rebuild `query_by_contacts` from
 the result.
 
-### `contactMergeRefusal(survivor: Pick<Contact, "uid" | "uid_user">, removed: Pick<Contact, "uid" | "uid_user">): ContactMergeRefusal | null`
+### `contactMergeRefusal(survivor: Pick<Contact, "uid" | "uid_user" | "name" | "alternate_names">, removed: Pick<Contact, "uid" | "uid_user" | "alternate_names">, _: unknown): ContactMergeRefusal | null`
 
 Whether two contacts may merge, or why not.
 
 `different_users`: each is linked to its own user account, and a contact holds
 one. Which account is the person's is the operator's to settle first.
+
+`too_many_alternate_names`: together they hold more than a contact may. Which to
+give up is the operator's choice, so none is dropped for them.
 
 ## `@cfs/core/utils/contact-name`
 
@@ -44385,13 +44627,15 @@ import { deriveName, splitFullName } from "@cfs/core/utils/contact-name";
 
 deriveName({ first_name: "Alex", last_name: "Hughes" }); // "Alex Hughes"
 deriveName({ first_name: "Alex", pronunciation: "al-ix" }); // "Alex (al-ix)"
+foldPersonName(" Nathan ") === foldPersonName("nathan"); // true
 
 splitFullName("Jane Smith"); // { first_name: "Jane", last_name: "Smith" }
 ```
 
 `deriveName` is re-exported from `@cfs/core/schemas`, where it lives beside
 the name-part field definitions it joins. `splitFullName` is implemented
-here: it parses free text, which is not a schema concern.
+here: it parses free text, which is not a schema concern. `foldPersonName` and
+`withoutOwnName` are re-exported too: a schema refine uses the same fold.
 
 Stored documents (Contact, User, Invite, embedded contact refs) carry a
 denormalized `name` field populated by the server via `deriveName`. Use
@@ -44424,6 +44668,13 @@ parts are dropped, never produce empty padding) and appends ` (pronunciation)`
 when set. This is the single source of truth — every `name` field on a
 stored document and `ActorRef.name` is computed by passing through here.
 
+### `foldPersonName(name: string): string`
+
+The ONE comparison of two person names: trimmed and lower-cased.
+
+⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the
+runtime's locale.
+
 ### `splitFullName(name: string | null | undefined): SplitName`
 
 Parse a free-text "full name" into `first_name` / `middle_name` /
@@ -44455,6 +44706,12 @@ this function invent a placeholder. (The api-cloudrun copy this was promoted
 from returned `{ first_name: "-" }`, a CRMS-webhook artefact — that webhook
 had to mint a contact from whatever it was sent, and it is being deleted
 with api-cloudrun#556.)
+
+### `withoutOwnName(alternates: readonly string[], name: string): string[]`
+
+`alternates` without the contact's own `name`. Every writer that sets either one
+calls it, so a rename onto an existing alternate drops that alternate instead of
+being refused by {@link alternateNameIssues}.
 
 ## `@cfs/core/utils/contentHash`
 
@@ -62545,7 +62802,15 @@ Both functions are synchronous and pure, and both leave a finished number as
 it is. They are the only code that knows which library does the work.
 
 ⚠️ **Imports nothing from the schemas barrel**, because the phone input schema
-is to call {@link parsePhone} and a barrel import here would be a cycle.
+calls {@link parsePhone} and a barrel import here would be a cycle.
+
+### `PHONE_ERROR_MESSAGES`
+
+What an operator is told, per {@link PhoneErrorKind}. The input schema and the manager say the same thing.
+
+```ts
+const PHONE_ERROR_MESSAGES: Readonly<Record<PhoneErrorKind, string>>;
+```
 
 ### `ParsePhoneResult`
 
@@ -62585,6 +62850,23 @@ go stale and reject newly issued numbers, so `(555) 012-3456` is accepted.
 🔴 **The length and `;phone-context=` checks run BEFORE the library.** Version
 1.13.18 has a pattern that can hang on crafted text and one that gives
 alternating answers, and these two keep both out of reach.
+
+### `phoneSearchForms(text: string): string[]`
+
+The texts a stored number is found by: all its digits, the national digits, the
+last seven and the last four. What `phones_str` holds in a search index.
+
+Text that is not E.164 gives its digits alone, so a value stored before the
+format was settled is still found.
+
+### `phoneSearchQuery(query: string): string | null`
+
+The digits to search {@link phoneSearchForms} with, when `query` is a phone
+number or the start of one, else `null` and the query is sent as typed.
+
+Read as a phone: digits and phone punctuation only, with seven digits or more,
+or an opening `+` or `(`. So `1706-2` and `1500.00` are left alone, because a
+document number and an amount are searched in the same box.
 
 ## `@cfs/core/utils/phone-cases`
 

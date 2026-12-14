@@ -6,8 +6,12 @@ import { FirestoreId, ThreadId } from "./_uid.ts";
 import {
   ActorRef,
   type ActorRefType,
+  AlternateName,
+  alternateNameIssues,
+  AlternateNamesInput,
   Email,
   type FirestoreTimestampType,
+  MAX_ALTERNATE_NAMES,
   NameField,
   type NameParts,
   NamePartsFields,
@@ -16,6 +20,7 @@ import {
   NamePartsFieldsPatch,
   type PatchNameParts,
   Phone,
+  PhoneListInput,
   TimestampFields,
 } from "./common.ts";
 
@@ -63,6 +68,21 @@ export const ContactOrganization: z.ZodType<ContactOrganizationType> = z.strictO
 export interface Contact extends NameParts {
   uid: string;
   name: string;
+  /**
+   * Other names this person is found by: a stage name, a former surname, the
+   * "Nathan" of someone known as Nate.
+   *
+   * - **An entry holds only what differs.** Nate Example stores `["Nathan"]`, not
+   *   `["Nathan Example"]`, so it survives a surname change.
+   * - It is for SEARCH. It is copied onto no document and printed nowhere: the
+   *   search indexes compose it from the live contact, so a finished order is
+   *   found by a name added later. `deriveName` never reads it.
+   * - A rename does not add the old name. An operator does, or does not.
+   *
+   * `[]` when there are none. No entry repeats another or equals `name`, compared
+   * by `foldPersonName`.
+   */
+  alternate_names: string[];
   crms_id?: number;
   /** In order: **the first entry is the primary email.** Nothing else marks it. */
   emails: string[];
@@ -118,6 +138,13 @@ function checkContactMergeLink(doc: Contact, ctx: z.RefinementCtx): void {
   }
 }
 
+/** No alternate repeats another or the contact's own name. */
+function checkAlternateNames(doc: Contact, ctx: z.RefinementCtx): void {
+  for (const [i, message] of alternateNameIssues(doc.alternate_names, doc.name)) {
+    ctx.addIssue({ code: "custom", path: ["alternate_names", i], message });
+  }
+}
+
 /** Zod schema for a full contact Firestore document. */
 export const ContactSchema: z.ZodType<Contact> = z.strictObject({
   uid: FirestoreId,
@@ -126,6 +153,7 @@ export const ContactSchema: z.ZodType<Contact> = z.strictObject({
   // name is a column headed "Name", while the same schema under `created_by`
   // is not a column at all (the ActorRef object above it is).
   name: NameField.meta({ column: true, label: "Name", linkTo: "contactDetail" }),
+  alternate_names: z.array(AlternateName).max(MAX_ALTERNATE_NAMES).meta({ column: true, label: "Also Known As" }),
   crms_id: z.int().optional(),
   // Required (no `.default([])`): the Typesense config declares them so, and a
   // `.default()` never materializes on a write — see the note in `product.ts`.
@@ -145,7 +173,7 @@ export const ContactSchema: z.ZodType<Contact> = z.strictObject({
   created_by: ActorRef.meta({ column: true, label: "Created By" }),
   updated_by: ActorRef.meta({ column: true, label: "Updated By" }),
   ...TimestampFields,
-}).superRefine(checkContactMergeLink).meta({
+}).superRefine(checkContactMergeLink).superRefine(checkAlternateNames).meta({
   title: "Contact",
   collection: "contacts",
   displayDefaults: {
@@ -171,6 +199,8 @@ export interface CreateContactInputType extends NamePartsInput {
   uid: string;
   emails?: string[];
   phones?: string[];
+  /** See {@link Contact.alternate_names}. Trimmed here; the writer drops one equal to the name (`withoutOwnName`). */
+  alternate_names?: string[];
   organizations?: ContactOrganizationType[];
 }
 
@@ -179,7 +209,8 @@ export const CreateContactInput: z.ZodType<CreateContactInputType> = z.object({
   uid: FirestoreId,
   ...NamePartsFieldsInput,
   emails: z.array(Email).optional(),
-  phones: z.array(Phone).optional(),
+  phones: PhoneListInput.optional(),
+  alternate_names: AlternateNamesInput.optional(),
   organizations: z.array(ContactOrganization).optional(),
 });
 
@@ -198,6 +229,8 @@ export interface UpdateContactInputType extends PatchNameParts {
   uid?: string;
   emails?: string[];
   phones?: string[];
+  /** See {@link Contact.alternate_names}. Trimmed here; the writer drops one equal to the name (`withoutOwnName`). */
+  alternate_names?: string[];
   organizations?: ContactOrganizationType[];
   version: number;
 }
@@ -207,7 +240,8 @@ export const UpdateContactInput: z.ZodType<UpdateContactInputType> = z.object({
   uid: FirestoreId.optional(),
   ...NamePartsFieldsPatch,
   emails: z.array(Email).optional(),
-  phones: z.array(Phone).optional(),
+  phones: PhoneListInput.optional(),
+  alternate_names: AlternateNamesInput.optional(),
   organizations: z.array(ContactOrganization).optional(),
   version: z.int().min(0),
 });

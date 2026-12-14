@@ -1,4 +1,5 @@
 import type { TypesenseCollectionConfig } from "./types.ts";
+import { PERSON_NAMES_SYNONYM_SET } from "./types.ts";
 
 /** Typesense collection config for users. */
 export const users: TypesenseCollectionConfig = {
@@ -27,6 +28,7 @@ export const users: TypesenseCollectionConfig = {
     default_sorting_field: "email",
   },
   synonyms: [],
+  synonym_sets: [PERSON_NAMES_SYNONYM_SET],
   pulseShards: 1,
   displayDefaults: {
     columns: ["email", "name", "roles"],

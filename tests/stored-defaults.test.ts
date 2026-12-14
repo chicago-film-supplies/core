@@ -92,6 +92,7 @@ const SENTINEL_DEFAULTS: ReadonlyMap<string, string> = new Map([
   ["invoices.version", "written as `FieldValue.increment(1)`"],
   ["lists.version", "written as `FieldValue.increment(1)`"],
   ["location-types.version", "written as `FieldValue.increment(1)`"],
+  ["name-synonyms.version", "written as `FieldValue.increment(1)`"],
   ["locations.version", "written as `FieldValue.increment(1)`"],
   ["orders.version", "written as `FieldValue.increment(1)`"],
   ["organizations.version", "written as `FieldValue.increment(1)`"],

@@ -156,8 +156,12 @@ export interface ContactDocument {
   pronunciation?: string;
   crms_id?: number;
   crms_id_str?: string;
+  /** `Contact.alternate_names`: the other names this person is found by. */
+  alternate_names: string[];
   emails: string[];
   phones: string[];
+  /** `phoneSearchForms` of every phone, for search. */
+  phones_str?: string[];
   organizations?: Array<{
     uid?: string;
     name?: string;
@@ -239,6 +243,30 @@ export interface InvoiceDocument {
    * is what made the omission total rather than partial.
    */
   destinations?: Array<{
+    delivery?: {
+      contact?: {
+        uid?: string;
+        name?: string;
+        first_name?: string;
+        middle_name?: string;
+        last_name?: string;
+        pronunciation?: string;
+        /** Composed from the live contact at index time. */
+        alternate_names?: string[];
+      };
+    };
+    collection?: {
+      contact?: {
+        uid?: string;
+        name?: string;
+        first_name?: string;
+        middle_name?: string;
+        last_name?: string;
+        pronunciation?: string;
+        /** Composed from the live contact at index time. */
+        alternate_names?: string[];
+      };
+    };
     dates?: {
       delivery_start_fs?: number;
       delivery_end_fs?: number;
@@ -389,6 +417,8 @@ export interface OrderDocument {
         middle_name?: string;
         last_name?: string;
         pronunciation?: string;
+        /** Composed from the live contact at index time. */
+        alternate_names?: string[];
         phones?: string[];
       };
     };
@@ -403,6 +433,8 @@ export interface OrderDocument {
         middle_name?: string;
         last_name?: string;
         pronunciation?: string;
+        /** Composed from the live contact at index time. */
+        alternate_names?: string[];
         phones?: string[];
       };
     };
@@ -489,6 +521,8 @@ export interface FulfillmentDocument {
         middle_name?: string;
         last_name?: string;
         pronunciation?: string;
+        /** Composed from the live contact at index time. */
+        alternate_names?: string[];
       };
     };
     collection?: {
@@ -502,6 +536,8 @@ export interface FulfillmentDocument {
         middle_name?: string;
         last_name?: string;
         pronunciation?: string;
+        /** Composed from the live contact at index time. */
+        alternate_names?: string[];
       };
     };
     /**
@@ -657,6 +693,8 @@ export interface OrganizationDocument {
   tax_exempt?: boolean;
   emails?: string[];
   phones?: string[];
+  /** `phoneSearchForms` of every phone, for search. */
+  phones_str?: string[];
   billing_address: TypesenseAddressFields;
   contacts: Array<{
     uid?: string;
@@ -664,6 +702,8 @@ export interface OrganizationDocument {
     middle_name?: string;
     last_name?: string;
     pronunciation?: string;
+    /** Composed from the live contact at index time. */
+    alternate_names?: string[];
     roles?: string[];
   }>;
   created_by?: TypesenseActorRef;
@@ -1076,6 +1116,8 @@ export interface CardDocument {
       middle_name?: string;
       last_name?: string;
       pronunciation?: string;
+      /** Composed from the live contact at index time. */
+      alternate_names?: string[];
       phones?: string[];
     };
   };

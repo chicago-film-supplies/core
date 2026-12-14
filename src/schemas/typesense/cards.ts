@@ -16,16 +16,16 @@
  * response, which is exactly why `tests/typesenseFieldCoverage.test.ts` now
  * asserts every declared field resolves against the storage schema.
  */
-import { type TypesenseCollectionConfig, typesenseAddressFields } from "./types.ts";
+import { PERSON_NAMES_SYNONYM_SET, type TypesenseCollectionConfig, typesenseAddressFields } from "./types.ts";
 
 export const cards: TypesenseCollectionConfig = {
   alias: "cards",
-  version: 1,
+  version: 2,
   firestoreCollection: "cards",
-  collectionName: "cards_v1",
+  collectionName: "cards_v2",
   enabled: true,
   schema: {
-    name: "cards_v1",
+    name: "cards_v2",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -78,6 +78,8 @@ export const cards: TypesenseCollectionConfig = {
       { name: "destination.contact.last_name", type: "string", stem: true, optional: true },
       { name: "destination.contact.pronunciation", type: "string", stem: true, optional: true },
       { name: "destination.contact.name", type: "string", stem: true, facet: true, text: true, optional: true },
+      // COMPOSED at index time from the live contact. Stored nowhere on this document.
+      { name: "destination.contact.alternate_names", type: "string[]", stem: true, facet: false, optional: true },
       { name: "destination.contact.phones", type: "string[]", facet: true, optional: true },
 
       // Organization — the card's own org axis, and its ancestor path, so a
@@ -141,6 +143,7 @@ export const cards: TypesenseCollectionConfig = {
     default_sorting_field: "position",
   },
   synonyms: [],
+  synonym_sets: [PERSON_NAMES_SYNONYM_SET],
   pulseShards: 1,
   displayDefaults: {
     // `uid_list` and `uid_assignees` are not columns: they could only ever print

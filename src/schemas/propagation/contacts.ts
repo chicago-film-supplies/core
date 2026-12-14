@@ -434,6 +434,7 @@ const mergeContactRules: CollectionRule[] = [
     fields: [
       { source: ["emails"], target: ["emails"], transform: "union, the survivor's first" },
       { source: ["phones"], target: ["phones"], transform: "union, the survivor's first" },
+      { source: ["alternate_names"], target: ["alternate_names"], transform: "union, the survivor's first, without its own name" },
       { source: ["organizations"], target: ["organizations"], transform: "union by uid" },
       { source: ["query_by_organizations"], target: ["query_by_organizations"], transform: "union" },
       { source: ["uid_user"], target: ["uid_user"], transform: "whichever record has one" },

@@ -39,6 +39,9 @@ export const RUNTIME_DENYLIST: ReadonlySet<string> = new Set([
   "password_hash",
   "token",
   "phones",
+  // The search mirror of `phones`, and a contact's other names.
+  "phones_str",
+  "alternate_names",
   "billing_address",
   "notes",
   // 🔴 RETAINED after `notes` replaced them in the schema dictionary

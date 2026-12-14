@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { deriveName, splitFullName } from "../src/utils/contact-name.ts";
+import { deriveName, splitFullName, withoutOwnName } from "../src/utils/contact-name.ts";
 
 Deno.test("splitFullName: the arity rule, one case per branch", async (t) => {
   const cases: Array<[string, string | null | undefined, ReturnType<typeof splitFullName>]> = [
@@ -117,4 +117,8 @@ Deno.test("deriveName drops missing parts rather than padding", async (t) => {
   for (const [label, parts, expected] of cases) {
     await t.step(label, () => assertEquals(deriveName(parts), expected));
   }
+});
+
+Deno.test("withoutOwnName drops the contact's own name in any case, and nothing else", () => {
+  assertEquals(withoutOwnName(["nate EXAMPLE", "Nathan", "Nate"], "Nate Example"), ["Nathan", "Nate"]);
 });

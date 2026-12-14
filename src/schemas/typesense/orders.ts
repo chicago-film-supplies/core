@@ -1,14 +1,14 @@
 import type { TypesenseCollectionConfig } from "./types.ts";
-import { typesenseAddressFields } from "./types.ts";
+import { PERSON_NAMES_SYNONYM_SET, typesenseAddressFields } from "./types.ts";
 
 /** Typesense collection config for orders. */
 export const orders: TypesenseCollectionConfig = {
   alias: "orders",
-  version: 28,
+  version: 29,
   firestoreCollection: "orders",
-  collectionName: "orders_v28",
+  collectionName: "orders_v29",
   schema: {
-    name: "orders_v28",
+    name: "orders_v29",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -55,6 +55,8 @@ export const orders: TypesenseCollectionConfig = {
       // template goldens, not storage or the index; `orders.search` +
       // `orders.read` is the authorization boundary (owner, 2026-09-19).
       { name: "destinations.delivery.contact.name", type: "string[]", stem: true, facet: true, text: true, optional: true },
+      // COMPOSED at index time from the live contact. Stored nowhere on this document.
+      { name: "destinations.delivery.contact.alternate_names", type: "string[]", stem: true, facet: false, optional: true },
       { name: "destinations.delivery.contact.phones", type: "string[]", facet: true, optional: true },
       { name: "destinations.collection", type: "object[]", optional: true },
       ...typesenseAddressFields("destinations.collection.address", { array: true }),
@@ -70,6 +72,8 @@ export const orders: TypesenseCollectionConfig = {
       // template goldens, not storage or the index; `orders.search` +
       // `orders.read` is the authorization boundary (owner, 2026-09-19).
       { name: "destinations.collection.contact.name", type: "string[]", stem: true, facet: true, text: true, optional: true },
+      // COMPOSED at index time from the live contact. Stored nowhere on this document.
+      { name: "destinations.collection.contact.alternate_names", type: "string[]", stem: true, facet: false, optional: true },
       { name: "destinations.collection.contact.phones", type: "string[]", facet: true, optional: true },
       { name: "destinations.dates", type: "object[]", optional: true },
       { name: "destinations.dates.delivery_start_fs", type: "int64[]", index: true, facet: false, optional: true },
@@ -144,6 +148,7 @@ export const orders: TypesenseCollectionConfig = {
     default_sorting_field: "number",
   },
   synonyms: [],
+  synonym_sets: [PERSON_NAMES_SYNONYM_SET],
   pulseShards: 1,
   displayDefaults: {
     columns: ["number", "counterparty.name", "subject", "dates.delivery_start_fs", "dates.collection_start_fs", "status"],

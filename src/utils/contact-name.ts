@@ -6,13 +6,15 @@
  *
  * deriveName({ first_name: "Alex", last_name: "Hughes" }); // "Alex Hughes"
  * deriveName({ first_name: "Alex", pronunciation: "al-ix" }); // "Alex (al-ix)"
+ * foldPersonName(" Nathan ") === foldPersonName("nathan"); // true
  *
  * splitFullName("Jane Smith"); // { first_name: "Jane", last_name: "Smith" }
  * ```
  *
  * `deriveName` is re-exported from `@cfs/core/schemas`, where it lives beside
  * the name-part field definitions it joins. `splitFullName` is implemented
- * here: it parses free text, which is not a schema concern.
+ * here: it parses free text, which is not a schema concern. `foldPersonName` and
+ * `withoutOwnName` are re-exported too: a schema refine uses the same fold.
  *
  * Stored documents (Contact, User, Invite, embedded contact refs) carry a
  * denormalized `name` field populated by the server via `deriveName`. Use
@@ -23,7 +25,7 @@
  * @module
  */
 
-export { deriveName } from "../schemas/mod.ts";
+export { deriveName, foldPersonName, withoutOwnName } from "../schemas/mod.ts";
 
 /**
  * The parts {@link splitFullName} recovers from a free-text name.

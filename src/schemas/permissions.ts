@@ -104,6 +104,14 @@ export const PERMISSIONS = [
   "departmentTypes.update",
   "departmentTypes.delete",
 
+  // Unlike `departmentTypes.delete`, `.delete` has a route: nothing points at a
+  // synonym group. Whoever reads contacts needs `.read`, or the contact page
+  // cannot say which names also find this person.
+  "nameSynonyms.create",
+  "nameSynonyms.read",
+  "nameSynonyms.update",
+  "nameSynonyms.delete",
+
   "stores.create",
   "stores.read",
   "stores.update",
