@@ -1,5 +1,5 @@
 import { assertEquals, assertNotEquals } from "@std/assert";
-import { formatPhone, parsePhone, phoneSearchForms, phoneSearchQuery } from "../src/utils/phone.ts";
+import { formatPhone, parsePhone, phoneCountry, phoneSearchForms, phoneSearchQuery } from "../src/utils/phone.ts";
 import { FORMAT_PHONE_CASES, PARSE_PHONE_CASES } from "../src/utils/phone-cases.ts";
 import { z } from "zod";
 import { PhoneInput } from "../src/schemas/common.ts";
@@ -32,6 +32,23 @@ Deno.test("parsePhone gives one answer however often it is asked", () => {
   for (const { text, expected } of PARSE_PHONE_CASES) {
     for (let i = 0; i < 3; i++) assertEquals(parsePhone(text), expected);
   }
+});
+
+Deno.test("phoneCountry names the country a number was read as, or nothing", () => {
+  const read = (text: string) => {
+    const parsed = parsePhone(text);
+    return parsed.ok ? phoneCountry(parsed.value) : null;
+  };
+  assertEquals(read("(312) 555-0142"), "United States");
+  assertEquals(read("+1 416 555 0142"), "Canada");
+  assertEquals(read("+44 20 7946 0958"), "United Kingdom");
+  // Mexico City without its +52: the case an operator has to catch.
+  assertEquals(read("55 1234 5678"), "United States");
+  assertEquals(read("+52 55 1234 5678"), "Mexico");
+  // International freephone, then two texts that are not E.164.
+  assertEquals(phoneCountry("+80012345678"), null);
+  assertEquals(phoneCountry("312-555-0142"), null);
+  assertEquals(phoneCountry(""), null);
 });
 
 Deno.test("phoneSearchForms: a US and a UK number, without a repeated form", () => {

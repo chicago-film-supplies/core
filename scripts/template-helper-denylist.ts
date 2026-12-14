@@ -1095,9 +1095,11 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   ],
   // Write-path: it reads what an operator typed. A document holds the finished
   // number, and `formatPhone` beside it is what a template prints it with.
-  // The other two are the search index's forms.
+  // `phoneCountry` shows an operator what was read. The other two are the search
+  // index's forms.
   phone: [
     "parsePhone",
+    "phoneCountry",
     "phoneSearchForms",
     "phoneSearchQuery",
   ],

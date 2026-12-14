@@ -62851,6 +62851,14 @@ go stale and reject newly issued numbers, so `(555) 012-3456` is accepted.
 1.13.18 has a pattern that can hang on crafted text and one that gives
 alternating answers, and these two keep both out of reach.
 
+### `phoneCountry(text: string): string | null`
+
+The country a stored number belongs to, in English: `United States`, `Mexico`.
+`null` for text that is not E.164, and for a number no one country owns.
+
+For showing an operator what {@link parsePhone} understood. A number typed
+without its `+` can read as a US one, and only they can tell.
+
 ### `phoneSearchForms(text: string): string[]`
 
 The texts a stored number is found by: all its digits, the national digits, the

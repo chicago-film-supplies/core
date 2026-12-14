@@ -107,6 +107,18 @@ export function formatPhone(text: string): string {
 }
 
 /**
+ * The country a stored number belongs to, in English: `United States`, `Mexico`.
+ * `null` for text that is not E.164, and for a number no one country owns.
+ *
+ * For showing an operator what {@link parsePhone} understood. A number typed
+ * without its `+` can read as a US one, and only they can tell.
+ */
+export function phoneCountry(text: string): string | null {
+  const country = E164.test(text) ? parsePhoneNumberFromString(text)?.country : undefined;
+  return country === undefined ? null : new Intl.DisplayNames(["en"], { type: "region" }).of(country) ?? null;
+}
+
+/**
  * The texts a stored number is found by: all its digits, the national digits, the
  * last seven and the last four. What `phones_str` holds in a search index.
  *

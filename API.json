@@ -31108,6 +31108,14 @@
         },
         {
           "kind": "function",
+          "name": "phoneCountry",
+          "signature": "phoneCountry(text: string): string | null",
+          "doc": "The country a stored number belongs to, in English: `United States`, `Mexico`.\n`null` for text that is not E.164, and for a number no one country owns.\n\nFor showing an operator what {@link parsePhone} understood. A number typed\nwithout its `+` can read as a US one, and only they can tell.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "phoneSearchForms",
           "signature": "phoneSearchForms(text: string): string[]",
           "doc": "The texts a stored number is found by: all its digits, the national digits, the\nlast seven and the last four. What `phones_str` holds in a search index.\n\nText that is not E.164 gives its digits alone, so a value stored before the\nformat was settled is still found.",
