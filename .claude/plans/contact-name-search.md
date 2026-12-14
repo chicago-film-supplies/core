@@ -1,6 +1,6 @@
 # Contacts: alternate names, name synonyms and phone numbers
 
-**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, templates, manager) • **Status:** in-progress (live in dev and production since 2026-12-14; one check and Phase 6 remain)
+**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, templates, manager) • **Status:** in-progress (live in dev and production since 2026-12-14; Phase 6, the skill and the clean-up, remains)
 **Reviewed:** 2026-12-13, against core `b7e157cb`, by four read-only conformance passes (names: schema and permissions, indexes and rollout; phones: schema and validation, invoice index and backfill). Their corrections are included.
 **Origin:** a contact review in which one person appeared as "Nate" in CFS and "Nathan" everywhere else. A production search for "Nathan" returns 0 contacts.
 **Related:** `core/src/schemas/contact.ts`, `core/src/schemas/typesense/contacts.ts`, `api-cloudrun/src/lib/typesenseTranslate.ts`, `api-cloudrun/src/lib/organizationNameIndex.ts`, `api-cloudrun/src/services/reindexTypesense.ts`
@@ -13,11 +13,12 @@
 > rebuilt, and the search checks passed with no contact, order or product lost. The full API suite passed (one
 > contention test on its retry), as did 4,839 manager unit tests and 102 e2e tests.
 >
-> **Not verified: saved PDFs.** One row of the checks table was not run before production reopened: that a saved
-> quote or invoice PDF which was current is still reported current. The backfill is written to keep them current and
-> reported 0 to update, which is not the same as checking. The proof is under Phase 5, step 7.
+> **Saved PDFs, checked after reopening:** the cutover moved none from current to out of date, comparing production at
+> 17:50 UTC with 18:20 UTC through Firestore's 7-day history. It is thin evidence, because only 1 invoice
+> PDF and 1 quote were current beforehand. The rest were already flagged, which is older than this plan and is
+> api-cloudrun#1649.
 >
-> **Remaining:** that check, then Phase 6, which now also lists the clean-up and the open quote draft.
+> **Remaining:** Phase 6, which also lists the clean-up and the open quote draft.
 >
 > **Not done:** the full rollback was never rehearsed. What was checked is that the previous release accepts the
 > converted documents once `alternate_names` is removed.
@@ -53,7 +54,7 @@
 
 ## START HERE
 
-This spec added two ways to find a person by another name, and gave every stored phone one format. Phases 1 to 4 are done, and Phase 5 is done except the saved-PDF check (step 7). Finish that, then continue with Phase 6. First command:
+This spec added two ways to find a person by another name, and gave every stored phone one format. Phases 1 to 5 are done. Continue with Phase 6. First command:
 
 ```sh
 cd ~/cfs/claude-plugins && git pull --ff-only && ls plugins/*/skills
@@ -384,7 +385,7 @@ Without this phase, quotes and packing lists print `+13125550142`.
 4. [x] Backfill alternates (`[]` on every contact) and phones (every stored copy). Proof: `audit:reparse` reports 0 failures across all collections, and 0 saved quote or invoice PDFs changed from current to stale. This must finish before step 6: one contact without the key is rejected and the new index never goes live.
 5. [x] Load the starting synonyms (seed-name-synonyms.ts, 32 groups, reviewed by the owner 2026-12-13) with a script that writes Firestore and Typesense **directly**. The window refuses writes through the API.
 6. [x] Rebuild the indexes from a checkout of the released tag, with prod's Typesense host and key: call `syncTypesenseCollections()`, then `runReindexWorker(alias)` for each alias. Not through the hourly job or the admin route: the window pauses or refuses both. The order matters, because the worker builds whatever hash the sync last stored. Proof: `intended_hash == schema_hash` for each rebuilt index.
-7. [ ] Run the checks below. All passed except the saved-PDF row, which was not run. Proof: compare each saved PDF's `source_hash` with `documentSourceHash` (`core/src/utils/contentHash.ts`) of its invoice or order before and after the backfill (17:50 UTC on 2026-12-14); 0 may go from equal to different. The before side is the export `gs://cfs-dev-3100-firestore-exports/contact-names-cfs-3100-20261214T173028Z`, which holds no `quotes`
+7. [x] Run the checks below. The saved-PDF row ran after reopening, and no paid invoice had a current saved PDF to test it on (see the status block).
 8. [x] Publish the templates, then release the manager (rebase `hold/contact-names-4` and bump its core pin first, in dev as well as here). Templates: rebase `hold/contact-names-3`, bump every core pin, open the PR and merge it once its checks pass. Then bring the open quote and packing-list drafts up to date with main (the quote draft is still open, see the status block).
 9. [x] Clear what the rewrite queued, following the same step in the custody record: purge the five Xero queues that step 2 drained, and in the others delete only tasks created during the window. **Never purge `xeroWebhookQueue`:** those are real payments. Proof: every queue empty apart from that one.
 10. [x] Close the window: `--off --write`. `--off` never purges, so anything left runs now.
@@ -433,7 +434,7 @@ Written **after** the cutover is verified, from the code as shipped. Written ear
   - **Rejected ideas**, from the list below, so they are not proposed again
 
   Proof: every rule cites a file that exists, and a fresh session in each of `core/`, `api-cloudrun/`, `templates/` and `manager/` lists the skill
-- [ ] Delete the one-shot scripts in `api-cloudrun/scripts/`, after the saved-PDF check: `backfill-contact-names-phones.ts`, `_contactBackfill.ts` with its test, and `seed-name-synonyms.ts`. Decide whether `rebuild-typesense-indexes.ts` is worth keeping. Launch this from `api-cloudrun/` — proof: `deno task gate`
+- [ ] Delete the one-shot scripts in `api-cloudrun/scripts/`: `backfill-contact-names-phones.ts`, `_contactBackfill.ts` with its test, and `seed-name-synonyms.ts`. Decide whether `rebuild-typesense-indexes.ts` is worth keeping. Keep `restampPdfVersions` if api-cloudrun#1649 wants it. Launch this from `api-cloudrun/` — proof: `deno task gate`
 - [ ] The quote draft (templates PR 365) is brought up to date with main. It conflicts in `templates/templates/quote.eta`, a fixture and three goldens, all from layout work older than this plan, so the owner chooses. Until then its preview prints `+1…` — proof: the PR reads mergeable
 - [ ] Anything unfinished becomes a GitHub issue, then this plan is deleted
 
