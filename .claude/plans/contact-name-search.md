@@ -1,56 +1,35 @@
 # Contacts: alternate names, name synonyms and phone numbers
 
-**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, templates, manager) • **Status:** in-progress (Phases 1 to 4 built; 1b, 2, the second half of 3, and 4 held; Phase 5 next, once the owner picks a date)
+**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, templates, manager) • **Status:** in-progress (live in dev and production since 2026-12-14; Phase 6, the skill and the clean-up, remains)
 **Reviewed:** 2026-12-13, against core `b7e157cb`, by four read-only conformance passes (names: schema and permissions, indexes and rollout; phones: schema and validation, invoice index and backfill). Their corrections are included.
 **Origin:** a contact review in which one person appeared as "Nate" in CFS and "Nathan" everywhere else. A production search for "Nathan" returns 0 contacts.
 **Related:** `core/src/schemas/contact.ts`, `core/src/schemas/typesense/contacts.ts`, `api-cloudrun/src/lib/typesenseTranslate.ts`, `api-cloudrun/src/lib/organizationNameIndex.ts`, `api-cloudrun/src/services/reindexTypesense.ts`
 
-> ## ⚠️ STATUS UPDATE 2026-12-14: Phases 1 to 4 are built, and everything but 1a is held
+> ## ⚠️ STATUS UPDATE 2026-12-14: the cutover is done in dev and production
 >
-> **Phase 4** is commit `5c72fb6f` on the manager branch `hold/contact-names-4`, worktree
-> `manager/.claude/worktrees/contact-names-4`, **not pushed**. It passes the gate, 4,838 unit tests and 508 rules
-> tests. Its `package.json` still pins beta.832: that worktree's `node_modules/@cfs/core` holds a local build of 1b,
-> which `npm ci` would undo. At the cutover, rebase it and bump the pin to the 1b beta.
-> **Not run:** the e2e sweep. Until dev has the new API and indexes, every contact, order and organization search
-> from this build is a 404 ("Could not find a field named …"). Seen on dev, and why the API goes first.
-> The contact page and Settings were checked in a browser, light, dark and at phone width, with a stand-in
-> synonym list. The invoices table, a synonym hit and a saved synonym have not been seen against a real server.
+> **Live:** core beta.833, api v0.450.0, manager 35.15.0, templates PR 576. The production window was open from
+> 11:29 to 12:08 Chicago. The backfill wrote 709 production documents and refused none, and a second run lists
+> nothing to change. Every stored document parses (98,266 in production, 101,334 in dev), all 7 indexes were
+> rebuilt, and the search checks passed with no contact, order or product lost. The full API suite passed (one
+> contention test on its retry), as did 4,839 manager unit tests and 102 e2e tests.
 >
-> The main bundle grew 36 KB gzipped (1,250 to 1,286 KB, development-mode builds), the phone library included.
+> **Remaining:**
+> - **Phase 6**, the `cfs-contacts` skill.
+> - **Quote draft, templates PR 365, is not up to date with main.** It conflicts in `quote.eta`, a fixture and three
+>   goldens, all from layout work older than this plan, so the owner has to choose. Until then its preview prints
+>   `+1…`. The packing-list draft (PR 472) is up to date.
+> - **Delete the one-shot scripts** in `api-cloudrun/scripts/`: `backfill-contact-names-phones.ts`,
+>   `_contactBackfill.ts`, `seed-name-synonyms.ts`. Decide whether `rebuild-typesense-indexes.ts` is worth keeping.
 >
-> **Phase 4 changed 1b:** `phoneCountry` in `core/src/utils/phone.ts` (commit `e32e124e`), because the manager must
-> show the country it read a number as and only that module may know the library. Nothing in Phase 2 or 3 uses it.
+> **Not done:** the full rollback was never rehearsed. What was checked is that the previous release accepts the
+> converted documents once `alternate_names` is removed.
 >
-> **Phase 3** is two commits in templates, **neither pushed**:
-> - `8ce868f` on `chore/phone-e164-tooling` (worktree `templates/.claude/worktrees/phone-tooling`): the two PII
->   scripts and the preview's `phone` entry. It needs only beta.832, so it can land any time, by PR.
-> - The commit on top of it on `hold/contact-names-3` (worktree `templates/.claude/worktrees/contact-names-3`): both
->   partials, the three fixtures and the `it.phone` line in `templates/CLAUDE.md`. **Held**: until the released API
->   injects `it.phone`, both partials throw at render. Its PR carries the templates pin bump to the 1b beta, because
->   that beta refuses the old fixtures and the old beta does not inject the helper.
->
-> Against local 1b core, all 45 fixtures render the same HTML before and after, so no golden should move. No
-> template turns on the `items-grid` contact line (`destinationDetail`), so no golden covers it; it was checked by
-> turning it on by hand. **Not run:** the visual diff, which needs the released API.
->
-> ⚠️ An open quote or packing-list draft keeps its own copy of the old partials. After the cutover it needs
-> "Update from main", or it prints `+1…`. Two are open: templates PRs 365 and 472. PR 365 also edits `multi-dest.json`.
->
-> **Phase 1a** is published. **Phase 1b** is commits `d228c40e` and `e32e124e` on the core branch `hold/contact-names-1b`,
-> worktree `core/.claude/worktrees/contact-names-1b`. Rebase it onto `beta` before publishing.
-> **Phase 2** is complete in the API worktree `api-cloudrun/.claude/worktrees/contact-names-2` (branch
-> `hold/contact-names-2`), **uncommitted**: its `deno.json` points at the core worktree by `file://`, so the commit
-> hook refuses it until 1b publishes. Before committing, restore `deno.json` and `deno.lock`, then add a
-> `utils/phone` entry and the new pin. **No hold branch in any repo is pushed, so all four exist on one machine only.**
->
-> **Tested:** type check and lint pass, and 3,316 hermetic tests. Three fail by design under `file://` pins:
-> `captureFloor`, `lockfileSync`, `referenceCoverage`. The contacts, users, cards, recurrences and tasks integration
-> suites pass. Four organizations steps fail because they copy unconverted contacts out of the `test` database; with
-> the key added to the copies, that file passes. **The full suite has not been run.**
->
-> **Backfill dry run:** 0 problems on dev `(default)` and on `test`. Production has not been dry-run with this script.
-> **The `test` database was not converted or given the new permissions**, because `main`'s tests use it and would
-> refuse the converted contacts. Both are Phase 5 steps.
+> **Learned at the cutover:**
+> - A purged Cloud Tasks queue lists as empty, then shows its tasks again for a minute or more. Wait for several
+>   empty reads in a row before reopening.
+> - `scripts/hold-dev-mirror.ts` was deleted after the custody cutover. Recover it with
+>   `git show 66a9e76d6^:scripts/hold-dev-mirror.ts`.
+> - The manager's read of a new collection fails until its rules deploy, which comes with the manager release.
 >
 > **Measured on a local Typesense 30.2:**
 > - 🔴 **While a linked synonym set does not exist, every search on every collection linked to it is a 404.** Never
@@ -78,10 +57,10 @@
 
 ## START HERE
 
-This spec adds two ways to find a person by another name, and gives every stored phone one format, in the same cutover. Phases 1 to 4 are built. Continue with Phase 5 (the cutover), once the owner has picked a date. First command:
+This spec added two ways to find a person by another name, and gave every stored phone one format. Phases 1 to 5 are done. Continue with Phase 6. First command:
 
 ```sh
-git -C ~/cfs/api-cloudrun/.claude/worktrees/contact-names-2 status --short   # Phase 2, uncommitted: do not clean it
+cd ~/cfs/claude-plugins && git pull --ff-only && ls plugins/*/skills
 ```
 
 | Piece | What it is | Where it lives |
@@ -395,24 +374,24 @@ Without this phase, quotes and packing lists print `+13125550142`.
 
 **Before the prod window, in dev:**
 
-- [ ] Publish Phase 1b. From here until the cutover, no other core change reaches the API or the manager.
-- [ ] Convert the `test` database **before** pushing the API, and seed its roles (`seed-rbac.ts --write`). The pre-push suite reads it, so the push fails otherwise. Proof: a second dry run lists nothing to change. From this point `main`'s older build fails against it.
-- [ ] Pause the `mirror-top-level` trigger from the dev backfill until prod is converted. Each prod contact write replaces the dev document without the new key, and the new dev build then refuses to write it.
-- [ ] Do not leave dev converted and prod unconverted across the Sunday 03:00 reset. It re-imports unconverted contacts.
-- [ ] Rehearse the whole sequence below, rollback included.
+- [x] Publish Phase 1b. From here until the cutover, no other core change reaches the API or the manager.
+- [x] Convert the `test` database **before** pushing the API, and seed its roles (`seed-rbac.ts --write`). The pre-push suite reads it, so the push fails otherwise. Proof: a second dry run lists nothing to change. From this point `main`'s older build fails against it.
+- [x] Pause the `mirror-top-level` trigger from the dev backfill until prod is converted. Each prod contact write replaces the dev document without the new key, and the new dev build then refuses to write it.
+- [x] Do not leave dev converted and prod unconverted across the Sunday 03:00 reset. It re-imports unconverted contacts.
+- [x] Rehearse the whole sequence below. The rollback was checked only in part (see the status block).
 
 **Prod:**
 
-1. [ ] Capture the current contact search results that the checks below compare against.
-2. [ ] Open the window: `api-cloudrun/scripts/maintenance.ts --env=prod --on --write`.
-3. [ ] Release the API. It goes **before** the manager: the manager searches every declared column, and Typesense rejects a search naming a field the live index lacks. The `requires-manager` check will be red for this release. It is advisory; say so on the PR. Then seed the roles with the new permissions (`api-cloudrun/scripts/seed-rbac.ts --write`).
-4. [ ] Backfill alternates (`[]` on every contact) and phones (every stored copy). Proof: `audit:reparse` reports 0 failures across all collections, and 0 saved quote or invoice PDFs changed from current to stale. This must finish before step 6: one contact without the key is rejected and the new index never goes live.
-5. [ ] Load the starting synonyms (seed-name-synonyms.ts, 32 groups, reviewed by the owner 2026-12-13) with a script that writes Firestore and Typesense **directly**. The window refuses writes through the API.
-6. [ ] Rebuild the indexes from a checkout of the released tag, with prod's Typesense host and key: call `syncTypesenseCollections()`, then `runReindexWorker(alias)` for each alias. Not through the hourly job or the admin route: the window pauses or refuses both. The order matters, because the worker builds whatever hash the sync last stored. Proof: `intended_hash == schema_hash` for each rebuilt index.
-7. [ ] Run the checks below.
-8. [ ] Publish the templates, then release the manager (rebase `hold/contact-names-4` and bump its core pin first, in dev as well as here). Templates: rebase `hold/contact-names-3`, bump every core pin, open the PR and merge it once its checks pass. Then bring the open quote and packing-list drafts up to date with main.
-9. [ ] Clear what the rewrite queued, following the same step in the custody record: purge the five Xero queues that step 2 drained, and in the others delete only tasks created during the window. **Never purge `xeroWebhookQueue`:** those are real payments. Proof: every queue empty apart from that one.
-10. [ ] Close the window: `--off --write`. `--off` never purges, so anything left runs now.
+1. [x] Capture the current contact search results that the checks below compare against.
+2. [x] Open the window: `api-cloudrun/scripts/maintenance.ts --env=prod --on --write`.
+3. [x] Release the API. It goes **before** the manager: the manager searches every declared column, and Typesense rejects a search naming a field the live index lacks. The `requires-manager` check will be red for this release. It is advisory; say so on the PR. Then seed the roles with the new permissions (`api-cloudrun/scripts/seed-rbac.ts --write`).
+4. [x] Backfill alternates (`[]` on every contact) and phones (every stored copy). Proof: `audit:reparse` reports 0 failures across all collections, and 0 saved quote or invoice PDFs changed from current to stale. This must finish before step 6: one contact without the key is rejected and the new index never goes live.
+5. [x] Load the starting synonyms (seed-name-synonyms.ts, 32 groups, reviewed by the owner 2026-12-13) with a script that writes Firestore and Typesense **directly**. The window refuses writes through the API.
+6. [x] Rebuild the indexes from a checkout of the released tag, with prod's Typesense host and key: call `syncTypesenseCollections()`, then `runReindexWorker(alias)` for each alias. Not through the hourly job or the admin route: the window pauses or refuses both. The order matters, because the worker builds whatever hash the sync last stored. Proof: `intended_hash == schema_hash` for each rebuilt index.
+7. [x] Run the checks below.
+8. [x] Publish the templates, then release the manager (rebase `hold/contact-names-4` and bump its core pin first, in dev as well as here). Templates: rebase `hold/contact-names-3`, bump every core pin, open the PR and merge it once its checks pass. Then bring the open quote and packing-list drafts up to date with main (the quote draft is still open, see the status block).
+9. [x] Clear what the rewrite queued, following the same step in the custody record: purge the five Xero queues that step 2 drained, and in the others delete only tasks created during the window. **Never purge `xeroWebhookQueue`:** those are real payments. Proof: every queue empty apart from that one.
+10. [x] Close the window: `--off --write`. `--off` never purges, so anything left runs now.
 
 **Checks before reopening:**
 
@@ -477,5 +456,5 @@ Written **after** the cutover is verified, from the code as shipped. Written ear
 4. ~~`libphonenumber-js` behavior above comes from its source and documentation.~~ Settled by running it in Phase 1a.
 
 ## Context recommendation
-**Context:** CLEAR CONTEXT — this plan and the four worktrees carry everything; Phase 5 reads different files.
-**Execute with:** opus — a missing composed name or a wrong cutover order fails silently and passes type checks.
+**Context:** CLEAR CONTEXT — Phase 6 reads the shipped code, not the cutover.
+**Execute with:** opus — the skill has to state rules that the code only implies.
