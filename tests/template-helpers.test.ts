@@ -58,6 +58,8 @@ import * as movementUtils from "../src/utils/movements.ts";
 import * as orderEditDeltaUtils from "../src/utils/order-edit-delta.ts";
 import * as purchaseEditDeltaUtils from "../src/utils/purchase-edit-delta.ts";
 import * as orderLineUtils from "../src/utils/order-lines.ts";
+import * as phoneUtils from "../src/utils/phone.ts";
+import * as phoneCasesUtils from "../src/utils/phone-cases.ts";
 import * as orderUtils from "../src/utils/orders.ts";
 import * as organizationUtils from "../src/utils/organizations.ts";
 import * as productUtils from "../src/utils/products.ts";
@@ -131,6 +133,9 @@ const UTIL_MODULES: Record<string, Record<string, unknown>> = {
   // renders one document. Listed so the drift guard sees its exports.
   "contact-merge": contactMergeUtils,
   "contact-name": contactNameUtils,
+  phone: phoneUtils,
+  // Test data shared with the manager's suite. It exports no function.
+  "phone-cases": phoneCasesUtils,
   // Same exception as `documentDiff`: `utils/contentHash.ts` fingerprints a
   // document for the API's task dedup and the manager's "saved version is out of
   // date" flag. A template renders a document; it has nothing to fingerprint.

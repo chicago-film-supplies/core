@@ -19,6 +19,7 @@
  * @module
  */
 import type { Contact, OrganizationContactType } from "../schemas/mod.ts";
+import { parsePhone } from "./phone.ts";
 
 /** Why two contacts may not merge. */
 export type ContactMergeRefusal = "same_contact" | "different_users";
@@ -43,15 +44,10 @@ export function contactMergeRefusal(
 /** Two spellings of one address: case and surrounding space do not tell people apart. */
 const emailKey = (email: string): string => email.trim().toLowerCase();
 
-/**
- * Two spellings of one phone number: its digits, without a US country code.
- * Private until `parsePhone` ships (`.claude/plans/contact-name-search.md`),
- * which replaces it. A value with no digits is compared as written.
- */
-function phoneKey(phone: string): string {
-  const digits = phone.replace(/\D/g, "");
-  if (digits === "") return phone.trim();
-  return digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
+/** Two spellings of one phone number. A value that is not a phone number is compared as written. */
+function phoneIdentity(phone: string): string {
+  const parsed = parsePhone(phone);
+  return parsed.ok ? parsed.value : phone.trim();
 }
 
 /** `first`, then whatever `second` adds, judged by `key`. Each value is kept as first written. */
@@ -93,7 +89,7 @@ export function combineContacts(survivor: Contact, removed: Contact): Contact {
   return {
     ...survivor,
     emails: union(survivor.emails, removed.emails, emailKey),
-    phones: union(survivor.phones, removed.phones, phoneKey),
+    phones: union(survivor.phones, removed.phones, phoneIdentity),
     organizations,
     query_by_organizations: organizations.map((o) => o.uid),
     ...(uidUser ? { uid_user: uidUser } : {}),

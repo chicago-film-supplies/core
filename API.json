@@ -30887,6 +30887,70 @@
       ]
     },
     {
+      "entrypoint": "@cfs/core/utils/phone",
+      "moduleDoc": "Phone numbers: the one parser and the one display form.\n\n```ts\nimport { formatPhone, parsePhone } from \"@cfs/core/utils/phone\";\n\nparsePhone(\"(312) 555-0142\"); // { ok: true, value: \"+13125550142\" }\nformatPhone(\"+13125550142\"); // \"(312) 555-0142\"\n```\n\nThe finished form is E.164: `+`, the country code, the number, no separators.\nBoth functions are synchronous and pure, and both leave a finished number as\nit is. They are the only code that knows which library does the work.\n\n⚠️ **Imports nothing from the schemas barrel**, because the phone input schema\nis to call {@link parsePhone} and a barrel import here would be a cycle.",
+      "symbols": [
+        {
+          "kind": "typeAlias",
+          "name": "ParsePhoneResult",
+          "declaration": "type ParsePhoneResult = typeLiteral | typeLiteral;",
+          "doc": "What {@link parsePhone} returns: the E.164 number, or why there is none."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "PhoneErrorKind",
+          "declaration": "type PhoneErrorKind = \"empty\" | \"too_short\" | \"too_long\" | \"letters\" | \"extension\" | \"invalid\";",
+          "doc": "Why a text is not a phone number {@link parsePhone} accepts."
+        },
+        {
+          "kind": "function",
+          "name": "formatPhone",
+          "signature": "formatPhone(text: string): string",
+          "doc": "A stored number as a reader expects it: `(312) 555-0142` for US/Canada, and\n`+44 20 7946 0958` for anywhere else.\n\n**Text that is not E.164 is returned unchanged**, so this is safe on a value\nstored before the format was settled.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "parsePhone",
+          "signature": "parsePhone(text: string): ParsePhoneResult",
+          "doc": "Read a typed phone number into E.164. A number with no `+` is read as US/Canada.\n\n⚠️ **A foreign number typed without its `+` can read as a US one**:\n`55 1234 5678`, from Mexico City, has ten digits and becomes area code 551. No\ncheck can tell, so an operator is shown what was understood.\n\n⚠️ **Length is checked, assignment is not.** The library's `isValid()` patterns\ngo stale and reject newly issued numbers, so `(555) 012-3456` is accepted.\n\n🔴 **The length and `;phone-context=` checks run BEFORE the library.** Version\n1.13.18 has a pattern that can hang on crafted text and one that gives\nalternating answers, and these two keep both out of reach.",
+          "paramTags": [],
+          "returnsTag": null
+        }
+      ]
+    },
+    {
+      "entrypoint": "@cfs/core/utils/phone-cases",
+      "moduleDoc": "The phone cases every build of {@link parsePhone} must answer identically.\n\nTest data, published so core's suite and the manager's run ONE file: the\nlibrary resolves differently under Deno and under a bundler, and two copies of\nthe cases would drift. No runtime code imports it, and every number is fictional\nor from a range reserved for examples.\n\n```ts\nimport { PARSE_PHONE_CASES } from \"@cfs/core/utils/phone-cases\";\n```",
+      "symbols": [
+        {
+          "kind": "variable",
+          "name": "FORMAT_PHONE_CASES",
+          "declaration": "const FORMAT_PHONE_CASES: readonly FormatPhoneCase[];",
+          "doc": "Both display forms, and the texts that must come back untouched."
+        },
+        {
+          "kind": "interface",
+          "name": "FormatPhoneCase",
+          "declaration": "interface FormatPhoneCase {\n  name: string;\n  text: string;\n  expected: string;\n}",
+          "doc": "One text and what {@link formatPhone} prints for it."
+        },
+        {
+          "kind": "variable",
+          "name": "PARSE_PHONE_CASES",
+          "declaration": "const PARSE_PHONE_CASES: readonly ParsePhoneCase[];",
+          "doc": "Every stored format, the foreign shapes, and each refusal."
+        },
+        {
+          "kind": "interface",
+          "name": "ParsePhoneCase",
+          "declaration": "interface ParsePhoneCase {\n  name: string;\n  text: string;\n  expected: ParsePhoneResult;\n}",
+          "doc": "One text and what {@link parsePhone} answers for it."
+        }
+      ]
+    },
+    {
       "entrypoint": "@cfs/core/utils/units",
       "moduleDoc": "Serialized units, applied: the range text operators type, the canonical\nset every wire carries, the picker's suggestion, and the ONE fold that turns\nmovements into a product's roster.\n\n```ts\nimport { formatUnitRanges, parseUnitRanges, suggestUnits } from \"@cfs/core/utils/units\";\n```\n\nEverything here is pure and platform-free. The manager's picker and the\napi's validation read the same parser; the api's ledger writer and the\n`audit-unit-replay` script run the same {@link foldRosterUnits}.",
       "symbols": [

@@ -231,7 +231,7 @@ Deno.test("CreateOrderInput accepts destination with complete contact", () => {
     status: "draft",
     destinations: [{
       dates: validDates,
-      delivery: { uid: "testdest100000000000", contact: { uid: "testcontact100000000", first_name: "Jane", last_name: "Doe", name: "Jane Doe", phones: ["312-555-0100"] } },
+      delivery: { uid: "testdest100000000000", contact: { uid: "testcontact100000000", first_name: "Jane", last_name: "Doe", name: "Jane Doe", phones: ["+13125550100"] } },
       collection: { uid: "testdest200000000000" },
       customer_collecting: false,
       customer_returning: false,
@@ -911,7 +911,7 @@ Deno.test("OrderSchema validates destination with contact", () => {
           last_name: "Doe",
           pronunciation: null,
           name: "John Doe",
-          phones: ["1234567890"],
+          phones: ["+13125550142"],
         },
       },
       collection: {

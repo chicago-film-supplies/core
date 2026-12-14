@@ -62529,6 +62529,116 @@ two percent codes there is still a contradiction for the frozen documents
 that resolve it — so every code jurisdiction is checked, not only
 `COLLECTING_JURISDICTIONS`.
 
+## `@cfs/core/utils/phone`
+
+Phone numbers: the one parser and the one display form.
+
+```ts
+import { formatPhone, parsePhone } from "@cfs/core/utils/phone";
+
+parsePhone("(312) 555-0142"); // { ok: true, value: "+13125550142" }
+formatPhone("+13125550142"); // "(312) 555-0142"
+```
+
+The finished form is E.164: `+`, the country code, the number, no separators.
+Both functions are synchronous and pure, and both leave a finished number as
+it is. They are the only code that knows which library does the work.
+
+⚠️ **Imports nothing from the schemas barrel**, because the phone input schema
+is to call {@link parsePhone} and a barrel import here would be a cycle.
+
+### `ParsePhoneResult`
+
+What {@link parsePhone} returns: the E.164 number, or why there is none.
+
+```ts
+type ParsePhoneResult = typeLiteral | typeLiteral;
+```
+
+### `PhoneErrorKind`
+
+Why a text is not a phone number {@link parsePhone} accepts.
+
+```ts
+type PhoneErrorKind = "empty" | "too_short" | "too_long" | "letters" | "extension" | "invalid";
+```
+
+### `formatPhone(text: string): string`
+
+A stored number as a reader expects it: `(312) 555-0142` for US/Canada, and
+`+44 20 7946 0958` for anywhere else.
+
+**Text that is not E.164 is returned unchanged**, so this is safe on a value
+stored before the format was settled.
+
+### `parsePhone(text: string): ParsePhoneResult`
+
+Read a typed phone number into E.164. A number with no `+` is read as US/Canada.
+
+⚠️ **A foreign number typed without its `+` can read as a US one**:
+`55 1234 5678`, from Mexico City, has ten digits and becomes area code 551. No
+check can tell, so an operator is shown what was understood.
+
+⚠️ **Length is checked, assignment is not.** The library's `isValid()` patterns
+go stale and reject newly issued numbers, so `(555) 012-3456` is accepted.
+
+🔴 **The length and `;phone-context=` checks run BEFORE the library.** Version
+1.13.18 has a pattern that can hang on crafted text and one that gives
+alternating answers, and these two keep both out of reach.
+
+## `@cfs/core/utils/phone-cases`
+
+The phone cases every build of {@link parsePhone} must answer identically.
+
+Test data, published so core's suite and the manager's run ONE file: the
+library resolves differently under Deno and under a bundler, and two copies of
+the cases would drift. No runtime code imports it, and every number is fictional
+or from a range reserved for examples.
+
+```ts
+import { PARSE_PHONE_CASES } from "@cfs/core/utils/phone-cases";
+```
+
+### `FORMAT_PHONE_CASES`
+
+Both display forms, and the texts that must come back untouched.
+
+```ts
+const FORMAT_PHONE_CASES: readonly FormatPhoneCase[];
+```
+
+### `FormatPhoneCase`
+
+One text and what {@link formatPhone} prints for it.
+
+```ts
+interface FormatPhoneCase {
+  name: string;
+  text: string;
+  expected: string;
+}
+```
+
+### `PARSE_PHONE_CASES`
+
+Every stored format, the foreign shapes, and each refusal.
+
+```ts
+const PARSE_PHONE_CASES: readonly ParsePhoneCase[];
+```
+
+### `ParsePhoneCase`
+
+One text and what {@link parsePhone} answers for it.
+
+```ts
+interface ParsePhoneCase {
+  name: string;
+  text: string;
+  expected: ParsePhoneResult;
+}
+```
+
 ## `@cfs/core/utils/units`
 
 Serialized units, applied: the range text operators type, the canonical

@@ -230,6 +230,8 @@ const STRING_CANDIDATES: readonly string[] = [
   "https://example.com",
   "1",
   "00:00",
+  // A fictional E.164 phone number, which no other candidate can stand in for.
+  "+13125550142",
 ];
 
 const NUMBER_CANDIDATES: readonly number[] = [0, 1];

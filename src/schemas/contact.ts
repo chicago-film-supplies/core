@@ -64,7 +64,9 @@ export interface Contact extends NameParts {
   uid: string;
   name: string;
   crms_id?: number;
+  /** In order: **the first entry is the primary email.** Nothing else marks it. */
   emails: string[];
+  /** In order, as {@link Contact.emails}: the first entry is the primary number. */
   phones: string[];
   organizations: ContactOrganizationType[];
   query_by_organizations: string[];

@@ -836,16 +836,19 @@ export function fakeForMask(
     // is what keeps a re-capture byte-stable so goldens do not churn.
     case "email":
       return `masked_${drawSeed.slice(0, 4)}@${MASKED_EMAIL_DOMAIN}`;
-    // Phone — the digit shape roughly preserved so column widths don't reflow,
-    // inside 555-0100..555-0199, the block NANP reserves for fiction. Only the
-    // area code and the last two digits carry the seed; the `555 01` in the
-    // middle is fixed, which is what makes the result unmistakably not a real
-    // line. Deliberately NOT CFS's own 3128183008 — the lint allows it, but
-    // printing our switchboard as the customer's contact is a different kind of
-    // wrong.
+    // Phone — E.164, the one stored form, inside 555-0100..555-0199, the block
+    // NANP reserves for fiction. Only the area code and the last two digits carry
+    // the seed; the `555 01` in the middle is fixed, which is what makes the
+    // result unmistakably not a real line. The area code is one NANP could
+    // assign: 2-9, then 0-8, and never N11. Deliberately NOT CFS's own
+    // 3128183008 — the lint allows it, but printing our switchboard as the
+    // customer's contact is a different kind of wrong.
     case "phone": {
       const digits = drawSeed.replace(/[a-f]/g, "").padEnd(5, "0");
-      return `(${digits.slice(0, 3)}) 555-01${digits.slice(3, 5)}`;
+      const first = 2 + Number(digits[0]) % 8;
+      const second = Number(digits[1]) % 9;
+      const third = second === 1 && digits[2] === "1" ? "2" : digits[2];
+      return `+1${first}${second}${third}55501${digits.slice(3, 5)}`;
     }
     case "postcode":
       return fakePostcode(value, drawSeed);
@@ -901,8 +904,12 @@ function escapeRe(s: string): string {
 const MASKED_EMAIL_RE = new RegExp(
   `^masked_[0-9a-f]{4}@${escapeRe(MASKED_EMAIL_DOMAIN)}$`,
 );
-/** `(NNN) 555-01NN` — the fiction block, exactly as `fakeForMask` mints it. */
-const MASKED_PHONE_RE = /^\(\d{3}\) 555-01\d{2}$/;
+/**
+ * `+1NNN55501NN` — the fiction block, exactly as `fakeForMask` mints it — or
+ * `(NNN) 555-01NN`, as it did before phones had one format. Committed fixtures
+ * still carry the second, and the stored schema refuses it once it is tightened.
+ */
+const MASKED_PHONE_RE = /^(?:\+1\d{3}55501\d{2}|\(\d{3}\) 555-01\d{2})$/;
 /** `fakeStreet`'s number is `(seed % 9000) + 100`, so 100..9099. */
 const MASKED_STREET_RE = new RegExp(
   `^\\d{3,4} (?:${FAKE_STREETS.map(escapeRe).join("|")})$`,

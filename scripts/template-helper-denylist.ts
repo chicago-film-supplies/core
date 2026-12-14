@@ -1090,6 +1090,11 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   "contact-name": [
     "splitFullName",
   ],
+  // Write-path: it reads what an operator typed. A document holds the finished
+  // number, and `formatPhone` beside it is what a template prints it with.
+  phone: [
+    "parsePhone",
+  ],
   // The substitution predicates, denylisted wholesale. They answer *"is this
   // row's absence or presence explained by a substitution?"* — a question about
   // reconciling two documents at WRITE time. A template renders one document

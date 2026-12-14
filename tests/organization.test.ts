@@ -63,7 +63,7 @@ Deno.test("OrganizationSchema validates a complete document", () => {
     crms_id: 100,
     xero_id: "00000000-0000-4000-8000-000000000001",
     emails: ["info@acme.com"],
-    phones: ["1234567890"],
+    phones: ["+13125550142"],
     billing_address: validAddress,
     contacts: [{
       uid: "testc100000000000000",

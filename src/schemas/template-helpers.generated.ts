@@ -294,6 +294,12 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
   "out-of-service": [
     { name: "oosCancelRefusal", expr: "it.out-of-service.oosCancelRefusal(record)", desc: "Why a record may not be canceled, or `null` when it may — the api's refusal, which the manager's Cancel Record button did not check (gap G11 (a)). A record with units still flagged on a shelf or away at a vendor describes units that are out of service now; canceling it would put them back into service with no movement. Return them to service or write them off first.", returns: "string | null" },
   ],
+  "phone": [
+    { name: "formatPhone", expr: "it.phone.formatPhone(text)", desc: "A stored number as a reader expects it: `(312) 555-0142` for US/Canada, and `+44 20 7946 0958` for anywhere else.", returns: "string" },
+  ],
+  "phone-cases": [
+
+  ],
   "pick-sheet-fold": [
     { name: "chooseBookingOwner", expr: "it.pick-sheet-fold.chooseBookingOwner(occurrences)", desc: "Which of an aggregate booking's occurrences carries its quantities.", returns: "T | null" },
     { name: "compareSheetOrders", expr: "it.pick-sheet-fold.compareSheetOrders(a, b)", desc: "The sheet's total order over orders. Exported so a pager sorts identically.", returns: "number" },

@@ -149,6 +149,19 @@ Deno.test("check 2 — the 555-01xx fiction block is allowed, a real number is n
   assert(checksIn(real).has("pii"), "a real-looking number must be a finding");
 });
 
+Deno.test("check 2 — E.164 is recognized: fiction passes, a US or foreign number does not", () => {
+  const lint = (phone: string) =>
+    checksIn(lintFixture({
+      gitPath: "quote",
+      sidecar: sidecar(),
+      fixture: { slug: "x", ok: true, doc: { phone } },
+    })).has("pii");
+  assertEquals(lint("+13125550142"), false);
+  assertEquals(lint("+13128183008"), false, "our own number");
+  assertEquals(lint("+13126641234"), true);
+  assertEquals(lint("+442079460958"), true);
+});
+
 Deno.test("check 2 — a ten-digit epoch is NOT a phone number", () => {
   // ⚠️ The reason the scan walks string LEAVES rather than raw text: every
   // Firestore `_seconds` epoch is exactly ten digits and `\b\d{10}\b` bites on

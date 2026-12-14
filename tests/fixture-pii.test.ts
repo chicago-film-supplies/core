@@ -27,6 +27,7 @@ import {
   normalizeFieldPath,
   organizationIdentityConflicts,
 } from "../src/utils/fixture-pii.ts";
+import { parsePhone } from "../src/utils/phone.ts";
 import { PickSheetScopeSchema } from "../src/schemas/pick-sheet.ts";
 
 /** A stand-in for the service's HMAC. Hex, which is all `fakeForMask` assumes. */
@@ -148,6 +149,7 @@ Deno.test("real customer values are judged not-masked", () => {
     ["delivery.instructions", "Dock 3, east service road."],
     ["contact.email", "dana@lakeshorestage.com"],
     ["contact.phone", "(312) 867-5309"],
+    ["contact.phone", "+13128675309"],
   ];
   for (const [path, value] of real) {
     assertEquals(
@@ -167,6 +169,19 @@ Deno.test("an old-masker fake in the WRONG category is still flagged", () => {
   assertEquals(maskVerdict("Casey M Carmichael", "organization.name"), "not-masked");
   assertEquals(maskVerdict("1019 Aspen Dr", "subject"), "not-masked");
   assertEquals(maskVerdict("Morgan M Owen", "scope.name"), "not-masked");
+});
+
+Deno.test("a masked phone is E.164 with an area code NANP could assign", () => {
+  for (let i = 0; i < 2000; i++) {
+    const out = mask("contact.phones", `+1312867${String(i).padStart(4, "0")}`);
+    assertEquals(/^\+1[2-9](?!11)[0-8]\d55501\d{2}$/.test(out), true, out);
+    assertEquals(parsePhone(out), { ok: true, value: out });
+    assertEquals(maskVerdict(out, "contact.phones"), "masked");
+  }
+});
+
+Deno.test("a phone masked before the format was settled still reads as masked", () => {
+  assertEquals(maskVerdict("(055) 555-0142", "contact.phones"), "masked");
 });
 
 // ── The three-valued half ───────────────────────────────────────────

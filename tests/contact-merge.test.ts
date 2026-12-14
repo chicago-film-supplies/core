@@ -76,6 +76,14 @@ Deno.test("combineContacts keeps the other's order when the survivor has none, a
   assertEquals(out.phones, ["+443125550100", "+13125550100"]);
 });
 
+Deno.test("combineContacts compares a phone that will not parse as it is written", () => {
+  const out = combineContacts(
+    contact(A, { phones: ["312-555-0100 x5"] }),
+    contact(B, { phones: ["312-555-0100 x5 ", "312-555-0100 x6", "312-555-0100"] }),
+  );
+  assertEquals(out.phones, ["312-555-0100 x5", "312-555-0100 x6", "312-555-0100"]);
+});
+
 Deno.test("combineContacts joins organizations without repeats and keeps the mirror in step", () => {
   const out = combineContacts(contact(A, inOrgs(ORG1)), contact(B, inOrgs(ORG2, ORG1)));
   assertEquals(out.organizations, [{ uid: ORG1 }, { uid: ORG2 }]);
@@ -100,8 +108,8 @@ Deno.test("merged_from is carried transitively", () => {
 });
 
 Deno.test("combining again changes nothing, mutates neither input, and the result is a valid contact", () => {
-  const survivor = contact(A, { emails: ["a@example.com"], phones: ["(312) 555-0100"], ...inOrgs(ORG1) });
-  const removed = contact(B, { emails: ["b@example.com"], phones: ["312-555-0101"], uid_user: USER1, merged_from: [C], ...inOrgs(ORG2) });
+  const survivor = contact(A, { emails: ["a@example.com"], phones: ["+13125550100"], ...inOrgs(ORG1) });
+  const removed = contact(B, { emails: ["b@example.com"], phones: ["+13125550101"], uid_user: USER1, merged_from: [C], ...inOrgs(ORG2) });
   const before = JSON.stringify([survivor, removed]);
   const once = combineContacts(survivor, removed);
   assertEquals(combineContacts(once, removed), once);

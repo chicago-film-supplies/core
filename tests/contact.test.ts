@@ -49,7 +49,7 @@ Deno.test("ContactSchema validates a complete contact document", () => {
     last_name: "Doe",
     name: "John Doe",
     emails: ["john@example.com"],
-    phones: ["1234567890"],
+    phones: ["+13125550142"],
     organizations: [{ uid: "testorg1000000000000" }],
     query_by_organizations: ["testorg1000000000000"],
   });
@@ -125,7 +125,7 @@ Deno.test("CreateContactInput accepts full input", () => {
     first_name: "John",
     last_name: "Doe",
     emails: ["john@example.com"],
-    phones: ["1234567890"],
+    phones: ["+13125550142"],
     organizations: [{ uid: "testorg1000000000000" }],
   };
   assertEquals(CreateContactInput.safeParse(input).success, true);

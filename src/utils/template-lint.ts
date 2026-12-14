@@ -298,7 +298,8 @@ export const MIN_DESCRIPTION = 40;
 export const IDENTITY_CHECK = "pii-identity";
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-const PHONE = /(?:\+?1[\s.-]?)?(?:\(\d{3}\)[\s.-]?|\d{3}[\s.-])\d{3}[\s.-]?\d{4}|\b\d{10}\b/g;
+/** A US number however it is separated, or any number in E.164, which has no separators. */
+const PHONE = /\+[1-9]\d{7,14}\b|(?:\+?1[\s.-]?)?(?:\(\d{3}\)[\s.-]?|\d{3}[\s.-])\d{3}[\s.-]?\d{4}|\b\d{10}\b/g;
 const ALLOWED_EMAIL_DOMAIN = "chicagofilmsupplies.com";
 const CFS_PHONE_DIGITS = new Set(["3128183008"]);
 
