@@ -1,11 +1,25 @@
 # Contacts: alternate names, name synonyms and phone numbers
 
-**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, templates, manager) • **Status:** in-progress (Phases 1 to 3 built; 1b, 2 and the second half of 3 held; Phase 4 next)
+**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, templates, manager) • **Status:** in-progress (Phases 1 to 4 built; 1b, 2, the second half of 3, and 4 held; Phase 5 next, once the owner picks a date)
 **Reviewed:** 2026-12-13, against core `b7e157cb`, by four read-only conformance passes (names: schema and permissions, indexes and rollout; phones: schema and validation, invoice index and backfill). Their corrections are included.
 **Origin:** a contact review in which one person appeared as "Nate" in CFS and "Nathan" everywhere else. A production search for "Nathan" returns 0 contacts.
 **Related:** `core/src/schemas/contact.ts`, `core/src/schemas/typesense/contacts.ts`, `api-cloudrun/src/lib/typesenseTranslate.ts`, `api-cloudrun/src/lib/organizationNameIndex.ts`, `api-cloudrun/src/services/reindexTypesense.ts`
 
-> ## ⚠️ STATUS UPDATE 2026-12-14: Phases 1 to 3 are built, and everything but 1a is held
+> ## ⚠️ STATUS UPDATE 2026-12-14: Phases 1 to 4 are built, and everything but 1a is held
+>
+> **Phase 4** is commit `5c72fb6f` on the manager branch `hold/contact-names-4`, worktree
+> `manager/.claude/worktrees/contact-names-4`, **not pushed**. It passes the gate, 4,838 unit tests and 508 rules
+> tests. Its `package.json` still pins beta.832: that worktree's `node_modules/@cfs/core` holds a local build of 1b,
+> which `npm ci` would undo. At the cutover, rebase it and bump the pin to the 1b beta.
+> **Not run:** the e2e sweep. Until dev has the new API and indexes, every contact, order and organization search
+> from this build is a 404 ("Could not find a field named …"). Seen on dev, and why the API goes first.
+> The contact page and Settings were checked in a browser, light, dark and at phone width, with a stand-in
+> synonym list. The invoices table, a synonym hit and a saved synonym have not been seen against a real server.
+>
+> The main bundle grew 36 KB gzipped (1,250 to 1,286 KB, development-mode builds), the phone library included.
+>
+> **Phase 4 changed 1b:** `phoneCountry` in `core/src/utils/phone.ts` (commit `e32e124e`), because the manager must
+> show the country it read a number as and only that module may know the library. Nothing in Phase 2 or 3 uses it.
 >
 > **Phase 3** is two commits in templates, **neither pushed**:
 > - `8ce868f` on `chore/phone-e164-tooling` (worktree `templates/.claude/worktrees/phone-tooling`): the two PII
@@ -22,12 +36,12 @@
 > ⚠️ An open quote or packing-list draft keeps its own copy of the old partials. After the cutover it needs
 > "Update from main", or it prints `+1…`. Two are open: templates PRs 365 and 472. PR 365 also edits `multi-dest.json`.
 >
-> **Phase 1a** is published. **Phase 1b** is commit `d228c40e` on the core branch `hold/contact-names-1b`,
+> **Phase 1a** is published. **Phase 1b** is commits `d228c40e` and `e32e124e` on the core branch `hold/contact-names-1b`,
 > worktree `core/.claude/worktrees/contact-names-1b`. Rebase it onto `beta` before publishing.
 > **Phase 2** is complete in the API worktree `api-cloudrun/.claude/worktrees/contact-names-2` (branch
 > `hold/contact-names-2`), **uncommitted**: its `deno.json` points at the core worktree by `file://`, so the commit
 > hook refuses it until 1b publishes. Before committing, restore `deno.json` and `deno.lock`, then add a
-> `utils/phone` entry and the new pin. **Neither branch is pushed, so both exist on one machine only.**
+> `utils/phone` entry and the new pin. **No hold branch in any repo is pushed, so all four exist on one machine only.**
 >
 > **Tested:** type check and lint pass, and 3,316 hermetic tests. Three fail by design under `file://` pins:
 > `captureFloor`, `lockfileSync`, `referenceCoverage`. The contacts, users, cards, recurrences and tasks integration
@@ -54,6 +68,8 @@
 > - The backfill stamps `updated_at` as well as `updated_by`, so the record does not show the migration as its
 >   last editor at an older date.
 > - A merge refreshes the indexes every time, because a resumed merge cannot tell whether it gained a name.
+> - On the contact page, adding a name needs no edit mode; removing one does, and asks to confirm.
+> - "Everyone named X" cannot be saved until the affected contacts are shown, so it is blocked if that search fails.
 >
 > **Learned:** `audit:reparse --core=` needs `libphonenumber-js/min` in the API's import map, so run it from the API
 > worktree. Newly captured template fixtures carry E.164 phones, so they print as `+1…` until the held Phase 3 commit lands.
@@ -62,7 +78,7 @@
 
 ## START HERE
 
-This spec adds two ways to find a person by another name, and gives every stored phone one format, in the same cutover. Phases 1 to 3 are built. Continue with Phase 4 (manager). First command:
+This spec adds two ways to find a person by another name, and gives every stored phone one format, in the same cutover. Phases 1 to 4 are built. Continue with Phase 5 (the cutover), once the owner has picked a date. First command:
 
 ```sh
 git -C ~/cfs/api-cloudrun/.claude/worktrees/contact-names-2 status --short   # Phase 2, uncommitted: do not clean it
@@ -363,12 +379,12 @@ Without this phase, quotes and packing lists print `+13125550142`.
 **Skills:** `cfs-skills:cfs-auth`, `manager:data-layer`, `manager:design-system`, `manager:testing-conventions`, `manager:manager-gates`
 **Read (not auto-loaded from here):** `core/CLAUDE.md`
 
-- [ ] Contact page lines and the inline choice — proof: component tests for every row of the rules table
-- [ ] Settings section, plus the `manager/firestore.rules` read grant — proof: the rules test
-- [ ] Phone field calls `parsePhone` on add **and** edit (edit has no check today) and shows the country and number it understood; `formatPhone` everywhere a phone is shown — proof: component tests, including `55 1234 5678`
-- [ ] The merge dialog (`manager/src/components/contacts/ContactMerge.tsx`) shows alternates and offers the removed name, unticked — proof: a component test
-- [ ] Contact page lists the person's invoices beside their orders — proof: a component test
-- [ ] `demote_synonym_match`, and the same phone settings as the API (§ 4 *Search*), in the search wrapper — proof: a test on the request it sends
+- [x] Contact page lines and the inline choice — proof: component tests for every row of the rules table
+- [x] Settings section, plus the `manager/firestore.rules` read grant — proof: the rules test
+- [x] Phone field calls `parsePhone` on add **and** edit (edit has no check today) and shows the country and number it understood; `formatPhone` everywhere a phone is shown — proof: component tests, including `55 1234 5678`
+- [x] The merge dialog (`manager/src/components/contacts/ContactMerge.tsx`) shows alternates and offers the removed name, unticked — proof: a component test
+- [x] Contact page lists the person's invoices beside their orders — proof: a component test
+- [x] `demote_synonym_match`, and the same phone settings as the API (§ 4 *Search*), in the search wrapper — proof: a test on the request it sends
 
 ### Phase 5 — cutover
 **Launch from:** `api-cloudrun/`
@@ -394,7 +410,7 @@ Without this phase, quotes and packing lists print `+13125550142`.
 5. [ ] Load the starting synonyms (seed-name-synonyms.ts, 32 groups, reviewed by the owner 2026-12-13) with a script that writes Firestore and Typesense **directly**. The window refuses writes through the API.
 6. [ ] Rebuild the indexes from a checkout of the released tag, with prod's Typesense host and key: call `syncTypesenseCollections()`, then `runReindexWorker(alias)` for each alias. Not through the hourly job or the admin route: the window pauses or refuses both. The order matters, because the worker builds whatever hash the sync last stored. Proof: `intended_hash == schema_hash` for each rebuilt index.
 7. [ ] Run the checks below.
-8. [ ] Publish the templates, then release the manager. Templates: rebase `hold/contact-names-3`, bump every core pin, open the PR and merge it once its checks pass. Then bring the open quote and packing-list drafts up to date with main.
+8. [ ] Publish the templates, then release the manager (rebase `hold/contact-names-4` and bump its core pin first, in dev as well as here). Templates: rebase `hold/contact-names-3`, bump every core pin, open the PR and merge it once its checks pass. Then bring the open quote and packing-list drafts up to date with main.
 9. [ ] Clear what the rewrite queued, following the same step in the custody record: purge the five Xero queues that step 2 drained, and in the others delete only tasks created during the window. **Never purge `xeroWebhookQueue`:** those are real payments. Proof: every queue empty apart from that one.
 10. [ ] Close the window: `--off --write`. `--off` never purges, so anything left runs now.
 
@@ -461,5 +477,5 @@ Written **after** the cutover is verified, from the code as shipped. Written ear
 4. ~~`libphonenumber-js` behavior above comes from its source and documentation.~~ Settled by running it in Phase 1a.
 
 ## Context recommendation
-**Context:** CLEAR CONTEXT — this plan and the two worktrees carry everything; Phase 2 reads different files.
+**Context:** CLEAR CONTEXT — this plan and the four worktrees carry everything; Phase 5 reads different files.
 **Execute with:** opus — a missing composed name or a wrong cutover order fails silently and passes type checks.
