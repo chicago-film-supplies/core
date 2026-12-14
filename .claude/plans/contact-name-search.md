@@ -1,14 +1,15 @@
 # Contacts: alternate names, name synonyms and phone numbers
 
-**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, templates, manager) • **Status:** Phase 1 built; 1b held on a branch. Phase 2 started
+**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, templates, manager) • **Status:** in-progress (Phase 1 built, 1b held on a branch; Phase 2 started)
 **Reviewed:** 2026-12-13, against core `b7e157cb`, by four read-only conformance passes (names: schema and permissions, indexes and rollout; phones: schema and validation, invoice index and backfill). Their corrections are included.
 **Origin:** a contact review in which one person appeared as "Nate" in CFS and "Nathan" everywhere else. A production search for "Nathan" returns 0 contacts.
 **Related:** `core/src/schemas/contact.ts`, `core/src/schemas/typesense/contacts.ts`, `api-cloudrun/src/lib/typesenseTranslate.ts`, `api-cloudrun/src/lib/organizationNameIndex.ts`, `api-cloudrun/src/services/reindexTypesense.ts`
 
-> ## ⚠️ STATUS UPDATE 2026-12-14: Phase 1b is built and held; Phase 2 is started and uncommitted
+> ## ⚠️ STATUS UPDATE 2026-12-13 (night): Phase 1b is built and held; Phase 2 is started and uncommitted
 >
 > **Phase 1a** is published. **Phase 1b** is commit `d228c40e` on the core branch `hold/contact-names-1b`,
 > worktree `core/.claude/worktrees/contact-names-1b`. Every core gate passes. Rebase it onto `beta` before publishing.
+> **The branch is not pushed**, so it and the Phase 2 work exist on one machine only.
 >
 > **Phase 2, partly written:** the API worktree `api-cloudrun/.claude/worktrees/contact-names-2` (branch
 > `hold/contact-names-2`) holds **uncommitted** work. Its `deno.json` points at the core worktree by `file://`, so
@@ -34,6 +35,8 @@
 > - Newly captured template fixtures carry E.164 phones, so they print as `+1…` until Phase 3.
 >
 > **Not tested:** the new index configs against a real Typesense. The dev rehearsal in Phase 5 is the first time.
+>
+> **Context recommendation, reaffirmed:** CLEAR CONTEXT, execute with opus.
 
 ## START HERE
 
@@ -304,8 +307,8 @@ Add `phones_str` to both PII lists beside `alternate_names`.
 - [x] The API consumer written against local core before publishing, both the read and the write side: the contact writers, the merge, the index composer and `phones_str`, the synonym links and the `name-synonyms` service
 
 ### Phase 2 — API
-**Launch from:** `api-cloudrun/`
-**Skills:** `cfs-skills:cfs-release-order`, `cfs-skills:cfs-auth`, `cfs-skills:cfs-worktrees`, `cfs-skills:cfs-order-projections`, `api-cloudrun:organization-tree`, `api-cloudrun:write-path-invariants`, `api-cloudrun:firestore-transactions`, `api-cloudrun:cfs-testing`, `api-cloudrun:logging-propagation`, `api-cloudrun:infra-releases`
+**Launch from:** `api-cloudrun/`, then work in `api-cloudrun/.claude/worktrees/contact-names-2`, never in the main checkout
+**Skills:** `cfs-skills:cfs-release-order`, `cfs-skills:cfs-auth`, `cfs-skills:cfs-worktrees`, `cfs-skills:cfs-order-projections`, `api-cloudrun:organization-tree`, `api-cloudrun:write-path-invariants`, `api-cloudrun:firestore-transactions`, `api-cloudrun:cfs-testing`, `api-cloudrun:logging-propagation`, `api-cloudrun:infra-releases`, `api-cloudrun:templates`
 **Read (not auto-loaded from here):** `core/CLAUDE.md`
 
 **Already written in the worktree, with no integration test yet:** the contact writers, the merge's optional alternate and preview, the composer (src/lib/contactAlternates.ts, in that worktree only) and its translation, the `phones_str` producer, `syncSynonyms` with several sets, the hash, the `name-synonyms` service and the `phone` template helper. **Not started:** the refresh after an alternate changes, the `name-synonyms` routes, the search options in § 3 and § 4, the hourly push, the log filter, the ratchet and the scripts.
@@ -319,8 +322,8 @@ Add `phones_str` to both PII lists beside `alternate_names`.
 - [ ] `name-synonyms` routes and service — proof: create, update, delete, duplicate group refused, word shared by two groups allowed
 - [ ] `syncSynonyms` links several sets — proof: products keeps its four groups after a rebuild
 - [ ] The hourly sync re-pushes the synonym set — proof: delete the set in dev, run the job, set restored
-- [ ] A ratchet that every alternates write calls the refresh, modeled on `api-cloudrun/tests/unit/organizationNameIndexCoverage.test.ts`
-- [ ] Scripts, dry-run by default: the alternates and phone backfill (dev, `test` and prod), with the PDF fingerprint update, the direct loader for the starting synonyms, and the rebuild runner
+- [ ] A ratchet that every alternates write calls the refresh, modeled on `api-cloudrun/tests/unit/organizationNameIndexCoverage.test.ts` — proof: it fails when one call is removed
+- [ ] Scripts, dry-run by default: the alternates and phone backfill (dev, `test` and prod), with the PDF fingerprint update, the direct loader for the starting synonyms, and the rebuild runner — proof: a dry run against dev lists 0 phones that do not convert, and after `--write` on the `test` database a second dry run lists nothing to change
 
 ### Phase 3 — templates
 **Launch from:** `templates/`
@@ -343,7 +346,7 @@ Without this phase, quotes and packing lists print `+13125550142`.
 - [ ] Settings section, plus the `manager/firestore.rules` read grant — proof: the rules test
 - [ ] Phone field calls `parsePhone` on add **and** edit (edit has no check today) and shows the country and number it understood; `formatPhone` everywhere a phone is shown — proof: component tests, including `55 1234 5678`
 - [ ] The merge dialog (`manager/src/components/contacts/ContactMerge.tsx`) shows alternates and offers the removed name, unticked — proof: a component test
-- [ ] Contact page lists the person's invoices beside their orders
+- [ ] Contact page lists the person's invoices beside their orders — proof: a component test
 - [ ] `demote_synonym_match` in the search wrapper — proof: a test on the request it sends
 
 ### Phase 5 — cutover
