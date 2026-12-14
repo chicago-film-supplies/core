@@ -1,33 +1,46 @@
 # Contacts: alternate names, name synonyms and phone numbers
 
-**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, templates, manager) • **Status:** Phase 1a done in core; 1b not started
+**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, templates, manager) • **Status:** Phase 1 built; 1b held on a branch. Phase 2 started
 **Reviewed:** 2026-12-13, against core `b7e157cb`, by four read-only conformance passes (names: schema and permissions, indexes and rollout; phones: schema and validation, invoice index and backfill). Their corrections are included.
 **Origin:** a contact review in which one person appeared as "Nate" in CFS and "Nathan" everywhere else. A production search for "Nathan" returns 0 contacts.
 **Related:** `core/src/schemas/contact.ts`, `core/src/schemas/typesense/contacts.ts`, `api-cloudrun/src/lib/typesenseTranslate.ts`, `api-cloudrun/src/lib/organizationNameIndex.ts`, `api-cloudrun/src/services/reindexTypesense.ts`
 
-> ## ⚠️ STATUS UPDATE 2026-12-13 (late) — Phase 1a is built; next is 1b, on a held branch
+> ## ⚠️ STATUS UPDATE 2026-12-14: Phase 1b is built and held; Phase 2 is started and uncommitted
 >
-> **Done:** `parsePhone`, `formatPhone` and their shared case file, core's privacy filters and fake-phone
-> generator, the `emails` docblock, `parsePhone` in the contact merge, and the test fixtures. The library was
-> run, not only read: 38 cases agree under Deno, Node and a Vite bundle (about 35 KB gzipped).
+> **Phase 1a** is published. **Phase 1b** is commit `d228c40e` on the core branch `hold/contact-names-1b`,
+> worktree `core/.claude/worktrees/contact-names-1b`. Every core gate passes. Rebase it onto `beta` before publishing.
+>
+> **Phase 2, partly written:** the API worktree `api-cloudrun/.claude/worktrees/contact-names-2` (branch
+> `hold/contact-names-2`) holds **uncommitted** work. Its `deno.json` points at the core worktree by `file://`, so
+> the commit hook refuses it until 1b publishes. It type-checks and lints, and 3,300 unit tests pass. Three fail
+> by design under `file://` pins: `captureFloor`, `lockfileSync`, `referenceCoverage`. **No integration test has
+> been run.** Before committing, restore `deno.json` and `deno.lock`, then add a `utils/phone` entry and the new pin.
+>
+> **Measured** (`audit:reparse` with the held core, production and dev): the failures are exactly what the
+> backfill fixes. All 544 production contacts lack the key, and 66 phones (46 on contacts, 20 on organizations)
+> are in an older format, with their copies on 29 orders, 29 fulfillments, 27 invoices and 62 cards.
 >
 > **Learned:**
-> - Mexico's retired `+52 1 …` form is **refused** as too long. The library keeps the extra `1`, and no rule
->   here drops it.
-> - `1111111111` and `5550123456` are accepted. Only length is checked (`isPossible()`).
+> - The compiler named the five contact writers § 1 predicts, and no others.
+> - Create, update and merge must all drop an alternate equal to the name, so core has `withoutOwnName`.
+> - `phoneSearchForms` and `phoneSearchQuery` live in core, because only `core/src/utils/phone.ts` may know the
+>   library. `phoneSearchQuery` is the query reduction in § 4; both search callers use it. It returns `null` for
+>   `1706-2` and `1500.00`, which are searched in the same box.
+> - **No new log event.** `sync_error`, `typesense_synonyms_synced` and `typesense_sync_synonyms_failed` cover it.
+> - The invoices table gains two optional columns, Delivery Contact and Collection Contact. A field is only
+>   searched when a column covers it.
+> - `audit:reparse --core=` needs `libphonenumber-js/min` in the API's import map. Run it from the API worktree.
+> - Mexico's retired `+52 1 …` form is refused as too long. `1111111111` is accepted: only length is checked.
 > - Newly captured template fixtures carry E.164 phones, so they print as `+1…` until Phase 3.
-> - Adding `phone` to `ALWAYS_ON_UTIL_NAMESPACES` is **not** in 1a. The API must inject the namespace in the
->   same pin bump. It can ship before the cutover, because `formatPhone` leaves older formats alone.
-> - `templates/scripts/lint-pii.ts` and `templates/scripts/scan-fixture-history.ts` had no checkbox. Phase 3 has one now.
 >
-> Contact merging is live and the contact import is in. The context recommendation below still stands.
+> **Not tested:** the new index configs against a real Typesense. The dev rehearsal in Phase 5 is the first time.
 
 ## START HERE
 
-This spec adds two ways to find a person by another name, and gives every stored phone one format, in the same cutover. Phase 1a is published. Start with Phase 1b. First command:
+This spec adds two ways to find a person by another name, and gives every stored phone one format, in the same cutover. Phase 1 is built. Continue with Phase 2, in the API worktree named above. First command:
 
 ```sh
-git show origin/beta:CLAUDE.md   # from core/
+git -C ~/cfs/api-cloudrun/.claude/worktrees/contact-names-2 status --short
 ```
 
 | Piece | What it is | Where it lives |
@@ -277,29 +290,32 @@ Add `phones_str` to both PII lists beside `alternate_names`.
 - **1a, published as soon as it is done.** Nothing in it refuses a document or an input that is accepted today: `parsePhone` and `formatPhone`, the privacy filters and the fake-phone generator, the converted fixtures, the `emails` docblock, and `parsePhone` in place of the private `phoneKey` in `core/src/utils/contact-merge.ts`.
 - **1b, held on a branch until the cutover is scheduled.** Everything else below. Phases 2 to 4 are written against it locally. Pick a branch name that does not publish to JSR (`cfs-skills:cfs-worktrees`).
 
-- [ ] `combineContacts` merges alternates (`phoneKey` went in 1a) — proof: `deno task test`, with a case for each record's alternates, one equal to the kept name, and combining twice
-- [ ] `alternate_names` on the contact document and inputs, with the fold helper and refine — proof: `deno task test`, with one case each for a duplicate, a case-only duplicate, and an entry equal to `name`
+- [x] `combineContacts` merges alternates (`phoneKey` went in 1a) — proof: `deno task test`, with a case for each record's alternates, one equal to the kept name, and combining twice
+- [x] `alternate_names` on the contact document and inputs, with the fold helper and refine — proof: `deno task test`, with one case each for a duplicate, a case-only duplicate, and an entry equal to `name`
 - [x] Docblock on `Contact.emails` stating that the first entry is primary
-- [ ] `name-synonyms` schema, inputs, registry entries, permissions, log events and propagation ids — proof: `deno task check`
+- [x] `name-synonyms` schema, inputs, registry entries, permissions and propagation ids — proof: `deno task check`
 - [x] `parsePhone` and `formatPhone` (`core/src/utils/phone.ts`, cases in `core/src/utils/phone-cases.ts`) — proof: one shared case file run in Deno and in the manager's test build: every current format, the hidden character, UK `(0)`, Italy, Mexico with and without the old `1`, Argentina, `011`, too short, too long, letters, an extension, `;phone-context=`, and parsing twice
 - [x] Core's privacy filters and the fake-phone generator recognize E.164 (the API log filter is Phase 2, the templates scripts Phase 3) — proof: a test that `+13125550142` is masked, and one that the generator's output passes `Phone`
 - [x] Test fixtures converted across core, api-cloudrun and manager, and an E.164 candidate in `core/src/schemas/testing.ts`
-- [ ] `Phone` tightened and `PhoneInput` added on every input, cards and recurrences included — proof: a test that no stored phone converts, and `audit:reparse` listing exactly the documents the backfill will fix
-- [ ] Typesense configs: alternates on six indexes, contact names on invoices, `phones_str` on two, `synonym_sets`, version bumps — proof: `core/tests/typesenseFieldCoverage.test.ts`, with the composed fields in its `DERIVED_FIELDS`
-- [ ] `getQueryByStringFields` includes alternates for all six indexes, and contact names on invoices, and `getQueryByNumberFields` includes `phones_str` — proof: a test asserting both lists
-- [ ] New symbols exported from `core/src/schemas/mod.ts` — proof: `deno eval` that references each one
-- [ ] The API consumer written against local core before publishing, both the read and the write side
+- [x] `Phone` tightened and `PhoneInput` added on every input, cards and recurrences included — proof: a test that no stored phone converts, and `audit:reparse` listing exactly the documents the backfill will fix
+- [x] Typesense configs: alternates on six indexes, contact names on invoices, `phones_str` on two, `synonym_sets`, version bumps — proof: `core/tests/typesenseFieldCoverage.test.ts`, with the composed fields in its `DERIVED_FIELDS`
+- [x] `getQueryByStringFields` includes alternates for all six indexes, and contact names on invoices, and `getQueryByNumberFields` includes `phones_str` — proof: a test asserting both lists
+- [x] New symbols exported from `core/src/schemas/mod.ts` — proof: `deno eval` that references each one
+- [x] The API consumer written against local core before publishing, both the read and the write side: the contact writers, the merge, the index composer and `phones_str`, the synonym links and the `name-synonyms` service
 
 ### Phase 2 — API
 **Launch from:** `api-cloudrun/`
 **Skills:** `cfs-skills:cfs-release-order`, `cfs-skills:cfs-auth`, `cfs-skills:cfs-worktrees`, `cfs-skills:cfs-order-projections`, `api-cloudrun:organization-tree`, `api-cloudrun:write-path-invariants`, `api-cloudrun:firestore-transactions`, `api-cloudrun:cfs-testing`, `api-cloudrun:logging-propagation`, `api-cloudrun:infra-releases`
 **Read (not auto-loaded from here):** `core/CLAUDE.md`
 
+**Already written in the worktree, with no integration test yet:** the contact writers, the merge's optional alternate and preview, the composer (src/lib/contactAlternates.ts, in that worktree only) and its translation, the `phones_str` producer, `syncSynonyms` with several sets, the hash, the `name-synonyms` service and the `phone` template helper. **Not started:** the refresh after an alternate changes, the `name-synonyms` routes, the search options in § 3 and § 4, the hourly push, the log filter, the ratchet and the scripts.
+
 - [ ] Contact writers supply and validate `alternate_names` — proof: `deno task test --only tests/integration/contacts/contacts.test.ts`
 - [ ] The contact merge takes an optional alternate, previews the combined list, and refreshes the indexes — proof: an integration test where the removed record had an alternate and the survivor is on a completed order
 - [ ] Composer and refresh — proof: a test that adds an alternate to a contact on a **completed** order and finds the order document re-indexed with it, and one where the contacts read is empty and indexing throws
+- [ ] The API search sets `demote_synonym_match`, reduces a phone query with `phoneSearchQuery`, and turns typos off for `phones_str` — proof: a test on the request it sends
 - [ ] The log filter masks E.164, released **before** the backfill — proof: a unit test on free text
-- [ ] `phones_str` producer — proof: unit cases for a US and a UK number
+- [x] `phones_str` producer — proof: unit cases for a US and a UK number
 - [ ] `name-synonyms` routes and service — proof: create, update, delete, duplicate group refused, word shared by two groups allowed
 - [ ] `syncSynonyms` links several sets — proof: products keeps its four groups after a rebuild
 - [ ] The hourly sync re-pushes the synonym set — proof: delete the set in dev, run the job, set restored
@@ -313,7 +329,7 @@ Add `phones_str` to both PII lists beside `alternate_names`.
 
 Without this phase, quotes and packing lists print `+13125550142`.
 
-- [ ] A `phone` helper namespace for templates: `core/src/schemas/template-context.ts`, `api-cloudrun/src/lib/templates/eta.ts`, `templates/scripts/preview.ts`, and the regenerated helper list — proof: `check:generated`. The core and API halves land with Phases 1 and 2
+- [ ] A `phone` helper namespace for templates: `core/src/schemas/template-context.ts`, `api-cloudrun/src/lib/templates/eta.ts`, `templates/scripts/preview.ts`, and the regenerated helper list — proof: `check:generated`. The core and API halves are written
 - [ ] Both partials print through it — proof: a render of one old-format and one E.164 phone, both reading `(312) 555-0142`
 - [ ] `templates/scripts/lint-pii.ts` and `templates/scripts/scan-fixture-history.ts` recognize E.164, as a finding and as a masked value
 - [ ] Fixtures converted (`templates/fixtures/quote/multi-dest.json` and two packing-list fixtures) and goldens reviewed — proof: the fixture check and the template checks pass on the new pin
@@ -421,5 +437,5 @@ Written **after** the cutover is verified, from the code as shipped. Written ear
 4. ~~`libphonenumber-js` behavior above comes from its source and documentation.~~ Settled by running it in Phase 1a.
 
 ## Context recommendation
-**Context:** CLEAR CONTEXT — the spec carries the measurements, and the planning session was mostly research.
+**Context:** CLEAR CONTEXT — this plan and the two worktrees carry everything; Phase 2 reads different files.
 **Execute with:** opus — a missing composed name or a wrong cutover order fails silently and passes type checks.
