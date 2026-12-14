@@ -375,7 +375,7 @@ Without this phase, quotes and packing lists print `+13125550142`.
 2. [ ] Open the window: `api-cloudrun/scripts/maintenance.ts --env=prod --on --write`.
 3. [ ] Release the API. It goes **before** the manager: the manager searches every declared column, and Typesense rejects a search naming a field the live index lacks. The `requires-manager` check will be red for this release. It is advisory; say so on the PR. Then seed the roles with the new permissions (`api-cloudrun/scripts/seed-rbac.ts --write`).
 4. [ ] Backfill alternates (`[]` on every contact) and phones (every stored copy). Proof: `audit:reparse` reports 0 failures across all collections, and 0 saved quote or invoice PDFs changed from current to stale. This must finish before step 6: one contact without the key is rejected and the new index never goes live.
-5. [ ] Load the starting synonyms (seed-name-synonyms.ts, **once the owner has reviewed its 30 pairs**) with a script that writes Firestore and Typesense **directly**. The window refuses writes through the API.
+5. [ ] Load the starting synonyms (seed-name-synonyms.ts, 31 groups, reviewed by the owner 2026-12-13) with a script that writes Firestore and Typesense **directly**. The window refuses writes through the API.
 6. [ ] Rebuild the indexes from a checkout of the released tag, with prod's Typesense host and key: call `syncTypesenseCollections()`, then `runReindexWorker(alias)` for each alias. Not through the hourly job or the admin route: the window pauses or refuses both. The order matters, because the worker builds whatever hash the sync last stored. Proof: `intended_hash == schema_hash` for each rebuilt index.
 7. [ ] Run the checks below.
 8. [ ] Publish the templates, then release the manager.
