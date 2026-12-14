@@ -1,49 +1,56 @@
 # Contacts: alternate names, name synonyms and phone numbers
 
-**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, templates, manager) • **Status:** in-progress (Phase 1 built, 1b held on a branch; Phase 2 started)
+**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, templates, manager) • **Status:** in-progress (Phases 1 and 2 built, 1b and 2 held; Phase 3 next)
 **Reviewed:** 2026-12-13, against core `b7e157cb`, by four read-only conformance passes (names: schema and permissions, indexes and rollout; phones: schema and validation, invoice index and backfill). Their corrections are included.
 **Origin:** a contact review in which one person appeared as "Nate" in CFS and "Nathan" everywhere else. A production search for "Nathan" returns 0 contacts.
 **Related:** `core/src/schemas/contact.ts`, `core/src/schemas/typesense/contacts.ts`, `api-cloudrun/src/lib/typesenseTranslate.ts`, `api-cloudrun/src/lib/organizationNameIndex.ts`, `api-cloudrun/src/services/reindexTypesense.ts`
 
-> ## ⚠️ STATUS UPDATE 2026-12-13 (night): Phase 1b is built and held; Phase 2 is started and uncommitted
+> ## ⚠️ STATUS UPDATE 2026-12-13 (late): Phase 2 is built, and held uncommitted with Phase 1b
 >
 > **Phase 1a** is published. **Phase 1b** is commit `d228c40e` on the core branch `hold/contact-names-1b`,
-> worktree `core/.claude/worktrees/contact-names-1b`. Every core gate passes. Rebase it onto `beta` before publishing.
-> **The branch is not pushed**, so it and the Phase 2 work exist on one machine only.
+> worktree `core/.claude/worktrees/contact-names-1b`. Rebase it onto `beta` before publishing.
+> **Phase 2** is complete in the API worktree `api-cloudrun/.claude/worktrees/contact-names-2` (branch
+> `hold/contact-names-2`), **uncommitted**: its `deno.json` points at the core worktree by `file://`, so the commit
+> hook refuses it until 1b publishes. Before committing, restore `deno.json` and `deno.lock`, then add a
+> `utils/phone` entry and the new pin. **Neither branch is pushed, so both exist on one machine only.**
 >
-> **Phase 2, partly written:** the API worktree `api-cloudrun/.claude/worktrees/contact-names-2` (branch
-> `hold/contact-names-2`) holds **uncommitted** work. Its `deno.json` points at the core worktree by `file://`, so
-> the commit hook refuses it until 1b publishes. It type-checks and lints, and 3,300 unit tests pass. Three fail
-> by design under `file://` pins: `captureFloor`, `lockfileSync`, `referenceCoverage`. **No integration test has
-> been run.** Before committing, restore `deno.json` and `deno.lock`, then add a `utils/phone` entry and the new pin.
+> **Tested:** type check and lint pass, and 3,316 hermetic tests. Three fail by design under `file://` pins:
+> `captureFloor`, `lockfileSync`, `referenceCoverage`. The contacts, users, cards, recurrences and tasks integration
+> suites pass. Four organizations steps fail because they copy unconverted contacts out of the `test` database; with
+> the key added to the copies, that file passes. **The full suite has not been run.**
 >
-> **Measured** (`audit:reparse` with the held core, production and dev): the failures are exactly what the
-> backfill fixes. All 544 production contacts lack the key, and 66 phones (46 on contacts, 20 on organizations)
-> are in an older format, with their copies on 29 orders, 29 fulfillments, 27 invoices and 62 cards.
+> **Backfill dry run:** 0 problems on dev `(default)` and on `test`. Production has not been dry-run with this script.
+> **The `test` database was not converted or given the new permissions**, because `main`'s tests use it and would
+> refuse the converted contacts. Both are Phase 5 steps.
 >
-> **Learned:**
-> - The compiler named the five contact writers § 1 predicts, and no others.
-> - Create, update and merge must all drop an alternate equal to the name, so core has `withoutOwnName`.
-> - `phoneSearchForms` and `phoneSearchQuery` live in core, because only `core/src/utils/phone.ts` may know the
->   library. `phoneSearchQuery` is the query reduction in § 4; both search callers use it. It returns `null` for
->   `1706-2` and `1500.00`, which are searched in the same box.
-> - **No new log event.** `sync_error`, `typesense_synonyms_synced` and `typesense_sync_synonyms_failed` cover it.
-> - The invoices table gains two optional columns, Delivery Contact and Collection Contact. A field is only
->   searched when a column covers it.
-> - `audit:reparse --core=` needs `libphonenumber-js/min` in the API's import map. Run it from the API worktree.
-> - Mexico's retired `+52 1 …` form is refused as too long. `1111111111` is accepted: only length is checked.
-> - Newly captured template fixtures carry E.164 phones, so they print as `+1…` until Phase 3.
+> **Measured on a local Typesense 30.2:**
+> - 🔴 **While a linked synonym set does not exist, every search on every collection linked to it is a 404.** Never
+>   delete `person-names`. To empty it, push no groups; an empty set is accepted.
+> - Linking a set that does not exist is also a 404, so the API pushes the set before each link.
+> - Typos must be off on `phones` as well as `phones_str`. With only the second, a number nobody has returns
+>   somebody else's.
+> - Typesense reads 4 prefix candidates by default: "312" found 10 of 402 numbers, and all 402 with
+>   `max_candidates: 1000`.
+> - `num_typos` takes one value per `query_by` field, and any other count is a 400.
 >
-> **Not tested:** the new index configs against a real Typesense. The dev rehearsal in Phase 5 is the first time.
+> **Changed from the design below:**
+> - One document's sync reads the alternates of the contacts it names, uncached. A 60 s cache on another instance
+>   would put old names back over rows a merge had just refreshed. Rebuilds still read the whole collection.
+> - The backfill stamps `updated_at` as well as `updated_by`, so the record does not show the migration as its
+>   last editor at an older date.
+> - A merge refreshes the indexes every time, because a resumed merge cannot tell whether it gained a name.
+>
+> **Learned:** `audit:reparse --core=` needs `libphonenumber-js/min` in the API's import map, so run it from the API
+> worktree. Newly captured template fixtures carry E.164 phones, so they print as `+1…` until Phase 3.
 >
 > **Context recommendation, reaffirmed:** CLEAR CONTEXT, execute with opus.
 
 ## START HERE
 
-This spec adds two ways to find a person by another name, and gives every stored phone one format, in the same cutover. Phase 1 is built. Continue with Phase 2, in the API worktree named above. First command:
+This spec adds two ways to find a person by another name, and gives every stored phone one format, in the same cutover. Phases 1 and 2 are built. Continue with Phase 3 (templates), then Phase 4 (manager). First command:
 
 ```sh
-git -C ~/cfs/api-cloudrun/.claude/worktrees/contact-names-2 status --short
+git -C ~/cfs/api-cloudrun/.claude/worktrees/contact-names-2 status --short   # Phase 2, uncommitted: do not clean it
 ```
 
 | Piece | What it is | Where it lives |
@@ -241,7 +248,7 @@ Add `phones_str` to both PII lists beside `alternate_names`.
 
 - Add `phones_str` (`string[]`) to contacts and organizations, built at index time: the full digits, the national digits, the last seven and the last four.
 - `_str` has meant "mirror of a numeric field" until now. This extends it on purpose, so it needs its own producer and `DERIVED_FIELDS` entries.
-- Typos off for this field, and enough prefix candidates that an area code returns every match. Both are query settings, made in the same two places as `demote_synonym_match`.
+- Typos off for this field **and for `phones`**, and `max_candidates: 1000` on a query with no letters so an area code returns every match. Both are query settings, made in the same two places as `demote_synonym_match`. The API's version is `searchTextParams` in api-cloudrun/src/lib/searchableCollections.ts (in the Phase 2 worktree); the manager must send the same.
 - A query with no letters that looks like a phone is reduced to digits before it is sent. Matching `+1 312 555 0142` otherwise depends on Typesense joining the pieces, which is untested.
 - `getQueryByNumberFields` admits `string[]`. That also brings in `invoices.number_orders_str`, so typing an order number finds its invoices.
 
@@ -311,19 +318,17 @@ Add `phones_str` to both PII lists beside `alternate_names`.
 **Skills:** `cfs-skills:cfs-release-order`, `cfs-skills:cfs-auth`, `cfs-skills:cfs-worktrees`, `cfs-skills:cfs-order-projections`, `api-cloudrun:organization-tree`, `api-cloudrun:write-path-invariants`, `api-cloudrun:firestore-transactions`, `api-cloudrun:cfs-testing`, `api-cloudrun:logging-propagation`, `api-cloudrun:infra-releases`, `api-cloudrun:templates`
 **Read (not auto-loaded from here):** `core/CLAUDE.md`
 
-**Already written in the worktree, with no integration test yet:** the contact writers, the merge's optional alternate and preview, the composer (src/lib/contactAlternates.ts, in that worktree only) and its translation, the `phones_str` producer, `syncSynonyms` with several sets, the hash, the `name-synonyms` service and the `phone` template helper. **Not started:** the refresh after an alternate changes, the `name-synonyms` routes, the search options in § 3 and § 4, the hourly push, the log filter, the ratchet and the scripts.
-
-- [ ] Contact writers supply and validate `alternate_names` — proof: `deno task test --only tests/integration/contacts/contacts.test.ts`
-- [ ] The contact merge takes an optional alternate, previews the combined list, and refreshes the indexes — proof: an integration test where the removed record had an alternate and the survivor is on a completed order
-- [ ] Composer and refresh — proof: a test that adds an alternate to a contact on a **completed** order and finds the order document re-indexed with it, and one where the contacts read is empty and indexing throws
-- [ ] The API search sets `demote_synonym_match`, reduces a phone query with `phoneSearchQuery`, and turns typos off for `phones_str` — proof: a test on the request it sends
-- [ ] The log filter masks E.164, released **before** the backfill — proof: a unit test on free text
+- [x] Contact writers supply and validate `alternate_names` — proof: `deno task test --only tests/integration/contacts/contacts.test.ts`
+- [x] The contact merge takes an optional alternate, previews the combined list, and refreshes the indexes — proof: an integration test where the removed record had an alternate and the survivor is on a completed order
+- [x] Composer and refresh — proof: a test that adds an alternate to a contact on a **completed** order and finds the order document re-indexed with it, and one where the contacts read is empty and indexing throws
+- [x] The API search sets `demote_synonym_match`, reduces a phone query with `phoneSearchQuery`, and turns typos off for `phones_str` — proof: a test on the request it sends
+- [x] The log filter masks E.164, released **before** the backfill — proof: a unit test on free text
 - [x] `phones_str` producer — proof: unit cases for a US and a UK number
-- [ ] `name-synonyms` routes and service — proof: create, update, delete, duplicate group refused, word shared by two groups allowed
-- [ ] `syncSynonyms` links several sets — proof: products keeps its four groups after a rebuild
-- [ ] The hourly sync re-pushes the synonym set — proof: delete the set in dev, run the job, set restored
-- [ ] A ratchet that every alternates write calls the refresh, modeled on `api-cloudrun/tests/unit/organizationNameIndexCoverage.test.ts` — proof: it fails when one call is removed
-- [ ] Scripts, dry-run by default: the alternates and phone backfill (dev, `test` and prod), with the PDF fingerprint update, the direct loader for the starting synonyms, and the rebuild runner — proof: a dry run against dev lists 0 phones that do not convert, and after `--write` on the `test` database a second dry run lists nothing to change
+- [x] `name-synonyms` routes and service — proof: create, update, delete, duplicate group refused, word shared by two groups allowed
+- [x] `syncSynonyms` links several sets — proof: products keeps its four groups after a rebuild
+- [x] The hourly sync re-pushes the synonym set — proof: the sync test sees the push on every pass. Do not prove it by deleting the set: that breaks search until the job runs
+- [x] A ratchet that every alternates write calls the refresh, modeled on `api-cloudrun/tests/unit/organizationNameIndexCoverage.test.ts` — proof: it fails when one call is removed
+- [x] Scripts, dry-run by default: the alternates and phone backfill (dev, `test` and prod), with the PDF fingerprint update, the direct loader for the starting synonyms, and the rebuild runner — proof: a dry run against dev lists 0 phones that do not convert. The scripts are backfill-contact-names-phones.ts, seed-name-synonyms.ts and rebuild-typesense-indexes.ts
 
 ### Phase 3 — templates
 **Launch from:** `templates/`
@@ -347,7 +352,7 @@ Without this phase, quotes and packing lists print `+13125550142`.
 - [ ] Phone field calls `parsePhone` on add **and** edit (edit has no check today) and shows the country and number it understood; `formatPhone` everywhere a phone is shown — proof: component tests, including `55 1234 5678`
 - [ ] The merge dialog (`manager/src/components/contacts/ContactMerge.tsx`) shows alternates and offers the removed name, unticked — proof: a component test
 - [ ] Contact page lists the person's invoices beside their orders — proof: a component test
-- [ ] `demote_synonym_match` in the search wrapper — proof: a test on the request it sends
+- [ ] `demote_synonym_match`, and the same phone settings as the API (§ 4 *Search*), in the search wrapper — proof: a test on the request it sends
 
 ### Phase 5 — cutover
 **Launch from:** `api-cloudrun/`
@@ -359,7 +364,7 @@ Without this phase, quotes and packing lists print `+13125550142`.
 **Before the prod window, in dev:**
 
 - [ ] Publish Phase 1b. From here until the cutover, no other core change reaches the API or the manager.
-- [ ] Convert the `test` database **before** pushing the API. The pre-push suite reads it, so the push fails otherwise.
+- [ ] Convert the `test` database **before** pushing the API, and seed its roles (`seed-rbac.ts --write`). The pre-push suite reads it, so the push fails otherwise. Proof: a second dry run lists nothing to change. From this point `main`'s older build fails against it.
 - [ ] Pause the `mirror-top-level` trigger from the dev backfill until prod is converted. Each prod contact write replaces the dev document without the new key, and the new dev build then refuses to write it.
 - [ ] Do not leave dev converted and prod unconverted across the Sunday 03:00 reset. It re-imports unconverted contacts.
 - [ ] Rehearse the whole sequence below, rollback included.
@@ -370,7 +375,7 @@ Without this phase, quotes and packing lists print `+13125550142`.
 2. [ ] Open the window: `api-cloudrun/scripts/maintenance.ts --env=prod --on --write`.
 3. [ ] Release the API. It goes **before** the manager: the manager searches every declared column, and Typesense rejects a search naming a field the live index lacks. The `requires-manager` check will be red for this release. It is advisory; say so on the PR. Then seed the roles with the new permissions (`api-cloudrun/scripts/seed-rbac.ts --write`).
 4. [ ] Backfill alternates (`[]` on every contact) and phones (every stored copy). Proof: `audit:reparse` reports 0 failures across all collections, and 0 saved quote or invoice PDFs changed from current to stale. This must finish before step 6: one contact without the key is rejected and the new index never goes live.
-5. [ ] Load the starting synonyms with a script that writes Firestore and Typesense **directly**. The window refuses writes through the API.
+5. [ ] Load the starting synonyms (seed-name-synonyms.ts, **once the owner has reviewed its 30 pairs**) with a script that writes Firestore and Typesense **directly**. The window refuses writes through the API.
 6. [ ] Rebuild the indexes from a checkout of the released tag, with prod's Typesense host and key: call `syncTypesenseCollections()`, then `runReindexWorker(alias)` for each alias. Not through the hourly job or the admin route: the window pauses or refuses both. The order matters, because the worker builds whatever hash the sync last stored. Proof: `intended_hash == schema_hash` for each rebuilt index.
 7. [ ] Run the checks below.
 8. [ ] Publish the templates, then release the manager.
@@ -398,7 +403,7 @@ Without this phase, quotes and packing lists print `+13125550142`.
 
 1. If the manager and templates were released, put them back **first**. A new manager on old indexes searches fields that are not there.
 2. Remove `alternate_names` from every contact. The old build refuses a contact that carries it. Phones can stay converted: E.164 passes the old rule.
-3. Put back the previous API release.
+3. Put back the previous API release. Leave the `person-names` set in Typesense: deleting it while any index links to it breaks search on that index.
 4. Rebuild the indexes from a checkout of the **old** tag, with the same two calls as step 6. The old indexes are deleted once the new ones go live, so there is nothing to switch back to.
 5. Hold `main`, or the next release ships the change again.
 
