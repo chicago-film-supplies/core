@@ -61,6 +61,12 @@ export const DOMAIN_EVENT_MSGS = [
   // quote_repushes, moved_children, resumed, tombstoned, loser_xero_contact }`.
   // Emitted from `api-cloudrun/src/services/organizationMerge.ts`.
   "organization_merged",
+  // An operator merged one contact into another: every reference moved to the
+  // survivor and the removed record was deleted, so this record is what says
+  // where it went. Uids and counts only, never a name or an address.
+  // `{ uid_contact (the survivor), uid_contact_removed, moved_counts, resumed }`.
+  // Emitted from `api-cloudrun/src/services/contactMerge.ts`.
+  "contact_merged",
   "item_path_invariant_failed",
   // An `order.invoices[]` entry disagreed with the invoice document and was
   // converged. `source:"writer"` = a CFS service write repaired a ref a
@@ -345,6 +351,14 @@ export interface DomainEventLogRecord {
    */
   product_uid?: string;
   organization_uid?: string;
+  /** `contact_merged` — the contact that remains. */
+  uid_contact?: string;
+  /** `contact_merged` — the contact that was merged away and deleted. */
+  uid_contact_removed?: string;
+  /** `contact_merged` — documents written, by collection. */
+  moved_counts?: Record<string, number>;
+  /** `contact_merged` — this request finished a merge an earlier one started. */
+  resumed?: boolean;
   /**
    * The recurrence a record is about. Declared rather than left to the index
    * signature below: it is CALLER-supplied, and the #22 ruling is that a
@@ -414,6 +428,10 @@ export const DomainEventLogRecordSchema: z.ZodType<DomainEventLogRecord> = z.obj
   /** @deprecated Use `uid_product`. */
   product_uid: z.string().optional(),
   organization_uid: z.string().optional(),
+  uid_contact: z.string().optional(),
+  uid_contact_removed: z.string().optional(),
+  moved_counts: z.record(z.string(), z.number()).optional(),
+  resumed: z.boolean().optional(),
   store_uid: z.string().optional(),
   recurrence_uid: z.string().optional(),
   document_path: z.string().optional(),

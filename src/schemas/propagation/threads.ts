@@ -365,10 +365,11 @@ const deleteCommentTransaction: TransactionDefinition = {
   ],
 };
 
-// ── merge-organization ──────────────────────────────────────────────
+// ── merge-organization, merge-contact ───────────────────────────────
 //
-// Declared HERE because this file owns what a comment's thread fields mean;
-// the transaction itself is declared in `propagation/organizations.ts`.
+// Declared HERE because this file owns what a comment's thread fields mean; the
+// transactions are declared in `propagation/organizations.ts` and
+// `propagation/contacts.ts`.
 
 const mergeThreadRules: CollectionRule[] = [
   {
@@ -395,6 +396,35 @@ const mergeThreadRules: CollectionRule[] = [
       },
     ],
     transaction: "merge-organization",
+    fields: [
+      { source: ["uid"], target: ["uid_thread"], transform: "the SURVIVOR's thread uid" },
+      { source: ["sources"], target: ["sources"], transform: "the SURVIVOR thread's sources" },
+    ],
+  },
+  {
+    id: "merge-contact:thread-comments-to-survivor",
+    source: "threads",
+    target: "comments",
+    mode: "fan-out",
+    invariant:
+      "When a contact is merged into another, every comment on the removed contact's default thread moves to the survivor's: `uid_thread` and the denormalized `sources[]` are rewritten to the survivor thread's, so property 3 (MIRROR) holds, and the survivor thread's counters grow by the live comments moved. The removed contact's thread is then deleted with it, empty.",
+    enforced_by: [
+      {
+        kind: "test",
+        ref:
+          "api-cloudrun/tests/integration/contacts/contactMerge.test.ts::everything that named the removed contact names the survivor",
+        clause: "the removed contact's comment lands on the survivor's thread, with that thread's `sources[]`.",
+        gates: true,
+      },
+      {
+        kind: "audit",
+        ref: "api-cloudrun/scripts/audit-default-threads.ts",
+        clause:
+          "property 3 (MIRROR) — a moved comment's denormalized sources[] equals its new thread's, and its uid_thread resolves",
+        gates: true,
+      },
+    ],
+    transaction: "merge-contact",
     fields: [
       { source: ["uid"], target: ["uid_thread"], transform: "the SURVIVOR's thread uid" },
       { source: ["sources"], target: ["sources"], transform: "the SURVIVOR thread's sources" },

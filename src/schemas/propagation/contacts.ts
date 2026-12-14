@@ -1,7 +1,8 @@
 /**
- * Contact propagation rules — create and update transactions.
+ * Contact propagation rules — create, update and merge transactions.
  *
- * Traced from: api-cloudrun/src/services/contacts.ts
+ * Traced from: api-cloudrun/src/services/contacts.ts and
+ * api-cloudrun/src/services/contactMerge.ts
  */
 import type {
   CollectionRule,
@@ -10,6 +11,7 @@ import type {
   PropagationModule,
   TransactionDefinition,
 } from "./types.ts";
+import type { RuleId } from "./ids.ts";
 
 // ── What checks these rules ─────────────────────────────────────────
 //
@@ -340,15 +342,245 @@ const updateContactTransaction: TransactionDefinition = {
   ],
 };
 
+// ── merge-contact ───────────────────────────────────────────────────
+//
+// Two records of one person. The operator picks the SURVIVOR; every reference to
+// the REMOVED contact moves to it, and then the removed record is deleted.
+
+const MERGE_CONTACT_TEST =
+  "api-cloudrun/tests/integration/contacts/contactMerge.test.ts";
+
+const MERGE_CONTACT_ENFORCEMENT: EnforcementRef[] = [
+  {
+    kind: "test",
+    ref: MERGE_CONTACT_TEST + "::everything that named the removed contact names the survivor",
+    clause:
+      "a live order, a finished order, a paid invoice, a card and an organization role all name the survivor, the combined record holds both records' details, and the removed contact and its thread are gone.",
+    gates: true,
+  },
+  {
+    kind: "test",
+    ref: MERGE_CONTACT_TEST + "::interrupted after any step, then re-sent, reaches the same end state",
+    clause: "a merge stopped after each step and sent again finishes, with the same documents as an uninterrupted one.",
+    gates: true,
+  },
+  {
+    kind: "audit",
+    ref: "api-cloudrun/scripts/audit-contact-references.ts",
+    clause: "no stored document names a contact that does not exist, over every collection that can name one.",
+    gates: true,
+  },
+];
+
+/** The one invariant every contact-merge rule shares; each rule appends only its own. */
+const MERGE_CONTACT_INVARIANT =
+  "A contact merge moves every reference from the REMOVED contact to the SURVIVOR an operator chose, then deletes the removed record. A document still in play also takes the survivor's current name and phones; a finished one changes the uid and its mirror only, so it still says who was on site. A merge that stops part-way is resumed by sending it again.";
+
+/**
+ * The documents that name a contact on a destination pair. Each is written in one
+ * transaction with the order or purchase its pair came from, so the next edit of
+ * that order or purchase does not read the new contact as an override.
+ */
+function destinationContactRule(
+  id: RuleId,
+  target:
+    | "orders"
+    | "fulfillments"
+    | "invoices"
+    | "credit-notes"
+    | "purchases"
+    | "purchase-receipts"
+    | "purchase-bills"
+    | "purchase-credits",
+  finished: string,
+  mirrored: boolean,
+): CollectionRule {
+  return {
+    id,
+    source: "contacts",
+    target,
+    mode: "fan-out",
+    invariant: MERGE_CONTACT_INVARIANT +
+      ` Finished here means ${finished}. Written in one transaction with the order or purchase the pair came from.`,
+    enforced_by: MERGE_CONTACT_ENFORCEMENT,
+    transaction: "merge-contact",
+    fields: [
+      ...(["delivery", "collection"] as const).map((leg) => ({
+        source: ["uid"],
+        target: ["destinations", leg, "contact", "uid"],
+      })),
+      ...DESTINATION_CONTACT_NAME_FIELDS,
+      ...DESTINATION_CONTACT_PHONE_FIELDS,
+      ...(mirrored ? [{ source: ["uid"], target: ["query_by_contacts"] }] : []),
+    ],
+  };
+}
+
+const BILLING_FINISHED =
+  "frozen (`invoiceIsFrozen`: paid, part-paid, credited, closed or void), or billing an initiator that is itself finished";
+const CREDIT_FINISHED = "`applied` or `void`, or crediting an initiator that is itself finished";
+const INITIATOR_FINISHED = "`complete` or `canceled`";
+
+const mergeContactRules: CollectionRule[] = [
+  {
+    id: "merge-contact:record-to-survivor",
+    source: "contacts",
+    target: "contacts",
+    mode: "co-write",
+    invariant: MERGE_CONTACT_INVARIANT +
+      " The survivor is combined FIRST (`combineContacts`, `@cfs/core/utils/contact-merge`): it keeps its name, `crms_id` and primary email and phone, gains what the other record adds, and records the removed uid in `merged_from`, which is what marks the merge as started and what finds the removed contact's history afterwards.",
+    enforced_by: MERGE_CONTACT_ENFORCEMENT,
+    transaction: "merge-contact",
+    fields: [
+      { source: ["emails"], target: ["emails"], transform: "union, the survivor's first" },
+      { source: ["phones"], target: ["phones"], transform: "union, the survivor's first" },
+      { source: ["organizations"], target: ["organizations"], transform: "union by uid" },
+      { source: ["query_by_organizations"], target: ["query_by_organizations"], transform: "union" },
+      { source: ["uid_user"], target: ["uid_user"], transform: "whichever record has one" },
+      { source: ["uid"], target: ["merged_from"], transform: "survivor ∪ removed ∪ removed.merged_from" },
+    ],
+  },
+  {
+    id: "merge-contact:removed-to-organizations",
+    source: "contacts",
+    target: "organizations",
+    mode: "fan-out",
+    invariant: MERGE_CONTACT_INVARIANT +
+      " An organization naming either record ends with ONE entry, the survivor's, holding the roles of both (`combineOrganizationContacts`).",
+    enforced_by: MERGE_CONTACT_ENFORCEMENT,
+    transaction: "merge-contact",
+    fields: [
+      { source: ["uid"], target: ["contacts", "uid"] },
+      { source: ["first_name"], target: ["contacts", "first_name"] },
+      { source: ["middle_name"], target: ["contacts", "middle_name"] },
+      { source: ["last_name"], target: ["contacts", "last_name"] },
+      { source: ["pronunciation"], target: ["contacts", "pronunciation"] },
+      { source: ["uid"], target: ["query_by_contacts"] },
+    ],
+  },
+  destinationContactRule("merge-contact:removed-to-orders", "orders", INITIATOR_FINISHED, true),
+  destinationContactRule("merge-contact:removed-to-fulfillments", "fulfillments", "its order is", true),
+  destinationContactRule("merge-contact:removed-to-invoices", "invoices", BILLING_FINISHED, false),
+  destinationContactRule("merge-contact:removed-to-credit-notes", "credit-notes", CREDIT_FINISHED, false),
+  destinationContactRule("merge-contact:removed-to-purchases", "purchases", INITIATOR_FINISHED, false),
+  destinationContactRule("merge-contact:removed-to-purchase-receipts", "purchase-receipts", "its purchase is", true),
+  destinationContactRule("merge-contact:removed-to-purchase-bills", "purchase-bills", BILLING_FINISHED, false),
+  destinationContactRule("merge-contact:removed-to-purchase-credits", "purchase-credits", CREDIT_FINISHED, false),
+  {
+    id: "merge-contact:removed-to-cards",
+    source: "contacts",
+    target: "cards",
+    mode: "fan-out",
+    invariant: MERGE_CONTACT_INVARIANT + " Finished here means `complete` or `canceled`.",
+    enforced_by: MERGE_CONTACT_ENFORCEMENT,
+    transaction: "merge-contact",
+    fields: [
+      { source: ["uid"], target: ["destination", "contact", "uid"] },
+      { source: ["first_name"], target: ["destination", "contact", "first_name"] },
+      { source: ["middle_name"], target: ["destination", "contact", "middle_name"] },
+      { source: ["last_name"], target: ["destination", "contact", "last_name"] },
+      { source: ["pronunciation"], target: ["destination", "contact", "pronunciation"] },
+      { source: ["phones"], target: ["destination", "contact", "phones"] },
+    ],
+  },
+  {
+    id: "merge-contact:removed-to-recurrences",
+    source: "contacts",
+    target: "recurrences",
+    mode: "fan-out",
+    invariant: MERGE_CONTACT_INVARIANT +
+      " Finished here means `archived`. The cards a recurrence already made are moved as cards.",
+    enforced_by: MERGE_CONTACT_ENFORCEMENT,
+    transaction: "merge-contact",
+    fields: [
+      { source: ["uid"], target: ["prototype", "destination", "contact", "uid"] },
+      { source: ["first_name"], target: ["prototype", "destination", "contact", "first_name"] },
+      { source: ["middle_name"], target: ["prototype", "destination", "contact", "middle_name"] },
+      { source: ["last_name"], target: ["prototype", "destination", "contact", "last_name"] },
+      { source: ["pronunciation"], target: ["prototype", "destination", "contact", "pronunciation"] },
+      { source: ["phones"], target: ["prototype", "destination", "contact", "phones"] },
+    ],
+  },
+  {
+    id: "merge-contact:removed-to-users",
+    source: "contacts",
+    target: "users",
+    mode: "fan-out",
+    invariant: MERGE_CONTACT_INVARIANT +
+      " The link alone moves: the account keeps its own name. Two records linked to two different accounts are refused before anything is written.",
+    enforced_by: MERGE_CONTACT_ENFORCEMENT,
+    transaction: "merge-contact",
+    fields: [{ source: ["uid"], target: ["uid_contact"] }],
+  },
+  {
+    id: "merge-contact:saved-hash-to-quotes",
+    source: "orders",
+    target: "quotes",
+    mode: "fan-out",
+    invariant:
+      "A contact's uid is inside an order's `documentSourceHash` and prints nowhere, so moving it must not flag a saved quote as out of date. A quote that matched its order before the move takes the hash of the order with only the uid moved, in the order's own transaction. A quote that did not match is left alone, and one whose order also took a different name or phones stays out of date, correctly. An invoice's `pdf_versions[].source_hash` follows the same rule on the invoice itself.",
+    enforced_by: [{
+      kind: "test",
+      ref: MERGE_CONTACT_TEST + "::a saved PDF that was current stays current",
+      clause:
+        "a paid invoice's and a finished order's saved PDF still match their document after the merge, and a PDF that was already out of date still is.",
+      gates: true,
+    }],
+    transaction: "merge-contact",
+    fields: [{
+      source: ["destinations"],
+      target: ["source_hash"],
+      transform: "documentSourceHash of the order with the contact uid moved",
+    }],
+  },
+  {
+    id: "merge-contact:delete-removed",
+    source: "contacts",
+    target: "contacts",
+    mode: "fan-out",
+    invariant: MERGE_CONTACT_INVARIANT +
+      " The removed contact and its default thread are deleted in ONE transaction that first reads every collection that can be queried by contact and finds it empty; the rest are read again just before. Anything left is a 409 `MERGE_INCOMPLETE`. There is no tombstone: a contact carries no money and no Xero record.",
+    enforced_by: MERGE_CONTACT_ENFORCEMENT,
+    transaction: "merge-contact",
+    fields: [{ source: ["uid"], target: ["uid"], transform: "deleted once nothing references it" }],
+  },
+];
+
+const mergeContactTransaction: TransactionDefinition = {
+  id: "merge-contact",
+  description:
+    "Merges one contact into another an operator chose (`POST /contacts/{uid}/merge`): combines the two records onto the survivor, moves every reference and the comments to it, and deletes the removed record once nothing names it. Every step but the first and last is conditional.",
+  steps: [
+    "merge-contact:record-to-survivor",
+    "merge-contact:removed-to-organizations",
+    "merge-contact:removed-to-orders",
+    "merge-contact:removed-to-fulfillments",
+    "merge-contact:removed-to-invoices",
+    "merge-contact:removed-to-credit-notes",
+    "merge-contact:removed-to-purchases",
+    "merge-contact:removed-to-purchase-receipts",
+    "merge-contact:removed-to-purchase-bills",
+    "merge-contact:removed-to-purchase-credits",
+    "merge-contact:removed-to-cards",
+    "merge-contact:removed-to-recurrences",
+    "merge-contact:removed-to-users",
+    "merge-contact:saved-hash-to-quotes",
+    "merge-contact:thread-comments-to-survivor",
+    "merge-contact:delete-removed",
+  ],
+};
+
 // ── Module ──────────────────────────────────────────────────────────
 /** Everything `propagation/contacts.ts` contributes to the propagation catalog. */
 export const contacts: PropagationModule = {
   rules: [
     ...createContactRules,
     ...updateContactRules,
+    ...mergeContactRules,
   ],
   transactions: [
     createContactTransaction,
     updateContactTransaction,
+    mergeContactTransaction,
   ],
 };
