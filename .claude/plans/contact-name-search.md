@@ -1,11 +1,26 @@
 # Contacts: alternate names, name synonyms and phone numbers
 
-**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, templates, manager) • **Status:** in-progress (Phases 1 and 2 built, 1b and 2 held; Phase 3 next)
+**Date:** 2026-12-13 • **Repo:** core (+ api-cloudrun, templates, manager) • **Status:** in-progress (Phases 1 to 3 built; 1b, 2 and the second half of 3 held; Phase 4 next)
 **Reviewed:** 2026-12-13, against core `b7e157cb`, by four read-only conformance passes (names: schema and permissions, indexes and rollout; phones: schema and validation, invoice index and backfill). Their corrections are included.
 **Origin:** a contact review in which one person appeared as "Nate" in CFS and "Nathan" everywhere else. A production search for "Nathan" returns 0 contacts.
 **Related:** `core/src/schemas/contact.ts`, `core/src/schemas/typesense/contacts.ts`, `api-cloudrun/src/lib/typesenseTranslate.ts`, `api-cloudrun/src/lib/organizationNameIndex.ts`, `api-cloudrun/src/services/reindexTypesense.ts`
 
-> ## ⚠️ STATUS UPDATE 2026-12-13 (late): Phase 2 is built, and held uncommitted with Phase 1b
+> ## ⚠️ STATUS UPDATE 2026-12-14: Phases 1 to 3 are built, and everything but 1a is held
+>
+> **Phase 3** is two commits in templates, **neither pushed**:
+> - `8ce868f` on `chore/phone-e164-tooling` (worktree `templates/.claude/worktrees/phone-tooling`): the two PII
+>   scripts and the preview's `phone` entry. It needs only beta.832, so it can land any time, by PR.
+> - The commit on top of it on `hold/contact-names-3` (worktree `templates/.claude/worktrees/contact-names-3`): both
+>   partials, the three fixtures and the `it.phone` line in `templates/CLAUDE.md`. **Held**: until the released API
+>   injects `it.phone`, both partials throw at render. Its PR carries the templates pin bump to the 1b beta, because
+>   that beta refuses the old fixtures and the old beta does not inject the helper.
+>
+> Against local 1b core, all 45 fixtures render the same HTML before and after, so no golden should move. No
+> template turns on the `items-grid` contact line (`destinationDetail`), so no golden covers it; it was checked by
+> turning it on by hand. **Not run:** the visual diff, which needs the released API.
+>
+> ⚠️ An open quote or packing-list draft keeps its own copy of the old partials. After the cutover it needs
+> "Update from main", or it prints `+1…`. Two are open: templates PRs 365 and 472. PR 365 also edits `multi-dest.json`.
 >
 > **Phase 1a** is published. **Phase 1b** is commit `d228c40e` on the core branch `hold/contact-names-1b`,
 > worktree `core/.claude/worktrees/contact-names-1b`. Rebase it onto `beta` before publishing.
@@ -41,13 +56,13 @@
 > - A merge refreshes the indexes every time, because a resumed merge cannot tell whether it gained a name.
 >
 > **Learned:** `audit:reparse --core=` needs `libphonenumber-js/min` in the API's import map, so run it from the API
-> worktree. Newly captured template fixtures carry E.164 phones, so they print as `+1…` until Phase 3.
+> worktree. Newly captured template fixtures carry E.164 phones, so they print as `+1…` until the held Phase 3 commit lands.
 >
 > **Context recommendation, reaffirmed:** CLEAR CONTEXT, execute with opus.
 
 ## START HERE
 
-This spec adds two ways to find a person by another name, and gives every stored phone one format, in the same cutover. Phases 1 and 2 are built. Continue with Phase 3 (templates), then Phase 4 (manager). First command:
+This spec adds two ways to find a person by another name, and gives every stored phone one format, in the same cutover. Phases 1 to 3 are built. Continue with Phase 4 (manager). First command:
 
 ```sh
 git -C ~/cfs/api-cloudrun/.claude/worktrees/contact-names-2 status --short   # Phase 2, uncommitted: do not clean it
@@ -337,10 +352,11 @@ Add `phones_str` to both PII lists beside `alternate_names`.
 
 Without this phase, quotes and packing lists print `+13125550142`.
 
-- [ ] A `phone` helper namespace for templates: `core/src/schemas/template-context.ts`, `api-cloudrun/src/lib/templates/eta.ts`, `templates/scripts/preview.ts`, and the regenerated helper list — proof: `check:generated`. The core and API halves are written
-- [ ] Both partials print through it — proof: a render of one old-format and one E.164 phone, both reading `(312) 555-0142`
-- [ ] `templates/scripts/lint-pii.ts` and `templates/scripts/scan-fixture-history.ts` recognize E.164, as a finding and as a masked value
-- [ ] Fixtures converted (`templates/fixtures/quote/multi-dest.json` and two packing-list fixtures) and goldens reviewed — proof: the fixture check and the template checks pass on the new pin
+- [x] A `phone` helper namespace for templates: `core/src/schemas/template-context.ts`, `api-cloudrun/src/lib/templates/eta.ts`, `templates/scripts/preview.ts`, and the regenerated helper list — proof: `check:generated`
+- [x] Both partials print through it — proof: a render of one old-format and one E.164 phone, both reading `(312) 555-0142`
+- [x] `templates/scripts/lint-pii.ts` and `templates/scripts/scan-fixture-history.ts` recognize E.164, as a finding and as a masked value
+- [x] Fixtures converted (`templates/fixtures/quote/multi-dest.json` and two packing-list fixtures) — proof: the fixture check passes against local 1b core
+- [ ] The template checks, visual diff included, pass on the held PR with the new pin. They can only run once the API is released (Phase 5, step 8)
 
 ### Phase 4 — manager
 **Launch from:** `manager/`
@@ -378,7 +394,7 @@ Without this phase, quotes and packing lists print `+13125550142`.
 5. [ ] Load the starting synonyms (seed-name-synonyms.ts, 32 groups, reviewed by the owner 2026-12-13) with a script that writes Firestore and Typesense **directly**. The window refuses writes through the API.
 6. [ ] Rebuild the indexes from a checkout of the released tag, with prod's Typesense host and key: call `syncTypesenseCollections()`, then `runReindexWorker(alias)` for each alias. Not through the hourly job or the admin route: the window pauses or refuses both. The order matters, because the worker builds whatever hash the sync last stored. Proof: `intended_hash == schema_hash` for each rebuilt index.
 7. [ ] Run the checks below.
-8. [ ] Publish the templates, then release the manager.
+8. [ ] Publish the templates, then release the manager. Templates: rebase `hold/contact-names-3`, bump every core pin, open the PR and merge it once its checks pass. Then bring the open quote and packing-list drafts up to date with main.
 9. [ ] Clear what the rewrite queued, following the same step in the custody record: purge the five Xero queues that step 2 drained, and in the others delete only tasks created during the window. **Never purge `xeroWebhookQueue`:** those are real payments. Proof: every queue empty apart from that one.
 10. [ ] Close the window: `--off --write`. `--off` never purges, so anything left runs now.
 
