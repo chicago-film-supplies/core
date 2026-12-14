@@ -5,21 +5,18 @@
 **Origin:** a contact review in which one person appeared as "Nate" in CFS and "Nathan" everywhere else. A production search for "Nathan" returns 0 contacts.
 **Related:** `core/src/schemas/contact.ts`, `core/src/schemas/typesense/contacts.ts`, `api-cloudrun/src/lib/typesenseTranslate.ts`, `api-cloudrun/src/lib/organizationNameIndex.ts`, `api-cloudrun/src/services/reindexTypesense.ts`
 
-> ## ⚠️ STATUS UPDATE 2026-12-13 — the contact import has run; the production counts below predate it
+> ## ⚠️ STATUS UPDATE 2026-12-13 (night) — checked against the code and production; ready to start
 >
-> Production now holds **553 contacts**, not 205: 348 were created and 123 updated. Every phone the import
-> added is already E.164, and the older ones keep their old formats, so **re-measure § *Measured facts*
-> before sizing the backfill**. The design is unaffected. Still nothing built here, and this follows
-> `api-cloudrun/.claude/plans/contact-merge.md`, whose private `phoneKey` (src/utils/contact-merge.ts, on
-> the unpushed branch `contact-merge`) is replaced by `parsePhone` when it ships. The context
-> recommendation below still stands.
+> Nothing is built. What it waited for is done: the contact import is in, and contact merging is live with no
+> name held twice. The check added: the merge must combine alternates (§ 1), Phase 1 is split so it does not
+> block other core work, and the counts are re-measured. The context recommendation below still stands.
 
 ## START HERE
 
 Nothing is built. This spec adds two ways to find a person by another name, and gives every stored phone one format, in the same cutover. Start with Phase 1. First command:
 
 ```sh
-git -C core show origin/beta:CLAUDE.md
+git show origin/beta:CLAUDE.md   # from core/
 ```
 
 | Piece | What it is | Where it lives |
@@ -44,17 +41,19 @@ git -C core show origin/beta:CLAUDE.md
 
 ## Measured facts
 
-Production, 2026-12-13, read-only:
+Production, 2026-12-13, read-only, after the contact import and the merges:
 
 | Fact | Value |
 |---|---|
-| Contacts | 205 |
+| Contacts | 544: 496 with an email, 107 with a phone |
 | Orders naming a contact (`query_by_contacts` non-empty) | 31 of 1,098 |
 | Cards naming a contact | 64 |
 | Destinations with a non-empty `contacts` list | **0 of 284** |
 | Users linked to a contact (`uid_contact`) | **0** |
-| Invoices naming a contact | 28 of the 30 on orders that name one |
-| Phones on contacts and organizations | 79 values in 10 formats. All are valid-length US/Canada-style numbers, one carries a hidden U+202C. None has an extension |
+| Invoices naming a contact | 30 |
+| Phones on contacts and organizations | 141 values: 75 already E.164, 66 in older formats. All have ten national digits, and one carries a hidden U+202C. No record has two entries that become one number |
+| Documents storing a phone | contacts 107, organizations 31, orders 30, fulfillments 30, invoices 27, cards 62 |
+| Documents that can store one and hold none | credit notes, recurrences, purchases, purchase receipts, bills, purchase credits |
 | Typesense server | 30.2, the latest release |
 
 Local Typesense 30.2 with fictional people, 2026-12-13:
@@ -91,6 +90,8 @@ alternate_names: z.array(AlternateName).max(20).meta({ column: true, label: "Als
 **Trimming** happens in the input schema or the writer. `validateBeforeWrite` discards parsed output, so a `.trim()` on the stored schema would change nothing; storage refuses an untrimmed entry instead.
 
 **A rename that makes `name` equal an existing alternate** drops that alternate in the writer, so the refine never blocks a rename.
+
+**A contact merge must combine them.** `combineContacts` in `core/src/utils/contact-merge.ts` spreads the survivor, so without a change the removed record's alternates are lost, and nothing fails to compile. It takes the survivor's, then what the removed record adds, compared case-folded, dropping any that equals the survivor's `name`. It must stay idempotent. Past the limit of 20, the merge is refused with a reason, not cut short. The preview offers the removed record's name as an alternate, unticked, so `POST /contacts/{uid}/merge` takes an optional alternate to add. The merge also calls the refresh in § 2: it rewrites the documents naming the removed contact, but not the finished ones that already named the survivor.
 
 **PII.** `alternate_names` matches no sensitive pattern, so add it to both `core/src/schemas/pii/dictionary.ts` and `core/src/schemas/pii/runtime-denylist.ts`.
 
@@ -257,9 +258,15 @@ Add `phones_str` to both PII lists beside `alternate_names`.
 
 ### Phase 1 — core
 **Launch from:** `core/`
-**Skills:** `cfs-skills:cfs-release-order`, `cfs-skills:core-conformance`, `cfs-skills:cfs-auth`
-**Read (not auto-loaded from here):** `api-cloudrun/CLAUDE.md`
+**Skills:** `cfs-skills:cfs-release-order`, `cfs-skills:core-conformance`, `cfs-skills:cfs-auth`, `cfs-skills:cfs-worktrees`
+**Read (not auto-loaded from here):** `api-cloudrun/CLAUDE.md`, `api-cloudrun/.claude/skills/write-path-invariants/SKILL.md`
 
+**Two parts, because the second blocks everyone.** Once the stricter schemas publish, no consumer can take any newer core until it is ready for this cutover.
+
+- **1a, published as soon as it is done.** Nothing in it refuses a document or an input that is accepted today: `parsePhone` and `formatPhone`, the privacy filters and the fake-phone generator, the converted fixtures, the `emails` docblock, and `parsePhone` in place of the private `phoneKey` in `core/src/utils/contact-merge.ts`.
+- **1b, held on a branch until the cutover is scheduled.** Everything else below. Phases 2 to 4 are written against it locally. Pick a branch name that does not publish to JSR (`cfs-skills:cfs-worktrees`).
+
+- [ ] `combineContacts` merges alternates, and `phoneKey` is gone — proof: `deno task test`, with a case for each record's alternates, one equal to the kept name, and combining twice
 - [ ] `alternate_names` on the contact document and inputs, with the fold helper and refine — proof: `deno task test`, with one case each for a duplicate, a case-only duplicate, and an entry equal to `name`
 - [ ] Docblock on `Contact.emails` stating that the first entry is primary
 - [ ] `name-synonyms` schema, inputs, registry entries, permissions, log events and propagation ids — proof: `deno task check`
@@ -274,10 +281,11 @@ Add `phones_str` to both PII lists beside `alternate_names`.
 
 ### Phase 2 — API
 **Launch from:** `api-cloudrun/`
-**Skills:** `cfs-skills:cfs-release-order`, `cfs-skills:cfs-auth`, `cfs-skills:cfs-worktrees`, `api-cloudrun:write-path-invariants`, `api-cloudrun:firestore-transactions`, `api-cloudrun:cfs-testing`, `api-cloudrun:logging-propagation`, `api-cloudrun:infra-releases`
+**Skills:** `cfs-skills:cfs-release-order`, `cfs-skills:cfs-auth`, `cfs-skills:cfs-worktrees`, `cfs-skills:cfs-order-projections`, `api-cloudrun:organization-tree`, `api-cloudrun:write-path-invariants`, `api-cloudrun:firestore-transactions`, `api-cloudrun:cfs-testing`, `api-cloudrun:logging-propagation`, `api-cloudrun:infra-releases`
 **Read (not auto-loaded from here):** `core/CLAUDE.md`
 
 - [ ] Contact writers supply and validate `alternate_names` — proof: `deno task test --only tests/integration/contacts/contacts.test.ts`
+- [ ] The contact merge takes an optional alternate, previews the combined list, and refreshes the indexes — proof: an integration test where the removed record had an alternate and the survivor is on a completed order
 - [ ] Composer and refresh — proof: a test that adds an alternate to a contact on a **completed** order and finds the order document re-indexed with it, and one where the contacts read is empty and indexing throws
 - [ ] The log filter masks E.164, released **before** the backfill — proof: a unit test on free text
 - [ ] `phones_str` producer — proof: unit cases for a US and a UK number
@@ -306,18 +314,20 @@ Without this phase, quotes and packing lists print `+13125550142`.
 - [ ] Contact page lines and the inline choice — proof: component tests for every row of the rules table
 - [ ] Settings section, plus the `manager/firestore.rules` read grant — proof: the rules test
 - [ ] Phone field calls `parsePhone` on add **and** edit (edit has no check today) and shows the country and number it understood; `formatPhone` everywhere a phone is shown — proof: component tests, including `55 1234 5678`
+- [ ] The merge dialog (`manager/src/components/contacts/ContactMerge.tsx`) shows alternates and offers the removed name, unticked — proof: a component test
 - [ ] Contact page lists the person's invoices beside their orders
 - [ ] `demote_synonym_match` in the search wrapper — proof: a test on the request it sends
 
 ### Phase 5 — cutover
 **Launch from:** `api-cloudrun/`
-**Skills:** `cfs-skills:cfs-release-order`, `api-cloudrun:infra-releases`, `api-cloudrun:queueing`
+**Skills:** `cfs-skills:cfs-release-order`, `cfs-skills:cfs-order-projections`, `api-cloudrun:infra-releases`, `api-cloudrun:queueing`, `api-cloudrun:write-path-invariants`
 **Read (not auto-loaded from here):** `core/CLAUDE.md`
 
 `ContactSchema` is strict, so a contact carrying the key is refused by the old build and one missing it is refused by the new build. The window is what makes that safe. The worked example for every step here is `api-cloudrun/.claude/plans/custody-unification-RECORD.md`.
 
 **Before the prod window, in dev:**
 
+- [ ] Publish Phase 1b. From here until the cutover, no other core change reaches the API or the manager.
 - [ ] Convert the `test` database **before** pushing the API. The pre-push suite reads it, so the push fails otherwise.
 - [ ] Pause the `mirror-top-level` trigger from the dev backfill until prod is converted. Each prod contact write replaces the dev document without the new key, and the new dev build then refuses to write it.
 - [ ] Do not leave dev converted and prod unconverted across the Sunday 03:00 reset. It re-imports unconverted contacts.
@@ -389,13 +399,13 @@ Written **after** the cutover is verified, from the code as shipped. Written ear
 - **One list per name part.** Loses which parts belong together and has no place for a stage name.
 - **A public nickname dictionary.** In one, 583 of 1,426 nicknames map to several names.
 - **Synonyms only, or alternates only.** Synonyms cannot hold a stage name. Alternates make an operator repeat Tim ↔ Timothy on every Tim.
-- **Automatic merging on a name match.** A match may suggest a duplicate. A person decides.
+- **Automatic merging on a name match.** A match may suggest a duplicate. A person decides, with the merge in `api-cloudrun/src/services/contactMerge.ts`.
 
 ## Open questions
 
 1. Does the Typesense API key the service uses carry synonym-set permissions? Products' groups suggest so; confirm in both environments.
 2. Are former names allowed only when the person is happy to be found that way? Proposed yes, as a line of help text. Not yet confirmed by the owner.
-3. How many purchases, bills, credits, credit notes and recurrences store a phone? Not counted; the dry run answers it.
+3. ~~How many purchases, bills, credits, credit notes and recurrences store a phone?~~ **None** (production, 2026-12-13). Keep them in the script, which then finds nothing.
 4. `libphonenumber-js` behavior above comes from its source and documentation, not from running it. The Phase 1 cases settle it before anything depends on it.
 
 ## Context recommendation
