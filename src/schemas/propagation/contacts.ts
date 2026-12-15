@@ -514,6 +514,17 @@ const mergeContactRules: CollectionRule[] = [
     fields: [{ source: ["uid"], target: ["uid_contact"] }],
   },
   {
+    id: "merge-contact:removed-to-invites",
+    source: "contacts",
+    target: "invites",
+    mode: "fan-out",
+    invariant: MERGE_CONTACT_INVARIANT +
+      " An invite names the contact its login will link to, so it follows the merge as a linked login does; a used invite is moved too, since its uid is inert either way.",
+    enforced_by: MERGE_CONTACT_ENFORCEMENT,
+    transaction: "merge-contact",
+    fields: [{ source: ["uid"], target: ["uid_contact"] }],
+  },
+  {
     id: "merge-contact:saved-hash-to-quotes",
     source: "orders",
     target: "quotes",
@@ -565,6 +576,7 @@ const mergeContactTransaction: TransactionDefinition = {
     "merge-contact:removed-to-cards",
     "merge-contact:removed-to-recurrences",
     "merge-contact:removed-to-users",
+    "merge-contact:removed-to-invites",
     "merge-contact:saved-hash-to-quotes",
     "merge-contact:thread-comments-to-survivor",
     "merge-contact:delete-removed",

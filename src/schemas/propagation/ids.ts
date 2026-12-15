@@ -393,6 +393,7 @@ export type RuleId =
   | "merge-contact:removed-to-cards"
   | "merge-contact:removed-to-recurrences"
   | "merge-contact:removed-to-users"
+  | "merge-contact:removed-to-invites"
   | "merge-contact:saved-hash-to-quotes"
   | "merge-contact:thread-comments-to-survivor"
   | "merge-contact:delete-removed"
