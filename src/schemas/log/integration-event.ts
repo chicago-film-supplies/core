@@ -114,6 +114,15 @@ export const INTEGRATION_EVENT_MSGS = [
   // both visible. No new fields — the alert groups on the reused ones.
   "component_graph_check",
   "component_graph_check_failed",
+  // The access-copy watch (api-cloudrun's daily access-copy sweep, the
+  // customer-access plan). The organization-tree shape exactly: one `warn` per
+  // finding carrying `invariant` (copy wider than rows, copy narrower than
+  // rows, row names a dead role, row names a tombstoned node) + `doc_id` +
+  // `detail`, one summary per run carrying `checked`, and `_failed` at `error`
+  // only when the sweep itself fails. It is the only detector for a writer that
+  // bypasses `stageAccessChange`.
+  "access_copy_check",
+  "access_copy_check_failed",
   // The backstop under the DEFERRED stock rebuild (api-cloudrun#358). The
   // rebuild's enqueue is post-commit and therefore not transactional with Firestore,
   // so a crash or an exhausted retry budget leaves a summary stale with nothing

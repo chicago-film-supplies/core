@@ -22,6 +22,31 @@ export {
   type ActorKind,
 } from "./activity.ts";
 
+export {
+  FEED_ACTION_IDS,
+  FEED_ACTIONS,
+  FEED_MAX_PARTS,
+  FEED_READ_PERMISSION_BY_COLLECTION,
+  FEED_RETENTION_DAYS,
+  FEED_SUBJECT_COLLECTIONS,
+  FeedAbout,
+  FeedActionEnum,
+  FeedActor,
+  feedAboutKeys,
+  FeedEntrySchema,
+  FeedPart,
+  FeedPartOperationEnum,
+  FeedSubjectCollectionEnum,
+  type FeedAboutType,
+  type FeedAction,
+  type FeedActionDefinition,
+  type FeedActorType,
+  type FeedEntry,
+  type FeedPartOperation,
+  type FeedPartType,
+  type FeedSubjectCollection,
+} from "./feed.ts";
+
 // The priced grains' shared tax levers (api-cloudrun#993). `LineItemCore` itself
 // stays internal to the grains; these are exported because the order → invoice
 // projection in `utils/invoices.ts` copies them by key.
@@ -2087,6 +2112,7 @@ import type { TrackingCategory } from "./tracking-category.ts";
 import type { Movement } from "./transaction.ts";
 import type { TypesenseConfig } from "./typesense-config.ts";
 import type { Activity } from "./activity.ts";
+import type { FeedEntry } from "./feed.ts";
 import type { User } from "./user.ts";
 import type { UserCredentials } from "./user-credentials.ts";
 import type { Destination } from "./destination.ts";
@@ -2203,6 +2229,7 @@ import { UserSchema } from "./user.ts";
 import { UserCredentialsSchema } from "./user-credentials.ts";
 import { TypesenseConfigSchema } from "./typesense-config.ts";
 import { ActivitySchema } from "./activity.ts";
+import { FeedEntrySchema } from "./feed.ts";
 import { WebhookEventSchema as WebhookEventSchema_ } from "./webhook-event.ts";
 import { WebshopProductSchema } from "./webshop-product.ts";
 import { XeroBudgetSchema as XeroBudgetSchema_ } from "./xero-budget.ts";
@@ -2260,6 +2287,8 @@ import {
 export interface CollectionDocs {
   activity: Activity;
   activities: Activity;
+  "feed-entry": FeedEntry;
+  "feed-entries": FeedEntry;
   booking: Booking;
   bookings: Booking;
   card: Card;
@@ -2400,6 +2429,7 @@ export type DocFor<C extends CollectionName> = CollectionDocs[C];
 /** All document schemas keyed by singular and plural collection names. */
 const schemasTyped: { [C in CollectionName]: z.ZodType<CollectionDocs[C]> } = {
   "activity": ActivitySchema, "activities": ActivitySchema,
+  "feed-entry": FeedEntrySchema, "feed-entries": FeedEntrySchema,
   "booking": BookingSchema, "bookings": BookingSchema,
   "card": CardSchema, "cards": CardSchema,
   "counter": CounterSchema_, "counters": CounterSchema_,

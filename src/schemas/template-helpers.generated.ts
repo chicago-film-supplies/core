@@ -159,6 +159,9 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
   "documentDiff": [
 
   ],
+  "feed": [
+
+  ],
   "field-freeze": [
 
   ],

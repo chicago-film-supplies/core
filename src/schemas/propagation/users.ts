@@ -190,13 +190,37 @@ const deleteUserRules: CollectionRule[] = [
       { source: ["uid"], target: ["uid"], transform: "deleted" },
     ],
   },
+  {
+    id: "delete-user:clear-org-roles",
+    source: "users",
+    target: "organizations",
+    mode: "co-write",
+    invariant:
+      "Deleting a user clears the linked contact's roles at every node it is affiliated with; the affiliations stay. The user's windows close in the same write, so the rows and the copy agree.",
+    enforced_by: [{
+      kind: "test",
+      ref: "api-cloudrun/tests/integration/access/accessWriter.test.ts::deleting a user clears the linked contact's roles at every node",
+      clause: "the linked contact's row at each node is left with no roles, and the node's query_by_roles drops what only that row held",
+      gates: true,
+    }],
+    transaction: "delete-user",
+    fields: [
+      { source: [], target: ["contacts", "roles"], transform: "clear the linked contact's row at each node" },
+      { source: [], target: ["query_by_roles"], transform: "every role on the node's remaining rows" },
+    ],
+  },
 ];
 
 const deleteUserTransaction: TransactionDefinition = {
   id: "delete-user",
   description:
     "Soft-deletes a user, deletes their password and clears the linked contact's uid_user back-reference.",
-  steps: ["delete-user:unlink-contact", "delete-user:delete-credentials"],
+  steps: [
+    "delete-user:unlink-contact",
+    "delete-user:delete-credentials",
+    // ⚠️ Conditional — only when the linked contact held a role at some node.
+    "delete-user:clear-org-roles",
+  ],
 };
 
 // ── Module ──────────────────────────────────────────────────────────

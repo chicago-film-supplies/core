@@ -343,6 +343,9 @@ const createOrganizationTransaction: TransactionDefinition = {
     "create-org:mint-derived-project",
     "cowrite-thread:organizations-to-thread",
     "cowrite-thread:thread-to-organizations",
+    // ⚠️ Conditional — only when the save changed someone's roles at a node
+    // (`stageAccessChange`, api-cloudrun). Declared once in `./access.ts`.
+    "access:rows-to-users",
   ],
 };
 
@@ -645,6 +648,13 @@ const reparentOrganizationTransaction: TransactionDefinition = {
     // department at depth 2, and only on a MINT, never a reuse
     // (api-cloudrun#1153).
     "create-org:mint-derived-project",
+    // ⚠️ **Fired and undeclared until 2026-12-15** (api-cloudrun#789's class): a
+    // move that changes the moved node's contact rows co-writes both sides of
+    // the edge, exactly as `update-organization` does.
+    "update-org:contacts-change",
+    // ⚠️ Conditional — only when the save changed someone's roles at a node
+    // (`stageAccessChange`, api-cloudrun). Declared once in `./access.ts`.
+    "access:rows-to-users",
   ],
 };
 
@@ -713,6 +723,9 @@ const updateOrganizationTransaction: TransactionDefinition = {
     "update-org:tax-axes-to-orders",
     "update-org:contacts-change",
     "update-org:name-to-descendants",
+    // ⚠️ Conditional — only when the save changed someone's roles at a node
+    // (`stageAccessChange`, api-cloudrun). Declared once in `./access.ts`.
+    "access:rows-to-users",
   ],
 };
 
@@ -888,12 +901,32 @@ const mergeOrganizationRules: CollectionRule[] = [
     target: "contacts",
     mode: "fan-out",
     invariant: MERGE_INVARIANT +
-      " The contact edge is bidirectional, so it moves through the contact writer, which keeps both sides in step; a contact linked to both ends with one edge.",
+      " The contact's back-reference moves to the survivor in the merge's own transaction per contact, beside the row move (`merge-org:contacts-to-survivor`), so both sides of the edge stay in step; a contact linked to both ends ends with one edge.",
     enforced_by: MERGE_ENFORCEMENT,
     transaction: "merge-organization",
     fields: [
       { source: ["uid"], target: ["organizations", "uid"] },
       { source: ["uid"], target: ["query_by_organizations"] },
+    ],
+  },
+  {
+    id: "merge-org:contacts-to-survivor",
+    source: "organizations",
+    target: "organizations",
+    mode: "co-write",
+    invariant: MERGE_INVARIANT +
+      " Each contact row on the loser moves to the survivor, and a contact named on both ends keeps ONE row holding the roles of both — a role is a grant, so a merge never drops one. It runs in the merge's own transaction per contact, not through the contact writer, which would add the row with no roles.",
+    enforced_by: MERGE_ENFORCEMENT,
+    transaction: "merge-organization",
+    fields: [
+      { source: ["contacts", "uid"], target: ["contacts", "uid"] },
+      { source: ["contacts", "first_name"], target: ["contacts", "first_name"] },
+      { source: ["contacts", "middle_name"], target: ["contacts", "middle_name"] },
+      { source: ["contacts", "last_name"], target: ["contacts", "last_name"] },
+      { source: ["contacts", "pronunciation"], target: ["contacts", "pronunciation"] },
+      { source: ["contacts", "roles"], target: ["contacts", "roles"], transform: "union per contact" },
+      { source: ["query_by_contacts"], target: ["query_by_contacts"], transform: "union" },
+      { source: ["query_by_roles"], target: ["query_by_roles"], transform: "every role on the survivor's rows" },
     ],
   },
   {
@@ -978,6 +1011,7 @@ const mergeOrganizationTransaction: TransactionDefinition = {
     "merge-org:loser-to-cards",
     "merge-org:loser-to-out-of-service",
     "merge-org:loser-to-contacts",
+    "merge-org:contacts-to-survivor",
     "merge-org:thread-comments-to-survivor",
     "merge-org:activity-to-survivor",
     "merge-org:merged-from-to-survivor",
@@ -989,6 +1023,9 @@ const mergeOrganizationTransaction: TransactionDefinition = {
     // had no `(default)` yet (api-cloudrun#978). The mint runs in its own
     // transaction just before the merge, and is logged on the merge's record.
     "create-org:mint-derived-project",
+    // ⚠️ Conditional — only when the save changed someone's roles at a node
+    // (`stageAccessChange`, api-cloudrun). Declared once in `./access.ts`.
+    "access:rows-to-users",
   ],
 };
 

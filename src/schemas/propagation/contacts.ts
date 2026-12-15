@@ -125,6 +125,9 @@ const createContactTransaction: TransactionDefinition = {
     "create-contact:link-to-user",
     "cowrite-thread:contacts-to-thread",
     "cowrite-thread:thread-to-contacts",
+    // ⚠️ Conditional — only when the new contact links a user, whose copy is
+    // rebuilt from the new contact's rows. Declared once in `./access.ts`.
+    "access:rows-to-users",
   ],
 };
 
@@ -339,6 +342,9 @@ const updateContactTransaction: TransactionDefinition = {
     "update-contact:phones-to-invoices",
     "update-contact:orgs-change",
     "update-contact:name-to-user",
+    // ⚠️ Conditional — only when a removed node's row held roles. Declared once
+    // in `./access.ts`.
+    "access:rows-to-users",
   ],
 };
 
@@ -457,6 +463,8 @@ const mergeContactRules: CollectionRule[] = [
       { source: ["last_name"], target: ["contacts", "last_name"] },
       { source: ["pronunciation"], target: ["contacts", "pronunciation"] },
       { source: ["uid"], target: ["query_by_contacts"] },
+      // Declared 2026-12-15: the union was described in the invariant alone.
+      { source: [], target: ["contacts", "roles"], transform: "union of both records' rows (combineOrganizationContacts)" },
     ],
   },
   destinationContactRule("merge-contact:removed-to-orders", "orders", INITIATOR_FINISHED, true),
@@ -580,6 +588,10 @@ const mergeContactTransaction: TransactionDefinition = {
     "merge-contact:saved-hash-to-quotes",
     "merge-contact:thread-comments-to-survivor",
     "merge-contact:delete-removed",
+    // ⚠️ Conditional — in the organizations step, for the survivor and the
+    // removed contact, and in the users step for the moved user. Declared once
+    // in `./access.ts`.
+    "access:rows-to-users",
   ],
 };
 

@@ -58,6 +58,7 @@ import { recurrences } from "./recurrences.ts";
 import { stock } from "./stock.ts";
 import { units } from "./units.ts";
 import { hireCustody } from "./hire-custody.ts";
+import { access } from "./access.ts";
 import { putAwayRider } from "./put-away-rider.ts";
 
 // ── Types ────────────────────────────────────────────────────────────
@@ -124,6 +125,7 @@ const MODULES: readonly PropagationModule[] = [
   stock,
   units,
   hireCustody,
+  access,
   putAwayRider,
 ];
 

@@ -583,6 +583,11 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "encodeAccessibleTo",
     "encodeReaderScope",
   ],
+  // Who may read a feed entry is worked out when the API indexes it, for the
+  // same reason as `access` above.
+  feed: [
+    "entryAccessibleTo",
+  ],
   // A user's role history is written only by the API's role writers; a template
   // renders a document, never a person's access record.
   "role-history": [

@@ -132,6 +132,11 @@ export type TransactionId =
   | "create-user"
   | "update-user"
   | "delete-user"
+  // access.ts — the role writers the feed records under their own ids. Each is a
+  // compare-and-set or guarded write rather than a Firestore transaction, on purpose.
+  | "update-role"
+  | "delete-role"
+  | "assign-user-roles"
   // invoices.ts
   | "create-invoice"
   | "update-invoice"
@@ -344,6 +349,7 @@ export type RuleId =
   | "merge-org:loser-to-cards"
   | "merge-org:loser-to-out-of-service"
   | "merge-org:loser-to-contacts"
+  | "merge-org:contacts-to-survivor"
   | "merge-org:activity-to-survivor"
   | "merge-org:merged-from-to-survivor"
   | "merge-org:delete-loser"
@@ -404,6 +410,9 @@ export type RuleId =
   | "update-user:name-to-actor-refs"
   | "delete-user:unlink-contact"
   | "delete-user:delete-credentials"
+  | "delete-user:clear-org-roles"
+  // access.ts
+  | "access:rows-to-users"
   // invoices.ts
   | "create-invoice:invoice-to-orders"
   | "update-invoice:status-to-orders"

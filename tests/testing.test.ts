@@ -65,6 +65,11 @@ const OVERRIDES: Record<string, Record<string, unknown>> = {
   "department-type": { name: "Locations", name_key: "locations" },
   // `names` is sorted and unique, and `names_key` is derived from it.
   "name-synonym": { names: ["tim", "timothy"], names_key: "tim timothy" },
+  // `query_by_about` mirrors `about`, in order.
+  "feed-entry": {
+    about: [{ collection: "roles", uid: "customer" }],
+    query_by_about: ["roles:customer"],
+  },
   // ⚠️ **Added with `price-formulas`** (purchases-as-documents D1). Its ladder
   // is a web of cross-field rules — a `month` needs an anchor, only the last
   // segment takes the remainder, a `none` meter prices one flat segment — so the
@@ -284,7 +289,7 @@ function isInputOptional(node: z.ZodType): boolean {
 
 Deno.test("corpus gate — every registry schema has a minimal fixture that parses", () => {
   const all = distinctSchemas();
-  assertEquals(all.size, 70, "registry size moved; re-measure the override list");
+  assertEquals(all.size, 71, "registry size moved; re-measure the override list");
 
   const failures: string[] = [];
   for (const [name, schema] of all) {
@@ -306,8 +311,9 @@ Deno.test("corpus gate — every registry schema has a minimal fixture that pars
   // with a supplier credit's `sources` (one-document-model Phase 4), 11 with the
   // inbound booking's `source` (7a, C5), and back to 10 at W2 C13, when the two
   // booking schemas became one and their two entries one. 11 with `name-synonym`,
-  // whose `names_key` is derived from its sorted `names`.
-  assertEquals(Object.keys(OVERRIDES).length, 11, "a schema now needs hand-written fixture knowledge");
+  // whose `names_key` is derived from its sorted `names`. 12 with `feed-entry`,
+  // whose `query_by_about` mirrors `about`.
+  assertEquals(Object.keys(OVERRIDES).length, 12, "a schema now needs hand-written fixture knowledge");
 });
 
 Deno.test("corpus gate companion — an unsatisfiable invariant still throws, naming its path", () => {

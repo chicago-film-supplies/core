@@ -30,6 +30,11 @@ export const ACCESS_CONTROL_EVENT_MSGS = [
   "preview_role_started",
   "preview_role_stopped",
   "preview_role_subset_violation",
+  // One per PERSON whose node roles changed, emitted after the commit by the
+  // writer that changed them (`stageAccessChange`, api-cloudrun). Uids and role
+  // names only. ⚠️ The subject is `uid_user`, and `user_id` is the ACTOR — so a
+  // DSAR erasure must match both (`scripts/dsar-redact-logs.ts`).
+  "access_changed",
 ] as const;
 
 /** Discriminated msg union for Access-Control-archetype log records. */
@@ -55,6 +60,20 @@ export interface AccessControlEventLogRecord {
    * `RbacRolePermissionUnknown` alert groups by this one.
    */
   unknown_permission?: string;
+  /**
+   * `access_changed`: the transaction that changed the rows, spelled as the
+   * propagation record spells it so the two join. A plain string, as every log
+   * arm types it, not `TransactionId`.
+   */
+  transaction?: string;
+  /** `access_changed`: the person whose access changed — the SUBJECT, not the actor. */
+  uid_user?: string;
+  /** `access_changed`: that person's contact. */
+  uid_contact?: string;
+  /** `access_changed`: grants opened, each `"<role>@<uid_organization>"`. */
+  added?: string[];
+  /** `access_changed`: grants closed, each `"<role>@<uid_organization>"`. */
+  removed?: string[];
   request_id?: string;
   method?: string;
   path?: string;
@@ -75,4 +94,11 @@ export const AccessControlEventLogRecordSchema: z.ZodType<AccessControlEventLogR
   role_name_new: z.string().optional(),
   permission: z.string().optional(),
   reason: z.string().optional(),
+  transaction: z.string().optional(),
+  uid_user: z.string().optional().meta({ pii: "none" }),
+  uid_contact: z.string().optional().meta({ pii: "none" }),
+  // Strings, not `{ role, uid_organization }` objects: no archetype arm holds an
+  // array of objects, and `@` is already the access separator (`accessible_to`).
+  added: z.array(z.string()).max(50).optional().meta({ pii: "none" }),
+  removed: z.array(z.string()).max(50).optional().meta({ pii: "none" }),
 }).passthrough().meta({ title: "AccessControlEventLogRecord" });
