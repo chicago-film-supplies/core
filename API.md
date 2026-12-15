@@ -64263,6 +64263,129 @@ The scope is the same as {@link organizationIdentities}: leaves routed to
 checked and is skipped. A conflict reports uids and paths, never the names,
 because a name that fails this check may not have been masked at all.
 
+## `@cfs/core/utils/fixture-states`
+
+**Is this order in the state an e2e spec needs, and will it stay there?** —
+one predicate per state, shared by the code that SEEDS a fixture and the code
+that FINDS one (manager#342).
+
+🔴 **Tooling only.** No runtime code in any consumer imports this. It exists
+for `api-cloudrun/scripts/seed-dev-fixtures.ts` (which asserts each seed is
+in its state) and manager's e2e needs resolver (which looks for a real order in
+that state first, and falls back to a seed). Namespaced subpaths mean it ships
+only where it is imported.
+
+## Why this is in core
+
+The producer's check and the consumer's check are the same question, asked
+from two repos: the seed script asks "is this seed still in its state?", the
+resolver asks "is this real order in the state?". With the predicate in one
+module their agreement is structural (the same argument as `fixture-pii.ts`).
+A schema change that breaks a predicate fails HERE, in core's own typecheck
+and tests, before a beta publishes, rather than as a stale seed that still
+parses and quietly stops testing anything.
+
+## Each state names the advisory finding it should produce, restated
+
+`custody_unbilled`, `line_unbilled` and `billed_beyond_initiator` are the
+{@link InitiatorAdvisoryCode}s the manager's billing menu renders. The names
+match ON PURPOSE: a spec picks an order in one of these states and asserts the
+menu shows that finding. The predicates are NOT `initiatorBillingAdvisory`:
+a spec whose expectation came from the code under test could only agree with
+it. Each restates its finding from stored fields, and **conservatively**: it
+may reject an order the advisory would flag (credits, substitutions,
+extension sections and exchange lines are refused outright), but an order it
+accepts should produce the finding. When the two disagree on an accepted
+order, that is a finding about one of them.
+
+⚠️ **The limit:** a predicate reads through core's primitives
+(`billingIsLive`, `orderLineClaims`, `hasCustodyHistory`), and so does the
+advisory. A defect IN a primitive makes both agree, and no e2e can see it.
+Core's own unit tests own the primitives.
+
+## Stability: why a real order may be in a state today and not tomorrow
+
+A real order on dev is a prod mirror, replaced whole by the next prod write.
+{@link fixtureSettled} answers "has the business finished moving this?":
+every booking closed (`isBookingClosed`, which reads `stageCloses` off the
+custody table, so a new stage lands in it by construction), at least one
+live invoice and every one frozen, and no credit note still a draft. A state whose
+{@link FixtureState.settleable} is `false` can never co-hold with it (it
+requires no live invoice, and settled requires one), which is what makes a
+seeded fallback necessary for it.
+
+## What is NOT here
+
+Fetching the documents, and writing seeds. Core is platform-free and owns
+construction, never a write boundary (core CLAUDE.md § *Seeding*): the seed
+script writes through api-cloudrun's real writers, and the resolver reads
+through the API.
+
+```ts
+import { FIXTURE_STATES, fixtureSettled } from "@cfs/core/utils/fixture-states";
+
+const ok = FIXTURE_STATES.line_unbilled.holds(docs) && fixtureSettled(docs);
+```
+
+### `FIXTURE_STATES`
+
+The states. See each entry for what it restates.
+
+```ts
+const FIXTURE_STATES: Readonly<Record<FixtureStateName, FixtureState>>;
+```
+
+### `FIXTURE_STATE_NAMES`
+
+The states, in the order a reader meets them.
+
+```ts
+const FIXTURE_STATE_NAMES: readonly ["custody_unbilled", "line_unbilled", "billed_beyond_initiator"];
+```
+
+### `FixtureDocs`
+
+Every document a fixture state is judged over, for ONE order.
+
+```ts
+interface FixtureDocs {
+  order: Order;
+  billing: readonly Invoice[];
+  credits: readonly CreditNote[];
+  bookings: readonly Booking[];
+}
+```
+
+### `FixtureState`
+
+One state a spec can ask for.
+
+```ts
+interface FixtureState {
+  settleable: boolean;
+  holds(docs: FixtureDocs): boolean;
+}
+```
+
+### `FixtureStateName`
+
+A state's name.
+
+```ts
+type FixtureStateName = indexedAccess;
+```
+
+### `fixtureSettled(d: FixtureDocs): boolean`
+
+**Has the business finished moving this order?** Billed (at least one live
+invoice, every one frozen: `invoiceIsFrozen`, so paid, credited or any
+settlement), every booking closed, and no credit note still a draft. A
+settled real order will not be moved by the next prod write, so a spec can
+rely on it. An order not yet invoiced is never settled: invoicing it is the
+business's next move.
+
+An order with no bookings counts as closed on custody (nothing to move).
+
 ## `@cfs/core/utils/citations`
 
 ### `CITATION`

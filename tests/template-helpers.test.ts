@@ -73,6 +73,7 @@ import * as taxUtils from "../src/utils/taxes.ts";
 import * as templateUtils from "../src/utils/templates.ts";
 import * as citationUtils from "../src/utils/citations.ts";
 import * as fixturePiiUtils from "../src/utils/fixture-pii.ts";
+import * as fixtureStatesUtils from "../src/utils/fixture-states.ts";
 import * as templateLintUtils from "../src/utils/template-lint.ts";
 import * as substitutionUtils from "../src/utils/substitutions.ts";
 import * as itemPairingUtils from "../src/utils/item-pairing.ts";
@@ -307,6 +308,9 @@ const UTIL_MODULES: Record<string, Record<string, unknown>> = {
   // exports rather than the generator offering a document author
   // `it.fixture-pii.fakeForMask`.
   "fixture-pii": fixturePiiUtils,
+  // The FIFTH: e2e fixture-state predicates (manager#342), seed-script and
+  // e2e-resolver tooling. Listed so the drift guard sees `fixtureSettled`.
+  "fixture-states": fixtureStatesUtils,
   // Same exception as `citations`, and the denylist comment predicted this
   // exact arrival: "the next tooling-only util will leak the same way".
   // `utils/template-lint.ts` is the fixture lint's rule set — CI and API

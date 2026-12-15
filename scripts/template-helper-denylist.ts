@@ -564,6 +564,12 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "organizationIdentities",
     "organizationIdentityConflicts",
   ],
+  // The FIFTH tooling-only util: e2e fixture-state predicates, read by the seed
+  // script and manager's e2e resolver (manager#342). A template renders one
+  // document and has no business judging whether an order is a good fixture.
+  "fixture-states": [
+    "fixtureSettled",
+  ],
   // `bookingOccurrencesByBooking` derives WHICH ROW an aggregate booking's units
   // are counted under, from a fulfillment. No template needs it: a pick sheet
   // and a receipt both arrive with `owner_path` already stamped by their fold,

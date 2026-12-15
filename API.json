@@ -31824,6 +31824,50 @@
       ]
     },
     {
+      "entrypoint": "@cfs/core/utils/fixture-states",
+      "moduleDoc": "**Is this order in the state an e2e spec needs, and will it stay there?** —\none predicate per state, shared by the code that SEEDS a fixture and the code\nthat FINDS one (manager#342).\n\n🔴 **Tooling only.** No runtime code in any consumer imports this. It exists\nfor `api-cloudrun/scripts/seed-dev-fixtures.ts` (which asserts each seed is\nin its state) and manager's e2e needs resolver (which looks for a real order in\nthat state first, and falls back to a seed). Namespaced subpaths mean it ships\nonly where it is imported.\n\n## Why this is in core\n\nThe producer's check and the consumer's check are the same question, asked\nfrom two repos: the seed script asks \"is this seed still in its state?\", the\nresolver asks \"is this real order in the state?\". With the predicate in one\nmodule their agreement is structural (the same argument as `fixture-pii.ts`).\nA schema change that breaks a predicate fails HERE, in core's own typecheck\nand tests, before a beta publishes, rather than as a stale seed that still\nparses and quietly stops testing anything.\n\n## Each state names the advisory finding it should produce, restated\n\n`custody_unbilled`, `line_unbilled` and `billed_beyond_initiator` are the\n{@link InitiatorAdvisoryCode}s the manager's billing menu renders. The names\nmatch ON PURPOSE: a spec picks an order in one of these states and asserts the\nmenu shows that finding. The predicates are NOT `initiatorBillingAdvisory`:\na spec whose expectation came from the code under test could only agree with\nit. Each restates its finding from stored fields, and **conservatively**: it\nmay reject an order the advisory would flag (credits, substitutions,\nextension sections and exchange lines are refused outright), but an order it\naccepts should produce the finding. When the two disagree on an accepted\norder, that is a finding about one of them.\n\n⚠️ **The limit:** a predicate reads through core's primitives\n(`billingIsLive`, `orderLineClaims`, `hasCustodyHistory`), and so does the\nadvisory. A defect IN a primitive makes both agree, and no e2e can see it.\nCore's own unit tests own the primitives.\n\n## Stability: why a real order may be in a state today and not tomorrow\n\nA real order on dev is a prod mirror, replaced whole by the next prod write.\n{@link fixtureSettled} answers \"has the business finished moving this?\":\nevery booking closed (`isBookingClosed`, which reads `stageCloses` off the\ncustody table, so a new stage lands in it by construction), at least one\nlive invoice and every one frozen, and no credit note still a draft. A state whose\n{@link FixtureState.settleable} is `false` can never co-hold with it (it\nrequires no live invoice, and settled requires one), which is what makes a\nseeded fallback necessary for it.\n\n## What is NOT here\n\nFetching the documents, and writing seeds. Core is platform-free and owns\nconstruction, never a write boundary (core CLAUDE.md § *Seeding*): the seed\nscript writes through api-cloudrun's real writers, and the resolver reads\nthrough the API.\n\n```ts\nimport { FIXTURE_STATES, fixtureSettled } from \"@cfs/core/utils/fixture-states\";\n\nconst ok = FIXTURE_STATES.line_unbilled.holds(docs) && fixtureSettled(docs);\n```",
+      "symbols": [
+        {
+          "kind": "variable",
+          "name": "FIXTURE_STATES",
+          "declaration": "const FIXTURE_STATES: Readonly<Record<FixtureStateName, FixtureState>>;",
+          "doc": "The states. See each entry for what it restates."
+        },
+        {
+          "kind": "variable",
+          "name": "FIXTURE_STATE_NAMES",
+          "declaration": "const FIXTURE_STATE_NAMES: readonly [\"custody_unbilled\", \"line_unbilled\", \"billed_beyond_initiator\"];",
+          "doc": "The states, in the order a reader meets them."
+        },
+        {
+          "kind": "interface",
+          "name": "FixtureDocs",
+          "declaration": "interface FixtureDocs {\n  order: Order;\n  billing: readonly Invoice[];\n  credits: readonly CreditNote[];\n  bookings: readonly Booking[];\n}",
+          "doc": "Every document a fixture state is judged over, for ONE order."
+        },
+        {
+          "kind": "interface",
+          "name": "FixtureState",
+          "declaration": "interface FixtureState {\n  settleable: boolean;\n  holds(docs: FixtureDocs): boolean;\n}",
+          "doc": "One state a spec can ask for."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "FixtureStateName",
+          "declaration": "type FixtureStateName = indexedAccess;",
+          "doc": "A state's name."
+        },
+        {
+          "kind": "function",
+          "name": "fixtureSettled",
+          "signature": "fixtureSettled(d: FixtureDocs): boolean",
+          "doc": "**Has the business finished moving this order?** Billed (at least one live\ninvoice, every one frozen: `invoiceIsFrozen`, so paid, credited or any\nsettlement), every booking closed, and no credit note still a draft. A\nsettled real order will not be moved by the next prod write, so a spec can\nrely on it. An order not yet invoiced is never settled: invoicing it is the\nbusiness's next move.\n\nAn order with no bookings counts as closed on custody (nothing to move).",
+          "paramTags": [],
+          "returnsTag": null
+        }
+      ]
+    },
+    {
       "entrypoint": "@cfs/core/utils/citations",
       "moduleDoc": "",
       "symbols": [

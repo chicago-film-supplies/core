@@ -134,6 +134,7 @@
     "./utils/templates": "./src/utils/templates.ts",
     "./utils/template-lint": "./src/utils/template-lint.ts",
     "./utils/fixture-pii": "./src/utils/fixture-pii.ts",
+    "./utils/fixture-states": "./src/utils/fixture-states.ts",
     "./utils/citations": "./src/utils/citations.ts",
     "./utils/xero-sync": "./src/utils/xero-sync.ts"
   },

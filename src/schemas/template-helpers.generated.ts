@@ -162,6 +162,9 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
   "fixture-pii": [
 
   ],
+  "fixture-states": [
+
+  ],
   "fulfillment-booking-rows": [
 
   ],
