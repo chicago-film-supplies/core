@@ -2,7 +2,7 @@
  * Auth endpoint input schemas — used by /auth routes.
  */
 import { z } from "zod";
-import { Email, NamePartsFieldsInput, type NamePartsInput } from "./common.ts";
+import { EmailAddressInput, NamePartsFieldsInput, type NamePartsInput } from "./common.ts";
 
 /**
  * Input schema for POST /auth/login.
@@ -13,7 +13,7 @@ export interface LoginInputType {
 }
 
 export const LoginInput: z.ZodType<LoginInputType> = z.object({
-  email: Email,
+  email: EmailAddressInput,
   password: z.string().min(1, "Password is required").meta({ pii: "redact" }),
 });
 
@@ -30,7 +30,7 @@ export interface RegisterInputType extends NamePartsInput {
 }
 
 export const RegisterInput: z.ZodType<RegisterInputType> = z.object({
-  email: Email,
+  email: EmailAddressInput,
   ...NamePartsFieldsInput,
   password: z.string().min(8, "Password must be at least 8 characters").meta({ pii: "redact" }),
 });
@@ -56,5 +56,5 @@ export interface EmailInputType {
 }
 
 export const EmailInput: z.ZodType<EmailInputType> = z.object({
-  email: Email,
+  email: EmailAddressInput,
 });

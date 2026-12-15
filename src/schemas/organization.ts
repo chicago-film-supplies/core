@@ -9,6 +9,7 @@ import {
   Address,
   type AddressType,
   Email,
+  EmailListInput,
   FirestoreTimestamp,
   type FirestoreTimestampType,
   JurisdictionEnum,
@@ -616,7 +617,7 @@ export interface NewContactInputType extends NamePartsInput {
 export const NewContactInput: z.ZodType<NewContactInputType> = z.object({
   uid: FirestoreId,
   ...NamePartsFieldsInput,
-  emails: z.array(Email).optional(),
+  emails: EmailListInput.optional(),
   phones: PhoneListInput.optional(),
 });
 
@@ -676,7 +677,7 @@ export const CreateOrganizationInput: z.ZodType<CreateOrganizationInputType> = z
   billing_address: Address,
   contacts: z.array(OrganizationContact).optional(),
   newContacts: z.array(NewContactInput).nullable().optional(),
-  emails: z.array(Email).optional(),
+  emails: EmailListInput.optional(),
   phones: PhoneListInput.optional(),
 });
 
@@ -729,7 +730,7 @@ export const UpdateOrganizationInput: z.ZodType<UpdateOrganizationInputType> = z
   billing_address: Address.optional(),
   contacts: z.array(OrganizationContact).optional(),
   newContacts: z.array(NewContactInput).nullable().optional(),
-  emails: z.array(Email).optional(),
+  emails: EmailListInput.optional(),
   phones: PhoneListInput.optional(),
   version: z.int().min(0),
 });

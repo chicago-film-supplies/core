@@ -9,6 +9,7 @@ import { z } from "zod";
 import { RoleId } from "./_uid.ts";
 import {
   Email,
+  EmailAddressInput,
   FirestoreTimestamp,
   type FirestoreTimestampType,
   NameField,
@@ -66,7 +67,7 @@ export interface CreateInviteInputType extends NamePartsInput {
 
 /** Input schema for POST /admin/users/invite. */
 export const CreateInviteInput: z.ZodType<CreateInviteInputType> = z.object({
-  email: Email,
+  email: EmailAddressInput,
   ...NamePartsFieldsInput,
   roles: z.array(z.string()).min(1),
 });

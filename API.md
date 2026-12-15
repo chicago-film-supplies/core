@@ -5375,7 +5375,11 @@ const EXCHANGE_DISPOSITIONS: "same_trip" | "send_now"[];
 
 ### `Email`
 
-Email string with format and length constraints.
+A STORED email address, with format and length constraints.
+
+It checks and never converts, for the reason {@link Phone} gives. Inputs take
+{@link EmailAddressInput}, which stores the {@link normalizeEmail} form; a writer
+with no input schema (a script, an import) calls `normalizeEmail` itself.
 
 ```ts
 const Email: z.ZodType<string>;
@@ -20587,6 +20591,16 @@ type (the decrease offset).
 
 The key two groups share exactly when they hold the same names. A name holds no space.
 
+### `normalizeEmail(text: string): string`
+
+The ONE form of an email address: trimmed and lower-cased, so `Jane@X.com ` and
+`jane@x.com` are one address on every write and every lookup.
+
+⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the
+runtime's locale. Lower-casing the local part is lossy under RFC 5321 in
+principle; no provider CFS deals with treats it as case-sensitive, and linking
+an account to a contact matches the address exactly.
+
 ### `normalizeSynonymNames(names: readonly string[]): string[]`
 
 The one stored form of a group: folded by `foldPersonName`, without repeats, sorted.
@@ -22186,10 +22200,34 @@ interface DueDateCarrier {
 
 ### `Email`
 
-Email string with format and length constraints.
+A STORED email address, with format and length constraints.
+
+It checks and never converts, for the reason {@link Phone} gives. Inputs take
+{@link EmailAddressInput}, which stores the {@link normalizeEmail} form; a writer
+with no input schema (a script, an import) calls `normalizeEmail` itself.
 
 ```ts
 const Email: z.ZodType<string>;
+```
+
+### `EmailAddressInput`
+
+An email address as an INPUT takes it: any case, surrounding space allowed,
+stored in the {@link normalizeEmail} form.
+
+The format is described on the inner string because the OpenAPI generator keeps
+only the input side of a pipe.
+
+```ts
+const EmailAddressInput: z.ZodType<string>;
+```
+
+### `EmailListInput`
+
+A list of {@link EmailAddressInput}, refusing two entries that are one address.
+
+```ts
+const EmailListInput: z.ZodType<string[]>;
 ```
 
 ### `EventCardId`
@@ -24111,6 +24149,16 @@ contract and every derived predicate answers `false` for it.
 A location's role, with an absent `role` read as `storage` — the one place
 that rule is spelled. Takes the document (where `role` is required since
 api-cloudrun#1302 phase 3) or the ledger's copy (where it may still be absent).
+
+### `normalizeEmail(text: string): string`
+
+The ONE form of an email address: trimmed and lower-cased, so `Jane@X.com ` and
+`jane@x.com` are one address on every write and every lookup.
+
+⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the
+runtime's locale. Lower-casing the local part is lossy under RFC 5321 in
+principle; no provider CFS deals with treats it as case-sensitive, and linking
+an account to a contact matches the address exactly.
 
 ### `outOfServiceEntries(line: OutOfServiceLinkCarrier): OutOfServiceEntryType[]`
 

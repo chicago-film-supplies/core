@@ -10,6 +10,7 @@ import {
   alternateNameIssues,
   AlternateNamesInput,
   Email,
+  EmailListInput,
   type FirestoreTimestampType,
   MAX_ALTERNATE_NAMES,
   NameField,
@@ -208,7 +209,7 @@ export interface CreateContactInputType extends NamePartsInput {
 export const CreateContactInput: z.ZodType<CreateContactInputType> = z.object({
   uid: FirestoreId,
   ...NamePartsFieldsInput,
-  emails: z.array(Email).optional(),
+  emails: EmailListInput.optional(),
   phones: PhoneListInput.optional(),
   alternate_names: AlternateNamesInput.optional(),
   organizations: z.array(ContactOrganization).optional(),
@@ -239,7 +240,7 @@ export interface UpdateContactInputType extends PatchNameParts {
 export const UpdateContactInput: z.ZodType<UpdateContactInputType> = z.object({
   uid: FirestoreId.optional(),
   ...NamePartsFieldsPatch,
-  emails: z.array(Email).optional(),
+  emails: EmailListInput.optional(),
   phones: PhoneListInput.optional(),
   alternate_names: AlternateNamesInput.optional(),
   organizations: z.array(ContactOrganization).optional(),

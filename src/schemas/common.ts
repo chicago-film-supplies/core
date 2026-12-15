@@ -503,9 +503,53 @@ export const TimestampFields: {
 };
 
 /**
- * Email string with format and length constraints.
+ * A STORED email address, with format and length constraints.
+ *
+ * It checks and never converts, for the reason {@link Phone} gives. Inputs take
+ * {@link EmailAddressInput}, which stores the {@link normalizeEmail} form; a writer
+ * with no input schema (a script, an import) calls `normalizeEmail` itself.
  */
 export const Email: z.ZodType<string> = z.email("Must be a valid email address").min(5).max(254).meta({ pii: "mask" });
+
+/**
+ * The ONE form of an email address: trimmed and lower-cased, so `Jane@X.com ` and
+ * `jane@x.com` are one address on every write and every lookup.
+ *
+ * ⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the
+ * runtime's locale. Lower-casing the local part is lossy under RFC 5321 in
+ * principle; no provider CFS deals with treats it as case-sensitive, and linking
+ * an account to a contact matches the address exactly.
+ */
+export function normalizeEmail(text: string): string {
+  return text.trim().toLowerCase();
+}
+
+/**
+ * An email address as an INPUT takes it: any case, surrounding space allowed,
+ * stored in the {@link normalizeEmail} form.
+ *
+ * The format is described on the inner string because the OpenAPI generator keeps
+ * only the input side of a pipe.
+ */
+export const EmailAddressInput: z.ZodType<string> = z
+  .string()
+  .meta({
+    pii: "mask",
+    format: "email",
+    description: "An email address. Stored trimmed and lower-cased.",
+  })
+  .transform(normalizeEmail)
+  .pipe(z.email("Must be a valid email address").min(5).max(254))
+  .meta({ pii: "mask" });
+
+/** A list of {@link EmailAddressInput}, refusing two entries that are one address. */
+export const EmailListInput: z.ZodType<string[]> = z.array(EmailAddressInput).superRefine((emails, ctx) => {
+  emails.forEach((email, i) => {
+    if (emails.indexOf(email) !== i) {
+      ctx.addIssue({ code: "custom", path: [i], message: "This email address is already in the list" });
+    }
+  });
+});
 
 /**
  * A STORED phone number: E.164, `+13125550142`.

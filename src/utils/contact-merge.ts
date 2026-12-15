@@ -18,7 +18,14 @@
  *
  * @module
  */
-import { type Contact, foldPersonName, MAX_ALTERNATE_NAMES, type OrganizationContactType, withoutOwnName } from "../schemas/mod.ts";
+import {
+  type Contact,
+  foldPersonName,
+  MAX_ALTERNATE_NAMES,
+  normalizeEmail,
+  type OrganizationContactType,
+  withoutOwnName,
+} from "../schemas/mod.ts";
 import { parsePhone } from "./phone.ts";
 
 /** What an operator adds to a merge, beyond the two records. */
@@ -54,8 +61,6 @@ export function contactMergeRefusal(
   return null;
 }
 
-/** Two spellings of one address: case and surrounding space do not tell people apart. */
-const emailKey = (email: string): string => email.trim().toLowerCase();
 
 /** Two spellings of one phone number. A value that is not a phone number is compared as written. */
 function phoneIdentity(phone: string): string {
@@ -121,7 +126,7 @@ export function combineContacts(
   return {
     ...survivor,
     alternate_names: combineAlternateNames(survivor, removed, options),
-    emails: union(survivor.emails, removed.emails, emailKey),
+    emails: union(survivor.emails, removed.emails, normalizeEmail),
     phones: union(survivor.phones, removed.phones, phoneIdentity),
     organizations,
     query_by_organizations: organizations.map((o) => o.uid),

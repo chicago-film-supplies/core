@@ -2482,7 +2482,7 @@
           "kind": "variable",
           "name": "Email",
           "declaration": "const Email: z.ZodType<string>;",
-          "doc": "Email string with format and length constraints."
+          "doc": "A STORED email address, with format and length constraints.\n\nIt checks and never converts, for the reason {@link Phone} gives. Inputs take\n{@link EmailAddressInput}, which stores the {@link normalizeEmail} form; a writer\nwith no input schema (a script, an import) calls `normalizeEmail` itself."
         },
         {
           "kind": "variable",
@@ -9783,6 +9783,14 @@
         },
         {
           "kind": "function",
+          "name": "normalizeEmail",
+          "signature": "normalizeEmail(text: string): string",
+          "doc": "The ONE form of an email address: trimmed and lower-cased, so `Jane@X.com ` and\n`jane@x.com` are one address on every write and every lookup.\n\n⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the\nruntime's locale. Lower-casing the local part is lossy under RFC 5321 in\nprinciple; no provider CFS deals with treats it as case-sensitive, and linking\nan account to a contact matches the address exactly.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "normalizeSynonymNames",
           "signature": "normalizeSynonymNames(names: readonly string[]): string[]",
           "doc": "The one stored form of a group: folded by `foldPersonName`, without repeats, sorted.",
@@ -10779,7 +10787,19 @@
           "kind": "variable",
           "name": "Email",
           "declaration": "const Email: z.ZodType<string>;",
-          "doc": "Email string with format and length constraints."
+          "doc": "A STORED email address, with format and length constraints.\n\nIt checks and never converts, for the reason {@link Phone} gives. Inputs take\n{@link EmailAddressInput}, which stores the {@link normalizeEmail} form; a writer\nwith no input schema (a script, an import) calls `normalizeEmail` itself."
+        },
+        {
+          "kind": "variable",
+          "name": "EmailAddressInput",
+          "declaration": "const EmailAddressInput: z.ZodType<string>;",
+          "doc": "An email address as an INPUT takes it: any case, surrounding space allowed,\nstored in the {@link normalizeEmail} form.\n\nThe format is described on the inner string because the OpenAPI generator keeps\nonly the input side of a pipe."
+        },
+        {
+          "kind": "variable",
+          "name": "EmailListInput",
+          "declaration": "const EmailListInput: z.ZodType<string[]>;",
+          "doc": "A list of {@link EmailAddressInput}, refusing two entries that are one address."
         },
         {
           "kind": "variable",
@@ -11691,6 +11711,14 @@
           "name": "locationRole",
           "signature": "locationRole(loc: typeLiteral): LocationRoleType",
           "doc": "A location's role, with an absent `role` read as `storage` — the one place\nthat rule is spelled. Takes the document (where `role` is required since\napi-cloudrun#1302 phase 3) or the ledger's copy (where it may still be absent).",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "normalizeEmail",
+          "signature": "normalizeEmail(text: string): string",
+          "doc": "The ONE form of an email address: trimmed and lower-cased, so `Jane@X.com ` and\n`jane@x.com` are one address on every write and every lookup.\n\n⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the\nruntime's locale. Lower-casing the local part is lossy under RFC 5321 in\nprinciple; no provider CFS deals with treats it as case-sensitive, and linking\nan account to a contact matches the address exactly.",
           "paramTags": [],
           "returnsTag": null
         },

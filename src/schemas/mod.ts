@@ -464,6 +464,7 @@ export {
   Coordinates,
   DocSource,
   Email,
+  normalizeEmail,
   Phone,
   AlternateName,
   alternateNameIssues,

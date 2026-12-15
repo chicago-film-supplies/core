@@ -5,6 +5,7 @@ import { z } from "zod";
 import { FirestoreId, RoleId } from "./_uid.ts";
 import {
   Email,
+  EmailAddressInput,
   FirestoreTimestamp,
   type FirestoreTimestampType,
   NameField,
@@ -127,7 +128,7 @@ export interface CreateUserInputType extends NamePartsInput {
 
 /** Input schema for creating a user (internal — not exposed as a public route). */
 export const CreateUserInput: z.ZodType<CreateUserInputType> = z.object({
-  email: Email,
+  email: EmailAddressInput,
   ...NamePartsFieldsInput,
   password: z.string().min(8).max(128).meta({ pii: "redact" }),
   roles: z.array(z.string()).optional(),
@@ -145,7 +146,7 @@ export interface UpdateUserInputType extends PartialNameParts {
 
 /** Input schema for updating a user. */
 export const UpdateUserInput: z.ZodType<UpdateUserInputType> = z.object({
-  email: Email.optional(),
+  email: EmailAddressInput.optional(),
   ...NamePartsFieldsPartial,
   uid_contact: FirestoreId.nullable().optional(),
   version: z.int().min(0),
