@@ -557,6 +557,8 @@ function purchaseDoc(items: PurchaseItem[]): Purchase {
     date_fs: mockTimestamp,
     subject: "",
     reference: null,
+    initiated_by: null,
+    query_by_contacts: [],
     items: [purchaseDivider(DIV), ...items],
     destinations: [purchasePair(DIV, hire ? { start: jan(1), end: null } : null)],
     totals: purchaseTotals([purchaseDivider(DIV), ...items]),

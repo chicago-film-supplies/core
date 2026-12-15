@@ -316,6 +316,129 @@ export const SEARCH_PERMISSION_BY_ALIAS: Partial<Record<TypesenseAlias, Permissi
   "webshop-products": "webshopProducts.search",
 };
 
+/**
+ * The ROW-SCOPED indexes: every row carries `accessible_to` (encoded only by
+ * `encodeAccessibleTo`, `utils/access.ts`), and a customer searches them ONLY
+ * through the API's server route, which adds the caller's
+ * `filter_by: accessible_to:=[…]` and names {@link CUSTOMER_SEARCH_FIELDS} as
+ * `include_fields`. Every other index is WHOLE: anyone holding its `.search`
+ * permission sees every row.
+ *
+ * 🔴 **One index, two paths.** These aliases keep their staff entries in
+ * {@link SEARCH_PERMISSION_BY_ALIAS} — staff search them through a browser key
+ * as before. What keeps that safe is that a whole-index `.search` permission of
+ * a row-scoped alias is STAFF-ONLY: `RoleSchema` refuses one on a role with
+ * `staff: false` (`checkRole`, `role.ts`), and no `.search` is in
+ * `ORGANIZATION_PERMISSIONS`, so `@organization` cannot be put on one.
+ *
+ * Plan: `api-cloudrun/.claude/plans/customer-access-scoping.md`, *Row-scoped search*.
+ */
+export const ROW_SCOPED_ALIASES: readonly ["orders", "invoices", "fulfillments"] = [
+  "orders",
+  "invoices",
+  "fulfillments",
+] as const satisfies readonly TypesenseAlias[];
+
+/** One of {@link ROW_SCOPED_ALIASES}. */
+export type RowScopedAlias = typeof ROW_SCOPED_ALIASES[number];
+
+/**
+ * The whole-index `.search` permissions of the {@link ROW_SCOPED_ALIASES} —
+ * staff-only, which `RoleSchema`'s refine enforces. Derived from
+ * {@link SEARCH_PERMISSION_BY_ALIAS}, so the two cannot name different verbs.
+ */
+export const ROW_SCOPED_SEARCH_PERMISSIONS: readonly Permission[] = ROW_SCOPED_ALIASES.map((alias) => {
+  const permission = SEARCH_PERMISSION_BY_ALIAS[alias];
+  if (permission === undefined) throw new Error(`row-scoped alias "${alias}" has no .search permission`);
+  return permission;
+});
+
+/**
+ * **What a CUSTOMER's search returns, per row-scoped alias** — passed verbatim
+ * as `include_fields` by the API's customer search route. An ALLOWLIST, not a
+ * list of exclusions: staff columns are joined at index time (a staff name, a
+ * contact's `alternate_names`, derived warehouse state), so a new staff column
+ * must not reach customers by default.
+ *
+ * 🔴 **Leaves only, never a parent object.** `include_fields` on `destinations`
+ * returns every child, `alternate_names` included, so a parent would leak what
+ * an exact-name check passes. `tests/typesenseFieldCoverage.test.ts` refuses an
+ * entry that is not a declared non-object field of its alias, or that is or
+ * sits above a staff-only field.
+ *
+ * ⚠️ **`accessible_to` is never listed**: results must not reveal who else can
+ * read a record.
+ */
+export const CUSTOMER_SEARCH_FIELDS: Readonly<Record<RowScopedAlias, readonly string[]>> = {
+  orders: [
+    "uid",
+    "number",
+    "status",
+    "subject",
+    "reference",
+    "counterparty.uid",
+    "counterparty.name",
+    "dates.delivery_start_fs",
+    "dates.delivery_end_fs",
+    "dates.collection_start_fs",
+    "dates.collection_end_fs",
+    "deliveries",
+    "pickups",
+    "totals.total_cents",
+    "created_at",
+    "updated_at",
+  ],
+  invoices: [
+    "uid",
+    "number",
+    "status",
+    "number_orders",
+    "subject",
+    "reference",
+    "counterparty.uid",
+    "counterparty.name",
+    "totals.total_cents",
+    "totals.amount_due_cents",
+    "date_fs",
+    "due_date_fs",
+    "created_at",
+    "updated_at",
+  ],
+  fulfillments: [
+    "uid",
+    "number",
+    "status",
+    "subject",
+    "reference",
+    "counterparty.uid",
+    "counterparty.name",
+    "dates.delivery_start_fs",
+    "dates.delivery_end_fs",
+    "dates.collection_start_fs",
+    "dates.collection_end_fs",
+    "deliveries",
+    "pickups",
+    "created_at",
+    "updated_at",
+  ],
+};
+
+/**
+ * Fields of the row-scoped indexes a customer may NEVER receive: staff names,
+ * joined contact data customers cannot otherwise read, derived warehouse state,
+ * and the access field itself. Checked against {@link CUSTOMER_SEARCH_FIELDS}
+ * (an entry may not be one, nor sit above one).
+ */
+export const CUSTOMER_HIDDEN_SEARCH_FIELDS: readonly string[] = [
+  "created_by.name",
+  "updated_by.name",
+  "destinations.delivery.contact.alternate_names",
+  "destinations.collection.contact.alternate_names",
+  "has_conflicts",
+  "destinations.pick_bucket",
+  "accessible_to",
+];
+
 /** One ladder's slice of the one bookings index, as a scoped search key sees it. */
 export interface BookingsLadderSearchFilter {
   ladder: BookingLadderType;

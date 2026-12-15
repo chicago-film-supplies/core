@@ -209,6 +209,8 @@ export interface DestinationDocument {
 export interface InvoiceDocument {
   id: string;
   uid: string;
+  /** Who may read this row — `encodeAccessibleTo` (`utils/access.ts`); `[]` is hidden. Never returned to a customer. */
+  accessible_to: string[];
   number: number;
   number_str?: string;
   crms_id?: number;
@@ -369,6 +371,8 @@ export interface LocationDocument {
 export interface OrderDocument {
   id: string;
   uid: string;
+  /** Who may read this row — `encodeAccessibleTo` (`utils/access.ts`); `[]` is hidden. Never returned to a customer. */
+  accessible_to: string[];
   number: number;
   number_str?: string;
   crms_id?: number;
@@ -486,6 +490,8 @@ export interface OrderDocument {
 export interface FulfillmentDocument {
   id: string;
   uid: string;
+  /** Who may read this row — `encodeAccessibleTo` (`utils/access.ts`); `[]` is hidden. Never returned to a customer. */
+  accessible_to: string[];
   number: number;
   number_str?: string;
   status: string;
@@ -691,6 +697,8 @@ export interface OrganizationDocument {
   xero_id?: string;
   jurisdiction_claim?: string;
   tax_exempt?: boolean;
+  /** A person ordering for themselves (`Organization.individual`). */
+  individual: boolean;
   emails?: string[];
   phones?: string[];
   /** `phoneSearchForms` of every phone, for search. */

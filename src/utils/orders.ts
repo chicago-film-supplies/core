@@ -738,15 +738,21 @@ interface QueryByContactsDestination {
  * would rewrite the field on every stored order the first time each one is
  * touched. `array-contains` is indifferent to both, so the change would be pure
  * write amplification on an Eventarc-fanned-out collection.
+ *
+ * `initiatedBy` — the document's `initiated_by` — is appended LAST, so the one
+ * discovery path a contact merge uses finds the initiator too; a document whose
+ * initiator is `null` (every one backfilled) keeps its stored value unchanged.
  */
 export function buildQueryByContacts(
   destinations: ReadonlyArray<QueryByContactsDestination>,
+  initiatedBy?: { uid: string } | null,
 ): string[] {
   const uids: string[] = [];
   for (const d of destinations) {
     if (d.delivery?.contact?.uid) uids.push(d.delivery.contact.uid);
     if (d.collection?.contact?.uid) uids.push(d.collection.contact.uid);
   }
+  if (initiatedBy) uids.push(initiatedBy.uid);
   return uids;
 }
 

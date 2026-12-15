@@ -17,14 +17,19 @@ import { PERSON_NAMES_SYNONYM_SET, typesenseAddressFields } from "./types.ts";
  */
 export const fulfillments: TypesenseCollectionConfig = {
   alias: "fulfillments",
-  version: 10,
+  version: 11,
   firestoreCollection: "fulfillments",
-  collectionName: "fulfillments_v10",
+  collectionName: "fulfillments_v11",
   schema: {
-    name: "fulfillments_v10",
+    name: "fulfillments_v11",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
+      // Row-scoped access (`ROW_SCOPED_ALIASES`, `typesense/mod.ts`): who may read this row,
+      // made only by `encodeAccessibleTo` (`utils/access.ts`) when indexing.
+      // Required, and `[]` means hidden — the indexer writes that rather than
+      // omit the field. Never returned to a customer (`CUSTOMER_SEARCH_FIELDS`).
+      { name: "accessible_to", type: "string[]", facet: false, index: true },
       { name: "number", type: "int64", sort: true, index: true, facet: false },
       { name: "number_str", type: "string", index: true, sort: false, facet: false, optional: true },
       { name: "status", type: "string", facet: true },

@@ -2,7 +2,7 @@
  * Organization document schema — Firestore collection: organizations
  */
 import { z } from "zod";
-import { FirestoreId, ThreadId, XeroId } from "./_uid.ts";
+import { FirestoreId, RoleId, ThreadId, XeroId } from "./_uid.ts";
 import {
   ActorRef,
   type ActorRefType,
@@ -41,7 +41,10 @@ export const OrganizationContact: z.ZodType<OrganizationContactType> = z.strictO
   uid: FirestoreId,
   ...NamePartsFields,
   name: NameField,
-  roles: z.array(z.string()).meta({ column: true, label: "Roles" }),
+  // Role IDs: what this person may read at THIS node (customer-access-scoping).
+  // Each counts only for its `@organization` permissions, and is copied to the
+  // linked user's `organization_roles` in the same transaction.
+  roles: z.array(RoleId).meta({ column: true, label: "Roles" }),
 });
 
 /**
@@ -325,6 +328,19 @@ export interface Organization {
   contacts: OrganizationContactType[];
   query_by_contacts: string[];
   /**
+   * Every role named in `contacts[].roles`, sorted and unique — the flat mirror
+   * the role rename and the delete guard query with `array-contains`, which
+   * cannot reach a field inside an array of objects. Checked by invariant 14.
+   */
+  query_by_roles: string[];
+  /**
+   * A person ordering for themselves, not a business: a ROOT in their own name
+   * (invariant 15). Staff filter on it, and the duplicate check does not treat
+   * two people with one name as one customer. Set only by the customer route;
+   * staff may clear it, and a move under a parent clears it.
+   */
+  individual: boolean;
+  /**
    * Required. `createOrganization` stamps `threadDoc.uid` in the same
    * transaction that writes the organization. **291 of 291 prod and 313 of 313
    * dev organizations carry the key** (2026-08-23, `orderBy` key-presence) —
@@ -340,9 +356,10 @@ export interface Organization {
 }
 
 /**
- * The NINE invariants that read **ONE document and nothing else** — 1, 2, 3, 4,
- * the one-document half of 8, and 10, 11, 12, 13 (13 is the merge link's
- * self-reference check, api-cloudrun#978).
+ * The ELEVEN invariants that read **ONE document and nothing else** — 1, 2, 3,
+ * 4, the one-document half of 8, and 10–15 (13 is the merge link's
+ * self-reference check, api-cloudrun#978; 14 the `query_by_roles` mirror; 15
+ * an individual is a root).
  *
  * 🔴 **Their independence is the whole point.** The rest of the tree guard is a
  * fixed-point check — *"`path` equals what the recompute produces"* — which is
@@ -363,6 +380,25 @@ export interface Organization {
  * with the optionality.
  */
 function checkOrganizationNode(doc: Organization, ctx: z.RefinementCtx): void {
+  // 14. `query_by_roles` is exactly the roles named on the contact rows. Read
+  //     before the `path` guard, since it does not read `path`.
+  const named = [...new Set(doc.contacts.flatMap((c) => c.roles))].sort();
+  const mirrored = [...doc.query_by_roles].sort();
+  if (named.length !== mirrored.length || named.some((role, i) => role !== mirrored[i])) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["query_by_roles"],
+      message: `query_by_roles must be exactly the roles on contacts[].roles (${named.join(", ") || "none"})`,
+    });
+  }
+  // 15. an individual is a ROOT: a person ordering for themselves has no parent.
+  if (doc.individual && doc.path.length !== 1) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["individual"],
+      message: `only a root may be an individual — this node is depth ${doc.path.length}`,
+    });
+  }
   // 13. the merge link never points at itself (api-cloudrun#978). A node cannot
   //     be its own head, and it cannot have been merged into itself. These run
   //     before the `path` guard below because neither reads `path`.
@@ -585,6 +621,8 @@ export const OrganizationSchema: z.ZodType<Organization> = z.strictObject({
   // object, and `TableCell` joins the name parts.
   contacts: z.array(OrganizationContact).meta({ column: true, label: "Contacts" }),
   query_by_contacts: z.array(z.string()),
+  query_by_roles: z.array(RoleId).meta({ pii: "none" }),
+  individual: z.boolean().meta({ pii: "none", column: true, label: "Individual" }),
   uid_thread: ThreadId,
   version: z.int().min(0).default(0),
   created_by: ActorRef.meta({ column: true, label: "Created By" }),
@@ -659,6 +697,8 @@ export interface CreateOrganizationInputType {
    */
   jurisdiction_claim?: JurisdictionType | null;
   tax_exempt?: boolean;
+  /** See {@link Organization.individual}; the writer states `?? false`. */
+  individual?: boolean;
   billing_address: AddressType | null;
   contacts?: OrganizationContactType[];
   newContacts?: NewContactInputType[] | null;
@@ -674,6 +714,7 @@ export const CreateOrganizationInput: z.ZodType<CreateOrganizationInputType> = z
   uid_department_type: FirestoreId.nullable().optional(),
   jurisdiction_claim: JurisdictionEnum.nullable().optional(),
   tax_exempt: z.boolean().optional(),
+  individual: z.boolean().optional(),
   billing_address: Address,
   contacts: z.array(OrganizationContact).optional(),
   newContacts: z.array(NewContactInput).nullable().optional(),
@@ -709,6 +750,8 @@ export interface UpdateOrganizationInputType {
   /** The AXES — see {@link CreateOrganizationInputType}. */
   jurisdiction_claim?: JurisdictionType | null;
   tax_exempt?: boolean;
+  /** See {@link Organization.individual}; absent keeps the stored value. */
+  individual?: boolean;
   description?: string;
   billing_address?: AddressType | null;
   contacts?: OrganizationContactType[];
@@ -726,6 +769,7 @@ export const UpdateOrganizationInput: z.ZodType<UpdateOrganizationInputType> = z
   uid_department_type: FirestoreId.nullable().optional(),
   jurisdiction_claim: JurisdictionEnum.nullable().optional(),
   tax_exempt: z.boolean().optional(),
+  individual: z.boolean().optional(),
   description: z.string().optional(),
   billing_address: Address.optional(),
   contacts: z.array(OrganizationContact).optional(),

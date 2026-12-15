@@ -36,6 +36,8 @@ function purchase(items: PurchaseItem[], legs: string[] = [LEG_1, LEG_2]): Purch
     date_fs: mockTimestamp,
     subject: "",
     reference: null,
+    initiated_by: null,
+    query_by_contacts: [],
     items: rows,
     destinations: legs.map((leg) => purchasePair(leg)),
     totals: purchaseTotals(rows),

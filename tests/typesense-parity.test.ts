@@ -60,6 +60,12 @@ import { typesenseSchemas } from "../src/schemas/typesense/mod.ts";
  * decision when it is really a leftover.
  */
 const ALLOWED_GAPS: Record<string, string> = {
+  // Row-scoped access: computed at index time from the stored document by
+  // `encodeAccessibleTo`, never stored, so no storage member can guarantee it.
+  // `[]` (hidden) is what the indexer writes when it cannot work access out.
+  "orders.accessible_to": "Not a storage field — encoded at index time by api-cloudrun's indexer.",
+  "invoices.accessible_to": "Not a storage field — encoded at index time by api-cloudrun's indexer.",
+  "fulfillments.accessible_to": "Not a storage field — encoded at index time by api-cloudrun's indexer.",
   "orders.dates": "Not a storage field at all — synthesized at index time by " +
     "`deriveOrderDateEnvelope` in api-cloudrun's `translateForTypesense`.",
   "fulfillments.dates": "Same as orders.dates — synthesized by " +

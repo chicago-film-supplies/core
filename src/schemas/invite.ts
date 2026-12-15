@@ -6,7 +6,7 @@
  * user with roles taken from the invite and marks it used.
  */
 import { z } from "zod";
-import { RoleId } from "./_uid.ts";
+import { FirestoreId, RoleId } from "./_uid.ts";
 import {
   Email,
   EmailAddressInput,
@@ -28,6 +28,13 @@ export interface Invite extends NameParts {
   email: string;
   name: string;
   roles: string[];
+  /**
+   * The contact this invite is FOR, or `null` for a staff invite naming none.
+   * Accepting it links the new login to exactly this contact — it never
+   * matches by email — and the roles the contact holds at its organizations
+   * are already on those organizations' rows.
+   */
+  uid_contact: string | null;
   invited_by: string;
   used: boolean;
   expires_at: FirestoreTimestampType;
@@ -45,6 +52,7 @@ export const InviteSchema: z.ZodType<Invite> = z.strictObject({
   name: NameField.meta({ column: true, label: "Name" }),
   // Role IDs — see `user.ts`. Retyped in core#59 for the same reason.
   roles: z.array(RoleId).meta({ column: true, label: "Roles" }),
+  uid_contact: FirestoreId.nullable(),
   invited_by: z.string().min(1),
   used: z.boolean().meta({ column: true, label: "Used" }),
   expires_at: FirestoreTimestamp,
@@ -63,6 +71,8 @@ export const InviteSchema: z.ZodType<Invite> = z.strictObject({
 export interface CreateInviteInputType extends NamePartsInput {
   email: string;
   roles: string[];
+  /** See {@link Invite.uid_contact}; the writer states `?? null`. */
+  uid_contact?: string | null;
 }
 
 /** Input schema for POST /admin/users/invite. */
@@ -70,6 +80,7 @@ export const CreateInviteInput: z.ZodType<CreateInviteInputType> = z.object({
   email: EmailAddressInput,
   ...NamePartsFieldsInput,
   roles: z.array(z.string()).min(1),
+  uid_contact: FirestoreId.nullable().optional(),
 });
 
 /**

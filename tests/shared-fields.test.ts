@@ -171,6 +171,7 @@ Deno.test("classifySharedFields: order → fulfillment, every shared key and its
     "propagated subject",
     "propagated reference",
     "homonym version",
+    "homonym initiated_by",
     "homonym created_by",
     "homonym updated_by",
     "homonym created_at",
@@ -223,6 +224,8 @@ Deno.test("orderFulfillmentSharedFields: classified once, grouped by merge unit"
       "derived query_by_contacts",
       "derived query_by_dates",
       "homonym version",
+      // Decides access (Own): copied from the order unconditionally, never merged.
+      "homonym initiated_by",
       // Stamped by the writer, never copied from the order: the order's actor
       // authored the quote, the fulfillment's authored this write
       // (api-cloudrun#1112).

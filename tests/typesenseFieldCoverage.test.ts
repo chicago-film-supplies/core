@@ -71,7 +71,14 @@ import { z } from "zod";
 import { FIRESTORE_TIMESTAMP_META, FirestoreTimestamp } from "../src/schemas/common.ts";
 import { InvoiceSchema } from "../src/schemas/invoice.ts";
 import { coveringColumn, getQueryByNumberFields, getQueryByStringFields, schemaFor } from "../src/schemas/mod.ts";
-import { typesenseSchemas } from "../src/schemas/typesense/mod.ts";
+import {
+  CUSTOMER_HIDDEN_SEARCH_FIELDS,
+  CUSTOMER_SEARCH_FIELDS,
+  ROW_SCOPED_ALIASES,
+  ROW_SCOPED_SEARCH_PERMISSIONS,
+  SEARCH_PERMISSION_BY_ALIAS,
+  typesenseSchemas,
+} from "../src/schemas/typesense/mod.ts";
 import { isStrippedAtIndexTime } from "../src/schemas/typesense/types.ts";
 import type { TypesenseField } from "../src/schemas/typesense/types.ts";
 import { collectLeafPaths, getNodeMeta, isIntegerSafeLeaf } from "../src/schemas/zod-walk.ts";
@@ -194,6 +201,13 @@ const DERIVED_FIELDS: Record<string, string> = {
   "cards:destination.contact.alternate_names": "the live contact's alternate_names, joined by contact.uid in api-cloudrun's translateForTypesense",
   "invoices:destinations.delivery.contact.alternate_names": "the live contact's alternate_names, joined by contact.uid in api-cloudrun's translateForTypesense",
   "invoices:destinations.collection.contact.alternate_names": "the live contact's alternate_names, joined by contact.uid in api-cloudrun's translateForTypesense",
+  // ── Row-scoped access (`ROW_SCOPED_ALIASES`): computed from the stored
+  //    document (its node, initiator, delivery and collection contacts) by
+  //    api-cloudrun's indexer through `encodeAccessibleTo`. Its population
+  //    assertion lives beside that producer, in the API release that takes it.
+  "orders:accessible_to": "encodeAccessibleTo over the order's node and initiator, in api-cloudrun's translateForTypesense",
+  "invoices:accessible_to": "encodeAccessibleTo over the invoice's node, in api-cloudrun's translateForTypesense",
+  "fulfillments:accessible_to": "encodeAccessibleTo over the fulfillment's node, initiator and endpoint contacts, in api-cloudrun's translateForTypesense",
   // `phones` is text, so the numeric `_str` rule does not cover its mirror.
   "contacts:phones_str": "phoneSearchForms (@cfs/core/utils/phone) over phones[]",
   "organizations:phones_str": "phoneSearchForms (@cfs/core/utils/phone) over phones[]",
@@ -1651,5 +1665,56 @@ Deno.test("money flag — the inert ones really have no `_str` twin, and the liv
       "mirror convention was dropped — in which case the flag is inert " +
       "EVERYWHERE and this whole catalogue is understated — or the twin naming " +
       "changed and the arm above is now vacuous.",
+  );
+});
+
+// ── Row-scoped search: what a CUSTOMER's search may return ──────────────────
+
+/** Every problem with one alias's customer allowlist; `[]` when it is sound. */
+function customerAllowlistIssues(alias: string, allowlist: readonly string[]): string[] {
+  const fields = new Map(typesenseSchemas[alias as keyof typeof typesenseSchemas].schema.fields.map((f) => [f.name, f]));
+  const issues: string[] = [];
+  for (const entry of allowlist) {
+    const field = fields.get(entry);
+    if (!field) {
+      issues.push(`${alias}:${entry} is not a declared field`);
+      continue;
+    }
+    // `include_fields` on a parent returns every child — a parent would leak
+    // whatever staff-only field sits under it.
+    if (field.type === "object" || field.type === "object[]") issues.push(`${alias}:${entry} is a parent object`);
+    for (const hidden of CUSTOMER_HIDDEN_SEARCH_FIELDS) {
+      if (entry === hidden || hidden.startsWith(`${entry}.`)) issues.push(`${alias}:${entry} is or contains ${hidden}`);
+    }
+  }
+  return issues;
+}
+
+Deno.test("customer search: every allowlisted field is a declared LEAF of its alias, and none is or sits above a staff-only field", () => {
+  assertEquals(Object.keys(CUSTOMER_SEARCH_FIELDS).sort(), [...ROW_SCOPED_ALIASES].sort());
+  const issues = ROW_SCOPED_ALIASES.flatMap((alias) => customerAllowlistIssues(alias, CUSTOMER_SEARCH_FIELDS[alias]));
+  assertEquals(issues, []);
+});
+
+Deno.test("customer search: the allowlist check bites — a parent, a staff name, the access field and an unknown field are each refused", () => {
+  assertEquals(customerAllowlistIssues("invoices", ["created_by"]).length > 0, true, "a parent of created_by.name");
+  assertEquals(customerAllowlistIssues("invoices", ["created_by.name"]).length > 0, true, "a staff name");
+  assertEquals(customerAllowlistIssues("orders", ["accessible_to"]).length > 0, true, "the access field");
+  assertEquals(customerAllowlistIssues("orders", ["destinations"]).length > 0, true, "a parent of alternate_names");
+  assertEquals(customerAllowlistIssues("orders", ["no_such_field"]).length > 0, true, "an undeclared field");
+  assertEquals(customerAllowlistIssues("orders", ["number"]), [], "a plain leaf passes");
+});
+
+Deno.test("row-scoped search: every row-scoped alias declares a required, unreturned accessible_to string[]", () => {
+  for (const alias of ROW_SCOPED_ALIASES) {
+    const field = typesenseSchemas[alias].schema.fields.find((f) => f.name === "accessible_to");
+    assert(field, `${alias} declares accessible_to`);
+    assertEquals(field.type, "string[]");
+    assertEquals(field.optional ?? false, false, `${alias}: required — [] means hidden, absent is never written`);
+    assertEquals(CUSTOMER_SEARCH_FIELDS[alias].includes("accessible_to"), false);
+  }
+  assertEquals(
+    [...ROW_SCOPED_SEARCH_PERMISSIONS].sort(),
+    ROW_SCOPED_ALIASES.map((a) => SEARCH_PERMISSION_BY_ALIAS[a]).sort(),
   );
 });

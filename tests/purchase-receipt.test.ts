@@ -186,6 +186,11 @@ Deno.test("purchaseReceiptSharedFields: classified once, grouped by merge unit",
       "homonym date",
       "homonym date_fs",
       "homonym reference",
+      // Decides access (Own), so the receipt copies it unconditionally.
+      "homonym initiated_by",
+      // The reverse index a contact merge finds documents by: each side derives
+      // its own, the receipt from its destinations and its initiator.
+      "derived query_by_contacts",
       "homonym version",
       "homonym created_by",
       "homonym updated_by",

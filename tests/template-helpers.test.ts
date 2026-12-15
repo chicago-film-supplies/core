@@ -27,6 +27,7 @@ import { assert, assertEquals, assertExists, assertGreater } from "@std/assert";
 
 import * as stockUtils from "../src/utils/stock.ts";
 import * as accessUtils from "../src/utils/access.ts";
+import * as roleHistoryUtils from "../src/utils/role-history.ts";
 import * as allocationUtils from "../src/utils/allocation.ts";
 import * as bookingIdUtils from "../src/utils/booking-id.ts";
 import * as bookingUtils from "../src/utils/bookings.ts";
@@ -119,6 +120,7 @@ import { TEMPLATE_HELPER_DENYLIST } from "../scripts/template-helper-denylist.ts
 const UTIL_MODULES: Record<string, Record<string, unknown>> = {
   access: accessUtils,
   allocation: allocationUtils,
+  "role-history": roleHistoryUtils,
   // Id-construction machinery for the `bookings` collection's OWN identity —
   // a template renders a document that already carries its ids; it never
   // derives one. Listed so the drift guard sees its exports.

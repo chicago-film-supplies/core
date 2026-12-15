@@ -8,6 +8,8 @@
 import { z } from "zod";
 import { type FirestoreTimestampType, TimestampFields } from "./common.ts";
 import { RoleId, ThreadId } from "./_uid.ts";
+import { parseRolePermission } from "./permissions.ts";
+import { ROW_SCOPED_SEARCH_PERMISSIONS } from "./typesense/mod.ts";
 
 /** A role document in Firestore. */
 /**
@@ -29,6 +31,8 @@ export interface RoleSummary {
   label: string;
   permissions: string[];
   description?: string;
+  /** See {@link Role.staff}. */
+  staff: boolean;
 }
 
 /** Zod schema for {@link RoleSummary}. */
@@ -37,6 +41,7 @@ export const RoleSummarySchema: z.ZodType<RoleSummary> = z.object({
   label: z.string(),
   permissions: z.array(z.string()),
   description: z.string().optional(),
+  staff: z.boolean(),
 });
 
 export interface Role {
@@ -44,9 +49,66 @@ export interface Role {
   label: string;
   permissions: string[];
   description?: string;
+  /**
+   * Is a holder of this role STAFF — someone who works for CFS, on payroll or
+   * freelance? A person is staff while they hold any role with `staff: true`,
+   * so staff standing at any moment is read from `users.role_history`.
+   *
+   * 🔴 **It never changes after the role is created**, as a tax code's
+   * `jurisdiction` does not: `role_history` records which roles a person held,
+   * not what each role was, so a flipped flag would rewrite who was staff in
+   * the past. A role that should change sides is a NEW role. {@link UpdateRoleInput}
+   * cannot name it; the seed refuses to change it on a role that exists.
+   *
+   * Two invariants, both in {@link checkRole}: a staff role is GLOBAL-only (no
+   * `@organization` permission), and a whole-index `.search` permission of a
+   * row-scoped alias is staff-only.
+   */
+  staff: boolean;
   uid_thread?: string;
   created_at: FirestoreTimestampType;
   updated_at: FirestoreTimestampType;
+}
+
+/**
+ * The invariants a role states about ITSELF (customer-access-scoping S1).
+ *
+ * 1. **A staff role is global-only.** `staff: true` with any entry that parses
+ *    as `scope: "organization"` is refused — so a customer admin, who grants
+ *    only at nodes, can never hand out a staff role.
+ * 2. **A whole-index `.search` permission of a row-scoped alias is staff-only**
+ *    (`ROW_SCOPED_SEARCH_PERMISSIONS`, `typesense/mod.ts`). A browser key minted
+ *    from one searches EVERY row of the index, so a customer role holding it
+ *    would read every customer's documents.
+ *
+ * ⚠️ **An entry `parseRolePermission` cannot place is NOT refused here.**
+ * `resolveUserPermissions` reports it (`role_permission_unknown`) and the role
+ * editor's input refuses it; refusing it in the STORED schema would put one
+ * stale permission name a full-API outage away (api-cloudrun#443).
+ */
+export function roleIssues(role: Pick<Role, "staff" | "permissions">): { path: (string | number)[]; message: string }[] {
+  const issues: { path: (string | number)[]; message: string }[] = [];
+  role.permissions.forEach((entry, i) => {
+    const parsed = parseRolePermission(entry);
+    if (role.staff && parsed?.scope === "organization") {
+      issues.push({
+        path: ["permissions", i],
+        message: `a staff role is global-only — "${entry}" applies at organization nodes`,
+      });
+    }
+    if (!role.staff && parsed?.scope === "global" && ROW_SCOPED_SEARCH_PERMISSIONS.includes(parsed.permission)) {
+      issues.push({
+        path: ["permissions", i],
+        message: `"${entry}" searches every row of a row-scoped index, so only a staff role may hold it`,
+      });
+    }
+  });
+  return issues;
+}
+
+/** Refine adapter for {@link roleIssues}. */
+function checkRole(role: Role, ctx: z.RefinementCtx): void {
+  for (const issue of roleIssues(role)) ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
 }
 
 // The 64-char name cap keeps customClaims.roles[] under Firebase's 1000-byte
@@ -99,9 +161,10 @@ export const RoleSchema: z.ZodType<Role> = z.strictObject({
   label: z.string().min(1).max(128).meta({ pii: "none", column: true, label: "Label" }),
   permissions: z.array(z.string()).meta({ column: true, label: "Permissions" }),
   description: z.string().max(500).optional().meta({ column: true, label: "Description" }),
+  staff: z.boolean().meta({ pii: "none", column: true, label: "Staff" }),
   uid_thread: ThreadId.optional(),
   ...TimestampFields,
-}).meta({
+}).superRefine(checkRole).meta({
   title: "Role",
   collection: "roles",
   // 🔴 This collection's document id is `name`, NOT `uid` — a declared carve-out
@@ -114,8 +177,54 @@ export const RoleSchema: z.ZodType<Role> = z.strictObject({
   // SILENTLY. The rename route has to assert it by hand for exactly that reason.
   idField: "name",
   displayDefaults: {
-    columns: ["name", "label", "description", "permissions"],
+    columns: ["name", "label", "staff", "description", "permissions"],
     filters: {},
     sort: { column: "name", direction: "asc" },
   },
+});
+
+// ── Input schemas ───────────────────────────────────────────────────
+
+/** Payload for `POST /admin/roles`. */
+export interface CreateRoleInputType {
+  name: string;
+  label: string;
+  description?: string;
+  /**
+   * Each entry is parsed and refused by the API (`assertKnownPermissions`), not
+   * here: the enforcement stays in the API.
+   */
+  permissions: string[];
+  /** See {@link Role.staff}. Stated at creation and never changed. */
+  staff: boolean;
+}
+
+/** Input schema for `POST /admin/roles`. */
+export const CreateRoleInput: z.ZodType<CreateRoleInputType> = z.object({
+  name: RoleId,
+  label: z.string().min(1).max(128),
+  description: z.string().max(500).optional(),
+  permissions: z.array(z.string()),
+  staff: z.boolean(),
+});
+
+/**
+ * Payload for `PUT /admin/roles/{name}` — a full replacement of `label`,
+ * `permissions` and `description`. Roles carry no `version`.
+ *
+ * ⚠️ **`staff` is absent, not refused-by-the-service.** A role's `staff` never
+ * changes — a role that should change sides is a different role — so the input
+ * cannot name it, and an object input strips it.
+ */
+export interface UpdateRoleInputType {
+  label: string;
+  description?: string;
+  permissions: string[];
+}
+
+/** Input schema for `PUT /admin/roles/{name}`. */
+export const UpdateRoleInput: z.ZodType<UpdateRoleInputType> = z.object({
+  label: z.string().min(1).max(128),
+  description: z.string().max(500).optional(),
+  permissions: z.array(z.string()),
 });

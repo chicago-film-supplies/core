@@ -57,6 +57,8 @@ import { chicagoInstant, chicagoStartOfDay } from "./_datetime.ts";
 import {
   ActorRef,
   type ActorRefType,
+  InitiatorRef,
+  type InitiatorRefType,
   BillingLineRefList,
   type BillingLineRefType,
   checkZeroPricedAmount,
@@ -281,6 +283,11 @@ export interface PurchaseReceipt {
   query_by_items: string[];
   /** Every contact a pair's endpoint names (`buildQueryByContacts`, `utils/orders.ts`). */
   query_by_contacts: string[];
+  /**
+   * The purchase's initiating contact (the staff member's), copied
+   * UNCONDITIONALLY by the receipt writer — see `Purchase.initiated_by`.
+   */
+  initiated_by: InitiatorRefType | null;
   /** The Chicago days a pair's windows touch (`buildQueryByDates`, `utils/orders.ts`). */
   query_by_dates: string[];
   /** Optimistic-concurrency token, bumped on every write — projection writes and receiver writes. */
@@ -315,6 +322,9 @@ export const PurchaseReceiptSchema: z.ZodType<PurchaseReceipt> = z.strictObject(
   query_by_uid_store: z.array(FirestoreId),
   query_by_items: z.array(z.string()),
   query_by_contacts: z.array(z.string()),
+  // Copied from the purchase unconditionally; the purchase's declaration carries
+  // the `propagate: false` tag for the merge.
+  initiated_by: InitiatorRef.nullable().meta({ column: true, label: "Initiated By" }),
   query_by_dates: z.array(z.string()),
   version: z.int().min(0).default(0),
   // `propagate: false`, as on the fulfillment: the purchase's actor authored the

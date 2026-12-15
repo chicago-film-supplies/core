@@ -165,6 +165,7 @@ function fulfillment(overrides: Partial<Fulfillment> = {}): Fulfillment {
     query_by_contacts: [],
     query_by_dates: [],
     version: 3,
+    initiated_by: null,
     created_by: null,
     updated_by: null,
     created_at: TS,

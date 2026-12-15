@@ -27,6 +27,8 @@ import { chicagoInstant, chicagoStartOfDay } from "./_datetime.ts";
 import {
   ActorRef,
   type ActorRefType,
+  InitiatorRef,
+  type InitiatorRefType,
   BillingLineRefList,
   type BillingLineRefType,
   checkZeroPricedAmount,
@@ -526,6 +528,12 @@ export interface Fulfillment {
   query_by_contacts: string[];
   query_by_dates: string[];
   /**
+   * The order's initiating contact, copied UNCONDITIONALLY by the custody
+   * writer: it decides Own access, so a fulfillment never overrides it. See
+   * `Order.initiated_by`.
+   */
+  initiated_by: InitiatorRefType | null;
+  /**
    * Optimistic-concurrency token. Bumped on every write — projection writes
    * (createOrder, updateOrder, opportunity webhook) and picker writes (PUT
    * /fulfillments/{uid}/items). Picker PUT body carries this value; server
@@ -617,6 +625,9 @@ export const FulfillmentSchema: z.ZodType<Fulfillment> = z.strictObject({
   version: z.int().min(0).default(0),
   // `propagate: false` — the order carries both keys too, and they are
   // HOMONYMS: the order's actor authored the quote, this one the fulfillment.
+  // Copied from the order unconditionally — see the interface. The order's
+  // declaration carries the `propagate: false` tag for the merge.
+  initiated_by: InitiatorRef.nullable().meta({ column: true, label: "Initiated By" }),
   created_by: ActorRef.nullable().meta({ column: true, label: "Created By", propagate: false }),
   updated_by: ActorRef.nullable().meta({ column: true, label: "Updated By", propagate: false }),
   ...TimestampFields,

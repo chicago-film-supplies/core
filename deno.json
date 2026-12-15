@@ -103,6 +103,7 @@
     "./utils/locations": "./src/utils/locations.ts",
     "./utils/allocation": "./src/utils/allocation.ts",
     "./utils/access": "./src/utils/access.ts",
+    "./utils/role-history": "./src/utils/role-history.ts",
     "./utils/stock": "./src/utils/stock.ts",
   "./utils/substitutions": "./src/utils/substitutions.ts",
     "./utils/money": "./src/utils/money.ts",

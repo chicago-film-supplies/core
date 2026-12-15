@@ -403,6 +403,9 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
     { name: "subtractAgingTotals", expr: "it.reporting.subtractAgingTotals(a, b)", desc: "`a − b`, field by field. Closed for the same reason {@link sumAgingTotals} is.", returns: "AgingTotals" },
     { name: "sumAgingTotals", expr: "it.reporting.sumAgingTotals(all)", desc: "Sum the same field across several totals blocks.", returns: "AgingTotals" },
   ],
+  "role-history": [
+
+  ],
   "sessions": [
     { name: "groupSessionItemsByOrder", expr: "it.sessions.groupSessionItemsByOrder(items)", desc: "Split a session's rows into one group per order.", returns: "SessionOrderGroup[]" },
     { name: "sessionItemPlaces", expr: "it.sessions.sessionItemPlaces(lines)", desc: "The distinct places a row's units moved between, as `{from, to}` labels.", returns: "Array<typeLiteral>" },

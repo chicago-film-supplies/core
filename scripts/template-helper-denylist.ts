@@ -583,6 +583,13 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "encodeAccessibleTo",
     "encodeReaderScope",
   ],
+  // A user's role history is written only by the API's role writers; a template
+  // renders a document, never a person's access record.
+  "role-history": [
+    "computeRoleChange",
+    "renameRoleInHistory",
+    "rolesInHistory",
+  ],
   // `bookingOccurrencesByBooking` derives WHICH ROW an aggregate booking's units
   // are counted under, from a fulfillment. No template needs it: a pick sheet
   // and a receipt both arrive with `owner_path` already stamped by their fold,

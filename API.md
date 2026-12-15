@@ -3589,6 +3589,7 @@ Input to POST /admin/users/invite.
 interface CreateInviteInputType {
   email: string;
   roles: string[];
+  uid_contact?: string | null;
 }
 ```
 
@@ -3726,6 +3727,7 @@ interface CreateOrderInputType {
   items?: OrderItemType[];
   subject?: string;
   reference?: string | null;
+  initiated_by?: InitiatorRefType | null;
 }
 ```
 
@@ -3750,6 +3752,7 @@ interface CreateOrganizationInputType {
   uid_department_type?: string | null;
   jurisdiction_claim?: JurisdictionType | null;
   tax_exempt?: boolean;
+  individual?: boolean;
   billing_address: AddressType | null;
   contacts?: OrganizationContactType[];
   newContacts?: NewContactInputType[] | null;
@@ -3937,6 +3940,7 @@ interface CreatePurchaseInputType {
   date: string;
   subject?: string;
   reference?: string | null;
+  initiated_by?: InitiatorRefType | null;
   items: PurchaseRowInputType[];
   destinations: PurchaseDestinationInputType[];
   uuid_session: string;
@@ -3964,6 +3968,28 @@ interface CreateRecurrenceInputType {
   active_until?: string | null;
   horizon_days?: number | null;
   prototype: typeLiteral;
+}
+```
+
+### `CreateRoleInput`
+
+Input schema for `POST /admin/roles`.
+
+```ts
+const CreateRoleInput: z.ZodType<CreateRoleInputType>;
+```
+
+### `CreateRoleInputType`
+
+Payload for `POST /admin/roles`.
+
+```ts
+interface CreateRoleInputType {
+  name: string;
+  label: string;
+  description?: string;
+  permissions: string[];
+  staff: boolean;
 }
 ```
 
@@ -6304,6 +6330,7 @@ interface Fulfillment {
   query_by_items: string[];
   query_by_contacts: string[];
   query_by_dates: string[];
+  initiated_by: InitiatorRefType | null;
   version: number;
   created_by: ActorRefType | null;
   updated_by: ActorRefType | null;
@@ -7227,6 +7254,44 @@ When an initiator field class freezes, what a writer then does, and what it cove
 type InitiatorFieldFreezeContract = FreezeEnforcement & typeLiteral;
 ```
 
+### `InitiatorRef`
+
+Zod schema for {@link InitiatorRefType}.
+
+```ts
+const InitiatorRef: z.ZodType<InitiatorRefType>;
+```
+
+### `InitiatorRefInput`
+
+{@link InitiatorRef} for an INPUT schema — unknown keys stripped. The writer
+reads only `uid` and re-derives `name` from the contact, so a client cannot
+store a name that is not the contact's.
+
+```ts
+const InitiatorRefInput: z.ZodType<InitiatorRefType>;
+```
+
+### `InitiatorRefType`
+
+Who INITIATED a document: a CONTACT (`{ uid, name }`), on orders,
+fulfillments, purchases and purchase receipts — beside `created_by`, the USER
+who entered it. An emailed order is initiated by the customer and created by
+staff. Not an {@link ActorRef}, which means a user or a bot and can carry an
+app.
+
+Stored as `initiated_by: InitiatorRef.nullable()`: `null` when nobody
+recorded it, and null matches nobody (there is no synthetic initiator). It
+decides access (Own), so custody copies it from its initiator document and
+cannot override it, and a contact merge moves it.
+
+```ts
+interface InitiatorRefType {
+  uid: string;
+  name: string;
+}
+```
+
 ### `InitiatorStatus`
 
 One {@link INITIATOR_STATUSES} member.
@@ -7319,6 +7384,7 @@ interface Invite {
   email: string;
   name: string;
   roles: string[];
+  uid_contact: string | null;
   invited_by: string;
   used: boolean;
   expires_at: FirestoreTimestampType;
@@ -8540,6 +8606,18 @@ The most alternate names one contact holds.
 
 ```ts
 const MAX_ALTERNATE_NAMES: 20;
+```
+
+### `MAX_ORGANIZATION_ROLES`
+
+The most distinct roles one person may hold at organization nodes.
+
+The Firestore rules read one role document per entry, and a request has 10
+lookups in all: the user document, every global role and every node role.
+Five node roles leave four for global roles.
+
+```ts
+const MAX_ORGANIZATION_ROLES: 5;
 ```
 
 ### `MAX_UNITS_PER_CREATE`
@@ -10114,6 +10192,7 @@ interface Order {
   xero_id: string | null;
   uid_thread: string;
   version: number;
+  initiated_by: InitiatorRefType | null;
   created_by?: ActorRefType | null;
   updated_by?: ActorRefType | null;
   created_at: FirestoreTimestampType;
@@ -10742,6 +10821,8 @@ interface Organization {
   billing_address: AddressType | null;
   contacts: OrganizationContactType[];
   query_by_contacts: string[];
+  query_by_roles: string[];
+  individual: boolean;
   uid_thread: string;
   version: number;
   created_by: ActorRefType;
@@ -10784,6 +10865,27 @@ A permission that may be held at an organization node. @see {@link ORGANIZATION_
 
 ```ts
 type OrganizationPermission = indexedAccess;
+```
+
+### `OrganizationRoleEntry`
+
+Zod schema for {@link OrganizationRoleEntryType}.
+
+```ts
+const OrganizationRoleEntry: z.ZodType<OrganizationRoleEntryType>;
+```
+
+### `OrganizationRoleEntryType`
+
+One role a person holds at organization nodes, and the nodes — the copy of
+`organizations.contacts[].roles` the Firestore rules read. One entry per
+role: the rules unroll this list, reading each entry's role document once.
+
+```ts
+interface OrganizationRoleEntryType {
+  role: string;
+  uid_organizations: string[];
+}
 ```
 
 ### `OrganizationSchema`
@@ -12604,6 +12706,8 @@ interface Purchase {
   credits: Array<typeLiteral>;
   query_by_credits: string[];
   bookings_breakdown: BookingBreakdown;
+  initiated_by: InitiatorRefType | null;
+  query_by_contacts: string[];
   uid_thread?: string;
   version: number;
   created_by: ActorRefType;
@@ -13575,6 +13679,7 @@ interface PurchaseReceipt {
   query_by_uid_store: string[];
   query_by_items: string[];
   query_by_contacts: string[];
+  initiated_by: InitiatorRefType | null;
   query_by_dates: string[];
   version: number;
   created_by: ActorRefType | null;
@@ -14074,6 +14179,21 @@ pins the list to that definition.
 const RETURN_TO_SUPPLIER_TRANSITIONS: readonly ["held_to_ended", "cleaning_to_ended", "maintenance_to_ended", "damaged_to_damaged_settled"];
 ```
 
+### `ROLE_REF_META`
+
+The `.meta()` key every {@link RoleId} carries, so a schema walk can find each
+place a role NAME is stored — the role rename's site list and the delete
+guard depend on that census (api-cloudrun's role-site census test).
+
+⚠️ **A key, not instance identity.** `RoleId.meta({ column: true })` is a
+clone, so `node === RoleId` misses every annotated site; `.meta()` MERGES, so
+the marker survives every clone (the `FIRESTORE_TIMESTAMP_META` precedent,
+`schemas/common.ts`).
+
+```ts
+const ROLE_REF_META: "role_ref";
+```
+
 ### `RateKey`
 
 A rate key: names a dated rate row, never an amount.
@@ -14537,6 +14657,7 @@ interface Role {
   label: string;
   permissions: string[];
   description?: string;
+  staff: boolean;
   uid_thread?: string;
   created_at: FirestoreTimestampType;
   updated_at: FirestoreTimestampType;
@@ -14609,6 +14730,7 @@ interface RoleSummary {
   label: string;
   permissions: string[];
   description?: string;
+  staff: boolean;
 }
 ```
 
@@ -14618,6 +14740,32 @@ Zod schema for {@link RoleSummary}.
 
 ```ts
 const RoleSummarySchema: z.ZodType<RoleSummary>;
+```
+
+### `RoleWindow`
+
+Zod schema for {@link RoleWindowType}.
+
+```ts
+const RoleWindow: z.ZodType<RoleWindowType>;
+```
+
+### `RoleWindowType`
+
+One spell of one role held by one person, globally or at one organization
+node. `end` is `null` while the spell is open.
+
+Precedent: `UnitSerialHistoryEntry` + `checkUnit` (`schemas/unit.ts`) — a
+`*_history` of `start`/nullable-`end` spells beside a current-value mirror
+proven by a document refine. Named `start`/`end` after `ChargeWindow`.
+
+```ts
+interface RoleWindowType {
+  role: string;
+  uid_organization: string | null;
+  start: string;
+  end: string | null;
+}
 ```
 
 ### `RouteManifest`
@@ -18316,6 +18464,7 @@ interface UpdateOrderInputType {
   items?: OrderItemType[];
   subject?: string;
   reference?: string | null;
+  initiated_by?: InitiatorRefType | null;
   version: number;
 }
 ```
@@ -18340,6 +18489,7 @@ interface UpdateOrganizationInputType {
   uid_department_type?: string | null;
   jurisdiction_claim?: JurisdictionType | null;
   tax_exempt?: boolean;
+  individual?: boolean;
   description?: string;
   billing_address?: AddressType | null;
   contacts?: OrganizationContactType[];
@@ -18558,6 +18708,7 @@ interface UpdatePurchaseInputType {
   date?: string;
   subject?: string;
   reference?: string | null;
+  initiated_by?: InitiatorRefType | null;
   items?: PurchaseRowInputType[];
   destinations?: PurchaseDestinationInputType[];
   version: number;
@@ -18631,6 +18782,31 @@ interface UpdateRecurrenceInputType {
   horizon_days?: number | null;
   prototype?: typeLiteral;
   version: number;
+}
+```
+
+### `UpdateRoleInput`
+
+Input schema for `PUT /admin/roles/{name}`.
+
+```ts
+const UpdateRoleInput: z.ZodType<UpdateRoleInputType>;
+```
+
+### `UpdateRoleInputType`
+
+Payload for `PUT /admin/roles/{name}` — a full replacement of `label`,
+`permissions` and `description`. Roles carry no `version`.
+
+⚠️ **`staff` is absent, not refused-by-the-service.** A role's `staff` never
+changes — a role that should change sides is a different role — so the input
+cannot name it, and an object input strips it.
+
+```ts
+interface UpdateRoleInputType {
+  label: string;
+  description?: string;
+  permissions: string[];
 }
 ```
 
@@ -18938,6 +19114,9 @@ interface User {
   email_verified: boolean;
   uid_contact?: string | null;
   roles?: string[];
+  role_history: RoleWindowType[];
+  organization_roles: OrganizationRoleEntryType[];
+  query_by_roles: string[];
   token_version?: number;
   version: number;
   prefs_firestore: Record<string, FirestoreDisplayPrefs>;
@@ -21233,6 +21412,38 @@ this to validate a write VALUE against the field, so a `null` write to a
 `.nullable()` field (or `undefined` to an `.optional()` one) is accepted.
 Intermediate segments are always unwrapped (needed to descend).
 
+### `roleHistoryIssues(user: RoleHistoryFields): typeLiteral[]`
+
+The invariants tying a user's role history to its current mirrors. Pure, so
+the role-history helper's sweep (`utils/role-history.ts`) asserts against the
+same function the schema runs.
+
+1. Per `(role, uid_organization)`: windows in `start` order, `end > start`
+   where set, no overlap, at most one open and it is the last. Gaps are
+   allowed. Compared with `Date.parse`, never as strings.
+2. The open GLOBAL windows' roles equal `roles` (absent reads as `[]`).
+3. The open NODE windows equal `organization_roles`, as `(role, node)` pairs;
+   no role repeats across entries and no node repeats within one.
+4. `query_by_roles` is exactly the set of roles anywhere in the history — the
+   mirror the role rename and the delete guard find holders by.
+
+### `roleIssues(role: Pick<Role, "staff" | "permissions">): typeLiteral[]`
+
+The invariants a role states about ITSELF (customer-access-scoping S1).
+
+1. **A staff role is global-only.** `staff: true` with any entry that parses
+   as `scope: "organization"` is refused — so a customer admin, who grants
+   only at nodes, can never hand out a staff role.
+2. **A whole-index `.search` permission of a row-scoped alias is staff-only**
+   (`ROW_SCOPED_SEARCH_PERMISSIONS`, `typesense/mod.ts`). A browser key minted
+   from one searches EVERY row of the index, so a customer role holding it
+   would read every customer's documents.
+
+⚠️ **An entry `parseRolePermission` cannot place is NOT refused here.**
+`resolveUserPermissions` reports it (`role_permission_unknown`) and the role
+editor's input refuses it; refusing it in the STORED schema would put one
+stale permission name a full-API outage away (api-cloudrun#443).
+
 ### `roundComponentQuantity(n: number): number`
 
 Round a component quantity to {@link COMPONENT_QUANTITY_DECIMALS} — the writer's normalization.
@@ -22809,6 +23020,44 @@ Allowed values for component inclusion type.
 type InclusionTypeType = indexedAccess;
 ```
 
+### `InitiatorRef`
+
+Zod schema for {@link InitiatorRefType}.
+
+```ts
+const InitiatorRef: z.ZodType<InitiatorRefType>;
+```
+
+### `InitiatorRefInput`
+
+{@link InitiatorRef} for an INPUT schema — unknown keys stripped. The writer
+reads only `uid` and re-derives `name` from the contact, so a client cannot
+store a name that is not the contact's.
+
+```ts
+const InitiatorRefInput: z.ZodType<InitiatorRefType>;
+```
+
+### `InitiatorRefType`
+
+Who INITIATED a document: a CONTACT (`{ uid, name }`), on orders,
+fulfillments, purchases and purchase receipts — beside `created_by`, the USER
+who entered it. An emailed order is initiated by the customer and created by
+staff. Not an {@link ActorRef}, which means a user or a bot and can carry an
+app.
+
+Stored as `initiated_by: InitiatorRef.nullable()`: `null` when nobody
+recorded it, and null matches nobody (there is no synthetic initiator). It
+decides access (Own), so custody copies it from its initiator document and
+cannot override it, and a contact merge moves it.
+
+```ts
+interface InitiatorRefType {
+  uid: string;
+  name: string;
+}
+```
+
 ### `InvoiceStatusEnum`
 
 Zod schema for InvoiceStatusType.
@@ -23646,6 +23895,21 @@ One constant rather than four copies, so a new `RateType` member is one edit;
 
 ```ts
 const RATE_UNIT_META: typeLiteral;
+```
+
+### `ROLE_REF_META`
+
+The `.meta()` key every {@link RoleId} carries, so a schema walk can find each
+place a role NAME is stored — the role rename's site list and the delete
+guard depend on that census (api-cloudrun's role-site census test).
+
+⚠️ **A key, not instance identity.** `RoleId.meta({ column: true })` is a
+clone, so `node === RoleId` misses every annotated site; `.meta()` MERGES, so
+the marker survives every clone (the `FIRESTORE_TIMESTAMP_META` precedent,
+`schemas/common.ts`).
+
+```ts
+const ROLE_REF_META: "role_ref";
 ```
 
 ### `RateType`
@@ -27072,6 +27336,7 @@ Input to POST /admin/users/invite.
 interface CreateInviteInputType {
   email: string;
   roles: string[];
+  uid_contact?: string | null;
 }
 ```
 
@@ -27085,6 +27350,7 @@ interface Invite {
   email: string;
   name: string;
   roles: string[];
+  uid_contact: string | null;
   invited_by: string;
   used: boolean;
   expires_at: FirestoreTimestampType;
@@ -28257,6 +28523,7 @@ interface CreateOrderInputType {
   items?: OrderItemType[];
   subject?: string;
   reference?: string | null;
+  initiated_by?: InitiatorRefType | null;
 }
 ```
 
@@ -28792,6 +29059,7 @@ interface Order {
   xero_id: string | null;
   uid_thread: string;
   version: number;
+  initiated_by: InitiatorRefType | null;
   created_by?: ActorRefType | null;
   updated_by?: ActorRefType | null;
   created_at: FirestoreTimestampType;
@@ -29523,6 +29791,7 @@ interface UpdateOrderInputType {
   items?: OrderItemType[];
   subject?: string;
   reference?: string | null;
+  initiated_by?: InitiatorRefType | null;
   version: number;
 }
 ```
@@ -29878,6 +30147,7 @@ interface Fulfillment {
   query_by_items: string[];
   query_by_contacts: string[];
   query_by_dates: string[];
+  initiated_by: InitiatorRefType | null;
   version: number;
   created_by: ActorRefType | null;
   updated_by: ActorRefType | null;
@@ -30127,6 +30397,7 @@ interface CreateOrganizationInputType {
   uid_department_type?: string | null;
   jurisdiction_claim?: JurisdictionType | null;
   tax_exempt?: boolean;
+  individual?: boolean;
   billing_address: AddressType | null;
   contacts?: OrganizationContactType[];
   newContacts?: NewContactInputType[] | null;
@@ -30205,6 +30476,8 @@ interface Organization {
   billing_address: AddressType | null;
   contacts: OrganizationContactType[];
   query_by_contacts: string[];
+  query_by_roles: string[];
+  individual: boolean;
   uid_thread: string;
   version: number;
   created_by: ActorRefType;
@@ -30263,6 +30536,7 @@ interface UpdateOrganizationInputType {
   uid_department_type?: string | null;
   jurisdiction_claim?: JurisdictionType | null;
   tax_exempt?: boolean;
+  individual?: boolean;
   description?: string;
   billing_address?: AddressType | null;
   contacts?: OrganizationContactType[];
@@ -31953,6 +32227,7 @@ interface CreatePurchaseInputType {
   date: string;
   subject?: string;
   reference?: string | null;
+  initiated_by?: InitiatorRefType | null;
   items: PurchaseRowInputType[];
   destinations: PurchaseDestinationInputType[];
   uuid_session: string;
@@ -32132,6 +32407,8 @@ interface Purchase {
   credits: Array<typeLiteral>;
   query_by_credits: string[];
   bookings_breakdown: BookingBreakdown;
+  initiated_by: InitiatorRefType | null;
+  query_by_contacts: string[];
   uid_thread?: string;
   version: number;
   created_by: ActorRefType;
@@ -32779,6 +33056,7 @@ interface UpdatePurchaseInputType {
   date?: string;
   subject?: string;
   reference?: string | null;
+  initiated_by?: InitiatorRefType | null;
   items?: PurchaseRowInputType[];
   destinations?: PurchaseDestinationInputType[];
   version: number;
@@ -33871,6 +34149,7 @@ interface PurchaseReceipt {
   query_by_uid_store: string[];
   query_by_items: string[];
   query_by_contacts: string[];
+  initiated_by: InitiatorRefType | null;
   query_by_dates: string[];
   version: number;
   created_by: ActorRefType | null;
@@ -36896,6 +37175,65 @@ interface FirestoreDisplayPrefs {
 const FirestoreDisplayPrefsSchema: z.ZodType<FirestoreDisplayPrefs>;
 ```
 
+### `MAX_ORGANIZATION_ROLES`
+
+The most distinct roles one person may hold at organization nodes.
+
+The Firestore rules read one role document per entry, and a request has 10
+lookups in all: the user document, every global role and every node role.
+Five node roles leave four for global roles.
+
+```ts
+const MAX_ORGANIZATION_ROLES: 5;
+```
+
+### `OrganizationRoleEntry`
+
+Zod schema for {@link OrganizationRoleEntryType}.
+
+```ts
+const OrganizationRoleEntry: z.ZodType<OrganizationRoleEntryType>;
+```
+
+### `OrganizationRoleEntryType`
+
+One role a person holds at organization nodes, and the nodes — the copy of
+`organizations.contacts[].roles` the Firestore rules read. One entry per
+role: the rules unroll this list, reading each entry's role document once.
+
+```ts
+interface OrganizationRoleEntryType {
+  role: string;
+  uid_organizations: string[];
+}
+```
+
+### `RoleWindow`
+
+Zod schema for {@link RoleWindowType}.
+
+```ts
+const RoleWindow: z.ZodType<RoleWindowType>;
+```
+
+### `RoleWindowType`
+
+One spell of one role held by one person, globally or at one organization
+node. `end` is `null` while the spell is open.
+
+Precedent: `UnitSerialHistoryEntry` + `checkUnit` (`schemas/unit.ts`) — a
+`*_history` of `start`/nullable-`end` spells beside a current-value mirror
+proven by a document refine. Named `start`/`end` after `ChargeWindow`.
+
+```ts
+interface RoleWindowType {
+  role: string;
+  uid_organization: string | null;
+  start: string;
+  end: string | null;
+}
+```
+
 ### `TypesenseDisplayPrefs`
 
 User display preferences for a Typesense-backed collection view.
@@ -36956,6 +37294,9 @@ interface User {
   email_verified: boolean;
   uid_contact?: string | null;
   roles?: string[];
+  role_history: RoleWindowType[];
+  organization_roles: OrganizationRoleEntryType[];
+  query_by_roles: string[];
   token_version?: number;
   version: number;
   prefs_firestore: Record<string, FirestoreDisplayPrefs>;
@@ -36973,6 +37314,21 @@ Zod schema for a full user Firestore document.
 ```ts
 const UserSchema: z.ZodType<User>;
 ```
+
+### `roleHistoryIssues(user: RoleHistoryFields): typeLiteral[]`
+
+The invariants tying a user's role history to its current mirrors. Pure, so
+the role-history helper's sweep (`utils/role-history.ts`) asserts against the
+same function the schema runs.
+
+1. Per `(role, uid_organization)`: windows in `start` order, `end > start`
+   where set, no overlap, at most one open and it is the last. Gaps are
+   allowed. Compared with `Date.parse`, never as strings.
+2. The open GLOBAL windows' roles equal `roles` (absent reads as `[]`).
+3. The open NODE windows equal `organization_roles`, as `(role, node)` pairs;
+   no role repeats across entries and no node repeats within one.
+4. `query_by_roles` is exactly the set of roles anywhere in the history — the
+   mirror the role rename and the delete guard find holders by.
 
 ## `@cfs/core/schemas/user-credentials`
 
@@ -37192,6 +37548,38 @@ interface BookingsLadderSearchFilter {
 }
 ```
 
+### `CUSTOMER_HIDDEN_SEARCH_FIELDS`
+
+Fields of the row-scoped indexes a customer may NEVER receive: staff names,
+joined contact data customers cannot otherwise read, derived warehouse state,
+and the access field itself. Checked against {@link CUSTOMER_SEARCH_FIELDS}
+(an entry may not be one, nor sit above one).
+
+```ts
+const CUSTOMER_HIDDEN_SEARCH_FIELDS: readonly string[];
+```
+
+### `CUSTOMER_SEARCH_FIELDS`
+
+**What a CUSTOMER's search returns, per row-scoped alias** — passed verbatim
+as `include_fields` by the API's customer search route. An ALLOWLIST, not a
+list of exclusions: staff columns are joined at index time (a staff name, a
+contact's `alternate_names`, derived warehouse state), so a new staff column
+must not reach customers by default.
+
+🔴 **Leaves only, never a parent object.** `include_fields` on `destinations`
+returns every child, `alternate_names` included, so a parent would leak what
+an exact-name check passes. `tests/typesenseFieldCoverage.test.ts` refuses an
+entry that is not a declared non-object field of its alias, or that is or
+sits above a staff-only field.
+
+⚠️ **`accessible_to` is never listed**: results must not reveal who else can
+read a record.
+
+```ts
+const CUSTOMER_SEARCH_FIELDS: Readonly<Record<RowScopedAlias, readonly string[]>>;
+```
+
 ### `ChartOfAccountsDocument`
 
 Typesense document type for chart of accounts.
@@ -37314,6 +37702,7 @@ invoice refs, CRM/Xero ids, and financial line-item fields.
 interface FulfillmentDocument {
   id: string;
   uid: string;
+  accessible_to: string[];
   number: number;
   number_str?: string;
   status: string;
@@ -37373,6 +37762,7 @@ Typesense document type for invoices.
 interface InvoiceDocument {
   id: string;
   uid: string;
+  accessible_to: string[];
   number: number;
   number_str?: string;
   crms_id?: number;
@@ -37425,6 +37815,7 @@ Typesense document type for orders.
 interface OrderDocument {
   id: string;
   uid: string;
+  accessible_to: string[];
   number: number;
   number_str?: string;
   crms_id?: number;
@@ -37466,6 +37857,7 @@ interface OrganizationDocument {
   xero_id?: string;
   jurisdiction_claim?: string;
   tax_exempt?: boolean;
+  individual: boolean;
   emails?: string[];
   phones?: string[];
   phones_str?: string[];
@@ -37764,6 +38156,46 @@ and is deleted from every document on the way to the index.
 
 ```ts
 const QUERY_BY_PREFIX: "query_by_";
+```
+
+### `ROW_SCOPED_ALIASES`
+
+The ROW-SCOPED indexes: every row carries `accessible_to` (encoded only by
+`encodeAccessibleTo`, `utils/access.ts`), and a customer searches them ONLY
+through the API's server route, which adds the caller's
+`filter_by: accessible_to:=[…]` and names {@link CUSTOMER_SEARCH_FIELDS} as
+`include_fields`. Every other index is WHOLE: anyone holding its `.search`
+permission sees every row.
+
+🔴 **One index, two paths.** These aliases keep their staff entries in
+{@link SEARCH_PERMISSION_BY_ALIAS} — staff search them through a browser key
+as before. What keeps that safe is that a whole-index `.search` permission of
+a row-scoped alias is STAFF-ONLY: `RoleSchema` refuses one on a role with
+`staff: false` (`checkRole`, `role.ts`), and no `.search` is in
+`ORGANIZATION_PERMISSIONS`, so `@organization` cannot be put on one.
+
+Plan: `api-cloudrun/.claude/plans/customer-access-scoping.md`, *Row-scoped search*.
+
+```ts
+const ROW_SCOPED_ALIASES: readonly ["orders", "invoices", "fulfillments"];
+```
+
+### `ROW_SCOPED_SEARCH_PERMISSIONS`
+
+The whole-index `.search` permissions of the {@link ROW_SCOPED_ALIASES} —
+staff-only, which `RoleSchema`'s refine enforces. Derived from
+{@link SEARCH_PERMISSION_BY_ALIAS}, so the two cannot name different verbs.
+
+```ts
+const ROW_SCOPED_SEARCH_PERMISSIONS: readonly Permission[];
+```
+
+### `RowScopedAlias`
+
+One of {@link ROW_SCOPED_ALIASES}.
+
+```ts
+type RowScopedAlias = indexedAccess;
 ```
 
 ### `SEARCH_PERMISSION_BY_ALIAS`
@@ -41489,6 +41921,28 @@ The key of a saved organization statement.
 
 ## `@cfs/core/schemas/role`
 
+### `CreateRoleInput`
+
+Input schema for `POST /admin/roles`.
+
+```ts
+const CreateRoleInput: z.ZodType<CreateRoleInputType>;
+```
+
+### `CreateRoleInputType`
+
+Payload for `POST /admin/roles`.
+
+```ts
+interface CreateRoleInputType {
+  name: string;
+  label: string;
+  description?: string;
+  permissions: string[];
+  staff: boolean;
+}
+```
+
 ### `Role`
 
 ```ts
@@ -41497,6 +41951,7 @@ interface Role {
   label: string;
   permissions: string[];
   description?: string;
+  staff: boolean;
   uid_thread?: string;
   created_at: FirestoreTimestampType;
   updated_at: FirestoreTimestampType;
@@ -41532,6 +41987,7 @@ interface RoleSummary {
   label: string;
   permissions: string[];
   description?: string;
+  staff: boolean;
 }
 ```
 
@@ -41542,6 +41998,48 @@ Zod schema for {@link RoleSummary}.
 ```ts
 const RoleSummarySchema: z.ZodType<RoleSummary>;
 ```
+
+### `UpdateRoleInput`
+
+Input schema for `PUT /admin/roles/{name}`.
+
+```ts
+const UpdateRoleInput: z.ZodType<UpdateRoleInputType>;
+```
+
+### `UpdateRoleInputType`
+
+Payload for `PUT /admin/roles/{name}` — a full replacement of `label`,
+`permissions` and `description`. Roles carry no `version`.
+
+⚠️ **`staff` is absent, not refused-by-the-service.** A role's `staff` never
+changes — a role that should change sides is a different role — so the input
+cannot name it, and an object input strips it.
+
+```ts
+interface UpdateRoleInputType {
+  label: string;
+  description?: string;
+  permissions: string[];
+}
+```
+
+### `roleIssues(role: Pick<Role, "staff" | "permissions">): typeLiteral[]`
+
+The invariants a role states about ITSELF (customer-access-scoping S1).
+
+1. **A staff role is global-only.** `staff: true` with any entry that parses
+   as `scope: "organization"` is refused — so a customer admin, who grants
+   only at nodes, can never hand out a staff role.
+2. **A whole-index `.search` permission of a row-scoped alias is staff-only**
+   (`ROW_SCOPED_SEARCH_PERMISSIONS`, `typesense/mod.ts`). A browser key minted
+   from one searches EVERY row of the index, so a customer role holding it
+   would read every customer's documents.
+
+⚠️ **An entry `parseRolePermission` cannot place is NOT refused here.**
+`resolveUserPermissions` reports it (`role_permission_unknown`) and the role
+editor's input refuses it; refusing it in the STORED schema would put one
+stale permission name a full-API outage away (api-cloudrun#443).
 
 ## `@cfs/core/schemas/permissions`
 
@@ -53030,6 +53528,63 @@ The document's `accessible_to` values, sorted and de-duplicated. `[]` when nobod
 The values a reader's filter matches against `accessible_to`. `[]` means the
 reader can see nothing: return no results, never an empty filter.
 
+## `@cfs/core/utils/role-history`
+
+The ONE author of a user's role-history arithmetic: given what is stored and
+what the roles should be NOW, the next `role_history`, `roles`,
+`organization_roles` and `query_by_roles`.
+
+```ts
+import { computeRoleChange } from "@cfs/core/utils/role-history";
+```
+
+Every API writer of a user's roles calls it — creation, role assignment, the
+role rename, deletion, the seed and the backfill — so `UserSchema`'s refine
+(`roleHistoryIssues`, `schemas/user.ts`) proves one function's output rather
+than six hand-written ones. `tests/role-history.test.ts` sweeps it against
+that refine.
+
+Plan: `api-cloudrun/.claude/plans/customer-access-scoping.md`, S9.
+
+### `NextRoles`
+
+What a person's roles should be after the change: the full next state, not a delta.
+
+```ts
+interface NextRoles {
+  roles: readonly string[];
+  organization_roles: readonly typeLiteral[];
+}
+```
+
+### `UserRoleFields`
+
+The four role fields of a user, as one writer sets them together.
+
+```ts
+type UserRoleFields = Pick<User, "role_history" | "organization_roles" | "query_by_roles"> & typeLiteral;
+```
+
+### `computeRoleChange(history: readonly RoleWindowType[] | undefined, next: NextRoles, now: string): UserRoleFields`
+
+Apply the next roles to a stored history at `now`.
+
+- A spell held before and still held is left alone.
+- A spell no longer held is closed at `now` — or, if it opened at or after
+  `now`, DROPPED, since a window may not end where it starts.
+- A spell newly held opens at `now`.
+
+`history` absent means a user with no history yet (creation).
+
+### `renameRoleInHistory(fields: UserRoleFields, from: string, to: string): UserRoleFields`
+
+Rename a role everywhere in a user's role fields — the history included, so
+one role keeps one name across its whole history.
+
+### `rolesInHistory(history: readonly RoleWindowType[]): string[]`
+
+Every role anywhere in a history, sorted: the `query_by_roles` mirror.
+
 ## `@cfs/core/utils/stock`
 
 ### `AvailabilityEffect`
@@ -56727,7 +57282,7 @@ rendered for "both" double-counts every rental.
 - `consolidated` — Dedupe by product uid and sum quantities
 - `destinationDividerUid` — Scope to one destination section
 
-### `buildQueryByContacts(destinations: ReadonlyArray<QueryByContactsDestination>): string[]`
+### `buildQueryByContacts(destinations: ReadonlyArray<QueryByContactsDestination>, initiatedBy?: typeLiteral | null): string[]`
 
 Every contact uid named by a destination's delivery or collection endpoint.
 Server-maintained on the order (and fulfillment) doc as `query_by_contacts`,
@@ -56739,6 +57294,10 @@ behaviour of the two inline copies it replaces (`createOrder` and
 would rewrite the field on every stored order the first time each one is
 touched. `array-contains` is indifferent to both, so the change would be pure
 write amplification on an Eventarc-fanned-out collection.
+
+`initiatedBy` — the document's `initiated_by` — is appended LAST, so the one
+discovery path a contact merge uses finds the initiator too; a document whose
+initiator is `null` (every one backfilled) keeps its stored value unchanged.
 
 ### `buildQueryByDates(destinations: ReadonlyArray<QueryByDatesDestination>): string[]`
 

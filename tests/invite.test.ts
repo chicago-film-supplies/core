@@ -28,6 +28,7 @@ const validInvite = (overrides: Record<string, unknown> = {}) => ({
   pronunciation: null,
   name: "Invited",
   roles: ["admin"],
+  uid_contact: null,
   invited_by: "user1000000000000000",
   used: false,
   expires_at: mockTimestamp,

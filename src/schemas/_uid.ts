@@ -444,6 +444,18 @@ const SLUG = "[a-z][a-z0-9-]*";
 const slug = (message: string) => z.string().regex(new RegExp(`^${SLUG}$`), message);
 
 /**
+ * The `.meta()` key every {@link RoleId} carries, so a schema walk can find each
+ * place a role NAME is stored — the role rename's site list and the delete
+ * guard depend on that census (api-cloudrun's role-site census test).
+ *
+ * ⚠️ **A key, not instance identity.** `RoleId.meta({ column: true })` is a
+ * clone, so `node === RoleId` misses every annotated site; `.meta()` MERGES, so
+ * the marker survives every clone (the `FIRESTORE_TIMESTAMP_META` precedent,
+ * `schemas/common.ts`).
+ */
+export const ROLE_REF_META = "role_ref";
+
+/**
  * A role id — which for `roles` IS the document id, and also the claim string
  * written into `users.roles[]`, `invites.roles[]`, `sessions.preview_role` and
  * Firebase custom claims.
@@ -469,7 +481,7 @@ const slug = (message: string) => z.string().regex(new RegExp(`^${SLUG}$`), mess
  */
 export const RoleId: z.ZodType<string> = slug(
   "Must be lowercase alphanumerics or hyphens, starting with a letter",
-).min(1).max(64);
+).min(1).max(64).meta({ [ROLE_REF_META]: true });
 
 /**
  * The roles declared in git (`api-cloudrun/scripts/rbacRoles.ts`) and seeded

@@ -1671,7 +1671,7 @@
         {
           "kind": "interface",
           "name": "CreateInviteInputType",
-          "declaration": "interface CreateInviteInputType {\n  email: string;\n  roles: string[];\n}",
+          "declaration": "interface CreateInviteInputType {\n  email: string;\n  roles: string[];\n  uid_contact?: string | null;\n}",
           "doc": "Input to POST /admin/users/invite."
         },
         {
@@ -1743,7 +1743,7 @@
         {
           "kind": "interface",
           "name": "CreateOrderInputType",
-          "declaration": "interface CreateOrderInputType {\n  uid: string;\n  counterparty: typeLiteral;\n  status: InitiatorCreateStatus;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n}",
+          "declaration": "interface CreateOrderInputType {\n  uid: string;\n  counterparty: typeLiteral;\n  status: InitiatorCreateStatus;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n  initiated_by?: InitiatorRefType | null;\n}",
           "doc": "Input schema for POST /orders — what the endpoint accepts."
         },
         {
@@ -1755,7 +1755,7 @@
         {
           "kind": "interface",
           "name": "CreateOrganizationInputType",
-          "declaration": "interface CreateOrganizationInputType {\n  uid: string;\n  name: string;\n  uid_parent?: string | null;\n  uid_department_type?: string | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  billing_address: AddressType | null;\n  contacts?: OrganizationContactType[];\n  newContacts?: NewContactInputType[] | null;\n  emails?: string[];\n  phones?: string[];\n}",
+          "declaration": "interface CreateOrganizationInputType {\n  uid: string;\n  name: string;\n  uid_parent?: string | null;\n  uid_department_type?: string | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  individual?: boolean;\n  billing_address: AddressType | null;\n  contacts?: OrganizationContactType[];\n  newContacts?: NewContactInputType[] | null;\n  emails?: string[];\n  phones?: string[];\n}",
           "doc": "Input schema for POST /organizations.\ncrms_id and xero_id are obtained from external APIs — not in input."
         },
         {
@@ -1827,7 +1827,7 @@
         {
           "kind": "interface",
           "name": "CreatePurchaseInputType",
-          "declaration": "interface CreatePurchaseInputType {\n  counterparty: typeLiteral;\n  status: InitiatorCreateStatus;\n  uid_store: string;\n  date: string;\n  subject?: string;\n  reference?: string | null;\n  items: PurchaseRowInputType[];\n  destinations: PurchaseDestinationInputType[];\n  uuid_session: string;\n}",
+          "declaration": "interface CreatePurchaseInputType {\n  counterparty: typeLiteral;\n  status: InitiatorCreateStatus;\n  uid_store: string;\n  date: string;\n  subject?: string;\n  reference?: string | null;\n  initiated_by?: InitiatorRefType | null;\n  items: PurchaseRowInputType[];\n  destinations: PurchaseDestinationInputType[];\n  uuid_session: string;\n}",
           "doc": "Input for creating a purchase.\n\n`counterparty` is the supplier's uid only — the server resolves the name, as\n`CreateTransactionInput.supplier` does, so a snapshot never disagrees with\nits document. `uid_store` is stored as sent. Items of any arm may mix (D3).\n\n⚠️ **`store` → `uid_store` (C8) has no safe order between the API and the\nmanager**: a required key on a stripping input. It ships under the 7a\nwindow's manager freeze."
         },
         {
@@ -1841,6 +1841,18 @@
           "name": "CreateRecurrenceInputType",
           "declaration": "interface CreateRecurrenceInputType {\n  uid_list: string;\n  status?: RecurrenceStatus;\n  rule: RecurrenceRuleType;\n  active_from: string;\n  active_until?: string | null;\n  horizon_days?: number | null;\n  prototype: typeLiteral;\n}",
           "doc": "Input for POST /recurrences."
+        },
+        {
+          "kind": "variable",
+          "name": "CreateRoleInput",
+          "declaration": "const CreateRoleInput: z.ZodType<CreateRoleInputType>;",
+          "doc": "Input schema for `POST /admin/roles`."
+        },
+        {
+          "kind": "interface",
+          "name": "CreateRoleInputType",
+          "declaration": "interface CreateRoleInputType {\n  name: string;\n  label: string;\n  description?: string;\n  permissions: string[];\n  staff: boolean;\n}",
+          "doc": "Payload for `POST /admin/roles`."
         },
         {
           "kind": "variable",
@@ -2925,7 +2937,7 @@
         {
           "kind": "interface",
           "name": "Fulfillment",
-          "declaration": "interface Fulfillment {\n  uid: string;\n  number: number;\n  status: FulfillmentOrderStatusType;\n  counterparty: typeLiteral;\n  destinations: DocDestinationType[];\n  items: FulfillmentItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Fulfillment {\n  uid: string;\n  number: number;\n  status: FulfillmentOrderStatusType;\n  counterparty: typeLiteral;\n  destinations: DocDestinationType[];\n  items: FulfillmentItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  initiated_by: InitiatorRefType | null;\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Sanitized order document for the fulfillment client view.\nMirrors the order by uid — one fulfillment doc per order."
         },
         {
@@ -3367,6 +3379,24 @@
           "doc": "When an initiator field class freezes, what a writer then does, and what it covers."
         },
         {
+          "kind": "variable",
+          "name": "InitiatorRef",
+          "declaration": "const InitiatorRef: z.ZodType<InitiatorRefType>;",
+          "doc": "Zod schema for {@link InitiatorRefType}."
+        },
+        {
+          "kind": "variable",
+          "name": "InitiatorRefInput",
+          "declaration": "const InitiatorRefInput: z.ZodType<InitiatorRefType>;",
+          "doc": "{@link InitiatorRef} for an INPUT schema — unknown keys stripped. The writer\nreads only `uid` and re-derives `name` from the contact, so a client cannot\nstore a name that is not the contact's."
+        },
+        {
+          "kind": "interface",
+          "name": "InitiatorRefType",
+          "declaration": "interface InitiatorRefType {\n  uid: string;\n  name: string;\n}",
+          "doc": "Who INITIATED a document: a CONTACT (`{ uid, name }`), on orders,\nfulfillments, purchases and purchase receipts — beside `created_by`, the USER\nwho entered it. An emailed order is initiated by the customer and created by\nstaff. Not an {@link ActorRef}, which means a user or a bot and can carry an\napp.\n\nStored as `initiated_by: InitiatorRef.nullable()`: `null` when nobody\nrecorded it, and null matches nobody (there is no synthetic initiator). It\ndecides access (Own), so custody copies it from its initiator document and\ncannot override it, and a contact merge moves it."
+        },
+        {
           "kind": "typeAlias",
           "name": "InitiatorStatus",
           "declaration": "type InitiatorStatus = indexedAccess;",
@@ -3411,7 +3441,7 @@
         {
           "kind": "interface",
           "name": "Invite",
-          "declaration": "interface Invite {\n  uid: string;\n  email: string;\n  name: string;\n  roles: string[];\n  invited_by: string;\n  used: boolean;\n  expires_at: FirestoreTimestampType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Invite {\n  uid: string;\n  email: string;\n  name: string;\n  roles: string[];\n  uid_contact: string | null;\n  invited_by: string;\n  used: boolean;\n  expires_at: FirestoreTimestampType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full Firestore document for a single-use invite."
         },
         {
@@ -3989,6 +4019,12 @@
           "name": "MAX_ALTERNATE_NAMES",
           "declaration": "const MAX_ALTERNATE_NAMES: 20;",
           "doc": "The most alternate names one contact holds."
+        },
+        {
+          "kind": "variable",
+          "name": "MAX_ORGANIZATION_ROLES",
+          "declaration": "const MAX_ORGANIZATION_ROLES: 5;",
+          "doc": "The most distinct roles one person may hold at organization nodes.\n\nThe Firestore rules read one role document per entry, and a request has 10\nlookups in all: the user document, every global role and every node role.\nFive node roles leave four for global roles."
         },
         {
           "kind": "variable",
@@ -4671,7 +4707,7 @@
         {
           "kind": "interface",
           "name": "Order",
-          "declaration": "interface Order {\n  uid: string;\n  number: number;\n  status: OrderStatusType;\n  counterparty: DocumentOrganizationSnapshotType;\n  destinations: DocDestinationType[];\n  items: OrderDocItemType[];\n  tax_exempt?: boolean | null;\n  uid_store?: string | null;\n  totals: OrderDocTotalsType;\n  invoices: Array<typeLiteral>;\n  query_by_invoices: string[];\n  credit_notes: Array<typeLiteral>;\n  query_by_credit_notes: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  bookings_breakdown: BookingBreakdown;\n  crms_id: number | null;\n  crms_status?: string;\n  subject: string;\n  reference: string | null;\n  xero_id: string | null;\n  uid_thread: string;\n  version: number;\n  created_by?: ActorRefType | null;\n  updated_by?: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Order {\n  uid: string;\n  number: number;\n  status: OrderStatusType;\n  counterparty: DocumentOrganizationSnapshotType;\n  destinations: DocDestinationType[];\n  items: OrderDocItemType[];\n  tax_exempt?: boolean | null;\n  uid_store?: string | null;\n  totals: OrderDocTotalsType;\n  invoices: Array<typeLiteral>;\n  query_by_invoices: string[];\n  credit_notes: Array<typeLiteral>;\n  query_by_credit_notes: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  bookings_breakdown: BookingBreakdown;\n  crms_id: number | null;\n  crms_status?: string;\n  subject: string;\n  reference: string | null;\n  xero_id: string | null;\n  uid_thread: string;\n  version: number;\n  initiated_by: InitiatorRefType | null;\n  created_by?: ActorRefType | null;\n  updated_by?: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full order document schema (Firestore document shape).\nUsed for validation before writing to Firestore."
         },
         {
@@ -4905,7 +4941,7 @@
         {
           "kind": "interface",
           "name": "Organization",
-          "declaration": "interface Organization {\n  uid: string;\n  path: OrgPathNodeType[];\n  query_by_path: string[];\n  derived_from: typeLiteral | null;\n  uid_department_type: string | null;\n  activity_at: FirestoreTimestampType;\n  merged_from?: string[];\n  merged_to?: string;\n  crms_id: number | null;\n  xero_id: string | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  description?: string;\n  emails: string[];\n  phones: string[];\n  billing_address: AddressType | null;\n  contacts: OrganizationContactType[];\n  query_by_contacts: string[];\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Organization {\n  uid: string;\n  path: OrgPathNodeType[];\n  query_by_path: string[];\n  derived_from: typeLiteral | null;\n  uid_department_type: string | null;\n  activity_at: FirestoreTimestampType;\n  merged_from?: string[];\n  merged_to?: string;\n  crms_id: number | null;\n  xero_id: string | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  description?: string;\n  emails: string[];\n  phones: string[];\n  billing_address: AddressType | null;\n  contacts: OrganizationContactType[];\n  query_by_contacts: string[];\n  query_by_roles: string[];\n  individual: boolean;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full organization document schema (Firestore document shape)."
         },
         {
@@ -4931,6 +4967,18 @@
           "name": "OrganizationPermission",
           "declaration": "type OrganizationPermission = indexedAccess;",
           "doc": "A permission that may be held at an organization node. @see {@link ORGANIZATION_PERMISSIONS}"
+        },
+        {
+          "kind": "variable",
+          "name": "OrganizationRoleEntry",
+          "declaration": "const OrganizationRoleEntry: z.ZodType<OrganizationRoleEntryType>;",
+          "doc": "Zod schema for {@link OrganizationRoleEntryType}."
+        },
+        {
+          "kind": "interface",
+          "name": "OrganizationRoleEntryType",
+          "declaration": "interface OrganizationRoleEntryType {\n  role: string;\n  uid_organizations: string[];\n}",
+          "doc": "One role a person holds at organization nodes, and the nodes — the copy of\n`organizations.contacts[].roles` the Firestore rules read. One entry per\nrole: the rules unroll this list, reading each entry's role document once."
         },
         {
           "kind": "variable",
@@ -5745,7 +5793,7 @@
         {
           "kind": "interface",
           "name": "Purchase",
-          "declaration": "interface Purchase {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  counterparty: SupplierSnapshotType;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  subject: string;\n  reference: string | null;\n  items: PurchaseRow[];\n  destinations: PurchaseDestination[];\n  totals: InitiatorTotalsType;\n  query_by_products: string[];\n  query_by_orders: string[];\n  query_by_item_types: PurchaseItemTypeType[];\n  query_by_bills: string[];\n  bills: Array<typeLiteral>;\n  credits: Array<typeLiteral>;\n  query_by_credits: string[];\n  bookings_breakdown: BookingBreakdown;\n  uid_thread?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Purchase {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  counterparty: SupplierSnapshotType;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  subject: string;\n  reference: string | null;\n  items: PurchaseRow[];\n  destinations: PurchaseDestination[];\n  totals: InitiatorTotalsType;\n  query_by_products: string[];\n  query_by_orders: string[];\n  query_by_item_types: PurchaseItemTypeType[];\n  query_by_bills: string[];\n  bills: Array<typeLiteral>;\n  credits: Array<typeLiteral>;\n  query_by_credits: string[];\n  bookings_breakdown: BookingBreakdown;\n  initiated_by: InitiatorRefType | null;\n  query_by_contacts: string[];\n  uid_thread?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A purchase order placed with a supplier."
         },
         {
@@ -6171,7 +6219,7 @@
         {
           "kind": "interface",
           "name": "PurchaseReceipt",
-          "declaration": "interface PurchaseReceipt {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  counterparty: SupplierSnapshotType;\n  destinations: PurchaseDestination[];\n  items: PurchaseReceiptItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_uid_store: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface PurchaseReceipt {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  counterparty: SupplierSnapshotType;\n  destinations: PurchaseDestination[];\n  items: PurchaseReceiptItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_uid_store: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  initiated_by: InitiatorRefType | null;\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A purchase receipt: the custody projection of one purchase, keyed by its uid."
         },
         {
@@ -6428,6 +6476,12 @@
         },
         {
           "kind": "variable",
+          "name": "ROLE_REF_META",
+          "declaration": "const ROLE_REF_META: \"role_ref\";",
+          "doc": "The `.meta()` key every {@link RoleId} carries, so a schema walk can find each\nplace a role NAME is stored — the role rename's site list and the delete\nguard depend on that census (api-cloudrun's role-site census test).\n\n⚠️ **A key, not instance identity.** `RoleId.meta({ column: true })` is a\nclone, so `node === RoleId` misses every annotated site; `.meta()` MERGES, so\nthe marker survives every clone (the `FIRESTORE_TIMESTAMP_META` precedent,\n`schemas/common.ts`)."
+        },
+        {
+          "kind": "variable",
           "name": "RateKey",
           "declaration": "const RateKey: z.ZodType<string>;",
           "doc": "A rate key: names a dated rate row, never an amount."
@@ -6669,7 +6723,7 @@
         {
           "kind": "interface",
           "name": "Role",
-          "declaration": "interface Role {\n  name: string;\n  label: string;\n  permissions: string[];\n  description?: string;\n  uid_thread?: string;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Role {\n  name: string;\n  label: string;\n  permissions: string[];\n  description?: string;\n  staff: boolean;\n  uid_thread?: string;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": ""
         },
         {
@@ -6693,7 +6747,7 @@
         {
           "kind": "interface",
           "name": "RoleSummary",
-          "declaration": "interface RoleSummary {\n  name: string;\n  label: string;\n  permissions: string[];\n  description?: string;\n}",
+          "declaration": "interface RoleSummary {\n  name: string;\n  label: string;\n  permissions: string[];\n  description?: string;\n  staff: boolean;\n}",
           "doc": "The PUBLIC projection of a {@link Role} — what `GET /admin/roles` returns and\nwhat the manager's roles table renders.\n\n⚠️ **Deliberately its own type, not a re-export of `Role`.** It drops\n`uid_thread` and both timestamps, which are storage concerns no client needs;\nre-exporting `Role` would make widening the document a wire change.\n\nIt exists because api-cloudrun's `RoleSummary` and manager's `RoleRow` were\ndeclared separately and verified field-for-field identical (core#59) — two\ncopies of one wire contract, agreeing only by luck. `name` keeps its name:\nthat IS the wire field, and the `roles.name`-not-`uid` carve-out is declared\nin `core/CLAUDE.md` § *UID property naming*."
         },
         {
@@ -6701,6 +6755,18 @@
           "name": "RoleSummarySchema",
           "declaration": "const RoleSummarySchema: z.ZodType<RoleSummary>;",
           "doc": "Zod schema for {@link RoleSummary}."
+        },
+        {
+          "kind": "variable",
+          "name": "RoleWindow",
+          "declaration": "const RoleWindow: z.ZodType<RoleWindowType>;",
+          "doc": "Zod schema for {@link RoleWindowType}."
+        },
+        {
+          "kind": "interface",
+          "name": "RoleWindowType",
+          "declaration": "interface RoleWindowType {\n  role: string;\n  uid_organization: string | null;\n  start: string;\n  end: string | null;\n}",
+          "doc": "One spell of one role held by one person, globally or at one organization\nnode. `end` is `null` while the spell is open.\n\nPrecedent: `UnitSerialHistoryEntry` + `checkUnit` (`schemas/unit.ts`) — a\n`*_history` of `start`/nullable-`end` spells beside a current-value mirror\nproven by a document refine. Named `start`/`end` after `ChargeWindow`."
         },
         {
           "kind": "interface",
@@ -8397,7 +8463,7 @@
         {
           "kind": "interface",
           "name": "UpdateOrderInputType",
-          "declaration": "interface UpdateOrderInputType {\n  uid?: string;\n  counterparty?: typeLiteral;\n  status?: OrderStatusType;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations?: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n  version: number;\n}",
+          "declaration": "interface UpdateOrderInputType {\n  uid?: string;\n  counterparty?: typeLiteral;\n  status?: OrderStatusType;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations?: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n  initiated_by?: InitiatorRefType | null;\n  version: number;\n}",
           "doc": "Input schema for PUT /orders/:uid — partial update."
         },
         {
@@ -8409,7 +8475,7 @@
         {
           "kind": "interface",
           "name": "UpdateOrganizationInputType",
-          "declaration": "interface UpdateOrganizationInputType {\n  uid?: string;\n  name?: string;\n  uid_parent?: string | null;\n  uid_department_type?: string | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  description?: string;\n  billing_address?: AddressType | null;\n  contacts?: OrganizationContactType[];\n  newContacts?: NewContactInputType[] | null;\n  emails?: string[];\n  phones?: string[];\n  version: number;\n}",
+          "declaration": "interface UpdateOrganizationInputType {\n  uid?: string;\n  name?: string;\n  uid_parent?: string | null;\n  uid_department_type?: string | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  individual?: boolean;\n  description?: string;\n  billing_address?: AddressType | null;\n  contacts?: OrganizationContactType[];\n  newContacts?: NewContactInputType[] | null;\n  emails?: string[];\n  phones?: string[];\n  version: number;\n}",
           "doc": "Input schema for PUT /organizations/:uid — partial update."
         },
         {
@@ -8481,7 +8547,7 @@
         {
           "kind": "interface",
           "name": "UpdatePurchaseInputType",
-          "declaration": "interface UpdatePurchaseInputType {\n  status?: PurchaseStatusType;\n  counterparty?: typeLiteral;\n  date?: string;\n  subject?: string;\n  reference?: string | null;\n  items?: PurchaseRowInputType[];\n  destinations?: PurchaseDestinationInputType[];\n  version: number;\n}",
+          "declaration": "interface UpdatePurchaseInputType {\n  status?: PurchaseStatusType;\n  counterparty?: typeLiteral;\n  date?: string;\n  subject?: string;\n  reference?: string | null;\n  initiated_by?: InitiatorRefType | null;\n  items?: PurchaseRowInputType[];\n  destinations?: PurchaseDestinationInputType[];\n  version: number;\n}",
           "doc": "Input for amending a purchase — a PATCH.\n\n`items`, when present, is the complete next array of dividers and lines, paired\nwith the stored rows by path (then uid and ancestry, `pairItemsAcrossRebuild`),\nnever by uid alone: a line's uid is its product's. A stored item absent from it is removed. A named item may not\nchange `type`. A line may be removed, or cut below what is received or billed\n(custody unification rulings 229, 323): a receipt row the warehouse has handled\nstays as it stands, and the difference is surfaced. On a buy the writer refuses\nto change the UNIT COST once it has any receipt (ruling 289): received units\nkeep the cost they were journalled at. That is a cross-document fact the writer\nholds, so it is not refined here.\n\n⚠️ **A SUBRENT item's price is not frozen by a receipt**, because its receipts\ncarry no cost (`subrent_in` is cost-forbidden). So on a subrent the writer lets\n`amount_cents` and its pair's `dates.collection_end` move after receipt — a\npaid hire extension.\n\n`destinations`, when present, states the listed pairs. Absent keeps every\nstored pair as it is."
         },
         {
@@ -8519,6 +8585,18 @@
           "name": "UpdateRecurrenceInputType",
           "declaration": "interface UpdateRecurrenceInputType {\n  uid_list?: string;\n  status?: RecurrenceStatus;\n  rule?: RecurrenceRuleType;\n  active_from?: string;\n  active_until?: string | null;\n  horizon_days?: number | null;\n  prototype?: typeLiteral;\n  version: number;\n}",
           "doc": "Input for PATCH /recurrences/:uid — all fields optional. Prototype\nfield patches fan out to existing instance cards at the service layer\n(skipping cards whose `recurrence_overrides` pin the field)."
+        },
+        {
+          "kind": "variable",
+          "name": "UpdateRoleInput",
+          "declaration": "const UpdateRoleInput: z.ZodType<UpdateRoleInputType>;",
+          "doc": "Input schema for `PUT /admin/roles/{name}`."
+        },
+        {
+          "kind": "interface",
+          "name": "UpdateRoleInputType",
+          "declaration": "interface UpdateRoleInputType {\n  label: string;\n  description?: string;\n  permissions: string[];\n}",
+          "doc": "Payload for `PUT /admin/roles/{name}` — a full replacement of `label`,\n`permissions` and `description`. Roles carry no `version`.\n\n⚠️ **`staff` is absent, not refused-by-the-service.** A role's `staff` never\nchanges — a role that should change sides is a different role — so the input\ncannot name it, and an object input strips it."
         },
         {
           "kind": "variable",
@@ -8673,7 +8751,7 @@
         {
           "kind": "interface",
           "name": "User",
-          "declaration": "interface User {\n  uid: string;\n  email: string;\n  name: string;\n  email_verified: boolean;\n  uid_contact?: string | null;\n  roles?: string[];\n  token_version?: number;\n  version: number;\n  prefs_firestore: Record<string, FirestoreDisplayPrefs>;\n  prefs_typesense: Record<string, TypesenseDisplayPrefs>;\n  deleted_at?: FirestoreTimestampType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface User {\n  uid: string;\n  email: string;\n  name: string;\n  email_verified: boolean;\n  uid_contact?: string | null;\n  roles?: string[];\n  role_history: RoleWindowType[];\n  organization_roles: OrganizationRoleEntryType[];\n  query_by_roles: string[];\n  token_version?: number;\n  version: number;\n  prefs_firestore: Record<string, FirestoreDisplayPrefs>;\n  prefs_typesense: Record<string, TypesenseDisplayPrefs>;\n  deleted_at?: FirestoreTimestampType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full user document schema (Firestore document shape)."
         },
         {
@@ -10279,6 +10357,22 @@
         },
         {
           "kind": "function",
+          "name": "roleHistoryIssues",
+          "signature": "roleHistoryIssues(user: RoleHistoryFields): typeLiteral[]",
+          "doc": "The invariants tying a user's role history to its current mirrors. Pure, so\nthe role-history helper's sweep (`utils/role-history.ts`) asserts against the\nsame function the schema runs.\n\n1. Per `(role, uid_organization)`: windows in `start` order, `end > start`\n   where set, no overlap, at most one open and it is the last. Gaps are\n   allowed. Compared with `Date.parse`, never as strings.\n2. The open GLOBAL windows' roles equal `roles` (absent reads as `[]`).\n3. The open NODE windows equal `organization_roles`, as `(role, node)` pairs;\n   no role repeats across entries and no node repeats within one.\n4. `query_by_roles` is exactly the set of roles anywhere in the history — the\n   mirror the role rename and the delete guard find holders by.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "roleIssues",
+          "signature": "roleIssues(role: Pick<Role, \"staff\" | \"permissions\">): typeLiteral[]",
+          "doc": "The invariants a role states about ITSELF (customer-access-scoping S1).\n\n1. **A staff role is global-only.** `staff: true` with any entry that parses\n   as `scope: \"organization\"` is refused — so a customer admin, who grants\n   only at nodes, can never hand out a staff role.\n2. **A whole-index `.search` permission of a row-scoped alias is staff-only**\n   (`ROW_SCOPED_SEARCH_PERMISSIONS`, `typesense/mod.ts`). A browser key minted\n   from one searches EVERY row of the index, so a customer role holding it\n   would read every customer's documents.\n\n⚠️ **An entry `parseRolePermission` cannot place is NOT refused here.**\n`resolveUserPermissions` reports it (`role_permission_unknown`) and the role\neditor's input refuses it; refusing it in the STORED schema would put one\nstale permission name a full-API outage away (api-cloudrun#443).",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "roundComponentQuantity",
           "signature": "roundComponentQuantity(n: number): number",
           "doc": "Round a component quantity to {@link COMPONENT_QUANTITY_DECIMALS} — the writer's normalization.",
@@ -11129,6 +11223,24 @@
         },
         {
           "kind": "variable",
+          "name": "InitiatorRef",
+          "declaration": "const InitiatorRef: z.ZodType<InitiatorRefType>;",
+          "doc": "Zod schema for {@link InitiatorRefType}."
+        },
+        {
+          "kind": "variable",
+          "name": "InitiatorRefInput",
+          "declaration": "const InitiatorRefInput: z.ZodType<InitiatorRefType>;",
+          "doc": "{@link InitiatorRef} for an INPUT schema — unknown keys stripped. The writer\nreads only `uid` and re-derives `name` from the contact, so a client cannot\nstore a name that is not the contact's."
+        },
+        {
+          "kind": "interface",
+          "name": "InitiatorRefType",
+          "declaration": "interface InitiatorRefType {\n  uid: string;\n  name: string;\n}",
+          "doc": "Who INITIATED a document: a CONTACT (`{ uid, name }`), on orders,\nfulfillments, purchases and purchase receipts — beside `created_by`, the USER\nwho entered it. An emailed order is initiated by the customer and created by\nstaff. Not an {@link ActorRef}, which means a user or a bot and can carry an\napp.\n\nStored as `initiated_by: InitiatorRef.nullable()`: `null` when nobody\nrecorded it, and null matches nobody (there is no synthetic initiator). It\ndecides access (Own), so custody copies it from its initiator document and\ncannot override it, and a contact merge moves it."
+        },
+        {
+          "kind": "variable",
           "name": "InvoiceStatusEnum",
           "declaration": "const InvoiceStatusEnum: z.ZodType<InvoiceStatusType>;",
           "doc": "Zod schema for InvoiceStatusType."
@@ -11444,6 +11556,12 @@
           "name": "RATE_UNIT_META",
           "declaration": "const RATE_UNIT_META: typeLiteral;",
           "doc": "The display annotation a **discriminated** rate column carries.\n\nA rate normally names its unit outright — `unit: \"usd\"` on\n`transactions:cost.unit_cost` says \"4dp dollars\" and the cell formats it. A\n`rate` beside a {@link RateTypeEnum} cannot: `10.25` is `10.25%` when the\nrow's own `type` says `percent` and `$10.25` per unit when it says `flat`. The\nunit is a property of the ROW, not of the field, so no static per-field value\ncan express it — one would render the other arm wrongly.\n\nSo the annotation names *where to look* (`unitVia`, a sibling key resolved\nagainst the leaf's own parent object) and *what each value means* (`unitMap`).\nThe map is the load-bearing half: a bare `rate: true` would repeat exactly\nwhat `TypesenseField.money` did — carry a definition with no unit, which\nrendered every money mirror 100× on 2026-08-08.\n\nOne constant rather than four copies, so a new `RateType` member is one edit;\n`tests/display-columns.test.ts` T14 fails if the map stops covering the enum."
+        },
+        {
+          "kind": "variable",
+          "name": "ROLE_REF_META",
+          "declaration": "const ROLE_REF_META: \"role_ref\";",
+          "doc": "The `.meta()` key every {@link RoleId} carries, so a schema walk can find each\nplace a role NAME is stored — the role rename's site list and the delete\nguard depend on that census (api-cloudrun's role-site census test).\n\n⚠️ **A key, not instance identity.** `RoleId.meta({ column: true })` is a\nclone, so `node === RoleId` misses every annotated site; `.meta()` MERGES, so\nthe marker survives every clone (the `FIRESTORE_TIMESTAMP_META` precedent,\n`schemas/common.ts`)."
         },
         {
           "kind": "typeAlias",
@@ -13207,13 +13325,13 @@
         {
           "kind": "interface",
           "name": "CreateInviteInputType",
-          "declaration": "interface CreateInviteInputType {\n  email: string;\n  roles: string[];\n}",
+          "declaration": "interface CreateInviteInputType {\n  email: string;\n  roles: string[];\n  uid_contact?: string | null;\n}",
           "doc": "Input to POST /admin/users/invite."
         },
         {
           "kind": "interface",
           "name": "Invite",
-          "declaration": "interface Invite {\n  uid: string;\n  email: string;\n  name: string;\n  roles: string[];\n  invited_by: string;\n  used: boolean;\n  expires_at: FirestoreTimestampType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Invite {\n  uid: string;\n  email: string;\n  name: string;\n  roles: string[];\n  uid_contact: string | null;\n  invited_by: string;\n  used: boolean;\n  expires_at: FirestoreTimestampType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full Firestore document for a single-use invite."
         },
         {
@@ -13785,7 +13903,7 @@
         {
           "kind": "interface",
           "name": "CreateOrderInputType",
-          "declaration": "interface CreateOrderInputType {\n  uid: string;\n  counterparty: typeLiteral;\n  status: InitiatorCreateStatus;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n}",
+          "declaration": "interface CreateOrderInputType {\n  uid: string;\n  counterparty: typeLiteral;\n  status: InitiatorCreateStatus;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n  initiated_by?: InitiatorRefType | null;\n}",
           "doc": "Input schema for POST /orders — what the endpoint accepts."
         },
         {
@@ -14037,7 +14155,7 @@
         {
           "kind": "interface",
           "name": "Order",
-          "declaration": "interface Order {\n  uid: string;\n  number: number;\n  status: OrderStatusType;\n  counterparty: DocumentOrganizationSnapshotType;\n  destinations: DocDestinationType[];\n  items: OrderDocItemType[];\n  tax_exempt?: boolean | null;\n  uid_store?: string | null;\n  totals: OrderDocTotalsType;\n  invoices: Array<typeLiteral>;\n  query_by_invoices: string[];\n  credit_notes: Array<typeLiteral>;\n  query_by_credit_notes: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  bookings_breakdown: BookingBreakdown;\n  crms_id: number | null;\n  crms_status?: string;\n  subject: string;\n  reference: string | null;\n  xero_id: string | null;\n  uid_thread: string;\n  version: number;\n  created_by?: ActorRefType | null;\n  updated_by?: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Order {\n  uid: string;\n  number: number;\n  status: OrderStatusType;\n  counterparty: DocumentOrganizationSnapshotType;\n  destinations: DocDestinationType[];\n  items: OrderDocItemType[];\n  tax_exempt?: boolean | null;\n  uid_store?: string | null;\n  totals: OrderDocTotalsType;\n  invoices: Array<typeLiteral>;\n  query_by_invoices: string[];\n  credit_notes: Array<typeLiteral>;\n  query_by_credit_notes: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  bookings_breakdown: BookingBreakdown;\n  crms_id: number | null;\n  crms_status?: string;\n  subject: string;\n  reference: string | null;\n  xero_id: string | null;\n  uid_thread: string;\n  version: number;\n  initiated_by: InitiatorRefType | null;\n  created_by?: ActorRefType | null;\n  updated_by?: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full order document schema (Firestore document shape).\nUsed for validation before writing to Firestore."
         },
         {
@@ -14295,7 +14413,7 @@
         {
           "kind": "interface",
           "name": "UpdateOrderInputType",
-          "declaration": "interface UpdateOrderInputType {\n  uid?: string;\n  counterparty?: typeLiteral;\n  status?: OrderStatusType;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations?: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n  version: number;\n}",
+          "declaration": "interface UpdateOrderInputType {\n  uid?: string;\n  counterparty?: typeLiteral;\n  status?: OrderStatusType;\n  tax_exempt?: boolean;\n  uid_store?: string | null;\n  destinations?: DestinationType[];\n  items?: OrderItemType[];\n  subject?: string;\n  reference?: string | null;\n  initiated_by?: InitiatorRefType | null;\n  version: number;\n}",
           "doc": "Input schema for PUT /orders/:uid — partial update."
         },
         {
@@ -14464,7 +14582,7 @@
         {
           "kind": "interface",
           "name": "Fulfillment",
-          "declaration": "interface Fulfillment {\n  uid: string;\n  number: number;\n  status: FulfillmentOrderStatusType;\n  counterparty: typeLiteral;\n  destinations: DocDestinationType[];\n  items: FulfillmentItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Fulfillment {\n  uid: string;\n  number: number;\n  status: FulfillmentOrderStatusType;\n  counterparty: typeLiteral;\n  destinations: DocDestinationType[];\n  items: FulfillmentItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  initiated_by: InitiatorRefType | null;\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Sanitized order document for the fulfillment client view.\nMirrors the order by uid — one fulfillment doc per order."
         },
         {
@@ -14586,7 +14704,7 @@
         {
           "kind": "interface",
           "name": "CreateOrganizationInputType",
-          "declaration": "interface CreateOrganizationInputType {\n  uid: string;\n  name: string;\n  uid_parent?: string | null;\n  uid_department_type?: string | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  billing_address: AddressType | null;\n  contacts?: OrganizationContactType[];\n  newContacts?: NewContactInputType[] | null;\n  emails?: string[];\n  phones?: string[];\n}",
+          "declaration": "interface CreateOrganizationInputType {\n  uid: string;\n  name: string;\n  uid_parent?: string | null;\n  uid_department_type?: string | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  individual?: boolean;\n  billing_address: AddressType | null;\n  contacts?: OrganizationContactType[];\n  newContacts?: NewContactInputType[] | null;\n  emails?: string[];\n  phones?: string[];\n}",
           "doc": "Input schema for POST /organizations.\ncrms_id and xero_id are obtained from external APIs — not in input."
         },
         {
@@ -14616,7 +14734,7 @@
         {
           "kind": "interface",
           "name": "Organization",
-          "declaration": "interface Organization {\n  uid: string;\n  path: OrgPathNodeType[];\n  query_by_path: string[];\n  derived_from: typeLiteral | null;\n  uid_department_type: string | null;\n  activity_at: FirestoreTimestampType;\n  merged_from?: string[];\n  merged_to?: string;\n  crms_id: number | null;\n  xero_id: string | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  description?: string;\n  emails: string[];\n  phones: string[];\n  billing_address: AddressType | null;\n  contacts: OrganizationContactType[];\n  query_by_contacts: string[];\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Organization {\n  uid: string;\n  path: OrgPathNodeType[];\n  query_by_path: string[];\n  derived_from: typeLiteral | null;\n  uid_department_type: string | null;\n  activity_at: FirestoreTimestampType;\n  merged_from?: string[];\n  merged_to?: string;\n  crms_id: number | null;\n  xero_id: string | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  description?: string;\n  emails: string[];\n  phones: string[];\n  billing_address: AddressType | null;\n  contacts: OrganizationContactType[];\n  query_by_contacts: string[];\n  query_by_roles: string[];\n  individual: boolean;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full organization document schema (Firestore document shape)."
         },
         {
@@ -14646,7 +14764,7 @@
         {
           "kind": "interface",
           "name": "UpdateOrganizationInputType",
-          "declaration": "interface UpdateOrganizationInputType {\n  uid?: string;\n  name?: string;\n  uid_parent?: string | null;\n  uid_department_type?: string | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  description?: string;\n  billing_address?: AddressType | null;\n  contacts?: OrganizationContactType[];\n  newContacts?: NewContactInputType[] | null;\n  emails?: string[];\n  phones?: string[];\n  version: number;\n}",
+          "declaration": "interface UpdateOrganizationInputType {\n  uid?: string;\n  name?: string;\n  uid_parent?: string | null;\n  uid_department_type?: string | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  individual?: boolean;\n  description?: string;\n  billing_address?: AddressType | null;\n  contacts?: OrganizationContactType[];\n  newContacts?: NewContactInputType[] | null;\n  emails?: string[];\n  phones?: string[];\n  version: number;\n}",
           "doc": "Input schema for PUT /organizations/:uid — partial update."
         }
       ]
@@ -15472,7 +15590,7 @@
         {
           "kind": "interface",
           "name": "CreatePurchaseInputType",
-          "declaration": "interface CreatePurchaseInputType {\n  counterparty: typeLiteral;\n  status: InitiatorCreateStatus;\n  uid_store: string;\n  date: string;\n  subject?: string;\n  reference?: string | null;\n  items: PurchaseRowInputType[];\n  destinations: PurchaseDestinationInputType[];\n  uuid_session: string;\n}",
+          "declaration": "interface CreatePurchaseInputType {\n  counterparty: typeLiteral;\n  status: InitiatorCreateStatus;\n  uid_store: string;\n  date: string;\n  subject?: string;\n  reference?: string | null;\n  initiated_by?: InitiatorRefType | null;\n  items: PurchaseRowInputType[];\n  destinations: PurchaseDestinationInputType[];\n  uuid_session: string;\n}",
           "doc": "Input for creating a purchase.\n\n`counterparty` is the supplier's uid only — the server resolves the name, as\n`CreateTransactionInput.supplier` does, so a snapshot never disagrees with\nits document. `uid_store` is stored as sent. Items of any arm may mix (D3).\n\n⚠️ **`store` → `uid_store` (C8) has no safe order between the API and the\nmanager**: a required key on a stripping input. It ships under the 7a\nwindow's manager freeze."
         },
         {
@@ -15532,7 +15650,7 @@
         {
           "kind": "interface",
           "name": "Purchase",
-          "declaration": "interface Purchase {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  counterparty: SupplierSnapshotType;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  subject: string;\n  reference: string | null;\n  items: PurchaseRow[];\n  destinations: PurchaseDestination[];\n  totals: InitiatorTotalsType;\n  query_by_products: string[];\n  query_by_orders: string[];\n  query_by_item_types: PurchaseItemTypeType[];\n  query_by_bills: string[];\n  bills: Array<typeLiteral>;\n  credits: Array<typeLiteral>;\n  query_by_credits: string[];\n  bookings_breakdown: BookingBreakdown;\n  uid_thread?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Purchase {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  counterparty: SupplierSnapshotType;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  subject: string;\n  reference: string | null;\n  items: PurchaseRow[];\n  destinations: PurchaseDestination[];\n  totals: InitiatorTotalsType;\n  query_by_products: string[];\n  query_by_orders: string[];\n  query_by_item_types: PurchaseItemTypeType[];\n  query_by_bills: string[];\n  bills: Array<typeLiteral>;\n  credits: Array<typeLiteral>;\n  query_by_credits: string[];\n  bookings_breakdown: BookingBreakdown;\n  initiated_by: InitiatorRefType | null;\n  query_by_contacts: string[];\n  uid_thread?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A purchase order placed with a supplier."
         },
         {
@@ -15808,7 +15926,7 @@
         {
           "kind": "interface",
           "name": "UpdatePurchaseInputType",
-          "declaration": "interface UpdatePurchaseInputType {\n  status?: PurchaseStatusType;\n  counterparty?: typeLiteral;\n  date?: string;\n  subject?: string;\n  reference?: string | null;\n  items?: PurchaseRowInputType[];\n  destinations?: PurchaseDestinationInputType[];\n  version: number;\n}",
+          "declaration": "interface UpdatePurchaseInputType {\n  status?: PurchaseStatusType;\n  counterparty?: typeLiteral;\n  date?: string;\n  subject?: string;\n  reference?: string | null;\n  initiated_by?: InitiatorRefType | null;\n  items?: PurchaseRowInputType[];\n  destinations?: PurchaseDestinationInputType[];\n  version: number;\n}",
           "doc": "Input for amending a purchase — a PATCH.\n\n`items`, when present, is the complete next array of dividers and lines, paired\nwith the stored rows by path (then uid and ancestry, `pairItemsAcrossRebuild`),\nnever by uid alone: a line's uid is its product's. A stored item absent from it is removed. A named item may not\nchange `type`. A line may be removed, or cut below what is received or billed\n(custody unification rulings 229, 323): a receipt row the warehouse has handled\nstays as it stands, and the difference is surfaced. On a buy the writer refuses\nto change the UNIT COST once it has any receipt (ruling 289): received units\nkeep the cost they were journalled at. That is a cross-document fact the writer\nholds, so it is not refined here.\n\n⚠️ **A SUBRENT item's price is not frozen by a receipt**, because its receipts\ncarry no cost (`subrent_in` is cost-forbidden). So on a subrent the writer lets\n`amount_cents` and its pair's `dates.collection_end` move after receipt — a\npaid hire extension.\n\n`destinations`, when present, states the listed pairs. Absent keeps every\nstored pair as it is."
         },
         {
@@ -16405,7 +16523,7 @@
         {
           "kind": "interface",
           "name": "PurchaseReceipt",
-          "declaration": "interface PurchaseReceipt {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  counterparty: SupplierSnapshotType;\n  destinations: PurchaseDestination[];\n  items: PurchaseReceiptItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_uid_store: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface PurchaseReceipt {\n  uid: string;\n  number: number;\n  status: PurchaseStatusType;\n  counterparty: SupplierSnapshotType;\n  destinations: PurchaseDestination[];\n  items: PurchaseReceiptItemType[];\n  subject: string;\n  reference: string | null;\n  uid_store: string;\n  date: string;\n  date_fs: FirestoreTimestampType;\n  due_at: string | null;\n  due_at_fs: FirestoreTimestampType | null;\n  query_by_uid_store: string[];\n  query_by_items: string[];\n  query_by_contacts: string[];\n  initiated_by: InitiatorRefType | null;\n  query_by_dates: string[];\n  version: number;\n  created_by: ActorRefType | null;\n  updated_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A purchase receipt: the custody projection of one purchase, keyed by its uid."
         },
         {
@@ -17807,6 +17925,36 @@
           "doc": ""
         },
         {
+          "kind": "variable",
+          "name": "MAX_ORGANIZATION_ROLES",
+          "declaration": "const MAX_ORGANIZATION_ROLES: 5;",
+          "doc": "The most distinct roles one person may hold at organization nodes.\n\nThe Firestore rules read one role document per entry, and a request has 10\nlookups in all: the user document, every global role and every node role.\nFive node roles leave four for global roles."
+        },
+        {
+          "kind": "variable",
+          "name": "OrganizationRoleEntry",
+          "declaration": "const OrganizationRoleEntry: z.ZodType<OrganizationRoleEntryType>;",
+          "doc": "Zod schema for {@link OrganizationRoleEntryType}."
+        },
+        {
+          "kind": "interface",
+          "name": "OrganizationRoleEntryType",
+          "declaration": "interface OrganizationRoleEntryType {\n  role: string;\n  uid_organizations: string[];\n}",
+          "doc": "One role a person holds at organization nodes, and the nodes — the copy of\n`organizations.contacts[].roles` the Firestore rules read. One entry per\nrole: the rules unroll this list, reading each entry's role document once."
+        },
+        {
+          "kind": "variable",
+          "name": "RoleWindow",
+          "declaration": "const RoleWindow: z.ZodType<RoleWindowType>;",
+          "doc": "Zod schema for {@link RoleWindowType}."
+        },
+        {
+          "kind": "interface",
+          "name": "RoleWindowType",
+          "declaration": "interface RoleWindowType {\n  role: string;\n  uid_organization: string | null;\n  start: string;\n  end: string | null;\n}",
+          "doc": "One spell of one role held by one person, globally or at one organization\nnode. `end` is `null` while the spell is open.\n\nPrecedent: `UnitSerialHistoryEntry` + `checkUnit` (`schemas/unit.ts`) — a\n`*_history` of `start`/nullable-`end` spells beside a current-value mirror\nproven by a document refine. Named `start`/`end` after `ChargeWindow`."
+        },
+        {
           "kind": "interface",
           "name": "TypesenseDisplayPrefs",
           "declaration": "interface TypesenseDisplayPrefs {\n  columns: string[];\n  filters: Record<string, parenthesized[]>;\n  sort: DisplaySort;\n}",
@@ -17833,7 +17981,7 @@
         {
           "kind": "interface",
           "name": "User",
-          "declaration": "interface User {\n  uid: string;\n  email: string;\n  name: string;\n  email_verified: boolean;\n  uid_contact?: string | null;\n  roles?: string[];\n  token_version?: number;\n  version: number;\n  prefs_firestore: Record<string, FirestoreDisplayPrefs>;\n  prefs_typesense: Record<string, TypesenseDisplayPrefs>;\n  deleted_at?: FirestoreTimestampType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface User {\n  uid: string;\n  email: string;\n  name: string;\n  email_verified: boolean;\n  uid_contact?: string | null;\n  roles?: string[];\n  role_history: RoleWindowType[];\n  organization_roles: OrganizationRoleEntryType[];\n  query_by_roles: string[];\n  token_version?: number;\n  version: number;\n  prefs_firestore: Record<string, FirestoreDisplayPrefs>;\n  prefs_typesense: Record<string, TypesenseDisplayPrefs>;\n  deleted_at?: FirestoreTimestampType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full user document schema (Firestore document shape)."
         },
         {
@@ -17841,6 +17989,14 @@
           "name": "UserSchema",
           "declaration": "const UserSchema: z.ZodType<User>;",
           "doc": "Zod schema for a full user Firestore document."
+        },
+        {
+          "kind": "function",
+          "name": "roleHistoryIssues",
+          "signature": "roleHistoryIssues(user: RoleHistoryFields): typeLiteral[]",
+          "doc": "The invariants tying a user's role history to its current mirrors. Pure, so\nthe role-history helper's sweep (`utils/role-history.ts`) asserts against the\nsame function the schema runs.\n\n1. Per `(role, uid_organization)`: windows in `start` order, `end > start`\n   where set, no overlap, at most one open and it is the last. Gaps are\n   allowed. Compared with `Date.parse`, never as strings.\n2. The open GLOBAL windows' roles equal `roles` (absent reads as `[]`).\n3. The open NODE windows equal `organization_roles`, as `(role, node)` pairs;\n   no role repeats across entries and no node repeats within one.\n4. `query_by_roles` is exactly the set of roles anywhere in the history — the\n   mirror the role rename and the delete guard find holders by.",
+          "paramTags": [],
+          "returnsTag": null
         }
       ]
     },
@@ -17933,6 +18089,18 @@
           "doc": "One ladder's slice of the one bookings index, as a scoped search key sees it."
         },
         {
+          "kind": "variable",
+          "name": "CUSTOMER_HIDDEN_SEARCH_FIELDS",
+          "declaration": "const CUSTOMER_HIDDEN_SEARCH_FIELDS: readonly string[];",
+          "doc": "Fields of the row-scoped indexes a customer may NEVER receive: staff names,\njoined contact data customers cannot otherwise read, derived warehouse state,\nand the access field itself. Checked against {@link CUSTOMER_SEARCH_FIELDS}\n(an entry may not be one, nor sit above one)."
+        },
+        {
+          "kind": "variable",
+          "name": "CUSTOMER_SEARCH_FIELDS",
+          "declaration": "const CUSTOMER_SEARCH_FIELDS: Readonly<Record<RowScopedAlias, readonly string[]>>;",
+          "doc": "**What a CUSTOMER's search returns, per row-scoped alias** — passed verbatim\nas `include_fields` by the API's customer search route. An ALLOWLIST, not a\nlist of exclusions: staff columns are joined at index time (a staff name, a\ncontact's `alternate_names`, derived warehouse state), so a new staff column\nmust not reach customers by default.\n\n🔴 **Leaves only, never a parent object.** `include_fields` on `destinations`\nreturns every child, `alternate_names` included, so a parent would leak what\nan exact-name check passes. `tests/typesenseFieldCoverage.test.ts` refuses an\nentry that is not a declared non-object field of its alias, or that is or\nsits above a staff-only field.\n\n⚠️ **`accessible_to` is never listed**: results must not reveal who else can\nread a record."
+        },
+        {
           "kind": "interface",
           "name": "ChartOfAccountsDocument",
           "declaration": "interface ChartOfAccountsDocument {\n  id: string;\n  uid: string;\n  name: string;\n  code: number;\n  code_str?: string;\n  type: string;\n  description?: string;\n  created_by?: TypesenseActorRef;\n  updated_by?: TypesenseActorRef;\n  updated_at: number;\n}",
@@ -17965,7 +18133,7 @@
         {
           "kind": "interface",
           "name": "FulfillmentDocument",
-          "declaration": "interface FulfillmentDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  status: string;\n  deliveries?: boolean;\n  pickups?: boolean;\n  has_conflicts?: boolean;\n  subject?: string;\n  reference?: string;\n  uid_store: string;\n  date_fs: number;\n  counterparty: typeLiteral;\n  dates: typeLiteral;\n  destinations: Array<typeLiteral>;\n  items?: Array<typeLiteral>;\n  due_at_fs?: number;\n  created_at?: number;\n  updated_at: number;\n}",
+          "declaration": "interface FulfillmentDocument {\n  id: string;\n  uid: string;\n  accessible_to: string[];\n  number: number;\n  number_str?: string;\n  status: string;\n  deliveries?: boolean;\n  pickups?: boolean;\n  has_conflicts?: boolean;\n  subject?: string;\n  reference?: string;\n  uid_store: string;\n  date_fs: number;\n  counterparty: typeLiteral;\n  dates: typeLiteral;\n  destinations: Array<typeLiteral>;\n  items?: Array<typeLiteral>;\n  due_at_fs?: number;\n  created_at?: number;\n  updated_at: number;\n}",
           "doc": "Typesense document type for the sanitized fulfillment order view.\n\nMirrors `OrderDocument` but strips pricing, totals, tax profile,\ninvoice refs, CRM/Xero ids, and financial line-item fields."
         },
         {
@@ -17983,7 +18151,7 @@
         {
           "kind": "interface",
           "name": "InvoiceDocument",
-          "declaration": "interface InvoiceDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  crms_id?: number;\n  crms_id_str?: string;\n  status: string;\n  number_orders?: number[];\n  number_orders_str?: string[];\n  subject?: string;\n  reference?: string;\n  counterparty: typeLiteral;\n  items?: Array<typeLiteral>;\n  destinations?: Array<typeLiteral>;\n  totals?: typeLiteral;\n  crms_opportunity_ids?: number[];\n  xero_id?: string;\n  created_by?: TypesenseActorRef;\n  updated_by?: TypesenseActorRef;\n  date_fs: number;\n  due_date_fs?: number;\n  created_at?: number;\n  updated_at?: number;\n}",
+          "declaration": "interface InvoiceDocument {\n  id: string;\n  uid: string;\n  accessible_to: string[];\n  number: number;\n  number_str?: string;\n  crms_id?: number;\n  crms_id_str?: string;\n  status: string;\n  number_orders?: number[];\n  number_orders_str?: string[];\n  subject?: string;\n  reference?: string;\n  counterparty: typeLiteral;\n  items?: Array<typeLiteral>;\n  destinations?: Array<typeLiteral>;\n  totals?: typeLiteral;\n  crms_opportunity_ids?: number[];\n  xero_id?: string;\n  created_by?: TypesenseActorRef;\n  updated_by?: TypesenseActorRef;\n  date_fs: number;\n  due_date_fs?: number;\n  created_at?: number;\n  updated_at?: number;\n}",
           "doc": "Typesense document type for invoices."
         },
         {
@@ -17995,13 +18163,13 @@
         {
           "kind": "interface",
           "name": "OrderDocument",
-          "declaration": "interface OrderDocument {\n  id: string;\n  uid: string;\n  number: number;\n  number_str?: string;\n  crms_id?: number;\n  crms_id_str?: string;\n  status: string;\n  deliveries?: boolean;\n  pickups?: boolean;\n  subject?: string;\n  reference?: string;\n  crms_status?: string;\n  invoices?: Array<typeLiteral>;\n  credit_notes?: Array<typeLiteral>;\n  counterparty: typeLiteral;\n  dates: typeLiteral;\n  destinations: Array<typeLiteral>;\n  totals: typeLiteral;\n  items?: Array<typeLiteral>;\n  created_at?: number;\n  updated_at: number;\n}",
+          "declaration": "interface OrderDocument {\n  id: string;\n  uid: string;\n  accessible_to: string[];\n  number: number;\n  number_str?: string;\n  crms_id?: number;\n  crms_id_str?: string;\n  status: string;\n  deliveries?: boolean;\n  pickups?: boolean;\n  subject?: string;\n  reference?: string;\n  crms_status?: string;\n  invoices?: Array<typeLiteral>;\n  credit_notes?: Array<typeLiteral>;\n  counterparty: typeLiteral;\n  dates: typeLiteral;\n  destinations: Array<typeLiteral>;\n  totals: typeLiteral;\n  items?: Array<typeLiteral>;\n  created_at?: number;\n  updated_at: number;\n}",
           "doc": "Typesense document type for orders."
         },
         {
           "kind": "interface",
           "name": "OrganizationDocument",
-          "declaration": "interface OrganizationDocument {\n  id: string;\n  uid: string;\n  name: string;\n  description?: string;\n  crms_id?: number;\n  crms_id_str?: string;\n  level?: string;\n  derived?: boolean;\n  merged?: boolean;\n  merged_to?: string;\n  xero_id?: string;\n  jurisdiction_claim?: string;\n  tax_exempt?: boolean;\n  emails?: string[];\n  phones?: string[];\n  phones_str?: string[];\n  billing_address: TypesenseAddressFields;\n  contacts: Array<typeLiteral>;\n  created_by?: TypesenseActorRef;\n  updated_by?: TypesenseActorRef;\n  activity_at: number;\n  created_at?: number;\n  updated_at: number;\n}",
+          "declaration": "interface OrganizationDocument {\n  id: string;\n  uid: string;\n  name: string;\n  description?: string;\n  crms_id?: number;\n  crms_id_str?: string;\n  level?: string;\n  derived?: boolean;\n  merged?: boolean;\n  merged_to?: string;\n  xero_id?: string;\n  jurisdiction_claim?: string;\n  tax_exempt?: boolean;\n  individual: boolean;\n  emails?: string[];\n  phones?: string[];\n  phones_str?: string[];\n  billing_address: TypesenseAddressFields;\n  contacts: Array<typeLiteral>;\n  created_by?: TypesenseActorRef;\n  updated_by?: TypesenseActorRef;\n  activity_at: number;\n  created_at?: number;\n  updated_at: number;\n}",
           "doc": "Typesense document type for organizations."
         },
         {
@@ -18075,6 +18243,24 @@
           "name": "QUERY_BY_PREFIX",
           "declaration": "const QUERY_BY_PREFIX: \"query_by_\";",
           "doc": "Prefix marking a **Firestore reverse-index mirror** — a denormalized flat\narray (`query_by_sources`, `query_by_components`, …) that exists purely so\nFirestore can `array-contains` a value it cannot reach inside an object array.\n\nTypesense CAN query inside a nested array, so the mirror is redundant there\nand is deleted from every document on the way to the index."
+        },
+        {
+          "kind": "variable",
+          "name": "ROW_SCOPED_ALIASES",
+          "declaration": "const ROW_SCOPED_ALIASES: readonly [\"orders\", \"invoices\", \"fulfillments\"];",
+          "doc": "The ROW-SCOPED indexes: every row carries `accessible_to` (encoded only by\n`encodeAccessibleTo`, `utils/access.ts`), and a customer searches them ONLY\nthrough the API's server route, which adds the caller's\n`filter_by: accessible_to:=[…]` and names {@link CUSTOMER_SEARCH_FIELDS} as\n`include_fields`. Every other index is WHOLE: anyone holding its `.search`\npermission sees every row.\n\n🔴 **One index, two paths.** These aliases keep their staff entries in\n{@link SEARCH_PERMISSION_BY_ALIAS} — staff search them through a browser key\nas before. What keeps that safe is that a whole-index `.search` permission of\na row-scoped alias is STAFF-ONLY: `RoleSchema` refuses one on a role with\n`staff: false` (`checkRole`, `role.ts`), and no `.search` is in\n`ORGANIZATION_PERMISSIONS`, so `@organization` cannot be put on one.\n\nPlan: `api-cloudrun/.claude/plans/customer-access-scoping.md`, *Row-scoped search*."
+        },
+        {
+          "kind": "variable",
+          "name": "ROW_SCOPED_SEARCH_PERMISSIONS",
+          "declaration": "const ROW_SCOPED_SEARCH_PERMISSIONS: readonly Permission[];",
+          "doc": "The whole-index `.search` permissions of the {@link ROW_SCOPED_ALIASES} —\nstaff-only, which `RoleSchema`'s refine enforces. Derived from\n{@link SEARCH_PERMISSION_BY_ALIAS}, so the two cannot name different verbs."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "RowScopedAlias",
+          "declaration": "type RowScopedAlias = indexedAccess;",
+          "doc": "One of {@link ROW_SCOPED_ALIASES}."
         },
         {
           "kind": "variable",
@@ -19656,9 +19842,21 @@
       "moduleDoc": "",
       "symbols": [
         {
+          "kind": "variable",
+          "name": "CreateRoleInput",
+          "declaration": "const CreateRoleInput: z.ZodType<CreateRoleInputType>;",
+          "doc": "Input schema for `POST /admin/roles`."
+        },
+        {
+          "kind": "interface",
+          "name": "CreateRoleInputType",
+          "declaration": "interface CreateRoleInputType {\n  name: string;\n  label: string;\n  description?: string;\n  permissions: string[];\n  staff: boolean;\n}",
+          "doc": "Payload for `POST /admin/roles`."
+        },
+        {
           "kind": "interface",
           "name": "Role",
-          "declaration": "interface Role {\n  name: string;\n  label: string;\n  permissions: string[];\n  description?: string;\n  uid_thread?: string;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Role {\n  name: string;\n  label: string;\n  permissions: string[];\n  description?: string;\n  staff: boolean;\n  uid_thread?: string;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": ""
         },
         {
@@ -19670,7 +19868,7 @@
         {
           "kind": "interface",
           "name": "RoleSummary",
-          "declaration": "interface RoleSummary {\n  name: string;\n  label: string;\n  permissions: string[];\n  description?: string;\n}",
+          "declaration": "interface RoleSummary {\n  name: string;\n  label: string;\n  permissions: string[];\n  description?: string;\n  staff: boolean;\n}",
           "doc": "The PUBLIC projection of a {@link Role} — what `GET /admin/roles` returns and\nwhat the manager's roles table renders.\n\n⚠️ **Deliberately its own type, not a re-export of `Role`.** It drops\n`uid_thread` and both timestamps, which are storage concerns no client needs;\nre-exporting `Role` would make widening the document a wire change.\n\nIt exists because api-cloudrun's `RoleSummary` and manager's `RoleRow` were\ndeclared separately and verified field-for-field identical (core#59) — two\ncopies of one wire contract, agreeing only by luck. `name` keeps its name:\nthat IS the wire field, and the `roles.name`-not-`uid` carve-out is declared\nin `core/CLAUDE.md` § *UID property naming*."
         },
         {
@@ -19678,6 +19876,26 @@
           "name": "RoleSummarySchema",
           "declaration": "const RoleSummarySchema: z.ZodType<RoleSummary>;",
           "doc": "Zod schema for {@link RoleSummary}."
+        },
+        {
+          "kind": "variable",
+          "name": "UpdateRoleInput",
+          "declaration": "const UpdateRoleInput: z.ZodType<UpdateRoleInputType>;",
+          "doc": "Input schema for `PUT /admin/roles/{name}`."
+        },
+        {
+          "kind": "interface",
+          "name": "UpdateRoleInputType",
+          "declaration": "interface UpdateRoleInputType {\n  label: string;\n  description?: string;\n  permissions: string[];\n}",
+          "doc": "Payload for `PUT /admin/roles/{name}` — a full replacement of `label`,\n`permissions` and `description`. Roles carry no `version`.\n\n⚠️ **`staff` is absent, not refused-by-the-service.** A role's `staff` never\nchanges — a role that should change sides is a different role — so the input\ncannot name it, and an object input strips it."
+        },
+        {
+          "kind": "function",
+          "name": "roleIssues",
+          "signature": "roleIssues(role: Pick<Role, \"staff\" | \"permissions\">): typeLiteral[]",
+          "doc": "The invariants a role states about ITSELF (customer-access-scoping S1).\n\n1. **A staff role is global-only.** `staff: true` with any entry that parses\n   as `scope: \"organization\"` is refused — so a customer admin, who grants\n   only at nodes, can never hand out a staff role.\n2. **A whole-index `.search` permission of a row-scoped alias is staff-only**\n   (`ROW_SCOPED_SEARCH_PERMISSIONS`, `typesense/mod.ts`). A browser key minted\n   from one searches EVERY row of the index, so a customer role holding it\n   would read every customer's documents.\n\n⚠️ **An entry `parseRolePermission` cannot place is NOT refused here.**\n`resolveUserPermissions` reports it (`role_permission_unknown`) and the role\neditor's input refuses it; refusing it in the STORED schema would put one\nstale permission name a full-API outage away (api-cloudrun#443).",
+          "paramTags": [],
+          "returnsTag": null
         }
       ]
     },
@@ -26210,6 +26428,48 @@
       ]
     },
     {
+      "entrypoint": "@cfs/core/utils/role-history",
+      "moduleDoc": "The ONE author of a user's role-history arithmetic: given what is stored and\nwhat the roles should be NOW, the next `role_history`, `roles`,\n`organization_roles` and `query_by_roles`.\n\n```ts\nimport { computeRoleChange } from \"@cfs/core/utils/role-history\";\n```\n\nEvery API writer of a user's roles calls it — creation, role assignment, the\nrole rename, deletion, the seed and the backfill — so `UserSchema`'s refine\n(`roleHistoryIssues`, `schemas/user.ts`) proves one function's output rather\nthan six hand-written ones. `tests/role-history.test.ts` sweeps it against\nthat refine.\n\nPlan: `api-cloudrun/.claude/plans/customer-access-scoping.md`, S9.",
+      "symbols": [
+        {
+          "kind": "interface",
+          "name": "NextRoles",
+          "declaration": "interface NextRoles {\n  roles: readonly string[];\n  organization_roles: readonly typeLiteral[];\n}",
+          "doc": "What a person's roles should be after the change: the full next state, not a delta."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "UserRoleFields",
+          "declaration": "type UserRoleFields = Pick<User, \"role_history\" | \"organization_roles\" | \"query_by_roles\"> & typeLiteral;",
+          "doc": "The four role fields of a user, as one writer sets them together."
+        },
+        {
+          "kind": "function",
+          "name": "computeRoleChange",
+          "signature": "computeRoleChange(history: readonly RoleWindowType[] | undefined, next: NextRoles, now: string): UserRoleFields",
+          "doc": "Apply the next roles to a stored history at `now`.\n\n- A spell held before and still held is left alone.\n- A spell no longer held is closed at `now` — or, if it opened at or after\n  `now`, DROPPED, since a window may not end where it starts.\n- A spell newly held opens at `now`.\n\n`history` absent means a user with no history yet (creation).",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "renameRoleInHistory",
+          "signature": "renameRoleInHistory(fields: UserRoleFields, from: string, to: string): UserRoleFields",
+          "doc": "Rename a role everywhere in a user's role fields — the history included, so\none role keeps one name across its whole history.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "rolesInHistory",
+          "signature": "rolesInHistory(history: readonly RoleWindowType[]): string[]",
+          "doc": "Every role anywhere in a history, sorted: the `query_by_roles` mirror.",
+          "paramTags": [],
+          "returnsTag": null
+        }
+      ]
+    },
+    {
       "entrypoint": "@cfs/core/utils/stock",
       "moduleDoc": "",
       "symbols": [
@@ -28014,8 +28274,8 @@
         {
           "kind": "function",
           "name": "buildQueryByContacts",
-          "signature": "buildQueryByContacts(destinations: ReadonlyArray<QueryByContactsDestination>): string[]",
-          "doc": "Every contact uid named by a destination's delivery or collection endpoint.\nServer-maintained on the order (and fulfillment) doc as `query_by_contacts`,\nfor reverse `array-contains` lookups from a contact.\n\n⚠️ **Order is preserved and duplicates are NOT removed** — this is the\nbehaviour of the two inline copies it replaces (`createOrder` and\n`updateOrder` in `api-cloudrun/src/services/orders.ts`), and deduping here\nwould rewrite the field on every stored order the first time each one is\ntouched. `array-contains` is indifferent to both, so the change would be pure\nwrite amplification on an Eventarc-fanned-out collection.",
+          "signature": "buildQueryByContacts(destinations: ReadonlyArray<QueryByContactsDestination>, initiatedBy?: typeLiteral | null): string[]",
+          "doc": "Every contact uid named by a destination's delivery or collection endpoint.\nServer-maintained on the order (and fulfillment) doc as `query_by_contacts`,\nfor reverse `array-contains` lookups from a contact.\n\n⚠️ **Order is preserved and duplicates are NOT removed** — this is the\nbehaviour of the two inline copies it replaces (`createOrder` and\n`updateOrder` in `api-cloudrun/src/services/orders.ts`), and deduping here\nwould rewrite the field on every stored order the first time each one is\ntouched. `array-contains` is indifferent to both, so the change would be pure\nwrite amplification on an Eventarc-fanned-out collection.\n\n`initiatedBy` — the document's `initiated_by` — is appended LAST, so the one\ndiscovery path a contact merge uses finds the initiator too; a document whose\ninitiator is `null` (every one backfilled) keeps its stored value unchanged.",
           "paramTags": [],
           "returnsTag": null
         },

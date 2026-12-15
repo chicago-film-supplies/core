@@ -123,6 +123,10 @@ export const ORDER_SOURCE_HASH_EXCLUDED_FIELDS: ReadonlySet<string> = new Set([
   "uid_thread",
   "crms_id",
   "crms_status",
+  // No template renders it yet (2026-12-15), and its `null` backfill would
+  // otherwise mark every saved quote out of date. Re-grep `templates/` before
+  // a template reads it, and take it out of here in the same change.
+  "initiated_by",
 ]);
 
 /**

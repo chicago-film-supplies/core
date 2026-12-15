@@ -125,6 +125,9 @@ import { COACode, type COACodeType } from "./chart-of-accounts.ts";
 import {
   ActorRef,
   type ActorRefType,
+  InitiatorRef,
+  InitiatorRefInput,
+  type InitiatorRefType,
   checkZeroPricedComponents,
   type ZeroPricedChargeLike,
   zeroPricedChargeIssue,
@@ -1384,6 +1387,18 @@ export interface Purchase {
    * `due_at` reads the bookings themselves.
    */
   bookings_breakdown: BookingBreakdown;
+  /**
+   * The CONTACT who initiated this purchase — the staff member's own contact,
+   * filled from the creator's linked contact — or `null`. The receipt copies it
+   * unconditionally; see `Order.initiated_by`.
+   */
+  initiated_by: InitiatorRefType | null;
+  /**
+   * The contacts this purchase names: today only its initiator, since a
+   * purchase's destinations carry no contact. The reverse index a contact merge
+   * finds documents by. Required and derived (`checkPurchase`).
+   */
+  query_by_contacts: string[];
   uid_thread?: string;
   version: number;
   created_by: ActorRefType;
@@ -1429,6 +1444,7 @@ function checkPurchase(p: Purchase, ctx: z.RefinementCtx): void {
     ["query_by_products", p.query_by_products, deriveQueryByProducts(p.items), "the products the items order"],
     ["query_by_orders", p.query_by_orders, deriveQueryByOrders(p.items), "the distinct uid_orders on the subrent items"],
     ["query_by_item_types", p.query_by_item_types, deriveQueryByItemTypes(p.items), "the distinct item types"],
+    ["query_by_contacts", p.query_by_contacts, p.initiated_by ? [p.initiated_by.uid] : [], "the initiating contact"],
   ] as const;
   for (const [key, mirror, derived, what] of mirrors) {
     if (!sameMembers(mirror, derived)) {
@@ -1526,6 +1542,9 @@ export const PurchaseSchema: z.ZodType<Purchase> = z.strictObject({
   // twin (7a, owner 2026-11-11). Written by `finalize-purchase`; a summary for
   // display, never a leg rule (it sums Buys and Subrents, whose keys differ).
   bookings_breakdown: InboundBreakdownSchema.meta({ derived: true }),
+  // Copied to the receipt unconditionally (it decides access), so a homonym for the merge.
+  initiated_by: InitiatorRef.nullable().meta({ column: true, label: "Initiated By", ...homonym }),
+  query_by_contacts: z.array(FirestoreId).meta({ derived: true }),
   uid_thread: ThreadId.optional().meta(homonym),
   version: z.int().min(0).default(0).meta(homonym),
   created_by: ActorRef.meta({ column: true, label: "Created By", ...homonym }),
@@ -2053,6 +2072,8 @@ export interface CreatePurchaseInputType {
   date: string;
   subject?: string;
   reference?: string | null;
+  /** The initiating contact; the writer reads only `uid`, re-derives `name`, and states `?? null`. */
+  initiated_by?: InitiatorRefType | null;
   /**
    * The whole array in its order: dividers and lines. `computeItemPaths` authors
    * each stored path from the rows' positions and parents.
@@ -2076,6 +2097,7 @@ export const CreatePurchaseInput: z.ZodType<CreatePurchaseInputType> = z.object(
   date: chicagoStartOfDay(),
   subject: z.string().optional(),
   reference: z.string().max(200).nullable().optional(),
+  initiated_by: InitiatorRefInput.nullable().optional(),
   items: z.array(PurchaseRowInput).min(1),
   destinations: z.array(PurchaseDestinationInput).min(1, "At least one destination is required"),
   uuid_session: z.uuid(),
@@ -2118,6 +2140,8 @@ export interface UpdatePurchaseInputType {
   date?: string;
   subject?: string;
   reference?: string | null;
+  /** The initiating contact; the writer reads only `uid`, re-derives `name`, and states `?? null`. */
+  initiated_by?: InitiatorRefType | null;
   items?: PurchaseRowInputType[];
   destinations?: PurchaseDestinationInputType[];
   version: number;
@@ -2130,6 +2154,7 @@ export const UpdatePurchaseInput: z.ZodType<UpdatePurchaseInputType> = z.object(
   date: chicagoStartOfDay().optional(),
   subject: z.string().optional(),
   reference: z.string().max(200).nullable().optional(),
+  initiated_by: InitiatorRefInput.nullable().optional(),
   items: z.array(PurchaseRowInput).min(1).optional(),
   destinations: z.array(PurchaseDestinationInput).min(1, "At least one destination is required").optional(),
   version: z.int().min(0),

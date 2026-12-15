@@ -223,6 +223,12 @@ export {
   type TypesenseDisplayPrefs,
   type CreateUserInputType,
   type UpdateUserInputType,
+  RoleWindow,
+  type RoleWindowType,
+  OrganizationRoleEntry,
+  type OrganizationRoleEntryType,
+  MAX_ORGANIZATION_ROLES,
+  roleHistoryIssues,
 } from "./user.ts";
 
 export {
@@ -501,6 +507,8 @@ export {
   OrgPathNode,
   type OrgPathNodeType,
   ActorRef,
+  InitiatorRef,
+  InitiatorRefInput,
   NamePartsFields,
   NamePartsFieldsInput,
   NamePartsFieldsPartial,
@@ -590,6 +598,7 @@ export {
   type UidNameRefType,
   type ActorClientType,
   type ActorRefType,
+  type InitiatorRefType,
   type NameParts,
   type NamePartsInput,
   type PartialNameParts,
@@ -648,6 +657,7 @@ export {
   OutOfServiceId,
   QuoteId,
   RoleId,
+  ROLE_REF_META,
   StatementDocumentId,
   SEEDED_ROLE_NAMES,
   type SeededRoleName,
@@ -731,6 +741,11 @@ export {
   type Role,
   RoleSummarySchema,
   type RoleSummary,
+  roleIssues,
+  CreateRoleInput,
+  type CreateRoleInputType,
+  UpdateRoleInput,
+  type UpdateRoleInputType,
 } from "./role.ts";
 
 export {

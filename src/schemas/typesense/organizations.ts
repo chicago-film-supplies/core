@@ -4,11 +4,11 @@ import { PERSON_NAMES_SYNONYM_SET, typesenseAddressFields } from "./types.ts";
 /** Typesense collection config for organizations. */
 export const organizations: TypesenseCollectionConfig = {
   alias: "organizations",
-  version: 17,
+  version: 18,
   firestoreCollection: "organizations",
-  collectionName: "organizations_v17",
+  collectionName: "organizations_v18",
   schema: {
-    name: "organizations_v17",
+    name: "organizations_v18",
     enable_nested_fields: true,
     // `/` joins the composed name's segments (`ORG_NAME_DELIMITER`), so without
     // it a search for "Locations" cannot match
@@ -134,6 +134,9 @@ export const organizations: TypesenseCollectionConfig = {
       // exactly that correspondence.
       { name: "jurisdiction_claim", type: "string", facet: true, optional: true },
       { name: "tax_exempt", type: "bool", facet: true, optional: true },
+      // A person ordering for themselves (customer-access-scoping S5), so staff
+      // can filter on it. Required: every stored organization states it.
+      { name: "individual", type: "bool", facet: true },
       { name: "emails", type: "string[]", stem: true, optional: true },
       { name: "phones", type: "string[]", optional: true },
       // DERIVED at index time (`phoneSearchForms`, `@cfs/core/utils/phone`): the full

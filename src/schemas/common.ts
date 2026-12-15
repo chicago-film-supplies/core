@@ -8,7 +8,7 @@ import { extendChecked } from "./_extend.ts";
 import { parsePhone, PHONE_ERROR_MESSAGES } from "../utils/phone.ts";
 
 // Re-export the id validators so consumers can import them from the package root.
-export { AnyUid, BookedProductUid, BookingId, CardId, EventCardId, FirestoreId, isCustomItemUid, isProductShapedUid, ItemUid, ListId, MovementId, OutOfServiceId, QuoteId, RoleId, StatementDocumentId, SEEDED_ROLE_NAMES, type SeededRoleName, ThreadId, UnitId, XeroId } from "./_uid.ts";
+export { AnyUid, BookedProductUid, BookingId, CardId, EventCardId, FirestoreId, isCustomItemUid, isProductShapedUid, ItemUid, ListId, MovementId, OutOfServiceId, QuoteId, RoleId, ROLE_REF_META, StatementDocumentId, SEEDED_ROLE_NAMES, type SeededRoleName, ThreadId, UnitId, XeroId } from "./_uid.ts";
 
 // Re-export the region canonicalizer so consumers reach one implementation.
 export { isIllinoisPostcode, toRegionCode, toUsStateCode, usState } from "./_usState.ts";
@@ -1104,6 +1104,38 @@ export const ActorRef: z.ZodType<ActorRefType> = z.strictObject({
     name: NameField,
   }).optional(),
 });
+
+/**
+ * Who INITIATED a document: a CONTACT (`{ uid, name }`), on orders,
+ * fulfillments, purchases and purchase receipts — beside `created_by`, the USER
+ * who entered it. An emailed order is initiated by the customer and created by
+ * staff. Not an {@link ActorRef}, which means a user or a bot and can carry an
+ * app.
+ *
+ * Stored as `initiated_by: InitiatorRef.nullable()`: `null` when nobody
+ * recorded it, and null matches nobody (there is no synthetic initiator). It
+ * decides access (Own), so custody copies it from its initiator document and
+ * cannot override it, and a contact merge moves it.
+ */
+export interface InitiatorRefType {
+  uid: string;
+  name: string;
+}
+
+const InitiatorRefObject = z.strictObject({
+  uid: FirestoreId,
+  name: NameField,
+});
+
+/** Zod schema for {@link InitiatorRefType}. */
+export const InitiatorRef: z.ZodType<InitiatorRefType> = InitiatorRefObject;
+
+/**
+ * {@link InitiatorRef} for an INPUT schema — unknown keys stripped. The writer
+ * reads only `uid` and re-derives `name` from the contact, so a client cannot
+ * store a name that is not the contact's.
+ */
+export const InitiatorRefInput: z.ZodType<InitiatorRefType> = InitiatorRefObject.strip();
 
 // ── Shared enums ────────────────────────────────────────────────────
 

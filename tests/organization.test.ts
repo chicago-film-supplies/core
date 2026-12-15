@@ -48,6 +48,8 @@ const validOrganization = (overrides: Record<string, unknown> = {}) => ({
   billing_address: null as Record<string, unknown> | null,
   contacts: [] as Array<Record<string, unknown>>,
   query_by_contacts: [] as string[],
+  query_by_roles: [] as string[],
+  individual: false,
   uid_thread: "testthread0000000000",
   activity_at: ts.created_at,
   created_by: actor,
@@ -76,6 +78,7 @@ Deno.test("OrganizationSchema validates a complete document", () => {
       roles: ["admin"],
     }],
     query_by_contacts: ["testc100000000000000"],
+    query_by_roles: ["admin"],
   });
   assertEquals(OrganizationSchema.safeParse(doc).success, true);
 });
@@ -543,4 +546,40 @@ Deno.test("OrganizationSchema refuses a merged_to that is not a Firestore id, an
   // Optional, NOT nullable: "live" is spelled by absence only, so there is one
   // spelling for readers to test and `isOrgTombstone` is the one test.
   assertEquals(OrganizationSchema.safeParse(validOrganization({ merged_to: null })).success, false);
+});
+
+// ── Customer access (customer-access-scoping S3, S5) ────────────────────────
+
+const roleRow = (roles: string[]) => ({
+  uid: "testc100000000000000",
+  first_name: "John",
+  middle_name: null,
+  last_name: null,
+  pronunciation: null,
+  name: "John",
+  roles,
+});
+
+Deno.test("invariant 14 — query_by_roles is exactly the roles on contacts[].roles", () => {
+  assertParses(validOrganization({ contacts: [roleRow(["customer"])], query_by_contacts: ["testc100000000000000"], query_by_roles: ["customer"] }));
+  assertIssueAt(validOrganization({ contacts: [roleRow(["customer"])], query_by_contacts: ["testc100000000000000"] }), "query_by_roles");
+  assertIssueAt(validOrganization({ query_by_roles: ["customer"] }), "query_by_roles");
+});
+
+Deno.test("S3 — a contact row's roles are RoleIds", () => {
+  assertIssueAt(
+    validOrganization({ contacts: [roleRow(["Not A Role"])], query_by_contacts: ["testc100000000000000"], query_by_roles: ["Not A Role"] }),
+    "contacts.0.roles.0",
+  );
+});
+
+Deno.test("invariant 15 — only a ROOT may be an individual", () => {
+  assertParses(validOrganization({ individual: true }));
+  assertIssueAt(validTreeOrganization({ individual: true }), "individual");
+  assertParses(validTreeOrganization({ individual: false }));
+});
+
+Deno.test("individual is REQUIRED", () => {
+  const { individual: _i, ...without } = validOrganization();
+  assertIssueAt(without, "individual");
 });

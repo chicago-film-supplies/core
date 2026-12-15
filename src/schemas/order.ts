@@ -55,6 +55,9 @@ import {
   NameField,
   TimestampFields,
   ActorRef,
+  InitiatorRef,
+  InitiatorRefInput,
+  type InitiatorRefType,
   type ActorRefType,
   isFulfillableItemType,
   isLineItemType,
@@ -2217,6 +2220,8 @@ export interface CreateOrderInputType {
   items?: OrderItemType[];
   subject?: string;
   reference?: string | null;
+  /** The initiating contact; the writer reads only `uid`, re-derives `name`, and states `?? null`. */
+  initiated_by?: InitiatorRefType | null;
 }
 
 /** Input schema for creating an order. */
@@ -2241,6 +2246,7 @@ export const CreateOrderInput: z.ZodType<CreateOrderInputType> = z.object({
     .optional(),
   subject: z.string().optional(),
   reference: z.string().nullable().optional(),
+  initiated_by: InitiatorRefInput.nullable().optional(),
 });
 
 /**
@@ -2274,6 +2280,8 @@ export interface UpdateOrderInputType {
   items?: OrderItemType[];
   subject?: string;
   reference?: string | null;
+  /** See {@link CreateOrderInputType.initiated_by}; absent keeps the stored value. */
+  initiated_by?: InitiatorRefType | null;
   version: number;
 }
 
@@ -2299,6 +2307,7 @@ export const UpdateOrderInput: z.ZodType<UpdateOrderInputType> = z.object({
     .optional(),
   subject: z.string().optional(),
   reference: z.string().nullable().optional(),
+  initiated_by: InitiatorRefInput.nullable().optional(),
   version: z.int().min(0),
 });
 
@@ -2995,6 +3004,17 @@ export interface Order {
    * every one of them can store. `comment.ts`'s `deleted_by` is the precedent
    * for a nullable ActorRef.
    */
+  /**
+   * The CONTACT who initiated this order, or `null` when nobody recorded it —
+   * beside `created_by`, the USER who entered it. It decides Own access, so the
+   * fulfillment copies it unconditionally and cannot override it
+   * (`propagate: false`; the custody writer projects it), and it is folded into
+   * `query_by_contacts` so a contact merge finds and moves it.
+   *
+   * Required: backfilled `null` in the customer-access window (2026-12),
+   * filled in for old orders later where a source can show who it was.
+   */
+  initiated_by: InitiatorRefType | null;
   created_by?: ActorRefType | null;
   /**
    * Who last changed this order — **optional and nullable for exactly the same
@@ -3147,6 +3167,10 @@ export const OrderSchema: z.ZodType<Order> = z.strictObject({
   // would be a schema change rather than a schema change plus a guard nobody
   // remembers to write. `api-cloudrun/tests/unit/actorRefPaths.test.ts` asserts
   // every order ActorRef path appears in that set, so the two cannot drift.
+  // `propagate: false`: the custody writer copies it UNCONDITIONALLY (it decides
+  // access, so a fulfillment cannot override it) — the way `number` and `status`
+  // already reach the projection, not through the three-way merge.
+  initiated_by: InitiatorRef.nullable().meta({ column: true, label: "Initiated By", propagate: false }),
   created_by: ActorRef.nullable().optional().meta({ column: true, label: "Created By", propagate: false }),
   updated_by: ActorRef.nullable().optional().meta({ column: true, label: "Updated By", propagate: false }),
   created_at: TimestampFields.created_at.meta({ propagate: false }),

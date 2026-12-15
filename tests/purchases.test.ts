@@ -357,6 +357,8 @@ function purchase(over: Record<string, unknown> = {}) {
     credits: [],
     query_by_credits: [],
     bookings_breakdown: emptyBookingBreakdown(),
+    initiated_by: null,
+    query_by_contacts: [],
     version: 0,
     created_by: actor,
     updated_by: actor,
@@ -2245,4 +2247,13 @@ Deno.test("CreateCreditNoteInput: AR credit notes are raised from billing by uid
   assertEquals(issuePaths(CreateCreditNoteInput, { ...ok, date: "2026-10-01" }), ["date"]);
   assertEquals(issuePaths(CreateCreditNoteInput, { ...ok, items: [] }), ["items"]);
   assertEquals(issuePaths(CreateCreditNoteInput, { ...ok, items: [{ path_billing_item: [iuid(1)], quantity: 1.5 }] }), ["items.0.quantity"]);
+});
+
+Deno.test("PurchaseSchema: initiated_by is required-nullable, and query_by_contacts mirrors it", () => {
+  const C = "testcontact100000000";
+  assertEquals(PurchaseSchema.safeParse(purchase({ initiated_by: { uid: C, name: "Sam" }, query_by_contacts: [C] })).success, true);
+  const stale = PurchaseSchema.safeParse(purchase({ initiated_by: { uid: C, name: "Sam" } }));
+  assertEquals(stale.success ? [] : stale.error.issues.map((i) => i.path.join(".")), ["query_by_contacts"]);
+  const { initiated_by: _i, ...without } = purchase();
+  assertEquals(PurchaseSchema.safeParse(without).success, false);
 });
