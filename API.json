@@ -4604,6 +4604,18 @@
         },
         {
           "kind": "variable",
+          "name": "ORGANIZATION_PERMISSIONS",
+          "declaration": "const ORGANIZATION_PERMISSIONS: readonly [\"orders.read\", \"fulfillment.read\", \"invoices.read\", \"users.invite\", \"users.assignRoles\"];",
+          "doc": "The permissions that do something when held AT an organization node, and so\nthe only ones that may take the `@organization` suffix.\n\n⚠️ A suffix on any other permission does nothing — no rule or route reads it\nat a node — so {@link parseRolePermission} refuses it rather than let the\nrole editor offer a grant that grants nothing. Adding one here is a promise\nthat `manager/firestore.rules` and the API's scope resolver both honour it.\n\n⚠️ **`as const` on a tuple is the core#43 construct**, so the type is\nwritten out (`deno task check:declarations`)."
+        },
+        {
+          "kind": "variable",
+          "name": "ORGANIZATION_SCOPE",
+          "declaration": "const ORGANIZATION_SCOPE: \"organization\";",
+          "doc": "The one scope a role permission may name today."
+        },
+        {
+          "kind": "variable",
           "name": "ORG_LEVELS",
           "declaration": "const ORG_LEVELS: readonly [\"organization\", \"project\", \"department\"];",
           "doc": "The three levels of the organization tree, root first.\n\n⚠️ **`as const` on a tuple is the core#43 construct** — its declaration is not\nsyntactically derivable, so `deno task check:declarations` needs the type\nwritten out or JSR publishes a wrong `.d.ts`. Hence the explicit annotation\nrather than a bare `as const`.\n\n⚠️ **There is no stored `level` field, and there must not be.** The level is\n`ORG_LEVELS[path.length - 1]` — read off `path`, so the entire class of\n\"`level` says department but the node sits at depth 2\" is unrepresentable\nrather than policed. Same for root, parent and the composed display name."
@@ -4915,10 +4927,22 @@
           "doc": ""
         },
         {
+          "kind": "typeAlias",
+          "name": "OrganizationPermission",
+          "declaration": "type OrganizationPermission = indexedAccess;",
+          "doc": "A permission that may be held at an organization node. @see {@link ORGANIZATION_PERMISSIONS}"
+        },
+        {
           "kind": "variable",
           "name": "OrganizationSchema",
           "declaration": "const OrganizationSchema: z.ZodType<Organization>;",
           "doc": "Zod schema for a full organization Firestore document."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "OrganizationScopedPermission",
+          "declaration": "type OrganizationScopedPermission = ${OrganizationPermission}@organization;",
+          "doc": "A permission held only at the nodes where its role is assigned: `orders.read@organization`."
         },
         {
           "kind": "typeAlias",
@@ -5009,6 +5033,12 @@
           "name": "PERMISSIONS",
           "declaration": "const PERMISSIONS: \"orders.create\" | \"orders.read\" | \"orders.update\" | \"orders.delete\" | \"orders.search\" | \"orders.checkout\" | \"orders.return\" | \"products.create\" | \"products.read\" | \"products.update\" | \"products.delete\" | \"products.search\" | \"webshopProducts.read\" | \"webshopProducts.search\" | \"contacts.create\" | \"contacts.read\" | \"contacts.update\" | \"contacts.delete\" | \"contacts.search\" | \"organizations.create\" | \"organizations.read\" | \"organizations.update\" | \"organizations.delete\" | \"organizations.search\" | \"transactions.create\" | \"transactions.read\" | \"transactions.update\" | \"transactions.delete\" | \"invoices.create\" | \"invoices.read\" | \"invoices.update\" | \"invoices.delete\" | \"invoices.search\" | \"settlements.create\" | \"settlements.read\" | \"settlements.reverse\" | \"creditNotes.create\" | \"creditNotes.read\" | \"creditNotes.update\" | \"creditNotes.void\" | \"creditNotes.search\" | \"quotes.create\" | \"quotes.read\" | \"quotes.update\" | \"quotes.delete\" | \"statements.create\" | \"statements.read\" | \"statements.update\" | \"statements.delete\" | \"locations.create\" | \"locations.read\" | \"locations.update\" | \"locations.delete\" | \"locations.search\" | \"locationTypes.create\" | \"locationTypes.read\" | \"locationTypes.update\" | \"locationTypes.delete\" | \"departmentTypes.create\" | \"departmentTypes.read\" | \"departmentTypes.update\" | \"departmentTypes.delete\" | \"nameSynonyms.create\" | \"nameSynonyms.read\" | \"nameSynonyms.update\" | \"nameSynonyms.delete\" | \"stores.create\" | \"stores.read\" | \"stores.update\" | \"stores.delete\" | \"stores.search\" | \"taxCodes.create\" | \"taxCodes.read\" | \"taxCodes.update\" | \"taxRates.create\" | \"taxRates.read\" | \"taxRates.update\" | \"taxClasses.create\" | \"taxClasses.read\" | \"taxClasses.update\" | \"priceFormulas.create\" | \"priceFormulas.read\" | \"priceFormulas.update\" | \"suppliers.create\" | \"suppliers.read\" | \"suppliers.update\" | \"suppliers.delete\" | \"suppliers.search\" | \"tags.create\" | \"tags.read\" | \"tags.update\" | \"tags.delete\" | \"tags.search\" | \"trackingCategories.create\" | \"trackingCategories.read\" | \"trackingCategories.update\" | \"trackingCategories.delete\" | \"trackingCategories.search\" | \"holidays.create\" | \"holidays.read\" | \"holidays.update\" | \"holidays.delete\" | \"billingSettings.update\" | \"templates.create\" | \"templates.read\" | \"templates.search\" | \"templates.propose\" | \"templates.release\" | \"templates.merge\" | \"templates.rollback\" | \"templates.blessGolden\" | \"templates.archive\" | \"lists.create\" | \"lists.read\" | \"lists.update\" | \"lists.delete\" | \"cards.create\" | \"cards.read\" | \"cards.update\" | \"cards.delete\" | \"cards.search\" | \"recurrences.create\" | \"recurrences.read\" | \"recurrences.update\" | \"recurrences.delete\" | \"bookings.read\" | \"bookings.search\" | \"bookings.update\" | \"chartOfAccounts.read\" | \"chartOfAccounts.search\" | \"dateHelpers.read\" | \"destinations.read\" | \"destinations.search\" | \"destinations.update\" | \"ledgers.read\" | \"fulfillment.read\" | \"fulfillment.search\" | \"fulfillment.update\" | \"fulfillment.reset\" | \"outOfService.create\" | \"outOfService.read\" | \"outOfService.update\" | \"outOfService.delete\" | \"outOfService.search\" | \"purchases.create\" | \"purchases.read\" | \"purchases.search\" | \"purchases.update\" | \"purchases.delete\" | \"bills.create\" | \"bills.read\" | \"bills.update\" | \"bills.delete\" | \"bills.search\" | \"supplierCredits.create\" | \"supplierCredits.read\" | \"supplierCredits.update\" | \"supplierCredits.void\" | \"supplierCredits.search\" | \"receipts.read\" | \"receipts.search\" | \"receipts.update\" | \"receipts.reset\" | \"stockSummaries.read\" | \"typesenseSync.read\" | \"units.create\" | \"units.read\" | \"units.update\" | \"units.activate\" | \"users.read\" | \"users.update\" | \"users.delete\" | \"users.invite\" | \"users.search\" | \"users.assignRoles\" | \"roles.read\" | \"roles.edit\" | \"threads.create\" | \"threads.read\" | \"threads.update\" | \"threads.search\" | \"comments.create\" | \"comments.read\" | \"comments.update\" | \"comments.delete\" | \"comments.moderate\" | \"comments.search\" | \"comments.react\" | \"uploads.sign\" | \"activities.read\" | \"reports.read\" | \"reports.readFinancial\" | \"alerts.read\" | \"alerts.readSystem\" | \"alerts.update\" | \"xero.read\" | \"admin.reindex\" | \"admin.validate\" | \"admin.sync\" | \"admin.previewRole\"[];",
           "doc": "The full catalog of permissions. Adding a new route? Add its permission here first."
+        },
+        {
+          "kind": "variable",
+          "name": "PERMISSION_SCOPE_SEPARATOR",
+          "declaration": "const PERMISSION_SCOPE_SEPARATOR: \"@\";",
+          "doc": "The separator between a permission and where it applies — in a role's\n`permissions` (`orders.read@organization`) and in a Typesense `accessible_to`\nvalue (`orders.read@<node uid>`, `contact@<uid>`, `utils/access.ts`).\n\n`@` rather than core's usual `:` (`<collection>:<uid>`, `QuoteId`'s `:v`) on\npurpose: ONE separator serves both the role string and the index value, so\nthe two cannot be spelled differently."
         },
         {
           "kind": "variable",
@@ -5111,6 +5141,12 @@
           "name": "ParsedFileKey",
           "declaration": "interface ParsedFileKey {\n  kind: FileKind;\n  owner: string | null;\n  name: string;\n  ext: string;\n  content_type: string;\n}",
           "doc": "A file key read back into its parts."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "ParsedRolePermission",
+          "declaration": "type ParsedRolePermission = typeLiteral | typeLiteral;",
+          "doc": "One parsed entry of a role's `permissions`.\n\n- `global` — a bare permission; it counts in `users.roles` (everywhere).\n- `organization` — a suffixed one; it counts only on an organization row\n  (`contacts[].roles`), at that node.\n\n🔴 **The two never mix.** An `organization` entry never satisfies a check for\nthe bare permission, and a bare entry held at a node is NOT a node grant\n(each place reads only its own half)."
         },
         {
           "kind": "interface",
@@ -6640,7 +6676,13 @@
           "kind": "variable",
           "name": "RoleId",
           "declaration": "const RoleId: z.ZodType<string>;",
-          "doc": "A role id — which for `roles` IS the document id, and also the claim string\nwritten into `users.roles[]`, `invites.roles[]`, `sessions.preview_role` and\nFirebase custom claims.\n\n⚠️ **`roles.name` is a deliberate carve-out from the `uid` convention** — the\ndoc id must BE the claim string because `manager/firestore.rules` can only\n`get()` by path and never query. The reasoning is in\n`core/.claude/plans/roles-campaign.md`; do not \"fix\" it to `uid`.\n\n⚠️ **Kept an open string, NOT a closed enum.** `POST /admin/roles` exists, so\nan operator-created role must stay representable. The six git-declared roles\nare {@link SEEDED_ROLE_NAMES}, which is the narrower literal type — use that\nwhere a specific role is meant, and this where any role is.\n\nThe 64-char cap is a **token-size constraint, not cosmetic**: `customClaims.roles[]`\nmust stay inside Firebase's 1000-byte limit.\n\nVerified against both environments before shipping (2026-08-23): 6 live roles\nin each — `admin`, `authenticated`, `customer`, `template-editor`,\n`template-maintainer`, `warehouse` — plus every `users.roles[]`,\n`invites.roles[]` and `threads.sources[]` entry with `collection: \"roles\"`.\n**0 would have failed the no-underscore form.**"
+          "doc": "A role id — which for `roles` IS the document id, and also the claim string\nwritten into `users.roles[]`, `invites.roles[]`, `sessions.preview_role` and\nFirebase custom claims.\n\n⚠️ **`roles.name` is a deliberate carve-out from the `uid` convention** — the\ndoc id must BE the claim string because `manager/firestore.rules` can only\n`get()` by path and never query. The reasoning is in\n`core/.claude/plans/roles-campaign.md`; do not \"fix\" it to `uid`.\n\n⚠️ **Kept an open string, NOT a closed enum.** `POST /admin/roles` exists, so\nan operator-created role must stay representable. The git-declared roles\nare {@link SEEDED_ROLE_NAMES}, which is the narrower literal type — use that\nwhere a specific role is meant, and this where any role is.\n\nThe 64-char cap is a **token-size constraint, not cosmetic**: `customClaims.roles[]`\nmust stay inside Firebase's 1000-byte limit.\n\nVerified against both environments before shipping (2026-08-23): 6 live roles\nin each — `admin`, `authenticated`, `customer`, `template-editor`,\n`template-maintainer`, `warehouse` — plus every `users.roles[]`,\n`invites.roles[]` and `threads.sources[]` entry with `collection: \"roles\"`.\n**0 would have failed the no-underscore form.**"
+        },
+        {
+          "kind": "typeAlias",
+          "name": "RolePermission",
+          "declaration": "type RolePermission = Permission | OrganizationScopedPermission;",
+          "doc": "Any string a role's `permissions` may legitimately carry."
         },
         {
           "kind": "variable",
@@ -6687,8 +6729,8 @@
         {
           "kind": "variable",
           "name": "SEEDED_ROLE_NAMES",
-          "declaration": "const SEEDED_ROLE_NAMES: \"admin\" | \"authenticated\" | \"customer\" | \"template-editor\" | \"template-maintainer\" | \"warehouse\"[];",
-          "doc": "The six roles declared in git (`api-cloudrun/scripts/rbacRoles.ts`) and seeded\nby `seed-rbac.ts`.\n\n⚠️ This is NOT the storage type — see {@link RoleId}. It exists so the role\nliterals scattered through production source and fixtures become compile-\nchecked rather than free strings."
+          "declaration": "const SEEDED_ROLE_NAMES: \"admin\" | \"agent\" | \"authenticated\" | \"customer\" | \"customer-admin\" | \"template-editor\" | \"template-maintainer\" | \"warehouse\"[];",
+          "doc": "The roles declared in git (`api-cloudrun/scripts/rbacRoles.ts`) and seeded\nby `seed-rbac.ts`.\n\n⚠️ This is NOT the storage type — see {@link RoleId}. It exists so the role\nliterals scattered through production source and fixtures become compile-\nchecked rather than free strings."
         },
         {
           "kind": "variable",
@@ -6796,7 +6838,7 @@
           "kind": "typeAlias",
           "name": "SeededRoleName",
           "declaration": "type SeededRoleName = indexedAccess;",
-          "doc": "One of the six git-declared roles. @see {@link SEEDED_ROLE_NAMES}"
+          "doc": "One of the git-declared roles. @see {@link SEEDED_ROLE_NAMES}"
         },
         {
           "kind": "variable",
@@ -9384,6 +9426,14 @@
         },
         {
           "kind": "function",
+          "name": "formatRolePermission",
+          "signature": "formatRolePermission(parsed: ParsedRolePermission): RolePermission",
+          "doc": "Encode a parsed entry back to the string a role stores. Round-trips {@link parseRolePermission}.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "foundDuringKey",
           "signature": "foundDuringKey(found: FoundDuringType | null): string | null",
           "doc": "{@link OutOfService.query_by_found_during} for a pointer, or `null` for none.",
@@ -9768,6 +9818,22 @@
         },
         {
           "kind": "function",
+          "name": "isOrganizationPermission",
+          "signature": "isOrganizationPermission(value: string): value is OrganizationPermission",
+          "doc": "Is `value` a permission that may be held at an organization node?",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "isPermission",
+          "signature": "isPermission(value: string): value is Permission",
+          "doc": "Is `value` a cataloged permission?",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "isProductShapedUid",
           "signature": "isProductShapedUid(uid: string): boolean",
           "doc": "Whether an `ItemUid`-shaped `path` segment names a PRODUCT (including a\ncustom product) rather than a structural (destination/group) divider — see\nthe \"`BookingId`'s 4th segment\" section above. A bare `z.uuid()` is always a\ndivider; a `FirestoreId` or a `custom-`-prefixed uid is always a product,\nand the two are distinguishable by this one check because a `FirestoreId`\nnever contains a `-`. This is `core/src/utils/booking-id.ts`'s\n`componentAncestry` filter, exported from the grammar it reads rather than\nfrom the booking-specific module that consumes it.",
@@ -9957,6 +10023,14 @@
         },
         {
           "kind": "function",
+          "name": "organizationScopedPermission",
+          "signature": "organizationScopedPermission(permission: P): ${P}@organization",
+          "doc": "The one ENCODER of the suffix: `orders.read` → `orders.read@organization`.\nThe inverse of {@link parseRolePermission}'s `organization` arm.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "outOfServiceEntries",
           "signature": "outOfServiceEntries(line: OutOfServiceLinkCarrier): OutOfServiceEntryType[]",
           "doc": "**The one reader of a line's out-of-service link**: the list as stated, or\n`[]` for a line that bills no record. Every line reader goes through it — the\nbilled sum, the over-bill advisory, the invoice mirror, the diff, the syncs.\n\nThe pre-W4R single `uid_out_of_service` it also read was retired at W4K's\ncontract publish (2026-11-10), after every stored line in prod, dev and\n`test` was migrated (`api-cloudrun/scripts/migrate-out-of-service-lists.ts`).\n\nLives in schemas because the invoice mirror's refine reads it (schemas never\nimport utils); re-exported from `@cfs/core/utils/replacements`.",
@@ -9992,6 +10066,14 @@
           "name": "parseFileKey",
           "signature": "parseFileKey(key: string): ParsedFileKey | null",
           "doc": "Read a key back into its parts, or `null` when it is not a {@link FileKey}.\nSafe on untrusted input.\n\nIt cannot tell a saved quote from a CRMS-era one: both are `quote`.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "parseRolePermission",
+          "signature": "parseRolePermission(value: string): ParsedRolePermission | null",
+          "doc": "Parse one entry of a role's `permissions` — the ONE reader of the suffix.\n\nReturns `null` for anything it cannot place: an uncataloged permission, a\nsuffix on a permission not in {@link ORGANIZATION_PERMISSIONS}, an unknown\nscope, more than one separator, or an empty part. A caller REFUSES on `null`\n(a grant check, the role editor's input) or reports it (permission\nresolution) — it never guesses, and never falls back to the bare half.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -11379,13 +11461,13 @@
           "kind": "variable",
           "name": "RoleId",
           "declaration": "const RoleId: z.ZodType<string>;",
-          "doc": "A role id — which for `roles` IS the document id, and also the claim string\nwritten into `users.roles[]`, `invites.roles[]`, `sessions.preview_role` and\nFirebase custom claims.\n\n⚠️ **`roles.name` is a deliberate carve-out from the `uid` convention** — the\ndoc id must BE the claim string because `manager/firestore.rules` can only\n`get()` by path and never query. The reasoning is in\n`core/.claude/plans/roles-campaign.md`; do not \"fix\" it to `uid`.\n\n⚠️ **Kept an open string, NOT a closed enum.** `POST /admin/roles` exists, so\nan operator-created role must stay representable. The six git-declared roles\nare {@link SEEDED_ROLE_NAMES}, which is the narrower literal type — use that\nwhere a specific role is meant, and this where any role is.\n\nThe 64-char cap is a **token-size constraint, not cosmetic**: `customClaims.roles[]`\nmust stay inside Firebase's 1000-byte limit.\n\nVerified against both environments before shipping (2026-08-23): 6 live roles\nin each — `admin`, `authenticated`, `customer`, `template-editor`,\n`template-maintainer`, `warehouse` — plus every `users.roles[]`,\n`invites.roles[]` and `threads.sources[]` entry with `collection: \"roles\"`.\n**0 would have failed the no-underscore form.**"
+          "doc": "A role id — which for `roles` IS the document id, and also the claim string\nwritten into `users.roles[]`, `invites.roles[]`, `sessions.preview_role` and\nFirebase custom claims.\n\n⚠️ **`roles.name` is a deliberate carve-out from the `uid` convention** — the\ndoc id must BE the claim string because `manager/firestore.rules` can only\n`get()` by path and never query. The reasoning is in\n`core/.claude/plans/roles-campaign.md`; do not \"fix\" it to `uid`.\n\n⚠️ **Kept an open string, NOT a closed enum.** `POST /admin/roles` exists, so\nan operator-created role must stay representable. The git-declared roles\nare {@link SEEDED_ROLE_NAMES}, which is the narrower literal type — use that\nwhere a specific role is meant, and this where any role is.\n\nThe 64-char cap is a **token-size constraint, not cosmetic**: `customClaims.roles[]`\nmust stay inside Firebase's 1000-byte limit.\n\nVerified against both environments before shipping (2026-08-23): 6 live roles\nin each — `admin`, `authenticated`, `customer`, `template-editor`,\n`template-maintainer`, `warehouse` — plus every `users.roles[]`,\n`invites.roles[]` and `threads.sources[]` entry with `collection: \"roles\"`.\n**0 would have failed the no-underscore form.**"
         },
         {
           "kind": "variable",
           "name": "SEEDED_ROLE_NAMES",
-          "declaration": "const SEEDED_ROLE_NAMES: \"admin\" | \"authenticated\" | \"customer\" | \"template-editor\" | \"template-maintainer\" | \"warehouse\"[];",
-          "doc": "The six roles declared in git (`api-cloudrun/scripts/rbacRoles.ts`) and seeded\nby `seed-rbac.ts`.\n\n⚠️ This is NOT the storage type — see {@link RoleId}. It exists so the role\nliterals scattered through production source and fixtures become compile-\nchecked rather than free strings."
+          "declaration": "const SEEDED_ROLE_NAMES: \"admin\" | \"agent\" | \"authenticated\" | \"customer\" | \"customer-admin\" | \"template-editor\" | \"template-maintainer\" | \"warehouse\"[];",
+          "doc": "The roles declared in git (`api-cloudrun/scripts/rbacRoles.ts`) and seeded\nby `seed-rbac.ts`.\n\n⚠️ This is NOT the storage type — see {@link RoleId}. It exists so the role\nliterals scattered through production source and fixtures become compile-\nchecked rather than free strings."
         },
         {
           "kind": "variable",
@@ -11415,7 +11497,7 @@
           "kind": "typeAlias",
           "name": "SeededRoleName",
           "declaration": "type SeededRoleName = indexedAccess;",
-          "doc": "One of the six git-declared roles. @see {@link SEEDED_ROLE_NAMES}"
+          "doc": "One of the git-declared roles. @see {@link SEEDED_ROLE_NAMES}"
         },
         {
           "kind": "interface",
@@ -19605,15 +19687,57 @@
       "symbols": [
         {
           "kind": "variable",
+          "name": "ORGANIZATION_PERMISSIONS",
+          "declaration": "const ORGANIZATION_PERMISSIONS: readonly [\"orders.read\", \"fulfillment.read\", \"invoices.read\", \"users.invite\", \"users.assignRoles\"];",
+          "doc": "The permissions that do something when held AT an organization node, and so\nthe only ones that may take the `@organization` suffix.\n\n⚠️ A suffix on any other permission does nothing — no rule or route reads it\nat a node — so {@link parseRolePermission} refuses it rather than let the\nrole editor offer a grant that grants nothing. Adding one here is a promise\nthat `manager/firestore.rules` and the API's scope resolver both honour it.\n\n⚠️ **`as const` on a tuple is the core#43 construct**, so the type is\nwritten out (`deno task check:declarations`)."
+        },
+        {
+          "kind": "variable",
+          "name": "ORGANIZATION_SCOPE",
+          "declaration": "const ORGANIZATION_SCOPE: \"organization\";",
+          "doc": "The one scope a role permission may name today."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "OrganizationPermission",
+          "declaration": "type OrganizationPermission = indexedAccess;",
+          "doc": "A permission that may be held at an organization node. @see {@link ORGANIZATION_PERMISSIONS}"
+        },
+        {
+          "kind": "typeAlias",
+          "name": "OrganizationScopedPermission",
+          "declaration": "type OrganizationScopedPermission = ${OrganizationPermission}@organization;",
+          "doc": "A permission held only at the nodes where its role is assigned: `orders.read@organization`."
+        },
+        {
+          "kind": "variable",
           "name": "PERMISSIONS",
           "declaration": "const PERMISSIONS: \"orders.create\" | \"orders.read\" | \"orders.update\" | \"orders.delete\" | \"orders.search\" | \"orders.checkout\" | \"orders.return\" | \"products.create\" | \"products.read\" | \"products.update\" | \"products.delete\" | \"products.search\" | \"webshopProducts.read\" | \"webshopProducts.search\" | \"contacts.create\" | \"contacts.read\" | \"contacts.update\" | \"contacts.delete\" | \"contacts.search\" | \"organizations.create\" | \"organizations.read\" | \"organizations.update\" | \"organizations.delete\" | \"organizations.search\" | \"transactions.create\" | \"transactions.read\" | \"transactions.update\" | \"transactions.delete\" | \"invoices.create\" | \"invoices.read\" | \"invoices.update\" | \"invoices.delete\" | \"invoices.search\" | \"settlements.create\" | \"settlements.read\" | \"settlements.reverse\" | \"creditNotes.create\" | \"creditNotes.read\" | \"creditNotes.update\" | \"creditNotes.void\" | \"creditNotes.search\" | \"quotes.create\" | \"quotes.read\" | \"quotes.update\" | \"quotes.delete\" | \"statements.create\" | \"statements.read\" | \"statements.update\" | \"statements.delete\" | \"locations.create\" | \"locations.read\" | \"locations.update\" | \"locations.delete\" | \"locations.search\" | \"locationTypes.create\" | \"locationTypes.read\" | \"locationTypes.update\" | \"locationTypes.delete\" | \"departmentTypes.create\" | \"departmentTypes.read\" | \"departmentTypes.update\" | \"departmentTypes.delete\" | \"nameSynonyms.create\" | \"nameSynonyms.read\" | \"nameSynonyms.update\" | \"nameSynonyms.delete\" | \"stores.create\" | \"stores.read\" | \"stores.update\" | \"stores.delete\" | \"stores.search\" | \"taxCodes.create\" | \"taxCodes.read\" | \"taxCodes.update\" | \"taxRates.create\" | \"taxRates.read\" | \"taxRates.update\" | \"taxClasses.create\" | \"taxClasses.read\" | \"taxClasses.update\" | \"priceFormulas.create\" | \"priceFormulas.read\" | \"priceFormulas.update\" | \"suppliers.create\" | \"suppliers.read\" | \"suppliers.update\" | \"suppliers.delete\" | \"suppliers.search\" | \"tags.create\" | \"tags.read\" | \"tags.update\" | \"tags.delete\" | \"tags.search\" | \"trackingCategories.create\" | \"trackingCategories.read\" | \"trackingCategories.update\" | \"trackingCategories.delete\" | \"trackingCategories.search\" | \"holidays.create\" | \"holidays.read\" | \"holidays.update\" | \"holidays.delete\" | \"billingSettings.update\" | \"templates.create\" | \"templates.read\" | \"templates.search\" | \"templates.propose\" | \"templates.release\" | \"templates.merge\" | \"templates.rollback\" | \"templates.blessGolden\" | \"templates.archive\" | \"lists.create\" | \"lists.read\" | \"lists.update\" | \"lists.delete\" | \"cards.create\" | \"cards.read\" | \"cards.update\" | \"cards.delete\" | \"cards.search\" | \"recurrences.create\" | \"recurrences.read\" | \"recurrences.update\" | \"recurrences.delete\" | \"bookings.read\" | \"bookings.search\" | \"bookings.update\" | \"chartOfAccounts.read\" | \"chartOfAccounts.search\" | \"dateHelpers.read\" | \"destinations.read\" | \"destinations.search\" | \"destinations.update\" | \"ledgers.read\" | \"fulfillment.read\" | \"fulfillment.search\" | \"fulfillment.update\" | \"fulfillment.reset\" | \"outOfService.create\" | \"outOfService.read\" | \"outOfService.update\" | \"outOfService.delete\" | \"outOfService.search\" | \"purchases.create\" | \"purchases.read\" | \"purchases.search\" | \"purchases.update\" | \"purchases.delete\" | \"bills.create\" | \"bills.read\" | \"bills.update\" | \"bills.delete\" | \"bills.search\" | \"supplierCredits.create\" | \"supplierCredits.read\" | \"supplierCredits.update\" | \"supplierCredits.void\" | \"supplierCredits.search\" | \"receipts.read\" | \"receipts.search\" | \"receipts.update\" | \"receipts.reset\" | \"stockSummaries.read\" | \"typesenseSync.read\" | \"units.create\" | \"units.read\" | \"units.update\" | \"units.activate\" | \"users.read\" | \"users.update\" | \"users.delete\" | \"users.invite\" | \"users.search\" | \"users.assignRoles\" | \"roles.read\" | \"roles.edit\" | \"threads.create\" | \"threads.read\" | \"threads.update\" | \"threads.search\" | \"comments.create\" | \"comments.read\" | \"comments.update\" | \"comments.delete\" | \"comments.moderate\" | \"comments.search\" | \"comments.react\" | \"uploads.sign\" | \"activities.read\" | \"reports.read\" | \"reports.readFinancial\" | \"alerts.read\" | \"alerts.readSystem\" | \"alerts.update\" | \"xero.read\" | \"admin.reindex\" | \"admin.validate\" | \"admin.sync\" | \"admin.previewRole\"[];",
           "doc": "The full catalog of permissions. Adding a new route? Add its permission here first."
+        },
+        {
+          "kind": "variable",
+          "name": "PERMISSION_SCOPE_SEPARATOR",
+          "declaration": "const PERMISSION_SCOPE_SEPARATOR: \"@\";",
+          "doc": "The separator between a permission and where it applies — in a role's\n`permissions` (`orders.read@organization`) and in a Typesense `accessible_to`\nvalue (`orders.read@<node uid>`, `contact@<uid>`, `utils/access.ts`).\n\n`@` rather than core's usual `:` (`<collection>:<uid>`, `QuoteId`'s `:v`) on\npurpose: ONE separator serves both the role string and the index value, so\nthe two cannot be spelled differently."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "ParsedRolePermission",
+          "declaration": "type ParsedRolePermission = typeLiteral | typeLiteral;",
+          "doc": "One parsed entry of a role's `permissions`.\n\n- `global` — a bare permission; it counts in `users.roles` (everywhere).\n- `organization` — a suffixed one; it counts only on an organization row\n  (`contacts[].roles`), at that node.\n\n🔴 **The two never mix.** An `organization` entry never satisfies a check for\nthe bare permission, and a bare entry held at a node is NOT a node grant\n(each place reads only its own half)."
         },
         {
           "kind": "typeAlias",
           "name": "Permission",
           "declaration": "type Permission = indexedAccess;",
           "doc": "Union type of every permission string in the catalog."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "RolePermission",
+          "declaration": "type RolePermission = Permission | OrganizationScopedPermission;",
+          "doc": "Any string a role's `permissions` may legitimately carry."
         },
         {
           "kind": "interface",
@@ -19632,6 +19756,46 @@
           "name": "RouteMethod",
           "declaration": "type RouteMethod = \"get\" | \"post\" | \"put\" | \"delete\" | \"patch\";",
           "doc": "HTTP methods accepted by the runtime route manifest."
+        },
+        {
+          "kind": "function",
+          "name": "formatRolePermission",
+          "signature": "formatRolePermission(parsed: ParsedRolePermission): RolePermission",
+          "doc": "Encode a parsed entry back to the string a role stores. Round-trips {@link parseRolePermission}.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "isOrganizationPermission",
+          "signature": "isOrganizationPermission(value: string): value is OrganizationPermission",
+          "doc": "Is `value` a permission that may be held at an organization node?",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "isPermission",
+          "signature": "isPermission(value: string): value is Permission",
+          "doc": "Is `value` a cataloged permission?",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "organizationScopedPermission",
+          "signature": "organizationScopedPermission(permission: P): ${P}@organization",
+          "doc": "The one ENCODER of the suffix: `orders.read` → `orders.read@organization`.\nThe inverse of {@link parseRolePermission}'s `organization` arm.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "parseRolePermission",
+          "signature": "parseRolePermission(value: string): ParsedRolePermission | null",
+          "doc": "Parse one entry of a role's `permissions` — the ONE reader of the suffix.\n\nReturns `null` for anything it cannot place: an uncataloged permission, a\nsuffix on a permission not in {@link ORGANIZATION_PERMISSIONS}, an unknown\nscope, more than one separator, or an empty part. A caller REFUSES on `null`\n(a grant check, the role editor's input) or reports it (permission\nresolution) — it never guesses, and never falls back to the bare half.",
+          "paramTags": [],
+          "returnsTag": null
         }
       ]
     },
@@ -25986,6 +26150,66 @@
       ]
     },
     {
+      "entrypoint": "@cfs/core/utils/access",
+      "moduleDoc": "Row-scoped access: who may read ONE document, and what ONE reader holds.\n\nTwo structured sides, the same shape:\n\n- {@link AccessibleTo} — the DOCUMENT side: which permissions read it, held\n  globally or at which nodes, and which contacts read it as themselves (Own).\n- {@link ReaderScope} — the CALLER side: the permissions they hold globally,\n  the ones they hold at each node, and the contact they are.\n\nCode works on the structures; strings exist only at the Typesense boundary,\nand only {@link encodeAccessibleTo} and {@link encodeReaderScope} make them —\nso the stored `accessible_to` value and the filter that matches it cannot be\nspelled differently. {@link canAccess} is the in-memory twin, for a read by id\nand for tests: for every pair, `canAccess(a, s)` is true exactly when the two\nencodings share a value (`tests/access.test.ts` sweeps that).\n\nValues, one separator (`PERMISSION_SCOPE_SEPARATOR`, shared with the role\nsuffix `orders.read@organization`):\n\n| value | means |\n|---|---|\n| `orders.read@*` | anyone holding `orders.read` globally |\n| `orders.read@<node uid>` | anyone holding `orders.read@organization` at that node |\n| `contact@<contact uid>` | that person, as themselves |\n\n🔴 **The document's OWN node only, never its ancestors.** A grant is written\nonto each chosen node, so a role at the company that was not ticked for a\nproject must not reach that project through the company.\n\n🔴 **Empty means hidden.** An `AccessibleTo` with nothing in it encodes to\n`[]`, which matches no one; an indexer that cannot work access out writes\nthat rather than omit the field (fail closed). An empty {@link ReaderScope}\nencodes to `[]` too, and a caller must then return nothing rather than send\nTypesense an empty `:=[]` filter.\n\nPlan: `api-cloudrun/.claude/plans/customer-access-scoping.md`, *Row-scoped search*.",
+      "symbols": [
+        {
+          "kind": "variable",
+          "name": "ANY_NODE",
+          "declaration": "const ANY_NODE: \"*\";",
+          "doc": "The node part of a value meaning \"held globally\"."
+        },
+        {
+          "kind": "interface",
+          "name": "AccessibleTo",
+          "declaration": "interface AccessibleTo {\n  global: readonly Permission[];\n  nodes: Partial<Record<OrganizationPermission, readonly string[]>>;\n  contacts: readonly string[];\n}",
+          "doc": "The DOCUMENT side: who may read this one document."
+        },
+        {
+          "kind": "variable",
+          "name": "CONTACT_ACCESS",
+          "declaration": "const CONTACT_ACCESS: \"contact\";",
+          "doc": "The prefix of a value naming one person: `contact@<uid>`. Not a permission, so it never collides with one."
+        },
+        {
+          "kind": "variable",
+          "name": "EMPTY_ACCESS",
+          "declaration": "const EMPTY_ACCESS: AccessibleTo;",
+          "doc": "Nothing: matches no document, reads nothing."
+        },
+        {
+          "kind": "interface",
+          "name": "ReaderScope",
+          "declaration": "interface ReaderScope {\n  global: readonly Permission[];\n  nodes: Partial<Record<OrganizationPermission, readonly string[]>>;\n  contact: string | null;\n}",
+          "doc": "The CALLER side: what one reader holds."
+        },
+        {
+          "kind": "function",
+          "name": "canAccess",
+          "signature": "canAccess(access: AccessibleTo, scope: ReaderScope): boolean",
+          "doc": "May this reader read this document? The in-memory twin of matching the two encodings.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "encodeAccessibleTo",
+          "signature": "encodeAccessibleTo(access: AccessibleTo): string[]",
+          "doc": "The document's `accessible_to` values, sorted and de-duplicated. `[]` when nobody may read it.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "encodeReaderScope",
+          "signature": "encodeReaderScope(scope: ReaderScope): string[]",
+          "doc": "The values a reader's filter matches against `accessible_to`. `[]` means the\nreader can see nothing: return no results, never an empty filter.",
+          "paramTags": [],
+          "returnsTag": null
+        }
+      ]
+    },
+    {
       "entrypoint": "@cfs/core/utils/stock",
       "moduleDoc": "",
       "symbols": [
@@ -29874,6 +30098,12 @@
           "doc": "What {@link resolveTaxAxes} answers."
         },
         {
+          "kind": "interface",
+          "name": "RoleNodeChoice",
+          "declaration": "interface RoleNodeChoice {\n  company: boolean;\n  projects: readonly string[];\n}",
+          "doc": "What a person ticked when giving a role at one company tree."
+        },
+        {
           "kind": "function",
           "name": "assertOrgAncestorsComplete",
           "signature": "assertOrgAncestorsComplete(node: Pick<Organization, \"uid\" | \"path\">, ancestors: ReadonlyMap<string, unknown>): void",
@@ -30014,6 +30244,22 @@
           "name": "resolveTaxAxes",
           "signature": "resolveTaxAxes(node: Pick<Organization, \"uid\" | \"path\" | \"jurisdiction_claim\" | \"tax_exempt\">, ancestors: OrgAncestors<Pick<OrgAncestorFacts, \"jurisdiction_claim\" | \"tax_exempt\">>): ResolvedTaxAxes",
           "doc": "The two tax AXES a document addressed to `node` should freeze.\n\n**The rule mirrors {@link resolveBillingAddress} for the claim, and is sticky\nfor the exemption.** An organization states a `jurisdiction_claim`, a project\nmay override it, a department never states one — so the claim is the nearest\nnon-null value walking LEAF-FIRST. `tax_exempt` is `true` when ANY node on the\nchain is `true`: exemption is a legal fact about the buyer, and the existing\ndocument rule (`org.tax_exempt || doc.tax_exempt === true`) is already sticky\nin exactly this direction, so a project may add one and never remove one.\n\n⭐ **A derived `(default)` placeholder and a department need no special case.**\n`OrganizationSchema`'s invariant 12 makes both axes unstorable on them, so the\nwalk passes through by construction — the same return `resolveBillingAddress`\ngets from invariants 10 and 11.\n\n⚠️ **A missing or tombstoned ancestor states nothing rather than throwing**,\nfor the same reason as the billing walk ({@link OrgAncestors}). That does mean\na dangling reference to an exempt root reads as NOT exempt — a missing\nancestor is reported, not guessed.\n\n⚠️ **Reads the leaf from `node`, never from `ancestors`**, and reads ancestry\nfrom `node.path`, never a re-fetched chain.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "roleChoiceNodes",
+          "signature": "roleChoiceNodes(nodes: readonly TreeNode[], rootUid: string, choice: RoleNodeChoice): string[] | null",
+          "doc": "The nodes a role choice covers — the ONE function that turns what was ticked\ninto the node uids a grant is written on. Sorted, de-duplicated.\n\n`nodes` must be the WHOLE tree rooted at `rootUid` (other trees' nodes are\nignored). Returns `null` when the choice names something that is not a\nselectable project of this tree — a department, a `(default)` project, the\nroot, another tree's node, a uid not present — so the caller refuses rather\nthan guess. An empty choice returns `[]`.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "roleChoiceProjects",
+          "signature": "roleChoiceProjects(nodes: readonly T[], rootUid: string): T[]",
+          "doc": "The named (operator-made, non-`(default)`) projects of the tree rooted at\n`rootUid` among `nodes`, in the order given. The checkboxes the role screen\noffers are these, and only when there are more than one.\n\nHand this Firestore rows, never Typesense hits (see {@link isOrgDerived}).",
           "paramTags": [],
           "returnsTag": null
         },

@@ -818,8 +818,20 @@ export {
 } from "./recurrence.ts";
 
 export {
+  formatRolePermission,
+  isOrganizationPermission,
+  isPermission,
+  ORGANIZATION_PERMISSIONS,
+  ORGANIZATION_SCOPE,
+  organizationScopedPermission,
+  type OrganizationPermission,
+  type OrganizationScopedPermission,
+  type ParsedRolePermission,
+  parseRolePermission,
+  PERMISSION_SCOPE_SEPARATOR,
   PERMISSIONS,
   type Permission,
+  type RolePermission,
   type RouteMethod,
   type RouteManifest,
   type RouteManifestEntry,

@@ -751,3 +751,71 @@ export function validateMergeLinks(
   }
   return violations;
 }
+
+// ─── Which nodes a role covers ────────────────────────────────────────────────
+//
+// `api-cloudrun/.claude/plans/customer-access-scoping.md`, *Which nodes a role covers*:
+//
+// - No named project, or one: a role on the company covers the company, its
+//   project and the departments. The screen shows no checkboxes.
+// - More than one named project: checkboxes — the company itself, then each
+//   project — with Select all. A project includes its departments.
+// - Automatic `(default)` projects are never shown or counted: they, and their
+//   departments, belong to the company itself.
+// - Select all means the projects that exist NOW. A grant is written onto each
+//   chosen node when it is made, so a project added later is in no one's grant.
+
+/** What a person ticked when giving a role at one company tree. */
+export interface RoleNodeChoice {
+  /** The company itself (and, with at most one named project, everything under it). */
+  company: boolean;
+  /** Named projects ticked. Each brings its departments. */
+  projects: readonly string[];
+}
+
+type TreeNode = Pick<Organization, "uid" | "path">;
+
+/**
+ * The named (operator-made, non-`(default)`) projects of the tree rooted at
+ * `rootUid` among `nodes`, in the order given. The checkboxes the role screen
+ * offers are these, and only when there are more than one.
+ *
+ * Hand this Firestore rows, never Typesense hits (see {@link isOrgDerived}).
+ */
+export function roleChoiceProjects<T extends TreeNode>(nodes: readonly T[], rootUid: string): T[] {
+  return nodes.filter((n) => n.path.length === 2 && orgRootUid(n) === rootUid && !isOrgDerived(n));
+}
+
+/**
+ * The nodes a role choice covers — the ONE function that turns what was ticked
+ * into the node uids a grant is written on. Sorted, de-duplicated.
+ *
+ * `nodes` must be the WHOLE tree rooted at `rootUid` (other trees' nodes are
+ * ignored). Returns `null` when the choice names something that is not a
+ * selectable project of this tree — a department, a `(default)` project, the
+ * root, another tree's node, a uid not present — so the caller refuses rather
+ * than guess. An empty choice returns `[]`.
+ */
+export function roleChoiceNodes(
+  nodes: readonly TreeNode[],
+  rootUid: string,
+  choice: RoleNodeChoice,
+): string[] | null {
+  const tree = nodes.filter((n) => n.path.length >= 1 && orgRootUid(n) === rootUid);
+  if (!tree.some((n) => n.uid === rootUid && n.path.length === 1)) return null;
+  const named = roleChoiceProjects(tree, rootUid);
+  const namedUids = new Set(named.map((n) => n.uid));
+  if (choice.projects.some((uid) => !namedUids.has(uid))) return null;
+
+  /** The project (depth-2 node) a node sits under, or null for the root. */
+  const projectOf = (n: TreeNode): string | null => (n.path.length >= 2 ? n.path[1].uid : null);
+
+  const covered = new Set<string>();
+  for (const n of tree) {
+    const project = projectOf(n);
+    const ownedByCompany = project === null || !namedUids.has(project) || named.length <= 1;
+    if (choice.company && ownedByCompany) covered.add(n.uid);
+    if (project !== null && choice.projects.includes(project)) covered.add(n.uid);
+  }
+  return [...covered].sort();
+}

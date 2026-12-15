@@ -454,7 +454,7 @@ const slug = (message: string) => z.string().regex(new RegExp(`^${SLUG}$`), mess
  * `core/.claude/plans/roles-campaign.md`; do not "fix" it to `uid`.
  *
  * ⚠️ **Kept an open string, NOT a closed enum.** `POST /admin/roles` exists, so
- * an operator-created role must stay representable. The six git-declared roles
+ * an operator-created role must stay representable. The git-declared roles
  * are {@link SEEDED_ROLE_NAMES}, which is the narrower literal type — use that
  * where a specific role is meant, and this where any role is.
  *
@@ -472,7 +472,7 @@ export const RoleId: z.ZodType<string> = slug(
 ).min(1).max(64);
 
 /**
- * The six roles declared in git (`api-cloudrun/scripts/rbacRoles.ts`) and seeded
+ * The roles declared in git (`api-cloudrun/scripts/rbacRoles.ts`) and seeded
  * by `seed-rbac.ts`.
  *
  * ⚠️ This is NOT the storage type — see {@link RoleId}. It exists so the role
@@ -481,14 +481,16 @@ export const RoleId: z.ZodType<string> = slug(
  */
 export const SEEDED_ROLE_NAMES = [
   "admin",
+  "agent",
   "authenticated",
   "customer",
+  "customer-admin",
   "template-editor",
   "template-maintainer",
   "warehouse",
 ] as const;
 
-/** One of the six git-declared roles. @see {@link SEEDED_ROLE_NAMES} */
+/** One of the git-declared roles. @see {@link SEEDED_ROLE_NAMES} */
 export type SeededRoleName = typeof SEEDED_ROLE_NAMES[number];
 
 /**

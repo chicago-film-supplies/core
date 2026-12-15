@@ -26,6 +26,7 @@
 import { assert, assertEquals, assertExists, assertGreater } from "@std/assert";
 
 import * as stockUtils from "../src/utils/stock.ts";
+import * as accessUtils from "../src/utils/access.ts";
 import * as allocationUtils from "../src/utils/allocation.ts";
 import * as bookingIdUtils from "../src/utils/booking-id.ts";
 import * as bookingUtils from "../src/utils/bookings.ts";
@@ -116,6 +117,7 @@ import { TEMPLATE_HELPER_DENYLIST } from "../scripts/template-helper-denylist.ts
 // every time a namespace is added or removed. The guard below is what enforces
 // completeness against `deno.json`; this comment must not restate it.
 const UTIL_MODULES: Record<string, Record<string, unknown>> = {
+  access: accessUtils,
   allocation: allocationUtils,
   // Id-construction machinery for the `bookings` collection's OWN identity —
   // a template renders a document that already carries its ids; it never

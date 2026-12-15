@@ -21,6 +21,9 @@ export interface TemplateHelperEntry {
  * in `./template-context.ts`.
  */
 export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
+  "access": [
+
+  ],
   "allocation": [
 
   ],

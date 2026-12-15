@@ -383,3 +383,127 @@ export interface RouteManifest {
   permissions: readonly Permission[];
   routes: RouteManifestEntry[];
 }
+
+// ─── Where a permission applies: the `@organization` suffix ──────────────────
+//
+// A role's `permissions` is `string[]`, and each entry is either a BARE
+// permission (`orders.read`: it applies everywhere) or a SUFFIXED one
+// (`orders.read@organization`: it applies only at the organization nodes where
+// the role is assigned). The role names the KIND of place; the assignment names
+// the node. Decided 2026-12-14 (`api-cloudrun/.claude/plans/customer-access-scoping.md`,
+// decision 24), replacing `scopes` on the role.
+//
+// 🔴 **Every reader of `role.permissions` goes through {@link parseRolePermission}.**
+// A reader that compares strings itself either drops a suffixed entry as
+// "unknown" (an alert) or — worse — treats `orders.read@organization` as if it
+// were `orders.read`, which opens every customer's documents.
+
+/**
+ * The separator between a permission and where it applies — in a role's
+ * `permissions` (`orders.read@organization`) and in a Typesense `accessible_to`
+ * value (`orders.read@<node uid>`, `contact@<uid>`, `utils/access.ts`).
+ *
+ * `@` rather than core's usual `:` (`<collection>:<uid>`, `QuoteId`'s `:v`) on
+ * purpose: ONE separator serves both the role string and the index value, so
+ * the two cannot be spelled differently.
+ */
+export const PERMISSION_SCOPE_SEPARATOR = "@";
+
+/** The one scope a role permission may name today. */
+export const ORGANIZATION_SCOPE = "organization";
+
+/**
+ * The permissions that do something when held AT an organization node, and so
+ * the only ones that may take the `@organization` suffix.
+ *
+ * ⚠️ A suffix on any other permission does nothing — no rule or route reads it
+ * at a node — so {@link parseRolePermission} refuses it rather than let the
+ * role editor offer a grant that grants nothing. Adding one here is a promise
+ * that `manager/firestore.rules` and the API's scope resolver both honour it.
+ *
+ * ⚠️ **`as const` on a tuple is the core#43 construct**, so the type is
+ * written out (`deno task check:declarations`).
+ */
+export const ORGANIZATION_PERMISSIONS: readonly [
+  "orders.read",
+  "fulfillment.read",
+  "invoices.read",
+  "users.invite",
+  "users.assignRoles",
+] = [
+  "orders.read",
+  "fulfillment.read",
+  "invoices.read",
+  "users.invite",
+  "users.assignRoles",
+] as const satisfies readonly Permission[];
+
+/** A permission that may be held at an organization node. @see {@link ORGANIZATION_PERMISSIONS} */
+export type OrganizationPermission = typeof ORGANIZATION_PERMISSIONS[number];
+
+/** A permission held only at the nodes where its role is assigned: `orders.read@organization`. */
+export type OrganizationScopedPermission = `${OrganizationPermission}@organization`;
+
+/** Any string a role's `permissions` may legitimately carry. */
+export type RolePermission = Permission | OrganizationScopedPermission;
+
+/**
+ * One parsed entry of a role's `permissions`.
+ *
+ * - `global` — a bare permission; it counts in `users.roles` (everywhere).
+ * - `organization` — a suffixed one; it counts only on an organization row
+ *   (`contacts[].roles`), at that node.
+ *
+ * 🔴 **The two never mix.** An `organization` entry never satisfies a check for
+ * the bare permission, and a bare entry held at a node is NOT a node grant
+ * (each place reads only its own half).
+ */
+export type ParsedRolePermission =
+  | { scope: "global"; permission: Permission }
+  | { scope: "organization"; permission: OrganizationPermission };
+
+const PERMISSION_SET: ReadonlySet<string> = new Set(PERMISSIONS);
+const ORGANIZATION_PERMISSION_SET: ReadonlySet<string> = new Set(ORGANIZATION_PERMISSIONS);
+
+/** Is `value` a cataloged permission? */
+export function isPermission(value: string): value is Permission {
+  return PERMISSION_SET.has(value);
+}
+
+/** Is `value` a permission that may be held at an organization node? */
+export function isOrganizationPermission(value: string): value is OrganizationPermission {
+  return ORGANIZATION_PERMISSION_SET.has(value);
+}
+
+/**
+ * Parse one entry of a role's `permissions` — the ONE reader of the suffix.
+ *
+ * Returns `null` for anything it cannot place: an uncataloged permission, a
+ * suffix on a permission not in {@link ORGANIZATION_PERMISSIONS}, an unknown
+ * scope, more than one separator, or an empty part. A caller REFUSES on `null`
+ * (a grant check, the role editor's input) or reports it (permission
+ * resolution) — it never guesses, and never falls back to the bare half.
+ */
+export function parseRolePermission(value: string): ParsedRolePermission | null {
+  const at = value.indexOf(PERMISSION_SCOPE_SEPARATOR);
+  if (at === -1) return isPermission(value) ? { scope: "global", permission: value } : null;
+  const permission = value.slice(0, at);
+  const scope = value.slice(at + 1);
+  if (scope !== ORGANIZATION_SCOPE) return null;
+  return isOrganizationPermission(permission) ? { scope: "organization", permission } : null;
+}
+
+/**
+ * The one ENCODER of the suffix: `orders.read` → `orders.read@organization`.
+ * The inverse of {@link parseRolePermission}'s `organization` arm.
+ */
+export function organizationScopedPermission<P extends OrganizationPermission>(
+  permission: P,
+): `${P}@organization` {
+  return `${permission}${PERMISSION_SCOPE_SEPARATOR}${ORGANIZATION_SCOPE}` as `${P}@organization`;
+}
+
+/** Encode a parsed entry back to the string a role stores. Round-trips {@link parseRolePermission}. */
+export function formatRolePermission(parsed: ParsedRolePermission): RolePermission {
+  return parsed.scope === "global" ? parsed.permission : organizationScopedPermission(parsed.permission);
+}

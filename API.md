@@ -9956,6 +9956,31 @@ reopened by a raise books the raise as committed work, and the order re-derives
 const ORDER_STATUS_TRAITS: Readonly<Record<OrderStatusType, OrderStatusTraits>>;
 ```
 
+### `ORGANIZATION_PERMISSIONS`
+
+The permissions that do something when held AT an organization node, and so
+the only ones that may take the `@organization` suffix.
+
+⚠️ A suffix on any other permission does nothing — no rule or route reads it
+at a node — so {@link parseRolePermission} refuses it rather than let the
+role editor offer a grant that grants nothing. Adding one here is a promise
+that `manager/firestore.rules` and the API's scope resolver both honour it.
+
+⚠️ **`as const` on a tuple is the core#43 construct**, so the type is
+written out (`deno task check:declarations`).
+
+```ts
+const ORGANIZATION_PERMISSIONS: readonly ["orders.read", "fulfillment.read", "invoices.read", "users.invite", "users.assignRoles"];
+```
+
+### `ORGANIZATION_SCOPE`
+
+The one scope a role permission may name today.
+
+```ts
+const ORGANIZATION_SCOPE: "organization";
+```
+
 ### `ORG_LEVELS`
 
 The three levels of the organization tree, root first.
@@ -10753,12 +10778,28 @@ interface OrganizationContactType {
 type OrganizationCreated = EventEnvelope<Organization> & typeLiteral;
 ```
 
+### `OrganizationPermission`
+
+A permission that may be held at an organization node. @see {@link ORGANIZATION_PERMISSIONS}
+
+```ts
+type OrganizationPermission = indexedAccess;
+```
+
 ### `OrganizationSchema`
 
 Zod schema for a full organization Firestore document.
 
 ```ts
 const OrganizationSchema: z.ZodType<Organization>;
+```
+
+### `OrganizationScopedPermission`
+
+A permission held only at the nodes where its role is assigned: `orders.read@organization`.
+
+```ts
+type OrganizationScopedPermission = ${OrganizationPermission}@organization;
 ```
 
 ### `OrganizationUpdated`
@@ -10962,6 +11003,20 @@ The full catalog of permissions. Adding a new route? Add its permission here fir
 
 ```ts
 const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "users.assignRoles" | "roles.read" | "roles.edit" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole"[];
+```
+
+### `PERMISSION_SCOPE_SEPARATOR`
+
+The separator between a permission and where it applies — in a role's
+`permissions` (`orders.read@organization`) and in a Typesense `accessible_to`
+value (`orders.read@<node uid>`, `contact@<uid>`, `utils/access.ts`).
+
+`@` rather than core's usual `:` (`<collection>:<uid>`, `QuoteId`'s `:v`) on
+purpose: ONE separator serves both the role string and the index value, so
+the two cannot be spelled differently.
+
+```ts
+const PERMISSION_SCOPE_SEPARATOR: "@";
 ```
 
 ### `PICK_SHEET_GATES`
@@ -11224,6 +11279,22 @@ interface ParsedFileKey {
   ext: string;
   content_type: string;
 }
+```
+
+### `ParsedRolePermission`
+
+One parsed entry of a role's `permissions`.
+
+- `global` — a bare permission; it counts in `users.roles` (everywhere).
+- `organization` — a suffixed one; it counts only on an organization row
+  (`contacts[].roles`), at that node.
+
+🔴 **The two never mix.** An `organization` entry never satisfies a check for
+the bare permission, and a bare entry held at a node is NOT a node grant
+(each place reads only its own half).
+
+```ts
+type ParsedRolePermission = typeLiteral | typeLiteral;
 ```
 
 ### `PartialNameParts`
@@ -14484,7 +14555,7 @@ doc id must BE the claim string because `manager/firestore.rules` can only
 `core/.claude/plans/roles-campaign.md`; do not "fix" it to `uid`.
 
 ⚠️ **Kept an open string, NOT a closed enum.** `POST /admin/roles` exists, so
-an operator-created role must stay representable. The six git-declared roles
+an operator-created role must stay representable. The git-declared roles
 are {@link SEEDED_ROLE_NAMES}, which is the narrower literal type — use that
 where a specific role is meant, and this where any role is.
 
@@ -14499,6 +14570,14 @@ in each — `admin`, `authenticated`, `customer`, `template-editor`,
 
 ```ts
 const RoleId: z.ZodType<string>;
+```
+
+### `RolePermission`
+
+Any string a role's `permissions` may legitimately carry.
+
+```ts
+type RolePermission = Permission | OrganizationScopedPermission;
 ```
 
 ### `RoleSchema`
@@ -14590,7 +14669,7 @@ type RuleId = "create-order:org-to-order" | "create-order:products-to-order-item
 
 ### `SEEDED_ROLE_NAMES`
 
-The six roles declared in git (`api-cloudrun/scripts/rbacRoles.ts`) and seeded
+The roles declared in git (`api-cloudrun/scripts/rbacRoles.ts`) and seeded
 by `seed-rbac.ts`.
 
 ⚠️ This is NOT the storage type — see {@link RoleId}. It exists so the role
@@ -14598,7 +14677,7 @@ literals scattered through production source and fixtures become compile-
 checked rather than free strings.
 
 ```ts
-const SEEDED_ROLE_NAMES: "admin" | "authenticated" | "customer" | "template-editor" | "template-maintainer" | "warehouse"[];
+const SEEDED_ROLE_NAMES: "admin" | "agent" | "authenticated" | "customer" | "customer-admin" | "template-editor" | "template-maintainer" | "warehouse"[];
 ```
 
 ### `SERIAL_CHANGE_REASONS`
@@ -14838,7 +14917,7 @@ interface SchemaField {
 
 ### `SeededRoleName`
 
-One of the six git-declared roles. @see {@link SEEDED_ROLE_NAMES}
+One of the git-declared roles. @see {@link SEEDED_ROLE_NAMES}
 
 ```ts
 type SeededRoleName = indexedAccess;
@@ -20125,6 +20204,10 @@ The ONE comparison of two person names: trimmed and lower-cased.
 ⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the
 runtime's locale.
 
+### `formatRolePermission(parsed: ParsedRolePermission): RolePermission`
+
+Encode a parsed entry back to the string a role stores. Round-trips {@link parseRolePermission}.
+
 ### `foundDuringKey(found: FoundDuringType | null): string | null`
 
 {@link OutOfService.query_by_found_during} for a pointer, or `null` for none.
@@ -20631,6 +20714,14 @@ out-of-service stage".
 
 Whether `s` is a {@link MovementKindCode}.
 
+### `isOrganizationPermission(value: string): value is OrganizationPermission`
+
+Is `value` a permission that may be held at an organization node?
+
+### `isPermission(value: string): value is Permission`
+
+Is `value` a cataloged permission?
+
 ### `isProductShapedUid(uid: string): boolean`
 
 Whether an `ItemUid`-shaped `path` segment names a PRODUCT (including a
@@ -20834,6 +20925,11 @@ silent rather than loud.
 
 One bucket's unit set, reading an ABSENT set as `[]` — {@link oosBucketQuantity}'s twin.
 
+### `organizationScopedPermission(permission: P): ${P}@organization`
+
+The one ENCODER of the suffix: `orders.read` → `orders.read@organization`.
+The inverse of {@link parseRolePermission}'s `organization` arm.
+
 ### `outOfServiceEntries(line: OutOfServiceLinkCarrier): OutOfServiceEntryType[]`
 
 **The one reader of a line's out-of-service link**: the list as stated, or
@@ -20889,6 +20985,16 @@ Read a key back into its parts, or `null` when it is not a {@link FileKey}.
 Safe on untrusted input.
 
 It cannot tell a saved quote from a CRMS-era one: both are `quote`.
+
+### `parseRolePermission(value: string): ParsedRolePermission | null`
+
+Parse one entry of a role's `permissions` — the ONE reader of the suffix.
+
+Returns `null` for anything it cannot place: an uncataloged permission, a
+suffix on a permission not in {@link ORGANIZATION_PERMISSIONS}, an unknown
+scope, more than one separator, or an empty part. A caller REFUSES on `null`
+(a grant check, the role editor's input) or reports it (permission
+resolution) — it never guesses, and never falls back to the bare half.
 
 ### `payableInputUidIssue(line: typeLiteral): string | null`
 
@@ -23570,7 +23676,7 @@ doc id must BE the claim string because `manager/firestore.rules` can only
 `core/.claude/plans/roles-campaign.md`; do not "fix" it to `uid`.
 
 ⚠️ **Kept an open string, NOT a closed enum.** `POST /admin/roles` exists, so
-an operator-created role must stay representable. The six git-declared roles
+an operator-created role must stay representable. The git-declared roles
 are {@link SEEDED_ROLE_NAMES}, which is the narrower literal type — use that
 where a specific role is meant, and this where any role is.
 
@@ -23589,7 +23695,7 @@ const RoleId: z.ZodType<string>;
 
 ### `SEEDED_ROLE_NAMES`
 
-The six roles declared in git (`api-cloudrun/scripts/rbacRoles.ts`) and seeded
+The roles declared in git (`api-cloudrun/scripts/rbacRoles.ts`) and seeded
 by `seed-rbac.ts`.
 
 ⚠️ This is NOT the storage type — see {@link RoleId}. It exists so the role
@@ -23597,7 +23703,7 @@ literals scattered through production source and fixtures become compile-
 checked rather than free strings.
 
 ```ts
-const SEEDED_ROLE_NAMES: "admin" | "authenticated" | "customer" | "template-editor" | "template-maintainer" | "warehouse"[];
+const SEEDED_ROLE_NAMES: "admin" | "agent" | "authenticated" | "customer" | "customer-admin" | "template-editor" | "template-maintainer" | "warehouse"[];
 ```
 
 ### `SETTLEMENT_CONTRACTS`
@@ -23640,7 +23746,7 @@ const SUBSTITUTABLE_ITEM_TYPES: "rental" | "sale"[];
 
 ### `SeededRoleName`
 
-One of the six git-declared roles. @see {@link SEEDED_ROLE_NAMES}
+One of the git-declared roles. @see {@link SEEDED_ROLE_NAMES}
 
 ```ts
 type SeededRoleName = indexedAccess;
@@ -41439,6 +41545,47 @@ const RoleSummarySchema: z.ZodType<RoleSummary>;
 
 ## `@cfs/core/schemas/permissions`
 
+### `ORGANIZATION_PERMISSIONS`
+
+The permissions that do something when held AT an organization node, and so
+the only ones that may take the `@organization` suffix.
+
+⚠️ A suffix on any other permission does nothing — no rule or route reads it
+at a node — so {@link parseRolePermission} refuses it rather than let the
+role editor offer a grant that grants nothing. Adding one here is a promise
+that `manager/firestore.rules` and the API's scope resolver both honour it.
+
+⚠️ **`as const` on a tuple is the core#43 construct**, so the type is
+written out (`deno task check:declarations`).
+
+```ts
+const ORGANIZATION_PERMISSIONS: readonly ["orders.read", "fulfillment.read", "invoices.read", "users.invite", "users.assignRoles"];
+```
+
+### `ORGANIZATION_SCOPE`
+
+The one scope a role permission may name today.
+
+```ts
+const ORGANIZATION_SCOPE: "organization";
+```
+
+### `OrganizationPermission`
+
+A permission that may be held at an organization node. @see {@link ORGANIZATION_PERMISSIONS}
+
+```ts
+type OrganizationPermission = indexedAccess;
+```
+
+### `OrganizationScopedPermission`
+
+A permission held only at the nodes where its role is assigned: `orders.read@organization`.
+
+```ts
+type OrganizationScopedPermission = ${OrganizationPermission}@organization;
+```
+
 ### `PERMISSIONS`
 
 The full catalog of permissions. Adding a new route? Add its permission here first.
@@ -41447,12 +41594,50 @@ The full catalog of permissions. Adding a new route? Add its permission here fir
 const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "users.assignRoles" | "roles.read" | "roles.edit" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole"[];
 ```
 
+### `PERMISSION_SCOPE_SEPARATOR`
+
+The separator between a permission and where it applies — in a role's
+`permissions` (`orders.read@organization`) and in a Typesense `accessible_to`
+value (`orders.read@<node uid>`, `contact@<uid>`, `utils/access.ts`).
+
+`@` rather than core's usual `:` (`<collection>:<uid>`, `QuoteId`'s `:v`) on
+purpose: ONE separator serves both the role string and the index value, so
+the two cannot be spelled differently.
+
+```ts
+const PERMISSION_SCOPE_SEPARATOR: "@";
+```
+
+### `ParsedRolePermission`
+
+One parsed entry of a role's `permissions`.
+
+- `global` — a bare permission; it counts in `users.roles` (everywhere).
+- `organization` — a suffixed one; it counts only on an organization row
+  (`contacts[].roles`), at that node.
+
+🔴 **The two never mix.** An `organization` entry never satisfies a check for
+the bare permission, and a bare entry held at a node is NOT a node grant
+(each place reads only its own half).
+
+```ts
+type ParsedRolePermission = typeLiteral | typeLiteral;
+```
+
 ### `Permission`
 
 Union type of every permission string in the catalog.
 
 ```ts
 type Permission = indexedAccess;
+```
+
+### `RolePermission`
+
+Any string a role's `permissions` may legitimately carry.
+
+```ts
+type RolePermission = Permission | OrganizationScopedPermission;
 ```
 
 ### `RouteManifest`
@@ -41487,6 +41672,33 @@ HTTP methods accepted by the runtime route manifest.
 ```ts
 type RouteMethod = "get" | "post" | "put" | "delete" | "patch";
 ```
+
+### `formatRolePermission(parsed: ParsedRolePermission): RolePermission`
+
+Encode a parsed entry back to the string a role stores. Round-trips {@link parseRolePermission}.
+
+### `isOrganizationPermission(value: string): value is OrganizationPermission`
+
+Is `value` a permission that may be held at an organization node?
+
+### `isPermission(value: string): value is Permission`
+
+Is `value` a cataloged permission?
+
+### `organizationScopedPermission(permission: P): ${P}@organization`
+
+The one ENCODER of the suffix: `orders.read` → `orders.read@organization`.
+The inverse of {@link parseRolePermission}'s `organization` arm.
+
+### `parseRolePermission(value: string): ParsedRolePermission | null`
+
+Parse one entry of a role's `permissions` — the ONE reader of the suffix.
+
+Returns `null` for anything it cannot place: an uncataloged permission, a
+suffix on a permission not in {@link ORGANIZATION_PERMISSIONS}, an unknown
+scope, more than one separator, or an empty part. A caller REFUSES on `null`
+(a grant check, the role editor's input) or reports it (permission
+resolution) — it never guesses, and never falls back to the bare half.
 
 ## `@cfs/core/schemas/thread`
 
@@ -52718,6 +52930,106 @@ copies). Each id once, in first-seen order: a booking location may appear
 once per row it holds claims for (`path_source_item`), and an
 `array-contains` mirror means "is named", never "how often".
 
+## `@cfs/core/utils/access`
+
+Row-scoped access: who may read ONE document, and what ONE reader holds.
+
+Two structured sides, the same shape:
+
+- {@link AccessibleTo} — the DOCUMENT side: which permissions read it, held
+  globally or at which nodes, and which contacts read it as themselves (Own).
+- {@link ReaderScope} — the CALLER side: the permissions they hold globally,
+  the ones they hold at each node, and the contact they are.
+
+Code works on the structures; strings exist only at the Typesense boundary,
+and only {@link encodeAccessibleTo} and {@link encodeReaderScope} make them —
+so the stored `accessible_to` value and the filter that matches it cannot be
+spelled differently. {@link canAccess} is the in-memory twin, for a read by id
+and for tests: for every pair, `canAccess(a, s)` is true exactly when the two
+encodings share a value (`tests/access.test.ts` sweeps that).
+
+Values, one separator (`PERMISSION_SCOPE_SEPARATOR`, shared with the role
+suffix `orders.read@organization`):
+
+| value | means |
+|---|---|
+| `orders.read@*` | anyone holding `orders.read` globally |
+| `orders.read@<node uid>` | anyone holding `orders.read@organization` at that node |
+| `contact@<contact uid>` | that person, as themselves |
+
+🔴 **The document's OWN node only, never its ancestors.** A grant is written
+onto each chosen node, so a role at the company that was not ticked for a
+project must not reach that project through the company.
+
+🔴 **Empty means hidden.** An `AccessibleTo` with nothing in it encodes to
+`[]`, which matches no one; an indexer that cannot work access out writes
+that rather than omit the field (fail closed). An empty {@link ReaderScope}
+encodes to `[]` too, and a caller must then return nothing rather than send
+Typesense an empty `:=[]` filter.
+
+Plan: `api-cloudrun/.claude/plans/customer-access-scoping.md`, *Row-scoped search*.
+
+### `ANY_NODE`
+
+The node part of a value meaning "held globally".
+
+```ts
+const ANY_NODE: "*";
+```
+
+### `AccessibleTo`
+
+The DOCUMENT side: who may read this one document.
+
+```ts
+interface AccessibleTo {
+  global: readonly Permission[];
+  nodes: Partial<Record<OrganizationPermission, readonly string[]>>;
+  contacts: readonly string[];
+}
+```
+
+### `CONTACT_ACCESS`
+
+The prefix of a value naming one person: `contact@<uid>`. Not a permission, so it never collides with one.
+
+```ts
+const CONTACT_ACCESS: "contact";
+```
+
+### `EMPTY_ACCESS`
+
+Nothing: matches no document, reads nothing.
+
+```ts
+const EMPTY_ACCESS: AccessibleTo;
+```
+
+### `ReaderScope`
+
+The CALLER side: what one reader holds.
+
+```ts
+interface ReaderScope {
+  global: readonly Permission[];
+  nodes: Partial<Record<OrganizationPermission, readonly string[]>>;
+  contact: string | null;
+}
+```
+
+### `canAccess(access: AccessibleTo, scope: ReaderScope): boolean`
+
+May this reader read this document? The in-memory twin of matching the two encodings.
+
+### `encodeAccessibleTo(access: AccessibleTo): string[]`
+
+The document's `accessible_to` values, sorted and de-duplicated. `[]` when nobody may read it.
+
+### `encodeReaderScope(scope: ReaderScope): string[]`
+
+The values a reader's filter matches against `accessible_to`. `[]` means the
+reader can see nothing: return no results, never an empty filter.
+
 ## `@cfs/core/utils/stock`
 
 ### `AvailabilityEffect`
@@ -60058,6 +60370,17 @@ interface ResolvedTaxAxes {
 }
 ```
 
+### `RoleNodeChoice`
+
+What a person ticked when giving a role at one company tree.
+
+```ts
+interface RoleNodeChoice {
+  company: boolean;
+  projects: readonly string[];
+}
+```
+
 ### `assertOrgAncestorsComplete(node: Pick<Organization, "uid" | "path">, ancestors: ReadonlyMap<string, unknown>): void`
 
 Refuse an `ancestors` map that is missing a node the chain names.
@@ -60317,6 +60640,25 @@ ancestor is reported, not guessed.
 
 ⚠️ **Reads the leaf from `node`, never from `ancestors`**, and reads ancestry
 from `node.path`, never a re-fetched chain.
+
+### `roleChoiceNodes(nodes: readonly TreeNode[], rootUid: string, choice: RoleNodeChoice): string[] | null`
+
+The nodes a role choice covers — the ONE function that turns what was ticked
+into the node uids a grant is written on. Sorted, de-duplicated.
+
+`nodes` must be the WHOLE tree rooted at `rootUid` (other trees' nodes are
+ignored). Returns `null` when the choice names something that is not a
+selectable project of this tree — a department, a `(default)` project, the
+root, another tree's node, a uid not present — so the caller refuses rather
+than guess. An empty choice returns `[]`.
+
+### `roleChoiceProjects(nodes: readonly T[], rootUid: string): T[]`
+
+The named (operator-made, non-`(default)`) projects of the tree rooted at
+`rootUid` among `nodes`, in the order given. The checkboxes the role screen
+offers are these, and only when there are more than one.
+
+Hand this Firestore rows, never Typesense hits (see {@link isOrgDerived}).
 
 ### `validateMergeLinks(node: Pick<Organization, "uid" | "merged_to">, head: Pick<Organization, "uid" | "merged_from" | "merged_to"> | null): string[]`
 

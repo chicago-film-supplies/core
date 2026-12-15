@@ -141,6 +141,10 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   organizations: [
     // core#130 row 10: finds a node in a SUBTREE list, which no render context holds.
     "derivedProjectOf",
+    // Which nodes a role grant covers: a write-path concern over a whole tree,
+    // which no render context holds.
+    "roleChoiceNodes",
+    "roleChoiceProjects",
     "assertOrgAncestorsComplete",
     "buildOrganizationSnapshot",
     "computeOrganizationNode",
@@ -569,6 +573,15 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // document and has no business judging whether an order is a good fixture.
   "fixture-states": [
     "fixtureSettled",
+  ],
+  // Row-scoped access (`api-cloudrun/.claude/plans/customer-access-scoping.md`):
+  // who may read a document is decided by the API and the rules, never by a
+  // template rendering one, and offering it in the helper panel would invite a
+  // second access check inside a render.
+  access: [
+    "canAccess",
+    "encodeAccessibleTo",
+    "encodeReaderScope",
   ],
   // `bookingOccurrencesByBooking` derives WHICH ROW an aggregate booking's units
   // are counted under, from a fulfillment. No template needs it: a pick sheet
