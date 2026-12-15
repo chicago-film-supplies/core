@@ -44,6 +44,42 @@
         },
         {
           "kind": "variable",
+          "name": "ALERT_AUDIENCES",
+          "declaration": "const ALERT_AUDIENCES: \"stock\" | \"system\"[];",
+          "doc": "Who an alert is for.\n\n- `stock` — warehouse can act on it from the manager (a physically oversold\n  product). Shown to anyone holding `alerts.read`.\n- `system` — needs a script, a deploy or the obs stack to fix. Admin-only."
+        },
+        {
+          "kind": "variable",
+          "name": "ALERT_AUDIENCE_LABEL",
+          "declaration": "const ALERT_AUDIENCE_LABEL: \"audience\";",
+          "doc": "The vmalert label that names a rule's audience."
+        },
+        {
+          "kind": "variable",
+          "name": "ALERT_AUDIENCE_PERMISSION",
+          "declaration": "const ALERT_AUDIENCE_PERMISSION: Readonly<Record<AlertAudienceType, Permission>>;",
+          "doc": "The permission that shows an audience's alerts.\n\nA `Record` over the enum, so a new audience without a permission is a\ncompile error rather than an alert nobody can see — or everybody can."
+        },
+        {
+          "kind": "variable",
+          "name": "ALERT_SEVERITIES",
+          "declaration": "const ALERT_SEVERITIES: \"critical\" | \"warning\"[];",
+          "doc": "The severities the bell shows. `info` is a TREND: it reaches Alertmanager\n(routed to no receiver) and is never shown, so it is not a member."
+        },
+        {
+          "kind": "variable",
+          "name": "ALERT_STATES",
+          "declaration": "const ALERT_STATES: \"firing\" | \"dismissed\"[];",
+          "doc": "`dismissed` only when an Alertmanager silence covers the alert. An alert\nINHIBITED by another reads as suppressed in Alertmanager too, and shows here\nas `firing`: nobody chose to hide it."
+        },
+        {
+          "kind": "variable",
+          "name": "ALERT_SUBJECT_COLLECTIONS",
+          "declaration": "const ALERT_SUBJECT_COLLECTIONS: \"products\" | \"orders\"[];",
+          "doc": "The collections an alert's subject can name."
+        },
+        {
+          "kind": "variable",
           "name": "ALWAYS_ON_UTIL_NAMESPACES",
           "declaration": "const ALWAYS_ON_UTIL_NAMESPACES: readonly string[];",
           "doc": "Utils namespaces injected for every template regardless of collection.\n\n`money` is here rather than in {@link TEMPLATE_COLLECTION_UTILS} because every\ndocument a template renders carries money — an order, an invoice and a quote\nall need `it.money.formatCents`, so keying it to one collection would just\nmean listing it under all of them.\n\nIt also closes a gap the generated helper catalogue had already opened:\n`template-helpers.generated.ts` derives its namespaces from `src/utils/`, so\nit has been advertising eleven `it.money.*` helpers to template authors while\nthe render path injected none of them. Documentation promising a global that\nthrows at render time is worse than no documentation.\n\n✅ `it.currency` (raw currency.js) **is gone as of Phase 11 Phase E**, and\n`it.money` is what replaced it. It survived this long because the natural\nreplacement takes **cents** while template documents held **dollars**, so\nevery one of the 19 call sites in `templates/quote.eta` would have read\n`it.money.formatCents(it.money.toCents(x))` — worse than what it replaced.\nDocuments are cents-denominated now, `it.money.formatCents(doc.total_cents)`\nis the natural form, and the trade flipped exactly as predicted.\n\n`icons` is always on for the same reason `money` is — a glyph beside a phone\nnumber or a delivery block is not a property of the source collection. It also\nhas to be always-on to be *usable*: header and footer partials render in an\nisolated Chromium frame that loads no external resources, so inline SVG from a\nutil is the only icon a partial can have, and partials are shared across\ncollections.\n\n`organizations` is always on for the same two reasons, and it earns its place\nby the *usable* half rather than the *not a property of the collection* half.\n**Every document a template renders carries an `organization` block** — an\norder, an invoice, a quote, a receipt and a packing list all name the customer\n— and the one place that name is actually rendered is\n`partials/shared/letterhead.eta`, a partial shared across every collection.\nKeying it to a collection would mean listing it under all of them.\n\n⚠️ **It exposes exactly ONE helper, `composeOrgName`, and the narrowness is\nthe point** — see `scripts/template-helper-denylist.ts`, which still denies the\nother seven. `composeOrgName(path)` is the only way to render a customer name\nfrom a frozen `DocumentOrganizationSnapshot.path`, which is what\napi-cloudrun#782 needs before the stored\n`name` beside it can be dropped. The rest of the namespace is write-path\nmachinery or returns document IDs.\n\n`phone` is always on because a stored phone is E.164 and every document names a\ncontact: without `it.phone.formatPhone`, a quote prints `+13125550142`."
@@ -245,6 +281,84 @@
           "name": "AgingTotalsSchema",
           "declaration": "const AgingTotalsSchema: z.ZodType<AgingTotals>;",
           "doc": "Zod schema for {@link AgingTotals}."
+        },
+        {
+          "kind": "interface",
+          "name": "Alert",
+          "declaration": "interface Alert {\n  fingerprint: string;\n  alertname: string;\n  severity: AlertSeverityType;\n  audience: AlertAudienceType;\n  state: AlertStateType;\n  labels: Record<string, string>;\n  summary: string;\n  description: string;\n  started_at: string;\n  dismissed_until: string | null;\n  dismissed_by: ActorRefType | null;\n  uuid_silence: string | null;\n  subject: AlertSubject | null;\n}",
+          "doc": "One alert as `GET /alerts` serves it."
+        },
+        {
+          "kind": "variable",
+          "name": "AlertAudienceEnum",
+          "declaration": "const AlertAudienceEnum: z.ZodType<AlertAudienceType>;",
+          "doc": "Zod enum over {@link ALERT_AUDIENCES}."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "AlertAudienceType",
+          "declaration": "type AlertAudienceType = indexedAccess;",
+          "doc": "One member of {@link ALERT_AUDIENCES}."
+        },
+        {
+          "kind": "variable",
+          "name": "AlertSchema",
+          "declaration": "const AlertSchema: z.ZodType<Alert>;",
+          "doc": "Zod schema for {@link Alert}."
+        },
+        {
+          "kind": "variable",
+          "name": "AlertSeverityEnum",
+          "declaration": "const AlertSeverityEnum: z.ZodType<AlertSeverityType>;",
+          "doc": "Zod enum over {@link ALERT_SEVERITIES}."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "AlertSeverityType",
+          "declaration": "type AlertSeverityType = indexedAccess;",
+          "doc": "One member of {@link ALERT_SEVERITIES}."
+        },
+        {
+          "kind": "variable",
+          "name": "AlertStateEnum",
+          "declaration": "const AlertStateEnum: z.ZodType<AlertStateType>;",
+          "doc": "Zod enum over {@link ALERT_STATES}."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "AlertStateType",
+          "declaration": "type AlertStateType = indexedAccess;",
+          "doc": "One member of {@link ALERT_STATES}."
+        },
+        {
+          "kind": "interface",
+          "name": "AlertSubject",
+          "declaration": "interface AlertSubject {\n  collection: AlertSubjectCollectionType;\n  uid: string;\n  label: string;\n}",
+          "doc": "The CFS document an alert is about, resolved by the API from the alert's\nlabels, so a row names and links its product or order instead of showing a\nuid."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "AlertSubjectCollectionType",
+          "declaration": "type AlertSubjectCollectionType = indexedAccess;",
+          "doc": "One member of {@link ALERT_SUBJECT_COLLECTIONS}."
+        },
+        {
+          "kind": "variable",
+          "name": "AlertSubjectSchema",
+          "declaration": "const AlertSubjectSchema: z.ZodType<AlertSubject>;",
+          "doc": "Zod schema for {@link AlertSubject}."
+        },
+        {
+          "kind": "interface",
+          "name": "AlertsResponse",
+          "declaration": "interface AlertsResponse {\n  alerts: Alert[];\n  fetched_at: string;\n}",
+          "doc": "The body of `GET /alerts`."
+        },
+        {
+          "kind": "variable",
+          "name": "AlertsResponseSchema",
+          "declaration": "const AlertsResponseSchema: z.ZodType<AlertsResponse>;",
+          "doc": "Zod schema for {@link AlertsResponse}."
         },
         {
           "kind": "variable",
@@ -2309,6 +2423,18 @@
           "name": "DiscountType",
           "declaration": "interface DiscountType {\n  rate: number;\n  type: RateType;\n  amount_cents: number;\n}",
           "doc": "Discount applied to an item price. Nullable — null means no discount.\nrate is per-unit for flat discounts (rate × quantity × days_factor = amount)."
+        },
+        {
+          "kind": "variable",
+          "name": "DismissAlertInput",
+          "declaration": "const DismissAlertInput: z.ZodType<DismissAlertInputType, DismissAlertInputType>;",
+          "doc": "Zod schema for {@link DismissAlertInputType}."
+        },
+        {
+          "kind": "interface",
+          "name": "DismissAlertInputType",
+          "declaration": "interface DismissAlertInputType {\n  dismissed_until: string;\n  comment?: string;\n}",
+          "doc": "The body of `POST /alerts/{fingerprint}/dismiss`."
         },
         {
           "kind": "interface",
@@ -4881,7 +5007,7 @@
         {
           "kind": "variable",
           "name": "PERMISSIONS",
-          "declaration": "const PERMISSIONS: \"orders.create\" | \"orders.read\" | \"orders.update\" | \"orders.delete\" | \"orders.search\" | \"orders.checkout\" | \"orders.return\" | \"products.create\" | \"products.read\" | \"products.update\" | \"products.delete\" | \"products.search\" | \"webshopProducts.read\" | \"webshopProducts.search\" | \"contacts.create\" | \"contacts.read\" | \"contacts.update\" | \"contacts.delete\" | \"contacts.search\" | \"organizations.create\" | \"organizations.read\" | \"organizations.update\" | \"organizations.delete\" | \"organizations.search\" | \"transactions.create\" | \"transactions.read\" | \"transactions.update\" | \"transactions.delete\" | \"invoices.create\" | \"invoices.read\" | \"invoices.update\" | \"invoices.delete\" | \"invoices.search\" | \"settlements.create\" | \"settlements.read\" | \"settlements.reverse\" | \"creditNotes.create\" | \"creditNotes.read\" | \"creditNotes.update\" | \"creditNotes.void\" | \"creditNotes.search\" | \"quotes.create\" | \"quotes.read\" | \"quotes.update\" | \"quotes.delete\" | \"statements.create\" | \"statements.read\" | \"statements.update\" | \"statements.delete\" | \"locations.create\" | \"locations.read\" | \"locations.update\" | \"locations.delete\" | \"locations.search\" | \"locationTypes.create\" | \"locationTypes.read\" | \"locationTypes.update\" | \"locationTypes.delete\" | \"departmentTypes.create\" | \"departmentTypes.read\" | \"departmentTypes.update\" | \"departmentTypes.delete\" | \"nameSynonyms.create\" | \"nameSynonyms.read\" | \"nameSynonyms.update\" | \"nameSynonyms.delete\" | \"stores.create\" | \"stores.read\" | \"stores.update\" | \"stores.delete\" | \"stores.search\" | \"taxCodes.create\" | \"taxCodes.read\" | \"taxCodes.update\" | \"taxRates.create\" | \"taxRates.read\" | \"taxRates.update\" | \"taxClasses.create\" | \"taxClasses.read\" | \"taxClasses.update\" | \"priceFormulas.create\" | \"priceFormulas.read\" | \"priceFormulas.update\" | \"suppliers.create\" | \"suppliers.read\" | \"suppliers.update\" | \"suppliers.delete\" | \"suppliers.search\" | \"tags.create\" | \"tags.read\" | \"tags.update\" | \"tags.delete\" | \"tags.search\" | \"trackingCategories.create\" | \"trackingCategories.read\" | \"trackingCategories.update\" | \"trackingCategories.delete\" | \"trackingCategories.search\" | \"holidays.create\" | \"holidays.read\" | \"holidays.update\" | \"holidays.delete\" | \"billingSettings.update\" | \"templates.create\" | \"templates.read\" | \"templates.search\" | \"templates.propose\" | \"templates.release\" | \"templates.merge\" | \"templates.rollback\" | \"templates.blessGolden\" | \"templates.archive\" | \"lists.create\" | \"lists.read\" | \"lists.update\" | \"lists.delete\" | \"cards.create\" | \"cards.read\" | \"cards.update\" | \"cards.delete\" | \"cards.search\" | \"recurrences.create\" | \"recurrences.read\" | \"recurrences.update\" | \"recurrences.delete\" | \"bookings.read\" | \"bookings.search\" | \"bookings.update\" | \"chartOfAccounts.read\" | \"chartOfAccounts.search\" | \"dateHelpers.read\" | \"destinations.read\" | \"destinations.search\" | \"destinations.update\" | \"ledgers.read\" | \"fulfillment.read\" | \"fulfillment.search\" | \"fulfillment.update\" | \"fulfillment.reset\" | \"outOfService.create\" | \"outOfService.read\" | \"outOfService.update\" | \"outOfService.delete\" | \"outOfService.search\" | \"purchases.create\" | \"purchases.read\" | \"purchases.search\" | \"purchases.update\" | \"purchases.delete\" | \"bills.create\" | \"bills.read\" | \"bills.update\" | \"bills.delete\" | \"bills.search\" | \"supplierCredits.create\" | \"supplierCredits.read\" | \"supplierCredits.update\" | \"supplierCredits.void\" | \"supplierCredits.search\" | \"receipts.read\" | \"receipts.search\" | \"receipts.update\" | \"receipts.reset\" | \"stockSummaries.read\" | \"typesenseSync.read\" | \"units.create\" | \"units.read\" | \"units.update\" | \"units.activate\" | \"users.read\" | \"users.update\" | \"users.delete\" | \"users.invite\" | \"users.search\" | \"users.assignRoles\" | \"roles.read\" | \"roles.edit\" | \"threads.create\" | \"threads.read\" | \"threads.update\" | \"threads.search\" | \"comments.create\" | \"comments.read\" | \"comments.update\" | \"comments.delete\" | \"comments.moderate\" | \"comments.search\" | \"comments.react\" | \"uploads.sign\" | \"activities.read\" | \"reports.read\" | \"reports.readFinancial\" | \"xero.read\" | \"admin.reindex\" | \"admin.validate\" | \"admin.sync\" | \"admin.previewRole\"[];",
+          "declaration": "const PERMISSIONS: \"orders.create\" | \"orders.read\" | \"orders.update\" | \"orders.delete\" | \"orders.search\" | \"orders.checkout\" | \"orders.return\" | \"products.create\" | \"products.read\" | \"products.update\" | \"products.delete\" | \"products.search\" | \"webshopProducts.read\" | \"webshopProducts.search\" | \"contacts.create\" | \"contacts.read\" | \"contacts.update\" | \"contacts.delete\" | \"contacts.search\" | \"organizations.create\" | \"organizations.read\" | \"organizations.update\" | \"organizations.delete\" | \"organizations.search\" | \"transactions.create\" | \"transactions.read\" | \"transactions.update\" | \"transactions.delete\" | \"invoices.create\" | \"invoices.read\" | \"invoices.update\" | \"invoices.delete\" | \"invoices.search\" | \"settlements.create\" | \"settlements.read\" | \"settlements.reverse\" | \"creditNotes.create\" | \"creditNotes.read\" | \"creditNotes.update\" | \"creditNotes.void\" | \"creditNotes.search\" | \"quotes.create\" | \"quotes.read\" | \"quotes.update\" | \"quotes.delete\" | \"statements.create\" | \"statements.read\" | \"statements.update\" | \"statements.delete\" | \"locations.create\" | \"locations.read\" | \"locations.update\" | \"locations.delete\" | \"locations.search\" | \"locationTypes.create\" | \"locationTypes.read\" | \"locationTypes.update\" | \"locationTypes.delete\" | \"departmentTypes.create\" | \"departmentTypes.read\" | \"departmentTypes.update\" | \"departmentTypes.delete\" | \"nameSynonyms.create\" | \"nameSynonyms.read\" | \"nameSynonyms.update\" | \"nameSynonyms.delete\" | \"stores.create\" | \"stores.read\" | \"stores.update\" | \"stores.delete\" | \"stores.search\" | \"taxCodes.create\" | \"taxCodes.read\" | \"taxCodes.update\" | \"taxRates.create\" | \"taxRates.read\" | \"taxRates.update\" | \"taxClasses.create\" | \"taxClasses.read\" | \"taxClasses.update\" | \"priceFormulas.create\" | \"priceFormulas.read\" | \"priceFormulas.update\" | \"suppliers.create\" | \"suppliers.read\" | \"suppliers.update\" | \"suppliers.delete\" | \"suppliers.search\" | \"tags.create\" | \"tags.read\" | \"tags.update\" | \"tags.delete\" | \"tags.search\" | \"trackingCategories.create\" | \"trackingCategories.read\" | \"trackingCategories.update\" | \"trackingCategories.delete\" | \"trackingCategories.search\" | \"holidays.create\" | \"holidays.read\" | \"holidays.update\" | \"holidays.delete\" | \"billingSettings.update\" | \"templates.create\" | \"templates.read\" | \"templates.search\" | \"templates.propose\" | \"templates.release\" | \"templates.merge\" | \"templates.rollback\" | \"templates.blessGolden\" | \"templates.archive\" | \"lists.create\" | \"lists.read\" | \"lists.update\" | \"lists.delete\" | \"cards.create\" | \"cards.read\" | \"cards.update\" | \"cards.delete\" | \"cards.search\" | \"recurrences.create\" | \"recurrences.read\" | \"recurrences.update\" | \"recurrences.delete\" | \"bookings.read\" | \"bookings.search\" | \"bookings.update\" | \"chartOfAccounts.read\" | \"chartOfAccounts.search\" | \"dateHelpers.read\" | \"destinations.read\" | \"destinations.search\" | \"destinations.update\" | \"ledgers.read\" | \"fulfillment.read\" | \"fulfillment.search\" | \"fulfillment.update\" | \"fulfillment.reset\" | \"outOfService.create\" | \"outOfService.read\" | \"outOfService.update\" | \"outOfService.delete\" | \"outOfService.search\" | \"purchases.create\" | \"purchases.read\" | \"purchases.search\" | \"purchases.update\" | \"purchases.delete\" | \"bills.create\" | \"bills.read\" | \"bills.update\" | \"bills.delete\" | \"bills.search\" | \"supplierCredits.create\" | \"supplierCredits.read\" | \"supplierCredits.update\" | \"supplierCredits.void\" | \"supplierCredits.search\" | \"receipts.read\" | \"receipts.search\" | \"receipts.update\" | \"receipts.reset\" | \"stockSummaries.read\" | \"typesenseSync.read\" | \"units.create\" | \"units.read\" | \"units.update\" | \"units.activate\" | \"users.read\" | \"users.update\" | \"users.delete\" | \"users.invite\" | \"users.search\" | \"users.assignRoles\" | \"roles.read\" | \"roles.edit\" | \"threads.create\" | \"threads.read\" | \"threads.update\" | \"threads.search\" | \"comments.create\" | \"comments.read\" | \"comments.update\" | \"comments.delete\" | \"comments.moderate\" | \"comments.search\" | \"comments.react\" | \"uploads.sign\" | \"activities.read\" | \"reports.read\" | \"reports.readFinancial\" | \"alerts.read\" | \"alerts.readSystem\" | \"alerts.update\" | \"xero.read\" | \"admin.reindex\" | \"admin.validate\" | \"admin.sync\" | \"admin.previewRole\"[];",
           "doc": "The full catalog of permissions. Adding a new route? Add its permission here first."
         },
         {
@@ -8737,6 +8863,22 @@
           "name": "agingBucketOf",
           "signature": "agingBucketOf(daysOverdue: number): AgingBucketType",
           "doc": "Which bucket a given number of days overdue falls in.\n\n`days_overdue` is signed: negative or zero means not yet due. Callers should\nprefer {@link agingOf}, which computes the count DST-correctly and returns\nboth halves so they cannot disagree.\n\n⚠️ **Total by construction** — the first and last buckets are unbounded, so\nevery integer lands somewhere and there is no fallthrough to explain.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "alertAudienceOf",
+          "signature": "alertAudienceOf(label: string | null | undefined): AlertAudienceType",
+          "doc": "The audience of a rule's `audience` label value. **Total**: a missing,\nempty or unknown value is `system`, so an unlabelled rule is admin-only.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "alertSeverityOf",
+          "signature": "alertSeverityOf(label: string | null | undefined): AlertSeverityType | null",
+          "doc": "The shown severity of a rule's `severity` label, or `null` for one the bell\nnever shows (`info`, and the `none` a heartbeat rule carries).\n\n⚠️ **An unknown severity shows as `warning`, never as hidden.** A typo in a\nrule file should put an alert in front of someone, not swallow it.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -17680,6 +17822,18 @@
       "symbols": [
         {
           "kind": "variable",
+          "name": "ALERTS_PULSE_DOC_ID",
+          "declaration": "const ALERTS_PULSE_DOC_ID: string;",
+          "doc": "The one pulse document for {@link ALERTS_PULSE_KEY} — `alerts~0`."
+        },
+        {
+          "kind": "variable",
+          "name": "ALERTS_PULSE_KEY",
+          "declaration": "const ALERTS_PULSE_KEY: \"alerts\";",
+          "doc": "The pulse key for operational alerts — the first key with **no search\ncollection behind it** (`api-cloudrun/.claude/plans/alerts-in-manager.md`).\nThe API ticks it when Alertmanager notifies and when someone dismisses, and\nthe manager refetches `GET /alerts` on the tick.\n\n🔴 **It must never be a Typesense collection's `firestoreCollection`**: the\ntwo would share a pulse, and every alert would re-search that table. A test\nasserts no config uses it.\n\nWritten to {@link PULSE_COLLECTION_NEXT} only, never to the old collection.\n\n⚠️ Declared at the END of this module: the doc id below is minted at\nmodule scope, and `pulseDocId` reads `PULSE_SEPARATOR`, a `const` that is\nin its temporal dead zone until its own line has run."
+        },
+        {
+          "kind": "variable",
           "name": "BOOKINGS_LADDER_SEARCH_FILTERS",
           "declaration": "const BOOKINGS_LADDER_SEARCH_FILTERS: readonly BookingsLadderSearchFilter[];",
           "doc": "**Which `.search` permission sees which ladder of the one bookings index**\n(custody-unification ruling 239 as revised by 290). The scoped key minted\nfor each permission embeds its `filter_by`: `bookings.search` sees the\noutbound rows and `receipts.search` the inbound ones, exactly the rows each\nsees today across two indexes.\n\nThe ONLY source of the `bookings` alias's permissions: it is absent from\n{@link SEARCH_PERMISSION_BY_ALIAS} on purpose. `receipts.search` is the same\nverb the purchase's receipts are searched with (`purchase-receipts`): the\nsupplier side has one custody role."
@@ -18770,13 +18924,13 @@
         {
           "kind": "variable",
           "name": "INTEGRATION_EVENT_MSGS",
-          "declaration": "const INTEGRATION_EVENT_MSGS: \"uploadcare_file_not_found\" | \"uploadcare_orphan_batch_failed\" | \"uploadcare_orphan_cleanup_failed\" | \"uploadcare_orphan_sweep_completed\" | \"file_store_put_failed\" | \"file_store_delete_failed\" | \"file_not_found\" | \"file_link_minted\" | \"file_link_refused\" | \"file_deleted\" | \"dmarc_report_ingest_failed\" | \"dmarc_report_processor_run\" | \"eventarc_duplicate_event\" | \"eventarc_processed\" | \"activity_captured\" | \"activity_skipped\" | \"trello_locked\" | \"trello_newer_update_detected\" | \"trello_no_new_updates\" | \"trello_queue_error\" | \"mirror_deleted\" | \"mirror_failed\" | \"mirror_set\" | \"mirror_set_failed_terminal\" | \"mirror_set_queue_failed\" | \"mirror_skipped_stale\" | \"dns_record_check\" | \"dns_record_check_resolve_failed\" | \"location_integrity_check\" | \"location_integrity_check_failed\" | \"order_projection_check\" | \"order_projection_check_failed\" | \"organization_tree_check\" | \"organization_tree_check_failed\" | \"component_graph_check\" | \"component_graph_check_failed\" | \"stock_summary_sweep\" | \"settlement_totals_sweep\" | \"booking_drift_sweep\" | \"il_tax_rate_check\" | \"tax_expiry_check\" | \"sync_collection_completed\" | \"sync_collection_skipped\" | \"sync_started\" | \"geocode_cache_write_failed\" | \"geocode_poi_fallback\" | \"geocoding_failed\" | \"user_name_cascade_batch\" | \"customer_linking_failed\"[];",
+          "declaration": "const INTEGRATION_EVENT_MSGS: \"uploadcare_file_not_found\" | \"uploadcare_orphan_batch_failed\" | \"uploadcare_orphan_cleanup_failed\" | \"uploadcare_orphan_sweep_completed\" | \"file_store_put_failed\" | \"file_store_delete_failed\" | \"file_not_found\" | \"file_link_minted\" | \"file_link_refused\" | \"file_deleted\" | \"dmarc_report_ingest_failed\" | \"dmarc_report_processor_run\" | \"eventarc_duplicate_event\" | \"eventarc_processed\" | \"activity_captured\" | \"activity_skipped\" | \"trello_locked\" | \"trello_newer_update_detected\" | \"trello_no_new_updates\" | \"trello_queue_error\" | \"mirror_deleted\" | \"mirror_failed\" | \"mirror_set\" | \"mirror_set_failed_terminal\" | \"mirror_set_queue_failed\" | \"mirror_skipped_stale\" | \"dns_record_check\" | \"dns_record_check_resolve_failed\" | \"location_integrity_check\" | \"location_integrity_check_failed\" | \"order_projection_check\" | \"order_projection_check_failed\" | \"organization_tree_check\" | \"organization_tree_check_failed\" | \"component_graph_check\" | \"component_graph_check_failed\" | \"stock_summary_sweep\" | \"settlement_totals_sweep\" | \"booking_drift_sweep\" | \"il_tax_rate_check\" | \"tax_expiry_check\" | \"sync_collection_completed\" | \"sync_collection_skipped\" | \"sync_started\" | \"geocode_cache_write_failed\" | \"geocode_poi_fallback\" | \"geocoding_failed\" | \"user_name_cascade_batch\" | \"customer_linking_failed\" | \"alert_fetch_failed\" | \"alert_dismissed\" | \"alert_dismiss_undone\"[];",
           "doc": "Msg literals this archetype absorbs."
         },
         {
           "kind": "interface",
           "name": "IntegrationEventLogRecord",
-          "declaration": "interface IntegrationEventLogRecord {\n  level: LogLevelType;\n  msg: IntegrationEventMsg;\n  ts: string;\n  service?: string;\n  document_path?: string;\n  request_id?: string;\n  method?: string;\n  path?: string;\n  route?: string;\n  user_id?: string;\n  trace_id?: string;\n  span_id?: string;\n  lag_ms?: number;\n  checked?: number;\n  divergent?: number;\n  pending?: number;\n  expired?: number;\n  expiring_soon?: number;\n  drifted?: number;\n  unreproduced?: number;\n  pins_stale?: number;\n  journal_scars?: number;\n  negative_buckets?: number;\n  repaired?: number;\n  failed?: number;\n  record?: string;\n  name?: string;\n  kind?: string;\n  hash?: string;\n  expected_hash?: string;\n  drift?: \"true\" | \"false\";\n  invariant?: string;\n  doc_id?: string;\n  detail?: string;\n  file_key?: string;\n  partition?: string;\n  files_scanned?: number;\n  orphans_found?: number;\n  deleted?: number;\n  orphans_excluding_golden?: number;\n  abort_reason?: string;\n  displacement_files?: number;\n  displacement_groups?: number;\n  displacement_group_names?: string[];\n  collection?: string;\n  reason?: string;\n  activity_id?: string;\n  message_id?: string;\n}",
+          "declaration": "interface IntegrationEventLogRecord {\n  level: LogLevelType;\n  msg: IntegrationEventMsg;\n  ts: string;\n  service?: string;\n  document_path?: string;\n  request_id?: string;\n  method?: string;\n  path?: string;\n  route?: string;\n  user_id?: string;\n  trace_id?: string;\n  span_id?: string;\n  lag_ms?: number;\n  checked?: number;\n  divergent?: number;\n  pending?: number;\n  expired?: number;\n  expiring_soon?: number;\n  drifted?: number;\n  unreproduced?: number;\n  pins_stale?: number;\n  journal_scars?: number;\n  negative_buckets?: number;\n  repaired?: number;\n  failed?: number;\n  record?: string;\n  name?: string;\n  kind?: string;\n  hash?: string;\n  expected_hash?: string;\n  drift?: \"true\" | \"false\";\n  invariant?: string;\n  doc_id?: string;\n  detail?: string;\n  file_key?: string;\n  partition?: string;\n  files_scanned?: number;\n  orphans_found?: number;\n  deleted?: number;\n  orphans_excluding_golden?: number;\n  abort_reason?: string;\n  displacement_files?: number;\n  displacement_groups?: number;\n  displacement_group_names?: string[];\n  collection?: string;\n  reason?: string;\n  activity_id?: string;\n  message_id?: string;\n  fingerprint?: string;\n  alertname?: string;\n  dismissed_until?: string;\n  uuid_silence?: string;\n}",
           "doc": "Structured log entry for any external-integration event."
         },
         {
@@ -19452,7 +19606,7 @@
         {
           "kind": "variable",
           "name": "PERMISSIONS",
-          "declaration": "const PERMISSIONS: \"orders.create\" | \"orders.read\" | \"orders.update\" | \"orders.delete\" | \"orders.search\" | \"orders.checkout\" | \"orders.return\" | \"products.create\" | \"products.read\" | \"products.update\" | \"products.delete\" | \"products.search\" | \"webshopProducts.read\" | \"webshopProducts.search\" | \"contacts.create\" | \"contacts.read\" | \"contacts.update\" | \"contacts.delete\" | \"contacts.search\" | \"organizations.create\" | \"organizations.read\" | \"organizations.update\" | \"organizations.delete\" | \"organizations.search\" | \"transactions.create\" | \"transactions.read\" | \"transactions.update\" | \"transactions.delete\" | \"invoices.create\" | \"invoices.read\" | \"invoices.update\" | \"invoices.delete\" | \"invoices.search\" | \"settlements.create\" | \"settlements.read\" | \"settlements.reverse\" | \"creditNotes.create\" | \"creditNotes.read\" | \"creditNotes.update\" | \"creditNotes.void\" | \"creditNotes.search\" | \"quotes.create\" | \"quotes.read\" | \"quotes.update\" | \"quotes.delete\" | \"statements.create\" | \"statements.read\" | \"statements.update\" | \"statements.delete\" | \"locations.create\" | \"locations.read\" | \"locations.update\" | \"locations.delete\" | \"locations.search\" | \"locationTypes.create\" | \"locationTypes.read\" | \"locationTypes.update\" | \"locationTypes.delete\" | \"departmentTypes.create\" | \"departmentTypes.read\" | \"departmentTypes.update\" | \"departmentTypes.delete\" | \"nameSynonyms.create\" | \"nameSynonyms.read\" | \"nameSynonyms.update\" | \"nameSynonyms.delete\" | \"stores.create\" | \"stores.read\" | \"stores.update\" | \"stores.delete\" | \"stores.search\" | \"taxCodes.create\" | \"taxCodes.read\" | \"taxCodes.update\" | \"taxRates.create\" | \"taxRates.read\" | \"taxRates.update\" | \"taxClasses.create\" | \"taxClasses.read\" | \"taxClasses.update\" | \"priceFormulas.create\" | \"priceFormulas.read\" | \"priceFormulas.update\" | \"suppliers.create\" | \"suppliers.read\" | \"suppliers.update\" | \"suppliers.delete\" | \"suppliers.search\" | \"tags.create\" | \"tags.read\" | \"tags.update\" | \"tags.delete\" | \"tags.search\" | \"trackingCategories.create\" | \"trackingCategories.read\" | \"trackingCategories.update\" | \"trackingCategories.delete\" | \"trackingCategories.search\" | \"holidays.create\" | \"holidays.read\" | \"holidays.update\" | \"holidays.delete\" | \"billingSettings.update\" | \"templates.create\" | \"templates.read\" | \"templates.search\" | \"templates.propose\" | \"templates.release\" | \"templates.merge\" | \"templates.rollback\" | \"templates.blessGolden\" | \"templates.archive\" | \"lists.create\" | \"lists.read\" | \"lists.update\" | \"lists.delete\" | \"cards.create\" | \"cards.read\" | \"cards.update\" | \"cards.delete\" | \"cards.search\" | \"recurrences.create\" | \"recurrences.read\" | \"recurrences.update\" | \"recurrences.delete\" | \"bookings.read\" | \"bookings.search\" | \"bookings.update\" | \"chartOfAccounts.read\" | \"chartOfAccounts.search\" | \"dateHelpers.read\" | \"destinations.read\" | \"destinations.search\" | \"destinations.update\" | \"ledgers.read\" | \"fulfillment.read\" | \"fulfillment.search\" | \"fulfillment.update\" | \"fulfillment.reset\" | \"outOfService.create\" | \"outOfService.read\" | \"outOfService.update\" | \"outOfService.delete\" | \"outOfService.search\" | \"purchases.create\" | \"purchases.read\" | \"purchases.search\" | \"purchases.update\" | \"purchases.delete\" | \"bills.create\" | \"bills.read\" | \"bills.update\" | \"bills.delete\" | \"bills.search\" | \"supplierCredits.create\" | \"supplierCredits.read\" | \"supplierCredits.update\" | \"supplierCredits.void\" | \"supplierCredits.search\" | \"receipts.read\" | \"receipts.search\" | \"receipts.update\" | \"receipts.reset\" | \"stockSummaries.read\" | \"typesenseSync.read\" | \"units.create\" | \"units.read\" | \"units.update\" | \"units.activate\" | \"users.read\" | \"users.update\" | \"users.delete\" | \"users.invite\" | \"users.search\" | \"users.assignRoles\" | \"roles.read\" | \"roles.edit\" | \"threads.create\" | \"threads.read\" | \"threads.update\" | \"threads.search\" | \"comments.create\" | \"comments.read\" | \"comments.update\" | \"comments.delete\" | \"comments.moderate\" | \"comments.search\" | \"comments.react\" | \"uploads.sign\" | \"activities.read\" | \"reports.read\" | \"reports.readFinancial\" | \"xero.read\" | \"admin.reindex\" | \"admin.validate\" | \"admin.sync\" | \"admin.previewRole\"[];",
+          "declaration": "const PERMISSIONS: \"orders.create\" | \"orders.read\" | \"orders.update\" | \"orders.delete\" | \"orders.search\" | \"orders.checkout\" | \"orders.return\" | \"products.create\" | \"products.read\" | \"products.update\" | \"products.delete\" | \"products.search\" | \"webshopProducts.read\" | \"webshopProducts.search\" | \"contacts.create\" | \"contacts.read\" | \"contacts.update\" | \"contacts.delete\" | \"contacts.search\" | \"organizations.create\" | \"organizations.read\" | \"organizations.update\" | \"organizations.delete\" | \"organizations.search\" | \"transactions.create\" | \"transactions.read\" | \"transactions.update\" | \"transactions.delete\" | \"invoices.create\" | \"invoices.read\" | \"invoices.update\" | \"invoices.delete\" | \"invoices.search\" | \"settlements.create\" | \"settlements.read\" | \"settlements.reverse\" | \"creditNotes.create\" | \"creditNotes.read\" | \"creditNotes.update\" | \"creditNotes.void\" | \"creditNotes.search\" | \"quotes.create\" | \"quotes.read\" | \"quotes.update\" | \"quotes.delete\" | \"statements.create\" | \"statements.read\" | \"statements.update\" | \"statements.delete\" | \"locations.create\" | \"locations.read\" | \"locations.update\" | \"locations.delete\" | \"locations.search\" | \"locationTypes.create\" | \"locationTypes.read\" | \"locationTypes.update\" | \"locationTypes.delete\" | \"departmentTypes.create\" | \"departmentTypes.read\" | \"departmentTypes.update\" | \"departmentTypes.delete\" | \"nameSynonyms.create\" | \"nameSynonyms.read\" | \"nameSynonyms.update\" | \"nameSynonyms.delete\" | \"stores.create\" | \"stores.read\" | \"stores.update\" | \"stores.delete\" | \"stores.search\" | \"taxCodes.create\" | \"taxCodes.read\" | \"taxCodes.update\" | \"taxRates.create\" | \"taxRates.read\" | \"taxRates.update\" | \"taxClasses.create\" | \"taxClasses.read\" | \"taxClasses.update\" | \"priceFormulas.create\" | \"priceFormulas.read\" | \"priceFormulas.update\" | \"suppliers.create\" | \"suppliers.read\" | \"suppliers.update\" | \"suppliers.delete\" | \"suppliers.search\" | \"tags.create\" | \"tags.read\" | \"tags.update\" | \"tags.delete\" | \"tags.search\" | \"trackingCategories.create\" | \"trackingCategories.read\" | \"trackingCategories.update\" | \"trackingCategories.delete\" | \"trackingCategories.search\" | \"holidays.create\" | \"holidays.read\" | \"holidays.update\" | \"holidays.delete\" | \"billingSettings.update\" | \"templates.create\" | \"templates.read\" | \"templates.search\" | \"templates.propose\" | \"templates.release\" | \"templates.merge\" | \"templates.rollback\" | \"templates.blessGolden\" | \"templates.archive\" | \"lists.create\" | \"lists.read\" | \"lists.update\" | \"lists.delete\" | \"cards.create\" | \"cards.read\" | \"cards.update\" | \"cards.delete\" | \"cards.search\" | \"recurrences.create\" | \"recurrences.read\" | \"recurrences.update\" | \"recurrences.delete\" | \"bookings.read\" | \"bookings.search\" | \"bookings.update\" | \"chartOfAccounts.read\" | \"chartOfAccounts.search\" | \"dateHelpers.read\" | \"destinations.read\" | \"destinations.search\" | \"destinations.update\" | \"ledgers.read\" | \"fulfillment.read\" | \"fulfillment.search\" | \"fulfillment.update\" | \"fulfillment.reset\" | \"outOfService.create\" | \"outOfService.read\" | \"outOfService.update\" | \"outOfService.delete\" | \"outOfService.search\" | \"purchases.create\" | \"purchases.read\" | \"purchases.search\" | \"purchases.update\" | \"purchases.delete\" | \"bills.create\" | \"bills.read\" | \"bills.update\" | \"bills.delete\" | \"bills.search\" | \"supplierCredits.create\" | \"supplierCredits.read\" | \"supplierCredits.update\" | \"supplierCredits.void\" | \"supplierCredits.search\" | \"receipts.read\" | \"receipts.search\" | \"receipts.update\" | \"receipts.reset\" | \"stockSummaries.read\" | \"typesenseSync.read\" | \"units.create\" | \"units.read\" | \"units.update\" | \"units.activate\" | \"users.read\" | \"users.update\" | \"users.delete\" | \"users.invite\" | \"users.search\" | \"users.assignRoles\" | \"roles.read\" | \"roles.edit\" | \"threads.create\" | \"threads.read\" | \"threads.update\" | \"threads.search\" | \"comments.create\" | \"comments.read\" | \"comments.update\" | \"comments.delete\" | \"comments.moderate\" | \"comments.search\" | \"comments.react\" | \"uploads.sign\" | \"activities.read\" | \"reports.read\" | \"reports.readFinancial\" | \"alerts.read\" | \"alerts.readSystem\" | \"alerts.update\" | \"xero.read\" | \"admin.reindex\" | \"admin.validate\" | \"admin.sync\" | \"admin.previewRole\"[];",
           "doc": "The full catalog of permissions. Adding a new route? Add its permission here first."
         },
         {

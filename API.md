@@ -125,6 +125,64 @@ from the names.
 const AGING_BUCKET_EDGES: Readonly<Record<AgingBucketType, AgingBucketEdge>>;
 ```
 
+### `ALERT_AUDIENCES`
+
+Who an alert is for.
+
+- `stock` — warehouse can act on it from the manager (a physically oversold
+  product). Shown to anyone holding `alerts.read`.
+- `system` — needs a script, a deploy or the obs stack to fix. Admin-only.
+
+```ts
+const ALERT_AUDIENCES: "stock" | "system"[];
+```
+
+### `ALERT_AUDIENCE_LABEL`
+
+The vmalert label that names a rule's audience.
+
+```ts
+const ALERT_AUDIENCE_LABEL: "audience";
+```
+
+### `ALERT_AUDIENCE_PERMISSION`
+
+The permission that shows an audience's alerts.
+
+A `Record` over the enum, so a new audience without a permission is a
+compile error rather than an alert nobody can see — or everybody can.
+
+```ts
+const ALERT_AUDIENCE_PERMISSION: Readonly<Record<AlertAudienceType, Permission>>;
+```
+
+### `ALERT_SEVERITIES`
+
+The severities the bell shows. `info` is a TREND: it reaches Alertmanager
+(routed to no receiver) and is never shown, so it is not a member.
+
+```ts
+const ALERT_SEVERITIES: "critical" | "warning"[];
+```
+
+### `ALERT_STATES`
+
+`dismissed` only when an Alertmanager silence covers the alert. An alert
+INHIBITED by another reads as suppressed in Alertmanager too, and shows here
+as `firing`: nobody chose to hide it.
+
+```ts
+const ALERT_STATES: "firing" | "dismissed"[];
+```
+
+### `ALERT_SUBJECT_COLLECTIONS`
+
+The collections an alert's subject can name.
+
+```ts
+const ALERT_SUBJECT_COLLECTIONS: "products" | "orders"[];
+```
+
 ### `ALWAYS_ON_UTIL_NAMESPACES`
 
 Utils namespaces injected for every template regardless of collection.
@@ -568,6 +626,133 @@ Zod schema for {@link AgingTotals}.
 
 ```ts
 const AgingTotalsSchema: z.ZodType<AgingTotals>;
+```
+
+### `Alert`
+
+One alert as `GET /alerts` serves it.
+
+```ts
+interface Alert {
+  fingerprint: string;
+  alertname: string;
+  severity: AlertSeverityType;
+  audience: AlertAudienceType;
+  state: AlertStateType;
+  labels: Record<string, string>;
+  summary: string;
+  description: string;
+  started_at: string;
+  dismissed_until: string | null;
+  dismissed_by: ActorRefType | null;
+  uuid_silence: string | null;
+  subject: AlertSubject | null;
+}
+```
+
+### `AlertAudienceEnum`
+
+Zod enum over {@link ALERT_AUDIENCES}.
+
+```ts
+const AlertAudienceEnum: z.ZodType<AlertAudienceType>;
+```
+
+### `AlertAudienceType`
+
+One member of {@link ALERT_AUDIENCES}.
+
+```ts
+type AlertAudienceType = indexedAccess;
+```
+
+### `AlertSchema`
+
+Zod schema for {@link Alert}.
+
+```ts
+const AlertSchema: z.ZodType<Alert>;
+```
+
+### `AlertSeverityEnum`
+
+Zod enum over {@link ALERT_SEVERITIES}.
+
+```ts
+const AlertSeverityEnum: z.ZodType<AlertSeverityType>;
+```
+
+### `AlertSeverityType`
+
+One member of {@link ALERT_SEVERITIES}.
+
+```ts
+type AlertSeverityType = indexedAccess;
+```
+
+### `AlertStateEnum`
+
+Zod enum over {@link ALERT_STATES}.
+
+```ts
+const AlertStateEnum: z.ZodType<AlertStateType>;
+```
+
+### `AlertStateType`
+
+One member of {@link ALERT_STATES}.
+
+```ts
+type AlertStateType = indexedAccess;
+```
+
+### `AlertSubject`
+
+The CFS document an alert is about, resolved by the API from the alert's
+labels, so a row names and links its product or order instead of showing a
+uid.
+
+```ts
+interface AlertSubject {
+  collection: AlertSubjectCollectionType;
+  uid: string;
+  label: string;
+}
+```
+
+### `AlertSubjectCollectionType`
+
+One member of {@link ALERT_SUBJECT_COLLECTIONS}.
+
+```ts
+type AlertSubjectCollectionType = indexedAccess;
+```
+
+### `AlertSubjectSchema`
+
+Zod schema for {@link AlertSubject}.
+
+```ts
+const AlertSubjectSchema: z.ZodType<AlertSubject>;
+```
+
+### `AlertsResponse`
+
+The body of `GET /alerts`.
+
+```ts
+interface AlertsResponse {
+  alerts: Alert[];
+  fetched_at: string;
+}
+```
+
+### `AlertsResponseSchema`
+
+Zod schema for {@link AlertsResponse}.
+
+```ts
+const AlertsResponseSchema: z.ZodType<AlertsResponse>;
 ```
 
 ### `AlternateName`
@@ -5005,6 +5190,25 @@ interface DiscountType {
   rate: number;
   type: RateType;
   amount_cents: number;
+}
+```
+
+### `DismissAlertInput`
+
+Zod schema for {@link DismissAlertInputType}.
+
+```ts
+const DismissAlertInput: z.ZodType<DismissAlertInputType, DismissAlertInputType>;
+```
+
+### `DismissAlertInputType`
+
+The body of `POST /alerts/{fingerprint}/dismiss`.
+
+```ts
+interface DismissAlertInputType {
+  dismissed_until: string;
+  comment?: string;
 }
 ```
 
@@ -10757,7 +10961,7 @@ interface OwnershipEdge {
 The full catalog of permissions. Adding a new route? Add its permission here first.
 
 ```ts
-const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "users.assignRoles" | "roles.read" | "roles.edit" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole"[];
+const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "users.assignRoles" | "roles.read" | "roles.edit" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole"[];
 ```
 
 ### `PICK_SHEET_GATES`
@@ -19192,6 +19396,19 @@ both halves so they cannot disagree.
 
 ⚠️ **Total by construction** — the first and last buckets are unbounded, so
 every integer lands somewhere and there is no fallthrough to explain.
+
+### `alertAudienceOf(label: string | null | undefined): AlertAudienceType`
+
+The audience of a rule's `audience` label value. **Total**: a missing,
+empty or unknown value is `system`, so an unlabelled rule is admin-only.
+
+### `alertSeverityOf(label: string | null | undefined): AlertSeverityType | null`
+
+The shown severity of a rule's `severity` label, or `null` for one the bell
+never shows (`info`, and the `none` a heartbeat rule carries).
+
+⚠️ **An unknown severity shows as `warning`, never as hidden.** A typo in a
+rule file should put an alert in front of someone, not swallow it.
 
 ### `allocationUnitsIssue(numbers: readonly number[] | undefined, allocations: readonly MovementAllocationInputType[] | undefined): string | null`
 
@@ -36773,6 +36990,35 @@ interface WebshopProductShipping {
 
 ## `@cfs/core/schemas/typesense`
 
+### `ALERTS_PULSE_DOC_ID`
+
+The one pulse document for {@link ALERTS_PULSE_KEY} — `alerts~0`.
+
+```ts
+const ALERTS_PULSE_DOC_ID: string;
+```
+
+### `ALERTS_PULSE_KEY`
+
+The pulse key for operational alerts — the first key with **no search
+collection behind it** (`api-cloudrun/.claude/plans/alerts-in-manager.md`).
+The API ticks it when Alertmanager notifies and when someone dismisses, and
+the manager refetches `GET /alerts` on the tick.
+
+🔴 **It must never be a Typesense collection's `firestoreCollection`**: the
+two would share a pulse, and every alert would re-search that table. A test
+asserts no config uses it.
+
+Written to {@link PULSE_COLLECTION_NEXT} only, never to the old collection.
+
+⚠️ Declared at the END of this module: the doc id below is minted at
+module scope, and `pulseDocId` reads `PULSE_SEPARATOR`, a `const` that is
+in its temporal dead zone until its own line has run.
+
+```ts
+const ALERTS_PULSE_KEY: "alerts";
+```
+
 ### `BOOKINGS_LADDER_SEARCH_FILTERS`
 
 **Which `.search` permission sees which ladder of the one bookings index**
@@ -39677,7 +39923,7 @@ const EmailSentLogRecordSchema: z.ZodType<EmailSentLogRecord>;
 Msg literals this archetype absorbs.
 
 ```ts
-const INTEGRATION_EVENT_MSGS: "uploadcare_file_not_found" | "uploadcare_orphan_batch_failed" | "uploadcare_orphan_cleanup_failed" | "uploadcare_orphan_sweep_completed" | "file_store_put_failed" | "file_store_delete_failed" | "file_not_found" | "file_link_minted" | "file_link_refused" | "file_deleted" | "dmarc_report_ingest_failed" | "dmarc_report_processor_run" | "eventarc_duplicate_event" | "eventarc_processed" | "activity_captured" | "activity_skipped" | "trello_locked" | "trello_newer_update_detected" | "trello_no_new_updates" | "trello_queue_error" | "mirror_deleted" | "mirror_failed" | "mirror_set" | "mirror_set_failed_terminal" | "mirror_set_queue_failed" | "mirror_skipped_stale" | "dns_record_check" | "dns_record_check_resolve_failed" | "location_integrity_check" | "location_integrity_check_failed" | "order_projection_check" | "order_projection_check_failed" | "organization_tree_check" | "organization_tree_check_failed" | "component_graph_check" | "component_graph_check_failed" | "stock_summary_sweep" | "settlement_totals_sweep" | "booking_drift_sweep" | "il_tax_rate_check" | "tax_expiry_check" | "sync_collection_completed" | "sync_collection_skipped" | "sync_started" | "geocode_cache_write_failed" | "geocode_poi_fallback" | "geocoding_failed" | "user_name_cascade_batch" | "customer_linking_failed"[];
+const INTEGRATION_EVENT_MSGS: "uploadcare_file_not_found" | "uploadcare_orphan_batch_failed" | "uploadcare_orphan_cleanup_failed" | "uploadcare_orphan_sweep_completed" | "file_store_put_failed" | "file_store_delete_failed" | "file_not_found" | "file_link_minted" | "file_link_refused" | "file_deleted" | "dmarc_report_ingest_failed" | "dmarc_report_processor_run" | "eventarc_duplicate_event" | "eventarc_processed" | "activity_captured" | "activity_skipped" | "trello_locked" | "trello_newer_update_detected" | "trello_no_new_updates" | "trello_queue_error" | "mirror_deleted" | "mirror_failed" | "mirror_set" | "mirror_set_failed_terminal" | "mirror_set_queue_failed" | "mirror_skipped_stale" | "dns_record_check" | "dns_record_check_resolve_failed" | "location_integrity_check" | "location_integrity_check_failed" | "order_projection_check" | "order_projection_check_failed" | "organization_tree_check" | "organization_tree_check_failed" | "component_graph_check" | "component_graph_check_failed" | "stock_summary_sweep" | "settlement_totals_sweep" | "booking_drift_sweep" | "il_tax_rate_check" | "tax_expiry_check" | "sync_collection_completed" | "sync_collection_skipped" | "sync_started" | "geocode_cache_write_failed" | "geocode_poi_fallback" | "geocoding_failed" | "user_name_cascade_batch" | "customer_linking_failed" | "alert_fetch_failed" | "alert_dismissed" | "alert_dismiss_undone"[];
 ```
 
 ### `IntegrationEventLogRecord`
@@ -39734,6 +39980,10 @@ interface IntegrationEventLogRecord {
   reason?: string;
   activity_id?: string;
   message_id?: string;
+  fingerprint?: string;
+  alertname?: string;
+  dismissed_until?: string;
+  uuid_silence?: string;
 }
 ```
 
@@ -41194,7 +41444,7 @@ const RoleSummarySchema: z.ZodType<RoleSummary>;
 The full catalog of permissions. Adding a new route? Add its permission here first.
 
 ```ts
-const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "users.assignRoles" | "roles.read" | "roles.edit" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole"[];
+const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "users.assignRoles" | "roles.read" | "roles.edit" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole"[];
 ```
 
 ### `Permission`

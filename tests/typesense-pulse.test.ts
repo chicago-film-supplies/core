@@ -11,6 +11,8 @@
 import { assertEquals, assertNotEquals } from "@std/assert";
 
 import {
+  ALERTS_PULSE_DOC_ID,
+  ALERTS_PULSE_KEY,
   PULSE_COLLECTION,
   PULSE_COLLECTION_NEXT,
   PULSE_TOKEN_FIELD,
@@ -167,4 +169,23 @@ Deno.test("pulse: the move to `pulse` is a SECOND name, not a changed value", ()
   // routine pin bump, before the API writes the new collection — a silent stop.
   assertEquals(PULSE_COLLECTION_NEXT, "pulse");
   assertNotEquals(PULSE_COLLECTION, PULSE_COLLECTION_NEXT);
+});
+
+// ── The alerts key: a pulse with no search collection behind it ─────
+
+Deno.test("pulse: no Typesense config uses the alerts key, so an alert never re-searches a table", () => {
+  // If a config's collection or alias were `alerts`, every Alertmanager
+  // notification would tick that table's pulse and re-search it.
+  for (const [alias, config] of Object.entries(typesenseSchemas)) {
+    assertNotEquals(config.firestoreCollection, ALERTS_PULSE_KEY, `${alias}'s collection is the alerts key`);
+    assertNotEquals(alias, ALERTS_PULSE_KEY, `the alias ${alias} is the alerts key`);
+  }
+  assertEquals(pulseCollectionForAlias(ALERTS_PULSE_KEY), null);
+});
+
+Deno.test("pulse: the alerts document is minted by the one door and parses back to its key", () => {
+  assertEquals(ALERTS_PULSE_DOC_ID, pulseDocId(ALERTS_PULSE_KEY, 0));
+  assertEquals(pulseCollectionOf(ALERTS_PULSE_DOC_ID), ALERTS_PULSE_KEY);
+  // An unconfigured key has one shard, so the writer's door agrees too.
+  assertEquals(pulseShardIds(ALERTS_PULSE_KEY), [ALERTS_PULSE_DOC_ID]);
 });

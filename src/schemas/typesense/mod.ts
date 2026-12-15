@@ -100,6 +100,8 @@ export { webshopProducts } from "./webshop-products.ts";
 // so the writer (which holds a Firestore collection) and the manager (which
 // holds a Typesense alias) cannot key it differently. See `pulse.ts`.
 export {
+  ALERTS_PULSE_DOC_ID,
+  ALERTS_PULSE_KEY,
   PULSE_COLLECTION,
   PULSE_COLLECTION_NEXT,
   PULSE_TOKEN_FIELD,

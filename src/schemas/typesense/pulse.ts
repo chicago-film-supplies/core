@@ -213,3 +213,24 @@ export function pulseCollectionOf(pulseId: string): string {
 export function pulseCollectionForAlias(alias: string): string | null {
   return typesenseSchemas[alias as TypesenseAlias]?.firestoreCollection ?? null;
 }
+
+/**
+ * The pulse key for operational alerts — the first key with **no search
+ * collection behind it** (`api-cloudrun/.claude/plans/alerts-in-manager.md`).
+ * The API ticks it when Alertmanager notifies and when someone dismisses, and
+ * the manager refetches `GET /alerts` on the tick.
+ *
+ * 🔴 **It must never be a Typesense collection's `firestoreCollection`**: the
+ * two would share a pulse, and every alert would re-search that table. A test
+ * asserts no config uses it.
+ *
+ * Written to {@link PULSE_COLLECTION_NEXT} only, never to the old collection.
+ *
+ * ⚠️ Declared at the END of this module: the doc id below is minted at
+ * module scope, and `pulseDocId` reads `PULSE_SEPARATOR`, a `const` that is
+ * in its temporal dead zone until its own line has run.
+ */
+export const ALERTS_PULSE_KEY = "alerts";
+
+/** The one pulse document for {@link ALERTS_PULSE_KEY} — `alerts~0`. */
+export const ALERTS_PULSE_DOC_ID: string = pulseDocId(ALERTS_PULSE_KEY, 0);

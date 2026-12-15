@@ -218,6 +218,15 @@ export const INTEGRATION_EVENT_MSGS = [
   "geocoding_failed",
   "user_name_cascade_batch",
   "customer_linking_failed",
+  // Operational alerts (`GET /alerts`, `api-cloudrun/.claude/plans/alerts-in-manager.md`).
+  // `alert_fetch_failed` is Alertmanager unreachable or answering badly — the
+  // route then 503s rather than serving an empty list. The two dismissal
+  // records carry who through the request context's `user_id`, never a name.
+  // A refused webhook has no record of its own: the request summary already
+  // carries its 401.
+  "alert_fetch_failed",
+  "alert_dismissed",
+  "alert_dismiss_undone",
 ] as const;
 
 /** Discriminated msg union for Integration-archetype log records. */
@@ -406,6 +415,16 @@ export interface IntegrationEventLogRecord {
   activity_id?: string;
   /** `dmarc_report_ingest_failed` — the Gmail message the report arrived on. */
   message_id?: string;
+
+  // ── Operational alerts (`alert_*`) ────────────────────────────────
+  /** Alertmanager's fingerprint of the alert dismissed. */
+  fingerprint?: string;
+  /** The alert's rule name. */
+  alertname?: string;
+  /** When the dismissal ends (Chicago offset form). */
+  dismissed_until?: string;
+  /** The Alertmanager silence that is the dismissal. */
+  uuid_silence?: string;
   [key: string]: unknown;
 }
 
@@ -453,4 +472,8 @@ export const IntegrationEventLogRecordSchema: z.ZodType<IntegrationEventLogRecor
   reason: z.string().optional(),
   activity_id: z.string().optional(),
   message_id: z.string().optional(),
+  fingerprint: z.string().optional(),
+  alertname: z.string().optional(),
+  dismissed_until: z.string().optional(),
+  uuid_silence: z.string().optional(),
 }).passthrough().meta({ title: "IntegrationEventLogRecord" });

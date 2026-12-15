@@ -339,6 +339,19 @@ export const PERMISSIONS = [
   "reports.read",
   "reports.readFinancial",
 
+  // Operational alerts, read from Alertmanager (`schemas/alert.ts`). THREE
+  // permissions, split by AUDIENCE rather than by alert, because an alert
+  // carries no per-document read grant to inherit:
+  //
+  // - `alerts.read` shows the bell, the page, and `audience: stock` alerts.
+  // - `alerts.readSystem` shows every other alert — including one whose rule
+  //   forgot its audience label, which is why the default lands here. Checked
+  //   inside the `GET /alerts` handler, never as a route's permission.
+  // - `alerts.update` dismisses and undoes (an Alertmanager silence).
+  "alerts.read",
+  "alerts.readSystem",
+  "alerts.update",
+
   // Reading the Xero ledger itself, through the `/mcp/xero` tools. Its own
   // resource because it reaches what CFS never stores (bank lines, payroll,
   // every contact), so no CFS read permission stands in for it.

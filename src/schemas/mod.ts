@@ -1811,6 +1811,35 @@ export {
   type StatementLine,
 } from "./reporting.ts";
 
+// Operational alerts (`GET /alerts`). Barrel-only, like `schemas/reporting.ts` above —
+// no gate catches a missing barrel export, so this block is checked by hand
+// against the module's exports.
+export {
+  ALERT_AUDIENCE_LABEL,
+  ALERT_AUDIENCE_PERMISSION,
+  ALERT_AUDIENCES,
+  ALERT_SEVERITIES,
+  ALERT_STATES,
+  ALERT_SUBJECT_COLLECTIONS,
+  AlertAudienceEnum,
+  alertAudienceOf,
+  AlertSchema,
+  AlertSeverityEnum,
+  alertSeverityOf,
+  AlertsResponseSchema,
+  AlertStateEnum,
+  AlertSubjectSchema,
+  DismissAlertInput,
+  type Alert,
+  type AlertAudienceType,
+  type AlertSeverityType,
+  type AlertsResponse,
+  type AlertStateType,
+  type AlertSubject,
+  type AlertSubjectCollectionType,
+  type DismissAlertInputType,
+} from "./alert.ts";
+
 export {
   TEMPLATE_SOURCE_COLLECTIONS,
   TEMPLATE_TARGET_COLLECTIONS,
