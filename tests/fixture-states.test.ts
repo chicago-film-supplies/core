@@ -63,6 +63,12 @@ function invoice(uid: string, lines: [string, number][], status: Invoice["status
   return { ...INVOICE_BASE, uid, status, crms_id: null, items, destinations: [{ ...PAIR, uid_source: ORD }] as unknown as Invoice["destinations"] };
 }
 
+/** The invoice with its `extra` row rewritten by `f`. */
+function withExtra(inv: Invoice, f: (row: Record<string, unknown>) => Record<string, unknown>): Invoice {
+  const items = inv.items.map((it) => (it.uid === "extra" ? f(it as unknown as Record<string, unknown>) : it)) as unknown as Invoice["items"];
+  return { ...inv, items };
+}
+
 /** A paid invoice: frozen. */
 const paid = (inv: Invoice): Invoice => ({
   ...inv, status: "paid", totals: { ...inv.totals, amount_paid_cents: 1, amount_due_cents: 0 } as Invoice["totals"],
@@ -121,6 +127,7 @@ const CASES: Record<FixtureStateName, { positive: FixtureDocs; negatives: Record
         order: order([["cam", 2]], "active", [{ ...line("swap", ["dest", "swap"], 1), exchanged_for: [{ path: ["dest", "cam"], quantity: 1, reason: "damaged" }] }]),
         billing: [invoice("inv", [["cam", 2]])],
       }),
+      "the invoice is CRMS-authored": docs({ order: order([["cam", 2], ["tripod", 1]]), billing: [{ ...invoice("inv", [["cam", 2]]), crms_id: 72 }] }),
       "the invoice is unaligned": docs({
         order: { ...order([]), items: [DEST, { uid: "grp", type: "group", name: "G", description: "", path: ["dest", "grp"] }, line("cam", ["dest", "grp", "cam"], 2), line("tripod", ["dest", "grp", "tripod"], 1)] as unknown as Order["items"] },
         billing: [invoice("inv", [["cam", 2]])],
@@ -133,6 +140,16 @@ const CASES: Record<FixtureStateName, { positive: FixtureDocs; negatives: Record
       "the invoice bills only order lines": docs({ order: order([["cam", 2]]), billing: [invoice("inv", [["cam", 2]])] }),
       "the invoice is void": docs({ order: order([["cam", 2]]), billing: [invoice("inv", [["cam", 2], ["extra", 1]], "void")] }),
       "the order is canceled": docs({ order: order([["cam", 2]], "canceled"), billing: [invoice("inv", [["cam", 2], ["extra", 1]])] }),
+      // Dev order #10's shape: a settled real order whose only extra line sits on a CRMS-authored invoice.
+      "the invoice is CRMS-authored": docs({ order: order([["cam", 2]]), billing: [{ ...invoice("inv", [["cam", 2], ["extra", 1]]), crms_id: 72 }] }),
+      "the extra line bills an out-of-service record": docs({
+        order: order([["cam", 2]]),
+        billing: [withExtra(invoice("inv", [["cam", 2], ["extra", 1]]), (row) => ({ ...row, out_of_service: [{ uid: "oosRecord00000000001", quantity: 1 }] }))],
+      }),
+      "the extra line is a replacement": docs({
+        order: order([["cam", 2]]),
+        billing: [withExtra(invoice("inv", [["cam", 2], ["extra", 1]]), (row) => ({ ...row, type: "replacement" }))],
+      }),
     },
   },
 };

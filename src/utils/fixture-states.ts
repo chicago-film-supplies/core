@@ -27,8 +27,8 @@
  * menu shows that finding. The predicates are NOT `initiatorBillingAdvisory`:
  * a spec whose expectation came from the code under test could only agree with
  * it. Each restates its finding from stored fields, and **conservatively**: it
- * may reject an order the advisory would flag (credits, substitutions,
- * extension sections and exchange lines are refused outright), but an order it
+ * may reject an order the advisory would flag (credits, CRMS-authored invoices,
+ * substitutions, extension sections and exchange lines are refused outright), but an order it
  * accepts should produce the finding. When the two disagree on an accepted
  * order, that is a finding about one of them.
  *
@@ -64,7 +64,7 @@
  * @module
  */
 import type { Booking, CreditNote, Invoice, Order } from "../schemas/mod.ts";
-import { billingIsLive, isDividerItemType, isLineItemType } from "../schemas/mod.ts";
+import { billingIsLive, billsOutOfService, isDividerItemType, isLineItemType } from "../schemas/mod.ts";
 import { hasCustodyHistory, isBookingClosed } from "./bookings.ts";
 import { extensionSectionTargets, invoiceIsFrozen, invoiceScopeDividersMatch, orderLineClaims } from "./invoices.ts";
 
@@ -74,8 +74,13 @@ export interface FixtureDocs {
   order: Order;
   /** EVERY invoice linked to the order, live or not. */
   billing: readonly Invoice[];
-  /** EVERY credit note against those invoices. */
-  credits: readonly CreditNote[];
+  /**
+   * EVERY credit note against the order. Only a credit's existence and status are
+   * read, so the order's own `credit_notes` mirror serves as well as the documents
+   * (the e2e resolver passes the mirror: credit notes are not readable through the
+   * API's `/db` routes).
+   */
+  credits: readonly Pick<CreditNote, "uid" | "status">[];
   /** The order's outbound bookings. Rows whose `source` names another document are ignored. */
   bookings: readonly Booking[];
 }
@@ -113,6 +118,13 @@ const isCanceled = (d: FixtureDocs): boolean => d.order.status === "canceled";
 const scopedItems = (inv: Invoice, orderUid: string): Invoice["items"] =>
   inv.items.filter((it) => (it.path ?? [])[0] === orderUid);
 
+/**
+ * The line types the account reports as billed beyond the order: never a
+ * `replacement` (it bills an out-of-service record) or a document-level fee.
+ * Mirrors `quantityAccounting.ts`'s own set, which is not exported.
+ */
+const INVOICE_ONLY_TYPES: ReadonlySet<string> = new Set(["rental", "sale", "service", "surcharge"]);
+
 /** Whether a row carries a substitution entry. */
 const substitutes = (row: object): boolean =>
   "substituted_for" in row && Array.isArray(row.substituted_for) && row.substituted_for.length > 0;
@@ -123,11 +135,15 @@ const exchanges = (row: object): boolean =>
 
 /**
  * The order-relative paths the live invoices bill, or `null` when the billing is
- * one this restatement refuses to read: a credit, a substitution, an extension
- * section, or a scope whose dividers do not match the order's.
+ * one this restatement refuses to read: a credit, a CRMS-authored invoice, a
+ * substitution, an extension section, or a scope whose dividers do not match
+ * the order's.
  */
 function billedOrderPaths(d: FixtureDocs, live: readonly Invoice[]): Set<string> | null {
   if (d.credits.length > 0) return null;
+  // A live CRMS-authored invoice makes the account refuse (`crms_blocked`): the
+  // advisory says "not computed", never a finding. Found on dev order #10.
+  if (live.some((inv) => (inv.crms_id ?? null) !== null)) return null;
   const billed = new Set<string>();
   for (const inv of live) {
     const scoped = scopedItems(inv, d.order.uid);
@@ -201,7 +217,7 @@ export const FIXTURE_STATES: Readonly<Record<FixtureStateName, FixtureState>> = 
           const path = it.path ?? [];
           const rel = path.slice(1);
           // `billedOrderPaths` already refused any extension section in scope.
-          return isLineItemType(it.type) &&
+          return INVOICE_ONLY_TYPES.has(it.type) && !("out_of_service" in it && billsOutOfService(it)) &&
             rel.length >= 2 && dividers.has(rel[0]) &&
             !claims.has(pathKey(rel)) && !orderPaths.has(pathKey(rel));
         });

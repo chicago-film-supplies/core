@@ -64293,8 +64293,8 @@ match ON PURPOSE: a spec picks an order in one of these states and asserts the
 menu shows that finding. The predicates are NOT `initiatorBillingAdvisory`:
 a spec whose expectation came from the code under test could only agree with
 it. Each restates its finding from stored fields, and **conservatively**: it
-may reject an order the advisory would flag (credits, substitutions,
-extension sections and exchange lines are refused outright), but an order it
+may reject an order the advisory would flag (credits, CRMS-authored invoices,
+substitutions, extension sections and exchange lines are refused outright), but an order it
 accepts should produce the finding. When the two disagree on an accepted
 order, that is a finding about one of them.
 
@@ -64351,7 +64351,7 @@ Every document a fixture state is judged over, for ONE order.
 interface FixtureDocs {
   order: Order;
   billing: readonly Invoice[];
-  credits: readonly CreditNote[];
+  credits: readonly Pick<CreditNote, "uid" | "status">[];
   bookings: readonly Booking[];
 }
 ```
