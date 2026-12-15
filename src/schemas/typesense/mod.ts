@@ -101,6 +101,7 @@ export { webshopProducts } from "./webshop-products.ts";
 // holds a Typesense alias) cannot key it differently. See `pulse.ts`.
 export {
   PULSE_COLLECTION,
+  PULSE_COLLECTION_NEXT,
   PULSE_TOKEN_FIELD,
   pulseCollectionForAlias,
   pulseCollectionOf,

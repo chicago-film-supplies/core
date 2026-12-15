@@ -17788,6 +17788,12 @@
         },
         {
           "kind": "variable",
+          "name": "PULSE_COLLECTION_NEXT",
+          "declaration": "const PULSE_COLLECTION_NEXT: \"pulse\";",
+          "doc": "The collection the pulse is MOVING to — `pulse`, because it is about to carry\na key with no search collection behind it (alerts), and a pulse named for\nTypesense would then mislead (`api-cloudrun/.claude/plans/alerts-in-manager.md`,\nPhase 2).\n\n🔴 **A second name, not a new value for {@link PULSE_COLLECTION}.** The manager\ntakes `@cfs/core` on a routine pin bump, so changing the value in place would\nswitch its listener the moment Renovate moves the pin — before the API writes\nthe new collection, and with no error: a listener on a collection nobody\nwrites simply stops refreshing. So the move is ordered by hand:\n\n1. the API writes BOTH collections, the same document ids and token;\n2. the manager listens to this one, released only once (1) is live in prod;\n3. once no manager build older than (2) is in use, the API stops writing\n   `typesense-pulse`, its documents, rule and index exemption go, and this\n   constant takes over the name {@link PULSE_COLLECTION}.\n\nIt needs the same token-field index exemption as the old collection\n(`api-cloudrun/infra/firestore-indexes.json`) and the same `SKIP_COLLECTIONS`\nentry, for the same reasons."
+        },
+        {
+          "kind": "variable",
           "name": "PULSE_TOKEN_FIELD",
           "declaration": "const PULSE_TOKEN_FIELD: \"t\";",
           "doc": "The one field a pulse document carries: a random token.\n\nNamed rather than spelled at each site because the index exemption in\nTerraform has to name the same field, and a typo there is invisible — the\nwrite succeeds and the collection silently keeps its 500 writes/s ceiling."

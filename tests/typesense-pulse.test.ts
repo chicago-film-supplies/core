@@ -12,6 +12,7 @@ import { assertEquals, assertNotEquals } from "@std/assert";
 
 import {
   PULSE_COLLECTION,
+  PULSE_COLLECTION_NEXT,
   PULSE_TOKEN_FIELD,
   pulseCollectionForAlias,
   pulseCollectionOf,
@@ -159,4 +160,11 @@ Deno.test("pulse: the collection and token field are named, not spelled", () => 
   // silently stays.
   assertEquals(PULSE_COLLECTION, "typesense-pulse");
   assertEquals(PULSE_TOKEN_FIELD, "t");
+});
+
+Deno.test("pulse: the move to `pulse` is a SECOND name, not a changed value", () => {
+  // Changing PULSE_COLLECTION in place would switch the manager's listener on a
+  // routine pin bump, before the API writes the new collection — a silent stop.
+  assertEquals(PULSE_COLLECTION_NEXT, "pulse");
+  assertNotEquals(PULSE_COLLECTION, PULSE_COLLECTION_NEXT);
 });

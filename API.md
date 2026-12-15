@@ -37179,6 +37179,33 @@ pulse reproduces the 409 storm that put `typesense` on that list.
 const PULSE_COLLECTION: "typesense-pulse";
 ```
 
+### `PULSE_COLLECTION_NEXT`
+
+The collection the pulse is MOVING to — `pulse`, because it is about to carry
+a key with no search collection behind it (alerts), and a pulse named for
+Typesense would then mislead (`api-cloudrun/.claude/plans/alerts-in-manager.md`,
+Phase 2).
+
+🔴 **A second name, not a new value for {@link PULSE_COLLECTION}.** The manager
+takes `@cfs/core` on a routine pin bump, so changing the value in place would
+switch its listener the moment Renovate moves the pin — before the API writes
+the new collection, and with no error: a listener on a collection nobody
+writes simply stops refreshing. So the move is ordered by hand:
+
+1. the API writes BOTH collections, the same document ids and token;
+2. the manager listens to this one, released only once (1) is live in prod;
+3. once no manager build older than (2) is in use, the API stops writing
+   `typesense-pulse`, its documents, rule and index exemption go, and this
+   constant takes over the name {@link PULSE_COLLECTION}.
+
+It needs the same token-field index exemption as the old collection
+(`api-cloudrun/infra/firestore-indexes.json`) and the same `SKIP_COLLECTIONS`
+entry, for the same reasons.
+
+```ts
+const PULSE_COLLECTION_NEXT: "pulse";
+```
+
 ### `PULSE_TOKEN_FIELD`
 
 The one field a pulse document carries: a random token.
