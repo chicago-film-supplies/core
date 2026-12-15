@@ -2257,3 +2257,22 @@ Deno.test("PurchaseSchema: initiated_by is required-nullable, and query_by_conta
   const { initiated_by: _i, ...without } = purchase();
   assertEquals(PurchaseSchema.safeParse(without).success, false);
 });
+
+Deno.test("PurchaseSchema: query_by_contacts also lists every endpoint contact (api-cloudrun#1659)", () => {
+  const C = "testcontact100000000";
+  const E = "testcontact200000000";
+  const base = purchase();
+  const pair = base.destinations[0];
+  const contact = { uid: E, first_name: "Eve", middle_name: null, last_name: null, pronunciation: null, name: "Eve", phones: [] };
+  const named = { ...pair, delivery: { ...pair.delivery, contact } };
+  const paths = (over: Record<string, unknown>) => {
+    const r = PurchaseSchema.safeParse(purchase({ destinations: [named], ...over }));
+    return r.success ? [] : r.error.issues.map((i) => i.path.join("."));
+  };
+  assertEquals(paths({ query_by_contacts: [E] }), [], "an endpoint contact is mirrored");
+  assertEquals(paths({ query_by_contacts: [] }), ["query_by_contacts"], "an endpoint contact the index misses is refused");
+  assertEquals(paths({ initiated_by: { uid: C, name: "Sam" }, query_by_contacts: [E, C] }), []);
+  assertEquals(paths({ initiated_by: { uid: C, name: "Sam" }, query_by_contacts: [C] }), ["query_by_contacts"]);
+  // The shared builder keeps one entry per place a contact appears.
+  assertEquals(paths({ initiated_by: { uid: E, name: "Eve" }, query_by_contacts: [E, E] }), [], "a repeat is not a difference");
+});

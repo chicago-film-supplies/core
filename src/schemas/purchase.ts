@@ -1394,9 +1394,14 @@ export interface Purchase {
    */
   initiated_by: InitiatorRefType | null;
   /**
-   * The contacts this purchase names: today only its initiator, since a
-   * purchase's destinations carry no contact. The reverse index a contact merge
-   * finds documents by. Required and derived (`checkPurchase`).
+   * Every contact this purchase names: each pair endpoint's `contact` and its
+   * initiator — the same derivation as an order's (`buildQueryByContacts`,
+   * `utils/orders.ts`). The reverse index a contact merge finds documents by.
+   * Required and derived (`checkPurchase`). A purchase endpoint is the shared
+   * `DocDestinationEndpoint`, so it may name a contact like an order's, and the
+   * index must see it or a merge deletes a contact the endpoint still names
+   * (api-cloudrun#1659). Compared as a SET: the shared builder keeps a contact
+   * once per place it appears.
    */
   query_by_contacts: string[];
   uid_thread?: string;
@@ -1405,6 +1410,24 @@ export interface Purchase {
   updated_by: ActorRefType;
   created_at: FirestoreTimestampType;
   updated_at: FirestoreTimestampType;
+}
+
+/** Every contact a purchase names: its pairs' endpoint contacts and its initiator. */
+function purchaseContactUids(p: Pick<Purchase, "destinations" | "initiated_by">): string[] {
+  const uids: string[] = [];
+  for (const d of p.destinations) {
+    if (d.delivery.contact) uids.push(d.delivery.contact.uid);
+    if (d.collection?.contact) uids.push(d.collection.contact.uid);
+  }
+  if (p.initiated_by) uids.push(p.initiated_by.uid);
+  return uids;
+}
+
+/** Set equality, duplicates on either side ignored. */
+function sameContactSet(mirror: readonly string[], derived: readonly string[]): boolean {
+  const a = new Set(mirror);
+  const b = new Set(derived);
+  return a.size === b.size && [...a].every((u) => b.has(u));
 }
 
 function sameMembers(mirror: readonly string[], derived: readonly string[]): boolean {
@@ -1444,12 +1467,18 @@ function checkPurchase(p: Purchase, ctx: z.RefinementCtx): void {
     ["query_by_products", p.query_by_products, deriveQueryByProducts(p.items), "the products the items order"],
     ["query_by_orders", p.query_by_orders, deriveQueryByOrders(p.items), "the distinct uid_orders on the subrent items"],
     ["query_by_item_types", p.query_by_item_types, deriveQueryByItemTypes(p.items), "the distinct item types"],
-    ["query_by_contacts", p.query_by_contacts, p.initiated_by ? [p.initiated_by.uid] : [], "the initiating contact"],
   ] as const;
   for (const [key, mirror, derived, what] of mirrors) {
     if (!sameMembers(mirror, derived)) {
       ctx.addIssue({ code: "custom", path: [key], message: `${key} must list exactly ${what}` });
     }
+  }
+  if (!sameContactSet(p.query_by_contacts, purchaseContactUids(p))) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["query_by_contacts"],
+      message: "query_by_contacts must list exactly the endpoint contacts and the initiating contact",
+    });
   }
 
   for (const issue of purchaseTotalsIssues(p.items, p.totals)) ctx.addIssue({ code: "custom", ...issue });
