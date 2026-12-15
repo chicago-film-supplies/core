@@ -49,6 +49,8 @@
 import { z } from "zod";
 import { FirestoreId, XeroId } from "./_uid.ts";
 import { chicagoInstant } from "./_datetime.ts";
+import { COACode, type COACodeType } from "./chart-of-accounts.ts";
+import { PurchaseDocumentOriginEnum, type PurchaseDocumentOriginType } from "./purchase-bill.ts";
 import {
   ActorRef,
   type ActorRefType,
@@ -157,6 +159,23 @@ export interface Settlement {
   date: string;
   date_fs: FirestoreTimestampType;
   reference: string | null;
+  /**
+   * The chart account the money moved through, by CODE as every account
+   * reference in core is: paid from on a payable `payment`, received into on a
+   * receivable one, out of or into on a `refund`. CFS's push sends it to Xero
+   * as the Payment's `Account`, and the in-house ledger will post against it.
+   * Legal only on a type whose contract `carries_ledger_account`; a reversal
+   * moves money back through the account of the row it `reverses`.
+   *
+   * **Absent means UNKNOWN, never a guess**: the row predates the field, when
+   * no operator was asked, or Xero authored the payment and its read did not
+   * say which account. Absent is the ONE spelling of unknown, deliberately not
+   * also `null`: two spellings of one fact are two accepted sets under this
+   * strict schema, and only one of them survives a spread
+   * (`tests/stored-optionality.test.ts`). Optional because every row written
+   * before the field lacks the key, and a legacy row's account stays unknown.
+   */
+  ledger_account?: COACodeType;
 
   // ── grouping, correction ──────────────────────────────────────────
   /** One per operator action — groups a batch payment or a multi-document allocation. */
@@ -177,6 +196,26 @@ export interface Settlement {
    * BankTransactionID, which is both the bill and its payment.
    */
   xero_id: string | null;
+  /**
+   * **Who authored the Xero Payment `xero_id` names** — the bill's `origin`
+   * vocabulary: `pushed` when CFS's push created it and stamped its PaymentID
+   * from Xero's response, `linked` when Xero reported it (a payment someone
+   * made in Xero, a bank-feed match) and a webhook linked or appended the row.
+   * It is what decides whether an operator may reverse the row: a pushed
+   * payment is CFS's to delete in Xero first, a linked one is Xero's fact.
+   *
+   * **Stored, never derived**: a session-keyed row id does not prove CFS made
+   * the payment, because the webhook links a human's Xero payment onto an
+   * operator's unsynced row by amount, and `created_by` has the same flaw.
+   * Unlike a bill's, it is set at LINK time, not creation: a recorded row can
+   * end up adopted by a payment someone else made.
+   *
+   * Absent while `xero_id` is `null` (unsynced), and on every type whose Xero
+   * object is not a Payment. Optional on this strict schema because rows
+   * linked before it existed lack the key; every one of them is `linked`,
+   * since CFS pushed no payment before the field existed.
+   */
+  origin?: PurchaseDocumentOriginType;
   /** Set once by `linkSettlementToXero`, never by a money edit. */
   synced_at: FirestoreTimestampType | null;
   /**
@@ -287,6 +326,26 @@ function checkSettlementContract(s: Settlement, ctx: z.RefinementCtx): void {
     });
   }
 
+  // Only a type moving money through an account may name one.
+  if (!contract.carries_ledger_account && s.ledger_account !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["ledger_account"],
+      message: `a "${s.type}" moves no money through an account of its own; ledger_account must be absent`,
+    });
+  }
+
+  // Authorship is a fact about a linked Xero Payment, so it needs one.
+  if (s.origin !== undefined && (contract.xero_object !== "payment" || s.xero_id === null)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["origin"],
+      message: contract.xero_object !== "payment"
+        ? `a "${s.type}" names no Xero Payment, so it has no origin`
+        : `an unsynced settlement (xero_id null) has no origin yet`,
+    });
+  }
+
   // A COUNT type moves no money (api-cloudrun#1169). Any amount on one would be
   // money that no cents bucket folds — the projection would silently disagree
   // with the journal, and nothing in the identity could see it.
@@ -362,9 +421,11 @@ export const SettlementSchema: z.ZodType<Settlement> = z.strictObject({
   date: chicagoInstant().meta({ serverSortVia: "date_fs", column: true, label: "Date" }),
   date_fs: FirestoreTimestamp,
   reference: z.string().nullable().meta({ column: true, label: "Reference" }),
+  ledger_account: COACode.optional().meta({ column: true, label: "Account" }),
   uuid_session: z.uuid(),
   reverses: FirestoreId.nullable(),
   xero_id: XeroId.nullable(),
+  origin: PurchaseDocumentOriginEnum.optional().meta({ column: true, label: "Origin" }),
   synced_at: FirestoreTimestamp.nullable(),
   legacy_payment_uid: z.string().nullable(),
   version: z.int().min(0).default(0),
@@ -436,6 +497,8 @@ export type CreateSettlementInputType =
     amount_cents: number;
     date: string;
     reference?: string | null;
+    /** The account paid from or into ({@link Settlement.ledger_account}). Optional until every client sends it. */
+    ledger_account?: COACodeType;
     uuid_session: string;
     version: number;
   }
@@ -456,6 +519,8 @@ export type CreateSettlementInputType =
     amount_cents: number;
     date: string;
     reference?: string | null;
+    /** The account refunded from or into ({@link Settlement.ledger_account}). Optional until every client sends it. */
+    ledger_account?: COACodeType;
     uuid_session: string;
     version: number;
   }
@@ -481,6 +546,9 @@ export const CreateSettlementInput: z.ZodType<CreateSettlementInputType> = z.dis
     billing: SettlementBillingRefInput,
     reason: SettlementReasonEnum,
     amount_cents: z.int().positive(),
+    // Optional until the deployed manager sends it; then required (the plan's
+    // Phase 5). A code naming no active payments account is the writer's 400.
+    ledger_account: COACode.optional(),
     ...inputCommon,
   }),
   z.object({
@@ -497,6 +565,7 @@ export const CreateSettlementInput: z.ZodType<CreateSettlementInputType> = z.dis
     credit: SettlementCreditRefInput,
     reason: SettlementReasonEnum,
     amount_cents: z.int().positive(),
+    ledger_account: COACode.optional(),
     ...inputCommon,
   }),
   z.object({

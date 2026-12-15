@@ -19,6 +19,7 @@
   "receivable:billing:edit_counterparty",
   "receivable:billing:push_to_xero",
   "receivable:billing:allocate_credit",
+  "receivable:credit:reverse_settlement",
   "receivable:credit:allocate_credit",
   "receivable:credit:void_credit",
   "receivable:credit:record_refund",
@@ -41,6 +42,7 @@
   "payable:billing:edit_counterparty",
   "payable:billing:push_to_xero",
   "payable:billing:allocate_credit",
+  "payable:credit:reverse_settlement",
   "payable:credit:allocate_credit",
   "payable:credit:void_credit",
   "payable:credit:record_refund"

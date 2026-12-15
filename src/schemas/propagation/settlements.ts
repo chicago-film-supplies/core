@@ -193,7 +193,7 @@ const createSettlementRules: CollectionRule[] = [
     mode: "co-write",
     side: "payable",
     invariant:
-      "An operator records a payment CFS sent against a supplier bill (ruling 134): one `payment` row naming the bill, `xero_id: null`, and the bill's totals folded, in ONE commit conditioned on the bill's version. Recorded in CFS only and never pushed: Xero's payment links it later by amount, through the INVOICE webhook's link arm (`sync-xero-settlement:xero-to-bill-settlements`), so the two never double-count (#412). A `bank_transaction` (card) bill takes no operator payment — it is born paid.",
+      "An operator records a payment CFS sent against a supplier bill: one `payment` row naming the bill and the account it was paid from (`ledger_account`), `xero_id: null`, and the bill's totals folded, in ONE commit conditioned on the bill's version. The push links it to the Payment it creates; if that response is lost, the INVOICE webhook's link arm (`sync-xero-settlement:xero-to-bill-settlements`) links it by amount, so the two never double-count (#412). A `bank_transaction` (card) bill takes no operator payment — it is born paid.",
     transaction: "create-settlement",
     fields: [
       { source: ["amount_cents"], target: ["totals", "amount_paid_cents"], transform: "the journal folded, in the row's commit" },
@@ -207,7 +207,7 @@ const createSettlementRules: CollectionRule[] = [
 const createSettlementTransaction: TransactionDefinition = {
   id: "create-settlement",
   description:
-    "Records a payment against a billing document — an invoice (cash received) or a supplier bill (cash sent): appends the session-keyed settlement row and folds the document's totals and status in one commit conditioned on its version, then converges the derived status onto each linked order or purchase. Pushes nothing to Xero on either side: Xero's own payment links the row when it arrives.",
+    "Records a payment against a billing document — an invoice (cash received) or a supplier bill (cash sent): appends the session-keyed settlement row and folds the document's totals and status in one commit conditioned on its version, then converges the derived status onto each linked order or purchase. After the commit the row is pushed to Xero as a Payment from its `ledger_account` (ruling 134 is superseded: CFS is the operator surface, and Xero follows it). The push reads the document's Xero `Payments[]` first and posts only what CFS's linked rows leave room for, under a deterministic `Idempotency-Key`, because `POST /Payments` creates on every replay; it stamps the response's PaymentID and `origin: \"pushed\"` on the row. A row with no `ledger_account` is never pushed and waits for Xero's own payment to link it, as every row recorded before the push did. On both sides; a document not yet in Xero holds its payments until its own push lands.",
   steps: [
     "create-settlement:settlement-to-invoice",
     "update-invoice:status-to-orders",
@@ -338,7 +338,7 @@ const reverseSettlementRules: CollectionRule[] = [
 const reverseSettlementTransaction: TransactionDefinition = {
   id: "reverse-settlement",
   description:
-    "Retracts one settlement of either side: appends its reverser and re-folds the billing document's totals and status — and, for a credit allocation, the credit's remaining balance — in ONE commit conditioned on every written document's version, then converges the status onto each linked order or purchase. A credit allocation Xero holds is removed there after the commit, on both sides (billing ruling 256): a customer credit note's, or a supplier credit's. One that matches no single Xero allocation is reported for a person to resolve, and until it is, a bill's reconcile does not append that amount again. Reopening a closed $0 document is this transaction on its `closure` row.",
+    "Retracts one settlement of either side. A payment CFS pushed to Xero (`origin: \"pushed\"`) is deleted there FIRST, and a Xero refusal leaves CFS unchanged; a payment Xero authored is refused, since it is removed in Xero and reaped by the webhook. Then it appends its reverser and re-folds the billing document's totals and status — and, for a credit allocation, the credit's remaining balance — in ONE commit conditioned on every written document's version, then converges the status onto each linked order or purchase. A credit allocation Xero holds is removed there after the commit, on both sides (billing ruling 256): a customer credit note's, or a supplier credit's. One that matches no single Xero allocation is reported for a person to resolve, and until it is, a bill's reconcile does not append that amount again. Reopening a closed $0 document is this transaction on its `closure` row.",
   steps: [
     "reverse-settlement:reverser-to-invoice",
     "reverse-settlement:release-to-credit-note",
@@ -464,7 +464,7 @@ const syncXeroSettlementRules: CollectionRule[] = [
     mode: "co-write",
     side: "payable",
     invariant:
-      "The payable twin, one writer: the payments and supplier-credit allocations Xero reports on a tracked ACCPAY are reconciled INTO the journal. A payment an operator recorded unlinked is LINKED by amount (ruling 134 — without this arm an operator payment plus Xero's would be the #412 double-apply); an unseen one is appended, keyed (bill, PaymentID, generation); a linked one Xero no longer lists is reaped by its `payment_reversal`. A credit allocation is reconciled as one aggregate per (bill, credit) against CFS's live `credit` rows: unlinked CFS allocations that fit are linked, a remaining excess appended, a shortfall reaps linked rows — an unlinked row is never reaped. The reap needs the `Payments` key PRESENT, and a `bank_transaction` (card) bill takes no Payment reap: its born-paid row's `xero_id` is the SPEND, which Xero never lists as a Payment.",
+      "The payable twin, one writer: the payments and supplier-credit allocations Xero reports on a tracked ACCPAY are reconciled INTO the journal. A payment an operator recorded unlinked is LINKED by amount, stamped `origin: \"linked\"` because CFS cannot tell its own lost push from a payment someone made in Xero (without this arm an operator payment plus Xero's would be the #412 double-apply; it is also the backstop for a push whose response was lost); an unseen one is appended, keyed (bill, PaymentID, generation); a linked one Xero no longer lists is reaped by its `payment_reversal`. A credit allocation is reconciled as one aggregate per (bill, credit) against CFS's live `credit` rows: unlinked CFS allocations that fit are linked, a remaining excess appended, a shortfall reaps linked rows — an unlinked row is never reaped. The reap needs the `Payments` key PRESENT, and a `bank_transaction` (card) bill takes no Payment reap: its born-paid row's `xero_id` is the SPEND, which Xero never lists as a Payment.",
     enforced_by: [BILL_PAYMENT_SYNCED, BILL_PAYMENT_REAPED, XERO_CREDIT_FOLDED],
     transaction: "sync-xero-settlement",
     fields: [

@@ -403,7 +403,7 @@ const recordCreditNoteRefundRules: CollectionRule[] = [
 const recordCreditNoteRefundTransaction: TransactionDefinition = {
   id: "record-credit-note-refund",
   description:
-    "An operator records that a credit's balance was refunded in cash — a customer credit note paid back to the customer, or a supplier credit paid back by the supplier (ruling 134): appends a session-keyed `refund` settlement naming the credit and no billing document, and folds the credit's remaining balance and status in one commit. Touches no billing document. Pushes nothing to Xero — the CREDITNOTE webhook links the row to Xero's payment when it arrives.",
+    "An operator records that a credit's balance was refunded in cash — a customer credit note paid back to the customer, or a supplier credit paid back by the supplier: appends a session-keyed `refund` settlement naming the credit, the account the money moved through (`ledger_account`) and no billing document, and folds the credit's remaining balance and status in one commit. Touches no billing document. After the commit the refund is pushed to Xero as a Payment against the credit note, read-before-write and idempotency-keyed exactly as a billing payment (ruling 134 is superseded), stamping its PaymentID and `origin: \"pushed\"`; the CREDITNOTE webhook links it by amount if that response is lost. A refund with no `ledger_account` is never pushed.",
   steps: [
     "record-credit-note-refund:refund-to-settlements",
     "record-credit-note-refund:settlements-to-credit-note",
@@ -422,7 +422,7 @@ const syncXeroCreditNoteRefundsRules: CollectionRule[] = [
     mode: "co-write",
     side: "receivable",
     invariant:
-      "Xero is the authority on payments, so the note's `Payments[]` is reconciled INTO the journal in three passes, the shape of `sync-xero-settlement`: a PaymentID already on a row moves nothing; an operator-recorded refund (`xero_id: null`) matching by amount is LINKED, moving no money because it already moved; an unseen payment is appended as a `refund`. A Xero-LINKED refund Xero no longer reports is reaped by appending a `refund_reversal` (`source_retracted`) — only when the `Payments` key is PRESENT on the response, because an absent key is not evidence of absence.",
+      "Xero is the authority on payments, so the note's `Payments[]` is reconciled INTO the journal in three passes, the shape of `sync-xero-settlement`: a PaymentID already on a row moves nothing; an operator-recorded refund (`xero_id: null`) matching by amount is LINKED with `origin: \"linked\"`, moving no money because it already moved; an unseen payment is appended as a `refund`. A Xero-LINKED refund Xero no longer reports is reaped by appending a `refund_reversal` (`source_retracted`) — only when the `Payments` key is PRESENT on the response, because an absent key is not evidence of absence.",
     enforced_by: [CREDIT_NOTE_REMAINING_FOLD],
     transaction: "sync-xero-credit-note-refunds",
     fields: [
@@ -499,7 +499,7 @@ const reverseCreditNoteRefundRules: CollectionRule[] = [
 const reverseCreditNoteRefundTransaction: TransactionDefinition = {
   id: "reverse-credit-note-refund",
   description:
-    "An operator retracts an unlinked cash refund they recorded by mistake, on either side: appends a `refund_reversal` and gives the credit back to the credit document. Refused for a refund Xero has linked — that one is removed in Xero and reaped by the webhook. Touches no billing document and pushes nothing to Xero.",
+    "An operator retracts a cash refund CFS authored, on either side: one not yet in Xero, or one CFS pushed (`origin: \"pushed\"`), whose Payment is deleted in Xero FIRST — a Xero refusal leaves CFS unchanged. Then it appends a `refund_reversal` and gives the credit back to the credit document. Refused for a refund Xero authored — that one is removed in Xero and reaped by the webhook. The refusal is the action catalog's (`reverse_settlement` on the credit role). Touches no billing document.",
   steps: [
     "reverse-credit-note-refund:reverser-to-settlements",
     "reverse-credit-note-refund:settlements-to-credit-note",
@@ -687,7 +687,8 @@ const voidCreditNoteFromXeroTransaction: TransactionDefinition = {
 // `propagation/purchases.ts` (`allocate-purchase-credit`,
 // `reverse-purchase-credit-allocation`, `settle-purchase-credit`) collapsed into
 // these with the services (ruling 49); a supplier's cash refund gained an
-// operator record (ruling 134), linked by the CREDITNOTE webhook as AR's is.
+// operator record, pushed to Xero as AR's is (ruling 134, which kept it
+// CFS-only, is superseded).
 
 /** An operator allocation of a supplier credit, asserted on both folds and a replay. */
 const PURCHASE_CREDIT_ALLOCATED: EnforcementRef = {
@@ -759,7 +760,7 @@ const purchaseCreditRefundRules: CollectionRule[] = [
     mode: "co-write",
     side: "payable",
     invariant:
-      "An operator records that a supplier paid a credit back in cash (ruling 134): ONE `refund` row naming the supplier credit and no bill, `xero_id: null`, session-keyed. Recorded in CFS only and never pushed; the CREDITNOTE webhook links it to Xero's `APCREDITPAYMENT` by amount, and an unlinked refund is never reaped.",
+      "An operator records that a supplier paid a credit back in cash: ONE `refund` row naming the supplier credit, the account it was paid into (`ledger_account`) and no bill, `xero_id: null`, session-keyed. The push creates Xero's `APCREDITPAYMENT` and links it; the CREDITNOTE webhook links it by amount if that response is lost, and an unlinked refund is never reaped.",
     enforced_by: [SUPPLIER_REFUND_FOLDED],
     transaction: "record-credit-note-refund",
     fields: [

@@ -123,7 +123,7 @@ export const DOCUMENT_ACTIONS: Readonly<Record<DocumentActionId, DocumentActionD
   void: { roles: ["billing"], per_line: false, description: "Void a billing document nothing is paid, credited or raised against." },
   close: { roles: ["billing"], per_line: false, description: "Mark a $0 billing document paid (a closure row)." },
   add_payment: { roles: ["billing"], per_line: false, description: "Record a payment, up to the amount due." },
-  reverse_settlement: { roles: ["billing"], per_line: false, description: "Reverse one settlement row, a closure included." },
+  reverse_settlement: { roles: ["billing", "credit"], per_line: false, description: "Reverse one settlement row: on a billing document any of its rows, a closure included; on a credit, a cash refund." },
   edit_items: { roles: ["billing", "initiator"], per_line: false, description: "Edit lines; each field class freezes per its role's freeze table." },
   edit_date: { roles: ["billing"], per_line: false, description: "Change the document date." },
   edit_counterparty: { roles: ["billing"], per_line: false, description: "Re-address the document to another customer or supplier." },

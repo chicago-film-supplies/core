@@ -27,7 +27,7 @@
  *
  * 1. 🔴 **Operator policy is not legality.** The `assert*` functions belong on
  *    operator routes only — never on the Xero webhook, the reap, void-from-cancel
- *    or a status derivation. Xero is the authority on payments.
+ *    or a status derivation. Xero is the authority on the payments it reports.
  * 2. **Fail closed.** Every offer context is REQUIRED: an absent list used to read as
  *    "nothing billed" (and offered a removal) or "unknown" (and offered a remainder
  *    the server then refused). A status outside the vocabulary offers nothing.
@@ -173,7 +173,8 @@ export interface ActionSide {
    * beside having money due. A payable card bill (`xero_document:
    * "bank_transaction"`) is born paid by its bank transaction: it has no Xero
    * ACCPAY to pay or allocate against, and an edit that leaves a balance on it
-   * is a diff for the operator, not a payment to record (ruling 134).
+   * is a diff for the operator, not a payment to record, and its born-paid
+   * row is undone by voiding the bill, never reversed alone.
    */
   takesSettlement(doc: object): boolean;
   /**
@@ -460,8 +461,8 @@ export interface BillingOfferDocuments {
   payable: OfferBillingCore & Pick<PurchaseBill, "origin" | "xero_document">;
 }
 
-/** A settlement row as `reverse_settlement` reads it. */
-export type OfferSettlement = Pick<Settlement, "uid" | "type" | "reverses" | "xero_id">;
+/** A settlement row as `reverse_settlement` reads it. `origin` is who authored its Xero Payment. */
+export type OfferSettlement = Pick<Settlement, "uid" | "type" | "reverses" | "xero_id" | "origin">;
 
 /**
  * One initiator a billing document bills, with EVERY billing and credit document
@@ -489,23 +490,37 @@ export interface BillingOfferContext<S extends Side> {
 /**
  * Is `row` reversible by an operator? `null` when it is, else why not — read
  * off the row's CONTRACT, never its type literal, so a payable row is refused
- * exactly as its receivable twin is (F15 item 4).
+ * exactly as its receivable twin is (F15 item 4), and a refund on a credit
+ * exactly as a payment on a billing document.
+ *
+ * `takesSettlement` is the settled document's {@link ActionSide.takesSettlement}:
+ * `false` on a card bill, whose born-paid row is undone by voiding the bill.
+ * A credit always takes its refund, so the credit role passes `true`.
  */
-function reversalRefusal(row: OfferSettlement, rows: readonly OfferSettlement[]): string | null {
+function reversalRefusal(
+  row: OfferSettlement,
+  rows: readonly OfferSettlement[],
+  takesSettlement: boolean,
+): string | null {
   const contract = (SETTLEMENT_CONTRACTS as Record<string, SettlementContract | undefined>)[row.type];
   if (!contract) return `settlement ${row.uid} has an unknown type "${row.type}"`;
   if (contract.reverses === "required") return `settlement ${row.uid} is itself a reversal`;
   if (rows.some((r) => r.reverses === row.uid)) return `settlement ${row.uid} is already reversed`;
-  // Xero is the authority on payments and refunds: CFS pushes nothing for their
-  // reversal, so reversing a linked one here would leave the two disagreeing. A
-  // Xero-linked CREDIT allocation is different: its reversal pushes the
-  // allocation DELETE, step one of voiding a credit.
+  // A payment or refund Xero holds. CFS reverses one only where CFS AUTHORED
+  // the Xero Payment (`origin: "pushed"`): the reversal deletes it in Xero
+  // first. One Xero authored (`linked`, a payment someone made in Xero or a
+  // bank-feed match) is Xero's fact, removed there and reaped by the webhook.
+  // A row Xero has not linked yet is CFS's alone and reversible here.
   //
-  // A born-paid card bill's payment is refused here too: its `xero_id` is the
-  // SPEND's BankTransactionID (ruling 129), so it reads as linked, and it is
-  // undone by voiding the bill (its SPEND deleted in Xero), never alone.
+  // A born-paid card bill's payment is refused whoever authored it: its
+  // `xero_id` is the SPEND's BankTransactionID (ruling 129), and it is undone
+  // by voiding the bill (its SPEND deleted in Xero), never alone.
+  //
+  // A Xero-linked CREDIT allocation is not a Payment, and its reversal pushes
+  // the allocation DELETE, step one of voiding a credit.
   if (contract.xero_object === "payment" && row.xero_id !== null) {
-    return `settlement ${row.uid} is a Xero payment; it is reversed in Xero, not here`;
+    if (!takesSettlement) return `settlement ${row.uid} is a card bill's payment; it is undone by voiding the bill`;
+    if (row.origin !== "pushed") return `settlement ${row.uid} is a payment made in Xero; it is reversed in Xero, not here`;
   }
   // Un-voiding is a recovery with two acts, never one row's reversal.
   if (contract.sums_into === "amount_void_cents") return `settlement ${row.uid} is a void; it is undone by recovery, not by reversal`;
@@ -1047,7 +1062,7 @@ export function billingActionsFor<S extends Side>(
   }
   if (sideOffers(side, "billing", "reverse_settlement")) {
     for (const row of ctx.settlements) {
-      if (reversalRefusal(row, ctx.settlements) !== null) continue;
+      if (reversalRefusal(row, ctx.settlements, ACTION_SIDES[side].takesSettlement(doc)) !== null) continue;
       offers.push({ key: `reverse_settlement:${row.uid}`, action: "reverse_settlement", uid_settlement: row.uid });
     }
   }
@@ -1120,7 +1135,7 @@ export function assertBillingAction<S extends Side>(
     case "reverse_settlement": {
       const row = request.settlements.find((r) => r.uid === request.uid_settlement) ??
         refuse(`settlement ${request.uid_settlement} is not on this ${noun}`);
-      return why(reversalRefusal(row, request.settlements));
+      return why(reversalRefusal(row, request.settlements, ACTION_SIDES[side].takesSettlement(doc)));
     }
     case "void":
       return why(voidRefusal(side, doc, request.credits, request.initiators));
@@ -1145,8 +1160,12 @@ export interface AllocationTargets {
   payable: { status: InvoiceStatusType; totals: { amount_due_cents: number }; counterparty: { uid: string } } & Pick<PurchaseBill, "xero_document">;
 }
 
-/** A settlement row drawing on a credit, as the credit's offers read it. */
-export type OfferCreditRow = Pick<Settlement, "uid" | "type" | "reverses">;
+/**
+ * A settlement row drawing on a credit, as the credit's offers read it: an
+ * allocation or a refund, and their reversals. `xero_id` and `origin` decide
+ * whether a refund is reversible here (`reverse_settlement`).
+ */
+export type OfferCreditRow = OfferSettlement;
 
 /** What {@link creditActionsFor} needs that the credit alone does not carry. */
 export interface CreditOfferContext<S extends Side> {
@@ -1212,6 +1231,9 @@ function refundRefusal(side: Side, credit: { status: string; remaining_credit_ce
  *   owes something and shares the counterparty. `max_cents` is the remaining
  *   credit, capped by the target's due.
  * - `record_refund` — credit-level only (no target), credit left.
+ * - `reverse_settlement` — one offer per reversible REFUND row
+ *   ({@link reversalRefusal}, the billing role's rule). An allocation is
+ *   reversed from the billing document it settles, so it is not offered here.
  */
 export function creditActionsFor<S extends Side>(
   side: S,
@@ -1231,14 +1253,27 @@ export function creditActionsFor<S extends Side>(
     offer("allocate_credit", { max_cents: max });
   }
   if (ctx.target === null && refundRefusal(side, credit) === null) offer("record_refund", { max_cents: credit.remaining_credit_cents });
+  if (sideOffers(side, "credit", "reverse_settlement")) {
+    for (const row of ctx.allocations) {
+      if (!settlesCredit(row) || reversalRefusal(row, ctx.allocations, true) !== null) continue;
+      offers.push({ key: `reverse_settlement:${row.uid}`, action: "reverse_settlement", uid_settlement: row.uid });
+    }
+  }
   return offers;
+}
+
+/** Does this row settle the credit itself (a refund or its reversal), rather than a billing document? */
+function settlesCredit(row: OfferCreditRow): boolean {
+  return (SETTLEMENT_CONTRACTS as Record<string, SettlementContract | undefined>)[row.type]?.settles === "credit";
 }
 
 /** What an operator route asks to do to a credit. */
 export type CreditActionRequest<S extends Side> =
   | { action: "void_credit"; allocations: readonly OfferCreditRow[] }
   | { action: "allocate_credit"; amount_cents: number; target: AllocationTargets[S] | null }
-  | { action: "record_refund"; amount_cents: number };
+  | { action: "record_refund"; amount_cents: number }
+  /** A refund row and any row that names it — never the whole list (module doc). */
+  | { action: "reverse_settlement"; uid_settlement: string; settlements: readonly OfferCreditRow[] };
 
 /** Refuse a credit action the catalog does not offer, or one past its limit. Operator routes only. */
 export function assertCreditAction<S extends Side>(side: S, credit: CreditOfferDocuments[S], request: CreditActionRequest<S>): void {
@@ -1261,6 +1296,14 @@ export function assertCreditAction<S extends Side>(side: S, credit: CreditOfferD
       if (request.amount_cents > credit.remaining_credit_cents) {
         refuse(`a refund of ${request.amount_cents} cents exceeds ${credit.remaining_credit_cents} cents of remaining credit`);
       }
+      return;
+    }
+    case "reverse_settlement": {
+      const row = request.settlements.find((r) => r.uid === request.uid_settlement) ??
+        refuse(`settlement ${request.uid_settlement} is not on this ${noun}`);
+      if (!settlesCredit(row)) refuse(`settlement ${row.uid} settles a billing document; reverse it from there`);
+      const why = reversalRefusal(row, request.settlements, true);
+      if (why !== null) refuse(why);
       return;
     }
     case "allocate_credit": {

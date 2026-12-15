@@ -2676,6 +2676,7 @@ interface ChartOfAccounts {
   class: COAClassType;
   status: COAStatusType;
   xero_id: string | null;
+  enable_payments?: boolean;
   description?: string;
   version: number;
   created_by: ActorRefType;
@@ -15413,9 +15414,11 @@ interface Settlement {
   date: string;
   date_fs: FirestoreTimestampType;
   reference: string | null;
+  ledger_account?: COACodeType;
   uuid_session: string;
   reverses: string | null;
   xero_id: string | null;
+  origin?: PurchaseDocumentOriginType;
   synced_at: FirestoreTimestampType | null;
   legacy_payment_uid: string | null;
   version: number;
@@ -15480,6 +15483,7 @@ interface SettlementContract {
   sums_into: "amount_paid_cents" | "amount_credited_cents" | "amount_void_cents" | null;
   counts_into: "closure_count" | null;
   reverses: "required" | "forbidden";
+  carries_ledger_account: boolean;
 }
 ```
 
@@ -24258,6 +24262,7 @@ interface SettlementContract {
   sums_into: "amount_paid_cents" | "amount_credited_cents" | "amount_void_cents" | null;
   counts_into: "closure_count" | null;
   reverses: "required" | "forbidden";
+  carries_ledger_account: boolean;
 }
 ```
 
@@ -26998,6 +27003,7 @@ interface ChartOfAccounts {
   class: COAClassType;
   status: COAStatusType;
   xero_id: string | null;
+  enable_payments?: boolean;
   description?: string;
   version: number;
   created_by: ActorRefType;
@@ -35394,9 +35400,11 @@ interface Settlement {
   date: string;
   date_fs: FirestoreTimestampType;
   reference: string | null;
+  ledger_account?: COACodeType;
   uuid_session: string;
   reverses: string | null;
   xero_id: string | null;
+  origin?: PurchaseDocumentOriginType;
   synced_at: FirestoreTimestampType | null;
   legacy_payment_uid: string | null;
   version: number;
@@ -48337,7 +48345,7 @@ holds all of `src/` to `SIDE_FREE_FILES`, so a `side ===` here fails the suite.
 
 1. 🔴 **Operator policy is not legality.** The `assert*` functions belong on
    operator routes only — never on the Xero webhook, the reap, void-from-cancel
-   or a status derivation. Xero is the authority on payments.
+   or a status derivation. Xero is the authority on the payments it reports.
 2. **Fail closed.** Every offer context is REQUIRED: an absent list used to read as
    "nothing billed" (and offered a removal) or "unknown" (and offered a remainder
    the server then refused). A status outside the vocabulary offers nothing.
@@ -48512,7 +48520,7 @@ interface CappedCreditLine {
 What an operator route asks to do to a credit.
 
 ```ts
-type CreditActionRequest = typeLiteral | typeLiteral | typeLiteral;
+type CreditActionRequest = typeLiteral | typeLiteral | typeLiteral | typeLiteral;
 ```
 
 ### `CreditOfferContext`
@@ -48741,10 +48749,12 @@ interface OfferBillingCore {
 
 ### `OfferCreditRow`
 
-A settlement row drawing on a credit, as the credit's offers read it.
+A settlement row drawing on a credit, as the credit's offers read it: an
+allocation or a refund, and their reversals. `xero_id` and `origin` decide
+whether a refund is reversible here (`reverse_settlement`).
 
 ```ts
-type OfferCreditRow = Pick<Settlement, "uid" | "type" | "reverses">;
+type OfferCreditRow = OfferSettlement;
 ```
 
 ### `OfferInitiatorDocuments`
@@ -48778,10 +48788,10 @@ interface OfferRow {
 
 ### `OfferSettlement`
 
-A settlement row as `reverse_settlement` reads it.
+A settlement row as `reverse_settlement` reads it. `origin` is who authored its Xero Payment.
 
 ```ts
-type OfferSettlement = Pick<Settlement, "uid" | "type" | "reverses" | "xero_id">;
+type OfferSettlement = Pick<Settlement, "uid" | "type" | "reverses" | "xero_id" | "origin">;
 ```
 
 ### `OverbillingCreditRequest`
@@ -48924,6 +48934,9 @@ Why `doc` may not be marked paid at $0, or `null` when it may — one rule for a
   owes something and shares the counterparty. `max_cents` is the remaining
   credit, capped by the target's due.
 - `record_refund` — credit-level only (no target), credit left.
+- `reverse_settlement` — one offer per reversible REFUND row
+  ({@link reversalRefusal}, the billing role's rule). An allocation is
+  reversed from the billing document it settles, so it is not offered here.
 
 ### `creditParts(billing: Pick<OfferBillingCore, "uid" | "items">, path: readonly string[], n: number, credits: readonly indexedAccess[]): CreditPart[]`
 

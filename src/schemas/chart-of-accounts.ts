@@ -103,6 +103,20 @@ export interface ChartOfAccounts {
    * `xero_id`. Same rule, same reason.
    */
   xero_id: string | null;
+  /**
+   * Xero's `EnablePaymentsToAccount`: whether a payment or a refund may be
+   * paid from or into this account. True on every `Bank` account; on another
+   * type only when an advisor switched it on in Xero (a rewards or gift-card
+   * account). The operator's **Paid from** / **Refunded to** list is the active
+   * accounts where it is true, and a settlement's `ledger_account` must name
+   * one.
+   *
+   * **Absent means NOT YET MIRRORED, never `false`.** Every document written
+   * before the reconcile learned this field lacks the key, so a reader treats
+   * absence as unknown and offers nothing it cannot confirm. Optional until
+   * the scheduled sync has stated it on every document.
+   */
+  enable_payments?: boolean;
   description?: string;
   version: number;
   created_by: ActorRefType;
@@ -120,6 +134,7 @@ export const ChartOfAccountsSchema: z.ZodType<ChartOfAccounts> = z.strictObject(
   class: COAClass.meta({ column: true, label: "Class" }),
   status: COAStatus.meta({ column: true, label: "Status" }),
   xero_id: XeroId.nullable(),
+  enable_payments: z.boolean().optional().meta({ column: true, label: "Takes Payments" }),
   description: z.string().optional(),
   // `default_tax_profile` was removed here (api-cloudrun#435). It had one
   // writer (`scripts/reconcile-chart-of-accounts.ts`) and **zero readers**, was

@@ -300,7 +300,8 @@ Deno.test("D1 add_payment: accepts_payment and something due, capped at the amou
 Deno.test("D2 reverse_settlement: one offer per reversible row", () => {
   const rows = [
     row("pay", "payment"),
-    row("xpay", "payment", { xero_id: "x-1" }),
+    row("xpay", "payment", { xero_id: "x-1", origin: "linked" }),
+    row("ppay", "payment", { xero_id: "x-2", origin: "pushed" }),
     row("cred", "credit"),
     row("clo", "closure"),
     row("vd", "void"),
@@ -313,12 +314,13 @@ Deno.test("D2 reverse_settlement: one offer per reversible row", () => {
     .map((o) => [o.key, o.uid_settlement]);
   assertEquals(offered, [
     ["reverse_settlement:pay", "pay"],
+    ["reverse_settlement:ppay", "ppay"],
     ["reverse_settlement:cred", "cred"],
     ["reverse_settlement:clo", "clo"],
   ]);
   const refuse = (uid: string, msg: string) =>
     assertThrows(() => assertInvoiceAction(invoice("issued"), { settlements: rows }, { action: "reverse_settlement", uid_settlement: uid }), InvoiceActionRefusal, msg);
-  refuse("xpay", "Xero payment");
+  refuse("xpay", "made in Xero");
   refuse("vd", "void");
   refuse("rev", "itself a reversal");
   refuse("done", "already reversed");
@@ -557,12 +559,30 @@ Deno.test("credit-note actions sweep the status vocabulary", () => {
     assertEquals(has(offers, "allocate_credit"), CREDIT_NOTE_STATUS_CONTRACTS[status].accepts_allocation, status);
     assertEquals(has(offers, "record_refund"), CREDIT_NOTE_STATUS_CONTRACTS[status].accepts_allocation, status);
   }
+  // A refund row's reversal is offered from the credit, whatever its status.
+  const refunded = creditNoteActionsFor(cn("applied", 0), { allocations: [{ uid: "r", type: "refund", reverses: null, xero_id: null }] });
+  refunded.forEach((o) => seen.add(o.action));
   assertEquals(unreached("credit", seen), []);
 });
 
+Deno.test("a cash refund is reversed from the credit note while CFS authored it (pushed or unsynced), never once Xero did", () => {
+  const refund = (o: Partial<OfferSettlement> = {}): OfferSettlement => ({ uid: "r", type: "refund", reverses: null, xero_id: null, ...o });
+  const offered = (rows: OfferSettlement[]) =>
+    creditNoteActionsFor(cn("applied", 0), { allocations: rows }).filter((o) => o.action === "reverse_settlement").map((o) => o.uid_settlement);
+  assertEquals(offered([refund()]), ["r"], "unsynced");
+  assertEquals(offered([refund({ xero_id: "x", origin: "pushed" })]), ["r"], "pushed");
+  assertEquals(offered([refund({ xero_id: "x", origin: "linked" })]), [], "made in Xero");
+  assertEquals(offered([refund({ xero_id: "x" })]), [], "linked with no origin fails closed");
+  const assertReverse = (rows: OfferSettlement[]) =>
+    cat.assertCreditAction("receivable", { uid: "cn", ...cn("applied", 0) }, { action: "reverse_settlement", uid_settlement: "r", settlements: rows });
+  assertReverse([refund({ xero_id: "x", origin: "pushed" })]);
+  assertThrows(() => assertReverse([refund({ xero_id: "x", origin: "linked" })]), DocumentActionRefusal, "made in Xero");
+  assertThrows(() => assertReverse([refund(), { uid: "rr", type: "refund_reversal", reverses: "r", xero_id: null }]), DocumentActionRefusal, "already reversed");
+});
+
 Deno.test("D4 void_credit_note: not while an allocation is live", () => {
-  const live = [{ uid: "a1", type: "credit" as const, reverses: null }];
-  const retracted = [...live, { uid: "a1r", type: "credit_reversal" as const, reverses: "a1" }];
+  const live = [{ uid: "a1", type: "credit" as const, reverses: null, xero_id: null }];
+  const retracted = [...live, { uid: "a1r", type: "credit_reversal" as const, reverses: "a1", xero_id: null }];
   assertEquals(has(creditNoteActionsFor(cn("applied", 0), { allocations: live }), "void_credit"), false);
   assertEquals(has(creditNoteActionsFor(cn("issued"), { allocations: retracted }), "void_credit"), true);
   assertThrows(() => assertCreditNoteAction(cn("applied", 0), { allocations: live }, { action: "void_credit" }), InvoiceActionRefusal, "live allocation");
@@ -589,8 +609,8 @@ Deno.test("D5/D6 allocate_credit_note: credit left, an invoice that accepts paym
 });
 
 Deno.test("void_credit_note: not while a refund is live (api-cloudrun#1207)", () => {
-  const live = [{ uid: "r1", type: "refund" as const, reverses: null }];
-  const reaped = [...live, { uid: "r1r", type: "refund_reversal" as const, reverses: "r1" }];
+  const live = [{ uid: "r1", type: "refund" as const, reverses: null, xero_id: null }];
+  const reaped = [...live, { uid: "r1r", type: "refund_reversal" as const, reverses: "r1", xero_id: null }];
   assertEquals(has(creditNoteActionsFor(cn("applied", 0), { allocations: live }), "void_credit"), false);
   assertEquals(has(creditNoteActionsFor(cn("issued"), { allocations: reaped }), "void_credit"), true);
   assertThrows(() => assertCreditNoteAction(cn("applied", 0), { allocations: live }, { action: "void_credit" }), InvoiceActionRefusal, "live refund");

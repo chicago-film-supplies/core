@@ -344,14 +344,14 @@ Deno.test("supplier credit: void only while nothing has drawn on it, read off it
   const keysOf = (c: cat.CreditOfferDocuments["payable"], allocations: cat.OfferCreditRow[]) =>
     cat.creditActionsFor("payable", c, { allocations, target: null }).map((o) => o.key);
   // The payable twin of AR's rule: no live allocation, no live refund; an
-  // operator records a supplier's cash refund as on AR (ruling 134).
+  // operator records a supplier's cash refund as on AR.
   assertEquals(keysOf(credit("issued", 1000), []), ["void_credit", "allocate_credit", "record_refund"]);
-  assertEquals(keysOf(credit("issued", 999), [{ uid: "a", type: "credit", reverses: null }]), ["allocate_credit", "record_refund"]);
+  assertEquals(keysOf(credit("issued", 999), [{ uid: "a", type: "credit", reverses: null, xero_id: null }]), ["allocate_credit", "record_refund"]);
   assertEquals(
-    keysOf(credit("issued", 1000), [{ uid: "a", type: "credit", reverses: null }, { uid: "r", type: "credit_reversal", reverses: "a" }]),
+    keysOf(credit("issued", 1000), [{ uid: "a", type: "credit", reverses: null, xero_id: null }, { uid: "r", type: "credit_reversal", reverses: "a", xero_id: null }]),
     ["void_credit", "allocate_credit", "record_refund"],
   );
-  assertEquals(keysOf(credit("issued", 999), [{ uid: "a", type: "refund", reverses: null }]), ["allocate_credit", "record_refund"]);
+  assertEquals(keysOf(credit("issued", 999), [{ uid: "a", type: "refund", reverses: null, xero_id: null }]), ["allocate_credit", "record_refund", "reverse_settlement:a"]);
   assertEquals(keysOf(credit("void", 1000), []), []);
   cat.assertCreditAction("payable", credit("issued", 1000), { action: "record_refund", amount_cents: 1000 });
   assertThrows(
@@ -431,23 +431,66 @@ Deno.test("a $0 bill offers Mark Paid until it is closed, then the closure's rev
   assertPurchaseBillAction(zero(), { action: "close" });
   assertThrows(() => assertPurchaseBillAction(voidBill("a", []), { action: "close" }), InvoiceActionRefusal, "totalling $0");
   // A payment row is reversed here exactly as an invoice's is (6e-0b3): an
-  // operator's unlinked record is reversible, a Xero-linked one is not — and a
-  // card bill's born-paid row carries the SPEND's id (ruling 129), so it reads
-  // linked and is refused rather than offered.
+  // operator's unsynced record is reversible, and so is one CFS pushed to Xero
+  // (its reversal deletes the Payment there first); one Xero authored is not.
   const unlinked = [{ uid: "p", type: "payment" as const, reverses: null, xero_id: null }];
   cat.assertBillingAction("payable", asBill(zero(1)), { action: "reverse_settlement", uid_settlement: "p", settlements: unlinked });
-  const bornPaid = [{ uid: "p", type: "payment" as const, reverses: null, xero_id: "d2f3c1a0-0000-4000-8000-000000000001" }];
+  const XID = "d2f3c1a0-0000-4000-8000-000000000001";
+  const madeInXero = [{ uid: "p", type: "payment" as const, reverses: null, xero_id: XID, origin: "linked" as const }];
   assertThrows(
-    () => cat.assertBillingAction("payable", asBill(zero(1)), { action: "reverse_settlement", uid_settlement: "p", settlements: bornPaid }),
+    () => cat.assertBillingAction("payable", asBill(zero(1)), { action: "reverse_settlement", uid_settlement: "p", settlements: madeInXero }),
     DocumentActionRefusal,
-    "Xero payment",
+    "made in Xero",
   );
-  const offersFor = (row: cat.OfferSettlement) =>
-    cat.billingActionsFor("payable", asBill(voidBill("a", [])), { settlements: [row], credits: [], initiators: [], xero_sync_status: "in_sync" })
+  const pushed = [{ uid: "p", type: "payment" as const, reverses: null, xero_id: XID, origin: "pushed" as const }];
+  cat.assertBillingAction("payable", asBill(zero(1)), { action: "reverse_settlement", uid_settlement: "p", settlements: pushed });
+  // A card bill's born-paid row carries the SPEND's id (ruling 129). It is
+  // undone by voiding the bill, whoever authored it — pushed included.
+  const card = asBill(voidBill("a", [], { xero_document: "bank_transaction" }));
+  for (const origin of ["pushed", "linked"] as const) {
+    assertThrows(
+      () =>
+        cat.assertBillingAction("payable", card, {
+          action: "reverse_settlement",
+          uid_settlement: "p",
+          settlements: [{ uid: "p", type: "payment", reverses: null, xero_id: XID, origin }],
+        }),
+      DocumentActionRefusal,
+      "voiding the bill",
+    );
+  }
+  const offersFor = (row: cat.OfferSettlement, bill = voidBill("a", [])) =>
+    cat.billingActionsFor("payable", asBill(bill), { settlements: [row], credits: [], initiators: [], xero_sync_status: "in_sync" })
       .some((o) => o.action === "reverse_settlement");
   assertEquals(offersFor({ uid: "r", type: "payment", reverses: null, xero_id: null }), true, "an unlinked payment");
-  assertEquals(offersFor({ uid: "r", type: "payment", reverses: null, xero_id: "x" }), false, "a linked payment");
+  assertEquals(offersFor({ uid: "r", type: "payment", reverses: null, xero_id: "x", origin: "pushed" }), true, "a payment CFS pushed");
+  assertEquals(offersFor({ uid: "r", type: "payment", reverses: null, xero_id: "x", origin: "linked" }), false, "a payment made in Xero");
+  assertEquals(offersFor({ uid: "r", type: "payment", reverses: null, xero_id: "x" }), false, "a linked payment with no origin fails closed");
+  assertEquals(
+    offersFor({ uid: "r", type: "payment", reverses: null, xero_id: "x", origin: "pushed" }, voidBill("a", [], { xero_document: "bank_transaction" })),
+    false,
+    "a card bill's payment",
+  );
   assertEquals(offersFor({ uid: "r", type: "credit", reverses: null, xero_id: null }), true, "an allocation");
+});
+
+Deno.test("supplier credit: a refund is reversed from the credit while CFS authored it (pushed or unsynced), never once Xero did", () => {
+  const credit = { uid: "pc", status: "issued", remaining_credit_cents: 0, counterparty: buildSupplierSnapshot({ uid: "sup", name: "S" }) } as unknown as
+    cat.CreditOfferDocuments["payable"];
+  const refund = (o: Partial<cat.OfferCreditRow> = {}): cat.OfferCreditRow => ({ uid: "r", type: "refund", reverses: null, xero_id: null, ...o });
+  const offered = (rows: cat.OfferCreditRow[]) =>
+    cat.creditActionsFor("payable", credit, { allocations: rows, target: null }).filter((o) => o.action === "reverse_settlement").map((o) => o.key);
+  assertEquals(offered([refund()]), ["reverse_settlement:r"], "unsynced");
+  assertEquals(offered([refund({ xero_id: "x", origin: "pushed" })]), ["reverse_settlement:r"], "pushed");
+  assertEquals(offered([refund({ xero_id: "x", origin: "linked" })]), [], "made in Xero");
+  assertEquals(offered([refund(), { uid: "rr", type: "refund_reversal", reverses: "r", xero_id: null }]), [], "already reversed");
+  assertEquals(offered([{ uid: "a", type: "credit", reverses: null, xero_id: null }]), [], "an allocation is reversed from its bill");
+  const assertReverse = (rows: cat.OfferCreditRow[], uid = "r") =>
+    cat.assertCreditAction("payable", credit, { action: "reverse_settlement", uid_settlement: uid, settlements: rows });
+  assertReverse([refund({ xero_id: "x", origin: "pushed" })]);
+  assertThrows(() => assertReverse([refund({ xero_id: "x", origin: "linked" })]), DocumentActionRefusal, "made in Xero");
+  assertThrows(() => assertReverse([{ uid: "a", type: "credit", reverses: null, xero_id: null }], "a"), DocumentActionRefusal, "reverse it from there");
+  assertThrows(() => assertReverse([], "r"), DocumentActionRefusal, "not on this");
 });
 
 Deno.test("assertPurchaseBillAction: allocate caps at what is due; void reads the shared refusal", () => {
@@ -467,7 +510,7 @@ Deno.test("the credit and initiator asserts refuse what is not offered, and allo
   };
   const pc = { uid: "pc", ...credit, counterparty: buildSupplierSnapshot({ uid: "sup", name: "S" }) } as unknown as cat.CreditOfferDocuments["payable"];
   cat.assertCreditAction("payable", pc, { action: "void_credit", allocations: [] });
-  assertThrows(() => cat.assertCreditAction("payable", pc, { action: "void_credit", allocations: [{ uid: "a", type: "credit", reverses: null }] }), InvoiceActionRefusal, "live allocation");
+  assertThrows(() => cat.assertCreditAction("payable", pc, { action: "void_credit", allocations: [{ uid: "a", type: "credit", reverses: null, xero_id: null }] }), InvoiceActionRefusal, "live allocation");
   assertThrows(() => cat.assertCreditAction("payable", { ...pc, status: "void" }, { action: "void_credit", allocations: [] }), InvoiceActionRefusal, "void");
   assertPurchaseAction(po([timeCharge()]), ctx(), { action: "change_basis", path: ["c"] });
   assertThrows(

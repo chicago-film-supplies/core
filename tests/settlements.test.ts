@@ -242,6 +242,45 @@ Deno.test("only a type with a Xero counterpart may carry a xero_id", () => {
   }
 });
 
+Deno.test("only a type moving money through an account may name one: a payment and a refund", () => {
+  assertEquals(
+    (Object.keys(SETTLEMENT_CONTRACTS) as SettlementTypeType[]).filter((t) => SETTLEMENT_CONTRACTS[t].carries_ledger_account),
+    ["payment", "refund"],
+  );
+  for (const side of SIDES) {
+    for (const type of Object.keys(SETTLEMENT_CONTRACTS) as SettlementTypeType[]) {
+      const r = SettlementSchema.safeParse(rowFor(side, type, { ledger_account: 1010 }));
+      assertEquals(r.success, SETTLEMENT_CONTRACTS[type].carries_ledger_account, `${side} ${type}`);
+      if (!r.success) assertEquals(r.error.issues.map((i) => i.path.join(".")), ["ledger_account"], `${side} ${type}`);
+      // Absent is unknown, and legal on every type: no stored row before the field states one.
+      assertEquals(SettlementSchema.safeParse(rowFor(side, type)).success, true, `${side} ${type} absent`);
+    }
+  }
+  // ONE spelling of unknown: absent, never null.
+  assertEquals(SettlementSchema.safeParse(makeSettlement({ ledger_account: null })).success, false);
+  assertEquals(SettlementSchema.safeParse(makeSettlement({ ledger_account: 1.5 })).success, false);
+});
+
+Deno.test("origin is a fact about a LINKED Xero Payment: absent while unsynced, and on every other type", () => {
+  for (const side of SIDES) {
+    for (const type of Object.keys(SETTLEMENT_CONTRACTS) as SettlementTypeType[]) {
+      const isPayment = SETTLEMENT_CONTRACTS[type].xero_object === "payment";
+      for (const origin of ["pushed", "linked"] as const) {
+        const linked = SettlementSchema.safeParse(rowFor(side, type, { xero_id: isPayment ? XERO : null, origin }));
+        assertEquals(linked.success, isPayment, `${side} ${type} ${origin}`);
+        if (!linked.success) assertEquals(linked.error.issues.map((i) => i.path.join(".")), ["origin"], `${side} ${type}`);
+      }
+    }
+    // A payment CFS has not linked yet has no author in Xero to name.
+    const unsynced = SettlementSchema.safeParse(rowFor(side, "payment", { origin: "pushed" }));
+    assertEquals(unsynced.success, false);
+    assertEquals(unsynced.error?.issues.map((i) => i.path.join(".")), ["origin"]);
+    // A linked row that predates the field parses without one (the backfill states it).
+    assertEquals(SettlementSchema.safeParse(rowFor(side, "refund", { xero_id: XERO })).success, true);
+  }
+  assertEquals(SettlementSchema.safeParse(makeSettlement({ xero_id: XERO, origin: "cfs" })).success, false);
+});
+
 Deno.test("xero_id is a Xero id: a UUID, never a free string (ruling 129)", () => {
   const r = SettlementSchema.safeParse(makeSettlement({ xero_id: "1234" }));
   assertEquals(r.success, false);
@@ -798,6 +837,12 @@ Deno.test("CreateSettlementInput: one route for both sides", async (t) => {
   await t.step("a payment against an invoice and against a bill", () => {
     ok({ type: "payment", billing: { collection: "invoices", uid: INV }, reason: "paid", amount_cents: 100, ...common });
     ok({ type: "payment", billing: { collection: "purchase-bills", uid: BILL }, reason: "paid", amount_cents: 100, ...common });
+  });
+  await t.step("a payment and a refund may name the account the money moved through (optional until every client sends it)", () => {
+    ok({ type: "payment", billing: { collection: "purchase-bills", uid: BILL }, reason: "paid", amount_cents: 100, ledger_account: 1010, ...common });
+    ok({ type: "refund", credit: { collection: "credit-notes", uid: NOTE }, reason: "refunded", amount_cents: 100, ledger_account: 1010, ...common });
+    refused({ type: "payment", billing: { collection: "invoices", uid: INV }, reason: "paid", amount_cents: 100, ledger_account: "1010", ...common }, "ledger_account");
+    refused({ type: "refund", credit: { collection: "credit-notes", uid: NOTE }, reason: "refunded", amount_cents: 100, ledger_account: 0, ...common }, "ledger_account");
   });
   await t.step("a stored billing ref with extra keys is stripped, not refused", () => {
     const r = CreateSettlementInput.safeParse({

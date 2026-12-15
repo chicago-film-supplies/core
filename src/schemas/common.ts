@@ -2615,6 +2615,18 @@ export interface SettlementContract {
   counts_into: "closure_count" | null;
   /** Whether `reverses` must or must not be set. */
   reverses: "required" | "forbidden";
+  /**
+   * Whether a row of this type may state `ledger_account`: the chart account
+   * the money moved through (paid from on a payable `payment`, into on a
+   * receivable one; out of or into on a `refund`). True only where money
+   * crosses a bank or a payment account, which is exactly the types whose
+   * Xero object is a Payment.
+   *
+   * A reversal states none: it moves money back through the account of the row
+   * it `reverses`, so a second copy could only disagree. An allocation, a void
+   * and a closure move no money through any account.
+   */
+  carries_ledger_account: boolean;
 }
 
 /**
@@ -2632,6 +2644,7 @@ export const SETTLEMENT_CONTRACTS: Readonly<Record<SettlementTypeType, Settlemen
     sums_into: "amount_paid_cents",
     counts_into: null,
     reverses: "forbidden",
+    carries_ledger_account: true,
   },
   payment_reversal: {
     settles: "billing",
@@ -2640,6 +2653,7 @@ export const SETTLEMENT_CONTRACTS: Readonly<Record<SettlementTypeType, Settlemen
     sums_into: "amount_paid_cents",
     counts_into: null,
     reverses: "required",
+    carries_ledger_account: false,
   },
   credit: {
     settles: "billing",
@@ -2648,6 +2662,7 @@ export const SETTLEMENT_CONTRACTS: Readonly<Record<SettlementTypeType, Settlemen
     sums_into: "amount_credited_cents",
     counts_into: null,
     reverses: "forbidden",
+    carries_ledger_account: false,
   },
   credit_reversal: {
     settles: "billing",
@@ -2656,6 +2671,7 @@ export const SETTLEMENT_CONTRACTS: Readonly<Record<SettlementTypeType, Settlemen
     sums_into: "amount_credited_cents",
     counts_into: null,
     reverses: "required",
+    carries_ledger_account: false,
   },
   void: {
     settles: "billing",
@@ -2664,6 +2680,7 @@ export const SETTLEMENT_CONTRACTS: Readonly<Record<SettlementTypeType, Settlemen
     sums_into: "amount_void_cents",
     counts_into: null,
     reverses: "forbidden",
+    carries_ledger_account: false,
   },
   // Un-voiding is a real operation — a Xero void can be reversed by re-issuing,
   // and an operator can void by mistake. Pairing the arm is what keeps
@@ -2675,6 +2692,7 @@ export const SETTLEMENT_CONTRACTS: Readonly<Record<SettlementTypeType, Settlemen
     sums_into: "amount_void_cents",
     counts_into: null,
     reverses: "required",
+    carries_ledger_account: false,
   },
   // A CFS event with no Xero counterpart: Xero already reads a $0 document PAID.
   closure: {
@@ -2684,6 +2702,7 @@ export const SETTLEMENT_CONTRACTS: Readonly<Record<SettlementTypeType, Settlemen
     sums_into: null,
     counts_into: "closure_count",
     reverses: "forbidden",
+    carries_ledger_account: false,
   },
   // Reopening a closed $0 document so it can be edited again (R2).
   closure_reversal: {
@@ -2693,10 +2712,12 @@ export const SETTLEMENT_CONTRACTS: Readonly<Record<SettlementTypeType, Settlemen
     sums_into: null,
     counts_into: "closure_count",
     reverses: "required",
+    carries_ledger_account: false,
   },
   // A cash refund of a credit's balance. It carries the Xero PaymentID
-  // (`ARCREDITPAYMENT` / `APCREDITPAYMENT`) once Xero reports it, and `null` while
-  // it is an operator's record awaiting Xero (ruling 134).
+  // (`ARCREDITPAYMENT` / `APCREDITPAYMENT`): stamped by CFS's push when an
+  // operator recorded it, or by the webhook when Xero did; `null` until either
+  // lands (ruling 134 is superseded: an operator's refund pushes to Xero).
   refund: {
     settles: "credit",
     draws_credit: true,
@@ -2704,6 +2725,7 @@ export const SETTLEMENT_CONTRACTS: Readonly<Record<SettlementTypeType, Settlemen
     sums_into: null,
     counts_into: null,
     reverses: "forbidden",
+    carries_ledger_account: true,
   },
   refund_reversal: {
     settles: "credit",
@@ -2712,6 +2734,7 @@ export const SETTLEMENT_CONTRACTS: Readonly<Record<SettlementTypeType, Settlemen
     sums_into: null,
     counts_into: null,
     reverses: "required",
+    carries_ledger_account: false,
   },
 };
 
