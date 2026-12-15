@@ -18,10 +18,53 @@ import {
   FEED_ACTIONS,
   FEED_READ_PERMISSION_BY_COLLECTION,
   type FeedEntry,
+  type FeedPartType,
   isOrganizationPermission,
   type OrganizationPermission,
+  type Permission,
 } from "../schemas/mod.ts";
 import type { AccessibleTo } from "./access.ts";
+
+/**
+ * One place a grant is recorded in an entry's `parts`: a change at a matching
+ * path on a part of that collection.
+ */
+export interface GrantChangeMatcher {
+  collection: "organizations" | "users";
+  path: RegExp;
+}
+
+/**
+ * The change paths that record a GRANT moving — closed, and the only test of
+ * whether an entry is an access change.
+ *
+ * - `organizations` · `contacts.<i>.roles` — a row's roles at that node; the
+ *   part's `uid` IS the node whose grants moved.
+ * - `users` · `organization_roles` — a login's copy of its node roles.
+ * - `users` · `roles` — a login's global roles.
+ *
+ * 🔴 **The writers spell these paths by hand** (api-cloudrun's
+ * `lib/feedEntry.ts`, its delete-user and role-assignment routes), so a writer
+ * that spells one differently records an access change that grants
+ * `roleGrants.read` to nobody. api-cloudrun pins its writers against this list.
+ *
+ * Decided from `parts`, never from `action`: an organization or contact action
+ * is an access change only when it moved a grant.
+ */
+export const GRANT_CHANGE_MATCHERS: readonly GrantChangeMatcher[] = [
+  { collection: "organizations", path: /^contacts\.\d+\.roles$/ },
+  { collection: "users", path: /^organization_roles$/ },
+  { collection: "users", path: /^roles$/ },
+];
+
+/** The parts of an entry that record a grant moving. */
+function grantChangingParts(parts: readonly FeedPartType[]): FeedPartType[] {
+  return parts.filter((part) =>
+    part.changes.some((change) =>
+      GRANT_CHANGE_MATCHERS.some((m) => m.collection === part.collection && m.path.test(change.path))
+    )
+  );
+}
 
 /**
  * The readers of one entry:
@@ -30,17 +73,35 @@ import type { AccessibleTo } from "./access.ts";
  * - the same permission held AT each organization node the entry is about —
  *   that node itself, never its ancestors — when the permission is one that
  *   can be held at a node at all;
- * - each contact the entry is about, as themselves (Own).
+ * - each contact the entry is about, as themselves (Own);
+ * - for an ACCESS CHANGE (a part matching {@link GRANT_CHANGE_MATCHERS}):
+ *   `roleGrants.read` held globally, and held at each node whose grants moved —
+ *   the `uid` of each `organizations` part with a matching change.
+ *
+ * The moved nodes come from `parts`, not `about`: `about` is the entry's index
+ * (what it is about, a merge's two sides included), and a grant moving is a
+ * fact about what was written. So a writer records a moved node by writing
+ * that node's `organizations` part.
  *
  * The permission is part of every value, so staff holding only `orders.read`
  * do not match an entry about an invoice. An entry whose permission cannot be
- * held at a node reaches node holders only through Own.
+ * held at a node reaches node holders only through Own and, for an access
+ * change, `roleGrants.read`.
  */
-export function entryAccessibleTo(entry: Pick<FeedEntry, "action" | "about">): AccessibleTo {
+export function entryAccessibleTo(entry: Pick<FeedEntry, "action" | "about" | "parts">): AccessibleTo {
   const permission = FEED_READ_PERMISSION_BY_COLLECTION[FEED_ACTIONS[entry.action].subject];
   const nodes = [...new Set(entry.about.filter((a) => a.collection === "organizations").map((a) => a.uid))];
   const contacts = [...new Set(entry.about.filter((a) => a.collection === "contacts").map((a) => a.uid))];
   const scoped: Partial<Record<OrganizationPermission, readonly string[]>> =
     isOrganizationPermission(permission) && nodes.length > 0 ? { [permission]: nodes } : {};
-  return { global: [permission], nodes: scoped, contacts };
+
+  const granted = grantChangingParts(entry.parts);
+  if (granted.length === 0) return { global: [permission], nodes: scoped, contacts };
+
+  const moved = [...new Set(granted.filter((p) => p.collection === "organizations").map((p) => p.uid))];
+  return {
+    global: [...new Set<Permission>([permission, "roleGrants.read"])],
+    nodes: moved.length > 0 ? { ...scoped, "roleGrants.read": moved } : scoped,
+    contacts,
+  };
 }

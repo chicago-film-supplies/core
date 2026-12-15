@@ -285,10 +285,28 @@ export const PERMISSIONS = [
   "users.delete",
   "users.invite",
   "users.search",
+  // ⚠️ SUPERSEDED by `roleGrants.create` / `roleGrants.delete`; removed in a
+  // later beta once no route, gate or stored role names it (customer-access
+  // plan, Phase 2b). Kept so a stored role still naming it parses.
   "users.assignRoles",
 
+  // Role DEFINITIONS: staff-only, and never held at a node.
+  "roles.create",
   "roles.read",
+  "roles.update",
+  "roles.delete",
+  // ⚠️ SUPERSEDED by `roles.create` / `roles.update` / `roles.delete`; removed
+  // in a later beta, as `users.assignRoles` above.
   "roles.edit",
+
+  // Role GRANTS: giving a role to a person, globally (`users.roles`) or at an
+  // organization node (`organizations.contacts[].roles`). Their own noun, not
+  // `roles.*`: a grant changes who holds a role, never what the role means.
+  // No `roleGrants.update` — a grant has nothing to edit. `create` and `delete`
+  // are separate because an admin may remove what they could not grant.
+  "roleGrants.read",
+  "roleGrants.create",
+  "roleGrants.delete",
 
   "threads.create",
   "threads.read",
@@ -430,12 +448,18 @@ export const ORGANIZATION_PERMISSIONS: readonly [
   "invoices.read",
   "users.invite",
   "users.assignRoles",
+  "roleGrants.read",
+  "roleGrants.create",
+  "roleGrants.delete",
 ] = [
   "orders.read",
   "fulfillment.read",
   "invoices.read",
   "users.invite",
   "users.assignRoles",
+  "roleGrants.read",
+  "roleGrants.create",
+  "roleGrants.delete",
 ] as const satisfies readonly Permission[];
 
 /** A permission that may be held at an organization node. @see {@link ORGANIZATION_PERMISSIONS} */

@@ -121,33 +121,44 @@ Deno.test("FeedEntrySchema accepts a part in any registered collection, a writte
 
 const scope = (s: Partial<ReaderScope>): ReaderScope => ({ global: [], nodes: {}, contact: null, ...s });
 
+/** The same organization entry, but its part changes no grant: the feed's Phase 2 shape. */
+const nonAccess = (overrides: Partial<FeedEntry> = {}) =>
+  entry({
+    parts: [{
+      collection: "organizations",
+      uid: ORG,
+      operation: "updated",
+      changes: [{ path: "name", label: "Name", before: "Acme", after: "Acme Inc" }],
+    }],
+    ...overrides,
+  });
+
 Deno.test("entryAccessibleTo: the main record's read permission globally, and each contact the entry is about", () => {
-  assertEquals(entryAccessibleTo(entry()), {
+  assertEquals(entryAccessibleTo(nonAccess()), {
     global: ["organizations.read"],
     nodes: {},
     contacts: [CONTACT],
   });
-  assertEquals(encodeAccessibleTo(entryAccessibleTo(entry())), [`contact@${CONTACT}`, "organizations.read@*"]);
+  assertEquals(encodeAccessibleTo(entryAccessibleTo(nonAccess())), [`contact@${CONTACT}`, "organizations.read@*"]);
 });
 
 Deno.test("entryAccessibleTo: a holder of another collection's read does not match", () => {
-  const access = entryAccessibleTo(entry());
+  const access = entryAccessibleTo(nonAccess());
   assertEquals(canAccess(access, scope({ global: ["orders.read", "invoices.read"] })), false);
   assertEquals(canAccess(access, scope({ global: ["organizations.read"] })), true);
 });
 
 Deno.test("entryAccessibleTo: the contact an entry is about reads it as themselves, another contact does not", () => {
-  const access = entryAccessibleTo(entry());
+  const access = entryAccessibleTo(nonAccess());
   assertEquals(canAccess(access, scope({ contact: CONTACT })), true);
   assertEquals(canAccess(access, scope({ contact: fid("contact2") })), false);
 });
 
 Deno.test("entryAccessibleTo: a node permission held at the entry's node does not reach an organizations entry", () => {
   // `organizations.read` cannot be held at a node, so a customer holding
-  // `orders.read@organization` at the node reaches an access entry only as the
-  // contact it is about. The node arm applies once an action's subject is a
-  // collection whose read can be held at a node (orders, fulfillments, invoices).
-  const access = entryAccessibleTo(entry({
+  // `orders.read@organization` at the node reaches it only as the contact it
+  // is about (or, for an access change, through `roleGrants.read`).
+  const access = entryAccessibleTo(nonAccess({
     about: [{ collection: "organizations", uid: PROJECT }],
     query_by_about: [`organizations:${PROJECT}`],
   }));
@@ -155,11 +166,96 @@ Deno.test("entryAccessibleTo: a node permission held at the entry's node does no
   assertEquals(canAccess(access, scope({ nodes: { "orders.read": [PROJECT] } })), false);
 });
 
+// ── access changes: roleGrants.read ─────────────────────────────────────────
+
+Deno.test("entryAccessibleTo: an access change adds roleGrants.read globally and at the node whose grants moved", () => {
+  assertEquals(encodeAccessibleTo(entryAccessibleTo(entry())), [
+    `contact@${CONTACT}`,
+    "organizations.read@*",
+    "roleGrants.read@*",
+    `roleGrants.read@${ORG}`,
+  ]);
+});
+
+Deno.test("entryAccessibleTo: a customer admin at the moved node reads it; at another node, or with another node permission, does not", () => {
+  const access = entryAccessibleTo(entry());
+  assertEquals(canAccess(access, scope({ nodes: { "roleGrants.read": [ORG] } })), true);
+  assertEquals(canAccess(access, scope({ nodes: { "roleGrants.read": [PROJECT] } })), false);
+  assertEquals(canAccess(access, scope({ nodes: { "roleGrants.create": [ORG], "orders.read": [ORG] } })), false);
+  assertEquals(canAccess(access, scope({ global: ["roleGrants.read"] })), true);
+});
+
+Deno.test("entryAccessibleTo: moved nodes come from parts, not about — a merge's untouched side gets no node value", () => {
+  // A merge names both sides in `about`; only the survivor's rows moved.
+  const access = entryAccessibleTo(entry({
+    action: "merge-organization",
+    about: [
+      { collection: "organizations", uid: ORG },
+      { collection: "organizations", uid: PROJECT },
+    ],
+    query_by_about: [`organizations:${ORG}`, `organizations:${PROJECT}`],
+  }));
+  assertEquals(access.nodes, { "roleGrants.read": [ORG] });
+});
+
+Deno.test("entryAccessibleTo: a login-copy change alone grants roleGrants.read globally, at no node", () => {
+  // A contact-side writer that records the copy but no organization part:
+  // nothing names a node, so no node holder is granted — fail closed.
+  const access = entryAccessibleTo(entry({
+    action: "update-contact",
+    about: [{ collection: "contacts", uid: CONTACT }, { collection: "users", uid: USER }],
+    query_by_about: [`contacts:${CONTACT}`, `users:${USER}`],
+    parts: [{
+      collection: "users",
+      uid: USER,
+      operation: "updated",
+      changes: [{ path: "organization_roles", label: "Roles at organizations", before: `customer@${ORG}`, after: null }],
+    }],
+  }));
+  assertEquals(encodeAccessibleTo(access), [`contact@${CONTACT}`, "contacts.read@*", "roleGrants.read@*"]);
+});
+
+Deno.test("entryAccessibleTo: a global role assignment grants roleGrants.read globally only", () => {
+  const access = entryAccessibleTo(entry({
+    action: "assign-user-roles",
+    about: [{ collection: "users", uid: USER }],
+    query_by_about: [`users:${USER}`],
+    parts: [{
+      collection: "users",
+      uid: USER,
+      operation: "updated",
+      changes: [{ path: "roles", label: "Roles", before: null, after: "warehouse" }],
+    }],
+  }));
+  assertEquals(encodeAccessibleTo(access), ["roleGrants.read@*", "users.read@*"]);
+});
+
+Deno.test("entryAccessibleTo: a path that only resembles a grant path is not one", () => {
+  for (const path of ["contacts.roles", "contacts.0.roles.0", "roles.0", "contacts.x.roles", "organization_roles.0"]) {
+    const access = entryAccessibleTo(nonAccess({
+      parts: [{ collection: "organizations", uid: ORG, operation: "updated", changes: [{ path, label: "x", before: null, after: "y" }] }],
+    }));
+    assertEquals(access.global, ["organizations.read"], path);
+  }
+  // A grant path on the wrong collection is not one either.
+  const wrong = entryAccessibleTo(nonAccess({
+    parts: [{ collection: "contacts", uid: CONTACT, operation: "updated", changes: [{ path: "roles", label: "x", before: null, after: "y" }] }],
+  }));
+  assertEquals(wrong.global, ["organizations.read"]);
+});
+
 Deno.test("entryAccessibleTo: an entry about a role is for roles.read holders alone", () => {
   const access = entryAccessibleTo(entry({
     action: "update-role",
     about: [{ collection: "roles", uid: "customer" }],
     query_by_about: ["roles:customer"],
+    parts: [{
+      collection: "roles",
+      uid: "customer",
+      operation: "updated",
+      changes: [{ path: "permissions", label: "Permissions", before: "orders.read", after: "orders.read@organization" }],
+    }],
   }));
+  // A role DEFINITION edit is not a grant: no roleGrants.read.
   assertEquals(encodeAccessibleTo(access), ["roles.read@*"]);
 });

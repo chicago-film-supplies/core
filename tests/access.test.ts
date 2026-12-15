@@ -44,6 +44,17 @@ Deno.test("parseRolePermission: a suffix on a permission that does nothing at a 
   for (const permission of others) assertEquals(parseRolePermission(`${permission}@organization`), null, permission);
 });
 
+Deno.test("parseRolePermission: a grant may be held at a node, a role DEFINITION never", () => {
+  // Phase 2b: a customer admin grants and removes roles at their nodes, but
+  // role definitions are staff-only — an edit reaches every holder everywhere.
+  for (const p of ["roleGrants.read", "roleGrants.create", "roleGrants.delete"] as const) {
+    assertEquals(parseRolePermission(`${p}@organization`), { scope: "organization", permission: p });
+  }
+  for (const p of ["roles.create", "roles.read", "roles.update", "roles.delete"]) {
+    assertEquals(parseRolePermission(`${p}@organization`), null, p);
+  }
+});
+
 Deno.test("parseRolePermission: anything it cannot place is null, never the bare half", () => {
   for (
     const value of [
