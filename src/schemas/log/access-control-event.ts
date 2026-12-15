@@ -33,7 +33,7 @@ export const ACCESS_CONTROL_EVENT_MSGS = [
   // One per PERSON whose node roles changed, emitted after the commit by the
   // writer that changed them (`stageAccessChange`, api-cloudrun). Uids and role
   // names only. ⚠️ The subject is `uid_user`, and `user_id` is the ACTOR — so a
-  // DSAR erasure must match both (`scripts/dsar-redact-logs.ts`).
+  // DSAR erasure must match both (`api-cloudrun/scripts/dsar-redact-logs.ts`).
   "access_changed",
 ] as const;
 
