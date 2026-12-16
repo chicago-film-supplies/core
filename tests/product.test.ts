@@ -1,18 +1,16 @@
 import { assertEquals } from "@std/assert";
 import { datedPrice, FIVE_DAY_WEEK, FIXED } from "./helpers/formulas.ts";
 import { AuthoredComponentSchema, ComponentSchema, CreateProductInput, deriveProductImageUuids, ProductSchema, roundComponentQuantity, UpdateProductInput } from "../src/schemas/product.ts";
-import { getInitialValues } from "../src/schemas/initial.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
-// `uid_thread` is a branded `ThreadId`, and the schema walk seeds every string
-// leaf as `""` — which `ThreadId` correctly rejects. An optional branded id has
-// no meaningful zero value, so the fixture supplies a real one, as every prod
-// doc does (2,970/2,970 carry a conforming id).
-const base = { ...getInitialValues(ProductSchema), uid_thread: "testthread0000000001" };
+const base = getTestDoc(ProductSchema, { uid_thread: "testthread0000000001" }, { now: mockTimestamp });
 const actor = { uid: "testuser100000000000", name: "Test User" };
 const validProduct = {
   ...base,
   uid: "testproduct100000000",
+  // The default fixture is a sale; these cases are about a rental's replacement price.
+  type: "rental" as const,
   name: "Canon C300",
   active: true,
   crms_id: 100,
@@ -311,9 +309,6 @@ Deno.test("CreateProductInput refuses the retired `transaction` and `purchase` b
   assertEquals(!refused.success && refused.error.issues[0].message.includes("POST /purchases"), true);
   // An unrelated unknown key still strips, as on any input schema.
   assertEquals(paths({ ...validCreateInput, not_a_field: 1 }), []);
-  // A form seeded from `getInitialValues` must carry neither key.
-  const seed = getInitialValues(CreateProductInput) as Record<string, unknown>;
-  assertEquals("transaction" in seed || "purchase" in seed, false);
 });
 Deno.test("CreateProductInput requires price.replacement_cents for rental components", () => {
   const rentalComponent = {
@@ -965,6 +960,5 @@ Deno.test("ProductSchema uid_linked_* are absent-only and unseeded", () => {
   for (const key of ["uid_linked_rental", "uid_linked_replacement"] as const) {
     assertEquals(ProductSchema.safeParse({ ...validProduct, [key]: null }).success, false);
     assertEquals(ProductSchema.safeParse({ ...validProduct, [key]: "testproduct200000000" }).success, true);
-    assertEquals(key in (getInitialValues(ProductSchema) as Record<string, unknown>), false);
   }
 });

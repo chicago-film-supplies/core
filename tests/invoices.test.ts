@@ -1,6 +1,6 @@
 import { assert, assertEquals } from "@std/assert";
 import { fdwPrice, fixedPrice, legacyPrice } from "./helpers/formulas.ts";
-import { getInitialValues, InvoiceDocLineItem, SETTLED_STATUSES, InvoiceDocDestinationItem, InvoiceDocOrderItem, isInvoiceLineItem, OrderDocDestinationItem, OrderDocGroupItem } from "../src/schemas/mod.ts";
+import { InvoiceDocLineItem, SETTLED_STATUSES, InvoiceDocDestinationItem, InvoiceDocOrderItem, isInvoiceLineItem, OrderDocGroupItem } from "../src/schemas/mod.ts";
 import { computeItemPaths, rederiveDocumentTotalsForAudit, validateItemPaths } from "../src/utils/orders.ts";
 import type { OrderInvoiceFieldSync } from "../src/utils/invoices.ts";
 import {
@@ -51,6 +51,8 @@ import type {
  * identity every stored invoice satisfies.
  */
 import { coverageOf } from "./helpers/account.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
+import { invoiceLine, orderDestination } from "./helpers/lines.ts";
 const derive = (status: InvoiceStatusType, paid: number, due: number, credited = 0) =>
   deriveInvoiceStatus({
     status,
@@ -85,10 +87,10 @@ const NO_DOC_DATES: OrderDocDatesType = {
 
 /** A priced line's required tax class (api-cloudrun#993); these tests price no tax from it. */
 const TAX_CLASS = "TaxC1assDefau1tAAAAA";
-const lineItemBase = { ...getInitialValues(InvoiceDocLineItem), uid_tax_class: TAX_CLASS, ledger_account: 4000 as const };
+const lineItemBase = invoiceLine({ uid_tax_class: TAX_CLASS, ledger_account: 4000 });
 const priceBase = lineItemBase.price;
-const orderDividerBase = getInitialValues(InvoiceDocOrderItem);
-const destBase = getInitialValues(OrderDocDestinationItem);
+const orderDividerBase = getTestDoc(InvoiceDocOrderItem);
+const destBase = orderDestination("0b6c3a51-6c1a-4f0e-9a51-6f1f2b9d0a01");
 
 /**
  * Narrow a doc item to its billable-line arm.
@@ -1774,7 +1776,6 @@ const RESYNC_LINE_B: LineItem = {
 } as unknown as LineItem;
 const RESYNC_ORDER_ITEMS: LineItem[] = [RESYNC_DEST, RESYNC_LINE_A, RESYNC_LINE_B];
 
-
 // In-sync invoice baseline: order divider + the exact projection of the order.
 function baselineInvoice(): InvoiceDocItemType[] {
   return [orderDivider, ...buildOrderScopedItems(RESYNC_ORDER_ITEMS, ORDER_DIV_1)];
@@ -2762,7 +2763,6 @@ function assertJoined(items: readonly InvoiceDocItemType[], dests: readonly Invo
   assertEquals(dividers, pairs, "every destination divider has exactly its pair");
 }
 
-
 Deno.test("syncOrderDestinationScope: a clean delete drops divider and pair together", () => {
   const prev = scopeOrder([DEST_1, DEST_2]);
   const next = scopeOrder([DEST_1]);
@@ -3192,11 +3192,3 @@ Deno.test("syncOrderItems — the hard snap discards an override but KEEPS a los
   assertEquals(lost.out_of_service, [{ uid: "Oos00000000000000001", quantity: 1 }]);
 });
 
-Deno.test("a seeded billing pair states uid_source and no retired source key (ruling 109)", async () => {
-  const { InvoiceDocDestination, InvoiceDestinationInput, PurchaseDocDestinationSchema, PurchaseBillDestinationInput } = await import("../src/schemas/mod.ts");
-  for (const schema of [InvoiceDocDestination, InvoiceDestinationInput, PurchaseDocDestinationSchema, PurchaseBillDestinationInput]) {
-    const seeded = getInitialValues(schema) as Record<string, unknown>;
-    assert("uid_source" in seeded, "uid_source is seeded");
-    for (const key of ["uid_order", "uid_purchase"]) assert(!(key in seeded), `${key} is seeded`);
-  }
-});

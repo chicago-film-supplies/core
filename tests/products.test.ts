@@ -9,15 +9,16 @@ import {
   type SupersessionNode,
   validateSupersession,
 } from "../src/utils/products.ts";
-import { ComponentSchema, getInitialValues } from "../src/schemas/mod.ts";
+import { ComponentSchema } from "../src/schemas/mod.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
 import type { ProductComponent } from "../src/schemas/mod.ts";
 
 // ── helpers ─────────────────────────────────────────────────────────
 
-const componentBase = getInitialValues(ComponentSchema) as Record<string, unknown>;
+const componentBase = getTestDoc(ComponentSchema);
 
 function comp(uid: string, path: string[]): ProductComponent {
-  return { ...componentBase, uid, path } as ProductComponent;
+  return { ...componentBase, uid, path };
 }
 
 // ── removeComponentEntries ──────────────────────────────────────────

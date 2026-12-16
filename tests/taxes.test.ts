@@ -1,7 +1,6 @@
 import { assert, assertEquals } from "@std/assert";
 import { fdwPrice, FORMULAS, legacyPrice } from "./helpers/formulas.ts";
 import { linePairs } from "./helpers/charge-windows.ts";
-import { getInitialValues, OrderDocLineItem } from "../src/schemas/mod.ts";
 import {
   assignLineTaxes as assignLineTaxesRaw,
   deriveOrderTaxAsOf,
@@ -15,9 +14,12 @@ import type { TaxCatalog } from "../src/utils/tax-classes.ts";
 import { type LegacyTax, type LegacyTaxRow, migrateLegacyTaxCatalog } from "./helpers/legacyTaxCatalog.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 import { priceDocument } from "../src/utils/price-document.ts";
+import { orderLine } from "./helpers/lines.ts";
 
-const lineItemBase = getInitialValues(OrderDocLineItem) as Record<string, unknown>;
-const priceBase = lineItemBase.price as Record<string, unknown>;
+// Unstamped on purpose: the pricer derives the class for an unstamped line, a state
+// the STORED schema forbids and a priceDocument INPUT legitimately holds.
+const lineItemBase = orderLine({ uid_tax_class: "" });
+const priceBase = lineItemBase.price;
 
 // The catalog the rule resolves against, written as retired `taxes` rows — a
 // `(jurisdiction, item_types, window)` triple per version, mirroring prod's
@@ -436,7 +438,7 @@ Deno.test("an ABSENT ledger_account is not a special case any more", () => {
   // lives on the product — so "unknown means taxable" was what kept the gate
   // from zeroing the tax on the entire order corpus. With no gate, `null` and
   // absent are simply not consulted.
-  const noCoa = [makeItem()];
+  const noCoa = [makeItem({ ledger_account: undefined })];
   assertEquals(noCoa[0].ledger_account ?? null, null);
   materialize(noCoa, ctx());
   assertEquals(px(noCoa[0]).taxes.length, 1);

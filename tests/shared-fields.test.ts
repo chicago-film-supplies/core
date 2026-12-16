@@ -3,7 +3,6 @@ import { businessDayWindows, fdwPrice, FORMULAS, legacyPrice } from "./helpers/f
 import { z } from "zod";
 import {
   FulfillmentSchema,
-  getInitialValues,
   type InvoiceDocLineItemType,
   InvoiceSchema,
   OrderDocLineItem,
@@ -31,12 +30,14 @@ import { canonicalChargeWindows, getDuration } from "../src/utils/dates.ts";
 import type { TaxCatalog } from "../src/utils/tax-classes.ts";
 import { type LegacyTax, type LegacyTaxRow, migrateLegacyTaxCatalog } from "./helpers/legacyTaxCatalog.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
+import { orderLine } from "./helpers/lines.ts";
+import { getFullTestDoc } from "../src/schemas/testing.ts";
 
 const render = (c: SharedFieldClassification) => c.fields.map((f) => `${f.kind} ${f.path}`);
 
 /** An order line built from the schema seed, with explicit overrides. */
 function line(over: Partial<LineItem>, price: Record<string, unknown>): LineItem {
-  const seed = getInitialValues(OrderDocLineItem) as LineItem;
+  const seed = orderLine();
   return {
     ...seed,
     uid: "line-1",
@@ -534,7 +535,8 @@ function taggedPriceLeaves(c: SharedFieldClassification): Set<string> {
 /** Keys the pricer changed that the tags do not claim, and tags it did not write. */
 function derivedMismatches(tagged: ReadonlySet<string>): { untagged: string[]; unwritten: string[] } {
   const SENTINEL = -777;
-  const lineBase = getInitialValues(OrderDocLineItem) as Record<string, unknown>;
+  // Every key present: the sentinel scan below needs a key to exist to see the pricer write it.
+  const lineBase = getFullTestDoc(OrderDocLineItem, { price: { base_percent: null, stated_cents: null } });
   const input = {
     ...lineBase,
     uid: "line-1",
@@ -543,7 +545,7 @@ function derivedMismatches(tagged: ReadonlySet<string>): { untagged: string[]; u
     quantity: 3,
     path: ["line-1"],
     price: {
-      ...(lineBase.price as Record<string, unknown>),
+      ...lineBase.price,
       ...fdwPrice(10000, 5),
       base_percent: null,
       discount: { type: "percent", rate: 10, amount_cents: SENTINEL },

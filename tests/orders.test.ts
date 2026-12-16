@@ -9,7 +9,6 @@ import { fdwPrice, fixedPrice, legacyPrice, tier } from "./helpers/formulas.ts";
 import {
   DOC_LINE_ITEM_TYPES,
   FULFILLMENT_LINE_ITEM_TYPES,
-  getInitialValues,
   isDividerItemType,
   isFulfillableItemType,
   isLineItemType,
@@ -19,7 +18,6 @@ import {
   type ItemTypeType,
   type PreTaxItemType,
   type FromTotalItemType,
-  OrderDocLineItem,
   OrderDocItemPrice,
 } from "../src/schemas/mod.ts";
 import {
@@ -92,9 +90,10 @@ import type {
   OrderStatusType,
 } from "../src/schemas/mod.ts";
 import type { PackingListItem } from "../src/utils/orders.ts";
+import { orderLine } from "./helpers/lines.ts";
 
-const lineItemBase = getInitialValues(OrderDocLineItem) as Record<string, unknown>;
-const priceBase = lineItemBase.price as Record<string, unknown>;
+const lineItemBase = orderLine();
+const priceBase = lineItemBase.price;
 // A fee is an ORDINARY line item — same base, same price shape. It differs only
 // in `type` and in `price.formula`, which is the whole point of the collapse.
 const feeItemBase = { ...lineItemBase, type: "transaction_fee" } as Record<string, unknown>;

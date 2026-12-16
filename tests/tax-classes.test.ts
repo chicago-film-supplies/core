@@ -15,8 +15,6 @@
  */
 import { assertEquals } from "@std/assert";
 import {
-  getInitialValues,
-  OrderDocLineItem,
   type TaxClass,
   TaxClassSchema,
   type TaxCode,
@@ -36,6 +34,7 @@ import {
   validateTaxSetup,
 } from "../src/utils/tax-classes.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
+import { orderLine } from "./helpers/lines.ts";
 
 // ── the prod catalog, 2026-09-13 (read-only MCP query of `taxes`) ─────────
 
@@ -136,7 +135,9 @@ Deno.test("validateTaxSetup: the migrated prod catalog is clean", () => {
 
 // `getInitialValues` seeds the required `uid_tax_class` as "", which states no
 // class (`lineTaxClass`), so these lines still derive from `type`.
-const lineBase = getInitialValues(OrderDocLineItem) as Record<string, unknown>;
+// Unstamped on purpose: the pricer derives the class for an unstamped line, a state
+// the STORED schema forbids and a priceDocument INPUT legitimately holds.
+const lineBase = orderLine({ uid_tax_class: "" });
 
 /** An unstamped line: `type`, and an optional bottle levy ref it carries. */
 function unstampedLine(type: string, bottle: boolean): LineItem {
@@ -148,7 +149,7 @@ function unstampedLine(type: string, bottle: boolean): LineItem {
     type,
     quantity: 3,
     price: {
-      ...(lineBase.price as Record<string, unknown>),
+      ...lineBase.price,
       base_cents: 10000,
       chargeable_days: 5,
       subtotal_cents: 10000,

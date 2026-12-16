@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { getInitialValues } from "../src/schemas/initial.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
 import {
   CreateLocationInput,
   LocationSchema,
@@ -9,7 +9,7 @@ import {
 import { locationRole, type StoreBreakdownLocation, StoreBreakdownLocationSchema } from "../src/schemas/common.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
-const locationBase = getInitialValues(LocationSchema) as Record<string, unknown>;
+const locationBase = getTestDoc(LocationSchema, {}, { now: mockTimestamp });
 
 const validLocation = {
   ...locationBase,

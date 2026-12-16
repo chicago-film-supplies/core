@@ -31,10 +31,8 @@ import {
   PurchaseItemInput,
   PurchaseRowInput,
   type PurchaseLandedCost,
-  getInitialValues,
   PurchaseBillSchema,
   PurchaseCreditSchema,
-  PurchaseDocumentProductItemSchema,
   PurchaseSchema,
   purchaseHireWindow,
   type PurchaseRentalItem,
@@ -1496,8 +1494,6 @@ Deno.test("reverses_billing: every supplier credit LINE row states it; a bill li
   assertEquals(issuePaths(PurchaseBillSchema, bill({ items: [billItem({ reverses_billing: false })] })), ["items.2.reverses_billing"]);
   // A non-boolean is a type error on either document.
   assertEquals(issuePaths(PurchaseCreditSchema, credit({ items: [billItem({ quantity: 1, amount_cents: 46995, reverses_billing: "yes" })] })).length > 0, true);
-  // The form seed omits it, so a seeded bill line is not born refused.
-  assertEquals("reverses_billing" in (getInitialValues(PurchaseDocumentProductItemSchema) as object), false);
 });
 
 Deno.test("W4K contract: every stored payable line is keyed by its product, or custom- — on a purchase, a bill and a credit", () => {

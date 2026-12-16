@@ -8,7 +8,7 @@
  * could silently get wrong.
  */
 import { assert, assertEquals } from "@std/assert";
-import { BOOKING_LADDERS, BookingSchema, CUSTODY_STAGES, getInitialValues, schemas } from "../src/schemas/mod.ts";
+import { BOOKING_LADDERS, BookingSchema, CUSTODY_STAGES, schemas } from "../src/schemas/mod.ts";
 import {
   BOOKINGS_LADDER_SEARCH_FILTERS,
   bookings,
@@ -49,9 +49,6 @@ Deno.test("bookings: breakdown is exactly the stage vocabulary, in order, every 
   const stages = bookings.schema.fields.filter((f) => f.name.startsWith("breakdown.")).map((f) => f.name.slice(10));
   assertEquals(stages, [...CUSTODY_STAGES]);
   for (const s of CUSTODY_STAGES) assertEquals(field(`breakdown.${s}`)?.optional, undefined, s);
-  // A stored breakdown states every stage, so a required field cannot drop a row.
-  const seed = getInitialValues(BookingSchema) as { breakdown?: Record<string, unknown> };
-  assertEquals(Object.keys(seed.breakdown ?? {}).sort(), [...CUSTODY_STAGES].sort());
 });
 
 Deno.test("bookings: the default columns are declared fields", () => {

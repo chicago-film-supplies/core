@@ -1,10 +1,10 @@
 import { assertEquals } from "@std/assert";
 import { datedPrice, FIVE_DAY_WEEK, FIXED } from "./helpers/formulas.ts";
 import { WebshopProductSchema } from "../src/schemas/webshop-product.ts";
-import { getInitialValues } from "../src/schemas/initial.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
-const base = getInitialValues(WebshopProductSchema);
+const base = getTestDoc(WebshopProductSchema, {}, { now: mockTimestamp });
 const validWebshopProduct = {
   ...base,
   uid: "testwp10000000000000",

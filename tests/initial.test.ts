@@ -1,4 +1,4 @@
-import { assertEquals, assertThrows } from "@std/assert";
+import { assert, assertEquals, assertThrows } from "@std/assert";
 import {
   ContactSchema,
   InvoiceSchema,
@@ -21,6 +21,16 @@ import {
   OrderDocDestinationItem,
   RecurrenceSchema,
   getInitialValues,
+  BookingSchema,
+  CreateInvoiceInput,
+  CreateProductInput,
+  CreditNoteDocLineItem,
+  CUSTODY_STAGES,
+  DocDestination,
+  InvoiceDocLineItem,
+  InvoiceItemInputLine,
+  PurchaseDocumentProductItemSchema,
+  UpdateInvoiceInput,
 } from "../src/schemas/mod.ts";
 import * as schemaExports from "../src/schemas/mod.ts";
 
@@ -320,4 +330,123 @@ Deno.test("getInitialValues — fields whose dropped default equalled the type-z
     false,
     "and the retired enum is not seeded — the schema has no such key",
   );
+});
+
+// ── Seed assertions relocated from the files that tested something else (core#169) ──
+// A form seed is the subject of these; none is a fixture base, which is why they
+// live here and every other test file builds its documents with `getTestDoc`.
+
+Deno.test("BOTH invoice input arms accept `reference` as `null` — the seed's own shape", () => {
+  // 🔴 The round-trip, not a hand-built payload: `getInitialValues` reads the
+  // STORED schema, where `reference` is bare `.nullable()`, so it seeds it as
+  // `null`. The manager drafts an invoice by projecting that seed straight
+  // through these input arms. While they were `.optional()` alone, the system
+  // refused a payload it had produced itself — `expected string, received null`
+  // — and invoice drafting was unreachable from the manager's own flow.
+  //
+  // ⚠️ Asserting on the SEED is what makes this test honest. Writing
+  // `{ reference: null }` by hand would pass the moment someone re-tightened the arm
+  // and changed the seed to match, which is the fixed-point trap: a check that
+  // can only ever agree with the thing it is checking.
+  //
+  // ⭐ SURVIVED the `external_notes`/`internal_notes` → `notes` consolidation
+  // (2026-09-06) rather than dying with its field. The property it guards is
+  // about the SEED reaching the input arms, not about which field carries it,
+  // and the stored arm going from `.nullable().optional()` to bare `.nullable()`
+  // does not change what `getInitialValues` produces for it.
+  //
+  // ⭐ And survived `notes`' own removal (2026-11-28, one-document-model ruling
+  // 209 / core#152): retargeted to `reference`, which has the same shape — bare
+  // `.nullable()` stored, `.nullable().optional()` on both input arms.
+  const seed = getInitialValues(InvoiceSchema) as Record<string, unknown>;
+  assertEquals(seed.reference, null, "the stored seed really is null");
+
+  const base = {
+    uuid_session: "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b",
+    counterparty: { uid: "testorg1000000000000" },
+    status: "draft",
+    query_by_orders: ["testorder10000000001"],
+    reference: seed.reference,
+  };
+  const created = CreateInvoiceInput.safeParse(base);
+  assertEquals(
+    created.success,
+    true,
+    created.success ? "" : JSON.stringify(created.error.issues),
+  );
+
+  // ⚠️ The UPDATE arm had the identical gap and is easy to fix only on the
+  // create side — an operator clearing a reference sends `null` here.
+  const updated = UpdateInvoiceInput.safeParse({
+    version: 0,
+    reference: null,
+  });
+  assertEquals(
+    updated.success,
+    true,
+    updated.success ? "" : JSON.stringify(updated.error.issues),
+  );
+});
+
+Deno.test("seed: the pointer is seeded `null` — a required class-C key (ruling 204), both grains", () => {
+  assertEquals(getInitialValues(InvoiceDocLineItem).path_source_item, null);
+  assertEquals(getInitialValues(InvoiceItemInputLine).path_source_item, null);
+  assertEquals("path_invoice_item" in (getInitialValues(CreditNoteDocLineItem) as object), false, "the retired spelling stays gone");
+});
+
+Deno.test("a seeded billing pair states uid_source and no retired source key (ruling 109)", async () => {
+  const { InvoiceDocDestination, InvoiceDestinationInput, PurchaseDocDestinationSchema, PurchaseBillDestinationInput } = await import("../src/schemas/mod.ts");
+  for (const schema of [InvoiceDocDestination, InvoiceDestinationInput, PurchaseDocDestinationSchema, PurchaseBillDestinationInput]) {
+    const seeded = getInitialValues(schema) as Record<string, unknown>;
+    assert("uid_source" in seeded, "uid_source is seeded");
+    for (const key of ["uid_order", "uid_purchase"]) assert(!(key in seeded), `${key} is seeded`);
+  }
+});
+
+/**
+ * ⭐ **The form seed is UNCHANGED by that removal, and this is what says so.**
+ * `getInitialValues` falls through to `case "boolean": return false`, so
+ * dropping the `.default(false)` needed no `.meta({ initial })` beside it — the
+ * type-derived zero was already the right seed. The five
+ * `z.boolean().default(true)` fields needed one precisely because theirs was
+ * not (`schemas/initial.ts`).
+ */
+Deno.test("getInitialValues seeds collecting false, and a null collection leg with a null flag", () => {
+  // ⚠️ Since api-cloudrun#1154 `collection` and `customer_returning` are both
+  // nullable, and a nullable's type-zero is `null` — so the seed is a pair that
+  // collects nothing, which `checkCollectionFlag` accepts. Measured: no consumer
+  // seeds a pair from `getInitialValues(DocDestination)` (the manager builds pairs
+  // with `buildDestinationPairWithDivider` and states both flags).
+  const seed = getInitialValues(DocDestination) as Record<string, unknown>;
+  assertEquals(seed.customer_collecting, false);
+  assertEquals(seed.collection, null);
+  assertEquals(seed.customer_returning, null);
+});
+
+Deno.test("seed: the credit-note line states the take-back list empty, as the invoice line's (ruling 204)", () => {
+  assertEquals(getInitialValues(CreditNoteDocLineItem).exchanged_for, []);
+});
+
+Deno.test("seed: an input row's blank name still SEEDS, though it cannot be submitted", () => {
+  assertEquals(getInitialValues(InvoiceItemInputLine).name, "");
+});
+
+Deno.test("seed: a CreateProductInput form carries neither `transaction` nor `purchase`", () => {
+  const seed = getInitialValues(CreateProductInput) as Record<string, unknown>;
+  assertEquals("transaction" in seed || "purchase" in seed, false);
+});
+
+Deno.test("seed: ProductSchema omits both uid_linked_* keys (absent-only)", () => {
+  for (const key of ["uid_linked_rental", "uid_linked_replacement"]) {
+    assertEquals(key in (getInitialValues(ProductSchema) as Record<string, unknown>), false, key);
+  }
+});
+
+Deno.test("seed: a bill product line omits reverses_billing, so a seeded line is not born refused", () => {
+  assertEquals("reverses_billing" in (getInitialValues(PurchaseDocumentProductItemSchema) as object), false);
+});
+
+Deno.test("seed: a booking states every custody stage in its breakdown", () => {
+  const seed = getInitialValues(BookingSchema) as { breakdown?: Record<string, unknown> };
+  assertEquals(Object.keys(seed.breakdown ?? {}).sort(), [...CUSTODY_STAGES].sort());
 });

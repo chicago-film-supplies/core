@@ -1,19 +1,16 @@
 import { assert, assertEquals } from "@std/assert";
 import { fdwPrice, fixedPrice } from "./helpers/formulas.ts";
-import { getInitialValues } from "../src/schemas/initial.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
 import { CreateOrderInput, Discount, DiscountInput, DocDestination, EXCHANGE_DISPOSITIONS, isLineItem, ItemPrice, OrderDocDates, OrderDocItem, type OrderDocItemType, OrderDocItemPrice, OrderItem, OrderSchema, UpdateOrderInput } from "../src/schemas/order.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 import { orderLine as seededOrderLine, orderLineInput } from "./helpers/lines.ts";
 
-// `uid_thread` is a branded `ThreadId`; the schema walk seeds string leaves as
-// `""`, which it rejects. Supply a real id, as every prod doc carries one.
-const orderBase = { ...getInitialValues(OrderSchema), uid_thread: "testthread0000000001" } as Record<string, unknown>;
-const totalsBase = orderBase.totals as Record<string, unknown>;
-const datesBase = getInitialValues(OrderDocDates) as Record<string, unknown>;
-const destBase = getInitialValues(DocDestination) as Record<string, unknown>;
-// The form seed names no formula (a formula is a document, ruling 8), so a stored
-// line's base price takes the Five-day week fixture at $0 — money 0, counts 5/5.
-const priceBase = { ...getInitialValues(OrderDocItemPrice), ...fdwPrice(0, 5) } as Record<string, unknown>;
+const orderBase = getTestDoc(OrderSchema, { uid_thread: "testthread0000000001" }, { now: mockTimestamp });
+const totalsBase = orderBase.totals;
+const datesBase = getTestDoc(OrderDocDates);
+const destBase = getTestDoc(DocDestination);
+// A stored line's base price takes the Five-day week fixture at $0 — money 0, counts 5/5.
+const priceBase = { ...getTestDoc(OrderDocItemPrice), ...fdwPrice(0, 5) };
 
 /**
  * A minimal VALID stored line item, for the `OrderSchema` / `OrderDocItem` cases
@@ -371,26 +368,6 @@ Deno.test("DocDestination REFUSES a pair that omits customer_collecting/returnin
     assertEquals(stamped.data.customer_collecting, false);
     assertEquals(stamped.data.customer_returning, false);
   }
-});
-
-/**
- * ⭐ **The form seed is UNCHANGED by that removal, and this is what says so.**
- * `getInitialValues` falls through to `case "boolean": return false`, so
- * dropping the `.default(false)` needed no `.meta({ initial })` beside it — the
- * type-derived zero was already the right seed. The five
- * `z.boolean().default(true)` fields needed one precisely because theirs was
- * not (`schemas/initial.ts`).
- */
-Deno.test("getInitialValues seeds collecting false, and a null collection leg with a null flag", () => {
-  // ⚠️ Since api-cloudrun#1154 `collection` and `customer_returning` are both
-  // nullable, and a nullable's type-zero is `null` — so the seed is a pair that
-  // collects nothing, which `checkCollectionFlag` accepts. Measured: no consumer
-  // seeds a pair from `getInitialValues(DocDestination)` (the manager builds pairs
-  // with `buildDestinationPairWithDivider` and states both flags).
-  const seed = getInitialValues(DocDestination) as Record<string, unknown>;
-  assertEquals(seed.customer_collecting, false);
-  assertEquals(seed.collection, null);
-  assertEquals(seed.customer_returning, null);
 });
 
 Deno.test("CreateOrderInput rejects invalid item inclusion_type", () => {

@@ -7,7 +7,8 @@
  * pass against a schema that simply accepted everything.
  */
 import { assert, assertEquals } from "@std/assert";
-import { getInitialValues } from "../src/schemas/initial.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
+import { MOVEMENT_OVERRIDES } from "./helpers/movement.ts";
 import {
   CreateStoreTransferInput,
   CreateTransactionInput,
@@ -49,7 +50,8 @@ const atBooking = { collection: "bookings" as const, uid: BOOKING };
 const atOos = { collection: "out-of-service" as const, uid: OOS };
 
 const SUPPLIER = "testsupp100000000000";
-const base = getInitialValues(MovementSchema) as Record<string, unknown>;
+// The builder below states the row itself, only for a movement that has a booking.
+const { path_source_item: _row, ...base } = getTestDoc(MovementSchema, MOVEMENT_OVERRIDES, { now: mockTimestamp });
 
 /** The purchase an inbound-ladder fixture belongs to (api-cloudrun#1210). */
 const PURCHASE = "testpurch10000000000";
@@ -351,10 +353,8 @@ function movementBase(code: MovementKindCode, over: Record<string, unknown> = {}
     custody: custodyNeeded ? custodyFor[code] : null,
     service: serviceFor[code],
     cost: contract.cost === "required" ? { amount_cents: -40000, unit_cost: 200, unit_costs_cents: [200, 200] } : null,
-    // ⚠️ A `purchase` MUST carry one — `base` comes from `getInitialValues`,
-    // which resolves a nullable to `null`, and a stored purchase with an
-    // explicit `null` supplier is exactly what the schema now refuses. This is
-    // the documented "a form seed may not parse" contract biting a fixture.
+    // ⚠️ A `purchase` MUST carry a supplier, and a stored purchase with an
+    // explicit `null` one is what the schema refuses; the base states none.
     supplier: type === "purchase" || subrent ? { uid: SUPPLIER, name: "Test Supplier" } : null,
     lines,
     date: "2026-03-01T00:00:00Z",

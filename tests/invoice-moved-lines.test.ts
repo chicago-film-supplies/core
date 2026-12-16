@@ -13,8 +13,7 @@ import { assert, assertEquals } from "@std/assert";
 import { FORMULAS, fdwPrice } from "./helpers/formulas.ts";
 import { invoiceLineInput } from "./helpers/lines.ts";
 import type { DocDestinationType, Invoice, InvoiceDocItemType, Order } from "../src/schemas/mod.ts";
-import { CreditNoteDocLineItem, InvoiceDocLineItem, InvoiceItemInputLine } from "../src/schemas/mod.ts";
-import { getInitialValues } from "../src/schemas/initial.ts";
+import { InvoiceDocLineItem, InvoiceItemInputLine } from "../src/schemas/mod.ts";
 import {
   buildOrderScopedItems,
   resyncInvoiceLines,
@@ -359,10 +358,4 @@ Deno.test("field: the stored line requires a non-empty path when present; the in
   assertEquals(InvoiceDocLineItem.safeParse({ ...stored, path_source_item: [] }).success, false);
   const input = InvoiceItemInputLine.parse(invoiceLineInput({ uid: CSTAND, type: "rental", path: [O, ...AT], path_source_item: X }));
   assertEquals(input.path_source_item, X);
-});
-
-Deno.test("seed: the pointer is seeded `null` — a required class-C key (ruling 204), both grains", () => {
-  assertEquals(getInitialValues(InvoiceDocLineItem).path_source_item, null);
-  assertEquals(getInitialValues(InvoiceItemInputLine).path_source_item, null);
-  assertEquals("path_invoice_item" in (getInitialValues(CreditNoteDocLineItem) as object), false, "the retired spelling stays gone");
 });

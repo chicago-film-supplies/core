@@ -18,7 +18,6 @@ import {
   CreditNoteDocLineItem,
   CreditNoteSchema,
   deriveCreditNoteSources,
-  getInitialValues,
   deriveCreditPostingAccount,
   SIDE_CONTRACTS,
 } from "../src/schemas/mod.ts";
@@ -313,8 +312,6 @@ Deno.test("a credit line carries its invoice row's substituted_for and exchanged
   assertEquals(parse({ substituted_for: [{ path: X, quantity: 1 }, { path: X, quantity: 1 }] }).success, false, "one entry per path");
   assertEquals(parse({ exchanged_for: [{ path: W, quantity: 1 }] }).success, false, "an exchange entry states its reason");
   assertEquals(parse({ substituted_for: [{ path: X, quantity: 1, extra: true }] }).success, false, "strict entries");
-  // The form seed states the take-back list empty, exactly as the invoice line's (ruling 204).
-  assertEquals(getInitialValues(CreditNoteDocLineItem).exchanged_for, []);
 });
 
 // ── Ruling 34 / beta H1: one credit shape on both sides ────────────────────

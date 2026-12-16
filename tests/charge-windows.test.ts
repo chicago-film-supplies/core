@@ -18,13 +18,11 @@ import { assert, assertEquals, assertThrows } from "@std/assert";
 import { businessDayWindow, businessDayWindows, fdwCounts, fdwPrice, fixedPrice, FORMULAS, legacyPrice, tier } from "./helpers/formulas.ts";
 import {
   ChargeWindow,
-  getInitialValues,
   INVOICE_STATUS_CONTRACTS,
   InvoiceSchema,
   type InvoiceStatusType,
   OrderDates,
   OrderDocDates,
-  OrderDocLineItem,
   OrderSchema,
 } from "../src/schemas/mod.ts";
 import {
@@ -51,6 +49,8 @@ import {
   priceDocument,
 } from "../src/utils/price-document.ts";
 import { classifySharedFields, fieldsUnder, mergeSharedFields, resolveMergedPairDates } from "../src/utils/shared-fields.ts";
+import { orderLine } from "./helpers/lines.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
 
 const at = (day: number, time: string, month = 10, offset = "-05:00") =>
   `2026-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}T${time}.000${offset}`;
@@ -73,7 +73,7 @@ Deno.test("OrderDates: charge_windows is required, and a legacy charge_start is 
 
 Deno.test("OrderDocDates: windows must be in order and not overlap, by calendar day", () => {
   const dates = {
-    ...(getInitialValues(OrderDocDates) as Record<string, unknown>),
+    ...getTestDoc(OrderDocDates),
     delivery_start: at(5, "09:00:00"),
     collection_start: at(16, "15:00:00"),
   };
@@ -370,7 +370,7 @@ Deno.test("resolveMergedPairDates: a kept window equal to the downstream's posse
 
 // ── The pricer ───────────────────────────────────────────────────────────────
 
-const lineBase = getInitialValues(OrderDocLineItem) as Record<string, unknown>;
+const lineBase = orderLine();
 let seq = 0;
 function line(path: string[], price: Record<string, unknown> = {}, over: Record<string, unknown> = {}): LineItem {
   const uid = `line-${++seq}`;

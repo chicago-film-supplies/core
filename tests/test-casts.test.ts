@@ -4,17 +4,17 @@
  * A cast in a fixture is a promise to the compiler that the literal has a type
  * it was never checked against, and a `getInitialValues` seed states every key
  * whether the schema requires it or not — so neither can notice a schema
- * tightening that breaks the fixture. Both are frozen here PER FILE and may only
+ * tightening that breaks the fixture. Casts are frozen here PER FILE and may only
  * go down: a rise fails, and so does a drop nobody wrote into the table (a stale
- * entry hides the next regression behind its own slack).
+ * entry hides the next regression behind its own slack). Form seeds have no table:
+ * they are banned outside the two files that test them.
  *
  * Counts come from `countCasts` (`tests/helpers/source-scan.ts`), a regex over
  * comment- and string-blanked source. A cast the compiler really forces carries
  * a `// cast: <reason>` marker on its line or the line above; marked casts are
  * counted apart (`marked`), not under the unmarked kinds.
  *
- * `getInitialValues(` belongs in `initial.test.ts` and `testing.test.ts` only;
- * every other file's count is debt that must reach 0.
+ * `getInitialValues(` belongs in `initial.test.ts` and `testing.test.ts` only.
  */
 import { assert, assertEquals } from "@std/assert";
 import {
@@ -23,7 +23,7 @@ import {
   countCasts,
 } from "./helpers/source-scan.ts";
 
-type Frozen = Partial<CastCounts>;
+type Frozen = Partial<Omit<CastCounts, "getInitialValues">>;
 
 /** Debt, not license. Lower a number in the same commit that removes a cast. */
 const FROZEN: Record<string, Frozen> = {
@@ -41,25 +41,19 @@ const FROZEN: Record<string, Frozen> = {
   "billing-line-keys.test.ts": { record: 2, never: 4, other: 4 },
   "billing-row-part.test.ts": { never: 3 },
   "billing-sync-loop.test.ts": { unknownAs: 9, other: 1 },
-  "booking.test.ts": { record: 3, other: 3, getInitialValues: 1 },
+  "booking.test.ts": { other: 3 },
   "bookings-inbound-retired.test.ts": { other: 1 },
   "bookings-inbound.test.ts": { other: 1 },
   "bookings.test.ts": { other: 1 },
   "buy-returns.test.ts": { unknownAs: 1 },
   "card.test.ts": { record: 2, never: 1 },
   "cards.test.ts": { other: 1 },
-  "charge-windows.test.ts": {
-    unknownAs: 5,
-    record: 2,
-    never: 2,
-    other: 14,
-    getInitialValues: 2,
-  },
+  "charge-windows.test.ts": { unknownAs: 5, never: 2, other: 14 },
   "citations.test.ts": { other: 1 },
   "common.test.ts": { other: 1 },
   "contact.test.ts": { other: 5 },
   "credit-follows-row.test.ts": { never: 2 },
-  "credit-note.test.ts": { other: 1, getInitialValues: 1 },
+  "credit-note.test.ts": { other: 1 },
   "custody-baseline.test.ts": { other: 1 },
   "custody-ladders.test.ts": { unknownAs: 1, other: 4 },
   "custody-offers.test.ts": { other: 3 },
@@ -91,38 +85,21 @@ const FROZEN: Record<string, Frozen> = {
   "helpers/sample-value.ts": { unknownAs: 1 },
   "icons.test.ts": { other: 3 },
   "inert-defaults.test.ts": { any: 1 },
-  "initial.test.ts": { unknownAs: 1, any: 1, other: 1, getInitialValues: 33 },
+  "initial.test.ts": { unknownAs: 1, record: 5, any: 1, other: 4 },
   "interface-optionality.test.ts": { other: 2 },
   "invoice-field-sync.test.ts": { unknownAs: 14, other: 8 },
-  "invoice-moved-lines.test.ts": {
-    unknownAs: 9,
-    never: 1,
-    other: 21,
-    getInitialValues: 3,
-  },
+  "invoice-moved-lines.test.ts": { unknownAs: 9, never: 1, other: 20 },
   "invoice-owned-rows.test.ts": { unknownAs: 14, never: 4, other: 13 },
   "invoice-rules-one-author.test.ts": { unknownAs: 1, never: 15, other: 2 },
-  "invoice.test.ts": {
-    unknownAs: 2,
-    record: 8,
-    any: 10,
-    other: 6,
-    getInitialValues: 4,
-  },
-  "invoices.test.ts": {
-    unknownAs: 48,
-    record: 3,
-    never: 1,
-    other: 109,
-    getInitialValues: 4,
-  },
+  "invoice.test.ts": { unknownAs: 2, record: 5, any: 10, other: 6 },
+  "invoices.test.ts": { unknownAs: 48, record: 2, never: 1, other: 109 },
   "item-rules.test.ts": { other: 1 },
   "item-shape-parity.test.ts": { record: 6, any: 8 },
   "items-parent-ancestry.test.ts": { other: 9 },
   "leg-merge.test.ts": { other: 4 },
   "leg-move.test.ts": { other: 3 },
   "line-edit.test.ts": { unknownAs: 5, record: 2, never: 6, other: 5 },
-  "location.test.ts": { record: 2, getInitialValues: 1 },
+  "location.test.ts": { record: 1 },
   "log-records.test.ts": { unknownAs: 1, other: 2 },
   "meta-preservation.test.ts": { unknownAs: 1, other: 5 },
   "moved-line-pointers.test.ts": { unknownAs: 3, never: 2, other: 6 },
@@ -130,13 +107,8 @@ const FROZEN: Record<string, Frozen> = {
   "movements.test.ts": { other: 6 },
   "one-credit-fold.test.ts": { unknownAs: 7 },
   "order-refines.test.ts": { other: 5 },
-  "order.test.ts": { unknownAs: 1, record: 9, other: 4, getInitialValues: 5 },
-  "orders.test.ts": {
-    unknownAs: 17,
-    record: 9,
-    other: 21,
-    getInitialValues: 1,
-  },
+  "order.test.ts": { unknownAs: 1, record: 3, other: 4 },
+  "orders.test.ts": { unknownAs: 17, record: 7, other: 21 },
   "org-snapshot-parity.test.ts": { other: 2 },
   "organization.test.ts": { record: 1, other: 6 },
   "organizations.test.ts": { unknownAs: 8, never: 1 },
@@ -146,27 +118,14 @@ const FROZEN: Record<string, Frozen> = {
   "pick-sheet.test.ts": { unknownAs: 2, record: 7, other: 4 },
   "pii-walker.test.ts": { unknownAs: 1, record: 1, any: 17, other: 6 },
   "pii.test.ts": { record: 1, other: 1 },
-  "price-document.test.ts": {
-    unknownAs: 10,
-    record: 2,
-    never: 4,
-    other: 2,
-    getInitialValues: 1,
-  },
+  "price-document.test.ts": { unknownAs: 10, never: 4, other: 2 },
   "price-formulas.test.ts": { other: 4 },
   "pricing-settings.test.ts": { record: 1 },
-  "product.test.ts": { record: 10, other: 1, getInitialValues: 3 },
-  "products.test.ts": { record: 1, other: 1, getInitialValues: 1 },
+  "product.test.ts": { record: 8, other: 1 },
   "propagation.test.ts": { other: 5 },
   "purchase-documents.test.ts": { unknownAs: 20, never: 7, other: 113 },
   "purchase-receipt.test.ts": { unknownAs: 1, other: 2 },
-  "purchases.test.ts": {
-    unknownAs: 3,
-    record: 8,
-    never: 10,
-    other: 21,
-    getInitialValues: 1,
-  },
+  "purchases.test.ts": { unknownAs: 3, record: 8, never: 10, other: 20 },
   "quantityAccounting.test.ts": { unknownAs: 18, never: 3, other: 13 },
   "quote.test.ts": { record: 1, never: 1 },
   "recurrence.test.ts": { other: 1 },
@@ -177,13 +136,7 @@ const FROZEN: Record<string, Frozen> = {
   "role-history.test.ts": { record: 1, other: 4 },
   "schema-fields.test.ts": { other: 2 },
   "settlements.test.ts": { unknownAs: 1, other: 21 },
-  "shared-fields.test.ts": {
-    unknownAs: 2,
-    record: 4,
-    never: 2,
-    other: 12,
-    getInitialValues: 2,
-  },
+  "shared-fields.test.ts": { unknownAs: 2, record: 2, never: 2, other: 11 },
   "shelf-history.test.ts": { other: 1 },
   "side-branch-ratchet.test.ts": { other: 1 },
   "side.test.ts": { other: 2 },
@@ -198,39 +151,21 @@ const FROZEN: Record<string, Frozen> = {
   "stored-optionality.test.ts": { any: 1, other: 1 },
   "stored-timestamp-suffix.test.ts": { other: 1 },
   "subject-parity.test.ts": { record: 1, any: 1, other: 2 },
-  "tax-classes.test.ts": {
-    unknownAs: 2,
-    record: 2,
-    never: 3,
-    other: 1,
-    getInitialValues: 1,
-  },
+  "tax-classes.test.ts": { unknownAs: 2, never: 3, other: 1 },
   "taxes-catalog.test.ts": { never: 1 },
-  "taxes.test.ts": { unknownAs: 3, record: 2, other: 11, getInitialValues: 1 },
+  "taxes.test.ts": { unknownAs: 3, other: 11 },
   "template-helpers.test.ts": { record: 4, other: 1 },
   "templateLint.test.ts": { unknownAs: 1 },
   "templates.test.ts": { unknownAs: 1, other: 1 },
-  "testing.test.ts": {
-    unknownAs: 1,
-    record: 7,
-    never: 1,
-    other: 5,
-    getInitialValues: 1,
-  },
+  "testing.test.ts": { unknownAs: 1, record: 7, never: 1, other: 5 },
   "totals-parity.test.ts": { record: 1, any: 3, other: 1 },
-  "transaction.test.ts": { record: 5, other: 9, getInitialValues: 1 },
-  "typesense-bookings-unified.test.ts": { other: 1, getInitialValues: 1 },
+  "transaction.test.ts": { record: 4, other: 9 },
   "typesense-parity.test.ts": { other: 2 },
   "typesense.test.ts": { other: 1 },
-  "typesenseFieldCoverage.test.ts": {
-    unknownAs: 1,
-    record: 1,
-    never: 1,
-    other: 11,
-  },
+  "typesenseFieldCoverage.test.ts": { unknownAs: 1, record: 1, never: 1, other: 11 },
   "unit.test.ts": { unknownAs: 3, other: 4 },
   "usState.test.ts": { other: 2 },
-  "webshop-product.test.ts": { record: 3, getInitialValues: 1 },
+  "webshop-product.test.ts": { record: 3 },
   "xero-posting.test.ts": { never: 1, other: 2 },
   "xero-sync.test.ts": { unknownAs: 4, other: 1 },
 };
@@ -269,6 +204,7 @@ Deno.test("no file's cast or seed count rises, and none sits above its frozen en
   for (const [rel, { counts }] of scanned) {
     const frozen = FROZEN[rel] ?? {};
     for (const k of CAST_KINDS) {
+      if (k === "getInitialValues") continue; // banned outright, below — no table
       const want = frozen[k] ?? 0;
       if (counts[k] > want) {
         rose.push(`${rel} ${k}: ${counts[k]} > frozen ${want}`);
@@ -294,16 +230,13 @@ Deno.test("no file's cast or seed count rises, and none sits above its frozen en
   assertEquals(stale, [], "the table is stale");
 });
 
-Deno.test("getInitialValues( is a fixture seed everywhere but the two files that test it", () => {
+Deno.test("getInitialValues( appears only in the two files that test it", () => {
   const offenders = [...scanned]
-    .filter(([rel, { counts }]) =>
-      counts.getInitialValues > 0 && !SEED_ALLOWED.has(rel)
-    )
-    .filter(([rel, { counts }]) =>
-      counts.getInitialValues > (FROZEN[rel]?.getInitialValues ?? 0)
-    );
-  assertEquals(offenders.map(([rel]) => rel), []);
+    .filter(([rel, { counts }]) => counts.getInitialValues > 0 && !SEED_ALLOWED.has(rel))
+    .map(([rel, { counts }]) => `${rel}: ${counts.getInitialValues}`);
+  assertEquals(offenders, [], "a form seed is not a fixture — build with getTestDoc / a tests/helpers builder");
 });
+
 
 Deno.test("every @ts-expect-error states a reason of at least three words", () => {
   const bare: string[] = [];

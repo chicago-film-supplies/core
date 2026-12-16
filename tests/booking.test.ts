@@ -1,14 +1,25 @@
 import { assertEquals } from "@std/assert";
-import { getInitialValues } from "../src/schemas/initial.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
 import { BookingSchema, BulkBookingUpdateResponse, isCustomLineBooking, UpdateBookingResponse } from "../src/schemas/booking.ts";
 import { breakdownObjectSchema } from "../src/schemas/_breakdown.ts";
 import { z } from "zod";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 import { bookingId, fid, legUid } from "./helpers/ids.ts";
 
-const bookingBase = getInitialValues(BookingSchema) as Record<string, unknown>;
-const breakdownBase = bookingBase.breakdown as Record<string, unknown>;
-const datesBase = bookingBase.dates as Record<string, unknown>;
+const bookingBase = getTestDoc(BookingSchema, {
+  ladder: "outbound",
+  shortage: 0,
+  subject: "Event lighting",
+  organization: { uid: "testorg1000000000000", path: [{ uid: "testorg1000000000000", name: "Test Acme Corp", derived: false }], crms_id: null },
+  destinations: {
+    delivery: { uid: "testdest100000000000", address: null },
+    collection: { uid: "testdest200000000000", address: null },
+  },
+  uid_destination_delivery: "testdest100000000000",
+  uid_destination_collection: "testdest200000000000",
+}, { now: mockTimestamp });
+const breakdownBase = bookingBase.breakdown;
+const datesBase = bookingBase.dates;
 
 const validBooking = {
   ...bookingBase,

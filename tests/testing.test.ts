@@ -18,7 +18,6 @@ import {
   getInitialValues,
   InventoryLedgerSchema,
   MovementSchema,
-  movementMoneyFacts,
   ProductSchema,
   QuoteSchema,
   schemas,
@@ -32,9 +31,9 @@ import {
   type TestDocOptionsWithNow,
 } from "../src/schemas/testing.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
+import { MOVEMENT_OVERRIDES } from "./helpers/movement.ts";
 
 const NOW: TestDocOptionsWithNow = { now: mockTimestamp };
-const BOOKING_ID = "AAAAAAAAAAAAAAAAAAAA:AAAAAAAAAAAAAAAAAAAA:9c2f4a10-6b3d-4e57-8a91-0d5e7c3b2f48";
 
 /**
  * The per-schema escape hatch, and the number that matters.
@@ -81,21 +80,8 @@ const OVERRIDES: Record<string, Record<string, unknown>> = {
     segments: [{ rate_key: "flat", unit: "none", anchor: null, consume: "remainder", rounding: "ceil", divisor: null }],
     minimum: null,
   },
-  transaction: {
-    // Since W2 C12 (ruling 222) the id carries a kind code whose type is the
-    // movement's, and the stored money facts and ladder are the code's — both
-    // cross-field, the class this entry already absorbs. `prep` is a `stage`,
-    // the walker's first enum member.
-    uid: `00000000-0000-4000-8000-000000000000|prep|${BOOKING_ID}`,
-    ladder: "outbound",
-    ...movementMoneyFacts("prep", "rental", []),
-    uid_booking: BOOKING_ID,
-    custody: { from: "quoted", to: "staged" },
-    // The row the booking spans (ruling 65a: present exactly when uid_booking
-    // is) — `BOOKING_ID`'s leg, then its product. A cross-field refine, the
-    // class this entry already absorbs, so it is a key and not a new entry.
-    path_source_item: ["9c2f4a10-6b3d-4e57-8a91-0d5e7c3b2f48", "AAAAAAAAAAAAAAAAAAAA"],
-  },
+  // Lifted to `tests/helpers/movement.ts` so the movement tests build from it too.
+  transaction: MOVEMENT_OVERRIDES,
   // ⚠️ **Second entry, added when `path` became required** (api-cloudrun#709).
   // The organization tree's invariant 4 is `query_by_path === path.map(n => uid)`
   // — a CROSS-FIELD equality, which is exactly the class the walker's docstring

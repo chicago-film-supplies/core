@@ -1,11 +1,11 @@
 import { assert, assertEquals } from "@std/assert";
 import { fdwPrice, fixedPrice } from "./helpers/formulas.ts";
-import { getInitialValues } from "../src/schemas/initial.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
 import { ACCEPTS_PAYMENT_STATUSES, canOperatorTransition, CreateInvoiceInput, INVOICE_STATUS_CONTRACTS, InvoiceDocLineItem, InvoiceDocOrderItem, InvoiceItemInputLine, InvoiceSchema, type InvoiceStatusType, LIVE_IN_XERO_STATUSES, REACHED_XERO_STATUSES, SETTLED_STATUSES, UpdateInvoiceInput } from "../src/schemas/invoice.ts";
 import { deriveInvoiceStatus } from "../src/utils/invoices.ts";
 import { unplacedEndpoints } from "../src/schemas/mod.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
-import { invoiceLineInput } from "./helpers/lines.ts";
+import { invoiceLine, invoiceLineInput } from "./helpers/lines.ts";
 
 /**
  * The old `derivePaymentStatus(status, paid, due, credited)` argument order over
@@ -19,11 +19,9 @@ const derive = (status: InvoiceStatusType, paid: number, due: number, credited =
     totals: { total_cents: paid + credited + due, amount_paid_cents: paid, amount_credited_cents: credited, amount_void_cents: 0, amount_due_cents: due },
   });
 
-// `uid_thread` is a branded `ThreadId`; the schema walk seeds string leaves as
-// `""`, which it rejects. Supply a real id, as every prod doc carries one.
-const invoiceBase = { ...getInitialValues(InvoiceSchema), uid_thread: "testthread0000000001" } as Record<string, unknown>;
-const totalsBase = invoiceBase.totals as Record<string, unknown>;
-const lineSeed = getInitialValues(InvoiceDocLineItem);
+const invoiceBase = getTestDoc(InvoiceSchema, { uid_thread: "testthread0000000001" }, { now: mockTimestamp });
+const totalsBase = invoiceBase.totals;
+const lineSeed = invoiceLine();
 // The form seed names no formula (ruling 8): price lines on the Five-day week fixture.
 const priceBase = { ...lineSeed.price, ...fdwPrice(0, 5) };
 // A product line states its account (ruling 205): the form seed leaves `ledger_account` null.
@@ -468,58 +466,6 @@ Deno.test("InvoiceSchema accepts transaction_fees in totals", () => {
     },
   };
   assertEquals(InvoiceSchema.safeParse(doc).success, true);
-});
-
-Deno.test("BOTH invoice input arms accept `reference` as `null` — the seed's own shape", () => {
-  // 🔴 The round-trip, not a hand-built payload: `getInitialValues` reads the
-  // STORED schema, where `reference` is bare `.nullable()`, so it seeds it as
-  // `null`. The manager drafts an invoice by projecting that seed straight
-  // through these input arms. While they were `.optional()` alone, the system
-  // refused a payload it had produced itself — `expected string, received null`
-  // — and invoice drafting was unreachable from the manager's own flow.
-  //
-  // ⚠️ Asserting on the SEED is what makes this test honest. Writing
-  // `{ reference: null }` by hand would pass the moment someone re-tightened the arm
-  // and changed the seed to match, which is the fixed-point trap: a check that
-  // can only ever agree with the thing it is checking.
-  //
-  // ⭐ SURVIVED the `external_notes`/`internal_notes` → `notes` consolidation
-  // (2026-09-06) rather than dying with its field. The property it guards is
-  // about the SEED reaching the input arms, not about which field carries it,
-  // and the stored arm going from `.nullable().optional()` to bare `.nullable()`
-  // does not change what `getInitialValues` produces for it.
-  //
-  // ⭐ And survived `notes`' own removal (2026-11-28, one-document-model ruling
-  // 209 / core#152): retargeted to `reference`, which has the same shape — bare
-  // `.nullable()` stored, `.nullable().optional()` on both input arms.
-  const seed = getInitialValues(InvoiceSchema) as Record<string, unknown>;
-  assertEquals(seed.reference, null, "the stored seed really is null");
-
-  const base = {
-    uuid_session: "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b",
-    counterparty: { uid: "testorg1000000000000" },
-    status: "draft",
-    query_by_orders: ["testorder10000000001"],
-    reference: seed.reference,
-  };
-  const created = CreateInvoiceInput.safeParse(base);
-  assertEquals(
-    created.success,
-    true,
-    created.success ? "" : JSON.stringify(created.error.issues),
-  );
-
-  // ⚠️ The UPDATE arm had the identical gap and is easy to fix only on the
-  // create side — an operator clearing a reference sends `null` here.
-  const updated = UpdateInvoiceInput.safeParse({
-    version: 0,
-    reference: null,
-  });
-  assertEquals(
-    updated.success,
-    true,
-    updated.success ? "" : JSON.stringify(updated.error.issues),
-  );
 });
 
 Deno.test("CreateInvoiceInput accepts valid input", () => {
@@ -1366,9 +1312,8 @@ Deno.test("the input schema refuses everything the document schema refuses (core
   });
 
   await t.step("a blank row still SEEDS, even though it cannot be submitted", () => {
-    // The whole reason `name` carries `initial: ""`. Seeding and submitting are
-    // different questions and this pins both halves at once.
-    assertEquals(getInitialValues(InvoiceItemInputLine).name, "");
+    // The whole reason `name` carries `initial: ""` — its seed half is pinned in
+    // `initial.test.ts`; this step pins the submit half.
     // deno-lint-ignore no-explicit-any
     assertEquals((inLine.name as any).safeParse("").success, false);
   });

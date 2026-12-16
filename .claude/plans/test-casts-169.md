@@ -7,13 +7,14 @@
 
 ## START HERE
 
-Phases A and B are committed. Next is Phase C (the 23 `getInitialValues` fixture sites). Resuming sessions read the plan from `origin` once pushed: `git -C ~/cfs/core show origin/beta:.claude/plans/test-casts-169.md`.
+Phases A, B and C are committed. Next is Phase D (drain the casts, bulk levers first). Resuming sessions read the plan from `origin` once pushed: `git -C ~/cfs/core show origin/beta:.claude/plans/test-casts-169.md`.
 
 ```sh
 cd ~/cfs/core && git status -sb && pgrep -fl "deno.*test"   # clean beta, no suite already running
 ```
 
 ## Done
+- 2026-12-15: Phase C done. The 14 legitimate seed assertions moved into `tests/initial.test.ts` (9 whole tests or assertions relocated, 6 new small ones). The fixture bases moved to `getTestDoc` / `getFullTestDoc` / `orderLine` / `invoiceLine`. The ratchet's `getInitialValues` table is deleted: it is a ban outside `initial.test.ts` and `testing.test.ts`. `MOVEMENT_OVERRIDES` lifted to `tests/helpers/movement.ts`. Findings: a fixture default is a `sale`, so `product.test.ts` now states `type: "rental"`; `taxes`, `price-document` and `tax-classes` state `uid_tax_class: ""` (unstamped, a pricer INPUT state the stored schema forbids); `taxes` strips `ledger_account` explicitly for its absent-account test. Mutation control: loosening `Location.uid_store` turns `LocationSchema rejects missing uid_store` red.
 - 2026-12-15: Phase B built: `fdwOrderLine`, `orderDestination`, `orderGroup`, `fulfillmentDestination`, `fulfillmentGroup` (lines.ts), `receivablePair` + `TIME_PRICE` (payable.ts), `STAMPS` + `tsAt({ seconds })` (timestamp.ts), each asserted in `tests/helpers.test.ts`. The typed builder exposed that the ten copied FDW literals state `stock_method: "reserve"`, which is not a legal value (`none | bulk | serialized`); the builder uses `bulk`. Phase D's swap must not assume a copy's `stock_method` mattered.
 - 2026-12-15: Phase A built. The scanner measures 1,463 casts (405 unknownAs, 133 record, 143 never, 50 any, 732 other) and 69 `getInitialValues(` across 239 files. Mutation-controlled both ways: a planted `as never` goes red, and an over-high frozen entry goes red as stale. `typesenseFieldCoverage` and `interface-optionality` now share `blankComments`.
 - Correction: `tests/helpers/*` is NOT at 0 casts today (`payable.ts` 14, `legacyTaxCatalog.ts` 3, `custody-oracle.ts` 2, `formulas.ts` 1, `sample-value.ts` 1). Phase B must not add to them, and the ratchet freezes them like any other file.
@@ -81,7 +82,7 @@ The agents estimate that replacing those builders removes about 150–200 casts 
 - [x] Update the helper table in the `core-testing` skill.
 - Proof: the new builders add no cast (the Phase A ratchet freezes `tests/helpers/*` at today's counts, so a new one fails). `deno task check` passes. Each new builder's output parses against its schema: add one assertion per builder in `tests/testing.test.ts`, in `tests/helpers.test.ts`.
 
-### Phase C: remove the 23 `getInitialValues` fixture sites, and move the 14 legit calls
+### Phase C (DONE): remove the 23 `getInitialValues` fixture sites, and move the 14 legit calls
 **Launch from:** `core/` • **Skills:** `core-testing` • **Read:** `core/CLAUDE.md` § Seeding: form values vs test fixtures, § Making a field REQUIRED (step 5)
 - [ ] Move the legit seed assertions into `tests/initial.test.ts`. They are in `credit-note`, `invoice-moved-lines` ×3, `invoice` (:495, :1371), `invoices:3198`, `order:390`, `product` (:315, :968), `purchases:1500` and `typesense-bookings-unified:53`. `testing.test.ts:391` stays as the contrast case.
 - [ ] Replace the fixture bases with `getTestDoc` / `getFullTestDoc` and the Phase B builders. ⚠️ Five sites are not mechanical; handle each one deliberately:

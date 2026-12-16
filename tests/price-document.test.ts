@@ -1,5 +1,4 @@
 import { assert, assertEquals, assertThrows } from "@std/assert";
-import { getInitialValues, OrderDocLineItem } from "../src/schemas/mod.ts";
 import {
   calculateItemPrice,
   calculateReplacementTotals,
@@ -26,9 +25,12 @@ import { assignLineTaxes, type DocumentTaxContext, type TaxDestination } from ".
 import { pricingTaxesOf, type TaxCatalog } from "../src/utils/tax-classes.ts";
 import { type LegacyTax, type LegacyTaxRow, migrateLegacyTaxCatalog } from "./helpers/legacyTaxCatalog.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
+import { orderLine } from "./helpers/lines.ts";
 
-const lineItemBase = getInitialValues(OrderDocLineItem) as Record<string, unknown>;
-const priceBase = lineItemBase.price as Record<string, unknown>;
+// Unstamped on purpose: the pricer derives the class for an unstamped line, a state
+// the STORED schema forbids and a priceDocument INPUT legitimately holds.
+const lineItemBase = orderLine({ uid_tax_class: "" });
+const priceBase = lineItemBase.price;
 
 const CATALOG: LegacyTax[] = [
   { uid: "frankfort-tax", name: "Frankfort Sales Tax", rate: 8, type: "percent", jurisdiction: "frankfort", item_types: ["rental", "sale", "replacement"], applied_from: "2026-01-01T00:00:00.000-06:00", applied_to: null },
