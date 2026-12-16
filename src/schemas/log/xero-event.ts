@@ -186,6 +186,27 @@ export const XERO_EVENT_MSGS = [
   // A CFS allocation of the credit to a bill was PUT to Xero. Carries
   // `settlement_uid` + `uid_purchase_bill` + `xero_invoice_id`.
   "purchase_credit_allocation_pushed",
+  // ── Recorded payments and refunds pushed as Xero Payments (ruling 134 superseded) ──
+  // An operator's `payment` or `refund` row now names a Xero Payment that CFS
+  // made: `outcome: "posted"` when this push created it, `"adopted"` when Xero
+  // already held the Payment carrying the row's `cfs-` marker (an earlier push
+  // lost the response). Carries `settlement_uid`, `settlement_type`,
+  // `xero_payment_id`, `ledger_account`, and the document it settles. `info`.
+  "settlement_payment_pushed",
+  // The push re-read the row and sent nothing. `reason` says why: `covered`
+  // (Xero already holds unlinked money the row fits in, so the webhook links it),
+  // `waiting` (the document is not in Xero yet), `linked`, `reversed`,
+  // `no_account` (a row recorded before the paid-from account existed, never
+  // pushed), `born_paid`, `void`, `missing`. `info`; `waiting` and `covered`
+  // are the two a person may ask about.
+  "settlement_payment_push_skipped",
+  // ── Chart of accounts ──
+  // The daily mirror of Xero's accounts finished (`/tasks/sync-chart-of-accounts`):
+  // one record per run, so an absence rule can tell a quiet day from a dead job,
+  // and `xero_accounts: 0` (an inconclusive read that wrote nothing) from a real
+  // one. Carries `xero_accounts`, `cfs_accounts`, `written` and the plan's counts.
+  // `info`; `warn` when inconclusive.
+  "xero_chart_of_accounts_synced",
   // ── Settlements (the `settlements` journal) ──
   // A settlement document was written from a Xero payment or credit-note
   // allocation. Carries `settlement_uid` + `settlement_type`.
