@@ -242,13 +242,19 @@ const OVERRIDES: Record<string, Record<string, unknown>> = {
 function distinctSchemas(): Map<string, z.ZodType> {
   const byRef = new Map<z.ZodType, string>();
   for (const [name, schema] of Object.entries(schemas)) {
-    if (!byRef.has(schema as z.ZodType)) byRef.set(schema as z.ZodType, name);
+    if (!byRef.has(schema)) byRef.set(schema, name);
   }
   return new Map([...byRef].map(([schema, name]) => [name, schema]));
 }
 
+/** `value` as a plain record, or a failure: a built document is an object, and `getTestDoc` of an arbitrary schema types it `unknown`. */
+function recordOf(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("expected a document object");
+  return Object.fromEntries(Object.entries(value));
+}
+
 function shapeOf(schema: z.ZodType): Record<string, z.ZodType> | undefined {
-  return (schema as unknown as { _zod: { def: { shape?: Record<string, z.ZodType> } } })._zod.def.shape;
+  return schema instanceof z.ZodObject ? schema.shape : undefined;
 }
 
 /**
@@ -323,7 +329,7 @@ Deno.test("required-only — omitting an input-required key is rejected on every
   for (const [name, schema] of distinctSchemas()) {
     const shape = shapeOf(schema);
     if (!shape) continue;
-    const doc = getTestDoc(schema, OVERRIDES[name], NOW) as Record<string, unknown>;
+    const doc = recordOf(getTestDoc(schema, OVERRIDES[name], NOW));
 
     for (const [key, node] of Object.entries(shape)) {
       if (!(key in doc)) continue;
@@ -359,11 +365,11 @@ Deno.test("required-only — an .optional() key is omitted, and getFullTestDoc e
     nullish: z.string().nullable(),
   });
 
-  const minimal = getTestDoc(S) as Record<string, unknown>;
+  const minimal = recordOf(getTestDoc(S));
   assertEquals("dropped" in minimal, false);
   assertEquals(minimal.nullish, null);
 
-  const full = getFullTestDoc(S) as Record<string, unknown>;
+  const full = recordOf(getFullTestDoc(S));
   assertEquals("dropped" in full, true);
   assertEquals(typeof full.dropped, "string");
   // `full` also populates a nullable rather than leaving it null — that is the
@@ -374,7 +380,7 @@ Deno.test("required-only — an .optional() key is omitted, and getFullTestDoc e
 Deno.test("every leaf is verified against its own schema, not guessed from its type", () => {
   // `""` is a legal form seed and an illegal document value. This is the split
   // that put a repair on top of `getInitialValues` at every fixture site.
-  const seeded = getInitialValues(CreateContactInput) as Record<string, unknown>;
+  const seeded = getInitialValues(CreateContactInput);
   assertEquals(seeded.first_name, "");
   assertEquals(CreateContactInput.safeParse(seeded).success, false);
 
@@ -424,11 +430,12 @@ Deno.test("composite ids are built structurally, from the template literal's own
 Deno.test("timestamps — the walker never fabricates one, and says so when it needs one", () => {
   const S = z.strictObject({ created_at: FirestoreTimestamp });
 
-  const err = assertThrows(() => getTestDoc(S as z.ZodType), Error);
+  // @ts-expect-error a stamped schema requires the `now` option at compile time
+  const err = assertThrows(() => getTestDoc(S), Error);
   assertStringIncludes(err.message, "options.now");
   assertStringIncludes(err.message, "does not fabricate");
 
-  const filled = getTestDoc(S as z.ZodType, undefined, NOW) as Record<string, unknown>;
+  const filled = recordOf(getTestDoc(S, undefined, NOW));
   assertEquals(filled.created_at, mockTimestamp);
 });
 
@@ -448,7 +455,7 @@ Deno.test("timestamps — a caller's Timestamp is never merged into, only replac
   const instance = new FakeTimestamp(42, 0);
   const S = z.strictObject({ created_at: FirestoreTimestamp });
 
-  const doc = getTestDoc(S as z.ZodType, { created_at: instance }, NOW) as Record<string, unknown>;
+  const doc = recordOf(getTestDoc(S, { created_at: instance }, NOW));
   assert(doc.created_at instanceof FakeTimestamp, "the class instance was flattened into a plain map");
 });
 
@@ -493,7 +500,7 @@ Deno.test("enum-arm search — re-chooses exactly the listed arms across the cor
     if (!shape) continue;
     let doc: Record<string, unknown>;
     try {
-      doc = getTestDoc(schema, OVERRIDES[name], NOW) as Record<string, unknown>;
+      doc = recordOf(getTestDoc(schema, OVERRIDES[name], NOW));
     } catch {
       continue;
     }
@@ -561,7 +568,8 @@ Deno.test("getTestDocPartial — returns exactly its fields, and checks each one
   );
   // And a key the schema does not declare.
   assertThrows(
-    () => getTestDocPartial(ProductSchema, { nmae: "typo" } as never),
+    // @ts-expect-error the key is misspelt on purpose
+    () => getTestDocPartial(ProductSchema, { nmae: "typo" }),
     Error,
     "no such field",
   );

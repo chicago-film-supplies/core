@@ -188,9 +188,10 @@ Deno.test("inboundReceived / inboundReturned: the C12 identity, pinned key by ke
 const LEG = "9a1b2c3d-0000-4000-8000-0000000000d1";
 const ROW = [LEG, "testprod100000000000"];
 const OTHER = [LEG, "testprod200000000000"];
+type Stage = NonNullable<SourceItemMovement["custody"]>["from"];
 const step = (
-  from: string | null,
-  to: string | null,
+  from: NonNullable<SourceItemMovement["custody"]>["from"],
+  to: NonNullable<SourceItemMovement["custody"]>["to"],
   quantity: number,
   path: string[] | undefined = ROW,
   code: MovementKindCode = "put_away",
@@ -199,7 +200,7 @@ const step = (
   // Stored on the movement since W2 (ruling 222), read off its code.
   ladder: movementKindLadder(code),
   path_source_item: path,
-  custody: { from, to } as SourceItemMovement["custody"],
+  custody: { from, to },
   quantity,
 });
 
@@ -243,7 +244,7 @@ Deno.test("custodyBySourceItem agrees with the booking it replays, for a row tha
 // ── the same builder on the OUTBOUND ladder (ruling 65a, D5) ──
 
 /** An outbound step: a custody movement on an order row. */
-const out = (from: string | null, to: string | null, quantity: number, path: string[] = ROW, code: MovementKindCode = "check_out") =>
+const out = (from: Stage, to: Stage, quantity: number, path: string[] = ROW, code: MovementKindCode = "check_out") =>
   step(from, to, quantity, path, code);
 
 Deno.test("custodyBySourceItem: an outbound row's received is every history key, returned excludes lost (Q2)", () => {

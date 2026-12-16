@@ -7,10 +7,10 @@
  * run per scope with ONE deferral, and a deferral that swallowed too much would read
  * as a pass.
  */
-import { assertEquals } from "@std/assert";
-import { billingExchangedForViolations, exchangedForViolations } from "../src/schemas/mod.ts";
+import { assert, assertEquals } from "@std/assert";
+import { billingExchangedForViolations, type DestinationExchangeType, exchangedForViolations } from "../src/schemas/mod.ts";
 import { projectOrderItemToInvoiceItem } from "../src/utils/invoices.ts";
-import type { LineItem } from "../src/utils/orders.ts";
+import { orderLine } from "./helpers/lines.ts";
 
 const O = "orderoooooooooooooo1";
 const PARENT = "11111111-1111-4111-8111-111111111111";
@@ -21,9 +21,12 @@ const X = "prodxxxxxxxxxxxxxxxx";
 const entry = (path: string[], reason: "damaged" | "lost" = "damaged") => ({ path, quantity: 1, reason });
 
 /** An invoice billing order O's exchange leg only — its parent leg is billed elsewhere. */
-function doc(exchanged_for: ReturnType<typeof entry>[], disposition = "same_trip") {
+function doc(exchanged_for: ReturnType<typeof entry>[], disposition: "same_trip" = "same_trip") {
+  const destinations: { uid: string; uid_source: string; exchange: DestinationExchangeType | null }[] = [
+    { uid: EXCHANGE, uid_source: O, exchange: { uid_pair: PARENT, disposition } },
+  ];
   return {
-    destinations: [{ uid: EXCHANGE, uid_source: O, exchange: { uid_pair: PARENT, disposition: disposition as "same_trip" } }],
+    destinations,
     items: [
       { path: [O] },
       { path: [O, EXCHANGE] },
@@ -60,7 +63,7 @@ Deno.test("billing: the reason is still checked against the disposition", () => 
 
 Deno.test("billing: `exchanged_for` under no exchange pair is refused", () => {
   const d = doc([entry([PARENT, X])]);
-  d.destinations[0].exchange = null as unknown as typeof d.destinations[0]["exchange"];
+  d.destinations[0].exchange = null;
   assertEquals(billingExchangedForViolations(d).map((x) => x.field), ["exchanged_for"]);
 });
 
@@ -71,7 +74,7 @@ Deno.test("billing: pairs are scoped by `uid_source` — another order's exchang
 });
 
 Deno.test("projection: an exchange line's list is carried ORDER-relative; a line stating none states `[]` (ruling 204)", () => {
-  const line = {
+  const line = orderLine({
     uid: X,
     type: "rental",
     name: "X",
@@ -79,8 +82,12 @@ Deno.test("projection: an exchange line's list is carried ORDER-relative; a line
     quantity: 1,
     ledger_account: 4000, uid_tax_class: "TaxC1assDefau1tAAAAA",
     exchanged_for: [entry([PARENT, X])],
-  } as LineItem;
-  assertEquals((projectOrderItemToInvoiceItem(line, O) as { exchanged_for?: unknown }).exchanged_for, [entry([PARENT, X])]);
-  const { exchanged_for: _none, ...plain } = line;
-  assertEquals((projectOrderItemToInvoiceItem(plain as LineItem, O) as { exchanged_for?: unknown }).exchanged_for, []);
+  });
+  const projected = projectOrderItemToInvoiceItem(line, O);
+  assert("exchanged_for" in projected);
+  assertEquals(projected.exchanged_for, [entry([PARENT, X])]);
+  const plain = orderLine({ ...line, exchanged_for: [] });
+  const projectedPlain = projectOrderItemToInvoiceItem(plain, O);
+  assert("exchanged_for" in projectedPlain);
+  assertEquals(projectedPlain.exchanged_for, []);
 });

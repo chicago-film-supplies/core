@@ -34,9 +34,9 @@ function codeOf(t: string): MovementKindCode {
   return t;
 }
 
-const pins = JSON.parse(
+const pins: { contracts: Record<string, Record<string, unknown>>; xero: Record<string, unknown> } = JSON.parse(
   Deno.readTextFileSync(new URL("./fixtures/movement-contract-pins.json", import.meta.url)),
-) as { contracts: Record<string, unknown>; xero: Record<string, unknown> };
+);
 
 const strip = (v: unknown) => JSON.parse(JSON.stringify(v));
 
@@ -84,7 +84,7 @@ Deno.test("pins: every pre-campaign contract is unchanged, field for field, exce
     const ruled = RULED_CHANGES[t];
     assertEquals(
       strip({ ...rest, multiplier: getTransactionMultiplier(type), hasCosts: hasCosts(type) }),
-      ruled ? { ...(pinned as Record<string, unknown>), ...ruled.fields } : pinned,
+      ruled ? { ...pinned, ...ruled.fields } : pinned,
       ruled ? `${t} (ruled: ${ruled.why})` : t,
     );
   }
@@ -125,7 +125,7 @@ const RULED_XERO_INPUTS: {
 
 Deno.test("pins: every ruled change still differs from the fixture (no dead entry)", () => {
   for (const [t, ruled] of Object.entries(RULED_CHANGES)) {
-    const pinned = pins.contracts[t] as Record<string, unknown> | undefined;
+    const pinned = pins.contracts[t];
     assert(pinned, `${t} is not a pre-campaign type`);
     for (const [field, value] of Object.entries(ruled.fields)) {
       assert(JSON.stringify(pinned[field]) !== JSON.stringify(value), `${t}.${field} already matched the fixture`);
@@ -143,7 +143,7 @@ Deno.test("pins: xeroPostingFor answers every pre-campaign input exactly as befo
     try {
       out = postByCode(codeOf(t), ProductTypeEnum.parse(p), num(c), num(d));
     } catch (e) {
-      out = { threw: (e as Error).message };
+      out = { threw: e instanceof Error ? e.message : String(e) };
     }
     const ruled = RULED_XERO[t];
     const ruledInput = RULED_XERO_INPUTS.find((r) => r.matches(t, p, num(c), num(d)));

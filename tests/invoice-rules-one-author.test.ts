@@ -3,14 +3,23 @@
  * the old answer it replaces.
  */
 import { assert, assertEquals, assertThrows } from "@std/assert";
-import { INVOICE_STATUS_CONTRACTS, type InvoiceStatusType, SETTLEMENT_CONTRACTS, SIDES } from "../src/schemas/mod.ts";
+import { INVOICE_STATUS_CONTRACTS, InvoiceDocOrderItem, type InvoiceStatusType, SETTLEMENT_CONTRACTS, SIDES } from "../src/schemas/mod.ts";
 import { assertBillingEdit, frozenBillingChanges } from "../src/utils/billing-freeze.ts";
-import { assertBillingAction, billingActionsFor, issueRefusal, overbillingCreditRefusal, voidRefusal } from "../src/utils/document-actions.ts";
+import {
+  assertBillingAction,
+  type BillingOfferDocuments,
+  billingActionsFor,
+  issueRefusal,
+  type OfferRow,
+  overbillingCreditRefusal,
+  voidRefusal,
+} from "../src/utils/document-actions.ts";
 import { billingIsLive, billingIsOwed, billingOnAccount, resyncInvoiceLines, settledCents, settlementTypesOf } from "../src/utils/invoices.ts";
 import type { OverbillingCredits } from "../src/utils/quantityAccounting.ts";
 import { fixedPrice } from "./helpers/formulas.ts";
 import { fid, legUid } from "./helpers/ids.ts";
-import { invoiceLine, orderLine } from "./helpers/lines.ts";
+import { billingDestinationDivider, invoiceLine, orderDestination, orderLine } from "./helpers/lines.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
 
 const O = fid("order");
 const D = legUid("leg");
@@ -18,17 +27,21 @@ const X = fid("light");
 const Y = fid("stand");
 const PLACED = { uid: fid("place"), address: { full: "1 Main St" } };
 const totals = { total_cents: 1_000, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 1_000 };
-const bill = (over: object) => ({
+const LEG = { uid: D, uid_source: O, delivery: PLACED, collection: PLACED };
+type Bill = BillingOfferDocuments["payable"];
+const bill = (over: Partial<Bill>): Bill => ({
   uid: "bill", number: 1, status: "issued" as const, totals, xero_id: "x", origin: "pushed" as const, xero_document: "invoice" as const,
-  items: [], destinations: [{ uid: D, uid_source: O, delivery: PLACED, collection: PLACED }], ...over,
+  items: [], destinations: [LEG], ...over,
 });
+/** Every status, in the contract table's order; the first test below pins that it IS the table's key set. */
+const STATUSES = ["draft", "issued", "part_paid", "paid", "credited", "void"] as const satisfies readonly InvoiceStatusType[];
 const NO_CTX = { settlements: [], credits: [], initiators: [], xero_sync_status: "in_sync" as const };
-const row = (uid: string, type: string, over: object = {}) => ({ uid, type, path: [O, D, uid], quantity: 1, price: { counts: [{ num: 1, den: 1 }] }, substituted_for: [], ...over });
+const row = (uid: string, type: string, over: Partial<OfferRow> = {}): OfferRow => ({ uid, type, path: [O, D, uid], quantity: 1, price: { counts: [{ num: 1, den: 1 }] }, substituted_for: [], ...over });
 
 for (const side of SIDES) {
   Deno.test(`${side}: a fee line is never offered for credit; its neighbour still is`, () => {
-    const offers = (items: object[]) =>
-      billingActionsFor(side, bill({ items }) as never, NO_CTX).find((o) => o.action === "add_credit")?.lines?.map((l) => l.uid);
+    const offers = (items: OfferRow[]) =>
+      billingActionsFor(side, bill({ items }), NO_CTX).find((o) => o.action === "add_credit")?.lines?.map((l) => l.uid);
     assertEquals(offers([row("fee", "transaction_fee")]), undefined);
     assertEquals(offers([row("fee", "transaction_fee"), row(X, "sale")]), [X]);
   });
@@ -36,27 +49,30 @@ for (const side of SIDES) {
 
 Deno.test("issue: an invoice whose goods have no address is refused; a bill records what the supplier stated", () => {
   const missing = [{ uid: D, uid_source: O, delivery: { uid: null, address: null }, collection: PLACED }];
-  const draft = (destinations: object[]) => bill({ status: "draft", xero_id: null, items: [row(X, "rental")], destinations });
-  assert(issueRefusal("receivable", draft(missing) as never)?.includes("address"));
-  assertEquals(issueRefusal("payable", draft(missing) as never), null);
-  for (const side of SIDES) assertEquals(issueRefusal(side, draft([{ uid: D, uid_source: O, delivery: PLACED, collection: PLACED }]) as never), null);
+  const draft = (destinations: Bill["destinations"]) => bill({ status: "draft", xero_id: null, items: [row(X, "rental")], destinations });
+  assert(issueRefusal("receivable", draft(missing))?.includes("address"));
+  assertEquals(issueRefusal("payable", draft(missing)), null);
+  for (const side of SIDES) assertEquals(issueRefusal(side, draft([LEG])), null);
   // A null collection is legal exactly when nothing comes back.
   const oneWay = [{ uid: D, uid_source: O, delivery: PLACED, collection: null }];
-  assert(issueRefusal("receivable", draft(oneWay) as never) !== null);
-  assertEquals(issueRefusal("receivable", { ...draft(oneWay), items: [row(X, "sale")] } as never), null);
+  assert(issueRefusal("receivable", draft(oneWay)) !== null);
+  assertEquals(issueRefusal("receivable", { ...draft(oneWay), items: [row(X, "sale")] }), null);
 });
 
 Deno.test("freeze: a paid invoice line cannot switch between a rate and a stated amount at the same money", () => {
   const { stated_cents: _, ...price } = invoiceLine({
     type: "sale", quantity: 1, price: { ...fixedPrice(1_000), subtotal_cents: 1_000, subtotal_discounted_cents: 1_000, total_cents: 1_000 },
   }).price;
-  const doc = (stated?: number | null) => bill({
-    status: "paid", totals: { ...totals, amount_paid_cents: 1_000, amount_due_cents: 0 },
-    items: [row(X, "sale", { price: stated === undefined ? price : { ...price, stated_cents: stated } })],
-  });
-  const changes = (side: "receivable" | "payable", a: object, b: object) => frozenBillingChanges(side, a as never, b as never);
+  const doc = (stated?: number | null) => {
+    const linePrice = stated === undefined ? price : { ...price, stated_cents: stated };
+    return bill({
+      status: "paid", totals: { ...totals, amount_paid_cents: 1_000, amount_due_cents: 0 },
+      items: [row(X, "sale", { price: linePrice })],
+    });
+  };
+  const changes = (side: "receivable" | "payable", a: Bill, b: Bill) => frozenBillingChanges(side, a, b);
   assertEquals(changes("receivable", doc(null), doc(1_000)), ["line_money"]);
-  assertThrows(() => assertBillingEdit("receivable", doc(1_000) as never, doc(null) as never));
+  assertThrows(() => assertBillingEdit("receivable", doc(1_000), doc(null)));
   assertEquals(changes("receivable", doc(undefined), doc(null)), [], "absent is null");
   // A bill sends Xero an exact split either way, so the switch changes nothing there.
   assertEquals(changes("payable", doc(null), doc(1_000)), []);
@@ -64,27 +80,35 @@ Deno.test("freeze: a paid invoice line cannot switch between a rate and a stated
 
 Deno.test("resync whole: a claim on a line the resync restores is released, so its units are not billed twice", () => {
   const order = [
-    { uid: D, type: "destination", name: "Venue", description: "", path: [D] },
+    orderDestination(D, { name: "Venue" }),
     orderLine({ uid: X, type: "sale", path: [D, X], quantity: 5 }),
     orderLine({ uid: Y, type: "sale", path: [D, Y], quantity: 2 }),
   ];
   // X was swapped for Y on the invoice: Y bills its own 2 and stands in for X's 5.
   const invoice = [
-    { uid: O, type: "order", name: "Order", description: "", path: [O] },
-    { uid: D, type: "destination", name: "Venue", description: "", path: [O, D], path_extension_for: null },
+    getTestDoc(InvoiceDocOrderItem, { uid: O, name: "Order", description: "", path: [O] }),
+    billingDestinationDivider({ uid: D, name: "Venue", description: "", path: [O, D], path_extension_for: null }),
     invoiceLine({ uid: Y, type: "sale", path: [O, D, Y], quantity: 7, substituted_for: [{ path: [D, X], quantity: 5 }] }),
   ];
-  const out = resyncInvoiceLines(invoice as never, order as never, O);
-  const at = (uid: string) => out.find((r) => r.uid === uid) as unknown as { quantity: number; substituted_for: unknown[] };
+  const out = resyncInvoiceLines(invoice, order, O);
+  const at = (uid: string) => {
+    const found = out.find((r) => r.uid === uid);
+    if (found?.type !== "sale") throw new Error(`no resynced sale row ${uid}`);
+    return found;
+  };
   assertEquals([at(X).quantity, at(Y).quantity], [5, 2]);
   assertEquals(at(Y).substituted_for, []);
 });
 
 // ── the shared authors, by value ─────────────────────────────────────
 
+Deno.test("the status list used here is the contract table's key set", () => {
+  assertEquals([...STATUSES].sort(), Object.keys(INVOICE_STATUS_CONTRACTS).sort());
+});
+
 Deno.test("populations: a draft bills but is not owed or on the account; a void is on the account and bills nothing", () => {
   const read = (f: (doc: { status: string; totals: { amount_due_cents: number } }) => boolean, due = 100) =>
-    (Object.keys(INVOICE_STATUS_CONTRACTS) as InvoiceStatusType[]).filter((status) => f({ status, totals: { amount_due_cents: due } }));
+    STATUSES.filter((status) => f({ status, totals: { amount_due_cents: due } }));
   const every = ["draft", "issued", "part_paid", "paid", "credited", "void"];
   assertEquals(read(billingIsLive), every.filter((s) => s !== "void"));
   assertEquals(read(billingOnAccount), every.filter((s) => s !== "draft"));
@@ -108,17 +132,17 @@ Deno.test("settledCents: each bucket once, so it is the total less what is due",
 Deno.test("void: a bucket driven negative has moved money, so it holds the document as the freeze does", () => {
   const over = { ...totals, amount_paid_cents: -100, amount_due_cents: 1_100 };
   for (const side of SIDES) {
-    assert(voidRefusal(side, bill({ totals: over }) as never, [], [])?.includes("remove them first"), side);
-    assertEquals(voidRefusal(side, bill({}) as never, [], []), null, side);
+    assert(voidRefusal(side, bill({ totals: over }), [], [])?.includes("remove them first"), side);
+    assertEquals(voidRefusal(side, bill({}), [], []), null, side);
   }
   assertEquals(over.amount_paid_cents > 0, false, "the old `> 0` test let it through");
 });
 
 Deno.test("room: the payment offer, the credit offer and the asserts read one answer", () => {
   for (const side of SIDES) {
-    for (const status of Object.keys(INVOICE_STATUS_CONTRACTS) as InvoiceStatusType[]) {
+    for (const status of STATUSES) {
       for (const due of [-1, 0, 250]) {
-        const doc = bill({ status, totals: { ...totals, amount_due_cents: due } }) as never;
+        const doc = bill({ status, totals: { ...totals, amount_due_cents: due } });
         const offers = billingActionsFor(side, doc, NO_CTX);
         const max = (id: string) => offers.find((o) => o.action === id)?.max_cents;
         const want = INVOICE_STATUS_CONTRACTS[status].accepts_payment && due > 0 ? due : undefined;

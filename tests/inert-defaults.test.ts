@@ -43,9 +43,9 @@ function defOf(node: any): any {
 }
 
 function isZodNode(value: unknown): boolean {
-  // deno-lint-ignore no-explicit-any
-  const v = value as any;
-  return !!v && typeof v === "object" && !!v._zod?.def && typeof v.safeParse === "function";
+  if (typeof value !== "object" || value === null) return false;
+  const v: { _zod?: { def?: unknown }; safeParse?: unknown } = value;
+  return !!v._zod?.def && typeof v.safeParse === "function";
 }
 
 /**

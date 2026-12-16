@@ -52,7 +52,7 @@ Deno.test("stored _fs keys — every one in the registry is a FirestoreTimestamp
   const bad: string[] = [];
   const unhandled: string[] = [];
   for (const [collection, schema] of Object.entries(schemas)) {
-    const r = offenders(schema as z.ZodType);
+    const r = offenders(schema);
     checked += r.checked;
     bad.push(...r.bad.map((p) => `${collection}.${p}`));
     unhandled.push(...r.unhandled.map((p) => `${collection}.${p}`));

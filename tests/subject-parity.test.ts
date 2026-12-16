@@ -47,10 +47,8 @@ import {
 } from "../src/schemas/mod.ts";
 
 /** The `z.strictObject` shape behind an annotated `z.ZodType<T>` schema. */
-// deno-lint-ignore no-explicit-any
-function shapeOf(schema: unknown, label: string): Record<string, any> {
-  // deno-lint-ignore no-explicit-any
-  const def = (schema as any)?._zod?.def;
+function shapeOf(schema: unknown, label: string): Record<string, z.ZodType> {
+  const def = typeof schema === "object" && schema !== null ? Reflect.get(schema, "_zod")?.def : undefined;
   assertEquals(def?.type, "object", `${label}: not an object schema`);
   return def.shape;
 }
@@ -69,7 +67,7 @@ const GRAINS = [
 
 Deno.test("subject parity: every grain accepts a string and refuses absence and null", () => {
   for (const [label, schema] of GRAINS) {
-    const subject = shapeOf(schema, label).subject as z.ZodType;
+    const subject = shapeOf(schema, label).subject;
 
     assertEquals(subject.safeParse("May Shoot").success, true, `${label}: a string must parse`);
     assertEquals(subject.safeParse("").success, true, `${label}: "" is the no-subject value`);
@@ -93,8 +91,9 @@ Deno.test("subject parity: every grain accepts a string and refuses absence and 
 
 Deno.test("subject parity: the annotation agrees except for its own linkTo", () => {
   for (const [label, schema, linkTo] of GRAINS) {
-    const subject = shapeOf(schema, label).subject as z.ZodType;
-    const meta = z.globalRegistry.get(subject) as Record<string, unknown> | undefined;
+    const subject = shapeOf(schema, label).subject;
+    const registered = z.globalRegistry.get(subject);
+    const meta: Record<string, unknown> | undefined = registered === undefined ? undefined : { ...registered };
     assert(meta, `${label}: subject carries no .meta() at all`);
     assertEquals(meta.pii, "mask", `${label}: subject must stay pii:"mask" — operators type addresses into it`);
     assertEquals(meta.column, true, `${label}: subject is a table column at every grain`);

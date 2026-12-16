@@ -24,7 +24,7 @@ Deno.test("alertAudienceOf: missing, empty or unknown is `system`, so it never l
 
 Deno.test("every audience maps to a permission in the catalog, and no two share one", () => {
   const perms = ALERT_AUDIENCES.map((a) => ALERT_AUDIENCE_PERMISSION[a]);
-  for (const p of perms) assert((PERMISSIONS as readonly string[]).includes(p), p);
+  for (const p of perms) assert(PERMISSIONS.some((q) => q === p), p);
   assertEquals(new Set(perms).size, perms.length);
   // The default audience must be the narrow grant, or forgetting a label leaks.
   assertEquals(ALERT_AUDIENCE_PERMISSION[alertAudienceOf(undefined)], "alerts.readSystem");
@@ -87,6 +87,6 @@ Deno.test("AlertSchema: a hand-made silence has no actor", () => {
 Deno.test("DismissAlertInput: needs an offset instant, caps the comment, strips unknown keys", () => {
   assert(!DismissAlertInput.safeParse({ dismissed_until: "2026-12-15" }).success);
   assert(!DismissAlertInput.safeParse({ dismissed_until: "2026-12-15T00:00:00Z", comment: "x".repeat(501) }).success);
-  const ok = DismissAlertInput.parse({ dismissed_until: "2026-12-15T06:00:00Z", junk: true } as never);
+  const ok = DismissAlertInput.parse({ dismissed_until: "2026-12-15T06:00:00Z", junk: true });
   assertEquals(ok, { dismissed_until: "2026-12-15T00:00:00.000-06:00" });
 });

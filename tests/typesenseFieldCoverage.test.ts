@@ -338,9 +338,18 @@ function unresolvedFields(storage: z.ZodType, fields: TypesenseField[]): string[
     .filter((name) => !paths.has(name) && !isStringMirrorOf(name, declared));
 }
 
+const CONFIGS_BY_ALIAS: Record<string, (typeof typesenseSchemas)[keyof typeof typesenseSchemas] | undefined> = typesenseSchemas;
+
+/** The Typesense config for `alias`, or a hard failure when none is declared. */
+function configOf(alias: string): (typeof typesenseSchemas)[keyof typeof typesenseSchemas] {
+  const config = CONFIGS_BY_ALIAS[alias];
+  if (config === undefined) throw new Error(`no Typesense config for ${alias}`);
+  return config;
+}
+
 /** The storage schema backing a collection config, or a hard failure. */
 function storageFor(alias: string): z.ZodType {
-  const config = typesenseSchemas[alias as keyof typeof typesenseSchemas];
+  const config = configOf(alias);
   // `firestoreCollection` is a `CollectionName` — the lookup cannot miss.
   const storage = schemaFor(config.firestoreCollection);
   if (!storage) {
@@ -567,12 +576,11 @@ Deno.test("typesense coverage: every displayDefaults reference names a declared 
     // `cards.facet`'s `uid_list` named a real one. A reference can be
     // perfectly resolvable and still render nothing, if the thing holding it
     // has no reader.
+    const ref = (where: string, name: string): [string, string] => [where, name];
     const refs: Array<[string, string]> = [
-      ...d.columns.map((c) => ["columns", c] as [string, string]),
-      ...Object.keys(d.filters).map((c) => ["filters", c] as [string, string]),
-      ...(d.groupBy ?? []).flatMap((g) =>
-        g.field ? [["groupBy", g.field] as [string, string]] : []
-      ),
+      ...d.columns.map((c) => ref("columns", c)),
+      ...Object.keys(d.filters).map((c) => ref("filters", c)),
+      ...(d.groupBy ?? []).flatMap((g) => (g.field ? [ref("groupBy", g.field)] : [])),
     ];
     for (const [where, ref] of refs) {
       if (!declared.has(ref)) dangling.push(`${alias}.displayDefaults.${where}: ${ref}`);
@@ -610,7 +618,7 @@ Deno.test("typesense coverage companion: the resolver reports the real historica
   ];
 
   for (const [alias, field] of cases) {
-    const config = typesenseSchemas[alias as keyof typeof typesenseSchemas];
+    const config = configOf(alias);
     const withBad = [...config.schema.fields, field];
     assertEquals(
       unresolvedFields(storageFor(alias), withBad).includes(field.name),
@@ -863,9 +871,8 @@ Deno.test("typesense integer parity companion: the arm reports a real schema loo
   //
   // `.safeExtend`, not `.extend`: Zod 4 refuses `.extend` on a refined object,
   // and `InvoiceSchema` carries the settlement-identity refine.
-  const loosened = (InvoiceSchema as unknown as {
-    safeExtend: (shape: Record<string, z.ZodType>) => z.ZodType;
-  }).safeExtend({ number: z.number() });
+  if (!(InvoiceSchema instanceof z.ZodObject)) throw new Error("InvoiceSchema is no longer an object schema");
+  const loosened = InvoiceSchema.safeExtend({ number: z.number() });
 
   const invoiceFields = typesenseSchemas.invoices.schema.fields;
   assertEquals(
@@ -882,10 +889,10 @@ Deno.test("typesense integer parity companion: the arm reports a real schema loo
 });
 
 Deno.test("typesense integer parity companion: the inverse arm reports an integer-declared rate", () => {
-  const misdeclared = [
+  const misdeclared: TypesenseField[] = [
     { name: "discount.rate", type: "int32" },
     { name: "cost.unit_cost", type: "int64" },
-  ] as TypesenseField[];
+  ];
   for (const field of misdeclared) {
     const last = field.name.split(".").at(-1)!;
     const isRate = (last === "rate" || last.endsWith("_rate") || last.endsWith("_cost")) &&
@@ -1044,7 +1051,7 @@ Deno.test("typesense document parity: every hand-written document field is a dec
       continue;
     }
     const legalLeaves = new Set<string>();
-    for (const field of typesenseSchemas[alias as keyof typeof typesenseSchemas].schema.fields) {
+    for (const field of configOf(alias).schema.fields) {
       for (const segment of field.name.split(".")) legalLeaves.add(segment);
     }
     // Property names anywhere in the interface, INCLUDING inside inline nested
@@ -1228,7 +1235,7 @@ Deno.test("typesense document parity, reverse: every declared config field is re
       continue;
     }
     const props = documentPropsOf(interfaceName, all);
-    const config = typesenseSchemas[alias as keyof typeof typesenseSchemas];
+    const config = configOf(alias);
     const declared = new Map(config.schema.fields.map((f) => [f.name, f]));
 
     for (const field of config.schema.fields) {
@@ -1430,11 +1437,11 @@ async function nonOptionalOverOptionalLeaf(): Promise<{ keys: Map<string, string
   const keys = new Map<string, string>();
   let checked = 0;
   for (const [alias, cfg] of Object.entries(typesenseSchemas)) {
-    const doc = (schemas as Record<string, unknown>)[cfg.firestoreCollection];
+    const doc: z.ZodType | undefined = schemas[cfg.firestoreCollection];
     if (!doc) continue;
     for (const f of cfg.schema.fields) {
       if (f.optional === true || f.name === "id") continue;
-      const leaf = resolveZodField(doc as never, f.name, { unwrap: false });
+      const leaf = resolveZodField(doc, f.name, { unwrap: false });
       if (!leaf) continue; // a derived field — covered by DERIVED_FIELDS above
       checked++;
       // deno-lint-ignore no-explicit-any
@@ -1576,7 +1583,7 @@ const INERT_MONEY_FLAGS: ReadonlyArray<[string, string, string]> = [
 function moneyFlaggedFields(): Array<{ alias: string; name: string; type: string }> {
   const out: Array<{ alias: string; name: string; type: string }> = [];
   for (const [alias, config] of Object.entries(typesenseSchemas)) {
-    for (const f of config.schema.fields as TypesenseField[]) {
+    for (const f of config.schema.fields) {
       if (f.money === true) out.push({ alias, name: f.name, type: f.type });
     }
   }
@@ -1632,7 +1639,7 @@ Deno.test("money flag — every array-typed `money: true` is catalogued as inert
 Deno.test("money flag — the inert ones really have no `_str` twin, and the live ones do", () => {
   const strNames = new Map<string, Set<string>>();
   for (const [alias, config] of Object.entries(typesenseSchemas)) {
-    strNames.set(alias, new Set((config.schema.fields as TypesenseField[]).map((f) => f.name)));
+    strNames.set(alias, new Set((config.schema.fields).map((f) => f.name)));
   }
 
   // 🔴 THE value assertion. Without it this is a location ratchet that proves
@@ -1671,7 +1678,7 @@ Deno.test("money flag — the inert ones really have no `_str` twin, and the liv
 
 /** Every problem with one alias's customer allowlist; `[]` when it is sound. */
 function customerAllowlistIssues(alias: string, allowlist: readonly string[]): string[] {
-  const fields = new Map(typesenseSchemas[alias as keyof typeof typesenseSchemas].schema.fields.map((f) => [f.name, f]));
+  const fields = new Map(configOf(alias).schema.fields.map((f) => [f.name, f]));
   const issues: string[] = [];
   for (const entry of allowlist) {
     const field = fields.get(entry);

@@ -31,7 +31,7 @@ const actor = { uid: "testuser100000000000", name: "Test User" };
  * defect this file's `tax_profile` test had already been corrected for, still
  * live one test lower down.
  */
-const validOrganization = (overrides: Record<string, unknown> = {}) => ({
+const validOrganization = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
   uid: "testorg1000000000000",
   // ⚠️ **No `name` scalar, and the four tree fields stated.** The scalar was
   // removed and `path` made required (api-cloudrun#709), so this is what a
@@ -42,13 +42,13 @@ const validOrganization = (overrides: Record<string, unknown> = {}) => ({
   derived_from: null,
   uid_department_type: null,
   crms_id: 1,
-  xero_id: null as string | null,
-  emails: [] as string[],
-  phones: [] as string[],
-  billing_address: null as Record<string, unknown> | null,
-  contacts: [] as Array<Record<string, unknown>>,
-  query_by_contacts: [] as string[],
-  query_by_roles: [] as string[],
+  xero_id: null,
+  emails: [],
+  phones: [],
+  billing_address: null,
+  contacts: [],
+  query_by_contacts: [],
+  query_by_roles: [],
   individual: false,
   uid_thread: "testthread0000000000",
   activity_at: ts.created_at,

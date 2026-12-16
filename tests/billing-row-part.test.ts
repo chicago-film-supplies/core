@@ -78,12 +78,12 @@ Deno.test("units_from (ruling 174): a rate line's parts priced one per document 
     counts: [{ rate_key: "day", num: 1, den: 1 }],
     discount: { type: "percent" as const, rate: 10 },
   };
-  const whole = calculateItemSubtotal({ type: "rental", quantity: 3, price } as never).subtotal_discounted_cents;
+  const whole = calculateItemSubtotal({ type: "rental", quantity: 3, price }).subtotal_discounted_cents;
   // One unit per invoice, each a part of the order line at its own units_from.
-  const parts = [0, 1, 2].map((from) => calculateItemSubtotal({ type: "rental", quantity: 1, units_from: from, price } as never).subtotal_discounted_cents);
+  const parts = [0, 1, 2].map((from) => calculateItemSubtotal({ type: "rental", quantity: 1, units_from: from, price }).subtotal_discounted_cents);
   assertEquals(parts.reduce((a, b) => a + b, 0), whole);
   // Without units_from each part re-prices at its own quantity, and the three overshoot the whole.
-  const unanchored = calculateItemSubtotal({ type: "rental", quantity: 1, price } as never).subtotal_discounted_cents * 3;
+  const unanchored = calculateItemSubtotal({ type: "rental", quantity: 1, price }).subtotal_discounted_cents * 3;
   assertEquals(unanchored === whole, false, "the gap ruling 174 closes is real on this line");
   // The stored-money refine prices a part the same way: a part's stored money passes with units_from, fails without.
   const issues = (units_from: number | undefined, net: number) => {

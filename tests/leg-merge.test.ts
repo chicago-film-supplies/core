@@ -20,10 +20,10 @@ const G = "11111111-1111-4111-8111-111111111111";
 const G_NEW = "99999999-9999-4999-8999-999999999999";
 
 type Row = LineItem;
-const dest = (uid: string): Row => ({ uid, name: uid, type: "destination", path: [uid] } as Row);
-const group = (uid: string, path: string[], name = "Hair & Makeup"): Row => ({ uid, name, type: "group", path } as Row);
+const dest = (uid: string): Row => ({ uid, name: uid, type: "destination", path: [uid] });
+const group = (uid: string, path: string[], name = "Hair & Makeup"): Row => ({ uid, name, type: "group", path });
 const line = (uid: string, path: string[], quantity: number, zero = false): Row =>
-  ({ uid, name: uid, type: "rental", quantity, path, zero_priced: zero } as Row);
+  ({ uid, name: uid, type: "rental", quantity, path, zero_priced: zero });
 
 /** Order 1056's shape: leg A holds a group with the Mirror kit; leg C follows. */
 function order1056(): Row[] {
@@ -156,7 +156,7 @@ Deno.test("mergeLegBack: refusals", () => {
   const extended = extend([{ path: [A, "Table"], quantity: 1 }]);
   assertThrows(() => mergeLegBack(extended, { from: A, into: A }), LegMoveRefusal);
   assertThrows(() => mergeLegBack(extended, { from: G_NEW, into: A }), LegMoveRefusal, "not on the order");
-  const withSale = [...extended, { ...line("Gaff", [B, "Gaff"], 1), type: "sale" } as Row];
+  const withSale = [...extended, { ...line("Gaff", [B, "Gaff"], 1), type: "sale" }];
   // A sale on B was not put there by an extension. (Appended after C here, so
   // move it into B's block first.)
   const bIdx = withSale.findIndex((it) => it.uid === B);

@@ -145,9 +145,10 @@ Deno.test("computeDestinationNode: a PATHLESS parent throws rather than minting 
         { uid: UNIT_UID, name: "Stage 25" },
         {
           uid: PROPERTY_UID,
+          // @ts-expect-error path is required on the type; raw Firestore data may lack it
           path: undefined,
           address: address(),
-        } as unknown as Parameters<typeof computeDestinationNode>[1],
+        },
       ),
     Error,
     "has no path",
@@ -179,11 +180,12 @@ Deno.test("the level readers agree, both ways", () => {
 });
 
 Deno.test("destinationLevel THROWS on a pathless document rather than guessing a level", () => {
-  // Cast: `path` is required on the type, and the throw defends the boundary
+  // `path` is required on the type, and the throw defends the boundary
   // where a document arrives UNPARSED. Deleting this test with the optionality
   // would retire the only coverage of that boundary.
   assertThrows(
-    () => destinationLevel({ path: undefined } as unknown as Parameters<typeof destinationLevel>[0]),
+    // @ts-expect-error path is required on the type; an unparsed document may lack it
+    () => destinationLevel({ path: undefined }),
     Error,
     "(no path)",
   );

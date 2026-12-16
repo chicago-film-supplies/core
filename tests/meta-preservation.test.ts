@@ -215,7 +215,7 @@ function metaKeysThroughChain(node: z.ZodType): string[] {
   // deno-lint-ignore no-explicit-any
   let n: any = node;
   while (n?._zod?.def) {
-    const entry = z.globalRegistry.get(n as z.ZodType);
+    const entry = z.globalRegistry.get(n);
     if (entry) for (const k of Object.keys(entry)) keys.add(k);
     const def = n._zod.def;
     if (def.innerType) n = def.innerType;
@@ -241,8 +241,8 @@ Deno.test("meta preservation — no extension drops an annotation the base carri
 
     // (b) per re-declared field. A key the extension ADDS has no base node, and
     // is correctly not checked.
-    const baseShape = site.base.shape as Record<string, z.ZodType | undefined>;
-    const derivedShape = site.derived.shape as Record<string, z.ZodType | undefined>;
+    const baseShape: Record<string, z.ZodType | undefined> = site.base.shape;
+    const derivedShape: Record<string, z.ZodType | undefined> = site.derived.shape;
     for (const key of site.keys) {
       const baseNode = baseShape[key];
       const derivedNode = derivedShape[key];
@@ -286,8 +286,8 @@ Deno.test("meta preservation — a planted drop is detected", async (t) => {
     for (const key of metaKeysThroughChain(base)) {
       if (readMetaThroughWrappers(derived, key) === undefined) out.push(`<object>.${key}`);
     }
-    const bs = base.shape as Record<string, z.ZodType | undefined>;
-    const ds = derived.shape as Record<string, z.ZodType | undefined>;
+    const bs: Record<string, z.ZodType | undefined> = base.shape;
+    const ds: Record<string, z.ZodType | undefined> = derived.shape;
     for (const key of keys) {
       const b = bs[key], d = ds[key];
       if (!b || !d) continue;
@@ -348,6 +348,7 @@ Deno.test("meta preservation — a planted drop is detected", async (t) => {
     assertEquals(EXTENSION_SITES.length, before + 1, "extendChecked did not record the site");
     const last = EXTENSION_SITES[EXTENSION_SITES.length - 1];
     assertEquals(last.keys, ["tagged"]);
+    // cast: comparing the recorded base by identity across ZodObject generics
     assert(last.base === (Base as unknown as z.ZodObject), "recorded the wrong base");
   });
 });

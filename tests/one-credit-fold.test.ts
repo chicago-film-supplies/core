@@ -21,9 +21,9 @@ import type { AccountedCreditNote, AccountedInvoice } from "../src/utils/quantit
 import { billedNetAP } from "./helpers/account.ts";
 import { lineUnitsCents, statedLine } from "../src/utils/price-formulas.ts";
 import { sliceSubstitutedFor } from "../src/utils/substitutions.ts";
-import type { PurchaseDocumentRow } from "../src/schemas/mod.ts";
 import type { PurchaseBilledDocuments } from "../src/utils/purchase-documents.ts";
 import { FIVE_DAY_WEEK, fdwCounts } from "./helpers/formulas.ts";
+import { billProductLine, orderLine } from "./helpers/lines.ts";
 
 /** Seeded LCG — deterministic, never `Math.random()`. */
 function lcg(seed: number): () => number {
@@ -38,25 +38,25 @@ const D = "dest-1";
 const G = "group-1";
 
 function line(uid: string, quantity: number): LineItem {
-  return {
+  return orderLine({
     uid, type: "rental", name: uid, description: "", quantity, path: [D, G, uid],
-    stock_method: "reserve", zero_priced: false, ledger_account: 4000, uid_tax_class: "TaxC1assDefau1tAAAAA",
+    stock_method: "bulk", zero_priced: false, ledger_account: 4000, uid_tax_class: "TaxC1assDefau1tAAAAA",
     price: {
       price_formula: { uid: FIVE_DAY_WEEK.uid, name: FIVE_DAY_WEEK.name, basis: "time" },
       rates: [{ rate_key: "week", amount_cents: 1000 }],
       counts: fdwCounts(5),
       subtotal_cents: 0, subtotal_discounted_cents: 0, discount: null, taxes: [], total_cents: 0, replacement_cents: 1000,
     },
-  } as unknown as LineItem;
+  });
 }
-const DIVIDERS = [
+const DIVIDERS: LineItem[] = [
   { uid: D, type: "destination", name: "Venue", description: "", path: [D] },
   { uid: G, type: "group", name: "Grip", description: "", path: [D, G] },
-] as unknown as LineItem[];
+];
 
 function invoice(uid: string, lines: LineItem[], status: AccountedInvoice["status"]): AccountedInvoice {
-  const divider = { uid: O, type: "order", name: "Order", description: "", path: [O] } as unknown as InvoiceItem;
-  return { uid, status, items: [divider, ...(buildOrderScopedItems([...DIVIDERS, ...lines], O) as unknown as InvoiceItem[])] };
+  const divider: InvoiceItem = { uid: O, type: "order", name: "Order", description: "", path: [O] };
+  return { uid, status, items: [divider, ...(buildOrderScopedItems([...DIVIDERS, ...lines], O))] };
 }
 
 Deno.test("one credit fold sweep: AR units ≡ billed − reversed per path, unfloored; the retired clamp disagrees on over-credits", () => {
@@ -120,21 +120,21 @@ Deno.test("one credit fold sweep: AP — a substitute root credit's shares sum t
     const n = 1 + int(rand, Q - c); // this credit's units
     const amount = lineUnitsCents(statedLine(A, Q), c, c + n); // first-come, as billLineCreditMoney prices it
     const slice = sliceSubstitutedFor([{ path: [D, "x"], quantity: s }], c, c + n);
-    const row = {
+    const row = billProductLine({
       type: "sale", uid: "y", path: [PU, D, "y"], quantity: n, amount_cents: amount,
       price: { counts: [], stated_cents: amount }, reverses_billing: true, ...(slice.length ? { substituted_for: slice } : {}),
-    } as unknown as PurchaseDocumentRow;
+    });
     const purchaseItems = [
       { type: "destination", uid: D, path: [D] },
       { type: "sale", uid: "x", path: [D, "x"], quantity: Q },
       { type: "sale", uid: "y", path: [D, "y"], quantity: Q },
-    ] as unknown as PurchaseBilledDocuments["purchase_items"];
+    ] as unknown as PurchaseBilledDocuments["purchase_items"]; // cast: the fold reads only type, uid, path and quantity
     // The credit alone, through the billing fold: it nets at sign −1, so each
     // path's figure is minus what the credit un-bills there.
     const credit = {
       uid: "testcred000000000001", status: "issued", destinations: [],
       items: [{ type: "purchase", uid: PU, path: [PU] }, { type: "destination", uid: D, path: [PU, D] }, row],
-    } as unknown as PurchaseBilledDocuments["credits"][number];
+    } as unknown as PurchaseBilledDocuments["credits"][number]; // cast: a credit stating only the fields the fold reads
     const docs: PurchaseBilledDocuments = { uid_purchase: PU, purchase_items: purchaseItems, bills: [], credits: [credit] };
     const unbilled = (path: string[]) => -billedNetAP(path, docs).amount_cents;
     const total = unbilled([D, "x"]) + unbilled([D, "y"]);

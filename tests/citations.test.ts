@@ -411,9 +411,9 @@ Deno.test("a bare basename matching several files is ambiguous — a PATH is not
 // loop still passes over the files it does name while the new one bypasses
 // `--strict` unwatched. Walking the two gate directories cannot miss one.
 Deno.test("the audit task is wired --strict, so AMBIGUOUS fails and not just BROKEN", async () => {
-  const denoJson = JSON.parse(
+  const denoJson: { tasks: Record<string, string> } = JSON.parse(
     await Deno.readTextFile(new URL("../deno.json", import.meta.url)),
-  ) as { tasks: Record<string, string> };
+  );
   const task = denoJson.tasks["audit:citations"];
   assert(task !== undefined, "deno.json declares no `audit:citations` task");
   assertEquals(

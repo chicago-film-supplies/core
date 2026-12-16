@@ -74,7 +74,7 @@ const LINE_TYPES = ["rental", "sale"] as const;
 /** Every slot of `table` on `ladder`, with its transition id, in table order. */
 function slots(table: Table, ladder: Ladder): { id: CustodyTransitionId; t: CustodyTransition; s: LadderTransition }[] {
   const out = [];
-  for (const id of Object.keys(table) as CustodyTransitionId[]) {
+  for (const id of CUSTODY_TRANSITION_IDS) {
     const t = table[id];
     const s = t[ladder];
     if (isLadderTransition(s)) out.push({ id, t, s });
@@ -562,7 +562,7 @@ Deno.test("custody transitions - wire_extras are the fields a refine allows on t
     const s = transitionSlot("outbound", transition);
     for (const [field, value] of Object.entries(outbound)) {
       const ok = BookingAction.safeParse({ transition, quantity: 1, path_source_item: ROW, [field]: value }).success;
-      assertEquals((s.wire_extras as readonly string[]).includes(field), ok, `${transition} ${field}`);
+      assertEquals(s.wire_extras.some((w) => w === field), ok, `${transition} ${field}`);
     }
   }
   for (const transition of INBOUND_TRANSITION_IDS) {
@@ -575,11 +575,11 @@ Deno.test("custody transitions - wire_extras are the fields a refine allows on t
       const base = { transition, quantity: 1, path_source_item: ROW };
       // A step the wire refuses outright says nothing about a field; only a wire-allowed step is asked.
       if (!InboundBookingAction.safeParse(base).success) {
-        assert(!(s.wire_extras as readonly string[]).includes(field), `${transition} ${field}`);
+        assert(!s.wire_extras.some((w) => w === field), `${transition} ${field}`);
         continue;
       }
       const ok = InboundBookingAction.safeParse({ ...base, ...extra }).success;
-      assertEquals((s.wire_extras as readonly string[]).includes(field), ok, `${transition} ${field}`);
+      assertEquals(s.wire_extras.some((w) => w === field), ok, `${transition} ${field}`);
     }
   }
 });

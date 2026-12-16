@@ -36,6 +36,8 @@
  * twice, so what is checked is what a consumer can actually parse with.
  */
 import { assert, assertEquals } from "@std/assert";
+import { z } from "zod";
+import { tsAt } from "./helpers/timestamp.ts";
 import { DestinationPairCore, DestinationPairInputCore, PairInputCore } from "../src/schemas/order.ts";
 import {
   Destination,
@@ -49,16 +51,13 @@ import type { FirestoreTimestampType } from "../src/schemas/common.ts";
 /** `core` has no firebase-admin dependency — `FirestoreTimestamp` is a duck-typed
  *  `z.custom` accepting the public `{seconds, nanoseconds}` accessor shape. */
 function fsTs(iso: string): FirestoreTimestampType {
-  return { seconds: Math.floor(new Date(iso).getTime() / 1000), nanoseconds: 0 } as FirestoreTimestampType;
+  return tsAt(iso);
 }
 
 /** The `z.strictObject` shape behind an annotated `z.ZodType<T>` schema. */
-// deno-lint-ignore no-explicit-any
-function shapeOf(schema: unknown, label: string): Record<string, any> {
-  // deno-lint-ignore no-explicit-any
-  const def = (schema as any)?._zod?.def;
-  assertEquals(def?.type, "object", `${label}: not an object schema`);
-  return def.shape;
+function shapeOf(schema: z.ZodType, label: string): Record<string, z.ZodType> {
+  assert(schema instanceof z.ZodObject, `${label}: not an object schema`);
+  return schema.shape;
 }
 
 const GRAINS = [
@@ -273,7 +272,7 @@ Deno.test("a stored pair echoed through each input parses with its derived keys 
   for (const [label, schema, pair] of stored) {
     const parsed = schema.safeParse(pair);
     assert(parsed.success, `${label}: ${!parsed.success && JSON.stringify(parsed.error.issues)}`);
-    const dates = parsed.data.dates as unknown as Record<string, unknown>;
+    const dates: Record<string, unknown> = { ...parsed.data.dates };
     assertEquals(
       Object.keys(dates).sort(),
       ["charge_windows", "collection_end", "collection_start", "delivery_end", "delivery_start"],

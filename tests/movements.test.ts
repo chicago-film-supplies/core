@@ -1319,7 +1319,7 @@ Deno.test("uncounted: deriveServiceQuantities keeps a null held null, and a coun
 
 Deno.test("lineless: on an uncounted ledger every ladder step folds to nothing but updated_at", () => {
   const start = uncounted();
-  const steps: Array<[MovementKindCode, { from: string | null; to: string | null }]> = [
+  const steps: Array<[MovementKindCode, MovementCustodyType]> = [
     ["check_out", { from: "staged", to: "held" }],
     ["check_in", { from: "held", to: "ended" }],
     ["mark_damaged", { from: "held", to: "damaged" }],
@@ -1333,7 +1333,7 @@ Deno.test("lineless: on an uncounted ledger every ladder step folds to nothing b
         reverses: null,
         service: null,
         ...kind(type),
-        custody: custody as MovementCustodyType,
+        custody,
         quantity: 3,
         lines: [],
         cost: MOVEMENT_CONTRACTS[MOVEMENT_KINDS[type].type].cost === "required" ? { amount_cents: 0, unit_cost: 0, unit_costs_cents: [] } : null,
@@ -1357,7 +1357,7 @@ Deno.test("lineless: the same document on a COUNTED ledger is reported, so the w
     reverses: null,
     service: null,
     ...kind("check_out"),
-    custody: { from: "staged", to: "held" } as MovementCustodyType,
+    custody: { from: "staged", to: "held" } satisfies MovementCustodyType,
     quantity: 3,
     lines: [],
     cost: null,
@@ -1381,7 +1381,7 @@ Deno.test("lineless: the same document on a COUNTED ledger is reported, so the w
   // four named exemptions, which only the writer can recognise.
   const prep = applyMovementToLedger(
     counted,
-    { ...lineless, ...kind("prep"), custody: { from: "committed", to: "staged" } as MovementCustodyType },
+    { ...lineless, ...kind("prep"), custody: { from: "committed", to: "staged" } satisfies MovementCustodyType },
     placements,
     mockTimestamp,
   );
@@ -1390,7 +1390,7 @@ Deno.test("lineless: the same document on a COUNTED ledger is reported, so the w
   // A rebook has no places at all, so its empty lines are the norm, not a report.
   const rebook = applyMovementToLedger(
     counted,
-    { ...lineless, ...kind("rebook_out"), custody: { from: "held", to: null } as MovementCustodyType },
+    { ...lineless, ...kind("rebook_out"), custody: { from: "held", to: null } satisfies MovementCustodyType },
     placements,
     mockTimestamp,
   );
@@ -1718,7 +1718,7 @@ Deno.test("the fold stamps a placement's role onto the ledger location; an absen
     reverses: null,
     service: null,
     ...kind("prep"),
-    custody: { from: "committed", to: "staged" } as MovementCustodyType,
+    custody: { from: "committed", to: "staged" } satisfies MovementCustodyType,
     quantity: 2,
     lines: [line(2, at(LOC_A), at(LOC_B))],
     cost: null,
@@ -1736,7 +1736,7 @@ Deno.test("the fold stamps a placement's role onto the ledger location; an absen
   assertEquals(InventoryLedgerSchema.safeParse(folded).success, true);
 
   // A caller predating `role` passes none, and cannot erase the stored one.
-  const back = { ...prep, ...kind("unprep"), custody: { from: "staged", to: "committed" } as MovementCustodyType, lines: [line(1, at(LOC_B), at(LOC_A))] };
+  const back = { ...prep, ...kind("unprep"), custody: { from: "staged", to: "committed" } satisfies MovementCustodyType, lines: [line(1, at(LOC_B), at(LOC_A))] };
   const again = applyMovementToLedger(folded, back, placements, mockTimestamp).ledger;
   assertEquals(again.store_breakdown[0].locations.find((l) => l.uid_location === LOC_B)?.role, "staging");
 });

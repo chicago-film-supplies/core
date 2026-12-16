@@ -500,7 +500,7 @@ Deno.test("allocator: exhaustion THROWS rather than wrapping", () => {
   try {
     allocateOrganizationFakes(tooMany, seedFor);
   } catch (e) {
-    threw = (e as Error).message;
+    threw = e instanceof Error ? e.message : String(e);
   }
   assert(threw.includes("An injective"), `expected an exhaustion throw, got: ${threw || "<none>"}`);
   // The message must name the remedy AND its constraint — appending in the
@@ -535,8 +535,10 @@ Deno.test("re-running the masker is byte-stable", () => {
 Deno.test("probes: every arm of the scope.kind union has one, routed as the masker routes it", () => {
   // The schema union is the authority on which arms EXIST, not the table — so
   // read the arms off `PickSheetScopeSchema` and require a probe for each.
-  const kinds = (PickSheetScopeSchema as unknown as { shape: { kind: { options: string[] } } })
-    .shape.kind.options;
+  assert(PickSheetScopeSchema instanceof z.ZodObject, "the scope is an object schema");
+  const kindField = PickSheetScopeSchema.shape.kind;
+  assert(kindField instanceof z.ZodEnum, "scope.kind is an enum");
+  const kinds = kindField.options.map(String);
   const probes = maskRouteProbes().filter((p) => p.route === "scope.name");
   assertEquals(probes.map((p) => p.arm).sort(), [...kinds].sort());
   const routed = Object.fromEntries(

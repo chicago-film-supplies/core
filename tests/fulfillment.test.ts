@@ -47,11 +47,11 @@ Deno.test("FulfillmentItemInputLine carries every picker-authored field through 
   assertEquals(parsed.success, true, JSON.stringify(parsed.success ? {} : parsed.error.issues));
   // Read back explicitly rather than deep-equalling the input: a stripped key is
   // invisible to a `success === true` assertion, which is the whole failure mode.
-  const out = parsed.success ? parsed.data as unknown as Record<string, unknown> : {};
-  assertEquals(out.uid, body.uid);
-  assertEquals(out.path, body.path);
-  assertEquals(out.quantity, body.quantity);
-  assertEquals(out.substituted_for, body.substituted_for, "substituted_for must survive — manager#414's merge is authored here");
+  const out = parsed.success ? parsed.data : undefined;
+  assertEquals(out?.uid, body.uid);
+  assertEquals(out?.path, body.path);
+  assertEquals(out?.quantity, body.quantity);
+  assertEquals(out?.substituted_for, body.substituted_for, "substituted_for must survive — manager#414's merge is authored here");
 });
 
 Deno.test("FulfillmentItemInputLine refuses a substituted_for naming one X twice", () => {
@@ -84,8 +84,8 @@ Deno.test("FulfillmentItemInputLine PRESERVES quantity_ordered so the service ca
     quantity_ordered: 5,
   }));
   assertEquals(res.success, true);
-  const out = res.success ? res.data as unknown as Record<string, unknown> : {};
-  assertEquals(out.quantity_ordered, 5, "the key must survive the parse or the service's refusal becomes unreachable");
+  const out = res.success ? res.data : undefined;
+  assertEquals(out?.quantity_ordered, 5, "the key must survive the parse or the service's refusal becomes unreachable");
 });
 
 Deno.test("FulfillmentItemInputLine strips a server-owned descriptive field", () => {
@@ -102,7 +102,7 @@ Deno.test("FulfillmentItemInputLine strips a server-owned descriptive field", ()
     description: "server-owned",
   });
   assertEquals(res.success, true, "a stored line minus quantity_ordered must still parse");
-  const out = res.success ? res.data as unknown as Record<string, unknown> : {};
+  const out = res.success ? res.data : {};
   assertEquals("name" in out, false, "a server-owned field must be stripped, not stored from the body");
 });
 
@@ -140,7 +140,7 @@ function exchangeDoc(exchangedFor: unknown, opts: { markExchange?: boolean } = {
     created_at: mockTimestamp,
     updated_at: mockTimestamp,
   }, { now: mockTimestamp });
-  const pair = base.destinations[0] as unknown as Record<string, unknown>;
+  const pair = base.destinations[0];
   // The rows come from the shared line builder (every key stated, ruling 204).
   // X is an order line; Y, the exchange unit, is on no order line (`null`).
   const line = fulfillmentLine({ type: "rental", name: "Light", description: "", quantity: 2, zero_priced: null, quantity_ordered: 2 });
@@ -193,8 +193,8 @@ const Y2_ROW = "Item0000000000000010";
 /** `exchangeDoc` plus a SECOND exchange leg on the same parent, whose row carries `exchanged_for`. */
 function chainedExchangeDoc(exchangedFor: unknown, disposition = "same_trip") {
   const doc = exchangeDoc([{ path: [PARENT_LEG, X_ROW], quantity: 1, reason: "damaged" }]);
-  const pair = doc.destinations[1] as Record<string, unknown>;
-  const line = doc.items[3] as Record<string, unknown>;
+  const pair = doc.destinations[1];
+  const line = doc.items[3];
   return {
     ...doc,
     destinations: [...doc.destinations, { ...pair, uid: EXCHANGE_LEG_2, exchange: { uid_pair: PARENT_LEG, disposition } }],
@@ -216,8 +216,11 @@ Deno.test("⭐ FulfillmentSchema accepts an exchange naming a row on a SIBLING e
 
 Deno.test("FulfillmentSchema refuses an exchange leg naming ANOTHER exchange as its parent — chaining is flat", () => {
   const doc = chainedExchangeDoc([{ path: [EXCHANGE_LEG, Y_ROW], quantity: 1, reason: "damaged" }]);
-  (doc.destinations[2] as Record<string, unknown>).exchange = { uid_pair: EXCHANGE_LEG, disposition: "same_trip" };
-  assertEquals(FulfillmentSchema.safeParse(doc).success, false);
+  const rechained = {
+    ...doc,
+    destinations: doc.destinations.map((d, i) => i === 2 ? { ...d, exchange: { uid_pair: EXCHANGE_LEG, disposition: "same_trip" } } : d),
+  };
+  assertEquals(FulfillmentSchema.safeParse(rechained).success, false);
 });
 
 Deno.test("FulfillmentSchema refuses an `exchanged_for` entry with no reason", () => {

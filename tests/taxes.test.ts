@@ -9,9 +9,9 @@ import {
   resolveLineTax,
   type TaxDestination,
 } from "../src/utils/taxes.ts";
-import type { LineItem, Tax } from "../src/utils/orders.ts";
+import type { LineItem } from "../src/utils/orders.ts";
 import type { TaxCatalog } from "../src/utils/tax-classes.ts";
-import { type LegacyTax, type LegacyTaxRow, migrateLegacyTaxCatalog } from "./helpers/legacyTaxCatalog.ts";
+import { type LegacyTaxRow, migrateLegacyTaxCatalog } from "./helpers/legacyTaxCatalog.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 import { priceDocument } from "../src/utils/price-document.ts";
 import { orderLine } from "./helpers/lines.ts";
@@ -29,6 +29,9 @@ const priceBase = lineItemBase.price;
 // ⚠️ Under Rantoul and Frankfort there is NO rental/sales split — one tax
 // covers every taxed type — while Chicago splits rental from sale. That
 // asymmetry is the model, not a fixture convenience.
+/** The facts a catalog fixture states; {@link catalogOf} stamps the rest of a legacy row. */
+type LegacyTax = Pick<LegacyTaxRow, "uid" | "name" | "rate" | "type" | "jurisdiction" | "item_types" | "applied_from" | "applied_to">;
+
 const CATALOG: LegacyTax[] = [
   {
     uid: "frankfort-tax",
@@ -111,7 +114,7 @@ function makeItem(
       }],
       ...legacyPrice({ base_cents: 10000, chargeable_days: 5, ...priceOverrides }),
     },
-  } as LineItem;
+  };
 }
 
 // ── The pricing rule: item TYPE × JURISDICTION, per LINE ─────────
@@ -124,15 +127,13 @@ function makeItem(
 // document and a line-level class override.
 
 // LineItem.price is a union (priceable vs transaction-fee); narrow for asserts.
-const px = (it: LineItem) =>
-  it.price as {
-    taxes: Array<{ uid: string; name: string; rate: number; type: string; amount_cents: number }>;
-    taxes_base?: Array<{ uid: string; name: string; rate: number; type: string }>;
-    total_cents: number;
-  };
+const px = (it: LineItem) => {
+  if (it.price === undefined) throw new Error(`line ${it.uid} carries no price`);
+  return it.price;
+};
 
 /** Full price surface, for asserting what survived the rebuild. */
-const pxFull = (it: LineItem) => it.price as unknown as Record<string, unknown>;
+const pxFull = (it: LineItem): Record<string, unknown> => ({ ...px(it) });
 
 /** A document destination delivering to `city`, `region`. */
 /**
@@ -169,8 +170,7 @@ const at = (
  */
 function catalogOf(taxes: LegacyTax[]): TaxCatalog {
   let n = 0;
-  const docs = taxes.map((t) => ({
-    crms_id: null,
+  const docs = taxes.map((t): LegacyTaxRow => ({
     effective_from: null,
     applied_from_fs: mockTimestamp,
     applied_to_fs: t.applied_to == null ? null : mockTimestamp,
@@ -178,9 +178,8 @@ function catalogOf(taxes: LegacyTax[]): TaxCatalog {
     xero_tax_type: null,
     xero_account_code: null,
     xero_item_code: null,
-    version: 0,
     ...t,
-  }) as unknown as LegacyTaxRow);
+  }));
   return migrateLegacyTaxCatalog(docs, { codes: [], rates: [], classes: [] }, {
     actor: { uid: "testuser100000000000", name: "Test User" },
     now: mockTimestamp,
@@ -204,7 +203,7 @@ const SITE = "site";
 
 function sited<T>(items: LineItem[], run: (doc: LineItem[]) => T): T {
   if (items.some((i) => i.type === "destination")) return run(items);
-  const divider = { ...makeItem(), uid: SITE, type: "destination", path: [SITE] } as LineItem;
+  const divider: LineItem = { ...makeItem(), uid: SITE, type: "destination", path: [SITE] };
   const doc = [divider, ...items.map((i, k) => ({ ...i, path: [SITE, i.uid || `line${k}`] }))];
   const out = run(doc);
   items.splice(0, items.length, ...doc.slice(1).map((i, k) => ({ ...i, path: items[k].path })));
@@ -263,12 +262,12 @@ Deno.test("🔴 a MIXED document prices each destination's lines differently", (
   // The headline defect of the shape this replaced: `tax_profile` was ONE value
   // per document, so an order delivering to Chicago and Frankfort could only be
   // billed at one of them. Nothing about the old shape could express this.
-  const items = [
+  const items: LineItem[] = [
     { ...makeItem(), uid: "d1", type: "destination", path: ["d1"] },
     { ...makeItem(), uid: "l1", path: ["d1", "l1"] },
     { ...makeItem(), uid: "d2", type: "destination", path: ["d2"] },
     { ...makeItem(), uid: "l2", path: ["d2", "l2"] },
-  ] as LineItem[];
+  ];
 
   materialize(items, ctx({
     destinations: [
@@ -285,12 +284,12 @@ Deno.test("🔴 …and a MIXED Illinois/out-of-state document taxes only the Ill
   // Same defect, the other direction. `isEntirelyOutOfIllinois` was
   // all-or-nothing by construction, so a mixed order taxed its California
   // lines — under-collecting was avoided by over-collecting.
-  const items = [
+  const items: LineItem[] = [
     { ...makeItem(), uid: "d1", type: "destination", path: ["d1"] },
     { ...makeItem(), uid: "l1", path: ["d1", "l1"] },
     { ...makeItem(), uid: "d2", type: "destination", path: ["d2"] },
     { ...makeItem(), uid: "l2", path: ["d2", "l2"] },
-  ] as LineItem[];
+  ];
 
   materialize(items, ctx({
     destinations: [
@@ -379,7 +378,7 @@ Deno.test("…but a NON-replacement line on the same document DOES take the over
 Deno.test("🔴 …and EXEMPTION does not reach a replacement — CFS is the buyer (core#109)", () => {
   // Owner, 2026-09-13. Exemption is a fact about the customer AS BUYER, and on
   // a replacement the buyer is CFS. The earlier revision asserted the opposite.
-  const items = [
+  const items: LineItem[] = [
     makeItem({ type: "replacement" }, { taxes: [] }),
     makeItem({ type: "rental" }, { taxes: [] }),
   ];
@@ -452,7 +451,7 @@ Deno.test("an ABSENT ledger_account is not a special case any more", () => {
 // derives that class (`deriveLineTaxClass`), which is what these fixtures do.
 
 /** CATALOG with the levy scoped to Chicago — the prod shape, and the only one that migrates. */
-const BOTTLED: Tax[] = CATALOG.map((t) => t.uid === "bottle-tax" ? { ...t, jurisdiction: "chicago" as const } : t);
+const BOTTLED: LegacyTax[] = CATALOG.map((t) => t.uid === "bottle-tax" ? { ...t, jurisdiction: "chicago" as const } : t);
 const bottleRef = [{ uid: "bottle-tax", name: "Water Bottle Tax", rate: 0.05, type: "flat" as const, amount_cents: 0 }];
 
 Deno.test("🔴 the levy applies only in its own jurisdiction", () => {
@@ -473,7 +472,7 @@ Deno.test("🔴 …and the class, not the ref, decides — a re-rated Frankfort 
   const items = [makeItem({ type: "sale", quantity: 2 }, { taxes: bottleRef })];
   const catalog = catalogOf(BOTTLED);
   const bottled = catalog.classes.find((c) => c.name === "Sale – Bottled Water")!.uid;
-  (items[0] as unknown as { uid_tax_class: string }).uid_tax_class = bottled;
+  items[0].uid_tax_class = bottled;
   materialize(items, { ...ctx(), catalog, destinations: [at("Frankfort")] });
   assertEquals(px(items[0]).taxes.map((t) => t.uid), ["frankfort-tax"]);
   materialize(items, { ...ctx(), catalog });
@@ -527,12 +526,12 @@ Deno.test("a ref the line carries no longer decides anything outside its class",
 // ── Reaching the destination ─────────────────────────────────────
 
 Deno.test("destinationsForItems: the join is the divider uid, and pair ORDER is irrelevant", () => {
-  const items = [
+  const items: LineItem[] = [
     { ...makeItem(), uid: "d1", type: "destination", path: ["d1"] },
     { ...makeItem(), uid: "l1", path: ["d1", "l1"] },
     { ...makeItem(), uid: "d2", type: "destination", path: ["d2"] },
     { ...makeItem(), uid: "l2", path: ["d2", "l2"] },
-  ] as LineItem[];
+  ];
   // Stored in the OPPOSITE order to the dividers — the state the deleted
   // divider-index rung got silently wrong.
   const destinations = [
@@ -549,12 +548,12 @@ Deno.test("destinationsForItems: two sections sharing ONE address stay distinct"
   // repeat-location order legitimately gives two pairs one `delivery.uid`.
   // Under the endpoint join both lines resolved to whichever pair came first,
   // and a per-destination jurisdiction on the second was unreachable.
-  const items = [
+  const items: LineItem[] = [
     { ...makeItem(), uid: "d1", type: "destination", path: ["d1"] },
     { ...makeItem(), uid: "l1", path: ["d1", "l1"] },
     { ...makeItem(), uid: "d2", type: "destination", path: ["d2"] },
     { ...makeItem(), uid: "l2", path: ["d2", "l2"] },
-  ] as LineItem[];
+  ];
   const destinations = [
     at("Chicago", "IL", { uid: "d1", delivery_uid: "shared" }),
     at("Chicago", "IL", { uid: "d2", delivery_uid: "shared", jurisdiction: "frankfort" }),
@@ -570,10 +569,10 @@ Deno.test("destinationsForItems: a divider naming NO pair does NOT fall back to 
   // ordinal answer would be `destinations[0]` — a real jurisdiction, silently
   // attached to lines nothing says belong to it. `null` (source to the origin)
   // is the honest answer, and Phase 4 refuses the document at write.
-  const items = [
+  const items: LineItem[] = [
     { ...makeItem(), uid: "orphan", type: "destination", path: ["orphan"] },
     { ...makeItem(), uid: "l1", path: ["orphan", "l1"] },
-  ] as LineItem[];
+  ];
   const destinations = [
     at("Frankfort", "IL", { uid: "d1", delivery_uid: "dest-frk" }),
     at("Rantoul", "IL", { uid: "d2", delivery_uid: "dest-rnt" }),
@@ -589,12 +588,12 @@ Deno.test("destinationsForItems: a line with no destination ancestor resolves nu
   assertEquals(destinationsForItems(items, [at("Rantoul")])[0], null);
 
   // An ORDER-level line on a one-pair invoice — the shape the rung actually served.
-  const invoice = [
+  const invoice: LineItem[] = [
     { ...makeItem(), uid: "o1", type: "order", path: ["o1"] },
     { ...makeItem({ type: "transaction_fee" }), uid: "fee", path: ["o1", "fee"] },
     { ...makeItem(), uid: "d1", type: "destination", path: ["o1", "d1"] },
     { ...makeItem(), uid: "l1", path: ["o1", "d1", "l1"] },
-  ] as LineItem[];
+  ];
   const pair = at("Rantoul", "IL", { uid: "d1" });
   const resolved = destinationsForItems(invoice, [pair]);
   assertEquals(resolved[1], null, "the order-level fee: no destination ancestor");
@@ -615,12 +614,12 @@ Deno.test("destinationsForItems: the walk is DEPTH-agnostic — invoices nest on
   // An order's hierarchy is [destination, group]; an invoice's is
   // [order, destination, group]. Anything keyed on a depth would find the
   // destination on one document and the ORDER divider on the other.
-  const items = [
+  const items: LineItem[] = [
     { ...makeItem(), uid: "o1", type: "order", path: ["o1"] },
     { ...makeItem(), uid: "d1", type: "destination", path: ["o1", "d1"] },
     { ...makeItem(), uid: "g1", type: "group", path: ["o1", "d1", "g1"] },
     { ...makeItem(), uid: "l1", path: ["o1", "d1", "g1", "l1"] },
-  ] as LineItem[];
+  ];
   const destinations = [at("Frankfort", "IL", { uid: "d1", delivery_uid: "dest-frk" })];
   assertEquals(destinationsForItems(items, destinations)[3], destinations[0]);
 });
@@ -723,7 +722,7 @@ Deno.test("materialize: never writes an `undefined` price key (Firestore rejects
 });
 
 Deno.test("materialize: skips non-priceable items instead of throwing on them", () => {
-  const divider = { ...makeItem(), uid: "g1", type: "group", path: ["g1"] } as LineItem;
+  const divider: LineItem = { ...makeItem(), uid: "g1", type: "group", path: ["g1"] };
   const before = JSON.stringify(divider);
   const items = [divider, makeItem()];
   materialize(items, ctx());
@@ -822,7 +821,7 @@ Deno.test("deriveOrderTaxAsOf: falls back to the INJECTED now, never an ambient 
 // precisely why refusing was disproportionate.
 
 /** `CATALOG` with Chicago Rental Tax unreviewed since 2026-06-01, no successor. */
-const LAPSED: Tax[] = CATALOG.map((t) =>
+const LAPSED: LegacyTax[] = CATALOG.map((t) =>
   t.uid === "chi-rental-tax" ? { ...t, applied_to: "2026-06-01T00:00:00.000-05:00" } : t
 );
 
@@ -896,7 +895,7 @@ Deno.test("🔴 an order delivering PAST the expiry still prices — the outage 
 Deno.test("🔴 an INTERIOR gap falls back to the version that ran up to it", () => {
   // "Most recent" means most recently CLOSED, not newest document. Reaching
   // forward across a gap would apply a rate that had not taken effect yet.
-  const gapped: Tax[] = [
+  const gapped: LegacyTax[] = [
     ...CATALOG.filter((t) => t.uid !== "chi-rental-tax"),
     { ...CATALOG.find((t) => t.uid === "chi-rental-tax")!, uid: "rental-old", rate: 11, applied_from: "2020-01-01T00:00:00.000-06:00", applied_to: "2026-01-01T00:00:00.000-06:00" },
     { ...CATALOG.find((t) => t.uid === "chi-rental-tax")!, uid: "rental-new", rate: 15, applied_from: "2027-01-01T00:00:00.000-06:00", applied_to: null },

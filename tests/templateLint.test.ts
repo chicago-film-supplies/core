@@ -770,11 +770,11 @@ Deno.test("a wrong-typed sidecar field is treated as absent, never thrown on", (
   // crash on — check 1 is what reports the document being wrong.
   const report = lintFixtureSet({
     families: [family({
-      sidecar: {
+      sidecar: JSON.parse(JSON.stringify({
         collection_source: 42,
         params: "not an array",
         fixtures: [null, { slug: 7 }, { slug: "real", description: GOOD_DESCRIPTION }],
-      } as unknown as LintSidecar,
+      })),
       fixtures: [{ slug: "real", ok: true, doc: NOT_AN_ORDER }],
     })],
   });

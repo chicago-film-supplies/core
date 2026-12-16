@@ -10,7 +10,7 @@ import { mockTimestamp } from "./helpers/timestamp.ts";
 const validRule = {
   freq: "WEEKLY" as const,
   interval: 1,
-  byweekday: ["TU"] as ("MO" | "TU" | "WE" | "TH" | "FR" | "SA" | "SU")[],
+  byweekday: Array<"MO" | "TU" | "WE" | "TH" | "FR" | "SA" | "SU">("TU"),
   bymonthday: null,
   bymonth: null,
   bysetpos: null,

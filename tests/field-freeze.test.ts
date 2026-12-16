@@ -97,7 +97,7 @@ Deno.test("each line-scope class: the side, line type and fact that freeze it", 
     grain: { receivable: [], payable: all },
   };
   const lineScope = INITIATOR_FIELD_CLASSES.filter((c) => INITIATOR_FIELD_FREEZE[c].scope === "line");
-  assertEquals(lineScope, Object.keys(want) as InitiatorFieldClass[]);
+  assertEquals<string[]>(lineScope, Object.keys(want));
   for (const cls of lineScope) {
     const byUnits = INITIATOR_FIELD_FREEZE[cls].frozen_when === "units_in";
     for (const side of SIDES) {

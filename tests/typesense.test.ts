@@ -28,7 +28,6 @@ import {
   toWireSchema,
   trackingCategories,
   typesenseSchemas,
-  type TypesenseAlias,
   users,
   webshopProducts,
 } from "../src/schemas/typesense/mod.ts";
@@ -76,8 +75,9 @@ Deno.test("all configs have required properties", () => {
 });
 
 Deno.test("typesenseSchemas contains all aliases", () => {
+  const byAlias: Record<string, unknown> = typesenseSchemas;
   for (const config of allConfigs) {
-    assertEquals(typesenseSchemas[config.alias as TypesenseAlias], config);
+    assertEquals(byAlias[config.alias], config);
   }
   assertEquals(Object.keys(typesenseSchemas).length, allConfigs.length);
 });

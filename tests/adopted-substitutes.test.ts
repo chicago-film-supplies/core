@@ -3,8 +3,8 @@
  * substitute (core#139; spec in manager#472's plan). The row used to be dropped: it
  * had no units of its own, and its stand-in units left with the line they stood for.
  */
-import { assertEquals } from "@std/assert";
-import type { InvoiceDocItemType } from "../src/schemas/mod.ts";
+import { assert, assertEquals } from "@std/assert";
+import type { InvoiceDocItemType, InvoiceDocLineItemType } from "../src/schemas/mod.ts";
 import type { LineItem } from "../src/utils/orders.ts";
 import { computeInvoiceItemPaths, resyncInvoiceLines, syncOrderToInvoiceSelective } from "../src/utils/invoices.ts";
 import { fixedPrice } from "./helpers/formulas.ts";
@@ -14,20 +14,19 @@ import { purchaseDivider } from "./helpers/payable.ts";
 
 const O = fid("order"), D = legUid("leg"), X = fid("light"), Y = fid("stand"), PART = fid("part");
 // A leg divider is the same row on an order and a purchase.
-const leg = purchaseDivider(D, "Leg") as LineItem;
-const onInvoice = billingDestinationDivider({ uid: D, name: "Leg", path: [O, D] }) as InvoiceDocItemType;
+const leg = purchaseDivider(D, "Leg");
+const onInvoice = billingDestinationDivider({ uid: D, name: "Leg", path: [O, D] });
 const asked = (path: string[], quantity: number, cents = 100): LineItem =>
-  orderLine({ uid: path.at(-1)!, type: "sale", path: [D, ...path], quantity, price: fixedPrice(cents) }) as LineItem;
-const billed = (path: string[], quantity: number, standsFor = 0, cents = 100): InvoiceDocItemType =>
+  orderLine({ uid: path.at(-1)!, type: "sale", path: [D, ...path], quantity, price: fixedPrice(cents) });
+const billed = (path: string[], quantity: number, standsFor = 0, cents = 100): InvoiceDocLineItemType =>
   invoiceLine({
     uid: path.at(-1)!, type: "sale", path: [O, D, ...path], quantity, price: fixedPrice(cents),
     substituted_for: standsFor > 0 ? [{ path: [D, X], quantity: standsFor }] : [],
-  }) as InvoiceDocItemType;
+  });
 const sync = (prev: LineItem[], next: LineItem[], rows: InvoiceDocItemType[]) =>
   syncOrderToInvoiceSelective([leg, ...prev], [leg, ...next], [onInvoice, ...rows], O);
-type Line = { uid: string; quantity: number; substituted_for: { quantity: number }[] };
 const read = (rows: InvoiceDocItemType[]) =>
-  (rows.filter((r) => r.type === "sale") as unknown as Line[]).map((r) => [r.uid, r.quantity, r.substituted_for.reduce((n, e) => n + e.quantity, 0)]);
+  rows.filter((r): r is InvoiceDocLineItemType => r.type === "sale").map((r) => [r.uid, r.quantity, r.substituted_for.reduce((n, e) => n + e.quantity, 0)]);
 
 Deno.test("swapping the line for its substitute keeps the substitute, as an ordinary line", () => {
   assertEquals(read(sync([asked([X], 5)], [asked([Y], 5)], [billed([Y], 5, 5)])), [[Y, 5, 0]]);
@@ -42,7 +41,8 @@ Deno.test("adding the substitute and then removing the line ends the same way", 
 Deno.test("the order's new quantity is billed, at the rate the invoice already bills", () => {
   const [, row] = sync([asked([X], 5)], [asked([Y], 3, 250)], [billed([Y], 5, 5, 175)]);
   assertEquals(read([row]), [[Y, 3, 0]]);
-  assertEquals((row as unknown as { price: unknown }).price, (billed([Y], 1, 0, 175) as unknown as { price: unknown }).price);
+  assert("price" in row);
+  assertEquals(row.price, billed([Y], 1, 0, 175).price);
 });
 
 Deno.test("units of its own are an override, so they stay", () => {
@@ -65,7 +65,7 @@ Deno.test("a substitute kit is kept whole", () => {
 
 // ── Resyncing one line undoes a substitution on both (owner, 2026-12-12) ──
 
-const scope = { uid: O, type: "order", name: "Order", path: [O], description: "" } as InvoiceDocItemType;
+const scope = { uid: O, type: "order", name: "Order", path: [O], description: "" } satisfies InvoiceDocItemType;
 const resync = (order: LineItem[], rows: InvoiceDocItemType[], ...path: string[]) => {
   const out = resyncInvoiceLines([scope, onInvoice, ...rows], [leg, ...order], O, [[O, D, ...path]]);
   // Every row sits where its path says: the array is what the writer re-paths from.
@@ -95,7 +95,7 @@ Deno.test("the substitute's own override stays when the LINE is resynced", () =>
 
 Deno.test("a kit is undone whole, from any of its rows", () => {
   const order = [asked([X], 2), asked([X, PART], 6)];
-  const rows = [billed([Y], 2, 2), invoiceLine({ uid: PART, type: "sale", path: [O, D, Y, PART], quantity: 8, price: fixedPrice(0), substituted_for: [{ path: [D, X], quantity: 8 }] }) as InvoiceDocItemType];
+  const rows = [billed([Y], 2, 2), invoiceLine({ uid: PART, type: "sale", path: [O, D, Y, PART], quantity: 8, price: fixedPrice(0), substituted_for: [{ path: [D, X], quantity: 8 }] })];
   for (const path of [[Y], [Y, PART], [X], [X, PART]]) assertEquals(resync(order, rows, ...path), [[X, 2, 0], [PART, 6, 0]], path.join("/"));
 });
 

@@ -64,6 +64,7 @@ interface ZodInternalDef {
 }
 
 function getDef(node: z.ZodType): ZodInternalDef {
+  // cast: Zod keeps its definition on a private _zod key the public type hides
   return (node as unknown as { _zod: { def: ZodInternalDef } })._zod.def;
 }
 

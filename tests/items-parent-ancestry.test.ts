@@ -22,9 +22,9 @@ import {
 import { rebuildFulfillmentItems } from "../src/utils/fulfillment-items.ts";
 import { adoptOrderDividerStructure, resyncInvoiceLines } from "../src/utils/invoices.ts";
 import { type ReplacementSourceProduct, seedReplacementLines } from "../src/utils/replacements.ts";
+import { fulfillmentDestination, fulfillmentGroup } from "./helpers/lines.ts";
 import { componentSignatureHash } from "../src/utils/booking-id.ts";
 import type { FulfillmentItemType, FulfillmentLineItemType } from "../src/schemas/fulfillment.ts";
-import type { InvoiceDocItemType } from "../src/schemas/invoice.ts";
 
 const D = "00000000-0000-4000-8000-0000000000d1";
 const D2 = "00000000-0000-4000-8000-0000000000d2";
@@ -210,15 +210,15 @@ Deno.test("moveLinesToLeg → computeItemPaths: a mirror's cord and a standalone
 Deno.test("rebuildFulfillmentItems: a substitution under leg 2's kit stays on leg 2", () => {
   const ALT = "PlugAdapterAlt";
   const leg = (d: string, g: string): FulfillmentItemType[] => [
-    { uid: d, type: "destination", name: "Leg", description: "", path: [d] } as FulfillmentItemType,
-    { uid: g, type: "group", name: "Group", description: "", path: [d, g] } as FulfillmentItemType,
+    fulfillmentDestination(d, { name: "Leg" }),
+    fulfillmentGroup(g, d, { name: "Group" }),
     line(MIRROR, [d, g, MIRROR]),
     line(CORD, [d, g, MIRROR, CORD]),
     line(PLUG, [d, g, MIRROR, CORD, PLUG]),
   ];
   const stored = [...leg(D, G), ...leg(D2, G2)];
   const submitted = [
-    ...stored.filter((i) => i.type === "rental") as FulfillmentLineItemType[],
+    ...stored.filter((i): i is FulfillmentLineItemType => i.type === "rental"),
     line(ALT, [D2, G2, MIRROR, CORD, ALT], {
       substituted_for: [{ path: [D2, G2, MIRROR, CORD, PLUG], quantity: 1 }],
     }),
@@ -241,8 +241,8 @@ Deno.test("resync: two rows sharing a uid each keep their OWN crms_id", () => {
     line(MIRROR, at([MIRROR])),
     line(CORD, at([MIRROR, CORD])),
     line(PLUG, at([MIRROR, CORD, PLUG]), { crms_id: 4200 }),
-  ] as InvoiceDocItemType[];
-  const out = resyncInvoiceLines(existing, order as LineItem[], ORDER) as Row[];
+  ];
+  const out: Row[] = resyncInvoiceLines(existing, order, ORDER);
   const plugs = out.filter((i) => i.uid === PLUG).map((i) => [i.path, i.crms_id]);
   assertEquals(plugs, [
     [at([CORD, PLUG]), 4100],
@@ -262,7 +262,7 @@ Deno.test("adoptOrderDividerStructure: paired and unpaired lines go back under t
     line(MIRROR, [D, G, MIRROR]),
     line(CORD, [D, G, MIRROR, CORD]),
     line(PLUG, [D, G, MIRROR, CORD, PLUG], { quantity: 9 }),
-  ] as LineItem[];
+  ];
   const at = (p: string[]) => [ORDER, D, G, ...p];
   // The invoice carries the mirror's subtree FIRST, so plain (uid, k) pairs the
   // order's first plug (standalone, qty 2) with the invoice's first (nested, 9).
@@ -277,9 +277,10 @@ Deno.test("adoptOrderDividerStructure: paired and unpaired lines go back under t
     line(CORD, at([CORD])),
     line(PLUG, at([CORD, PLUG]), { quantity: 2 }),
     line(TAPE, at([CORD, TAPE]), { quantity: 1 }),
-  ] as InvoiceDocItemType[];
-  const { items, ambiguous } = adoptOrderDividerStructure(scope, orderItems, ORDER);
-  const byUid = (uid: string) => (items as Row[]).filter((i) => i.uid === uid).map((i) => [i.path, i.quantity]);
+  ];
+  const { items: adopted, ambiguous } = adoptOrderDividerStructure(scope, orderItems, ORDER);
+  const items: Row[] = adopted;
+  const byUid = (uid: string) => items.filter((i) => i.uid === uid).map((i) => [i.path, i.quantity]);
   assertEquals(byUid(PLUG), [
     [at([CORD, PLUG]), 2],
     [at([MIRROR, CORD, PLUG]), 9],

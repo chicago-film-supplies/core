@@ -67,6 +67,7 @@ Deno.test("a save that takes units out of a resolved bucket reopens the record, 
 
 Deno.test("a record stored before `returned_to_supplier` reads the missing bucket as 0", () => {
   const { returned_to_supplier: _, ...four } = { ...NONE, written_off: 3 };
-  const r = record("complete", { breakdown: four as FreezableOOS["breakdown"] });
+  // @ts-expect-error a legacy record lacks the bucket
+  const r = record("complete", { breakdown: four });
   assertEquals(oosEditRefusal(r, { breakdown: { ...NONE, written_off: 3 } }), null);
 });

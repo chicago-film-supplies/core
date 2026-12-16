@@ -152,8 +152,8 @@ Deno.test("StockLockSchema validates a complete document, and holds nothing but 
 
 Deno.test("StockLockSchema requires uid and uid_product", () => {
   for (const key of ["uid", "uid_product"] as const) {
-    const doc = { ...validLock };
-    delete (doc as Record<string, unknown>)[key];
+    const doc: Record<string, unknown> = { ...validLock };
+    delete doc[key];
     assertEquals(StockLockSchema.safeParse(doc).success, false, key);
   }
 });

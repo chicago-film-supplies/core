@@ -16,7 +16,7 @@
 
 import { assert, assertEquals, assertNotEquals, assertStrictEquals } from "@std/assert";
 import { z } from "zod";
-import { applyPii, createLoggerStrategy, readPiiTag } from "../src/schemas/pii/walker.ts";
+import { applyPii, createLoggerStrategy, type PiiStrategy, readPiiTag } from "../src/schemas/pii/walker.ts";
 import { mask, redact } from "../src/schemas/pii/transforms.ts";
 import { nodeHash } from "../src/schemas/pii/hash-node.ts";
 import { collectLeafPaths } from "../src/schemas/zod-walk.ts";
@@ -79,7 +79,8 @@ Deno.test("createLoggerStrategy: hash with key uses the hash function", () => {
   const strategy = createLoggerStrategy((v) => nodeHash(v, "test-key"));
   const result = strategy.apply("alice@example.com", "hash", "user.email");
   assertEquals(typeof result, "string");
-  assertEquals((result as string).length, 16);
+  assert(typeof result === "string");
+  assertEquals(result.length, 16);
   assertNotEquals(result, "[REDACTED]");
 });
 
@@ -212,7 +213,8 @@ Deno.test("walker: applies hash via supplied hashFn", () => {
   assertNotEquals(out.user_id, "alice");
   assertNotEquals(out.user_id, "[REDACTED]");
   assertEquals(typeof out.user_id, "string");
-  assertEquals((out.user_id as string).length, 16);
+  assert(typeof out.user_id === "string");
+  assertEquals(out.user_id.length, 16);
 });
 
 Deno.test("walker: idempotent for mask / redact strategies", () => {
@@ -245,11 +247,7 @@ Deno.test("walker: leaves passthrough fields untouched (no shape)", () => {
   }).passthrough();
   const strategy = createLoggerStrategy(undefined);
   const input: Record<string, unknown> = { msg: "x", unknown_field: "alice@example.com" };
-  const out = applyPii<Record<string, unknown>>(
-    input,
-    schema as unknown as z.ZodType<Record<string, unknown>>,
-    strategy,
-  );
+  const out = scrub(input, schema, strategy);
   // Walker doesn't know about unknown_field — runtime denylist tier handles those.
   assertEquals(out.unknown_field, "alice@example.com");
 });
@@ -260,7 +258,8 @@ Deno.test("walker: never throws on null / undefined leaves", () => {
     b: z.string().meta({ pii: "mask" }).optional(),
   });
   const strategy = createLoggerStrategy(undefined);
-  const out = applyPii({ a: null, b: undefined } as { a: null; b: undefined }, schema, strategy);
+  const input: { a: null; b: undefined } = { a: null, b: undefined };
+  const out = applyPii(input, schema, strategy);
   assertEquals(out.a, null);
   assertEquals(out.b, undefined);
 });
@@ -326,8 +325,7 @@ Deno.test("walker: masks destination instructions on OrderSchema", async () => {
     ],
     items: [],
   };
-  // deno-lint-ignore no-explicit-any
-  const out = applyPii(doc as any, OrderSchema as any, strategy) as any;
+  const out = scrub(doc, OrderSchema, strategy);
   assertNotEquals(out.destinations[0].delivery.instructions, "key under mat, ask for John");
   assertNotEquals(out.destinations[0].collection.instructions, "ring bell at studio 4B");
   // Organization name is also mask-tagged.
@@ -371,8 +369,7 @@ Deno.test("walker: masks the DESTINATION divider name, passes group names and ev
       },
     ],
   };
-  // deno-lint-ignore no-explicit-any
-  const out = applyPii(doc as any, OrderSchema as any, strategy) as any;
+  const out = scrub(doc, OrderSchema, strategy);
   // 🔴 **The DESTINATION divider name is masked as of 2026-09-05, and this
   // sample is why.** #40 passed both divider names through on the measurement
   // that 0 of 1,220 matched a contacts-doc name — an oracle that asks "is this a
@@ -418,6 +415,18 @@ Deno.test("walker: masks the DESTINATION divider name, passes group names and ev
 // so the tag sat on the ZodNullable. The walker unwrapped first and read only
 // the final node, saw no tag, and passed every street/postcode/geocode straight
 // through — while `pii.test.ts` (which walked the wrapper chain) stayed green.
+
+/**
+ * Run `applyPii` over a record and a schema that do not share a type parameter.
+ * `applyPii<T>` ties `schema: ZodType<T>` to `record: T`; a fixture that is
+ * deliberately looser than its schema cannot satisfy that, so the variance is
+ * absorbed here once. The result is untyped on purpose: callers probe into it.
+ */
+// deno-lint-ignore no-explicit-any
+function scrub(record: object, schema: z.ZodType, strategy: PiiStrategy): any {
+  // cast: the ZodType<T> of applyPii is invariant in T, and these records are looser than their schemas
+  return applyPii(record, schema as z.ZodType<object>, strategy);
+}
 
 /** Rewrites string leaves only — the logger's contract, made explicit. */
 const stringOnly = {
@@ -557,8 +566,7 @@ function orderWithAddresses(): Record<string, unknown> {
 Deno.test("gate: every scalar under a masked Address is OFFERED to the strategy", async () => {
   const { OrderSchema } = await import("../src/schemas/order.ts");
   const { seen, strategy } = probeStrategy();
-  // deno-lint-ignore no-explicit-any
-  applyPii(orderWithAddresses() as any, OrderSchema as any, strategy);
+  scrub(orderWithAddresses(), OrderSchema, strategy);
 
   // The exact set that leaked. A tag the walker never offers is a tag that does
   // nothing — which is not something a presence check can see.
@@ -587,8 +595,7 @@ Deno.test("gate: every scalar under a masked Address is OFFERED to the strategy"
 Deno.test("gate: a pii:none leaf is NOT transformed (the explicit opt-out is honoured)", async () => {
   const { OrderSchema } = await import("../src/schemas/order.ts");
   const { seen, strategy } = probeStrategy();
-  // deno-lint-ignore no-explicit-any
-  applyPii(orderWithAddresses() as any, OrderSchema as any, strategy);
+  scrub(orderWithAddresses(), OrderSchema, strategy);
   for (const path of ["counterparty.billing_address.city", "counterparty.billing_address.region"]) {
     assert(
       !seen.some((s) => s.startsWith(`${path}:`)),
@@ -599,8 +606,7 @@ Deno.test("gate: a pii:none leaf is NOT transformed (the explicit opt-out is hon
 
 Deno.test("gate: no identifying address string survives a masking pass", async () => {
   const { OrderSchema } = await import("../src/schemas/order.ts");
-  // deno-lint-ignore no-explicit-any
-  const out = applyPii(orderWithAddresses() as any, OrderSchema as any, stringOnly) as any;
+  const out = scrub(orderWithAddresses(), OrderSchema, stringOnly);
   const billing = out.counterparty.billing_address;
   for (const leaf of ["street", "full", "name", "postcode", "mapbox_id"]) {
     assertEquals(billing[leaf], "XXX", `billing_address.${leaf} survived unmasked`);
@@ -781,7 +787,7 @@ Deno.test("union: un-narrowable but TAGGED fails closed to [REDACTED]", () => {
     ]).meta({ pii: "mask" }),
   });
   assertEquals(
-    applyPii({ payload: { a: "alice@x.com" } }, schema, stringOnly) as unknown,
+    scrub({ payload: { a: "alice@x.com" } }, schema, stringOnly),
     { payload: "[REDACTED]" },
   );
 });
@@ -790,7 +796,7 @@ Deno.test("union: an all-scalar tagged union is scrubbed as a scalar", () => {
   const schema = z.strictObject({
     contact: z.union([z.string(), z.number()]).meta({ pii: "mask" }),
   });
-  assertEquals(applyPii({ contact: "alice@x.com" }, schema, stringOnly), { contact: "XXX" });
+  assertEquals(scrub({ contact: "alice@x.com" }, schema, stringOnly), { contact: "XXX" });
 });
 
 // ── Fail-closed on an undescendable tagged node ─────────────────────
@@ -805,14 +811,14 @@ Deno.test("fail-closed: a tagged z.custom is [REDACTED], not passed through raw"
   );
   const schema = z.strictObject({ born_at: stamp.meta({ pii: "redact" }) });
   assertEquals(
-    applyPii({ born_at: { seconds: 1, nanoseconds: 2 } }, schema, stringOnly) as unknown,
+    scrub({ born_at: { seconds: 1, nanoseconds: 2 } }, schema, stringOnly),
     { born_at: "[REDACTED]" },
   );
 });
 
 Deno.test("fail-closed: a tagged z.date is [REDACTED]", () => {
   const schema = z.strictObject({ dob: z.date().meta({ pii: "mask" }) });
-  assertEquals(applyPii({ dob: new Date(0) }, schema, stringOnly) as unknown, { dob: "[REDACTED]" });
+  assertEquals(scrub({ dob: new Date(0) }, schema, stringOnly), { dob: "[REDACTED]" });
 });
 
 Deno.test("fail-closed does NOT apply to untagged undescendable nodes", () => {
@@ -967,8 +973,7 @@ Deno.test("one reader: readPiiTag, collectLeafPaths and applyPii agree on every 
   const record: Record<string, string> = {};
   for (const key of Object.keys(fields)) record[key] = "sensitive@example.com";
 
-  // deno-lint-ignore no-explicit-any
-  const scrubbed = applyPii(record, schema as any, stringOnly) as Record<string, unknown>;
+  const scrubbed: Record<string, unknown> = scrub(record, schema, stringOnly);
 
   const disagreements: string[] = [];
   for (const key of Object.keys(fields)) {
@@ -1052,8 +1057,7 @@ Deno.test("walker: the pick sheet's copy of the destination divider name carries
     bookings: [],
     items: [],
   };
-  // deno-lint-ignore no-explicit-any
-  const out = applyPii(doc as any, PickSheetDestinationSchema as any, createLoggerStrategy(undefined)) as any;
+  const out = scrub(doc, PickSheetDestinationSchema, createLoggerStrategy(undefined));
   assertNotEquals(
     out.name,
     "2401 S Michigan Ave",

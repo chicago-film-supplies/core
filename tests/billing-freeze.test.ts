@@ -3,7 +3,7 @@
  * billing document may not change, per class, on both sides.
  */
 import { assert, assertEquals, assertNotEquals, assertThrows } from "@std/assert";
-import { INVOICE_FIELD_CLASSES, INVOICE_FIELD_FREEZE, INVOICE_STATUS_CONTRACTS, type InvoiceFieldClass, type InvoiceStatusType, type Side, SIDES } from "../src/schemas/mod.ts";
+import { INVOICE_FIELD_CLASSES, INVOICE_FIELD_FREEZE, INVOICE_STATUS_CONTRACTS, InvoiceStatusEnum, type InvoiceFieldClass, type InvoiceStatusType, type Side, SIDES } from "../src/schemas/mod.ts";
 import { assertBillingEdit, billingLineMoneyAgrees, frozenBillingChanges, frozenBillingMessage } from "../src/utils/billing-freeze.ts";
 import { DocumentActionRefusal } from "../src/utils/document-actions.ts";
 import { type BillingFieldLock, billingFieldLock, invoiceFieldIsFrozen, invoiceHasSettlement, invoiceIsFrozen } from "../src/utils/invoices.ts";
@@ -107,7 +107,7 @@ Deno.test("the message names the document and what is frozen", () => {
 
 // ── the one predicate ────────────────────────────────────────────────
 
-const INVOICE_STATUSES = Object.keys(INVOICE_STATUS_CONTRACTS) as InvoiceStatusType[];
+const INVOICE_STATUSES = Object.keys(INVOICE_STATUS_CONTRACTS).filter((s): s is InvoiceStatusType => InvoiceStatusEnum.safeParse(s).success);
 /** Every way a billing document settles, one fact at a time, and none. */
 const NONE = { amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0 };
 const SETTLEMENTS = [NONE, { ...NONE, amount_paid_cents: 1 }, { ...NONE, amount_paid_cents: -1 }, { ...NONE, amount_credited_cents: 1 }, { ...NONE, amount_void_cents: 1 }, { ...NONE, closure_count: 1 }, { ...NONE, closure_count: 0 }];

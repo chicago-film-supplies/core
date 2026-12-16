@@ -35,6 +35,8 @@ import {
   unavailableFromOOS,
   unitsClaimedOnShelves,
 } from "../src/utils/stock.ts";
+import { tsAt } from "./helpers/timestamp.ts";
+import { emptyBookingBreakdown } from "../src/schemas/mod.ts";
 import type {
   BookingBreakdown,
   BookingTypeType,
@@ -43,16 +45,7 @@ import type {
 } from "../src/schemas/mod.ts";
 
 function bd(p: Partial<BookingBreakdown> = {}): BookingBreakdown {
-  return {
-    quoted: 0,
-    committed: 0,
-    staged: 0,
-    held: 0,
-    ended: 0,
-    lost: 0,
-    damaged: 0,
-    ...p,
-  } as BookingBreakdown;
+  return { ...emptyBookingBreakdown(), ...p };
 }
 
 const booking = (type: BookingTypeType, b: Partial<BookingBreakdown>) => ({
@@ -139,7 +132,8 @@ Deno.test("oosConsumes: the units still OUT of service, zero once terminal", () 
   assertEquals(oosConsumes({ status: "active", quantity: 5, breakdown: { written_off: 1, returned_to_service: 1, returned_to_supplier: 0 } }), 3);
 
   // A read that masked the breakdown away must fail, not consume the whole record.
-  assertThrows(() => oosConsumes({ status: "active", quantity: 5 } as never));
+  // @ts-expect-error a masked read carries no breakdown
+  assertThrows(() => oosConsumes({ status: "active", quantity: 5 }));
 
   assertEquals([...TERMINAL_OOS_STATUSES].sort(), ["canceled", "complete"]);
 });
@@ -170,14 +164,14 @@ Deno.test("intervalsOverlap: a null bound is open-ended, not a point", () => {
 });
 
 Deno.test("boundMs: prefers the _fs twin, falls back to the ISO string, else null", () => {
-  const fs = { toMillis: () => 12_345 } as never;
+  const fs = tsAt({ seconds: 12.345 });
   assertEquals(boundMs(fs, "2026-08-13T00:00:00.000-05:00"), 12_345, "_fs wins");
   assertEquals(boundMs(null, "2026-08-13T00:00:00.000-05:00"), Date.parse("2026-08-13T00:00:00.000-05:00"));
   assertEquals(boundMs(null, null), null);
   assertEquals(boundMs(null, "not a date"), null, "an unparseable ISO is open-ended, not NaN");
   // A write-time sentinel is not a Timestamp — it has no toMillis, so it must
   // fall through to the ISO twin rather than throwing.
-  assertEquals(boundMs({ isEqual: () => false } as never, "2026-08-13T00:00:00.000-05:00"), Date.parse("2026-08-13T00:00:00.000-05:00"));
+  assertEquals(boundMs({ isEqual: () => false }, "2026-08-13T00:00:00.000-05:00"), Date.parse("2026-08-13T00:00:00.000-05:00"));
 });
 
 // ── The reducers: source document → pre-reduced interval ────────────────────

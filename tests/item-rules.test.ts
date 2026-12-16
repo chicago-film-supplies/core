@@ -142,6 +142,7 @@ for (const grain of GRAINS) {
   Deno.test(`itemArrayIssues(${grain}): applies exactly its own rules`, () => {
     // Plant every rule, applicable or not; the set reported must be the grain's.
     const reported = new Set<ItemArrayRule>();
+    // cast: Object.keys widens the PLANTS record's keys to string
     for (const rule of Object.keys(PLANTS) as ItemArrayRule[]) {
       const doc = clean(grain);
       PLANTS[rule](doc, grain);

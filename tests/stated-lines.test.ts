@@ -11,7 +11,8 @@
  */
 import { assert, assertEquals, assertThrows } from "@std/assert";
 import { fdwPrice } from "./helpers/formulas.ts";
-import type { InvoiceDocItemType } from "../src/schemas/mod.ts";
+import type { InvoiceDocItemType, InvoiceDocLineItemType, OrderDocLineItemType } from "../src/schemas/mod.ts";
+import { fdwOrderLine, orderDestination } from "./helpers/lines.ts";
 import { buildOrderScopedItems, syncOrderToInvoiceSelective } from "../src/utils/invoices.ts";
 import { calculateItemSubtotal, computeLineMoney, type LineItem, PriceRefusalError } from "../src/utils/orders.ts";
 import { REMAINDER_SIDES } from "../src/utils/billing-remainder.ts";
@@ -21,12 +22,9 @@ const D = "0b6c3a51-6c1a-4f0e-9a51-6f1f2b9d0a01";
 const LIGHT = "prod-light";
 
 /** A STATED order line: `stated` cents over `quantity` units, 10% off with its stored `cents`. */
-function statedLine(stated: number, quantity: number, cents: number): LineItem {
-  return {
-    uid: LIGHT, type: "rental", name: "Light", description: "", quantity, path: [D, LIGHT],
-    stock_method: "reserve", zero_priced: false, ledger_account: 4000, uid_tax_class: "TaxC1assDefau1tAAAAA",
+function statedLine(stated: number, quantity: number, cents: number): OrderDocLineItemType {
+  return fdwOrderLine(LIGHT, [D, LIGHT], quantity, 1000, {
     price: {
-      ...fdwPrice(1000, 5),
       stated_cents: stated,
       subtotal_cents: stated,
       subtotal_discounted_cents: stated - cents,
@@ -35,21 +33,19 @@ function statedLine(stated: number, quantity: number, cents: number): LineItem {
       total_cents: stated - cents,
       replacement_cents: 1000,
     },
-  } as unknown as LineItem;
+  });
 }
-const dest = { uid: D, type: "destination", name: "Venue", description: "", path: [D] } as unknown as LineItem;
+const dest = orderDestination(D);
 
-/** A billing line as these tests read it. */
-type Row = {
-  path: string[];
-  quantity: number;
-  units_from?: number | null;
-  price: Record<string, unknown> & { stated_cents?: number | null; discount: { amount_cents: number } | null };
-};
+/** The line arm of a billing row; the fixtures here only ever look up lines. */
+function lineOf(row: InvoiceDocItemType | undefined): InvoiceDocLineItemType {
+  if (row === undefined || !("price" in row)) throw new Error("expected a billing line");
+  return row;
+}
 
 /** The invoice line at `path` under the order divider. */
 const at = (items: readonly InvoiceDocItemType[], uid = LIGHT) =>
-  items.find((r) => r.path.join("/") === [O, D, uid].join("/")) as unknown as Row;
+  lineOf(items.find((r) => r.path.join("/") === [O, D, uid].join("/")));
 
 // ── The one stated pricer (S3) ─────────────────────────────────────
 
@@ -64,19 +60,21 @@ Deno.test("a STATED receivable line prices as its gross less its STORED discount
   assertEquals(money.total_cents, 899);
   // Control: the same line with NO stored cents (a client's input carries terms
   // only) is the rate event, the terms applied once to the gross.
-  const input = { ...line, price: { ...line.price, discount: { rate: 10, type: "percent" } } } as LineItem;
+  const input = { ...line, price: { ...line.price, discount: { rate: 10, type: "percent" as const } } };
   assertEquals(calculateItemSubtotal(input), { subtotal_cents: 1000, subtotal_discounted_cents: 900 });
   // And the rate line under it is untouched: the formula's money, not the gross.
-  const rate = { ...line, price: { ...line.price, stated_cents: null, discount: null } } as LineItem;
+  const rate = { ...line, price: { ...line.price, stated_cents: null, discount: null } };
   assertEquals(calculateItemSubtotal(rate).subtotal_cents, 3000);
 });
 
 Deno.test("a stated line in an EXTENSION section, and a stated transaction fee, are refused by name", () => {
   assertThrows(() => computeLineMoney(statedLine(1000, 3, 100), [], LIGHT, { extension: true }), PriceRefusalError, "extension");
-  const fee = {
+  const fee: LineItem = {
     uid: "fee", type: "transaction_fee", name: "Card fee", quantity: 1, path: [D, "fee"],
-    price: { ...fdwPrice(300, 5), stated_cents: 300, discount: null, taxes: [] },
-  } as unknown as LineItem;
+    price: {
+      ...fdwPrice(300, 5), stated_cents: 300, subtotal_cents: 300, subtotal_discounted_cents: 300, total_cents: 300, discount: null, taxes: [],
+    },
+  };
   assertThrows(() => computeLineMoney(fee, [], "fee"), PriceRefusalError, "states no total");
 });
 
@@ -84,25 +82,25 @@ Deno.test("a stated line in an EXTENSION section, and a stated transaction fee, 
 
 Deno.test("the AR remainder cuts a STATED order line's part as its SLICE of the stored gross and cents (C5), not the whole gross", () => {
   // $30.00 over 3 units, 300¢ off: units 2–3 are 2000 gross, 200 off.
-  const row = REMAINDER_SIDES.receivable.projectLine(statedLine(3000, 3, 300), O, 2, 1) as unknown as Row;
+  const row = lineOf(REMAINDER_SIDES.receivable.projectLine(statedLine(3000, 3, 300), O, 2, 1));
   assertEquals(row.quantity, 2);
   assertEquals(row.units_from, 1);
   assertEquals(row.price.stated_cents, 2000);
   assertEquals(row.price.discount?.amount_cents, 200);
   // The three parts of the line sum EXACTLY to it on both figures.
   const parts = [[0, 1], [1, 1], [2, 1]].map(([from, q]) =>
-    REMAINDER_SIDES.receivable.projectLine(statedLine(1000, 3, 101), O, q, from) as unknown as Row
+    lineOf(REMAINDER_SIDES.receivable.projectLine(statedLine(1000, 3, 101), O, q, from))
   );
   assertEquals(parts.reduce((s, p) => s + (p.price.stated_cents ?? 0), 0), 1000);
   assertEquals(parts.reduce((s, p) => s + (p.price.discount?.amount_cents ?? 0), 0), 101);
   // A RATE order line's part carries no gross: the pricer prices its formula at `units_from`.
   const rate = REMAINDER_SIDES.receivable.projectLine(
-    { ...statedLine(3000, 3, 300), price: { ...statedLine(3000, 3, 300).price, stated_cents: null } } as LineItem,
+    { ...statedLine(3000, 3, 300), price: { ...statedLine(3000, 3, 300).price, stated_cents: null } },
     O,
     2,
     1,
   );
-  assertEquals((rate as unknown as Row).price.stated_cents, null, "a rate part states no gross: `null` (ruling 204)");
+  assertEquals(lineOf(rate).price.stated_cents, null, "a rate part states no gross: `null` (ruling 204)");
 });
 
 // ── The order → invoice sync (S2, C4) ──────────────────────────────
@@ -122,13 +120,13 @@ Deno.test("sync: an untouched PART (units 0–1 of 3) is re-sliced from the orde
   const part = (stated: number, cents: number) =>
     whole.map((r) => {
       if (r.path.join("/") !== [O, D, LIGHT].join("/")) return r;
-      const row = r as unknown as Row;
+      const row = lineOf(r);
       return {
         ...row,
         quantity: 1,
         units_from: 0,
-        price: { ...row.price, stated_cents: stated, discount: { rate: 10, type: "percent", amount_cents: cents } },
-      } as unknown as InvoiceDocItemType;
+        price: { ...row.price, stated_cents: stated, discount: { rate: 10, type: "percent" as const, amount_cents: cents } },
+      };
     });
   // Untouched: exactly its slice of the previous line (1000 gross, 100 off).
   const followed = syncOrderToInvoiceSelective(prev, next, part(1000, 100), O);
@@ -143,8 +141,8 @@ Deno.test("sync: an untouched PART (units 0–1 of 3) is re-sliced from the orde
 });
 
 Deno.test("sync: a RATE line states no gross — `stated_cents` stays `null` (ruling 204)", () => {
-  const rate = (base: number) =>
-    ({ ...statedLine(0, 3, 0), price: { ...fdwPrice(base, 5), subtotal_cents: base * 3, subtotal_discounted_cents: base * 3, discount: null, taxes: [], total_cents: base * 3, replacement_cents: 1000 } }) as unknown as LineItem;
+  const rate = (base: number): LineItem =>
+    ({ ...statedLine(0, 3, 0), price: { ...fdwPrice(base, 5), subtotal_cents: base * 3, subtotal_discounted_cents: base * 3, discount: null, taxes: [], total_cents: base * 3, replacement_cents: 1000 } });
   const prev = [dest, rate(1000)];
   const next = [dest, rate(2000)];
   const out = syncOrderToInvoiceSelective(prev, next, buildOrderScopedItems(prev, O), O);

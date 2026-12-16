@@ -8,7 +8,6 @@ import { SIDES, type Side } from "../src/schemas/mod.ts";
 import { creditableLines, creditedRowRefusal } from "../src/utils/document-actions.ts";
 import { repointCredits } from "../src/utils/quantityAccounting.ts";
 import type { SourceHashKind } from "../src/utils/contentHash.ts";
-import type { PathedItem } from "../src/utils/item-pairing.ts";
 import { fixedPrice } from "./helpers/formulas.ts";
 import { fid, legUid } from "./helpers/ids.ts";
 import { billProductLine, creditNoteLine, invoiceLine } from "./helpers/lines.ts";
@@ -24,21 +23,21 @@ const Y = fid("stand");
 const BILL = fid("bill");
 
 /** One billed row of 5 units, on each side's own line. */
-const ROW: Record<Side, (path: string[], quantity?: number) => PathedItem & { type: string; name: string }> = {
-  receivable: (path, quantity = 5) => invoiceLine({ uid: path.at(-1)!, type: "sale", path, quantity, price: fixedPrice(100) }),
+const ROW = {
+  receivable: (path: string[], quantity = 5) => invoiceLine({ uid: path.at(-1)!, type: "sale", path, quantity, price: fixedPrice(100) }),
   // The seed posts to no account, which is a kit header: nothing to credit on its own.
-  payable: (path, quantity = 5) => billProductLine({ uid: path.at(-1)!, type: "sale", path, quantity, ledger_account: 5000, price: payableDocPrice(500) }),
+  payable: (path: string[], quantity = 5) => billProductLine({ uid: path.at(-1)!, type: "sale", path, quantity, ledger_account: 5000, price: payableDocPrice(500) }),
 };
 /** A credit of `quantity` units of the row at `path`, under its bill's divider. */
-const credit = (side: Side, path: string[], quantity = 2, o: { status?: string; uid_billing?: string } = {}) => {
+const credit = (side: Side, path: string[], quantity = 2, o: { status?: "issued" | "void"; uid_billing?: string } = {}) => {
   const line = { uid: path.at(-1)!, type: "sale" as const, path: [BILL, ...path], uid_billing: o.uid_billing ?? BILL, path_billing_item: path, quantity, price: { counts: [] } };
   return {
-    uid: fid("credit"), status: o.status ?? "issued", version: 3,
+    uid: fid("credit"), status: o.status ?? "issued", version: 3, destinations: [],
     items: [{ uid: BILL, type: "billing", path: [BILL] }, side === "receivable" ? creditNoteLine(line) : billProductLine(line)] as const,
   };
 };
-const left = (side: Side, items: object[], credits: object[]) =>
-  creditableLines(side, { uid: BILL, status: "issued", items: items as never }, { credits: credits as never, initiators: [] })
+const left = (side: Side, items: Parameters<typeof creditableLines>[1]["items"], credits: Parameters<typeof creditableLines>[2]["credits"]) =>
+  creditableLines(side, { uid: BILL, status: "issued", items }, { credits, initiators: [] })
     .map((l) => [l.path.join("/"), l.units]);
 
 for (const side of SIDES) {

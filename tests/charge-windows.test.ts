@@ -20,7 +20,7 @@ import {
   ChargeWindow,
   INVOICE_STATUS_CONTRACTS,
   InvoiceSchema,
-  type InvoiceStatusType,
+  InvoiceStatusEnum,
   OrderDates,
   OrderDocDates,
   OrderSchema,
@@ -58,9 +58,11 @@ const at = (day: number, time: string, month = 10, offset = "-05:00") =>
 // ── Schema ───────────────────────────────────────────────────────────────────
 
 /** A date-extension section's divider: `priceDocument` reads the section off it (6e-0b2 F5). */
-const EXT_DIVIDER = {
+const EXT_DIVIDER_ROW = {
   uid: "E", type: "destination", path: ["O", "E"], path_extension_for: ["D"], name: "", description: "", quantity: 1,
-} as unknown as LineItem;
+} satisfies LineItem & { path_extension_for: string[] };
+// A non-fresh value: `LineItem` does not name `path_extension_for`, the pricer reads it anyway.
+const EXT_DIVIDER: LineItem = EXT_DIVIDER_ROW;
 
 Deno.test("OrderDates: charge_windows is required, and a legacy charge_start is stripped", () => {
   const base = { delivery_start: at(5, "09:00:00"), delivery_end: null, collection_start: at(9, "15:00:00"), collection_end: null };
@@ -136,7 +138,7 @@ Deno.test("canonicalChargeWindows: windows to instants only, days_active counted
       { start: at(5, "14:00:00", 10, "Z"), end: at(7, "15:00:00") },
       { start: at(12, "09:00:00"), end: at(13, "15:00:00") },
     ],
-  } as ChargeDates & Record<string, unknown>, ["2026-10-06"]) as ChargeDates & Record<string, unknown>;
+  }, ["2026-10-06"]);
   // A stray `days` (a pre-ruling-8 window) is dropped, and every instant lands in Chicago form.
   assertEquals(out.charge_windows, [
     { start: at(5, "09:00:00"), end: at(7, "15:00:00") },
@@ -153,7 +155,7 @@ Deno.test("canonicalChargeWindows: the legacy charge bounds never imply a window
   const out = canonicalChargeWindows({
     delivery_start: at(5, "09:00:00"),
     collection_start: at(16, "15:00:00"),
-  } as ChargeDates & Record<string, unknown>, []) as ChargeDates & Record<string, unknown>;
+  }, []);
   assertEquals(out.charge_windows, undefined);
   assertEquals(["charge_start" in out, "charge_end" in out], [false, false]);
 });
@@ -168,7 +170,7 @@ function ok(r: DateEditResult<ChargeDates>): ChargeDates & CanonicalChargeDates 
   if ("error" in r) throw new Error(`edit refused: ${r.error}`);
   return r.dates;
 }
-const H = { holidays: [] as string[] };
+const H: { holidays: string[] } = { holidays: [] };
 const defaults = (now = at(5, "07:00:00")): ChargeDates => ok(applyDateEdit<ChargeDates>({}, { type: "default_dates", now }, H));
 
 Deno.test("applyDateEdit default_dates: 09:00 next business day, collection 5 business days on at 15:00", () => {
@@ -371,8 +373,10 @@ Deno.test("resolveMergedPairDates: a kept window equal to the downstream's posse
 // ── The pricer ───────────────────────────────────────────────────────────────
 
 const lineBase = orderLine();
+/** A line that is known to carry its price object. */
+type PricedLineItem = LineItem & { price: NonNullable<LineItem["price"]> };
 let seq = 0;
-function line(path: string[], price: Record<string, unknown> = {}, over: Record<string, unknown> = {}): LineItem {
+function line(path: string[], price: Record<string, unknown> = {}, over: Partial<LineItem> = {}): PricedLineItem {
   const uid = `line-${++seq}`;
   return {
     ...lineBase,
@@ -382,8 +386,8 @@ function line(path: string[], price: Record<string, unknown> = {}, over: Record<
     quantity: 1,
     path: [...path, uid],
     ...over,
-    price: { ...(lineBase.price as object), taxes: [], discount: null, ...legacyPrice({ base_cents: 10000, chargeable_days: 5, ...price }) },
-  } as unknown as LineItem;
+    price: { ...lineBase.price, taxes: [], discount: null, ...legacyPrice({ base_cents: 10000, chargeable_days: 5, ...price }) },
+  };
 }
 
 const TAX: PriceDocumentContext["tax"] = {
@@ -401,9 +405,8 @@ const pairWith = (days: number[]) => chargeWindowContext([{ uid: "D", dates: { c
 const daysOf = (price: { price_formula?: { basis?: string } | null; counts?: { num: number; den: number }[] }): number | null =>
   price.price_formula?.basis === "time" && price.counts?.length ? (price.counts[0].num * 5) / price.counts[0].den : null;
 const priced = (it: LineItem, ctx: PriceDocumentContext) => {
-  const price = priceDocument([it], ctx).items[0].price as unknown as {
-    price_formula: { basis: string } | null; counts: { num: number; den: number }[]; subtotal_cents: number; subtotal_discounted_cents: number;
-  };
+  const price = priceDocument([it], ctx).items[0].price;
+  assert(price, "the priced line carries a price");
   return { ...price, days: daysOf(price) };
 };
 
@@ -504,7 +507,8 @@ Deno.test("owner-rulings 2026-12-09: every line-naming receivable refusal names 
   assertEquals(e1.line, { path: at(orphan), field: "price.counts" });
   // A formula the context does not carry.
   const stray = line(["D"]);
-  const strayed = { ...stray, price: { ...stray.price, price_formula: { ...stray.price?.price_formula, uid: "nosuchformula0000000" } } } as LineItem;
+  assert(stray.price.price_formula, "the seed line names a formula");
+  const strayed: LineItem = { ...stray, price: { ...stray.price, price_formula: { ...stray.price.price_formula, uid: "nosuchformula0000000" } } };
   const e2 = refusal(() => priceDocument([strayed], ctx));
   assertEquals([e2.message.includes(`"Hotspot" (${stray.uid})`), e2.line], [true, { path: at(stray), field: "price.price_formula" }]);
   // An extension line that states no counts.
@@ -517,7 +521,7 @@ Deno.test("owner-rulings 2026-12-09: every line-naming receivable refusal names 
   const e3 = refusal(() => priceDocument([EXT_DIVIDER, ext], extCtx));
   assertEquals(e3.line, { path: at(ext), field: "price.counts" });
   // A line with no name is named by its uid alone.
-  const nameless = { ...line(["order-divider"]), name: "" } as LineItem;
+  const nameless: LineItem = { ...line(["order-divider"]), name: "" };
   assert(refusal(() => priceDocument([nameless], ctx)).message.startsWith(`Line ${nameless.uid} is on`));
   assertEquals(lineRefusalLabel({ uid: "u1", name: "  " }), "u1");
   assertEquals(lineRefusalLabel({ uid: "u1", name: "Walkie" }), `"Walkie" (u1)`);
@@ -525,7 +529,7 @@ Deno.test("owner-rulings 2026-12-09: every line-naming receivable refusal names 
 
 Deno.test("api-cloudrun#1598 (receivable): priceDocument refuses a zero_priced line that carries a charge, by name, on rates and on a stated total", () => {
   const ctx = priceCtx(pairWith([5]));
-  const flagged = (over: Record<string, unknown>) => ({ ...line(["D"]), zero_priced: true, ...over }) as LineItem;
+  const flagged = (over: Partial<LineItem>): LineItem => ({ ...line(["D"]), zero_priced: true, ...over });
   // A non-zero rate.
   const rated = flagged({});
   const e1 = refusal(() => priceDocument([rated], ctx));
@@ -560,7 +564,8 @@ Deno.test("priceDocument: a complete or canceled order keeps the stored days of 
 const frozen = (stored_items: LineItem[]): PriceDocumentContext["document"] => ({ kind: "order", status: "complete", stored_items });
 const pricedAll = (items: LineItem[], ctx: PriceDocumentContext) =>
   priceDocument(items, ctx).items.map((it) => {
-    const price = it.price as unknown as { price_formula: { basis: string }; counts: { num: number; den: number }[]; subtotal_cents: number };
+    const price = it.price;
+    assert(price, "the priced line carries a price");
     return { ...price, days: daysOf(price) };
   });
 
@@ -577,7 +582,7 @@ Deno.test("a carried line keeps its STORED row's days when the incoming row has 
   // without them. Reading the incoming row nulled 25 lines of complete order
   // 1013 and repriced it at the one-week floor, $4,952.91 → $2,667.17.
   const stored = line(["D"], { chargeable_days: 19 });
-  const incoming = { ...stored, price: { ...stored.price, counts: [] } } as LineItem;
+  const incoming: LineItem = { ...stored, price: { ...stored.price, counts: [] } };
   const out = priced(incoming, priceCtx(pairWith([7]), frozen([stored])));
   assertEquals([out.days, out.subtotal_cents], [19, 38000]);
 });
@@ -605,14 +610,14 @@ Deno.test("api-cloudrun#1341: a carried line MOVED to another group still keeps 
   // A path changes on a move; re-deriving would change a finished job's money.
   const stored = line(["D", "G1"], { chargeable_days: 4 });
   // Stripped, as every row of an API write is: the days come off the stored row.
-  const moved = { ...stored, path: ["D", "G2", stored.uid], price: { ...stored.price, counts: [] } } as LineItem;
+  const moved: LineItem = { ...stored, path: ["D", "G2", stored.uid], price: { ...stored.price, counts: [] } };
   assertEquals(priced(moved, priceCtx(pairWith([8, 3]), frozen([stored]))).days, 5);
 });
 
 Deno.test("api-cloudrun#1341: a second row of a uid the order already carries is NOT carried", () => {
   // A uid repeats, so a uid set would let the extra row keep the client's seed.
   const stored = line(["D", "G1"], { chargeable_days: 4 });
-  const extra = { ...stored, path: ["D", "G2", stored.uid], price: { ...stored.price, counts: fdwCounts(11) } } as LineItem;
+  const extra: LineItem = { ...stored, path: ["D", "G2", stored.uid], price: { ...stored.price, counts: fdwCounts(11) } };
   const [keep, add] = pricedAll([stored, extra], priceCtx(pairWith([8, 3]), frozen([stored])));
   assertEquals([keep.days, add.days], [5, 13]);
 });
@@ -639,8 +644,8 @@ Deno.test("chargeWindowContext: a pair whose windows are null bills no days and 
   // throw: its lines never read days, and a rental under such a pair is refused
   // where it is priced, naming the line.
   assertEquals(chargeWindowContext([{ uid: "D", dates: { charge_windows: null } }]), []);
-  const sale = { ...line(["D"]), type: "sale" as const, price: { ...line(["D"]).price, ...fixedPrice(0) } };
-  assertEquals(lineCounts(sale as never, priceCtx([]), new Map()), [tier("flat", 1, 1)]);
+  const sale: LineItem = { ...line(["D"]), type: "sale", price: { ...line(["D"]).price, ...fixedPrice(0) } };
+  assertEquals(lineCounts(sale, priceCtx([]), new Map()), [tier("flat", 1, 1)]);
   assertThrows(() => lineCounts(line(["D"]), priceCtx([]), new Map()), PriceRefusalError, "under no destination pair with charge windows");
 });
 
@@ -655,9 +660,11 @@ Deno.test("chargeWindowContext: an invoice pair's divider path is [uid_source, u
 Deno.test("priceDocument: an extension line bills its OWN stated counts, unfloored, never its window", () => {
   const priceExt = (counts: ReturnType<typeof fdwCounts>) => {
     const ext = line(["O", "E"], { counts });
-    return priceDocument([EXT_DIVIDER, ext], {
+    const price = priceDocument([EXT_DIVIDER, ext], {
       ...priceCtx(chargeWindowContext([{ uid: "E", uid_source: "O", dates: { charge_windows: businessDayWindows([4]) } }]), { kind: "invoice", status: "draft", has_settlement: false }),
-    }).items[1].price as unknown as { counts: { num: number; den: number }[]; subtotal_cents: number };
+    }).items[1].price;
+    assert(price, "the priced extension line carries a price");
+    return price;
   };
   // The section's writer states the added days (ruling 8); the window's 4 business days are not consulted.
   const stated = priceExt(fdwCounts(2, { stated: true }));
@@ -677,7 +684,7 @@ Deno.test("priceCreditNote: a line billed on a multi-window pair is credited at 
     price: { ...fdwPrice(10000), counts, discount: null, taxes: [] },
   });
   const billed = priced(line(["D"]), priceCtx(pairWith([3, 4, 2])));
-  assertEquals(priceCreditNote([{ credited: NONE_CREDITED, line: src(billed.counts as never), quantity: 1 }], [], []).prices[0].subtotal_cents, billed.subtotal_cents);
+  assertEquals(priceCreditNote([{ credited: NONE_CREDITED, line: src(billed.counts), quantity: 1 }], [], []).prices[0].subtotal_cents, billed.subtotal_cents);
   assertEquals(priceCreditNote([{ credited: NONE_CREDITED, line: src(fdwCounts(9)), quantity: 1 }], [], []).prices[0].subtotal_cents, 18000, "one window: its own days");
 });
 
@@ -688,7 +695,7 @@ Deno.test("priceCreditNote: a line billed on a multi-window pair is credited at 
  * put a WRONG count on a multi-window pair — which the pricer cannot produce.
  */
 const storedLine = (days: number | null, path = ["D"]) => line(path, { counts: days === null ? [] : fdwCounts(days, { stated: true }) });
-const PAIR_CTX = { formulas: FORMULAS, holidays: [] as string[] };
+const PAIR_CTX: { formulas: typeof FORMULAS; holidays: string[] } = { formulas: FORMULAS, holidays: [] };
 
 Deno.test("chargeWindowPairViolations: a 2+ window pair requires the metered counts, and reports the difference", () => {
   const ctx = (document: PriceDocumentContext["document"] = { kind: "order", status: "active", stored_items: [] }) => ({
@@ -765,7 +772,7 @@ Deno.test("chargeWindowPairViolations: an invoice keeps its stored days exactly 
   const NONE = { amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0 };
   const settled = [NONE, { ...NONE, amount_paid_cents: 1 }, { ...NONE, amount_credited_cents: 1 }, { ...NONE, amount_void_cents: 1 }, { ...NONE, closure_count: 1 }];
   const seen = new Set<boolean>();
-  for (const status of Object.keys(INVOICE_STATUS_CONTRACTS) as InvoiceStatusType[]) {
+  for (const status of Object.keys(INVOICE_STATUS_CONTRACTS).map((k) => InvoiceStatusEnum.parse(k))) {
     for (const totals of settled) {
       const document = { kind: "invoice", status, has_settlement: invoiceHasSettlement({ totals }) } as const;
       const kept = chargeWindowPairViolations([storedLine(9)], { document, charge_windows: pairWith([3, 4, 2]), ...PAIR_CTX }).length === 0;

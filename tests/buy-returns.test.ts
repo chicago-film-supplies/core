@@ -10,7 +10,6 @@ import {
   type MovementKindCode,
   movementMoneyFacts,
   type MovementTypeType,
-  type PurchaseSaleItem,
 } from "../src/schemas/mod.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
 import { applyInboundCustodyActions } from "../src/utils/bookings-inbound.ts";
@@ -29,6 +28,7 @@ import { custodyOffers } from "../src/utils/custody-offers.ts";
 import { emptyBookingBreakdown, stageCloses, stageOwned } from "../src/schemas/mod.ts";
 import { deriveLadderStatus } from "../src/utils/custody-status.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
+import { payableLine, payablePrice } from "./helpers/payable.ts";
 
 const PRODUCT = "AbCdEfGhIjKlMnOpQrSt";
 let n = 0;
@@ -169,12 +169,7 @@ Deno.test("undoing a return restores exactly what it relieved, in parts that sum
 });
 
 Deno.test("ruling 245: 10 @ $10, receive 8, return 2, receive 2 costs $20", () => {
-  const line = {
-    quantity: 10,
-    amount_cents: 10_000,
-    landed_costs: [],
-    price: { stated_cents: 10_000, discount: null },
-  } as unknown as PurchaseSaleItem;
+  const line = payableLine("sale", { quantity: 10, amount_cents: 10_000, landed_costs: [], price: payablePrice(10_000) });
   const row = [m("purchase", 8, 8_000), m("purchase_return", 2, -2_000)];
   assertEquals(receiptCostCents(line, row, 8, 2), 2_000);
   assertThrows(() => receiptCostCents(line, row, 8, 3), RangeError);

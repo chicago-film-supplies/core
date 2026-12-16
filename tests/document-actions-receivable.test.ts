@@ -26,6 +26,7 @@ import {
   type SettlementTypeType,
 } from "../src/schemas/mod.ts";
 import * as cat from "../src/utils/document-actions.ts";
+import { loose } from "./helpers/lines.ts";
 import { DocumentActionRefusal, type DocumentActionOffer } from "../src/utils/document-actions.ts";
 
 // ── The F15 port: each pre-F15 receivable scenario, against the one catalog ──
@@ -51,10 +52,10 @@ interface InvoiceCtx {
   xero_sync_status?: BillingXeroSyncStatus;
 }
 const asDoc = (inv: OfferInvoice): cat.BillingOfferDocuments["receivable"] =>
-  ({ ...inv, number: inv.number ?? 2001, items: (inv.items ?? []) as never, destinations: inv.destinations ?? [PLACED_LEG], xero_id: inv.xero_id ?? null });
+  ({ ...inv, number: inv.number ?? 2001, items: [...(inv.items ?? [])], destinations: inv.destinations ?? [PLACED_LEG], xero_id: inv.xero_id ?? null });
 const billingCtx = (ctx: InvoiceCtx = {}): cat.BillingOfferContext<"receivable"> => ({
   settlements: ctx.settlements ?? [],
-  credits: (ctx.creditNotes ?? []) as never,
+  credits: (ctx.creditNotes ?? []).map((n) => loose<cat.BillingOfferContext<"receivable">["credits"][number]>(n)),
   initiators: [],
   xero_sync_status: ctx.xero_sync_status ?? "not_applicable",
 });
@@ -78,19 +79,21 @@ function assertInvoiceAction(inv: OfferInvoice, ctx: InvoiceCtx, request: Invoic
       if (ctx.xero_sync_status === undefined) throw new DocumentActionRefusal("push_to_xero", "the sync status is unknown to the caller");
       return cat.assertBillingAction("receivable", doc, { action: "push_to_xero", xero_sync_status: ctx.xero_sync_status });
     default:
-      return cat.assertBillingAction("receivable", doc, request as cat.BillingActionRequest<"receivable">);
+      return cat.assertBillingAction("receivable", doc, loose<cat.BillingActionRequest<"receivable">>(request));
   }
 }
+/** The capped notes as the catalog reads them: only `status` and `items` matter to these rules. */
+const priorOf = (prior: readonly CappedNote[]) => prior.map((n) => loose<AccountedCreditNote>(n));
 const creditableLines = (invoice: { uid: string; items: readonly InvoiceDocItemType[] }, prior: readonly CappedNote[]) =>
-  cat.creditableLines("receivable", { uid: invoice.uid, status: "issued", items: invoice.items as never }, { credits: prior as never, initiators: [] });
+  cat.creditableLines("receivable", { uid: invoice.uid, status: "issued", items: [...invoice.items] }, { credits: priorOf(prior), initiators: [] });
 const creditKitParts = (invoice: { uid: string; items: readonly InvoiceDocItemType[] }, path: string[], n: number, prior: readonly CappedNote[]) =>
-  cat.creditParts({ uid: invoice.uid, items: invoice.items as never }, path, n, prior as never);
+  cat.creditParts({ uid: invoice.uid, items: [...invoice.items] }, path, n, priorOf(prior));
 const creditNoteOverCredit = (
   num: number,
   invoice: { uid: string; items: readonly InvoiceDocItemType[] },
   requested: readonly cat.CappedCreditLine[],
   prior: readonly CappedNote[],
-) => cat.creditRefusal("receivable", { uid: invoice.uid, number: num, status: "issued", items: invoice.items as never }, { credits: prior as never, initiators: [] }, requested);
+) => cat.creditRefusal("receivable", { uid: invoice.uid, number: num, status: "issued", items: [...invoice.items] }, { credits: priorOf(prior), initiators: [] }, requested);
 const creditNoteActionsFor = (n: OfferCreditNote, ctx: { allocations: cat.CreditOfferContext<"receivable">["allocations"]; invoice?: cat.AllocationTargets["receivable"] }) =>
   cat.creditActionsFor("receivable", { uid: "cn", ...n }, { allocations: ctx.allocations, target: ctx.invoice ?? null });
 function assertCreditNoteAction(
@@ -105,14 +108,14 @@ function assertCreditNoteAction(
 }
 interface OrderCtx {
   invoices?: readonly AccountedInvoice[];
-  creditNotes?: readonly unknown[];
+  creditNotes?: readonly object[];
   accounting?: cat.InitiatorOfferContext<"receivable">["accounting"];
   replacement_units?: number;
   on_request_units?: number;
 }
 const orderCtx = (ctx: OrderCtx): cat.InitiatorOfferContext<"receivable"> => ({
   billing: ctx.invoices ?? [],
-  credits: (ctx.creditNotes ?? []) as never,
+  credits: (ctx.creditNotes ?? []).map((n) => loose<AccountedCreditNote>(n)),
   accounting: ctx.accounting ?? { formulas: FORMULAS, holidays: [] },
   custody: new Map(),
   now: "2026-11-18T12:00:00.000-06:00",
@@ -124,28 +127,28 @@ const assertOrderInvoiceAction = (order: OfferOrder, ctx: OrderCtx, request: cat
   cat.assertInitiatorAction("receivable", order, orderCtx(ctx), request);
 import type { BillingXeroSyncStatus } from "../src/utils/xero-sync.ts";
 import { invoiceFieldIsFrozen } from "../src/utils/invoices.ts";
-import type { AccountedInvoice } from "../src/utils/quantityAccounting.ts";
+import type { AccountedCreditNote, AccountedInvoice } from "../src/utils/quantityAccounting.ts";
 
-const INVOICE_STATUSES = Object.keys(INVOICE_STATUS_CONTRACTS) as InvoiceStatusType[];
-const NOTE_STATUSES = Object.keys(CREDIT_NOTE_STATUS_CONTRACTS) as CreditNoteStatusType[];
-const SETTLEMENT_TYPES = Object.keys(SETTLEMENT_CONTRACTS) as SettlementTypeType[];
+const INVOICE_STATUSES = Object.keys(INVOICE_STATUS_CONTRACTS).filter((k): k is InvoiceStatusType => k in INVOICE_STATUS_CONTRACTS);
+const NOTE_STATUSES = Object.keys(CREDIT_NOTE_STATUS_CONTRACTS).filter((k): k is CreditNoteStatusType => k in CREDIT_NOTE_STATUS_CONTRACTS);
+const SETTLEMENT_TYPES = Object.keys(SETTLEMENT_CONTRACTS).filter((k): k is SettlementTypeType => k in SETTLEMENT_CONTRACTS);
 /** Every `BillingXeroSyncStatus` member. A type-only union, so `satisfies` below is what keeps it whole. */
 const XERO_SYNC_STATUSES = ["in_sync", "out_of_sync", "unknown", "not_applicable"] as const satisfies readonly BillingXeroSyncStatus[];
 
 /** A billed line: `qty` units over `days` chargeable days (null for a sale). */
 function line(uid: string, qty: number, days: number | null): InvoiceDocItemType {
-  return {
+  return loose<InvoiceDocItemType>({
     uid,
     path: ["ord", "dest", uid],
     type: "rental",
     name: uid,
     quantity: qty,
     price: { ...fdwPrice(0, days) },
-  } as unknown as InvoiceDocItemType;
+  });
 }
 
 const INV = "inv";
-const DIVIDER = { uid: "dest", path: ["ord", "dest"], type: "destination" } as unknown as InvoiceDocItemType;
+const DIVIDER = loose<InvoiceDocItemType>({ uid: "dest", path: ["ord", "dest"], type: "destination" });
 
 function invoice(
   status: InvoiceStatusType,
@@ -237,14 +240,17 @@ Deno.test("the coverage oracle can fail — deleting a reachable action turns it
 });
 
 Deno.test("a status outside the vocabulary offers nothing and asserts a refusal", () => {
-  assertEquals(invoiceActionsFor(invoice("voided" as InvoiceStatusType)), []);
+  // @ts-expect-error "voided" is outside the status vocabulary
+  assertEquals(invoiceActionsFor(invoice("voided")), []);
   assertEquals(
-    creditNoteActionsFor({ status: "voided" as CreditNoteStatusType, remaining_credit_cents: 5, counterparty: { xero_id: "c" } }, {
+    // @ts-expect-error "voided" is outside the status vocabulary
+    creditNoteActionsFor({ status: "voided", remaining_credit_cents: 5, counterparty: { xero_id: "c" } }, {
       allocations: [],
     }),
     [],
   );
-  assertThrows(() => assertInvoiceAction(invoice("voided" as InvoiceStatusType), {}, { action: "void" }), InvoiceActionRefusal);
+  // @ts-expect-error "voided" is outside the status vocabulary
+  assertThrows(() => assertInvoiceAction(invoice("voided"), {}, { action: "void" }), InvoiceActionRefusal);
 });
 
 // ── issue / void ─────────────────────────────────────────────────────
@@ -349,7 +355,7 @@ const credit = (uid: string, quantity: number, days: number | null = null) => ({
 
 Deno.test("R5 creditKitParts: a kit pre-fills its components at the INVOICE's ratio, first-come after prior credits", () => {
   // Kit 3 with 6 stakes (2 each) and 3 cables (1 each); a plain light beside it.
-  const at = (uid: string, path: string[], qty: number) => ({ ...line(uid, qty, null), path }) as InvoiceDocItemType;
+  const at = (uid: string, path: string[], qty: number) => ({ ...line(uid, qty, null), path });
   const items = [
     DIVIDER,
     at("kit", ["ord", "dest", "kit"], 3),
@@ -690,12 +696,12 @@ Deno.test("core#120: an order that is ONLY over-billed is offered the credit, no
       replacement_cents: 1000,
     },
   });
-  const overBilled = {
+  const overBilled = loose<OfferOrder>({
     ...order("active"),
     items: [{ uid: "dest", type: "destination", name: "Venue", description: "", path: ["dest"] }, cam(["dest", "cam"], 2)],
     destinations: [pair],
-  } as unknown as OfferOrder;
-  const billed = {
+  });
+  const billed = loose<AccountedInvoice>({
     uid: "inv-a",
     status: "issued",
     items: [
@@ -704,7 +710,7 @@ Deno.test("core#120: an order that is ONLY over-billed is offered the credit, no
       cam(["ord", "dest", "cam"], 3),
     ],
     destinations: [{ ...pair, uid_source: "ord" }],
-  } as unknown as AccountedInvoice;
+  });
   const offers = orderInvoiceActionsFor(overBilled, { invoices: [billed], creditNotes: [], accounting: { formulas: FORMULAS, holidays: [] } });
   assertEquals(has(offers, "credit_overbilling"), true, "the over-billing is real and offered");
   assertEquals(has(offers, "create_remaining_billing"), false, "and there is nothing to invoice");
@@ -747,9 +753,9 @@ const advLine = (uid: string, path: string[], quantity: number) => ({
 const DEST_DIVIDER = { uid: "dest", type: "destination", name: "Venue", description: "", path: ["dest"] };
 /** An order with one leg holding `lines` ([uid, quantity]). */
 const advOrder = (lines: [string, number][], status: OfferOrder["status"] = "active") =>
-  ({ ...order(status), items: [DEST_DIVIDER, ...lines.map(([u, q]) => advLine(u, ["dest", u], q))], destinations: [ADV_PAIR] }) as unknown as OfferOrder;
+  loose<OfferOrder>({ ...order(status), items: [DEST_DIVIDER, ...lines.map(([u, q]) => advLine(u, ["dest", u], q))], destinations: [ADV_PAIR] });
 /** An invoice of the order billing `lines` ([uid, quantity]) on its leg. */
-const advInvoice = (uid: string, lines: [string, number][], o: Record<string, unknown> = {}) => ({
+const advInvoice = (uid: string, lines: [string, number][], o: Record<string, unknown> = {}) => loose<AccountedInvoice>({
   uid, status: "issued", crms_id: null,
   items: [
     { uid: "ord", type: "order", name: "Order", description: "", path: ["ord"] },
@@ -758,15 +764,15 @@ const advInvoice = (uid: string, lines: [string, number][], o: Record<string, un
   ],
   destinations: [{ ...ADV_PAIR, uid_source: "ord" }],
   ...o,
-}) as unknown as AccountedInvoice;
+});
 const ADV_ACCOUNTING = { formulas: FORMULAS, holidays: [] };
 const adviseOrder = (
   o: OfferOrder,
-  c: { invoices?: readonly AccountedInvoice[] | null; notes?: readonly unknown[] | null; accounting?: typeof ADV_ACCOUNTING | null; custody?: Record<string, number> } = {},
+  c: { invoices?: readonly AccountedInvoice[] | null; notes?: readonly object[] | null; accounting?: typeof ADV_ACCOUNTING | null; custody?: Record<string, number> } = {},
 ) =>
   cat.initiatorBillingAdvisory("receivable", o, {
     billing: c.invoices === undefined ? [] : c.invoices,
-    credits: (c.notes === undefined ? [] : c.notes) as never,
+    credits: c.notes === undefined ? [] : c.notes === null ? null : c.notes.map((n) => loose<AccountedCreditNote>(n)),
     accounting: c.accounting === undefined ? ADV_ACCOUNTING : c.accounting,
     custody: new Map(Object.entries(c.custody ?? {}).map(([k, received]) => [k, { received, returned: 0 }])),
     now: "2026-11-18T12:00:00.000-06:00",
@@ -832,14 +838,14 @@ Deno.test("advisory (receivable): remaining_lines > 0 exactly when the catalog o
 
 Deno.test("advisory (receivable): an exchange line is shown, never owed — it raises neither unbilled nor billed short", () => {
   const swap = { ...advLine("swap", ["dest", "swap"], 1), exchanged_for: [{ path: ["dest", "cam"], quantity: 1, reason: "damaged" }] };
-  const o = { ...advOrder([["cam", 2]]), items: [...advOrder([["cam", 2]]).items, swap] } as unknown as OfferOrder;
+  const o = loose<OfferOrder>({ ...advOrder([["cam", 2]]), items: [...advOrder([["cam", 2]]).items, swap] });
   assertEquals(advCodes(adviseOrder(o, { invoices: [advInvoice("inv-a", [["cam", 2]])] })), []);
 });
 
 Deno.test("advisory (receivable): an invoice whose structure does not match the order answers 'not computed: unaligned'", () => {
   // The order holds cam under a group; the invoice bills cam on the bare leg, at a path the order lacks.
   const group = { uid: "grp", type: "group", name: "Cameras", description: "", path: ["dest", "grp"] };
-  const o = { ...order("active"), items: [DEST_DIVIDER, group, advLine("cam", ["dest", "grp", "cam"], 2)], destinations: [ADV_PAIR] } as unknown as OfferOrder;
+  const o = loose<OfferOrder>({ ...order("active"), items: [DEST_DIVIDER, group, advLine("cam", ["dest", "grp", "cam"], 2)], destinations: [ADV_PAIR] });
   assertEquals(advCodes(adviseOrder(o, { invoices: [advInvoice("inv-a", [["cam", 2]])] })), ["not computed: unaligned"]);
 });
 
@@ -847,15 +853,15 @@ Deno.test("advisory (receivable): an invoice whose structure does not match the 
 
 Deno.test("279: a credit note takes no more than the order's issued invoices still bill, and a row of the invoice's own passes", () => {
   const order = advOrder([["cam", 5]]);
-  const inv = advInvoice("inv1", [["cam", 5], ["extra", 2]]) as unknown as cat.BillingOfferDocuments["receivable"];
+  const inv = loose<cat.BillingOfferDocuments["receivable"]>(advInvoice("inv1", [["cam", 5], ["extra", 2]]));
   // A reversing credit naming no invoice row, against the order's own line.
   const unpointed = (quantity: number) => ({
     uid: "cn", status: "issued", sources: [], destinations: [],
     // Whole units: a credit stating counts takes back time instead (ruling 106).
     items: [{ ...advLine("cam", ["ord", "dest", "cam"], quantity), price: { ...fdwPrice(1000, 5), counts: [] }, reverses_billing: true }],
   });
-  const units = (initiators: unknown[]) =>
-    cat.creditableLines("receivable", inv, { credits: [], initiators: initiators as never })
+  const units = (initiators: object[]) =>
+    cat.creditableLines("receivable", inv, { credits: [], initiators: initiators.map((i) => loose<cat.OfferInitiatorDocuments<"receivable">>(i)) })
       .map((l) => [l.uid, l.units]);
   const scope = (credits: unknown[]) => [{ initiator: { uid: "ord", items: order.items }, billing: [inv], credits }];
   assertEquals(units(scope([])), [["cam", 5], ["extra", 2]]);

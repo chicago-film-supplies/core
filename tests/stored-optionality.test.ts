@@ -278,9 +278,8 @@ function defOf(node: any): any {
 }
 
 function isZodNode(value: unknown): boolean {
-  // deno-lint-ignore no-explicit-any
-  const v = value as any;
-  return !!v && typeof v === "object" && !!v._zod?.def && typeof v.safeParse === "function";
+  if (typeof value !== "object" || value === null) return false;
+  return !!Reflect.get(value, "_zod")?.def && typeof Reflect.get(value, "safeParse") === "function";
 }
 
 /**
@@ -411,7 +410,7 @@ function walkOptionalityInto(root: any, prefix: string, stack: Set<unknown>, out
  */
 function scanRegistry(): string[] {
   const byInstance = new Map<z.ZodType, string>();
-  for (const [key, schema] of Object.entries(schemas)) byInstance.set(schema as z.ZodType, key);
+  for (const [key, schema] of Object.entries(schemas)) byInstance.set(schema, key);
 
   const found = new Set<string>();
   for (const [schema, key] of byInstance) {

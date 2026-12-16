@@ -77,7 +77,7 @@ Deno.test("LocationSchema rejects additional properties", () => {
 
 Deno.test("role: required on the document — a location without one is refused, naming role", () => {
   // api-cloudrun#1302 phase 3: every stored location was backfilled first.
-  const { role: _role, ...noRole } = validLocation as Record<string, unknown>;
+  const { role: _role, ...noRole } = validLocation;
   const parsed = LocationSchema.safeParse(noRole);
   assertEquals(parsed.success, false);
   assertEquals(parsed.error!.issues.map((i) => i.path.join(".")), ["role"]);

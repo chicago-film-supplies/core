@@ -10,8 +10,23 @@
  * Every expectation is written out by hand.
  */
 import { assert, assertEquals } from "@std/assert";
-import { FORMULAS, fdwPrice } from "./helpers/formulas.ts";
-import type { DocDestinationType, Invoice, InvoiceDocItemType, Order } from "../src/schemas/mod.ts";
+import { FORMULAS } from "./helpers/formulas.ts";
+import { billingDestinationDivider, docDestination, fdwOrderLine, orderDestination, orderGroup, type PairOverrides } from "./helpers/lines.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
+import { mockTimestamp } from "./helpers/timestamp.ts";
+import {
+  type DocDestinationType,
+  type Invoice,
+  type InvoiceDocItemType,
+  type InvoiceDocOrderItemType,
+  InvoiceSchema,
+  type Order,
+  type OrderDocDestinationItemType,
+  type OrderDocGroupItemType,
+  type OrderDocItemType,
+  type OrderDocLineItemType,
+  OrderSchema,
+} from "../src/schemas/mod.ts";
 import {
   buildOrderScopedItems,
   computeInvoiceItemPaths,
@@ -39,33 +54,17 @@ const D2 = "0b6c3a51-6c1a-4f0e-9a51-6f1f2b9d0a03";
 const LIGHT = "prod-light";
 const TRIPOD = "prod-tripod";
 const STAND = "prod-stand";
+const divider: InvoiceDocOrderItemType = { uid: O, type: "order", name: "Order", description: "", path: [O] };
 const PF: OrderInvoiceFieldSync = { holidays: [], isHandled: () => false };
 
-function line(uid: string, path: string[], quantity = 1, baseCents = 1000): LineItem {
-  return {
-    uid, type: "rental", name: uid, description: "", quantity, path,
-    stock_method: "reserve", zero_priced: false, ledger_account: 4000, uid_tax_class: "TaxC1assDefau1tAAAAA",
-    price: {
-      ...fdwPrice(baseCents, 5),
-      subtotal_cents: baseCents * quantity,
-      subtotal_discounted_cents: baseCents * quantity,
-      discount: null,
-      taxes: [],
-      total_cents: baseCents * quantity,
-      replacement_cents: 1000,
-    },
-  } as unknown as LineItem;
-}
-const dest = (uid: string, name = "Venue"): LineItem =>
-  ({ uid, type: "destination", name, description: "", path: [uid] }) as unknown as LineItem;
-const group = (uid: string, parent: string, name = "Grip"): LineItem =>
-  ({ uid, type: "group", name, description: "", path: [parent, uid] }) as unknown as LineItem;
+const line = (uid: string, path: string[], quantity = 1, baseCents = 1000): OrderDocLineItemType => fdwOrderLine(uid, path, quantity, baseCents);
+const dest = (uid: string, name = "Venue"): OrderDocDestinationItemType => orderDestination(uid, { name });
+const group = (uid: string, parent: string, name = "Grip"): OrderDocGroupItemType => orderGroup(uid, parent, { name });
 
 const START = "2026-09-06T00:00:00.000-05:00";
 const END = "2026-09-11T00:00:00.000-05:00";
-function pair(uid: string, extra: Record<string, unknown> = {}): DocDestinationType {
-  return {
-    uid,
+function pair(uid: string, extra: PairOverrides = {}): DocDestinationType {
+  return docDestination(uid, {
     dates: { charge_windows: [{ start: START, end: END }] },
     delivery: { uid: `dlv-${uid}`, address: null, instructions: null, contact: null },
     collection: { uid: `col-${uid}`, address: null, instructions: null, contact: null },
@@ -74,23 +73,23 @@ function pair(uid: string, extra: Record<string, unknown> = {}): DocDestinationT
     jurisdiction: null,
     exchange: null,
     ...extra,
-  } as unknown as DocDestinationType;
+  });
 }
-const scoped = (p: DocDestinationType): InvoiceDestinationPair => ({ uid_source: O, ...p }) as InvoiceDestinationPair;
+const scoped = (p: DocDestinationType): InvoiceDestinationPair => ({ ...p, uid_source: O });
 
 /** The order: one leg D, a tripod straight on D, and a group G with a light. */
-const orderItems = (): LineItem[] => [dest(D), line(TRIPOD, [D, TRIPOD]), group(G, D), line(LIGHT, [D, G, LIGHT], 2)];
+const orderItems = (): OrderDocItemType[] => [dest(D), line(TRIPOD, [D, TRIPOD]), group(G, D), line(LIGHT, [D, G, LIGHT], 2)];
 
 /** An invoice-authored group G_INV under the order's leg D, with one stand in it. */
 const authoredGroup = (): InvoiceDocItemType[] => [
-  { ...group(G_INV, D, "Extras"), path: [O, D, G_INV] } as unknown as InvoiceDocItemType,
+  orderGroup(G_INV, D, { name: "Extras", path: [O, D, G_INV] }),
   { ...buildOrderScopedItems([line(STAND, [D, G_INV, STAND])], O)[0] },
 ];
 
 /** An invoice-authored leg D_INV — divider, a line under it, and its pair. */
 const authoredLeg = (): { items: InvoiceDocItemType[]; pair: InvoiceDestinationPair } => ({
   items: [
-    { ...dest(D_INV, "Pickup"), path: [O, D_INV] } as unknown as InvoiceDocItemType,
+    billingDestinationDivider({ uid: D_INV, name: "Pickup", description: "", path: [O, D_INV] }),
     buildOrderScopedItems([line(STAND, [D_INV, STAND], 3)], O)[0],
   ],
   pair: scoped(pair(D_INV, { jurisdiction: "rantoul" })),
@@ -116,7 +115,7 @@ Deno.test("🔴 sync: an invoice-authored GROUP and its line survive an order ed
     `${O}/${D}/${G2}`, `${O}/${D}/${G2}/${TRIPOD}`,
   ]);
   assertEquals(out.at(-1)!.name, "Tripod v2", "the order's own rows still follow it");
-  const withDivider = [{ uid: O, type: "order", name: "", description: "", path: [O] } as InvoiceItem, ...out as InvoiceItem[]];
+  const withDivider: InvoiceItem[] = [{ ...divider, name: "" }, ...out];
   assertEquals(keys(computeInvoiceItemPaths(withDivider)), keys(withDivider), "positions are a fixed point — nothing re-parented");
 });
 
@@ -177,7 +176,7 @@ Deno.test("🔴 scope: an invoice-authored destination — pair, divider and lin
     `${O}/${D}`, `${O}/${D}/${TRIPOD}`, `${O}/${D}/${G}`, `${O}/${D}/${G}/${LIGHT}`,
     `${O}/${D_INV}`, `${O}/${D_INV}/${STAND}`,
   ]);
-  assertEquals((r.scopedItems[3] as InvoiceItem).quantity, 4, "the order's light followed the edit");
+  assertEquals("quantity" in r.scopedItems[3] ? r.scopedItems[3].quantity : null, 4, "the order's light followed the edit");
   assertEquals(r.destinations.map((p) => p.uid), [D, D_INV]);
   assertEquals(r.destinations[1].jurisdiction, "rantoul");
   assertEquals(r.dropped, []);
@@ -193,7 +192,7 @@ Deno.test("🔴 scope: the order deletes leg D2 holding an invoice-authored grou
   const next = { items: orderItems(), destinations: [pair(D)] };
   const projected = buildOrderScopedItems(prev.items, O);
   const extras: InvoiceDocItemType[] = [
-    { ...group(G_INV, D2, "Extras"), path: [O, D2, G_INV] } as unknown as InvoiceDocItemType,
+    orderGroup(G_INV, D2, { name: "Extras", path: [O, D2, G_INV] }),
     buildOrderScopedItems([line(STAND, [D2, G_INV, STAND])], O)[0],
   ];
   const r = syncOrderDestinationScope(prev, next, [...projected, ...extras], [scoped(pair(D)), scoped(pair(D2))], O, PF);
@@ -212,32 +211,31 @@ Deno.test("🔴 scope: the order deletes leg D2 holding an invoice-authored grou
 // ── 1c: alignment and the readers ───────────────────────────────────
 
 Deno.test("alignment: an invoice-authored group and leg are a SUPERSET of the skeleton — aligned", () => {
-  const items = [...buildOrderScopedItems(orderItems(), O), ...authoredGroup(), ...authoredLeg().items] as InvoiceItem[];
+  const items = [...buildOrderScopedItems(orderItems(), O), ...authoredGroup(), ...authoredLeg().items];
   assertEquals(invoiceAuthoredSubtrees(items, orderItems(), O), [[D, G_INV], [D_INV]]);
   assertEquals(invoiceScopeDividersMatch(items, orderItems(), O), true);
 });
 
 Deno.test("alignment: a missing divider whose line is still pathed under it, or a MOVED one, is unaligned — the order's own divider is never excused", () => {
   // G gone, its light still at `D/G/LIGHT`: malformed, not declined (core#126).
-  const missing = buildOrderScopedItems(orderItems(), O).filter((it) => it.uid !== G) as InvoiceItem[];
+  const missing = buildOrderScopedItems(orderItems(), O).filter((it) => it.uid !== G);
   assertEquals(invoiceScopeDividersMatch(missing, orderItems(), O), false, "missing");
   // G moved onto an invoice-authored leg: its uid is the order's, so it is not authored.
   const moved = [
     ...buildOrderScopedItems(orderItems(), O).filter((it) => it.uid !== G && it.uid !== LIGHT),
     ...authoredLeg().items,
-    { ...group(G, D_INV), path: [O, D_INV, G] },
-  ] as InvoiceItem[];
+    orderGroup(G, D_INV, { path: [O, D_INV, G] }),
+  ];
   assertEquals(invoiceAuthoredSubtrees(moved, orderItems(), O), [[D_INV]]);
   assertEquals(invoiceScopeDividersMatch(moved, orderItems(), O), false, "moved");
 });
 
-const divider = { uid: O, type: "order", name: "Order", description: "", path: [O] } as unknown as InvoiceItem;
 function accounted(uid: string, scope: InvoiceDocItemType[]): AccountedInvoice {
   return {
     uid,
     status: "draft",
-    items: [divider, ...(scope as unknown as InvoiceItem[])],
-    destinations: [scoped(pair(D)), authoredLeg().pair] as never,
+    items: [divider, ...scope],
+    destinations: [scoped(pair(D)), authoredLeg().pair],
   };
 }
 
@@ -245,7 +243,7 @@ Deno.test("🔴 accounting: an authored subtree credits NOTHING, and the remaind
   const order = orderItems();
   // The invoice bills 1 of 2 lights, the tripod, and its own group + leg.
   const scope = [
-    ...buildOrderScopedItems(order, O).map((it) => it.uid === LIGHT ? { ...it, quantity: 1 } as InvoiceDocItemType : it),
+    ...buildOrderScopedItems(order, O).map((it) => it.uid === LIGHT ? { ...it, quantity: 1 } : it),
     ...authoredGroup(),
     ...authoredLeg().items,
   ];
@@ -278,16 +276,17 @@ function summary(map: DocumentDiffMap["lines"] | DocumentDiffMap["pairs"]): Reco
 
 Deno.test("🔴 diff: an authored LEG reports once as a pair, its rows suppressed; an authored GROUP reports its lines", () => {
   const items = orderItems();
-  const ord = { uid: O, number: 1001, version: 1, status: "committed", items, destinations: [pair(D)] } as unknown as Order;
+  const ord: Order = { ...getTestDoc(OrderSchema, {}, { now: mockTimestamp }), uid: O, number: 1001, version: 1, status: "committed", items, destinations: [pair(D)] };
   const leg = authoredLeg();
-  const inv = {
+  const inv: Invoice = {
+    ...getTestDoc(InvoiceSchema, {}, { now: mockTimestamp }),
     uid: "inv-1",
     number: 2241,
     version: 1,
     status: "draft",
     items: [divider, ...buildOrderScopedItems(items, O), ...authoredGroup(), ...leg.items],
     destinations: [scoped(pair(D)), leg.pair],
-  } as unknown as Invoice;
+  };
   const sources = { orders: [ord], invoices: [inv] };
   const ctx = { formulas: FORMULAS, holidays: [] };
 
@@ -304,8 +303,8 @@ Deno.test("🔴 diff: an authored LEG reports once as a pair, its rows suppresse
 
 // ── The shared placement helper ─────────────────────────────────────
 
-type Row = { uid: string; type: string; path: string[] };
-const row = (type: string, ...path: string[]): Row => ({ uid: path.at(-1)!, type, path });
+type Row = { uid: string; type: InvoiceItem["type"]; path: string[] };
+const row = (type: Row["type"], ...path: string[]): Row => ({ uid: path.at(-1)!, type, path });
 
 Deno.test("🔴 placement: a kept divider separated from its survivor by a projected line must not capture that line", () => {
   // Stored: D, G (order removed it), P (projected, under D directly), S (survivor under G).
@@ -328,10 +327,10 @@ Deno.test("placement: a removed divider with NO survivor beneath it is not emitt
 
 /** `computeItemPaths` at invoice depth, minus the `order` level the helper rows lack. */
 function computeInvoiceItemPathsLike(rows: Row[]): Row[] {
-  const withOrder = rows.map((r) => ({ ...r, path: [O, ...r.path] }));
-  return computeInvoiceItemPaths([{ uid: O, type: "order", path: [O] } as never, ...withOrder as never[]])
+  const withOrder: InvoiceItem[] = rows.map((r) => ({ ...r, name: "", path: [O, ...r.path] }));
+  return computeInvoiceItemPaths([divider, ...withOrder])
     .slice(1)
-    .map((r) => ({ ...(r as unknown as Row), path: (r as unknown as Row).path.slice(1) }));
+    .map((r) => ({ uid: r.uid, type: r.type, path: r.path.slice(1) }));
 }
 
 // ── Phase 1b (core#126): a divider is decided like a line ───────────
@@ -393,7 +392,7 @@ Deno.test("🔴 1b: a NEW order line under a declined destination RE-OPENS it �
   assertEquals(keys(r.scopedItems).filter((k) => k.includes(D2)), [`${O}/${D2}`, `${O}/${D2}/${G2}`, `${O}/${D2}/${G2}/${STAND}`]);
   assertEquals(r.scopedItems.some((it) => it.uid === TRIPOD && it.path.includes(D2)), false, "the declined tripod stays out");
   assertEquals(r.destinations.map((p) => p.uid), [D, D2], "the pair re-opens with its divider");
-  assertEquals(computeInvoiceItemPaths([{ ...divider } as InvoiceItem, ...r.scopedItems as InvoiceItem[]]).slice(1).map((it) => it.path.join("/")), keys(r.scopedItems), "a fixed point of the one path author");
+  assertEquals(computeInvoiceItemPaths([{ ...divider }, ...r.scopedItems]).slice(1).map((it) => it.path.join("/")), keys(r.scopedItems), "a fixed point of the one path author");
 });
 
 Deno.test("1b: a group or destination NEW on the order is projected, even with nothing under it", () => {
@@ -416,15 +415,15 @@ Deno.test("1b: a pair whose divider the invoice lacks while the order keeps it g
 
 Deno.test("🔴 1b alignment: a declined group or leg is aligned; billing its line ELSEWHERE is not", () => {
   const order = twoLegOrder();
-  const declined = buildOrderScopedItems(orderItems(), O) as InvoiceItem[];
+  const declined = buildOrderScopedItems(orderItems(), O);
   assertEquals(invoiceScopeDividersMatch(declined, order, O), true, "D2 declined");
   const noGroup = declined.filter((it) => it.uid !== G && it.uid !== LIGHT);
   assertEquals(invoiceScopeDividersMatch(noGroup, order, O), true, "G declined too");
   // D2's tripod billed under D instead: its uid is under a missing divider at a path the order lacks.
-  const elsewhere = [...declined, ...buildOrderScopedItems([line(TRIPOD, [D, G, TRIPOD])], O)] as InvoiceItem[];
+  const elsewhere = [...declined, ...buildOrderScopedItems([line(TRIPOD, [D, G, TRIPOD])], O)];
   assertEquals(invoiceScopeDividersMatch(elsewhere, order, O), false, "billed elsewhere");
   // …and on an invoice-authored leg: the regroup core#125 has no pointer for yet.
-  const onAuthored = [...declined, ...authoredLeg().items, ...buildOrderScopedItems([line(TRIPOD, [D_INV, TRIPOD])], O)] as InvoiceItem[];
+  const onAuthored = [...declined, ...authoredLeg().items, ...buildOrderScopedItems([line(TRIPOD, [D_INV, TRIPOD])], O)];
   assertEquals(invoiceScopeDividersMatch(onAuthored, order, O), false, "billed on an authored leg");
 });
 
@@ -433,8 +432,8 @@ Deno.test("🔴 1b accounting: a declined leg's lines read UNBILLED and the rema
   const billed: AccountedInvoice = {
     uid: "a",
     status: "issued",
-    items: [divider, ...(buildOrderScopedItems(orderItems(), O) as unknown as InvoiceItem[])],
-    destinations: [scoped(pair(D))] as never,
+    items: [divider, ...buildOrderScopedItems(orderItems(), O)],
+    destinations: [scoped(pair(D))],
   };
   const { lines, unaligned } = remainderView(O, order, [billed], [pair(D), pair(D2)], { formulas: FORMULAS, holidays: [] });
   assertEquals(unaligned, []);

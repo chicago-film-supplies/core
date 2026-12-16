@@ -12,7 +12,6 @@ import {
   legDirectionFromBreakdown,
   PICK_SHEET_GATES,
   PICK_SHEET_LEGS,
-  type PickSheet,
   type PickSheetGatePair,
   type PickSheetGateType,
   pickSheetGateAdmits,
@@ -114,7 +113,7 @@ Deno.test("gate: the vocabulary is closed and every member is decidable", () => 
 // ── The document ────────────────────────────────────────────────────
 
 /** The smallest sheet that is a valid answer: a scope, a gate, and nothing out. */
-function emptySheet(): unknown {
+function emptySheet(): Record<string, unknown> {
   return {
     scope: { kind: "destination", uid: "aaaaaaaaaaaaaaaaaaaa", name: "Stage 4", uids: ["aaaaaaaaaaaaaaaaaaaa"] },
     gate: "crew",
@@ -279,6 +278,7 @@ Deno.test("breakdown leg: agrees with the per-booking rule on EVERY order that i
     for (const rental of states) {
       const bookings = [{ type: "sale" as const, breakdown: sale }, { type: "rental" as const, breakdown: rental }];
       if (bookings.every((b) => isBookingClosed(b))) continue;
+      // cast: fromEntries widens the seven keys to a string-keyed record
       const rolled = Object.fromEntries(KEYS.map((k) => [k, sale[k] + rental[k]])) as unknown as BookingBreakdown;
       assertEquals(legDirectionFromBreakdown(rolled), pickSheetLegDirection(bookings), JSON.stringify({ sale, rental }));
       compared++;
@@ -290,7 +290,7 @@ Deno.test("breakdown leg: agrees with the per-booking rule on EVERY order that i
 });
 
 Deno.test("schema: `leg` is a required key, so `null` is a STATED both-directions", () => {
-  const withoutLeg = emptySheet() as Record<string, unknown>;
+  const withoutLeg = emptySheet();
   delete withoutLeg.leg;
   assertEquals(
     PickSheetSchema.safeParse(withoutLeg).success,
@@ -300,26 +300,26 @@ Deno.test("schema: `leg` is a required key, so `null` is a STATED both-direction
 });
 
 Deno.test("schema: an empty sheet is a valid answer, not an error", () => {
-  const parsed = PickSheetSchema.parse(emptySheet()) as PickSheet;
+  const parsed = PickSheetSchema.parse(emptySheet());
   assertEquals(parsed.orders, []);
   assertEquals(parsed.next_cursor, null);
 });
 
 Deno.test("schema: `next_cursor` and `notice` are required keys, so absence is stated", () => {
-  const withoutCursor = emptySheet() as Record<string, unknown>;
+  const withoutCursor = emptySheet();
   delete withoutCursor.next_cursor;
   assertEquals(PickSheetSchema.safeParse(withoutCursor).success, false);
 });
 
 Deno.test("schema: `missing_order_uids` survives a round trip — it is a finding, not a display detail", () => {
-  const sheet = emptySheet() as Record<string, unknown>;
+  const sheet = emptySheet();
   sheet.missing_order_uids = ["bbbbbbbbbbbbbbbbbbbb"];
-  const parsed = PickSheetSchema.parse(sheet) as PickSheet;
+  const parsed = PickSheetSchema.parse(sheet);
   assertEquals(parsed.missing_order_uids, ["bbbbbbbbbbbbbbbbbbbb"]);
 });
 
 Deno.test("schema: an unknown top-level key is refused", () => {
-  const sheet = emptySheet() as Record<string, unknown>;
+  const sheet = emptySheet();
   sheet.sections = [];
   assertEquals(PickSheetSchema.safeParse(sheet).success, false);
 });
@@ -333,9 +333,9 @@ Deno.test("schema: an unknown top-level key is refused", () => {
  * would force that back, so it is asserted directly.
  */
 Deno.test("schema: `next_cursor` is an opaque key, not a document id", () => {
-  const sheet = emptySheet() as Record<string, unknown>;
+  const sheet = emptySheet();
   sheet.next_cursor = "2026-09-29T09:00:00.000-05:00|cccccccccccccccccccc";
-  const parsed = PickSheetSchema.parse(sheet) as PickSheet;
+  const parsed = PickSheetSchema.parse(sheet);
   assertEquals(parsed.next_cursor, "2026-09-29T09:00:00.000-05:00|cccccccccccccccccccc");
 });
 
@@ -345,19 +345,19 @@ Deno.test("schema: `next_cursor` is an opaque key, not a document id", () => {
  * the natural mistake is to make them agree.
  */
 Deno.test("schema: the counts are scope totals and outlive the page they arrive on", () => {
-  const sheet = emptySheet() as Record<string, unknown>;
+  const sheet = emptySheet();
   sheet.order_count = 12;
   sheet.destination_count = 14;
   sheet.quantity = 312;
   sheet.next_cursor = "|dddddddddddddddddddd";
-  const parsed = PickSheetSchema.parse(sheet) as PickSheet;
+  const parsed = PickSheetSchema.parse(sheet);
   assertEquals(parsed.orders.length, 0);
   assertEquals(parsed.order_count, 12);
   assert(parsed.next_cursor !== null, "more pages remain, so the totals exceed this page");
 });
 
 Deno.test("schema: the gate is the closed vocabulary, not a free string", () => {
-  const sheet = emptySheet() as Record<string, unknown>;
+  const sheet = emptySheet();
   sheet.gate = "outbound";
   assertEquals(PickSheetSchema.safeParse(sheet).success, false);
 });
@@ -382,6 +382,7 @@ Deno.test("schema: the gate is the closed vocabulary, not a free string", () => 
  * the reminder to ship the grammar, the resolver and the deploy with it.
  */
 Deno.test("scope: the kind vocabulary is closed, and a fourth member is deploy-ordered", () => {
+  // cast: reading zod internals to list the closed vocabulary
   const shape = PickSheetScopeSchema as unknown as {
     def: { shape: { kind: { def: { entries?: Record<string, string>; values?: string[] } } } };
   };

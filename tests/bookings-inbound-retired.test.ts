@@ -43,8 +43,9 @@ function namesValue(node: unknown, needle: string, seen: Set<unknown> = new Set(
   seen.add(node);
   if (Array.isArray(node)) return node.some((v) => namesValue(v, needle, seen));
   if (node instanceof Set) return [...node].some((v) => namesValue(v, needle, seen));
-  const zod = (node as { _zod?: { def?: unknown } })._zod;
-  if (zod !== undefined) return namesValue(zod.def, needle, seen);
+  const zod: unknown = "_zod" in node ? node._zod : undefined;
+  if (typeof zod === "object" && zod !== null && "def" in zod) return namesValue(zod.def, needle, seen);
+  if (zod !== undefined) return false;
   return Object.values(node).some((v) => namesValue(v, needle, seen));
 }
 

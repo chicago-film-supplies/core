@@ -23,9 +23,8 @@ import {
 } from "../src/schemas/mod.ts";
 
 /** The feed's own vocabulary, read off the enum rather than restated here. */
-const FEED_COLLECTIONS = (ActivitySubjectCollectionEnum as unknown as {
-  options: readonly string[];
-}).options;
+const FEED_COLLECTIONS = // cast: the export is annotated ZodType<T>, which hides the z.enum `.options` it really is
+(ActivitySubjectCollectionEnum as typeof ActivitySubjectCollectionEnum & { options: readonly string[] }).options;
 
 Deno.test("the permission map is TOTAL over the feed's collections", () => {
   // Totality is the whole safety property: a collection with no entry would

@@ -19,7 +19,7 @@ import { getTestDoc } from "../src/schemas/testing.ts";
 import { normalizeCollectionLegs } from "../src/utils/orders.ts";
 import { deriveProjectionCollection, type ProjectionCollectionPair } from "../src/utils/shared-fields.ts";
 import { bookingCollectionFor } from "../src/utils/bookings.ts";
-import { applyDateEdit, type ChargeDates, toChicagoYmd } from "../src/utils/dates.ts";
+import { applyDateEdit, toChicagoYmd } from "../src/utils/dates.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
 /**
@@ -315,7 +315,19 @@ Deno.test("CreateOrderInput / UpdateOrderInput: an explicit empty items array is
 /** Placed-leg dates for a pair, Monday delivery → Friday collection, one window. */
 const MON = "2026-10-05T09:00:00.000-05:00";
 const FRI = "2026-10-09T15:00:00.000-05:00";
-const placedDates = () => ({
+type PairDates = {
+  delivery_start: string;
+  delivery_start_fs: typeof mockTimestamp;
+  delivery_end: string;
+  delivery_end_fs: typeof mockTimestamp;
+  collection_start: string | null;
+  collection_start_fs: typeof mockTimestamp | null;
+  collection_end: string | null;
+  collection_end_fs: typeof mockTimestamp | null;
+  days_active: number | null;
+  charge_windows: { start: string; end: string }[] | null;
+};
+const placedDates = (): PairDates => ({
   delivery_start: MON,
   delivery_start_fs: mockTimestamp,
   delivery_end: MON,
@@ -328,7 +340,7 @@ const placedDates = () => ({
   charge_windows: [{ start: MON, end: FRI }],
 });
 /** The same pair after it stops collecting: no leg dates, no windows. */
-const droppedDates = () => ({
+const droppedDates = (): PairDates => ({
   ...placedDates(),
   collection_start: null,
   collection_start_fs: null,
@@ -532,23 +544,23 @@ Deno.test("mixedBookingGrains: one product in one leg is one booking, so it has 
 
 Deno.test("applyDateEdit seed_collection and copy_from — the dates half of the leg", async (t) => {
   await t.step("seed_collection: 5 business days on from delivery at 15:00, one window over possession", () => {
-    const r = applyDateEdit(droppedDates() as ChargeDates, { type: "seed_collection" }, { holidays: [] });
+    const r = applyDateEdit(droppedDates(), { type: "seed_collection" }, { holidays: [] });
     if (!("dates" in r)) throw new Error(r.error);
     assertEquals(toChicagoYmd(r.dates.collection_start!), "2026-10-09");
     assertEquals(r.dates.collection_start, FRI);
     assertEquals(r.dates.charge_windows?.map((w) => [w.start, w.end]), [[MON, FRI]]);
   });
   await t.step("seed_collection counts holidays", () => {
-    const r = applyDateEdit(droppedDates() as ChargeDates, { type: "seed_collection" }, { holidays: ["2026-10-07"] });
+    const r = applyDateEdit(droppedDates(), { type: "seed_collection" }, { holidays: ["2026-10-07"] });
     if (!("dates" in r)) throw new Error(r.error);
     assertEquals(toChicagoYmd(r.dates.collection_start!), "2026-10-12");
   });
   await t.step("seed_collection with no delivery start is missing_dates", () => {
-    const r = applyDateEdit({ ...droppedDates(), delivery_start: null } as ChargeDates, { type: "seed_collection" }, { holidays: [] });
+    const r = applyDateEdit({ ...droppedDates(), delivery_start: null }, { type: "seed_collection" }, { holidays: [] });
     assertEquals(r, { error: "missing_dates" });
   });
   await t.step("copy_from a pair that bills no days hands over null, not the target's stale windows", () => {
-    const r = applyDateEdit(placedDates() as ChargeDates, { type: "copy_from", dates: droppedDates() }, { holidays: [] });
+    const r = applyDateEdit(placedDates(), { type: "copy_from", dates: droppedDates() }, { holidays: [] });
     if (!("dates" in r)) throw new Error(r.error);
     assertEquals(r.dates.charge_windows, null);
     assertEquals(r.dates.collection_start, null);
@@ -590,6 +602,7 @@ Deno.test("normalizeCollectionLegs: the one author of an order's collection legs
     assertEquals(out.destinations[0].collection === leg, false);
     assertEquals(out.destinations[0].dates.collection_start, FRI);
     assertEquals(
+      // cast: the pair's dates are an open record in this helper's type
       (out.destinations[0].dates.charge_windows as { start: string; end: string }[]).map((w) => [w.start, w.end]),
       [[MON, FRI]],
     );

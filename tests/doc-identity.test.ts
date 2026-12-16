@@ -24,7 +24,7 @@
  * @module
  */
 import { assert, assertEquals } from "@std/assert";
-import type { z } from "zod";
+import { z } from "zod";
 import { schemas } from "../src/schemas/mod.ts";
 
 /**
@@ -60,26 +60,33 @@ const ID_LESS_COLLECTIONS: Record<string, string> = {
 
 /** Unwrap optional/nullable/default/pipe wrappers to the underlying node. */
 function unwrap(schema: unknown): unknown {
-  let node = schema as { def?: { type?: string; innerType?: unknown; in?: unknown } };
-  for (let i = 0; i < 20 && node?.def; i++) {
-    const t = node.def.type;
+  let node = schema;
+  for (let i = 0; i < 20 && prop(node, "def"); i++) {
+    const def = prop(node, "def");
+    const t = prop(def, "type");
     if (t === "optional" || t === "nullable" || t === "default" || t === "readonly" || t === "catch") {
-      node = node.def.innerType as typeof node;
+      node = prop(def, "innerType");
     } else if (t === "pipe") {
-      node = node.def.in as typeof node;
+      node = prop(def, "in");
     } else break;
   }
   return node;
 }
 
+/** One property of an unknown value, read without asserting what it is. */
+function prop(value: unknown, key: string): unknown {
+  return typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+}
+
 /** Top-level keys shared by every arm (an object's keys; a union's intersection). */
 function topLevelShape(schema: unknown): Record<string, unknown> | null {
-  const node = unwrap(schema) as {
-    def?: { type?: string; shape?: Record<string, unknown>; options?: unknown[] };
-  };
-  if (node?.def?.type === "object" && node.def.shape) return node.def.shape;
-  if ((node?.def?.type === "union" || node?.def?.type === "discriminatedUnion") && node.def.options) {
-    const shapes = node.def.options.map((o) => topLevelShape(o)).filter(Boolean) as Record<string, unknown>[];
+  const def = prop(unwrap(schema), "def");
+  const type = prop(def, "type");
+  const shape = prop(def, "shape");
+  const options = prop(def, "options");
+  if (type === "object" && typeof shape === "object" && shape !== null) return { ...shape };
+  if ((type === "union" || type === "discriminatedUnion") && Array.isArray(options)) {
+    const shapes = options.map((o) => topLevelShape(o)).filter((s): s is Record<string, unknown> => s !== null);
     if (shapes.length === 0) return null;
     const common: Record<string, unknown> = {};
     for (const key of Object.keys(shapes[0])) {
@@ -92,15 +99,17 @@ function topLevelShape(schema: unknown): Record<string, unknown> | null {
 
 /** The `idField` declared on a schema's `.meta()`, if any. */
 function declaredIdField(schema: z.ZodType): string | undefined {
-  const meta = (schema as { meta?: () => Record<string, unknown> | undefined }).meta?.();
+  const meta = schema.meta();
   const value = meta?.idField;
   return typeof value === "string" ? value : undefined;
 }
 
+const SCHEMA_BY_NAME: ReadonlyMap<string, z.ZodType> = new Map(Object.entries(schemas));
+
 /** One entry per DISTINCT schema, with every registry alias that points at it. */
 function distinctCollections(): Array<{ names: string[]; schema: z.ZodType }> {
   const bySchema = new Map<z.ZodType, string[]>();
-  for (const [name, schema] of Object.entries(schemas as Record<string, z.ZodType>)) {
+  for (const [name, schema] of Object.entries(schemas)) {
     const existing = bySchema.get(schema);
     if (existing) existing.push(name);
     else bySchema.set(schema, [name]);
@@ -147,8 +156,8 @@ Deno.test("a declared idField names a REAL, required, string leaf", () => {
       continue;
     }
     // A doc id can never be absent, so the leaf must not be optional/nullable.
-    const raw = leaf as { def?: { type?: string } };
-    if (raw.def?.type === "optional" || raw.def?.type === "nullable") {
+    const leafType = prop(prop(leaf, "def"), "type");
+    if (leafType === "optional" || leafType === "nullable") {
       bad.push(`${names[0]}: idField "${field}" is optional/nullable — a doc id is never absent`);
       continue;
     }
@@ -159,7 +168,11 @@ Deno.test("a declared idField names a REAL, required, string leaf", () => {
     // failed on a perfectly correct `z.uuid()` id, which
     // simply rejects strings which are not UUIDs. A guard that demands a field
     // accept the values the TEST happens to imagine is testing the test.
-    const leafSchema = leaf as z.ZodType;
+    if (!(leaf instanceof z.ZodType)) {
+      bad.push(`${names[0]}: idField "${field}" is not a schema`);
+      continue;
+    }
+    const leafSchema = leaf;
     if (leafSchema.safeParse(12345).success) {
       bad.push(`${names[0]}: idField "${field}" accepts a number — a doc id is a string`);
       continue;
@@ -187,7 +200,7 @@ Deno.test("no ID_LESS_COLLECTIONS entry is stale", () => {
   const stale: string[] = [];
 
   for (const name of Object.keys(ID_LESS_COLLECTIONS)) {
-    const schema = (schemas as Record<string, z.ZodType | undefined>)[name];
+    const schema = SCHEMA_BY_NAME.get(name);
     if (!schema) {
       stale.push(`${name}: not a collection in the registry`);
       continue;
@@ -220,7 +233,7 @@ Deno.test("the three carve-outs are pinned BY NAME, and their idField values are
     "mcp-oauth-clients": "client_id",
   };
   for (const [collection, field] of Object.entries(expected)) {
-    const schema = (schemas as Record<string, z.ZodType | undefined>)[collection];
+    const schema = SCHEMA_BY_NAME.get(collection);
     assert(schema, `${collection} is not in the registry`);
     assertEquals(declaredIdField(schema), field, `${collection}.idField`);
   }

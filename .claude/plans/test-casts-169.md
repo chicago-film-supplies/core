@@ -6,15 +6,11 @@
 
 ## START HERE
 
-Phases A, B and C are landed on `origin/beta` (`26576c6d`, `0a788039`, `87bad229`; pushed 2026-12-16, all `test(...)` commits so no JSR beta). **Next is Phase D, the cast drain**, launched from a fresh session. Read the plan from `origin`, not the working tree:
+Phases A–D are landed (D in the commit after `ee847473`). Every test file is at 0 unmarked casts except `tests/helpers/custody-oracle.ts` (2 `as OOSPlace[]`), which is a frozen oracle and is deliberately not edited. The ratchet table (`tests/test-casts.test.ts`) now holds 30 entries: 29 files with counted `// cast:` markers, plus that oracle.
 
-```sh
-cd ~/cfs/core && git status -sb && pgrep -fl "deno.*test"            # clean beta, no suite already running
-git show origin/beta:.claude/plans/test-casts-169.md                  # this doc
-deno test --allow-read tests/test-casts.test.ts                       # the ratchet is green before you start
-```
+Verified 2026-12-16: full suite 4,848 passing, `deno task check`, lint, `check:declarations`, `check:generated`, `docs:check` and `audit:citations:ci` clean. One mutation control ran this phase (a planted `as never` in `dates.test.ts` turned the ratchet red). Not run: making a required schema field optional to see a converted test fail, and per-file negative-test breaks.
 
-Verified: full suite 4,847 passing, `deno task check`, lint and `audit:citations:ci` clean at `87bad229`. Not verified: that each Phase C file's negative tests still fail for their stated reason (only one mutation control was run: loosening `Location.uid_store` turns `LocationSchema rejects missing uid_store` red).
+Left: comment on core#169 with the corrected measurements, then close it and delete this plan.
 
 ## Done
 

@@ -9,7 +9,7 @@
  * member would invert the operator's primary query, turning
  * `status === "issued"` into `issued OR part_applied`.
  */
-import { assertEquals } from "@std/assert";
+import { assert, assertEquals } from "@std/assert";
 import { fdwPrice, fixedPrice } from "./helpers/formulas.ts";
 import { creditNoteLine } from "./helpers/lines.ts";
 import {
@@ -237,8 +237,8 @@ Deno.test("date is a calendar date, not an instant", () => {
   const parsed = CreditNoteSchema.safeParse(
     makeCreditNote({ date: "2026-03-01T14:32:07.881-06:00" }),
   );
-  assertEquals(parsed.success, true);
-  assertEquals((parsed.data as { date: string }).date, "2026-03-01T00:00:00.000-06:00");
+  assert(parsed.success);
+  assertEquals(parsed.data.date, "2026-03-01T00:00:00.000-06:00");
 });
 
 // ── line money: checked until the credit note's money has moved ─────────────

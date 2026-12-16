@@ -28,7 +28,7 @@ import {
 } from "../src/utils/shared-fields.ts";
 import { canonicalChargeWindows, getDuration } from "../src/utils/dates.ts";
 import type { TaxCatalog } from "../src/utils/tax-classes.ts";
-import { type LegacyTax, type LegacyTaxRow, migrateLegacyTaxCatalog } from "./helpers/legacyTaxCatalog.ts";
+import { type LegacyTaxRow, migrateLegacyTaxCatalog } from "./helpers/legacyTaxCatalog.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 import { orderLine } from "./helpers/lines.ts";
 import { getFullTestDoc } from "../src/schemas/testing.ts";
@@ -48,7 +48,7 @@ function line(over: Partial<LineItem>, price: Record<string, unknown>): LineItem
     ledger_account: 4000, uid_tax_class: "class-rental",
     ...over,
     price: { ...seed.price, base_percent: null, taxes: [], ...legacyPrice({ base_cents: 10000, chargeable_days: 5, ...price }) },
-  } as LineItem;
+  };
 }
 
 // ── The snapshot: every key the order shares, and how it propagates ──────────
@@ -358,11 +358,13 @@ Deno.test("classifySharedFields: an untagged shared value is UNDECLARED, at ever
 // comparing an order-shaped pair against a fulfillment-shaped one — core#52's
 // `stock_method` class, where a key one shape cannot carry reads as an override.
 Deno.test("order → fulfillment: the pair schemas are the SAME node, so no projection is needed", () => {
-  const shapeOf = (s: unknown) =>
-    ((s as { _zod: { def: { shape: Record<string, unknown> } } })._zod.def.shape);
+  const shapeOf = (s: z.ZodType) => {
+    if (!(s instanceof z.ZodObject)) throw new Error("expected an object schema");
+    return s.shape;
+  };
   const order = shapeOf(OrderSchema).destinations;
   const fulfillment = shapeOf(FulfillmentSchema).destinations;
-  const elementOf = (n: unknown) => (n as { _zod: { def: { element?: unknown } } })._zod.def.element;
+  const elementOf = (n: unknown) => (n instanceof z.ZodArray ? n.element : undefined);
   // Both halves resolve, so the identity below is a real comparison and not
   // `undefined === undefined`.
   assert(elementOf(order) !== undefined && elementOf(fulfillment) !== undefined, "both elements resolve");
@@ -408,8 +410,8 @@ function pairDates(over: Record<string, unknown> = {}): Record<string, unknown> 
 /** `over`, plus one window over its possession (the default's when unstated) unless it states windows. */
 function windowOver(over: Record<string, unknown>): Record<string, unknown> {
   if ("charge_windows" in over) return over;
-  const start = (over.delivery_start ?? "2026-05-01T09:00:00.000-05:00") as string;
-  const end = (over.collection_start ?? "2026-05-10T15:00:00.000-05:00") as string;
+  const start = typeof over.delivery_start === "string" ? over.delivery_start : "2026-05-01T09:00:00.000-05:00";
+  const end = typeof over.collection_start === "string" ? over.collection_start : "2026-05-10T15:00:00.000-05:00";
   return { ...over, charge_windows: [{ start, end }] };
 }
 
@@ -453,7 +455,8 @@ Deno.test("🔴 resolveMergedPairDates: a MIXED window takes each _fs from its o
     collection_start: "2026-05-14T15:00:00.000-05:00",
   });
 
-  const out = resolve4(merged, source, downstream) as Record<string, unknown>;
+  const out = resolve4(merged, source, downstream);
+  if (out === null) throw new Error("expected a resolved window");
   assertEquals(out.delivery_start_fs, downstream.delivery_start_fs, "_fs follows its own boundary's side");
   assertEquals(out.collection_start_fs, source.collection_start_fs, "_fs follows its own boundary's side");
   // Recomputed against the merged window, so neither input's stale count survives.
@@ -489,12 +492,16 @@ Deno.test("🔴 resolveMergedPairDates: an INVALID mix returns null — the call
 // price leaves that changed to EQUAL the tagged set.
 
 const CAT: TaxCatalog = (() => {
-  const rows: LegacyTax[] = [
-    { uid: "chi-rental-tax", name: "Chicago Rental Tax", rate: 15, type: "percent", jurisdiction: "chicago", item_types: ["rental"], applied_from: "2020-01-01T00:00:00.000-06:00", applied_to: null },
+  const rows: LegacyTaxRow[] = [
+    {
+      uid: "chi-rental-tax", name: "Chicago Rental Tax", rate: 15, type: "percent", jurisdiction: "chicago", item_types: ["rental"],
+      applied_from: "2020-01-01T00:00:00.000-06:00", applied_to: null,
+      effective_from: null, applied_from_fs: mockTimestamp, applied_to_fs: null, xero_components: [], xero_tax_type: null, xero_account_code: null, xero_item_code: null,
+    },
   ];
   let n = 0;
   return migrateLegacyTaxCatalog(
-    rows.map((t) => ({ crms_id: null, effective_from: null, applied_from_fs: mockTimestamp, applied_to_fs: null, xero_components: [], xero_tax_type: null, xero_account_code: null, xero_item_code: null, version: 0, ...t }) as unknown as LegacyTaxRow),
+    rows,
     { codes: [], rates: [], classes: [] },
     { actor: { uid: "testuser100000000000", name: "Test User" }, now: mockTimestamp, mintUid: () => `fixture${String(++n).padStart(13, "0")}` },
   );
@@ -519,7 +526,7 @@ const ctx: PriceDocumentContext = {
 /** Flatten an object to `a.b.c` leaves; arrays are one value. */
 function leaves(v: unknown, base = "", out = new Map<string, string>()): Map<string, string> {
   if (v !== null && typeof v === "object" && !Array.isArray(v)) {
-    for (const [k, x] of Object.entries(v as Record<string, unknown>)) leaves(x, base ? `${base}.${k}` : k, out);
+    for (const [k, x] of Object.entries(v)) leaves(x, base ? `${base}.${k}` : k, out);
   } else {
     out.set(base, JSON.stringify(v));
   }
@@ -537,7 +544,7 @@ function derivedMismatches(tagged: ReadonlySet<string>): { untagged: string[]; u
   const SENTINEL = -777;
   // Every key present: the sentinel scan below needs a key to exist to see the pricer write it.
   const lineBase = getFullTestDoc(OrderDocLineItem, { price: { base_percent: null, stated_cents: null } });
-  const input = {
+  const input: LineItem = {
     ...lineBase,
     uid: "line-1",
     name: "Chair",
@@ -555,7 +562,7 @@ function derivedMismatches(tagged: ReadonlySet<string>): { untagged: string[]; u
       taxes_base: [{ uid: "sentinel", name: "Sentinel", rate: 1, type: "percent" }],
       total_cents: SENTINEL,
     },
-  } as unknown as LineItem;
+  };
 
   const before = leaves(input.price);
   const after = leaves(priceDocument([input], ctx).items[0].price);
@@ -607,12 +614,12 @@ function lcg(seed: number) {
 // The merge addresses fields by runtime path strings, so these two helpers are the
 // one place the test reads and writes by path; everything else is typed.
 const get = (o: object, path: string): unknown =>
-  path.split(".").reduce<unknown>((v, k) => (v !== null && typeof v === "object" ? (v as { [k: string]: unknown })[k] : undefined), o);
+  path.split(".").reduce<unknown>((v, k) => (v !== null && typeof v === "object" ? Reflect.get(v, k) : undefined), o);
 
 function set(o: object, path: string, value: unknown): void {
   const segs = path.split(".");
   const parent = get(o, segs.slice(0, -1).join(".")) ?? o;
-  (segs.length === 1 ? o : parent as object as { [k: string]: unknown })[segs[segs.length - 1] as never] = value as never;
+  Reflect.set(segs.length === 1 ? o : parent, segs[segs.length - 1], value);
 }
 
 /** A different value of the same type, or undefined when the leaf cannot be varied. */
@@ -621,8 +628,8 @@ function vary(v: unknown, r: () => number): unknown {
   if (typeof v === "string") return `${v}~${Math.floor(r() * 1000)}`;
   if (typeof v === "boolean") return !v;
   // A line's `rates` (a whole value, ruling 8): move the first rate's amount.
-  if (Array.isArray(v) && v.length > 0 && typeof (v[0] as { amount_cents?: unknown }).amount_cents === "number") {
-    const [first, ...rest] = v as { rate_key: string; amount_cents: number }[];
+  if (Array.isArray(v) && v.length > 0 && typeof v[0]?.amount_cents === "number") {
+    const [first, ...rest]: { rate_key: string; amount_cents: number }[] = v;
     return [{ ...first, amount_cents: first.amount_cents + 1 + Math.floor(r() * 50) }, ...rest];
   }
   return undefined;
@@ -636,7 +643,8 @@ function invoiceLine(r: () => number): InvoiceDocLineItemType {
       { base_cents: 1000 + Math.floor(r() * 9000), chargeable_days: 1 + Math.floor(r() * 10), discount: { type: "percent", rate: Math.floor(r() * 50), amount_cents: 0 } },
     ),
     "order-1",
-  ) as InvoiceDocLineItemType;
+  );
+  if (projected.type === "destination" || projected.type === "group" || projected.type === "order") throw new Error("expected a line");
   return { ...projected, ledger_account: 4000, crms_id: 77 };
 }
 

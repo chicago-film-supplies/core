@@ -18,21 +18,26 @@ import { assert, assertEquals, assertNotEquals } from "@std/assert";
 import { fdwCounts, fdwPrice } from "./helpers/formulas.ts";
 import {
   buildOrderScopedItems,
-  type InvoiceDestinationPair,
   type OrderInvoiceFieldSync,
   orderInvoiceSharedFields,
   syncOrderDestinationScope,
 } from "../src/utils/invoices.ts";
 import { getDuration } from "../src/utils/dates.ts";
-import type { LineItem } from "../src/utils/orders.ts";
-import type { DocDestinationType, InvoiceDocItemType } from "../src/schemas/mod.ts";
+import { docDestination, fdwOrderLine, type PairOverrides, orderDestination } from "./helpers/lines.ts";
+import {
+  type DocDestinationType,
+  type InvoiceDocItemType,
+  type InvoiceDocLineItemType,
+  isInvoiceLineItem,
+  type OrderDocItemType,
+  type OrderDocLineItemType,
+} from "../src/schemas/mod.ts";
 
 const ORDER = "00000000-0000-4000-8000-00000000d101";
 const DEST_A = "00000000-0000-4000-8000-0000000de501";
 const DEST_B = "00000000-0000-4000-8000-0000000de502";
 const CHAIR = "Chair000000000000001";
 const LAMP = "Lamp0000000000000001";
-const TAX_CLASS = "TaxC1assDefau1tAAAAA";
 
 const FIELD: OrderInvoiceFieldSync = { holidays: [], isHandled: () => false };
 
@@ -49,9 +54,25 @@ const iso = (day: number, time = "00:00:00") => `2026-10-${String(day).padStart(
 const daysFor = (from: string, to: string) => getDuration({ delivery_start: from, collection_start: to }, []).activeDays;
 const activeFor = (from: string, to: string) => getDuration({ delivery_start: from, collection_start: to }, []).activeDays;
 
+/**
+ * A structural Firestore Timestamp whose `nanoseconds` carries a tag. A class, not
+ * closures, so two with the same value are deep-equal and `structuredClone` is not
+ * asked to copy a function.
+ */
+class Ts {
+  constructor(readonly seconds: number, readonly nanoseconds: number) {}
+  toMillis(): number {
+    return this.seconds * 1000;
+  }
+  toDate(): Date {
+    return new Date(this.toMillis());
+  }
+}
+const tagOf = (t: unknown): number | null => (t instanceof Ts ? t.nanoseconds : null);
+
 /** A pair's `dates`. `tag` marks every `_fs` so a test can tell which side one came from. */
 function dates(from: string, to: string, tag: number) {
-  const fs = (s: string) => ({ seconds: Date.parse(s) / 1000, nanoseconds: tag });
+  const fs = (s: string) => new Ts(Date.parse(s) / 1000, tag);
   return {
     delivery_start: from, delivery_start_fs: fs(from),
     delivery_end: from, delivery_end_fs: fs(from),
@@ -64,45 +85,43 @@ function dates(from: string, to: string, tag: number) {
 
 type Dates = ReturnType<typeof dates>;
 
-function pair(uid: string, d: Dates, over: Partial<{ instructions: string; jurisdiction: string | null }> = {}): DocDestinationType {
-  return {
-    uid,
+function pair(uid: string, d: Dates, over: { instructions?: string; jurisdiction?: PairOverrides["jurisdiction"] } = {}, extra: PairOverrides = {}): DocDestinationType {
+  return docDestination(uid, {
     dates: d,
     delivery: { uid: "Delivery000000000001", address: null, instructions: over.instructions ?? null, contact: null },
     collection: { uid: "Collect0000000000001", address: null, instructions: null, contact: null },
     customer_collecting: false,
     customer_returning: false,
     jurisdiction: over.jurisdiction ?? null,
-  } as unknown as DocDestinationType;
+    ...extra,
+  });
 }
 
-function divider(dest: string): LineItem {
-  return { uid: dest, type: "destination", name: "Stage", description: "", path: [dest] } as unknown as LineItem;
+function divider(dest: string): OrderDocItemType {
+  return orderDestination(dest, { name: "Stage" });
 }
 
-function line(uid: string, dest: string, over: { quantity?: number; name?: string; days?: number | null; base?: number } = {}): LineItem {
-  return {
-    uid,
-    type: "rental",
-    ledger_account: 4000, uid_tax_class: TAX_CLASS,
+function line(
+  uid: string,
+  dest: string,
+  over: { quantity?: number; name?: string; days?: number | null; base?: number; type?: OrderDocLineItemType["type"] } = {},
+): OrderDocLineItemType {
+  const base = over.base ?? 1000;
+  return fdwOrderLine(uid, [dest, uid], over.quantity ?? 2, base, {
+    type: over.type ?? "rental",
     name: over.name ?? "Folding chair",
-    description: "",
-    quantity: over.quantity ?? 2,
-    path: [dest, uid],
-    stock_method: "reserve",
     order_number: 1001,
     uid_order: "Order000000000000001",
-    zero_priced: false,
     price: {
-      ...fdwPrice(over.base ?? 1000, over.days === undefined ? 5 : over.days), replacement_cents: 5000, base_percent: null,
+      ...fdwPrice(base, over.days === undefined ? 5 : over.days), replacement_cents: 5000, base_percent: null,
       subtotal_cents: 0, subtotal_discounted_cents: 0,
       discount: null, taxes: [], total_cents: 0,
     },
-  } as unknown as LineItem;
+  });
 }
 
 interface OrderShape {
-  items: LineItem[];
+  items: OrderDocItemType[];
   destinations: DocDestinationType[];
 }
 
@@ -110,13 +129,17 @@ interface OrderShape {
 function invoiceOf(order: OrderShape) {
   return {
     items: buildOrderScopedItems(order.items, ORDER).filter((it) => it.type !== "order"),
-    destinations: order.destinations.map((p) => ({ uid_source: ORDER, ...p }) as unknown as InvoiceDestinationPair),
+    destinations: order.destinations.map((p) => ({ ...p, uid_source: ORDER })),
   };
 }
 
-type Row = Record<string, unknown> & { uid: string; path: string[]; price?: Record<string, unknown> };
-const rows = (items: readonly InvoiceDocItemType[]) => items as unknown as Row[];
-const lineAt = (items: readonly InvoiceDocItemType[], uid: string) => rows(items).filter((r) => r.uid === uid);
+/** The stored LINE `uid`; throws on a divider or a miss, so a fixture cannot mutate the wrong row. */
+function lineIn(items: readonly InvoiceDocItemType[], uid: string): InvoiceDocLineItemType {
+  const it = items.find((r) => r.uid === uid);
+  if (!it || !isInvoiceLineItem(it)) throw new Error(`no invoice line ${uid}`);
+  return it;
+}
+const lineAt = (items: readonly InvoiceDocItemType[], uid: string) => items.filter(isInvoiceLineItem).filter((r) => r.uid === uid);
 
 function sync(prev: OrderShape, next: OrderShape, inv: ReturnType<typeof invoiceOf>, mode: OrderInvoiceFieldSync = FIELD) {
   return syncOrderDestinationScope(prev, next, inv.items, inv.destinations, ORDER, mode);
@@ -142,12 +165,12 @@ Deno.test("per field: the folding chair — an invoice at 2 follows 2 → 3; an 
   const unedited = invoiceOf(prev);
   const followed = lineAt(sync(prev, next, unedited, FIELD).scopedItems, CHAIR);
   assertEquals(followed.length, 1);
-  assertEquals([followed[0].quantity, (followed[0].price as { rates: { amount_cents: number }[] }).rates[0].amount_cents], [3, 1500]);
+  assertEquals([followed[0].quantity, followed[0].price.rates[0].amount_cents], [3, 1500]);
 
   const edited = invoiceOf(prev);
-  (rows(edited.items).find((r) => r.uid === CHAIR)!).quantity = 4;
+  lineIn(edited.items, CHAIR).quantity = 4;
   const kept = lineAt(sync(prev, next, edited, FIELD).scopedItems, CHAIR);
-  assertEquals([kept[0].quantity, (kept[0].price as { rates: { amount_cents: number }[] }).rates[0].amount_cents], [4, 1500], "quantity kept, price followed (G1)");
+  assertEquals([kept[0].quantity, kept[0].price.rates[0].amount_cents], [4, 1500], "quantity kept, price followed (G1)");
 });
 
 Deno.test("per field: a line that differs only in DERIVED money still follows the order (G2)", () => {
@@ -155,7 +178,7 @@ Deno.test("per field: a line that differs only in DERIVED money still follows th
   const prev = { items: [divider(DEST_A), line(CHAIR, DEST_A)], destinations: [pair(DEST_A, d)] };
   const next = { items: [divider(DEST_A), line(CHAIR, DEST_A, { name: "Padded chair" })], destinations: [pair(DEST_A, d)] };
   const inv = invoiceOf(prev);
-  const stored = rows(inv.items).find((r) => r.uid === CHAIR)!;
+  const stored = lineIn(inv.items, CHAIR);
   stored.price = { ...stored.price, total_cents: 1150, taxes_base: [{ uid: "t", name: "Tax", rate: 15, type: "percent" }] };
 
   assertEquals(lineAt(sync(prev, next, inv, FIELD).scopedItems, CHAIR)[0].name, "Padded chair");
@@ -166,9 +189,9 @@ Deno.test("per field: a line the order removed is dropped unless a shared field 
   const prev = { items: [divider(DEST_A), line(CHAIR, DEST_A), line(LAMP, DEST_A)], destinations: [pair(DEST_A, d)] };
   const next = { items: [divider(DEST_A)], destinations: [pair(DEST_A, d)] };
   const inv = invoiceOf(prev);
-  const chair = rows(inv.items).find((r) => r.uid === CHAIR)!;
+  const chair = lineIn(inv.items, CHAIR);
   chair.price = { ...chair.price, total_cents: 999 }; // derived only
-  rows(inv.items).find((r) => r.uid === LAMP)!.quantity = 9; // a real override
+  lineIn(inv.items, LAMP).quantity = 9; // a real override
 
   const out = sync(prev, next, inv, FIELD).scopedItems;
   assertEquals(lineAt(out, CHAIR).length, 0, "derived-only difference is not an override");
@@ -186,7 +209,7 @@ Deno.test("per field: a line the order MOVED appears once, at its new path, keep
     destinations: [pair(DEST_A, d), pair(DEST_B, d)],
   };
   const inv = invoiceOf(prev);
-  const stored = rows(inv.items).find((r) => r.uid === CHAIR)!;
+  const stored = lineIn(inv.items, CHAIR);
   Object.assign(stored, { quantity: 4, crms_id: 91, ledger_account: 4010 });
 
   const moved = lineAt(sync(prev, next, inv, FIELD).scopedItems, CHAIR);
@@ -199,8 +222,8 @@ Deno.test("per field: when the order did not change, the scope comes back unchan
   const d = dates(...WINDOW, 0);
   const order = { items: [divider(DEST_A), line(CHAIR, DEST_A), line(LAMP, DEST_A)], destinations: [pair(DEST_A, d)] };
   const inv = invoiceOf(order);
-  Object.assign(rows(inv.items).find((r) => r.uid === CHAIR)!, { quantity: 7, crms_id: 92 });
-  (inv.destinations[0] as unknown as Record<string, unknown>).jurisdiction = "rantoul";
+  Object.assign(lineIn(inv.items, CHAIR), { quantity: 7, crms_id: 92 });
+  inv.destinations[0].jurisdiction = "rantoul";
 
   const out = sync(order, structuredClone(order), inv, FIELD);
   assertEquals(out.scopedItems, inv.items);
@@ -214,9 +237,9 @@ Deno.test("per field: a pair keeps its jurisdiction override while its delivery 
   const prev = { items: [divider(DEST_A)], destinations: [pair(DEST_A, d, { instructions: "old" })] };
   const next = { items: [divider(DEST_A)], destinations: [pair(DEST_A, d, { instructions: "new", jurisdiction: "chicago" })] };
   const inv = invoiceOf(prev);
-  (inv.destinations[0] as unknown as Record<string, unknown>).jurisdiction = "frankfort";
+  inv.destinations[0].jurisdiction = "frankfort";
 
-  const out = sync(prev, next, inv, FIELD).destinations[0] as unknown as { jurisdiction: string; delivery: { instructions: string } };
+  const out = sync(prev, next, inv, FIELD).destinations[0];
   assertEquals([out.jurisdiction, out.delivery.instructions], ["frankfort", "new"]);
 });
 
@@ -225,14 +248,14 @@ Deno.test("per field: pair dates merge per leaf — a mixed window takes each _f
   const next = { items: [divider(DEST_A)], destinations: [pair(DEST_A, dates(iso(5), iso(16), 2))] };
   const inv = invoiceOf(prev);
   const storedDates = { ...dates(iso(6), iso(9), 3) }; // the invoice moved delivery to the 6th
-  (inv.destinations[0] as unknown as Record<string, unknown>).dates = storedDates;
+  inv.destinations[0].dates = storedDates;
 
-  const out = (sync(prev, next, inv, FIELD).destinations[0] as unknown as { dates: Record<string, { nanoseconds: number } | string | number> }).dates;
+  const out = sync(prev, next, inv, FIELD).destinations[0].dates;
   assertEquals([out.delivery_start, out.collection_start], [iso(6), iso(16)]);
-  assertEquals((out.delivery_start_fs as { nanoseconds: number }).nanoseconds, 3, "delivery kept → the invoice's own _fs");
-  assertEquals((out.collection_start_fs as { nanoseconds: number }).nanoseconds, 2, "collection followed → the order's _fs");
+  assertEquals(tagOf(out.delivery_start_fs), 3, "delivery kept → the invoice's own _fs");
+  assertEquals(tagOf(out.collection_start_fs), 2, "collection followed → the order's _fs");
   // One window over the merged possession; its lines meter it when priced (ruling 8).
-  assertEquals(out.charge_windows as unknown, [{ start: iso(6), end: iso(16) }]);
+  assertEquals(out.charge_windows, [{ start: iso(6), end: iso(16) }]);
   assertNotEquals(daysFor(iso(6), iso(16)), daysFor(iso(5), iso(16)), "anti-vacuity: the two windows bill differently");
 });
 
@@ -242,10 +265,10 @@ Deno.test("per field: a mixed window that would be invalid keeps the invoice's W
   const next = { items: [divider(DEST_A)], destinations: [pair(DEST_A, dates(iso(1), iso(3), 2))] };
   const inv = invoiceOf(prev);
   const storedDates = dates(iso(8), iso(9), 3);
-  (inv.destinations[0] as unknown as Record<string, unknown>).dates = storedDates;
+  inv.destinations[0].dates = storedDates;
 
   // Leaf by leaf that is delivery the 8th (invoice) and collection the 3rd (order).
-  const out = sync(prev, next, inv, FIELD).destinations[0] as unknown as { dates: Record<string, unknown> };
+  const out = sync(prev, next, inv, FIELD).destinations[0];
   assertEquals(out.dates, storedDates);
 });
 
@@ -258,7 +281,7 @@ Deno.test("per field: a pair the order deleted is kept when its dates were overr
   assertEquals(untouched.destinations.map((p) => p.uid), [DEST_A]);
 
   const inv = invoiceOf(prev);
-  (inv.destinations[1] as unknown as Record<string, unknown>).dates = dates(iso(6), iso(9), 0);
+  inv.destinations[1].dates = dates(iso(6), iso(9), 0);
   const kept = sync(prev, next, inv, FIELD);
   assertEquals(kept.destinations.map((p) => p.uid).sort(), [DEST_A, DEST_B].sort());
   assertEquals(kept.scopedItems.some((it) => it.type === "destination" && it.uid === DEST_B), true, "divider and pair kept together");
@@ -282,7 +305,7 @@ Deno.test("per field: the sync leaves a line's counts as stored — priceDocumen
   const out = sync(prev, next, invoiceOf(prev), FIELD);
   assertEquals(lineAt(out.scopedItems, CHAIR)[0].price?.counts, fdwCounts(before), "not propagated from the order line");
   // The pair itself did follow the order, so the pricer will stamp `after`.
-  assertEquals((out.destinations[0].dates as { collection_start: string }).collection_start, later);
+  assertEquals(out.destinations[0].dates.collection_start, later);
 });
 
 Deno.test("ruling 341: an order edit that removes a line the warehouse handled leaves it on the invoice", () => {
@@ -300,10 +323,10 @@ Deno.test("ruling 341: an order edit that removes a line the warehouse handled l
 });
 
 Deno.test("ruling 284: an invoice's collection leg is judged per PAIR: a rental on another leg does not hold it", () => {
-  const sold = { ...line(CHAIR, DEST_A), type: "sale" } as unknown as LineItem;
-  const order = (a: LineItem, collects: boolean): OrderShape => ({
+  const sold = line(CHAIR, DEST_A, { type: "sale" });
+  const order = (a: OrderDocItemType, collects: boolean): OrderShape => ({
     items: [divider(DEST_A), a, divider(DEST_B), line(LAMP, DEST_B)],
-    destinations: [{ ...pair(DEST_A, dates(...WINDOW, 1)), ...(collects ? {} : { collection: null, customer_returning: null }) } as DocDestinationType, pair(DEST_B, dates(...WINDOW, 1))],
+    destinations: [pair(DEST_A, dates(...WINDOW, 1), {}, collects ? {} : { collection: null, customer_returning: null }), pair(DEST_B, dates(...WINDOW, 1))],
   });
   const prev = order(line(CHAIR, DEST_A), true);
   const legA = (inv = invoiceOf(prev), isHandled = () => false) =>
@@ -311,7 +334,7 @@ Deno.test("ruling 284: an invoice's collection leg is judged per PAIR: a rental 
   assertEquals([legA().collection, legA().customer_returning], [null, null]);
   // The invoice kept renting the chair, so its own leg stays.
   const overridden = invoiceOf(prev);
-  overridden.items = overridden.items.map((it) => it.uid === CHAIR ? { ...it, type: "rental", name: "Mine" } : it) as typeof overridden.items;
+  overridden.items = overridden.items.map((it) => it.uid === CHAIR && isInvoiceLineItem(it) ? { ...it, type: "rental" as const, name: "Mine" } : it);
   const removed: OrderShape = { ...order(sold, false), items: [divider(DEST_A), divider(DEST_B), line(LAMP, DEST_B)] };
   const kept = sync(prev, removed, overridden).destinations.find((d) => d.uid === DEST_A)!;
   assertEquals([kept.collection !== null, kept.customer_returning], [true, false]);

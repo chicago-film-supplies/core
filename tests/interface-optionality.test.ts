@@ -297,6 +297,7 @@ async function collectBindings(): Promise<Binding[]> {
 }
 
 function shapeOf(schema: unknown): Record<string, z.ZodType> | undefined {
+  // cast: reading zod internals off an arbitrary export
   return (schema as { _zod?: { def?: { shape?: Record<string, z.ZodType> } } })
     ?._zod?.def?.shape;
 }
@@ -410,6 +411,7 @@ const ALLOWED_ELEMENT_DRIFT: Record<string, string> = {};
 function arrayElementOf(schema: unknown): unknown {
   let cur = schema;
   for (let i = 0; i < 8 && cur; i++) {
+    // cast: reading zod internals off an arbitrary export
     const def = (cur as { _zod?: { def?: Record<string, unknown> } })?._zod?.def;
     if (!def) return undefined;
     if (def.type === "array") return def.element;

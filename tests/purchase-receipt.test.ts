@@ -75,12 +75,13 @@ Deno.test("PurchaseReceiptSchema: a minimal receipt parses", () => {
 
 Deno.test("PurchaseReceiptSchema: a line carries no price — money is not a receiving concern", () => {
   const priced = { ...line(), price: { total_cents: 100 } };
-  assert(issues(receipt([destination, priced as PurchaseReceiptLineItemType])).length > 0);
+  assert(issues(receipt([destination, priced])).length > 0);
 });
 
 Deno.test("PurchaseReceiptSchema: only sale and rental rows — a service line moves no custody", () => {
   assertEquals(issues(receipt([destination, line({ type: "rental" })])), []);
-  const service = { ...line(), type: "service" } as unknown as PurchaseReceiptLineItemType;
+  const service = { ...line(), type: "service" };
+  // @ts-expect-error a service line is not a receiving row
   assert(issues(receipt([destination, service])).length > 0);
 });
 
@@ -88,7 +89,8 @@ Deno.test("PurchaseReceiptSchema: quantity_ordered is REQUIRED-nullable", () => 
   assertEquals(issues(receipt([destination, line({ quantity_ordered: null })])), []);
   assertEquals(issues(receipt([destination, line({ quantity_ordered: 0, quantity: 0 })])), []);
   const { quantity_ordered: _, ...absent } = line();
-  assert(issues(receipt([destination, absent as PurchaseReceiptLineItemType])).length > 0);
+  // @ts-expect-error quantity_ordered is required
+  assert(issues(receipt([destination, absent])).length > 0);
 });
 
 Deno.test("PurchaseReceiptSchema: it leads with a destination divider its pair answers", () => {

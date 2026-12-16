@@ -34,6 +34,7 @@
  * else would pass an import-based check and fail this one.
  */
 import { assert, assertEquals, assertThrows } from "@std/assert";
+import type { z } from "zod";
 import { fdwPrice } from "./helpers/formulas.ts";
 import { invoiceLine } from "./helpers/lines.ts";
 import {
@@ -51,6 +52,42 @@ import { COA_REVENUE_CODES, InvoiceDocItem, schemas, SIDE_CONTRACTS } from "../s
 import { PayablePriceMoneyCore } from "../src/schemas/purchase.ts";
 import { STATED_TOTAL_GROUP, StatedCore } from "../src/schemas/_line-money.ts";
 
+/**
+ * A zod node read through its internals, which is all these walkers do. Typed
+ * rather than `any`: every `ZodType` is assignable to it, so reaching a schema
+ * through `schemas[...]` needs no cast.
+ */
+interface ZDef {
+  type?: string;
+  shape?: Record<string, ZNode>;
+  innerType?: ZNode;
+  in?: ZNode;
+  schema?: ZNode;
+  element?: ZNode;
+  options?: ZNode[];
+  values?: string[];
+  entries?: Record<string, string>;
+}
+type ZNode = z.ZodType & { _zod: { def: ZDef } };
+
+const defOf = (node: ZNode | undefined): ZDef => {
+  if (node === undefined) throw new Error("the schema walk reached a missing node");
+  return node._zod.def;
+};
+const shapeOfNode = (node: ZNode | undefined): Record<string, ZNode> => {
+  const shape = defOf(node).shape;
+  if (shape === undefined) throw new Error("the schema walk reached a node with no shape");
+  return shape;
+};
+/** The `items` array's element union of a collection's schema, walking through its wrappers. */
+function itemsElement(root: ZNode, collection: string): ZNode {
+  const itemsField = shapeOfNode(root).items;
+  // `items` is `z.array(...).default([])` at every grain.
+  const arr = defOf(itemsField).innerType ?? itemsField;
+  assertEquals(defOf(arr).type, "array", `${collection}: items is not an array`);
+  return defOf(arr).element!;
+}
+
 const GRAINS = ["orders", "invoices", "fulfillments"] as const;
 
 /**
@@ -61,23 +98,13 @@ const GRAINS = ["orders", "invoices", "fulfillments"] as const;
  * line arm carries a vocabulary. That is a structural fact about the unions, not
  * a name match, so it survives a new divider being added.
  */
-// deno-lint-ignore no-explicit-any
-function lineArmShape(collection: (typeof GRAINS)[number]): Record<string, any> {
-  // deno-lint-ignore no-explicit-any
-  const root = schemas[collection] as any;
-  const itemsField = root._zod.def.shape.items;
-  // `items` is `z.array(...).default([])` at all three grains.
-  const arr = itemsField._zod.def.innerType ?? itemsField;
-  assertEquals(arr._zod.def.type, "array", `${collection}: items is not an array`);
-  const union = arr._zod.def.element;
-  assertEquals(union._zod.def.type, "union", `${collection}: items element is not a union`);
+function lineArmShape(collection: (typeof GRAINS)[number]): Record<string, ZNode> {
+  const union = itemsElement(schemas[collection], collection);
+  assertEquals(defOf(union).type, "union", `${collection}: items element is not a union`);
 
-  // deno-lint-ignore no-explicit-any
-  const arms = (union._zod.def.options as any[]).filter(
-    (o) => o._zod.def.shape?.type?._zod.def.type === "enum",
-  );
+  const arms = (defOf(union).options ?? []).filter((o) => defOf(shapeOfNode(o).type).type === "enum");
   assertEquals(arms.length, 1, `${collection}: expected exactly one line-item arm, got ${arms.length}`);
-  return arms[0]._zod.def.shape;
+  return shapeOfNode(arms[0]);
 }
 
 Deno.test("every LineItemCore field is present on all three grains", () => {
@@ -197,10 +224,10 @@ Deno.test("checkZeroPricedAmount now runs when an INVOICE DOCUMENT parses", () =
   );
   // And the flag itself is not what makes it fail — only the contradiction does.
   const zeroed = line({ zero_priced: true });
-  (zeroed.price as Record<string, unknown>).rates = [{ rate_key: "week", amount_cents: 0 }];
-  (zeroed.price as Record<string, unknown>).subtotal_cents = 0;
-  (zeroed.price as Record<string, unknown>).subtotal_discounted_cents = 0;
-  (zeroed.price as Record<string, unknown>).total_cents = 0;
+  zeroed.price.rates = [{ rate_key: "week", amount_cents: 0 }];
+  zeroed.price.subtotal_cents = 0;
+  zeroed.price.subtotal_discounted_cents = 0;
+  zeroed.price.total_cents = 0;
   assertEquals(InvoiceDocItem.safeParse(zeroed).success, true, "a genuinely zero-priced line must parse");
 
   // api-cloudrun#1598: the receivable refine reads the same three measures as the
@@ -214,15 +241,14 @@ Deno.test("checkZeroPricedAmount now runs when an INVOICE DOCUMENT parses", () =
   assertEquals(issuePaths(stated), ["price.stated_cents"]);
   assertEquals(issuePaths({ ...stated, zero_priced: null }), [], "control: the same stated line unflagged");
   const twoRates = line({ zero_priced: true });
-  (twoRates.price as Record<string, unknown>).rates = [{ rate_key: "week", amount_cents: 500 }, { rate_key: "day", amount_cents: 100 }];
+  twoRates.price.rates = [{ rate_key: "week", amount_cents: 500 }, { rate_key: "day", amount_cents: 100 }];
   assertEquals(issuePaths(twoRates).filter((p) => p.includes("rates")), ["price.rates.0.amount_cents"], "one issue, the first charged rate");
 });
 
 Deno.test("invoice items[].price.counts are integral rationals", () => {
   // The day count's successor (ruling 8): a tier count is `num / den`, both integers.
   const counts = (v: unknown) =>
-    // deno-lint-ignore no-explicit-any
-    (lineArmShape("invoices").price as any)._zod.def.shape.counts.safeParse(v).success;
+    shapeOfNode(lineArmShape("invoices").price).counts.safeParse(v).success;
   assertEquals(counts([{ rate_key: "week", num: 2.5, den: 5 }]), false, "a fractional numerator is refused");
   assertEquals(counts([{ rate_key: "week", num: 3, den: 0 }]), false, "a zero denominator is refused");
   assertEquals(counts([{ rate_key: "week", num: 3, den: 5 }]), true);
@@ -243,7 +269,7 @@ Deno.test("all three grain guards are reachable from the BARREL, not just their 
   // before the module links, so it passes for a symbol that does not exist.
   const barrel = await import("../src/schemas/mod.ts");
   const missing = (["isLineItem", "isInvoiceLineItem", "isFulfillmentLineItem"] as const)
-    .filter((name) => typeof (barrel as Record<string, unknown>)[name] !== "function");
+    .filter((name) => typeof Reflect.get(barrel, name) !== "function");
   assertEquals(
     missing,
     [],
@@ -379,25 +405,19 @@ const PAYABLE_OWN_QUANTITY = "quantity";
 /** Only these arms may mark a kit header, on the one nullable instance. */
 const KIT_HEADER_TYPES: ReadonlySet<string> = new Set(["sale", "rental"]);
 
-// deno-lint-ignore no-explicit-any
-const armTypes = (shape: any): string[] => shape.type._zod.def.values ?? Object.values(shape.type._zod.def.entries ?? {});
+const armTypes = (shape: Record<string, ZNode>): string[] => {
+  const typeDef = defOf(shape.type);
+  return typeDef.values ?? Object.values(typeDef.entries ?? {});
+};
 
-// deno-lint-ignore no-explicit-any
-function payableArmShapes(collection: (typeof PAYABLE_GRAINS)[number]): Record<string, any>[] {
-  // deno-lint-ignore no-explicit-any
-  const root = schemas[collection] as any;
-  const itemsField = root._zod.def.shape.items;
-  const arr = itemsField._zod.def.innerType ?? itemsField;
-  assertEquals(arr._zod.def.type, "array", `${collection}: items is not an array`);
-  const union = arr._zod.def.element;
-  assertEquals(union._zod.def.type, "union", `${collection}: items element is not a union`);
+function payableArmShapes(collection: (typeof PAYABLE_GRAINS)[number]): Record<string, ZNode>[] {
+  const union = itemsElement(schemas[collection], collection);
+  assertEquals(defOf(union).type, "union", `${collection}: items element is not a union`);
   const DIVIDERS = new Set(["destination", "group", "purchase", "billing"]);
-  // deno-lint-ignore no-explicit-any
-  const shapes = (union._zod.def.options as any[]).map((o) => o._zod.def.shape);
+  const shapes = (defOf(union).options ?? []).map(shapeOfNode);
   // The LINE arms: a divider arm's `type` literal is a divider type.
-  // deno-lint-ignore no-explicit-any
-  return shapes.filter((shape: any) => {
-    const values: string[] = shape.type._zod.def.values ?? Object.values(shape.type._zod.def.entries ?? {});
+  return shapes.filter((shape) => {
+    const values = armTypes(shape);
     return !(values.length > 0 && values.every((v) => DIVIDERS.has(v)));
   });
 }
@@ -408,7 +428,7 @@ Deno.test("payable grains: every shared head, posting and tax field is the SAME 
   for (const grain of PAYABLE_GRAINS) {
     for (const shape of payableArmShapes(grain)) {
       arms++;
-      const type = shape.type._zod.def.values?.join("|") ?? "?";
+      const type = defOf(shape.type).values?.join("|") ?? "?";
       const canon: Record<string, unknown> = { ...LineItemCore, ...LedgerPostingCore, ...LineTaxCore };
       for (const [key, canonical] of Object.entries(canon)) {
         if (!(key in shape)) {
@@ -434,10 +454,9 @@ Deno.test("payable grains: the price money keys are the SAME INSTANCE on every a
   for (const grain of PAYABLE_GRAINS) {
     for (const shape of payableArmShapes(grain)) {
       // The price node is annotated `z.ZodType<…>`, so walk to its object shape.
-      // deno-lint-ignore no-explicit-any
-      let node: any = shape.price;
-      while (node && !node._zod.def.shape) node = node._zod.def.innerType ?? node._zod.def.in;
-      const priceShape = node?._zod.def.shape;
+      let node: ZNode | undefined = shape.price;
+      while (node && !defOf(node).shape) node = defOf(node).innerType ?? defOf(node).in;
+      const priceShape = node ? defOf(node).shape : undefined;
       assert(priceShape, `${grain}: no price shape reached`);
       prices++;
       for (const [key, canonical] of Object.entries(PayablePriceMoneyCore)) {
@@ -486,21 +505,21 @@ Deno.test("payable grains: `type`, then the head, then posting, then tax — one
 const PRICED_GRAINS = ["orders", "invoices", "credit-notes", "purchases", "purchase-bills", "purchase-credits"] as const;
 
 /** Every line arm's `price` object shape on a grain, unwrapped past annotations and pipes. */
-// deno-lint-ignore no-explicit-any
-function priceShapes(collection: (typeof PRICED_GRAINS)[number]): Record<string, any>[] {
-  // deno-lint-ignore no-explicit-any
-  const unwrap = (node: any): any => {
+function priceShapes(collection: (typeof PRICED_GRAINS)[number]): Record<string, ZNode>[] {
+  const unwrap = (node: ZNode | undefined): ZNode | undefined => {
     let n = node;
-    while (n && !n._zod.def.shape) n = n._zod.def.innerType ?? n._zod.def.in ?? n._zod.def.schema;
+    while (n && !defOf(n).shape) n = defOf(n).innerType ?? defOf(n).in ?? defOf(n).schema;
     return n;
   };
-  // deno-lint-ignore no-explicit-any
-  const root = unwrap((schemas as any)[collection]);
-  const itemsField = root._zod.def.shape.items;
-  const arr = itemsField._zod.def.innerType ?? itemsField;
-  // deno-lint-ignore no-explicit-any
-  const options: any[] = arr._zod.def.element._zod.def.options ?? [arr._zod.def.element];
-  return options.map(unwrap).filter((o) => o?._zod.def.shape.price !== undefined).map((o) => unwrap(o._zod.def.shape.price)._zod.def.shape);
+  const root = unwrap(schemas[collection]);
+  const itemsField = shapeOfNode(root).items;
+  const arr = defOf(itemsField).innerType ?? itemsField;
+  const element = defOf(arr).element;
+  const options: (ZNode | undefined)[] = defOf(element).options ?? [element];
+  return options
+    .map(unwrap)
+    .filter((o) => o !== undefined && defOf(o).shape?.price !== undefined)
+    .map((o) => shapeOfNode(unwrap(shapeOfNode(o).price)));
 }
 
 Deno.test("price.stated_cents is the SAME INSTANCE on every priced line of every grain (one-document-model ruling 189)", () => {
@@ -520,9 +539,8 @@ Deno.test("price.stated_cents is the SAME INSTANCE on every priced line of every
 });
 
 Deno.test("`quantity` and `price.stated_cents` merge as ONE `stated_total` group on both sides (rulings 189, 198)", () => {
-  const groupOf = (src: (typeof PRICED_GRAINS)[number] | "fulfillments", dst: string) => {
-    // deno-lint-ignore no-explicit-any
-    const fields = classifySharedFields((schemas as any)[src], (schemas as any)[dst]).fields;
+  const groupOf = (src: (typeof PRICED_GRAINS)[number] | "fulfillments", dst: keyof typeof schemas) => {
+    const fields = classifySharedFields(schemas[src], schemas[dst]).fields;
     return Object.fromEntries(fields.filter((f) => f.group !== undefined).map((f) => [f.path, f.group]));
   };
   assertEquals(STATED_TOTAL_GROUP, "stated_total");

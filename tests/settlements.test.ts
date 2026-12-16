@@ -8,7 +8,8 @@
  * when the derivation got it wrong, and it is why an invoice can do and undo
  * perpetually with correct totals after every append.
  */
-import { assertEquals, assertThrows } from "@std/assert";
+import { assert, assertEquals, assertThrows } from "@std/assert";
+import { z } from "zod";
 import {
   CREDIT_NOTE_REASONS,
   CreateSettlementInput,
@@ -17,7 +18,6 @@ import {
   isSideSettlement,
   PURCHASE_CREDIT_REASONS,
   ReverseSettlementInput,
-  type Settlement,
   SETTLEMENT_CONTRACTS,
   settlementContract,
   type SettlementReasonType,
@@ -25,6 +25,7 @@ import {
   settlementReasonLegal,
   SettlementSchema,
   settlementSide,
+  SettlementTypeEnum,
   type SettlementTypeType,
   type Side,
   SIDE_COLLECTIONS,
@@ -39,6 +40,9 @@ import {
 } from "../src/utils/invoices.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 import type { InvoiceStatusType } from "../src/schemas/mod.ts";
+
+/** Every settlement type, parsed off the contract table's keys so each is typed as one. */
+const ALL_TYPES: SettlementTypeType[] = Object.keys(SETTLEMENT_CONTRACTS).map((k) => SettlementTypeEnum.parse(k));
 
 /**
  * The old `derivePaymentStatus(status, paid, due, credited)` argument order over
@@ -80,7 +84,7 @@ const S = (
   const type = o.type ?? "payment";
   return {
     type,
-    reason: o.reason ?? ("paid" as SettlementReasonType),
+    reason: o.reason ?? "paid",
     amount_cents: o.amount_cents ?? 0,
     ...refsFor(o.side ?? "receivable", type),
   };
@@ -88,7 +92,7 @@ const S = (
 
 /** The first reason `side` labels on `type` — a legal one by construction. */
 const firstReason = (side: Side, type: SettlementTypeType) =>
-  Object.keys(SIDE_CONTRACTS[side].settlement_reasons[type])[0] as SettlementReasonType;
+  SettlementReasonEnum.parse(Object.keys(SIDE_CONTRACTS[side].settlement_reasons[type])[0]);
 
 /**
  * A row that parses for ANY type on EITHER side, built from the contract and
@@ -124,7 +128,7 @@ function rowFor(side: Side, type: SettlementTypeType, overrides: Record<string, 
 
 /** A complete, valid receivable payment document. */
 const makeSettlement = (overrides: Record<string, unknown> = {}) =>
-  rowFor("receivable", (overrides.type as SettlementTypeType | undefined) ?? "payment", { amount_cents: 50_000, ...overrides });
+  rowFor("receivable", SettlementTypeEnum.parse(overrides.type ?? "payment"), { amount_cents: 50_000, ...overrides });
 
 /** A well-formed Xero id. */
 const XERO = "edf5d932-0000-4000-8000-000000000001";
@@ -134,7 +138,7 @@ const XERO = "edf5d932-0000-4000-8000-000000000001";
 Deno.test("getSettlementMultiplier is DERIVED from the contract, never declared", () => {
   // A type that must name what it reverses IS a retraction; one that must not IS
   // an application. Two facts that could disagree become one that cannot.
-  for (const type of Object.keys(SETTLEMENT_CONTRACTS) as SettlementTypeType[]) {
+  for (const type of ALL_TYPES) {
     const expected = SETTLEMENT_CONTRACTS[type].reverses === "required" ? -1 : 1;
     assertEquals(getSettlementMultiplier(type), expected, type);
   }
@@ -161,7 +165,7 @@ Deno.test("ten types, five pairs, no side in the name (ruling 44)", () => {
   // Every application has its reversal, and only reversals end in `_reversal`.
   for (const t of types) {
     if (t.endsWith("_reversal")) assertEquals(types.includes(t.slice(0, -"_reversal".length)), true, t);
-    assertEquals(SETTLEMENT_CONTRACTS[t as SettlementTypeType].reverses === "required", t.endsWith("_reversal"), t);
+    assertEquals(SETTLEMENT_CONTRACTS[SettlementTypeEnum.parse(t)].reverses === "required", t.endsWith("_reversal"), t);
   }
 });
 
@@ -207,7 +211,7 @@ Deno.test("settlementContract tolerates an unknown type rather than throwing", (
 });
 
 Deno.test("a reversal carries NO external id — it is a CFS event", () => {
-  for (const type of Object.keys(SETTLEMENT_CONTRACTS) as SettlementTypeType[]) {
+  for (const type of ALL_TYPES) {
     if (SETTLEMENT_CONTRACTS[type].reverses === "required") assertEquals(SETTLEMENT_CONTRACTS[type].xero_object, null, type);
   }
   // …and the applications that carry one say what it names.
@@ -234,7 +238,7 @@ Deno.test("an illegal (type, reason) pair is rejected", () => {
 
 Deno.test("only a type with a Xero counterpart may carry a xero_id", () => {
   for (const side of SIDES) {
-    for (const type of Object.keys(SETTLEMENT_CONTRACTS) as SettlementTypeType[]) {
+    for (const type of ALL_TYPES) {
       const r = SettlementSchema.safeParse(rowFor(side, type, { xero_id: XERO }));
       assertEquals(r.success, SETTLEMENT_CONTRACTS[type].xero_object !== null, `${side} ${type}`);
       if (!r.success) assertEquals(r.error.issues.map((i) => i.path.join(".")), ["xero_id"], `${side} ${type}`);
@@ -244,11 +248,11 @@ Deno.test("only a type with a Xero counterpart may carry a xero_id", () => {
 
 Deno.test("only a type moving money through an account may name one: a payment and a refund", () => {
   assertEquals(
-    (Object.keys(SETTLEMENT_CONTRACTS) as SettlementTypeType[]).filter((t) => SETTLEMENT_CONTRACTS[t].carries_ledger_account),
+    (ALL_TYPES).filter((t) => SETTLEMENT_CONTRACTS[t].carries_ledger_account),
     ["payment", "refund"],
   );
   for (const side of SIDES) {
-    for (const type of Object.keys(SETTLEMENT_CONTRACTS) as SettlementTypeType[]) {
+    for (const type of ALL_TYPES) {
       const r = SettlementSchema.safeParse(rowFor(side, type, { ledger_account: 1010 }));
       assertEquals(r.success, SETTLEMENT_CONTRACTS[type].carries_ledger_account, `${side} ${type}`);
       if (!r.success) assertEquals(r.error.issues.map((i) => i.path.join(".")), ["ledger_account"], `${side} ${type}`);
@@ -263,7 +267,7 @@ Deno.test("only a type moving money through an account may name one: a payment a
 
 Deno.test("origin is a fact about a LINKED Xero Payment: absent while unsynced, and on every other type", () => {
   for (const side of SIDES) {
-    for (const type of Object.keys(SETTLEMENT_CONTRACTS) as SettlementTypeType[]) {
+    for (const type of ALL_TYPES) {
       const isPayment = SETTLEMENT_CONTRACTS[type].xero_object === "payment";
       for (const origin of ["pushed", "linked"] as const) {
         const linked = SettlementSchema.safeParse(rowFor(side, type, { xero_id: isPayment ? XERO : null, origin }));
@@ -309,8 +313,8 @@ Deno.test("date is a Chicago INSTANT, not a start-of-day", () => {
   // A settlement is an event. Truncating to midnight would collapse a busy day's
   // settlements into a tie on the one axis bitemporal reporting needs ordered.
   const parsed = SettlementSchema.safeParse(makeSettlement());
-  assertEquals(parsed.success, true);
-  assertEquals((parsed.data as { date: string }).date, "2026-08-01T14:32:07.881-05:00", "the time of day was truncated");
+  assert(parsed.success);
+  assertEquals(parsed.data.date, "2026-08-01T14:32:07.881-05:00", "the time of day was truncated");
 });
 
 // ── The signed fold ──────────────────────────────────────────────
@@ -484,7 +488,7 @@ Deno.test("an untouched issued invoice stays issued", () => {
 // ── closure (api-cloudrun#1169) ──────────────────────────────────
 
 Deno.test("every BILLING-settling type feeds exactly one of a cents bucket and a count; a CREDIT one neither", () => {
-  const types = Object.keys(SETTLEMENT_CONTRACTS) as SettlementTypeType[];
+  const types = ALL_TYPES;
   for (const type of types) {
     const c = SETTLEMENT_CONTRACTS[type];
     switch (c.settles) {
@@ -516,16 +520,17 @@ Deno.test("close → reopen → close folds to 1, 0, 1 at every prefix", () => {
       S({ type: "closure", reason: "zero_total", side }),
     ];
     const expected = [1, 0, 1];
-    const statuses = ["paid", "issued", "paid"];
+    const statuses: InvoiceStatusType[] = ["paid", "issued", "paid"];
     for (let n = 1; n <= rows.length; n++) {
       const r = recomputeSettlementTotals(side, 0, rows.slice(0, n));
       assertEquals(r.closure_count, expected[n - 1], `${side} prefix ${n}`);
       assertEquals([r.amount_paid_cents, r.amount_credited_cents, r.amount_void_cents, r.amount_due_cents], [0, 0, 0, 0]);
       assertEquals(r.breakdown, {});
-      const doc = { status: "issued" as InvoiceStatusType, totals: { total_cents: 0, ...r } };
+      const issued: InvoiceStatusType = "issued";
+      const doc = { status: issued, totals: { total_cents: 0, ...r } };
       assertEquals(deriveInvoiceStatus(doc), statuses[n - 1], `${side} prefix ${n}`);
       // R1: closed ⟺ frozen, with nothing cached — reopening unfreezes.
-      assertEquals(invoiceIsFrozen({ status: statuses[n - 1] as InvoiceStatusType, totals: r }), expected[n - 1] > 0);
+      assertEquals(invoiceIsFrozen({ status: statuses[n - 1], totals: r }), expected[n - 1] > 0);
     }
   }
 });
@@ -616,7 +621,7 @@ Deno.test("SettlementSchema enforces the refund contract", async (t) => {
     // below), so each refusal here is the credit and nothing else.
     for (const side of SIDES) {
       const credit = { collection: SIDE_COLLECTIONS[side].credit, uid: NOTE, label: null };
-      for (const type of Object.keys(SETTLEMENT_CONTRACTS) as SettlementTypeType[]) {
+      for (const type of ALL_TYPES) {
         if (SETTLEMENT_CONTRACTS[type].draws_credit) continue;
         const r = SettlementSchema.safeParse(rowFor(side, type, { credit }));
         assertEquals(r.success, false, `${side} ${type}`);
@@ -627,7 +632,7 @@ Deno.test("SettlementSchema enforces the refund contract", async (t) => {
 });
 
 Deno.test("draws_credit is exactly credit, refund and their reversals", () => {
-  const types = Object.keys(SETTLEMENT_CONTRACTS) as SettlementTypeType[];
+  const types = ALL_TYPES;
   assertEquals(
     types.filter((t) => SETTLEMENT_CONTRACTS[t].draws_credit).sort(),
     ["credit", "credit_reversal", "refund", "refund_reversal"],
@@ -676,7 +681,7 @@ Deno.test("a voided note folds to its total — it voids only with nothing live"
 
 Deno.test("rowFor parses for every settlement type on both sides — the fixture the refusals rest on", () => {
   for (const side of SIDES) {
-    for (const type of Object.keys(SETTLEMENT_CONTRACTS) as SettlementTypeType[]) {
+    for (const type of ALL_TYPES) {
       const r = SettlementSchema.safeParse(rowFor(side, type));
       assertEquals(r.success, true, `${side} ${type}: ${JSON.stringify(r.error?.issues)}`);
     }
@@ -695,7 +700,7 @@ Deno.test("every reason is legal on at least one side, and labelled wherever it 
   }
   // Against the ENUM's own members, not the table: a member no side labels is a
   // reason no row can ever carry.
-  const members = (SettlementReasonEnum as unknown as { options: string[] }).options;
+  const members = (z.toJSONSchema(SettlementReasonEnum).enum ?? []).map(String);
   assertEquals(members.length > 0, true, "the enum is readable");
   assertEquals([...legal].sort(), [...members].sort());
 });
@@ -758,8 +763,8 @@ Deno.test("SettlementSchema keeps the two sides disjoint", async (t) => {
 
 Deno.test("the narrowing guards partition the journal by side and role", () => {
   for (const side of SIDES) {
-    for (const type of Object.keys(SETTLEMENT_CONTRACTS) as SettlementTypeType[]) {
-      const s = SettlementSchema.parse(rowFor(side, type)) as Settlement;
+    for (const type of ALL_TYPES) {
+      const s = SettlementSchema.parse(rowFor(side, type));
       assertEquals(settlementSide(s), side, `${side} ${type}`);
       for (const other of SIDES) assertEquals(isSideSettlement(other, s), other === side, `${side} ${type}`);
       assertEquals(isBillingSettlement(side, s), SETTLEMENT_CONTRACTS[type].settles === "billing", `${side} ${type}`);
@@ -797,7 +802,7 @@ Deno.test("the payable fold: the same fold, over bill rows", () => {
 Deno.test("each fold REFUSES the other side's rows rather than skipping them", async (t) => {
   // Every type, on every side, against both folds — so a row lands in exactly one.
   for (const rowSide of SIDES) {
-    for (const type of Object.keys(SETTLEMENT_CONTRACTS) as SettlementTypeType[]) {
+    for (const type of ALL_TYPES) {
       const c = SETTLEMENT_CONTRACTS[type];
       const row = [S({ type, reason: firstReason(rowSide, type), amount_cents: 0, side: rowSide })];
       await t.step(`${rowSide} ${type}`, () => {
@@ -852,8 +857,8 @@ Deno.test("CreateSettlementInput: one route for both sides", async (t) => {
       amount_cents: 100,
       ...common,
     });
-    assertEquals(r.success, true);
-    assertEquals((r.data as { billing: unknown }).billing, { collection: "invoices", uid: INV });
+    assert(r.success && "billing" in r.data);
+    assertEquals(r.data.billing, { collection: "invoices", uid: INV });
   });
   await t.step("a reason illegal on the target's side is a 400", () => {
     refused({ type: "payment", billing: { collection: "purchase-bills", uid: BILL }, reason: "unspecified", amount_cents: 1, ...common }, "reason");

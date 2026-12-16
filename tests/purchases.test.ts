@@ -330,10 +330,9 @@ const SUPPLIER = { uid: "testsupp100000000000", name: "Baycom" };
  * among them. `over.items` names the lines; `over.rows` replaces the whole
  * array (a test planting a bad row); `over.destinations` replaces the pairs.
  */
-function purchase(over: Record<string, unknown> = {}) {
-  const { items: lines = [line()], rows, ...rest } = over as { items?: unknown[]; rows?: unknown[] };
-  const items = (lines as PurchaseItem[]);
-  const hasHire = items.some((i) => (i as { type?: string })?.type === "rental");
+function purchase(over: Record<string, unknown> & { items?: PurchaseItem[]; rows?: unknown[] } = {}) {
+  const { items = [line()], rows, ...rest } = over;
+  const hasHire = items.some((i) => i.type === "rental");
   return {
     uid: "testpurch10000000000",
     number: 1,
@@ -396,10 +395,11 @@ Deno.test("PurchaseSchema accepts every arm on ONE purchase — the kind is per 
 
 Deno.test("PurchaseSchema: the retired custody buckets and line status are refused on a stored line (C8)", () => {
   for (const [key, value] of [["quantity_received", 0], ["status", "open"], ["expected_date", null]] as const) {
-    assertEquals(issuePaths(PurchaseSchema, withItems([{ ...line(), [key]: value } as PurchaseSaleItem])), ["items.1"], `buy with ${key}`);
+    assertEquals(issuePaths(PurchaseSchema, withItems([{ ...line(), [key]: value }])), ["items.1"], `buy with ${key}`);
   }
-  assertEquals(issuePaths(PurchaseSchema, withItems([{ ...hireLine(), quantity_returned: 0 } as PurchaseRentalItem])), ["items.1"]);
-  const legacy = { ...purchase(), store: { uid: "teststore10000000000", name: "Main" } } as Record<string, unknown>;
+  // @ts-expect-error a retired key is the refused input under test
+  assertEquals(issuePaths(PurchaseSchema, withItems([{ ...hireLine(), quantity_returned: 0 }])), ["items.1"]);
+  const legacy: Record<string, unknown> = { ...purchase(), store: { uid: "teststore10000000000", name: "Main" } };
   delete legacy.uid_store;
   assertEquals(issuePaths(PurchaseSchema, legacy), ["uid_store", ""]);
 });
@@ -408,8 +408,10 @@ Deno.test("PurchaseSchema: a line states no billed count — quantity_billed is 
   // What a line has billed is the fold over its bills and credits. The corpus was
   // purged in the G1 window, so the strict line arms refuse the key now.
   assertEquals(issuePaths(PurchaseSchema, withItems([line({ quantity: 2 })])), []);
-  assert(issuePaths(PurchaseSchema, withItems([{ ...line(), quantity_billed: 0 } as PurchaseItem])).length > 0, "a buy line refuses the deleted key");
-  assert(issuePaths(PurchaseSchema, withItems([{ ...freight(), quantity_billed: null } as PurchaseItem])).length > 0, "a charge line refuses it too");
+  // @ts-expect-error a deleted key is the refused input under test
+  assert(issuePaths(PurchaseSchema, withItems([{ ...line(), quantity_billed: 0 }])).length > 0, "a buy line refuses the deleted key");
+  // @ts-expect-error a deleted key is the refused input under test
+  assert(issuePaths(PurchaseSchema, withItems([{ ...freight(), quantity_billed: null }])).length > 0, "a charge line refuses it too");
 });
 
 Deno.test("PurchaseSchema: one product may sit on two items (D2), in two groups (W4K); row identity is the PATH", () => {
@@ -508,8 +510,8 @@ Deno.test("PurchaseSchema: every line sits under a destination divider its pair 
 Deno.test("PurchaseSchema: ledger_account is constrained per arm (D4)", () => {
   // buy → an inventory asset account; subrent → Direct Costs; charge → any.
   assertEquals(issuePaths(PurchaseSchema, withItems([line({ ledger_account: 1400 })])), []);
-  assertEquals(issuePaths(PurchaseSchema, withItems([line({ ledger_account: 5100 as never })])), ["items.1.ledger_account"]);
-  assertEquals(issuePaths(PurchaseSchema, withItems([hireLine({ ledger_account: 1999 as never })])), ["items.1.ledger_account"]);
+  assertEquals(issuePaths(PurchaseSchema, withItems([line({ ledger_account: 5100 })])), ["items.1.ledger_account"]);
+  assertEquals(issuePaths(PurchaseSchema, withItems([hireLine({ ledger_account: 1999 })])), ["items.1.ledger_account"]);
   assertEquals(issuePaths(PurchaseSchema, withItems([freight({ ledger_account: 6100 })])), []);
 });
 
@@ -519,20 +521,22 @@ Deno.test("COA_ASSET_CODES names exactly XERO_ASSET_ACCOUNTS' codes", () => {
 
 Deno.test("PurchaseSchema: each arm carries exactly its own members — a buy cannot hold a hire, a subrent cannot hold landed costs", () => {
   for (const [key, value] of [["dates", HIRE], ["uid_orders", []]] as const) {
-    assertEquals(issuePaths(PurchaseSchema, withItems([{ ...line(), [key]: value } as PurchaseSaleItem])), ["items.1"], `buy with ${key}`);
+    assertEquals(issuePaths(PurchaseSchema, withItems([{ ...line(), [key]: value }])), ["items.1"], `buy with ${key}`);
   }
-  assertEquals(issuePaths(PurchaseSchema, withItems([{ ...hireLine(), landed_costs: [] } as PurchaseRentalItem])), ["items.1"]);
+  // @ts-expect-error a key the arm does not declare is the input under test
+  assertEquals(issuePaths(PurchaseSchema, withItems([{ ...hireLine(), landed_costs: [] }])), ["items.1"]);
   // The hire window and `auto_link` are retired from the line (one-document-model Phase 3).
   for (const [key, value] of [["dates", HIRE], ["auto_link", false]] as const) {
-    assertEquals(issuePaths(PurchaseSchema, withItems([{ ...hireLine(), [key]: value } as PurchaseRentalItem])), ["items.1"], `subrent with ${key}`);
+    assertEquals(issuePaths(PurchaseSchema, withItems([{ ...hireLine(), [key]: value }])), ["items.1"], `subrent with ${key}`);
   }
   for (const key of ["uid_orders", "price"] as const) {
-    const without = { ...hireLine() } as Record<string, unknown>;
+    const without: Record<string, unknown> = { ...hireLine() };
     delete without[key];
     assertEquals(issuePaths(PurchaseSchema, withItems([hireLine()], { items: [without] })).includes(`items.1.${key}`), true, `subrent without ${key}`);
   }
-  const noLanded = { ...line() } as Record<string, unknown>;
+  const noLanded: Record<string, unknown> = { ...line() };
   delete noLanded.landed_costs;
+  // @ts-expect-error a line missing a required key is the input under test
   assertEquals(issuePaths(PurchaseSchema, purchase({ items: [noLanded] })), ["items.1.landed_costs"]);
 });
 
@@ -591,7 +595,8 @@ Deno.test("PurchaseSchema: a line's price money is what its stated amount gives 
   assertEquals(issuePaths(PurchaseSchema, off({ subtotal_cents: 45_000 })), ["items.1.price.subtotal_cents"]);
   assertEquals(issuePaths(PurchaseSchema, off({ total_cents: 45_001 })), ["items.1.price.total_cents"]);
   const { total_cents: _t, ...missing } = discounted.price;
-  assertEquals(issuePaths(PurchaseSchema, withItems([{ ...discounted, price: missing as typeof discounted.price }], total)), [
+  // @ts-expect-error a price missing its total is the refused input under test
+  assertEquals(issuePaths(PurchaseSchema, withItems([{ ...discounted, price: missing }], total)), [
     "items.1.price.total_cents",
   ]);
 });
@@ -632,7 +637,7 @@ Deno.test("PurchaseSchema: all three mirrors and `query_by_bills` are required, 
   assertEquals(issuePaths(PurchaseSchema, purchase()), []);
   // `bills`, `credits` and `query_by_credits` since the 6e-0a backfill (ruling 32).
   for (const key of ["query_by_products", "query_by_orders", "query_by_item_types", "query_by_bills", "bills", "credits", "query_by_credits"]) {
-    const doc = purchase() as Record<string, unknown>;
+    const doc: Record<string, unknown> = purchase();
     delete doc[key];
     assertEquals(issuePaths(PurchaseSchema, doc), [key]);
   }
@@ -690,7 +695,8 @@ Deno.test("the item-type switches are exhaustive over PURCHASE_ITEM_TYPES", () =
   for (const type of PURCHASE_ITEM_TYPES) {
     purchaseItemProduct(one[type]);
   }
-  assertThrows(() => purchaseItemProduct({ ...line(), type: "lease" } as unknown as PurchaseItem));
+  // @ts-expect-error an unknown item type is the input under test
+  assertThrows(() => purchaseItemProduct({ ...line(), type: "lease" }));
 });
 
 // ── item inputs ──────────────────────────────────────────────────────
@@ -907,8 +913,8 @@ const docPair = { uid_source: P, ...purchasePair(D) };
  * A bill product item billing PO item `iuid(1)` — AT its path under the
  * purchase divider, with its uid (one-document-model Phase 3).
  */
-const billItem = (over: Record<string, unknown> = {}) => {
-  const uid = (over.uid as string | undefined) ?? lid(1);
+const billItem = (over: { uid?: string; [key: string]: unknown } = {}) => {
+  const uid = over.uid ?? lid(1);
   return withPayableMoney({
     ...billProductLine({
       type: "sale",
@@ -929,8 +935,8 @@ const billItem = (over: Record<string, unknown> = {}) => {
 };
 
 /** A bill charge item — document-only: at a path the purchase does not carry. */
-const billDirect = (over: Record<string, unknown> = {}) => {
-  const uid = (over.uid as string | undefined) ?? `custom-${lid(201)}`;
+const billDirect = (over: { uid?: string; [key: string]: unknown } = {}) => {
+  const uid = over.uid ?? `custom-${lid(201)}`;
   return withPayableMoney({
     ...billServiceLine({
       uid,
@@ -957,8 +963,8 @@ const billDirect = (over: Record<string, unknown> = {}) => {
 const BILL_BREAKDOWN = { subtotal_cents: 0, subtotal_discounted_cents: 0, discount_amount_cents: 0, taxes: [], transaction_fees: [] };
 const BILL_SETTLED = { total_cents: 140985, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 140985 };
 
-function bill(over: Record<string, unknown> = {}) {
-  const { items: lines = [billItem()], rows, totals, ...rest } = over as { items?: unknown[]; rows?: unknown[]; totals?: Record<string, unknown> };
+function bill(over: Record<string, unknown> & { items?: unknown[]; rows?: unknown[]; totals?: typeof BILL_SETTLED & { closure_count?: number } } = {}) {
+  const { items: lines = [billItem()], rows, totals, ...rest } = over;
   return {
     uid: "testbill100000000000",
     number: 1,
@@ -979,7 +985,7 @@ function bill(over: Record<string, unknown> = {}) {
     destinations: [docPair],
     totals: {
       ...BILL_BREAKDOWN,
-      ...((totals ?? BILL_SETTLED) as typeof BILL_SETTLED & { closure_count?: number }),
+      ...(totals ?? BILL_SETTLED),
     },
     uid_thread: "thread10000000000000",
     version: 0,
@@ -1045,7 +1051,8 @@ Deno.test("PurchaseBillSchema: a replacement item names its record (a mark_lost 
   });
   assertEquals(issuePaths(PurchaseBillSchema, bill({ items: [billItem(), loss], totals: T_WITH_FREIGHT })), []);
   // The record is what makes it a replacement: required there…
-  const { out_of_service: _r, ...unnamed } = loss as Record<string, unknown>;
+  const unnamed: Record<string, unknown> = { ...loss };
+  delete unnamed.out_of_service;
   assertEquals(issuePaths(PurchaseBillSchema, bill({ items: [billItem(), unnamed], totals: T_WITH_FREIGHT })), [
     "items.3.out_of_service",
   ]);
@@ -1272,7 +1279,8 @@ Deno.test("PurchaseBillSchema: every line states `price`; `units` and `dates` ar
 Deno.test("invoiceIsFrozen on a bill: money settled ≠ 0, by VALUE — reversed to zero unfreezes; xero_id is no term", () => {
   const t = (over: Record<string, number>, status: "issued" | "void" = "issued") => ({ status, totals: { ...bill().totals, ...over } });
   assertEquals(invoiceIsFrozen(t({})), false);
-  assertEquals(invoiceIsFrozen({ ...t({}), xero_id: XERO_ID } as never), false);
+  // @ts-expect-error `xero_id` is no term of the rule, which is what the case shows
+  assertEquals(invoiceIsFrozen({ ...t({}), xero_id: XERO_ID }), false);
   assertEquals(invoiceIsFrozen(t({ amount_paid_cents: 1, amount_due_cents: 140984 })), true);
   assertEquals(invoiceIsFrozen(t({ amount_credited_cents: 1, amount_due_cents: 140984 })), true);
   assertEquals(invoiceIsFrozen(t({ amount_void_cents: 140985, amount_due_cents: 0 }, "void")), true);
@@ -1334,8 +1342,8 @@ Deno.test("classifySharedFields(PurchaseSchema, bill/credit) is fail-closed — 
 /** A supplier credit's totals for a total of `cents` (the AR note's shape, ruling 105). */
 const creditTotals = (cents: number) => ({ subtotal_cents: cents, subtotal_discounted_cents: cents, discount_amount_cents: 0, taxes: [], total_cents: cents });
 
-function credit(over: Record<string, unknown> = {}) {
-  const { items: lines = [billItem({ quantity: 1, amount_cents: 46995 })], total_cents, ...rest } = over as { items?: unknown[]; total_cents?: number };
+function credit(over: Record<string, unknown> & { items?: { type: string }[]; total_cents?: number } = {}) {
+  const { items: lines = [billItem({ quantity: 1, amount_cents: 46995 })], total_cents, ...rest } = over;
   return {
     uid: "testcred100000000000",
     number: 1,
@@ -1349,7 +1357,7 @@ function credit(over: Record<string, unknown> = {}) {
     date: "2026-10-01T00:00:00.000-05:00",
     date_fs: mockTimestamp,
     reference: null,
-    items: lines.length === 0 ? [] : asCreditRows([scope, docDivider, ...lines] as { type: string }[]),
+    items: lines.length === 0 ? [] : asCreditRows([scope, docDivider, ...lines]),
     destinations: lines.length === 0 ? [] : [docPair],
     totals: creditTotals(total_cents ?? 46995),
     remaining_credit_cents: 46995,
@@ -1370,14 +1378,14 @@ Deno.test("a $0 bill closes and reopens as a count", () => {
   const count = (rows: (typeof close | typeof reopen)[]) => recomputeSettlementTotals("payable", 0, rows).closure_count;
   assertEquals([count([close]), count([close, reopen]), count([close, reopen, close])], [1, 0, 1]);
   const zero = (closure_count: number, status: "issued" | "paid") =>
-    bill({
+    ({
       status,
       totals: { total_cents: 0, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 0, closure_count },
     });
-  assertEquals(deriveInvoiceStatus(zero(1, "issued") as never), "paid");
-  assertEquals(deriveInvoiceStatus(zero(0, "paid") as never), "issued");
-  assertEquals(invoiceIsFrozen(zero(1, "paid") as never), true, "a closed bill freezes as a paid one does");
-  assertEquals(invoiceIsFrozen(zero(0, "issued") as never), false, "reopening unfreezes, with no flag");
+  assertEquals(deriveInvoiceStatus(zero(1, "issued")), "paid");
+  assertEquals(deriveInvoiceStatus(zero(0, "paid")), "issued");
+  assertEquals(invoiceIsFrozen(zero(1, "paid")), true, "a closed bill freezes as a paid one does");
+  assertEquals(invoiceIsFrozen(zero(0, "issued")), false, "reopening unfreezes, with no flag");
 });
 
 Deno.test("PurchaseBillSchema: the stored status is the derivation's, and void is what the stamp and the money say", () => {
@@ -1414,21 +1422,21 @@ Deno.test("PurchaseCreditSchema: a line naming a bill row sits under that bill's
       price: { ...flatDocPrice, counts: [] },
       ...over,
     });
-  const rows = (line: unknown) => asCreditRows([billing, { ...scope, path: [BILL, P] }, { ...docDivider, path: [BILL, P, D] }, line] as { type: string }[]);
-  const sources = derivePurchaseCreditSources(P, [pointed()] as never);
+  const rows = (line: { type: string }) => asCreditRows([billing, { ...scope, path: [BILL, P] }, { ...docDivider, path: [BILL, P, D] }, line]);
+  const sources = derivePurchaseCreditSources(P, [pointed()]);
   assertEquals(sources.query_by_sources, [`purchases:${P}`, `purchase-bills:${BILL}`]);
-  const doc = (line: unknown) => ({ ...credit(), items: rows(line), ...sources });
+  const doc = (line: { type: string }) => ({ ...credit(), items: rows(line), ...sources });
   assertEquals(issuePaths(PurchaseCreditSchema, doc(pointed())), []);
   // The pointer's document is the row's billing divider.
   assertEquals(issuePaths(PurchaseCreditSchema, doc(pointed({ uid_billing: "testbill200000000000" }))).includes("items.3.path"), true);
   // Both or neither.
-  const { path_billing_item: _p, ...half } = pointed() as Record<string, unknown>;
+  const { path_billing_item: _p, ...half } = pointed();
   assertEquals(issuePaths(PurchaseCreditSchema, doc(half)).includes("items.3.path_billing_item"), true);
   // A whole-unit credit of a flat row states no time of its own; `[flat 1/1]` would read as time.
   const flatTime = pointed({ price: { ...flatPrice, counts: [{ rate_key: "flat", num: 1, den: 1 }] } });
   assertEquals(issuePaths(PurchaseCreditSchema, doc(flatTime)).includes("items.3.price.counts"), true);
   // The key and the pointer read through the billing level.
-  assertEquals(purchaseLineKeyOf(pointed() as never), [P, D, lid(1)].join("/"));
+  assertEquals(purchaseLineKeyOf(pointed()), [P, D, lid(1)].join("/"));
   // The H1 pair is gone: a stored line still carrying it is refused, not read.
   assertEquals(issuePaths(PurchaseCreditSchema, doc(pointed({ uid_purchase_bill: BILL }))).includes("items.3"), true);
   // A bill holds neither a billing divider nor the new pointer.
@@ -1463,7 +1471,7 @@ Deno.test("PurchaseBillSchema: the invoice's breakdown keys are required beside 
 Deno.test("PurchaseCreditSchema: sources are derived from the lines; a bill line credits nothing", () => {
   const BILL = "testbill100000000000";
   const named = billItem({ quantity: 1, amount_cents: 46995, uid_billing: BILL, path_billing_item: billItem().path, price: { ...flatPrice, counts: [] } });
-  const sources = derivePurchaseCreditSources(P, [named] as never);
+  const sources = derivePurchaseCreditSources(P, [named]);
   assertEquals(sources.query_by_sources, [`purchases:${P}`, `purchase-bills:${BILL}`]);
   assertEquals(issuePaths(PurchaseCreditSchema, credit({ sources: [], query_by_sources: [] })).includes("sources"), true);
   assertEquals(issuePaths(PurchaseBillSchema, bill({ items: [named] })).includes("items"), true, "a bill line credits nothing");
@@ -1475,16 +1483,16 @@ Deno.test("reverses_billing: every supplier credit LINE row states it; a bill li
   assertEquals(issuePaths(PurchaseCreditSchema, credit({ items: [creditLine(false)] })), [], "control: false");
   // Absent is refused at the row's own key — on the line only, never on a divider.
   const absent = credit({ items: [creditLine(true)] });
-  const bare: Record<string, unknown> = { ...(absent.items[2] as Record<string, unknown>) };
+  const bare: Record<string, unknown> = { ...absent.items[2] };
   delete bare.reverses_billing;
-  absent.items[2] = bare as unknown as typeof absent.items[2];
-  assertEquals(issuePaths(PurchaseCreditSchema, absent), ["items.2.reverses_billing"]);
+  const withBare = { ...absent, items: absent.items.map((row, i) => i === 2 ? bare : row) };
+  assertEquals(issuePaths(PurchaseCreditSchema, withBare), ["items.2.reverses_billing"]);
   // A kit header is a line row too: the writer stamps it, so the refine requires it.
   const header = credit({ items: [creditLine(true)] });
-  const headerRow: Record<string, unknown> = { ...(header.items[2] as Record<string, unknown>), ledger_account: null };
+  const headerRow: Record<string, unknown> = { ...header.items[2], ledger_account: null };
   delete headerRow.reverses_billing;
-  header.items[2] = headerRow as unknown as typeof header.items[2];
-  assertEquals(issuePaths(PurchaseCreditSchema, header).includes("items.2.reverses_billing"), true, "a bare kit header is refused");
+  const withHeader = { ...header, items: header.items.map((row, i) => i === 2 ? headerRow : row) };
+  assertEquals(issuePaths(PurchaseCreditSchema, withHeader).includes("items.2.reverses_billing"), true, "a bare kit header is refused");
   // Each line arm carries it, not just the product arm.
   const freight = billDirect({ name: "Freight credit", ledger_account: 5000, amount_cents: 2000, reverses_billing: false });
   assertEquals(issuePaths(PurchaseCreditSchema, credit({ items: [freight], total_cents: 2000, remaining_credit_cents: 2000 })), []);
@@ -1714,7 +1722,7 @@ Deno.test("expandPurchaseItems: a pack becomes its stocked component at ×N, car
   const result = expandPurchaseItems([buy("118", 12, 36_000)], CATALOG);
   assertEquals(result, { ok: true, items: [buy("410", 480, 36_000)] });
   assert(result.ok);
-  const [row] = result.items as { uid: string; path: string[] }[];
+  const [row] = result.items;
   assertEquals([row.uid, row.path], ["410", [PAIR_A, "410"]]);
 });
 
@@ -1737,7 +1745,9 @@ Deno.test("expandPurchaseItems: an optional component is not part of the pack", 
 Deno.test("expandPurchaseItems: the ratio ceils once in integers — 0.07 × 100 is 7, not 8", () => {
   const result = expandPurchaseItems([buy("frac", 100, 100)], CATALOG);
   assert(result.ok);
-  assertEquals((result.items[0] as { quantity: number }).quantity, 7);
+  const [row] = result.items;
+  assert("quantity" in row);
+  assertEquals(row.quantity, 7);
 });
 
 // The expansion does not merge (D2). Keyed by product (W4K), the two rows share a path, which the

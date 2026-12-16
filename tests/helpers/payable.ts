@@ -43,7 +43,8 @@ export function payablePrice(
   amountCents: number,
   opts: { discount?: DiscountType | null; taxes?: PriceModifierType[]; formula?: PriceFormulaRef } = {},
 ) {
-  return { ...payableDocPrice(amountCents, opts), replacement_cents: null as number | null };
+  const replacement_cents: number | null = null;
+  return { ...payableDocPrice(amountCents, opts), replacement_cents };
 }
 
 /**
@@ -59,12 +60,12 @@ export function payableDocPrice(
   const formula = opts.formula ?? FIXED_REF;
   return {
     price_formula: formula,
-    rates: [] as never[],
+    rates: [],
     discount,
     taxes,
     // The meter's own output (ruling 108): a flat line's one tier; a time line
     // states its own counts where it has any.
-    counts: (formula.basis === "time" ? [] : [{ rate_key: "flat", num: 1, den: 1 }]) as TierCountType[],
+    counts: formula.basis === "time" ? ([] satisfies TierCountType[]) : [{ rate_key: "flat", num: 1, den: 1 }] satisfies TierCountType[],
     // A time line states no gross: `null`, never absent (ruling 204).
     stated_cents: formula.basis === "time" ? null : amountCents + (discount?.amount_cents ?? 0),
     subtotal_cents: amountCents + (discount?.amount_cents ?? 0),
@@ -80,11 +81,12 @@ export function payableDocPrice(
  * `price` is returned as it is (a test dropping the key on purpose).
  */
 export function withPayableMoney<T>(line: T): T {
-  const l = line as unknown as { amount_cents?: number | null; price?: Record<string, unknown> };
+  // cast: T is generic over every payable arm; the three keys read below are stated by each
+  const l = line as unknown as { amount_cents?: number | null; price?: { discount?: DiscountType | null; taxes?: PriceModifierType[]; price_formula?: PriceFormulaRef } & Record<string, unknown> };
   if (!l.price) return line;
-  const discount = (l.price.discount ?? null) as DiscountType | null;
-  const taxes = (l.price.taxes ?? []) as PriceModifierType[];
-  const formula = (l.price.price_formula ?? FIXED_REF) as PriceFormulaRef;
+  const discount = l.price.discount ?? null;
+  const taxes = l.price.taxes ?? [];
+  const formula = l.price.price_formula ?? FIXED_REF;
   const money = payableDocPrice(l.amount_cents ?? 0, { discount, taxes, formula });
   return {
     ...line,
@@ -95,7 +97,7 @@ export function withPayableMoney<T>(line: T): T {
       subtotal_discounted_cents: money.subtotal_discounted_cents,
       total_cents: money.total_cents,
     },
-  } as T;
+  } as T; // cast: the spread of a generic T loses T; only four price keys change
 }
 
 /** The store endpoint every default purchase pair names (one-document-model Phase 3). */
@@ -126,6 +128,7 @@ export function hireDates(window: { start: string; end: string | null } | null) 
   const start = window?.start ?? null;
   const end = window?.end ?? null;
   const at = (iso: string | null) => (iso === null ? null : tsAt(iso));
+  const days_active: number | null = null;
   const dates = {
     delivery_start: start,
     delivery_start_fs: at(start),
@@ -135,7 +138,7 @@ export function hireDates(window: { start: string; end: string | null } | null) 
     collection_start_fs: at(end),
     collection_end: end,
     collection_end_fs: at(end),
-    days_active: null as number | null,
+    days_active,
     charge_windows: start !== null && end !== null ? [{ start, end }] : null,
   };
   return canonicalChargeWindows(dates, []);
@@ -251,12 +254,14 @@ export function payableLine<K extends keyof PayableLineByType>(
   pair: string = DEFAULT_PAYABLE_PAIR,
 ): PayableLineByType[K] {
   const seed = SEED[type];
-  const uid = (over.uid as string | undefined) ?? seed.uid;
+  const uid = typeof over.uid === "string" ? over.uid : seed.uid;
   const base = getTestDoc(
+    // cast: SEED holds one schema per arm; the generic K cannot pick the member
     seed.schema as typeof PurchaseSaleItemSchema,
     // A flat price at zero: the stated gross and the meter's `[flat 1/1]` are
     // cross-field refines, which the structural seed cannot derive.
+    // cast: the overrides are arm-specific; the seed's own parse is the check
     { uid: seed.uid, path: [pair, seed.uid], ledger_account: seed.ledger_account, amount_cents: 0, price: payablePrice(0), ...(seed.extra ?? {}) } as never,
-  ) as unknown as PayableLineByType[K];
-  return withPayableMoney({ ...base, uid, path: [pair, uid], ...over } as PayableLineByType[K]);
+  ) as unknown as PayableLineByType[K]; // cast: the parsed arm is PayableLineByType[K] by construction of SEED
+  return withPayableMoney({ ...base, uid, path: [pair, uid], ...over } as PayableLineByType[K]); // cast: spread of a generic loses K
 }

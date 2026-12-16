@@ -159,7 +159,7 @@ Deno.test("priceCreditNote (AR time): taxed on the credit's net, and a flat (per
       taxes: [{ uid: "t" }],
     },
   };
-  const pct = { uid: "t", name: "Rental Tax", rate: 15, type: "percent" as const } as Parameters<typeof priceCreditNote>[1][number];
+  const pct = { uid: "t", name: "Rental Tax", rate: 15, type: "percent" as const };
   const r = priceCreditNote(
     [{ line, quantity: 3, credited: { quantity: 0, amount_cents: 0, counts: [] }, credited_counts: [tier("week", 4, 5)] }],
     [pct],

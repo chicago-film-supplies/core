@@ -228,12 +228,12 @@ Deno.test("resolveRenderParams strict: unknown param throws RenderParamError (â†
     RenderParamError,
     "unknown render param",
   );
-  assertEquals((err as RenderParamError).status, 422);
+  assertEquals(err.status, 422);
 });
 
 Deno.test("resolveRenderParams: wrong type throws", () => {
   assertThrows(
-    () => resolveRenderParams(decls, { include_terms: true, show_prices: "yes" as unknown as boolean }),
+    () => resolveRenderParams(decls, { include_terms: true, show_prices: "yes" }),
     RenderParamError,
     "must be a boolean",
   );

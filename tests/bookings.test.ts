@@ -302,8 +302,9 @@ Deno.test("calculateBookingBreakdown: an out-of-vocabulary status returns zeros,
   // `template-helpers.generated.ts` exposes this to Eta templates, which pass
   // runtime-unchecked arguments — so the lookup is indexed defensively. The cast
   // is the point of the test: it reproduces what an Eta caller can actually do.
-  const bogus = "part_staged" as OrderStatusType; // a BOOKING status, not an order one
-  assertEquals(calculateBookingBreakdown(bogus, "rental", 10, sample({ committed: 10 })), emptyBookingsBreakdown());
+  // "part_staged" is a BOOKING status, not an order one.
+  // @ts-expect-error an Eta caller can pass a status outside the vocabulary
+  assertEquals(calculateBookingBreakdown("part_staged", "rental", 10, sample({ committed: 10 })), emptyBookingsBreakdown());
 });
 
 Deno.test("calculateBookingBreakdown: each call returns a fresh object", () => {

@@ -1,11 +1,23 @@
 import { assert, assertEquals } from "@std/assert";
+import type { z } from "zod";
 import { fdwPrice, fixedPrice } from "./helpers/formulas.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
 import { ACCEPTS_PAYMENT_STATUSES, canOperatorTransition, CreateInvoiceInput, INVOICE_STATUS_CONTRACTS, InvoiceDocLineItem, InvoiceDocOrderItem, InvoiceItemInputLine, InvoiceSchema, type InvoiceStatusType, LIVE_IN_XERO_STATUSES, REACHED_XERO_STATUSES, SETTLED_STATUSES, UpdateInvoiceInput } from "../src/schemas/invoice.ts";
 import { deriveInvoiceStatus } from "../src/utils/invoices.ts";
-import { unplacedEndpoints } from "../src/schemas/mod.ts";
+import { InvoiceStatusEnum, unplacedEndpoints } from "../src/schemas/mod.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 import { invoiceLine, invoiceLineInput } from "./helpers/lines.ts";
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** A schema's internal def, read for only the keys these tests look at. */
+const defOf = (schema: z.ZodType): { type: string; shape?: Record<string, z.ZodType>; innerType?: z.ZodType } => schema._zod.def;
+/** An object schema's shape, through one wrapper (a refine or pipe) when it has one. */
+const shapeOf = (schema: z.ZodType): Record<string, z.ZodType> => {
+  const def = defOf(schema);
+  const shape = def.shape ?? (def.innerType === undefined ? undefined : defOf(def.innerType).shape);
+  assert(shape, "the schema is an object schema, possibly wrapped once");
+  return shape;
+};
 
 /**
  * The old `derivePaymentStatus(status, paid, due, credited)` argument order over
@@ -219,7 +231,7 @@ Deno.test("InvoiceSchema rejects a null or absent subject", () => {
   // its `getInitialValues` base, so the key exists at RUNTIME and not in the
   // literal's inferred TYPE. A destructure would not compile, and — more to the
   // point — would not have removed anything.
-  const withoutKey = { ...validInvoice } as Record<string, unknown>;
+  const withoutKey: Record<string, unknown> = { ...validInvoice };
   delete withoutKey.subject;
   assertEquals(InvoiceSchema.safeParse(withoutKey).success, false, "an absent `subject` key must be refused");
 
@@ -681,12 +693,14 @@ Deno.test("UpdateInvoiceInput: a line ships back with its stored extras", () => 
       crms_id: 4021,
     })],
   });
-  assertEquals(ok.success, true);
-  const item = (ok.data as unknown as { items: Array<Record<string, unknown>> }).items[0];
+  assert(ok.success);
+  const item = ok.data.items?.[0];
+  assert(isRecord(item), "the parsed input carries its first item");
   assertEquals(item.xero_id, undefined);
   assertEquals(item.crms_id, undefined);
   // The computed half of the price is stripped too — this path recomputes.
-  assertEquals((item.price as Record<string, unknown>).subtotal_cents, undefined);
+  assert(isRecord(item.price));
+  assertEquals(item.price.subtotal_cents, undefined);
 });
 
 Deno.test("UpdateInvoiceInput: percent_of_total is inexpressible on an input line", () => {
@@ -923,7 +937,7 @@ Deno.test("every operator transition table row is transcribed, not imported", ()
   };
   for (const [from, tos] of Object.entries(expected)) {
     assertEquals(
-      [...INVOICE_STATUS_CONTRACTS[from as InvoiceStatusType].operator_moves],
+      [...INVOICE_STATUS_CONTRACTS[InvoiceStatusEnum.parse(from)].operator_moves],
       tos,
       `operator_moves drifted for "${from}"`,
     );
@@ -981,7 +995,7 @@ Deno.test("canOperatorTransition answers false for a status outside the vocabula
 
 Deno.test("each derived status list matches its column and none is empty", () => {
   const from = (col: "reached_xero" | "live_in_xero" | "settled" | "accepts_payment") =>
-    (Object.keys(INVOICE_STATUS_CONTRACTS) as InvoiceStatusType[])
+    Object.keys(INVOICE_STATUS_CONTRACTS).map((k) => InvoiceStatusEnum.parse(k))
       .filter((s) => INVOICE_STATUS_CONTRACTS[s][col]).sort();
   assertEquals([...REACHED_XERO_STATUSES].sort(), from("reached_xero"));
   assertEquals([...LIVE_IN_XERO_STATUSES].sort(), from("live_in_xero"));
@@ -1140,7 +1154,7 @@ Deno.test("InvoiceSchema rejects a non-boolean render param value", () => {
 });
 
 Deno.test("InvoiceSchema requires pdf_versions", () => {
-  const doc = { ...validInvoice } as Record<string, unknown>;
+  const doc: Record<string, unknown> = { ...validInvoice };
   delete doc.pdf_versions;
   assertEquals(InvoiceSchema.safeParse(doc).success, false);
 });
@@ -1197,7 +1211,7 @@ Deno.test("substituted_for: an entry list is accepted and NULL is refused", () =
     name: "Light Y",
     path: ["Item0000000000000002"],
     substituted_for: [{ path: ["Destination000000001", "Item0000000000000001"], quantity: 1 }],
-  } as Record<string, unknown>;
+  };
 
   const ok = InvoiceDocLineItem.safeParse(line);
   assertEquals(ok.success, true, JSON.stringify(ok.success ? {} : ok.error.issues));
@@ -1218,7 +1232,7 @@ Deno.test("path_substituted_for is gone from the stored line — a document stil
     type: "rental",
     name: "Light Y",
     path: ["Item0000000000000002"],
-  } as Record<string, unknown>;
+  };
   assertEquals(InvoiceDocLineItem.safeParse(line).success, true);
   assertEquals(
     InvoiceDocLineItem.safeParse({ ...line, path_substituted_for: ["Destination000000001", "Item0000000000000001"] }).success,
@@ -1241,8 +1255,10 @@ Deno.test("substituted_for: the INPUT schema accepts it, or every PUT drops it",
     })],
   });
   assertEquals(parsed.success, true, JSON.stringify(parsed.success ? {} : parsed.error.issues));
-  const items = (parsed.success ? parsed.data.items : []) as unknown as Array<Record<string, unknown>>;
-  assertEquals(items[0].substituted_for, [{ path: ["Destination000000001", "Item0000000000000001"], quantity: 1 }]);
+  assert(parsed.success);
+  const first = parsed.data.items?.[0];
+  assert(isRecord(first), "the parsed input carries its first item");
+  assertEquals(first.substituted_for, [{ path: ["Destination000000001", "Item0000000000000001"], quantity: 1 }]);
 });
 
 Deno.test("reference is bounded at 255, matching the order and fulfillment grains", () => {
@@ -1250,8 +1266,7 @@ Deno.test("reference is bounded at 255, matching the order and fulfillment grain
   // increment 1). Asserted on the FIELD rather than through a whole document,
   // so a failure is attributable to the bound and not to an unrelated required
   // key drifting underneath the fixture.
-  // deno-lint-ignore no-explicit-any
-  const reference = (InvoiceSchema as any)._zod.def.shape.reference;
+  const reference = shapeOf(InvoiceSchema).reference;
   assertEquals(reference.safeParse("PO #12398").success, true);
   assertEquals(reference.safeParse(null).success, true, "null stays a legal reference");
   assertEquals(reference.safeParse("x".repeat(255)).success, true, "255 is the boundary and must pass");
@@ -1275,16 +1290,10 @@ Deno.test("the input schema refuses everything the document schema refuses (core
   // asserts the document refuses the value FIRST, so the arm cannot pass
   // vacuously if a document bound is ever relaxed — that control is the half
   // that makes this a guard rather than a restatement.
-  // deno-lint-ignore no-explicit-any
-  const docLine = (InvoiceDocLineItem as any)._zod.def.shape ??
-    // deno-lint-ignore no-explicit-any
-    (InvoiceDocLineItem as any)._zod.def.innerType._zod.def.shape;
-  // deno-lint-ignore no-explicit-any
-  const inLine = (InvoiceItemInputLine as any)._zod.def.innerType?._zod.def.shape ??
-    // deno-lint-ignore no-explicit-any
-    (InvoiceItemInputLine as any)._zod.def.shape;
+  const docLine = shapeOf(InvoiceDocLineItem);
+  const inLine = shapeOf(InvoiceItemInputLine);
 
-  const cases: Array<[string, unknown, unknown, unknown]> = [
+  const cases: Array<[string, z.ZodType, z.ZodType, unknown]> = [
     ["items[].name — empty", docLine.name, inLine.name, ""],
     ["items[].name — 101 chars", docLine.name, inLine.name, "x".repeat(101)],
     ["items[].quantity — negative", docLine.quantity, inLine.quantity, -1],
@@ -1292,18 +1301,14 @@ Deno.test("the input schema refuses everything the document schema refuses (core
   ];
   for (const [label, docNode, inNode, value] of cases) {
     await t.step(label, () => {
-      // deno-lint-ignore no-explicit-any
-      assertEquals((docNode as any).safeParse(value).success, false, `control: the DOCUMENT must refuse ${label}`);
-      // deno-lint-ignore no-explicit-any
-      assertEquals((inNode as any).safeParse(value).success, false, `the INPUT must refuse it too — ${label}`);
+      assertEquals(docNode.safeParse(value).success, false, `control: the DOCUMENT must refuse ${label}`);
+      assertEquals(inNode.safeParse(value).success, false, `the INPUT must refuse it too — ${label}`);
     });
   }
 
   await t.step("reference — 256 chars", () => {
-    // deno-lint-ignore no-explicit-any
-    const doc = (InvoiceSchema as any)._zod.def.shape.reference;
-    // deno-lint-ignore no-explicit-any
-    const inp = (UpdateInvoiceInput as any)._zod.def.shape.reference;
+    const doc = shapeOf(InvoiceSchema).reference;
+    const inp = shapeOf(UpdateInvoiceInput).reference;
     const long = "x".repeat(256);
     assertEquals(doc.safeParse(long).success, false, "control: the DOCUMENT must refuse a 256-char reference");
     assertEquals(inp.safeParse(long).success, false, "the INPUT must refuse it too");
@@ -1314,8 +1319,7 @@ Deno.test("the input schema refuses everything the document schema refuses (core
   await t.step("a blank row still SEEDS, even though it cannot be submitted", () => {
     // The whole reason `name` carries `initial: ""` — its seed half is pinned in
     // `initial.test.ts`; this step pins the submit half.
-    // deno-lint-ignore no-explicit-any
-    assertEquals((inLine.name as any).safeParse("").success, false);
+    assertEquals(inLine.name.safeParse("").success, false);
   });
 });
 
@@ -1375,8 +1379,8 @@ Deno.test("path: required on every invoice input arm, matching the order grain (
 // ── The lost/damaged mirror is a claim about the lines ───────────
 
 Deno.test("InvoiceSchema requires query_by_out_of_service to be exactly the set its lines carry", () => {
-  const line: Record<string, unknown> = validLine;
-  const lost = { ...line, uid: "item2000000000000000", type: "replacement", out_of_service: [{ uid: "Oos00000000000000001", quantity: line.quantity as number }] };
+  const line = validLine;
+  const lost = { ...line, uid: "item2000000000000000", type: "replacement", out_of_service: [{ uid: "Oos00000000000000001", quantity: line.quantity }] };
 
   // Stated on a line, absent from the mirror → refused.
   assertEquals(InvoiceSchema.safeParse({ ...validInvoice, items: [ORDER_DIVIDER, line, lost] }).success, false);
@@ -1404,8 +1408,8 @@ Deno.test("InvoiceSchema requires query_by_out_of_service to be exactly the set 
 Deno.test("InvoiceSchema accepts a replacement line billing a movement-keyed out-of-service record", () => {
   const recordUid =
     "cb6cedff-1c2d-4e3f-8a9b-0c1d2e3f4a5b|mark_damaged|clcL167FROJu5FITEpIK:J7svp77V0tLx6xBaKRBx:f035e652-4b5d-4e6f-8a9b-0c1d2e3f4a5b";
-  const line: Record<string, unknown> = validLine;
-  const lost = { ...line, uid: "item2000000000000000", type: "replacement", out_of_service: [{ uid: recordUid, quantity: line.quantity as number }] };
+  const line = validLine;
+  const lost = { ...line, uid: "item2000000000000000", type: "replacement", out_of_service: [{ uid: recordUid, quantity: line.quantity }] };
   const parsed = InvoiceSchema.safeParse({
     ...validInvoice,
     items: [ORDER_DIVIDER, line, lost],
@@ -1427,7 +1431,7 @@ Deno.test("InvoiceSchema accepts a replacement line billing a movement-keyed out
   );
 
   // Neither id shape → still refused.
-  const garbage = { ...lost, out_of_service: [{ uid: "not an id", quantity: line.quantity as number }] };
+  const garbage = { ...lost, out_of_service: [{ uid: "not an id", quantity: line.quantity }] };
   assertEquals(
     InvoiceSchema.safeParse({ ...validInvoice, items: [ORDER_DIVIDER, line, garbage], query_by_out_of_service: ["not an id"] })
       .success,
@@ -1436,9 +1440,9 @@ Deno.test("InvoiceSchema accepts a replacement line billing a movement-keyed out
 });
 
 Deno.test("out_of_service is valid on a replacement or service line and no other type", () => {
-  const line: Record<string, unknown> = validLine;
+  const line = validLine;
   const oos = "Oos00000000000000001";
-  const withType = (type: string) => ({ ...line, uid: "item2000000000000000", type, out_of_service: [{ uid: oos, quantity: line.quantity as number }] });
+  const withType = (type: string) => ({ ...line, uid: "item2000000000000000", type, out_of_service: [{ uid: oos, quantity: line.quantity }] });
   const stored = (type: string) =>
     InvoiceSchema.safeParse({ ...validInvoice, items: [ORDER_DIVIDER, line, withType(type)], query_by_out_of_service: [oos] });
   const input = (type: string) =>
@@ -1555,7 +1559,7 @@ Deno.test("InvoiceItemInputLine: a stored-form price echo keeps price_formula", 
 // ── W4R: the out-of-service link as a list (owner ruling 16, 2026-11-10) ──
 
 Deno.test("W4R: out_of_service shares sum to the line's quantity, are unique by record, and the retired uid_out_of_service is refused stored, stripped on input", () => {
-  const line: Record<string, unknown> = validLine; // quantity 1
+  const line = validLine; // quantity 1
   const A = "Oos00000000000000001";
   const B = "Oos00000000000000002";
   const lost = (link: Record<string, unknown>) => ({ ...line, uid: "item2000000000000000", type: "replacement", ...link });

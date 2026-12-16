@@ -61,6 +61,11 @@ Deno.test("UnitSet: ascending and unique, refused rather than normalized", () =>
 
 // ── Unit ─────────────────────────────────────────────────────────────
 
+// Typed apart from the literal below, so the open spell's `end`, `supplier` and serial can later be set.
+const NO_END: string | null = null;
+const NO_SUPPLIER: { uid: string; name: string } | null = null;
+const SPELL_SERIAL: string | null = "SN-A";
+
 function activeUnit() {
   return {
     uid: "unit-1001",
@@ -68,12 +73,12 @@ function activeUnit() {
     number: 1001,
     serial_number: "SN-A",
     serial_history: [{
-      serial_number: "SN-A",
+      serial_number: SPELL_SERIAL,
       start: "2026-10-03T09:00:00.000-05:00",
-      end: null as string | null,
+      end: NO_END,
       reason: "initial",
       uid_movement: null,
-      supplier: null as { uid: string; name: string } | null,
+      supplier: NO_SUPPLIER,
       notes: "",
       changed_by: ACTOR,
     }],
@@ -121,7 +126,7 @@ Deno.test("Unit: a vacant number carries no serial and no open entry", () => {
 const SUPPLIER = { uid: "VisionComms000000000", name: "Vision Communications" };
 Deno.test("Unit: a serial-less open spell is legal — a tent, or a radio whose serial is not typed in yet", () => {
   const u = activeUnit();
-  u.serial_history[0].serial_number = null as unknown as string;
+  u.serial_history[0].serial_number = null;
   assertEquals(issues(UnitSchema.safeParse({ ...u, serial_number: null })), []);
   // …and the unit's serial still mirrors the open entry's.
   assertRefused(UnitSchema.safeParse({ ...u, serial_number: "SN-A" }), "must be null when");
@@ -212,10 +217,10 @@ const DELIVERY = {
 };
 
 function booking(units: unknown, breakdown: Record<string, number> = {}) {
-  const base = getTestDoc(BookingSchema, DELIVERY, NOW) as unknown as Record<string, unknown>;
+  const base = getTestDoc(BookingSchema, DELIVERY, NOW);
   return {
     ...base,
-    breakdown: { ...(base.breakdown as Record<string, number>), ...breakdown },
+    breakdown: { ...base.breakdown, ...breakdown },
     units,
   };
 }
@@ -306,8 +311,8 @@ Deno.test("BookingActionsInput: each action's row is on the booking (leg and ite
 const EMPTY_OOS = { away: [], flagged: [], returned_to_service: [], returned_to_supplier: [], written_off: [] };
 
 function record(units: unknown, breakdown: Record<string, number>) {
-  const base = getTestDoc(OutOfServiceSchema, {}, NOW) as unknown as Record<string, unknown>;
-  return { ...base, quantity: 5, breakdown: { ...(base.breakdown as Record<string, number>), ...breakdown }, units };
+  const base = getTestDoc(OutOfServiceSchema, {}, NOW);
+  return { ...base, quantity: 5, breakdown: { ...base.breakdown, ...breakdown }, units };
 }
 
 Deno.test("OutOfService.units: ≤ per bucket, and disjoint", () => {

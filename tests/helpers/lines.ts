@@ -23,6 +23,10 @@
  */
 import {
   CreditNoteDocLineItem,
+  DocDestination,
+  type DocDestinationType,
+  InvoiceDocDestination,
+  type InvoiceDocDestinationType,
   FulfillmentItemInputLine,
   type FulfillmentItemInputLineType,
   FulfillmentDestinationItem,
@@ -282,4 +286,38 @@ export function purchaseDividerInput<K extends "destination" | "group">(
   const row = getTestDoc(PurchaseRowInput, { type });
   if (!isArm(row, type)) throw new Error(`purchaseDividerInput: seeded a ${row.type}, not a ${type}`);
   return { ...row, ...over };
+}
+
+/** A pair's overrides: any key, `dates` partially. */
+export type PairOverrides = Partial<Omit<DocDestinationType, "dates">> & { dates?: Partial<DocDestinationType["dates"]> };
+
+/**
+ * An order destination PAIR (`DocDestination`) for the leg `uid`. `uid` is stated
+ * as given (a fixture's short ids are not UUIDs, and the seed would refuse them),
+ * and `dates` is merged over the seeded dates so a caller naming only
+ * `charge_windows` still states the rest.
+ */
+export function docDestination(uid: string, over: PairOverrides = {}): DocDestinationType {
+  const seed = getTestDoc(DocDestination);
+  return { ...seed, ...over, uid, dates: { ...seed.dates, ...over.dates } };
+}
+
+/** An invoice's destination pair, scoped to the source order `uidSource`. */
+export function invoiceDestinationPair(
+  uid: string,
+  uidSource: string,
+  over: PairOverrides = {},
+): InvoiceDocDestinationType {
+  const seed = getTestDoc(InvoiceDocDestination);
+  return { ...seed, ...over, uid, uid_source: uidSource, dates: { ...seed.dates, ...over.dates } };
+}
+
+/**
+ * A deliberately partial stand-in for a stored document: only the keys the rule
+ * under test reads, typed as the whole. Name `T` at the call. The one cast for
+ * every such stand-in lives here, so no call site carries one.
+ */
+export function loose<T>(partial: object): T {
+  // cast: a stand-in short on purpose; a full document would bury the rule under test
+  return partial as T;
 }

@@ -21,6 +21,7 @@ function issuePaths(
   refine: (v: never, ctx: z.RefinementCtx) => void,
   value: unknown,
 ): string[] {
+  // cast: refinements are typed by their own input, `never` here, so none is assignable to the (unknown) superRefine callback
   const schema = z.unknown().superRefine(refine as (v: unknown, ctx: z.RefinementCtx) => void);
   const r = schema.safeParse(value);
   return r.success ? [] : r.error.issues.map((i) => i.path.join("."));

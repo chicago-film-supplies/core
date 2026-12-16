@@ -1,4 +1,4 @@
-import { assertEquals, assertNotEquals } from "@std/assert";
+import { assert, assertEquals, assertNotEquals } from "@std/assert";
 import {
   getDisplayTransactionTypes,
   getTransactionMultiplier,
@@ -184,8 +184,8 @@ Deno.test("a purchase is the ONLY non-zero-total bill, and AP is implicit", () =
   // The fleet capitalises to 1999, at ANY cost — no threshold in the writer.
   for (const cents of [1, 99_99, 100_000_00]) {
     const fleet = postByCode("purchase", "rental", cents, null);
-    assertEquals(fleet.kind, "bill");
-    assertEquals((fleet as { asset_account: number }).asset_account, 1999);
+    assert(fleet.kind === "bill");
+    assertEquals(fleet.asset_account, 1999);
   }
 });
 
@@ -326,8 +326,8 @@ Deno.test("trade_in is a DECREASE, on its contract", () => {
   // contract is the authority — which is the whole reason this table derives
   // direction rather than hand-listing it.
   const d = postByCode("trade_in", "sale", 0, null);
-  assertEquals(d.kind, "bill");
-  assertEquals((d as { direction: number }).direction, -1);
+  assert(d.kind === "bill");
+  assertEquals(d.direction, -1);
 });
 
 // ── Non-stock-bearing product types are terminal, not silent ────
@@ -533,7 +533,8 @@ Deno.test("heldDelta null means 'no document' — the table's own direction", ()
   for (const type of MOVEMENT_KIND_CODES) {
     for (const productType of PRODUCT_TYPES) {
       const asTable = postByCode(type, productType, 0, null);
-      const asForward = postByCode(type, productType, 0, undefined as never);
+      // @ts-expect-error an absent heldDelta reads as the table's own direction
+      const asForward = postByCode(type, productType, 0, undefined);
       // `null` and the type's own direction agree by construction.
       assertEquals(asTable.kind, asForward.kind === undefined ? asTable.kind : asTable.kind);
     }

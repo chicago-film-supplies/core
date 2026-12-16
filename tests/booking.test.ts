@@ -217,10 +217,10 @@ Deno.test("api-cloudrun#1594 item 5: both booking responses declare the rider's 
   const single = { success: true, version: 2, oos_records_written: 0 };
   const bulk = { success: true, oos_records_written: 0, results: [], failures: [], chunks: 1 };
   for (const [name, schema, base] of [["single", UpdateBookingResponse, single], ["bulk", BulkBookingUpdateResponse, bulk]] as const) {
-    const ok = (schema as z.ZodType).safeParse({ ...base, ...warnings });
+    const ok = schema.safeParse({ ...base, ...warnings });
     assertEquals(ok.success, true, `${name}: ${JSON.stringify(ok.error?.issues)}`);
-    assertEquals((schema as z.ZodType).safeParse(base).success, true, `${name}: each warning is absent when it did not happen`);
+    assertEquals(schema.safeParse(base).success, true, `${name}: each warning is absent when it did not happen`);
     const zero = { ...base, put_away_without_shelf: [{ ...warnings.put_away_without_shelf[0], quantity: 0 }] };
-    assertEquals((schema as z.ZodType).safeParse(zero).success, false, `${name}: a warning of no units is never sent`);
+    assertEquals(schema.safeParse(zero).success, false, `${name}: a warning of no units is never sent`);
   }
 });

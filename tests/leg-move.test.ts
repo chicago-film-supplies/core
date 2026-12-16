@@ -14,10 +14,10 @@ const G = "11111111-1111-4111-8111-111111111111";
 const G_NEW = "99999999-9999-4999-8999-999999999999";
 
 type Row = LineItem;
-const dest = (uid: string): Row => ({ uid, name: uid, type: "destination", path: [uid] } as Row);
-const group = (uid: string, path: string[]): Row => ({ uid, name: "Hair & Makeup", type: "group", path } as Row);
-const line = (uid: string, path: string[], quantity: number, type = "rental"): Row =>
-  ({ uid, name: uid, type, quantity, path } as Row);
+const dest = (uid: string): Row => ({ uid, name: uid, type: "destination", path: [uid] });
+const group = (uid: string, path: string[]): Row => ({ uid, name: "Hair & Makeup", type: "group", path });
+const line = (uid: string, path: string[], quantity: number, type: Row["type"] = "rental"): Row =>
+  ({ uid, name: uid, type, quantity, path });
 
 /** Order 1056's shape: leg A holds a group with the Mirror kit; leg C follows. */
 function order1056(): Row[] {

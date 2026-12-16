@@ -38,7 +38,7 @@ import {
 // naive `path.map((n) => n.name).join(" / ")`.
 
 const node = (uid: string, name: string, derived = false): OrgPathNodeType =>
-  ({ uid, name, derived }) as OrgPathNodeType;
+  ({ uid, name, derived });
 
 const ENEMIES_LOCATIONS = [
   node("PRqxpQMdcfhdEIabdw7C", "Enemies Movie, LLC"),
@@ -72,7 +72,7 @@ function row(overrides: Partial<AgingRow> & Pick<AgingRow, "uid" | "organization
     bucket: "1-30",
     amount_due_cents: 11025,
     ...overrides,
-  } as AgingRow;
+  };
 }
 
 function report(overrides: Partial<AgingReport> = {}): AgingReport {

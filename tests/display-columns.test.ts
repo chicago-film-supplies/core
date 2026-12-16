@@ -43,12 +43,24 @@ import { buildTypesenseColumns } from "../src/schemas/display-columns.ts";
 import { typesenseSchemas } from "../src/schemas/typesense/mod.ts";
 import { collectDisplayColumns, collectLeafPaths, enumValues } from "../src/schemas/zod-walk.ts";
 
+const CONFIG_BY_ALIAS: ReadonlyMap<string, (typeof typesenseSchemas)[keyof typeof typesenseSchemas]> = new Map(
+  Object.entries(typesenseSchemas),
+);
+
+/** A stored meta value read as a record: an absent or non-object one is empty. */
+function recordOf(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? { ...value } : {};
+}
+
+// cast: a leaf the walker typed `enum` is a ZodType of unknown output; `enumValues` wants its string members
+const membersOf = (node: z.ZodType): string[] => enumValues(node as z.ZodType<string>);
+
 /** One `[key[], schema]` per unique schema — the record aliases most of them. */
 function uniqueSchemas(): Array<[string[], z.ZodType]> {
   const map = new Map<z.ZodType, string[]>();
   // `Object.entries` on the now-precise `schemas` widens the value side, so it
   // is named here rather than left to read as `unknown` at three use sites.
-  const entries = Object.entries(schemas) as Array<[string, z.ZodType]>;
+  const entries: Array<[string, z.ZodType]> = Object.entries(schemas);
   for (const [key, schema] of entries) {
     const hit = map.get(schema);
     if (hit) hit.push(key);
@@ -147,10 +159,10 @@ Deno.test("T9: no two columns on one surface share a heading", () => {
   const collisions: string[] = [];
   const surfaces: Array<[string, Array<{ key: string; label: string }>]> = [
     ...Object.keys(typesenseSchemas).map(
-      (alias) => [`typesense:${alias}`, getTypesenseColumns(alias)] as [string, Array<{ key: string; label: string }>],
+      (alias): [string, Array<{ key: string; label: string }>] => [`typesense:${alias}`, getTypesenseColumns(alias)],
     ),
     ...Object.keys(firestoreDisplayDefaults).map(
-      (c) => [`firestore:${c}`, getFirestoreColumns(c)] as [string, Array<{ key: string; label: string }>],
+      (c): [string, Array<{ key: string; label: string }>] => [`firestore:${c}`, getFirestoreColumns(c)],
     ),
   ];
   for (const [surface, columns] of surfaces) {
@@ -191,7 +203,7 @@ Deno.test("T10: every rollup key names a field its collection declares", () => {
   // derivation simply never looks it up.
   const dangling: string[] = [];
   for (const [alias, entries] of Object.entries(TYPESENSE_ROLLUP_COLUMNS)) {
-    const config = typesenseSchemas[alias as keyof typeof typesenseSchemas];
+    const config = CONFIG_BY_ALIAS.get(alias);
     if (!config) {
       dangling.push(`${alias}: not a Typesense collection`);
       continue;
@@ -210,7 +222,7 @@ Deno.test("T10: no rollup shadows a column the schema already declares", () => {
   // disagree about the heading and the rollup silently wins.
   const shadowed: string[] = [];
   for (const [alias, entries] of Object.entries(TYPESENSE_ROLLUP_COLUMNS)) {
-    const config = typesenseSchemas[alias as keyof typeof typesenseSchemas];
+    const config = CONFIG_BY_ALIAS.get(alias);
     const schema = config ? schemaFor(config.firestoreCollection) : undefined;
     if (!schema) continue;
     const declared = new Set(collectDisplayColumns(schema).columns.map((c) => c.path));
@@ -251,9 +263,11 @@ Deno.test("T10: …and the arm is reachable — a link rollup with no meta FAILS
   // The fail-closed companion. Every way this arm can break — a renamed `cell`
   // value, a `meta` that stops being read — reports an empty list, which is
   // indistinguishable from a clean table.
-  const planted = { "organization.name": { label: "Organization", cell: "link" as const } };
+  const planted: Record<string, { label: string; cell: "link"; meta?: { linkTo?: unknown } }> = {
+    "organization.name": { label: "Organization", cell: "link" },
+  };
   const caught = Object.entries(planted)
-    .filter(([, v]) => v.cell === "link" && typeof (v as { meta?: { linkTo?: unknown } }).meta?.linkTo !== "string");
+    .filter(([, v]) => v.cell === "link" && typeof v.meta?.linkTo !== "string");
   assertEquals(caught.length, 1, "the planted un-linked rollup was not caught");
 });
 
@@ -342,8 +356,8 @@ function discriminatedUnitColumns(): Array<{
         where: keys[0],
         column: col.path,
         sibling: siblingPath,
-        unitMap: (col.meta.unitMap ?? {}) as Record<string, unknown>,
-        members: sibling && sibling.type === "enum" ? enumValues(sibling.node as z.ZodType<string>) : null,
+        unitMap: recordOf(col.meta.unitMap),
+        members: sibling && sibling.type === "enum" ? membersOf(sibling.node) : null,
       });
     }
   }
@@ -437,8 +451,8 @@ Deno.test("companion: T14 reports a unitMap that has stopped covering its enum",
   });
   const [col] = collectDisplayColumns(partial).columns;
   const sibling = collectLeafPaths(partial).leaves.find((l) => l.path === "type")!;
-  const members = enumValues(sibling.node as z.ZodType<string>);
-  const map = col.meta.unitMap as Record<string, unknown>;
+  const members = membersOf(sibling.node);
+  const map = recordOf(col.meta.unitMap);
   assertEquals(members, ["percent", "flat"]);
   assertEquals(
     members.filter((m) => typeof map[m] !== "string"),

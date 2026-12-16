@@ -22,7 +22,6 @@ import {
   PurchaseDocumentItemSchema,
   PurchaseItemSchema,
   SHARED_LINE_TYPES,
-  type SharedLineType,
   SIDE_CONTRACTS,
   SIDES,
   SUBSTITUTABLE_ITEM_TYPES,
@@ -66,11 +65,12 @@ Deno.test("receivable custody is ITEM_CONTRACTS.fulfillable, restated literally 
 Deno.test("the diff's custody read equals isFulfillableItemType on the receivable side, over EVERY item type (F11)", () => {
   // `custodyCarries` (utils/documentDiff.ts) reads the table with an absent key
   // as not-custody; the table covers the four shared types only.
+  const custody: Record<string, string | undefined> = SIDE_CONTRACTS.receivable.custody;
   for (const t of Object.keys(ITEM_CONTRACTS)) {
-    const fromTable = SIDE_CONTRACTS.receivable.custody[t as SharedLineType] === "custody";
+    const fromTable = custody[t] === "custody";
     assertEquals(fromTable, isFulfillableItemType(t), t);
   }
-  assertEquals(isFulfillableItemType("not_a_type"), SIDE_CONTRACTS.receivable.custody["not_a_type" as SharedLineType] === "custody");
+  assertEquals(isFulfillableItemType("not_a_type"), custody["not_a_type"] === "custody");
 });
 
 Deno.test("payable custody is exactly the arms that ORDER a product", () => {

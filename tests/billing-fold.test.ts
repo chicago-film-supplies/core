@@ -13,8 +13,8 @@
  * - an AP extension section is an extension row (rule 4, ruling 89);
  * - the ratio walk is summed across documents (rule 6, ruling 87).
  *
- * Fixtures are the fold's structural surface, cast: the fold reads paths,
- * types, quantities and stored money, and nothing else of a row.
+ * The fold reads paths, types, quantities and stored money, and nothing else
+ * of a row; the fixtures are real rows from the shared builders.
  */
 import { assert, assertEquals } from "@std/assert";
 import {
@@ -25,29 +25,31 @@ import {
   type PayableFoldCredit,
 } from "../src/utils/quantityAccounting.ts";
 import type { LineItem } from "../src/utils/orders.ts";
+import { InvoiceDocOrderItem } from "../src/schemas/mod.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
+import { billDivider, payableDocPrice, payableLine, purchaseDivider } from "./helpers/payable.ts";
+import { billingDestinationDivider, billProductLine, billServiceLine, invoiceLine, orderDestination, orderLine } from "./helpers/lines.ts";
 
 const O = "order-1";
 const P = "purchase-1";
 const D = "dest-1";
 const X = "prod-x";
 
-const row = (o: Record<string, unknown>) => o as unknown as LineItem;
-
 // ── Receivable ────────────────────────────────────────────────────
 
 const ORDER_ITEMS: LineItem[] = [
-  row({ uid: D, type: "destination", path: [D], name: "", description: "" }),
-  row({ uid: X, type: "rental", path: [D, X], quantity: 3 }),
+  orderDestination(D, { name: "" }),
+  orderLine({ uid: X, type: "rental", path: [D, X], quantity: 3 }),
 ];
 
 const invoice = (uid: string, quantity: number, cents: number, status: AccountedInvoice["status"] = "issued"): AccountedInvoice => ({
   uid,
   status,
   items: [
-    { uid: O, type: "order", path: [O] },
-    { uid: D, type: "destination", path: [O, D] },
-    { uid: X, type: "rental", path: [O, D, X], quantity, price: { subtotal_discounted_cents: cents } },
-  ] as unknown as AccountedInvoice["items"],
+    { ...getTestDoc(InvoiceDocOrderItem), uid: O, path: [O] },
+    billingDestinationDivider({ uid: D, path: [O, D] }),
+    invoiceLine({ uid: X, type: "rental", path: [O, D, X], quantity, price: { subtotal_discounted_cents: cents } }),
+  ],
 });
 
 const note = (quantity: number, cents: number, status: AccountedCreditNote["status"] = "issued"): AccountedCreditNote => ({
@@ -95,11 +97,11 @@ Deno.test("billedByPath (AR): one note crediting two invoices that bill ONE orde
     status: "issued",
     sources: [{ collection: "orders", uid: O }, { collection: "invoices", uid: "inv-1" }, { collection: "invoices", uid: "inv-2" }],
     items: [
-      { type: "billing", path: ["inv-1"] },
+      { uid: "inv-1", type: "billing", path: ["inv-1"] },
       { type: "rental", path: ["inv-1", O, D, X], quantity: 1, uid_billing: "inv-1", path_billing_item: [O, D, X], reverses_billing: true, price: { counts: [], subtotal_discounted_cents: 1000 } },
-      { type: "billing", path: ["inv-2"] },
+      { uid: "inv-2", type: "billing", path: ["inv-2"] },
       { type: "rental", path: ["inv-2", O, D, X], quantity: 2, uid_billing: "inv-2", path_billing_item: [O, D, X], reverses_billing: true, price: { counts: [], subtotal_discounted_cents: 1998 } },
-    ] as AccountedCreditNote["items"],
+    ],
   };
   const out = billedByPath("receivable", { uid: O, items: ORDER_ITEMS }, [invoice("inv-1", 2, 2000), invoice("inv-2", 2, 1998)], [two]);
   const at = out.byPath.get(`${D}/${X}`);
@@ -113,7 +115,7 @@ Deno.test("billedByPath (AR): a pointed line's kind is its SHAPE — non-empty c
     uid: "cn-3",
     status: "issued",
     sources: [{ collection: "invoices", uid: "inv-1" }],
-    items: [{ type: "rental", path: ["inv-1", O, D, X], quantity: 2, uid_billing: "inv-1", path_billing_item: [O, D, X], reverses_billing: true, price: { counts: [{ rate_key: "day", num: 1, den: 1 }], subtotal_discounted_cents: 200 } }] as AccountedCreditNote["items"],
+    items: [{ type: "rental", path: ["inv-1", O, D, X], quantity: 2, uid_billing: "inv-1", path_billing_item: [O, D, X], reverses_billing: true, price: { counts: [{ rate_key: "day", num: 1, den: 1 }], subtotal_discounted_cents: 200 } }],
   };
   const out = billedByPath("receivable", { uid: O, items: ORDER_ITEMS }, [invoice("inv-1", 3, 3000)], [time]);
   const at = out.byPath.get(`${D}/${X}`);
@@ -122,35 +124,36 @@ Deno.test("billedByPath (AR): a pointed line's kind is its SHAPE — non-empty c
 
 // ── Payable ───────────────────────────────────────────────────────
 
-const flat = (cents: number) => ({ price_formula: { basis: "flat" }, discount: null, stated_cents: cents, counts: [] });
-
 const PURCHASE_ITEMS: LineItem[] = [
-  row({ uid: D, type: "destination", path: [D], name: "", description: "" }),
-  row({ uid: X, type: "sale", path: [D, X], quantity: 3 }),
+  purchaseDivider(D, ""),
+  payableLine("sale", { uid: X, path: [D, X], quantity: 3 }),
 ];
 
-const bill = (uid: string, rows: Record<string, unknown>[], status = "issued"): PayableFoldBill =>
-  ({
-    uid,
-    status,
-    destinations: [],
-    items: [{ uid: P, type: "purchase", path: [P] }, { uid: D, type: "destination", path: [P, D] }, ...rows],
-  }) as unknown as PayableFoldBill;
+/** A stated price with no time counts: a credit line carrying counts would key as a TIME credit. */
+const flat = (cents: number) => ({ ...payableDocPrice(cents), counts: [] });
 
-const billX = (quantity: number, cents: number) => ({ uid: X, type: "sale", path: [P, D, X], quantity, amount_cents: cents, price: flat(cents) });
+const bill = (uid: string, rows: PayableFoldBill["items"], status: PayableFoldBill["status"] = "issued"): PayableFoldBill => ({
+  uid,
+  status,
+  destinations: [],
+  items: [{ ...billDivider(P, [P], ""), type: "purchase" }, billDivider(D, [P, D], ""), ...rows],
+});
+
+const billX = (quantity: number, cents: number) =>
+  billProductLine({ uid: X, type: "sale", path: [P, D, X], quantity, amount_cents: cents, price: flat(cents) });
 
 Deno.test("billedByPath (AP): bills net of reversing supplier credits; a void bill counts for nothing", () => {
-  const credit = {
+  const credit: PayableFoldCredit = {
     uid: "credit-1",
     status: "issued",
     destinations: [],
     items: [
-      { uid: P, type: "purchase", path: [P] },
-      { uid: D, type: "destination", path: [P, D] },
+      { ...billDivider(P, [P], ""), type: "purchase" },
+      billDivider(D, [P, D], ""),
       { ...billX(1, 1000), reverses_billing: true },
-      { uid: "freight", type: "service", path: [P, D, "freight"], quantity: 1, amount_cents: 500, reverses_billing: false, price: flat(500) },
+      billServiceLine({ uid: "freight", type: "service", path: [P, D, "freight"], quantity: 1, amount_cents: 500, reverses_billing: false, price: flat(500) }),
     ],
-  } as unknown as PayableFoldCredit;
+  };
   const out = billedByPath("payable", { uid: P, items: PURCHASE_ITEMS }, [bill("bill-1", [billX(3, 3000)]), bill("bill-2", [billX(3, 3000)], "void")], [
     credit,
   ]);
@@ -164,17 +167,17 @@ Deno.test("billedByPath (AP): a POINTED supplier credit line reverses its bill's
   // Two bills each bill 2 of X; one credit takes back 1 from each, under a
   // billing divider per bill. Placed by purchase-local path alone, one line
   // would overwrite the other.
-  const credit = {
+  const credit: PayableFoldCredit = {
     uid: "credit-2",
     status: "issued",
     destinations: [],
     items: [
-      { uid: "bill-1", type: "billing", path: ["bill-1"] },
+      { ...billDivider("bill-1", ["bill-1"], ""), type: "billing" },
       { ...billX(1, 1000), path: ["bill-1", P, D, X], uid_billing: "bill-1", path_billing_item: [P, D, X], reverses_billing: true },
-      { uid: "bill-2", type: "billing", path: ["bill-2"] },
+      { ...billDivider("bill-2", ["bill-2"], ""), type: "billing" },
       { ...billX(1, 900), path: ["bill-2", P, D, X], uid_billing: "bill-2", path_billing_item: [P, D, X], reverses_billing: true },
     ],
-  } as unknown as PayableFoldCredit;
+  };
   const out = billedByPath("payable", { uid: P, items: PURCHASE_ITEMS }, [bill("bill-1", [billX(2, 2000)]), bill("bill-2", [billX(2, 1800)])], [credit]);
   const at = out.byPath.get(`${D}/${X}`);
   assertEquals([at?.quantity, at?.amount_cents], [2, 1900]);
@@ -188,8 +191,8 @@ Deno.test("billedByPath (AP): a row under a group the BILL authored is document-
   const out = billedByPath("payable", { uid: P, items: PURCHASE_ITEMS }, [
     bill("bill-1", [
       billX(3, 3000),
-      { uid: G, type: "group", path: [P, D, G], name: "Extras", description: "" },
-      { uid: F, type: "service", path: [P, D, G, F], quantity: 2, amount_cents: 700, price: flat(700) },
+      { ...billDivider(G, [P, D, G], "Extras"), type: "group" },
+      billServiceLine({ uid: F, type: "service", path: [P, D, G, F], quantity: 2, amount_cents: 700, price: flat(700) }),
     ]),
   ]);
   // The companion: the old payable fold keyed this row at `D/G/F`, a key no purchase line carries.
@@ -206,8 +209,8 @@ Deno.test("billedByPath (AP): a bill's extension section is an extension row at 
   const out = billedByPath("payable", { uid: P, items: PURCHASE_ITEMS }, [
     bill("bill-1", [billX(3, 3000)]),
     bill("bill-2", [
-      { uid: E, type: "destination", path: [P, E], path_extension_for: [D], name: "", description: "" },
-      { uid: X, type: "sale", path: [P, E, X], quantity: 3, amount_cents: 900, price: flat(900) },
+      { ...billDivider(E, [P, E], ""), path_extension_for: [D] },
+      billProductLine({ uid: X, type: "sale", path: [P, E, X], quantity: 3, amount_cents: 900, price: flat(900) }),
     ]),
   ]);
   const at = out.byPath.get(`${D}/${X}`);
@@ -222,11 +225,11 @@ Deno.test("billedByPath (AP): the ratio walk is SUMMED across bills, rounding on
   const C = "comp-1";
   const Y = "alt-1";
   const items: LineItem[] = [
-    row({ uid: D, type: "destination", path: [D], name: "", description: "" }),
-    row({ uid: K, type: "sale", path: [D, K], quantity: 2 }),
-    row({ uid: C, type: "sale", path: [D, K, C], quantity: 3 }),
+    purchaseDivider(D, ""),
+    payableLine("sale", { uid: K, path: [D, K], quantity: 2 }),
+    payableLine("sale", { uid: C, path: [D, K, C], quantity: 3 }),
   ];
-  const y = { uid: Y, type: "sale", path: [P, D, Y], quantity: 1, amount_cents: 100, price: flat(100), substituted_for: [{ path: [D, K], quantity: 1 }] };
+  const y = billProductLine({ uid: Y, type: "sale", path: [P, D, Y], quantity: 1, amount_cents: 100, price: flat(100), substituted_for: [{ path: [D, K], quantity: 1 }] });
   const bills = [bill("bill-1", [y]), bill("bill-2", [y])];
   const summed = billedByPath("payable", { uid: P, items }, bills);
   assertEquals(summed.byPath.get(`${D}/${K}`)?.quantity, 2);

@@ -22,6 +22,7 @@
  * billablePeriods-style accumulating anchor and asserts it DISAGREES — that
  * disagreement is the ruling, pinned.
  */
+import { mockTimestamp } from "./helpers/timestamp.ts";
 import { assert, assertEquals, assertThrows } from "@std/assert";
 import { addMonths, differenceInCalendarDays, parseISO } from "date-fns";
 import { tz } from "@date-fns/tz";
@@ -267,10 +268,10 @@ Deno.test("the document refuses a superseded-but-active or self-superseding form
     uid_superseded_by: null,
     ...FIXED,
     version: 0,
-    created_by: { uid: "system", name: "System" } as PriceFormula["created_by"],
-    updated_by: { uid: "system", name: "System" } as PriceFormula["updated_by"],
-    created_at: { seconds: 0, nanoseconds: 0 } as PriceFormula["created_at"],
-    updated_at: { seconds: 0, nanoseconds: 0 } as PriceFormula["updated_at"],
+    created_by: { uid: "system", name: "System" },
+    updated_by: { uid: "system", name: "System" },
+    created_at: mockTimestamp,
+    updated_at: mockTimestamp,
   };
   const base = PriceFormulaSchema.safeParse(doc);
   // The actor and timestamp shapes are not under test; only the two invariants are.

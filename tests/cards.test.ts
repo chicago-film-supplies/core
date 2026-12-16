@@ -189,7 +189,8 @@ Deno.test("action end: mixed sale(out) + rental(out) → return (rental drives)"
 });
 
 // terminal / non-actionable statuses → null on either side
-for (const current of ["blocked", "canceled", "complete", "draft"] as CardStatus[]) {
+const NON_ACTIONABLE: CardStatus[] = ["blocked", "canceled", "complete", "draft"];
+for (const current of NON_ACTIONABLE) {
   Deno.test(`action: ${current} start with reserved → null`, () => {
     const siblings = [rental(5, { committed: 5 })];
     assertEquals(computeCardActionFromBookings("start", siblings, current), null);

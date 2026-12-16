@@ -28,8 +28,7 @@ const doc = {
   created_at: mockTimestamp,
   updated_at: mockTimestamp,
 };
-const billing = { ...doc, uid: "billing", oos_charge_products: { cleaning: null, maintenance: null } };
-delete (billing as Record<string, unknown>).price_formula_defaults;
+const { price_formula_defaults: _defaults, ...billing } = { ...doc, uid: "billing", oos_charge_products: { cleaning: null, maintenance: null } };
 
 Deno.test("PricingSettingsSchema: the singleton, every line type a key, a default may be null", () => {
   assertEquals(PricingSettingsSchema.safeParse(doc).success, true);

@@ -252,7 +252,7 @@ function rowMoveJournal(
   session: string,
 ): StagedClaimMovement[] {
   const key = CUSTODY_LADDERS[ladder].staging;
-  const nets = new Map([...heldByRow].map(([k, n]) => [k, { [key]: n } as never]));
+  const nets = new Map([...heldByRow].map(([k, n]) => [k, { ...emptyBookingBreakdown(), [key]: n }]));
   return rowMovePairs(ladder, moves, nets).map((h) =>
     mv(h.code, { custody: h.custody, path_source_item: h.path_source_item, uuid_session: session })
   );
@@ -440,7 +440,7 @@ function bookingWith(prepped: number) {
     quantity_ordered: prepped,
     breakdown: {
       quoted: 0, committed: 0, staged: prepped, held: 0, ended: 0, lost: 0, damaged: 0, cleaning: 0, maintenance: 0,
-    } as never,
+    },
     destinations: { delivery: { uid: fid("dest1"), address: null }, collection: null },
     uid_destination_delivery: fid("dest1"),
     uid_destination_collection: null,

@@ -84,7 +84,7 @@ export function sidePredicates(files: readonly [string, string][]): string[] {
 
 /** `file:discriminator → count` over the code lines of `files`. */
 export function countHits(files: readonly [string, string][], predicates: readonly string[]): Record<string, number> {
-  const res: [Discriminator, RegExp][] = Object.entries(DISCRIMINATORS) as [Discriminator, RegExp][];
+  const res: [string, RegExp][] = Object.entries(DISCRIMINATORS);
   const call = predicates.length === 0 ? null : new RegExp(`(?<![\\w.])(?:${predicates.join("|")})\\s*\\(`, "g");
   const out: Record<string, number> = {};
   const bump = (k: string, n = 1) => (out[k] = (out[k] ?? 0) + n);

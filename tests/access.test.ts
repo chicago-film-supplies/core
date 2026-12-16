@@ -125,7 +125,8 @@ Deno.test("encoders refuse a uid that would collide with another value", () => {
 });
 
 Deno.test("encoders refuse a node entry for a permission that cannot be held at a node", () => {
-  const nodes = { "products.read": [P2] } as unknown as AccessibleTo["nodes"];
+  const nodes = { "products.read": [P2] };
+  // @ts-expect-error products.read is not an organization permission
   assertThrows(() => encodeAccessibleTo({ global: [], nodes, contacts: [] }));
 });
 
@@ -145,8 +146,8 @@ Deno.test("canAccess agrees with matching the two encodings, over every permissi
   const nodePerms: readonly OrganizationPermission[] = ORGANIZATION_PERMISSIONS;
   const uids = ["N1xxxxxxxxxxxxxxxxxx", "N2xxxxxxxxxxxxxxxxxx", "N3xxxxxxxxxxxxxxxxxx"];
   const contacts = ["Caxxxxxxxxxxxxxxxxxx", "Cbxxxxxxxxxxxxxxxxxx"];
-  const nodesOf = () =>
-    Object.fromEntries(pick(nodePerms, 0.4).map((p) => [p, pick(uids, 0.4)])) as AccessibleTo["nodes"];
+  const nodesOf = (): AccessibleTo["nodes"] =>
+    Object.fromEntries(pick(nodePerms, 0.4).map((p) => [p, pick(uids, 0.4)]));
   let positives = 0;
   const N = 20_000;
   for (let i = 0; i < N; i++) {

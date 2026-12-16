@@ -1,7 +1,7 @@
 import { assert, assertEquals } from "@std/assert";
 import { fdwPrice, fixedPrice } from "./helpers/formulas.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
-import { CreateOrderInput, Discount, DiscountInput, DocDestination, EXCHANGE_DISPOSITIONS, isLineItem, ItemPrice, OrderDocDates, OrderDocItem, type OrderDocItemType, OrderDocItemPrice, OrderItem, OrderSchema, UpdateOrderInput } from "../src/schemas/order.ts";
+import { CreateOrderInput, Discount, DiscountInput, DocDestination, EXCHANGE_DISPOSITIONS, isLineItem, ItemPrice, OrderDocDates, OrderDocItem, OrderDocItemPrice, OrderItem, OrderSchema, UpdateOrderInput } from "../src/schemas/order.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 import { orderLine as seededOrderLine, orderLineInput } from "./helpers/lines.ts";
 
@@ -665,13 +665,13 @@ Deno.test("OrderDocItemPrice round-trips an optional taxes_base snapshot", () =>
   assertEquals(parsed.taxes_base?.length, 1);
   assertEquals(parsed.taxes_base?.[0].uid, "testchisalestax00000");
   // taxes_base is amount-less (TaxRef) — the charged tax stays on `taxes`.
-  assertEquals("amount" in (parsed.taxes_base![0] as unknown as Record<string, unknown>), false);
+  assertEquals("amount" in parsed.taxes_base![0], false);
 });
 
 Deno.test("OrderDocItemPrice accepts a price without taxes_base (optional, back-compat)", () => {
   // A pre-`taxes_base` doc omits the key entirely — it must still validate and
   // leave taxes_base undefined (no default injected).
-  const { taxes_base: _omit, ...withoutBase } = priceBase as Record<string, unknown>;
+  const { taxes_base: _omit, ...withoutBase } = priceBase;
   const parsed = OrderDocItemPrice.parse(withoutBase);
   assertEquals(parsed.taxes_base, undefined);
 });
@@ -776,9 +776,8 @@ Deno.test("OrderSchema requires price and stock_method on a stored line item", (
   // W5. Both were `.optional()` while no writer had ever omitted either —
   // 0 of 9,303 prod line items were missing one — so three call sites
   // downstream were compensating for a shape that does not exist.
-  for (const field of ["price", "stock_method"]) {
-    const item = docLine();
-    delete (item as Record<string, unknown>)[field];
+  for (const field of ["price", "stock_method"] as const) {
+    const { [field]: _gone, ...item } = docLine();
     const r = OrderSchema.safeParse({ ...minimalDoc, items: [DOC_DIVIDER, item] });
     assertEquals(r.success, false, `omitting "${field}" should be rejected`);
     assertEquals(r.error?.issues[0].path, ["items", 1, field]);
@@ -1045,7 +1044,7 @@ Deno.test("order status traits: user and computed statuses partition ORDER_STATU
   assertEquals([...INITIATOR_USER_STATUSES, ...INITIATOR_COMPUTED_STATUSES].sort(), [...ORDER_STATUSES].sort());
   assertEquals(new Set(INITIATOR_USER_STATUSES).size + new Set(INITIATOR_COMPUTED_STATUSES).size, ORDER_STATUSES.length);
   for (const s of ORDER_STATUSES) {
-    assertEquals(ORDER_STATUS_TRAITS[s].authored, (INITIATOR_USER_STATUSES as readonly string[]).includes(s), s);
+    assertEquals(ORDER_STATUS_TRAITS[s].authored, INITIATOR_USER_STATUSES.some((u) => u === s), s);
   }
 });
 
@@ -1224,7 +1223,7 @@ Deno.test("OrderDocLineItem: the rental replacement refine still fires inside th
 });
 
 Deno.test("isLineItem narrows a transaction_fee to the one line-item shape", () => {
-  const item = OrderDocItem.parse(feeLine) as OrderDocItemType;
+  const item = OrderDocItem.parse(feeLine);
   assertEquals(isLineItem(item), true);
   // Sound now: the narrowed type really does carry an OrderDocItemPrice, so
   // reading `price.taxes` cannot hit a PriceModifier that never had one.
@@ -1330,9 +1329,9 @@ Deno.test("OrderItem: a line item still ships back with its stored extras", () =
     taxes_base: [{ uid: "tax10000000000000000", name: "Chicago", rate: 9, type: "percent" }],
   }));
   assertEquals(ok.success, true);
-  const parsed = ok.data as { crms_id?: unknown; taxes_base?: unknown };
-  assertEquals(parsed.crms_id, undefined);
-  assertEquals(parsed.taxes_base, undefined);
+  const parsed = ok.success ? ok.data : undefined;
+  assertEquals(parsed !== undefined && "crms_id" in parsed, false);
+  assertEquals(parsed !== undefined && "taxes_base" in parsed, false);
 });
 
 Deno.test("OrderItem: percent_of_total is inexpressible on an input line too", () => {
@@ -1389,8 +1388,7 @@ Deno.test("OrderDocItem: a stored line must STATE both posting keys (`LedgerPost
   const custom = "custom-0b9e2f4a-0000-4000-8000-000000000009";
   assertEquals(OrderDocItem.safeParse({ ...docLine(), uid: custom, path: [custom], ledger_account: null, uid_tracking_category: null }).success, false, "a custom line states its account too");
   for (const key of ["ledger_account", "uid_tracking_category"] as const) {
-    const withoutKey = { ...docLine() } as Record<string, unknown>;
-    delete withoutKey[key];
+    const { [key]: _gone, ...withoutKey } = docLine();
     const result = OrderDocItem.safeParse(withoutKey);
     assertEquals(result.success, false, `${key} absent must be refused`);
     assertEquals(result.error?.issues.some((i) => i.path.at(-1) === key), true, `the refusal must name ${key}`);
@@ -1558,7 +1556,7 @@ Deno.test("OrderItem (input) carries `exchanged_for` through a parse", () => {
     exchanged_for: [{ path: [PARENT_PAIR, X_LINE], quantity: 1, reason: "damaged" }],
   }));
   assertEquals(parsed.success, true, JSON.stringify(parsed.success ? {} : parsed.error.issues));
-  assertEquals((parsed.success ? parsed.data as { exchanged_for?: unknown[] } : {}).exchanged_for?.length, 1);
+  assertEquals((parsed.success && "exchanged_for" in parsed.data ? parsed.data.exchanged_for?.length : undefined), 1);
 });
 
 // ── S8c step 4: the old names are gone (api-cloudrun#1147) ────────────

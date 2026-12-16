@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert";
+import { assert, assertEquals } from "@std/assert";
 import { z } from "zod";
 import { getTypesenseDisplayDefaults } from "../src/schemas/display-defaults.ts";
 import { firestoreDisplayDefaults, schemas } from "../src/schemas/mod.ts";
@@ -101,7 +101,8 @@ Deno.test("booking.number carries a label and NO linkTo (W2 C13)", () => {
   // The manager resolves a link cell through the uid of the object holding the
   // value (`TableCell`'s `getRouteUid`) — here the BOOKING's own id, which no
   // fulfillment route accepts, and a purchase's booking has no fulfillment at all.
-  const numberField = (BookingSchema as unknown as { shape: Record<string, z.ZodType> }).shape.number;
+  assert(BookingSchema instanceof z.ZodObject, "BookingSchema is an object schema");
+  const numberField = BookingSchema.shape.number;
   const meta = z.globalRegistry.get(numberField) as
     | { label?: string; linkTo?: string }
     | undefined;

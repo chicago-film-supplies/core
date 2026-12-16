@@ -36,16 +36,19 @@ import { asCreditRows, hireDates, payableDocPrice, payablePrice, billDivider, pu
 import {
   computeDocumentDiffs,
   type DocumentDiffContext,
+  type DocumentDiffEntry,
   type DocumentDiffSources,
   type DocumentQuantityEntry,
+  type DocumentSourceDiffEntry,
 } from "../src/utils/documentDiff.ts";
 import { type DocumentDiffOutOfService, purchaseOutOfServiceInputs } from "../src/utils/quantityAccounting.ts";
 import { inboundBookingIdFor, isReceivedDamagedRecord, PAYABLE_OOS_REASONS } from "../src/utils/bookings-inbound.ts";
+import { projectReceiptItems, receiptLineOf } from "../src/utils/purchase-receipts.ts";
 import { movementId } from "../src/utils/movements.ts";
 import { priceFormulaRefOf } from "../src/utils/price-formulas.ts";
 import { frozenCumulativeShareCents, frozenFlatShareCents } from "./helpers/frozen-line-money.ts";
 import { applyDiscountTerms, lineUnitsCents, payableStoredMoney, statedLine as pseudoLine } from "../src/utils/price-formulas.ts";
-import { timeCreditMoney, type TimeCreditRowLike } from "../src/schemas/_line-money.ts";
+import { timeCreditMoney } from "../src/schemas/_line-money.ts";
 import {
   buildSupplierSnapshot,
   emptyBookingBreakdown,
@@ -53,11 +56,16 @@ import {
   type PurchaseBill,
   PurchaseBillSchema,
   PurchaseSchema,
+  PurchaseCreditSchema,
+  PurchaseReceiptSchema,
+  type PurchaseReceiptItemType,
+  type PurchaseReceiptLineItemType,
   UpdatePurchaseBillInput,
   type PurchaseCredit,
   type PurchaseDocumentItem,
   type PurchaseDocumentRow,
   type PurchaseItem,
+  type PurchaseRow,
   type PurchaseReceipt,
   type PurchaseRentalItem,
   purchaseDocumentLines,
@@ -77,6 +85,7 @@ import { orderLineClaimIssues } from "../src/utils/invoices.ts";
 import { initiatorActionsFor } from "../src/utils/document-actions.ts";
 import { FIXED, VISION } from "./helpers/formulas.ts";
 import { mockTimestamp, tsAt } from "./helpers/timestamp.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
 
 /** The tax class every payable test line is stamped with: exempt on this side, so it prices nothing. */
 import { billedNetAP } from "./helpers/account.ts";
@@ -99,7 +108,7 @@ function noCreditContexts(args: Pick<SyncPurchaseToBillsArgs, "next" | "bills">)
 const TAX_CLASS = "TaxClassResale000000";
 
 /** An empty catalog: no class resolves a rate, so an exempt line's `taxes_base` is `[]`. */
-const NO_TAXES = { codes: [], rates: [], classes: [] } as unknown as TaxCatalog;
+const NO_TAXES: TaxCatalog = { codes: [], rates: [], classes: [] };
 const TAX = { origin: "chicago", catalog: NO_TAXES } as const;
 const payableCtx = (kind: "purchase" | "purchase_bill" | "purchase_credit") => ({
   document: { kind },
@@ -138,7 +147,7 @@ function visionLine(over: Partial<PurchaseRentalItem> = {}): PurchaseRentalItem 
 
 /** A FLAT buy of 3 radios for $1,409.85. */
 function buyLine(over: Record<string, unknown> = {}): PurchaseItem {
-  const uid = (over.uid as string | undefined) ?? lid(2);
+  const uid = typeof over.uid === "string" ? over.uid : lid(2);
   return payableLine("sale", {
     uid,
     name: "Walkie Talkie",
@@ -149,7 +158,7 @@ function buyLine(over: Record<string, unknown> = {}): PurchaseItem {
     uid_tax_class: TAX_CLASS,
     landed_costs: [],
     ...over,
-  }, DIV) as PurchaseItem;
+  }, DIV);
 }
 
 /** The purchase's `purchase` divider and its destination divider, as they sit on a bill. */
@@ -213,6 +222,12 @@ const project = (item: PurchaseItem, _n = 10, quantity = 1, from = 0) =>
  */
 const restated = <L extends { amount_cents: number | null; price: { discount: { amount_cents: number } | null } }>(line: L, net: number): L =>
   ({ ...line, amount_cents: net, price: { ...line.price, stated_cents: net + (line.price.discount?.amount_cents ?? 0) } });
+/** {@link project} of a replacement line: the bill arm that carries `out_of_service`. */
+const projectReplacement = (item: PurchaseItem, quantity: number) => {
+  const row = project(item, 10, quantity);
+  assert(row.type === "replacement");
+  return row;
+};
 /** The bill lines of a bill, dividers dropped. */
 const linesOf = (bill: PurchaseBill) => purchaseDocumentLines(bill.items);
 
@@ -297,7 +312,7 @@ Deno.test("priceDocument (payable): the stated amount IS the money, the discount
   assertEquals(priced.totals.discount_amount_cents, 5222);
   assertEquals(priced.replacement_total_cents, null);
   assertEquals(stale.price.total_cents, 1, "pure: the caller's line is untouched");
-  const r = PurchaseBillSchema.safeParse(billDoc(1, priced.items as PurchaseDocumentItem[]));
+  const r = PurchaseBillSchema.safeParse(billDoc(1, priced.items));
   assert(r.success, JSON.stringify(r.error?.issues));
 });
 
@@ -335,7 +350,7 @@ Deno.test("priceDocument (payable): a PURCHASE's totals are the initiator's — 
   const totals = { ...priced.totals, replacement_total_cents: priced.replacement_total_cents! };
   assertEquals(purchaseTotalsIssues([purchaseDivider(DIV), ...priced.items], totals), []);
   // The writers' stage-5 fold over the stored rows is the same figure.
-  assertEquals(purchaseTotals([purchaseDivider(DIV), ...priced.items] as PurchaseItem[]), totals);
+  assertEquals(purchaseTotals([purchaseDivider(DIV), ...priced.items]), totals);
   // A bill is not an initiator: no replacement total.
   assertEquals(priceDocument([restated(project(buyLine(), 10, 3), 140985)], payableCtx("purchase_bill")).replacement_total_cents, null);
 });
@@ -365,7 +380,7 @@ const timeBillLine = (counts: { rate_key: string; num: number; den: number }[] =
   projectPurchaseLineToBillLine(visionLine(), { uid_purchase: PURCHASE, quantity: 2, from: 0, counts });
 
 Deno.test("priceDocument (payable): a TIME purchase line commits nothing — zero money, no amount", () => {
-  const [priced] = priceDocument([visionLine()], payableCtx("purchase")).items as PurchaseItem[];
+  const [priced] = priceDocument([visionLine()], payableCtx("purchase")).items;
   assertEquals(priced.amount_cents, null);
   assertEquals([priced.price.subtotal_cents, priced.price.subtotal_discounted_cents, priced.price.total_cents], [0, 0, 0]);
 });
@@ -394,17 +409,17 @@ const LINKED = { origin: "linked" as const, xero_id: "8a1b2c3d-0000-4000-8000-00
 
 Deno.test("priceDocument (payable): a time bill line prices by its OWN kind, never the bill's origin (api-cloudrun#1608)", () => {
   // Stated: its gross is the money, its counts are kept for the record.
-  const [stated] = priceDocument([statedTimeBillLine(17500)], billCtx()).items as PurchaseDocumentItem[];
+  const [stated] = priceDocument([statedTimeBillLine(17500)], billCtx()).items;
   assertEquals([stated.amount_cents, stated.price.subtotal_cents, stated.price.total_cents], [17500, 17500, 17500]);
   assertEquals(stated.price.counts, WEEK_2, "its counts are whatever it stated");
   // Unstated: a RATE line, metered from its pair whatever amount it carried in.
-  const [rate] = priceDocument([{ ...timeBillLine(), amount_cents: 17500 }], billCtx()).items as PurchaseDocumentItem[];
+  const [rate] = priceDocument([{ ...timeBillLine(), amount_cents: 17500 }], billCtx()).items;
   assertEquals(rate.price.counts, WEEK_2);
   assertEquals([rate.amount_cents, rate.price.total_cents], [18000, 18000], "an unstated linked time line meters to its pushed twin's cents");
   // A stated time line with a discount: net = gross − discount cents (D7).
   const discounted = statedTimeBillLine(20000);
-  discounted.price = { ...discounted.price, discount: { type: "flat", rate: 10, amount_cents: 2000 } } as typeof discounted.price;
-  const [net] = priceDocument([discounted], billCtx()).items as PurchaseDocumentItem[];
+  discounted.price = { ...discounted.price, discount: { type: "flat", rate: 10, amount_cents: 2000 } };
+  const [net] = priceDocument([discounted], billCtx()).items;
   assertEquals([net.amount_cents, net.price.subtotal_cents, net.price.discount?.amount_cents], [18000, 20000, 2000]);
   // Every one parses on a PUSHED and a LINKED bill — the pushed stated line was unwritable before #1608.
   for (const line of [stated, rate, net]) {
@@ -422,7 +437,7 @@ Deno.test("priceDocument (payable): a time bill line prices by its OWN kind, nev
     assertEquals([whole.net_cents, whole.gross_cents], [line.amount_cents, line.price.subtotal_cents], `billingRowPart, ${line.amount_cents}`);
     const one = billingRowPart(line, 0, 1).net_cents + billingRowPart(line, 1, 2).net_cents;
     assertEquals(one, line.amount_cents, "its parts sum to it");
-    const timeBack = timeCreditMoney(line as unknown as TimeCreditRowLike, { units_credited: 0, units: line.quantity, credited: line.price.counts });
+    const timeBack = timeCreditMoney(line, { units_credited: 0, units: line.quantity, credited: line.price.counts });
     assertEquals(timeBack.net_cents, line.amount_cents, `timeCreditMoney of all its time, ${line.amount_cents}`);
   }
 });
@@ -436,7 +451,7 @@ Deno.test("priceDocument (payable): an unpointed time bill line stating neither 
   }
   // A stated gross is the other way to say what it moves.
   const stated = { ...statedTimeBillLine(17500), price: { ...statedTimeBillLine(17500).price, counts: [] } };
-  const [priced] = priceDocument([stated], billCtx(false)).items as PurchaseDocumentItem[];
+  const [priced] = priceDocument([stated], billCtx(false)).items;
   assertEquals(priced.amount_cents, 17500, "a stated time line needs no windows to meter");
 });
 
@@ -469,11 +484,18 @@ Deno.test("owner-rulings 2026-12-09 (payable): a line-naming refusal names the l
   assertEquals(e2.line, { path: flat.path, field: "price.stated_cents" });
 });
 
+/** A payable line flagged `zero_priced` with its discount cleared and `price` laid over its own. */
+const flagZeroPriced = <L extends PurchaseItem | PurchaseDocumentItem>(base: L, price: Partial<L["price"]>): L => ({
+  ...base,
+  zero_priced: true,
+  price: { ...base.price, discount: null, ...price },
+});
+
 Deno.test("api-cloudrun#1598 (payable): priceDocument refuses a charged zero_priced line by name — a stated total, and a kept rate beside a stated 0 (core#154)", () => {
   for (const kind of ["purchase", "bill"] as const) {
     const ctx = payableCtx(kind === "purchase" ? "purchase" : "purchase_bill");
     const base = kind === "purchase" ? buyLine() : project(buyLine(), 10, 3);
-    const flagged = (price: Record<string, unknown>) => ({ ...base, zero_priced: true, price: { ...base.price, discount: null, ...price } }) as PurchaseItem;
+    const flagged = (price: Partial<typeof base.price>) => flagZeroPriced(base, price);
     const e1 = refusal(() => priceDocument([flagged({ stated_cents: 3900 })], ctx));
     assert(e1.message.startsWith(`Line "Walkie Talkie" (${base.uid}) is zero_priced and carries a charge`), `${kind}: ${e1.message}`);
     assertEquals(e1.line, { path: base.path, field: "price.stated_cents" }, kind);
@@ -481,7 +503,7 @@ Deno.test("api-cloudrun#1598 (payable): priceDocument refuses a charged zero_pri
     const e2 = refusal(() => priceDocument([flagged({ stated_cents: 0, rates: [{ rate_key: "flat", amount_cents: 500 }] })], ctx));
     assertEquals(e2.line?.field, "price.rates", kind);
     // Control: flagged and free.
-    const [free] = priceDocument([flagged({ stated_cents: 0 })], ctx).items as PurchaseItem[];
+    const [free] = priceDocument([flagged({ stated_cents: 0 })], ctx).items;
     assertEquals(free.amount_cents, 0, kind);
   }
 });
@@ -515,14 +537,14 @@ Deno.test("the account's remaining over a time line (F5): unbilled units first, 
   assertEquals(left(timeLineAccount([billed()])), [0, 0], "billed in full: nothing unbilled, nothing owed");
   const voided = billed({ status: "void", voided_at: mockTimestamp });
   assertEquals(left(timeLineAccount([voided])), [2, 0], "a void bill bills nothing");
-  const one = fortnightBill([{ ...project(visionLine(), 10, 1), price: { ...timeBillLine(WEEK_2).price }, quantity: 1, amount_cents: 9000 } as PurchaseDocumentItem]);
+  const one = fortnightBill([{ ...project(visionLine(), 10, 1), price: { ...timeBillLine(WEEK_2).price }, quantity: 1, amount_cents: 9000 }]);
   assertEquals(left(timeLineAccount([one])), [1, 0], "one unit billed, one left");
 });
 
 
 Deno.test("syncPurchaseToBills: a TIME line's quantity follows on its own and the bill re-meters; an overridden one stays", () => {
   const prevItem = visionLine();
-  const nextItem = { ...prevItem, quantity: 3 } as PurchaseItem;
+  const nextItem = { ...prevItem, quantity: 3 };
   const prev = { ...purchaseDoc([prevItem]), destinations: [chargedPair()] };
   const next = { ...purchaseDoc([nextItem]), destinations: [chargedPair()] };
   const [line] = priceDocument([timeBillLine()], billCtx()).items;
@@ -541,11 +563,11 @@ Deno.test("syncPurchaseToBills: a TIME line's quantity follows on its own and th
 
 // ── The purchase → bill sync ────────────────────────────────────────
 
-function syncPurchaseToBillsOver(prev: PurchaseItem[], next: PurchaseItem[], bills: PurchaseBill[]) {
+function syncPurchaseToBillsOver(prev: PurchaseRow[], next: PurchaseRow[], bills: PurchaseBill[]) {
   return syncPurchaseToBills({ prev: purchaseDoc(prev), next: purchaseDoc(next), bills, tax: TAX, time: { formulas: FORMULAS, holidays: [] } });
 }
 
-function purchaseDoc(items: PurchaseItem[]): Purchase {
+function purchaseDoc(items: PurchaseRow[]): Purchase {
   const hire = items.some((i) => i.type === "rental");
   return {
     uid: PURCHASE,
@@ -695,24 +717,24 @@ Deno.test("ruling 261: a bill follows its purchase's subject and supplier, and a
 Deno.test("ruling 264: a canceled purchase comes off a bill that bills others, and voids one that bills only it", () => {
   const bill = billDoc(1, [project(buyLine(), 10, 3)]);
   const noCredits = { credits: [], initiators: [] };
-  const cancel = (b: PurchaseBill, billed = [PURCHASE]) => cancelOnBilling("payable", b as never, PURCHASE, billed, noCredits);
+  const cancel = (b: PurchaseBill, billed = [PURCHASE]) => cancelOnBilling("payable", b, PURCHASE, billed, noCredits);
   assertEquals(cancel(bill), { outcome: "void" });
   assertEquals(cancel({ ...bill, origin: "linked" }), { outcome: "keep" });
   assertEquals(cancel({ ...bill, status: "void" }), { outcome: "skip" });
   assertEquals(cancel({ ...bill, totals: { ...bill.totals, amount_paid_cents: 1 } }), { outcome: "skip" }, "settled");
   const OTHER = "testpurch90000000000";
   const theirs = bill.items.map((row) => ({ ...row, uid: row.type === "purchase" ? OTHER : row.uid, path: [OTHER, ...row.path.slice(1)] }));
-  const both = { ...bill, items: [...bill.items, ...theirs], destinations: [...bill.destinations, { ...bill.destinations[0], uid_source: OTHER }] } as PurchaseBill;
-  assertEquals(cancel(both, [PURCHASE, OTHER]), { outcome: "strip", items: theirs as never, destinations: [both.destinations[1]] as never });
+  const both = { ...bill, items: [...bill.items, ...theirs], destinations: [...bill.destinations, { ...bill.destinations[0], uid_source: OTHER }] };
+  assertEquals(cancel(both, [PURCHASE, OTHER]), { outcome: "strip", items: theirs, destinations: [both.destinations[1]] });
 });
 
 Deno.test("ruling 266: a bill's pair keeps its collection leg while the bill still rents under it", () => {
   const hire = visionLine();
   const pair = chargedPair();
-  const prev = { ...purchaseDoc([hire]), destinations: [pair] } as Purchase;
+  const prev = { ...purchaseDoc([hire]), destinations: [pair] };
   // The purchase dropped the hire; its pair no longer collects.
   const gone = { ...purchasePair(DIV), dates: { ...purchasePair(DIV).dates, delivery_start: pair.dates.delivery_start } };
-  const next = { ...purchaseDoc([buyLine()]), destinations: [gone] } as Purchase;
+  const next = { ...purchaseDoc([buyLine()]), destinations: [gone] };
   const bill = fortnightBill([{ ...timeBillLine(WEEK_2), amount_cents: 18000 }]);
   const leg = (isHandled: () => boolean, b = bill) => {
     const [out] = syncPurchaseToBills({ prev, next, bills: [b], tax: TAX, time: { formulas: FORMULAS, holidays: [] }, isHandled });
@@ -727,9 +749,9 @@ Deno.test("ruling 266: a bill's pair keeps its collection leg while the bill sti
 Deno.test("ruling 268: a bill resync snaps to the purchase, whole or by line, keeping only what the bill owns", () => {
   const a = buyLine();
   const b = buyLine({ uid: lid(5), path: [DIV, lid(5)] });
-  const mine = { ...project(a, 10, 1), name: "Mine", xero_line_id: "8a1b2c3d-0000-4000-8000-000000000005" } as PurchaseDocumentItem;
+  const mine = { ...project(a, 10, 1), name: "Mine", xero_line_id: "8a1b2c3d-0000-4000-8000-000000000005" };
   const bill = billDoc(1, [mine], { status: "draft" });
-  const read = (rows: PurchaseDocumentRow[]) => rows.filter((r) => "quantity" in r).map((r) => [r.uid, r.name, (r as PurchaseDocumentItem).quantity, (r as PurchaseDocumentItem).xero_line_id]);
+  const read = (rows: PurchaseDocumentRow[]) => rows.filter(isPurchaseLine).map((r) => [r.uid, r.name, r.quantity, r.xero_line_id]);
   const whole = resyncPurchaseBillLines(bill.items, purchaseDoc([a, b]));
   assertEquals(read(whole), [[a.uid, a.name, 3, mine.xero_line_id], [b.uid, b.name, 3, null]], "the left-out line comes back");
   assertEquals(whole.filter((r) => r.type === "purchase").length, 1);
@@ -750,7 +772,7 @@ Deno.test("syncPurchaseToBills: a name and a discount reach a PARTIAL bill line;
     ...prevItem,
     name: "Walkie (UHF)",
     price: { ...prevItem.price, discount, stated_cents: prevItem.amount_cents! + 15665 },
-  } as PurchaseItem;
+  };
   const [out] = sync(prevItem, nextItem, [billDoc(1, [line])]);
   assert(out.changed);
   const [synced] = linesOf(out.bill);
@@ -764,7 +786,7 @@ Deno.test("syncPurchaseToBills: a name and a discount reach a PARTIAL bill line;
 
 Deno.test("syncPurchaseToBills: {quantity, amount_cents} follow TOGETHER onto an untouched line, and neither follows onto a partial one", () => {
   const prevItem = buyLine();
-  const nextItem = { ...prevItem, quantity: 4, amount_cents: 187980, price: { ...prevItem.price, stated_cents: 187980 } } as PurchaseItem;
+  const nextItem = { ...prevItem, quantity: 4, amount_cents: 187980, price: { ...prevItem.price, stated_cents: 187980 } };
   const whole = project(prevItem, 10, 3);
   const partial = project(prevItem, 10, 1);
   const [a, b] = sync(prevItem, nextItem, [billDoc(1, [whole]), billDoc(2, [partial])]);
@@ -790,7 +812,7 @@ Deno.test("syncPurchaseToBills: an untouched line compares equal to its projecti
 Deno.test("syncPurchaseToBills: an operator's account override is KEPT", () => {
   const prevItem = buyLine();
   const bill = billDoc(1, [{ ...project(prevItem, 10, 1), ledger_account: 1400 }]);
-  const [kept] = sync(prevItem, { ...prevItem, ledger_account: 6500 } as PurchaseItem, [bill]);
+  const [kept] = sync(prevItem, { ...prevItem, ledger_account: 6500 }, [bill]);
   assertEquals(kept.changed, false);
   assertEquals(kept.bill, bill);
 });
@@ -818,9 +840,9 @@ Deno.test("syncPurchaseToBills: a component added to a kit the bill moved lands 
     ...doc,
     items: [
       ...doc.items.filter((r) => r.type === "purchase" || r.type === "destination"),
-      { type: "group", uid: GROUP, path: [PURCHASE, DIV, GROUP], name: "Packs", description: "" },
+      { type: "group" as const, uid: GROUP, path: [PURCHASE, DIV, GROUP], name: "Packs", description: "" },
       ...doc.items.filter(isPurchaseLine).map((l) => ({ ...l, path: [PURCHASE, DIV, GROUP, ...l.path.slice(2)], path_source_item: l.path.slice(1) })),
-    ] as PurchaseBill["items"],
+    ],
   };
   const [out] = sync([header, comp], [header, comp, added], [moved]);
   assertEquals(out.bill.items.filter(isPurchaseLine).map((l) => l.path), [
@@ -845,9 +867,9 @@ Deno.test("C15: a payable component states zero_priced and only a component may 
   const product = buyLine({ uid: HIRE, path: [DIV, HIRE], name: "Hotspot" });
   // Freight placed under the product row it costs (ruling 70): a COMPONENT of that row.
   const placed = (zero_priced: boolean | null) =>
-    payableLine("service", { uid: `custom-${lid(31)}`, path: [DIV, HIRE, `custom-${lid(31)}`], name: "Freight", zero_priced }, DIV) as PurchaseItem;
+    payableLine("service", { uid: `custom-${lid(31)}`, path: [DIV, HIRE, `custom-${lid(31)}`], name: "Freight", zero_priced }, DIV);
   const topLevel = (zero_priced: boolean | null) =>
-    payableLine("service", { uid: `custom-${lid(32)}`, path: [DIV, `custom-${lid(32)}`], name: "Carrier", zero_priced }, DIV) as PurchaseItem;
+    payableLine("service", { uid: `custom-${lid(32)}`, path: [DIV, `custom-${lid(32)}`], name: "Carrier", zero_priced }, DIV);
 
   for (const [name, check] of [["purchase", onPurchase], ["bill", onBill]] as const) {
     assertEquals(check([product, placed(false), topLevel(null)]), [], `${name}: control — a stated component, an unflagged top-level line`);
@@ -872,7 +894,7 @@ Deno.test("syncPurchaseToBills: a purchase line added for a product the bill alr
   parses(out.bill);
 
   // The adopted row now bills the purchase line, so a later edit reaches it as a moved row's does.
-  const [next] = sync([a, added], [a, { ...added, name: "Antenna (UHF)" } as PurchaseItem], [out.bill]);
+  const [next] = sync([a, added], [a, { ...added, name: "Antenna (UHF)" }], [out.bill]);
   const followed = linesOf(next.bill).find((l) => l.uid === OTHER)!;
   assertEquals(followed.name, "Antenna (UHF)");
   assertEquals(followed.amount_cents, 1800);
@@ -889,7 +911,7 @@ Deno.test("syncPurchaseToBills: a line the bill LEFT OUT stays out, and a remove
   const a = buyLine();
   const b = buyLine({ uid: lid(9), path: [DIV, lid(9)], name: "Antenna", quantity: 2, amount_cents: 2000 });
   // The bill billed `a` only; renaming `b` must not add it.
-  const [leftOut] = sync([a, b], [a, { ...b, name: "Antenna (UHF)" } as PurchaseItem], [billDoc(1, [project(a, 10, 3)])]);
+  const [leftOut] = sync([a, b], [a, { ...b, name: "Antenna (UHF)" }], [billDoc(1, [project(a, 10, 3)])]);
   assertEquals(leftOut.changed, false);
   // `b` removed from the purchase: an untouched bill row goes…
   const both = billDoc(2, [project(a, 10, 3), project(b, 11, 2)]);
@@ -905,7 +927,7 @@ Deno.test("syncPurchaseToBills: a line the bill LEFT OUT stays out, and a remove
 Deno.test("syncPurchaseToBills: a linked, a frozen and a voided bill are skipped whole", () => {
   const prevItem = buyLine();
   const line = project(prevItem, 10, 1);
-  const nextItem = { ...prevItem, name: "Renamed" } as PurchaseItem;
+  const nextItem = { ...prevItem, name: "Renamed" };
   const t = line.amount_cents;
   const bills = [
     billDoc(1, [line], { origin: "linked", xero_id: "8a1b2c3d-0000-4000-8000-000000000001" }),
@@ -938,7 +960,7 @@ Deno.test("syncPurchaseToBills: another purchase's block on the same bill is unt
     totals: { ...base.totals, total_cents: base.totals.total_cents * 2, amount_due_cents: base.totals.total_cents * 2 },
   };
   parses(bill);
-  const [out] = sync(prevItem, { ...prevItem, name: "Renamed" } as PurchaseItem, [bill]);
+  const [out] = sync(prevItem, { ...prevItem, name: "Renamed" }, [bill]);
   const lines = linesOf(out.bill);
   assertEquals(lines.map((l) => l.name), ["Renamed", prevItem.name]);
   // The other block keeps its row; the whole-bill re-price may only restate its
@@ -1014,7 +1036,7 @@ Deno.test("purchaseDocumentScope: a credit line copied from a bill row keeps the
   assertEquals(scope.items.find((r) => r.uid === g)!.name, "Spare", "a divider the purchase holds is the purchase's");
   assertEquals(scope.items.find((r) => r.type === "billing")!.name, `Bill #${bill.number}`);
   // Each pointed line names the bill row's own path.
-  const yRow = scope.items.find((r) => r.uid === lid(7)) as PurchaseDocumentItem;
+  const yRow = purchaseDocumentLines(scope.items).find((r) => r.uid === lid(7))!;
   assertEquals([yRow.uid_billing, yRow.path_billing_item], [B, y.path]);
 
   // Companion: with no bill to read, a bill-row line cannot be placed and says so, rather than flattening.
@@ -1027,7 +1049,7 @@ Deno.test("purchaseDocumentScope: a supplier's charge sits under its leg, in a r
   const G = "9a1b2c3d-0000-4000-8000-0000000000c1";
   const lost = { uid: G, type: "group" as const, name: "Lost", path: [PURCHASE, DIV, G], description: "" };
   // A document-only replacement charge: no purchase row, its path under the leg's group.
-  const charge = { ...project(lossLine(), 0, 4), path: [PURCHASE, DIV, G, TWIN] } as PurchaseDocumentItem;
+  const charge = { ...project(lossLine(), 0, 4), path: [PURCHASE, DIV, G, TWIN] };
   const purchase = purchaseDoc([a]);
   const scope = purchaseDocumentScope(purchase, [project(a, 0, 1), charge], { dividers: [lost] });
   assertEquals(scope.items.map((r) => [r.type, r.path.join("/")]), [
@@ -1041,12 +1063,12 @@ Deno.test("purchaseDocumentScope: a supplier's charge sits under its leg, in a r
   assertEquals(scope.items.find((r) => r.uid === G)!.name, "Lost", "the caller names the reason group");
   assertEquals(scope.destinations.map((d) => [d.uid_source, d.uid]), [[PURCHASE, DIV]], "the leg's pair is the purchase's");
   // The placed document is a legal bill: levels, parentage, uniqueness, zero-priced-first.
-  const lines = scope.items.filter((r) => r.type !== "purchase" && r.type !== "destination" && r.type !== "group") as PurchaseDocumentItem[];
+  const lines = scope.items.filter(isPurchaseLine);
   const parsed = PurchaseBillSchema.safeParse(billDoc(1, lines, { items: scope.items }));
   assertEquals(parsed.success ? [] : parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`), []);
 
   // A charge naming no leg stays under the purchase divider, as before.
-  const flat = { ...charge, path: [PURCHASE, TWIN] } as PurchaseDocumentItem;
+  const flat = { ...charge, path: [PURCHASE, TWIN] };
   assertEquals(purchaseDocumentScope(purchase, [flat]).items.map((r) => r.path.join("/")), [PURCHASE, `${PURCHASE}/${TWIN}`]);
 
   // Refusals: a charge under a group nobody passed, and a divider that is not a group under a held leg.
@@ -1062,11 +1084,11 @@ Deno.test("purchaseDocumentScope: a credit naming TWO bills of one purchase line
   const first = billDoc(1, [project(a, 0, 1)]);
   const second = { ...billDoc(2, [project(a, 1, 1)]), uid: "secondbill0000000000" };
   const credited = (bill: PurchaseBill) => {
-    const row = bill.items.find((r) => r.uid === a.uid) as PurchaseDocumentItem;
+    const row = linesOf(bill).find((r) => r.uid === a.uid)!;
     return { ...row, uid_billing: bill.uid, path_billing_item: [...row.path] };
   };
   const scope = purchaseDocumentScope(purchase, [credited(first), credited(second)], { bills: [first, second] });
-  const lines = scope.items.filter((r) => r.uid === a.uid) as PurchaseDocumentItem[];
+  const lines = purchaseDocumentLines(scope.items).filter((r) => r.uid === a.uid);
   assertEquals(lines.map((l) => [l.path[0], l.uid_billing]), [[first.uid, first.uid], [second.uid, second.uid]]);
   // Companion: by purchase-local path alone the two lines share one key, the drop this fixes.
   assertEquals(new Set(lines.map((l) => l.path.slice(1).join("/"))).size, 1);
@@ -1196,13 +1218,12 @@ Deno.test("billLineCreditMoney: any run of credits of one bill line sums to exac
 
 Deno.test("billLineCredited: live credits naming that bill line, by bill AND path", () => {
   const P = "testpurch10000000000";
-  const named = (uidBill: string, path: string[], quantity: number, amount_cents: number) =>
-    ({
-      type: "sale", path: [P, "x"], quantity, amount_cents, uid_billing: uidBill, path_billing_item: path,
-      price: { counts: [], subtotal_discounted_cents: amount_cents },
-    }) as unknown as PurchaseDocumentItem;
-  const onBill = (uid: string) =>
-    ({ uid, items: [{ uid: "x", type: "sale", path: [P, "x"] }, { uid: "x", type: "sale", path: [P, "g", "x"] }] }) as unknown as Pick<PurchaseBill, "uid" | "items">;
+  const sale = project(buyLine(), 10, 1);
+  const named = (uidBill: string, path: string[], quantity: number, amount_cents: number): PurchaseDocumentItem => ({
+    ...sale, path: [P, "x"], quantity, amount_cents, uid_billing: uidBill, path_billing_item: path,
+    price: { ...sale.price, counts: [], subtotal_discounted_cents: amount_cents },
+  });
+  const onBill = (uid: string) => ({ uid, items: [{ ...sale, uid: "x", path: [P, "x"] }, { ...sale, uid: "x", path: [P, "g", "x"] }] });
   const credits = [
     credit([named("A", [P, "x"], 2, 200), named("B", [P, "x"], 5, 500)]),
     credit([named("A", [P, "x"], 1, 100)]),
@@ -1219,12 +1240,12 @@ Deno.test("billLineCredited: a TIME credit takes its money and NO units (R3), as
   // Measured 2026-12-10: 0 prod/dev supplier-credit lines name a bill row, so the
   // drift this closes was latent. The old loop added every pointed line's quantity.
   const P = "testpurch10000000000";
-  const bill = { uid: "A", items: [{ uid: "t", type: "service", path: [P, "t"], quantity: 3 }] } as unknown as Pick<PurchaseBill, "uid" | "items">;
-  const line = (quantity: number, amount_cents: number, counts: { rate_key: string; num: number; den: number }[]) =>
-    ({
-      type: "service", path: [P, "t"], quantity, amount_cents, uid_billing: "A", path_billing_item: [P, "t"],
-      price: { counts, subtotal_discounted_cents: amount_cents },
-    }) as unknown as PurchaseDocumentItem;
+  const service = project(payableLine("service", { uid: "t", path: [DIV, "t"] }, DIV), 10, 3);
+  const bill = { uid: "A", items: [{ ...service, path: [P, "t"] }] };
+  const line = (quantity: number, amount_cents: number, counts: { rate_key: string; num: number; den: number }[]): PurchaseDocumentItem => ({
+    ...service, path: [P, "t"], quantity, amount_cents, uid_billing: "A", path_billing_item: [P, "t"],
+    price: { ...service.price, counts, subtotal_discounted_cents: amount_cents },
+  });
   const time = credit([line(3, 900, [{ rate_key: "week", num: 1, den: 1 }])]);
   const units = credit([line(1, 400, [])]);
   assertEquals(billLineCredited(bill, [P, "t"], [time]), { quantity: 0, amount_cents: 900, counts: [{ rate_key: "week", num: 3, den: 1 }] });
@@ -1254,32 +1275,63 @@ Deno.test("billedPoolCreditMoney: any split of a pool sums to exactly its money"
 
 // ── The purchase ↔ bill diff (D6) ───────────────────────────────────
 
-const credit = (items: PurchaseDocumentItem[], status: PurchaseCredit["status"] = "issued") =>
+const credit = (items: PurchaseDocumentItem[], status: PurchaseCredit["status"] = "issued"): PurchaseCredit =>
   ({
-    uid: "testcred100000000000",
-    number: 1,
-    version: 0,
+    // The rows are the case's own, and several are stand-ins no stored schema would parse, so only the envelope is built.
+    ...getTestDoc(PurchaseCreditSchema, {
+      uid: "testcred100000000000",
+      number: 1,
+      version: 0,
+      sources: [{ collection: "purchases", uid: PURCHASE }],
+      query_by_sources: [`purchases:${PURCHASE}`],
+    }, { now: mockTimestamp }),
     status,
     items: asCreditRows(items),
-    sources: [{ collection: "purchases", uid: PURCHASE }],
-    query_by_sources: [`purchases:${PURCHASE}`],
-  }) as unknown as PurchaseCredit;
+  });
 
+/** A diff entry's narrowing: the quantity arm, and the `differs` arm that carries compared fields. */
+const isQuantityEntry = (e: DocumentDiffEntry): e is DocumentQuantityEntry => e.kind === "quantity";
+const isDiffers = (e: DocumentDiffEntry): e is DocumentSourceDiffEntry => e.kind === "differs";
+/** The `differs` entry at `i` of a row's entries. */
+const differsOf = (entries: readonly DocumentDiffEntry[] | undefined, i = 0): DocumentSourceDiffEntry => {
+  const e = entries?.[i];
+  assert(e !== undefined && isDiffers(e), "a `differs` entry");
+  return e;
+};
+/** The one quantity entry of a row's entries. */
+const quantityOf = (entries: readonly DocumentDiffEntry[] | undefined): DocumentQuantityEntry => {
+  const q = entries?.find(isQuantityEntry);
+  assert(q !== undefined, "a `quantity` entry");
+  return q;
+};
+/** The kind of document an entry compares against. */
+const sourceKindOf = (e: DocumentDiffEntry): string => {
+  assert("source" in e, "an entry that names its source");
+  return e.source.kind;
+};
 // The payable diff reads no receivable context; the shared engine still takes one.
-const DIFF_CTX = { formulas: {}, holidays: [] } as unknown as DocumentDiffContext;
+const DIFF_CTX: DocumentDiffContext = { formulas: new Map(), holidays: [] };
 type DiffSources = { purchase: Purchase; bills: PurchaseBill[]; credits: PurchaseCredit[] };
 /**
  * The purchase's receipt with every row received in full: its dividers and its
  * Buy/Subrent rows at the purchase's quantity, as the receipt writer projects
  * them (C9). The diff's `fulfilled` reads the receipt row (F11).
  */
-const receiptOf = (p: Purchase): PurchaseReceipt =>
-  ({
-    ...p,
-    items: p.items
-      .filter((it) => it.type === "destination" || it.type === "group" || it.type === "sale" || it.type === "rental")
-      .map((it) => it.type === "sale" || it.type === "rental" ? { ...it, quantity_ordered: it.quantity } : it),
-  }) as unknown as PurchaseReceipt;
+const receiptOf = (p: Purchase): PurchaseReceipt => ({
+  ...getTestDoc(PurchaseReceiptSchema, {}, { now: mockTimestamp }),
+  uid: p.uid,
+  number: p.number,
+  status: p.status,
+  counterparty: p.counterparty,
+  destinations: p.destinations,
+  items: projectReceiptItems(p, new Map()),
+});
+/** A receipt row as the receipt writer projects a purchase row: custody facts only, no price. */
+const receiptRowOf = (item: PurchaseItem, over: Partial<PurchaseReceiptLineItemType> = {}): PurchaseReceiptLineItemType => {
+  const row = receiptLineOf({ ...item, exchanged_for: [] }, "none");
+  assert(row !== null, "a Buy or Subrent row");
+  return { ...row, ...over };
+};
 const docsOf = (s: DiffSources): DocumentDiffSources =>
   ({ purchases: [s.purchase], bills: s.bills, purchaseCredits: s.credits, purchaseReceipts: [receiptOf(s.purchase)] });
 const poDiffs = (s: DiffSources) => computeDocumentDiffs(docsOf(s), { kind: "purchase", uid: s.purchase.uid }, DIFF_CTX);
@@ -1301,9 +1353,9 @@ Deno.test("diff: an overridden account is a `differs` on both views, here/there 
   const sources = { purchase: purchaseDoc([item]), bills: [bill], credits: [] };
   const onBill = billDiffs(bill.uid, sources).lines.get(line.path.join("/"));
   assertEquals(onBill?.map((e) => e.kind), ["differs"]);
-  assertEquals((onBill![0] as { fields: unknown }).fields, [{ field: "ledger_account", here: 6500, there: 1999 }]);
+  assertEquals(differsOf(onBill).fields, [{ field: "ledger_account", here: 6500, there: 1999 }]);
   const onPurchase = poDiffs(sources).lines.get(item.path.join("/"));
-  assertEquals((onPurchase![0] as { fields: unknown }).fields, [{ field: "ledger_account", here: 1999, there: 6500 }]);
+  assertEquals(differsOf(onPurchase).fields, [{ field: "ledger_account", here: 1999, there: 6500 }]);
 });
 
 Deno.test("diff: OVER-billing a flat line is a `quantity` entry summed across bills net of credits — flagged, never refused", () => {
@@ -1313,7 +1365,8 @@ Deno.test("diff: OVER-billing a flat line is a `quantity` entry summed across bi
   const sources = { purchase: purchaseDoc([item]), bills: [billDoc(1, [a]), billDoc(2, [b])], credits: [] };
   const [entry] = poDiffs(sources).lines.get(item.path.join("/"))!;
   assertEquals(entry.kind, "quantity");
-  const billed = entry as DocumentQuantityEntry;
+  assert(isQuantityEntry(entry));
+  const billed = entry;
   assertEquals([billed.ordered, billed.fulfilled, billed.invoiced], [3, 3, 4]);
   assertEquals(billed.billed_cents, billed.expected_cents);
   // A credit of the extra unit makes it agree again.
@@ -1329,8 +1382,8 @@ Deno.test("diff (295): a supplier credit is annotated on the row it credits, as 
   const row = project(buyLine(), 10, 2);
   const bill = billDoc(1, [row]);
   const rel = item.path.join("/");
-  const onto = (over: Partial<PurchaseDocumentItem>) => {
-    const line = { ...project(buyLine(), 12, 1, 1), ...over } as PurchaseDocumentItem;
+  const onto = (over: Pick<Partial<PurchaseDocumentItem>, "uid_billing" | "path_billing_item">) => {
+    const line = { ...project(buyLine(), 12, 1, 1), ...over };
     const sources = { purchase: purchaseDoc([item]), bills: [bill], credits: [credit([line])] };
     return { purchase: poDiffs(sources), bill: billDiffs(bill.uid, sources) };
   };
@@ -1353,7 +1406,7 @@ Deno.test("diff (295): a supplier credit is annotated on the row it credits, as 
 });
 
 Deno.test("diff (F10): a LINKED time bill line checks its own money at its OWN quantity; a pushed one leaves money to the account", () => {
-  const purchase = { ...purchaseDoc([visionLine()]), destinations: [chargedPair()] } as Purchase;
+  const purchase = { ...purchaseDoc([visionLine()]), destinations: [chargedPair()] };
   const xero = "8a1b2c3d-0000-4000-8000-000000000002";
   const row = (amount: number) => ({ ...timeBillLine(WEEK_2), amount_cents: amount });
   const fieldsOn = (bill: PurchaseBill) =>
@@ -1362,8 +1415,8 @@ Deno.test("diff (F10): a LINKED time bill line checks its own money at its OWN q
       { kind: "bill", uid: bill.uid },
       { formulas: FORMULAS, holidays: [] },
     ).lines.get(row(0).path.join("/")) ?? [])
-      .filter((e) => e.kind === "differs")
-      .flatMap((e) => (e as { fields: unknown[] }).fields);
+      .filter(isDiffers)
+      .flatMap((e) => e.fields);
   // 2 hotspots × 2 weeks prices at 18,000¢ (the pushed meter above). A copy
   // priced at quantity 1 expected 9,000¢ and flagged this correct line.
   assertEquals(fieldsOn(fortnightBill([row(18000)], { origin: "linked", xero_id: xero })), []);
@@ -1380,8 +1433,9 @@ Deno.test("diff: a flat line billed at the wrong money is flagged even at the ri
   const line = { ...project(buyLine(), 10, 3), amount_cents: 140000 };
   const sources = { purchase: purchaseDoc([item]), bills: [billDoc(1, [line], { origin: "linked", xero_id: "8a1b2c3d-0000-4000-8000-000000000001" })], credits: [] };
   const [entry] = poDiffs(sources).lines.get(item.path.join("/"))!;
-  assertEquals((entry as { billed_cents: number; expected_cents: number }).billed_cents, 140000);
-  assertEquals((entry as { expected_cents: number }).expected_cents, 140985);
+  assert(isQuantityEntry(entry));
+  assertEquals(entry.billed_cents, 140000);
+  assertEquals(entry.expected_cents, 140985);
 });
 
 Deno.test("diff: a document-only charge line is `not_on_source` on the bill view", () => {
@@ -1405,8 +1459,10 @@ Deno.test("diff: a document-only charge line is `not_on_source` on the bill view
 // computed by the code under test.
 
 /** A bill or credit line of `quantity` units of `item`, for `amount_cents`. */
-const docLine = (item: PurchaseItem, quantity: number, amount_cents = 1000) =>
-  ({ type: item.type, path: [PURCHASE, ...item.path], quantity, amount_cents, price: { counts: [] } }) as unknown as PurchaseDocumentItem;
+const docLine = (item: PurchaseItem, quantity: number, amount_cents = 1000): PurchaseDocumentItem => {
+  const row = project(item, 10, quantity);
+  return { ...row, quantity, amount_cents, price: { ...row.price, counts: [], subtotal_discounted_cents: amount_cents } };
+};
 
 /** A bill voided the way every void path leaves it: stamped, and folded when it holds money. */
 const voidedBill = (bill: PurchaseBill): PurchaseBill => ({
@@ -1464,7 +1520,11 @@ Deno.test("actedBilledUnits over the fold: live bills net of live credits, floor
   });
 
   await t.step("a document-only line names no purchase line and moves nothing", () => {
-    const documentOnly = { type: "service", path: [iuid(55)], quantity: 9, amount_cents: 1000 } as unknown as PurchaseDocumentItem;
+    const documentOnly: PurchaseDocumentItem = {
+      ...project(payableLine("service", {}, DIV), 10, 9),
+      path: [iuid(55)],
+      amount_cents: 1000,
+    };
     assertEquals(recounted(item, { uid_purchase: PURCHASE, purchase_items: PURCHASE_DIVIDERS, bills: [billDoc(1, [documentOnly])], credits: [] }), 0);
   });
 });
@@ -1537,7 +1597,7 @@ Deno.test("diff: a live credit with no live bill left under it reads as a negati
   const sources = { purchase: purchaseDoc([item]), bills: [bill], credits: [stranded] };
   const entries = poDiffs(sources).lines.get(item.path.join("/"))!;
   assertEquals(entries.map((e) => e.kind), ["quantity"]);
-  const billed = entries[0] as DocumentQuantityEntry;
+  const billed = quantityOf(entries);
   assertEquals([billed.invoiced, billed.billed_cents, billed.expected_cents], [-2, -93990, 0]);
   assertEquals([billed.invoices.length, billed.credit_sources?.length], [0, 1]);
   // A voided credit beside it leaves nothing to say.
@@ -1560,7 +1620,7 @@ Deno.test("diff (ruling 90): once a live bill exists, a line no bill names repor
   const { battery, bill, sources } = partlyBilled();
   const lines = poDiffs(sources).lines;
   assertEquals([...lines.keys()], [battery.path.join("/")]);
-  const entry = lines.get(battery.path.join("/"))![0] as DocumentQuantityEntry;
+  const entry = quantityOf(lines.get(battery.path.join("/")));
   assertEquals([entry.ordered, entry.invoiced, entry.fulfilled], [2, 0, 2]);
   // `invoices` is every compared bill, as on the receivable side — not only those naming the line.
   assertEquals(entry.invoices.map((r) => r.uid), [bill.uid]);
@@ -1600,7 +1660,7 @@ Deno.test("diff: a CANCELED purchase with a live bill is one status entry per vi
   const item = buyLine();
   const line = { ...project(buyLine(), 10, 2), ledger_account: 6500 };
   const bill = billDoc(1, [line]);
-  const purchase = { ...purchaseDoc([item]), status: "canceled" } as Purchase;
+  const purchase: Purchase = { ...purchaseDoc([item]), status: "canceled" };
   const sources = { purchase, bills: [bill], credits: [] };
   const onPurchase = poDiffs(sources);
   assertEquals([onPurchase.lines.size, onPurchase.status.map((s) => [s.issue, s.source.kind, s.source.uid])], [0, [["live_invoice_on_canceled_order", "bill", bill.uid]]]);
@@ -1616,9 +1676,9 @@ const KIT = lid(20);
 const VEST = lid(21);
 const BAG = lid(22);
 const header = (over: Partial<PurchaseItem> = {}) =>
-  buyLine({ uid: KIT, path: [DIV, KIT], quantity: 2, amount_cents: 0, ledger_account: null, ...over } as Partial<PurchaseItem>);
+  buyLine({ uid: KIT, path: [DIV, KIT], quantity: 2, amount_cents: 0, ledger_account: null, ...over });
 const part = (uid: string, over: Partial<PurchaseItem> = {}) =>
-  buyLine({ uid, path: [DIV, KIT, uid], quantity: 100, amount_cents: 30000, zero_priced: false, ...over } as Partial<PurchaseItem>);
+  buyLine({ uid, path: [DIV, KIT, uid], quantity: 100, amount_cents: 30000, zero_priced: false, ...over });
 
 Deno.test("kit header: it is a row, so purchaseLines drops it", () => {
   // The header books nothing either, so it holds no purchase open: since 7a the
@@ -1630,13 +1690,13 @@ Deno.test("kit header: it is a row, so purchaseLines drops it", () => {
 
 Deno.test("kit header: the schema takes a null account only on a flat row holding no money", () => {
   assert(PurchaseSaleItemSchema.safeParse(header()).success);
-  assert(!PurchaseSaleItemSchema.safeParse(header({ amount_cents: 5 } as Partial<PurchaseItem>)).success);
+  assert(!PurchaseSaleItemSchema.safeParse(header({ amount_cents: 5 })).success);
   assert(PurchaseSaleItemSchema.safeParse(buyLine()).success, "control: an ordinary buy still parses");
 });
 
 Deno.test("zero_priced on a payable line carries no charge", () => {
   assert(!PurchaseSaleItemSchema.safeParse(part(VEST, { zero_priced: true })).success);
-  assert(PurchaseSaleItemSchema.safeParse(part(VEST, { zero_priced: true, amount_cents: 0 } as Partial<PurchaseItem>)).success);
+  assert(PurchaseSaleItemSchema.safeParse(part(VEST, { zero_priced: true, amount_cents: 0 })).success);
 });
 
 Deno.test("replacement_cents: only a subrent line states one", () => {
@@ -1660,11 +1720,11 @@ Deno.test("computeItemPaths on a purchase: a nested component resolves by the ro
   const inner = iuid(23);
   const rows = [
     purchaseDivider(DIV),
-    { uid: KIT, type: "sale", path: [DIV, KIT] },
-    { uid: inner, type: "sale", path: [DIV, KIT, inner] },
-    { uid: VEST, type: "sale", path: [DIV, KIT, inner, VEST] },
+    buyLine({ uid: KIT, path: [DIV, KIT] }),
+    buyLine({ uid: inner, path: [DIV, KIT, inner] }),
+    buyLine({ uid: VEST, path: [DIV, KIT, inner, VEST] }),
   ];
-  assertEquals(computeItemPaths(rows as never as Parameters<typeof computeItemPaths>[0]).map((r) => r.path), [
+  assertEquals(computeItemPaths(rows).map((r) => r.path), [
     [DIV],
     [DIV, KIT],
     [DIV, KIT, inner],
@@ -1677,14 +1737,15 @@ Deno.test("purchaseDocumentScope: a billed component brings its header, at $0 an
   const purchase = purchaseDoc([header(), vest]);
   const scope = purchaseDocumentScope(purchase, [project(vest, 0, 10)]);
   assertEquals(scope.items.map((r) => r.path.join("/")), [PURCHASE, `${PURCHASE}/${DIV}`, `${PURCHASE}/${DIV}/${KIT}`, `${PURCHASE}/${DIV}/${KIT}/${VEST}`]);
-  const carried = scope.items[2] as PurchaseDocumentItem;
+  const carried = scope.items[2];
+  assert(isPurchaseLine(carried));
   assertEquals([carried.ledger_account, carried.amount_cents, carried.quantity], [null, 0, 2]);
   assertEquals(purchaseDocumentLines(scope.items).map((l) => l.uid), [VEST]);
 });
 
 Deno.test("purchaseDocumentScope: a component whose COUNTED parent is not billed keeps its join by the move pointer", () => {
   const mirror = buyLine({ uid: KIT, path: [DIV, KIT], quantity: 2, amount_cents: 4000 });
-  const adapter = part(VEST, { zero_priced: true, amount_cents: 0, quantity: 2 } as Partial<PurchaseItem>);
+  const adapter = part(VEST, { zero_priced: true, amount_cents: 0, quantity: 2 });
   const scope = purchaseDocumentScope(purchaseDoc([mirror, adapter]), [project(adapter, 0, 2)]);
   const billed = purchaseDocumentLines(scope.items)[0];
   assertEquals(billed.path_source_item, [DIV, KIT, VEST]);
@@ -1700,7 +1761,7 @@ Deno.test("purchase → bill sync: a left-out header stays out until a new compo
   const [untouched] = syncPurchaseToBillsOver(prev, prev, [bill]);
   assert(!uidsOf(untouched.bill).includes(KIT), "no new row: the header stays out");
 
-  const [reopened] = syncPurchaseToBillsOver(prev, [...prev, part(BAG, { quantity: 2, amount_cents: 400 } as Partial<PurchaseItem>)], [bill]);
+  const [reopened] = syncPurchaseToBillsOver(prev, [...prev, part(BAG, { quantity: 2, amount_cents: 400 })], [bill]);
   assert(uidsOf(reopened.bill).includes(KIT), "a new component re-opens its header");
   assert(uidsOf(reopened.bill).includes(BAG));
 });
@@ -1709,7 +1770,7 @@ Deno.test("initiatorActionsFor (payable): a header offers removal only, whatever
   const offersOn = (lines: PurchaseItem[], received = 0) =>
     initiatorActionsFor(
       "payable",
-      { uid: PURCHASE, number: 1, status: "active", destinations: purchaseDoc(lines).destinations, items: [header(), ...lines] } as never,
+      { uid: PURCHASE, number: 1, status: "active", destinations: purchaseDoc(lines).destinations, items: [header(), ...lines] },
       {
         custody: new Map(lines.map((l) => [l.path.join("/"), { received, returned: 0 }])), now: jan(1), billing: [], credits: [],
         accounting: { formulas: FORMULAS, holidays: [] }, replacement_units: 0, on_request_units: 0,
@@ -1721,16 +1782,16 @@ Deno.test("initiatorActionsFor (payable): a header offers removal only, whatever
 
 // ── A bill's rows move, split and swap as an invoice's do (6c-W, W3) ─────
 
-const BILL_SYNC_TIME = { formulas: FORMULAS, holidays: [] as string[] };
+const BILL_SYNC_TIME = { formulas: FORMULAS, holidays: [] };
 const GROUP = iuid(30);
-const groupRow = { type: "group", uid: GROUP, name: "New Group", description: "", path: [PURCHASE, DIV, GROUP] } as PurchaseDocumentRow;
+const groupRow = { type: "group" as const, uid: GROUP, name: "New Group", description: "", path: [PURCHASE, DIV, GROUP] };
 const moved = (line: PurchaseDocumentItem, quantity: number, amount_cents: number) => ({
   ...restated(line, amount_cents),
   quantity,
   path: [PURCHASE, DIV, GROUP, line.uid],
   path_source_item: [DIV, line.uid],
   price: { ...restated(line, amount_cents).price, subtotal_cents: amount_cents, subtotal_discounted_cents: amount_cents, total_cents: amount_cents },
-}) as PurchaseDocumentItem;
+});
 
 Deno.test("a stored bill may hold a plain split: two rows billing one purchase line parse", () => {
   const item = buyLine();
@@ -1738,7 +1799,7 @@ Deno.test("a stored bill may hold a plain split: two rows billing one purchase l
   const stays = {
     ...restated(line, 93990), quantity: 2,
     price: { ...restated(line, 93990).price, subtotal_cents: 93990, subtotal_discounted_cents: 93990, total_cents: 93990 },
-  } as PurchaseDocumentItem;
+  };
   const bill = billDoc(1, [stays, moved(line, 1, 46995)]);
   bill.items = [...bill.items.slice(0, 3), groupRow, ...bill.items.slice(3)].filter((r) => r.type !== "group" || r === groupRow);
   // Rows sit stays → group → clone, so the clone's path holds.
@@ -1748,10 +1809,10 @@ Deno.test("a stored bill may hold a plain split: two rows billing one purchase l
 
 Deno.test("a split's rows bill the line's units ONCE over its pair: nothing owed, and the credit default reads the pair's counts", () => {
   const item = visionLine({ quantity: 4 });
-  const row = (quantity: number) => ({ ...project(item, 10, quantity), quantity }) as PurchaseDocumentItem;
+  const row = (quantity: number) => ({ ...project(item, 10, quantity), quantity });
   const split = (a: number, b: number) => {
-    const second = { ...row(b), path: [PURCHASE, DIV, GROUP, item.uid], path_source_item: [DIV, item.uid] } as PurchaseDocumentItem;
-    return { ...fortnightBill([]), items: [...SCOPE, row(a), groupRow, second] } as PurchaseBill;
+    const second = { ...row(b), path: [PURCHASE, DIV, GROUP, item.uid], path_source_item: [DIV, item.uid] };
+    return { ...fortnightBill([]), items: [...SCOPE, row(a), groupRow, second] };
   };
   for (const [a, b] of [[2, 2], [3, 1]]) {
     const line = timeLineAccount([split(a, b)], [], item);
@@ -1770,9 +1831,9 @@ Deno.test("orderLineClaimIssues, payable: a closed (removed) line cannot be clai
   const open = buyLine();
   const removed = lid(6);
   const rows = (x: string) => [
-    { uid: PURCHASE, type: "purchase", path: [PURCHASE] },
-    { uid: "r", type: "sale", path: [PURCHASE, "r"], path_source_item: [DIV, x] },
-  ] as never[];
+    SCOPE[0],
+    { ...project(buyLine(), 10, 1), uid: "r", path: [PURCHASE, "r"], path_source_item: [DIV, x] },
+  ];
   const lines = () => [open];
   assertEquals(orderLineClaimIssues(rows(open.uid), lines, [], PAYABLE_LINE_CLAIMS), []);
   // A line closed to 0 is removed (ruling 47), so a claim on it names no line.
@@ -1823,9 +1884,10 @@ Deno.test("UpdatePurchaseBillInput: status takes \"issued\" alone (ruling 160); 
 
 Deno.test("stored bill line: substituted_for is on the product arm only", () => {
   const entry = [{ path: [DIV, iuid(2)], quantity: 1 }];
-  const ok = { ...project(buyLine(), 10, 1), substituted_for: entry } as PurchaseDocumentItem;
+  const ok = { ...project(buyLine(), 10, 1), substituted_for: entry };
   parses(billDoc(1, [ok]));
-  const charge = { ...project(buyLine(), 10, 1), type: "service", substituted_for: entry } as unknown as PurchaseDocumentItem;
+  const charge = { ...project(buyLine(), 10, 1), type: "service", substituted_for: entry };
+  // @ts-expect-error a charge row stating substituted_for is the invalid case
   assert(!PurchaseBillSchema.safeParse(billDoc(1, [charge])).success, "a charge substitutes nothing");
 });
 
@@ -1911,12 +1973,12 @@ Deno.test("syncPurchaseToBills: a destination the purchase deleted goes with its
   const stay = buyLine({ uid: lid(41), path: [secondDiv, lid(41)] });
   const stayLine = project(stay, 10, 3);
   const prev = { ...purchaseDoc([item]), destinations: [purchasePair(DIV), purchasePair(secondDiv)] };
-  prev.items = [purchaseDivider(DIV), item, purchaseDivider(secondDiv), stay] as Purchase["items"];
-  const next = { ...prev, destinations: [purchasePair(secondDiv)], items: [purchaseDivider(secondDiv), stay] as Purchase["items"] };
+  prev.items = [purchaseDivider(DIV), item, purchaseDivider(secondDiv), stay];
+  const next = { ...prev, destinations: [purchasePair(secondDiv)], items: [purchaseDivider(secondDiv), stay] };
   const scope = billDoc(1, [line]);
   const rows: PurchaseDocumentRow[] = [scope.items[0], scope.items[1], line, billDivider(secondDiv, [PURCHASE, secondDiv]), stayLine];
   const dests = [{ uid_source: PURCHASE, ...purchasePair(DIV) }, { uid_source: PURCHASE, ...purchasePair(secondDiv) }];
-  const bill = { ...scope, items: rows, destinations: dests, totals: { ...scope.totals, total_cents: 281970, amount_due_cents: 281970 } } as PurchaseBill;
+  const bill = { ...scope, items: rows, destinations: dests, totals: { ...scope.totals, total_cents: 281970, amount_due_cents: 281970 } };
   const [gone] = syncPurchaseToBills({ prev, next, bills: [bill], tax: TAX, time: BILL_SYNC_TIME });
   assertEquals(gone.bill.destinations.map((d) => d.uid), [secondDiv]);
   const pinned = { ...dests[0], delivery: { ...dests[0].delivery, instructions: "Back gate" } };
@@ -1928,7 +1990,7 @@ Deno.test("syncPurchaseToBills: a destination the purchase deleted goes with its
 Deno.test("syncPurchaseToBills: a linked bill follows only when the writer cleared it, and never once settled", () => {
   const prevItem = buyLine();
   const line = project(prevItem, 10, 1);
-  const nextItem = { ...prevItem, name: "Renamed" } as PurchaseItem;
+  const nextItem = { ...prevItem, name: "Renamed" };
   const args = { prev: purchaseDoc([prevItem]), next: purchaseDoc([nextItem]), tax: TAX, time: BILL_SYNC_TIME };
   const linked = billDoc(1, [line], { origin: "linked", xero_id: "8a1b2c3d-0000-4000-8000-000000000001" });
   assertEquals(syncPurchaseToBills({ ...args, bills: [linked] })[0].changed, false, "not cleared");
@@ -1947,13 +2009,13 @@ Deno.test("syncPurchaseToBills: an overridden row whose line was closed out stay
   const row = moved(line, 1, line.amount_cents);
   const otherLine = project(other, 10, 1);
   const base = billDoc(1, [otherLine]);
-  const bill = { ...base, items: [base.items[0], base.items[1], otherLine, groupRow, row], totals: { ...base.totals, total_cents: 93990, amount_due_cents: 93990 } } as PurchaseBill;
+  const bill = { ...base, items: [base.items[0], base.items[1], otherLine, groupRow, row], totals: { ...base.totals, total_cents: 93990, amount_due_cents: 93990 } };
   // Closed to 0, so removed (ruling 47).
   const [out] = syncPurchaseToBills({ prev: purchaseDoc([item, other]), next: purchaseDoc([other]), bills: [bill], tax: TAX, time: BILL_SYNC_TIME });
   const kept = linesOf(out.changed ? out.bill : bill).find((l) => l.path.includes(GROUP))!;
   assertEquals(kept.path_source_item, null, "the line is gone, so the row is the bill's own");
   assertEquals(kept.name, "Supplier's wording");
-  const renamed = { ...other, name: "Renamed" } as PurchaseItem;
+  const renamed = { ...other, name: "Renamed" };
   const [later] = syncPurchaseToBills({ prev: purchaseDoc([other]), next: purchaseDoc([renamed]), bills: [out.changed ? out.bill : bill], tax: TAX, time: BILL_SYNC_TIME });
   const still = linesOf(later.bill).find((l) => l.path.includes(GROUP))!;
   assertEquals(still.path_source_item, null, "a later edit leaves it the bill's own");
@@ -1970,7 +2032,9 @@ const ALT = "testprod200000000000";
 const subY = (x: PurchaseItem, quantity: number, amount_cents: number, standIn: number): PurchaseDocumentItem => {
   const uid = ALT; // keyed by its product (W4K)
   const yItem = buyLine({ uid, path: [DIV, uid], name: "Alternate", quantity, amount_cents });
-  return { ...project(yItem, 10, quantity), substituted_for: [{ path: [...x.path], quantity: standIn }] } as PurchaseDocumentItem;
+  const row = project(yItem, 10, quantity);
+  assert(row.type === "sale" || row.type === "rental", "only a product row can stand in for another");
+  return { ...row, substituted_for: [{ path: [...x.path], quantity: standIn }] };
 };
 const billedOf = (purchase: Purchase, bills: PurchaseBill[]): PurchaseBilledDocuments =>
   ({ uid_purchase: PURCHASE, purchase_items: purchase.items, bills, credits: [] });
@@ -2007,7 +2071,7 @@ Deno.test("W5 billing: substituting a kit credits its components by the PURCHASE
     { type: "sale", uid: iuid(40), path: kit, quantity: 2 },
     { type: "sale", uid: iuid(41), path: [...kit, iuid(41)], quantity: 4 },
   ];
-  const y = { ...subY(subX(), 1, 9000, 1), substituted_for: [{ path: kit, quantity: 1 }] } as PurchaseDocumentItem;
+  const y = { ...subY(subX(), 1, 9000, 1), substituted_for: [{ path: kit, quantity: 1 }] };
   const docs: PurchaseBilledDocuments = { uid_purchase: PURCHASE, purchase_items, bills: [billDoc(1, [y])], credits: [] };
   assertEquals(billedNetAP(kit, docs), { quantity: 1, amount_cents: 9000 });
   assertEquals(billedNetAP([...kit, iuid(41)], docs), { quantity: 2, amount_cents: 0 });
@@ -2015,7 +2079,7 @@ Deno.test("W5 billing: substituting a kit credits its components by the PURCHASE
 
 Deno.test("W5 sync: a PO quantity edit re-offsets a partly substituted X at its share; Y keeps its units and money", () => {
   const x = subX();
-  const next = { ...x, quantity: 6, amount_cents: 60000, price: { ...x.price, stated_cents: 60000 } } as PurchaseItem;
+  const next = { ...x, quantity: 6, amount_cents: 60000, price: { ...x.price, stated_cents: 60000 } };
   const y = subY(x, 2, 30000, 2);
   const [out] = sync(x, next, [billDoc(1, [project(x, 10, 3), y])]);
   assert(out.changed);
@@ -2029,8 +2093,8 @@ Deno.test("W5 sync: a PO quantity edit re-offsets a partly substituted X at its 
 
 Deno.test("W5 sync: an X the operator re-priced keeps its row — the substitution does not make it follow", () => {
   const x = subX();
-  const next = { ...x, quantity: 6, amount_cents: 60000 } as PurchaseItem;
-  const edited = withPayableMoney({ ...project(x, 10, 3), amount_cents: 25000 }) as PurchaseDocumentItem;
+  const next = { ...x, quantity: 6, amount_cents: 60000 };
+  const edited = withPayableMoney({ ...project(x, 10, 3), amount_cents: 25000 });
   const bill = billDoc(1, [edited, subY(x, 2, 30000, 2)]);
   const [out] = sync(x, next, [bill]);
   assertEquals(out.changed, false);
@@ -2069,13 +2133,13 @@ Deno.test("syncPurchaseToBills (W4K): one product in two groups — a PO edit re
   // Keyed by product: both rows carry uid PRODUCT and differ only by path.
   const root = buyLine({ uid: PRODUCT, path: [DIV, PRODUCT], quantity: 2, amount_cents: 2000 });
   const inGroup = buyLine({ uid: PRODUCT, path: [DIV, GROUP, PRODUCT], quantity: 3, amount_cents: 3000 });
-  const poGroup = { type: "group", uid: GROUP, name: "New Group", description: "", path: [DIV, GROUP] } as unknown as PurchaseItem;
+  const poGroup = { type: "group" as const, uid: GROUP, name: "New Group", description: "", path: [DIV, GROUP] };
   const [rootLine, groupLine] = [project(root, 10, 2), project(inGroup, 10, 3)];
   const bill = billDoc(1, [rootLine, groupLine]);
   bill.items = [...SCOPE, rootLine, groupRow, groupLine];
   parses(bill);
 
-  const grown = { ...inGroup, quantity: 4, amount_cents: 4000 } as PurchaseItem;
+  const grown = { ...inGroup, quantity: 4, amount_cents: 4000 };
   const [out] = syncPurchaseToBillsOver([root, poGroup, inGroup], [root, poGroup, grown], [bill]);
   assert(out.changed);
   const byPath = new Map(linesOf(out.bill).map((l) => [l.path.join("/"), l]));
@@ -2101,7 +2165,7 @@ function lossLine(over: Record<string, unknown> = {}): PurchaseItem {
     uid_tax_class: TAX_CLASS,
     out_of_service: [{ uid: OOS_A, quantity: 2 }, { uid: OOS_B, quantity: 2 }],
     ...over,
-  }, DIV) as PurchaseItem;
+  }, DIV);
 }
 
 Deno.test("W4R PurchaseReplacementItemSchema: the list is required; the retired single link is refused; shares sum to quantity; a line is never stored at 0", () => {
@@ -2136,14 +2200,14 @@ Deno.test("W4R PurchaseReplacementItemSchema: the list is required; the retired 
 });
 
 Deno.test("W4R: a bill line projected from a replacement line carries its records, re-shared over the bill's quantity", () => {
-  const whole = project(lossLine(), 10, 4) as PurchaseDocumentItem & { out_of_service?: unknown };
+  const whole = projectReplacement(lossLine(), 4);
   assertEquals(whole.out_of_service, [{ uid: OOS_A, quantity: 2 }, { uid: OOS_B, quantity: 2 }]);
-  const partial = project(lossLine(), 10, 3) as PurchaseDocumentItem & { out_of_service?: unknown };
+  const partial = projectReplacement(lossLine(), 3);
   assertEquals(partial.out_of_service, [{ uid: OOS_A, quantity: 2 }, { uid: OOS_B, quantity: 1 }]);
   parses(billDoc(1, [whole]));
   parses(billDoc(1, [partial]));
   // The bill's stored arm: the list, summing to its quantity.
-  const r = PurchaseBillSchema.safeParse(billDoc(1, [{ ...partial, out_of_service: [{ uid: OOS_A, quantity: 2 }] } as PurchaseDocumentItem]));
+  const r = PurchaseBillSchema.safeParse(billDoc(1, [{ ...partial, out_of_service: [{ uid: OOS_A, quantity: 2 }] }]));
   assertEquals(r.success ? [] : r.error.issues.map((i) => i.path.join(".")), ["items.2.out_of_service"]);
 });
 
@@ -2157,14 +2221,16 @@ Deno.test("W4R syncPurchaseToBills: an untouched bill line follows a PO edit's r
   });
   // Untouched: quantity, amount and the records follow together.
   const [out] = sync(prev, next, [billDoc(1, [project(prev, 10, 4)])]);
-  const [followed] = linesOf(out.bill) as (PurchaseDocumentItem & { out_of_service?: unknown })[];
+  const [followed] = linesOf(out.bill);
+  assert(followed.type === "replacement");
   assertEquals([followed.quantity, followed.amount_cents], [5, 50000]);
   assertEquals(followed.out_of_service, next.type === "replacement" ? next.out_of_service : undefined);
   parses(out.bill);
   // A partial bill (3 of 4) differs on the group, so it keeps all three of its own.
   const partial = project(prev, 10, 3);
   const [kept] = sync(prev, next, [billDoc(1, [partial])]);
-  const [held] = linesOf(kept.bill) as (PurchaseDocumentItem & { out_of_service?: unknown })[];
+  const [held] = linesOf(kept.bill);
+  assert(held.type === "replacement");
   assertEquals([held.quantity, held.out_of_service], [3, [{ uid: OOS_A, quantity: 2 }, { uid: OOS_B, quantity: 1 }]]);
   parses(kept.bill);
 });
@@ -2174,10 +2240,10 @@ Deno.test("W4R diff: a bill naming different records from its purchase line repo
   const silent = project(lossLine(), 10, 3);
   assertEquals(billDiffs("testbill000000000001", { purchase: purchaseDoc([item]), bills: [billDoc(1, [silent])], credits: [] }).lines.get(silent.path.join("/"))
     ?.filter((e) => e.kind === "differs") ?? [], []);
-  const other = { ...project(lossLine(), 10, 4), out_of_service: [{ uid: OOS_A, quantity: 4 }] } as PurchaseDocumentItem;
+  const other = { ...project(lossLine(), 10, 4), out_of_service: [{ uid: OOS_A, quantity: 4 }] };
   const onBill = billDiffs("testbill000000000001", { purchase: purchaseDoc([item]), bills: [billDoc(1, [other])], credits: [] })
     .lines.get(other.path.join("/"));
-  const differs = onBill?.find((e) => e.kind === "differs") as { fields: { field: string }[] } | undefined;
+  const differs = onBill?.find(isDiffers);
   assertEquals(differs?.fields.map((f) => f.field), ["out_of_service"]);
 });
 
@@ -2190,9 +2256,10 @@ Deno.test("W4R syncPurchaseToBills: a bill whose AMOUNT was edited keeps its rec
   });
   // Billed in full, then the supplier's amount typed in: the records were never touched.
   const whole = project(prev, 10, 4);
-  const edited = withPayableMoney(restated(whole, 39000)) as PurchaseDocumentItem;
+  const edited = withPayableMoney(restated(whole, 39000));
   const [out] = sync(prev, next, [billDoc(1, [edited])]);
-  const [held] = linesOf(out.bill) as (PurchaseDocumentItem & { out_of_service?: unknown })[];
+  const [held] = linesOf(out.bill);
+  assert(held.type === "replacement");
   // Without the group the records would follow alone: 5 shares on a 4-unit line.
   assertEquals([held.quantity, held.amount_cents, held.out_of_service], [4, 39000, [{ uid: OOS_A, quantity: 2 }, { uid: OOS_B, quantity: 2 }]]);
   parses(out.bill);
@@ -2206,12 +2273,18 @@ const FLAT_7C = { rate: 0.07, type: "flat" as const, amount_cents: 0 };
 // Expected values are hand-computed from the exact rational, not from the code.
 // The RATE becomes cents at one event (`applyDiscountTerms`); the pricer and the
 // refine read the cents and never re-apply it.
-const statedLine = (discount: typeof PERCENT_THIRD | typeof FLAT_7C | null, kind: "purchase" | "bill", cents = 0) => {
-  const base = kind === "purchase" ? buyLine() : project(buyLine(), 10, 3);
-  // A stale net and stale money keys: the pricer restates them from the gross and the cents.
+type StatedDiscount = typeof PERCENT_THIRD | typeof FLAT_7C | null;
+/** A stale net and stale money keys: the pricer restates them from the gross and the cents. */
+const stated = <L extends PurchaseItem | PurchaseDocumentItem>(base: L, discount: StatedDiscount, cents: number): L => {
   const off = discount === null ? null : { ...discount, amount_cents: cents };
-  return { ...base, amount_cents: 1, price: { ...base.price, discount: off, stated_cents: 100_001 } } as PurchaseItem;
+  return { ...base, amount_cents: 1, price: { ...base.price, discount: off, stated_cents: 100_001 } };
 };
+function statedLine(discount: StatedDiscount, kind: "purchase", cents?: number): PurchaseItem;
+function statedLine(discount: StatedDiscount, kind: "bill", cents?: number): PurchaseDocumentItem;
+function statedLine(discount: StatedDiscount, kind: "purchase" | "bill", cents?: number): PurchaseItem | PurchaseDocumentItem;
+function statedLine(discount: StatedDiscount, kind: "purchase" | "bill", cents = 0): PurchaseItem | PurchaseDocumentItem {
+  return kind === "purchase" ? stated(buyLine(), discount, cents) : stated(project(buyLine(), 10, 3), discount, cents);
+}
 
 Deno.test("applyDiscountTerms: the rate becomes cents once, on the whole stated line (hand-computed)", () => {
   // 33.3333% off $1,000.01 over 3: 100001 × 0.666667 = 66667.33 → 66667, so 33334 off.
@@ -2225,19 +2298,19 @@ Deno.test("priceDocument (payable): a stated line's net is its gross less its di
   for (const kind of ["purchase", "bill"] as const) {
     const ctx = payableCtx(kind === "purchase" ? "purchase" : "purchase_bill");
     for (const [discount, cents] of [[PERCENT_THIRD, 33_334], [PERCENT_THIRD, 33_333], [FLAT_7C, 21], [null, 0]] as const) {
-      const [priced] = priceDocument([statedLine(discount, kind, cents)], ctx).items as PurchaseItem[];
+      const [priced] = priceDocument([statedLine(discount, kind, cents)], ctx).items;
       const label = `${kind} ${discount?.type ?? "undiscounted"} ${cents}`;
       assertEquals(priced.price.subtotal_cents, 100_001, `${label}: the gross is the stated total`);
       assertEquals(priced.price.subtotal_discounted_cents, 100_001 - cents, label);
       assertEquals(priced.amount_cents, 100_001 - cents, `${label}: amount_cents is written back as the net`);
       assertEquals(priced.price.discount?.amount_cents ?? null, discount === null ? null : cents, `${label}: the cents are kept, not re-derived`);
-      assertEquals((priced.price as { stated_cents?: number }).stated_cents, 100_001, `${label}: the input is kept`);
+      assertEquals(priced.price.stated_cents, 100_001, `${label}: the input is kept`);
     }
   }
 });
 
 Deno.test("priceDocument (payable): a stated line parses through the stored schemas; a stale net beside it does not", () => {
-  const [purchaseLine] = priceDocument([statedLine(PERCENT_THIRD, "purchase", 33_334)], payableCtx("purchase")).items as PurchaseItem[];
+  const [purchaseLine] = priceDocument([statedLine(PERCENT_THIRD, "purchase", 33_334)], payableCtx("purchase")).items;
   assert(PurchaseSaleItemSchema.safeParse(purchaseLine).success, "the priced purchase line parses");
   const stale = { ...purchaseLine, amount_cents: 66_668, price: { ...purchaseLine.price, subtotal_discounted_cents: 66_668, total_cents: 66_668 } };
   const r = PurchaseSaleItemSchema.safeParse(stale);
@@ -2247,7 +2320,7 @@ Deno.test("priceDocument (payable): a stated line parses through the stored sche
   const part = { ...purchaseLine, amount_cents: 66_668, price: { ...purchaseLine.price, discount: { ...PERCENT_THIRD, amount_cents: 33_333 }, subtotal_discounted_cents: 66_668, total_cents: 66_668 } };
   assert(PurchaseSaleItemSchema.safeParse(part).success, "closed is the rule, whatever the rate would give");
 
-  const [billLine] = priceDocument([statedLine(FLAT_7C, "bill", 21)], payableCtx("purchase_bill")).items as unknown as PurchaseDocumentItem[];
+  const [billLine] = priceDocument([statedLine(FLAT_7C, "bill", 21)], payableCtx("purchase_bill")).items;
   const bill = PurchaseBillSchema.safeParse(billDoc(1, [billLine]));
   assert(bill.success, JSON.stringify(bill.error?.issues));
 });
@@ -2256,10 +2329,10 @@ Deno.test("core#154: a STATED flat payable line may keep its formula's rates, an
   // $9.99 a unit would price 3 units at 2997; the stated gross is 100_001. Any
   // reader that priced off the rates would land far from the stated money.
   const rates = [{ rate_key: "flat", amount_cents: 999 }];
-  const withRates = (line: PurchaseItem) => ({ ...line, price: { ...line.price, rates } }) as PurchaseItem;
+  const withRates = (line: PurchaseItem) => ({ ...line, price: { ...line.price, rates } });
 
   // The purchase line: priced at its gross, rates kept, and it parses.
-  const [purchaseLine] = priceDocument([withRates(statedLine(PERCENT_THIRD, "purchase", 33_334))], payableCtx("purchase")).items as PurchaseItem[];
+  const [purchaseLine] = priceDocument([withRates(statedLine(PERCENT_THIRD, "purchase", 33_334))], payableCtx("purchase")).items;
   assertEquals(purchaseLine.price.subtotal_cents, 100_001, "the stated gross prices it, not rates × counts");
   assertEquals(purchaseLine.amount_cents, 66_667);
   assertEquals(purchaseLine.price.rates, rates, "the rates are kept for the record");
@@ -2268,10 +2341,10 @@ Deno.test("core#154: a STATED flat payable line may keep its formula's rates, an
   assertEquals(purchaseLineMoneyIssues(purchaseLine), [], "the refine no longer refuses a stated line with rates");
 
   // Its bill line: the projector carries the rates, and the money is the stated slice.
-  const billLine = project(purchaseLine, 10, 2) as PurchaseDocumentItem;
+  const billLine = project(purchaseLine, 10, 2);
   assertEquals(billLine.price.rates, rates, "projectPurchaseLineToBillLine passes the line's rates");
   assertEquals(billLine.price.stated_cents, 66_667, "2 of 3 units of the stated gross");
-  const [pricedBill] = priceDocument([billLine], payableCtx("purchase_bill")).items as unknown as PurchaseDocumentItem[];
+  const [pricedBill] = priceDocument([billLine], payableCtx("purchase_bill")).items;
   assertEquals(pricedBill.price.subtotal_cents, 66_667);
   assertEquals(pricedBill.price.rates, rates);
   const bill = PurchaseBillSchema.safeParse(billDoc(1, [pricedBill]));
@@ -2303,7 +2376,7 @@ Deno.test("priceDocument (payable): a FLAT line stating no gross is a RATE line 
   const rates = [{ rate_key: "flat", amount_cents: 1000 }];
   const terms = { rate: 10, type: "percent" as const };
   const rateLine = { ...base, quantity: 3, price: { ...base.price, rates, discount: { ...terms, amount_cents: 0 }, stated_cents: null } };
-  const [whole] = priceDocument([rateLine], payableCtx("purchase_bill")).items as unknown as PurchaseDocumentItem[];
+  const [whole] = priceDocument([rateLine], payableCtx("purchase_bill")).items;
   assertEquals(whole.price.subtotal_cents, 3000);
   assertEquals(whole.price.subtotal_discounted_cents, 2700);
   assertEquals(whole.amount_cents, 2700);
@@ -2314,7 +2387,7 @@ Deno.test("priceDocument (payable): a FLAT line stating no gross is a RATE line 
   const lying = PurchaseBillSchema.safeParse(billDoc(1, [{ ...whole, amount_cents: 2701 }]));
   assert(!lying.success && lying.error.issues.some((i) => i.message.includes("must equal its rates × counts")));
   // A PART (units 3–4 of the line, ruling 174) prices the formula at its units.
-  const [part] = priceDocument([{ ...rateLine, quantity: 1, units_from: 2 }], payableCtx("purchase_bill")).items as unknown as PurchaseDocumentItem[];
+  const [part] = priceDocument([{ ...rateLine, quantity: 1, units_from: 2 }], payableCtx("purchase_bill")).items;
   assertEquals(part.amount_cents, 900);
   // Control: the same line stating its gross prices from the gross.
   const [priced] = priceDocument([{ ...base, price: { ...base.price, discount, stated_cents: base.amount_cents + 5222 } }], payableCtx("purchase_bill"))
@@ -2358,13 +2431,13 @@ Deno.test("syncPurchaseToBills (D7): an untouched PART follows a purchase discou
   // $1,000.00 over 4; bill 1 bills units (0, 2], bill 2 units (2, 4].
   const prev = buyLine({ quantity: 4, amount_cents: 100_000, price: payablePrice(0, { formula: FIXED_REF }) });
   const m = applyDiscountTerms(100_000, 4, { rate: 12.5, type: "percent" });
-  const next = { ...prev, amount_cents: m.amount_cents, price: { ...prev.price, discount: m.discount, stated_cents: 100_000 } } as PurchaseItem;
+  const next = { ...prev, amount_cents: m.amount_cents, price: { ...prev.price, discount: m.discount, stated_cents: 100_000 } };
   const first = projectPurchaseLineToBillLine(prev, { uid_purchase: PURCHASE, quantity: 2, from: 0 });
   const second = projectPurchaseLineToBillLine(prev, { uid_purchase: PURCHASE, quantity: 2, from: 2 });
   assertEquals([first.units_from, second.units_from], [0, 2], "each part records where it starts");
   const [b1, b2] = sync(prev, next, [billDoc(1, [first]), billDoc(2, [second])]);
-  const [l1] = linesOf(b1.bill) as PurchaseDocumentItem[];
-  const [l2] = linesOf(b2.bill) as PurchaseDocumentItem[];
+  const [l1] = linesOf(b1.bill);
+  const [l2] = linesOf(b2.bill);
   // Each is its slice of the discounted line, and together they are the line exactly.
   assertEquals(l1.amount_cents + l2.amount_cents, m.amount_cents);
   assertEquals((l1.price.discount?.amount_cents ?? 0) + (l2.price.discount?.amount_cents ?? 0), m.discount!.amount_cents);
@@ -2375,17 +2448,17 @@ Deno.test("syncPurchaseToBills (D7): an untouched PART follows a purchase discou
 
   // An overridden part (the supplier billed a different amount) keeps its GROSS; its terms
   // were untouched, so the new discount follows and is applied to that gross (the rate event).
-  const typed = withPayableMoney(restated(second, 49_000)) as PurchaseDocumentItem;
+  const typed = withPayableMoney(restated(second, 49_000));
   const [kept] = sync(prev, next, [billDoc(2, [typed])]);
-  const [k] = linesOf(kept.bill) as PurchaseDocumentItem[];
+  const [k] = linesOf(kept.bill);
   assertEquals([k.price.stated_cents, k.amount_cents, k.price.discount?.amount_cents], [49_000, 42_875, 6_125]);
   parses(kept.bill);
 
   // Terms the operator changed on the bill stay, and so does the money.
   const ownTerms = applyDiscountTerms(50_000, 2, { rate: 5, type: "percent" });
-  const termed = withPayableMoney({ ...second, amount_cents: ownTerms.amount_cents, price: { ...second.price, discount: ownTerms.discount, stated_cents: 50_000 } }) as PurchaseDocumentItem;
+  const termed = withPayableMoney({ ...second, amount_cents: ownTerms.amount_cents, price: { ...second.price, discount: ownTerms.discount, stated_cents: 50_000 } });
   const [stays] = sync(prev, next, [billDoc(2, [termed])]);
-  const [t] = linesOf(stays.bill) as PurchaseDocumentItem[];
+  const [t] = linesOf(stays.bill);
   assertEquals([t.amount_cents, t.price.discount?.rate], [47_500, 5]);
 });
 
@@ -2402,25 +2475,25 @@ Deno.test("syncPurchaseToBills: a bill's extension section rides a purchase edit
   const account = accountBilling("payable", purchaseInitiator(purchase), [first], [], { formulas: FORMULAS, holidays: [] }, new Map());
   const line = account.lines.find((l) => l.path.join("/") === item.path.join("/"))!;
   assertEquals(line.remaining.units, 0, "both units were billed: the remainder takes only owed time");
-  const built = buildRemainder("payable", [{ initiator: { ...purchase, number: 1 } as never, account }], () => "eeeeeeee-0000-4000-8000-000000000001");
+  const built = buildRemainder("payable", [{ initiator: { ...purchase, number: 1 }, account }], () => "eeeeeeee-0000-4000-8000-000000000001");
   const sections = { items: built.items.filter((r) => r.type !== "purchase" && r.path[1] !== DIV), destinations: built.destinations.filter((d) => d.uid !== chargedPair().uid) };
   const priced = priceDocument([...SCOPE, ...sections.items], {
     ...billCtx(),
     time: { formulas: FORMULAS, holidays: [], charge_windows: chargeWindowContext([{ uid_source: PURCHASE, ...threeWeeks() }, ...sections.destinations]) },
   }).items;
-  const total = priced.filter(isPurchaseLine).reduce((t, l) => t + (l as PurchaseDocumentItem).amount_cents, 0);
+  const total = priced.filter(isPurchaseLine).reduce((t, l) => t + l.amount_cents, 0);
   const second = {
     ...billDoc(2, []),
     items: priced,
     destinations: [{ uid_source: PURCHASE, ...threeWeeks() }, ...sections.destinations],
     totals: { ...BILL_BREAKDOWN, total_cents: total, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: total },
-  } as PurchaseBill;
+  };
   parses(second);
   const extensionRow = () => linesOf(second).find((l) => l.path[1] !== DIV)!;
   const stated = extensionRow().price.counts;
   assertEquals(stated, WEEK_1, "the third week, the extension's own");
 
-  const next = { ...purchase, items: purchase.items.map((r) => (r.uid === item.uid ? { ...r, description: "renamed" } : r)) } as Purchase;
+  const next = { ...purchase, items: purchase.items.map((r) => (r.uid === item.uid ? { ...r, description: "renamed" } : r)) };
   const [out] = syncPurchaseToBills({ prev: purchase, next, bills: [second], tax: TAX, time: { formulas: FORMULAS, holidays: [] } });
   // A CLAIM is a non-null pointer: every destination divider states the key (ruling 204).
   const divider = out.bill.items.flatMap((r) => (r.type === "destination" && r.path_extension_for != null ? [r] : []))[0];
@@ -2437,9 +2510,9 @@ const receiptDiffs = (s: DiffSources, receipt: PurchaseReceipt) =>
 const withReceipt = (s: DiffSources, receipt: PurchaseReceipt, view: { kind: "purchase" | "bill"; uid: string }) =>
   computeDocumentDiffs({ ...docsOf(s), purchaseReceipts: [receipt] }, view, DIFF_CTX);
 /** The receipt with row `path` set to `quantity` (the receiver's edit). */
-const receiptWith = (p: Purchase, edit: (rows: Record<string, unknown>[]) => Record<string, unknown>[]): PurchaseReceipt => {
+const receiptWith = (p: Purchase, edit: (rows: PurchaseReceiptItemType[]) => PurchaseReceiptItemType[]): PurchaseReceipt => {
   const r = receiptOf(p);
-  return { ...r, items: edit(r.items as unknown as Record<string, unknown>[]) } as unknown as PurchaseReceipt;
+  return { ...r, items: edit(r.items) };
 };
 const pathKey = (it: { path: string[] }) => it.path.join("/");
 
@@ -2449,18 +2522,18 @@ Deno.test("F11 R1: a short receipt row is a `differs` on quantity, on the purcha
   const receipt = receiptWith(purchase, (rows) => rows.map((r) => (r.uid === item.uid ? { ...r, quantity: 2 } : r)));
   const s = { purchase, bills: [], credits: [] };
   const onPurchase = withReceipt(s, receipt, { kind: "purchase", uid: PURCHASE }).lines.get(pathKey(item));
-  assertEquals(onPurchase?.map((e) => [e.kind, (e as { source: { kind: string } }).source.kind]), [["differs", "receipt"]]);
-  assertEquals((onPurchase![0] as { fields: unknown }).fields, [{ field: "quantity", here: 3, there: 2 }]);
+  assertEquals(onPurchase?.map((e) => [e.kind, sourceKindOf(e)]), [["differs", "receipt"]]);
+  assertEquals(differsOf(onPurchase).fields, [{ field: "quantity", here: 3, there: 2 }]);
   const onReceipt = receiptDiffs(s, receipt).lines.get(pathKey(item));
-  assertEquals(onReceipt?.map((e) => [e.kind, (e as { source: { kind: string } }).source.kind]), [["differs", "purchase"]]);
-  assertEquals((onReceipt![0] as { fields: unknown }).fields, [{ field: "quantity", here: 2, there: 3 }]);
+  assertEquals(onReceipt?.map((e) => [e.kind, sourceKindOf(e)]), [["differs", "purchase"]]);
+  assertEquals(differsOf(onReceipt).fields, [{ field: "quantity", here: 2, there: 3 }]);
 });
 
 Deno.test("F11 R3: a kept and an extra receipt row are `only_on_source` on the purchase view and `not_on_source` on the receipt view", () => {
   const item = buyLine();
   const purchase = purchaseDoc([item]);
-  const kept = { ...item, uid: lid(8), path: [DIV, lid(8)], quantity: 1, quantity_ordered: 0 };
-  const extra = { ...item, uid: lid(9), path: [DIV, lid(9)], quantity: 2, quantity_ordered: null };
+  const kept = receiptRowOf(item, { uid: lid(8), path: [DIV, lid(8)], quantity: 1, quantity_ordered: 0 });
+  const extra = receiptRowOf(item, { uid: lid(9), path: [DIV, lid(9)], quantity: 2, quantity_ordered: null });
   const receipt = receiptWith(purchase, (rows) => [...rows, kept, extra]);
   const s = { purchase, bills: [], credits: [] };
   const onPurchase = withReceipt(s, receipt, { kind: "purchase", uid: PURCHASE });
@@ -2473,7 +2546,7 @@ Deno.test("F11 R3: a kept and an extra receipt row are `only_on_source` on the p
 });
 
 Deno.test("F11: a purchase Charge (service) line books nothing, so it reports nothing against the receipt", () => {
-  const charge = payableLine("service", { uid: `custom-${lid(31)}`, path: [DIV, `custom-${lid(31)}`], name: "Freight" }, DIV) as PurchaseItem;
+  const charge = payableLine("service", { uid: `custom-${lid(31)}`, path: [DIV, `custom-${lid(31)}`], name: "Freight" }, DIV);
   const purchase = purchaseDoc([buyLine(), charge]);
   const s = { purchase, bills: [], credits: [] };
   assertEquals(withReceipt(s, receiptOf(purchase), { kind: "purchase", uid: PURCHASE }).lines.size, 0);
@@ -2487,7 +2560,7 @@ Deno.test("F11: the bill view reports a billed custody row the receipt lacks as 
   const receipt = receiptWith(purchase, (rows) => rows.filter((r) => r.uid !== item.uid));
   const s = { purchase, bills: [bill], credits: [] };
   const onBill = withReceipt(s, receipt, { kind: "bill", uid: bill.uid }).lines.get([PURCHASE, ...item.path].join("/"));
-  assertEquals(onBill?.map((e) => [e.kind, (e as { source: { kind: string } }).source.kind]), [["not_on_source", "receipt"]]);
+  assertEquals(onBill?.map((e) => [e.kind, sourceKindOf(e)]), [["not_on_source", "receipt"]]);
 });
 
 Deno.test("F11 R6: a payable `quantity` entry's `fulfilled` is the receipt row's stated count", () => {
@@ -2496,13 +2569,13 @@ Deno.test("F11 R6: a payable `quantity` entry's `fulfilled` is the receipt row's
   const receipt = receiptWith(purchase, (rows) => rows.map((r) => (r.uid === item.uid ? { ...r, quantity: 2 } : r)));
   const s = { purchase, bills: [billDoc(1, [project(item, 10, 1)])], credits: [] };
   const entry = withReceipt(s, receipt, { kind: "purchase", uid: PURCHASE }).lines.get(pathKey(item))!
-    .find((e) => e.kind === "quantity") as DocumentQuantityEntry;
+    .find(isQuantityEntry)!;
   assertEquals([entry.ordered, entry.fulfilled, entry.invoiced], [3, 2, 1]);
   // Without the receipt, custody is unknown, never a wrong 0.
-  const bare = poDiffs(s).lines.get(pathKey(item))!.find((e) => e.kind === "quantity") as DocumentQuantityEntry;
+  const bare = poDiffs(s).lines.get(pathKey(item))!.find(isQuantityEntry)!;
   assertEquals(bare.fulfilled, 3);
   const none = computeDocumentDiffs({ purchases: [purchase], bills: s.bills, purchaseCredits: [] }, { kind: "purchase", uid: PURCHASE }, DIFF_CTX)
-    .lines.get(pathKey(item))!.find((e) => e.kind === "quantity") as DocumentQuantityEntry;
+    .lines.get(pathKey(item))!.find(isQuantityEntry)!;
   assertEquals(none.fulfilled, null);
 });
 
@@ -2510,15 +2583,15 @@ Deno.test("F11 R7 + finding C: an extra receipt row is a custody-only entry once
   const item = buyLine();
   const purchase = purchaseDoc([item]);
   const bill = billDoc(1, [project(item, 10, 3)]);
-  const extra = { ...item, uid: lid(9), path: [DIV, lid(9)], quantity: 2, quantity_ordered: null };
+  const extra = receiptRowOf(item, { uid: lid(9), path: [DIV, lid(9)], quantity: 2, quantity_ordered: null });
   const s = { purchase, bills: [bill], credits: [] };
   // Filed on the custody view, as AR's fulfillment-only row is; the purchase view has it as `only_on_source`.
   const plain = receiptDiffs(s, receiptWith(purchase, (rows) => [...rows, extra]));
   assertEquals(plain.lines.get(pathKey(extra))?.map((e) => e.kind), ["not_on_source", "quantity"]);
-  const entry = plain.lines.get(pathKey(extra))!.find((e) => e.kind === "quantity") as DocumentQuantityEntry;
+  const entry = plain.lines.get(pathKey(extra))!.find(isQuantityEntry)!;
   assertEquals([entry.ordered, entry.fulfilled, entry.invoiced], [null, 2, 0]);
   // An exchange unit on a custody-authored leg is shown, never owed (decision 8).
-  const exchange = { ...extra, type: "rental", exchanged_for: [{ path: item.path, quantity: 2, reason: "damaged" }] };
+  const exchange: PurchaseReceiptLineItemType = { ...extra, type: "rental", exchanged_for: [{ path: item.path, quantity: 2, reason: "damaged" }] };
   const swapped = receiptDiffs(s, receiptWith(purchase, (rows) => [...rows, exchange]));
   assertEquals(swapped.lines.get(pathKey(extra))?.map((e) => e.kind), ["not_on_source"]);
 });
@@ -2528,7 +2601,7 @@ Deno.test("F11 R7 + finding C: an extra receipt row is a custody-only entry once
 const SESSION = "9a1b2c3d-0000-4000-8000-00000000f120";
 const BUY_BOOKING = inboundBookingIdFor(PURCHASE, buyLine());
 /** A record naming the purchase and its Buy row's inbound booking, keyed on its mark movement (ruling 99). */
-function payableRecord(mark: "mark_lost" | "receive_flag", quantity: number, extra: Record<string, unknown> = {}): DocumentDiffOutOfService {
+function payableRecord(mark: "mark_lost" | "receive_flag", quantity: number, extra: Partial<DocumentDiffOutOfService> = {}): DocumentDiffOutOfService {
   return {
     uid: movementId(SESSION, mark, mark === "receive_flag" ? BUY_BOOKING : `${PURCHASE}:${lid(2)}:outbound`),
     reason: mark === "receive_flag" ? "damaged" : "lost",
@@ -2539,15 +2612,14 @@ function payableRecord(mark: "mark_lost" | "receive_flag", quantity: number, ext
     // Its CAUSE row (ruling 65a D8): the Buy row the inbound booking belongs to.
     path_source_item: [DIV, lid(2)],
     ...extra,
-  } as unknown as DocumentDiffOutOfService;
+  };
 }
 /** The purchase's quantity entries naming a record, by row key, plus the unplaced ones. */
 function oosEntriesOf(diff: ReturnType<typeof computeDocumentDiffs>) {
   const placed: Record<string, string[]> = {};
   for (const [key, entries] of diff.lines) {
     for (const e of entries) {
-      const q = e as DocumentQuantityEntry;
-      if (e.kind === "quantity" && q.uid_out_of_service !== null) (placed[key] ??= []).push(`f${q.fulfilled} i${q.invoiced}`);
+      if (isQuantityEntry(e) && e.uid_out_of_service !== null) (placed[key] ??= []).push(`f${e.fulfilled} i${e.invoiced}`);
     }
   }
   return { placed, unplaced: diff.unplaced_out_of_service.map((e) => `f${e.fulfilled} i${e.invoiced}`) };

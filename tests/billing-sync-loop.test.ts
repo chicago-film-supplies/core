@@ -41,6 +41,7 @@ import {
   INITIATOR_STATUSES,
   type DocDestinationType,
   type Invoice,
+  InvoiceDocOrderItem,
   InvoiceSchema,
   isPurchaseLine,
   type Order,
@@ -51,8 +52,8 @@ import {
   type PurchaseItem,
 } from "../src/schemas/mod.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
-import { mockTimestamp } from "./helpers/timestamp.ts";
-import { fdwPrice } from "./helpers/formulas.ts";
+import { mockTimestamp, tsAt } from "./helpers/timestamp.ts";
+import { docDestination, fdwOrderLine, loose, invoiceDestinationPair, orderDestination, orderGroup } from "./helpers/lines.ts";
 import { billDivider, payableLine, payablePrice, purchaseDivider, purchasePair } from "./helpers/payable.ts";
 
 /** A seeded PRNG (mulberry32), so a failure names a reproducible case. */
@@ -87,12 +88,11 @@ type LineItem = Order["items"][number];
 const LINE_UIDS = ["Chair000000000000001", "Lamp0000000000000001", "Tripod00000000000001", "Light000000000000001", "Cable000000000000001"];
 
 const iso = (day: number) => `2026-10-${String(day).padStart(2, "0")}T00:00:00.000-05:00`;
-const fs = (s: string) => ({ seconds: Date.parse(s) / 1000, nanoseconds: 0 });
+const fs = (s: string) => tsAt(s);
 
 function orderPair(uid: string, day: number, instructions: string | null): DocDestinationType {
   const from = iso(day), to = iso(day + 4);
-  return {
-    uid,
+  return docDestination(uid, {
     dates: {
       delivery_start: from, delivery_start_fs: fs(from), delivery_end: from, delivery_end_fs: fs(from),
       collection_start: to, collection_start_fs: fs(to), collection_end: to, collection_end_fs: fs(to),
@@ -103,20 +103,14 @@ function orderPair(uid: string, day: number, instructions: string | null): DocDe
     customer_collecting: false,
     customer_returning: false,
     jurisdiction: null,
-  } as unknown as DocDestinationType;
+  });
 }
 
-const destDivider = (uid: string): LineItem =>
-  ({ uid, type: "destination", name: "Stage", description: "", path: [uid] }) as unknown as LineItem;
-const groupDivider = (uid: string, parent: string): LineItem =>
-  ({ uid, type: "group", name: "Grip", description: "", path: [parent, uid] }) as unknown as LineItem;
+const destDivider = (uid: string): LineItem => orderDestination(uid, { name: "Stage" });
+const groupDivider = (uid: string, parent: string): LineItem => orderGroup(uid, parent, { name: "Grip" });
 
 function orderLine(uid: string, path: string[], quantity: number, name: string): LineItem {
-  return {
-    uid, type: "rental", ledger_account: 4000, uid_tax_class: TAX_CLASS, name, description: "", quantity, path,
-    stock_method: "reserve", order_number: 1001, uid_order: ORDER, zero_priced: false,
-    price: { ...fdwPrice(1000, 5), replacement_cents: 5000, base_percent: null, subtotal_cents: 0, subtotal_discounted_cents: 0, discount: null, taxes: [], total_cents: 0 },
-  } as unknown as LineItem;
+  return fdwOrderLine(uid, path, quantity, 1000, { name, order_number: 1001, uid_order: ORDER, price: { replacement_cents: 5000 } });
 }
 
 const ORDER_BASE: Order = getTestDoc(OrderSchema, { uid: ORDER, created_at: mockTimestamp, updated_at: mockTimestamp }, { now: mockTimestamp });
@@ -166,7 +160,7 @@ function editOrder(r: ReturnType<typeof rng>, prev: Order): Order {
     destinations = destinations.filter((d) => d.uid !== D2);
   }
   if (r.chance(0.1)) items = items.filter((i) => i.type === "destination");
-  if (r.chance(0.2)) destinations = destinations.map((d) => ({ ...d, delivery: { ...d.delivery, instructions: "Back door" } }) as DocDestinationType);
+  if (r.chance(0.2)) destinations = destinations.map((d) => ({ ...d, delivery: { ...d.delivery, instructions: "Back door" } }));
   // Rows grouped by leg, as an order stores them.
   const byLeg = (leg: string) => items.filter((i) => i.path[0] === leg);
   return {
@@ -181,9 +175,9 @@ function editOrder(r: ReturnType<typeof rng>, prev: Order): Order {
 
 /** The invoice a create wrote from `order`, then overridden by an operator; maybe beside another order, maybe divider-less. */
 function randomInvoice(r: ReturnType<typeof rng>, order: Order): Invoice {
-  const divider = [
-    { uid: ORDER, type: "order", name: "This", description: "", path: [ORDER] },
-  ] as unknown as Invoice["items"];
+  const divider: Invoice["items"] = [
+    { ...getTestDoc(InvoiceDocOrderItem), uid: ORDER, name: "This", description: "", path: [ORDER] },
+  ];
   const built = buildOrderScopedItems(order.items, ORDER).filter((row) => row.type !== "order");
   const scoped = built.flatMap((row) => {
     if (row.type !== "rental") return [row];
@@ -192,10 +186,10 @@ function randomInvoice(r: ReturnType<typeof rng>, order: Order): Invoice {
     if (r.chance(0.1)) return [{ ...row, quantity: row.quantity + 1 }];
     return [row];
   });
-  const destinations: InvoiceDestinationPair[] = order.destinations.map((p) => ({ uid_source: ORDER, ...p }) as unknown as InvoiceDestinationPair);
-  const other = [
-    { uid: OTHER, type: "order", name: "Other", description: "", path: [OTHER] },
-  ] as unknown as Invoice["items"];
+  const destinations: InvoiceDestinationPair[] = order.destinations.map((p) => invoiceDestinationPair(p.uid, ORDER, p));
+  const other: Invoice["items"] = [
+    { ...getTestDoc(InvoiceDocOrderItem), uid: OTHER, name: "Other", description: "", path: [OTHER] },
+  ];
   const shape = r.pick(["alone", "after-other", "before-other", "no-divider"] as const);
   const block = [...divider, ...scoped];
   // A pre-divider invoice states the order's rows with no divider above them.
@@ -311,9 +305,9 @@ function buy(uid: string, quantity: number, name: string): PurchaseItem {
 }
 
 function purchaseOf(items: PurchaseItem[], head: { subject: string; reference: string | null }): Purchase {
-  return {
+  return loose<Purchase>({
     uid: PURCHASE, number: 1, status: "active",
-    counterparty: { uid: "testsupp100000000000", name: "Vision" },
+    counterparty: { uid: "testsupp100000000000", path: [{ uid: "testsupp100000000000", name: "Vision", derived: false }] },
     uid_store: "teststore10000000000",
     date: iso(1), date_fs: mockTimestamp,
     ...head,
@@ -323,7 +317,7 @@ function purchaseOf(items: PurchaseItem[], head: { subject: string; reference: s
     query_by_products: [], query_by_orders: [], query_by_item_types: ["sale"], query_by_bills: [], bills: [], credits: [], query_by_credits: [],
     bookings_breakdown: {},
     version: 0, created_by: { uid: "u", name: "U" }, updated_by: { uid: "u", name: "U" }, created_at: mockTimestamp, updated_at: mockTimestamp,
-  } as unknown as Purchase;
+  });
 }
 
 function randomPurchase(r: ReturnType<typeof rng>): Purchase {
@@ -357,14 +351,14 @@ function randomBill(r: ReturnType<typeof rng>, purchase: Purchase): PurchaseBill
     return [row];
   });
   const block: PurchaseDocumentRow[] = [
-    { uid: PURCHASE, type: "purchase", name: "PO-1", path: [PURCHASE], description: "" },
+    { ...billDivider(PURCHASE, [PURCHASE], "PO-1"), type: "purchase" },
     billDivider(DIV, [PURCHASE, DIV]),
     ...lines,
   ];
-  const other: PurchaseDocumentRow[] = [{ uid: OTHER_PURCHASE, type: "purchase", name: "PO-2", path: [OTHER_PURCHASE], description: "" }];
+  const other: PurchaseDocumentRow[] = [{ ...billDivider(OTHER_PURCHASE, [OTHER_PURCHASE], "PO-2"), type: "purchase" }];
   const shape = r.pick(["alone", "after-other", "before-other", "no-divider"] as const);
   const items = shape === "alone" ? block : shape === "after-other" ? [...other, ...block] : shape === "before-other" ? [...block, ...other] : other;
-  return {
+  return loose<PurchaseBill>({
     uid: "testbill000000000001", number: 1, status: r.pick(["draft", "issued"] as const), subject: r.chance(0.2) ? "Bill subject" : purchase.subject,
     query_by_purchases: [PURCHASE], number_purchases: [1],
     counterparty: purchase.counterparty, origin: "pushed", xero_document: "invoice", xero_id: null,
@@ -374,7 +368,7 @@ function randomBill(r: ReturnType<typeof rng>, purchase: Purchase): PurchaseBill
     totals: { subtotal_cents: 0, subtotal_discounted_cents: 0, discount_amount_cents: 0, taxes: [], transaction_fees: [], total_cents: 0, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 0 },
     uid_thread: "thread10000000000000", version: 0,
     created_by: { uid: "u", name: "U" }, updated_by: { uid: "u", name: "U" }, created_at: mockTimestamp, updated_at: mockTimestamp,
-  } as unknown as PurchaseBill;
+  });
 }
 
 /** The payable loop as core `syncPurchaseToBills` had it, before pricing (frozen). `null` = untouched. */

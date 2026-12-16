@@ -30,6 +30,7 @@
  * which ruling moved it in the commit.
  */
 import { assertEquals } from "@std/assert";
+import { BOOKING_TYPES } from "../src/schemas/booking.ts";
 import {
   CUSTODY_LADDERS,
   CUSTODY_STAGES,
@@ -135,7 +136,7 @@ function derivedCell<L extends BookingLadderType>(ladder: L, type: BookingTypeTy
 function disagreements(expected: Readonly<Record<string, Column>>): string[] {
   const out: string[] = [];
   for (const ladder of ["outbound", "inbound"] as const) {
-    for (const type of Object.keys(CUSTODY_LADDERS[ladder].line_types) as BookingTypeType[]) {
+    for (const type of BOOKING_TYPES.filter((t) => t in CUSTODY_LADDERS[ladder].line_types)) {
       const column = expected[`${ladder}:${type}`];
       for (const stage of CUSTODY_STAGES) {
         const derived = derivedCell(ladder, type, stage);

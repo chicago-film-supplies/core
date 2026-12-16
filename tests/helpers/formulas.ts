@@ -132,6 +132,7 @@ export function catalogPrice(formula: PricingFormula, amountCents: number): {
  * a test that means a stated (unfloored) count says so explicitly.
  */
 export function legacyPrice(price: Record<string, unknown>): Record<string, unknown> {
+  // cast: the caller passes an open record; these three keys are the ones read
   const { base_cents, chargeable_days, formula, ...rest } = price as {
     base_cents?: number;
     chargeable_days?: number | null;

@@ -38,8 +38,7 @@ Deno.test("StoreSchema rejects missing required fields", () => {
 });
 
 Deno.test("StoreSchema requires the store's own destination, and refuses a null one", () => {
-  const doc = validStore();
-  delete (doc as Record<string, unknown>).uid_destination;
+  const { uid_destination: _omitted, ...doc } = validStore();
   assertEquals(StoreSchema.safeParse(doc).success, false);
   assertEquals(StoreSchema.safeParse(validStore({ uid_destination: null })).success, false);
 });
@@ -58,8 +57,8 @@ Deno.test("StoreSchema requires the boolean fields the Typesense index requires"
   // Dropped from a VALID doc one at a time, so each arm fails for its own field
   // rather than for whatever else the inline literal happened to omit.
   for (const field of ["default", "active"] as const) {
-    const doc = validStore();
-    delete (doc as Record<string, unknown>)[field];
+    const doc: Record<string, unknown> = { ...validStore() };
+    delete doc[field];
     assertEquals(StoreSchema.safeParse(doc).success, false, field);
   }
 
@@ -77,8 +76,7 @@ Deno.test("🔴 StoreSchema requires `jurisdiction`, and does not accept null", 
   // invoice write assigned to the store — so an absent origin is an outage for
   // that store, not a gap someone reports. Both spellings of the defect are
   // refused, because a stored `null` throws exactly like an absent field.
-  const absent = validStore();
-  delete (absent as Record<string, unknown>).jurisdiction;
+  const { jurisdiction: _omitted, ...absent } = validStore();
   assertEquals(StoreSchema.safeParse(absent).success, false, "absent");
   assertEquals(StoreSchema.safeParse(validStore({ jurisdiction: null })).success, false, "null");
   assertEquals(

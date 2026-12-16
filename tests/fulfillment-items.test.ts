@@ -2,21 +2,22 @@ import { assertEquals } from "@std/assert";
 import { keepKitAncestors, rebuildFulfillmentItems } from "../src/utils/fulfillment-items.ts";
 import { custodyRowSources } from "../src/utils/custody-row-sources.ts";
 import type { FulfillmentItemType, FulfillmentLineItemType } from "../src/schemas/fulfillment.ts";
+import { fulfillmentDestination, fulfillmentGroup, fulfillmentLine } from "./helpers/lines.ts";
 
 const D = "dest-1", GA = "group-a", GB = "group-b";
 const PARENT = "prod-parent", X = "prod-x", ALT = "prod-alt", Z = "prod-z";
 
 function dest(uid: string): FulfillmentItemType {
-  return { uid, type: "destination", name: "Dest", description: "", path: [uid] } as FulfillmentItemType;
+  return fulfillmentDestination(uid, { name: "Dest" });
 }
 function group(uid: string, d: string): FulfillmentItemType {
-  return { uid, type: "group", name: "Group", description: "", path: [d, uid] } as FulfillmentItemType;
+  return fulfillmentGroup(uid, d, { name: "Group" });
 }
 function line(uid: string, path: string[], qty = 1, extra: Partial<FulfillmentLineItemType> = {}): FulfillmentLineItemType {
-  return { uid, type: "rental", name: uid, description: "", quantity: qty, path, ...extra } as FulfillmentLineItemType;
+  return fulfillmentLine({ uid, type: "rental", name: uid, description: "", quantity: qty, path, ...extra });
 }
 const lines = (items: readonly FulfillmentItemType[]) =>
-  items.filter((i) => i.type !== "destination" && i.type !== "group") as FulfillmentLineItemType[];
+  items.filter((i): i is FulfillmentLineItemType => i.type !== "destination" && i.type !== "group");
 const pathOf = (items: readonly FulfillmentItemType[], uid: string) => items.find((i) => i.uid === uid)?.path;
 
 // The document from the dev failure: X is a component under a kit in group A,
@@ -72,7 +73,7 @@ Deno.test("a line the picker drops is removed; the rest keep their stored places
 Deno.test("submitted values win for a line that stays — the picker owns quantity", () => {
   const submitted = lines(STORED).map((l) => (l.uid === Z ? { ...l, quantity: 99 } : l));
   const out = rebuildFulfillmentItems(STORED, submitted);
-  assertEquals((out.find((i) => i.uid === Z) as FulfillmentLineItemType).quantity, 99);
+  assertEquals(lines(out).find((i) => i.uid === Z)?.quantity, 99);
 });
 
 Deno.test("structural items are never taken from the submission", () => {
@@ -80,9 +81,10 @@ Deno.test("structural items are never taken from the submission", () => {
   // not be able to reshape the tree.
   const submitted = [
     ...lines(STORED),
-    { uid: "smuggled-group", type: "group", name: "Nope", description: "", path: [D, "smuggled-group"] } as never,
+    fulfillmentGroup("smuggled-group", D, { name: "Nope" }),
   ];
-  const out = rebuildFulfillmentItems(STORED, submitted as FulfillmentLineItemType[]);
+  // @ts-expect-error a divider is not a line, the body must not carry one
+  const out = rebuildFulfillmentItems(STORED, submitted);
   assertEquals(out.some((i) => i.uid === "smuggled-group"), false);
   assertEquals(out.filter((i) => i.type === "group").length, 2);
 });
@@ -124,10 +126,10 @@ Deno.test("keyed on path, not uid — a repeated uid keeps both rows distinct", 
     (l.path ?? []).includes(GB) ? { ...l, quantity: 7 } : l
   );
   const out = rebuildFulfillmentItems(stored, submitted);
-  const inA = out.find((i) => (i.path ?? []).join("/") === [D, GA, X].join("/")) as FulfillmentLineItemType;
-  const inB = out.find((i) => (i.path ?? []).join("/") === [D, GB, X].join("/")) as FulfillmentLineItemType;
-  assertEquals(inA.quantity, 1);
-  assertEquals(inB.quantity, 7);
+  const inA = lines(out).find((i) => (i.path ?? []).join("/") === [D, GA, X].join("/"));
+  const inB = lines(out).find((i) => (i.path ?? []).join("/") === [D, GB, X].join("/"));
+  assertEquals(inA?.quantity, 1);
+  assertEquals(inB?.quantity, 7);
 });
 
 // ── Ported from api-cloudrun's `fulfillmentReassembly` tests ──────────────

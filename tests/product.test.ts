@@ -104,7 +104,7 @@ Deno.test("ProductSchema validates with components", () => {
 Deno.test("ProductSchema rejects rental without price.replacement_cents", () => {
   const doc = {
     ...validProduct,
-    price: { ...(validProduct.price as Record<string, unknown>), replacement_cents: undefined },
+    price: { ...validProduct.price, replacement_cents: undefined },
   };
   assertEquals(ProductSchema.safeParse(doc).success, false);
 });
@@ -113,7 +113,7 @@ Deno.test("ProductSchema accepts rental with stock_method none and no price.repl
   const doc = {
     ...validProduct,
     stock_method: "none",
-    price: { ...(validProduct.price as Record<string, unknown>), replacement_cents: undefined },
+    price: { ...validProduct.price, replacement_cents: undefined },
   };
   assertEquals(ProductSchema.safeParse(doc).success, true);
 });
@@ -125,7 +125,7 @@ const validReplacement = {
   ...validProduct,
   type: "replacement",
   stock_method: "none",
-  price: { ...(validProduct.price as Record<string, unknown>), ...datedPrice(FIXED, 0), replacement_cents: null },
+  price: { ...validProduct.price, ...datedPrice(FIXED, 0), replacement_cents: null },
   webshop: { available: false },
 };
 
@@ -651,7 +651,7 @@ Deno.test("an echoed stored product's components parse through both inputs, pric
   // Everything the client DID author survives the strip.
   assertEquals(entry.inclusion_type, "default");
   assertEquals(entry.zero_priced, false);
-  assertEquals((entry.price as { rates: { amount_cents: number }[] }).rates[0].amount_cents, 1500);
+  assertEquals(update.data!.components![0].price.rates[0].amount_cents, 1500);
 
   const create = CreateProductInput.safeParse({ ...validCreateInput, components: [storedComponent] });
   assertEquals(create.success, true, JSON.stringify(create.error?.issues));
@@ -666,7 +666,7 @@ Deno.test("an echoed stored product's components parse through both inputs, pric
     tags: [{ uid: "testt100000000000000", name: "Camera", junk: 1 }],
   });
   assertEquals(nested.success, true, JSON.stringify(nested.error?.issues));
-  assertEquals("junk" in (nested.data!.components![0].price as Record<string, unknown>), false);
+  assertEquals("junk" in nested.data!.components![0].price, false);
   assertEquals("junk" in nested.data!.alternates![0], false);
   assertEquals("junk" in nested.data!.tags![0], false);
 });
@@ -871,13 +871,13 @@ for (const path of ["alternates", "components", "component_of"] as const) {
 }
 
 Deno.test("ProductSchema refuses a retired price.taxes (api-cloudrun#993)", () => {
-  const parsed = ProductSchema.safeParse({ ...validProduct, price: { ...(validProduct.price as Record<string, unknown>), taxes: [] } });
+  const parsed = ProductSchema.safeParse({ ...validProduct, price: { ...validProduct.price, taxes: [] } });
   assertEquals(parsed.success, false);
 });
 
 for (const leaf of ["discountable"] as const) {
   Deno.test(`ProductSchema requires price.${leaf} (core#95 batch 9)`, () => {
-    const { [leaf]: _omit, ...price } = validProduct.price as Record<string, unknown>;
+    const { [leaf]: _omit, ...price } = validProduct.price;
     const parsed = ProductSchema.safeParse({ ...validProduct, price });
     assertEquals(parsed.success, false);
     if (!parsed.success) {
@@ -887,7 +887,7 @@ for (const leaf of ["discountable"] as const) {
 }
 
 Deno.test("ProductSchema requires webshop.available (core#95 batch 9)", () => {
-  const { available: _omit, ...webshop } = validProduct.webshop as Record<string, unknown>;
+  const { available: _omit, ...webshop } = validProduct.webshop;
   const parsed = ProductSchema.safeParse({ ...validProduct, webshop });
   assertEquals(parsed.success, false);
   if (!parsed.success) {
@@ -926,7 +926,7 @@ for (const [label, schema] of [
   ["UpdateProductInput", UpdateProductInput],
 ] as const) {
   Deno.test(`${label} strips a retired price.taxes rather than refusing it`, () => {
-    const price = { ...(validCreateInput.price as Record<string, unknown>), taxes: [] };
+    const price = { ...validCreateInput.price, taxes: [] };
     const parsed = schema.safeParse({ ...validCreateInput, price, version: 1 });
     assertEquals(parsed.success, true);
     if (parsed.success) assertEquals("taxes" in (parsed.data.price ?? {}), false);

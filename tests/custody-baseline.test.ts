@@ -34,7 +34,7 @@ Deno.test("custody baseline: every retired key the fixture names maps to a stage
     const map = RETIRED_KEY_STAGE[ladder];
     const stages = Object.values(map);
     assertEquals(new Set(stages).size, stages.length, `${ladder}: two keys map to one stage`);
-    for (const s of stages) assert((CUSTODY_STAGES as readonly string[]).includes(s), `${ladder}: ${s} is not a stage`);
+    for (const s of stages) assert(CUSTODY_STAGES.some((c) => c === s), `${ladder}: ${s} is not a stage`);
     const cellsByType: Record<string, Record<string, { steps: Record<string, { moved: Record<string, number> } | null> }>> = fixture[ladder];
     for (const cells of Object.values(cellsByType)) {
       for (const [shape, cell] of Object.entries(cells)) {

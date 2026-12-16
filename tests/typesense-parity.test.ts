@@ -96,7 +96,7 @@ interface Gap {
 
 // deno-lint-ignore no-explicit-any
 function defOf(node: unknown): any {
-  return (node as { _zod: { def: unknown } })._zod.def;
+  return typeof node === "object" && node !== null ? Reflect.get(node, "_zod")?.def : undefined;
 }
 
 /**
@@ -141,7 +141,7 @@ function findGaps(): Gap[] {
       });
       continue;
     }
-    const shape = defOf(storage).shape as Record<string, z.ZodType> | undefined;
+    const shape: Record<string, z.ZodType> | undefined = defOf(storage)?.shape;
     if (!shape) {
       gaps.push({
         key: `${alias}.*`,

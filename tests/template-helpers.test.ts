@@ -347,6 +347,11 @@ function fnExports(mod: Record<string, unknown>): string[] {
  * Count the args written in an emitted expr, e.g.
  * `it.orders.calculateReplacementTotals(items, taxes)` → 2.
  */
+/** One named export of a module namespace, which has no index signature. */
+function member(mod: unknown, name: string): unknown {
+  return typeof mod === "object" && mod !== null ? Reflect.get(mod, name) : undefined;
+}
+
 function exprArgCount(expr: string): number {
   const open = expr.indexOf("(");
   const close = expr.lastIndexOf(")");
@@ -464,10 +469,11 @@ Deno.test("denylisted names are never emitted", () => {
 
 Deno.test("emitted expr lists at least the function's required args", () => {
   for (const [namespace, mod] of Object.entries(UTIL_MODULES)) {
-    const fns = mod as Record<string, (...a: unknown[]) => unknown>;
     const offenders = (templateHelpers[namespace] ?? [])
-      .filter((h) => typeof fns[h.name] === "function")
-      .map((h) => ({ name: h.name, emitted: exprArgCount(h.expr), required: fns[h.name].length }))
+      .flatMap((h) => {
+        const fn = member(mod, h.name);
+        return typeof fn === "function" ? [{ name: h.name, emitted: exprArgCount(h.expr), required: fn.length }] : [];
+      })
       .filter((x) => x.emitted < x.required);
     assertEquals(offenders, [], `it.${namespace}.* expr lists fewer args than the function requires`);
   }
@@ -626,7 +632,7 @@ Deno.test("the shared sub-interface is exported by EVERY document namespace", ()
         ["pickSheets", pickSheetUtils],
       ] as const
     ) {
-      const fn = (mod as Record<string, unknown>)[name];
+      const fn = member(mod, name);
       assertExists(fn, `it.${ns}.${name} is missing — a shared partial calling u.${name}() throws for that family`);
       assertEquals(
         typeof fn,
@@ -643,7 +649,7 @@ Deno.test("the document namespaces agree on IDENTITY, not just on the name", () 
   // reimplementation would be. `src/utils/invoices.ts` re-exports the orders binding, so
   // identity is the strongest available assertion and the cheapest to keep.
   for (const name of SHARED_DOC_HELPERS) {
-    const o = (orderUtils as Record<string, unknown>)[name];
+    const o = member(orderUtils, name);
     for (
       const [ns, mod] of [
         ["invoices", invoiceUtils],
@@ -652,7 +658,7 @@ Deno.test("the document namespaces agree on IDENTITY, not just on the name", () 
       ] as const
     ) {
       assertEquals(
-        (mod as Record<string, unknown>)[name],
+        member(mod, name),
         o,
         `it.${ns}.${name} is not the same function as it.orders.${name} — ` +
           `a shared partial would behave differently per family`,
@@ -684,7 +690,7 @@ Deno.test("every shared helper is reachable from a real family's resolved namesp
     const resolved = availableUtilNamespaces(sources, targets);
     const carrier = resolved.find((ns) =>
       ns in byNamespace &&
-      SHARED_DOC_HELPERS.every((h) => typeof (byNamespace[ns] as Record<string, unknown>)[h] === "function")
+      SHARED_DOC_HELPERS.every((h) => typeof member(byNamespace[ns], h) === "function")
     );
     assertExists(
       carrier,

@@ -60,6 +60,12 @@ const fromFixture = (o: OutboundCell["offers"][number]): FixtureOffer => ({
   max: o.max,
   natural: o.natural,
 });
+/** A ruled offer, its transition checked against the closed vocabulary instead of cast to it. */
+const fromRuled = (o: { transition: string; max: number; natural: boolean }): FixtureOffer => {
+  const transition = CUSTODY_TRANSITION_IDS.find((id) => id === o.transition);
+  if (transition === undefined) throw new Error(`a ruled offer names no transition: ${o.transition}`);
+  return { transition, max: o.max, natural: o.natural };
+};
 const fixture = loadCustodyBaseline();
 
 /** A fixed instant: tests that need an order give each movement its own `number`. */
@@ -118,7 +124,7 @@ Deno.test("custodyOffers (outbound, forward) equals the C1 menus on every cell",
         custodyOffers("outbound", { type, breakdown }, [], { canStage: true }).map(pick),
         [
           ...cell.offers.map(fromFixture).filter((o) => !UNDO_STEPS.has(o.transition)),
-          ...ruledOffersAdded("outbound", type, shape) as FixtureOffer[],
+          ...ruledOffersAdded("outbound", type, shape).map(fromRuled),
         ],
         `${type} ${shape}`,
       );
@@ -256,8 +262,8 @@ Deno.test("custodyOffers (inbound) offers each journal movement's undo by the ma
 // is worked by hand from the journal, never computed by `custodyOffers`.
 
 /** An outbound movement on `row`, the `n`-th in the journal. */
-function mv(n: number, from: string, to: string, quantity: number, row = "a", units: number[] = []): OfferJournalMovement {
-  return { uid: `m${n}`, custody: { from, to } as OfferJournalMovement["custody"], quantity, units: units.map((number) => ({ number })), path_source_item: ["leg", row], date: T0, number: n };
+function mv(n: number, from: CustodyStage | null, to: CustodyStage | null, quantity: number, row = "a", units: number[] = []): OfferJournalMovement {
+  return { uid: `m${n}`, custody: { from, to }, quantity, units: units.map((number) => ({ number })), path_source_item: ["leg", row], date: T0, number: n };
 }
 
 /** The undo offers as `[key, max]`. */
@@ -332,7 +338,7 @@ function half(
   n: number,
   session: string,
   type: "row_move_out" | "row_move_in" | "rebook_out" | "rebook_in",
-  stage: string,
+  stage: CustodyStage,
   quantity: number,
   path: string[],
   booking?: string,
@@ -341,7 +347,7 @@ function half(
   const out = type.endsWith("_out");
   return {
     uid: `${session}|${type}|${booking ?? "bk"}`,
-    custody: (out ? { from: stage, to: null } : { from: null, to: stage }) as OfferJournalMovement["custody"],
+    custody: out ? { from: stage, to: null } : { from: null, to: stage },
     quantity,
     units: units.map((number) => ({ number })),
     path_source_item: path,

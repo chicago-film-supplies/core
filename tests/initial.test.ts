@@ -140,7 +140,7 @@ Deno.test("getInitialValues — NO schema seeds an epoch date, anywhere", () => 
   const findings: string[] = [];
   for (const [name, exported] of Object.entries(schemaExports)) {
     // deno-lint-ignore no-explicit-any
-    const schema = exported as any;
+    const schema = exported as any; // cast: reflecting over every barrel export, most of which are not schemas
     if (!schema || typeof schema !== "object" || schema?._zod?.def?.type !== "object") {
       continue;
     }
@@ -168,7 +168,8 @@ Deno.test("getInitialValues — custom types (FirestoreTimestamp) are omitted", 
 Deno.test("getInitialValues — nested objects are recursed", () => {
   const result = getInitialValues(OrderSchema);
   assertEquals(typeof result.counterparty, "object");
-  const org = result.counterparty as unknown as Record<string, unknown>;
+  const org = result.counterparty;
+  assert(org);
   // `name` is gone from the snapshot (api-cloudrun#780); `path` is what the
   // form seeds now, and `uid` is still the addressed organization.
   assertEquals("name" in org, false);
@@ -222,6 +223,7 @@ Deno.test("getInitialValues — order item input schema works", () => {
   // naming it here is the honest form; that erasure is precisely what the
   // `Partial<z.output<S>>` return type now surfaces instead of hiding behind
   // `Record<string, unknown>`.
+  // cast: the walk picks one arm of the union, the type cannot know which
   const result = getInitialValues(OrderItem) as Partial<OrderItemLineType>;
   assertEquals(result.uid, "");
   assertEquals(result.type, "rental");
@@ -358,7 +360,7 @@ Deno.test("BOTH invoice input arms accept `reference` as `null` — the seed's o
   // ⭐ And survived `notes`' own removal (2026-11-28, one-document-model ruling
   // 209 / core#152): retargeted to `reference`, which has the same shape — bare
   // `.nullable()` stored, `.nullable().optional()` on both input arms.
-  const seed = getInitialValues(InvoiceSchema) as Record<string, unknown>;
+  const seed = getInitialValues(InvoiceSchema);
   assertEquals(seed.reference, null, "the stored seed really is null");
 
   const base = {
@@ -391,13 +393,13 @@ Deno.test("BOTH invoice input arms accept `reference` as `null` — the seed's o
 Deno.test("seed: the pointer is seeded `null` — a required class-C key (ruling 204), both grains", () => {
   assertEquals(getInitialValues(InvoiceDocLineItem).path_source_item, null);
   assertEquals(getInitialValues(InvoiceItemInputLine).path_source_item, null);
-  assertEquals("path_invoice_item" in (getInitialValues(CreditNoteDocLineItem) as object), false, "the retired spelling stays gone");
+  assertEquals("path_invoice_item" in (getInitialValues(CreditNoteDocLineItem)), false, "the retired spelling stays gone");
 });
 
 Deno.test("a seeded billing pair states uid_source and no retired source key (ruling 109)", async () => {
   const { InvoiceDocDestination, InvoiceDestinationInput, PurchaseDocDestinationSchema, PurchaseBillDestinationInput } = await import("../src/schemas/mod.ts");
   for (const schema of [InvoiceDocDestination, InvoiceDestinationInput, PurchaseDocDestinationSchema, PurchaseBillDestinationInput]) {
-    const seeded = getInitialValues(schema) as Record<string, unknown>;
+    const seeded = getInitialValues(schema);
     assert("uid_source" in seeded, "uid_source is seeded");
     for (const key of ["uid_order", "uid_purchase"]) assert(!(key in seeded), `${key} is seeded`);
   }
@@ -417,7 +419,7 @@ Deno.test("getInitialValues seeds collecting false, and a null collection leg wi
   // collects nothing, which `checkCollectionFlag` accepts. Measured: no consumer
   // seeds a pair from `getInitialValues(DocDestination)` (the manager builds pairs
   // with `buildDestinationPairWithDivider` and states both flags).
-  const seed = getInitialValues(DocDestination) as Record<string, unknown>;
+  const seed = getInitialValues(DocDestination);
   assertEquals(seed.customer_collecting, false);
   assertEquals(seed.collection, null);
   assertEquals(seed.customer_returning, null);
@@ -432,21 +434,21 @@ Deno.test("seed: an input row's blank name still SEEDS, though it cannot be subm
 });
 
 Deno.test("seed: a CreateProductInput form carries neither `transaction` nor `purchase`", () => {
-  const seed = getInitialValues(CreateProductInput) as Record<string, unknown>;
+  const seed = getInitialValues(CreateProductInput);
   assertEquals("transaction" in seed || "purchase" in seed, false);
 });
 
 Deno.test("seed: ProductSchema omits both uid_linked_* keys (absent-only)", () => {
   for (const key of ["uid_linked_rental", "uid_linked_replacement"]) {
-    assertEquals(key in (getInitialValues(ProductSchema) as Record<string, unknown>), false, key);
+    assertEquals(key in (getInitialValues(ProductSchema)), false, key);
   }
 });
 
 Deno.test("seed: a bill product line omits reverses_billing, so a seeded line is not born refused", () => {
-  assertEquals("reverses_billing" in (getInitialValues(PurchaseDocumentProductItemSchema) as object), false);
+  assertEquals("reverses_billing" in (getInitialValues(PurchaseDocumentProductItemSchema)), false);
 });
 
 Deno.test("seed: a booking states every custody stage in its breakdown", () => {
-  const seed = getInitialValues(BookingSchema) as { breakdown?: Record<string, unknown> };
+  const seed = getInitialValues(BookingSchema);
   assertEquals(Object.keys(seed.breakdown ?? {}).sort(), [...CUSTODY_STAGES].sort());
 });

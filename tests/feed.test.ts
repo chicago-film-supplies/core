@@ -70,7 +70,7 @@ Deno.test("every feed action id is a declared transaction, so the feed and the p
 Deno.test("every subject collection has a read permission, and every action's subject is one", () => {
   for (const c of FEED_SUBJECT_COLLECTIONS) assert(FEED_READ_PERMISSION_BY_COLLECTION[c], c);
   for (const id of FEED_ACTION_IDS) {
-    assert((FEED_SUBJECT_COLLECTIONS as readonly string[]).includes(FEED_ACTIONS[id].subject), id);
+    assert(FEED_SUBJECT_COLLECTIONS.some((c) => c === FEED_ACTIONS[id].subject), id);
   }
 });
 

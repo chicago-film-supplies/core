@@ -16,6 +16,7 @@ import { buildSupplierSnapshot } from "../src/schemas/mod.ts";
 import type { PurchaseBill, PurchaseCredit, PurchaseDestination, PurchaseDocumentItem, PurchaseItem } from "../src/schemas/mod.ts";
 import { priceFormulaRefOf } from "../src/utils/price-formulas.ts";
 import { FIXED, VISION } from "./helpers/formulas.ts";
+import { loose } from "./helpers/lines.ts";
 import type { PricingFormulas } from "../src/utils/price-formulas.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 import { asCreditRows, payablePrice, withPayableMoney } from "./helpers/payable.ts";
@@ -33,22 +34,22 @@ const TIME_PRICE = {
 // `billed: n` is a FIXTURE key, not a stored one: what a line has billed is the
 // billing fold over its bills (ruling 42), so `billedBills` turns it into a live
 // bill billing `n` units at the line's path.
-const buy = (o: Record<string, unknown> = {}) => ({
+const buy = (o: Record<string, unknown> = {}) => loose<PurchaseActionItem>({
   type: "sale", uid: "b", path: ["b"], quantity: 3, price: FIXED_PRICE, ...o,
-}) as PurchaseActionItem;
-const subrent = (o: Record<string, unknown> = {}) => ({
+});
+const subrent = (o: Record<string, unknown> = {}) => loose<PurchaseActionItem>({
   type: "rental", uid: "s", path: ["s"], quantity: 2, price: FIXED_PRICE, ...o,
-}) as PurchaseActionItem;
-const charge = (o: Record<string, unknown> = {}) => ({
+});
+const charge = (o: Record<string, unknown> = {}) => loose<PurchaseActionItem>({
   type: "service", uid: "c", path: ["c"], quantity: 2, price: FIXED_PRICE, ...o,
-}) as PurchaseActionItem;
+});
 const timeCharge = (o: Record<string, unknown> = {}) => charge({ price: TIME_PRICE, ...o });
 
 /** One live bill billing each fixture line's `billed` units at its path; none when nothing is billed. */
-const billedBills = (items: readonly unknown[]): PurchaseBill[] => {
-  const lines = (items as { path?: string[]; billed?: number }[])
+const billedBills = (items: readonly { type?: string; path?: string[]; billed?: number }[]): PurchaseBill[] => {
+  const lines = items
     .filter((i) => (i.billed ?? 0) > 0 && i.path !== undefined)
-    .map((i) => [i.path!.join("/"), i.billed!] as [string, number]);
+    .map((i): [string, number] => [i.path!.join("/"), i.billed!]);
   return lines.length === 0 ? [] : [voidBill("billed", lines)];
 };
 /** The billing fold over the fixture lines' `billed` units, plus any extra documents. */
@@ -60,7 +61,7 @@ const NOW = "2026-11-11T12:00:00.000-06:00";
 const BEFORE = "2026-11-01T00:00:00.000-05:00";
 /** A pair answering every fixture line's `path[0]` (the fixtures carry no dividers), its window ending at `end`. */
 const pairFor = (uid: string, end: string | null = null) =>
-  ({ uid, dates: { collection_end: end, charge_windows: end === null ? null : [{ start: BEFORE, end }] } }) as unknown as PurchaseDestination;
+  loose<PurchaseDestination>({ uid, dates: { collection_end: end, charge_windows: end === null ? null : [{ start: BEFORE, end }] } });
 /** Row custody (C8): what each fixture line has received and returned, by path. */
 type Got = Record<string, { received: number; returned?: number }>;
 const custodyOf = (got: Got): Map<string, InitiatorLineCustody> =>
@@ -84,7 +85,7 @@ const offer = (offers: ReturnType<typeof purchaseActionsFor>, key: string) => of
 // ── adapters onto the catalog ────────────────────────────────────────
 
 const InvoiceActionRefusal = DocumentActionRefusal;
-const ACCOUNTING = { formulas: new Map([[FIXED.uid, FIXED], [VISION.uid, VISION]]) as PricingFormulas, holidays: [] };
+const ACCOUNTING = { formulas: new Map([[FIXED.uid, FIXED], [VISION.uid, VISION]]) satisfies PricingFormulas, holidays: [] };
 type PurchaseActionItem = { type: "sale" | "rental" | "service" | "replacement"; uid: string; path: string[]; quantity: number; price: unknown };
 interface PurchaseOfferContext {
   custody: Map<string, InitiatorLineCustody>;
@@ -92,11 +93,11 @@ interface PurchaseOfferContext {
   bills: PurchaseBill[];
   credits: PurchaseCredit[];
 }
-type OldPurchase = { uid: string; status: "draft" | "quoted" | "committed" | "active" | "complete" | "canceled"; items: readonly unknown[]; destinations: readonly unknown[] };
+type OldPurchase = { uid: string; status: "draft" | "quoted" | "committed" | "active" | "complete" | "canceled"; items: readonly { type?: string; path?: string[]; billed?: number }[]; destinations: readonly unknown[] };
 const initiatorCtx = (c: PurchaseOfferContext): cat.InitiatorOfferContext<"payable"> => ({
   billing: c.bills, credits: c.credits, accounting: ACCOUNTING, custody: c.custody, now: c.now, replacement_units: 0, on_request_units: 0,
 });
-const asPurchase = (p: OldPurchase) => ({ number: 1, ...p }) as unknown as cat.InitiatorOfferDocuments["payable"];
+const asPurchase = (p: OldPurchase) => loose<cat.InitiatorOfferDocuments["payable"]>({ number: 1, ...p });
 const purchaseActionsFor = (p: OldPurchase, c: PurchaseOfferContext) => cat.initiatorActionsFor("payable", asPurchase(p), initiatorCtx(c));
 const assertPurchaseAction = (p: OldPurchase, c: PurchaseOfferContext, request: cat.InitiatorActionRequest) =>
   cat.assertInitiatorAction("payable", asPurchase(p), initiatorCtx(c), request);
@@ -110,9 +111,9 @@ interface OldBillContext {
   xero_sync_status?: cat.BillingOfferContext<"payable">["xero_sync_status"];
 }
 const initiatorsOf = (c: OldBillContext): cat.OfferInitiatorDocuments<"payable">[] =>
-  c.per_purchase.map((p) => ({ initiator: { uid: p.uid_purchase, items: p.purchase.items as never }, billing: p.bills, credits: p.credits }));
+  c.per_purchase.map((p) => ({ initiator: loose<cat.InitiatorOfferDocuments["payable"]>({ uid: p.uid_purchase, items: p.purchase.items }), billing: p.bills, credits: p.credits }));
 const creditsOf = (c: OldBillContext) => c.per_purchase.flatMap((p) => p.credits);
-const asBill = (b: PurchaseBill) => ({ ...b, xero_id: b.xero_id ?? null }) as unknown as cat.BillingOfferDocuments["payable"];
+const asBill = (b: PurchaseBill) => loose<cat.BillingOfferDocuments["payable"]>({ ...b, xero_id: b.xero_id ?? null });
 /** A live closure row on a closed $0 bill: what `reverse_settlement` reverses (ruling 115). */
 const closureRows = (b: PurchaseBill) => (b.totals.closure_count ?? 0) > 0 ? [{ uid: "closure", type: "closure" as const, reverses: null, xero_id: null }] : [];
 const purchaseBillActionsFor = (b: PurchaseBill, c: OldBillContext) =>
@@ -175,10 +176,10 @@ Deno.test("purchaseItemTouched: a line whose bill was voided but whose credit st
 Deno.test("the fold names a line: a voided bill names nothing; another purchase's lines are not this one's", () => {
   // A bill line sits at `[purchase uid, ...its purchase line's path]` (one-document-model Phase 3).
   const lines = [charge(), charge({ uid: "d", path: ["d"] })];
-  const line = { type: "service", path: [PU, "c"], quantity: 1, amount_cents: 100, price: FIXED_PRICE } as unknown as PurchaseDocumentItem;
-  const moved = { type: "service", path: [PU, "x"], path_source_item: ["d"], quantity: 1, amount_cents: 100, price: FIXED_PRICE } as unknown as PurchaseDocumentItem;
-  const elsewhere = { type: "service", path: ["OtherPurchase0000000", "c"], quantity: 1, amount_cents: 100, price: FIXED_PRICE } as unknown as PurchaseDocumentItem;
-  const divider = { type: "purchase", uid: PU, path: [PU] } as unknown as PurchaseDocumentItem;
+  const line = loose<PurchaseDocumentItem>({ type: "service", path: [PU, "c"], quantity: 1, amount_cents: 100, price: FIXED_PRICE });
+  const moved = loose<PurchaseDocumentItem>({ type: "service", path: [PU, "x"], path_source_item: ["d"], quantity: 1, amount_cents: 100, price: FIXED_PRICE });
+  const elsewhere = loose<PurchaseDocumentItem>({ type: "service", path: ["OtherPurchase0000000", "c"], quantity: 1, amount_cents: 100, price: FIXED_PRICE });
+  const divider = loose<PurchaseDocumentItem>({ type: "purchase", uid: PU, path: [PU] });
   const named = (bills: PurchaseBill[]) => {
     const fold = foldOf(lines, bills);
     return ["c", "d"].filter((k) => billingNamesLine(fold.byPath.get(k)));
@@ -234,7 +235,7 @@ Deno.test("credit_overbilling (payable, ruling 119): offered on an over-billed p
 });
 
 Deno.test("create_billing lines: a time line offers its open units — nothing is metered until Phase 3", () => {
-  const line = subrent({ uid: "t", path: ["t"], price: TIME_PRICE, quantity: 1 }) as unknown as PurchaseActionItem;
+  const line = subrent({ uid: "t", path: ["t"], price: TIME_PRICE, quantity: 1 });
   assertEquals(billLine(offersOf(po([line]), { t: { received: 1, returned: 1 } }), "t")?.max_quantity, 1);
 });
 
@@ -253,7 +254,7 @@ const voidBill = (
   o: Partial<PurchaseBill> & { totals_over?: Partial<PurchaseBill["totals"]> } = {},
 ) => {
   const { totals_over, ...rest } = o;
-  return {
+  return loose<PurchaseBill>({
     uid,
     number: 7,
     status: o.voided_at !== undefined || (totals_over?.amount_void_cents ?? 0) !== 0 ? "void" : "issued",
@@ -262,12 +263,12 @@ const voidBill = (
     items: lines.map(([path, quantity]) => ({ type: "sale", path: [PU, path], quantity, amount_cents: 100 * quantity, price: FIXED_PRICE })),
     totals: { total_cents: 1000, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 1000, ...totals_over },
     ...rest,
-  } as PurchaseBill;
+  });
 };
 const voidCredit = (lines: [string, number][], status: PurchaseCredit["status"] = "issued") =>
-  ({ status, items: asCreditRows(lines.map(([path, quantity]) => ({ type: "sale", path: [PU, path], quantity, amount_cents: 100 * quantity, price: FIXED_PRICE }))) }) as unknown as PurchaseCredit;
+  loose<PurchaseCredit>({ status, items: asCreditRows(lines.map(([path, quantity]) => ({ type: "sale", path: [PU, path], quantity, amount_cents: 100 * quantity, price: FIXED_PRICE }))) });
 const noDocuments = { per_purchase: [{ uid_purchase: PU, purchase: { items: [] }, bills: [], credits: [] }] };
-const asLines = (...items: PurchaseActionItem[]) => items as PurchaseItem[];
+const asLines = (...items: PurchaseActionItem[]) => items.map((i) => loose<PurchaseItem>(i));
 
 Deno.test("purchaseBillActionsFor: a live ACCPAY with money due, capped at what is due", () => {
   const bill = (due: number, o: Partial<PurchaseBill["totals"]> = {}, xero_document: PurchaseBill["xero_document"] = "invoice") =>
@@ -340,7 +341,7 @@ Deno.test("purchaseBillVoidRefusal: a time line counts nothing, so its credit re
 
 Deno.test("supplier credit: void only while nothing has drawn on it, read off its journal (F15)", () => {
   const credit = (status: "issued" | "applied" | "void", remaining: number) =>
-    ({ uid: "pc", status, remaining_credit_cents: remaining, counterparty: buildSupplierSnapshot({ uid: "sup", name: "S" }) }) as unknown as cat.CreditOfferDocuments["payable"];
+    loose<cat.CreditOfferDocuments["payable"]>({ uid: "pc", status, remaining_credit_cents: remaining, counterparty: buildSupplierSnapshot({ uid: "sup", name: "S" }) });
   const keysOf = (c: cat.CreditOfferDocuments["payable"], allocations: cat.OfferCreditRow[]) =>
     cat.creditActionsFor("payable", c, { allocations, target: null }).map((o) => o.key);
   // The payable twin of AR's rule: no live allocation, no live refund; an
@@ -475,8 +476,7 @@ Deno.test("a $0 bill offers Mark Paid until it is closed, then the closure's rev
 });
 
 Deno.test("supplier credit: a refund is reversed from the credit while CFS authored it (pushed or unsynced), never once Xero did", () => {
-  const credit = { uid: "pc", status: "issued", remaining_credit_cents: 0, counterparty: buildSupplierSnapshot({ uid: "sup", name: "S" }) } as unknown as
-    cat.CreditOfferDocuments["payable"];
+  const credit = loose<cat.CreditOfferDocuments["payable"]>({ uid: "pc", status: "issued", remaining_credit_cents: 0, counterparty: buildSupplierSnapshot({ uid: "sup", name: "S" }) });
   const refund = (o: Partial<cat.OfferCreditRow> = {}): cat.OfferCreditRow => ({ uid: "r", type: "refund", reverses: null, xero_id: null, ...o });
   const offered = (rows: cat.OfferCreditRow[]) =>
     cat.creditActionsFor("payable", credit, { allocations: rows, target: null }).filter((o) => o.action === "reverse_settlement").map((o) => o.key);
@@ -508,7 +508,7 @@ Deno.test("the credit and initiator asserts refuse what is not offered, and allo
     totals: { subtotal_cents: 10, subtotal_discounted_cents: 10, discount_amount_cents: 0, taxes: [], total_cents: 10 },
     remaining_credit_cents: 10,
   };
-  const pc = { uid: "pc", ...credit, counterparty: buildSupplierSnapshot({ uid: "sup", name: "S" }) } as unknown as cat.CreditOfferDocuments["payable"];
+  const pc = loose<cat.CreditOfferDocuments["payable"]>({ uid: "pc", ...credit, counterparty: buildSupplierSnapshot({ uid: "sup", name: "S" }) });
   cat.assertCreditAction("payable", pc, { action: "void_credit", allocations: [] });
   assertThrows(() => cat.assertCreditAction("payable", pc, { action: "void_credit", allocations: [{ uid: "a", type: "credit", reverses: null, xero_id: null }] }), InvoiceActionRefusal, "live allocation");
   assertThrows(() => cat.assertCreditAction("payable", { ...pc, status: "void" }, { action: "void_credit", allocations: [] }), InvoiceActionRefusal, "void");
@@ -524,11 +524,11 @@ Deno.test("the credit and initiator asserts refuse what is not offered, and allo
 
 /** A bill line or a credit line at `[PU, ...rel]`, $1.00 a unit unless told otherwise. */
 const row = (rel: string[], quantity: number, o: Record<string, unknown> = {}) =>
-  withPayableMoney({ type: "sale", uid: rel.at(-1), path: [PU, ...rel], quantity, amount_cents: 100 * quantity, price: FIXED_PRICE, ledger_account: 1400, ...o }) as unknown as PurchaseDocumentItem;
+  loose<PurchaseDocumentItem>(withPayableMoney({ type: "sale", uid: rel.at(-1), path: [PU, ...rel], quantity, amount_cents: 100 * quantity, price: FIXED_PRICE, ledger_account: 1400, ...o }));
 const bill6d = (uid: string, items: PurchaseDocumentItem[], o: Partial<PurchaseBill> = {}) =>
-  ({ ...voidBill(uid, []), items, ...o }) as PurchaseBill;
+  ({ ...voidBill(uid, []), items, ...o });
 const credit6d = (items: PurchaseDocumentItem[], status: PurchaseCredit["status"] = "issued") =>
-  ({ status, items: asCreditRows(items) }) as unknown as PurchaseCredit;
+  loose<PurchaseCredit>({ status, items: asCreditRows(items) });
 /** A whole-unit credit line naming bill `uidBill`'s line at `[PU, ...rel]`, copying its path (counts `[]`, ruling 106). */
 const named = (uidBill: string, rel: string[], quantity: number, o: Record<string, unknown> = {}) =>
   row(rel, quantity, { uid_billing: uidBill, path_billing_item: [PU, ...rel], price: { ...FIXED_PRICE, counts: [] }, ...o });
@@ -592,7 +592,7 @@ Deno.test("creditableBillLines: a time line and a $0 line are offered (F15 item 
   const time = row(["t"], 2, { price: { ...TIME_PRICE, counts: [{ rate_key: "week", num: 1, den: 1 }] } });
   const header = row(["k"], 1, { ledger_account: null, amount_cents: 0 });
   const free = row(["z"], 1, { amount_cents: 0 });
-  const elsewhere = { ...row(["x"], 1), path: ["otherpurch0000000000", "x"] } as PurchaseDocumentItem;
+  const elsewhere: PurchaseDocumentItem = { ...row(["x"], 1), path: ["otherpurch0000000000", "x"] };
   const a = bill6d("A", [time, header, free, elsewhere, row(["x"], 1)]);
   assertEquals(Object.keys(unitsAt(a, ctx6d([a]))), ["t", "z", "x"]);
   const voided = bill6d("A", [row(["x"], 1)], { status: "void" });
@@ -628,7 +628,7 @@ Deno.test("creditableBillLines: a substituted kit's component is never offered a
   assertEquals(Object.keys(unitsAt(b, ctx6d([b], [], items))), ["y"]);
   // A substitute kit whose rows carry no money is offered too (ruling 118): a units
   // credit of it still un-bills the units the fold counts.
-  const free = bill6d("A", [headerRoot, { ...component, amount_cents: 0 } as PurchaseDocumentItem]);
+  const free = bill6d("A", [headerRoot, { ...component, amount_cents: 0 }]);
   assertEquals(creditableBillLines(free, ctx6d([free], [], items)).map((l) => l.uid), ["y"]);
 });
 
@@ -761,7 +761,7 @@ Deno.test("creditableBillLines: the straddling credit the rule refuses is the on
   ];
   assertEquals([net(straddle, "x"), net(straddle, "y")], [-1, 1]);
   // The rule refuses that first credit, and the segment-by-segment pair nets both to 0.
-  const ctx = { per_purchase: [{ uid_purchase: PU, purchase: { items }, bills: [bill], credits: [] as PurchaseCredit[] }] };
+  const ctx: OldBillContext = { per_purchase: [{ uid_purchase: PU, purchase: { items }, bills: [bill], credits: [] }] };
   assertEquals(purchaseBillCreditRefusal(bill, ctx, [{ path_billing_item: [PU, "y"], quantity: 2 }])?.includes("credit those first"), true);
   const segmented = [
     credit6d([named("A", ["y"], 1, { amount_cents: 33, substituted_for: [{ path: ["x"], quantity: 1 }] })]),
@@ -773,7 +773,7 @@ Deno.test("creditableBillLines: the straddling credit the rule refuses is the on
 Deno.test("issue: an EMPTY draft bill is not offered Issue, and the assert refuses it (api-cloudrun#1536)", () => {
   const ctx = ctx6d([]);
   const issues = (b: PurchaseBill) => purchaseBillActionsFor(b, ctx).some((o) => o.action === "issue");
-  const divider = { uid: PU, type: "purchase", path: [PU] } as unknown as PurchaseDocumentItem;
+  const divider = loose<PurchaseDocumentItem>({ uid: PU, type: "purchase", path: [PU] });
   const empty = bill6d("E", [divider], { status: "draft" });
   // A kit header alone posts nothing to Xero, so it holds no line.
   const headerOnly = bill6d("H", [divider, row(["k"], 1, { ledger_account: null })], { status: "draft" });
@@ -793,7 +793,7 @@ Deno.test("issue: an EMPTY draft bill is not offered Issue, and the assert refus
  * to raises `stated_money_mismatch`.
  */
 const paid = (o: Record<string, unknown> = {}) => {
-  const quantity = (o.quantity as number | undefined) ?? 3;
+  const quantity = typeof o.quantity === "number" ? o.quantity : 3;
   return buy({ price: payablePrice(100 * quantity, { formula: priceFormulaRefOf(FIXED) }), ...o, quantity });
 };
 
@@ -884,14 +884,14 @@ Deno.test("advisory (payable): a credit the fold cannot key is reported, never s
   const p = po([paid({ uid: "x", path: ["x"], quantity: 5 })]);
   const bill = bill6d("A", [row(["x"], 5)]);
   // A credit naming a line bill A does not carry: no row to net it against.
-  const stray = { ...credit6d([named("A", ["gone"], 1)]), uid: "cr-stray" } as PurchaseCredit;
+  const stray: PurchaseCredit = { ...credit6d([named("A", ["gone"], 1)]), uid: "cr-stray" };
   const a = advise(p, { bills: [bill], credits: [stray] });
   assertEquals(codes(a).includes("credits_unkeyed"), true);
   assertEquals(a.computed && a.findings.find((f) => f.code === "credits_unkeyed")?.documents, ["cr-stray"]);
 });
 
 Deno.test("advisory (payable): remaining_lines > 0 exactly when the catalog offers create_remaining_billing", () => {
-  const fixtures: [OldPurchase, Got][] = [
+  const fixtures: [ReturnType<typeof po>, Got][] = [
     [po([paid()]), {}],
     [po([paid({ billed: 1 })]), {}],
     [po([paid({ billed: 3 })]), {}],
@@ -902,7 +902,7 @@ Deno.test("advisory (payable): remaining_lines > 0 exactly when the catalog offe
   ];
   for (const [p, got] of fixtures) {
     const a = advise(p, { got });
-    const offered = offersOf(p as ReturnType<typeof po>, got).some((o) => o.action === "create_remaining_billing");
+    const offered = offersOf(p, got).some((o) => o.action === "create_remaining_billing");
     assertEquals(a.computed && (a.remaining_lines ?? 0) > 0, offered, JSON.stringify(p.items));
   }
 });

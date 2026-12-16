@@ -22,7 +22,6 @@ import {
   MovementSchema,
   MovementTypeEnum,
   StoreTransferLineInput,
-  type MovementTypeType,
   type StoreTransferLineInputType,
   UpdateTransactionInput,
 } from "../src/schemas/transaction.ts";
@@ -72,6 +71,16 @@ const contractOf = (code: MovementKindCode) => MOVEMENT_CONTRACTS[MOVEMENT_KINDS
 const codeLadder = (code: MovementKindCode) =>
   MOVEMENT_CONTRACTS[MOVEMENT_KINDS[code].type].booking === "forbidden" ? null : movementKindLadder(code);
 
+/** The parts of a built movement the tests read back; every other key is whatever `over` stated. */
+interface MovementDoc extends Record<string, unknown> {
+  uid: string;
+  uid_booking: string | null;
+  sources: { collection: string; uid: string }[];
+  lines: { quantity: number; location: { from: unknown; to: unknown }; units?: number[] }[];
+  custody: { from: unknown; to: unknown } | null;
+  service: { from: unknown; to: unknown } | null;
+}
+
 /**
  * A well-formed movement of kind `code`, built consistent with the row rule: a
  * movement with a booking names the row it acts for (`path_source_item`,
@@ -83,14 +92,14 @@ const codeLadder = (code: MovementKindCode) =>
  * type, the stored `ladder` and the four money facts are all derived from it,
  * so every code is a case of its own.
  */
-function movement(code: MovementKindCode, over: Record<string, unknown> = {}) {
+function movement(code: MovementKindCode, over: Record<string, unknown> = {}): MovementDoc {
   const doc = movementBase(code, over);
   const ladder = codeLadder(code);
   if (ladder === null) return doc;
   if (ladder === "outbound") {
     return doc.uid_booking === null || "path_source_item" in over ? doc : { ...doc, path_source_item: OUTBOUND_ROW };
   }
-  const sources = doc.sources as { collection: string }[];
+  const sources = doc.sources;
   return {
     ...doc,
     ...("uid_booking" in over ? {} : { uid_booking: INBOUND_BOOKING }),
@@ -101,7 +110,7 @@ function movement(code: MovementKindCode, over: Record<string, unknown> = {}) {
   };
 }
 
-function movementBase(code: MovementKindCode, over: Record<string, unknown> = {}) {
+function movementBase(code: MovementKindCode, over: Record<string, unknown> = {}): MovementDoc {
   const type = MOVEMENT_KINDS[code].type;
   const contract = MOVEMENT_CONTRACTS[type];
   const booking = contract.booking === "forbidden" ? null : BOOKING;
@@ -317,7 +326,7 @@ function movementBase(code: MovementKindCode, over: Record<string, unknown> = {}
     : code === "return_to_supplier_undo"
     ? { from: ["outside"], to: ["out-of-service"] }
     : contract.places;
-  let lines: unknown[] = [];
+  let lines: MovementDoc["lines"] = [];
   if (placeKinds) {
     const place = (kinds: readonly string[]) =>
       kinds[0] === "locations"
@@ -407,7 +416,7 @@ const INBOUND_TYPES = MOVEMENT_KIND_CODES.filter((t) => codeLadder(t) === "inbou
 Deno.test("an inbound-ladder movement names exactly ONE purchase: the one its booking belongs to", () => {
   for (const type of INBOUND_TYPES) {
     assertEquals(MovementSchema.safeParse(movement(type)).success, true, type);
-    const own = (movement(type).sources as { collection: string }[]).filter((src) => src.collection !== "purchases");
+    const own = movement(type).sources.filter((src) => src.collection !== "purchases");
     assertEquals(issuePaths(movement(type, { sources: own })), ["sources"], `${type}: none`);
     assertEquals(
       issuePaths(movement(type, { sources: [...own, atPurchase, { collection: "purchases", uid: "testpurch20000000000" }] })),
@@ -453,7 +462,7 @@ Deno.test("an outbound movement names no purchase", () => {
   for (const type of MOVEMENT_KIND_CODES) {
     if (codeLadder(type) === "inbound") continue;
     const base = movement(type);
-    assertEquals(issuePaths({ ...base, sources: [...(base.sources as unknown[]), atPurchase] }), ["sources"], type);
+    assertEquals(issuePaths({ ...base, sources: [...base.sources, atPurchase] }), ["sources"], type);
   }
 });
 
@@ -564,14 +573,14 @@ Deno.test("the reversal of every type is writable — its contract is mirrored",
       uid: `${REVERSAL_SESSION}|${type}|${forward.uid_booking ?? PRODUCT}`,
       uuid_session: REVERSAL_SESSION,
       reverses: forward.uid,
-      lines: (forward.lines as Array<{ quantity: number; location: { from: unknown; to: unknown }; units?: number[] }>)
+      lines: forward.lines
         .map((l) => ({
           quantity: l.quantity,
           location: { from: l.location.to, to: l.location.from },
           ...(l.units ? { units: l.units } : {}),
         })),
       custody: forward.custody
-        ? { from: (forward.custody as { to: unknown }).to, to: (forward.custody as { from: unknown }).from }
+        ? { from: forward.custody.to, to: forward.custody.from }
         : null,
       // Swapped end for end, exactly as custody is: the reversal's lines leave
       // where the original's landed, so each side's reason travels with them.
@@ -1062,7 +1071,7 @@ Deno.test("getTransactionMultiplier returns 0 for movements that do not change o
 });
 
 Deno.test("getDisplayTransactionTypes hides booking-scoped and transfer types", () => {
-  const shown = getDisplayTransactionTypes();
+  const shown: readonly string[] = getDisplayTransactionTypes();
   for (
     const hidden of [
       "prep",
@@ -1074,9 +1083,9 @@ Deno.test("getDisplayTransactionTypes hides booking-scoped and transfer types", 
       "mark_damaged_undo",
       "transfer",
       "opening_balance",
-    ]
+    ] as const
   ) {
-    assertEquals(shown.includes(hidden as MovementTypeType), false, `${hidden} should be hidden`);
+    assertEquals(shown.includes(hidden), false, `${hidden} should be hidden`);
   }
   assertEquals(shown.includes("purchase"), false, "a purchase is received against a Purchase document");
   assertEquals(shown.includes("sale"), true);
@@ -1415,8 +1424,7 @@ Deno.test("rule 4: an axis must name the reason at a record endpoint", () => {
 });
 
 Deno.test("rule 4: the service key is always present — backfilled 2026-09-27", () => {
-  const legacy = movement("transfer", { lines: [{ quantity: 2, location: { from: at(LOC_A), to: at(LOC_B) } }] });
-  delete (legacy as Record<string, unknown>).service;
+  const { service: _omitted, ...legacy } = movement("transfer", { lines: [{ quantity: 2, location: { from: at(LOC_A), to: at(LOC_B) } }] });
   assertEquals(MovementSchema.safeParse(legacy).success, false, "absent is not a spelling of null");
 });
 
@@ -1502,7 +1510,7 @@ Deno.test("rule 5: every type accepts empty unit keys (the scaffold) and refuses
     const zero = type === "enroll" || type === "unenroll" ? { lines: [], quantity: 0 } : {};
     const stamped = movement(type, { units: [], query_by_unit_number: [], ...zero });
     assertEquals(issuePaths(stamped), [], `${type}: names no units`);
-    const absent = movement(type) as Record<string, unknown>;
+    const absent = movement(type);
     delete absent.units;
     delete absent.query_by_unit_number;
     assertEquals(issuePaths(absent).sort(), ["query_by_unit_number", "units"], `${type}: keys absent`);
@@ -1526,10 +1534,10 @@ Deno.test("rule 5: a type with no lines may still name its units", () => {
 });
 
 Deno.test("rule 5: units and the mirror are each required", () => {
-  const noMirror = unitsCheckOut() as Record<string, unknown>;
+  const noMirror = unitsCheckOut();
   delete noMirror.query_by_unit_number;
   assertEquals(issuePaths(noMirror), ["query_by_unit_number"]);
-  const noUnits = movement("check_out", { query_by_unit_number: [] }) as Record<string, unknown>;
+  const noUnits = movement("check_out", { query_by_unit_number: [] });
   delete noUnits.units;
   assertEquals(issuePaths(noUnits), ["units"]);
 });
@@ -1719,7 +1727,7 @@ Deno.test("subrent in/out: cost-forbidden, custody direction off places, no Xero
 
 Deno.test("every subrent type names exactly ONE purchase and a supplier — strict, no history to tolerate", () => {
   for (const type of MOVEMENT_KIND_CODES.filter((c) => MOVEMENT_KINDS[c].ownership === "rented")) {
-    const own = (movement(type).sources as { collection: string }[]).filter((s) => s.collection !== "purchases");
+    const own = movement(type).sources.filter((s) => s.collection !== "purchases");
     assertEquals(issuePaths(movement(type, { sources: own })), ["sources"], `${type} naming none`);
     assertEquals(
       issuePaths(movement(type, {
@@ -1738,7 +1746,7 @@ Deno.test("subrent in/out name their units on a serialized product (serialized-s
   // The movement's line places from the fixture, with the units attached.
   for (const type of SUBRENT_IN_OUT) {
     const base = movement(type, { quantity: 2 });
-    const lines = (base.lines as { location: unknown }[]).map((l) => ({ quantity: 2, location: l.location, units: [3004, 3007] }));
+    const lines = base.lines.map((l) => ({ quantity: 2, location: l.location, units: [3004, 3007] }));
     const named = { ...base, lines, units: [unit(3004, "IMEI-1"), unit(3007)], query_by_unit_number: [3004, 3007] };
     assertEquals(issuePaths(named), [], type);
   }

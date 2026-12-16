@@ -50,7 +50,8 @@ Deno.test("isHoliday returns false for empty holidays array", () => {
 
 Deno.test("isHoliday throws for invalid date", () => {
   assertThrows(
-    () => isHoliday(null as unknown as Date, holidays),
+    // @ts-expect-error a null date is the invalid input under test
+    () => isHoliday(null, holidays),
     Error,
     "testDate must be a valid date object",
   );
@@ -59,7 +60,8 @@ Deno.test("isHoliday throws for invalid date", () => {
 Deno.test("isHoliday throws when holidays is not an array", () => {
   const date = new TZDate(2024, 11, 25, "America/Chicago");
   assertThrows(
-    () => isHoliday(date, null as unknown as string[]),
+    // @ts-expect-error a null holidays list is the invalid input under test
+    () => isHoliday(date, null),
     Error,
     "holidays must be an array",
   );
@@ -89,7 +91,8 @@ Deno.test("isOffHours returns true after 4pm", () => {
 
 Deno.test("isOffHours throws for invalid date", () => {
   assertThrows(
-    () => isOffHours(null as unknown as Date),
+    // @ts-expect-error a null date is the invalid input under test
+    () => isOffHours(null),
     Error,
     "date must be a valid date object",
   );
@@ -138,7 +141,8 @@ Deno.test("getEndDateByChargePeriod round-trips with countCfsBusinessDays", () =
 
 Deno.test("getEndDateByChargePeriod throws for invalid startDate", () => {
   assertThrows(
-    () => getEndDateByChargePeriod(null as unknown as Date, 1, []),
+    // @ts-expect-error a null date is the invalid input under test
+    () => getEndDateByChargePeriod(null, 1, []),
     Error,
     "startDate not a valid date object",
   );
@@ -192,7 +196,8 @@ Deno.test("countCfsBusinessDays calculates weeks", () => {
 Deno.test("countCfsBusinessDays throws for invalid dates", () => {
   const end = new TZDate(2024, 5, 17, 17, 0, 0, "America/Chicago");
   assertThrows(
-    () => countCfsBusinessDays(null as unknown as Date, end, []),
+    // @ts-expect-error a null date is the invalid input under test
+    () => countCfsBusinessDays(null, end, []),
     Error,
     "start and end must be valid date objects",
   );
@@ -221,7 +226,8 @@ Deno.test("getDuration has no charge half: charged days are the stored window co
 
 Deno.test("getDuration throws for non-object dates", () => {
   assertThrows(
-    () => getDuration(null as unknown as { delivery_start: string; collection_start: string }, []),
+    // @ts-expect-error a null pair is the invalid input under test
+    () => getDuration(null, []),
     Error,
     "dates must be a non-null object",
   );
@@ -265,8 +271,8 @@ Deno.test("formatChargeDays throws for zero", () => {
 });
 
 Deno.test("formatChargeDays throws for invalid unit", () => {
-  // deno-lint-ignore no-explicit-any
-  assertThrows(() => formatChargeDays(3, "months" as any), Error, "unit must be one of");
+  // @ts-expect-error "months" is not a charge unit
+  assertThrows(() => formatChargeDays(3, "months"), Error, "unit must be one of");
 });
 
 // ── toChargeDays ─────────────────────────────────────────────────

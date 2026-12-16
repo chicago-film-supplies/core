@@ -16,13 +16,14 @@
  * the predicate drifts from the advisory.
  */
 import { assert, assertEquals } from "@std/assert";
-import { BookingSchema, type Booking, CreditNoteSchema, type CreditNote, InvoiceSchema, type Invoice, OrderSchema, type Order } from "../src/schemas/mod.ts";
+import { BookingSchema, type Booking, CreditNoteSchema, type CreditNote, InvoiceDocOrderItem, type InvoiceDocLineItemType, InvoiceSchema, type Invoice, OrderSchema, type Order } from "../src/schemas/mod.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
 import { FIXTURE_STATE_NAMES, FIXTURE_STATES, type FixtureDocs, type FixtureStateName, fixtureSettled } from "../src/utils/fixture-states.ts";
 import { initiatorBillingAdvisory } from "../src/utils/document-actions.ts";
 import { fdwPrice, FORMULAS } from "./helpers/formulas.ts";
 import { bookingId, fid, legUid } from "./helpers/ids.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
+import { billingDestinationDivider, docDestination, fdwOrderLine, invoiceDestinationPair, invoiceLine, orderDestination, orderGroup } from "./helpers/lines.ts";
 
 const NOW = { now: mockTimestamp };
 const stamps = { created_at: mockTimestamp, updated_at: mockTimestamp };
@@ -33,45 +34,35 @@ const LEG = legUid("leg1");
 // ── documents ────────────────────────────────────────────────────────
 
 const WINDOW = { start: "2026-09-06T00:00:00.000-05:00", end: "2026-09-11T00:00:00.000-05:00" };
-const PAIR = { uid: "dest", dates: { charge_windows: [WINDOW] } };
-const DEST = { uid: "dest", type: "destination", name: "Venue", description: "", path: ["dest"] };
+const PAIR = docDestination("dest", { dates: { charge_windows: [WINDOW] } });
+const DEST = orderDestination("dest", { name: "Venue" });
 
 /** A rental line at `path`, priced as the advisory's own tests price it. */
-const line = (uid: string, path: string[], quantity: number) => ({
-  uid, type: "rental", name: uid, description: "", quantity, path,
-  stock_method: "reserve", zero_priced: false, ledger_account: 4000, uid_tax_class: "TaxC1assDefau1tAAAAA",
-  price: { ...fdwPrice(1000, 5), subtotal_cents: 0, subtotal_discounted_cents: 0, discount: null, taxes: [], total_cents: 0, replacement_cents: 1000 },
-});
+const line = (uid: string, path: string[], quantity: number, over: Parameters<typeof fdwOrderLine>[4] = {}) => fdwOrderLine(uid, path, quantity, 1000, over);
 
 const ORDER_BASE: Order = getTestDoc(OrderSchema, stamps, NOW);
 const INVOICE_BASE: Invoice = getTestDoc(InvoiceSchema, stamps, NOW);
 const CREDIT_BASE: CreditNote = getTestDoc(CreditNoteSchema, stamps, NOW);
 
 /** An order with one leg holding `lines` ([uid, quantity]). */
-function order(lines: [string, number][], status: Order["status"] = "active", extra: object[] = []): Order {
-  const items = [DEST, ...lines.map(([u, q]) => line(u, ["dest", u], q)), ...extra] as unknown as Order["items"];
-  return { ...ORDER_BASE, uid: ORD, status, items, destinations: [PAIR] as unknown as Order["destinations"] };
+function order(lines: [string, number][], status: Order["status"] = "active", extra: Order["items"] = []): Order {
+  const items: Order["items"] = [DEST, ...lines.map(([u, q]) => line(u, ["dest", u], q)), ...extra];
+  return { ...ORDER_BASE, uid: ORD, status, items, destinations: [PAIR] };
 }
 
 /** An invoice of the order billing `lines` on its leg. */
-function invoice(uid: string, lines: [string, number][], status: Invoice["status"] = "issued"): Invoice {
-  const items = [
-    { uid: ORD, type: "order", name: "Order", description: "", path: [ORD] },
-    { uid: "dest", type: "destination", name: "Venue", description: "", path: [ORD, "dest"] },
-    ...lines.map(([u, q]) => line(u, [ORD, "dest", u], q)),
-  ] as unknown as Invoice["items"];
-  return { ...INVOICE_BASE, uid, status, crms_id: null, items, destinations: [{ ...PAIR, uid_source: ORD }] as unknown as Invoice["destinations"] };
-}
-
-/** The invoice with its `extra` row rewritten by `f`. */
-function withExtra(inv: Invoice, f: (row: Record<string, unknown>) => Record<string, unknown>): Invoice {
-  const items = inv.items.map((it) => (it.uid === "extra" ? f(it as unknown as Record<string, unknown>) : it)) as unknown as Invoice["items"];
-  return { ...inv, items };
+function invoice(uid: string, lines: [string, number, Partial<InvoiceDocLineItemType>?][], status: Invoice["status"] = "issued"): Invoice {
+  const items: Invoice["items"] = [
+    { ...getTestDoc(InvoiceDocOrderItem), uid: ORD, name: "Order", description: "", path: [ORD] },
+    billingDestinationDivider({ uid: "dest", name: "Venue", path: [ORD, "dest"] }),
+    ...lines.map(([u, q, over]) => invoiceLine({ uid: u, type: "rental", name: u, quantity: q, path: [ORD, "dest", u], price: fdwPrice(1000, 5), ...over })),
+  ];
+  return { ...INVOICE_BASE, uid, status, crms_id: null, items, destinations: [invoiceDestinationPair("dest", ORD, PAIR)] };
 }
 
 /** A paid invoice: frozen. */
 const paid = (inv: Invoice): Invoice => ({
-  ...inv, status: "paid", totals: { ...inv.totals, amount_paid_cents: 1, amount_due_cents: 0 } as Invoice["totals"],
+  ...inv, status: "paid", totals: { ...inv.totals, amount_paid_cents: 1, amount_due_cents: 0 },
 });
 
 /** The order's booking for `cam`, with `n` units at `stage`. A sale, so it names no collection: the states read only `source`, `breakdown` and the quantities. */
@@ -84,7 +75,7 @@ function booking(stage: "committed" | "staged" | "held" | "ended", n: number, qu
     type: "sale",
     quantity: n,
     quantity_ordered,
-    breakdown: { quoted: 0, committed: 0, staged: 0, held: 0, ended: 0, lost: 0, damaged: 0, cleaning: 0, maintenance: 0, [stage]: n } as never,
+    breakdown: { quoted: 0, committed: 0, staged: 0, held: 0, ended: 0, lost: 0, damaged: 0, cleaning: 0, maintenance: 0, [stage]: n },
     destinations: { delivery: { uid: fid("dest1"), address: null }, collection: null },
     uid_destination_delivery: fid("dest1"),
     uid_destination_collection: null,
@@ -96,9 +87,10 @@ const docs = (o: Partial<FixtureDocs> & { order: Order }): FixtureDocs => ({ bil
 /** The advisory's codes over the same documents; custody read off the bookings as the journal would state it. */
 function advisoryCodes(d: FixtureDocs): string[] {
   const received = d.bookings.reduce((n, b) => n + b.quantity - (b.breakdown.committed ?? 0) - (b.breakdown.quoted ?? 0), 0);
-  const a = initiatorBillingAdvisory("receivable", d.order as never, {
-    billing: d.billing as never,
-    credits: d.credits as never,
+  const a = initiatorBillingAdvisory("receivable", d.order, {
+    billing: d.billing,
+    // A fixture credit states only uid and status; the advisory reads its (here empty) rows.
+    credits: d.credits.map((c) => ({ ...c, items: [] })),
     accounting: { formulas: FORMULAS, holidays: [] },
     custody: new Map(received > 0 ? [["dest/cam", { received, returned: 0 }]] : []),
     now: "2026-11-18T12:00:00.000-06:00",
@@ -124,12 +116,12 @@ const CASES: Record<FixtureStateName, { positive: FixtureDocs; negatives: Record
       "no live invoice": docs({ order: order([["cam", 2], ["tripod", 1]]), billing: [invoice("inv", [["cam", 2]], "void")] }),
       "a credit note exists": docs({ order: order([["cam", 2], ["tripod", 1]]), billing: [invoice("inv", [["cam", 2]])], credits: [CREDIT_BASE] }),
       "the unbilled line is an exchange": docs({
-        order: order([["cam", 2]], "active", [{ ...line("swap", ["dest", "swap"], 1), exchanged_for: [{ path: ["dest", "cam"], quantity: 1, reason: "damaged" }] }]),
+        order: order([["cam", 2]], "active", [line("swap", ["dest", "swap"], 1, { exchanged_for: [{ path: ["dest", "cam"], quantity: 1, reason: "damaged" }] })]),
         billing: [invoice("inv", [["cam", 2]])],
       }),
       "the invoice is CRMS-authored": docs({ order: order([["cam", 2], ["tripod", 1]]), billing: [{ ...invoice("inv", [["cam", 2]]), crms_id: 72 }] }),
       "the invoice is unaligned": docs({
-        order: { ...order([]), items: [DEST, { uid: "grp", type: "group", name: "G", description: "", path: ["dest", "grp"] }, line("cam", ["dest", "grp", "cam"], 2), line("tripod", ["dest", "grp", "tripod"], 1)] as unknown as Order["items"] },
+        order: { ...order([]), items: [DEST, orderGroup("grp", "dest", { name: "G" }), line("cam", ["dest", "grp", "cam"], 2), line("tripod", ["dest", "grp", "tripod"], 1)] },
         billing: [invoice("inv", [["cam", 2]])],
       }),
     },
@@ -144,11 +136,11 @@ const CASES: Record<FixtureStateName, { positive: FixtureDocs; negatives: Record
       "the invoice is CRMS-authored": docs({ order: order([["cam", 2]]), billing: [{ ...invoice("inv", [["cam", 2], ["extra", 1]]), crms_id: 72 }] }),
       "the extra line bills an out-of-service record": docs({
         order: order([["cam", 2]]),
-        billing: [withExtra(invoice("inv", [["cam", 2], ["extra", 1]]), (row) => ({ ...row, out_of_service: [{ uid: "oosRecord00000000001", quantity: 1 }] }))],
+        billing: [invoice("inv", [["cam", 2], ["extra", 1, { out_of_service: [{ uid: "oosRecord00000000001", quantity: 1 }] }]])],
       }),
       "the extra line is a replacement": docs({
         order: order([["cam", 2]]),
-        billing: [withExtra(invoice("inv", [["cam", 2], ["extra", 1]]), (row) => ({ ...row, type: "replacement" }))],
+        billing: [invoice("inv", [["cam", 2], ["extra", 1, { type: "replacement" }]])],
       }),
     },
   },
@@ -209,7 +201,7 @@ const SETTLED_POSITIVES: Partial<Record<FixtureStateName, FixtureDocs>> = {
 
 Deno.test("fixture-states: `settleable` is true exactly for the states that can co-hold with fixtureSettled", () => {
   const all = Object.values(CASES).flatMap((c) => [c.positive, ...Object.values(c.negatives)]);
-  all.push(...Object.values(SETTLED_POSITIVES) as FixtureDocs[]);
+  all.push(...Object.values(SETTLED_POSITIVES));
   // Returned units: the most settled custody an unbilled order can have.
   all.push(docs({ order: order([["cam", 2]]), bookings: [booking("ended", 2)] }));
   for (const name of FIXTURE_STATE_NAMES) {

@@ -103,13 +103,13 @@ Deno.test("svg throws on an unknown icon", () => {
 
 Deno.test("svg suggests near matches when the name shares a word", () => {
   const err = assertThrows(() => svg("truck-of-holding"), Error);
-  assertStringIncludes((err as Error).message, "Did you mean:");
-  assertStringIncludes((err as Error).message, "truck");
+  assertStringIncludes(err.message, "Did you mean:");
+  assertStringIncludes(err.message, "truck");
 });
 
 Deno.test("svg still names the docs when there is no near match", () => {
   const err = assertThrows(() => svg("zzzzqqqq"), Error);
-  assertStringIncludes((err as Error).message, "lucide.dev/icons");
+  assertStringIncludes(err.message, "lucide.dev/icons");
 });
 
 // ── has() ────────────────────────────────────────────────────────────

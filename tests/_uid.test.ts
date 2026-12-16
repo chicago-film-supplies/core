@@ -278,8 +278,9 @@ Deno.test("every _uid.ts value export is reachable from the @cfs/core/schemas ba
   const uid = await import("../src/schemas/_uid.ts");
   const barrel = await import("../src/schemas/mod.ts");
 
-  const missing = Object.keys(uid)
-    .filter((k) => typeof (uid as Record<string, unknown>)[k] !== "undefined")
+  const missing = Object.entries(uid)
+    .filter(([, v]) => typeof v !== "undefined")
+    .map(([k]) => k)
     .filter((k) => !(k in barrel));
 
   assertEquals(

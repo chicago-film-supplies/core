@@ -328,7 +328,7 @@ Deno.test("W4R outOfServiceEntries: the list as stated, [] for a line naming no 
   assertEquals([billsOutOfService(linked), billsOutOfService({ quantity: 1 })], [true, false]);
   // The pre-W4R single link was retired at W4K's contract publish: a line still
   // carrying it bills no record (no stored line does, in any environment).
-  const retired = { quantity: 3, uid_out_of_service: "oosVest" } as { quantity: number };
+  const retired = { quantity: 3, uid_out_of_service: "oosVest" };
   assertEquals(outOfServiceEntries(retired), []);
   const inv = (items: Record<string, unknown>[]) => [{ uid: "inv1", status: "issued", items: items.map((i) => ({ type: "replacement", ...i })) }];
   assertEquals(billedOutOfService(inv([linked])).get("oosVest"), 3);

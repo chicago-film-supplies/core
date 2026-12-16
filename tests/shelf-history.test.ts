@@ -268,6 +268,7 @@ Deno.test("BookingAction and InboundBookingAction take an optional Chicago-offse
     assert(schema.safeParse(action).success, "absent is the request's date");
     const dated = schema.safeParse({ ...action, date: "2026-11-28T00:00:00.000Z" });
     assert(dated.success);
+    // cast: the two arms parse to different action unions
     assertEquals((dated.data as { date?: string }).date, "2026-11-27T18:00:00.000-06:00", "normalized to Chicago offset");
     assert(!schema.safeParse({ ...action, date: "2026-11-28" }).success, "a bare date is refused");
   }

@@ -718,7 +718,7 @@ Deno.test("custody P4 - the booking inputs are actions-only, and REFUSE the reti
     assert(!schema.safeParse({ ...noActions, breakdown: retired.breakdown }).success, `${name}: a bare delta body`);
     // Any OTHER unknown key still strips, as an input schema's does.
     const extra = schema.safeParse({ ...valid, client_hint: "x" });
-    assert(extra.success && !("client_hint" in (extra.data as object)), `${name}: an unrelated key strips`);
+    assert(extra.success && typeof extra.data === "object" && extra.data !== null && !("client_hint" in extra.data), `${name}: an unrelated key strips`);
   }
   assert(BulkBookingUpdateInput.safeParse({ version: 1, uuid_session, updates: [{ uid, version: 1, actions }] }).success);
   assert(!BulkBookingUpdateInput.safeParse({ version: 1, uuid_session, updates: [{ uid, version: 1, actions, breakdown: retired.breakdown }] }).success);
@@ -731,12 +731,15 @@ Deno.test("custody - both outbound lever inputs take an optional offset-form dat
   const single = { version: 1, uuid_session, actions };
   const bulk = { version: 1, uuid_session, updates: [{ uid, version: 1, actions }] };
   for (const [name, schema, body] of [["UpdateBookingInput", UpdateBookingInput, single], ["BulkBookingUpdateInput", BulkBookingUpdateInput, bulk]] as const) {
-    assert((schema as z.ZodType).safeParse(body).success, `${name}: absent is now`);
-    const dated = (schema as z.ZodType).safeParse({ ...body, date: "2026-11-11T09:30:00.000-06:00" });
-    assert(dated.success && (dated.data as { date?: string }).date !== undefined, `${name}: an offset instant is kept, not stripped`);
-    assert(!(schema as z.ZodType).safeParse({ ...body, date: "2026-11-11" }).success, `${name}: a bare date is refused`);
+    assert(schema.safeParse(body).success, `${name}: absent is now`);
+    const dated = schema.safeParse({ ...body, date: "2026-11-11T09:30:00.000-06:00" });
+    assert(dated.success && "date" in dated.data && dated.data.date !== undefined, `${name}: an offset instant is kept, not stripped`);
+    assert(!schema.safeParse({ ...body, date: "2026-11-11" }).success, `${name}: a bare date is refused`);
   }
 });
+
+/** A schema's internal def, read for only the keys this test looks at. */
+const defOf = (schema: z.ZodType): { type: string; shape?: Record<string, z.ZodType>; innerType?: z.ZodType } => schema._zod.def;
 
 Deno.test("custody P4 - every retired key states an OpenAPI `type`, or a consumer's generator throws for the whole document", () => {
   // zod-to-openapi has no mapping for `never` and raises UnknownZodTypeError on
@@ -744,14 +747,13 @@ Deno.test("custody P4 - every retired key states an OpenAPI `type`, or a consume
   // /openapi.json the moment it pinned beta.573. This asserts the declaration
   // the generator reads, since core carries no generator of its own.
   for (const [name, schema] of [["UpdateBookingInput", UpdateBookingInput], ["BookingUpdate", BookingUpdate]] as const) {
-    // deno-lint-ignore no-explicit-any
-    const shape = (schema as any)._zod.def.shape as Record<string, z.ZodType>;
+    const shape = defOf(schema).shape;
+    assert(shape, `${name} is an object schema`);
     for (const key of ["status", "breakdown", "return_flags"]) {
-      // deno-lint-ignore no-explicit-any
-      const inner = (shape[key] as any)._zod.def.innerType as z.ZodType;
-      // deno-lint-ignore no-explicit-any
-      assertEquals((inner as any)._zod.def.type, "never", `${name}.${key} is still a never`);
-      const meta = z.globalRegistry.get(inner) as { type?: string; not?: unknown } | undefined;
+      const inner = defOf(shape[key]).innerType;
+      assert(inner, `${name}.${key} wraps an inner type`);
+      assertEquals(defOf(inner).type, "never", `${name}.${key} is still a never`);
+      const meta = z.globalRegistry.get(inner);
       assertEquals(meta?.type, "null", `${name}.${key} states a type`);
       assertEquals(meta?.not, {}, `${name}.${key} says nothing validates`);
     }
@@ -759,6 +761,9 @@ Deno.test("custody P4 - every retired key states an OpenAPI `type`, or a consume
 });
 
 // ── the record side ──────────────────────────────────────────────────
+
+const OOS_CLEANING: OOSReasonType = "cleaning";
+const OOS_REASONS: OOSReasonType[] = ["damaged", "cleaning", "maintenance", "lost"];
 
 Deno.test("custody - PARITY: serviceMovesFor ≡ the api's planBucketMoves over every breakdown pair at quantity 3", () => {
   const q = 3;
@@ -777,7 +782,7 @@ Deno.test("custody - PARITY: serviceMovesFor ≡ the api's planBucketMoves over 
   let ok = 0;
   let refused = 0;
   let settles = 0;
-  for (const reason of ["damaged", "cleaning", "maintenance", "lost"] as OOSReasonType[]) {
+  for (const reason of OOS_REASONS) {
     for (const prev of oos) {
       for (const next of oos) {
         let want: unknown;
@@ -785,7 +790,7 @@ Deno.test("custody - PARITY: serviceMovesFor ≡ the api's planBucketMoves over 
         try {
           want = oracle.planBucketMoves(prev, next, q, reason);
         } catch (e) {
-          wantErr = (e as Error).message;
+          wantErr = e instanceof Error ? e.message : String(e);
         }
         const got = serviceMovesFor({ quantity: q, reason, breakdown: prev }, next);
         if (wantErr === null) {
@@ -1104,12 +1109,19 @@ Deno.test("custody - splitLeadingReleases stops at the first transition that is 
 
 // ── loss-undo eligibility ────────────────────────────────────────────
 
+const MARK_TYPE: Record<"lost" | "damaged" | "cleaning" | "maintenance", MovementTypeType> = {
+  lost: "mark_lost",
+  damaged: "mark_damaged",
+  cleaning: "mark_cleaning",
+  maintenance: "mark_maintenance",
+};
+
 function lossView(over: {
   reason?: "lost" | "damaged" | "cleaning" | "maintenance";
   quantity?: number;
   markFrom?: "held" | "ended";
   markType?: MovementTypeType;
-  markTo?: string;
+  markTo?: CustodyStage;
   markQuantity?: number;
   booking?: string;
   written_off?: number;
@@ -1131,12 +1143,12 @@ function lossView(over: {
       canceled_at: null,
       query_by_sources: ["bookings:b1"],
       path_source_item: ROW,
-    } as LossRecordView["record"],
+    },
     mark: over.noMark ? null : {
-      type: over.markType ?? (reason === "lost" ? "mark_lost" : from === "ended" ? "flag" : `mark_${reason}` as MovementTypeType),
+      type: over.markType ?? (from === "ended" ? "flag" : MARK_TYPE[reason]),
       uid_booking: over.booking ?? "b1",
       quantity: over.markQuantity ?? quantity,
-      custody: { from, to: (over.markTo ?? reason) as CustodyStage },
+      custody: { from, to: over.markTo ?? reason },
       lines: [{
         quantity,
         location: {
@@ -1144,7 +1156,7 @@ function lossView(over: {
           to: over.toRecord ? { collection: "out-of-service", uid: "r1" } : { collection: "locations", uid: "L1" },
         },
       }],
-    } as LossRecordView["mark"],
+    },
     billed: over.billed === undefined ? 0 : over.billed,
   };
 }
@@ -1194,10 +1206,10 @@ Deno.test("custody - undoableFromRecords: offers exactly what lossUndoRefusal le
 // ── reclassifying a record (gap G3 / G11 (b)) ────────────────────────
 
 Deno.test("custody - planReclassification: the flagged units move, the rest split off, and every api refusal holds", () => {
-  const record = (b: Partial<OOSBreakdown>, over: Partial<{ reason: OOSReasonType; status: string; quantity: number; path_source_item: string[] | null }> = {}) => ({
+  const record = (b: Partial<OOSBreakdown>, over: Partial<{ reason: OOSReasonType; status: LossRecordView["record"]["status"]; quantity: number; path_source_item: string[] | null }> = {}) => ({
     number: 4,
-    reason: over.reason ?? "damaged" as OOSReasonType,
-    status: (over.status ?? "active") as "active",
+    reason: over.reason ?? "damaged",
+    status: over.status ?? "active",
     quantity: over.quantity ?? 3,
     breakdown: { flagged: 0, away: 0, written_off: 0, returned_to_service: 0, returned_to_supplier: 0, ...b },
     units: null,
@@ -1207,7 +1219,7 @@ Deno.test("custody - planReclassification: the flagged units move, the rest spli
   const ok = planReclassification({ record: record({ flagged: 2, away: 1 }), owner: "booking", booking: rental, to: "cleaning", uncounted: false });
   assertEquals(ok.ok && [ok.transition.transition, ok.transition.quantity, ok.split], ["damaged_to_cleaning", 2, true]);
   const refused = (args: Parameters<typeof reclassifyRefusal>[0]) => reclassifyRefusal(args) ?? "";
-  const base = { record: record({ flagged: 3 }), owner: "booking" as const, booking: rental, to: "cleaning" as OOSReasonType, uncounted: false };
+  const base = { record: record({ flagged: 3 }), owner: "booking" as const, booking: rental, to: OOS_CLEANING, uncounted: false };
   assertEquals(refused(base), "");
   // Ruling 65a D8: the flag moves the row's custody, read off the RECORD's stored row.
   assert(refused({ ...base, record: record({ flagged: 3 }, { path_source_item: null }) }).includes("names no row"));
@@ -1457,7 +1469,7 @@ Deno.test("custody - rebookProblems on the inbound ladder reads `held` and the r
  * order. The api mints each half's id from these, so matching them is what
  * keeps the grain carry's ids byte-identical once it adopts the planner.
  */
-const API_CARRY = {"legacyShapeA": [["rebook_out", "o:p:l", 96, {"from": "ended", "to": null}, "o:p:l:s1"], ["rebook_in", "o:p:l:s1", 61, {"from": null, "to": "ended"}, "o:p:l"], ["rebook_in", "o:p:l:s2", 35, {"from": null, "to": "ended"}, "o:p:l"], ["rebook_out", "o:p:l", 4, {"from": "lost", "to": null}, "o:p:l:s1"], ["rebook_in", "o:p:l:s1", 3, {"from": null, "to": "lost"}, "o:p:l"], ["rebook_in", "o:p:l:s2", 1, {"from": null, "to": "lost"}, "o:p:l"]], "legacyShapeB": [["rebook_out", "o:p:l", 6, {"from": "ended", "to": null}, "o:p:l:s1"], ["rebook_in", "o:p:l:s1", 6, {"from": null, "to": "ended"}, "o:p:l"]], "twoGivers": [["rebook_out", "o:p:l", 2, {"from": "held", "to": null}, "o:p:l:s2"], ["rebook_out", "o:p:l:s1", 2, {"from": "held", "to": null}, "o:p:l:s2"], ["rebook_in", "o:p:l:s2", 4, {"from": null, "to": "held"}, "o:p:l"], ["rebook_out", "o:p:l", 2, {"from": "ended", "to": null}, "o:p:l:s2"], ["rebook_in", "o:p:l:s2", 2, {"from": null, "to": "ended"}, "o:p:l"]]} as Record<string, unknown[]>;
+const API_CARRY: Record<string, unknown[]> = {"legacyShapeA": [["rebook_out", "o:p:l", 96, {"from": "ended", "to": null}, "o:p:l:s1"], ["rebook_in", "o:p:l:s1", 61, {"from": null, "to": "ended"}, "o:p:l"], ["rebook_in", "o:p:l:s2", 35, {"from": null, "to": "ended"}, "o:p:l"], ["rebook_out", "o:p:l", 4, {"from": "lost", "to": null}, "o:p:l:s1"], ["rebook_in", "o:p:l:s1", 3, {"from": null, "to": "lost"}, "o:p:l"], ["rebook_in", "o:p:l:s2", 1, {"from": null, "to": "lost"}, "o:p:l"]], "legacyShapeB": [["rebook_out", "o:p:l", 6, {"from": "ended", "to": null}, "o:p:l:s1"], ["rebook_in", "o:p:l:s1", 6, {"from": null, "to": "ended"}, "o:p:l"]], "twoGivers": [["rebook_out", "o:p:l", 2, {"from": "held", "to": null}, "o:p:l:s2"], ["rebook_out", "o:p:l:s1", 2, {"from": "held", "to": null}, "o:p:l:s2"], ["rebook_in", "o:p:l:s2", 4, {"from": null, "to": "held"}, "o:p:l"], ["rebook_out", "o:p:l", 2, {"from": "ended", "to": null}, "o:p:l:s2"], ["rebook_in", "o:p:l:s2", 2, {"from": null, "to": "ended"}, "o:p:l"]]};
 
 Deno.test("custody - planCustodyTransfer reproduces the api grain carry's halves, in order, on every measured shape", () => {
   const cases: Record<string, Parameters<typeof planCustodyTransfer>[0]["members"]> = {
@@ -1595,7 +1607,7 @@ Deno.test("backInServiceStep: a found unit ends on its order and is stocked on i
     for (const stage of CUSTODY_STAGES) {
       const step = backInServiceStep(ladder, stage);
       const want = expected[`${ladder} ${stage}`];
-      assertEquals(step, want === undefined ? null : { code: want[0], from: stage, to: want[1] } as typeof step, `${ladder} ${stage}`);
+      assertEquals(step, want === undefined ? null : { code: want[0], from: stage, to: want[1] }, `${ladder} ${stage}`);
       const undo = backInServiceStep(ladder, stage, { undo: true });
       assertEquals(undo && [undo.code, undo.from, undo.to], want === undefined ? null : [`${want[0]}_undo`, want[1], stage], `${ladder} ${stage} undo`);
     }
@@ -1706,7 +1718,7 @@ Deno.test("extending a hire's line takes every unit on it, out of service and op
     { stage: "held", quantity: 2, units: [7, 9] },
   ]);
   // The cells: a hire carries `held` and every open out-of-service stage, and nothing closed.
-  const open = CUSTODY_STAGES.filter((s) => (OUT_OF_SERVICE_KEYS as readonly string[]).includes(s) && !stageCloses("inbound", "rental", s));
+  const open = CUSTODY_STAGES.filter((s) => OUT_OF_SERVICE_KEYS.some((k) => k === s) && !stageCloses("inbound", "rental", s));
   assertEquals([...INBOUND_REBOOK.carries].sort(), [...open, "held"].sort());
 });
 

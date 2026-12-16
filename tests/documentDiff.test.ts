@@ -4,10 +4,27 @@
  * computed by the code under test.
  */
 import { assertEquals } from "@std/assert";
-import { FORMULAS, fdwPrice } from "./helpers/formulas.ts";
-import type { Fulfillment, Invoice, InvoiceDocItemType, Order } from "../src/schemas/mod.ts";
+import { FORMULAS } from "./helpers/formulas.ts";
+import {
+  type ExchangedForEntryType,
+  type Fulfillment,
+  type FulfillmentItemType,
+  FulfillmentSchema,
+  type Invoice,
+  InvoiceDocDestination,
+  InvoiceDocOrderItem,
+  type InvoiceDocItemType,
+  InvoiceSchema,
+  isLineItem,
+  type Order,
+  type OrderDocItemType,
+  type OrderDocLineItemType,
+  OrderSchema,
+} from "../src/schemas/mod.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
+import { fdwOrderLine, fulfillmentDestination, fulfillmentLine, invoiceLine, type LineOverrides, orderDestination, orderGroup } from "./helpers/lines.ts";
+import { mockTimestamp } from "./helpers/timestamp.ts";
 import { buildOrderScopedItems } from "../src/utils/invoices.ts";
-import type { LineItem } from "../src/utils/orders.ts";
 import {
   computeDocumentDiffs,
   type DocumentDiffContext,
@@ -30,33 +47,34 @@ const TRIPOD = "prod-tripod";
 
 const CONTEXT: DocumentDiffContext = { formulas: FORMULAS, holidays: [] };
 
-function line(uid: string, path: string[], quantity: number, baseCents: number, extra: Record<string, unknown> = {}): LineItem {
-  return {
-    uid, type: "rental", name: uid, description: "", quantity, path,
-    stock_method: "reserve", zero_priced: false, ledger_account: 4000, uid_tax_class: "TaxC1assDefau1tAAAAA",
-    price: {
-      ...fdwPrice(baseCents, 5),
-      subtotal_cents: baseCents * quantity,
-      subtotal_discounted_cents: baseCents * quantity,
-      discount: null,
-      taxes: [],
-      total_cents: baseCents * quantity,
-      replacement_cents: 1000,
-    },
-    ...extra,
-  } as unknown as LineItem;
-}
+/** A five-day-week rental at `path`, priced `baseCents` a week — the shared builder, under the name these tests read best with. */
+const line = (uid: string, path: string[], quantity: number, baseCents: number, extra: LineOverrides<OrderDocLineItemType> = {}) =>
+  fdwOrderLine(uid, path, quantity, baseCents, extra);
 
-const DEST_ITEM = { uid: D, type: "destination", name: "Venue", description: "", path: [D] } as unknown as LineItem;
-const GROUP_ITEM = { uid: G, type: "group", name: "Grip", description: "", path: [D, G] } as unknown as LineItem;
+const DEST_ITEM = orderDestination(D);
+const GROUP_ITEM = orderGroup(G, D);
 
-const PAIR = {
-  uid: D,
-  dates: { delivery_start: "2026-09-01T09:00:00.000-05:00", collection_end: "2026-09-05T17:00:00.000-05:00" },
-  jurisdiction: "chicago",
+const NOW = { now: mockTimestamp };
+const ORDER_DOC = getTestDoc(OrderSchema, {}, NOW);
+const FULFILLMENT_DOC = getTestDoc(FulfillmentSchema, {}, NOW);
+const INVOICE_DOC = getTestDoc(InvoiceSchema, {}, NOW);
+const WINDOW = { delivery_start: "2026-09-01T09:00:00.000-05:00", collection_end: "2026-09-05T17:00:00.000-05:00" };
+
+/** One pair on the order, at the fixtures' window and jurisdiction. */
+const orderPair = (uid: string): Order["destinations"][number] => {
+  const base = ORDER_DOC.destinations[0];
+  return { ...base, uid, dates: { ...base.dates, ...WINDOW }, jurisdiction: "chicago" };
+};
+const fulfillmentPair = (uid: string): Fulfillment["destinations"][number] => {
+  const base = FULFILLMENT_DOC.destinations[0];
+  return { ...base, uid, dates: { ...base.dates, ...WINDOW }, jurisdiction: "chicago" };
+};
+const invoicePair = (uid: string, uidSource: string): Invoice["destinations"][number] => {
+  const base = getTestDoc(InvoiceDocDestination);
+  return { ...base, uid, uid_source: uidSource, dates: { ...base.dates, ...WINDOW }, jurisdiction: "chicago" };
 };
 
-function orderItems(): LineItem[] {
+function orderItems(): OrderDocItemType[] {
   return [
     DEST_ITEM,
     GROUP_ITEM,
@@ -67,32 +85,32 @@ function orderItems(): LineItem[] {
   ];
 }
 
-function order(items: LineItem[] = orderItems(), uid = O): Order {
-  return { uid, number: 1001, version: 7, status: "committed", items, destinations: [structuredClone(PAIR)] } as unknown as Order;
+function order(items: OrderDocItemType[] = orderItems(), uid = O): Order {
+  return { ...ORDER_DOC, uid, number: 1001, version: 7, status: "committed", items, destinations: [orderPair(D)] };
 }
 
 /** The fulfillment projection of an order: same paths, no price. */
-function fulfillment(items: LineItem[] = orderItems(), uid = O): Fulfillment {
-  const rows = items
-    .filter((it) => it.type !== "transaction_fee")
-    .map((it) => {
-      if (it.type === "destination" || it.type === "group") return it;
-      const { price: _price, ...rest } = it as unknown as Record<string, unknown>;
-      return rest;
-    });
-  return { uid, number: 1001, version: 3, items: rows, destinations: [structuredClone(PAIR)] } as unknown as Fulfillment;
+function fulfillment(items: OrderDocItemType[] = orderItems(), uid = O): Fulfillment {
+  // A fulfillment carries dividers and rental/sale/service lines only: a fee, surcharge or replacement is billing's.
+  const rows = items.flatMap((it): FulfillmentItemType[] => {
+    if (!isLineItem(it)) return [it];
+    if (it.type !== "rental" && it.type !== "sale" && it.type !== "service") return [];
+    const { price: _price, ...rest } = it;
+    return [fulfillmentLine({ ...rest, type: it.type })];
+  });
+  return { ...FULFILLMENT_DOC, uid, number: 1001, version: 3, items: rows, destinations: [fulfillmentPair(D)] };
 }
 
 /** An invoice scoped to one or more orders, each scope the exact projection of its order's items. */
-function invoice(uid: string, scopes: Array<{ order: string; items: LineItem[] }>, number = 2241): Invoice {
+function invoice(uid: string, scopes: Array<{ order: string; items: OrderDocItemType[] }>, number = 2241): Invoice {
   const items: InvoiceDocItemType[] = [];
-  const destinations = [];
+  const destinations: Invoice["destinations"] = [];
   for (const s of scopes) {
-    items.push({ uid: s.order, type: "order", name: `Order ${s.order}`, description: "", path: [s.order] } as unknown as InvoiceDocItemType);
+    items.push({ ...getTestDoc(InvoiceDocOrderItem), uid: s.order, name: `Order ${s.order}`, description: "", path: [s.order] });
     items.push(...buildOrderScopedItems(s.items, s.order));
-    destinations.push({ ...structuredClone(PAIR), uid_source: s.order });
+    destinations.push(invoicePair(D, s.order));
   }
-  return { uid, number, version: 1, status: "draft", items, destinations } as unknown as Invoice;
+  return { ...INVOICE_DOC, uid, number, version: 1, status: "draft", items, destinations };
 }
 
 /** A readable projection of the map: `key → [source kind:kind:fields]`. */
@@ -114,10 +132,24 @@ function summary(map: DocumentDiffMap["lines"] | DocumentDiffMap["pairs"]): Reco
   return out;
 }
 
-function patchLine(items: InvoiceDocItemType[] | LineItem[], pathKey: string, patch: (it: Record<string, unknown>) => void): void {
-  const target = (items as Array<{ path: string[] }>).find((it) => it.path.join("/") === pathKey);
+/** Narrows a row union to its lines: the dividers carry no `quantity`. */
+function hasQuantity<T extends object>(row: T): row is Extract<T, { quantity: number }> {
+  return "quantity" in row;
+}
+
+/** Run `patch` on the line at `pathKey`, typed as the document's own line row. */
+function patchLine<T extends { path: string[] }>(items: T[], pathKey: string, patch: (it: Extract<T, { quantity: number }>) => void): void {
+  const target = items.find((it) => it.path.join("/") === pathKey);
   if (!target) throw new Error(`no line at ${pathKey}`);
-  patch(target as unknown as Record<string, unknown>);
+  if (!hasQuantity(target)) throw new Error(`${pathKey} is a divider, not a line`);
+  patch(target);
+}
+
+/** The one quantity entry filed at `key`, or a throw — never the first entry of some other kind. */
+function quantityEntryAt(diff: DocumentDiffMap, key: string): DocumentQuantityEntry {
+  const entry = (diff.lines.get(key) ?? []).find((e) => e.kind === "quantity");
+  if (entry?.kind !== "quantity") throw new Error(`no quantity entry at ${key}`);
+  return entry;
 }
 
 Deno.test("documentDiff: three documents in step produce no entries from any view", () => {
@@ -130,7 +162,7 @@ Deno.test("documentDiff: three documents in step produce no entries from any vie
 
 Deno.test("documentDiff: a picker quantity override shows on the order view and the fulfillment view, keyed by path", () => {
   const f = fulfillment();
-  patchLine(f.items as unknown as LineItem[], `${D}/${G}/${LIGHT}`, (it) => { it.quantity = 1; it.quantity_ordered = 2; });
+  patchLine(f.items, `${D}/${G}/${LIGHT}`, (it) => { it.quantity = 1; it.quantity_ordered = 2; });
   const sources = { orders: [order()], fulfillments: [f] };
 
   assertEquals(summary(computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT).lines), {
@@ -143,7 +175,7 @@ Deno.test("documentDiff: a picker quantity override shows on the order view and 
 
 Deno.test("documentDiff: the key is the path — the same product at a second, unchanged path gets no entry", () => {
   const f = fulfillment();
-  patchLine(f.items as unknown as LineItem[], `${D}/${LIGHT}`, (it) => { it.quantity = 9; });
+  patchLine(f.items, `${D}/${LIGHT}`, (it) => { it.quantity = 9; });
   const diff = computeDocumentDiffs({ orders: [order()], fulfillments: [f] }, { kind: "order", uid: O }, CONTEXT);
   assertEquals(Object.keys(summary(diff.lines)), [`${D}/${LIGHT}`]);
 });
@@ -173,14 +205,13 @@ Deno.test("documentDiff: order ↔ invoice compares every shared field, and NO d
     it.description = "moved in the catalog";
     // Derived-only: the declared inputs are untouched, so this is the invoice's
     // own pricing context and must produce no row.
-    const price = it.price as Record<string, unknown>;
-    price.subtotal_cents = 2500;
-    price.subtotal_discounted_cents = 2500;
-    price.total_cents = 2500;
+    it.price.subtotal_cents = 2500;
+    it.price.subtotal_discounted_cents = 2500;
+    it.price.total_cents = 2500;
   });
   patchLine(inv.items, `${O}/${D}/${LIGHT}`, (it) => {
     it.name = "Label-only change";
-    (it.price as Record<string, unknown>).taxes_base = [];
+    it.price.taxes_base = [];
   });
   const sources = { orders: [order()], invoices: [inv] };
 
@@ -205,15 +236,15 @@ Deno.test("documentDiff: order ↔ invoice compares every shared field, and NO d
 Deno.test("documentDiff (F10): the one comparer compares exactly what the sync merges — no stray key, an atom over its shared keys", () => {
   const fieldsAt = (inv: ReturnType<typeof invoice>, rel: string) =>
     (computeDocumentDiffs({ orders: [order()], invoices: [inv] }, { kind: "invoice", uid: "inv-1" }, CONTEXT).lines.get(rel) ?? [])
-      .filter((e) => e.kind === "differs")
-      .flatMap((e) => (e as { fields: { field: string }[] }).fields.map((f) => f.field));
+      .flatMap((e) => e.kind === "differs" ? e.fields.map((f) => f.field) : []);
   const at = `${O}/${D}/${LIGHT}`;
 
   // A key no classification names is not a shared field: nothing reports it.
   // The old order ↔ invoice comparer diffed key SETS and did.
   const stray = invoice("inv-1", [{ order: O, items: orderItems() }]);
   patchLine(stray.items, at, (it) => {
-    (it as Record<string, unknown>).stray_key = "only on the invoice";
+    // @ts-expect-error a key no schema declares
+    it.stray_key = "only on the invoice";
   });
   assertEquals(fieldsAt(stray, at), []);
 
@@ -221,15 +252,18 @@ Deno.test("documentDiff (F10): the one comparer compares exactly what the sync m
   // declare, as a document-level atom is: an extra key is not a difference…
   const extra = invoice("inv-1", [{ order: O, items: orderItems() }]);
   patchLine(extra.items, at, (it) => {
-    const price = it.price as Record<string, unknown>;
-    price.price_formula = { ...(price.price_formula as object), stray_key: true };
+    const formula = it.price.price_formula;
+    if (!formula) throw new Error("the fixture line carries a price formula");
+    // @ts-expect-error a key no schema declares
+    it.price.price_formula = { ...formula, stray_key: true };
   });
   assertEquals(fieldsAt(extra, at), []);
   // …and a shared key that moved is, reported whole.
   const renamed = invoice("inv-1", [{ order: O, items: orderItems() }]);
   patchLine(renamed.items, at, (it) => {
-    const price = it.price as Record<string, unknown>;
-    price.price_formula = { ...(price.price_formula as object), name: "Some other formula" };
+    const formula = it.price.price_formula;
+    if (!formula) throw new Error("the fixture line carries a price formula");
+    it.price.price_formula = { ...formula, name: "Some other formula" };
   });
   assertEquals(fieldsAt(renamed, at), ["price.price_formula"]);
 });
@@ -240,10 +274,9 @@ Deno.test("documentDiff: derived money alone NEVER produces a row, split or no s
   // moving a DECLARED input on the same line and expecting exactly that.
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
   patchLine(inv.items, `${O}/${D}/${LIGHT}`, (it) => {
-    const price = it.price as Record<string, unknown>;
-    price.subtotal_cents = 111;
-    price.subtotal_discounted_cents = 111;
-    price.total_cents = 111;
+    it.price.subtotal_cents = 111;
+    it.price.subtotal_discounted_cents = 111;
+    it.price.total_cents = 111;
   });
   assertEquals(
     summary(computeDocumentDiffs({ orders: [order()], invoices: [inv] }, { kind: "order", uid: O }, CONTEXT).lines),
@@ -253,7 +286,7 @@ Deno.test("documentDiff: derived money alone NEVER produces a row, split or no s
 
   const declared = invoice("inv-1", [{ order: O, items: orderItems() }]);
   patchLine(declared.items, `${O}/${D}/${LIGHT}`, (it) => {
-    (it as { price: Record<string, unknown> }).price = { ...(it as { price: Record<string, unknown> }).price, rates: [{ rate_key: "week", amount_cents: 111 }] };
+    it.price.rates = [{ rate_key: "week", amount_cents: 111 }];
   });
   assertEquals(
     summary(computeDocumentDiffs({ orders: [order()], invoices: [declared] }, { kind: "order", uid: O }, CONTEXT).lines),
@@ -297,7 +330,7 @@ Deno.test("documentDiff: an order with no invoices is not flagged line by line",
 
 Deno.test("documentDiff: a picker add and an invoice add of the same product are two separate lines, never a match", () => {
   const f = fulfillment();
-  (f.items as unknown as LineItem[]).push({ uid: TRIPOD, type: "rental", name: TRIPOD, description: "", quantity: 1, path: [D, TRIPOD] } as unknown as LineItem);
+  f.items.push(fulfillmentLine({ uid: TRIPOD, type: "rental", name: TRIPOD, description: "", quantity: 1, path: [D, TRIPOD] }));
   const inv = invoice("inv-1", [{ order: O, items: [...orderItems(), line(`${TRIPOD}-extra`, [D, `${TRIPOD}-extra`], 1, 3000)] }]);
   // The invoice add sits at a different path from the picker add.
   const invAddKey = `${D}/${TRIPOD}-extra`;
@@ -317,7 +350,7 @@ Deno.test("documentDiff: a picker add and an invoice add of the same product are
 Deno.test("documentDiff: an invoice add projected onto the fulfillment is a row both documents carry, and only the order lacks it", () => {
   // api-cloudrun#1188 Phase 2 stores the invoice-only line as a fulfillment row at its order-relative path.
   const f = fulfillment();
-  (f.items as unknown as LineItem[]).push({ uid: `${TRIPOD}-extra`, type: "rental", name: TRIPOD, description: "", quantity: 1, path: [D, `${TRIPOD}-extra`] } as unknown as LineItem);
+  f.items.push(fulfillmentLine({ uid: `${TRIPOD}-extra`, type: "rental", name: TRIPOD, description: "", quantity: 1, path: [D, `${TRIPOD}-extra`] }));
   const inv = invoice("inv-1", [{ order: O, items: [...orderItems(), line(`${TRIPOD}-extra`, [D, `${TRIPOD}-extra`], 1, 3000)] }]);
   const sources = { orders: [order()], fulfillments: [f], invoices: [inv] };
   const key = `${D}/${TRIPOD}-extra`;
@@ -335,10 +368,10 @@ Deno.test("documentDiff: an invoice add projected onto the fulfillment is a row 
 Deno.test("🔴 documentDiff: the order removed a billed group and the fulfillment KEPT its rows: they are billed, never invoiced 0", () => {
   const reduced = orderItems().filter((it) => !(it.path ?? []).includes(G));
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
-  const keptRows = (patch?: (it: Record<string, unknown>) => void) => {
+  const keptRows = (patch?: (it: Extract<FulfillmentItemType, { quantity: number }>) => void) => {
     const f = fulfillment();
     for (const k of [LIGHT, TRIPOD]) {
-      patchLine(f.items as unknown as LineItem[], `${D}/${G}/${k}`, (it) => { it.quantity_ordered = 0; if (k === LIGHT) patch?.(it); });
+      patchLine(f.items, `${D}/${G}/${k}`, (it) => { it.quantity_ordered = 0; if (k === LIGHT) patch?.(it); });
     }
     return f;
   };
@@ -377,7 +410,7 @@ Deno.test("documentDiff: a multi-order invoice compares only the scopes whose or
 
 Deno.test("documentDiff: a misaligned invoice scope is one unaligned entry, never a row per line", () => {
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
-  (inv.items as unknown as LineItem[]).splice(2, 1); // drop the invoice's group divider
+  (inv.items).splice(2, 1); // drop the invoice's group divider
   const diffFromOrder = computeDocumentDiffs({ orders: [order()], invoices: [inv] }, { kind: "order", uid: O }, CONTEXT);
   assertEquals([diffFromOrder.lines.size, diffFromOrder.unaligned.map((u) => `${u.scope}:${u.source.kind}`)], [0, [`${O}:invoice`]]);
 
@@ -394,7 +427,7 @@ Deno.test("documentDiff: a misaligned invoice scope is one unaligned entry, neve
 
 Deno.test("documentDiff: an absent source yields nothing — not an in-sync answer, just no entries", () => {
   const f = fulfillment();
-  patchLine(f.items as unknown as LineItem[], `${D}/${G}/${LIGHT}`, (it) => { it.quantity = 1; });
+  patchLine(f.items, `${D}/${G}/${LIGHT}`, (it) => { it.quantity = 1; });
   // Viewing the order without its fulfillment passed: no read happened, so no claim is made.
   const diff = computeDocumentDiffs({ orders: [order()] }, { kind: "order", uid: O }, CONTEXT);
   assertEquals([diff.lines.size, diff.pairs.size, diff.unaligned.length], [0, 0, 0]);
@@ -404,66 +437,85 @@ Deno.test("documentDiff: an absent source yields nothing — not an in-sync answ
 
 Deno.test("documentDiff: a jurisdiction override is a pair_field entry under the destination divider", () => {
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
-  (inv.destinations[0] as unknown as Record<string, unknown>).jurisdiction = "illinois";
+  inv.destinations[0].jurisdiction = "rantoul";
   const sources = { orders: [order()], invoices: [inv] };
   assertEquals(summary(computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT).pairs), {
-    [D]: ['invoice#2241:pair_field(jurisdiction="chicago"→"illinois")'],
+    [D]: ['invoice#2241:pair_field(jurisdiction="chicago"→"rantoul")'],
   });
   assertEquals(summary(computeDocumentDiffs(sources, { kind: "invoice", uid: "inv-1" }, CONTEXT).pairs), {
-    [`${O}/${D}`]: ['order#1001:pair_field(jurisdiction="illinois"→"chicago")'],
+    [`${O}/${D}`]: ['order#1001:pair_field(jurisdiction="rantoul"→"chicago")'],
   });
 });
 
+type DestinationAddress = NonNullable<Order["destinations"][number]["delivery"]["address"]>;
+const addressAt = (full: string): DestinationAddress => ({
+  city: "Chicago", country_name: "United States", full, name: "", postcode: "60608", region: "IL", street: full,
+});
+const FILLMORE = addressAt("3100 W Fillmore St");
+
 Deno.test("documentDiff: pairs compare every payload field — an address correction is a pair_field entry", () => {
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
-  (inv.destinations[0] as unknown as Record<string, unknown>).delivery = { address: { full: "3100 W Fillmore St" } };
+  inv.destinations[0].delivery = { ...inv.destinations[0].delivery, address: FILLMORE };
   const diff = computeDocumentDiffs({ orders: [order()], invoices: [inv] }, { kind: "order", uid: O }, CONTEXT);
   // `uid_source` sits on the invoice pair only and is identity, not payload: no entry for it.
   assertEquals(summary(diff.pairs), {
-    [D]: ['invoice#2241:pair_field(delivery=null→{"address":{"full":"3100 W Fillmore St"}})'],
+    [D]: [`invoice#2241:pair_field(delivery={"uid":null,"address":null,"instructions":null,"contact":null}→${JSON.stringify({ uid: null, address: FILLMORE, instructions: null, contact: null })})`],
   });
 });
 
 Deno.test("documentDiff: jurisdiction is never compared against a fulfillment, only between order and invoice", () => {
   const f = fulfillment();
-  (f.destinations[0] as unknown as Record<string, unknown>).jurisdiction = "illinois";
+  f.destinations[0].jurisdiction = "rantoul";
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
-  (inv.destinations[0] as unknown as Record<string, unknown>).jurisdiction = "illinois";
+  inv.destinations[0].jurisdiction = "rantoul";
   const sources = { orders: [order()], fulfillments: [f], invoices: [inv] };
   // Order view: the invoice's jurisdiction differs and shows; the fulfillment's does not.
   assertEquals(summary(computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT).pairs), {
-    [D]: ['invoice#2241:pair_field(jurisdiction="chicago"→"illinois")'],
+    [D]: ['invoice#2241:pair_field(jurisdiction="chicago"→"rantoul")'],
   });
   assertEquals(computeDocumentDiffs(sources, { kind: "fulfillment", uid: O }, CONTEXT).pairs.size, 0);
   // A non-tax pair field still compares against a fulfillment.
-  (f.destinations[0] as unknown as Record<string, unknown>).delivery = { address: { full: "elsewhere" } };
+  f.destinations[0].delivery = { ...f.destinations[0].delivery, address: addressAt("elsewhere") };
   assertEquals(Object.keys(summary(computeDocumentDiffs(sources, { kind: "fulfillment", uid: O }, CONTEXT).pairs)), [D]);
 });
 
 const MONOPOD = "prod-monopod";
 
 /** Replace the line at `pathKey` with a substitute `uid` at the same parent, as a picker or invoice does. */
-function substitute<T extends { path: string[] }>(rows: T[], pathKey: string, uid: string, prefix: string[] = []): void {
+function substitute<T extends { path: string[] }>(
+  rows: T[],
+  pathKey: string,
+  uid: string,
+  build: (row: { uid: string; type: "rental"; name: string; description: string; quantity: number; path: string[]; substituted_for: SubstitutedFor[] }) => T,
+  prefix: string[] = [],
+): void {
   const at = rows.findIndex((it) => it.path.join("/") === pathKey);
   if (at < 0) throw new Error(`no line at ${pathKey}`);
   const replacedPath = rows[at].path.slice(prefix.length);
-  rows.splice(at, 1, {
+  rows.splice(at, 1, build({
     uid, type: "rental", name: "Monopod", description: "", quantity: 1,
     path: [...rows[at].path.slice(0, -1), uid],
     substituted_for: [{ path: replacedPath, quantity: 1 }],
-  } as unknown as T);
+  }));
 }
+
+/** A `substituted_for` entry: the replaced row's source-relative path and the units that stand in for it. */
+type SubstitutedFor = { path: string[]; quantity: number };
+
+/** The fulfillment's row for a substitute, and the invoice's. */
+const asFulfillmentRow = (r: Parameters<Parameters<typeof substitute>[3]>[0]): FulfillmentItemType => fulfillmentLine(r);
+const asInvoiceRow = (r: Parameters<Parameters<typeof substitute>[3]>[0]): InvoiceDocItemType => invoiceLine(r);
 
 Deno.test("documentDiff: a fulfillment substitution is ONE entry at the substitute on the fulfillment view", () => {
   const f = fulfillment();
-  substitute(f.items as unknown as LineItem[], `${D}/${G}/${TRIPOD}`, MONOPOD);
+  substitute(f.items, `${D}/${G}/${TRIPOD}`, MONOPOD, asFulfillmentRow);
   const diff = computeDocumentDiffs({ orders: [order()], fulfillments: [f] }, { kind: "fulfillment", uid: O }, CONTEXT);
   assertEquals(summary(diff.lines), { [`${D}/${G}/${MONOPOD}`]: [`order#1001:substituted(${D}/${G}/${TRIPOD}→${D}/${G}/${MONOPOD})`] });
 });
 
 Deno.test("documentDiff: a fulfillment substitution is ONE entry at the replaced line on the order view — no presence entries", () => {
   const f = fulfillment();
-  substitute(f.items as unknown as LineItem[], `${D}/${G}/${TRIPOD}`, MONOPOD);
+  substitute(f.items, `${D}/${G}/${TRIPOD}`, MONOPOD, asFulfillmentRow);
   const diff = computeDocumentDiffs({ orders: [order()], fulfillments: [f] }, { kind: "order", uid: O }, CONTEXT);
   assertEquals(summary(diff.lines), { [`${D}/${G}/${TRIPOD}`]: [`fulfillment#1001:substituted(${D}/${G}/${TRIPOD}→${D}/${G}/${MONOPOD})`] });
 });
@@ -472,12 +524,12 @@ Deno.test("documentDiff: substituting a KIT explains the replaced kit's componen
   const KIT = "prod-kit";
   const items = [...orderItems(), line(KIT, [D, KIT], 1, 5000), line("comp-a", [D, KIT, "comp-a"], 2, 0)];
   const f = fulfillment(items);
-  const rows = f.items as unknown as LineItem[];
+  const rows = f.items;
   const at = rows.findIndex((it) => it.path.join("/") === `${D}/${KIT}`);
   // Y replaces the kit and its component; Y carries a component of its own.
   rows.splice(at, 2,
-    { uid: "prod-alt", type: "rental", name: "Alt", description: "", quantity: 1, path: [D, "prod-alt"], substituted_for: [{ path: [D, KIT], quantity: 1 }] } as unknown as LineItem,
-    { uid: "comp-b", type: "rental", name: "B", description: "", quantity: 1, path: [D, "prod-alt", "comp-b"], substituted_for: [{ path: [D, KIT], quantity: 1 }] } as unknown as LineItem,
+    fulfillmentLine({ uid: "prod-alt", type: "rental", name: "Alt", description: "", quantity: 1, path: [D, "prod-alt"], substituted_for: [{ path: [D, KIT], quantity: 1 }] }),
+    fulfillmentLine({ uid: "comp-b", type: "rental", name: "B", description: "", quantity: 1, path: [D, "prod-alt", "comp-b"], substituted_for: [{ path: [D, KIT], quantity: 1 }] }),
   );
   const sources = { orders: [order(items)], fulfillments: [f] };
   assertEquals(summary(computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT).lines), {
@@ -490,14 +542,14 @@ Deno.test("documentDiff: substituting a KIT explains the replaced kit's componen
 
 Deno.test("documentDiff: an invoice substitution covers the replaced line — substituted, never invoiced 0 — from the order view", () => {
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
-  substitute(inv.items, `${O}/${D}/${G}/${TRIPOD}`, MONOPOD, [O]);
+  substitute(inv.items, `${O}/${D}/${G}/${TRIPOD}`, MONOPOD, asInvoiceRow, [O]);
   const diff = computeDocumentDiffs({ orders: [order()], invoices: [inv] }, { kind: "order", uid: O }, CONTEXT);
   assertEquals(summary(diff.lines), { [`${D}/${G}/${TRIPOD}`]: [`invoice#2241:substituted(${D}/${G}/${TRIPOD}→${D}/${G}/${MONOPOD})`] });
 });
 
 Deno.test("documentDiff: on the invoice view a substitute is keyed in the invoice's own path space", () => {
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
-  substitute(inv.items, `${O}/${D}/${G}/${TRIPOD}`, MONOPOD, [O]);
+  substitute(inv.items, `${O}/${D}/${G}/${TRIPOD}`, MONOPOD, asInvoiceRow, [O]);
   const diff = computeDocumentDiffs({ orders: [order()], fulfillments: [fulfillment()], invoices: [inv] }, { kind: "invoice", uid: "inv-1" }, CONTEXT);
   const entry = `${O}/${D}/${G}/${TRIPOD}→${O}/${D}/${G}/${MONOPOD}`;
   assertEquals(summary(diff.lines), { [`${O}/${D}/${G}/${MONOPOD}`]: [`order#1001:substituted(${entry})`, `fulfillment#1001:substituted(${entry})`] });
@@ -506,7 +558,7 @@ Deno.test("documentDiff: on the invoice view a substitute is keyed in the invoic
 Deno.test("documentDiff: a sibling invoice's substitution covers the line for every other invoice", () => {
   // inv-1 bills only the Tripod, as a Monopod; inv-2 bills everything else.
   const billed = invoice("inv-1", [{ order: O, items: orderItems().filter((it) => it.path.join("/") === D || it.path.join("/") === `${D}/${G}` || it.uid === TRIPOD) }]);
-  substitute(billed.items, `${O}/${D}/${G}/${TRIPOD}`, MONOPOD, [O]);
+  substitute(billed.items, `${O}/${D}/${G}/${TRIPOD}`, MONOPOD, asInvoiceRow, [O]);
   const sibling = invoice("inv-2", [{ order: O, items: orderItems().filter((it) => it.uid !== TRIPOD) }], 2242);
   const diff = computeDocumentDiffs({ orders: [order()], invoices: [billed, sibling] }, { kind: "invoice", uid: "inv-2" }, CONTEXT);
   assertEquals(summary(diff.lines), {});
@@ -514,8 +566,8 @@ Deno.test("documentDiff: a sibling invoice's substitution covers the line for ev
 
 Deno.test("documentDiff: a substitute whose replaced line the other side does NOT carry is an ordinary presence difference", () => {
   const f = fulfillment();
-  const rows = f.items as unknown as LineItem[];
-  rows.push({ uid: MONOPOD, type: "rental", name: "Monopod", description: "", quantity: 1, path: [D, MONOPOD], substituted_for: [{ path: [D, "gone"], quantity: 1 }] } as unknown as LineItem);
+  const rows = f.items;
+  rows.push(fulfillmentLine({ uid: MONOPOD, type: "rental", name: "Monopod", description: "", quantity: 1, path: [D, MONOPOD], substituted_for: [{ path: [D, "gone"], quantity: 1 }] }));
   const sources = { orders: [order()], fulfillments: [f] };
   assertEquals(summary(computeDocumentDiffs(sources, { kind: "fulfillment", uid: O }, CONTEXT).lines), { [`${D}/${MONOPOD}`]: ["order#1001:not_on_source"] });
   assertEquals(summary(computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT).lines), { [`${D}/${MONOPOD}`]: ["fulfillment#1001:only_on_source"] });
@@ -526,14 +578,14 @@ function statusSummary(map: DocumentDiffMap): string[] {
   return map.status.map((s) => `${s.issue}:${s.source.kind}#${s.source.number}`);
 }
 
-const voided = (inv: Invoice): Invoice => ({ ...inv, status: "void" }) as Invoice;
-const canceled = (o: Order): Order => ({ ...o, status: "canceled" }) as Order;
+const voided = (inv: Invoice): Invoice => ({ ...inv, status: "void" });
+const canceled = (o: Order): Order => ({ ...o, status: "canceled" });
 
 Deno.test("documentDiff: a void invoice covers nothing — the line only it billed reads invoiced 0 against the live invoice", () => {
   const live = invoice("inv-live", [{ order: O, items: orderItems().filter((it) => it.uid !== TRIPOD) }], 2242);
   const dead = voided(invoice("inv-void", [{ order: O, items: orderItems() }], 2241));
   // The void invoice differs on money too; none of that may show.
-  patchLine(dead.items, `${O}/${D}/${G}/${LIGHT}`, (it) => { (it.price as Record<string, unknown>).total_cents = 1; });
+  patchLine(dead.items, `${O}/${D}/${G}/${LIGHT}`, (it) => { it.price.total_cents = 1; });
   const diff = computeDocumentDiffs({ orders: [order()], invoices: [live, dead] }, { kind: "order", uid: O }, CONTEXT);
   assertEquals(summary(diff.lines), { [`${D}/${G}/${TRIPOD}`]: ["qty[#2242](o1 f- i0,q3000,x0)"] });
   assertEquals([diff.unaligned.length, diff.status.length], [0, 0]);
@@ -556,7 +608,7 @@ Deno.test("documentDiff: viewing a void invoice compares nothing", () => {
 
 Deno.test("documentDiff: a live invoice on a canceled order is ONE status entry from every view, and no line entries", () => {
   const inv = invoice("inv-1", [{ order: O, items: orderItems().slice(0, 3) }]);
-  patchLine(inv.items, `${O}/${D}/${G}/${LIGHT}`, (it) => { (it.price as Record<string, unknown>).total_cents = 1; });
+  patchLine(inv.items, `${O}/${D}/${G}/${LIGHT}`, (it) => { it.price.total_cents = 1; });
   const sources = { orders: [canceled(order())], fulfillments: [fulfillment()], invoices: [inv] };
 
   const onOrder = computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT);
@@ -581,14 +633,14 @@ Deno.test("documentDiff: a canceled order with only a void invoice is consistent
 });
 
 Deno.test("documentDiff: a transaction fee is compared order ↔ invoice but never against a fulfillment", () => {
-  const fee = { ...line("fee-1", [D, "fee-1"], 1, 500), type: "transaction_fee" } as unknown as LineItem;
+  const fee = line("fee-1", [D, "fee-1"], 1, 500, { type: "transaction_fee" });
   const items = [...orderItems(), fee];
   const inv = invoice("inv-1", [{ order: O, items }]);
   // ⚠️ A DECLARED input, not `total_cents`. A fee's derived money legitimately
   // differs between an order and an invoice billing part of it, and derived
   // money no longer produces a row at all — so mutating it would make this test
   // pass vacuously against the very suppression it is not about.
-  patchLine(inv.items, `${O}/${D}/fee-1`, (it) => { (it as { price: Record<string, unknown> }).price = { ...(it as { price: Record<string, unknown> }).price, rates: [{ rate_key: "week", amount_cents: 999 }] }; });
+  patchLine(inv.items, `${O}/${D}/fee-1`, (it) => { it.price.rates = [{ rate_key: "week", amount_cents: 999 }]; });
   const diff = computeDocumentDiffs(
     { orders: [order(items)], fulfillments: [fulfillment(items)], invoices: [inv] },
     { kind: "invoice", uid: "inv-1" },
@@ -601,23 +653,23 @@ Deno.test("documentDiff: a transaction fee is compared order ↔ invoice but nev
 function billedOrder(quantity: number, days = 5): Order {
   return order([DEST_ITEM, GROUP_ITEM, withDays(line(LIGHT, [D, G, LIGHT], quantity, 1000), days)]);
 }
-function withDays(item: LineItem, days: number): LineItem {
-  const price = { ...(item.price as unknown as Record<string, unknown>), chargeable_days: days };
-  return { ...item, price } as unknown as LineItem;
+function withDays(item: OrderDocLineItemType, days: number): OrderDocLineItemType {
+  // @ts-expect-error chargeable_days is a retired price key
+  return { ...item, price: { ...item.price, chargeable_days: days } };
 }
 function billing(uid: string, number: number, quantity: number, days = 5): Invoice {
   return invoice(uid, [{ order: O, items: [DEST_ITEM, GROUP_ITEM, withDays(line(LIGHT, [D, G, LIGHT], quantity, 1000), days)] }], number);
 }
 
 Deno.test("documentDiff: a split bill — 3 + 2 of 5 — reports nothing from any view", () => {
-  const sources = { orders: [billedOrder(5)], fulfillments: [fulfillment(billedOrder(5).items as unknown as LineItem[])], invoices: [billing("inv-a", 2241, 3), billing("inv-b", 2250, 2)] };
+  const sources = { orders: [billedOrder(5)], fulfillments: [fulfillment(billedOrder(5).items)], invoices: [billing("inv-a", 2241, 3), billing("inv-b", 2250, 2)] };
   for (const viewing of [{ kind: "order", uid: O }, { kind: "fulfillment", uid: O }, { kind: "invoice", uid: "inv-a" }, { kind: "invoice", uid: "inv-b" }] as const) {
     assertEquals(summary(computeDocumentDiffs(sources, viewing, CONTEXT).lines), {}, `${viewing.kind} ${viewing.uid}`);
   }
 });
 
 Deno.test("documentDiff: a remainder — 4 invoiced of 6 — is one quantity entry on the order, the fulfillment and the invoice", () => {
-  const sources = { orders: [billedOrder(6)], fulfillments: [fulfillment(billedOrder(6).items as unknown as LineItem[])], invoices: [billing("inv-a", 2241, 4)] };
+  const sources = { orders: [billedOrder(6)], fulfillments: [fulfillment(billedOrder(6).items)], invoices: [billing("inv-a", 2241, 4)] };
   const entry = ["qty[#2241](o6 f6 i4,q2000,x0,fq2000)"];
   assertEquals(summary(computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT).lines), { [`${D}/${G}/${LIGHT}`]: entry });
   assertEquals(summary(computeDocumentDiffs(sources, { kind: "fulfillment", uid: O }, CONTEXT).lines), { [`${D}/${G}/${LIGHT}`]: entry });
@@ -631,7 +683,7 @@ Deno.test("documentDiff: over-fulfilled with billing matching the QUOTE — cust
   // routine (an invoice before a pickup, a bill before a delivery), so custody
   // informs the remaining-to-bill offer, not the diff.
   const order = billedOrder(2);
-  const fulfilled = fulfillment(billedOrder(3).items as unknown as LineItem[]);
+  const fulfilled = fulfillment(billedOrder(3).items);
   const sources = { orders: [order], fulfillments: [fulfilled], invoices: [billing("inv-a", 2241, 2)] };
   // The order ↔ fulfillment `differs` stays: "you quoted 2, we fulfilled 3".
   assertEquals(summary(computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT).lines), {
@@ -657,7 +709,7 @@ Deno.test("documentDiff: under-shipped AND under-invoiced — ONE entry carrying
   // keep: "2 short of the quote" and "1 short of what shipped".
   const sources = {
     orders: [billedOrder(6)],
-    fulfillments: [fulfillment(billedOrder(5).items as unknown as LineItem[])],
+    fulfillments: [fulfillment(billedOrder(5).items)],
     invoices: [billing("inv-a", 2241, 4)],
   };
   assertEquals(summary(computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT).lines), {
@@ -673,7 +725,7 @@ Deno.test("documentDiff: the fulfillment agreeing with the order does not by its
   // fulfilled" beside "4 of 6" — two entries carrying one fact.
   const sources = {
     orders: [billedOrder(6)],
-    fulfillments: [fulfillment(billedOrder(6).items as unknown as LineItem[])],
+    fulfillments: [fulfillment(billedOrder(6).items)],
     invoices: [billing("inv-a", 2241, 4)],
   };
   assertEquals(summary(computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT).lines), {
@@ -687,12 +739,12 @@ Deno.test("documentDiff: a quantity entry says whether the over-billing offer is
   // invoices' `crms_id`, which the entry's `invoices` refs do not carry — so the
   // entry states it.
   const native = { orders: [billedOrder(6)], invoices: [billing("inv-a", 2241, 4)] };
-  const nativeEntry = computeDocumentDiffs(native, { kind: "order", uid: O }, CONTEXT).lines.get(`${D}/${G}/${LIGHT}`);
-  assertEquals((nativeEntry?.[0] as { crms_blocked: boolean }).crms_blocked, false);
+  const nativeEntry = quantityEntryAt(computeDocumentDiffs(native, { kind: "order", uid: O }, CONTEXT), `${D}/${G}/${LIGHT}`);
+  assertEquals(nativeEntry.crms_blocked, false);
 
   const crms = { ...native, invoices: [{ ...billing("inv-a", 2241, 4), crms_id: 1087 }] };
-  const crmsEntry = computeDocumentDiffs(crms, { kind: "order", uid: O }, CONTEXT).lines.get(`${D}/${G}/${LIGHT}`);
-  assertEquals((crmsEntry?.[0] as { crms_blocked: boolean }).crms_blocked, true);
+  const crmsEntry = quantityEntryAt(computeDocumentDiffs(crms, { kind: "order", uid: O }, CONTEXT), `${D}/${G}/${LIGHT}`);
+  assertEquals(crmsEntry.crms_blocked, true);
 });
 
 Deno.test("documentDiff: ANY live CRMS invoice blocks the offer, not only an all-CRMS order", () => {
@@ -703,8 +755,8 @@ Deno.test("documentDiff: ANY live CRMS invoice blocks the offer, not only an all
     orders: [billedOrder(6)],
     invoices: [billing("inv-a", 2241, 2), { ...billing("inv-b", 2242, 2), crms_id: 1087 }],
   };
-  const entry = computeDocumentDiffs(mixed, { kind: "order", uid: O }, CONTEXT).lines.get(`${D}/${G}/${LIGHT}`);
-  assertEquals((entry?.[0] as { crms_blocked: boolean }).crms_blocked, true);
+  const entry = quantityEntryAt(computeDocumentDiffs(mixed, { kind: "order", uid: O }, CONTEXT), `${D}/${G}/${LIGHT}`);
+  assertEquals(entry.crms_blocked, true);
 });
 
 Deno.test("documentDiff: a date extension is money on the quantity entry, not a chargeable_days differs", () => {
@@ -712,7 +764,7 @@ Deno.test("documentDiff: a date extension is money on the quantity entry, not a 
   // order now charges 7 days (2 × 1000 × 7 ÷ 5 = 2800¢). 800¢ left to bill —
   // not price(4 days) = 2000¢, which is what pricing "the extra days" would say.
   // The extension is the pairs' windows: the invoice's charged 3 days to Sep 3, the order's now 7 to Sep 9.
-  const sources = { orders: [dated(billedOrder(2, 7), 7, "2026-09-09")], invoices: [dated(billing("inv-a", 2241, 2, 3), 3, "2026-09-03")] };
+  const sources = { orders: [datedOrder(billedOrder(2, 7), 7, "2026-09-09")], invoices: [datedInvoice(billing("inv-a", 2241, 2, 3), 3, "2026-09-03")] };
   assertEquals(summary(computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT).lines), {
     [`${D}/${G}/${LIGHT}`]: ["qty[#2241](o2 f- i2,q0,x800)"],
   });
@@ -721,17 +773,17 @@ Deno.test("documentDiff: a date extension is money on the quantity entry, not a 
 Deno.test("documentDiff: line days that disagree on an unmoved window are no billed entry (api-cloudrun#680)", () => {
   // Prod's CRMS-authored invoices: the same window on both pairs, the billed row stored
   // at other days. The retired line-day rule reported "Billed 2 of 2" with 800¢ owed.
-  const sources = { orders: [dated(billedOrder(2, 7), 7, "2026-09-09")], invoices: [dated(billing("inv-a", 2241, 2, 3), 7, "2026-09-09")] };
+  const sources = { orders: [datedOrder(billedOrder(2, 7), 7, "2026-09-09")], invoices: [datedInvoice(billing("inv-a", 2241, 2, 3), 7, "2026-09-09")] };
   assertEquals(summary(computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT).lines), {});
 });
 
 /** Give every pair on a document a charge window ending `endDay` and charging `days`. */
-function dated<T extends Order | Invoice>(doc: T, days: number, endDay: string): T {
-  const destinations = (doc as unknown as { destinations: { dates: Record<string, unknown> }[] }).destinations.map((pair) => ({
-    ...pair,
-    dates: { ...pair.dates, charge_windows: [{ start: "2026-09-01T00:00:00.000-05:00", end: `${endDay}T00:00:00.000-05:00`, days }] },
-  }));
-  return { ...doc, destinations } as T;
+const chargeWindows = (days: number, endDay: string) => [{ start: "2026-09-01T00:00:00.000-05:00", end: `${endDay}T00:00:00.000-05:00`, days }];
+function datedOrder(doc: Order, days: number, endDay: string): Order {
+  return { ...doc, destinations: doc.destinations.map((pair) => ({ ...pair, dates: { ...pair.dates, charge_windows: chargeWindows(days, endDay) } })) };
+}
+function datedInvoice(doc: Invoice, days: number, endDay: string): Invoice {
+  return { ...doc, destinations: doc.destinations.map((pair) => ({ ...pair, dates: { ...pair.dates, charge_windows: chargeWindows(days, endDay) } })) };
 }
 
 Deno.test("documentDiff: a discount whose AMOUNT alone moved is no row — its terms still are (G2, core#118)", () => {
@@ -739,11 +791,8 @@ Deno.test("documentDiff: a discount whose AMOUNT alone moved is no row — its t
   // (`price.discount`) while the classification is per LEAF
   // (`price.discount.amount_cents` derived, `.rate`/`.type` propagated). Compared
   // at the key, a split bill's smaller discount AMOUNT read as an override.
-  const discounted = (quantity: number, rate = 10) => {
-    const it = line(LIGHT, [D, G, LIGHT], quantity, 1000) as unknown as { price: Record<string, unknown> };
-    it.price.discount = { type: "percent", rate, amount_cents: quantity * 1000 * rate / 100 };
-    return it as unknown as LineItem;
-  };
+  const discounted = (quantity: number, rate = 10) =>
+    line(LIGHT, [D, G, LIGHT], quantity, 1000, { price: { discount: { type: "percent", rate, amount_cents: quantity * 1000 * rate / 100 } } });
   const ord = order([DEST_ITEM, GROUP_ITEM, discounted(5)]);
   const split = (uid: string, number: number, quantity: number, rate = 10) =>
     invoice(uid, [{ order: O, items: [DEST_ITEM, GROUP_ITEM, discounted(quantity, rate)] }], number);
@@ -762,7 +811,7 @@ Deno.test("documentDiff: a discount whose AMOUNT alone moved is no row — its t
 
 Deno.test("documentDiff: a split bill still reports a base price the invoice changed", () => {
   const a = billing("inv-a", 2241, 3);
-  patchLine(a.items, `${O}/${D}/${G}/${LIGHT}`, (it) => { (it as { price: Record<string, unknown> }).price = { ...(it as { price: Record<string, unknown> }).price, rates: [{ rate_key: "week", amount_cents: 900 }] }; });
+  patchLine(a.items, `${O}/${D}/${G}/${LIGHT}`, (it) => { it.price.rates = [{ rate_key: "week", amount_cents: 900 }]; });
   const diff = computeDocumentDiffs({ orders: [billedOrder(5)], invoices: [a, billing("inv-b", 2250, 2)] }, { kind: "order", uid: O }, CONTEXT);
   assertEquals(summary(diff.lines), { [`${D}/${G}/${LIGHT}`]: ['invoice#2241:differs(price.rates=[{"rate_key":"week","amount_cents":1000}]→[{"rate_key":"week","amount_cents":900}])'] });
 });
@@ -783,8 +832,10 @@ function docSummary(map: DocumentDiffMap): string[] {
 // No composed `name`: `DocumentOrganizationSnapshot` dropped it in `beta.309`, and
 // the comparison now reads only the keys both schemas declare, so a key no
 // schema carries would vanish from the report rather than test anything.
-const ORG_A = { uid: "org-a", path: [{ uid: "org-a", name: "Acme Films" }] };
-const ORG_B = { uid: "org-b", path: [{ uid: "org-b", name: "Acme Films — Lighting" }] };
+const ORG_A: Order["counterparty"] = { uid: "org-a", path: [{ uid: "org-a", name: "Acme Films", derived: false }], xero_id: null };
+const ORG_B: Order["counterparty"] = { uid: "org-b", path: [{ uid: "org-b", name: "Acme Films — Lighting", derived: false }], xero_id: null };
+/** A fulfillment's organization is the `{uid, path}` core of the snapshot. */
+const fulfillmentOrg = (org: Order["counterparty"]): Fulfillment["counterparty"] => ({ uid: org.uid, path: org.path });
 
 Deno.test("documentDiff: a doc-level shared field that differs reports ONE doc_field entry (G13)", () => {
   // Before this there was nowhere for these to go. `computeDocumentDiffs`
@@ -792,23 +843,22 @@ Deno.test("documentDiff: a doc-level shared field that differs reports ONE doc_f
   // overridden — or frozen by a denorm drift — showed NOTHING in any view, which
   // is exactly what made the organization silently stop following its order.
   const ord = order();
-  (ord as unknown as Record<string, unknown>).counterparty = ORG_A;
-  (ord as unknown as Record<string, unknown>).subject = "Feature shoot";
-  (ord as unknown as Record<string, unknown>).reference = "PO-77";
-  (ord as unknown as Record<string, unknown>).tax_exempt = false;
-  (ord as unknown as Record<string, unknown>).uid_store = "store-chicago";
+  ord.counterparty = ORG_A;
+  ord.subject = "Feature shoot";
+  ord.reference = "PO-77";
+  ord.tax_exempt = false;
+  ord.uid_store = "store-chicago";
 
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
-  const invRec = inv as unknown as Record<string, unknown>;
-  invRec.counterparty = ORG_B; // moved to a department
-  invRec.subject = "Feature shoot"; // agrees — must not report
-  invRec.reference = "PO-78"; // overridden
-  invRec.tax_exempt = true; // overridden
-  invRec.uid_store = "store-chicago"; // agrees
+  inv.counterparty = ORG_B; // moved to a department
+  inv.subject = "Feature shoot"; // agrees — must not report
+  inv.reference = "PO-78"; // overridden
+  inv.tax_exempt = true; // overridden
+  inv.uid_store = "store-chicago"; // agrees
 
   const sources = { orders: [ord], invoices: [inv] };
   assertEquals(docSummary(computeDocumentDiffs(sources, { kind: "invoice", uid: "inv-1" }, CONTEXT)), [
-    'order#1001:doc_field(counterparty={"uid":"org-b","path":[{"uid":"org-b","name":"Acme Films — Lighting"}]}→{"uid":"org-a","path":[{"uid":"org-a","name":"Acme Films"}]},tax_exempt=true→false,reference="PO-78"→"PO-77")',
+    'order#1001:doc_field(counterparty={"uid":"org-b","path":[{"uid":"org-b","name":"Acme Films — Lighting","derived":false}],"xero_id":null}→{"uid":"org-a","path":[{"uid":"org-a","name":"Acme Films","derived":false}],"xero_id":null},tax_exempt=true→false,reference="PO-78"→"PO-77")',
   ]);
   // …and the order view reports the same difference the other way round.
   assertEquals(docSummary(computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT)).length, 1);
@@ -821,18 +871,16 @@ Deno.test("documentDiff: homonym and derived doc fields NEVER report — the two
   // this surface would report on every document in the corpus and be worthless.
   // `totals` is derived and is the doc-level G2.
   const ord = order();
-  const ordRec = ord as unknown as Record<string, unknown>;
-  ordRec.xero_id = "quote-xyz";
-  ordRec.crms_id = 4242;
-  ordRec.totals = { total_cents: 9999 };
-  ordRec.subject = "Same";
+  ord.xero_id = "quote-xyz";
+  ord.crms_id = 4242;
+  ord.totals = { ...ord.totals, total_cents: 9999 };
+  ord.subject = "Same";
 
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
-  const invRec = inv as unknown as Record<string, unknown>;
-  invRec.xero_id = "invoice-abc"; // homonym — different meaning, not a difference
-  invRec.crms_id = 1717; // homonym
-  invRec.totals = { total_cents: 1111 }; // derived
-  invRec.subject = "Same"; // the one propagated field, and it agrees
+  inv.xero_id = "invoice-abc"; // homonym — different meaning, not a difference
+  inv.crms_id = 1717; // homonym
+  inv.totals = { ...inv.totals, total_cents: 1111 }; // derived
+  inv.subject = "Same"; // the one propagated field, and it agrees
 
   assertEquals(
     docSummary(computeDocumentDiffs({ orders: [ord], invoices: [inv] }, { kind: "invoice", uid: "inv-1" }, CONTEXT)),
@@ -842,7 +890,7 @@ Deno.test("documentDiff: homonym and derived doc fields NEVER report — the two
 
   // Mutation control: the walk really does reach this document. Move a
   // PROPAGATED field and the same call reports it.
-  invRec.subject = "Changed";
+  inv.subject = "Changed";
   assertEquals(
     docSummary(computeDocumentDiffs({ orders: [ord], invoices: [inv] }, { kind: "invoice", uid: "inv-1" }, CONTEXT)),
     ['order#1001:doc_field(subject="Changed"→"Same")'],
@@ -854,11 +902,11 @@ Deno.test("documentDiff: an invoice and a fulfillment have NO doc-level relation
   // them would report every difference twice and there is no rule saying which
   // of the two should have followed the other.
   const ord = order();
-  (ord as unknown as Record<string, unknown>).subject = "From the order";
+  ord.subject = "From the order";
   const f = fulfillment();
-  (f as unknown as Record<string, unknown>).subject = "From the order";
+  f.subject = "From the order";
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
-  (inv as unknown as Record<string, unknown>).subject = "Invoice's own";
+  inv.subject = "Invoice's own";
 
   const entries = computeDocumentDiffs(
     { orders: [ord], fulfillments: [f], invoices: [inv] },
@@ -876,9 +924,9 @@ Deno.test("documentDiff: the order's organization does NOT differ from its fulfi
   // carry a non-null `crms_id` and a boolean `tax_exempt`, and `false` is not
   // nullish). An atom is compared over the keys BOTH schemas declare.
   const ord = order();
-  (ord as unknown as Record<string, unknown>).counterparty = { ...ORG_A, crms_id: 552, tax_exempt: false, jurisdiction_claim: null };
+  ord.counterparty = { ...ORG_A, crms_id: 552, tax_exempt: false, jurisdiction_claim: null };
   const f = fulfillment();
-  (f as unknown as Record<string, unknown>).counterparty = { ...ORG_A };
+  f.counterparty = fulfillmentOrg(ORG_A);
   const sources = { orders: [ord], fulfillments: [f] };
 
   assertEquals(docSummary(computeDocumentDiffs(sources, { kind: "fulfillment", uid: O }, CONTEXT)), []);
@@ -886,9 +934,9 @@ Deno.test("documentDiff: the order's organization does NOT differ from its fulfi
 
   // Mutation control: a MOVED organization still reports, as one entry naming
   // only the keys that were compared.
-  (f as unknown as Record<string, unknown>).counterparty = { ...ORG_B };
+  f.counterparty = fulfillmentOrg(ORG_B);
   assertEquals(docSummary(computeDocumentDiffs(sources, { kind: "fulfillment", uid: O }, CONTEXT)), [
-    'order#1001:doc_field(counterparty={"uid":"org-b","path":[{"uid":"org-b","name":"Acme Films — Lighting"}]}→{"uid":"org-a","path":[{"uid":"org-a","name":"Acme Films"}]})',
+    'order#1001:doc_field(counterparty={"uid":"org-b","path":[{"uid":"org-b","name":"Acme Films — Lighting","derived":false}]}→{"uid":"org-a","path":[{"uid":"org-a","name":"Acme Films","derived":false}]})',
   ]);
 });
 
@@ -897,31 +945,39 @@ Deno.test("documentDiff: an order ↔ invoice organization still compares the ta
   // Order and invoice share `DocumentOrganizationSnapshot`, so an invoice whose
   // organization's `tax_exempt` was overridden is a real difference.
   const ord = order();
-  (ord as unknown as Record<string, unknown>).counterparty = { ...ORG_A, crms_id: 552, tax_exempt: false };
+  ord.counterparty = { ...ORG_A, crms_id: 552, tax_exempt: false };
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
-  (inv as unknown as Record<string, unknown>).counterparty = { ...ORG_A, crms_id: 552, tax_exempt: true };
+  inv.counterparty = { ...ORG_A, crms_id: 552, tax_exempt: true };
   assertEquals(docSummary(computeDocumentDiffs({ orders: [ord], invoices: [inv] }, { kind: "invoice", uid: "inv-1" }, CONTEXT)), [
-    'order#1001:doc_field(counterparty={"uid":"org-a","path":[{"uid":"org-a","name":"Acme Films"}],"crms_id":552,"tax_exempt":true}→{"uid":"org-a","path":[{"uid":"org-a","name":"Acme Films"}],"crms_id":552,"tax_exempt":false})',
+    'order#1001:doc_field(counterparty={"uid":"org-a","path":[{"uid":"org-a","name":"Acme Films","derived":false}],"xero_id":null,"crms_id":552,"tax_exempt":true}→{"uid":"org-a","path":[{"uid":"org-a","name":"Acme Films","derived":false}],"xero_id":null,"crms_id":552,"tax_exempt":false})',
   ]);
 });
 
 // ── substituted_for: merges (manager#414, Track S1) ──────────────────────────
 
 /** Merge `quantity` units of the line at `fromKey` into the row at `intoKey`, dropping the replaced row when it is used up. */
-function merge(rows: LineItem[], fromKey: string, intoKey: string, quantity: number, prefix: string[] = []): void {
+function merge(rows: MergeRow[], fromKey: string, intoKey: string, quantity: number, prefix: string[] = []): void {
   const from = rows.findIndex((it) => it.path.join("/") === fromKey);
-  const into = rows.find((it) => it.path.join("/") === intoKey) as unknown as Record<string, unknown>;
+  const into = rows.find((it) => it.path.join("/") === intoKey);
+  if (from < 0 || !into) throw new Error(`no line at ${from < 0 ? fromKey : intoKey}`);
   const replaced = rows[from];
-  into.quantity = (into.quantity as number) + quantity;
+  into.quantity = (into.quantity ?? 0) + quantity;
   into.substituted_for = [{ path: replaced.path.slice(prefix.length), quantity }];
   if ((replaced.quantity ?? 0) === quantity) rows.splice(from, 1);
-  else (replaced as unknown as Record<string, unknown>).quantity = (replaced.quantity ?? 0) - quantity;
+  else replaced.quantity = (replaced.quantity ?? 0) - quantity;
+}
+
+/** What `merge` reads and writes of a row — every grain's rows (dividers included) fit it. */
+interface MergeRow {
+  path: string[];
+  quantity?: number;
+  substituted_for?: SubstitutedFor[];
 }
 
 Deno.test("documentDiff: a fulfillment MERGE is one entry at the substitute from both views — no differs, no missing line", () => {
   // The one Tripod merged into the group's Light row: 2 + 1 = 3.
   const f = fulfillment();
-  merge(f.items as unknown as LineItem[], `${D}/${G}/${TRIPOD}`, `${D}/${G}/${LIGHT}`, 1);
+  merge(f.items, `${D}/${G}/${TRIPOD}`, `${D}/${G}/${LIGHT}`, 1);
   const sources = { orders: [order()], fulfillments: [f] };
   const entry = `${D}/${G}/${TRIPOD}→${D}/${G}/${LIGHT}`;
   assertEquals(summary(computeDocumentDiffs(sources, { kind: "fulfillment", uid: O }, CONTEXT).lines), { [`${D}/${G}/${LIGHT}`]: [`order#1001:substituted(${entry})`] });
@@ -931,14 +987,14 @@ Deno.test("documentDiff: a fulfillment MERGE is one entry at the substitute from
 Deno.test("documentDiff: a PARTIAL merge leaves the replaced line at the rest — explained, not a quantity difference", () => {
   // One of the four ungrouped Lights merged into the Tripod: Light 3, Tripod 1 + 1.
   const f = fulfillment();
-  merge(f.items as unknown as LineItem[], `${D}/${LIGHT}`, `${D}/${G}/${TRIPOD}`, 1);
+  merge(f.items, `${D}/${LIGHT}`, `${D}/${G}/${TRIPOD}`, 1);
   const diff = computeDocumentDiffs({ orders: [order()], fulfillments: [f] }, { kind: "fulfillment", uid: O }, CONTEXT);
   assertEquals(summary(diff.lines), { [`${D}/${G}/${TRIPOD}`]: [`order#1001:substituted(${D}/${LIGHT}→${D}/${G}/${TRIPOD})`] });
 });
 
 Deno.test("documentDiff: a merged row whose quantity breaks D2 still reports the quantity difference", () => {
   const f = fulfillment();
-  const rows = f.items as unknown as LineItem[];
+  const rows = f.items;
   merge(rows, `${D}/${G}/${TRIPOD}`, `${D}/${G}/${LIGHT}`, 1);
   // A picker bumped the merged row by hand: 5, where 2 ordered + 1 standing in = 3.
   patchLine(rows, `${D}/${G}/${LIGHT}`, (it) => it.quantity = 5);
@@ -950,7 +1006,7 @@ Deno.test("documentDiff: a merged row whose quantity breaks D2 still reports the
 
 Deno.test("documentDiff: an invoice merge is substituted at the substitute on the order view, and bills both lines in full", () => {
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
-  merge(inv.items as unknown as LineItem[], `${O}/${D}/${G}/${TRIPOD}`, `${O}/${D}/${G}/${LIGHT}`, 1, [O]);
+  merge(inv.items, `${O}/${D}/${G}/${TRIPOD}`, `${O}/${D}/${G}/${LIGHT}`, 1, [O]);
   const diff = computeDocumentDiffs({ orders: [order()], invoices: [inv] }, { kind: "order", uid: O }, CONTEXT);
   assertEquals(summary(diff.lines), { [`${D}/${G}/${LIGHT}`]: [`invoice#2241:substituted(${D}/${G}/${TRIPOD}→${D}/${G}/${LIGHT})`] });
 });
@@ -961,9 +1017,9 @@ const X_PATH = [D, G, TRIPOD];
 
 Deno.test("documentDiff: a fulfillment whose exchanged_for differs from the order's reports one exchanged_for field", () => {
   const o = order();
-  patchLine(o.items as unknown as LineItem[], `${D}/${LIGHT}`, (it) => { it.exchanged_for = [{ path: X_PATH, quantity: 1, reason: "damaged" }]; });
+  patchLine(o.items, `${D}/${LIGHT}`, (it) => { it.exchanged_for = [{ path: X_PATH, quantity: 1, reason: "damaged" }]; });
   const f = fulfillment();
-  patchLine(f.items as unknown as LineItem[], `${D}/${LIGHT}`, (it) => { it.exchanged_for = [{ path: X_PATH, quantity: 2, reason: "damaged" }]; });
+  patchLine(f.items, `${D}/${LIGHT}`, (it) => { it.exchanged_for = [{ path: X_PATH, quantity: 2, reason: "damaged" }]; });
   const sources = { orders: [o], fulfillments: [f] };
   const orderEntry = [{ path: X_PATH, quantity: 1, reason: "damaged" }];
   const fulfillmentEntry = [{ path: X_PATH, quantity: 2, reason: "damaged" }];
@@ -977,38 +1033,39 @@ Deno.test("documentDiff: a fulfillment whose exchanged_for differs from the orde
 
 Deno.test("documentDiff: the same exchanged_for on both sides is no entry — and the reason is part of the identity", () => {
   const o = order();
-  patchLine(o.items as unknown as LineItem[], `${D}/${LIGHT}`, (it) => { it.exchanged_for = [{ path: X_PATH, quantity: 1, reason: "damaged" }]; });
+  patchLine(o.items, `${D}/${LIGHT}`, (it) => { it.exchanged_for = [{ path: X_PATH, quantity: 1, reason: "damaged" }]; });
   const same = fulfillment();
-  patchLine(same.items as unknown as LineItem[], `${D}/${LIGHT}`, (it) => { it.exchanged_for = [{ path: X_PATH, quantity: 1, reason: "damaged" }]; });
+  patchLine(same.items, `${D}/${LIGHT}`, (it) => { it.exchanged_for = [{ path: X_PATH, quantity: 1, reason: "damaged" }]; });
   assertEquals(computeDocumentDiffs({ orders: [o], fulfillments: [same] }, { kind: "order", uid: O }, CONTEXT).lines.size, 0);
 
   const reclassified = fulfillment();
-  patchLine(reclassified.items as unknown as LineItem[], `${D}/${LIGHT}`, (it) => { it.exchanged_for = [{ path: X_PATH, quantity: 1, reason: "cleaning" }]; });
+  patchLine(reclassified.items, `${D}/${LIGHT}`, (it) => { it.exchanged_for = [{ path: X_PATH, quantity: 1, reason: "cleaning" }]; });
   assertEquals(Object.keys(summary(computeDocumentDiffs({ orders: [o], fulfillments: [reclassified] }, { kind: "order", uid: O }, CONTEXT).lines)), [`${D}/${LIGHT}`]);
 });
 
 Deno.test("S8c-5: an old-named `replaces` is not read — it compares as no exchange entries", () => {
-  const entry = { path: X_PATH, quantity: 1, reason: "damaged" };
+  const entry: ExchangedForEntryType = { path: X_PATH, quantity: 1, reason: "damaged" };
   const o = order();
-  patchLine(o.items as unknown as LineItem[], `${D}/${LIGHT}`, (it) => { it.replaces = [entry]; });
+  // @ts-expect-error replaces is the retired name
+  patchLine(o.items, `${D}/${LIGHT}`, (it) => { it.replaces = [entry]; });
   const f = fulfillment();
-  patchLine(f.items as unknown as LineItem[], `${D}/${LIGHT}`, (it) => { it.exchanged_for = [entry]; });
+  patchLine(f.items, `${D}/${LIGHT}`, (it) => { it.exchanged_for = [entry]; });
   assertEquals(computeDocumentDiffs({ orders: [o], fulfillments: [f] }, { kind: "order", uid: O }, CONTEXT).lines.size, 1);
 });
 
 Deno.test("documentDiff: absent exchanged_for equals an empty list", () => {
   const f = fulfillment();
-  patchLine(f.items as unknown as LineItem[], `${D}/${LIGHT}`, (it) => { it.exchanged_for = []; });
+  patchLine(f.items, `${D}/${LIGHT}`, (it) => { it.exchanged_for = []; });
   assertEquals(computeDocumentDiffs({ orders: [order()], fulfillments: [f] }, { kind: "order", uid: O }, CONTEXT).lines.size, 0);
 });
 
 Deno.test("documentDiff: exchanged_for entries in a different order are equal — it is a multiset, not a list", () => {
-  const a = { path: X_PATH, quantity: 1, reason: "damaged" };
-  const b = { path: [D, G, LIGHT], quantity: 1, reason: "cleaning" };
+  const a: ExchangedForEntryType = { path: X_PATH, quantity: 1, reason: "damaged" };
+  const b: ExchangedForEntryType = { path: [D, G, LIGHT], quantity: 1, reason: "cleaning" };
   const o = order();
-  patchLine(o.items as unknown as LineItem[], `${D}/${LIGHT}`, (it) => { it.exchanged_for = [a, b]; });
+  patchLine(o.items, `${D}/${LIGHT}`, (it) => { it.exchanged_for = [a, b]; });
   const f = fulfillment();
-  patchLine(f.items as unknown as LineItem[], `${D}/${LIGHT}`, (it) => { it.exchanged_for = [b, a]; });
+  patchLine(f.items, `${D}/${LIGHT}`, (it) => { it.exchanged_for = [b, a]; });
   assertEquals(computeDocumentDiffs({ orders: [o], fulfillments: [f] }, { kind: "order", uid: O }, CONTEXT).lines.size, 0);
 });
 
@@ -1029,11 +1086,11 @@ const LEG2 = "0b6c3a51-6c1a-4f0e-9a51-6f1f2b9d0a03";
 
 Deno.test("documentDiff: a leg only the fulfillment carries is ONE pair entry — its rows are not listed again", () => {
   const f = fulfillment();
-  (f.items as unknown as LineItem[]).push(
-    { uid: LEG2, type: "destination", name: "Exchange", description: "", path: [LEG2] } as unknown as LineItem,
-    { uid: TRIPOD, type: "rental", name: TRIPOD, description: "", quantity: 1, path: [LEG2, TRIPOD] } as unknown as LineItem,
+  f.items.push(
+    fulfillmentDestination(LEG2, { name: "Exchange" }),
+    fulfillmentLine({ uid: TRIPOD, type: "rental", name: TRIPOD, description: "", quantity: 1, path: [LEG2, TRIPOD] }),
   );
-  (f.destinations as unknown as Record<string, unknown>[]).push({ ...structuredClone(PAIR), uid: LEG2 });
+  f.destinations.push(fulfillmentPair(LEG2));
   const sources = { orders: [order()], fulfillments: [f] };
 
   const onOrder = computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT);
@@ -1049,9 +1106,9 @@ Deno.test("documentDiff: an invoice that DECLINED one of the order's legs is ali
   // A leg is decided like a line: a partial invoice that leaves one out is
   // aligned, and the leg's lines are an ordinary `quantity` entry at
   // `invoiced: 0`. Leg presence is still never a PAIR entry against an invoice.
-  const items = [...orderItems(), { uid: LEG2, type: "destination", name: "Second", description: "", path: [LEG2] } as LineItem, line(TRIPOD, [LEG2, TRIPOD], 1, 3000)];
+  const items = [...orderItems(), orderDestination(LEG2, { name: "Second" }), line(TRIPOD, [LEG2, TRIPOD], 1, 3000)];
   const ord = order(items);
-  ord.destinations.push({ ...structuredClone(PAIR), uid: LEG2 } as Order["destinations"][number]);
+  ord.destinations.push(orderPair(LEG2));
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
   const diff = computeDocumentDiffs({ orders: [ord], invoices: [inv] }, { kind: "order", uid: O }, CONTEXT);
   assertEquals(
@@ -1064,9 +1121,9 @@ Deno.test("documentDiff: an invoice lacking a leg whose line it bills ELSEWHERE 
   // The broken-skeleton half of the same shape: the tripod is on the invoice,
   // hung under the order's first leg instead of its own. Read as declined, it
   // would count as unbilled and a remaining invoice would bill it twice.
-  const items = [...orderItems(), { uid: LEG2, type: "destination", name: "Second", description: "", path: [LEG2] } as LineItem, line(TRIPOD, [LEG2, TRIPOD], 1, 3000)];
+  const items = [...orderItems(), orderDestination(LEG2, { name: "Second" }), line(TRIPOD, [LEG2, TRIPOD], 1, 3000)];
   const ord = order(items);
-  ord.destinations.push({ ...structuredClone(PAIR), uid: LEG2 } as Order["destinations"][number]);
+  ord.destinations.push(orderPair(LEG2));
   const inv = invoice("inv-1", [{ order: O, items: [...orderItems(), line(TRIPOD, [D, TRIPOD], 1, 3000)] }]);
   const diff = computeDocumentDiffs({ orders: [ord], invoices: [inv] }, { kind: "order", uid: O }, CONTEXT);
   assertEquals([summary(diff.pairs), summary(diff.lines), diff.unaligned.map((u) => u.source.kind)], [{}, {}, ["invoice"]]);
@@ -1096,9 +1153,9 @@ Deno.test("documentDiff: a KEPT kit (the order removed it, units still out) — 
   // the component at its live custody and its product ancestor at 0, both
   // stamped `quantity_ordered: 0`.
   const f = fulfillment();
-  (f.items as unknown as LineItem[]).push(
-    { uid: KIT, type: "rental", name: KIT, description: "", quantity: 0, quantity_ordered: 0, path: [D, KIT] } as unknown as LineItem,
-    { uid: COMP, type: "rental", name: COMP, description: "", quantity: 2, quantity_ordered: 0, path: [D, KIT, COMP] } as unknown as LineItem,
+  f.items.push(
+    fulfillmentLine({ uid: KIT, type: "rental", name: KIT, description: "", quantity: 0, quantity_ordered: 0, path: [D, KIT] }),
+    fulfillmentLine({ uid: COMP, type: "rental", name: COMP, description: "", quantity: 2, quantity_ordered: 0, path: [D, KIT, COMP] }),
   );
   const sources = { orders: [order()], fulfillments: [f], invoices: [invoice("inv-1", [{ order: O, items: orderItems() }])] };
   assertEquals(summary(computeDocumentDiffs(sources, { kind: "order", uid: O }, CONTEXT).lines), {
@@ -1113,7 +1170,7 @@ Deno.test("documentDiff: a KEPT kit (the order removed it, units still out) — 
 });
 
 Deno.test("documentDiff: an exchange unit is shown, never owed — no quantity entry against invoices (decision 8)", () => {
-  const exchange = { exchanged_for: [{ path: [D, G, TRIPOD], quantity: 1, reason: "damaged" }] };
+  const exchange: LineOverrides<OrderDocLineItemType> = { exchanged_for: [{ path: [D, G, TRIPOD], quantity: 1, reason: "damaged" }] };
   const items = [...orderItems(), line("prod-tripod-x", [D, "prod-tripod-x"], 1, 0, exchange)];
   const sources = { orders: [order(items)], fulfillments: [fulfillment(items)], invoices: [invoice("inv-1", [{ order: O, items: orderItems() }])] };
   for (const viewing of [{ kind: "order", uid: O }, { kind: "fulfillment", uid: O }, { kind: "invoice", uid: "inv-1" }] as const) {
@@ -1128,13 +1185,13 @@ Deno.test("documentDiff: an exchange unit is shown, never owed — no quantity e
 });
 
 /** A lost/damaged record against the ungrouped Light's booking (`{order}:{item}:{leg}`). */
-function oos(uid: string, quantity: number, extra: Record<string, unknown> = {}): DocumentDiffOutOfService {
+function oos(uid: string, quantity: number, extra: Partial<DocumentDiffOutOfService> = {}): DocumentDiffOutOfService {
   return {
     uid, reason: "lost", status: "active", quantity, breakdown: { returned_to_service: 0 },
     query_by_sources: [`orders:${O}`, `bookings:${O}:${LIGHT}:${D}`],
     path_source_item: [D, G, LIGHT],
     ...extra,
-  } as unknown as DocumentDiffOutOfService;
+  };
 }
 
 /** An invoice over the whole order plus one `replacement` line billing a record. */
@@ -1202,7 +1259,7 @@ Deno.test("documentDiff: out-of-service is silent without the source, and withou
 
 Deno.test("documentDiff: on the invoice view, a MISSING order does not make the fulfillment unaligned", () => {
   const inv = invoice("inv-1", [{ order: O, items: orderItems() }]);
-  (inv.items as unknown as LineItem[]).splice(2, 1); // misaligned too — but with no order, nothing can say so
+  (inv.items).splice(2, 1); // misaligned too — but with no order, nothing can say so
   const diff = computeDocumentDiffs({ fulfillments: [fulfillment()], invoices: [inv] }, { kind: "invoice", uid: "inv-1" }, CONTEXT);
   assertEquals([diff.lines.size, diff.pairs.size, diff.unaligned.length], [0, 0, 0]);
 });
@@ -1274,14 +1331,14 @@ Deno.test("documentDiff: an entry a reversing credit moved names it in `credit_s
   const { o, inv } = overbilled();
   const cn = creditNote("cn-1", 1030, "inv-1", [{ quantity: 2, path: LIGHT_ON_INVOICE, reverses_billing: true }]);
   const diff = computeDocumentDiffs({ orders: [o], invoices: [inv], creditNotes: [cn] }, { kind: "order", uid: O }, CONTEXT);
-  const entry = diff.lines.get(LIGHT_REL)!.find((e) => e.kind === "quantity") as DocumentQuantityEntry;
+  const entry = quantityEntryAt(diff, LIGHT_REL);
   assertEquals([entry.ordered, entry.invoiced], [2, 1]);
   assertEquals(entry.credit_sources.map((r) => [r.kind, r.uid, r.number]), [["credit_note", "cn-1", 1030]]);
   // A rate line's money is `quantity_cents`; the stated-line pair is absent.
   assertEquals([entry.billed_cents, entry.expected_cents], [undefined, undefined]);
   // Without the note, nothing took anything back.
   const bare = computeDocumentDiffs({ orders: [o], invoices: [inv] }, { kind: "order", uid: O }, CONTEXT);
-  assertEquals((bare.lines.get(LIGHT_REL)!.find((e) => e.kind === "quantity") as DocumentQuantityEntry).credit_sources, []);
+  assertEquals(quantityEntryAt(bare, LIGHT_REL).credit_sources, []);
 });
 
 Deno.test("documentDiff: a NON-reversing credit on a line the order still has is shown and never netted — invoiced stays gross", () => {

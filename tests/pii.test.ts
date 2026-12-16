@@ -264,6 +264,7 @@ Deno.test("no pii tag is decorative — the real walker reaches every tagged lea
     };
 
     for (const doc of sampleValues(schema)) {
+      // cast: applyPii's ZodType<T> variance, and sample docs are untyped
       applyPii(doc as Record<string, unknown>, schema as z.ZodType<Record<string, unknown>>, probe);
     }
     for (const path of expected) {

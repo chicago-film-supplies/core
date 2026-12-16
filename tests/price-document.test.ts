@@ -20,17 +20,21 @@ import {
   invoiceRepriceRefusal,
 } from "../src/utils/price-document.ts";
 import { linePairs } from "./helpers/charge-windows.ts";
-import { businessDayWindows, fdwCounts, FORMULAS, legacyPrice as legacyLinePrice, tier } from "./helpers/formulas.ts";
+import { businessDayWindows, fdwCounts, FORMULAS, fdwPrice, legacyPrice as legacyLinePrice, tier } from "./helpers/formulas.ts";
 import { assignLineTaxes, type DocumentTaxContext, type TaxDestination } from "../src/utils/taxes.ts";
 import { pricingTaxesOf, type TaxCatalog } from "../src/utils/tax-classes.ts";
-import { type LegacyTax, type LegacyTaxRow, migrateLegacyTaxCatalog } from "./helpers/legacyTaxCatalog.ts";
+import { type LegacyTaxRow, migrateLegacyTaxCatalog } from "./helpers/legacyTaxCatalog.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
-import { orderLine } from "./helpers/lines.ts";
+import { orderDestination, orderLine } from "./helpers/lines.ts";
+import { billDivider, payableLine as payableLineOf, payablePrice } from "./helpers/payable.ts";
 
 // Unstamped on purpose: the pricer derives the class for an unstamped line, a state
 // the STORED schema forbids and a priceDocument INPUT legitimately holds.
 const lineItemBase = orderLine({ uid_tax_class: "" });
 const priceBase = lineItemBase.price;
+
+/** The facts a catalog fixture states; {@link catalogOf} stamps the rest of a legacy row. */
+type LegacyTax = Pick<LegacyTaxRow, "uid" | "name" | "rate" | "type" | "jurisdiction" | "item_types" | "applied_from" | "applied_to">;
 
 const CATALOG: LegacyTax[] = [
   { uid: "frankfort-tax", name: "Frankfort Sales Tax", rate: 8, type: "percent", jurisdiction: "frankfort", item_types: ["rental", "sale", "replacement"], applied_from: "2026-01-01T00:00:00.000-06:00", applied_to: null },
@@ -40,8 +44,7 @@ const CATALOG: LegacyTax[] = [
 
 function catalogOf(taxes: LegacyTax[]): TaxCatalog {
   let n = 0;
-  const docs = taxes.map((t) => ({
-    crms_id: null,
+  const docs = taxes.map((t): LegacyTaxRow => ({
     effective_from: null,
     applied_from_fs: mockTimestamp,
     applied_to_fs: null,
@@ -49,9 +52,8 @@ function catalogOf(taxes: LegacyTax[]): TaxCatalog {
     xero_tax_type: null,
     xero_account_code: null,
     xero_item_code: null,
-    version: 0,
     ...t,
-  }) as unknown as LegacyTaxRow);
+  }));
   return migrateLegacyTaxCatalog(docs, { codes: [], rates: [], classes: [] }, {
     actor: { uid: "testuser100000000000", name: "Test User" },
     now: mockTimestamp,
@@ -87,7 +89,7 @@ const ctx = (over: Partial<PriceDocumentContext> = {}): PriceDocumentContext => 
 });
 const LINE_PAIRS: PriceDocumentContext["charge_windows"] = [];
 const priceDoc = (items: LineItem[], c: PriceDocumentContext) =>
-  priceDocument(items, c.charge_windows === LINE_PAIRS ? { ...c, charge_windows: linePairs(items, invoiceExtensionSections(items as unknown as Parameters<typeof invoiceExtensionSections>[0])) } : c);
+  priceDocument(items, c.charge_windows === LINE_PAIRS ? { ...c, charge_windows: linePairs(items, invoiceExtensionSections(items)) } : c);
 
 let uidSeq = 0;
 function line(over: Partial<LineItem> = {}, price: Record<string, unknown> = {}): LineItem {
@@ -100,16 +102,16 @@ function line(over: Partial<LineItem> = {}, price: Record<string, unknown> = {})
     path: [`line-${uidSeq}`],
     ...over,
     price: { ...priceBase, ...legacyLinePrice({ base_cents: 10000, chargeable_days: 5, formula: "five_day_week", taxes: [], ...price }) },
-  } as unknown as LineItem;
+  };
 }
 function fee(over: Partial<LineItem> = {}, price: Record<string, unknown> = {}): LineItem {
   return line({ type: "transaction_fee", name: "Card Fee", ...over }, {
     formula: "percent_of_total", base_cents: 0, base_percent: 3, chargeable_days: null, replacement_cents: null, ...price,
   });
 }
-const p = (it: LineItem) => it.price as unknown as {
-  subtotal_cents: number; subtotal_discounted_cents: number; total_cents: number;
-  discount: { amount_cents: number } | null; taxes: { name: string; amount_cents: number }[];
+const p = (it: LineItem) => {
+  if (it.price === undefined) throw new Error(`line ${it.uid} carries no price`);
+  return it.price;
 };
 
 // ── Hand-written expectations ─────────────────────────────────────
@@ -149,14 +151,7 @@ Deno.test("priceDocument: a split bill — two invoices at 2 and 3 units total t
 
 Deno.test("priceDocument: an extension line bills its OWN added days with the week minimum skipped (D7)", () => {
   const section = (addedDays: number | null) => {
-    const divider = {
-      ...lineItemBase,
-      uid: "dest-ext",
-      type: "destination",
-      name: "Extension",
-      path: ["dest-ext"],
-      path_extension_for: ["dest-order"],
-    } as unknown as LineItem;
+    const divider = { ...orderDestination("dest-ext", { name: "Extension" }), path_extension_for: ["dest-order"] };
     // The section's writer STATES the added days, minimum skipped.
     const rental = line({ path: ["dest-ext", "r1"] }, { base_cents: 10000, counts: addedDays === null ? [] : fdwCounts(addedDays, { stated: true }) });
     const items = [divider, rental];
@@ -191,7 +186,7 @@ Deno.test("priceDocument: an extension line prices at its stated counts, whateve
   // A flat line in a section states `[{ flat, 1, 1 }]` like anywhere else; the
   // section writer never builds one, but pricing it is not a refusal (ruling 8:
   // the counts are the line's, not the section's).
-  const divider = { ...lineItemBase, uid: "dx", type: "destination", name: "", path: ["dx"], path_extension_for: ["d"] } as unknown as LineItem;
+  const divider = { ...orderDestination("dx", { name: "" }), path_extension_for: ["d"] };
   const r = priceDoc([divider, line({ type: "sale", path: ["dx", "s"] }, { formula: "fixed", base_cents: 700 })], ctx());
   assertEquals(p(r.items[1]).subtotal_cents, 700);
 });
@@ -354,11 +349,15 @@ Deno.test("…and a fee costed on the PRE-TAX basis DOES disagree with it", () =
 
 // ── Credit notes: priced from the invoice line (#997 D4) ──
 
+type CreditSourceLine = Parameters<typeof priceCreditNote>[0][number]["line"];
+
 /** No prior credit of the row: a credit takes its units from the first. */
 const NONE_CREDITED = { quantity: 0, amount_cents: 0, counts: [] };
 
-const creditSource = (over: Partial<LineItem> = {}, price: Record<string, unknown> = {}) =>
-  line(over, price) as unknown as Parameters<typeof priceCreditNote>[0][number]["line"];
+const creditSource = (over: Partial<LineItem> = {}, price: Record<string, unknown> = {}): CreditSourceLine => {
+  const built = line(over, price);
+  return { ...built, quantity: built.quantity ?? 1, price: p(built) };
+};
 
 Deno.test("priceCreditNote: credits a discounted, taxed line at the credited quantity, with its stored tax", () => {
   // Rental 10000 × 5 days, 10% off, Chicago Rental Tax 15%, billed 5 units; credit 2.
@@ -551,7 +550,7 @@ Deno.test("priceCreditNote: an extension line is credited at its own added days,
 
 Deno.test("priceCreditNote: refuses a divider, a fee, and a non-positive or fractional quantity", () => {
   const taxes = pricingTaxesOf(CAT);
-  const divider = { ...line(), type: "destination" } as unknown as Parameters<typeof priceCreditNote>[0][number]["line"];
+  const divider: CreditSourceLine = { ...creditSource(), type: "destination" };
   assertThrows(() => priceCreditNote([{ credited: NONE_CREDITED, line: divider, quantity: 1 }], taxes, []), Error, "cannot be credited");
   assertThrows(() => priceCreditNote([{ credited: NONE_CREDITED, line: creditSource({ type: "transaction_fee" }), quantity: 1 }], taxes, []), Error, "cannot be credited");
   for (const quantity of [0, -1, 1.5]) {
@@ -560,10 +559,10 @@ Deno.test("priceCreditNote: refuses a divider, a fee, and a non-positive or frac
 });
 
 Deno.test("invoiceRepriceRefusal: void and settled invoices refuse, an order never does", () => {
-  assertEquals(invoiceRepriceRefusal({ kind: "order", status: "complete" } as never), null);
-  assertEquals(invoiceRepriceRefusal({ kind: "invoice", status: "draft", has_settlement: false } as never), null);
-  assert(invoiceRepriceRefusal({ kind: "invoice", status: "void", has_settlement: false } as never)?.includes("void"));
-  assert(invoiceRepriceRefusal({ kind: "invoice", status: "authorised", has_settlement: true } as never)?.includes("settled"));
+  assertEquals(invoiceRepriceRefusal({ kind: "order", status: "complete", stored_items: [] }), null);
+  assertEquals(invoiceRepriceRefusal({ kind: "invoice", status: "draft", has_settlement: false }), null);
+  assert(invoiceRepriceRefusal({ kind: "invoice", status: "void", has_settlement: false })?.includes("void"));
+  assert(invoiceRepriceRefusal({ kind: "invoice", status: "issued", has_settlement: true })?.includes("settled"));
 });
 
 // ── The per-kind entry points (core#164) ─────────────────────────────
@@ -601,8 +600,7 @@ const pairB = (src?: string) => ({
   delivery: { uid: "dest-b", address: { city: "Frankfort", region: "IL" } },
   dates: { delivery_start: START_B, charge_windows: WINDOW_B },
 });
-const divider = (uid: string, path: string[], type = "destination") =>
-  ({ ...lineItemBase, uid, type, name: uid, path }) as unknown as LineItem;
+const divider = (uid: string, path: string[], type: LineItem["type"] = "destination"): LineItem => ({ ...lineItemBase, uid, type, name: uid, path });
 
 /** An order's items: a Chicago rental under pair A, a Frankfort rental under pair B, both stating 5 days. */
 const orderItems = (): LineItem[] => [
@@ -735,13 +733,9 @@ Deno.test("priceInvoiceDocument: settlement is read off the totals, absent total
   assertEquals(moneyOf(priceInvoiceDocument(invoiceItems(), invoiceDoc({ status: "void" }), INVOICE_INPUTS, { probe: "settled" })), moneyOf(issued));
 });
 
-const payableLine = (over: Record<string, unknown> = {}) => ({
-  ...line({ uid: "p1", path: ["p1"], type: "sale" }, { formula: "fixed", base_cents: 2500 }),
-  ...over,
-}) as unknown as PayableLine;
 
 Deno.test("pricePayableDocument: a purchase prices exempt at the store's origin as of its date, with no time context", () => {
-  const rows = [payableLine()];
+  const rows: PayableLine[] = [payableLineOf("sale", { uid: "p1", path: ["p1"], amount_cents: 2500 })];
   const viaEntry = pricePayableDocument(rows, { document: { kind: "purchase" }, date: START_A }, {
     catalog: CAT_DATED, origin: "chicago", formulas: FORMULAS, holidays: [],
   });
@@ -750,10 +744,13 @@ Deno.test("pricePayableDocument: a purchase prices exempt at the store's origin 
 });
 
 Deno.test("pricePayableDocument: a bill meters a time line from its pairs' windows", () => {
-  const rows = [divider("pair-a", ["pu-1", "pair-a"]), payableLine({ uid: "t1", path: ["pu-1", "pair-a", "t1"], type: "rental", price: { ...line({}, { chargeable_days: 5 }).price, counts: [] } })];
+  const rows: PayableLine[] = [
+    billDivider("pair-a", ["pu-1", "pair-a"]),
+    payableLineOf("rental", { uid: "t1", path: ["pu-1", "pair-a", "t1"], amount_cents: null, price: { ...payablePrice(0, { formula: fdwPrice(10000).price_formula }), ...fdwPrice(10000) } }),
+  ];
   const doc = { document: { kind: "purchase_bill" as const }, date: START_A, destinations: [pairA("pu-1")] };
-  const viaEntry = pricePayableDocument(rows as PayableLine[], doc, { catalog: CAT_DATED, origin: "chicago", formulas: FORMULAS, holidays: [] });
-  const byHand = priceDocument(rows as PayableLine[], {
+  const viaEntry = pricePayableDocument(rows, doc, { catalog: CAT_DATED, origin: "chicago", formulas: FORMULAS, holidays: [] });
+  const byHand = priceDocument(rows, {
     document: { kind: "purchase_bill" },
     tax: { origin: "chicago", catalog: CAT_DATED, asOf: START_A },
     time: { formulas: FORMULAS, holidays: [], charge_windows: [{ divider_path: ["pu-1", "pair-a"], windows: WINDOW_A }] },

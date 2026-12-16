@@ -73,8 +73,6 @@ import { projectOrderItemToInvoiceItem } from "../src/utils/invoices.ts";
 import { projectPurchaseLineToBillLine } from "../src/utils/purchase-documents.ts";
 import { partOf } from "../src/utils/price-document.ts";
 import { applyDiscountTerms } from "../src/schemas/_line-money.ts";
-import type { LineItem } from "../src/utils/orders.ts";
-import type { PurchaseItem } from "../src/schemas/mod.ts";
 
 const D = "0b6c3a51-6c1a-4f0e-9a51-6f1f2b9d0a01";
 const O = "orderUid00000000000a";
@@ -87,13 +85,12 @@ const CTX: LineEditContext = {
 };
 
 /** A receivable order line: a RATE line by default, STATED when `stated` is given. */
-function orderLine(over: { quantity?: number; stated?: number; discount?: { rate: number; type: "percent" | "flat"; amount_cents: number } | null } = {}): LineLike {
+function typedOrderLine(over: { quantity?: number; stated?: number; discount?: { rate: number; type: "percent" | "flat"; amount_cents: number } | null } = {}) {
   const quantity = over.quantity ?? 3;
   const discount = over.discount ?? null;
   const gross = over.stated ?? 1000 * quantity;
   // The shared seed states every key (ruling 204); spread so the typed row reads as a `LineLike`.
-  return {
-    ...seededOrderLine({
+  return seededOrderLine({
       uid: LIGHT, type: "rental", name: "Light", description: "", quantity, path: [D, LIGHT],
       stock_method: "bulk", zero_priced: false, uid_tax_class: "TaxC1assDefau1tAAAAA",
       ledger_account: 4000, uid_tracking_category: null, crms_id: null,
@@ -109,15 +106,15 @@ function orderLine(over: { quantity?: number; stated?: number; discount?: { rate
         taxes_base: [],
         total_cents: gross - (discount?.amount_cents ?? 0),
       },
-    }),
-  };
+    });
 }
-const invoiceLine = (over: Parameters<typeof orderLine>[0] = {}): LineLike =>
-  projectOrderItemToInvoiceItem(orderLine(over) as unknown as LineItem, O) as unknown as LineLike;
-const purchaseLine = (over: Record<string, unknown> = {}): LineLike =>
-  payableLine("sale", { amount_cents: 3000, quantity: 3, ...over } as never) as unknown as LineLike;
-const billLine = (): LineLike =>
-  projectPurchaseLineToBillLine(purchaseLine() as unknown as PurchaseItem, { uid_purchase: P, quantity: 3, from: 0 }) as unknown as LineLike;
+type SaleOver = NonNullable<Parameters<typeof payableLine<"sale">>[1]>;
+// The typed row reads as a `LineLike` through a spread.
+const orderLine = (over: Parameters<typeof typedOrderLine>[0] = {}): LineLike => ({ ...typedOrderLine(over) });
+const invoiceLine = (over: Parameters<typeof orderLine>[0] = {}): LineLike => ({ ...projectOrderItemToInvoiceItem(typedOrderLine(over), O) });
+const purchaseLine = (over: SaleOver = {}): LineLike => ({ ...typedPurchaseLine(over) });
+const typedPurchaseLine = (over: SaleOver = {}) => payableLine("sale", { amount_cents: 3000, quantity: 3, ...over });
+const billLine = (): LineLike => ({ ...projectPurchaseLineToBillLine(typedPurchaseLine(), { uid_purchase: P, quantity: 3, from: 0 }) });
 
 /** The update input's `items` element for a grain — what an echo is parsed through. */
 function inputElement(grain: LineEditGrain): z.ZodType {
@@ -131,7 +128,12 @@ function inputElement(grain: LineEditGrain): z.ZodType {
   return items._zod.def.element;
 }
 /** A stored row as a client echoes it: parsed through its grain's input, unknown keys stripped. */
-const echo = (grain: LineEditGrain, row: LineLike) => inputElement(grain).parse(row) as LineLike;
+const isRecord = (v: unknown): v is LineLike => typeof v === "object" && v !== null && !Array.isArray(v);
+const echo = (grain: LineEditGrain, row: LineLike): LineLike => {
+  const out: unknown = inputElement(grain).parse(row);
+  assert(isRecord(out), `${grain}: an echo parses to an object`);
+  return out;
+};
 
 // ── The key sets (C10, ruling 197) ─────────────────────────────────
 
@@ -140,7 +142,7 @@ Deno.test("lineEditKeys: read off the schemas, per input ARM — input keys in, 
     const { compared, serverOwned } = lineEditKeys(grain);
     const arms = Object.keys(compared);
     assert(arms.includes("rental") && arms.includes("sale"), `${grain}: the arm walk reached ${arms}`);
-    for (const [type, keys] of Object.entries(compared).filter(([t]) => isLineItemType(t as never))) {
+    for (const [type, keys] of Object.entries(compared).filter(([t]) => isLineItemType(t))) {
       assert(keys.length > 8, `${grain}/${type}: the input walk reached ${keys.length} keys`);
       for (const k of ["quantity", "type", "price.stated_cents", "price.discount.rate", "price.rates", "uid_tracking_category"]) {
         assert(keys.includes(k), `${grain}/${type} compares ${k}`);
@@ -197,13 +199,14 @@ Deno.test("echo: sending a stored row straight back changes nothing and refuses 
 Deno.test("echo companion: the same rows with ONE real edit are a change — the property can fail", () => {
   for (const grain of LINE_EDIT_GRAINS) {
     for (const stored of ECHO_ROWS[grain]()) {
-      const edited = { ...echo(grain, stored), quantity: (stored.quantity as number) + 1 };
+      const edited = { ...echo(grain, stored), quantity: Number(stored.quantity) + 1 };
       assertEquals(diffLine(grain, stored, edited).fields.map((f) => f.key), ["quantity"], grain);
     }
   }
   // And derived money a client sends (its optimistic recompute) is not one.
   const stored = orderLine();
-  const optimistic = { ...stored, price: { ...(stored.price as object), subtotal_cents: 1, total_cents: 1, taxes: [{ uid: "x" }] } };
+  assert(isRecord(stored.price));
+  const optimistic = { ...stored, price: { ...stored.price, subtotal_cents: 1, total_cents: 1, taxes: [{ uid: "x" }] } };
   assertEquals(diffLine("order", stored, optimistic).fields, []);
 });
 
@@ -215,7 +218,14 @@ function edit(grain: LineEditGrain, stored: LineLike, submitted: LineLike): Line
   assert(r.ok, JSON.stringify(!r.ok && r.refusals));
   return r.line;
 }
-const priceOf = (row: LineLike) => row.price as Record<string, unknown> & { discount: { amount_cents: number } | null };
+// An echoed (input) discount carries terms only, so its cents are optional.
+type PriceView = LineLike & { discount: { amount_cents?: number } | null };
+const isPriceView = (p: unknown): p is PriceView =>
+  isRecord(p) && (p.discount === null || isRecord(p.discount));
+const priceOf = (row: LineLike): PriceView => {
+  assert(isPriceView(row.price), "a line's price carries a discount that is null or an object");
+  return row.price;
+};
 
 Deno.test("applyLineEdit: a STATED line's quantity edit keeps its total and restates its cents (D7), except on a purchase (342)", () => {
   const stored = orderLine({ stated: 1000, discount: { rate: 10, type: "percent", amount_cents: 100 } });
@@ -231,7 +241,7 @@ Deno.test("applyLineEdit: a STATED line's quantity edit keeps its total and rest
 
 /** A Buy of `quantity` for `cents`, undiscounted. */
 const buy = (quantity: number, cents: number) =>
-  purchaseLine({ quantity, amount_cents: cents, price: { ...priceOf(purchaseLine()), stated_cents: cents, discount: null } });
+  purchaseLine({ quantity, amount_cents: cents, price: { ...typedPurchaseLine().price, stated_cents: cents, discount: null } });
 
 Deno.test("ruling 342: a purchase line's total follows its quantity — $100 for 10, cut to 6, is $60", () => {
   const ten = buy(10, 10_000);
@@ -243,7 +253,7 @@ Deno.test("ruling 342: a purchase line's total follows its quantity — $100 for
   const said = edit("purchase", ten, { ...echo("purchase", ten), quantity: 6, price: { ...priceOf(echo("purchase", ten)), stated_cents: 7_000 } });
   assertEquals(said.amount_cents, 7_000);
   // A percent discount is re-applied to the new gross.
-  const off = purchaseLine({ quantity: 10, amount_cents: 9_000, price: { ...priceOf(purchaseLine()), stated_cents: 10_000, discount: { rate: 10, type: "percent", amount_cents: 1_000 } } });
+  const off = purchaseLine({ quantity: 10, amount_cents: 9_000, price: { ...typedPurchaseLine().price, stated_cents: 10_000, discount: { rate: 10, type: "percent", amount_cents: 1_000 } } });
   const cut = edit("purchase", off, { ...echo("purchase", off), quantity: 6 });
   assertEquals([priceOf(cut).stated_cents, priceOf(cut).discount?.amount_cents, cut.amount_cents], [6_000, 600, 5_400]);
 });
@@ -356,8 +366,8 @@ Deno.test("a receivable line states its account, a custom line included — stor
 Deno.test("diffItems: pairs through pairItemsAcrossRebuild — a line under a renamed group still pairs; adds and removals reported", () => {
   const G1 = "0b6c3a51-6c1a-4f0e-9a51-6f1f2b9d0a02";
   const G2 = "0b6c3a51-6c1a-4f0e-9a51-6f1f2b9d0a03";
-  const row = (uid: string, path: string[]) => ({ ...orderLine(), uid, path }) as LineLike & { uid: string; path: string[]; type: string };
-  const div = (uid: string, path: string[], type: string) => ({ uid, path, type, name: uid }) as LineLike & { uid: string; path: string[]; type: string };
+  const row = (uid: string, path: string[]): LineLike & { uid: string; path: string[]; type: string } => ({ ...typedOrderLine(), uid, path });
+  const div = (uid: string, path: string[], type: string): LineLike & { uid: string; path: string[]; type: string } => ({ uid, path, type, name: uid });
   const stored = [div(D, [D], "destination"), div(G1, [D, G1], "group"), row(LIGHT, [D, G1, LIGHT]), row("prodGone000000000000", [D, G1, "prodGone000000000000"])];
   const submitted = [div(D, [D], "destination"), div(G2, [D, G2], "group"), { ...row(LIGHT, [D, G2, LIGHT]), quantity: 9 }, row("prodNew0000000000000", [D, G2, "prodNew0000000000000"])];
   const out = diffItems("order", stored, submitted);
@@ -388,20 +398,20 @@ Deno.test("sweep: parts cut by partOf sum EXACTLY to the line, both kinds × bot
     const priceBase = kind === "stated"
       ? { rates: [], counts: [], stated_cents: gross, discount: terms && applyDiscountTerms(gross, q, terms).discount }
       : { rates: [{ rate_key: "day", amount_cents: rate }], counts: [{ rate_key: "day", num: 1 + Math.floor(r() * 9), den: 1 + Math.floor(r() * 5) }], discount: terms && { ...terms, amount_cents: 0 } };
-    const line = { quantity: q, ...(side === "payable" ? { amount_cents: 0 } : {}), price: priceBase };
+    const line: Parameters<typeof partOf>[0] = { quantity: q, ...(side === "payable" ? { amount_cents: 0 } : {}), price: priceBase };
     exercised[kind]++;
     exercised[side]++;
-    const whole = partOf(line as never, 0, q);
+    const whole = partOf(line, 0, q);
     let gross_ = 0, cents = 0, net = 0, naive = 0;
     let at = 0;
     while (at < q) {
       const next = Math.min(q, at + 1 + Math.floor(r() * 3));
-      const part = partOf(line as never, at, next);
+      const part = partOf(line, at, next);
       gross_ += part.stated_cents;
       cents += part.discount?.amount_cents ?? 0;
       net += part.amount_cents;
       // The wrong form: each part priced on its own, from 0, rounded on its own.
-      naive += partOf(line as never, 0, next - at).amount_cents;
+      naive += partOf(line, 0, next - at).amount_cents;
       at = next;
     }
     assertEquals([gross_, cents, net], [whole.stated_cents, whole.discount?.amount_cents ?? 0, whole.amount_cents]);
@@ -425,7 +435,7 @@ Deno.test("sweep: a STATED line's quantity edit keeps its total on an order and 
     const discount = terms && applyDiscountTerms(gross, q, terms).discount;
     const stored = grain === "order"
       ? orderLine({ quantity: q, stated: gross, discount })
-      : purchaseLine({ quantity: q, amount_cents: gross - (discount?.amount_cents ?? 0), price: { ...priceOf(purchaseLine()), stated_cents: gross, discount } });
+      : purchaseLine({ quantity: q, amount_cents: gross - (discount?.amount_cents ?? 0), price: { ...typedPurchaseLine().price, stated_cents: gross, discount } });
     const out = edit(grain, stored, { ...echo(grain, stored), quantity: q2 });
     // Half-up on the exact quotient, by remainder rather than by the implementation's identity.
     const [whole, rest] = [Math.floor((gross * q2) / q), (gross * q2) % q];
@@ -443,7 +453,7 @@ Deno.test("sweep: a STATED line's quantity edit keeps its total on an order and 
 Deno.test("partOf reads a stated line's STORED cents, not a re-applied rate (D7) — a companion to the sweep above", () => {
   // 10% of $10.00 is 100¢, but the line stores 101¢: the parts slice 101.
   const line = { quantity: 3, price: { rates: [], counts: [], stated_cents: 1000, discount: { rate: 10, type: "percent" as const, amount_cents: 101 } } };
-  assertEquals([0, 1, 2].map((k) => partOf(line as never, k, k + 1).discount?.amount_cents).reduce((a, b) => a! + b!, 0), 101);
+  assertEquals([0, 1, 2].map((k) => partOf(line, k, k + 1).discount?.amount_cents).reduce((a, b) => a! + b!, 0), 101);
   assertNotEquals(applyDiscountTerms(1000, 3, { rate: 10, type: "percent" }).discount?.amount_cents, 101);
 });
 
@@ -475,9 +485,9 @@ function keysNotRequired(schema: z.ZodType, row: Record<string, unknown>, allowe
     tryDrop([key], rest);
   }
   const price = row.price;
-  if (typeof price === "object" && price !== null && !Array.isArray(price)) {
+  if (isRecord(price)) {
     for (const key of Object.keys(price)) {
-      const { [key]: _dropped, ...rest } = price as Record<string, unknown>;
+      const { [key]: _dropped, ...rest } = price;
       tryDrop(["price", key], { ...row, price: rest });
     }
   }

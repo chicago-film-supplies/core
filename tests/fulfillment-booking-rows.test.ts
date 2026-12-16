@@ -50,6 +50,7 @@ Deno.test("withFulfillmentOnlyRows: a row added to the FIRST leg lands under it,
   const items = withFulfillmentOnlyRows(orderRows(), stored, noAnchors);
   assertEquals(paths(items), [D1, `${D1}/light`, `${D1}/tripod`, D2, `${D2}/stand`]);
   // The consumer's own question: which leg does the booking projection put it on?
+  // cast: Row is a deliberately partial literal, not a LineItem
   const groups = groupByDestination(items as never, []);
   assertEquals(groups.map((g) => [g.uid, g.packing_list_delivery.map((i) => i.uid)]), [
     [D1, ["light", "tripod"]],

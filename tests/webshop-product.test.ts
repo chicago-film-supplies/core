@@ -69,7 +69,7 @@ Deno.test("WebshopProductSchema rejects additional properties", () => {
 Deno.test("WebshopProductSchema rejects percent_of_total on the product price", () => {
   const doc = {
     ...validWebshopProduct,
-    price: { ...(validWebshopProduct.price as Record<string, unknown>), uid_price_formula: null, rates: [] },
+    price: { ...validWebshopProduct.price, uid_price_formula: null, rates: [] },
   };
   assertEquals(WebshopProductSchema.safeParse(doc).success, false);
 });
@@ -123,12 +123,12 @@ for (const path of ["alternates", "components", "component_of"] as const) {
 }
 
 Deno.test("WebshopProductSchema refuses a retired price.taxes (api-cloudrun#993)", () => {
-  const parsed = WebshopProductSchema.safeParse({ ...validWebshopProduct, price: { ...(validWebshopProduct.price as Record<string, unknown>), taxes: [] } });
+  const parsed = WebshopProductSchema.safeParse({ ...validWebshopProduct, price: { ...validWebshopProduct.price, taxes: [] } });
   assertEquals(parsed.success, false);
 });
 
 Deno.test("WebshopProductSchema requires webshop.available (core#95 batch 9)", () => {
-  const { available: _omit, ...webshop } = validWebshopProduct.webshop as Record<string, unknown>;
+  const { available: _omit, ...webshop } = validWebshopProduct.webshop;
   const parsed = WebshopProductSchema.safeParse({ ...validWebshopProduct, webshop });
   assertEquals(parsed.success, false);
   if (!parsed.success) {

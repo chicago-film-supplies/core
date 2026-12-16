@@ -215,7 +215,7 @@ Deno.test("initiator traits: `authored` is INITIATOR_USER_STATUSES and its compl
   for (const ladder of ["outbound", "inbound"] as const) {
     for (const s of INITIATOR_STATUSES) {
       const authored = CUSTODY_LADDERS[ladder].initiator_statuses[s].authored;
-      assertEquals(authored, (INITIATOR_USER_STATUSES as readonly string[]).includes(s), `${ladder} ${s}`);
+      assertEquals(authored, INITIATOR_USER_STATUSES.some((u) => u === s), `${ladder} ${s}`);
     }
   }
 });

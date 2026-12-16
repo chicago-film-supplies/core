@@ -10,6 +10,7 @@ import * as cat from "../src/utils/document-actions.ts";
 import { cancelOnBilling, emptiedBilling } from "../src/utils/billing-sync.ts";
 import type { AccountedCreditNote } from "../src/utils/quantityAccounting.ts";
 import { fdwPrice } from "./helpers/formulas.ts";
+import { loose } from "./helpers/lines.ts";
 import { asCreditRows, payablePrice, withPayableMoney } from "./helpers/payable.ts";
 import { priceFormulaRefOf } from "../src/utils/price-formulas.ts";
 import { FIXED, VISION } from "./helpers/formulas.ts";
@@ -79,23 +80,23 @@ const TIME_PRICE = {
 const billRow = (rel: string[], quantity: number, o: Record<string, unknown> = {}) =>
   withPayableMoney({ type: "sale", uid: rel.at(-1), path: [PU, ...rel], quantity, amount_cents: 100 * quantity, price: FIXED_PRICE, ledger_account: 1400, ...o });
 const bill = (uid: string, items: unknown[], status: "issued" | "void" = "issued") =>
-  ({
+  loose<PurchaseBill & { xero_id: string }>({
     uid, number: 7, status, origin: "pushed", xero_document: "invoice", xero_id: "x", destinations: [],
     items: [{ uid: PU, type: "purchase", name: "PO-1", description: "", path: [PU] }, ...items],
     totals: { total_cents: 1000, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 1000 },
-  }) as unknown as PurchaseBill & { xero_id: string };
+  });
 /** A supplier credit raised from bill `uidBill`'s line (pointed, F14): whole units, counts `[]` (ruling 106). */
 const pointedCredit = (uidBill: string, rel: string[], quantity: number, status: PurchaseCredit["status"] = "issued") =>
-  ({
+  loose<PurchaseCredit>({
     uid: "pc", status, destinations: [],
     items: asCreditRows([billRow(rel, quantity, { uid_billing: uidBill, path_billing_item: [PU, ...rel], price: { ...FIXED_PRICE, counts: [] } })]),
-  }) as unknown as PurchaseCredit;
+  });
 const purchase = { uid: PU, items: [{ uid: "x", type: "sale", path: ["x"], quantity: 5, price: FIXED_PRICE, ledger_account: 1400 }] };
 
 Deno.test("void (payable): refused while a live supplier credit raised from the bill names it — the stranded-credit defect (F15 item 4)", () => {
   const a = bill("A", [billRow(["x"], 5)]);
   const credit = pointedCredit("A", ["x"], 2);
-  const initiators = [{ initiator: purchase as never, billing: [a], credits: [credit] }];
+  const initiators = [{ initiator: loose<cat.InitiatorOfferDocuments["payable"]>(purchase), billing: [a], credits: [credit] }];
   // The old fold arm alone could not see it: `placeCredits` skips a credit line
   // naming a billing document the fold is not reading. Red against the old rule:
   // `tests/f15-parity.test.ts` (deleted with it) asserted `purchaseBillVoidRefusal` returned null here.
@@ -108,11 +109,11 @@ Deno.test("void (payable): refused while a live supplier credit raised from the 
 
 Deno.test("void (receivable): the twin — refused while a live credit note raised from the invoice names it (F15 item 4)", () => {
   const invoice = {
-    uid: "inv", number: 2001, status: "issued" as const, xero_id: "x", items: [] as InvoiceDocItemType[],
+    uid: "inv", number: 2001, status: "issued" as const, xero_id: "x", items: [],
     destinations: [], totals: { total_cents: 1000, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 1000 },
   };
   const note = (status: "issued" | "void") =>
-    ({ uid: "cn", status, items: [{ quantity: 1, uid_billing: "inv", path_billing_item: ["ord", "cam"], price: { counts: [] } }] }) as unknown as AccountedCreditNote;
+    loose<AccountedCreditNote>({ uid: "cn", status, items: [{ quantity: 1, uid_billing: "inv", path_billing_item: ["ord", "cam"], price: { counts: [] } }] });
   // An unallocated note leaves the invoice's totals untouched, so ruling 117 alone does not see it.
   assert(cat.voidRefusal("receivable", invoice, [note("issued")], [])?.includes("credit note raised from it"));
   assertEquals(cat.voidRefusal("receivable", invoice, [note("void")], []), null);
@@ -122,10 +123,10 @@ Deno.test("void (receivable): the twin — refused while a live credit note rais
 
 // The payable FOLD arm: bill A bills 5 of line `x`; an unpointed reversing
 // supplier credit takes 2 back. Voiding A would leave `x` billed −2.
-const foldBill = { ...bill("A", [billRow(["x"], 5)]), destinations: [{ delivery: null, uid_source: PU }] } as unknown as PurchaseBill & { xero_id: string };
+const foldBill = loose<PurchaseBill & { xero_id: string }>({ ...bill("A", [billRow(["x"], 5)]), destinations: [{ delivery: null, uid_source: PU }] });
 const reversing = (status: PurchaseCredit["status"] = "issued") =>
-  ({ uid: "pc", status, destinations: [], items: asCreditRows([billRow(["x"], 2)]) }) as unknown as PurchaseCredit;
-const foldCtx = (credit: PurchaseCredit) => ({ credits: [credit], initiators: [{ initiator: purchase as never, billing: [foldBill], credits: [credit] }] });
+  loose<PurchaseCredit>({ uid: "pc", status, destinations: [], items: asCreditRows([billRow(["x"], 2)]) });
+const foldCtx = (credit: PurchaseCredit) => ({ credits: [credit], initiators: [{ initiator: loose<cat.InitiatorOfferDocuments["payable"]>(purchase), billing: [foldBill], credits: [credit] }] });
 
 Deno.test("api-cloudrun#1594 item 2: voidStrandsCreditRefusal is voidRefusal's credit arms, and nothing else", () => {
   // The fold arm.
@@ -169,15 +170,15 @@ Deno.test("api-cloudrun#1594 item 2 (receivable): the twin — an order's cancel
   const ORD = "ord";
   const invoice = {
     uid: "inv", number: 2001, status: "issued" as const, xero_id: "x", destinations: [{ delivery: null, uid_source: ORD }],
-    items: [{ uid: ORD, type: "order", path: [ORD] }, { uid: "cam", type: "sale", path: [ORD, "cam"], quantity: 1 }] as unknown as InvoiceDocItemType[],
+    items: [loose<InvoiceDocItemType>({ uid: ORD, type: "order", path: [ORD] }), loose<InvoiceDocItemType>({ uid: "cam", type: "sale", path: [ORD, "cam"], quantity: 1 })],
     totals: { total_cents: 1000, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 1000 },
   };
   const note = (status: "issued" | "void") =>
-    ({ uid: "cn", status, items: [{ quantity: 1, uid_billing: "inv", path_billing_item: [ORD, "cam"], price: { counts: [] } }] }) as unknown as AccountedCreditNote;
+    loose<AccountedCreditNote>({ uid: "cn", status, items: [{ quantity: 1, uid_billing: "inv", path_billing_item: [ORD, "cam"], price: { counts: [] } }] });
   const ctx = (status: "issued" | "void") => ({ credits: [note(status)], initiators: [] });
-  const cancel = cancelOnBilling("receivable", invoice as never, ORD, [ORD], ctx("issued"));
+  const cancel = cancelOnBilling("receivable", loose<Parameters<typeof cancelOnBilling>[1]>(invoice), ORD, [ORD], ctx("issued"));
   assert(cancel.outcome === "refuse" && cancel.refusal.includes("credit note raised from it"), JSON.stringify(cancel));
-  assertEquals(cancelOnBilling("receivable", invoice as never, ORD, [ORD], ctx("void")), { outcome: "void" });
+  assertEquals(cancelOnBilling("receivable", loose<Parameters<typeof cancelOnBilling>[1]>(invoice), ORD, [ORD], ctx("void")), { outcome: "void" });
   assertEquals(emptiedBilling("receivable", invoice, [], ctx("issued"))?.outcome, "refuse");
   assertEquals(emptiedBilling("receivable", invoice, [], ctx("void")), { outcome: "void" });
 });
@@ -187,14 +188,14 @@ Deno.test("api-cloudrun#1594 item 2 (receivable): the twin — an order's cancel
 Deno.test("creditableLines (payable): a TIME credit takes time and never advances c (R3; F15 item 5)", () => {
   const counts = [{ rate_key: "week", num: 2, den: 1 }];
   const a = bill("A", [billRow(["t"], 3, { price: { ...TIME_PRICE, counts } })]);
-  const timeCredit = {
+  const timeCredit = loose<PurchaseCredit>({
     uid: "pc", status: "issued", destinations: [],
     items: asCreditRows([billRow(["t"], 3, {
       uid_billing: "A", path_billing_item: [PU, "t"], price: { ...TIME_PRICE, counts: [{ rate_key: "week", num: 1, den: 1 }] },
     })]),
-  } as unknown as PurchaseCredit;
+  });
   const time = { uid: PU, items: [{ uid: "t", type: "service", path: ["t"], quantity: 3, price: TIME_PRICE, ledger_account: 1400 }] };
-  const [line] = cat.creditableLines("payable", a, { credits: [timeCredit], initiators: [{ initiator: time as never, billing: [a], credits: [timeCredit] }] });
+  const [line] = cat.creditableLines("payable", a, { credits: [timeCredit], initiators: [{ initiator: loose<cat.InitiatorOfferDocuments["payable"]>(time), billing: [a], credits: [timeCredit] }] });
   // 3 units × 2 weeks = 6 unit-weeks, less 3 × 1 taken back = 3 left: ⌊3 ÷ 2⌋ = 1 whole unit by time.
   assertEquals([line.unit_time, line.units], [{ num: 3, den: 1 }, 1]);
   // The old `billLineCredited` counted the time credit's 3 units as units taken, leaving 0
@@ -202,13 +203,13 @@ Deno.test("creditableLines (payable): a TIME credit takes time and never advance
 });
 
 Deno.test("creditableLines (receivable): ONE segment per credit on a substitute row — its stand-ins first (F15 item 5)", () => {
-  const sub = {
+  const sub = loose<InvoiceDocItemType>({
     uid: "y", type: "rental", name: "y", path: ["ord", "dest", "y"], quantity: 5,
     price: { ...fdwPrice(1000, null) }, substituted_for: [{ path: ["dest", "x"], quantity: 2 }],
-  } as unknown as InvoiceDocItemType;
+  });
   const invoice = { uid: "inv", status: "issued" as const, items: [sub] };
   const order = { uid: "ord", items: [{ uid: "x", type: "rental", path: ["dest", "x"] }] };
-  const lines = cat.creditableLines("receivable", invoice, { credits: [], initiators: [{ initiator: order as never, billing: [], credits: [] }] });
+  const lines = cat.creditableLines("receivable", invoice, { credits: [], initiators: [{ initiator: loose<cat.InitiatorOfferDocuments["receivable"]>(order), billing: [], credits: [] }] });
   assertEquals(lines.map((l) => [l.units, l.stands_in_for]), [[2, ["dest", "x"]]]);
   // Without the order its entries are not known live, and the row is all its own.
   assertEquals(cat.creditableLines("receivable", invoice, { credits: [], initiators: [] }).map((l) => [l.units, l.stands_in_for]), [[5, undefined]]);
@@ -237,7 +238,7 @@ Deno.test("creditParts: an ordinary kit pre-fills as a suggestion, a substitute 
 // ── the remainder (ruling 101) ────────────────────────────────────────
 
 Deno.test("remainingBilling: refused accounts decide nothing; `bills` is the account's own answer", () => {
-  const refused = { refused: true, lines: [] } as unknown as Parameters<typeof cat.remainingBilling>[0];
+  const refused = loose<Parameters<typeof cat.remainingBilling>[0]>({ refused: true, lines: [] });
   assertEquals(cat.remainingBilling(refused).refused, true);
   assertEquals(cat.remainingBilling(refused).bills, false);
 });

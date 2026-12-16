@@ -28,7 +28,10 @@ import {
 import { DocumentOrganizationSnapshot, type Organization } from "../src/schemas/mod.ts";
 
 const ORG_OWN_NAME = "Kenwood TV Productions Inc";
-const ORG = {
+/** The slice of an organization the snapshot builder reads. */
+type OrgFixture = Pick<Organization, "uid" | "path" | "crms_id" | "jurisdiction_claim" | "tax_exempt" | "xero_id" | "billing_address" >;
+type OrgTreeFixture = OrgFixture & Pick<Organization, "query_by_path" | "derived_from" | "uid_department_type">;
+const ORG: OrgTreeFixture = {
   uid: ORG_ID,
   // ⚠️ **A `path`, and no `name` scalar** — the same lesson this fixture's own
   // note below records, applied to itself. The scalar was removed and `path`
@@ -57,7 +60,7 @@ const ORG = {
     region: "IL",
     street: "19900 S Harlem Avenue",
   },
-} as unknown as Organization;
+};
 
 Deno.test("buildOrganizationSnapshot carries the AXES, and no longer the enum", () => {
   // The assertion this replaces read `.tax_profile === "tax_frankfort"` — the
@@ -118,7 +121,7 @@ Deno.test("buildOrganizationSnapshot: falsy crms_id/xero_id/billing_address beco
     crms_id: 0,
     xero_id: "",
     billing_address: null,
-  } as unknown as Organization, new Map());
+  }, new Map());
   // `|| null`, matching every call site it replaces — a `crms_id` of 0 is not a
   // CRMS id, and Firestore stores an absent xero_id as null rather than "".
   assertEquals(bare.crms_id, null);
@@ -347,9 +350,9 @@ Deno.test("computeOrganizationNode refuses a cycle — a node cannot be its own 
 
 Deno.test("computeOrganizationNode refuses an un-backfilled parent rather than minting a wrong path", () => {
   assertThrows(
-    // See the cast note below — a pathless parent is unrepresentable in the
-    // type but still refused at runtime, which is what this asserts.
-    () => computeOrganizationNode(projectNode, { uid: ROOT_ID, path: undefined } as unknown as Pick<Organization, "uid" | "path">),
+    // a pathless parent is unrepresentable in the type but still refused at runtime, which is what this asserts.
+    // @ts-expect-error path is required on a parent
+    () => computeOrganizationNode(projectNode, { uid: ROOT_ID, path: undefined }),
     Error,
     "has no path",
   );
@@ -458,7 +461,8 @@ Deno.test("validateOrganizationTree — invariant 6b: department-type uniqueness
 });
 
 Deno.test("validateOrganizationTree returns [] for an un-backfilled node rather than inventing findings", () => {
-  assertEquals(validateOrganizationTree({ uid: ROOT_ID, path: undefined, uid_department_type: null } as unknown as Parameters<typeof validateOrganizationTree>[0], null, []), []);
+  // @ts-expect-error path is required on a stored organization
+  assertEquals(validateOrganizationTree({ uid: ROOT_ID, path: undefined, uid_department_type: null }, null, []), []);
 });
 
 // ── The completeness assertion — what REPLACED the ratchet ──────────────────
@@ -475,7 +479,7 @@ Deno.test("validateOrganizationTree returns [] for an un-backfilled node rather 
 // 🔴 **Assert the THROW.** A test that only checks the happy path reports zero
 // findings for every way this can break.
 
-const DEPT_ORG = {
+const DEPT_ORG: OrgFixture = {
   uid: DEPT_ID,
   path: [rootNode, projectNode, deptNode],
   crms_id: null,
@@ -483,7 +487,7 @@ const DEPT_ORG = {
   tax_exempt: false,
   xero_id: null,
   billing_address: null,
-} as unknown as Organization;
+};
 
 Deno.test("buildOrganizationSnapshot THROWS for a depth-3 node given an incomplete map", () => {
   // The exact shape arm E existed to catch: a caller that hand-rolled an empty
@@ -548,10 +552,11 @@ Deno.test("orgLevel THROWS rather than answering null for a document outside the
   // `path` has been required and `.min(1).max(3)` since beta.305, so every
   // `=== null` test on this was dead — and the `| null` kept callers writing
   // them. A caller holding RAW Firestore data asks about `path` first.
-  assertThrows(() => orgLevel({ path: undefined } as unknown as Pick<Organization, "path">), Error);
-  assertThrows(() => orgLevel({ path: [] } as unknown as Pick<Organization, "path">), Error);
+  // @ts-expect-error path is required
+  assertThrows(() => orgLevel({ path: undefined }), Error);
+  assertThrows(() => orgLevel({ path: [] }), Error);
   assertThrows(
-    () => orgLevel({ path: [rootNode, projectNode, deptNode, deptNode] } as unknown as Pick<Organization, "path">),
+    () => orgLevel({ path: [rootNode, projectNode, deptNode, deptNode] }),
     Error,
   );
 });
@@ -852,7 +857,8 @@ Deno.test("isOrganizationDormant — strictly older than 60 days, at the 60-day 
   // The stored shape, not only the Typesense int64.
   const ts = { seconds: (cutoff - day) / 1000, nanoseconds: 0, toMillis: () => cutoff - day, toDate: () => new Date(cutoff - day) };
   assertEquals(isOrganizationDormant({ activity_at: ts }, now), true);
-  assertEquals(organizationActivityMs({ activity_at: { seconds: 2, nanoseconds: 5_000_000 } as never }), 2005, "a cloned map still reads");
+  // @ts-expect-error a cloned map has lost its timestamp methods
+  assertEquals(organizationActivityMs({ activity_at: { seconds: 2, nanoseconds: 5_000_000 } }), 2005, "a cloned map still reads");
   assertEquals(isOrganizationDormant({}, now), false, "an unstamped node is never muted");
   assertEquals(isOrganizationDormant({ activity_at: null }, now), false);
 });

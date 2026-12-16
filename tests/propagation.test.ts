@@ -115,8 +115,8 @@ Deno.test("the rule and transaction id namespaces are disjoint", () => {
   // `propagation/ids.ts` states this, and callers rely on it: `logPropagation` and
   // `logTransactionPropagation` take different id namespaces, and an id that is
   // both would resolve in either function by accident rather than by intent.
-  const txIds = new Set(transactions.map((t) => t.id as string));
-  const both = rules.map((r) => r.id as string).filter((id) => txIds.has(id));
+  const txIds = new Set<string>(transactions.map((t) => t.id));
+  const both = rules.map((r) => r.id).filter((id) => txIds.has(id));
   assertEquals(both, [], `ids used as BOTH a rule and a transaction: ${both.join(", ")}`);
 });
 
@@ -282,6 +282,7 @@ Deno.test("every declared field path resolves against its endpoint's schema", ()
     for (const side of ["source", "target"] as const) {
       const collection = rule[side];
       if (collection === "*" || collection === "orders/documents") continue;
+      // cast: indexing the schema barrel by a rule's collection name
       const schema = (schemas as Record<string, z.ZodType>)[collection];
       if (!schema) {
         offenders.push(`${rule.id} ${side}: no schema registered for "${collection}"`);
@@ -499,7 +500,7 @@ Deno.test("a rule's stated side agrees with the sided collections it names", () 
   const wrong = rules
     .filter((r) => r.side !== undefined)
     .filter((r) => {
-      const of = SIDE_OF_COLLECTION as Readonly<Record<string, Side | undefined>>;
+      const of: Readonly<Record<string, Side | undefined>> = SIDE_OF_COLLECTION;
       return [r.source, r.target].some((c) => of[c] !== undefined && of[c] !== r.side);
     })
     .map((r) => r.id);
@@ -545,6 +546,6 @@ const PAYABLE_TRANSACTION_REASONS: Readonly<Record<string, string>> = {
 };
 
 Deno.test("every payable-named transaction states why it has no receivable twin (ruling 49)", () => {
-  const named = transactions.map((t) => t.id as string).filter((id) => /purchase/.test(id)).sort();
+  const named = transactions.map((t) => t.id).filter((id) => /purchase/.test(id)).sort();
   assertEquals(named, Object.keys(PAYABLE_TRANSACTION_REASONS).sort());
 });

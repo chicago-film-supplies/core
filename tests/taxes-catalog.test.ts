@@ -59,7 +59,7 @@ const refused = (schema: { safeParse(v: unknown): { success: boolean } }, doc: u
 // ── vocabulary ─────────────────────────────────────────────────────────
 
 Deno.test("TAX_JURISDICTIONS: every live registration can levy a tax", () => {
-  for (const j of COLLECTING_JURISDICTIONS) assertEquals(TAX_JURISDICTIONS.includes(j as never), true);
+  for (const j of COLLECTING_JURISDICTIONS) assertEquals(TAX_JURISDICTIONS.some((t) => t === j), true);
 });
 
 Deno.test("TAX_JURISDICTIONS: a CLOSED registration still levies — paxton's codes outlive its derivation", () => {

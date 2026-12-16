@@ -7,6 +7,8 @@
  * it closed rather than restating the happy path.
  */
 import { assertEquals } from "@std/assert";
+import { fid } from "./helpers/ids.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
 import {
   deriveInvoiceStatus,
   computeInvoiceItemPaths,
@@ -20,9 +22,12 @@ import { seedLineCounts } from "../src/utils/price-document.ts";
 import { businessDayWindows, FIVE_DAY_WEEK, FIXED, tier } from "./helpers/formulas.ts";
 import { cardNextStatus, cardStatusOptions, isCardFieldLocked, isEventCard } from "../src/utils/cards.ts";
 import {
+  ComponentSchema,
   type Card,
+  type DocSourceType,
   deriveCreditStatus,
   type Movement,
+  type MovementServiceType,
   MOVEMENT_KINDS,
   movementKindLadder,
   takeBackReasonsFor,
@@ -32,7 +37,7 @@ import { buildDocumentTaxContext } from "../src/utils/taxes.ts";
 import { type ComponentDraft, normalizeAuthoredComponents } from "../src/utils/products.ts";
 import { derivedProjectOf, isOrgDerived } from "../src/utils/organizations.ts";
 import { type RebookLine, rebookProblems } from "../src/utils/custody.ts";
-import { documentRenderRows, getGroupPath, itemDividers, ORDER_ITEM_LEVELS, type StructuralItem } from "../src/utils/orders.ts";
+import { documentRenderRows, getGroupPath, itemDividers, ORDER_ITEM_LEVELS, type LineItem, type StructuralItem } from "../src/utils/orders.ts";
 
 // ── Row 1: credit status (both sides, ruling 34 Q1 / ruling 103) ──────────────
 
@@ -80,14 +85,15 @@ Deno.test("row 2: a negative bucket is NOT part paid — status keeps its `> 0`"
 
 Deno.test("row 3: for [O, A, G, X, B, Y], Y sits in destination B with NO group", () => {
   // The manager's invoice copy walked past destination B and put Y in G.
+  const row = (uid: string, type: InvoiceItem["type"]): InvoiceItem => ({ uid, name: uid, type, path: [] });
   const items = computeInvoiceItemPaths([
-    { uid: "O", type: "order" },
-    { uid: "A", type: "destination" },
-    { uid: "G", type: "group" },
-    { uid: "X", type: "rental" },
-    { uid: "B", type: "destination" },
-    { uid: "Y", type: "rental" },
-  ] as unknown as InvoiceItem[]);
+    row("O", "order"),
+    row("A", "destination"),
+    row("G", "group"),
+    row("X", "rental"),
+    row("B", "destination"),
+    row("Y", "rental"),
+  ]);
   const y = items.find((i) => i.uid === "Y")!;
   assertEquals(itemDividers(y, items, INVOICE_ITEM_LEVELS), {
     order: "O",
@@ -110,15 +116,15 @@ Deno.test("row 3: for [O, A, G, X, B, Y], Y sits in destination B with NO group"
 });
 
 Deno.test("row 3: a component reports its parent product and the parent's path", () => {
-  const items = [
-    { uid: "A", type: "destination", path: ["A"] },
-    { uid: "G", type: "group", path: ["A", "G"] },
-    { uid: "K", type: "rental", path: ["A", "G", "K"] },
-    { uid: "C", type: "rental", path: ["A", "G", "K", "C"] },
-  ] as StructuralItem[];
+  const items: LineItem[] = [
+    { uid: "A", name: "A", type: "destination", path: ["A"] },
+    { uid: "G", name: "G", type: "group", path: ["A", "G"] },
+    { uid: "K", name: "K", type: "rental", path: ["A", "G", "K"] },
+    { uid: "C", name: "C", type: "rental", path: ["A", "G", "K", "C"] },
+  ];
   const c = itemDividers(items[3], items, ORDER_ITEM_LEVELS);
   assertEquals(c, { destination: "A", group: "G", product: "K", productPath: ["A", "G", "K"] });
-  assertEquals(getGroupPath(items as never, 3), c);
+  assertEquals(getGroupPath(items, 3), c);
 });
 
 // ── Row 4: formatRate ────────────────────────────────────────────────
@@ -148,7 +154,7 @@ Deno.test("row 5: a 2+ window pair seeds its METERED counts, joined by divider p
   const items = [
     { uid: "B", type: "destination", path: ["B"] },
     { uid: "A", type: "destination", path: ["A"] },
-  ] as StructuralItem[];
+  ] satisfies StructuralItem[];
   // `destinations[]` is in a different order from the dividers: a positional
   // join would read B's windows for A.
   const destinations = [
@@ -167,20 +173,20 @@ Deno.test("row 5: a 2+ window pair seeds its METERED counts, joined by divider p
 // ── Row 6: card locks and status options ─────────────────────────────
 
 Deno.test("row 6: a status lock offers NO status, where the manager offered all six", () => {
-  const card = { locked: ["status"], status: "active" } as Pick<Card, "locked" | "status">;
+  const card: Pick<Card, "locked" | "status"> = { locked: ["status"], status: "active" };
   assertEquals(cardStatusOptions(card), []);
   assertEquals(cardNextStatus(card), null);
   assertEquals(isCardFieldLocked(card, "status"), true);
 });
 
 Deno.test("row 6: status_auto narrows to current + blocked; all_day rides the dates lock", () => {
-  const auto = { locked: ["status_auto"], status: "active" } as Pick<Card, "locked" | "status">;
+  const auto: Pick<Card, "locked" | "status"> = { locked: ["status_auto"], status: "active" };
   assertEquals(cardStatusOptions(auto), ["active", "blocked"]);
   assertEquals(cardNextStatus(auto), "blocked");
   assertEquals(isCardFieldLocked(auto, "status"), false);
   assertEquals(cardStatusOptions({ ...auto, status: "blocked" }), ["blocked"]);
   assertEquals(cardNextStatus({ ...auto, status: "blocked" }), null);
-  const dated = { locked: ["dates"] } as Pick<Card, "locked">;
+  const dated: Pick<Card, "locked"> = { locked: ["dates"] };
   assertEquals(isCardFieldLocked(dated, "all_day"), true);
   assertEquals(isCardFieldLocked(dated, "subject"), false);
   assertEquals(cardStatusOptions({ locked: [], status: "draft" }).length, 6);
@@ -188,24 +194,24 @@ Deno.test("row 6: status_auto narrows to current + blocked; all_day rides the da
 });
 
 Deno.test("row 6: an event card is sourced from a fulfillment; an orders source marks nothing", () => {
-  assertEquals(isEventCard({ sources: [{ collection: "fulfillments", uid: "F" }] } as Pick<Card, "sources">), true);
-  assertEquals(isEventCard({ sources: [{ collection: "orders", uid: "O" }] } as unknown as Pick<Card, "sources">), false);
+  assertEquals(isEventCard({ sources: [{ collection: "fulfillments", uid: "F" }] }), true);
+  assertEquals(isEventCard({ sources: [{ collection: "orders", uid: "O" }] }), false);
 });
 
 // ── Row 7: document tax context ──────────────────────────────────────
 
 Deno.test("row 7: exemption is sticky from either side, and a pair keeps its join key", () => {
-  const base = { origin: "IL-CHICAGO" as never, catalog: {} as never, asOf: "2026-10-01T00:00:00.000-05:00" };
+  const base = { origin: "chicago" as const, catalog: { codes: [], rates: [], classes: [] }, asOf: "2026-10-01T00:00:00.000-05:00" };
   const exemptOrg = buildDocumentTaxContext({
     ...base,
     organization: { tax_exempt: true },
     documentExempt: false,
-    destinations: [{ uid: "P1", delivery: undefined } as never],
+    destinations: [{ uid: "P1", delivery: undefined }],
   });
   // `doc ?? org` would un-exempt here.
   assertEquals(exemptOrg.exempt, true);
-  assertEquals((exemptOrg.destinations[0] as { uid: string }).uid, "P1");
-  assertEquals((exemptOrg.destinations[0] as { jurisdiction: unknown }).jurisdiction, null);
+  assertEquals(exemptOrg.destinations[0]?.uid, "P1");
+  assertEquals(exemptOrg.destinations[0]?.jurisdiction, null);
   // The manager passes a missing snapshot; it degrades to no claim, not exempt.
   const bare = buildDocumentTaxContext({ ...base, organization: null, destinations: undefined });
   assertEquals([bare.exempt, bare.organizationClaim, bare.destinations], [false, null, []]);
@@ -213,7 +219,8 @@ Deno.test("row 7: exemption is sticky from either side, and a pair keeps its joi
 
 // ── Row 8: standalone reversal ───────────────────────────────────────
 
-const reclassHalf = (uid: string, type: "reclass_out" | "reclass_in", partner: string) => ({
+type ReclassHalf = Pick<Movement, "uid" | "type" | "sources" | "reverses">;
+const reclassHalf = (uid: string, type: "reclass_out" | "reclass_in", partner: string): ReclassHalf => ({
   uid,
   type,
   reverses: null,
@@ -221,7 +228,7 @@ const reclassHalf = (uid: string, type: "reclass_out" | "reclass_in", partner: s
     { collection: "transactions", uid: partner, label: "reclass counterpart" },
     { collection: "products", uid: "P-twin", label: "Twin" },
   ],
-}) as unknown as Movement;
+});
 
 Deno.test("row 8: a reclass half refuses with reclass_pair, naming its counterpart", () => {
   // Neither deleted copy refused it; reversing one half double-counts.
@@ -232,10 +239,10 @@ Deno.test("row 8: a reclass half refuses with reclass_pair, naming its counterpa
 Deno.test("row 8: the seven older classes, and a shelf write-off stays reversible", () => {
   assertEquals(standaloneReversalRefusal({ type: "count_open" }), { code: "count_boundary" });
   assertEquals(standaloneReversalRefusal({ type: "unenroll" }), { code: "roster_boundary" });
-  assertEquals(standaloneReversalRefusal({ type: "check_out" as never, uid_booking: "B" }), { code: "booking", uid: "B" });
+  assertEquals(standaloneReversalRefusal({ type: "check_out", uid_booking: "B" }), { code: "booking", uid: "B" });
   // The STORED ladder picks the lever (ruling 222: the merged type cannot say
   // it): an inbound booking's movement is never pointed at PUT /bookings (7a, C3).
-  const po = [{ collection: "purchases", uid: "PO" }] as never;
+  const po: DocSourceType[] = [{ collection: "purchases", uid: "PO" }];
   for (const code of ["purchase", "subrent_in", "subrent_out", "put_away", "receive_flag", "purchase_undo"] as const) {
     assertEquals(
       standaloneReversalRefusal({ type: MOVEMENT_KINDS[code].type, ladder: movementKindLadder(code), uid_booking: "IB", sources: po }),
@@ -254,7 +261,7 @@ Deno.test("row 8: the seven older classes, and a shelf write-off stays reversibl
       type: "rented_out",
       ladder: "inbound",
       uid_booking: "IB",
-      sources: [{ collection: "purchases", uid: "PO" }, { collection: "out-of-service", uid: "R" }] as never,
+      sources: [{ collection: "purchases", uid: "PO" }, { collection: "out-of-service", uid: "R" }],
     }),
     { code: "out_of_service", uid: "R" },
   );
@@ -264,7 +271,7 @@ Deno.test("row 8: the seven older classes, and a shelf write-off stays reversibl
       type: "rented_in",
       ladder: "inbound",
       uid_booking: "IB",
-      sources: [{ collection: "purchases", uid: "PO" }, { collection: "out-of-service", uid: "R" }] as never,
+      sources: [{ collection: "purchases", uid: "PO" }, { collection: "out-of-service", uid: "R" }],
     }),
     { code: "out_of_service", uid: "R" },
   );
@@ -274,8 +281,8 @@ Deno.test("row 8: the seven older classes, and a shelf write-off stays reversibl
   assertEquals(
     standaloneReversalRefusal({
       type: "rented_out",
-      sources: [{ collection: "purchases", uid: "PO" }, { collection: "out-of-service", uid: "R" }] as never,
-      lines: [{ location: { from: { collection: "locations", uid: "L" }, to: null } }] as never,
+      sources: [{ collection: "purchases", uid: "PO" }, { collection: "out-of-service", uid: "R" }],
+      lines: [{ quantity: 1, location: { from: { collection: "locations", uid: "L" }, to: null } }],
       service: { from: "damaged", to: null },
     }),
     { code: "out_of_service", uid: "R" },
@@ -283,27 +290,28 @@ Deno.test("row 8: the seven older classes, and a shelf write-off stays reversibl
   assertEquals(
     standaloneReversalRefusal({
       type: "return_to_service",
-      lines: [{ location: { from: { collection: "out-of-service", uid: "R" }, to: null } }] as never,
+      lines: [{ quantity: 1, location: { from: { collection: "out-of-service", uid: "R" }, to: null } }],
     }),
     { code: "out_of_service", uid: "R" },
   );
-  const oos = (uids: string[]) => uids.map((uid) => ({ collection: "out-of-service", uid })) as never;
+  const oos = (uids: string[]): DocSourceType[] => uids.map((uid) => ({ collection: "out-of-service", uid }));
+  const service: MovementServiceType = { from: "damaged", to: null };
   assertEquals(
-    standaloneReversalRefusal({ type: "transfer", service: {} as never, sources: oos(["R1", "R2"]) }),
+    standaloneReversalRefusal({ type: "transfer", service, sources: oos(["R1", "R2"]) }),
     { code: "oos_split", uid: "R1", uids: ["R1", "R2"] },
   );
   assertEquals(
-    standaloneReversalRefusal({ type: "transfer", service: {} as never, sources: oos(["R1"]) }),
+    standaloneReversalRefusal({ type: "transfer", service, sources: oos(["R1"]) }),
     { code: "oos_flagged_transfer", uid: "R1" },
   );
   assertEquals(
-    standaloneReversalRefusal({ type: "write_off", service: {} as never, sources: oos(["R1"]) }),
+    standaloneReversalRefusal({ type: "write_off", service, sources: oos(["R1"]) }),
     { code: "oos_flagged", uid: "R1" },
   );
   assertEquals(
     standaloneReversalRefusal({
       type: "write_off",
-      lines: [{ location: { from: { collection: "locations", uid: "L" }, to: null } }] as never,
+      lines: [{ quantity: 1, location: { from: { collection: "locations", uid: "L" }, to: null } }],
     }),
     null,
   );
@@ -320,7 +328,7 @@ Deno.test("row 8: a reclass pair reverses its IN half first, from either end", (
   assertEquals(reclassPairReversal(out, reclassHalf("IN", "reclass_out", "OUT")), { refusal: "not_a_pair" });
   assertEquals(reclassPairReversal({ ...out, reverses: "Z" }, inn), { refusal: "is_reversal" });
   assertEquals(
-    reclassPairReversal({ ...out, type: "transfer" } as Movement, inn),
+    reclassPairReversal({ ...out, type: "transfer" }, inn),
     { refusal: "not_reclass" },
   );
 });
@@ -328,18 +336,18 @@ Deno.test("row 8: a reclass pair reverses its IN half first, from either end", (
 // ── Row 9: component authoring ───────────────────────────────────────
 
 Deno.test("row 9: zero-priced siblings sort first, so the optimistic order is the server's", () => {
-  const draft = (uid: string, extra: Partial<ComponentDraft> = {}) =>
-    ({ uid, path: [uid], quantity: 1, ...extra }) as unknown as ComponentDraft;
+  const draft = (uid: string, extra: Partial<ComponentDraft> = {}): ComponentDraft =>
+    getTestDoc(ComponentSchema, { uid: fid(uid), path: [fid(uid)], type: "sale", quantity: 1, ...extra });
   const input = [draft("A"), draft("B", { zero_priced: true }), draft("C", { inclusion_type: "optional", quantity: 3 })];
   const out = normalizeAuthoredComponents(input);
-  assertEquals(out.map((c) => c.uid), ["B", "A", "C"]);
+  assertEquals(out.map((c) => c.uid), [fid("B"), fid("A"), fid("C")]);
   assertEquals(out.map((c) => [c.zero_priced, c.inclusion_type, c.quantity, c.price_overridden]), [
     [true, "default", 1, []],
     [false, "default", 1, []],
     [false, "optional", 0, []],
   ]);
   // The input is not reordered.
-  assertEquals(input.map((c) => c.uid), ["A", "B", "C"]);
+  assertEquals(input.map((c) => c.uid), [fid("A"), fid("B"), fid("C")]);
 });
 
 // ── Row 10: derived org nodes ────────────────────────────────────────
@@ -350,12 +358,13 @@ Deno.test("row 10: a derived node is read off its OWN segment; its project is fo
   const def = { uid: "D", path: [seg("R"), seg("D", true)] };
   const proj = { uid: "P", path: [seg("R"), seg("P")] };
   const grand = { uid: "G", path: [seg("R"), seg("P"), seg("G", true)] };
-  assertEquals([root, def, proj].map((n) => isOrgDerived(n as never)), [false, true, false]);
+  assertEquals([root, def, proj].map((n) => isOrgDerived(n)), [false, true, false]);
   // An index-sourced segment carries no `derived`, so reads false.
-  assertEquals(isOrgDerived({ path: [{ uid: "R", name: "R" }] } as never), false);
+  // @ts-expect-error an index-sourced segment legitimately lacks the required `derived`
+  assertEquals(isOrgDerived({ path: [{ uid: "R", name: "R" }] }), false);
   assertEquals(isOrgDerived(null), false);
-  assertEquals(derivedProjectOf([root, proj, def, grand] as never[], "R"), def as never);
-  assertEquals(derivedProjectOf([root, proj, grand] as never[], "R"), null);
+  assertEquals(derivedProjectOf([root, proj, def, grand], "R"), def);
+  assertEquals(derivedProjectOf([root, proj, grand], "R"), null);
 });
 
 // ── Row 11: document render rows ─────────────────────────────────────
@@ -406,9 +415,9 @@ const bookingOut = (out: number, unitsOut: number[] | null = null) =>
   new Map([["bA", {
     uid: "bA",
     name: "Chair",
-    breakdown: { held: out } as never,
+    breakdown: { held: out },
     quantity_ordered: out,
-    units: unitsOut === null ? null : { held: unitsOut } as never,
+    units: unitsOut === null ? null : { held: unitsOut },
   }]]);
 
 Deno.test("row 12: an order row of 10 the warehouse holds 8 of refuses — the manager allowed it", () => {

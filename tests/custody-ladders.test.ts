@@ -135,8 +135,11 @@ Deno.test("CUSTODY_LADDERS: inbound ownership, terminality, live keys, closure a
 Deno.test("CUSTODY_LADDERS: every ruled answer names a real fixture cell and DIFFERS from what C1 froze", () => {
   // An entry that agrees with the fixture has outlived its ruling; one naming no cell reads nothing.
   for (const [key, { answers }] of Object.entries(RULED)) {
-    const [ladder, type, shape] = key.split(":") as ["outbound" | "inbound", string, string];
-    const cell = FIXTURE[ladder][type]?.[shape] as unknown as Record<string, unknown> | undefined;
+    const [ladderKey, type, shape] = key.split(":");
+    const ladder = BOOKING_LADDERS.find((l) => l === ladderKey);
+    assert(ladder !== undefined, `${key} names no ladder`);
+    const found = FIXTURE[ladder][type]?.[shape];
+    const cell: Record<string, unknown> | undefined = found === undefined ? undefined : { ...found };
     assert(cell !== undefined, `${key} names no fixture cell`);
     for (const [field, value] of Object.entries(answers)) {
       if (field === "offers_added") continue;
@@ -182,7 +185,7 @@ Deno.test("CUSTODY_LADDERS: every stage's label is the ladder's stage label", ()
 Deno.test("CUSTODY_LADDERS: building_place is in PLACE_KINDS and contains today's place kinds for every key mapped to it", () => {
   const check = (ladder: "outbound" | "inbound", key: string, stage: CustodyStage, old: readonly string[]) => {
     const place = CUSTODY_LADDERS[ladder].stages[stage].building_place;
-    for (const k of old) assert(place.includes(k as typeof place[number]), `${ladder} ${key} → ${stage}: ${k} not in [${place}]`);
+    for (const k of old) assert(place.some((p) => p === k), `${ladder} ${key} → ${stage}: ${k} not in [${place}]`);
   };
   for (const key of CUSTODY_STAGES) check("outbound", key, key, CUSTODY_PLACE_KINDS[key]);
   for (const key of CUSTODY_STAGES) check("inbound", key, key, INBOUND_CUSTODY_PLACE_KINDS[key]);
@@ -190,7 +193,7 @@ Deno.test("CUSTODY_LADDERS: building_place is in PLACE_KINDS and contains today'
     for (const stage of CUSTODY_STAGES) {
       const place = CUSTODY_LADDERS[ladder].stages[stage].building_place;
       assert(place.length > 0, `${ladder} ${stage}: no place`);
-      for (const k of place) assert((PLACE_KINDS as readonly string[]).includes(k), `${ladder} ${stage}: ${k}`);
+      for (const k of place) assert(PLACE_KINDS.some((p) => p === k), `${ladder} ${stage}: ${k}`);
     }
   }
 });
@@ -204,7 +207,7 @@ Deno.test("CUSTODY_LADDERS: off-chain stages state closure and origin; chain sta
   for (const ladder of BOOKING_LADDERS) {
     for (const stage of CUSTODY_STAGES) {
       const e = CUSTODY_LADDERS[ladder].stages[stage];
-      const onChain = (LADDER_CHAIN as readonly string[]).includes(stage);
+      const onChain = LADDER_CHAIN.some((c) => c === stage);
       assertEquals(e.closes === null, onChain, `${ladder} ${stage} closes`);
       assertEquals(e.origin === null, onChain, `${ladder} ${stage} origin`);
       assertEquals(e.reason === null, onChain, `${ladder} ${stage} reason`);

@@ -158,6 +158,7 @@ export function migrateLegacyTaxCatalog(
     const code: TaxCode = {
       ...identity(prior),
       name,
+      // cast: the legacy row states the jurisdiction as a string
       jurisdiction: first.jurisdiction as TaxJurisdictionType,
       type: first.type,
       xero_account_code: first.xero_account_code ?? null,
@@ -188,6 +189,7 @@ export function migrateLegacyTaxCatalog(
   });
 
   // ── classes ──
+  // cast: item_types is a closed union; the key is a product-type name by construction
   const listing = (key: string) => [...new Set(migrated.filter((t) => t.item_types.includes(key as never)).map((t) => codeUidByName.get(t.name)!))];
   const explicitOnly = [...groups].filter(([, rows]) => rows.every((r) => r.item_types.length === 0)).map(([name]) => codeUidByName.get(name)!);
   if (explicitOnly.length > 1) {
@@ -201,7 +203,7 @@ export function migrateLegacyTaxCatalog(
     [MIGRATED_TAX_CLASSES.rental, listing("rental"), ["rental"]],
     [MIGRATED_TAX_CLASSES.sale, listing("sale"), ["sale"]],
     ...(explicitOnly.length === 1
-      ? [[MIGRATED_TAX_CLASSES.bottled, [...listing("sale"), explicitOnly[0]], []] as [string, string[], ProductTypeType[]]]
+      ? [[MIGRATED_TAX_CLASSES.bottled, [...listing("sale"), explicitOnly[0]], []] as [string, string[], ProductTypeType[]]] // cast: tuple literal widens; the shape is the catalog row
       : []),
     [MIGRATED_TAX_CLASSES.replacement, listing("replacement"), ["replacement"]],
     [MIGRATED_TAX_CLASSES.none, [], ["service", "surcharge", "transaction_fee"]],

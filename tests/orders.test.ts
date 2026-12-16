@@ -89,14 +89,14 @@ import type {
   BookingBreakdown,
   OrderStatusType,
 } from "../src/schemas/mod.ts";
-import type { PackingListItem } from "../src/utils/orders.ts";
-import { orderLine } from "./helpers/lines.ts";
+import type { ConsolidatedItem, PackingListItem } from "../src/utils/orders.ts";
+import { orderDestination, orderGroup, orderLine } from "./helpers/lines.ts";
 
 const lineItemBase = orderLine();
 const priceBase = lineItemBase.price;
 // A fee is an ORDINARY line item — same base, same price shape. It differs only
 // in `type` and in `price.formula`, which is the whole point of the collapse.
-const feeItemBase = { ...lineItemBase, type: "transaction_fee" } as Record<string, unknown>;
+const feeItemBase = { ...lineItemBase, type: "transaction_fee" } as const;
 
 const TAXES: Tax[] = [
   { uid: "chi-rental-tax", name: "Chicago Rental Tax", rate: 15, type: "percent" },
@@ -117,9 +117,10 @@ function makeItem(
     ...overrides,
     price: {
       ...priceBase,
-      ...legacyPrice({ base_cents: 10000, chargeable_days: 5, ...priceOverrides }),
+      // cast: `legacyPrice` returns an open record (shared with five other files); its keys are the price's
+      ...legacyPrice({ base_cents: 10000, chargeable_days: 5, ...priceOverrides }) as Partial<PriceObject>,
     },
-  } as unknown as LineItem;
+  };
 }
 
 // The re-derivation these tests pin lives on only as the audit oracle
@@ -137,16 +138,27 @@ function makeFeeItem(
   feeOverrides: Record<string, unknown> = {},
 ): LineItem {
   return {
-    uid: "cc-fee-product",
     ...feeItemBase,
     name: "Credit Card Processing Fee",
     quantity: 1,
     ...overrides,
     price: {
       ...priceBase,
-      ...legacyPrice({ formula: "percent_of_total", base_percent: 3, ...feeOverrides }),
+      // cast: `legacyPrice` returns an open record (shared with five other files); its keys are the price's
+      ...legacyPrice({ formula: "percent_of_total", base_percent: 3, ...feeOverrides }) as Partial<PriceObject>,
     },
-  } as unknown as LineItem;
+  };
+}
+
+/** The expanded (non-consolidated) rows of a packing list, each of which carries a `group_name`. */
+function expanded(rows: PackingListItem[] | ConsolidatedItem[]): PackingListItem[] {
+  return rows.filter((row): row is PackingListItem => "group_name" in row);
+}
+
+/** An item with its `price` removed, which is how a line is short of money. */
+function withoutPrice(item: LineItem): LineItem {
+  const { price: _price, ...rest } = item;
+  return rest;
 }
 
 // ── isPriceableItem ──────────────────────────────────────────────
@@ -156,15 +168,15 @@ Deno.test("isPriceableItem returns true for rental with price", () => {
 });
 
 Deno.test("isPriceableItem returns false for destination", () => {
-  assertEquals(isPriceableItem({ type: "destination" } as LineItem), false);
+  assertEquals(isPriceableItem(orderDestination("d1")), false);
 });
 
 Deno.test("isPriceableItem returns false for group", () => {
-  assertEquals(isPriceableItem({ type: "group" } as LineItem), false);
+  assertEquals(isPriceableItem(orderGroup("g1", "d1")), false);
 });
 
 Deno.test("isPriceableItem returns false without price", () => {
-  assertEquals(isPriceableItem({ type: "rental" } as LineItem), false);
+  assertEquals(isPriceableItem(withoutPrice(makeItem())), false);
 });
 
 Deno.test("isPriceableItem returns true for transaction fee with price", () => {
@@ -201,16 +213,17 @@ Deno.test("isTransactionFeeItem returns false for rental", () => {
  * environment.
  */
 Deno.test("isTransactionFeeItem returns false when quantity is absent — the type asserts it", () => {
-  const noQty = { ...makeFeeItem() } as Record<string, unknown>;
-  delete noQty.quantity;
-  assertEquals(isTransactionFeeItem(noQty as unknown as LineItem), false);
+  const { quantity: _quantity, ...noQty } = makeFeeItem();
+  assertEquals(isTransactionFeeItem(noQty), false);
 });
 
 Deno.test("isTransactionFeeItem returns false when quantity is not a number", () => {
-  assertEquals(isTransactionFeeItem({ ...makeFeeItem(), quantity: "1" } as unknown as LineItem), false);
+  // @ts-expect-error a string quantity is the malformed input under test
+  assertEquals(isTransactionFeeItem({ ...makeFeeItem(), quantity: "1" }), false);
   // `null` is what a STRUCTURAL line stores for quantity, and `typeof null` is
   // "object" — so this arm is the one the corpus actually exercises.
-  assertEquals(isTransactionFeeItem({ ...makeFeeItem(), quantity: null } as unknown as LineItem), false);
+  // @ts-expect-error a null quantity is the malformed input under test
+  assertEquals(isTransactionFeeItem({ ...makeFeeItem(), quantity: null }), false);
 });
 
 // ── isTransactionFeePricingItem (core#56) ────────────────────────
@@ -220,16 +233,16 @@ Deno.test("isTransactionFeePricingItem accepts an item with no uid, name or path
   // yet reaches the fee pricer without inventing identity fields. This is the
   // shape an api-cloudrun shim was faking until api-cloudrun#570 moved the fee
   // pricer here; `priceTransactionFeeLine` narrows through this predicate now.
-  const midConstruction = {
+  const midConstruction: PricingItem = {
     type: "transaction_fee",
     quantity: 1,
     price: { price_formula: null, rates: [], counts: [], base_percent: 3 },
   };
-  assertEquals(isTransactionFeePricingItem(midConstruction as unknown as PricingItem), true);
+  assertEquals(isTransactionFeePricingItem(midConstruction), true);
 });
 
 Deno.test("isTransactionFeePricingItem returns false for a pre-tax item", () => {
-  assertEquals(isTransactionFeePricingItem(makeItem() as PricingItem), false);
+  assertEquals(isTransactionFeePricingItem(makeItem()), false);
 });
 
 /**
@@ -238,30 +251,28 @@ Deno.test("isTransactionFeePricingItem returns false for a pre-tax item", () => 
  * with it unresolved is the expected case rather than a malformed document.
  */
 Deno.test("isTransactionFeePricingItem returns false when quantity is absent", () => {
-  const noQty = { ...makeFeeItem() } as Record<string, unknown>;
-  delete noQty.quantity;
-  assertEquals(isTransactionFeePricingItem(noQty as unknown as PricingItem), false);
+  const { quantity: _quantity, ...noQty } = makeFeeItem();
+  assertEquals(isTransactionFeePricingItem(noQty), false);
 });
 
 Deno.test("calculateTransactionFeeAmountCents refuses a quantity-less line with its own message", () => {
-  const noQty = { ...makeFeeItem({}, { formula: "fixed" }) } as Record<string, unknown>;
-  delete noQty.quantity;
+  const { quantity: _quantity, ...noQty } = makeFeeItem({}, { formula: "fixed" });
   assertThrows(
-    () => calculateTransactionFeeAmountCents(noQty as unknown as PricingItem, 100_000),
+    () => calculateTransactionFeeAmountCents(noQty, 100_000),
     Error,
     "not a transaction fee",
   );
 });
 
 Deno.test("calculateTransactionFeeAmountCents prices a PricingItem — no uid, name or path", () => {
-  const midConstruction = {
+  const midConstruction: PricingItem = {
     type: "transaction_fee",
     quantity: 1,
     price: { price_formula: null, rates: [], counts: [], base_percent: 3 },
   };
   // 3% of $1,000.00 = $30.00.
   assertEquals(
-    calculateTransactionFeeAmountCents(midConstruction as unknown as PricingItem, 100_000),
+    calculateTransactionFeeAmountCents(midConstruction, 100_000),
     3_000,
   );
 });
@@ -277,7 +288,7 @@ Deno.test("isPreTaxItem returns false for transaction fee", () => {
 });
 
 Deno.test("isPreTaxItem returns false for destination", () => {
-  assertEquals(isPreTaxItem({ type: "destination" } as LineItem), false);
+  assertEquals(isPreTaxItem(orderDestination("d1")), false);
 });
 
 /**
@@ -296,14 +307,15 @@ Deno.test("isPreTaxItem returns false for destination", () => {
  * the corpus actually contains.
  */
 Deno.test("isPreTaxItem returns false when quantity is absent — the type asserts it", () => {
-  const noQty = { ...makeItem() } as Record<string, unknown>;
-  delete noQty.quantity;
-  assertEquals(isPreTaxItem(noQty as unknown as LineItem), false);
+  const { quantity: _quantity, ...noQty } = makeItem();
+  assertEquals(isPreTaxItem(noQty), false);
 });
 
 Deno.test("isPreTaxItem returns false when quantity is not a number", () => {
-  assertEquals(isPreTaxItem({ ...makeItem(), quantity: "2" } as unknown as LineItem), false);
-  assertEquals(isPreTaxItem({ ...makeItem(), quantity: null } as unknown as LineItem), false);
+  // @ts-expect-error a string quantity is the malformed input under test
+  assertEquals(isPreTaxItem({ ...makeItem(), quantity: "2" }), false);
+  // @ts-expect-error a null quantity is the malformed input under test
+  assertEquals(isPreTaxItem({ ...makeItem(), quantity: null }), false);
 });
 
 /**
@@ -314,16 +326,14 @@ Deno.test("isPreTaxItem returns false when quantity is not a number", () => {
  * lying while making the replacement path honest.
  */
 Deno.test("isPreTaxPricingItem returns false when quantity is absent", () => {
-  const noQty = { ...makeItem() } as Record<string, unknown>;
-  delete noQty.quantity;
-  assertEquals(isPreTaxPricingItem(noQty as unknown as PricingItem), false);
+  const { quantity: _quantity, ...noQty } = makeItem();
+  assertEquals(isPreTaxPricingItem(noQty), false);
 });
 
 Deno.test("calculateItemSubtotal refuses a quantity-less line instead of returning null money", () => {
-  const noQty = { ...makeItem() } as Record<string, unknown>;
-  delete noQty.quantity;
+  const { quantity: _quantity, ...noQty } = makeItem();
   assertThrows(
-    () => calculateItemSubtotal(noQty as unknown as PricingItem),
+    () => calculateItemSubtotal(noQty),
     Error,
     "not priceable",
   );
@@ -858,7 +868,7 @@ Deno.test("getTotalDiscountCents sums all item discounts", () => {
 Deno.test("getTotalDiscountCents skips non-priceable items", () => {
   const items = [
     makeItem({}, { discount: { rate: 10, type: "percent", amount_cents: 0 } }),
-    { type: "destination" } as LineItem,
+    orderDestination("d1"),
   ];
   assertEquals(oracleDiscountCents(items), 1000);
 });
@@ -1499,7 +1509,7 @@ Deno.test("🔴 the non-composition core#80 names: dividers are STRIPPED, so gro
   const [group] = groupByDestination(items, []);
   assertEquals(group.packing_list_delivery.length, 1, "the divider is stripped");
 
-  const composed = buildPackingList(group.packing_list_delivery) as PackingListItem[];
+  const composed = expanded(buildPackingList(group.packing_list_delivery));
   assertEquals(composed.length, 1, "the row survives — which is what makes it silent");
   assertEquals(composed[0].group_name, null, "…and its heading does not");
 });
@@ -1513,7 +1523,7 @@ Deno.test("buildPackingListForLeg preserves group_name where the composed call l
     makeItem({ uid: "p1", type: "rental", name: "Round Table", path: ["d1", "g1", "p1"] }),
   ];
   const [group] = groupByDestination(items, []);
-  const result = buildPackingListForLeg(group.items, "delivery") as PackingListItem[];
+  const result = expanded(buildPackingListForLeg(group.items, "delivery"));
   assertEquals(result.length, 1);
   assertEquals(result[0].group_name, "Tables");
   assertEquals(result[0].uid, "p1");
@@ -1529,8 +1539,8 @@ Deno.test("🔴 the two legs admit DIFFERENT line sets — a sale does not come 
     makeItem({ uid: "p1", type: "rental", name: "Round Table", path: ["d1", "g1", "p1"] }),
     makeItem({ uid: "p2", type: "sale", name: "Tablecloth", path: ["d1", "g1", "p2"] }),
   ];
-  const delivery = buildPackingListForLeg(items, "delivery") as PackingListItem[];
-  const collection = buildPackingListForLeg(items, "collection") as PackingListItem[];
+  const delivery = expanded(buildPackingListForLeg(items, "delivery"));
+  const collection = expanded(buildPackingListForLeg(items, "collection"));
 
   assertEquals(delivery.map((i) => i.uid), ["p1", "p2"], "delivery takes rental + sale");
   assertEquals(collection.map((i) => i.uid), ["p1"], "collection takes rental only");
@@ -1549,13 +1559,13 @@ Deno.test("buildPackingListForLeg keeps the scoping and consolidation arms", () 
     makeItem({ uid: "p2", type: "rental", quantity: 2, path: ["d2", "g2", "p2"] }),
     makeItem({ uid: "p2", type: "rental", quantity: 3, path: ["d2", "g2", "p2b"] }),
   ];
-  const scoped = buildPackingListForLeg(items, "delivery", false, "d2") as PackingListItem[];
+  const scoped = expanded(buildPackingListForLeg(items, "delivery", false, "d2"));
   assertEquals(scoped.length, 2, "scoped to d2 only");
   assertEquals(scoped.every((i) => i.group_name === "Chairs"), true);
 
   const consolidated = buildPackingListForLeg(items, "delivery", true, "d2");
   assertEquals(consolidated.length, 1, "same uid folds to one row");
-  assertEquals((consolidated[0] as { quantity: number }).quantity, 5);
+  assertEquals(consolidated[0].quantity, 5);
 });
 
 Deno.test("buildPackingList scoped to destination", () => {
@@ -1781,7 +1791,8 @@ Deno.test("isSameAsDeliveryDestination still says false for a genuinely differen
 });
 
 Deno.test("isSameAsDeliveryDestination returns true when both null endpoints", () => {
-  const dest = { delivery: {}, collection: {} } as unknown as DestinationType;
+  // @ts-expect-error empty endpoint objects are deliberately under-specified
+  const dest: DestinationType = { delivery: {}, collection: {} };
   assertEquals(isSameAsDeliveryDestination(dest), true);
 });
 
@@ -1900,8 +1911,8 @@ Deno.test("getDestinationsLegend joins mixed pairs with ' / '", () => {
 // ── getDefaultChargeDays ────────────────────────────────────────
 
 Deno.test("getDefaultChargeDays returns null for missing dates", () => {
-  assertEquals(getDefaultChargeDays({} as OrderDatesType, []), null);
-  assertEquals(getDefaultChargeDays({ delivery_start: "2025-01-06T09:00:00Z" } as OrderDatesType, []), null);
+  assertEquals(getDefaultChargeDays({}, []), null);
+  assertEquals(getDefaultChargeDays({ delivery_start: "2025-01-06T09:00:00Z" }, []), null);
 });
 
 Deno.test("getDefaultChargeDays returns chargeable days", () => {
@@ -2746,6 +2757,7 @@ Deno.test("getItemSubtreeRange handles invoice-style paths prefixed with order u
 // ── deriveOrderDateEnvelope / buildQueryByDates ──────────────────
 
 function fsTs(seconds: number): FirestoreTimestampType {
+  // cast: a bare {seconds, nanoseconds} on purpose; `tsAt` adds methods that break the deep-equality asserts
   return { seconds, nanoseconds: 0 } as FirestoreTimestampType;
 }
 
@@ -3082,13 +3094,14 @@ Deno.test("getTransactionFeeTotals derives rate/type from the price, identity fr
 Deno.test("ITEM_CONTRACTS covers every item type, and the derived lists agree", () => {
   // The compile-time assertions in `schemas/common.ts` already pin these; this is the
   // runtime companion, so a table edit that somehow type-checks still fails.
+  const contracts = Object.entries(ITEM_CONTRACTS);
   const contractKeys = Object.keys(ITEM_CONTRACTS).sort();
   assertEquals(contractKeys.length, 11, "nine receivable types, the payable `purchase` divider (one-document-model Phase 3) and the credit `billing` divider (ruling 107)");
 
-  const lines = contractKeys.filter((t) => ITEM_CONTRACTS[t as ItemTypeType].kind === "line").sort();
+  const lines = contracts.filter(([, c]) => c.kind === "line").map(([t]) => t).sort();
   assertEquals(lines, [...DOC_LINE_ITEM_TYPES].sort());
 
-  const fulfillable = contractKeys.filter((t) => ITEM_CONTRACTS[t as ItemTypeType].fulfillable).sort();
+  const fulfillable = contracts.filter(([, c]) => c.fulfillable).map(([t]) => t).sort();
   assertEquals(fulfillable, [...FULFILLMENT_LINE_ITEM_TYPES].sort());
 
   // transaction_fee is a line, but not a fulfillable one — the whole reason
@@ -3103,8 +3116,9 @@ Deno.test("substitutable is rental and sale only — on both sides of a substitu
   // replacement-type product offered as an alternate for a rental line is the
   // fulfillment 1085 failure.
   assertEquals([...SUBSTITUTABLE_ITEM_TYPES].sort(), ["rental", "sale"]);
-  const fromTable = Object.keys(ITEM_CONTRACTS)
-    .filter((t) => ITEM_CONTRACTS[t as ItemTypeType].substitutable)
+  const fromTable = Object.entries(ITEM_CONTRACTS)
+    .filter(([, c]) => c.substitutable)
+    .map(([t]) => t)
     .sort();
   assertEquals(fromTable, ["rental", "sale"]);
 
@@ -3213,14 +3227,14 @@ Deno.test("PreTaxItemType and FromTotalItemType are the contract's pricing axis,
 
   // Runtime companion, same shape as the ITEM_CONTRACTS test above.
   const byPricing = (p: string) =>
-    Object.keys(ITEM_CONTRACTS).filter((t) => ITEM_CONTRACTS[t as ItemTypeType].pricing === p).sort();
+    Object.entries(ITEM_CONTRACTS).filter(([, c]) => c.pricing === p).map(([t]) => t).sort();
   assertEquals(byPricing("pre_tax"), [...preTax].sort());
   assertEquals(byPricing("from_total"), [...fromTotal].sort());
   assertEquals(byPricing("none"), ["billing", "destination", "group", "order", "purchase"]);
 });
 
 Deno.test("the three pricing predicates read the contract, not their own type lists", () => {
-  const price = { ...fixedPrice(1000), subtotal_cents: 1000, subtotal_discounted_cents: 1000, discount: null, taxes: [], total_cents: 1000 } as unknown as PriceObject;
+  const price: PriceObject = { ...fixedPrice(1000), subtotal_cents: 1000, subtotal_discounted_cents: 1000, discount: null, taxes: [], total_cents: 1000 };
   const at = (type: ItemTypeType): LineItem => ({ uid: "u", name: "n", type, path: ["u"], quantity: 1, price });
 
   for (const type of ["rental", "replacement", "sale", "service", "surcharge"] as const) {
@@ -3244,7 +3258,8 @@ Deno.test("the three pricing predicates read the contract, not their own type li
   // the value comes from outside the type system. It still arrives that way in
   // practice: these items are read off Firestore documents, and a stored doc can
   // hold a type this build has never heard of.
-  const unknownType = (t: string) => at(t as ItemTypeType);
+  // @ts-expect-error a type this build has never heard of is the input under test
+  const unknownType = (t: string) => at(t);
   assertEquals(isPriceableItem(unknownType("not_a_type")), false);
   assertEquals(isPreTaxItem(unknownType("not_a_type")), false);
   assertEquals(isTransactionFeeItem(unknownType("not_a_type")), false);
@@ -4092,7 +4107,7 @@ Deno.test("computeLineMoney — three arms, and the residual one throws by name"
     base_cents: 10_000,
     formula: "fixed",
     taxes: [{ uid: "chi-sales-tax" }],
-  }) as PricingItem;
+  });
   assertEquals(computeLineMoney(preTax, TAXES), calculateItemPrice(preTax, TAXES));
 
   const fee = flatFee(4_360, 1);
@@ -4116,7 +4131,10 @@ Deno.test("computeLineMoney — three arms, and the residual one throws by name"
 Deno.test("ORDER_DECLARED_PRICE_KEYS — equals the runtime schema's keys minus money and taxes_base", () => {
   // The `satisfies` checks the INTERFACE; this checks the SCHEMA, which the
   // `z.ZodType<…>` annotation hides from the type. Either can drift alone.
-  const shape = (OrderDocItemPrice as unknown as { shape: Record<string, unknown> }).shape;
+  if (!("shape" in OrderDocItemPrice) || typeof OrderDocItemPrice.shape !== "object" || OrderDocItemPrice.shape === null) {
+    throw new Error("OrderDocItemPrice is not an object schema");
+  }
+  const shape = OrderDocItemPrice.shape;
   const computed = new Set(["subtotal_cents", "subtotal_discounted_cents", "discount", "taxes", "total_cents", "taxes_base"]);
   assertEquals(
     Object.keys(shape).filter((k) => !computed.has(k)).sort(),

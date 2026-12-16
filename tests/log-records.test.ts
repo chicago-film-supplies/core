@@ -33,6 +33,7 @@ interface ZodInternalDef {
 }
 
 function getDef(node: z.ZodType): ZodInternalDef {
+  // cast: reading zod internals through the public type
   return (node as unknown as { _zod: { def: ZodInternalDef } })._zod.def;
 }
 
@@ -123,6 +124,7 @@ function exportedArmSchemas(): Map<string, z.ZodType> {
   const out = new Map<string, z.ZodType>();
   for (const [name, value] of Object.entries(LogMod)) {
     if (name === "LogRecordSchema" || !name.endsWith("LogRecordSchema")) continue;
+    // cast: the name filter guarantees an arm schema
     out.set(name, value as z.ZodType);
   }
   return out;
@@ -175,7 +177,7 @@ Deno.test("registryAsymmetries: a planted asymmetry in either direction is repor
     "an arm msg missing from the registry must be reported",
   );
   const stray = new Map(MSG_SCHEMA_REGISTRY);
-  stray.set("not_an_arm", LogMod.LogRecordSchema as z.ZodType);
+  stray.set("not_an_arm", LogMod.LogRecordSchema);
   assert(
     registryAsymmetries(arms, stray).some((p) => p.includes(`"not_an_arm"`)),
     "a registry entry with no exported arm must be reported",

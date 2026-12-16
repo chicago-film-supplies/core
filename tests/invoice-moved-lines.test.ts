@@ -10,21 +10,43 @@
  * Every expectation is written out by hand.
  */
 import { assert, assertEquals } from "@std/assert";
-import { FORMULAS, fdwPrice } from "./helpers/formulas.ts";
-import { invoiceLineInput } from "./helpers/lines.ts";
-import type { DocDestinationType, Invoice, InvoiceDocItemType, Order } from "../src/schemas/mod.ts";
+import { FORMULAS } from "./helpers/formulas.ts";
+import {
+  docDestination,
+  fdwOrderLine,
+  invoiceDestinationPair,
+  invoiceLineInput,
+  type LineOverrides,
+  orderDestination,
+  orderGroup,
+} from "./helpers/lines.ts";
+import { mockTimestamp } from "./helpers/timestamp.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
+import {
+  type DocDestinationType,
+  type Invoice,
+  type InvoiceDocItemType,
+  type InvoiceDocLineItemType,
+  type InvoiceDocOrderItemType,
+  InvoiceSchema,
+  isInvoiceLineItem,
+  type Order,
+  type OrderDocDestinationItemType,
+  type OrderDocGroupItemType,
+  type OrderDocItemType,
+  type OrderDocLineItemType,
+  OrderSchema,
+} from "../src/schemas/mod.ts";
 import { InvoiceDocLineItem, InvoiceItemInputLine } from "../src/schemas/mod.ts";
 import {
   buildOrderScopedItems,
   resyncInvoiceLines,
-  type InvoiceDestinationPair,
   type InvoiceItem,
   invoiceScopeDividersMatch,
   orderLineClaimIssues,
   orderLineClaims,
   syncOrderToInvoiceSelective,
 } from "../src/utils/invoices.ts";
-import type { LineItem } from "../src/utils/orders.ts";
 import type { AccountedInvoice } from "../src/utils/quantityAccounting.ts";
 import { computeDocumentDiffs, type DocumentDiffMap } from "../src/utils/documentDiff.ts";
 
@@ -38,55 +60,47 @@ const CSTAND = "ProdCstandAAAAAAAAAA";
 const TRIPOD = "ProdTripodAAAAAAAAAA";
 const ARM = "ProdArmAAAAAAAAAAAAA";
 
-function line(uid: string, path: string[], quantity = 1, baseCents = 1000): LineItem {
-  return {
-    uid, type: "rental", name: uid, description: "", quantity, path,
-    stock_method: "reserve", zero_priced: false, uid_tax_class: "TaxC1assDefau1tAAAAA",
-    ledger_account: 4000, // a product line states its account (ruling 205)
-    price: {
-      ...fdwPrice(baseCents, 5),
-      subtotal_cents: baseCents * quantity,
-      subtotal_discounted_cents: baseCents * quantity,
-      discount: null,
-      taxes: [],
-      total_cents: baseCents * quantity,
-      replacement_cents: 1000,
-    },
-  } as unknown as LineItem;
-}
-const dest = (uid: string): LineItem => ({ uid, type: "destination", name: "Venue", description: "", path: [uid] }) as unknown as LineItem;
-const group = (uid: string, name: string): LineItem =>
-  ({ uid, type: "group", name, description: "", path: [D, uid] }) as unknown as LineItem;
+const line = (uid: string, path: string[], quantity = 1, baseCents = 1000): OrderDocLineItemType => fdwOrderLine(uid, path, quantity, baseCents);
+const dest = (uid: string): OrderDocDestinationItemType => orderDestination(uid);
+const group = (uid: string, name: string): OrderDocGroupItemType => orderGroup(uid, D, { name });
 
 const X = [D, GRIP, CSTAND];
 const AT = [D, MISC, CSTAND];
 
 /** The order: Grip holds the C-stand ×4, Misc holds a tripod. */
-const orderItems = (cstand: Partial<LineItem> = {}): LineItem[] => [
+const orderItems = (cstand: LineOverrides<OrderDocLineItemType> = {}): OrderDocItemType[] => [
   dest(D),
   group(GRIP, "Grip"),
-  { ...line(CSTAND, X, 4), ...cstand },
+  fdwOrderLine(CSTAND, X, 4, 1000, cstand),
   group(MISC, "Misc"),
   line(TRIPOD, [D, MISC, TRIPOD]),
 ];
 
 const keys = (items: readonly { path: readonly string[] }[]) => items.map((it) => it.path.join("/"));
-const byKey = (items: readonly InvoiceDocItemType[], k: string[]) =>
-  items.find((it) => it.path.join("/") === [O, ...k].join("/")) as InvoiceItem | undefined;
-const pointer = (row: InvoiceItem | InvoiceDocItemType | undefined) => (row as InvoiceItem | undefined)?.path_source_item;
+const byKey = (items: readonly InvoiceDocItemType[], k: string[]): InvoiceDocLineItemType | undefined => {
+  const it = items.find((it) => it.path.join("/") === [O, ...k].join("/"));
+  return it && isInvoiceLineItem(it) ? it : undefined;
+};
+const pointer = (row: InvoiceDocItemType | undefined) => (row && isInvoiceLineItem(row) ? row.path_source_item : undefined);
+/** The projected LINE `uid`; throws on a divider or a miss, so a fixture cannot read the wrong row. */
+function lineIn(items: readonly InvoiceDocItemType[], uid: string): InvoiceDocLineItemType {
+  const it = items.find((r) => r.uid === uid);
+  if (!it || !isInvoiceLineItem(it)) throw new Error(`no invoice line ${uid}`);
+  return it;
+}
 
 /**
  * The invoice after an operator dragged the C-stand from Grip into Misc:
  * projected, the C-stand row lifted out and re-stated under Misc with its pointer.
  * `keepGrip: false` drops the now-empty Grip divider too.
  */
-function movedInvoice(order: LineItem[] = orderItems(), opts: { quantity?: number; keepGrip?: boolean } = {}): InvoiceDocItemType[] {
+function movedInvoice(order: OrderDocItemType[] = orderItems(), opts: { quantity?: number; keepGrip?: boolean } = {}): InvoiceDocItemType[] {
   const projected = buildOrderScopedItems(order, O);
-  const cstand = projected.find((it) => it.uid === CSTAND)! as InvoiceItem;
+  const cstand = lineIn(projected, CSTAND);
   const rest = projected.filter((it) => it.uid !== CSTAND && (opts.keepGrip !== false || it.uid !== GRIP));
   return [
     ...rest,
-    { ...cstand, path: [O, ...AT], quantity: opts.quantity ?? cstand.quantity, path_source_item: [...X] } as InvoiceDocItemType,
+    { ...cstand, path: [O, ...AT], quantity: opts.quantity ?? cstand.quantity, path_source_item: [...X] },
   ];
 }
 
@@ -96,8 +110,8 @@ Deno.test("claims: a root claims its order line, a component follows by suffix, 
   const kit = [
     ...movedInvoice(),
     buildOrderScopedItems([line(ARM, [...AT, ARM])], O)[0],
-    { ...buildOrderScopedItems([line(TRIPOD, [D, MISC, TRIPOD])], O)[0], path_source_item: [D, MISC, TRIPOD] } as InvoiceDocItemType,
-  ] as InvoiceItem[];
+    { ...buildOrderScopedItems([line(TRIPOD, [D, MISC, TRIPOD])], O)[0], path_source_item: [D, MISC, TRIPOD] },
+  ];
   assertEquals([...orderLineClaims(kit, O)], [
     [AT.join("/"), X],
     [[...AT, ARM].join("/"), [...X, ARM]],
@@ -112,14 +126,15 @@ Deno.test("🔴 sync: a component the order adds to a moved kit lands under the 
   const NEW = [...K, CSTAND];
   const prev = [dest(D), group(GRIP, "Grip"), line(TRIPOD, K), line(ARM, COMP), group(MISC, "Misc")];
   const next = [...prev.slice(0, 4), line(CSTAND, NEW), prev[4]];
-  const projected = buildOrderScopedItems(prev, O) as InvoiceItem[];
+  const projected = buildOrderScopedItems(prev, O);
   const at = (uid: string) => projected.find((r) => r.uid === uid)!;
+  const lineAt = (uid: string) => lineIn(projected, uid);
   // The operator dragged the kit from Grip into Misc.
   const invoice = [
     at(D), at(GRIP), at(MISC),
-    { ...at(TRIPOD), path: [O, D, MISC, TRIPOD], path_source_item: K },
-    { ...at(ARM), path: [O, D, MISC, TRIPOD, ARM] },
-  ] as InvoiceDocItemType[];
+    { ...lineAt(TRIPOD), path: [O, D, MISC, TRIPOD], path_source_item: K },
+    { ...lineAt(ARM), path: [O, D, MISC, TRIPOD, ARM] },
+  ];
 
   const out = syncOrderToInvoiceSelective(prev, next, invoice, O);
 
@@ -133,9 +148,10 @@ Deno.test("sync: a new row under a kit still at its own path is not adopted by a
   const NEW = [...K, CSTAND];
   const prev = [dest(D), group(GRIP, "Grip"), line(TRIPOD, K, 2), group(MISC, "Misc")];
   const next = [...prev.slice(0, 3), line(CSTAND, NEW), prev[3]];
-  const projected = buildOrderScopedItems(prev, O) as InvoiceItem[];
+  const projected = buildOrderScopedItems(prev, O);
   const at = (uid: string) => projected.find((r) => r.uid === uid)!;
-  const invoice = [at(D), at(GRIP), { ...at(TRIPOD), quantity: 1 }, at(MISC), { ...at(TRIPOD), quantity: 1, path: [O, D, MISC, TRIPOD], path_source_item: K }] as InvoiceDocItemType[];
+  const lineAt = (uid: string) => lineIn(projected, uid);
+  const invoice = [at(D), at(GRIP), { ...lineAt(TRIPOD), quantity: 1 }, at(MISC), { ...lineAt(TRIPOD), quantity: 1, path: [O, D, MISC, TRIPOD], path_source_item: K }];
 
   const out = syncOrderToInvoiceSelective(prev, next, invoice, O);
 
@@ -197,11 +213,11 @@ Deno.test("sync: X removed takes the moved kit's components with it", () => {
 Deno.test("🔴 sync: two rows claiming X (Q1) — a split pair does not follow a quantity edit; equal copies both do", () => {
   const prev = orderItems();
   const next = orderItems({ quantity: 6 });
-  const own = buildOrderScopedItems(prev, O).find((it) => it.uid === CSTAND)!;
+  const own = lineIn(buildOrderScopedItems(prev, O), CSTAND);
 
   // Split 2 + 2: both differ from the order's 4, so both read overridden.
   const split = [...movedInvoice(prev, { quantity: 2 })];
-  split.splice(2, 0, { ...own, quantity: 2 } as InvoiceDocItemType);
+  split.splice(2, 0, { ...own, quantity: 2 });
   const s = syncOrderToInvoiceSelective(prev, next, split, O);
   assertEquals([byKey(s, X)?.quantity, byKey(s, AT)?.quantity], [2, 2]);
 
@@ -214,19 +230,22 @@ Deno.test("🔴 sync: two rows claiming X (Q1) — a split pair does not follow 
 
 // ── Coverage and accounting ─────────────────────────────────────────
 
-const divider = { uid: O, type: "order", name: "Order", description: "", path: [O] } as unknown as InvoiceItem;
+const divider: InvoiceDocOrderItemType = { uid: O, type: "order", name: "Order", description: "", path: [O] };
 const START = "2026-09-06T00:00:00.000-05:00";
 const END = "2026-09-11T00:00:00.000-05:00";
-const pair = (): DocDestinationType => ({
-  uid: D,
+const PAIR_OVER = {
   dates: { charge_windows: [{ start: START, end: END }] },
   delivery: { uid: `dlv-${D}`, address: null, instructions: null, contact: null },
   collection: { uid: `col-${D}`, address: null, instructions: null, contact: null },
-  customer_collecting: false, customer_returning: false, jurisdiction: null, exchange: null,
-}) as unknown as DocDestinationType;
-const invoicePair = () => ({ uid_source: O, ...pair() }) as InvoiceDestinationPair;
+  customer_collecting: false,
+  customer_returning: false,
+  jurisdiction: null,
+  exchange: null,
+};
+const pair = (): DocDestinationType => docDestination(D, PAIR_OVER);
+const invoicePair = () => invoiceDestinationPair(D, O, PAIR_OVER);
 const accounted = (scope: InvoiceDocItemType[]): AccountedInvoice => ({
-  uid: "a", status: "issued", items: [divider, ...(scope as unknown as InvoiceItem[])], destinations: [invoicePair()] as never,
+  uid: "a", status: "issued", items: [divider, ...scope], destinations: [invoicePair()],
 });
 
 Deno.test("🔴 coverage: the moved line covers X — not uninvoiced, not an extra, and the remainder does not re-offer it", () => {
@@ -244,9 +263,9 @@ Deno.test("🔴 coverage: the moved line covers X — not uninvoiced, not an ext
 
 Deno.test("coverage: claims are SUMMED — a split bills X in full, two copies over-bill it", () => {
   const order = orderItems();
-  const own = buildOrderScopedItems(order, O).find((it) => it.uid === CSTAND)!;
+  const own = lineIn(buildOrderScopedItems(order, O), CSTAND);
   const split = [...movedInvoice(order, { quantity: 1 })];
-  split.splice(2, 0, { ...own, quantity: 3 } as InvoiceDocItemType);
+  split.splice(2, 0, { ...own, quantity: 3 });
   assertEquals(billedAR(O, order, [accounted(split)]).byPath.get(X.join("/"))?.quantity, 4);
 
   const copies = [...movedInvoice(order)];
@@ -256,22 +275,22 @@ Deno.test("coverage: claims are SUMMED — a split bills X in full, two copies o
 
 Deno.test("🔴 alignment: X's emptied group gone from the invoice — aligned WITH the pointer, unaligned without", () => {
   const order = orderItems();
-  const noGrip = movedInvoice(order, { keepGrip: false }) as InvoiceItem[];
+  const noGrip: InvoiceItem[] = movedInvoice(order, { keepGrip: false });
   assertEquals(invoiceScopeDividersMatch(noGrip, order, O), true, "the pointer says which line it bills");
   const unpointed = noGrip.map((it) => {
     const { path_source_item: _, ...rest } = it;
-    return rest as InvoiceItem;
+    return rest;
   });
   assertEquals(invoiceScopeDividersMatch(unpointed, order, O), false, "no pointer: billed elsewhere, fail closed");
 });
 
 Deno.test("🔴 accounting: a moved line in an invoice-AUTHORED group (a split's new group) still bills X", () => {
   const order = orderItems();
-  const own = buildOrderScopedItems(order, O).find((it) => it.uid === CSTAND)!;
+  const own = lineIn(buildOrderScopedItems(order, O), CSTAND);
   const scope = [
-    ...buildOrderScopedItems(order, O).map((it) => it.uid === CSTAND ? { ...it, quantity: 3 } as InvoiceDocItemType : it),
-    { ...group(NEWG, "New Group"), path: [O, D, NEWG] } as unknown as InvoiceDocItemType,
-    { ...own, quantity: 1, path: [O, D, NEWG, CSTAND], path_source_item: [...X] } as InvoiceDocItemType,
+    ...buildOrderScopedItems(order, O).map((it) => it.uid === CSTAND ? { ...it, quantity: 3 } : it),
+    { ...group(NEWG, "New Group"), path: [O, D, NEWG] },
+    { ...own, quantity: 1, path: [O, D, NEWG, CSTAND], path_source_item: [...X] },
   ];
   const billed = billedAR(O, order, [accounted(scope)]);
   assertEquals([billed.unaligned, billed.byPath.get(X.join("/"))?.quantity], [[], 4]);
@@ -295,10 +314,11 @@ function summary(map: DocumentDiffMap["lines"]): Record<string, string[]> {
 
 function documents(scope: InvoiceDocItemType[]) {
   const items = orderItems();
-  const ord = { uid: O, number: 1001, version: 1, status: "committed", items, destinations: [pair()] } as unknown as Order;
-  const inv = {
+  const ord: Order = { ...getTestDoc(OrderSchema, {}, { now: mockTimestamp }), uid: O, number: 1001, version: 1, status: "committed", items, destinations: [pair()] };
+  const inv: Invoice = {
+    ...getTestDoc(InvoiceSchema, {}, { now: mockTimestamp }),
     uid: "inv-1", number: 2241, version: 1, status: "draft", items: [divider, ...scope], destinations: [invoicePair()],
-  } as unknown as Invoice;
+  };
   return { orders: [ord], invoices: [inv] };
 }
 const ctx = { formulas: FORMULAS, holidays: [] };
@@ -315,7 +335,7 @@ Deno.test("🔴 diff: ONE moved entry per side for a move — no not_on_source, 
 
 Deno.test("diff: a moved line's TERMS are compared against X; an over-bill across two claims is one quantity entry", () => {
   const order = orderItems();
-  const own = buildOrderScopedItems(order, O).find((it) => it.uid === CSTAND)!;
+  const own = lineIn(buildOrderScopedItems(order, O), CSTAND);
   const scope = movedInvoice(order).map((it) => it.uid === CSTAND ? { ...it, name: "Operator's C-stand" } : it);
   scope.splice(2, 0, own);
   const onOrder = computeDocumentDiffs(documents(scope), { kind: "order", uid: O }, ctx);
@@ -329,7 +349,7 @@ Deno.test("diff: a moved line's TERMS are compared against X; an over-bill acros
 Deno.test("🔴 D3: a pointer must sit in an order block and name a LINE of that order; unchanged ones are grandfathered", () => {
   const order = orderItems();
   const lines = (uid: string) => uid === O ? order : undefined;
-  const items = [divider, ...movedInvoice(order)] as InvoiceItem[];
+  const items: InvoiceItem[] = [divider, ...movedInvoice(order)];
   assertEquals(orderLineClaimIssues(items, lines), [], "a valid move");
 
   const at = items.length - 1;
@@ -341,14 +361,14 @@ Deno.test("🔴 D3: a pointer must sit in an order block and name a LINE of that
   assertEquals(orderLineClaimIssues(items, () => undefined).map((i) => i.reason), ["order_unknown"]);
 
   // A standalone invoice: no order divider at all.
-  const standalone = [{ ...byKey(movedInvoice(order), AT)!, path: [D, CSTAND] }] as InvoiceItem[];
+  const standalone: InvoiceItem[] = [{ ...byKey(movedInvoice(order), AT)!, path: [D, CSTAND] }];
   assertEquals(orderLineClaimIssues(standalone, lines).map((i) => i.reason), ["outside_order_block"]);
 });
 
 // ── The field ───────────────────────────────────────────────────────
 
 Deno.test("field: a whole resync does not carry it: the row is back at its order line's own path", () => {
-  const carried = resyncInvoiceLines(movedInvoice() as InvoiceDocItemType[], orderItems(), O).find((it) => it.uid === CSTAND)!;
+  const carried = resyncInvoiceLines(movedInvoice(), orderItems(), O).find((it) => it.uid === CSTAND)!;
   assertEquals(pointer(carried), null);
 });
 

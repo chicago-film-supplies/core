@@ -13,10 +13,11 @@ import {
 } from "../src/utils/invoices.ts";
 import type { LineItem } from "../src/utils/orders.ts";
 import { chicagoDayAtTimeOf, getEndDateByChargePeriod } from "../src/utils/dates.ts";
-import { FIVE_DAY_WEEK, fdwCounts, fixedPrice, FORMULAS, tier } from "./helpers/formulas.ts";
+import { fdwCounts, fixedPrice, FORMULAS, tier } from "./helpers/formulas.ts";
 import { parseISO } from "date-fns";
 import { tz } from "@date-fns/tz";
-import type { DocDestinationType } from "../src/schemas/mod.ts";
+import type { DocDestinationType, OrderDocLineItemType } from "../src/schemas/mod.ts";
+import { billingDestinationDivider, docDestination, fdwOrderLine, invoiceDestinationPair, type LineOverrides, orderDestination, orderGroup } from "./helpers/lines.ts";
 import {
   type AccountedCreditNote,
   type AccountedInvoice,
@@ -34,8 +35,10 @@ const LIGHT = "prod-light";
 const KIT = "prod-kit";
 const STAKE = "prod-stake";
 
+const NO_HOLIDAYS: string[] = [];
+
 /** What metering an extension reads (ruling 8). */
-const CTX = { formulas: FORMULAS, holidays: [] as string[] };
+const CTX = { formulas: FORMULAS, holidays: NO_HOLIDAYS };
 
 /**
  * A path the fold bills no UNITS at, and no row. Not "no entry": these fixtures
@@ -49,30 +52,29 @@ const billsNoUnits = (at: { quantity: number; rows: readonly unknown[] } | undef
 /** A line's RAW billable days, which its floored counts no longer say below 5 — read by {@link invoice}. */
 const RAW_DAYS = new WeakMap<object, number>();
 
-function line(uid: string, path: string[], quantity: number, baseCents: number, days = 5, extra: Record<string, unknown> = {}): LineItem {
-  const it = {
-    uid, type: "rental", name: uid, description: "", quantity, path,
-    stock_method: "reserve", zero_priced: false, ledger_account: 4000, uid_tax_class: "TaxC1assDefau1tAAAAA",
-    price: {
-      price_formula: { uid: FIVE_DAY_WEEK.uid, name: FIVE_DAY_WEEK.name, basis: "time" },
-      rates: [{ rate_key: "week", amount_cents: baseCents }],
-      counts: fdwCounts(days),
-      subtotal_cents: 0, subtotal_discounted_cents: 0, discount: null, taxes: [], total_cents: 0, replacement_cents: 1000,
-    },
+function line(uid: string, path: string[], quantity: number, baseCents: number, days = 5, extra: LineOverrides<OrderDocLineItemType> = {}): LineItem {
+  // These fixtures store UNPRICED money (see `billsNoUnits`), so the builder's integer-multiply money is overridden to 0.
+  const it = fdwOrderLine(uid, path, quantity, baseCents, {
     ...extra,
-  } as unknown as LineItem;
+    price: { counts: fdwCounts(days), subtotal_cents: 0, subtotal_discounted_cents: 0, total_cents: 0, ...extra.price },
+  });
   RAW_DAYS.set(it, days);
   return it;
 }
 
 /** A Five-day week line's billable days, off its counts (`num × 5 ÷ den`); `null` on a line with none. */
-const daysOf = (it: unknown): number | null => {
-  const t = (it as { price?: { counts?: { num: number; den: number }[] } }).price?.counts?.[0];
+const daysOf = (it: object): number | null => {
+  const price = "price" in it ? it.price : undefined;
+  const counts = typeof price === "object" && price !== null && "counts" in price ? price.counts : undefined;
+  const t = Array.isArray(counts) ? counts[0] : undefined;
   return t ? (t.num * 5) / t.den : null;
 };
 
-const DEST_ITEM = { uid: D, type: "destination", name: "Venue", description: "", path: [D] } as unknown as LineItem;
-const GROUP_ITEM = { uid: G, type: "group", name: "Grip", description: "", path: [D, G] } as unknown as LineItem;
+/** A row's `quantity`, `null` on one that carries none (a divider). */
+const quantityOf = (it: object): number | null => ("quantity" in it && typeof it.quantity === "number" ? it.quantity : null);
+
+const DEST_ITEM: LineItem = orderDestination(D);
+const GROUP_ITEM: LineItem = orderGroup(G, D);
 
 /**
  * Windows in these fixtures: every pair charges from START (a Monday), and a
@@ -85,8 +87,12 @@ const START = "2026-09-07T00:00:00.000-05:00";
 const CHICAGO = tz("America/Chicago");
 const endFor = (days: number) =>
   days < 1 ? START : chicagoDayAtTimeOf(getEndDateByChargePeriod(parseISO(START, { in: CHICAGO }), days, []).toISOString(), 0, START);
-const pairFor = (uid: string, _days: number, end = endFor(_days)) =>
-  ({ uid, dates: { charge_windows: [{ start: START, end }] } }) as unknown as DocDestinationType;
+const pairFor = (uid: string, _days: number, end = endFor(_days)): DocDestinationType =>
+  docDestination(uid, { dates: { charge_windows: [{ start: START, end }] } });
+/** The same pair as an invoice under order O stores it. */
+const invoicePairFor = (uid: string, _days: number, end = endFor(_days)) =>
+  invoiceDestinationPair(uid, O, { dates: { charge_windows: [{ start: START, end }] } });
+const ORDER_DIVIDER: InvoiceItem = { uid: O, type: "order", name: "Order", description: "", path: [O] };
 /** The order's pairs: D charging `days`. */
 const pairs = (days = 5, end?: string): DocDestinationType[] => [pairFor(D, days, end)];
 
@@ -97,14 +103,13 @@ function invoice(
   status: AccountedInvoice["status"] = "draft",
   window?: { days: number; end?: string },
 ): AccountedInvoice {
-  const divider = { uid: O, type: "order", name: "Order", description: "", path: [O] } as unknown as InvoiceItem;
   const rental = items.find((it) => it.type === "rental");
   const days = window?.days ?? (rental ? RAW_DAYS.get(rental) : undefined) ?? 5;
   return {
     uid,
     status,
-    items: [divider, ...(buildOrderScopedItems(items, O) as unknown as InvoiceItem[])],
-    destinations: [{ ...pairFor(D, days, window?.end), uid_source: O }] as never,
+    items: [ORDER_DIVIDER, ...buildOrderScopedItems(items, O)],
+    destinations: [invoicePairFor(D, days, window?.end)],
   };
 }
 
@@ -163,20 +168,15 @@ Deno.test("quantityAccounting: an extension rounds ONCE, as the extension invoic
 Deno.test("quantityAccounting: a fixed-formula row extends by nothing, and does not throw", () => {
   // A `fixed` price never read its days, so an order whose days moved adds 0¢ to it.
   // A flat-formula row forms no extension group, so it is skipped, not priced.
-  const fixed = (days: number) => [DEST_ITEM, line(LIGHT, [D, LIGHT], 2, 1000, days, {})].map((it) =>
-    it.type === "rental" ? { ...it, price: { ...it.price, ...fixedPrice(1000) } } as LineItem : it
-  );
+  const fixed = (days: number) => [DEST_ITEM, line(LIGHT, [D, LIGHT], 2, 1000, days, { price: fixedPrice(1000) })];
   assertEquals(remainderView(O, fixed(10), [invoice("a", fixed(3))], pairs(10), CTX).lines, []);
 });
 
 Deno.test("quantityAccounting: a billed row's tax refs do not reach the pre-tax pricer", () => {
   // The remainder is pre-tax, so a stored tax ref the pricer has no catalog entry for must not throw.
   // 2 units at 1000¢, billed 5 days, the order now 10: D7 days 5 → 2 × 1000 × 5 ÷ 5 = 2000¢.
-  const taxed = (days: number) => [DEST_ITEM, line(LIGHT, [D, LIGHT], 2, 1000, days)].map((it) =>
-    it.type === "rental"
-      ? { ...it, price: { ...it.price, taxes: [{ uid: "tax-x", name: "X", rate: 10, type: "percent", amount_cents: 0 }] } } as LineItem
-      : it
-  );
+  const tax = { uid: "tax-x", name: "X", rate: 10, type: "percent", amount_cents: 0 } as const;
+  const taxed = (days: number) => [DEST_ITEM, line(LIGHT, [D, LIGHT], 2, 1000, days, { price: { taxes: [tax] } })];
   assertEquals(remainderView(O, taxed(10), [invoice("a", taxed(5))], pairs(10), CTX).lines.map((l) => l.extension_cents), [2000]);
 });
 
@@ -204,7 +204,7 @@ function substituted(inv: AccountedInvoice, relKey: string, uid: string, quantit
     ...replaced, uid, name: uid, quantity,
     path: [...replaced.path.slice(0, -1), uid],
     substituted_for: [{ path: replaced.path.slice(1), quantity }],
-  } as InvoiceItem;
+  };
   // Drop the replaced row and its whole subtree.
   const depth = replaced.path.length;
   let end = at + 1;
@@ -289,14 +289,14 @@ const E = "dest-ext";
 /** An invoice holding only an extension section of D: its lines bill ADDED days. */
 function extensionInvoice(uid: string, quantity: number, addedDays: number, target: string[] = [D], endDays = 7): AccountedInvoice {
   const items = [
-    { uid: O, type: "order", name: "Order", description: "", path: [O] },
-    { uid: E, type: "destination", name: "Venue", description: "", path: [O, E], path_extension_for: target },
-    { uid: G, type: "group", name: "Grip", description: "", path: [O, E, G] },
+    ORDER_DIVIDER,
+    billingDestinationDivider({ uid: E, name: "Venue", description: "", path: [O, E], path_extension_for: target }),
+    orderGroup(G, E, { path: [O, E, G] }),
     // A section line STATES the days it adds, minimum skipped.
     line(LIGHT, [O, E, G, LIGHT], quantity, 1000, addedDays, { price: { ...line(LIGHT, [], 0, 1000).price, counts: fdwCounts(addedDays, { stated: true }) } }),
-  ] as unknown as InvoiceItem[];
+  ];
   // The section's own pair: it charges the added days, ending where the extended window now ends.
-  return { uid, status: "draft", items, destinations: [{ ...pairFor(E, addedDays, endFor(endDays)), uid_source: O }] as never };
+  return { uid, status: "draft", items, destinations: [invoicePairFor(E, addedDays, endFor(endDays))] };
 }
 
 Deno.test("quantityAccounting: an extension section bills days, not units, and nets the extension to nothing", () => {
@@ -349,7 +349,7 @@ const mint = () => `ext-${++minted}`;
 
 /** The remainder, stored as an invoice — what the next remainder reads back. */
 function asInvoice(uid: string, built: RemainingInvoice): RemainingInvoiceSource {
-  return { uid, status: "draft", items: built.items as unknown as InvoiceItem[], destinations: built.destinations };
+  return { uid, status: "draft", items: built.items, destinations: built.destinations };
 }
 
 Deno.test("buildRemainingInvoice: a new line, a quantity increase and an extension, built once, leave nothing to bill", () => {
@@ -361,8 +361,8 @@ Deno.test("buildRemainingInvoice: a new line, a quantity increase and an extensi
   const billed = [billedWithPair("a", lightOrder(2, 3))];
   const built = remainingInvoiceOf(orderSource(order, 7), billed, [], CTX, mint);
 
-  const rows = built.items.map((it) => [it.path.join("/"), it.type, (it as { quantity?: number }).quantity ?? null, daysOf(it)]);
-  const E = built.items.find((it) => (it as { path_extension_for?: string[] }).path_extension_for)!.uid;
+  const rows = built.items.map((it) => [it.path.join("/"), it.type, quantityOf(it), daysOf(it)]);
+  const E = built.items.find((it) => "path_extension_for" in it && it.path_extension_for)!.uid;
   assertEquals(rows, [
     [O, "order", null, null],
     [`${O}/${D}`, "destination", null, null],
@@ -381,8 +381,8 @@ Deno.test("buildRemainingInvoice: a new line, a quantity increase and an extensi
   assertEquals(pair.dates.charge_windows, [{ start: "2026-09-10T00:00:00.000-05:00", end: endFor(7) }]);
   assertEquals(remainderView(O, order, [...billed, asInvoice("r", built)], pairs(7), CTX).lines, []);
   // What the API's write guards assert: paths are what the one author computes, and rows are unique.
-  assertEquals(validateInvoiceItemPaths(built.items as unknown as InvoiceItem[]), []);
-  assertEquals(validateInvoiceItemUniqueness(built.items as unknown as InvoiceItem[]), []);
+  assertEquals(validateInvoiceItemPaths(built.items), []);
+  assertEquals(validateInvoiceItemUniqueness(built.items), []);
 });
 
 Deno.test("buildRemainingInvoice: a component increase carries its kit at quantity 0, so the component bills its own path", () => {
@@ -392,7 +392,7 @@ Deno.test("buildRemainingInvoice: a component increase carries its kit at quanti
   const billed = [billedWithPair("a", kitOrder(8))];
   const built = remainingInvoiceOf(orderSource(order), billed, [], CTX, mint);
   assertEquals(
-    built.items.filter((it) => it.type === "rental").map((it) => [it.path.join("/"), (it as { quantity: number }).quantity]),
+    built.items.filter((it) => it.type === "rental").map((it) => [it.path.join("/"), quantityOf(it)]),
     [[`${O}/${D}/${KIT}`, 0], [`${O}/${D}/${KIT}/${STAKE}`, 2]],
   );
   assertEquals(remainderView(O, order, [...billed, asInvoice("r", built)], pairs(), CTX).lines, []);
@@ -407,7 +407,7 @@ Deno.test("buildRemainingInvoice: units billed at different days extend in one s
     billedWithPair("b", lightOrder(2, 8)),
   ];
   const built = remainingInvoiceOf(orderSource(order, 10), billed, [], CTX, mint);
-  const extensions = built.items.filter((it) => it.type === "rental").map((it) => [(it as { quantity: number }).quantity, daysOf(it)]);
+  const extensions = built.items.filter((it) => it.type === "rental").map((it) => [quantityOf(it), daysOf(it)]);
   assertEquals(extensions, [[3, 5], [2, 2]]);
   // a's window ended Fri Sep 11 (5th business day), b's Wed Sep 16 (8th).
   assertEquals(built.destinations.slice(1).map((p) => p.dates.charge_windows![0].start), ["2026-09-12T00:00:00.000-05:00", "2026-09-17T00:00:00.000-05:00"]);
@@ -436,7 +436,7 @@ Deno.test("buildRemainingInvoice: over-billing is returned for a credit note, ne
 });
 
 Deno.test("buildRemainingInvoice: an unaligned scope fails closed", () => {
-  const stray = invoice("a", [{ ...DEST_ITEM, uid: "dest-other", path: ["dest-other"] } as LineItem, line(LIGHT, ["dest-other", LIGHT], 1, 1000)]);
+  const stray = invoice("a", [orderDestination("dest-other"), line(LIGHT, ["dest-other", LIGHT], 1, 1000)]);
   const built = remainingInvoiceOf(orderSource(lightOrder(3)), [stray], [], CTX, mint);
   assertEquals([built.items, built.unaligned], [[], ["a"]]);
 });
@@ -552,16 +552,15 @@ const W2 = { start: endFor(8), end: endFor(12) };
 const W3 = { start: endFor(15), end: endFor(19) };
 
 const multiPair = (uid: string, windows: readonly { start: string; end: string }[]) =>
-  ({ uid, dates: { charge_windows: windows } }) as unknown as DocDestinationType;
+  docDestination(uid, { dates: { charge_windows: [...windows] } });
 
 /** An invoice under order O whose D pair states `windows` verbatim. */
 function multiInvoice(uid: string, items: LineItem[], windows: readonly { start: string; end: string }[]): AccountedInvoice {
-  const divider = { uid: O, type: "order", name: "Order", description: "", path: [O] } as unknown as InvoiceItem;
   return {
     uid,
     status: "issued",
-    items: [divider, ...(buildOrderScopedItems(items, O) as unknown as InvoiceItem[])],
-    destinations: [{ ...multiPair(D, windows), uid_source: O }] as never,
+    items: [ORDER_DIVIDER, ...buildOrderScopedItems(items, O)],
+    destinations: [invoiceDestinationPair(D, O, { dates: { charge_windows: [...windows] } })],
   };
 }
 
@@ -721,7 +720,7 @@ Deno.test("buildRemainingInvoice: units a credit gave back are billed again when
   const order = orderSource(lightOrder(7));
   const invoices = [invoice("a", lightOrder(7), "issued")];
   const lightRows = (built: RemainingInvoice) =>
-    built.items.filter((it) => it.uid === LIGHT).map((it) => (it as { quantity?: number }).quantity);
+    built.items.filter((it) => it.uid === LIGHT).map(quantityOf);
   assertEquals(lightRows(remainingInvoiceOf(order, invoices, [reversal("cn1", "a", 2)], CTX, mint)), [2]);
   assertEquals(lightRows(remainingInvoiceOf(order, invoices, [], CTX, mint)), []);
   // A void note gave nothing back, so it nets nothing.
@@ -789,7 +788,10 @@ Deno.test("quantityAccounting: a reversal this cannot KEY is reported, never sil
   // with no row identity, or one naming two invoices, is named in `credits_unkeyed`
   // so a caller can say so rather than reporting a clean zero.
   const { order, invoices } = overBilled();
-  const noPath = { ...reversal("cn1", "a", 3), items: [{ quantity: 3, reverses_billing: true }] } as AccountedCreditNote;
+  const noPath: AccountedCreditNote = {
+    ...reversal("cn1", "a", 3),
+    items: [{ quantity: 3, reverses_billing: true }],
+  };
   const noRow = reversal("cn2", "a", 3, { path: [O, D, G, "prod-not-billed"] });
   for (const note of [noPath, noRow]) {
     const out = remainderView(O, order, invoices, pairs(), CTX, [note]);
@@ -914,7 +916,7 @@ function stamped(uid: string, items: LineItem[], entries: Record<string, Array<{
   const inv = invoice(uid, items);
   for (const it of inv.items) {
     const found = entries[it.path.slice(1).join("/")];
-    if (found) (it as InvoiceItem).substituted_for = found;
+    if (found) it.substituted_for = found;
   }
   return inv;
 }
@@ -1124,7 +1126,7 @@ Deno.test("rowCreditedBefore: units from unit credits, money from every keyed cr
 // names, an invoice adds a line at a path the order lacks, and the answer is that
 // line at its ORDER-relative path.
 
-const tripodAt = (path: string[], quantity: number, extra: Record<string, unknown> = {}) => line(TRIPOD, path, quantity, 3000, 5, extra);
+const tripodAt = (path: string[], quantity: number, extra: LineOverrides<OrderDocLineItemType> = {}) => line(TRIPOD, path, quantity, 3000, 5, extra);
 const summarize = (r: ReturnType<typeof documentOnlyAR>) => r.lines.map((l) => [l.path.join("/"), l.quantity]);
 
 Deno.test("invoiceOnlyLines: a line at a path the order lacks comes back at its order-relative path", () => {
@@ -1149,7 +1151,7 @@ Deno.test("invoiceOnlyLines: a raised quantity on a line the order carries is NO
 });
 
 Deno.test("invoiceOnlyLines: a line under a group the invoice authored brings the group's divider with it", () => {
-  const authored = { uid: "grp-x", type: "group", name: "Extras", description: "", path: [D, "grp-x"] } as unknown as LineItem;
+  const authored: LineItem = orderGroup("grp-x", D, { name: "Extras" });
   const r = documentOnlyAR(O, lightOrder(2), [invoice("a", [...lightOrder(2), authored, tripodAt([D, "grp-x", TRIPOD], 2)])]);
   assertEquals(summarize(r), [[`${D}/grp-x/${TRIPOD}`, 2]]);
   assertEquals(r.dividers.map((d) => [d.type, d.path.join("/")]), [["group", `${D}/grp-x`]]);
@@ -1157,8 +1159,10 @@ Deno.test("invoiceOnlyLines: a line under a group the invoice authored brings th
 
 Deno.test("invoiceOnlyLines: a MOVED row bills an order line and is not invoice-only (core#125)", () => {
   // The invoice carries the Light at [D, LIGHT] pointing at the order's [D, G, LIGHT].
-  const moved = line(LIGHT, [D, LIGHT], 2, 1000, 5, { path_order_item: [D, G, LIGHT] });
-  assertEquals(documentOnlyAR(O, lightOrder(2), [invoice("a", [DEST_ITEM, moved])]).lines, []);
+  // (The fixture used to name the retired `path_order_item` and lacked the group divider, so it was unaligned and passed for that reason.)
+  const projected = invoice("a", [DEST_ITEM, GROUP_ITEM, line(LIGHT, [D, LIGHT], 2, 1000)]);
+  const moved = { ...projected, items: projected.items.map((it) => it.uid === LIGHT ? { ...it, path_source_item: [D, G, LIGHT] } : it) };
+  assertEquals(documentOnlyAR(O, lightOrder(2), [moved]).lines, []);
 });
 
 Deno.test("invoiceOnlyLines: a credit note reversing billing nets the row, and a full reversal removes it", () => {
@@ -1199,18 +1203,18 @@ Deno.test("invoiceOnlyLines: a component added under an order kit keeps its plac
 });
 
 Deno.test("invoiceOnlyLines: a row directly under the order divider takes the order's sole destination, or is skipped when there are several", () => {
-  const orphan = (inv: AccountedInvoice): AccountedInvoice => ({ ...inv, items: [...inv.items, tripodAt([O, TRIPOD], 1) as unknown as InvoiceItem] });
+  const orphan = (inv: AccountedInvoice): AccountedInvoice => ({ ...inv, items: [...inv.items, tripodAt([O, TRIPOD], 1)] });
   const one = documentOnlyAR(O, lightOrder(2), [orphan(invoice("a", lightOrder(2)))]);
   assertEquals(summarize(one), [[`${D}/${TRIPOD}`, 1]]);
 
   const D2 = "dest-2";
-  const twoDests = [...lightOrder(2), { uid: D2, type: "destination", name: "Other", description: "", path: [D2] } as unknown as LineItem];
+  const twoDests = [...lightOrder(2), orderDestination(D2, { name: "Other" })];
   const two = documentOnlyAR(O, twoDests, [orphan(invoice("a", lightOrder(2)))]);
   assertEquals([two.lines, two.skipped.map((s) => [s.documentUid, s.reason])], [[], [["a", "no_leg"]]]);
 });
 
 Deno.test("invoiceOnlyLines: a row under a destination only the invoice has is skipped, never given a leg", () => {
-  const authoredDest = { uid: "dest-new", type: "destination", name: "New", description: "", path: ["dest-new"] } as unknown as LineItem;
+  const authoredDest: LineItem = orderDestination("dest-new", { name: "New" });
   const inv = invoice("a", [...lightOrder(2), authoredDest, tripodAt(["dest-new", TRIPOD], 1)]);
   const r = documentOnlyAR(O, lightOrder(2), [inv]);
   assertEquals([r.lines, r.skipped.map((s) => [s.path.join("/"), s.reason])], [[], [[`${O}/dest-new/${TRIPOD}`, "authored_destination"]]]);
@@ -1229,7 +1233,11 @@ Deno.test("buildRemainder: every order's block in source order, each line a PART
   assertEquals(built.refused, []);
   assertEquals(built.bills, true);
   assertEquals(built.items.filter((it) => it.type === "order").map((it) => it.uid), [O, O2]);
-  const light = (scope: string) => built.items.find((it) => it.path.join("/") === `${scope}/${lightKey}`) as unknown as { quantity: number; units_from?: number };
+  const light = (scope: string) => {
+    const row = built.items.find((it) => it.path.join("/") === `${scope}/${lightKey}`);
+    if (row?.type !== "rental") throw new Error(`no rental at ${scope}/${lightKey}`);
+    return row;
+  };
   // Order 1: 4 of 6 billed, so 2 units continuing after the 4th; order 2: all 3, a whole line.
   assertEquals([light(O).quantity, light(O).units_from], [2, 4]);
   assertEquals([light(O2).quantity, light(O2).units_from], [3, null], "a whole line states `null` (ruling 204)");

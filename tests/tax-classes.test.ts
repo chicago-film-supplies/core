@@ -22,7 +22,6 @@ import {
   TaxRateSchema,
 } from "../src/schemas/mod.ts";
 import { COLLECTING_JURISDICTIONS } from "../src/utils/taxes.ts";
-import type { LineItem } from "../src/utils/orders.ts";
 import { type LegacyTaxRow, migrateLegacyTaxCatalog } from "./helpers/legacyTaxCatalog.ts";
 import {
   deriveLineTaxClass,
@@ -30,22 +29,29 @@ import {
   pricingTaxesOf,
   resolveClassTaxes,
   type TaxCatalog,
+  type TaxClassLineFacts,
   taxClassMatrix,
   validateTaxSetup,
 } from "../src/utils/tax-classes.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
-import { orderLine } from "./helpers/lines.ts";
 
 // ── the prod catalog, 2026-09-13 (read-only MCP query of `taxes`) ─────────
 
 /** A prod `taxes` row as queried, completed to a stored `Tax` below. */
-type LegacyRow = Pick<LegacyTaxRow, "uid" | "name" | "rate" | "type" | "applied_from" | "applied_to"> & {
-  jurisdiction: string | null;
-  item_types: string[];
-  xero_tax_type: string | null;
-  xero_account_code?: number | null;
-  xero_item_code?: string | null;
-};
+type LegacyRow = Pick<
+  LegacyTaxRow,
+  | "uid"
+  | "name"
+  | "rate"
+  | "type"
+  | "jurisdiction"
+  | "item_types"
+  | "applied_from"
+  | "applied_to"
+  | "xero_tax_type"
+  | "xero_account_code"
+  | "xero_item_code"
+>;
 
 const PROD_TAXES: LegacyRow[] = [
   { uid: "0sfD0ca1LvwWR0pTJtqw", name: "Frankfort Sales Tax", rate: 8, type: "percent", jurisdiction: "frankfort", item_types: ["rental", "sale", "replacement"], applied_from: "2026-01-01T00:00:00.000-06:00", applied_to: "2026-08-19T00:00:00.000-05:00", xero_tax_type: "TAX007" },
@@ -73,7 +79,7 @@ const LEGACY: LegacyTaxRow[] = PROD_TAXES.map((t) => ({
   created_at: mockTimestamp,
   updated_at: mockTimestamp,
   ...t,
-}) as unknown as LegacyTaxRow);
+}));
 const BOTTLE_RATE_UID = "jvsOUs8nR4DXElcVNqJc";
 
 // ── the migration: the same function the backfill runs ───────────────────
@@ -133,31 +139,25 @@ Deno.test("validateTaxSetup: the migrated prod catalog is clean", () => {
 
 // ── deriveLineTaxClass: a line the API has not stamped yet ──────────────
 
-// `getInitialValues` seeds the required `uid_tax_class` as "", which states no
-// class (`lineTaxClass`), so these lines still derive from `type`.
 // Unstamped on purpose: the pricer derives the class for an unstamped line, a state
 // the STORED schema forbids and a priceDocument INPUT legitimately holds.
-const lineBase = orderLine({ uid_tax_class: "" });
 
-/** An unstamped line: `type`, and an optional bottle levy ref it carries. */
-function unstampedLine(type: string, bottle: boolean): LineItem {
+/** An unstamped line: `type`, and the rate refs it carries (a bottle levy, or a stale percent ref). */
+function unstampedLine(
+  type: string,
+  bottle: boolean,
+  carried: { uid: string; name: string; rate: number; type: "percent" | "flat"; amount_cents: number }[] = [],
+): TaxClassLineFacts {
   return {
-    ...lineBase,
-    uid: "item",
-    path: ["item"],
-    name: "Line",
+    uid_tax_class: "",
     type,
-    quantity: 3,
     price: {
-      ...lineBase.price,
-      base_cents: 10000,
-      chargeable_days: 5,
-      subtotal_cents: 10000,
-      subtotal_discounted_cents: 10000,
-      total_cents: 10000,
-      taxes: bottle ? [{ uid: BOTTLE_RATE_UID, name: "Chicago Bottled Water Tax", rate: 0.05, type: "flat", amount_cents: 15 }] : [],
+      taxes: [
+        ...(bottle ? [{ uid: BOTTLE_RATE_UID, name: "Chicago Bottled Water Tax", rate: 0.05, type: "flat" as const, amount_cents: 15 }] : []),
+        ...carried,
+      ],
     },
-  } as unknown as LineItem;
+  };
 }
 
 const sorted = (xs: string[]) => [...xs].sort();
@@ -172,7 +172,7 @@ Deno.test("deriveLineTaxClass: an unstamped line takes the default class for its
     ["surcharge", false, CLASS_UID.none],
   ];
   for (const [type, bottle, expected] of cases) {
-    assertEquals(deriveLineTaxClass(unstampedLine(type, bottle) as never, CATALOG), expected, `${type}/${bottle}`);
+    assertEquals(deriveLineTaxClass(unstampedLine(type, bottle), CATALOG), expected, `${type}/${bottle}`);
   }
 });
 
@@ -187,15 +187,16 @@ Deno.test("🔴 deriveLineTaxClass: a carried PERCENT ref never widens the class
   // Non-Taxable; widening to Rental would tax it. `taxed_as: "none"` used to
   // short-circuit this before it was retired.
   const rentalRate = RATES.find((r) => r.uid_tax_code === CODE_UID["Chicago Rental Tax"])!;
-  const service = unstampedLine("service", false);
-  (service.price as { taxes: unknown[] }).taxes = [{ uid: rentalRate.uid, name: "Chicago Rental Tax", rate: rentalRate.rate, type: "percent", amount_cents: 1500 }];
-  assertEquals(deriveLineTaxClass(service as never, CATALOG), CLASS_UID.none);
+  const service = unstampedLine("service", false, [
+    { uid: rentalRate.uid, name: "Chicago Rental Tax", rate: rentalRate.rate, type: "percent", amount_cents: 1500 },
+  ]);
+  assertEquals(deriveLineTaxClass(service, CATALOG), CLASS_UID.none);
 });
 
 Deno.test("deriveLineTaxClass: an ambiguous carried code keeps the default rather than guessing", () => {
   const twin = { ...CLASS_BY_UID(CLASS_UID.bottled), uid: "twinclass00000000000", name: "Twin" };
   const catalog = { ...CATALOG, classes: [...CLASSES, twin] };
-  assertEquals(deriveLineTaxClass(unstampedLine("sale", true) as never, catalog), CLASS_UID.sale);
+  assertEquals(deriveLineTaxClass(unstampedLine("sale", true), catalog), CLASS_UID.sale);
 });
 
 Deno.test("pricingTaxesOf: one entry per rate, named by its code, legacy uids intact", () => {

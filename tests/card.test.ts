@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { CardSchema, CreateCardInput, UpdateCardInput } from "../src/schemas/card.ts";
+import { type Card, CardSchema, CreateCardInput, UpdateCardInput } from "../src/schemas/card.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
 import {
@@ -424,7 +424,7 @@ Deno.test("the retired `orders` label: its payload key is REFUSED, and its sourc
 const PO = "testpurch10000000000";
 
 /** Every field a purchase writer states, built through the fixture contract so it must PARSE. */
-function purchaseCard(over: Record<string, unknown> = {}) {
+function purchaseCard(over: Partial<Card> = {}) {
   return getTestDoc(CardSchema, {
     uid: "testcard100000000000",
     uid_list: "field-service",
@@ -440,7 +440,7 @@ function purchaseCard(over: Record<string, unknown> = {}) {
     purchases: { number: 212, supplier: { uid: "testsupp100000000000", name: "Baycom" } },
     locked: [...PURCHASE_CARD_LOCKED],
     ...over,
-  } as never, { now: mockTimestamp });
+  }, { now: mockTimestamp });
 }
 
 const cardPaths = (doc: unknown) => {
@@ -461,15 +461,14 @@ Deno.test("purchase card: the payload names exactly one purchase source; the sou
     ["sources"],
   );
   // A hand-authored to-do linking a PO: no payload, no action — legal, and NOT the projection's.
-  const todo = { ...purchaseCard(), action: null };
-  delete (todo as Record<string, unknown>).purchases;
+  const { purchases: _payload, ...rest } = purchaseCard();
+  const todo = { ...rest, action: null, purchases: undefined };
   assertEquals(cardPaths(todo), []);
   assertEquals(isPurchaseCard(todo), false);
 });
 
 Deno.test("purchase card: a purchase action sits only on a purchase card, and a purchase card carries no other", () => {
-  const todo = { ...purchaseCard() };
-  delete (todo as Record<string, unknown>).purchases;
+  const { purchases: _payload, ...todo } = purchaseCard();
   assertEquals(cardPaths(todo), ["action"]);
   assertEquals(cardPaths({ ...purchaseCard(), action: { source: "fulfillment", value: "return" } }), ["action"]);
   assertEquals(cardPaths({ ...purchaseCard(), action: null }), []);

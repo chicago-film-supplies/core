@@ -31,7 +31,8 @@
  * a grain re-declaring one of these inline, which is precisely how the invoice
  * line item's `name` and `quantity` drifted before core#97. Only `===` sees it.
  */
-import { assertEquals } from "@std/assert";
+import { assert, assertEquals } from "@std/assert";
+import { z } from "zod";
 import { InitiatorTotals, TotalsCore } from "../src/schemas/order.ts";
 import {
   CreditNoteSchema,
@@ -43,12 +44,16 @@ import {
 } from "../src/schemas/mod.ts";
 
 /** The `z.strictObject` shape behind an annotated `z.ZodType<T>` schema. */
-// deno-lint-ignore no-explicit-any
-function shapeOf(schema: unknown, label: string): Record<string, any> {
-  // deno-lint-ignore no-explicit-any
-  const def = (schema as any)?._zod?.def;
+function shapeOf(schema: unknown, label: string): Record<string, unknown> {
+  const def = defOf(schema);
   assertEquals(def?.type, "object", `${label}: not an object schema`);
+  assert(def?.shape !== undefined, `${label}: no shape`);
   return def.shape;
+}
+
+/** A Zod node's internal definition, or `undefined` for anything that is not a node. */
+function defOf(node: unknown): { type?: string; shape?: Record<string, unknown>; innerType?: unknown } | undefined {
+  return typeof node === "object" && node !== null ? Reflect.get(node, "_zod")?.def : undefined;
 }
 
 /** Reached through the PUBLIC document schemas, so what is checked is what a consumer parses with. */
@@ -58,13 +63,13 @@ function totalsShapeOf(schema: unknown, label: string): Record<string, unknown> 
 
 /** The node under an `.optional()` — the purchase's `totals` through D5's expand. */
 function unwrapOptional(node: unknown): unknown {
-  // deno-lint-ignore no-explicit-any
-  const def = (node as any)?._zod?.def;
+  const def = defOf(node);
   return def?.type === "optional" ? def.innerType : node;
 }
 
 type TotalsKey = keyof typeof TotalsCore;
-const ALL_TOTALS = Object.keys(TotalsCore) as TotalsKey[];
+const isTotalsKey = (k: string): k is TotalsKey => k in TotalsCore;
+const ALL_TOTALS: TotalsKey[] = Object.keys(TotalsCore).filter(isTotalsKey);
 
 /**
  * Each grain and the `TotalsCore` keys it must reference. A grain lists the
@@ -91,7 +96,7 @@ Deno.test("totals parity: every shared TotalsCore field is the SAME INSTANCE on 
         wrong.push(`${label}.totals is MISSING ${key}`);
         continue;
       }
-      if (shape[key] !== (TotalsCore as Record<string, unknown>)[key]) {
+      if (shape[key] !== TotalsCore[key]) {
         wrong.push(`${label}.totals.${key} is a SEPARATE instance — re-declared inline, or shadowed`);
       }
     }
@@ -160,8 +165,9 @@ Deno.test("totals parity: the bill's total_cents is its OWN node, and the credit
   // list: asserted, so a later edit that changes either updates GRAINS too.
   const bill = totalsShapeOf(PurchaseBillSchema, "PurchaseBillSchema");
   assertEquals(bill.total_cents === TotalsCore.total_cents, false);
-  // deno-lint-ignore no-explicit-any
-  assertEquals((bill.total_cents as any).safeParse(-1).success, false);
+  const billTotal = bill.total_cents;
+  assert(billTotal instanceof z.ZodType, "the bill's total_cents is a schema node");
+  assertEquals(billTotal.safeParse(-1).success, false);
   assertEquals(TotalsCore.total_cents.safeParse(-1).success, true);
   for (const [label, schema] of [["CreditNoteSchema", CreditNoteSchema], ["PurchaseCreditSchema", PurchaseCreditSchema]] as const) {
     assertEquals("transaction_fees" in totalsShapeOf(schema, label), false, label);

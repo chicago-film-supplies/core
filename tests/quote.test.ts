@@ -58,11 +58,10 @@ Deno.test("QuoteSchema rejects a non-boolean param value", () => {
 });
 
 Deno.test("QuoteSchema rejects a document with no source_hash — every artifact carries one", () => {
-  const doc = baseQuote() as Record<string, unknown>;
-  delete doc.source_hash;
+  const { source_hash: _gone, ...doc } = baseQuote();
   assertEquals(QuoteSchema.safeParse(doc).success, false);
   // Nor is `null` a state: the legacy corpus was stamped from its current source.
-  assertEquals(QuoteSchema.safeParse(baseQuote({ source_hash: null } as never)).success, false);
+  assertEquals(QuoteSchema.safeParse(baseQuote({ source_hash: null })).success, false);
 });
 
 Deno.test("QuoteSchema rejects a document with no params_context key", () => {

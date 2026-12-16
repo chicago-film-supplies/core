@@ -144,7 +144,7 @@ const invoice = (over: Record<string, unknown> = {}) => ({
   items: [{ uid: "o", type: "order", path: ["o"] }, line("tent", 5000)],
   totals: { total_cents: 5010, amount_paid_cents: 0 },
   ...over,
-}) as unknown as Invoice;
+}) as Invoice; // cast: a thin projection fixture on purpose
 const inv = (over: Record<string, unknown> = {}) => billingXeroProjectionHash("receivable", invoice(over));
 
 Deno.test("xeroProjection: tagged leaves only, absent reads null, and a divider is dropped", () => {
@@ -279,7 +279,8 @@ Deno.test("invoiceStatusTracksXeroEdits: the status half, true for paid — whos
 });
 
 Deno.test("D7 tracks_xero_edits: literal per status, and non-null exactly where live_in_xero", () => {
-  const statuses = Object.keys(INVOICE_STATUS_CONTRACTS) as InvoiceStatusType[];
+  const isStatus = (s: string): s is InvoiceStatusType => s in INVOICE_STATUS_CONTRACTS;
+  const statuses = Object.keys(INVOICE_STATUS_CONTRACTS).filter(isStatus);
   assertEquals(
     Object.fromEntries(statuses.map((s) => [s, INVOICE_STATUS_CONTRACTS[s].tracks_xero_edits])),
     { draft: null, issued: "always", part_paid: "always", paid: "once_pushed", credited: "once_pushed", void: null },
@@ -354,7 +355,7 @@ const bill = (over: Record<string, unknown> = {}) => ({
   date: "2026-10-19T00:00:00.000-05:00", due_date: "2026-11-18T00:00:00.000-06:00", reference: "INV-7",
   totals: { total_cents: 12345, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 12345 },
   ...over,
-}) as unknown as PurchaseBill;
+}) as PurchaseBill; // cast: a thin projection fixture on purpose
 const billHash = (over: Record<string, unknown> = {}) => billingXeroProjectionHash("payable", bill(over));
 
 Deno.test("billingXeroProjectionHash payable: every field the body reads moves it", () => {
@@ -434,7 +435,7 @@ const order = (over: Record<string, unknown> = {}) => ({
   items: [{ uid: "d", type: "destination", path: ["d"] }, line("tent", 5000)],
   version: 4,
   ...over,
-}) as unknown as Order;
+}) as Order; // cast: a thin projection fixture on purpose
 
 Deno.test("xeroQuoteProjectionHash: each derived input moves it, and version does not", () => {
   const base = xeroQuoteProjectionHash(order(), "SENT");
@@ -470,7 +471,7 @@ Deno.test("xeroQuoteProjectionHash: the tagged order leaves move it", () => {
 // ── settlements Xero holds ───────────────────────────────────────────
 
 const settlement = (uid: string, type: string, over: Record<string, unknown> = {}, collection = "invoices") =>
-  ({ uid, type, reverses: null, xero_id: null, billing: { collection, uid: "billing" }, ...over }) as unknown as Settlement;
+  ({ uid, type, reverses: null, xero_id: null, billing: { collection, uid: "billing" }, ...over }) as Settlement; // cast: a thin fixture on purpose
 
 Deno.test("settlementsHeldByXero: only live rows of the side carrying their Xero id", () => {
   assertEquals(settlementsHeldByXero("receivable", [settlement("p", "payment")]), [], "a CFS-only payment");

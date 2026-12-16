@@ -17,6 +17,7 @@ const PERMISSION_SET: ReadonlySet<Permission> = new Set(PERMISSIONS);
 const FILTERED_ALIASES: ReadonlySet<TypesenseAlias> = new Set(["bookings"]);
 
 Deno.test("every enabled Typesense alias has a .search permission mapping", () => {
+  // cast: Object.keys widens the registry keys to string
   for (const alias of Object.keys(typesenseSchemas) as TypesenseAlias[]) {
     const config = typesenseSchemas[alias];
     if (config.enabled === false) continue;

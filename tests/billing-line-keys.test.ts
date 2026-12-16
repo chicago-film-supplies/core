@@ -29,7 +29,8 @@ import { resyncInvoiceLines } from "../src/utils/invoices.ts";
 import { resyncPurchaseBillLines } from "../src/utils/purchase-documents.ts";
 import { fid, legUid } from "./helpers/ids.ts";
 import { FIXED_REF } from "./helpers/formulas.ts";
-import { billProductLineInput, billReplacementLineInput, billServiceLineInput, invoiceLineInput } from "./helpers/lines.ts";
+import { payableLine } from "./helpers/payable.ts";
+import { billProductLine, invoiceLine, orderLine, billProductLineInput, billReplacementLineInput, billServiceLineInput, invoiceLineInput } from "./helpers/lines.ts";
 
 interface LineKey {
   /** The class that freezes it, or why no class does. */
@@ -108,6 +109,7 @@ const BILL_LINE: Readonly<Record<KeysOf<PurchaseDocumentItem>, LineKey>> = {
 };
 
 type Shape = Record<string, { meta(): Record<string, unknown> | undefined }>;
+// cast: the exports are annotated ZodType<T>, which hides the z.strictObject `.shape` they really are
 const shapeOf = (schema: unknown) => (schema as { shape: Shape }).shape;
 const shapes = (...schemas: unknown[]): Shape => Object.assign({}, ...schemas.map(shapeOf));
 
@@ -123,22 +125,27 @@ const price = (each: number, cents: number) => ({
 // Stated, so a bill's amount is its purchase line's; a rated one's is the pricer's, after the resync.
 /** A row whose every value names `n`, so the output says whose value it took. */
 const marked = (n: 1 | 2, path: string[]) => ({
-  uid: U, type: n === 1 ? "sale" : "rental", path, name: `name${n}`, description: `text${n}`, quantity: n, price: price(n * 100, n * n * 100), amount_cents: n * n * 100,
-  uid_tax_class: `class${n}`, uid_tax_class_override: `override${n}`, ledger_account: n === 1 ? 4000 : 4100, uid_tracking_category: `track${n}`,
+  uid: U, type: n === 1 ? "sale" as const : "rental" as const, path, name: `name${n}`, description: `text${n}`, quantity: n, price: price(n * 100, n * n * 100), amount_cents: n * n * 100,
+  uid_tax_class: `class${n}`, uid_tax_class_override: `override${n}`, ledger_account: n === 1 ? 4000 as const : 4100 as const, uid_tracking_category: `track${n}`,
   zero_priced: n === 1, quantity_per_parent: n, crms_id: n, xero_line_id: `x${n}`, units_from: n,
-  exchanged_for: [{ path: [D, `e${n}`], quantity: 1, reason: "damaged" }], substituted_for: [{ path: [D, `s${n}`], quantity: 1 }],
+  exchanged_for: [{ path: [D, `e${n}`], quantity: 1, reason: "damaged" as const }], substituted_for: [{ path: [D, `s${n}`], quantity: 1 }],
   out_of_service: [{ uid: `record${n}`, quantity: n }], path_source_item: [D, `m${n}`],
 });
 const stored = marked(1, [S, D, U]);
 const source = marked(2, [D, U]);
-const comparable = (key: string, value: unknown) => JSON.stringify(key === "price" ? (value as { subtotal_cents: number }).subtotal_cents : value ?? null);
+// A purchase line also states its replacement price.
+const purchased = { ...source, price: { ...source.price, replacement_cents: null } };
+const storedRow: Record<string, unknown> = { ...stored };
+const sourceRow: Record<string, unknown> = { ...source };
+const comparable = (key: string, value: unknown) =>
+  JSON.stringify(key === "price" && typeof value === "object" && value !== null && "subtotal_cents" in value ? value.subtotal_cents : value ?? null);
 
 const SIDES: Record<Side, { answers: Readonly<Record<string, LineKey>>; stored: Shape; inputs: object[]; resync: (key: string) => object }> = {
   receivable: {
     answers: INVOICE_LINE,
     stored: shapes(InvoiceDocLineItem),
     inputs: [invoiceLineInput()],
-    resync: () => resyncInvoiceLines([stored] as never, [source] as never, S, [[S, D, U]])[0],
+    resync: () => resyncInvoiceLines([invoiceLine(stored)], [orderLine(source)], S, [[S, D, U]])[0],
   },
   payable: {
     answers: BILL_LINE,
@@ -146,11 +153,12 @@ const SIDES: Record<Side, { answers: Readonly<Record<string, LineKey>>; stored: 
     inputs: [billProductLineInput("sale"), billServiceLineInput(), billReplacementLineInput()],
     // Only a `replacement` line holds records, so that key is asked of one.
     resync: (key) =>
-      resyncPurchaseBillLines([stored] as never, { uid: S, items: [key === "out_of_service" ? { ...source, type: "replacement" } : source] } as never, [[S, D, U]])[0],
+      resyncPurchaseBillLines([billProductLine({ ...stored, type: "sale" })], { uid: S, items: [key === "out_of_service" ? payableLine("replacement", { ...purchased, type: "replacement" }) : payableLine("rental", { ...purchased, type: "rental" })] }, [[S, D, U]])[0],
   },
 };
 
-for (const [side, probe] of Object.entries(SIDES) as [Side, typeof SIDES[Side]][]) {
+for (const side of ["receivable", "payable"] as const) {
+  const probe = SIDES[side];
   Deno.test(`${side}: the census lists exactly the stored line's keys`, () => {
     assertEquals(Object.keys(probe.answers).sort(), Object.keys(probe.stored).sort());
   });
@@ -173,16 +181,16 @@ for (const [side, probe] of Object.entries(SIDES) as [Side, typeof SIDES[Side]][
 
   Deno.test(`${side}: what a resync does to each key is what it does`, () => {
     for (const [key, answer] of Object.entries(probe.answers)) {
-      const out = probe.resync(key) as Record<string, unknown>;
+      const out: Record<string, unknown> = { ...probe.resync(key) };
       if (answer.resync === "identity") {
-        assertEquals(comparable(key, out[key]), comparable(key, stored[key as keyof typeof stored]), key);
+        assertEquals(comparable(key, out[key]), comparable(key, storedRow[key]), key);
         continue;
       }
       if (answer.resync === "credit_only") {
         assertEquals(key in out, false, key);
         continue;
       }
-      const [was, from, now] = [stored, source, out].map((r) => comparable(key, (r as Record<string, unknown>)[key]));
+      const [was, from, now] = [storedRow, sourceRow, out].map((r) => comparable(key, r[key]));
       assert(was !== from, `the probe cannot tell ${key} apart`);
       assertEquals(answer.resync, now === was ? "carries" : now === from ? "projects" : "resets", key);
     }

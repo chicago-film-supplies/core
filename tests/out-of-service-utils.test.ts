@@ -29,7 +29,7 @@ Deno.test("oosCancelRefusal: refused while units are flagged or away, and on a c
   const rec = (b: Partial<OOSBreakdown>, canceled = false) => ({
     quantity: 3,
     breakdown: { flagged: 0, away: 0, written_off: 0, returned_to_service: 0, returned_to_supplier: 0, ...b },
-    canceled_at: canceled ? ({ seconds: 1, nanoseconds: 0 } as never) : null,
+    canceled_at: canceled ? mockTimestamp : null,
   });
   assertEquals(oosCancelRefusal(rec({})), null);
   assertEquals(oosCancelRefusal(rec({ written_off: 1, returned_to_service: 2, returned_to_supplier: 0 })), null);

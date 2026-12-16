@@ -79,12 +79,12 @@ const addressStating = (overrides: Record<string, string>) => ({
 
 Deno.test("Address parses region through the canonicalizer", () => {
   const parsed = Address.parse(addressStating({ city: "Chicago", region: "Illinois", postcode: "60607" }));
-  assertEquals((parsed as { region: string }).region, "IL");
+  assertEquals(parsed?.region, "IL");
 });
 
 Deno.test("Address still accepts a region it cannot resolve", () => {
   const parsed = Address.parse(addressStating({ city: "Toronto", region: "Ontario" }));
-  assertEquals((parsed as { region: string }).region, "Ontario");
+  assertEquals(parsed?.region, "Ontario");
 });
 
 // ── isIllinoisPostcode (the cross-check, not the answer) ─────────

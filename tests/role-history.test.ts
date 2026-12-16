@@ -19,10 +19,10 @@ const user = (over: Record<string, unknown> = {}) => ({
   pronunciation: null,
   name: "A",
   email_verified: true,
-  roles: [] as string[],
-  role_history: [] as RoleWindowType[],
-  organization_roles: [] as { role: string; uid_organizations: string[] }[],
-  query_by_roles: [] as string[],
+  roles: Array<string>(),
+  role_history: Array<RoleWindowType>(),
+  organization_roles: Array<{ role: string; uid_organizations: string[] }>(),
+  query_by_roles: Array<string>(),
   prefs_firestore: {},
   prefs_typesense: {},
   created_at: mockTimestamp,
@@ -56,8 +56,8 @@ Deno.test("UserSchema: a history with a closed spell, an open global and an open
 });
 
 Deno.test("UserSchema: role_history, organization_roles and query_by_roles are REQUIRED", () => {
-  for (const key of ["role_history", "organization_roles", "query_by_roles"]) {
-    const { [key]: _gone, ...without } = valid as Record<string, unknown>;
+  for (const key of ["role_history", "organization_roles", "query_by_roles"] as const) {
+    const { [key]: _gone, ...without } = valid;
     assertEquals(paths(without).includes(key), true, key);
   }
 });
@@ -146,7 +146,7 @@ Deno.test("computeRoleChange: creation opens one window per role at now", () => 
   assertEquals(out, {
     roles: ["authenticated"],
     role_history: [w("authenticated", null, T0)],
-    organization_roles: [],
+    organization_roles: Array<{ role: string; uid_organizations: string[] }>(),
     query_by_roles: ["authenticated"],
   });
 });

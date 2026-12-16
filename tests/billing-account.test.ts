@@ -27,7 +27,11 @@ import {
   type CustodyRow,
   type PayableFoldBill,
 } from "../src/utils/quantityAccounting.ts";
-import type { LineItem } from "../src/utils/orders.ts";
+import { FIXED_REF } from "./helpers/formulas.ts";
+import { billingDestinationDivider, billProductLine, invoiceLine, orderDestination, orderLine } from "./helpers/lines.ts";
+import { billDivider, payableLine, purchaseDivider } from "./helpers/payable.ts";
+import { InvoiceDocOrderItem, type OrderDocLineItemType } from "../src/schemas/mod.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
 
 const O = "order-1";
 const P = "purchase-1";
@@ -38,17 +42,16 @@ const KX = `${D}/${X}`;
 const KY = `${D}/${Y}`;
 
 const ctx: AccountingContext = { formulas: new Map(), holidays: [] };
-const row = (o: Record<string, unknown>) => o as unknown as LineItem;
 
 /** A $10.00-per-unit flat rate line. */
-const ratePrice = { price_formula: { basis: "flat" }, rates: [{ rate_key: "base", amount_cents: 1000 }], counts: [{ rate_key: "base", num: 1, den: 1 }], discount: null, stated_cents: null };
+const ratePrice = { price_formula: FIXED_REF, rates: [{ rate_key: "base", amount_cents: 1000 }], counts: [{ rate_key: "base", num: 1, den: 1 }], discount: null, stated_cents: null };
 
-const orderOf = (quantity: number, extra: Record<string, unknown> = {}) => ({
+const orderOf = (quantity: number, extra: Partial<OrderDocLineItemType> = {}) => ({
   uid: O,
   destinations: [],
   items: [
-    row({ uid: D, type: "destination", path: [D], name: "", description: "" }),
-    row({ uid: X, type: "rental", path: [D, X], quantity, price: ratePrice, ...extra }),
+    orderDestination(D, { name: "" }),
+    orderLine({ uid: X, type: "rental", path: [D, X], quantity, price: ratePrice, ...extra }),
   ],
 });
 
@@ -57,10 +60,10 @@ const invoice = (uid: string, quantity: number, status: AccountedInvoice["status
   status,
   number: 100,
   items: [
-    { uid: O, type: "order", path: [O] },
-    { uid: D, type: "destination", path: [O, D] },
-    { uid: X, type: "rental", path: [O, D, X], quantity, price: { ...ratePrice, subtotal_discounted_cents: quantity * 1000 } },
-  ] as unknown as AccountedInvoice["items"],
+    { ...getTestDoc(InvoiceDocOrderItem), uid: O, path: [O] },
+    billingDestinationDivider({ uid: D, path: [O, D] }),
+    invoiceLine({ uid: X, type: "rental", path: [O, D, X], quantity, price: { ...ratePrice, subtotal_discounted_cents: quantity * 1000 } }),
+  ],
   ...more,
 });
 
@@ -90,13 +93,13 @@ Deno.test("accountInitiator: custody is SHOWN and never a reason (ruling 35)", (
 });
 
 Deno.test("accountInitiator: a custody row the initiator lacks is custody-only, against what is billed there", () => {
-  const custody = new Map<string, CustodyRow>([[`${D}/extra`, { quantity: 2, item: row({ uid: "extra", type: "rental", path: [D, "extra"], quantity: 2 }) }]]);
+  const custody = new Map<string, CustodyRow>([[`${D}/extra`, { quantity: 2, item: orderLine({ uid: "extra", type: "rental", path: [D, "extra"], quantity: 2 }) }]]);
   const out = accountAR(orderOf(3), [invoice("inv-1", 3)], [], custody);
   assertEquals(out.custody_only.map((r) => [r.path, r.custody, r.billed]), [[[D, "extra"], 2, 0]]);
 });
 
 Deno.test("accountInitiator: an exchange unit is shown and never disagrees (decision 8)", () => {
-  const out = accountAR(orderOf(2, { exchanged_for: [{ uid_out_of_service: "oos-1", quantity: 2 }] }), [invoice("inv-1", 0)]);
+  const out = accountAR(orderOf(2, { exchanged_for: [{ path: [D, X], quantity: 2, reason: "damaged" }] }), [invoice("inv-1", 0)]);
   assertEquals(out.lines[0].kind, "exchange");
   assertEquals(out.lines[0].quantity, 2);
   assertEquals([...out.lines[0].disagrees], []);
@@ -147,31 +150,29 @@ Deno.test("accountInitiator: the shared refusal reads the headers — a live CRM
 
 // ── Payable ───────────────────────────────────────────────────────
 
-const stated = (cents: number) => ({ price_formula: { basis: "flat" }, rates: [], counts: [], discount: null, stated_cents: cents });
 
 const purchase = {
   uid: P,
   destinations: [],
   items: [
-    row({ uid: D, type: "destination", path: [D], name: "", description: "" }),
-    row({ uid: X, type: "sale", path: [D, X], quantity: 3, amount_cents: 3000, price: stated(3000) }),
-    row({ uid: Y, type: "sale", path: [D, Y], quantity: 1, amount_cents: 500, price: stated(500) }),
+    purchaseDivider(D, ""),
+    payableLine("sale", { uid: X, path: [D, X], quantity: 3, amount_cents: 3000 }),
+    payableLine("sale", { uid: Y, path: [D, Y], quantity: 1, amount_cents: 500 }),
   ],
 };
 
-const bill = (cents: number): PayableFoldBill =>
-  ({
+const bill = (cents: number): PayableFoldBill => ({
     uid: "bill-1",
     status: "issued",
     number: 7,
     destinations: [],
     totals: { amount_due_cents: cents },
     items: [
-      { uid: P, type: "purchase", path: [P] },
-      { uid: D, type: "destination", path: [P, D] },
-      { uid: X, type: "sale", path: [P, D, X], quantity: 3, amount_cents: cents, price: stated(cents) },
+      { ...billDivider(P, [P], ""), type: "purchase" },
+      billDivider(D, [P, D], ""),
+      billProductLine({ uid: X, type: "sale", path: [P, D, X], quantity: 3, amount_cents: cents }),
     ],
-  }) as unknown as PayableFoldBill;
+  });
 
 const accountAP = (b: PayableFoldBill) => accountInitiator("payable", purchase, billedByPath("payable", purchase, [b]), null, [], ctx, null);
 
@@ -184,8 +185,8 @@ Deno.test("accountInitiator (AP): a line no bill names reports once a bill exist
 });
 
 Deno.test("ruling 296: a Buy's returned units come off what is left to bill; an order's, and a hire's, do not", () => {
-  const left = (side: "payable" | "receivable", type: string, returned: number, received = returned) => {
-    const p = { ...purchase, items: [purchase.items[0], row({ ...purchase.items[1], type })] };
+  const left = (side: "payable" | "receivable", type: "sale" | "rental", returned: number, received = returned) => {
+    const p = { ...purchase, items: [purchase.items[0], payableLine(type, { uid: X, path: [D, X], quantity: 3, amount_cents: 3000 })] };
     const account = accountBilling(side, p, [], [], ctx, new Map([[KX, { received, returned }]]));
     return account.lines[0].remaining.units;
   };
@@ -202,7 +203,9 @@ Deno.test("accountInitiator: only a STATED line disagrees on money (ruling 39)",
   // The companion: a RATE line billed at other money is a field difference, not a money reason.
   const order = orderOf(3);
   const inv = invoice("inv-1", 3);
-  (inv.items[2] as unknown as { price: { subtotal_discounted_cents: number } }).price.subtotal_discounted_cents = 3001;
+  const billedRow = inv.items[2];
+  assert("price" in billedRow && billedRow.price !== undefined);
+  billedRow.price.subtotal_discounted_cents = 3001;
   const rate = accountAR(order, [inv]).lines[0];
   assertEquals([rate.kind, rate.expected_cents, rate.billed.amount_cents, [...rate.disagrees]], ["rate", null, 3001, []]);
 });

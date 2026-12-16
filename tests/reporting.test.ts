@@ -7,7 +7,6 @@ import {
   AgingReportSchema,
   OrgStatementSchema,
   SubrentMarginReportSchema,
-  type AgingBucketType,
 } from "../src/schemas/reporting.ts";
 import { agingOf } from "../src/utils/invoices.ts";
 import { collectMaskedLeaves } from "../src/utils/fixture-pii.ts";
@@ -54,7 +53,7 @@ Deno.test("agingBucketOf is TOTAL and assigns each day to exactly one bucket", (
         (to_days === null || days <= to_days);
     });
     assertEquals(matches.length, 1, `${days} days matched ${matches.length} buckets`);
-    assertEquals(agingBucketOf(days), matches[0] as AgingBucketType);
+    assertEquals(agingBucketOf(days), matches[0]);
   }
 });
 
@@ -108,7 +107,7 @@ Deno.test("🔴 every anchor names a real stored field on the invoice document",
   // would fail at request time, not here, on a report nobody runs often.
   const { InvoiceSchema } = await import("../src/schemas/invoice.ts");
   // deno-lint-ignore no-explicit-any
-  const shape = (InvoiceSchema as any).shape ?? (InvoiceSchema as any)._def?.shape?.();
+  const shape = (InvoiceSchema as any).shape ?? (InvoiceSchema as any)._def?.shape?.(); // cast: reaching a zod object's shape through either of its two spellings
   for (const anchor of AGING_ANCHORS) {
     assertEquals(
       Object.hasOwn(shape, anchor),
