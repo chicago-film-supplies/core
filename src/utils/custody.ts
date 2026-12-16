@@ -2002,8 +2002,8 @@ export type CustodyTransferPlan = { ok: true; steps: CustodyTransferStep[] } | {
 /**
  * The movements that journal custody moving BETWEEN bookings — the one planner
  * behind the complete-order grain carry (api-cloudrun#1204), the rental
- * extension's rebook pair (decision 11), a substitution's prepped units
- * (decision 1) and a complete-order repoint. The caller decides each member's
+ * extension's rebook pair (decision 11), a receipt substitution's received
+ * units (ruling 337) and a complete-order repoint. The caller decides each member's
  * `after`; this says whether that is a legal transfer and what records it.
  *
  * **Same product** (carry, extension, repoint): per custody-history bucket, a
@@ -2017,14 +2017,16 @@ export type CustodyTransferPlan = { ok: true; steps: CustodyTransferStep[] } | {
  *
  * An inbound transfer takes the inbound pair (`subrent_rebook_out` / `_in`).
  *
- * **Different products** (a substitution): only `staged` may move, as the
+ * **Different products** (a receipt substitution): only `staged` may move, as the
  * ladder's own `staged_to_committed` on each giver and `committed_to_staged` on
  * each taker: an `unprep` and a `prep` on an order, a receipt undone and a
  * receipt on a purchase (ruling 337; a Buy's cost moves with it, X's relieved
  * basis onto Y).  Refused when any custody past `staged`
  * would move, or when a member is unit-tracked (its units cannot be renamed
  * onto another product). A sale has no rewind path here: the operator adds a
- * line.
+ * line. ⚠️ An ORDER substitution no longer moves custody here: X's prepped
+ * units are released in place and Y reserves fresh (shelf-free-count S3), so
+ * the outbound cross-product arm has no caller in the api.
  *
  * Refused in both modes when a custody bucket does not net to zero across the
  * members: a transfer moves custody, it never creates or destroys it. The plan

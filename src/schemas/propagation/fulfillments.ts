@@ -259,7 +259,7 @@ const fulfillmentEditBookingRules: CollectionRule[] = [
     invariant:
       "A fulfillment edit reconciles the order's bookings against the fulfillment AS IT WILL BE STORED, in the same transaction: " +
       "the row's count is the booking's physical `quantity` and the order's stays `quantity_ordered`; a booking's window is its " +
-      "EFFECTIVE pair's; a substitution moves only prepped custody (an unprep on X, a prep on Y, journaled); a booking with custody " +
+      "EFFECTIVE pair's; a substitution moves no custody between bookings (X's prepped units on the substituted row are released in place, journaled; Y reserves fresh); a booking with custody " +
       "history is kept rather than deleted. The order document is not written: its status follows from the bookings through finalize.",
     enforced_by: [PICKER_WRITE_CASCADES, DESTINATION_EDIT_CONVERGES_BOOKINGS, EXCHANGE_LEG_BOOKS],
     transaction: "update-fulfillment-items",
