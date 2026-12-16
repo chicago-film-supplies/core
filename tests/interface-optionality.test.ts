@@ -39,6 +39,7 @@
  */
 import { assertEquals } from "@std/assert";
 import type { z } from "zod";
+import { blankComments } from "./helpers/source-scan.ts";
 
 const SCHEMA_DIR = new URL("../src/schemas/", import.meta.url);
 
@@ -52,33 +53,8 @@ const ALLOWED_DRIFT: Record<string, string> = {};
 
 // ── Source parsing ───────────────────────────────────────────────────
 
-/**
- * Blank out comments so a `key?:` inside prose cannot be mistaken for a member.
- * Replaces with spaces rather than deleting, so byte offsets stay aligned with
- * the original — the brace matcher indexes into this string.
- */
-function stripComments(src: string): string {
-  let out = "";
-  let i = 0;
-  while (i < src.length) {
-    const two = src.slice(i, i + 2);
-    if (two === "//") {
-      const end = src.indexOf("\n", i);
-      const stop = end === -1 ? src.length : end;
-      out += " ".repeat(stop - i);
-      i = stop;
-    } else if (two === "/*") {
-      const end = src.indexOf("*/", i + 2);
-      const stop = end === -1 ? src.length : end + 2;
-      out += src.slice(i, stop).replace(/[^\n]/g, " ");
-      i = stop;
-    } else {
-      out += src[i];
-      i += 1;
-    }
-  }
-  return out;
-}
+// Comment blanking is shared: `blankComments` (offset-preserving) in tests/helpers/source-scan.ts.
+const stripComments = blankComments;
 
 /** Index just past the `}` matching the `{` at `open`. */
 function matchBrace(src: string, open: number): number {

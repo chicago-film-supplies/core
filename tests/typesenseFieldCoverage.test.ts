@@ -82,6 +82,7 @@ import {
 import { isStrippedAtIndexTime } from "../src/schemas/typesense/types.ts";
 import type { TypesenseField } from "../src/schemas/typesense/types.ts";
 import { collectLeafPaths, getNodeMeta, isIntegerSafeLeaf } from "../src/schemas/zod-walk.ts";
+import { blankComments } from "./helpers/source-scan.ts";
 
 /**
  * Fields **computed at index time**, keyed `"<alias>:<field>"` with the
@@ -1006,9 +1007,7 @@ const TYPESENSE_DOC_ID = "id";
  * when nothing declares it — silent, and exactly the class that arm exists to
  * catch. A guard that a comment can satisfy is not a guard.
  */
-function stripComments(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
-}
+const stripComments = blankComments;
 
 /** `OutOfServiceDocument` → `out-of-service`, `UserDocument` → `users`, … */
 function aliasCandidatesFor(interfaceName: string): string[] {
