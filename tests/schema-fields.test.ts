@@ -25,8 +25,8 @@ import { renderTemplateSchemaFields } from "../scripts/generate-schema-template-
  * than sprinkling non-null assertions through the assertions below.
  */
 function fieldsFor(collection: string): SchemaField[] {
-  // cast: the caller names a collection as a plain string
-  const fields = templateSchemaFields[collection as keyof typeof templateSchemaFields];
+  const fields: SchemaField[] | undefined = Object.entries(templateSchemaFields)
+    .find(([name]) => name === collection)?.[1];
   assertExists(fields, `missing fields for ${collection}`);
   return fields;
 }
@@ -238,12 +238,9 @@ Deno.test("no pii:\"redact\" path leaks into any collection (incl. targets)", ()
 
 /** Walk a Zod schema for the top-level keys tagged `pii: "redact"`. */
 function collectRedactPaths(schema: z.ZodType): string[] {
-  // cast: toJSONSchema's output is an open JSON object
-  const json = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as {
-    properties?: Record<string, { pii?: string }>;
-  };
+  const json = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" });
   return Object.entries(json.properties ?? {})
-    .filter(([, node]) => node?.pii === "redact")
+    .filter(([, node]) => typeof node === "object" && node?.pii === "redact")
     .map(([key]) => key);
 }
 

@@ -348,7 +348,7 @@ Deno.test("meta preservation — a planted drop is detected", async (t) => {
     assertEquals(EXTENSION_SITES.length, before + 1, "extendChecked did not record the site");
     const last = EXTENSION_SITES[EXTENSION_SITES.length - 1];
     assertEquals(last.keys, ["tagged"]);
-    // cast: comparing the recorded base by identity across ZodObject generics
-    assert(last.base === (Base as unknown as z.ZodObject), "recorded the wrong base");
+    const recorded: unknown = last.base;
+    assert(recorded === Base, "recorded the wrong base");
   });
 });

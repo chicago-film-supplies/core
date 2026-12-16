@@ -8,6 +8,7 @@
  * and classes the rule prices on. Moved out of `src/utils/tax-classes.ts` at the
  * contract step so the published package no longer carries it.
  */
+import { TaxJurisdictionEnum } from "../../src/schemas/mod.ts";
 import type {
   ActorRefType,
   FirestoreTimestampType,
@@ -30,6 +31,13 @@ import type { Tax } from "../../src/utils/orders.ts";
  * longer declares `item_types` — nothing in `src/` reads it.
  */
 export type LegacyTax = Tax & { item_types?: PreTaxItemType[] };
+
+/** The jurisdiction a migrated row states, which the filter above has already cleared of `null` / `no_nexus`. */
+function taxJurisdiction(name: string, value: JurisdictionType | null | undefined): TaxJurisdictionType {
+  const parsed = TaxJurisdictionEnum.safeParse(value);
+  if (!parsed.success) throw new Error(`migrateLegacyTaxCatalog: "${name}" states no taxable jurisdiction (${String(value)})`);
+  return parsed.data;
+}
 
 // ── migrateLegacyTaxCatalog ──────────────────────────────────────────────
 
@@ -158,8 +166,7 @@ export function migrateLegacyTaxCatalog(
     const code: TaxCode = {
       ...identity(prior),
       name,
-      // cast: the legacy row states the jurisdiction as a string
-      jurisdiction: first.jurisdiction as TaxJurisdictionType,
+      jurisdiction: taxJurisdiction(name, first.jurisdiction),
       type: first.type,
       xero_account_code: first.xero_account_code ?? null,
       xero_item_code: first.xero_item_code ?? null,
@@ -189,8 +196,7 @@ export function migrateLegacyTaxCatalog(
   });
 
   // ── classes ──
-  // cast: item_types is a closed union; the key is a product-type name by construction
-  const listing = (key: string) => [...new Set(migrated.filter((t) => t.item_types.includes(key as never)).map((t) => codeUidByName.get(t.name)!))];
+  const listing = (key: PreTaxItemType) => [...new Set(migrated.filter((t) => t.item_types.includes(key)).map((t) => codeUidByName.get(t.name)!))];
   const explicitOnly = [...groups].filter(([, rows]) => rows.every((r) => r.item_types.length === 0)).map(([name]) => codeUidByName.get(name)!);
   if (explicitOnly.length > 1) {
     throw new Error(
@@ -199,11 +205,16 @@ export function migrateLegacyTaxCatalog(
     );
   }
 
+  const bottled: [name: string, codes: string[], defaults: ProductTypeType[]] = [
+    MIGRATED_TAX_CLASSES.bottled,
+    [...listing("sale"), explicitOnly[0]],
+    [],
+  ];
   const planned: Array<[name: string, codes: string[], defaults: ProductTypeType[]]> = [
     [MIGRATED_TAX_CLASSES.rental, listing("rental"), ["rental"]],
     [MIGRATED_TAX_CLASSES.sale, listing("sale"), ["sale"]],
     ...(explicitOnly.length === 1
-      ? [[MIGRATED_TAX_CLASSES.bottled, [...listing("sale"), explicitOnly[0]], []] as [string, string[], ProductTypeType[]]] // cast: tuple literal widens; the shape is the catalog row
+      ? [bottled]
       : []),
     [MIGRATED_TAX_CLASSES.replacement, listing("replacement"), ["replacement"]],
     [MIGRATED_TAX_CLASSES.none, [], ["service", "surcharge", "transaction_fee"]],

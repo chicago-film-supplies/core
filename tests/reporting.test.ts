@@ -1,4 +1,5 @@
-import { assertEquals, assertThrows } from "@std/assert";
+import { assert, assertEquals, assertThrows } from "@std/assert";
+import { z } from "zod";
 import {
   AGING_ANCHORS,
   AGING_BUCKET_EDGES,
@@ -106,8 +107,8 @@ Deno.test("🔴 every anchor names a real stored field on the invoice document",
   // is not a stored field would be a query the aggregator cannot run — and it
   // would fail at request time, not here, on a report nobody runs often.
   const { InvoiceSchema } = await import("../src/schemas/invoice.ts");
-  // deno-lint-ignore no-explicit-any
-  const shape = (InvoiceSchema as any).shape ?? (InvoiceSchema as any)._def?.shape?.(); // cast: reaching a zod object's shape through either of its two spellings
+  assert(InvoiceSchema instanceof z.ZodObject, "InvoiceSchema is a zod object");
+  const shape: Record<string, unknown> = InvoiceSchema.shape;
   for (const anchor of AGING_ANCHORS) {
     assertEquals(
       Object.hasOwn(shape, anchor),

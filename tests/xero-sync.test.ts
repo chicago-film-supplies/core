@@ -144,7 +144,7 @@ const invoice = (over: Record<string, unknown> = {}) => ({
   items: [{ uid: "o", type: "order", path: ["o"] }, line("tent", 5000)],
   totals: { total_cents: 5010, amount_paid_cents: 0 },
   ...over,
-}) as Invoice; // cast: a thin projection fixture on purpose
+}) as Invoice; // cast: kept. billingXeroSyncStatus takes a FULL Invoice and thin `items` rows cannot satisfy getTestDoc/Partial (arrays are not deep-partial)
 const inv = (over: Record<string, unknown> = {}) => billingXeroProjectionHash("receivable", invoice(over));
 
 Deno.test("xeroProjection: tagged leaves only, absent reads null, and a divider is dropped", () => {
@@ -355,7 +355,7 @@ const bill = (over: Record<string, unknown> = {}) => ({
   date: "2026-10-19T00:00:00.000-05:00", due_date: "2026-11-18T00:00:00.000-06:00", reference: "INV-7",
   totals: { total_cents: 12345, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 12345 },
   ...over,
-}) as PurchaseBill; // cast: a thin projection fixture on purpose
+}) as PurchaseBill; // cast: kept. billingXeroSyncStatus takes a FULL PurchaseBill and thin `items` rows cannot satisfy getTestDoc/Partial
 const billHash = (over: Record<string, unknown> = {}) => billingXeroProjectionHash("payable", bill(over));
 
 Deno.test("billingXeroProjectionHash payable: every field the body reads moves it", () => {
@@ -435,7 +435,7 @@ const order = (over: Record<string, unknown> = {}) => ({
   items: [{ uid: "d", type: "destination", path: ["d"] }, line("tent", 5000)],
   version: 4,
   ...over,
-}) as Order; // cast: a thin projection fixture on purpose
+}) as Order; // cast: kept. `items` are thin rows (arrays are not deep-partial, and a full valid line is the point being avoided); the hash reads only tagged leaves
 
 Deno.test("xeroQuoteProjectionHash: each derived input moves it, and version does not", () => {
   const base = xeroQuoteProjectionHash(order(), "SENT");
@@ -470,8 +470,14 @@ Deno.test("xeroQuoteProjectionHash: the tagged order leaves move it", () => {
 
 // ── settlements Xero holds ───────────────────────────────────────────
 
-const settlement = (uid: string, type: string, over: Record<string, unknown> = {}, collection = "invoices") =>
-  ({ uid, type, reverses: null, xero_id: null, billing: { collection, uid: "billing" }, ...over }) as Settlement; // cast: a thin fixture on purpose
+type SettlementRow = Pick<Settlement, "uid" | "type" | "reverses" | "xero_id" | "billing">;
+const settlement = (
+  uid: string,
+  type: SettlementRow["type"],
+  over: Partial<SettlementRow> = {},
+  collection: NonNullable<SettlementRow["billing"]>["collection"] = "invoices",
+): SettlementRow =>
+  ({ uid, type, reverses: null, xero_id: null, billing: { collection, uid: "billing" }, ...over });
 
 Deno.test("settlementsHeldByXero: only live rows of the side carrying their Xero id", () => {
   assertEquals(settlementsHeldByXero("receivable", [settlement("p", "payment")]), [], "a CFS-only payment");

@@ -41,6 +41,11 @@ const at = (doc: { items: Row[] }, uid: string) => doc.items.find((i) => i.uid =
 const pre = (grain: ItemArrayGrain) => (grain === "invoice" || grain === "purchase_document" ? [ORDER] : []);
 
 /** Each rule's plant: a minimal edit to a clean document that breaks that rule. */
+/** Narrows a PLANTS key (which `Object.keys` widens to string) back to the rule union. */
+function isPlantedRule(key: string): key is ItemArrayRule {
+  return Object.hasOwn(PLANTS, key);
+}
+
 const PLANTS: Record<ItemArrayRule, (doc: ItemArrayDoc & { items: Row[] }, grain: ItemArrayGrain) => void> = {
   leading_divider: (doc) => {
     doc.items.unshift({ uid: "Stray", type: "rental", name: "Stray", quantity: 1, zero_priced: null, path: ["Stray"] });
@@ -142,8 +147,7 @@ for (const grain of GRAINS) {
   Deno.test(`itemArrayIssues(${grain}): applies exactly its own rules`, () => {
     // Plant every rule, applicable or not; the set reported must be the grain's.
     const reported = new Set<ItemArrayRule>();
-    // cast: Object.keys widens the PLANTS record's keys to string
-    for (const rule of Object.keys(PLANTS) as ItemArrayRule[]) {
+    for (const rule of Object.keys(PLANTS).filter(isPlantedRule)) {
       const doc = clean(grain);
       PLANTS[rule](doc, grain);
       for (const i of itemArrayIssues(doc, grain)) reported.add(i.rule);

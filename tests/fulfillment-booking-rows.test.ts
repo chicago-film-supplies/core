@@ -7,14 +7,10 @@
  */
 import { assertEquals, assertStrictEquals } from "@std/assert";
 import { fulfillmentOnlyBookingRows, withFulfillmentOnlyRows } from "../src/utils/fulfillment-booking-rows.ts";
-import { groupByDestination } from "../src/utils/orders.ts";
+import { groupByDestination, type LineItem } from "../src/utils/orders.ts";
 import { collectSubstitutionAnchors } from "../src/utils/substitutions.ts";
 
-interface Row {
-  uid: string;
-  type: string;
-  path: string[];
-  quantity?: number;
+interface Row extends LineItem {
   quantity_ordered?: number | null;
   substituted_for?: { path: string[]; quantity: number }[];
 }
@@ -22,9 +18,9 @@ interface Row {
 const D1 = "dest-1";
 const D2 = "dest-2";
 const G = "group-1";
-const div = (uid: string, type: string, path: string[]): Row => ({ uid, type, path });
+const div = (uid: string, type: Row["type"], path: string[]): Row => ({ uid, name: uid, type, path });
 const row = (uid: string, path: string[], quantity: number, quantity_ordered: number | null, extra: Partial<Row> = {}): Row => ({
-  uid, type: "rental", path, quantity, quantity_ordered, ...extra,
+  uid, name: uid, type: "rental", path, quantity, quantity_ordered, ...extra,
 });
 
 /** Two legs, one line each — what the order projects. */
@@ -50,8 +46,7 @@ Deno.test("withFulfillmentOnlyRows: a row added to the FIRST leg lands under it,
   const items = withFulfillmentOnlyRows(orderRows(), stored, noAnchors);
   assertEquals(paths(items), [D1, `${D1}/light`, `${D1}/tripod`, D2, `${D2}/stand`]);
   // The consumer's own question: which leg does the booking projection put it on?
-  // cast: Row is a deliberately partial literal, not a LineItem
-  const groups = groupByDestination(items as never, []);
+  const groups = groupByDestination(items, []);
   assertEquals(groups.map((g) => [g.uid, g.packing_list_delivery.map((i) => i.uid)]), [
     [D1, ["light", "tripod"]],
     [D2, ["stand"]],

@@ -192,7 +192,6 @@ export function countCasts(raw: string): CastCounts {
   raw.split("\n").forEach((line, idx) => {
     // a marker is a line comment; a doc or block comment that quotes one is prose
     if (!/^\s*(\*|\/\*)/.test(line) && /\/\/\s*cast:\s*\S/.test(line)) {
-      counts.marked += 1;
       markedLines.add(idx + 1); // the marker's own line
       markedLines.add(idx + 2); // and the line below it
     }
@@ -209,7 +208,10 @@ export function countCasts(raw: string): CastCounts {
       if (code[k] === "\n") lineCursor += 1;
     }
     offsetCursor = m.index;
-    if (markedLines.has(lineCursor)) continue;
+    if (markedLines.has(lineCursor)) {
+      counts.marked += 1; // one per excused CAST, so a marker over two casts counts two
+      continue;
+    }
     const t = m[1];
     if (t.startsWith("unknown")) counts.unknownAs += 1;
     else if (t === "never") counts.never += 1;

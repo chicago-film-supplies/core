@@ -6,9 +6,9 @@
 
 ## START HERE
 
-Phases A–D are landed (D in the commit after `ee847473`). Every test file is at 0 unmarked casts except `tests/helpers/custody-oracle.ts` (2 `as OOSPlace[]`), which is a frozen oracle and is deliberately not edited. The ratchet table (`tests/test-casts.test.ts`) now holds 30 entries: 29 files with counted `// cast:` markers, plus that oracle.
+Phases A–D are landed (D in the commit after `ee847473`). Every test file is at 0 unmarked casts except `tests/helpers/custody-oracle.ts` (2 `as OOSPlace[]`), which is a frozen oracle and is deliberately not edited. A second pass removed the avoidable ones. The ratchet table (`tests/test-casts.test.ts`) now holds 14 entries: 13 files with 22 counted `// cast:` casts (`marked` counts each excused cast, not each marker), plus that oracle. Kept: Zod internals hidden behind `ZodType<T>` annotations, `applyPii` variance, the `loose<T>` stand-in, a bare-timestamp deep-equality fixture in `orders`, and three thin `xero-sync` documents.
 
-Verified 2026-12-16: full suite 4,848 passing, `deno task check`, lint, `check:declarations`, `check:generated`, `docs:check` and `audit:citations:ci` clean. One mutation control ran this phase (a planted `as never` in `dates.test.ts` turned the ratchet red). Not run: making a required schema field optional to see a converted test fail, and per-file negative-test breaks.
+Verified 2026-12-16: full suite 4,848 passing (re-run after the second pass), `deno task check`, lint, `check:declarations`, `check:generated`, `docs:check` and `audit:citations:ci` clean. One mutation control ran this phase (a planted `as never` in `dates.test.ts` turned the ratchet red). Not run: making a required schema field optional to see a converted test fail, and per-file negative-test breaks.
 
 Left: comment on core#169 with the corrected measurements, then close it and delete this plan.
 

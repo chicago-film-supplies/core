@@ -53,8 +53,7 @@ function shadowed(shape: Record<string, unknown>): string[] {
 Deno.test("org snapshot parity: every holder's organization takes uid and path from OrgSnapshotCore", () => {
   const checked: string[] = [];
   for (const collection of SNAPSHOT_HOLDERS) {
-    // deno-lint-ignore no-explicit-any
-    const root = (schemas as Record<string, any>)[collection]; // cast: indexing the schema barrel by a runtime collection name
+    const root = Reflect.get(schemas, collection);
     assert(root !== undefined, `${collection} is not in the schemas registry`);
     const shape = objectShape(root, collection);
     // The sided documents name it `counterparty` (ruling 50), the rest `organization`.
@@ -79,8 +78,7 @@ Deno.test("org snapshot parity: the predicate catches a holder that shadows a sh
 
 Deno.test("ruling 50: all eight sided documents name their counterparty by one key, and none keeps the old one", () => {
   for (const collection of Object.keys(SIDE_OF_COLLECTION)) {
-    // deno-lint-ignore no-explicit-any
-    const shape = objectShape((schemas as Record<string, any>)[collection], collection); // cast: indexing the schema barrel by a runtime collection name
+    const shape = objectShape(Reflect.get(schemas, collection), collection);
     assertEquals(["counterparty", "organization", "supplier"].filter((k) => k in shape), ["counterparty"], collection);
     const keys = Object.keys(objectShape(shape.counterparty, collection));
     assertEquals(keys.slice(0, 2), ["uid", "path"], `${collection}: the shared half leads`);

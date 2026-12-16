@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert";
+import { assert, assertEquals } from "@std/assert";
 import {
   CreateOrderInput,
   destinationJoinViolations,
@@ -575,7 +575,7 @@ Deno.test("normalizeCollectionLegs: the one author of an order's collection legs
     collection: Leg | null,
     customer_collecting: boolean,
     customer_returning: boolean | null,
-    dates: Record<string, unknown> = collection === null ? droppedDates() : placedDates(),
+    dates: PairDates = collection === null ? droppedDates() : placedDates(),
   ) => ({ delivery: leg, collection, customer_collecting, customer_returning, dates });
   const doc = (status: string, types: string[], pairs: ReturnType<typeof pair>[]) => ({
     status,
@@ -601,11 +601,9 @@ Deno.test("normalizeCollectionLegs: the one author of an order's collection legs
     // A copy, never the delivery object itself — an edit to one must not move the other.
     assertEquals(out.destinations[0].collection === leg, false);
     assertEquals(out.destinations[0].dates.collection_start, FRI);
-    assertEquals(
-      // cast: the pair's dates are an open record in this helper's type
-      (out.destinations[0].dates.charge_windows as { start: string; end: string }[]).map((w) => [w.start, w.end]),
-      [[MON, FRI]],
-    );
+    const windows = out.destinations[0].dates.charge_windows;
+    assert(windows !== null, "the re-seed states one window");
+    assertEquals(windows.map((w) => [w.start, w.end]), [[MON, FRI]]);
   });
 
   await t.step("…but DEFERS while holidays have not loaded: the pair is left exactly as it is", () => {

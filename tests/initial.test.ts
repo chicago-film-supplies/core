@@ -1,4 +1,5 @@
 import { assert, assertEquals, assertThrows } from "@std/assert";
+import { z as zod } from "zod";
 import {
   ContactSchema,
   InvoiceSchema,
@@ -17,7 +18,6 @@ import {
   WebshopProductSchema,
   DestinationEndpoint,
   OrderItem,
-  type OrderItemLineType,
   OrderDocDestinationItem,
   RecurrenceSchema,
   getInitialValues,
@@ -139,11 +139,8 @@ Deno.test("getInitialValues — NO schema seeds an epoch date, anywhere", () => 
   let walked = 0;
   const findings: string[] = [];
   for (const [name, exported] of Object.entries(schemaExports)) {
-    // deno-lint-ignore no-explicit-any
-    const schema = exported as any; // cast: reflecting over every barrel export, most of which are not schemas
-    if (!schema || typeof schema !== "object" || schema?._zod?.def?.type !== "object") {
-      continue;
-    }
+    if (!(exported instanceof zod.ZodObject)) continue;
+    const schema = exported;
     walked++;
     const hits: string[] = [];
     findEpochs(getInitialValues(schema), "", hits);
@@ -223,10 +220,11 @@ Deno.test("getInitialValues — order item input schema works", () => {
   // naming it here is the honest form; that erasure is precisely what the
   // `Partial<z.output<S>>` return type now surfaces instead of hiding behind
   // `Record<string, unknown>`.
-  // cast: the walk picks one arm of the union, the type cannot know which
-  const result = getInitialValues(OrderItem) as Partial<OrderItemLineType>;
+  const result = getInitialValues(OrderItem);
   assertEquals(result.uid, "");
   assertEquals(result.type, "rental");
+  // Narrow to the line arm: a failure here is the walk picking another arm.
+  if (result.type !== "rental") throw new Error("the walk did not pick the line arm");
   assertEquals(result.stock_method, "bulk");
   assertEquals(result.quantity, 0);
 });

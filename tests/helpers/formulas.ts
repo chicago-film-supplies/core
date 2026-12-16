@@ -16,6 +16,7 @@ import {
   type RateSnapshot,
   type TierCount,
 } from "../../src/utils/price-formulas.ts";
+import type { PriceObject } from "../../src/utils/orders.ts";
 import type { PriceFormulaRef } from "../../src/schemas/price-formula.ts";
 import { addDays, parseISO } from "date-fns";
 import { tz } from "@date-fns/tz";
@@ -131,21 +132,15 @@ export function catalogPrice(formula: PricingFormula, amountCents: number): {
  * Any NEW key the literal states (`price_formula`, `rates`, `counts`) wins, so
  * a test that means a stated (unfloored) count says so explicitly.
  */
-export function legacyPrice(price: Record<string, unknown>): Record<string, unknown> {
-  // cast: the caller passes an open record; these three keys are the ones read
-  const { base_cents, chargeable_days, formula, ...rest } = price as {
-    base_cents?: number;
-    chargeable_days?: number | null;
-    formula?: string;
-    [k: string]: unknown;
-  };
-  let shape: Record<string, unknown>;
+export function legacyPrice(
+  price: { base_cents?: number; chargeable_days?: number | null; formula?: string; [k: string]: unknown },
+): Partial<PriceObject> {
+  const { base_cents, chargeable_days, formula, ...rest } = price;
+  let shape: Partial<PriceObject>;
   if (formula === "percent_of_total") shape = { price_formula: null, rates: [], counts: [], stated_cents: null };
   else if (formula === "fixed") shape = fixedPrice(base_cents ?? 0);
   else shape = fdwPrice(base_cents ?? 0, typeof chargeable_days === "number" ? chargeable_days : null);
-  const out: Record<string, unknown> = { ...shape };
-  for (const [k, v] of Object.entries(rest)) out[k] = v;
-  return out;
+  return { ...shape, ...rest };
 }
 
 /**

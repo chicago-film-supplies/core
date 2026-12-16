@@ -31,32 +31,16 @@ const FROZEN: Record<string, Frozen> = {
   "billing-line-keys.test.ts": { marked: 1 },
   "common.test.ts": { marked: 1 },
   "display-columns.test.ts": { marked: 1 },
-  "fulfillment-booking-rows.test.ts": { marked: 1 },
   "helpers/custody-oracle.ts": { other: 2 },
-  "helpers/formulas.ts": { marked: 1 },
-  "helpers/legacyTaxCatalog.ts": { marked: 3 },
   "helpers/lines.ts": { marked: 1 },
-  "helpers/payable.ts": { marked: 6 },
   "helpers/sample-value.ts": { marked: 1 },
-  "initial.test.ts": { marked: 2 },
   "interface-optionality.test.ts": { marked: 2 },
-  "item-rules.test.ts": { marked: 1 },
   "log-records.test.ts": { marked: 2 },
-  "meta-preservation.test.ts": { marked: 1 },
-  "moved-line-pointers.test.ts": { marked: 4 },
-  "one-credit-fold.test.ts": { marked: 2 },
-  "order-refines.test.ts": { marked: 1 },
-  "orders.test.ts": { marked: 3 },
-  "org-snapshot-parity.test.ts": { marked: 2 },
-  "permissions.test.ts": { marked: 1 },
-  "pick-sheet.test.ts": { marked: 2 },
+  "orders.test.ts": { marked: 1 },
+  "pick-sheet.test.ts": { marked: 1 },
   "pii-walker.test.ts": { marked: 1 },
-  "pii.test.ts": { marked: 1 },
-  "propagation.test.ts": { marked: 1 },
-  "reporting.test.ts": { marked: 1 },
-  "schema-fields.test.ts": { marked: 2 },
-  "shelf-history.test.ts": { marked: 1 },
-  "xero-sync.test.ts": { marked: 4 },
+  "pii.test.ts": { marked: 2 },
+  "xero-sync.test.ts": { marked: 3 },
 };
 
 /** Files where `getInitialValues(` is the thing under test, not a fixture seed. */
@@ -172,12 +156,15 @@ Deno.test("countCasts counts casts in code and ignores prose, strings and rename
   });
 });
 
-Deno.test("a // cast: marker is counted apart and excuses its own line and the next", () => {
+Deno.test("a // cast: marker is counted apart, per excused cast, and excuses its own line and the next", () => {
   const src = [
     "const a = x as Foo; // cast: variance the compiler cannot express",
     "// cast: ZodType<T> variance",
     "const b = y as unknown as Bar;",
     "const c = z as Baz;",
+    "const d = (p as any) && (q as any); // cast: two casts under one marker count two",
+    "// cast: a marker over no cast counts nothing",
+    "const e = 1;",
   ].join("\n");
   assertEquals(countCasts(src), {
     unknownAs: 0,
@@ -185,7 +172,7 @@ Deno.test("a // cast: marker is counted apart and excuses its own line and the n
     never: 0,
     any: 0,
     other: 1,
-    marked: 2,
+    marked: 4,
     getInitialValues: 0,
   });
 });

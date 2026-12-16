@@ -74,22 +74,27 @@ export function payableDocPrice(
   };
 }
 
+/** The three keys {@link withPayableMoney} reads, which every payable arm states. */
+interface PayableMoneyLine {
+  amount_cents?: number | null;
+  price?: { discount?: DiscountType | null; taxes?: PriceModifierType[]; price_formula?: PriceFormulaRef };
+}
+
 /**
  * A fixture line with its price money restated from its own `amount_cents` —
  * applied LAST in a builder, after the caller's overrides, so an override of
  * the amount or the discount cannot leave the money stale. A line with no
  * `price` is returned as it is (a test dropping the key on purpose).
  */
-export function withPayableMoney<T>(line: T): T {
-  // cast: T is generic over every payable arm; the three keys read below are stated by each
-  const l = line as unknown as { amount_cents?: number | null; price?: { discount?: DiscountType | null; taxes?: PriceModifierType[]; price_formula?: PriceFormulaRef } & Record<string, unknown> };
+export function withPayableMoney<T extends PayableMoneyLine>(line: T): T {
+  const l: PayableMoneyLine = line;
   if (!l.price) return line;
   const discount = l.price.discount ?? null;
   const taxes = l.price.taxes ?? [];
   const formula = l.price.price_formula ?? FIXED_REF;
   const money = payableDocPrice(l.amount_cents ?? 0, { discount, taxes, formula });
-  return {
-    ...line,
+  // `Object.assign` types as `{} & T & {price}`, which is a T; a spread of a generic T is not.
+  return Object.assign({}, line, {
     price: {
       ...l.price,
       stated_cents: money.stated_cents,
@@ -97,7 +102,7 @@ export function withPayableMoney<T>(line: T): T {
       subtotal_discounted_cents: money.subtotal_discounted_cents,
       total_cents: money.total_cents,
     },
-  } as T; // cast: the spread of a generic T loses T; only four price keys change
+  });
 }
 
 /** The store endpoint every default purchase pair names (one-document-model Phase 3). */
@@ -221,15 +226,35 @@ interface PayableLineByType {
 /** The default pair a {@link payableLine} sits under when the caller names none. */
 export const DEFAULT_PAYABLE_PAIR = "9a1b2c3d-0000-4000-8000-0000000000d1";
 
-const SEED: { [K in keyof PayableLineByType]: { schema: unknown; uid: string; ledger_account: number; extra?: Record<string, unknown> } } = {
-  sale: { schema: PurchaseSaleItemSchema, uid: "testprod000000000001", ledger_account: 1999 },
-  rental: { schema: PurchaseRentalItemSchema, uid: "testprod000000000002", ledger_account: 5100 },
-  service: { schema: PurchaseServiceItemSchema, uid: "custom-0b9e2f4a-0000-4000-8000-000000000003", ledger_account: 5300 },
+/**
+ * What every arm's seed states: a flat price at zero (the stated gross and the
+ * meter's `[flat 1/1]` are cross-field refines, which the structural seed cannot
+ * derive), keyed by the arm's product.
+ */
+function seedBase(uid: string, pair: string, ledger_account: number) {
+  return { uid, path: [pair, uid], ledger_account, amount_cents: 0, price: payablePrice(0) };
+}
+
+const SEED: { [K in keyof PayableLineByType]: { uid: string; build: (pair: string) => PayableLineByType[K] } } = {
+  sale: {
+    uid: "testprod000000000001",
+    build: (pair) => getTestDoc(PurchaseSaleItemSchema, seedBase("testprod000000000001", pair, 1999)),
+  },
+  rental: {
+    uid: "testprod000000000002",
+    build: (pair) => getTestDoc(PurchaseRentalItemSchema, seedBase("testprod000000000002", pair, 5100)),
+  },
+  service: {
+    uid: "custom-0b9e2f4a-0000-4000-8000-000000000003",
+    build: (pair) => getTestDoc(PurchaseServiceItemSchema, seedBase("custom-0b9e2f4a-0000-4000-8000-000000000003", pair, 5300)),
+  },
   replacement: {
-    schema: PurchaseReplacementItemSchema,
     uid: "testprod000000000004",
-    ledger_account: 5300,
-    extra: { out_of_service: [{ uid: "testoos0000000000001", quantity: 1 }] },
+    build: (pair) =>
+      getTestDoc(PurchaseReplacementItemSchema, {
+        ...seedBase("testprod000000000004", pair, 5300),
+        out_of_service: [{ uid: "testoos0000000000001", quantity: 1 }],
+      }),
   },
 };
 
@@ -255,13 +280,6 @@ export function payableLine<K extends keyof PayableLineByType>(
 ): PayableLineByType[K] {
   const seed = SEED[type];
   const uid = typeof over.uid === "string" ? over.uid : seed.uid;
-  const base = getTestDoc(
-    // cast: SEED holds one schema per arm; the generic K cannot pick the member
-    seed.schema as typeof PurchaseSaleItemSchema,
-    // A flat price at zero: the stated gross and the meter's `[flat 1/1]` are
-    // cross-field refines, which the structural seed cannot derive.
-    // cast: the overrides are arm-specific; the seed's own parse is the check
-    { uid: seed.uid, path: [pair, seed.uid], ledger_account: seed.ledger_account, amount_cents: 0, price: payablePrice(0), ...(seed.extra ?? {}) } as never,
-  ) as unknown as PayableLineByType[K]; // cast: the parsed arm is PayableLineByType[K] by construction of SEED
-  return withPayableMoney({ ...base, uid, path: [pair, uid], ...over } as PayableLineByType[K]); // cast: spread of a generic loses K
+  const base = seed.build(pair);
+  return withPayableMoney({ ...base, uid, path: [pair, uid], ...over });
 }

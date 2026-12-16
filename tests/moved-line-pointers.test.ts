@@ -11,11 +11,12 @@ import type { InvoiceItem } from "../src/utils/invoices.ts";
 import type { LineItem } from "../src/utils/orders.ts";
 import { pointRowsAtMovedLines } from "../src/utils/billing-sync.ts";
 import { purchaseBillingFold } from "../src/utils/purchase-documents.ts";
-import type { PurchaseDocumentRow } from "../src/schemas/mod.ts";
+import { PurchaseBillTotalsSchema, type PurchaseDocumentRow } from "../src/schemas/mod.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
 import { orderAccount } from "./helpers/account.ts";
 import { fixedPrice } from "./helpers/formulas.ts";
 import { fid, legUid } from "./helpers/ids.ts";
-import { billingDestinationDivider, billProductLine, invoiceLine, orderLine } from "./helpers/lines.ts";
+import { billingDestinationDivider, billProductLine, invoiceLine, orderGroup, orderLine } from "./helpers/lines.ts";
 import { asCreditRows, payableDocPrice } from "./helpers/payable.ts";
 
 const O = fid("order"), D = legUid("leg"), D2 = legUid("second leg"), G1 = legUid("one"), G2 = legUid("two");
@@ -99,18 +100,21 @@ Deno.test("a substitute follows the line it stands in for", () => {
 Deno.test("payable: a paid bill and a credit naming no bill row both follow the purchase line", () => {
   const row = (path: string[], quantity: number, over = {}) =>
     billProductLine({ uid: X, type: "sale", path: [O, ...path], quantity, ledger_account: 5000, price: payableDocPrice(quantity * 100), ...over });
-  const purchaseDivider = { uid: O, type: "purchase", name: "PO", path: [O], description: "" };
-  const dividers = PREV.slice(0, 2).map(under);
-  const bill = [purchaseDivider, ...dividers, row([D, G1, X], 5)] as unknown as InvoiceItem[]; // cast: payable rows reuse the receivable pointer fold's InvoiceItem shape
-  const credit = [purchaseDivider, ...dividers, ...asCreditRows([row([D, G1, X], 2)])] as unknown as InvoiceItem[]; // cast: same shape reuse as the bill above
+  const purchaseDivider: PurchaseDocumentRow = { uid: O, type: "purchase", name: "PO", path: [O], description: "" };
+  const dividers: PurchaseDocumentRow[] = [
+    billingDestinationDivider({ uid: D, name: "destination", path: [O, D], description: "" }),
+    orderGroup(G1, D, { name: "group", path: [O, D, G1], description: "" }),
+  ];
+  const bill: PurchaseDocumentRow[] = [purchaseDivider, ...dividers, row([D, G1, X], 5)];
+  const credit: PurchaseDocumentRow[] = [purchaseDivider, ...dividers, ...asCreditRows([row([D, G1, X], 2)])];
   const next = NEXT["to another group"];
-  const at = (b: readonly InvoiceItem[], c: readonly InvoiceItem[]) =>
+  const at = (b: PurchaseDocumentRow[], c: PurchaseDocumentRow[]) =>
     purchaseBillingFold({
       uid_purchase: O,
-      purchase_items: next as unknown as PurchaseDocumentRow[], // cast: the order rows stand in for purchase rows, only paths and quantities are read
-      bills: [{ uid: "bill", number: 1, status: "paid", items: b }],
-      credits: [{ uid: "credit", number: 1, status: "issued", items: c }],
-    } as never) // cast: documents carry only the fields the fold reads
+      purchase_items: next,
+      bills: [{ uid: "bill", number: 1, status: "paid", items: b, destinations: [], totals: getTestDoc(PurchaseBillTotalsSchema) }],
+      credits: [{ uid: "credit", number: 1, status: "issued", items: c, destinations: [] }],
+    })
       .byPath.get([D, G2, X].join("/"))?.quantity ?? 0;
   assertEquals(at(bill, credit), 0, "the defect");
   assertEquals(at(pointRowsAtMovedLines(O, PREV, next, bill)!, pointRowsAtMovedLines(O, PREV, next, credit)!), 3);

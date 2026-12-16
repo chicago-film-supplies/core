@@ -278,8 +278,18 @@ Deno.test("breakdown leg: agrees with the per-booking rule on EVERY order that i
     for (const rental of states) {
       const bookings = [{ type: "sale" as const, breakdown: sale }, { type: "rental" as const, breakdown: rental }];
       if (bookings.every((b) => isBookingClosed(b))) continue;
-      // cast: fromEntries widens the seven keys to a string-keyed record
-      const rolled = Object.fromEntries(KEYS.map((k) => [k, sale[k] + rental[k]])) as unknown as BookingBreakdown;
+      const rolled: BookingBreakdown = {
+        ...breakdown({}),
+        quoted: sale.quoted + rental.quoted,
+        committed: sale.committed + rental.committed,
+        staged: sale.staged + rental.staged,
+        held: sale.held + rental.held,
+        ended: sale.ended + rental.ended,
+        lost: sale.lost + rental.lost,
+        damaged: sale.damaged + rental.damaged,
+        cleaning: sale.cleaning + rental.cleaning,
+        maintenance: sale.maintenance + rental.maintenance,
+      };
       assertEquals(legDirectionFromBreakdown(rolled), pickSheetLegDirection(bookings), JSON.stringify({ sale, rental }));
       compared++;
     }

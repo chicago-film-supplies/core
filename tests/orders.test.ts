@@ -117,8 +117,7 @@ function makeItem(
     ...overrides,
     price: {
       ...priceBase,
-      // cast: `legacyPrice` returns an open record (shared with five other files); its keys are the price's
-      ...legacyPrice({ base_cents: 10000, chargeable_days: 5, ...priceOverrides }) as Partial<PriceObject>,
+      ...legacyPrice({ base_cents: 10000, chargeable_days: 5, ...priceOverrides }),
     },
   };
 }
@@ -144,8 +143,7 @@ function makeFeeItem(
     ...overrides,
     price: {
       ...priceBase,
-      // cast: `legacyPrice` returns an open record (shared with five other files); its keys are the price's
-      ...legacyPrice({ formula: "percent_of_total", base_percent: 3, ...feeOverrides }) as Partial<PriceObject>,
+      ...legacyPrice({ formula: "percent_of_total", base_percent: 3, ...feeOverrides }),
     },
   };
 }
@@ -2757,7 +2755,7 @@ Deno.test("getItemSubtreeRange handles invoice-style paths prefixed with order u
 // ── deriveOrderDateEnvelope / buildQueryByDates ──────────────────
 
 function fsTs(seconds: number): FirestoreTimestampType {
-  // cast: a bare {seconds, nanoseconds} on purpose; `tsAt` adds methods that break the deep-equality asserts
+  // cast: kept — the type demands toMillis/toDate, and a bare {seconds, nanoseconds} is deliberate (methods break the deep-equality asserts)
   return { seconds, nanoseconds: 0 } as FirestoreTimestampType;
 }
 

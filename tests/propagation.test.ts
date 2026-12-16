@@ -217,7 +217,7 @@ Deno.test("aggregate member collections exist in schemas", () => {
 // question reported 209 of 1020 paths broken, every one of them an array
 // traversal — a walker answering the wrong question, not a corpus of defects.
 
-import type { z } from "zod";
+import { z } from "zod";
 
 const ZOD_WRAPPERS: ReadonlySet<string> = new Set([
   "optional",
@@ -282,9 +282,8 @@ Deno.test("every declared field path resolves against its endpoint's schema", ()
     for (const side of ["source", "target"] as const) {
       const collection = rule[side];
       if (collection === "*" || collection === "orders/documents") continue;
-      // cast: indexing the schema barrel by a rule's collection name
-      const schema = (schemas as Record<string, z.ZodType>)[collection];
-      if (!schema) {
+      const schema: unknown = Reflect.get(schemas, collection);
+      if (!(schema instanceof z.ZodType)) {
         offenders.push(`${rule.id} ${side}: no schema registered for "${collection}"`);
         continue;
       }
