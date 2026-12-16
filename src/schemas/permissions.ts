@@ -285,19 +285,16 @@ export const PERMISSIONS = [
   "users.delete",
   "users.invite",
   "users.search",
-  // ⚠️ SUPERSEDED by `roleGrants.create` / `roleGrants.delete`; removed in a
-  // later beta once no route, gate or stored role names it (customer-access
-  // plan, Phase 2b). Kept so a stored role still naming it parses.
-  "users.assignRoles",
+  // `users.assignRoles` was retired in the customer-access plan's Phase 2b:
+  // it became `roleGrants.create` / `roleGrants.delete`.
 
   // Role DEFINITIONS: staff-only, and never held at a node.
   "roles.create",
   "roles.read",
   "roles.update",
   "roles.delete",
-  // ⚠️ SUPERSEDED by `roles.create` / `roles.update` / `roles.delete`; removed
-  // in a later beta, as `users.assignRoles` above.
-  "roles.edit",
+  // `roles.edit` was retired with `users.assignRoles` above: it became
+  // `roles.create` / `roles.update` / `roles.delete`.
 
   // Role GRANTS: giving a role to a person, globally (`users.roles`) or at an
   // organization node (`organizations.contacts[].roles`). Their own noun, not
@@ -447,7 +444,6 @@ export const ORGANIZATION_PERMISSIONS: readonly [
   "fulfillment.read",
   "invoices.read",
   "users.invite",
-  "users.assignRoles",
   "roleGrants.read",
   "roleGrants.create",
   "roleGrants.delete",
@@ -456,7 +452,6 @@ export const ORGANIZATION_PERMISSIONS: readonly [
   "fulfillment.read",
   "invoices.read",
   "users.invite",
-  "users.assignRoles",
   "roleGrants.read",
   "roleGrants.create",
   "roleGrants.delete",

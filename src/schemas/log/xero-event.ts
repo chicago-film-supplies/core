@@ -188,7 +188,7 @@ export const XERO_EVENT_MSGS = [
   "purchase_credit_allocation_pushed",
   // ── Recorded payments and refunds pushed as Xero Payments (ruling 134 superseded) ──
   // An operator's `payment` or `refund` row now names a Xero Payment that CFS
-  // made: `outcome: "posted"` when this push created it, `"adopted"` when Xero
+  // made: `pushed_as: "posted"` when this push created it, `"adopted"` when Xero
   // already held the Payment carrying the row's `cfs-` marker (an earlier push
   // lost the response). Carries `settlement_uid`, `settlement_type`,
   // `xero_payment_id`, `ledger_account`, and the document it settles. `info`.

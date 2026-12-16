@@ -164,14 +164,14 @@ Deno.test("activityFeedPermissionsFor returns the exact INTERSECTION", () => {
 
   // A permission held but OUTSIDE the feed is dropped — asking for it would be
   // the over-ask that denies the page.
-  const withOutsider = activityFeedPermissionsFor([...held, "users.assignRoles"]);
+  const withOutsider = activityFeedPermissionsFor([...held, "roleGrants.create"]);
   assertEquals(new Set(withOutsider), new Set(held));
 
   // A holder of NONE gets an empty array, which the caller must read as "render
   // the empty state" — the SDK refuses an empty `in`, so issuing the query is
   // the bug this return value exists to make visible.
   assertEquals(activityFeedPermissionsFor([]), []);
-  assertEquals(activityFeedPermissionsFor(["users.assignRoles"]), []);
+  assertEquals(activityFeedPermissionsFor(["roleGrants.create"]), []);
 
   // An admin holding everything gets exactly the feed's universe back, in the
   // map's own order — the case the `in` cap binds on.
