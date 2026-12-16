@@ -57,16 +57,17 @@
  * double-subtract a sale's units. Both directions are bugs. Keep them separate,
  * keep them named, and keep this table.
  *
- * ⚠️ **Prepped is a second exclusion on the SHELF base, not a third column**
- * (shelf-free-count D3). A location's `quantity_prepped` (units staged for a
- * demand-ladder booking, at any location role) is subtracted beside
+ * ⚠️ **Staged is a second exclusion on the SHELF base, not a third column**
+ * (shelf-free-count D3). A location's `quantity_staged` (units at the `staged`
+ * stage for a booking on EITHER ladder — prepped to go out, or received and not
+ * yet put away (R1b) — at any location role) is subtracted beside
  * `quantity_out_of_service`: **free = `quantity − quantity_out_of_service −
- * quantity_prepped`** (`shelfFree`, `utils/movements.ts`; `freeBreakdown`,
+ * quantity_staged`** (`shelfFree`, `utils/movements.ts`; `freeBreakdown`,
  * `utils/allocation.ts`). It answers "what may a draw take off this shelf",
  * which neither column above does: {@link heldByBooking} already counts those
  * units through the booking's `staged` key against `quantity_held`, and the
- * allocator's netting now nets PLAN entries only, so merging prepped into
- * either would subtract it twice.
+ * allocator's netting now nets PLAN entries only, so merging staged units into
+ * either would subtract them twice.
  *
  * ## The `sale` / `rental` axis is ONE predicate now
  *

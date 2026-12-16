@@ -1,9 +1,9 @@
 /**
  * The free count (shelf-free-count, `api-cloudrun/.claude/plans/shelf-free-count.md`):
- * free at a location = `quantity − quantity_out_of_service − quantity_prepped`.
+ * free at a location = `quantity − quantity_out_of_service − quantity_staged`.
  *
  * The fold is checked against the CLAIMS fold, never against a restatement of
- * its own rule: per location, the `quantity_prepped` that `applyMovementToLedger`
+ * its own rule: per location, the `quantity_staged` that `applyMovementToLedger`
  * leaves must equal Σ `stagedClaims("outbound", …)` there. The two are written
  * independently (one reads line endpoints and custody, the other draws per row),
  * so agreement is evidence; and the oracle is shown to bite when the demand
@@ -21,7 +21,7 @@ import {
   shelfFree,
   shelfFreeAsOf,
   shelfFreeDelta,
-  tracksPrepped,
+  tracksStaged,
 } from "../src/utils/movements.ts";
 import {
   firstShelfShortfall,
@@ -149,8 +149,8 @@ function trackedLedger(): InventoryLedger {
       crms_stock_level_id: null,
       quantity: 10,
       locations: [
-        { uid_location: SHELF, name: "Shelf 1", default: true, max: null, quantity: 10, quantity_prepped: 0, role: "storage" },
-        { uid_location: STAGE, name: "Staging - Back", default: false, max: null, quantity: 0, quantity_prepped: 0, role: "staging" },
+        { uid_location: SHELF, name: "Shelf 1", default: true, max: null, quantity: 10, quantity_staged: 0, role: "storage" },
+        { uid_location: STAGE, name: "Staging - Back", default: false, max: null, quantity: 0, quantity_staged: 0, role: "staging" },
       ],
     }],
   }, { now: mockTimestamp });
@@ -158,7 +158,7 @@ function trackedLedger(): InventoryLedger {
 
 function preppedAt(ledger: InventoryLedger): Map<string, number> {
   const out = new Map<string, number>();
-  for (const s of ledger.store_breakdown) for (const l of s.locations) if (l.quantity_prepped) out.set(l.uid_location, l.quantity_prepped);
+  for (const s of ledger.store_breakdown) for (const l of s.locations) if (l.quantity_staged) out.set(l.uid_location, l.quantity_staged);
   return out;
 }
 
@@ -170,7 +170,7 @@ function claimsAt(claims: readonly StagedClaim[]): Map<string, number> {
 
 // ── The fold vs the claims (D4's oracle) ────────────────────────────
 
-Deno.test("the folded quantity_prepped equals Σ staged claims per location, step by step, and shelfFreeDelta is the fold's change to shelfFree", () => {
+Deno.test("the folded quantity_staged equals Σ staged claims on BOTH ladders per location, step by step, and shelfFreeDelta is the fold's change to shelfFree", () => {
   const inPlace = mv("prep", { custody: { from: "committed", to: "staged" }, lines: [line(2, loc(SHELF), loc(SHELF))] });
   const journal: Movement[] = [
     // a prep into staging
@@ -191,7 +191,8 @@ Deno.test("the folded quantity_prepped equals Σ staged claims per location, ste
     mv("unprep", { custody: { from: "staged", to: "committed" }, lines: [line(1, loc(STAGE), loc(SHELF))] }),
     // a restage from a storage shelf to staging (S1)
     mv("transfer", { custody: null, lines: [line(1, loc(SHELF2), loc(STAGE))] }),
-    // the inbound ladder: a receipt into staging, its put-away and the undo — supply, never prepped
+    // the inbound ladder: a receipt into staging, its put-away and the undo — staged on
+    // the inbound ladder, so not free until put away (R1b)
     mv("purchase", {
       custody: { from: "committed", to: "staged" },
       lines: [line(2, null, loc(STAGE))],
@@ -212,49 +213,77 @@ Deno.test("the folded quantity_prepped equals Σ staged claims per location, ste
     ledger = applyMovementToLedger(ledger, m, placements, mockTimestamp).ledger;
     assertEquals(InventoryLedgerSchema.safeParse(ledger).success, true, `step ${i} (${m.type}) leaves a valid ledger`);
     assertEquals(shelfFree(ledger)! - before, shelfFreeDelta(m), `step ${i} (${m.type}): shelfFreeDelta`);
-    const claims = stagedClaims("outbound", journal.slice(0, i + 1));
-    assertEquals(claims.clamped, [], `step ${i}: no claim was drawn past`);
-    assertEquals(preppedAt(ledger), claimsAt(claims.claims), `step ${i} (${m.type}): prepped vs claims`);
+    const out = stagedClaims("outbound", journal.slice(0, i + 1));
+    const inb = stagedClaims("inbound", journal.slice(0, i + 1));
+    assertEquals([...out.clamped, ...inb.clamped], [], `step ${i}: no claim was drawn past`);
+    assertEquals(preppedAt(ledger), claimsAt([...out.claims, ...inb.claims]), `step ${i} (${m.type}): staged vs claims`);
   }
-  // The journal reached every shape it names, and ended with prepped units on two roles.
+  // The journal reached every shape it names, and ended with staged units on two roles.
   const final = preppedAt(ledger);
-  assertEquals(final.get(STAGE), 2, "3 into staging, 1 checked out, 1 unprepped, 1 restaged in");
+  assertEquals(final.get(STAGE), 4, "3 into staging, 1 checked out, 1 unprepped, 1 restaged in; 2 received, put away and back");
   assertEquals(final.get(SHELF), 1, "B2's in-place prep; B's was reversed");
   assertEquals(final.get(SHELF2), undefined, "the check-out undo landed there, then was restaged to staging");
 
-  // 🔴 The oracle bites: counting the SUPPLY ladder's staged units as prepped
-  // (dropping the demand selector) disagrees with the fold, because the
-  // receipt's 2 units sit at staging as an inbound claim.
+  // 🔴 The oracle bites: counting only the DEMAND ladder's claims (the
+  // retired `prepped_is_demand_only` reading) disagrees with the fold, because
+  // the receipt's 2 units sit at staging as an inbound claim (R1b).
   const inbound = stagedClaims("inbound", journal).claims;
   assertEquals(claimsAt(inbound).get(STAGE), 2);
-  const withoutSelector = claimsAt([...stagedClaims("outbound", journal).claims, ...inbound]);
-  assertNotEquals(final, withoutSelector);
+  const demandOnly = claimsAt(stagedClaims("outbound", journal).claims);
+  assertNotEquals(final, demandOnly);
 });
 
-Deno.test("the fold: an untracked ledger never gains quantity_prepped; a tracked one stamps a new location at 0", () => {
+Deno.test("R1b: a received unit is not free until it is put away, even when it lands on a storage shelf", () => {
+  const receipt = mv("purchase", {
+    custody: { from: "committed", to: "staged" },
+    lines: [line(2, null, loc(SHELF))],
+    booking: PURCHASE_B,
+    ladder: "inbound",
+    extra: { cost: { amount_cents: 200, unit_cost: 1, unit_costs_cents: [100, 100] } },
+  });
+  // A put-away of a claim already on a shelf writes an in-place line (S2 makes it a no-op at the writer).
+  const putAway = mv("put_away", {
+    custody: { from: "staged", to: "held" },
+    lines: [line(2, loc(SHELF), loc(SHELF))],
+    booking: PURCHASE_B,
+    ladder: "inbound",
+  });
+  let ledger = trackedLedger();
+  const free0 = shelfFree(ledger)!;
+  assertEquals(shelfFreeDelta(receipt), 0, "a receipt adds units that are not free");
+  ledger = applyMovementToLedger(ledger, receipt, placements, mockTimestamp).ledger;
+  assertEquals(shelfFree(ledger), free0, "received units on a shelf are staged, not free");
+  assertEquals(preppedAt(ledger).get(SHELF), 2);
+  assertEquals(shelfFreeDelta(putAway), 2, "the put-away frees them");
+  ledger = applyMovementToLedger(ledger, putAway, placements, mockTimestamp).ledger;
+  assertEquals(shelfFree(ledger), free0 + 2);
+  assertEquals(preppedAt(ledger).get(SHELF), undefined);
+});
+
+Deno.test("the fold: an untracked ledger never gains quantity_staged; a tracked one stamps a new location at 0", () => {
   const prep = mv("prep", { custody: { from: "committed", to: "staged" }, lines: [line(2, loc(SHELF), loc(SHELF2))] });
 
   const tracked = applyMovementToLedger(trackedLedger(), prep, placements, mockTimestamp).ledger;
-  assert(tracksPrepped(tracked));
+  assert(tracksStaged(tracked));
   assertEquals(preppedAt(tracked).get(SHELF2), 2, "the new location was stamped 0, then folded");
 
   const untracked = trackedLedger();
-  for (const s of untracked.store_breakdown) for (const l of s.locations) delete l.quantity_prepped;
-  assertEquals(tracksPrepped(untracked), false);
+  for (const s of untracked.store_breakdown) for (const l of s.locations) delete l.quantity_staged;
+  assertEquals(tracksStaged(untracked), false);
   assertEquals(shelfFree(untracked), null, "unknown prepped units are never read as 0");
   const after = applyMovementToLedger(untracked, prep, placements, mockTimestamp).ledger;
-  assertEquals(tracksPrepped(after), false);
-  for (const s of after.store_breakdown) for (const l of s.locations) assertEquals(l.quantity_prepped, undefined, l.uid_location);
+  assertEquals(tracksStaged(after), false);
+  for (const s of after.store_breakdown) for (const l of s.locations) assertEquals(l.quantity_staged, undefined, l.uid_location);
 });
 
 Deno.test("shelfFree: quantity less out of service less prepped, at every role; null when uncounted", () => {
   const ledger = trackedLedger();
-  ledger.store_breakdown[0].locations[0] = { ...ledger.store_breakdown[0].locations[0], quantity_out_of_service: 2, quantity_prepped: 3 };
-  ledger.store_breakdown[0].locations[1] = { ...ledger.store_breakdown[0].locations[1], quantity: 4, quantity_prepped: 4 };
+  ledger.store_breakdown[0].locations[0] = { ...ledger.store_breakdown[0].locations[0], quantity_out_of_service: 2, quantity_staged: 3 };
+  ledger.store_breakdown[0].locations[1] = { ...ledger.store_breakdown[0].locations[1], quantity: 4, quantity_staged: 4 };
   assertEquals(shelfFree(ledger), 10 - 2 - 3 + 0);
-  assertEquals(tracksPrepped({ quantity_held: null, store_breakdown: [] }), false);
+  assertEquals(tracksStaged({ quantity_held: null, store_breakdown: [] }), false);
   assertEquals(shelfFree({ quantity_held: null, store_breakdown: [] }), null);
-  assertEquals(tracksPrepped({ quantity_held: 0, store_breakdown: [] }), true, "no shelves, so nothing prepped on them");
+  assertEquals(tracksStaged({ quantity_held: 0, store_breakdown: [] }), true, "no shelves, so nothing prepped on them");
 });
 
 // ── The history walk ────────────────────────────────────────────────
@@ -339,7 +368,7 @@ Deno.test("planDecreaseUnpreps: the acting row first, then ascending key; the ac
 
 Deno.test("freeBreakdown takes out flagged and prepped units, re-sums each store, and treats an absent count as nothing known", () => {
   const ledger = trackedLedger();
-  ledger.store_breakdown[0].locations[0] = { ...ledger.store_breakdown[0].locations[0], quantity_out_of_service: 1, quantity_prepped: 6 };
+  ledger.store_breakdown[0].locations[0] = { ...ledger.store_breakdown[0].locations[0], quantity_out_of_service: 1, quantity_staged: 6 };
   const free = freeBreakdown(ledger.store_breakdown);
   assertEquals(free[0].locations.map((l) => l.quantity), [3, 0]);
   assertEquals(free[0].quantity, 3);

@@ -1272,9 +1272,9 @@ const updateBookingRules: CollectionRule[] = [
       },
       {
         source: ["lines", "location"],
-        target: ["store_breakdown", "locations", "quantity_prepped"],
+        target: ["store_breakdown", "locations", "quantity_staged"],
         transform:
-          "a prep, an unprep, a check-out of prepped units and their undos: ± per PREPPED line endpoint (`shelfEndpoints`): custody entering/leaving the ladder's staging stage on a DEMAND ladder, at any location role; moved only on a location already carrying the key (absent = unknown until the seed). Equals Σ staged claims at the location (shelf-free-count D4)",
+          "a prep, an unprep, a check-out of prepped units and their undos: ± per STAGED line endpoint (`shelfEndpoints`): custody entering/leaving the ladder's staging stage on either ladder (R1b), at any location role; moved only on a location already carrying the key (absent = unknown until the seed). Equals Σ staged claims at the location (shelf-free-count D4)",
       },
       {
         source: ["cost"],

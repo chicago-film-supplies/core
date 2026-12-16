@@ -2882,30 +2882,33 @@ export interface StoreBreakdownLocation extends StoreLocationBase {
   max: number | null;
   quantity_out_of_service?: number;
   /**
-   * Units at this location PREPPED for a booking on a DEMAND ladder: Σ the
-   * staged claims standing here (`stagedClaims`, `utils/journal.ts`), moved
-   * only by a line endpoint the fold marks `prepped` (`shelfEndpoints`,
-   * `utils/movements.ts`). A second exclusion on the shelf base beside
-   * {@link quantity_out_of_service}: **free here = `quantity` −
-   * `quantity_out_of_service` − `quantity_prepped`** (`shelfFree`).
+   * Units at this location at the `staged` custody stage, on EITHER ladder
+   * (shelf-free-count D4b, R1b): Σ the staged claims standing here
+   * (`stagedClaims`, `utils/journal.ts`) — units prepped for an order, and
+   * units received for a purchase and not yet put away — moved only by a line
+   * endpoint the fold marks `staged` (`shelfEndpoints`, `utils/movements.ts`).
+   * A second exclusion on the shelf base beside {@link quantity_out_of_service}:
+   * **free here = `quantity` − `quantity_out_of_service` − `quantity_staged`**
+   * (`shelfFree`).
    *
-   * - **Named for the label, not the stage.** `staged` would read as "at a
-   *   staging location", and a prepped unit may stand on ANY location (an
-   *   in-place `L → L` prep), so the stage name would claim a place it does not.
+   * - **Named for the custody STAGE, at any location.** A staged unit may stand
+   *   on ANY location (an in-place `L → L` prep, a receipt onto a shelf), so the
+   *   name says the stage, never the place. Not `quantity_prepped` (wrong for
+   *   received units) and not `quantity_claimed` (a flagged unit is a claim too,
+   *   with its own field).
+   * - **Both ladders count the same way** (S5b): a received unit not yet put
+   *   away may not be ready to go out, so it is not free.
    * - **`z.int()`, unlike its sibling.** It is a count of units and was born a
    *   count; `quantity_out_of_service` predates the integral-quantity rule and
    *   keeps its `z.number()` until it is tightened on its own evidence.
    * - **Optional only until the seed** (an api-cloudrun script that
    *   shelf-free-count phase 2 creates), then required (shelf-free-count E3).
    * - 🔴 **Absent is UNKNOWN, never 0.** A ledger whose locations do not all
-   *   carry it has not been seeded, so its prepped units are not known; ask
-   *   `tracksPrepped` (`utils/movements.ts`) before reading it, and never
+   *   carry it has not been seeded, so its staged units are not known; ask
+   *   `tracksStaged` (`utils/movements.ts`) before reading it, and never
    *   coalesce it to 0.
-   * - Received units (the inbound ladder's `staged`) are SUPPLY and never
-   *   count here: a declared difference (`KEPT_SEPARATE.prepped_is_demand_only`,
-   *   `schemas/sided.ts`).
    */
-  quantity_prepped?: number;
+  quantity_staged?: number;
   /**
    * The location's role, copied like `name`. **Optional permanently**: absent
    * means `storage` (`locationRole`), so no ledger needs a backfill and no
@@ -2954,9 +2957,9 @@ export const StoreBreakdownLocationSchema: z.ZodType<StoreBreakdownLocation> = z
   // Bounded above by `quantity − quantity_out_of_service`, for the same reason
   // as its sibling not expressed here: the api's `assertLedgerNonNegative`
   // owns it. Optional until the seed; absent is UNKNOWN (interface note).
-  quantity_prepped: z.int().min(0).optional().meta({
+  quantity_staged: z.int().min(0).optional().meta({
     column: true,
-    label: "Prepped",
+    label: "Staged",
   }),
   // Optional permanently — absent means storage. See the interface note.
   role: LocationRoleEnum.optional(),

@@ -8321,7 +8321,7 @@ The ids of {@link KEPT_SEPARATE}. Explicit tuple type rather than `as const`
 alone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple.
 
 ```ts
-const KEPT_SEPARATE_IDS: readonly ["availability_sum_vs_min", "cause_carrying_movement_types", "no_charge", "finalize_transaction_shape", "ap_aging_and_statements", "open_out_of_service_liveness", "linked_bill_never_voided", "collection_leg_derived", "billing_reprices_on_head_change", "billing_without_initiator_divider", "kit_header_books_nothing", "issue_requires_placed_legs", "prepped_is_demand_only"];
+const KEPT_SEPARATE_IDS: readonly ["availability_sum_vs_min", "cause_carrying_movement_types", "no_charge", "finalize_transaction_shape", "ap_aging_and_statements", "open_out_of_service_liveness", "linked_bill_never_voided", "collection_leg_derived", "billing_reprices_on_head_change", "billing_without_initiator_divider", "kit_header_books_nothing", "issue_requires_placed_legs"];
 ```
 
 ### `KeptSeparateId`
@@ -16284,7 +16284,7 @@ interface StoreBreakdownLocation {
   default: boolean;
   max: number | null;
   quantity_out_of_service?: number;
-  quantity_prepped?: number;
+  quantity_staged?: number;
   role?: LocationRoleType;
 }
 ```
@@ -24404,7 +24404,7 @@ interface StoreBreakdownLocation {
   default: boolean;
   max: number | null;
   quantity_out_of_service?: number;
-  quantity_prepped?: number;
+  quantity_staged?: number;
   role?: LocationRoleType;
 }
 ```
@@ -53336,8 +53336,8 @@ or `null` when it does not.
 
 The count at an instant `t` is today's minus everything dated after `t`
 (owner, backdated-custody ruling 2): `shelfFree − Σ shelfFreeDelta(m), date > t`
-— the FREE count (shelf-free-count R1), so units prepped for other bookings
-are never counted as takeable at any instant.
+— the FREE count (shelf-free-count R1, R1b), so units staged for other
+bookings are never counted as takeable at any instant.
 Walking BACK from today needs only the movements dated on or after the
 request's earliest step, never the whole history, so it does not depend on
 older history being complete.
@@ -53422,7 +53422,7 @@ plan stage) and warns as `prepped_elsewhere`.
 
 - `quantity` — the decrease at `uid_location`;
 - `free` — that location's free units BEFORE it (`quantity −
-  quantity_out_of_service − quantity_prepped`);
+  quantity_out_of_service − quantity_staged`);
 - `claims` — the staged claims of the demand ladder (any booking); only those
   at `uid_location` are read;
 - `acting` — the booking and row the decrease is FOR, when it is for one.
@@ -53720,7 +53720,7 @@ Two kinds of claim, netted differently:
   bookings that never coexist can share a unit.
 - **Prepped units** are not netted here at all: they are a physical fact the
   BASE already excludes — the caller passes {@link freeBreakdown}, which
-  subtracts every location's `quantity_prepped`, window or not, a windowless
+  subtracts every location's `quantity_staged`, window or not, a windowless
   sale's included (shelf-free-count). Netting a booking's claims here too
   would subtract them twice, which is why only plan entries are netted.
 
@@ -53752,11 +53752,12 @@ manager's allocation editor sort with this rather than restating it.
 
 **The base every plan and every physical draw starts from** (shelf-free-count
 R1): the store breakdown with each location's quantity reduced to its FREE
-units, `quantity − quantity_out_of_service − quantity_prepped` (clamped at
+units, `quantity − quantity_out_of_service − quantity_staged` (clamped at
 0), and each store's total re-summed. Same shape in and out as the api's
 `unflaggedBreakdown` (`api-cloudrun/src/lib/serviceFlag.ts`), which it
-replaces: a flagged unit is broken, and a prepped unit is promised to a
-booking, so neither may be planned or drawn.
+replaces: a flagged unit is broken, a prepped unit is promised to a booking,
+and a received unit is not ready until it is put away (R1b), so none of them
+may be planned or drawn.
 
 ⚠️ **The caller passes the result in**; {@link allocateBookingToStores} and
 {@link allocateBookingWithNetting} take whatever base they are given, and
@@ -53764,8 +53765,8 @@ applying this twice would subtract twice. A PHYSICAL draw for a booking adds
 that booking's OWN claims back (its prepped units are the ones it should
 take); a plan never does, because a plan allocates only the unprepped rest.
 
-An absent `quantity_prepped` subtracts nothing: the ledger is unseeded and
-its prepped units are unknown (`tracksPrepped`, `utils/movements.ts`).
+An absent `quantity_staged` subtracts nothing: the ledger is unseeded and
+its staged units are unknown (`tracksStaged`, `utils/movements.ts`).
 That window closes with the seed, and the field then becomes required (E3).
 
 ### `isStagedClaim(loc: L): loc is `
@@ -53829,7 +53830,7 @@ entries (`null`), which an allocator recomputes, a claim is a physical fact:
 an order edit carries it verbatim (like `units`), and only
 `quantity − staged` is re-allocated. It is also all that
 `isAllocationAnchor` keeps for the prepped part of a booking. It is NOT
-netted against another booking's plan: the ledger's `quantity_prepped`
+netted against another booking's plan: the ledger's `quantity_staged`
 already takes it out of {@link freeBreakdown}.
 
 ⚠️ **No location role is consulted, and no cap is applied.** Before claims
@@ -55672,7 +55673,7 @@ interface ShelfEndpoint {
   uid_location: string;
   quantity: number;
   flagged: boolean;
-  prepped: boolean;
+  staged: boolean;
 }
 ```
 
@@ -56133,13 +56134,14 @@ does to a shelf.
 ### `shelfFree(ledger: Pick<InventoryLedger, "quantity_held" | "store_breakdown">): number | null`
 
 Today's FREE units on the product's locations (shelf-free-count R1): Σ
-`quantity − quantity_out_of_service − quantity_prepped`. What every reader
+`quantity − quantity_out_of_service − quantity_staged`. What every reader
 shows and every draw may take.
 
 `null` when the answer is not known: an uncounted ledger, or one that does
-not {@link tracksPrepped} (unseeded — its prepped units are UNKNOWN, and
-reading them as 0 would offer units promised to other bookings). Callers that
-must answer anyway check {@link tracksPrepped} first and say what they fell
+not {@link tracksStaged} (unseeded — its staged units are UNKNOWN, and
+reading them as 0 would offer units promised to other bookings, or received
+and not yet put away). Callers that
+must answer anyway check {@link tracksStaged} first and say what they fell
 back to.
 
 ### `shelfFreeAsOf(ledger: Pick<InventoryLedger, "quantity_held" | "store_breakdown">, later: readonly parenthesized[], asOfIso: string): number | null`
@@ -56153,10 +56155,10 @@ before it underivable.
 ### `shelfFreeDelta(movement: ShelfEndpointMovement): number | null`
 
 A movement's change to the product's FREE units: **free at a location =
-`quantity − quantity_out_of_service − quantity_prepped`**, summed over every
-location of any role (shelf-free-count R1). Per endpoint of
+`quantity − quantity_out_of_service − quantity_staged`**, summed over every
+location of any role (shelf-free-count R1, R1b). Per endpoint of
 {@link shelfEndpoints}: `±q`, less `±q` when its units are flagged there,
-less `±q` when they are prepped there — exactly what
+less `±q` when they are staged there — exactly what
 {@link applyMovementToLedger} does to those three fields, so this and
 {@link shelfFree} cannot disagree. `null` for a `count_close`, which empties
 the shelves absolutely.
@@ -56164,8 +56166,9 @@ the shelves absolutely.
 - a prep (in place `L → L` or into staging): `−q`; an unprep: `+q`;
 - a check-out of prepped units: `0` (they were not free); of reserved,
   unprepped units: `−q`;
-- a receipt (inbound `staged` is supply, never prepped): `+q`;
-- a restage, a put-away, an ordinary transfer: `0`;
+- a receipt: `0` (a received unit is not free until it is put away, R1b);
+  its put-away: `+q`;
+- a restage, an ordinary transfer: `0`;
 - a flag `{null → r}` on a shelf: `−q`, its clear `+q`.
 
 Counts only, like {@link shelfDelta}: 🔴 never a cost walk.
@@ -56218,16 +56221,16 @@ Every purchase-family movement names its inbound booking since 7a's backfill
 Keyed on endpoints, sources and type — a shelf `write_off`
 (`locations → outside`) touches none of these and stays reversible.
 
-### `tracksPrepped(ledger: Pick<InventoryLedger, "quantity_held" | "store_breakdown">): boolean`
+### `tracksStaged(ledger: Pick<InventoryLedger, "quantity_held" | "store_breakdown">): boolean`
 
-Whether the ledger knows its PREPPED units: counted, and EVERY location
-carries `quantity_prepped` (stamped by the seed, then kept by the fold). The
+Whether the ledger knows its STAGED units: counted, and EVERY location
+carries `quantity_staged` (stamped by the seed, then kept by the fold). The
 one author of "has the field" — read it before {@link shelfFree} or a
-location's `quantity_prepped`, and never coalesce an absent value to 0
-(`StoreBreakdownLocation.quantity_prepped`).
+location's `quantity_staged`, and never coalesce an absent value to 0
+(`StoreBreakdownLocation.quantity_staged`).
 
 A counted ledger with no locations tracks them vacuously: it has no shelves,
-so it has no prepped units on them, and its first location is stamped `0`.
+so it has no staged units on them, and its first location is stamped `0`.
 
 ### `xeroPostingFor(movement: XeroPostingFacts, productType: ProductTypeType, costAmountCents: number | null, heldDelta: number | null): XeroPostingDecision`
 

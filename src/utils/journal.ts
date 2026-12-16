@@ -783,7 +783,7 @@ export interface DecreaseUnprepPlan {
  *
  * - `quantity` — the decrease at `uid_location`;
  * - `free` — that location's free units BEFORE it (`quantity −
- *   quantity_out_of_service − quantity_prepped`);
+ *   quantity_out_of_service − quantity_staged`);
  * - `claims` — the staged claims of the demand ladder (any booking); only those
  *   at `uid_location` are read;
  * - `acting` — the booking and row the decrease is FOR, when it is for one.
@@ -1148,8 +1148,8 @@ export type ShelfHistoryStep = Pick<Movement, "date" | "type" | "lines" | "custo
  *
  * The count at an instant `t` is today's minus everything dated after `t`
  * (owner, backdated-custody ruling 2): `shelfFree − Σ shelfFreeDelta(m), date > t`
- * — the FREE count (shelf-free-count R1), so units prepped for other bookings
- * are never counted as takeable at any instant.
+ * — the FREE count (shelf-free-count R1, R1b), so units staged for other
+ * bookings are never counted as takeable at any instant.
  * Walking BACK from today needs only the movements dated on or after the
  * request's earliest step, never the whole history, so it does not depend on
  * older history being complete.

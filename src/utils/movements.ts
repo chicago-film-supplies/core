@@ -43,7 +43,6 @@ import {
 } from "../schemas/mod.ts";
 import { perUnitCostAt4dp, roundDivHalfUp } from "./money.ts";
 import { storeQueryBy } from "./allocation.ts";
-import { ladderAvailabilityEffect } from "./stock.ts";
 
 // ── Money ───────────────────────────────────────────────────────────
 
@@ -628,8 +627,8 @@ function upsertStore(
 /**
  * Find or create the location entry within a store. Same rationale as above.
  *
- * `tracked` is {@link tracksPrepped} of the ledger BEFORE the movement: a new
- * location on a ledger that tracks prepped units starts at `quantity_prepped:
+ * `tracked` is {@link tracksStaged} of the ledger BEFORE the movement: a new
+ * location on a ledger that tracks staged units starts at `quantity_staged:
  * 0`, so the ledger keeps tracking them; on one that does not (unseeded), the
  * key stays absent, so it keeps meaning UNKNOWN rather than reading as a
  * partial count.
@@ -643,7 +642,7 @@ function upsertLocation(store: StoreBreakdownEntry, uidLocation: string, tracked
     default: false,
     max: null,
     quantity: 0,
-    ...(tracked ? { quantity_prepped: 0 } : {}),
+    ...(tracked ? { quantity_staged: 0 } : {}),
   };
   store.locations.push(created);
   return created;
@@ -855,7 +854,7 @@ export function applyMovementToLedger(
     store_breakdown: cloneStoreBreakdown(source.store_breakdown),
   };
   // Read BEFORE placement adds a location, which `upsertLocation` then stamps.
-  const prepTracked = tracksPrepped(source);
+  const stagedTracked = tracksStaged(source);
 
   const delta = movementHeldDelta(movement.lines);
   const carriesCost = MOVEMENT_CONTRACTS[movement.type].cost === "required";
@@ -936,7 +935,7 @@ export function applyMovementToLedger(
     const placement = placements.get(endpoint.uid_location);
     if (!placement) continue;
     const store = upsertStore(next, placement.uid_store);
-    const location = upsertLocation(store, endpoint.uid_location, prepTracked);
+    const location = upsertLocation(store, endpoint.uid_location, stagedTracked);
     // Refreshed on every touch, not only on create, so a renamed store or a
     // re-flagged default self-heals on the next movement instead of needing a
     // cascade of its own.
@@ -954,13 +953,13 @@ export function applyMovementToLedger(
     if (endpoint.flagged) {
       location.quantity_out_of_service = (location.quantity_out_of_service ?? 0) + endpoint.quantity;
     }
-    // Prepped units move with a `prepped` endpoint (shelf-free-count D4), and
+    // Staged units move with a `staged` endpoint (shelf-free-count D4, R1b), and
     // ONLY on a location already carrying the key: absent means UNKNOWN (the
     // seed has not reached this ledger), and a partial count would read as a
-    // known one. Never clamped: a negative is a writer drawing prepped units
-    // nobody prepped, and the schema's `min(0)` refuses it loudly.
-    if (endpoint.prepped && location.quantity_prepped !== undefined) {
-      location.quantity_prepped += endpoint.quantity;
+    // known one. Never clamped: a negative is a writer drawing staged units
+    // nobody staged, and the schema's `min(0)` refuses it loudly.
+    if (endpoint.staged && location.quantity_staged !== undefined) {
+      location.quantity_staged += endpoint.quantity;
     }
   }
 
@@ -1000,29 +999,31 @@ export interface ShelfEndpoint {
   /** Whether the units carry an out-of-service flag at this end (`endpointServiceReason`). */
   flagged: boolean;
   /**
-   * Whether the units are PREPPED for a booking at this end (shelf-free-count
-   * D4): the custody ENTERS (a `to` end) or LEAVES (a `from` end) the ladder's
-   * staging stage, on a ladder whose bookings are DEMAND; or the movement is a
-   * restage (a custody-null `transfer` naming such a booking), prepped at both
-   * ends. **No location role is consulted**: a prepped unit may stand on any
-   * location (an in-place `L → L` prep). A supply ladder's staged units are
-   * never prepped (`KEPT_SEPARATE.prepped_is_demand_only`).
+   * Whether the units are STAGED for a booking at this end (shelf-free-count
+   * D4, R1b): the custody ENTERS (a `to` end) or LEAVES (a `from` end) the
+   * ladder's staging stage, on EITHER ladder — a prepped unit is promised to a
+   * booking going out, and a received unit not yet put away is not ready to go
+   * out; or the movement is a restage (a custody-null `transfer` naming a
+   * booking), staged at both ends. **No location role is consulted**: a staged
+   * unit may stand on any location (an in-place `L → L` prep, a receipt onto a
+   * shelf).
    */
-  prepped: boolean;
+  staged: boolean;
 }
 
 /**
- * Whether one end of `movement` carries prepped units — see
- * {@link ShelfEndpoint.prepped}. Only a movement naming a booking on a DEMAND
- * ladder (`ladderAvailabilityEffect`) qualifies. A custody-null `transfer`
- * naming one is a restage (`stepStagedClaims`'s rule, `utils/journal.ts`).
+ * Whether one end of `movement` carries staged units — see
+ * {@link ShelfEndpoint.staged}. Only a movement naming a booking qualifies, on
+ * either ladder (R1b: the two ladders count staged units the same way, S5b). A
+ * custody-null `transfer` naming one is a restage (`stepStagedClaims`'s rule,
+ * `utils/journal.ts`).
  */
-function endpointPrepped(
+function endpointStaged(
   movement: Pick<Movement, "type" | "custody" | "ladder" | "uid_booking">,
   side: "from" | "to",
 ): boolean {
   const ladder = movement.ladder;
-  if (ladder === null || movement.uid_booking === null || ladderAvailabilityEffect(ladder) !== "demand") return false;
+  if (ladder === null || movement.uid_booking === null) return false;
   const custody = movement.custody ?? null;
   if (custody === null) return movement.type === "transfer";
   return custody[side] === CUSTODY_LADDERS[ladder].staging;
@@ -1049,7 +1050,7 @@ export function shelfEndpoints(movement: ShelfEndpointMovement): ShelfEndpoint[]
         uid_location: place.uid,
         quantity: end === "to" ? line.quantity : -line.quantity,
         flagged: endpointServiceReason(movement, end, "locations", null) !== null,
-        prepped: endpointPrepped(movement, end),
+        staged: endpointStaged(movement, end),
       });
     }
   }
@@ -1077,14 +1078,14 @@ export function shelfEndpoints(movement: ShelfEndpointMovement): ShelfEndpoint[]
  * order (`recordOrder`, `utils/journal.ts`), and a date-order cost walk would
  * misprice a backdated step (`costOfUnits` returns 0 at a non-positive count).
  *
- * @deprecated Counts units prepped for other bookings as takeable. Use
- * {@link shelfFreeDelta} (shelf-free-count); deleted when `quantity_prepped`
+ * @deprecated Counts units staged for other bookings as takeable. Use
+ * {@link shelfFreeDelta} (shelf-free-count); deleted when `quantity_staged`
  * becomes required.
  */
 export function shelfDelta(movement: Pick<Movement, "type" | "lines" | "custody" | "service">): number | null {
   if (movement.type === "count_close") return null;
   if (movement.type === "enroll" || movement.type === "unenroll" || isReturnPostingType(movement.type)) return 0;
-  // Prepped units are invisible to this deprecated count, so no ladder is read.
+  // Staged units are invisible to this deprecated count, so no ladder is read.
   return shelfEndpoints({ ...movement, ladder: null, uid_booking: null })
     .reduce((sum, e) => sum + (e.flagged ? 0 : e.quantity), 0);
 }
@@ -1097,8 +1098,8 @@ export function shelfDelta(movement: Pick<Movement, "type" | "lines" | "custody"
  * ⚠️ A location whose `quantity_out_of_service` was never written counts as
  * unflagged (`StoreBreakdownLocationSchema`).
  *
- * @deprecated Counts units prepped for other bookings as takeable. Use
- * {@link shelfFree} (shelf-free-count); deleted when `quantity_prepped`
+ * @deprecated Counts units staged for other bookings as takeable. Use
+ * {@link shelfFree} (shelf-free-count); deleted when `quantity_staged`
  * becomes required.
  */
 export function shelfNow(ledger: Pick<InventoryLedger, "quantity_held" | "store_breakdown">): number | null {
@@ -1113,26 +1114,26 @@ export function shelfNow(ledger: Pick<InventoryLedger, "quantity_held" | "store_
 // ── The free count (shelf-free-count) ───────────────────────────────
 
 /**
- * Whether the ledger knows its PREPPED units: counted, and EVERY location
- * carries `quantity_prepped` (stamped by the seed, then kept by the fold). The
+ * Whether the ledger knows its STAGED units: counted, and EVERY location
+ * carries `quantity_staged` (stamped by the seed, then kept by the fold). The
  * one author of "has the field" — read it before {@link shelfFree} or a
- * location's `quantity_prepped`, and never coalesce an absent value to 0
- * (`StoreBreakdownLocation.quantity_prepped`).
+ * location's `quantity_staged`, and never coalesce an absent value to 0
+ * (`StoreBreakdownLocation.quantity_staged`).
  *
  * A counted ledger with no locations tracks them vacuously: it has no shelves,
- * so it has no prepped units on them, and its first location is stamped `0`.
+ * so it has no staged units on them, and its first location is stamped `0`.
  */
-export function tracksPrepped(ledger: Pick<InventoryLedger, "quantity_held" | "store_breakdown">): boolean {
+export function tracksStaged(ledger: Pick<InventoryLedger, "quantity_held" | "store_breakdown">): boolean {
   if (ledger.quantity_held === null) return false;
-  return ledger.store_breakdown.every((s) => s.locations.every((l) => l.quantity_prepped !== undefined));
+  return ledger.store_breakdown.every((s) => s.locations.every((l) => l.quantity_staged !== undefined));
 }
 
 /**
  * A movement's change to the product's FREE units: **free at a location =
- * `quantity − quantity_out_of_service − quantity_prepped`**, summed over every
- * location of any role (shelf-free-count R1). Per endpoint of
+ * `quantity − quantity_out_of_service − quantity_staged`**, summed over every
+ * location of any role (shelf-free-count R1, R1b). Per endpoint of
  * {@link shelfEndpoints}: `±q`, less `±q` when its units are flagged there,
- * less `±q` when they are prepped there — exactly what
+ * less `±q` when they are staged there — exactly what
  * {@link applyMovementToLedger} does to those three fields, so this and
  * {@link shelfFree} cannot disagree. `null` for a `count_close`, which empties
  * the shelves absolutely.
@@ -1140,8 +1141,9 @@ export function tracksPrepped(ledger: Pick<InventoryLedger, "quantity_held" | "s
  * - a prep (in place `L → L` or into staging): `−q`; an unprep: `+q`;
  * - a check-out of prepped units: `0` (they were not free); of reserved,
  *   unprepped units: `−q`;
- * - a receipt (inbound `staged` is supply, never prepped): `+q`;
- * - a restage, a put-away, an ordinary transfer: `0`;
+ * - a receipt: `0` (a received unit is not free until it is put away, R1b);
+ *   its put-away: `+q`;
+ * - a restage, an ordinary transfer: `0`;
  * - a flag `{null → r}` on a shelf: `−q`, its clear `+q`.
  *
  * Counts only, like {@link shelfDelta}: 🔴 never a cost walk.
@@ -1151,27 +1153,28 @@ export function shelfFreeDelta(movement: ShelfEndpointMovement): number | null {
   if (movement.type === "enroll" || movement.type === "unenroll" || isReturnPostingType(movement.type)) return 0;
   let sum = 0;
   for (const e of shelfEndpoints(movement)) {
-    sum += e.quantity - (e.flagged ? e.quantity : 0) - (e.prepped ? e.quantity : 0);
+    sum += e.quantity - (e.flagged ? e.quantity : 0) - (e.staged ? e.quantity : 0);
   }
   return sum;
 }
 
 /**
  * Today's FREE units on the product's locations (shelf-free-count R1): Σ
- * `quantity − quantity_out_of_service − quantity_prepped`. What every reader
+ * `quantity − quantity_out_of_service − quantity_staged`. What every reader
  * shows and every draw may take.
  *
  * `null` when the answer is not known: an uncounted ledger, or one that does
- * not {@link tracksPrepped} (unseeded — its prepped units are UNKNOWN, and
- * reading them as 0 would offer units promised to other bookings). Callers that
- * must answer anyway check {@link tracksPrepped} first and say what they fell
+ * not {@link tracksStaged} (unseeded — its staged units are UNKNOWN, and
+ * reading them as 0 would offer units promised to other bookings, or received
+ * and not yet put away). Callers that
+ * must answer anyway check {@link tracksStaged} first and say what they fell
  * back to.
  */
 export function shelfFree(ledger: Pick<InventoryLedger, "quantity_held" | "store_breakdown">): number | null {
-  if (!tracksPrepped(ledger)) return null;
+  if (!tracksStaged(ledger)) return null;
   let total = 0;
   for (const store of ledger.store_breakdown) {
-    for (const l of store.locations) total += l.quantity - (l.quantity_out_of_service ?? 0) - (l.quantity_prepped ?? 0);
+    for (const l of store.locations) total += l.quantity - (l.quantity_out_of_service ?? 0) - (l.quantity_staged ?? 0);
   }
   return total;
 }

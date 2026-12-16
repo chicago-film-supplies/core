@@ -175,7 +175,6 @@ export const KEPT_SEPARATE_IDS: readonly [
   "billing_without_initiator_divider",
   "kit_header_books_nothing",
   "issue_requires_placed_legs",
-  "prepped_is_demand_only",
 ] = [
   "availability_sum_vs_min",
   "cause_carrying_movement_types",
@@ -189,7 +188,6 @@ export const KEPT_SEPARATE_IDS: readonly [
   "billing_without_initiator_divider",
   "kit_header_books_nothing",
   "issue_requires_placed_legs",
-  "prepped_is_demand_only",
 ];
 /** One {@link KEPT_SEPARATE_IDS} member. */
 export type KeptSeparateId = typeof KEPT_SEPARATE_IDS[number];
@@ -274,12 +272,5 @@ export const KEPT_SEPARATE: Readonly<Record<KeptSeparateId, SideDifference>> = {
     reason:
       "An invoice is issued only once every leg names its place, because an invoice's legs decide its sales tax and print on it. " +
       "A bill records what the supplier stated, is tax-exempt and is never sent to anyone, so a missing address does not hold it.",
-  },
-  prepped_is_demand_only: {
-    kind: "business",
-    reason:
-      "Staged claims stand at any location on BOTH ladders (shelf-free-count S5), but only a DEMAND ladder's staged units count in a " +
-      "location's `quantity_prepped`: a prepped unit is promised to a booking going out, while a received unit is supply that is free " +
-      "to every booking (R1). Read through `ladderAvailabilityEffect`, never a ladder literal.",
   },
 };

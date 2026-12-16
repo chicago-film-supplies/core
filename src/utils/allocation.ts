@@ -135,11 +135,12 @@ export function placeShelf(
 /**
  * **The base every plan and every physical draw starts from** (shelf-free-count
  * R1): the store breakdown with each location's quantity reduced to its FREE
- * units, `quantity − quantity_out_of_service − quantity_prepped` (clamped at
+ * units, `quantity − quantity_out_of_service − quantity_staged` (clamped at
  * 0), and each store's total re-summed. Same shape in and out as the api's
  * `unflaggedBreakdown` (`api-cloudrun/src/lib/serviceFlag.ts`), which it
- * replaces: a flagged unit is broken, and a prepped unit is promised to a
- * booking, so neither may be planned or drawn.
+ * replaces: a flagged unit is broken, a prepped unit is promised to a booking,
+ * and a received unit is not ready until it is put away (R1b), so none of them
+ * may be planned or drawn.
  *
  * ⚠️ **The caller passes the result in**; {@link allocateBookingToStores} and
  * {@link allocateBookingWithNetting} take whatever base they are given, and
@@ -147,15 +148,15 @@ export function placeShelf(
  * that booking's OWN claims back (its prepped units are the ones it should
  * take); a plan never does, because a plan allocates only the unprepped rest.
  *
- * An absent `quantity_prepped` subtracts nothing: the ledger is unseeded and
- * its prepped units are unknown (`tracksPrepped`, `utils/movements.ts`).
+ * An absent `quantity_staged` subtracts nothing: the ledger is unseeded and
+ * its staged units are unknown (`tracksStaged`, `utils/movements.ts`).
  * That window closes with the seed, and the field then becomes required (E3).
  */
 export function freeBreakdown(storeBreakdown: readonly StoreBreakdownEntry[]): StoreBreakdownEntry[] {
   return storeBreakdown.map((store) => {
     const locations = store.locations.map((l) => ({
       ...l,
-      quantity: Math.max(0, l.quantity - (l.quantity_out_of_service ?? 0) - (l.quantity_prepped ?? 0)),
+      quantity: Math.max(0, l.quantity - (l.quantity_out_of_service ?? 0) - (l.quantity_staged ?? 0)),
     }));
     return { ...store, locations, quantity: locations.reduce((sum, l) => sum + l.quantity, 0) };
   });
@@ -377,7 +378,7 @@ function planEntries(stores: readonly BookingStore[]): BookingStore[] {
  *   bookings that never coexist can share a unit.
  * - **Prepped units** are not netted here at all: they are a physical fact the
  *   BASE already excludes — the caller passes {@link freeBreakdown}, which
- *   subtracts every location's `quantity_prepped`, window or not, a windowless
+ *   subtracts every location's `quantity_staged`, window or not, a windowless
  *   sale's included (shelf-free-count). Netting a booking's claims here too
  *   would subtract them twice, which is why only plan entries are netted.
  */
@@ -427,7 +428,7 @@ export function isStagedClaim<L extends { path_source_item: readonly string[] | 
  * an order edit carries it verbatim (like `units`), and only
  * `quantity − staged` is re-allocated. It is also all that
  * `isAllocationAnchor` keeps for the prepped part of a booking. It is NOT
- * netted against another booking's plan: the ledger's `quantity_prepped`
+ * netted against another booking's plan: the ledger's `quantity_staged`
  * already takes it out of {@link freeBreakdown}.
  *
  * ⚠️ **No location role is consulted, and no cap is applied.** Before claims

@@ -826,7 +826,7 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
   // Since shelf-free-count, EVERY prep on a counted ledger writes lines: one
   // whose units stay put is an in-place `L → L` line at their shelf, so
   // prepped units always have a location (any role) and the fold can count
-  // them per location (`quantity_prepped`). `uncounted: "lineless"` keeps a
+  // them per location (`quantity_staged`). `uncounted: "lineless"` keeps a
   // lineless prep legal in the SCHEMA for an uncounted product, and for the
   // two exemptions that outlive the backfill until phase 4 (an unprep of a
   // historical lineless prep, a revert's release). The fold reports any other

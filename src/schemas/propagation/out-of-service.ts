@@ -204,7 +204,7 @@ const createOutOfServiceRules: CollectionRule[] = [
       },
       {
         source: ["quantity"],
-        target: ["store_breakdown", "locations", "quantity_prepped"],
+        target: ["store_breakdown", "locations", "quantity_staged"],
         transform:
           "− at a location whose decrease reaches past its free units: the un-preps `planDecreaseUnpreps` plans for the excess, written in the same save (shelf-free-count R5); untouched when free covers it",
       },
@@ -357,7 +357,7 @@ const updateOutOfServiceRules: CollectionRule[] = [
       },
       {
         source: ["quantity"],
-        target: ["store_breakdown", "locations", "quantity_prepped"],
+        target: ["store_breakdown", "locations", "quantity_staged"],
         transform:
           "− at a location whose decrease reaches past its free units: the un-preps `planDecreaseUnpreps` plans for the excess, written in the same save (shelf-free-count R5); untouched when free covers it",
       },

@@ -244,7 +244,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "shelfNow",
     // The free count (shelf-free-count): the same writer-and-cell question over
     // a ledger and its journal, which a render is not handed.
-    "tracksPrepped",
+    "tracksStaged",
     "shelfFreeDelta",
     "shelfFree",
     "shelfFreeAsOf",

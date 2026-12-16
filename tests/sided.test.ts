@@ -127,9 +127,8 @@ const ONE_SIDED_BASELINE: Readonly<Record<string, readonly string[]>> = {
     "issue_requires_placed_legs",
     // twin-module-collapse 4c's `void_credit_refold_shape` is gone (api-cloudrun#1606: the
     // bill void refolds its supplier credits inside its own transaction, as the invoice void does).
-    // shelf-free-count S5 (owner 2026-12-15): claims stand at any location on both
-    // ladders, and only demand-ladder staged units are prepped (received units are supply, R1).
-    "prepped_is_demand_only",
+    // shelf-free-count S5's `prepped_is_demand_only` is gone (R1b/S5b, owner 2026-12-16): a received
+    // unit not yet put away is not free either, so both ladders count staged units the same way.
   ],
   // C6: today's two side differences in reading an initiator's bookings, declared; W2 makes both `same`.
   initiator_derivation: ["books_nothing", "kept_alone"],

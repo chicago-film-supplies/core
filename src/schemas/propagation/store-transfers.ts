@@ -112,9 +112,9 @@ const createStoreTransferRules: CollectionRule[] = [
       },
       {
         source: ["lines", "location"],
-        target: ["store_breakdown", "locations", "quantity_prepped"],
+        target: ["store_breakdown", "locations", "quantity_staged"],
         transform:
-          "a RESTAGE (a line naming a demand-ladder `uid_booking`) moves prepped units with it: − at the source, + at the destination, at any location role (shelf-free-count S1). An ordinary transfer and an inbound `receipt_transfer` move none",
+          "a RESTAGE (a line naming a `uid_booking`, an order's or a purchase's) moves staged units with it: − at the source, + at the destination, at any location role (shelf-free-count S1, R1b). An ordinary transfer moves none",
       },
       {
         source: [],

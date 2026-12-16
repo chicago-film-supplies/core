@@ -504,7 +504,7 @@ Deno.test("allocateBookingWithNetting: prepped units leave through the BASE (fre
   // Storage holds 5 at A, 3 of them prepped IN PLACE for another booking (shelf-free-count).
   // As a claim they sit in that booking's `stores`; as prepped units they are on the ledger.
   const breakdown = [store("Main", true, [{ name: "A", quantity: 5, default: true }])];
-  breakdown[0].locations[0] = { ...breakdown[0].locations[0], quantity_prepped: 3 };
+  breakdown[0].locations[0] = { ...breakdown[0].locations[0], quantity_staged: 3 };
   const claimed = reserving(3, 0, 1);
   claimed.stores[0].locations[0] = { ...claimed.stores[0].locations[0], path_source_item: ["row"] };
   const base = freeBreakdown(breakdown);
