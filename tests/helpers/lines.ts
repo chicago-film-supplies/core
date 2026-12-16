@@ -25,6 +25,10 @@ import {
   CreditNoteDocLineItem,
   FulfillmentItemInputLine,
   type FulfillmentItemInputLineType,
+  FulfillmentDestinationItem,
+  type FulfillmentDestinationItemType,
+  FulfillmentGroupItem,
+  type FulfillmentGroupItemType,
   FulfillmentLineItem,
   type FulfillmentLineItemType,
   InvoiceDocDestinationItem,
@@ -33,6 +37,10 @@ import {
   type InvoiceDocLineItemType,
   InvoiceItemInputLine,
   type InvoiceItemInputLineType,
+  OrderDocDestinationItem,
+  type OrderDocDestinationItemType,
+  OrderDocGroupItem,
+  type OrderDocGroupItemType,
   OrderDocLineItem,
   type OrderDocLineItemType,
   OrderItemLine,
@@ -51,6 +59,7 @@ import {
   PurchaseRowInput,
   type PurchaseRowInputType,
 } from "../../src/schemas/mod.ts";
+import { fdwPrice } from "./formulas.ts";
 import type { CreditNoteDocLineItem as CreditNoteDocLineItemType } from "../../src/schemas/credit-note.ts";
 import type {
   PurchaseDocumentProductItem,
@@ -72,6 +81,73 @@ function seeded<T extends { price: object }>(seed: T, over: LineOverrides<T>): T
 /** An order line (`OrderDocLineItem`). */
 export function orderLine(over: LineOverrides<OrderDocLineItemType> = {}): OrderDocLineItemType {
   return seeded(getTestDoc(OrderDocLineItem), over);
+}
+
+/**
+ * A Five-day-week rental line at `path` (self-inclusive: its own `uid` is the last
+ * segment, as `computeItemPaths` writes it), priced at `baseCents` a week over one
+ * week.
+ *
+ * ⚠️ **The money is an integer multiply, never the pricer**: `subtotal`,
+ * `subtotal_discounted` and `total` are all `baseCents × quantity`. A fixture priced
+ * by `calculateItemPrice` or `computeLineMoney` could only agree with the code under
+ * test. A discounted or taxed line says so through `over.price`, which is merged over
+ * the money here — and then states its own totals.
+ */
+export function fdwOrderLine(
+  uid: string,
+  path: string[],
+  quantity: number,
+  baseCents: number,
+  over: LineOverrides<OrderDocLineItemType> = {},
+): OrderDocLineItemType {
+  const money = baseCents * quantity;
+  return orderLine({
+    uid,
+    type: "rental",
+    name: uid,
+    description: "",
+    quantity,
+    path,
+    stock_method: "bulk",
+    zero_priced: false,
+    ledger_account: 4000,
+    uid_tax_class: "TaxC1assDefau1tAAAAA",
+    ...over,
+    price: {
+      ...fdwPrice(baseCents, 5),
+      subtotal_cents: money,
+      subtotal_discounted_cents: money,
+      discount: null,
+      taxes: [],
+      total_cents: money,
+      replacement_cents: 1000,
+      ...over.price,
+    },
+  });
+}
+
+/** An order destination divider; `path` is `[uid]` unless stated. */
+export function orderDestination(uid: string, over: Partial<OrderDocDestinationItemType> = {}): OrderDocDestinationItemType {
+  return { ...getTestDoc(OrderDocDestinationItem), uid, name: "Venue", description: "", path: [uid], ...over };
+}
+
+/** An order group divider under `parent`; `path` is `[parent, uid]` unless stated. */
+export function orderGroup(uid: string, parent: string, over: Partial<OrderDocGroupItemType> = {}): OrderDocGroupItemType {
+  return { ...getTestDoc(OrderDocGroupItem), uid, name: "Grip", description: "", path: [parent, uid], ...over };
+}
+
+/** A fulfillment destination divider; `path` is `[uid]` unless stated. */
+export function fulfillmentDestination(
+  uid: string,
+  over: Partial<FulfillmentDestinationItemType> = {},
+): FulfillmentDestinationItemType {
+  return { ...getTestDoc(FulfillmentDestinationItem), uid, name: "Venue", description: "", path: [uid], ...over };
+}
+
+/** A fulfillment group divider under `parent`; `path` is `[parent, uid]` unless stated. */
+export function fulfillmentGroup(uid: string, parent: string, over: Partial<FulfillmentGroupItemType> = {}): FulfillmentGroupItemType {
+  return { ...getTestDoc(FulfillmentGroupItem), uid, name: "Grip", description: "", path: [parent, uid], ...over };
 }
 
 /** An invoice line (`InvoiceDocLineItem`). */

@@ -39,13 +39,13 @@ Check this list first. If what you need is close, **extend the shared helper** r
 
 | helper | for |
 |---|---|
-| `tests/helpers/lines.ts` | one row builder per arm and grain: `orderLine`, `invoiceLine`, `fulfillmentLine`, `receiptLine`, `creditNoteLine`, `billProductLine` / `billServiceLine` / `billReplacementLine`, the `*LineInput` forms, `purchaseLineInput`, `billingDestinationDivider` |
-| `tests/helpers/payable.ts` | `payableLine`, `payablePrice`, `payableDocPrice`, `withPayableMoney`, `purchasePair`, `purchaseDivider`, `billDivider`, `STORE_ENDPOINT`, `hireDates` |
+| `tests/helpers/lines.ts` | one row builder per arm and grain: `orderLine`, `fdwOrderLine` (a Five-day-week rental at a path, money by integer multiply), `invoiceLine`, `fulfillmentLine`, `receiptLine`, `creditNoteLine`, `billProductLine` / `billServiceLine` / `billReplacementLine`, the `*LineInput` forms, `purchaseLineInput`, `billingDestinationDivider`; order and fulfillment dividers `orderDestination`, `orderGroup`, `fulfillmentDestination`, `fulfillmentGroup` (path defaults to `[uid]` / `[parent, uid]`) |
+| `tests/helpers/payable.ts` | `payableLine`, `payablePrice`, `payableDocPrice`, `withPayableMoney`, `purchasePair`, `receivablePair` (its receivable twin), `purchaseDivider`, `billDivider`, `STORE_ENDPOINT`, `hireDates`, `TIME_PRICE` |
 | `tests/helpers/formulas.ts` | `FIVE_DAY_WEEK`, `FIXED`, `FORMULAS`, `fdwPrice`, `fixedPrice`, `catalogPrice`, `datedPrice`, `businessDayWindow(s)` |
 | `tests/helpers/charge-windows.ts` | `linePairs`: the charge-window pairs for a set of lines |
 | `tests/helpers/account.ts` | per-line account views: `orderAccount`, `billedAR`, `remainderView`, `coverageOf`, `overbillingOf`, `billedNetAP` |
 | `tests/helpers/ids.ts` | deterministic ids that pass the validators: `fid`, `legUid`, `bookingId` |
-| `tests/helpers/timestamp.ts` | `mockTimestamp`, `tsAt`, kept test-local on purpose |
+| `tests/helpers/timestamp.ts` | `mockTimestamp`, `tsAt` (an ISO string or `{ seconds }`), `STAMPS` (`created_at` + `updated_at`), kept test-local on purpose |
 | `tests/helpers/legacyTaxCatalog.ts` | build a tax catalog from readable `(jurisdiction, item_types, window)` rows |
 | `tests/helpers/sample-value.ts` | `sampleValues`: generated sample documents for driving a walker over every schema |
 

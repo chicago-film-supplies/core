@@ -27,6 +27,8 @@ import {
 } from "../../src/schemas/mod.ts";
 import { getTestDoc } from "../../src/schemas/testing.ts";
 import { canonicalChargeWindows } from "../../src/utils/dates.ts";
+import { priceFormulaRefOf } from "../../src/utils/price-formulas.ts";
+import { VISION } from "./formulas.ts";
 import { tsAt } from "./timestamp.ts";
 
 /** The Fixed formula snapshot every flat payable line carries. */
@@ -151,6 +153,28 @@ export function purchasePair(uid: string, window: { start: string; end: string |
     collection: window ? STORE_ENDPOINT : null,
     exchange: null,
   };
+}
+
+/**
+ * A TIME-shaped payable price (month and week rates under the Vision formula), for
+ * the cases that keep the ruleset's time branches covered.
+ */
+export const TIME_PRICE = {
+  ...payablePrice(0, { formula: priceFormulaRefOf(VISION) }),
+  rates: [{ rate_key: "month", amount_cents: 15750 }, { rate_key: "week", amount_cents: 4500 }],
+};
+
+/**
+ * A destination pair at the store for a RECEIVABLE document: {@link purchasePair}'s
+ * twin, with the hire window stated the same way. `collection` is the store too
+ * when there is a window.
+ */
+export function receivablePair(
+  uid: string,
+  window: { start: string; end: string | null } | null = null,
+  over: Record<string, unknown> = {},
+) {
+  return { ...purchasePair(uid, window), ...over };
 }
 
 /** A destination divider row for a purchase (`path: [uid]`). */

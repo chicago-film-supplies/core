@@ -7,13 +7,14 @@
 
 ## START HERE
 
-Phase A is committed (ratchet in `tests/test-casts.test.ts`, shared scanner in `tests/helpers/source-scan.ts`). Next is Phase B. Resuming sessions read the plan from `origin` once pushed: `git -C ~/cfs/core show origin/beta:.claude/plans/test-casts-169.md`.
+Phases A and B are committed. Next is Phase C (the 23 `getInitialValues` fixture sites). Resuming sessions read the plan from `origin` once pushed: `git -C ~/cfs/core show origin/beta:.claude/plans/test-casts-169.md`.
 
 ```sh
 cd ~/cfs/core && git status -sb && pgrep -fl "deno.*test"   # clean beta, no suite already running
 ```
 
 ## Done
+- 2026-12-15: Phase B built: `fdwOrderLine`, `orderDestination`, `orderGroup`, `fulfillmentDestination`, `fulfillmentGroup` (lines.ts), `receivablePair` + `TIME_PRICE` (payable.ts), `STAMPS` + `tsAt({ seconds })` (timestamp.ts), each asserted in `tests/helpers.test.ts`. The typed builder exposed that the ten copied FDW literals state `stock_method: "reserve"`, which is not a legal value (`none | bulk | serialized`); the builder uses `bulk`. Phase D's swap must not assume a copy's `stock_method` mattered.
 - 2026-12-15: Phase A built. The scanner measures 1,463 casts (405 unknownAs, 133 record, 143 never, 50 any, 732 other) and 69 `getInitialValues(` across 239 files. Mutation-controlled both ways: a planted `as never` goes red, and an over-high frozen entry goes red as stale. `typesenseFieldCoverage` and `interface-optionality` now share `blankComments`.
 - Correction: `tests/helpers/*` is NOT at 0 casts today (`payable.ts` 14, `legacyTaxCatalog.ts` 3, `custody-oracle.ts` 2, `formulas.ts` 1, `sample-value.ts` 1). Phase B must not add to them, and the ratchet freezes them like any other file.
 - 2026-12-15: reviewed and re-measured #169 (table below). The classification was done with three read-only Sonnet agents. No code has changed.
@@ -70,15 +71,15 @@ The agents estimate that replacing those builders removes about 150–200 casts 
 
 ### Phase B: extend the shared helpers (unlocks Phases C and D)
 **Launch from:** `core/` • **Skills:** `core-testing`, `cfs-skills:cfs-money`, `cfs-skills:cfs-items` • **Read:** `core/CLAUDE.md` § Money arithmetic
-- [ ] Add to `tests/helpers/lines.ts`:
+- [x] Add to `tests/helpers/lines.ts`:
   - `fdwOrderLine(uid, path, qty, baseCents, over?)`, built on `orderLine`. Money is stated by **integer multiply only** (`base × qty`), copying the existing literal. ⚠️ It must not call `calculateItemPrice` or `computeLineMoney`: a fixture priced by the code under test can only agree with it (the core-testing skill, "a different author").
   - `orderDestination(uid, over?)`, `orderGroup(uid, parent, over?)` and `fulfillmentDivider(...)`, with `path` defaulting to `[uid]` or `[parent, uid]`.
-- [ ] Add to `tests/helpers/payable.ts`:
+- [x] Add to `tests/helpers/payable.ts`:
   - `receivablePair(uid, window, over?)`, the receivable twin of `purchasePair`;
   - an exported `TIME_PRICE`.
-- [ ] Add to `tests/helpers/timestamp.ts`: a `tsAt` that also takes `{ seconds }`, and a `STAMPS` constant (`{ created_at, updated_at }`).
-- [ ] Update the helper table in the `core-testing` skill.
-- Proof: the new builders add no cast (the Phase A ratchet freezes `tests/helpers/*` at today's counts, so a new one fails). `deno task check` passes. Each new builder's output parses against its schema: add one assertion per builder in `tests/testing.test.ts`, or in a new tests/helpers.test.ts (to be created).
+- [x] Add to `tests/helpers/timestamp.ts`: a `tsAt` that also takes `{ seconds }`, and a `STAMPS` constant (`{ created_at, updated_at }`).
+- [x] Update the helper table in the `core-testing` skill.
+- Proof: the new builders add no cast (the Phase A ratchet freezes `tests/helpers/*` at today's counts, so a new one fails). `deno task check` passes. Each new builder's output parses against its schema: add one assertion per builder in `tests/testing.test.ts`, in `tests/helpers.test.ts`.
 
 ### Phase C: remove the 23 `getInitialValues` fixture sites, and move the 14 legit calls
 **Launch from:** `core/` • **Skills:** `core-testing` • **Read:** `core/CLAUDE.md` § Seeding: form values vs test fixtures, § Making a field REQUIRED (step 5)

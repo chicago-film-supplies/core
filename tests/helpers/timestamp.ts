@@ -17,14 +17,14 @@ export const mockTimestamp = {
  * shape check but useless for interval arithmetic (every bound would collide at
  * 0), so anything exercising `computeAvailability` needs this instead.
  */
-export function tsAt(iso: string): {
+export function tsAt(when: string | { seconds: number }): {
   seconds: number;
   nanoseconds: number;
   toMillis: () => number;
   toDate: () => Date;
 } {
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) throw new Error("tsAt: unparseable ISO string: " + iso);
+  const ms = typeof when === "string" ? Date.parse(when) : when.seconds * 1000;
+  if (Number.isNaN(ms)) throw new Error("tsAt: unparseable ISO string: " + String(when));
   return {
     seconds: Math.floor(ms / 1000),
     nanoseconds: (ms % 1000) * 1e6,
@@ -32,3 +32,6 @@ export function tsAt(iso: string): {
     toDate: () => new Date(ms),
   };
 }
+
+/** The two stamps every stored document carries, at the epoch (see {@link mockTimestamp}). */
+export const STAMPS = { created_at: mockTimestamp, updated_at: mockTimestamp };
