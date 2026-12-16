@@ -53,7 +53,7 @@ Check this list first. If what you need is close, **extend the shared helper** r
 
 ## No casts in new test code
 
-🔴 **No `as` and no `as unknown as` in test code you write** (`as const` is fine). A cast on a literal turns off the missing-required-key error, which is how a schema tightening finds every fixture it breaks. Existing casts are debt tracked in chicago-film-supplies/core#169, not precedent. Do not copy one forward without first checking it is still needed.
+🔴 **No `as` and no `as unknown as` in test code you write** (`as const` is fine). A cast on a literal turns off the missing-required-key error, which is how a schema tightening finds every fixture it breaks. `tests/test-casts.test.ts` freezes the remaining casts per file (22 counted, each carrying a `// cast: <reason>`) and fails on a rise or a stale entry, so a new cast needs a marker and a table line. `getInitialValues(` is banned outside `initial.test.ts` and `testing.test.ts`. A marker excuses its own line and the next, and each excused cast is counted, so two casts under one marker count two.
 
 Use these instead, in order of preference:
 
