@@ -283,6 +283,9 @@ export type RuleId =
   | "reconcile-purchase-from-bills:bills-to-receipts"
   | "put-away-rider:bookings-to-bookings"
   | "put-away-rider:bookings-to-transactions"
+  // decrease-unprep.ts
+  | "decrease-unprep:bookings-to-bookings"
+  | "decrease-unprep:bookings-to-transactions"
   | "hire-custody:bookings-to-bookings"
   | "hire-custody:bookings-to-transactions"
   | "hire-custody:bookings-to-out-of-service"

@@ -12,6 +12,7 @@ import type {
 import { STOCK_STEPS } from "./stock.ts";
 import { HIRE_CUSTODY_STEPS } from "./hire-custody.ts";
 import { PUT_AWAY_RIDER_STEPS } from "./put-away-rider.ts";
+import { DECREASE_UNPREP_STEPS } from "./decrease-unprep.ts";
 import { FULFILLMENT_TO_CARDS_FIELDS } from "./fulfillments.ts";
 
 // ── What checks these rules ─────────────────────────────────────────
@@ -1396,6 +1397,7 @@ const updateBookingTransaction: TransactionDefinition = {
     // A hired unit: its hire moves with it, and the purchase is finalized.
     ...HIRE_CUSTODY_STEPS,
     ...PUT_AWAY_RIDER_STEPS,
+    ...DECREASE_UNPREP_STEPS,
   ],
 };
 
@@ -1480,6 +1482,7 @@ const bulkFulfillmentBookingsTransaction: TransactionDefinition = {
     // A hired unit: its hire moves with it, and the purchase is finalized.
     ...HIRE_CUSTODY_STEPS,
     ...PUT_AWAY_RIDER_STEPS,
+    ...DECREASE_UNPREP_STEPS,
   ],
 };
 
@@ -1526,6 +1529,7 @@ const crossOrderBookingsTransaction: TransactionDefinition = {
     // A hired unit: its hire moves with it, and the purchase is finalized.
     ...HIRE_CUSTODY_STEPS,
     ...PUT_AWAY_RIDER_STEPS,
+    ...DECREASE_UNPREP_STEPS,
   ],
 };
 

@@ -737,18 +737,23 @@ export const StagedFromOtherRow: z.ZodType<StagedFromOtherRowType> = z.object({
 });
 
 /**
- * Another booking a check-out left short of the units it had prepped IN PLACE
- * (api-cloudrun#1491): the check-out took units that booking had prepped with no
- * staging claim. A warning, never a 400. Declared here since 2026-12-09, where
- * the api held it beside core's responses (`preppedElsewhereResponse.ts`, since
- * deleted in api-cloudrun `75e34e577`, which took this declaration instead).
+ * Another order's booking a step UN-PREPPED (shelf-free-count R5, the one
+ * decrease rule; `propagation/decrease-unprep.ts`): the step took units off a
+ * location whose free units did not cover it, so that booking's staged claim
+ * there was released in the same save and its row is back at `committed`. A
+ * warning, never a 400 — the operator re-preps it, or not.
+ *
+ * Until R5 it named a booking a check-out had left short of units it prepped
+ * IN PLACE with no staging claim (api-cloudrun#1491). Every prep has written
+ * lines since shelf-free-count phase 2, so that case has no claimless units to
+ * report and the field took over the decrease rule's warning.
  */
 export interface PreppedElsewhereType {
-  /** The booking left short. */
+  /** The booking un-prepped. */
   uid: string;
   uid_order: string;
   name: string;
-  /** At most this many of its prepped units are no longer on hand. */
+  /** How many of its prepped units were un-prepped. */
   quantity: number;
 }
 

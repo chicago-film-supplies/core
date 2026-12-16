@@ -60,6 +60,7 @@ import { units } from "./units.ts";
 import { hireCustody } from "./hire-custody.ts";
 import { access } from "./access.ts";
 import { putAwayRider } from "./put-away-rider.ts";
+import { decreaseUnprep } from "./decrease-unprep.ts";
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -92,7 +93,8 @@ export { aggregates } from "./aggregates.ts";
  * `propagation/stock.ts` declares the four stock edges once and exports `STOCK_STEPS`, the
  * shared step tuple its seven firing transactions reference;
  * `propagation/hire-custody.ts` exports `HIRE_CUSTODY_STEPS` and
- * `propagation/put-away-rider.ts` `PUT_AWAY_RIDER_STEPS` for the same reason. No other file exports anything besides its module.
+ * `propagation/put-away-rider.ts` `PUT_AWAY_RIDER_STEPS` and `propagation/decrease-unprep.ts`
+ * `DECREASE_UNPREP_STEPS` for the same reason. No other file exports anything besides its module.
  */
 const MODULES: readonly PropagationModule[] = [
   orders,
@@ -127,6 +129,7 @@ const MODULES: readonly PropagationModule[] = [
   hireCustody,
   access,
   putAwayRider,
+  decreaseUnprep,
 ];
 
 /** Every transaction across every module. */
