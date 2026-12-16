@@ -102,32 +102,16 @@ const createContactRules: CollectionRule[] = [
       { source: ["uid"], target: ["query_by_contacts"] },
     ],
   },
-  {
-    id: "create-contact:link-to-user",
-    source: "contacts",
-    target: "users",
-    mode: "co-write",
-    invariant:
-      "When a contact is created with an email matching an existing user, link bidirectionally",
-    transaction: "create-contact",
-    fields: [
-      { source: ["uid"], target: ["uid_contact"] },
-    ],
-  },
 ];
 
 const createContactTransaction: TransactionDefinition = {
   id: "create-contact",
   description:
-    "Creates a contact with bidirectional organization cross-references, optional user link, and a cowritten default thread.",
+    "Creates a contact with bidirectional organization cross-references and a cowritten default thread. It never links a login: a login links to a contact only through create-user, update-user, complete-registration or claim-contact, so creating a contact can never repoint someone's account.",
   steps: [
     "create-contact:contact-to-orgs",
-    "create-contact:link-to-user",
     "cowrite-thread:contacts-to-thread",
     "cowrite-thread:thread-to-contacts",
-    // ⚠️ Conditional — only when the new contact links a user, whose copy is
-    // rebuilt from the new contact's rows. Declared once in `./access.ts`.
-    "access:rows-to-users",
   ],
 };
 

@@ -484,10 +484,14 @@ export {
   RegisterInput,
   ResetPasswordInput,
   EmailInput,
+  CompleteRegistrationInput,
+  ClaimContactInput,
   type LoginInputType,
   type RegisterInputType,
   type ResetPasswordInputType,
   type EmailInputType,
+  type CompleteRegistrationInputType,
+  type ClaimContactInputType,
 } from "./auth.ts";
 
 export {

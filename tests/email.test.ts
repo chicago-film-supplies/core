@@ -11,7 +11,7 @@ Deno.test("normalizeEmail trims and lower-cases, and is idempotent", () => {
 Deno.test("an input email is stored in the normal form", () => {
   assertEquals(EmailAddressInput.parse(" Jane@X.com "), "jane@x.com");
   assertEquals(
-    RegisterInput.parse({ email: "Jane@X.com", first_name: "Jane", password: "correct horse battery" }).email,
+    RegisterInput.parse({ email: "Jane@X.com", first_name: "Jane" }).email,
     "jane@x.com",
   );
   assertEquals(CreateContactInput.parse({ uid: "testcontact100000000", first_name: "Jane", emails: ["Jane@X.com"] }).emails, ["jane@x.com"]);

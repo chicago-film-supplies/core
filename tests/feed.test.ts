@@ -215,6 +215,39 @@ Deno.test("entryAccessibleTo: a login-copy change alone grants roleGrants.read g
   assertEquals(encodeAccessibleTo(access), [`contact@${CONTACT}`, "contacts.read@*", "roleGrants.read@*"]);
 });
 
+Deno.test("entryAccessibleTo: a claimed contact's login copy plus its node parts reaches that node's customer admins, not contacts.read", () => {
+  // `claim-contact` is about a LOGIN (subject `users`), though its noun is a
+  // contact: `contacts.read` holders must not read who gained access.
+  const access = entryAccessibleTo(entry({
+    action: "claim-contact",
+    about: [{ collection: "users", uid: USER }, { collection: "contacts", uid: CONTACT }],
+    query_by_about: [`users:${USER}`, `contacts:${CONTACT}`],
+    parts: [
+      {
+        collection: "users",
+        uid: USER,
+        operation: "updated",
+        changes: [{ path: "organization_roles", label: "Roles at organizations", before: null, after: `customer@${ORG}` }],
+      },
+      {
+        collection: "organizations",
+        uid: ORG,
+        operation: "updated",
+        changes: [{ path: "contacts.0.roles", label: "Roles", before: "customer", after: "customer" }],
+      },
+    ],
+  }));
+  assertEquals(encodeAccessibleTo(access).sort(), [
+    `contact@${CONTACT}`,
+    `roleGrants.read@${ORG}`,
+    "roleGrants.read@*",
+    "users.read@*",
+  ].sort());
+  assertEquals(canAccess(access, scope({ nodes: { "roleGrants.read": [ORG] } })), true);
+  assertEquals(canAccess(access, scope({ nodes: { "roleGrants.read": [PROJECT] } })), false);
+  assertEquals(canAccess(access, scope({ global: ["contacts.read"] })), false);
+});
+
 Deno.test("entryAccessibleTo: a global role assignment grants roleGrants.read globally only", () => {
   const access = entryAccessibleTo(entry({
     action: "assign-user-roles",

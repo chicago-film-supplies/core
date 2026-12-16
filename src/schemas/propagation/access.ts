@@ -74,7 +74,7 @@ const accessRules: CollectionRule[] = [
     target: "users",
     mode: "co-write",
     invariant:
-      "A linked user's node roles are a copy of the organization rows naming their contact: for each node, the roles on the row naming this contact. The copy is recomputed whole in the transaction that writes the rows, a node window opens or closes at the commit's time, and token_version rises only when one closes.",
+      "A linked user's node roles are a copy of the organization rows naming their contact: for each node, the roles on the row naming this contact. The copy is recomputed whole in the transaction that writes the rows, a node window opens or closes at the commit's time, and token_version rises only when one closes. An unlinked user holds no node roles: unlinking closes every node window, and linking builds the copy from the new contact's rows.",
     enforced_by: ACCESS_ENFORCEMENT,
     fields: [
       {

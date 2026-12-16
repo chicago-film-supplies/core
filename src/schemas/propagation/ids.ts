@@ -132,6 +132,8 @@ export type TransactionId =
   | "create-user"
   | "update-user"
   | "delete-user"
+  | "complete-registration"
+  | "claim-contact"
   // access.ts — the role writers the feed records under their own ids. Each is a
   // compare-and-set or guarded write rather than a Firestore transaction, on purpose.
   | "update-role"
@@ -376,7 +378,6 @@ export type RuleId =
   | "stamp-org-activity:invoices-to-organizations"
   // contacts.ts
   | "create-contact:contact-to-orgs"
-  | "create-contact:link-to-user"
   | "update-contact:name-to-orgs"
   | "update-contact:name-to-orders"
   | "update-contact:phones-to-orders"
@@ -408,9 +409,13 @@ export type RuleId =
   | "create-user:link-to-contact"
   | "update-user:name-to-contact"
   | "update-user:name-to-actor-refs"
+  | "update-user:link-to-contact"
   | "delete-user:unlink-contact"
   | "delete-user:delete-credentials"
   | "delete-user:clear-org-roles"
+  | "complete-registration:store-credentials"
+  | "complete-registration:link-to-contact"
+  | "claim-contact:link-to-contact"
   // access.ts
   | "access:rows-to-users"
   // invoices.ts

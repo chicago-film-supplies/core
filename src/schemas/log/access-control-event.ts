@@ -35,6 +35,11 @@ export const ACCESS_CONTROL_EVENT_MSGS = [
   // names only. ⚠️ The subject is `uid_user`, and `user_id` is the ACTOR — so a
   // DSAR erasure must match both (`api-cloudrun/scripts/dsar-redact-logs.ts`).
   "access_changed",
+  // A login linked to a contact by proof (`complete-registration`,
+  // `claim-contact`), and the refusals. Uids only: never the email or phone
+  // that proved it. `proof` names the kind (`email`, `phone`); `reason` the refusal.
+  "contact_claimed",
+  "contact_claim_refused",
 ] as const;
 
 /** Discriminated msg union for Access-Control-archetype log records. */
@@ -74,6 +79,8 @@ export interface AccessControlEventLogRecord {
   added?: string[];
   /** `access_changed`: grants closed, each `"<role>@<uid_organization>"`. */
   removed?: string[];
+  /** `contact_claimed`: the kind of detail that proved the contact (`email`, `phone`) — never its value. */
+  proof?: string;
   request_id?: string;
   method?: string;
   path?: string;
@@ -101,4 +108,5 @@ export const AccessControlEventLogRecordSchema: z.ZodType<AccessControlEventLogR
   // array of objects, and `@` is already the access separator (`accessible_to`).
   added: z.array(z.string()).max(50).optional().meta({ pii: "none" }),
   removed: z.array(z.string()).max(50).optional().meta({ pii: "none" }),
+  proof: z.enum(["email", "phone"]).optional(),
 }).passthrough().meta({ title: "AccessControlEventLogRecord" });
