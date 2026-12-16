@@ -823,12 +823,14 @@ const FORWARD_CONTRACTS: Readonly<Record<ForwardMovementTypeType, BaseMovementCo
   // Front and a van packed the night before). It was `places: null` until then,
   // which left prepped units showing on their shelf until check-out.
   //
-  // `uncounted: "lineless"` keeps a lineless prep legal in the SCHEMA, for an
-  // uncounted product and for the applier's four exemptions on a counted one
-  // (a prep covered by a check-out in the same row, a shelf-shortage
-  // remainder, an unprep of a historical lineless prep, a revert's release).
-  // Which of those a lineless prep on a counted ledger is, only the writer can
-  // know; the fold reports it as `linelessCountedQuantity`.
+  // Since shelf-free-count, EVERY prep on a counted ledger writes lines: one
+  // whose units stay put is an in-place `L → L` line at their shelf, so
+  // prepped units always have a location (any role) and the fold can count
+  // them per location (`quantity_prepped`). `uncounted: "lineless"` keeps a
+  // lineless prep legal in the SCHEMA for an uncounted product, and for the
+  // two exemptions that outlive the backfill until phase 4 (an unprep of a
+  // historical lineless prep, a revert's release). The fold reports any other
+  // as `linelessCountedQuantity`.
   //
   // ⚠️ Roll-forward only: a stored lined prep fails every parse on a core older
   // than this one.

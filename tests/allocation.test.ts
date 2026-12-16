@@ -18,6 +18,7 @@ import {
   allocateBookingNetted,
   allocateBookingToStores,
   allocateBookingWithNetting,
+  freeBreakdown,
   buildReservedByLocation,
   compareShelves,
   mergeBookingStores,
@@ -499,25 +500,25 @@ Deno.test("mergeBookingStores: staged entries lead, a location named twice sums,
   assertEquals(storesSchema.safeParse(merged.stores).success, true);
 });
 
-Deno.test("allocateBookingWithNetting: STAGED units net whatever the window, a windowless call included", () => {
-  // 5 units at A; another booking holds 3 of them staged there, on a window that
-  // does NOT overlap ours. As a plan they would not net; as staged units they do.
+Deno.test("allocateBookingWithNetting: prepped units leave through the BASE (freeBreakdown), whatever the window; a reserving booking's claims never net", () => {
+  // Storage holds 5 at A, 3 of them prepped IN PLACE for another booking (shelf-free-count).
+  // As a claim they sit in that booking's `stores`; as prepped units they are on the ledger.
   const breakdown = [store("Main", true, [{ name: "A", quantity: 5, default: true }])];
-  const other: ReservingBooking = {
-    ...reserving(3, 0, 1),
-    staged: reserving(3, 0, 1).stores,
-  };
-  const disjoint = allocateBookingWithNetting(breakdown, 5, [other], 100, 200, new Map());
-  assertEquals(totalAllocated(disjoint.stores), 2);
-  assertEquals(disjoint.shortage, 3);
-  const windowless = allocateBookingWithNetting(breakdown, 5, [other], null, null, new Map());
-  assertEquals(totalAllocated(windowless.stores), 2, "a sale with no window nets staged units too");
-  // Overlapping: the staged units are inside `stores` already, so not counted twice.
-  const overlap = allocateBookingWithNetting(breakdown, 5, [other], 0, 1, new Map());
-  assertEquals(totalAllocated(overlap.stores), 2);
-  // Fail-closed companion: without `staged`, a disjoint window nets nothing.
-  const plan = allocateBookingWithNetting(breakdown, 5, [reserving(3, 0, 1)], 100, 200, new Map());
-  assertEquals(totalAllocated(plan.stores), 5);
+  breakdown[0].locations[0] = { ...breakdown[0].locations[0], quantity_prepped: 3 };
+  const claimed = reserving(3, 0, 1);
+  claimed.stores[0].locations[0] = { ...claimed.stores[0].locations[0], path_source_item: ["row"] };
+  const base = freeBreakdown(breakdown);
+  for (const [start, end, label] of [[100, 200, "disjoint"], [null, null, "windowless"], [0, 1, "overlapping"]] as const) {
+    const r = allocateBookingWithNetting(base, 5, [claimed], start, end, new Map());
+    assertEquals(totalAllocated(r.stores), 2, `${label}: the 3 prepped units are never drawn, and never subtracted twice`);
+    assertEquals(r.shortage, 3, label);
+  }
+  // Fail-closed companion: from the RAW breakdown the prepped units would be planned,
+  // because a claim no longer nets — the base is what keeps them out.
+  assertEquals(totalAllocated(allocateBookingWithNetting(breakdown, 5, [claimed], 0, 1, new Map()).stores), 5);
+  // A PLAN entry still nets on an overlapping window, and only then.
+  assertEquals(totalAllocated(allocateBookingWithNetting(breakdown, 5, [reserving(3, 0, 1)], 0, 1, new Map()).stores), 2);
+  assertEquals(totalAllocated(allocateBookingWithNetting(breakdown, 5, [reserving(3, 0, 1)], 100, 200, new Map()).stores), 5);
 });
 
 Deno.test("placeShelf: one store's storage only, the default first, then the shelf with fewest", () => {

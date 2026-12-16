@@ -124,6 +124,9 @@ function movementOf(f: Fixture) {
     custody: f.custody ?? null,
     reverses: null,
     service: f.service ?? null,
+    // A custody step names its booking on the outbound ladder; a shelf-only movement names none.
+    ladder: f.custody ? "outbound" as const : null,
+    uid_booking: f.custody ? BOOKING : null,
   };
 }
 
@@ -163,19 +166,35 @@ Deno.test("shelfDelta: a count close is null, since the shelves before it cannot
 
 const day = (d: number, ms = 0) => new Date(Date.parse(`2026-11-${String(d).padStart(2, "0")}T00:00:00.000-06:00`) + ms)
   .toISOString();
+/** A check-out of RESERVED (unprepped) units off Shelf A: free falls by `q`. */
 const out = (date: string, q = 1): ShelfHistoryStep => ({
   date,
   type: "check_out",
   lines: [line(q, at(LOC_A), atBooking)],
-  custody: { from: "staged", to: "held" },
+  custody: { from: "committed", to: "held" },
   service: null,
+  ladder: "outbound",
+  uid_booking: BOOKING,
 });
+/** A check-in onto Shelf A: free rises by `q`. */
 const back = (date: string, q = 1): ShelfHistoryStep => ({
   date,
   type: "check_in",
   lines: [line(q, atBooking, at(LOC_A))],
   custody: { from: "held", to: "ended" },
   service: null,
+  ladder: "outbound",
+  uid_booking: BOOKING,
+});
+/** A shelf-only step: no booking, so nothing is prepped. */
+const shelfStep = (date: string, type: ShelfHistoryStep["type"], lines: MovementLineType[]): ShelfHistoryStep => ({
+  date,
+  type,
+  lines,
+  custody: null,
+  service: null,
+  ladder: null,
+  uid_booking: null,
 });
 
 Deno.test("firstShelfShortfall: the turnaround — A's check-out alone is short from B's check-out on; with A's return, nothing", () => {
@@ -210,8 +229,8 @@ Deno.test("firstShelfShortfall: uncounted is null, and so is a request that adds
 });
 
 Deno.test("firstShelfShortfall: units rented in count from the day they arrive", () => {
-  const subrentIn: ShelfHistoryStep = { date: day(2), type: MOVEMENT_KINDS.subrent_in.type, lines: [line(2, null, at(LOC_A))], custody: null, service: null };
-  const subrentOut: ShelfHistoryStep = { date: day(6), type: MOVEMENT_KINDS.subrent_out.type, lines: [line(2, at(LOC_A), null)], custody: null, service: null };
+  const subrentIn = shelfStep(day(2), MOVEMENT_KINDS.subrent_in.type, [line(2, null, at(LOC_A))]);
+  const subrentOut = shelfStep(day(6), MOVEMENT_KINDS.subrent_out.type, [line(2, at(LOC_A), null)]);
   // Nothing owned; two hired units on the shelf from day 2 to day 6.
   assertEquals(firstShelfShortfall(0, [subrentIn, subrentOut], [out(day(3)), back(day(4))]), null);
   assertEquals(firstShelfShortfall(0, [subrentIn, subrentOut], [out(day(1)), back(day(4))]), { as_of: day(1), shortfall: 1 });
@@ -223,7 +242,7 @@ Deno.test("firstShelfShortfall: the shortfall is the deepest point from as_of on
 });
 
 Deno.test("firstShelfShortfall: a count boundary ends the walk, since the product was uncounted before it", () => {
-  const counted: ShelfHistoryStep = { date: day(3), type: "count_open", lines: [line(5, null, at(LOC_A))], custody: null, service: null };
+  const counted = shelfStep(day(3), "count_open", [line(5, null, at(LOC_A))]);
   const bought: ShelfHistoryStep = { ...counted, type: "purchase" };
   assertEquals(firstShelfShortfall(5, [bought], [out(day(1)), back(day(2))]), { as_of: day(1), shortfall: 1 });
   assertEquals(firstShelfShortfall(5, [counted], [out(day(1)), back(day(2))]), null);

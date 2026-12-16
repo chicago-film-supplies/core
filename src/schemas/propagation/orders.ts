@@ -439,7 +439,7 @@ const createOrderRules: CollectionRule[] = [
         source: ["destinations", "dates"],
         target: ["dates"],
         transform:
-          "buildBookingDates(destination.dates) — per booking's own destination. rental: delivery_start→start, (collection_end ?? collection_start)→end; sale: delivery_start→start, end=null",
+          "buildBookingDates(destination.dates) — per booking's own destination. delivery_start→start; end = bookingEndFor(booking.type, dates): rental and service (collection_end ?? collection_start), sale null",
       },
       {
         source: ["items", "uid"],
@@ -1269,6 +1269,12 @@ const updateBookingRules: CollectionRule[] = [
         target: ["store_breakdown"],
         transform:
           "per-location quantity, with store name/default refreshed from the store document",
+      },
+      {
+        source: ["lines", "location"],
+        target: ["store_breakdown", "locations", "quantity_prepped"],
+        transform:
+          "a prep, an unprep, a check-out of prepped units and their undos: ± per PREPPED line endpoint (`shelfEndpoints`): custody entering/leaving the ladder's staging stage on a DEMAND ladder, at any location role; moved only on a location already carrying the key (absent = unknown until the seed). Equals Σ staged claims at the location (shelf-free-count D4)",
       },
       {
         source: ["cost"],

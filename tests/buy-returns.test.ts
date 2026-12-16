@@ -113,6 +113,8 @@ const fold = (code: MovementKindCode, l: ReturnType<typeof ledger>, q: number, c
       custody: null,
       reverses: null,
       service: null,
+      ladder: null,
+      uid_booking: null,
     },
     new Map(),
     mockTimestamp,

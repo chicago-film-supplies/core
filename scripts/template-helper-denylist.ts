@@ -122,6 +122,9 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // booking or order it renders.
   bookings: [
     "bookingCollectionFor",
+    // A hold's end from a leg's dates (shelf-free-count F5): a writer and the
+    // shelf tint derive it; a template reads `dates.end` off the booking.
+    "bookingEndFor",
     // A kept booking's custody (ruling 234): a writer's reconcile decides it.
     "keptBooking",
     // Throws on a purchase's booking, and a render must never throw.
@@ -239,6 +242,12 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "shelfDelta",
     "shelfEndpoints",
     "shelfNow",
+    // The free count (shelf-free-count): the same writer-and-cell question over
+    // a ledger and its journal, which a render is not handed.
+    "tracksPrepped",
+    "shelfFreeDelta",
+    "shelfFree",
+    "shelfFreeAsOf",
     "costOfUnits", // basis arithmetic — money math, not presentation
     // The movement id's author and parser (ruling 99): a write mints ids; a render reads none.
     "movementId",
@@ -276,6 +285,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "mergeBookingStores", // a writer's merge of carried + fresh allocations
     "storeQueryBy", // a writer's query_by mirror derivation
     "isStagedClaim", // a writer's read of an entry's claim / plan state
+    "freeBreakdown", // the free base a plan or a draw starts from — needs a ledger store_breakdown
   ],
   // `bookings.uid` construction and DEcomposition — a template renders a
   // document that already carries its own `uid`; it never derives one and
@@ -656,6 +666,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     // audit's re-derivation from MOVEMENTS, which a render is not handed. A
     // render reads the claims already stored on the booking's `stores`.
     "drawStagedClaims",
+    "planDecreaseUnpreps", // the one decrease rule: a writer's un-preps over live claims
     "finishStagedClaims",
     "stagedClaims",
     "startStagedClaims",
@@ -676,6 +687,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     // The shelf-history warning (backdated-custody ruling 1): a writer's, over
     // the product's movements, which a render is not handed.
     "firstShelfShortfall",
+    "shelfFreeLowSince", // the warning threshold over the product's journal
     "foldJournal",
     "journalOrder",
     "ladderHistoryKeys",

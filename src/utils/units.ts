@@ -486,8 +486,9 @@ function checkSource(m: RosterMovement, n: number, entry: UnitRosterEntryType | 
 }
 
 /**
- * A `transfer` naming an OUTBOUND booking: prepped units moving between
- * staging locations. Custody is null (the units are prepped before and after),
+ * A `transfer` naming an OUTBOUND booking: prepped units moving between two
+ * locations of any role (shelf-free-count S1: an in-place prep may be moved to
+ * staging). Custody is null (the units are prepped before and after),
  * so the roster reads the booking off the subject instead. An inbound restage
  * (kind code `receipt_transfer`) moves received units, which the roster holds
  * as shelf units, so it folds as a plain transfer.

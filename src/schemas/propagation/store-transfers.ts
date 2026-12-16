@@ -111,6 +111,12 @@ const createStoreTransferRules: CollectionRule[] = [
           "− at the source location, + at the destination. Each location's owning store, name and default flag are read from the locations/stores documents, so a transfer cannot claim a store that does not own the shelf (#307).",
       },
       {
+        source: ["lines", "location"],
+        target: ["store_breakdown", "locations", "quantity_prepped"],
+        transform:
+          "a RESTAGE (a line naming a demand-ladder `uid_booking`) moves prepped units with it: − at the source, + at the destination, at any location role (shelf-free-count S1). An ordinary transfer and an inbound `receipt_transfer` move none",
+      },
+      {
         source: [],
         target: ["query_by_uid_location"],
         transform: "rebuilt from the post-transfer store_breakdown",
@@ -146,7 +152,7 @@ const createStoreTransferRules: CollectionRule[] = [
     target: "bookings",
     mode: "co-write",
     invariant:
-      "A RESTAGE — a transfer line naming `uid_booking` (api-cloudrun#1302 ruling 9) — moves that booking's staged units between two staging locations, on either ladder: an order's prepped units, or a purchase's received ones as one `receipt_transfer` naming its purchase (api-cloudrun#1553 D8; one `bookings` collection since W2 C13). The booking's `stores` is where its staged units live (ruling 7), so the same commit moves the booking's staged CLAIMS from the source to the destination. Since api-cloudrun#1553 a claim names its row (`stores[].locations[].path_source_item`, D2) and the restage names the row whose claims move (`path_source_item`); the moved claims are RE-DERIVED from `stagedClaims` (`@cfs/core/utils/journal`) over the booking's stored claims plus this movement, never edited by hand. Refused unless both ends are staging and the row holds at least that many claimed at the source; a line with no booking moves no booking.",
+      "A RESTAGE — a transfer line naming `uid_booking` (api-cloudrun#1302 ruling 9) — moves that booking's staged units between two staging locations, on either ladder: an order's prepped units, or a purchase's received ones as one `receipt_transfer` naming its purchase (api-cloudrun#1553 D8; one `bookings` collection since W2 C13). The booking's `stores` is where its staged units live (ruling 7), so the same commit moves the booking's staged CLAIMS from the source to the destination. Since api-cloudrun#1553 a claim names its row (`stores[].locations[].path_source_item`, D2) and the restage names the row whose claims move (`path_source_item`); the moved claims are RE-DERIVED from `stagedClaims` (`@cfs/core/utils/journal`) over the booking's stored claims plus this movement, never edited by hand. Either end may be any location role (shelf-free-count S1: an in-place prep can be moved to staging); refused unless the row holds at least that many claimed at the source; a line with no booking moves no booking.",
     enforced_by: [{
       kind: "test",
       ref:

@@ -1428,8 +1428,9 @@ type BookingStore = StoreEntryBase<BookingStoreLocation>;
 ### `BookingStoreLocation`
 
 One location entry of a booking's `stores`: a PLAN entry (where the allocator
-points pickers) or a staged CLAIM (units pulled for one row of this booking,
-sitting at a staging location). `path_source_item` says which
+points pickers) or a staged CLAIM (units prepped for one row of this booking,
+standing at that location — a staging location, or a shelf when prepped in
+place: shelf-free-count, any location role). `path_source_item` says which
 (api-cloudrun#1553, staging-per-row D2), and it is REQUIRED:
 
 - **an array** — a CLAIM for that row (`path_source_item` is a path of the
@@ -8277,7 +8278,7 @@ The ids of {@link KEPT_SEPARATE}. Explicit tuple type rather than `as const`
 alone: core#43 is JSR's npm `.d.ts` emit truncating an inferred tuple.
 
 ```ts
-const KEPT_SEPARATE_IDS: readonly ["availability_sum_vs_min", "cause_carrying_movement_types", "no_charge", "finalize_transaction_shape", "ap_aging_and_statements", "open_out_of_service_liveness", "linked_bill_never_voided", "collection_leg_derived", "billing_reprices_on_head_change", "billing_without_initiator_divider", "kit_header_books_nothing", "issue_requires_placed_legs"];
+const KEPT_SEPARATE_IDS: readonly ["availability_sum_vs_min", "cause_carrying_movement_types", "no_charge", "finalize_transaction_shape", "ap_aging_and_statements", "open_out_of_service_liveness", "linked_bill_never_voided", "collection_leg_derived", "billing_reprices_on_head_change", "billing_without_initiator_divider", "kit_header_books_nothing", "issue_requires_placed_legs", "prepped_is_demand_only"];
 ```
 
 ### `KeptSeparateId`
@@ -16235,6 +16236,7 @@ interface StoreBreakdownLocation {
   default: boolean;
   max: number | null;
   quantity_out_of_service?: number;
+  quantity_prepped?: number;
   role?: LocationRoleType;
 }
 ```
@@ -18039,8 +18041,9 @@ Where one unit is.
   there (damaged, cleaning, maintenance), with the record that flagged it;
   both `null` for a unit in service. A flagged unit is never offered for
   prep or check-out.
-- `prepped` — picked onto a booking's prep shelf; still physically at
-  `uid_location`.
+- `prepped` — prepped for a booking; physically at `uid_location`, which
+  may be a staging location or the shelf it was prepped in place on (any
+  role, shelf-free-count).
 - `out` — at a customer, on `uid_booking`.
 - `away` — standing AT an out-of-service record: lost, or at the record's
   destination (a vendor). Never offered.
@@ -24353,6 +24356,7 @@ interface StoreBreakdownLocation {
   default: boolean;
   max: number | null;
   quantity_out_of_service?: number;
+  quantity_prepped?: number;
   role?: LocationRoleType;
 }
 ```
@@ -25405,8 +25409,9 @@ type BookingStore = StoreEntryBase<BookingStoreLocation>;
 ### `BookingStoreLocation`
 
 One location entry of a booking's `stores`: a PLAN entry (where the allocator
-points pickers) or a staged CLAIM (units pulled for one row of this booking,
-sitting at a staging location). `path_source_item` says which
+points pickers) or a staged CLAIM (units prepped for one row of this booking,
+standing at that location — a staging location, or a shelf when prepped in
+place: shelf-free-count, any location role). `path_source_item` says which
 (api-cloudrun#1553, staging-per-row D2), and it is REQUIRED:
 
 - **an array** — a CLAIM for that row (`path_source_item` is a path of the
@@ -37317,8 +37322,9 @@ Where one unit is.
   there (damaged, cleaning, maintenance), with the record that flagged it;
   both `null` for a unit in service. A flagged unit is never offered for
   prep or check-out.
-- `prepped` — picked onto a booking's prep shelf; still physically at
-  `uid_location`.
+- `prepped` — prepped for a booking; physically at `uid_location`, which
+  may be a staging location or the shelf it was prepped in place on (any
+  role, shelf-free-count).
 - `out` — at a customer, on `uid_booking`.
 - `away` — standing AT an out-of-service record: lost, or at the record's
   destination (a vendor). Never offered.
@@ -42976,6 +42982,21 @@ A rental whose leg has no `uid` yet (an unplaced leg, legal on a draft alone)
 takes the DELIVERY address, because `Booking.destinations.collection.uid` is a
 required id; that was every writer's rule before this function existed, and
 it is now confined to the one case that needs it.
+
+### `bookingEndFor(type: string, dates: typeLiteral): string | null`
+
+**The one author of when a booking's hold ENDS** (shelf-free-count F5): the
+`end` a booking's `dates` carry, decided by the booking's own `type`.
+
+| booking type | end |
+|---|---|
+| `rental`, `service` | `collection_end ?? collection_start` — the LATEST the unit can be back, else the scheduled collection |
+| anything else (`sale`) | `null` — +∞: a sold unit never comes back (`cfs-availability`: `null` bounds) |
+
+It exists so a reader building a window from a leg's dates (the manager's
+shelf tint) answers exactly as the api's `buildBookingDates` does, rather
+than requiring `collection_end` and dropping a leg that states only
+`collection_start`.
 
 ### `breakdownQuantity(b: Partial<BookingBreakdown>, key: CustodyStage): number`
 
@@ -52708,6 +52729,32 @@ Net units per OUTBOUND custody-history key (`CUSTODY_HISTORY_KEYS`).
 type CustodyNet = LadderNet<"outbound">;
 ```
 
+### `DecreaseUnprep`
+
+One un-prep {@link planDecreaseUnpreps} asks a decrease to write in its own save.
+
+```ts
+interface DecreaseUnprep {
+  uid_booking: string;
+  path_source_item: string[];
+  uid_location: string;
+  quantity: number;
+  own: boolean;
+}
+```
+
+### `DecreaseUnprepPlan`
+
+What {@link planDecreaseUnpreps} returns.
+
+```ts
+interface DecreaseUnprepPlan {
+  unpreps: DecreaseUnprep[];
+  elsewhere: number;
+  beyond: number;
+}
+```
+
 ### `InboundCustodyNet`
 
 Net units per INBOUND custody-history key (`CUSTODY_HISTORY_KEYS`).
@@ -52910,10 +52957,12 @@ interface RowShare {
 
 ### `ShelfHistoryStep`
 
-A movement as {@link firstShelfShortfall} reads it: its instant and what it does to the shelves.
+A movement as {@link firstShelfShortfall} reads it: its instant and what it
+does to the FREE count. `ladder` and `uid_booking` say whether its units are
+prepped (`shelfEndpoints`, `utils/movements.ts`).
 
 ```ts
-type ShelfHistoryStep = Pick<Movement, "date" | "type" | "lines" | "custody" | "service">;
+type ShelfHistoryStep = Pick<Movement, "date" | "type" | "lines" | "custody" | "service" | "ladder" | "uid_booking">;
 ```
 
 ### `SourceItemMovement`
@@ -52946,10 +52995,11 @@ interface StagedClaim {
 
 ### `StagedClaimClamp`
 
-Units a movement drew from staging beyond the claims there — clamped to
-zero rather than refused, because a check-out or a put-away may legitimately
-take unclaimed staging stock (a lineless prep's units, a pre-staging
-check-out at a location since made staging). The audit reports each one.
+Units a movement drew out of the staging key at a location beyond the claims
+there — clamped to zero rather than refused, because a check-out or a
+put-away may legitimately take units no lined movement ever claimed (a
+historical lineless prep's units, until shelf-free-count's backfill places
+them). The audit reports each one.
 
 ```ts
 interface StagedClaimClamp {
@@ -53234,13 +53284,16 @@ Where a backdated request first makes the product's shelf history short,
 or `null` when it does not.
 
 The count at an instant `t` is today's minus everything dated after `t`
-(owner, backdated-custody ruling 2): `shelfNow − Σ shelfDelta(m), date > t`.
+(owner, backdated-custody ruling 2): `shelfFree − Σ shelfFreeDelta(m), date > t`
+— the FREE count (shelf-free-count R1), so units prepped for other bookings
+are never counted as takeable at any instant.
 Walking BACK from today needs only the movements dated on or after the
 request's earliest step, never the whole history, so it does not depend on
 older history being complete.
 
-- `onShelf` — today's in-service units on shelves BEFORE the request
-  (`shelfNow`, `utils/movements.ts`). `null` (uncounted) answers `null`.
+- `onShelf` — today's FREE units BEFORE the request (`shelfFree`,
+  `utils/movements.ts`). `null` (uncounted, or prepped units unknown)
+  answers `null`.
 - `recorded` — the product's stored movements dated on or after the
   request's earliest step. Older ones are ignored, so passing more is safe.
 - `added` — the steps the request adds, at their resolved dates.
@@ -53307,6 +53360,26 @@ more.
 - `existing` — the booking ids on THIS ladder — an outbound movement is
 never judged against an inbound booking, nor the reverse.
 
+### `planDecreaseUnpreps(_: typeLiteral): DecreaseUnprepPlan`
+
+**The one decrease rule** (shelf-free-count R5 + R8 + E2). Every decrease of
+units at a location — a send-back, a Buy return, a mark, a flag, a
+`send_away`, a `write_off`, an `adjustment_decrease`, a transfer out — takes
+the location's FREE units first and un-preps only the EXCESS, which the
+writer writes in the SAME save (the other booking's row drops back to its
+plan stage) and warns as `prepped_elsewhere`.
+
+- `quantity` — the decrease at `uid_location`;
+- `free` — that location's free units BEFORE it (`quantity −
+  quantity_out_of_service − quantity_prepped`);
+- `claims` — the staged claims of the demand ladder (any booking); only those
+  at `uid_location` are read;
+- `acting` — the booking and row the decrease is FOR, when it is for one.
+
+Claim order: the acting row first, then every other claim by ascending
+(booking, row) key — deterministic, and the acting booking's other rows are
+still its OWN (`own: true`), never another order's. Pure: nothing is mutated.
+
 ### `recordOrder(a: RecordOrdered, b: RecordOrdered): number`
 
 Record order: `created_at`, then `number` — the order the live ledger writer
@@ -53369,7 +53442,30 @@ holding nothing writes nothing, and so does a no-op move (`from` = `to`).
 - `nets` — each row's net custody BEFORE the write
 ({@link custodyNetBySourceItem} over the document's movements)
 
-### `stagedClaims(ladder: BookingLadderType, movements: readonly StagedClaimMovement[], roleOf: fnOrConstructor, _: unknown): StagedClaimsResult`
+### `shelfFreeLowSince(_: typeLiteral): typeLiteral | null`
+
+**The warning threshold** (shelf-free-count R6): the LOWEST free count from
+`since` to today, and the first instant it holds, or `null` when it cannot be
+known.
+
+Today's free count is `free` (`shelfFree`). Walking back, the count at an
+instant `t` is `free − Σ shelfFreeDelta(m), date > t`, judged after every
+movement dated at `t` — the same walk {@link firstShelfShortfall} makes, so a
+backdated step at `since` taking `low` units is never short and one taking
+`low + 1` is (`tests/shelf-history.test.ts` holds each against the other).
+The instants are `since` itself and every movement dated after it; `as_of` is
+`since` when the low already holds there.
+
+- `later` — the product's movements dated after `since`; older ones are
+  skipped, so passing more is safe.
+- A `count_close` among them answers `null`, as `shelfFreeAsOf` does: the
+  count before it cannot be derived. A `count_open` among them starts the
+  window at the open (before it the product was uncounted), as
+  {@link firstShelfShortfall}'s boundary does.
+
+Counts only: 🔴 never a cost walk.
+
+### `stagedClaims(ladder: BookingLadderType, movements: readonly StagedClaimMovement[], _: unknown): StagedClaimsResult`
 
 **Every booking's staged claims on one ladder, re-derived from the journal**
 (api-cloudrun#1553, staging-per-row D3): {@link stepStagedClaims} over
@@ -53379,20 +53475,16 @@ same answer. Every claim-bearing movement postdates `REBUILD_AT_MS`, where
 replay order is record order.
 
 Writers never edit a claim by hand: they re-derive it this way, and
-`api-cloudrun`'s staged-claims audit (to be created) re-derives every
-booking's and diffs it against `stores`.
-
-**Parameters**
-
-- `roleOf` — a location's role; `undefined` reads as storage
-(`locationRole`), so an unknown location never holds a claim
+`api-cloudrun/scripts/audit-staged-claims.ts` re-derives every booking's
+and diffs it against `stores`. A claim stands at any location role, so no
+role lookup is taken (shelf-free-count S5; see {@link stepStagedClaims}).
 
 ### `startStagedClaims(_: unknown): StagedClaimsState`
 
 Seed a claims fold with stored claims — a booking's `stores` entries whose
 `path_source_item` is an array — or nothing, to fold a whole journal.
 
-### `stepStagedClaims(ladder: BookingLadderType, state: StagedClaimsState, m: StagedClaimStepMovement, roleOf: fnOrConstructor): void`
+### `stepStagedClaims(ladder: BookingLadderType, state: StagedClaimsState, m: StagedClaimStepMovement): void`
 
 Fold ONE movement into a claims state (staging-per-row D3). The caller
 supplies the order: {@link stagedClaims} sorts a stored journal by
@@ -53401,14 +53493,23 @@ the order it numbers them.
 
 Only movements of `ladder` (their stored `ladder`) naming a booking count:
 
-- **into staging** — a line whose `to` is a staging location, on a movement
+- **into the staging key** — a line whose `to` is a location, on a movement
   whose custody lands in the staging key: + its quantity on the movement's
   row at that location.
-- **out of staging** — a line whose `from` is a staging location, on a
+- **out of the staging key** — a line whose `from` is a location, on a
   movement whose custody leaves the staging key: the row's claim there,
   then other rows' ({@link drawStagedClaims}); what no claim covers is
   clamped to zero and reported.
 - **a restage** (a `transfer` on either ladder; custody null): the row's OWN claim moves from `from` to `to`, never another row's.
+
+🔴 **A claim stands at ANY location role** (shelf-free-count, owner
+2026-12-15: "prepped units always have a location, staging or a shelf"; S5
+for the inbound ladder). The fold used to count only lines touching a
+STAGING location, so an in-place prep (`L → L` at a shelf), a check-out undo
+onto a shelf or a receipt straight onto a shelf staged units the claims
+could not see. Staging was only ever a proxy for "prepped". The location's
+role still decides WHERE a writer preps or puts away, which is the writer's
+business and not the fold's — so the fold takes no role lookup at all.
 - **a row-move pair** (`row_move_out` / `row_move_in`, custody on the staging key): the
   i-th out half of a (session, booking) lifts ALL of its old row's claims, and
   the i-th in half lands them on its new row — positional, because the halves
@@ -53511,7 +53612,6 @@ interface ReservingBooking {
   stores: BookingStore[];
   startMs: number | null;
   endMs: number | null;
-  staged?: BookingStore[];
 }
 ```
 
@@ -53563,15 +53663,15 @@ same product nets against it too. Pure (no I/O).
 
 Two kinds of claim, netted differently:
 
-- **A plan** — a reserving booking's `stores` — nets only when its window
-  overlaps this one, and not at all when this call has no window (`null`
-  bound): two bookings that never coexist can share a unit.
-- **Staged units** — a reserving booking's `staged` ({@link stagedPortion}) —
-  net ALWAYS, window or not. They are a physical fact: those units sit at a
-  staging location for that booking now, so no other booking's pick may be
-  pointed at them, a windowless sale's included (api-cloudrun#1302 §4). An
-  overlapping booking's staged units are already inside its `stores`, so they
-  are not counted twice.
+- **A plan** — a reserving booking's PLAN entries (`stores` with its staged
+  claims dropped, {@link isStagedClaim}) — nets only when its window overlaps
+  this one, and not at all when this call has no window (`null` bound): two
+  bookings that never coexist can share a unit.
+- **Prepped units** are not netted here at all: they are a physical fact the
+  BASE already excludes — the caller passes {@link freeBreakdown}, which
+  subtracts every location's `quantity_prepped`, window or not, a windowless
+  sale's included (shelf-free-count). Netting a booking's claims here too
+  would subtract them twice, which is why only plan entries are netted.
 
 ### `buildReservedByLocation(bookings: ReadonlyArray<typeLiteral>): ReservedByLocation`
 
@@ -53596,6 +53696,26 @@ THE shelf order every allocator shares: {@link shelfTier}, then most units
 first within a tier. A comparator for `Array.prototype.sort`, which is stable,
 so equal shelves keep their stored order. The API's own pickers and the
 manager's allocation editor sort with this rather than restating it.
+
+### `freeBreakdown(storeBreakdown: readonly StoreBreakdownEntry[]): StoreBreakdownEntry[]`
+
+**The base every plan and every physical draw starts from** (shelf-free-count
+R1): the store breakdown with each location's quantity reduced to its FREE
+units, `quantity − quantity_out_of_service − quantity_prepped` (clamped at
+0), and each store's total re-summed. Same shape in and out as the api's
+`unflaggedBreakdown` (`api-cloudrun/src/lib/serviceFlag.ts`), which it
+replaces: a flagged unit is broken, and a prepped unit is promised to a
+booking, so neither may be planned or drawn.
+
+⚠️ **The caller passes the result in**; {@link allocateBookingToStores} and
+{@link allocateBookingWithNetting} take whatever base they are given, and
+applying this twice would subtract twice. A PHYSICAL draw for a booking adds
+that booking's OWN claims back (its prepped units are the ones it should
+take); a plan never does, because a plan allocates only the unprepped rest.
+
+An absent `quantity_prepped` subtracts nothing: the ledger is unseeded and
+its prepped units are unknown (`tracksPrepped`, `utils/movements.ts`).
+That window closes with the seed, and the field then becomes required (E3).
 
 ### `isStagedClaim(loc: L): loc is `
 
@@ -53651,11 +53771,15 @@ again by way of a stale copy. Absent `role` means storage (`locationRole`).
 A booking's **staged portion**: its staged CLAIMS, whatever row they are for
 — every `stores` entry whose `path_source_item` is a row (staging-per-row D2).
 
-Prep moves units shelf → a staging location, and `booking.stores` is where
-those units now live (ruling 7). Unlike the plan entries (`null`), which an
-allocator recomputes, a claim is a physical fact: an order edit carries it
-verbatim (like `units`), and only `quantity − staged` is re-allocated. It is
-also all that `isAllocationAnchor` keeps for the prepped part of a booking.
+A claim names the location its row's prepped units stand on — a staging
+location, or a shelf when prepped in place (shelf-free-count) — and
+`booking.stores` is where those units now live (ruling 7). Unlike the plan
+entries (`null`), which an allocator recomputes, a claim is a physical fact:
+an order edit carries it verbatim (like `units`), and only
+`quantity − staged` is re-allocated. It is also all that
+`isAllocationAnchor` keeps for the prepped part of a booking. It is NOT
+netted against another booking's plan: the ledger's `quantity_prepped`
+already takes it out of {@link freeBreakdown}.
 
 ⚠️ **No location role is consulted, and no cap is applied.** Before claims
 named rows, a staged unit was GUESSED from the location's role and capped at
@@ -55497,7 +55621,16 @@ interface ShelfEndpoint {
   uid_location: string;
   quantity: number;
   flagged: boolean;
+  prepped: boolean;
 }
+```
+
+### `ShelfEndpointMovement`
+
+What {@link shelfEndpoints} reads off a movement.
+
+```ts
+type ShelfEndpointMovement = Pick<Movement, "type" | "lines" | "custody" | "service" | "ladder" | "uid_booking">;
 ```
 
 ### `StandaloneReversalRefusal`
@@ -55620,7 +55753,7 @@ names one side — the out-of-service create/update `allocations`, which are
 the locations the units stand on by that input's own docstring — should take
 its side from that input and not call this function at all.
 
-### `applyMovementToLedger(ledger: InventoryLedger, movement: Pick<Movement, "uid" | "type" | "ownership" | "quantity" | "lines" | "cost" | "custody" | "reverses" | "service">, placements: ReadonlyMap<string, LocationPlacement>, now: indexedAccess, _: unknown): LedgerFoldResult`
+### `applyMovementToLedger(ledger: InventoryLedger, movement: Pick<Movement, "uid" | "type" | "ownership" | "quantity" | "lines" | "cost" | "custody" | "reverses" | "service" | "ladder" | "uid_booking">, placements: ReadonlyMap<string, LocationPlacement>, now: indexedAccess, _: unknown): LedgerFoldResult`
 
 Fold one movement onto a ledger, returning a NEW ledger.
 
@@ -55937,7 +56070,7 @@ Counts only. 🔴 It never reads or returns cost: basis is applied in recorded
 order (`recordOrder`, `utils/journal.ts`), and a date-order cost walk would
 misprice a backdated step (`costOfUnits` returns 0 at a non-positive count).
 
-### `shelfEndpoints(movement: Pick<Movement, "lines" | "custody" | "service">): ShelfEndpoint[]`
+### `shelfEndpoints(movement: ShelfEndpointMovement): ShelfEndpoint[]`
 
 Every line endpoint of `movement` that stands at a shelf (`locations`), in
 line order, `from` before `to`.
@@ -55945,6 +56078,46 @@ line order, `from` before `to`.
 It is what `applyMovementToLedger` folds into `store_breakdown`, and what
 {@link shelfDelta} sums, so the two cannot disagree about what a movement
 does to a shelf.
+
+### `shelfFree(ledger: Pick<InventoryLedger, "quantity_held" | "store_breakdown">): number | null`
+
+Today's FREE units on the product's locations (shelf-free-count R1): Σ
+`quantity − quantity_out_of_service − quantity_prepped`. What every reader
+shows and every draw may take.
+
+`null` when the answer is not known: an uncounted ledger, or one that does
+not {@link tracksPrepped} (unseeded — its prepped units are UNKNOWN, and
+reading them as 0 would offer units promised to other bookings). Callers that
+must answer anyway check {@link tracksPrepped} first and say what they fell
+back to.
+
+### `shelfFreeAsOf(ledger: Pick<InventoryLedger, "quantity_held" | "store_breakdown">, later: readonly parenthesized[], asOfIso: string): number | null`
+
+The FREE count as it stood at `asOfIso`: {@link shelfFree} less every
+{@link shelfFreeDelta} dated AFTER it (owner, backdated-custody ruling 2).
+`later` may hold older movements too; they are skipped. `null` when today's
+count is unknown, or a `count_close` dated after `asOfIso` makes the count
+before it underivable.
+
+### `shelfFreeDelta(movement: ShelfEndpointMovement): number | null`
+
+A movement's change to the product's FREE units: **free at a location =
+`quantity − quantity_out_of_service − quantity_prepped`**, summed over every
+location of any role (shelf-free-count R1). Per endpoint of
+{@link shelfEndpoints}: `±q`, less `±q` when its units are flagged there,
+less `±q` when they are prepped there — exactly what
+{@link applyMovementToLedger} does to those three fields, so this and
+{@link shelfFree} cannot disagree. `null` for a `count_close`, which empties
+the shelves absolutely.
+
+- a prep (in place `L → L` or into staging): `−q`; an unprep: `+q`;
+- a check-out of prepped units: `0` (they were not free); of reserved,
+  unprepped units: `−q`;
+- a receipt (inbound `staged` is supply, never prepped): `+q`;
+- a restage, a put-away, an ordinary transfer: `0`;
+- a flag `{null → r}` on a shelf: `−q`, its clear `+q`.
+
+Counts only, like {@link shelfDelta}: 🔴 never a cost walk.
 
 ### `shelfNow(ledger: Pick<InventoryLedger, "quantity_held" | "store_breakdown">): number | null`
 
@@ -55993,6 +56166,17 @@ Every purchase-family movement names its inbound booking since 7a's backfill
 
 Keyed on endpoints, sources and type — a shelf `write_off`
 (`locations → outside`) touches none of these and stays reversible.
+
+### `tracksPrepped(ledger: Pick<InventoryLedger, "quantity_held" | "store_breakdown">): boolean`
+
+Whether the ledger knows its PREPPED units: counted, and EVERY location
+carries `quantity_prepped` (stamped by the seed, then kept by the fold). The
+one author of "has the field" — read it before {@link shelfFree} or a
+location's `quantity_prepped`, and never coalesce an absent value to 0
+(`StoreBreakdownLocation.quantity_prepped`).
+
+A counted ledger with no locations tracks them vacuously: it has no shelves,
+so it has no prepped units on them, and its first location is stamped `0`.
 
 ### `xeroPostingFor(movement: XeroPostingFacts, productType: ProductTypeType, costAmountCents: number | null, heldDelta: number | null): XeroPostingDecision`
 

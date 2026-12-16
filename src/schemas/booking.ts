@@ -142,8 +142,9 @@ export interface BookingOrganization {
 
 /**
  * One location entry of a booking's `stores`: a PLAN entry (where the allocator
- * points pickers) or a staged CLAIM (units pulled for one row of this booking,
- * sitting at a staging location). `path_source_item` says which
+ * points pickers) or a staged CLAIM (units prepped for one row of this booking,
+ * standing at that location — a staging location, or a shelf when prepped in
+ * place: shelf-free-count, any location role). `path_source_item` says which
  * (api-cloudrun#1553, staging-per-row D2), and it is REQUIRED:
  *
  * - **an array** — a CLAIM for that row (`path_source_item` is a path of the
@@ -610,7 +611,10 @@ export interface BulkBookingUpdateResponseType {
    * row was cut to nothing by a short shelf (see {@link ShelfShortfallType}).
    */
   chunks: number;
-  /** See {@link PrepShortfallType}. Absent when every prep was covered. */
+  /**
+   * See {@link PrepShortfallType}. Absent when every prep was covered.
+   * @deprecated A short prep clamps and reports in `shelf_shortfalls` (shelf-free-count R3).
+   */
   prep_shortfalls?: PrepShortfallType[];
   /** See {@link ShelfShortfallType}. Absent when every check-out was covered. */
   shelf_shortfalls?: ShelfShortfallType[];
@@ -683,6 +687,11 @@ export const HistoryShortfall: z.ZodType<HistoryShortfallType> = z.object({
  * covered units moved to staging; the `shortfall` was prepped IN PLACE with no
  * shelf, because the units are not on any shelf to move. Never a 400: the
  * operator is told, and resolves it with a recount or by cleaning up bookings.
+ *
+ * @deprecated Ruling 8 is retired (shelf-free-count R3): a short prep CLAMPS —
+ * it moves what is there, the rest stays `committed`, and the remainder is
+ * reported in `shelf_shortfalls` as a check-out's is. Deleted with the
+ * `prep_shortfalls` response keys once the api stops writing them.
  */
 export interface PrepShortfallType {
   uid: string;
@@ -833,7 +842,10 @@ export interface UpdateBookingResponseType {
   success: boolean;
   version: number;
   oos_records_written: number;
-  /** See {@link PrepShortfallType}. Absent when the prep was covered. */
+  /**
+   * See {@link PrepShortfallType}. Absent when the prep was covered.
+   * @deprecated A short prep clamps and reports in `shelf_shortfalls` (shelf-free-count R3).
+   */
   prep_shortfalls?: PrepShortfallType[];
   /** See {@link ShelfShortfallType}. Absent when the check-out was covered. */
   shelf_shortfalls?: ShelfShortfallType[];

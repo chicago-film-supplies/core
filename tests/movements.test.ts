@@ -33,6 +33,7 @@ import {
   MOVEMENT_TYPES,
 } from "../src/schemas/mod.ts";
 import type {
+  BookingLadderType,
   InventoryLedger,
   MovementContract,
   MovementCustodyType,
@@ -58,11 +59,23 @@ const atBooking = { collection: "bookings" as const, uid: BOOKING };
  * the id (built from the CODE, never the type), the merged type, and the
  * ownership the fold reads. Spread into a fixture in place of `type`.
  */
+/**
+ * A movement's identity, plus a ladder-less, booking-less subject: no endpoint
+ * is prepped unless a test overrides `ladder` and `uid_booking` after the spread.
+ */
 const kind = (code: MovementKindCode, subject = "testprod100000000000"): {
   uid: string;
   type: MovementTypeType;
   ownership: MovementOwnership;
-} => ({ uid: movementId("testsess", code, subject), type: MOVEMENT_KINDS[code].type, ownership: MOVEMENT_KINDS[code].ownership });
+  ladder: BookingLadderType | null;
+  uid_booking: string | null;
+} => ({
+  uid: movementId("testsess", code, subject),
+  type: MOVEMENT_KINDS[code].type,
+  ownership: MOVEMENT_KINDS[code].ownership,
+  ladder: null,
+  uid_booking: null,
+});
 
 const line = (
   quantity: number,

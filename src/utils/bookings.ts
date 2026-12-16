@@ -681,6 +681,28 @@ export function apportionBreakdown(
   return out;
 }
 
+/**
+ * **The one author of when a booking's hold ENDS** (shelf-free-count F5): the
+ * `end` a booking's `dates` carry, decided by the booking's own `type`.
+ *
+ * | booking type | end |
+ * |---|---|
+ * | `rental`, `service` | `collection_end ?? collection_start` — the LATEST the unit can be back, else the scheduled collection |
+ * | anything else (`sale`) | `null` — +∞: a sold unit never comes back (`cfs-availability`: `null` bounds) |
+ *
+ * It exists so a reader building a window from a leg's dates (the manager's
+ * shelf tint) answers exactly as the api's `buildBookingDates` does, rather
+ * than requiring `collection_end` and dropping a leg that states only
+ * `collection_start`.
+ */
+export function bookingEndFor(
+  type: string,
+  dates: { collection_start: string | null; collection_end: string | null },
+): string | null {
+  if (type !== "rental" && type !== "service") return null;
+  return dates.collection_end ?? dates.collection_start;
+}
+
 /** A destination pair as far as {@link bookingCollectionFor} reads it. */
 export interface BookingCollectionPair {
   delivery: { uid: string | null; address: AddressType | null };

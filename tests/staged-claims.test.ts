@@ -12,7 +12,6 @@ import {
   type BookingStore,
   CreateStoreTransferInput,
   CUSTODY_LADDERS,
-  type LocationRoleType,
   MOVEMENT_CONTRACTS,
   MOVEMENT_KINDS,
   type MovementKindCode,
@@ -51,9 +50,6 @@ const FRONT = fid("stagingfront");
 const VAN = fid("stagingvan");
 const SHELF = fid("shelf1");
 const SHELF2 = fid("shelf2");
-
-const ROLES: Record<string, LocationRoleType> = { [BACK]: "staging", [FRONT]: "staging", [VAN]: "staging", [SHELF]: "storage" };
-const roleOf = (uid: string): LocationRoleType | undefined => ROLES[uid];
 
 const loc = (uid: string) => ({ collection: "locations" as const, uid });
 const atBooking = { collection: "bookings" as const, uid: B };
@@ -127,23 +123,53 @@ Deno.test("stagedClaims: each custody state end — a staging prep claims, a che
       lines: [{ quantity: 1, location: { from: atBooking, to: loc(FRONT) } }],
     }),
   ];
-  const r = stagedClaims("outbound", journal, roleOf);
+  const r = stagedClaims("outbound", journal);
   assertEquals(r.claims, [claim(ROW_A, BACK, 2), claim(ROW_A, FRONT, 1)]);
   assertEquals(r.clamped, []);
   assertEquals(r.crossRow, []);
   assertEquals(r.unrowed, []);
 });
 
-Deno.test("stagedClaims: a prep to a STORAGE location, or an in-place lineless prep, claims nothing", () => {
+// ── Claims at any location (shelf-free-count S5) ────────────────────
+
+Deno.test("stagedClaims: an in-place `L → L` prep claims at the SHELF L; a lineless prep claims nothing", () => {
+  const r = stagedClaims("outbound", [
+    mv("prep", { custody: { from: "committed", to: "staged" }, lines: [line(3, SHELF, SHELF)] }),
+    mv("prep", { custody: { from: "committed", to: "staged" }, lines: [] }),
+  ]);
+  assertEquals(r.claims, [claim(ROW_A, SHELF, 3)]);
+});
+
+Deno.test("stagedClaims: a prep onto a storage shelf, and its unprep in place, claim and release at that shelf", () => {
   const r = stagedClaims("outbound", [
     mv("prep", { custody: { from: "committed", to: "staged" }, lines: [line(3, SHELF2, SHELF)] }),
-    mv("prep", { custody: { from: "committed", to: "staged" }, lines: [] }),
-  ], roleOf);
-  assertEquals(r.claims, []);
+    mv("unprep", { custody: { from: "staged", to: "committed" }, lines: [line(2, SHELF, SHELF)] }),
+  ]);
+  assertEquals(r.claims, [claim(ROW_A, SHELF, 1)]);
+  assertEquals(r.clamped, []);
+});
+
+Deno.test("stagedClaims: a check-out undo onto a storage shelf claims there (F7)", () => {
+  const r = stagedClaims("outbound", [
+    mv("check_out_undo", {
+      custody: { from: "held", to: "staged" },
+      lines: [{ quantity: 2, location: { from: atBooking, to: loc(SHELF) } }],
+    }),
+  ]);
+  assertEquals(r.claims, [claim(ROW_A, SHELF, 2)]);
+});
+
+Deno.test("stagedClaims: an inbound receipt straight onto a storage shelf claims there (S5), and its put-away in place releases it", () => {
+  const r = stagedClaims("inbound", [
+    mv("purchase", { custody: { from: "committed", to: "staged" }, lines: [line(4, null, SHELF)] }),
+    mv("put_away", { custody: { from: "staged", to: "held" }, lines: [line(1, SHELF, SHELF)] }),
+  ]);
+  assertEquals(r.claims, [claim(ROW_A, SHELF, 3)]);
+  assertEquals(r.clamped, []);
 });
 
 Deno.test("stagedClaims: two rows of one booking claim separately at ONE location", () => {
-  const r = stagedClaims("outbound", [prep(2, BACK, ROW_A), prep(3, BACK, ROW_B)], roleOf);
+  const r = stagedClaims("outbound", [prep(2, BACK, ROW_A), prep(3, BACK, ROW_B)]);
   assertEquals(r.claims, [claim(ROW_A, BACK, 2), claim(ROW_B, BACK, 3)]);
 });
 
@@ -152,14 +178,14 @@ Deno.test("stagedClaims: two rows of one booking claim separately at ONE locatio
 Deno.test("stagedClaims: a lineless prep then a staging check-out derives 0, and the clamp is reported", () => {
   const lineless = mv("prep", { custody: { from: "committed", to: "staged" }, lines: [] });
   const out = checkOut(62, BACK);
-  const r = stagedClaims("outbound", [lineless, out], roleOf);
+  const r = stagedClaims("outbound", [lineless, out]);
   assertEquals(r.claims, []);
   assertEquals(r.clamped, [{ movement: out.uid, uid_booking: B, path_source_item: ROW_A, uid_location: BACK, quantity: 62 }]);
 });
 
-Deno.test("stagedClaims: a historic check-out from a location since made staging derives 0", () => {
-  // Written before staging existed, at a location a later rename made staging.
-  const r = stagedClaims("outbound", [checkOut(4, BACK)], roleOf);
+Deno.test("stagedClaims: a check-out of staged units no lined movement claimed derives 0", () => {
+  // A historical lineless prep's units, checked out before the backfill places them.
+  const r = stagedClaims("outbound", [checkOut(4, BACK)]);
   assertEquals(r.claims, []);
   assertEquals(r.clamped.map((c) => c.quantity), [4]);
 });
@@ -173,7 +199,7 @@ Deno.test("stagedClaims: a sale drawing FREE staging stock derives 0 and leaves 
       custody: { from: "committed", to: "held" },
       lines: [{ quantity: 3, location: { from: loc(BACK), to: atBooking } }],
     }),
-  ], roleOf);
+  ]);
   assertEquals(r.claims, [claim(ROW_B, BACK, 2)]);
   assertEquals(r.clamped, []);
 });
@@ -183,7 +209,7 @@ Deno.test("stagedClaims: a sale drawing FREE staging stock derives 0 and leaves 
 Deno.test("stagedClaims: a check-out beyond its row's claim takes OTHER rows' claims at that location, in row order, and says so", () => {
   const preps = [prep(1, BACK, ROW_A), prep(2, BACK, ROW_C), prep(2, BACK, ROW_B)];
   const out = checkOut(4, BACK, ROW_A);
-  const r = stagedClaims("outbound", [...preps, out], roleOf);
+  const r = stagedClaims("outbound", [...preps, out]);
   // A takes its own 1, then B's 2 (B sorts before C), then 1 of C's.
   assertEquals(r.claims, [claim(ROW_C, BACK, 1)]);
   assertEquals(r.crossRow.map((d) => [d.from_path_source_item.join("/"), d.quantity]), [
@@ -194,7 +220,7 @@ Deno.test("stagedClaims: a check-out beyond its row's claim takes OTHER rows' cl
 });
 
 Deno.test("stagedClaims: a draw never takes a claim at ANOTHER location", () => {
-  const r = stagedClaims("outbound", [prep(2, FRONT, ROW_B), checkOut(1, BACK, ROW_A)], roleOf);
+  const r = stagedClaims("outbound", [prep(2, FRONT, ROW_B), checkOut(1, BACK, ROW_A)]);
   assertEquals(r.claims, [claim(ROW_B, FRONT, 2)]);
   assertEquals(r.clamped.map((c) => c.quantity), [1]);
 });
@@ -204,7 +230,7 @@ Deno.test("stagedClaims: a draw never takes a claim at ANOTHER location", () => 
 Deno.test("stagedClaims: a restage moves its OWN row's claim between staging locations, never another row's", () => {
   const preps = [prep(2, BACK, ROW_A), prep(4, BACK, ROW_B)];
   const restage = mv("transfer", { custody: null, path_source_item: ROW_A, lines: [line(3, BACK, VAN)] });
-  const r = stagedClaims("outbound", [...preps, restage], roleOf);
+  const r = stagedClaims("outbound", [...preps, restage]);
   // Row A held 2 at BACK: those 2 move; the third is clamped, and B keeps its 4.
   assertEquals(r.claims, [claim(ROW_A, VAN, 2), claim(ROW_B, BACK, 4)]);
   assertEquals(r.clamped.map((c) => [c.movement, c.quantity]), [[restage.uid, 1]]);
@@ -212,7 +238,7 @@ Deno.test("stagedClaims: a restage moves its OWN row's claim between staging loc
 });
 
 Deno.test("stagedClaims: a transfer naming no booking moves no claim", () => {
-  const r = stagedClaims("outbound", [prep(2, BACK), mv("transfer", { uid_booking: null, lines: [line(2, BACK, VAN)] })], roleOf);
+  const r = stagedClaims("outbound", [prep(2, BACK), mv("transfer", { uid_booking: null, lines: [line(2, BACK, VAN)] })]);
   assertEquals(r.claims, [claim(ROW_A, BACK, 2)]);
 });
 
@@ -251,7 +277,7 @@ for (const ladder of ["outbound", "inbound"] as const) {
       ]), "swap-session"),
     ];
     assertEquals(journal.filter((m) => m.custody?.from === key || m.custody?.to === key).length, 6);
-    const r = stagedClaims(ladder, journal, roleOf);
+    const r = stagedClaims(ladder, journal);
     assertEquals(r.claims, [claim(ROW_A, FRONT, 2), claim(ROW_B, BACK, 2)]);
   });
 }
@@ -263,13 +289,13 @@ Deno.test("stagedClaims: a path re-occupied after a move holds only what moves i
     // A new row later takes path A and preps its own unit.
     prep(1, FRONT, ROW_A),
   ];
-  const r = stagedClaims("outbound", journal, roleOf);
+  const r = stagedClaims("outbound", journal);
   assertEquals(r.claims, [claim(ROW_A, FRONT, 1), claim(ROW_B, BACK, 2)]);
 });
 
 Deno.test("stagedClaims: a row-move in half with no out half in its session is refused", () => {
   const lone = mv("row_move_in", { custody: { from: null, to: "staged" }, path_source_item: ROW_B, uuid_session: "x" });
-  assertThrows(() => stagedClaims("outbound", [lone], roleOf), StagedClaimsError, "has no");
+  assertThrows(() => stagedClaims("outbound", [lone]), StagedClaimsError, "has no");
 });
 
 Deno.test("stagedClaims: a row-move pair on another key moves no claim", () => {
@@ -278,35 +304,35 @@ Deno.test("stagedClaims: a row-move pair on another key moves no claim", () => {
     mv("row_move_out", { custody: { from: "held", to: null }, path_source_item: ROW_A, uuid_session: "k" }),
     mv("row_move_in", { custody: { from: null, to: "held" }, path_source_item: ROW_B, uuid_session: "k" }),
   ];
-  assertEquals(stagedClaims("outbound", journal, roleOf).claims, [claim(ROW_A, BACK, 2)]);
+  assertEquals(stagedClaims("outbound", journal).claims, [claim(ROW_A, BACK, 2)]);
 });
 
 // ── Refusals and order ──────────────────────────────────────────────
 
 Deno.test("stagedClaims: a rebook half carrying the staging key is refused on either ladder", () => {
   assertThrows(
-    () => stagedClaims("outbound", [mv("rebook_out", { custody: { from: "staged", to: null } })], roleOf),
+    () => stagedClaims("outbound", [mv("rebook_out", { custody: { from: "staged", to: null } })]),
     StagedClaimsError,
     "cannot carry",
   );
   assertThrows(
-    () => stagedClaims("inbound", [mv("subrent_rebook_in", { custody: { from: null, to: "staged" } })], roleOf),
+    () => stagedClaims("inbound", [mv("subrent_rebook_in", { custody: { from: null, to: "staged" } })]),
     StagedClaimsError,
     "cannot carry",
   );
   // An `out` rebook is the extension's ordinary business.
-  assertEquals(stagedClaims("outbound", [mv("rebook_out", { custody: { from: "held", to: null } })], roleOf).claims, []);
+  assertEquals(stagedClaims("outbound", [mv("rebook_out", { custody: { from: "held", to: null } })]).claims, []);
 });
 
 Deno.test("stagedClaims: a movement of the OTHER ladder moves no claim", () => {
   const receive = mv("purchase", { custody: { from: "committed", to: "staged" }, lines: [line(2, null, BACK)] });
-  assertEquals(stagedClaims("outbound", [receive], roleOf).claims, []);
-  assertEquals(stagedClaims("inbound", [prep(2, BACK)], roleOf).claims, []);
+  assertEquals(stagedClaims("outbound", [receive]).claims, []);
+  assertEquals(stagedClaims("inbound", [prep(2, BACK)]).claims, []);
 });
 
 Deno.test("stagedClaims: a movement that would move claims but names no row is reported, not attributed", () => {
   const unrowed = mv("prep", { custody: { from: "committed", to: "staged" }, path_source_item: undefined, lines: [line(1, SHELF, BACK)] });
-  const r = stagedClaims("outbound", [unrowed], roleOf);
+  const r = stagedClaims("outbound", [unrowed]);
   assertEquals(r.claims, []);
   assertEquals(r.unrowed, [unrowed.uid]);
 });
@@ -319,20 +345,20 @@ Deno.test("stagedClaims: shuffled input gives identical output", () => {
     ...rowMoveJournal("outbound", [{ from: ROW_B, to: ROW_C }], new Map([[ROW_B.join("/"), 2]]), "shuffle"),
     mv("transfer", { custody: null, path_source_item: ROW_C, lines: [line(1, FRONT, VAN)] }),
   ];
-  const expected = stagedClaims("outbound", journal, roleOf);
+  const expected = stagedClaims("outbound", journal);
   assertEquals(expected.claims, [claim(ROW_C, FRONT, 1), claim(ROW_C, VAN, 1)]);
   for (let i = 0; i < 20; i++) {
     const shuffled = [...journal].sort(() => Math.random() - 0.5);
-    assertEquals(stagedClaims("outbound", shuffled, roleOf), expected);
+    assertEquals(stagedClaims("outbound", shuffled), expected);
   }
 });
 
 Deno.test("stepStagedClaims from stored claims equals the whole-journal fold (the lever's incremental path)", () => {
   const head = [prep(3, BACK, ROW_A), prep(2, BACK, ROW_B)];
   const tail = [checkOut(4, BACK, ROW_A)];
-  const whole = stagedClaims("outbound", [...head, ...tail], roleOf);
-  const state = startStagedClaims(stagedClaims("outbound", head, roleOf).claims);
-  for (const m of tail) stepStagedClaims("outbound", state, m, roleOf);
+  const whole = stagedClaims("outbound", [...head, ...tail]);
+  const state = startStagedClaims(stagedClaims("outbound", head).claims);
+  for (const m of tail) stepStagedClaims("outbound", state, m);
   assertEquals(finishStagedClaims(state).claims, whole.claims);
 });
 
@@ -603,7 +629,7 @@ Deno.test("receipt_transfer: moves the named purchase row's received claims, nev
     mv("receipt_transfer", { custody: null, path_source_item: ROW_A, lines: [line(2, BACK, FRONT)] }),
     // A put-away of row B draws B's claim.
     mv("put_away", { custody: { from: "staged", to: "held" }, path_source_item: ROW_B, lines: [line(1, BACK, SHELF)] }),
-  ], roleOf);
+  ]);
   assertEquals(r.claims, [claim(ROW_A, FRONT, 2), claim(ROW_B, BACK, 2)]);
 });
 

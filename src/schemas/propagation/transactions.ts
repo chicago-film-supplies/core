@@ -177,6 +177,12 @@ function ledgerRule(
           "± per line endpoint. The owning store, its name and its default flag are READ from the locations/stores documents, never from the movement — so ledger and location cannot disagree (#307)",
       },
       {
+        source: ["lines", "location"],
+        target: ["store_breakdown", "locations", "quantity_prepped"],
+        transform:
+          "± per PREPPED line endpoint (`shelfEndpoints`): custody entering/leaving the ladder's staging stage on a DEMAND ladder, or a restage, at any location role; moved only on a location already carrying the key (absent = unknown until the seed). Equals Σ staged claims at the location (shelf-free-count D4)",
+      },
+      {
         source: [],
         target: ["query_by_uid_store"],
         transform: "rebuilt from the resulting store_breakdown",

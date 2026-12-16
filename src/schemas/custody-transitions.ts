@@ -540,8 +540,9 @@ const NO_INBOUND_AFTER_END: TransitionNotApplicable = {
 };
 const NO_OUTBOUND_RECEIVED_DAMAGED: TransitionNotApplicable = {
   not_applicable:
-    "A unit staged for an order is CFS's own and is found damaged on the SHELF: unprep plus a shelf out-of-service " +
-    "record (gap G1, ruling 225), never a booking event.",
+    "A unit staged for an order is CFS's own and is found damaged on the SHELF: a shelf out-of-service record (gap G1, " +
+    "ruling 225), never a booking event. The flag is a decrease of the location's free units, so it takes free units " +
+    "first and un-preps only the excess (`planDecreaseUnpreps`, shelf-free-count R5).",
 };
 const NO_OUTBOUND_DAMAGED_SETTLE: TransitionNotApplicable = {
   not_applicable:

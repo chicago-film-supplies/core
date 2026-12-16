@@ -51,8 +51,9 @@ export type UnitRosterStateType = typeof UNIT_ROSTER_STATES[number];
  *   there (damaged, cleaning, maintenance), with the record that flagged it;
  *   both `null` for a unit in service. A flagged unit is never offered for
  *   prep or check-out.
- * - `prepped` — picked onto a booking's prep shelf; still physically at
- *   `uid_location`.
+ * - `prepped` — prepped for a booking; physically at `uid_location`, which
+ *   may be a staging location or the shelf it was prepped in place on (any
+ *   role, shelf-free-count).
  * - `out` — at a customer, on `uid_booking`.
  * - `away` — standing AT an out-of-service record: lost, or at the record's
  *   destination (a vendor). Never offered.

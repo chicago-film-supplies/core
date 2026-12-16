@@ -213,6 +213,7 @@ Every difference between the ladders that stays, with its reason (P1). A `gap` n
 | `billing_without_initiator_divider` | business | An invoice that does not carry its order's divider (one written before dividers) still takes the order's pairs through the pair-only sync; a bill is always built under its purchase's divider, so a bill without one is not the purchase's and is left alone. |  |
 | `kit_header_books_nothing` | business | A purchase kit header (`isKitHeaderLine`: a `stock_method: "none"` parent, `ledger_account: null`) receives nothing (ruling 4), so it books no inbound booking and an edit never keeps its row (`computePurchaseEditDelta`). An order's kit parent is a product CFS sends out, so it books and its row can be handled (`computeOrderEditDelta`). |  |
 | `issue_requires_placed_legs` | business | An invoice is issued only once every leg names its place, because an invoice's legs decide its sales tax and print on it. A bill records what the supplier stated, is tax-exempt and is never sent to anyone, so a missing address does not hold it. |  |
+| `prepped_is_demand_only` | business | Staged claims stand at any location on BOTH ladders (shelf-free-count S5), but only a DEMAND ladder's staged units count in a location's `quantity_prepped`: a prepped unit is promised to a booking going out, while a received unit is supply that is free to every booking (R1). Read through `ladderAvailabilityEffect`, never a ladder literal. |  |
 
 ### Reading an initiator's bookings
 

@@ -133,6 +133,35 @@ export function placeShelf(
 // ── Booking store allocation ─────────────────────────────────────
 
 /**
+ * **The base every plan and every physical draw starts from** (shelf-free-count
+ * R1): the store breakdown with each location's quantity reduced to its FREE
+ * units, `quantity − quantity_out_of_service − quantity_prepped` (clamped at
+ * 0), and each store's total re-summed. Same shape in and out as the api's
+ * `unflaggedBreakdown` (`api-cloudrun/src/lib/serviceFlag.ts`), which it
+ * replaces: a flagged unit is broken, and a prepped unit is promised to a
+ * booking, so neither may be planned or drawn.
+ *
+ * ⚠️ **The caller passes the result in**; {@link allocateBookingToStores} and
+ * {@link allocateBookingWithNetting} take whatever base they are given, and
+ * applying this twice would subtract twice. A PHYSICAL draw for a booking adds
+ * that booking's OWN claims back (its prepped units are the ones it should
+ * take); a plan never does, because a plan allocates only the unprepped rest.
+ *
+ * An absent `quantity_prepped` subtracts nothing: the ledger is unseeded and
+ * its prepped units are unknown (`tracksPrepped`, `utils/movements.ts`).
+ * That window closes with the seed, and the field then becomes required (E3).
+ */
+export function freeBreakdown(storeBreakdown: readonly StoreBreakdownEntry[]): StoreBreakdownEntry[] {
+  return storeBreakdown.map((store) => {
+    const locations = store.locations.map((l) => ({
+      ...l,
+      quantity: Math.max(0, l.quantity - (l.quantity_out_of_service ?? 0) - (l.quantity_prepped ?? 0)),
+    }));
+    return { ...store, locations, quantity: locations.reduce((sum, l) => sum + l.quantity, 0) };
+  });
+}
+
+/**
  * Draws quantity from locations for booking allocation.
  * Returns shortage instead of throwing when insufficient inventory.
  */
@@ -321,12 +350,16 @@ export interface ReservingBooking {
   stores: BookingStore[];
   startMs: number | null;
   endMs: number | null;
-  /**
-   * Its {@link stagedPortion}'s stores, when the caller resolved roles. Netted
-   * whatever the window — see {@link allocateBookingWithNetting}. Absent nets
-   * exactly as before.
-   */
-  staged?: BookingStore[];
+}
+
+/** A booking's `stores` with its staged CLAIMS dropped: the PLAN entries alone ({@link isStagedClaim}). */
+function planEntries(stores: readonly BookingStore[]): BookingStore[] {
+  const out: BookingStore[] = [];
+  for (const store of stores) {
+    const locations = (store.locations ?? []).filter((l) => !isStagedClaim(l));
+    if (locations.length > 0) out.push({ ...store, locations, quantity: locations.reduce((n, l) => n + l.quantity, 0) });
+  }
+  return out;
 }
 
 /**
@@ -338,15 +371,15 @@ export interface ReservingBooking {
  *
  * Two kinds of claim, netted differently:
  *
- * - **A plan** — a reserving booking's `stores` — nets only when its window
- *   overlaps this one, and not at all when this call has no window (`null`
- *   bound): two bookings that never coexist can share a unit.
- * - **Staged units** — a reserving booking's `staged` ({@link stagedPortion}) —
- *   net ALWAYS, window or not. They are a physical fact: those units sit at a
- *   staging location for that booking now, so no other booking's pick may be
- *   pointed at them, a windowless sale's included (api-cloudrun#1302 §4). An
- *   overlapping booking's staged units are already inside its `stores`, so they
- *   are not counted twice.
+ * - **A plan** — a reserving booking's PLAN entries (`stores` with its staged
+ *   claims dropped, {@link isStagedClaim}) — nets only when its window overlaps
+ *   this one, and not at all when this call has no window (`null` bound): two
+ *   bookings that never coexist can share a unit.
+ * - **Prepped units** are not netted here at all: they are a physical fact the
+ *   BASE already excludes — the caller passes {@link freeBreakdown}, which
+ *   subtracts every location's `quantity_prepped`, window or not, a windowless
+ *   sale's included (shelf-free-count). Netting a booking's claims here too
+ *   would subtract them twice, which is why only plan entries are netted.
  */
 export function allocateBookingWithNetting(
   storeBreakdown: StoreBreakdownEntry[],
@@ -361,13 +394,9 @@ export function allocateBookingWithNetting(
   const overlapping = hasWindow
     ? reserving.filter((b) => intervalsOverlap(b.startMs, b.endMs, windowStartMs, windowEndMs))
     : [];
-  for (const [loc, q] of buildReservedByLocation(overlapping)) {
+  const plans = overlapping.map((b) => ({ breakdown: b.breakdown, stores: planEntries(b.stores) }));
+  for (const [loc, q] of buildReservedByLocation(plans)) {
     combined.set(loc, (combined.get(loc) ?? 0) + q);
-  }
-  const inOverlap = new Set(overlapping);
-  for (const b of reserving) {
-    if (inOverlap.has(b) || !b.staged) continue;
-    addAllocationToReserved(combined, b.staged);
   }
   const allocation = allocateBookingNetted(storeBreakdown, quantity, combined);
   addAllocationToReserved(inBatchReserved, allocation.stores);
@@ -391,11 +420,15 @@ export function isStagedClaim<L extends { path_source_item: readonly string[] | 
  * A booking's **staged portion**: its staged CLAIMS, whatever row they are for
  * — every `stores` entry whose `path_source_item` is a row (staging-per-row D2).
  *
- * Prep moves units shelf → a staging location, and `booking.stores` is where
- * those units now live (ruling 7). Unlike the plan entries (`null`), which an
- * allocator recomputes, a claim is a physical fact: an order edit carries it
- * verbatim (like `units`), and only `quantity − staged` is re-allocated. It is
- * also all that `isAllocationAnchor` keeps for the prepped part of a booking.
+ * A claim names the location its row's prepped units stand on — a staging
+ * location, or a shelf when prepped in place (shelf-free-count) — and
+ * `booking.stores` is where those units now live (ruling 7). Unlike the plan
+ * entries (`null`), which an allocator recomputes, a claim is a physical fact:
+ * an order edit carries it verbatim (like `units`), and only
+ * `quantity − staged` is re-allocated. It is also all that
+ * `isAllocationAnchor` keeps for the prepped part of a booking. It is NOT
+ * netted against another booking's plan: the ledger's `quantity_prepped`
+ * already takes it out of {@link freeBreakdown}.
  *
  * ⚠️ **No location role is consulted, and no cap is applied.** Before claims
  * named rows, a staged unit was GUESSED from the location's role and capped at

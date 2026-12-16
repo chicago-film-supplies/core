@@ -68,8 +68,6 @@ import {
   type DocSourceType,
   INBOUND_RECEIVED_KEYS,
   INBOUND_RETURNED_KEYS,
-  locationRole,
-  type LocationRoleType,
   type Movement,
   OUTBOUND_RECEIVED_KEYS,
   OUTBOUND_RETURNED_KEYS,
@@ -81,7 +79,7 @@ import {
 import type { FirestoreTimestampType, FirestoreTimestampValue } from "../schemas/common.ts";
 import { breakdownQuantity } from "./bookings.ts";
 import { parseBookingId } from "./booking-id.ts";
-import { shelfDelta } from "./movements.ts";
+import { shelfFreeDelta } from "./movements.ts";
 import { foldRosterUnits, RosterFoldError, type RosterMovement, type RosterUnits } from "./units.ts";
 
 // ── The one order ────────────────────────────────────────────────────
@@ -613,10 +611,11 @@ export interface StagedClaimStepMovement {
 export interface StagedClaimMovement extends StagedClaimStepMovement, ReplayOrdered {}
 
 /**
- * Units a movement drew from staging beyond the claims there — clamped to
- * zero rather than refused, because a check-out or a put-away may legitimately
- * take unclaimed staging stock (a lineless prep's units, a pre-staging
- * check-out at a location since made staging). The audit reports each one.
+ * Units a movement drew out of the staging key at a location beyond the claims
+ * there — clamped to zero rather than refused, because a check-out or a
+ * put-away may legitimately take units no lined movement ever claimed (a
+ * historical lineless prep's units, until shelf-free-count's backfill places
+ * them). The audit reports each one.
  */
 export interface StagedClaimClamp {
   movement: string;
@@ -747,8 +746,90 @@ export function drawStagedClaims(
   return { taken, remainder: left };
 }
 
-function isStaging(place: DocSourceType | null, roleOf: (uid: string) => LocationRoleType | undefined): place is DocSourceType {
-  return place !== null && place.collection === "locations" && locationRole({ role: roleOf(place.uid) }) === "staging";
+/** One un-prep {@link planDecreaseUnpreps} asks a decrease to write in its own save. */
+export interface DecreaseUnprep {
+  uid_booking: string;
+  path_source_item: string[];
+  uid_location: string;
+  quantity: number;
+  /**
+   * Whether the claim is the ACTING booking's own. Only an un-prep of another
+   * booking's claim is warned as `prepped_elsewhere`.
+   */
+  own: boolean;
+}
+
+/** What {@link planDecreaseUnpreps} returns. */
+export interface DecreaseUnprepPlan {
+  /** The un-preps, in the order the claims were taken. Empty when free covers the decrease. */
+  unpreps: DecreaseUnprep[];
+  /** Units un-prepped from OTHER bookings' claims: the `prepped_elsewhere` warning's quantity. */
+  elsewhere: number;
+  /**
+   * Units the decrease asks for beyond free AND every claim at the location —
+   * more than the location holds in service. The ledger's non-negative check
+   * refuses that; the planner reports it rather than inventing claims.
+   */
+  beyond: number;
+}
+
+/**
+ * **The one decrease rule** (shelf-free-count R5 + R8 + E2). Every decrease of
+ * units at a location — a send-back, a Buy return, a mark, a flag, a
+ * `send_away`, a `write_off`, an `adjustment_decrease`, a transfer out — takes
+ * the location's FREE units first and un-preps only the EXCESS, which the
+ * writer writes in the SAME save (the other booking's row drops back to its
+ * plan stage) and warns as `prepped_elsewhere`.
+ *
+ * - `quantity` — the decrease at `uid_location`;
+ * - `free` — that location's free units BEFORE it (`quantity −
+ *   quantity_out_of_service − quantity_prepped`);
+ * - `claims` — the staged claims of the demand ladder (any booking); only those
+ *   at `uid_location` are read;
+ * - `acting` — the booking and row the decrease is FOR, when it is for one.
+ *
+ * Claim order: the acting row first, then every other claim by ascending
+ * (booking, row) key — deterministic, and the acting booking's other rows are
+ * still its OWN (`own: true`), never another order's. Pure: nothing is mutated.
+ */
+export function planDecreaseUnpreps(
+  { quantity, free, claims, uid_location, acting = null }: {
+    quantity: number;
+    free: number;
+    claims: readonly StagedClaim[];
+    uid_location: string;
+    acting?: { uid_booking: string; path_source_item: readonly string[] } | null;
+  },
+): DecreaseUnprepPlan {
+  let excess = Math.max(0, quantity - Math.max(0, free));
+  const unpreps: DecreaseUnprep[] = [];
+  let elsewhere = 0;
+  if (excess === 0) return { unpreps, elsewhere, beyond: 0 };
+  const key = (c: { uid_booking: string; path_source_item: readonly string[] }) => `${c.uid_booking}|${rowKey(c.path_source_item)}`;
+  const actingKey = acting === null ? null : key(acting);
+  const here = claims
+    .filter((c) => c.uid_location === uid_location && c.quantity > 0)
+    .sort((a, b) => {
+      const ka = key(a);
+      const kb = key(b);
+      if (ka === actingKey) return kb === actingKey ? 0 : -1;
+      if (kb === actingKey) return 1;
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
+  for (const c of here) {
+    if (excess <= 0) break;
+    const take = Math.min(excess, c.quantity);
+    const own = acting !== null && c.uid_booking === acting.uid_booking;
+    unpreps.push({ uid_booking: c.uid_booking, path_source_item: [...c.path_source_item], uid_location, quantity: take, own });
+    if (!own) elsewhere += take;
+    excess -= take;
+  }
+  return { unpreps, elsewhere, beyond: excess };
+}
+
+/** Whether a line endpoint stands at a location — of ANY role (shelf-free-count S5). */
+function atLocation(place: DocSourceType | null): place is DocSourceType {
+  return place !== null && place.collection === "locations";
 }
 
 /**
@@ -759,14 +840,23 @@ function isStaging(place: DocSourceType | null, roleOf: (uid: string) => Locatio
  *
  * Only movements of `ladder` (their stored `ladder`) naming a booking count:
  *
- * - **into staging** — a line whose `to` is a staging location, on a movement
+ * - **into the staging key** — a line whose `to` is a location, on a movement
  *   whose custody lands in the staging key: + its quantity on the movement's
  *   row at that location.
- * - **out of staging** — a line whose `from` is a staging location, on a
+ * - **out of the staging key** — a line whose `from` is a location, on a
  *   movement whose custody leaves the staging key: the row's claim there,
  *   then other rows' ({@link drawStagedClaims}); what no claim covers is
  *   clamped to zero and reported.
  * - **a restage** (a `transfer` on either ladder; custody null): the row's OWN claim moves from `from` to `to`, never another row's.
+ *
+ * 🔴 **A claim stands at ANY location role** (shelf-free-count, owner
+ * 2026-12-15: "prepped units always have a location, staging or a shelf"; S5
+ * for the inbound ladder). The fold used to count only lines touching a
+ * STAGING location, so an in-place prep (`L → L` at a shelf), a check-out undo
+ * onto a shelf or a receipt straight onto a shelf staged units the claims
+ * could not see. Staging was only ever a proxy for "prepped". The location's
+ * role still decides WHERE a writer preps or puts away, which is the writer's
+ * business and not the fold's — so the fold takes no role lookup at all.
  * - **a row-move pair** (`row_move_out` / `row_move_in`, custody on the staging key): the
  *   i-th out half of a (session, booking) lifts ALL of its old row's claims, and
  *   the i-th in half lands them on its new row — positional, because the halves
@@ -782,7 +872,6 @@ export function stepStagedClaims(
   ladder: BookingLadderType,
   state: StagedClaimsState,
   m: StagedClaimStepMovement,
-  roleOf: (uidLocation: string) => LocationRoleType | undefined,
 ): void {
   if (m.uid_booking === null || m.ladder !== ladder) return;
   const booking = m.uid_booking;
@@ -830,7 +919,7 @@ export function stepStagedClaims(
   const into = restage || m.custody?.to === key;
   const outOf = restage || m.custody?.from === key;
   if (!into && !outOf) return;
-  const touches = m.lines.some((l) => (outOf && isStaging(l.location.from, roleOf)) || (into && isStaging(l.location.to, roleOf)));
+  const touches = m.lines.some((l) => (outOf && atLocation(l.location.from)) || (into && atLocation(l.location.to)));
   if (!touches) return;
   if (path === null) {
     state.unrowed.push(m.uid);
@@ -838,7 +927,7 @@ export function stepStagedClaims(
   }
   for (const line of m.lines) {
     let moving = line.quantity;
-    if (outOf && isStaging(line.location.from, roleOf)) {
+    if (outOf && atLocation(line.location.from)) {
       const from = line.location.from.uid;
       const drawn = drawStagedClaims(state, booking, path, from, line.quantity, !restage);
       for (const t of drawn.taken) {
@@ -864,7 +953,7 @@ export function stepStagedClaims(
       // A restage moves only what the row held at its source.
       if (restage) moving = line.quantity - drawn.remainder;
     }
-    if (into && isStaging(line.location.to, roleOf)) addClaim(state, booking, path, line.location.to.uid, moving);
+    if (into && atLocation(line.location.to)) addClaim(state, booking, path, line.location.to.uid, moving);
   }
 }
 
@@ -902,20 +991,17 @@ export function finishStagedClaims(state: StagedClaimsState): StagedClaimsResult
  * replay order is record order.
  *
  * Writers never edit a claim by hand: they re-derive it this way, and
- * `api-cloudrun`'s staged-claims audit (to be created) re-derives every
- * booking's and diffs it against `stores`.
- *
- * @param roleOf - a location's role; `undefined` reads as storage
- *   (`locationRole`), so an unknown location never holds a claim
+ * `api-cloudrun/scripts/audit-staged-claims.ts` re-derives every booking's
+ * and diffs it against `stores`. A claim stands at any location role, so no
+ * role lookup is taken (shelf-free-count S5; see {@link stepStagedClaims}).
  */
 export function stagedClaims(
   ladder: BookingLadderType,
   movements: readonly StagedClaimMovement[],
-  roleOf: (uidLocation: string) => LocationRoleType | undefined,
   seed: readonly StagedClaim[] = [],
 ): StagedClaimsResult {
   const state = startStagedClaims(seed);
-  for (const m of [...movements].sort(replayOrder)) stepStagedClaims(ladder, state, m, roleOf);
+  for (const m of [...movements].sort(replayOrder)) stepStagedClaims(ladder, state, m);
   return finishStagedClaims(state);
 }
 
@@ -1049,21 +1135,28 @@ export function unitOutSpells(): JournalProjection<UnitOutSpells, UnitJournalMov
 
 // ── The shelf history ────────────────────────────────────────────────
 
-/** A movement as {@link firstShelfShortfall} reads it: its instant and what it does to the shelves. */
-export type ShelfHistoryStep = Pick<Movement, "date" | "type" | "lines" | "custody" | "service">;
+/**
+ * A movement as {@link firstShelfShortfall} reads it: its instant and what it
+ * does to the FREE count. `ladder` and `uid_booking` say whether its units are
+ * prepped (`shelfEndpoints`, `utils/movements.ts`).
+ */
+export type ShelfHistoryStep = Pick<Movement, "date" | "type" | "lines" | "custody" | "service" | "ladder" | "uid_booking">;
 
 /**
  * Where a backdated request first makes the product's shelf history short,
  * or `null` when it does not.
  *
  * The count at an instant `t` is today's minus everything dated after `t`
- * (owner, backdated-custody ruling 2): `shelfNow − Σ shelfDelta(m), date > t`.
+ * (owner, backdated-custody ruling 2): `shelfFree − Σ shelfFreeDelta(m), date > t`
+ * — the FREE count (shelf-free-count R1), so units prepped for other bookings
+ * are never counted as takeable at any instant.
  * Walking BACK from today needs only the movements dated on or after the
  * request's earliest step, never the whole history, so it does not depend on
  * older history being complete.
  *
- * - `onShelf` — today's in-service units on shelves BEFORE the request
- *   (`shelfNow`, `utils/movements.ts`). `null` (uncounted) answers `null`.
+ * - `onShelf` — today's FREE units BEFORE the request (`shelfFree`,
+ *   `utils/movements.ts`). `null` (uncounted, or prepped units unknown)
+ *   answers `null`.
  * - `recorded` — the product's stored movements dated on or after the
  *   request's earliest step. Older ones are ignored, so passing more is safe.
  * - `added` — the steps the request adds, at their resolved dates.
@@ -1113,9 +1206,9 @@ export function firstShelfShortfall(
   for (const m of recorded) {
     if (ms(m) < earliest) continue;
     // A close is the walk's floor (`boundary`), never stepped across.
-    at(m).recorded += shelfDelta(m) ?? 0;
+    at(m).recorded += shelfFreeDelta(m) ?? 0;
   }
-  for (const m of added) at(m).added += shelfDelta(m) ?? 0;
+  for (const m of added) at(m).added += shelfFreeDelta(m) ?? 0;
 
   // Back from today: `without` is the stored history at each instant, after
   // every movement dated at it; `with` adds the request's steps dated up to it.
@@ -1139,6 +1232,63 @@ export function firstShelfShortfall(
     as_of: judged[first].date,
     shortfall: Math.max(...judged.slice(first).map((j) => j.excess)),
   };
+}
+
+/**
+ * **The warning threshold** (shelf-free-count R6): the LOWEST free count from
+ * `since` to today, and the first instant it holds, or `null` when it cannot be
+ * known.
+ *
+ * Today's free count is `free` (`shelfFree`). Walking back, the count at an
+ * instant `t` is `free − Σ shelfFreeDelta(m), date > t`, judged after every
+ * movement dated at `t` — the same walk {@link firstShelfShortfall} makes, so a
+ * backdated step at `since` taking `low` units is never short and one taking
+ * `low + 1` is (`tests/shelf-history.test.ts` holds each against the other).
+ * The instants are `since` itself and every movement dated after it; `as_of` is
+ * `since` when the low already holds there.
+ *
+ * - `later` — the product's movements dated after `since`; older ones are
+ *   skipped, so passing more is safe.
+ * - A `count_close` among them answers `null`, as `shelfFreeAsOf` does: the
+ *   count before it cannot be derived. A `count_open` among them starts the
+ *   window at the open (before it the product was uncounted), as
+ *   {@link firstShelfShortfall}'s boundary does.
+ *
+ * Counts only: 🔴 never a cost walk.
+ */
+export function shelfFreeLowSince(
+  { free, later, since }: { free: number | null; later: readonly ShelfHistoryStep[]; since: string },
+): { low: number; as_of: string } | null {
+  if (free === null) return null;
+  const sinceMs = Date.parse(since);
+  const ms = (m: ShelfHistoryStep) => Date.parse(m.date);
+  const after = later.filter((m) => ms(m) > sinceMs);
+  if (after.some((m) => m.type === "count_close")) return null;
+  let openMs = -Infinity;
+  for (const m of after) if (m.type === "count_open" && ms(m) > openMs) openMs = ms(m);
+
+  // Each instant after `since`, with the free delta dated at it.
+  const deltas = new Map<number, { date: string; delta: number }>();
+  for (const m of after) {
+    const slot = deltas.get(ms(m)) ?? { date: m.date, delta: 0 };
+    slot.delta += shelfFreeDelta(m) ?? 0;
+    deltas.set(ms(m), slot);
+  }
+  // Back from today: `count` is the free count after every movement at `t`.
+  const states: { t: number; date: string; count: number }[] = [];
+  let count = free;
+  for (const [t, slot] of [...deltas.entries()].sort(([a], [b]) => b - a)) {
+    states.push({ t, date: slot.date, count });
+    count -= slot.delta;
+  }
+  states.push({ t: sinceMs, date: since, count });
+  let best: { low: number; as_of: string } | null = null;
+  // Oldest first, so a tie keeps the EARLIEST instant.
+  for (const s of states.reverse()) {
+    if (s.t < openMs) continue;
+    if (best === null || s.count < best.low) best = { low: s.count, as_of: s.date };
+  }
+  return best;
 }
 
 // ── The custody replay, judged ───────────────────────────────────────
