@@ -1,24 +1,27 @@
 # core#169: drain test casts and `getInitialValues` fixtures, behind a ratchet
 
-**Date:** 2026-12-15 • **Repo:** core • **Status:** planned
+**Date:** 2026-12-15 (updated 2026-12-16) • **Repo:** core • **Status:** in-progress
 **Origin:** review of chicago-film-supplies/core#169, re-measured. Three read-only Sonnet agents did the classification: `getInitialValues` sites, the cast taxonomy in the heaviest files, and missed reuse of the shared helpers.
 **Related:** chicago-film-supplies/core#169, chicago-film-supplies/api-cloudrun#647 (precedent), `.claude/skills/core-testing/SKILL.md`
-**Promote to:** `core/.claude/plans/test-casts-169.md` (multi-session) before Phase A commits. Rename it off this slug.
 
 ## START HERE
 
-Phases A, B and C are committed. Next is Phase D (drain the casts, bulk levers first). Resuming sessions read the plan from `origin` once pushed: `git -C ~/cfs/core show origin/beta:.claude/plans/test-casts-169.md`.
+Phases A, B and C are landed on `origin/beta` (`26576c6d`, `0a788039`, `87bad229`; pushed 2026-12-16, all `test(...)` commits so no JSR beta). **Next is Phase D, the cast drain**, launched from a fresh session. Read the plan from `origin`, not the working tree:
 
 ```sh
-cd ~/cfs/core && git status -sb && pgrep -fl "deno.*test"   # clean beta, no suite already running
+cd ~/cfs/core && git status -sb && pgrep -fl "deno.*test"            # clean beta, no suite already running
+git show origin/beta:.claude/plans/test-casts-169.md                  # this doc
+deno test --allow-read tests/test-casts.test.ts                       # the ratchet is green before you start
 ```
 
+Verified: full suite 4,847 passing, `deno task check`, lint and `audit:citations:ci` clean at `87bad229`. Not verified: that each Phase C file's negative tests still fail for their stated reason (only one mutation control was run: loosening `Location.uid_store` turns `LocationSchema rejects missing uid_store` red).
+
 ## Done
-- 2026-12-15: Phase C done. The 14 legitimate seed assertions moved into `tests/initial.test.ts` (9 whole tests or assertions relocated, 6 new small ones). The fixture bases moved to `getTestDoc` / `getFullTestDoc` / `orderLine` / `invoiceLine`. The ratchet's `getInitialValues` table is deleted: it is a ban outside `initial.test.ts` and `testing.test.ts`. `MOVEMENT_OVERRIDES` lifted to `tests/helpers/movement.ts`. Findings: a fixture default is a `sale`, so `product.test.ts` now states `type: "rental"`; `taxes`, `price-document` and `tax-classes` state `uid_tax_class: ""` (unstamped, a pricer INPUT state the stored schema forbids); `taxes` strips `ledger_account` explicitly for its absent-account test. Mutation control: loosening `Location.uid_store` turns `LocationSchema rejects missing uid_store` red.
-- 2026-12-15: Phase B built: `fdwOrderLine`, `orderDestination`, `orderGroup`, `fulfillmentDestination`, `fulfillmentGroup` (lines.ts), `receivablePair` + `TIME_PRICE` (payable.ts), `STAMPS` + `tsAt({ seconds })` (timestamp.ts), each asserted in `tests/helpers.test.ts`. The typed builder exposed that the ten copied FDW literals state `stock_method: "reserve"`, which is not a legal value (`none | bulk | serialized`); the builder uses `bulk`. Phase D's swap must not assume a copy's `stock_method` mattered.
-- 2026-12-15: Phase A built. The scanner measures 1,463 casts (405 unknownAs, 133 record, 143 never, 50 any, 732 other) and 69 `getInitialValues(` across 239 files. Mutation-controlled both ways: a planted `as never` goes red, and an over-high frozen entry goes red as stale. `typesenseFieldCoverage` and `interface-optionality` now share `blankComments`.
-- Correction: `tests/helpers/*` is NOT at 0 casts today (`payable.ts` 14, `legacyTaxCatalog.ts` 3, `custody-oracle.ts` 2, `formulas.ts` 1, `sample-value.ts` 1). Phase B must not add to them, and the ratchet freezes them like any other file.
-- 2026-12-15: reviewed and re-measured #169 (table below). The classification was done with three read-only Sonnet agents. No code has changed.
+
+- **Phase A (`26576c6d`).** `tests/helpers/source-scan.ts` (comment/string-blanking scanner, `countCasts`) and `tests/test-casts.test.ts` (frozen per-file counts for `unknownAs`, `record`, `never`, `any`, `other`, `marked`; fails on a rise and on a stale entry; 200-file floor; planted constructs; every `@ts-expect-error` states a reason of 3+ words). `interface-optionality` and `typesenseFieldCoverage` share `blankComments`. Measured at the start: 1,463 casts across 239 files. Both mutation controls ran: a planted `as never` goes red, and an over-high frozen entry goes red as stale. `tests/helpers/*` is not at 0 casts (`payable.ts` 14, `legacyTaxCatalog.ts` 3, `custody-oracle.ts` 2, `formulas.ts` 1, `sample-value.ts` 1); the ratchet freezes them like any file.
+- **Phase B (`0a788039`).** `fdwOrderLine`, `orderDestination`, `orderGroup`, `fulfillmentDestination`, `fulfillmentGroup` (`tests/helpers/lines.ts`), `receivablePair` and `TIME_PRICE` (`payable.ts`), `STAMPS` and `tsAt({ seconds })` (`timestamp.ts`), each asserted against its schema in `tests/helpers.test.ts`. The `core-testing` skill's helper table is updated. ⚠️ The ten copied FDW literals state `stock_method: "reserve"`, which is not a legal value (`none | bulk | serialized`); the builder uses `bulk`, so a test that depended on `"reserve"` will show up when Phase D swaps its copy.
+- **Phase C (`87bad229`).** The 14 legitimate seed assertions live in `tests/initial.test.ts`. 18 files build their bases from `getTestDoc` / `getFullTestDoc` / `orderLine` / `invoiceLine`. The ratchet's `getInitialValues` table is deleted: it is a ban outside `initial.test.ts` and `testing.test.ts`. `MOVEMENT_OVERRIDES` is lifted to `tests/helpers/movement.ts`. What the swap exposed: the default fixture is a `sale` (`product.test.ts` now states `type: "rental"`); `taxes`, `price-document` and `tax-classes` state `uid_tax_class: ""` (unstamped, a pricer INPUT state the stored schema forbids); `taxes` strips `ledger_account` for its absent-account test; `shared-fields:537` uses `getFullTestDoc` for the sentinel scan.
+- **Now (re-measured 2026-12-16, scanner over `tests/`):** 405 `unknownAs`, 108 `record`, 143 `never`, 50 `any`, 730 `other`. Phase D starts from these.
 
 ## Decisions
 - **Allowed `getInitialValues` calls are counted per file, and the legit calls are moved into `tests/initial.test.ts`, not allowlisted where they are.** Rejected: the issue's allowlist of files, because four files mix legit and fixture calls.
@@ -84,18 +87,18 @@ The agents estimate that replacing those builders removes about 150–200 casts 
 
 ### Phase C (DONE): remove the 23 `getInitialValues` fixture sites, and move the 14 legit calls
 **Launch from:** `core/` • **Skills:** `core-testing` • **Read:** `core/CLAUDE.md` § Seeding: form values vs test fixtures, § Making a field REQUIRED (step 5)
-- [ ] Move the legit seed assertions into `tests/initial.test.ts`. They are in `credit-note`, `invoice-moved-lines` ×3, `invoice` (:495, :1371), `invoices:3198`, `order:390`, `product` (:315, :968), `purchases:1500` and `typesense-bookings-unified:53`. `testing.test.ts:391` stays as the contrast case.
-- [ ] Replace the fixture bases with `getTestDoc` / `getFullTestDoc` and the Phase B builders. ⚠️ Five sites are not mechanical; handle each one deliberately:
+- [x] Move the legit seed assertions into `tests/initial.test.ts`. They are in `credit-note`, `invoice-moved-lines` ×3, `invoice` (:495, :1371), `invoices:3198`, `order:390`, `product` (:315, :968), `purchases:1500` and `typesense-bookings-unified:53`. `testing.test.ts:391` stays as the contrast case.
+- [x] Replace the fixture bases with `getTestDoc` / `getFullTestDoc` and the Phase B builders. ⚠️ Five sites are not mechanical; handle each one deliberately:
   - `tax-classes.test.ts:139` relies on the seed's `uid_tax_class: ""` meaning "no class". State that explicitly as an override.
   - `shared-fields.test.ts:537` is a sentinel scan that needs every key present, so it needs `getFullTestDoc`. `getTestDoc` would let it pass silently.
   - `transaction.test.ts:52` needs `OVERRIDES.transaction`. Lift that from `tests/testing.test.ts` into a helper instead of copying it.
   - `invoices.test.ts:88` reads `priceBase` off the seed, and about 4,000 lines of tests depend on it.
   - `booking.test.ts:9` and `order.test.ts:10` read the `breakdown`, `dates` and `totals` sub-bases off the seed.
-- [ ] After each file, **break one negative test on purpose** to confirm the file still fails for its stated reason. The negative tests built on `validProduct` and `validBooking` are the likeliest to now pass for the wrong reason.
+- [ ] (partly done: one control) After each file, **break one negative test on purpose** to confirm the file still fails for its stated reason. The negative tests built on `validProduct` and `validBooking` are the likeliest to now pass for the wrong reason.
 - Proof: `grep -rn 'getInitialValues(' tests | grep -vE 'tests/(initial|testing)\.test\.ts|^\S+:\s*(//|\*)'` returns nothing. `deno test --allow-read tests/<file>` per file. Then the ratchet's `getInitialValues` table is deleted rather than emptied.
 
 ### Phase D: drain the casts, bulk levers first
-**Launch from:** `core/` • **Skills:** `core-testing` • **Read:** `core/CLAUDE.md` § Seeding: form values vs test fixtures, § Making a field REQUIRED (step 5)
+**Launch from:** `core/` • **Skills:** `core-testing` (core-scoped, auto-loads), `cfs-skills:cfs-items` (item `path` fixtures) • **Read:** `core/CLAUDE.md` § Seeding: form values vs test fixtures, § Making a field REQUIRED (step 5) — re-run `grep -H '^description:' */.claude/skills/*/SKILL.md` from `~/cfs` first, the lists are advisory
 Lower the ratchet table in the same commit as each change. Order:
 1. Replace the local builders with shared ones: `line()`, `DEST_ITEM` and `GROUP_ITEM` in documentDiff, quantityAccounting, invoice-owned-rows and invoice-moved-lines; `makeItem` / `makeFeeItem` in invoices and orders; the `row = o => o as unknown as LineItem` helpers in bill-time, billing-account and billing-fold. That removes roughly 150–200.
 2. Retype the test-local helpers that return widened types:
@@ -126,5 +129,5 @@ Lower the ratchet table in the same commit as each change. Order:
 - Mutation controls: plant an `as never` and confirm the ratchet goes red. Revert one Phase C site to `getInitialValues` and confirm it goes red. Make one required field optional in a schema and confirm that a test converted in Phase C now **fails**. That last one is the whole point of the issue, and nothing else checks it.
 
 ## Context recommendation
-**Context:** CLEAR CONTEXT — the plan is self-contained once promoted, the work is large and multi-session, and this window is full of exploration that execution will not need.
-**Execute with:** sonnet — mechanical test refactors behind a ratchet and per-file test runs that catch mistakes; Phase B's money builder is integer multiply only, with no pricing logic.
+**Context:** CLEAR CONTEXT — Phases A–C are landed and Phase D is a large, multi-file drain; the plan on `origin` is self-contained and the exploration that produced it is not needed to execute.
+**Execute with:** sonnet — mechanical test refactors behind a ratchet and per-file runs; the verifier catches a wrong cast removal (the file fails to compile or its test goes red), and the one money builder is integer multiply only.
