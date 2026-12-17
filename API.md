@@ -44904,8 +44904,10 @@ ruling 4).
 Its own module rather than `utils/allocation.ts`, because the import chain
 `utils/journal.ts` → `utils/movements.ts` → `utils/allocation.ts` would cycle.
 
-⚠️ **Phase A, first slice.** Serialized products (the roster mode) are not
-planned yet: a step naming units throws {@link CustodyChainError}.
+**Roster mode** (a serialized product): a step that names units takes
+exactly those, from where the roster has them — a prepped unit's holder from
+the roster, a received unit's from its booking's `units.staged`
+({@link HoldingsStagedUnits}) — and every line carries its units.
 
 ### `CustodyChainError`
 
@@ -44924,6 +44926,7 @@ interface CustodyChainStep {
   uid_record: string | null;
   quantity: number;
   lines: MovementLineType[];
+  units: number[];
   custody: typeLiteral | null;
   release: boolean;
 }
@@ -44982,6 +44985,8 @@ interface Holdings {
   claims: HoldingsClaim[];
   plans: HoldingsPlanEntry[];
   flagged: HoldingsFlag[];
+  roster: RosterUnits | null;
+  staged_units: HoldingsStagedUnits[];
   arrival: Record<string, string | null>;
   placements: Record<string, LocationPlacement>;
   booking_order: string[];
@@ -45022,6 +45027,8 @@ interface HoldingsInput {
   claims: readonly HoldingsClaim[];
   plans?: readonly HoldingsPlanEntry[];
   flagged?: readonly HoldingsFlag[];
+  roster?: RosterUnits | null;
+  staged_units?: readonly HoldingsStagedUnits[];
   arrival?: Readonly<Record<string, string | null>>;
   placements?: Readonly<Record<string, LocationPlacement>>;
   booking_order?: readonly string[];
@@ -45037,6 +45044,20 @@ interface HoldingsPlanEntry {
   uid_booking: string;
   uid_location: string;
   quantity: number;
+}
+```
+
+### `HoldingsStagedUnits`
+
+Roster mode: one booking's STAGED units on a ladder whose staged units the
+roster does not name (`roster_names_bookings: false` — a received unit
+stands `shelf` as far as the roster knows), from `booking.units.staged`.
+
+```ts
+interface HoldingsStagedUnits {
+  ladder: BookingLadderType;
+  uid_booking: string;
+  units: number[];
 }
 ```
 

@@ -33,8 +33,10 @@
  * Its own module rather than `utils/allocation.ts`, because the import chain
  * `utils/journal.ts` → `utils/movements.ts` → `utils/allocation.ts` would cycle.
  *
- * ⚠️ **Phase A, first slice.** Serialized products (the roster mode) are not
- * planned yet: a step naming units throws {@link CustodyChainError}.
+ * **Roster mode** (a serialized product): a step that names units takes
+ * exactly those, from where the roster has them — a prepped unit's holder from
+ * the roster, a received unit's from its booking's `units.staged`
+ * ({@link HoldingsStagedUnits}) — and every line carries its units.
  *
  * @module
  */
@@ -75,6 +77,7 @@ import {
   stepStagedClaims,
 } from "./journal.ts";
 import { applyMovementToLedger, endpointServiceReason, type LocationPlacement, tracksStaged } from "./movements.ts";
+import { foldRosterUnits, type RosterUnits } from "./units.ts";
 
 // ── The release step, derived ───────────────────────────────────────
 
@@ -150,6 +153,17 @@ export interface HoldingsFlag {
 }
 
 /**
+ * Roster mode: one booking's STAGED units on a ladder whose staged units the
+ * roster does not name (`roster_names_bookings: false` — a received unit
+ * stands `shelf` as far as the roster knows), from `booking.units.staged`.
+ */
+export interface HoldingsStagedUnits {
+  ladder: BookingLadderType;
+  uid_booking: string;
+  units: number[];
+}
+
+/**
  * **One product's units, read from stored documents** (decision A1). Plain
  * data, so a caller can hold, log or compare it.
  */
@@ -166,6 +180,10 @@ export interface Holdings {
    * ledger's `quantity_out_of_service` there.
    */
   flagged: HoldingsFlag[];
+  /** Roster mode: the serialized product's roster, or `null` for a counted product. */
+  roster: RosterUnits | null;
+  /** Roster mode: staged units the roster does not name ({@link HoldingsStagedUnits}). */
+  staged_units: HoldingsStagedUnits[];
   /** `uid_store` → `store.default_location` (the store's default staging and arrival location), or `null`. */
   arrival: Record<string, string | null>;
   /** `uid_location` → its placement, for a step landing on a location the ledger does not list yet. */
@@ -185,6 +203,8 @@ export interface HoldingsInput {
   claims: readonly HoldingsClaim[];
   plans?: readonly HoldingsPlanEntry[];
   flagged?: readonly HoldingsFlag[];
+  roster?: RosterUnits | null;
+  staged_units?: readonly HoldingsStagedUnits[];
   arrival?: Readonly<Record<string, string | null>>;
   placements?: Readonly<Record<string, LocationPlacement>>;
   booking_order?: readonly string[];
@@ -249,6 +269,8 @@ export function buildHoldings(input: HoldingsInput): Holdings | null {
     claims,
     plans: (input.plans ?? []).filter((p) => p.quantity > 0).map((p) => ({ ...p })),
     flagged,
+    roster: input.roster ? { ...input.roster } : null,
+    staged_units: (input.staged_units ?? []).map((s) => ({ ...s, units: [...s.units] })),
     arrival: { ...input.arrival },
     placements: { ...input.placements },
     booking_order: [...(input.booking_order ?? [])],
@@ -313,7 +335,11 @@ export interface CustodyStepRequest {
    * {@link placeShelf}.
    */
   journal?: ReadonlyArray<{ lines: readonly MovementLineType[] }>;
-  /** Named units. Not planned yet (roster mode). */
+  /**
+   * Named units (roster mode): exactly `quantity` of them. The step takes these
+   * and no others, from where the roster has them; nothing is chosen for the
+   * operator.
+   */
   units?: number[];
 }
 
@@ -341,6 +367,8 @@ export interface CustodyChainStep {
   uid_record: string | null;
   quantity: number;
   lines: MovementLineType[];
+  /** The units it moves (roster mode), each on the line that moves it; `[]` for a counted product. */
+  units: number[];
   custody: { from: CustodyStage; to: CustodyStage } | null;
   /** A step of ANOTHER booking this plan caused (a release); the writer rewrites that booking and warns. */
   release: boolean;
@@ -367,6 +395,8 @@ interface Source {
   /** The taking booking's own plan entry these free units are drawn through. */
   plan: HoldingsPlanEntry | null;
   flag: HoldingsFlag | null;
+  /** Roster mode: the units this source is, exactly `quantity` of them; `[]` otherwise. */
+  units: number[];
 }
 
 /** One line of a planned movement, by location uid (`null`: the end is not a location). */
@@ -374,6 +404,7 @@ interface Leg {
   from: string | null;
   to: string | null;
   quantity: number;
+  units: number[];
 }
 
 const at = (uid: string): DocSourceType => ({ collection: "locations", uid });
@@ -493,10 +524,10 @@ function sourcesFor(h: Holdings, req: CustodyChainStepRequest): Source[] | null 
     const q = Math.min(have, cap);
     if (q <= 0) return [];
     left.set(uid, have - q);
-    return [{ uid_location: uid, quantity: q, claim: null, plan, flag: null }];
+    return [{ uid_location: uid, quantity: q, claim: null, plan, flag: null, units: [] }];
   };
   const claimSources = (cs: readonly HoldingsClaim[]): Source[] =>
-    cs.map((c) => ({ uid_location: c.uid_location, quantity: c.quantity, claim: c, plan: null, flag: null }));
+    cs.map((c) => ({ uid_location: c.uid_location, quantity: c.quantity, claim: c, plan: null, flag: null, units: [] }));
 
   if (req.kind === "movement") {
     const type = MOVEMENT_KINDS[req.code].type;
@@ -509,6 +540,7 @@ function sourcesFor(h: Holdings, req: CustodyChainStepRequest): Source[] | null 
 
   const places = placesOf(req);
   if (places === null || places.from !== "locations") return null;
+  if ((req.units?.length ?? 0) > 0) return unitSources(h, req);
   const { from } = CUSTODY_TRANSITIONS[req.transition];
   const mine = (c: HoldingsClaim) => c.ladder === req.ladder && c.uid_booking === req.uid_booking;
   const myRow = (c: HoldingsClaim) => mine(c) && rowKey(c.path_source_item) === rowKey(req.path_source_item);
@@ -525,7 +557,7 @@ function sourcesFor(h: Holdings, req: CustodyChainStepRequest): Source[] | null 
   if (outOfService(req.ladder, from)) {
     const record = recordOf(req);
     return h.flagged.filter((f) => f.uid_record === record)
-      .map((f) => ({ uid_location: f.uid_location, quantity: f.quantity, claim: null, plan: null, flag: f }));
+      .map((f) => ({ uid_location: f.uid_location, quantity: f.quantity, claim: null, plan: null, flag: f, units: [] }));
   }
 
   const firsts: Source[] = [];
@@ -542,6 +574,78 @@ function sourcesFor(h: Holdings, req: CustodyChainStepRequest): Source[] | null 
   const plans = h.plans.filter((p) => p.uid_booking === req.uid_booking).flatMap((p) => free(p.uid_location, p.quantity, p));
   const rest = drawOrder(h, req.uid_store, []).flatMap((uid) => free(uid));
   return [...firsts, ...plans, ...rest, ...claimSources(othersInOrder(h, mine))];
+}
+
+/** The ladder whose staged units the roster names (`prepped`). */
+function rosterLadder(): BookingLadderType {
+  const named = BOOKING_LADDERS.filter((l) => CUSTODY_LADDERS[l].roster_names_bookings);
+  if (named.length !== 1) throw new Error(`${named.length} ladders name their bookings on the roster, expected one`);
+  return named[0];
+}
+
+/**
+ * Roster mode: the named units, each where the roster has it, grouped by
+ * location and by whose they are. A prepped unit is its row's claim (the
+ * roster names the row); a shelf unit a booking lists in `units.staged` is
+ * that booking's claim there; a flagged unit is its record's, takeable only
+ * by a step leaving that record's stage; any other shelf unit is free.
+ *
+ * @throws CustodyChainError for a unit on no shelf, a flag the step does not
+ *   leave, or a roster the claims or flagged sites do not back.
+ */
+function unitSources(h: Holdings, req: CustodyStepRequest): Source[] {
+  const units = req.units ?? [];
+  if (h.roster === null) throw new CustodyChainError("named units need the product's roster");
+  if (units.length !== req.quantity) throw new CustodyChainError(`${units.length} unit(s) named for a step of ${req.quantity}`);
+  const leaving = outOfService(req.ladder, CUSTODY_TRANSITIONS[req.transition].from);
+  const out: Source[] = [];
+  const add = (uid: string, n: number, claim: HoldingsClaim | null, flag: HoldingsFlag | null) => {
+    const found = out.find((s) => s.uid_location === uid && s.claim === claim && s.flag === flag);
+    if (found) {
+      found.quantity += 1;
+      found.units.push(n);
+    } else out.push({ uid_location: uid, quantity: 1, claim, plan: null, flag, units: [n] });
+  };
+  const claimAt = (ladder: BookingLadderType, uidBooking: string, uid: string, path: readonly string[] | null, n: number) => {
+    const c = h.claims.find((c) =>
+      c.ladder === ladder && c.uid_booking === uidBooking && c.uid_location === uid &&
+      (path === null || rowKey(c.path_source_item) === rowKey(path))
+    );
+    if (c === undefined) throw new CustodyChainError(`unit ${n}: the roster has it staged for ${uidBooking} at ${uid}, which no claim backs`);
+    return c;
+  };
+  for (const n of units) {
+    // A switch on the ROSTER state (a unit vocabulary, not a custody stage).
+    const e = h.roster[String(n)];
+    switch (e?.state) {
+      case "prepped":
+        if (leaving) throw new CustodyChainError(`unit ${n} is prepped, not out of service`);
+        add(e.uid_location, n, claimAt(rosterLadder(), e.uid_booking, e.uid_location, e.path_source_item, n), null);
+        break;
+      case "shelf": {
+        if (e.flag !== null) {
+          if (!leaving || e.uid_out_of_service !== req.uid_record) {
+            throw new CustodyChainError(`unit ${n} is flagged ${e.flag} by ${e.uid_out_of_service}`);
+          }
+          const flag = h.flagged.find((f) => f.uid_record === e.uid_out_of_service && f.uid_location === e.uid_location);
+          if (flag === undefined) throw new CustodyChainError(`unit ${n}: its record flags nothing at ${e.uid_location}`);
+          add(e.uid_location, n, null, flag);
+          break;
+        }
+        if (leaving) throw new CustodyChainError(`unit ${n} is not out of service`);
+        const holder = h.staged_units.find((s) => s.units.includes(n));
+        add(e.uid_location, n, holder ? claimAt(holder.ladder, holder.uid_booking, e.uid_location, null, n) : null, null);
+        break;
+      }
+      default:
+        throw new CustodyChainError(`unit ${n} is not on a shelf (${e === undefined ? "not on the roster" : e.state})`);
+    }
+  }
+  for (const s of out) {
+    const cap = s.claim !== null ? s.claim.quantity : s.flag !== null ? s.flag.quantity : freeAt(h, s.uid_location);
+    if (s.quantity > cap) throw new CustodyChainError(`units ${s.units.join(", ")} at ${s.uid_location}: the holdings back only ${cap}`);
+  }
+  return out;
 }
 
 /**
@@ -588,8 +692,8 @@ function landingFor(
   const ladder = CUSTODY_LADDERS[req.ladder];
   const store = req.uid_store;
   const pieces: Leg[] = places.from === "locations"
-    ? taken.map((s) => ({ from: s.uid_location, to: null, quantity: s.quantity }))
-    : [{ from: null, to: null, quantity: req.quantity }];
+    ? taken.map((s) => ({ from: s.uid_location, to: null, quantity: s.quantity, units: s.units }))
+    : [{ from: null, to: null, quantity: req.quantity, units: [...(req.units ?? [])] }];
   const inPlace = (ps: readonly Leg[]): Leg[] => ps.map((p) => ({ ...p, to: p.from }));
   const shelf = () => placeShelf(h.ledger.store_breakdown, store);
 
@@ -603,7 +707,7 @@ function landingFor(
   if (places.from !== "locations") {
     const dest = req.uid_location ?? h.arrival[store] ?? null;
     if (dest === null) throw new CustodyChainError(`store ${store} has no default location to land ${req.quantity} unit(s) on`);
-    return [{ from: null, to: dest, quantity: req.quantity }];
+    return [{ ...pieces[0], to: dest }];
   }
 
   if (toStage === ladder.staging && !stageIsHistory(fromStage)) {
@@ -640,13 +744,14 @@ function spread(
       if (site === undefined) {
         const to = fallback();
         if (to === null) throw new CustodyChainError(`no location to return ${left} unit(s) to`);
-        out.push({ from: p.from, to, quantity: left });
+        out.push({ from: p.from, to, quantity: left, units: p.units.slice(p.quantity - left) });
         break;
       }
       const q = Math.min(left, site.quantity);
+      const done = p.quantity - left;
       site.quantity -= q;
       left -= q;
-      out.push({ from: p.from, to: site.uid, quantity: q });
+      out.push({ from: p.from, to: site.uid, quantity: q, units: p.units.slice(done, done + q) });
     }
   }
   return out;
@@ -659,7 +764,7 @@ function take(sources: readonly Source[], quantity: number): { taken: Source[]; 
   for (const s of sources) {
     if (left <= 0) break;
     const q = Math.min(left, s.quantity);
-    if (q > 0) taken.push({ ...s, quantity: q });
+    if (q > 0) taken.push({ ...s, quantity: q, units: s.units.slice(0, q) });
     left -= q;
   }
   return { taken, shortage: left };
@@ -673,8 +778,16 @@ function mergeLines(lines: MovementLineType[]): MovementLineType[] {
       o.location.from?.collection === l.location.from?.collection && o.location.from?.uid === l.location.from?.uid &&
       o.location.to?.collection === l.location.to?.collection && o.location.to?.uid === l.location.to?.uid
     );
-    if (found) found.quantity += l.quantity;
-    else out.push({ quantity: l.quantity, location: { from: l.location.from, to: l.location.to } });
+    if (found) {
+      found.quantity += l.quantity;
+      if (l.units?.length) found.units = [...(found.units ?? []), ...l.units].sort((a, b) => a - b);
+    } else {
+      out.push({
+        quantity: l.quantity,
+        location: { from: l.location.from, to: l.location.to },
+        ...(l.units?.length ? { units: [...l.units].sort((a, b) => a - b) } : {}),
+      });
+    }
   }
   return out;
 }
@@ -728,13 +841,10 @@ function plansAfter(h: Holdings, req: CustodyStepRequest, taken: readonly Source
  *   customer, a lineless step) takes nothing from the holdings.
  *
  * @throws CustodyChainError on a step the ladder does not have, a line type
- *   that may not take it, named units (not planned yet), a missing record, or
- *   nowhere to land.
+ *   that may not take it, named units the holdings do not back, a missing
+ *   record, or nowhere to land.
  */
 export function planStep(holdings: Holdings, req: CustodyChainStepRequest): CustodyStepPlan {
-  if (req.kind === "custody" && (req.units?.length ?? 0) > 0) {
-    throw new CustodyChainError("named units (the roster mode) are not planned yet");
-  }
   const sources = sourcesFor(holdings, req);
   const { taken, shortage } = sources === null ? { taken: [], shortage: 0 } : take(sources, req.quantity);
   const steps: CustodyChainStep[] = [];
@@ -752,7 +862,12 @@ export function planStep(holdings: Holdings, req: CustodyChainStepRequest): Cust
       path_source_item: [...c.path_source_item],
       uid_record: null,
       quantity: s.quantity,
-      lines: [{ quantity: s.quantity, location: { from: at(s.uid_location), to: at(s.uid_location) } }],
+      lines: [{
+        quantity: s.quantity,
+        location: { from: at(s.uid_location), to: at(s.uid_location) },
+        ...(s.units.length > 0 ? { units: [...s.units].sort((a, b) => a - b) } : {}),
+      }],
+      units: [...s.units].sort((a, b) => a - b),
       custody: { from, to },
       release: true,
     });
@@ -768,6 +883,7 @@ export function planStep(holdings: Holdings, req: CustodyChainStepRequest): Cust
       uid_record: null,
       quantity: sumOf(taken),
       lines,
+      units: [],
       custody: null,
       release: false,
     });
@@ -781,8 +897,8 @@ export function planStep(holdings: Holdings, req: CustodyChainStepRequest): Cust
     legs = places.to === "locations"
       ? landingFor(holdings, req, places, taken)
       : places.from === "locations"
-      ? taken.map((s) => ({ from: s.uid_location, to: null, quantity: s.quantity }))
-      : [{ from: null, to: null, quantity: req.quantity }];
+      ? taken.map((s) => ({ from: s.uid_location, to: null, quantity: s.quantity, units: s.units }))
+      : [{ from: null, to: null, quantity: req.quantity, units: [...(req.units ?? [])] }];
   }
   const lines = mergeLines(legs.map((l) => ({
     quantity: l.quantity,
@@ -790,6 +906,7 @@ export function planStep(holdings: Holdings, req: CustodyChainStepRequest): Cust
       from: l.from !== null ? at(l.from) : endpoint(places!.from, req),
       to: l.to !== null ? at(l.to) : endpoint(places!.to, req),
     },
+    ...(l.units.length > 0 ? { units: l.units } : {}),
   })));
   const moved = places === null ? req.quantity : sumOf(lines);
   steps.push({
@@ -800,6 +917,7 @@ export function planStep(holdings: Holdings, req: CustodyChainStepRequest): Cust
     uid_record: req.uid_record ?? null,
     quantity: moved,
     lines,
+    units: [...(req.units ?? [])].sort((a, b) => a - b),
     custody: { from, to },
     release: false,
   });
@@ -841,6 +959,8 @@ function applySteps(h: Holdings, steps: readonly CustodyChainStep[], plans: Hold
     });
   }
   let ledger = h.ledger;
+  let roster = h.roster;
+  const stagedUnits = h.staged_units.map((s) => ({ ...s, units: [...s.units] }));
   const flagged = h.flagged.map((f) => ({ ...f }));
   const states = new Map(BOOKING_LADDERS.map((l) => [l, startStagedClaims(h.claims.filter((c) => c.ladder === l))]));
   steps.forEach((step, i) => {
@@ -862,6 +982,23 @@ function applySteps(h: Holdings, steps: readonly CustodyChainStep[], plans: Hold
       uid_booking: step.uid_booking,
     }, placements, ledger.updated_at);
     ledger = folded.ledger;
+    if (roster !== null && step.units.length > 0) {
+      roster = foldRosterUnits(roster, {
+        uid,
+        type,
+        ladder: step.ladder,
+        uid_booking: step.uid_booking,
+        custody: step.custody,
+        service,
+        lines: step.lines,
+        units: step.units.map((n) => ({ uid_unit: `unit-${n}`, number: n, serial_number: null })),
+        sources: step.uid_record === null ? [] : [{ collection: "out-of-service", uid: step.uid_record }],
+        path_source_item: step.path_source_item ?? undefined,
+      });
+      if (step.ladder !== null && step.uid_booking !== null && step.custody !== null && !CUSTODY_LADDERS[step.ladder].roster_names_bookings) {
+        stageUnitSets(stagedUnits, step.ladder, step.uid_booking, step.custody, step.units);
+      }
+    }
     if (step.uid_record !== null) {
       const record = step.uid_record;
       const axis = { custody: step.custody, service };
@@ -891,5 +1028,31 @@ function applySteps(h: Holdings, steps: readonly CustodyChainStep[], plans: Hold
   const claims: HoldingsClaim[] = [...states].flatMap(([ladder, state]) =>
     finishStagedClaims(state).claims.map((c) => ({ ...c, ladder }))
   );
-  return { ...h, ledger, claims, plans, flagged: flagged.filter((f) => f.quantity > 0) };
+  return {
+    ...h,
+    ledger,
+    claims,
+    plans,
+    flagged: flagged.filter((f) => f.quantity > 0),
+    roster,
+    staged_units: stagedUnits.filter((s) => s.units.length > 0),
+  };
+}
+
+/** A booking's staged units after a step: in when it lands in the ladder's staging stage, out when it leaves it. */
+function stageUnitSets(
+  sets: HoldingsStagedUnits[],
+  ladder: BookingLadderType,
+  uidBooking: string,
+  custody: { from: CustodyStage; to: CustodyStage },
+  units: readonly number[],
+): void {
+  const staging = CUSTODY_LADDERS[ladder].staging;
+  let set = sets.find((s) => s.ladder === ladder && s.uid_booking === uidBooking);
+  if (set === undefined) {
+    set = { ladder, uid_booking: uidBooking, units: [] };
+    sets.push(set);
+  }
+  if (custody.from === staging) set.units = set.units.filter((n) => !units.includes(n));
+  if (custody.to === staging) set.units = [...set.units, ...units].sort((a, b) => a - b);
 }

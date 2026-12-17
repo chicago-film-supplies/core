@@ -518,3 +518,80 @@ Deno.test("custody chain - a lineless step (a mark on a sold unit) moves no unit
   assertEquals(plan.steps.map(brief), [{ code: "sale_damaged", uid_booking: ORDER_B, quantity: 2, lines: [], release: false }]);
   assertEquals(stepCapacity(h, prep(2, { transition: "held_to_damaged", line_type: "sale" })), null);
 });
+
+// ── Roster mode: named units ────────────────────────────────────────
+
+/**
+ * Units 1, 2 free on Shelf 1; 3 prepped by OTHER_B (row 2) on Shelf 1; 4
+ * received by PURCHASE_B onto Staging (the roster says `shelf`, the purchase's
+ * `units.staged` says whose); 5 flagged damaged by REC on Shelf 1; 6 out on
+ * ORDER_B.
+ */
+function rosterHoldings(): Holdings {
+  return holdings(
+    { shelf: { quantity: 4, oos: 1 }, stage: { quantity: 1 } },
+    { outbound: [claim(OTHER_B, ROW2, SHELF, 1)], inbound: [claim(PURCHASE_B, ROW, STAGE, 1)] },
+    {
+      flagged: [{ uid_record: REC, uid_location: SHELF, quantity: 1 }],
+      staged_units: [{ ladder: "inbound", uid_booking: PURCHASE_B, units: [4] }],
+      roster: {
+        "1": { state: "shelf", uid_location: SHELF, flag: null, uid_out_of_service: null },
+        "2": { state: "shelf", uid_location: SHELF, flag: null, uid_out_of_service: null },
+        "3": { state: "prepped", uid_booking: OTHER_B, path_source_item: ROW2, uid_location: SHELF },
+        "4": { state: "shelf", uid_location: STAGE, flag: null, uid_out_of_service: null },
+        "5": { state: "shelf", uid_location: SHELF, flag: "damaged", uid_out_of_service: REC },
+        "6": { state: "out", uid_booking: ORDER_B },
+      },
+    },
+  );
+}
+
+const unitLine = (quantity: number, from: MovementLineType["location"]["from"], to: MovementLineType["location"]["to"], units: number[]): MovementLineType => ({
+  quantity,
+  location: { from, to },
+  units,
+});
+
+Deno.test("custody chain - roster: a prep naming units takes exactly them, releasing another order's prepped unit and a purchase's received one", () => {
+  const plan = planStep(rosterHoldings(), prep(3, { units: [1, 3, 4] }));
+  assertEquals(plan.shortage, 0);
+  assertEquals(plan.steps.map((s) => ({ ...brief(s), units: s.units })), [
+    { code: "unprep", uid_booking: OTHER_B, quantity: 1, lines: [unitLine(1, at(SHELF), at(SHELF), [3])], release: true, units: [3] },
+    { code: "put_away", uid_booking: PURCHASE_B, quantity: 1, lines: [unitLine(1, at(STAGE), at(STAGE), [4])], release: true, units: [4] },
+    {
+      code: "prep",
+      uid_booking: ORDER_B,
+      quantity: 3,
+      lines: [unitLine(2, at(SHELF), at(STAGE), [1, 3]), unitLine(1, at(STAGE), at(STAGE), [4])],
+      release: false,
+      units: [1, 3, 4],
+    },
+  ]);
+  const prepped = { state: "prepped" as const, uid_booking: ORDER_B, path_source_item: ROW, uid_location: STAGE };
+  assertEquals(plan.holdings.roster?.["1"], prepped);
+  assertEquals(plan.holdings.roster?.["3"], prepped);
+  assertEquals(plan.holdings.roster?.["4"], prepped);
+  assertEquals(plan.holdings.roster?.["2"], { state: "shelf", uid_location: SHELF, flag: null, uid_out_of_service: null });
+  assertEquals(plan.holdings.claims, [{ ...claim(ORDER_B, ROW, STAGE, 3), ladder: "outbound" }]);
+  assertEquals(plan.holdings.staged_units, []);
+});
+
+Deno.test("custody chain - roster: a flag cleared and a check-in name their units, and the roster follows", () => {
+  const clear = planStep(rosterHoldings(), prep(1, { transition: "damaged_to_ended", uid_record: REC, units: [5] }));
+  assertEquals(clear.steps[0].lines, [unitLine(1, at(SHELF), at(SHELF), [5])]);
+  assertEquals(clear.holdings.roster?.["5"], { state: "shelf", uid_location: SHELF, flag: null, uid_out_of_service: null });
+  assertEquals(clear.holdings.flagged, []);
+  const checkIn = planStep(rosterHoldings(), prep(1, { transition: "held_to_ended", units: [6] }));
+  assertEquals(checkIn.steps[0].lines, [unitLine(1, { collection: "bookings", uid: ORDER_B }, at(STAGE), [6])]);
+  assertEquals(checkIn.holdings.roster?.["6"], { state: "shelf", uid_location: STAGE, flag: null, uid_out_of_service: null });
+});
+
+Deno.test("custody chain - roster: units the holdings do not back are refused, never substituted", () => {
+  const h = rosterHoldings();
+  assertThrows(() => planStep(h, prep(1, { units: [6] })), CustodyChainError, "unit 6 is not on a shelf (out)");
+  assertThrows(() => planStep(h, prep(1, { units: [9] })), CustodyChainError, "not on the roster");
+  assertThrows(() => planStep(h, prep(1, { units: [5] })), CustodyChainError, "unit 5 is flagged damaged");
+  assertThrows(() => planStep(h, prep(2, { units: [1] })), CustodyChainError, "1 unit(s) named for a step of 2");
+  assertThrows(() => planStep(h, prep(1, { transition: "damaged_to_ended", uid_record: REC, units: [1] })), CustodyChainError, "unit 1 is not out of service");
+  assertThrows(() => planStep(holdings({ shelf: { quantity: 1 } }), prep(1, { units: [1] })), CustodyChainError, "need the product's roster");
+});

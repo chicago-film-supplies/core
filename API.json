@@ -21564,7 +21564,7 @@
     },
     {
       "entrypoint": "@cfs/core/utils/custody-chain",
-      "moduleDoc": "**One custody chain** (api-cloudrun's one-allocator plan, Phase A):\nevery custody step is planned by ONE pure function over ONE picture of a\nproduct's units, forwards and backwards.\n\n```ts\nimport { buildHoldings, planStep } from \"@cfs/core/utils/custody-chain\";\n```\n\n- **{@link Holdings}** — at each location, units are FREE, a staged CLAIM of\n  a booking row (either ladder), or flagged to a record. It is STATE read\n  from stored documents (the ledger, the claims, the plan entries), never a\n  declaration, and `free` is derived from its parts so the planner knows\n  WHOSE every non-free unit is (decision A1).\n- **{@link planStep}** — what one step takes, where it lands, and the steps\n  it causes. Taking units another booking holds IS that booking's release\n  step, planned in the same result (A2): an order's in-place `unprep`, a\n  purchase's in-place `put_away`. An undo is the inverse of the journal\n  lines it names (A3).\n\n🔴 **There is no step table** (A4, owner 2026-12-16: reduce the places rules\nare declared). Which units a step takes, where they land and which step\nreleases another booking's units are DERIVED from `CUSTODY_TRANSITIONS`,\n`CUSTODY_LADDERS` and `MOVEMENT_CONTRACTS` ({@link releaseTransitionFor}). A step whose behaviour does not derive gets a\nfield on the table that already describes it, never a table here.\n\nCounts move through the ledger fold (`applyMovementToLedger`) and claims\nthrough the claims fold (`startStagedClaims` → `stepStagedClaims` →\n`finishStagedClaims`), so there is no second arithmetic and\n{@link planStep} returns NEW holdings without mutating its input (owner\nruling 4).\n\nIts own module rather than `utils/allocation.ts`, because the import chain\n`utils/journal.ts` → `utils/movements.ts` → `utils/allocation.ts` would cycle.\n\n⚠️ **Phase A, first slice.** Serialized products (the roster mode) are not\nplanned yet: a step naming units throws {@link CustodyChainError}.",
+      "moduleDoc": "**One custody chain** (api-cloudrun's one-allocator plan, Phase A):\nevery custody step is planned by ONE pure function over ONE picture of a\nproduct's units, forwards and backwards.\n\n```ts\nimport { buildHoldings, planStep } from \"@cfs/core/utils/custody-chain\";\n```\n\n- **{@link Holdings}** — at each location, units are FREE, a staged CLAIM of\n  a booking row (either ladder), or flagged to a record. It is STATE read\n  from stored documents (the ledger, the claims, the plan entries), never a\n  declaration, and `free` is derived from its parts so the planner knows\n  WHOSE every non-free unit is (decision A1).\n- **{@link planStep}** — what one step takes, where it lands, and the steps\n  it causes. Taking units another booking holds IS that booking's release\n  step, planned in the same result (A2): an order's in-place `unprep`, a\n  purchase's in-place `put_away`. An undo is the inverse of the journal\n  lines it names (A3).\n\n🔴 **There is no step table** (A4, owner 2026-12-16: reduce the places rules\nare declared). Which units a step takes, where they land and which step\nreleases another booking's units are DERIVED from `CUSTODY_TRANSITIONS`,\n`CUSTODY_LADDERS` and `MOVEMENT_CONTRACTS` ({@link releaseTransitionFor}). A step whose behaviour does not derive gets a\nfield on the table that already describes it, never a table here.\n\nCounts move through the ledger fold (`applyMovementToLedger`) and claims\nthrough the claims fold (`startStagedClaims` → `stepStagedClaims` →\n`finishStagedClaims`), so there is no second arithmetic and\n{@link planStep} returns NEW holdings without mutating its input (owner\nruling 4).\n\nIts own module rather than `utils/allocation.ts`, because the import chain\n`utils/journal.ts` → `utils/movements.ts` → `utils/allocation.ts` would cycle.\n\n**Roster mode** (a serialized product): a step that names units takes\nexactly those, from where the roster has them — a prepped unit's holder from\nthe roster, a received unit's from its booking's `units.staged`\n({@link HoldingsStagedUnits}) — and every line carries its units.",
       "symbols": [
         {
           "kind": "other",
@@ -21575,7 +21575,7 @@
         {
           "kind": "interface",
           "name": "CustodyChainStep",
-          "declaration": "interface CustodyChainStep {\n  code: MovementKindCode;\n  ladder: BookingLadderType | null;\n  uid_booking: string | null;\n  path_source_item: string[] | null;\n  uid_record: string | null;\n  quantity: number;\n  lines: MovementLineType[];\n  custody: typeLiteral | null;\n  release: boolean;\n}",
+          "declaration": "interface CustodyChainStep {\n  code: MovementKindCode;\n  ladder: BookingLadderType | null;\n  uid_booking: string | null;\n  path_source_item: string[] | null;\n  uid_record: string | null;\n  quantity: number;\n  lines: MovementLineType[];\n  units: number[];\n  custody: typeLiteral | null;\n  release: boolean;\n}",
           "doc": "One movement a plan asks the writer to scaffold, and nothing it already knows."
         },
         {
@@ -21599,7 +21599,7 @@
         {
           "kind": "interface",
           "name": "Holdings",
-          "declaration": "interface Holdings {\n  ledger: InventoryLedger;\n  claims: HoldingsClaim[];\n  plans: HoldingsPlanEntry[];\n  flagged: HoldingsFlag[];\n  arrival: Record<string, string | null>;\n  placements: Record<string, LocationPlacement>;\n  booking_order: string[];\n}",
+          "declaration": "interface Holdings {\n  ledger: InventoryLedger;\n  claims: HoldingsClaim[];\n  plans: HoldingsPlanEntry[];\n  flagged: HoldingsFlag[];\n  roster: RosterUnits | null;\n  staged_units: HoldingsStagedUnits[];\n  arrival: Record<string, string | null>;\n  placements: Record<string, LocationPlacement>;\n  booking_order: string[];\n}",
           "doc": "**One product's units, read from stored documents** (decision A1). Plain\ndata, so a caller can hold, log or compare it."
         },
         {
@@ -21617,7 +21617,7 @@
         {
           "kind": "interface",
           "name": "HoldingsInput",
-          "declaration": "interface HoldingsInput {\n  ledger: InventoryLedger;\n  claims: readonly HoldingsClaim[];\n  plans?: readonly HoldingsPlanEntry[];\n  flagged?: readonly HoldingsFlag[];\n  arrival?: Readonly<Record<string, string | null>>;\n  placements?: Readonly<Record<string, LocationPlacement>>;\n  booking_order?: readonly string[];\n}",
+          "declaration": "interface HoldingsInput {\n  ledger: InventoryLedger;\n  claims: readonly HoldingsClaim[];\n  plans?: readonly HoldingsPlanEntry[];\n  flagged?: readonly HoldingsFlag[];\n  roster?: RosterUnits | null;\n  staged_units?: readonly HoldingsStagedUnits[];\n  arrival?: Readonly<Record<string, string | null>>;\n  placements?: Readonly<Record<string, LocationPlacement>>;\n  booking_order?: readonly string[];\n}",
           "doc": "What {@link buildHoldings} reads."
         },
         {
@@ -21625,6 +21625,12 @@
           "name": "HoldingsPlanEntry",
           "declaration": "interface HoldingsPlanEntry {\n  uid_booking: string;\n  uid_location: string;\n  quantity: number;\n}",
           "doc": "A booking's PLAN entry (`path_source_item: null`): where its pickers are pointed, never a claim."
+        },
+        {
+          "kind": "interface",
+          "name": "HoldingsStagedUnits",
+          "declaration": "interface HoldingsStagedUnits {\n  ladder: BookingLadderType;\n  uid_booking: string;\n  units: number[];\n}",
+          "doc": "Roster mode: one booking's STAGED units on a ladder whose staged units the\nroster does not name (`roster_names_bookings: false` — a received unit\nstands `shelf` as far as the roster knows), from `booking.units.staged`."
         },
         {
           "kind": "interface",
