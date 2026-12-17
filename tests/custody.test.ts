@@ -1056,13 +1056,34 @@ Deno.test("custody - custodyMovementTypes: the rental set is the api's LADDER_MO
 });
 
 Deno.test("custody - custodyPlaces: out is a booking for a rental and outside for a sale; a flag stays in place", () => {
-  assertEquals(custodyPlaces("check_out", { from: "staged", to: "held" }), { from: "locations", to: "bookings" });
-  assertEquals(custodyPlaces("sale", { from: "staged", to: "held" }), { from: "locations", to: "outside" });
-  assertEquals(custodyPlaces("mark_lost_undo", { from: "lost", to: "ended" }), { from: "out-of-service", to: "locations" });
-  assertEquals(custodyPlaces("flag", { from: "ended", to: "damaged" }), { from: "locations", to: "locations" });
+  assertEquals(custodyPlaces("outbound", "check_out", { from: "staged", to: "held" }), { from: "locations", to: "bookings" });
+  assertEquals(custodyPlaces("outbound", "sale", { from: "staged", to: "held" }), { from: "locations", to: "outside" });
+  assertEquals(custodyPlaces("outbound", "mark_lost_undo", { from: "lost", to: "ended" }), { from: "out-of-service", to: "locations" });
+  assertEquals(custodyPlaces("outbound", "flag", { from: "ended", to: "damaged" }), { from: "locations", to: "locations" });
   // A prep is a physical move since api-cloudrun#1302: shelf → staging location.
-  assertEquals(custodyPlaces("stage", { from: "committed", to: "staged" }), { from: "locations", to: "locations" });
-  assertEquals(custodyPlaces("rebook_out", { from: "held", to: "held" }), null);
+  assertEquals(custodyPlaces("outbound", "stage", { from: "committed", to: "staged" }), { from: "locations", to: "locations" });
+  assertEquals(custodyPlaces("outbound", "rebook_out", { from: "held", to: "held" }), null);
+});
+
+Deno.test("custody - custodyPlaces reads the step's OWN ladder: an inbound held is a CFS shelf, an inbound plan stage is outside", () => {
+  // Hand-written from the inbound ladder's places (a receipt arrives from the supplier; a
+  // put-away moves staging to a shelf); the outbound-only form threw on both.
+  assertEquals(custodyPlaces("inbound", "purchase", { from: "committed", to: "staged" }), { from: "outside", to: "locations" });
+  assertEquals(custodyPlaces("inbound", "unstage", { from: "staged", to: "held" }), { from: "locations", to: "locations" });
+  assertEquals(custodyPlaces("inbound", "purchase_return", { from: "held", to: "ended" }), { from: "locations", to: "outside" });
+  // The same type and stages on the outbound ladder mean an un-prep: still shelf to shelf.
+  assertEquals(custodyPlaces("outbound", "unstage", { from: "staged", to: "committed" }), { from: "locations", to: "locations" });
+});
+
+Deno.test("custody - isReleasingRewind on the inbound ladder: an undone put-away releases, an undone receipt does not", () => {
+  const step = (transition: "held_to_staged" | "staged_to_committed", code: "put_away_undo" | "purchase_undo") => {
+    const { from, to } = CUSTODY_TRANSITIONS[transition];
+    return { transition, code, from, to, quantity: 2 } as const;
+  };
+  // Shelf to staging: nothing leaves the shelves, so it may go first.
+  assertEquals(isReleasingRewind("inbound", step("held_to_staged", "put_away_undo")), true);
+  // Staging back to the supplier: units leave a shelf, so it holds its place.
+  assertEquals(isReleasingRewind("inbound", step("staged_to_committed", "purchase_undo")), false);
 });
 
 Deno.test("custody - isReleasingRewind: every rule arm, as the api's line-netting form measured it (2026-10-08)", () => {
@@ -1087,7 +1108,7 @@ Deno.test("custody - isReleasingRewind: every rule arm, as the api's line-nettin
       const arm = slot.arms[type];
       if (arm === null) continue;
       assertEquals(
-        isReleasingRewind({ transition, code: arm.movement, from, to, quantity: 2 }),
+        isReleasingRewind("outbound", { transition, code: arm.movement, from, to, quantity: 2 }),
         releasing[type].has(transition),
         `${transition} (${arm.movement})`,
       );
@@ -1102,7 +1123,7 @@ Deno.test("custody - splitLeadingReleases stops at the first transition that is 
     const { from, to } = CUSTODY_TRANSITIONS[transition];
     return { transition, code: transitionSlot("outbound", transition).arms.rental!.movement, from, to, quantity: 1 };
   };
-  const { first, rest } = splitLeadingReleases([t("held_to_staged"), t("staged_to_committed"), t("committed_to_staged"), t("staged_to_committed")]);
+  const { first, rest } = splitLeadingReleases("outbound", [t("held_to_staged"), t("staged_to_committed"), t("committed_to_staged"), t("staged_to_committed")]);
   assertEquals(first.map((x) => x.transition), ["held_to_staged", "staged_to_committed"]);
   assertEquals(rest.map((x) => x.transition), ["committed_to_staged", "staged_to_committed"]);
 });

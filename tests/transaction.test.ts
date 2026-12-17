@@ -12,12 +12,12 @@ import { MOVEMENT_OVERRIDES } from "./helpers/movement.ts";
 import {
   CreateStoreTransferInput,
   CreateTransactionInput,
-  CUSTODY_PLACE_KINDS,
   getDisplayTransactionTypes,
   getTransactionMultiplier,
   hasCosts,
   MOVEMENT_CONTRACTS,
   MOVEMENT_TYPES,
+  placeKindsForCustodyKey,
   MOVEMENT_ANNOTATION_KEYS,
   MovementSchema,
   MovementTypeEnum,
@@ -963,14 +963,16 @@ Deno.test("a sale drops ownership one-sidedly — that is what drops quantity_he
   assertEquals(doc.lines.length, 1);
 });
 
-Deno.test("CUSTODY_PLACE_KINDS covers every breakdown key", () => {
-  const missing = CUSTODY_STAGES.filter((k) => !(k in CUSTODY_PLACE_KINDS));
-  assertEquals(missing, [], `no CUSTODY_PLACE_KINDS entry: ${missing.join(", ")}`);
+Deno.test("placeKindsForCustodyKey names a place for every stage on both ladders", () => {
+  for (const ladder of ["outbound", "inbound"] as const) {
+    const missing = CUSTODY_STAGES.filter((k) => placeKindsForCustodyKey(ladder, k).length === 0);
+    assertEquals(missing, [], `${ladder}: no place for ${missing.join(", ")}`);
+  }
 });
 
-Deno.test("`out` is the one custody key whose place depends on the booking type", () => {
+Deno.test("an outbound `held` is the one stage whose place depends on the booking type", () => {
   // A rental's units sit at the booking; a sale's left ownership at the sale.
-  assertEquals([...CUSTODY_PLACE_KINDS.held].sort(), ["bookings", "outside"]);
+  assertEquals([...placeKindsForCustodyKey("outbound", "held")].sort(), ["bookings", "outside"]);
 });
 
 // ── booking subject ─────────────────────────────────────────────────

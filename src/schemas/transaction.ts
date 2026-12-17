@@ -27,7 +27,7 @@
  * the only money here is inventory's carrying value.
  *
  * `custody` and `lines` are correlated but not derivable from each other:
- * custody implies the *kind* of place a unit is in ({@link CUSTODY_PLACE_KINDS})
+ * custody implies the *kind* of place a unit is in ({@link placeKindsForCustodyKey})
  * but not *which* location, because where a returning unit goes back to is an
  * operator's choice.
  *
@@ -591,83 +591,6 @@ export const PLACE_KINDS = ["locations", "bookings", "out-of-service", "outside"
 /** One kind of place a unit can occupy. */
 export type PlaceKindType = typeof PLACE_KINDS[number];
 
-/**
- * **Location is a total function**: every owned unit is in exactly one kind of
- * place, determined by its custody key. Consumed by the balance checker (rule 2)
- * and by every writer, so the mapping exists once.
- *
- * `held` is the one key whose place depends on the booking: a rental's units sit
- * at the booking until they come back, a sale's units left ownership at the
- * point of sale and are nowhere.
- *
- * 🔴 **`damaged` is a STATE and `lost` is a PLACE, and they are not symmetric
- * however much the two keys look alike.** A damaged unit is *on a shelf* — it
- * is physically present, CFS knows exactly where it is, and it is merely not
- * available; a lost unit is off-shelf and pending a resolution, which is the
- * same shape as `held`. Mapping `damaged` to `out-of-service` said a broken unit
- * is nowhere in particular, and it contradicted `write_off`'s own contract
- * comment below — *"an operator finding a broken unit on a shelf can write it
- * off from there"* — which presupposes exactly what this table denied.
- *
- * ⚠️ So `quantity_out_of_service` can no longer be read off the movement
- * ENDPOINT alone: a damaged unit never touches an `out-of-service` place. See
- * `deriveServiceQuantities`, which carries one term per kind and they are
- * disjoint by construction.
- */
-export const CUSTODY_PLACE_KINDS: Readonly<
-  Record<CustodyStage, readonly PlaceKindType[]>
-> = {
-  quoted: ["locations"],
-  committed: ["locations"],
-  transit_to_holder: ["bookings", "outside"],
-  staged: ["locations"],
-  held: ["bookings", "outside"],
-  transit_to_owner: ["bookings", "outside"],
-  ended: ["locations"],
-  lost: ["out-of-service"],
-  damaged: ["locations"],
-  // States on a shelf, like `damaged`: a dirty or worn unit is in the building.
-  cleaning: ["locations"],
-  maintenance: ["locations"],
-  lost_unrecovered: ["out-of-service", "outside"],
-  // Ruling 307: no outbound step reaches it; settled is gone, as on the inbound ladder.
-  damaged_settled: ["outside"],
-};
-
-/**
- * {@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_booking-types.ts`):
- * the kind of place a purchase's unit is in, per inbound key. Its own table rather
- * than more rows in the outbound one, because five keys are spelled the same on
- * both ladders (`quoted`, `lost`, `damaged` and the two transit keys) and mean a
- * different place on each — a lost RENTED unit has been settled with the supplier
- * and is nowhere, where an outbound `lost` unit is at its out-of-service record.
- * A check that looked an inbound key up in the outbound table would validate it
- * against the wrong place, silently; so `checkMovementContract` reads the table of
- * the movement's own stored `ladder`.
- *
- * `damaged` is OPEN since the W2 cutover (ruling 226): a unit received broken,
- * or a subrented unit marked damaged, is on a CFS shelf with its record and
- * still owed to (or claimable from) the supplier. The settle moves it to
- * `damaged_settled`, which is gone (`outside`), the twin of `lost_unrecovered`.
- */
-export const INBOUND_CUSTODY_PLACE_KINDS: Readonly<
-  Record<CustodyStage, readonly PlaceKindType[]>
-> = {
-  quoted: ["outside"],
-  committed: ["outside"],
-  transit_to_holder: ["outside"],
-  staged: ["locations"],
-  // A held unit may go out on an outbound booking or be flagged on a record.
-  held: ["locations", "bookings", "out-of-service"],
-  transit_to_owner: ["outside"],
-  ended: ["outside"],
-  lost: ["out-of-service"],
-  damaged: ["locations"],
-  cleaning: ["locations"],
-  maintenance: ["locations"],
-  lost_unrecovered: ["outside"],
-  damaged_settled: ["outside"],
-};
 
 // ── The per-kind contract ───────────────────────────────────────────
 
@@ -1953,15 +1876,22 @@ function placeKind(source: DocSourceType | null): PlaceKindType {
 }
 
 /**
- * The place kinds a custody key implies, from its LADDER's table —
- * {@link CUSTODY_PLACE_KINDS} for outbound, {@link INBOUND_CUSTODY_PLACE_KINDS}
- * for inbound. Total: every stage exists on both ladders (ruling 220).
+ * **The place kinds a custody key implies on a ladder** — read off the ONE
+ * table that states it, `CUSTODY_LADDERS[ladder].stages[key].building_place`
+ * (`schemas/custody-ladders.ts`, where the reasons live). Total: every stage
+ * exists on both ladders (ruling 220). The same spelling is a different place
+ * on each ladder (an inbound `held` is a CFS shelf, an outbound one a customer),
+ * so a reader never looks a key up without its ladder.
+ *
+ * It replaced two per-ladder tables (`CUSTODY_PLACE_KINDS`,
+ * `INBOUND_CUSTODY_PLACE_KINDS`), which held the same fact a third time; they
+ * matched the ladder table entry for entry when deleted (one-allocator Phase A).
  */
 export function placeKindsForCustodyKey(
   ladder: BookingLadderType,
   key: CustodyStage,
 ): readonly PlaceKindType[] {
-  return ladder === "inbound" ? INBOUND_CUSTODY_PLACE_KINDS[key] : CUSTODY_PLACE_KINDS[key];
+  return CUSTODY_LADDERS[ladder].stages[key].building_place;
 }
 
 /** True when `source` names a real place (not the absence of one). */
@@ -3271,8 +3201,7 @@ export const CreateStoreTransferInput: z.ZodType<CreateStoreTransferInputType> =
   lines: z.array(StoreTransferLineInput).min(1),
 });
 
-// Totality of `MOVEMENT_CONTRACTS` over `MOVEMENT_TYPES`, and of
-// `CUSTODY_PLACE_KINDS` over the breakdown keys, is enforced by the
+// Totality of `MOVEMENT_CONTRACTS` over `MOVEMENT_TYPES` is enforced by the
 // `Readonly<Record<…>>` annotations on the declarations themselves — an
 // incomplete literal is a type error there, and an extra key is an excess
 // property. Two `X extends keyof typeof X_TABLE` guards used to sit here

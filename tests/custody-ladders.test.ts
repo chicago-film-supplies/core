@@ -10,12 +10,9 @@ import {
   CUSTODY_STAGES,
   OUTBOUND_STAGE_LABELS,
   BOOKING_LADDERS,
-  type CustodyStage,
 
   CUSTODY_HISTORY_KEYS,
-  CUSTODY_PLACE_KINDS,
   INBOUND_STAGE_LABELS,
-  INBOUND_CUSTODY_PLACE_KINDS,
   ownsKey,
   PLACE_KINDS,
   SIDES,
@@ -182,13 +179,7 @@ Deno.test("CUSTODY_LADDERS: every stage's label is the ladder's stage label", ()
   }
 });
 
-Deno.test("CUSTODY_LADDERS: building_place is in PLACE_KINDS and contains today's place kinds for every key mapped to it", () => {
-  const check = (ladder: "outbound" | "inbound", key: string, stage: CustodyStage, old: readonly string[]) => {
-    const place = CUSTODY_LADDERS[ladder].stages[stage].building_place;
-    for (const k of old) assert(place.some((p) => p === k), `${ladder} ${key} → ${stage}: ${k} not in [${place}]`);
-  };
-  for (const key of CUSTODY_STAGES) check("outbound", key, key, CUSTODY_PLACE_KINDS[key]);
-  for (const key of CUSTODY_STAGES) check("inbound", key, key, INBOUND_CUSTODY_PLACE_KINDS[key]);
+Deno.test("CUSTODY_LADDERS: every stage's building_place is non-empty and in PLACE_KINDS", () => {
   for (const ladder of BOOKING_LADDERS) {
     for (const stage of CUSTODY_STAGES) {
       const place = CUSTODY_LADDERS[ladder].stages[stage].building_place;

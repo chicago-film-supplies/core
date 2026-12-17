@@ -190,10 +190,27 @@ export interface StageEntry {
   /** The operator-facing label on this ladder. */
   label: string;
   /**
-   * The kinds of place a unit at this stage can be in on this ladder — a
-   * subset of `PLACE_KINDS`, containing every kind today's per-key table
-   * (`CUSTODY_PLACE_KINDS` / `INBOUND_CUSTODY_PLACE_KINDS`) gives the keys
-   * that map here.
+   * **The kinds of place a unit at this stage can be in on this ladder** — a
+   * subset of `PLACE_KINDS`, and the ONE statement of it: the movement contract
+   * check, `custodyPlaces` and the custody chain all read it through
+   * `placeKindsForCustodyKey` (`schemas/transaction.ts`). It replaced two
+   * per-ladder tables that said the same thing a second and third time.
+   *
+   * Location is a total function: every unit is in exactly one kind of place,
+   * read off its stage and ladder. Where a stage names two, the movement's
+   * contract picks one: an outbound `held` is a `bookings` place for a rental
+   * and `outside` for a sale (a sold unit left ownership and is nowhere); an
+   * inbound `held` is a CFS shelf, a unit out on an order's booking, or one
+   * flagged on a record.
+   *
+   * 🔴 **`damaged` is a STATE and `lost` is a PLACE, and they are not symmetric
+   * however much the two keys look alike.** A damaged (cleaning, maintenance)
+   * unit is ON A SHELF: physically present and merely not available, which is
+   * what lets an operator write a broken unit off from the shelf. A lost unit
+   * is off the shelves and at its out-of-service record, pending a resolution.
+   * So `quantity_out_of_service` cannot be read off a movement ENDPOINT alone:
+   * a damaged unit never touches an `out-of-service` place
+   * (`deriveServiceQuantities`, `utils/movements.ts`).
    */
   building_place: readonly PlaceKindType[];
   /**

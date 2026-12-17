@@ -1509,7 +1509,6 @@ export {
   type UndoMovementTypeType,
   type ForwardMovementTypeType,
   type BaseMovementContract,
-  CUSTODY_PLACE_KINDS,
   PLACE_KINDS,
   MovementLine,
   MovementUnit,
@@ -1551,7 +1550,6 @@ export {
   type RestageLineInputType,
   BOOKING_LADDERS,
   type BookingLadderType,
-  INBOUND_CUSTODY_PLACE_KINDS,
   placeKindsForCustodyKey,
 } from "./transaction.ts";
 

@@ -20,14 +20,13 @@ import {
   BookingAction,
   BulkInboundBookingUpdateInput,
   CUSTODY_LADDERS,
-  CUSTODY_PLACE_KINDS,
   CUSTODY_STAGES,
   CUSTODY_TRANSITION_IDS,
   CUSTODY_TRANSITIONS,
   type CustodyTransition,
   type CustodyTransitionId,
   FLAG_SLOT_REASONS,
-  INBOUND_CUSTODY_PLACE_KINDS,
+  placeKindsForCustodyKey,
   INBOUND_TRANSITION_IDS,
   hireTransitionFor,
   InboundBookingAction,
@@ -228,7 +227,6 @@ Deno.test("custody transitions - there is NO outbound step from a pre-departure 
 
 Deno.test("custody transitions - every slot's movement carries its custody pair in places of the right kind", () => {
   const overlaps = (a: readonly string[], b: readonly string[]) => a.some((k) => b.includes(k));
-  const PLACES = { outbound: CUSTODY_PLACE_KINDS, inbound: INBOUND_CUSTODY_PLACE_KINDS } as const;
   const checked = { outbound: 0, inbound: 0 };
   for (const ladder of LADDERS) {
     for (const { id, t, s } of slots(CUSTODY_TRANSITIONS, ladder)) {
@@ -243,15 +241,15 @@ Deno.test("custody transitions - every slot's movement carries its custody pair 
         // An inbound step always names its booking: the type's contract where
         // it says so, the per-code rule (`checkMovementKind`) where the merged
         // type's is optional (`receive_flag` is a `flag`).
-        const kinds = PLACES[ladder];
+        const kinds = (s: typeof t.from) => placeKindsForCustodyKey(ladder, s);
         if (c.places === null && ladder === "outbound" && !ownsKey(type, t.from) && !ownsKey(type, t.to)) {
           // Both ends are the customer's (a sale's loss): nothing moves on a CFS shelf.
         } else if (c.places === null && ladder === "outbound") {
           // Nothing moves, so the unit is where it was: on a shelf (a flag) or at its record (not recovered).
-          assert(overlaps(kinds[t.from], kinds[t.to]), `${where}: nothing moves, so both ends must be one kind of place`);
+          assert(overlaps(kinds(t.from), kinds(t.to)), `${where}: nothing moves, so both ends must be one kind of place`);
         } else if (c.places !== null) {
-          assert(overlaps(kinds[t.from], c.places.from), `${where}: ${t.from} is not a place the movement leaves`);
-          assert(overlaps(kinds[t.to], c.places.to), `${where}: ${t.to} is not a place the movement reaches`);
+          assert(overlaps(kinds(t.from), c.places.from), `${where}: ${t.from} is not a place the movement leaves`);
+          assert(overlaps(kinds(t.to), c.places.to), `${where}: ${t.to} is not a place the movement reaches`);
         }
         // A settle and its walk-back carry the axis by CODE: their type
         // (`rented_out` / `rented_in`) also holds the clean subrent moves.

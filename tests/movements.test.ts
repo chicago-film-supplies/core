@@ -758,7 +758,7 @@ Deno.test("a clean return moves nothing out of service", () => {
 });
 
 Deno.test("the placement and in-place terms cannot double-count", () => {
-  // Disjoint by construction rather than by a guard: `CUSTODY_PLACE_KINDS.damaged`
+  // Disjoint by construction rather than by a guard: `placeKindsForCustodyKey(l, "damaged")`
   // is `["locations"]`, so a movement carrying `custody.to === "damaged"` cannot
   // also name an out-of-service place on that side — rule 3 of the balance
   // checker refuses it. This asserts the arithmetic consequence: a lost unit is

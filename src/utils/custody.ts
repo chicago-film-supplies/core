@@ -39,6 +39,7 @@ import {
   CUSTODY_LADDERS,
   CUSTODY_TRANSITIONS,
   type CustodyTransitionId,
+  isLadderTransition,
   isLadderTransitionId,
   INBOUND_TRANSITION_IDS,
   type LadderSectionId,
@@ -75,7 +76,7 @@ import {
   type OutOfServiceKeyType,
   ownsKey,
   CUSTODY_HISTORY_KEYS,
-  CUSTODY_PLACE_KINDS,
+  placeKindsForCustodyKey,
   MOVEMENT_CONTRACTS,
   type PlaceKindType,
 } from "../schemas/mod.ts";
@@ -420,40 +421,51 @@ export interface CustodyPlaces {
 }
 
 /**
- * The kind of place each end of a custody movement's lines stands in, or `null`
- * when the movement writes no lines (`places: null` — a prep, a rebook).
+ * The kind of place each end of a custody movement's lines stands in ON ITS
+ * LADDER, or `null` when the movement writes no lines (`places: null`, a
+ * rebook or a row move).
  *
- * Each end is the kind its custody key implies (`CUSTODY_PLACE_KINDS`) that the
- * movement's contract allows on that side: `held` is a `bookings` place for a
- * rental and `outside` for a sale, and a `lost` unit stands at its
- * `out-of-service` record. A flag is `locations → locations`: in place.
+ * Each end is the first kind its stage stands in on the ladder
+ * (`placeKindsForCustodyKey`, the one place table) that the movement's
+ * contract allows on that side: an outbound `held` is a `bookings` place for a
+ * rental and `outside` for a sale, an inbound `held` is a CFS shelf, and a
+ * `lost` unit stands at its `out-of-service` record. A flag is
+ * `locations → locations`: in place.
+ *
+ * Ladder-aware since one-allocator Phase A: it read the outbound table alone,
+ * so an inbound step threw, and api-cloudrun carried a ladder-aware copy
+ * (`endPlace` in `api-cloudrun/src/lib/custodyFold.ts`) beside it.
  *
  * @throws Error when the custody pair names no place the contract allows — a
  *   row the table test would already have refused.
  */
 export function custodyPlaces(
+  ladder: BookingLadderType,
   type: MovementTypeType,
   custody: { from: CustodyStage; to: CustodyStage },
 ): CustodyPlaces | null {
   const places = MOVEMENT_CONTRACTS[type].places;
   if (places === null) return null;
   const pick = (key: CustodyStage, allowed: readonly PlaceKindType[]): PlaceKindType => {
-    const kind = CUSTODY_PLACE_KINDS[key].find((k) => allowed.includes(k));
-    if (kind === undefined) throw new Error(`"${type}" cannot carry ${key}: none of its places is one ${key} stands in`);
+    const kind = placeKindsForCustodyKey(ladder, key).find((k) => allowed.includes(k));
+    if (kind === undefined) {
+      throw new Error(`"${type}" cannot carry ${ladder} ${key}: none of its places is one ${key} stands in`);
+    }
     return kind;
   };
   return { from: pick(custody.from, places.from), to: pick(custody.to, places.to) };
 }
 
 /**
- * Units a custody movement puts ON shelves, net: `+1` per unit landing on a
- * `locations` place, `−1` per unit leaving one, `0` for a flag in place or a
- * movement with no lines. Times `quantity`.
+ * Units a custody step puts ON shelves on its ladder, net: `+quantity`
+ * landing on a `locations` place, `−quantity` leaving one, `0` for a move or
+ * flag between shelves or a movement with no lines.
  */
 export function shelfNet(
+  ladder: BookingLadderType,
   t: Pick<CustodyTransition, "code" | "from" | "to" | "quantity">,
 ): number {
-  const places = custodyPlaces(MOVEMENT_KINDS[t.code].type, t);
+  const places = custodyPlaces(ladder, MOVEMENT_KINDS[t.code].type, t);
   if (places === null) return 0;
   return ((places.to === "locations" ? 1 : 0) - (places.from === "locations" ? 1 : 0)) * t.quantity;
 }
@@ -474,9 +486,12 @@ export function shelfNet(
  * order, so it holds its place.
  */
 export function isReleasingRewind(
-  t: Pick<CustodyTransition, "transition" | "code" | "from" | "to" | "quantity">,
+  ladder: BookingLadderType,
+  t: { transition: CustodyTransitionId } & Pick<CustodyTransition, "code" | "from" | "to" | "quantity">,
 ): boolean {
-  return transitionSlot("outbound", t.transition).direction === "undo" && shelfNet(t) >= 0;
+  // The direction is the SLOT's: `cleaning_to_ended` undoes an order's mark and returns a hire (ruling 326).
+  const slot = CUSTODY_TRANSITIONS[t.transition][ladder];
+  return isLadderTransition(slot) && slot.direction === "undo" && shelfNet(ladder, t) >= 0;
 }
 
 /**
@@ -487,11 +502,14 @@ export function isReleasingRewind(
  * resolves) go in one request. The prefix stops at the first transition that is
  * not a releasing rewind, so a row's own steps keep their order.
  */
-export function splitLeadingReleases<T extends Pick<CustodyTransition, "transition" | "code" | "from" | "to" | "quantity">>(
+export function splitLeadingReleases<
+  T extends { transition: CustodyTransitionId } & Pick<CustodyTransition, "code" | "from" | "to" | "quantity">,
+>(
+  ladder: BookingLadderType,
   transitions: readonly T[],
 ): { first: T[]; rest: T[] } {
   let i = 0;
-  while (i < transitions.length && isReleasingRewind(transitions[i])) i++;
+  while (i < transitions.length && isReleasingRewind(ladder, transitions[i])) i++;
   return { first: transitions.slice(0, i), rest: transitions.slice(i) };
 }
 

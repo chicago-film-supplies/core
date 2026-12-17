@@ -998,12 +998,6 @@
         },
         {
           "kind": "variable",
-          "name": "CUSTODY_PLACE_KINDS",
-          "declaration": "const CUSTODY_PLACE_KINDS: Readonly<Record<CustodyStage, readonly PlaceKindType[]>>;",
-          "doc": "**Location is a total function**: every owned unit is in exactly one kind of\nplace, determined by its custody key. Consumed by the balance checker (rule 2)\nand by every writer, so the mapping exists once.\n\n`held` is the one key whose place depends on the booking: a rental's units sit\nat the booking until they come back, a sale's units left ownership at the\npoint of sale and are nowhere.\n\n🔴 **`damaged` is a STATE and `lost` is a PLACE, and they are not symmetric\nhowever much the two keys look alike.** A damaged unit is *on a shelf* — it\nis physically present, CFS knows exactly where it is, and it is merely not\navailable; a lost unit is off-shelf and pending a resolution, which is the\nsame shape as `held`. Mapping `damaged` to `out-of-service` said a broken unit\nis nowhere in particular, and it contradicted `write_off`'s own contract\ncomment below — *\"an operator finding a broken unit on a shelf can write it\noff from there\"* — which presupposes exactly what this table denied.\n\n⚠️ So `quantity_out_of_service` can no longer be read off the movement\nENDPOINT alone: a damaged unit never touches an `out-of-service` place. See\n`deriveServiceQuantities`, which carries one term per kind and they are\ndisjoint by construction."
-        },
-        {
-          "kind": "variable",
           "name": "CUSTODY_SECTIONS",
           "declaration": "const CUSTODY_SECTIONS: readonly [\"quoted\", \"prep\", \"checkout\", \"return\", \"receive\", \"put_away\", \"send_back\", \"service\", \"settle\", \"complete\"];",
           "doc": "**Every section a custody page can stand at, on both ladders** (ruling 252;\nit replaced the outbound-only `FULFILLMENT_STAGES`): the page's two ends,\n`quoted` (before any work) and `complete` (nothing left), around every\nladder's sections.\n\nClosed both ways: a ladder's `sections`, its `section_labels` and every\ntransition arm's `section` are typed off it, so an unknown section does not\ncompile, and `tests/custody-sections.test.ts` fails on a member no ladder\nuses or two ladders share."
@@ -3335,12 +3329,6 @@
           "name": "HorizonMaterializedData",
           "declaration": "interface HorizonMaterializedData {\n  recurrence_uid: string;\n  horizon_through: string;\n  previous_horizon_through: string | null;\n  cards_created: number;\n  dates_skipped_exceptions: number;\n}",
           "doc": "Payload shape for `horizon.materialized` — compact summary, not a full\ndocument. Emitted per-recurrence after a materialize-horizon run writes\n(or would have written) new cards."
-        },
-        {
-          "kind": "variable",
-          "name": "INBOUND_CUSTODY_PLACE_KINDS",
-          "declaration": "const INBOUND_CUSTODY_PLACE_KINDS: Readonly<Record<CustodyStage, readonly PlaceKindType[]>>;",
-          "doc": "{@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_booking-types.ts`):\nthe kind of place a purchase's unit is in, per inbound key. Its own table rather\nthan more rows in the outbound one, because five keys are spelled the same on\nboth ladders (`quoted`, `lost`, `damaged` and the two transit keys) and mean a\ndifferent place on each — a lost RENTED unit has been settled with the supplier\nand is nowhere, where an outbound `lost` unit is at its out-of-service record.\nA check that looked an inbound key up in the outbound table would validate it\nagainst the wrong place, silently; so `checkMovementContract` reads the table of\nthe movement's own stored `ladder`.\n\n`damaged` is OPEN since the W2 cutover (ruling 226): a unit received broken,\nor a subrented unit marked damaged, is on a CFS shelf with its record and\nstill owed to (or claimable from) the supplier. The settle moves it to\n`damaged_settled`, which is gone (`outside`), the twin of `lost_unrecovered`."
         },
         {
           "kind": "variable",
@@ -7516,7 +7504,7 @@
           "kind": "variable",
           "name": "StoreBreakdownLocationSchema",
           "declaration": "const StoreBreakdownLocationSchema: z.ZodType<StoreBreakdownLocation>;",
-          "doc": "Zod schema for StoreBreakdownLocation.\n\n🔴 **`quantity` is what is ON the shelf, not what is AVAILABLE from it**, and\nthe two stopped being the same number the moment `damaged` became a state\nrather than a place (`CUSTODY_PLACE_KINDS`). A damaged unit is physically\npresent and counted here, and is not available to book. Anything computing\navailability from a shelf reads `quantity - (quantity_out_of_service ?? 0)`;\nanything asking \"what would I find if I walked to this shelf\" reads\n`quantity`. Fusing them is correct only while nothing is flagged.\n\n⚠️ **`quantity_out_of_service` is OPTIONAL, and that is a release-ordering\nfact rather than a modelling one.** This is a `z.strictObject` with live\nreaders in another repo on an independent release train, so the field ships\noptional, the readers pin and deploy, and only then does the writer populate\nit. `undefined` means \"this ledger has not been rebuilt since the field\nlanded\", which is why every reader coalesces rather than assuming zero is\nstored. Tighten to required — if at all — in a later release."
+          "doc": "Zod schema for StoreBreakdownLocation.\n\n🔴 **`quantity` is what is ON the shelf, not what is AVAILABLE from it**, and\nthe two stopped being the same number the moment `damaged` became a state\nrather than a place (`placeKindsForCustodyKey`). A damaged unit is physically\npresent and counted here, and is not available to book. Anything computing\navailability from a shelf reads `quantity - (quantity_out_of_service ?? 0)`;\nanything asking \"what would I find if I walked to this shelf\" reads\n`quantity`. Fusing them is correct only while nothing is flagged.\n\n⚠️ **`quantity_out_of_service` is OPTIONAL, and that is a release-ordering\nfact rather than a modelling one.** This is a `z.strictObject` with live\nreaders in another repo on an independent release train, so the field ships\noptional, the readers pin and deploy, and only then does the writer populate\nit. `undefined` means \"this ledger has not been rebuilt since the field\nlanded\", which is why every reader coalesces rather than assuming zero is\nstored. Tighten to required — if at all — in a later release."
         },
         {
           "kind": "typeAlias",
@@ -10381,7 +10369,7 @@
           "kind": "function",
           "name": "placeKindsForCustodyKey",
           "signature": "placeKindsForCustodyKey(ladder: BookingLadderType, key: CustodyStage): readonly PlaceKindType[]",
-          "doc": "The place kinds a custody key implies, from its LADDER's table —\n{@link CUSTODY_PLACE_KINDS} for outbound, {@link INBOUND_CUSTODY_PLACE_KINDS}\nfor inbound. Total: every stage exists on both ladders (ruling 220).",
+          "doc": "**The place kinds a custody key implies on a ladder** — read off the ONE\ntable that states it, `CUSTODY_LADDERS[ladder].stages[key].building_place`\n(`schemas/custody-ladders.ts`, where the reasons live). Total: every stage\nexists on both ladders (ruling 220). The same spelling is a different place\non each ladder (an inbound `held` is a CFS shelf, an outbound one a customer),\nso a reader never looks a key up without its ladder.\n\nIt replaced two per-ladder tables (`CUSTODY_PLACE_KINDS`,\n`INBOUND_CUSTODY_PLACE_KINDS`), which held the same fact a third time; they\nmatched the ladder table entry for entry when deleted (one-allocator Phase A).",
           "paramTags": [],
           "returnsTag": null
         },
@@ -11845,7 +11833,7 @@
           "kind": "variable",
           "name": "StoreBreakdownLocationSchema",
           "declaration": "const StoreBreakdownLocationSchema: z.ZodType<StoreBreakdownLocation>;",
-          "doc": "Zod schema for StoreBreakdownLocation.\n\n🔴 **`quantity` is what is ON the shelf, not what is AVAILABLE from it**, and\nthe two stopped being the same number the moment `damaged` became a state\nrather than a place (`CUSTODY_PLACE_KINDS`). A damaged unit is physically\npresent and counted here, and is not available to book. Anything computing\navailability from a shelf reads `quantity - (quantity_out_of_service ?? 0)`;\nanything asking \"what would I find if I walked to this shelf\" reads\n`quantity`. Fusing them is correct only while nothing is flagged.\n\n⚠️ **`quantity_out_of_service` is OPTIONAL, and that is a release-ordering\nfact rather than a modelling one.** This is a `z.strictObject` with live\nreaders in another repo on an independent release train, so the field ships\noptional, the readers pin and deploy, and only then does the writer populate\nit. `undefined` means \"this ledger has not been rebuilt since the field\nlanded\", which is why every reader coalesces rather than assuming zero is\nstored. Tighten to required — if at all — in a later release."
+          "doc": "Zod schema for StoreBreakdownLocation.\n\n🔴 **`quantity` is what is ON the shelf, not what is AVAILABLE from it**, and\nthe two stopped being the same number the moment `damaged` became a state\nrather than a place (`placeKindsForCustodyKey`). A damaged unit is physically\npresent and counted here, and is not available to book. Anything computing\navailability from a shelf reads `quantity - (quantity_out_of_service ?? 0)`;\nanything asking \"what would I find if I walked to this shelf\" reads\n`quantity`. Fusing them is correct only while nothing is flagged.\n\n⚠️ **`quantity_out_of_service` is OPTIONAL, and that is a release-ordering\nfact rather than a modelling one.** This is a `z.strictObject` with live\nreaders in another repo on an independent release train, so the field ships\noptional, the readers pin and deploy, and only then does the writer populate\nit. `undefined` means \"this ledger has not been rebuilt since the field\nlanded\", which is why every reader coalesces rather than assuming zero is\nstored. Tighten to required — if at all — in a later release."
         },
         {
           "kind": "interface",
@@ -17498,7 +17486,7 @@
     },
     {
       "entrypoint": "@cfs/core/schemas/transaction",
-      "moduleDoc": "Movement document schema — Firestore collection: `transactions`\n\nAn append-only journal of inventory movement. Every event is **one subject**\n(a booking for custody events, a product for ownership events) plus a set of\nsigned lines, grouped with its siblings by a client-minted `uuid_session`.\n\nThe collection keeps its name — the journal was migrated in place — but the\ndocument is a `Movement`, not the old current-state `Transaction`.\n\n## Four axes\n\nEach answers an independent question about the same physical unit:\n\n| Axis       | Question                              | Lands on                                  |\n|------------|---------------------------------------|-------------------------------------------|\n| `custody`  | How far through this order is it?     | `booking.breakdown` — `CUSTODY_STAGES` |\n| `lines[]`  | Where is it in the warehouse?         | `locations.products[]`; `quantity_held`   |\n| `cost`     | What is it carried at on the books?   | `inventory-ledgers.total_cost_basis`      |\n| `service`  | Is it out of service, and why?        | `out_of_service_breakdown`; per-shelf OOS |\n\n`service` is the newest and the only optional one: movements written before\nit existed carry no key, and read as \"no service change\" — see\n{@link MovementServiceType}.\n\n`cost` is **cost only, never revenue** — customer-facing money lives in Xero;\nthe only money here is inventory's carrying value.\n\n`custody` and `lines` are correlated but not derivable from each other:\ncustody implies the *kind* of place a unit is in ({@link CUSTODY_PLACE_KINDS})\nbut not *which* location, because where a returning unit goes back to is an\noperator's choice.\n\n## Conservation is structural, not checked\n\nA line's contribution to `quantity_held` is\n`(location.to ? +q : 0) + (location.from ? −q : 0)` — no cross-line\nsummation. `{from: null, to: L3}` reads \"entered ownership at L3\";\n`{from: L3, to: null}` reads \"left ownership from L3\"; both non-null is a\nmove that leaves ownership untouched. A half-move is inexpressible.\n\n`lines: []` means **nothing physically moved** — a rebook (the units stay at\nthe customer), an uncounted product's step (no shelves to name), or a `prep`\nthat stages nothing (api-cloudrun#1302: a prep moves units shelf → a staging\nlocation, except where the applier exempts it). ⚠️ It *reads* like the shape\nfor a cost-only adjustment too, and that is the trap: no contract pairs\n`lines: []` with a cost, and `applyMovementToLedger` would fold one to nothing\nif one did. See the depreciation note on {@link MOVEMENT_TYPES} (core#75).",
+      "moduleDoc": "Movement document schema — Firestore collection: `transactions`\n\nAn append-only journal of inventory movement. Every event is **one subject**\n(a booking for custody events, a product for ownership events) plus a set of\nsigned lines, grouped with its siblings by a client-minted `uuid_session`.\n\nThe collection keeps its name — the journal was migrated in place — but the\ndocument is a `Movement`, not the old current-state `Transaction`.\n\n## Four axes\n\nEach answers an independent question about the same physical unit:\n\n| Axis       | Question                              | Lands on                                  |\n|------------|---------------------------------------|-------------------------------------------|\n| `custody`  | How far through this order is it?     | `booking.breakdown` — `CUSTODY_STAGES` |\n| `lines[]`  | Where is it in the warehouse?         | `locations.products[]`; `quantity_held`   |\n| `cost`     | What is it carried at on the books?   | `inventory-ledgers.total_cost_basis`      |\n| `service`  | Is it out of service, and why?        | `out_of_service_breakdown`; per-shelf OOS |\n\n`service` is the newest and the only optional one: movements written before\nit existed carry no key, and read as \"no service change\" — see\n{@link MovementServiceType}.\n\n`cost` is **cost only, never revenue** — customer-facing money lives in Xero;\nthe only money here is inventory's carrying value.\n\n`custody` and `lines` are correlated but not derivable from each other:\ncustody implies the *kind* of place a unit is in ({@link placeKindsForCustodyKey})\nbut not *which* location, because where a returning unit goes back to is an\noperator's choice.\n\n## Conservation is structural, not checked\n\nA line's contribution to `quantity_held` is\n`(location.to ? +q : 0) + (location.from ? −q : 0)` — no cross-line\nsummation. `{from: null, to: L3}` reads \"entered ownership at L3\";\n`{from: L3, to: null}` reads \"left ownership from L3\"; both non-null is a\nmove that leaves ownership untouched. A half-move is inexpressible.\n\n`lines: []` means **nothing physically moved** — a rebook (the units stay at\nthe customer), an uncounted product's step (no shelves to name), or a `prep`\nthat stages nothing (api-cloudrun#1302: a prep moves units shelf → a staging\nlocation, except where the applier exempts it). ⚠️ It *reads* like the shape\nfor a cost-only adjustment too, and that is the trap: no contract pairs\n`lines: []` with a cost, and `applyMovementToLedger` would fold one to nothing\nif one did. See the depreciation note on {@link MOVEMENT_TYPES} (core#75).",
       "symbols": [
         {
           "kind": "variable",
@@ -17517,12 +17505,6 @@
           "name": "BookingLadderType",
           "declaration": "type BookingLadderType = indexedAccess;",
           "doc": "One {@link BOOKING_LADDERS} member."
-        },
-        {
-          "kind": "variable",
-          "name": "CUSTODY_PLACE_KINDS",
-          "declaration": "const CUSTODY_PLACE_KINDS: Readonly<Record<CustodyStage, readonly PlaceKindType[]>>;",
-          "doc": "**Location is a total function**: every owned unit is in exactly one kind of\nplace, determined by its custody key. Consumed by the balance checker (rule 2)\nand by every writer, so the mapping exists once.\n\n`held` is the one key whose place depends on the booking: a rental's units sit\nat the booking until they come back, a sale's units left ownership at the\npoint of sale and are nowhere.\n\n🔴 **`damaged` is a STATE and `lost` is a PLACE, and they are not symmetric\nhowever much the two keys look alike.** A damaged unit is *on a shelf* — it\nis physically present, CFS knows exactly where it is, and it is merely not\navailable; a lost unit is off-shelf and pending a resolution, which is the\nsame shape as `held`. Mapping `damaged` to `out-of-service` said a broken unit\nis nowhere in particular, and it contradicted `write_off`'s own contract\ncomment below — *\"an operator finding a broken unit on a shelf can write it\noff from there\"* — which presupposes exactly what this table denied.\n\n⚠️ So `quantity_out_of_service` can no longer be read off the movement\nENDPOINT alone: a damaged unit never touches an `out-of-service` place. See\n`deriveServiceQuantities`, which carries one term per kind and they are\ndisjoint by construction."
         },
         {
           "kind": "variable",
@@ -17553,12 +17535,6 @@
           "name": "ForwardMovementTypeType",
           "declaration": "type ForwardMovementTypeType = Exclude<MovementTypeType, UndoMovementTypeType>;",
           "doc": "Every movement type that is not an undo."
-        },
-        {
-          "kind": "variable",
-          "name": "INBOUND_CUSTODY_PLACE_KINDS",
-          "declaration": "const INBOUND_CUSTODY_PLACE_KINDS: Readonly<Record<CustodyStage, readonly PlaceKindType[]>>;",
-          "doc": "{@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_booking-types.ts`):\nthe kind of place a purchase's unit is in, per inbound key. Its own table rather\nthan more rows in the outbound one, because five keys are spelled the same on\nboth ladders (`quoted`, `lost`, `damaged` and the two transit keys) and mean a\ndifferent place on each — a lost RENTED unit has been settled with the supplier\nand is nowhere, where an outbound `lost` unit is at its out-of-service record.\nA check that looked an inbound key up in the outbound table would validate it\nagainst the wrong place, silently; so `checkMovementContract` reads the table of\nthe movement's own stored `ladder`.\n\n`damaged` is OPEN since the W2 cutover (ruling 226): a unit received broken,\nor a subrented unit marked damaged, is on a CFS shelf with its record and\nstill owed to (or claimable from) the supplier. The settle moves it to\n`damaged_settled`, which is gone (`outside`), the twin of `lost_unrecovered`."
         },
         {
           "kind": "variable",
@@ -17832,7 +17808,7 @@
           "kind": "function",
           "name": "placeKindsForCustodyKey",
           "signature": "placeKindsForCustodyKey(ladder: BookingLadderType, key: CustodyStage): readonly PlaceKindType[]",
-          "doc": "The place kinds a custody key implies, from its LADDER's table —\n{@link CUSTODY_PLACE_KINDS} for outbound, {@link INBOUND_CUSTODY_PLACE_KINDS}\nfor inbound. Total: every stage exists on both ladders (ruling 220).",
+          "doc": "**The place kinds a custody key implies on a ladder** — read off the ONE\ntable that states it, `CUSTODY_LADDERS[ladder].stages[key].building_place`\n(`schemas/custody-ladders.ts`, where the reasons live). Total: every stage\nexists on both ladders (ruling 220). The same spelling is a different place\non each ladder (an inbound `held` is a CFS shelf, an outbound one a customer),\nso a reader never looks a key up without its ladder.\n\nIt replaced two per-ladder tables (`CUSTODY_PLACE_KINDS`,\n`INBOUND_CUSTODY_PLACE_KINDS`), which held the same fact a third time; they\nmatched the ladder table entry for entry when deleted (one-allocator Phase A).",
           "paramTags": [],
           "returnsTag": null
         }
@@ -21329,8 +21305,8 @@
         {
           "kind": "function",
           "name": "custodyPlaces",
-          "signature": "custodyPlaces(type: MovementTypeType, custody: typeLiteral): CustodyPlaces | null",
-          "doc": "The kind of place each end of a custody movement's lines stands in, or `null`\nwhen the movement writes no lines (`places: null` — a prep, a rebook).\n\nEach end is the kind its custody key implies (`CUSTODY_PLACE_KINDS`) that the\nmovement's contract allows on that side: `held` is a `bookings` place for a\nrental and `outside` for a sale, and a `lost` unit stands at its\n`out-of-service` record. A flag is `locations → locations`: in place.",
+          "signature": "custodyPlaces(ladder: BookingLadderType, type: MovementTypeType, custody: typeLiteral): CustodyPlaces | null",
+          "doc": "The kind of place each end of a custody movement's lines stands in ON ITS\nLADDER, or `null` when the movement writes no lines (`places: null`, a\nrebook or a row move).\n\nEach end is the first kind its stage stands in on the ladder\n(`placeKindsForCustodyKey`, the one place table) that the movement's\ncontract allows on that side: an outbound `held` is a `bookings` place for a\nrental and `outside` for a sale, an inbound `held` is a CFS shelf, and a\n`lost` unit stands at its `out-of-service` record. A flag is\n`locations → locations`: in place.\n\nLadder-aware since one-allocator Phase A: it read the outbound table alone,\nso an inbound step threw, and api-cloudrun carried a ladder-aware copy\n(`endPlace` in `api-cloudrun/src/lib/custodyFold.ts`) beside it.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -21385,7 +21361,7 @@
         {
           "kind": "function",
           "name": "isReleasingRewind",
-          "signature": "isReleasingRewind(t: Pick<CustodyTransition, \"transition\" | \"code\" | \"from\" | \"to\" | \"quantity\">): boolean",
+          "signature": "isReleasingRewind(ladder: BookingLadderType, t: typeLiteral & Pick<CustodyTransition, \"code\" | \"from\" | \"to\" | \"quantity\">): boolean",
           "doc": "Whether a transition is a RELEASING rewind: an undo that takes no units off\na shelf — it adds shelf units (`check_out_undo`, a shelf loss undone), clears\na flag in place, or moves nothing physical (`unprep`, a booking-side loss\nundone). Moved from the api's `bookingMovements.ts`, where it netted the\nlines its own line builder produced; here it reads the contracts directly\n({@link shelfNet}), the same answer for every step.\n\n⚠️ Not every undo releases. `check_in_undo` and the damaged-family mark undos\n(`mark_{damaged,cleaning,maintenance}_undo`) take units OFF a shelf back to\nthe booking, and on a bulk product the shelf is fungible: `[A: check_in 5,\nB: check_in_undo 5]` against an empty shelf works only because A refills it\nfirst. Moving such a rewind earlier could refuse a request that passes in row\norder, so it holds its place.",
           "paramTags": [],
           "returnsTag": null
@@ -21490,15 +21466,15 @@
         {
           "kind": "function",
           "name": "shelfNet",
-          "signature": "shelfNet(t: Pick<CustodyTransition, \"code\" | \"from\" | \"to\" | \"quantity\">): number",
-          "doc": "Units a custody movement puts ON shelves, net: `+1` per unit landing on a\n`locations` place, `−1` per unit leaving one, `0` for a flag in place or a\nmovement with no lines. Times `quantity`.",
+          "signature": "shelfNet(ladder: BookingLadderType, t: Pick<CustodyTransition, \"code\" | \"from\" | \"to\" | \"quantity\">): number",
+          "doc": "Units a custody step puts ON shelves on its ladder, net: `+quantity`\nlanding on a `locations` place, `−quantity` leaving one, `0` for a move or\nflag between shelves or a movement with no lines.",
           "paramTags": [],
           "returnsTag": null
         },
         {
           "kind": "function",
           "name": "splitLeadingReleases",
-          "signature": "splitLeadingReleases(transitions: readonly T[]): typeLiteral",
+          "signature": "splitLeadingReleases(ladder: BookingLadderType, transitions: readonly T[]): typeLiteral",
           "doc": "Split one row's transitions into the leading run of releasing rewinds and\nthe rest (serial-tracking D7). The chunk folds every row's `first` before any\nrow's `rest`, so units a rewind frees are free before any forward step looks\nfor them — which is what lets a two-order swap (a cycle no row order\nresolves) go in one request. The prefix stops at the first transition that is\nnot a releasing rewind, so a row's own steps keep their order.",
           "paramTags": [],
           "returnsTag": null
@@ -21686,7 +21662,7 @@
           "kind": "function",
           "name": "releaseTransitionFor",
           "signature": "releaseTransitionFor(ladder: BookingLadderType): CustodyTransitionId",
-          "doc": "**The step that releases another booking's staged claim where it stands**,\nper ladder: the one transition out of the ladder's staging stage whose `to`\nstage stands at a CFS location (`building_place` includes `locations`) and\nis in service (no out-of-service `reason`). Read BEFORE any undo rule and\nIGNORING `direction` — the outbound release, `unprep`, is an undo arm.\n\nOutbound `staged → committed` (an un-prep); inbound `staged → held` (a\nput-away). `tests/custody-chain.test.ts` pins that literal, as\n`tests/custody-stage-table.test.ts` pins the stage helpers: a count of one\nwould pass while a table edit swapped which transition qualifies.",
+          "doc": "**The step that releases another booking's staged claim where it stands**,\nper ladder: the one transition out of the ladder's staging stage whose `to`\nstage stands at a CFS location (`placeKindsForCustodyKey` includes `locations`) and\nis in service (no out-of-service `reason`). Read BEFORE any undo rule and\nIGNORING `direction` — the outbound release, `unprep`, is an undo arm.\n\nOutbound `staged → committed` (an un-prep); inbound `staged → held` (a\nput-away). `tests/custody-chain.test.ts` pins that literal, as\n`tests/custody-stage-table.test.ts` pins the stage helpers: a count of one\nwould pass while a table edit swapped which transition qualifies.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -27607,7 +27583,7 @@
     },
     {
       "entrypoint": "@cfs/core/utils/movements",
-      "moduleDoc": "Pure helpers over the movement journal — the fold from an event's lines onto\nan inventory ledger, the reversal transform, and the placement helpers that\nturn a contract plus an allocation into lines.\n\n```ts\nimport { applyMovementToLedger, negateLines } from \"@cfs/core/utils/movements\";\n```\n\nDb-free and side-effect-free, so the same fold runs server-side inside a\nFirestore transaction and in a test over a plain object. Document refs,\nthrows and logging stay in api-cloudrun; this module only computes.\n\nThe contract tables themselves (`MOVEMENT_CONTRACTS`, `CUSTODY_PLACE_KINDS`)\nlive in `schemas/transaction.ts`, not here — the document schema validates\nagainst them, and schema modules cannot import utils.",
+      "moduleDoc": "Pure helpers over the movement journal — the fold from an event's lines onto\nan inventory ledger, the reversal transform, and the placement helpers that\nturn a contract plus an allocation into lines.\n\n```ts\nimport { applyMovementToLedger, negateLines } from \"@cfs/core/utils/movements\";\n```\n\nDb-free and side-effect-free, so the same fold runs server-side inside a\nFirestore transaction and in a test over a plain object. Document refs,\nthrows and logging stay in api-cloudrun; this module only computes.\n\nThe contract table (`MOVEMENT_CONTRACTS`) and the place each stage stands in\n(`placeKindsForCustodyKey`) live in `schemas/`, not here — the document schema validates\nagainst them, and schema modules cannot import utils.",
       "symbols": [
         {
           "kind": "interface",
@@ -27767,7 +27743,7 @@
           "kind": "function",
           "name": "deriveServiceQuantities",
           "signature": "deriveServiceQuantities(ledger: InventoryLedger, movement: Pick<Movement, \"lines\" | \"custody\" | \"service\">, reason: keyof indexedAccess | null): Pick<InventoryLedger, \"quantity_in_service\" | \"quantity_out_of_service\" | \"out_of_service_breakdown\"> & typeLiteral",
-          "doc": "`quantity_in_service`, `quantity_out_of_service` and the per-reason\nbreakdown, after one movement.\n\nThese moved in exact lockstep with `quantity_held` before the journal — so\n`in_service` always equalled `held` — while `out_of_service` was written once\nas zero at ledger creation and never moved again. Under the line model they\nare derived, one line ENDPOINT at a time:\n\n- an endpoint at an `out-of-service` record moves the bucket of the reason\n  its units are counted under there — `lost`, or a unit at a vendor (a\n  PLACE);\n- an endpoint at a shelf moves the bucket of the flag its units carry there\n  — `damaged`, `cleaning`, `maintenance` in the building (a STATE);\n- `+q` on a `to` side, `−q` on a `from` side.\n\nSo one rule covers every shape: a flag `{null→r}` is `+q r`; a reclassify\n`{r→r′}` is `−q r, +q r′`; a clear `{r→null}` is `−q r`; a `send_away` of a\nflagged unit `{r→r}` is `−q r` at the shelf and `+q r` at the record, net 0;\na `mark_lost` is `+q lost` at the record. Which reason each endpoint carries\nis {@link endpointServiceReason}'s answer.\n\n🔴 **Out-of-service was a PLACE for `lost` and a STATE for `damaged` before\nthis axis existed, and this is still true.** A damaged unit stays on its\nshelf (`CUSTODY_PLACE_KINDS`), so reading placement alone would report a\nshelf full of broken units as fully in service. The endpoint rule counts it\nat the shelf; an off-shelf unit is counted at the record; no endpoint is\nboth.",
+          "doc": "`quantity_in_service`, `quantity_out_of_service` and the per-reason\nbreakdown, after one movement.\n\nThese moved in exact lockstep with `quantity_held` before the journal — so\n`in_service` always equalled `held` — while `out_of_service` was written once\nas zero at ledger creation and never moved again. Under the line model they\nare derived, one line ENDPOINT at a time:\n\n- an endpoint at an `out-of-service` record moves the bucket of the reason\n  its units are counted under there — `lost`, or a unit at a vendor (a\n  PLACE);\n- an endpoint at a shelf moves the bucket of the flag its units carry there\n  — `damaged`, `cleaning`, `maintenance` in the building (a STATE);\n- `+q` on a `to` side, `−q` on a `from` side.\n\nSo one rule covers every shape: a flag `{null→r}` is `+q r`; a reclassify\n`{r→r′}` is `−q r, +q r′`; a clear `{r→null}` is `−q r`; a `send_away` of a\nflagged unit `{r→r}` is `−q r` at the shelf and `+q r` at the record, net 0;\na `mark_lost` is `+q lost` at the record. Which reason each endpoint carries\nis {@link endpointServiceReason}'s answer.\n\n🔴 **Out-of-service was a PLACE for `lost` and a STATE for `damaged` before\nthis axis existed, and this is still true.** A damaged unit stays on its\nshelf (`placeKindsForCustodyKey`), so reading placement alone would report a\nshelf full of broken units as fully in service. The endpoint rule counts it\nat the shelf; an off-shelf unit is counted at the record; no endpoint is\nboth.",
           "paramTags": [
             {
               "name": "movement",

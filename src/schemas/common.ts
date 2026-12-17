@@ -2927,7 +2927,7 @@ export interface StoreBreakdownEntry extends StoreEntryBase<StoreBreakdownLocati
  *
  * 🔴 **`quantity` is what is ON the shelf, not what is AVAILABLE from it**, and
  * the two stopped being the same number the moment `damaged` became a state
- * rather than a place (`CUSTODY_PLACE_KINDS`). A damaged unit is physically
+ * rather than a place (`placeKindsForCustodyKey`). A damaged unit is physically
  * present and counted here, and is not available to book. Anything computing
  * availability from a shelf reads `quantity - (quantity_out_of_service ?? 0)`;
  * anything asking "what would I find if I walked to this shelf" reads

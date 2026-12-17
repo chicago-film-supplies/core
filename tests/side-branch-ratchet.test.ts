@@ -116,7 +116,7 @@ const BASELINE: Readonly<Record<string, number>> = {
   "src/schemas/purchase.ts:side_predicate": 1,
   "src/schemas/reporting.ts:kind": 1,
   "src/schemas/transaction.ts:collection": 1,
-  "src/schemas/transaction.ts:ladder": 2,
+  "src/schemas/transaction.ts:ladder": 1,
   "src/utils/billing-remainder.ts:side_predicate": 1,
   "src/utils/custody.ts:ladder": 1,
   "src/utils/fulfillment-items.ts:side_predicate": 2,

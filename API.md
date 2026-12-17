@@ -2011,34 +2011,6 @@ below derive from them.
 const CUSTODY_LADDERS: CustodyLadders;
 ```
 
-### `CUSTODY_PLACE_KINDS`
-
-**Location is a total function**: every owned unit is in exactly one kind of
-place, determined by its custody key. Consumed by the balance checker (rule 2)
-and by every writer, so the mapping exists once.
-
-`held` is the one key whose place depends on the booking: a rental's units sit
-at the booking until they come back, a sale's units left ownership at the
-point of sale and are nowhere.
-
-🔴 **`damaged` is a STATE and `lost` is a PLACE, and they are not symmetric
-however much the two keys look alike.** A damaged unit is *on a shelf* — it
-is physically present, CFS knows exactly where it is, and it is merely not
-available; a lost unit is off-shelf and pending a resolution, which is the
-same shape as `held`. Mapping `damaged` to `out-of-service` said a broken unit
-is nowhere in particular, and it contradicted `write_off`'s own contract
-comment below — *"an operator finding a broken unit on a shelf can write it
-off from there"* — which presupposes exactly what this table denied.
-
-⚠️ So `quantity_out_of_service` can no longer be read off the movement
-ENDPOINT alone: a damaged unit never touches an `out-of-service` place. See
-`deriveServiceQuantities`, which carries one term per kind and they are
-disjoint by construction.
-
-```ts
-const CUSTODY_PLACE_KINDS: Readonly<Record<CustodyStage, readonly PlaceKindType[]>>;
-```
-
 ### `CUSTODY_SECTIONS`
 
 **Every section a custody page can stand at, on both ladders** (ruling 252;
@@ -7116,27 +7088,6 @@ interface HorizonMaterializedData {
   cards_created: number;
   dates_skipped_exceptions: number;
 }
-```
-
-### `INBOUND_CUSTODY_PLACE_KINDS`
-
-{@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_booking-types.ts`):
-the kind of place a purchase's unit is in, per inbound key. Its own table rather
-than more rows in the outbound one, because five keys are spelled the same on
-both ladders (`quoted`, `lost`, `damaged` and the two transit keys) and mean a
-different place on each — a lost RENTED unit has been settled with the supplier
-and is nowhere, where an outbound `lost` unit is at its out-of-service record.
-A check that looked an inbound key up in the outbound table would validate it
-against the wrong place, silently; so `checkMovementContract` reads the table of
-the movement's own stored `ladder`.
-
-`damaged` is OPEN since the W2 cutover (ruling 226): a unit received broken,
-or a subrented unit marked damaged, is on a CFS shelf with its record and
-still owed to (or claimable from) the supplier. The settle moves it to
-`damaged_settled`, which is gone (`outside`), the twin of `lost_unrecovered`.
-
-```ts
-const INBOUND_CUSTODY_PLACE_KINDS: Readonly<Record<CustodyStage, readonly PlaceKindType[]>>;
 ```
 
 ### `INBOUND_RECEIVED_KEYS`
@@ -16300,7 +16251,7 @@ Zod schema for StoreBreakdownLocation.
 
 🔴 **`quantity` is what is ON the shelf, not what is AVAILABLE from it**, and
 the two stopped being the same number the moment `damaged` became a state
-rather than a place (`CUSTODY_PLACE_KINDS`). A damaged unit is physically
+rather than a place (`placeKindsForCustodyKey`). A damaged unit is physically
 present and counted here, and is not available to book. Anything computing
 availability from a shelf reads `quantity - (quantity_out_of_service ?? 0)`;
 anything asking "what would I find if I walked to this shelf" reads
@@ -21575,9 +21526,16 @@ field. Derivation supplies the default; the stamped value is the fact.
 
 ### `placeKindsForCustodyKey(ladder: BookingLadderType, key: CustodyStage): readonly PlaceKindType[]`
 
-The place kinds a custody key implies, from its LADDER's table —
-{@link CUSTODY_PLACE_KINDS} for outbound, {@link INBOUND_CUSTODY_PLACE_KINDS}
-for inbound. Total: every stage exists on both ladders (ruling 220).
+**The place kinds a custody key implies on a ladder** — read off the ONE
+table that states it, `CUSTODY_LADDERS[ladder].stages[key].building_place`
+(`schemas/custody-ladders.ts`, where the reasons live). Total: every stage
+exists on both ladders (ruling 220). The same spelling is a different place
+on each ladder (an inbound `held` is a CFS shelf, an outbound one a customer),
+so a reader never looks a key up without its ladder.
+
+It replaced two per-ladder tables (`CUSTODY_PLACE_KINDS`,
+`INBOUND_CUSTODY_PLACE_KINDS`), which held the same fact a third time; they
+matched the ladder table entry for entry when deleted (one-allocator Phase A).
 
 ### `priceFormulaBasis(rule: Pick<PriceFormulaRule, "meter">): PriceFormulaBasis`
 
@@ -24420,7 +24378,7 @@ Zod schema for StoreBreakdownLocation.
 
 🔴 **`quantity` is what is ON the shelf, not what is AVAILABLE from it**, and
 the two stopped being the same number the moment `damaged` became a state
-rather than a place (`CUSTODY_PLACE_KINDS`). A damaged unit is physically
+rather than a place (`placeKindsForCustodyKey`). A damaged unit is physically
 present and counted here, and is not available to book. Anything computing
 availability from a shelf reads `quantity - (quantity_out_of_service ?? 0)`;
 anything asking "what would I find if I walked to this shelf" reads
@@ -36135,7 +36093,7 @@ it existed carry no key, and read as "no service change" — see
 the only money here is inventory's carrying value.
 
 `custody` and `lines` are correlated but not derivable from each other:
-custody implies the *kind* of place a unit is in ({@link CUSTODY_PLACE_KINDS})
+custody implies the *kind* of place a unit is in ({@link placeKindsForCustodyKey})
 but not *which* location, because where a returning unit goes back to is an
 operator's choice.
 
@@ -36181,34 +36139,6 @@ One {@link BOOKING_LADDERS} member.
 
 ```ts
 type BookingLadderType = indexedAccess;
-```
-
-### `CUSTODY_PLACE_KINDS`
-
-**Location is a total function**: every owned unit is in exactly one kind of
-place, determined by its custody key. Consumed by the balance checker (rule 2)
-and by every writer, so the mapping exists once.
-
-`held` is the one key whose place depends on the booking: a rental's units sit
-at the booking until they come back, a sale's units left ownership at the
-point of sale and are nowhere.
-
-🔴 **`damaged` is a STATE and `lost` is a PLACE, and they are not symmetric
-however much the two keys look alike.** A damaged unit is *on a shelf* — it
-is physically present, CFS knows exactly where it is, and it is merely not
-available; a lost unit is off-shelf and pending a resolution, which is the
-same shape as `held`. Mapping `damaged` to `out-of-service` said a broken unit
-is nowhere in particular, and it contradicted `write_off`'s own contract
-comment below — *"an operator finding a broken unit on a shelf can write it
-off from there"* — which presupposes exactly what this table denied.
-
-⚠️ So `quantity_out_of_service` can no longer be read off the movement
-ENDPOINT alone: a damaged unit never touches an `out-of-service` place. See
-`deriveServiceQuantities`, which carries one term per kind and they are
-disjoint by construction.
-
-```ts
-const CUSTODY_PLACE_KINDS: Readonly<Record<CustodyStage, readonly PlaceKindType[]>>;
 ```
 
 ### `CreateStoreTransferInput`
@@ -36277,27 +36207,6 @@ Every movement type that is not an undo.
 
 ```ts
 type ForwardMovementTypeType = Exclude<MovementTypeType, UndoMovementTypeType>;
-```
-
-### `INBOUND_CUSTODY_PLACE_KINDS`
-
-{@link CUSTODY_PLACE_KINDS} for the INBOUND ladder (`schemas/_booking-types.ts`):
-the kind of place a purchase's unit is in, per inbound key. Its own table rather
-than more rows in the outbound one, because five keys are spelled the same on
-both ladders (`quoted`, `lost`, `damaged` and the two transit keys) and mean a
-different place on each — a lost RENTED unit has been settled with the supplier
-and is nowhere, where an outbound `lost` unit is at its out-of-service record.
-A check that looked an inbound key up in the outbound table would validate it
-against the wrong place, silently; so `checkMovementContract` reads the table of
-the movement's own stored `ladder`.
-
-`damaged` is OPEN since the W2 cutover (ruling 226): a unit received broken,
-or a subrented unit marked damaged, is on a CFS shelf with its record and
-still owed to (or claimable from) the supplier. The settle moves it to
-`damaged_settled`, which is gone (`outside`), the twin of `lost_unrecovered`.
-
-```ts
-const INBOUND_CUSTODY_PLACE_KINDS: Readonly<Record<CustodyStage, readonly PlaceKindType[]>>;
 ```
 
 ### `MOVEMENT_ANNOTATION_KEYS`
@@ -36968,9 +36877,16 @@ Is `type` a returned Buy's Xero posting (ruling 282): money with no unit, which 
 
 ### `placeKindsForCustodyKey(ladder: BookingLadderType, key: CustodyStage): readonly PlaceKindType[]`
 
-The place kinds a custody key implies, from its LADDER's table —
-{@link CUSTODY_PLACE_KINDS} for outbound, {@link INBOUND_CUSTODY_PLACE_KINDS}
-for inbound. Total: every stage exists on both ladders (ruling 220).
+**The place kinds a custody key implies on a ladder** — read off the ONE
+table that states it, `CUSTODY_LADDERS[ladder].stages[key].building_place`
+(`schemas/custody-ladders.ts`, where the reasons live). Total: every stage
+exists on both ladders (ruling 220). The same spelling is a different place
+on each ladder (an inbound `held` is a CFS shelf, an outbound one a customer),
+so a reader never looks a key up without its ladder.
+
+It replaced two per-ladder tables (`CUSTODY_PLACE_KINDS`,
+`INBOUND_CUSTODY_PLACE_KINDS`), which held the same fact a third time; they
+matched the ladder table entry for entry when deleted (one-allocator Phase A).
 
 ## `@cfs/core/schemas/unit`
 
@@ -44450,15 +44366,22 @@ The breakdown buckets an offer draws from, on either ladder: a step whose slot
 other step its own `from`. The outbound check-out preps `committed` units on
 the way, the only composite today. The manager's `sourcesOf` restated it.
 
-### `custodyPlaces(type: MovementTypeType, custody: typeLiteral): CustodyPlaces | null`
+### `custodyPlaces(ladder: BookingLadderType, type: MovementTypeType, custody: typeLiteral): CustodyPlaces | null`
 
-The kind of place each end of a custody movement's lines stands in, or `null`
-when the movement writes no lines (`places: null` — a prep, a rebook).
+The kind of place each end of a custody movement's lines stands in ON ITS
+LADDER, or `null` when the movement writes no lines (`places: null`, a
+rebook or a row move).
 
-Each end is the kind its custody key implies (`CUSTODY_PLACE_KINDS`) that the
-movement's contract allows on that side: `held` is a `bookings` place for a
-rental and `outside` for a sale, and a `lost` unit stands at its
-`out-of-service` record. A flag is `locations → locations`: in place.
+Each end is the first kind its stage stands in on the ladder
+(`placeKindsForCustodyKey`, the one place table) that the movement's
+contract allows on that side: an outbound `held` is a `bookings` place for a
+rental and `outside` for a sale, an inbound `held` is a CFS shelf, and a
+`lost` unit stands at its `out-of-service` record. A flag is
+`locations → locations`: in place.
+
+Ladder-aware since one-allocator Phase A: it read the outbound table alone,
+so an inbound step threw, and api-cloudrun carried a ladder-aware copy
+(`endPlace` in `api-cloudrun/src/lib/custodyFold.ts`) beside it.
 
 ### `custodyTransitionForMovement(code: MovementKindCode, custody: typeLiteral | null, service: typeLiteral | null | undefined, bookingType: "rental" | "sale"): OutboundTransitionId | null`
 
@@ -44571,7 +44494,7 @@ table is one table (W2 C11). The arm columns carry the ladder's own
 line-type labels (`CUSTODY_LADDERS`), so the inbound table reads Subrent /
 Buy.
 
-### `isReleasingRewind(t: Pick<CustodyTransition, "transition" | "code" | "from" | "to" | "quantity">): boolean`
+### `isReleasingRewind(ladder: BookingLadderType, t: typeLiteral & Pick<CustodyTransition, "code" | "from" | "to" | "quantity">): boolean`
 
 Whether a transition is a RELEASING rewind: an undo that takes no units off
 a shelf — it adds shelf units (`check_out_undo`, a shelf loss undone), clears
@@ -44799,13 +44722,13 @@ Refused, beside everything {@link serviceMovesFor} refuses:
   `unplaced → returned_to_service` (a scheduled record resolved before it
   took effect).
 
-### `shelfNet(t: Pick<CustodyTransition, "code" | "from" | "to" | "quantity">): number`
+### `shelfNet(ladder: BookingLadderType, t: Pick<CustodyTransition, "code" | "from" | "to" | "quantity">): number`
 
-Units a custody movement puts ON shelves, net: `+1` per unit landing on a
-`locations` place, `−1` per unit leaving one, `0` for a flag in place or a
-movement with no lines. Times `quantity`.
+Units a custody step puts ON shelves on its ladder, net: `+quantity`
+landing on a `locations` place, `−quantity` leaving one, `0` for a move or
+flag between shelves or a movement with no lines.
 
-### `splitLeadingReleases(transitions: readonly T[]): typeLiteral`
+### `splitLeadingReleases(ladder: BookingLadderType, transitions: readonly T[]): typeLiteral`
 
 Split one row's transitions into the leading run of releasing rewinds and
 the rest (serial-tracking D7). The chunk folds every row's `first` before any
@@ -45150,7 +45073,7 @@ another booking's claim; `tests/custody-chain.test.ts` holds it to that.
 
 **The step that releases another booking's staged claim where it stands**,
 per ladder: the one transition out of the ladder's staging stage whose `to`
-stage stands at a CFS location (`building_place` includes `locations`) and
+stage stands at a CFS location (`placeKindsForCustodyKey` includes `locations`) and
 is in service (no out-of-service `reason`). Read BEFORE any undo rule and
 IGNORING `direction` — the outbound release, `unprep`, is an undo arm.
 
@@ -55792,8 +55715,8 @@ Db-free and side-effect-free, so the same fold runs server-side inside a
 Firestore transaction and in a test over a plain object. Document refs,
 throws and logging stay in api-cloudrun; this module only computes.
 
-The contract tables themselves (`MOVEMENT_CONTRACTS`, `CUSTODY_PLACE_KINDS`)
-live in `schemas/transaction.ts`, not here — the document schema validates
+The contract table (`MOVEMENT_CONTRACTS`) and the place each stage stands in
+(`placeKindsForCustodyKey`) live in `schemas/`, not here — the document schema validates
 against them, and schema modules cannot import utils.
 
 ### `ConsumableForward`
@@ -56163,7 +56086,7 @@ is {@link endpointServiceReason}'s answer.
 
 🔴 **Out-of-service was a PLACE for `lost` and a STATE for `damaged` before
 this axis existed, and this is still true.** A damaged unit stays on its
-shelf (`CUSTODY_PLACE_KINDS`), so reading placement alone would report a
+shelf (`placeKindsForCustodyKey`), so reading placement alone would report a
 shelf full of broken units as fully in service. The endpoint rule counts it
 at the shelf; an off-shelf unit is counted at the record; no endpoint is
 both.

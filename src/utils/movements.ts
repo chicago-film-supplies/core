@@ -11,8 +11,8 @@
  * Firestore transaction and in a test over a plain object. Document refs,
  * throws and logging stay in api-cloudrun; this module only computes.
  *
- * The contract tables themselves (`MOVEMENT_CONTRACTS`, `CUSTODY_PLACE_KINDS`)
- * live in `schemas/transaction.ts`, not here — the document schema validates
+ * The contract table (`MOVEMENT_CONTRACTS`) and the place each stage stands in
+ * (`placeKindsForCustodyKey`) live in `schemas/`, not here — the document schema validates
  * against them, and schema modules cannot import utils.
  *
  * @module
@@ -1294,7 +1294,7 @@ export function endpointServiceReason(
  *
  * 🔴 **Out-of-service was a PLACE for `lost` and a STATE for `damaged` before
  * this axis existed, and this is still true.** A damaged unit stays on its
- * shelf (`CUSTODY_PLACE_KINDS`), so reading placement alone would report a
+ * shelf (`placeKindsForCustodyKey`), so reading placement alone would report a
  * shelf full of broken units as fully in service. The endpoint rule counts it
  * at the shelf; an off-shelf unit is counted at the record; no endpoint is
  * both.

@@ -62,8 +62,10 @@ import {
   locationRole,
   MOVEMENT_CONTRACTS,
   MOVEMENT_KINDS,
+  placeKindsForCustodyKey,
 } from "../schemas/mod.ts";
 import { compareShelves, placeShelf } from "./allocation.ts";
+import { custodyPlaces } from "./custody.ts";
 import {
   finishStagedClaims,
   type StagedClaim,
@@ -78,7 +80,7 @@ import { applyMovementToLedger, type LocationPlacement, tracksStaged } from "./m
 /**
  * **The step that releases another booking's staged claim where it stands**,
  * per ladder: the one transition out of the ladder's staging stage whose `to`
- * stage stands at a CFS location (`building_place` includes `locations`) and
+ * stage stands at a CFS location (`placeKindsForCustodyKey` includes `locations`) and
  * is in service (no out-of-service `reason`). Read BEFORE any undo rule and
  * IGNORING `direction` — the outbound release, `unprep`, is an undo arm.
  *
@@ -94,8 +96,7 @@ export function releaseTransitionFor(ladder: BookingLadderType): CustodyTransiti
   const hits = CUSTODY_TRANSITION_IDS.filter((id) => {
     const t = CUSTODY_TRANSITIONS[id];
     if (t.from !== staging || !isLadderTransition(t[ladder])) return false;
-    const to = CUSTODY_LADDERS[ladder].stages[t.to];
-    return to.building_place.includes("locations") && to.reason === null;
+    return placeKindsForCustodyKey(ladder, t.to).includes("locations") && CUSTODY_LADDERS[ladder].stages[t.to].reason === null;
   });
   if (hits.length !== 1) throw new Error(`${ladder}: ${hits.length} release transitions out of "${staging}", expected one`);
   return hits[0];
@@ -333,27 +334,10 @@ function codeOf(req: CustodyStepRequest): MovementKindCode {
   return arm.movement;
 }
 
-/**
- * The place kinds of a custody step's two ends on ITS ladder, or `null` for a
- * lineless step: each end is the first place the ladder's stage stands in
- * (`CUSTODY_LADDERS[l].stages[s].building_place`) that the movement's
- * contract allows on that side. `custodyPlaces` answers per TYPE from one
- * stage → place table, which is the outbound ladder's (an inbound `held` is a
- * CFS shelf, not a customer), so the ladder's own table is read here.
- */
+/** The place kinds of a custody step's two ends on its ladder, or `null` for a lineless step. */
 function placesOf(req: CustodyStepRequest): { from: PlaceKindType; to: PlaceKindType } | null {
   const { from, to } = CUSTODY_TRANSITIONS[req.transition];
-  const places = MOVEMENT_CONTRACTS[MOVEMENT_KINDS[codeOf(req)].type].places;
-  if (places === null) return null;
-  const stages = CUSTODY_LADDERS[req.ladder].stages;
-  const pick = (stage: CustodyStage, allowed: readonly PlaceKindType[]): PlaceKindType => {
-    const kind = stages[stage].building_place.find((k) => allowed.includes(k));
-    if (kind === undefined) {
-      throw new CustodyChainError(`${req.ladder} ${req.transition}: "${codeOf(req)}" allows no place "${stage}" stands in`);
-    }
-    return kind;
-  };
-  return { from: pick(from, places.from), to: pick(to, places.to) };
+  return custodyPlaces(req.ladder, MOVEMENT_KINDS[codeOf(req)].type, { from, to });
 }
 
 /** Locations in draw order: the named one, the given firsts, then the default store first, then {@link compareShelves}. */
@@ -401,12 +385,11 @@ function othersInOrder(h: Holdings, except: (c: HoldingsClaim) => boolean): Hold
  * from the transition table and the ladder's places, never a stage name.
  */
 function landsByArrival(ladder: BookingLadderType, stage: CustodyStage): boolean {
-  const stages = CUSTODY_LADDERS[ladder].stages;
+  const atLocation = (s: CustodyStage) => placeKindsForCustodyKey(ladder, s).includes("locations");
   return CUSTODY_TRANSITION_IDS.some((id) => {
     const t = CUSTODY_TRANSITIONS[id];
     const slot = t[ladder];
-    return t.to === stage && isLadderTransition(slot) && slot.direction === "forward" &&
-      stages[t.to].building_place.includes("locations") && !stages[t.from].building_place.includes("locations");
+    return t.to === stage && isLadderTransition(slot) && slot.direction === "forward" && atLocation(t.to) && !atLocation(t.from);
   });
 }
 

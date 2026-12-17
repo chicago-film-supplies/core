@@ -12,10 +12,9 @@
  */
 import { assert, assertEquals } from "@std/assert";
 import {
-  CUSTODY_PLACE_KINDS,
   CUSTODY_STAGES,
   emptyBookingBreakdown,
-  INBOUND_CUSTODY_PLACE_KINDS,
+  placeKindsForCustodyKey,
   INBOUND_STAGE_LABELS,
   InboundBreakdownSchema,
   MOVEMENT_CONTRACTS,
@@ -44,7 +43,7 @@ Deno.test("the empty breakdown parses and has every stage at zero; a retired key
 
 Deno.test("the inbound place table is total, and owned stages are places CFS holds", () => {
   for (const k of CUSTODY_STAGES) {
-    const kinds = INBOUND_CUSTODY_PLACE_KINDS[k];
+    const kinds = placeKindsForCustodyKey("inbound", k);
     assert(kinds.length > 0, k);
   }
   // The stages a Buy REACHES and owns are somewhere in CFS (a shelf). Literal, not
@@ -52,14 +51,14 @@ Deno.test("the inbound place table is total, and owned stages are places CFS hol
   // ruling 227) and the open out-of-service stages it never reaches (ruling 225).
   for (const k of ["staged", "held", "damaged"] as const) {
     assert(stageOwned("inbound", "sale", k), `a Buy owns ${k}`);
-    assert(INBOUND_CUSTODY_PLACE_KINDS[k].includes("locations"), `${k} is owned but placed nowhere in CFS`);
+    assert(placeKindsForCustodyKey("inbound", k).includes("locations"), `${k} is owned but placed nowhere in CFS`);
   }
   // The plan stages are outside.
-  for (const k of PLAN_STAGES) assertEquals([...INBOUND_CUSTODY_PLACE_KINDS[k]], ["outside"], k);
-  // ⚠️ A shared stage can mean a different place on the two ladders: the reason
-  // for a second table. If this ever reads equal, the second table is dead weight.
+  for (const k of PLAN_STAGES) assertEquals([...placeKindsForCustodyKey("inbound", k)], ["outside"], k);
+  // ⚠️ A shared stage can mean a different place on the two ladders, which is why
+  // every place lookup takes its ladder.
   assert(
-    JSON.stringify(INBOUND_CUSTODY_PLACE_KINDS.held) !== JSON.stringify(CUSTODY_PLACE_KINDS.held),
+    JSON.stringify(placeKindsForCustodyKey("inbound", "held")) !== JSON.stringify(placeKindsForCustodyKey("outbound", "held")),
     "inbound held and outbound held now name the same place",
   );
 });
