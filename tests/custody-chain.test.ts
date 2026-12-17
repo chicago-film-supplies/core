@@ -203,11 +203,37 @@ Deno.test("custody chain - a prep takes free units, default shelf first, to the 
   }) !== null);
 });
 
-Deno.test("custody chain - a prep draws its plan entries first, preps in place when asked, and at a named shelf in place", () => {
+Deno.test("custody chain - a prep draws its plan entries first (capped at each entry), preps in place when asked, and at a named shelf in place", () => {
+  // Plan entry Shelf 2 × 2; Shelf 1 is the product default. The plan tier
+  // gives 2, then free units in shelf order give the third from Shelf 1.
+  // ⚠️ The api's allocateOutbound differs: past a short plan it re-allocates
+  // the WHOLE quantity (3 from Shelf 1). An owner question, Phase A.
   const h = holdings({ shelf: { quantity: 5 }, shelf2: { quantity: 5 } }, {}, { plans: [{ uid_booking: ORDER_B, uid_location: SHELF2, quantity: 2 }] });
-  assertEquals(planStep(h, prep(3)).steps.map(brief)[0].lines, [line(3, at(SHELF2), at(STAGE))]);
-  assertEquals(planStep(h, prep(3, { in_place: true })).steps.map(brief)[0].lines, [line(3, at(SHELF2), at(SHELF2))]);
-  assertEquals(planStep(h, prep(2, { uid_location: SHELF })).steps.map(brief)[0].lines, [line(2, at(SHELF), at(SHELF))]);
+  assertEquals(planStep(h, prep(3)).steps[0].lines, [line(2, at(SHELF2), at(STAGE)), line(1, at(SHELF), at(STAGE))]);
+  assertEquals(planStep(h, prep(3, { in_place: true })).steps[0].lines, [line(2, at(SHELF2), at(SHELF2)), line(1, at(SHELF), at(SHELF))]);
+  assertEquals(planStep(h, prep(2, { uid_location: SHELF })).steps[0].lines, [line(2, at(SHELF), at(SHELF))]);
+});
+
+Deno.test("custody chain - plan entries come off as units leave the plan, so two preps in sequence draw an entry once", () => {
+  const h = holdings({ shelf: { quantity: 5 }, shelf2: { quantity: 5 } }, {}, {
+    plans: [{ uid_booking: ORDER_B, uid_location: SHELF2, quantity: 2 }, { uid_booking: OTHER_B, uid_location: SHELF2, quantity: 1 }],
+  });
+  const first = planStep(h, prep(1));
+  assertEquals(first.steps[0].lines, [line(1, at(SHELF2), at(STAGE))]);
+  assertEquals(first.holdings.plans, [
+    { uid_booking: ORDER_B, uid_location: SHELF2, quantity: 1 },
+    { uid_booking: OTHER_B, uid_location: SHELF2, quantity: 1 },
+  ]);
+  const second = planStep(first.holdings, prep(2));
+  // One unit left on the entry, then the default shelf: the spent unit is not drawn through the entry again.
+  assertEquals(second.steps[0].lines, [line(1, at(SHELF2), at(STAGE)), line(1, at(SHELF), at(STAGE))]);
+  assertEquals(second.holdings.plans, [{ uid_booking: OTHER_B, uid_location: SHELF2, quantity: 1 }]);
+  // A prep drawn elsewhere still comes off the plan: the units left `committed` either way.
+  const named = planStep(h, prep(1, { uid_location: SHELF }));
+  assertEquals(named.holdings.plans.filter((p) => p.uid_booking === ORDER_B), [{ uid_booking: ORDER_B, uid_location: SHELF2, quantity: 1 }]);
+  // The input is untouched.
+  assertEquals(h.plans.length, 2);
+  assertEquals(h.plans[0].quantity, 2);
 });
 
 Deno.test("custody chain - a prep short of free units puts away received units in place, then un-preps another order's, then reports the rest (rulings 2 and 6)", () => {
@@ -335,4 +361,160 @@ Deno.test("custody chain - a step off a stage an arrival lands on (a check-in un
   // An inbound send-back off Stocked was put there by a put-away, not an arrival: default shelf first.
   const sendBack = planStep(h, prep(3, { ladder: "inbound", transition: "held_to_ended", uid_booking: PURCHASE_B }));
   assertEquals(sendBack.steps.at(-1)!.lines, [line(3, at(SHELF), null)]);
+});
+
+// ── Off the chain: steps at an out-of-service record ───────────────
+
+const REC = fid("oos1");
+const atRec = { collection: "out-of-service" as const, uid: REC };
+
+interface OffChainCase {
+  ladder: "outbound" | "inbound";
+  transition: CustodyStepRequest["transition"];
+  line_type?: "rental" | "sale";
+  journal?: CustodyStepRequest["journal"];
+  /** Hand-written: the step's own lines. */
+  lines: MovementLineType[];
+  /** Hand-written: the record's flagged sites afterwards, as `uid_location → quantity`. */
+  flagged: Record<string, number>;
+}
+
+/**
+ * Shelf 1 holds 4, of which 2 are flagged by REC; Shelf 2 holds 2; Staging
+ * (the arrival location) holds 3. Every step moves 2. `booking` is the
+ * ladder's booking endpoint.
+ */
+function offChainHoldings(): Holdings {
+  return holdings({ shelf: { quantity: 4, oos: 2 }, shelf2: { quantity: 2 }, stage: { quantity: 3 } }, {}, {
+    flagged: [{ uid_record: REC, uid_location: SHELF, quantity: 2 }],
+  });
+}
+
+function offChainCases(): OffChainCase[] {
+  const ob = { collection: "bookings" as const, uid: ORDER_B };
+  const outbound = (transition: OffChainCase["transition"], lines: MovementLineType[], flagged: Record<string, number>, journal?: OffChainCase["journal"]): OffChainCase => ({
+    ladder: "outbound",
+    transition,
+    lines,
+    flagged,
+    journal,
+  });
+  const inbound = (transition: OffChainCase["transition"], lines: MovementLineType[], flagged: Record<string, number>, journal?: OffChainCase["journal"]): OffChainCase => ({
+    ladder: "inbound",
+    transition,
+    lines,
+    flagged,
+    journal,
+  });
+  const onShelf = [line(2, at(SHELF), at(SHELF))];
+  return [
+    // A reclassify moves the record's units in place; the record keeps them.
+    outbound("damaged_to_cleaning", onShelf, { [SHELF]: 2 }),
+    outbound("damaged_to_maintenance", onShelf, { [SHELF]: 2 }),
+    outbound("cleaning_to_damaged", onShelf, { [SHELF]: 2 }),
+    outbound("cleaning_to_maintenance", onShelf, { [SHELF]: 2 }),
+    outbound("maintenance_to_cleaning", onShelf, { [SHELF]: 2 }),
+    outbound("maintenance_to_damaged", onShelf, { [SHELF]: 2 }),
+    // A clear back to Returned, in place; the record lets them go.
+    outbound("damaged_to_ended", onShelf, {}),
+    outbound("cleaning_to_ended", onShelf, {}),
+    outbound("maintenance_to_ended", onShelf, {}),
+    // A mark undone: the record's units back to the customer.
+    outbound("damaged_to_held", [line(2, at(SHELF), ob)], {}),
+    outbound("cleaning_to_held", [line(2, at(SHELF), ob)], {}),
+    outbound("maintenance_to_held", [line(2, at(SHELF), ob)], {}),
+    // A flag off Returned: free units, the arrival location first, flagged in place.
+    outbound("ended_to_damaged", [line(2, at(STAGE), at(STAGE))], { [SHELF]: 2, [STAGE]: 2 }),
+    outbound("ended_to_cleaning", [line(2, at(STAGE), at(STAGE))], { [SHELF]: 2, [STAGE]: 2 }),
+    outbound("ended_to_maintenance", [line(2, at(STAGE), at(STAGE))], { [SHELF]: 2, [STAGE]: 2 }),
+    // A mark off the customer: lands on the arrival location, flagged there.
+    outbound("held_to_damaged", [line(2, ob, at(STAGE))], { [SHELF]: 2, [STAGE]: 2 }),
+    outbound("held_to_cleaning", [line(2, ob, at(STAGE))], { [SHELF]: 2, [STAGE]: 2 }),
+    outbound("held_to_maintenance", [line(2, ob, at(STAGE))], { [SHELF]: 2, [STAGE]: 2 }),
+    // A loss: the units stand AT the record, never flagged on a shelf.
+    outbound("ended_to_lost", [line(2, at(STAGE), atRec)], { [SHELF]: 2 }),
+    outbound("held_to_lost", [line(2, ob, atRec)], { [SHELF]: 2 }),
+    outbound("lost_to_held", [line(2, atRec, ob)], { [SHELF]: 2 }),
+    // A loss off Returned undone: back where the loss took them from, else placeShelf.
+    outbound("lost_to_ended", [line(2, atRec, at(SHELF2))], { [SHELF]: 2 }, [{ lines: [line(2, at(SHELF2), atRec)] }]),
+    outbound("lost_to_ended", [line(2, atRec, at(SHELF))], { [SHELF]: 2 }),
+    // Inbound: a flagged hire or Buy unit settled back to the supplier.
+    inbound("damaged_to_damaged_settled", [line(2, at(SHELF), null)], {}),
+    inbound("cleaning_to_ended", [line(2, at(SHELF), null)], {}),
+    inbound("maintenance_to_ended", [line(2, at(SHELF), null)], {}),
+    // …and undone: the units come back flagged, where they left or on placeShelf.
+    inbound("damaged_settled_to_damaged", [line(2, null, at(SHELF2))], { [SHELF]: 2, [SHELF2]: 2 }, [{ lines: [line(2, at(SHELF2), null)] }]),
+    inbound("damaged_settled_to_damaged", [line(2, null, at(SHELF))], { [SHELF]: 4 }),
+    inbound("ended_to_cleaning", [line(2, null, at(SHELF))], { [SHELF]: 4 }),
+    inbound("ended_to_maintenance", [line(2, null, at(SHELF))], { [SHELF]: 4 }),
+    // A received unit's flag cleared: in place, a received claim again.
+    inbound("damaged_to_staged", onShelf, {}),
+    // A lost hire settled, and undone: record ↔ supplier.
+    inbound("lost_to_lost_unrecovered", [line(2, atRec, null)], { [SHELF]: 2 }),
+    inbound("lost_unrecovered_to_lost", [line(2, null, atRec)], { [SHELF]: 2 }),
+  ];
+}
+
+Deno.test("custody chain - every step at an out-of-service record, both ladders: lines, the record's sites, and a buildable result", async (t) => {
+  for (const c of offChainCases()) {
+    await t.step(`${c.ladder} ${c.transition}${c.journal ? " (journal)" : ""}`, () => {
+      const h = offChainHoldings();
+      const plan = planStep(h, prep(2, {
+        ladder: c.ladder,
+        transition: c.transition,
+        line_type: c.line_type ?? "rental",
+        uid_booking: c.ladder === "outbound" ? ORDER_B : PURCHASE_B,
+        uid_record: REC,
+        journal: c.journal,
+      }));
+      assertEquals(plan.shortage, 0);
+      assertEquals(plan.steps.length, 1);
+      assertEquals(plan.steps[0].lines, c.lines);
+      assertEquals(plan.steps[0].quantity, 2);
+      assertEquals(Object.fromEntries(plan.holdings.flagged.map((f) => [f.uid_location, f.quantity])), c.flagged);
+      // The folded ledger, claims and sites agree with each other.
+      assert(buildHoldings({ ledger: plan.holdings.ledger, claims: plan.holdings.claims, flagged: plan.holdings.flagged }) !== null);
+    });
+  }
+});
+
+Deno.test("custody chain - an inbound receive flag flags a received claim in place, and its undo makes it a claim again", () => {
+  const h = holdings({ shelf: { quantity: 1 }, stage: { quantity: 3 } }, { inbound: [claim(PURCHASE_B, ROW, STAGE, 3)] });
+  const flag = planStep(h, prep(2, { ladder: "inbound", transition: "staged_to_damaged", uid_booking: PURCHASE_B, uid_record: REC }));
+  assertEquals(flag.steps.map(brief), [{
+    code: "receive_flag",
+    uid_booking: PURCHASE_B,
+    quantity: 2,
+    lines: [line(2, at(STAGE), at(STAGE))],
+    release: false,
+  }]);
+  assertEquals(flag.holdings.claims, [{ ...claim(PURCHASE_B, ROW, STAGE, 1), ladder: "inbound" }]);
+  assertEquals(flag.holdings.flagged, [{ uid_record: REC, uid_location: STAGE, quantity: 2 }]);
+  const back = planStep(flag.holdings, prep(2, { ladder: "inbound", transition: "damaged_to_staged", uid_booking: PURCHASE_B, uid_record: REC }));
+  assertEquals(back.holdings.claims, [{ ...claim(PURCHASE_B, ROW, STAGE, 3), ladder: "inbound" }]);
+  assertEquals(back.holdings.flagged, []);
+});
+
+Deno.test("custody chain - a step at a record refuses without it, and takes only that record's flagged units", () => {
+  const h = holdings({ shelf: { quantity: 4, oos: 3 } }, {}, {
+    flagged: [{ uid_record: REC, uid_location: SHELF, quantity: 1 }, { uid_record: fid("oos2"), uid_location: SHELF, quantity: 2 }],
+  });
+  assertThrows(() => planStep(h, prep(1, { transition: "damaged_to_ended" })), CustodyChainError, "needs its out-of-service record");
+  assertThrows(() => planStep(h, prep(1, { transition: "held_to_lost" })), CustodyChainError, "needs its out-of-service record");
+  const req = prep(2, { transition: "damaged_to_ended", uid_record: REC });
+  assertEquals(stepCapacity(h, req), 1);
+  assertEquals(planStep(h, req).shortage, 1);
+  // A record cannot flag more than the ledger holds out of service.
+  assertThrows(
+    () => holdings({ shelf: { quantity: 4, oos: 1 } }, {}, { flagged: [{ uid_record: REC, uid_location: SHELF, quantity: 2 }] }),
+    CustodyChainError,
+    "the records flag 2, the ledger 1",
+  );
+});
+
+Deno.test("custody chain - a lineless step (a mark on a sold unit) moves no unit and takes nothing", () => {
+  const h = holdings({ shelf: { quantity: 1 } });
+  const plan = planStep(h, prep(2, { transition: "held_to_damaged", line_type: "sale" }));
+  assertEquals(plan.steps.map(brief), [{ code: "sale_damaged", uid_booking: ORDER_B, quantity: 2, lines: [], release: false }]);
+  assertEquals(stepCapacity(h, prep(2, { transition: "held_to_damaged", line_type: "sale" })), null);
 });

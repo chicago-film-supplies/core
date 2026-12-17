@@ -779,7 +779,10 @@ function foldRosterBoundary(next: RosterUnits, m: RosterMovement, once: (n: numb
  * | `out-of-service/R`    | `away` at R                                            |
  * | `locations/L`         | `prepped` on the booking if custody lands in `staged`; else `shelf` at L, flagged by the arrival's flag and the record in `sources[]` |
  *
- * `prep` and `unprep` move nothing physically and have no lines: a prep turns
+ * `prep` and `unprep` carry lines, as their contracts say (`stage` / `unstage`,
+ * `locations → locations`): every prep writes one since shelf-free-count, an
+ * in-place one as `L → L`, and they fold through the table above. A LINELESS
+ * prep or unprep — journal written before then — still folds: a prep turns
  * an unflagged shelf unit `prepped` where it stands, and an unprep puts it
  * back. `rebook_out` / `rebook_in` have no lines either: an `out` unit stays at
  * the customer and moves from one booking to another, and a terminal one moves

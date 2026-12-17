@@ -44921,6 +44921,7 @@ interface CustodyChainStep {
   ladder: BookingLadderType | null;
   uid_booking: string | null;
   path_source_item: string[] | null;
+  uid_record: string | null;
   quantity: number;
   lines: MovementLineType[];
   custody: typeLiteral | null;
@@ -44964,6 +44965,7 @@ interface CustodyStepRequest {
   uid_store: string;
   uid_location?: string | null;
   in_place?: boolean;
+  uid_record?: string | null;
   journal?: ReadonlyArray<typeLiteral>;
   units?: number[];
 }
@@ -44979,6 +44981,7 @@ interface Holdings {
   ledger: InventoryLedger;
   claims: HoldingsClaim[];
   plans: HoldingsPlanEntry[];
+  flagged: HoldingsFlag[];
   arrival: Record<string, string | null>;
   placements: Record<string, LocationPlacement>;
   booking_order: string[];
@@ -44995,6 +44998,20 @@ interface HoldingsClaim {
 }
 ```
 
+### `HoldingsFlag`
+
+An out-of-service record's FLAGGED units at one location: on the shelf, out
+of service, and that record's. The caller derives them from the journal
+(api-cloudrun's `flaggedShelves`), never from the record's `stores[]`.
+
+```ts
+interface HoldingsFlag {
+  uid_record: string;
+  uid_location: string;
+  quantity: number;
+}
+```
+
 ### `HoldingsInput`
 
 What {@link buildHoldings} reads.
@@ -45004,6 +45021,7 @@ interface HoldingsInput {
   ledger: InventoryLedger;
   claims: readonly HoldingsClaim[];
   plans?: readonly HoldingsPlanEntry[];
+  flagged?: readonly HoldingsFlag[];
   arrival?: Readonly<Record<string, string | null>>;
   placements?: Readonly<Record<string, LocationPlacement>>;
   booking_order?: readonly string[];
@@ -45060,8 +45078,8 @@ then its own movement, the units nothing could supply, and the NEW holdings.
 - Taking another booking's claim emits that booking's release
   ({@link releaseTransitionFor}) in place, `L → L`, before the step's own
   movement.
-- A step that takes nothing off a location (an arrival, a lineless step)
-  takes nothing from the holdings.
+- A step that takes nothing off a location (an arrival, a loss off the
+  customer, a lineless step) takes nothing from the holdings.
 
 ### `releaseMovement(ladder: BookingLadderType): MovementKindCode`
 
@@ -65041,7 +65059,10 @@ and a reversal (lines negated, type kept) folds correctly:
 | `out-of-service/R`    | `away` at R                                            |
 | `locations/L`         | `prepped` on the booking if custody lands in `staged`; else `shelf` at L, flagged by the arrival's flag and the record in `sources[]` |
 
-`prep` and `unprep` move nothing physically and have no lines: a prep turns
+`prep` and `unprep` carry lines, as their contracts say (`stage` / `unstage`,
+`locations → locations`): every prep writes one since shelf-free-count, an
+in-place one as `L → L`, and they fold through the table above. A LINELESS
+prep or unprep — journal written before then — still folds: a prep turns
 an unflagged shelf unit `prepped` where it stands, and an unprep puts it
 back. `rebook_out` / `rebook_in` have no lines either: an `out` unit stays at
 the customer and moves from one booking to another, and a terminal one moves

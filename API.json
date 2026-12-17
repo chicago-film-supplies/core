@@ -21575,7 +21575,7 @@
         {
           "kind": "interface",
           "name": "CustodyChainStep",
-          "declaration": "interface CustodyChainStep {\n  code: MovementKindCode;\n  ladder: BookingLadderType | null;\n  uid_booking: string | null;\n  path_source_item: string[] | null;\n  quantity: number;\n  lines: MovementLineType[];\n  custody: typeLiteral | null;\n  release: boolean;\n}",
+          "declaration": "interface CustodyChainStep {\n  code: MovementKindCode;\n  ladder: BookingLadderType | null;\n  uid_booking: string | null;\n  path_source_item: string[] | null;\n  uid_record: string | null;\n  quantity: number;\n  lines: MovementLineType[];\n  custody: typeLiteral | null;\n  release: boolean;\n}",
           "doc": "One movement a plan asks the writer to scaffold, and nothing it already knows."
         },
         {
@@ -21593,13 +21593,13 @@
         {
           "kind": "interface",
           "name": "CustodyStepRequest",
-          "declaration": "interface CustodyStepRequest {\n  kind: \"custody\";\n  ladder: BookingLadderType;\n  transition: CustodyTransitionId;\n  line_type: BookingTypeType;\n  uid_booking: string;\n  path_source_item: string[];\n  quantity: number;\n  uid_store: string;\n  uid_location?: string | null;\n  in_place?: boolean;\n  journal?: ReadonlyArray<typeLiteral>;\n  units?: number[];\n}",
+          "declaration": "interface CustodyStepRequest {\n  kind: \"custody\";\n  ladder: BookingLadderType;\n  transition: CustodyTransitionId;\n  line_type: BookingTypeType;\n  uid_booking: string;\n  path_source_item: string[];\n  quantity: number;\n  uid_store: string;\n  uid_location?: string | null;\n  in_place?: boolean;\n  uid_record?: string | null;\n  journal?: ReadonlyArray<typeLiteral>;\n  units?: number[];\n}",
           "doc": "A custody step on one booking row."
         },
         {
           "kind": "interface",
           "name": "Holdings",
-          "declaration": "interface Holdings {\n  ledger: InventoryLedger;\n  claims: HoldingsClaim[];\n  plans: HoldingsPlanEntry[];\n  arrival: Record<string, string | null>;\n  placements: Record<string, LocationPlacement>;\n  booking_order: string[];\n}",
+          "declaration": "interface Holdings {\n  ledger: InventoryLedger;\n  claims: HoldingsClaim[];\n  plans: HoldingsPlanEntry[];\n  flagged: HoldingsFlag[];\n  arrival: Record<string, string | null>;\n  placements: Record<string, LocationPlacement>;\n  booking_order: string[];\n}",
           "doc": "**One product's units, read from stored documents** (decision A1). Plain\ndata, so a caller can hold, log or compare it."
         },
         {
@@ -21610,8 +21610,14 @@
         },
         {
           "kind": "interface",
+          "name": "HoldingsFlag",
+          "declaration": "interface HoldingsFlag {\n  uid_record: string;\n  uid_location: string;\n  quantity: number;\n}",
+          "doc": "An out-of-service record's FLAGGED units at one location: on the shelf, out\nof service, and that record's. The caller derives them from the journal\n(api-cloudrun's `flaggedShelves`), never from the record's `stores[]`."
+        },
+        {
+          "kind": "interface",
           "name": "HoldingsInput",
-          "declaration": "interface HoldingsInput {\n  ledger: InventoryLedger;\n  claims: readonly HoldingsClaim[];\n  plans?: readonly HoldingsPlanEntry[];\n  arrival?: Readonly<Record<string, string | null>>;\n  placements?: Readonly<Record<string, LocationPlacement>>;\n  booking_order?: readonly string[];\n}",
+          "declaration": "interface HoldingsInput {\n  ledger: InventoryLedger;\n  claims: readonly HoldingsClaim[];\n  plans?: readonly HoldingsPlanEntry[];\n  flagged?: readonly HoldingsFlag[];\n  arrival?: Readonly<Record<string, string | null>>;\n  placements?: Readonly<Record<string, LocationPlacement>>;\n  booking_order?: readonly string[];\n}",
           "doc": "What {@link buildHoldings} reads."
         },
         {
@@ -21646,7 +21652,7 @@
           "kind": "function",
           "name": "planStep",
           "signature": "planStep(holdings: Holdings, req: CustodyChainStepRequest): CustodyStepPlan",
-          "doc": "**Plan one step** over `holdings` (decisions A2–A4). Pure and synchronous:\nno Firestore, no clock, no platform. Returns the releases the step caused,\nthen its own movement, the units nothing could supply, and the NEW holdings.\n\n- Taking another booking's claim emits that booking's release\n  ({@link releaseTransitionFor}) in place, `L → L`, before the step's own\n  movement.\n- A step that takes nothing off a location (an arrival, a lineless step)\n  takes nothing from the holdings.",
+          "doc": "**Plan one step** over `holdings` (decisions A2–A4). Pure and synchronous:\nno Firestore, no clock, no platform. Returns the releases the step caused,\nthen its own movement, the units nothing could supply, and the NEW holdings.\n\n- Taking another booking's claim emits that booking's release\n  ({@link releaseTransitionFor}) in place, `L → L`, before the step's own\n  movement.\n- A step that takes nothing off a location (an arrival, a loss off the\n  customer, a lineless step) takes nothing from the holdings.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -32295,7 +32301,7 @@
           "kind": "function",
           "name": "foldRosterUnits",
           "signature": "foldRosterUnits(roster: RosterUnits, m: RosterMovement): RosterUnits",
-          "doc": "Fold one movement's units into a product's roster, returning the NEW map\n(the input is not mutated, so a rejected group member's fold rolls back by\ndropping the result).\n\nThe one author of roster state: api-cloudrun's ledger writer runs it for\nevery movement it applies, and `audit-unit-replay` runs it over the whole\njournal and diffs against the stored roster\n(`api-cloudrun/.claude/plans/serial-tracking.md` D5). A movement naming no\nunits leaves the roster untouched.\n\nDriven by each line's places, so it needs no knowledge of the movement type\nand a reversal (lines negated, type kept) folds correctly:\n\n| line `to`             | the unit becomes                                       |\n|-----------------------|--------------------------------------------------------|\n| `null` (outside)      | removed — the number is no longer active               |\n| `bookings/B`          | `out` on B                                             |\n| `out-of-service/R`    | `away` at R                                            |\n| `locations/L`         | `prepped` on the booking if custody lands in `staged`; else `shelf` at L, flagged by the arrival's flag and the record in `sources[]` |\n\n`prep` and `unprep` move nothing physically and have no lines: a prep turns\nan unflagged shelf unit `prepped` where it stands, and an unprep puts it\nback. `rebook_out` / `rebook_in` have no lines either: an `out` unit stays at\nthe customer and moves from one booking to another, and a terminal one moves\nnothing (see `foldRebook`).\n`enroll` / `unenroll` have IN-PLACE lines and open or close the roster's\ninterval: an enroll places units where they stand, an unenroll retires them\n(see `foldRosterBoundary`), so the roster is the fold of its journal from an\nEMPTY map.\n\nEvery unit must be where the line's `from` side says — absent for a unit\ncoming in, `out` on the booking (or `unattributed_out`) for one coming back,\non the shelf with the expected flag, and so on. Anything else throws\n{@link RosterFoldError}.",
+          "doc": "Fold one movement's units into a product's roster, returning the NEW map\n(the input is not mutated, so a rejected group member's fold rolls back by\ndropping the result).\n\nThe one author of roster state: api-cloudrun's ledger writer runs it for\nevery movement it applies, and `audit-unit-replay` runs it over the whole\njournal and diffs against the stored roster\n(`api-cloudrun/.claude/plans/serial-tracking.md` D5). A movement naming no\nunits leaves the roster untouched.\n\nDriven by each line's places, so it needs no knowledge of the movement type\nand a reversal (lines negated, type kept) folds correctly:\n\n| line `to`             | the unit becomes                                       |\n|-----------------------|--------------------------------------------------------|\n| `null` (outside)      | removed — the number is no longer active               |\n| `bookings/B`          | `out` on B                                             |\n| `out-of-service/R`    | `away` at R                                            |\n| `locations/L`         | `prepped` on the booking if custody lands in `staged`; else `shelf` at L, flagged by the arrival's flag and the record in `sources[]` |\n\n`prep` and `unprep` carry lines, as their contracts say (`stage` / `unstage`,\n`locations → locations`): every prep writes one since shelf-free-count, an\nin-place one as `L → L`, and they fold through the table above. A LINELESS\nprep or unprep — journal written before then — still folds: a prep turns\nan unflagged shelf unit `prepped` where it stands, and an unprep puts it\nback. `rebook_out` / `rebook_in` have no lines either: an `out` unit stays at\nthe customer and moves from one booking to another, and a terminal one moves\nnothing (see `foldRebook`).\n`enroll` / `unenroll` have IN-PLACE lines and open or close the roster's\ninterval: an enroll places units where they stand, an unenroll retires them\n(see `foldRosterBoundary`), so the roster is the fold of its journal from an\nEMPTY map.\n\nEvery unit must be where the line's `from` side says — absent for a unit\ncoming in, `out` on the booking (or `unattributed_out`) for one coming back,\non the shelf with the expected flag, and so on. Anything else throws\n{@link RosterFoldError}.",
           "paramTags": [],
           "returnsTag": null
         },
