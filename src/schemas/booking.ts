@@ -626,7 +626,12 @@ export interface BulkBookingUpdateResponseType {
   prepped_elsewhere?: PreppedElsewhereType[];
   /** See {@link UnprocessedReceiptType}. Absent when no step rode a put-away. */
   unprocessed_receipts?: UnprocessedReceiptType[];
-  /** See {@link PutAwayWithoutShelfType}. Absent when every ridden put-away found a shelf. */
+  /**
+   * See {@link PutAwayWithoutShelfType}. ⚠️ RETIRED, never emitted: a ridden
+   * put-away is in place since one-allocator Phase B (owner ruling 2), so it
+   * needs no shelf. Kept optional until the manager stops reading it, then
+   * deleted (readers stop first).
+   */
   put_away_without_shelf?: PutAwayWithoutShelfType[];
 }
 
@@ -862,7 +867,12 @@ export interface UpdateBookingResponseType {
   prepped_elsewhere?: PreppedElsewhereType[];
   /** See {@link UnprocessedReceiptType}. Absent when the step rode no put-away. */
   unprocessed_receipts?: UnprocessedReceiptType[];
-  /** See {@link PutAwayWithoutShelfType}. Absent when every ridden put-away found a shelf. */
+  /**
+   * See {@link PutAwayWithoutShelfType}. ⚠️ RETIRED, never emitted: a ridden
+   * put-away is in place since one-allocator Phase B (owner ruling 2), so it
+   * needs no shelf. Kept optional until the manager stops reading it, then
+   * deleted (readers stop first).
+   */
   put_away_without_shelf?: PutAwayWithoutShelfType[];
 }
 
