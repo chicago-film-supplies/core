@@ -38,7 +38,9 @@ import {
 } from "../src/schemas/mod.ts";
 import { fullBookingBreakdown } from "../src/utils/bookings.ts";
 import { custodyActionsFor, type CustodyBooking, custodyOfferSources } from "../src/utils/custody.ts";
-import { custodyOffers, type OfferJournalMovement } from "../src/utils/custody-offers.ts";
+import { custodyOffers, type LadderOffer, type OfferJournalMovement } from "../src/utils/custody-offers.ts";
+import type { Holdings } from "../src/utils/custody-chain.ts";
+import { claim, holdings, ORDER_B, OTHER_B, PURCHASE_B, ROW, SHELF2, STAGE, STORE } from "./helpers/holdings.ts";
 import {
   loadCustodyBaseline,
   type OutboundCell,
@@ -448,11 +450,17 @@ Deno.test("custodyOffers carries a serialized row's units across a row move that
 
 // ── C18: marks and returns on a hire (rulings 319, 322, 326) ──
 
-Deno.test("custodyOffers (inbound) caps a mark and a send-back at the shelf's in-service units, and nothing else", () => {
-  // 5 on the hire, 2 of them in service on the shelf (3 are out with a customer), 1 damaged, 1 in cleaning.
+// ── The holdings bound an offer (one-allocator decision A7) ──
+
+/** The offer list's holdings for `uid_booking`'s row `ROW` in `STORE`. */
+const capBy = (h: Holdings, uid_booking: string) => ({ uid: uid_booking, ctx: { holdings: h, path_source_item: ROW, uid_store: STORE } });
+const maxes = (offers: readonly LadderOffer[]) => new Map(offers.map((o) => [o.key, o.max]));
+
+Deno.test("custodyOffers (inbound) caps a mark and a send-back at the holdings' in-service units, and not a step off a record", () => {
+  // 5 on the hire: 3 out with a customer, 2 in service on the shelf, 1 damaged and 1 in cleaning flagged there.
   const breakdown = { ...emptyBookingBreakdown(), held: 5, damaged: 1, cleaning: 1 };
-  const offers = custodyOffers("inbound", { type: "rental", breakdown }, [], { canStage: true, shelfUnits: 2 });
-  assertEquals(new Map(offers.map((o) => [o.transition, o.max])), new Map([
+  const { uid, ctx } = capBy(holdings({ shelf: { quantity: 4, oos: 2 } }), PURCHASE_B);
+  assertEquals(maxes(custodyOffers("inbound", { uid, type: "rental", breakdown }, [], { canStage: true, holdings: ctx })), new Map([
     ["held_to_ended", 2],
     ["held_to_lost", 2],
     ["held_to_damaged", 2],
@@ -461,11 +469,48 @@ Deno.test("custodyOffers (inbound) caps a mark and a send-back at the shelf's in
     ["held_to_maintenance", 2],
     ["damaged_to_damaged_settled", 1],
   ]));
-  // Nothing on the shelf: only the flagged units can go back.
+  // Nothing in service: only the flagged units can go back.
+  const none = capBy(holdings({ shelf: { quantity: 2, oos: 2 } }), PURCHASE_B);
   assertEquals(
-    custodyOffers("inbound", { type: "rental", breakdown }, [], { canStage: true, shelfUnits: 0 }).map((o) => o.transition).sort(),
+    custodyOffers("inbound", { uid, type: "rental", breakdown }, [], { canStage: true, holdings: none.ctx }).map((o) => o.transition).sort(),
     ["cleaning_to_ended", "damaged_to_damaged_settled"],
   );
+  // No holdings, no cap: the server re-checks.
+  assertEquals(custodyOffers("inbound", { uid, type: "rental", breakdown }, [], { canStage: true }).find((o) => o.transition === "held_to_ended")?.max, 5);
+});
+
+Deno.test("custodyOffers (inbound) counts another order's prepped units in a send-back's cap: the send-back un-preps them (ruling 6, R5)", () => {
+  // 1 free on the shelf, 1 prepped by another order at staging. The old cap (in-service units off staging) read 1.
+  const h = holdings({ shelf: { quantity: 1 }, stage: { quantity: 1 } }, { outbound: [claim(OTHER_B, ROW, STAGE, 1)] });
+  const { uid, ctx } = capBy(h, PURCHASE_B);
+  const offers = custodyOffers("inbound", { uid, type: "rental", breakdown: { ...emptyBookingBreakdown(), held: 5 } }, [], { canStage: true, holdings: ctx });
+  assertEquals(offers.find((o) => o.transition === "held_to_ended")?.max, 2);
+});
+
+Deno.test("custodyOffers (outbound) caps a prep at what it could stage, and a check-out at its claims plus what its prep would stage", () => {
+  // The row: 3 committed, 2 prepped at staging. On the shelves: 1 free, 1 prepped by another order.
+  const h = holdings(
+    { shelf: { quantity: 1 }, shelf2: { quantity: 1 }, stage: { quantity: 2 } },
+    { outbound: [claim(ORDER_B, ROW, STAGE, 2), claim(OTHER_B, ROW, SHELF2, 1)] },
+  );
+  const { uid, ctx } = capBy(h, ORDER_B);
+  const booking = { uid, type: "rental" as const, breakdown: fullBookingBreakdown({ committed: 3, staged: 2 }) };
+  const capped = maxes(custodyOffers("outbound", booking, [], { canStage: true, holdings: ctx }));
+  // A prep: the free unit, then the other order's by its un-prep. Never the row's own 2 (they are staged already).
+  assertEquals(capped.get("committed_to_staged"), 2);
+  // A check-out: its 2 claims, plus the 2 its prep would stage. Not 2 + the prep's own capacity counted again.
+  assertEquals(capped.get("staged_to_held"), 4);
+  const open = maxes(custodyOffers("outbound", booking, [], { canStage: true }));
+  assertEquals([open.get("committed_to_staged"), open.get("staged_to_held")], [3, 5]);
+});
+
+Deno.test("custodyOffers (outbound) caps a movement undo at the holdings: a check-in undo cannot take back flagged units", () => {
+  // 3 checked in; 2 of them since flagged out of service on the shelf.
+  const journal = [mv(1, "committed", "staged", 3), mv(2, "staged", "held", 3), mv(3, "held", "ended", 3)];
+  const booking = { type: "rental" as const, breakdown: fullBookingBreakdown({ ended: 3 }) };
+  const { uid, ctx } = capBy(holdings({ shelf: { quantity: 3, oos: 2 } }), ORDER_B);
+  assertEquals(undos(custodyOffers("outbound", { ...booking, uid }, journal, { canStage: true, holdings: ctx, unflaggedReturned: 1 })), [["ended_to_held:m3", 1]]);
+  assertEquals(undos(custodyOffers("outbound", booking, journal, { canStage: true, unflaggedReturned: 1 })), [["ended_to_held:m3", 3]]);
 });
 
 Deno.test("custodyOffers (inbound) offers a mark's undo up to its open records, and a return's undo by movement", () => {

@@ -14,6 +14,7 @@ import {
   type CustodyStepRequest,
   freeAt,
   type Holdings,
+  inServiceUnits,
   planStep,
   releaseTransitionFor,
   releaseMovement,
@@ -196,6 +197,16 @@ Deno.test("custody chain - a prep short of free units puts away received units i
   ]);
   // Every unit is now ORDER_B's claim at staging; nothing else is claimed.
   assertEquals(plan.holdings.claims, [{ ...claim(ORDER_B, ROW, STAGE, 7), ladder: "outbound" }]);
+});
+
+Deno.test("custody chain - inServiceUnits: free units plus every claim, never a flagged unit", () => {
+  // Shelf 1: 4, 1 flagged, 1 another order's. Staging: 2 received. Shelf 2: 1 flagged.
+  const h = holdings(
+    { shelf: { quantity: 4, oos: 1 }, shelf2: { quantity: 1, oos: 1 }, stage: { quantity: 2 } },
+    { outbound: [claim(OTHER_B, ROW, SHELF, 1)], inbound: [claim(PURCHASE_B, ROW, STAGE, 2)] },
+  );
+  // 2 free on Shelf 1 + 1 claimed there + 2 received at staging.
+  assertEquals(inServiceUnits(h), 5);
 });
 
 Deno.test("custody chain - a prep never takes its own row's claims: releasing them would only put them back", () => {

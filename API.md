@@ -45090,6 +45090,14 @@ Free units at a location: `quantity − quantity_out_of_service − Σ claims`,
 the same number as `freeBreakdown` there, read from the parts. `0` for a
 location the ledger does not list.
 
+### `inServiceUnits(h: Holdings): number`
+
+Units IN SERVICE on the product's locations: free units plus every staged
+claim, both ladders, the base any decrease off the shelves draws from (it
+takes free units, then releases claims). A `shelf_bound` step whose own
+movement carries no lines (a mark on a hire, ruling 322) is bounded by it:
+{@link stepCapacity} has no locations to read for it.
+
 ### `planStep(holdings: Holdings, req: CustodyChainStepRequest): CustodyStepPlan`
 
 **Plan one step** over `holdings` (decisions A2–A4). Pure and synchronous:
@@ -45145,11 +45153,26 @@ Every number comes off a slot field:
 | slot | the offer's `max` |
 |---|---|
 | `wire_allowed: false` | not offered: the step is made elsewhere |
-| `shelf_bound` | units at `from`, at most the in-service units on the shelf (`ctx.shelfUnits`) |
 | a forward step into staging or the holder (`gatedByStaging`) | `0` unless the context opens staging |
 | `flag_bound: "consumes"` | the unflagged units at `from` |
 | `draws_through` | units at `from` plus units at the drawn-through step's `from` |
 | otherwise | units at `from` |
+
+🔴 **Then the holdings bound it** (one-allocator decision A7): given
+`ctx.holdings`, every offer whose step takes units off a location, forward
+or undo, is capped at `stepCapacity` (`utils/custody-chain.ts`), the number
+the clamp and the plan read, so the menu, the clamp and the plan cannot
+disagree. A `draws_through` step's drawn-through units are PLANNED first
+(`planStep`) and the step is capped on the holdings that plan leaves: a
+check-out takes what its prep would stage, never the prep's capacity and its
+own added together (both would count the booking's own claims). A
+`shelf_bound` step whose movement carries no lines (a mark on a hire) reads
+`inServiceUnits` instead, the base its record's flag draws from. A step
+leaving an out-of-service stage is not capped here: its units are its
+record's, which the menu does not name. This replaces the scalar
+`shelfUnits`, which capped only a `shelf_bound` step (ruling 322: a hired
+unit out with a customer cannot be sent back) and could not say whose the
+units on the shelf were. Absent, no cap: the server re-checks.
 
 The NATURAL offer is the forward step along the chain off the first occupied
 stage, from `committed` up, that does not close for the line type.
@@ -45218,9 +45241,21 @@ What an offer list needs that the booking alone does not carry.
 ```ts
 interface LadderOfferContext {
   canStage: boolean;
-  shelfUnits?: number;
+  holdings?: OfferHoldings;
   unflaggedReturned?: number;
   undoable?: Readonly<Partial<Record<CustodyTransitionId, number>>>;
+}
+```
+
+### `OfferHoldings`
+
+The holdings an offer list is capped by, and the row and store its steps would be planned for.
+
+```ts
+interface OfferHoldings {
+  holdings: Holdings;
+  path_source_item: readonly string[];
+  uid_store: string;
 }
 ```
 

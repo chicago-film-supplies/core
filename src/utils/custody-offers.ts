@@ -14,11 +14,26 @@
  * | slot | the offer's `max` |
  * |---|---|
  * | `wire_allowed: false` | not offered: the step is made elsewhere |
- * | `shelf_bound` | units at `from`, at most the in-service units on the shelf (`ctx.shelfUnits`) |
  * | a forward step into staging or the holder (`gatedByStaging`) | `0` unless the context opens staging |
  * | `flag_bound: "consumes"` | the unflagged units at `from` |
  * | `draws_through` | units at `from` plus units at the drawn-through step's `from` |
  * | otherwise | units at `from` |
+ *
+ * 🔴 **Then the holdings bound it** (one-allocator decision A7): given
+ * `ctx.holdings`, every offer whose step takes units off a location, forward
+ * or undo, is capped at `stepCapacity` (`utils/custody-chain.ts`), the number
+ * the clamp and the plan read, so the menu, the clamp and the plan cannot
+ * disagree. A `draws_through` step's drawn-through units are PLANNED first
+ * (`planStep`) and the step is capped on the holdings that plan leaves: a
+ * check-out takes what its prep would stage, never the prep's capacity and its
+ * own added together (both would count the booking's own claims). A
+ * `shelf_bound` step whose movement carries no lines (a mark on a hire) reads
+ * `inServiceUnits` instead, the base its record's flag draws from. A step
+ * leaving an out-of-service stage is not capped here: its units are its
+ * record's, which the menu does not name. This replaces the scalar
+ * `shelfUnits`, which capped only a `shelf_bound` step (ruling 322: a hired
+ * unit out with a customer cannot be sent back) and could not say whose the
+ * units on the shelf were. Absent, no cap: the server re-checks.
  *
  * The NATURAL offer is the forward step along the chain off the first occupied
  * stage, from `committed` up, that does not close for the line type.
@@ -56,6 +71,7 @@
 import {
   type BookingLadderType,
   chainIndex,
+  CUSTODY_LADDERS,
   CUSTODY_STAGES,
   CUSTODY_TRANSITION_IDS,
   CUSTODY_TRANSITIONS,
@@ -76,6 +92,7 @@ import {
   type TransitionArm,
 } from "../schemas/mod.ts";
 import type { StageCounts } from "./custody-status.ts";
+import { type CustodyStepRequest, type Holdings, inServiceUnits, planStep, stepCapacity } from "./custody-chain.ts";
 import { journalOrder, type JournalOrdered } from "./journal.ts";
 import { parseMovementId } from "./movements.ts";
 import { oosConsumes } from "./stock.ts";
@@ -88,11 +105,11 @@ export interface LadderOfferContext {
    */
   canStage: boolean;
   /**
-   * In-service units of the product on CFS shelves, the cap on a `shelf_bound`
-   * step (ruling 322): a hire's units out with a customer are marked on that
-   * order and cannot be sent back. Absent, no cap: the server re-checks.
+   * The product's holdings and where this row stands in them: every offer
+   * whose step takes units off a location is capped at `stepCapacity` (see the
+   * module doc). Absent, no cap: the server re-checks.
    */
-  shelfUnits?: number;
+  holdings?: OfferHoldings;
   /** Returned units not yet flagged (`CustodyApplyContext.unflaggedReturned`); absent, every one at `ended`. */
   unflaggedReturned?: number;
   /**
@@ -102,6 +119,16 @@ export interface LadderOfferContext {
    * off a return.
    */
   undoable?: Readonly<Partial<Record<CustodyTransitionId, number>>>;
+}
+
+/** The holdings an offer list is capped by, and the row and store its steps would be planned for. */
+export interface OfferHoldings {
+  /** The product's holdings (`buildHoldings`, `utils/custody-chain.ts`). */
+  holdings: Holdings;
+  /** The row the menu is for. A step off the staging stage takes this row's claims first. */
+  path_source_item: readonly string[];
+  /** The booking's store. */
+  uid_store: string;
 }
 
 /**
@@ -220,14 +247,17 @@ export function custodyOffers<L extends BookingLadderType>(
   const natural = naturalTransition(ladder, booking.type, stages);
   const unflagged = Math.min(ctx.unflaggedReturned ?? at(stages, "ended"), at(stages, "ended"));
 
+  const cap = holdingsCap(ladder, booking, ctx.holdings);
+
   const maxFor = (id: CustodyTransitionId, slot: LadderTransition): number => {
     const t = CUSTODY_TRANSITIONS[id];
     if (!slot.wire_allowed) return 0;
     if (gatedByStaging(id, slot) && !ctx.canStage) return 0;
-    if (slot.flag_bound === "consumes") return unflagged;
-    const through = slot.draws_through === null ? 0 : at(stages, CUSTODY_TRANSITIONS[slot.draws_through].from);
-    const here = at(stages, t.from) + through;
-    return slot.shelf_bound ? Math.min(here, ctx.shelfUnits ?? here) : here;
+    if (slot.flag_bound === "consumes") return cap.of(id, unflagged);
+    if (slot.draws_through === null) return cap.of(id, at(stages, t.from));
+    const through = at(stages, CUSTODY_TRANSITIONS[slot.draws_through].from);
+    const drawn = cap.through(slot.draws_through, through);
+    return cap.of(id, at(stages, t.from) + drawn.quantity, drawn.holdings);
   };
 
   const offers: LadderOffer[] = [];
@@ -238,9 +268,63 @@ export function custodyOffers<L extends BookingLadderType>(
     if (max <= 0) continue;
     offers.push({ key: id, transition: id, label: slot.label, section: slot.section, max, natural: id === natural, direction: "forward" });
   }
-  offers.push(...movementUndos(ladder, booking, stages, journal, ctx));
+  offers.push(...movementUndos(ladder, booking, stages, journal, ctx, cap));
   const rank = (o: LadderOffer) => (o.natural ? 0 : o.direction === "forward" ? 1 : 2);
   return offers.sort((x, y) => rank(x) - rank(y));
+}
+
+/**
+ * How the holdings bound one booking's offers (decision A7). Without holdings
+ * every cap is the identity.
+ */
+interface HoldingsCap {
+  /** `n`, at most what the step could take off the holdings (on `row`, default the menu's). */
+  of(id: CustodyTransitionId, n: number, holdings?: Holdings, row?: readonly string[]): number;
+  /**
+   * A drawn-through step planned for `n` units: how many it would move, and the
+   * holdings it leaves for the step that draws through it.
+   */
+  through(id: CustodyTransitionId, n: number): { quantity: number; holdings?: Holdings };
+}
+
+function holdingsCap<L extends BookingLadderType>(
+  ladder: L,
+  booking: LadderOfferBooking<L>,
+  oh: OfferHoldings | undefined,
+): HoldingsCap {
+  if (oh === undefined) return { of: (_id, n) => n, through: (_id, n) => ({ quantity: n }) };
+  if (booking.uid === undefined) throw new Error("custodyOffers: holdings cap a booking's offers only when the booking names its uid");
+  const uid = booking.uid;
+  /** The step as the planner reads it, or `null` where the holdings do not bound it. */
+  const request = (id: CustodyTransitionId, quantity: number, row: readonly string[]): CustodyStepRequest | null => {
+    const slot = slotOf(ladder, id);
+    if (slot === null || armOf(slot, booking.type) === null) return null;
+    // Its units are its out-of-service record's, which the menu does not name.
+    if (CUSTODY_LADDERS[ladder].stages[CUSTODY_TRANSITIONS[id].from].reason !== null) return null;
+    return {
+      kind: "custody",
+      ladder,
+      transition: id,
+      line_type: booking.type,
+      uid_booking: uid,
+      path_source_item: [...row],
+      quantity,
+      uid_store: oh.uid_store,
+    };
+  };
+  return {
+    of(id, n, holdings = oh.holdings, row = oh.path_source_item) {
+      const req = request(id, n, row);
+      const c = req === null ? null : stepCapacity(holdings, req) ?? (slotOf(ladder, id)?.shelf_bound ? inServiceUnits(holdings) : null);
+      return c === null ? n : Math.min(n, c);
+    },
+    through(id, n) {
+      const req = request(id, n, oh.path_source_item);
+      if (req === null || n <= 0) return { quantity: n };
+      const plan = planStep(oh.holdings, req);
+      return { quantity: n - plan.shortage, holdings: plan.holdings };
+    },
+  };
 }
 
 /** A forward movement an undo may take back: its slot's undo, and where it put its units. */
@@ -303,6 +387,7 @@ function movementUndos<L extends BookingLadderType>(
   stages: StageCounts,
   journal: readonly OfferJournalMovement[],
   ctx: LadderOfferContext,
+  cap: HoldingsCap,
 ): LadderOffer[] {
   const type = booking.type;
   const stageOf = (key: CustodyStage | null): CustodyStage | undefined => key ?? undefined;
@@ -471,6 +556,10 @@ function movementUndos<L extends BookingLadderType>(
   }
 
   return [...shares.values()]
+    .map((s) => {
+      const max = cap.of(s.origin.undoId, s.max, undefined, s.path);
+      return { ...s, max, units: s.units.slice(0, max) };
+    })
     .filter((s) => s.max > 0)
     .sort((x, y) => x.seq - y.seq)
     .map((s): LadderOffer => {

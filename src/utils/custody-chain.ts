@@ -671,6 +671,17 @@ function unitSources(h: Holdings, req: CustodyStepRequest): Source[] {
 }
 
 /**
+ * Units IN SERVICE on the product's locations: free units plus every staged
+ * claim, both ladders, the base any decrease off the shelves draws from (it
+ * takes free units, then releases claims). A `shelf_bound` step whose own
+ * movement carries no lines (a mark on a hire, ruling 322) is bounded by it:
+ * {@link stepCapacity} has no locations to read for it.
+ */
+export function inServiceUnits(h: Holdings): number {
+  return ledgerLocations(h.ledger).reduce((n, l) => n + freeAt(h, l.uid_location), 0) + sumOf(h.claims);
+}
+
+/**
  * **How many units a step could take** from the holdings — the clamp's
  * number and an offer's `max` (decision A7), so the menu, the clamp and the
  * plan cannot disagree. `null` when the step takes nothing off a location

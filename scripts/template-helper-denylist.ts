@@ -887,7 +887,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // The custody chain (one-allocator Phase A): which units a custody step takes, where they
   // land and the other bookings' steps it causes. A write-path planner; a template renders
   // custody that already moved.
-  "custody-chain": ["buildHoldings", "freeAt", "planStep", "releaseMovement", "releaseTransitionFor", "stepCapacity"],
+  "custody-chain": ["buildHoldings", "freeAt", "inServiceUnits", "planStep", "releaseMovement", "releaseTransitionFor", "stepCapacity"],
   // What an operator may do next on a booking, on both ladders (custody unification W1 C8):
   // a menu over the lever's rules. A template renders custody that already moved.
   // C18: what an operator may do next — a menu, never a render.

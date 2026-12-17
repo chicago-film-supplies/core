@@ -359,9 +359,10 @@ export interface LadderTransition {
   wire_allowed: boolean;
   /**
    * The step acts on units standing on a CFS shelf, so its offer is capped at
-   * the in-service units there (`LadderOfferContext.shelfUnits`): a hire's
-   * `held` also counts units out with a customer, which are marked on that
-   * order (ruling 322) and cannot be sent back.
+   * the in-service units there (`custodyOffers` given holdings: the step's
+   * `stepCapacity`, or `inServiceUnits` for a mark whose movement carries no
+   * lines): a hire's `held` also counts units out with a customer, which are
+   * marked on that order (ruling 322) and cannot be sent back.
    */
   shelf_bound: boolean;
   /** Applied before every forward step in a save: a loss-mark undo (`isLossUndo`). */

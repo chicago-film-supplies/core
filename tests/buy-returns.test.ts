@@ -29,6 +29,7 @@ import { emptyBookingBreakdown, stageCloses, stageOwned } from "../src/schemas/m
 import { deriveLadderStatus } from "../src/utils/custody-status.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 import { payableLine, payablePrice } from "./helpers/payable.ts";
+import { holdings, PURCHASE_B, ROW, STORE } from "./helpers/holdings.ts";
 
 const PRODUCT = "AbCdEfGhIjKlMnOpQrSt";
 let n = 0;
@@ -59,8 +60,10 @@ Deno.test("a Buy goes back: held → ended leaves ownership, closes, and a compl
 });
 
 Deno.test("a Buy's return is capped at the shelf: `held` never falls when its stock sells", () => {
-  const b = { type: "sale" as const, breakdown: { ...emptyBookingBreakdown(), held: 10 } };
-  const max = (shelfUnits: number) => custodyOffers("inbound", b, [], { canStage: true, shelfUnits }).find((o) => o.transition === "held_to_ended")?.max;
+  const b = { uid: PURCHASE_B, type: "sale" as const, breakdown: { ...emptyBookingBreakdown(), held: 10 } };
+  const max = (onShelf: number) =>
+    custodyOffers("inbound", b, [], { canStage: true, holdings: { holdings: holdings({ shelf: { quantity: onShelf } }), path_source_item: ROW, uid_store: STORE } })
+      .find((o) => o.transition === "held_to_ended")?.max;
   assertEquals([max(50), max(4), max(0)], [10, 4, undefined]);
 });
 
