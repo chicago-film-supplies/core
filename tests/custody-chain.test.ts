@@ -15,6 +15,7 @@ import {
   freeAt,
   type Holdings,
   inServiceUnits,
+  type MovementStepRequest,
   planStep,
   releaseTransitionFor,
   releaseMovement,
@@ -561,4 +562,167 @@ Deno.test("custody chain - roster: units the holdings do not back are refused, n
   assertThrows(() => planStep(h, prep(2, { units: [1] })), CustodyChainError, "1 unit(s) named for a step of 2");
   assertThrows(() => planStep(h, prep(1, { transition: "damaged_to_ended", uid_record: REC, units: [1] })), CustodyChainError, "unit 1 is not out of service");
   assertThrows(() => planStep(holdings({ shelf: { quantity: 1 } }), prep(1, { units: [1] })), CustodyChainError, "need the product's roster");
+});
+
+// ── Non-custody movements that land on a location, or leave a record ─
+
+/** A non-custody step on the test store. */
+const move = (code: MovementStepRequest["code"], quantity: number, over: Partial<MovementStepRequest> = {}): MovementStepRequest => ({
+  kind: "movement",
+  code,
+  quantity,
+  uid_store: STORE,
+  ...over,
+});
+const DAMAGED_ON = { from: null, to: "damaged" } as const;
+const DAMAGED_OFF = { from: "damaged", to: null } as const;
+const DAMAGED_KEPT = { from: "damaged", to: "damaged" } as const;
+const sites = (h: Holdings) => Object.fromEntries(h.flagged.map((f) => [`${f.uid_record === REC ? "REC" : f.uid_record}@${f.uid_location === SHELF ? "SHELF" : f.uid_location === SHELF2 ? "SHELF2" : "STAGE"}`, f.quantity]));
+const oosAt = (h: Holdings, uid: string) =>
+  h.ledger.store_breakdown.flatMap((s) => s.locations).find((l) => l.uid_location === uid)?.quantity_out_of_service ?? 0;
+
+Deno.test("custody chain - a flag from the shelf flags free units where they stand, then un-preps another order's in place (the one decrease rule)", () => {
+  // Shelf 1: 3 units, 2 of them OTHER_B's prepped claim, so 1 free.
+  const h = holdings({ shelf: { quantity: 3 } }, { outbound: [claim(OTHER_B, ROW, SHELF, 2)] });
+  const plan = planStep(h, move("flag", 2, { uid_record: REC, service: DAMAGED_ON }));
+  assertEquals(plan.steps.map(brief), [
+    { code: "unprep", uid_booking: OTHER_B, quantity: 1, lines: [line(1, at(SHELF), at(SHELF))], release: true },
+    { code: "flag", uid_booking: null, quantity: 2, lines: [line(2, at(SHELF), at(SHELF))], release: false },
+  ]);
+  assertEquals(plan.steps.at(-1)!.service, DAMAGED_ON);
+  assertEquals(plan.holdings.claims, [{ ...claim(OTHER_B, ROW, SHELF, 1), ladder: "outbound" }]);
+  assertEquals(sites(plan.holdings), { "REC@SHELF": 2 });
+  assertEquals(oosAt(plan.holdings, SHELF), 2);
+  assertEquals(freeAt(plan.holdings, SHELF), 0);
+});
+
+Deno.test("custody chain - clearing a flag and a reason edit take only the record's flagged units, in place, named shelf first", () => {
+  const h = holdings({ shelf: { quantity: 3, oos: 1 }, shelf2: { quantity: 2, oos: 2 } }, {}, {
+    // Journal order: Shelf 2 first, so an unnamed step takes Shelf 2 first.
+    flagged: [{ uid_record: REC, uid_location: SHELF2, quantity: 2 }, { uid_record: REC, uid_location: SHELF, quantity: 1 }],
+  });
+  const clear = planStep(h, move("flag", 2, { uid_record: REC, service: DAMAGED_OFF, uid_location: SHELF }));
+  assertEquals(clear.steps.map(brief), [{
+    code: "flag",
+    uid_booking: null,
+    quantity: 2,
+    lines: [line(1, at(SHELF), at(SHELF)), line(1, at(SHELF2), at(SHELF2))],
+    release: false,
+  }]);
+  assertEquals(sites(clear.holdings), { "REC@SHELF2": 1 });
+  assertEquals(freeAt(clear.holdings, SHELF), 3);
+
+  const edit = planStep(h, move("flag", 3, { uid_record: REC, service: { from: "damaged", to: "cleaning" } }));
+  assertEquals(edit.steps[0].lines, [line(2, at(SHELF2), at(SHELF2)), line(1, at(SHELF), at(SHELF))]);
+  assertEquals(edit.shortage, 0);
+  // Still flagged, by the same record, where they stood: only the reason moved.
+  assertEquals(sites(edit.holdings), sites(h));
+  assertEquals(oosAt(edit.holdings, SHELF2), 2);
+  assertEquals(edit.holdings.ledger.out_of_service_breakdown.cleaning - h.ledger.out_of_service_breakdown.cleaning, 3);
+  // More than the record flags is a shortage, never a free unit.
+  assertEquals(planStep(h, move("flag", 5, { uid_record: REC, service: DAMAGED_OFF })).shortage, 2);
+  assertEquals(stepCapacity(h, move("flag", 5, { uid_record: REC, service: DAMAGED_OFF })), 3);
+});
+
+Deno.test("custody chain - send_away and write_off: off the shelf (free) or off the record's flags, to the record or out", () => {
+  const atRecord = { collection: "out-of-service" as const, uid: REC };
+  const h = holdings({ shelf: { quantity: 4, oos: 1 }, shelf2: { quantity: 1 } }, {}, {
+    flagged: [{ uid_record: REC, uid_location: SHELF, quantity: 1 }],
+  });
+  // A vendor trip of a flagged unit: off its flag, to the record.
+  const trip = planStep(h, move("send_away", 1, { uid_record: REC, service: DAMAGED_KEPT }));
+  assertEquals(trip.steps[0].lines, [line(1, at(SHELF), atRecord)]);
+  assertEquals(sites(trip.holdings), {});
+  // Sent away before it was ever flagged: free units, default shelf first.
+  const away = planStep(h, move("send_away", 2, { uid_record: REC, service: DAMAGED_ON }));
+  assertEquals(away.steps[0].lines, [line(2, at(SHELF), atRecord)]);
+  assertEquals(sites(away.holdings), { "REC@SHELF": 1 });
+  // write_off leaves a shelf or a record: an out-of-service end of it must be named.
+  assertThrows(() => planStep(h, move("write_off", 1, { uid_record: REC, service: DAMAGED_OFF })), CustodyChainError, "name it");
+  // Off the record's flag: the flagged unit, not a free one (today's api took free units).
+  const flagged = planStep(h, move("write_off", 1, { uid_record: REC, service: DAMAGED_OFF, from: "locations" }));
+  assertEquals(flagged.steps[0].lines, [line(1, at(SHELF), null)]);
+  assertEquals(freeAt(flagged.holdings, SHELF), 3);
+  assertEquals(sites(flagged.holdings), {});
+  // Off the record (a unit away): no location, nothing taken from holdings.
+  const gone = planStep(h, move("write_off", 1, { uid_record: REC, service: DAMAGED_OFF, from: "out-of-service" }));
+  assertEquals(gone.steps[0].lines, [line(1, atRecord, null)]);
+  assertEquals(stepCapacity(h, move("write_off", 1, { uid_record: REC, service: DAMAGED_OFF, from: "out-of-service" })), null);
+  // Never flagged, in service: free units off the shelf, with no record.
+  assertEquals(planStep(h, move("write_off", 2)).steps[0].lines, [line(2, at(SHELF), null)]);
+  assertThrows(() => planStep(h, move("send_away", 1, { service: DAMAGED_ON })), CustodyChainError, "needs its out-of-service record");
+});
+
+Deno.test("custody chain - a unit back from a record lands where named, else the store's default staging location; stock from outside only where named", () => {
+  const atRecord = { collection: "out-of-service" as const, uid: REC };
+  const h = holdings({ shelf: { quantity: 1 } });
+  const back = planStep(h, move("return_to_service", 2, { uid_record: REC, service: DAMAGED_OFF }));
+  assertEquals(back.steps[0].lines, [line(2, atRecord, at(STAGE))]);
+  assertEquals(freeAt(back.holdings, STAGE), 2);
+  assertEquals(planStep(h, move("return_to_service", 2, { uid_record: REC, service: DAMAGED_OFF, uid_location: SHELF2 })).steps[0].lines, [line(2, atRecord, at(SHELF2))]);
+  // Back, still broken (`away>flagged`): returned onto staging, then flagged where it landed.
+  const reflag = planStep(back.holdings, move("flag", 2, { uid_record: REC, service: DAMAGED_ON, uid_location: STAGE }));
+  assertEquals(reflag.steps[0].lines, [line(2, at(STAGE), at(STAGE))]);
+  assertEquals(sites(reflag.holdings), { "REC@STAGE": 2 });
+  // An increase from outside CFS has no journal: the operator names the shelf.
+  assertThrows(() => planStep(h, move("opening_balance", 3)), CustodyChainError, "names the location");
+  assertEquals(planStep(h, move("opening_balance", 3, { uid_location: SHELF2 })).steps[0].lines, [line(3, null, at(SHELF2))]);
+  assertThrows(
+    () => planStep(holdings({ shelf: { quantity: 1 } }, {}, { arrival: { [STORE]: null } }), move("return_to_service", 1, { uid_record: REC, service: DAMAGED_OFF })),
+    CustodyChainError,
+    "no default location",
+  );
+});
+
+Deno.test("custody chain - a transfer takes only its source's units: free, then another order's claim by its un-prep in place; a flagged transfer carries its record's sites", () => {
+  const h = holdings({ shelf: { quantity: 3 }, stage: { quantity: 4, oos: 1 } }, { outbound: [claim(OTHER_B, ROW, STAGE, 2)] }, {
+    flagged: [{ uid_record: REC, uid_location: STAGE, quantity: 1 }],
+  });
+  assertThrows(() => planStep(h, move("transfer", 1, { uid_location_to: SHELF2 })), CustodyChainError, "names its source");
+  assertThrows(() => planStep(h, move("transfer", 1, { uid_location: STAGE })), CustodyChainError, "names its destination");
+  // Staging: 4 units, 1 flagged, 2 OTHER_B's, so 1 free. Shelf 1's 3 free units are not the source's.
+  const plan = planStep(h, move("transfer", 3, { uid_location: STAGE, uid_location_to: SHELF2 }));
+  assertEquals(plan.steps.map(brief), [
+    { code: "unprep", uid_booking: OTHER_B, quantity: 2, lines: [line(2, at(STAGE), at(STAGE))], release: true },
+    { code: "transfer", uid_booking: null, quantity: 3, lines: [line(3, at(STAGE), at(SHELF2))], release: false },
+  ]);
+  assertEquals(plan.shortage, 0);
+  assertEquals(plan.holdings.claims, []);
+  assertEquals(stepCapacity(h, move("transfer", 9, { uid_location: STAGE, uid_location_to: SHELF2 })), 3);
+  // The flag travels with its units: the record's site moves.
+  const flagged = planStep(h, move("transfer", 1, { uid_location: STAGE, uid_location_to: SHELF2, uid_record: REC, service: DAMAGED_KEPT }));
+  assertEquals(flagged.steps[0].lines, [line(1, at(STAGE), at(SHELF2))]);
+  assertEquals(sites(flagged.holdings), { "REC@SHELF2": 1 });
+  assertEquals(oosAt(flagged.holdings, SHELF2), 1);
+});
+
+Deno.test("custody chain - a restage moves its row's own claim and nothing else, and releases nothing", () => {
+  const h = holdings({ stage: { quantity: 5 } }, { outbound: [claim(ORDER_B, ROW, STAGE, 2), claim(ORDER_B, ROW2, STAGE, 1), claim(OTHER_B, ROW, STAGE, 1)] });
+  const restage = { ladder: "outbound" as const, uid_booking: ORDER_B, path_source_item: ROW };
+  const plan = planStep(h, move("transfer", 3, { uid_location: STAGE, uid_location_to: SHELF2, restage }));
+  assertEquals(plan.steps.map(brief), [{ code: "transfer", uid_booking: ORDER_B, quantity: 2, lines: [line(2, at(STAGE), at(SHELF2))], release: false }]);
+  assertEquals(plan.shortage, 1);
+  assertEquals(plan.holdings.claims, [
+    { ...claim(ORDER_B, ROW, SHELF2, 2), ladder: "outbound" },
+    { ...claim(ORDER_B, ROW2, STAGE, 1), ladder: "outbound" },
+    { ...claim(OTHER_B, ROW, STAGE, 1), ladder: "outbound" },
+  ]);
+  assertThrows(() => planStep(h, move("adjustment_decrease", 1, { restage })), CustodyChainError, "a restage moves units between two locations");
+});
+
+Deno.test("custody chain - roster: a transfer and a flag cleared name their units; units off the source or off the restaged row are refused", () => {
+  const h = rosterHoldings();
+  const moved = planStep(h, move("transfer", 2, { uid_location: SHELF, uid_location_to: SHELF2, units: [1, 2] }));
+  assertEquals(moved.steps.map((s) => s.lines), [[unitLine(2, at(SHELF), at(SHELF2), [1, 2])]]);
+  assertEquals(moved.holdings.roster?.["1"], { state: "shelf", uid_location: SHELF2, flag: null, uid_out_of_service: null });
+  // Unit 3 is OTHER_B's prepped unit: a plain transfer un-preps it first.
+  const taken = planStep(h, move("transfer", 1, { uid_location: SHELF, uid_location_to: SHELF2, units: [3] }));
+  assertEquals(taken.steps.map((s) => [s.code, s.release]), [["unprep", true], ["transfer", false]]);
+  const clear = planStep(h, move("flag", 1, { uid_record: REC, service: DAMAGED_OFF, units: [5] }));
+  assertEquals(clear.steps[0].lines, [unitLine(1, at(SHELF), at(SHELF), [5])]);
+  assertEquals(clear.holdings.roster?.["5"], { state: "shelf", uid_location: SHELF, flag: null, uid_out_of_service: null });
+  assertThrows(() => planStep(h, move("transfer", 1, { uid_location: STAGE, uid_location_to: SHELF2, units: [1] })), CustodyChainError, "not at the transfer's source");
+  assertThrows(() => planStep(h, move("flag", 1, { uid_record: REC, service: DAMAGED_OFF, units: [1] })), CustodyChainError, "unit 1 is not out of service");
+  const restage = { ladder: "outbound" as const, uid_booking: OTHER_B, path_source_item: ROW };
+  assertThrows(() => planStep(h, move("transfer", 1, { uid_location: SHELF, uid_location_to: STAGE, units: [3], restage })), CustodyChainError, "not staged for the restaged row");
 });

@@ -21575,7 +21575,7 @@
         {
           "kind": "interface",
           "name": "CustodyChainStep",
-          "declaration": "interface CustodyChainStep {\n  code: MovementKindCode;\n  ladder: BookingLadderType | null;\n  uid_booking: string | null;\n  path_source_item: string[] | null;\n  uid_record: string | null;\n  quantity: number;\n  lines: MovementLineType[];\n  units: number[];\n  custody: typeLiteral | null;\n  release: boolean;\n}",
+          "declaration": "interface CustodyChainStep {\n  code: MovementKindCode;\n  ladder: BookingLadderType | null;\n  uid_booking: string | null;\n  path_source_item: string[] | null;\n  uid_record: string | null;\n  quantity: number;\n  lines: MovementLineType[];\n  units: number[];\n  custody: typeLiteral | null;\n  service: typeLiteral | null;\n  release: boolean;\n}",
           "doc": "One movement a plan asks the writer to scaffold, and nothing it already knows."
         },
         {
@@ -21635,8 +21635,8 @@
         {
           "kind": "interface",
           "name": "MovementStepRequest",
-          "declaration": "interface MovementStepRequest {\n  kind: \"movement\";\n  code: MovementKindCode;\n  quantity: number;\n  uid_store: string;\n  uid_location?: string | null;\n}",
-          "doc": "A non-custody movement that takes units off one store's shelves (a decrease)."
+          "declaration": "interface MovementStepRequest {\n  kind: \"movement\";\n  code: MovementKindCode;\n  quantity: number;\n  uid_store: string;\n  uid_location?: string | null;\n  uid_location_to?: string | null;\n  service?: typeLiteral | null;\n  uid_record?: string | null;\n  from?: PlaceKindType;\n  to?: PlaceKindType;\n  restage?: typeLiteral | null;\n  units?: number[];\n}",
+          "doc": "A non-custody movement: a decrease off the shelves, an increase onto them, a\nflag, a store transfer, a restage, or a unit leaving or rejoining an\nout-of-service record. What it takes and where it lands are DERIVED from its\ncontract's places (`MOVEMENT_CONTRACTS`) and its service axis, never from its\ntype name:\n\n- **whose units**: a step whose units are out of service where they leave\n  (`service.from` set, at a location) takes the named record's\n  {@link HoldingsFlag flagged} units and no others; a restage takes its row's\n  own claims; anything else takes free units, then other bookings' claims by\n  their release step (the one decrease rule).\n- **location → location**: a step that CHANGES the units' service state (a\n  flag on, off, or a reason edit) leaves them where they stand; one that does\n  not (a transfer, a restage) moves them from `uid_location` to\n  `uid_location_to`, and takes only what stands at `uid_location`.\n- **onto a location from elsewhere**: the named location; units coming back\n  from a record or a booking land on the store's default staging location\n  when none is named, and units from outside CFS only where one is named\n  (an increase with no journal: an opening balance, a find, a purchase)."
         },
         {
           "kind": "function",

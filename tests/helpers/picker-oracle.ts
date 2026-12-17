@@ -577,3 +577,97 @@ export function oraclePutAway(st: OracleState, req: { uid_booking: string; quant
   const to = from.map((s) => ({ uid_location: stays(s.uid_location) ? s.uid_location : shelfNear(st.breakdown, s.uid_location) ?? s.uid_location, quantity: s.quantity }));
   return { moves: pairLines(from, to), releases: [], shortage: 0 };
 }
+
+// ── The record writers and store transfers (frozen 2026-12-17) ───────
+//
+// Copied from the same branch: `allocateUnflagged` and `takeFlagged`
+// (src/lib/serviceFlag.ts), the move table of `updateOutOfServiceRecord`
+// (src/services/outOfService.ts: `unplaced>flagged` and `flagged>returned_to_service`
+// as a `flag` in place, `>away` as a `send_away` to the record, `>written_off`
+// off the shelf, `away>returned_to_service` onto `recordArrival`), and
+// `createStoreTransfer`'s line guards (src/services/storeTransfers.ts). Today
+// each refuses (a 400) rather than placing part; the composites report that as
+// a shortage of the whole quantity, and place nothing.
+
+/**
+ * `allocateUnflagged`: shelves holding unflagged units, the default store
+ * first, then by name; within a store `compareShelves` on the unflagged count.
+ * A staged unit is unflagged, so today it is drawn like a free one.
+ * `free_first` (ruling 1): free units only.
+ */
+export function allocateUnflagged(breakdown: readonly StoreBreakdownEntry[], quantity: number, ruling: Ruling = {}): { sites: Site[]; shortage: number } {
+  const base = ruling.free_first ? freeBreakdown(breakdown) : breakdown.map((s) => ({
+    ...s,
+    locations: s.locations.map((l) => ({ ...l, quantity: Math.max(0, l.quantity - (l.quantity_out_of_service ?? 0)) })),
+  }));
+  const stores = [...base].sort((a, b) => a.default === b.default ? a.name.localeCompare(b.name) : a.default ? -1 : 1);
+  const sites: Site[] = [];
+  let left = quantity;
+  for (const store of stores) {
+    for (const loc of [...store.locations].sort(compareShelves)) {
+      if (left === 0) break;
+      const take = Math.min(loc.quantity, left);
+      if (take <= 0) continue;
+      sites.push({ uid_location: loc.uid_location, quantity: take });
+      left -= take;
+    }
+  }
+  return left > 0 ? { sites: [], shortage: quantity } : { sites, shortage: 0 };
+}
+
+/** `takeFlagged`: a record's flagged shelves in journal (insertion) order; short is a 400. */
+export function takeFlagged(shelves: readonly Site[], quantity: number): { sites: Site[]; shortage: number } {
+  const sites: Site[] = [];
+  let left = quantity;
+  for (const s of shelves) {
+    if (left === 0) break;
+    const take = Math.min(s.quantity, left);
+    sites.push({ uid_location: s.uid_location, quantity: take });
+    left -= take;
+  }
+  return left > 0 ? { sites: [], shortage: quantity } : { sites, shortage: 0 };
+}
+
+/** A record move off the shelves: `unplaced` units by `allocateUnflagged`, `flagged` ones by `takeFlagged`; to `"in_place"` (a flag), or off the shelf. */
+export function oracleRecordMove(
+  st: OracleState,
+  req: { from: "unplaced" | "flagged"; flagged: readonly Site[]; quantity: number; to: "in_place" | null },
+  ruling: Ruling = {},
+): OracleAnswer {
+  const { sites, shortage } = req.from === "unplaced" ? allocateUnflagged(st.breakdown, req.quantity, ruling) : takeFlagged(req.flagged, req.quantity);
+  const moves = sites.map((s) => ({ from: s.uid_location, to: req.to === "in_place" ? s.uid_location : null, quantity: s.quantity }));
+  return { moves, releases: [], shortage };
+}
+
+/** `away>returned_to_service`: the record's units onto `recordArrival`, the default staging location of the store they left. */
+export function oracleReturnToService(st: OracleState, req: { uid_store: string; quantity: number }): OracleAnswer {
+  const to = st.arrival[req.uid_store] ?? null;
+  if (to === null) throw new Error("oracle: no arrival location");
+  return { moves: [{ from: null, to, quantity: req.quantity }], releases: [], shortage: 0 };
+}
+
+/**
+ * `createStoreTransfer`, one line: an ordinary line moves units off `from` if
+ * they are unflagged there and, out of a STAGING location holding claims, free
+ * (today a storage shelf's claims are not consulted); a restage line moves its
+ * row's own claim there. `free_first` (ruling 1): an ordinary line counts only
+ * free units, wherever it starts.
+ */
+export function oracleTransfer(
+  st: OracleState,
+  req: { from: string; to: string; quantity: number; restage?: { uid_booking: string; path_source_item: string[]; claims: readonly StagedClaim[] } },
+  ruling: Ruling = {},
+): OracleAnswer {
+  const claimsHere = [...st.orderClaims, ...st.received.flatMap((r) => r.claims)].filter((c) => c.uid_location === req.from);
+  let room: number;
+  if (req.restage) {
+    const r = req.restage;
+    room = sum(r.claims.filter((c) => c.uid_booking === r.uid_booking && rowKey(c.path_source_item) === rowKey(r.path_source_item) && c.uid_location === req.from));
+  } else {
+    const live = liveUnflagged(st.breakdown).get(req.from) ?? 0;
+    const holders = ruling.free_first || (roleIn(st.breakdown, req.from) === "staging" && claimsHere.length > 0);
+    room = holders ? live - sum(claimsHere) : live;
+  }
+  if (req.quantity > room) return { moves: [], releases: [], shortage: req.quantity };
+  return { moves: [{ from: req.from, to: req.to, quantity: req.quantity }], releases: [], shortage: 0 };
+}

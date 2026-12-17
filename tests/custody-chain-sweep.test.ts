@@ -19,6 +19,7 @@ import {
   type CustodyChainStep,
   type CustodyStepRequest,
   type Holdings,
+  type HoldingsFlag,
   type HoldingsClaim,
   planStep,
 } from "../src/utils/custody-chain.ts";
@@ -38,6 +39,9 @@ import {
   oraclePrep,
   oraclePutAway,
   oracleReceive,
+  oracleRecordMove,
+  oracleReturnToService,
+  oracleTransfer,
   type OracleState,
   oracleUnprep,
   type Ruling,
@@ -55,6 +59,8 @@ const OTHER = bookingId(fid("order2"), PRODUCT, LEG);
 const OTHER2 = bookingId(fid("order3"), PRODUCT, LEG);
 const BUY = bookingId(fid("purchase1"), PRODUCT, LEG);
 const BUY2 = bookingId(fid("purchase2"), PRODUCT, LEG);
+/** The one out-of-service record: every generated out-of-service unit is its, flagged where it stands. */
+const RECORD = fid("oosrec");
 
 const STORE_A = fid("storea"); // the default store
 const STORE_B = fid("storeb");
@@ -101,6 +107,8 @@ interface World {
   orderClaims: StagedClaim[];
   received: Array<{ uid_booking: string; claims: StagedClaim[] }>;
   plan: Site[];
+  /** RECORD's flagged sites, in its journal order (generated, so the order is not the ledger's). */
+  flagged: Site[];
 }
 
 /** A generated product: units, out-of-service units and claims of both ladders at each location. */
@@ -158,9 +166,15 @@ function world(seed: number): World {
     quantity_held: total,
     quantity_in_service: total - totalOos,
     quantity_out_of_service: totalOos,
+    out_of_service_breakdown: { cleaning: 0, damaged: totalOos, maintenance: 0, lost: 0 },
     store_breakdown: stores,
   }, { now: mockTimestamp });
-  return { ledger, orderClaims, received: received.filter((x) => x.claims.length > 0), plan };
+  const flagged = LOCATIONS.map((l) => ({ uid_location: l.uid, quantity: oos.get(l.uid)! }))
+    .filter((f) => f.quantity > 0)
+    .map((f) => ({ f, k: r() }))
+    .sort((a, b) => a.k - b.k)
+    .map((x) => x.f);
+  return { ledger, orderClaims, received: received.filter((x) => x.claims.length > 0), plan, flagged };
 }
 
 function holdingsOf(w: World): Holdings {
@@ -172,6 +186,7 @@ function holdingsOf(w: World): Holdings {
     ledger: w.ledger,
     claims,
     plans: w.plan.map((p) => ({ uid_booking: ORDER, ...p })),
+    flagged: w.flagged.map((f): HoldingsFlag => ({ uid_record: RECORD, ...f })),
     arrival: ARRIVAL,
     // The request's own booking first, then purchases oldest first (as the oracle's `received`).
     booking_order: [ORDER, BUY, BUY2],
@@ -451,6 +466,77 @@ function sweep(off: keyof Ruling | null = null): { out: Divergence[]; counts: Co
       const plan = run("inbound send-back", custody({ ladder: "inbound", transition: "held_to_ended", line_type: "sale", uid_booking: BUY, quantity: q, uid_store: store }));
       judge("inbound send-back", seed, plan.steps, plan.shortage, oracleDecrease(st, { quantity: q }, ruled), () => oracleDecrease(st, { quantity: q }), q);
     });
+
+    // ── the record writers' moves off the shelves ──
+    const recordMoves = [
+      ["flag on", "flag", "unplaced", { from: null, to: "damaged" }, "in_place"],
+      ["flag off", "flag", "flagged", { from: "damaged", to: null }, "in_place"],
+      ["send_away unplaced", "send_away", "unplaced", { from: null, to: "damaged" }, null],
+      ["send_away flagged", "send_away", "flagged", { from: "damaged", to: "damaged" }, null],
+      ["write_off unplaced", "write_off", "unplaced", null, null],
+      ["write_off flagged", "write_off", "flagged", { from: "damaged", to: null }, null],
+    ] as const;
+    for (const [kind, code, from, service, to] of recordMoves) {
+      guard(kind, seed, () => {
+        // A record's flagged units are few: ask for at most what it holds, and sometimes one more.
+        const n = from === "flagged" ? Math.max(1, w.flagged.reduce((k, f) => k + f.quantity, 0) + (r() < 0.2 ? 1 : 0)) : q;
+        const plan = run(kind, {
+          kind: "movement",
+          code,
+          quantity: n,
+          uid_store: store,
+          uid_record: RECORD,
+          service,
+          // write_off leaves a shelf or the record: this is the shelf.
+          ...(code === "write_off" ? { from: "locations" as const } : {}),
+        });
+        const args = { from, flagged: w.flagged, quantity: n, to };
+        judge(kind, seed, plan.steps, plan.shortage, oracleRecordMove(st, args, ruled), () => oracleRecordMove(st, args), n);
+      });
+    }
+
+    guard("return to service", seed, () => {
+      if (ARRIVAL[store] === null) {
+        assertThrows(
+          () => planStep(h, { kind: "movement", code: "return_to_service", quantity: q, uid_store: store, uid_record: RECORD, service: { from: "damaged", to: null } }),
+          CustodyChainError,
+          "no default location",
+        );
+        return;
+      }
+      const plan = run("return to service", { kind: "movement", code: "return_to_service", quantity: q, uid_store: store, uid_record: RECORD, service: { from: "damaged", to: null } });
+      count("return to service", "exact");
+      compareExact("return to service", seed, plan.steps, plan.shortage, oracleReturnToService(st, { uid_store: store, quantity: q }), out);
+    });
+
+    guard("transfer", seed, () => {
+      const from = LOCATIONS[Math.floor(r() * LOCATIONS.length)].uid;
+      const to = LOCATIONS[Math.floor(r() * LOCATIONS.length)].uid;
+      const n = 1 + Math.floor(r() * 4);
+      const plan = run("transfer", { kind: "movement", code: "transfer", quantity: n, uid_store: store, uid_location: from, uid_location_to: to });
+      const args = { from, to, quantity: n };
+      judge("transfer", seed, plan.steps, plan.shortage, oracleTransfer(st, args, ruled), () => oracleTransfer(st, args), n);
+    });
+
+    guard("restage", seed, () => {
+      const mine = w.orderClaims.filter((c) => c.uid_booking === ORDER && c.path_source_item.join() === ROW.join());
+      if (mine.length === 0) return;
+      const from = mine[Math.floor(r() * mine.length)].uid_location;
+      const to = r() < 0.5 ? ST : ST2;
+      const n = 1 + Math.floor(r() * 3);
+      const restage = { ladder: "outbound" as const, uid_booking: ORDER, path_source_item: ROW };
+      const plan = run("restage", { kind: "movement", code: "transfer", quantity: n, uid_store: store, uid_location: from, uid_location_to: to, restage });
+      const want = oracleTransfer(st, { from, to, quantity: n, restage: { ...restage, claims: w.orderClaims } });
+      if (want.shortage > 0) {
+        // Today refuses; the chain moves what the row holds there and no more, and releases nothing.
+        count("restage", "beyond");
+        const held = mine.filter((c) => c.uid_location === from).reduce((k, c) => k + c.quantity, 0);
+        if (plan.shortage !== n - held || plan.steps.some((x) => x.release)) out.push({ kind: "restage", seed, detail: `short ${plan.shortage}, held ${held}` });
+        return;
+      }
+      count("restage", "exact");
+      compareExact("restage", seed, plan.steps, plan.shortage, want, out);
+    });
   }
   return { out, counts };
 }
@@ -478,6 +564,15 @@ Deno.test("custody chain sweep - planStep reproduces today's pickers, with the o
     "inbound receive": { exact: 300, beyond: 0 },
     "inbound put-away": { exact: 150, beyond: 0 },
     "inbound send-back": { exact: 250, beyond: 20 },
+    "flag on": { exact: 300, beyond: 20 },
+    "flag off": { exact: 200, beyond: 120 },
+    "send_away unplaced": { exact: 300, beyond: 20 },
+    "send_away flagged": { exact: 200, beyond: 120 },
+    "write_off unplaced": { exact: 300, beyond: 20 },
+    "write_off flagged": { exact: 200, beyond: 120 },
+    "return to service": { exact: 300, beyond: 0 },
+    "transfer": { exact: 140, beyond: 180 },
+    "restage": { exact: 80, beyond: 50 },
   };
 
   for (const [kind, floor] of Object.entries(floors)) {

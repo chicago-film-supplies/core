@@ -343,14 +343,57 @@ export interface CustodyStepRequest {
   units?: number[];
 }
 
-/** A non-custody movement that takes units off one store's shelves (a decrease). */
+/**
+ * A non-custody movement: a decrease off the shelves, an increase onto them, a
+ * flag, a store transfer, a restage, or a unit leaving or rejoining an
+ * out-of-service record. What it takes and where it lands are DERIVED from its
+ * contract's places (`MOVEMENT_CONTRACTS`) and its service axis, never from its
+ * type name:
+ *
+ * - **whose units**: a step whose units are out of service where they leave
+ *   (`service.from` set, at a location) takes the named record's
+ *   {@link HoldingsFlag flagged} units and no others; a restage takes its row's
+ *   own claims; anything else takes free units, then other bookings' claims by
+ *   their release step (the one decrease rule).
+ * - **location → location**: a step that CHANGES the units' service state (a
+ *   flag on, off, or a reason edit) leaves them where they stand; one that does
+ *   not (a transfer, a restage) moves them from `uid_location` to
+ *   `uid_location_to`, and takes only what stands at `uid_location`.
+ * - **onto a location from elsewhere**: the named location; units coming back
+ *   from a record or a booking land on the store's default staging location
+ *   when none is named, and units from outside CFS only where one is named
+ *   (an increase with no journal: an opening balance, a find, a purchase).
+ */
 export interface MovementStepRequest {
   kind: "movement";
   code: MovementKindCode;
   quantity: number;
+  /** The store the units come from or land in. */
   uid_store: string;
-  /** The location the operator named, drawn first. */
+  /**
+   * The location the operator named: a decrease's first draw, a transfer's
+   * SOURCE (its only one), an increase's landing.
+   */
   uid_location?: string | null;
+  /** A transfer's or restage's destination. */
+  uid_location_to?: string | null;
+  /** The movement's service axis, as it will be stored; absent or `null` for one that carries none. */
+  service?: { from: OOSReasonType | null; to: OOSReasonType | null } | null;
+  /** The out-of-service record the units leave or join, or whose flagged units the step takes. */
+  uid_record?: string | null;
+  /**
+   * Which of the contract's places each end stands at, where the contract
+   * allows two (`write_off` leaves a shelf or a record). Defaults: the only
+   * place; else a location for an end that is in service, which is the only
+   * place an in-service unit can be. An out-of-service end of a two-place
+   * contract must be named: a record's units may be flagged on a shelf or away.
+   */
+  from?: PlaceKindType;
+  to?: PlaceKindType;
+  /** A restage: the booking row whose staged claim moves (a `transfer` naming a booking). */
+  restage?: { ladder: BookingLadderType; uid_booking: string; path_source_item: string[] } | null;
+  /** Named units (roster mode): exactly `quantity` of them, taken from where the roster has them. */
+  units?: number[];
 }
 
 /** One step to plan. */
@@ -370,6 +413,8 @@ export interface CustodyChainStep {
   /** The units it moves (roster mode), each on the line that moves it; `[]` for a counted product. */
   units: number[];
   custody: { from: CustodyStage; to: CustodyStage } | null;
+  /** The service axis the movement carries (a custody step's from its slot), or `null`. */
+  service: { from: OOSReasonType | null; to: OOSReasonType | null } | null;
   /** A step of ANOTHER booking this plan caused (a release); the writer rewrites that booking and warns. */
   release: boolean;
 }
@@ -436,6 +481,62 @@ function placesOf(req: CustodyStepRequest): { from: PlaceKindType; to: PlaceKind
 function recordOf(req: CustodyStepRequest): string {
   if (!req.uid_record) throw new CustodyChainError(`${req.ladder} ${req.transition} needs its out-of-service record`);
   return req.uid_record;
+}
+
+/**
+ * The place each end of a movement step stands at, from its contract
+ * (`MOVEMENT_CONTRACTS[type].places`), or `null` for a movement that places
+ * nothing. See {@link MovementStepRequest.from} for the defaults.
+ */
+function movementEnds(req: MovementStepRequest): { from: PlaceKindType; to: PlaceKindType } | null {
+  const type = MOVEMENT_KINDS[req.code].type;
+  const places = MOVEMENT_CONTRACTS[type].places;
+  if (places === null) return null;
+  const pick = (end: "from" | "to", options: readonly PlaceKindType[]): PlaceKindType => {
+    const named = req[end];
+    if (named !== undefined) {
+      if (!options.includes(named)) throw new CustodyChainError(`a "${type}" movement's ${end} end is ${options.join(" or ")}, not ${named}`);
+      return named;
+    }
+    if (options.length === 1) return options[0];
+    if ((req.service?.[end] ?? null) === null && options.includes("locations")) return "locations";
+    throw new CustodyChainError(`a "${type}" movement's ${end} end may be ${options.join(" or ")}: name it`);
+  };
+  return { from: pick("from", places.from), to: pick("to", places.to) };
+}
+
+/**
+ * Whether a location → location movement MOVES its units (a transfer, a
+ * restage) rather than changing their state where they stand (a flag on, off,
+ * or a reason edit): it keeps their service state.
+ */
+function movesBetween(req: MovementStepRequest, ends: { from: PlaceKindType; to: PlaceKindType }): boolean {
+  return ends.from === "locations" && ends.to === "locations" &&
+    (req.service?.from ?? null) === (req.service?.to ?? null);
+}
+
+/** Whether a movement's units are out of service where they leave a location: a record's flagged units. */
+function leavesFlagged(req: MovementStepRequest, ends: { from: PlaceKindType; to: PlaceKindType }): boolean {
+  return ends.from === "locations" && (req.service?.from ?? null) !== null;
+}
+
+/** The record a movement step names, or a refusal. */
+function movementRecord(req: MovementStepRequest): string {
+  if (!req.uid_record) throw new CustodyChainError(`a "${req.code}" movement out of service needs its out-of-service record`);
+  return req.uid_record;
+}
+
+/** A transfer's source, or a refusal. */
+function sourceOf(req: MovementStepRequest): string {
+  if (!req.uid_location) throw new CustodyChainError(`a "${req.code}" movement between locations names its source location`);
+  return req.uid_location;
+}
+
+/** Whether a claim is the restaged row's own. */
+function restagedRow(req: MovementStepRequest, c: HoldingsClaim): boolean {
+  const r = req.restage;
+  return r != null && c.ladder === r.ladder && c.uid_booking === r.uid_booking &&
+    rowKey(c.path_source_item) === rowKey(r.path_source_item);
 }
 
 /** Whether units at `stage` on `ladder` are out of service (a flag's reason, or a loss). */
@@ -541,17 +642,41 @@ function sourcesFor(h: Holdings, req: CustodyChainStepRequest): Source[] | null 
     cs.map((c) => ({ uid_location: c.uid_location, quantity: c.quantity, claim: c, plan: null, flag: null, units: [] }));
 
   if (req.kind === "movement") {
-    const type = MOVEMENT_KINDS[req.code].type;
-    const places = MOVEMENT_CONTRACTS[type].places;
-    if (places === null || !places.from.includes("locations")) return null;
-    if (places.to.includes("locations")) throw new CustodyChainError(`a "${type}" movement lands on a location; not planned yet`);
-    const order = drawOrder(h, req.uid_location ? [req.uid_location] : []);
-    return [...order.flatMap((uid) => free(uid)), ...claimSources(othersInOrder(h, () => false))];
+    const ends = movementEnds(req);
+    if (ends === null || ends.from !== "locations") return null;
+    const moves = movesBetween(req, ends);
+    if (req.restage && !moves) throw new CustodyChainError(`a restage moves units between two locations, and "${req.code}" does not`);
+    const source = moves ? sourceOf(req) : null;
+    // A transfer takes only what stands at its source.
+    const atSource = (uid: string) => source === null || uid === source;
+    const flagRecord = leavesFlagged(req, ends) ? movementRecord(req) : null;
+    if ((req.units?.length ?? 0) > 0) {
+      const sources = unitSources(h, req.units ?? [], req.quantity, flagRecord);
+      for (const s of sources) {
+        if (!atSource(s.uid_location)) throw new CustodyChainError(`units ${s.units.join(", ")} stand at ${s.uid_location}, not at the transfer's source ${source}`);
+        if (req.restage && (s.claim === null || !restagedRow(req, s.claim))) {
+          throw new CustodyChainError(`units ${s.units.join(", ")} are not staged for the restaged row`);
+        }
+      }
+      return sources;
+    }
+    if (req.restage) return claimSources(h.claims.filter((c) => restagedRow(req, c) && atSource(c.uid_location)));
+    if (flagRecord !== null) {
+      const named = req.uid_location ?? null;
+      return h.flagged.filter((f) => f.uid_record === flagRecord && atSource(f.uid_location))
+        .sort((a, b) => Number(b.uid_location === named) - Number(a.uid_location === named))
+        .map((f) => ({ uid_location: f.uid_location, quantity: f.quantity, claim: null, plan: null, flag: f, units: [] }));
+    }
+    const order = source !== null ? [source] : drawOrder(h, req.uid_location ? [req.uid_location] : []);
+    return [...order.flatMap((uid) => free(uid)), ...claimSources(othersInOrder(h, (c) => !atSource(c.uid_location)))];
   }
 
   const places = placesOf(req);
   if (places === null || places.from !== "locations") return null;
-  if ((req.units?.length ?? 0) > 0) return unitSources(h, req);
+  if ((req.units?.length ?? 0) > 0) {
+    const leaving = outOfService(req.ladder, CUSTODY_TRANSITIONS[req.transition].from);
+    return unitSources(h, req.units ?? [], req.quantity, leaving ? recordOf(req) : null);
+  }
   const { from } = CUSTODY_TRANSITIONS[req.transition];
   const mine = (c: HoldingsClaim) => c.ladder === req.ladder && c.uid_booking === req.uid_booking;
   const myRow = (c: HoldingsClaim) => mine(c) && rowKey(c.path_source_item) === rowKey(req.path_source_item);
@@ -612,14 +737,16 @@ function rosterLadder(): BookingLadderType {
  * that booking's claim there; a flagged unit is its record's, takeable only
  * by a step leaving that record's stage; any other shelf unit is free.
  *
+ * `record` is the out-of-service record whose flagged units the step takes, or
+ * `null` for a step taking units that are in service.
+ *
  * @throws CustodyChainError for a unit on no shelf, a flag the step does not
  *   leave, or a roster the claims or flagged sites do not back.
  */
-function unitSources(h: Holdings, req: CustodyStepRequest): Source[] {
-  const units = req.units ?? [];
+function unitSources(h: Holdings, units: readonly number[], quantity: number, record: string | null): Source[] {
   if (h.roster === null) throw new CustodyChainError("named units need the product's roster");
-  if (units.length !== req.quantity) throw new CustodyChainError(`${units.length} unit(s) named for a step of ${req.quantity}`);
-  const leaving = outOfService(req.ladder, CUSTODY_TRANSITIONS[req.transition].from);
+  if (units.length !== quantity) throw new CustodyChainError(`${units.length} unit(s) named for a step of ${quantity}`);
+  const leaving = record !== null;
   const out: Source[] = [];
   const add = (uid: string, n: number, claim: HoldingsClaim | null, flag: HoldingsFlag | null) => {
     const found = out.find((s) => s.uid_location === uid && s.claim === claim && s.flag === flag);
@@ -646,7 +773,7 @@ function unitSources(h: Holdings, req: CustodyStepRequest): Source[] {
         break;
       case "shelf": {
         if (e.flag !== null) {
-          if (!leaving || e.uid_out_of_service !== req.uid_record) {
+          if (!leaving || e.uid_out_of_service !== record) {
             throw new CustodyChainError(`unit ${n} is flagged ${e.flag} by ${e.uid_out_of_service}`);
           }
           const flag = h.flagged.find((f) => f.uid_record === e.uid_out_of_service && f.uid_location === e.uid_location);
@@ -843,11 +970,45 @@ function mergeLines(lines: MovementLineType[]): MovementLineType[] {
 }
 
 /** An endpoint for a place kind that is not a location. */
-function endpoint(kind: PlaceKindType, req: CustodyStepRequest): DocSourceType | null {
-  if (kind === "bookings") return { collection: "bookings", uid: req.uid_booking };
-  if (kind === "out-of-service") return { collection: "out-of-service", uid: recordOf(req) };
+function endpoint(kind: PlaceKindType, req: CustodyChainStepRequest): DocSourceType | null {
+  if (kind === "bookings" && req.kind === "custody") return { collection: "bookings", uid: req.uid_booking };
+  if (kind === "out-of-service") return { collection: "out-of-service", uid: req.kind === "custody" ? recordOf(req) : movementRecord(req) };
   if (kind === "outside") return null;
-  throw new CustodyChainError(`a "${kind}" endpoint cannot stand for a step's end`);
+  throw new CustodyChainError(`a "${kind}" endpoint cannot stand for a ${req.kind === "custody" ? req.transition : req.code} step's end`);
+}
+
+/**
+ * Where a movement step's units land, one leg per piece taken (or one bare
+ * piece for a step that takes nothing off a location). See
+ * {@link MovementStepRequest} for the rules.
+ */
+function movementLegs(
+  h: Holdings,
+  req: MovementStepRequest,
+  ends: { from: PlaceKindType; to: PlaceKindType },
+  taken: readonly Source[],
+): Leg[] {
+  if (ends.from === "locations") {
+    const pieces: Leg[] = taken.map((s) => ({ from: s.uid_location, to: null, quantity: s.quantity, units: s.units }));
+    if (ends.to !== "locations") return pieces;
+    if (!movesBetween(req, ends)) return pieces.map((p) => ({ ...p, to: p.from }));
+    const dest = req.uid_location_to;
+    if (!dest) throw new CustodyChainError(`a "${req.code}" movement between locations names its destination`);
+    return pieces.map((p) => ({ ...p, to: dest }));
+  }
+  const piece: Leg = { from: null, to: null, quantity: req.quantity, units: [...(req.units ?? [])] };
+  if (ends.to !== "locations") return [piece];
+  // Units coming back to CFS (from a record or a booking) are an arrival;
+  // units from outside CFS land only where the operator says.
+  const dest = req.uid_location ?? (ends.from === "outside" ? null : h.arrival[req.uid_store] ?? null);
+  if (dest === null) {
+    throw new CustodyChainError(
+      ends.from === "outside"
+        ? `a "${req.code}" movement adds stock, so it names the location its ${req.quantity} unit(s) land on`
+        : `store ${req.uid_store} has no default location to land ${req.quantity} unit(s) on`,
+    );
+  }
+  return [{ ...piece, to: dest }];
 }
 
 /**
@@ -899,13 +1060,18 @@ export function planStep(holdings: Holdings, req: CustodyChainStepRequest): Cust
   const { taken, shortage } = sources === null ? { taken: [], shortage: 0 } : take(sources, req.quantity);
   const steps: CustodyChainStep[] = [];
 
-  // A step off its own staging stage consumes its own claims; any other step
-  // takes a claim, its own booking's too, by that booking's release step.
-  const consumesOwn = req.kind === "custody" && CUSTODY_TRANSITIONS[req.transition].from === CUSTODY_LADDERS[req.ladder].staging;
+  // A step off its own staging stage consumes its own claims, as a restage
+  // consumes its row's; any other step takes a claim, its own booking's too,
+  // by that booking's release step.
+  const consumes = (c: HoldingsClaim): boolean =>
+    req.kind === "custody"
+      ? CUSTODY_TRANSITIONS[req.transition].from === CUSTODY_LADDERS[req.ladder].staging &&
+        c.ladder === req.ladder && c.uid_booking === req.uid_booking
+      : restagedRow(req, c);
   for (const s of taken) {
     if (s.claim === null) continue;
     const c = s.claim;
-    if (consumesOwn && req.kind === "custody" && c.ladder === req.ladder && c.uid_booking === req.uid_booking) continue;
+    if (consumes(c)) continue;
     const id = releaseTransitionFor(c.ladder);
     const { from, to } = CUSTODY_TRANSITIONS[id];
     steps.push({
@@ -922,22 +1088,27 @@ export function planStep(holdings: Holdings, req: CustodyChainStepRequest): Cust
       }],
       units: [...s.units].sort((a, b) => a - b),
       custody: { from, to },
+      service: slotService(c.ladder, id),
       release: true,
     });
   }
 
   if (req.kind === "movement") {
-    const lines = mergeLines(taken.map((s) => ({ quantity: s.quantity, location: { from: at(s.uid_location), to: null } })));
+    const ends = movementEnds(req);
+    const legs = ends === null ? [] : movementLegs(holdings, req, ends, taken);
+    const lines = linesOf(legs, ends, req);
+    const units = ends?.from === "locations" ? taken.flatMap((s) => s.units) : [...(req.units ?? [])];
     steps.push({
       code: req.code,
-      ladder: null,
-      uid_booking: null,
-      path_source_item: null,
-      uid_record: null,
-      quantity: sumOf(taken),
+      ladder: req.restage?.ladder ?? null,
+      uid_booking: req.restage?.uid_booking ?? null,
+      path_source_item: req.restage ? [...req.restage.path_source_item] : null,
+      uid_record: req.uid_record ?? null,
+      quantity: ends === null ? req.quantity : sumOf(lines),
       lines,
-      units: [],
+      units: units.sort((a, b) => a - b),
       custody: null,
+      service: req.service ?? null,
       release: false,
     });
     return { steps, shortage, holdings: applySteps(holdings, steps, holdings.plans) };
@@ -953,14 +1124,7 @@ export function planStep(holdings: Holdings, req: CustodyChainStepRequest): Cust
       ? taken.map((s) => ({ from: s.uid_location, to: null, quantity: s.quantity, units: s.units }))
       : [{ from: null, to: null, quantity: req.quantity, units: [...(req.units ?? [])] }];
   }
-  const lines = mergeLines(legs.map((l) => ({
-    quantity: l.quantity,
-    location: {
-      from: l.from !== null ? at(l.from) : endpoint(places!.from, req),
-      to: l.to !== null ? at(l.to) : endpoint(places!.to, req),
-    },
-    ...(l.units.length > 0 ? { units: l.units } : {}),
-  })));
+  const lines = linesOf(legs, places, req);
   const moved = places === null ? req.quantity : sumOf(lines);
   steps.push({
     code: codeOf(req),
@@ -972,19 +1136,31 @@ export function planStep(holdings: Holdings, req: CustodyChainStepRequest): Cust
     lines,
     units: [...(req.units ?? [])].sort((a, b) => a - b),
     custody: { from, to },
+    service: slotService(req.ladder, req.transition),
     release: false,
   });
   return { steps, shortage, holdings: applySteps(holdings, steps, plansAfter(holdings, req, taken, moved)) };
 }
 
+/** A plan's legs as movement lines, a non-location end by its place kind, lines with the same two ends merged. */
+function linesOf(
+  legs: readonly Leg[],
+  places: { from: PlaceKindType; to: PlaceKindType } | null,
+  req: CustodyChainStepRequest,
+): MovementLineType[] {
+  return mergeLines(legs.map((l) => ({
+    quantity: l.quantity,
+    location: {
+      from: l.from !== null ? at(l.from) : endpoint(places!.from, req),
+      to: l.to !== null ? at(l.to) : endpoint(places!.to, req),
+    },
+    ...(l.units.length > 0 ? { units: l.units } : {}),
+  })));
+}
+
 /** The service axis a custody step's movement carries, from its slot. */
-function serviceOf(step: CustodyChainStep): { from: OOSReasonType | null; to: OOSReasonType | null } | null {
-  if (step.custody === null || step.ladder === null) return null;
-  const id = CUSTODY_TRANSITION_IDS.find((t) =>
-    CUSTODY_TRANSITIONS[t].from === step.custody!.from && CUSTODY_TRANSITIONS[t].to === step.custody!.to
-  );
-  if (id === undefined) return null;
-  const slot = CUSTODY_TRANSITIONS[id][step.ladder];
+function slotService(ladder: BookingLadderType, id: CustodyTransitionId): { from: OOSReasonType | null; to: OOSReasonType | null } | null {
+  const slot = CUSTODY_TRANSITIONS[id][ladder];
   if (!isLadderTransition(slot) || slot.service === null) return null;
   const axis = (s: "none" | OOSReasonType) => (s === "none" ? null : s);
   return { from: axis(slot.service.from), to: axis(slot.service.to) };
@@ -1020,7 +1196,7 @@ function applySteps(h: Holdings, steps: readonly CustodyChainStep[], plans: Hold
     if (step.lines.length === 0) return;
     const type: MovementTypeType = MOVEMENT_KINDS[step.code].type;
     const uid = `plan|${i}|${step.code}`;
-    const service = serviceOf(step);
+    const service = step.service;
     const folded = applyMovementToLedger(ledger, {
       uid,
       type,

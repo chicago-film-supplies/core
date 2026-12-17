@@ -44928,6 +44928,7 @@ interface CustodyChainStep {
   lines: MovementLineType[];
   units: number[];
   custody: typeLiteral | null;
+  service: typeLiteral | null;
   release: boolean;
 }
 ```
@@ -45063,7 +45064,25 @@ interface HoldingsStagedUnits {
 
 ### `MovementStepRequest`
 
-A non-custody movement that takes units off one store's shelves (a decrease).
+A non-custody movement: a decrease off the shelves, an increase onto them, a
+flag, a store transfer, a restage, or a unit leaving or rejoining an
+out-of-service record. What it takes and where it lands are DERIVED from its
+contract's places (`MOVEMENT_CONTRACTS`) and its service axis, never from its
+type name:
+
+- **whose units**: a step whose units are out of service where they leave
+  (`service.from` set, at a location) takes the named record's
+  {@link HoldingsFlag flagged} units and no others; a restage takes its row's
+  own claims; anything else takes free units, then other bookings' claims by
+  their release step (the one decrease rule).
+- **location → location**: a step that CHANGES the units' service state (a
+  flag on, off, or a reason edit) leaves them where they stand; one that does
+  not (a transfer, a restage) moves them from `uid_location` to
+  `uid_location_to`, and takes only what stands at `uid_location`.
+- **onto a location from elsewhere**: the named location; units coming back
+  from a record or a booking land on the store's default staging location
+  when none is named, and units from outside CFS only where one is named
+  (an increase with no journal: an opening balance, a find, a purchase).
 
 ```ts
 interface MovementStepRequest {
@@ -45072,6 +45091,13 @@ interface MovementStepRequest {
   quantity: number;
   uid_store: string;
   uid_location?: string | null;
+  uid_location_to?: string | null;
+  service?: typeLiteral | null;
+  uid_record?: string | null;
+  from?: PlaceKindType;
+  to?: PlaceKindType;
+  restage?: typeLiteral | null;
+  units?: number[];
 }
 ```
 
