@@ -884,6 +884,10 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // Why a custody projection's row exists, on both ladders (custody unification W1 C8):
   // the write path's licence check and the drift audit. A template renders rows already kept.
   "custody-row-sources": ["custodyRowSources"],
+  // The custody chain (one-allocator Phase A): which units a custody step takes, where they
+  // land and the other bookings' steps it causes. A write-path planner; a template renders
+  // custody that already moved.
+  "custody-chain": ["buildHoldings", "freeAt", "planStep", "releaseMovement", "releaseTransitionFor", "stepCapacity"],
   // What an operator may do next on a booking, on both ladders (custody unification W1 C8):
   // a menu over the lever's rules. A template renders custody that already moved.
   // C18: what an operator may do next — a menu, never a render.

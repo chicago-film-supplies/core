@@ -93,6 +93,7 @@ import * as custodyUtils from "../src/utils/custody.ts";
 import * as custodyStatusUtils from "../src/utils/custody-status.ts";
 import * as custodyEditUtils from "../src/utils/custody-edit.ts";
 import * as custodyRowSourceUtils from "../src/utils/custody-row-sources.ts";
+import * as custodyChainUtils from "../src/utils/custody-chain.ts";
 import * as custodyOfferUtils from "../src/utils/custody-offers.ts";
 import * as custodyLegUtils from "../src/utils/custody-legs.ts";
 import * as custodySectionUtils from "../src/utils/custody-sections.ts";
@@ -200,6 +201,7 @@ const UTIL_MODULES: Record<string, Record<string, unknown>> = {
   // `utils/custody-row-sources.ts` (custody unification C8): why a custody row exists. Write path and audit only.
   "custody-row-sources": custodyRowSourceUtils,
   // `utils/custody-offers.ts` (custody unification C8): the booking menu over the lever's rules. Write path only.
+  "custody-chain": custodyChainUtils,
   "custody-offers": custodyOfferUtils,
   "custody-legs": custodyLegUtils,
   "custody-sections": custodySectionUtils,

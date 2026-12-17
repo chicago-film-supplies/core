@@ -44945,6 +44945,227 @@ prepped and then unprepped is not handled.
 ⚠️ Pass ONE source document's movements: a path is a row identity within one
 document only.
 
+## `@cfs/core/utils/custody-chain`
+
+**One custody chain** (api-cloudrun's one-allocator plan, Phase A):
+every custody step is planned by ONE pure function over ONE picture of a
+product's units, forwards and backwards.
+
+```ts
+import { buildHoldings, planStep } from "@cfs/core/utils/custody-chain";
+```
+
+- **{@link Holdings}** — at each location, units are FREE, a staged CLAIM of
+  a booking row (either ladder), or flagged to a record. It is STATE read
+  from stored documents (the ledger, the claims, the plan entries), never a
+  declaration, and `free` is derived from its parts so the planner knows
+  WHOSE every non-free unit is (decision A1).
+- **{@link planStep}** — what one step takes, where it lands, and the steps
+  it causes. Taking units another booking holds IS that booking's release
+  step, planned in the same result (A2): an order's in-place `unprep`, a
+  purchase's in-place `put_away`. An undo is the inverse of the journal
+  lines it names (A3).
+
+🔴 **There is no step table** (A4, owner 2026-12-16: reduce the places rules
+are declared). Which units a step takes, where they land and which step
+releases another booking's units are DERIVED from `CUSTODY_TRANSITIONS`,
+`CUSTODY_LADDERS` and `MOVEMENT_CONTRACTS` ({@link releaseTransitionFor}). A step whose behaviour does not derive gets a
+field on the table that already describes it, never a table here.
+
+Counts move through the ledger fold (`applyMovementToLedger`) and claims
+through the claims fold (`startStagedClaims` → `stepStagedClaims` →
+`finishStagedClaims`), so there is no second arithmetic and
+{@link planStep} returns NEW holdings without mutating its input (owner
+ruling 4).
+
+Its own module rather than `utils/allocation.ts`, because the import chain
+`utils/journal.ts` → `utils/movements.ts` → `utils/allocation.ts` would cycle.
+
+⚠️ **Phase A, first slice.** Serialized products (the roster mode) are not
+planned yet: a step naming units throws {@link CustodyChainError}.
+
+### `CustodyChainError`
+
+_(class — see source)_
+
+### `CustodyChainStep`
+
+One movement a plan asks the writer to scaffold, and nothing it already knows.
+
+```ts
+interface CustodyChainStep {
+  code: MovementKindCode;
+  ladder: BookingLadderType | null;
+  uid_booking: string | null;
+  path_source_item: string[] | null;
+  quantity: number;
+  lines: MovementLineType[];
+  custody: typeLiteral | null;
+  release: boolean;
+}
+```
+
+### `CustodyChainStepRequest`
+
+One step to plan.
+
+```ts
+type CustodyChainStepRequest = CustodyStepRequest | MovementStepRequest;
+```
+
+### `CustodyStepPlan`
+
+What {@link planStep} returns.
+
+```ts
+interface CustodyStepPlan {
+  steps: CustodyChainStep[];
+  shortage: number;
+  holdings: Holdings;
+}
+```
+
+### `CustodyStepRequest`
+
+A custody step on one booking row.
+
+```ts
+interface CustodyStepRequest {
+  kind: "custody";
+  ladder: BookingLadderType;
+  transition: CustodyTransitionId;
+  line_type: BookingTypeType;
+  uid_booking: string;
+  path_source_item: string[];
+  quantity: number;
+  uid_store: string;
+  uid_location?: string | null;
+  in_place?: boolean;
+  journal?: ReadonlyArray<typeLiteral>;
+  units?: number[];
+}
+```
+
+### `Holdings`
+
+**One product's units, read from stored documents** (decision A1). Plain
+data, so a caller can hold, log or compare it.
+
+```ts
+interface Holdings {
+  ledger: InventoryLedger;
+  claims: HoldingsClaim[];
+  plans: HoldingsPlanEntry[];
+  arrival: Record<string, string | null>;
+  placements: Record<string, LocationPlacement>;
+  booking_order: string[];
+}
+```
+
+### `HoldingsClaim`
+
+One staged claim, with the ladder it stands on.
+
+```ts
+interface HoldingsClaim {
+  ladder: BookingLadderType;
+}
+```
+
+### `HoldingsInput`
+
+What {@link buildHoldings} reads.
+
+```ts
+interface HoldingsInput {
+  ledger: InventoryLedger;
+  claims: readonly HoldingsClaim[];
+  plans?: readonly HoldingsPlanEntry[];
+  arrival?: Readonly<Record<string, string | null>>;
+  placements?: Readonly<Record<string, LocationPlacement>>;
+  booking_order?: readonly string[];
+}
+```
+
+### `HoldingsPlanEntry`
+
+A booking's PLAN entry (`path_source_item: null`): where its pickers are pointed, never a claim.
+
+```ts
+interface HoldingsPlanEntry {
+  uid_booking: string;
+  uid_location: string;
+  quantity: number;
+}
+```
+
+### `MovementStepRequest`
+
+A non-custody movement that takes units off one store's shelves (a decrease).
+
+```ts
+interface MovementStepRequest {
+  kind: "movement";
+  code: MovementKindCode;
+  quantity: number;
+  uid_store: string;
+  uid_location?: string | null;
+}
+```
+
+### `buildHoldings(input: HoldingsInput): Holdings | null`
+
+Build {@link Holdings}, or `null` when the ledger is uncounted or unseeded
+(`tracksStaged`): its staged units are unknown, which is no answer, never 0.
+
+Asserts, per location, that Σ claims (both ladders) equals the ledger's
+`quantity_staged` — invariant 10 of shelf-free-count's audits, checked where
+it is relied on.
+
+### `freeAt(h: Holdings, uidLocation: string): number`
+
+Free units at a location: `quantity − quantity_out_of_service − Σ claims`,
+the same number as `freeBreakdown` there, read from the parts. `0` for a
+location the ledger does not list.
+
+### `planStep(holdings: Holdings, req: CustodyChainStepRequest): CustodyStepPlan`
+
+**Plan one step** over `holdings` (decisions A2–A4). Pure and synchronous:
+no Firestore, no clock, no platform. Returns the releases the step caused,
+then its own movement, the units nothing could supply, and the NEW holdings.
+
+- Taking another booking's claim emits that booking's release
+  ({@link releaseTransitionFor}) in place, `L → L`, before the step's own
+  movement.
+- A step that takes nothing off a location (an arrival, a lineless step)
+  takes nothing from the holdings.
+
+### `releaseMovement(ladder: BookingLadderType): MovementKindCode`
+
+The movement a release writes on `ladder`. The same for both line types on
+both ladders (`unprep`, `put_away`), so the planner needs no line type for
+another booking's claim; `tests/custody-chain.test.ts` holds it to that.
+
+### `releaseTransitionFor(ladder: BookingLadderType): CustodyTransitionId`
+
+**The step that releases another booking's staged claim where it stands**,
+per ladder: the one transition out of the ladder's staging stage whose `to`
+stage stands at a CFS location (`building_place` includes `locations`) and
+is in service (no out-of-service `reason`). Read BEFORE any undo rule and
+IGNORING `direction` — the outbound release, `unprep`, is an undo arm.
+
+Outbound `staged → committed` (an un-prep); inbound `staged → held` (a
+put-away). `tests/custody-chain.test.ts` pins that literal, as
+`tests/custody-stage-table.test.ts` pins the stage helpers: a count of one
+would pass while a table edit swapped which transition qualifies.
+
+### `stepCapacity(h: Holdings, req: CustodyChainStepRequest): number | null`
+
+**How many units a step could take** from the holdings — the clamp's
+number and an offer's `max` (decision A7), so the menu, the clamp and the
+plan cannot disagree. `null` when the step takes nothing off a location
+(an arrival, a mark off a booking, a lineless step): holdings do not bound it.
+
 ## `@cfs/core/utils/custody-offers`
 
 **One offer function for both ladders** (custody unification ruling 219; W1
