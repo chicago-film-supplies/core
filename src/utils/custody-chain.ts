@@ -589,8 +589,13 @@ function sourcesFor(h: Holdings, req: CustodyChainStepRequest): Source[] | null 
   const rest = drawOrder(h, []).flatMap((uid) => free(uid));
   // Claims last, the booking's own included (its own un-prep, the request's
   // booking first by `booking_order`): only a step off the staging stage
-  // consumes its own claims directly.
-  return [...firsts, ...plans, ...rest, ...claimSources(othersInOrder(h, () => false))];
+  // consumes its own claims directly. Never this row's own claims for a step
+  // INTO the staging stage (a prep, a put-away undo): releasing them would put
+  // them back where the step takes them to, so the plan would move units in a
+  // circle and report them as staged (found wiring `custodyOffers`' max,
+  // 2026-12-17: a prep offered its row's own prepped units).
+  const intoStaging = CUSTODY_TRANSITIONS[req.transition].to === CUSTODY_LADDERS[req.ladder].staging;
+  return [...firsts, ...plans, ...rest, ...claimSources(othersInOrder(h, (c) => intoStaging && myRow(c)))];
 }
 
 /** The ladder whose staged units the roster names (`prepped`). */

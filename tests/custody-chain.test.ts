@@ -14,92 +14,29 @@ import {
   type CustodyStepRequest,
   freeAt,
   type Holdings,
-  type HoldingsInput,
   planStep,
   releaseTransitionFor,
   releaseMovement,
   stepCapacity,
 } from "../src/utils/custody-chain.ts";
 import { freeBreakdown } from "../src/utils/allocation.ts";
-import { planDecreaseUnpreps, type StagedClaim } from "../src/utils/journal.ts";
-import { type InventoryLedger, InventoryLedgerSchema, type MovementLineType } from "../src/schemas/mod.ts";
-import { getTestDoc } from "../src/schemas/testing.ts";
-import { bookingId, fid, legUid } from "./helpers/ids.ts";
-import { mockTimestamp } from "./helpers/timestamp.ts";
-
-// ── Fixtures ────────────────────────────────────────────────────────
-
-const PRODUCT = fid("cord");
-const LEG = legUid("leg1");
-const ORDER_B = bookingId(fid("order1"), PRODUCT, LEG);
-const OTHER_B = bookingId(fid("order2"), PRODUCT, LEG);
-const PURCHASE_B = bookingId(fid("purchase1"), PRODUCT, LEG);
-const ROW = [LEG, PRODUCT];
-const ROW2 = [LEG, fid("group2"), PRODUCT];
-
-const STORE = fid("store1");
-const SHELF = fid("shelf1"); // the product's default storage location
-const SHELF2 = fid("shelf2");
-const STAGE = fid("stagingback"); // the store's default staging location
-
-interface LocSpec {
-  quantity: number;
-  oos?: number;
-}
-
-/** A counted, seeded ledger: Shelf 1 (default), Shelf 2, Staging; `quantity_staged` from the claims. */
-function ledgerOf(spec: { shelf?: LocSpec; shelf2?: LocSpec; stage?: LocSpec }, claims: readonly StagedClaim[]): InventoryLedger {
-  const staged = (uid: string) => claims.filter((c) => c.uid_location === uid).reduce((n, c) => n + c.quantity, 0);
-  const row = (uid: string, name: string, s: LocSpec | undefined, role: "storage" | "staging", isDefault: boolean) => ({
-    uid_location: uid,
-    name,
-    default: isDefault,
-    max: null,
-    quantity: s?.quantity ?? 0,
-    quantity_out_of_service: s?.oos ?? 0,
-    quantity_staged: staged(uid),
-    role,
-  });
-  const locations = [
-    row(SHELF, "Shelf 1", spec.shelf, "storage", true),
-    row(SHELF2, "Shelf 2", spec.shelf2, "storage", false),
-    row(STAGE, "Staging - Back", spec.stage, "staging", false),
-  ];
-  const total = locations.reduce((n, l) => n + l.quantity, 0);
-  const oos = locations.reduce((n, l) => n + l.quantity_out_of_service, 0);
-  return getTestDoc(InventoryLedgerSchema, {
-    uid: PRODUCT,
-    uid_product: PRODUCT,
-    quantity_held: total,
-    quantity_in_service: total - oos,
-    quantity_out_of_service: oos,
-    store_breakdown: [{ uid_store: STORE, name: "Main", default: true, crms_stock_level_id: null, quantity: total, locations }],
-  }, { now: mockTimestamp });
-}
-
-const claim = (uid_booking: string, path: string[], uid_location: string, quantity: number): StagedClaim => ({
-  uid_booking,
-  path_source_item: path,
-  uid_location,
-  quantity,
-});
-
-function holdings(
-  spec: Parameters<typeof ledgerOf>[0],
-  claims: { outbound?: StagedClaim[]; inbound?: StagedClaim[] } = {},
-  over: Partial<HoldingsInput> = {},
-): Holdings {
-  const outbound = claims.outbound ?? [];
-  const inbound = claims.inbound ?? [];
-  const h = buildHoldings({
-    ledger: ledgerOf(spec, [...outbound, ...inbound]),
-    claims: [...outbound.map((c) => ({ ...c, ladder: "outbound" as const })), ...inbound.map((c) => ({ ...c, ladder: "inbound" as const }))],
-    arrival: { [STORE]: STAGE },
-    ...over,
-  });
-  assert(h !== null);
-  return h;
-}
+import { planDecreaseUnpreps } from "../src/utils/journal.ts";
+import type { InventoryLedger, MovementLineType } from "../src/schemas/mod.ts";
+import { fid } from "./helpers/ids.ts";
+import {
+  claim,
+  holdings,
+  ledgerOf,
+  ORDER_B,
+  OTHER_B,
+  PURCHASE_B,
+  ROW,
+  ROW2,
+  SHELF,
+  SHELF2,
+  STAGE,
+  STORE,
+} from "./helpers/holdings.ts";
 
 const at = (uid: string) => ({ collection: "locations" as const, uid });
 const line = (quantity: number, from: MovementLineType["location"]["from"], to: MovementLineType["location"]["to"]): MovementLineType => ({
@@ -259,6 +196,23 @@ Deno.test("custody chain - a prep short of free units puts away received units i
   ]);
   // Every unit is now ORDER_B's claim at staging; nothing else is claimed.
   assertEquals(plan.holdings.claims, [{ ...claim(ORDER_B, ROW, STAGE, 7), ladder: "outbound" }]);
+});
+
+Deno.test("custody chain - a prep never takes its own row's claims: releasing them would only put them back", () => {
+  // 1 free on Shelf 1; at staging the row's own 2 claims and 1 of the booking's other row.
+  const h = holdings(
+    { shelf: { quantity: 1 }, stage: { quantity: 3 } },
+    { outbound: [claim(ORDER_B, ROW, STAGE, 2), claim(ORDER_B, ROW2, STAGE, 1)] },
+  );
+  // The free unit, then the other row's claim by its own un-prep. Never the row's own 2.
+  assertEquals(stepCapacity(h, prep(99)), 2);
+  const plan = planStep(h, prep(5));
+  assertEquals(plan.shortage, 3);
+  assertEquals(plan.steps.map(brief), [
+    { code: "unprep", uid_booking: ORDER_B, quantity: 1, lines: [line(1, at(STAGE), at(STAGE))], release: true },
+    { code: "prep", uid_booking: ORDER_B, quantity: 2, lines: [line(1, at(SHELF), at(STAGE)), line(1, at(STAGE), at(STAGE))], release: false },
+  ]);
+  assertEquals(plan.steps[0].path_source_item, ROW2);
 });
 
 // ── Forward: check-out and put-away ─────────────────────────────────
