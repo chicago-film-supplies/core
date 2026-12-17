@@ -15805,7 +15805,7 @@ One stage's entry on one ladder (ruling 219: per stage name).
 ```ts
 interface StageEntry {
   label: string;
-  building_place: readonly PlaceKindType[];
+  places: readonly PlaceKindType[];
   closes: boolean | null;
   live: boolean | null;
   reason: OOSReasonType | null;
@@ -21527,7 +21527,7 @@ field. Derivation supplies the default; the stamped value is the fact.
 ### `placeKindsForCustodyKey(ladder: BookingLadderType, key: CustodyStage): readonly PlaceKindType[]`
 
 **The place kinds a custody key implies on a ladder** — read off the ONE
-table that states it, `CUSTODY_LADDERS[ladder].stages[key].building_place`
+table that states it, `CUSTODY_LADDERS[ladder].stages[key].places`
 (`schemas/custody-ladders.ts`, where the reasons live). Total: every stage
 exists on both ladders (ruling 220). The same spelling is a different place
 on each ladder (an inbound `held` is a CFS shelf, an outbound one a customer),
@@ -36878,7 +36878,7 @@ Is `type` a returned Buy's Xero posting (ruling 282): money with no unit, which 
 ### `placeKindsForCustodyKey(ladder: BookingLadderType, key: CustodyStage): readonly PlaceKindType[]`
 
 **The place kinds a custody key implies on a ladder** — read off the ONE
-table that states it, `CUSTODY_LADDERS[ladder].stages[key].building_place`
+table that states it, `CUSTODY_LADDERS[ladder].stages[key].places`
 (`schemas/custody-ladders.ts`, where the reasons live). Total: every stage
 exists on both ladders (ruling 220). The same spelling is a different place
 on each ladder (an inbound `held` is a CFS shelf, an outbound one a customer),

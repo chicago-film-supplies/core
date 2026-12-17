@@ -179,10 +179,10 @@ Deno.test("CUSTODY_LADDERS: every stage's label is the ladder's stage label", ()
   }
 });
 
-Deno.test("CUSTODY_LADDERS: every stage's building_place is non-empty and in PLACE_KINDS", () => {
+Deno.test("CUSTODY_LADDERS: every stage's places is non-empty and in PLACE_KINDS", () => {
   for (const ladder of BOOKING_LADDERS) {
     for (const stage of CUSTODY_STAGES) {
-      const place = CUSTODY_LADDERS[ladder].stages[stage].building_place;
+      const place = CUSTODY_LADDERS[ladder].stages[stage].places;
       assert(place.length > 0, `${ladder} ${stage}: no place`);
       for (const k of place) assert(PLACE_KINDS.some((p) => p === k), `${ladder} ${stage}: ${k}`);
     }

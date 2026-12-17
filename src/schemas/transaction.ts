@@ -1877,7 +1877,7 @@ function placeKind(source: DocSourceType | null): PlaceKindType {
 
 /**
  * **The place kinds a custody key implies on a ladder** — read off the ONE
- * table that states it, `CUSTODY_LADDERS[ladder].stages[key].building_place`
+ * table that states it, `CUSTODY_LADDERS[ladder].stages[key].places`
  * (`schemas/custody-ladders.ts`, where the reasons live). Total: every stage
  * exists on both ladders (ruling 220). The same spelling is a different place
  * on each ladder (an inbound `held` is a CFS shelf, an outbound one a customer),
@@ -1891,7 +1891,7 @@ export function placeKindsForCustodyKey(
   ladder: BookingLadderType,
   key: CustodyStage,
 ): readonly PlaceKindType[] {
-  return CUSTODY_LADDERS[ladder].stages[key].building_place;
+  return CUSTODY_LADDERS[ladder].stages[key].places;
 }
 
 /** True when `source` names a real place (not the absence of one). */

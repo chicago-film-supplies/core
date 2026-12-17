@@ -7317,7 +7317,7 @@
         {
           "kind": "interface",
           "name": "StageEntry",
-          "declaration": "interface StageEntry {\n  label: string;\n  building_place: readonly PlaceKindType[];\n  closes: boolean | null;\n  live: boolean | null;\n  reason: OOSReasonType | null;\n  supplier_settles: boolean;\n  origin: ChainStage | null;\n  back_in_service: readonly ChainStage[];\n  gone: boolean | null;\n}",
+          "declaration": "interface StageEntry {\n  label: string;\n  places: readonly PlaceKindType[];\n  closes: boolean | null;\n  live: boolean | null;\n  reason: OOSReasonType | null;\n  supplier_settles: boolean;\n  origin: ChainStage | null;\n  back_in_service: readonly ChainStage[];\n  gone: boolean | null;\n}",
           "doc": "One stage's entry on one ladder (ruling 219: per stage name)."
         },
         {
@@ -10369,7 +10369,7 @@
           "kind": "function",
           "name": "placeKindsForCustodyKey",
           "signature": "placeKindsForCustodyKey(ladder: BookingLadderType, key: CustodyStage): readonly PlaceKindType[]",
-          "doc": "**The place kinds a custody key implies on a ladder** — read off the ONE\ntable that states it, `CUSTODY_LADDERS[ladder].stages[key].building_place`\n(`schemas/custody-ladders.ts`, where the reasons live). Total: every stage\nexists on both ladders (ruling 220). The same spelling is a different place\non each ladder (an inbound `held` is a CFS shelf, an outbound one a customer),\nso a reader never looks a key up without its ladder.\n\nIt replaced two per-ladder tables (`CUSTODY_PLACE_KINDS`,\n`INBOUND_CUSTODY_PLACE_KINDS`), which held the same fact a third time; they\nmatched the ladder table entry for entry when deleted (one-allocator Phase A).",
+          "doc": "**The place kinds a custody key implies on a ladder** — read off the ONE\ntable that states it, `CUSTODY_LADDERS[ladder].stages[key].places`\n(`schemas/custody-ladders.ts`, where the reasons live). Total: every stage\nexists on both ladders (ruling 220). The same spelling is a different place\non each ladder (an inbound `held` is a CFS shelf, an outbound one a customer),\nso a reader never looks a key up without its ladder.\n\nIt replaced two per-ladder tables (`CUSTODY_PLACE_KINDS`,\n`INBOUND_CUSTODY_PLACE_KINDS`), which held the same fact a third time; they\nmatched the ladder table entry for entry when deleted (one-allocator Phase A).",
           "paramTags": [],
           "returnsTag": null
         },
@@ -17808,7 +17808,7 @@
           "kind": "function",
           "name": "placeKindsForCustodyKey",
           "signature": "placeKindsForCustodyKey(ladder: BookingLadderType, key: CustodyStage): readonly PlaceKindType[]",
-          "doc": "**The place kinds a custody key implies on a ladder** — read off the ONE\ntable that states it, `CUSTODY_LADDERS[ladder].stages[key].building_place`\n(`schemas/custody-ladders.ts`, where the reasons live). Total: every stage\nexists on both ladders (ruling 220). The same spelling is a different place\non each ladder (an inbound `held` is a CFS shelf, an outbound one a customer),\nso a reader never looks a key up without its ladder.\n\nIt replaced two per-ladder tables (`CUSTODY_PLACE_KINDS`,\n`INBOUND_CUSTODY_PLACE_KINDS`), which held the same fact a third time; they\nmatched the ladder table entry for entry when deleted (one-allocator Phase A).",
+          "doc": "**The place kinds a custody key implies on a ladder** — read off the ONE\ntable that states it, `CUSTODY_LADDERS[ladder].stages[key].places`\n(`schemas/custody-ladders.ts`, where the reasons live). Total: every stage\nexists on both ladders (ruling 220). The same spelling is a different place\non each ladder (an inbound `held` is a CFS shelf, an outbound one a customer),\nso a reader never looks a key up without its ladder.\n\nIt replaced two per-ladder tables (`CUSTODY_PLACE_KINDS`,\n`INBOUND_CUSTODY_PLACE_KINDS`), which held the same fact a third time; they\nmatched the ladder table entry for entry when deleted (one-allocator Phase A).",
           "paramTags": [],
           "returnsTag": null
         }

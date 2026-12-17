@@ -424,7 +424,7 @@ Deno.test("custody transitions - one Return to Supplier press sends back a hire'
   const derived = INBOUND_TRANSITION_IDS.filter((id) => {
     const s = transitionSlot("inbound", id);
     return s.direction === "forward" && s.arms.rental !== null && MOVEMENT_KINDS[s.arms.rental.movement].type === "rented_out" &&
-      CUSTODY_LADDERS.inbound.stages[CUSTODY_TRANSITIONS[id].from].building_place.includes("locations");
+      CUSTODY_LADDERS.inbound.stages[CUSTODY_TRANSITIONS[id].from].places.includes("locations");
   });
   assertEquals([...RETURN_TO_SUPPLIER_TRANSITIONS].sort(), [...derived].sort());
   // 2 stocked, 1 cleaning, 1 in maintenance, 1 damaged: one press, one row, four movements.
