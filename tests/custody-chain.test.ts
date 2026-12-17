@@ -206,8 +206,9 @@ Deno.test("custody chain - a prep takes free units, default shelf first, to the 
 Deno.test("custody chain - a prep draws its plan entries first (capped at each entry), preps in place when asked, and at a named shelf in place", () => {
   // Plan entry Shelf 2 × 2; Shelf 1 is the product default. The plan tier
   // gives 2, then free units in shelf order give the third from Shelf 1.
-  // ⚠️ The api's allocateOutbound differs: past a short plan it re-allocates
-  // the WHOLE quantity (3 from Shelf 1). An owner question, Phase A.
+  // A deliberate change from the api's allocateOutbound, which past a short
+  // plan re-allocates the WHOLE quantity (3 from Shelf 1). Owner, 2026-12-17:
+  // top up — one tier list, no re-allocation pass.
   const h = holdings({ shelf: { quantity: 5 }, shelf2: { quantity: 5 } }, {}, { plans: [{ uid_booking: ORDER_B, uid_location: SHELF2, quantity: 2 }] });
   assertEquals(planStep(h, prep(3)).steps[0].lines, [line(2, at(SHELF2), at(STAGE)), line(1, at(SHELF), at(STAGE))]);
   assertEquals(planStep(h, prep(3, { in_place: true })).steps[0].lines, [line(2, at(SHELF2), at(SHELF2)), line(1, at(SHELF), at(SHELF))]);
