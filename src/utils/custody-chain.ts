@@ -449,15 +449,26 @@ function roleAt(h: Holdings, uid: string): "staging" | "storage" {
   return p ? locationRole(p) : "storage";
 }
 
-/** Locations in draw order: the given firsts, then the step's store, the default store, then {@link compareShelves}. */
-function drawOrder(h: Holdings, uidStore: string, first: readonly string[]): string[] {
-  const all = ledgerLocations(h.ledger);
-  const ordered = [...all].sort((a, b) =>
-    Number(b.uid_store === uidStore) - Number(a.uid_store === uidStore) ||
-    Number(b.store_default) - Number(a.store_default) ||
-    compareShelves(a, b)
-  ).map((l) => l.uid_location);
+/**
+ * Locations in draw order: the given firsts, then store by store — the default
+ * store, then the others by name — and within a store {@link compareShelves}
+ * ranked on each location's FREE units, the base a draw takes from
+ * (`allocateBookingToStores` over `freeBreakdown`, as today's pickers rank).
+ */
+function drawOrder(h: Holdings, first: readonly string[]): string[] {
+  const stores = [...h.ledger.store_breakdown].sort((a, b) =>
+    Number(b.default) - Number(a.default) || a.name.localeCompare(b.name)
+  );
+  const ordered = stores.flatMap((s) =>
+    s.locations.map((l) => ({ ...l, quantity: freeAt(h, l.uid_location) })).sort(compareShelves).map((l) => l.uid_location)
+  );
   return [...new Set([...first, ...ordered])];
+}
+
+/** The store a location stands in, or `null` for one the ledger does not list. */
+function storeOf(h: Holdings, uidLocation: string): string | null {
+  return h.ledger.store_breakdown.find((s) => s.locations.some((l) => l.uid_location === uidLocation))?.uid_store ??
+    h.placements[uidLocation]?.uid_store ?? null;
 }
 
 /**
@@ -508,7 +519,7 @@ function landsByArrival(ladder: BookingLadderType, stage: CustodyStage): boolean
  * location's free units are handed out once across every tier.
  *
  * - **Off its own staging stage**: the row's own claims (shelf before
- *   staging), the booking's other rows', then other bookings'.
+ *   staging), then the booking's other rows' — never another booking's.
  * - **Off an out-of-service stage at a location**: the named record's flagged
  *   units, and nothing else.
  * - **Anything else** (a prep, a step off the customer's return, a send-back,
@@ -534,7 +545,7 @@ function sourcesFor(h: Holdings, req: CustodyChainStepRequest): Source[] | null 
     const places = MOVEMENT_CONTRACTS[type].places;
     if (places === null || !places.from.includes("locations")) return null;
     if (places.to.includes("locations")) throw new CustodyChainError(`a "${type}" movement lands on a location; not planned yet`);
-    const order = drawOrder(h, req.uid_store, req.uid_location ? [req.uid_location] : []);
+    const order = drawOrder(h, req.uid_location ? [req.uid_location] : []);
     return [...order.flatMap((uid) => free(uid)), ...claimSources(othersInOrder(h, () => false))];
   }
 
@@ -551,7 +562,12 @@ function sourcesFor(h: Holdings, req: CustodyChainStepRequest): Source[] | null 
     );
     const otherRows = h.claims.filter((c) => mine(c) && !myRow(c))
       .sort((a, b) => rowKey(a.path_source_item).localeCompare(rowKey(b.path_source_item)));
-    return [...claimSources(own), ...claimSources(otherRows), ...claimSources(othersInOrder(h, mine))];
+    // Never another booking's: the row leaves its staging stage, so it can move
+    // only units its own booking holds there. Ruling 6 reaches a check-out
+    // through its prep, which takes another order's units by that order's
+    // un-prep; a check-out taking them itself would leave `staged` with units
+    // it never had (the 2026-12-17 sweep: the ledger's staged count went negative).
+    return [...claimSources(own), ...claimSources(otherRows)];
   }
 
   if (outOfService(req.ladder, from)) {
@@ -562,9 +578,7 @@ function sourcesFor(h: Holdings, req: CustodyChainStepRequest): Source[] | null 
 
   const firsts: Source[] = [];
   if (slotOf(req).direction === "undo") {
-    for (const m of req.journal ?? []) {
-      for (const l of m.lines) if (l.location.to?.collection === "locations") firsts.push(...free(l.location.to.uid, l.quantity));
-    }
+    for (const site of journalSites(req, "to")) firsts.push(...free(site.uid, site.quantity));
   }
   if (req.uid_location) firsts.push(...free(req.uid_location));
   if (landsByArrival(req.ladder, from)) {
@@ -572,8 +586,11 @@ function sourcesFor(h: Holdings, req: CustodyChainStepRequest): Source[] | null 
     if (arrival) firsts.push(...free(arrival));
   }
   const plans = h.plans.filter((p) => p.uid_booking === req.uid_booking).flatMap((p) => free(p.uid_location, p.quantity, p));
-  const rest = drawOrder(h, req.uid_store, []).flatMap((uid) => free(uid));
-  return [...firsts, ...plans, ...rest, ...claimSources(othersInOrder(h, mine))];
+  const rest = drawOrder(h, []).flatMap((uid) => free(uid));
+  // Claims last, the booking's own included (its own un-prep, the request's
+  // booking first by `booking_order`): only a step off the staging stage
+  // consumes its own claims directly.
+  return [...firsts, ...plans, ...rest, ...claimSources(othersInOrder(h, () => false))];
 }
 
 /** The ladder whose staged units the roster names (`prepped`). */
@@ -659,11 +676,23 @@ export function stepCapacity(h: Holdings, req: CustodyChainStepRequest): number 
   return sources === null ? null : sumOf(sources);
 }
 
-/** The location ends of an undo's journal lines, newest first: where its units go back to. */
-function journalReturnSites(req: CustodyStepRequest): Array<{ uid: string; quantity: number }> {
-  return (req.journal ?? []).flatMap((m) =>
-    m.lines.flatMap((l) => l.location.from?.collection === "locations" ? [{ uid: l.location.from.uid, quantity: l.quantity }] : [])
-  );
+/**
+ * An undo's journal sites at one end of its lines, summed per location, the
+ * location in the newest movement first (the journal is newest first). A line
+ * that moved nothing (`L → L`) is no site. `"from"` is where the units go back
+ * to; `"to"` is where they stand now.
+ */
+function journalSites(req: CustodyStepRequest, end: "from" | "to"): Array<{ uid: string; quantity: number }> {
+  const net = new Map<string, number>();
+  for (const m of req.journal ?? []) {
+    for (const l of m.lines) {
+      const place = l.location[end];
+      if (place?.collection !== "locations") continue;
+      if (l.location.from?.collection === "locations" && l.location.from.uid === l.location.to?.uid) continue;
+      net.set(place.uid, (net.get(place.uid) ?? 0) + l.quantity);
+    }
+  }
+  return [...net].map(([uid, quantity]) => ({ uid, quantity }));
 }
 
 /**
@@ -695,13 +724,18 @@ function landingFor(
     ? taken.map((s) => ({ from: s.uid_location, to: null, quantity: s.quantity, units: s.units }))
     : [{ from: null, to: null, quantity: req.quantity, units: [...(req.units ?? [])] }];
   const inPlace = (ps: readonly Leg[]): Leg[] => ps.map((p) => ({ ...p, to: p.from }));
-  const shelf = () => placeShelf(h.ledger.store_breakdown, store);
+  /** {@link placeShelf} in the store a piece stands in: units are put away where they are. */
+  const shelf = (p: Leg) => placeShelf(h.ledger.store_breakdown, (p.from !== null ? storeOf(h, p.from) : null) ?? store);
 
   if (places.from === "locations" && outOfService(req.ladder, fromStage)) return inPlace(pieces);
 
   if (slotOf(req).direction === "undo") {
     const stays = (p: Leg) => fromStage === ladder.staging && p.from !== null && roleAt(h, p.from) !== "staging";
-    return [...inPlace(pieces.filter(stays)), ...spread(pieces.filter((p) => !stays(p)), journalReturnSites(req), shelf)];
+    // Units going back to the PLAN are free again, so they return to a storage
+    // location, never to staging.
+    const toPlan = !stageIsHistory(toStage);
+    const sites = journalSites(req, "from").filter((s) => !toPlan || roleAt(h, s.uid) !== "staging");
+    return [...inPlace(pieces.filter(stays)), ...spread(pieces.filter((p) => !stays(p)), sites, shelf)];
   }
 
   if (places.from !== "locations") {
@@ -718,10 +752,10 @@ function landingFor(
   }
 
   if (req.transition === releaseTransitionFor(req.ladder)) {
-    const target = shelf();
     return pieces.map((p) => {
       if (roleAt(h, p.from!) !== "staging") return { ...p, to: p.from };
-      if (target === null) throw new CustodyChainError(`no storage shelf in ${store} to put ${p.quantity} unit(s) on`);
+      const target = shelf(p);
+      if (target === null) throw new CustodyChainError(`no storage shelf in the store of ${p.from} to put ${p.quantity} unit(s) on`);
       return { ...p, to: target };
     });
   }
@@ -729,11 +763,11 @@ function landingFor(
   return inPlace(pieces);
 }
 
-/** Pair pieces with destination sites, filling each site in order, then the fallback. */
+/** Pair pieces with destination sites, filling each site in order, then the piece's fallback. */
 function spread(
   pieces: readonly Leg[],
   sites: ReadonlyArray<{ uid: string; quantity: number }>,
-  fallback: () => string | null,
+  fallback: (p: Leg) => string | null,
 ): Leg[] {
   const queue = sites.map((s) => ({ ...s }));
   const out: Leg[] = [];
@@ -742,7 +776,7 @@ function spread(
     while (left > 0) {
       const site = queue.find((s) => s.quantity > 0);
       if (site === undefined) {
-        const to = fallback();
+        const to = fallback(p);
         if (to === null) throw new CustodyChainError(`no location to return ${left} unit(s) to`);
         out.push({ from: p.from, to, quantity: left, units: p.units.slice(p.quantity - left) });
         break;
@@ -849,10 +883,13 @@ export function planStep(holdings: Holdings, req: CustodyChainStepRequest): Cust
   const { taken, shortage } = sources === null ? { taken: [], shortage: 0 } : take(sources, req.quantity);
   const steps: CustodyChainStep[] = [];
 
+  // A step off its own staging stage consumes its own claims; any other step
+  // takes a claim, its own booking's too, by that booking's release step.
+  const consumesOwn = req.kind === "custody" && CUSTODY_TRANSITIONS[req.transition].from === CUSTODY_LADDERS[req.ladder].staging;
   for (const s of taken) {
     if (s.claim === null) continue;
     const c = s.claim;
-    if (req.kind === "custody" && c.ladder === req.ladder && c.uid_booking === req.uid_booking) continue;
+    if (consumesOwn && req.kind === "custody" && c.ladder === req.ladder && c.uid_booking === req.uid_booking) continue;
     const id = releaseTransitionFor(c.ladder);
     const { from, to } = CUSTODY_TRANSITIONS[id];
     steps.push({

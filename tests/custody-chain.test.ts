@@ -263,24 +263,25 @@ Deno.test("custody chain - a prep short of free units puts away received units i
 
 // ── Forward: check-out and put-away ─────────────────────────────────
 
-Deno.test("custody chain - a check-out takes the row's own claims (shelf before staging), then its other rows', then another order's", () => {
+Deno.test("custody chain - a check-out takes the row's own claims (shelf before staging), then its other rows', and never another order's", () => {
   const h = holdings(
     { shelf: { quantity: 5 }, stage: { quantity: 3 } },
     { outbound: [claim(ORDER_B, ROW, STAGE, 2), claim(ORDER_B, ROW, SHELF, 1), claim(ORDER_B, ROW2, STAGE, 1), claim(OTHER_B, ROW, SHELF, 1)] },
   );
+  // The booking holds 4 staged units; another order's prepped unit is not its
+  // to take (ruling 6 reaches a check-out through its prep).
+  assertEquals(stepCapacity(h, prep(5, { transition: "staged_to_held" })), 4);
   const plan = planStep(h, prep(5, { transition: "staged_to_held" }));
-  assertEquals(plan.shortage, 0);
+  assertEquals(plan.shortage, 1);
   const atBooking = { collection: "bookings" as const, uid: ORDER_B };
-  assertEquals(plan.steps.map(brief), [
-    { code: "unprep", uid_booking: OTHER_B, quantity: 1, lines: [line(1, at(SHELF), at(SHELF))], release: true },
-    {
-      code: "check_out",
-      uid_booking: ORDER_B,
-      quantity: 5,
-      lines: [line(2, at(SHELF), atBooking), line(3, at(STAGE), atBooking)],
-      release: false,
-    },
-  ]);
+  assertEquals(plan.steps.map(brief), [{
+    code: "check_out",
+    uid_booking: ORDER_B,
+    quantity: 4,
+    lines: [line(1, at(SHELF), atBooking), line(3, at(STAGE), atBooking)],
+    release: false,
+  }]);
+  assertEquals(plan.holdings.claims, [{ ...claim(OTHER_B, ROW, SHELF, 1), ladder: "outbound" }]);
 });
 
 Deno.test("custody chain - an inbound put-away moves a staged claim to placeShelf and leaves a claim already on a shelf in place (S2)", () => {
