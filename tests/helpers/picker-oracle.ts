@@ -25,8 +25,8 @@
  * `free_first` (ruling 1, 2026-12-16: free units across the store before any
  * claim), `rider_in_place` (ruling 2: a received unit a step takes is put away
  * where it stands) and `s2_in_place` (shelf-free-count S2). Two options fix
- * TODAY'S DEFECTS (`location_once`, `fallback_per_store`), and two are
- * PENDING the owner (`undo_top_up`, `own_shelf_first`). With every option
+ * TODAY'S DEFECTS (`location_once`, `fallback_per_store`), and two are the
+ * owner's answers to the sweep (`undo_top_up`, `own_shelf_first`). With every option
  * off, each composite is today's behaviour.
  *
  * Moves are plain `{ from, to, quantity }` with location uids (`null`: the end
@@ -96,16 +96,17 @@ export interface Ruling {
    */
   fallback_per_store?: boolean;
   /**
-   * ⚠️ PENDING OWNER (2026-12-17 sweep): a check-out undo the journal cannot
+   * Owner, 2026-12-17 (after the sweep): a check-out undo the journal cannot
    * fully place TOPS UP — the journal's sites, then `placeShelf` in the store —
    * instead of re-placing the WHOLE quantity on the booking's plan entries,
-   * then `placeShelf` (today). The owner's top-up ruling extended to undos.
+   * then `placeShelf` (today). The top-up ruling extended to undos; a plan
+   * entry is no landing.
    */
   undo_top_up?: boolean;
   /**
-   * ⚠️ PENDING OWNER (2026-12-17 sweep): an un-prep or a put-away of PART of a
-   * row takes its claims on a storage shelf before its staged ones — the order
-   * a check-out takes them in (ruling 6) — instead of the claims' stored order
+   * Owner, 2026-12-17 (after the sweep): an un-prep or a put-away of PART of
+   * a row takes its claims on a storage shelf before its staged ones — the
+   * order a check-out takes them in — instead of the claims' stored order
    * (today). For these two steps a shelf claim moves nothing (in place), so the
    * chain's order releases the units that need no move first.
    */

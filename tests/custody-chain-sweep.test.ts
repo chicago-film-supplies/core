@@ -267,8 +267,8 @@ function compareBeyond(kind: string, seed: number, steps: readonly CustodyChainS
 
 const SEEDS = Array.from({ length: 400 }, (_, i) => i + 1);
 /**
- * Every option on: the owner's rulings, today's two defects fixed, and the two
- * pending answers as the chain gives them. Not `rider_in_place`: under
+ * Every option on: the owner's rulings (the sweep's two answers included) and
+ * today's two defects fixed. Not `rider_in_place`: under
  * `free_first` an exactly-compared case never reaches a received claim, so
  * ruling 2 is asserted directly past today's shortage ({@link compareBeyond}:
  * every release stays where it stands).
