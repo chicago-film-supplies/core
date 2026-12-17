@@ -726,3 +726,15 @@ Deno.test("custody chain - roster: a transfer and a flag cleared name their unit
   const restage = { ladder: "outbound" as const, uid_booking: OTHER_B, path_source_item: ROW };
   assertThrows(() => planStep(h, move("transfer", 1, { uid_location: SHELF, uid_location_to: STAGE, units: [3], restage })), CustodyChainError, "not staged for the restaged row");
 });
+
+Deno.test("custody chain - a caller's placement wins over the ledger's stale copy of a location's role", () => {
+  // The ledger still lists Shelf 2 as storage; the caller read it re-roled to staging.
+  const h = holdings({ shelf: { quantity: 3 } }, {}, {
+    arrival: { [STORE]: SHELF2 },
+    placements: { [SHELF2]: { uid_store: STORE, store_name: "Main", store_default: true, name: "Shelf 2", default: false, max: null, role: "staging" } },
+  });
+  assertEquals(planStep(h, prep(2)).steps[0].lines, [line(2, at(SHELF), at(SHELF2))]);
+  // Without the placement, the ledger's storage role stands, and the prep stays in place.
+  const stale = holdings({ shelf: { quantity: 3 } }, {}, { arrival: { [STORE]: SHELF2 } });
+  assertEquals(planStep(stale, prep(2)).steps[0].lines, [line(2, at(SHELF), at(SHELF))]);
+});

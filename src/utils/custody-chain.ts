@@ -186,7 +186,13 @@ export interface Holdings {
   staged_units: HoldingsStagedUnits[];
   /** `uid_store` → `store.default_location` (the store's default staging and arrival location), or `null`. */
   arrival: Record<string, string | null>;
-  /** `uid_location` → its placement, for a step landing on a location the ledger does not list yet. */
+  /**
+   * `uid_location` → its placement as the caller read it from the location and
+   * store documents. It WINS over the ledger's copy, which is re-stamped only
+   * when a movement touches the location (so a location re-roled since can read
+   * stale there), and it stands for a location the ledger does not list yet.
+   * The fold (`applyMovementToLedger`) reads it the same way.
+   */
   placements: Record<string, LocationPlacement>;
   /**
    * Bookings whose claims are taken FIRST when a step reaches other bookings'
@@ -477,10 +483,51 @@ function placesOf(req: CustodyStepRequest): { from: PlaceKindType; to: PlaceKind
   return custodyPlaces(req.ladder, MOVEMENT_KINDS[codeOf(req)].type, { from, to });
 }
 
+/** A step's name in a refusal. */
+const stepName = (req: CustodyChainStepRequest): string =>
+  req.kind === "custody" ? `${req.ladder} ${req.transition}` : `a "${req.code}" movement`;
+
 /** The record a step names, or a refusal. */
-function recordOf(req: CustodyStepRequest): string {
-  if (!req.uid_record) throw new CustodyChainError(`${req.ladder} ${req.transition} needs its out-of-service record`);
+function recordOf(req: CustodyChainStepRequest): string {
+  if (!req.uid_record) throw new CustodyChainError(`${stepName(req)} needs its out-of-service record`);
   return req.uid_record;
+}
+
+/** Whether a claim is one booking row's own. */
+const isRowClaim = (c: HoldingsClaim, ladder: BookingLadderType, uidBooking: string, path: readonly string[]): boolean =>
+  c.ladder === ladder && c.uid_booking === uidBooking && rowKey(c.path_source_item) === rowKey(path);
+
+/** Units taken off locations as legs not yet landed. */
+const piecesOf = (taken: readonly Source[]): Leg[] =>
+  taken.map((s) => ({ from: s.uid_location, to: null, quantity: s.quantity, units: s.units }));
+
+/** Legs that stay where they stand, `L → L`. */
+const inPlace = (ps: readonly Leg[]): Leg[] => ps.map((p) => ({ ...p, to: p.from }));
+
+/**
+ * A record's flagged units, as sources: the only units a step out of service
+ * takes off a location. In the record's journal order, the named location
+ * first; `keep` narrows them (a transfer takes only its source's).
+ */
+function recordSources(h: Holdings, record: string, named: string | null, keep: (uid: string) => boolean = () => true): Source[] {
+  return h.flagged.filter((f) => f.uid_record === record && keep(f.uid_location))
+    .sort((a, b) => Number(b.uid_location === named) - Number(a.uid_location === named))
+    .map((f) => ({ uid_location: f.uid_location, quantity: f.quantity, claim: null, plan: null, flag: f, units: [] }));
+}
+
+/**
+ * Where units arriving at a location from off one land: the named location,
+ * else the store's default staging location — unless `namedOnly` (stock from
+ * outside CFS with no journal, which lands only where the operator says).
+ */
+function arrivalLanding(h: Holdings, req: CustodyChainStepRequest, namedOnly: boolean): string {
+  const dest = req.uid_location ?? (namedOnly ? null : h.arrival[req.uid_store] ?? null);
+  if (dest !== null) return dest;
+  throw new CustodyChainError(
+    namedOnly
+      ? `${stepName(req)} adds stock, so it names the location its ${req.quantity} unit(s) land on`
+      : `store ${req.uid_store} has no default location to land ${req.quantity} unit(s) on`,
+  );
 }
 
 /**
@@ -520,34 +567,37 @@ function leavesFlagged(req: MovementStepRequest, ends: { from: PlaceKindType; to
   return ends.from === "locations" && (req.service?.from ?? null) !== null;
 }
 
-/** The record a movement step names, or a refusal. */
-function movementRecord(req: MovementStepRequest): string {
-  if (!req.uid_record) throw new CustodyChainError(`a "${req.code}" movement out of service needs its out-of-service record`);
-  return req.uid_record;
-}
-
 /** A transfer's source, or a refusal. */
 function sourceOf(req: MovementStepRequest): string {
   if (!req.uid_location) throw new CustodyChainError(`a "${req.code}" movement between locations names its source location`);
   return req.uid_location;
 }
 
-/** Whether a claim is the restaged row's own. */
-function restagedRow(req: MovementStepRequest, c: HoldingsClaim): boolean {
-  const r = req.restage;
-  return r != null && c.ladder === r.ladder && c.uid_booking === r.uid_booking &&
-    rowKey(c.path_source_item) === rowKey(r.path_source_item);
+/**
+ * Whether a step takes a claim ITSELF rather than by its booking's release: a
+ * custody step off its own staging stage takes its own booking's claims, and a
+ * restage its row's. Every other claim a step takes is released first.
+ */
+function consumesClaim(req: CustodyChainStepRequest, c: HoldingsClaim): boolean {
+  if (req.kind === "movement") return restagedRow(req, c);
+  return CUSTODY_TRANSITIONS[req.transition].from === CUSTODY_LADDERS[req.ladder].staging &&
+    c.ladder === req.ladder && c.uid_booking === req.uid_booking;
 }
+
+/** Whether a claim is the restaged row's own. */
+const restagedRow = (req: MovementStepRequest, c: HoldingsClaim): boolean =>
+  req.restage != null && isRowClaim(c, req.restage.ladder, req.restage.uid_booking, req.restage.path_source_item);
 
 /** Whether units at `stage` on `ladder` are out of service (a flag's reason, or a loss). */
 const outOfService = (ladder: BookingLadderType, stage: CustodyStage): boolean =>
   CUSTODY_LADDERS[ladder].stages[stage].reason !== null;
 
+/** A location's role: the caller's placement first (read fresh), then the ledger's copy, else storage. */
 function roleAt(h: Holdings, uid: string): "staging" | "storage" {
-  const loc = ledgerLocations(h.ledger).find((l) => l.uid_location === uid);
-  if (loc) return locationRole(loc);
   const p = h.placements[uid];
-  return p ? locationRole(p) : "storage";
+  if (p) return locationRole(p);
+  const loc = ledgerLocations(h.ledger).find((l) => l.uid_location === uid);
+  return loc ? locationRole(loc) : "storage";
 }
 
 /**
@@ -649,7 +699,7 @@ function sourcesFor(h: Holdings, req: CustodyChainStepRequest): Source[] | null 
     const source = moves ? sourceOf(req) : null;
     // A transfer takes only what stands at its source.
     const atSource = (uid: string) => source === null || uid === source;
-    const flagRecord = leavesFlagged(req, ends) ? movementRecord(req) : null;
+    const flagRecord = leavesFlagged(req, ends) ? recordOf(req) : null;
     if ((req.units?.length ?? 0) > 0) {
       const sources = unitSources(h, req.units ?? [], req.quantity, flagRecord);
       for (const s of sources) {
@@ -661,12 +711,7 @@ function sourcesFor(h: Holdings, req: CustodyChainStepRequest): Source[] | null 
       return sources;
     }
     if (req.restage) return claimSources(h.claims.filter((c) => restagedRow(req, c) && atSource(c.uid_location)));
-    if (flagRecord !== null) {
-      const named = req.uid_location ?? null;
-      return h.flagged.filter((f) => f.uid_record === flagRecord && atSource(f.uid_location))
-        .sort((a, b) => Number(b.uid_location === named) - Number(a.uid_location === named))
-        .map((f) => ({ uid_location: f.uid_location, quantity: f.quantity, claim: null, plan: null, flag: f, units: [] }));
-    }
+    if (flagRecord !== null) return recordSources(h, flagRecord, req.uid_location ?? null, atSource);
     const order = source !== null ? [source] : drawOrder(h, req.uid_location ? [req.uid_location] : []);
     return [...order.flatMap((uid) => free(uid)), ...claimSources(othersInOrder(h, (c) => !atSource(c.uid_location)))];
   }
@@ -679,7 +724,7 @@ function sourcesFor(h: Holdings, req: CustodyChainStepRequest): Source[] | null 
   }
   const { from } = CUSTODY_TRANSITIONS[req.transition];
   const mine = (c: HoldingsClaim) => c.ladder === req.ladder && c.uid_booking === req.uid_booking;
-  const myRow = (c: HoldingsClaim) => mine(c) && rowKey(c.path_source_item) === rowKey(req.path_source_item);
+  const myRow = (c: HoldingsClaim) => isRowClaim(c, req.ladder, req.uid_booking, req.path_source_item);
 
   if (from === CUSTODY_LADDERS[req.ladder].staging) {
     const own = h.claims.filter(myRow).sort((a, b) =>
@@ -695,11 +740,7 @@ function sourcesFor(h: Holdings, req: CustodyChainStepRequest): Source[] | null 
     return [...claimSources(own), ...claimSources(otherRows)];
   }
 
-  if (outOfService(req.ladder, from)) {
-    const record = recordOf(req);
-    return h.flagged.filter((f) => f.uid_record === record)
-      .map((f) => ({ uid_location: f.uid_location, quantity: f.quantity, claim: null, plan: null, flag: f, units: [] }));
-  }
+  if (outOfService(req.ladder, from)) return recordSources(h, recordOf(req), req.uid_location ?? null);
 
   const firsts: Source[] = [];
   if (slotOf(req).direction === "undo") {
@@ -864,9 +905,8 @@ function landingFor(
   const ladder = CUSTODY_LADDERS[req.ladder];
   const store = req.uid_store;
   const pieces: Leg[] = places.from === "locations"
-    ? taken.map((s) => ({ from: s.uid_location, to: null, quantity: s.quantity, units: s.units }))
+    ? piecesOf(taken)
     : [{ from: null, to: null, quantity: req.quantity, units: [...(req.units ?? [])] }];
-  const inPlace = (ps: readonly Leg[]): Leg[] => ps.map((p) => ({ ...p, to: p.from }));
   /** {@link placeShelf} in the store a piece stands in: units are put away where they are. */
   const shelf = (p: Leg) => placeShelf(h.ledger.store_breakdown, (p.from !== null ? storeOf(h, p.from) : null) ?? store);
 
@@ -881,11 +921,7 @@ function landingFor(
     return [...inPlace(pieces.filter(stays)), ...spread(pieces.filter((p) => !stays(p)), sites, shelf)];
   }
 
-  if (places.from !== "locations") {
-    const dest = req.uid_location ?? h.arrival[store] ?? null;
-    if (dest === null) throw new CustodyChainError(`store ${store} has no default location to land ${req.quantity} unit(s) on`);
-    return [{ ...pieces[0], to: dest }];
-  }
+  if (places.from !== "locations") return [{ ...pieces[0], to: arrivalLanding(h, req, false) }];
 
   if (toStage === ladder.staging && !stageIsHistory(fromStage)) {
     const arrival = h.arrival[store] ?? null;
@@ -972,7 +1008,7 @@ function mergeLines(lines: MovementLineType[]): MovementLineType[] {
 /** An endpoint for a place kind that is not a location. */
 function endpoint(kind: PlaceKindType, req: CustodyChainStepRequest): DocSourceType | null {
   if (kind === "bookings" && req.kind === "custody") return { collection: "bookings", uid: req.uid_booking };
-  if (kind === "out-of-service") return { collection: "out-of-service", uid: req.kind === "custody" ? recordOf(req) : movementRecord(req) };
+  if (kind === "out-of-service") return { collection: "out-of-service", uid: req.kind === "custody" ? recordOf(req) : recordOf(req) };
   if (kind === "outside") return null;
   throw new CustodyChainError(`a "${kind}" endpoint cannot stand for a ${req.kind === "custody" ? req.transition : req.code} step's end`);
 }
@@ -989,9 +1025,9 @@ function movementLegs(
   taken: readonly Source[],
 ): Leg[] {
   if (ends.from === "locations") {
-    const pieces: Leg[] = taken.map((s) => ({ from: s.uid_location, to: null, quantity: s.quantity, units: s.units }));
+    const pieces = piecesOf(taken);
     if (ends.to !== "locations") return pieces;
-    if (!movesBetween(req, ends)) return pieces.map((p) => ({ ...p, to: p.from }));
+    if (!movesBetween(req, ends)) return inPlace(pieces);
     const dest = req.uid_location_to;
     if (!dest) throw new CustodyChainError(`a "${req.code}" movement between locations names its destination`);
     return pieces.map((p) => ({ ...p, to: dest }));
@@ -999,16 +1035,8 @@ function movementLegs(
   const piece: Leg = { from: null, to: null, quantity: req.quantity, units: [...(req.units ?? [])] };
   if (ends.to !== "locations") return [piece];
   // Units coming back to CFS (from a record or a booking) are an arrival;
-  // units from outside CFS land only where the operator says.
-  const dest = req.uid_location ?? (ends.from === "outside" ? null : h.arrival[req.uid_store] ?? null);
-  if (dest === null) {
-    throw new CustodyChainError(
-      ends.from === "outside"
-        ? `a "${req.code}" movement adds stock, so it names the location its ${req.quantity} unit(s) land on`
-        : `store ${req.uid_store} has no default location to land ${req.quantity} unit(s) on`,
-    );
-  }
-  return [{ ...piece, to: dest }];
+  // units from outside CFS with no journal land only where the operator says.
+  return [{ ...piece, to: arrivalLanding(h, req, ends.from === "outside") }];
 }
 
 /**
@@ -1063,15 +1091,10 @@ export function planStep(holdings: Holdings, req: CustodyChainStepRequest): Cust
   // A step off its own staging stage consumes its own claims, as a restage
   // consumes its row's; any other step takes a claim, its own booking's too,
   // by that booking's release step.
-  const consumes = (c: HoldingsClaim): boolean =>
-    req.kind === "custody"
-      ? CUSTODY_TRANSITIONS[req.transition].from === CUSTODY_LADDERS[req.ladder].staging &&
-        c.ladder === req.ladder && c.uid_booking === req.uid_booking
-      : restagedRow(req, c);
   for (const s of taken) {
     if (s.claim === null) continue;
     const c = s.claim;
-    if (consumes(c)) continue;
+    if (consumesClaim(req, c)) continue;
     const id = releaseTransitionFor(c.ladder);
     const { from, to } = CUSTODY_TRANSITIONS[id];
     steps.push({
@@ -1121,7 +1144,7 @@ export function planStep(holdings: Holdings, req: CustodyChainStepRequest): Cust
     legs = places.to === "locations"
       ? landingFor(holdings, req, places, taken)
       : places.from === "locations"
-      ? taken.map((s) => ({ from: s.uid_location, to: null, quantity: s.quantity, units: s.units }))
+      ? piecesOf(taken)
       : [{ from: null, to: null, quantity: req.quantity, units: [...(req.units ?? [])] }];
   }
   const lines = linesOf(legs, places, req);
