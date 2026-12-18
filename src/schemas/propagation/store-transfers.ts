@@ -35,6 +35,8 @@ import type {
   PropagationModule,
   TransactionDefinition,
 } from "./types.ts";
+import { DECREASE_UNPREP_STEPS } from "./decrease-unprep.ts";
+import { PUT_AWAY_RIDER_STEPS } from "./put-away-rider.ts";
 
 // ── What checks these rules ─────────────────────────────────────────
 
@@ -180,13 +182,18 @@ const createStoreTransferRules: CollectionRule[] = [
 const createStoreTransferTransaction: TransactionDefinition = {
   id: "create-store-transfer",
   description:
-    "Moves stock between stores/locations as a single `transfer` movement whose lines pair each source location with a destination, applying them to the ledger (net zero on quantity_held) and rewriting the affected location documents. Deliberately touches neither `stock` (a transfer changes no availability answer) nor the cost basis (it has no cost object to mis-gate).",
+    "Moves stock between stores/locations as a single `transfer` movement whose lines pair each source location with a destination, applying them to the ledger (net zero on quantity_held) and rewriting the affected location documents. Deliberately touches neither `stock` (a transfer changes no availability answer) nor the cost basis (it has no cost object to mis-gate). A line out of a location takes its free units first, then other bookings' claims by their release (one-allocator Phase C): another order's prepped units un-prepped in place and a purchase's received units put away in place, in the same commit and before the transfer; neither moves an availability answer (both received stages supply, and an un-prep leaves the demand), and each order or purchase is then finalized under its own record.",
   steps: [
     "create-store-transfer:transaction-to-ledger",
     "create-store-transfer:transaction-to-locations",
     "create-store-transfer:transaction-to-out-of-service",
     "create-store-transfer:transaction-to-bookings",
     "units:transactions-to-roster",
+    // A line out of a location takes free units, then other bookings' claims by their
+    // release (one-allocator Phase C): an order's prepped units un-prepped in place, a
+    // purchase's received ones put away in place. It no longer refuses staged units.
+    ...DECREASE_UNPREP_STEPS,
+    ...PUT_AWAY_RIDER_STEPS,
   ],
 };
 

@@ -76,6 +76,7 @@ import type { RuleId } from "./ids.ts";
 import { STOCK_STEPS } from "./stock.ts";
 import { HIRE_CUSTODY_STEPS } from "./hire-custody.ts";
 import { DECREASE_UNPREP_STEPS } from "./decrease-unprep.ts";
+import { PUT_AWAY_RIDER_STEPS } from "./put-away-rider.ts";
 
 /** The receipt co-write, asserted end to end on two partial deliveries. */
 /** The reversal lever, asserted together with the refusal of the standalone path. */
@@ -995,8 +996,11 @@ const INBOUND_LEVER_STEPS: RuleId[] = [
   "units:transactions-to-roster",
   "units:transactions-to-units",
   ...HIRE_CUSTODY_STEPS,
-  // A step taking units off a location un-preps another order's excess claims there (shelf-free-count R5).
+  // A step taking units off a location takes free units, then other bookings' claims by
+  // their release: another order's un-prepped in place (shelf-free-count R5), another
+  // purchase's received units put away in place (owner ruling 2; one-allocator Phase C).
   ...DECREASE_UNPREP_STEPS,
+  ...PUT_AWAY_RIDER_STEPS,
   // The customer's side of a hired unit (ruling 320): the order finalized from its bookings.
   "update-booking:booking-to-order",
   "update-order:order-to-fulfillment",
@@ -1079,7 +1083,7 @@ const reconcilePurchaseFromBillsTransaction: TransactionDefinition = {
 const finalizePurchaseTransaction: TransactionDefinition = {
   id: "finalize-purchase",
   description:
-    "Recompute a purchase from its committed inbound bookings — the twin of `finalize-order`: `bookings_breakdown` and the custody-only status, the receipt projection, and the return card. Idempotent: re-running against unchanged bookings writes nothing. Runs in-request after an inbound lever write.",
+    "Recompute a purchase from its committed inbound bookings — the twin of `finalize-order`: `bookings_breakdown` and the custody-only status, the receipt projection, and the return card. Idempotent: re-running against unchanged bookings writes nothing. Runs in-request after an inbound lever write, and under its own record after a movement, transfer, reclass or out-of-service writer put away one of the purchase's received units (one-allocator Phase C).",
   steps: [
     ...PURCHASE_CUSTODY_STEPS,
     "purchase-card:purchases-to-card",

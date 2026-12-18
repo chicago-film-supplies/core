@@ -37,6 +37,8 @@ import type {
 } from "./types.ts";
 import { STOCK_STEPS } from "./stock.ts";
 import { HIRE_CUSTODY_STEPS } from "./hire-custody.ts";
+import { DECREASE_UNPREP_STEPS } from "./decrease-unprep.ts";
+import { PUT_AWAY_RIDER_STEPS } from "./put-away-rider.ts";
 
 // ── What checks these rules ─────────────────────────────────────────
 
@@ -222,6 +224,10 @@ const createOutOfServiceTransaction: TransactionDefinition = {
     "create-out-of-service-record:record-to-transactions",
     "create-out-of-service-record:transactions-to-ledger",
     ...STOCK_STEPS,
+    // A step that takes units another booking holds releases them (one-allocator Phase C):
+    // an order's prepped units un-prepped in place, a purchase's received ones put away in place.
+    ...DECREASE_UNPREP_STEPS,
+    ...PUT_AWAY_RIDER_STEPS,
     "cowrite-thread:out-of-service-to-thread",
     "cowrite-thread:thread-to-out-of-service",
     "units:transactions-to-roster",
@@ -371,6 +377,10 @@ const updateOutOfServiceTransaction: TransactionDefinition = {
     "Updates an out-of-service record. Every bucket change and in-place reason edit is posted as the movement that makes it true (flag, send_away, return_to_service, write_off, or a reversal), which cascades through the one ledger writer and the stock update path. It moves the record's BOOKINGS where the record decides them: a unit returned to service (found, or back on a hire), that undone, a settle, or a change of owner (`hire-custody:*`, rulings 212, 327, 330); a reason edit on a booking-raised record is `reclassify-out-of-service-record`. A reason edit with units already away, written off or returned splits the record. A rise in `returned_to_supplier` settles the units with the hire the record names, moving its inbound booking and the return card in the same commit, and closing the customer's side of a loss; lowering it reverses that. The purchase, order and card steps fire only when a booking moves. Rebuilds `stock/{P}` via {@link STOCK_STEPS} — fires on: Any OOS quantity/date/status change — including a cancel, which drops the record from the array entirely.",
   steps: [
     ...STOCK_STEPS,
+    // A step that takes units another booking holds releases them (one-allocator Phase C):
+    // an order's prepped units un-prepped in place, a purchase's received ones put away in place.
+    ...DECREASE_UNPREP_STEPS,
+    ...PUT_AWAY_RIDER_STEPS,
     "update-out-of-service-record:record-to-transactions",
     "update-out-of-service-record:record-to-record",
     "update-out-of-service-record:transactions-to-ledger",

@@ -1223,7 +1223,7 @@ const updateBookingRules: CollectionRule[] = [
         source: ["stores"],
         target: ["lines"],
         transform:
-          "the booking's own allocation where it still holds, else allocateBookingToStores over the live ledger; placed on `from` or `to` per the type's MOVEMENT_CONTRACTS entry",
+          "planStep (`utils/custody-chain.ts`) over the product's holdings: the row's own claims, its plan entries, free units, then other bookings' claims by their release step (written as their own movements first); landed per the transition's `to` place. An undo takes the journal's sites first",
       },
       {
         source: [],
@@ -1568,7 +1568,7 @@ const finalizeOrderRules: CollectionRule[] = [
 const finalizeOrderTransaction: TransactionDefinition = {
   id: "finalize-order",
   description:
-    "Recompute an order from its committed bookings: roll-up + auto-complete status, the sanitized fulfillment mirror, and per-destination event card status. Re-stamps a booking holding no units when the order's status moves (api-cloudrun#1328) — fires on: that status move. Idempotent — re-running against unchanged bookings writes nothing. Runs in-request after a bulk booking write and again from the finalize Cloud Task.",
+    "Recompute an order from its committed bookings: roll-up + auto-complete status, the sanitized fulfillment mirror, and per-destination event card status. Re-stamps a booking holding no units when the order's status moves (api-cloudrun#1328) — fires on: that status move. Idempotent — re-running against unchanged bookings writes nothing. Runs in-request after a bulk booking write and again from the finalize Cloud Task, and under its own record after a movement, transfer, reclass or out-of-service writer un-prepped one of the order's bookings (one-allocator Phase C).",
   steps: [
     "update-booking:booking-to-order",
     "finalize-order:order-to-bookings",

@@ -7,17 +7,21 @@
  * other order's row drops back to `committed` with its claim released in place,
  * and the response warns `prepped_elsewhere`.
  *
- * Its two rules are referenced as {@link DECREASE_UNPREP_STEPS} by every lever
- * transaction whose steps can take units off a location — the outbound lever
- * (a mark or flag after a return, a check-in undo) and the inbound lever (a
- * put-away undo, a send-back, a mark on a stocked hired unit) — for the reason
- * `STOCK_STEPS` is one. The un-prepped order is finalized after the commit by
- * the `update-booking:booking-to-order` step those transactions already carry.
+ * Which claims a step releases is core's custody chain (`utils/custody-chain.ts`,
+ * `planStep`): free units first, then other bookings' claims by their release
+ * step, a purchase's received ones (`propagation/put-away-rider.ts`) before
+ * another order's prepped ones (these rules).
  *
- * ⚠️ The record, movement and store-transfer writers (`flag`, `send_away`,
- * `write_off`, `adjustment_decrease`, a transfer out) take the same rule in a
- * later beta, with their emitters: a step declared before its emitter blocks
- * every api pin bump (`propagationCoverage`).
+ * Its two rules are referenced as {@link DECREASE_UNPREP_STEPS} by every
+ * transaction whose steps can take units off a location, for the reason
+ * `STOCK_STEPS` is one: both custody levers (a mark or flag after a return, a
+ * check-in undo; a put-away undo, a send-back, a mark on a stocked hired unit),
+ * and since one-allocator Phase C the record, movement, transfer and reclass
+ * writers (`flag`, `send_away` and `write_off` of units in service,
+ * `adjustment_decrease`, a transfer out, a reclass out, a reversal of an
+ * increase). The levers finalize the un-prepped order through the
+ * `update-booking:booking-to-order` step they already carry; the other writers
+ * run the order's finalize under its own record (`finalize-order`).
  */
 import type { CollectionRule, EnforcementRef, PropagationModule } from "./types.ts";
 
@@ -27,12 +31,22 @@ const UNPREPPED: EnforcementRef = {
   ref:
     "api-cloudrun/tests/integration/bookings/decreaseUnprep.test.ts::a receipt's put-away undo past the free units un-preps another order's row in the same save, and warns",
   clause:
-    "a decrease that leaves a location holding more staged units than units un-preps the excess in the same commit: the other order's row is back at `committed`, its claim at that location released in place (`L → L`), and the response lists it in `prepped_elsewhere`. Does NOT cover the manager's rendering of the warning, nor the record, movement and transfer writers.",
+    "a decrease that leaves a location holding more staged units than units un-preps the excess in the same commit: the other order's row is back at `committed`, its claim at that location released in place (`L → L`), and the response lists it in `prepped_elsewhere`. Does NOT cover the manager's rendering of the warning, nor the record, movement and transfer writers (`WRITERS`).",
+  gates: true,
+};
+
+/** The same rule on the standalone writers (one-allocator Phase C). */
+const WRITERS: EnforcementRef = {
+  kind: "test",
+  ref:
+    "api-cloudrun/tests/integration/inventory/writerChain.test.ts::a decrease past the free units un-preps another order's row in the same save, and warns",
+  clause:
+    "`POST /transactions` (a decrease, and a reversal of an increase), `POST /store-transfers`, `POST /stock-reclasses` and its reverse, and the out-of-service record's create and PUT take free units first and only then another order's prepped units, un-prepping them in place in the same commit and listing them in `prepped_elsewhere`. One step per writer. Does NOT cover a serialized product's named units on these writers.",
   gates: true,
 };
 
 const TRIGGER =
-  "a custody step takes units off a location (a mark, flag or check-in undo after a return; a put-away undo, send-back or mark on a stocked unit) and the location is left holding more staged and flagged units than units";
+  "a step takes units off a location — a custody step (a mark, flag or check-in undo after a return; a put-away undo, send-back or mark on a stocked unit) or a record, movement, transfer or reclass writer (units flagged, sent away or written off from service; a decrease; a transfer out; a reclass out; a reversal of an increase) — and the location's free units do not cover it";
 
 const decreaseUnprepRules: CollectionRule[] = [
   {
@@ -41,7 +55,7 @@ const decreaseUnprepRules: CollectionRule[] = [
     target: "bookings",
     mode: "co-write",
     invariant:
-      "Where a lever's steps leave a location with `quantity_staged + quantity_out_of_service > quantity`, the excess is un-prepped from the staged claims of ORDER bookings there (the demand ladder): the request's own bookings' first, then every other's by ascending (booking, row). Each such row moves `staged → committed` by what it lost and its claim at that location is released. A received (inbound) claim is never un-prepped; an excess it alone would cover is refused by the ledger's check. The other order's booking carries no client version, as a rider's does not (ruling 329): it is written under the `updateTime` the snapshot saw, and its order is finalized.",
+      "Where a step's free units do not cover it, the shortfall is taken from other bookings' staged claims by their release step (core `planStep`): a purchase's received claims first (put away in place, `propagation/put-away-rider.ts`), then ORDER bookings' (the demand ladder), the request's own bookings' first, then every other's by ascending (booking, row). Each such order row moves `staged → committed` by what it lost and its claim at that location is released. A received (inbound) claim is never un-prepped. The other order's booking carries no client version, as a rider's does not (ruling 329): it is written under the `updateTime` the snapshot saw, and its order is finalized.",
     trigger: TRIGGER,
     fields: [
       { source: ["breakdown"], target: ["breakdown"], transform: "the other booking's `staged` − n, `committed` + n" },
@@ -56,7 +70,7 @@ const decreaseUnprepRules: CollectionRule[] = [
     mode: "co-write",
     invariant:
       "One `unprep` movement per un-prepped (booking, row), in the request's session under that row's sub-session, with an IN-PLACE line `L → L` at each location it releases, so the ledger nets the line to zero units and lowers `quantity_staged` there. Folded in the same commit as the step that caused it, so the location never stands with more staged units than units.",
-    enforced_by: [UNPREPPED],
+    enforced_by: [UNPREPPED, WRITERS],
     trigger: TRIGGER,
     fields: [
       { source: ["uid"], target: ["uid_booking"], transform: "the un-prepped order booking" },

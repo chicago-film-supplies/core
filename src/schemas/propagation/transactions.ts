@@ -32,6 +32,8 @@ import type {
   TransactionDefinition,
 } from "./types.ts";
 import { STOCK_STEPS } from "./stock.ts";
+import { DECREASE_UNPREP_STEPS } from "./decrease-unprep.ts";
+import { PUT_AWAY_RIDER_STEPS } from "./put-away-rider.ts";
 
 // ── What checks these rules ─────────────────────────────────────────
 //
@@ -253,6 +255,10 @@ const createTransactionTransaction: TransactionDefinition = {
     "create-transaction:transaction-to-ledger",
     "create-transaction:transaction-to-locations",
     ...STOCK_STEPS,
+    // A step that takes units another booking holds releases them (one-allocator Phase C):
+    // an order's prepped units un-prepped in place, a purchase's received ones put away in place.
+    ...DECREASE_UNPREP_STEPS,
+    ...PUT_AWAY_RIDER_STEPS,
     "units:transactions-to-roster",
     "units:transactions-to-units",
   ],
@@ -281,6 +287,10 @@ const reverseTransactionTransaction: TransactionDefinition = {
     "reverse-transaction:transaction-to-ledger",
     "reverse-transaction:transaction-to-locations",
     ...STOCK_STEPS,
+    // A step that takes units another booking holds releases them (one-allocator Phase C):
+    // an order's prepped units un-prepped in place, a purchase's received ones put away in place.
+    ...DECREASE_UNPREP_STEPS,
+    ...PUT_AWAY_RIDER_STEPS,
     "units:transactions-to-roster",
     "units:transactions-to-units",
   ],
@@ -309,6 +319,10 @@ const reclassStockTransaction: TransactionDefinition = {
     "reclass-stock:transaction-to-ledger",
     "reclass-stock:transaction-to-locations",
     ...STOCK_STEPS,
+    // A step that takes units another booking holds releases them (one-allocator Phase C):
+    // an order's prepped units un-prepped in place, a purchase's received ones put away in place.
+    ...DECREASE_UNPREP_STEPS,
+    ...PUT_AWAY_RIDER_STEPS,
   ],
 };
 
@@ -335,6 +349,10 @@ const reverseStockReclassTransaction: TransactionDefinition = {
     "reverse-stock-reclass:transaction-to-ledger",
     "reverse-stock-reclass:transaction-to-locations",
     ...STOCK_STEPS,
+    // A step that takes units another booking holds releases them (one-allocator Phase C):
+    // an order's prepped units un-prepped in place, a purchase's received ones put away in place.
+    ...DECREASE_UNPREP_STEPS,
+    ...PUT_AWAY_RIDER_STEPS,
   ],
 };
 
