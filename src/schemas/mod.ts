@@ -1517,6 +1517,7 @@ export {
   MovementCost,
   MovementAllocationInput,
   allocationUnitsIssue,
+  duplicateAllocation,
   MovementUnitInput,
   type MovementUnitInputType,
   UNIT_SERIAL_IN_TYPES,

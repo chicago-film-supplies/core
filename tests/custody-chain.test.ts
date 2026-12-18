@@ -8,6 +8,7 @@
  */
 import { assert, assertEquals, assertThrows } from "@std/assert";
 import {
+  allocationsEnd,
   buildHoldings,
   CustodyChainError,
   type CustodyChainStep,
@@ -23,7 +24,7 @@ import {
 } from "../src/utils/custody-chain.ts";
 import { freeBreakdown } from "../src/utils/allocation.ts";
 import { planDecreaseUnpreps } from "../src/utils/journal.ts";
-import type { InventoryLedger, MovementLineType } from "../src/schemas/mod.ts";
+import { type BookingLadderType, CUSTODY_TRANSITION_IDS, CUSTODY_TRANSITIONS, type InventoryLedger, isLadderTransition, type MovementLineType } from "../src/schemas/mod.ts";
 import { fid } from "./helpers/ids.ts";
 import {
   claim,
@@ -737,4 +738,150 @@ Deno.test("custody chain - a caller's placement wins over the ledger's stale cop
   // Without the placement, the ledger's storage role stands, and the prep stays in place.
   const stale = holdings({ shelf: { quantity: 3 } }, {}, { arrival: { [STORE]: SHELF2 } });
   assertEquals(planStep(stale, prep(2)).steps[0].lines, [line(2, at(SHELF), at(SHELF))]);
+});
+
+// ── The operator's allocations (one-allocator Phase D, owner 2026-12-18) ──
+
+Deno.test("custody chain - allocationsEnd: which end the operator names, per step that takes allocations (ruling 2)", () => {
+  // Pinned as a literal: a count per end would pass while a table edit swapped one.
+  const found: Record<string, "sources" | "landing" | null> = {};
+  for (const ladder of ["outbound", "inbound"] satisfies BookingLadderType[]) {
+    for (const transition of CUSTODY_TRANSITION_IDS) {
+      const slot = CUSTODY_TRANSITIONS[transition][ladder];
+      if (!isLadderTransition(slot) || !slot.wire_extras.some((w) => w === "allocations")) continue;
+      const line_type = slot.arms.rental ? "rental" : "sale";
+      found[`${ladder} ${transition}`] = allocationsEnd(prep(1, { ladder, transition, line_type }));
+    }
+  }
+  assertEquals(found, {
+    "outbound committed_to_staged": "sources", // a prep: which shelves; `uid_location` is the destination
+    "outbound staged_to_held": "sources", // a check-out: which of its claims
+    "outbound held_to_ended": "landing", // a return
+    "outbound ended_to_lost": "sources",
+    "outbound ended_to_damaged": "sources",
+    "outbound ended_to_cleaning": "sources",
+    "outbound ended_to_maintenance": "sources",
+    "inbound committed_to_staged": "landing", // a receive
+    "inbound staged_to_held": "landing", // a put-away: the release step
+    "inbound held_to_ended": "sources", // a send-back
+    // A mark on a hire writes no lines of its own: its allocations go on the
+    // flag or send-away movement the api plans beside it.
+    "inbound held_to_lost": null,
+    "inbound held_to_damaged": null,
+    "inbound held_to_cleaning": null,
+    "inbound held_to_maintenance": null,
+  });
+  // A movement: an increase lands, a decrease and a transfer take.
+  assertEquals(allocationsEnd(move("adjustment_increase", 1)), "landing");
+  assertEquals(allocationsEnd(move("adjustment_decrease", 1)), "sources");
+  assertEquals(allocationsEnd(move("transfer", 1)), "sources");
+});
+
+Deno.test("custody chain - a prep's named source shelves are taken exactly, in the operator's order, to its destination", () => {
+  const h = holdings({ shelf: { quantity: 2 }, shelf2: { quantity: 5 } });
+  // Unnamed, Shelf 1 (the default) goes first; named, the operator's order stands.
+  const plan = planStep(h, prep(4, { allocations: [{ uid_location: SHELF2, quantity: 3 }, { uid_location: SHELF, quantity: 1 }] }));
+  assertEquals(plan.shortage, 0);
+  assertEquals(plan.steps.map(brief), [{
+    code: "prep",
+    uid_booking: ORDER_B,
+    quantity: 4,
+    lines: [line(3, at(SHELF2), at(STAGE)), line(1, at(SHELF), at(STAGE))],
+    release: false,
+  }]);
+  // `uid_location` is the other end: the destination.
+  assertEquals(
+    planStep(h, prep(1, { uid_location: SHELF2, allocations: [{ uid_location: SHELF, quantity: 1 }] })).steps[0].lines,
+    [line(1, at(SHELF), at(SHELF2))],
+  );
+});
+
+Deno.test("custody chain - a named source short of its quantity is refused with the shortage, never topped up elsewhere", () => {
+  const h = holdings({ shelf: { quantity: 2 }, shelf2: { quantity: 5 } });
+  const err = assertThrows(
+    () => planStep(h, prep(3, { allocations: [{ uid_location: SHELF, quantity: 3 }] })),
+    CustodyChainError,
+    "3 unit(s) allocated at " + SHELF + ", 2 there to take",
+  );
+  assertEquals(err.shortage, { uid_location: SHELF, requested: 3, available: 2 });
+  // The capacity a form shows for one location: what that location alone could supply.
+  assertEquals(stepCapacity(h, prep(1, { allocations: [{ uid_location: SHELF, quantity: 1 }] })), 2);
+  assertEquals(stepCapacity(h, prep(1)), 7);
+});
+
+Deno.test("custody chain - a named source still releases another booking's units there, free units first (ruling 3: one rule everywhere)", () => {
+  const h = holdings(
+    { shelf: { quantity: 4 }, shelf2: { quantity: 9 } },
+    { outbound: [claim(OTHER_B, ROW2, SHELF, 2)] },
+  );
+  // Shelf 1: 2 free, then OTHER_B's 2. Shelf 2 is not named, so its 9 free units are not taken.
+  assertEquals(stepCapacity(h, prep(1, { allocations: [{ uid_location: SHELF, quantity: 1 }] })), 4);
+  const plan = planStep(h, prep(3, { allocations: [{ uid_location: SHELF, quantity: 3 }] }));
+  assertEquals(plan.steps.map(brief), [
+    { code: "unprep", uid_booking: OTHER_B, quantity: 1, lines: [line(1, at(SHELF), at(SHELF))], release: true },
+    { code: "prep", uid_booking: ORDER_B, quantity: 3, lines: [line(3, at(SHELF), at(STAGE))], release: false },
+  ]);
+});
+
+Deno.test("custody chain - a named landing replaces the placement rule: a return, a put-away and an increase", () => {
+  const h = holdings({ shelf: { quantity: 1 }, stage: { quantity: 3 } }, { inbound: [claim(PURCHASE_B, ROW, STAGE, 3)] });
+  const atBooking = { collection: "bookings" as const, uid: ORDER_B };
+  // A return lands on the arrival location unnamed; named, where the operator says.
+  const back = planStep(h, prep(3, { transition: "held_to_ended", allocations: [{ uid_location: SHELF, quantity: 1 }, { uid_location: SHELF2, quantity: 2 }] }));
+  assertEquals(back.steps[0].lines, [line(1, atBooking, at(SHELF)), line(2, atBooking, at(SHELF2))]);
+  // A put-away goes to placeShelf (Shelf 1) unnamed; named, to Shelf 2.
+  const putAway = planStep(h, prep(3, { ladder: "inbound", transition: "staged_to_held", uid_booking: PURCHASE_B, allocations: [{ uid_location: SHELF2, quantity: 3 }] }));
+  assertEquals(putAway.steps.map(brief), [{
+    code: "put_away",
+    uid_booking: PURCHASE_B,
+    quantity: 3,
+    lines: [line(3, at(STAGE), at(SHELF2))],
+    release: false,
+  }]);
+  const found = planStep(h, move("adjustment_increase", 2, { allocations: [{ uid_location: SHELF2, quantity: 2 }] }));
+  assertEquals(found.steps[0].lines, [line(2, null, at(SHELF2))]);
+});
+
+Deno.test("custody chain - a decrease and a transfer take from their named sources", () => {
+  const h = holdings({ shelf: { quantity: 4 }, shelf2: { quantity: 3 } });
+  const down = planStep(h, move("adjustment_decrease", 3, { allocations: [{ uid_location: SHELF2, quantity: 2 }, { uid_location: SHELF, quantity: 1 }] }));
+  assertEquals(down.steps.at(-1)!.lines, [line(2, at(SHELF2), null), line(1, at(SHELF), null)]);
+  const moved = planStep(h, move("transfer", 3, { uid_location_to: STAGE, allocations: [{ uid_location: SHELF2, quantity: 3 }] }));
+  assertEquals(moved.steps.at(-1)!.lines, [line(3, at(SHELF2), at(STAGE))]);
+});
+
+Deno.test("custody chain - roster: allocations naming units take and land exactly those units", () => {
+  const h = rosterHoldings();
+  const taken = planStep(h, prep(2, { units: [1, 2], allocations: [{ uid_location: SHELF, quantity: 2, units: [1, 2] }] }));
+  assertEquals(taken.steps.map((s) => s.lines), [[unitLine(2, at(SHELF), at(STAGE), [1, 2])]]);
+  // Unit 1 stands on Shelf 1, not at staging.
+  assertThrows(
+    () => planStep(h, prep(1, { units: [1], allocations: [{ uid_location: STAGE, quantity: 1, units: [1] }] })),
+    CustodyChainError,
+  );
+  // Units named on the step alone are matched to the allocation by where the roster has them.
+  assertEquals(
+    planStep(h, prep(1, { units: [2], allocations: [{ uid_location: SHELF, quantity: 1 }] })).steps.at(-1)!.lines,
+    [unitLine(1, at(SHELF), at(STAGE), [2])],
+  );
+  const back = planStep(h, prep(1, { transition: "held_to_ended", units: [6], allocations: [{ uid_location: SHELF2, quantity: 1, units: [6] }] }));
+  assertEquals(back.steps[0].lines, [unitLine(1, { collection: "bookings", uid: ORDER_B }, at(SHELF2), [6])]);
+});
+
+Deno.test("custody chain - allocations are refused on a lineless step, twice at one location, off the quantity, or beside a uid_location at the same end", () => {
+  const h = holdings({ shelf: { quantity: 4 }, shelf2: { quantity: 3 } });
+  const one = [{ uid_location: SHELF, quantity: 1 }];
+  assertThrows(
+    () => planStep(h, prep(2, { allocations: [{ uid_location: SHELF, quantity: 1 }, { uid_location: SHELF, quantity: 1 }] })),
+    CustodyChainError,
+    "twice",
+  );
+  assertThrows(() => planStep(h, prep(2, { allocations: one })), CustodyChainError, "allocates 1 unit(s) for a step of 2");
+  // A receive's landing named twice.
+  const receive = prep(1, { ladder: "inbound", line_type: "sale", uid_booking: PURCHASE_B, uid_location: SHELF2, allocations: one });
+  assertThrows(() => planStep(h, receive), CustodyChainError, "names its locations twice");
+  assertThrows(() => planStep(h, move("adjustment_decrease", 1, { uid_location: SHELF2, allocations: one })), CustodyChainError, "names its locations twice");
+  // A mark on a hire: no lines, so nothing to allocate.
+  const mark = prep(1, { ladder: "inbound", transition: "held_to_damaged", uid_booking: PURCHASE_B, uid_record: REC, allocations: one });
+  assertThrows(() => planStep(h, mark), CustodyChainError, "takes no allocations");
 });

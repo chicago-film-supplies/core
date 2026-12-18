@@ -16,6 +16,7 @@ import { BookingId, ItemUid, OutOfServiceId } from "./_uid.ts";
 import { chicagoInstant } from "./_datetime.ts";
 import {
   allocationUnitsIssue,
+  duplicateAllocation,
   MovementAllocationInput,
   type MovementAllocationInputType,
   MovementUnitInput,
@@ -107,9 +108,18 @@ export const InboundBookingAction: z.ZodType<InboundBookingActionType> = z.objec
       message: `"${a.transition}" changes the reason of an out-of-service record; make it on the record`,
     });
   }
+  if (a.allocations !== undefined && !slot.wire_extras.includes("allocations")) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["allocations"],
+      message: `"${a.transition}" takes no allocations: an undo puts units back where its journal says`,
+    });
+  }
   if (a.allocations && a.quantity !== a.allocations.reduce((sum, l) => sum + l.quantity, 0)) {
     ctx.addIssue({ code: "custom", path: ["quantity"], message: "quantity must equal the sum of per-location allocation quantities" });
   }
+  const twice = a.allocations ? duplicateAllocation(a.allocations) : null;
+  if (twice !== null) ctx.addIssue({ code: "custom", path: ["allocations"], message: `location ${twice} is named twice` });
   if (a.units !== undefined) {
     if (a.units.length !== a.quantity) {
       ctx.addIssue({ code: "custom", path: ["units"], message: "an action that names units names exactly `quantity` of them" });

@@ -53,7 +53,13 @@ import {
   OUT_OF_SERVICE_KEYS,
   type OutOfServiceKeyType,
 } from "./_breakdown.ts";
-import type { MovementTypeType } from "./transaction.ts";
+import {
+  allocationUnitsIssue,
+  duplicateAllocation,
+  MovementAllocationInput,
+  type MovementAllocationInputType,
+  type MovementTypeType,
+} from "./transaction.ts";
 import {
   CUSTODY_TRANSITIONS,
   INBOUND_TRANSITION_IDS,
@@ -302,6 +308,24 @@ export interface BookingActionType {
    */
   hires?: HireShareType[];
   /**
+   * The operator's locations for this step (one-allocator Phase D, owner
+   * 2026-12-18), the twin of `InboundBookingAction.allocations`: each location
+   * once, their quantities summing to `quantity`, and either none names units
+   * or each does, together exactly `units`. Only on a step whose slot's
+   * `wire_extras` holds `allocations` (prep, check-out, return, and a mark on
+   * returned units). Which end they name is derived (`allocationsEnd`,
+   * `utils/custody-chain.ts`): a prep's, a check-out's and a mark's are the
+   * SOURCES (on a prep, `uid_location` stays the destination: the two name
+   * different ends, as `MovementAllocationInput` is direction-agnostic); a
+   * return's is the LANDING. A named source short of its quantity is refused;
+   * one holding another booking's staged units releases them, as any step does.
+   *
+   * ⚠️ **Release order:** this schema is a stripping `z.object`, so an api older
+   * than this field DROPS it silently and places the step itself. The api
+   * release that reads it must be live in prod before the manager sends it.
+   */
+  allocations?: MovementAllocationInputType[];
+  /**
    * The physical instant THIS step happened, when it differs from the rest of
    * the request: a missed trip's check-out on one day and its return on another
    * (backdated-custody ruling 3). Absent takes the request's `date`, and absent
@@ -328,7 +352,14 @@ export const BookingAction: z.ZodType<BookingActionType> = z.object({
   uid_credit_note: FirestoreId.optional(),
   uid_location: FirestoreId.optional(),
   hires: HireShares.optional(),
+  allocations: z.array(MovementAllocationInput).min(1).optional(),
   date: chicagoInstant().optional(),
+}).superRefine((a, ctx) => {
+  if (a.allocations === undefined) return;
+  const issue = allowsWireExtra(a.transition, "allocations")
+    ? allocationsIssue(a.quantity, a.units, a.allocations)
+    : `"${a.transition}" takes no allocations: an undo puts units back where its journal says, and a step off the customer touches no location`;
+  if (issue !== null) ctx.addIssue({ code: "custom", path: ["allocations"], message: issue });
 }).superRefine((a, ctx) => {
   if (a.hires === undefined) return;
   const issue = allowsWireExtra(a.transition, "hires")
@@ -345,6 +376,14 @@ export const BookingAction: z.ZodType<BookingActionType> = z.object({
   message: "only a prep (committed_to_staged) names a destination location",
   path: ["uid_location"],
 });
+
+/** What is wrong with an outbound step's allocations, or `null`: the quantity sum, a location named twice, the units. */
+function allocationsIssue(quantity: number, units: number[] | undefined, allocations: readonly MovementAllocationInputType[]): string | null {
+  if (allocations.reduce((n, l) => n + l.quantity, 0) !== quantity) return "quantity must equal the sum of per-location allocation quantities";
+  const twice = duplicateAllocation(allocations);
+  if (twice !== null) return `location ${twice} is named twice`;
+  return allocationUnitsIssue(units, allocations);
+}
 
 /** Whether the outbound step `id` takes the wire field `extra` (its slot's `wire_extras`). */
 function allowsWireExtra(id: OutboundTransitionId, extra: TransitionWireExtra): boolean {

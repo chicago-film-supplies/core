@@ -645,6 +645,26 @@ Deno.test("custody - BookingAction: a known transition and a positive quantity; 
   assert(!BookingAction.safeParse({ transition: "reserve", path_source_item: ROW, quantity: 1 }).success);
 });
 
+Deno.test("custody - BookingAction allocations (one-allocator Phase D): gated by the slot, summing to quantity, each location once, naming exactly the units", () => {
+  const shelf = "LLLLLLLLLLLLLLLLLLLL";
+  const shelf2 = "MMMMMMMMMMMMMMMMMMMM";
+  const issuePath = (a: unknown) => {
+    const r = BookingAction.safeParse(a);
+    return r.success ? null : r.error.issues.map((i) => i.path.join(".")).join(",");
+  };
+  const valid = { transition: "committed_to_staged", path_source_item: ROW, quantity: 3, allocations: [{ uid_location: shelf, quantity: 1 }, { uid_location: shelf2, quantity: 2 }] };
+  assertEquals(issuePath(valid), null);
+  // A prep names its source shelves AND its destination: different ends.
+  assertEquals(issuePath({ ...valid, uid_location: shelf2 }), null);
+  // One field changed per case.
+  assertEquals(issuePath({ ...valid, quantity: 4 }), "allocations");
+  assertEquals(issuePath({ ...valid, allocations: [{ uid_location: shelf, quantity: 1 }, { uid_location: shelf, quantity: 2 }] }), "allocations");
+  assertEquals(issuePath({ ...valid, transition: "staged_to_committed" }), "allocations");
+  assertEquals(issuePath({ ...valid, transition: "held_to_lost" }), "allocations");
+  assertEquals(issuePath({ ...valid, units: [1, 2, 3], allocations: [{ uid_location: shelf, quantity: 1, units: [1] }, { uid_location: shelf2, quantity: 2, units: [2, 3] }] }), null);
+  assertEquals(issuePath({ ...valid, units: [1, 2, 3], allocations: [{ uid_location: shelf, quantity: 1, units: [1] }, { uid_location: shelf2, quantity: 2, units: [2, 4] }] }), "allocations");
+});
+
 Deno.test("custody - a refunded return (api-cloudrun#513): a credit note rides a SALE's check_in, and nothing else", () => {
   const cn = "AbCdEfGhIjKlMnOpQrSt";
   assert(BookingAction.safeParse({ transition: "held_to_ended", path_source_item: ROW, quantity: 1, uid_credit_note: cn }).success);

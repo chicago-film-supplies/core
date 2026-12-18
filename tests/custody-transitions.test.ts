@@ -555,7 +555,7 @@ Deno.test("custody transitions - wire_allowed is what the wire accepts: every st
 });
 
 Deno.test("custody transitions - wire_extras are the fields a refine allows on that step only", () => {
-  const outbound = { uid_location: ID, uid_credit_note: ID, hires: [] } as const;
+  const outbound = { uid_location: ID, uid_credit_note: ID, hires: [], allocations: [{ uid_location: ID, quantity: 1 }] } as const;
   for (const transition of OUTBOUND_TRANSITION_IDS) {
     const s = transitionSlot("outbound", transition);
     for (const [field, value] of Object.entries(outbound)) {
@@ -568,6 +568,7 @@ Deno.test("custody transitions - wire_extras are the fields a refine allows on t
     const extras = {
       uid_out_of_service: { uid_out_of_service: ID },
       serial_number: { units: [{ number: 1, serial_number: "SN1" }] },
+      allocations: { allocations: [{ uid_location: ID, quantity: 1 }] },
     };
     for (const [field, extra] of Object.entries(extras)) {
       const base = { transition, quantity: 1, path_source_item: ROW };
@@ -580,6 +581,34 @@ Deno.test("custody transitions - wire_extras are the fields a refine allows on t
       assertEquals(s.wire_extras.some((w) => w === field), ok, `${transition} ${field}`);
     }
   }
+});
+
+Deno.test("custody transitions - the operator's allocations are taken on exactly these forward steps (one-allocator Phase D, owner 2026-12-18)", () => {
+  const found: string[] = [];
+  for (const ladder of LADDERS) {
+    for (const { id, s } of slots(CUSTODY_TRANSITIONS, ladder)) {
+      if (!s.wire_extras.some((w) => w === "allocations")) continue;
+      found.push(`${ladder} ${id}`);
+      // An undo puts units back where its journal says: never the operator's.
+      assertEquals(s.direction, "forward", `${ladder} ${id}`);
+    }
+  }
+  assertEquals(found.sort(), [
+    "inbound committed_to_staged",
+    "inbound held_to_cleaning",
+    "inbound held_to_damaged",
+    "inbound held_to_ended",
+    "inbound held_to_lost",
+    "inbound held_to_maintenance",
+    "inbound staged_to_held",
+    "outbound committed_to_staged",
+    "outbound ended_to_cleaning",
+    "outbound ended_to_damaged",
+    "outbound ended_to_lost",
+    "outbound ended_to_maintenance",
+    "outbound held_to_ended",
+    "outbound staged_to_held",
+  ]);
 });
 
 Deno.test("custody transitions - draws_through is the check-out's prep, and nothing else", () => {

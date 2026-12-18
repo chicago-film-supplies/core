@@ -190,6 +190,21 @@ Deno.test("inbound lever: allocations sum to the quantity, units are exactly `qu
   assertEquals(actionIssues({ transition: "committed_to_staged", quantity: 2, path_source_item: ROW, units: [{ number: 3002 }, { number: 3001 }] }), "units.1");
 });
 
+Deno.test("inbound lever: allocations only on a step whose slot takes them, each location once", () => {
+  const shelf = "LLLLLLLLLLLLLLLLLLLL";
+  const shelf2 = "MMMMMMMMMMMMMMMMMMMM";
+  const one = [{ uid_location: shelf, quantity: 1 }];
+  assertEquals(actionIssues({ transition: "committed_to_staged", quantity: 1, path_source_item: ROW, allocations: one }), "");
+  assertEquals(actionIssues({ transition: "held_to_ended", quantity: 1, path_source_item: ROW, allocations: one }), "");
+  // An undo puts units back where its journal says.
+  assertEquals(actionIssues({ transition: "staged_to_committed", quantity: 1, path_source_item: ROW, allocations: one }), "allocations");
+  assertEquals(actionIssues({ transition: "held_to_staged", quantity: 1, path_source_item: ROW, allocations: one }), "allocations");
+  const twice = [{ uid_location: shelf, quantity: 1 }, { uid_location: shelf, quantity: 1 }];
+  assertEquals(actionIssues({ transition: "staged_to_held", quantity: 2, path_source_item: ROW, allocations: twice }), "allocations");
+  const two = [{ uid_location: shelf, quantity: 1 }, { uid_location: shelf2, quantity: 1 }];
+  assertEquals(actionIssues({ transition: "staged_to_held", quantity: 2, path_source_item: ROW, allocations: two }), "");
+});
+
 Deno.test("inbound lever: only an undo of an out-of-service step names the record it acts on", () => {
   const record = "RRRRRRRRRRRRRRRRRRRR";
   assertEquals(actionIssues({ transition: "damaged_to_staged", quantity: 1, path_source_item: ROW, uid_out_of_service: record }), "");

@@ -561,7 +561,7 @@
         {
           "kind": "interface",
           "name": "BookingActionType",
-          "declaration": "interface BookingActionType {\n  transition: OutboundTransitionId;\n  quantity: number;\n  path_source_item: string[];\n  uid_out_of_service?: string;\n  units?: number[];\n  uid_credit_note?: string;\n  uid_location?: string;\n  hires?: HireShareType[];\n  date?: string;\n}",
+          "declaration": "interface BookingActionType {\n  transition: OutboundTransitionId;\n  quantity: number;\n  path_source_item: string[];\n  uid_out_of_service?: string;\n  units?: number[];\n  uid_credit_note?: string;\n  uid_location?: string;\n  hires?: HireShareType[];\n  allocations?: MovementAllocationInputType[];\n  date?: string;\n}",
           "doc": "One step an operator takes on a booking.\n\n- `uid_out_of_service` — names the record a reclassification or an undo acts\n  on. Optional: an undo without one consumes the booking's open loss records\n  newest first, as the delta form always has.\n\nNo action names a reason: since P2b every reason is its own stage and its own\ntransition (`held_to_cleaning`, `ended_to_maintenance`, …)."
         },
         {
@@ -8151,8 +8151,8 @@
         {
           "kind": "typeAlias",
           "name": "TransitionWireExtra",
-          "declaration": "type TransitionWireExtra = \"uid_location\" | \"uid_credit_note\" | \"uid_out_of_service\" | \"serial_number\" | \"hires\";",
-          "doc": "A wire field a refine restricts to named rules. A field no refine restricts\n(`allocations`, an outbound `uid_out_of_service`) is not listed.\n\n- `uid_location` — where a prep puts the units (`BookingAction`);\n- `uid_credit_note` — the refund a sale return names (`BookingAction`; the\n  lever then refuses it on any arm but `sale_return`);\n- `uid_out_of_service` — the record an inbound undo acts on, or the one a Buy's returned unit is on (`InboundBookingAction`);\n- `serial_number` — a serial captured on a unit (`InboundBookingAction`);\n- `hires` — whose units a mark takes (`BookingAction`, ruling 324)."
+          "declaration": "type TransitionWireExtra = \"uid_location\" | \"uid_credit_note\" | \"uid_out_of_service\" | \"serial_number\" | \"hires\" | \"allocations\";",
+          "doc": "A wire field a refine restricts to named rules. A field no refine restricts\n(an outbound `uid_out_of_service`) is not listed.\n\n- `uid_location` — where a prep puts the units (`BookingAction`);\n- `uid_credit_note` — the refund a sale return names (`BookingAction`; the\n  lever then refuses it on any arm but `sale_return`);\n- `uid_out_of_service` — the record an inbound undo acts on, or the one a Buy's returned unit is on (`InboundBookingAction`);\n- `serial_number` — a serial captured on a unit (`InboundBookingAction`);\n- `hires` — whose units a mark takes (`BookingAction`, ruling 324);\n- `allocations` — the operator's locations (`BookingAction`,\n  `InboundBookingAction`; one-allocator Phase D, owner 2026-12-18): the\n  forward steps that take units off a location or land them on one, never an\n  undo (it reads its journal). Which end they name is derived\n  (`allocationsEnd`, `utils/custody-chain.ts`)."
         },
         {
           "kind": "typeAlias",
@@ -9144,7 +9144,7 @@
           "kind": "function",
           "name": "allocationUnitsIssue",
           "signature": "allocationUnitsIssue(numbers: readonly number[] | undefined, allocations: readonly MovementAllocationInputType[] | undefined): string | null",
-          "doc": "What is wrong with how an input's allocations name its units, or `null`.\n\nEither no allocation names units, or every one does and together they name\nexactly `numbers` — the input's own list — each unit once. Shared by\n`CreateTransactionInput` and `CreateOutOfServiceInput`, so the two inputs\nthat place units on shelves cannot disagree about it.",
+          "doc": "What is wrong with how an input's allocations name its units, or `null`.\n\nEither no allocation names units, or every one does and together they name\nexactly `numbers` — the input's own list — each unit once. Shared by every\ninput that places units on shelves (`CreateTransactionInput`,\n`CreateOutOfServiceInput`, `InboundBookingAction`, `BookingAction`), so they\ncannot disagree about it.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -9559,6 +9559,14 @@
           "name": "destinationJoinViolations",
           "signature": "destinationJoinViolations(items: ReadonlyArray<unknown>, destinations: ReadonlyArray<unknown>): DestinationJoinViolation[]",
           "doc": "Where the destination dividers and pairs of one document disagree — the rule\n{@link checkDestinationJoin} enforces on the order and fulfillment schemas, as\ndata, so a WRITER can refuse the same input with a 400 before it builds a\ndocument the schema would reject with a 500. One author: the refinement is this\nfunction plus an `addIssue` per entry, and api-cloudrun's write guard (which\nalso covers invoices) calls it rather than keeping a second copy.\n\nThe join is the divider's `uid` = the pair's `uid` (see\n{@link DocDestinationType.uid}), and it is a plain biconditional: every divider\nis answered by a pair and every pair names a divider.\n\n🔴 **There is no divider-less exemption any more** (api-cloudrun#1154, owner\n2026-09-28). A document with no dividers and ONE pair used to be legal as a\n\"single-entry deduction\" — the lone pair answered every line — and it was the\nshape that let a second destination be added beside an unjoined first one.\nEvery order is now born with its divider (`items.min(1)` plus\n{@link leadingDividerViolations}), so the shape is unrepresentable on the\norder and fulfillment and the exemption had nothing left to exempt. 0 stored\ndocuments used it in either project (measured 2026-09-28).\n\nA row with a non-string `uid` is skipped: the schema parse owns it.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "duplicateAllocation",
+          "signature": "duplicateAllocation(allocations: readonly MovementAllocationInputType[]): string | null",
+          "doc": "The first location an operator's allocations name twice, or `null`. A custody\nstep's allocations name each location once (one-allocator Phase D): the\nchain supplies each from that location's holdings, and two entries would\ncount its staged claims twice.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -12801,7 +12809,7 @@
         {
           "kind": "interface",
           "name": "BookingActionType",
-          "declaration": "interface BookingActionType {\n  transition: OutboundTransitionId;\n  quantity: number;\n  path_source_item: string[];\n  uid_out_of_service?: string;\n  units?: number[];\n  uid_credit_note?: string;\n  uid_location?: string;\n  hires?: HireShareType[];\n  date?: string;\n}",
+          "declaration": "interface BookingActionType {\n  transition: OutboundTransitionId;\n  quantity: number;\n  path_source_item: string[];\n  uid_out_of_service?: string;\n  units?: number[];\n  uid_credit_note?: string;\n  uid_location?: string;\n  hires?: HireShareType[];\n  allocations?: MovementAllocationInputType[];\n  date?: string;\n}",
           "doc": "One step an operator takes on a booking.\n\n- `uid_out_of_service` — names the record a reclassification or an undo acts\n  on. Optional: an undo without one consumes the booking's open loss records\n  newest first, as the delta form always has.\n\nNo action names a reason: since P2b every reason is its own stage and its own\ntransition (`held_to_cleaning`, `ended_to_maintenance`, …)."
         },
         {
@@ -17768,7 +17776,15 @@
           "kind": "function",
           "name": "allocationUnitsIssue",
           "signature": "allocationUnitsIssue(numbers: readonly number[] | undefined, allocations: readonly MovementAllocationInputType[] | undefined): string | null",
-          "doc": "What is wrong with how an input's allocations name its units, or `null`.\n\nEither no allocation names units, or every one does and together they name\nexactly `numbers` — the input's own list — each unit once. Shared by\n`CreateTransactionInput` and `CreateOutOfServiceInput`, so the two inputs\nthat place units on shelves cannot disagree about it.",
+          "doc": "What is wrong with how an input's allocations name its units, or `null`.\n\nEither no allocation names units, or every one does and together they name\nexactly `numbers` — the input's own list — each unit once. Shared by every\ninput that places units on shelves (`CreateTransactionInput`,\n`CreateOutOfServiceInput`, `InboundBookingAction`, `BookingAction`), so they\ncannot disagree about it.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "duplicateAllocation",
+          "signature": "duplicateAllocation(allocations: readonly MovementAllocationInputType[]): string | null",
+          "doc": "The first location an operator's allocations name twice, or `null`. A custody\nstep's allocations name each location once (one-allocator Phase D): the\nchain supplies each from that location's holdings, and two entries would\ncount its staged claims twice.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -21593,7 +21609,7 @@
         {
           "kind": "interface",
           "name": "CustodyStepRequest",
-          "declaration": "interface CustodyStepRequest {\n  kind: \"custody\";\n  ladder: BookingLadderType;\n  transition: CustodyTransitionId;\n  line_type: BookingTypeType;\n  uid_booking: string;\n  path_source_item: string[];\n  quantity: number;\n  uid_store: string;\n  uid_location?: string | null;\n  in_place?: boolean;\n  uid_record?: string | null;\n  journal?: ReadonlyArray<typeLiteral>;\n  units?: number[];\n}",
+          "declaration": "interface CustodyStepRequest {\n  kind: \"custody\";\n  ladder: BookingLadderType;\n  transition: CustodyTransitionId;\n  line_type: BookingTypeType;\n  uid_booking: string;\n  path_source_item: string[];\n  quantity: number;\n  uid_store: string;\n  uid_location?: string | null;\n  in_place?: boolean;\n  uid_record?: string | null;\n  journal?: ReadonlyArray<typeLiteral>;\n  units?: number[];\n  allocations?: readonly MovementAllocationInputType[];\n}",
           "doc": "A custody step on one booking row."
         },
         {
@@ -21635,8 +21651,22 @@
         {
           "kind": "interface",
           "name": "MovementStepRequest",
-          "declaration": "interface MovementStepRequest {\n  kind: \"movement\";\n  code: MovementKindCode;\n  quantity: number;\n  uid_store: string;\n  uid_location?: string | null;\n  uid_location_to?: string | null;\n  service?: typeLiteral | null;\n  uid_record?: string | null;\n  from?: PlaceKindType;\n  to?: PlaceKindType;\n  restage?: typeLiteral | null;\n  units?: number[];\n}",
+          "declaration": "interface MovementStepRequest {\n  kind: \"movement\";\n  code: MovementKindCode;\n  quantity: number;\n  uid_store: string;\n  uid_location?: string | null;\n  uid_location_to?: string | null;\n  service?: typeLiteral | null;\n  uid_record?: string | null;\n  from?: PlaceKindType;\n  to?: PlaceKindType;\n  restage?: typeLiteral | null;\n  units?: number[];\n  allocations?: readonly MovementAllocationInputType[];\n}",
           "doc": "A non-custody movement: a decrease off the shelves, an increase onto them, a\nflag, a store transfer, a restage, or a unit leaving or rejoining an\nout-of-service record. What it takes and where it lands are DERIVED from its\ncontract's places (`MOVEMENT_CONTRACTS`) and its service axis, never from its\ntype name:\n\n- **whose units**: a step whose units are out of service where they leave\n  (`service.from` set, at a location) takes the named record's\n  {@link HoldingsFlag flagged} units and no others; a restage takes its row's\n  own claims; anything else takes free units, then other bookings' claims by\n  their release step (the one decrease rule).\n- **location → location**: a step that CHANGES the units' service state (a\n  flag on, off, or a reason edit) leaves them where they stand; one that does\n  not (a transfer, a restage) moves them from `uid_location` to\n  `uid_location_to`, and takes only what stands at `uid_location`.\n- **onto a location from elsewhere**: the named location; units coming back\n  from a record or a booking land on the store's default staging location\n  when none is named, and units from outside CFS only where one is named\n  (an increase with no journal: an opening balance, a find, a purchase)."
+        },
+        {
+          "kind": "interface",
+          "name": "NamedShortage",
+          "declaration": "interface NamedShortage {\n  uid_location: string;\n  requested: number;\n  available: number;\n}",
+          "doc": "A location the operator named that cannot supply what was asked of it."
+        },
+        {
+          "kind": "function",
+          "name": "allocationsEnd",
+          "signature": "allocationsEnd(req: CustodyChainStepRequest): \"sources\" | \"landing\" | null",
+          "doc": "**Which end a step's operator allocations name** (owner 2026-12-18, ruling\n2), derived from the step's places as {@link landingFor} reads them:\n\n- `\"landing\"`: units arrive on a location from off one (a receive, a return,\n  an increase), or a custody step is its ladder's release step (a put-away,\n  an un-prep), whose landing the chain would otherwise choose;\n- `\"sources\"`: any other step that takes units off a location (a prep, a\n  check-out, a send-back, a mark, a decrease, a transfer);\n- `null`: the step places nothing (a lineless step), so it takes none.",
+          "paramTags": [],
+          "returnsTag": null
         },
         {
           "kind": "function",

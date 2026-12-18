@@ -48,6 +48,7 @@ import type {
   DocSourceType,
   InventoryLedger,
   LadderTransition,
+  MovementAllocationInputType,
   MovementKindCode,
   MovementLineType,
   MovementTypeType,
@@ -216,11 +217,21 @@ export interface HoldingsInput {
   booking_order?: readonly string[];
 }
 
+/** A location the operator named that cannot supply what was asked of it. */
+export interface NamedShortage {
+  uid_location: string;
+  requested: number;
+  available: number;
+}
+
 /** A holdings picture that cannot be built or a step that cannot be planned. */
 export class CustodyChainError extends Error {
-  constructor(message: string) {
+  /** Set when the refusal is a named location's shortage, so a caller can carry it in its own error. */
+  readonly shortage: NamedShortage | null;
+  constructor(message: string, shortage: NamedShortage | null = null) {
     super(message);
     this.name = "CustodyChainError";
+    this.shortage = shortage;
   }
 }
 
@@ -347,6 +358,12 @@ export interface CustodyStepRequest {
    * operator.
    */
   units?: number[];
+  /**
+   * The operator's locations (one-allocator Phase D, owner 2026-12-18). Which
+   * end they name is DERIVED ({@link allocationsEnd}), never passed. See
+   * {@link MovementStepRequest.allocations}.
+   */
+  allocations?: readonly MovementAllocationInputType[];
 }
 
 /**
@@ -400,6 +417,23 @@ export interface MovementStepRequest {
   restage?: { ladder: BookingLadderType; uid_booking: string; path_source_item: string[] } | null;
   /** Named units (roster mode): exactly `quantity` of them, taken from where the roster has them. */
   units?: number[];
+  /**
+   * The operator's locations (one-allocator Phase D, owner 2026-12-18), each
+   * named once, their quantities summing to the step's. Which end they name is
+   * DERIVED ({@link allocationsEnd}):
+   *
+   * - **sources**: each location supplies exactly its quantity through the
+   *   step's ordinary tiers restricted to that location (its own claims, a
+   *   record's flags, free units, then other bookings' claims by their release:
+   *   one rule everywhere, owner ruling 3). A location short of its quantity is
+   *   refused ({@link CustodyChainError.shortage}); nothing tops up elsewhere.
+   * - **landing**: the units land on them in order, replacing the placement
+   *   rule. An allocation naming units lands exactly those.
+   *
+   * It may not be combined with a `uid_location` naming the same end; on a
+   * prep they name different ends (the source shelves, and the destination).
+   */
+  allocations?: readonly MovementAllocationInputType[];
 }
 
 /** One step to plan. */
@@ -665,6 +699,98 @@ function landsByArrival(ladder: BookingLadderType, stage: CustodyStage): boolean
 }
 
 /**
+ * **Which end a step's operator allocations name** (owner 2026-12-18, ruling
+ * 2), derived from the step's places as {@link landingFor} reads them:
+ *
+ * - `"landing"`: units arrive on a location from off one (a receive, a return,
+ *   an increase), or a custody step is its ladder's release step (a put-away,
+ *   an un-prep), whose landing the chain would otherwise choose;
+ * - `"sources"`: any other step that takes units off a location (a prep, a
+ *   check-out, a send-back, a mark, a decrease, a transfer);
+ * - `null`: the step places nothing (a lineless step), so it takes none.
+ */
+export function allocationsEnd(req: CustodyChainStepRequest): "sources" | "landing" | null {
+  if (req.kind === "movement") {
+    const ends = movementEnds(req);
+    if (ends === null) return null;
+    if (ends.from !== "locations") return ends.to === "locations" ? "landing" : null;
+    return "sources";
+  }
+  const places = placesOf(req);
+  if (places === null) return null;
+  if (places.from !== "locations") return places.to === "locations" ? "landing" : null;
+  return places.to === "locations" && req.transition === releaseTransitionFor(req.ladder) ? "landing" : "sources";
+}
+
+/** The request's allocations checked against its end, or `null` when it names none. */
+function namedAllocations(req: CustodyChainStepRequest): { end: "sources" | "landing"; list: readonly MovementAllocationInputType[] } | null {
+  const list = req.allocations;
+  if (list === undefined || list.length === 0) return null;
+  const end = allocationsEnd(req);
+  if (end === null) throw new CustodyChainError(`${stepName(req)} places no units, so it takes no allocations`);
+  const seen = new Set<string>();
+  for (const a of list) {
+    if (seen.has(a.uid_location)) throw new CustodyChainError(`${stepName(req)} names location ${a.uid_location} twice`);
+    seen.add(a.uid_location);
+  }
+  if (sumOf(list) !== req.quantity) {
+    throw new CustodyChainError(`${stepName(req)} allocates ${sumOf(list)} unit(s) for a step of ${req.quantity}`);
+  }
+  // A prep's `uid_location` is its destination, the other end from its sources.
+  const sameEnd = req.kind === "movement" ? req.uid_location != null : end === "landing" && req.uid_location != null;
+  if (sameEnd) throw new CustodyChainError(`${stepName(req)} names its locations twice: by uid_location and by allocations`);
+  return { end, list };
+}
+
+/** The location the roster has a unit standing on, or `null` for one on no location. */
+function rosterSite(h: Holdings, n: number): string | null {
+  const e = h.roster?.[String(n)];
+  return e !== undefined && "uid_location" in e ? e.uid_location : null;
+}
+
+/**
+ * The sources of a step whose allocations name them: each location's ordinary
+ * tiers alone, exactly its quantity, or a refusal naming the location.
+ */
+function namedSources(h: Holdings, req: CustodyChainStepRequest, list: readonly MovementAllocationInputType[], exact: boolean): Source[] {
+  return list.flatMap((a) => {
+    const units = a.units ?? req.units?.filter((n) => rosterSite(h, n) === a.uid_location);
+    if (req.units?.length && units?.length !== a.quantity) {
+      throw new CustodyChainError(`${stepName(req)}: ${units?.length ?? 0} of its named unit(s) stand at ${a.uid_location}, which is allocated ${a.quantity}`);
+    }
+    const narrowed = { allocations: undefined, quantity: a.quantity, units: units?.length ? units : undefined };
+    // A movement's source is its allocation (a transfer takes only what stands there).
+    const one: CustodyChainStepRequest = req.kind === "movement"
+      ? { ...req, ...narrowed, uid_location: a.uid_location }
+      : { ...req, ...narrowed };
+    const here = (sourcesFor(h, one) ?? []).filter((s) => s.uid_location === a.uid_location);
+    if (!exact) return here;
+    const { taken, shortage } = take(here, a.quantity);
+    if (shortage > 0) {
+      const available = a.quantity - shortage;
+      throw new CustodyChainError(
+        `${stepName(req)}: ${a.quantity} unit(s) allocated at ${a.uid_location}, ${available} there to take`,
+        { uid_location: a.uid_location, requested: a.quantity, available },
+      );
+    }
+    return taken;
+  });
+}
+
+/** Legs landed on the operator's allocations, in order; one naming units lands exactly those. */
+function landOn(pieces: readonly Leg[], list: readonly MovementAllocationInputType[]): Leg[] {
+  if (list.every((a) => a.units !== undefined)) {
+    return pieces.flatMap((p) =>
+      list.flatMap((a) => {
+        const units = p.units.filter((n) => a.units!.includes(n));
+        return units.length > 0 ? [{ from: p.from, to: a.uid_location, quantity: units.length, units }] : [];
+      })
+    );
+  }
+  return spread(pieces, list.map((a) => ({ uid: a.uid_location, quantity: a.quantity })), () => null);
+}
+
+/**
  * The places a step takes units from, in tier order, before any is consumed;
  * `null` when the step takes nothing off a location. Tiers never overlap: a
  * location's free units are handed out once across every tier.
@@ -679,7 +805,7 @@ function landsByArrival(ladder: BookingLadderType, stage: CustodyStage): boolean
  *   (each capped at its quantity), free units by {@link drawOrder}, then other
  *   bookings' claims ({@link othersInOrder}).
  */
-function sourcesFor(h: Holdings, req: CustodyChainStepRequest): Source[] | null {
+function tierSources(h: Holdings, req: CustodyChainStepRequest): Source[] | null {
   const left = new Map<string, number>();
   const free = (uid: string, cap = Infinity, plan: HoldingsPlanEntry | null = null): Source[] => {
     const have = left.get(uid) ?? freeAt(h, uid);
@@ -762,6 +888,17 @@ function sourcesFor(h: Holdings, req: CustodyChainStepRequest): Source[] | null 
   // 2026-12-17: a prep offered its row's own prepped units).
   const intoStaging = CUSTODY_TRANSITIONS[req.transition].to === CUSTODY_LADDERS[req.ladder].staging;
   return [...firsts, ...plans, ...rest, ...claimSources(othersInOrder(h, (c) => intoStaging && myRow(c)))];
+}
+
+/**
+ * {@link tierSources}, or, when the operator's allocations name the sources,
+ * those locations' tiers alone: exactly each quantity when `exact` (a plan),
+ * everything they could supply otherwise (a capacity).
+ */
+function sourcesFor(h: Holdings, req: CustodyChainStepRequest, exact = false): Source[] | null {
+  const named = namedAllocations(req);
+  if (named?.end === "sources") return namedSources(h, req, named.list, exact);
+  return tierSources(h, { ...req, allocations: undefined });
 }
 
 /** The ladder whose staged units the roster names (`prepped`). */
@@ -909,6 +1046,8 @@ function landingFor(
     : [{ from: null, to: null, quantity: req.quantity, units: [...(req.units ?? [])] }];
   /** {@link placeShelf} in the store a piece stands in: units are put away where they are. */
   const shelf = (p: Leg) => placeShelf(h.ledger.store_breakdown, (p.from !== null ? storeOf(h, p.from) : null) ?? store);
+  const named = namedAllocations(req);
+  if (named?.end === "landing") return landOn(pieces, named.list);
 
   if (places.from === "locations" && outOfService(req.ladder, fromStage)) return inPlace(pieces);
 
@@ -1034,6 +1173,8 @@ function movementLegs(
   }
   const piece: Leg = { from: null, to: null, quantity: req.quantity, units: [...(req.units ?? [])] };
   if (ends.to !== "locations") return [piece];
+  const named = namedAllocations(req);
+  if (named?.end === "landing") return landOn([piece], named.list);
   // Units coming back to CFS (from a record or a booking) are an arrival;
   // units from outside CFS with no journal land only where the operator says.
   return [{ ...piece, to: arrivalLanding(h, req, ends.from === "outside") }];
@@ -1084,7 +1225,7 @@ function plansAfter(h: Holdings, req: CustodyStepRequest, taken: readonly Source
  *   record, or nowhere to land.
  */
 export function planStep(holdings: Holdings, req: CustodyChainStepRequest): CustodyStepPlan {
-  const sources = sourcesFor(holdings, req);
+  const sources = sourcesFor(holdings, req, true);
   const { taken, shortage } = sources === null ? { taken: [], shortage: 0 } : take(sources, req.quantity);
   const steps: CustodyChainStep[] = [];
 

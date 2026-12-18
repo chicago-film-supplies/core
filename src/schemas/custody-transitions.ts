@@ -292,16 +292,21 @@ export type TransitionServiceAxis = "none" | OOSReasonType;
 
 /**
  * A wire field a refine restricts to named rules. A field no refine restricts
- * (`allocations`, an outbound `uid_out_of_service`) is not listed.
+ * (an outbound `uid_out_of_service`) is not listed.
  *
  * - `uid_location` — where a prep puts the units (`BookingAction`);
  * - `uid_credit_note` — the refund a sale return names (`BookingAction`; the
  *   lever then refuses it on any arm but `sale_return`);
  * - `uid_out_of_service` — the record an inbound undo acts on, or the one a Buy's returned unit is on (`InboundBookingAction`);
  * - `serial_number` — a serial captured on a unit (`InboundBookingAction`);
- * - `hires` — whose units a mark takes (`BookingAction`, ruling 324).
+ * - `hires` — whose units a mark takes (`BookingAction`, ruling 324);
+ * - `allocations` — the operator's locations (`BookingAction`,
+ *   `InboundBookingAction`; one-allocator Phase D, owner 2026-12-18): the
+ *   forward steps that take units off a location or land them on one, never an
+ *   undo (it reads its journal). Which end they name is derived
+ *   (`allocationsEnd`, `utils/custody-chain.ts`).
  */
-export type TransitionWireExtra = "uid_location" | "uid_credit_note" | "uid_out_of_service" | "serial_number" | "hires";
+export type TransitionWireExtra = "uid_location" | "uid_credit_note" | "uid_out_of_service" | "serial_number" | "hires" | "allocations";
 
 /** What one line type does under one step on one ladder. */
 export interface TransitionArm {
@@ -568,7 +573,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       label: "Prep",
       section: "prep",
       arms: both("prep"),
-      wire_extras: ["uid_location"],
+      wire_extras: ["uid_location", "allocations"],
       description: "Move reserved units off their shelf to a staging location (the store's default staging location unless the operator picks another).",
     },
     inbound: {
@@ -577,7 +582,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       label: "Receive",
       section: "receive",
       arms: { rental: arm("subrent_in"), sale: arm("purchase") },
-      wire_extras: ["serial_number"],
+      wire_extras: ["serial_number", "allocations"],
       description: "Units arrive from the supplier into CFS staging. A Buy's units become CFS's here and carry their cost.",
     },
   },
@@ -614,6 +619,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       // The offer preps still-reserved units on the way (`expandCustodyOffer`).
       draws_through: "committed_to_staged",
       description: "Send prepped units to the customer. A sale's units leave CFS ownership here.",
+      wire_extras: ["allocations"],
     },
     inbound: {
       ...IN,
@@ -622,6 +628,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       section: "put_away",
       arms: both("put_away"),
       description: "Received units move from staging onto a storage shelf, ready to go out.",
+      wire_extras: ["allocations"],
     },
   },
   held_to_staged: {
@@ -654,7 +661,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       section: "return",
       arms: { rental: arm("check_in"), sale: arm("sale_return") },
       flag_bound: "restores",
-      wire_extras: ["uid_credit_note"],
+      wire_extras: ["uid_credit_note", "allocations"],
       description: "Units come back from the customer onto the store's arrival location.",
     },
     inbound: {
@@ -664,7 +671,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       section: "send_back",
       arms: { rental: arm("subrent_out"), sale: arm("purchase_return") },
       shelf_bound: true,
-      wire_extras: ["uid_out_of_service"],
+      wire_extras: ["uid_out_of_service", "allocations"],
       description:
         "Units go back to the supplier off a CFS shelf. A Buy's leave CFS ownership, with or without a supplier credit (ruling 227); its offer is capped at the shelf because its `held` never falls when the stock sells.",
     },
@@ -713,6 +720,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       shelf_bound: true,
       description:
         "A subrented unit is lost: the hire moves held → lost and stays open, still owed to the supplier. Sent from the receipt for a unit on CFS's shelf (ruling 322), or co-written with the outbound mark on a unit a customer had (ruling 226).",
+      wire_extras: ["allocations"],
     },
   },
   lost_to_held: {
@@ -761,6 +769,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       shelf_bound: true,
       description:
         "A subrented unit is damaged: the hire moves held → damaged and stays open, still owed to the supplier. Sent from the receipt for a unit on CFS's shelf (ruling 322), or co-written with the outbound mark on a unit a customer had (ruling 226).",
+      wire_extras: ["allocations"],
     },
   },
   damaged_to_held: {
@@ -807,6 +816,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       shelf_bound: true,
       description:
         "A subrented unit needs cleaning: the hire moves held → cleaning and stays open. Sent from the receipt for a unit on CFS's shelf (ruling 322), or co-written with the outbound mark on a unit a customer had (ruling 226).",
+      wire_extras: ["allocations"],
     },
   },
   cleaning_to_held: {
@@ -853,6 +863,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       shelf_bound: true,
       description:
         "A subrented unit needs maintenance: the hire moves held → maintenance and stays open. Sent from the receipt for a unit on CFS's shelf (ruling 322), or co-written with the outbound mark on a unit a customer had (ruling 226).",
+      wire_extras: ["allocations"],
     },
   },
   maintenance_to_held: {
@@ -889,7 +900,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       section: "return",
       arms: rentalOnly(arm("mark_lost")),
       billable: true,
-      wire_extras: ["hires"],
+      wire_extras: ["hires", "allocations"],
       description: "A returned unit cannot be found: it leaves the shelf the return put it on.",
     },
     inbound: NO_INBOUND_AFTER_END,
@@ -921,7 +932,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       service: { from: "none", to: "damaged" },
       billable: true,
       flag_bound: "consumes",
-      wire_extras: ["hires"],
+      wire_extras: ["hires", "allocations"],
       description: "A returned unit is found broken. Flagged where it stands; it never leaves the shelf.",
     },
     inbound: NO_INBOUND_AFTER_END,
@@ -953,7 +964,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       arms: rentalOnly(arm("flag", "flag:cleaning")),
       service: { from: "none", to: "cleaning" },
       flag_bound: "consumes",
-      wire_extras: ["hires"],
+      wire_extras: ["hires", "allocations"],
       description: "A returned unit is found needing cleaning. Flagged where it stands; it never leaves the shelf.",
     },
     inbound: {
@@ -1003,7 +1014,7 @@ export const CUSTODY_TRANSITIONS: Readonly<Record<CustodyTransitionId, CustodyTr
       arms: rentalOnly(arm("flag", "flag:maintenance")),
       service: { from: "none", to: "maintenance" },
       flag_bound: "consumes",
-      wire_extras: ["hires"],
+      wire_extras: ["hires", "allocations"],
       description: "A returned unit is found needing maintenance. Flagged where it stands; it never leaves the shelf.",
     },
     inbound: {

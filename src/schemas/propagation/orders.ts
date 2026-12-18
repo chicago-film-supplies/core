@@ -1223,7 +1223,7 @@ const updateBookingRules: CollectionRule[] = [
         source: ["stores"],
         target: ["lines"],
         transform:
-          "planStep (`utils/custody-chain.ts`) over the product's holdings: the row's own claims, its plan entries, free units, then other bookings' claims by their release step (written as their own movements first); landed per the transition's `to` place. An undo takes the journal's sites first",
+          "planStep (`utils/custody-chain.ts`) over the product's holdings: the row's own claims, its plan entries, free units, then other bookings' claims by their release step (written as their own movements first); landed per the transition's `to` place. An undo takes the journal's sites first. The operator's `allocations`, where the step takes them, name one end (`allocationsEnd`): its sources, each location supplying exactly its quantity through the same tiers or refused, or its landing",
       },
       {
         source: [],

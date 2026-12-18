@@ -2872,9 +2872,10 @@ export const MovementAllocationInput: z.ZodType<MovementAllocationInputType> = z
  * What is wrong with how an input's allocations name its units, or `null`.
  *
  * Either no allocation names units, or every one does and together they name
- * exactly `numbers` — the input's own list — each unit once. Shared by
- * `CreateTransactionInput` and `CreateOutOfServiceInput`, so the two inputs
- * that place units on shelves cannot disagree about it.
+ * exactly `numbers` — the input's own list — each unit once. Shared by every
+ * input that places units on shelves (`CreateTransactionInput`,
+ * `CreateOutOfServiceInput`, `InboundBookingAction`, `BookingAction`), so they
+ * cannot disagree about it.
  */
 export function allocationUnitsIssue(
   numbers: readonly number[] | undefined,
@@ -2889,6 +2890,21 @@ export function allocationUnitsIssue(
   const want = [...numbers].sort((a, b) => a - b);
   if (placed.length !== want.length || placed.some((n, i) => n !== want[i])) {
     return "the allocations' units must be exactly the input's units, each placed once";
+  }
+  return null;
+}
+
+/**
+ * The first location an operator's allocations name twice, or `null`. A custody
+ * step's allocations name each location once (one-allocator Phase D): the
+ * chain supplies each from that location's holdings, and two entries would
+ * count its staged claims twice.
+ */
+export function duplicateAllocation(allocations: readonly MovementAllocationInputType[]): string | null {
+  const seen = new Set<string>();
+  for (const a of allocations) {
+    if (seen.has(a.uid_location)) return a.uid_location;
+    seen.add(a.uid_location);
   }
   return null;
 }

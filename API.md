@@ -1209,6 +1209,7 @@ interface BookingActionType {
   uid_credit_note?: string;
   uid_location?: string;
   hires?: HireShareType[];
+  allocations?: MovementAllocationInputType[];
   date?: string;
 }
 ```
@@ -17725,17 +17726,22 @@ type TransitionServiceAxis = "none" | OOSReasonType;
 ### `TransitionWireExtra`
 
 A wire field a refine restricts to named rules. A field no refine restricts
-(`allocations`, an outbound `uid_out_of_service`) is not listed.
+(an outbound `uid_out_of_service`) is not listed.
 
 - `uid_location` — where a prep puts the units (`BookingAction`);
 - `uid_credit_note` — the refund a sale return names (`BookingAction`; the
   lever then refuses it on any arm but `sale_return`);
 - `uid_out_of_service` — the record an inbound undo acts on, or the one a Buy's returned unit is on (`InboundBookingAction`);
 - `serial_number` — a serial captured on a unit (`InboundBookingAction`);
-- `hires` — whose units a mark takes (`BookingAction`, ruling 324).
+- `hires` — whose units a mark takes (`BookingAction`, ruling 324);
+- `allocations` — the operator's locations (`BookingAction`,
+  `InboundBookingAction`; one-allocator Phase D, owner 2026-12-18): the
+  forward steps that take units off a location or land them on one, never an
+  undo (it reads its journal). Which end they name is derived
+  (`allocationsEnd`, `utils/custody-chain.ts`).
 
 ```ts
-type TransitionWireExtra = "uid_location" | "uid_credit_note" | "uid_out_of_service" | "serial_number" | "hires";
+type TransitionWireExtra = "uid_location" | "uid_credit_note" | "uid_out_of_service" | "serial_number" | "hires" | "allocations";
 ```
 
 ### `TypedLogRecord`
@@ -19910,9 +19916,10 @@ rule file should put an alert in front of someone, not swallow it.
 What is wrong with how an input's allocations name its units, or `null`.
 
 Either no allocation names units, or every one does and together they name
-exactly `numbers` — the input's own list — each unit once. Shared by
-`CreateTransactionInput` and `CreateOutOfServiceInput`, so the two inputs
-that place units on shelves cannot disagree about it.
+exactly `numbers` — the input's own list — each unit once. Shared by every
+input that places units on shelves (`CreateTransactionInput`,
+`CreateOutOfServiceInput`, `InboundBookingAction`, `BookingAction`), so they
+cannot disagree about it.
 
 ### `alternateNameIssues(alternates: readonly string[], name?: string): Array<[number, string]>`
 
@@ -20545,6 +20552,13 @@ order and fulfillment and the exemption had nothing left to exempt. 0 stored
 documents used it in either project (measured 2026-09-28).
 
 A row with a non-string `uid` is skipped: the schema parse owns it.
+
+### `duplicateAllocation(allocations: readonly MovementAllocationInputType[]): string | null`
+
+The first location an operator's allocations name twice, or `null`. A custody
+step's allocations name each location once (one-allocator Phase D): the
+chain supplies each from that location's holdings, and two entries would
+count its staged claims twice.
 
 ### `duplicateCustodySlots(actions: readonly Pick<BookingActionType, "transition" | "path_source_item">[]): string[]`
 
@@ -26224,6 +26238,7 @@ interface BookingActionType {
   uid_credit_note?: string;
   uid_location?: string;
   hires?: HireShareType[];
+  allocations?: MovementAllocationInputType[];
   date?: string;
 }
 ```
@@ -36814,9 +36829,17 @@ interface UpdateTransactionInputType {
 What is wrong with how an input's allocations name its units, or `null`.
 
 Either no allocation names units, or every one does and together they name
-exactly `numbers` — the input's own list — each unit once. Shared by
-`CreateTransactionInput` and `CreateOutOfServiceInput`, so the two inputs
-that place units on shelves cannot disagree about it.
+exactly `numbers` — the input's own list — each unit once. Shared by every
+input that places units on shelves (`CreateTransactionInput`,
+`CreateOutOfServiceInput`, `InboundBookingAction`, `BookingAction`), so they
+cannot disagree about it.
+
+### `duplicateAllocation(allocations: readonly MovementAllocationInputType[]): string | null`
+
+The first location an operator's allocations name twice, or `null`. A custody
+step's allocations name each location once (one-allocator Phase D): the
+chain supplies each from that location's holdings, and two entries would
+count its staged claims twice.
 
 ### `getDisplayTransactionTypes(increaseOnly?: boolean): MovementTypeType[]`
 
@@ -44972,6 +44995,7 @@ interface CustodyStepRequest {
   uid_record?: string | null;
   journal?: ReadonlyArray<typeLiteral>;
   units?: number[];
+  allocations?: readonly MovementAllocationInputType[];
 }
 ```
 
@@ -45098,8 +45122,33 @@ interface MovementStepRequest {
   to?: PlaceKindType;
   restage?: typeLiteral | null;
   units?: number[];
+  allocations?: readonly MovementAllocationInputType[];
 }
 ```
+
+### `NamedShortage`
+
+A location the operator named that cannot supply what was asked of it.
+
+```ts
+interface NamedShortage {
+  uid_location: string;
+  requested: number;
+  available: number;
+}
+```
+
+### `allocationsEnd(req: CustodyChainStepRequest): "sources" | "landing" | null`
+
+**Which end a step's operator allocations name** (owner 2026-12-18, ruling
+2), derived from the step's places as {@link landingFor} reads them:
+
+- `"landing"`: units arrive on a location from off one (a receive, a return,
+  an increase), or a custody step is its ladder's release step (a put-away,
+  an un-prep), whose landing the chain would otherwise choose;
+- `"sources"`: any other step that takes units off a location (a prep, a
+  check-out, a send-back, a mark, a decrease, a transfer);
+- `null`: the step places nothing (a lineless step), so it takes none.
 
 ### `buildHoldings(input: HoldingsInput): Holdings | null`
 
