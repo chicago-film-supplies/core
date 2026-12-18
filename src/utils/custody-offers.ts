@@ -28,7 +28,8 @@
  * check-out takes what its prep would stage, never the prep's capacity and its
  * own added together (both would count the booking's own claims). A
  * `shelf_bound` step whose movement carries no lines (a mark on a hire) reads
- * `inServiceUnits` instead, the base its record's flag draws from. A step
+ * `inServiceUnits` instead, the base its record's flag draws from. An
+ * uncounted product's holdings cap nothing (both answer `null`). A step
  * leaving an out-of-service stage is not capped here: its units are its
  * record's, which the menu does not name. This replaces the scalar
  * `shelfUnits`, which capped only a `shelf_bound` step (ruling 322: a hired

@@ -39,6 +39,8 @@ import {
   SHELF2,
   STAGE,
   STORE,
+  uncountedHoldings,
+  uncountedLedgerOf,
 } from "./helpers/holdings.ts";
 
 const at = (uid: string) => ({ collection: "locations" as const, uid });
@@ -884,4 +886,113 @@ Deno.test("custody chain - allocations are refused on a lineless step, twice at 
   // A mark on a hire: no lines, so nothing to allocate.
   const mark = prep(1, { ladder: "inbound", transition: "held_to_damaged", uid_booking: PURCHASE_B, uid_record: REC, allocations: one });
   assertThrows(() => planStep(h, mark), CustodyChainError, "takes no allocations");
+});
+
+// ── Uncounted mode (api-cloudrun one-allocator Phase E6) ────────────
+
+/**
+ * The custody codes an uncounted product may not take, written out by hand
+ * (from `MOVEMENT_CONTRACTS[…].uncounted` on 2026-12-18): every receipt and
+ * send-back to a supplier. Every other custody code is lineless.
+ */
+const UNCOUNTED_REFUSED_CUSTODY = new Set([
+  "purchase",
+  "purchase_undo",
+  "purchase_return",
+  "purchase_return_undo",
+  "return_to_supplier",
+  "return_to_supplier_undo",
+  "subrent_in",
+  "subrent_in_undo",
+  "subrent_out",
+  "subrent_out_undo",
+]);
+
+Deno.test("custody chain - an uncounted ledger has holdings with no shelves, and refuses a claim on one", () => {
+  const h = uncountedHoldings();
+  assertEquals(h.ledger.quantity_held, null);
+  assertEquals(h.ledger.store_breakdown, []);
+  assertThrows(
+    () => buildHoldings({ ledger: uncountedLedgerOf(), claims: [{ ...claim(ORDER_B, ROW, STAGE, 1), ladder: "outbound" }] }),
+    CustodyChainError,
+    "which the ledger does not list",
+  );
+});
+
+Deno.test("custody chain - on an uncounted product every custody step is lineless, except a receipt or a send-back to the supplier", () => {
+  const h = uncountedHoldings();
+  let lineless = 0;
+  let refused = 0;
+  for (const id of CUSTODY_TRANSITION_IDS) {
+    for (const ladder of ["outbound", "inbound"] as const) {
+      const slot = CUSTODY_TRANSITIONS[id][ladder];
+      if (!isLadderTransition(slot)) continue;
+      for (const line_type of ["rental", "sale"] as const) {
+        const arm = slot.arms[line_type];
+        if (arm === null) continue;
+        const req = prep(3, { ladder, transition: id, line_type, uid_booking: ladder === "inbound" ? PURCHASE_B : ORDER_B });
+        if (UNCOUNTED_REFUSED_CUSTODY.has(arm.movement)) {
+          assertThrows(() => planStep(h, req), CustodyChainError, "is not counted", `${ladder} ${id} ${line_type}`);
+          refused++;
+          continue;
+        }
+        const plan = planStep(h, req);
+        assertEquals(plan.shortage, 0);
+        assertEquals(plan.steps.length, 1, `${ladder} ${id} ${line_type}: no release`);
+        const [own] = plan.steps;
+        assertEquals(
+          { code: own.code, quantity: own.quantity, lines: own.lines, custody: own.custody, release: own.release },
+          { code: arm.movement, quantity: 3, lines: [], custody: { from: CUSTODY_TRANSITIONS[id].from, to: CUSTODY_TRANSITIONS[id].to }, release: false },
+          `${ladder} ${id} ${line_type}`,
+        );
+        assertEquals(stepCapacity(h, req), null);
+        lineless++;
+      }
+    }
+  }
+  // A sweep that found nothing would pass vacuously.
+  assert(lineless >= 40, `lineless ${lineless}`);
+  assert(refused >= 10, `refused ${refused}`);
+});
+
+Deno.test("custody chain - on an uncounted product a movement is lineless only off a record or a booking, never off the shelf", () => {
+  const h = uncountedHoldings();
+  const mv = (over: Partial<MovementStepRequest> & Pick<MovementStepRequest, "code">): MovementStepRequest => ({
+    kind: "movement",
+    quantity: 2,
+    uid_store: STORE,
+    uid_record: fid("rec1"),
+    ...over,
+  });
+  // The record-side forms: a relabel, a return to service, a write-off of units away.
+  for (const req of [
+    mv({ code: "flag", service: { from: "damaged", to: "cleaning" } }),
+    mv({ code: "return_to_service", service: { from: "damaged", to: null } }),
+    mv({ code: "write_off", service: { from: "damaged", to: null }, from: "out-of-service" }),
+  ]) {
+    const plan = planStep(h, req);
+    assertEquals(plan.steps.map(brief), [{ code: req.code, uid_booking: null, quantity: 2, lines: [], release: false }], req.code);
+  }
+  // In-service units off a shelf: the contract's lineless is the record's form, not this one.
+  assertThrows(() => planStep(h, mv({ code: "flag", service: { from: null, to: "damaged" } })), CustodyChainError, "no shelf to take units from");
+  assertThrows(() => planStep(h, mv({ code: "write_off", service: null })), CustodyChainError, "no shelf to take units from");
+  // The contract refuses these outright.
+  assertThrows(() => planStep(h, mv({ code: "adjustment_decrease" })), CustodyChainError, "has no shelf to use");
+  assertThrows(() => planStep(h, mv({ code: "send_away", service: { from: null, to: "lost" } })), CustodyChainError, "has no shelf to use");
+});
+
+Deno.test("custody chain - on an uncounted product a step naming allocations or units is refused, and nothing bounds a step", () => {
+  const h = uncountedHoldings();
+  assertThrows(
+    () => planStep(h, prep(1, { transition: "held_to_ended", allocations: [{ uid_location: SHELF, quantity: 1 }] })),
+    CustodyChainError,
+    "no location for its allocations",
+  );
+  assertThrows(
+    () => planStep(h, prep(1, { transition: "held_to_ended", units: [7] })),
+    CustodyChainError,
+    "only a serialized product has them",
+  );
+  assertEquals(inServiceUnits(h), null);
+  assertEquals(stepCapacity(h, prep(5)), null);
 });

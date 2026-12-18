@@ -40,7 +40,7 @@ import { fullBookingBreakdown } from "../src/utils/bookings.ts";
 import { custodyActionsFor, type CustodyBooking, custodyOfferSources } from "../src/utils/custody.ts";
 import { custodyOffers, type LadderOffer, type OfferJournalMovement } from "../src/utils/custody-offers.ts";
 import type { Holdings } from "../src/utils/custody-chain.ts";
-import { claim, holdings, ORDER_B, OTHER_B, PURCHASE_B, ROW, SHELF2, STAGE, STORE } from "./helpers/holdings.ts";
+import { claim, holdings, ORDER_B, OTHER_B, PURCHASE_B, ROW, SHELF2, STAGE, STORE, uncountedHoldings } from "./helpers/holdings.ts";
 import {
   loadCustodyBaseline,
   type OutboundCell,
@@ -477,6 +477,14 @@ Deno.test("custodyOffers (inbound) caps a mark and a send-back at the holdings' 
   );
   // No holdings, no cap: the server re-checks.
   assertEquals(custodyOffers("inbound", { uid, type: "rental", breakdown }, [], { canStage: true }).find((o) => o.transition === "held_to_ended")?.max, 5);
+});
+
+Deno.test("custodyOffers caps nothing on an uncounted product's holdings: it has no count to bound a step (one-allocator E6)", () => {
+  const breakdown = { ...emptyBookingBreakdown(), held: 5 };
+  const { uid, ctx } = capBy(uncountedHoldings(), PURCHASE_B);
+  const offers = maxes(custodyOffers("inbound", { uid, type: "rental", breakdown }, [], { canStage: true, holdings: ctx }));
+  // A mark is `shelf_bound`: on a counted ledger it is capped at the in-service units (above).
+  assertEquals([offers.get("held_to_ended"), offers.get("held_to_damaged"), offers.get("held_to_lost")], [5, 5, 5]);
 });
 
 Deno.test("custodyOffers (inbound) counts another order's prepped units in a send-back's cap: the send-back un-preps them (ruling 6, R5)", () => {

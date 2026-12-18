@@ -84,3 +84,28 @@ export function holdings(
   return h;
 }
 
+
+/** An UNCOUNTED ledger (`quantity_held: null`, `stock_method: "none"`): no count, no shelves. */
+export function uncountedLedgerOf(): InventoryLedger {
+  return getTestDoc(InventoryLedgerSchema, {
+    uid: PRODUCT,
+    uid_product: PRODUCT,
+    stock_method: "none",
+    quantity_held: null,
+    quantity_in_service: null,
+    quantity_out_of_service: 0,
+    out_of_service_breakdown: { cleaning: 0, damaged: 0, maintenance: 0, lost: 0 },
+    average_unit_cost: 0,
+    total_cost_basis_cents: 0,
+    store_breakdown: [],
+    query_by_uid_store: [],
+    query_by_uid_location: [],
+  }, { now: mockTimestamp });
+}
+
+/** Holdings over {@link uncountedLedgerOf} (uncounted mode). */
+export function uncountedHoldings(): Holdings {
+  const h = buildHoldings({ ledger: uncountedLedgerOf(), claims: [], arrival: { [STORE]: STAGE } });
+  assert(h !== null);
+  return h;
+}

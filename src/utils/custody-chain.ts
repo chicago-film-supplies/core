@@ -38,6 +38,13 @@
  * the roster, a received unit's from its booking's `units.staged`
  * ({@link HoldingsStagedUnits}) — and every line carries its units.
  *
+ * **Uncounted mode** (`quantity_held: null`, api-cloudrun one-allocator Phase
+ * E6): a product with no shelves still has holdings, so every writer plans on
+ * the chain whether its product is counted or not. Nothing is placed and
+ * nothing released: {@link planStep} answers lineless or refuses (see
+ * `planUncounted`), and {@link stepCapacity} / {@link inServiceUnits} answer
+ * `null`, which bounds nothing.
+ *
  * @module
  */
 import type {
@@ -169,7 +176,11 @@ export interface HoldingsStagedUnits {
  * data, so a caller can hold, log or compare it.
  */
 export interface Holdings {
-  /** The product's ledger. Counted and seeded ({@link buildHoldings} refuses anything else). */
+  /**
+   * The product's ledger: counted and seeded, or UNCOUNTED (no shelves, so no
+   * claims or flags, and its steps read no plan entries). {@link buildHoldings}
+   * refuses a counted ledger that is not seeded.
+   */
   ledger: InventoryLedger;
   /** Every staged claim of the product, both ladders. */
   claims: HoldingsClaim[];
@@ -236,8 +247,10 @@ export class CustodyChainError extends Error {
 }
 
 /**
- * Build {@link Holdings}, or `null` when the ledger is uncounted or unseeded
+ * Build {@link Holdings}, or `null` when a COUNTED ledger is unseeded
  * (`tracksStaged`): its staged units are unknown, which is no answer, never 0.
+ * An UNCOUNTED ledger (`quantity_held: null`) has holdings with no shelves: it
+ * lists no location, so any claim or flag supplied for it is refused below.
  *
  * Asserts, per location, that Σ claims (both ladders) equals the ledger's
  * `quantity_staged` — invariant 10 of shelf-free-count's audits, checked where
@@ -247,7 +260,7 @@ export class CustodyChainError extends Error {
  */
 export function buildHoldings(input: HoldingsInput): Holdings | null {
   const { ledger } = input;
-  if (!tracksStaged(ledger)) return null;
+  if (!isUncounted(ledger) && !tracksStaged(ledger)) return null;
   const claims: HoldingsClaim[] = input.claims
     .filter((c) => c.quantity > 0)
     .map((c) => ({ ...c, path_source_item: [...c.path_source_item] }));
@@ -299,6 +312,11 @@ function ledgerLocations(ledger: InventoryLedger): Array<StoreBreakdownLocation 
   return ledger.store_breakdown.flatMap((s) =>
     s.locations.map((l) => ({ ...l, uid_store: s.uid_store, store_default: s.default }))
   );
+}
+
+/** Whether a ledger is UNCOUNTED: no count and no shelves (uncounted mode). */
+function isUncounted(ledger: Pick<InventoryLedger, "quantity_held">): boolean {
+  return ledger.quantity_held === null;
 }
 
 /**
@@ -560,7 +578,7 @@ function arrivalLanding(h: Holdings, req: CustodyChainStepRequest, namedOnly: bo
   throw new CustodyChainError(
     namedOnly
       ? `${stepName(req)} adds stock, so it names the location its ${req.quantity} unit(s) land on`
-      : `store ${req.uid_store} has no default location to land ${req.quantity} unit(s) on`,
+      : `store ${req.uid_store} has no default location to land ${req.quantity} unit(s) on; set one on the store's locations first`,
   );
 }
 
@@ -978,11 +996,13 @@ function unitSources(h: Holdings, units: readonly number[], quantity: number, re
 /**
  * Units IN SERVICE on the product's locations: free units plus every staged
  * claim, both ladders, the base any decrease off the shelves draws from (it
- * takes free units, then releases claims). A `shelf_bound` step whose own
+ * takes free units, then releases claims). `null` for an uncounted product:
+ * UNBOUNDED, as an uncounted product's `quantity_available` is (`utils/stock.ts`). A `shelf_bound` step whose own
  * movement carries no lines (a mark on a hire, ruling 322) is bounded by it:
  * {@link stepCapacity} has no locations to read for it.
  */
-export function inServiceUnits(h: Holdings): number {
+export function inServiceUnits(h: Holdings): number | null {
+  if (isUncounted(h.ledger)) return null;
   return ledgerLocations(h.ledger).reduce((n, l) => n + freeAt(h, l.uid_location), 0) + sumOf(h.claims);
 }
 
@@ -990,9 +1010,11 @@ export function inServiceUnits(h: Holdings): number {
  * **How many units a step could take** from the holdings — the clamp's
  * number and an offer's `max` (decision A7), so the menu, the clamp and the
  * plan cannot disagree. `null` when the step takes nothing off a location
- * (an arrival, a mark off a booking, a lineless step): holdings do not bound it.
+ * (an arrival, a mark off a booking, a lineless step), and on an uncounted
+ * product, which has no count: holdings do not bound it.
  */
 export function stepCapacity(h: Holdings, req: CustodyChainStepRequest): number | null {
+  if (isUncounted(h.ledger)) return null;
   const sources = sourcesFor(h, req);
   return sources === null ? null : sumOf(sources);
 }
@@ -1219,12 +1241,14 @@ function plansAfter(h: Holdings, req: CustodyStepRequest, taken: readonly Source
  *   movement.
  * - A step that takes nothing off a location (an arrival, a loss off the
  *   customer, a lineless step) takes nothing from the holdings.
+ * - On an UNCOUNTED product the step is lineless or refused (`planUncounted`).
  *
  * @throws CustodyChainError on a step the ladder does not have, a line type
  *   that may not take it, named units the holdings do not back, a missing
- *   record, or nowhere to land.
+ *   record, nowhere to land, or a step an uncounted product cannot take.
  */
 export function planStep(holdings: Holdings, req: CustodyChainStepRequest): CustodyStepPlan {
+  if (isUncounted(holdings.ledger)) return planUncounted(holdings, req);
   const sources = sourcesFor(holdings, req, true);
   const { taken, shortage } = sources === null ? { taken: [], shortage: 0 } : take(sources, req.quantity);
   const steps: CustodyChainStep[] = [];
@@ -1304,6 +1328,72 @@ export function planStep(holdings: Holdings, req: CustodyChainStepRequest): Cust
     release: false,
   });
   return { steps, shortage, holdings: applySteps(holdings, steps, plansAfter(holdings, req, taken, moved)) };
+}
+
+/**
+ * **A step on an UNCOUNTED product** (uncounted mode): it has no shelves, so
+ * the step's own movement carries NO lines and releases nothing, or it is
+ * refused. Derived from `MOVEMENT_CONTRACTS[type]` and the step's service
+ * axis, never from a list of codes:
+ *
+ * - its contract says `uncounted: "refused"` (a receipt, an adjustment, a
+ *   transfer, a reclass, a send-away): refused;
+ * - it names `allocations`: refused, as a named location short of its
+ *   quantity always is (owner ruling 3) — the product has no location;
+ * - it names `units`: refused, as on a counted product without a roster — an
+ *   uncounted product is never serialized;
+ * - a MOVEMENT taking IN-SERVICE units off a location (`from` at a location
+ *   with no `service.from`: a flag or write-off off the shelf): refused. Its
+ *   contract's `lineless` is the RECORD-side form — a relabel, or a
+ *   resolution of units already out of service, which leave no shelf. A
+ *   custody step's units are its booking's, so the contract decides it alone;
+ * - anything else: lineless. An undo is lineless too, the inverse of a
+ *   lineless forward step (A3).
+ *
+ * `uid_location` names a target, not a supply, and is ignored here.
+ *
+ * @throws CustodyChainError on a refusal.
+ */
+function planUncounted(h: Holdings, req: CustodyChainStepRequest): CustodyStepPlan {
+  const code = req.kind === "custody" ? codeOf(req) : req.code;
+  const refuse = (why: string): never => {
+    throw new CustodyChainError(`${h.ledger.uid_product} is not counted, so ${why}`);
+  };
+  if (MOVEMENT_CONTRACTS[MOVEMENT_KINDS[code].type].uncounted === "refused") refuse(`${stepName(req)} has no shelf to use`);
+  if ((req.allocations?.length ?? 0) > 0) refuse(`${stepName(req)} has no location for its allocations to name`);
+  if ((req.units?.length ?? 0) > 0) refuse(`${stepName(req)} names units, and only a serialized product has them`);
+  if (req.kind === "movement" && movementEnds(req)?.from === "locations" && (req.service?.from ?? null) === null) {
+    refuse(`${stepName(req)} has no shelf to take units from`);
+  }
+  const units: number[] = [];
+  const step: CustodyChainStep = req.kind === "custody"
+    ? {
+      code,
+      ladder: req.ladder,
+      uid_booking: req.uid_booking,
+      path_source_item: [...req.path_source_item],
+      uid_record: req.uid_record ?? null,
+      quantity: req.quantity,
+      lines: [],
+      units,
+      custody: { from: CUSTODY_TRANSITIONS[req.transition].from, to: CUSTODY_TRANSITIONS[req.transition].to },
+      service: slotService(req.ladder, req.transition),
+      release: false,
+    }
+    : {
+      code,
+      ladder: req.restage?.ladder ?? null,
+      uid_booking: req.restage?.uid_booking ?? null,
+      path_source_item: req.restage ? [...req.restage.path_source_item] : null,
+      uid_record: req.uid_record ?? null,
+      quantity: req.quantity,
+      lines: [],
+      units,
+      custody: null,
+      service: req.service ?? null,
+      release: false,
+    };
+  return { steps: [step], shortage: 0, holdings: { ...h } };
 }
 
 /** A plan's legs as movement lines, a non-location end by its place kind, lines with the same two ends merged. */

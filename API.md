@@ -44932,6 +44932,13 @@ exactly those, from where the roster has them — a prepped unit's holder from
 the roster, a received unit's from its booking's `units.staged`
 ({@link HoldingsStagedUnits}) — and every line carries its units.
 
+**Uncounted mode** (`quantity_held: null`, api-cloudrun one-allocator Phase
+E6): a product with no shelves still has holdings, so every writer plans on
+the chain whether its product is counted or not. Nothing is placed and
+nothing released: {@link planStep} answers lineless or refuses (see
+`planUncounted`), and {@link stepCapacity} / {@link inServiceUnits} answer
+`null`, which bounds nothing.
+
 ### `CustodyChainError`
 
 _(class — see source)_
@@ -45152,8 +45159,10 @@ interface NamedShortage {
 
 ### `buildHoldings(input: HoldingsInput): Holdings | null`
 
-Build {@link Holdings}, or `null` when the ledger is uncounted or unseeded
+Build {@link Holdings}, or `null` when a COUNTED ledger is unseeded
 (`tracksStaged`): its staged units are unknown, which is no answer, never 0.
+An UNCOUNTED ledger (`quantity_held: null`) has holdings with no shelves: it
+lists no location, so any claim or flag supplied for it is refused below.
 
 Asserts, per location, that Σ claims (both ladders) equals the ledger's
 `quantity_staged` — invariant 10 of shelf-free-count's audits, checked where
@@ -45165,11 +45174,12 @@ Free units at a location: `quantity − quantity_out_of_service − Σ claims`,
 the same number as `freeBreakdown` there, read from the parts. `0` for a
 location the ledger does not list.
 
-### `inServiceUnits(h: Holdings): number`
+### `inServiceUnits(h: Holdings): number | null`
 
 Units IN SERVICE on the product's locations: free units plus every staged
 claim, both ladders, the base any decrease off the shelves draws from (it
-takes free units, then releases claims). A `shelf_bound` step whose own
+takes free units, then releases claims). `null` for an uncounted product:
+UNBOUNDED, as an uncounted product's `quantity_available` is (`utils/stock.ts`). A `shelf_bound` step whose own
 movement carries no lines (a mark on a hire, ruling 322) is bounded by it:
 {@link stepCapacity} has no locations to read for it.
 
@@ -45184,6 +45194,7 @@ then its own movement, the units nothing could supply, and the NEW holdings.
   movement.
 - A step that takes nothing off a location (an arrival, a loss off the
   customer, a lineless step) takes nothing from the holdings.
+- On an UNCOUNTED product the step is lineless or refused (`planUncounted`).
 
 ### `releaseMovement(ladder: BookingLadderType): MovementKindCode`
 
@@ -45209,7 +45220,8 @@ would pass while a table edit swapped which transition qualifies.
 **How many units a step could take** from the holdings — the clamp's
 number and an offer's `max` (decision A7), so the menu, the clamp and the
 plan cannot disagree. `null` when the step takes nothing off a location
-(an arrival, a mark off a booking, a lineless step): holdings do not bound it.
+(an arrival, a mark off a booking, a lineless step), and on an uncounted
+product, which has no count: holdings do not bound it.
 
 ## `@cfs/core/utils/custody-offers`
 
@@ -45242,7 +45254,8 @@ disagree. A `draws_through` step's drawn-through units are PLANNED first
 check-out takes what its prep would stage, never the prep's capacity and its
 own added together (both would count the booking's own claims). A
 `shelf_bound` step whose movement carries no lines (a mark on a hire) reads
-`inServiceUnits` instead, the base its record's flag draws from. A step
+`inServiceUnits` instead, the base its record's flag draws from. An
+uncounted product's holdings cap nothing (both answer `null`). A step
 leaving an out-of-service stage is not capped here: its units are its
 record's, which the menu does not name. This replaces the scalar
 `shelfUnits`, which capped only a `shelf_bound` step (ruling 322: a hired
