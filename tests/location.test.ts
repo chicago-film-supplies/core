@@ -98,6 +98,7 @@ Deno.test("role: the ledger copy is optional too, and absent reads as storage", 
     quantity: 1,
     default: false,
     max: null,
+    quantity_staged: 0,
   };
   assertEquals(StoreBreakdownLocationSchema.safeParse(loc).success, true);
   assertEquals(locationRole(loc), "storage");

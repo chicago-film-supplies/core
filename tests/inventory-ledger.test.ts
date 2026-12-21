@@ -31,6 +31,7 @@ const validLedger = {
       quantity: 20,
       default: true,
       max: null,
+      quantity_staged: 0,
     }],
   }],
   query_by_uid_store: ["teststore10000000000"],

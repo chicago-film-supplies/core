@@ -439,7 +439,7 @@ Deno.test("a placement stamps the store's and the location's identity, on create
       default: false,
       crms_stock_level_id: null,
       quantity: 4,
-      locations: [{ uid_location: LOC_A, name: "", default: false, max: null, quantity: 4 }],
+      locations: [{ uid_location: LOC_A, name: "", default: false, max: null, quantity: 4, quantity_staged: 0 }],
     }],
   });
   const { ledger: healed } = applyMovementToLedger(
@@ -582,7 +582,7 @@ function ledgerAtShelfA(n: number, over: Partial<InventoryLedger> = {}): Invento
       default: true,
       crms_stock_level_id: null,
       quantity: n,
-      locations: [{ uid_location: LOC_A, name: "Shelf A", default: true, max: null, quantity: n }],
+      locations: [{ uid_location: LOC_A, name: "Shelf A", default: true, max: null, quantity: n, quantity_staged: 0 }],
     }],
     ...over,
   });
@@ -821,6 +821,7 @@ function shelved(flagged: Partial<InventoryLedger["out_of_service_breakdown"]> =
         default: true,
         max: null,
         quantity: 10,
+        quantity_staged: 0,
         ...(oos > 0 ? { quantity_out_of_service: oos } : {}),
       }],
     }],

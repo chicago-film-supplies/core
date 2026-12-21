@@ -239,12 +239,9 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     // The shelf count a backdated write is judged against (backdated-custody
     // Phase B): a writer's warning over the product's journal and ledger, which
     // a render is not handed.
-    "shelfDelta",
     "shelfEndpoints",
-    "shelfNow",
     // The free count (shelf-free-count): the same writer-and-cell question over
     // a ledger and its journal, which a render is not handed.
-    "tracksStaged",
     "shelfFreeDelta",
     "shelfFree",
     "shelfFreeAsOf",

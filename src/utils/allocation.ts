@@ -147,16 +147,12 @@ export function placeShelf(
  * applying this twice would subtract twice. A PHYSICAL draw for a booking adds
  * that booking's OWN claims back (its prepped units are the ones it should
  * take); a plan never does, because a plan allocates only the unprepped rest.
- *
- * An absent `quantity_staged` subtracts nothing: the ledger is unseeded and
- * its staged units are unknown (`tracksStaged`, `utils/movements.ts`).
- * That window closes with the seed, and the field then becomes required (E3).
  */
 export function freeBreakdown(storeBreakdown: readonly StoreBreakdownEntry[]): StoreBreakdownEntry[] {
   return storeBreakdown.map((store) => {
     const locations = store.locations.map((l) => ({
       ...l,
-      quantity: Math.max(0, l.quantity - (l.quantity_out_of_service ?? 0) - (l.quantity_staged ?? 0)),
+      quantity: Math.max(0, l.quantity - (l.quantity_out_of_service ?? 0) - l.quantity_staged),
     }));
     return { ...store, locations, quantity: locations.reduce((sum, l) => sum + l.quantity, 0) };
   });
@@ -164,13 +160,15 @@ export function freeBreakdown(storeBreakdown: readonly StoreBreakdownEntry[]): S
 
 /**
  * Draws quantity from locations for booking allocation.
- * Returns shortage instead of throwing when insufficient inventory.
+ * Returns shortage instead of throwing when insufficient inventory. Each draw
+ * states only what a booking's plan entry copies, never a ledger location: a
+ * drawn quantity has no staged or flagged count of its own.
  */
 function drawFromLocationsForBooking(
   locations: StoreBreakdownLocation[],
   quantityToDraw: number,
-): { locations: StoreBreakdownLocation[]; shortage: number } {
-  const allocatedLocations: StoreBreakdownLocation[] = [];
+): { locations: Pick<StoreBreakdownLocation, "uid_location" | "name" | "quantity">[]; shortage: number } {
+  const allocatedLocations: Pick<StoreBreakdownLocation, "uid_location" | "name" | "quantity">[] = [];
   let remaining = quantityToDraw;
 
   // A SHALLOW copy, because the only thing the copy is for is `.sort()` below —
@@ -196,9 +194,6 @@ function drawFromLocationsForBooking(
       uid_location: location.uid_location,
       name: location.name,
       quantity: drawAmount,
-      default: location.default,
-      max: location.max,
-      ...(location.role !== undefined ? { role: location.role } : {}),
     });
 
     remaining -= drawAmount;

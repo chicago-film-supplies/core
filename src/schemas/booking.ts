@@ -611,11 +611,6 @@ export interface BulkBookingUpdateResponseType {
    * row was cut to nothing by a short shelf (see {@link ShelfShortfallType}).
    */
   chunks: number;
-  /**
-   * See {@link PrepShortfallType}. Absent when every prep was covered.
-   * @deprecated A short prep clamps and reports in `shelf_shortfalls` (shelf-free-count R3).
-   */
-  prep_shortfalls?: PrepShortfallType[];
   /** See {@link ShelfShortfallType}. Absent when every check-out was covered. */
   shelf_shortfalls?: ShelfShortfallType[];
   /** See {@link HistoryShortfallType}. Absent when no backdated step left the record short. */
@@ -626,13 +621,6 @@ export interface BulkBookingUpdateResponseType {
   prepped_elsewhere?: PreppedElsewhereType[];
   /** See {@link UnprocessedReceiptType}. Absent when no step rode a put-away. */
   unprocessed_receipts?: UnprocessedReceiptType[];
-  /**
-   * See {@link PutAwayWithoutShelfType}. ⚠️ RETIRED, never emitted: a ridden
-   * put-away is in place since one-allocator Phase B (owner ruling 2), so it
-   * needs no shelf. Kept optional until the manager stops reading it, then
-   * deleted (readers stop first).
-   */
-  put_away_without_shelf?: PutAwayWithoutShelfType[];
 }
 
 /**
@@ -684,28 +672,6 @@ export interface HistoryShortfallType {
 export const HistoryShortfall: z.ZodType<HistoryShortfallType> = z.object({
   uid_product: BookedProductUid,
   as_of: chicagoInstant(),
-  shortfall: z.int().min(1),
-});
-
-/**
- * A prep the shelves could not fully cover (api-cloudrun#1302 ruling 8). The
- * covered units moved to staging; the `shortfall` was prepped IN PLACE with no
- * shelf, because the units are not on any shelf to move. Never a 400: the
- * operator is told, and resolves it with a recount or by cleaning up bookings.
- *
- * @deprecated Ruling 8 is retired (shelf-free-count R3): a short prep CLAMPS —
- * it moves what is there, the rest stays `committed`, and the remainder is
- * reported in `shelf_shortfalls` as a check-out's is. Deleted with the
- * `prep_shortfalls` response keys once the api stops writing them.
- */
-export interface PrepShortfallType {
-  uid: string;
-  shortfall: number;
-}
-
-/** Zod schema for {@link PrepShortfallType}. */
-export const PrepShortfall: z.ZodType<PrepShortfallType> = z.object({
-  uid: BookingId,
   shortfall: z.int().min(1),
 });
 
@@ -795,29 +761,6 @@ export const UnprocessedReceipt: z.ZodType<UnprocessedReceiptType> = z.object({
   quantity: z.int().min(1),
 });
 
-/**
- * A ridden put-away that found NO storage shelf (api-cloudrun#1594 item 5): the
- * product's ledger has no non-staging location in that store, so the units were
- * put away where they stand, on the staging location. The step still goes
- * through; the operator is told to give the product a shelf there. A warning,
- * never a 400.
- */
-export interface PutAwayWithoutShelfType {
-  uid_product: string;
-  name: string;
-  /** The store the product has no storage shelf in. */
-  uid_store: string;
-  quantity: number;
-}
-
-/** Zod schema for {@link PutAwayWithoutShelfType}. */
-export const PutAwayWithoutShelf: z.ZodType<PutAwayWithoutShelfType> = z.object({
-  uid_product: BookedProductUid,
-  name: z.string(),
-  uid_store: FirestoreId,
-  quantity: z.int().min(1),
-});
-
 export const BulkBookingUpdateResponse: z.ZodType<BulkBookingUpdateResponseType> =
   z.object({
     success: z.boolean(),
@@ -831,13 +774,11 @@ export const BulkBookingUpdateResponse: z.ZodType<BulkBookingUpdateResponseType>
       error: z.string(),
     })),
     chunks: z.int().min(0),
-    prep_shortfalls: z.array(PrepShortfall).optional(),
     shelf_shortfalls: z.array(ShelfShortfall).optional(),
     history_shortfalls: z.array(HistoryShortfall).optional(),
     staged_from_other_rows: z.array(StagedFromOtherRow).optional(),
     prepped_elsewhere: z.array(PreppedElsewhere).optional(),
     unprocessed_receipts: z.array(UnprocessedReceipt).optional(),
-    put_away_without_shelf: z.array(PutAwayWithoutShelf).optional(),
   });
 
 /**
@@ -852,11 +793,6 @@ export interface UpdateBookingResponseType {
   success: boolean;
   version: number;
   oos_records_written: number;
-  /**
-   * See {@link PrepShortfallType}. Absent when the prep was covered.
-   * @deprecated A short prep clamps and reports in `shelf_shortfalls` (shelf-free-count R3).
-   */
-  prep_shortfalls?: PrepShortfallType[];
   /** See {@link ShelfShortfallType}. Absent when the check-out was covered. */
   shelf_shortfalls?: ShelfShortfallType[];
   /** See {@link HistoryShortfallType}. Absent when no backdated step left the record short. */
@@ -867,26 +803,17 @@ export interface UpdateBookingResponseType {
   prepped_elsewhere?: PreppedElsewhereType[];
   /** See {@link UnprocessedReceiptType}. Absent when the step rode no put-away. */
   unprocessed_receipts?: UnprocessedReceiptType[];
-  /**
-   * See {@link PutAwayWithoutShelfType}. ⚠️ RETIRED, never emitted: a ridden
-   * put-away is in place since one-allocator Phase B (owner ruling 2), so it
-   * needs no shelf. Kept optional until the manager stops reading it, then
-   * deleted (readers stop first).
-   */
-  put_away_without_shelf?: PutAwayWithoutShelfType[];
 }
 
 export const UpdateBookingResponse: z.ZodType<UpdateBookingResponseType> = z.object({
   success: z.boolean(),
   version: z.int().min(0),
   oos_records_written: z.int().min(0),
-  prep_shortfalls: z.array(PrepShortfall).optional(),
   shelf_shortfalls: z.array(ShelfShortfall).optional(),
   history_shortfalls: z.array(HistoryShortfall).optional(),
   staged_from_other_rows: z.array(StagedFromOtherRow).optional(),
   prepped_elsewhere: z.array(PreppedElsewhere).optional(),
   unprocessed_receipts: z.array(UnprocessedReceipt).optional(),
-  put_away_without_shelf: z.array(PutAwayWithoutShelf).optional(),
 });
 
 /** Zod schema for Booking. Key order is the column order. */

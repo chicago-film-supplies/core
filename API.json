@@ -771,7 +771,7 @@
         {
           "kind": "interface",
           "name": "BulkBookingUpdateResponseType",
-          "declaration": "interface BulkBookingUpdateResponseType {\n  success: boolean;\n  oos_records_written: number;\n  results: Array<typeLiteral>;\n  failures: Array<typeLiteral>;\n  chunks: number;\n  prep_shortfalls?: PrepShortfallType[];\n  shelf_shortfalls?: ShelfShortfallType[];\n  history_shortfalls?: HistoryShortfallType[];\n  staged_from_other_rows?: StagedFromOtherRowType[];\n  prepped_elsewhere?: PreppedElsewhereType[];\n  unprocessed_receipts?: UnprocessedReceiptType[];\n  put_away_without_shelf?: PutAwayWithoutShelfType[];\n}",
+          "declaration": "interface BulkBookingUpdateResponseType {\n  success: boolean;\n  oos_records_written: number;\n  results: Array<typeLiteral>;\n  failures: Array<typeLiteral>;\n  chunks: number;\n  shelf_shortfalls?: ShelfShortfallType[];\n  history_shortfalls?: HistoryShortfallType[];\n  staged_from_other_rows?: StagedFromOtherRowType[];\n  prepped_elsewhere?: PreppedElsewhereType[];\n  unprocessed_receipts?: UnprocessedReceiptType[];\n}",
           "doc": "Response from `PUT /fulfillments/{uid}/bookings`. Per-row `results` carry the\npost-write booking versions in input order.\n\n⚠️ **`success` is a boolean, not `true`** — and that is a fact about the\nserver, not a loosening. Rows commit in transaction-sized chunks\n(api-cloudrun#391), so a failure after an earlier chunk has committed is a\nPARTIAL success: the earlier writes exist and cannot be rolled back. A\n`z.literal(true)` cannot describe that state, so the route restated the whole\nshape inline rather than use this one — which is the drift api-cloudrun#624\nitem 3 names. `failures` + `chunks` are what make the partial case legible to\na client (manager#272).\n\nThere is deliberately **no `order_completed`**. It was edge-triggered — true\nonly when THIS run flipped the order into `complete` — while its name read\nlevel-triggered, so a replayed request reported `false` for an order that IS\ncomplete. Completion is level-triggered at the call site, where the client's\norder listener already holds `status === \"complete\"`."
         },
         {
@@ -5546,18 +5546,6 @@
         },
         {
           "kind": "variable",
-          "name": "PrepShortfall",
-          "declaration": "const PrepShortfall: z.ZodType<PrepShortfallType>;",
-          "doc": "Zod schema for {@link PrepShortfallType}."
-        },
-        {
-          "kind": "interface",
-          "name": "PrepShortfallType",
-          "declaration": "interface PrepShortfallType {\n  uid: string;\n  shortfall: number;\n}",
-          "doc": "A prep the shelves could not fully cover (api-cloudrun#1302 ruling 8). The\ncovered units moved to staging; the `shortfall` was prepped IN PLACE with no\nshelf, because the units are not on any shelf to move. Never a 400: the\noperator is told, and resolves it with a recount or by cleaning up bookings."
-        },
-        {
-          "kind": "variable",
           "name": "PreppedElsewhere",
           "declaration": "const PreppedElsewhere: z.ZodType<PreppedElsewhereType>;",
           "doc": "Zod schema for {@link PreppedElsewhereType}."
@@ -6523,18 +6511,6 @@
           "doc": "Allowed purchase statuses. See {@link PURCHASE_STATUSES}."
         },
         {
-          "kind": "variable",
-          "name": "PutAwayWithoutShelf",
-          "declaration": "const PutAwayWithoutShelf: z.ZodType<PutAwayWithoutShelfType>;",
-          "doc": "Zod schema for {@link PutAwayWithoutShelfType}."
-        },
-        {
-          "kind": "interface",
-          "name": "PutAwayWithoutShelfType",
-          "declaration": "interface PutAwayWithoutShelfType {\n  uid_product: string;\n  name: string;\n  uid_store: string;\n  quantity: number;\n}",
-          "doc": "A ridden put-away that found NO storage shelf (api-cloudrun#1594 item 5): the\nproduct's ledger has no non-staging location in that store, so the units were\nput away where they stand, on the staging location. The step still goes\nthrough; the operator is told to give the product a shelf there. A warning,\nnever a 400."
-        },
-        {
           "kind": "interface",
           "name": "Quote",
           "declaration": "interface Quote {\n  uid: string;\n  uid_order: string;\n  order_number: number;\n  version: number;\n  file_key: string;\n  params: Record<string, boolean>;\n  params_context: RenderParamsContext | null;\n  source_hash: string;\n  deleted_at: FirestoreTimestampType | null;\n  expires_at: FirestoreTimestampType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
@@ -7497,7 +7473,7 @@
         {
           "kind": "interface",
           "name": "StoreBreakdownLocation",
-          "declaration": "interface StoreBreakdownLocation {\n  default: boolean;\n  max: number | null;\n  quantity_out_of_service?: number;\n  quantity_staged?: number;\n  role?: LocationRoleType;\n}",
+          "declaration": "interface StoreBreakdownLocation {\n  default: boolean;\n  max: number | null;\n  quantity_out_of_service?: number;\n  quantity_staged: number;\n  role?: LocationRoleType;\n}",
           "doc": "A single location within a store breakdown entry."
         },
         {
@@ -8439,7 +8415,7 @@
         {
           "kind": "interface",
           "name": "UpdateBookingResponseType",
-          "declaration": "interface UpdateBookingResponseType {\n  success: boolean;\n  version: number;\n  oos_records_written: number;\n  prep_shortfalls?: PrepShortfallType[];\n  shelf_shortfalls?: ShelfShortfallType[];\n  history_shortfalls?: HistoryShortfallType[];\n  staged_from_other_rows?: StagedFromOtherRowType[];\n  prepped_elsewhere?: PreppedElsewhereType[];\n  unprocessed_receipts?: UnprocessedReceiptType[];\n  put_away_without_shelf?: PutAwayWithoutShelfType[];\n}",
+          "declaration": "interface UpdateBookingResponseType {\n  success: boolean;\n  version: number;\n  oos_records_written: number;\n  shelf_shortfalls?: ShelfShortfallType[];\n  history_shortfalls?: HistoryShortfallType[];\n  staged_from_other_rows?: StagedFromOtherRowType[];\n  prepped_elsewhere?: PreppedElsewhereType[];\n  unprocessed_receipts?: UnprocessedReceiptType[];\n}",
           "doc": "Response from `PUT /bookings/{uid}` — the single-row form.\n\nOne row plans to exactly one chunk, so it cannot partially succeed and\ncarries no `failures`/`chunks`. Kept a distinct shape from\n{@link BulkBookingUpdateResponseType} for that reason rather than sharing\none loosened type: N rows and one row genuinely differ in what can go wrong."
         },
         {
@@ -11834,7 +11810,7 @@
         {
           "kind": "interface",
           "name": "StoreBreakdownLocation",
-          "declaration": "interface StoreBreakdownLocation {\n  default: boolean;\n  max: number | null;\n  quantity_out_of_service?: number;\n  quantity_staged?: number;\n  role?: LocationRoleType;\n}",
+          "declaration": "interface StoreBreakdownLocation {\n  default: boolean;\n  max: number | null;\n  quantity_out_of_service?: number;\n  quantity_staged: number;\n  role?: LocationRoleType;\n}",
           "doc": "A single location within a store breakdown entry."
         },
         {
@@ -12531,7 +12507,7 @@
         {
           "kind": "interface",
           "name": "BulkBookingUpdateResponseType",
-          "declaration": "interface BulkBookingUpdateResponseType {\n  success: boolean;\n  oos_records_written: number;\n  results: Array<typeLiteral>;\n  failures: Array<typeLiteral>;\n  chunks: number;\n  prep_shortfalls?: PrepShortfallType[];\n  shelf_shortfalls?: ShelfShortfallType[];\n  history_shortfalls?: HistoryShortfallType[];\n  staged_from_other_rows?: StagedFromOtherRowType[];\n  prepped_elsewhere?: PreppedElsewhereType[];\n  unprocessed_receipts?: UnprocessedReceiptType[];\n  put_away_without_shelf?: PutAwayWithoutShelfType[];\n}",
+          "declaration": "interface BulkBookingUpdateResponseType {\n  success: boolean;\n  oos_records_written: number;\n  results: Array<typeLiteral>;\n  failures: Array<typeLiteral>;\n  chunks: number;\n  shelf_shortfalls?: ShelfShortfallType[];\n  history_shortfalls?: HistoryShortfallType[];\n  staged_from_other_rows?: StagedFromOtherRowType[];\n  prepped_elsewhere?: PreppedElsewhereType[];\n  unprocessed_receipts?: UnprocessedReceiptType[];\n}",
           "doc": "Response from `PUT /fulfillments/{uid}/bookings`. Per-row `results` carry the\npost-write booking versions in input order.\n\n⚠️ **`success` is a boolean, not `true`** — and that is a fact about the\nserver, not a loosening. Rows commit in transaction-sized chunks\n(api-cloudrun#391), so a failure after an earlier chunk has committed is a\nPARTIAL success: the earlier writes exist and cannot be rolled back. A\n`z.literal(true)` cannot describe that state, so the route restated the whole\nshape inline rather than use this one — which is the drift api-cloudrun#624\nitem 3 names. `failures` + `chunks` are what make the partial case legible to\na client (manager#272).\n\nThere is deliberately **no `order_completed`**. It was edge-triggered — true\nonly when THIS run flipped the order into `complete` — while its name read\nlevel-triggered, so a replayed request reported `false` for an order that IS\ncomplete. Completion is level-triggered at the call site, where the client's\norder listener already holds `status === \"complete\"`."
         },
         {
@@ -12614,18 +12590,6 @@
         },
         {
           "kind": "variable",
-          "name": "PrepShortfall",
-          "declaration": "const PrepShortfall: z.ZodType<PrepShortfallType>;",
-          "doc": "Zod schema for {@link PrepShortfallType}."
-        },
-        {
-          "kind": "interface",
-          "name": "PrepShortfallType",
-          "declaration": "interface PrepShortfallType {\n  uid: string;\n  shortfall: number;\n}",
-          "doc": "A prep the shelves could not fully cover (api-cloudrun#1302 ruling 8). The\ncovered units moved to staging; the `shortfall` was prepped IN PLACE with no\nshelf, because the units are not on any shelf to move. Never a 400: the\noperator is told, and resolves it with a recount or by cleaning up bookings."
-        },
-        {
-          "kind": "variable",
           "name": "PreppedElsewhere",
           "declaration": "const PreppedElsewhere: z.ZodType<PreppedElsewhereType>;",
           "doc": "Zod schema for {@link PreppedElsewhereType}."
@@ -12635,18 +12599,6 @@
           "name": "PreppedElsewhereType",
           "declaration": "interface PreppedElsewhereType {\n  uid: string;\n  uid_order: string;\n  name: string;\n  quantity: number;\n}",
           "doc": "Another order's booking a step UN-PREPPED (shelf-free-count R5, the one\ndecrease rule; `propagation/decrease-unprep.ts`): the step took units off a\nlocation whose free units did not cover it, so that booking's staged claim\nthere was released in the same save and its row is back at `committed`. A\nwarning, never a 400 — the operator re-preps it, or not.\n\nUntil R5 it named a booking a check-out had left short of units it prepped\nIN PLACE with no staging claim (api-cloudrun#1491). Every prep has written\nlines since shelf-free-count phase 2, so that case has no claimless units to\nreport and the field took over the decrease rule's warning."
-        },
-        {
-          "kind": "variable",
-          "name": "PutAwayWithoutShelf",
-          "declaration": "const PutAwayWithoutShelf: z.ZodType<PutAwayWithoutShelfType>;",
-          "doc": "Zod schema for {@link PutAwayWithoutShelfType}."
-        },
-        {
-          "kind": "interface",
-          "name": "PutAwayWithoutShelfType",
-          "declaration": "interface PutAwayWithoutShelfType {\n  uid_product: string;\n  name: string;\n  uid_store: string;\n  quantity: number;\n}",
-          "doc": "A ridden put-away that found NO storage shelf (api-cloudrun#1594 item 5): the\nproduct's ledger has no non-staging location in that store, so the units were\nput away where they stand, on the staging location. The step still goes\nthrough; the operator is told to give the product a shelf there. A warning,\nnever a 400."
         },
         {
           "kind": "variable",
@@ -12711,7 +12663,7 @@
         {
           "kind": "interface",
           "name": "UpdateBookingResponseType",
-          "declaration": "interface UpdateBookingResponseType {\n  success: boolean;\n  version: number;\n  oos_records_written: number;\n  prep_shortfalls?: PrepShortfallType[];\n  shelf_shortfalls?: ShelfShortfallType[];\n  history_shortfalls?: HistoryShortfallType[];\n  staged_from_other_rows?: StagedFromOtherRowType[];\n  prepped_elsewhere?: PreppedElsewhereType[];\n  unprocessed_receipts?: UnprocessedReceiptType[];\n  put_away_without_shelf?: PutAwayWithoutShelfType[];\n}",
+          "declaration": "interface UpdateBookingResponseType {\n  success: boolean;\n  version: number;\n  oos_records_written: number;\n  shelf_shortfalls?: ShelfShortfallType[];\n  history_shortfalls?: HistoryShortfallType[];\n  staged_from_other_rows?: StagedFromOtherRowType[];\n  prepped_elsewhere?: PreppedElsewhereType[];\n  unprocessed_receipts?: UnprocessedReceiptType[];\n}",
           "doc": "Response from `PUT /bookings/{uid}` — the single-row form.\n\nOne row plans to exactly one chunk, so it cannot partially succeed and\ncarries no `failures`/`chunks`. Kept a distinct shape from\n{@link BulkBookingUpdateResponseType} for that reason rather than sharing\none loosened type: N rows and one row genuinely differ in what can go wrong."
         },
         {
@@ -21671,8 +21623,8 @@
         {
           "kind": "function",
           "name": "buildHoldings",
-          "signature": "buildHoldings(input: HoldingsInput): Holdings | null",
-          "doc": "Build {@link Holdings}, or `null` when a COUNTED ledger is unseeded\n(`tracksStaged`): its staged units are unknown, which is no answer, never 0.\nAn UNCOUNTED ledger (`quantity_held: null`) has holdings with no shelves: it\nlists no location, so any claim or flag supplied for it is refused below.\n\nAsserts, per location, that Σ claims (both ladders) equals the ledger's\n`quantity_staged` — invariant 10 of shelf-free-count's audits, checked where\nit is relied on.",
+          "signature": "buildHoldings(input: HoldingsInput): Holdings",
+          "doc": "Build {@link Holdings}. An UNCOUNTED ledger (`quantity_held: null`) has holdings with no shelves: it\nlists no location, so any claim or flag supplied for it is refused below.\n\nAsserts, per location, that Σ claims (both ladders) equals the ledger's\n`quantity_staged` — invariant 10 of shelf-free-count's audits, checked where\nit is relied on.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -26647,7 +26599,7 @@
           "kind": "function",
           "name": "freeBreakdown",
           "signature": "freeBreakdown(storeBreakdown: readonly StoreBreakdownEntry[]): StoreBreakdownEntry[]",
-          "doc": "**The base every plan and every physical draw starts from** (shelf-free-count\nR1): the store breakdown with each location's quantity reduced to its FREE\nunits, `quantity − quantity_out_of_service − quantity_staged` (clamped at\n0), and each store's total re-summed. Same shape in and out as the api's\n`unflaggedBreakdown` (`api-cloudrun/src/lib/serviceFlag.ts`), which it\nreplaces: a flagged unit is broken, a prepped unit is promised to a booking,\nand a received unit is not ready until it is put away (R1b), so none of them\nmay be planned or drawn.\n\n⚠️ **The caller passes the result in**; {@link allocateBookingToStores} and\n{@link allocateBookingWithNetting} take whatever base they are given, and\napplying this twice would subtract twice. A PHYSICAL draw for a booking adds\nthat booking's OWN claims back (its prepped units are the ones it should\ntake); a plan never does, because a plan allocates only the unprepped rest.\n\nAn absent `quantity_staged` subtracts nothing: the ledger is unseeded and\nits staged units are unknown (`tracksStaged`, `utils/movements.ts`).\nThat window closes with the seed, and the field then becomes required (E3).",
+          "doc": "**The base every plan and every physical draw starts from** (shelf-free-count\nR1): the store breakdown with each location's quantity reduced to its FREE\nunits, `quantity − quantity_out_of_service − quantity_staged` (clamped at\n0), and each store's total re-summed. Same shape in and out as the api's\n`unflaggedBreakdown` (`api-cloudrun/src/lib/serviceFlag.ts`), which it\nreplaces: a flagged unit is broken, a prepped unit is promised to a booking,\nand a received unit is not ready until it is put away (R1b), so none of them\nmay be planned or drawn.\n\n⚠️ **The caller passes the result in**; {@link allocateBookingToStores} and\n{@link allocateBookingWithNetting} take whatever base they are given, and\napplying this twice would subtract twice. A PHYSICAL draw for a booking adds\nthat booking's OWN claims back (its prepped units are the ones it should\ntake); a plan never does, because a plan allocates only the unprepped rest.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -27908,17 +27860,9 @@
         },
         {
           "kind": "function",
-          "name": "shelfDelta",
-          "signature": "shelfDelta(movement: Pick<Movement, \"type\" | \"lines\" | \"custody\" | \"service\">): number | null",
-          "doc": "A movement's change to the product's IN-SERVICE units ON SHELVES: the units\nan outbound step can take, summed over every location (staging included).\n`null` for a `count_close`, which empties the shelves absolutely, so the\ncount before it cannot be derived from the count after.\n\n🔴 **Not `quantity_held` and not `quantity_in_service`.** Both count custody,\nand a rental check-out moves units from a shelf to its booking, so held and\nin-service do not change. A walk over either could not see a check-out at all.\n\n- a check-out or a send-back: `−q`; a check-in or a receipt: `+q`;\n- a flag `{null → r}` on a shelf: `−q`, and its clear `+q`;\n- a transfer, a prep or a put-away: `0` (shelf to shelf);\n- a unit off-shelf (at a booking or a record) moving between them: `0`;\n- `enroll` / `unenroll` and a returned Buy's posting: `0`, as the applier\n  leaves the shelves alone for them.\n\nCounts only. 🔴 It never reads or returns cost: basis is applied in recorded\norder (`recordOrder`, `utils/journal.ts`), and a date-order cost walk would\nmisprice a backdated step (`costOfUnits` returns 0 at a non-positive count).",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
           "name": "shelfEndpoints",
           "signature": "shelfEndpoints(movement: ShelfEndpointMovement): ShelfEndpoint[]",
-          "doc": "Every line endpoint of `movement` that stands at a shelf (`locations`), in\nline order, `from` before `to`.\n\nIt is what `applyMovementToLedger` folds into `store_breakdown`, and what\n{@link shelfDelta} sums, so the two cannot disagree about what a movement\ndoes to a shelf.",
+          "doc": "Every line endpoint of `movement` that stands at a shelf (`locations`), in\nline order, `from` before `to`.\n\nIt is what `applyMovementToLedger` folds into `store_breakdown`, and what\n{@link shelfFreeDelta} sums, so the two cannot disagree about what a movement\ndoes to a shelf.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -27926,7 +27870,7 @@
           "kind": "function",
           "name": "shelfFree",
           "signature": "shelfFree(ledger: Pick<InventoryLedger, \"quantity_held\" | \"store_breakdown\">): number | null",
-          "doc": "Today's FREE units on the product's locations (shelf-free-count R1): Σ\n`quantity − quantity_out_of_service − quantity_staged`. What every reader\nshows and every draw may take.\n\n`null` when the answer is not known: an uncounted ledger, or one that does\nnot {@link tracksStaged} (unseeded — its staged units are UNKNOWN, and\nreading them as 0 would offer units promised to other bookings, or received\nand not yet put away). Callers that\nmust answer anyway check {@link tracksStaged} first and say what they fell\nback to.",
+          "doc": "Today's FREE units on the product's locations (shelf-free-count R1): Σ\n`quantity − quantity_out_of_service − quantity_staged`. What every reader\nshows and every draw may take.\n\n`null` for an uncounted ledger (`quantity_held: null`), which has no shelves.\nUnits rented in count: they stand on a shelf like owned ones.\n\n⚠️ A location whose `quantity_out_of_service` was never written counts as\nunflagged (`StoreBreakdownLocationSchema`).",
           "paramTags": [],
           "returnsTag": null
         },
@@ -27934,7 +27878,7 @@
           "kind": "function",
           "name": "shelfFreeAsOf",
           "signature": "shelfFreeAsOf(ledger: Pick<InventoryLedger, \"quantity_held\" | \"store_breakdown\">, later: readonly parenthesized[], asOfIso: string): number | null",
-          "doc": "The FREE count as it stood at `asOfIso`: {@link shelfFree} less every\n{@link shelfFreeDelta} dated AFTER it (owner, backdated-custody ruling 2).\n`later` may hold older movements too; they are skipped. `null` when today's\ncount is unknown, or a `count_close` dated after `asOfIso` makes the count\nbefore it underivable.",
+          "doc": "The FREE count as it stood at `asOfIso`: {@link shelfFree} less every\n{@link shelfFreeDelta} dated AFTER it (owner, backdated-custody ruling 2).\n`later` may hold older movements too; they are skipped. `null` when today's\nledger is uncounted, or a `count_close` dated after `asOfIso` makes the count\nbefore it underivable.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -27942,15 +27886,7 @@
           "kind": "function",
           "name": "shelfFreeDelta",
           "signature": "shelfFreeDelta(movement: ShelfEndpointMovement): number | null",
-          "doc": "A movement's change to the product's FREE units: **free at a location =\n`quantity − quantity_out_of_service − quantity_staged`**, summed over every\nlocation of any role (shelf-free-count R1, R1b). Per endpoint of\n{@link shelfEndpoints}: `±q`, less `±q` when its units are flagged there,\nless `±q` when they are staged there — exactly what\n{@link applyMovementToLedger} does to those three fields, so this and\n{@link shelfFree} cannot disagree. `null` for a `count_close`, which empties\nthe shelves absolutely.\n\n- a prep (in place `L → L` or into staging): `−q`; an unprep: `+q`;\n- a check-out of prepped units: `0` (they were not free); of reserved,\n  unprepped units: `−q`;\n- a receipt: `0` (a received unit is not free until it is put away, R1b);\n  its put-away: `+q`;\n- a restage, an ordinary transfer: `0`;\n- a flag `{null → r}` on a shelf: `−q`, its clear `+q`.\n\nCounts only, like {@link shelfDelta}: 🔴 never a cost walk.",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
-          "name": "shelfNow",
-          "signature": "shelfNow(ledger: Pick<InventoryLedger, \"quantity_held\" | \"store_breakdown\">): number | null",
-          "doc": "Today's in-service units on shelves: {@link shelfDelta}'s quantity, read off\nthe ledger. `null` for an uncounted ledger (`quantity_held: null`), which has\nno shelves. Units rented in count: they stand on a shelf like owned ones.\n\n⚠️ A location whose `quantity_out_of_service` was never written counts as\nunflagged (`StoreBreakdownLocationSchema`).",
+          "doc": "A movement's change to the product's FREE units: **free at a location =\n`quantity − quantity_out_of_service − quantity_staged`**, summed over every\nlocation of any role (shelf-free-count R1, R1b). Per endpoint of\n{@link shelfEndpoints}: `±q`, less `±q` when its units are flagged there,\nless `±q` when they are staged there — exactly what\n{@link applyMovementToLedger} does to those three fields, so this and\n{@link shelfFree} cannot disagree. `null` for a `count_close`, which empties\nthe shelves absolutely, so the count before it cannot be derived from the\ncount after.\n\n🔴 **Not `quantity_held` and not `quantity_in_service`.** Both count custody,\nand a rental check-out moves units from a shelf to its booking, so held and\nin-service do not change. A walk over either could not see a check-out at all.\n\n- a prep (in place `L → L` or into staging): `−q`; an unprep: `+q`;\n- a check-out of prepped units: `0` (they were not free); of reserved,\n  unprepped units: `−q`;\n- a receipt: `0` (a received unit is not free until it is put away, R1b);\n  its put-away: `+q`;\n- a restage, an ordinary transfer: `0`;\n- a flag `{null → r}` on a shelf: `−q`, its clear `+q`;\n- a unit off-shelf (at a booking or a record) moving between them: `0`;\n- `enroll` / `unenroll` and a returned Buy's posting: `0`, as the applier\n  leaves the shelves alone for them.\n\nCounts only. 🔴 It never reads or returns cost: basis is applied in recorded\norder (`recordOrder`, `utils/journal.ts`), and a date-order cost walk would\nmisprice a backdated step (`costOfUnits` returns 0 at a non-positive count).",
           "paramTags": [],
           "returnsTag": null
         },
@@ -27959,14 +27895,6 @@
           "name": "standaloneReversalRefusal",
           "signature": "standaloneReversalRefusal(m: Partial<Pick<Movement, \"type\" | \"ladder\" | \"uid_booking\" | \"sources\" | \"lines\" | \"service\">>): StandaloneReversalRefusal | null",
           "doc": "**Why this movement may NOT be reversed on its own, or `null` when it may**\n— the one author of that rule, for the api's 400 and the manager's hidden\nReverse button alike (core#130 row 8).\n\nA standalone reversal swaps a movement's ledger and location lines and\ntouches nothing else. That is the whole of a manual movement, and only half\nof these:\n\n- **A count or roster boundary** — undone by the opposite stock-method\n  change; negating a `count_open` would subtract its units from a counted\n  ledger without making it uncounted.\n- 🔴 **Half of a twin reclass** (`reclass_out` / `reclass_in`, neither copy\n  refused it). Reversing one half double-counts: the units and their basis\n  return to one product while the other still holds them, and the Xero\n  mirror posts one side of a 2510 pair, unbalancing it. The pair reverses\n  together, at the original amounts.\n- **A booking's movement** — the booking's `breakdown` is the other half. Its\n  stored `ladder` decides which lever:\n  an outbound booking's is `PUT /bookings` (`booking`), an inbound booking's\n  the purchase's inbound lever (`inbound_booking`) — a receipt, put-away,\n  send-back or received-damaged flag.\n- **An `out-of-service` endpoint, or a flag** (`service` set) — the record's\n  buckets and `stores[]` are. A reason edit's SPLIT names two records.\n- **A settle or its undo** (a `rented_out` / `rented_in` naming an\n  out-of-service record; kind codes `return_to_supplier` and its undo) — it\n  names a purchase AND (since 7a) its inbound booking, but its lever is the\n  RECORD PUT moving `returned_to_supplier`, which moves the inbound booking in\n  the same write. So it answers `out_of_service` with the record, checked\n  before the booking branch.\n\nEvery purchase-family movement names its inbound booking since 7a's backfill\n(C12), so a purchase source alone answers nothing: the `purchase_receipt` and\n`purchase_return` codes retired with the receipt and return routes (ruling 75).\n\nKeyed on endpoints, sources and type — a shelf `write_off`\n(`locations → outside`) touches none of these and stays reversible.",
-          "paramTags": [],
-          "returnsTag": null
-        },
-        {
-          "kind": "function",
-          "name": "tracksStaged",
-          "signature": "tracksStaged(ledger: Pick<InventoryLedger, \"quantity_held\" | \"store_breakdown\">): boolean",
-          "doc": "Whether the ledger knows its STAGED units: counted, and EVERY location\ncarries `quantity_staged` (stamped by the seed, then kept by the fold). The\none author of \"has the field\" — read it before {@link shelfFree} or a\nlocation's `quantity_staged`, and never coalesce an absent value to 0\n(`StoreBreakdownLocation.quantity_staged`).\n\nA counted ledger with no locations tracks them vacuously: it has no shelves,\nso it has no staged units on them, and its first location is stamped `0`.",
           "paramTags": [],
           "returnsTag": null
         },

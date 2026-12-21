@@ -4,7 +4,6 @@
  * location (the store's default staging and arrival location), a counted and
  * seeded ledger whose `quantity_staged` is read off the claims given.
  */
-import { assert } from "@std/assert";
 import { buildHoldings, type Holdings, type HoldingsInput } from "../../src/utils/custody-chain.ts";
 import type { StagedClaim } from "../../src/utils/journal.ts";
 import { type InventoryLedger, InventoryLedgerSchema } from "../../src/schemas/mod.ts";
@@ -74,14 +73,12 @@ export function holdings(
 ): Holdings {
   const outbound = claims.outbound ?? [];
   const inbound = claims.inbound ?? [];
-  const h = buildHoldings({
+  return buildHoldings({
     ledger: ledgerOf(spec, [...outbound, ...inbound]),
     claims: [...outbound.map((c) => ({ ...c, ladder: "outbound" as const })), ...inbound.map((c) => ({ ...c, ladder: "inbound" as const }))],
     arrival: { [STORE]: STAGE },
     ...over,
   });
-  assert(h !== null);
-  return h;
 }
 
 
@@ -105,7 +102,5 @@ export function uncountedLedgerOf(): InventoryLedger {
 
 /** Holdings over {@link uncountedLedgerOf} (uncounted mode). */
 export function uncountedHoldings(): Holdings {
-  const h = buildHoldings({ ledger: uncountedLedgerOf(), claims: [], arrival: { [STORE]: STAGE } });
-  assert(h !== null);
-  return h;
+  return buildHoldings({ ledger: uncountedLedgerOf(), claims: [], arrival: { [STORE]: STAGE } });
 }

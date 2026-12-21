@@ -21,7 +21,6 @@ import {
   shelfFree,
   shelfFreeAsOf,
   shelfFreeDelta,
-  tracksStaged,
 } from "../src/utils/movements.ts";
 import {
   firstShelfShortfall,
@@ -43,6 +42,7 @@ import {
   type MovementLineType,
   movementMoneyFacts,
   MovementSchema,
+  StoreBreakdownLocationSchema,
 } from "../src/schemas/mod.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
 import { bookingId, fid, legUid } from "./helpers/ids.ts";
@@ -260,20 +260,25 @@ Deno.test("R1b: a received unit is not free until it is put away, even when it l
   assertEquals(preppedAt(ledger).get(SHELF), undefined);
 });
 
-Deno.test("the fold: an untracked ledger never gains quantity_staged; a tracked one stamps a new location at 0", () => {
+Deno.test("the fold: a new location is stamped quantity_staged 0, then folded", () => {
   const prep = mv("prep", { custody: { from: "committed", to: "staged" }, lines: [line(2, loc(SHELF), loc(SHELF2))] });
+  const prepped = applyMovementToLedger(trackedLedger(), prep, placements, mockTimestamp).ledger;
+  assertEquals(preppedAt(prepped).get(SHELF2), 2);
 
-  const tracked = applyMovementToLedger(trackedLedger(), prep, placements, mockTimestamp).ledger;
-  assert(tracksStaged(tracked));
-  assertEquals(preppedAt(tracked).get(SHELF2), 2, "the new location was stamped 0, then folded");
+  const move = mv("transfer", { custody: null, lines: [line(2, loc(SHELF), loc(SHELF2))], booking: null });
+  const moved = applyMovementToLedger(trackedLedger(), move, placements, mockTimestamp).ledger;
+  const created = moved.store_breakdown.flatMap((s) => s.locations).find((l) => l.uid_location === SHELF2);
+  assertEquals(created?.quantity_staged, 0, "units nobody staged leave the count stated, at 0");
+});
 
-  const untracked = trackedLedger();
-  for (const s of untracked.store_breakdown) for (const l of s.locations) delete l.quantity_staged;
-  assertEquals(tracksStaged(untracked), false);
-  assertEquals(shelfFree(untracked), null, "unknown prepped units are never read as 0");
-  const after = applyMovementToLedger(untracked, prep, placements, mockTimestamp).ledger;
-  assertEquals(tracksStaged(after), false);
-  for (const s of after.store_breakdown) for (const l of s.locations) assertEquals(l.quantity_staged, undefined, l.uid_location);
+Deno.test("StoreBreakdownLocationSchema: quantity_staged is required, a non-negative integer", () => {
+  const base = trackedLedger().store_breakdown[0].locations[0];
+  assertEquals(StoreBreakdownLocationSchema.safeParse(base).success, true);
+  const { quantity_staged: _dropped, ...without } = base;
+  for (const bad of [without, { ...base, quantity_staged: -1 }, { ...base, quantity_staged: 1.5 }, { ...base, quantity_staged: null }]) {
+    const r = StoreBreakdownLocationSchema.safeParse(bad);
+    assertEquals(r.error?.issues.map((i) => i.path), [["quantity_staged"]]);
+  }
 });
 
 Deno.test("shelfFree: quantity less out of service less prepped, at every role; null when uncounted", () => {
@@ -281,9 +286,8 @@ Deno.test("shelfFree: quantity less out of service less prepped, at every role; 
   ledger.store_breakdown[0].locations[0] = { ...ledger.store_breakdown[0].locations[0], quantity_out_of_service: 2, quantity_staged: 3 };
   ledger.store_breakdown[0].locations[1] = { ...ledger.store_breakdown[0].locations[1], quantity: 4, quantity_staged: 4 };
   assertEquals(shelfFree(ledger), 10 - 2 - 3 + 0);
-  assertEquals(tracksStaged({ quantity_held: null, store_breakdown: [] }), false);
   assertEquals(shelfFree({ quantity_held: null, store_breakdown: [] }), null);
-  assertEquals(tracksStaged({ quantity_held: 0, store_breakdown: [] }), true, "no shelves, so nothing prepped on them");
+  assertEquals(shelfFree({ quantity_held: 0, store_breakdown: [] }), 0, "counted with no shelves: none free, not unknown");
 });
 
 // ── The history walk ────────────────────────────────────────────────

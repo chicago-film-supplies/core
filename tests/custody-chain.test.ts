@@ -24,7 +24,7 @@ import {
 } from "../src/utils/custody-chain.ts";
 import { freeBreakdown } from "../src/utils/allocation.ts";
 import { planDecreaseUnpreps } from "../src/utils/journal.ts";
-import { type BookingLadderType, CUSTODY_TRANSITION_IDS, CUSTODY_TRANSITIONS, type InventoryLedger, isLadderTransition, type MovementLineType } from "../src/schemas/mod.ts";
+import { type BookingLadderType, CUSTODY_TRANSITION_IDS, CUSTODY_TRANSITIONS, isLadderTransition, type MovementLineType } from "../src/schemas/mod.ts";
 import { fid } from "./helpers/ids.ts";
 import {
   claim,
@@ -99,21 +99,13 @@ Deno.test("custody chain - buildHoldings: free is the same number freeBreakdown 
   for (const uid of [SHELF, SHELF2, STAGE]) assertEquals(freeAt(h, uid), oracle[uid]);
 });
 
-Deno.test("custody chain - buildHoldings refuses claims the ledger does not stage, and answers null on an unseeded ledger", () => {
+Deno.test("custody chain - buildHoldings refuses claims the ledger does not stage", () => {
   const ledger = ledgerOf({ shelf: { quantity: 5 } }, [claim(ORDER_B, ROW, SHELF, 2)]);
   assertThrows(
     () => buildHoldings({ ledger, claims: [{ ...claim(ORDER_B, ROW, SHELF, 1), ladder: "outbound" }] }),
     CustodyChainError,
     "stages 2, the claims 1",
   );
-  const unseeded: InventoryLedger = {
-    ...ledger,
-    store_breakdown: ledger.store_breakdown.map((s) => ({
-      ...s,
-      locations: s.locations.map(({ quantity_staged: _drop, ...l }) => l),
-    })),
-  };
-  assertEquals(buildHoldings({ ledger: unseeded, claims: [] }), null);
 });
 
 // ── Forward: prep ───────────────────────────────────────────────────

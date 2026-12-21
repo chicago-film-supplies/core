@@ -207,12 +207,11 @@ Deno.test("a CUSTOM line books: uid_product is its custom- uid, with the same id
   assertEquals(BookingSchema.safeParse({ ...validBooking, uid_product: "LED-panel" }).success, false);
 });
 
-Deno.test("api-cloudrun#1594 item 5: both booking responses declare the rider's and the check-out's three warnings", () => {
+Deno.test("api-cloudrun#1594 item 5: both booking responses declare the check-out's two warnings", () => {
   const BOOKING = bookingId(fid("order1"), fid("product1"), legUid("leg1"));
   const warnings = {
     prepped_elsewhere: [{ uid: BOOKING, uid_order: fid("order2"), name: "Walkie", quantity: 2 }],
     unprocessed_receipts: [{ uid: BOOKING, uid_purchase: fid("purchase1"), number: 12, name: "Walkie", quantity: 3 }],
-    put_away_without_shelf: [{ uid_product: fid("product1"), name: "Walkie", uid_store: fid("store1"), quantity: 3 }],
   };
   const single = { success: true, version: 2, oos_records_written: 0 };
   const bulk = { success: true, oos_records_written: 0, results: [], failures: [], chunks: 1 };
@@ -220,7 +219,7 @@ Deno.test("api-cloudrun#1594 item 5: both booking responses declare the rider's 
     const ok = schema.safeParse({ ...base, ...warnings });
     assertEquals(ok.success, true, `${name}: ${JSON.stringify(ok.error?.issues)}`);
     assertEquals(schema.safeParse(base).success, true, `${name}: each warning is absent when it did not happen`);
-    const zero = { ...base, put_away_without_shelf: [{ ...warnings.put_away_without_shelf[0], quantity: 0 }] };
+    const zero = { ...base, unprocessed_receipts: [{ ...warnings.unprocessed_receipts[0], quantity: 0 }] };
     assertEquals(schema.safeParse(zero).success, false, `${name}: a warning of no units is never sent`);
   }
 });

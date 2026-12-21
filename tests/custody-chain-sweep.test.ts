@@ -182,7 +182,7 @@ function holdingsOf(w: World): Holdings {
     ...w.orderClaims.map((c) => ({ ...c, ladder: "outbound" as const })),
     ...w.received.flatMap((x) => x.claims.map((c) => ({ ...c, ladder: "inbound" as const }))),
   ];
-  const h = buildHoldings({
+  return buildHoldings({
     ledger: w.ledger,
     claims,
     plans: w.plan.map((p) => ({ uid_booking: ORDER, ...p })),
@@ -191,8 +191,6 @@ function holdingsOf(w: World): Holdings {
     // The request's own booking first, then purchases oldest first (as the oracle's `received`).
     booking_order: [ORDER, BUY, BUY2],
   });
-  assert(h !== null);
-  return h;
 }
 
 const stateOf = (w: World): OracleState => ({ breakdown: w.ledger.store_breakdown, orderClaims: w.orderClaims, received: w.received, arrival: ARRIVAL });

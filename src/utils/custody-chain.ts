@@ -84,7 +84,7 @@ import {
   startStagedClaims,
   stepStagedClaims,
 } from "./journal.ts";
-import { applyMovementToLedger, endpointServiceReason, type LocationPlacement, tracksStaged } from "./movements.ts";
+import { applyMovementToLedger, endpointServiceReason, type LocationPlacement } from "./movements.ts";
 import { foldRosterUnits, type RosterUnits } from "./units.ts";
 
 // ── The release step, derived ───────────────────────────────────────
@@ -247,9 +247,7 @@ export class CustodyChainError extends Error {
 }
 
 /**
- * Build {@link Holdings}, or `null` when a COUNTED ledger is unseeded
- * (`tracksStaged`): its staged units are unknown, which is no answer, never 0.
- * An UNCOUNTED ledger (`quantity_held: null`) has holdings with no shelves: it
+ * Build {@link Holdings}. An UNCOUNTED ledger (`quantity_held: null`) has holdings with no shelves: it
  * lists no location, so any claim or flag supplied for it is refused below.
  *
  * Asserts, per location, that Σ claims (both ladders) equals the ledger's
@@ -258,16 +256,15 @@ export class CustodyChainError extends Error {
  *
  * @throws CustodyChainError when the claims and the ledger disagree.
  */
-export function buildHoldings(input: HoldingsInput): Holdings | null {
+export function buildHoldings(input: HoldingsInput): Holdings {
   const { ledger } = input;
-  if (!isUncounted(ledger) && !tracksStaged(ledger)) return null;
   const claims: HoldingsClaim[] = input.claims
     .filter((c) => c.quantity > 0)
     .map((c) => ({ ...c, path_source_item: [...c.path_source_item] }));
   const staged = new Map<string, number>();
   for (const c of claims) staged.set(c.uid_location, (staged.get(c.uid_location) ?? 0) + c.quantity);
   for (const loc of ledgerLocations(ledger)) {
-    const want = loc.quantity_staged ?? 0;
+    const want = loc.quantity_staged;
     const have = staged.get(loc.uid_location) ?? 0;
     staged.delete(loc.uid_location);
     if (want !== have) {

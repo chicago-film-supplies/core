@@ -49,6 +49,7 @@ function store(
     quantity: l.quantity,
     default: l.default ?? false,
     max: l.max ?? null,
+    quantity_staged: 0,
     ...(l.role ? { role: l.role } : {}),
   }));
   return {

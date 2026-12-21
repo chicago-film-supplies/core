@@ -1,8 +1,8 @@
 /**
- * The shelf history (backdated-custody Phase B): `shelfDelta` / `shelfNow`
+ * The shelf history (backdated-custody Phase B): `shelfFreeDelta` / `shelfFree`
  * (`utils/movements.ts`) and `firstShelfShortfall` (`utils/journal.ts`).
  *
- * `shelfDelta` is checked against the LEDGER APPLIER rather than against a
+ * `shelfFreeDelta` is checked against the LEDGER APPLIER rather than against a
  * restatement of its rule: the walk is only as good as its agreement with what
  * `applyMovementToLedger` actually does to `store_breakdown`.
  */
@@ -11,8 +11,8 @@ import {
   applyMovementToLedger,
   movementId,
   negateLines,
-  shelfDelta,
-  shelfNow,
+  shelfFreeDelta,
+  shelfFree,
 } from "../src/utils/movements.ts";
 import { firstShelfShortfall, type ShelfHistoryStep } from "../src/utils/journal.ts";
 import { applyCustodyActions } from "../src/utils/custody.ts";
@@ -50,7 +50,7 @@ const placements = new Map([
   [LOC_B, { uid_store: "teststore10000000000", store_name: "Main", store_default: true, name: "Shelf B", default: false, max: null }],
 ]);
 
-/** 10 units on Shelf A, 2 of them flagged damaged there; 1 more lost at a record; 3 rented in. */
+/** 10 units on Shelf A, 2 of them flagged damaged there and 3 staged for a booking; 1 more lost at a record; 3 rented in. */
 function ledger(): InventoryLedger {
   return {
     uid: "testprod100000000000",
@@ -77,6 +77,7 @@ function ledger(): InventoryLedger {
         max: null,
         quantity: 10,
         quantity_out_of_service: 2,
+        quantity_staged: 3,
       }],
     }],
     query_by_uid_store: [],
@@ -130,10 +131,10 @@ function movementOf(f: Fixture) {
   };
 }
 
-Deno.test("shelfDelta is exactly what applyMovementToLedger does to shelfNow, for every fixture and its reversal", () => {
+Deno.test("shelfFreeDelta is exactly what applyMovementToLedger does to shelfFree, for every fixture and its reversal", () => {
   const start = ledger();
-  const before = shelfNow(start)!;
-  assertEquals(before, 8, "10 on the shelf, 2 of them flagged");
+  const before = shelfFree(start)!;
+  assertEquals(before, 5, "10 on the shelf, 2 of them flagged and 3 staged");
   for (const f of FIXTURES) {
     const forward = movementOf(f);
     const reversal = {
@@ -144,22 +145,22 @@ Deno.test("shelfDelta is exactly what applyMovementToLedger does to shelfNow, fo
     };
     for (const m of [forward, reversal]) {
       const after = applyMovementToLedger(start, m, placements, mockTimestamp).ledger;
-      assertEquals(shelfNow(after)! - before, shelfDelta(m), `${f.code} ${m === forward ? "" : "reversed"}`);
+      assertEquals(shelfFree(after)! - before, shelfFreeDelta(m), `${f.code} ${m === forward ? "" : "reversed"}`);
     }
   }
 });
 
-Deno.test("shelfDelta: a check-out takes units off the shelves while held and in-service do not move", () => {
-  const out = movementOf(FIXTURES.find((f) => f.code === "check_out")!);
+Deno.test("shelfFreeDelta: a check-out of unprepped units takes units off the shelves while held and in-service do not move", () => {
+  const out = movementOf({ code: "check_out", lines: [line(3, at(LOC_A), atBooking)], custody: { from: "committed", to: "held" } });
   const after = applyMovementToLedger(ledger(), out, placements, mockTimestamp).ledger;
   assertEquals(after.quantity_held, 11);
   assertEquals(after.quantity_in_service, 8);
-  assertEquals(shelfDelta(out), -3, "which is why the walk cannot read held or in-service");
+  assertEquals(shelfFreeDelta(out), -3, "which is why the walk cannot read held or in-service");
 });
 
-Deno.test("shelfDelta: a count close is null, since the shelves before it cannot be derived", () => {
-  assertEquals(shelfDelta({ type: "count_close", lines: [], custody: null, service: null }), null);
-  assertEquals(shelfNow({ quantity_held: null, store_breakdown: [] }), null);
+Deno.test("shelfFreeDelta: a count close is null, since the shelves before it cannot be derived", () => {
+  assertEquals(shelfFreeDelta({ type: "count_close", lines: [], custody: null, service: null, ladder: null, uid_booking: null }), null);
+  assertEquals(shelfFree({ quantity_held: null, store_breakdown: [] }), null);
 });
 
 // ── firstShelfShortfall ─────────────────────────────────────────────

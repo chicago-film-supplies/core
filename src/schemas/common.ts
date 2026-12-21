@@ -2901,14 +2901,12 @@ export interface StoreBreakdownLocation extends StoreLocationBase {
    * - **`z.int()`, unlike its sibling.** It is a count of units and was born a
    *   count; `quantity_out_of_service` predates the integral-quantity rule and
    *   keeps its `z.number()` until it is tightened on its own evidence.
-   * - **Optional only until the seed** (an api-cloudrun script that
-   *   shelf-free-count phase 2 creates), then required (shelf-free-count E3).
-   * - 🔴 **Absent is UNKNOWN, never 0.** A ledger whose locations do not all
-   *   carry it has not been seeded, so its staged units are not known; ask
-   *   `tracksStaged` (`utils/movements.ts`) before reading it, and never
-   *   coalesce it to 0.
+   * - **Required** (shelf-free-count E3): the seed stamped every stored
+   *   location in the 2026-12-21 cutover, and the fold creates one at `0`. The
+   *   2026-12-21 census found it on every location: 415 in prod, 438 in dev, 425 in
+   *   the api's `test` database.
    */
-  quantity_staged?: number;
+  quantity_staged: number;
   /**
    * The location's role, copied like `name`. **Optional permanently**: absent
    * means `storage` (`locationRole`), so no ledger needs a backfill and no
@@ -2956,8 +2954,8 @@ export const StoreBreakdownLocationSchema: z.ZodType<StoreBreakdownLocation> = z
   }),
   // Bounded above by `quantity − quantity_out_of_service`, for the same reason
   // as its sibling not expressed here: the api's `assertLedgerNonNegative`
-  // owns it. Optional until the seed; absent is UNKNOWN (interface note).
-  quantity_staged: z.int().min(0).optional().meta({
+  // owns it.
+  quantity_staged: z.int().min(0).meta({
     column: true,
     label: "Staged",
   }),
