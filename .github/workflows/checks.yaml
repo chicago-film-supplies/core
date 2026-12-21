@@ -98,3 +98,17 @@ jobs:
       # for the life of that defect. Two different questions, both needed.
       - name: Publish dry-run
         run: deno publish --dry-run
+
+      # The release job's own install, run where a PR can fail on it. Nothing
+      # here did before core#157, whose lockfile was missing packages that
+      # `npm ci` requires: it was green, and merging it would have stopped every
+      # publish. `--version` then loads the CLI, which refuses a Node older than
+      # it supports. Keep this `node-version` equal to publish.yaml's.
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "26"
+
+      - name: Release tooling
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix tools/release
+          tools/release/node_modules/.bin/semantic-release --version

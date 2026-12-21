@@ -31,13 +31,8 @@
       "minimumReleaseAge": "7 days"
     },
     {
-      "description": "Held at 9.3.1 on purpose — see the comment above the install step in publish.yaml. Its 10.x line drags the floating @conventional-changelog/template chain back in, which broke every publish on 2026-08-18. Re-enable only together with a release-notes-generator that has moved to conventional-changelog-writer@9.",
-      "matchPackageNames": ["conventional-changelog-conventionalcommits"],
-      "enabled": false
-    },
-    {
-      "description": "One PR for the semantic-release stack: its plugins are pinned to be compatible with each other.",
-      "matchPackageNames": ["semantic-release", "@semantic-release/*"],
+      "description": "One PR for the semantic-release stack: its plugins are pinned to be compatible with each other. The changelog preset belongs to it: its 10.x line needs the conventional-changelog-writer that release-notes-generator brings, and that mismatch broke every publish on 2026-08-18.",
+      "matchPackageNames": ["semantic-release", "@semantic-release/*", "conventional-changelog-conventionalcommits"],
       "groupName": "semantic-release"
     }
   ],
