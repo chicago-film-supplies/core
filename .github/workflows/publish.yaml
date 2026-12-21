@@ -80,36 +80,30 @@ jobs:
 
       - uses: actions/setup-node@v7.2.0
         with:
-          node-version: "22"
+          node-version: "26"
 
-      # PINNED EXACTLY, and the preset is deliberately a major behind.
+      # PINNED EXACTLY, with a COMMITTED lockfile, in tools/release/package.json
+      # (actions-supply-chain B7).
       #
-      # This line was unpinned and a transitive dependency published on
-      # 2026-08-18T21:37Z broke every publish three hours later:
-      # `@conventional-changelog/template@1.4.0` added a guard that REFUSES
-      # `conventional-changelog-writer@8`, and `release-notes-generator@14.1.1`
-      # — the current latest — still depends on `^8.0.0`. The run died at
-      # `generateNotes` with `Missing helper: "conventional-changelog-
-      # conventionalcommits requires conventional-changelog-writer@9 or newer"`.
+      # This was an unpinned `npm install -g`, and a transitive dependency
+      # published on 2026-08-18T21:37Z broke every publish three hours later:
+      # the preset's template package began refusing the changelog writer that
+      # `release-notes-generator` still used, and the run died at
+      # `generateNotes`. Pinning the top-level packages alone does not fix that,
+      # because every transitive dependency re-resolves on each run, inside a
+      # job holding contents: write and the JSR OIDC token. `npm ci` installs
+      # the locked tree exactly, and `--ignore-scripts` means no package's
+      # install script runs here. The lock carries no hasInstallScript, so
+      # nothing needs one.
       #
-      # ⚠️ `conventional-changelog-conventionalcommits` is held at **9.3.1**,
-      # not at latest. Its 10.x line depends on `@conventional-changelog/
-      # template ^1.x` and so drags that floating chain back in; 9.3.1 depends
-      # on `compare-func` alone and pairs with writer@8. Bump it only together
-      # with a `release-notes-generator` that has moved to writer@9.
+      # ⚠️ `conventional-changelog-conventionalcommits` 10.x needs
+      # `conventional-changelog-writer` 9 or newer, which arrived with
+      # `release-notes-generator` 15. Move the preset and the generator
+      # together: renovate.json groups them for that reason.
       #
-      # Nothing about the failure was visible before the push: the release job
-      # resolves these at run time, so a green local tree and a green CI job say
-      # nothing about whether a publish will succeed. Pinning is what makes the
-      # answer a property of this file.
-      #
-      # ⭐ The pins live in tools/release/package.json with a COMMITTED lockfile
-      # (actions-supply-chain B7). Pinning the seven top-level packages fixed
-      # only seven of ~320: `npm install -g` re-resolved every transitive
-      # dependency on each run, inside a job holding contents: write and the
-      # JSR OIDC token. `npm ci` installs the locked tree exactly, and
-      # `--ignore-scripts` means no package's install script runs here. The
-      # lock carries no hasInstallScript, so nothing needs one.
+      # The *Release tooling* step in checks.yaml runs this same install before
+      # any publish, and on every PR. It does not run `generateNotes`, so the
+      # first releasing push after a major bump is still the real test of that.
       - name: Install semantic-release
         run: npm ci --ignore-scripts --no-audit --no-fund --prefix tools/release
 
