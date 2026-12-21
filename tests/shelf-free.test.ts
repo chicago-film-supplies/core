@@ -1,5 +1,5 @@
 /**
- * The free count (shelf-free-count, `api-cloudrun/.claude/plans/shelf-free-count.md`):
+ * The free count (shelf-free-count; its rulings are in the `cfs-availability` skill):
  * free at a location = `quantity − quantity_out_of_service − quantity_staged`.
  *
  * The fold is checked against the CLAIMS fold, never against a restatement of
