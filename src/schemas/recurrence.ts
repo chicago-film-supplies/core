@@ -37,6 +37,7 @@
  *   is set.
  */
 import { z } from "zod";
+import { calendarDate } from "./_datetime.ts";
 import { FirestoreId, ListId } from "./_uid.ts";
 import {
   ActorRef,
@@ -129,7 +130,7 @@ export const RecurrenceRule: z.ZodType<RecurrenceRuleType> = z.strictObject({
   bymonth: z.array(z.int().min(1).max(12)).nullable(),
   bysetpos: z.array(z.int().min(-366).max(366).refine((n) => n !== 0)).nullable(),
   count: z.int().min(1).nullable(),
-  until: z.iso.date().nullable(),
+  until: calendarDate().nullable(),
 }).refine(
   (r) => !(r.count != null && r.until != null),
   { message: "RecurrenceRule: count and until are mutually exclusive" },
@@ -236,11 +237,11 @@ export const RecurrenceSchema: z.ZodType<Recurrence> = z.strictObject({
   uid_list: ListId,
   status: RecurrenceStatusEnum.meta({ column: true, label: "Status" }),
   rule: RecurrenceRule,
-  active_from: z.iso.date().meta({ column: true, label: "Active From" }),
-  active_until: z.iso.date().nullable(),
-  horizon_through: z.iso.date().nullable().meta({ column: true, label: "Horizon Through" }),
+  active_from: calendarDate().meta({ column: true, label: "Active From" }),
+  active_until: calendarDate().nullable(),
+  horizon_through: calendarDate().nullable().meta({ column: true, label: "Horizon Through" }),
   horizon_days: z.int().min(1).max(3650).nullable(),
-  exception_dates: z.array(z.iso.date()).default([]),
+  exception_dates: z.array(calendarDate()).default([]),
   prototype: RecurrencePrototype,
   version: z.int().min(0).default(0),
   created_by: ActorRef.meta({ column: true, label: "Created By" }),
@@ -285,8 +286,8 @@ export const CreateRecurrenceInput: z.ZodType<CreateRecurrenceInputType> = z
     uid_list: ListId,
     status: RecurrenceStatusEnum.optional(),
     rule: RecurrenceRule,
-    active_from: z.iso.date(),
-    active_until: z.iso.date().nullable().optional(),
+    active_from: calendarDate(),
+    active_until: calendarDate().nullable().optional(),
     horizon_days: z.int().min(1).max(3650).nullable().optional(),
     prototype: z.object({
       subject: z.string().min(1).max(200).meta({ pii: "mask" }),
@@ -333,8 +334,8 @@ export const UpdateRecurrenceInput: z.ZodType<UpdateRecurrenceInputType> = z
     uid_list: ListId.optional(),
     status: RecurrenceStatusEnum.optional(),
     rule: RecurrenceRule.optional(),
-    active_from: z.iso.date().optional(),
-    active_until: z.iso.date().nullable().optional(),
+    active_from: calendarDate().optional(),
+    active_until: calendarDate().nullable().optional(),
     horizon_days: z.int().min(1).max(3650).nullable().optional(),
     prototype: z.object({
       subject: z.string().min(1).max(200).meta({ pii: "mask" }).optional(),

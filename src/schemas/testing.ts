@@ -225,8 +225,9 @@ const STRING_CANDIDATES: readonly string[] = [
   "AAAAAAAAAAAAAAAAAAAA",
   "00000000-0000-4000-8000-000000000000",
   "test@example.com",
-  "1970-01-01T00:00:00.000Z",
-  "1970-01-01",
+  // Inside the business-date range (`_datetime.ts`), unlike the epoch.
+  "2020-01-01T12:00:00.000Z",
+  "2020-01-01",
   "https://example.com",
   "1",
   "00:00",

@@ -132,6 +132,13 @@ export type CreateHolidayDefinitionInputType =
   | CreateFixedHolidayInputType
   | CreateVariableHolidayInputType;
 
+/** Days in each month, January first. February holds 28: a fixed holiday falls every year. */
+const DAYS_EVERY_YEAR = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/** A day past the month's end would land in the next month, silently: "February 30" is March 2. */
+const dayFallsInMonth = (h: { month: number; date: number }) => h.date <= DAYS_EVERY_YEAR[h.month - 1];
+const DAY_NOT_IN_MONTH = { path: ["date"], message: "That month does not have this day every year" };
+
 /** Input schema for creating a holiday definition. */
 export const CreateHolidayDefinitionInput: z.ZodType<CreateHolidayDefinitionInputType> = z
   .discriminatedUnion("type", [
@@ -141,7 +148,7 @@ export const CreateHolidayDefinitionInput: z.ZodType<CreateHolidayDefinitionInpu
       name: z.string().min(1).max(100),
       month: z.int().min(1).max(12),
       date: z.int().min(1).max(31),
-    }),
+    }).refine(dayFallsInMonth, DAY_NOT_IN_MONTH),
     z.object({
       uid: FirestoreId.optional(),
       type: z.literal("variable"),
@@ -186,7 +193,7 @@ export const UpdateHolidayDefinitionInput: z.ZodType<UpdateHolidayDefinitionInpu
       name: z.string().min(1).max(100),
       month: z.int().min(1).max(12),
       date: z.int().min(1).max(31),
-    }),
+    }).refine(dayFallsInMonth, DAY_NOT_IN_MONTH),
     z.object({
       uid: FirestoreId,
       version: z.int().min(0),

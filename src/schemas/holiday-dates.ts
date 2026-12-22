@@ -2,6 +2,7 @@
  * HolidayDates document schema — Firestore collection: holiday-dates
  */
 import { z } from "zod";
+import { calendarDate } from "./_datetime.ts";
 import { FirestoreId } from "./_uid.ts";
 import { FirestoreTimestamp, type FirestoreTimestampType } from "./common.ts";
 
@@ -21,7 +22,7 @@ export interface HolidayDates {
 export const HolidayDatesSchema: z.ZodType<HolidayDates> = z.strictObject({
   uid: FirestoreId,
   uid_holiday: FirestoreId,
-  date: z.iso.date().meta({ column: true, label: "Date" }),
+  date: calendarDate().meta({ column: true, label: "Date" }),
   date_fs: FirestoreTimestamp,
   name: z.string().min(1).max(100).meta({ column: true, label: "Name" }),
   type: z.enum(["fixed", "variable"]),

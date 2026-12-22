@@ -175,3 +175,18 @@ Deno.test("UpdateHolidayDefinitionInput requires uid + version", () => {
     false,
   );
 });
+
+Deno.test("a fixed holiday refuses a day its month does not have every year", () => {
+  const create = (month: number, date: number) => CreateHolidayDefinitionInput.safeParse({ type: "fixed", name: "A", month, date });
+  const update = (month: number, date: number) =>
+    UpdateHolidayDefinitionInput.safeParse({ uid: DEF_ID, version: 0, type: "fixed", name: "A", month, date });
+  for (const parse of [create, update]) {
+    for (const [month, date] of [[2, 29], [2, 30], [4, 31], [6, 31], [9, 31], [11, 31]]) {
+      const result = parse(month, date);
+      assertEquals(result.error?.issues.map((i) => i.path), [["date"]], `${month}/${date}`);
+    }
+    for (const [month, date] of [[1, 31], [2, 28], [4, 30], [7, 4], [12, 31]]) {
+      assertEquals(parse(month, date).success, true, `${month}/${date}`);
+    }
+  }
+});

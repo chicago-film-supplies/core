@@ -8,6 +8,7 @@
  * `holiday-dates:rematerialize-snapshot` cascade). Not client-writable.
  */
 import { z } from "zod";
+import { calendarDate } from "./_datetime.ts";
 import { FirestoreTimestamp, type FirestoreTimestampType } from "./common.ts";
 
 /** Inclusive year span covered by the materialized snapshot. */
@@ -29,7 +30,7 @@ export interface HolidaySnapshot {
 /** Zod schema for HolidaySnapshot. */
 export const HolidaySnapshotSchema: z.ZodType<HolidaySnapshot> = z.strictObject({
   uid: z.literal("current"),
-  materialized_dates: z.array(z.iso.date()),
+  materialized_dates: z.array(calendarDate()),
   materialized_count: z.int().min(0).meta({ column: true, label: "Materialized Count" }),
   materialized_year_range: z.strictObject({
     from: z.int(),
