@@ -22,7 +22,7 @@ const LEG_1 = "9a1b2c3d-0000-4000-8000-0000000000d1";
 const LEG_2 = "9a1b2c3d-0000-4000-8000-0000000000d2";
 const A = "testprod00000000000a";
 const KIT = "testprod0000000000kt";
-const actor = { uid: "testuser100000000000", name: "Test User" };
+const actor = { uid: "testuser100000000000" };
 
 function purchase(items: PurchaseItem[], legs: string[] = [LEG_1, LEG_2]): Purchase {
   const rows: Purchase["items"] = legs.flatMap((leg) => [purchaseDivider(leg), ...items.filter((i) => i.path[0] === leg)]);

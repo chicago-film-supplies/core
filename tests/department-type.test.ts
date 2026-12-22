@@ -7,7 +7,7 @@ import {
 } from "../src/schemas/department-type.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
-const actor = { uid: "testuser100000000000", name: "Test User" };
+const actor = { uid: "testuser100000000000" };
 
 /**
  * A MINIMAL VALID department type, so every negative case below fails for

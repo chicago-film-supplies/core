@@ -503,7 +503,7 @@ const CAT: TaxCatalog = (() => {
   return migrateLegacyTaxCatalog(
     rows,
     { codes: [], rates: [], classes: [] },
-    { actor: { uid: "testuser100000000000", name: "Test User" }, now: mockTimestamp, mintUid: () => `fixture${String(++n).padStart(13, "0")}` },
+    { actor: { uid: "testuser100000000000" }, now: mockTimestamp, mintUid: () => `fixture${String(++n).padStart(13, "0")}` },
   );
 })();
 

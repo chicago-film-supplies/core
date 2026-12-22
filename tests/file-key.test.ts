@@ -117,7 +117,7 @@ Deno.test("quote and invoice: a file under another document is refused", () => {
     version: 1,
     file_key,
     created_at: mockTimestamp,
-    created_by: { uid: "system", name: "System" },
+    created_by: { uid: "system" },
     deleted_at: null,
     params: {},
     params_context: null,

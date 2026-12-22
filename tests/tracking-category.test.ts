@@ -13,8 +13,8 @@ Deno.test("TrackingCategorySchema validates a complete document", () => {
     crms_product_group_name: "Camera Group",
     products: { "testp100000000000000": { uid: "testp100000000000000", name: "Canon C300" } },
     xero_tracking_option_id: "00000000-0000-4000-8000-000000000001",
-    created_by: { uid: "testuser100000000000", name: "Test User" },
-    updated_by: { uid: "testuser100000000000", name: "Test User" },
+    created_by: { uid: "testuser100000000000" },
+    updated_by: { uid: "testuser100000000000" },
     ...ts,
   };
   assertEquals(TrackingCategorySchema.safeParse(doc).success, true);
@@ -32,8 +32,8 @@ Deno.test("TrackingCategorySchema rejects count as a record — the arm is gone"
     crms_product_group_name: "Lens Group",
     products: {},
     xero_tracking_option_id: null,
-    created_by: { uid: "testuser100000000000", name: "Test User" },
-    updated_by: { uid: "testuser100000000000", name: "Test User" },
+    created_by: { uid: "testuser100000000000" },
+    updated_by: { uid: "testuser100000000000" },
     ...ts,
   };
   assertEquals(TrackingCategorySchema.safeParse(doc).success, false);
@@ -46,8 +46,8 @@ Deno.test("TrackingCategorySchema: count is a whole number, and stays optional",
     crms_product_group_name: "Lens Group",
     products: {},
     xero_tracking_option_id: null,
-    created_by: { uid: "testuser100000000000", name: "Test User" },
-    updated_by: { uid: "testuser100000000000", name: "Test User" },
+    created_by: { uid: "testuser100000000000" },
+    updated_by: { uid: "testuser100000000000" },
     ...ts,
   };
   assertEquals(TrackingCategorySchema.safeParse({ ...base, count: 5 }).success, true);
@@ -67,8 +67,8 @@ Deno.test("TrackingCategorySchema rejects additional properties", () => {
     crms_product_group_name: "Audio",
     products: {},
     xero_tracking_option_id: null,
-    created_by: { uid: "testuser100000000000", name: "Test User" },
-    updated_by: { uid: "testuser100000000000", name: "Test User" },
+    created_by: { uid: "testuser100000000000" },
+    updated_by: { uid: "testuser100000000000" },
     bogus: true,
   };
   assertEquals(TrackingCategorySchema.safeParse(doc).success, false);

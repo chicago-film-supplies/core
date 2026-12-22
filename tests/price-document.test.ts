@@ -55,7 +55,7 @@ function catalogOf(taxes: LegacyTax[]): TaxCatalog {
     ...t,
   }));
   return migrateLegacyTaxCatalog(docs, { codes: [], rates: [], classes: [] }, {
-    actor: { uid: "testuser100000000000", name: "Test User" },
+    actor: { uid: "testuser100000000000" },
     now: mockTimestamp,
     mintUid: () => `fixture${String(++n).padStart(13, "0")}`,
   });

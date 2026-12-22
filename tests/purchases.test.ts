@@ -321,7 +321,7 @@ Deno.test("remainingToReceive / remainingToBill are each bounded by the quantity
 
 // ── purchases ────────────────────────────────────────────────────────
 
-const actor = { uid: "testuser100000000000", name: "Test User" };
+const actor = { uid: "testuser100000000000" };
 const SUPPLIER = { uid: "testsupp100000000000", name: "Baycom" };
 
 /**

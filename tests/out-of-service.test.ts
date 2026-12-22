@@ -46,8 +46,8 @@ const validOOS = {
   query_by_uid_store: [],
   query_by_uid_location: [],
   version: 0,
-  created_by: { uid: "testuser100000000000", name: "Test User" },
-  updated_by: { uid: "testuser100000000000", name: "Test User" },
+  created_by: { uid: "testuser100000000000" },
+  updated_by: { uid: "testuser100000000000" },
   created_at: mockTimestamp,
   updated_at: mockTimestamp,
 };

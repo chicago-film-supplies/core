@@ -140,8 +140,9 @@ const LEAF_CATEGORY: Readonly<Record<string, MaskCategory>> = {
 const QUALIFIED_CATEGORY: Readonly<Record<string, MaskCategory>> = {
   // A real person.
   "contact.name": "person",
+  // Only a movement session's: every other `created_by` is an `ActorRef`, which
+  // holds no name.
   "created_by.name": "person",
-  "updated_by.name": "person",
   // A customer organization, or a node of its ancestor tree.
   "organization.name": "organization",
   "organizations.name": "organization",

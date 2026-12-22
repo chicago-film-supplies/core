@@ -3,7 +3,7 @@ import { TaxCatalogStampSchema } from "../src/schemas/tax-catalog-stamp.ts";
 import { schemas, TaxCatalogStampSchema as Exported } from "../src/schemas/mod.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
-const actor = { uid: "manager-bot", name: "Manager Bot" };
+const actor = { uid: "manager-bot" };
 const stamp = {
   uid: "tax-catalog",
   version: 1,

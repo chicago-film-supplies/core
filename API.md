@@ -417,7 +417,7 @@ const ActorRefInput: z.ZodType<ActorRefInputType>;
 An {@link ActorRef} arriving in an INPUT: a queued task's payload. It strips
 `name` and any other unknown key rather than refusing them, because a payload
 that does not parse is dropped, and a task can wait days in its queue. A void
-queued with a name must still run once {@link ActorRef} refuses names.
+queued with a name must still run, though {@link ActorRef} refuses names.
 
 ```ts
 interface ActorRefInputType {
@@ -433,10 +433,8 @@ Actor reference — embedded `{uid, client?}` for `created_by` / `updated_by` /
 the uid, through the `users` search index, and labels it with `actorLabel`
 (`utils/actors.ts`).
 
-⚠️ **`name` is on its way out**: optional while stored documents still carry
-one, then refused. A customer may read some of these documents, and none may
-hold a staff name. Read it only as a fallback behind the lookup, and never
-write it.
+🔴 **It holds no name, and refuses one.** A customer may read some of these
+documents, and none may hold a staff name.
 
 `uid` is always the person answerable for the change. `client` is present only
 when a connected app made it with that person's token, and names the app. Its
@@ -446,7 +444,6 @@ is why it is optional and not nullable.
 ```ts
 interface ActorRefType {
   uid: string;
-  name?: string;
   client?: ActorClientType;
 }
 ```
@@ -22395,7 +22392,7 @@ const ActorRefInput: z.ZodType<ActorRefInputType>;
 An {@link ActorRef} arriving in an INPUT: a queued task's payload. It strips
 `name` and any other unknown key rather than refusing them, because a payload
 that does not parse is dropped, and a task can wait days in its queue. A void
-queued with a name must still run once {@link ActorRef} refuses names.
+queued with a name must still run, though {@link ActorRef} refuses names.
 
 ```ts
 interface ActorRefInputType {
@@ -22411,10 +22408,8 @@ Actor reference — embedded `{uid, client?}` for `created_by` / `updated_by` /
 the uid, through the `users` search index, and labels it with `actorLabel`
 (`utils/actors.ts`).
 
-⚠️ **`name` is on its way out**: optional while stored documents still carry
-one, then refused. A customer may read some of these documents, and none may
-hold a staff name. Read it only as a fallback behind the lookup, and never
-write it.
+🔴 **It holds no name, and refuses one.** A customer may read some of these
+documents, and none may hold a staff name.
 
 `uid` is always the person answerable for the change. `client` is present only
 when a connected app made it with that person's token, and names the app. Its
@@ -22424,7 +22419,6 @@ is why it is optional and not nullable.
 ```ts
 interface ActorRefType {
   uid: string;
-  name?: string;
   client?: ActorClientType;
 }
 ```
@@ -54258,7 +54252,7 @@ What to show for the person or bot behind an `ActorRef`.
 ```ts
 import { actorLabel } from "@cfs/core/utils/actors";
 
-actorLabel(ref.uid, directoryName ?? ref.name);
+actorLabel(ref.uid, directoryName);
 ```
 
 A document stores who changed it as a uid, so every reader looks the name up.

@@ -114,7 +114,7 @@ Deno.test("getNodeMeta on a chicagoInstant().meta(...) node returns the meta", (
 //
 // A document schema can be a union of shapes (`settings`: billing | pricing).
 // A path into a field the arms share must resolve, or a patch validator throws
-// on it — the user-rename cascade patches `settings.created_by.name`.
+// on it.
 
 Deno.test("resolveZodField walks a union to the first arm declaring the segment", () => {
   const Actor = z.strictObject({ uid: z.string(), name: z.string() });

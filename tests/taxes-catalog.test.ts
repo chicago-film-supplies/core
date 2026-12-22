@@ -6,7 +6,7 @@ import { TaxClassSchema } from "../src/schemas/taxes-class.ts";
 import { COLLECTING_JURISDICTIONS } from "../src/utils/taxes.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
-const actor = { uid: "testuser100000000000", name: "Test User" };
+const actor = { uid: "testuser100000000000" };
 const stamps = { created_by: actor, updated_by: actor, created_at: mockTimestamp, updated_at: mockTimestamp };
 
 /** Minimal valid documents, so each negative case fails for exactly the reason it names. */

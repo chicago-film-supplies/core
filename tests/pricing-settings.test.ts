@@ -10,7 +10,7 @@ import { defaultPriceFormulaFor } from "../src/utils/price-formulas.ts";
 import { FIXED, VISION } from "./helpers/formulas.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
-const actor = { uid: "manager-bot", name: "Manager Bot" };
+const actor = { uid: "manager-bot" };
 const defaults = {
   rental: VISION.uid,
   replacement: FIXED.uid,

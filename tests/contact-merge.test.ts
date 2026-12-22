@@ -14,7 +14,7 @@ const ORG1 = "testorg1000000000000";
 const ORG2 = "testorg2000000000000";
 const USER1 = "testuser100000000000";
 const USER2 = "testuser200000000000";
-const actor = { uid: USER1, name: "Test User" };
+const actor = { uid: USER1 };
 
 const contact = (uid: string, over: Partial<Contact> = {}): Contact => ({
   uid,

@@ -74,8 +74,8 @@ const LEGACY: LegacyTaxRow[] = PROD_TAXES.map((t) => ({
   effective_from: null,
   xero_components: [],
   version: 0,
-  created_by: { uid: "testuser100000000000", name: "Test User" },
-  updated_by: { uid: "testuser100000000000", name: "Test User" },
+  created_by: { uid: "testuser100000000000" },
+  updated_by: { uid: "testuser100000000000" },
   created_at: mockTimestamp,
   updated_at: mockTimestamp,
   ...t,
@@ -84,7 +84,7 @@ const BOTTLE_RATE_UID = "jvsOUs8nR4DXElcVNqJc";
 
 // ── the migration: the same function the backfill runs ───────────────────
 
-const actor = { uid: "testuser100000000000", name: "Test User" };
+const actor = { uid: "testuser100000000000" };
 let minted = 0;
 const EMPTY: TaxCatalog = { codes: [], rates: [], classes: [] };
 const MIGRATED = migrateLegacyTaxCatalog(LEGACY, EMPTY, {

@@ -375,8 +375,8 @@ function movementBase(code: MovementKindCode, over: Record<string, unknown> = {}
       ? [1001, 1002].map((n) => ({ uid_unit: `unit-${n}`, number: n, serial_number: null }))
       : [],
     query_by_unit_number: rosterBoundary ? [1001, 1002] : [],
-    created_by: { uid: "test-bot", name: "Test Bot" },
-    updated_by: { uid: "test-bot", name: "Test Bot" },
+    created_by: { uid: "test-bot" },
+    updated_by: { uid: "test-bot" },
     created_at: mockTimestamp,
     updated_at: mockTimestamp,
     // A change of service state belongs to a record, named in `sources[]`;

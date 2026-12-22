@@ -8,7 +8,7 @@ import { AcceptInviteInput } from "../src/schemas/invite.ts";
 import { UpdateUserInput } from "../src/schemas/user.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
-const actor = { uid: "testuser100000000000", name: "Test User" };
+const actor = { uid: "testuser100000000000" };
 const ts = { created_at: mockTimestamp, updated_at: mockTimestamp };
 
 /**

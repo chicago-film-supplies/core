@@ -11,8 +11,8 @@ Deno.test("TagSchema validates a complete document", () => {
     count: 5,
     products: [{ uid: "testp100000000000000", name: "LED Panel" }],
     query_by_products: ["testp100000000000000"],
-    created_by: { uid: "testuser100000000000", name: "Test User" },
-    updated_by: { uid: "testuser100000000000", name: "Test User" },
+    created_by: { uid: "testuser100000000000" },
+    updated_by: { uid: "testuser100000000000" },
     ...ts,
   };
   assertEquals(TagSchema.safeParse(doc).success, true);
@@ -37,8 +37,8 @@ Deno.test("TagSchema rejects count as a record — the arm is gone", () => {
     uid: "testtag1000000000000",
     name: "Audio",
     count: { total: 3 },
-    created_by: { uid: "testuser100000000000", name: "Test User" },
-    updated_by: { uid: "testuser100000000000", name: "Test User" },
+    created_by: { uid: "testuser100000000000" },
+    updated_by: { uid: "testuser100000000000" },
     ...ts,
   };
   assertEquals(TagSchema.safeParse(doc).success, false);
@@ -48,8 +48,8 @@ Deno.test("TagSchema: count is a whole number, and stays optional", () => {
   const base = {
     uid: "testtag1000000000000",
     name: "Audio",
-    created_by: { uid: "testuser100000000000", name: "Test User" },
-    updated_by: { uid: "testuser100000000000", name: "Test User" },
+    created_by: { uid: "testuser100000000000" },
+    updated_by: { uid: "testuser100000000000" },
     ...ts,
   };
   assertEquals(TagSchema.safeParse({ ...base, count: 3 }).success, true);
@@ -69,8 +69,8 @@ Deno.test("TagSchema rejects additional properties", () => {
     uid: "testtag1000000000000",
     name: "Audio",
     bogus: true,
-    created_by: { uid: "testuser100000000000", name: "Test User" },
-    updated_by: { uid: "testuser100000000000", name: "Test User" },
+    created_by: { uid: "testuser100000000000" },
+    updated_by: { uid: "testuser100000000000" },
   };
   assertEquals(TagSchema.safeParse(doc).success, false);
 });

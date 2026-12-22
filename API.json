@@ -190,13 +190,13 @@
           "kind": "interface",
           "name": "ActorRefInputType",
           "declaration": "interface ActorRefInputType {\n  uid: string;\n  client?: ActorClientType;\n}",
-          "doc": "An {@link ActorRef} arriving in an INPUT: a queued task's payload. It strips\n`name` and any other unknown key rather than refusing them, because a payload\nthat does not parse is dropped, and a task can wait days in its queue. A void\nqueued with a name must still run once {@link ActorRef} refuses names."
+          "doc": "An {@link ActorRef} arriving in an INPUT: a queued task's payload. It strips\n`name` and any other unknown key rather than refusing them, because a payload\nthat does not parse is dropped, and a task can wait days in its queue. A void\nqueued with a name must still run, though {@link ActorRef} refuses names."
         },
         {
           "kind": "interface",
           "name": "ActorRefType",
-          "declaration": "interface ActorRefType {\n  uid: string;\n  name?: string;\n  client?: ActorClientType;\n}",
-          "doc": "Actor reference — embedded `{uid, client?}` for `created_by` / `updated_by` /\n`deleted_by` fields across document schemas. A reader looks the name up from\nthe uid, through the `users` search index, and labels it with `actorLabel`\n(`utils/actors.ts`).\n\n⚠️ **`name` is on its way out**: optional while stored documents still carry\none, then refused. A customer may read some of these documents, and none may\nhold a staff name. Read it only as a fallback behind the lookup, and never\nwrite it.\n\n`uid` is always the person answerable for the change. `client` is present only\nwhen a connected app made it with that person's token, and names the app. Its\nabsence is a fact (the person used the manager, or the actor is a bot), which\nis why it is optional and not nullable."
+          "declaration": "interface ActorRefType {\n  uid: string;\n  client?: ActorClientType;\n}",
+          "doc": "Actor reference — embedded `{uid, client?}` for `created_by` / `updated_by` /\n`deleted_by` fields across document schemas. A reader looks the name up from\nthe uid, through the `users` search index, and labels it with `actorLabel`\n(`utils/actors.ts`).\n\n🔴 **It holds no name, and refuses one.** A customer may read some of these\ndocuments, and none may hold a staff name.\n\n`uid` is always the person answerable for the change. `client` is present only\nwhen a connected app made it with that person's token, and names the app. Its\nabsence is a fact (the person used the manager, or the actor is a bot), which\nis why it is optional and not nullable."
         },
         {
           "kind": "variable",
@@ -10959,13 +10959,13 @@
           "kind": "interface",
           "name": "ActorRefInputType",
           "declaration": "interface ActorRefInputType {\n  uid: string;\n  client?: ActorClientType;\n}",
-          "doc": "An {@link ActorRef} arriving in an INPUT: a queued task's payload. It strips\n`name` and any other unknown key rather than refusing them, because a payload\nthat does not parse is dropped, and a task can wait days in its queue. A void\nqueued with a name must still run once {@link ActorRef} refuses names."
+          "doc": "An {@link ActorRef} arriving in an INPUT: a queued task's payload. It strips\n`name` and any other unknown key rather than refusing them, because a payload\nthat does not parse is dropped, and a task can wait days in its queue. A void\nqueued with a name must still run, though {@link ActorRef} refuses names."
         },
         {
           "kind": "interface",
           "name": "ActorRefType",
-          "declaration": "interface ActorRefType {\n  uid: string;\n  name?: string;\n  client?: ActorClientType;\n}",
-          "doc": "Actor reference — embedded `{uid, client?}` for `created_by` / `updated_by` /\n`deleted_by` fields across document schemas. A reader looks the name up from\nthe uid, through the `users` search index, and labels it with `actorLabel`\n(`utils/actors.ts`).\n\n⚠️ **`name` is on its way out**: optional while stored documents still carry\none, then refused. A customer may read some of these documents, and none may\nhold a staff name. Read it only as a fallback behind the lookup, and never\nwrite it.\n\n`uid` is always the person answerable for the change. `client` is present only\nwhen a connected app made it with that person's token, and names the app. Its\nabsence is a fact (the person used the manager, or the actor is a bot), which\nis why it is optional and not nullable."
+          "declaration": "interface ActorRefType {\n  uid: string;\n  client?: ActorClientType;\n}",
+          "doc": "Actor reference — embedded `{uid, client?}` for `created_by` / `updated_by` /\n`deleted_by` fields across document schemas. A reader looks the name up from\nthe uid, through the `users` search index, and labels it with `actorLabel`\n(`utils/actors.ts`).\n\n🔴 **It holds no name, and refuses one.** A customer may read some of these\ndocuments, and none may hold a staff name.\n\n`uid` is always the person answerable for the change. `client` is present only\nwhen a connected app made it with that person's token, and names the app. Its\nabsence is a fact (the person used the manager, or the actor is a bot), which\nis why it is optional and not nullable."
         },
         {
           "kind": "variable",
@@ -26762,7 +26762,7 @@
     },
     {
       "entrypoint": "@cfs/core/utils/actors",
-      "moduleDoc": "What to show for the person or bot behind an `ActorRef`.\n\n```ts\nimport { actorLabel } from \"@cfs/core/utils/actors\";\n\nactorLabel(ref.uid, directoryName ?? ref.name);\n```\n\nA document stores who changed it as a uid, so every reader looks the name up.\nThis decides what to show when the lookup has no answer, so the API and the\nmanager say the same thing.",
+      "moduleDoc": "What to show for the person or bot behind an `ActorRef`.\n\n```ts\nimport { actorLabel } from \"@cfs/core/utils/actors\";\n\nactorLabel(ref.uid, directoryName);\n```\n\nA document stores who changed it as a uid, so every reader looks the name up.\nThis decides what to show when the lookup has no answer, so the API and the\nmanager say the same thing.",
       "symbols": [
         {
           "kind": "function",

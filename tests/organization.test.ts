@@ -18,7 +18,7 @@ const validAddress = {
   street: "123 Main St",
 };
 
-const actor = { uid: "testuser100000000000", name: "Test User" };
+const actor = { uid: "testuser100000000000" };
 
 /**
  * A MINIMAL VALID organization document, so every negative case below fails for

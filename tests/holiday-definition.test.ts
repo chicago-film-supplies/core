@@ -6,7 +6,7 @@ import {
 } from "../src/schemas/holiday-definition.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
-const actor = { uid: "manager-bot", name: "Manager Bot" };
+const actor = { uid: "manager-bot" };
 const meta = {
   active: true,
   version: 0,

@@ -5,7 +5,7 @@ import { getTestDoc } from "../src/schemas/testing.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
 const base = getTestDoc(ProductSchema, { uid_thread: "testthread0000000001" }, { now: mockTimestamp });
-const actor = { uid: "testuser100000000000", name: "Test User" };
+const actor = { uid: "testuser100000000000" };
 const validProduct = {
   ...base,
   uid: "testproduct100000000",

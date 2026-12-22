@@ -160,13 +160,13 @@ function getShape(node: z.ZodType): Record<string, z.ZodType> | null {
  * Resolve one path segment against the current node (after unwrapping):
  *  - object → the named field on its shape (`null` if absent);
  *  - `z.record(keyType, valueType)` → the record's VALUE schema, consuming the
- *    segment as a dynamic key (so `reactions.<emoji>.<uid>.name` resolves
- *    through `z.record(z.record(ActorRef))` to the `name` field);
+ *    segment as a dynamic key (so `reactions.<emoji>.<uid>.uid` resolves
+ *    through `z.record(z.record(ActorRef))` to the `uid` field);
  *  - a union (plain or discriminated) → the segment on the FIRST arm that has
  *    it. A document schema that is a union of shapes (`settings`: billing |
  *    pricing) shares its envelope fields across the arms — `created_by`,
- *    `version` — and a path into them must resolve, or a cascade patching
- *    `settings.created_by.name` throws on every rename. A field only some arms
+ *    `version` — and a path into them must resolve, or a patch
+ *    to `settings.updated_by.uid` throws. A field only some arms
  *    declare resolves to the first declarer;
  *  - anything else (array, scalar, …) → `null`.
  */

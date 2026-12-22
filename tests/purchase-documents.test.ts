@@ -119,7 +119,7 @@ const PURCHASE = "testpurch10000000000";
 /** The purchase's one destination divider and pair. */
 const DIV = "9a1b2c3d-0000-4000-8000-0000000000d1";
 const PRODUCT = "testprod100000000000";
-const actor = { uid: "testuser100000000000", name: "Test User" };
+const actor = { uid: "testuser100000000000" };
 const iuid = (n: number) => `9a1b2c3d-0000-4000-8000-${String(n).padStart(12, "0")}`;
 /** A deterministic LINE uid per index, product-shaped: a payable catalog line's uid IS its product's (W4K). */
 const lid = (n: number) => `testline${String(n).padStart(12, "0")}`;

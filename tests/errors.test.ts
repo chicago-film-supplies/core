@@ -40,8 +40,8 @@ Deno.test("ContactSchema shows custom error for empty first_name", () => {
     phones: [],
     organizations: [],
     query_by_organizations: [],
-    created_by: { uid: "testuser100000000000", name: "Test User" },
-    updated_by: { uid: "testuser100000000000", name: "Test User" },
+    created_by: { uid: "testuser100000000000" },
+    updated_by: { uid: "testuser100000000000" },
   };
   const result = ContactSchema.safeParse(doc);
   assertEquals(result.success, false);

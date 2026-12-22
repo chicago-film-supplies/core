@@ -8,7 +8,7 @@ import {
 } from "../src/schemas/mod.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
-const actor = { uid: "testuser100000000000", name: "Test User" };
+const actor = { uid: "testuser100000000000" };
 const valid = (overrides: Record<string, unknown> = {}) => ({
   uid: "testsyn1000000000000",
   names: ["tim", "timothy"],

@@ -6,8 +6,6 @@
  * 🔴 **Adding a line to `fixtures/customer-document-fields.json` is a statement
  * that a customer may see that field.** A staff name, what CFS paid, or an
  * internal note does not belong on these documents. Store it elsewhere.
- *
- * The `name` paths under an actor are there until `ActorRef` refuses a name.
  */
 import { assert, assertEquals } from "@std/assert";
 import type { z } from "zod";

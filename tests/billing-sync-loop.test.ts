@@ -316,7 +316,7 @@ function purchaseOf(items: PurchaseItem[], head: { subject: string; reference: s
     totals: { subtotal_cents: 0, subtotal_discounted_cents: 0, discount_amount_cents: 0, taxes: [], transaction_fees: [], total_cents: 0 },
     query_by_products: [], query_by_orders: [], query_by_item_types: ["sale"], query_by_bills: [], bills: [], credits: [], query_by_credits: [],
     bookings_breakdown: {},
-    version: 0, created_by: { uid: "u", name: "U" }, updated_by: { uid: "u", name: "U" }, created_at: mockTimestamp, updated_at: mockTimestamp,
+    version: 0, created_by: { uid: "u" }, updated_by: { uid: "u" }, created_at: mockTimestamp, updated_at: mockTimestamp,
   });
 }
 
@@ -367,7 +367,7 @@ function randomBill(r: ReturnType<typeof rng>, purchase: Purchase): PurchaseBill
     destinations: [{ uid_source: PURCHASE, ...purchasePair(DIV) }],
     totals: { subtotal_cents: 0, subtotal_discounted_cents: 0, discount_amount_cents: 0, taxes: [], transaction_fees: [], total_cents: 0, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: 0 },
     uid_thread: "thread10000000000000", version: 0,
-    created_by: { uid: "u", name: "U" }, updated_by: { uid: "u", name: "U" }, created_at: mockTimestamp, updated_at: mockTimestamp,
+    created_by: { uid: "u" }, updated_by: { uid: "u" }, created_at: mockTimestamp, updated_at: mockTimestamp,
   });
 }
 

@@ -19,10 +19,10 @@ const validComment = {
   body: tiptapBody,
   body_text: "Hello",
   reactions: {},
-  created_by: { uid: "user1000000000000000", name: "Alex" },
+  created_by: { uid: "user1000000000000000" },
   deleted_at: null,
   deleted_by: null,
-  updated_by: { uid: "user1000000000000000", name: "Alex" },
+  updated_by: { uid: "user1000000000000000" },
   created_at: mockTimestamp,
   updated_at: mockTimestamp,
 };
@@ -36,8 +36,8 @@ Deno.test("CommentSchema accepts reactions map", () => {
     ...validComment,
     reactions: {
       "👍": {
-        "user1000000000000000": { uid: "user1000000000000000", name: "Alex" },
-        "user2000000000000000": { uid: "user2000000000000000", name: "Bob" },
+        "user1000000000000000": { uid: "user1000000000000000" },
+        "user2000000000000000": { uid: "user2000000000000000" },
       },
     },
   };
@@ -66,7 +66,7 @@ Deno.test("CommentSchema accepts soft-deleted comment", () => {
   const doc = {
     ...validComment,
     deleted_at: null,
-    deleted_by: { uid: "user2000000000000000", name: "Bob" },
+    deleted_by: { uid: "user2000000000000000" },
   };
   assertEquals(CommentSchema.safeParse(doc).success, true);
 });

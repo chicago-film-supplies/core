@@ -1067,10 +1067,8 @@ export const UidNameRefInput: z.ZodType<UidNameRefType> = UidNameRefObject.strip
  * the uid, through the `users` search index, and labels it with `actorLabel`
  * (`utils/actors.ts`).
  *
- * ⚠️ **`name` is on its way out**: optional while stored documents still carry
- * one, then refused. A customer may read some of these documents, and none may
- * hold a staff name. Read it only as a fallback behind the lookup, and never
- * write it.
+ * 🔴 **It holds no name, and refuses one.** A customer may read some of these
+ * documents, and none may hold a staff name.
  *
  * `uid` is always the person answerable for the change. `client` is present only
  * when a connected app made it with that person's token, and names the app. Its
@@ -1079,7 +1077,6 @@ export const UidNameRefInput: z.ZodType<UidNameRefType> = UidNameRefObject.strip
  */
 export interface ActorRefType {
   uid: string;
-  name?: string;
   client?: ActorClientType;
 }
 
@@ -1100,12 +1097,10 @@ const ActorClientObject = z.strictObject({
 
 /** Zod schema for an actor reference. */
 export const ActorRef: z.ZodType<ActorRefType> = z.strictObject({
-  // Free-form in historical data: real user ids, bot slugs (manager-bot,
-  // crms-bot, …), ad-hoc migration actors (migrateProducts, migration-bot),
-  // and even legacy email addresses. Not constrainable without a data cleanup
-  // — deferred to a future migration before a strict ActorId can be applied.
+  // Free-form for now: a user's id, or an older bot slug or script label. A
+  // later beta narrows it to a document id, once every stored label is swapped
+  // for its bot's user.
   uid: z.string().min(1),
-  name: NameField.optional(),
   client: ActorClientObject.optional(),
   // Declared once, as `Phone` declares its own, because the renderer cannot tell
   // an actor from its shape: `{ uid, client }` names no person.
@@ -1115,7 +1110,7 @@ export const ActorRef: z.ZodType<ActorRefType> = z.strictObject({
  * An {@link ActorRef} arriving in an INPUT: a queued task's payload. It strips
  * `name` and any other unknown key rather than refusing them, because a payload
  * that does not parse is dropped, and a task can wait days in its queue. A void
- * queued with a name must still run once {@link ActorRef} refuses names.
+ * queued with a name must still run, though {@link ActorRef} refuses names.
  */
 export interface ActorRefInputType {
   uid: string;

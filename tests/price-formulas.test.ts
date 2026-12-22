@@ -268,8 +268,8 @@ Deno.test("the document refuses a superseded-but-active or self-superseding form
     uid_superseded_by: null,
     ...FIXED,
     version: 0,
-    created_by: { uid: "system", name: "System" },
-    updated_by: { uid: "system", name: "System" },
+    created_by: { uid: "system" },
+    updated_by: { uid: "system" },
     created_at: mockTimestamp,
     updated_at: mockTimestamp,
   };

@@ -10,8 +10,8 @@ const validList = {
   color: "#3b82f6",
   position: 1000,
   locked: [],
-  created_by: { uid: "user1000000000000000", name: "Alex" },
-  updated_by: { uid: "user1000000000000000", name: "Alex" },
+  created_by: { uid: "user1000000000000000" },
+  updated_by: { uid: "user1000000000000000" },
   created_at: mockTimestamp,
   updated_at: mockTimestamp,
 };

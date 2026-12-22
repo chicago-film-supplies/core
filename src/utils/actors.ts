@@ -4,7 +4,7 @@
  * ```ts
  * import { actorLabel } from "@cfs/core/utils/actors";
  *
- * actorLabel(ref.uid, directoryName ?? ref.name);
+ * actorLabel(ref.uid, directoryName);
  * ```
  *
  * A document stores who changed it as a uid, so every reader looks the name up.
