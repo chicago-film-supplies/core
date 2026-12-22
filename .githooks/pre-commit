@@ -37,7 +37,7 @@ deno task check:declarations
 #
 # What stays here is the set that is cheap and answers a question the suite
 # cannot: measured 2026-08-24 on a warm cache, lint 0.2s + check 0.1s +
-# check:generated 1.0s + check:declarations 2.3s + docs 5.4s (~8.5s since
+# check:generated 1.0s + check:declarations 0.4s (2.3s before TypeScript 7) + docs 5.4s (~8.5s since
 # core#98 regenerates from an extracted tree), against 12.3s for
 # the suite alone. Run `deno task test` yourself while iterating; pre-push runs
 # it for real.

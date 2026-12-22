@@ -31,23 +31,25 @@ The single shared CFS package, published to JSR as `@cfs/core`. Two namespaces w
   `deno publish --dry-run` are all green on a construct that ships broken. Two have: core#43
   published a 9-member tuple as `readonly ["order"]` (57 of the 75 type errors on manager's next pin
   bump), and core#44 published six `parentable_by` properties with **no type at all**.
-  Implemented in `scripts/check-declarations.ts` via TypeScript's `isolatedDeclarations`, which asks
-  precisely *"can this be emitted without inference?"*. Three things about it are load-bearing:
-  - 🔴 **It really emits, into a no-op `writeFile`.** TypeScript collects declaration diagnostics
-    only while emitting, so a `--noEmit` run reports **zero TS9xxx and exit 0** over a tree full of
-    them — it does not look broken, it looks green. Discarding the emit in a callback also makes it
-    *incapable* of writing into the repo: shelling out to `tsc -p` emitted 183 `.d.ts` files into
-    `src/` during development, because tsc falls back to emitting beside the source for any file
-    outside its inferred `rootDir`.
-  - 🔴 **It is self-verifying.** Every run first plants the core#43 and core#44 constructs in memory
-    and fails if they are not caught. That is not ceremony: every way this gate can break — `noEmit`,
-    a bad file list, a compiler change — reports *zero diagnostics*, which is indistinguishable from
-    a clean tree. Confirmed by flipping `noEmit` to `true`: the self-test fires.
+  Implemented in `scripts/check-declarations.ts` by running TypeScript 7's `tsc` with
+  `--isolatedDeclarations`, which asks precisely *"can this be emitted without inference?"*. Four
+  things about it are load-bearing:
+  - 🔴 **It really emits, over a copy of `src/` in a temp directory.** TypeScript collects
+    declaration diagnostics only while emitting, so a `--noEmit` run reports **zero TS9xxx** over a
+    tree full of them — it does not look broken, it looks green. The copy is what keeps the emit out
+    of the repo: `tsc -p` emitted 183 `.d.ts` files into `src/` during development, because tsc
+    falls back to emitting beside the source for any file outside its inferred `rootDir`. `tsc` is a
+    child process, so Deno's permissions do not bind it.
+  - 🔴 **It is self-verifying.** Every run plants the core#43 and core#44 constructs beside the copy,
+    in the same `tsc` invocation, and fails if they are not caught. That is not ceremony: `noEmit` or
+    a compiler change reports *zero diagnostics*, which is indistinguishable from a clean tree.
+  - 🔴 **Every file must be answered for**, with a `.d.ts` or a declaration diagnostic. A `tsc` that
+    crashes, rejects a flag or skips files fails the check; the exit status alone cannot say so.
   - **Exemptions are predicates, never line numbers.** Both write-ups of core#44 cited lines and both
     had rotted before anyone acted on them. There are two, and an exemption that stops matching is
     itself a failure — the dead-denylist lesson from `tests/template-helpers.test.ts`.
-  Runs in `.githooks/pre-commit` and `.github/workflows/checks.yaml`. ~2.5 s. It is a task rather than a
-  test because `npm:typescript` reads `process.env` at load and `deno task test` is `--allow-read`
+  Runs in `.githooks/pre-commit` and `.github/workflows/checks.yaml`. ~0.4 s. It is a task rather than a
+  test because it spawns `tsc` and writes a temp directory, and `deno task test` is `--allow-read`
   only. It replaced the now-deleted `jsr-emit-safety.test.ts`, whose single source-text regex caught
   the core#43 construct but missed four other spellings of it and all three other diagnostic codes;
   `TS9018` was confirmed to catch that construct before that file was removed.

@@ -155,7 +155,7 @@
     "generate-template-helpers": "deno run --allow-run --allow-read --allow-write scripts/generate-template-helpers.ts",
     "docs": "deno run --allow-run --allow-read --allow-write scripts/generate-api-docs.ts",
     "docs:check": "deno run --allow-run --allow-read scripts/generate-api-docs.ts --check",
-    "check:declarations": "deno run --allow-read --allow-env scripts/check-declarations.ts",
+    "check:declarations": "deno run --allow-read --allow-run --allow-write --deny-write=. scripts/check-declarations.ts",
     "check:generated": "deno run --allow-read scripts/generate-schema-template-fields.ts --stdout | diff -u src/schemas/template-schema-fields.generated.ts - && deno run --allow-run --allow-read scripts/generate-template-helpers.ts --stdout | diff -u src/schemas/template-helpers.generated.ts - && deno run --allow-read scripts/generate-custody-doc.ts --stdout | diff -u src/schemas/custody.generated.md -",
     "generate-lucide-icons": "deno run --allow-net=registry.npmjs.org --allow-read --allow-write scripts/generate-lucide-icons.ts",
     "audit:citations:inbound": "deno run --allow-read scripts/audit-inbound-citations.ts"
@@ -171,7 +171,7 @@
     "libphonenumber-js/min": "npm:libphonenumber-js@1.13.18/min",
     "@conventional-commits/parser": "npm:@conventional-commits/parser@^0.4.1",
     "@std/tar": "jsr:@std/tar@^0.1.10",
-    "typescript": "npm:typescript@6.0.3"
+    "typescript": "npm:typescript@7.1.2"
   },
   "compilerOptions": {
     "strict": true
