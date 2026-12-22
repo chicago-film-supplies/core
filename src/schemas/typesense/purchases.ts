@@ -55,12 +55,12 @@ import type { TypesenseCollectionConfig } from "./types.ts";
  */
 export const purchases: TypesenseCollectionConfig = {
   alias: "purchases",
-  version: 8,
+  version: 9,
   firestoreCollection: "purchases",
-  collectionName: "purchases_v8",
+  collectionName: "purchases_v9",
   enabled: true,
   schema: {
-    name: "purchases_v8",
+    name: "purchases_v9",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -93,10 +93,8 @@ export const purchases: TypesenseCollectionConfig = {
       { name: "totals.total_cents_str", type: "string", index: true, sort: false, facet: false, optional: true },
       { name: "created_by", type: "object", optional: true },
       { name: "created_by.uid", type: "string", facet: true, optional: true },
-      { name: "created_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "updated_by", type: "object", optional: true },
       { name: "updated_by.uid", type: "string", facet: true, optional: true },
-      { name: "updated_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "date_fs", type: "int64", sort: true, index: true, facet: false },
       { name: "created_at", type: "int64", sort: true, index: true, facet: false, optional: true },
       { name: "updated_at", type: "int64", sort: true, index: true, facet: false, optional: true },

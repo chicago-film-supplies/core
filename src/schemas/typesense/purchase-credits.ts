@@ -31,12 +31,12 @@ import type { TypesenseCollectionConfig } from "./types.ts";
  */
 export const purchaseCredits: TypesenseCollectionConfig = {
   alias: "purchase-credits",
-  version: 6,
+  version: 7,
   firestoreCollection: "purchase-credits",
-  collectionName: "purchase-credits_v6",
+  collectionName: "purchase-credits_v7",
   enabled: true,
   schema: {
-    name: "purchase-credits_v6",
+    name: "purchase-credits_v7",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -61,10 +61,8 @@ export const purchaseCredits: TypesenseCollectionConfig = {
       { name: "remaining_credit_cents_str", type: "string", index: true, sort: false, facet: false, optional: true },
       { name: "created_by", type: "object", optional: true },
       { name: "created_by.uid", type: "string", facet: true, optional: true },
-      { name: "created_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "updated_by", type: "object", optional: true },
       { name: "updated_by.uid", type: "string", facet: true, optional: true },
-      { name: "updated_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "date_fs", type: "int64", sort: true, index: true, facet: false },
       { name: "created_at", type: "int64", sort: true, index: true, facet: false, optional: true },
       { name: "updated_at", type: "int64", sort: true, index: true, facet: false, optional: true },

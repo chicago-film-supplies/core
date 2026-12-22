@@ -4,11 +4,11 @@ import { PERSON_NAMES_SYNONYM_SET, typesenseAddressFields } from "./types.ts";
 /** Typesense collection config for invoices. */
 export const invoices: TypesenseCollectionConfig = {
   alias: "invoices",
-  version: 15,
+  version: 16,
   firestoreCollection: "invoices",
-  collectionName: "invoices_v15",
+  collectionName: "invoices_v16",
   schema: {
-    name: "invoices_v15",
+    name: "invoices_v16",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -98,10 +98,8 @@ export const invoices: TypesenseCollectionConfig = {
       { name: "xero_id", type: "string", optional: true },
       { name: "created_by", type: "object", optional: true },
       { name: "created_by.uid", type: "string", facet: true, optional: true },
-      { name: "created_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "updated_by", type: "object", optional: true },
       { name: "updated_by.uid", type: "string", facet: true, optional: true },
-      { name: "updated_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "date_fs", type: "int64", sort: true, index: true, facet: false },
       { name: "due_date_fs", type: "int64", sort: true, index: true, facet: false, optional: true },
       { name: "created_at", type: "int64", sort: true, index: true, facet: false, optional: true },

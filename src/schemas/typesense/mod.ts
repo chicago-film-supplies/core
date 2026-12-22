@@ -428,6 +428,9 @@ export const CUSTOMER_SEARCH_FIELDS: Readonly<Record<RowScopedAlias, readonly st
  * joined contact data customers cannot otherwise read, derived warehouse state,
  * and the access field itself. Checked against {@link CUSTOMER_SEARCH_FIELDS}
  * (an entry may not be one, nor sit above one).
+ *
+ * The two actor names are no longer indexed. They stay listed so that adding one
+ * back cannot reach a customer.
  */
 export const CUSTOMER_HIDDEN_SEARCH_FIELDS: readonly string[] = [
   "created_by.name",

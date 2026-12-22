@@ -388,7 +388,7 @@ What follows from it, and what to do when adding a rule:
   passing the citation audit means the file is long enough, never that the line still says
   what the clause claims — which is exactly the failure the 11-of-33 measurement above found.
   The ban stands for `enforced_by`.
-- **A rule's `source`/`target` are `PropagationEndpoint`** = `CollectionName | "*" | "orders/documents"` — keyed off this package's own collection registry, so there is no second list to drift. The `import type { CollectionName }` in `propagation/types.ts` **must stay type-only**: it is erased at emit, which is what keeps `@cfs/core/schemas/propagation` free of runtime code from `schemas/mod.ts`. A value import there would drag the whole schema barrel back in and undo the subpath's reason for
+- **A rule's `source`/`target` are `PropagationEndpoint`** = `CollectionName | "orders/documents"` — keyed off this package's own collection registry, so there is no second list to drift. The `import type { CollectionName }` in `propagation/types.ts` **must stay type-only**: it is erased at emit, which is what keeps `@cfs/core/schemas/propagation` free of runtime code from `schemas/mod.ts`. A value import there would drag the whole schema barrel back in and undo the subpath's reason for
 existing. **That subpath is `./schemas/propagation`, live as of 2026-08-18** — and the three values
 (`rules`, `transactions`, `aggregates`) are **no longer on the `./schemas` barrel at all**, so import
 them from the subpath. The propagation TYPES stay on the barrel deliberately: `export type` is erased
@@ -529,7 +529,9 @@ total_cents: z.int().meta({ column: true, label: "Total" }),
   oversight. Measured 2026-08-31 via `getFirestoreColumns("transactions")`:
   `supplier` beside `supplier.name`. To show it, add `"<key>.name"` to
   `displayDefaults.columns`. ⚠️ `ActorRef` (`created_by`) is annotated on the
-  object instead — its `name` is a plain `NameField` — so the site differs by shape.
+  object instead, because it holds a uid and no name: the base schema declares
+  `cell: "actor"`, and the consumer looks the name up and labels it with
+  `actorLabel` (`src/utils/actors.ts`).
 - **A rate names its unit** (`unit: "usd" | "percent"`), never mere rate-ness — a
   marker carrying no unit is what shipped every money mirror 100× (root
   `CLAUDE.md`).

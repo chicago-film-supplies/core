@@ -16,9 +16,9 @@
  *
  * ## No stored names, and no stored access decision
  *
- * - `actor` carries no name, and is deliberately not an `ActorRef`: that would
- *   put this collection in the user-rename fan-out, and a stored staff name is
- *   what customers must never see. Whether the actor was staff is DERIVED as of
+ * - `actor` carries no name, as an `ActorRef` carries none: a stored staff name
+ *   is what customers must never see. It is not an `ActorRef` because it also
+ *   states the actor's kind and contact. Whether the actor was staff is DERIVED as of
  *   `at` from the actor's `role_history` and the role's immutable `staff` flag,
  *   so someone who leaves CFS stays staff on what they did as staff.
  * - Who may read an entry is worked out when it is INDEXED, by

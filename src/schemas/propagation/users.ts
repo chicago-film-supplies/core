@@ -12,23 +12,6 @@ import type {
 
 // ── What checks these rules ─────────────────────────────────────────
 
-/**
- * The ActorRef fan-out is the one rule here with a corpus detector, and it is
- * the campaign's model for what a detector should look like: two INDEPENDENT
- * assertions rather than one fixed point, and a target set DERIVED from the
- * schema registry rather than listed — so it covers the two ActorRefs the
- * rule's own wording misses (`templates-versions.commit_meta.author` and
- * `.written_by`). Until this campaign the rule had no production call site at
- * all while being published at `/docs` as a guarantee.
- */
-const ACTOR_REF_NAMES: EnforcementRef = {
-  kind: "audit",
-  ref: "api-cloudrun/scripts/audit-actor-ref-names.ts",
-  clause:
-    "both assertions — `name_stale` (an ActorRef whose uid names a real user carries a different name) and, checked first, `source_stale` (`users/{uid}.name` disagreeing with `deriveName(parts)`, which no cascade would fix and which makes every name_stale count untrustworthy). Actor uids naming no user (`crms-bot`, historical emails) are counted, not failed.",
-  gates: true,
-};
-
 const USERS_TEST = "api-cloudrun/tests/integration/users/users.test.ts";
 const AUTH_TEST = "api-cloudrun/tests/integration/auth/auth.test.ts";
 
@@ -141,68 +124,6 @@ const updateUserRules: CollectionRule[] = [
     ],
   },
   {
-    id: "update-user:name-to-actor-refs",
-    source: "users",
-    target: "*",
-    mode: "fan-out",
-    // The wording used to enumerate created_by/updated_by/deleted_by, which was
-    // NARROWER than the code it describes. `api-cloudrun/src/lib/actorRefPaths.ts`
-    // discovers targets by walking the schema registry for nodes IDENTICAL to
-    // `ActorRef` — node identity, not a name pattern — so a new ActorRef-shaped
-    // field is cascaded the day it is added, under any name, with no edit here.
-    // Three names in the invariant invited the reader to assume the opposite,
-    // and to "complete" the list by hand when a fourth appeared. core#46.
-    invariant:
-      "A user's display name stays in sync with EVERY ActorRef-shaped field on every document, whatever it is called — the target set is derived by walking the schema registry for nodes identical to ActorRef, not from a list of field names — so activity feeds, threads, and comments never render a stale name",
-    enforced_by: [ACTOR_REF_NAMES],
-    transaction: "update-user",
-    trigger:
-      "first_name/middle_name/last_name/pronunciation change on a user — rewrite actor.name wherever actor.uid matches, at every discovered ActorRef path",
-    fields: [
-      // Illustrative, NOT exhaustive: these are the ActorRef nodes present at the
-      // time of writing. The two entries below them are the genuine exceptions —
-      // shapes the registry walk cannot reach on its own.
-      //
-      // ⚠️ **`source: []` is the declared spelling of "computed", and it is the
-      // honest one here.** Every entry carried
-      // `["first_name","middle_name","last_name","pronunciation"]` — a LIST of
-      // four siblings in a slot that means a PATH, so it resolved against
-      // nothing (#568). The value is not copied from any one of them; it is
-      // COMPOSED from all four by the formula below, which is what `source: []`
-      // plus a transform already exists to say. The four field names are not
-      // lost: `trigger` above names them, and so does the formula.
-      {
-        source: [],
-        target: ["created_by", "name"],
-        transform:
-          'ActorRef.name — [first_name, middle_name, last_name].filter(Boolean).join(" ") with " (pronunciation)" appended when pronunciation is set. One example of the derived set, not a declaration of it',
-      },
-      {
-        source: [],
-        target: ["updated_by", "name"],
-        transform: "same formula as created_by.name",
-      },
-      {
-        source: [],
-        target: ["deleted_by", "name"],
-        transform:
-          "same formula as created_by.name; only where deleted_by is non-null",
-      },
-      {
-        source: [],
-        target: ["pdf_versions", "created_by", "name"],
-        transform:
-          "invoices-only — rewrite the name on matching pdf_versions[].created_by entries",
-      },
-      {
-        source: [],
-        target: ["reactions", "name"],
-        transform:
-          "comments-only — rewrite the name on every reactions[emoji][uid] entry where uid matches the renamed user",
-      },
-    ],
-  },
-  {
     id: "update-user:link-to-contact",
     source: "users",
     target: "contacts",
@@ -222,10 +143,9 @@ const updateUserRules: CollectionRule[] = [
 const updateUserTransaction: TransactionDefinition = {
   id: "update-user",
   description:
-    "Updates a user with name cascade to a linked contact (if any) and fan-out to ActorRef names on every doc carrying created_by/updated_by/deleted_by. A changed uid_contact moves the link on both sides and rebuilds the user's node roles from the new contact's rows.",
+    "Updates a user with name cascade to a linked contact (if any). Documents record who changed them by uid, and readers look the name up, so a rename is copied nowhere else. A changed uid_contact moves the link on both sides and rebuilds the user's node roles from the new contact's rows.",
   steps: [
     "update-user:name-to-contact",
-    "update-user:name-to-actor-refs",
     // ⚠️ Conditional — only when uid_contact changes.
     "update-user:link-to-contact",
     // ⚠️ Conditional — only when the link moved access. Declared once in

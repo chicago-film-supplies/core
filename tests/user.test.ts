@@ -247,3 +247,52 @@ Deno.test("UpdateUserInput accepts pronunciation only", () => {
   const result = UpdateUserInput.safeParse({ pronunciation: "AL-iks", version: 3 });
   assertEquals(result.success, true);
 });
+
+Deno.test("UserSchema: kind and github_login are optional, and a stated one is checked", () => {
+  for (const kind of ["user", "integration", "script"]) {
+    assertEquals(UserSchema.safeParse({ ...base, kind }).success, true, kind);
+  }
+  assertEquals(UserSchema.safeParse({ ...base, kind: "bot" }).success, false);
+  assertEquals(UserSchema.safeParse({ ...base, github_login: "some-login1" }).success, true);
+  for (const github_login of ["", "-lead", "has space", "github:some-login", "a".repeat(40)]) {
+    assertEquals(UserSchema.safeParse({ ...base, github_login }).success, false, github_login);
+  }
+});
+
+Deno.test("UserSchema: a bot parses with a `.invalid` address and a global role", () => {
+  const start = "2026-12-21T09:00:00.000-06:00";
+  const result = UserSchema.safeParse({
+    ...base,
+    kind: "integration",
+    email: "xero@bots.invalid",
+    roles: ["bot-xero"],
+    role_history: [{ role: "bot-xero", uid_organization: null, start, end: null }],
+    query_by_roles: ["bot-xero"],
+  });
+  assertEquals(result.error?.issues ?? [], []);
+});
+
+Deno.test("UserSchema: a bot holds no contact and no organization role; a person may", () => {
+  const linked = { uid_contact: "testcontact100000000" };
+  const node = "testorg1000000000000";
+  const start = "2026-12-21T09:00:00.000-06:00";
+  const atNode = {
+    role_history: [{ role: "customer", uid_organization: node, start, end: null }],
+    organization_roles: [{ role: "customer", uid_organizations: [node] }],
+    query_by_roles: ["customer"],
+  };
+  const paths = (over: Record<string, unknown>) =>
+    UserSchema.safeParse({ ...base, ...over }).error?.issues.map((i) => i.path.join(".")) ?? [];
+  for (const kind of ["integration", "script"]) {
+    assertEquals(paths({ kind, ...linked }), ["uid_contact"], kind);
+    assertEquals(paths({ kind, ...atNode }), ["organization_roles"], kind);
+    assertEquals(paths({ kind, uid_contact: null }), [], kind);
+  }
+  assertEquals(paths({ kind: "user", ...linked, ...atNode }), []);
+  assertEquals(paths({ ...linked, ...atNode }), [], "an absent kind is a person");
+});
+
+Deno.test("UpdateUserInput cannot name kind or github_login", () => {
+  const parsed = UpdateUserInput.parse({ version: 1, kind: "script", github_login: "some-login" });
+  assertEquals("kind" in parsed || "github_login" in parsed, false);
+});

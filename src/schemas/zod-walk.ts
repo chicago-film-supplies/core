@@ -773,9 +773,12 @@ export function collectDisplayColumns(
     // its `[]`. `phones: z.array(Phone)` is a phone column, and the annotation
     // sits on the array while the type (and `Phone`'s own `cell` declaration)
     // sits on the element. Descend to the value, merging the element's meta
-    // underneath the annotation's own so a site can still override it.
+    // underneath the annotation's own so a site can still override it. A
+    // `nullable` / `optional` wrapper passes up the value's `cell` alone, so
+    // `ActorRef.nullable()` renders as the `ActorRef` it wraps.
     let inner = unwrapZod(node);
-    let elementMeta: Record<string, unknown> = {};
+    const wrappedCell = inner === node ? undefined : getNodeMeta(inner)?.cell;
+    let elementMeta: Record<string, unknown> = wrappedCell === undefined ? {} : { cell: wrappedCell };
     while (getDef(inner).type === "array" && getDef(inner).element) {
       inner = unwrapZod(getDef(inner).element!);
       elementMeta = { ...elementMeta, ...(getNodeMeta(inner) ?? {}) };

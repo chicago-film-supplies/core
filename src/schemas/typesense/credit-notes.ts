@@ -19,9 +19,9 @@ import { typesenseAddressFields } from "./types.ts";
  */
 export const creditNotes: TypesenseCollectionConfig = {
   alias: "credit-notes",
-  version: 6,
+  version: 7,
   firestoreCollection: "credit-notes",
-  collectionName: "credit-notes_v6",
+  collectionName: "credit-notes_v7",
   // ENABLED 2026-08-07. This was `false` with a note saying "flip in Phase 6,
   // alongside the search UI", and it is worth recording why that instruction was
   // superseded rather than simply followed: **its stated reason had expired.**
@@ -50,7 +50,7 @@ export const creditNotes: TypesenseCollectionConfig = {
   // that did not exist when it ran.
   enabled: true,
   schema: {
-    name: "credit-notes_v6",
+    name: "credit-notes_v7",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -87,10 +87,8 @@ export const creditNotes: TypesenseCollectionConfig = {
       { name: "xero_id", type: "string", optional: true },
       { name: "created_by", type: "object", optional: true },
       { name: "created_by.uid", type: "string", facet: true, optional: true },
-      { name: "created_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "updated_by", type: "object", optional: true },
       { name: "updated_by.uid", type: "string", facet: true, optional: true },
-      { name: "updated_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "date_fs", type: "int64", sort: true, index: true, facet: false },
       { name: "created_at", type: "int64", sort: true, index: true, facet: false, optional: true },
       { name: "updated_at", type: "int64", sort: true, index: true, facet: false, optional: true },

@@ -2,7 +2,9 @@
  * The connected app on an actor, and what a token may carry.
  */
 import { assert, assertEquals } from "@std/assert";
-import { ActorRef, McpOAuthTokenSchema } from "../src/schemas/mod.ts";
+import { ActorRef, ActorRefInput, McpOAuthTokenSchema } from "../src/schemas/mod.ts";
+import { MovementSessionSchema } from "../src/schemas/movement-session.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
 
 const person = { uid: "u1", name: "Pat Example" };
 
@@ -38,4 +40,30 @@ Deno.test("McpOAuthToken: a token minted before these fields still parses", () =
   // A permission that has since been retired must not make the token unreadable.
   assert(McpOAuthTokenSchema.safeParse({ ...stored, permissions: ["a.retired.permission"] }).success);
   assertEquals(McpOAuthTokenSchema.safeParse({ ...stored, resource: "not a url" }).success, false);
+});
+
+Deno.test("ActorRef: the name is optional, and still accepted while stored documents carry one", () => {
+  assert(ActorRef.safeParse({ uid: "u1" }).success);
+  assert(ActorRef.safeParse(person).success);
+  assertEquals(ActorRef.safeParse({ uid: "u1", name: "" }).success, false);
+  assertEquals(ActorRef.safeParse({ uid: "u1", email: "a@b.co" }).success, false);
+});
+
+Deno.test("ActorRefInput: a name and any unknown key are dropped, never refused", () => {
+  // A queued payload that does not parse is dropped with a 200, so a refusal here
+  // would lose a void that waited in the queue.
+  assertEquals(
+    ActorRefInput.parse({ ...person, extra: 1, client: { client_id: "mcp-1", name: "Claude", scope: "x" } }),
+    { uid: "u1", client: { client_id: "mcp-1", name: "Claude" } },
+  );
+  assertEquals(ActorRefInput.parse({ uid: "u1" }), { uid: "u1" });
+  assertEquals(ActorRefInput.safeParse({ name: "Pat Example" }).success, false);
+});
+
+Deno.test("MovementSession: the session names who did it, and carries no client", () => {
+  const session = getTestDoc(MovementSessionSchema);
+  const parse = (created_by: unknown) => MovementSessionSchema.safeParse({ ...session, created_by }).success;
+  assertEquals(parse({ uid: "migration-bot", name: "Migration Bot" }), true);
+  assertEquals(parse({ uid: "migration-bot" }), false);
+  assertEquals(parse({ ...person, client: { client_id: "mcp-1", name: "Claude" } }), false);
 });

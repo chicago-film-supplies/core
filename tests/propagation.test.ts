@@ -281,7 +281,7 @@ Deno.test("every declared field path resolves against its endpoint's schema", ()
   for (const rule of rules) {
     for (const side of ["source", "target"] as const) {
       const collection = rule[side];
-      if (collection === "*" || collection === "orders/documents") continue;
+      if (collection === "orders/documents") continue;
       const schema: unknown = Reflect.get(schemas, collection);
       if (!(schema instanceof z.ZodType)) {
         offenders.push(`${rule.id} ${side}: no schema registered for "${collection}"`);
@@ -304,7 +304,7 @@ Deno.test("every declared field path resolves against its endpoint's schema", ()
 // ── endpoint integrity ───────────────────────────────────────────
 //
 // `CollectionRule.source`/`.target` are typed `PropagationEndpoint`
-// (`CollectionName | "*" | "orders/documents"`), so an endpoint naming no
+// (`CollectionName | "orders/documents"`), so an endpoint naming no
 // collection at all is already a compile error. What the TYPE cannot say is
 // that the endpoint is the PLURAL name: `CollectionDocs` carries a singular
 // alias beside every plural (`booking` as well as `bookings`), so
@@ -320,7 +320,7 @@ Deno.test("no rule endpoint is a singular collection alias", () => {
   const offenders: string[] = [];
   for (const rule of rules) {
     for (const [side, name] of [["source", rule.source], ["target", rule.target]] as const) {
-      if (name === "*" || name === "orders/documents") continue;
+      if (name === "orders/documents") continue;
       // The registry answers for both `booking` and `bookings`. A name whose
       // plural is ALSO a registry key is therefore the singular of a pair.
       if (`${name}s` in schemas) {

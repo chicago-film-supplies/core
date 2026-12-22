@@ -57,3 +57,8 @@ Deno.test("CreateRoleInput requires staff; UpdateRoleInput STRIPS it, so a role 
   assertEquals(update.success, true);
   if (update.success) assertEquals("staff" in update.data, false);
 });
+
+Deno.test("RoleSchema: `users.search` is staff-only — the index holds every login's email", () => {
+  assertEquals(issuePaths(role({ permissions: ["users.search"] })), ["permissions.0"]);
+  assertEquals(issuePaths(role({ staff: true, permissions: ["users.search"] })), []);
+});

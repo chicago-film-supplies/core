@@ -29,11 +29,11 @@ import type { TypesenseCollectionConfig } from "./types.ts";
  */
 export const suppliers: TypesenseCollectionConfig = {
   alias: "suppliers",
-  version: 1,
+  version: 2,
   firestoreCollection: "suppliers",
-  collectionName: "suppliers_v1",
+  collectionName: "suppliers_v2",
   schema: {
-    name: "suppliers_v1",
+    name: "suppliers_v2",
     // `created_by` / `updated_by` are objects.
     enable_nested_fields: true,
     fields: [
@@ -43,10 +43,8 @@ export const suppliers: TypesenseCollectionConfig = {
       { name: "xero_id", type: "string", index: true, sort: false, facet: false, optional: true },
       { name: "created_by", type: "object", optional: true },
       { name: "created_by.uid", type: "string", facet: true, optional: true },
-      { name: "created_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "updated_by", type: "object", optional: true },
       { name: "updated_by.uid", type: "string", facet: true, optional: true },
-      { name: "updated_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "updated_at", type: "int64", sort: true, index: true, facet: false },
     ],
     default_sorting_field: "name",

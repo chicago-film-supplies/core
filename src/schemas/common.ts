@@ -1062,13 +1062,15 @@ export const UidNameRef: z.ZodType<UidNameRefType> = UidNameRefObject;
 export const UidNameRefInput: z.ZodType<UidNameRefType> = UidNameRefObject.strip();
 
 /**
- * Actor reference — embedded `{uid, name}` for `created_by` / `updated_by` /
- * `deleted_by` fields across document schemas. The `name` is denormalized at
- * write time by the server via `deriveName(parts)` (with `uid` as a fallback
- * when all parts are empty — see `buildActorRef` in api-cloudrun). Non-human
- * actors (e.g. integrations, scheduled jobs) use a synthetic uid such as
- * `"manager-bot"` with a matching display name. Name changes on the source
- * user fan out via the `update-user:name-to-actor-refs` propagation rule.
+ * Actor reference — embedded `{uid, client?}` for `created_by` / `updated_by` /
+ * `deleted_by` fields across document schemas. A reader looks the name up from
+ * the uid, through the `users` search index, and labels it with `actorLabel`
+ * (`utils/actors.ts`).
+ *
+ * ⚠️ **`name` is on its way out**: optional while stored documents still carry
+ * one, then refused. A customer may read some of these documents, and none may
+ * hold a staff name. Read it only as a fallback behind the lookup, and never
+ * write it.
  *
  * `uid` is always the person answerable for the change. `client` is present only
  * when a connected app made it with that person's token, and names the app. Its
@@ -1077,7 +1079,7 @@ export const UidNameRefInput: z.ZodType<UidNameRefType> = UidNameRefObject.strip
  */
 export interface ActorRefType {
   uid: string;
-  name: string;
+  name?: string;
   client?: ActorClientType;
 }
 
@@ -1091,6 +1093,11 @@ export interface ActorClientType {
   name: string;
 }
 
+const ActorClientObject = z.strictObject({
+  client_id: z.string().min(1),
+  name: NameField,
+});
+
 /** Zod schema for an actor reference. */
 export const ActorRef: z.ZodType<ActorRefType> = z.strictObject({
   // Free-form in historical data: real user ids, bot slugs (manager-bot,
@@ -1098,11 +1105,27 @@ export const ActorRef: z.ZodType<ActorRefType> = z.strictObject({
   // and even legacy email addresses. Not constrainable without a data cleanup
   // — deferred to a future migration before a strict ActorId can be applied.
   uid: z.string().min(1),
-  name: NameField,
-  client: z.strictObject({
-    client_id: z.string().min(1),
-    name: NameField,
-  }).optional(),
+  name: NameField.optional(),
+  client: ActorClientObject.optional(),
+  // Declared once, as `Phone` declares its own, because the renderer cannot tell
+  // an actor from its shape: `{ uid, client }` names no person.
+}).meta({ cell: "actor" });
+
+/**
+ * An {@link ActorRef} arriving in an INPUT: a queued task's payload. It strips
+ * `name` and any other unknown key rather than refusing them, because a payload
+ * that does not parse is dropped, and a task can wait days in its queue. A void
+ * queued with a name must still run once {@link ActorRef} refuses names.
+ */
+export interface ActorRefInputType {
+  uid: string;
+  client?: ActorClientType;
+}
+
+/** Zod schema for {@link ActorRefInputType}. */
+export const ActorRefInput: z.ZodType<ActorRefInputType> = z.object({
+  uid: z.string().min(1),
+  client: ActorClientObject.strip().optional(),
 });
 
 /**

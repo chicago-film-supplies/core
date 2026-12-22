@@ -27,6 +27,7 @@ import { assert, assertEquals, assertExists, assertGreater } from "@std/assert";
 
 import * as stockUtils from "../src/utils/stock.ts";
 import * as accessUtils from "../src/utils/access.ts";
+import * as actorUtils from "../src/utils/actors.ts";
 import * as feedUtils from "../src/utils/feed.ts";
 import * as roleHistoryUtils from "../src/utils/role-history.ts";
 import * as allocationUtils from "../src/utils/allocation.ts";
@@ -121,6 +122,9 @@ import { TEMPLATE_HELPER_DENYLIST } from "../scripts/template-helper-denylist.ts
 // completeness against `deno.json`; this comment must not restate it.
 const UTIL_MODULES: Record<string, Record<string, unknown>> = {
   access: accessUtils,
+  // Labels an actor's uid for a staff screen. A template prints no actor but the
+  // receipt's, whose name the API joins in. Listed so the drift guard sees it.
+  actors: actorUtils,
   feed: feedUtils,
   allocation: allocationUtils,
   "role-history": roleHistoryUtils,

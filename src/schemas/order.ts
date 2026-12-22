@@ -2996,8 +2996,8 @@ export interface Order {
    *
    * ⚠️ **The `null` arm is load-bearing, not decoration.** `getInitialValues`
    * recurses INTO an `optional` rather than skipping it, so a bare
-   * `ActorRef.optional()` seeds `{uid: "", name: ""}` — which strict `ActorRef`
-   * then rejects (`min(1)` on both). That seed is not a test detail: manager
+   * `ActorRef.optional()` seeds an object with an empty `uid`, which `ActorRef`
+   * then rejects (`min(1)`). That seed is not a test detail: manager
    * builds its order draft from `getInitialValues(OrderSchema)`
    * (`src/stores/orders.ts`), and api's invoice and credit-note suites spread it
    * into orders they WRITE. `nullable` makes `resolveField` yield `null`, which
@@ -3037,8 +3037,8 @@ export interface Order {
    *
    * ⚠️ **The `null` arm is load-bearing** — same trap as `created_by`:
    * `getInitialValues` recurses INTO an `optional`, so a bare
-   * `ActorRef.optional()` seeds `{uid: "", name: ""}` and strict `ActorRef`
-   * (`min(1)` on both) then rejects it.
+   * `ActorRef.optional()` seeds an object with an empty `uid` and `ActorRef`
+   * (`min(1)`) then rejects it.
    *
    * ⚠️ **Adding the KEY is not the free half of expand/migrate/contract.**
    * `OrderSchema` is a `z.strictObject`, so a build that does not declare this

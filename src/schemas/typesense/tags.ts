@@ -3,11 +3,11 @@ import type { TypesenseCollectionConfig } from "./types.ts";
 /** Typesense collection config for tags. */
 export const tags: TypesenseCollectionConfig = {
   alias: "tags",
-  version: 5,
+  version: 6,
   firestoreCollection: "tags",
-  collectionName: "tags_v5",
+  collectionName: "tags_v6",
   schema: {
-    name: "tags_v5",
+    name: "tags_v6",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -19,10 +19,8 @@ export const tags: TypesenseCollectionConfig = {
       { name: "updated_at", type: "int64", sort: true, index: true },
       { name: "created_by", type: "object", optional: true },
       { name: "created_by.uid", type: "string", facet: true, optional: true },
-      { name: "created_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "updated_by", type: "object", optional: true },
       { name: "updated_by.uid", type: "string", facet: true, optional: true },
-      { name: "updated_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
     ],
     default_sorting_field: "count",
   },

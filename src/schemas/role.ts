@@ -60,9 +60,9 @@ export interface Role {
    * the past. A role that should change sides is a NEW role. {@link UpdateRoleInput}
    * cannot name it; the seed refuses to change it on a role that exists.
    *
-   * Two invariants, both in {@link checkRole}: a staff role is GLOBAL-only (no
-   * `@organization` permission), and a whole-index `.search` permission of a
-   * row-scoped alias is staff-only.
+   * Three invariants, all in {@link checkRole}: a staff role is GLOBAL-only (no
+   * `@organization` permission), a whole-index `.search` permission of a
+   * row-scoped alias is staff-only, and so is `users.search`.
    */
   staff: boolean;
   uid_thread?: string;
@@ -80,6 +80,8 @@ export interface Role {
  *    (`ROW_SCOPED_SEARCH_PERMISSIONS`, `typesense/mod.ts`). A browser key minted
  *    from one searches EVERY row of the index, so a customer role holding it
  *    would read every customer's documents.
+ * 3. **`users.search` is staff-only.** The index holds every login's name and
+ *    email. It is how staff screens turn an actor's uid into a name.
  *
  * ⚠️ **An entry `parseRolePermission` cannot place is NOT refused here.**
  * `resolveUserPermissions` reports it (`role_permission_unknown`) and the role
@@ -94,6 +96,12 @@ export function roleIssues(role: Pick<Role, "staff" | "permissions">): { path: (
       issues.push({
         path: ["permissions", i],
         message: `a staff role is global-only — "${entry}" applies at organization nodes`,
+      });
+    }
+    if (!role.staff && parsed?.permission === "users.search") {
+      issues.push({
+        path: ["permissions", i],
+        message: `"${entry}" searches every login, emails included, so only a staff role may hold it`,
       });
     }
     if (!role.staff && parsed?.scope === "global" && ROW_SCOPED_SEARCH_PERMISSIONS.includes(parsed.permission)) {

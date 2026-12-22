@@ -41,8 +41,7 @@ import { z } from "zod";
 import { AnyUid, FirestoreId, ItemUid } from "./_uid.ts";
 import { chicagoInstant } from "./_datetime.ts";
 import {
-  ActorRef,
-  type ActorRefType,
+  NameField,
   OrgPathNode,
   type OrgPathNodeType,
 } from "./common.ts";
@@ -182,8 +181,13 @@ export interface MovementSession {
   numbers: number[];
   /** Total units moved across every line of every movement. */
   quantity: number;
-  /** Who performed the action. */
-  created_by: ActorRefType;
+  /**
+   * Who performed the action, name included: this document is built for a
+   * receipt and never stored, so the API joins the name in as it joins a
+   * product's. Not an `ActorRef`, which carries no name. The uid is free-form
+   * because a session can be a migration's.
+   */
+  created_by: { uid: string; name: string };
   /** The orders the session touched — plural, because cross-order is the point. */
   orders: MovementSessionOrderRef[];
   /**
@@ -219,7 +223,7 @@ export const MovementSessionSchema: z.ZodType<MovementSession> = z.strictObject(
   types: z.array(MovementTypeEnum).default([]),
   numbers: z.array(z.int()).default([]),
   quantity: z.int(),
-  created_by: ActorRef,
+  created_by: z.strictObject({ uid: z.string().min(1), name: NameField }),
   orders: z.array(MovementSessionOrderRefSchema).default([]),
   organization: z.strictObject({
     uid: FirestoreId.nullable(),

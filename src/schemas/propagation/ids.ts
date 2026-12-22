@@ -411,7 +411,6 @@ export type RuleId =
   | "create-user:store-credentials"
   | "create-user:link-to-contact"
   | "update-user:name-to-contact"
-  | "update-user:name-to-actor-refs"
   | "update-user:link-to-contact"
   | "delete-user:unlink-contact"
   | "delete-user:delete-credentials"

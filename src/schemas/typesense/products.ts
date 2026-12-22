@@ -3,11 +3,11 @@ import type { TypesenseCollectionConfig } from "./types.ts";
 /** Typesense collection config for products. */
 export const products: TypesenseCollectionConfig = {
   alias: "products",
-  version: 17,
+  version: 18,
   firestoreCollection: "products",
-  collectionName: "products_v17",
+  collectionName: "products_v18",
   schema: {
-    name: "products_v17",
+    name: "products_v18",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -162,10 +162,8 @@ export const products: TypesenseCollectionConfig = {
       { name: "images.height", type: "int32[]", optional: true },
       { name: "created_by", type: "object", optional: true },
       { name: "created_by.uid", type: "string", facet: true, optional: true },
-      { name: "created_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "updated_by", type: "object", optional: true },
       { name: "updated_by.uid", type: "string", facet: true, optional: true },
-      { name: "updated_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "updated_at", type: "int64", sort: true, index: true, facet: false },
       { name: "created_at", type: "int64", sort: true, index: true, facet: false, optional: true },
     ],

@@ -4,11 +4,11 @@ import { PERSON_NAMES_SYNONYM_SET, typesenseAddressFields } from "./types.ts";
 /** Typesense collection config for organizations. */
 export const organizations: TypesenseCollectionConfig = {
   alias: "organizations",
-  version: 18,
+  version: 19,
   firestoreCollection: "organizations",
-  collectionName: "organizations_v18",
+  collectionName: "organizations_v19",
   schema: {
-    name: "organizations_v18",
+    name: "organizations_v19",
     enable_nested_fields: true,
     // `/` joins the composed name's segments (`ORG_NAME_DELIMITER`), so without
     // it a search for "Locations" cannot match
@@ -169,10 +169,8 @@ export const organizations: TypesenseCollectionConfig = {
       { name: "contacts.roles", type: "string[]", facet: false, optional: true },
       { name: "created_by", type: "object", optional: true },
       { name: "created_by.uid", type: "string", facet: true, optional: true },
-      { name: "created_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "updated_by", type: "object", optional: true },
       { name: "updated_by.uid", type: "string", facet: true, optional: true },
-      { name: "updated_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "created_at", type: "int64", sort: true, index: true, facet: false, optional: true },
       // The dormancy sort key (api-cloudrun#979) — the picker's `sort_by` puts
       // `_eval(activity_at:>=<cutoff>)` ahead of the level tier, so dormant rows

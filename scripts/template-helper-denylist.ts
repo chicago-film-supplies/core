@@ -36,6 +36,9 @@
  * `./utils/*` entrypoint so a new collection needs no generator change.
  */
 export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
+  // A staff screen's label for an actor's uid. The receipt is the only template
+  // that prints who did something, and its session carries the name.
+  actors: ["actorLabel"],
   // ⭐ **`composeOrgName` was promoted out of this list on 2026-09-01, and the
   // condition that governed it was written down in advance**: it became
   // render-useful the moment `DocumentOrganizationSnapshot` carried `path` AND

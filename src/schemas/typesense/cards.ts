@@ -20,12 +20,12 @@ import { PERSON_NAMES_SYNONYM_SET, type TypesenseCollectionConfig, typesenseAddr
 
 export const cards: TypesenseCollectionConfig = {
   alias: "cards",
-  version: 2,
+  version: 3,
   firestoreCollection: "cards",
-  collectionName: "cards_v2",
+  collectionName: "cards_v3",
   enabled: true,
   schema: {
-    name: "cards_v2",
+    name: "cards_v3",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -133,10 +133,8 @@ export const cards: TypesenseCollectionConfig = {
 
       { name: "created_by", type: "object" },
       { name: "created_by.uid", type: "string", facet: true, index: true },
-      { name: "created_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "updated_by", type: "object", optional: true },
       { name: "updated_by.uid", type: "string", facet: true, optional: true },
-      { name: "updated_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "created_at", type: "int64", sort: true, index: true, facet: false },
       { name: "updated_at", type: "int64", sort: true, index: true, facet: false, optional: true },
     ],

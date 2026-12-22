@@ -4,11 +4,11 @@ import { PERSON_NAMES_SYNONYM_SET } from "./types.ts";
 /** Typesense collection config for contacts. */
 export const contacts: TypesenseCollectionConfig = {
   alias: "contacts",
-  version: 9,
+  version: 10,
   firestoreCollection: "contacts",
-  collectionName: "contacts_v9",
+  collectionName: "contacts_v10",
   schema: {
-    name: "contacts_v9",
+    name: "contacts_v10",
     enable_nested_fields: true,
     token_separators: ["(", ")", "-", "+", " "],
     fields: [
@@ -33,10 +33,8 @@ export const contacts: TypesenseCollectionConfig = {
       { name: "organizations.name", type: "string[]", stem: true, optional: true },
       { name: "created_by", type: "object", optional: true },
       { name: "created_by.uid", type: "string", facet: true, optional: true },
-      { name: "created_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "updated_by", type: "object", optional: true },
       { name: "updated_by.uid", type: "string", facet: true, optional: true },
-      { name: "updated_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "created_at", type: "int64", sort: true, index: true, facet: false, optional: true },
       { name: "updated_at", type: "int64", sort: true, index: true, facet: false },
     ],

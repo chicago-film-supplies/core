@@ -10,12 +10,12 @@ import type { TypesenseCollectionConfig } from "./types.ts";
  */
 export const threads: TypesenseCollectionConfig = {
   alias: "threads",
-  version: 1,
+  version: 2,
   firestoreCollection: "threads",
-  collectionName: "threads_v1",
+  collectionName: "threads_v2",
   enabled: false,
   schema: {
-    name: "threads_v1",
+    name: "threads_v2",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -28,10 +28,8 @@ export const threads: TypesenseCollectionConfig = {
       { name: "comment_count", type: "int32", sort: true, facet: false },
       { name: "created_by", type: "object" },
       { name: "created_by.uid", type: "string", facet: true, index: true },
-      { name: "created_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "updated_by", type: "object", optional: true },
       { name: "updated_by.uid", type: "string", facet: true, optional: true },
-      { name: "updated_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "created_at", type: "int64", sort: true, index: true, facet: false },
       { name: "updated_at", type: "int64", sort: true, index: true, facet: false, optional: true },
     ],

@@ -62,6 +62,7 @@ export type CellKind =
   | "date"
   | "address"
   | "name"
+  | "actor"
   | "bool"
   | "enum"
   | "plain";
@@ -260,11 +261,12 @@ function shapeOf(node: z.ZodType): Record<string, z.ZodType> | null {
  * `includes("address")` test it replaces did not, and could not tell
  * `address.city` from `address.full`.
  *
- * An explicit `.meta({ cell })` wins, and exists for exactly one case: a phone
- * number is a `z.string()` with a regex, indistinguishable from any other string
- * to Zod. It is declared **once, on the shared `Phone` schema**, not per column
- * — which is the difference between a declaration and the `includes("phone")`
- * test it replaces.
+ * An explicit `.meta({ cell })` wins, and exists for two cases the type cannot
+ * answer: a phone number is a `z.string()` with a regex, indistinguishable from
+ * any other string to Zod; and an `ActorRef` holds a uid whose name the renderer
+ * has to look up. Each is declared **once, on the shared schema**, not per
+ * column — which is the difference between a declaration and the
+ * `includes("phone")` test it replaces.
  */
 function cellKindFor(node: z.ZodType, meta: Record<string, unknown>): CellKind {
   if (typeof meta.cell === "string") return meta.cell as CellKind;

@@ -7,10 +7,9 @@
 
 // ── Shared ─────────────────────────────────────────────────────────
 
-/** Shared actor reference (uid + denormalized display name) across Typesense document types. */
+/** Shared actor reference across Typesense document types. The name is looked up, never indexed. */
 export interface TypesenseActorRef {
   uid?: string;
-  name?: string;
 }
 
 /**
@@ -1036,8 +1035,10 @@ export interface UserDocument {
   last_name?: string;
   pronunciation?: string;
   roles?: string[];
+  kind?: string;
   email_verified: boolean;
   uid_contact?: string;
+  deleted_at?: number;
   created_at?: number;
   updated_at: number;
 }

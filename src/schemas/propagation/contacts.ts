@@ -77,7 +77,7 @@ const CONTACT_NAME_TO_USER: EnforcementRef = {
   ref:
     "api-cloudrun/tests/integration/contacts/contacts.test.ts::PUT - propagates name change to the linked user",
   clause:
-    "the rename reaching the linked user's `name`. Writer-path only — `audit-actor-ref-names.ts` audits the ActorRef denorms fanned out FROM a user, not the contact→user edge feeding it.",
+    "the rename reaching the linked user's `name`. Writer-path only.",
   gates: true,
 };
 

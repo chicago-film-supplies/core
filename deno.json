@@ -104,6 +104,7 @@
     "./utils/locations": "./src/utils/locations.ts",
     "./utils/allocation": "./src/utils/allocation.ts",
     "./utils/access": "./src/utils/access.ts",
+    "./utils/actors": "./src/utils/actors.ts",
     "./utils/feed": "./src/utils/feed.ts",
     "./utils/role-history": "./src/utils/role-history.ts",
     "./utils/stock": "./src/utils/stock.ts",

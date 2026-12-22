@@ -3,11 +3,11 @@ import type { TypesenseCollectionConfig } from "./types.ts";
 /** Typesense collection config for chart of accounts. */
 export const chartOfAccounts: TypesenseCollectionConfig = {
   alias: "chart-of-accounts",
-  version: 5,
+  version: 6,
   firestoreCollection: "chart-of-accounts",
-  collectionName: "chart-of-accounts_v5",
+  collectionName: "chart-of-accounts_v6",
   schema: {
-    name: "chart-of-accounts_v5",
+    name: "chart-of-accounts_v6",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -18,10 +18,8 @@ export const chartOfAccounts: TypesenseCollectionConfig = {
       { name: "description", type: "string", stem: true, optional: true },
       { name: "created_by", type: "object", optional: true },
       { name: "created_by.uid", type: "string", facet: true, optional: true },
-      { name: "created_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "updated_by", type: "object", optional: true },
       { name: "updated_by.uid", type: "string", facet: true, optional: true },
-      { name: "updated_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "updated_at", type: "int64", sort: true, index: true, facet: false },
     ],
     default_sorting_field: "code",

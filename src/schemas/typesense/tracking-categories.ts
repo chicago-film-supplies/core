@@ -3,11 +3,11 @@ import type { TypesenseCollectionConfig } from "./types.ts";
 /** Typesense collection config for tracking categories. */
 export const trackingCategories: TypesenseCollectionConfig = {
   alias: "tracking-categories",
-  version: 5,
+  version: 6,
   firestoreCollection: "tracking-categories",
-  collectionName: "tracking-categories_v5",
+  collectionName: "tracking-categories_v6",
   schema: {
-    name: "tracking-categories_v5",
+    name: "tracking-categories_v6",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -24,10 +24,8 @@ export const trackingCategories: TypesenseCollectionConfig = {
       { name: "products.name", type: "string[]", stem: true, facet: false, optional: true },
       { name: "created_by", type: "object", optional: true },
       { name: "created_by.uid", type: "string", facet: true, optional: true },
-      { name: "created_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "updated_by", type: "object", optional: true },
       { name: "updated_by.uid", type: "string", facet: true, optional: true },
-      { name: "updated_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "updated_at", type: "int64", sort: true, index: true, facet: false },
     ],
     default_sorting_field: "name",

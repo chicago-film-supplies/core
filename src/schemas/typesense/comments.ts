@@ -3,11 +3,11 @@ import type { TypesenseCollectionConfig } from "./types.ts";
 /** Typesense collection config for comments. */
 export const comments: TypesenseCollectionConfig = {
   alias: "comments",
-  version: 1,
+  version: 2,
   firestoreCollection: "comments",
-  collectionName: "comments_v1",
+  collectionName: "comments_v2",
   schema: {
-    name: "comments_v1",
+    name: "comments_v2",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -18,13 +18,10 @@ export const comments: TypesenseCollectionConfig = {
       { name: "body_text", type: "string", stem: true, sort: false, facet: false },
       { name: "created_by", type: "object" },
       { name: "created_by.uid", type: "string", facet: true, index: true },
-      { name: "created_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "updated_by", type: "object", optional: true },
       { name: "updated_by.uid", type: "string", facet: true, optional: true },
-      { name: "updated_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "deleted_by", type: "object", optional: true },
       { name: "deleted_by.uid", type: "string", facet: true, optional: true },
-      { name: "deleted_by.name", type: "string", sort: true, stem: true, facet: true, optional: true },
       { name: "deleted_at", type: "int64", index: true, sort: true, facet: false, optional: true },
       { name: "created_at", type: "int64", sort: true, index: true, facet: false },
       { name: "updated_at", type: "int64", sort: true, index: true, facet: false, optional: true },

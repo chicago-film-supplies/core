@@ -1702,9 +1702,15 @@ Deno.test("customer search: every allowlisted field is a declared LEAF of its al
   assertEquals(issues, []);
 });
 
-Deno.test("customer search: the allowlist check bites — a parent, a staff name, the access field and an unknown field are each refused", () => {
-  assertEquals(customerAllowlistIssues("invoices", ["created_by"]).length > 0, true, "a parent of created_by.name");
-  assertEquals(customerAllowlistIssues("invoices", ["created_by.name"]).length > 0, true, "a staff name");
+Deno.test("customer search: the allowlist check bites — a parent, a staff-only field, the access field and an unknown field are each refused", () => {
+  assertEquals(customerAllowlistIssues("invoices", ["created_by"]).length > 0, true, "a parent object");
+  // An actor's name is no longer indexed, so it would be refused as undeclared
+  // and prove nothing about the hidden list. This one is declared.
+  assertEquals(
+    customerAllowlistIssues("fulfillments", ["has_conflicts"]),
+    ["fulfillments:has_conflicts is or contains has_conflicts"],
+    "a staff-only field",
+  );
   assertEquals(customerAllowlistIssues("orders", ["accessible_to"]).length > 0, true, "the access field");
   assertEquals(customerAllowlistIssues("orders", ["destinations"]).length > 0, true, "a parent of alternate_names");
   assertEquals(customerAllowlistIssues("orders", ["no_such_field"]).length > 0, true, "an undeclared field");

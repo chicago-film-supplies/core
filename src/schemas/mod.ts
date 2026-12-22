@@ -537,6 +537,8 @@ export {
   type OrgPathNodeType,
   ActorRef,
   InitiatorRef,
+  ActorRefInput,
+  type ActorRefInputType,
   InitiatorRefInput,
   NamePartsFields,
   NamePartsFieldsInput,
@@ -2649,7 +2651,7 @@ const coverCache = new Map<string, DisplayTableColumn | null>();
  * index carries `contacts.first_name` / `contacts.last_name` / `contacts.roles`
  * separately — those are how you *search* for the org whose contact is Andrea,
  * and they take their heading from the column above them. Same for
- * `created_by.name`, which is a facet under the `created_by` column.
+ * `created_by.uid`, which is a facet under the `created_by` column.
  *
  * This is what keeps the search and filter surfaces from shrinking to the column
  * surface. Gating them on exact column membership alone lost contact-name search

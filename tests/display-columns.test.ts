@@ -28,10 +28,11 @@
  * exactly what a checker that has quietly stopped checking also produces, so
  * each is re-run against a deliberately-broken input and asserted to report it.
  */
-import { assertEquals } from "@std/assert";
+import { assert, assertEquals } from "@std/assert";
 import { z } from "zod";
 
 import {
+  ActorRef,
   firestoreDisplayDefaults,
   getFirestoreColumns,
   getTypesenseColumns,
@@ -39,7 +40,7 @@ import {
   schemas,
   TYPESENSE_ROLLUP_COLUMNS,
 } from "../src/schemas/mod.ts";
-import { buildTypesenseColumns } from "../src/schemas/display-columns.ts";
+import { buildFirestoreColumns, buildTypesenseColumns } from "../src/schemas/display-columns.ts";
 import { typesenseSchemas } from "../src/schemas/typesense/mod.ts";
 import { collectDisplayColumns, collectLeafPaths, enumValues } from "../src/schemas/zod-walk.ts";
 
@@ -600,4 +601,28 @@ Deno.test("companion: collectDisplayColumns still fails closed on an unknown nod
 Deno.test("companion: an unknown collection offers nothing rather than throwing", () => {
   assertEquals(getTypesenseColumns("not-a-collection"), []);
   assertEquals(getFirestoreColumns("not-a-collection"), []);
+});
+
+Deno.test("every ActorRef column renders as an actor, wrapped in nullable or not", () => {
+  // `.meta()` clones the node and shares its shape, so the shape is the identity.
+  const shapeOf = (node: z.ZodType) => node instanceof z.ZodObject ? node.shape : undefined;
+  const wrong: string[] = [];
+  let seen = 0;
+  for (const [keys, schema] of uniqueSchemas()) {
+    const nodes = collectDisplayColumns(schema).columns;
+    for (const col of buildFirestoreColumns(schema)) {
+      const node = nodes.find((c) => c.path === col.key)?.node;
+      const isActor = node !== undefined && shapeOf(node) === shapeOf(ActorRef);
+      if (isActor) seen++;
+      if (isActor !== (col.cell === "actor")) wrong.push(`${keys[0]}:${col.key} is ${col.cell}`);
+    }
+  }
+  assert(shapeOf(ActorRef) !== undefined && seen > 50, `only ${seen} actor columns found`);
+  assertEquals(wrong, []);
+  // Declared `ActorRef.nullable()…meta(…)`: the wrapper must pass the cell up.
+  for (const key of ["orders", "fulfillments", "purchase-receipts"]) {
+    for (const col of ["created_by", "updated_by"]) {
+      assertEquals(getFirestoreColumns(key).find((c) => c.key === col)?.cell, "actor", `${key}:${col}`);
+    }
+  }
 });

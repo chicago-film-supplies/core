@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { FirestoreId, RoleId } from "./_uid.ts";
 import { chicagoInstant } from "./_datetime.ts";
+import { type ActorKind, ActorKindEnum } from "./activity.ts";
 import {
   Email,
   EmailAddressInput,
@@ -211,9 +212,29 @@ export function roleHistoryIssues(user: RoleHistoryFields): { path: (string | nu
   return issues;
 }
 
-/** Refine adapter for {@link roleHistoryIssues}. */
-function checkUserRoles(user: User, ctx: z.RefinementCtx): void {
-  for (const issue of roleHistoryIssues(user)) {
+/**
+ * What a bot may not have. A bot is a `users` document so that every actor's uid
+ * resolves to one, but it is nobody's customer login: it holds no role at an
+ * organization node and is linked to no contact, either of which would give it a
+ * customer's access. An absent `kind` is a person.
+ */
+export function botUserIssues(
+  user: Pick<User, "kind" | "organization_roles" | "uid_contact">,
+): { path: (string | number)[]; message: string }[] {
+  if (user.kind === undefined || user.kind === "user") return [];
+  const issues: { path: (string | number)[]; message: string }[] = [];
+  if (user.organization_roles.length > 0) {
+    issues.push({ path: ["organization_roles"], message: "a bot holds no role at an organization" });
+  }
+  if (user.uid_contact) {
+    issues.push({ path: ["uid_contact"], message: "a bot is not linked to a contact" });
+  }
+  return issues;
+}
+
+/** Refine adapter for {@link roleHistoryIssues} and {@link botUserIssues}. */
+function checkUser(user: User, ctx: z.RefinementCtx): void {
+  for (const issue of [...roleHistoryIssues(user), ...botUserIssues(user)]) {
     ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
   }
 }
@@ -226,6 +247,17 @@ export interface User extends NameParts {
   email: string;
   name: string;
   email_verified: boolean;
+  /**
+   * A person, or a bot: a named integration or the actor scripts run as.
+   * Optional until every stored user states it; absent means a person. The
+   * server sets it, and no input schema names it.
+   */
+  kind?: ActorKind;
+  /**
+   * The person's GitHub account, which is how a commit or comment made there is
+   * credited to them. Absent when they have none on record.
+   */
+  github_login?: string;
   uid_contact?: string | null;
   /** The CURRENT global roles — a mirror of the open global windows in {@link role_history}. */
   roles?: string[];
@@ -252,6 +284,9 @@ export interface User extends NameParts {
   updated_at: FirestoreTimestampType;
 }
 
+/** GitHub's own rule for a username: up to 39 letters, digits and hyphens, not starting with a hyphen. */
+const GITHUB_LOGIN = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
+
 /** Zod schema for a full user Firestore document. */
 export const UserSchema: z.ZodType<User> = z.strictObject({
   uid: FirestoreId,
@@ -261,6 +296,8 @@ export const UserSchema: z.ZodType<User> = z.strictObject({
   // Required (no `.default(false)`): the Typesense config declares it so, and a
   // `.default()` never materializes on a write — see the note in `product.ts`.
   email_verified: z.boolean(),
+  kind: ActorKindEnum.optional().meta({ pii: "none", column: true, label: "Kind" }),
+  github_login: z.string().regex(GITHUB_LOGIN, "Must be a GitHub username").optional().meta({ pii: "mask" }),
   uid_contact: FirestoreId.nullable().optional(),
   // Role IDS, not free strings — retyped in core#59 so a schema-identity walk
   // can find every carrier of a role name. That walk is what lets the rename
@@ -275,7 +312,7 @@ export const UserSchema: z.ZodType<User> = z.strictObject({
   prefs_typesense: z.record(z.string(), TypesenseDisplayPrefsSchema),
   deleted_at: FirestoreTimestamp.nullable().optional(),
   ...TimestampFields,
-}).superRefine(checkUserRoles).meta({
+}).superRefine(checkUser).meta({
   title: "User",
   collection: "users",
   displayDefaults: {

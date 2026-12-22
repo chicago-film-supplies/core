@@ -126,7 +126,7 @@ function cowriteRulesFor(
         {
           source: [],
           target: ["created_by"],
-          transform: "ActorRef of acting user from session ({uid, name})",
+          transform: "ActorRef of acting user from session ({uid, client?})",
         },
         { source: [], target: ["title"], transform: "null — default thread" },
         { source: [], target: ["comment_count"], transform: "0" },
