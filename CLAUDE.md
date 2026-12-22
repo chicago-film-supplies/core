@@ -475,7 +475,8 @@ halves moved by different amounts and no arithmetic on the old numbers reaches t
   is where 6 of the 41 → 47 movement came from.
 
 Also deliberately loose, and not carve-outs from this rule so much as different questions:
-`ActorRef.uid` (free-form historical actors), and the polymorphic `DocSource.uid` / `UidNameRef.uid`.
+the polymorphic `DocSource.uid` / `UidNameRef.uid`, and `ActorRefInput.uid`, because a queued task
+that does not parse is dropped. (`ActorRef.uid` is a `FirestoreId`: every bot is a user.)
 
 🔴 **A field named something other than `uid` is INVISIBLE to the drift guard.**
 `assertValidForWrite` / `assertValidPatch` in api-cloudrun read `doc.uid` and compare it to `ref.id`;

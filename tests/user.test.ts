@@ -5,6 +5,7 @@ import { mockTimestamp } from "./helpers/timestamp.ts";
 const base = {
   uid: "testuser100000000000",
   email: "test@example.com",
+  kind: "user",
   first_name: "Alex",
   // Present-and-null, never absent — required and nullable as of core#84.
   middle_name: null,
@@ -248,11 +249,13 @@ Deno.test("UpdateUserInput accepts pronunciation only", () => {
   assertEquals(result.success, true);
 });
 
-Deno.test("UserSchema: kind and github_login are optional, and a stated one is checked", () => {
+Deno.test("UserSchema: kind is required, github_login optional, and a stated one is checked", () => {
   for (const kind of ["user", "integration", "script"]) {
     assertEquals(UserSchema.safeParse({ ...base, kind }).success, true, kind);
   }
   assertEquals(UserSchema.safeParse({ ...base, kind: "bot" }).success, false);
+  const { kind: _kind, ...kindless } = base;
+  assertEquals(UserSchema.safeParse(kindless).error?.issues.map((i) => i.path), [["kind"]]);
   assertEquals(UserSchema.safeParse({ ...base, github_login: "some-login1" }).success, true);
   for (const github_login of ["", "-lead", "has space", "github:some-login", "a".repeat(40)]) {
     assertEquals(UserSchema.safeParse({ ...base, github_login }).success, false, github_login);
@@ -289,7 +292,6 @@ Deno.test("UserSchema: a bot holds no contact and no organization role; a person
     assertEquals(paths({ kind, uid_contact: null }), [], kind);
   }
   assertEquals(paths({ kind: "user", ...linked, ...atNode }), []);
-  assertEquals(paths({ ...linked, ...atNode }), [], "an absent kind is a person");
 });
 
 Deno.test("UpdateUserInput cannot name kind or github_login", () => {

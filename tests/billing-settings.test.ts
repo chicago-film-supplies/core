@@ -1,8 +1,9 @@
 import { assertEquals } from "@std/assert";
 import { BillingSettingsSchema, UpdateBillingSettingsInputSchema } from "../src/schemas/billing-settings.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
+import { fid } from "./helpers/ids.ts";
 
-const actor = { uid: "manager-bot" };
+const actor = { uid: fid("botManager") };
 const CLEANING = "bPBfovL4xymy9ungfn1S";
 const MAINTENANCE = "1Fbk1xG7huV9we7qMSbo";
 

@@ -19342,7 +19342,7 @@ interface User {
   email: string;
   name: string;
   email_verified: boolean;
-  kind?: ActorKind;
+  kind: ActorKind;
   github_login?: string;
   uid_contact?: string | null;
   roles?: string[];
@@ -37497,7 +37497,7 @@ interface User {
   email: string;
   name: string;
   email_verified: boolean;
-  kind?: ActorKind;
+  kind: ActorKind;
   github_login?: string;
   uid_contact?: string | null;
   roles?: string[];
@@ -37527,7 +37527,7 @@ const UserSchema: z.ZodType<User>;
 What a bot may not have. A bot is a `users` document so that every actor's uid
 resolves to one, but it is nobody's customer login: it holds no role at an
 organization node and is linked to no contact, either of which would give it a
-customer's access. An absent `kind` is a person.
+customer's access.
 
 ### `roleHistoryIssues(user: RoleHistoryFields): typeLiteral[]`
 

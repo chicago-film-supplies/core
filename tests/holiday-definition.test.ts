@@ -5,8 +5,9 @@ import {
   UpdateHolidayDefinitionInput,
 } from "../src/schemas/holiday-definition.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
+import { fid } from "./helpers/ids.ts";
 
-const actor = { uid: "manager-bot" };
+const actor = { uid: fid("botManager") };
 const meta = {
   active: true,
   version: 0,

@@ -216,12 +216,12 @@ export function roleHistoryIssues(user: RoleHistoryFields): { path: (string | nu
  * What a bot may not have. A bot is a `users` document so that every actor's uid
  * resolves to one, but it is nobody's customer login: it holds no role at an
  * organization node and is linked to no contact, either of which would give it a
- * customer's access. An absent `kind` is a person.
+ * customer's access.
  */
 export function botUserIssues(
   user: Pick<User, "kind" | "organization_roles" | "uid_contact">,
 ): { path: (string | number)[]; message: string }[] {
-  if (user.kind === undefined || user.kind === "user") return [];
+  if (user.kind === "user") return [];
   const issues: { path: (string | number)[]; message: string }[] = [];
   if (user.organization_roles.length > 0) {
     issues.push({ path: ["organization_roles"], message: "a bot holds no role at an organization" });
@@ -249,10 +249,9 @@ export interface User extends NameParts {
   email_verified: boolean;
   /**
    * A person, or a bot: a named integration or the actor scripts run as.
-   * Optional until every stored user states it; absent means a person. The
-   * server sets it, and no input schema names it.
+   * The server sets it, and no input schema names it.
    */
-  kind?: ActorKind;
+  kind: ActorKind;
   /**
    * The person's GitHub account, which is how a commit or comment made there is
    * credited to them. Absent when they have none on record.
@@ -296,7 +295,7 @@ export const UserSchema: z.ZodType<User> = z.strictObject({
   // Required (no `.default(false)`): the Typesense config declares it so, and a
   // `.default()` never materializes on a write — see the note in `product.ts`.
   email_verified: z.boolean(),
-  kind: ActorKindEnum.optional().meta({ pii: "none", column: true, label: "Kind" }),
+  kind: ActorKindEnum.meta({ pii: "none", column: true, label: "Kind" }),
   github_login: z.string().regex(GITHUB_LOGIN, "Must be a GitHub username").optional().meta({ pii: "mask" }),
   uid_contact: FirestoreId.nullable().optional(),
   // Role IDS, not free strings — retyped in core#59 so a schema-identity walk

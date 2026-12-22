@@ -13,6 +13,7 @@ const N2 = "testorgnode200000000";
 const user = (over: Record<string, unknown> = {}) => ({
   uid: "testuser100000000000",
   email: "a@example.com",
+  kind: "user",
   first_name: "A",
   middle_name: null,
   last_name: null,

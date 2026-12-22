@@ -7,6 +7,7 @@ import {
   ActorRef,
   ActorRefInput,
   CommentSchema,
+  FeedActor,
   InvoiceSchema,
   McpOAuthCodeSchema,
   type McpOAuthPermissionEnd,
@@ -15,10 +16,12 @@ import {
 } from "../src/schemas/mod.ts";
 import { MovementSessionSchema } from "../src/schemas/movement-session.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
+import { fid } from "./helpers/ids.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
-const person = { uid: "u1" };
-const NAMED = { uid: "u1", name: "Pat Example" };
+const PAT = fid("pat");
+const person = { uid: PAT };
+const NAMED = { uid: PAT, name: "Pat Example" };
 
 Deno.test("ActorRef: a person alone, and a person through an app", () => {
   assert(ActorRef.safeParse(person).success);
@@ -92,8 +95,15 @@ Deno.test("ActorRef: a name is refused, and so is any other key", () => {
     return r.error?.issues.map((i) => (i.code === "unrecognized_keys" ? i.keys : i.code));
   };
   assertEquals(refused(NAMED), [["name"]]);
-  assertEquals(refused({ uid: "u1", email: "a@b.co" }), [["email"]]);
-  assertEquals(refused({ uid: "" }), ["too_small"]);
+  assertEquals(refused({ ...person, email: "a@b.co" }), [["email"]]);
+});
+
+Deno.test("an actor's uid is a user's document id, and no label", () => {
+  for (const uid of ["", "migration-bot", "github:octocat", "test-user"]) {
+    assertEquals(ActorRef.safeParse({ uid }).error?.issues.map((i) => i.path), [["uid"]], uid);
+    assertEquals(FeedActor.safeParse({ kind: "script", uid, uid_contact: null }).error?.issues.map((i) => i.path), [["uid"]], uid);
+  }
+  assert(FeedActor.safeParse({ kind: "script", uid: PAT, uid_contact: null }).success);
 });
 
 Deno.test("a stored actor's name is refused wherever the actor sits: a field, an array and a map", () => {
@@ -127,16 +137,17 @@ Deno.test("ActorRefInput: a name and any unknown key are dropped, never refused"
   // would lose a void that waited in the queue.
   assertEquals(
     ActorRefInput.parse({ ...NAMED, extra: 1, client: { client_id: "mcp-1", name: "Claude", scope: "x" } }),
-    { uid: "u1", client: { client_id: "mcp-1", name: "Claude" } },
+    { uid: PAT, client: { client_id: "mcp-1", name: "Claude" } },
   );
-  assertEquals(ActorRefInput.parse({ uid: "u1" }), { uid: "u1" });
+  assertEquals(ActorRefInput.parse(person), person);
   assertEquals(ActorRefInput.safeParse({ name: "Pat Example" }).success, false);
 });
 
 Deno.test("MovementSession: the session names who did it, and carries no client", () => {
   const session = getTestDoc(MovementSessionSchema);
   const parse = (created_by: unknown) => MovementSessionSchema.safeParse({ ...session, created_by }).success;
-  assertEquals(parse({ uid: "migration-bot", name: "Migration Bot" }), true);
-  assertEquals(parse({ uid: "migration-bot" }), false);
+  assertEquals(parse(NAMED), true);
+  assertEquals(parse(person), false);
+  assertEquals(parse({ ...NAMED, uid: "migration-bot" }), false);
   assertEquals(parse({ ...NAMED, client: { client_id: "mcp-1", name: "Claude" } }), false);
 });

@@ -2,8 +2,9 @@ import { assertEquals } from "@std/assert";
 import { TaxCatalogStampSchema } from "../src/schemas/tax-catalog-stamp.ts";
 import { schemas, TaxCatalogStampSchema as Exported } from "../src/schemas/mod.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
+import { fid } from "./helpers/ids.ts";
 
-const actor = { uid: "manager-bot" };
+const actor = { uid: fid("botManager") };
 const stamp = {
   uid: "tax-catalog",
   version: 1,

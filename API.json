@@ -8883,7 +8883,7 @@
         {
           "kind": "interface",
           "name": "User",
-          "declaration": "interface User {\n  uid: string;\n  email: string;\n  name: string;\n  email_verified: boolean;\n  kind?: ActorKind;\n  github_login?: string;\n  uid_contact?: string | null;\n  roles?: string[];\n  role_history: RoleWindowType[];\n  organization_roles: OrganizationRoleEntryType[];\n  query_by_roles: string[];\n  token_version?: number;\n  version: number;\n  prefs_firestore: Record<string, FirestoreDisplayPrefs>;\n  prefs_typesense: Record<string, TypesenseDisplayPrefs>;\n  deleted_at?: FirestoreTimestampType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface User {\n  uid: string;\n  email: string;\n  name: string;\n  email_verified: boolean;\n  kind: ActorKind;\n  github_login?: string;\n  uid_contact?: string | null;\n  roles?: string[];\n  role_history: RoleWindowType[];\n  organization_roles: OrganizationRoleEntryType[];\n  query_by_roles: string[];\n  token_version?: number;\n  version: number;\n  prefs_firestore: Record<string, FirestoreDisplayPrefs>;\n  prefs_typesense: Record<string, TypesenseDisplayPrefs>;\n  deleted_at?: FirestoreTimestampType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full user document schema (Firestore document shape)."
         },
         {
@@ -18113,7 +18113,7 @@
         {
           "kind": "interface",
           "name": "User",
-          "declaration": "interface User {\n  uid: string;\n  email: string;\n  name: string;\n  email_verified: boolean;\n  kind?: ActorKind;\n  github_login?: string;\n  uid_contact?: string | null;\n  roles?: string[];\n  role_history: RoleWindowType[];\n  organization_roles: OrganizationRoleEntryType[];\n  query_by_roles: string[];\n  token_version?: number;\n  version: number;\n  prefs_firestore: Record<string, FirestoreDisplayPrefs>;\n  prefs_typesense: Record<string, TypesenseDisplayPrefs>;\n  deleted_at?: FirestoreTimestampType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface User {\n  uid: string;\n  email: string;\n  name: string;\n  email_verified: boolean;\n  kind: ActorKind;\n  github_login?: string;\n  uid_contact?: string | null;\n  roles?: string[];\n  role_history: RoleWindowType[];\n  organization_roles: OrganizationRoleEntryType[];\n  query_by_roles: string[];\n  token_version?: number;\n  version: number;\n  prefs_firestore: Record<string, FirestoreDisplayPrefs>;\n  prefs_typesense: Record<string, TypesenseDisplayPrefs>;\n  deleted_at?: FirestoreTimestampType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full user document schema (Firestore document shape)."
         },
         {
@@ -18126,7 +18126,7 @@
           "kind": "function",
           "name": "botUserIssues",
           "signature": "botUserIssues(user: Pick<User, \"kind\" | \"organization_roles\" | \"uid_contact\">): typeLiteral[]",
-          "doc": "What a bot may not have. A bot is a `users` document so that every actor's uid\nresolves to one, but it is nobody's customer login: it holds no role at an\norganization node and is linked to no contact, either of which would give it a\ncustomer's access. An absent `kind` is a person.",
+          "doc": "What a bot may not have. A bot is a `users` document so that every actor's uid\nresolves to one, but it is nobody's customer login: it holds no role at an\norganization node and is linked to no contact, either of which would give it a\ncustomer's access.",
           "paramTags": [],
           "returnsTag": null
         },

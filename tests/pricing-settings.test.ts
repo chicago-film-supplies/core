@@ -9,8 +9,9 @@ import { schemas } from "../src/schemas/mod.ts";
 import { defaultPriceFormulaFor } from "../src/utils/price-formulas.ts";
 import { FIXED, VISION } from "./helpers/formulas.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
+import { fid } from "./helpers/ids.ts";
 
-const actor = { uid: "manager-bot" };
+const actor = { uid: fid("botManager") };
 const defaults = {
   rental: VISION.uid,
   replacement: FIXED.uid,

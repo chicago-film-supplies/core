@@ -175,7 +175,7 @@ export const FEED_ACTIONS: Readonly<Record<FeedAction, FeedActionDefinition>> = 
 /** Who did it. No name: see this module's header. */
 export interface FeedActorType {
   kind: ActorKind;
-  /** The user (or bot slug, for an integration or script) answerable for it. */
+  /** The user answerable for it: a person, or a bot. */
   uid: string;
   /** The contact the user's login is linked to, when there is one. */
   uid_contact: string | null;
@@ -186,8 +186,7 @@ export interface FeedActorType {
 /** Zod schema for {@link FeedActorType}. */
 export const FeedActor: z.ZodType<FeedActorType> = z.strictObject({
   kind: ActorKindEnum.meta({ column: true, label: "Actor Kind" }),
-  // Free-form as `ActorRef.uid` is: a bot slug or script name is not a document id.
-  uid: z.string().min(1).max(200),
+  uid: FirestoreId,
   uid_contact: FirestoreId.nullable(),
   client: z.strictObject({
     client_id: z.string().min(1),

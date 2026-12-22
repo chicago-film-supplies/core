@@ -36,7 +36,7 @@ const OOS1 = fid("record1");
 
 const NOW: TestDocOptionsWithNow = { now: mockTimestamp };
 const UUID = "0b6c5f3e-7a2d-4c1e-9f8a-3d2b1c0e9f8a";
-const ACTOR = { uid: "u1" };
+const ACTOR = { uid: "userOne0000000000000" };
 
 function issues(result: { success: boolean; error?: { issues: { message: string; path: PropertyKey[] }[] } }) {
   return result.success ? [] : result.error!.issues.map((i) => `${i.path.join(".")}: ${i.message}`);

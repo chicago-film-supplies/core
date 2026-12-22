@@ -1097,10 +1097,8 @@ const ActorClientObject = z.strictObject({
 
 /** Zod schema for an actor reference. */
 export const ActorRef: z.ZodType<ActorRefType> = z.strictObject({
-  // Free-form for now: a user's id, or an older bot slug or script label. A
-  // later beta narrows it to a document id, once every stored label is swapped
-  // for its bot's user.
-  uid: z.string().min(1),
+  // Always a `users/{uid}`: a person's, or a bot's, which is a user too.
+  uid: FirestoreId,
   client: ActorClientObject.optional(),
   // Declared once, as `Phone` declares its own, because the renderer cannot tell
   // an actor from its shape: `{ uid, client }` names no person.

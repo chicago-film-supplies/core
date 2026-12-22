@@ -18,8 +18,8 @@
  * | `OutOfServiceId` | `FirestoreId \| MovementId`              | `out-of-service.uid` — TWO populations, see below |
  * | `UnitId`         | `unit-{number}`                         | `units.uid`, and `MovementUnit.uid_unit` — derived from the unit number, see below |
  *
- * Carve-outs that intentionally stay looser: `ActorRef.uid` (free-form
- * historical actors — see `schemas/common.ts`), `DocSource.uid` / `UidNameRef.uid`
+ * Carve-outs that intentionally stay looser: `ActorRefInput.uid` (a
+ * queued task — see `schemas/common.ts`), `DocSource.uid` / `UidNameRef.uid`
  * (polymorphic), divider-item `uid` (native `z.uuid()`), and third-party
  * UUIDs (`xero_id`).
  *

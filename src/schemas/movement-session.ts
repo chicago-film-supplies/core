@@ -223,7 +223,7 @@ export const MovementSessionSchema: z.ZodType<MovementSession> = z.strictObject(
   types: z.array(MovementTypeEnum).default([]),
   numbers: z.array(z.int()).default([]),
   quantity: z.int(),
-  created_by: z.strictObject({ uid: z.string().min(1), name: NameField }),
+  created_by: z.strictObject({ uid: FirestoreId, name: NameField }),
   orders: z.array(MovementSessionOrderRefSchema).default([]),
   organization: z.strictObject({
     uid: FirestoreId.nullable(),
