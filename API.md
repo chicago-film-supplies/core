@@ -3456,6 +3456,7 @@ Input for POST /cards.
 
 ```ts
 interface CreateCardInputType {
+  uid?: string;
   uid_list: string;
   subject: string;
   status?: CardStatus;
@@ -3487,6 +3488,7 @@ Input for POST /comments.
 
 ```ts
 interface CreateCommentInputType {
+  uid?: string;
   uid_thread: string;
   body: CommentBodyJson;
   body_text: string;
@@ -3677,6 +3679,7 @@ Input for POST /lists.
 
 ```ts
 interface CreateListInputType {
+  uid?: string;
   name: string;
   description?: string;
   icon?: string | null;
@@ -4003,6 +4006,7 @@ Input for POST /recurrences.
 
 ```ts
 interface CreateRecurrenceInputType {
+  uid?: string;
   uid_list: string;
   status?: RecurrenceStatus;
   rule: RecurrenceRuleType;
@@ -9125,6 +9129,7 @@ interface McpOAuthCode {
   client_id: string;
   scope: string;
   permissions?: string[];
+  permission_ends?: McpOAuthPermissionEnd[];
   redirect_uri: string;
   code_challenge: string;
   code_challenge_method: "S256";
@@ -9142,6 +9147,17 @@ Zod schema for McpOAuthCode.
 const McpOAuthCodeSchema: z.ZodType<McpOAuthCode>;
 ```
 
+### `McpOAuthPermissionEnd`
+
+When one permission in a token's `permissions` stops counting.
+
+```ts
+interface McpOAuthPermissionEnd {
+  permission: string;
+  ends_at: number;
+}
+```
+
 ### `McpOAuthToken`
 
 An opaque access token (stored under sha256(token)).
@@ -9152,6 +9168,7 @@ interface McpOAuthToken {
   client_id: string;
   scope: string;
   permissions?: string[];
+  permission_ends?: McpOAuthPermissionEnd[];
   resource?: string;
   client_name?: string;
   created_at: number;
@@ -26811,6 +26828,7 @@ Input for POST /cards.
 
 ```ts
 interface CreateCardInputType {
+  uid?: string;
   uid_list: string;
   subject: string;
   status?: CardStatus;
@@ -28305,6 +28323,7 @@ Input for POST /lists.
 
 ```ts
 interface CreateListInputType {
+  uid?: string;
   name: string;
   description?: string;
   icon?: string | null;
@@ -34534,6 +34553,7 @@ Input for POST /recurrences.
 
 ```ts
 interface CreateRecurrenceInputType {
+  uid?: string;
   uid_list: string;
   status?: RecurrenceStatus;
   rule: RecurrenceRuleType;
@@ -40933,7 +40953,7 @@ type McpToolOutcome = indexedAccess;
 Msg literals this archetype absorbs.
 
 ```ts
-const OAUTH_EVENT_MSGS: "oauth_401_retry" | "oauth_alert_email_failed" | "oauth_refresh_attempt" | "oauth_refresh_chain_broken" | "oauth_refresh_failed_response" | "oauth_refresh_scheduled" | "oauth_refresh_stale_task" | "oauth_token_exchanged" | "oauth_token_expired_refreshing" | "oauth_token_refresh_skipped" | "oauth_token_refreshed" | "oauth_token_response" | "mcp_oauth_authorize_staged" | "mcp_oauth_client_registered" | "mcp_oauth_client_rejected" | "mcp_oauth_code_consume_failed" | "mcp_oauth_consent_approved" | "mcp_oauth_consent_denied" | "mcp_oauth_scope_denied" | "mcp_oauth_token_expired" | "mcp_oauth_token_invalid" | "mcp_oauth_token_minted" | "mcp_oauth_token_revoked" | "mcp_oauth_user_missing" | "token_refresh_failed" | "xero_token_exchange_failed"[];
+const OAUTH_EVENT_MSGS: "oauth_401_retry" | "oauth_alert_email_failed" | "oauth_refresh_attempt" | "oauth_refresh_chain_broken" | "oauth_refresh_failed_response" | "oauth_refresh_scheduled" | "oauth_refresh_stale_task" | "oauth_token_exchanged" | "oauth_token_expired_refreshing" | "oauth_token_refresh_skipped" | "oauth_token_refreshed" | "oauth_token_response" | "mcp_oauth_authorize_staged" | "mcp_oauth_client_registered" | "mcp_oauth_client_rejected" | "mcp_oauth_code_consume_failed" | "mcp_oauth_consent_approved" | "mcp_oauth_consent_denied" | "mcp_oauth_grants_changed" | "mcp_oauth_scope_denied" | "mcp_oauth_token_expired" | "mcp_oauth_token_invalid" | "mcp_oauth_token_minted" | "mcp_oauth_token_revoked" | "mcp_oauth_user_missing" | "token_refresh_failed" | "xero_token_exchange_failed"[];
 ```
 
 ### `OAuthEventLogRecord`
@@ -42570,6 +42590,7 @@ Input for POST /comments.
 
 ```ts
 interface CreateCommentInputType {
+  uid?: string;
   uid_thread: string;
   body: CommentBodyJson;
   body_text: string;

@@ -201,3 +201,19 @@ Deno.test("UpdateRecurrenceInput rejects missing version", () => {
     false,
   );
 });
+
+Deno.test("CreateRecurrenceInput: uid is optional, and a malformed one is refused", () => {
+  const input = {
+    uid_list: "list1000000000000000",
+    rule: validRule,
+    active_from: "2026-04-21",
+    prototype: { subject: "Weekly shoot" },
+  };
+  const uid = "aB3dE5gH7jK9mN1pQ3rT";
+  assertEquals(CreateRecurrenceInput.parse(input).uid, undefined);
+  assertEquals(CreateRecurrenceInput.parse({ ...input, uid }).uid, uid);
+  for (const bad of ["", "too-short", null]) {
+    const result = CreateRecurrenceInput.safeParse({ ...input, uid: bad });
+    assertEquals(result.error?.issues.map((i) => i.path), [["uid"]], String(bad));
+  }
+});

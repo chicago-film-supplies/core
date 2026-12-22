@@ -36,6 +36,8 @@ export const OAUTH_EVENT_MSGS = [
   "mcp_oauth_code_consume_failed",
   "mcp_oauth_consent_approved",
   "mcp_oauth_consent_denied",
+  /** A person changed what a connected app may do, without signing it in again. */
+  "mcp_oauth_grants_changed",
   "mcp_oauth_scope_denied",
   /** A token that was good and has passed its 30 days. The app must sign in again. */
   "mcp_oauth_token_expired",

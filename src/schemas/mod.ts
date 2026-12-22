@@ -1728,6 +1728,7 @@ export {
   type McpOAuthClient,
   type McpOAuthAuthorizeRequest,
   type McpOAuthCode,
+  type McpOAuthPermissionEnd,
   type McpOAuthToken,
 } from "./mcp-oauth.ts";
 

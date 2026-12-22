@@ -177,3 +177,14 @@ Deno.test("CommentReactionInput rejects unknown action", () => {
     false,
   );
 });
+
+Deno.test("CreateCommentInput: uid is optional, and a malformed one is refused", () => {
+  const input = { uid_thread: "thread10000000000000", body: tiptapBody, body_text: "Hello" };
+  const uid = "aB3dE5gH7jK9mN1pQ3rT";
+  assertEquals(CreateCommentInput.parse(input).uid, undefined);
+  assertEquals(CreateCommentInput.parse({ ...input, uid }).uid, uid);
+  for (const bad of ["", "too-short", null]) {
+    const result = CreateCommentInput.safeParse({ ...input, uid: bad });
+    assertEquals(result.error?.issues.map((i) => i.path), [["uid"]], String(bad));
+  }
+});

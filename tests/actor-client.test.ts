@@ -2,7 +2,7 @@
  * The connected app on an actor, and what a token may carry.
  */
 import { assert, assertEquals } from "@std/assert";
-import { ActorRef, ActorRefInput, McpOAuthTokenSchema } from "../src/schemas/mod.ts";
+import { ActorRef, ActorRefInput, McpOAuthCodeSchema, type McpOAuthPermissionEnd, McpOAuthTokenSchema } from "../src/schemas/mod.ts";
 import { MovementSessionSchema } from "../src/schemas/movement-session.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
 
@@ -40,6 +40,38 @@ Deno.test("McpOAuthToken: a token minted before these fields still parses", () =
   // A permission that has since been retired must not make the token unreadable.
   assert(McpOAuthTokenSchema.safeParse({ ...stored, permissions: ["a.retired.permission"] }).success);
   assertEquals(McpOAuthTokenSchema.safeParse({ ...stored, resource: "not a url" }).success, false);
+});
+
+Deno.test("McpOAuthToken and McpOAuthCode: permission_ends is optional, and each entry is strict", () => {
+  const token = {
+    user_uid: "u1",
+    client_id: "mcp-1",
+    scope: "mcp:cfs",
+    permissions: ["orders.update"],
+    created_at: 1,
+    expiresAt: { seconds: 1, nanoseconds: 0 },
+  };
+  const code = {
+    ...token,
+    redirect_uri: "https://example.com/callback",
+    code_challenge: "challenge",
+    code_challenge_method: "S256",
+  };
+  const end: McpOAuthPermissionEnd = { permission: "orders.update", ends_at: 1_800_000_000_000 };
+
+  for (const [schema, stored] of [[McpOAuthTokenSchema, token], [McpOAuthCodeSchema, code]] as const) {
+    const issues = (entry: unknown) =>
+      schema.safeParse({ ...stored, permission_ends: [entry] }).error?.issues.map((i) => [i.code, i.path]);
+
+    assertEquals(schema.parse(stored).permission_ends, undefined);
+    assertEquals(schema.parse({ ...stored, permission_ends: [end] }).permission_ends, [end]);
+    // A permission that has since been retired must not make the token unreadable.
+    assertEquals(issues({ ...end, permission: "a.retired.permission" }), undefined);
+
+    assertEquals(issues({ ...end, extra: 1 }), [["unrecognized_keys", ["permission_ends", 0]]]);
+    assertEquals(issues({ ...end, ends_at: "2026-12-22" }), [["invalid_type", ["permission_ends", 0, "ends_at"]]]);
+    assertEquals(issues({ permission: end.permission }), [["invalid_type", ["permission_ends", 0, "ends_at"]]]);
+  }
 });
 
 Deno.test("ActorRef: the name is optional, and still accepted while stored documents carry one", () => {

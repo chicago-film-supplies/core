@@ -10,7 +10,7 @@
  * synced to Typesense — the manager loads them once into a store.
  */
 import { z } from "zod";
-import { ListId } from "./_uid.ts";
+import { FirestoreId, ListId } from "./_uid.ts";
 import {
   ActorRef,
   type ActorRefType,
@@ -89,6 +89,12 @@ export const ListSchema: z.ZodType<List> = z.strictObject({
 
 /** Input for POST /lists. */
 export interface CreateListInputType {
+  /**
+   * The new document's id, chosen by the caller, so that a retry with the same
+   * uid is refused instead of creating a second list.
+   * Absent: the API mints one. A system list's slug is not accepted.
+   */
+  uid?: string;
   name: string;
   description?: string;
   icon?: string | null;
@@ -99,6 +105,7 @@ export interface CreateListInputType {
 
 /** Zod schema for creating a list. */
 export const CreateListInput: z.ZodType<CreateListInputType> = z.object({
+  uid: FirestoreId.optional(),
   name: z.string().min(1).max(80).meta({ pii: "none" }),
   description: z.string().max(500).meta({ pii: "none" }).optional(),
   icon: z.string().max(64).nullable().optional(),

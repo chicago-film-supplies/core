@@ -567,3 +567,19 @@ Deno.test("purchaseCardDue: an exchange leg's booking is due with its PARENT leg
   ];
   assertEquals(purchaseCardDue({ destinations }, [booking({ leg: PX, ordered: 1, received: 1 })]), parentEnd);
 });
+
+Deno.test("CreateCardInput: uid is optional, and a malformed one is refused", () => {
+  const input = { uid_list: "list1000000000000000", subject: "Buy tape" };
+  const uid = "aB3dE5gH7jK9mN1pQ3rT";
+  assertEquals(CreateCardInput.parse(input).uid, undefined);
+  assertEquals(CreateCardInput.parse({ ...input, uid }).uid, uid);
+  for (const bad of [
+    "",
+    "too-short",
+    null,
+    "order100000000000000:3f1c9b2e-5d4a-4c7b-9e18-2a6f0d3b7c51:start",
+  ]) {
+    const result = CreateCardInput.safeParse({ ...input, uid: bad });
+    assertEquals(result.error?.issues.map((i) => i.path), [["uid"]], String(bad));
+  }
+});

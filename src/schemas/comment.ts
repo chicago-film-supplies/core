@@ -125,6 +125,12 @@ export const CommentSchema: z.ZodType<Comment> = z.strictObject({
 
 /** Input for POST /comments. */
 export interface CreateCommentInputType {
+  /**
+   * The new document's id, chosen by the caller, so that a retry with the same
+   * uid is refused instead of creating a second comment.
+   * Absent: the API mints one.
+   */
+  uid?: string;
   uid_thread: string;
   body: CommentBodyJson;
   body_text: string;
@@ -132,6 +138,7 @@ export interface CreateCommentInputType {
 
 /** Zod schema for creating a comment. */
 export const CreateCommentInput: z.ZodType<CreateCommentInputType> = z.object({
+  uid: FirestoreId.optional(),
   uid_thread: ThreadId,
   body: CommentBody,
   body_text: z.string().min(1).max(10000).meta({ pii: "mask" }),

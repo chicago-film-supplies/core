@@ -261,6 +261,12 @@ export const RecurrenceSchema: z.ZodType<Recurrence> = z.strictObject({
 
 /** Input for POST /recurrences. */
 export interface CreateRecurrenceInputType {
+  /**
+   * The new document's id, chosen by the caller, so that a retry with the same
+   * uid is refused instead of creating a second recurrence and its cards.
+   * Absent: the API mints one.
+   */
+  uid?: string;
   uid_list: string;
   status?: RecurrenceStatus;
   rule: RecurrenceRuleType;
@@ -283,6 +289,7 @@ export interface CreateRecurrenceInputType {
 /** Zod schema for creating a recurrence. */
 export const CreateRecurrenceInput: z.ZodType<CreateRecurrenceInputType> = z
   .object({
+    uid: FirestoreId.optional(),
     uid_list: ListId,
     status: RecurrenceStatusEnum.optional(),
     rule: RecurrenceRule,

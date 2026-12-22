@@ -661,6 +661,12 @@ export const CardSchema: z.ZodType<Card> = z.strictObject({
 
 /** Input for POST /cards. */
 export interface CreateCardInputType {
+  /**
+   * The new document's id, chosen by the caller, so that a retry with the same
+   * uid is refused instead of creating a second card.
+   * Absent: the API mints one. An event card's composite id is server-minted and not accepted.
+   */
+  uid?: string;
   uid_list: string;
   subject: string;
   status?: CardStatus;
@@ -679,6 +685,7 @@ export interface CreateCardInputType {
 
 /** Zod schema for creating a card. */
 export const CreateCardInput: z.ZodType<CreateCardInputType> = z.object({
+  uid: FirestoreId.optional(),
   uid_list: ListId,
   subject: z.string().min(1).max(200).meta({ pii: "mask" }),
   status: CardStatusEnum.optional(),

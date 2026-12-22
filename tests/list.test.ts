@@ -80,3 +80,14 @@ Deno.test("UpdateListInput accepts locked patch", () => {
   const result = UpdateListInput.safeParse({ locked: ["create_card"], version: 2 });
   assertEquals(result.success, true);
 });
+
+Deno.test("CreateListInput: uid is optional, and a malformed one is refused", () => {
+  const input = { name: "To do" };
+  const uid = "aB3dE5gH7jK9mN1pQ3rT";
+  assertEquals(CreateListInput.parse(input).uid, undefined);
+  assertEquals(CreateListInput.parse({ ...input, uid }).uid, uid);
+  for (const bad of ["", "in-store", null]) {
+    const result = CreateListInput.safeParse({ ...input, uid: bad });
+    assertEquals(result.error?.issues.map((i) => i.path), [["uid"]], String(bad));
+  }
+});

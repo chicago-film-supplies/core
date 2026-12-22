@@ -99,6 +99,18 @@ export const McpOAuthAuthorizeRequestSchema: z.ZodType<McpOAuthAuthorizeRequest>
   },
 });
 
+/** When one permission in a token's `permissions` stops counting. */
+export interface McpOAuthPermissionEnd {
+  permission: string;
+  /** Epoch milliseconds, as `created_at` is. */
+  ends_at: number;
+}
+
+const McpOAuthPermissionEndSchema: z.ZodType<McpOAuthPermissionEnd> = z.strictObject({
+  permission: z.string(),
+  ends_at: z.number(),
+});
+
 /** A single-use authorization code (stored under sha256(code)). */
 export interface McpOAuthCode {
   user_uid: string;
@@ -111,6 +123,8 @@ export interface McpOAuthCode {
    * make a live token unreadable.
    */
   permissions?: string[];
+  /** Permissions that end before the token does. One not named here lasts as long as the token. */
+  permission_ends?: McpOAuthPermissionEnd[];
   redirect_uri: string;
   code_challenge: string;
   code_challenge_method: "S256";
@@ -126,6 +140,7 @@ export const McpOAuthCodeSchema: z.ZodType<McpOAuthCode> = z.strictObject({
   client_id: z.string().meta({ column: true, label: "Client ID" }),
   scope: z.string(),
   permissions: z.array(z.string()).optional(),
+  permission_ends: z.array(McpOAuthPermissionEndSchema).optional(),
   redirect_uri: z.url(),
   code_challenge: z.string(),
   code_challenge_method: z.literal("S256"),
@@ -154,6 +169,8 @@ export interface McpOAuthToken {
    * make a live token unreadable.
    */
   permissions?: string[];
+  /** Permissions that end before the token does. One not named here lasts as long as the token. */
+  permission_ends?: McpOAuthPermissionEnd[];
   /** The MCP endpoint this token is for (RFC 8707). Absent means any its scope allows. */
   resource?: string;
   /** The app's name when the token was minted. Copied onto `ActorRef.client`. */
@@ -168,6 +185,7 @@ export const McpOAuthTokenSchema: z.ZodType<McpOAuthToken> = z.strictObject({
   client_id: z.string().meta({ column: true, label: "Client ID" }),
   scope: z.string(),
   permissions: z.array(z.string()).optional(),
+  permission_ends: z.array(McpOAuthPermissionEndSchema).optional(),
   resource: z.url().optional(),
   client_name: NameField.optional(),
   created_at: z.number(),

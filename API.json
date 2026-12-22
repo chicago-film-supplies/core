@@ -1617,7 +1617,7 @@
         {
           "kind": "interface",
           "name": "CreateCardInputType",
-          "declaration": "interface CreateCardInputType {\n  uid_list: string;\n  subject: string;\n  status?: CardStatus;\n  position?: number;\n  body?: CommentBodyJson | null;\n  body_text?: string;\n  dates?: CardDatesType;\n  all_day?: boolean;\n  destination?: DocDestinationEndpointType | null;\n  organization?: CardOrganizationType | null;\n  sources?: DocSourceType[];\n  attachments?: CardAttachmentType[];\n  uid_assignees?: string[];\n  locked?: CardLockKey[];\n}",
+          "declaration": "interface CreateCardInputType {\n  uid?: string;\n  uid_list: string;\n  subject: string;\n  status?: CardStatus;\n  position?: number;\n  body?: CommentBodyJson | null;\n  body_text?: string;\n  dates?: CardDatesType;\n  all_day?: boolean;\n  destination?: DocDestinationEndpointType | null;\n  organization?: CardOrganizationType | null;\n  sources?: DocSourceType[];\n  attachments?: CardAttachmentType[];\n  uid_assignees?: string[];\n  locked?: CardLockKey[];\n}",
           "doc": "Input for POST /cards."
         },
         {
@@ -1629,7 +1629,7 @@
         {
           "kind": "interface",
           "name": "CreateCommentInputType",
-          "declaration": "interface CreateCommentInputType {\n  uid_thread: string;\n  body: CommentBodyJson;\n  body_text: string;\n}",
+          "declaration": "interface CreateCommentInputType {\n  uid?: string;\n  uid_thread: string;\n  body: CommentBodyJson;\n  body_text: string;\n}",
           "doc": "Input for POST /comments."
         },
         {
@@ -1725,7 +1725,7 @@
         {
           "kind": "interface",
           "name": "CreateListInputType",
-          "declaration": "interface CreateListInputType {\n  name: string;\n  description?: string;\n  icon?: string | null;\n  color?: string | null;\n  position?: number;\n  locked?: ListLockKey[];\n}",
+          "declaration": "interface CreateListInputType {\n  uid?: string;\n  name: string;\n  description?: string;\n  icon?: string | null;\n  color?: string | null;\n  position?: number;\n  locked?: ListLockKey[];\n}",
           "doc": "Input for POST /lists."
         },
         {
@@ -1869,7 +1869,7 @@
         {
           "kind": "interface",
           "name": "CreateRecurrenceInputType",
-          "declaration": "interface CreateRecurrenceInputType {\n  uid_list: string;\n  status?: RecurrenceStatus;\n  rule: RecurrenceRuleType;\n  active_from: string;\n  active_until?: string | null;\n  horizon_days?: number | null;\n  prototype: typeLiteral;\n}",
+          "declaration": "interface CreateRecurrenceInputType {\n  uid?: string;\n  uid_list: string;\n  status?: RecurrenceStatus;\n  rule: RecurrenceRuleType;\n  active_from: string;\n  active_until?: string | null;\n  horizon_days?: number | null;\n  prototype: typeLiteral;\n}",
           "doc": "Input for POST /recurrences."
         },
         {
@@ -4269,7 +4269,7 @@
         {
           "kind": "interface",
           "name": "McpOAuthCode",
-          "declaration": "interface McpOAuthCode {\n  user_uid: string;\n  client_id: string;\n  scope: string;\n  permissions?: string[];\n  redirect_uri: string;\n  code_challenge: string;\n  code_challenge_method: \"S256\";\n  resource?: string;\n  created_at: number;\n  expiresAt: FirestoreTimestampType;\n}",
+          "declaration": "interface McpOAuthCode {\n  user_uid: string;\n  client_id: string;\n  scope: string;\n  permissions?: string[];\n  permission_ends?: McpOAuthPermissionEnd[];\n  redirect_uri: string;\n  code_challenge: string;\n  code_challenge_method: \"S256\";\n  resource?: string;\n  created_at: number;\n  expiresAt: FirestoreTimestampType;\n}",
           "doc": "A single-use authorization code (stored under sha256(code))."
         },
         {
@@ -4280,8 +4280,14 @@
         },
         {
           "kind": "interface",
+          "name": "McpOAuthPermissionEnd",
+          "declaration": "interface McpOAuthPermissionEnd {\n  permission: string;\n  ends_at: number;\n}",
+          "doc": "When one permission in a token's `permissions` stops counting."
+        },
+        {
+          "kind": "interface",
           "name": "McpOAuthToken",
-          "declaration": "interface McpOAuthToken {\n  user_uid: string;\n  client_id: string;\n  scope: string;\n  permissions?: string[];\n  resource?: string;\n  client_name?: string;\n  created_at: number;\n  expiresAt: FirestoreTimestampType;\n}",
+          "declaration": "interface McpOAuthToken {\n  user_uid: string;\n  client_id: string;\n  scope: string;\n  permissions?: string[];\n  permission_ends?: McpOAuthPermissionEnd[];\n  resource?: string;\n  client_name?: string;\n  created_at: number;\n  expiresAt: FirestoreTimestampType;\n}",
           "doc": "An opaque access token (stored under sha256(token))."
         },
         {
@@ -13067,7 +13073,7 @@
         {
           "kind": "interface",
           "name": "CreateCardInputType",
-          "declaration": "interface CreateCardInputType {\n  uid_list: string;\n  subject: string;\n  status?: CardStatus;\n  position?: number;\n  body?: CommentBodyJson | null;\n  body_text?: string;\n  dates?: CardDatesType;\n  all_day?: boolean;\n  destination?: DocDestinationEndpointType | null;\n  organization?: CardOrganizationType | null;\n  sources?: DocSourceType[];\n  attachments?: CardAttachmentType[];\n  uid_assignees?: string[];\n  locked?: CardLockKey[];\n}",
+          "declaration": "interface CreateCardInputType {\n  uid?: string;\n  uid_list: string;\n  subject: string;\n  status?: CardStatus;\n  position?: number;\n  body?: CommentBodyJson | null;\n  body_text?: string;\n  dates?: CardDatesType;\n  all_day?: boolean;\n  destination?: DocDestinationEndpointType | null;\n  organization?: CardOrganizationType | null;\n  sources?: DocSourceType[];\n  attachments?: CardAttachmentType[];\n  uid_assignees?: string[];\n  locked?: CardLockKey[];\n}",
           "doc": "Input for POST /cards."
         },
         {
@@ -13811,7 +13817,7 @@
         {
           "kind": "interface",
           "name": "CreateListInputType",
-          "declaration": "interface CreateListInputType {\n  name: string;\n  description?: string;\n  icon?: string | null;\n  color?: string | null;\n  position?: number;\n  locked?: ListLockKey[];\n}",
+          "declaration": "interface CreateListInputType {\n  uid?: string;\n  name: string;\n  description?: string;\n  icon?: string | null;\n  color?: string | null;\n  position?: number;\n  locked?: ListLockKey[];\n}",
           "doc": "Input for POST /lists."
         },
         {
@@ -16751,7 +16757,7 @@
         {
           "kind": "interface",
           "name": "CreateRecurrenceInputType",
-          "declaration": "interface CreateRecurrenceInputType {\n  uid_list: string;\n  status?: RecurrenceStatus;\n  rule: RecurrenceRuleType;\n  active_from: string;\n  active_until?: string | null;\n  horizon_days?: number | null;\n  prototype: typeLiteral;\n}",
+          "declaration": "interface CreateRecurrenceInputType {\n  uid?: string;\n  uid_list: string;\n  status?: RecurrenceStatus;\n  rule: RecurrenceRuleType;\n  active_from: string;\n  active_until?: string | null;\n  horizon_days?: number | null;\n  prototype: typeLiteral;\n}",
           "doc": "Input for POST /recurrences."
         },
         {
@@ -19428,7 +19434,7 @@
         {
           "kind": "variable",
           "name": "OAUTH_EVENT_MSGS",
-          "declaration": "const OAUTH_EVENT_MSGS: \"oauth_401_retry\" | \"oauth_alert_email_failed\" | \"oauth_refresh_attempt\" | \"oauth_refresh_chain_broken\" | \"oauth_refresh_failed_response\" | \"oauth_refresh_scheduled\" | \"oauth_refresh_stale_task\" | \"oauth_token_exchanged\" | \"oauth_token_expired_refreshing\" | \"oauth_token_refresh_skipped\" | \"oauth_token_refreshed\" | \"oauth_token_response\" | \"mcp_oauth_authorize_staged\" | \"mcp_oauth_client_registered\" | \"mcp_oauth_client_rejected\" | \"mcp_oauth_code_consume_failed\" | \"mcp_oauth_consent_approved\" | \"mcp_oauth_consent_denied\" | \"mcp_oauth_scope_denied\" | \"mcp_oauth_token_expired\" | \"mcp_oauth_token_invalid\" | \"mcp_oauth_token_minted\" | \"mcp_oauth_token_revoked\" | \"mcp_oauth_user_missing\" | \"token_refresh_failed\" | \"xero_token_exchange_failed\"[];",
+          "declaration": "const OAUTH_EVENT_MSGS: \"oauth_401_retry\" | \"oauth_alert_email_failed\" | \"oauth_refresh_attempt\" | \"oauth_refresh_chain_broken\" | \"oauth_refresh_failed_response\" | \"oauth_refresh_scheduled\" | \"oauth_refresh_stale_task\" | \"oauth_token_exchanged\" | \"oauth_token_expired_refreshing\" | \"oauth_token_refresh_skipped\" | \"oauth_token_refreshed\" | \"oauth_token_response\" | \"mcp_oauth_authorize_staged\" | \"mcp_oauth_client_registered\" | \"mcp_oauth_client_rejected\" | \"mcp_oauth_code_consume_failed\" | \"mcp_oauth_consent_approved\" | \"mcp_oauth_consent_denied\" | \"mcp_oauth_grants_changed\" | \"mcp_oauth_scope_denied\" | \"mcp_oauth_token_expired\" | \"mcp_oauth_token_invalid\" | \"mcp_oauth_token_minted\" | \"mcp_oauth_token_revoked\" | \"mcp_oauth_user_missing\" | \"token_refresh_failed\" | \"xero_token_exchange_failed\"[];",
           "doc": "Msg literals this archetype absorbs."
         },
         {
@@ -20242,7 +20248,7 @@
         {
           "kind": "interface",
           "name": "CreateCommentInputType",
-          "declaration": "interface CreateCommentInputType {\n  uid_thread: string;\n  body: CommentBodyJson;\n  body_text: string;\n}",
+          "declaration": "interface CreateCommentInputType {\n  uid?: string;\n  uid_thread: string;\n  body: CommentBodyJson;\n  body_text: string;\n}",
           "doc": "Input for POST /comments."
         },
         {
