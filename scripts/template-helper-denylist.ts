@@ -83,8 +83,8 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   //     `it.doc.organization.jurisdiction_claim` / `tax_exempt` at write time.
   // The destination tree, denylisted WHOLE — and unlike `organizations`, there
   // is no promotion condition to write down here, because the tree is
-  // deliberately never cascaded into a document snapshot. *"Snapshot on the
-  // DOCUMENT, derive on the MASTER"* (`merge-destinations.ts`): rewriting a
+  // deliberately never cascaded into a document snapshot. Snapshot on the
+  // DOCUMENT, derive on the MASTER (`api-cloudrun/src/services/destinationMerge.ts`): rewriting a
   // frozen address would erase, from completed history, the fact that a
   // delivery went to Stage 25 rather than to the campus gate. So a render
   // context holds `it.doc.destinations[i].delivery.address` — a frozen address
