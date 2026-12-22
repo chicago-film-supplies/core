@@ -67,6 +67,10 @@ export const DOMAIN_EVENT_MSGS = [
   // `{ uid_contact (the survivor), uid_contact_removed, moved_counts, resumed }`.
   // Emitted from `api-cloudrun/src/services/contactMerge.ts`.
   "contact_merged",
+  // The same for one saved destination merged into another.
+  // `{ uid_destination (the survivor), uid_destination_removed, moved_counts }`.
+  // Emitted from api-cloudrun/src/services/destinationMerge.ts (written with this).
+  "destination_merged",
   "item_path_invariant_failed",
   // An `order.invoices[]` entry disagreed with the invoice document and was
   // converged. `source:"writer"` = a CFS service write repaired a ref a
@@ -355,7 +359,11 @@ export interface DomainEventLogRecord {
   uid_contact?: string;
   /** `contact_merged` — the contact that was merged away and deleted. */
   uid_contact_removed?: string;
-  /** `contact_merged` — documents written, by collection. */
+  /** `destination_merged` — the destination that remains. */
+  uid_destination?: string;
+  /** `destination_merged` — the destination that was merged away and deleted. */
+  uid_destination_removed?: string;
+  /** `contact_merged`, `destination_merged` — documents written, by collection. */
   moved_counts?: Record<string, number>;
   /** `contact_merged` — this request finished a merge an earlier one started. */
   resumed?: boolean;

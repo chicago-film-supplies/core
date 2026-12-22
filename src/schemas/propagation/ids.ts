@@ -106,9 +106,10 @@ export type TransactionId =
   // suppliers.ts
   | "create-supplier"
   | "update-supplier"
-  // destinations.ts — the ONE route that writes a destination's tree. Every
-  // other destination write is a side effect of an order.
+  // destinations.ts — the two routes an operator writes a destination with: its
+  // place in the tree, and a merge. Every other write is a side effect of an order.
   | "reparent-destination"
+  | "merge-destination"
   | "create-organization"
   | "update-organization"
   // 🔴 **A re-parent gets its OWN id, never a borrowed `update-organization`.**
@@ -375,6 +376,23 @@ export type RuleId =
   | "update-org:name-to-descendants"
   | "reparent-destination:tree-to-node"
   | "reparent-destination:place-name-to-units"
+  | "merge-destination:record-to-survivor"
+  | "merge-destination:units-to-survivor"
+  | "merge-destination:removed-to-orders"
+  | "merge-destination:removed-to-fulfillments"
+  | "merge-destination:removed-to-invoices"
+  | "merge-destination:removed-to-credit-notes"
+  | "merge-destination:removed-to-purchases"
+  | "merge-destination:removed-to-purchase-receipts"
+  | "merge-destination:removed-to-purchase-bills"
+  | "merge-destination:removed-to-purchase-credits"
+  | "merge-destination:removed-to-bookings"
+  | "merge-destination:removed-to-out-of-service"
+  | "merge-destination:removed-to-stores"
+  | "merge-destination:removed-to-cards"
+  | "merge-destination:removed-to-recurrences"
+  | "merge-destination:saved-hash-to-quotes"
+  | "merge-destination:delete-removed"
   | "reparent-org:tree-to-descendants"
   | "reparent-org:activity-to-new-ancestors"
   | "stamp-org-activity:orders-to-organizations"

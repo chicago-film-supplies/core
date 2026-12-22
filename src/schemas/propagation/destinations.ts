@@ -4,21 +4,23 @@
  *
  * 🔴 **The tree lives on `destinations` and cascades into NO document
  * snapshot**, which is what makes it cheap where the organization tree is
- * expensive. `api-cloudrun/scripts/merge-destinations.ts` states the principle the whole destinations
+ * expensive. api-cloudrun/src/services/destinationMerge.ts (written with this) follows the principle the whole destinations
  * campaign was decided on: *"snapshot on the DOCUMENT, derive on the MASTER"* —
  * rewriting a frozen address would erase, from completed history, the fact that
  * a delivery went to Stage 25 rather than to the campus gate. An order, an
  * invoice, a fulfillment and a booking all store an address SNAPSHOT plus a uid,
  * and a re-parent moves neither.
  *
- * Traced from: api-cloudrun/src/services/destinations.ts
+ * Traced from: api-cloudrun/src/services/destinations.ts, api-cloudrun/src/services/destinationMerge.ts
  */
 import type {
   CollectionRule,
   EnforcementRef,
+  FieldMapping,
   PropagationModule,
   TransactionDefinition,
 } from "./types.ts";
+import type { RuleId } from "./ids.ts";
 
 const DESTINATION_REPARENT: EnforcementRef = {
   kind: "test",
@@ -64,12 +66,220 @@ const renameRule: CollectionRule = {
 const reparentTransaction: TransactionDefinition = {
   id: "reparent-destination",
   description:
-    "Hangs a destination under a property, or returns it to the root. 🔴 **The ONLY route that writes a destination's tree** — every other destination write is a side effect of an order (the address-book dedupe in `findOrCreateDestination`, which always mints a 1-level root). A property node is created when a SECOND unit needs one and never in anticipation, which is why this verb exists rather than a create/update pair: the operator's action is 'this address is a stage of that lot', not 'make a property'.",
+    "Hangs a destination under a property, or returns it to the root. 🔴 **The only route that chooses a destination's place in the tree** — every other destination write is a side effect of an order (the address-book dedupe in `findOrCreateDestination`, which always mints a 1-level root) or a merge, which hangs the removed property's units under the survivor. A property node is created when a SECOND unit needs one and never in anticipation, which is why this verb exists rather than a create/update pair: the operator's action is 'this address is a stage of that lot', not 'make a property'.",
   steps: ["reparent-destination:tree-to-node", "reparent-destination:place-name-to-units"],
+};
+
+// ── merge-destination ───────────────────────────────────────────────
+//
+// Two records of one place. The operator picks the SURVIVOR; every reference to the
+// REMOVED destination moves to it, and then the removed record is deleted.
+
+const MERGE_DESTINATION_TEST =
+  "api-cloudrun/tests/integration/destinations/destinationMerge.test.ts";
+
+const MERGE_DESTINATION_ENFORCEMENT: EnforcementRef[] = [
+  {
+    kind: "test",
+    ref: MERGE_DESTINATION_TEST + "::nothing names the removed destination, and no address snapshot moved",
+    clause:
+      "one document per kind of reference, on both sides, names the survivor; each keeps its address and its pair uid; and the removed destination is gone.",
+    gates: true,
+  },
+  {
+    kind: "test",
+    ref: MERGE_DESTINATION_TEST + "::interrupted after any step, then re-sent, reaches the same end state",
+    clause: "a merge stopped after each step and sent again finishes, with the same documents as an uninterrupted one.",
+    gates: true,
+  },
+  {
+    kind: "test",
+    ref: "api-cloudrun/tests/unit/destinationReferenceCoverage.test.ts",
+    clause: "every place core's schemas can store a destination reference is one the merge moves.",
+    gates: true,
+  },
+];
+
+/** The one invariant every destination-merge rule shares; each rule appends only its own. */
+const MERGE_DESTINATION_INVARIANT =
+  "A destination merge moves every reference from the REMOVED destination to the SURVIVOR an operator chose, then deletes the removed record. Only the uid moves: an address SNAPSHOT says where the truck went and stays as it is, on live and finished documents alike, and a destination pair's own uid never changes. A merge that stops part-way is resumed by sending it again.";
+
+/**
+ * The documents that name a destination on a pair. Each is written in one
+ * transaction with the order or purchase its pair came from, so the next edit of
+ * that order or purchase does not read the new uid as an override.
+ */
+function mergedPairRule(
+  id: RuleId,
+  target:
+    | "orders"
+    | "fulfillments"
+    | "invoices"
+    | "credit-notes"
+    | "purchases"
+    | "purchase-receipts"
+    | "purchase-bills"
+    | "purchase-credits",
+): CollectionRule {
+  return {
+    id,
+    source: "destinations",
+    target,
+    mode: "fan-out",
+    invariant: MERGE_DESTINATION_INVARIANT + " Written in one transaction with the order or purchase the pair came from.",
+    enforced_by: MERGE_DESTINATION_ENFORCEMENT,
+    transaction: "merge-destination",
+    fields: (["delivery", "collection"] as const).map((leg) => ({
+      source: ["uid"],
+      target: ["destinations", leg, "uid"],
+    })),
+  };
+}
+
+/** Any other document that names a destination: the uid alone moves. */
+function mergedReferenceRule(
+  id: RuleId,
+  target: "bookings" | "out-of-service" | "stores" | "cards" | "recurrences",
+  targets: string[][],
+  note = "",
+): CollectionRule {
+  return {
+    id,
+    source: "destinations",
+    target,
+    mode: "fan-out",
+    invariant: MERGE_DESTINATION_INVARIANT + note,
+    enforced_by: MERGE_DESTINATION_ENFORCEMENT,
+    transaction: "merge-destination",
+    fields: targets.map((path): FieldMapping => ({ source: ["uid"], target: path })),
+  };
+}
+
+const mergeDestinationRules: CollectionRule[] = [
+  {
+    id: "merge-destination:record-to-survivor",
+    source: "destinations",
+    target: "destinations",
+    mode: "co-write",
+    invariant: MERGE_DESTINATION_INVARIANT +
+      " The survivor gains a value only where it has none, and never chooses between two: the two records can hold different coordinates, one of them wrong. Different postcodes are different places, so that pair is refused before anything is written, as is a pair stating two jurisdictions. `mapbox_ids` is a union, which is what makes the next order for the removed record's address find the survivor.",
+    enforced_by: MERGE_DESTINATION_ENFORCEMENT,
+    transaction: "merge-destination",
+    fields: [
+      { source: ["address", "address_coordinates"], target: ["address", "address_coordinates"], transform: "only if the survivor has none" },
+      { source: ["address", "mapbox_id"], target: ["address", "mapbox_id"], transform: "with the coordinates it describes" },
+      { source: ["address", "postcode"], target: ["address", "postcode"], transform: "only if the survivor has none" },
+      { source: ["address", "name"], target: ["address", "name"], transform: "only if the survivor is a property with none" },
+      { source: ["address", "name"], target: ["path"], transform: "`path[0].name`, with `address.name`" },
+      { source: ["mapbox_ids"], target: ["mapbox_ids"], transform: "union, the survivor's first" },
+      { source: ["contacts"], target: ["contacts"], transform: "union by uid, the survivor's first" },
+      { source: ["jurisdiction"], target: ["jurisdiction"], transform: "only if the survivor is a property stating none" },
+    ],
+  },
+  {
+    id: "merge-destination:units-to-survivor",
+    source: "destinations",
+    target: "destinations",
+    mode: "fan-out",
+    invariant: MERGE_DESTINATION_INVARIANT +
+      " A removed PROPERTY's units are hung under the survivor through `computeDestinationNode`, and the survivor's own units follow a place name it gained. A survivor that is itself a unit cannot take them, so that pair is refused.",
+    enforced_by: MERGE_DESTINATION_ENFORCEMENT,
+    transaction: "merge-destination",
+    fields: [
+      { source: ["path"], target: ["path"] },
+      { source: ["path"], target: ["query_by_path"] },
+      { source: ["address", "name"], target: ["address", "name"] },
+    ],
+  },
+  mergedPairRule("merge-destination:removed-to-orders", "orders"),
+  mergedPairRule("merge-destination:removed-to-fulfillments", "fulfillments"),
+  mergedPairRule("merge-destination:removed-to-invoices", "invoices"),
+  mergedPairRule("merge-destination:removed-to-credit-notes", "credit-notes"),
+  mergedPairRule("merge-destination:removed-to-purchases", "purchases"),
+  mergedPairRule("merge-destination:removed-to-purchase-receipts", "purchase-receipts"),
+  mergedPairRule("merge-destination:removed-to-purchase-bills", "purchase-bills"),
+  mergedPairRule("merge-destination:removed-to-purchase-credits", "purchase-credits"),
+  mergedReferenceRule(
+    "merge-destination:removed-to-bookings",
+    "bookings",
+    [
+      ["destinations", "delivery", "uid"],
+      ["destinations", "collection", "uid"],
+      ["uid_destination_delivery"],
+      ["uid_destination_collection"],
+    ],
+    " Both ladders. A booking's id carries its PAIR's uid, so it never moves.",
+  ),
+  mergedReferenceRule("merge-destination:removed-to-out-of-service", "out-of-service", [["destination", "uid"], ["uid_destination"]]),
+  mergedReferenceRule("merge-destination:removed-to-stores", "stores", [["uid_destination"]]),
+  mergedReferenceRule("merge-destination:removed-to-cards", "cards", [["destination", "uid"]]),
+  mergedReferenceRule(
+    "merge-destination:removed-to-recurrences",
+    "recurrences",
+    [["prototype", "destination", "uid"]],
+    " The cards a recurrence already made are moved as cards.",
+  ),
+  {
+    id: "merge-destination:saved-hash-to-quotes",
+    source: "orders",
+    target: "quotes",
+    mode: "fan-out",
+    invariant:
+      "A destination's uid is inside an order's `documentSourceHash` and prints nowhere, so moving it must not flag a saved quote as out of date. A quote that matched its order before the move takes the hash of the order after it, in the order's own transaction; one that did not match is left alone. An invoice's `pdf_versions[].source_hash` follows the same rule on the invoice itself.",
+    enforced_by: [{
+      kind: "test",
+      ref: MERGE_DESTINATION_TEST + "::a saved PDF that was current stays current",
+      clause:
+        "a saved quote and a saved invoice PDF still match their document after the merge, and one that was already out of date still is.",
+      gates: true,
+    }],
+    transaction: "merge-destination",
+    fields: [{
+      source: ["destinations"],
+      target: ["source_hash"],
+      transform: "documentSourceHash of the order with the destination uid moved",
+    }],
+  },
+  {
+    id: "merge-destination:delete-removed",
+    source: "destinations",
+    target: "destinations",
+    mode: "fan-out",
+    invariant: MERGE_DESTINATION_INVARIANT +
+      " The removed destination is deleted in ONE transaction that first reads every collection that can be queried by destination and finds it empty; the rest are read again just before. Anything left is a 409 `MERGE_INCOMPLETE`. There is no tombstone.",
+    enforced_by: MERGE_DESTINATION_ENFORCEMENT,
+    transaction: "merge-destination",
+    fields: [{ source: ["uid"], target: ["uid"], transform: "deleted once nothing references it" }],
+  },
+];
+
+const mergeDestinationTransaction: TransactionDefinition = {
+  id: "merge-destination",
+  description:
+    "Merges one saved destination into another an operator chose (`POST /destinations/{uid}/merge`): fills the survivor's gaps, moves every reference and the removed property's units to it, and deletes the removed record once nothing names it. Every step but the last is conditional.",
+  steps: [
+    "merge-destination:record-to-survivor",
+    "merge-destination:units-to-survivor",
+    "merge-destination:removed-to-orders",
+    "merge-destination:removed-to-fulfillments",
+    "merge-destination:removed-to-invoices",
+    "merge-destination:removed-to-credit-notes",
+    "merge-destination:removed-to-purchases",
+    "merge-destination:removed-to-purchase-receipts",
+    "merge-destination:removed-to-purchase-bills",
+    "merge-destination:removed-to-purchase-credits",
+    "merge-destination:removed-to-bookings",
+    "merge-destination:removed-to-out-of-service",
+    "merge-destination:removed-to-stores",
+    "merge-destination:removed-to-cards",
+    "merge-destination:removed-to-recurrences",
+    "merge-destination:saved-hash-to-quotes",
+    "merge-destination:delete-removed",
+  ],
 };
 
 /** Everything `propagation/destinations.ts` contributes to the catalog. */
 export const destinations: PropagationModule = {
-  rules: [reparentRule, renameRule],
-  transactions: [reparentTransaction],
+  rules: [reparentRule, renameRule, ...mergeDestinationRules],
+  transactions: [reparentTransaction, mergeDestinationTransaction],
 };
