@@ -497,8 +497,11 @@ export type CreateSettlementInputType =
     amount_cents: number;
     date: string;
     reference?: string | null;
-    /** The account paid from or into ({@link Settlement.ledger_account}). Optional until every client sends it. */
-    ledger_account?: COACodeType;
+    /**
+     * The account paid from or into ({@link Settlement.ledger_account}). Required: a
+     * row with no account is never pushed to Xero, and only the operator knows it.
+     */
+    ledger_account: COACodeType;
     uuid_session: string;
     version: number;
   }
@@ -519,8 +522,8 @@ export type CreateSettlementInputType =
     amount_cents: number;
     date: string;
     reference?: string | null;
-    /** The account refunded from or into ({@link Settlement.ledger_account}). Optional until every client sends it. */
-    ledger_account?: COACodeType;
+    /** The account refunded from or into ({@link Settlement.ledger_account}). Required, as on a payment. */
+    ledger_account: COACodeType;
     uuid_session: string;
     version: number;
   }
@@ -546,9 +549,10 @@ export const CreateSettlementInput: z.ZodType<CreateSettlementInputType> = z.dis
     billing: SettlementBillingRefInput,
     reason: SettlementReasonEnum,
     amount_cents: z.int().positive(),
-    // Optional until the deployed manager sends it; then required (the plan's
-    // Phase 5). A code naming no active payments account is the writer's 400.
-    ledger_account: COACode.optional(),
+    // Required on the INPUT only: the stored field stays optional, because rows
+    // written before the account was asked for carry none. A code naming no
+    // active payments account is the writer's 400.
+    ledger_account: COACode,
     ...inputCommon,
   }),
   z.object({
@@ -565,7 +569,7 @@ export const CreateSettlementInput: z.ZodType<CreateSettlementInputType> = z.dis
     credit: SettlementCreditRefInput,
     reason: SettlementReasonEnum,
     amount_cents: z.int().positive(),
-    ledger_account: COACode.optional(),
+    ledger_account: COACode,
     ...inputCommon,
   }),
   z.object({

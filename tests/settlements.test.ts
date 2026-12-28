@@ -840,14 +840,16 @@ Deno.test("CreateSettlementInput: one route for both sides", async (t) => {
     assertEquals(r.error!.issues.map((i) => i.path.join(".")), [path]);
   };
   await t.step("a payment against an invoice and against a bill", () => {
-    ok({ type: "payment", billing: { collection: "invoices", uid: INV }, reason: "paid", amount_cents: 100, ...common });
-    ok({ type: "payment", billing: { collection: "purchase-bills", uid: BILL }, reason: "paid", amount_cents: 100, ...common });
+    ok({ type: "payment", billing: { collection: "invoices", uid: INV }, reason: "paid", amount_cents: 100, ledger_account: 1010, ...common });
+    ok({ type: "payment", billing: { collection: "purchase-bills", uid: BILL }, reason: "paid", amount_cents: 100, ledger_account: 1010, ...common });
   });
-  await t.step("a payment and a refund may name the account the money moved through (optional until every client sends it)", () => {
+  await t.step("a payment and a refund must name the account the money moved through", () => {
     ok({ type: "payment", billing: { collection: "purchase-bills", uid: BILL }, reason: "paid", amount_cents: 100, ledger_account: 1010, ...common });
     ok({ type: "refund", credit: { collection: "credit-notes", uid: NOTE }, reason: "refunded", amount_cents: 100, ledger_account: 1010, ...common });
     refused({ type: "payment", billing: { collection: "invoices", uid: INV }, reason: "paid", amount_cents: 100, ledger_account: "1010", ...common }, "ledger_account");
     refused({ type: "refund", credit: { collection: "credit-notes", uid: NOTE }, reason: "refunded", amount_cents: 100, ledger_account: 0, ...common }, "ledger_account");
+    refused({ type: "payment", billing: { collection: "invoices", uid: INV }, reason: "paid", amount_cents: 100, ...common }, "ledger_account");
+    refused({ type: "refund", credit: { collection: "purchase-credits", uid: PCREDIT }, reason: "refunded", amount_cents: 100, ...common }, "ledger_account");
   });
   await t.step("a stored billing ref with extra keys is stripped, not refused", () => {
     const r = CreateSettlementInput.safeParse({
@@ -855,14 +857,15 @@ Deno.test("CreateSettlementInput: one route for both sides", async (t) => {
       billing: { collection: "invoices", uid: INV, extra: 1 },
       reason: "paid",
       amount_cents: 100,
+      ledger_account: 1010,
       ...common,
     });
     assert(r.success && "billing" in r.data);
     assertEquals(r.data.billing, { collection: "invoices", uid: INV });
   });
   await t.step("a reason illegal on the target's side is a 400", () => {
-    refused({ type: "payment", billing: { collection: "purchase-bills", uid: BILL }, reason: "unspecified", amount_cents: 1, ...common }, "reason");
-    refused({ type: "refund", credit: { collection: "purchase-credits", uid: PCREDIT }, reason: "bad_debt", amount_cents: 1, ...common }, "reason");
+    refused({ type: "payment", billing: { collection: "purchase-bills", uid: BILL }, reason: "unspecified", amount_cents: 1, ledger_account: 1010, ...common }, "reason");
+    refused({ type: "refund", credit: { collection: "purchase-credits", uid: PCREDIT }, reason: "bad_debt", amount_cents: 1, ledger_account: 1010, ...common }, "reason");
   });
   await t.step("a closure states amount 0", () => {
     ok({ type: "closure", billing: { collection: "purchase-bills", uid: BILL }, reason: "zero_total", amount_cents: 0, ...common });
@@ -885,8 +888,8 @@ Deno.test("CreateSettlementInput: one route for both sides", async (t) => {
     }, "allocations.0.billing.collection");
   });
   await t.step("every write is session-keyed and states its target's version", () => {
-    refused({ type: "payment", billing: { collection: "invoices", uid: INV }, reason: "paid", amount_cents: 1, date: common.date, version: 1 }, "uuid_session");
-    refused({ type: "payment", billing: { collection: "invoices", uid: INV }, reason: "paid", amount_cents: 1, date: common.date, uuid_session: common.uuid_session }, "version");
+    refused({ type: "payment", billing: { collection: "invoices", uid: INV }, reason: "paid", amount_cents: 1, ledger_account: 1010, date: common.date, version: 1 }, "uuid_session");
+    refused({ type: "payment", billing: { collection: "invoices", uid: INV }, reason: "paid", amount_cents: 1, ledger_account: 1010, date: common.date, uuid_session: common.uuid_session }, "version");
   });
 });
 
