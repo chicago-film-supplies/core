@@ -175,7 +175,7 @@ const SYSTEM: readonly number[] = [1200, 2000, 2200, 2300, 2550, 2600, 2650, 310
 
 type SeededAccount = AccountForUse & Pick<ChartOfAccounts, "class">;
 
-/** The approved seed: D1 (payable) and D2 (receivable) of `api-cloudrun/.claude/plans/chart-account-sides.md`. */
+/** What each account was set to when the setting began (core#177): today's lists, active expenses on payable, 6000 on receivable, 2800–2999 on both but 2899. */
 const accounts: readonly SeededAccount[] = CHART.map(([code, name, type, cls, status]) => {
   const system = SYSTEM.includes(code);
   const inRange = initialSides(code).receivable && code !== 2899;
