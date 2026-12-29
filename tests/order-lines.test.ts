@@ -11,7 +11,7 @@ import {
   quantityPerParentForSlot,
   zeroPricedForSlot,
 } from "../src/utils/order-lines.ts";
-import { OrderDocLineItem } from "../src/schemas/mod.ts";
+import { DOC_LINE_ITEM_TYPES, type DocLineItemTypeType, OrderDocLineItem } from "../src/schemas/mod.ts";
 import type { ProductDocument, ProductDocumentComponent } from "../src/schemas/typesense/mod.ts";
 import { catalogPrice, FDW_REF, FIVE_DAY_WEEK, FIXED, FIXED_REF, FORMULAS } from "./helpers/formulas.ts";
 
@@ -766,5 +766,15 @@ Deno.test("posting: each line starts at its OWN catalog source's account and cat
   assertEquals([b.ledger_account, b.uid_tracking_category], [4100, CAT_B]);
   assertEquals([c.ledger_account, c.uid_tracking_category], [4000, null]);
   const custom = buildCustomOrderLine({ type: "sale", formula: FIXED, taxes: [], uid_tax_class: DEFAULT_CLASS });
-  assertEquals([custom.ledger_account, custom.uid_tracking_category], [4800, null]);
+  assertEquals([custom.ledger_account, custom.uid_tracking_category], [4200, null]);
+});
+
+Deno.test("posting: a custom line starts on its TYPE's account, on both grains (core#178)", () => {
+  // Written out by hand, never read off `DEFAULT_REVENUE_ACCOUNTS`.
+  const expected = { rental: 4000, replacement: 4210, sale: 4200, service: 4100, surcharge: 4110, transaction_fee: 4700 };
+  const accounts = (build: (type: DocLineItemTypeType) => { ledger_account: number }) =>
+    Object.fromEntries(DOC_LINE_ITEM_TYPES.map((type) => [type, build(type).ledger_account]));
+  const opts = { formula: FIXED, taxes: [], uid_tax_class: DEFAULT_CLASS };
+  assertEquals(accounts((type) => buildCustomOrderLine({ type, ...opts })), expected);
+  assertEquals(accounts((type) => buildCustomInvoiceLine({ type, ...opts })), expected);
 });

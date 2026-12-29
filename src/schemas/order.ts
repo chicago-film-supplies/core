@@ -2022,8 +2022,8 @@ export interface OrderItemLineType {
   uid_order: string | null;
   /**
    * @see `OrderDocLineItemType.ledger_account` — operator-authored, so it is accepted
-   * here. The client STATES it (pre-filled from the product, 4800 on a custom
-   * line); no server fills it (ruling 205). Clearing
+   * here. The client STATES it (pre-filled from the product, or on a custom line
+   * from its type's `DEFAULT_REVENUE_ACCOUNTS` entry); no server fills it (ruling 205). Clearing
    * it is refused (`account_required`, `utils/line-edit.ts`).
    */
   ledger_account: COARevenueType;

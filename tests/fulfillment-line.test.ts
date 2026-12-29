@@ -6,11 +6,16 @@ import {
   substitutionRootQuantityPerParent,
   substitutionRootZeroPriced,
 } from "../src/utils/fulfillment-items.ts";
-import { catalogComponentAt, retypedLinePrice } from "../src/utils/order-lines.ts";
-import type { PriceFormulaRef } from "../src/schemas/mod.ts";
+import { catalogComponentAt, retypedLine } from "../src/utils/order-lines.ts";
+import type { COARevenueType, DocLineItemTypeType, PriceFormulaRef } from "../src/schemas/mod.ts";
 import { FDW_REF, FIVE_DAY_WEEK, FIXED, FIXED_REF, tier } from "./helpers/formulas.ts";
 
 type RetypeFixture = {
+  type: DocLineItemTypeType;
+  ledger_account: COARevenueType;
+  price: RetypePriceFixture;
+};
+type RetypePriceFixture = {
   price_formula: PriceFormulaRef | null;
   rates: { rate_key: string; amount_cents: number }[];
   counts: unknown[];
@@ -176,17 +181,29 @@ Deno.test("catalogComponentAt resolves BY PATH, never by first uid", () => {
   assertStrictEquals(catalogComponentAt(KIT, ["X", "C"], "C"), undefined);
 });
 
-Deno.test("retypedLinePrice: the formula follows the type, rates move by key, replacement only where the key exists", () => {
-  const order: RetypeFixture = { price_formula: FIXED_REF, rates: [{ rate_key: "flat", amount_cents: 500 }], counts: [tier("flat", 1, 1)], replacement_cents: null, taxes: [{ x: 1 }] };
+Deno.test("retypedLine: the formula follows the type, rates move by key, replacement only where the key exists", () => {
+  const order: RetypePriceFixture = { price_formula: FIXED_REF, rates: [{ rate_key: "flat", amount_cents: 500 }], counts: [tier("flat", 1, 1)], replacement_cents: null, taxes: [{ x: 1 }] };
   // Fixed → Five-day week: the `week` key is new, so it takes the line's first amount; counts clear for the pricer.
-  assertEquals(retypedLinePrice(order, "rental", FIVE_DAY_WEEK), {
+  assertEquals(retypedLine({ type: "sale", ledger_account: 4200, price: order }, "rental", FIVE_DAY_WEEK).price, {
     price_formula: FDW_REF, rates: [{ rate_key: "week", amount_cents: 500 }], counts: [], replacement_cents: 0, taxes: [],
   });
-  const rental: RetypeFixture = { price_formula: FDW_REF, rates: [{ rate_key: "week", amount_cents: 500 }], counts: [tier("week", 3, 5)], replacement_cents: 0, taxes: [] };
-  assertEquals(retypedLinePrice(rental, "sale", FIXED), {
+  const rental: RetypePriceFixture = { price_formula: FDW_REF, rates: [{ rate_key: "week", amount_cents: 500 }], counts: [tier("week", 3, 5)], replacement_cents: 0, taxes: [] };
+  assertEquals(retypedLine({ type: "rental", ledger_account: 4000, price: rental }, "sale", FIXED).price, {
     price_formula: FIXED_REF, rates: [{ rate_key: "flat", amount_cents: 500 }], counts: [], replacement_cents: null, taxes: [],
   });
   // An invoice line has no `replacement_cents`, and retyping must not add one.
-  const invoice: RetypeFixture = { price_formula: FIXED_REF, rates: [{ rate_key: "flat", amount_cents: 500 }], counts: [], taxes: [] };
-  assert(!("replacement_cents" in retypedLinePrice(invoice, "rental", FIVE_DAY_WEEK)));
+  const invoice: RetypePriceFixture = { price_formula: FIXED_REF, rates: [{ rate_key: "flat", amount_cents: 500 }], counts: [], taxes: [] };
+  assert(!("replacement_cents" in retypedLine({ type: "sale", ledger_account: 4200, price: invoice }, "rental", FIVE_DAY_WEEK).price));
+});
+
+Deno.test("retypedLine: the account follows the type, unless an operator picked another (core#178)", () => {
+  const price: RetypePriceFixture = { price_formula: FDW_REF, rates: [{ rate_key: "week", amount_cents: 500 }], counts: [], taxes: [] };
+  const line: RetypeFixture = { type: "rental", ledger_account: 4000, price };
+  const service = retypedLine(line, "service", FIXED);
+  assertEquals([service.type, service.ledger_account], ["service", 4100]);
+  // Twice in a row: the second move starts from the first's default.
+  assertEquals(retypedLine(service, "replacement", FIXED).ledger_account, 4210);
+  // Picked by an operator: 4140 Pass Through, and the old 4800 of a line stored before core#178.
+  assertEquals(retypedLine({ ...line, ledger_account: 4140 }, "service", FIXED).ledger_account, 4140);
+  assertEquals(retypedLine({ ...line, ledger_account: 4800 }, "service", FIXED).ledger_account, 4800);
 });

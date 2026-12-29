@@ -832,7 +832,7 @@ export function catalogRateSnapshot(
  * are absent, name no formula for the type, or name one the caller did not load
  * or that is retired (`active: false`): a default never fails a line.
  *
- * Feed the result to `buildCustomOrderLine` / `retypedLinePrice`; it prices
+ * Feed the result to `buildCustomOrderLine` / `retypedLine`; it prices
  * nothing itself, so it is not a second price author.
  */
 export function defaultPriceFormulaFor<F extends PricingFormula & { active?: boolean }>(

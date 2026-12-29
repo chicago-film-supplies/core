@@ -345,7 +345,7 @@ export const LedgerPostingCore: {
 
 /**
  * `ledger_account` on an order or invoice line: a revenue account, never `null`.
- * The client states it (the product's, or {@link CUSTOM_LINE_LEDGER_ACCOUNT});
+ * The client states it (the product's, or its type's `DEFAULT_REVENUE_ACCOUNTS` entry on a custom line);
  * no server fills it (ruling 205). One instance, re-declared over the shared core
  * on the two receivable grains and pinned by `tests/item-shape-parity.test.ts`.
  *
@@ -353,9 +353,6 @@ export const LedgerPostingCore: {
  * nobody chose.
  */
 export const ReceivableLedgerAccount: z.ZodType<COARevenueType> = COARevenueEnum.meta({ propagate: true, xero: true, seed: false });
-
-/** The account a receivable line with no product starts at: what Xero has always posted it to. */
-export const CUSTOM_LINE_LEDGER_ACCOUNT: COARevenueType = 4800;
 
 /**
  * `ledger_account` on a payable `sale` or `rental` row. `null` marks a `stock_method:

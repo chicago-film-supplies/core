@@ -1422,6 +1422,25 @@ export type DocLineItemTypeType = typeof DOC_LINE_ITEM_TYPES[number];
 export const DocLineItemTypeEnum: z.ZodType<DocLineItemTypeType> = z.enum(DOC_LINE_ITEM_TYPES);
 
 /**
+ * **The revenue account a type starts at when nothing else names one** (core#178):
+ * a custom line (no product to read an account off), a new product, and a
+ * rental's replacement twin. A starting point, never a constraint: an operator
+ * may pick any {@link COA_REVENUE_CODES} member, and a product line takes its
+ * product's account.
+ *
+ * `surcharge` is 4110 Delivery Surcharges (owner, 2026-12-28), where most
+ * surcharge products already post.
+ */
+export const DEFAULT_REVENUE_ACCOUNTS: Readonly<Record<DocLineItemTypeType, COARevenueType>> = {
+  rental: 4000,
+  replacement: 4210,
+  sale: 4200,
+  service: 4100,
+  surcharge: 4110,
+  transaction_fee: 4700,
+};
+
+/**
  * Every item type that can appear in a `items[]` array, across all three
  * path-bearing collections: the order vocabulary ({@link DOC_ITEM_TYPES}) plus
  * the `order` divider an invoice needs to bill several orders at once.

@@ -2103,14 +2103,6 @@ section names the operator's task, and the two ladders' tasks differ in kind
 const CUSTODY_WORK_SECTIONS: readonly ["prep", "checkout", "return", "receive", "put_away", "send_back"];
 ```
 
-### `CUSTOM_LINE_LEDGER_ACCOUNT`
-
-The account a receivable line with no product starts at: what Xero has always posted it to.
-
-```ts
-const CUSTOM_LINE_LEDGER_ACCOUNT: COARevenueType;
-```
-
 ### `CacheGeocodes`
 
 Full Firestore document for a cached geocode result.
@@ -4866,6 +4858,21 @@ What a self-posting DECREASE is written down against:
 
 ```ts
 const DECREASE_OFFSETS: readonly ["inventory_shrink", "adjustment_clearing", "manual_if_capitalised"];
+```
+
+### `DEFAULT_REVENUE_ACCOUNTS`
+
+**The revenue account a type starts at when nothing else names one** (core#178):
+a custom line (no product to read an account off), a new product, and a
+rental's replacement twin. A starting point, never a constraint: an operator
+may pick any {@link COA_REVENUE_CODES} member, and a product line takes its
+product's account.
+
+`surcharge` is 4110 Delivery Surcharges (owner, 2026-12-28), where most
+surcharge products already post.
+
+```ts
+const DEFAULT_REVENUE_ACCOUNTS: Readonly<Record<DocLineItemTypeType, COARevenueType>>;
 ```
 
 ### `DESTINATION_LEVELS`
@@ -14511,7 +14518,7 @@ type ReactionActionType = indexedAccess;
 ### `ReceivableLedgerAccount`
 
 `ledger_account` on an order or invoice line: a revenue account, never `null`.
-The client states it (the product's, or {@link CUSTOM_LINE_LEDGER_ACCOUNT});
+The client states it (the product's, or its type's `DEFAULT_REVENUE_ACCOUNTS` entry on a custom line);
 no server fills it (ruling 205). One instance, re-declared over the shared core
 on the two receivable grains and pinned by `tests/item-shape-parity.test.ts`.
 
@@ -22897,6 +22904,21 @@ interface CreditRoleCarrier {
   sources: ReadonlyArray<typeLiteral>;
   query_by_sources: readonly string[];
 }
+```
+
+### `DEFAULT_REVENUE_ACCOUNTS`
+
+**The revenue account a type starts at when nothing else names one** (core#178):
+a custom line (no product to read an account off), a new product, and a
+rental's replacement twin. A starting point, never a constraint: an operator
+may pick any {@link COA_REVENUE_CODES} member, and a product line takes its
+product's account.
+
+`surcharge` is 4110 Delivery Surcharges (owner, 2026-12-28), where most
+surcharge products already post.
+
+```ts
+const DEFAULT_REVENUE_ACCOUNTS: Readonly<Record<DocLineItemTypeType, COARevenueType>>;
 ```
 
 ### `DOC_LINE_ITEM_TYPES`
@@ -56929,6 +56951,20 @@ interface OrderLineBuildOptions {
 }
 ```
 
+### `RetypablePrice`
+
+The price keys a type change rewrites. An invoice line has no `replacement_cents`.
+
+```ts
+interface RetypablePrice {
+  price_formula: PriceFormulaRef | null;
+  rates: RateSnapshot[];
+  counts: unknown[];
+  replacement_cents?: number | null;
+  taxes: unknown[];
+}
+```
+
 ### `buildCustomInvoiceLine(opts: Omit<CustomLineBuildOptions, "uidOrder" | "orderNumber">): InvoiceDocLineItemType`
 
 Build a custom (no-product) invoice line item.
@@ -57157,21 +57193,26 @@ component line written before the stamp, and there is no catalog fallback
 change under a catalog edit made after the line was written, and there is
 nothing to await.
 
-### `retypedLinePrice(price: P, type: DocLineItemTypeType, formula: PricingFormula): P`
+### `retypedLine(line: L, type: DocLineItemTypeType, formula: PricingFormula): L`
 
-A custom line's price after its TYPE changes — the one rule both manager
-stores' `setItemType` apply (api-cloudrun#1286). They used to disagree:
-retyping rental → sale, the order store nulled `replacement_cents` and the
-invoice store kept it.
+A custom line after its TYPE changes — the one rule both manager stores'
+`setItemType` apply (api-cloudrun#1286, core#178). It returns the whole line,
+so a caller cannot move the price and forget the account: a custom line is
+always added as a rental and then retyped, and one that kept its account
+would post a sale to Rental Income.
 
-The formula follows the new type — `formula` is the caller's default for it
-(Five-day week for a rental, Fixed otherwise), exactly as
-{@link buildCustomOrderLine} is defaulted. The rates move onto the new
-formula's keys: a key both formulas name keeps its amount, a new key takes
-the line's first amount, so a one-key line keeps its price. `counts` are
-cleared for the pricer to re-meter. `replacement_cents` is restated ONLY where
-the key is present (an invoice line has none): `0` for a rental, `null`
-otherwise. `taxes` is cleared — the reprice re-derives them from the class.
+- **Account:** moves to the new type's {@link DEFAULT_REVENUE_ACCOUNTS} entry
+  only while the line still holds its OLD type's. Any other account was
+  picked by an operator and stays.
+- **Price:** the formula follows the new type — `formula` is the caller's
+  default for it (Five-day week for a rental, Fixed otherwise), exactly as
+  {@link buildCustomOrderLine} is defaulted. The rates move onto the new
+  formula's keys: a key both formulas name keeps its amount, a new key takes
+  the line's first amount, so a one-key line keeps its price. `counts` are
+  cleared for the pricer to re-meter. `replacement_cents` is restated ONLY
+  where the key is present (an invoice line has none): `0` for a rental,
+  `null` otherwise. `taxes` is cleared — the reprice re-derives them from the
+  class.
 
 ### `zeroPricedForSlot(slot: CatalogSlot | null): boolean | null`
 
@@ -60414,7 +60455,7 @@ which is what keeps a window split across two bills on one anchor.
 are absent, name no formula for the type, or name one the caller did not load
 or that is retired (`active: false`): a default never fails a line.
 
-Feed the result to `buildCustomOrderLine` / `retypedLinePrice`; it prices
+Feed the result to `buildCustomOrderLine` / `retypedLine`; it prices
 nothing itself, so it is not a second price author.
 
 ### `formulaPartMoney(rates: readonly RateSnapshot[], tiers: readonly TierCountLike[], from: number, quantity: number, discount: FormulaDiscount | null): typeLiteral`

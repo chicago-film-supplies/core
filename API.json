@@ -1045,12 +1045,6 @@
           "doc": "**The custody page's WORK sections, on both ladders**: each owns one forward\nchain step an operator sends (`committed → staged`, `staged → held`,\n`held → ended`), and draws one column pair on the page. A card's next action\nis one of these.\n\n⚠️ The section ids are per LADDER (Prep vs Receive), unlike the stages: a\nsection names the operator's task, and the two ladders' tasks differ in kind\n(prep a delivery vs receive a delivery). The step they own is the same."
         },
         {
-          "kind": "variable",
-          "name": "CUSTOM_LINE_LEDGER_ACCOUNT",
-          "declaration": "const CUSTOM_LINE_LEDGER_ACCOUNT: COARevenueType;",
-          "doc": "The account a receivable line with no product starts at: what Xero has always posted it to."
-        },
-        {
           "kind": "interface",
           "name": "CacheGeocodes",
           "declaration": "interface CacheGeocodes {\n  query: string;\n  coordinates: CoordinatesType | null;\n  mapbox_id: string;\n  address: CacheGeocodesAddress;\n  created_at: FirestoreTimestampType;\n  expiresAt: FirestoreTimestampType;\n}",
@@ -2273,6 +2267,12 @@
           "name": "DECREASE_OFFSETS",
           "declaration": "const DECREASE_OFFSETS: readonly [\"inventory_shrink\", \"adjustment_clearing\", \"manual_if_capitalised\"];",
           "doc": "What a self-posting DECREASE is written down against:\n\n- `inventory_shrink` — expensed (COGS: Inventory Shrink);\n- `adjustment_clearing` — netted through the adjustment clearing account (a reclass);\n- `manual_if_capitalised` — the unit is capitalised (the fleet), so a person posts the\n  disposal: CFS has no depreciation model to clear it with."
+        },
+        {
+          "kind": "variable",
+          "name": "DEFAULT_REVENUE_ACCOUNTS",
+          "declaration": "const DEFAULT_REVENUE_ACCOUNTS: Readonly<Record<DocLineItemTypeType, COARevenueType>>;",
+          "doc": "**The revenue account a type starts at when nothing else names one** (core#178):\na custom line (no product to read an account off), a new product, and a\nrental's replacement twin. A starting point, never a constraint: an operator\nmay pick any {@link COA_REVENUE_CODES} member, and a product line takes its\nproduct's account.\n\n`surcharge` is 4110 Delivery Surcharges (owner, 2026-12-28), where most\nsurcharge products already post."
         },
         {
           "kind": "variable",
@@ -6676,7 +6676,7 @@
           "kind": "variable",
           "name": "ReceivableLedgerAccount",
           "declaration": "const ReceivableLedgerAccount: z.ZodType<COARevenueType>;",
-          "doc": "`ledger_account` on an order or invoice line: a revenue account, never `null`.\nThe client states it (the product's, or {@link CUSTOM_LINE_LEDGER_ACCOUNT});\nno server fills it (ruling 205). One instance, re-declared over the shared core\non the two receivable grains and pinned by `tests/item-shape-parity.test.ts`.\n\n`seed: false`: the type-derived seed is the enum's first member, an account\nnobody chose."
+          "doc": "`ledger_account` on an order or invoice line: a revenue account, never `null`.\nThe client states it (the product's, or its type's `DEFAULT_REVENUE_ACCOUNTS` entry on a custom line);\nno server fills it (ruling 205). One instance, re-declared over the shared core\non the two receivable grains and pinned by `tests/item-shape-parity.test.ts`.\n\n`seed: false`: the type-derived seed is the enum's first member, an account\nnobody chose."
         },
         {
           "kind": "interface",
@@ -11214,6 +11214,12 @@
           "name": "CreditRoleCarrier",
           "declaration": "interface CreditRoleCarrier {\n  status: CreditNoteStatusType;\n  remaining_credit_cents: number;\n  totals: typeLiteral;\n  sources: ReadonlyArray<typeLiteral>;\n  query_by_sources: readonly string[];\n}",
           "doc": "The fields {@link checkCreditRole} reads: one shape for both credit documents."
+        },
+        {
+          "kind": "variable",
+          "name": "DEFAULT_REVENUE_ACCOUNTS",
+          "declaration": "const DEFAULT_REVENUE_ACCOUNTS: Readonly<Record<DocLineItemTypeType, COARevenueType>>;",
+          "doc": "**The revenue account a type starts at when nothing else names one** (core#178):\na custom line (no product to read an account off), a new product, and a\nrental's replacement twin. A starting point, never a constraint: an operator\nmay pick any {@link COA_REVENUE_CODES} member, and a product line takes its\nproduct's account.\n\n`surcharge` is 4110 Delivery Surcharges (owner, 2026-12-28), where most\nsurcharge products already post."
         },
         {
           "kind": "variable",
@@ -28158,6 +28164,12 @@
           "doc": "Shared options for building order line items from a Typesense\n`ProductDocument` — used by the staging popover, the substitute flow, and any\n\"add product to an order\" surface.\n\nThere is deliberately no `initial` option. All three consumers used to pass\n`getInitialValues(OrderItem)`, and the three seeds could drift; worse, the\nspread quietly supplied fields the builder did not own — every expanded\ncomponent claimed `stock_method: \"bulk\"` regardless of the component's real\nvalue, and every line carried `order_number: 0` for a number only the server\ncan allocate. Each builder now writes every field it emits."
         },
         {
+          "kind": "interface",
+          "name": "RetypablePrice",
+          "declaration": "interface RetypablePrice {\n  price_formula: PriceFormulaRef | null;\n  rates: RateSnapshot[];\n  counts: unknown[];\n  replacement_cents?: number | null;\n  taxes: unknown[];\n}",
+          "doc": "The price keys a type change rewrites. An invoice line has no `replacement_cents`."
+        },
+        {
           "kind": "function",
           "name": "buildCustomInvoiceLine",
           "signature": "buildCustomInvoiceLine(opts: Omit<CustomLineBuildOptions, \"uidOrder\" | \"orderNumber\">): InvoiceDocLineItemType",
@@ -28271,9 +28283,9 @@
         },
         {
           "kind": "function",
-          "name": "retypedLinePrice",
-          "signature": "retypedLinePrice(price: P, type: DocLineItemTypeType, formula: PricingFormula): P",
-          "doc": "A custom line's price after its TYPE changes — the one rule both manager\nstores' `setItemType` apply (api-cloudrun#1286). They used to disagree:\nretyping rental → sale, the order store nulled `replacement_cents` and the\ninvoice store kept it.\n\nThe formula follows the new type — `formula` is the caller's default for it\n(Five-day week for a rental, Fixed otherwise), exactly as\n{@link buildCustomOrderLine} is defaulted. The rates move onto the new\nformula's keys: a key both formulas name keeps its amount, a new key takes\nthe line's first amount, so a one-key line keeps its price. `counts` are\ncleared for the pricer to re-meter. `replacement_cents` is restated ONLY where\nthe key is present (an invoice line has none): `0` for a rental, `null`\notherwise. `taxes` is cleared — the reprice re-derives them from the class.",
+          "name": "retypedLine",
+          "signature": "retypedLine(line: L, type: DocLineItemTypeType, formula: PricingFormula): L",
+          "doc": "A custom line after its TYPE changes — the one rule both manager stores'\n`setItemType` apply (api-cloudrun#1286, core#178). It returns the whole line,\nso a caller cannot move the price and forget the account: a custom line is\nalways added as a rental and then retyped, and one that kept its account\nwould post a sale to Rental Income.\n\n- **Account:** moves to the new type's {@link DEFAULT_REVENUE_ACCOUNTS} entry\n  only while the line still holds its OLD type's. Any other account was\n  picked by an operator and stays.\n- **Price:** the formula follows the new type — `formula` is the caller's\n  default for it (Five-day week for a rental, Fixed otherwise), exactly as\n  {@link buildCustomOrderLine} is defaulted. The rates move onto the new\n  formula's keys: a key both formulas name keeps its amount, a new key takes\n  the line's first amount, so a one-key line keeps its price. `counts` are\n  cleared for the pricer to re-meter. `replacement_cents` is restated ONLY\n  where the key is present (an invoice line has none): `0` for a rental,\n  `null` otherwise. `taxes` is cleared — the reprice re-derives them from the\n  class.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -29899,7 +29911,7 @@
           "kind": "function",
           "name": "defaultPriceFormulaFor",
           "signature": "defaultPriceFormulaFor(settings: typeLiteral | null, formulas: ReadonlyMap<string, F>, type: DocLineItemTypeType): F | null",
-          "doc": "**The formula a new custom line, or a line retyped to `type`, starts on**\n(`settings/pricing`, api-cloudrun purchases-as-documents D10 item 11) — or\n`null` for none, when the operator must choose. `null` too when the settings\nare absent, name no formula for the type, or name one the caller did not load\nor that is retired (`active: false`): a default never fails a line.\n\nFeed the result to `buildCustomOrderLine` / `retypedLinePrice`; it prices\nnothing itself, so it is not a second price author.",
+          "doc": "**The formula a new custom line, or a line retyped to `type`, starts on**\n(`settings/pricing`, api-cloudrun purchases-as-documents D10 item 11) — or\n`null` for none, when the operator must choose. `null` too when the settings\nare absent, name no formula for the type, or name one the caller did not load\nor that is retired (`active: false`): a default never fails a line.\n\nFeed the result to `buildCustomOrderLine` / `retypedLine`; it prices\nnothing itself, so it is not a second price author.",
           "paramTags": [],
           "returnsTag": null
         },

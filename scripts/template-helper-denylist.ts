@@ -511,7 +511,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "catalogComponentAt", // resolves a catalog row by path for a writer
     "catalogSlotOf", // resolves a parent's direct catalog row for a writer
     "deriveLineCatalogFacts", // a line's catalog facts, at build time
-    "retypedLinePrice", // rewrites a custom line's price on a type switch
+    "retypedLine", // rewrites a custom line's price and account on a type switch
     "zeroPricedForSlot", // a line's flag, at build time
     "quantityPerParentForSlot", // a line's kit ratio stamp, at build time
   ],

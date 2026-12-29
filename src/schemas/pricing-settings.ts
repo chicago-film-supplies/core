@@ -3,7 +3,7 @@
  *
  * Which `price-formulas/{uid}` a NEW custom order or invoice line starts on,
  * per line type, and which one a line moves to when it is RETYPED
- * (`retypedLinePrice`). A default is a client convenience: the server never
+ * (`retypedLine`). A default is a client convenience: the server never
  * prices a line by it, and a custom line that names no price is still refused
  * (api-cloudrun purchases-as-documents D10 items 4 and 11).
  *

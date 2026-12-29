@@ -53,7 +53,7 @@ import type {
   StockMethodType,
 } from "../schemas/mod.ts";
 import type { ProductDocument, ProductDocumentComponent } from "../schemas/typesense/mod.ts";
-import { CUSTOM_LINE_LEDGER_ACCOUNT, isDividerItemType } from "../schemas/mod.ts";
+import { DEFAULT_REVENUE_ACCOUNTS, isDividerItemType } from "../schemas/mod.ts";
 import { getItemSubtreeRange } from "./orders.ts";
 import {
   type CatalogRateLike,
@@ -494,7 +494,7 @@ export function buildCustomOrderLine(opts: CustomLineBuildOptions): OrderDocLine
     zero_priced: null,
     quantity_per_parent: null,
     uid_tax_class: opts.uid_tax_class,
-    ledger_account: CUSTOM_LINE_LEDGER_ACCOUNT,
+    ledger_account: DEFAULT_REVENUE_ACCOUNTS[opts.type],
     uid_tracking_category: null,
     uid_tax_class_override: null,
     exchanged_for: [],
@@ -542,7 +542,7 @@ export function buildCustomInvoiceLine(
     quantity_per_parent: null,
     uid_tax_class: opts.uid_tax_class,
     uid_tax_class_override: null,
-    ledger_account: CUSTOM_LINE_LEDGER_ACCOUNT,
+    ledger_account: DEFAULT_REVENUE_ACCOUNTS[opts.type],
     uid_tracking_category: null,
     crms_id: null,
     substituted_for: [],
@@ -573,31 +573,49 @@ function customRates(formula: PricingFormula, given: readonly RateSnapshot[] = [
   }));
 }
 
+/** The price keys a type change rewrites. An invoice line has no `replacement_cents`. */
+export interface RetypablePrice {
+  price_formula: PriceFormulaRef | null;
+  rates: RateSnapshot[];
+  counts: unknown[];
+  replacement_cents?: number | null;
+  taxes: unknown[];
+}
+
 /**
- * A custom line's price after its TYPE changes — the one rule both manager
- * stores' `setItemType` apply (api-cloudrun#1286). They used to disagree:
- * retyping rental → sale, the order store nulled `replacement_cents` and the
- * invoice store kept it.
+ * A custom line after its TYPE changes — the one rule both manager stores'
+ * `setItemType` apply (api-cloudrun#1286, core#178). It returns the whole line,
+ * so a caller cannot move the price and forget the account: a custom line is
+ * always added as a rental and then retyped, and one that kept its account
+ * would post a sale to Rental Income.
  *
- * The formula follows the new type — `formula` is the caller's default for it
- * (Five-day week for a rental, Fixed otherwise), exactly as
- * {@link buildCustomOrderLine} is defaulted. The rates move onto the new
- * formula's keys: a key both formulas name keeps its amount, a new key takes
- * the line's first amount, so a one-key line keeps its price. `counts` are
- * cleared for the pricer to re-meter. `replacement_cents` is restated ONLY where
- * the key is present (an invoice line has none): `0` for a rental, `null`
- * otherwise. `taxes` is cleared — the reprice re-derives them from the class.
+ * - **Account:** moves to the new type's {@link DEFAULT_REVENUE_ACCOUNTS} entry
+ *   only while the line still holds its OLD type's. Any other account was
+ *   picked by an operator and stays.
+ * - **Price:** the formula follows the new type — `formula` is the caller's
+ *   default for it (Five-day week for a rental, Fixed otherwise), exactly as
+ *   {@link buildCustomOrderLine} is defaulted. The rates move onto the new
+ *   formula's keys: a key both formulas name keeps its amount, a new key takes
+ *   the line's first amount, so a one-key line keeps its price. `counts` are
+ *   cleared for the pricer to re-meter. `replacement_cents` is restated ONLY
+ *   where the key is present (an invoice line has none): `0` for a rental,
+ *   `null` otherwise. `taxes` is cleared — the reprice re-derives them from the
+ *   class.
  */
-export function retypedLinePrice<
-  P extends {
-    price_formula: PriceFormulaRef | null;
-    rates: RateSnapshot[];
-    counts: unknown[];
-    replacement_cents?: number | null;
-    taxes: unknown[];
-  },
->(price: P, type: DocLineItemTypeType, formula: PricingFormula): P {
-  const isRental = type === "rental";
+export function retypedLine<
+  L extends { type: DocLineItemTypeType; ledger_account: COARevenueType; price: RetypablePrice },
+>(line: L, type: DocLineItemTypeType, formula: PricingFormula): L {
+  const onDefault = line.ledger_account === DEFAULT_REVENUE_ACCOUNTS[line.type];
+  return {
+    ...line,
+    type,
+    ledger_account: onDefault ? DEFAULT_REVENUE_ACCOUNTS[type] : line.ledger_account,
+    price: retypedPrice(line.price, type, formula),
+  };
+}
+
+/** {@link retypedLine}'s price half. */
+function retypedPrice<P extends RetypablePrice>(price: P, type: DocLineItemTypeType, formula: PricingFormula): P {
   const first = price.rates[0]?.amount_cents ?? 0;
   return {
     ...price,
@@ -607,7 +625,7 @@ export function retypedLinePrice<
       amount_cents: price.rates.find((r) => r.rate_key === seg.rate_key)?.amount_cents ?? first,
     })),
     counts: [],
-    ...("replacement_cents" in price ? { replacement_cents: isRental ? 0 : null } : {}),
+    ...("replacement_cents" in price ? { replacement_cents: type === "rental" ? 0 : null } : {}),
     taxes: [],
   };
 }

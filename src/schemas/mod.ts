@@ -54,7 +54,6 @@ export {
   LEDGER_POSTING_FIELDS,
   LedgerPostingCore,
   LINE_TAX_FIELDS,
-  CUSTOM_LINE_LEDGER_ACCOUNT,
   ReceivableLedgerAccount,
   LineTaxCore,
 } from "./_items.ts";
@@ -578,6 +577,7 @@ export {
   RATE_UNIT_META,
   DocItemTypeEnum,
   DocLineItemTypeEnum,
+  DEFAULT_REVENUE_ACCOUNTS,
   DOC_LINE_ITEM_TYPES,
   ItemTypeEnum,
   ITEM_CONTRACTS,
