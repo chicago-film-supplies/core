@@ -67,6 +67,7 @@
     "./schemas/permissions": "./src/schemas/permissions.ts",
     "./schemas/thread": "./src/schemas/thread.ts",
     "./schemas/comment": "./src/schemas/comment.ts",
+    "./utils/accounts": "./src/utils/accounts.ts",
     "./utils/booking-id": "./src/utils/booking-id.ts",
     "./utils/bookings": "./src/utils/bookings.ts",
     "./utils/bookings-inbound": "./src/utils/bookings-inbound.ts",

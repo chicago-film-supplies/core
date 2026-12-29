@@ -97,8 +97,8 @@ Deno.test("MACHINE_PERMISSIONS is a subset of the catalog with no repeats, and n
   assertEquals(new Set(MACHINE_PERMISSIONS).size, MACHINE_PERMISSIONS.length);
 });
 
-Deno.test("a void is not machine-only: a person may hold it", () => {
-  for (const p of ["invoices.void", "bills.void", "orders.read", "xero.read"]) {
+Deno.test("a void or an account setting is not machine-only: a person may hold it", () => {
+  for (const p of ["invoices.void", "bills.void", "chartOfAccounts.update", "orders.read", "xero.read"]) {
     assertEquals(isPermission(p), true, p);
     assertEquals(isMachinePermission(p), false, p);
   }

@@ -27,6 +27,7 @@ import { assert, assertEquals, assertExists, assertGreater } from "@std/assert";
 
 import * as stockUtils from "../src/utils/stock.ts";
 import * as accessUtils from "../src/utils/access.ts";
+import * as accountUtils from "../src/utils/accounts.ts";
 import * as actorUtils from "../src/utils/actors.ts";
 import * as feedUtils from "../src/utils/feed.ts";
 import * as roleHistoryUtils from "../src/utils/role-history.ts";
@@ -244,6 +245,9 @@ const UTIL_MODULES: Record<string, Record<string, unknown>> = {
   // is what adds it, for `formatUnitRanges`. Listed so the drift guard sees
   // its exports now.
   units: unitUtils,
+  // And again: `utils/accounts.ts` decides which ledger account a line may be
+  // saved on. Listed so the drift guard sees its exports.
+  accounts: accountUtils,
   // And again: `utils/cogs.ts` prices CFS's COST of revenue. A customer document
   // never shows cost, and no render context holds a product or a unit. Listed
   // so the drift guard sees its exports.

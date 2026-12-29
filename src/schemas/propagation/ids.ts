@@ -177,6 +177,8 @@ export type TransactionId =
   // price-formulas.ts
   | "create-price-formula"
   | "update-price-formula"
+  // chart-of-accounts.ts
+  | "update-chart-of-accounts"
   // reference-data.ts
   | "create-holiday-definition"
   | "update-holiday-definition"

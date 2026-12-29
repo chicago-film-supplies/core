@@ -204,6 +204,7 @@ export const PERMISSIONS = [
   "bookings.update",
   "chartOfAccounts.read",
   "chartOfAccounts.search",
+  "chartOfAccounts.update",
   "dateHelpers.read",
   "destinations.read",
   "destinations.search",
@@ -390,7 +391,6 @@ export const PERMISSIONS = [
   // system names the work.
   "activities.create",
   "cacheGeocodes.update",
-  "chartOfAccounts.update",
   "counters.allocate",
   "feedEntries.create",
   "ledgers.update",
@@ -546,7 +546,6 @@ export type ParsedRolePermission =
 export const MACHINE_PERMISSIONS: readonly [
   "activities.create",
   "cacheGeocodes.update",
-  "chartOfAccounts.update",
   "counters.allocate",
   "feedEntries.create",
   "ledgers.update",
@@ -572,7 +571,6 @@ export const MACHINE_PERMISSIONS: readonly [
 ] = [
   "activities.create",
   "cacheGeocodes.update",
-  "chartOfAccounts.update",
   "counters.allocate",
   "feedEntries.create",
   "ledgers.update",

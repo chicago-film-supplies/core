@@ -48,6 +48,7 @@ import { creditPointer } from "./credit-pointer.ts";
 import { fulfillments } from "./fulfillments.ts";
 import { taxes } from "./taxes.ts";
 import { priceFormulas } from "./price-formulas.ts";
+import { chartOfAccounts } from "./chart-of-accounts.ts";
 import { referenceData } from "./reference-data.ts";
 import { stores } from "./stores.ts";
 import { locations } from "./locations.ts";
@@ -117,6 +118,7 @@ const MODULES: readonly PropagationModule[] = [
   fulfillments,
   taxes,
   priceFormulas,
+  chartOfAccounts,
   referenceData,
   stores,
   locations,

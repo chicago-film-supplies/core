@@ -1267,6 +1267,13 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "unitOwnership",
     "unitSupplier",
   ],
+  // `utils/accounts.ts` decides which ledger account a line may be SAVED on. A
+  // template renders a saved document and holds no chart of accounts.
+  accounts: [
+    "accountRefusal",
+    "accountSideBar",
+    "initialSides",
+  ],
   // `utils/cogs.ts` reads CFS's COST of revenue — a product's cost rules and
   // its provider-billed activation entries. A customer document never shows
   // cost, and no render context holds a product.

@@ -117,6 +117,27 @@ export interface ChartOfAccounts {
    * the scheduled sync has stated it on every document.
    */
   enable_payments?: boolean;
+  /**
+   * Whether a receivable line (an order, an invoice, a credit note) may post
+   * here. An operator's setting, not Xero's: the account sync states it once,
+   * on a new account (`initialSides`, `@cfs/core/utils/accounts`), and never
+   * overwrites it. `accountRefusal` there is the rule that reads it.
+   *
+   * **Absent means NOT YET STATED, and refuses.** Optional until every stored
+   * account states it (core#177).
+   */
+  receivable?: boolean;
+  /** Whether a payable line (a purchase, a bill, a supplier credit) or a cost rule may post here. See {@link receivable}. */
+  payable?: boolean;
+  /**
+   * Xero's `SystemAccount` (`DEBTORS`, `CREDITORS`, `ROUNDING`, …): an account
+   * Xero posts to itself, which no line may be coded to. `null` on an ordinary
+   * account. A string, not an enum: the value is Xero's to add to, and only its
+   * presence decides anything.
+   *
+   * **Absent means NOT YET MIRRORED, never "ordinary".**
+   */
+  system_account?: string | null;
   description?: string;
   version: number;
   created_by: ActorRefType;
@@ -135,6 +156,9 @@ export const ChartOfAccountsSchema: z.ZodType<ChartOfAccounts> = z.strictObject(
   status: COAStatus.meta({ column: true, label: "Status" }),
   xero_id: XeroId.nullable(),
   enable_payments: z.boolean().optional().meta({ column: true, label: "Takes Payments" }),
+  receivable: z.boolean().optional().meta({ column: true, label: "Receivable" }),
+  payable: z.boolean().optional().meta({ column: true, label: "Payable" }),
+  system_account: z.string().min(1).nullable().optional(),
   description: z.string().optional(),
   // `default_tax_profile` was removed here (api-cloudrun#435). It had one
   // writer (`scripts/reconcile-chart-of-accounts.ts`) and **zero readers**, was
@@ -159,4 +183,27 @@ export const ChartOfAccountsSchema: z.ZodType<ChartOfAccounts> = z.strictObject(
     filters: {},
     sort: { column: "code", direction: "asc" },
   },
+});
+
+/**
+ * Input for setting which sides may use an account. Everything else on the
+ * document is Xero's, so it is not on the input.
+ */
+export interface UpdateChartOfAccountsInputType {
+  uid: string;
+  version: number;
+  /** Omit to leave it as it is. */
+  receivable?: boolean;
+  /** Omit to leave it as it is. */
+  payable?: boolean;
+}
+
+/** Zod schema for {@link UpdateChartOfAccountsInputType}. */
+export const UpdateChartOfAccountsInput: z.ZodType<UpdateChartOfAccountsInputType> = z.object({
+  uid: FirestoreId,
+  version: z.int().min(0),
+  receivable: z.boolean().optional(),
+  payable: z.boolean().optional(),
+}).refine((input) => input.receivable !== undefined || input.payable !== undefined, {
+  message: "state receivable, payable or both",
 });

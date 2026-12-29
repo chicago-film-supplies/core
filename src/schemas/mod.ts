@@ -1168,11 +1168,13 @@ export {
   COACode,
   COAStatus,
   COAType,
+  UpdateChartOfAccountsInput,
   type ChartOfAccounts,
   type COAClassType,
   type COACodeType,
   type COAStatusType,
   type COATypeType,
+  type UpdateChartOfAccountsInputType,
 } from "./chart-of-accounts.ts";
 
 export {

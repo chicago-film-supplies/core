@@ -24,6 +24,9 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
   "access": [
 
   ],
+  "accounts": [
+
+  ],
   "actors": [
 
   ],
