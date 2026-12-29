@@ -1,6 +1,10 @@
 import { assertEquals, assertThrows } from "@std/assert";
 import {
   formatRolePermission,
+  isMachinePermission,
+  isOrganizationPermission,
+  isPermission,
+  MACHINE_PERMISSIONS,
   ORGANIZATION_PERMISSIONS,
   type OrganizationPermission,
   organizationScopedPermission,
@@ -80,6 +84,24 @@ Deno.test("ORGANIZATION_PERMISSIONS is a subset of the catalog with no repeats",
   const catalog = new Set<string>(PERMISSIONS);
   for (const p of ORGANIZATION_PERMISSIONS) assertEquals(catalog.has(p), true, p);
   assertEquals(new Set(ORGANIZATION_PERMISSIONS).size, ORGANIZATION_PERMISSIONS.length);
+});
+
+Deno.test("MACHINE_PERMISSIONS is a subset of the catalog with no repeats, and none is held at a node", () => {
+  const catalog = new Set<string>(PERMISSIONS);
+  for (const p of MACHINE_PERMISSIONS) {
+    assertEquals(catalog.has(p), true, p);
+    assertEquals(isMachinePermission(p), true, p);
+    assertEquals(isOrganizationPermission(p), false, p);
+    assertEquals(parseRolePermission(`${p}@organization`), null, p);
+  }
+  assertEquals(new Set(MACHINE_PERMISSIONS).size, MACHINE_PERMISSIONS.length);
+});
+
+Deno.test("a void is not machine-only: a person may hold it", () => {
+  for (const p of ["invoices.void", "bills.void", "orders.read", "xero.read"]) {
+    assertEquals(isPermission(p), true, p);
+    assertEquals(isMachinePermission(p), false, p);
+  }
 });
 
 // ─── accessible_to ───────────────────────────────────────────────────────────

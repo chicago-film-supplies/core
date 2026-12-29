@@ -25,6 +25,10 @@ export const ACCESS_CONTROL_EVENT_MSGS = [
   "role_update_not_found",
   "role_updated",
   "permission_denied",
+  // The access check in `report` mode: a database call the caller did not
+  // declare. Recorded and allowed; in `enforce` the same call is refused and
+  // logs `permission_denied` with `reason: "undeclared_access"`.
+  "access_undeclared",
   "service_oidc_observed",
   "preview_role_self_healed",
   "preview_role_started",
@@ -52,8 +56,22 @@ export interface AccessControlEventLogRecord {
   ts: string;
   role_name?: string;
   permission?: string;
-  /** `permission_denied`: why, when it was not a missing permission (`token_policy`, `token_scope`). */
+  /** `permission_denied`: why, when it was not a missing permission (`token_policy`, `token_scope`, `undeclared_access`). */
   reason?: string;
+  /**
+   * `permission_denied`: the refused caller is a bot, which cannot gain a
+   * permission at runtime, so this is always a bug. The alert
+   * `ServerCallerPermissionRefused` reads it. Never set for a person.
+   */
+  server_caller_unreachable?: boolean;
+  /** `permission_denied`: the refused actor's kind (`user`, `integration`, `script`). */
+  actor_kind?: string;
+  /** The route, job or tool whose declaration did not cover the call: `POST /orders`, `db_orders_query`. */
+  caller?: string;
+  /** The Firestore collection the call named, subcollections as `orders/documents`. */
+  collection?: string;
+  /** Whether that call read or wrote it. */
+  access?: "read" | "write";
   /** Role rename: the name being moved away from. */
   role_name_old?: string;
   /** Role rename: the name being moved to. */
@@ -101,6 +119,11 @@ export const AccessControlEventLogRecordSchema: z.ZodType<AccessControlEventLogR
   role_name_new: z.string().optional(),
   permission: z.string().optional(),
   reason: z.string().optional(),
+  server_caller_unreachable: z.boolean().optional(),
+  actor_kind: z.string().optional(),
+  caller: z.string().optional(),
+  collection: z.string().optional(),
+  access: z.enum(["read", "write"]).optional(),
   transaction: z.string().optional(),
   uid_user: z.string().optional().meta({ pii: "none" }),
   uid_contact: z.string().optional().meta({ pii: "none" }),

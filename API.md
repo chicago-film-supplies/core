@@ -8847,6 +8847,24 @@ interface LoginInputType {
 }
 ```
 
+### `MACHINE_PERMISSIONS`
+
+The permissions only a machine may hold: a bot's role, or the server work a
+request declares (api-cloudrun#1408).
+
+🔴 **A person never receives one, whatever their roles say.** The API drops
+them when it resolves a person's permissions, and that drop is the guarantee.
+The role editor also refuses them, so nobody saves a grant that does nothing.
+⚠️ That refusal is the editor's, not `roleIssues`': `RoleSchema` reads stored
+roles too, and a bot's stored role must hold these.
+
+⚠️ Written out for the same reason as {@link ORGANIZATION_PERMISSIONS}
+(core#43). The two lists never overlap.
+
+```ts
+const MACHINE_PERMISSIONS: readonly ["activities.create", "cacheGeocodes.update", "chartOfAccounts.update", "counters.allocate", "feedEntries.create", "ledgers.update", "orderDocuments.update", "orders.reprice", "projections.update", "settings.read", "stock.update", "syncState.update", "templates.publish", "templates.syncComments", "typesenseSync.update", "webhooks.update", "credentials.signIn", "credentials.use", "credentials.refresh", "calendar.push", "email.send", "files.update", "mail.process", "trello.push", "xero.push"];
+```
+
 ### `MAX_ALTERNATE_NAMES`
 
 The most alternate names one contact holds.
@@ -9053,6 +9071,14 @@ tree emits.
 
 ```ts
 const MSG_SCHEMA_REGISTRY: ReadonlyMap<string, z.ZodType>;
+```
+
+### `MachinePermission`
+
+A permission only a machine may hold. @see {@link MACHINE_PERMISSIONS}
+
+```ts
+type MachinePermission = indexedAccess;
 ```
 
 ### `McpOAuthAuthorizeRequest`
@@ -11364,7 +11390,7 @@ interface OwnershipEdge {
 The full catalog of permissions. Adding a new route? Add its permission here first.
 
 ```ts
-const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "roles.create" | "roles.read" | "roles.update" | "roles.delete" | "roleGrants.read" | "roleGrants.create" | "roleGrants.delete" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole"[];
+const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.void" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.void" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "roles.create" | "roles.read" | "roles.update" | "roles.delete" | "roleGrants.read" | "roleGrants.create" | "roleGrants.delete" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole" | "activities.create" | "cacheGeocodes.update" | "chartOfAccounts.update" | "counters.allocate" | "feedEntries.create" | "ledgers.update" | "orderDocuments.update" | "orders.reprice" | "projections.update" | "settings.read" | "stock.update" | "syncState.update" | "templates.publish" | "templates.syncComments" | "typesenseSync.update" | "webhooks.update" | "credentials.signIn" | "credentials.use" | "credentials.refresh" | "calendar.push" | "email.send" | "files.update" | "mail.process" | "trello.push" | "xero.push"[];
 ```
 
 ### `PERMISSION_SCOPE_SEPARATOR`
@@ -15011,7 +15037,8 @@ A single entry in the runtime route manifest — one per protected route.
 interface RouteManifestEntry {
   method: RouteMethod;
   path: string;
-  permission: Permission;
+  needs: readonly Permission[];
+  server: readonly string[];
   operationId?: string;
 }
 ```
@@ -21133,6 +21160,10 @@ The slot's `must_precede_forward` (`CUSTODY_TRANSITIONS`), so the P2b steps
 joined without an edit here; the name predates them.
 `tests/custody-transitions.test.ts` pins the flag to "an undo out of an
 out-of-service stage".
+
+### `isMachinePermission(value: string): value is MachinePermission`
+
+Is `value` a permission only a machine may hold?
 
 ### `isMovementKindCode(s: string): s is MovementKindCode`
 
@@ -40247,7 +40278,7 @@ const WebhookEventSchema: z.ZodType<WebhookEvent>;
 Msg literals this archetype absorbs.
 
 ```ts
-const ACCESS_CONTROL_EVENT_MSGS: "rbac_registry_drift" | "rbac_user_missing" | "role_create_conflict" | "role_created" | "role_invalid_permission" | "role_permission_unknown" | "role_schema_invalid" | "role_deleted" | "role_renamed" | "role_rename_pointer_sweep_disagreed" | "role_update_not_found" | "role_updated" | "permission_denied" | "service_oidc_observed" | "preview_role_self_healed" | "preview_role_started" | "preview_role_stopped" | "preview_role_subset_violation" | "access_changed" | "contact_claimed" | "contact_claim_refused"[];
+const ACCESS_CONTROL_EVENT_MSGS: "rbac_registry_drift" | "rbac_user_missing" | "role_create_conflict" | "role_created" | "role_invalid_permission" | "role_permission_unknown" | "role_schema_invalid" | "role_deleted" | "role_renamed" | "role_rename_pointer_sweep_disagreed" | "role_update_not_found" | "role_updated" | "permission_denied" | "access_undeclared" | "service_oidc_observed" | "preview_role_self_healed" | "preview_role_started" | "preview_role_stopped" | "preview_role_subset_violation" | "access_changed" | "contact_claimed" | "contact_claim_refused"[];
 ```
 
 ### `AccessControlEventLogRecord`
@@ -40262,6 +40293,11 @@ interface AccessControlEventLogRecord {
   role_name?: string;
   permission?: string;
   reason?: string;
+  server_caller_unreachable?: boolean;
+  actor_kind?: string;
+  caller?: string;
+  collection?: string;
+  access?: "read" | "write";
   role_name_old?: string;
   role_name_new?: string;
   unknown_permission?: string;
@@ -42274,6 +42310,32 @@ stale permission name a full-API outage away (api-cloudrun#443).
 
 ## `@cfs/core/schemas/permissions`
 
+### `MACHINE_PERMISSIONS`
+
+The permissions only a machine may hold: a bot's role, or the server work a
+request declares (api-cloudrun#1408).
+
+🔴 **A person never receives one, whatever their roles say.** The API drops
+them when it resolves a person's permissions, and that drop is the guarantee.
+The role editor also refuses them, so nobody saves a grant that does nothing.
+⚠️ That refusal is the editor's, not `roleIssues`': `RoleSchema` reads stored
+roles too, and a bot's stored role must hold these.
+
+⚠️ Written out for the same reason as {@link ORGANIZATION_PERMISSIONS}
+(core#43). The two lists never overlap.
+
+```ts
+const MACHINE_PERMISSIONS: readonly ["activities.create", "cacheGeocodes.update", "chartOfAccounts.update", "counters.allocate", "feedEntries.create", "ledgers.update", "orderDocuments.update", "orders.reprice", "projections.update", "settings.read", "stock.update", "syncState.update", "templates.publish", "templates.syncComments", "typesenseSync.update", "webhooks.update", "credentials.signIn", "credentials.use", "credentials.refresh", "calendar.push", "email.send", "files.update", "mail.process", "trello.push", "xero.push"];
+```
+
+### `MachinePermission`
+
+A permission only a machine may hold. @see {@link MACHINE_PERMISSIONS}
+
+```ts
+type MachinePermission = indexedAccess;
+```
+
 ### `ORGANIZATION_PERMISSIONS`
 
 The permissions that do something when held AT an organization node, and so
@@ -42320,7 +42382,7 @@ type OrganizationScopedPermission = ${OrganizationPermission}@organization;
 The full catalog of permissions. Adding a new route? Add its permission here first.
 
 ```ts
-const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "roles.create" | "roles.read" | "roles.update" | "roles.delete" | "roleGrants.read" | "roleGrants.create" | "roleGrants.delete" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole"[];
+const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.void" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.void" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "roles.create" | "roles.read" | "roles.update" | "roles.delete" | "roleGrants.read" | "roleGrants.create" | "roleGrants.delete" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole" | "activities.create" | "cacheGeocodes.update" | "chartOfAccounts.update" | "counters.allocate" | "feedEntries.create" | "ledgers.update" | "orderDocuments.update" | "orders.reprice" | "projections.update" | "settings.read" | "stock.update" | "syncState.update" | "templates.publish" | "templates.syncComments" | "typesenseSync.update" | "webhooks.update" | "credentials.signIn" | "credentials.use" | "credentials.refresh" | "calendar.push" | "email.send" | "files.update" | "mail.process" | "trello.push" | "xero.push"[];
 ```
 
 ### `PERMISSION_SCOPE_SEPARATOR`
@@ -42389,7 +42451,8 @@ A single entry in the runtime route manifest — one per protected route.
 interface RouteManifestEntry {
   method: RouteMethod;
   path: string;
-  permission: Permission;
+  needs: readonly Permission[];
+  server: readonly string[];
   operationId?: string;
 }
 ```
@@ -42405,6 +42468,10 @@ type RouteMethod = "get" | "post" | "put" | "delete" | "patch";
 ### `formatRolePermission(parsed: ParsedRolePermission): RolePermission`
 
 Encode a parsed entry back to the string a role stores. Round-trips {@link parseRolePermission}.
+
+### `isMachinePermission(value: string): value is MachinePermission`
+
+Is `value` a permission only a machine may hold?
 
 ### `isOrganizationPermission(value: string): value is OrganizationPermission`
 

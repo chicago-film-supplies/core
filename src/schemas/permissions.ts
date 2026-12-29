@@ -47,6 +47,9 @@ export const PERMISSIONS = [
   "invoices.read",
   "invoices.update",
   "invoices.delete",
+  // Voiding alone, for the work that voids without editing: a cancelled order, a
+  // void made in Xero. A person's void still rides on `invoices.update`.
+  "invoices.void",
   "invoices.search",
 
   // The settlements journal is append-only, so there is no `update` or `delete`
@@ -240,12 +243,14 @@ export const PERMISSIONS = [
   // became `receipts.update`, `bill` became `bills.*` / `supplierCredits.*`.
   // The billing role: a supplier bill. Its own grant, not `purchases.read`:
   // a bill carries money, and the warehouse reads purchases without it
-  // (ruling 158). `update` covers edit, void and the Xero push, as
-  // `invoices.update` does.
+  // (ruling 158). For a person, `update` covers edit, void and the Xero push,
+  // as `invoices.update` does.
   "bills.create",
   "bills.read",
   "bills.update",
   "bills.delete",
+  // As `invoices.void`.
+  "bills.void",
   "bills.search",
   // The credit role: a supplier credit.
   "supplierCredits.create",
@@ -376,6 +381,47 @@ export const PERMISSIONS = [
   "admin.validate",
   "admin.sync",
   "admin.previewRole",
+
+  // ── Machine-only: {@link MACHINE_PERMISSIONS} ──
+  //
+  // What the system does for itself, held by bots and by a request's own server
+  // work, never by a person (api-cloudrun#1408). One that opens a single
+  // collection takes that collection's name; one that covers a job or an outside
+  // system names the work.
+  "activities.create",
+  "cacheGeocodes.update",
+  "chartOfAccounts.update",
+  "counters.allocate",
+  "feedEntries.create",
+  "ledgers.update",
+  // An order's own subcollections (`orders/documents`, `orders/task-leases`),
+  // which `orders.update` does not open.
+  "orderDocuments.update",
+  // Recomputing a stored price: a narrower act than editing the order.
+  "orders.reprice",
+  // The copies derived from other documents: roll-ups, snapshots, mirrors.
+  // Moving stock is `ledgers.update` (with `unit-rosters`), not this.
+  "projections.update",
+  "settings.read",
+  "stock.update",
+  // Bookkeeping for the outside syncs: `xero-budget`, `invoices/xero-sync`,
+  // `orders/xero-sync`, `purchase-bills/xero-sync`, `trello-lookup`, `pulse`.
+  "syncState.update",
+  "templates.publish",
+  "templates.syncComments",
+  "typesenseSync.update",
+  "webhooks.update",
+  // Signing a person in; reading the Xero and Gmail tokens; replacing them.
+  // After these, one per outside system, checked in that system's own client.
+  "credentials.signIn",
+  "credentials.use",
+  "credentials.refresh",
+  "calendar.push",
+  "email.send",
+  "files.update",
+  "mail.process",
+  "trello.push",
+  "xero.push",
 ] as const;
 
 /** Union type of every permission string in the catalog. */
@@ -388,7 +434,10 @@ export type RouteMethod = "get" | "post" | "put" | "delete" | "patch";
 export interface RouteManifestEntry {
   method: RouteMethod;
   path: string;
-  permission: Permission;
+  /** What the person must hold: every one of these. */
+  needs: readonly Permission[];
+  /** The named work the system does because of the request. The person need not hold what it uses. */
+  server: readonly string[];
   operationId?: string;
 }
 
@@ -481,12 +530,88 @@ export type ParsedRolePermission =
   | { scope: "global"; permission: Permission }
   | { scope: "organization"; permission: OrganizationPermission };
 
+/**
+ * The permissions only a machine may hold: a bot's role, or the server work a
+ * request declares (api-cloudrun#1408).
+ *
+ * 🔴 **A person never receives one, whatever their roles say.** The API drops
+ * them when it resolves a person's permissions, and that drop is the guarantee.
+ * The role editor also refuses them, so nobody saves a grant that does nothing.
+ * ⚠️ That refusal is the editor's, not `roleIssues`': `RoleSchema` reads stored
+ * roles too, and a bot's stored role must hold these.
+ *
+ * ⚠️ Written out for the same reason as {@link ORGANIZATION_PERMISSIONS}
+ * (core#43). The two lists never overlap.
+ */
+export const MACHINE_PERMISSIONS: readonly [
+  "activities.create",
+  "cacheGeocodes.update",
+  "chartOfAccounts.update",
+  "counters.allocate",
+  "feedEntries.create",
+  "ledgers.update",
+  "orderDocuments.update",
+  "orders.reprice",
+  "projections.update",
+  "settings.read",
+  "stock.update",
+  "syncState.update",
+  "templates.publish",
+  "templates.syncComments",
+  "typesenseSync.update",
+  "webhooks.update",
+  "credentials.signIn",
+  "credentials.use",
+  "credentials.refresh",
+  "calendar.push",
+  "email.send",
+  "files.update",
+  "mail.process",
+  "trello.push",
+  "xero.push",
+] = [
+  "activities.create",
+  "cacheGeocodes.update",
+  "chartOfAccounts.update",
+  "counters.allocate",
+  "feedEntries.create",
+  "ledgers.update",
+  "orderDocuments.update",
+  "orders.reprice",
+  "projections.update",
+  "settings.read",
+  "stock.update",
+  "syncState.update",
+  "templates.publish",
+  "templates.syncComments",
+  "typesenseSync.update",
+  "webhooks.update",
+  "credentials.signIn",
+  "credentials.use",
+  "credentials.refresh",
+  "calendar.push",
+  "email.send",
+  "files.update",
+  "mail.process",
+  "trello.push",
+  "xero.push",
+] as const satisfies readonly Permission[];
+
+/** A permission only a machine may hold. @see {@link MACHINE_PERMISSIONS} */
+export type MachinePermission = typeof MACHINE_PERMISSIONS[number];
+
 const PERMISSION_SET: ReadonlySet<string> = new Set(PERMISSIONS);
+const MACHINE_PERMISSION_SET: ReadonlySet<string> = new Set(MACHINE_PERMISSIONS);
 const ORGANIZATION_PERMISSION_SET: ReadonlySet<string> = new Set(ORGANIZATION_PERMISSIONS);
 
 /** Is `value` a cataloged permission? */
 export function isPermission(value: string): value is Permission {
   return PERMISSION_SET.has(value);
+}
+
+/** Is `value` a permission only a machine may hold? */
+export function isMachinePermission(value: string): value is MachinePermission {
+  return MACHINE_PERMISSION_SET.has(value);
 }
 
 /** Is `value` a permission that may be held at an organization node? */

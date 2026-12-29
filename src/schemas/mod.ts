@@ -865,8 +865,11 @@ export {
 
 export {
   formatRolePermission,
+  isMachinePermission,
   isOrganizationPermission,
   isPermission,
+  MACHINE_PERMISSIONS,
+  type MachinePermission,
   ORGANIZATION_PERMISSIONS,
   ORGANIZATION_SCOPE,
   organizationScopedPermission,
