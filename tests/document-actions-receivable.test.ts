@@ -451,8 +451,8 @@ Deno.test("D4 frozen_classes: literal per fixture — draft, issued, part_paid w
   const cases: [string, OfferInvoice, InvoiceFieldClass[]][] = [
     ["draft", invoice("draft"), []],
     ["issued", invoice("issued"), []],
-    ["part_paid + payment", invoice("part_paid", { amount_paid_cents: 1 }), ["counterparty", "date", "line_money", "ledger_account"]],
-    ["paid", invoice("paid"), ["counterparty", "date", "line_money", "ledger_account"]],
+    ["part_paid + payment", invoice("part_paid", { amount_paid_cents: 1 }), ["counterparty", "date", "line_money"]],
+    ["paid", invoice("paid"), ["counterparty", "date", "line_money"]],
     ["void", invoice("void"), ["counterparty", "date", "line_money", "ledger_account", "tracking"]],
   ];
   for (const [label, inv, want] of cases) {
@@ -478,9 +478,9 @@ Deno.test("D4 INVOICE_FIELD_FREEZE: every class has a row, and no field sits in 
       }
     }
   }
-  // What an accepted edit has shown, stated literally: ACCREC tracking alone; ACCPAY its contact and text too.
+  // What an accepted edit has shown, stated literally: ACCREC accounts and tracking; ACCPAY its contact and text too.
   const taken = (side: "receivable" | "payable") => INVOICE_FIELD_CLASSES.filter((c) => sidedValue(INVOICE_FIELD_FREEZE[c].xero_takes_settled_edit, side));
-  assertEquals(taken("receivable"), ["tracking"]);
+  assertEquals(taken("receivable"), ["ledger_account", "tracking"]);
   assertEquals(taken("payable"), ["counterparty", "ledger_account", "tracking", "text"]);
 });
 

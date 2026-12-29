@@ -61,9 +61,9 @@ for (const side of ["receivable", "payable"] as const) {
     assertEquals(each(side, () => ({})), settled([]));
   });
 
-  Deno.test(`${side}: an invoice's accounts freeze once settled, a bill's and all tracking only on void`, () => {
+  Deno.test(`${side}: accounts and tracking freeze only on void`, () => {
     const edited = () => ({ items: [DIVIDER, line(side, "a", { [ACCOUNT[side]]: 4700, uid_tracking_category: "electric" }), line(side, "b")] });
-    assertEquals(each(side, edited), settled(side === "receivable" ? ["ledger_account"] : [], ["ledger_account", "tracking"]));
+    assertEquals(each(side, edited), settled([], ["ledger_account", "tracking"]));
   });
 
   Deno.test(`${side}: money: a reorder agrees; a move, an added line and a repriced one do not`, () => {
@@ -79,7 +79,7 @@ for (const side of ["receivable", "payable"] as const) {
 
   Deno.test(`${side}: a moved line's account is judged against the row it was`, () => {
     const moved = line(side, "a", { path: ["scope", "g", "a"], [ACCOUNT[side]]: 4700 });
-    assertEquals(each(side, () => ({ items: [DIVIDER, moved, line(side, "b")] })), settled(side === "receivable" ? ["line_money", "ledger_account"] : ["line_money"], ["line_money", "ledger_account"]));
+    assertEquals(each(side, () => ({ items: [DIVIDER, moved, line(side, "b")] })), settled(["line_money"], ["line_money", "ledger_account"]));
   });
 }
 
@@ -144,11 +144,11 @@ Deno.test("billingFieldLock: frozen, or settled and not taken by Xero", () => {
   const locks = (side: Side, over: object) =>
     Object.fromEntries(INVOICE_FIELD_CLASSES.map((c) => [c, billingFieldLock(side, { ...doc(side, "paid", 1_980), ...over }, c)]));
   const F: BillingFieldLock = "frozen";
-  const settledMoney = { date: F, line_money: F, ledger_account: F };
-  assertEquals(locks("receivable", {}), { counterparty: F, ...settledMoney, tracking: null, text: "not_taken_by_xero" });
+  const settledMoney = { date: F, line_money: F };
+  assertEquals(locks("receivable", {}), { counterparty: F, ...settledMoney, ledger_account: null, tracking: null, text: "not_taken_by_xero" });
   assertEquals(locks("payable", {}), { counterparty: null, ...settledMoney, ledger_account: null, tracking: null, text: null });
   // A card bill's tracking is saved in CFS only (ruling 260), so Xero refusing it locks nothing.
-  assertEquals(locks("payable", { xero_document: "bank_transaction" }), { counterparty: F, ...settledMoney, tracking: null, text: F });
+  assertEquals(locks("payable", { xero_document: "bank_transaction" }), { counterparty: F, ...settledMoney, ledger_account: F, tracking: null, text: F });
   for (const side of SIDES) {
     for (const c of INVOICE_FIELD_CLASSES) assertEquals(billingFieldLock(side, doc(side, "issued"), c), null, `${side} ${c}`);
     // Xero edits nothing that is voided, so an editor offers no class of a void document.

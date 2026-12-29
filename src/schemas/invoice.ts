@@ -396,6 +396,10 @@ export type InvoiceFieldFreezeContract = FreezeEnforcement & {
    *   including #1689 with a payment and a credit allocation) and a paid ACCPAY
    *   (BILL-267, 2026-11-08). Accepted only in the shape that GETs the document
    *   and round-trips Xero's own lines by `LineItemID`.
+   * - **ledger_account on an ACCREC**: line accounts on five paid and part-paid
+   *   invoices, sent as Xero's own lines by `LineItemID` (2026-12-28). Totals,
+   *   tax, payments, dates, reference and tracking re-read unchanged. Same
+   *   `Warnings[]` as the ACCPAY probe below.
    * - **counterparty, text and ledger_account on an ACCPAY**: contact, reference,
    *   due date, line description and line account, each changed alone on a paid
    *   bill and re-read (2026-12-11). The same probes saw `date` refused. ⚠️ The
@@ -403,7 +407,7 @@ export type InvoiceFieldFreezeContract = FreezeEnforcement & {
    *   cannot be changed, so only the re-read says whether an edit landed.
    *
    * `false` is "not shown", which is not "refused": it keeps the push at its
-   * manual seam. ACCREC text, counterparty and account have not been probed. Xero
+   * manual seam. ACCREC text and counterparty have not been probed. Xero
    * opened paid bills to edits of "non financial fields" (changelog, 2026-03-19),
    * so line money is not among them.
    */
@@ -439,9 +443,10 @@ const BILLING_EDIT_REFUSERS: readonly [string, ...string[]] = [
  * (`@cfs/core/utils/invoices`).
  *
  * **The rule follows Xero's** (owner, 2026-10-26; bills, 2026-12-11). Once a
- * payment or credit is on it, an invoice's counterparty, date, line money and
- * accounts are locked. A bill's counterparty and accounts are not: Xero takes both
- * on a paid ACCPAY. Tracking stays editable and freezes only on `void`.
+ * payment or credit is on it, an invoice's counterparty, date and line money are
+ * locked. A bill's counterparty is not: Xero takes it on a paid ACCPAY. Accounts
+ * and tracking stay editable on both sides and freeze only on `void` (a card bill's
+ * accounts freeze with it).
  *
  * ⚠️ `text` is `"never"`, and the document-level initiator → billing sync must
  * NOT route through it: that sync freezes the whole document on
@@ -489,19 +494,11 @@ export const INVOICE_FIELD_FREEZE: Readonly<
     },
   },
   ledger_account: {
-    frozen_when: {
-      receivable: "frozen",
-      payable: "void",
-      kind: "xero_forced",
-      reason: "Xero takes a new line account on a paid ACCPAY (probed 2026-12-11); on a paid ACCREC it is not shown",
-    },
+    // Both sides: Xero takes a new line account on a settled document (ACCPAY
+    // probed 2026-12-11, ACCREC 2026-12-28).
+    frozen_when: { same: "void" },
     card_bill_frozen_when: "frozen",
-    xero_takes_settled_edit: {
-      receivable: false,
-      payable: true,
-      kind: "xero_forced",
-      reason: "a paid ACCPAY took an account change (probed 2026-12-11); an ACCREC has not been probed",
-    },
+    xero_takes_settled_edit: { same: true },
     enforced: "refuse",
     enforced_by: BILLING_EDIT_REFUSERS,
     members: { receivable: ["ledger_account"], payable: ["ledger_account"] },

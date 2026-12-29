@@ -7261,9 +7261,10 @@ pushes all read it, through `invoiceFieldIsFrozen` and `billingFieldLock`
 (`@cfs/core/utils/invoices`).
 
 **The rule follows Xero's** (owner, 2026-10-26; bills, 2026-12-11). Once a
-payment or credit is on it, an invoice's counterparty, date, line money and
-accounts are locked. A bill's counterparty and accounts are not: Xero takes both
-on a paid ACCPAY. Tracking stays editable and freezes only on `void`.
+payment or credit is on it, an invoice's counterparty, date and line money are
+locked. A bill's counterparty is not: Xero takes it on a paid ACCPAY. Accounts
+and tracking stay editable on both sides and freeze only on `void` (a card bill's
+accounts freeze with it).
 
 ⚠️ `text` is `"never"`, and the document-level initiator → billing sync must
 NOT route through it: that sync freezes the whole document on
@@ -27673,9 +27674,10 @@ pushes all read it, through `invoiceFieldIsFrozen` and `billingFieldLock`
 (`@cfs/core/utils/invoices`).
 
 **The rule follows Xero's** (owner, 2026-10-26; bills, 2026-12-11). Once a
-payment or credit is on it, an invoice's counterparty, date, line money and
-accounts are locked. A bill's counterparty and accounts are not: Xero takes both
-on a paid ACCPAY. Tracking stays editable and freezes only on `void`.
+payment or credit is on it, an invoice's counterparty, date and line money are
+locked. A bill's counterparty is not: Xero takes it on a paid ACCPAY. Accounts
+and tracking stay editable on both sides and freeze only on `void` (a card bill's
+accounts freeze with it).
 
 ⚠️ `text` is `"never"`, and the document-level initiator → billing sync must
 NOT route through it: that sync freezes the whole document on
