@@ -26,6 +26,15 @@
       "semanticCommitScope": "ci"
     },
     {
+      "description": "Deno stays on the latest stable: minor and patch automerge after 7 days, once the PR's checks pass. A major needs a human.",
+      "matchDepNames": ["denoland/deno"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "minimumReleaseAge": "7 days",
+      "automerge": true,
+      "automergeStrategy": "rebase",
+      "platformAutomerge": false
+    },
+    {
       "description": "The release tooling's lockfile (tools/release, actions-supply-chain B7). Wait 7 days, because this tree runs inside the job that holds contents: write and the JSR OIDC token.",
       "matchManagers": ["npm"],
       "minimumReleaseAge": "7 days"
