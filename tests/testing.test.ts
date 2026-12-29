@@ -32,6 +32,7 @@ import {
 } from "../src/schemas/testing.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 import { MOVEMENT_OVERRIDES } from "./helpers/movement.ts";
+import { PURCHASE_BILL_OVERRIDES, PURCHASE_OVERRIDES } from "./helpers/payable.ts";
 
 const NOW: TestDocOptionsWithNow = { now: mockTimestamp };
 
@@ -146,96 +147,12 @@ const OVERRIDES: Record<string, Record<string, unknown>> = {
   // UUID, so the divider takes it — and arrays are replaced wholesale, so the
   // divider and the whole minimal buy item are stated (with its `price`,
   // required since beta B). Still one entry.
-  purchase: {
-    query_by_products: ["AAAAAAAAAAAAAAAAAAAA"],
-    query_by_item_types: ["sale"],
-    items: [{
-      uid: "00000000-0000-4000-8000-000000000000",
-      type: "destination",
-      name: "A",
-      path: ["00000000-0000-4000-8000-000000000000"],
-      description: "",
-    }, {
-      type: "sale",
-      uid: "AAAAAAAAAAAAAAAAAAAA",
-      path: ["00000000-0000-4000-8000-000000000000", "AAAAAAAAAAAAAAAAAAAA"],
-      name: "A",
-      description: "",
-      zero_priced: null,
-      uid_tax_class: "AAAAAAAAAAAAAAAAAAAA",
-      quantity: 1,
-      amount_cents: 0,
-      // The stated-total money at amount 0 (one-document-model Phase 2).
-      price: {
-        price_formula: { uid: "AAAAAAAAAAAAAAAAAAAA", name: "A", basis: "flat" },
-        rates: [],
-        discount: null,
-        taxes: [],
-        // The flat meter's one tier (ruling 108), a cross-field refine.
-        counts: [{ rate_key: "flat", num: 1, den: 1 }],
-        stated_cents: 0,
-        replacement_cents: null,
-        subtotal_cents: 0,
-        subtotal_discounted_cents: 0,
-        total_cents: 0,
-      },
-      ledger_account: 1999,
-      uid_tracking_category: null,
-      landed_costs: [],
-      // Every key stated (ruling 204): arrays replace wholesale, so the line is whole.
-      quantity_per_parent: null,
-      uid_tax_class_override: null,
-    }],
-  },
+  purchase: PURCHASE_OVERRIDES,
   // ⚠️ **Eighth entry, added when a bill's lines became items** (api-cloudrun#1407).
   // Since one-document-model Phase 3 a line sits under its purchase divider, and
   // `query_by_purchases` must name that divider — the same cross-field class. A credit needs none: its `items` may
   // be empty, which is what the walker builds.
-  "purchase-bill": {
-    query_by_purchases: ["AAAAAAAAAAAAAAAAAAAA"],
-    number_purchases: [1],
-    items: [{
-      uid: "AAAAAAAAAAAAAAAAAAAA",
-      type: "purchase",
-      name: "PO-1",
-      path: ["AAAAAAAAAAAAAAAAAAAA"],
-      description: "",
-    }, {
-      // Directly under the purchase divider: a bill's `destinations` has no
-      // minimum, so the walker builds none, and a line needs no pair to sit here.
-      type: "sale",
-      uid: "AAAAAAAAAAAAAAAAAAAB",
-      path: ["AAAAAAAAAAAAAAAAAAAA", "AAAAAAAAAAAAAAAAAAAB"],
-      name: "A",
-      description: "",
-      zero_priced: null,
-      uid_tax_class: "AAAAAAAAAAAAAAAAAAAA",
-      // A catalog line's uid IS its product's (W4K), so the product is the row uid.
-      quantity: 1,
-      amount_cents: 0,
-      price: {
-        price_formula: { uid: "AAAAAAAAAAAAAAAAAAAA", name: "A", basis: "flat" },
-        rates: [],
-        discount: null,
-        taxes: [],
-        counts: [{ rate_key: "flat", num: 1, den: 1 }],
-        stated_cents: 0,
-        subtotal_cents: 0,
-        subtotal_discounted_cents: 0,
-        total_cents: 0,
-      },
-      ledger_account: 1999,
-      uid_tracking_category: null,
-      // Every key stated (ruling 204): arrays replace wholesale, so the line is whole.
-      quantity_per_parent: null,
-      uid_tax_class_override: null,
-      xero_line_id: null,
-      path_source_item: null,
-      units_from: null,
-      substituted_for: [],
-      exchanged_for: [],
-    }],
-  },
+  "purchase-bill": PURCHASE_BILL_OVERRIDES,
 };
 
 /** Distinct schemas from the registry, keyed by their first (singular) name. */

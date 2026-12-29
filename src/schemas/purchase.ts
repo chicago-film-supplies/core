@@ -118,6 +118,7 @@
  * @module
  */
 import { z } from "zod";
+import { checkEndpointMirrors } from "./_endpoint-mirrors.ts";
 import { FirestoreId, ItemUid, ThreadId } from "./_uid.ts";
 import { chicagoInstant, chicagoStartOfDay } from "./_datetime.ts";
 import { UnitSet } from "./unit.ts";
@@ -1387,39 +1388,28 @@ export interface Purchase {
   initiated_by: InitiatorRefType | null;
   /**
    * Every contact this purchase names: each pair endpoint's `contact` and its
-   * initiator — the same derivation as an order's (`buildQueryByContacts`,
-   * `utils/orders.ts`). The reverse index a contact merge finds documents by.
-   * Required and derived (`checkPurchase`). A purchase endpoint is the shared
+   * initiator — the same derivation as an order's (`deriveEndpointMirrors`,
+   * `schemas/_endpoint-mirrors.ts`). The reverse index a contact merge finds documents by.
+   * Required and derived (`checkEndpointMirrors`). A purchase endpoint is the shared
    * `DocDestinationEndpoint`, so it may name a contact like an order's, and the
    * index must see it or a merge deletes a contact the endpoint still names
    * (api-cloudrun#1659). Compared as a SET: the shared builder keeps a contact
    * once per place it appears.
    */
   query_by_contacts: string[];
+  /**
+   * Every `destinations/{uid}` an endpoint of this document names, once each:
+   * the index a destination merge finds it by. `deriveEndpointMirrors` writes it
+   * with `query_by_contacts`, from this document's own pairs, and the schema
+   * refuses a stale one.
+   */
+  query_by_destinations: string[];
   uid_thread?: string;
   version: number;
   created_by: ActorRefType;
   updated_by: ActorRefType;
   created_at: FirestoreTimestampType;
   updated_at: FirestoreTimestampType;
-}
-
-/** Every contact a purchase names: its pairs' endpoint contacts and its initiator. */
-function purchaseContactUids(p: Pick<Purchase, "destinations" | "initiated_by">): string[] {
-  const uids: string[] = [];
-  for (const d of p.destinations) {
-    if (d.delivery.contact) uids.push(d.delivery.contact.uid);
-    if (d.collection?.contact) uids.push(d.collection.contact.uid);
-  }
-  if (p.initiated_by) uids.push(p.initiated_by.uid);
-  return uids;
-}
-
-/** Set equality, duplicates on either side ignored. */
-function sameContactSet(mirror: readonly string[], derived: readonly string[]): boolean {
-  const a = new Set(mirror);
-  const b = new Set(derived);
-  return a.size === b.size && [...a].every((u) => b.has(u));
 }
 
 function sameMembers(mirror: readonly string[], derived: readonly string[]): boolean {
@@ -1465,13 +1455,7 @@ function checkPurchase(p: Purchase, ctx: z.RefinementCtx): void {
       ctx.addIssue({ code: "custom", path: [key], message: `${key} must list exactly ${what}` });
     }
   }
-  if (!sameContactSet(p.query_by_contacts, purchaseContactUids(p))) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["query_by_contacts"],
-      message: "query_by_contacts must list exactly the endpoint contacts and the initiating contact",
-    });
-  }
+  checkEndpointMirrors(p, ctx);
 
   for (const issue of purchaseTotalsIssues(p.items, p.totals)) ctx.addIssue({ code: "custom", ...issue });
 }
@@ -1566,6 +1550,7 @@ export const PurchaseSchema: z.ZodType<Purchase> = z.strictObject({
   // Copied to the receipt unconditionally (it decides access), so a homonym for the merge.
   initiated_by: InitiatorRef.nullable().meta({ column: true, label: "Initiated By", ...homonym }),
   query_by_contacts: z.array(FirestoreId).meta({ derived: true }),
+  query_by_destinations: z.array(FirestoreId).meta({ derived: true }),
   uid_thread: ThreadId.optional().meta(homonym),
   version: z.int().min(0).default(0).meta(homonym),
   created_by: ActorRef.meta({ column: true, label: "Created By", ...homonym }),

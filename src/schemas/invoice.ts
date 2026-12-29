@@ -2,6 +2,7 @@
  * Invoice document schema — Firestore collection: invoices
  */
 import { z } from "zod";
+import { checkEndpointMirrors } from "./_endpoint-mirrors.ts";
 import { FirestoreId, ItemUid, OutOfServiceId, ThreadId, XeroId } from "./_uid.ts";
 import { chicagoStartOfDay } from "./_datetime.ts";
 import { DestinationSectionDividerArm, GroupDividerArm, OrderDividerArm } from "./_dividers.ts";
@@ -1202,6 +1203,19 @@ export interface Invoice {
    */
   query_by_out_of_service?: string[];
   /**
+   * Every `destinations/{uid}` an endpoint of this document names, once each:
+   * the index a destination merge finds it by. `deriveEndpointMirrors` writes it
+   * with `query_by_contacts`, from this document's own pairs, and the schema
+   * refuses a stale one.
+   */
+  query_by_destinations: string[];
+  /**
+   * Every contact an endpoint of this document names: the index a contact merge
+   * finds it by. A billing or credit document has no initiator, so its endpoints
+   * are the whole list. Written with {@link query_by_destinations}.
+   */
+  query_by_contacts: string[];
+  /**
    * This invoice's exemption, or `null` to inherit the organization's.
    *
    * ⚠️ **Sticky**: `org.tax_exempt || doc.tax_exempt === true`, never
@@ -1418,6 +1432,8 @@ export const InvoiceSchema: z.ZodType<Invoice> = z.strictObject({
     label: "Order #",
   }),
   query_by_out_of_service: z.array(OutOfServiceId).optional(),
+  query_by_destinations: z.array(FirestoreId).meta({ derived: true }),
+  query_by_contacts: z.array(FirestoreId).meta({ derived: true }),
   // `tax_profile` was DELETED here — api-cloudrun#596 item 3's contract third,
   // applied to prod (2,317 documents) and dev on 2026-08-22. The three steps
   // were forced, not ceremonial: every write validates the FULL document and
@@ -1515,7 +1531,7 @@ export const InvoiceSchema: z.ZodType<Invoice> = z.strictObject({
   updated_by: ActorRef.meta({ column: true, label: "Updated By" }),
   ...TimestampFields,
 }).superRefine(checkStoredEndpoints).superRefine(checkLeadingDivider("invoice"))
-  .superRefine(checkInvoiceExchangedFor).superRefine(checkDueDate)
+  .superRefine(checkInvoiceExchangedFor).superRefine(checkDueDate).superRefine(checkEndpointMirrors)
   .superRefine((inv, ctx) => {
     inv.pdf_versions.forEach((version, index) => {
       if (parseFileKey(version.file_key)?.owner === inv.uid) return;

@@ -129,10 +129,13 @@ function mergedPairRule(
     invariant: MERGE_DESTINATION_INVARIANT + " Written in one transaction with the order or purchase the pair came from.",
     enforced_by: MERGE_DESTINATION_ENFORCEMENT,
     transaction: "merge-destination",
-    fields: (["delivery", "collection"] as const).map((leg) => ({
-      source: ["uid"],
-      target: ["destinations", leg, "uid"],
-    })),
+    fields: [
+      ...(["delivery", "collection"] as const).map((leg) => ({
+        source: ["uid"],
+        target: ["destinations", leg, "uid"],
+      })),
+      { source: ["uid"], target: ["query_by_destinations"] },
+    ],
   };
 }
 
@@ -246,7 +249,7 @@ const mergeDestinationRules: CollectionRule[] = [
     target: "destinations",
     mode: "fan-out",
     invariant: MERGE_DESTINATION_INVARIANT +
-      " The removed destination is deleted in ONE transaction that first reads every collection that can be queried by destination and finds it empty; the rest are read again just before. Anything left is a 409 `MERGE_INCOMPLETE`. There is no tombstone.",
+      " The removed destination is deleted in ONE transaction that first queries every place a destination can be named and finds none, so a reference created in between makes the transaction run again. Anything left is a 409 `MERGE_INCOMPLETE`. There is no tombstone.",
     enforced_by: MERGE_DESTINATION_ENFORCEMENT,
     transaction: "merge-destination",
     fields: [{ source: ["uid"], target: ["uid"], transform: "deleted once nothing references it" }],

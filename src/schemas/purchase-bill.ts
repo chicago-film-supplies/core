@@ -74,6 +74,7 @@
  */
 import { SIDE_CONTRACTS } from "./side.ts";
 import { z } from "zod";
+import { checkEndpointMirrors } from "./_endpoint-mirrors.ts";
 import { CreditRowCore } from "./billing-row.ts";
 import { FirestoreId, ItemUid, ThreadId, XeroId } from "./_uid.ts";
 import { chicagoStartOfDay } from "./_datetime.ts";
@@ -794,6 +795,19 @@ export interface PurchaseBill {
   /** The purchases' numbers, one per {@link query_by_purchases} entry — the `Invoice.number_orders` twin. */
   number_purchases: number[];
   /**
+   * Every `destinations/{uid}` an endpoint of this document names, once each:
+   * the index a destination merge finds it by. `deriveEndpointMirrors` writes it
+   * with `query_by_contacts`, from this document's own pairs, and the schema
+   * refuses a stale one.
+   */
+  query_by_destinations: string[];
+  /**
+   * Every contact an endpoint of this document names: the index a contact merge
+   * finds it by. A billing or credit document has no initiator, so its endpoints
+   * are the whole list. Written with {@link query_by_destinations}.
+   */
+  query_by_contacts: string[];
+  /**
    * The invoice's status vocabulary, stored and refined equal to
    * `deriveInvoiceStatus`. A PUSHED bill is born `draft` and issued by the
    * operator (one-document-model rulings 41, 160), as an invoice is; a draft has
@@ -944,6 +958,8 @@ export const PurchaseBillSchema: z.ZodType<PurchaseBill> = z.strictObject({
   number: z.int().min(1).meta({ column: true, label: "#", linkTo: "purchaseBillDetail", serverSortVia: "number" }),
   query_by_purchases: z.array(FirestoreId).meta({ derived: true }),
   number_purchases: z.array(z.int().min(1)).meta({ column: true, label: "Purchase #" }),
+  query_by_destinations: z.array(FirestoreId).meta({ derived: true }),
+  query_by_contacts: z.array(FirestoreId).meta({ derived: true }),
   status: InvoiceStatusEnum.meta({ column: true, label: "Status" }),
   counterparty: SupplierSnapshot,
   origin: PurchaseDocumentOriginEnum.meta({ column: true, label: "Origin" }),
@@ -970,7 +986,7 @@ export const PurchaseBillSchema: z.ZodType<PurchaseBill> = z.strictObject({
   created_by: ActorRef.meta({ column: true, label: "Created By" }),
   updated_by: ActorRef.meta({ column: true, label: "Updated By" }),
   ...TimestampFields,
-}).superRefine(checkPurchaseBill).meta({
+}).superRefine(checkPurchaseBill).superRefine(checkEndpointMirrors).meta({
   title: "Purchase Bill",
   collection: "purchase-bills",
   displayDefaults: {
@@ -1019,6 +1035,19 @@ export interface PurchaseCredit {
    */
   sources: DocSourceType[];
   query_by_sources: string[];
+  /**
+   * Every `destinations/{uid}` an endpoint of this document names, once each:
+   * the index a destination merge finds it by. `deriveEndpointMirrors` writes it
+   * with `query_by_contacts`, from this document's own pairs, and the schema
+   * refuses a stale one.
+   */
+  query_by_destinations: string[];
+  /**
+   * Every contact an endpoint of this document names: the index a contact merge
+   * finds it by. A billing or credit document has no initiator, so its endpoints
+   * are the whole list. Written with {@link query_by_destinations}.
+   */
+  query_by_contacts: string[];
   counterparty: SupplierSnapshotType;
   origin: PurchaseDocumentOriginType;
   reason: SettlementReasonType;
@@ -1137,6 +1166,8 @@ export const PurchaseCreditSchema: z.ZodType<PurchaseCredit> = z.strictObject({
   number: z.int().min(1).meta({ column: true, label: "#", linkTo: "purchaseCreditDetail", serverSortVia: "number" }),
   sources: z.array(DocSource).min(1),
   query_by_sources: z.array(z.string()),
+  query_by_destinations: z.array(FirestoreId).meta({ derived: true }),
+  query_by_contacts: z.array(FirestoreId).meta({ derived: true }),
   counterparty: SupplierSnapshot,
   origin: PurchaseDocumentOriginEnum.meta({ column: true, label: "Origin" }),
   reason: PurchaseCreditReasonEnum.meta({ column: true, label: "Reason" }),
@@ -1155,7 +1186,7 @@ export const PurchaseCreditSchema: z.ZodType<PurchaseCredit> = z.strictObject({
   created_by: ActorRef.meta({ column: true, label: "Created By" }),
   updated_by: ActorRef.meta({ column: true, label: "Updated By" }),
   ...TimestampFields,
-}).superRefine(checkPurchaseCredit).meta({
+}).superRefine(checkPurchaseCredit).superRefine(checkEndpointMirrors).meta({
   title: "Supplier Credit",
   collection: "purchase-credits",
   displayDefaults: {

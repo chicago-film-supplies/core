@@ -345,7 +345,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "deriveOrderDateEnvelope", // superseded by per-destination dates; not for rendering
     "deriveNextEventDate", // fulfillment-projection helper — a stored `due_at`, not a render input
     "buildQueryByDates", // Typesense projection helper
-    "buildQueryByContacts", // Typesense projection helper — the sibling of buildQueryByDates
     "computeItemTaxAmountCents", // single-tax building block used by calculateItemTax — not a render helper
     // The transaction-fee pass of pricing (`priceDocument` stage 4, and the audit oracle).
     // Both need the DOCUMENT's subtotal_discounted as a basis, and both answer a

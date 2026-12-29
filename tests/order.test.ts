@@ -643,7 +643,7 @@ Deno.test("OrderSchema validates a complete document", () => {
       }),
     ],
     query_by_items: ["testprod100000000000"],
-    query_by_contacts: ["testcontact100000000"],
+    query_by_contacts: [],
     crms_id: 12345,
     crms_status: "active",
     subject: "Film shoot",
@@ -864,6 +864,8 @@ Deno.test("OrderSchema rejects invalid discount type", () => {
 Deno.test("OrderSchema validates destination with contact", () => {
   const doc = {
     ...minimalDoc,
+    query_by_destinations: ["testdest100000000000"],
+    query_by_contacts: ["testcontact100000000"],
     destinations: [{
       uid: "11111111-1111-4111-8111-111111111111",
       dates: validDocDates,

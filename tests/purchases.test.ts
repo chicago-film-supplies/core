@@ -42,6 +42,7 @@ import {
   CreateCreditNoteInput,
   INVOICE_STATUS_CONTRACTS,
   creditIsLive,
+  deriveEndpointMirrors,
   type PurchaseRowInputType,
   type PurchaseSaleItemInputType,
 } from "../src/schemas/mod.ts";
@@ -333,6 +334,7 @@ const SUPPLIER = { uid: "testsupp100000000000", name: "Baycom" };
 function purchase(over: Record<string, unknown> & { items?: PurchaseItem[]; rows?: unknown[] } = {}) {
   const { items = [line()], rows, ...rest } = over;
   const hasHire = items.some((i) => i.type === "rental");
+  const destinations = [purchasePair(D, hasHire ? HIRE : null)];
   return {
     uid: "testpurch10000000000",
     number: 1,
@@ -344,7 +346,7 @@ function purchase(over: Record<string, unknown> & { items?: PurchaseItem[]; rows
     subject: "",
     reference: "Q-1182",
     items: rows ?? [purchaseDivider(D), ...items],
-    destinations: [purchasePair(D, hasHire ? HIRE : null)],
+    destinations,
     totals: flatTotals(140985),
     query_by_products: deriveQueryByProducts(items),
     query_by_orders: deriveQueryByOrders(items),
@@ -355,7 +357,7 @@ function purchase(over: Record<string, unknown> & { items?: PurchaseItem[]; rows
     query_by_credits: [],
     bookings_breakdown: emptyBookingBreakdown(),
     initiated_by: null,
-    query_by_contacts: [],
+    ...deriveEndpointMirrors(destinations),
     version: 0,
     created_by: actor,
     updated_by: actor,
@@ -984,6 +986,7 @@ function bill(over: Record<string, unknown> & { items?: unknown[]; rows?: unknow
     reference: "INV-55",
     items: rows ?? [scope, docDivider, ...lines],
     destinations: [docPair],
+    ...deriveEndpointMirrors([docPair]),
     totals: {
       ...BILL_BREAKDOWN,
       ...(totals ?? BILL_SETTLED),
@@ -1360,6 +1363,7 @@ function credit(over: Record<string, unknown> & { items?: { type: string }[]; to
     reference: null,
     items: lines.length === 0 ? [] : asCreditRows([scope, docDivider, ...lines]),
     destinations: lines.length === 0 ? [] : [docPair],
+    ...deriveEndpointMirrors(lines.length === 0 ? [] : [docPair]),
     totals: creditTotals(total_cents ?? 46995),
     remaining_credit_cents: 46995,
     uid_thread: "thread10000000000000",

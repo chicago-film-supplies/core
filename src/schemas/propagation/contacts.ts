@@ -383,7 +383,6 @@ function destinationContactRule(
     | "purchase-bills"
     | "purchase-credits",
   finished: string,
-  mirrored: boolean,
 ): CollectionRule {
   return {
     id,
@@ -401,7 +400,7 @@ function destinationContactRule(
       })),
       ...DESTINATION_CONTACT_NAME_FIELDS,
       ...DESTINATION_CONTACT_PHONE_FIELDS,
-      ...(mirrored ? [{ source: ["uid"], target: ["query_by_contacts"] }] : []),
+      { source: ["uid"], target: ["query_by_contacts"] },
     ],
   };
 }
@@ -451,14 +450,14 @@ const mergeContactRules: CollectionRule[] = [
       { source: [], target: ["contacts", "roles"], transform: "union of both records' rows (combineOrganizationContacts)" },
     ],
   },
-  destinationContactRule("merge-contact:removed-to-orders", "orders", INITIATOR_FINISHED, true),
-  destinationContactRule("merge-contact:removed-to-fulfillments", "fulfillments", "its order is", true),
-  destinationContactRule("merge-contact:removed-to-invoices", "invoices", BILLING_FINISHED, false),
-  destinationContactRule("merge-contact:removed-to-credit-notes", "credit-notes", CREDIT_FINISHED, false),
-  destinationContactRule("merge-contact:removed-to-purchases", "purchases", INITIATOR_FINISHED, false),
-  destinationContactRule("merge-contact:removed-to-purchase-receipts", "purchase-receipts", "its purchase is", true),
-  destinationContactRule("merge-contact:removed-to-purchase-bills", "purchase-bills", BILLING_FINISHED, false),
-  destinationContactRule("merge-contact:removed-to-purchase-credits", "purchase-credits", CREDIT_FINISHED, false),
+  destinationContactRule("merge-contact:removed-to-orders", "orders", INITIATOR_FINISHED),
+  destinationContactRule("merge-contact:removed-to-fulfillments", "fulfillments", "its order is"),
+  destinationContactRule("merge-contact:removed-to-invoices", "invoices", BILLING_FINISHED),
+  destinationContactRule("merge-contact:removed-to-credit-notes", "credit-notes", CREDIT_FINISHED),
+  destinationContactRule("merge-contact:removed-to-purchases", "purchases", INITIATOR_FINISHED),
+  destinationContactRule("merge-contact:removed-to-purchase-receipts", "purchase-receipts", "its purchase is"),
+  destinationContactRule("merge-contact:removed-to-purchase-bills", "purchase-bills", BILLING_FINISHED),
+  destinationContactRule("merge-contact:removed-to-purchase-credits", "purchase-credits", CREDIT_FINISHED),
   {
     id: "merge-contact:removed-to-cards",
     source: "contacts",
@@ -543,7 +542,7 @@ const mergeContactRules: CollectionRule[] = [
     target: "contacts",
     mode: "fan-out",
     invariant: MERGE_CONTACT_INVARIANT +
-      " The removed contact and its default thread are deleted in ONE transaction that first reads every collection that can be queried by contact and finds it empty; the rest are read again just before. Anything left is a 409 `MERGE_INCOMPLETE`. There is no tombstone: a contact carries no money and no Xero record.",
+      " The removed contact and its default thread are deleted in ONE transaction that first queries every place a contact can be named and finds none, so a reference created in between makes the transaction run again. Anything left is a 409 `MERGE_INCOMPLETE`. There is no tombstone: a contact carries no money and no Xero record.",
     enforced_by: MERGE_CONTACT_ENFORCEMENT,
     transaction: "merge-contact",
     fields: [{ source: ["uid"], target: ["uid"], transform: "deleted once nothing references it" }],

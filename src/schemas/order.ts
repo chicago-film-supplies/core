@@ -2,6 +2,7 @@
  * Order schemas — Firestore collection: orders
  */
 import { z } from "zod";
+import { checkEndpointMirrors } from "./_endpoint-mirrors.ts";
 import { FirestoreId, isProductShapedUid, ItemUid, ThreadId, XeroId } from "./_uid.ts";
 import { chicagoInstant, toChicagoYmd as toChicagoYmdForSchema } from "./_datetime.ts";
 import { DestinationDividerArm, GroupDividerArm } from "./_dividers.ts";
@@ -2890,6 +2891,13 @@ export interface Order {
   query_by_credit_notes: string[];
   query_by_items: string[];
   query_by_contacts: string[];
+  /**
+   * Every `destinations/{uid}` an endpoint of this document names, once each:
+   * the index a destination merge finds it by. `deriveEndpointMirrors` writes it
+   * with `query_by_contacts`, from this document's own pairs, and the schema
+   * refuses a stale one.
+   */
+  query_by_destinations: string[];
   query_by_dates: string[];
   /**
    * Roll-up of breakdown across all bookings on this order. Mirrors the keys
@@ -3118,6 +3126,7 @@ export const OrderSchema: z.ZodType<Order> = z.strictObject({
   query_by_credit_notes: z.array(FirestoreId).meta({ derived: true }),
   query_by_items: z.array(z.string()).meta({ derived: true }),
   query_by_contacts: z.array(z.string()).meta({ derived: true }),
+  query_by_destinations: z.array(FirestoreId).meta({ derived: true }),
   query_by_dates: z.array(z.string()).meta({ derived: true }),
   // Derived from `CUSTODY_STAGES`, so a new booking key reaches the
   // roll-up; no column meta, because the roll-up is not a table column.
@@ -3175,7 +3184,8 @@ export const OrderSchema: z.ZodType<Order> = z.strictObject({
   created_at: TimestampFields.created_at.meta({ propagate: false }),
   updated_at: TimestampFields.updated_at.meta({ propagate: false }),
 }).superRefine(checkStoredEndpoints).superRefine(checkDestinationJoin).superRefine(checkExchangedFor)
-  .superRefine(checkLeadingDivider("order")).superRefine(checkCollectionLegs).meta({
+  .superRefine(checkLeadingDivider("order")).superRefine(checkCollectionLegs)
+  .superRefine(checkEndpointMirrors).meta({
   title: "Order",
   collection: "orders",
   displayDefaults: {

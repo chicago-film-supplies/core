@@ -351,6 +351,11 @@ const createOrderRules: CollectionRule[] = [
       },
       {
         source: ["destinations"],
+        target: ["query_by_destinations"],
+        transform: "deriveEndpointMirrors(destinations) — each destination uid an endpoint names, once",
+      },
+      {
+        source: ["destinations"],
         target: ["query_by_dates"],
         transform:
           "buildQueryByDates(destinations) — deduped Chicago YYYY-MM-DD boundary days across every destination's delivery + collection",
@@ -544,6 +549,11 @@ const createOrderRules: CollectionRule[] = [
       { source: ["reference"], target: ["reference"] },
       { source: ["query_by_items"], target: ["query_by_items"] },
       { source: ["query_by_contacts"], target: ["query_by_contacts"] },
+      {
+        source: ["destinations"],
+        target: ["query_by_destinations"],
+        transform: "deriveEndpointMirrors over the fulfillment's own pairs, never a copy",
+      },
       { source: ["query_by_dates"], target: ["query_by_dates"] },
       {
         source: [],
@@ -632,6 +642,11 @@ const updateOrderRules: CollectionRule[] = [
         source: ["destinations"],
         target: ["query_by_contacts"],
         transform: "flatten contact uids",
+      },
+      {
+        source: ["destinations"],
+        target: ["query_by_destinations"],
+        transform: "deriveEndpointMirrors(destinations) — each destination uid an endpoint names, once",
       },
       {
         source: ["destinations"],
@@ -762,7 +777,7 @@ const updateOrderRules: CollectionRule[] = [
       // the fulfillment holds that differs from the order's PREVIOUS value is an
       // override and is kept. Row membership still follows the order,
       // except a row the warehouse has handled (rulings 323, 334).
-      "Fulfillment view follows the order per field on every update — a field whose stored value differs from the order's previous value is an operator override and is kept; a row the warehouse has HANDLED (any unit staged or beyond, read per row from the journal before the merge) keeps its quantity and its place when its line is removed, reduced or moved to another leg, with `quantity_ordered` following the order (0 on a removal or a move) and no row added where a moved line went (rulings 323, 334); stripped of pricing, totals, invoices, CRM/Xero ids, the order's version, notes, and transaction_fee items; the destination `jurisdiction` is carried; `query_by_dates`/`query_by_contacts` are DERIVED from the fulfillment's own destinations rather than copied from the order",
+      "Fulfillment view follows the order per field on every update — a field whose stored value differs from the order's previous value is an operator override and is kept; a row the warehouse has HANDLED (any unit staged or beyond, read per row from the journal before the merge) keeps its quantity and its place when its line is removed, reduced or moved to another leg, with `quantity_ordered` following the order (0 on a removal or a move) and no row added where a moved line went (rulings 323, 334); stripped of pricing, totals, invoices, CRM/Xero ids, the order's version, notes, and transaction_fee items; the destination `jurisdiction` is carried; `query_by_dates`/`query_by_contacts`/`query_by_destinations` are DERIVED from the fulfillment's own destinations rather than copied from the order",
     enforced_by: [FULFILLMENT_SHAPE_STRIPS, FULFILLMENT_STRIP_ASSERTED],
     transaction: "update-order",
     fields: [
@@ -790,6 +805,11 @@ const updateOrderRules: CollectionRule[] = [
       { source: ["reference"], target: ["reference"] },
       { source: ["query_by_items"], target: ["query_by_items"] },
       { source: ["query_by_contacts"], target: ["query_by_contacts"] },
+      {
+        source: ["destinations"],
+        target: ["query_by_destinations"],
+        transform: "deriveEndpointMirrors over the fulfillment's own pairs, never a copy",
+      },
       { source: ["query_by_dates"], target: ["query_by_dates"] },
       {
         source: [],

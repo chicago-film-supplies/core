@@ -215,6 +215,8 @@ const purchaseCustodyRules: CollectionRule[] = [
     fields: [
       { source: ["items"], target: ["items"], transform: "syncReceiptContent — dividers and Buy / Subrent rows, quantity_ordered the purchase's" },
       { source: ["destinations"], target: ["destinations"], transform: "each pair follows its divider" },
+      { source: ["destinations"], target: ["query_by_destinations"], transform: "deriveEndpointMirrors over the receipt's own pairs" },
+      { source: ["destinations"], target: ["query_by_contacts"], transform: "deriveEndpointMirrors over the receipt's own pairs, and the purchase's initiator" },
       { source: ["counterparty"], target: ["counterparty"], transform: "taken whole (an atom)" },
       { source: ["subject"], target: ["subject"] },
       { source: ["status"], target: ["status"], transform: "a copy" },
@@ -349,6 +351,7 @@ const createReceiptExchangeRules: CollectionRule[] = [
       { source: ["version"], target: ["version"], transform: "incremented" },
       { source: [], target: ["query_by_dates"], transform: "recomputed from the merged destinations" },
       { source: [], target: ["query_by_contacts"], transform: "recomputed from the merged destinations" },
+      { source: ["destinations"], target: ["query_by_destinations"], transform: "recomputed from the merged destinations" },
     ],
   },
 ];
@@ -400,6 +403,7 @@ const receiptEditRules: CollectionRule[] = [
       { source: ["version"], target: ["version"], transform: "incremented" },
       { source: ["destinations"], target: ["query_by_dates"], transform: "recomputed from the merged pairs" },
       { source: ["destinations"], target: ["query_by_contacts"], transform: "recomputed from the merged pairs" },
+      { source: ["destinations"], target: ["query_by_destinations"], transform: "recomputed from the merged pairs" },
       { source: ["destinations"], target: ["due_at"], transform: "deriveReceiptDueAt" },
     ],
   },
@@ -414,6 +418,8 @@ const receiptEditRules: CollectionRule[] = [
     fields: [
       { source: ["items"], target: ["items"], transform: "the purchase's custody rows and dividers, then the kept rows and exchange legs" },
       { source: ["destinations"], target: ["destinations"], transform: "the purchase's pairs, then the receiver-staged exchange pairs" },
+      { source: ["destinations"], target: ["query_by_destinations"], transform: "deriveEndpointMirrors over the receipt's own pairs" },
+      { source: ["destinations"], target: ["query_by_contacts"], transform: "deriveEndpointMirrors over the receipt's own pairs, and the purchase's initiator" },
       { source: ["subject"], target: ["subject"] },
       { source: [], target: ["version"], transform: "incremented off the stored receipt" },
     ],
@@ -603,6 +609,8 @@ const updatePurchaseBillRules: CollectionRule[] = [
     fields: [
       { source: ["uid"], target: ["items"], transform: "remove the purchase divider and every row under it" },
       { source: ["uid"], target: ["destinations"], transform: "remove the pairs scoped to it (`uid_source`)" },
+      { source: ["destinations"], target: ["query_by_destinations"], transform: "deriveEndpointMirrors over the bill's own pairs that are left" },
+      { source: ["destinations"], target: ["query_by_contacts"], transform: "deriveEndpointMirrors over the bill's own pairs that are left" },
       { source: ["uid"], target: ["query_by_purchases"], transform: "re-derived from the dividers left (`deriveQueryByPurchases`)" },
       { source: ["uid"], target: ["totals"], transform: "total_cents = Σ the lines left (`priceDocument`); amount_due_cents moves with it" },
     ],
@@ -638,6 +646,8 @@ const updatePurchaseBillRules: CollectionRule[] = [
         transform:
           "per field within the purchase's scope, matched by pair.uid (`syncScopedDestinations` with `PAYABLE_PAIR_SIDE`, the invoice's `mergePairOn`): mergeSharedFields over the four bounds and `charge_windows`, then `resolveMergedPairDates` — `followPossession` moves a single window that equalled the bill's own possession, and `canonicalChargeWindows` recounts `days_active` and each window's days",
       },
+      { source: ["destinations"], target: ["query_by_destinations"], transform: "deriveEndpointMirrors over the bill's own pairs" },
+      { source: ["destinations"], target: ["query_by_contacts"], transform: "deriveEndpointMirrors over the bill's own pairs" },
     ],
   },
 ];

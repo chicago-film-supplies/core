@@ -31,6 +31,7 @@
  * @module
  */
 import { z } from "zod";
+import { checkEndpointMirrors } from "./_endpoint-mirrors.ts";
 import { SIDE_CONTRACTS } from "./side.ts";
 import { FirestoreId, ItemUid, ThreadId, XeroId } from "./_uid.ts";
 import { chicagoStartOfDay } from "./_datetime.ts";
@@ -667,6 +668,19 @@ export interface CreditNote {
   sources: DocSourceType[];
   query_by_sources: string[];
   /**
+   * Every `destinations/{uid}` an endpoint of this document names, once each:
+   * the index a destination merge finds it by. `deriveEndpointMirrors` writes it
+   * with `query_by_contacts`, from this document's own pairs, and the schema
+   * refuses a stale one.
+   */
+  query_by_destinations: string[];
+  /**
+   * Every contact an endpoint of this document names: the index a contact merge
+   * finds it by. A billing or credit document has no initiator, so its endpoints
+   * are the whole list. Written with {@link query_by_destinations}.
+   */
+  query_by_contacts: string[];
+  /**
    * Xero's `CreditNoteID` — the header key every billing and credit document
    * spells `xero_id` (ruling 34 item 8; it replaced `xero_credit_note_id`).
    */
@@ -813,13 +827,15 @@ export const CreditNoteSchema: z.ZodType<CreditNote> = z.strictObject({
   // writes a literal `sources: []`).
   sources: z.array(DocSource),
   query_by_sources: z.array(z.string()),
+  query_by_destinations: z.array(FirestoreId).meta({ derived: true }),
+  query_by_contacts: z.array(FirestoreId).meta({ derived: true }),
   xero_id: XeroId.nullable(),
   uid_thread: ThreadId,
   version: z.int().min(0).default(0),
   created_by: ActorRef.meta({ column: true, label: "Created By" }),
   updated_by: ActorRef.meta({ column: true, label: "Updated By" }),
   ...TimestampFields,
-}).superRefine(checkCreditNote)
+}).superRefine(checkCreditNote).superRefine(checkEndpointMirrors)
   // A credit note is priced once, at creation (`priceCreditNote`). Once it is
   // applied or void its money has moved, and it keeps what it stored — see
   // `checkItemsLineMoney`.

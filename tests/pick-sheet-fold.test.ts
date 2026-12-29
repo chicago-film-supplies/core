@@ -163,6 +163,7 @@ function fulfillment(overrides: Partial<Fulfillment> = {}): Fulfillment {
     due_at_fs: null,
     query_by_items: [],
     query_by_contacts: [],
+    query_by_destinations: [STAGE],
     query_by_dates: [],
     version: 3,
     initiated_by: null,

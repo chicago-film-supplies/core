@@ -445,6 +445,13 @@ export {
 } from "./order.ts";
 
 export {
+  deriveEndpointMirrors,
+  type EndpointMirrorEndpoint,
+  type EndpointMirrorPair,
+  type EndpointMirrors,
+} from "./_endpoint-mirrors.ts";
+
+export {
   FulfillmentSchema,
   FulfillmentItem,
   FulfillmentLineItem,

@@ -259,6 +259,16 @@ const updateOrderInvoiceRules: CollectionRule[] = [
           "selective sync within uid_order scope: match pairs by pair.uid (the destination divider's uid — NOT the endpoint uids, which move when an address is corrected: api-cloudrun#663) — merge each matched pair PER FIELD. Leaves pairs from other orders untouched. A pair is one row with its destination divider (`pair.uid` is the last segment of the divider's path) and FOLLOWS it (core#126): `syncOrderDestinationScope` keeps exactly the pairs whose divider the item sync kept — a destination the invoice declined stays out with its pair, a new order line under it re-opens both, a new order destination arrives as both (tagged with uid_order), and a destination the order deleted goes with its pair unless either half is overridden or an invoice row still hangs beneath it — so the two halves can never be split (api-cloudrun#664). An invoice with no order divider has no divider to follow and uses the pair-only `syncOrderDestinationsSelective`. Both halves run the same per-field test, so `jurisdiction` is an ordinary shared field: editing it on the invoice IS an override and now KEEPS a pair the order deleted — the reverse of the pre-v0.270.0 rule, where it was invoice-owned, skipped by the comparison, and the pair was dropped. After the merge, deriveProjectionCollection(merged, stored, the invoice's rows under that pair; billing ruling 284) KEEPS the stored collection leg, flag, collection dates and windows while the invoice's own lines still hold a rental the order dropped, and otherwise makes a null leg carry a null flag and no collection dates (api-cloudrun#1154).",
       },
       {
+        source: ["destinations"],
+        target: ["query_by_destinations"],
+        transform: "deriveEndpointMirrors over the invoice's own pairs, never a copy",
+      },
+      {
+        source: ["destinations"],
+        target: ["query_by_contacts"],
+        transform: "deriveEndpointMirrors over the invoice's own pairs, never a copy",
+      },
+      {
         source: ["subject"],
         target: ["subject"],
         transform:
@@ -303,6 +313,16 @@ const updateOrderInvoiceRules: CollectionRule[] = [
         target: ["destinations"],
         transform:
           "remove destination pairs scoped to this order (uid_order match) — the multi-order arm only",
+      },
+      {
+        source: ["destinations"],
+        target: ["query_by_destinations"],
+        transform: "deriveEndpointMirrors over the invoice's own pairs, the multi-order arm only",
+      },
+      {
+        source: ["destinations"],
+        target: ["query_by_contacts"],
+        transform: "deriveEndpointMirrors over the invoice's own pairs, the multi-order arm only",
       },
       {
         source: [],

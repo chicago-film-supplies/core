@@ -4344,6 +4344,8 @@ interface CreditNote {
   remaining_credit_cents: number;
   sources: DocSourceType[];
   query_by_sources: string[];
+  query_by_destinations: string[];
+  query_by_contacts: string[];
   xero_id: string | null;
   uid_thread: string;
   version: number;
@@ -5709,6 +5711,39 @@ Zod schema for EmailVerification.
 const EmailVerificationSchema: z.ZodType<EmailVerification>;
 ```
 
+### `EndpointMirrorEndpoint`
+
+The endpoint facts {@link deriveEndpointMirrors} reads: which address, and who to meet there.
+
+```ts
+interface EndpointMirrorEndpoint {
+  uid?: string | null;
+  contact?: typeLiteral | null;
+}
+```
+
+### `EndpointMirrorPair`
+
+The destination-pair shape {@link deriveEndpointMirrors} reads, on either side.
+
+```ts
+interface EndpointMirrorPair {
+  delivery?: EndpointMirrorEndpoint | null;
+  collection?: EndpointMirrorEndpoint | null;
+}
+```
+
+### `EndpointMirrors`
+
+What {@link deriveEndpointMirrors} returns: both lists, so a writer cannot refresh one and forget the other.
+
+```ts
+interface EndpointMirrors {
+  query_by_destinations: string[];
+  query_by_contacts: string[];
+}
+```
+
 ### `EventCardId`
 
 `cards` event-card composite id — `{uid_order}:{uid_pair}:start|end`, one per
@@ -6549,6 +6584,7 @@ interface Fulfillment {
   due_at_fs: FirestoreTimestampType | null;
   query_by_items: string[];
   query_by_contacts: string[];
+  query_by_destinations: string[];
   query_by_dates: string[];
   initiated_by: InitiatorRefType | null;
   version: number;
@@ -7613,6 +7649,8 @@ interface Invoice {
   query_by_orders: string[];
   number_orders: number[];
   query_by_out_of_service?: string[];
+  query_by_destinations: string[];
+  query_by_contacts: string[];
   tax_exempt?: boolean | null;
   uid_store?: string | null;
   date: string;
@@ -10423,6 +10461,7 @@ interface Order {
   query_by_credit_notes: string[];
   query_by_items: string[];
   query_by_contacts: string[];
+  query_by_destinations: string[];
   query_by_dates: string[];
   bookings_breakdown: BookingBreakdown;
   crms_id: number | null;
@@ -12932,6 +12971,7 @@ interface Purchase {
   bookings_breakdown: BookingBreakdown;
   initiated_by: InitiatorRefType | null;
   query_by_contacts: string[];
+  query_by_destinations: string[];
   uid_thread?: string;
   version: number;
   created_by: ActorRefType;
@@ -12951,6 +12991,8 @@ interface PurchaseBill {
   number: number;
   query_by_purchases: string[];
   number_purchases: number[];
+  query_by_destinations: string[];
+  query_by_contacts: string[];
   status: InvoiceStatusType;
   counterparty: SupplierSnapshotType;
   origin: PurchaseDocumentOriginType;
@@ -13152,6 +13194,8 @@ interface PurchaseCredit {
   number: number;
   sources: DocSourceType[];
   query_by_sources: string[];
+  query_by_destinations: string[];
+  query_by_contacts: string[];
   counterparty: SupplierSnapshotType;
   origin: PurchaseDocumentOriginType;
   reason: SettlementReasonType;
@@ -13903,6 +13947,7 @@ interface PurchaseReceipt {
   query_by_uid_store: string[];
   query_by_items: string[];
   query_by_contacts: string[];
+  query_by_destinations: string[];
   initiated_by: InitiatorRefType | null;
   query_by_dates: string[];
   version: number;
@@ -20470,6 +20515,27 @@ writer that moves a credit's balance.
 - `credit` — The credit's stored status (only `void` / `draft` are read)
 - `remainingCents` — Its balance AFTER the write
 - `totalCents` — Its total
+
+### `deriveEndpointMirrors(destinations: ReadonlyArray<EndpointMirrorPair>, initiatedBy?: typeLiteral | null): EndpointMirrors`
+
+**The one author of a document's `query_by_destinations` and
+`query_by_contacts`**, on both sides and in every role.
+
+Call it on the document about to be STORED. Each document's lists describe its
+own pairs, and a projection may override a pair, so copying the order's or the
+purchase's lists is wrong.
+
+- `query_by_destinations` — each `destinations/{uid}` an endpoint names, once,
+  in first-seen order. An unplaced endpoint (`uid: null`) adds nothing.
+- `query_by_contacts` — each endpoint's contact, then the document's
+  `initiated_by` last.
+
+⚠️ **`query_by_contacts` keeps duplicates.** Stored orders, fulfillments,
+purchases and receipts already hold them, and removing them would rewrite the
+field on every one the first time it is touched. `array-contains` does not care.
+
+`initiatedBy` is the document's `initiated_by`, on the four documents that have
+one. Leave it out on a billing or credit document.
 
 ### `deriveName(parts: NamePartsLike): string`
 
@@ -27731,6 +27797,8 @@ interface Invoice {
   query_by_orders: string[];
   number_orders: number[];
   query_by_out_of_service?: string[];
+  query_by_destinations: string[];
+  query_by_contacts: string[];
   tax_exempt?: boolean | null;
   uid_store?: string | null;
   date: string;
@@ -29297,6 +29365,7 @@ interface Order {
   query_by_credit_notes: string[];
   query_by_items: string[];
   query_by_contacts: string[];
+  query_by_destinations: string[];
   query_by_dates: string[];
   bookings_breakdown: BookingBreakdown;
   crms_id: number | null;
@@ -30393,6 +30462,7 @@ interface Fulfillment {
   due_at_fs: FirestoreTimestampType | null;
   query_by_items: string[];
   query_by_contacts: string[];
+  query_by_destinations: string[];
   query_by_dates: string[];
   initiated_by: InitiatorRefType | null;
   version: number;
@@ -32656,6 +32726,7 @@ interface Purchase {
   bookings_breakdown: BookingBreakdown;
   initiated_by: InitiatorRefType | null;
   query_by_contacts: string[];
+  query_by_destinations: string[];
   uid_thread?: string;
   version: number;
   created_by: ActorRefType;
@@ -33656,6 +33727,8 @@ interface PurchaseBill {
   number: number;
   query_by_purchases: string[];
   number_purchases: number[];
+  query_by_destinations: string[];
+  query_by_contacts: string[];
   status: InvoiceStatusType;
   counterparty: SupplierSnapshotType;
   origin: PurchaseDocumentOriginType;
@@ -33857,6 +33930,8 @@ interface PurchaseCredit {
   number: number;
   sources: DocSourceType[];
   query_by_sources: string[];
+  query_by_destinations: string[];
+  query_by_contacts: string[];
   counterparty: SupplierSnapshotType;
   origin: PurchaseDocumentOriginType;
   reason: SettlementReasonType;
@@ -34397,6 +34472,7 @@ interface PurchaseReceipt {
   query_by_uid_store: string[];
   query_by_items: string[];
   query_by_contacts: string[];
+  query_by_destinations: string[];
   initiated_by: InitiatorRefType | null;
   query_by_dates: string[];
   version: number;
@@ -34899,6 +34975,8 @@ interface CreditNote {
   remaining_credit_cents: number;
   sources: DocSourceType[];
   query_by_sources: string[];
+  query_by_destinations: string[];
+  query_by_contacts: string[];
   xero_id: string | null;
   uid_thread: string;
   version: number;
@@ -58232,23 +58310,6 @@ rendered for "both" double-counts every rental.
 - `leg` — Which leg's line set to admit
 - `consolidated` — Dedupe by product uid and sum quantities
 - `destinationDividerUid` — Scope to one destination section
-
-### `buildQueryByContacts(destinations: ReadonlyArray<QueryByContactsDestination>, initiatedBy?: typeLiteral | null): string[]`
-
-Every contact uid named by a destination's delivery or collection endpoint.
-Server-maintained on the order (and fulfillment) doc as `query_by_contacts`,
-for reverse `array-contains` lookups from a contact.
-
-⚠️ **Order is preserved and duplicates are NOT removed** — this is the
-behaviour of the two inline copies it replaces (`createOrder` and
-`updateOrder` in `api-cloudrun/src/services/orders.ts`), and deduping here
-would rewrite the field on every stored order the first time each one is
-touched. `array-contains` is indifferent to both, so the change would be pure
-write amplification on an Eventarc-fanned-out collection.
-
-`initiatedBy` — the document's `initiated_by` — is appended LAST, so the one
-discovery path a contact merge uses finds the initiator too; a document whose
-initiator is `null` (every one backfilled) keeps its stored value unchanged.
 
 ### `buildQueryByDates(destinations: ReadonlyArray<QueryByDatesDestination>): string[]`
 

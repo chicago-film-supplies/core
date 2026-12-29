@@ -4,7 +4,7 @@ import { fdwPrice, fixedPrice } from "./helpers/formulas.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
 import { ACCEPTS_PAYMENT_STATUSES, canOperatorTransition, CreateInvoiceInput, INVOICE_STATUS_CONTRACTS, InvoiceDocLineItem, InvoiceDocOrderItem, InvoiceItemInputLine, InvoiceSchema, type InvoiceStatusType, LIVE_IN_XERO_STATUSES, REACHED_XERO_STATUSES, SETTLED_STATUSES, UpdateInvoiceInput } from "../src/schemas/invoice.ts";
 import { deriveInvoiceStatus } from "../src/utils/invoices.ts";
-import { InvoiceStatusEnum, unplacedEndpoints } from "../src/schemas/mod.ts";
+import { deriveEndpointMirrors, InvoiceStatusEnum, unplacedEndpoints } from "../src/schemas/mod.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 import { invoiceLine, invoiceLineInput } from "./helpers/lines.ts";
 
@@ -157,6 +157,7 @@ const validInvoice = {
     billing_address: null,
   },
   destinations: [validDestination],
+  ...deriveEndpointMirrors([validDestination]),
   // Order-linked, so it LEADS with its order divider (api-cloudrun#1154).
   items: [ORDER_DIVIDER, validLine],
   totals: {
@@ -177,12 +178,12 @@ Deno.test("InvoiceSchema validates a complete document", () => {
 });
 
 Deno.test("InvoiceSchema allows empty destinations when query_by_orders is empty (standalone invoice)", () => {
-  const doc = { ...validInvoice, query_by_orders: [], number_orders: [], destinations: [] };
+  const doc = { ...validInvoice, query_by_orders: [], number_orders: [], destinations: [], ...deriveEndpointMirrors([]) };
   assertEquals(InvoiceSchema.safeParse(doc).success, true);
 });
 
 Deno.test("InvoiceSchema rejects empty destinations when query_by_orders is non-empty", () => {
-  const doc = { ...validInvoice, destinations: [] };
+  const doc = { ...validInvoice, destinations: [], ...deriveEndpointMirrors([]) };
   const result = InvoiceSchema.safeParse(doc);
   assertEquals(result.success, false);
   if (!result.success) {
@@ -212,7 +213,7 @@ Deno.test("InvoiceSchema rejects an ABSENT destinations key, while [] stays lega
   }
   // The positive control, and it is the point of the pair: dropping the default
   // must not smuggle in an unconditional `.min(1)`.
-  const standalone = { ...validInvoice, query_by_orders: [], number_orders: [], destinations: [] };
+  const standalone = { ...validInvoice, query_by_orders: [], number_orders: [], destinations: [], ...deriveEndpointMirrors([]) };
   assertEquals(InvoiceSchema.safeParse(standalone).success, true, "a standalone invoice may still store []");
 });
 

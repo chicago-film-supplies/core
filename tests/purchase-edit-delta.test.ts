@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { buildSupplierSnapshot, emptyBookingBreakdown, type Purchase, type PurchaseItem } from "../src/schemas/mod.ts";
+import { buildSupplierSnapshot, deriveEndpointMirrors, emptyBookingBreakdown, type Purchase, type PurchaseItem } from "../src/schemas/mod.ts";
 import { inboundBookingIdFor } from "../src/utils/bookings-inbound.ts";
 import type { SourceItemMovement } from "../src/utils/journal.ts";
 import { purchaseTotals } from "../src/utils/price-document.ts";
@@ -37,9 +37,9 @@ function purchase(items: PurchaseItem[], legs: string[] = [LEG_1, LEG_2]): Purch
     subject: "",
     reference: null,
     initiated_by: null,
-    query_by_contacts: [],
     items: rows,
     destinations: legs.map((leg) => purchasePair(leg)),
+    ...deriveEndpointMirrors(legs.map((leg) => purchasePair(leg))),
     totals: purchaseTotals(rows),
     query_by_products: [A],
     query_by_orders: [],

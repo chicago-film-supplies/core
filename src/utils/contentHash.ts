@@ -118,6 +118,7 @@ export const ORDER_SOURCE_HASH_EXCLUDED_FIELDS: ReadonlySet<string> = new Set([
   "query_by_credit_notes",
   "query_by_items",
   "query_by_contacts",
+  "query_by_destinations",
   "query_by_dates",
   "xero_id",
   "uid_thread",
@@ -167,6 +168,10 @@ export const INVOICE_SOURCE_HASH_EXCLUDED_FIELDS: ReadonlySet<string> = new Set(
   "xero_id",
   "query_by_orders",
   "query_by_out_of_service",
+  // Copies of uids already inside `destinations`, which IS hashed. Without these
+  // two the 2026-12 backfill would have flagged every saved invoice PDF.
+  "query_by_destinations",
+  "query_by_contacts",
   "uid_thread",
   "crms_id",
   "crms_opportunity_ids",

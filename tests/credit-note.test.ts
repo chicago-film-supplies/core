@@ -87,6 +87,8 @@ function makeCreditNote(overrides: Record<string, unknown> = {}) {
     sources: [],
     query_by_sources: [],
     destinations: [],
+    query_by_destinations: [],
+    query_by_contacts: [],
     xero_id: null,
     uid_thread: "thread10000000000000",
     version: 0,

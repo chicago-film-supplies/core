@@ -193,6 +193,8 @@ Deno.test("purchaseReceiptSharedFields: classified once, grouped by merge unit",
       // The reverse index a contact merge finds documents by: each side derives
       // its own, the receipt from its destinations and its initiator.
       "derived query_by_contacts",
+      // The same index for a destination merge.
+      "derived query_by_destinations",
       "homonym version",
       "homonym created_by",
       "homonym updated_by",

@@ -76,6 +76,7 @@ import {
   PurchaseReplacementItemSchema,
   isPurchaseLine,
   PurchaseBillDestinationInput,
+  deriveEndpointMirrors,
 } from "../src/schemas/mod.ts";
 import { computeItemPaths } from "../src/utils/orders.ts";
 import { accountBilling, actedBilledUnits } from "../src/utils/quantityAccounting.ts";
@@ -195,6 +196,7 @@ function billDoc(number: number, items: PurchaseDocumentItem[], over: Partial<Pu
     reference: null,
     items: [...SCOPE, ...items],
     destinations: [{ uid_source: PURCHASE, ...purchasePair(DIV) }],
+    ...deriveEndpointMirrors([purchasePair(DIV)]),
     totals: { ...BILL_BREAKDOWN, total_cents: total, amount_paid_cents: 0, amount_credited_cents: 0, amount_void_cents: 0, amount_due_cents: total },
     uid_thread: "thread10000000000000",
     version: 0,
@@ -580,9 +582,9 @@ function purchaseDoc(items: PurchaseRow[]): Purchase {
     subject: "",
     reference: null,
     initiated_by: null,
-    query_by_contacts: [],
     items: [purchaseDivider(DIV), ...items],
     destinations: [purchasePair(DIV, hire ? { start: jan(1), end: null } : null)],
+    ...deriveEndpointMirrors([purchasePair(DIV)]),
     totals: purchaseTotals([purchaseDivider(DIV), ...items]),
     query_by_products: [PRODUCT],
     query_by_orders: [],
@@ -634,6 +636,21 @@ const parses = (bill: PurchaseBill) => {
   const r = PurchaseBillSchema.safeParse(bill);
   assert(r.success, JSON.stringify(r.error?.issues));
 };
+
+Deno.test("syncPurchaseToBills: a pair endpoint that moves takes the bill's destination and contact lists with it", () => {
+  const place = "testdestmoved0000000";
+  const contact = { uid: "testcontactmoved0000", first_name: "Eve", middle_name: null, last_name: null, pronunciation: null, name: "Eve", phones: [] };
+  const line = buyLine();
+  const prev = purchaseDoc([line]);
+  const next = { ...prev, destinations: prev.destinations.map((d) => ({ ...d, delivery: { ...d.delivery, uid: place, contact } })) };
+  const bill = billDoc(1, [project(line, 10, 1)]);
+  parses(bill);
+  assert(!bill.query_by_destinations.includes(place), "premise: the bill does not name it yet");
+  const [out] = syncPurchaseToBills({ prev, next, bills: [bill], tax: TAX, time: { formulas: FORMULAS, holidays: [] } });
+  assertEquals(out.bill.destinations[0].delivery.uid, place);
+  assertEquals([out.bill.query_by_destinations.includes(place), out.bill.query_by_contacts], [true, [contact.uid]]);
+  parses(out.bill);
+});
 
 Deno.test("syncPurchaseToBills: a line closed to 0 (removed, ruling 47) removes an untouched bill line, keeps an edited one, and never empties a bill", () => {
   const prevItem = buyLine();

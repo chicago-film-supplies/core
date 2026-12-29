@@ -54,6 +54,7 @@ import {
   purchaseLines,
   purchaseLineKeyOf,
   creditLineBillingPointer,
+  deriveEndpointMirrors,
   type PurchaseRow,
   PurchaseSchema,
   type SubstitutedForEntryType,
@@ -1227,7 +1228,14 @@ export function syncPurchaseToBills(args: SyncPurchaseToBillsArgs): PurchaseBill
     });
     return {
       uid: bill.uid,
-      bill: { ...bill, ...head, items: priced.items, destinations: sync.destinations, totals: withTotal(bill.totals, priced.totals) },
+      bill: {
+        ...bill,
+        ...head,
+        items: priced.items,
+        destinations: sync.destinations,
+        ...deriveEndpointMirrors(sync.destinations),
+        totals: withTotal(bill.totals, priced.totals),
+      },
       changed: true,
       emptied: null,
       counterparty_kept,

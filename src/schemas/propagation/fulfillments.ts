@@ -170,7 +170,7 @@ const updateFulfillmentItemsRules: CollectionRule[] = [
     target: "fulfillments",
     mode: "co-write",
     invariant:
-      "Picker writes mutate items + version + query_by_* on the same doc atomically. " +
+      "Picker writes mutate items + version + query_by_items on the same doc atomically. " +
       "A QUANTITY or SUBSTITUTION change then converges the order's bookings — " +
       "the picker's number is the booking's PHYSICAL `quantity`, with the order's " +
       "kept in `quantity_ordered` — because availability must reflect the shelf. " +
@@ -184,11 +184,6 @@ const updateFulfillmentItemsRules: CollectionRule[] = [
       {
         source: [],
         target: ["query_by_items"],
-        transform: "recomputed from merged items",
-      },
-      {
-        source: [],
-        target: ["query_by_contacts"],
         transform: "recomputed from merged items",
       },
     ],
@@ -359,6 +354,11 @@ const resetFulfillmentRules: CollectionRule[] = [
       { source: ["reference"], target: ["reference"] },
       { source: ["query_by_items"], target: ["query_by_items"] },
       { source: ["query_by_contacts"], target: ["query_by_contacts"] },
+      {
+        source: ["destinations"],
+        target: ["query_by_destinations"],
+        transform: "deriveEndpointMirrors over the fulfillment's own pairs, never a copy",
+      },
       { source: ["query_by_dates"], target: ["query_by_dates"] },
       {
         source: [],
@@ -419,7 +419,7 @@ const updateFulfillmentDestinationsRules: CollectionRule[] = [
     mode: "co-write",
     invariant:
       "An operator's pair edit writes destinations + version + query_by_dates + " +
-      "query_by_contacts on the same doc atomically. The editable fields are DERIVED " +
+      "query_by_contacts + query_by_destinations on the same doc atomically. The editable fields are DERIVED " +
       "from the order → fulfillment shared-field classification — `propagated` and " +
       "`atom` are writable, `derived` (`dates.*_fs`, `days_active`) is " +
       "recomputed and never read from the request — so there is no list to drift. " +
@@ -437,6 +437,11 @@ const updateFulfillmentDestinationsRules: CollectionRule[] = [
       {
         source: [],
         target: ["query_by_contacts"],
+        transform: "recomputed from the merged destinations",
+      },
+      {
+        source: ["destinations"],
+        target: ["query_by_destinations"],
         transform: "recomputed from the merged destinations",
       },
     ],
@@ -529,7 +534,7 @@ const createFulfillmentExchangeRules: CollectionRule[] = [
     invariant:
       "A warehouse-staged mid-rental exchange is ONE write: the exchange pair, its " +
       "destination divider and its exchange lines land together, with `version` " +
-      "bumped and both `query_by_*` arrays re-derived from what is about to be " +
+      "bumped and the `query_by_*` arrays re-derived from what is about to be " +
       "stored. 🔴 This is the ONE writer that adds a destination pair a fulfillment's " +
       "order does not have — `update-fulfillment-destinations` explicitly refuses " +
       "membership changes — and it is admissible only because an exchange leg is a " +
@@ -551,6 +556,11 @@ const createFulfillmentExchangeRules: CollectionRule[] = [
       {
         source: [],
         target: ["query_by_contacts"],
+        transform: "recomputed from the merged destinations",
+      },
+      {
+        source: ["destinations"],
+        target: ["query_by_destinations"],
         transform: "recomputed from the merged destinations",
       },
     ],

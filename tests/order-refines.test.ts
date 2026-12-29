@@ -1,6 +1,7 @@
 import { assert, assertEquals } from "@std/assert";
 import {
   CreateOrderInput,
+  deriveEndpointMirrors,
   destinationJoinViolations,
   FulfillmentLineItem,
   FulfillmentSchema,
@@ -372,18 +373,20 @@ function orderWith(status: string, lines: unknown[], pairOverrides: Record<strin
     instructions: null,
     contact: null,
   };
+  const destinations = [{
+    ...base.destinations[0],
+    delivery: leg,
+    collection: leg,
+    customer_returning: false,
+    dates: placedDates(),
+    ...pairOverrides,
+  }];
   return {
     ...base,
     status,
     items: [divider(DIV_A), ...lines],
-    destinations: [{
-      ...base.destinations[0],
-      delivery: leg,
-      collection: leg,
-      customer_returning: false,
-      dates: placedDates(),
-      ...pairOverrides,
-    }],
+    destinations,
+    ...deriveEndpointMirrors(destinations),
   };
 }
 
@@ -415,6 +418,7 @@ Deno.test("checkStoredEndpoints: a canceled order or fulfillment may leave a leg
         customer_returning: false,
         dates: stored.destinations[0].dates,
       }],
+      query_by_destinations: [unplaced.uid],
     });
     const canceled = FulfillmentSchema.safeParse(make("canceled"));
     assertEquals(canceled.success, true, JSON.stringify(canceled.error?.issues));

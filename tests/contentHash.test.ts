@@ -169,6 +169,16 @@ Deno.test("documentSourceHash - the PDF pipeline's own write-back never moves an
   assertEquals(documentSourceHash("invoice", rendered), documentSourceHash("invoice", afterSave));
 });
 
+Deno.test("documentSourceHash - the endpoint mirrors never move a hash, the pairs they copy still do", () => {
+  const bare = { number: 9, destinations: [{ uid: "p", delivery: { uid: "a" } }] };
+  const mirrored = { ...bare, query_by_destinations: ["a"], query_by_contacts: ["c"] };
+  const moved = { ...bare, destinations: [{ uid: "p", delivery: { uid: "b" } }] };
+  for (const kind of ["order", "packing-list", "invoice"] as const) {
+    assertEquals(documentSourceHash(kind, bare), documentSourceHash(kind, mirrored), kind);
+    assertNotEquals(documentSourceHash(kind, bare), documentSourceHash(kind, moved), kind);
+  }
+});
+
 Deno.test("documentSourceHash - a settlement moves an invoice hash (the template prints amount paid)", () => {
   assertNotEquals(
     documentSourceHash("invoice", { totals: { amount_paid_cents: 0 } }),

@@ -52,6 +52,7 @@
  * @module
  */
 import { z } from "zod";
+import { checkEndpointMirrors } from "./_endpoint-mirrors.ts";
 import { FirestoreId } from "./_uid.ts";
 import { chicagoInstant, chicagoStartOfDay } from "./_datetime.ts";
 import {
@@ -281,8 +282,15 @@ export interface PurchaseReceipt {
   query_by_uid_store: string[];
   /** The products this receipt carries (its line rows' uids), for reverse lookup. */
   query_by_items: string[];
-  /** Every contact a pair's endpoint names (`buildQueryByContacts`, `utils/orders.ts`). */
+  /** Every contact a pair's endpoint names, and the initiating contact (`deriveEndpointMirrors`). */
   query_by_contacts: string[];
+  /**
+   * Every `destinations/{uid}` an endpoint of this document names, once each:
+   * the index a destination merge finds it by. `deriveEndpointMirrors` writes it
+   * with `query_by_contacts`, from this document's own pairs, and the schema
+   * refuses a stale one.
+   */
+  query_by_destinations: string[];
   /**
    * The purchase's initiating contact (the staff member's), copied
    * UNCONDITIONALLY by the receipt writer — see `Purchase.initiated_by`.
@@ -321,7 +329,8 @@ export const PurchaseReceiptSchema: z.ZodType<PurchaseReceipt> = z.strictObject(
   due_at_fs: FirestoreTimestamp.nullable(),
   query_by_uid_store: z.array(FirestoreId),
   query_by_items: z.array(z.string()),
-  query_by_contacts: z.array(z.string()),
+  query_by_contacts: z.array(z.string()).meta({ derived: true }),
+  query_by_destinations: z.array(FirestoreId).meta({ derived: true }),
   // Copied from the purchase unconditionally; the purchase's declaration carries
   // the `propagate: false` tag for the merge.
   initiated_by: InitiatorRef.nullable().meta({ column: true, label: "Initiated By" }),
@@ -333,6 +342,7 @@ export const PurchaseReceiptSchema: z.ZodType<PurchaseReceipt> = z.strictObject(
   updated_by: ActorRef.nullable().meta({ column: true, label: "Updated By", propagate: false }),
   ...TimestampFields,
 }).superRefine(checkDestinationJoin).superRefine(checkLeadingDivider("purchase_receipt")).superRefine(checkExchangedFor)
+  .superRefine(checkEndpointMirrors)
   .meta({
   title: "Purchase Receipt",
   collection: "purchase-receipts",

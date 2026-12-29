@@ -22,6 +22,7 @@
  * carries its own `version` for optimistic concurrency on picker writes.
  */
 import { z } from "zod";
+import { checkEndpointMirrors } from "./_endpoint-mirrors.ts";
 import { FirestoreId } from "./_uid.ts";
 import { chicagoInstant, chicagoStartOfDay } from "./_datetime.ts";
 import {
@@ -526,6 +527,13 @@ export interface Fulfillment {
   due_at_fs: FirestoreTimestampType | null;
   query_by_items: string[];
   query_by_contacts: string[];
+  /**
+   * Every `destinations/{uid}` an endpoint of this document names, once each:
+   * the index a destination merge finds it by. `deriveEndpointMirrors` writes it
+   * with `query_by_contacts`, from this document's own pairs, and the schema
+   * refuses a stale one.
+   */
+  query_by_destinations: string[];
   query_by_dates: string[];
   /**
    * The order's initiating contact, copied UNCONDITIONALLY by the custody
@@ -620,7 +628,8 @@ export const FulfillmentSchema: z.ZodType<Fulfillment> = z.strictObject({
   // not a second fact (`core/CLAUDE.md` § *Display columns*).
   due_at_fs: FirestoreTimestamp.nullable().default(null),
   query_by_items: z.array(z.string()),
-  query_by_contacts: z.array(z.string()),
+  query_by_contacts: z.array(z.string()).meta({ derived: true }),
+  query_by_destinations: z.array(FirestoreId).meta({ derived: true }),
   query_by_dates: z.array(z.string()),
   version: z.int().min(0).default(0),
   // `propagate: false` — the order carries both keys too, and they are
@@ -632,7 +641,7 @@ export const FulfillmentSchema: z.ZodType<Fulfillment> = z.strictObject({
   updated_by: ActorRef.nullable().meta({ column: true, label: "Updated By", propagate: false }),
   ...TimestampFields,
 }).superRefine(checkStoredEndpoints).superRefine(checkDestinationJoin).superRefine(checkExchangedFor)
-  .superRefine(checkLeadingDivider("fulfillment")).meta({
+  .superRefine(checkLeadingDivider("fulfillment")).superRefine(checkEndpointMirrors).meta({
   title: "Fulfillment",
   collection: "fulfillments",
   displayDefaults: {
