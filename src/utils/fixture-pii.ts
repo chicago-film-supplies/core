@@ -143,6 +143,8 @@ const QUALIFIED_CATEGORY: Readonly<Record<string, MaskCategory>> = {
   // Only a movement session's: every other `created_by` is an `ActorRef`, which
   // holds no name.
   "created_by.name": "person",
+  // The contact who started an order or purchase.
+  "initiated_by.name": "person",
   // A customer organization, or a node of its ancestor tree.
   "organization.name": "organization",
   "organizations.name": "organization",

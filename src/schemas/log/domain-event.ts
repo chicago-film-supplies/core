@@ -30,7 +30,7 @@ export const DOMAIN_EVENT_MSGS = [
   // The order fan-out's change guard declined a write that touched only
   // excluded fields (api-cloudrun#407). Sibling of the product one below, and
   // the same `debug` level: it is a development aid, suppressed in prod by
-  // `LOG_LEVEL=info`. `{ order_uid, reason }`.
+  // `LOG_LEVEL=info`. `{ uid_order, reason }`.
   "after_order_write_no_changes",
   "after_product_write_no_changes",
   "after_product_write_not_found",
@@ -79,7 +79,7 @@ export const DOMAIN_EVENT_MSGS = [
   // wrote `invoice.status` outside a CFS service (a `scripts/repair-*.ts`) or
   // `createSettlement` crashed between its invoice CAS and its order fan-out.
   // Steady-state `backstop` volume IS the bug report — alerted on in
-  // `infra/observability/vmalert/rules-vlogs.yml`. `{ order_uid, invoice_uid,
+  // `infra/observability/vmalert/rules-vlogs.yml`. `{ uid_order, invoice_uid,
   // source, status_from, status_to, number_changed }`. Emitted from
   // `api-cloudrun/src/lib/orderInvoiceMirror.ts`'s two callers in api-cloudrun
   // (`services/orderInvoiceMirror.ts`, `services/invoices.ts`). api#453.
@@ -141,7 +141,7 @@ export const DOMAIN_EVENT_MSGS = [
   // api-cloudrun#508). Post-commit is also the more accurate of the two, since it
   // sees the state that actually landed.
   //
-  // `{ product_uid, quantity_held, quantity_booked, quantity_out_of_service,
+  // `{ uid_product, quantity_held, quantity_booked, quantity_out_of_service,
   // quantity_available, since, reason }`, at `warn`. `since` is the ISO instant
   // the worst point opens, or null when open-ended entries alone carry it.
   // Emitted from `api-cloudrun/src/services/stockSummaryRebuild.ts` in api-cloudrun.
@@ -200,7 +200,7 @@ export const DOMAIN_EVENT_MSGS = [
   // Rewriting a picked row destroys a warehouse worker's count, which nothing
   // recovers. So the sync declines and says so. See api-cloudrun#880.
   //
-  // `{ order_uid }`. Emitted from `api-cloudrun/src/lib/orderFulfillmentSync.ts`
+  // `{ uid_order }`. Emitted from `api-cloudrun/src/lib/orderFulfillmentSync.ts`
   // in api-cloudrun. A caller that legitimately has no bookings — a `draft` or
   // `canceled` order — passes `bookingsComplete: true` with an empty map and
   // does NOT reach this.
@@ -215,7 +215,7 @@ export const DOMAIN_EVENT_MSGS = [
   // and silent by construction: the patch simply omits those rows, so nothing
   // else in the record distinguishes "custody held it" from "nothing changed".
   //
-  // `{ order_uid, frozen_row_count }`, at `info` — a routine, expected outcome
+  // `{ uid_order, frozen_row_count }`, at `info` — a routine, expected outcome
   // on any order a warehouse has started, not a degradation. Emitted from
   // `api-cloudrun/src/services/orders.ts` in api-cloudrun.
   "fulfillment_sync_frozen_rows",
@@ -261,7 +261,7 @@ export const DOMAIN_EVENT_MSGS = [
   //
   // One record per CELL, not per line — core dedupes, because a 61-line order
   // resolving one lapsed cell would otherwise bury the surface it is reported
-  // on. `{ order_uid | invoice_uid | product_uid | crms_id, operation,
+  // on. `{ uid_order | invoice_uid | uid_product | crms_id, operation,
   // jurisdiction, item_type, tax_uid, tax_name, rate, expired_at, as_of }`.
   "tax_priced_on_unreviewed_rate",
 
@@ -275,7 +275,7 @@ export const DOMAIN_EVENT_MSGS = [
   // `info`, not `warn`: the sync did what the ruling says. The record exists so
   // the kept organization is findable rather than silent.
   //
-  // `{ operation, invoice_uid, invoice_number, order_uid, kept_organization_uid,
+  // `{ operation, invoice_uid, invoice_number, uid_order, kept_organization_uid,
   // order_organization_uid }`.
   "invoice_sync_organization_kept",
 
@@ -330,20 +330,9 @@ export interface DomainEventLogRecord {
    * exceptions.
    */
   uid_order?: string;
-  /**
-   * @deprecated Use {@link uid_order}. Still declared so the alert bridge can
-   * read both spellings while emitters move; removed (with the bridge) 90 days
-   * after the api release that renames the last emitter.
-   */
-  order_uid?: string;
   invoice_uid?: string;
   /** The product a record is about. `location_*` and `stock_*` msgs carry it. */
   uid_product?: string;
-  /**
-   * @deprecated Use {@link uid_product}. Still declared for the alert bridge
-   * (`StockPhysicallyOversold` keys on it); removed with {@link order_uid}.
-   */
-  product_uid?: string;
   organization_uid?: string;
   /** `contact_merged` — the contact that remains. */
   uid_contact?: string;
@@ -419,12 +408,8 @@ export const DomainEventLogRecordSchema: z.ZodType<DomainEventLogRecord> = z.obj
   ...baseLogFields,
   msg: z.enum(DOMAIN_EVENT_MSGS),
   uid_order: z.string().optional(),
-  /** @deprecated Use `uid_order`. */
-  order_uid: z.string().optional(),
   invoice_uid: z.string().optional(),
   uid_product: z.string().optional(),
-  /** @deprecated Use `uid_product`. */
-  product_uid: z.string().optional(),
   organization_uid: z.string().optional(),
   uid_contact: z.string().optional(),
   uid_contact_removed: z.string().optional(),

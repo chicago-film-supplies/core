@@ -49,7 +49,8 @@ import type { TypesenseAlias } from "./mod.ts";
 import type { TypesenseCollectionConfig } from "./types.ts";
 
 /**
- * The Firestore collection the pulse documents live in.
+ * The Firestore collection the pulse documents live in. Not named for Typesense,
+ * because alerts tick it too ({@link ALERTS_PULSE_KEY}).
  *
  * Named here so the writer, the manager's listener, `manager/firestore.rules`,
  * `readableCollections` and `devReplicaRules`' `SKIP_COLLECTIONS` all cite one
@@ -57,31 +58,7 @@ import type { TypesenseCollectionConfig } from "./types.ts";
  * trigger matches `{collectionId}/{docId}` — *everything* — and mirroring a
  * pulse reproduces the 409 storm that put `typesense` on that list.
  */
-export const PULSE_COLLECTION = "typesense-pulse";
-
-/**
- * The collection the pulse is MOVING to — `pulse`, because it is about to carry
- * a key with no search collection behind it (alerts), and a pulse named for
- * Typesense would then mislead (`api-cloudrun/.claude/plans/alerts-in-manager.md`,
- * Phase 2).
- *
- * 🔴 **A second name, not a new value for {@link PULSE_COLLECTION}.** The manager
- * takes `@cfs/core` on a routine pin bump, so changing the value in place would
- * switch its listener the moment Renovate moves the pin — before the API writes
- * the new collection, and with no error: a listener on a collection nobody
- * writes simply stops refreshing. So the move is ordered by hand:
- *
- * 1. the API writes BOTH collections, the same document ids and token;
- * 2. the manager listens to this one, released only once (1) is live in prod;
- * 3. once no manager build older than (2) is in use, the API stops writing
- *    `typesense-pulse`, its documents, rule and index exemption go, and this
- *    constant takes over the name {@link PULSE_COLLECTION}.
- *
- * It needs the same token-field index exemption as the old collection
- * (`api-cloudrun/infra/firestore-indexes.json`) and the same `SKIP_COLLECTIONS`
- * entry, for the same reasons.
- */
-export const PULSE_COLLECTION_NEXT = "pulse";
+export const PULSE_COLLECTION = "pulse";
 
 /**
  * The one field a pulse document carries: a random token.
@@ -223,8 +200,6 @@ export function pulseCollectionForAlias(alias: string): string | null {
  * 🔴 **It must never be a Typesense collection's `firestoreCollection`**: the
  * two would share a pulse, and every alert would re-search that table. A test
  * asserts no config uses it.
- *
- * Written to {@link PULSE_COLLECTION_NEXT} only, never to the old collection.
  *
  * ⚠️ Declared at the END of this module: the doc id below is minted at
  * module scope, and `pulseDocId` reads `PULSE_SEPARATOR`, a `const` that is

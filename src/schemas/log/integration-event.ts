@@ -255,6 +255,10 @@ export interface IntegrationEventLogRecord {
   user_id?: string;
   trace_id?: string;
   span_id?: string;
+  /** `geocode_poi_fallback`: the address an operator typed. Masked. */
+  query?: string;
+  /** `geocode_poi_fallback`: the place name searched for instead. Masked. */
+  poi_query?: string;
   /**
    * Convergence lag in milliseconds — **source commit → cascade complete**.
    *
@@ -443,6 +447,8 @@ export const IntegrationEventLogRecordSchema: z.ZodType<IntegrationEventLogRecor
   msg: z.enum(INTEGRATION_EVENT_MSGS),
   service: z.string().optional(),
   document_path: z.string().optional(),
+  query: z.string().meta({ pii: "mask" }).optional(),
+  poi_query: z.string().meta({ pii: "mask" }).optional(),
   // See the field's docstring on the interface: declared rather than passed
   // through, so a misspelling fails instead of silently collecting nothing.
   lag_ms: z.number().nonnegative().optional(),

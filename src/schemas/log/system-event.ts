@@ -76,6 +76,10 @@ export interface SystemEventLogRecord {
   user_id?: string;
   trace_id?: string;
   span_id?: string;
+  /** `dry_run_skip`: who the skipped email was for. Masked. */
+  to?: string;
+  /** `dry_run_skip`: the skipped email's subject, which can name a customer. Masked. */
+  subject?: string;
   [key: string]: unknown;
 }
 
@@ -88,4 +92,6 @@ export const SystemEventLogRecordSchema: z.ZodType<SystemEventLogRecord> = z.obj
   service_role: z.enum(["api", "worker"]).optional(),
   route_tier: z.enum(["api", "worker"]).optional(),
   gate_mode: z.enum(["log", "enforce"]).optional(),
+  to: z.string().meta({ pii: "mask" }).optional(),
+  subject: z.string().meta({ pii: "mask" }).optional(),
 }).passthrough().meta({ title: "SystemEventLogRecord" });

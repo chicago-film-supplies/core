@@ -103,7 +103,6 @@ export {
   ALERTS_PULSE_DOC_ID,
   ALERTS_PULSE_KEY,
   PULSE_COLLECTION,
-  PULSE_COLLECTION_NEXT,
   PULSE_TOKEN_FIELD,
   pulseCollectionForAlias,
   pulseCollectionOf,

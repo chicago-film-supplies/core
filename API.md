@@ -12874,7 +12874,6 @@ interface PropagationLogRecord {
   status: PropagationStatusType;
   duration_ms?: number;
   error_message?: string;
-  error?: string;
   rules_fired?: string[];
   rules_fired_count?: number;
   rules_expected?: number;
@@ -37790,8 +37789,6 @@ the manager refetches `GET /alerts` on the tick.
 two would share a pulse, and every alert would re-search that table. A test
 asserts no config uses it.
 
-Written to {@link PULSE_COLLECTION_NEXT} only, never to the old collection.
-
 ⚠️ Declared at the END of this module: the doc id below is minted at
 module scope, and `pulseDocId` reads `PULSE_SEPARATOR`, a `const` that is
 in its temporal dead zone until its own line has run.
@@ -38233,7 +38230,8 @@ const PERSON_NAMES_SYNONYM_SET: "person-names";
 
 ### `PULSE_COLLECTION`
 
-The Firestore collection the pulse documents live in.
+The Firestore collection the pulse documents live in. Not named for Typesense,
+because alerts tick it too ({@link ALERTS_PULSE_KEY}).
 
 Named here so the writer, the manager's listener, `manager/firestore.rules`,
 `readableCollections` and `devReplicaRules`' `SKIP_COLLECTIONS` all cite one
@@ -38242,34 +38240,7 @@ trigger matches `{collectionId}/{docId}` — *everything* — and mirroring a
 pulse reproduces the 409 storm that put `typesense` on that list.
 
 ```ts
-const PULSE_COLLECTION: "typesense-pulse";
-```
-
-### `PULSE_COLLECTION_NEXT`
-
-The collection the pulse is MOVING to — `pulse`, because it is about to carry
-a key with no search collection behind it (alerts), and a pulse named for
-Typesense would then mislead (`api-cloudrun/.claude/plans/alerts-in-manager.md`,
-Phase 2).
-
-🔴 **A second name, not a new value for {@link PULSE_COLLECTION}.** The manager
-takes `@cfs/core` on a routine pin bump, so changing the value in place would
-switch its listener the moment Renovate moves the pin — before the API writes
-the new collection, and with no error: a listener on a collection nobody
-writes simply stops refreshing. So the move is ordered by hand:
-
-1. the API writes BOTH collections, the same document ids and token;
-2. the manager listens to this one, released only once (1) is live in prod;
-3. once no manager build older than (2) is in use, the API stops writing
-   `typesense-pulse`, its documents, rule and index exemption go, and this
-   constant takes over the name {@link PULSE_COLLECTION}.
-
-It needs the same token-field index exemption as the old collection
-(`api-cloudrun/infra/firestore-indexes.json`) and the same `SKIP_COLLECTIONS`
-entry, for the same reasons.
-
-```ts
-const PULSE_COLLECTION_NEXT: "pulse";
+const PULSE_COLLECTION: "pulse";
 ```
 
 ### `PULSE_TOKEN_FIELD`
@@ -40681,10 +40652,8 @@ interface DomainEventLogRecord {
   msg: DomainEventMsg;
   ts: string;
   uid_order?: string;
-  order_uid?: string;
   invoice_uid?: string;
   uid_product?: string;
-  product_uid?: string;
   organization_uid?: string;
   uid_contact?: string;
   uid_contact_removed?: string;
@@ -40819,6 +40788,8 @@ interface IntegrationEventLogRecord {
   user_id?: string;
   trace_id?: string;
   span_id?: string;
+  query?: string;
+  poi_query?: string;
   lag_ms?: number;
   checked?: number;
   divergent?: number;
@@ -41187,7 +41158,6 @@ interface PropagationLogRecord {
   status: PropagationStatusType;
   duration_ms?: number;
   error_message?: string;
-  error?: string;
   rules_fired?: string[];
   rules_fired_count?: number;
   rules_expected?: number;
@@ -41320,6 +41290,8 @@ interface SystemEventLogRecord {
   user_id?: string;
   trace_id?: string;
   span_id?: string;
+  to?: string;
+  subject?: string;
 }
 ```
 
@@ -41767,10 +41739,8 @@ interface XeroEventLogRecord {
   invoice_uid?: string;
   uid_credit_note?: string;
   uid_order?: string;
-  order_uid?: string;
   uid_product?: string;
   uid_tracking_category?: string | null;
-  product_uid?: string;
   xero_quote_id?: string | null;
   order_number?: number;
   current_status?: string | null;

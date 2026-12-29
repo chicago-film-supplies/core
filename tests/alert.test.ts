@@ -50,7 +50,7 @@ const firing = {
   severity: "warning",
   audience: "stock",
   state: "firing",
-  labels: { alertname: "StockPhysicallyOversold", product_uid: "p1", env: "prod" },
+  labels: { alertname: "StockPhysicallyOversold", uid_product: "p1", env: "prod" },
   summary: "Oversold",
   description: "",
   started_at: "2026-12-14T15:04:05.000Z",
