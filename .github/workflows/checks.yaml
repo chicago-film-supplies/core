@@ -34,7 +34,7 @@ jobs:
       # publish's behaviour a property of the day it ran. Renovate bumps it.
       - uses: denoland/setup-deno@v2.0.5
         with:
-          deno-version: v2.9.9
+          deno-version: v2.9.10
 
       - name: Install dependencies
         run: deno install
