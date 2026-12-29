@@ -175,16 +175,6 @@ export const DOMAIN_EVENT_MSGS = [
   // lever and `uid_purchase` on the inbound one (a receipt's uid is its
   // purchase's). Emitted from api-cloudrun's custody lever.
   "custody_history_shortfall",
-  // A booking PUT on an operator route sent an absolute breakdown whose delta
-  // `decomposeCustodyDelta` (`@cfs/core/utils/custody`) could not pair into
-  // custody rules — a change the journal records nothing for. **SHADOW, not a
-  // refusal** (custody-actions plan P2): the write still lands, and this line
-  // settles by measurement whether any live path sends one before the api starts
-  // refusing them. `{ route, uid_booking, order_uid, booking_type, prev, next,
-  // residue }`, at `warn`, where `prev`/`next` are the five fulfillment keys and
-  // `residue` is the falls and rises no rule paired. Emitted from api-cloudrun's
-  // booking lever.
-  "custody_delta_unmatched",
   // A substitution already stored on a fulfillment whose custody the order's
   // booking reconcile could NOT move (stock campaign decision 1): X holds units
   // past prepped, or tracked prepped units, so X keeps its custody and Y
