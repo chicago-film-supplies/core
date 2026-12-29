@@ -307,11 +307,10 @@ const INTEGER_NUMBER_FORMATS: ReadonlySet<string> = new Set([
  *    lands red on correct fields gets an allowlist, and the allowlist is what
  *    the guard was supposed to replace.
  * 3. **A numeric literal** — `z.literal(4000)`, and by extension a union of
- *    them (`COARevenueEnum`), which `collectLeafPaths` emits as one leaf per
+ *    them (`COAAssetEnum`), which `collectLeafPaths` emits as one leaf per
  *    member. Every value is fixed, so integrality is decided by inspection.
- *    Retyping those to `z.int()` would DELETE the enum to satisfy a check,
- *    which is the wrong direction — 4 of the 126 int declarations in the
- *    configs are backed this way.
+ *    Retyping one to `z.int()` would DELETE the enum to satisfy a check,
+ *    which is the wrong direction.
  *
  * `z.number().multipleOf(1)` is deliberately **not** safe. It is integral in
  * effect and not declared so: `multipleOf` is a numeric refinement whose

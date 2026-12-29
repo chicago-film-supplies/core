@@ -77,7 +77,7 @@ import { z } from "zod";
 import { CreditRowCore } from "./billing-row.ts";
 import { FirestoreId, ItemUid, ThreadId, XeroId } from "./_uid.ts";
 import { chicagoStartOfDay } from "./_datetime.ts";
-import { COACode, type COACodeType } from "./chart-of-accounts.ts";
+import { type COACodeType, PayableAccountCode } from "./chart-of-accounts.ts";
 import {
   isKitHeaderLine,
   isPurchaseLine,
@@ -313,8 +313,8 @@ interface PurchaseDocumentLineBase {
  *
  * On a LINKED bill the posting is the Xero document's where it has one; the
  * purchase item's is the expected one, so an account divergence is an ordinary
- * field difference between projection and source. The account still has to
- * sit in the type's class (`payablePostingIssues`).
+ * field difference between projection and source. A `sale` row's account still
+ * has to be one a Buy posts to (`payablePostingIssues`).
  */
 export interface PurchaseDocumentProductItem extends Omit<PurchaseDocumentLineBase, "ledger_account"> {
   /** `null` marks a kit header (`isKitHeaderLine`). */
@@ -1307,7 +1307,7 @@ export interface PurchaseDocumentChargeItemInputType {
 const PurchaseDocumentChargeItemInput: z.ZodType<PurchaseDocumentChargeItemInputType> = z.strictObject({
   name: LineItemCore.name,
   description: LineItemCore.description.optional(),
-  ledger_account: COACode,
+  ledger_account: PayableAccountCode,
   amount_cents: z.int().min(0),
   uid: ItemUid.optional(),
   // The stripping twin, as `tests/input-strictness.test.ts` requires of a new
@@ -1673,16 +1673,16 @@ const billProductLineInput = (type: "sale" | "rental") =>
   z.object({
     type: z.literal(type),
     ...billLineHead,
-    ledger_account: COACode.nullable(),
+    ledger_account: PayableAccountCode.nullable(),
     substituted_for: SubstitutedForListInput,
     exchanged_for: ExchangedForListInput,
   }).superRefine(billLineIssues);
-const billServiceLineInput = z.object({ type: z.literal("service"), ...billLineHead, ledger_account: COACode })
+const billServiceLineInput = z.object({ type: z.literal("service"), ...billLineHead, ledger_account: PayableAccountCode })
   .superRefine(billLineIssues);
 const billReplacementLineInput = z.object({
   type: z.literal("replacement"),
   ...billLineHead,
-  ledger_account: COACode,
+  ledger_account: PayableAccountCode,
   out_of_service: OutOfServiceListInput,
 }).superRefine(billLineIssues);
 

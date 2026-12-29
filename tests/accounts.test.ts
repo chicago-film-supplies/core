@@ -7,9 +7,7 @@
 import { assertEquals, assertStringIncludes } from "@std/assert";
 import {
   COA_ASSET_CODES,
-  COA_COST_CODES,
   COA_EXPENSED_ASSET_CODES,
-  COA_REVENUE_CODES,
   type ChartOfAccounts,
   DEFAULT_REVENUE_ACCOUNTS,
   DOC_LINE_ITEM_TYPES,
@@ -23,6 +21,10 @@ import {
   initialSides,
 } from "../src/utils/accounts.ts";
 import { DEFAULT_SALE_COA_COST } from "../src/utils/cogs.ts";
+
+/** What the lists core deleted in core#177 allowed, kept here so the seed and the predicate are held to them. */
+const COA_REVENUE_CODES: readonly number[] = [2210, 2800, 4000, 4100, 4110, 4120, 4130, 4140, 4150, 4200, 4210, 4700, 4800];
+const COA_COST_CODES: readonly number[] = [5000, 5001, 5100, 5150, 5200, 5300, 5400, 5500, 5600, 5700];
 
 const CHART: readonly (readonly [number, string, ChartOfAccounts["type"], ChartOfAccounts["class"], ChartOfAccounts["status"]])[] = [
   [1001, "Bank 1001", "Bank", "Asset", "Active"],

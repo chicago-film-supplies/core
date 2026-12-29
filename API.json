@@ -859,34 +859,10 @@
           "doc": "A chart-of-accounts code.\n\nNo longer a closed union — see the module docstring. The catalog is the\n`chart-of-accounts` collection, so an unknown code is caught by a lookup that\ncan actually be refreshed, not by a literal list that goes stale silently."
         },
         {
-          "kind": "variable",
-          "name": "COACostEnum",
-          "declaration": "const COACostEnum: z.ZodType<COACostType>;",
-          "doc": "Zod schema for COACostType."
-        },
-        {
-          "kind": "typeAlias",
-          "name": "COACostType",
-          "declaration": "type COACostType = indexedAccess;",
-          "doc": "One allowed Direct Costs code. See {@link COA_COST_CODES}."
-        },
-        {
           "kind": "typeAlias",
           "name": "COAExpensedAssetType",
           "declaration": "type COAExpensedAssetType = indexedAccess;",
           "doc": "One {@link COA_EXPENSED_ASSET_CODES} member."
-        },
-        {
-          "kind": "variable",
-          "name": "COARevenueEnum",
-          "declaration": "const COARevenueEnum: z.ZodType<COARevenueType>;",
-          "doc": "Zod schema for COARevenueType."
-        },
-        {
-          "kind": "typeAlias",
-          "name": "COARevenueType",
-          "declaration": "type COARevenueType = indexedAccess;",
-          "doc": "Allowed values for chart-of-accounts revenue code."
         },
         {
           "kind": "variable",
@@ -916,7 +892,7 @@
           "kind": "variable",
           "name": "COA_ASSET_CODES",
           "declaration": "const COA_ASSET_CODES: 1400 | 1999[];",
-          "doc": "The inventory asset accounts a purchased unit's value can land on — a POLICY\nsubset, for the reason {@link COA_COST_CODES} is one: a buy item's\n`ledger_account` is refined against it (`payablePostingIssues`,\n`schemas/purchase.ts`), and a schema\ncannot import `utils/`. `1400` Retail Inventory (a `sale` product) and `1999`\nFixed Asset Clearing (a `rental`). `XERO_ASSET_ACCOUNTS`\n(`@cfs/core/utils/movements`) names the same two codes for the posting\nbuilder, and a type assertion there fails to compile if the two lists ever\ndisagree in either direction."
+          "doc": "The inventory asset accounts a purchased unit's value can land on — a posting\nRULE, not a setting: a buy item's `ledger_account` is refined against it\n(`payablePostingIssues`, `schemas/purchase.ts`), and a schema cannot import\n`utils/`. Every other account a line may use is switched on per account\n(`ChartOfAccounts.receivable` / `.payable`, core#177). `1400` Retail Inventory (a `sale` product) and `1999`\nFixed Asset Clearing (a `rental`). `XERO_ASSET_ACCOUNTS`\n(`@cfs/core/utils/movements`) names the same two codes for the posting\nbuilder, and a type assertion there fails to compile if the two lists ever\ndisagree in either direction."
         },
         {
           "kind": "variable",
@@ -926,21 +902,9 @@
         },
         {
           "kind": "variable",
-          "name": "COA_COST_CODES",
-          "declaration": "const COA_COST_CODES: 5000 | 5001 | 5100 | 5150 | 5200 | 5300 | 5400 | 5500 | 5600 | 5700[];",
-          "doc": "The Direct Costs accounts a product's cost rule (`Product.cogs[].cost_ledger_account`)\nmay post to — a POLICY subset, like the revenue codes above, because a schema\ncan check a code against a list but not against the chart-of-accounts\ndocument's `type`. 5000–5700 as synced on 2026-10-28, plus `5150` \"Cost of\nGoods Sold: Data Service\" (created in Xero 2026-10-28 for carrier lines on\nowned devices; `api-cloudrun/.claude/plans/serialized-subrent.md` § 7a).\n\n⚠️ So a new cost account needs a core release."
-        },
-        {
-          "kind": "variable",
           "name": "COA_EXPENSED_ASSET_CODES",
           "declaration": "const COA_EXPENSED_ASSET_CODES: 6204 | 6300 | 6500[];",
           "doc": "Expense accounts a payable `sale` line may post to beside\n{@link COA_ASSET_CODES}: an asset acquisition under $1,000 expensed directly\n(de minimis) rather than capitalised. **TEMPORARY** (owner, 2026-11-07): in use\nuntil about the end of 2026, when the de minimis practice is expected to stop\nand this list is deleted. The census that found them: 193 linked bill lines\nbuying a product and posting to 6500 / 6300 (api-cloudrun's\n`one-document-model` plan, Phase 1). `6000` is deliberately absent: the one\nline coded there was a mistake the owner recodes."
-        },
-        {
-          "kind": "variable",
-          "name": "COA_REVENUE_CODES",
-          "declaration": "const COA_REVENUE_CODES: 2210 | 2800 | 4000 | 4100 | 4110 | 4120 | 4130 | 4140 | 4150 | 4200 | 4210 | 4700 | 4800[];",
-          "doc": "The revenue accounts a receivable line may post to (`COARevenueEnum`)."
         },
         {
           "kind": "variable",
@@ -1275,7 +1239,7 @@
         {
           "kind": "interface",
           "name": "ChartOfAccounts",
-          "declaration": "interface ChartOfAccounts {\n  uid: string;\n  code: COACodeType;\n  name: string;\n  type: COATypeType;\n  class: COAClassType;\n  status: COAStatusType;\n  xero_id: string | null;\n  enable_payments?: boolean;\n  receivable?: boolean;\n  payable?: boolean;\n  system_account?: string | null;\n  description?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface ChartOfAccounts {\n  uid: string;\n  code: COACodeType;\n  name: string;\n  type: COATypeType;\n  class: COAClassType;\n  status: COAStatusType;\n  xero_id: string | null;\n  enable_payments?: boolean;\n  receivable: boolean;\n  payable: boolean;\n  system_account: string | null;\n  description?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A chart of accounts document in Firestore."
         },
         {
@@ -1341,7 +1305,7 @@
         {
           "kind": "interface",
           "name": "CogsActivationEntryType",
-          "declaration": "interface CogsActivationEntryType {\n  trigger: \"activation\";\n  uid: string;\n  label: string;\n  cost_ledger_account: COACostType;\n  provider: UidNameRefType;\n  ownership: CogsOwnershipType;\n  uid_price_formula: string;\n  rates: DatedRate[];\n}",
+          "declaration": "interface CogsActivationEntryType {\n  trigger: \"activation\";\n  uid: string;\n  label: string;\n  cost_ledger_account: COACodeType;\n  provider: UidNameRefType;\n  ownership: CogsOwnershipType;\n  uid_price_formula: string;\n  rates: DatedRate[];\n}",
           "doc": "A provider-billed service line: what a unit's charge windows cost, under the\nformula `uid_price_formula` names, at the dated `rates` (purchases-as-documents\nD4). It is the DEFAULT a supplier line takes when one is raised for the\nproduct — the purchase line snapshots the formula and the rates in force, and\nfrom then on owns them (Q13). Only activation entries carry a `uid`."
         },
         {
@@ -1377,7 +1341,7 @@
         {
           "kind": "interface",
           "name": "CogsSaleEntryType",
-          "declaration": "interface CogsSaleEntryType {\n  trigger: \"sale\";\n  formula: \"average_cost\";\n  label: string;\n  cost_ledger_account: COACostType;\n}",
+          "declaration": "interface CogsSaleEntryType {\n  trigger: \"sale\";\n  formula: \"average_cost\";\n  label: string;\n  cost_ledger_account: COACodeType;\n}",
           "doc": "A sale's inventory relief, at the ledger's average cost."
         },
         {
@@ -2079,8 +2043,8 @@
         {
           "kind": "interface",
           "name": "CreditNoteDocLineItem",
-          "declaration": "interface CreditNoteDocLineItem {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: CreditNoteDocItemPrice;\n  ledger_account: COACodeType;\n  source_ledger_account: COARevenueType | null;\n  uid_tracking_category: string | null;\n  uid_billing: string | null;\n  path_billing_item: string[] | null;\n  units_from: number | null;\n  path: string[];\n  reverses_billing: boolean;\n  substituted_for: SubstitutedForEntryType[];\n  exchanged_for: ExchangedForEntryType[];\n}",
-          "doc": "A credited line.\n\n**`ledger_account` is required, not optional.** A credit spanning lines with\ndifferent revenue accounts (#1689 hits 4000 and 4100; #1322 is all 4210)\ncannot be posted correctly from a document-level amount, and apportioning it\nafterwards is inferring cause from effect — the thing `schemas/transaction.ts` warns\nagainst. This is also the gap Xero *has*: its allocation view carries\n`LineItems: []`, and Odoo's users pay OCA for a module that adds line-level\nprovenance.\n\n**Dividers only when raised from billing rows** (ruling 107): a credit row\ncopies its billing row's path under that document's `billing` divider, so a\nnote crediting rows carries the invoice's dividers and pairs; a historic or\ngoodwill note is flat (each line's path is `[uid]`).\n\n## `source_ledger_account` and `ledger_account` are TWO facts, and a line has both\n\nThey are routinely different, and collapsing them loses real information.\nMeasured on the live tenant: CN-1009 writes off 35 lines whose products are\nrentals — `product.price.revenue_ledger_account` 4000 Rental Income — and every one of\nthem posts to **6900 Bad Debt**. Store only the posting account and the\nrevenue attribution that tracking-category rollups and the tax tables depend\non is gone; store only the revenue account and the write-off is invisible.\n\n- **`source_ledger_account`** — the revenue account of the *thing being credited*.\n  Product-sourced, same vocabulary as the invoice line it mirrors. Never the\n  account the credit posts to, and — since the owner ruling of 2026-08-20 —\n  never an input to what the line is taxed either.\n- **`ledger_account`** — where this credit lands in the ledger. Any account in\n  the `chart-of-accounts` catalog, including the expense range, which is\n  exactly why it cannot be `COARevenueEnum`: that enum is shared with\n  `Product.price.revenue_ledger_account`, and widening it would make a catalog product\n  whose revenue account is Bad Debt Expense representable."
+          "declaration": "interface CreditNoteDocLineItem {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: CreditNoteDocItemPrice;\n  ledger_account: COACodeType;\n  source_ledger_account: COACodeType | null;\n  uid_tracking_category: string | null;\n  uid_billing: string | null;\n  path_billing_item: string[] | null;\n  units_from: number | null;\n  path: string[];\n  reverses_billing: boolean;\n  substituted_for: SubstitutedForEntryType[];\n  exchanged_for: ExchangedForEntryType[];\n}",
+          "doc": "A credited line.\n\n**`ledger_account` is required, not optional.** A credit spanning lines with\ndifferent revenue accounts (#1689 hits 4000 and 4100; #1322 is all 4210)\ncannot be posted correctly from a document-level amount, and apportioning it\nafterwards is inferring cause from effect — the thing `schemas/transaction.ts` warns\nagainst. This is also the gap Xero *has*: its allocation view carries\n`LineItems: []`, and Odoo's users pay OCA for a module that adds line-level\nprovenance.\n\n**Dividers only when raised from billing rows** (ruling 107): a credit row\ncopies its billing row's path under that document's `billing` divider, so a\nnote crediting rows carries the invoice's dividers and pairs; a historic or\ngoodwill note is flat (each line's path is `[uid]`).\n\n## `source_ledger_account` and `ledger_account` are TWO facts, and a line has both\n\nThey are routinely different, and collapsing them loses real information.\nMeasured on the live tenant: CN-1009 writes off 35 lines whose products are\nrentals — `product.price.revenue_ledger_account` 4000 Rental Income — and every one of\nthem posts to **6900 Bad Debt**. Store only the posting account and the\nrevenue attribution that tracking-category rollups and the tax tables depend\non is gone; store only the revenue account and the write-off is invisible.\n\n- **`source_ledger_account`** — the revenue account of the *thing being credited*.\n  Copied from the invoice line it credits. Never the\n  account the credit posts to, and — since the owner ruling of 2026-08-20 —\n  never an input to what the line is taxed either.\n- **`ledger_account`** — where this credit lands in the ledger. Any account in\n  the `chart-of-accounts` catalog. One a caller STATES must be switched on for\n  receivable lines; one the `reason` derives (6900) is not checked (core#177)."
         },
         {
           "kind": "variable",
@@ -2271,8 +2235,8 @@
         {
           "kind": "variable",
           "name": "DEFAULT_REVENUE_ACCOUNTS",
-          "declaration": "const DEFAULT_REVENUE_ACCOUNTS: Readonly<Record<DocLineItemTypeType, COARevenueType>>;",
-          "doc": "**The revenue account a type starts at when nothing else names one** (core#178):\na custom line (no product to read an account off), a new product, and a\nrental's replacement twin. A starting point, never a constraint: an operator\nmay pick any {@link COA_REVENUE_CODES} member, and a product line takes its\nproduct's account.\n\n`surcharge` is 4110 Delivery Surcharges (owner, 2026-12-28), where most\nsurcharge products already post."
+          "declaration": "const DEFAULT_REVENUE_ACCOUNTS: Readonly<Record<DocLineItemTypeType, COACodeType>>;",
+          "doc": "**The revenue account a type starts at when nothing else names one** (core#178):\na custom line (no product to read an account off), a new product, and a\nrental's replacement twin. A starting point, never a constraint: an operator\nmay pick any account switched on for receivable lines, and a product line takes\nits product's account. Each account here must stay switched on (core#177).\n\n`surcharge` is 4110 Delivery Surcharges (owner, 2026-12-28), where most\nsurcharge products already post."
         },
         {
           "kind": "variable",
@@ -3681,7 +3645,7 @@
         {
           "kind": "interface",
           "name": "InvoiceDocLineItemType",
-          "declaration": "interface InvoiceDocLineItemType {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: InvoiceDocItemPriceType;\n  path: string[];\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  ledger_account: COARevenueType;\n  uid_tracking_category: string | null;\n  uid_tax_class: string;\n  uid_tax_class_override: string | null;\n  crms_id: number | string | null;\n  substituted_for: SubstitutedForEntryType[];\n  out_of_service: OutOfServiceEntryType[];\n  path_source_item: string[] | null;\n  units_from: number | null;\n  exchanged_for: ExchangedForEntryType[];\n}",
+          "declaration": "interface InvoiceDocLineItemType {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: InvoiceDocItemPriceType;\n  path: string[];\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  ledger_account: COACodeType;\n  uid_tracking_category: string | null;\n  uid_tax_class: string;\n  uid_tax_class_override: string | null;\n  crms_id: number | string | null;\n  substituted_for: SubstitutedForEntryType[];\n  out_of_service: OutOfServiceEntryType[];\n  path_source_item: string[] | null;\n  units_from: number | null;\n  exchanged_for: ExchangedForEntryType[];\n}",
           "doc": "A billable line item on an invoice."
         },
         {
@@ -3759,7 +3723,7 @@
         {
           "kind": "interface",
           "name": "InvoiceItemInputLineType",
-          "declaration": "interface InvoiceItemInputLineType {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: InvoiceItemInputPriceType;\n  path: string[];\n  ledger_account: COARevenueType;\n  uid_tracking_category: string | null;\n  uid_tax_class_override: string | null;\n  substituted_for: SubstitutedForEntryType[];\n  exchanged_for: ExchangedForEntryType[];\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  out_of_service: OutOfServiceEntryType[];\n  path_source_item: string[] | null;\n  units_from: number | null;\n}",
+          "declaration": "interface InvoiceItemInputLineType {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: InvoiceItemInputPriceType;\n  path: string[];\n  ledger_account: COACodeType;\n  uid_tracking_category: string | null;\n  uid_tax_class_override: string | null;\n  substituted_for: SubstitutedForEntryType[];\n  exchanged_for: ExchangedForEntryType[];\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  out_of_service: OutOfServiceEntryType[];\n  path_source_item: string[] | null;\n  units_from: number | null;\n}",
           "doc": "A billable invoice line as a client sends it — the input mirror of\n`InvoiceDocLineItem`.\n\n`uid_order` / `uid_delivery` / `uid_collection` are absent on purpose. The\nflat schema this replaces accepted all three on any item; `buildInvoiceItems`\nreads the destination pair only on a destination divider and reads `uid_order`\nnowhere at all (the order divider's identity IS the source order's uid — the\ntransitional field was retired in Phase D, and the manager stopped sending\nit). Prod agrees: 0 of 8,744 invoice line items carry any of the three."
         },
         {
@@ -3970,7 +3934,7 @@
           "kind": "variable",
           "name": "LedgerPostingCore",
           "declaration": "const LedgerPostingCore: typeLiteral;",
-          "doc": "**Where a line POSTS, under the one key every priced grain carries** —\n`ledger_account` (api-cloudrun's `one-document-model` plan; Odoo's single\n`account_id` is the precedent). It means \"this line posts to\", whatever the\nside. Order, invoice, purchase, bill and supplier-credit lines spread it; a\nfulfillment line carries no price and posts nothing.\n\n- `ledger_account` — REQUIRED (owner, 2026-11-07; W2 on the receivable side).\n  Each side narrows it in place: a receivable line to the revenue accounts\n  ({@link ReceivableLedgerAccount}), a payable `sale` or `rental` row to allow\n  the `null` of a kit header ({@link PayableKitLedgerAccount}). Which accounts\n  a type may name is `SIDE_CONTRACTS[side].posting_class` (`schemas/side.ts`).\n- `uid_tracking_category` — the `tracking-categories` document the line reports\n  under. A bare uid with no stored name (owner): core's merge, diff and freeze\n  compare values whole, so a name copied at a different time would read as an\n  operator override. `null` is a real answer (a product with no category). The\n  Xero option id is looked up when a body is built.\n\nBoth `propagate: true`: an invoice line follows its order line, and a bill\nline its purchase line, until an operator changes one there.\n\nSpread directly before {@link LineTaxCore}; `tests/item-shape-parity.test.ts`\nasserts instance identity."
+          "doc": "**Where a line POSTS, under the one key every priced grain carries** —\n`ledger_account` (api-cloudrun's `one-document-model` plan; Odoo's single\n`account_id` is the precedent). It means \"this line posts to\", whatever the\nside. Order, invoice, purchase, bill and supplier-credit lines spread it; a\nfulfillment line carries no price and posts nothing.\n\n- `ledger_account` — REQUIRED (owner, 2026-11-07; W2 on the receivable side).\n  Two arms re-declare it: a receivable line ({@link ReceivableLedgerAccount}),\n  and a payable `sale` or `rental` row to allow the `null` of a kit header\n  ({@link PayableKitLedgerAccount}). Which accounts a NEW line may name is\n  `accountRefusal` (`utils/accounts.ts`): the account's own setting for the\n  side, then `SIDE_CONTRACTS[side].posting_class` (`schemas/side.ts`).\n- `uid_tracking_category` — the `tracking-categories` document the line reports\n  under. A bare uid with no stored name (owner): core's merge, diff and freeze\n  compare values whole, so a name copied at a different time would read as an\n  operator override. `null` is a real answer (a product with no category). The\n  Xero option id is looked up when a body is built.\n\nBoth `propagate: true`: an invoice line follows its order line, and a bill\nline its purchase line, until an operator changes one there.\n\nSpread directly before {@link LineTaxCore}; `tests/item-shape-parity.test.ts`\nasserts instance identity."
         },
         {
           "kind": "typeAlias",
@@ -4971,7 +4935,7 @@
         {
           "kind": "interface",
           "name": "OrderDocLineItemType",
-          "declaration": "interface OrderDocLineItemType {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: OrderDocItemPriceType;\n  stock_method: StockMethodType;\n  order_number: number | null;\n  uid_order: string | null;\n  path: string[];\n  inclusion_type: \"default\" | \"mandatory\" | \"optional\" | null;\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  crms_id: number | null;\n  ledger_account: COARevenueType;\n  uid_tracking_category: string | null;\n  uid_tax_class: string;\n  uid_tax_class_override: string | null;\n  exchanged_for: ExchangedForEntryType[];\n}",
+          "declaration": "interface OrderDocLineItemType {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: OrderDocItemPriceType;\n  stock_method: StockMethodType;\n  order_number: number | null;\n  uid_order: string | null;\n  path: string[];\n  inclusion_type: \"default\" | \"mandatory\" | \"optional\" | null;\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  crms_id: number | null;\n  ledger_account: COACodeType;\n  uid_tracking_category: string | null;\n  uid_tax_class: string;\n  uid_tax_class_override: string | null;\n  exchanged_for: ExchangedForEntryType[];\n}",
           "doc": "Line item in the full order document.\n\n`price` and `stock_method` are REQUIRED, and that is a statement about the\nwriters rather than a convenience: every one of the 9,303 line items in prod\n(and in dev) carries both, because `buildOrderLineItem` resolves them off the\nbacking product doc — or off the `custom-` line's own payload — before it can\nbuild anything at all. While they were optional, three call sites downstream\nhad to compensate for a shape no writer has ever produced: two `item.price!`\nassertions, and a `\"stock_method\" in item` duck-type that answered \"not a line\nitem\" for a line item that merely omitted the field.\n\n`uid_delivery` / `uid_collection` are absent, matching the input arm. They\nbelong to the destination divider — 0 of 9,303 stored lines carry either key,\nno writer has ever set one on a line, and both readers in\n`@cfs/core/utils/orders` gate on `type === \"destination\"` before looking. The\nFULFILLMENT line arm keeps its own pair: 9,304 prod rows carry an explicit\n`null` there, so removing it would be a backfill, not a tightening."
         },
         {
@@ -5037,7 +5001,7 @@
         {
           "kind": "interface",
           "name": "OrderItemLineType",
-          "declaration": "interface OrderItemLineType {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: ItemPriceType;\n  stock_method: StockMethodType;\n  path: string[];\n  inclusion_type: InclusionTypeType | null;\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  order_number: number | null;\n  uid_order: string | null;\n  ledger_account: COARevenueType;\n  uid_tracking_category: string | null;\n  uid_tax_class_override: string | null;\n  exchanged_for: ExchangedForEntryType[];\n}",
+          "declaration": "interface OrderItemLineType {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: ItemPriceType;\n  stock_method: StockMethodType;\n  path: string[];\n  inclusion_type: InclusionTypeType | null;\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  order_number: number | null;\n  uid_order: string | null;\n  ledger_account: COACodeType;\n  uid_tracking_category: string | null;\n  uid_tax_class_override: string | null;\n  exchanged_for: ExchangedForEntryType[];\n}",
           "doc": "A billable order line as a client sends it — the input mirror of\n`OrderDocLineItem`.\n\n**A submitted row states every key** (ruling 204, \"clients should submit\nvalid shapes; no presumptive fallbacks\"): an omitted key is a 400 naming the\nrow and the key, a clear is an explicit `null` or `[]`. Creates too (R4). The\nstored row is a valid input row, so echoing it changes nothing (ruling 193).\n\n`uid_delivery` / `uid_collection` are absent here on purpose. The flat schema\nthis replaces accepted both on any item, and `buildOrderLineItem` has never\npropagated them to a line — prod agrees: 0 of 9,303 order line items carry\neither key. They belong to the destination divider, which is where they now\nlive exclusively."
         },
         {
@@ -5547,8 +5511,8 @@
         {
           "kind": "typeAlias",
           "name": "PostingClass",
-          "declaration": "type PostingClass = \"revenue\" | \"asset_or_expensed\" | \"cost\" | \"any\";",
-          "doc": "Which accounts a line of one type may post to (its `ledger_account`):\n\n- `revenue` — `COA_REVENUE_CODES` (the receivable side);\n- `asset_or_expensed` — `COA_ASSET_CODES` plus the temporary\n  `COA_EXPENSED_ASSET_CODES` (a payable `sale`);\n- `cost` — `COA_COST_CODES` (a payable `rental`);\n- `any` — any `COACode` (freight, a fee, a supplier's lost-unit charge)."
+          "declaration": "type PostingClass = \"asset_or_expensed\" | \"cost\" | \"any\";",
+          "doc": "What a line of one type posts to (its `ledger_account`), BESIDE the account's\nown `receivable` / `payable` setting (`accountRefusal`, `utils/accounts.ts`):\n\n- `asset_or_expensed` — `COA_ASSET_CODES` plus the temporary\n  `COA_EXPENSED_ASSET_CODES` (a payable `sale`);\n- `cost` — an account of `type` \"Direct Costs\" (a payable `rental`). A schema\n  cannot see an account's type, so only `accountRefusal` holds it;\n- `any` — the setting alone (every receivable line; a payable freight, fee or\n  lost-unit charge)."
         },
         {
           "kind": "typeAlias",
@@ -5859,7 +5823,7 @@
         {
           "kind": "interface",
           "name": "ProductPrice",
-          "declaration": "interface ProductPrice {\n  uid_price_formula: string | null;\n  rates: DatedRate[];\n  base_percent?: number | null;\n  replacement_cents?: number | null;\n  revenue_ledger_account: COARevenueType;\n  discountable: boolean;\n}",
+          "declaration": "interface ProductPrice {\n  uid_price_formula: string | null;\n  rates: DatedRate[];\n  base_percent?: number | null;\n  replacement_cents?: number | null;\n  revenue_ledger_account: COACodeType;\n  discountable: boolean;\n}",
           "doc": "Pricing details for a product."
         },
         {
@@ -6208,7 +6172,7 @@
           "kind": "interface",
           "name": "PurchaseDocumentProductItem",
           "declaration": "interface PurchaseDocumentProductItem {\n  ledger_account: COACodeType | null;\n  type: PurchaseProductItemTypeType;\n  path_source_item: string[] | null;\n  substituted_for: SubstitutedForEntryType[];\n  exchanged_for: ExchangedForEntryType[];\n}",
-          "doc": "A bill or credit item that PROJECTS a purchase item — some quantity of one\nsale (Buy) or rental (Subrent) item (D5). It sits AT that item's path under\nthe item's purchase divider, as an invoice line sits at its order line's\n(one-document-model Phase 3), and carries its own copy of the shared fields, each of\nwhich it may override until the bill is settled: the billed `quantity` and\n`amount_cents` (homonyms of the purchase item's ordered ones), `price`,\n`name`, `description`, `ledger_account`, `uid_tracking_category` and the tax\nclass (`propagate: true` on the shared declarations).\n\nOn a LINKED bill the posting is the Xero document's where it has one; the\npurchase item's is the expected one, so an account divergence is an ordinary\nfield difference between projection and source. The account still has to\nsit in the type's class (`payablePostingIssues`)."
+          "doc": "A bill or credit item that PROJECTS a purchase item — some quantity of one\nsale (Buy) or rental (Subrent) item (D5). It sits AT that item's path under\nthe item's purchase divider, as an invoice line sits at its order line's\n(one-document-model Phase 3), and carries its own copy of the shared fields, each of\nwhich it may override until the bill is settled: the billed `quantity` and\n`amount_cents` (homonyms of the purchase item's ordered ones), `price`,\n`name`, `description`, `ledger_account`, `uid_tracking_category` and the tax\nclass (`propagate: true` on the shared declarations).\n\nOn a LINKED bill the posting is the Xero document's where it has one; the\npurchase item's is the expected one, so an account divergence is an ordinary\nfield difference between projection and source. A `sale` row's account still\nhas to be one a Buy posts to (`payablePostingIssues`)."
         },
         {
           "kind": "variable",
@@ -6675,8 +6639,8 @@
         {
           "kind": "variable",
           "name": "ReceivableLedgerAccount",
-          "declaration": "const ReceivableLedgerAccount: z.ZodType<COARevenueType>;",
-          "doc": "`ledger_account` on an order or invoice line: a revenue account, never `null`.\nThe client states it (the product's, or its type's `DEFAULT_REVENUE_ACCOUNTS` entry on a custom line);\nno server fills it (ruling 205). One instance, re-declared over the shared core\non the two receivable grains and pinned by `tests/item-shape-parity.test.ts`.\n\n`seed: false`: the type-derived seed is the enum's first member, an account\nnobody chose."
+          "declaration": "const ReceivableLedgerAccount: z.ZodType<COACodeType>;",
+          "doc": "`ledger_account` on an order or invoice line: any account code, never `null`.\nThe client states it (the product's, or its type's `DEFAULT_REVENUE_ACCOUNTS` entry on a custom line);\nno server fills it (ruling 205). One instance, re-declared over the shared core\non the two receivable grains and pinned by `tests/item-shape-parity.test.ts`.\n\n`seed: false`: the type-derived seed is `0`, which is no account."
         },
         {
           "kind": "interface",
@@ -9998,7 +9962,7 @@
           "kind": "function",
           "name": "isIntegerSafeLeaf",
           "signature": "isIntegerSafeLeaf(node: z.ZodType): boolean",
-          "doc": "Can this leaf hold a non-integer?\n\nThe question a Typesense `int32`/`int64` declaration asks of the schema\nbehind it. One fractional value at such a field does not fail its own\ndocument — it aborts the import for the **entire collection**, and the\nprevious index keeps serving queries, so nothing looks wrong until someone\nchecks the alias (api-cloudrun#451, #460).\n\n## Three shapes count as safe, and reading only one of them is a live trap\n\n1. **`z.int()`** — `def.format === \"safeint\"`, no checks.\n2. **`z.number().int()`** — no `def.format` at all; the format lives in a\n   `checks[]` entry as `{ check: \"number_format\", format: \"safeint\" }`.\n   ⚠️ Reading `def.format` alone reports every field spelled this way as\n   unsafe, and `src/schemas/` uses both spellings today. A predicate that\n   lands red on correct fields gets an allowlist, and the allowlist is what\n   the guard was supposed to replace.\n3. **A numeric literal** — `z.literal(4000)`, and by extension a union of\n   them (`COARevenueEnum`), which `collectLeafPaths` emits as one leaf per\n   member. Every value is fixed, so integrality is decided by inspection.\n   Retyping those to `z.int()` would DELETE the enum to satisfy a check,\n   which is the wrong direction — 4 of the 126 int declarations in the\n   configs are backed this way.\n\n`z.number().multipleOf(1)` is deliberately **not** safe. It is integral in\neffect and not declared so: `multipleOf` is a numeric refinement whose\nargument nothing constrains, and accepting it means this predicate now has an\nopinion about arithmetic rather than about a declaration. Nothing in\n`src/schemas/` spells it that way.\n\nCallers pass an already-unwrapped leaf — {@link collectLeafPaths}'s\n`leaf.node`, which has been walked through every transparent wrapper and pipe.\nA `.optional()` or `.nullable()` around an int does not make it fractional,\nand this function does no unwrapping of its own precisely so a caller cannot\naccidentally ask it about a wrapper.\n\n**It says nothing about timestamps.** `FirestoreTimestamp` is a `z.custom`,\nso it answers `false` here — correctly, because it is not a number. The 73\ndeclarations backed by one are exempted structurally by their callers, on the\n`firestoreTimestamp` meta marker rather than on a name.",
+          "doc": "Can this leaf hold a non-integer?\n\nThe question a Typesense `int32`/`int64` declaration asks of the schema\nbehind it. One fractional value at such a field does not fail its own\ndocument — it aborts the import for the **entire collection**, and the\nprevious index keeps serving queries, so nothing looks wrong until someone\nchecks the alias (api-cloudrun#451, #460).\n\n## Three shapes count as safe, and reading only one of them is a live trap\n\n1. **`z.int()`** — `def.format === \"safeint\"`, no checks.\n2. **`z.number().int()`** — no `def.format` at all; the format lives in a\n   `checks[]` entry as `{ check: \"number_format\", format: \"safeint\" }`.\n   ⚠️ Reading `def.format` alone reports every field spelled this way as\n   unsafe, and `src/schemas/` uses both spellings today. A predicate that\n   lands red on correct fields gets an allowlist, and the allowlist is what\n   the guard was supposed to replace.\n3. **A numeric literal** — `z.literal(4000)`, and by extension a union of\n   them (`COAAssetEnum`), which `collectLeafPaths` emits as one leaf per\n   member. Every value is fixed, so integrality is decided by inspection.\n   Retyping one to `z.int()` would DELETE the enum to satisfy a check,\n   which is the wrong direction.\n\n`z.number().multipleOf(1)` is deliberately **not** safe. It is integral in\neffect and not declared so: `multipleOf` is a numeric refinement whose\nargument nothing constrains, and accepting it means this predicate now has an\nopinion about arithmetic rather than about a declaration. Nothing in\n`src/schemas/` spells it that way.\n\nCallers pass an already-unwrapped leaf — {@link collectLeafPaths}'s\n`leaf.node`, which has been walked through every transparent wrapper and pipe.\nA `.optional()` or `.nullable()` around an int does not make it fractional,\nand this function does no unwrapping of its own precisely so a caller cannot\naccidentally ask it about a wrapper.\n\n**It says nothing about timestamps.** `FirestoreTimestamp` is a `z.custom`,\nso it answers `false` here — correctly, because it is not a number. The 73\ndeclarations backed by one are exempted structurally by their callers, on the\n`firestoreTimestamp` meta marker rather than on a name.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -10363,7 +10327,7 @@
           "kind": "function",
           "name": "payablePostingIssues",
           "signature": "payablePostingIssues(type: SharedLineType, account: number | null, role: PostingRole): typeLiteral[]",
-          "doc": "May a payable line of `type`, on a document of posting `role`, post to\n`account`? The class is `SIDE_CONTRACTS.payable.posting_class[role][type]`\n(`schemas/side.ts`):\n\n- `asset_or_expensed` (a Buy) — `COA_ASSET_CODES`, plus the TEMPORARY\n  `COA_EXPENSED_ASSET_CODES` (de minimis acquisitions expensed directly;\n  owner, 2026-11-07);\n- `cost` (a Subrent) — `COA_COST_CODES`;\n- `any` (a Charge or Replacement) — any `COACode`.\n\nOne rule for the purchase, bill and credit lines alike. Until 2026-11 a bill\nline took any account while the purchase's buy took an asset one; the\ncensus found the bills' non-asset buys were all de minimis acquisitions\n(6500 / 6300) plus one mis-coding (6000) the owner recodes.",
+          "doc": "May a payable line of `type`, on a document of posting `role`, post to\n`account`? Only the half a SCHEMA can check: a Buy (`asset_or_expensed` in\n`SIDE_CONTRACTS.payable.posting_class`, `schemas/side.ts`) posts to one of\n`COA_ASSET_CODES`, or the TEMPORARY `COA_EXPENSED_ASSET_CODES` (de minimis\nacquisitions expensed directly; owner, 2026-11-07).\n\nThe rest reads the account itself, so it is `accountRefusal`'s\n(`utils/accounts.ts`), asked by the API about an account new to the document: a\nSubrent posts to a Direct Costs account, and every account must be switched on\nfor payable lines (core#177).\n\nOne rule for the purchase, bill and credit lines alike. Until 2026-11 a bill\nline took any account while the purchase's buy took an asset one; the\ncensus found the bills' non-asset buys were all de minimis acquisitions\n(6500 / 6300) plus one mis-coding (6000) the owner recodes.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -11096,18 +11060,6 @@
           "doc": "One allowed inventory asset code. See {@link COA_ASSET_CODES}."
         },
         {
-          "kind": "variable",
-          "name": "COACostEnum",
-          "declaration": "const COACostEnum: z.ZodType<COACostType>;",
-          "doc": "Zod schema for COACostType."
-        },
-        {
-          "kind": "typeAlias",
-          "name": "COACostType",
-          "declaration": "type COACostType = indexedAccess;",
-          "doc": "One allowed Direct Costs code. See {@link COA_COST_CODES}."
-        },
-        {
           "kind": "typeAlias",
           "name": "COAExpensedAssetType",
           "declaration": "type COAExpensedAssetType = indexedAccess;",
@@ -11115,39 +11067,15 @@
         },
         {
           "kind": "variable",
-          "name": "COARevenueEnum",
-          "declaration": "const COARevenueEnum: z.ZodType<COARevenueType>;",
-          "doc": "Zod schema for COARevenueType."
-        },
-        {
-          "kind": "typeAlias",
-          "name": "COARevenueType",
-          "declaration": "type COARevenueType = indexedAccess;",
-          "doc": "Allowed values for chart-of-accounts revenue code."
-        },
-        {
-          "kind": "variable",
           "name": "COA_ASSET_CODES",
           "declaration": "const COA_ASSET_CODES: 1400 | 1999[];",
-          "doc": "The inventory asset accounts a purchased unit's value can land on — a POLICY\nsubset, for the reason {@link COA_COST_CODES} is one: a buy item's\n`ledger_account` is refined against it (`payablePostingIssues`,\n`schemas/purchase.ts`), and a schema\ncannot import `utils/`. `1400` Retail Inventory (a `sale` product) and `1999`\nFixed Asset Clearing (a `rental`). `XERO_ASSET_ACCOUNTS`\n(`@cfs/core/utils/movements`) names the same two codes for the posting\nbuilder, and a type assertion there fails to compile if the two lists ever\ndisagree in either direction."
-        },
-        {
-          "kind": "variable",
-          "name": "COA_COST_CODES",
-          "declaration": "const COA_COST_CODES: 5000 | 5001 | 5100 | 5150 | 5200 | 5300 | 5400 | 5500 | 5600 | 5700[];",
-          "doc": "The Direct Costs accounts a product's cost rule (`Product.cogs[].cost_ledger_account`)\nmay post to — a POLICY subset, like the revenue codes above, because a schema\ncan check a code against a list but not against the chart-of-accounts\ndocument's `type`. 5000–5700 as synced on 2026-10-28, plus `5150` \"Cost of\nGoods Sold: Data Service\" (created in Xero 2026-10-28 for carrier lines on\nowned devices; `api-cloudrun/.claude/plans/serialized-subrent.md` § 7a).\n\n⚠️ So a new cost account needs a core release."
+          "doc": "The inventory asset accounts a purchased unit's value can land on — a posting\nRULE, not a setting: a buy item's `ledger_account` is refined against it\n(`payablePostingIssues`, `schemas/purchase.ts`), and a schema cannot import\n`utils/`. Every other account a line may use is switched on per account\n(`ChartOfAccounts.receivable` / `.payable`, core#177). `1400` Retail Inventory (a `sale` product) and `1999`\nFixed Asset Clearing (a `rental`). `XERO_ASSET_ACCOUNTS`\n(`@cfs/core/utils/movements`) names the same two codes for the posting\nbuilder, and a type assertion there fails to compile if the two lists ever\ndisagree in either direction."
         },
         {
           "kind": "variable",
           "name": "COA_EXPENSED_ASSET_CODES",
           "declaration": "const COA_EXPENSED_ASSET_CODES: 6204 | 6300 | 6500[];",
           "doc": "Expense accounts a payable `sale` line may post to beside\n{@link COA_ASSET_CODES}: an asset acquisition under $1,000 expensed directly\n(de minimis) rather than capitalised. **TEMPORARY** (owner, 2026-11-07): in use\nuntil about the end of 2026, when the de minimis practice is expected to stop\nand this list is deleted. The census that found them: 193 linked bill lines\nbuying a product and posting to 6500 / 6300 (api-cloudrun's\n`one-document-model` plan, Phase 1). `6000` is deliberately absent: the one\nline coded there was a mistake the owner recodes."
-        },
-        {
-          "kind": "variable",
-          "name": "COA_REVENUE_CODES",
-          "declaration": "const COA_REVENUE_CODES: 2210 | 2800 | 4000 | 4100 | 4110 | 4120 | 4130 | 4140 | 4150 | 4200 | 4210 | 4700 | 4800[];",
-          "doc": "The revenue accounts a receivable line may post to (`COARevenueEnum`)."
         },
         {
           "kind": "variable",
@@ -11230,8 +11158,8 @@
         {
           "kind": "variable",
           "name": "DEFAULT_REVENUE_ACCOUNTS",
-          "declaration": "const DEFAULT_REVENUE_ACCOUNTS: Readonly<Record<DocLineItemTypeType, COARevenueType>>;",
-          "doc": "**The revenue account a type starts at when nothing else names one** (core#178):\na custom line (no product to read an account off), a new product, and a\nrental's replacement twin. A starting point, never a constraint: an operator\nmay pick any {@link COA_REVENUE_CODES} member, and a product line takes its\nproduct's account.\n\n`surcharge` is 4110 Delivery Surcharges (owner, 2026-12-28), where most\nsurcharge products already post."
+          "declaration": "const DEFAULT_REVENUE_ACCOUNTS: Readonly<Record<DocLineItemTypeType, COACodeType>>;",
+          "doc": "**The revenue account a type starts at when nothing else names one** (core#178):\na custom line (no product to read an account off), a new product, and a\nrental's replacement twin. A starting point, never a constraint: an operator\nmay pick any account switched on for receivable lines, and a product line takes\nits product's account. Each account here must stay switched on (core#177).\n\n`surcharge` is 4110 Delivery Surcharges (owner, 2026-12-28), where most\nsurcharge products already post."
         },
         {
           "kind": "variable",
@@ -13199,7 +13127,7 @@
         {
           "kind": "interface",
           "name": "ChartOfAccounts",
-          "declaration": "interface ChartOfAccounts {\n  uid: string;\n  code: COACodeType;\n  name: string;\n  type: COATypeType;\n  class: COAClassType;\n  status: COAStatusType;\n  xero_id: string | null;\n  enable_payments?: boolean;\n  receivable?: boolean;\n  payable?: boolean;\n  system_account?: string | null;\n  description?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface ChartOfAccounts {\n  uid: string;\n  code: COACodeType;\n  name: string;\n  type: COATypeType;\n  class: COAClassType;\n  status: COAStatusType;\n  xero_id: string | null;\n  enable_payments?: boolean;\n  receivable: boolean;\n  payable: boolean;\n  system_account: string | null;\n  description?: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A chart of accounts document in Firestore."
         },
         {
@@ -13207,6 +13135,18 @@
           "name": "ChartOfAccountsSchema",
           "declaration": "const ChartOfAccountsSchema: z.ZodType<ChartOfAccounts>;",
           "doc": "Zod schema for ChartOfAccounts."
+        },
+        {
+          "kind": "variable",
+          "name": "PayableAccountCode",
+          "declaration": "const PayableAccountCode: z.ZodType<COACodeType>;",
+          "doc": "{@link COACode} on a payable line input or a cost rule. See {@link ReceivableAccountCode}."
+        },
+        {
+          "kind": "variable",
+          "name": "ReceivableAccountCode",
+          "declaration": "const ReceivableAccountCode: z.ZodType<COACodeType>;",
+          "doc": "{@link COACode} on a receivable line, a product or their inputs. The text\nreaches MCP and OpenAPI, where the list of codes used to be; the API checks the\nsetting, because a schema cannot read the collection."
         },
         {
           "kind": "variable",
@@ -13643,7 +13583,7 @@
         {
           "kind": "interface",
           "name": "InvoiceDocLineItemType",
-          "declaration": "interface InvoiceDocLineItemType {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: InvoiceDocItemPriceType;\n  path: string[];\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  ledger_account: COARevenueType;\n  uid_tracking_category: string | null;\n  uid_tax_class: string;\n  uid_tax_class_override: string | null;\n  crms_id: number | string | null;\n  substituted_for: SubstitutedForEntryType[];\n  out_of_service: OutOfServiceEntryType[];\n  path_source_item: string[] | null;\n  units_from: number | null;\n  exchanged_for: ExchangedForEntryType[];\n}",
+          "declaration": "interface InvoiceDocLineItemType {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: InvoiceDocItemPriceType;\n  path: string[];\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  ledger_account: COACodeType;\n  uid_tracking_category: string | null;\n  uid_tax_class: string;\n  uid_tax_class_override: string | null;\n  crms_id: number | string | null;\n  substituted_for: SubstitutedForEntryType[];\n  out_of_service: OutOfServiceEntryType[];\n  path_source_item: string[] | null;\n  units_from: number | null;\n  exchanged_for: ExchangedForEntryType[];\n}",
           "doc": "A billable line item on an invoice."
         },
         {
@@ -13709,7 +13649,7 @@
         {
           "kind": "interface",
           "name": "InvoiceItemInputLineType",
-          "declaration": "interface InvoiceItemInputLineType {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: InvoiceItemInputPriceType;\n  path: string[];\n  ledger_account: COARevenueType;\n  uid_tracking_category: string | null;\n  uid_tax_class_override: string | null;\n  substituted_for: SubstitutedForEntryType[];\n  exchanged_for: ExchangedForEntryType[];\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  out_of_service: OutOfServiceEntryType[];\n  path_source_item: string[] | null;\n  units_from: number | null;\n}",
+          "declaration": "interface InvoiceItemInputLineType {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: InvoiceItemInputPriceType;\n  path: string[];\n  ledger_account: COACodeType;\n  uid_tracking_category: string | null;\n  uid_tax_class_override: string | null;\n  substituted_for: SubstitutedForEntryType[];\n  exchanged_for: ExchangedForEntryType[];\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  out_of_service: OutOfServiceEntryType[];\n  path_source_item: string[] | null;\n  units_from: number | null;\n}",
           "doc": "A billable invoice line as a client sends it — the input mirror of\n`InvoiceDocLineItem`.\n\n`uid_order` / `uid_delivery` / `uid_collection` are absent on purpose. The\nflat schema this replaces accepted all three on any item; `buildInvoiceItems`\nreads the destination pair only on a destination divider and reads `uid_order`\nnowhere at all (the order divider's identity IS the source order's uid — the\ntransitional field was retired in Phase D, and the manager stopped sending\nit). Prod agrees: 0 of 8,744 invoice line items carry any of the three."
         },
         {
@@ -14425,7 +14365,7 @@
         {
           "kind": "interface",
           "name": "OrderDocLineItemType",
-          "declaration": "interface OrderDocLineItemType {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: OrderDocItemPriceType;\n  stock_method: StockMethodType;\n  order_number: number | null;\n  uid_order: string | null;\n  path: string[];\n  inclusion_type: \"default\" | \"mandatory\" | \"optional\" | null;\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  crms_id: number | null;\n  ledger_account: COARevenueType;\n  uid_tracking_category: string | null;\n  uid_tax_class: string;\n  uid_tax_class_override: string | null;\n  exchanged_for: ExchangedForEntryType[];\n}",
+          "declaration": "interface OrderDocLineItemType {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: OrderDocItemPriceType;\n  stock_method: StockMethodType;\n  order_number: number | null;\n  uid_order: string | null;\n  path: string[];\n  inclusion_type: \"default\" | \"mandatory\" | \"optional\" | null;\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  crms_id: number | null;\n  ledger_account: COACodeType;\n  uid_tracking_category: string | null;\n  uid_tax_class: string;\n  uid_tax_class_override: string | null;\n  exchanged_for: ExchangedForEntryType[];\n}",
           "doc": "Line item in the full order document.\n\n`price` and `stock_method` are REQUIRED, and that is a statement about the\nwriters rather than a convenience: every one of the 9,303 line items in prod\n(and in dev) carries both, because `buildOrderLineItem` resolves them off the\nbacking product doc — or off the `custom-` line's own payload — before it can\nbuild anything at all. While they were optional, three call sites downstream\nhad to compensate for a shape no writer has ever produced: two `item.price!`\nassertions, and a `\"stock_method\" in item` duck-type that answered \"not a line\nitem\" for a line item that merely omitted the field.\n\n`uid_delivery` / `uid_collection` are absent, matching the input arm. They\nbelong to the destination divider — 0 of 9,303 stored lines carry either key,\nno writer has ever set one on a line, and both readers in\n`@cfs/core/utils/orders` gate on `type === \"destination\"` before looking. The\nFULFILLMENT line arm keeps its own pair: 9,304 prod rows carry an explicit\n`null` there, so removing it would be a backfill, not a tightening."
         },
         {
@@ -14473,7 +14413,7 @@
         {
           "kind": "interface",
           "name": "OrderItemLineType",
-          "declaration": "interface OrderItemLineType {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: ItemPriceType;\n  stock_method: StockMethodType;\n  path: string[];\n  inclusion_type: InclusionTypeType | null;\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  order_number: number | null;\n  uid_order: string | null;\n  ledger_account: COARevenueType;\n  uid_tracking_category: string | null;\n  uid_tax_class_override: string | null;\n  exchanged_for: ExchangedForEntryType[];\n}",
+          "declaration": "interface OrderItemLineType {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: ItemPriceType;\n  stock_method: StockMethodType;\n  path: string[];\n  inclusion_type: InclusionTypeType | null;\n  zero_priced: boolean | null;\n  quantity_per_parent: number | null;\n  order_number: number | null;\n  uid_order: string | null;\n  ledger_account: COACodeType;\n  uid_tracking_category: string | null;\n  uid_tax_class_override: string | null;\n  exchanged_for: ExchangedForEntryType[];\n}",
           "doc": "A billable order line as a client sends it — the input mirror of\n`OrderDocLineItem`.\n\n**A submitted row states every key** (ruling 204, \"clients should submit\nvalid shapes; no presumptive fallbacks\"): an omitted key is a 400 naming the\nrow and the key, a clear is an explicit `null` or `[]`. Creates too (R4). The\nstored row is a valid input row, so echoing it changes nothing (ruling 193).\n\n`uid_delivery` / `uid_collection` are absent here on purpose. The flat schema\nthis replaces accepted both on any item, and `buildOrderLineItem` has never\npropagated them to a line — prod agrees: 0 of 9,303 order line items carry\neither key. They belong to the destination divider, which is where they now\nlive exclusively."
         },
         {
@@ -15596,7 +15536,7 @@
         {
           "kind": "interface",
           "name": "CogsActivationEntryType",
-          "declaration": "interface CogsActivationEntryType {\n  trigger: \"activation\";\n  uid: string;\n  label: string;\n  cost_ledger_account: COACostType;\n  provider: UidNameRefType;\n  ownership: CogsOwnershipType;\n  uid_price_formula: string;\n  rates: DatedRate[];\n}",
+          "declaration": "interface CogsActivationEntryType {\n  trigger: \"activation\";\n  uid: string;\n  label: string;\n  cost_ledger_account: COACodeType;\n  provider: UidNameRefType;\n  ownership: CogsOwnershipType;\n  uid_price_formula: string;\n  rates: DatedRate[];\n}",
           "doc": "A provider-billed service line: what a unit's charge windows cost, under the\nformula `uid_price_formula` names, at the dated `rates` (purchases-as-documents\nD4). It is the DEFAULT a supplier line takes when one is raised for the\nproduct — the purchase line snapshots the formula and the rates in force, and\nfrom then on owns them (Q13). Only activation entries carry a `uid`."
         },
         {
@@ -15632,7 +15572,7 @@
         {
           "kind": "interface",
           "name": "CogsSaleEntryType",
-          "declaration": "interface CogsSaleEntryType {\n  trigger: \"sale\";\n  formula: \"average_cost\";\n  label: string;\n  cost_ledger_account: COACostType;\n}",
+          "declaration": "interface CogsSaleEntryType {\n  trigger: \"sale\";\n  formula: \"average_cost\";\n  label: string;\n  cost_ledger_account: COACodeType;\n}",
           "doc": "A sale's inventory relief, at the ledger's average cost."
         },
         {
@@ -15704,7 +15644,7 @@
         {
           "kind": "interface",
           "name": "ProductPrice",
-          "declaration": "interface ProductPrice {\n  uid_price_formula: string | null;\n  rates: DatedRate[];\n  base_percent?: number | null;\n  replacement_cents?: number | null;\n  revenue_ledger_account: COARevenueType;\n  discountable: boolean;\n}",
+          "declaration": "interface ProductPrice {\n  uid_price_formula: string | null;\n  rates: DatedRate[];\n  base_percent?: number | null;\n  replacement_cents?: number | null;\n  revenue_ledger_account: COACodeType;\n  discountable: boolean;\n}",
           "doc": "Pricing details for a product."
         },
         {
@@ -15765,7 +15705,7 @@
     },
     {
       "entrypoint": "@cfs/core/schemas/purchase",
-      "moduleDoc": "Purchase document schema — Firestore collection: `purchases`\n\nWhat CFS ORDERED from a supplier: one ITEM per thing ordered, each with the\nquantity and the amount agreed. It moves nothing. api-cloudrun#1210 split a\n`purchase` movement, which used to be the order, the delivery, the bill and\n(through Xero) the debt all at once, into four facts with four homes:\n\n| fact     | home                                                   | moves                         |\n|----------|--------------------------------------------------------|-------------------------------|\n| ordered  | this document                                          | nothing                       |\n| received | `purchase` movements naming it in `sources[]`          | `quantity_held`, basis, units |\n| billed   | `purchase-bills` / `purchase-credits` naming it        | the Xero document             |\n| paid     | `settlements` rows against a bill                      | the bill's `totals`           |\n\nThe owner's real sequence is order → bill → delivery (days or weeks later,\npossibly partial) → payment, and before this document nothing could hold\n\"billed, not received\" — movement #3882 recorded three radios that had not\narrived. Design: api-cloudrun#1210.\n\n## The shape is the out-of-service record's, on purpose\n\n`schemas/out-of-service.ts` is the package's parent-with-movements shape and this\ncopies every part of it:\n\n- **Its receipts name it in `sources[]`** and it finds them through\n  `query_by_sources`. There is no `Movement.purchase` field and no back-list\n  of movement ids here — the HISTORY of a purchase is the journal.\n- **Custody lives on the inbound bookings, not here** (one-document-model\n  C8): what a line has received and returned is DERIVED, per grain from its\n  inbound booking and per row from the movements naming it\n  (`custodyBySourceItem`, `@cfs/core/utils/bookings-inbound`). What a line\n  has BILLED is derived too: the billing fold over its bills and credits\n  (`purchaseBillingFold`, ruling 42). No co-written bucket is left.\n- **A line cut to 0 is removed**, as an order line is (ruling 47); there is no\n  line status, and no Close (custody ruling 340).\n- **A derived status** in the record's vocabulary (`active | complete |\n  canceled`), custody-only (rulings 55, 56): read off the purchase's INBOUND\n  bookings by `deriveInitiatorStatus` (`@cfs/core/utils/custody-status`), and\n  written by the writer that finalizes them. It reads another collection, so\n  no document refine can check it, as none checks an order's.\n\n## Items take the invoice's shape (api-cloudrun#1407)\n\n`items[]` is discriminated on `type`, the house key for a stored line union\n(`OrderDocItem`, `InvoiceDocItem`), and the ARM is per item — there is no\ndocument-level `kind`, so one purchase may mix arms:\n\n| `type` (label) | what CFS gets | custody | supply | priced |\n|---|---|---|---|---|\n| `sale` (Buy) | ownership | receipts raise `quantity_held` and basis | `inbound` until received | flat |\n| `rental` (Subrent) | units for a hire window | `subrent_in` / `subrent_out`, never owned | `subrent` over `dates` | flat or time |\n| `service` (Charge) | a service with no custody — a carrier line on an owned device, freight, a fee | none | none | flat or time |\n| `replacement` | the supplier billing CFS for its unit lost in CFS's hands | none | none | flat or time |\n\nThe types are the receivable side's, labelled per side (`SIDE_CONTRACTS`,\n`schemas/side.ts`; stored as `buy` / `subrent` / `charge` until the\none-document-model Phase 1 migration). (`usage` and `direct` retired into\n`charge`, and the nested `SubrentBilling` union into the price rule below —\npurchases-as-documents Phase 2.)\n\nEach item carries its own **row identity** (`uid`, and `path` = `[uid]`\nuntil a divider type exists — the writer is its one author), so one product\nmay sit on two items: a buy plus a re-order, or two hire windows. Bills and\ncredits name an item by `path` (`path_source_item`), the way an invoice line\nnames its order line.\n\nEach item also carries its own **posting** — `ledger_account` and\n`uid_tracking_category` (`LedgerPostingCore`), stamped at write rather than\nworked out at push. The account is constrained per type by\n{@link payablePostingIssues}: a sale posts to an inventory asset account\n(`COA_ASSET_CODES`, or a temporary de minimis expense account), a rental to a\nDirect Costs account (`COA_COST_CODES`), a service or replacement to any\naccount. Both are `propagate: true`, so a bill item follows its purchase\nitem's posting until an operator changes it there.\n\n## Money — flat lines state a total, time lines carry rates\n\nEvery item snapshots the formula it is priced by\n(`price.price_formula = { uid, name, basis }`, see {@link PurchaseLinePrice}):\n\n- **flat** — `amount_cents` is what the whole item costs, NET of any supplier\n  discount, integer cents, and `price.rates` is empty. The k-th receipt or\n  bill against an item is priced by the one line-money function\n  (`lineUnitsCents`, `@cfs/core/utils/price-formulas`), which rounds the\n  CUMULATIVE value once, so the partials sum to `amount_cents` exactly with no\n  remainder rule. There is no\n  stored per-unit rate: measured on prod, most buys cost a total that does\n  not divide by their quantity, and no reader needs one (`perUnitCostAt4dp`\n  derives the display rate).\n- **time** — commits nothing on the purchase (`amount_cents` null, money\n  zero); each bill meters it from its\n  destination pair's charge windows as an order line is metered, and bills in\n  parts by COUNTS: never-billed units over their pair, owed time as an\n  extension section (`splitBillTime`, one-document-model 6e-0b2 F5).\n\nEither way the line's `price` carries the money `priceDocument` computes —\nsee {@link PurchaseLinePrice}.\n\nA per-line REFINE ({@link purchaseLineMoneyIssues}) rather than union arms,\nbecause `basis` cuts across all three types; arms would split each in two.\nOver-billing is never refused (D5) — the purchase↔bill diff flags it.\n\nThe purchase's `totals.total_cents` is the COMMITTED amount (owner,\n2026-10-30; the order's `totals` since D5): Σ of the lines' stored money. A\ntime line prices to 0; what was billed against it is its bills' totals.\n\nNo tax is CHARGED on a purchase (owner, 2026-10-05): stock bought for sale or\nrent is bought resale-exempt and the tax is collected from the end user. The\nline still carries a tax class and `taxes: []` — exemption, not absence (see\n{@link PurchaseLinePrice}).\n\nThe document stays one `z.strictObject` with a `superRefine` rather than a\nroot `discriminatedUnion`: no registered document schema has one, and the\ncolumn walker, `getInitialValues`, `getTestDoc` and the stored-defaults walk\nall assume a root object.",
+      "moduleDoc": "Purchase document schema — Firestore collection: `purchases`\n\nWhat CFS ORDERED from a supplier: one ITEM per thing ordered, each with the\nquantity and the amount agreed. It moves nothing. api-cloudrun#1210 split a\n`purchase` movement, which used to be the order, the delivery, the bill and\n(through Xero) the debt all at once, into four facts with four homes:\n\n| fact     | home                                                   | moves                         |\n|----------|--------------------------------------------------------|-------------------------------|\n| ordered  | this document                                          | nothing                       |\n| received | `purchase` movements naming it in `sources[]`          | `quantity_held`, basis, units |\n| billed   | `purchase-bills` / `purchase-credits` naming it        | the Xero document             |\n| paid     | `settlements` rows against a bill                      | the bill's `totals`           |\n\nThe owner's real sequence is order → bill → delivery (days or weeks later,\npossibly partial) → payment, and before this document nothing could hold\n\"billed, not received\" — movement #3882 recorded three radios that had not\narrived. Design: api-cloudrun#1210.\n\n## The shape is the out-of-service record's, on purpose\n\n`schemas/out-of-service.ts` is the package's parent-with-movements shape and this\ncopies every part of it:\n\n- **Its receipts name it in `sources[]`** and it finds them through\n  `query_by_sources`. There is no `Movement.purchase` field and no back-list\n  of movement ids here — the HISTORY of a purchase is the journal.\n- **Custody lives on the inbound bookings, not here** (one-document-model\n  C8): what a line has received and returned is DERIVED, per grain from its\n  inbound booking and per row from the movements naming it\n  (`custodyBySourceItem`, `@cfs/core/utils/bookings-inbound`). What a line\n  has BILLED is derived too: the billing fold over its bills and credits\n  (`purchaseBillingFold`, ruling 42). No co-written bucket is left.\n- **A line cut to 0 is removed**, as an order line is (ruling 47); there is no\n  line status, and no Close (custody ruling 340).\n- **A derived status** in the record's vocabulary (`active | complete |\n  canceled`), custody-only (rulings 55, 56): read off the purchase's INBOUND\n  bookings by `deriveInitiatorStatus` (`@cfs/core/utils/custody-status`), and\n  written by the writer that finalizes them. It reads another collection, so\n  no document refine can check it, as none checks an order's.\n\n## Items take the invoice's shape (api-cloudrun#1407)\n\n`items[]` is discriminated on `type`, the house key for a stored line union\n(`OrderDocItem`, `InvoiceDocItem`), and the ARM is per item — there is no\ndocument-level `kind`, so one purchase may mix arms:\n\n| `type` (label) | what CFS gets | custody | supply | priced |\n|---|---|---|---|---|\n| `sale` (Buy) | ownership | receipts raise `quantity_held` and basis | `inbound` until received | flat |\n| `rental` (Subrent) | units for a hire window | `subrent_in` / `subrent_out`, never owned | `subrent` over `dates` | flat or time |\n| `service` (Charge) | a service with no custody — a carrier line on an owned device, freight, a fee | none | none | flat or time |\n| `replacement` | the supplier billing CFS for its unit lost in CFS's hands | none | none | flat or time |\n\nThe types are the receivable side's, labelled per side (`SIDE_CONTRACTS`,\n`schemas/side.ts`; stored as `buy` / `subrent` / `charge` until the\none-document-model Phase 1 migration). (`usage` and `direct` retired into\n`charge`, and the nested `SubrentBilling` union into the price rule below —\npurchases-as-documents Phase 2.)\n\nEach item carries its own **row identity** (`uid`, and `path` = `[uid]`\nuntil a divider type exists — the writer is its one author), so one product\nmay sit on two items: a buy plus a re-order, or two hire windows. Bills and\ncredits name an item by `path` (`path_source_item`), the way an invoice line\nnames its order line.\n\nEach item also carries its own **posting** — `ledger_account` and\n`uid_tracking_category` (`LedgerPostingCore`), stamped at write rather than\nworked out at push. A sale posts to an inventory asset account\n(`COA_ASSET_CODES`, or a temporary de minimis expense account), which\n{@link payablePostingIssues} refines; a rental to a Direct Costs account and a\nservice or replacement to any account switched on for payable lines, which the\nAPI checks when the line takes it (`accountRefusal`, `utils/accounts.ts`). Both are `propagate: true`, so a bill item follows its purchase\nitem's posting until an operator changes it there.\n\n## Money — flat lines state a total, time lines carry rates\n\nEvery item snapshots the formula it is priced by\n(`price.price_formula = { uid, name, basis }`, see {@link PurchaseLinePrice}):\n\n- **flat** — `amount_cents` is what the whole item costs, NET of any supplier\n  discount, integer cents, and `price.rates` is empty. The k-th receipt or\n  bill against an item is priced by the one line-money function\n  (`lineUnitsCents`, `@cfs/core/utils/price-formulas`), which rounds the\n  CUMULATIVE value once, so the partials sum to `amount_cents` exactly with no\n  remainder rule. There is no\n  stored per-unit rate: measured on prod, most buys cost a total that does\n  not divide by their quantity, and no reader needs one (`perUnitCostAt4dp`\n  derives the display rate).\n- **time** — commits nothing on the purchase (`amount_cents` null, money\n  zero); each bill meters it from its\n  destination pair's charge windows as an order line is metered, and bills in\n  parts by COUNTS: never-billed units over their pair, owed time as an\n  extension section (`splitBillTime`, one-document-model 6e-0b2 F5).\n\nEither way the line's `price` carries the money `priceDocument` computes —\nsee {@link PurchaseLinePrice}.\n\nA per-line REFINE ({@link purchaseLineMoneyIssues}) rather than union arms,\nbecause `basis` cuts across all three types; arms would split each in two.\nOver-billing is never refused (D5) — the purchase↔bill diff flags it.\n\nThe purchase's `totals.total_cents` is the COMMITTED amount (owner,\n2026-10-30; the order's `totals` since D5): Σ of the lines' stored money. A\ntime line prices to 0; what was billed against it is its bills' totals.\n\nNo tax is CHARGED on a purchase (owner, 2026-10-05): stock bought for sale or\nrent is bought resale-exempt and the tax is collected from the end user. The\nline still carries a tax class and `taxes: []` — exemption, not absence (see\n{@link PurchaseLinePrice}).\n\nThe document stays one `z.strictObject` with a `superRefine` rather than a\nroot `discriminatedUnion`: no registered document schema has one, and the\ncolumn walker, `getInitialValues`, `getTestDoc` and the stored-defaults walk\nall assume a root object.",
       "symbols": [
         {
           "kind": "variable",
@@ -16207,7 +16147,7 @@
           "kind": "function",
           "name": "payablePostingIssues",
           "signature": "payablePostingIssues(type: SharedLineType, account: number | null, role: PostingRole): typeLiteral[]",
-          "doc": "May a payable line of `type`, on a document of posting `role`, post to\n`account`? The class is `SIDE_CONTRACTS.payable.posting_class[role][type]`\n(`schemas/side.ts`):\n\n- `asset_or_expensed` (a Buy) — `COA_ASSET_CODES`, plus the TEMPORARY\n  `COA_EXPENSED_ASSET_CODES` (de minimis acquisitions expensed directly;\n  owner, 2026-11-07);\n- `cost` (a Subrent) — `COA_COST_CODES`;\n- `any` (a Charge or Replacement) — any `COACode`.\n\nOne rule for the purchase, bill and credit lines alike. Until 2026-11 a bill\nline took any account while the purchase's buy took an asset one; the\ncensus found the bills' non-asset buys were all de minimis acquisitions\n(6500 / 6300) plus one mis-coding (6000) the owner recodes.",
+          "doc": "May a payable line of `type`, on a document of posting `role`, post to\n`account`? Only the half a SCHEMA can check: a Buy (`asset_or_expensed` in\n`SIDE_CONTRACTS.payable.posting_class`, `schemas/side.ts`) posts to one of\n`COA_ASSET_CODES`, or the TEMPORARY `COA_EXPENSED_ASSET_CODES` (de minimis\nacquisitions expensed directly; owner, 2026-11-07).\n\nThe rest reads the account itself, so it is `accountRefusal`'s\n(`utils/accounts.ts`), asked by the API about an account new to the document: a\nSubrent posts to a Direct Costs account, and every account must be switched on\nfor payable lines (core#177).\n\nOne rule for the purchase, bill and credit lines alike. Until 2026-11 a bill\nline took any account while the purchase's buy took an asset one; the\ncensus found the bills' non-asset buys were all de minimis acquisitions\n(6500 / 6300) plus one mis-coding (6000) the owner recodes.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -16563,7 +16503,7 @@
           "kind": "interface",
           "name": "PurchaseDocumentProductItem",
           "declaration": "interface PurchaseDocumentProductItem {\n  ledger_account: COACodeType | null;\n  type: PurchaseProductItemTypeType;\n  path_source_item: string[] | null;\n  substituted_for: SubstitutedForEntryType[];\n  exchanged_for: ExchangedForEntryType[];\n}",
-          "doc": "A bill or credit item that PROJECTS a purchase item — some quantity of one\nsale (Buy) or rental (Subrent) item (D5). It sits AT that item's path under\nthe item's purchase divider, as an invoice line sits at its order line's\n(one-document-model Phase 3), and carries its own copy of the shared fields, each of\nwhich it may override until the bill is settled: the billed `quantity` and\n`amount_cents` (homonyms of the purchase item's ordered ones), `price`,\n`name`, `description`, `ledger_account`, `uid_tracking_category` and the tax\nclass (`propagate: true` on the shared declarations).\n\nOn a LINKED bill the posting is the Xero document's where it has one; the\npurchase item's is the expected one, so an account divergence is an ordinary\nfield difference between projection and source. The account still has to\nsit in the type's class (`payablePostingIssues`)."
+          "doc": "A bill or credit item that PROJECTS a purchase item — some quantity of one\nsale (Buy) or rental (Subrent) item (D5). It sits AT that item's path under\nthe item's purchase divider, as an invoice line sits at its order line's\n(one-document-model Phase 3), and carries its own copy of the shared fields, each of\nwhich it may override until the bill is settled: the billed `quantity` and\n`amount_cents` (homonyms of the purchase item's ordered ones), `price`,\n`name`, `description`, `ledger_account`, `uid_tracking_category` and the tax\nclass (`propagate: true` on the shared declarations).\n\nOn a LINKED bill the posting is the Xero document's where it has one; the\npurchase item's is the expected one, so an account divergence is an ordinary\nfield difference between projection and source. A `sale` row's account still\nhas to be one a Buy posts to (`payablePostingIssues`)."
         },
         {
           "kind": "variable",
@@ -16981,8 +16921,8 @@
         {
           "kind": "interface",
           "name": "CreditNoteDocLineItem",
-          "declaration": "interface CreditNoteDocLineItem {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: CreditNoteDocItemPrice;\n  ledger_account: COACodeType;\n  source_ledger_account: COARevenueType | null;\n  uid_tracking_category: string | null;\n  uid_billing: string | null;\n  path_billing_item: string[] | null;\n  units_from: number | null;\n  path: string[];\n  reverses_billing: boolean;\n  substituted_for: SubstitutedForEntryType[];\n  exchanged_for: ExchangedForEntryType[];\n}",
-          "doc": "A credited line.\n\n**`ledger_account` is required, not optional.** A credit spanning lines with\ndifferent revenue accounts (#1689 hits 4000 and 4100; #1322 is all 4210)\ncannot be posted correctly from a document-level amount, and apportioning it\nafterwards is inferring cause from effect — the thing `schemas/transaction.ts` warns\nagainst. This is also the gap Xero *has*: its allocation view carries\n`LineItems: []`, and Odoo's users pay OCA for a module that adds line-level\nprovenance.\n\n**Dividers only when raised from billing rows** (ruling 107): a credit row\ncopies its billing row's path under that document's `billing` divider, so a\nnote crediting rows carries the invoice's dividers and pairs; a historic or\ngoodwill note is flat (each line's path is `[uid]`).\n\n## `source_ledger_account` and `ledger_account` are TWO facts, and a line has both\n\nThey are routinely different, and collapsing them loses real information.\nMeasured on the live tenant: CN-1009 writes off 35 lines whose products are\nrentals — `product.price.revenue_ledger_account` 4000 Rental Income — and every one of\nthem posts to **6900 Bad Debt**. Store only the posting account and the\nrevenue attribution that tracking-category rollups and the tax tables depend\non is gone; store only the revenue account and the write-off is invisible.\n\n- **`source_ledger_account`** — the revenue account of the *thing being credited*.\n  Product-sourced, same vocabulary as the invoice line it mirrors. Never the\n  account the credit posts to, and — since the owner ruling of 2026-08-20 —\n  never an input to what the line is taxed either.\n- **`ledger_account`** — where this credit lands in the ledger. Any account in\n  the `chart-of-accounts` catalog, including the expense range, which is\n  exactly why it cannot be `COARevenueEnum`: that enum is shared with\n  `Product.price.revenue_ledger_account`, and widening it would make a catalog product\n  whose revenue account is Bad Debt Expense representable."
+          "declaration": "interface CreditNoteDocLineItem {\n  uid: string;\n  type: DocLineItemTypeType;\n  name: string;\n  description: string;\n  quantity: number;\n  price: CreditNoteDocItemPrice;\n  ledger_account: COACodeType;\n  source_ledger_account: COACodeType | null;\n  uid_tracking_category: string | null;\n  uid_billing: string | null;\n  path_billing_item: string[] | null;\n  units_from: number | null;\n  path: string[];\n  reverses_billing: boolean;\n  substituted_for: SubstitutedForEntryType[];\n  exchanged_for: ExchangedForEntryType[];\n}",
+          "doc": "A credited line.\n\n**`ledger_account` is required, not optional.** A credit spanning lines with\ndifferent revenue accounts (#1689 hits 4000 and 4100; #1322 is all 4210)\ncannot be posted correctly from a document-level amount, and apportioning it\nafterwards is inferring cause from effect — the thing `schemas/transaction.ts` warns\nagainst. This is also the gap Xero *has*: its allocation view carries\n`LineItems: []`, and Odoo's users pay OCA for a module that adds line-level\nprovenance.\n\n**Dividers only when raised from billing rows** (ruling 107): a credit row\ncopies its billing row's path under that document's `billing` divider, so a\nnote crediting rows carries the invoice's dividers and pairs; a historic or\ngoodwill note is flat (each line's path is `[uid]`).\n\n## `source_ledger_account` and `ledger_account` are TWO facts, and a line has both\n\nThey are routinely different, and collapsing them loses real information.\nMeasured on the live tenant: CN-1009 writes off 35 lines whose products are\nrentals — `product.price.revenue_ledger_account` 4000 Rental Income — and every one of\nthem posts to **6900 Bad Debt**. Store only the posting account and the\nrevenue attribution that tracking-category rollups and the tax tables depend\non is gone; store only the revenue account and the write-off is invisible.\n\n- **`source_ledger_account`** — the revenue account of the *thing being credited*.\n  Copied from the invoice line it credits. Never the\n  account the credit posts to, and — since the owner ruling of 2026-08-20 —\n  never an input to what the line is taxed either.\n- **`ledger_account`** — where this credit lands in the ledger. Any account in\n  the `chart-of-accounts` catalog. One a caller STATES must be switched on for\n  receivable lines; one the `reason` derives (6900) is not checked (core#177)."
         },
         {
           "kind": "variable",
@@ -20342,13 +20282,13 @@
         {
           "kind": "typeAlias",
           "name": "AccountForUse",
-          "declaration": "type AccountForUse = Pick<ChartOfAccounts, \"code\" | \"name\" | \"type\" | \"status\" | \"system_account\" | \"receivable\" | \"payable\">;",
-          "doc": "The fields {@link accountRefusal} reads."
+          "declaration": "type AccountForUse = Pick<ChartOfAccounts, \"code\" | \"name\" | \"type\" | \"status\"> & Partial<Pick<ChartOfAccounts, \"system_account\" | \"receivable\" | \"payable\">>;",
+          "doc": "The fields {@link accountRefusal} reads. The last three are required on a stored\naccount; they stay optional here because a reader's document is cast, not\nparsed, and one that lacks them must be refused rather than read as ordinary."
         },
         {
           "kind": "typeAlias",
           "name": "AccountSides",
-          "declaration": "type AccountSides = Required<Pick<ChartOfAccounts, \"receivable\" | \"payable\">>;",
+          "declaration": "type AccountSides = Pick<ChartOfAccounts, \"receivable\" | \"payable\">;",
           "doc": "The two settings, as a new account starts with them."
         },
         {
@@ -28219,7 +28159,7 @@
         {
           "kind": "interface",
           "name": "LineCatalogFacts",
-          "declaration": "interface LineCatalogFacts {\n  type: DocLineItemTypeType;\n  stock_method: StockMethodType;\n  zero_priced: boolean | null;\n  ledger_account: COARevenueType;\n  price: typeLiteral;\n}",
+          "declaration": "interface LineCatalogFacts {\n  type: DocLineItemTypeType;\n  stock_method: StockMethodType;\n  zero_priced: boolean | null;\n  ledger_account: COACodeType;\n  price: typeLiteral;\n}",
           "doc": "Every catalog-derived fact of a product line, decided together.\n\nVALUES only, never a key set: each builder decides which keys it writes,\nbecause a writer's price key set is a claim about the documents it already\nstored (api-cloudrun's `linePriceKeySets`)."
         },
         {

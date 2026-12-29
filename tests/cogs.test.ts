@@ -78,7 +78,8 @@ Deno.test("CogsEntry: the union makes provider, ownership, formula, rates and ui
   const { uid_price_formula: _f, ...noFormula } = WEEK;
   assert(!CogsEntry.safeParse(noFormula).success, "an activation entry names its formula");
   assert(!CogsEntry.safeParse({ trigger: "sale", formula: "average_cost", label: "R", cost_ledger_account: 5000, provider: WEEK.provider }).success);
-  assert(!CogsEntry.safeParse({ ...WEEK, cost_ledger_account: 6201 }).success, "6201 is not a Direct Costs account");
+  // Which account it may be is the account's own setting and type (`accountRefusal`, core#177).
+  assert(!CogsEntry.safeParse({ ...WEEK, cost_ledger_account: null }).success, "a cost rule states its account");
   assert(!CogsEntry.safeParse({ ...WEEK, rate_cents: 4500 }).success, "the retired rate_cents key is refused");
 });
 

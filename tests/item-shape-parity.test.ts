@@ -48,7 +48,7 @@ import {
 } from "../src/schemas/_items.ts";
 import { classifySharedFields } from "../src/utils/shared-fields.ts";
 import { pickLinePostingFields, pickLineTaxFields } from "../src/utils/invoices.ts";
-import { COA_REVENUE_CODES, InvoiceDocItem, schemas, SIDE_CONTRACTS } from "../src/schemas/mod.ts";
+import { InvoiceDocItem, schemas } from "../src/schemas/mod.ts";
 import { PayablePriceMoneyCore } from "../src/schemas/purchase.ts";
 import { STATED_TOTAL_GROUP, StatedCore } from "../src/schemas/_line-money.ts";
 
@@ -356,11 +356,9 @@ Deno.test("the order and invoice line spread LedgerPostingCore, with the one Rec
   assertEquals(Object.keys(LedgerPostingCore).filter((k) => k in fulfillment), [], "a fulfillment line carries no price and posts nothing");
 });
 
-Deno.test("ReceivableLedgerAccount takes exactly the class the side contract states for an order and an invoice line", () => {
-  const classes = new Set(["initiator", "billing"].flatMap((role) => Object.values(SIDE_CONTRACTS.receivable.posting_class[role as "initiator" | "billing"])));
-  assertEquals([...classes], ["revenue"]);
-  for (const code of COA_REVENUE_CODES) assertEquals(ReceivableLedgerAccount.safeParse(code).success, true, String(code));
-  for (const code of [null, 5000, 6900, 1400]) assertEquals(ReceivableLedgerAccount.safeParse(code).success, false, String(code));
+Deno.test("ReceivableLedgerAccount takes any account code and refuses null: which one is the account's setting (core#177)", () => {
+  for (const code of [2210, 2900, 4000, 6000, 6900]) assertEquals(ReceivableLedgerAccount.safeParse(code).success, true, String(code));
+  for (const code of [null, undefined, 0, 4000.5, "4000"]) assertEquals(ReceivableLedgerAccount.safeParse(code).success, false, String(code));
 });
 
 Deno.test("the posting keys sit directly before LineTaxCore on both receivable priced grains", () => {
@@ -372,14 +370,15 @@ Deno.test("the posting keys sit directly before LineTaxCore on both receivable p
   }
 });
 
-Deno.test("pickLinePostingFields: both keys are always stated, and a line with no revenue account is refused", () => {
+Deno.test("pickLinePostingFields: both keys are always stated, and a line with no account is refused", () => {
   assertEquals(
     pickLinePostingFields({ uid: "a", ledger_account: 4000, uid_tracking_category: "TrackCat000000000001" }),
     { ledger_account: 4000, uid_tracking_category: "TrackCat000000000001" },
   );
   assertEquals(pickLinePostingFields({ uid: "a", ledger_account: 4800 }), { ledger_account: 4800, uid_tracking_category: null });
-  for (const ledger_account of [undefined, null, 5000]) {
-    assertThrows(() => pickLinePostingFields({ uid: "a", ledger_account }), Error, "a receivable line states a revenue account");
+  assertEquals(pickLinePostingFields({ uid: "a", ledger_account: 2900 }).ledger_account, 2900);
+  for (const ledger_account of [undefined, null]) {
+    assertThrows(() => pickLinePostingFields({ uid: "a", ledger_account }), Error, "states no ledger_account");
   }
 });
 

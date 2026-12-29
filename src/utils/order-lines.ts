@@ -42,7 +42,7 @@
  * @module
  */
 import type {
-  COARevenueType,
+  COACodeType,
   ComponentTypeType,
   DocLineItemTypeType,
   InvoiceDocLineItemType,
@@ -100,7 +100,7 @@ export interface CatalogLineSource {
   readonly type?: string;
   readonly stock_method?: string;
   readonly price?: {
-    /** The revenue account — a bare `number` on a Typesense hit, `COARevenueEnum`-written by the product writer. */
+    /** The revenue account — as the product writer stored it. */
     readonly revenue_ledger_account?: number | null;
     /** `null` exactly on a percent-of-total fee product. */
     readonly uid_price_formula?: string | null;
@@ -141,7 +141,7 @@ export interface LineCatalogFacts {
   stock_method: StockMethodType;
   zero_priced: boolean | null;
   /** The account the catalog posts this product's revenue to (`ReceivableLedgerAccount`). */
-  ledger_account: COARevenueType;
+  ledger_account: COACodeType;
   price: {
     /** `null` exactly on a percent-of-total fee product. */
     price_formula: PriceFormulaRef | null;
@@ -229,12 +229,10 @@ export function deriveLineCatalogFacts(
  * The account a product line starts at: its catalog price's. A catalog entry that
  * states none is refused by name, never defaulted (ruling 205).
  */
-function catalogLedgerAccount(product: CatalogLineSource): COARevenueType {
+function catalogLedgerAccount(product: CatalogLineSource): COACodeType {
   const account = product.price?.revenue_ledger_account;
   if (account == null) throw new Error("A catalog entry has no price.revenue_ledger_account, so its line has no account to post to");
-  // A Typesense hit projects the enum as a bare number; the product writer
-  // writes it from `COARevenueEnum`, so the field-level narrowing is sound.
-  return account as COARevenueType;
+  return account;
 }
 
 /**
@@ -603,7 +601,7 @@ export interface RetypablePrice {
  *   class.
  */
 export function retypedLine<
-  L extends { type: DocLineItemTypeType; ledger_account: COARevenueType; price: RetypablePrice },
+  L extends { type: DocLineItemTypeType; ledger_account: COACodeType; price: RetypablePrice },
 >(line: L, type: DocLineItemTypeType, formula: PricingFormula): L {
   const onDefault = line.ledger_account === DEFAULT_REVENUE_ACCOUNTS[line.type];
   return {

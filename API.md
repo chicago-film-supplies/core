@@ -1778,44 +1778,12 @@ can actually be refreshed, not by a literal list that goes stale silently.
 type COACodeType = number;
 ```
 
-### `COACostEnum`
-
-Zod schema for COACostType.
-
-```ts
-const COACostEnum: z.ZodType<COACostType>;
-```
-
-### `COACostType`
-
-One allowed Direct Costs code. See {@link COA_COST_CODES}.
-
-```ts
-type COACostType = indexedAccess;
-```
-
 ### `COAExpensedAssetType`
 
 One {@link COA_EXPENSED_ASSET_CODES} member.
 
 ```ts
 type COAExpensedAssetType = indexedAccess;
-```
-
-### `COARevenueEnum`
-
-Zod schema for COARevenueType.
-
-```ts
-const COARevenueEnum: z.ZodType<COARevenueType>;
-```
-
-### `COARevenueType`
-
-Allowed values for chart-of-accounts revenue code.
-
-```ts
-type COARevenueType = indexedAccess;
 ```
 
 ### `COAStatus`
@@ -1852,11 +1820,11 @@ type COATypeType = indexedAccess;
 
 ### `COA_ASSET_CODES`
 
-The inventory asset accounts a purchased unit's value can land on — a POLICY
-subset, for the reason {@link COA_COST_CODES} is one: a buy item's
-`ledger_account` is refined against it (`payablePostingIssues`,
-`schemas/purchase.ts`), and a schema
-cannot import `utils/`. `1400` Retail Inventory (a `sale` product) and `1999`
+The inventory asset accounts a purchased unit's value can land on — a posting
+RULE, not a setting: a buy item's `ledger_account` is refined against it
+(`payablePostingIssues`, `schemas/purchase.ts`), and a schema cannot import
+`utils/`. Every other account a line may use is switched on per account
+(`ChartOfAccounts.receivable` / `.payable`, core#177). `1400` Retail Inventory (a `sale` product) and `1999`
 Fixed Asset Clearing (a `rental`). `XERO_ASSET_ACCOUNTS`
 (`@cfs/core/utils/movements`) names the same two codes for the posting
 builder, and a type assertion there fails to compile if the two lists ever
@@ -1874,21 +1842,6 @@ Xero's Bad Debt account. The one posting account a `reason` determines.
 const COA_BAD_DEBT: 6900;
 ```
 
-### `COA_COST_CODES`
-
-The Direct Costs accounts a product's cost rule (`Product.cogs[].cost_ledger_account`)
-may post to — a POLICY subset, like the revenue codes above, because a schema
-can check a code against a list but not against the chart-of-accounts
-document's `type`. 5000–5700 as synced on 2026-10-28, plus `5150` "Cost of
-Goods Sold: Data Service" (created in Xero 2026-10-28 for carrier lines on
-owned devices; `api-cloudrun/.claude/plans/serialized-subrent.md` § 7a).
-
-⚠️ So a new cost account needs a core release.
-
-```ts
-const COA_COST_CODES: 5000 | 5001 | 5100 | 5150 | 5200 | 5300 | 5400 | 5500 | 5600 | 5700[];
-```
-
 ### `COA_EXPENSED_ASSET_CODES`
 
 Expense accounts a payable `sale` line may post to beside
@@ -1902,14 +1855,6 @@ line coded there was a mistake the owner recodes.
 
 ```ts
 const COA_EXPENSED_ASSET_CODES: 6204 | 6300 | 6500[];
-```
-
-### `COA_REVENUE_CODES`
-
-The revenue accounts a receivable line may post to (`COARevenueEnum`).
-
-```ts
-const COA_REVENUE_CODES: 2210 | 2800 | 4000 | 4100 | 4110 | 4120 | 4130 | 4140 | 4150 | 4200 | 4210 | 4700 | 4800[];
 ```
 
 ### `COGS_OWNERSHIPS`
@@ -2662,9 +2607,9 @@ interface ChartOfAccounts {
   status: COAStatusType;
   xero_id: string | null;
   enable_payments?: boolean;
-  receivable?: boolean;
-  payable?: boolean;
-  system_account?: string | null;
+  receivable: boolean;
+  payable: boolean;
+  system_account: string | null;
   description?: string;
   version: number;
   created_by: ActorRefType;
@@ -2790,7 +2735,7 @@ interface CogsActivationEntryType {
   trigger: "activation";
   uid: string;
   label: string;
-  cost_ledger_account: COACostType;
+  cost_ledger_account: COACodeType;
   provider: UidNameRefType;
   ownership: CogsOwnershipType;
   uid_price_formula: string;
@@ -2850,7 +2795,7 @@ interface CogsSaleEntryType {
   trigger: "sale";
   formula: "average_cost";
   label: string;
-  cost_ledger_account: COACostType;
+  cost_ledger_account: COACodeType;
 }
 ```
 
@@ -4485,14 +4430,12 @@ revenue attribution that tracking-category rollups and the tax tables depend
 on is gone; store only the revenue account and the write-off is invisible.
 
 - **`source_ledger_account`** — the revenue account of the *thing being credited*.
-  Product-sourced, same vocabulary as the invoice line it mirrors. Never the
+  Copied from the invoice line it credits. Never the
   account the credit posts to, and — since the owner ruling of 2026-08-20 —
   never an input to what the line is taxed either.
 - **`ledger_account`** — where this credit lands in the ledger. Any account in
-  the `chart-of-accounts` catalog, including the expense range, which is
-  exactly why it cannot be `COARevenueEnum`: that enum is shared with
-  `Product.price.revenue_ledger_account`, and widening it would make a catalog product
-  whose revenue account is Bad Debt Expense representable.
+  the `chart-of-accounts` catalog. One a caller STATES must be switched on for
+  receivable lines; one the `reason` derives (6900) is not checked (core#177).
 
 ```ts
 interface CreditNoteDocLineItem {
@@ -4503,7 +4446,7 @@ interface CreditNoteDocLineItem {
   quantity: number;
   price: CreditNoteDocItemPrice;
   ledger_account: COACodeType;
-  source_ledger_account: COARevenueType | null;
+  source_ledger_account: COACodeType | null;
   uid_tracking_category: string | null;
   uid_billing: string | null;
   path_billing_item: string[] | null;
@@ -4868,14 +4811,14 @@ const DECREASE_OFFSETS: readonly ["inventory_shrink", "adjustment_clearing", "ma
 **The revenue account a type starts at when nothing else names one** (core#178):
 a custom line (no product to read an account off), a new product, and a
 rental's replacement twin. A starting point, never a constraint: an operator
-may pick any {@link COA_REVENUE_CODES} member, and a product line takes its
-product's account.
+may pick any account switched on for receivable lines, and a product line takes
+its product's account. Each account here must stay switched on (core#177).
 
 `surcharge` is 4110 Delivery Surcharges (owner, 2026-12-28), where most
 surcharge products already post.
 
 ```ts
-const DEFAULT_REVENUE_ACCOUNTS: Readonly<Record<DocLineItemTypeType, COARevenueType>>;
+const DEFAULT_REVENUE_ACCOUNTS: Readonly<Record<DocLineItemTypeType, COACodeType>>;
 ```
 
 ### `DESTINATION_LEVELS`
@@ -7884,7 +7827,7 @@ interface InvoiceDocLineItemType {
   path: string[];
   zero_priced: boolean | null;
   quantity_per_parent: number | null;
-  ledger_account: COARevenueType;
+  ledger_account: COACodeType;
   uid_tracking_category: string | null;
   uid_tax_class: string;
   uid_tax_class_override: string | null;
@@ -8055,7 +7998,7 @@ interface InvoiceItemInputLineType {
   quantity: number;
   price: InvoiceItemInputPriceType;
   path: string[];
-  ledger_account: COARevenueType;
+  ledger_account: COACodeType;
   uid_tracking_category: string | null;
   uid_tax_class_override: string | null;
   substituted_for: SubstitutedForEntryType[];
@@ -8484,10 +8427,11 @@ side. Order, invoice, purchase, bill and supplier-credit lines spread it; a
 fulfillment line carries no price and posts nothing.
 
 - `ledger_account` — REQUIRED (owner, 2026-11-07; W2 on the receivable side).
-  Each side narrows it in place: a receivable line to the revenue accounts
-  ({@link ReceivableLedgerAccount}), a payable `sale` or `rental` row to allow
-  the `null` of a kit header ({@link PayableKitLedgerAccount}). Which accounts
-  a type may name is `SIDE_CONTRACTS[side].posting_class` (`schemas/side.ts`).
+  Two arms re-declare it: a receivable line ({@link ReceivableLedgerAccount}),
+  and a payable `sale` or `rental` row to allow the `null` of a kit header
+  ({@link PayableKitLedgerAccount}). Which accounts a NEW line may name is
+  `accountRefusal` (`utils/accounts.ts`): the account's own setting for the
+  side, then `SIDE_CONTRACTS[side].posting_class` (`schemas/side.ts`).
 - `uid_tracking_category` — the `tracking-categories` document the line reports
   under. A bare uid with no stored name (owner): core's merge, diff and freeze
   compare values whole, so a name copied at a different time would read as an
@@ -10752,7 +10696,7 @@ interface OrderDocLineItemType {
   zero_priced: boolean | null;
   quantity_per_parent: number | null;
   crms_id: number | null;
-  ledger_account: COARevenueType;
+  ledger_account: COACodeType;
   uid_tracking_category: string | null;
   uid_tax_class: string;
   uid_tax_class_override: string | null;
@@ -10923,7 +10867,7 @@ interface OrderItemLineType {
   quantity_per_parent: number | null;
   order_number: number | null;
   uid_order: string | null;
-  ledger_account: COARevenueType;
+  ledger_account: COACodeType;
   uid_tracking_category: string | null;
   uid_tax_class_override: string | null;
   exchanged_for: ExchangedForEntryType[];
@@ -12115,16 +12059,18 @@ interface PlainTransferLineInputType {
 
 ### `PostingClass`
 
-Which accounts a line of one type may post to (its `ledger_account`):
+What a line of one type posts to (its `ledger_account`), BESIDE the account's
+own `receivable` / `payable` setting (`accountRefusal`, `utils/accounts.ts`):
 
-- `revenue` — `COA_REVENUE_CODES` (the receivable side);
 - `asset_or_expensed` — `COA_ASSET_CODES` plus the temporary
   `COA_EXPENSED_ASSET_CODES` (a payable `sale`);
-- `cost` — `COA_COST_CODES` (a payable `rental`);
-- `any` — any `COACode` (freight, a fee, a supplier's lost-unit charge).
+- `cost` — an account of `type` "Direct Costs" (a payable `rental`). A schema
+  cannot see an account's type, so only `accountRefusal` holds it;
+- `any` — the setting alone (every receivable line; a payable freight, fee or
+  lost-unit charge).
 
 ```ts
-type PostingClass = "revenue" | "asset_or_expensed" | "cost" | "any";
+type PostingClass = "asset_or_expensed" | "cost" | "any";
 ```
 
 ### `PostingDocument`
@@ -12753,7 +12699,7 @@ interface ProductPrice {
   rates: DatedRate[];
   base_percent?: number | null;
   replacement_cents?: number | null;
-  revenue_ledger_account: COARevenueType;
+  revenue_ledger_account: COACodeType;
   discountable: boolean;
 }
 ```
@@ -13559,8 +13505,8 @@ class (`propagate: true` on the shared declarations).
 
 On a LINKED bill the posting is the Xero document's where it has one; the
 purchase item's is the expected one, so an account divergence is an ordinary
-field difference between projection and source. The account still has to
-sit in the type's class (`payablePostingIssues`).
+field difference between projection and source. A `sale` row's account still
+has to be one a Buy posts to (`payablePostingIssues`).
 
 ```ts
 interface PurchaseDocumentProductItem {
@@ -14519,16 +14465,15 @@ type ReactionActionType = indexedAccess;
 
 ### `ReceivableLedgerAccount`
 
-`ledger_account` on an order or invoice line: a revenue account, never `null`.
+`ledger_account` on an order or invoice line: any account code, never `null`.
 The client states it (the product's, or its type's `DEFAULT_REVENUE_ACCOUNTS` entry on a custom line);
 no server fills it (ruling 205). One instance, re-declared over the shared core
 on the two receivable grains and pinned by `tests/item-shape-parity.test.ts`.
 
-`seed: false`: the type-derived seed is the enum's first member, an account
-nobody chose.
+`seed: false`: the type-derived seed is `0`, which is no account.
 
 ```ts
-const ReceivableLedgerAccount: z.ZodType<COARevenueType>;
+const ReceivableLedgerAccount: z.ZodType<COACodeType>;
 ```
 
 ### `RecordBookingSources`
@@ -21107,11 +21052,10 @@ checks the alias (api-cloudrun#451, #460).
    lands red on correct fields gets an allowlist, and the allowlist is what
    the guard was supposed to replace.
 3. **A numeric literal** — `z.literal(4000)`, and by extension a union of
-   them (`COARevenueEnum`), which `collectLeafPaths` emits as one leaf per
+   them (`COAAssetEnum`), which `collectLeafPaths` emits as one leaf per
    member. Every value is fixed, so integrality is decided by inspection.
-   Retyping those to `z.int()` would DELETE the enum to satisfy a check,
-   which is the wrong direction — 4 of the 126 int declarations in the
-   configs are backed this way.
+   Retyping one to `z.int()` would DELETE the enum to satisfy a check,
+   which is the wrong direction.
 
 `z.number().multipleOf(1)` is deliberately **not** safe. It is integral in
 effect and not declared so: `multipleOf` is a numeric refinement whose
@@ -21518,14 +21462,15 @@ Attached to every stored purchase line arm and, through `documentItemsIssues`
 ### `payablePostingIssues(type: SharedLineType, account: number | null, role: PostingRole): typeLiteral[]`
 
 May a payable line of `type`, on a document of posting `role`, post to
-`account`? The class is `SIDE_CONTRACTS.payable.posting_class[role][type]`
-(`schemas/side.ts`):
+`account`? Only the half a SCHEMA can check: a Buy (`asset_or_expensed` in
+`SIDE_CONTRACTS.payable.posting_class`, `schemas/side.ts`) posts to one of
+`COA_ASSET_CODES`, or the TEMPORARY `COA_EXPENSED_ASSET_CODES` (de minimis
+acquisitions expensed directly; owner, 2026-11-07).
 
-- `asset_or_expensed` (a Buy) — `COA_ASSET_CODES`, plus the TEMPORARY
-  `COA_EXPENSED_ASSET_CODES` (de minimis acquisitions expensed directly;
-  owner, 2026-11-07);
-- `cost` (a Subrent) — `COA_COST_CODES`;
-- `any` (a Charge or Replacement) — any `COACode`.
+The rest reads the account itself, so it is `accountRefusal`'s
+(`utils/accounts.ts`), asked by the API about an account new to the document: a
+Subrent posts to a Direct Costs account, and every account must be switched on
+for payable lines (core#177).
 
 One rule for the purchase, bill and credit lines alike. Until 2026-11 a bill
 line took any account while the purchase's buy took an asset one; the
@@ -22691,22 +22636,6 @@ One allowed inventory asset code. See {@link COA_ASSET_CODES}.
 type COAAssetType = indexedAccess;
 ```
 
-### `COACostEnum`
-
-Zod schema for COACostType.
-
-```ts
-const COACostEnum: z.ZodType<COACostType>;
-```
-
-### `COACostType`
-
-One allowed Direct Costs code. See {@link COA_COST_CODES}.
-
-```ts
-type COACostType = indexedAccess;
-```
-
 ### `COAExpensedAssetType`
 
 One {@link COA_EXPENSED_ASSET_CODES} member.
@@ -22715,29 +22644,13 @@ One {@link COA_EXPENSED_ASSET_CODES} member.
 type COAExpensedAssetType = indexedAccess;
 ```
 
-### `COARevenueEnum`
-
-Zod schema for COARevenueType.
-
-```ts
-const COARevenueEnum: z.ZodType<COARevenueType>;
-```
-
-### `COARevenueType`
-
-Allowed values for chart-of-accounts revenue code.
-
-```ts
-type COARevenueType = indexedAccess;
-```
-
 ### `COA_ASSET_CODES`
 
-The inventory asset accounts a purchased unit's value can land on — a POLICY
-subset, for the reason {@link COA_COST_CODES} is one: a buy item's
-`ledger_account` is refined against it (`payablePostingIssues`,
-`schemas/purchase.ts`), and a schema
-cannot import `utils/`. `1400` Retail Inventory (a `sale` product) and `1999`
+The inventory asset accounts a purchased unit's value can land on — a posting
+RULE, not a setting: a buy item's `ledger_account` is refined against it
+(`payablePostingIssues`, `schemas/purchase.ts`), and a schema cannot import
+`utils/`. Every other account a line may use is switched on per account
+(`ChartOfAccounts.receivable` / `.payable`, core#177). `1400` Retail Inventory (a `sale` product) and `1999`
 Fixed Asset Clearing (a `rental`). `XERO_ASSET_ACCOUNTS`
 (`@cfs/core/utils/movements`) names the same two codes for the posting
 builder, and a type assertion there fails to compile if the two lists ever
@@ -22745,21 +22658,6 @@ disagree in either direction.
 
 ```ts
 const COA_ASSET_CODES: 1400 | 1999[];
-```
-
-### `COA_COST_CODES`
-
-The Direct Costs accounts a product's cost rule (`Product.cogs[].cost_ledger_account`)
-may post to — a POLICY subset, like the revenue codes above, because a schema
-can check a code against a list but not against the chart-of-accounts
-document's `type`. 5000–5700 as synced on 2026-10-28, plus `5150` "Cost of
-Goods Sold: Data Service" (created in Xero 2026-10-28 for carrier lines on
-owned devices; `api-cloudrun/.claude/plans/serialized-subrent.md` § 7a).
-
-⚠️ So a new cost account needs a core release.
-
-```ts
-const COA_COST_CODES: 5000 | 5001 | 5100 | 5150 | 5200 | 5300 | 5400 | 5500 | 5600 | 5700[];
 ```
 
 ### `COA_EXPENSED_ASSET_CODES`
@@ -22775,14 +22673,6 @@ line coded there was a mistake the owner recodes.
 
 ```ts
 const COA_EXPENSED_ASSET_CODES: 6204 | 6300 | 6500[];
-```
-
-### `COA_REVENUE_CODES`
-
-The revenue accounts a receivable line may post to (`COARevenueEnum`).
-
-```ts
-const COA_REVENUE_CODES: 2210 | 2800 | 4000 | 4100 | 4110 | 4120 | 4130 | 4140 | 4150 | 4200 | 4210 | 4700 | 4800[];
 ```
 
 ### `COMPONENT_TYPES`
@@ -22935,14 +22825,14 @@ interface CreditRoleCarrier {
 **The revenue account a type starts at when nothing else names one** (core#178):
 a custom line (no product to read an account off), a new product, and a
 rental's replacement twin. A starting point, never a constraint: an operator
-may pick any {@link COA_REVENUE_CODES} member, and a product line takes its
-product's account.
+may pick any account switched on for receivable lines, and a product line takes
+its product's account. Each account here must stay switched on (core#177).
 
 `surcharge` is 4110 Delivery Surcharges (owner, 2026-12-28), where most
 surcharge products already post.
 
 ```ts
-const DEFAULT_REVENUE_ACCOUNTS: Readonly<Record<DocLineItemTypeType, COARevenueType>>;
+const DEFAULT_REVENUE_ACCOUNTS: Readonly<Record<DocLineItemTypeType, COACodeType>>;
 ```
 
 ### `DOC_LINE_ITEM_TYPES`
@@ -27080,9 +26970,9 @@ interface ChartOfAccounts {
   status: COAStatusType;
   xero_id: string | null;
   enable_payments?: boolean;
-  receivable?: boolean;
-  payable?: boolean;
-  system_account?: string | null;
+  receivable: boolean;
+  payable: boolean;
+  system_account: string | null;
   description?: string;
   version: number;
   created_by: ActorRefType;
@@ -27098,6 +26988,24 @@ Zod schema for ChartOfAccounts.
 
 ```ts
 const ChartOfAccountsSchema: z.ZodType<ChartOfAccounts>;
+```
+
+### `PayableAccountCode`
+
+{@link COACode} on a payable line input or a cost rule. See {@link ReceivableAccountCode}.
+
+```ts
+const PayableAccountCode: z.ZodType<COACodeType>;
+```
+
+### `ReceivableAccountCode`
+
+{@link COACode} on a receivable line, a product or their inputs. The text
+reaches MCP and OpenAPI, where the list of codes used to be; the API checks the
+setting, because a schema cannot read the collection.
+
+```ts
+const ReceivableAccountCode: z.ZodType<COACodeType>;
 ```
 
 ### `UpdateChartOfAccountsInput`
@@ -28009,7 +27917,7 @@ interface InvoiceDocLineItemType {
   path: string[];
   zero_priced: boolean | null;
   quantity_per_parent: number | null;
-  ledger_account: COARevenueType;
+  ledger_account: COACodeType;
   uid_tracking_category: string | null;
   uid_tax_class: string;
   uid_tax_class_override: string | null;
@@ -28166,7 +28074,7 @@ interface InvoiceItemInputLineType {
   quantity: number;
   price: InvoiceItemInputPriceType;
   path: string[];
-  ledger_account: COARevenueType;
+  ledger_account: COACodeType;
   uid_tracking_category: string | null;
   uid_tax_class_override: string | null;
   substituted_for: SubstitutedForEntryType[];
@@ -29650,7 +29558,7 @@ interface OrderDocLineItemType {
   zero_priced: boolean | null;
   quantity_per_parent: number | null;
   crms_id: number | null;
-  ledger_account: COARevenueType;
+  ledger_account: COACodeType;
   uid_tracking_category: string | null;
   uid_tax_class: string;
   uid_tax_class_override: string | null;
@@ -29789,7 +29697,7 @@ interface OrderItemLineType {
   quantity_per_parent: number | null;
   order_number: number | null;
   uid_order: string | null;
-  ledger_account: COARevenueType;
+  ledger_account: COACodeType;
   uid_tracking_category: string | null;
   uid_tax_class_override: string | null;
   exchanged_for: ExchangedForEntryType[];
@@ -32018,7 +31926,7 @@ interface CogsActivationEntryType {
   trigger: "activation";
   uid: string;
   label: string;
-  cost_ledger_account: COACostType;
+  cost_ledger_account: COACodeType;
   provider: UidNameRefType;
   ownership: CogsOwnershipType;
   uid_price_formula: string;
@@ -32078,7 +31986,7 @@ interface CogsSaleEntryType {
   trigger: "sale";
   formula: "average_cost";
   label: string;
-  cost_ledger_account: COACostType;
+  cost_ledger_account: COACodeType;
 }
 ```
 
@@ -32307,7 +32215,7 @@ interface ProductPrice {
   rates: DatedRate[];
   base_percent?: number | null;
   replacement_cents?: number | null;
-  revenue_ledger_account: COARevenueType;
+  revenue_ledger_account: COACodeType;
   discountable: boolean;
 }
 ```
@@ -32490,11 +32398,11 @@ names its order line.
 
 Each item also carries its own **posting** — `ledger_account` and
 `uid_tracking_category` (`LedgerPostingCore`), stamped at write rather than
-worked out at push. The account is constrained per type by
-{@link payablePostingIssues}: a sale posts to an inventory asset account
-(`COA_ASSET_CODES`, or a temporary de minimis expense account), a rental to a
-Direct Costs account (`COA_COST_CODES`), a service or replacement to any
-account. Both are `propagate: true`, so a bill item follows its purchase
+worked out at push. A sale posts to an inventory asset account
+(`COA_ASSET_CODES`, or a temporary de minimis expense account), which
+{@link payablePostingIssues} refines; a rental to a Direct Costs account and a
+service or replacement to any account switched on for payable lines, which the
+API checks when the line takes it (`accountRefusal`, `utils/accounts.ts`). Both are `propagate: true`, so a bill item follows its purchase
 item's posting until an operator changes it there.
 
 ## Money — flat lines state a total, time lines carry rates
@@ -33483,14 +33391,15 @@ Attached to every stored purchase line arm and, through `documentItemsIssues`
 ### `payablePostingIssues(type: SharedLineType, account: number | null, role: PostingRole): typeLiteral[]`
 
 May a payable line of `type`, on a document of posting `role`, post to
-`account`? The class is `SIDE_CONTRACTS.payable.posting_class[role][type]`
-(`schemas/side.ts`):
+`account`? Only the half a SCHEMA can check: a Buy (`asset_or_expensed` in
+`SIDE_CONTRACTS.payable.posting_class`, `schemas/side.ts`) posts to one of
+`COA_ASSET_CODES`, or the TEMPORARY `COA_EXPENSED_ASSET_CODES` (de minimis
+acquisitions expensed directly; owner, 2026-11-07).
 
-- `asset_or_expensed` (a Buy) — `COA_ASSET_CODES`, plus the TEMPORARY
-  `COA_EXPENSED_ASSET_CODES` (de minimis acquisitions expensed directly;
-  owner, 2026-11-07);
-- `cost` (a Subrent) — `COA_COST_CODES`;
-- `any` (a Charge or Replacement) — any `COACode`.
+The rest reads the account itself, so it is `accountRefusal`'s
+(`utils/accounts.ts`), asked by the API about an account new to the document: a
+Subrent posts to a Direct Costs account, and every account must be switched on
+for payable lines (core#177).
 
 One rule for the purchase, bill and credit lines alike. Until 2026-11 a bill
 line took any account while the purchase's buy took an asset one; the
@@ -34212,8 +34121,8 @@ class (`propagate: true` on the shared declarations).
 
 On a LINKED bill the posting is the Xero document's where it has one; the
 purchase item's is the expected one, so an account divergence is an ordinary
-field difference between projection and source. The account still has to
-sit in the type's class (`payablePostingIssues`).
+field difference between projection and source. A `sale` row's account still
+has to be one a Buy posts to (`payablePostingIssues`).
 
 ```ts
 interface PurchaseDocumentProductItem {
@@ -35076,14 +34985,12 @@ revenue attribution that tracking-category rollups and the tax tables depend
 on is gone; store only the revenue account and the write-off is invisible.
 
 - **`source_ledger_account`** — the revenue account of the *thing being credited*.
-  Product-sourced, same vocabulary as the invoice line it mirrors. Never the
+  Copied from the invoice line it credits. Never the
   account the credit posts to, and — since the owner ruling of 2026-08-20 —
   never an input to what the line is taxed either.
 - **`ledger_account`** — where this credit lands in the ledger. Any account in
-  the `chart-of-accounts` catalog, including the expense range, which is
-  exactly why it cannot be `COARevenueEnum`: that enum is shared with
-  `Product.price.revenue_ledger_account`, and widening it would make a catalog product
-  whose revenue account is Bad Debt Expense representable.
+  the `chart-of-accounts` catalog. One a caller STATES must be switched on for
+  receivable lines; one the `reason` derives (6900) is not checked (core#177).
 
 ```ts
 interface CreditNoteDocLineItem {
@@ -35094,7 +35001,7 @@ interface CreditNoteDocLineItem {
   quantity: number;
   price: CreditNoteDocItemPrice;
   ledger_account: COACodeType;
-  source_ledger_account: COARevenueType | null;
+  source_ledger_account: COACodeType | null;
   uid_tracking_category: string | null;
   uid_billing: string | null;
   path_billing_item: string[] | null;
@@ -42751,10 +42658,12 @@ new is the caller's job, and so is skipping what Xero or a derivation chose
 
 ### `AccountForUse`
 
-The fields {@link accountRefusal} reads.
+The fields {@link accountRefusal} reads. The last three are required on a stored
+account; they stay optional here because a reader's document is cast, not
+parsed, and one that lacks them must be refused rather than read as ordinary.
 
 ```ts
-type AccountForUse = Pick<ChartOfAccounts, "code" | "name" | "type" | "status" | "system_account" | "receivable" | "payable">;
+type AccountForUse = Pick<ChartOfAccounts, "code" | "name" | "type" | "status"> & Partial<Pick<ChartOfAccounts, "system_account" | "receivable" | "payable">>;
 ```
 
 ### `AccountSides`
@@ -42762,7 +42671,7 @@ type AccountForUse = Pick<ChartOfAccounts, "code" | "name" | "type" | "status" |
 The two settings, as a new account starts with them.
 
 ```ts
-type AccountSides = Required<Pick<ChartOfAccounts, "receivable" | "payable">>;
+type AccountSides = Pick<ChartOfAccounts, "receivable" | "payable">;
 ```
 
 ### `AccountUse`
@@ -57002,7 +56911,7 @@ interface LineCatalogFacts {
   type: DocLineItemTypeType;
   stock_method: StockMethodType;
   zero_priced: boolean | null;
-  ledger_account: COARevenueType;
+  ledger_account: COACodeType;
   price: typeLiteral;
 }
 ```

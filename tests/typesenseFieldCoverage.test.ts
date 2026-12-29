@@ -813,10 +813,9 @@ Deno.test("typesense integer parity companion: the predicate reads BOTH Zod 4 sp
 });
 
 Deno.test("typesense integer parity companion: a numeric literal is integer-safe, a fractional one is not", () => {
-  // `COARevenueEnum` is a union of numeric literals, which `collectLeafPaths`
-  // emits as one leaf per member. Four of the int declarations in these configs
-  // are backed that way, and retyping them to `z.int()` to satisfy the arm would
-  // DELETE the enum — narrowing the check into a worse schema.
+  // `collectLeafPaths` emits a union of numeric literals (`COAAssetEnum`) as one
+  // leaf per member. Retyping one to `z.int()` to satisfy the arm would DELETE
+  // the enum — narrowing the check into a worse schema.
   assertEquals(isIntegerSafeLeaf(z.literal(4000)), true);
   assertEquals(isIntegerSafeLeaf(z.literal(1.5)), false);
   assertEquals(isIntegerSafeLeaf(z.literal("4000")), false);

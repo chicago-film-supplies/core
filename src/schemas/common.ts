@@ -3,6 +3,7 @@
  */
 import { z } from "zod";
 import { AnyUid, FirestoreId, ItemUid, OutOfServiceId, XeroId } from "./_uid.ts";
+import type { COACodeType } from "./chart-of-accounts.ts";
 import { usState } from "./_usState.ts";
 import { extendChecked } from "./_extend.ts";
 import { parsePhone, PHONE_ERROR_MESSAGES } from "../utils/phone.ts";
@@ -1343,46 +1344,12 @@ export type ComponentTypeType = typeof COMPONENT_TYPES[number];
 /** Zod schema for ComponentTypeType. */
 export const ComponentTypeEnum: z.ZodType<ComponentTypeType> = z.enum(COMPONENT_TYPES);
 
-/** The revenue accounts a receivable line may post to (`COARevenueEnum`). */
-export const COA_REVENUE_CODES = [
-  2210, 2800, 4000, 4100, 4110, 4120, 4130, 4140, 4150,
-  4200, 4210, 4700, 4800,
-] as const;
-/** Allowed values for chart-of-accounts revenue code. */
-export type COARevenueType = typeof COA_REVENUE_CODES[number];
-/** Zod schema for COARevenueType. */
-export const COARevenueEnum: z.ZodType<COARevenueType> = z.union([
-  z.literal(2210), z.literal(2800), z.literal(4000), z.literal(4100),
-  z.literal(4110), z.literal(4120), z.literal(4130), z.literal(4140),
-  z.literal(4150), z.literal(4200), z.literal(4210), z.literal(4700),
-  z.literal(4800),
-]);
-
 /**
- * The Direct Costs accounts a product's cost rule (`Product.cogs[].cost_ledger_account`)
- * may post to — a POLICY subset, like the revenue codes above, because a schema
- * can check a code against a list but not against the chart-of-accounts
- * document's `type`. 5000–5700 as synced on 2026-10-28, plus `5150` "Cost of
- * Goods Sold: Data Service" (created in Xero 2026-10-28 for carrier lines on
- * owned devices; `api-cloudrun/.claude/plans/serialized-subrent.md` § 7a).
- *
- * ⚠️ So a new cost account needs a core release.
- */
-export const COA_COST_CODES = [5000, 5001, 5100, 5150, 5200, 5300, 5400, 5500, 5600, 5700] as const;
-/** One allowed Direct Costs code. See {@link COA_COST_CODES}. */
-export type COACostType = typeof COA_COST_CODES[number];
-/** Zod schema for COACostType. */
-export const COACostEnum: z.ZodType<COACostType> = z.union([
-  z.literal(5000), z.literal(5001), z.literal(5100), z.literal(5150), z.literal(5200),
-  z.literal(5300), z.literal(5400), z.literal(5500), z.literal(5600), z.literal(5700),
-]);
-
-/**
- * The inventory asset accounts a purchased unit's value can land on — a POLICY
- * subset, for the reason {@link COA_COST_CODES} is one: a buy item's
- * `ledger_account` is refined against it (`payablePostingIssues`,
- * `schemas/purchase.ts`), and a schema
- * cannot import `utils/`. `1400` Retail Inventory (a `sale` product) and `1999`
+ * The inventory asset accounts a purchased unit's value can land on — a posting
+ * RULE, not a setting: a buy item's `ledger_account` is refined against it
+ * (`payablePostingIssues`, `schemas/purchase.ts`), and a schema cannot import
+ * `utils/`. Every other account a line may use is switched on per account
+ * (`ChartOfAccounts.receivable` / `.payable`, core#177). `1400` Retail Inventory (a `sale` product) and `1999`
  * Fixed Asset Clearing (a `rental`). `XERO_ASSET_ACCOUNTS`
  * (`@cfs/core/utils/movements`) names the same two codes for the posting
  * builder, and a type assertion there fails to compile if the two lists ever
@@ -1425,13 +1392,13 @@ export const DocLineItemTypeEnum: z.ZodType<DocLineItemTypeType> = z.enum(DOC_LI
  * **The revenue account a type starts at when nothing else names one** (core#178):
  * a custom line (no product to read an account off), a new product, and a
  * rental's replacement twin. A starting point, never a constraint: an operator
- * may pick any {@link COA_REVENUE_CODES} member, and a product line takes its
- * product's account.
+ * may pick any account switched on for receivable lines, and a product line takes
+ * its product's account. Each account here must stay switched on (core#177).
  *
  * `surcharge` is 4110 Delivery Surcharges (owner, 2026-12-28), where most
  * surcharge products already post.
  */
-export const DEFAULT_REVENUE_ACCOUNTS: Readonly<Record<DocLineItemTypeType, COARevenueType>> = {
+export const DEFAULT_REVENUE_ACCOUNTS: Readonly<Record<DocLineItemTypeType, COACodeType>> = {
   rental: 4000,
   replacement: 4210,
   sale: 4200,

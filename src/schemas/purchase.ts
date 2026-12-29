@@ -67,11 +67,11 @@
  *
  * Each item also carries its own **posting** — `ledger_account` and
  * `uid_tracking_category` (`LedgerPostingCore`), stamped at write rather than
- * worked out at push. The account is constrained per type by
- * {@link payablePostingIssues}: a sale posts to an inventory asset account
- * (`COA_ASSET_CODES`, or a temporary de minimis expense account), a rental to a
- * Direct Costs account (`COA_COST_CODES`), a service or replacement to any
- * account. Both are `propagate: true`, so a bill item follows its purchase
+ * worked out at push. A sale posts to an inventory asset account
+ * (`COA_ASSET_CODES`, or a temporary de minimis expense account), which
+ * {@link payablePostingIssues} refines; a rental to a Direct Costs account and a
+ * service or replacement to any account switched on for payable lines, which the
+ * API checks when the line takes it (`accountRefusal`, `utils/accounts.ts`). Both are `propagate: true`, so a bill item follows its purchase
  * item's posting until an operator changes it there.
  *
  * ## Money — flat lines state a total, time lines carry rates
@@ -121,7 +121,7 @@ import { z } from "zod";
 import { FirestoreId, ItemUid, ThreadId } from "./_uid.ts";
 import { chicagoInstant, chicagoStartOfDay } from "./_datetime.ts";
 import { UnitSet } from "./unit.ts";
-import { COACode, type COACodeType } from "./chart-of-accounts.ts";
+import { type COACodeType, PayableAccountCode } from "./chart-of-accounts.ts";
 import {
   ActorRef,
   type ActorRefType,
@@ -132,9 +132,7 @@ import {
   type ZeroPricedChargeLike,
   zeroPricedChargeIssue,
   COA_ASSET_CODES,
-  COA_COST_CODES,
   COA_EXPENSED_ASSET_CODES,
-  COA_REVENUE_CODES,
   ExchangedForList,
   ExchangedForListInput,
   type ExchangedForEntryType,
@@ -658,8 +656,8 @@ export const PurchaseLandedCostSchema: z.ZodType<PurchaseLandedCost> = z.strictO
  *   purchase → bill merge overwrite a billed count with an ordered one.
  * - **Posting** — `LedgerPostingCore` (`ledger_account`, `uid_tracking_category`),
  *   the one posting key. The account a type may post to is
- *   `SIDE_CONTRACTS.payable.posting_class`, refined per arm by
- *   {@link payablePostingIssues}.
+ *   `SIDE_CONTRACTS.payable.posting_class`; {@link payablePostingIssues} refines
+ *   the half a schema can check.
  * - **Tax** — `LineTaxCore`; see {@link PurchaseLinePrice} for why an exempt
  *   line still carries a class.
  *
@@ -863,14 +861,15 @@ const amountKey = z.int().min(0).meta({ column: true, label: "Amount", ...stated
 
 /**
  * May a payable line of `type`, on a document of posting `role`, post to
- * `account`? The class is `SIDE_CONTRACTS.payable.posting_class[role][type]`
- * (`schemas/side.ts`):
+ * `account`? Only the half a SCHEMA can check: a Buy (`asset_or_expensed` in
+ * `SIDE_CONTRACTS.payable.posting_class`, `schemas/side.ts`) posts to one of
+ * `COA_ASSET_CODES`, or the TEMPORARY `COA_EXPENSED_ASSET_CODES` (de minimis
+ * acquisitions expensed directly; owner, 2026-11-07).
  *
- * - `asset_or_expensed` (a Buy) — `COA_ASSET_CODES`, plus the TEMPORARY
- *   `COA_EXPENSED_ASSET_CODES` (de minimis acquisitions expensed directly;
- *   owner, 2026-11-07);
- * - `cost` (a Subrent) — `COA_COST_CODES`;
- * - `any` (a Charge or Replacement) — any `COACode`.
+ * The rest reads the account itself, so it is `accountRefusal`'s
+ * (`utils/accounts.ts`), asked by the API about an account new to the document: a
+ * Subrent posts to a Direct Costs account, and every account must be switched on
+ * for payable lines (core#177).
  *
  * One rule for the purchase, bill and credit lines alike. Until 2026-11 a bill
  * line took any account while the purchase's buy took an asset one; the
@@ -882,16 +881,9 @@ export function payablePostingIssues(
   account: number | null,
   role: PostingRole,
 ): { path: (string | number)[]; message: string }[] {
-  if (account === null) return [];
-  const cls = SIDE_CONTRACTS.payable.posting_class[role][type];
-  const allowed: readonly number[] | null = cls === "asset_or_expensed"
-    ? [...COA_ASSET_CODES, ...COA_EXPENSED_ASSET_CODES]
-    : cls === "cost"
-    ? COA_COST_CODES
-    : cls === "revenue"
-    ? COA_REVENUE_CODES
-    : null;
-  if (allowed === null || allowed.includes(account)) return [];
+  if (account === null || SIDE_CONTRACTS.payable.posting_class[role][type] !== "asset_or_expensed") return [];
+  const allowed: readonly number[] = [...COA_ASSET_CODES, ...COA_EXPENSED_ASSET_CODES];
+  if (allowed.includes(account)) return [];
   return [{
     path: ["ledger_account"],
     message: `a payable ${type} line posts to one of ${allowed.join(", ")}, not ${account}`,
@@ -1844,7 +1836,7 @@ const noCustodyInput = {
   quantity: z.int().min(1),
   // Required, not nullable (ruling 204 S15): `null` is a kit header's, and a
   // charge is never one. The client states it, pre-filled from the catalog.
-  ledger_account: COACode,
+  ledger_account: PayableAccountCode,
   uid_units: retiredUnitsKey("a charge names no units; place it under the product row it costs"),
 };
 
@@ -1868,7 +1860,7 @@ const saleItemInputArm = z.object({
   type: z.literal("sale"),
   ...inputHead,
   quantity: z.int().min(1),
-  ledger_account: COACode.nullable(),
+  ledger_account: PayableAccountCode.nullable(),
   landed_costs: z.array(PurchaseLandedCostInput),
 }).superRefine((item, ctx) => {
   inputPostingIssue(item, ctx);
@@ -1887,7 +1879,7 @@ const rentalItemInputArm = z.object({
   type: z.literal("rental"),
   ...inputHead,
   quantity: z.int().min(1),
-  ledger_account: COACode.nullable(),
+  ledger_account: PayableAccountCode.nullable(),
   uid_orders: z.array(FirestoreId),
   exchanged_for: ExchangedForListInput,
   uid_units: retiredUnitsKey("a purchase line names no units; name them on the receipt's custody step"),

@@ -9,7 +9,6 @@
 import { assert, assertEquals } from "@std/assert";
 import {
   COA_ASSET_CODES,
-  COA_COST_CODES,
   COA_EXPENSED_ASSET_CODES,
   FULFILLMENT_LINE_ITEM_TYPES,
   isFulfillableItemType,
@@ -87,25 +86,25 @@ Deno.test("payable labels are the operator's names: Buy, Subrent, Charge", () =>
   assertEquals(SIDE_CONTRACTS.payable.line_labels.service, "Charge");
 });
 
-Deno.test("payablePostingIssues: each class against the account lists it names", () => {
+Deno.test("payablePostingIssues: a Buy takes the asset accounts, and every other type any code", () => {
   const ok = (type: Parameters<typeof payablePostingIssues>[0], code: number) =>
     payablePostingIssues(type, code, "billing").length === 0;
   for (const code of [...COA_ASSET_CODES, ...COA_EXPENSED_ASSET_CODES]) assert(ok("sale", code), `sale ${code}`);
   for (const code of [6000, 5100, 4000]) assert(!ok("sale", code), `sale ${code} must be refused`);
-  for (const code of COA_COST_CODES) assert(ok("rental", code), `rental ${code}`);
-  for (const code of [1999, 6500]) assert(!ok("rental", code), `rental ${code} must be refused`);
+  // A Subrent's Direct Costs rule reads the account's type: `tests/accounts.test.ts`.
   for (const code of [6000, 6100, 1400, 5300]) {
+    assert(ok("rental", code), `rental ${code}`);
     assert(ok("service", code), `service ${code}`);
     assert(ok("replacement", code), `replacement ${code}`);
   }
   assertEquals(payablePostingIssues("sale", 6000, "initiator")[0].path, ["ledger_account"]);
 });
 
-Deno.test("posting_class is role-keyed (F14 item 7): an AR credit may post anywhere, a supplier credit posts as its bill does", () => {
-  // A bad-debt note posts to 6900, away from the revenue it reverses; a revenue-only
-  // class on the credit role would refuse every one of them once Phase 8 attaches the refine.
-  assertEquals(Object.values(SIDE_CONTRACTS.receivable.posting_class.credit), ["any", "any", "any", "any"]);
-  assertEquals(SIDE_CONTRACTS.receivable.posting_class.billing.sale, "revenue");
+Deno.test("posting_class is role-keyed (F14 item 7): a receivable line may post anywhere, a supplier credit posts as its bill does", () => {
+  // Which account a receivable line may use is the account's own setting (core#177).
+  for (const role of ["initiator", "billing", "credit"] as const) {
+    assertEquals(Object.values(SIDE_CONTRACTS.receivable.posting_class[role]), ["any", "any", "any", "any"], role);
+  }
   // `purchase-bill.ts` checks bill and supplier-credit lines with the BILLING class.
   assertEquals(SIDE_CONTRACTS.payable.posting_class.credit, SIDE_CONTRACTS.payable.posting_class.billing);
   assertEquals(SIDE_CONTRACTS.payable.posting_class.initiator, SIDE_CONTRACTS.payable.posting_class.billing);

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { FirestoreId, ItemUid, OutOfServiceId, ThreadId, XeroId } from "./_uid.ts";
 import { chicagoStartOfDay } from "./_datetime.ts";
 import { DestinationSectionDividerArm, GroupDividerArm, OrderDividerArm } from "./_dividers.ts";
+import { type COACodeType, ReceivableAccountCode } from "./chart-of-accounts.ts";
 import { LineItemCore, LedgerPostingCore, ReceivableLedgerAccount, LineTaxCore } from "./_items.ts";
 import { InvoiceFileKey, parseFileKey } from "./file-key.ts";
 import {
@@ -20,8 +21,6 @@ import {
   checkDueDate,
   checkZeroPricedAmount,
   checkZeroPricedComponents,
-  COARevenueEnum,
-  type COARevenueType,
   DOC_LINE_ITEM_TYPES,
   type DocLineItemTypeType,
   DocumentOrganizationSnapshot,
@@ -677,7 +676,7 @@ export interface InvoiceDocLineItemType {
    * (`LedgerPostingCore`), so it follows the order line until an operator
    * overrides it here. Required + nullable since the 2026-10-28 migration.
    */
-  ledger_account: COARevenueType;
+  ledger_account: COACodeType;
   /**
    * @see `OrderDocLineItemType.uid_tracking_category`. Replaced the stored
    * category NAME (`tracking_category`) and the Xero option id
@@ -1661,7 +1660,7 @@ export interface InvoiceItemInputLineType {
   price: InvoiceItemInputPriceType;
   path: string[];
   /** @see `OrderItemLineType.ledger_account` — the same rule: stated by the client, `null` only on a custom line (ruling 205). */
-  ledger_account: COARevenueType;
+  ledger_account: COACodeType;
   /** @see `OrderItemLineType.uid_tracking_category` — the same set/clear rule. */
   uid_tracking_category: string | null;
   /** @see `OrderDocLineItemType.uid_tax_class_override` — operator-authored, so it is accepted here. */
@@ -1755,7 +1754,7 @@ const InvoiceItemInputLineInner = z.object({
   price: InvoiceItemInputPrice,
   path: z.array(ItemUid),
   // Every key below is required with its empty value (ruling 204).
-  ledger_account: COARevenueEnum,
+  ledger_account: ReceivableAccountCode,
   uid_tracking_category: FirestoreId.nullable(),
   uid_tax_class_override: FirestoreId.nullable(),
   substituted_for: SubstitutedForList,

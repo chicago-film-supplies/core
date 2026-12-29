@@ -19,6 +19,9 @@ const make = (over: Record<string, unknown> = {}) => ({
   class: "Revenue",
   status: "Active",
   xero_id: "5a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  receivable: true,
+  payable: false,
+  system_account: null,
   version: 0,
   created_by: { uid: "testuser100000000000" },
   updated_by: { uid: "testuser100000000000" },
@@ -38,7 +41,7 @@ Deno.test("the fixture is minimal — dropping any required field rejects it", (
   // which is what makes the computed destructuring below legal without a cast —
   // and it means a misspelled field name is a compile error instead of a loop
   // iteration that quietly asserts nothing.
-  const REQUIRED = ["uid", "code", "name", "type", "class", "status", "xero_id", "created_at"] as const;
+  const REQUIRED = ["uid", "code", "name", "type", "class", "status", "xero_id", "receivable", "payable", "system_account", "created_at"] as const;
   for (const field of REQUIRED) {
     const { [field]: _dropped, ...rest } = make();
     assertEquals(

@@ -4,6 +4,7 @@ import {
   ContactSchema,
   InvoiceSchema,
   OrganizationSchema,
+  DEFAULT_REVENUE_ACCOUNTS,
   DestinationSchema,
   LocationSchema,
   OrderSchema,
@@ -209,8 +210,8 @@ Deno.test("getInitialValues — product price has correct structure", () => {
   assertEquals(price?.rates, []);
   assertEquals("taxes" in (price ?? {}), false);
   assertEquals(price?.discountable, true);
-  // COA revenue codes are numeric — JS sorts object keys numerically, so first is 2210
-  assertEquals(price?.revenue_ledger_account, 2210);
+  // The seed's type is a rental, so its account is a rental's.
+  assertEquals(price?.revenue_ledger_account, DEFAULT_REVENUE_ACCOUNTS.rental);
 });
 
 Deno.test("getInitialValues — order item input schema works", () => {

@@ -508,10 +508,11 @@ Deno.test("PurchaseSchema: every line sits under a destination divider its pair 
 });
 
 Deno.test("PurchaseSchema: ledger_account is constrained per arm (D4)", () => {
-  // buy → an inventory asset account; subrent → Direct Costs; charge → any.
+  // buy → an inventory asset account. A subrent's Direct Costs rule reads the
+  // account's type, so it is `accountRefusal`'s; charge → any.
   assertEquals(issuePaths(PurchaseSchema, withItems([line({ ledger_account: 1400 })])), []);
   assertEquals(issuePaths(PurchaseSchema, withItems([line({ ledger_account: 5100 })])), ["items.1.ledger_account"]);
-  assertEquals(issuePaths(PurchaseSchema, withItems([hireLine({ ledger_account: 1999 })])), ["items.1.ledger_account"]);
+  assertEquals(issuePaths(PurchaseSchema, withItems([hireLine({ ledger_account: 1999 })])), []);
   assertEquals(issuePaths(PurchaseSchema, withItems([freight({ ledger_account: 6100 })])), []);
 });
 
@@ -879,7 +880,7 @@ Deno.test("PurchaseItemInput: each arm's own requirements, one field at a time",
   const sub = purchaseLineInput("rental", { ...keyedHead(2), quantity: 10 });
   const charge = purchaseLineInput("service", { ...lineHead(3), name: "Freight", ledger_account: 5300 });
   assertEquals(issuePaths(PurchaseItemInput, sub), []);
-  assertEquals(issuePaths(PurchaseItemInput, { ...sub, ledger_account: 1999 }), ["ledger_account"]);
+  assertEquals(issuePaths(PurchaseItemInput, { ...sub, ledger_account: 0 }), ["ledger_account"]);
   // A charge's name and account are the operator's, and both are REQUIRED (ruling
   // 204 S15: "default to the catalog" is the client pre-filling it, never a server
   // fill). A null is a kit header's and a charge is never one.
@@ -1125,9 +1126,9 @@ Deno.test("PurchaseBillSchema: a bill item posts within its type's class, linked
   for (const code of [6000, 6100, 5100]) {
     assertEquals(issuePaths(PurchaseBillSchema, linked([billItem({ ledger_account: code })])), ["items.2.ledger_account"], String(code));
   }
-  // A rental (Subrent): a Direct Costs account.
+  // A rental (Subrent): any code here; its Direct Costs rule is `accountRefusal`'s.
   assertEquals(issuePaths(PurchaseBillSchema, linked([billItem({ type: "rental", ledger_account: 5100 })])), []);
-  assertEquals(issuePaths(PurchaseBillSchema, linked([billItem({ type: "rental", ledger_account: 1999 })])), ["items.2.ledger_account"]);
+  assertEquals(issuePaths(PurchaseBillSchema, linked([billItem({ type: "rental", ledger_account: 1999 })])), []);
   // A service (Charge): any account.
   assertEquals(issuePaths(PurchaseBillSchema, bill({ items: [billItem(), billDirect({ ledger_account: 6100 })], totals: T_WITH_FREIGHT })), []);
 });

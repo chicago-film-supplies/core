@@ -41,8 +41,6 @@ import {
   type DocumentOrganizationSnapshotType,
   checkItemPriceFormula,
   checkLinePrice,
-  COARevenueEnum,
-  type COARevenueType,
   DOC_LINE_ITEM_TYPES,
   type DocLineItemTypeType,
   DocSource,
@@ -72,7 +70,7 @@ import {
   PriceModifier,
   type PriceModifierType,
 } from "./order.ts";
-import { COACode, type COACodeType } from "./chart-of-accounts.ts";
+import { COACode, type COACodeType, ReceivableAccountCode } from "./chart-of-accounts.ts";
 import { BillingDividerArm, DestinationSectionDividerArm, GroupDividerArm, OrderDividerArm } from "./_dividers.ts";
 import {
   InvoiceDocDestination,
@@ -282,14 +280,12 @@ const CreditNoteDocItemPriceSchema: z.ZodType<CreditNoteDocItemPrice> = z.strict
  * on is gone; store only the revenue account and the write-off is invisible.
  *
  * - **`source_ledger_account`** — the revenue account of the *thing being credited*.
- *   Product-sourced, same vocabulary as the invoice line it mirrors. Never the
+ *   Copied from the invoice line it credits. Never the
  *   account the credit posts to, and — since the owner ruling of 2026-08-20 —
  *   never an input to what the line is taxed either.
  * - **`ledger_account`** — where this credit lands in the ledger. Any account in
- *   the `chart-of-accounts` catalog, including the expense range, which is
- *   exactly why it cannot be `COARevenueEnum`: that enum is shared with
- *   `Product.price.revenue_ledger_account`, and widening it would make a catalog product
- *   whose revenue account is Bad Debt Expense representable.
+ *   the `chart-of-accounts` catalog. One a caller STATES must be switched on for
+ *   receivable lines; one the `reason` derives (6900) is not checked (core#177).
  */
 export interface CreditNoteDocLineItem {
   uid: string;
@@ -313,7 +309,7 @@ export interface CreditNoteDocLineItem {
    * line with no catalog product behind it (CN-1012's sole line has no
    * `ItemCode`).
    */
-  source_ledger_account: COARevenueType | null;
+  source_ledger_account: COACodeType | null;
   /**
    * The `tracking-categories` document the credited thing reports under — copied
    * from the invoice line it credits (`InvoiceDocLineItemType.uid_tracking_category`).
@@ -450,7 +446,7 @@ const CreditNoteDocLineItemInner = z.strictObject({
   price: CreditNoteDocItemPriceSchema,
   // The posting pair (ruling 34; the interface docblock).
   ledger_account: COACode,
-  source_ledger_account: COARevenueEnum.nullable(),
+  source_ledger_account: COACode.nullable(),
   uid_tracking_category: FirestoreId.nullable(),
   // The payable pair's spelling (`purchase-bill.ts`), paired-presence refined below.
   // Required, `null` on an unpointed line (ruling 204 Q2, 204c).
@@ -929,7 +925,7 @@ export const CreateCreditNoteInput: z.ZodType<CreateCreditNoteInputType> = z.obj
     path_billing_item: z.array(ItemUid).min(1),
     quantity: z.int().positive(),
     credited_counts: z.array(z.object({ rate_key: RateKey, num: z.int(), den: z.int().positive() })).min(1).optional(),
-    ledger_account: COACode.optional(),
+    ledger_account: ReceivableAccountCode.optional(),
   })).min(1),
   reference: z.string().max(255).nullable().optional(),
   overbilling_of_order: FirestoreId.optional(),

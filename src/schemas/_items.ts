@@ -94,8 +94,7 @@
  */
 import { z } from "zod";
 import { FirestoreId, ItemUid } from "./_uid.ts";
-import { COARevenueEnum, type COARevenueType } from "./common.ts";
-import { COACode, type COACodeType } from "./chart-of-accounts.ts";
+import { COACode, type COACodeType, ReceivableAccountCode } from "./chart-of-accounts.ts";
 import { STATED_TOTAL_GROUP } from "./_line-money.ts";
 
 /**
@@ -319,10 +318,11 @@ export const LINE_TAX_FIELDS: readonly ["uid_tax_class", "uid_tax_class_override
  * fulfillment line carries no price and posts nothing.
  *
  * - `ledger_account` — REQUIRED (owner, 2026-11-07; W2 on the receivable side).
- *   Each side narrows it in place: a receivable line to the revenue accounts
- *   ({@link ReceivableLedgerAccount}), a payable `sale` or `rental` row to allow
- *   the `null` of a kit header ({@link PayableKitLedgerAccount}). Which accounts
- *   a type may name is `SIDE_CONTRACTS[side].posting_class` (`schemas/side.ts`).
+ *   Two arms re-declare it: a receivable line ({@link ReceivableLedgerAccount}),
+ *   and a payable `sale` or `rental` row to allow the `null` of a kit header
+ *   ({@link PayableKitLedgerAccount}). Which accounts a NEW line may name is
+ *   `accountRefusal` (`utils/accounts.ts`): the account's own setting for the
+ *   side, then `SIDE_CONTRACTS[side].posting_class` (`schemas/side.ts`).
  * - `uid_tracking_category` — the `tracking-categories` document the line reports
  *   under. A bare uid with no stored name (owner): core's merge, diff and freeze
  *   compare values whole, so a name copied at a different time would read as an
@@ -344,15 +344,14 @@ export const LedgerPostingCore: {
 };
 
 /**
- * `ledger_account` on an order or invoice line: a revenue account, never `null`.
+ * `ledger_account` on an order or invoice line: any account code, never `null`.
  * The client states it (the product's, or its type's `DEFAULT_REVENUE_ACCOUNTS` entry on a custom line);
  * no server fills it (ruling 205). One instance, re-declared over the shared core
  * on the two receivable grains and pinned by `tests/item-shape-parity.test.ts`.
  *
- * `seed: false`: the type-derived seed is the enum's first member, an account
- * nobody chose.
+ * `seed: false`: the type-derived seed is `0`, which is no account.
  */
-export const ReceivableLedgerAccount: z.ZodType<COARevenueType> = COARevenueEnum.meta({ propagate: true, xero: true, seed: false });
+export const ReceivableLedgerAccount: z.ZodType<COACodeType> = ReceivableAccountCode.meta({ propagate: true, xero: true, seed: false });
 
 /**
  * `ledger_account` on a payable `sale` or `rental` row. `null` marks a `stock_method:

@@ -7,12 +7,12 @@ import {
   substitutionRootZeroPriced,
 } from "../src/utils/fulfillment-items.ts";
 import { catalogComponentAt, retypedLine } from "../src/utils/order-lines.ts";
-import type { COARevenueType, DocLineItemTypeType, PriceFormulaRef } from "../src/schemas/mod.ts";
+import type { COACodeType, DocLineItemTypeType, PriceFormulaRef } from "../src/schemas/mod.ts";
 import { FDW_REF, FIVE_DAY_WEEK, FIXED, FIXED_REF, tier } from "./helpers/formulas.ts";
 
 type RetypeFixture = {
   type: DocLineItemTypeType;
-  ledger_account: COARevenueType;
+  ledger_account: COACodeType;
   price: RetypePriceFixture;
 };
 type RetypePriceFixture = {

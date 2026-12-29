@@ -33,14 +33,17 @@ import {
 /** What will hold the account: a line of one type, or a product's cost rule (`Product.cogs[]`, payable). */
 export type AccountUse = DocLineItemTypeType | "cost_rule";
 
-/** The fields {@link accountRefusal} reads. */
-export type AccountForUse = Pick<
-  ChartOfAccounts,
-  "code" | "name" | "type" | "status" | "system_account" | "receivable" | "payable"
->;
+/**
+ * The fields {@link accountRefusal} reads. The last three are required on a stored
+ * account; they stay optional here because a reader's document is cast, not
+ * parsed, and one that lacks them must be refused rather than read as ordinary.
+ */
+export type AccountForUse =
+  & Pick<ChartOfAccounts, "code" | "name" | "type" | "status">
+  & Partial<Pick<ChartOfAccounts, "system_account" | "receivable" | "payable">>;
 
 /** The two settings, as a new account starts with them. */
-export type AccountSides = Required<Pick<ChartOfAccounts, "receivable" | "payable">>;
+export type AccountSides = Pick<ChartOfAccounts, "receivable" | "payable">;
 
 /** The accounts a Buy may post to. Still a fixed list: which asset a unit lands on is a posting rule, not a setting. */
 const BUY_CODES: readonly number[] = [...COA_ASSET_CODES, ...COA_EXPENSED_ASSET_CODES];

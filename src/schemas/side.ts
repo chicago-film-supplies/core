@@ -118,15 +118,17 @@ export const SHARED_LINE_TYPES: readonly ["sale", "rental", "service", "replacem
 export type SharedLineType = typeof SHARED_LINE_TYPES[number];
 
 /**
- * Which accounts a line of one type may post to (its `ledger_account`):
+ * What a line of one type posts to (its `ledger_account`), BESIDE the account's
+ * own `receivable` / `payable` setting (`accountRefusal`, `utils/accounts.ts`):
  *
- * - `revenue` — `COA_REVENUE_CODES` (the receivable side);
  * - `asset_or_expensed` — `COA_ASSET_CODES` plus the temporary
  *   `COA_EXPENSED_ASSET_CODES` (a payable `sale`);
- * - `cost` — `COA_COST_CODES` (a payable `rental`);
- * - `any` — any `COACode` (freight, a fee, a supplier's lost-unit charge).
+ * - `cost` — an account of `type` "Direct Costs" (a payable `rental`). A schema
+ *   cannot see an account's type, so only `accountRefusal` holds it;
+ * - `any` — the setting alone (every receivable line; a payable freight, fee or
+ *   lost-unit charge).
  */
-export type PostingClass = "revenue" | "asset_or_expensed" | "cost" | "any";
+export type PostingClass = "asset_or_expensed" | "cost" | "any";
 
 /**
  * Whether a line of one type moves custody on its side. On the payable side a
@@ -177,12 +179,11 @@ export interface SideContract {
   /** The operator-facing name of each shared line type on this side. */
   line_labels: Readonly<Record<SharedLineType, string>>;
   /**
-   * What each shared line type may post to, per posting role (F14 item 7). The
-   * role decides on the receivable side: an initiator or billing line posts to
-   * revenue, while a credit line may post away from the revenue it reverses (a
-   * bad-debt note to 6900), so it takes any account and records the revenue it
-   * reverses as `source_ledger_account`. A supplier credit posts to the account
-   * of the line it credits, so the payable credit class is the billing class.
+   * What each shared line type may post to, per posting role (F14 item 7). A
+   * receivable line is `any` on every role. A receivable CREDIT may also post
+   * away from the revenue it reverses (a bad-debt note to 6900), so it records
+   * that revenue as `source_ledger_account`. A supplier credit posts to the
+   * account of the line it credits, so its class is the billing class.
    */
   posting_class: Readonly<Record<PostingRole, Readonly<Record<SharedLineType, PostingClass>>>>;
   /** Whether each shared line type moves custody. */
@@ -336,8 +337,8 @@ export const SIDE_CONTRACTS: Readonly<Record<Side, SideContract>> = {
   receivable: {
     line_labels: { sale: "Sale", rental: "Rental", service: "Service", replacement: "Replacement" },
     posting_class: {
-      initiator: { sale: "revenue", rental: "revenue", service: "revenue", replacement: "revenue" },
-      billing: { sale: "revenue", rental: "revenue", service: "revenue", replacement: "revenue" },
+      initiator: { sale: "any", rental: "any", service: "any", replacement: "any" },
+      billing: { sale: "any", rental: "any", service: "any", replacement: "any" },
       credit: { sale: "any", rental: "any", service: "any", replacement: "any" },
     },
     custody: { sale: "custody", rental: "custody", service: "custody", replacement: "none" },

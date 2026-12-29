@@ -5,6 +5,7 @@ import { z } from "zod";
 import { FirestoreId, isProductShapedUid, ItemUid, ThreadId, XeroId } from "./_uid.ts";
 import { chicagoInstant, toChicagoYmd as toChicagoYmdForSchema } from "./_datetime.ts";
 import { DestinationDividerArm, GroupDividerArm } from "./_dividers.ts";
+import { type COACodeType, ReceivableAccountCode } from "./chart-of-accounts.ts";
 import { LineItemCore, LedgerPostingCore, ReceivableLedgerAccount, LineTaxCore } from "./_items.ts";
 import { UnitSet } from "./unit.ts";
 import { type BookingBreakdown, breakdownObjectSchema } from "./_breakdown.ts";
@@ -23,8 +24,6 @@ import {
   checkItemPriceFormula,
   checkLinePrice,
   checkLinePriceInput,
-  COARevenueEnum,
-  type COARevenueType,
   DOC_LINE_ITEM_TYPES,
   type DocLineItemTypeType,
   FirestoreTimestamp,
@@ -2026,7 +2025,7 @@ export interface OrderItemLineType {
    * from its type's `DEFAULT_REVENUE_ACCOUNTS` entry); no server fills it (ruling 205). Clearing
    * it is refused (`account_required`, `utils/line-edit.ts`).
    */
-  ledger_account: COARevenueType;
+  ledger_account: COACodeType;
   /** @see `OrderDocLineItemType.uid_tracking_category` — set/clear exactly as `ledger_account`. */
   uid_tracking_category: string | null;
   /** @see `OrderDocLineItemType.uid_tax_class_override` — operator-authored, so it is accepted here. */
@@ -2064,7 +2063,7 @@ const OrderItemLineInner = z.object({
   quantity_per_parent: z.number().min(0).nullable(),
   order_number: z.int().nullable(),
   uid_order: FirestoreId.nullable(),
-  ledger_account: COARevenueEnum,
+  ledger_account: ReceivableAccountCode,
   uid_tracking_category: FirestoreId.nullable(),
   uid_tax_class_override: FirestoreId.nullable(),
   exchanged_for: ExchangedForList,
@@ -2555,7 +2554,7 @@ export interface OrderDocLineItemType {
    * priced grains and makes it propagate order → invoice. Every stored order line
    * states it since the 2026-10-28 migration; `null` on a custom line.
    */
-  ledger_account: COARevenueType;
+  ledger_account: COACodeType;
   /**
    * The `tracking-categories` document this line reports under — **a bare uid,
    * with no stored name** (see `LedgerPostingCore`). Starts at the product's

@@ -91,14 +91,13 @@ import {
 import { closestAncestor, mapPathsAcrossRebuild, pairItemsAcrossRebuild, type PathedItem } from "./item-pairing.ts";
 import { interleaveStoredOnlyRows } from "./stored-only-rows.ts";
 import { adoptSourceUnits, asPartOfSource, followStatedParts, type PartSourceLike, requantifyPart } from "./price-document.ts";
-import type { COACodeType, COARevenueType, DocDestinationType, InvoiceDocDestinationType, InvoiceDocItemPriceType, InvoiceDocItemType, InvoiceDocLineItemType, InvoiceDocTotalsType, InvoiceStatusType, JurisdictionType, OrderDocDatesType, InvoiceDocDestinationItemType, SettlementReasonType, SettlementTypeType, SubstitutedForEntryType, PurchaseCreditStatusType } from "../schemas/mod.ts";
+import type { COACodeType, DocDestinationType, InvoiceDocDestinationType, InvoiceDocItemPriceType, InvoiceDocItemType, InvoiceDocLineItemType, InvoiceDocTotalsType, InvoiceStatusType, JurisdictionType, OrderDocDatesType, InvoiceDocDestinationItemType, SettlementReasonType, SettlementTypeType, SubstitutedForEntryType, PurchaseCreditStatusType } from "../schemas/mod.ts";
 import { fitOutOfServiceEntries } from "./replacements.ts";
 import {
   billingIsLive,
   billingIsOwed,
   billingOnAccount,
   billsOutOfService,
-  COA_REVENUE_CODES,
   creditIsLive,
   type OutOfServiceEntryType,
   getSettlementMultiplier,
@@ -1025,16 +1024,17 @@ export function pickLineTaxFields(
  * The `LEDGER_POSTING_FIELDS` a receivable line carries, for a projection onto
  * another grain. Both keys are always stated: the comparator compares KEY SETS,
  * so a key whose presence depended on its value would read as a difference.
+ *
+ * @throws Error when the line states no account.
  */
 export function pickLinePostingFields(
   item: { uid: string; ledger_account?: COACodeType | null; uid_tracking_category?: string | null },
-): { ledger_account: COARevenueType; uid_tracking_category: string | null } {
-  const account = COA_REVENUE_CODES.find((code) => code === item.ledger_account);
-  if (account === undefined) {
-    throw new Error(`Line ${item.uid} posts to ${item.ledger_account ?? "no account"}; a receivable line states a revenue account`);
+): { ledger_account: COACodeType; uid_tracking_category: string | null } {
+  if (item.ledger_account == null) {
+    throw new Error(`Line ${item.uid} states no ledger_account; a receivable line posts to an account`);
   }
   return {
-    ledger_account: account,
+    ledger_account: item.ledger_account,
     uid_tracking_category: item.uid_tracking_category ?? null,
   };
 }

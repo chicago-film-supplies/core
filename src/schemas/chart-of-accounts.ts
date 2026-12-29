@@ -11,10 +11,11 @@
  *
  * So `code` is now a plain positive integer and **membership is a lookup in this
  * collection**, refreshed by `api-cloudrun/scripts/reconcile-chart-of-accounts.ts`.
- * That kills four of the five hand-maintained copies of the account list; the
- * fifth, `COA_REVENUE_CODES` in `schemas/common.ts`, is deliberately kept because it is a
- * *policy* subset (what a product or an invoice line may be coded to), not a
- * catalog.
+ * No account list lives in this package except the two a Buy posts to
+ * (`COA_ASSET_CODES` and `COA_EXPENSED_ASSET_CODES`, `schemas/common.ts`): which
+ * accounts a line, a product or a cost rule may use is each account's own
+ * `receivable` / `payable`, set by an operator and read by `accountRefusal`
+ * (`@cfs/core/utils/accounts`, core#177).
  *
  * ## Why `code` stays an integer even though Xero's is a nullable string
  *
@@ -77,6 +78,19 @@ export type COACodeType = number;
 
 /** Zod schema for COACode. */
 export const COACode: z.ZodType<COACodeType> = z.int().min(1).max(99999);
+/**
+ * {@link COACode} on a receivable line, a product or their inputs. The text
+ * reaches MCP and OpenAPI, where the list of codes used to be; the API checks the
+ * setting, because a schema cannot read the collection.
+ */
+export const ReceivableAccountCode: z.ZodType<COACodeType> = COACode.meta({
+  description: "The code of an account with `receivable` true; see db_chart_of_accounts_query.",
+});
+/** {@link COACode} on a payable line input or a cost rule. See {@link ReceivableAccountCode}. */
+export const PayableAccountCode: z.ZodType<COACodeType> = COACode.meta({
+  description: "The code of an account with `payable` true; see db_chart_of_accounts_query. A purchased item, a subrent " +
+    "and a cost rule each take only some of them, and the refusal says which.",
+});
 /** Zod schema for COAType. */
 export const COAType: z.ZodType<COATypeType> = z.enum(COA_TYPES);
 /** Zod schema for COAClass. */
@@ -122,22 +136,17 @@ export interface ChartOfAccounts {
    * here. An operator's setting, not Xero's: the account sync states it once,
    * on a new account (`initialSides`, `@cfs/core/utils/accounts`), and never
    * overwrites it. `accountRefusal` there is the rule that reads it.
-   *
-   * **Absent means NOT YET STATED, and refuses.** Optional until every stored
-   * account states it (core#177).
    */
-  receivable?: boolean;
+  receivable: boolean;
   /** Whether a payable line (a purchase, a bill, a supplier credit) or a cost rule may post here. See {@link receivable}. */
-  payable?: boolean;
+  payable: boolean;
   /**
    * Xero's `SystemAccount` (`DEBTORS`, `CREDITORS`, `ROUNDING`, …): an account
    * Xero posts to itself, which no line may be coded to. `null` on an ordinary
    * account. A string, not an enum: the value is Xero's to add to, and only its
    * presence decides anything.
-   *
-   * **Absent means NOT YET MIRRORED, never "ordinary".**
    */
-  system_account?: string | null;
+  system_account: string | null;
   description?: string;
   version: number;
   created_by: ActorRefType;
@@ -156,9 +165,9 @@ export const ChartOfAccountsSchema: z.ZodType<ChartOfAccounts> = z.strictObject(
   status: COAStatus.meta({ column: true, label: "Status" }),
   xero_id: XeroId.nullable(),
   enable_payments: z.boolean().optional().meta({ column: true, label: "Takes Payments" }),
-  receivable: z.boolean().optional().meta({ column: true, label: "Receivable" }),
-  payable: z.boolean().optional().meta({ column: true, label: "Payable" }),
-  system_account: z.string().min(1).nullable().optional(),
+  receivable: z.boolean().meta({ column: true, label: "Receivable" }),
+  payable: z.boolean().meta({ column: true, label: "Payable" }),
+  system_account: z.string().min(1).nullable(),
   description: z.string().optional(),
   // `default_tax_profile` was removed here (api-cloudrun#435). It had one
   // writer (`scripts/reconcile-chart-of-accounts.ts`) and **zero readers**, was

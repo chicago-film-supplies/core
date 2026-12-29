@@ -237,9 +237,6 @@ const NULLABLE_OPTIONAL: ReadonlyMap<string, Reason> = new Map([
   ["invoices.counterparty.jurisdiction_claim", "mid-expand"],
   ["orders.counterparty.jurisdiction_claim", "mid-expand"],
   ["organizations.jurisdiction_claim", "mid-expand"],
-  // core#177: absent = not yet mirrored from Xero, null = an ordinary account.
-  // Tighten to bare `.nullable()` once every stored account states it.
-  ["chart-of-accounts.system_account", "mid-expand"],
   // Tax classes (api-cloudrun#993) — expand step. Line `uid_tax_class` has been
   // contracted to required (both grains); the override and the product-side
   // fields are still in transit.
