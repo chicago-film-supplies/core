@@ -97,6 +97,17 @@ Deno.test("MACHINE_PERMISSIONS is a subset of the catalog with no repeats, and n
   assertEquals(new Set(MACHINE_PERMISSIONS).size, MACHINE_PERMISSIONS.length);
 });
 
+Deno.test("a machine-only delete sits in a namespace people use, and no person may hold it", () => {
+  for (const p of ["bookings.delete", "threads.delete", "destinations.delete"]) assertEquals(isMachinePermission(p), true, p);
+  for (const p of ["cards.delete", "bookings.update", "destinations.update"]) assertEquals(isMachinePermission(p), false, p);
+});
+
+Deno.test("the permissions that covered several collections are gone", () => {
+  for (const p of ["projections.update", "orders.reprice", "syncState.update", "templates.syncComments"]) {
+    assertEquals(isPermission(p), false, p);
+  }
+});
+
 Deno.test("a void or an account setting is not machine-only: a person may hold it", () => {
   for (const p of ["invoices.void", "bills.void", "chartOfAccounts.update", "orders.read", "xero.read"]) {
     assertEquals(isPermission(p), true, p);

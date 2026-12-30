@@ -47,8 +47,9 @@ export const PERMISSIONS = [
   "invoices.read",
   "invoices.update",
   "invoices.delete",
-  // Voiding alone, for the work that voids without editing: a cancelled order, a
-  // void made in Xero. A person's void still rides on `invoices.update`.
+  // Voiding alone: asked of a person on the void route, as `creditNotes.void` is,
+  // and held by the work that voids without editing (a cancelled order, a void
+  // made in Xero).
   "invoices.void",
   "invoices.search",
 
@@ -211,9 +212,10 @@ export const PERMISSIONS = [
   // ⚠️ **The FIRST write verb on this collection, and it is narrow on purpose.**
   // A destination is created only as a side effect of an order write
   // (`findOrCreateDestination` is a global address-book dedupe), so there is no
-  // `destinations.create` and no `destinations.delete` — the merge verb is an
-  // operator SCRIPT, not a route. This one covers the re-parent: hanging a unit
-  // under a property, or returning it to the root.
+  // `destinations.create`. `destinations.delete` is machine-only (below): a merge
+  // removes the destination nothing names any more, and nobody deletes one by
+  // hand. This one covers the merge and the re-parent: hanging a unit under a
+  // property, or returning it to the root.
   "destinations.update",
   "ledgers.read",
   "fulfillment.read",
@@ -244,8 +246,8 @@ export const PERMISSIONS = [
   // became `receipts.update`, `bill` became `bills.*` / `supplierCredits.*`.
   // The billing role: a supplier bill. Its own grant, not `purchases.read`:
   // a bill carries money, and the warehouse reads purchases without it
-  // (ruling 158). For a person, `update` covers edit, void and the Xero push,
-  // as `invoices.update` does.
+  // (ruling 158). `update` covers the edit and the Xero push, as
+  // `invoices.update` does; voiding is `bills.void`.
   "bills.create",
   "bills.read",
   "bills.update",
@@ -386,37 +388,48 @@ export const PERMISSIONS = [
   // ── Machine-only: {@link MACHINE_PERMISSIONS} ──
   //
   // What the system does for itself, held by bots and by a request's own server
-  // work, never by a person (api-cloudrun#1408). One that opens a single
-  // collection takes that collection's name; one that covers a job or an outside
-  // system names the work.
+  // work, never by a person (api-cloudrun#1408).
+  //
+  // Each is ONE act on ONE kind of document, or on one outside system. A role is
+  // the bundle; a permission never is. What each opens, deletes included, is the
+  // API's table (`api-cloudrun/src/lib/accessMap.ts`).
+  //
+  // `projections.update`, `orders.reprice`, `syncState.update` and
+  // `templates.syncComments` were retired for breaking that rule: a machine now
+  // holds the document's own permission (`orders.update`, `comments.update`), or
+  // `xeroSync.update` / `trelloLookup.update` for the bookkeeping.
   "activities.create",
+  // A booking whose line went away, on either ladder. Nobody deletes one by hand.
+  "bookings.delete",
   "cacheGeocodes.update",
   "counters.allocate",
+  // A merged destination nothing names any more.
+  "destinations.delete",
   "feedEntries.create",
   "ledgers.update",
   // An order's own subcollections (`orders/documents`, `orders/task-leases`),
   // which `orders.update` does not open.
   "orderDocuments.update",
-  // Recomputing a stored price: a narrower act than editing the order.
-  "orders.reprice",
-  // The copies derived from other documents: roll-ups, snapshots, mirrors.
-  // Moving stock is `ledgers.update` (with `unit-rosters`), not this.
-  "projections.update",
   "settings.read",
   "stock.update",
-  // Bookkeeping for the outside syncs: `xero-budget`, `invoices/xero-sync`,
-  // `orders/xero-sync`, `purchase-bills/xero-sync`, `trello-lookup`, `pulse`.
-  "syncState.update",
   "templates.publish",
-  "templates.syncComments",
+  // The thread of a card or role that was deleted, or of a contact or
+  // organization merged away.
+  "threads.delete",
+  "trelloLookup.update",
   "typesenseSync.update",
   "webhooks.update",
+  "webshopProducts.update",
+  // What was last sent to Xero: the `xero-sync` record under each document.
+  "xeroSync.update",
   // Signing a person in; reading the Xero and Gmail tokens; replacing them.
   // After these, one per outside system, checked in that system's own client.
   "credentials.signIn",
   "credentials.use",
   "credentials.refresh",
   "calendar.push",
+  // The dev project's database, which prod's documents are copied into.
+  "devReplica.push",
   "email.send",
   "files.update",
   "mail.process",
@@ -545,24 +558,27 @@ export type ParsedRolePermission =
  */
 export const MACHINE_PERMISSIONS: readonly [
   "activities.create",
+  "bookings.delete",
   "cacheGeocodes.update",
   "counters.allocate",
+  "destinations.delete",
   "feedEntries.create",
   "ledgers.update",
   "orderDocuments.update",
-  "orders.reprice",
-  "projections.update",
   "settings.read",
   "stock.update",
-  "syncState.update",
   "templates.publish",
-  "templates.syncComments",
+  "threads.delete",
+  "trelloLookup.update",
   "typesenseSync.update",
   "webhooks.update",
+  "webshopProducts.update",
+  "xeroSync.update",
   "credentials.signIn",
   "credentials.use",
   "credentials.refresh",
   "calendar.push",
+  "devReplica.push",
   "email.send",
   "files.update",
   "mail.process",
@@ -570,24 +586,27 @@ export const MACHINE_PERMISSIONS: readonly [
   "xero.push",
 ] = [
   "activities.create",
+  "bookings.delete",
   "cacheGeocodes.update",
   "counters.allocate",
+  "destinations.delete",
   "feedEntries.create",
   "ledgers.update",
   "orderDocuments.update",
-  "orders.reprice",
-  "projections.update",
   "settings.read",
   "stock.update",
-  "syncState.update",
   "templates.publish",
-  "templates.syncComments",
+  "threads.delete",
+  "trelloLookup.update",
   "typesenseSync.update",
   "webhooks.update",
+  "webshopProducts.update",
+  "xeroSync.update",
   "credentials.signIn",
   "credentials.use",
   "credentials.refresh",
   "calendar.push",
+  "devReplica.push",
   "email.send",
   "files.update",
   "mail.process",

@@ -17,6 +17,9 @@ export const ACCESS_CONTROL_EVENT_MSGS = [
   "role_create_conflict",
   "role_created",
   "role_invalid_permission",
+  // Somebody holds a role that has no document, so it grants them nothing
+  // (`role_name`, `uid_user`).
+  "role_missing",
   "role_permission_unknown",
   "role_schema_invalid",
   "role_deleted",
@@ -68,10 +71,14 @@ export interface AccessControlEventLogRecord {
   actor_kind?: string;
   /** The route, job or tool whose declaration did not cover the call: `POST /orders`, `db_orders_query`. */
   caller?: string;
-  /** The Firestore collection the call named, subcollections as `orders/documents`. */
+  /**
+   * What the call named: a Firestore collection, subcollections as
+   * `orders/documents`; an outside system's permission; or, for a `start`, the
+   * job's path.
+   */
   collection?: string;
-  /** Whether that call read or wrote it. */
-  access?: "read" | "write";
+  /** What that call did to it. `start` is queueing a job. */
+  access?: "read" | "write" | "delete" | "start";
   /** Role rename: the name being moved away from. */
   role_name_old?: string;
   /** Role rename: the name being moved to. */
@@ -89,7 +96,7 @@ export interface AccessControlEventLogRecord {
    * arm types it, not `TransactionId`.
    */
   transaction?: string;
-  /** `access_changed`: the person whose access changed — the SUBJECT, not the actor. */
+  /** `access_changed`, `role_missing`: the person whose access it is — the SUBJECT, not the actor. */
   uid_user?: string;
   /** `access_changed`: that person's contact. */
   uid_contact?: string;
@@ -123,7 +130,7 @@ export const AccessControlEventLogRecordSchema: z.ZodType<AccessControlEventLogR
   actor_kind: z.string().optional(),
   caller: z.string().optional(),
   collection: z.string().optional(),
-  access: z.enum(["read", "write"]).optional(),
+  access: z.enum(["read", "write", "delete", "start"]).optional(),
   transaction: z.string().optional(),
   uid_user: z.string().optional().meta({ pii: "none" }),
   uid_contact: z.string().optional().meta({ pii: "none" }),
