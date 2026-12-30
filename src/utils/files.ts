@@ -26,8 +26,9 @@ import {
   isUploadedKind,
   ROW_ACCESS,
   type RowAccessKey,
+  statementScopeNodes,
 } from "../schemas/mod.ts";
-import { accessibleToOf } from "./access.ts";
+import { accessibleToOf, type ReaderScope } from "./access.ts";
 import { isSourceHashStale } from "./contentHash.ts";
 import { schemaPairFields, type SharedField } from "./shared-fields.ts";
 
@@ -149,8 +150,6 @@ function customerRule(file: FileScopeInput): RowAccessKey | null {
   if (file.deleted_at !== null || file.failure !== null) return null;
   const kind = fileKindOf(file);
   if ((isUploadedKind(kind) || isFileOutputKind(kind)) && !file.shared_with_customer) return null;
-  // It bills projects its reader may not have been granted.
-  if (file.recipe?.kind === "statement" && file.recipe.request.subtree) return null;
   return accessOf(fileContext(file)).customer;
 }
 
@@ -159,7 +158,7 @@ function customerRule(file: FileScopeInput): RowAccessKey | null {
  * for a session file, the root otherwise.
  *
  * ⚠️ `null` means there is nothing to READ, not that the scope is null: a
- * statement's is worked out from its own path. Call {@link fileCustomerScope}
+ * statement's is worked out from its own path and recipe. Call {@link fileCustomerScope}
  * with `null` either way.
  */
 export function fileScopeSource(file: FileScopeInput): { collection: string; uid: string } | null {
@@ -177,9 +176,9 @@ export function fileScopeSource(file: FileScopeInput): { collection: string; uid
  *
  * - A rendered document follows its root. An upload, and an image made from one,
  *   needs `shared_with_customer` too.
- * - A statement is read at the organization it hangs from, whatever `source` is:
- *   a merge may delete that organization, and what was sent does not change. One
- *   over a subtree is staff-only.
+ * - A statement is read at the organization it hangs from, or by holding EVERY
+ *   organization its recipe counts. `source` is not read: a merge may delete that
+ *   organization, and what was sent does not change.
  * - 🔴 **Fails closed**: `null` when a `source` it needs is missing, is another
  *   document, or names nobody; and for a deleted or failed file.
  */
@@ -195,7 +194,31 @@ export function fileCustomerScope(file: FileScopeInput, source: object | null): 
   const node = access.nodes[permission]?.[0] ?? null;
   // Sorted, so recomputing an unchanged scope gives an equal value.
   const contacts = [...access.contacts].sort();
-  return node === null && contacts.length === 0 ? null : { permission, node, contacts };
+  if (node === null && contacts.length === 0) return null;
+  const all_nodes = file.recipe?.kind === "statement" ? statementScopeNodes(file.recipe, fileRoot(file).uid) : [];
+  return { permission, node, all_nodes, contacts };
+}
+
+/**
+ * May this reader open the file as a CUSTOMER? The in-memory twin of the rule
+ * `customer_scope` is stored for:
+ *
+ * - they hold its permission at its `node`;
+ * - or, on a statement, at every one of `all_nodes`. Their grants may come from
+ *   different roles: `reader.nodes` is what they hold altogether;
+ * - or they are one of its `contacts`.
+ *
+ * A grant reaches the node it was given at and nothing under it. What a reader
+ * holds GLOBALLY is not looked at: that is staff's, and staff open a file through
+ * {@link filePermissions}.
+ */
+export function customerMayReadFile(scope: FileCustomerScope | null, reader: ReaderScope): boolean {
+  if (scope === null) return false;
+  const held = reader.nodes[scope.permission] ?? [];
+  if (scope.node !== null && held.includes(scope.node)) return true;
+  // 🔴 "Every one of none" is true, and an empty list must open nothing.
+  if (scope.all_nodes.length > 0 && scope.all_nodes.every((uid) => held.includes(uid))) return true;
+  return reader.contact !== null && scope.contacts.includes(reader.contact);
 }
 
 // ── After a delete ──────────────────────────────────────────────────

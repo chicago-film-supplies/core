@@ -1750,6 +1750,7 @@ export {
   isUploadedKind,
   numberedFileUid,
   parseNumberedFileUid,
+  statementScopeNodes,
   StoredFileSchema,
   type CropRecipe,
   type DocumentRecipeCore,

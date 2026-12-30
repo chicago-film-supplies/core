@@ -600,6 +600,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // document it renders is the record the file hangs from.
   files: [
     "computeFilePath",
+    "customerMayReadFile",
     "fileContext",
     "fileCopySharedFields",
     "fileCustomerScope",

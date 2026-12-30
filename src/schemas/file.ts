@@ -250,6 +250,12 @@ export interface StatementRecipe extends DocumentRecipeCore {
   number: number;
   /** What was asked for. */
   request: StatementRequestSnapshot;
+  /**
+   * Every organization node whose invoices or settlements count toward ANY number
+   * on the statement, a balance brought forward included. Sorted and unique, and
+   * frozen: it says what this page added up. `[]` means none, or not known.
+   */
+  uid_organizations: string[];
   /** The organization's chain as the page printed it. Frozen: a re-parent does not rewrite it. */
   organization_path: OrgPathNodeType[];
   /** The closing balance the page printed. */
@@ -318,6 +324,18 @@ const imageRecipe = {
 const Sequence = z.int().min(1);
 const Pipeline = z.string().min(1).max(100);
 
+const sameList = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((value, i) => value === b[i]);
+
+/**
+ * A statement's `customer_scope.all_nodes`: the organizations it counts, or `[]`
+ * when the one it hangs from is among them. Whoever holds them all then holds that
+ * one, which opens the statement by itself.
+ */
+export function statementScopeNodes(recipe: Pick<StatementRecipe, "uid_organizations">, uidRoot: string): string[] {
+  return recipe.uid_organizations.includes(uidRoot) ? [] : [...recipe.uid_organizations];
+}
+
 /** Zod schema for {@link FileRecipe}. */
 export const FileRecipeSchema: z.ZodType<FileRecipe> = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("quote"), sequence: Sequence, ...documentRecipe, source_hash: z.string().min(1) }),
@@ -329,6 +347,7 @@ export const FileRecipeSchema: z.ZodType<FileRecipe> = z.discriminatedUnion("kin
     source_hash: z.null(),
     number: z.int().min(1),
     request: StatementRequestSnapshotSchema,
+    uid_organizations: z.array(FirestoreId),
     organization_path: z.array(OrgPathNode).min(1).max(3),
     closing_balance_cents: z.int(),
   }),
@@ -344,6 +363,9 @@ export const FileRecipeSchema: z.ZodType<FileRecipe> = z.discriminatedUnion("kin
     params: z.strictObject({ pipeline: Pipeline, uid_cutout: FirestoreId.nullable() }),
   }),
 ]).superRefine((recipe, ctx) => {
+  if (recipe.kind === "statement" && !sameList(recipe.uid_organizations, [...new Set(recipe.uid_organizations)].sort())) {
+    ctx.addIssue({ code: "custom", path: ["uid_organizations"], message: "uid_organizations must be sorted, each once" });
+  }
   const rendered = recipe.params_context?.uid_template_version ?? null;
   if (recipe.template_version !== rendered) {
     ctx.addIssue({
@@ -518,13 +540,22 @@ export const FileImageSchema: z.ZodType<FileImage> = z.strictObject({
 
 /**
  * Who among customers may read this file, flat so a Firestore rule can test it
- * with no lookup: whoever holds `permission` at `node`, and each of `contacts`
- * as themselves. Produced only by `fileCustomerScope` (`utils/files.ts`).
+ * with no lookup: whoever holds `permission` at `node`, or at EVERY one of
+ * `all_nodes`, and each of `contacts` as themselves. Produced only by
+ * `fileCustomerScope`, and read by `customerMayReadFile` (`utils/files.ts`).
  */
 export interface FileCustomerScope {
   permission: OrganizationPermission;
   /** The root's own organization node, or `null` when it names none. */
   node: string | null;
+  /**
+   * On a statement, the organizations it counts: holding them all shows every
+   * invoice on it, so it opens the statement too. `[]` on every other file.
+   *
+   * 🔴 **`[]` grants nothing.** "Every one of none" is true, so a reader must test
+   * for the empty list first.
+   */
+  all_nodes: string[];
   contacts: string[];
 }
 
@@ -532,6 +563,7 @@ export interface FileCustomerScope {
 export const FileCustomerScopeSchema: z.ZodType<FileCustomerScope> = z.strictObject({
   permission: z.enum(["orders.read", "fulfillment.read", "invoices.read"]),
   node: FirestoreId.nullable(),
+  all_nodes: z.array(FirestoreId),
   contacts: z.array(FirestoreId),
 }).refine((scope) => scope.node !== null || scope.contacts.length > 0, {
   message: "a scope that reaches nobody is null",
@@ -709,11 +741,18 @@ function checkFileSharing(doc: FileDoc, root: FileRootNode, kind: FileRecordKind
   } else if (ROW_ACCESS[customer].own === "none" && scope.contacts.length > 0) {
     issue(["customer_scope", "contacts"], "nobody reads this file as themselves");
   }
-  if (doc.recipe?.kind === "statement") {
-    if (doc.recipe.request.subtree) {
-      issue(["customer_scope"], "a statement over a subtree is staff-only: it bills projects its reader may not be granted");
-    }
-    if (scope.node !== root.uid) issue(["customer_scope", "node"], "a statement is read at the organization it hangs from");
+  const statement = doc.recipe?.kind === "statement" ? doc.recipe : null;
+  if (statement !== null && scope.node !== root.uid) {
+    issue(["customer_scope", "node"], "a statement is read at the organization it hangs from");
+  }
+  const allNodes = statement === null ? [] : statementScopeNodes(statement, root.uid);
+  if (!sameList(scope.all_nodes, allNodes)) {
+    issue(
+      ["customer_scope", "all_nodes"],
+      statement === null
+        ? "only a statement is read by holding several organizations"
+        : "all_nodes must be the organizations the statement counts, and empty when its own is one of them",
+    );
   }
   if (!followsRoot && !doc.shared_with_customer) issue(["customer_scope"], "an unshared upload is staff-only");
   if (doc.deleted_at !== null) issue(["customer_scope"], "a deleted file is staff-only");

@@ -2961,8 +2961,8 @@
         {
           "kind": "interface",
           "name": "FileCustomerScope",
-          "declaration": "interface FileCustomerScope {\n  permission: OrganizationPermission;\n  node: string | null;\n  contacts: string[];\n}",
-          "doc": "Who among customers may read this file, flat so a Firestore rule can test it\nwith no lookup: whoever holds `permission` at `node`, and each of `contacts`\nas themselves. Produced only by `fileCustomerScope` (`utils/files.ts`)."
+          "declaration": "interface FileCustomerScope {\n  permission: OrganizationPermission;\n  node: string | null;\n  all_nodes: string[];\n  contacts: string[];\n}",
+          "doc": "Who among customers may read this file, flat so a Firestore rule can test it\nwith no lookup: whoever holds `permission` at `node`, or at EVERY one of\n`all_nodes`, and each of `contacts` as themselves. Produced only by\n`fileCustomerScope`, and read by `customerMayReadFile` (`utils/files.ts`)."
         },
         {
           "kind": "variable",
@@ -7689,7 +7689,7 @@
         {
           "kind": "interface",
           "name": "StatementRecipe",
-          "declaration": "interface StatementRecipe {\n  kind: \"statement\";\n  sequence: number;\n  source_hash: null;\n  number: number;\n  request: StatementRequestSnapshot;\n  organization_path: OrgPathNodeType[];\n  closing_balance_cents: number;\n}",
+          "declaration": "interface StatementRecipe {\n  kind: \"statement\";\n  sequence: number;\n  source_hash: null;\n  number: number;\n  request: StatementRequestSnapshot;\n  uid_organizations: string[];\n  organization_path: OrgPathNodeType[];\n  closing_balance_cents: number;\n}",
           "doc": "A saved organization statement.\n\n🔴 **It cannot be rendered again**: it folds a journal that has moved since, so\nthis is the only record of what the customer was sent. That is why it carries\nwhat it said ({@link request}, {@link closing_balance_cents}) and why it has no\n`source_hash` to go stale against."
         },
         {
@@ -11152,6 +11152,14 @@
           "name": "statementFileKey",
           "signature": "statementFileKey(uuid: string): string",
           "doc": "The key of a saved organization statement.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "statementScopeNodes",
+          "signature": "statementScopeNodes(recipe: Pick<StatementRecipe, \"uid_organizations\">, uidRoot: string): string[]",
+          "doc": "A statement's `customer_scope.all_nodes`: the organizations it counts, or `[]`\nwhen the one it hangs from is among them. Whoever holds them all then holds that\none, which opens the statement by itself.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -20318,8 +20326,8 @@
         {
           "kind": "interface",
           "name": "FileCustomerScope",
-          "declaration": "interface FileCustomerScope {\n  permission: OrganizationPermission;\n  node: string | null;\n  contacts: string[];\n}",
-          "doc": "Who among customers may read this file, flat so a Firestore rule can test it\nwith no lookup: whoever holds `permission` at `node`, and each of `contacts`\nas themselves. Produced only by `fileCustomerScope` (`utils/files.ts`)."
+          "declaration": "interface FileCustomerScope {\n  permission: OrganizationPermission;\n  node: string | null;\n  all_nodes: string[];\n  contacts: string[];\n}",
+          "doc": "Who among customers may read this file, flat so a Firestore rule can test it\nwith no lookup: whoever holds `permission` at `node`, or at EVERY one of\n`all_nodes`, and each of `contacts` as themselves. Produced only by\n`fileCustomerScope`, and read by `customerMayReadFile` (`utils/files.ts`)."
         },
         {
           "kind": "variable",
@@ -20558,7 +20566,7 @@
         {
           "kind": "interface",
           "name": "StatementRecipe",
-          "declaration": "interface StatementRecipe {\n  kind: \"statement\";\n  sequence: number;\n  source_hash: null;\n  number: number;\n  request: StatementRequestSnapshot;\n  organization_path: OrgPathNodeType[];\n  closing_balance_cents: number;\n}",
+          "declaration": "interface StatementRecipe {\n  kind: \"statement\";\n  sequence: number;\n  source_hash: null;\n  number: number;\n  request: StatementRequestSnapshot;\n  uid_organizations: string[];\n  organization_path: OrgPathNodeType[];\n  closing_balance_cents: number;\n}",
           "doc": "A saved organization statement.\n\n🔴 **It cannot be rendered again**: it folds a journal that has moved since, so\nthis is the only record of what the customer was sent. That is why it carries\nwhat it said ({@link request}, {@link closing_balance_cents}) and why it has no\n`source_hash` to go stale against."
         },
         {
@@ -20618,6 +20626,14 @@
           "name": "parseNumberedFileUid",
           "signature": "parseNumberedFileUid(uid: string): NumberedFile | null",
           "doc": "Read a numbered file's uid back, or `null` when it is any other uid.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "statementScopeNodes",
+          "signature": "statementScopeNodes(recipe: Pick<StatementRecipe, \"uid_organizations\">, uidRoot: string): string[]",
+          "doc": "A statement's `customer_scope.all_nodes`: the organizations it counts, or `[]`\nwhen the one it hangs from is among them. Whoever holds them all then holds that\none, which opens the statement by itself.",
           "paramTags": [],
           "returnsTag": null
         }
@@ -33739,6 +33755,14 @@
         },
         {
           "kind": "function",
+          "name": "customerMayReadFile",
+          "signature": "customerMayReadFile(scope: FileCustomerScope | null, reader: ReaderScope): boolean",
+          "doc": "May this reader open the file as a CUSTOMER? The in-memory twin of the rule\n`customer_scope` is stored for:\n\n- they hold its permission at its `node`;\n- or, on a statement, at every one of `all_nodes`. Their grants may come from\n  different roles: `reader.nodes` is what they hold altogether;\n- or they are one of its `contacts`.\n\nA grant reaches the node it was given at and nothing under it. What a reader\nholds GLOBALLY is not looked at: that is staff's, and staff open a file through\n{@link filePermissions}.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "fileContext",
           "signature": "fileContext(file: Pick<FileDoc, \"path\" | \"via\">): FileContext",
           "doc": "Where a stored file belongs.",
@@ -33757,7 +33781,7 @@
           "kind": "function",
           "name": "fileCustomerScope",
           "signature": "fileCustomerScope(file: FileScopeInput, source: object | null): FileCustomerScope | null",
-          "doc": "**The one author of a file's `customer_scope`**: who among customers reads it,\nworked out whole from the document {@link fileScopeSource} names. Never patched.\n\nThe rule is {@link accessibleToOf}'s, the one the search index stores, so a\ncustomer reads a file exactly where search shows them its record.\n\n- A rendered document follows its root. An upload, and an image made from one,\n  needs `shared_with_customer` too.\n- A statement is read at the organization it hangs from, whatever `source` is:\n  a merge may delete that organization, and what was sent does not change. One\n  over a subtree is staff-only.\n- 🔴 **Fails closed**: `null` when a `source` it needs is missing, is another\n  document, or names nobody; and for a deleted or failed file.",
+          "doc": "**The one author of a file's `customer_scope`**: who among customers reads it,\nworked out whole from the document {@link fileScopeSource} names. Never patched.\n\nThe rule is {@link accessibleToOf}'s, the one the search index stores, so a\ncustomer reads a file exactly where search shows them its record.\n\n- A rendered document follows its root. An upload, and an image made from one,\n  needs `shared_with_customer` too.\n- A statement is read at the organization it hangs from, or by holding EVERY\n  organization its recipe counts. `source` is not read: a merge may delete that\n  organization, and what was sent does not change.\n- 🔴 **Fails closed**: `null` when a `source` it needs is missing, is another\n  document, or names nobody; and for a deleted or failed file.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -33805,7 +33829,7 @@
           "kind": "function",
           "name": "fileScopeSource",
           "signature": "fileScopeSource(file: FileScopeInput): typeLiteral | null",
-          "doc": "The document to read and hand to {@link fileCustomerScope}: the `via` record\nfor a session file, the root otherwise.\n\n⚠️ `null` means there is nothing to READ, not that the scope is null: a\nstatement's is worked out from its own path. Call {@link fileCustomerScope}\nwith `null` either way.",
+          "doc": "The document to read and hand to {@link fileCustomerScope}: the `via` record\nfor a session file, the root otherwise.\n\n⚠️ `null` means there is nothing to READ, not that the scope is null: a\nstatement's is worked out from its own path and recipe. Call {@link fileCustomerScope}\nwith `null` either way.",
           "paramTags": [],
           "returnsTag": null
         },

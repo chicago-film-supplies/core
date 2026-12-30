@@ -19,9 +19,10 @@ import {
 } from "../src/schemas/mod.ts";
 import { quoteFileKey, uploadFileKey } from "../src/schemas/file-key.ts";
 import { FileSettingsSchema, INITIAL_FILE_SHARE_DEFAULTS, UpdateFileSettingsInputSchema } from "../src/schemas/file-settings.ts";
-import { accessibleToOf, accessibleToValue, isRowScoped } from "../src/utils/access.ts";
+import { accessibleToOf, accessibleToValue, canAccess, isRowScoped, type ReaderScope } from "../src/utils/access.ts";
 import {
   computeFilePath,
+  customerMayReadFile,
   FILE_RETENTION,
   fileContext,
   fileCopySharedFields,
@@ -308,7 +309,7 @@ Deno.test("FileSchema: a source hash is stated where a document can go stale, an
 
 Deno.test("FileSchema: a statement keeps what it said to the customer", () => {
   const file = numbered("statement");
-  for (const key of ["number", "request", "organization_path", "closing_balance_cents"]) {
+  for (const key of ["number", "request", "uid_organizations", "organization_path", "closing_balance_cents"]) {
     const { [key]: _gone, ...rest } = Object.fromEntries(Object.entries(file.recipe ?? {}));
     refused({ ...file, recipe: rest }, `recipe.${key}`, key);
   }
@@ -382,10 +383,9 @@ Deno.test("FileSchema: only an original image is a linked copy, and never of its
   refused(cutoutOf(productPhoto(), { uid_copied_from: fid("component") }), "uid_copied_from", "an output");
 });
 
-/** A statement over one organization, or over its whole subtree. */
-function statementOver(subtree: boolean, parts: Partial<FileDoc> = {}): FileDoc {
-  const recipe = numberedRecipe.statement(3);
-  return { ...numbered("statement"), recipe: { ...recipe, request: { ...recipe.request, subtree } }, ...parts };
+/** A statement that counts these organizations. */
+function statementOf(uid_organizations: string[], parts: Partial<FileDoc> = {}): FileDoc {
+  return { ...numbered("statement"), recipe: { ...numberedRecipe.statement(3), uid_organizations }, ...parts };
 }
 
 // ── Sharing and customer access ─────────────────────────────────────
@@ -409,15 +409,15 @@ const record = (uid: string, over: Record<string, unknown> = {}) => ({
 
 Deno.test("fileCustomerScope: each customer-readable root gives the scope search gives its record", () => {
   const read = (file: FileDoc) => fileCustomerScope(file, record(fileScopeSource(file)?.uid ?? ""));
-  assertEquals(read(numbered("quote")), { permission: "orders.read", node: NODE, contacts: [INITIATOR] });
+  assertEquals(read(numbered("quote")), { permission: "orders.read", node: NODE, all_nodes: [], contacts: [INITIATOR] });
   assertEquals(read(packingList()), read(numbered("quote")), "a packing list follows its order too");
   assertEquals(read(crmsQuote()), read(numbered("quote")), "and so does a CRMS quote");
-  assertEquals(read(numbered("invoice")), { permission: "invoices.read", node: NODE, contacts: [] });
+  assertEquals(read(numbered("invoice")), { permission: "invoices.read", node: NODE, all_nodes: [], contacts: [] });
   // The statement's node is its own organization, never the record's customer.
-  assertEquals(read(statementOver(false)), { permission: "invoices.read", node: fid("organization"), contacts: [] });
+  assertEquals(read(statementOf([])), { permission: "invoices.read", node: fid("organization"), all_nodes: [], contacts: [] });
 
   const people = [INITIATOR, DELIVERY, COLLECTION].sort();
-  const photoOf = { permission: "fulfillment.read" as const, node: NODE, contacts: people };
+  const photoOf = { permission: "fulfillment.read" as const, node: NODE, all_nodes: [], contacts: people };
   assertEquals(read(uploadedPhoto(FULFILLMENT, { shared_with_customer: true })), photoOf);
   assertEquals(read(uploadedPhoto(SESSION_ROOT, { via: VIA_FULFILLMENT, shared_with_customer: true })), photoOf);
 
@@ -433,28 +433,101 @@ Deno.test("fileCustomerScope: each customer-readable root gives the scope search
 });
 
 Deno.test("fileCustomerScope: what it returns is a scope the schema takes", () => {
-  for (const file of [numbered("quote"), numbered("invoice"), statementOver(false), uploadedPhoto(FULFILLMENT, { shared_with_customer: true })]) {
+  for (const file of [numbered("quote"), numbered("invoice"), statementOf([PROJECT_A, PROJECT_B]), uploadedPhoto(FULFILLMENT, { shared_with_customer: true })]) {
     const customer_scope = fileCustomerScope(file, record(fileScopeSource(file)?.uid ?? ""));
     assert(customer_scope !== null);
     legal({ ...file, customer_scope });
   }
 });
 
-Deno.test("a statement's scope comes from its own path, and one over a subtree has none", () => {
-  const own = { permission: "invoices.read" as const, node: fid("organization"), contacts: [] };
-  const single = statementOver(false);
-  assertEquals(fileScopeSource(single), null, "there is nothing to read");
-  // The organization may be deleted by a merge, or be read as another record.
-  for (const source of [null, record(fid("organization")), record(fid("survivor"))]) {
-    assertEquals(fileCustomerScope(single, source), own);
-  }
-  assertEquals(fileCustomerScope(statementOver(true), record(fid("organization"))), null, "it bills other projects");
-  assertEquals(fileCustomerScope({ ...single, deleted_at: mockTimestamp }, null), null, "deleted");
+const ROOT = fid("organization");
+const [PROJECT_A, PROJECT_B] = [fid("aProject"), fid("bProject")];
 
-  legal({ ...single, customer_scope: own });
-  refused({ ...single, customer_scope: { ...own, node: fid("survivor") } }, "customer_scope.node", "another organization");
-  refused(statementOver(true, { customer_scope: own }), "customer_scope", "over a subtree");
-  legal(statementOver(true), "a subtree statement with no scope");
+Deno.test("a statement's scope is its own path and recipe, whatever organization document is read", () => {
+  const over = statementOf([PROJECT_A, PROJECT_B]);
+  assertEquals(fileScopeSource(over), null, "there is nothing to read");
+  const scope = { permission: "invoices.read" as const, node: ROOT, all_nodes: [PROJECT_A, PROJECT_B], contacts: [] };
+  // The organization may be deleted by a merge, or be read as another record.
+  for (const source of [null, record(ROOT), record(fid("survivor"))]) assertEquals(fileCustomerScope(over, source), scope);
+  assertEquals(fileCustomerScope({ ...over, deleted_at: mockTimestamp }, null), null, "deleted");
+  // What it was asked for says nothing about what it counted.
+  const { recipe } = over;
+  assert(recipe?.kind === "statement");
+  for (const subtree of [true, false]) {
+    assertEquals(fileCustomerScope({ ...over, recipe: { ...recipe, request: { ...recipe.request, subtree } } }, null), scope);
+  }
+  // Holding them all then includes the root, which is enough by itself.
+  assertEquals(fileCustomerScope(statementOf([PROJECT_A, ROOT].sort()), null)?.all_nodes, []);
+  assertEquals(fileCustomerScope(statementOf([]), null)?.all_nodes, [], "none, or not known");
+  assertEquals(fileCustomerScope(numbered("invoice"), record(fid("invoice")))?.all_nodes, [], "any other file");
+});
+
+Deno.test("FileSchema: a statement's scope names its root and exactly what its recipe counts", () => {
+  const scope = { permission: "invoices.read" as const, node: ROOT, all_nodes: [PROJECT_A, PROJECT_B], contacts: [] };
+  const over = (customer_scope: unknown) => ({ ...statementOf([PROJECT_A, PROJECT_B]), customer_scope });
+  legal(over(scope));
+  legal(over(null), "not worked out yet");
+  refused(over({ ...scope, node: PROJECT_A }), "customer_scope.node", "another organization");
+  refused(over({ ...scope, all_nodes: [PROJECT_A] }), "customer_scope.all_nodes", "one short, which opens it to more people");
+  refused(over({ ...scope, all_nodes: [] }), "customer_scope.all_nodes", "none stated");
+  const withRoot = [PROJECT_A, ROOT].sort();
+  refused(statementOf(withRoot, { customer_scope: { ...scope, all_nodes: withRoot } }), "customer_scope.all_nodes", "its own root");
+  legal(statementOf(withRoot, { customer_scope: { ...scope, all_nodes: [] } }));
+  const { all_nodes: _gone, ...unstated } = scope;
+  refused(over(unstated), "customer_scope.all_nodes", "missing");
+  const quoteScope = { permission: "orders.read" as const, node: NODE, all_nodes: [PROJECT_A], contacts: [] };
+  refused(numbered("quote", 3, { customer_scope: quoteScope }), "customer_scope.all_nodes", "only a statement has them");
+});
+
+Deno.test("FileSchema: a statement's organizations are sorted, each once, and always stated", () => {
+  legal(statementOf([]), "none, or not known");
+  legal(statementOf([PROJECT_A, PROJECT_B]));
+  refused(statementOf([PROJECT_B, PROJECT_A]), "recipe.uid_organizations", "unsorted");
+  refused(statementOf([PROJECT_A, PROJECT_A]), "recipe.uid_organizations", "twice");
+  refused(statementOf(["not an id"]), "recipe.uid_organizations.0", "no id");
+});
+
+Deno.test("customerMayReadFile: a statement opens at its root, or to whoever holds everything it counts", () => {
+  const scope = fileCustomerScope(statementOf([PROJECT_A, PROJECT_B]), null);
+  const reader = (over: Partial<ReaderScope>): ReaderScope => ({ global: [], nodes: {}, contact: null, ...over });
+  const at = (...nodes: string[]) => reader({ nodes: { "invoices.read": nodes } });
+
+  assertEquals(customerMayReadFile(scope, at(ROOT)), true, "the root");
+  // One role at A and another at B: `nodes` is what they hold altogether.
+  assertEquals(customerMayReadFile(scope, at(PROJECT_B, fid("else"), PROJECT_A)), true, "all of them");
+  assertEquals(customerMayReadFile(scope, at(PROJECT_A)), false, "all but one");
+  assertEquals(customerMayReadFile(scope, at(fid("ancestor"))), false, "an ancestor of the root");
+  assertEquals(customerMayReadFile(scope, at()), false, "nothing");
+  assertEquals(
+    customerMayReadFile(scope, reader({ nodes: { "invoices.read": [PROJECT_A], "orders.read": [PROJECT_B] } })),
+    false,
+    "another permission at the last one",
+  );
+  assertEquals(customerMayReadFile(scope, reader({ global: ["invoices.read"] })), false, "a global holder is staff's half");
+  assertEquals(customerMayReadFile(null, at(ROOT)), false, "no scope");
+
+  // 🔴 "Every one of none" is true: an empty list must open nothing.
+  for (const counted of [[], [PROJECT_A, ROOT].sort()]) {
+    const bare = fileCustomerScope(statementOf(counted), null);
+    assertEquals(bare?.all_nodes, []);
+    for (const who of [at(), at(PROJECT_A), at(fid("else"))]) assertEquals(customerMayReadFile(bare, who), false);
+    assertEquals(customerMayReadFile(bare, at(ROOT)), true);
+  }
+});
+
+Deno.test("customerMayReadFile: on any other file it answers as canAccess does", () => {
+  const scope = fileCustomerScope(numbered("quote"), record(fid("order")));
+  const { nodes, contacts } = accessibleToOf("orders", record(fid("order")));
+  const readers: ReaderScope[] = [
+    { global: [], nodes: { "orders.read": [NODE] }, contact: null },
+    { global: [], nodes: { "orders.read": [fid("ancestor")] }, contact: null },
+    { global: [], nodes: { "invoices.read": [NODE] }, contact: null },
+    { global: [], nodes: {}, contact: INITIATOR },
+    { global: [], nodes: {}, contact: DELIVERY },
+  ];
+  const answers = readers.map((reader) => customerMayReadFile(scope, reader));
+  assertEquals(answers, [true, false, false, true, false]);
+  assertEquals(answers, readers.map((reader) => canAccess({ global: [], nodes, contacts }, reader)));
 });
 
 Deno.test("fileCustomerScope: fails closed", () => {
@@ -465,7 +538,7 @@ Deno.test("fileCustomerScope: fails closed", () => {
   assertEquals(fileCustomerScope(quote, record(fid("order"), { counterparty: null, initiated_by: null })), null, "nobody");
   assertEquals(
     fileCustomerScope(quote, record(fid("order"), { counterparty: { uid: null, path: [{ uid: fid("ancestor") }] } })),
-    { permission: "orders.read", node: null, contacts: [INITIATOR] },
+    { permission: "orders.read", node: null, all_nodes: [], contacts: [INITIATOR] },
     "an unreadable node is left out, never replaced by an ancestor",
   );
   assertEquals(fileCustomerScope({ ...quote, deleted_at: mockTimestamp }, order), null, "a deleted file");
@@ -496,7 +569,7 @@ Deno.test("fileCustomerScope: no customer reads a file under any other root, sha
 });
 
 Deno.test("FileSchema: a scope is refused wherever the root, the share or the state forbids it", () => {
-  const scope = { permission: "orders.read" as const, node: NODE, contacts: [] };
+  const scope = { permission: "orders.read" as const, node: NODE, all_nodes: [], contacts: [] };
   legal(upload(ORDER, { shared_with_customer: true, customer_scope: scope }), "a shared upload");
   legal(upload(ORDER, { shared_with_customer: true }), "shared, but its root could not be read");
   refused(upload(ORDER, { customer_scope: scope }), "customer_scope", "unshared");
@@ -514,14 +587,14 @@ Deno.test("FileSchema: a scope is refused wherever the root, the share or the st
     "another root's permission",
   );
   refused(
-    numbered("invoice", 3, { customer_scope: { permission: "invoices.read", node: NODE, contacts: [INITIATOR] } }),
+    numbered("invoice", 3, { customer_scope: { permission: "invoices.read", node: NODE, all_nodes: [], contacts: [INITIATOR] } }),
     "customer_scope.contacts",
     "Own reads no invoice",
   );
   refused(numbered("quote", 3, { customer_scope: { ...scope, node: null } }), "customer_scope.node", "a scope for nobody");
   const failure = { at: mockTimestamp, error: "no" };
   const shot = uploadedPhoto(FULFILLMENT);
-  const seen = { permission: "fulfillment.read" as const, node: NODE, contacts: [] };
+  const seen = { permission: "fulfillment.read" as const, node: NODE, all_nodes: [], contacts: [] };
   refused(cutoutOf(shot, { shared_with_customer: true, customer_scope: seen, failure }), "customer_scope", "failed");
 });
 

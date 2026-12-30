@@ -6304,13 +6304,15 @@ interface FileAccessContract {
 ### `FileCustomerScope`
 
 Who among customers may read this file, flat so a Firestore rule can test it
-with no lookup: whoever holds `permission` at `node`, and each of `contacts`
-as themselves. Produced only by `fileCustomerScope` (`utils/files.ts`).
+with no lookup: whoever holds `permission` at `node`, or at EVERY one of
+`all_nodes`, and each of `contacts` as themselves. Produced only by
+`fileCustomerScope`, and read by `customerMayReadFile` (`utils/files.ts`).
 
 ```ts
 interface FileCustomerScope {
   permission: OrganizationPermission;
   node: string | null;
+  all_nodes: string[];
   contacts: string[];
 }
 ```
@@ -16453,6 +16455,7 @@ interface StatementRecipe {
   source_hash: null;
   number: number;
   request: StatementRequestSnapshot;
+  uid_organizations: string[];
   organization_path: OrgPathNodeType[];
   closing_balance_cents: number;
 }
@@ -22546,6 +22549,12 @@ off it, the origin stage's ownership unless the line type overrides it.
 ### `statementFileKey(uuid: string): string`
 
 The key of a saved organization statement.
+
+### `statementScopeNodes(recipe: Pick<StatementRecipe, "uid_organizations">, uidRoot: string): string[]`
+
+A statement's `customer_scope.all_nodes`: the organizations it counts, or `[]`
+when the one it hangs from is among them. Whoever holds them all then holds that
+one, which opens the statement by itself.
 
 ### `sumOOSBuckets(b: Partial<OOSBreakdown>, _: unknown): number`
 
@@ -42614,13 +42623,15 @@ interface DocumentRecipeCore {
 ### `FileCustomerScope`
 
 Who among customers may read this file, flat so a Firestore rule can test it
-with no lookup: whoever holds `permission` at `node`, and each of `contacts`
-as themselves. Produced only by `fileCustomerScope` (`utils/files.ts`).
+with no lookup: whoever holds `permission` at `node`, or at EVERY one of
+`all_nodes`, and each of `contacts` as themselves. Produced only by
+`fileCustomerScope`, and read by `customerMayReadFile` (`utils/files.ts`).
 
 ```ts
 interface FileCustomerScope {
   permission: OrganizationPermission;
   node: string | null;
+  all_nodes: string[];
   contacts: string[];
 }
 ```
@@ -43037,6 +43048,7 @@ interface StatementRecipe {
   source_hash: null;
   number: number;
   request: StatementRequestSnapshot;
+  uid_organizations: string[];
   organization_path: OrgPathNodeType[];
   closing_balance_cents: number;
 }
@@ -43088,6 +43100,12 @@ The uid of a numbered file: `{kind}-{root uid}-v{N}`. Throws on parts that make 
 ### `parseNumberedFileUid(uid: string): NumberedFile | null`
 
 Read a numbered file's uid back, or `null` when it is any other uid.
+
+### `statementScopeNodes(recipe: Pick<StatementRecipe, "uid_organizations">, uidRoot: string): string[]`
+
+A statement's `customer_scope.all_nodes`: the organizations it counts, or `[]`
+when the one it hangs from is among them. Whoever holds them all then holds that
+one, which opens the statement by itself.
 
 ## `@cfs/core/schemas/file-key`
 
@@ -67354,6 +67372,20 @@ type FileStatusInput = Pick<FileDoc, "uid" | "path" | "file" | "recipe" | "image
 output. Built from the parent AS STORED, never from a chain a client sent, so
 a file cannot claim a root its parent does not have.
 
+### `customerMayReadFile(scope: FileCustomerScope | null, reader: ReaderScope): boolean`
+
+May this reader open the file as a CUSTOMER? The in-memory twin of the rule
+`customer_scope` is stored for:
+
+- they hold its permission at its `node`;
+- or, on a statement, at every one of `all_nodes`. Their grants may come from
+  different roles: `reader.nodes` is what they hold altogether;
+- or they are one of its `contacts`.
+
+A grant reaches the node it was given at and nothing under it. What a reader
+holds GLOBALLY is not looked at: that is staff's, and staff open a file through
+{@link filePermissions}.
+
 ### `fileContext(file: Pick<FileDoc, "path" | "via">): FileContext`
 
 Where a stored file belongs.
@@ -67376,9 +67408,9 @@ customer reads a file exactly where search shows them its record.
 
 - A rendered document follows its root. An upload, and an image made from one,
   needs `shared_with_customer` too.
-- A statement is read at the organization it hangs from, whatever `source` is:
-  a merge may delete that organization, and what was sent does not change. One
-  over a subtree is staff-only.
+- A statement is read at the organization it hangs from, or by holding EVERY
+  organization its recipe counts. `source` is not read: a merge may delete that
+  organization, and what was sent does not change.
 - 🔴 **Fails closed**: `null` when a `source` it needs is missing, is another
   document, or names nobody; and for a deleted or failed file.
 
@@ -67412,7 +67444,7 @@ The document to read and hand to {@link fileCustomerScope}: the `via` record
 for a session file, the root otherwise.
 
 ⚠️ `null` means there is nothing to READ, not that the scope is null: a
-statement's is worked out from its own path. Call {@link fileCustomerScope}
+statement's is worked out from its own path and recipe. Call {@link fileCustomerScope}
 with `null` either way.
 
 ### `fileShareContext(context: FileContext): FileShareContext | null`

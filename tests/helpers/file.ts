@@ -175,6 +175,7 @@ export const numberedRecipe = {
       as_of_payment_date: "2026-12-30T00:00:00.000-06:00",
       anchor: "due_date",
     },
+    uid_organizations: [],
     organization_path: [{ uid: fid("organization"), name: "Fixture Org", derived: false }],
     closing_balance_cents: 12_500,
   }),

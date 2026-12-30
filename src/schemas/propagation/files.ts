@@ -80,12 +80,12 @@ const fileRules: CollectionRule[] = [
     // One rule over four roots, and an endpoint names one collection. A
     // fulfillment is the root whose access reads every one of these fields; an
     // order reads the first two, an invoice the first. A statement reads none: its
-    // node is the organization its own path names.
+    // node is the organization its own path names, and `all_nodes` its recipe's.
     source: "fulfillments",
     target: "files",
     mode: "fan-out",
     invariant:
-      "A file's `customer_scope` is a function of the document it hangs from (the order, fulfillment or invoice; for a session's photo, the fulfillment its `via` names), recomputed whole by `fileCustomerScope` and never patched. It is null where no customer reads the root, on an upload nobody shared, on a deleted or failed file, and when the root cannot be read. A statement's comes from its own path alone, never from the organization document, which a merge may delete: it is read at the organization it was sent to, for good, and a statement over a subtree is staff-only because it bills projects its reader may not be granted. A merge of two organizations recomputes each file and never repoints one by node.",
+      "A file's `customer_scope` is a function of the document it hangs from (the order, fulfillment or invoice; for a session's photo, the fulfillment its `via` names), recomputed whole by `fileCustomerScope` and never patched. It is null where no customer reads the root, on an upload nobody shared, on a deleted or failed file, and when the root cannot be read. A statement's comes from its own path alone, never from the organization document, which a merge may delete: it is read at the organization it was sent to, for good. Its recipe also lists every organization it counts (`uid_organizations`, frozen when it was rendered), and whoever may read invoices at ALL of them reads it too, having seen every invoice on it; `all_nodes` is that list, or empty when it grants nothing more. An empty `all_nodes` opens nothing. A merge of two organizations recomputes each file and never repoints one by node.",
     enforced_by: [SCOPE_FOLLOWS_ROOT, SCOPE_REFUSED],
     fields: [
       { source: ["counterparty", "uid"], target: ["customer_scope", "node"], transform: "a statement's is its own `path[0].uid`" },
@@ -100,6 +100,7 @@ const fileRules: CollectionRule[] = [
         target: ["customer_scope", "contacts"],
         transform: "fulfillments only",
       },
+      { source: [], target: ["customer_scope", "all_nodes"], transform: "a statement's recipe, by statementScopeNodes; [] on any other file" },
       { source: [], target: ["customer_scope", "permission"], transform: "ROW_ACCESS, by the root's collection" },
     ],
   },
