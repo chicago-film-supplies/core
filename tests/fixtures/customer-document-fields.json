@@ -599,6 +599,7 @@
     "recipe.sequence",
     "recipe.source_hash",
     "recipe.template_version",
+    "root_collection",
     "shared_with_customer",
     "uid",
     "uid_copied_from",

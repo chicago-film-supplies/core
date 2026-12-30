@@ -6331,6 +6331,7 @@ interface FileDoc {
   uid: string;
   path: FilePathNodeType[];
   query_by_path: string[];
+  root_collection: FileRootCollection;
   via: FileViaType | null;
   file: StoredFile | null;
   filename: string;
@@ -42541,6 +42542,7 @@ interface FileDoc {
   uid: string;
   path: FilePathNodeType[];
   query_by_path: string[];
+  root_collection: FileRootCollection;
   via: FileViaType | null;
   file: StoredFile | null;
   filename: string;
@@ -67243,9 +67245,10 @@ What {@link fileStatus} reads off a file.
 type FileStatusInput = Pick<FileDoc, "uid" | "path" | "file" | "recipe" | "image" | "failure" | "deleted_at">;
 ```
 
-### `computeFilePath(file: typeLiteral, parent: FileRootNode | Pick<FileDoc, "path">): typeLiteral`
+### `computeFilePath(file: typeLiteral, parent: FileRootNode | Pick<FileDoc, "path">): Pick<FileDoc, "path" | "query_by_path" | "root_collection">`
 
-**The one author of a file's `path` and `query_by_path`.**
+**The one author of a file's `path`, and of its mirrors `query_by_path` and
+`root_collection`.**
 
 `parent` is a business record for an original, and the stored original for an
 output. Built from the parent AS STORED, never from a chain a client sent, so

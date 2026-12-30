@@ -98,6 +98,7 @@ const fileRules: CollectionRule[] = [
     fields: [
       { source: ["path"], target: ["path"], transform: "computeFilePath: the original's path, then the output" },
       { source: ["query_by_path"], target: ["query_by_path"], transform: "path, each node as collection:uid" },
+      { source: ["root_collection"], target: ["root_collection"], transform: "`path[0].collection`" },
       { source: ["via"], target: ["via"] },
       { source: ["shared_with_customer"], target: ["shared_with_customer"] },
       { source: ["customer_scope"], target: ["customer_scope"] },

@@ -46,7 +46,8 @@ export {
 // ── The tree ────────────────────────────────────────────────────────
 
 /**
- * **The one author of a file's `path` and `query_by_path`.**
+ * **The one author of a file's `path`, and of its mirrors `query_by_path` and
+ * `root_collection`.**
  *
  * `parent` is a business record for an original, and the stored original for an
  * output. Built from the parent AS STORED, never from a chain a client sent, so
@@ -57,7 +58,7 @@ export {
 export function computeFilePath(
   file: { uid: string },
   parent: FileRootNode | Pick<FileDoc, "path">,
-): { path: FilePathNodeType[]; query_by_path: string[] } {
+): Pick<FileDoc, "path" | "query_by_path" | "root_collection"> {
   const above: readonly FilePathNodeType[] = "path" in parent ? parent.path : [parent];
   if (above.length === 0) throw new Error(`file ${file.uid} cannot hang from a file with no path`);
   if (above.length > 2) {
@@ -68,7 +69,7 @@ export function computeFilePath(
   if (new Set(query_by_path).size !== query_by_path.length) {
     throw new Error(`file ${file.uid} would appear twice in its own path`);
   }
-  return { path, query_by_path };
+  return { path, query_by_path, root_collection: fileRoot({ path }).collection };
 }
 
 const isRoot = (value: string): value is FileRootCollection => FILE_ROOT_COLLECTIONS.some((c) => c === value);

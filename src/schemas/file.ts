@@ -9,7 +9,8 @@
  *
  * `path` is a self-inclusive chain, on the organization tree's pattern: the
  * business record, then the original file, then (for an output) the file made
- * from it. Root, parent and depth are read off it, so none is stored.
+ * from it. Root, parent and depth are read off it. Two mirrors are stored for
+ * Firestore, which cannot look inside it: `query_by_path` and `root_collection`.
  * `computeFilePath` (`utils/files.ts`) is its one author.
  *
  * | | path |
@@ -57,6 +58,7 @@ import {
   TimestampFields,
 } from "./common.ts";
 import {
+  FILE_ROOT_COLLECTIONS,
   FILE_ROOTS,
   fileAccessContract,
   type FileOriginalKind,
@@ -552,6 +554,15 @@ export interface FileDoc {
   path: FilePathNodeType[];
   /** `path` as `collection:uid` strings, for `array-contains`. */
   query_by_path: string[];
+  /**
+   * `path[0].collection`, mirrored for the Firestore rules. A rule can allow a
+   * LIST only when the query itself constrains the field the rule reads, and no
+   * query can constrain a field inside an array element.
+   *
+   * ⚠️ It says where the file hangs, never who may read it: that is
+   * `FILE_ROOTS`'s, so a root's permission can change without touching a file.
+   */
+  root_collection: FileRootCollection;
   /** The record a session's press was made on. Session files only, and required there. */
   via: FileViaType | null;
   /** The bytes. `null` only on an output that failed, which has none. */
@@ -601,6 +612,9 @@ function checkFilePath(doc: FileDoc, issue: Issue): FileRootNode | null {
   if (root === undefined || root.collection === "files") {
     issue(["path", 0], "the first node must be a business record");
     return null;
+  }
+  if (doc.root_collection !== root.collection) {
+    issue(["root_collection"], "root_collection must be the collection path starts at");
   }
   return root;
 }
@@ -735,6 +749,7 @@ export const FileSchema: z.ZodType<FileDoc> = z.strictObject({
   uid: FileId.meta(OWN),
   path: z.array(FilePathNode).min(2).max(MAX_FILE_DEPTH).meta(OWN),
   query_by_path: z.array(z.string()).meta(OWN),
+  root_collection: z.enum(FILE_ROOT_COLLECTIONS).meta(OWN),
   via: FileVia.nullable().meta(OWN),
   file: StoredFileSchema.nullable().meta({ ...SHOT, shared: "value" }),
   filename: z.string().min(1).max(260).meta({ ...OWN, pii: "mask", column: true, label: "Filename" }),

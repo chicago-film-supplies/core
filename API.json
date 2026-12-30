@@ -2973,7 +2973,7 @@
         {
           "kind": "interface",
           "name": "FileDoc",
-          "declaration": "interface FileDoc {\n  uid: string;\n  path: FilePathNodeType[];\n  query_by_path: string[];\n  via: FileViaType | null;\n  file: StoredFile | null;\n  filename: string;\n  recipe: FileRecipe | null;\n  image: FileImage | null;\n  failure: FileFailure | null;\n  shared_with_customer: boolean;\n  customer_scope: FileCustomerScope | null;\n  uid_copied_from: string | null;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  deleted_at: FirestoreTimestampType | null;\n  deleted_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface FileDoc {\n  uid: string;\n  path: FilePathNodeType[];\n  query_by_path: string[];\n  root_collection: FileRootCollection;\n  via: FileViaType | null;\n  file: StoredFile | null;\n  filename: string;\n  recipe: FileRecipe | null;\n  image: FileImage | null;\n  failure: FileFailure | null;\n  shared_with_customer: boolean;\n  customer_scope: FileCustomerScope | null;\n  uid_copied_from: string | null;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  deleted_at: FirestoreTimestampType | null;\n  deleted_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "One stored file."
         },
         {
@@ -20262,7 +20262,7 @@
         {
           "kind": "interface",
           "name": "FileDoc",
-          "declaration": "interface FileDoc {\n  uid: string;\n  path: FilePathNodeType[];\n  query_by_path: string[];\n  via: FileViaType | null;\n  file: StoredFile | null;\n  filename: string;\n  recipe: FileRecipe | null;\n  image: FileImage | null;\n  failure: FileFailure | null;\n  shared_with_customer: boolean;\n  customer_scope: FileCustomerScope | null;\n  uid_copied_from: string | null;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  deleted_at: FirestoreTimestampType | null;\n  deleted_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface FileDoc {\n  uid: string;\n  path: FilePathNodeType[];\n  query_by_path: string[];\n  root_collection: FileRootCollection;\n  via: FileViaType | null;\n  file: StoredFile | null;\n  filename: string;\n  recipe: FileRecipe | null;\n  image: FileImage | null;\n  failure: FileFailure | null;\n  shared_with_customer: boolean;\n  customer_scope: FileCustomerScope | null;\n  uid_copied_from: string | null;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  deleted_at: FirestoreTimestampType | null;\n  deleted_by: ActorRefType | null;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "One stored file."
         },
         {
@@ -33664,8 +33664,8 @@
         {
           "kind": "function",
           "name": "computeFilePath",
-          "signature": "computeFilePath(file: typeLiteral, parent: FileRootNode | Pick<FileDoc, \"path\">): typeLiteral",
-          "doc": "**The one author of a file's `path` and `query_by_path`.**\n\n`parent` is a business record for an original, and the stored original for an\noutput. Built from the parent AS STORED, never from a chain a client sent, so\na file cannot claim a root its parent does not have.",
+          "signature": "computeFilePath(file: typeLiteral, parent: FileRootNode | Pick<FileDoc, \"path\">): Pick<FileDoc, \"path\" | \"query_by_path\" | \"root_collection\">",
+          "doc": "**The one author of a file's `path`, and of its mirrors `query_by_path` and\n`root_collection`.**\n\n`parent` is a business record for an original, and the stored original for an\noutput. Built from the parent AS STORED, never from a chain a client sent, so\na file cannot claim a root its parent does not have.",
           "paramTags": [],
           "returnsTag": null
         },

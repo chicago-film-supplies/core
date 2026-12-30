@@ -78,7 +78,7 @@ export const photo = (over: Partial<FileImage> = {}): FileImage => ({ ...PHOTO, 
 /** An output's image part, with `over` on top. */
 export const outputImage = (over: Partial<FileImage> = {}): FileImage => ({ ...OUTPUT_IMAGE, ...over });
 
-type Parts = Partial<Omit<FileDoc, "uid" | "path" | "query_by_path">>;
+type Parts = Partial<Omit<FileDoc, "uid" | "path" | "query_by_path" | "root_collection">>;
 
 function build(uid: string, parent: FileRootNode | FileDoc, parts: Parts & Pick<FileDoc, "file">): FileDoc {
   return {
@@ -215,5 +215,6 @@ export const UPLOAD_OVERRIDES: Record<string, unknown> = {
   uid: smallest.uid,
   path: smallest.path,
   query_by_path: smallest.query_by_path,
+  root_collection: smallest.root_collection,
   file: smallest.file,
 };

@@ -114,9 +114,11 @@ Deno.test("computeFilePath: the parent as stored, then the file, mirrored with i
   assertEquals(original, {
     path: [RECORD, { collection: "files", uid: fid("f1") }],
     query_by_path: [`out-of-service:${fid("oos")}`, `files:${fid("f1")}`],
+    root_collection: "out-of-service",
   });
   const output = computeFilePath({ uid: fid("f2") }, original);
   assertEquals(output.query_by_path, [...original.query_by_path, `files:${fid("f2")}`]);
+  assertEquals(output.root_collection, "out-of-service", "an output takes its root, not its parent");
   assertThrows(() => computeFilePath({ uid: fid("f3") }, output), Error, "cannot hang from an output");
   assertThrows(() => computeFilePath({ uid: fid("f1") }, original), Error, "twice in its own path");
   assertThrows(() => computeFilePath({ uid: fid("f1") }, { path: [] }), Error, "no path");
@@ -140,6 +142,11 @@ Deno.test("FileSchema: the path invariants, each planted alone", () => {
   refused({ ...file, query_by_path: [me] }, "query_by_path", "a mirror missing the root");
   refused({ ...file, query_by_path: [me, oos] }, "query_by_path", "a mirror out of order");
   refused({ ...file, query_by_path: [RECORD.uid, file.uid] }, "query_by_path", "bare uids, the organization form");
+  refused({ ...file, root_collection: "purchases" }, "root_collection", "another root's collection");
+  refused({ ...file, root_collection: "files" }, "root_collection", "no root");
+  const { root_collection: _gone, ...unmirrored } = file;
+  refused(unmirrored, "root_collection", "no mirror");
+  refused({ ...cutoutOf(uploadedPhoto(RECORD)), root_collection: "orders" }, "root_collection", "an output's mirror");
   refused({ ...file, uid: fid("other") }, "path", "a last node that is another file");
   const fileFirst = { collection: "files", uid: fid("first") };
   refused(with_([fileFirst, self], [`files:${fileFirst.uid}`, me]), "path.0", "a chain that starts at a file");
