@@ -34,17 +34,28 @@
  * encodes to `[]` too, and a caller must then return nothing rather than send
  * Typesense an empty `:=[]` filter.
  *
+ * {@link accessibleToOf} is the one reading of a stored document's access facts.
+ * The search index stores it encoded, and a file stores it flat
+ * (`fileCustomerScope`, `utils/files.ts`), so the two cannot disagree.
+ *
  * Plan: `api-cloudrun/.claude/plans/customer-access-scoping.md`, *Row-scoped search*.
  *
  * @module
  */
 
 import {
+  deriveEndpointMirrors,
+  type EndpointMirrorPair,
   isOrganizationPermission,
   type OrganizationPermission,
   type Permission,
   PERMISSION_SCOPE_SEPARATOR,
+  ROW_ACCESS,
+  type RowAccessKey,
 } from "../schemas/mod.ts";
+import { ROW_SCOPED_ALIASES, type RowScopedAlias } from "../schemas/typesense/mod.ts";
+
+export { type OwnReaders, ROW_ACCESS, type RowAccessContract, type RowAccessKey } from "../schemas/mod.ts";
 
 /** The node part of a value meaning "held globally". */
 export const ANY_NODE = "*";
@@ -132,4 +143,57 @@ export function canAccess(access: AccessibleTo, scope: ReaderScope): boolean {
     if (held && uids.some((uid) => held.includes(uid))) return true;
   }
   return scope.contact !== null && access.contacts.includes(scope.contact);
+}
+
+// ── A stored document's own access facts ────────────────────────────────────
+
+/** Is `collection` a row-scoped index? A statement is not: it is never indexed. */
+export function isRowScoped(collection: string): collection is RowScopedAlias {
+  return ROW_SCOPED_ALIASES.some((alias) => alias === collection);
+}
+
+/** `value[key]`, or `undefined` when `value` is no object. */
+function fieldOf(value: unknown, key: string): unknown {
+  return value !== null && typeof value === "object" ? Reflect.get(value, key) : undefined;
+}
+
+const isUid = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+
+/** An object is a pair as far as `deriveEndpointMirrors` reads one; every uid it returns is checked after. */
+const isPair = (value: unknown): value is EndpointMirrorPair => value !== null && typeof value === "object";
+
+/** The contacts on a document's own delivery and collection endpoints. */
+function endpointContacts(doc: object): string[] {
+  const pairs = fieldOf(doc, "destinations");
+  return Array.isArray(pairs) ? deriveEndpointMirrors(pairs.filter(isPair)).query_by_contacts : [];
+}
+
+/**
+ * Who may read this stored document, structured.
+ *
+ * - The node is the document's own `counterparty`; a statement's is its
+ *   `uid_organization`.
+ * - Who reads it as themselves is `ROW_ACCESS[key].own`.
+ *
+ * 🔴 **Fails closed, on a document in any shape.** A node or contact that cannot
+ * be read is left out, never replaced by an ancestor, so it takes `object`
+ * rather than a document type: the caller holds stored data nobody parsed.
+ */
+export function accessibleToOf(key: RowAccessKey, doc: object): AccessibleTo {
+  const { permission, own } = ROW_ACCESS[key];
+  const node = key === "statements" ? fieldOf(doc, "uid_organization") : fieldOf(fieldOf(doc, "counterparty"), "uid");
+  const contacts = own === "none" ? [] : [
+    fieldOf(fieldOf(doc, "initiated_by"), "uid"),
+    ...(own === "initiator-and-endpoints" ? endpointContacts(doc) : []),
+  ];
+  return {
+    global: [permission],
+    nodes: isUid(node) ? { [permission]: [node] } : {},
+    contacts: [...new Set(contacts.filter(isUid))],
+  };
+}
+
+/** The `accessible_to` index value: sorted, de-duplicated strings. */
+export function accessibleToValue(collection: RowScopedAlias, doc: object): string[] {
+  return encodeAccessibleTo(accessibleToOf(collection, doc));
 }

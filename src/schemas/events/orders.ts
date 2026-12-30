@@ -1,13 +1,12 @@
 /**
  * Order aggregate events.
  *
- * Covers: orders, bookings, stock, quotes.
+ * Covers: orders, bookings, stock.
  */
 import type { EventEnvelope } from "./common.ts";
 import type { Order } from "../order.ts";
 import type { Booking } from "../booking.ts";
 import type { Stock } from "../stock.ts";
-import type { Quote } from "../quote.ts";
 
 // ── Order events ────────────────────────────────────────────────────
 
@@ -33,9 +32,3 @@ export type BookingStatusChanged = EventEnvelope<Booking> & { event: "booking.st
  * public storefront under one security rule.
  */
 export type StockRecalculated = EventEnvelope<Stock> & { event: "stock.recalculated" };
-
-// ── Quote events ────────────────────────────────────────────────────
-
-export type QuoteCreated = EventEnvelope<Quote> & { event: "quote.created" };
-export type QuoteRestored = EventEnvelope<Quote> & { event: "quote.restored" };
-export type QuoteDeleted = EventEnvelope<Quote> & { event: "quote.deleted" };

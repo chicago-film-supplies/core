@@ -469,6 +469,41 @@ export type StatementFormatType = typeof STATEMENT_FORMATS[number];
 export const StatementFormatEnum: z.ZodType<StatementFormatType> = z.enum(STATEMENT_FORMATS);
 
 /**
+ * The RESOLVED request a saved statement was rendered at — stored on its file's
+ * recipe (`StatementRecipe`, `schemas/file.ts`).
+ *
+ * ⚠️ **Resolved, never raw.** The format decides what an omitted parameter means
+ * (`to_date` is unbounded on `open_item` and today on `balance_forward`), so the
+ * caller's own input would record a request whose meaning moves with a default.
+ *
+ * `subtree` and `anchor` are on neither the fold's output nor the page, so
+ * without this a saved statement cannot say what it was.
+ */
+export interface StatementRequestSnapshot {
+  /** Rolled the organization's whole subtree into one statement. */
+  subtree: boolean;
+  format: StatementFormatType;
+  /** Period start, or `null` for the whole account. */
+  from_date: string | null;
+  /** Which invoices existed. `null` is UNBOUNDED — the `open_item` default. */
+  to_date: string | null;
+  /** Which settlements counted. */
+  as_of_payment_date: string;
+  /** Which stored date the aging strip anchored on. */
+  anchor: AgingAnchorType;
+}
+
+/** Zod schema for {@link StatementRequestSnapshot}. */
+export const StatementRequestSnapshotSchema: z.ZodType<StatementRequestSnapshot> = z.strictObject({
+  subtree: z.boolean(),
+  format: z.enum(STATEMENT_FORMATS),
+  from_date: z.string().nullable(),
+  to_date: z.string().nullable(),
+  as_of_payment_date: z.string(),
+  anchor: z.enum(AGING_ANCHORS),
+});
+
+/**
  * One dated event against the account.
  *
  * ⭐ **Two money fields on purpose, and a refinement makes them agree.**

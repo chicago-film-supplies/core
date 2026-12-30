@@ -147,10 +147,8 @@ export const PACKING_LIST_SOURCE_HASH_EXCLUDED_FIELDS: ReadonlySet<string> = new
 /**
  * Top-level keys that never change what an invoice PDF renders.
  *
- * The first block is the PDF pipeline's own write-back — everything
- * `saveInvoicePdfVersion` stamps on the invoice it just
- * rendered. Hashing any of it would make a save change the very hash it
- * records. The second block is bookkeeping no template reads.
+ * Bookkeeping no template reads. A saved PDF is a file of its own and is not
+ * stored on the invoice, so saving one cannot move the hash it records.
  *
  * ⚠️ `totals` is deliberately NOT excluded: the invoice template prints
  * `amount_paid_cents` / `amount_credited_cents` / `amount_due_cents`, so a
@@ -162,8 +160,6 @@ export const INVOICE_SOURCE_HASH_EXCLUDED_FIELDS: ReadonlySet<string> = new Set(
   "updated_at",
   "created_by",
   "updated_by",
-  // PDF pipeline write-back.
-  "pdf_versions",
   // Bookkeeping no template reads.
   "xero_id",
   "query_by_orders",

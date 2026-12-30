@@ -61,6 +61,8 @@ import {
   type FirestoreTimestampType,
 } from "./common.ts";
 import { chicagoInstant } from "./_datetime.ts";
+import { FILE_ROOTS, FILE_VIAS, fileAccessContract } from "./_file-roots.ts";
+import type { FileDoc } from "./file.ts";
 import { PERMISSIONS, type Permission } from "./permissions.ts";
 
 /**
@@ -104,6 +106,8 @@ const ACTIVITY_SUBJECT_COLLECTIONS = [
   "contacts",
   "credit-notes",
   "department-types",
+  // Read under its ROOT's permission, never one of its own.
+  "files",
   "fulfillments",
   "holiday-definitions",
   "invoices",
@@ -169,7 +173,7 @@ export const ActivitySubjectCollectionEnum: z.ZodType<ActivitySubjectCollection>
  * row can only ever be gated at least as tightly as its source.
  */
 export const ACTIVITY_READ_PERMISSION_BY_COLLECTION: Readonly<
-  Record<ActivitySubjectCollection, Permission>
+  Record<Exclude<ActivitySubjectCollection, "files">, Permission>
 > = {
   "cards": "cards.read",
   "chart-of-accounts": "chartOfAccounts.read",
@@ -210,26 +214,47 @@ export const ACTIVITY_READ_PERMISSION_BY_COLLECTION: Readonly<
   "transactions": "transactions.read",
 };
 
+/** What {@link activityReadPermission} reads: the subject's collection and, for a file, the file. */
+export type ActivityPermissionSubject =
+  | { collection: Exclude<ActivitySubjectCollection, "files"> }
+  | { collection: "files"; file: Pick<FileDoc, "path" | "via"> };
+
+/**
+ * The permission to stamp on a feed row. Every collection has one, except a
+ * file, which is read under the record it hangs from ({@link FILE_ROOTS}): a
+ * bill's PDF must not show in the feed of somebody who may not read the bill.
+ *
+ * @throws Error on a file with no root, or a session file with no `via`.
+ */
+export function activityReadPermission(subject: ActivityPermissionSubject): Permission {
+  if (subject.collection !== "files") return ACTIVITY_READ_PERMISSION_BY_COLLECTION[subject.collection];
+  const { path, via } = subject.file;
+  const root = path[0];
+  const access = root === undefined || root.collection === "files"
+    ? null
+    : fileAccessContract(root.collection, via?.collection ?? null);
+  if (access === null) throw new Error("a file with no readable root has no feed permission");
+  return access.read;
+}
+
+/** Every permission a file can be read under, by its root or by its session's record. */
+const FILE_READ_PERMISSIONS: readonly Permission[] = [
+  ...Object.values(FILE_ROOTS).flatMap((root) => root.access === null ? [] : [root.access.read]),
+  ...Object.values(FILE_VIAS).map((via) => via.read),
+];
+
 /**
  * The DISTINCT permissions a feed row can carry — the universe a client
  * intersects against.
  *
- * ⚠️ **29, not 30** — `templates` and `template-components` both map to
- * `templates.read`. ONE under the cap of 30. Derived rather than listed so it cannot disagree with the
- * map above; the COUNT is asserted in `tests/activity.test.ts`, because the
- * number is the thing that has to stay under Firestore's `in` cap of 30 and a
- * comment cannot notice when it stops being true.
- *
- * 🔴 **The cap binds on the ADMIN first**, which is the counter-intuitive half:
- * the feed breaks for the most privileged user, because they are the only one
- * holding enough permissions to exceed it. `manager/firestore.rules` gates **34
- * distinct permissions** across 42 collection rules (measured 2026-09-05), so
- * "one permission per readable collection" is *already* over the cap by four —
- * only the feed's narrower scope keeps it under, and every new actor-carrying
- * collection spends the 1 spare (a collection sharing a permission spends none).
+ * 🔴 **30, which is Firestore's `in` cap, so there is none to spare.** The cap
+ * binds on the ADMIN first, the only holder of them all. A new subject
+ * collection, or a new file root, must share a permission already here, or the
+ * feed must page. Derived rather than listed so it cannot disagree with the maps
+ * above; the COUNT is asserted in `tests/activity.test.ts`.
  */
 export const ACTIVITY_FEED_PERMISSIONS: readonly Permission[] = [
-  ...new Set(Object.values(ACTIVITY_READ_PERMISSION_BY_COLLECTION)),
+  ...new Set([...Object.values(ACTIVITY_READ_PERMISSION_BY_COLLECTION), ...FILE_READ_PERMISSIONS]),
 ];
 
 /**
@@ -396,7 +421,7 @@ export const ActivitySchema: z.ZodType<Activity> = z.strictObject({
    * ⚠️ The client MUST constrain its query to the intersection of feed
    * permissions and permissions the user holds — rules are not filters, and
    * over-asking by a single unheld value denies the whole page. That `in`
-   * constraint caps at 30 values against this feed's 23 collections, and the
+   * constraint caps at 30 values against this feed's permissions, and the
    * cap binds on the ADMIN first.
    *
    * `z.enum(PERMISSIONS)` is a true runtime enum here: `PERMISSIONS` is a real

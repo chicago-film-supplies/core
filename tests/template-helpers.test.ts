@@ -77,6 +77,7 @@ import * as storedOnlyRowUtils from "../src/utils/stored-only-rows.ts";
 import * as taxUtils from "../src/utils/taxes.ts";
 import * as templateUtils from "../src/utils/templates.ts";
 import * as citationUtils from "../src/utils/citations.ts";
+import * as filesUtils from "../src/utils/files.ts";
 import * as fixturePiiUtils from "../src/utils/fixture-pii.ts";
 import * as fixtureStatesUtils from "../src/utils/fixture-states.ts";
 import * as templateLintUtils from "../src/utils/template-lint.ts";
@@ -123,6 +124,7 @@ import { TEMPLATE_HELPER_DENYLIST } from "../scripts/template-helper-denylist.ts
 // completeness against `deno.json`; this comment must not restate it.
 const UTIL_MODULES: Record<string, Record<string, unknown>> = {
   access: accessUtils,
+  files: filesUtils,
   // Labels an actor's uid for a staff screen. A template prints no actor but the
   // receipt's, whose name the API joins in. Listed so the drift guard sees it.
   actors: actorUtils,

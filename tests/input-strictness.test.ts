@@ -146,7 +146,6 @@ function diff(found: Set<string>): { added: string[]; removed: string[] } {
  *   accident is unrecorded.
  */
 const FROZEN: ReadonlySet<string> = new Set([
-  "CreateCardInput attachments[]",
   "CreateCardInput dates",
   "CreateCardInput organization",
   "CreateCardInput organization.path[]",
@@ -170,7 +169,6 @@ const FROZEN: ReadonlySet<string> = new Set([
   "CreateOutOfServiceInput destination(kind=uid)",
   "CreateOutOfServiceInput sources[]",
   "CreatePurchaseCreditInput (mode=push).charge_items[]",
-  "CreateRecurrenceInput prototype.attachments[]",
   "CreateRecurrenceInput prototype.sources[]",
   "CreateRecurrenceInput rule",
   "CreateTaxCodeInput first_rate.xero_components[]",
@@ -180,7 +178,6 @@ const FROZEN: ReadonlySet<string> = new Set([
   "OOSDestinationInput (kind=address).address.address_coordinates",
   "OOSDestinationInput (kind=address).address.user_coordinates",
   "OOSDestinationInput (kind=uid)",
-  "UpdateCardInput attachments[]",
   "UpdateCardInput dates",
   "UpdateCardInput organization",
   "UpdateCardInput organization.path[]",
@@ -202,7 +199,6 @@ const FROZEN: ReadonlySet<string> = new Set([
   "UpdateOutOfServiceInput destination(kind=address).address.address_coordinates",
   "UpdateOutOfServiceInput destination(kind=address).address.user_coordinates",
   "UpdateOutOfServiceInput destination(kind=uid)",
-  "UpdateRecurrenceInput prototype.attachments[]",
   "UpdateRecurrenceInput prototype.sources[]",
   "UpdateRecurrenceInput rule",
   "UpdateTemplateVersionInput params[]",

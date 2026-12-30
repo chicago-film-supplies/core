@@ -23,7 +23,7 @@
  *
  * ## Absences are answers
  *
- * `packing_lists` and `receipts` are TARGETS with no schema, and templates
+ * `quotes`, `packing_lists` and `receipts` are TARGETS with no schema, and templates
  * *produce* those rather than compute over them, so there is nothing to
  * validate and nothing to walk. The generated field reference
  * (`schemas/template-schema-fields.generated.ts`) is `Partial` for exactly this
@@ -59,7 +59,6 @@ import { InvoiceSchema } from "./invoice.ts";
 import { MovementSessionSchema } from "./movement-session.ts";
 import { OrderSchema } from "./order.ts";
 import { PickSheetSchema } from "./pick-sheet.ts";
-import { QuoteSchema } from "./quote.ts";
 import { AgingReportSchema, OrgStatementSchema } from "./reporting.ts";
 import type { TemplateCollectionType } from "./template-context.ts";
 
@@ -77,12 +76,11 @@ export const TEMPLATE_COLLECTION_SCHEMAS: Partial<
   orders: OrderSchema,
   invoices: InvoiceSchema,
   fulfillments: FulfillmentSchema,
-  quotes: QuoteSchema,
   // The four entries with no Firestore collection behind them. See the module doc.
   "movement-sessions": MovementSessionSchema,
   "pick-sheets": PickSheetSchema,
   // `statements` is a SOURCE and a TARGET, and this entry is the source half.
-  // A target may be absent from this map (`packing_lists`, `receipts`); a source
+  // A target may be absent from this map (`quotes`, `packing_lists`, `receipts`); a source
   // may not, so the entry is forced by the source and says nothing about the
   // target. See `TEMPLATE_TARGET_COLLECTIONS` in `template.ts`.
   statements: OrgStatementSchema,

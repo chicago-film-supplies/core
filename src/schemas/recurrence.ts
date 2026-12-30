@@ -48,8 +48,6 @@ import {
 } from "./common.ts";
 import { CommentBody, type CommentBodyJson } from "./comment.ts";
 import {
-  CardAttachment,
-  type CardAttachmentType,
   CardLockKeyEnum,
   type CardLockKey,
   CardSources,
@@ -152,7 +150,6 @@ export interface RecurrencePrototypeType {
   status: CardStatus;
   destination: DocDestinationEndpointType | null;
   sources: DocSourceType[];
-  attachments: CardAttachmentType[];
   uid_assignees: string[];
   /**
    * Lock set applied to every materialized instance card. Order-event
@@ -187,7 +184,6 @@ export const RecurrencePrototype: z.ZodType<RecurrencePrototypeType> = z
     status: CardStatusEnum,
     destination: DocDestinationEndpoint.nullable(),
     sources: CardSources,
-    attachments: z.array(CardAttachment),
     uid_assignees: z.array(FirestoreId),
     locked: z.array(CardLockKeyEnum),
   });
@@ -280,7 +276,6 @@ export interface CreateRecurrenceInputType {
     status?: CardStatus;
     destination?: DocDestinationEndpointType | null;
     sources?: DocSourceType[];
-    attachments?: CardAttachmentType[];
     uid_assignees?: string[];
     locked?: CardLockKey[];
   };
@@ -303,7 +298,6 @@ export const CreateRecurrenceInput: z.ZodType<CreateRecurrenceInputType> = z
       status: CardStatusEnum.optional(),
       destination: DocDestinationEndpointInput.nullable().optional(),
       sources: CardSources.optional(),
-      attachments: z.array(CardAttachment).optional(),
       uid_assignees: z.array(FirestoreId).optional(),
       locked: z.array(CardLockKeyEnum).optional(),
     }),
@@ -328,7 +322,6 @@ export interface UpdateRecurrenceInputType {
     status?: CardStatus;
     destination?: DocDestinationEndpointType | null;
     sources?: DocSourceType[];
-    attachments?: CardAttachmentType[];
     uid_assignees?: string[];
     locked?: CardLockKey[];
   };
@@ -351,7 +344,6 @@ export const UpdateRecurrenceInput: z.ZodType<UpdateRecurrenceInputType> = z
       status: CardStatusEnum.optional(),
       destination: DocDestinationEndpointInput.nullable().optional(),
       sources: CardSources.optional(),
-      attachments: z.array(CardAttachment).optional(),
       uid_assignees: z.array(FirestoreId).optional(),
       locked: z.array(CardLockKeyEnum).optional(),
     }).optional(),

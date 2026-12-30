@@ -22,9 +22,6 @@ import type { Side } from "../side.ts";
  * corpus has grown since — that figure dates the MEASUREMENT and is not a live
  * count.
  *
- * One non-collection endpoint occurs and it is real: `"orders/documents"`, the
- * only subcollection endpoint in the corpus.
- *
  * ⚠️ **The type is looser than it looks, and the gap is closed by a test rather
  * than by narrowing.** `CollectionDocs` carries a singular alias beside every
  * plural (`booking` as well as `bookings`), so `source: "booking"` type-checks
@@ -42,7 +39,7 @@ import type { Side } from "../side.ts";
  * item 4, landed 2026-08-18), so a value import here would drag the whole schema
  * barrel back into every consumer of the catalog and undo it.
  */
-export type PropagationEndpoint = CollectionName | "orders/documents";
+export type PropagationEndpoint = CollectionName;
 
 // ── Propagation modes ───────────────────────────────────────────────
 

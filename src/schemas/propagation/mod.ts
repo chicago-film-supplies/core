@@ -62,6 +62,7 @@ import { hireCustody } from "./hire-custody.ts";
 import { access } from "./access.ts";
 import { putAwayRider } from "./put-away-rider.ts";
 import { decreaseUnprep } from "./decrease-unprep.ts";
+import { files } from "./files.ts";
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -132,6 +133,7 @@ const MODULES: readonly PropagationModule[] = [
   access,
   putAwayRider,
   decreaseUnprep,
+  files,
 ];
 
 /** Every transaction across every module. */

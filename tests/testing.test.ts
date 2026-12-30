@@ -18,8 +18,8 @@ import {
   getInitialValues,
   InventoryLedgerSchema,
   MovementSchema,
+  NumberedFileId,
   ProductSchema,
-  QuoteSchema,
   schemas,
   TemplateVersionSchema,
   UnitSchema,
@@ -31,6 +31,7 @@ import {
   type TestDocOptionsWithNow,
 } from "../src/schemas/testing.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
+import { UPLOAD_OVERRIDES } from "./helpers/file.ts";
 import { MOVEMENT_OVERRIDES } from "./helpers/movement.ts";
 import { PURCHASE_BILL_OVERRIDES, PURCHASE_OVERRIDES } from "./helpers/payable.ts";
 
@@ -153,6 +154,9 @@ const OVERRIDES: Record<string, Record<string, unknown>> = {
   // `query_by_purchases` must name that divider — the same cross-field class. A credit needs none: its `items` may
   // be empty, which is what the walker builds.
   "purchase-bill": PURCHASE_BILL_OVERRIDES,
+  // A file's tree is `path`, echoed by `query_by_path` and ended by its own `uid`,
+  // and its key, type and hash are one fact stated three times.
+  files: UPLOAD_OVERRIDES,
 };
 
 /** Distinct schemas from the registry, keyed by their first (singular) name. */
@@ -198,7 +202,7 @@ function isInputOptional(node: z.ZodType): boolean {
 
 Deno.test("corpus gate — every registry schema has a minimal fixture that parses", () => {
   const all = distinctSchemas();
-  assertEquals(all.size, 71, "registry size moved; re-measure the override list");
+  assertEquals(all.size, 69, "registry size moved; re-measure the override list");
 
   const failures: string[] = [];
   for (const [name, schema] of all) {
@@ -221,8 +225,9 @@ Deno.test("corpus gate — every registry schema has a minimal fixture that pars
   // inbound booking's `source` (7a, C5), and back to 10 at W2 C13, when the two
   // booking schemas became one and their two entries one. 11 with `name-synonym`,
   // whose `names_key` is derived from its sorted `names`. 12 with `feed-entry`,
-  // whose `query_by_about` mirrors `about`.
-  assertEquals(Object.keys(OVERRIDES).length, 12, "a schema now needs hand-written fixture knowledge");
+  // whose `query_by_about` mirrors `about`. 13 with `files`, whose tree and
+  // mirror are the organization's.
+  assertEquals(Object.keys(OVERRIDES).length, 13, "a schema now needs hand-written fixture knowledge");
 });
 
 Deno.test("corpus gate companion — an unsatisfiable invariant still throws, naming its path", () => {
@@ -337,8 +342,8 @@ Deno.test("composite ids are built structurally, from the template literal's own
   const booking = getTestDoc(BookingSchema, OVERRIDES.booking, NOW);
   assertEquals(booking.uid.split(":").length, 3);
 
-  const quote = getTestDoc(QuoteSchema, undefined, NOW);
-  assert(/^[A-Za-z0-9]{20}:(v\d+|draft)$/.test(quote.uid), `quote uid was ${quote.uid}`);
+  const numbered = getTestDoc(z.strictObject({ uid: NumberedFileId }));
+  assert(/^quote-[A-Za-z0-9]{20}-v[1-9][0-9]*$/.test(numbered.uid), `numbered file uid was ${numbered.uid}`);
 
   const movement = getTestDoc(MovementSchema, OVERRIDES.transaction, NOW);
   assertEquals(movement.uid.split("|").length, 3);

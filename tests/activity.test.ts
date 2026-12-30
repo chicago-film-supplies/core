@@ -11,20 +11,28 @@
  * `schemas/activity.ts` is what makes that unrepresentable; these are the
  * assertions that keep the owner itself honest.
  */
-import { assertEquals, assertNotEquals } from "@std/assert";
+import { assertEquals, assertNotEquals, assertThrows } from "@std/assert";
 import {
   ACTIVITY_FEED_PERMISSIONS,
   ACTIVITY_READ_PERMISSION_BY_COLLECTION,
   activityFeedPermissionsFor,
+  activityReadPermission,
   ActivitySubjectCollectionEnum,
+  FILE_ROOTS,
+  FILE_VIAS,
+  type FileDoc,
   PERMISSIONS,
   type Permission,
   schemas,
 } from "../src/schemas/mod.ts";
+import { SESSION, upload } from "./helpers/file.ts";
+import { fid } from "./helpers/ids.ts";
 
 /** The feed's own vocabulary, read off the enum rather than restated here. */
-const FEED_COLLECTIONS = // cast: the export is annotated ZodType<T>, which hides the z.enum `.options` it really is
+const ALL_COLLECTIONS = // cast: the export is annotated ZodType<T>, which hides the z.enum `.options` it really is
 (ActivitySubjectCollectionEnum as typeof ActivitySubjectCollectionEnum & { options: readonly string[] }).options;
+/** Those with one permission of their own. A file has none: it is read under its root. */
+const FEED_COLLECTIONS = ALL_COLLECTIONS.filter((c) => c !== "files");
 
 Deno.test("the permission map is TOTAL over the feed's collections", () => {
   // Totality is the whole safety property: a collection with no entry would
@@ -107,51 +115,36 @@ Deno.test("no booking collection is a feed subject: a booking names no actor (ru
   assertEquals(FEED_COLLECTIONS.some((c: string) => c === "bookings"), false);
 });
 
-Deno.test("the feed stamps 29 DISTINCT permissions, 1 under Firestore's `in` cap of 30", () => {
+Deno.test("the feed stamps 30 DISTINCT permissions, exactly Firestore's `in` cap", () => {
   // 🔴 The number is asserted, not commented, because it is what has to stay
-  // under the cap — and the cap binds on the ADMIN first, so the feed breaks for
-  // the most privileged user. `manager/firestore.rules` gates **34 distinct
-  // permissions** across 42 collection rules (measured 2026-09-05, not 32 as
-  // this comment previously said); only the feed's narrower scope keeps this
-  // under 30, and every new actor-carrying collection spends one of the spare (1 left).
+  // within the cap — and the cap binds on the ADMIN first, so the feed breaks for
+  // the most privileged user. There is none to spare: the next collection or file
+  // root on a NEW permission must share one, or the feed must page.
   //
-  // ⚠️ That 34 is NOT asserted here, deliberately — it lives in another repo, so
-  // a ratchet on it from `core` would go red on a `manager` edit with no way to
-  // fix it from this side. It is a measured aside; the ASSERTED number is the
-  // feed's own 29 below.
-  //
-  // `templates` and `template-components` both map to `templates.read`.
-  // ⚠️ The tax catalog (api-cloudrun#993) spent THREE of the spare at once — `taxes-codes`, `taxes-rates`, `taxes-classes` each
-  // gate on their own read — and handed one back when legacy `taxes` was
-  // contracted. `fulfillments` (api-cloudrun#1112) spent one more on
-  // `fulfillment.read`. The three purchase documents (api-cloudrun#1210) spent
-  // one between them: all gate on `purchases.read`. One-document-model 6e-0d1
-  // (rulings 48, 164) spent THREE more: bills and supplier credits each take
-  // their role's read, and `purchase-receipts` takes `receipts.read`
-  // (`bookings-inbound` joined it under ruling 164 and left under ruling 167:
-  // a booking names no actor). The next actor-carrying collection on a NEW permission
-  // breaks the admin's feed; it must share a read or the feed must page.
-  //
-  // 30 collections, 29 permissions.
-  assertEquals(FEED_COLLECTIONS.length, 30, "feed collections");
-  assertEquals(ACTIVITY_FEED_PERMISSIONS.length, 29, "distinct feed permissions");
-  assertEquals(
-    ACTIVITY_FEED_PERMISSIONS.length <= 30,
-    true,
-    "over Firestore's `in` cap — the feed is now broken for admins",
-  );
+  // 30 collections of their own give 29 (`templates` and `template-components`
+  // share `templates.read`). A file adds `bookings.read`, for a session photo
+  // whose press was made on a booking; its other roots share a permission here.
+  assertEquals(ALL_COLLECTIONS.length, 31, "feed collections");
+  assertEquals(new Set(Object.values(ACTIVITY_READ_PERMISSION_BY_COLLECTION)).size, 29);
+  assertEquals(ACTIVITY_FEED_PERMISSIONS.length, 30, "distinct feed permissions");
+});
 
-  // Derived, so it cannot disagree with the map; deduped, so an `in` array never
-  // carries a repeat.
-  assertEquals(
-    new Set(ACTIVITY_FEED_PERMISSIONS).size,
-    ACTIVITY_FEED_PERMISSIONS.length,
-    "duplicates in the `in` array",
-  );
-  assertEquals(
-    new Set(ACTIVITY_FEED_PERMISSIONS),
-    new Set(Object.values(ACTIVITY_READ_PERMISSION_BY_COLLECTION)),
-  );
+Deno.test("a file's feed row is read under its root, and a session file's under its via", () => {
+  const stamp = (file: FileDoc) => activityReadPermission({ collection: "files", file });
+  assertEquals(stamp(upload({ collection: "purchase-bills", uid: fid("bill") })), "bills.read");
+  const session = { collection: "movement-sessions", uid: SESSION } as const;
+  assertEquals(stamp(upload(session, { via: { collection: "purchase-receipts", uid: fid("r") } })), "receipts.read");
+  assertThrows(() => stamp(upload(session)), Error, "no readable root");
+  assertEquals(activityReadPermission({ collection: "orders" }), "orders.read");
+});
+
+Deno.test("no file can stamp a permission the client never asks for", () => {
+  const askable = new Set<Permission>(ACTIVITY_FEED_PERMISSIONS);
+  for (const [root, { access }] of Object.entries(FILE_ROOTS)) {
+    for (const read of access === null ? Object.values(FILE_VIAS).map((via) => via.read) : [access.read]) {
+      assertEquals(askable.has(read), true, `${root}: ${read}`);
+    }
+  }
 });
 
 Deno.test("activityFeedPermissionsFor returns the exact INTERSECTION", () => {

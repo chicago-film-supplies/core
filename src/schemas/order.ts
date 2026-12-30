@@ -2999,7 +2999,7 @@ export interface Order {
    * Optional because it is **not backfilled**. Every historical order is
    * CRMS-authored, so a backfill could only write `crms-bot`, i.e. the field
    * would ship saying "we don't know" on 100% of the corpus. Absent means
-   * absent — the `pdf_versions` precedent.
+   * absent.
    *
    * ⚠️ **The `null` arm is load-bearing, not decoration.** `getInitialValues`
    * recurses INTO an `optional` rather than skipping it, so a bare

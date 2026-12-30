@@ -55,13 +55,14 @@ Deno.test("every source collection has a non-empty field array", () => {
 });
 
 Deno.test("target collections with a schema are present and non-empty", () => {
-  // `quotes` has a real z.strictObject schema and must be walked.
-  const quotes = fieldsFor("quotes");
-  assertNotEquals(quotes.length, 0, "empty fields for quotes");
-  assertExists(quotes.find((f) => f.path === "uid_order"), "quotes.uid_order missing");
-
   // `invoices` is both a source and a target — one entry serves both.
   assertNotEquals(fieldsFor("invoices").length, 0, "empty fields for invoices");
+});
+
+Deno.test("quotes is absent — a template produces one and computes over none", () => {
+  // The rendered quote is a `files` record; the template's document is the order.
+  assertEquals(templateSchemaFields["quotes"], undefined);
+  assertEquals(isCollectionName("quotes"), false);
 });
 
 Deno.test("packing_lists is absent — it has no walkable schema", () => {

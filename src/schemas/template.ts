@@ -118,7 +118,7 @@ export type TemplateSourceCollectionType = typeof TEMPLATE_SOURCE_COLLECTIONS[nu
 /**
  * Collections that templates can produce documents for.
  *
- * `packing_lists` and `receipts` have no schema and no stored rows — a template
+ * `quotes`, `packing_lists` and `receipts` have no schema — a template
  * produces them, nothing computes over them, so {@link TEMPLATE_COLLECTION_SCHEMAS}
  * omits both and the generated field reference is `Partial` to match.
  *
@@ -296,7 +296,7 @@ export interface Template {
    *
    * ⚠️ This is the DECLARATION (an array of `{key, type, label?, default?}`).
    * The value map a document records — `Quote.params`, `Invoice.pdf_params`,
-   * `pdf_versions[].params` — is a `Record<string, boolean>`. Different things,
+   * a file's `recipe.params` — is a `Record<string, boolean>`. Different things,
    * different shapes.
    */
   params: TemplateParam[];

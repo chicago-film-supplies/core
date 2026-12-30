@@ -324,6 +324,14 @@ For the full Zod 4 API reference, read `.claude/zod-llms.txt` (auto-fetched from
   composed display name are all READ OFF `path` in `src/utils/organizations.ts` — none is stored, so
   none can drift from it. Deep reference:
   `api-cloudrun/.claude/skills/organization-tree/SKILL.md`.
+- `src/schemas/file.ts` — every stored file, uploaded or generated, one `files` record each. It
+  hangs from a business record by a self-inclusive `path` (root → original → output, mirrored as
+  `collection:uid`), and its kind, status and staff permissions are COMPUTED, never stored.
+  `src/schemas/_file-roots.ts` is the one table of what each root accepts and who reaches it;
+  `src/utils/files.ts` holds the authors (`computeFilePath`, `fileCustomerScope`). ⚠️ Every field
+  needs a `propagate` tag: a kit's linked copy merges `files` against `files`
+  (`fileCopySharedFields`), and an untagged field throws. ⚠️ A new root on a NEW read permission
+  breaks the activity feed, which stamps exactly Firestore's `in` cap of 30.
 - `src/schemas/mod.ts` — the `@cfs/core/schemas` barrel. ⚠️ **It lists its exports
   EXPLICITLY**, so a new symbol in `schemas/common.ts` (or any other schema file) is NOT reachable as
   `@cfs/core/schemas` until you add it there by hand. This line used to read *"re-exports
@@ -388,7 +396,7 @@ What follows from it, and what to do when adding a rule:
   passing the citation audit means the file is long enough, never that the line still says
   what the clause claims — which is exactly the failure the 11-of-33 measurement above found.
   The ban stands for `enforced_by`.
-- **A rule's `source`/`target` are `PropagationEndpoint`** = `CollectionName | "orders/documents"` — keyed off this package's own collection registry, so there is no second list to drift. The `import type { CollectionName }` in `propagation/types.ts` **must stay type-only**: it is erased at emit, which is what keeps `@cfs/core/schemas/propagation` free of runtime code from `schemas/mod.ts`. A value import there would drag the whole schema barrel back in and undo the subpath's reason for
+- **A rule's `source`/`target` are `PropagationEndpoint`** = `CollectionName` — keyed off this package's own collection registry, so there is no second list to drift. The `import type { CollectionName }` in `propagation/types.ts` **must stay type-only**: it is erased at emit, which is what keeps `@cfs/core/schemas/propagation` free of runtime code from `schemas/mod.ts`. A value import there would drag the whole schema barrel back in and undo the subpath's reason for
 existing. **That subpath is `./schemas/propagation`, live as of 2026-08-18** — and the three values
 (`rules`, `transactions`, `aggregates`) are **no longer on the `./schemas` barrel at all**, so import
 them from the subpath. The propagation TYPES stay on the barrel deliberately: `export type` is erased
@@ -435,7 +443,7 @@ coincidentally a user id on `users`. `uid_{descriptor}` (`uid_owner`, `uid_creat
 The rule governs **document identity and cross-document references**. Array-element ids are a
 separate, already-typed concern — `ItemUid` in `schemas/_uid.ts`, which is deliberately polymorphic.
 
-Shapes live in `src/schemas/_uid.ts` (`FirestoreId`, `BookingId`, `ItemUid`, `QuoteId`,
+Shapes live in `src/schemas/_uid.ts` (`FirestoreId`, `BookingId`, `ItemUid`, `FileId`,
 `MovementId`); this section is about **naming**, that module is about **form**.
 
 **Re-measured 2026-08-30** against the registry: 100 `CollectionDocs` keys resolving to **58 distinct
@@ -460,7 +468,7 @@ halves moved by different amounts and no arithmetic on the old numbers reaches t
   `cache-geocodes` would be worse than neutral: its id is `normalizeQuery(q)` while the body's
   `query` is the raw string, so a `uid` would be a **third** representation of one key.
 - ~~**A child document with no identity at all** — `orders/{uid}/documents`.~~ **CLOSED (core#58).**
-  `OrderDocument` declares `uid`, so this class is empty. Kept as a line rather than deleted because
+  That subcollection is gone (its PDFs are `files`), so this class is empty. Kept as a line rather than deleted because
   it was the one entry described as a gap rather than a carve-out, and "it was fixed" is what a
   reader of the old list needs.
 - **The id is in the body under another name.** Two of these are **sanctioned carve-outs**, each
@@ -1141,7 +1149,7 @@ the other way round.
   `z.string().length(n)` → `length_equals`, key **`length`**;
   `z.string().min(n)` / `z.array().min(n)` → `min_length`, key **`minimum`**.
 - **A composite id is built from its own `z.templateLiteral` parts**, which is
-  the only reason `BookingId`, `MovementId`, `QuoteId` and `EventCardId` are
+  the only reason `BookingId`, `MovementId`, `NumberedFileId` and `EventCardId` are
   reachable at all — no fixed candidate list can spell them.
 - On a whole-document parse failure it retries **each member of each top-level
   enum field** (one field at a time, never one the caller overrode). Still

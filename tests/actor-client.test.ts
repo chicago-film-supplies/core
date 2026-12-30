@@ -8,11 +8,11 @@ import {
   ActorRefInput,
   CommentSchema,
   FeedActor,
-  InvoiceSchema,
   McpOAuthCodeSchema,
   type McpOAuthPermissionEnd,
   McpOAuthTokenSchema,
   TagSchema,
+  UnitSchema,
 } from "../src/schemas/mod.ts";
 import { MovementSessionSchema } from "../src/schemas/movement-session.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
@@ -108,22 +108,28 @@ Deno.test("an actor's uid is a user's document id, and no label", () => {
 
 Deno.test("a stored actor's name is refused wherever the actor sits: a field, an array and a map", () => {
   const tag = getTestDoc(TagSchema, {}, { now: mockTimestamp });
-  const invoice = getTestDoc(InvoiceSchema, {}, { now: mockTimestamp });
+  const unit = getTestDoc(UnitSchema, {
+    uid: "unit-3000",
+    number: 3000,
+    serial_number: null,
+    status: "active",
+    serial_history: [{
+      serial_number: null,
+      start: "2026-10-03T09:00:00.000-05:00",
+      end: null,
+      reason: "initial",
+      uid_movement: null,
+      supplier: null,
+      notes: "",
+      changed_by: person,
+    }],
+  }, { now: mockTimestamp });
   const comment = getTestDoc(CommentSchema, {}, { now: mockTimestamp });
-  const version = {
-    version: 1,
-    file_key: `invoices/${invoice.uid}/11111111-2222-4333-8444-555555555555.pdf`,
-    created_at: mockTimestamp,
-    deleted_at: null,
-    params: {},
-    params_context: null,
-    source_hash: "0123456789abcdef",
-  };
 
   // One field differs between the two documents each case parses.
   const cases: [string, z.ZodType, (actor: unknown) => unknown, string][] = [
     ["field", TagSchema, (actor) => ({ ...tag, created_by: actor }), "created_by"],
-    ["array", InvoiceSchema, (actor) => ({ ...invoice, pdf_versions: [{ ...version, created_by: actor }] }), "pdf_versions.0.created_by"],
+    ["array", UnitSchema, (actor) => ({ ...unit, serial_history: [{ ...unit.serial_history[0], changed_by: actor }] }), "serial_history.0.changed_by"],
     ["map", CommentSchema, (actor) => ({ ...comment, reactions: { "👍": { u1: actor } } }), "reactions.👍.u1"],
   ];
   for (const [label, schema, build, path] of cases) {

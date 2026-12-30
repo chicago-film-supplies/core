@@ -1077,116 +1077,19 @@ Deno.test("Invoice.due_date: one empty spelling, null, with its mirror (billing 
   assertEquals(half.success ? [] : half.error.issues.map((x) => x.path.join(".")), ["due_date_fs"]);
 });
 
-/**
- * The PDF journal and its render-param stamps (api-cloudrun#651).
- *
- * `pdf_versions` is required as of the documents-menu campaign — licensed by
- * `createInvoice`, which has always written `pdf_versions: []` on create, so the
- * 143 prod invoices lacking the key are legacy rather than current output. The
- * two `params` maps record what each artifact was ACTUALLY rendered at, as
- * `resolveRenderParams` resolved it; `{}` means nothing was recorded.
- */
-Deno.test("InvoiceSchema accepts a pdf_versions row carrying its render params", () => {
-  const res = InvoiceSchema.safeParse({
-    ...validInvoice,
-    pdf_versions: [{
-      version: 1,
-      file_key: `invoices/${validInvoice.uid}/11111111-2222-4333-8444-555555555555.pdf`,
-      created_at: mockTimestamp,
-      created_by: { uid: "u1000000000000000000" },
-      deleted_at: null,
-      params: { hide_zero_priced_components: true },
-      params_context: {
-        uid_template_version: "testtplversion000001",
-        params: [{ key: "hide_zero_priced_components", type: "boolean", label: "Hide zero-priced components", default: false }],
-      },
-      source_hash: "1:abc123def",
-    }],
-  });
-  assertEquals(res.success, true);
-});
-
-Deno.test("InvoiceSchema rejects a pdf_versions row with no source_hash", () => {
-  const res = InvoiceSchema.safeParse({
-    ...validInvoice,
-    pdf_versions: [{
-      version: 1,
-      file_key: `invoices/${validInvoice.uid}/11111111-2222-4333-8444-555555555555.pdf`,
-      created_at: mockTimestamp,
-      created_by: { uid: "u1000000000000000000" },
-      deleted_at: null,
-      params: {},
-      params_context: null,
-    }],
-  });
-  assertEquals(res.success, false);
-});
-
-Deno.test("InvoiceSchema rejects a pdf_versions row with no params key", () => {
-  const res = InvoiceSchema.safeParse({
-    ...validInvoice,
-    pdf_versions: [{
-      version: 1,
-      file_key: `invoices/${validInvoice.uid}/11111111-2222-4333-8444-555555555555.pdf`,
-      created_at: mockTimestamp,
-      created_by: { uid: "u1000000000000000000" },
-      deleted_at: null,
-      params_context: null,
-    }],
-  });
-  assertEquals(res.success, false);
-});
-
-Deno.test("InvoiceSchema rejects a non-boolean render param value", () => {
-  const res = InvoiceSchema.safeParse({
-    ...validInvoice,
-    pdf_versions: [{
-      version: 1,
-      file_key: `invoices/${validInvoice.uid}/11111111-2222-4333-8444-555555555555.pdf`,
-      created_at: mockTimestamp,
-      created_by: { uid: "u1000000000000000000" },
-      deleted_at: null,
-      params: { hide_zero_priced_components: "true" },
-      params_context: null,
-      source_hash: "1:abc123def",
-    }],
-  });
-  assertEquals(res.success, false);
-});
-
-Deno.test("InvoiceSchema requires pdf_versions", () => {
-  const doc: Record<string, unknown> = { ...validInvoice };
-  delete doc.pdf_versions;
-  assertEquals(InvoiceSchema.safeParse(doc).success, false);
-});
-
-// api-cloudrun#1129: the four draft-PDF fields were purged from storage in both
-// projects and then deleted, so a strict invoice now refuses each of them.
+// No PDF is recorded on an invoice: a saved one is a `files` record of its own, and
+// the draft one is gone. A strict invoice refuses every key that held either.
 for (const [field, value] of [
   ["uploadcare_uuid", "11111111-2222-4333-8444-555555555555"],
   ["pdf_generated_at", mockTimestamp],
   ["pdf_params", {}],
   ["pdf_params_context", null],
+  ["pdf_versions", []],
 ] as const) {
-  Deno.test(`InvoiceSchema rejects the retired draft-PDF field ${field}`, () => {
+  Deno.test(`InvoiceSchema rejects the retired PDF field ${field}`, () => {
     assertEquals(InvoiceSchema.safeParse({ ...validInvoice, [field]: value }).success, false);
   });
 }
-
-Deno.test("InvoiceSchema requires params_context on a pdf_versions row", () => {
-  const res = InvoiceSchema.safeParse({
-    ...validInvoice,
-    pdf_versions: [{
-      version: 1,
-      file_key: `invoices/${validInvoice.uid}/11111111-2222-4333-8444-555555555555.pdf`,
-      created_at: mockTimestamp,
-      created_by: { uid: "u1000000000000000000" },
-      deleted_at: null,
-      params: {},
-    }],
-  });
-  assertEquals(res.success, false);
-});
 
 // ── substituted_for (manager#399, manager#414) ──────────────────
 

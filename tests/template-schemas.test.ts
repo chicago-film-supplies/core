@@ -37,7 +37,7 @@ Deno.test("a collection-backed entry is the SAME instance schemaFor returns", ()
   }
   // Guard the premise: an empty loop would pass vacuously, and it would do so
   // precisely if someone stopped registering the collection-backed sources.
-  assert(checked.length >= 4, `expected ≥4 collection-backed entries, got ${checked.length}`);
+  assert(checked.length >= 3, `expected ≥3 collection-backed entries, got ${checked.length}`);
 });
 
 Deno.test("every SOURCE has a schema — a source without one can hold no fixture", () => {
@@ -62,12 +62,12 @@ Deno.test("movement-sessions is a source and NOT a collection", () => {
   assertEquals(isCollectionName("movement-sessions"), false);
 });
 
-Deno.test("targets that produce a document but store none have no schema", () => {
-  // `packing_lists` and `receipts` are produced BY templates; nothing computes
+Deno.test("targets nothing computes over have no schema, and are no collection", () => {
+  // `quotes`, `packing_lists` and `receipts` are produced BY templates; nothing computes
   // over them, so there is nothing to validate and nothing to walk. Asserted
-  // rather than assumed, because adding a schema to either should force a
+  // rather than assumed, because adding a schema to one should force a
   // re-think (it would put them in the field reference panel).
-  for (const target of ["packing_lists", "receipts"] as const) {
+  for (const target of ["quotes", "packing_lists", "receipts"] as const) {
     assert(TEMPLATE_TARGET_COLLECTIONS.includes(target));
     assertEquals(templateSchemaFor(target), undefined);
     assertEquals(isCollectionName(target), false);

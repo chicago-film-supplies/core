@@ -655,6 +655,9 @@ const reparentOrganizationTransaction: TransactionDefinition = {
     // ⚠️ Conditional — only when the save changed someone's roles at a node
     // (`stageAccessChange`, api-cloudrun). Declared once in `./access.ts`.
     "access:rows-to-users",
+    // ⚠️ Conditional: only when some file's customer scope came out different.
+    // Declared once in `./files.ts`.
+    "files:root-to-scope",
   ],
 };
 
@@ -726,6 +729,9 @@ const updateOrganizationTransaction: TransactionDefinition = {
     // ⚠️ Conditional — only when the save changed someone's roles at a node
     // (`stageAccessChange`, api-cloudrun). Declared once in `./access.ts`.
     "access:rows-to-users",
+    // ⚠️ Conditional: only when some file's customer scope came out different.
+    // Declared once in `./files.ts`.
+    "files:root-to-scope",
   ],
 };
 
@@ -1026,6 +1032,9 @@ const mergeOrganizationTransaction: TransactionDefinition = {
     // ⚠️ Conditional — only when the save changed someone's roles at a node
     // (`stageAccessChange`, api-cloudrun). Declared once in `./access.ts`.
     "access:rows-to-users",
+    // ⚠️ Conditional: only when some file's customer scope came out different.
+    // Declared once in `./files.ts`.
+    "files:root-to-scope",
   ],
 };
 

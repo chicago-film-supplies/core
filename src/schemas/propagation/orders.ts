@@ -266,6 +266,19 @@ const ORDER_ROLLUP_FOLD: EnforcementRef = {
 // ── create-order ─────────────────────────────────────────────────
 
 const createOrderRules: CollectionRule[] = [
+  // No `transaction`: declared once, listed by each transaction that states it.
+  {
+    id: "initiator:contact-to-orders",
+    source: "contacts",
+    target: "orders",
+    mode: "embed",
+    invariant:
+      "`initiated_by` is the CONTACT who asked for the order, `{ uid, name }`, resolved from the contact when it is stated and refused when it names none. The name is as it was then: a rename does not reach it. It decides who reads the document as themselves, so its custody document copies it and cannot override it, and a contact merge moves it. `null` when nobody recorded it, which matches nobody.",
+    fields: [
+      { source: ["uid"], target: ["initiated_by", "uid"] },
+      { source: ["name"], target: ["initiated_by", "name"] },
+    ],
+  },
   {
     id: "create-order:org-to-order",
     source: "organizations",
@@ -548,6 +561,7 @@ const createOrderRules: CollectionRule[] = [
       { source: ["subject"], target: ["subject"] },
       { source: ["reference"], target: ["reference"] },
       { source: ["query_by_items"], target: ["query_by_items"] },
+      { source: ["initiated_by"], target: ["initiated_by"], transform: "a copy, never overridden: it decides access" },
       { source: ["query_by_contacts"], target: ["query_by_contacts"] },
       {
         source: ["destinations"],
@@ -576,6 +590,7 @@ const createOrderTransaction: TransactionDefinition = {
     "Creates an order with bookings, the `stock/{P}` projection, event cards, and the sanitized fulfillment view in a single Firestore transaction. Skips bookings/cards for draft/canceled status. Cowrites default threads for the order and each event card (card threads carry two sources so they surface on both the card and its parent order's detail view). Rebuilds `stock/{P}` via {@link STOCK_STEPS} — fires on: Creating an order's bookings.",
   steps: [
     "create-order:org-to-order",
+    "initiator:contact-to-orders",
     "create-order:products-to-order-items",
     "create-order:order-self-derive",
     "create-order:order-to-bookings",
@@ -759,7 +774,7 @@ const updateOrderRules: CollectionRule[] = [
     target: "cards",
     mode: "co-write",
     invariant:
-      "Event cards are rebuilt on every update from the fulfillment AS IT WILL BE STORED — the order → fulfillment merge runs first, so a picker's override is what the card shows. Cards for removed pairs are deleted (a comment-bearing thread survives, re-sourced to the order); cards for existing pairs are upserted in place, preserving each card's user-editable fields (body, attachments, assignees) and its progress-derived status (see update-booking:booking-to-cards).",
+      "Event cards are rebuilt on every update from the fulfillment AS IT WILL BE STORED — the order → fulfillment merge runs first, so a picker's override is what the card shows. Cards for removed pairs are deleted (a comment-bearing thread survives, re-sourced to the order); cards for existing pairs are upserted in place, preserving each card's user-editable fields (body, assignees) and its progress-derived status (see update-booking:booking-to-cards).",
     enforced_by: [EVENT_CARD_RECONCILE, EVENT_CARD_PRESERVED_ON_UPDATE],
     transaction: "update-order",
     fields: FULFILLMENT_TO_CARDS_FIELDS,
@@ -804,6 +819,7 @@ const updateOrderRules: CollectionRule[] = [
       { source: ["subject"], target: ["subject"] },
       { source: ["reference"], target: ["reference"] },
       { source: ["query_by_items"], target: ["query_by_items"] },
+      { source: ["initiated_by"], target: ["initiated_by"], transform: "a copy, never overridden: it decides access" },
       { source: ["query_by_contacts"], target: ["query_by_contacts"] },
       {
         source: ["destinations"],
@@ -1052,6 +1068,7 @@ const updateOrderTransaction: TransactionDefinition = {
     "Updates an order, diffing items/status/dates to create/update/delete bookings, rebuild the `stock/{P}` projection, rebuild event cards, and refresh the fulfillment view. On a canceled order an items or destinations change is refused (400 `ACTION_REFUSED`, `INITIATOR_FIELD_FREEZE.items`), judged at the status the write leaves; a complete one takes it and reopens. Rebuilds `stock/{P}` via {@link STOCK_STEPS} — fires on: Adding, changing or removing an order's bookings — a removed booking is simply absent from the rebuilt array.",
   steps: [
     "update-order:org-to-order",
+    "initiator:contact-to-orders",
     "update-order:order-self-derive",
     "update-order:order-to-bookings",
     "update-order:grain-carry-to-bookings",
@@ -1076,6 +1093,9 @@ const updateOrderTransaction: TransactionDefinition = {
     "update-order:items-to-invoices",
     "update-order:status-to-invoices",
     "update-order:invoice-rows-to-credit-notes",
+    // ⚠️ Conditional: only when some file's customer scope came out different.
+    // Declared once in `./files.ts`.
+    "files:root-to-scope",
   ],
 };
 
@@ -1692,6 +1712,9 @@ const extendRentalTransaction: TransactionDefinition = {
     "cowrite-thread:thread-to-cards",
     "update-order:order-to-fulfillment",
     "update-order:items-to-invoices",
+    // ⚠️ Conditional: only when some file's customer scope came out different.
+    // Declared once in `./files.ts`.
+    "files:root-to-scope",
   ],
 };
 
@@ -1775,6 +1798,9 @@ const undoExtendRentalTransaction: TransactionDefinition = {
     "cowrite-thread:thread-to-cards",
     "update-order:order-to-fulfillment",
     "update-order:items-to-invoices",
+    // ⚠️ Conditional: only when some file's customer scope came out different.
+    // Declared once in `./files.ts`.
+    "files:root-to-scope",
   ],
 };
 

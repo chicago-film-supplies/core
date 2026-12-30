@@ -207,7 +207,15 @@ export type TransactionId =
   | "update-card-scope-all"
   | "delete-card-scope-this"
   | "delete-card-scope-following"
-  | "delete-card-scope-all";
+  | "delete-card-scope-all"
+  // files.ts
+  | "create-file"
+  | "share-file"
+  | "unshare-file"
+  | "move-file"
+  | "delete-file"
+  | "restore-file"
+  | "purge-file";
 
 /**
  * Every `CollectionRule.id` in the catalog.
@@ -220,6 +228,7 @@ export type TransactionId =
  */
 export type RuleId =
   // orders.ts
+  | "initiator:contact-to-orders"
   | "create-order:org-to-order"
   | "create-order:products-to-order-items"
   | "create-order:order-self-derive"
@@ -254,6 +263,7 @@ export type RuleId =
   | "undo-extend-rental:rebook-to-bookings"
   | "undo-extend-rental:bookings-to-transactions"
   // purchases.ts
+  | "initiator:contact-to-purchases"
   | "extend-subrent:rebook-to-inbound-bookings"
   | "extend-subrent:inbound-bookings-to-transactions"
   | "undo-extend-subrent:rebook-to-inbound-bookings"
@@ -393,7 +403,8 @@ export type RuleId =
   | "merge-destination:removed-to-stores"
   | "merge-destination:removed-to-cards"
   | "merge-destination:removed-to-recurrences"
-  | "merge-destination:saved-hash-to-quotes"
+  | "merge-destination:order-hash-to-files"
+  | "merge-destination:invoice-hash-to-files"
   | "merge-destination:delete-removed"
   | "reparent-org:tree-to-descendants"
   | "reparent-org:activity-to-new-ancestors"
@@ -424,7 +435,8 @@ export type RuleId =
   | "merge-contact:removed-to-recurrences"
   | "merge-contact:removed-to-users"
   | "merge-contact:removed-to-invites"
-  | "merge-contact:saved-hash-to-quotes"
+  | "merge-contact:order-hash-to-files"
+  | "merge-contact:invoice-hash-to-files"
   | "merge-contact:thread-comments-to-survivor"
   | "merge-contact:delete-removed"
   // users.ts
@@ -626,4 +638,8 @@ export type RuleId =
   | "units:product-to-bookings"
   | "units:product-to-out-of-service"
   | "units:product-to-enroll-movement"
-  | "create-units:product-to-units";
+  | "create-units:product-to-units"
+  // files.ts
+  | "files:root-to-scope"
+  | "files:original-to-outputs"
+  | "purge-file:delete-outputs";

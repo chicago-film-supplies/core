@@ -218,7 +218,13 @@ const updateInvoiceTransaction: TransactionDefinition = {
   id: "update-invoice",
   description:
     "Updates an invoice's own fields and converges the invoices[] mirror on every referenced order. Fired by `updateInvoice` and by the CRMS void webhook. The settlement writers used to borrow this id and now declare their own — see `propagation/settlements.ts` for why that matters to the drift check.",
-  steps: ["update-invoice:status-to-orders", "update-invoice:rows-to-credit-notes"],
+  steps: [
+    "update-invoice:status-to-orders",
+    "update-invoice:rows-to-credit-notes",
+    // ⚠️ Conditional: only when some file's customer scope came out different.
+    // Declared once in `./files.ts`.
+    "files:root-to-scope",
+  ],
 };
 
 // ── update-order → invoices ────────────────────────────────────────

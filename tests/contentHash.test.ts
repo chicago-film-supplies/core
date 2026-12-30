@@ -159,13 +159,9 @@ Deno.test("documentSourceHash - a rendered order field moves the hash", () => {
   );
 });
 
-Deno.test("documentSourceHash - the PDF pipeline's own write-back never moves an invoice hash", () => {
+Deno.test("documentSourceHash - bookkeeping a write leaves behind never moves an invoice hash", () => {
   const rendered = { number: 9, subject: "S", totals: { total_cents: 100 } };
-  const afterSave = {
-    ...rendered,
-    pdf_versions: [{ version: 1 }],
-    xero_id: "x",
-  };
+  const afterSave = { ...rendered, version: 2, xero_id: "x" };
   assertEquals(documentSourceHash("invoice", rendered), documentSourceHash("invoice", afterSave));
 });
 
@@ -187,7 +183,6 @@ Deno.test("documentSourceHash - a settlement moves an invoice hash (the template
 });
 
 Deno.test("documentSourceHash - the two kinds exclude different keys", () => {
-  // `pdf_versions` is noise on an invoice and content on nothing an order has;
   // `bookings_breakdown` is noise on an order and would be content on an invoice.
   assertEquals(
     documentSourceHash("invoice", { a: 1, bookings_breakdown: 1 }) ===

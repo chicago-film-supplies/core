@@ -8,7 +8,8 @@ import {
   ItemUid,
   ListId,
   MovementId,
-  QuoteId,
+  FileId,
+  NumberedFileId,
   RoleId,
   SEEDED_ROLE_NAMES,
   ThreadId,
@@ -157,20 +158,27 @@ Deno.test("isProductShapedUid: false for a bare divider uuid, true for a product
   assertEquals(isProductShapedUid("custom-fe847108-d824-4f3a-aac8-ce60a9743ffc"), true);
 });
 
-Deno.test("QuoteId accepts {order}:v{N}", () => {
-  accepts(QuoteId, "00iNtfho7YCp6FllPi9f:v1");
-  accepts(QuoteId, "00iNtfho7YCp6FllPi9f:v42");
+Deno.test("NumberedFileId accepts {kind}-{root}-v{N} for the three numbered kinds", () => {
+  accepts(NumberedFileId, "quote-00iNtfho7YCp6FllPi9f-v1");
+  accepts(NumberedFileId, "statement-00iNtfho7YCp6FllPi9f-v42");
+  accepts(NumberedFileId, "invoice-00iNtfho7YCp6FllPi9f-v10");
 });
 
-Deno.test("QuoteId rejects the retired {order}:draft arm (api-cloudrun#1129)", () => {
-  rejects(QuoteId, "00iNtfho7YCp6FllPi9f:draft");
+Deno.test("NumberedFileId rejects another kind, a bad root, and any second spelling of a number", () => {
+  rejects(NumberedFileId, "packing_list-00iNtfho7YCp6FllPi9f-v1");
+  rejects(NumberedFileId, "quote-short-v1");
+  rejects(NumberedFileId, "quote-00iNtfho7YCp6FllPi9f-v0");
+  rejects(NumberedFileId, "quote-00iNtfho7YCp6FllPi9f-v01");
+  rejects(NumberedFileId, "quote-00iNtfho7YCp6FllPi9f-v");
+  rejects(NumberedFileId, "quote-00iNtfho7YCp6FllPi9f-v1-extra");
+  rejects(NumberedFileId, "00iNtfho7YCp6FllPi9f:v1");
 });
 
-Deno.test("QuoteId rejects bad order segment / version / arity", () => {
-  rejects(QuoteId, "test-order:v1"); // bad order id (hyphens)
-  rejects(QuoteId, "00iNtfho7YCp6FllPi9f:v"); // missing version number
-  rejects(QuoteId, "00iNtfho7YCp6FllPi9f:draft:extra"); // extra segment
-  rejects(QuoteId, "00iNtfho7YCp6FllPi9f"); // plain FirestoreId, not a quote uid
+Deno.test("FileId is an auto-id or a numbered id, and AnyUid carries the numbered one", () => {
+  accepts(FileId, "00iNtfho7YCp6FllPi9f");
+  accepts(FileId, "invoice-00iNtfho7YCp6FllPi9f-v2");
+  rejects(FileId, "upload-00iNtfho7YCp6FllPi9f-v2");
+  accepts(AnyUid, "quote-00iNtfho7YCp6FllPi9f-v1");
 });
 
 Deno.test("EventCardId accepts {order}:{PAIR uuid}:start|end", () => {

@@ -7,7 +7,7 @@ export const aggregates: AggregateDefinition[] = [
   {
     id: "order",
     root: "orders",
-    members: ["bookings", "stock", "quotes", "fulfillments", "out-of-service"],
+    members: ["bookings", "stock", "fulfillments", "out-of-service"],
     description:
       "Rental/sale order lifecycle — from quote through active rental to completion. Event cards (deliver/pick-up/in-store) live in the cards aggregate but are cowritten by create-order / update-order to project the schedule onto the Dashboard. OOS records born from update-booking carry both bookings: and orders: entries in their sources[] so they surface on both detail pages.",
   },
@@ -93,6 +93,13 @@ export const aggregates: AggregateDefinition[] = [
     members: ["lists"],
     description:
       "Generalized work-item surface — event cards (deliver/pick-up/in-store) cowritten from orders, plus to-dos, shopping items, and calendar entries. Lists are routable buckets (Field service, In-store, To do, Purchases). Cards drive the Dashboard's list/agenda/kanban/calendar/map views.",
+  },
+  {
+    id: "files",
+    root: "files",
+    members: [],
+    description:
+      "Every stored file, uploaded or generated, one record each. A file hangs from the business record it belongs to and borrows that record's access; an image made from another hangs from the original.",
   },
   {
     id: "infrastructure",

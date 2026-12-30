@@ -216,6 +216,7 @@ const purchaseCustodyRules: CollectionRule[] = [
       { source: ["items"], target: ["items"], transform: "syncReceiptContent — dividers and Buy / Subrent rows, quantity_ordered the purchase's" },
       { source: ["destinations"], target: ["destinations"], transform: "each pair follows its divider" },
       { source: ["destinations"], target: ["query_by_destinations"], transform: "deriveEndpointMirrors over the receipt's own pairs" },
+      { source: ["initiated_by"], target: ["initiated_by"], transform: "a copy, never overridden" },
       { source: ["destinations"], target: ["query_by_contacts"], transform: "deriveEndpointMirrors over the receipt's own pairs, and the purchase's initiator" },
       { source: ["counterparty"], target: ["counterparty"], transform: "taken whole (an atom)" },
       { source: ["subject"], target: ["subject"] },
@@ -711,6 +712,22 @@ const createPurchaseBillRules: CollectionRule[] = [
   },
 ];
 
+/** Who asked for a purchase. No `transaction`: listed by each transaction that states it. */
+const purchaseInitiatorRules: CollectionRule[] = [
+  {
+    id: "initiator:contact-to-purchases",
+    source: "contacts",
+    target: "purchases",
+    mode: "embed",
+    invariant:
+      "`initiated_by` is the CONTACT who asked for the purchase, `{ uid, name }`, resolved from the contact when it is stated and refused when it names none. The name is as it was then: a rename does not reach it. It decides who reads the document as themselves, so its custody document copies it and cannot override it, and a contact merge moves it. `null` when nobody recorded it, which matches nobody.",
+    fields: [
+      { source: ["uid"], target: ["initiated_by", "uid"] },
+      { source: ["name"], target: ["initiated_by", "name"] },
+    ],
+  },
+];
+
 // ── Discovery mirrors on the purchase (6e-0a) ───────────────────────
 
 const purchaseMirrorRules: CollectionRule[] = [
@@ -829,6 +846,7 @@ const createPurchaseTransaction: TransactionDefinition = {
   description:
     "Creates a purchase order: a supplier, a store, and items of any arm (buy, subrent, charge, replacement — one purchase may mix them, and one product may sit on two items), and cowrites its default thread. A purchase moves no stock and posts nothing to Xero; receipts and bills are their own writes. The document id is derived from the client's uuid_session, so a retried create lands on the same purchase. Every subrent and dated buy item is supply from this moment — a subrent over its hire window, a buy as inbound from its expected date — so the create bumps `stock-locks/{P}` and rebuilds `stock/{P}` via STOCK_STEPS. When it holds a SUBRENT item it also writes the purchase's return card, with its own default thread, as a card's first write does.",
   steps: [
+    "initiator:contact-to-purchases",
     "cowrite-thread:purchases-to-thread",
     "cowrite-thread:thread-to-purchases",
     ...STOCK_STEPS,
@@ -844,6 +862,7 @@ const updatePurchaseTransaction: TransactionDefinition = {
   description:
     "Amends a purchase's supplier, date, subject, reference or items, matched by item uid. On a canceled purchase an items or destinations change is refused (400 `ACTION_REFUSED`, `INITIATOR_FIELD_FREEZE.items`), judged at the status the write leaves; a complete one takes it and reopens. A new supplier reaches the receipt, the return card and each bill that has not overridden it; an issued bill Xero holds keeps the one it was sent under, and a movement already journalled keeps the one it was made with. A line may fall below what is received or billed, or be removed (rulings 229, 323): a handled receipt row stays as it stands, flagged, and a purchase below its bills is surfaced. A line's total follows its quantity (ruling 342). On a BUY item the UNIT COST may not change once it has any receipt (ruling 289, `applyLineEdit`'s `unit_cost_locked`), because received units keep the cost they were journalled at; the update fires STOCK_STEPS, since a buy item's pair's delivery_start and its unreceived quantity are inbound supply. A `status` write cancels the purchase (custody ruling 340: there is no Close), refused by `cancelRefusal` once any unit holds live custody or has ended for good (ruling 347); its lines stay, every plan-only inbound booking goes, and its unsettled bills are stripped or voided (billing ruling 264) — fires on: such a bill existing. On a SUBRENT item a receipt carries no cost, so the amount and the hire end stay editable after receipt (a paid extension), and the update fires STOCK_STEPS and the return card, since the hire window is supply. An amend that adds a purchase's FIRST subrent item writes its return card in the same commit, with the card's own default thread, as a create does. Every pushed, unsettled bill named in `query_by_bills` is synced in the same commit (D5) — fires on: an item's shared field, the subject or the supplier changing while such a bill exists — and each bill it changes is re-pushed to Xero after the commit by the ACCPAY edit push.",
   steps: [
+    "initiator:contact-to-purchases",
     ...STOCK_STEPS,
     ...PURCHASE_CUSTODY_STEPS,
     "purchase-card:purchases-to-card",
@@ -1103,6 +1122,7 @@ const finalizePurchaseTransaction: TransactionDefinition = {
 /** Everything `propagation/purchases.ts` contributes to the catalog. */
 export const purchases: PropagationModule = {
   rules: [
+    ...purchaseInitiatorRules,
     ...purchaseMirrorRules,
     ...settleToInboundBookingRules,
     ...purchaseCardRules,

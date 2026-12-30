@@ -174,6 +174,9 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
   "field-freeze": [
 
   ],
+  "files": [
+
+  ],
   "fixture-pii": [
 
   ],

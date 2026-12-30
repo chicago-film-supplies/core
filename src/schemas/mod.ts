@@ -7,6 +7,8 @@
 export {
   ACTIVITY_FEED_PERMISSIONS,
   ACTIVITY_READ_PERMISSION_BY_COLLECTION,
+  activityReadPermission,
+  type ActivityPermissionSubject,
   activityFeedPermissionsFor,
   ActivitySchema,
   ActivitySubject,
@@ -671,6 +673,10 @@ export {
   type LocationRoleType,
   // Identifier validators (defined in _uid.ts, re-exported via common.ts)
   FIRESTORE_TIMESTAMP_META,
+  FileId,
+  NUMBERED_FILE_KINDS,
+  NumberedFileId,
+  type NumberedFileKind,
   FirestoreId,
   ItemUid,
   isProductShapedUid,
@@ -687,10 +693,8 @@ export {
   // an allowlist beside it. An allowlist is the thing that rots.
   MovementId,
   OutOfServiceId,
-  QuoteId,
   RoleId,
   ROLE_REF_META,
-  StatementDocumentId,
   SEEDED_ROLE_NAMES,
   type SeededRoleName,
   ThreadId,
@@ -815,8 +819,6 @@ export {
 export {
   CardActionSchema,
   CardSchema,
-  CardAttachment,
-  CardAttachmentTypeEnumSchema,
   CardDates,
   CardCustodyActionEnum,
   CARD_ACTION_LADDER,
@@ -834,8 +836,6 @@ export {
   type CardPurchasesSourceType,
   type Card,
   type CardAction,
-  type CardAttachmentType,
-  type CardAttachmentTypeEnum,
   type CardDatesType,
   type CardLockKey,
   type CardOrganizationType,
@@ -1685,26 +1685,122 @@ export {
   FILE_KINDS,
   FILE_KIND_CONTRACTS,
   FileKey,
-  AttachmentFileKey,
-  CardFileKey,
+  FileRecordKey,
   GoldenDiffFileKey,
+  ImageCutoutFileKey,
+  ImageMasterFileKey,
+  ImageOriginalFileKey,
   InvoiceFileKey,
-  OrderDocumentFileKey,
   PackingListFileKey,
+  PublicImageFileKey,
   QuoteFileKey,
+  Sha256Hex,
   StatementFileKey,
-  cardFileKey,
+  UploadFileKey,
   goldenDiffFileKey,
+  imageCutoutFileKey,
+  imageMasterFileKey,
+  imageOriginalFileKey,
   invoiceFileKey,
   packingListFileKey,
   parseFileKey,
+  publicImageFileKey,
   quoteFileKey,
   statementFileKey,
+  uploadFileKey,
   type FileKind,
   type FileKindContract,
   type FileType,
   type ParsedFileKey,
 } from "./file-key.ts";
+
+export {
+  FileCustomerScopeSchema,
+  FileImageSchema,
+  fileKindOf,
+  fileNodeKey,
+  FilePathNode,
+  FileRecipeSchema,
+  FileSchema,
+  FileVia,
+  IMAGE_BACKGROUNDS,
+  IMAGE_DIGITAL_SOURCE_TYPES,
+  IMAGE_DISPLAY_SOURCES,
+  IMAGE_SOURCES,
+  IMAGE_VIEWS,
+  ImageBackgroundEnum,
+  ImageDigitalSourceTypeEnum,
+  ImageDisplaySourceEnum,
+  ImageSourceEnum,
+  ImageViewEnum,
+  isFileOutputKind,
+  isUploadedKind,
+  numberedFileUid,
+  parseNumberedFileUid,
+  StoredFileSchema,
+  type CropRecipe,
+  type DocumentRecipeCore,
+  type FileCustomerScope,
+  type FileDoc,
+  type FileFailure,
+  type FileImage,
+  type FileKindInput,
+  type FilePathNodeType,
+  type FileRecipe,
+  type FileRecipeKind,
+  type FileRootNode,
+  type FileSelfNode,
+  type FileViaType,
+  type ImageBackground,
+  type ImageDigitalSourceType,
+  type ImageDisplaySource,
+  type ImageFocalPoint,
+  type ImageRecipeCore,
+  type ImageRequest,
+  type ImageSource,
+  type ImageView,
+  type InvoiceRecipe,
+  type NumberedFile,
+  type PackingListRecipe,
+  type QuoteRecipe,
+  type RemoveBackgroundRecipe,
+  type StatementRecipe,
+  type StoredFile,
+} from "./file.ts";
+
+export {
+  FILE_ROOT_COLLECTIONS,
+  FILE_ROOTS,
+  FILE_VIA_COLLECTIONS,
+  FILE_VIAS,
+  fileAccessContract,
+  type FileAccessContract,
+  type FileOriginalKind,
+  type FileOutputKind,
+  type FileRecordKind,
+  type FileRootCollection,
+  type FileRootContract,
+  type FileViaCollection,
+} from "./_file-roots.ts";
+
+export {
+  FILE_SHARE_CONTEXTS,
+  FileSettingsSchema,
+  FileShareDefaultsSchema,
+  INITIAL_FILE_SHARE_DEFAULTS,
+  UpdateFileSettingsInputSchema,
+  type FileSettings,
+  type FileShareContext,
+  type FileShareDefaults,
+  type UpdateFileSettingsInput,
+} from "./file-settings.ts";
+
+export {
+  ROW_ACCESS,
+  type OwnReaders,
+  type RowAccessContract,
+  type RowAccessKey,
+} from "./_row-access.ts";
 
 export {
   WebhookEventSchema,
@@ -1715,11 +1811,6 @@ export {
   CounterSchema,
   type Counter,
 } from "./counter.ts";
-
-export {
-  OrderDocumentSchema,
-  type OrderDocument,
-} from "./order-document.ts";
 
 export {
   PreviewRecordSchema,
@@ -1737,22 +1828,6 @@ export {
   type McpOAuthPermissionEnd,
   type McpOAuthToken,
 } from "./mcp-oauth.ts";
-
-export {
-  QuoteSchema,
-  SaveQuoteVersionInput,
-  RestoreQuoteInput,
-  type Quote,
-  type SaveQuoteVersionInputType,
-  type RestoreQuoteInputType,
-} from "./quote.ts";
-
-export {
-  StatementDocumentSchema,
-  StatementRequestSnapshotSchema,
-  type StatementDocument,
-  type StatementRequestSnapshot,
-} from "./statement-document.ts";
 
 export {
   MovementSessionItemSchema,
@@ -1853,6 +1928,8 @@ export {
   type AgingTotals,
   OrgStatementSchema,
   STATEMENT_FORMATS,
+  type StatementRequestSnapshot,
+  StatementRequestSnapshotSchema,
   StatementFormatEnum,
   StatementLineSchema,
   SubrentMarginCostLineSchema,
@@ -2000,9 +2077,6 @@ export type {
   BookingUpdated,
   BookingStatusChanged,
   StockRecalculated,
-  QuoteCreated,
-  QuoteRestored,
-  QuoteDeleted,
   // Product aggregate
   ProductCreated,
   ProductUpdated,
@@ -2098,8 +2172,7 @@ import type { PurchaseBill, PurchaseCredit } from "./purchase-bill.ts";
 import type { CreditNote } from "./credit-note.ts";
 import type { PasswordReset } from "./password-reset.ts";
 import type { Product } from "./product.ts";
-import type { Quote } from "./quote.ts";
-import type { StatementDocument } from "./statement-document.ts";
+import type { FileDoc } from "./file.ts";
 import type { Template } from "./template.ts";
 import type { TemplateComponent } from "./template-component.ts";
 import type { TemplateVersion } from "./template-version.ts";
@@ -2128,7 +2201,6 @@ import type { WebhookEvent } from "./webhook-event.ts";
 import type { WebshopProduct } from "./webshop-product.ts";
 import type { XeroBudget } from "./xero-budget.ts";
 import type { XeroSyncState } from "./xero-sync-state.ts";
-import type { OrderDocument } from "./order-document.ts";
 import type { PreviewRecord } from "./template-preview.ts";
 import type {
   McpOAuthAuthorizeRequest,
@@ -2212,8 +2284,7 @@ import { PurchaseBillSchema, PurchaseCreditSchema } from "./purchase-bill.ts";
 import { CreditNoteSchema } from "./credit-note.ts";
 import { PasswordResetSchema } from "./password-reset.ts";
 import { ProductSchema } from "./product.ts";
-import { QuoteSchema as QuoteSchema_ } from "./quote.ts";
-import { StatementDocumentSchema as StatementDocumentSchema_ } from "./statement-document.ts";
+import { FileSchema as FileSchema_ } from "./file.ts";
 import { TemplateSchema as TemplateSchema_ } from "./template.ts";
 import { TemplateVersionSchema as TemplateVersionSchema_ } from "./template-version.ts";
 import { TemplateComponentSchema as TemplateComponentSchema_ } from "./template-component.ts";
@@ -2242,7 +2313,6 @@ import { WebhookEventSchema as WebhookEventSchema_ } from "./webhook-event.ts";
 import { WebshopProductSchema } from "./webshop-product.ts";
 import { XeroBudgetSchema as XeroBudgetSchema_ } from "./xero-budget.ts";
 import { XeroSyncStateSchema as XeroSyncStateSchema_ } from "./xero-sync-state.ts";
-import { OrderDocumentSchema as OrderDocumentSchema_ } from "./order-document.ts";
 import { PreviewRecordSchema as PreviewRecordSchema_ } from "./template-preview.ts";
 import {
   McpOAuthAuthorizeRequestSchema as McpOAuthAuthorizeRequestSchema_,
@@ -2313,6 +2383,8 @@ export interface CollectionDocs {
   destinations: Destination;
   "email-verification": EmailVerification;
   "email-verifications": EmailVerification;
+  // No singular alias: `file` names nothing.
+  files: FileDoc;
   "holiday-dates": HolidayDates;
   dates: HolidayDates;
   "holiday-definition": HolidayDefinition;
@@ -2346,13 +2418,6 @@ export interface CollectionDocs {
   "password-resets": PasswordReset;
   product: Product;
   products: Product;
-  quote: Quote;
-  quotes: Quote;
-  // One key rather than the usual singular/plural pair: the collection name is
-  // already plural on its tail ("-documents") and there is no singular form a
-  // caller would reach for. See `statement-document.ts` for why it is not
-  // called `statements`.
-  "statement-documents": StatementDocument;
   template: Template;
   templates: Template;
   "templates-versions": TemplateVersion;
@@ -2414,7 +2479,6 @@ export interface CollectionDocs {
   typesense: TypesenseConfig;
   "xero-budget": XeroBudget;
   "xero-sync": XeroSyncState;
-  documents: OrderDocument;
   template_previews: PreviewRecord;
   "mcp-oauth-clients": McpOAuthClient;
   "mcp-oauth-authorize-requests": McpOAuthAuthorizeRequest;
@@ -2447,6 +2511,7 @@ const schemasTyped: { [C in CollectionName]: z.ZodType<CollectionDocs[C]> } = {
   "contact": ContactSchema, "contacts": ContactSchema,
   "destination": DestinationSchema, "destinations": DestinationSchema,
   "email-verification": EmailVerificationSchema, "email-verifications": EmailVerificationSchema,
+  "files": FileSchema_,
   "holiday-dates": HolidayDatesSchema,
   // `holiday-dates` is now the live top-level collection. `dates` is a retained
   // legacy alias for the old `config/{id}/dates` subcollection (migrated to
@@ -2470,8 +2535,6 @@ const schemasTyped: { [C in CollectionName]: z.ZodType<CollectionDocs[C]> } = {
   "out-of-service": OutOfServiceSchema,
   "password-reset": PasswordResetSchema, "password-resets": PasswordResetSchema,
   "product": ProductSchema, "products": ProductSchema,
-  "quote": QuoteSchema_, "quotes": QuoteSchema_,
-  "statement-documents": StatementDocumentSchema_,
   "template": TemplateSchema_, "templates": TemplateSchema_,
   "templates-versions": TemplateVersionSchema_,
   "template-components": TemplateComponentSchema_,
@@ -2516,7 +2579,6 @@ const schemasTyped: { [C in CollectionName]: z.ZodType<CollectionDocs[C]> } = {
   // Sidecar `orders/{uid}/xero-sync/state` — the last-successfully-pushed hash
   // the order eventarc fan-out gates its quote enqueue on.
   "xero-sync": XeroSyncStateSchema_,
-  "documents": OrderDocumentSchema_,
   "template_previews": PreviewRecordSchema_,
   "mcp-oauth-clients": McpOAuthClientSchema_,
   "mcp-oauth-authorize-requests": McpOAuthAuthorizeRequestSchema_,

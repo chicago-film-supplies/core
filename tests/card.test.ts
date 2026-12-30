@@ -62,7 +62,6 @@ const validCard = {
   },
   sources: [{ collection: "fulfillments", uid: "order100000000000000" }],
   fulfillments: { leg: "start", customer_collecting: false },
-  attachments: [],
   uid_assignees: [],
   locked: ["card", "subject", "sources"],
   recurrence_parent_uid: null,

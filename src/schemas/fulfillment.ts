@@ -598,7 +598,7 @@ export const FulfillmentSchema: z.ZodType<Fulfillment> = z.strictObject({
     .superRefine(checkZeroPricedComponents),
   // `mask` — see the note on `subject` in `order.ts`; same field, same ruling.
   // Bare `z.string()`, identical to the other two grains as of core#97
-  // increment 3 — the interface for `OrderDocument.subject` carries the census
+  // increment 3 — the interface for `Order.subject` carries the census
   // and the reason the `.default("")` was a widening rather than a guarantee.
   // 1,020 of 1,020 stored fulfillments carry the key in prod and dev, and the
   // projection writes `orderNew.subject ?? ""` explicitly.

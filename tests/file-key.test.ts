@@ -7,15 +7,8 @@ import type { z } from "zod";
 import * as keys from "../src/schemas/file-key.ts";
 import { schemas } from "../src/schemas/mod.ts";
 import { collectLeafPaths } from "../src/schemas/zod-walk.ts";
-import { CardAttachment } from "../src/schemas/card.ts";
-import { OrderDocumentSchema } from "../src/schemas/order-document.ts";
-import { QuoteSchema } from "../src/schemas/quote.ts";
-import { InvoiceSchema } from "../src/schemas/invoice.ts";
-import { getTestDoc } from "../src/schemas/testing.ts";
-import { mockTimestamp } from "./helpers/timestamp.ts";
 
 const UID = "AbCdEfGhIjKlMnOpQrSt";
-const OTHER_UID = "ZyXwVuTsRqPoNmLkJiHg";
 const UUID = "8f14e45f-ceea-467f-a8c1-0123456789ab";
 const HASH = "0123456789abcdef".repeat(4);
 
@@ -25,8 +18,16 @@ const EXAMPLES: Record<keys.FileKind, { key: string; built: string; owner: strin
   invoice: { key: `invoices/${UID}/${UUID}.pdf`, built: keys.invoiceFileKey(UID, UUID), owner: UID },
   statement: { key: `statements/${UUID}.pdf`, built: keys.statementFileKey(UUID), owner: null },
   packing_list: { key: `packing-lists/${UID}/${HASH}.pdf`, built: keys.packingListFileKey(UID, HASH), owner: UID },
-  card: { key: `cards/${UUID}.jpg`, built: keys.cardFileKey(UUID, "jpg"), owner: null },
   golden_diff: { key: `golden-diffs/${UUID}.png`, built: keys.goldenDiffFileKey(UUID), owner: null },
+  upload: { key: `uploads/${HASH}.heic`, built: keys.uploadFileKey(HASH, "heic"), owner: null },
+  image_original: {
+    key: `image-originals/${HASH}.jpg`,
+    built: keys.imageOriginalFileKey(HASH, "jpg"),
+    owner: null,
+  },
+  image_cutout: { key: `image-cutouts/${HASH}.png`, built: keys.imageCutoutFileKey(HASH, "png"), owner: null },
+  image_master: { key: `image-masters/${HASH}.webp`, built: keys.imageMasterFileKey(HASH), owner: null },
+  image_public: { key: `images/${HASH}.webp`, built: keys.publicImageFileKey(HASH), owner: null },
 };
 
 Deno.test("file key: every kind builds its key and parses back to it", () => {
@@ -58,8 +59,16 @@ Deno.test("file key: anything else is refused", () => {
     `/quotes/${UID}/${UUID}.pdf`,
     `x/quotes/${UID}/${UUID}.pdf`,
     `statements/${UID}/${UUID}.pdf`,
-    `cards/${UUID}.svg`,
-    `cards/${UUID}xpdf`,
+    `cards/${UUID}.pdf`,
+    `uploads/${HASH}.svg`,
+    `uploads/${HASH}xpdf`,
+    `uploads/${UUID}.pdf`,
+    `uploads/${HASH.toUpperCase()}.pdf`,
+    `uploads/${HASH}0.pdf`,
+    `uploads/${UID}/${HASH}.pdf`,
+    `image-originals/${HASH}.pdf`,
+    `image-masters/${HASH}.png`,
+    `images/${HASH}.jpg`,
     `golden-diffs/${UUID}.pdf`,
     `products/${UID}/${UUID}.webp`,
   ];
@@ -74,61 +83,28 @@ Deno.test("file key: a builder refuses parts that make no key", () => {
   assertThrows(() => keys.quoteFileKey(UID, "nope"));
   assertThrows(() => keys.invoiceFileKey(UID, UUID.toUpperCase()));
   assertThrows(() => keys.packingListFileKey(UID, "nope"));
-  assertThrows(() => keys.cardFileKey(UUID, "exe"));
+  assertThrows(() => keys.uploadFileKey(HASH, "exe"));
+  assertThrows(() => keys.uploadFileKey(UUID, "pdf"));
+  assertThrows(() => keys.imageOriginalFileKey(HASH, "pdf"));
 });
 
-Deno.test("file key: a card attaches any document's file and no golden PNG", () => {
+Deno.test("file key: only a product image's public copy is public", () => {
+  const open = keys.FILE_KINDS.filter((kind) => keys.FILE_KIND_CONTRACTS[kind].audience === "public");
+  assertEquals(open, ["image_public"]);
+});
+
+Deno.test("file key: a record names any file but a golden PNG or a public copy", () => {
+  const elsewhere = new Set<keys.FileKind>(["golden_diff", "image_public"]);
   for (const kind of keys.FILE_KINDS) {
-    assertEquals(keys.AttachmentFileKey.safeParse(EXAMPLES[kind].key).success, kind !== "golden_diff", kind);
+    assertEquals(keys.FileRecordKey.safeParse(EXAMPLES[kind].key).success, !elsewhere.has(kind), kind);
+    assertEquals(keys.FileKey.safeParse(EXAMPLES[kind].key).success, true, kind);
   }
 });
 
-Deno.test("card attachment: mime_type must be the file's content type", () => {
-  const attachment = (file_key: string, mime_type: string) => ({
-    file_key,
-    mime_type,
-    type: "packing",
-    filename: "Packing List 12.pdf",
-    size_bytes: 0,
-    locked: true,
-  });
-  const key = EXAMPLES.packing_list.key;
-  assertEquals(CardAttachment.safeParse(attachment(key, "application/pdf")).success, true);
-  const wrong = CardAttachment.safeParse(attachment(key, "image/png"));
-  assertEquals(wrong.error?.issues.map((i) => i.path.join(".")), ["mime_type"]);
-});
-
-Deno.test("order document: holds a packing list or a CRMS-era quote, and only a PDF", () => {
-  const doc = getTestDoc(OrderDocumentSchema, { orderUpdatedAt: mockTimestamp });
-  const accepts = (over: Record<string, unknown>) => OrderDocumentSchema.safeParse({ ...doc, ...over }).success;
-  for (const kind of keys.FILE_KINDS) {
-    assertEquals(accepts({ file_key: EXAMPLES[kind].key }), kind === "packing_list" || kind === "quote", kind);
-  }
-  assertEquals(accepts({ mime: "image/png" }), false);
-});
-
-Deno.test("quote and invoice: a file under another document is refused", () => {
-  const quote = getTestDoc(QuoteSchema, { uid_order: UID, file_key: EXAMPLES.quote.key }, { now: mockTimestamp });
-  const wrongQuote = QuoteSchema.safeParse({ ...quote, file_key: keys.quoteFileKey(OTHER_UID, UUID) });
-  assertEquals(wrongQuote.error?.issues.map((i) => i.path.join(".")), ["file_key"]);
-
-  const invoice = getTestDoc(InvoiceSchema, { uid: UID }, { now: mockTimestamp });
-  const version = (file_key: string) => ({
-    version: 1,
-    file_key,
-    created_at: mockTimestamp,
-    created_by: { uid: "botRepair00000000000" },
-    deleted_at: null,
-    params: {},
-    params_context: null,
-    source_hash: "1:abc",
-  });
-  assertEquals(InvoiceSchema.safeParse({ ...invoice, pdf_versions: [version(EXAMPLES.invoice.key)] }).success, true);
-  const wrongInvoice = InvoiceSchema.safeParse({
-    ...invoice,
-    pdf_versions: [version(EXAMPLES.invoice.key), version(keys.invoiceFileKey(OTHER_UID, UUID))],
-  });
-  assertEquals(wrongInvoice.error?.issues.map((i) => i.path.join(".")), ["pdf_versions.1.file_key"]);
+Deno.test("file key: an upload is a PDF or a photo, up to 20 MiB", () => {
+  const { types, max_bytes } = keys.FILE_KIND_CONTRACTS.upload;
+  assertEquals(types.map((t) => t.ext), ["pdf", "jpg", "png", "webp", "heic"]);
+  assertEquals(max_bytes, 20 * 1024 * 1024);
 });
 
 /**
@@ -136,12 +112,7 @@ Deno.test("quote and invoice: a file under another document is refused", () => {
  * what makes someone choose its validator.
  */
 const FILE_KEY_PATHS: Record<string, string[]> = {
-  quotes: ["file_key"],
-  invoices: ["pdf_versions[].file_key"],
-  "statement-documents": ["file_key"],
-  documents: ["file_key"],
-  cards: ["attachments[].file_key"],
-  recurrences: ["prototype.attachments[].file_key"],
+  files: ["file.file_key"],
   "templates-versions": ["golden_results[].image_keys.candidate", "golden_results[].image_keys.diff"],
 };
 

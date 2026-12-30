@@ -12,8 +12,7 @@
  * | `FirestoreId`    | `[A-Za-z0-9]{20}`                       | own `uid` on normal collections + every `uid_*` doc reference |
  * | `BookingId`      | `{id}:{itemUid}:{pairUid}` or `{id}:{itemUid}:{pairUid}:{hash}` | `bookings.uid` = `{uid_order}:{item uid}:{destination pair uid}`, +4th segment for a kit-component occurrence — see below |
  * | `ItemUid`        | `FirestoreId | uuid | custom-{uuid}`    | order/invoice/fulfillment `items[].uid` + `path[]` segments |
- * | `QuoteId`        | `{id}:v{N}` / `{id}:draft`              | `quotes.uid` (saved versions + working draft) |
- * | `StatementDocumentId` | `{id}:v{N}`                        | `statement-documents.uid` (saved org statements) |
+ * | `FileId`         | `FirestoreId \| {kind}-{id}-v{N}`       | `files.uid` — the numbered form for a saved quote, statement or invoice PDF |
  * | `MovementId`     | `{uuid}|{type}|{BookedProductUid\|BookingId}` | `transactions.uid` for journal events (see below) |
  * | `OutOfServiceId` | `FirestoreId \| MovementId`              | `out-of-service.uid` — TWO populations, see below |
  * | `UnitId`         | `unit-{number}`                         | `units.uid`, and `MovementUnit.uid_unit` — derived from the unit number, see below |
@@ -25,7 +24,7 @@
  *
  * ## 🔴 One id is DERIVED and still shaped like an auto-id — nothing records it
  *
- * `BookingId`, `QuoteId` and `MovementId` are deterministic, and they announce
+ * `BookingId`, `NumberedFileId` and `MovementId` are deterministic, and they announce
  * themselves *here*, because a composite has its own shape. **`templates` and
  * `template-components` do not**: since 2026-09-08 a family REGISTERED by a
  * template-PR merge takes 20 hex chars of SHA-256 over its `git_path`
@@ -135,7 +134,7 @@
  * declare `uid` and 15 do not** — a credential class (the doc id is the bearer
  * token, so copying it into the body only widens a leak), a natural-key class
  * (hot-path plumbing with no reader of a body id), one genuine gap
- * (`orders/{uid}/documents`), and a class whose id sits in the body under
+ * (since closed), and a class whose id sits in the body under
  * another name. Of that last class exactly two are sanctioned:
  * **`roles.name`** (security rules can only `get()` by path, never query) and
  * **`mcp-oauth-clients.client_id`** (an RFC 7591 wire name).
@@ -312,7 +311,7 @@ export const MovementId: z.ZodType<string> = z.templateLiteral([
  * that widening {@link FirestoreId} would weaken a guard covering 41 document
  * types for the sake of two. Nothing is widened here: `FirestoreId` is
  * untouched, and ONE field gains a second named shape, exactly as `bookings`,
- * `quotes` and `transactions` each carry their own. The alternative — 20 hex
+ * `files` and `transactions` each carry their own. The alternative — 20 hex
  * chars of SHA-256 over the movement id, the `templates` family trick — would
  * satisfy the existing validator and make the pairing **unreadable**, which is
  * the property this module already regrets for template families. Owner ruling,
@@ -352,25 +351,34 @@ export const UnitId: z.ZodType<string> = z.templateLiteral([
 ]);
 
 /**
- * `quotes.uid` — deterministic composite `{uid_order}:v{N}`, one per saved
- * version. Built in `api-cloudrun/src/services/quotes.ts`
- * (`${uidOrder}:v${version}`). The `{uid_order}:draft` arm went with the draft
- * PDF (api-cloudrun#1129).
+ * The kinds of generated file that are numbered per root: a saved quote of an
+ * order, a saved statement of an organization, a saved PDF of an invoice.
  */
-export const QuoteId: z.ZodType<string> = z.templateLiteral([firestoreId, ":v", z.number()]);
+export const NUMBERED_FILE_KINDS: readonly ["quote", "statement", "invoice"] = ["quote", "statement", "invoice"];
+/** One of {@link NUMBERED_FILE_KINDS}. */
+export type NumberedFileKind = typeof NUMBERED_FILE_KINDS[number];
 
 /**
- * `statement-documents.uid` — `{uid_organization}:v{N}`. The same shape as
- * {@link QuoteId}, and deliberately a separate declaration: a statement has no
- * canonical document to be a version of, because the REQUEST decides its
- * content, so nothing ties the two shapes together. Built in
- * `api-cloudrun/src/services/reporting/statement.ts`.
+ * `files.uid` of a numbered generated file — `{kind}-{root uid}-v{N}`.
+ *
+ * Creating the document at this id is what reserves the number, so two saves
+ * cannot take one. A number is never reissued and its file is never purged, so
+ * the id is never reused. Built and read back only through `numberedFileUid`
+ * and `parseNumberedFileUid` (`schemas/file.ts`).
  */
-export const StatementDocumentId: z.ZodType<string> = z.templateLiteral([
+export const NumberedFileId: z.ZodType<string> = z.templateLiteral([
+  z.enum(NUMBERED_FILE_KINDS),
+  "-",
   firestoreId,
-  ":v",
-  z.number(),
+  "-v",
+  z.string().regex(/^[1-9][0-9]*$/, "Must be a sequence number without leading zeros"),
 ]);
+
+/**
+ * `files.uid` — an auto-id, or {@link NumberedFileId} for the numbered kinds.
+ * `FileSchema` ties the numbered form to the file's own recipe and root.
+ */
+export const FileId: z.ZodType<string> = z.union([firestoreId, NumberedFileId]);
 
 /**
  * `cards` event-card composite id — `{uid_order}:{uid_pair}:start|end`, one per
@@ -546,6 +554,8 @@ export const AnyUid: z.ZodType<string> = z.union([
   // reference falls through to the slug pattern and the reversal — the journal's
   // only correction path — fails validation on write.
   MovementId,
+  // A saved quote, statement or invoice PDF is an activity-feed subject.
+  NumberedFileId,
   // Same fragment as `RoleId` / `ListId`. They were three separate regexes, and
   // the role one disagreed — which is what made `on_call` fail its own creation
   // transaction. See SLUG above.

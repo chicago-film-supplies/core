@@ -25,7 +25,6 @@ const validPrototype = {
   status: "planned" as const,
   destination: null,
   sources: [{ collection: "invoices", uid: "inv10000000000000000" }],
-  attachments: [],
   uid_assignees: [],
   locked: ["card" as const, "subject" as const],
 };

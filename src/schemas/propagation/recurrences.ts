@@ -174,7 +174,6 @@ const createRecurrenceRules: CollectionRule[] = [
       { source: ["prototype", "status"], target: ["status"] },
       { source: ["prototype", "destination"], target: ["destination"] },
       { source: ["prototype", "sources"], target: ["sources"] },
-      { source: ["prototype", "attachments"], target: ["attachments"] },
       { source: ["prototype", "uid_assignees"], target: ["uid_assignees"] },
       { source: ["prototype", "locked"], target: ["locked"] },
       {

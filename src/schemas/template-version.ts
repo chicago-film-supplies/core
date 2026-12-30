@@ -114,9 +114,9 @@ export const TemplateParamSchema: z.ZodType<TemplateParam> = z.strictObject({
  * HISTORICAL fact, so it cannot go stale — the whole point is that it must NOT
  * track the family's later edits. Same shape as api-cloudrun#853's ruling.
  *
- * Named `params_context` rather than `uid_version`: `Invoice` already uses
- * "version" for `pdf_versions[]`, and the collision would be genuinely
- * ambiguous.
+ * Named `params_context` rather than `uid_version`: a saved file already
+ * has a `version` (its lock) and a `sequence` (its number), and a third would be
+ * genuinely ambiguous.
  */
 export interface RenderParamsContext {
   /** The template version whose declaration this is — a `templates-versions` uid. */

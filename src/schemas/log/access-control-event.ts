@@ -73,7 +73,7 @@ export interface AccessControlEventLogRecord {
   caller?: string;
   /**
    * What the call named: a Firestore collection, subcollections as
-   * `orders/documents`; an outside system's permission; or, for a `start`, the
+   * `orders/task-leases`; an outside system's permission; or, for a `start`, the
    * job's path.
    */
   collection?: string;

@@ -73,10 +73,10 @@ export const PERMISSIONS = [
   "quotes.update",
   "quotes.delete",
 
-  // Saved org statements (`statement-documents`) — the `quotes.*` set verb for
-  // verb, because the two collections are the same thing one level up: a
+  // Saved org statements — the `quotes.*` set verb for
+  // verb, because the two are the same thing one level up: a
   // rendered customer document, saved by an explicit operator action, addressed
-  // by `{parent uid}:v{N}`, soft-deleted and restorable.
+  // by its number under its root, soft-deleted and restorable.
   //
   // ⚠️ **Its own resource rather than `reports.readFinancial`, and rather than
   // `organizations.*`.** Producing a statement is `reports.readFinancial` and
@@ -326,6 +326,16 @@ export const PERMISSIONS = [
   "comments.search",
   "comments.react",
 
+  // The `files` records: every stored file, uploaded or generated. They open that
+  // one collection. A route also asks for the permission of the record the file
+  // hangs from (`filePermissions`, `utils/files.ts`), so holding `files.create`
+  // attaches nothing to a purchase its holder may not edit. The bytes in R2 are
+  // `fileStorage.push`, which only a machine holds.
+  "files.create",
+  "files.read",
+  "files.update",
+  "files.delete",
+
   "uploads.sign",
 
   // The activity feed. ONE permission, and it gates the PAGE, not the rows:
@@ -407,8 +417,8 @@ export const PERMISSIONS = [
   "destinations.delete",
   "feedEntries.create",
   "ledgers.update",
-  // An order's own subcollections (`orders/documents`, `orders/task-leases`),
-  // which `orders.update` does not open.
+  // An order's own `orders/task-leases` subcollection, which `orders.update` does
+  // not open.
   "orderDocuments.update",
   "settings.read",
   "stock.update",
@@ -431,7 +441,7 @@ export const PERMISSIONS = [
   // The dev project's database, which prod's documents are copied into.
   "devReplica.push",
   "email.send",
-  "files.update",
+  "fileStorage.push",
   "mail.process",
   "trello.push",
   "xero.push",
@@ -480,7 +490,7 @@ export interface RouteManifest {
  * `permissions` (`orders.read@organization`) and in a Typesense `accessible_to`
  * value (`orders.read@<node uid>`, `contact@<uid>`, `utils/access.ts`).
  *
- * `@` rather than core's usual `:` (`<collection>:<uid>`, `QuoteId`'s `:v`) on
+ * `@` rather than core's usual `:` (`<collection>:<uid>`) on
  * purpose: ONE separator serves both the role string and the index value, so
  * the two cannot be spelled differently.
  */
@@ -580,7 +590,7 @@ export const MACHINE_PERMISSIONS: readonly [
   "calendar.push",
   "devReplica.push",
   "email.send",
-  "files.update",
+  "fileStorage.push",
   "mail.process",
   "trello.push",
   "xero.push",
@@ -608,7 +618,7 @@ export const MACHINE_PERMISSIONS: readonly [
   "calendar.push",
   "devReplica.push",
   "email.send",
-  "files.update",
+  "fileStorage.push",
   "mail.process",
   "trello.push",
   "xero.push",

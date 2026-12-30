@@ -8,11 +8,6 @@ import { chicagoStartOfDay } from "./_datetime.ts";
 import { DestinationSectionDividerArm, GroupDividerArm, OrderDividerArm } from "./_dividers.ts";
 import { type COACodeType, ReceivableAccountCode } from "./chart-of-accounts.ts";
 import { LineItemCore, LedgerPostingCore, ReceivableLedgerAccount, LineTaxCore } from "./_items.ts";
-import { InvoiceFileKey, parseFileKey } from "./file-key.ts";
-import {
-  type RenderParamsContext,
-  RenderParamsContextSchema,
-} from "./template-version.ts";
 import {
   ActorRef,
   type ActorRefType,
@@ -1310,7 +1305,7 @@ export interface Invoice {
    * bottom of `InvoiceSchema` rather than on the array:
    * `query_by_orders.length === 0 || destinations.length >= 1`. So an invoice
    * linked to at least one source order is held to `.min(1)` exactly as
-   * `OrderDocument.destinations` and `Fulfillment.destinations` are; an invoice
+   * `Order.destinations` and `Fulfillment.destinations` are; an invoice
    * with no source order is not.
    *
    * ⭐ **That conditional bound was a design intention, and core#97 increment 3
@@ -1359,31 +1354,6 @@ export interface Invoice {
   items: InvoiceDocItemType[];
   totals: InvoiceDocTotalsType;
   xero_id: string | null;
-  pdf_versions: Array<{
-    version: number;
-    /** The PDF, under this invoice: `invoices/{uid}/{uuid}.pdf`. */
-    file_key: string;
-    created_at: FirestoreTimestampType;
-    created_by: ActorRefType;
-    deleted_at: FirestoreTimestampType | null;
-    /**
-     * The render params this version's PDF was actually rendered at, as the
-     * renderer resolved them. `{}` means none were recorded (every row written
-     * before the field existed — of which there are none, the array being
-     * empty corpus-wide when it landed).
-     */
-    params: Record<string, boolean>;
-    /**
-     * The param DECLARATION this row's `params` was resolved against — see
-     * {@link RenderParamsContext}. `null` = not recorded.
-     */
-    params_context: RenderParamsContext | null;
-    /**
-     * `documentSourceHash("invoice", …)` of the invoice this row's PDF was
-     * rendered from — see `Quote.source_hash`. Required.
-     */
-    source_hash: string;
-  }>;
   /** @deprecated Legacy CRMS field — not set on new invoices. */
   /**
    * ⚠️ **1,019 of 1,019 in both environments, and it stays optional.** The
@@ -1470,7 +1440,7 @@ export const InvoiceSchema: z.ZodType<Invoice> = z.strictObject({
     linkTo: "invoiceDetail",
     xero: true,
   }),
-  // `.max(255)` matches `OrderDocument.reference` and `Fulfillment.reference`;
+  // `.max(255)` matches `Order.reference` and `Fulfillment.reference`;
   // this grain was the only one without a bound. 0 of 1,040 stored invoices
   // exceed it in either project (2026-09-09 census).
   reference: z.string().max(255).nullable().meta({
@@ -1494,31 +1464,6 @@ export const InvoiceSchema: z.ZodType<Invoice> = z.strictObject({
     .superRefine(checkZeroPricedComponents),
   totals: InvoiceDocTotals,
   xero_id: XeroId.nullable(),
-  // REQUIRED as of the documents-menu campaign (api-cloudrun#651), and the
-  // writer is what licenses it: `createInvoice` has always written
-  // `pdf_versions: []` on create (`services/invoices.ts`), so the 143 prod
-  // invoices lacking the key are legacy, not output of the current create path
-  // — backfilled to `[]` in the same campaign. Contrast `crms_id` four lines
-  // below, same census shape and deliberately NOT tightened, because
-  // `createInvoice` writes no top-level `crms_id` at all.
-  // The journal now has a client: manager's Documents menu appends through
-  // `saveInvoicePdfVersion` and lists these rows.
-  pdf_versions: z.array(z.strictObject({
-    version: z.number(),
-    file_key: InvoiceFileKey,
-    created_at: FirestoreTimestamp,
-    // Not a display column — this is the PDF version's author, not the
-    // invoice's, and it sits inside an array nothing tabulates.
-    created_by: ActorRef,
-    deleted_at: FirestoreTimestamp.nullable(),
-    params: z.record(z.string(), z.boolean()),
-    params_context: RenderParamsContextSchema.nullable(),
-    // Required — see `Quote.source_hash`. An array member cannot be censused
-    // (`stored-optionality`'s `array-member-uncensusable`), so this one rests on
-    // the backfill's per-row count (55 rows over 33 invoices, 0 pending in both
-    // projects, 2026-09-24) rather than on a corpus census.
-    source_hash: z.string(),
-  })),
   // NOT tightened — see the interface. `createInvoice` writes no top-level
   // `crms_id`; the 1,019/1,019 reading is about the CRMS ingest.
   crms_id: z.int().nullable().optional(),
@@ -1532,16 +1477,6 @@ export const InvoiceSchema: z.ZodType<Invoice> = z.strictObject({
   ...TimestampFields,
 }).superRefine(checkStoredEndpoints).superRefine(checkLeadingDivider("invoice"))
   .superRefine(checkInvoiceExchangedFor).superRefine(checkDueDate).superRefine(checkEndpointMirrors)
-  .superRefine((inv, ctx) => {
-    inv.pdf_versions.forEach((version, index) => {
-      if (parseFileKey(version.file_key)?.owner === inv.uid) return;
-      ctx.addIssue({
-        code: "custom",
-        path: ["pdf_versions", index, "file_key"],
-        message: "file_key must sit under this invoice",
-      });
-    });
-  })
   // Line money is checked only while the invoice may still be repriced — see
   // `checkItemsLineMoney` for why a frozen invoice keeps money no counts reproduce.
   .superRefine((inv, ctx) => {

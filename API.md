@@ -17,19 +17,11 @@ const ACCEPTS_PAYMENT_STATUSES: readonly InvoiceStatusType[];
 The DISTINCT permissions a feed row can carry — the universe a client
 intersects against.
 
-⚠️ **29, not 30** — `templates` and `template-components` both map to
-`templates.read`. ONE under the cap of 30. Derived rather than listed so it cannot disagree with the
-map above; the COUNT is asserted in `tests/activity.test.ts`, because the
-number is the thing that has to stay under Firestore's `in` cap of 30 and a
-comment cannot notice when it stops being true.
-
-🔴 **The cap binds on the ADMIN first**, which is the counter-intuitive half:
-the feed breaks for the most privileged user, because they are the only one
-holding enough permissions to exceed it. `manager/firestore.rules` gates **34
-distinct permissions** across 42 collection rules (measured 2026-09-05), so
-"one permission per readable collection" is *already* over the cap by four —
-only the feed's narrower scope keeps it under, and every new actor-carrying
-collection spends the 1 spare (a collection sharing a permission spends none).
+🔴 **30, which is Firestore's `in` cap, so there is none to spare.** The cap
+binds on the ADMIN first, the only holder of them all. A new subject
+collection, or a new file root, must share a permission already here, or the
+feed must page. Derived rather than listed so it cannot disagree with the maps
+above; the COUNT is asserted in `tests/activity.test.ts`.
 
 ```ts
 const ACTIVITY_FEED_PERMISSIONS: readonly Permission[];
@@ -69,7 +61,7 @@ feed rows. That is a NARROWING, not a leak, and it is the safe direction: the
 row can only ever be gated at least as tightly as its source.
 
 ```ts
-const ACTIVITY_READ_PERMISSION_BY_COLLECTION: Readonly<Record<ActivitySubjectCollection, Permission>>;
+const ACTIVITY_READ_PERMISSION_BY_COLLECTION: Readonly<Record<Exclude<ActivitySubjectCollection, "files">, Permission>>;
 ```
 
 ### `AGING_ANCHORS`
@@ -321,6 +313,14 @@ Zod schema for {@link ActivityOperation}.
 
 ```ts
 const ActivityOperationEnum: z.ZodType<ActivityOperation>;
+```
+
+### `ActivityPermissionSubject`
+
+What {@link activityReadPermission} reads: the subject's collection and, for a file, the file.
+
+```ts
+type ActivityPermissionSubject = typeLiteral | typeLiteral;
 ```
 
 ### `ActivitySchema`
@@ -795,15 +795,6 @@ references (`DocSource`, `UidNameRef`) that may point at any collection.
 
 ```ts
 const AnyUid: z.ZodType<string>;
-```
-
-### `AttachmentFileKey`
-
-What a card may attach: its own file, or another document's. Golden PNGs are
-review images, not documents, so they are left out.
-
-```ts
-const AttachmentFileKey: z.ZodType<string>;
 ```
 
 ### `AuthoredComponentSchema`
@@ -2125,7 +2116,6 @@ interface Card {
   sources: DocSourceType[];
   fulfillments?: CardFulfillmentsSourceType;
   purchases?: CardPurchasesSourceType;
-  attachments: CardAttachmentType[];
   uid_assignees: string[];
   locked: CardLockKey[];
   recurrence_parent_uid: string | null;
@@ -2165,67 +2155,6 @@ The value must be a work section of the source's ladder
 
 ```ts
 const CardActionSchema: z.ZodType<CardAction>;
-```
-
-### `CardAttachment`
-
-Zod schema for a card attachment.
-
-One node, seven consumers — `CardSchema`, `RecurrenceSchema`'s prototype, and
-the create/update inputs of both all reference this same instance, and
-`z.globalRegistry` is a WeakMap keyed on the instance. So the single
-meta on a field below reaches every one of them.
-
-⚠️ **This used to justify itself with "no `.extend()` / `.omit()` / `.pick()`
-anywhere in `src/schemas/`", and that was FALSE for five weeks** —
-`product.ts` gained one in `91ea625` (2026-07-29) and nothing noticed
-(core#82). The conclusion held the whole time, but by accident of *which*
-object was extended rather than by the global absence it claimed. A comment
-asserting an unchecked premise is worse than no comment: it reads as verified.
-
-⭐ **What holds it up now is a test, not a sentence.** Composition goes through
-`extendChecked` (`_extend.ts`), which captures the (base, derived) pair at
-construction, and `tests/meta-preservation.test.ts` both forbids a bare
-`.extend()`/`.merge()` in `src/` and diffs every re-declared field's
-annotations against its base. So the reachability argument above is only ever
-one part of the guarantee — the other part reddens.
-
-```ts
-const CardAttachment: z.ZodType<CardAttachmentType>;
-```
-
-### `CardAttachmentType`
-
-A single attachment on a card: the file and how to show it.
-
-```ts
-interface CardAttachmentType {
-  file_key: string;
-  type: CardAttachmentTypeEnum;
-  filename: string;
-  mime_type: string;
-  size_bytes: number;
-  locked: boolean;
-}
-```
-
-### `CardAttachmentTypeEnum`
-
-Semantic discriminator for a card attachment. Server-derived attachments
-(packing/quote/invoice) carry their domain meaning so the UI can render
-them as labelled chips without sniffing MIME or filename. User uploads
-default to `image` (when MIME starts with `image/`) or `file` otherwise.
-
-```ts
-type CardAttachmentTypeEnum = indexedAccess;
-```
-
-### `CardAttachmentTypeEnumSchema`
-
-Zod schema for CardAttachmentTypeEnum.
-
-```ts
-const CardAttachmentTypeEnumSchema: z.ZodType<CardAttachmentTypeEnum>;
 ```
 
 ### `CardCreated`
@@ -2272,14 +2201,6 @@ interface CardDatesType {
 
 ```ts
 type CardDeleted = EventEnvelope<Card> & typeLiteral;
-```
-
-### `CardFileKey`
-
-`cards/{uuid}.{ext}` — a file that belongs to a card and to no other document.
-
-```ts
-const CardFileKey: z.ZodType<string>;
 ```
 
 ### `CardFulfillmentsSource`
@@ -2901,6 +2822,7 @@ interface CollectionDocs {
   destinations: Destination;
   email-verification: EmailVerification;
   email-verifications: EmailVerification;
+  files: FileDoc;
   holiday-dates: HolidayDates;
   dates: HolidayDates;
   holiday-definition: HolidayDefinition;
@@ -2934,9 +2856,6 @@ interface CollectionDocs {
   password-resets: PasswordReset;
   product: Product;
   products: Product;
-  quote: Quote;
-  quotes: Quote;
-  statement-documents: StatementDocument;
   template: Template;
   templates: Template;
   templates-versions: TemplateVersion;
@@ -2997,7 +2916,6 @@ interface CollectionDocs {
   typesense: TypesenseConfig;
   xero-budget: XeroBudget;
   xero-sync: XeroSyncState;
-  documents: OrderDocument;
   template_previews: PreviewRecord;
   mcp-oauth-clients: McpOAuthClient;
   mcp-oauth-authorize-requests: McpOAuthAuthorizeRequest;
@@ -3405,7 +3323,6 @@ interface CreateCardInputType {
   destination?: DocDestinationEndpointType | null;
   organization?: CardOrganizationType | null;
   sources?: DocSourceType[];
-  attachments?: CardAttachmentType[];
   uid_assignees?: string[];
   locked?: CardLockKey[];
 }
@@ -4586,6 +4503,17 @@ interface CreditSourceRow {
 }
 ```
 
+### `CropRecipe`
+
+The normalised image, made from a cutout or straight from the original.
+
+```ts
+interface CropRecipe {
+  kind: "crop";
+  params: typeLiteral;
+}
+```
+
 ### `CrossDocumentLeverInputType`
 
 What a lever request naming several documents' bookings carries beside its rows (ruling 250).
@@ -5574,6 +5502,18 @@ interface DocumentOrganizationSnapshotType {
 }
 ```
 
+### `DocumentRecipeCore`
+
+What every rendered document records about its render.
+
+```ts
+interface DocumentRecipeCore {
+  template_version: string | null;
+  params: Record<string, boolean>;
+  params_context: RenderParamsContext | null;
+}
+```
+
 ### `DocumentRole`
 
 The four document roles, one collection per side each (the table above).
@@ -6061,21 +6001,62 @@ const FEED_SUBJECT_COLLECTIONS: readonly ["contacts", "organizations", "roles", 
 
 ### `FILE_KINDS`
 
-What a stored file is. Decides its key prefix, its types and its size limit.
+What a stored object is. Decides its key prefix, its types, its size limit and its bucket.
 
 ```ts
-const FILE_KINDS: readonly ["quote", "invoice", "statement", "packing_list", "card", "golden_diff"];
+const FILE_KINDS: readonly ["quote", "invoice", "statement", "packing_list", "golden_diff", "upload", "image_original", "image_cutout", "image_master", "image_public"];
 ```
 
 ### `FILE_KIND_CONTRACTS`
 
-The contract for every {@link FileKind}.
-
-Limits sit well above the largest file stored on 2026-12-13: 184,147 bytes
-for a document and 532,422 for a golden PNG.
+The contract for every {@link FileKind}. A rendered PDF's limit sits well above the largest one stored.
 
 ```ts
 const FILE_KIND_CONTRACTS: Readonly<Record<FileKind, FileKindContract>>;
+```
+
+### `FILE_ROOTS`
+
+The contract of every root.
+
+```ts
+const FILE_ROOTS: Readonly<Record<FileRootCollection, FileRootContract>>;
+```
+
+### `FILE_ROOT_COLLECTIONS`
+
+Every collection a file may hang from. `movement-sessions` has no documents: its uid is a `uuid_session`.
+
+```ts
+const FILE_ROOT_COLLECTIONS: readonly ["orders", "fulfillments", "invoices", "organizations", "out-of-service", "purchases", "purchase-bills", "purchase-receipts", "cards", "recurrences", "products", "movement-sessions"];
+```
+
+### `FILE_SHARE_CONTEXTS`
+
+Where an upload a customer may be shown can happen. Uploads anywhere else
+never reach a customer, so they have no default to set.
+
+`fulfillment_sessions` is a photo taken at a Check In or Check Out press on a
+fulfillment; the others hang from the document itself.
+
+```ts
+const FILE_SHARE_CONTEXTS: readonly ["orders", "fulfillments", "invoices", "fulfillment_sessions"];
+```
+
+### `FILE_VIAS`
+
+What a session file borrows from the record its press was made on.
+
+```ts
+const FILE_VIAS: Readonly<Record<FileViaCollection, FileAccessContract>>;
+```
+
+### `FILE_VIA_COLLECTIONS`
+
+The records a Check In / Check Out press can be made on — what a session file's `via` may name.
+
+```ts
+const FILE_VIA_COLLECTIONS: readonly ["fulfillments", "purchase-receipts", "bookings", "out-of-service", "transactions"];
 ```
 
 ### `FIRESTORE_TIMESTAMP_META`
@@ -6306,6 +6287,122 @@ Path segments into a document — e.g. ["organization", "uid"]. Empty = computed
 type FieldPath = string[];
 ```
 
+### `FileAccessContract`
+
+The permissions a file borrows from the record it belongs to. Asked for BESIDE the `files.*` permission.
+
+```ts
+interface FileAccessContract {
+  read: Permission;
+  attach: Permission;
+  customer: RowAccessKey | null;
+  share: FileShareContext | null;
+}
+```
+
+### `FileCustomerScope`
+
+Who among customers may read this file, flat so a Firestore rule can test it
+with no lookup: whoever holds `permission` at `node`, and each of `contacts`
+as themselves. Produced only by `fileCustomerScope` (`utils/files.ts`).
+
+```ts
+interface FileCustomerScope {
+  permission: OrganizationPermission;
+  node: string | null;
+  contacts: string[];
+}
+```
+
+### `FileCustomerScopeSchema`
+
+Zod schema for {@link FileCustomerScope}.
+
+```ts
+const FileCustomerScopeSchema: z.ZodType<FileCustomerScope>;
+```
+
+### `FileDoc`
+
+One stored file.
+
+```ts
+interface FileDoc {
+  uid: string;
+  path: FilePathNodeType[];
+  query_by_path: string[];
+  via: FileViaType | null;
+  file: StoredFile | null;
+  filename: string;
+  recipe: FileRecipe | null;
+  image: FileImage | null;
+  failure: FileFailure | null;
+  shared_with_customer: boolean;
+  customer_scope: FileCustomerScope | null;
+  uid_copied_from: string | null;
+  version: number;
+  created_by: ActorRefType;
+  updated_by: ActorRefType;
+  deleted_at: FirestoreTimestampType | null;
+  deleted_by: ActorRefType | null;
+  created_at: FirestoreTimestampType;
+  updated_at: FirestoreTimestampType;
+}
+```
+
+### `FileFailure`
+
+Why a recipe produced nothing the last time it ran.
+
+```ts
+interface FileFailure {
+  at: FirestoreTimestampType;
+  error: string;
+}
+```
+
+### `FileId`
+
+`files.uid` — an auto-id, or {@link NumberedFileId} for the numbered kinds.
+`FileSchema` ties the numbered form to the file's own recipe and root.
+
+```ts
+const FileId: z.ZodType<string>;
+```
+
+### `FileImage`
+
+The image part of a file, on every image, outputs included.
+
+Only the ORIGINAL describes the photo. An output states its own size and
+placeholder, and every descriptive field is empty on it: a second copy could
+only disagree.
+
+```ts
+interface FileImage {
+  width: number;
+  height: number;
+  thumbhash: string | null;
+  alt: string;
+  credit: string | null;
+  source: ImageSource | null;
+  view: ImageView | null;
+  background: ImageBackground | null;
+  focal_point: ImageFocalPoint | null;
+  digital_source_type: ImageDigitalSourceType | null;
+  display_source: ImageDisplaySource | null;
+  requested: ImageRequest | null;
+}
+```
+
+### `FileImageSchema`
+
+Zod schema for {@link FileImage}.
+
+```ts
+const FileImageSchema: z.ZodType<FileImage>;
+```
+
 ### `FileKey`
 
 Any file key.
@@ -6331,7 +6428,192 @@ interface FileKindContract {
   prefix: string;
   types: readonly FileType[];
   max_bytes: number;
+  audience: "private" | "public";
+  content_addressed: boolean;
 }
+```
+
+### `FileKindInput`
+
+What {@link fileKindOf} reads.
+
+```ts
+interface FileKindInput {
+  recipe: typeLiteral | null;
+  file: typeLiteral | null;
+}
+```
+
+### `FileOriginalKind`
+
+A kind of file that hangs straight from its root.
+
+```ts
+type FileOriginalKind = "upload" | "image_original" | "quote" | "statement" | "invoice" | "packing_list" | "crms_quote";
+```
+
+### `FileOutputKind`
+
+A kind of file made from another file, and hanging from it.
+
+```ts
+type FileOutputKind = "remove_background" | "crop";
+```
+
+### `FilePathNode`
+
+Zod schema for {@link FilePathNodeType}.
+
+```ts
+const FilePathNode: z.ZodType<FilePathNodeType>;
+```
+
+### `FilePathNodeType`
+
+One node of a file's `path`.
+
+```ts
+type FilePathNodeType = FileRootNode | FileSelfNode;
+```
+
+### `FileRecipe`
+
+How a generated file was made. Discriminated on `kind`.
+
+```ts
+type FileRecipe = QuoteRecipe | InvoiceRecipe | StatementRecipe | PackingListRecipe | RemoveBackgroundRecipe | CropRecipe;
+```
+
+### `FileRecipeKind`
+
+One recipe kind.
+
+```ts
+type FileRecipeKind = indexedAccess;
+```
+
+### `FileRecipeSchema`
+
+Zod schema for {@link FileRecipe}.
+
+```ts
+const FileRecipeSchema: z.ZodType<FileRecipe>;
+```
+
+### `FileRecordKey`
+
+What a `files` record may name. Not a golden PNG, which is a review image and
+belongs to its template version, and not a public copy, which is derived from
+a master and found by its hash.
+
+```ts
+const FileRecordKey: z.ZodType<string>;
+```
+
+### `FileRecordKind`
+
+Every kind of file a `files` record can be. Computed by `fileKindOf`, never stored.
+
+```ts
+type FileRecordKind = FileOriginalKind | FileOutputKind;
+```
+
+### `FileRootCollection`
+
+One of {@link FILE_ROOT_COLLECTIONS}.
+
+```ts
+type FileRootCollection = indexedAccess;
+```
+
+### `FileRootContract`
+
+What one root allows.
+
+```ts
+interface FileRootContract {
+  kinds: readonly FileOriginalKind[];
+  public: boolean;
+  access: FileAccessContract | null;
+}
+```
+
+### `FileRootNode`
+
+The business record a file hangs from.
+
+```ts
+interface FileRootNode {
+  collection: FileRootCollection;
+  uid: string;
+}
+```
+
+### `FileSchema`
+
+Zod schema for {@link FileDoc}.
+
+```ts
+const FileSchema: z.ZodType<FileDoc>;
+```
+
+### `FileSelfNode`
+
+A file, as a node of a path.
+
+```ts
+interface FileSelfNode {
+  collection: "files";
+  uid: string;
+}
+```
+
+### `FileSettings`
+
+The file settings singleton (`settings/files`).
+
+```ts
+interface FileSettings {
+  uid: "files";
+  share_with_customer_by_default: FileShareDefaults;
+  version: number;
+  created_by: ActorRefType;
+  updated_by: ActorRefType;
+  created_at: FirestoreTimestampType;
+  updated_at: FirestoreTimestampType;
+}
+```
+
+### `FileSettingsSchema`
+
+Zod schema for {@link FileSettings}.
+
+```ts
+const FileSettingsSchema: z.ZodType<FileSettings>;
+```
+
+### `FileShareContext`
+
+One of {@link FILE_SHARE_CONTEXTS}.
+
+```ts
+type FileShareContext = indexedAccess;
+```
+
+### `FileShareDefaults`
+
+Per {@link FileShareContext}, whether an upload there starts out shared.
+
+```ts
+type FileShareDefaults = Record<FileShareContext, boolean>;
+```
+
+### `FileShareDefaultsSchema`
+
+Zod schema for {@link FileShareDefaults}. The key set is closed: a missing context is refused.
+
+```ts
+const FileShareDefaultsSchema: z.ZodType<FileShareDefaults>;
 ```
 
 ### `FileType`
@@ -6342,6 +6624,33 @@ A file extension and the one content type it stands for.
 interface FileType {
   ext: string;
   content_type: string;
+}
+```
+
+### `FileVia`
+
+Zod schema for {@link FileViaType}.
+
+```ts
+const FileVia: z.ZodType<FileViaType>;
+```
+
+### `FileViaCollection`
+
+One of {@link FILE_VIA_COLLECTIONS}.
+
+```ts
+type FileViaCollection = indexedAccess;
+```
+
+### `FileViaType`
+
+The record a Check In / Check Out press was made on.
+
+```ts
+interface FileViaType {
+  collection: FileViaCollection;
+  uid: string;
 }
 ```
 
@@ -7103,6 +7412,47 @@ interface HorizonMaterializedData {
 }
 ```
 
+### `IMAGE_BACKGROUNDS`
+
+The backdrop a cutout is shown on.
+
+```ts
+const IMAGE_BACKGROUNDS: "auto" | "light" | "dark"[];
+```
+
+### `IMAGE_DIGITAL_SOURCE_TYPES`
+
+How an image came to be, in the IPTC `DigitalSourceType` vocabulary's own
+spelling, which product feeds and image metadata read.
+
+```ts
+const IMAGE_DIGITAL_SOURCE_TYPES: "digitalCapture" | "digitalCreation" | "compositeWithTrainedAlgorithmicMedia" | "trainedAlgorithmicMedia"[];
+```
+
+### `IMAGE_DISPLAY_SOURCES`
+
+Which version of an image is shown.
+
+```ts
+const IMAGE_DISPLAY_SOURCES: "cutout" | "original"[];
+```
+
+### `IMAGE_SOURCES`
+
+Who took or supplied an image.
+
+```ts
+const IMAGE_SOURCES: "cfs" | "manufacturer" | "supplier"[];
+```
+
+### `IMAGE_VIEWS`
+
+What a product image shows.
+
+```ts
+const IMAGE_VIEWS: "main" | "detail" | "in_use" | "kit_contents"[];
+```
+
 ### `INBOUND_RECEIVED_KEYS`
 
 The stages a purchase row's units sit in once RECEIVED: every history stage
@@ -7142,6 +7492,14 @@ pinned to the table as {@link OUTBOUND_TRANSITION_IDS} is.
 
 ```ts
 const INBOUND_TRANSITION_IDS: readonly ["committed_to_staged", "staged_to_committed", "staged_to_held", "held_to_staged", "held_to_ended", "ended_to_held", "held_to_lost", "lost_to_held", "held_to_damaged", "damaged_to_held", "held_to_cleaning", "cleaning_to_held", "ended_to_cleaning", "cleaning_to_ended", "held_to_maintenance", "maintenance_to_held", "ended_to_maintenance", "maintenance_to_ended", "damaged_to_cleaning", "damaged_to_maintenance", "cleaning_to_damaged", "cleaning_to_maintenance", "maintenance_to_damaged", "maintenance_to_cleaning", "staged_to_damaged", "damaged_to_staged", "damaged_to_damaged_settled", "damaged_settled_to_damaged", "lost_to_lost_unrecovered", "lost_unrecovered_to_lost"];
+```
+
+### `INITIAL_FILE_SHARE_DEFAULTS`
+
+What applies until an operator saves the setting: delivery and collection photos are shared, nothing else is.
+
+```ts
+const INITIAL_FILE_SHARE_DEFAULTS: Readonly<FileShareDefaults>;
 ```
 
 ### `INITIATOR_COMPUTED_STATUSES`
@@ -7297,6 +7655,145 @@ table total over `ITEM_TYPES`, so a new item type fails to compile here.
 
 ```ts
 const ITEM_CONTRACTS: Readonly<Record<ItemTypeType, ItemContract>>;
+```
+
+### `ImageBackground`
+
+One of {@link IMAGE_BACKGROUNDS}.
+
+```ts
+type ImageBackground = indexedAccess;
+```
+
+### `ImageBackgroundEnum`
+
+Zod schema for {@link ImageBackground}.
+
+```ts
+const ImageBackgroundEnum: z.ZodType<ImageBackground>;
+```
+
+### `ImageCutoutFileKey`
+
+`image-cutouts/{sha256}.{ext}` — a photo with its background removed.
+
+```ts
+const ImageCutoutFileKey: z.ZodType<string>;
+```
+
+### `ImageDigitalSourceType`
+
+One of {@link IMAGE_DIGITAL_SOURCE_TYPES}.
+
+```ts
+type ImageDigitalSourceType = indexedAccess;
+```
+
+### `ImageDigitalSourceTypeEnum`
+
+Zod schema for {@link ImageDigitalSourceType}.
+
+```ts
+const ImageDigitalSourceTypeEnum: z.ZodType<ImageDigitalSourceType>;
+```
+
+### `ImageDisplaySource`
+
+One of {@link IMAGE_DISPLAY_SOURCES}.
+
+```ts
+type ImageDisplaySource = indexedAccess;
+```
+
+### `ImageDisplaySourceEnum`
+
+Zod schema for {@link ImageDisplaySource}.
+
+```ts
+const ImageDisplaySourceEnum: z.ZodType<ImageDisplaySource>;
+```
+
+### `ImageFocalPoint`
+
+Where the subject is, as fractions of width and height.
+
+```ts
+interface ImageFocalPoint {
+  x: number;
+  y: number;
+}
+```
+
+### `ImageMasterFileKey`
+
+`image-masters/{sha256}.webp` — the normalised image every display size is made from.
+
+```ts
+const ImageMasterFileKey: z.ZodType<string>;
+```
+
+### `ImageOriginalFileKey`
+
+`image-originals/{sha256}.{ext}` — a photo uploaded to be processed and published.
+
+```ts
+const ImageOriginalFileKey: z.ZodType<string>;
+```
+
+### `ImageRecipeCore`
+
+What both image outputs share.
+
+```ts
+interface ImageRecipeCore {
+  sequence: null;
+  template_version: null;
+  params_context: null;
+  source_hash: string;
+}
+```
+
+### `ImageRequest`
+
+The processing an operator asked for. Each `true` is one output that should exist.
+
+```ts
+interface ImageRequest {
+  remove_background: boolean;
+  trim: boolean;
+}
+```
+
+### `ImageSource`
+
+One of {@link IMAGE_SOURCES}.
+
+```ts
+type ImageSource = indexedAccess;
+```
+
+### `ImageSourceEnum`
+
+Zod schema for {@link ImageSource}.
+
+```ts
+const ImageSourceEnum: z.ZodType<ImageSource>;
+```
+
+### `ImageView`
+
+One of {@link IMAGE_VIEWS}.
+
+```ts
+type ImageView = indexedAccess;
+```
+
+### `ImageViewEnum`
+
+Zod schema for {@link ImageView}.
+
+```ts
+const ImageViewEnum: z.ZodType<ImageView>;
 ```
 
 ### `InboundBookingAction`
@@ -7664,7 +8161,6 @@ interface Invoice {
   items: InvoiceDocItemType[];
   totals: InvoiceDocTotalsType;
   xero_id: string | null;
-  pdf_versions: Array<typeLiteral>;
   crms_id?: number | null;
   crms_opportunity_ids?: number[];
   voided_at?: FirestoreTimestampType;
@@ -8077,6 +8573,18 @@ Input version of an invoice item — a line, or one of the three dividers.
 
 ```ts
 type InvoiceItemInputType = InvoiceItemInputLineType | InvoiceItemInputDestinationType | InvoiceItemInputGroupType | InvoiceItemInputOrderType;
+```
+
+### `InvoiceRecipe`
+
+A saved version of an invoice's PDF.
+
+```ts
+interface InvoiceRecipe {
+  kind: "invoice";
+  sequence: number;
+  source_hash: string;
+}
 ```
 
 ### `InvoiceSchema`
@@ -8854,7 +9362,7 @@ roles too, and a bot's stored role must hold these.
 (core#43). The two lists never overlap.
 
 ```ts
-const MACHINE_PERMISSIONS: readonly ["activities.create", "bookings.delete", "cacheGeocodes.update", "counters.allocate", "destinations.delete", "feedEntries.create", "ledgers.update", "orderDocuments.update", "settings.read", "stock.update", "templates.publish", "threads.delete", "trelloLookup.update", "typesenseSync.update", "webhooks.update", "webshopProducts.update", "xeroSync.update", "credentials.signIn", "credentials.use", "credentials.refresh", "calendar.push", "devReplica.push", "email.send", "files.update", "mail.process", "trello.push", "xero.push"];
+const MACHINE_PERMISSIONS: readonly ["activities.create", "bookings.delete", "cacheGeocodes.update", "counters.allocate", "destinations.delete", "feedEntries.create", "ledgers.update", "orderDocuments.update", "settings.read", "stock.update", "templates.publish", "threads.delete", "trelloLookup.update", "typesenseSync.update", "webhooks.update", "webshopProducts.update", "xeroSync.update", "credentials.signIn", "credentials.use", "credentials.refresh", "calendar.push", "devReplica.push", "email.send", "fileStorage.push", "mail.process", "trello.push", "xero.push"];
 ```
 
 ### `MAX_ALTERNATE_NAMES`
@@ -9701,6 +10209,15 @@ The fewest and most names in one group.
 const NAME_SYNONYM_LIMITS: Readonly<typeLiteral>;
 ```
 
+### `NUMBERED_FILE_KINDS`
+
+The kinds of generated file that are numbered per root: a saved quote of an
+order, a saved statement of an organization, a saved PDF of an invoice.
+
+```ts
+const NUMBERED_FILE_KINDS: readonly ["quote", "statement", "invoice"];
+```
+
 ### `NameField`
 
 Zod field for the denormalized `name` on stored documents (Contact, User,
@@ -9877,6 +10394,39 @@ interface NewContactInputType {
   emails?: string[];
   phones?: string[];
 }
+```
+
+### `NumberedFile`
+
+What a numbered file's uid says.
+
+```ts
+interface NumberedFile {
+  kind: NumberedFileKind;
+  uid_root: string;
+  sequence: number;
+}
+```
+
+### `NumberedFileId`
+
+`files.uid` of a numbered generated file — `{kind}-{root uid}-v{N}`.
+
+Creating the document at this id is what reserves the number, so two saves
+cannot take one. A number is never reissued and its file is never purged, so
+the id is never reused. Built and read back only through `numberedFileUid`
+and `parseNumberedFileUid` (`schemas/file.ts`).
+
+```ts
+const NumberedFileId: z.ZodType<string>;
+```
+
+### `NumberedFileKind`
+
+One of {@link NUMBERED_FILE_KINDS}.
+
+```ts
+type NumberedFileKind = indexedAccess;
 ```
 
 ### `OAuthRefreshLogRecord`
@@ -10757,38 +11307,6 @@ interface OrderDocTotalsType {
 }
 ```
 
-### `OrderDocument`
-
-Metadata for a single generated order document (quote / packing list PDF).
-
-```ts
-interface OrderDocument {
-  uid: string;
-  file_key: string;
-  mime: string;
-  name: string;
-  orderUpdatedAt: FirestoreTimestampType;
-  source_hash: string;
-  params_context?: RenderParamsContext;
-}
-```
-
-### `OrderDocumentFileKey`
-
-What an order document points at: its packing list, or a CRMS-era quote.
-
-```ts
-const OrderDocumentFileKey: z.ZodType<string>;
-```
-
-### `OrderDocumentSchema`
-
-Zod schema for OrderDocument.
-
-```ts
-const OrderDocumentSchema: z.ZodType<OrderDocument>;
-```
-
 ### `OrderItem`
 
 Zod schema for an individual order item (input) — discriminated on `type`,
@@ -11275,7 +11793,7 @@ above says to bend the derivation rather than the schema, and its reasoning is
 that widening {@link FirestoreId} would weaken a guard covering 41 document
 types for the sake of two. Nothing is widened here: `FirestoreId` is
 untouched, and ONE field gains a second named shape, exactly as `bookings`,
-`quotes` and `transactions` each carry their own. The alternative — 20 hex
+`files` and `transactions` each carry their own. The alternative — 20 hex
 chars of SHA-256 over the movement id, the `templates` family trick — would
 satisfy the existing validator and make the pairing **unreadable**, which is
 the property this module already regrets for template families. Owner ruling,
@@ -11366,6 +11884,14 @@ Zod schema for {@link OutboundTransitionId}: the outbound lever's step.
 const OutboundTransitionIdEnum: z.ZodType<OutboundTransitionId>;
 ```
 
+### `OwnReaders`
+
+Who reads a row as THEMSELVES (Own): nobody, the initiator, or the endpoint contacts too.
+
+```ts
+type OwnReaders = "none" | "initiator" | "initiator-and-endpoints";
+```
+
 ### `OwnershipEdge`
 
 One ownership edge (ruling 224): crossing `from → to` sets whether CFS owns the units.
@@ -11383,7 +11909,7 @@ interface OwnershipEdge {
 The full catalog of permissions. Adding a new route? Add its permission here first.
 
 ```ts
-const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.void" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "chartOfAccounts.update" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.void" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "roles.create" | "roles.read" | "roles.update" | "roles.delete" | "roleGrants.read" | "roleGrants.create" | "roleGrants.delete" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole" | "activities.create" | "bookings.delete" | "cacheGeocodes.update" | "counters.allocate" | "destinations.delete" | "feedEntries.create" | "ledgers.update" | "orderDocuments.update" | "settings.read" | "stock.update" | "templates.publish" | "threads.delete" | "trelloLookup.update" | "typesenseSync.update" | "webhooks.update" | "webshopProducts.update" | "xeroSync.update" | "credentials.signIn" | "credentials.use" | "credentials.refresh" | "calendar.push" | "devReplica.push" | "email.send" | "files.update" | "mail.process" | "trello.push" | "xero.push"[];
+const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.void" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "chartOfAccounts.update" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.void" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "roles.create" | "roles.read" | "roles.update" | "roles.delete" | "roleGrants.read" | "roleGrants.create" | "roleGrants.delete" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "files.create" | "files.read" | "files.update" | "files.delete" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole" | "activities.create" | "bookings.delete" | "cacheGeocodes.update" | "counters.allocate" | "destinations.delete" | "feedEntries.create" | "ledgers.update" | "orderDocuments.update" | "settings.read" | "stock.update" | "templates.publish" | "threads.delete" | "trelloLookup.update" | "typesenseSync.update" | "webhooks.update" | "webshopProducts.update" | "xeroSync.update" | "credentials.signIn" | "credentials.use" | "credentials.refresh" | "calendar.push" | "devReplica.push" | "email.send" | "fileStorage.push" | "mail.process" | "trello.push" | "xero.push"[];
 ```
 
 ### `PERMISSION_SCOPE_SEPARATOR`
@@ -11392,7 +11918,7 @@ The separator between a permission and where it applies — in a role's
 `permissions` (`orders.read@organization`) and in a Typesense `accessible_to`
 value (`orders.read@<node uid>`, `contact@<uid>`, `utils/access.ts`).
 
-`@` rather than core's usual `:` (`<collection>:<uid>`, `QuoteId`'s `:v`) on
+`@` rather than core's usual `:` (`<collection>:<uid>`) on
 purpose: ONE separator serves both the role string and the index value, so
 the two cannot be spelled differently.
 
@@ -11633,6 +12159,18 @@ was rendered from, or the Uploadcare uuid of a file moved from there.
 
 ```ts
 const PackingListFileKey: z.ZodType<string>;
+```
+
+### `PackingListRecipe`
+
+An order's packing list: a cache, rendered again on read when it is stale.
+
+```ts
+interface PackingListRecipe {
+  kind: "packing_list";
+  sequence: null;
+  source_hash: string;
+}
 ```
 
 ### `PairCoreType`
@@ -12941,6 +13479,14 @@ Status outcome of a propagation rule execution.
 
 ```ts
 type PropagationStatusType = indexedAccess;
+```
+
+### `PublicImageFileKey`
+
+`images/{sha256}.webp` — the PUBLIC copy of a product image, in the public bucket.
+
+```ts
+const PublicImageFileKey: z.ZodType<string>;
 ```
 
 ### `Purchase`
@@ -14273,39 +14819,6 @@ Allowed purchase statuses. See {@link PURCHASE_STATUSES}.
 type PurchaseStatusType = indexedAccess;
 ```
 
-### `Quote`
-
-A PDF quote document associated with an order.
-
-```ts
-interface Quote {
-  uid: string;
-  uid_order: string;
-  order_number: number;
-  version: number;
-  file_key: string;
-  params: Record<string, boolean>;
-  params_context: RenderParamsContext | null;
-  source_hash: string;
-  deleted_at: FirestoreTimestampType | null;
-  expires_at: FirestoreTimestampType | null;
-  created_at: FirestoreTimestampType;
-  updated_at: FirestoreTimestampType;
-}
-```
-
-### `QuoteCreated`
-
-```ts
-type QuoteCreated = EventEnvelope<Quote> & typeLiteral;
-```
-
-### `QuoteDeleted`
-
-```ts
-type QuoteDeleted = EventEnvelope<Quote> & typeLiteral;
-```
-
 ### `QuoteFileKey`
 
 `quotes/{order uid}/{uuid}.pdf`
@@ -14314,29 +14827,16 @@ type QuoteDeleted = EventEnvelope<Quote> & typeLiteral;
 const QuoteFileKey: z.ZodType<string>;
 ```
 
-### `QuoteId`
+### `QuoteRecipe`
 
-`quotes.uid` — deterministic composite `{uid_order}:v{N}`, one per saved
-version. Built in `api-cloudrun/src/services/quotes.ts`
-(`${uidOrder}:v${version}`). The `{uid_order}:draft` arm went with the draft
-PDF (api-cloudrun#1129).
+A saved version of an order's quote.
 
 ```ts
-const QuoteId: z.ZodType<string>;
-```
-
-### `QuoteRestored`
-
-```ts
-type QuoteRestored = EventEnvelope<Quote> & typeLiteral;
-```
-
-### `QuoteSchema`
-
-Zod schema for Quote.
-
-```ts
-const QuoteSchema: z.ZodType<Quote>;
+interface QuoteRecipe {
+  kind: "quote";
+  sequence: number;
+  source_hash: string;
+}
 ```
 
 ### `RATE_UNIT_META`
@@ -14436,6 +14936,14 @@ the marker survives every clone (the `FIRESTORE_TIMESTAMP_META` precedent,
 
 ```ts
 const ROLE_REF_META: "role_ref";
+```
+
+### `ROW_ACCESS`
+
+The contract of every {@link RowAccessKey}.
+
+```ts
+const ROW_ACCESS: Readonly<Record<RowAccessKey, RowAccessContract>>;
 ```
 
 ### `RateKey`
@@ -14607,7 +15115,6 @@ interface RecurrencePrototypeType {
   status: CardStatus;
   destination: DocDestinationEndpointType | null;
   sources: DocSourceType[];
-  attachments: CardAttachmentType[];
   uid_assignees: string[];
   locked: CardLockKey[];
 }
@@ -14718,6 +15225,17 @@ interface RegisterInputType {
 }
 ```
 
+### `RemoveBackgroundRecipe`
+
+A photo with its background removed, made from the original.
+
+```ts
+interface RemoveBackgroundRecipe {
+  kind: "remove_background";
+  params: typeLiteral;
+}
+```
+
 ### `RenderParamsContext`
 
 The param DECLARATION a stored render-params map was resolved against,
@@ -14736,9 +15254,9 @@ changed default: the annotation is the only thing on screen distinguishing
 HISTORICAL fact, so it cannot go stale — the whole point is that it must NOT
 track the family's later edits. Same shape as api-cloudrun#853's ruling.
 
-Named `params_context` rather than `uid_version`: `Invoice` already uses
-"version" for `pdf_versions[]`, and the collision would be genuinely
-ambiguous.
+Named `params_context` rather than `uid_version`: a saved file already
+has a `version` (its lock) and a `sequence` (its number), and a third would be
+genuinely ambiguous.
 
 ```ts
 interface RenderParamsContext {
@@ -14829,24 +15347,6 @@ interface RestageLineInputType {
   oos: null;
   uid_booking: string;
   path_source_item: string[];
-}
-```
-
-### `RestoreQuoteInput`
-
-Zod schema for RestoreQuoteInput.
-
-```ts
-const RestoreQuoteInput: z.ZodType<RestoreQuoteInputType>;
-```
-
-### `RestoreQuoteInputType`
-
-Input for restoring a soft-deleted quote.
-
-```ts
-interface RestoreQuoteInputType {
-  uid: string;
 }
 ```
 
@@ -15050,6 +15550,26 @@ HTTP methods accepted by the runtime route manifest.
 type RouteMethod = "get" | "post" | "put" | "delete" | "patch";
 ```
 
+### `RowAccessContract`
+
+What reads one kind of row.
+
+```ts
+interface RowAccessContract {
+  permission: OrganizationPermission;
+  own: OwnReaders;
+}
+```
+
+### `RowAccessKey`
+
+A kind of row a customer may read. The first three are the row-scoped search
+indexes; a statement is not indexed, and exists only as a file.
+
+```ts
+type RowAccessKey = "orders" | "fulfillments" | "invoices" | "statements";
+```
+
 ### `RuleId`
 
 Every `CollectionRule.id` in the catalog.
@@ -15061,7 +15581,7 @@ deliberately shorter than the transaction name (`create-org:*` under
 `create-organization`). Read the prefix as a namespace, never as a join key.
 
 ```ts
-type RuleId = "create-order:org-to-order" | "create-order:products-to-order-items" | "create-order:order-self-derive" | "create-order:order-to-bookings" | "create-order:ledger-to-bookings" | "create-order:fulfillment-to-cards" | "create-order:order-to-fulfillment" | "update-order:org-to-order" | "update-order:order-self-derive" | "update-order:order-to-bookings" | "update-order:grain-carry-to-bookings" | "update-order:bookings-to-order" | "custody-transfer:bookings-to-transactions" | "update-order:grain-carry-to-transactions" | "update-order:order-to-row-moves" | "update-order:row-moves-to-out-of-service" | "update-order:row-moves-to-bookings" | "custody-transfer:bookings-to-out-of-service" | "update-order:ledger-to-bookings" | "update-order:fulfillment-to-cards" | "update-order:order-to-fulfillment" | "finalize-order:order-to-bookings" | "update-booking:booking-to-self" | "update-booking:booking-to-out-of-service" | "update-booking:booking-to-transactions" | "update-booking:transactions-to-ledger" | "update-booking:transactions-to-locations" | "update-booking:booking-to-order" | "update-booking:booking-to-cards" | "extend-rental:rebook-to-bookings" | "extend-rental:bookings-to-transactions" | "undo-extend-rental:rebook-to-bookings" | "undo-extend-rental:bookings-to-transactions" | "extend-subrent:rebook-to-inbound-bookings" | "extend-subrent:inbound-bookings-to-transactions" | "undo-extend-subrent:rebook-to-inbound-bookings" | "undo-extend-subrent:inbound-bookings-to-transactions" | "update-purchase:purchase-to-bills" | "update-purchase:status-to-bills" | "update-purchase:purchase-to-row-moves" | "update-purchase:row-moves-to-out-of-service" | "update-purchase:row-moves-to-bookings" | "create-purchase-bill:bill-to-purchase" | "create-purchase-bill:bill-to-settlements" | "update-purchase-bill:status-to-purchases" | "update-purchase-bill:rows-to-purchase-credits" | "update-purchase:bill-rows-to-purchase-credits" | "resync-purchase-bill:rows-to-purchase-credits" | "update-purchase-credit:status-to-purchases" | "purchase-card:purchases-to-card" | "purchase-custody:purchase-to-receipt" | "purchase-custody:receipt-to-inbound-bookings" | "purchase-custody:inbound-bookings-to-purchase" | "update-inbound-booking:booking-to-transactions" | "update-inbound-booking:booking-to-out-of-service" | "create-receipt-exchange:leg-self" | "update-out-of-service-record:record-to-inbound-booking" | "buy-return:purchases-to-postings" | "update-receipt-items:items-self" | "update-receipt-destinations:pairs-self" | "reset-receipt:rebuild-from-purchase" | "reconcile-purchase-from-bills:bills-to-receipts" | "put-away-rider:bookings-to-bookings" | "put-away-rider:bookings-to-transactions" | "decrease-unprep:bookings-to-bookings" | "decrease-unprep:bookings-to-transactions" | "hire-custody:bookings-to-bookings" | "hire-custody:bookings-to-transactions" | "hire-custody:bookings-to-out-of-service" | "hire-custody:record-to-bookings" | "hire-custody:owner-to-bookings" | "create-out-of-service-record:sources-to-record" | "create-out-of-service-record:products-to-record" | "create-out-of-service-record:record-to-transactions" | "create-out-of-service-record:transactions-to-ledger" | "update-out-of-service-record:record-to-transactions" | "update-out-of-service-record:record-to-record" | "update-out-of-service-record:transactions-to-ledger" | "reclassify-out-of-service-record:record-to-booking" | "reclassify-out-of-service-record:record-to-record" | "create-transaction:transaction-to-ledger" | "create-transaction:transaction-to-locations" | "reverse-transaction:transaction-to-ledger" | "reverse-transaction:transaction-to-locations" | "reclass-stock:transaction-to-ledger" | "reclass-stock:transaction-to-locations" | "reverse-stock-reclass:transaction-to-ledger" | "reverse-stock-reclass:transaction-to-locations" | "create-store-transfer:transaction-to-ledger" | "create-store-transfer:transaction-to-locations" | "create-store-transfer:transaction-to-out-of-service" | "create-store-transfer:transaction-to-bookings" | "create-product:product-to-tags" | "create-product:product-to-tracking-categories" | "create-product:product-to-components" | "create-product:product-to-ledger" | "create-product:product-to-webshop" | "update-product:catalog-to-components" | "update-product:components-to-components" | "update-product:component-entry-to-parents" | "update-product:name-to-locations" | "update-product:name-to-tags" | "update-product:name-to-tracking-categories" | "update-product:name-to-out-of-service" | "update-product:to-webshop" | "update-product:to-linked-twin" | "update-product:linked-twin-to-webshop" | "update-product:linked-twin-to-tracking-categories" | "update-product:tags-to-tags" | "update-product:tracking-category-change" | "update-product:tracking-category-to-components" | "update-product:stock-method-change" | "update-product:stock-method-to-count-movement" | "update-product:type-change" | "update-product:price-to-components" | "update-product:price-to-webshop-components" | "update-product:product-to-draft-orders" | "create-org:org-to-contacts" | "create-org:node-to-tree" | "create-org:mint-derived-project" | "merge-org:loser-to-orders" | "merge-org:loser-to-invoices" | "merge-org:loser-to-credit-notes" | "merge-org:loser-to-settlements" | "merge-org:loser-to-bookings" | "merge-org:loser-to-fulfillments" | "merge-org:loser-to-cards" | "merge-org:loser-to-out-of-service" | "merge-org:loser-to-contacts" | "merge-org:contacts-to-survivor" | "merge-org:activity-to-survivor" | "merge-org:merged-from-to-survivor" | "merge-org:delete-loser" | "merge-org:tombstone-loser" | "merge-org:merged-to-to-tombstones" | "merge-org:tombstone-parent" | "merge-org:thread-comments-to-survivor" | "update-department-type:name-to-departments" | "update-org:name-to-orders" | "update-org:billing-to-orders" | "update-org:name-to-invoices" | "update-org:name-to-bookings" | "update-org:name-to-fulfillments" | "update-org:name-to-cards" | "update-org:billing-to-invoices" | "update-org:tax-axes-to-orders" | "update-org:contacts-change" | "update-org:name-to-descendants" | "reparent-destination:tree-to-node" | "reparent-destination:place-name-to-units" | "merge-destination:record-to-survivor" | "merge-destination:units-to-survivor" | "merge-destination:removed-to-orders" | "merge-destination:removed-to-fulfillments" | "merge-destination:removed-to-invoices" | "merge-destination:removed-to-credit-notes" | "merge-destination:removed-to-purchases" | "merge-destination:removed-to-purchase-receipts" | "merge-destination:removed-to-purchase-bills" | "merge-destination:removed-to-purchase-credits" | "merge-destination:removed-to-bookings" | "merge-destination:removed-to-out-of-service" | "merge-destination:removed-to-stores" | "merge-destination:removed-to-cards" | "merge-destination:removed-to-recurrences" | "merge-destination:saved-hash-to-quotes" | "merge-destination:delete-removed" | "reparent-org:tree-to-descendants" | "reparent-org:activity-to-new-ancestors" | "stamp-org-activity:orders-to-organizations" | "stamp-org-activity:invoices-to-organizations" | "create-contact:contact-to-orgs" | "update-contact:name-to-orgs" | "update-contact:name-to-orders" | "update-contact:phones-to-orders" | "update-contact:name-to-fulfillments" | "update-contact:phones-to-fulfillments" | "update-contact:name-to-invoices" | "update-contact:phones-to-invoices" | "update-contact:orgs-change" | "update-contact:name-to-user" | "merge-contact:record-to-survivor" | "merge-contact:removed-to-organizations" | "merge-contact:removed-to-orders" | "merge-contact:removed-to-fulfillments" | "merge-contact:removed-to-invoices" | "merge-contact:removed-to-credit-notes" | "merge-contact:removed-to-purchases" | "merge-contact:removed-to-purchase-receipts" | "merge-contact:removed-to-purchase-bills" | "merge-contact:removed-to-purchase-credits" | "merge-contact:removed-to-cards" | "merge-contact:removed-to-recurrences" | "merge-contact:removed-to-users" | "merge-contact:removed-to-invites" | "merge-contact:saved-hash-to-quotes" | "merge-contact:thread-comments-to-survivor" | "merge-contact:delete-removed" | "create-user:store-credentials" | "create-user:link-to-contact" | "update-user:name-to-contact" | "update-user:link-to-contact" | "delete-user:unlink-contact" | "delete-user:delete-credentials" | "delete-user:clear-org-roles" | "complete-registration:store-credentials" | "complete-registration:link-to-contact" | "claim-contact:link-to-contact" | "access:rows-to-users" | "create-invoice:invoice-to-orders" | "update-invoice:status-to-orders" | "update-invoice:rows-to-credit-notes" | "update-order:invoice-rows-to-credit-notes" | "update-order:items-to-invoices" | "update-order:status-to-invoices" | "create-settlement:settlement-to-invoice" | "reverse-settlement:reverser-to-invoice" | "reverse-settlement:release-to-credit-note" | "close-invoice:closure-to-invoice" | "sync-xero-settlement:xero-to-settlements" | "sync-xero-settlement:settlements-to-invoice" | "void-invoice:reap-settlements" | "void-invoice:append-void-settlement" | "void-invoice-from-xero:reap-settlements" | "void-invoice-from-xero:append-void-settlement" | "void-invoice-from-cancel:reap-settlements" | "void-invoice-from-cancel:append-void-settlement" | "void-invoice-from-edit:reap-settlements" | "void-invoice-from-edit:append-void-settlement" | "create-credit-note:number-from-counter" | "create-credit-note:posting-account" | "update-credit-note:note-to-orders" | "allocate-credit-note:note-to-settlements" | "allocate-credit-note:settlements-to-invoices" | "create-settlement:settlement-to-bill" | "reverse-settlement:reverser-to-bill" | "reverse-settlement:release-to-purchase-credit" | "close-invoice:closure-to-bill" | "sync-xero-settlement:xero-to-bill-settlements" | "sync-xero-settlement:settlements-to-bill" | "sync-xero-settlement:settlements-to-purchase-credit" | "sync-xero-settlement:settlements-to-credit-note" | "void-invoice:reap-bill-settlements" | "void-invoice:append-bill-void-settlement" | "void-invoice-from-xero:reap-bill-settlements" | "void-invoice-from-xero:append-bill-void-settlement" | "void-invoice-from-xero:settlements-to-purchase-credit" | "void-invoice-from-cancel:reap-bill-settlements" | "void-invoice-from-cancel:append-bill-void-settlement" | "void-invoice-from-edit:reap-bill-settlements" | "void-invoice-from-edit:append-bill-void-settlement" | "allocate-credit-note:purchase-credit-to-settlements" | "allocate-credit-note:settlements-to-bill" | "allocate-credit-note:settlements-to-purchase-credit" | "record-credit-note-refund:purchase-credit-refund-to-settlements" | "record-credit-note-refund:settlements-to-purchase-credit" | "sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-purchase-credit" | "reverse-credit-note-refund:purchase-credit-reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-purchase-credit" | "allocate-credit-note:remaining-credit" | "void-credit-note:status" | "void-credit-note-from-xero:void-to-settlements" | "void-credit-note-from-xero:settlements-to-invoices" | "void-credit-note-from-xero:settlements-to-credit-note" | "void-credit-note-from-xero:purchase-credit-void-to-settlements" | "void-credit-note-from-xero:settlements-to-bill" | "void-credit-note-from-xero:settlements-to-purchase-credit" | "record-credit-note-refund:refund-to-settlements" | "record-credit-note-refund:settlements-to-credit-note" | "sync-xero-credit-note-refunds:xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-credit-note" | "reverse-credit-note-refund:reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-credit-note" | "update-fulfillment-items:items-self" | "update-fulfillment-items:fulfillment-to-cards" | "update-fulfillment-items:fulfillment-to-bookings" | "update-fulfillment-destinations:pairs-self" | "update-fulfillment-destinations:fulfillment-to-cards" | "create-fulfillment-exchange:leg-self" | "create-fulfillment-exchange:fulfillment-to-cards" | "reset-fulfillment:rebuild-from-order" | "reset-fulfillment:fulfillment-to-cards" | "reconcile-fulfillment-cards:fulfillment-to-cards" | "reconcile-order-from-invoices:invoices-to-fulfillments" | "reconcile-order-from-invoices:fulfillments-to-bookings" | "create-tax-rate:recompute-live-orders" | "create-tax-rate:recompute-live-invoices" | "update-tax-class:name-to-products" | "update-tax-class:name-to-webshop-products" | "update-tax-class:codes-recompute-live-orders" | "update-tax-class:codes-recompute-live-invoices" | "update-product:tax-class-to-live-orders" | "update-product:tax-class-to-components" | "update-product:tax-class-to-webshop-components" | "update-tag:name-to-products" | "delete-tag:remove-from-products" | "update-tracking-category:name-to-products" | "update-location-type:capacities-to-locations" | "update-location:name-to-inventory-ledgers" | "update-location:placement-to-inventory-ledgers" | "update-location:name-to-bookings" | "update-location:name-to-out-of-service" | "update-location:name-to-transactions" | "update-location:default-name-to-store" | "holiday-definition:materialize-dates" | "holiday-dates:rematerialize-snapshot" | "holiday-change:recompute-draft-orders" | "holiday-change:recompute-draft-invoices" | "holiday-change:recompute-draft-purchases" | "holiday-change:recompute-draft-bills" | "create-store:unset-sibling-defaults" | "update-store:unset-sibling-defaults" | "update-store:deactivate-locations" | "create-location:default-location-to-store" | "update-location:set-default-to-store" | "set-location-product-default:clear-sibling-defaults" | "cowrite-thread:orders-to-thread" | "cowrite-thread:thread-to-orders" | "cowrite-thread:invoices-to-thread" | "cowrite-thread:thread-to-invoices" | "cowrite-thread:contacts-to-thread" | "cowrite-thread:thread-to-contacts" | "cowrite-thread:organizations-to-thread" | "cowrite-thread:thread-to-organizations" | "cowrite-thread:products-to-thread" | "cowrite-thread:thread-to-products" | "cowrite-thread:roles-to-thread" | "cowrite-thread:thread-to-roles" | "cowrite-thread:out-of-service-to-thread" | "cowrite-thread:thread-to-out-of-service" | "cowrite-thread:credit-notes-to-thread" | "cowrite-thread:thread-to-credit-notes" | "cowrite-thread:purchases-to-thread" | "cowrite-thread:thread-to-purchases" | "cowrite-thread:purchase-bills-to-thread" | "cowrite-thread:thread-to-purchase-bills" | "cowrite-thread:purchase-credits-to-thread" | "cowrite-thread:thread-to-purchase-credits" | "create-comment:thread-to-comment" | "create-comment:comment-to-thread" | "delete-comment:comment-to-thread" | "cowrite-thread:cards-to-thread" | "cowrite-thread:thread-to-cards" | "delete-card:cascade-thread" | "delete-card:cascade-comments" | "create-template:thread" | "create-template:thread-to-family" | "manage-draft:family-rollup" | "manage-draft:component-family-rollup" | "manage-draft:version-to-thread" | "manage-draft:thread-to-version" | "publish-template:seq" | "publish-template:version-flip" | "publish-template:family-rollup" | "publish-template:component-family-rollup" | "create-recurrence:fan-out-cards" | "materialize-horizon:fan-out-cards" | "update-recurrence:fan-out-prototype" | "update-recurrence:rematerialize-future" | "delete-recurrence:fan-out-cards" | "update-card-scope-following:cascade-future-siblings" | "update-card-scope-all:update-recurrence-prototype" | "update-card-scope-all:cascade-siblings" | "delete-card-scope-this:append-exception-date" | "delete-card-scope-following:cascade-future-siblings" | "delete-card-scope-following:truncate-recurrence" | "delete-card-scope-all:cascade-siblings" | "delete-card-scope-all:delete-recurrence" | "stock:ledger-to-stock" | "stock:bookings-to-stock" | "stock:oos-to-stock" | "stock:inbound-bookings-to-stock" | "stock:seed-ledger-to-stock" | "units:transactions-to-roster" | "units:transactions-to-units" | "units:product-to-roster" | "units:product-to-units" | "units:product-to-bookings" | "units:product-to-out-of-service" | "units:product-to-enroll-movement" | "create-units:product-to-units";
+type RuleId = "initiator:contact-to-orders" | "create-order:org-to-order" | "create-order:products-to-order-items" | "create-order:order-self-derive" | "create-order:order-to-bookings" | "create-order:ledger-to-bookings" | "create-order:fulfillment-to-cards" | "create-order:order-to-fulfillment" | "update-order:org-to-order" | "update-order:order-self-derive" | "update-order:order-to-bookings" | "update-order:grain-carry-to-bookings" | "update-order:bookings-to-order" | "custody-transfer:bookings-to-transactions" | "update-order:grain-carry-to-transactions" | "update-order:order-to-row-moves" | "update-order:row-moves-to-out-of-service" | "update-order:row-moves-to-bookings" | "custody-transfer:bookings-to-out-of-service" | "update-order:ledger-to-bookings" | "update-order:fulfillment-to-cards" | "update-order:order-to-fulfillment" | "finalize-order:order-to-bookings" | "update-booking:booking-to-self" | "update-booking:booking-to-out-of-service" | "update-booking:booking-to-transactions" | "update-booking:transactions-to-ledger" | "update-booking:transactions-to-locations" | "update-booking:booking-to-order" | "update-booking:booking-to-cards" | "extend-rental:rebook-to-bookings" | "extend-rental:bookings-to-transactions" | "undo-extend-rental:rebook-to-bookings" | "undo-extend-rental:bookings-to-transactions" | "initiator:contact-to-purchases" | "extend-subrent:rebook-to-inbound-bookings" | "extend-subrent:inbound-bookings-to-transactions" | "undo-extend-subrent:rebook-to-inbound-bookings" | "undo-extend-subrent:inbound-bookings-to-transactions" | "update-purchase:purchase-to-bills" | "update-purchase:status-to-bills" | "update-purchase:purchase-to-row-moves" | "update-purchase:row-moves-to-out-of-service" | "update-purchase:row-moves-to-bookings" | "create-purchase-bill:bill-to-purchase" | "create-purchase-bill:bill-to-settlements" | "update-purchase-bill:status-to-purchases" | "update-purchase-bill:rows-to-purchase-credits" | "update-purchase:bill-rows-to-purchase-credits" | "resync-purchase-bill:rows-to-purchase-credits" | "update-purchase-credit:status-to-purchases" | "purchase-card:purchases-to-card" | "purchase-custody:purchase-to-receipt" | "purchase-custody:receipt-to-inbound-bookings" | "purchase-custody:inbound-bookings-to-purchase" | "update-inbound-booking:booking-to-transactions" | "update-inbound-booking:booking-to-out-of-service" | "create-receipt-exchange:leg-self" | "update-out-of-service-record:record-to-inbound-booking" | "buy-return:purchases-to-postings" | "update-receipt-items:items-self" | "update-receipt-destinations:pairs-self" | "reset-receipt:rebuild-from-purchase" | "reconcile-purchase-from-bills:bills-to-receipts" | "put-away-rider:bookings-to-bookings" | "put-away-rider:bookings-to-transactions" | "decrease-unprep:bookings-to-bookings" | "decrease-unprep:bookings-to-transactions" | "hire-custody:bookings-to-bookings" | "hire-custody:bookings-to-transactions" | "hire-custody:bookings-to-out-of-service" | "hire-custody:record-to-bookings" | "hire-custody:owner-to-bookings" | "create-out-of-service-record:sources-to-record" | "create-out-of-service-record:products-to-record" | "create-out-of-service-record:record-to-transactions" | "create-out-of-service-record:transactions-to-ledger" | "update-out-of-service-record:record-to-transactions" | "update-out-of-service-record:record-to-record" | "update-out-of-service-record:transactions-to-ledger" | "reclassify-out-of-service-record:record-to-booking" | "reclassify-out-of-service-record:record-to-record" | "create-transaction:transaction-to-ledger" | "create-transaction:transaction-to-locations" | "reverse-transaction:transaction-to-ledger" | "reverse-transaction:transaction-to-locations" | "reclass-stock:transaction-to-ledger" | "reclass-stock:transaction-to-locations" | "reverse-stock-reclass:transaction-to-ledger" | "reverse-stock-reclass:transaction-to-locations" | "create-store-transfer:transaction-to-ledger" | "create-store-transfer:transaction-to-locations" | "create-store-transfer:transaction-to-out-of-service" | "create-store-transfer:transaction-to-bookings" | "create-product:product-to-tags" | "create-product:product-to-tracking-categories" | "create-product:product-to-components" | "create-product:product-to-ledger" | "create-product:product-to-webshop" | "update-product:catalog-to-components" | "update-product:components-to-components" | "update-product:component-entry-to-parents" | "update-product:name-to-locations" | "update-product:name-to-tags" | "update-product:name-to-tracking-categories" | "update-product:name-to-out-of-service" | "update-product:to-webshop" | "update-product:to-linked-twin" | "update-product:linked-twin-to-webshop" | "update-product:linked-twin-to-tracking-categories" | "update-product:tags-to-tags" | "update-product:tracking-category-change" | "update-product:tracking-category-to-components" | "update-product:stock-method-change" | "update-product:stock-method-to-count-movement" | "update-product:type-change" | "update-product:price-to-components" | "update-product:price-to-webshop-components" | "update-product:product-to-draft-orders" | "create-org:org-to-contacts" | "create-org:node-to-tree" | "create-org:mint-derived-project" | "merge-org:loser-to-orders" | "merge-org:loser-to-invoices" | "merge-org:loser-to-credit-notes" | "merge-org:loser-to-settlements" | "merge-org:loser-to-bookings" | "merge-org:loser-to-fulfillments" | "merge-org:loser-to-cards" | "merge-org:loser-to-out-of-service" | "merge-org:loser-to-contacts" | "merge-org:contacts-to-survivor" | "merge-org:activity-to-survivor" | "merge-org:merged-from-to-survivor" | "merge-org:delete-loser" | "merge-org:tombstone-loser" | "merge-org:merged-to-to-tombstones" | "merge-org:tombstone-parent" | "merge-org:thread-comments-to-survivor" | "update-department-type:name-to-departments" | "update-org:name-to-orders" | "update-org:billing-to-orders" | "update-org:name-to-invoices" | "update-org:name-to-bookings" | "update-org:name-to-fulfillments" | "update-org:name-to-cards" | "update-org:billing-to-invoices" | "update-org:tax-axes-to-orders" | "update-org:contacts-change" | "update-org:name-to-descendants" | "reparent-destination:tree-to-node" | "reparent-destination:place-name-to-units" | "merge-destination:record-to-survivor" | "merge-destination:units-to-survivor" | "merge-destination:removed-to-orders" | "merge-destination:removed-to-fulfillments" | "merge-destination:removed-to-invoices" | "merge-destination:removed-to-credit-notes" | "merge-destination:removed-to-purchases" | "merge-destination:removed-to-purchase-receipts" | "merge-destination:removed-to-purchase-bills" | "merge-destination:removed-to-purchase-credits" | "merge-destination:removed-to-bookings" | "merge-destination:removed-to-out-of-service" | "merge-destination:removed-to-stores" | "merge-destination:removed-to-cards" | "merge-destination:removed-to-recurrences" | "merge-destination:order-hash-to-files" | "merge-destination:invoice-hash-to-files" | "merge-destination:delete-removed" | "reparent-org:tree-to-descendants" | "reparent-org:activity-to-new-ancestors" | "stamp-org-activity:orders-to-organizations" | "stamp-org-activity:invoices-to-organizations" | "create-contact:contact-to-orgs" | "update-contact:name-to-orgs" | "update-contact:name-to-orders" | "update-contact:phones-to-orders" | "update-contact:name-to-fulfillments" | "update-contact:phones-to-fulfillments" | "update-contact:name-to-invoices" | "update-contact:phones-to-invoices" | "update-contact:orgs-change" | "update-contact:name-to-user" | "merge-contact:record-to-survivor" | "merge-contact:removed-to-organizations" | "merge-contact:removed-to-orders" | "merge-contact:removed-to-fulfillments" | "merge-contact:removed-to-invoices" | "merge-contact:removed-to-credit-notes" | "merge-contact:removed-to-purchases" | "merge-contact:removed-to-purchase-receipts" | "merge-contact:removed-to-purchase-bills" | "merge-contact:removed-to-purchase-credits" | "merge-contact:removed-to-cards" | "merge-contact:removed-to-recurrences" | "merge-contact:removed-to-users" | "merge-contact:removed-to-invites" | "merge-contact:order-hash-to-files" | "merge-contact:invoice-hash-to-files" | "merge-contact:thread-comments-to-survivor" | "merge-contact:delete-removed" | "create-user:store-credentials" | "create-user:link-to-contact" | "update-user:name-to-contact" | "update-user:link-to-contact" | "delete-user:unlink-contact" | "delete-user:delete-credentials" | "delete-user:clear-org-roles" | "complete-registration:store-credentials" | "complete-registration:link-to-contact" | "claim-contact:link-to-contact" | "access:rows-to-users" | "create-invoice:invoice-to-orders" | "update-invoice:status-to-orders" | "update-invoice:rows-to-credit-notes" | "update-order:invoice-rows-to-credit-notes" | "update-order:items-to-invoices" | "update-order:status-to-invoices" | "create-settlement:settlement-to-invoice" | "reverse-settlement:reverser-to-invoice" | "reverse-settlement:release-to-credit-note" | "close-invoice:closure-to-invoice" | "sync-xero-settlement:xero-to-settlements" | "sync-xero-settlement:settlements-to-invoice" | "void-invoice:reap-settlements" | "void-invoice:append-void-settlement" | "void-invoice-from-xero:reap-settlements" | "void-invoice-from-xero:append-void-settlement" | "void-invoice-from-cancel:reap-settlements" | "void-invoice-from-cancel:append-void-settlement" | "void-invoice-from-edit:reap-settlements" | "void-invoice-from-edit:append-void-settlement" | "create-credit-note:number-from-counter" | "create-credit-note:posting-account" | "update-credit-note:note-to-orders" | "allocate-credit-note:note-to-settlements" | "allocate-credit-note:settlements-to-invoices" | "create-settlement:settlement-to-bill" | "reverse-settlement:reverser-to-bill" | "reverse-settlement:release-to-purchase-credit" | "close-invoice:closure-to-bill" | "sync-xero-settlement:xero-to-bill-settlements" | "sync-xero-settlement:settlements-to-bill" | "sync-xero-settlement:settlements-to-purchase-credit" | "sync-xero-settlement:settlements-to-credit-note" | "void-invoice:reap-bill-settlements" | "void-invoice:append-bill-void-settlement" | "void-invoice-from-xero:reap-bill-settlements" | "void-invoice-from-xero:append-bill-void-settlement" | "void-invoice-from-xero:settlements-to-purchase-credit" | "void-invoice-from-cancel:reap-bill-settlements" | "void-invoice-from-cancel:append-bill-void-settlement" | "void-invoice-from-edit:reap-bill-settlements" | "void-invoice-from-edit:append-bill-void-settlement" | "allocate-credit-note:purchase-credit-to-settlements" | "allocate-credit-note:settlements-to-bill" | "allocate-credit-note:settlements-to-purchase-credit" | "record-credit-note-refund:purchase-credit-refund-to-settlements" | "record-credit-note-refund:settlements-to-purchase-credit" | "sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-purchase-credit" | "reverse-credit-note-refund:purchase-credit-reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-purchase-credit" | "allocate-credit-note:remaining-credit" | "void-credit-note:status" | "void-credit-note-from-xero:void-to-settlements" | "void-credit-note-from-xero:settlements-to-invoices" | "void-credit-note-from-xero:settlements-to-credit-note" | "void-credit-note-from-xero:purchase-credit-void-to-settlements" | "void-credit-note-from-xero:settlements-to-bill" | "void-credit-note-from-xero:settlements-to-purchase-credit" | "record-credit-note-refund:refund-to-settlements" | "record-credit-note-refund:settlements-to-credit-note" | "sync-xero-credit-note-refunds:xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-credit-note" | "reverse-credit-note-refund:reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-credit-note" | "update-fulfillment-items:items-self" | "update-fulfillment-items:fulfillment-to-cards" | "update-fulfillment-items:fulfillment-to-bookings" | "update-fulfillment-destinations:pairs-self" | "update-fulfillment-destinations:fulfillment-to-cards" | "create-fulfillment-exchange:leg-self" | "create-fulfillment-exchange:fulfillment-to-cards" | "reset-fulfillment:rebuild-from-order" | "reset-fulfillment:fulfillment-to-cards" | "reconcile-fulfillment-cards:fulfillment-to-cards" | "reconcile-order-from-invoices:invoices-to-fulfillments" | "reconcile-order-from-invoices:fulfillments-to-bookings" | "create-tax-rate:recompute-live-orders" | "create-tax-rate:recompute-live-invoices" | "update-tax-class:name-to-products" | "update-tax-class:name-to-webshop-products" | "update-tax-class:codes-recompute-live-orders" | "update-tax-class:codes-recompute-live-invoices" | "update-product:tax-class-to-live-orders" | "update-product:tax-class-to-components" | "update-product:tax-class-to-webshop-components" | "update-tag:name-to-products" | "delete-tag:remove-from-products" | "update-tracking-category:name-to-products" | "update-location-type:capacities-to-locations" | "update-location:name-to-inventory-ledgers" | "update-location:placement-to-inventory-ledgers" | "update-location:name-to-bookings" | "update-location:name-to-out-of-service" | "update-location:name-to-transactions" | "update-location:default-name-to-store" | "holiday-definition:materialize-dates" | "holiday-dates:rematerialize-snapshot" | "holiday-change:recompute-draft-orders" | "holiday-change:recompute-draft-invoices" | "holiday-change:recompute-draft-purchases" | "holiday-change:recompute-draft-bills" | "create-store:unset-sibling-defaults" | "update-store:unset-sibling-defaults" | "update-store:deactivate-locations" | "create-location:default-location-to-store" | "update-location:set-default-to-store" | "set-location-product-default:clear-sibling-defaults" | "cowrite-thread:orders-to-thread" | "cowrite-thread:thread-to-orders" | "cowrite-thread:invoices-to-thread" | "cowrite-thread:thread-to-invoices" | "cowrite-thread:contacts-to-thread" | "cowrite-thread:thread-to-contacts" | "cowrite-thread:organizations-to-thread" | "cowrite-thread:thread-to-organizations" | "cowrite-thread:products-to-thread" | "cowrite-thread:thread-to-products" | "cowrite-thread:roles-to-thread" | "cowrite-thread:thread-to-roles" | "cowrite-thread:out-of-service-to-thread" | "cowrite-thread:thread-to-out-of-service" | "cowrite-thread:credit-notes-to-thread" | "cowrite-thread:thread-to-credit-notes" | "cowrite-thread:purchases-to-thread" | "cowrite-thread:thread-to-purchases" | "cowrite-thread:purchase-bills-to-thread" | "cowrite-thread:thread-to-purchase-bills" | "cowrite-thread:purchase-credits-to-thread" | "cowrite-thread:thread-to-purchase-credits" | "create-comment:thread-to-comment" | "create-comment:comment-to-thread" | "delete-comment:comment-to-thread" | "cowrite-thread:cards-to-thread" | "cowrite-thread:thread-to-cards" | "delete-card:cascade-thread" | "delete-card:cascade-comments" | "create-template:thread" | "create-template:thread-to-family" | "manage-draft:family-rollup" | "manage-draft:component-family-rollup" | "manage-draft:version-to-thread" | "manage-draft:thread-to-version" | "publish-template:seq" | "publish-template:version-flip" | "publish-template:family-rollup" | "publish-template:component-family-rollup" | "create-recurrence:fan-out-cards" | "materialize-horizon:fan-out-cards" | "update-recurrence:fan-out-prototype" | "update-recurrence:rematerialize-future" | "delete-recurrence:fan-out-cards" | "update-card-scope-following:cascade-future-siblings" | "update-card-scope-all:update-recurrence-prototype" | "update-card-scope-all:cascade-siblings" | "delete-card-scope-this:append-exception-date" | "delete-card-scope-following:cascade-future-siblings" | "delete-card-scope-following:truncate-recurrence" | "delete-card-scope-all:cascade-siblings" | "delete-card-scope-all:delete-recurrence" | "stock:ledger-to-stock" | "stock:bookings-to-stock" | "stock:oos-to-stock" | "stock:inbound-bookings-to-stock" | "stock:seed-ledger-to-stock" | "units:transactions-to-roster" | "units:transactions-to-units" | "units:product-to-roster" | "units:product-to-units" | "units:product-to-bookings" | "units:product-to-out-of-service" | "units:product-to-enroll-movement" | "create-units:product-to-units" | "files:root-to-scope" | "files:original-to-outputs" | "purge-file:delete-outputs";
 ```
 
 ### `SEEDED_ROLE_NAMES`
@@ -15242,24 +15762,6 @@ guard and the manager's substitute and alternate searches.
 const SUBSTITUTABLE_ITEM_TYPES: "rental" | "sale"[];
 ```
 
-### `SaveQuoteVersionInput`
-
-Zod schema for SaveQuoteVersionInput.
-
-```ts
-const SaveQuoteVersionInput: z.ZodType<SaveQuoteVersionInputType>;
-```
-
-### `SaveQuoteVersionInputType`
-
-Input for saving a new quote version.
-
-```ts
-interface SaveQuoteVersionInputType {
-  uid_order: string;
-}
-```
-
 ### `SchemaDocType`
 
 Union of all Firestore document types. Use with validateBeforeWrite.
@@ -15405,7 +15907,7 @@ interface SetLocationProductDefaultInputType {
 Any `settings/{uid}` document. Narrow on `uid`.
 
 ```ts
-type SettingsDocument = BillingSettings | PricingSettings | TaxCatalogStamp;
+type SettingsDocument = BillingSettings | PricingSettings | FileSettings | TaxCatalogStamp;
 ```
 
 ### `SettingsSchema`
@@ -15611,6 +16113,14 @@ One settlement event's kind. @see {@link SETTLEMENT_CONTRACTS}
 
 ```ts
 type SettlementTypeType = indexedAccess;
+```
+
+### `Sha256Hex`
+
+A sha256 digest in lowercase hex: 64 characters.
+
+```ts
+const Sha256Hex: z.ZodString;
 ```
 
 ### `SharedLineType`
@@ -15863,49 +16373,6 @@ interface StagedFromOtherRowType {
 }
 ```
 
-### `StatementDocument`
-
-One saved org-statement PDF.
-
-```ts
-interface StatementDocument {
-  uid: string;
-  uid_organization: string;
-  organization_path: OrgPathNodeType[];
-  version: number;
-  number: number;
-  request: StatementRequestSnapshot;
-  closing_balance_cents: number;
-  file_key: string;
-  params: Record<string, boolean>;
-  params_context: RenderParamsContext | null;
-  deleted_at: FirestoreTimestampType | null;
-  created_by: ActorRefType;
-  created_at: FirestoreTimestampType;
-  updated_at: FirestoreTimestampType;
-}
-```
-
-### `StatementDocumentId`
-
-`statement-documents.uid` — `{uid_organization}:v{N}`. The same shape as
-{@link QuoteId}, and deliberately a separate declaration: a statement has no
-canonical document to be a version of, because the REQUEST decides its
-content, so nothing ties the two shapes together. Built in
-`api-cloudrun/src/services/reporting/statement.ts`.
-
-```ts
-const StatementDocumentId: z.ZodType<string>;
-```
-
-### `StatementDocumentSchema`
-
-Zod schema for {@link StatementDocument}.
-
-```ts
-const StatementDocumentSchema: z.ZodType<StatementDocument>;
-```
-
 ### `StatementFileKey`
 
 `statements/{uuid}.pdf`
@@ -15968,22 +16435,38 @@ Zod schema for {@link StatementLine}.
 const StatementLineSchema: z.ZodType<StatementLine>;
 ```
 
+### `StatementRecipe`
+
+A saved organization statement.
+
+🔴 **It cannot be rendered again**: it folds a journal that has moved since, so
+this is the only record of what the customer was sent. That is why it carries
+what it said ({@link request}, {@link closing_balance_cents}) and why it has no
+`source_hash` to go stale against.
+
+```ts
+interface StatementRecipe {
+  kind: "statement";
+  sequence: number;
+  source_hash: null;
+  number: number;
+  request: StatementRequestSnapshot;
+  organization_path: OrgPathNodeType[];
+  closing_balance_cents: number;
+}
+```
+
 ### `StatementRequestSnapshot`
 
-The RESOLVED request a saved statement was rendered at.
+The RESOLVED request a saved statement was rendered at — stored on its file's
+recipe (`StatementRecipe`, `schemas/file.ts`).
 
-⚠️ **Resolved, never raw.** `api-cloudrun`'s `resolveStatementRequest` fills in
-everything the FORMAT decides — most sharply `to_date`, which an omitted
-parameter turns into `null` (unbounded) on `open_item` and today on
-`balance_forward`. Freezing the caller's input instead would record a request
-whose meaning moves with the default, so a row could not say what it ran.
+⚠️ **Resolved, never raw.** The format decides what an omitted parameter means
+(`to_date` is unbounded on `open_item` and today on `balance_forward`), so the
+caller's own input would record a request whose meaning moves with a default.
 
-⭐ **Two fields here are absent from the fold's own output and that is the
-whole reason this block exists.** `OrgStatement` carries `format`,
-`from_date`, `to_date` and `as_of_payment_date`, but records neither
-`subtree` (a one-node subtree and a single node produce the same `scope.uids`)
-nor `anchor` (which only reaches the aging strip). Without both, a saved row
-cannot state what it was.
+`subtree` and `anchor` are on neither the fold's output nor the page, so
+without this a saved statement cannot say what it was.
 
 ```ts
 interface StatementRequestSnapshot {
@@ -16370,6 +16853,27 @@ type StoreTransferLineInputType = PlainTransferLineInputType | RestageLineInputT
 
 ```ts
 type StoreUpdated = EventEnvelope<Store> & typeLiteral;
+```
+
+### `StoredFile`
+
+The object in R2 this record names. Other records may name it too.
+
+```ts
+interface StoredFile {
+  file_key: string;
+  content_type: string;
+  bytes: number;
+  sha256: string;
+}
+```
+
+### `StoredFileSchema`
+
+Zod schema for {@link StoredFile}.
+
+```ts
+const StoredFileSchema: z.ZodType<StoredFile>;
 ```
 
 ### `SubrentMarginCostLine`
@@ -16914,7 +17418,7 @@ const TEMPLATE_SURFACES: "order" | "fulfillment" | "invoice" | "organization" | 
 
 Collections that templates can produce documents for.
 
-`packing_lists` and `receipts` have no schema and no stored rows — a template
+`quotes`, `packing_lists` and `receipts` have no schema — a template
 produces them, nothing computes over them, so {@link TEMPLATE_COLLECTION_SCHEMAS}
 omits both and the generated field reference is `Partial` to match.
 
@@ -17648,7 +18152,7 @@ Every `TransactionDefinition.id` in the catalog.
 now, not by the shape of the call that consumes them.
 
 ```ts
-type TransactionId = "create-order" | "update-order" | "update-booking" | "bulk-checkout-order" | "bulk-return-order" | "bulk-fulfillment-bookings" | "cross-order-bookings" | "finalize-order" | "extend-rental" | "undo-extend-rental" | "reopen-order" | "create-out-of-service-record" | "update-out-of-service-record" | "reclassify-out-of-service-record" | "create-transaction" | "reverse-transaction" | "reclass-stock" | "reverse-stock-reclass" | "create-purchase" | "update-purchase" | "extend-subrent" | "undo-extend-subrent" | "update-inbound-booking" | "create-receipt-exchange" | "update-receipt-items" | "update-receipt-destinations" | "reset-receipt" | "cross-receipt-bookings" | "reconcile-purchase-from-bills" | "finalize-purchase" | "create-purchase-bill" | "update-purchase-bill" | "resync-purchase-bill" | "create-purchase-credit" | "void-purchase-credit" | "create-store-transfer" | "create-units" | "update-unit" | "create-product" | "update-product" | "create-department-type" | "update-department-type" | "create-name-synonym" | "update-name-synonym" | "delete-name-synonym" | "create-supplier" | "update-supplier" | "reparent-destination" | "merge-destination" | "create-organization" | "update-organization" | "reparent-organization" | "organization-activity-stamp" | "merge-organization" | "create-contact" | "update-contact" | "merge-contact" | "create-user" | "update-user" | "delete-user" | "complete-registration" | "claim-contact" | "update-role" | "delete-role" | "assign-user-roles" | "create-invoice" | "update-invoice" | "create-settlement" | "reverse-settlement" | "close-invoice" | "sync-xero-settlement" | "void-invoice" | "void-invoice-from-xero" | "void-invoice-from-cancel" | "void-invoice-from-edit" | "create-credit-note" | "allocate-credit-note" | "void-credit-note" | "void-credit-note-from-xero" | "record-credit-note-refund" | "sync-xero-credit-note-refunds" | "reverse-credit-note-refund" | "update-fulfillment-items" | "update-fulfillment-destinations" | "create-fulfillment-exchange" | "reset-fulfillment" | "reconcile-fulfillment-cards" | "reconcile-order-from-invoices" | "create-tax-code" | "update-tax-code" | "create-tax-rate" | "update-tax-rate" | "create-tax-class" | "update-tax-class" | "create-price-formula" | "update-price-formula" | "update-chart-of-accounts" | "create-holiday-definition" | "update-holiday-definition" | "delete-holiday-definition" | "create-location" | "update-location" | "set-location-product-default" | "create-role" | "create-comment" | "delete-comment" | "create-card" | "delete-card" | "create-template" | "manage-draft" | "publish-template" | "create-recurrence" | "materialize-horizon" | "update-recurrence" | "delete-recurrence" | "update-card-scope-following" | "update-card-scope-all" | "delete-card-scope-this" | "delete-card-scope-following" | "delete-card-scope-all";
+type TransactionId = "create-order" | "update-order" | "update-booking" | "bulk-checkout-order" | "bulk-return-order" | "bulk-fulfillment-bookings" | "cross-order-bookings" | "finalize-order" | "extend-rental" | "undo-extend-rental" | "reopen-order" | "create-out-of-service-record" | "update-out-of-service-record" | "reclassify-out-of-service-record" | "create-transaction" | "reverse-transaction" | "reclass-stock" | "reverse-stock-reclass" | "create-purchase" | "update-purchase" | "extend-subrent" | "undo-extend-subrent" | "update-inbound-booking" | "create-receipt-exchange" | "update-receipt-items" | "update-receipt-destinations" | "reset-receipt" | "cross-receipt-bookings" | "reconcile-purchase-from-bills" | "finalize-purchase" | "create-purchase-bill" | "update-purchase-bill" | "resync-purchase-bill" | "create-purchase-credit" | "void-purchase-credit" | "create-store-transfer" | "create-units" | "update-unit" | "create-product" | "update-product" | "create-department-type" | "update-department-type" | "create-name-synonym" | "update-name-synonym" | "delete-name-synonym" | "create-supplier" | "update-supplier" | "reparent-destination" | "merge-destination" | "create-organization" | "update-organization" | "reparent-organization" | "organization-activity-stamp" | "merge-organization" | "create-contact" | "update-contact" | "merge-contact" | "create-user" | "update-user" | "delete-user" | "complete-registration" | "claim-contact" | "update-role" | "delete-role" | "assign-user-roles" | "create-invoice" | "update-invoice" | "create-settlement" | "reverse-settlement" | "close-invoice" | "sync-xero-settlement" | "void-invoice" | "void-invoice-from-xero" | "void-invoice-from-cancel" | "void-invoice-from-edit" | "create-credit-note" | "allocate-credit-note" | "void-credit-note" | "void-credit-note-from-xero" | "record-credit-note-refund" | "sync-xero-credit-note-refunds" | "reverse-credit-note-refund" | "update-fulfillment-items" | "update-fulfillment-destinations" | "create-fulfillment-exchange" | "reset-fulfillment" | "reconcile-fulfillment-cards" | "reconcile-order-from-invoices" | "create-tax-code" | "update-tax-code" | "create-tax-rate" | "update-tax-rate" | "create-tax-class" | "update-tax-class" | "create-price-formula" | "update-price-formula" | "update-chart-of-accounts" | "create-holiday-definition" | "update-holiday-definition" | "delete-holiday-definition" | "create-location" | "update-location" | "set-location-product-default" | "create-role" | "create-comment" | "delete-comment" | "create-card" | "delete-card" | "create-template" | "manage-draft" | "publish-template" | "create-recurrence" | "materialize-horizon" | "update-recurrence" | "delete-recurrence" | "update-card-scope-following" | "update-card-scope-all" | "delete-card-scope-this" | "delete-card-scope-following" | "delete-card-scope-all" | "create-file" | "share-file" | "unshare-file" | "move-file" | "delete-file" | "restore-file" | "purge-file";
 ```
 
 ### `TransactionLogRecord`
@@ -18420,7 +18924,6 @@ interface UpdateCardInputType {
   destination?: DocDestinationEndpointType | null;
   organization?: CardOrganizationType | null;
   sources?: DocSourceType[];
-  attachments?: CardAttachmentType[];
   uid_assignees?: string[];
   version: number;
 }
@@ -18522,6 +19025,25 @@ interface UpdateDepartmentTypeInputType {
   active?: boolean;
   version: number;
 }
+```
+
+### `UpdateFileSettingsInput`
+
+Body of `PUT /settings/files`. `version` is the optimistic-lock check (`0` creates the singleton).
+
+```ts
+interface UpdateFileSettingsInput {
+  share_with_customer_by_default: FileShareDefaults;
+  version: number;
+}
+```
+
+### `UpdateFileSettingsInputSchema`
+
+Zod schema for {@link UpdateFileSettingsInput}.
+
+```ts
+const UpdateFileSettingsInputSchema: z.ZodType<UpdateFileSettingsInput>;
 ```
 
 ### `UpdateFixedHolidayInputType`
@@ -19381,6 +19903,14 @@ interface UpdateVariableHolidayInputType {
 }
 ```
 
+### `UploadFileKey`
+
+`uploads/{sha256}.{ext}` — a document or photo somebody uploaded.
+
+```ts
+const UploadFileKey: z.ZodType<string>;
+```
+
 ### `User`
 
 Full user document schema (Firestore document shape).
@@ -19925,6 +20455,12 @@ here means *"render the empty state"*, not *"query for nothing"*.
 Lives beside the map rather than in the manager so the rule and the vocabulary
 it constrains cannot drift apart.
 
+### `activityReadPermission(subject: ActivityPermissionSubject): Permission`
+
+The permission to stamp on a feed row. Every collection has one, except a
+file, which is read under the record it hangs from ({@link FILE_ROOTS}): a
+bill's PDF must not show in the feed of somebody who may not read the bill.
+
 ### `agingBucketOf(daysOverdue: number): AgingBucketType`
 
 Which bucket a given number of days overdue falls in.
@@ -20049,10 +20585,6 @@ May an operator move `from` to `to` via `PUT /invoices/{uid}`?
 Read this rather than the column, so the manager cannot offer a button the
 server will 400 — and so a status outside the vocabulary answers `false`
 instead of throwing on an undefined lookup.
-
-### `cardFileKey(uuid: string, ext: string): string`
-
-The key of a file that belongs to a card.
 
 ### `chainIndex(stage: CustodyStage): number`
 
@@ -20673,6 +21205,22 @@ rules and why existence is deliberately not one of them.
 
 The `query_by_about` mirror: `<collection>:<uid>` of each `about` entry, in order.
 
+### `fileAccessContract(root: FileRootCollection, via: FileViaCollection | null): FileAccessContract | null`
+
+The contract that decides who reaches a file: its `via` record's for a session
+file, its root's otherwise. `null` for a session file naming no `via`, which
+the schema refuses.
+
+### `fileKindOf(input: FileKindInput): FileRecordKind`
+
+What a file is: its recipe's kind, or with no recipe the kind its key names. A
+quote's key with no recipe is a `crms_quote`.
+
+### `fileNodeKey(ref: typeLiteral): string`
+
+One node as `query_by_path` stores it: `collection:uid`. Firestore ids are
+unique only within a collection, so the mirror carries both.
+
 ### `firestoreDisplayDefaults`
 
 Display defaults for every Firestore collection, derived from schema meta.
@@ -20915,6 +21463,18 @@ on its hire wherever the customer's booking has it, so a mark AFTER the
 return moves the hire too. "Not recovered", a reclassification and their
 undos are the same step on both ladders. A chain step moves no hire.
 
+### `imageCutoutFileKey(sha256: string, ext: string): string`
+
+The key of a photo with its background removed.
+
+### `imageMasterFileKey(sha256: string): string`
+
+The key of a normalised image master.
+
+### `imageOriginalFileKey(sha256: string, ext: string): string`
+
+The key of an uploaded photo's original.
+
 ### `inboundRecordSlot(a: Pick<InboundBookingActionType, "transition" | "uid_out_of_service">): string`
 
 The record part of an inbound step's movement slot: a Buy's return of units
@@ -21036,6 +21596,10 @@ from every other rule here, which is backwards.
 refuses an event source from `POST /cards` and from a recurrence prototype,
 which is what makes this predicate an authorization fact rather than a
 heuristic. Exported since core#130 row 6, so no consumer spells it again.
+
+### `isFileOutputKind(kind: FileRecordKind): kind is FileOutputKind`
+
+Is this kind made from another file?
 
 ### `isFlatMeterCounts(counts: readonly TierCountType[]): boolean`
 
@@ -21267,6 +21831,10 @@ standing in for it (a replacement-type product is never a valid alternate).
 Takes a `string` so a product's `type` can be passed as-is; a value outside
 {@link ITEM_TYPES} has no contract and answers `false`.
 
+### `isUploadedKind(kind: FileRecordKind): kind is `
+
+Is this kind the bytes a person uploaded? Every other original is a document CFS rendered.
+
 ### `isValidInitiatorStatusTransition(prev: InitiatorStatus, next: InitiatorStatus, source: "manual" | "propagation"): boolean`
 
 Server-side gate for an initiator status write, on either side.
@@ -21409,6 +21977,10 @@ an account to a contact matches the address exactly.
 
 The one stored form of a group: folded by `foldPersonName`, without repeats, sorted.
 
+### `numberedFileUid(_: NumberedFile): string`
+
+The uid of a numbered file: `{kind}-{root uid}-v{N}`. Throws on parts that make no uid.
+
 ### `oosBucketQuantity(b: Partial<OOSBreakdown>, key: OOSBreakdownKeyType): number`
 
 One bucket of a breakdown, reading an ABSENT key as 0 — the way a
@@ -21480,7 +22052,12 @@ The key of a packing list. `name` is a sha256 in hex, or a moved file's uuid.
 Read a key back into its parts, or `null` when it is not a {@link FileKey}.
 Safe on untrusted input.
 
-It cannot tell a saved quote from a CRMS-era one: both are `quote`.
+It cannot tell a saved quote from a CRMS-era one: both are `quote`. A file
+record can (`fileKindOf`, `schemas/file.ts`).
+
+### `parseNumberedFileUid(uid: string): NumberedFile | null`
+
+Read a numbered file's uid back, or `null` when it is any other uid.
 
 ### `parseRolePermission(value: string): ParsedRolePermission | null`
 
@@ -21624,6 +22201,10 @@ Every rule a formula can break on its own. Exported so the input schemas and
 the engine's own guard read the same list.
 
 Returns `{ path, message }[]`; empty means the rule is well-formed.
+
+### `publicImageFileKey(sha256: string): string`
+
+The key, in the PUBLIC bucket, of a product image's public copy.
 
 ### `purchaseCreditPurchaseUid(credit: Pick<PurchaseCredit, "sources">): string | undefined`
 
@@ -22020,6 +22601,10 @@ Unwrap wrapper nodes (Optional, Default, Nullable, Prefault, Catch) to reach
 the inner schema where `.meta()` was called. Does not descend into arrays,
 records, or objects.
 
+### `uploadFileKey(sha256: string, ext: string): string`
+
+The key of an uploaded document or photo.
+
 ### `usState(): z.ZodType<string, string>`
 
 Schema factory for `Address.region` — canonicalizes to the USPS code on
@@ -22225,7 +22810,7 @@ deliberately shorter than the transaction name (`create-org:*` under
 `create-organization`). Read the prefix as a namespace, never as a join key.
 
 ```ts
-type RuleId = "create-order:org-to-order" | "create-order:products-to-order-items" | "create-order:order-self-derive" | "create-order:order-to-bookings" | "create-order:ledger-to-bookings" | "create-order:fulfillment-to-cards" | "create-order:order-to-fulfillment" | "update-order:org-to-order" | "update-order:order-self-derive" | "update-order:order-to-bookings" | "update-order:grain-carry-to-bookings" | "update-order:bookings-to-order" | "custody-transfer:bookings-to-transactions" | "update-order:grain-carry-to-transactions" | "update-order:order-to-row-moves" | "update-order:row-moves-to-out-of-service" | "update-order:row-moves-to-bookings" | "custody-transfer:bookings-to-out-of-service" | "update-order:ledger-to-bookings" | "update-order:fulfillment-to-cards" | "update-order:order-to-fulfillment" | "finalize-order:order-to-bookings" | "update-booking:booking-to-self" | "update-booking:booking-to-out-of-service" | "update-booking:booking-to-transactions" | "update-booking:transactions-to-ledger" | "update-booking:transactions-to-locations" | "update-booking:booking-to-order" | "update-booking:booking-to-cards" | "extend-rental:rebook-to-bookings" | "extend-rental:bookings-to-transactions" | "undo-extend-rental:rebook-to-bookings" | "undo-extend-rental:bookings-to-transactions" | "extend-subrent:rebook-to-inbound-bookings" | "extend-subrent:inbound-bookings-to-transactions" | "undo-extend-subrent:rebook-to-inbound-bookings" | "undo-extend-subrent:inbound-bookings-to-transactions" | "update-purchase:purchase-to-bills" | "update-purchase:status-to-bills" | "update-purchase:purchase-to-row-moves" | "update-purchase:row-moves-to-out-of-service" | "update-purchase:row-moves-to-bookings" | "create-purchase-bill:bill-to-purchase" | "create-purchase-bill:bill-to-settlements" | "update-purchase-bill:status-to-purchases" | "update-purchase-bill:rows-to-purchase-credits" | "update-purchase:bill-rows-to-purchase-credits" | "resync-purchase-bill:rows-to-purchase-credits" | "update-purchase-credit:status-to-purchases" | "purchase-card:purchases-to-card" | "purchase-custody:purchase-to-receipt" | "purchase-custody:receipt-to-inbound-bookings" | "purchase-custody:inbound-bookings-to-purchase" | "update-inbound-booking:booking-to-transactions" | "update-inbound-booking:booking-to-out-of-service" | "create-receipt-exchange:leg-self" | "update-out-of-service-record:record-to-inbound-booking" | "buy-return:purchases-to-postings" | "update-receipt-items:items-self" | "update-receipt-destinations:pairs-self" | "reset-receipt:rebuild-from-purchase" | "reconcile-purchase-from-bills:bills-to-receipts" | "put-away-rider:bookings-to-bookings" | "put-away-rider:bookings-to-transactions" | "decrease-unprep:bookings-to-bookings" | "decrease-unprep:bookings-to-transactions" | "hire-custody:bookings-to-bookings" | "hire-custody:bookings-to-transactions" | "hire-custody:bookings-to-out-of-service" | "hire-custody:record-to-bookings" | "hire-custody:owner-to-bookings" | "create-out-of-service-record:sources-to-record" | "create-out-of-service-record:products-to-record" | "create-out-of-service-record:record-to-transactions" | "create-out-of-service-record:transactions-to-ledger" | "update-out-of-service-record:record-to-transactions" | "update-out-of-service-record:record-to-record" | "update-out-of-service-record:transactions-to-ledger" | "reclassify-out-of-service-record:record-to-booking" | "reclassify-out-of-service-record:record-to-record" | "create-transaction:transaction-to-ledger" | "create-transaction:transaction-to-locations" | "reverse-transaction:transaction-to-ledger" | "reverse-transaction:transaction-to-locations" | "reclass-stock:transaction-to-ledger" | "reclass-stock:transaction-to-locations" | "reverse-stock-reclass:transaction-to-ledger" | "reverse-stock-reclass:transaction-to-locations" | "create-store-transfer:transaction-to-ledger" | "create-store-transfer:transaction-to-locations" | "create-store-transfer:transaction-to-out-of-service" | "create-store-transfer:transaction-to-bookings" | "create-product:product-to-tags" | "create-product:product-to-tracking-categories" | "create-product:product-to-components" | "create-product:product-to-ledger" | "create-product:product-to-webshop" | "update-product:catalog-to-components" | "update-product:components-to-components" | "update-product:component-entry-to-parents" | "update-product:name-to-locations" | "update-product:name-to-tags" | "update-product:name-to-tracking-categories" | "update-product:name-to-out-of-service" | "update-product:to-webshop" | "update-product:to-linked-twin" | "update-product:linked-twin-to-webshop" | "update-product:linked-twin-to-tracking-categories" | "update-product:tags-to-tags" | "update-product:tracking-category-change" | "update-product:tracking-category-to-components" | "update-product:stock-method-change" | "update-product:stock-method-to-count-movement" | "update-product:type-change" | "update-product:price-to-components" | "update-product:price-to-webshop-components" | "update-product:product-to-draft-orders" | "create-org:org-to-contacts" | "create-org:node-to-tree" | "create-org:mint-derived-project" | "merge-org:loser-to-orders" | "merge-org:loser-to-invoices" | "merge-org:loser-to-credit-notes" | "merge-org:loser-to-settlements" | "merge-org:loser-to-bookings" | "merge-org:loser-to-fulfillments" | "merge-org:loser-to-cards" | "merge-org:loser-to-out-of-service" | "merge-org:loser-to-contacts" | "merge-org:contacts-to-survivor" | "merge-org:activity-to-survivor" | "merge-org:merged-from-to-survivor" | "merge-org:delete-loser" | "merge-org:tombstone-loser" | "merge-org:merged-to-to-tombstones" | "merge-org:tombstone-parent" | "merge-org:thread-comments-to-survivor" | "update-department-type:name-to-departments" | "update-org:name-to-orders" | "update-org:billing-to-orders" | "update-org:name-to-invoices" | "update-org:name-to-bookings" | "update-org:name-to-fulfillments" | "update-org:name-to-cards" | "update-org:billing-to-invoices" | "update-org:tax-axes-to-orders" | "update-org:contacts-change" | "update-org:name-to-descendants" | "reparent-destination:tree-to-node" | "reparent-destination:place-name-to-units" | "merge-destination:record-to-survivor" | "merge-destination:units-to-survivor" | "merge-destination:removed-to-orders" | "merge-destination:removed-to-fulfillments" | "merge-destination:removed-to-invoices" | "merge-destination:removed-to-credit-notes" | "merge-destination:removed-to-purchases" | "merge-destination:removed-to-purchase-receipts" | "merge-destination:removed-to-purchase-bills" | "merge-destination:removed-to-purchase-credits" | "merge-destination:removed-to-bookings" | "merge-destination:removed-to-out-of-service" | "merge-destination:removed-to-stores" | "merge-destination:removed-to-cards" | "merge-destination:removed-to-recurrences" | "merge-destination:saved-hash-to-quotes" | "merge-destination:delete-removed" | "reparent-org:tree-to-descendants" | "reparent-org:activity-to-new-ancestors" | "stamp-org-activity:orders-to-organizations" | "stamp-org-activity:invoices-to-organizations" | "create-contact:contact-to-orgs" | "update-contact:name-to-orgs" | "update-contact:name-to-orders" | "update-contact:phones-to-orders" | "update-contact:name-to-fulfillments" | "update-contact:phones-to-fulfillments" | "update-contact:name-to-invoices" | "update-contact:phones-to-invoices" | "update-contact:orgs-change" | "update-contact:name-to-user" | "merge-contact:record-to-survivor" | "merge-contact:removed-to-organizations" | "merge-contact:removed-to-orders" | "merge-contact:removed-to-fulfillments" | "merge-contact:removed-to-invoices" | "merge-contact:removed-to-credit-notes" | "merge-contact:removed-to-purchases" | "merge-contact:removed-to-purchase-receipts" | "merge-contact:removed-to-purchase-bills" | "merge-contact:removed-to-purchase-credits" | "merge-contact:removed-to-cards" | "merge-contact:removed-to-recurrences" | "merge-contact:removed-to-users" | "merge-contact:removed-to-invites" | "merge-contact:saved-hash-to-quotes" | "merge-contact:thread-comments-to-survivor" | "merge-contact:delete-removed" | "create-user:store-credentials" | "create-user:link-to-contact" | "update-user:name-to-contact" | "update-user:link-to-contact" | "delete-user:unlink-contact" | "delete-user:delete-credentials" | "delete-user:clear-org-roles" | "complete-registration:store-credentials" | "complete-registration:link-to-contact" | "claim-contact:link-to-contact" | "access:rows-to-users" | "create-invoice:invoice-to-orders" | "update-invoice:status-to-orders" | "update-invoice:rows-to-credit-notes" | "update-order:invoice-rows-to-credit-notes" | "update-order:items-to-invoices" | "update-order:status-to-invoices" | "create-settlement:settlement-to-invoice" | "reverse-settlement:reverser-to-invoice" | "reverse-settlement:release-to-credit-note" | "close-invoice:closure-to-invoice" | "sync-xero-settlement:xero-to-settlements" | "sync-xero-settlement:settlements-to-invoice" | "void-invoice:reap-settlements" | "void-invoice:append-void-settlement" | "void-invoice-from-xero:reap-settlements" | "void-invoice-from-xero:append-void-settlement" | "void-invoice-from-cancel:reap-settlements" | "void-invoice-from-cancel:append-void-settlement" | "void-invoice-from-edit:reap-settlements" | "void-invoice-from-edit:append-void-settlement" | "create-credit-note:number-from-counter" | "create-credit-note:posting-account" | "update-credit-note:note-to-orders" | "allocate-credit-note:note-to-settlements" | "allocate-credit-note:settlements-to-invoices" | "create-settlement:settlement-to-bill" | "reverse-settlement:reverser-to-bill" | "reverse-settlement:release-to-purchase-credit" | "close-invoice:closure-to-bill" | "sync-xero-settlement:xero-to-bill-settlements" | "sync-xero-settlement:settlements-to-bill" | "sync-xero-settlement:settlements-to-purchase-credit" | "sync-xero-settlement:settlements-to-credit-note" | "void-invoice:reap-bill-settlements" | "void-invoice:append-bill-void-settlement" | "void-invoice-from-xero:reap-bill-settlements" | "void-invoice-from-xero:append-bill-void-settlement" | "void-invoice-from-xero:settlements-to-purchase-credit" | "void-invoice-from-cancel:reap-bill-settlements" | "void-invoice-from-cancel:append-bill-void-settlement" | "void-invoice-from-edit:reap-bill-settlements" | "void-invoice-from-edit:append-bill-void-settlement" | "allocate-credit-note:purchase-credit-to-settlements" | "allocate-credit-note:settlements-to-bill" | "allocate-credit-note:settlements-to-purchase-credit" | "record-credit-note-refund:purchase-credit-refund-to-settlements" | "record-credit-note-refund:settlements-to-purchase-credit" | "sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-purchase-credit" | "reverse-credit-note-refund:purchase-credit-reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-purchase-credit" | "allocate-credit-note:remaining-credit" | "void-credit-note:status" | "void-credit-note-from-xero:void-to-settlements" | "void-credit-note-from-xero:settlements-to-invoices" | "void-credit-note-from-xero:settlements-to-credit-note" | "void-credit-note-from-xero:purchase-credit-void-to-settlements" | "void-credit-note-from-xero:settlements-to-bill" | "void-credit-note-from-xero:settlements-to-purchase-credit" | "record-credit-note-refund:refund-to-settlements" | "record-credit-note-refund:settlements-to-credit-note" | "sync-xero-credit-note-refunds:xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-credit-note" | "reverse-credit-note-refund:reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-credit-note" | "update-fulfillment-items:items-self" | "update-fulfillment-items:fulfillment-to-cards" | "update-fulfillment-items:fulfillment-to-bookings" | "update-fulfillment-destinations:pairs-self" | "update-fulfillment-destinations:fulfillment-to-cards" | "create-fulfillment-exchange:leg-self" | "create-fulfillment-exchange:fulfillment-to-cards" | "reset-fulfillment:rebuild-from-order" | "reset-fulfillment:fulfillment-to-cards" | "reconcile-fulfillment-cards:fulfillment-to-cards" | "reconcile-order-from-invoices:invoices-to-fulfillments" | "reconcile-order-from-invoices:fulfillments-to-bookings" | "create-tax-rate:recompute-live-orders" | "create-tax-rate:recompute-live-invoices" | "update-tax-class:name-to-products" | "update-tax-class:name-to-webshop-products" | "update-tax-class:codes-recompute-live-orders" | "update-tax-class:codes-recompute-live-invoices" | "update-product:tax-class-to-live-orders" | "update-product:tax-class-to-components" | "update-product:tax-class-to-webshop-components" | "update-tag:name-to-products" | "delete-tag:remove-from-products" | "update-tracking-category:name-to-products" | "update-location-type:capacities-to-locations" | "update-location:name-to-inventory-ledgers" | "update-location:placement-to-inventory-ledgers" | "update-location:name-to-bookings" | "update-location:name-to-out-of-service" | "update-location:name-to-transactions" | "update-location:default-name-to-store" | "holiday-definition:materialize-dates" | "holiday-dates:rematerialize-snapshot" | "holiday-change:recompute-draft-orders" | "holiday-change:recompute-draft-invoices" | "holiday-change:recompute-draft-purchases" | "holiday-change:recompute-draft-bills" | "create-store:unset-sibling-defaults" | "update-store:unset-sibling-defaults" | "update-store:deactivate-locations" | "create-location:default-location-to-store" | "update-location:set-default-to-store" | "set-location-product-default:clear-sibling-defaults" | "cowrite-thread:orders-to-thread" | "cowrite-thread:thread-to-orders" | "cowrite-thread:invoices-to-thread" | "cowrite-thread:thread-to-invoices" | "cowrite-thread:contacts-to-thread" | "cowrite-thread:thread-to-contacts" | "cowrite-thread:organizations-to-thread" | "cowrite-thread:thread-to-organizations" | "cowrite-thread:products-to-thread" | "cowrite-thread:thread-to-products" | "cowrite-thread:roles-to-thread" | "cowrite-thread:thread-to-roles" | "cowrite-thread:out-of-service-to-thread" | "cowrite-thread:thread-to-out-of-service" | "cowrite-thread:credit-notes-to-thread" | "cowrite-thread:thread-to-credit-notes" | "cowrite-thread:purchases-to-thread" | "cowrite-thread:thread-to-purchases" | "cowrite-thread:purchase-bills-to-thread" | "cowrite-thread:thread-to-purchase-bills" | "cowrite-thread:purchase-credits-to-thread" | "cowrite-thread:thread-to-purchase-credits" | "create-comment:thread-to-comment" | "create-comment:comment-to-thread" | "delete-comment:comment-to-thread" | "cowrite-thread:cards-to-thread" | "cowrite-thread:thread-to-cards" | "delete-card:cascade-thread" | "delete-card:cascade-comments" | "create-template:thread" | "create-template:thread-to-family" | "manage-draft:family-rollup" | "manage-draft:component-family-rollup" | "manage-draft:version-to-thread" | "manage-draft:thread-to-version" | "publish-template:seq" | "publish-template:version-flip" | "publish-template:family-rollup" | "publish-template:component-family-rollup" | "create-recurrence:fan-out-cards" | "materialize-horizon:fan-out-cards" | "update-recurrence:fan-out-prototype" | "update-recurrence:rematerialize-future" | "delete-recurrence:fan-out-cards" | "update-card-scope-following:cascade-future-siblings" | "update-card-scope-all:update-recurrence-prototype" | "update-card-scope-all:cascade-siblings" | "delete-card-scope-this:append-exception-date" | "delete-card-scope-following:cascade-future-siblings" | "delete-card-scope-following:truncate-recurrence" | "delete-card-scope-all:cascade-siblings" | "delete-card-scope-all:delete-recurrence" | "stock:ledger-to-stock" | "stock:bookings-to-stock" | "stock:oos-to-stock" | "stock:inbound-bookings-to-stock" | "stock:seed-ledger-to-stock" | "units:transactions-to-roster" | "units:transactions-to-units" | "units:product-to-roster" | "units:product-to-units" | "units:product-to-bookings" | "units:product-to-out-of-service" | "units:product-to-enroll-movement" | "create-units:product-to-units";
+type RuleId = "initiator:contact-to-orders" | "create-order:org-to-order" | "create-order:products-to-order-items" | "create-order:order-self-derive" | "create-order:order-to-bookings" | "create-order:ledger-to-bookings" | "create-order:fulfillment-to-cards" | "create-order:order-to-fulfillment" | "update-order:org-to-order" | "update-order:order-self-derive" | "update-order:order-to-bookings" | "update-order:grain-carry-to-bookings" | "update-order:bookings-to-order" | "custody-transfer:bookings-to-transactions" | "update-order:grain-carry-to-transactions" | "update-order:order-to-row-moves" | "update-order:row-moves-to-out-of-service" | "update-order:row-moves-to-bookings" | "custody-transfer:bookings-to-out-of-service" | "update-order:ledger-to-bookings" | "update-order:fulfillment-to-cards" | "update-order:order-to-fulfillment" | "finalize-order:order-to-bookings" | "update-booking:booking-to-self" | "update-booking:booking-to-out-of-service" | "update-booking:booking-to-transactions" | "update-booking:transactions-to-ledger" | "update-booking:transactions-to-locations" | "update-booking:booking-to-order" | "update-booking:booking-to-cards" | "extend-rental:rebook-to-bookings" | "extend-rental:bookings-to-transactions" | "undo-extend-rental:rebook-to-bookings" | "undo-extend-rental:bookings-to-transactions" | "initiator:contact-to-purchases" | "extend-subrent:rebook-to-inbound-bookings" | "extend-subrent:inbound-bookings-to-transactions" | "undo-extend-subrent:rebook-to-inbound-bookings" | "undo-extend-subrent:inbound-bookings-to-transactions" | "update-purchase:purchase-to-bills" | "update-purchase:status-to-bills" | "update-purchase:purchase-to-row-moves" | "update-purchase:row-moves-to-out-of-service" | "update-purchase:row-moves-to-bookings" | "create-purchase-bill:bill-to-purchase" | "create-purchase-bill:bill-to-settlements" | "update-purchase-bill:status-to-purchases" | "update-purchase-bill:rows-to-purchase-credits" | "update-purchase:bill-rows-to-purchase-credits" | "resync-purchase-bill:rows-to-purchase-credits" | "update-purchase-credit:status-to-purchases" | "purchase-card:purchases-to-card" | "purchase-custody:purchase-to-receipt" | "purchase-custody:receipt-to-inbound-bookings" | "purchase-custody:inbound-bookings-to-purchase" | "update-inbound-booking:booking-to-transactions" | "update-inbound-booking:booking-to-out-of-service" | "create-receipt-exchange:leg-self" | "update-out-of-service-record:record-to-inbound-booking" | "buy-return:purchases-to-postings" | "update-receipt-items:items-self" | "update-receipt-destinations:pairs-self" | "reset-receipt:rebuild-from-purchase" | "reconcile-purchase-from-bills:bills-to-receipts" | "put-away-rider:bookings-to-bookings" | "put-away-rider:bookings-to-transactions" | "decrease-unprep:bookings-to-bookings" | "decrease-unprep:bookings-to-transactions" | "hire-custody:bookings-to-bookings" | "hire-custody:bookings-to-transactions" | "hire-custody:bookings-to-out-of-service" | "hire-custody:record-to-bookings" | "hire-custody:owner-to-bookings" | "create-out-of-service-record:sources-to-record" | "create-out-of-service-record:products-to-record" | "create-out-of-service-record:record-to-transactions" | "create-out-of-service-record:transactions-to-ledger" | "update-out-of-service-record:record-to-transactions" | "update-out-of-service-record:record-to-record" | "update-out-of-service-record:transactions-to-ledger" | "reclassify-out-of-service-record:record-to-booking" | "reclassify-out-of-service-record:record-to-record" | "create-transaction:transaction-to-ledger" | "create-transaction:transaction-to-locations" | "reverse-transaction:transaction-to-ledger" | "reverse-transaction:transaction-to-locations" | "reclass-stock:transaction-to-ledger" | "reclass-stock:transaction-to-locations" | "reverse-stock-reclass:transaction-to-ledger" | "reverse-stock-reclass:transaction-to-locations" | "create-store-transfer:transaction-to-ledger" | "create-store-transfer:transaction-to-locations" | "create-store-transfer:transaction-to-out-of-service" | "create-store-transfer:transaction-to-bookings" | "create-product:product-to-tags" | "create-product:product-to-tracking-categories" | "create-product:product-to-components" | "create-product:product-to-ledger" | "create-product:product-to-webshop" | "update-product:catalog-to-components" | "update-product:components-to-components" | "update-product:component-entry-to-parents" | "update-product:name-to-locations" | "update-product:name-to-tags" | "update-product:name-to-tracking-categories" | "update-product:name-to-out-of-service" | "update-product:to-webshop" | "update-product:to-linked-twin" | "update-product:linked-twin-to-webshop" | "update-product:linked-twin-to-tracking-categories" | "update-product:tags-to-tags" | "update-product:tracking-category-change" | "update-product:tracking-category-to-components" | "update-product:stock-method-change" | "update-product:stock-method-to-count-movement" | "update-product:type-change" | "update-product:price-to-components" | "update-product:price-to-webshop-components" | "update-product:product-to-draft-orders" | "create-org:org-to-contacts" | "create-org:node-to-tree" | "create-org:mint-derived-project" | "merge-org:loser-to-orders" | "merge-org:loser-to-invoices" | "merge-org:loser-to-credit-notes" | "merge-org:loser-to-settlements" | "merge-org:loser-to-bookings" | "merge-org:loser-to-fulfillments" | "merge-org:loser-to-cards" | "merge-org:loser-to-out-of-service" | "merge-org:loser-to-contacts" | "merge-org:contacts-to-survivor" | "merge-org:activity-to-survivor" | "merge-org:merged-from-to-survivor" | "merge-org:delete-loser" | "merge-org:tombstone-loser" | "merge-org:merged-to-to-tombstones" | "merge-org:tombstone-parent" | "merge-org:thread-comments-to-survivor" | "update-department-type:name-to-departments" | "update-org:name-to-orders" | "update-org:billing-to-orders" | "update-org:name-to-invoices" | "update-org:name-to-bookings" | "update-org:name-to-fulfillments" | "update-org:name-to-cards" | "update-org:billing-to-invoices" | "update-org:tax-axes-to-orders" | "update-org:contacts-change" | "update-org:name-to-descendants" | "reparent-destination:tree-to-node" | "reparent-destination:place-name-to-units" | "merge-destination:record-to-survivor" | "merge-destination:units-to-survivor" | "merge-destination:removed-to-orders" | "merge-destination:removed-to-fulfillments" | "merge-destination:removed-to-invoices" | "merge-destination:removed-to-credit-notes" | "merge-destination:removed-to-purchases" | "merge-destination:removed-to-purchase-receipts" | "merge-destination:removed-to-purchase-bills" | "merge-destination:removed-to-purchase-credits" | "merge-destination:removed-to-bookings" | "merge-destination:removed-to-out-of-service" | "merge-destination:removed-to-stores" | "merge-destination:removed-to-cards" | "merge-destination:removed-to-recurrences" | "merge-destination:order-hash-to-files" | "merge-destination:invoice-hash-to-files" | "merge-destination:delete-removed" | "reparent-org:tree-to-descendants" | "reparent-org:activity-to-new-ancestors" | "stamp-org-activity:orders-to-organizations" | "stamp-org-activity:invoices-to-organizations" | "create-contact:contact-to-orgs" | "update-contact:name-to-orgs" | "update-contact:name-to-orders" | "update-contact:phones-to-orders" | "update-contact:name-to-fulfillments" | "update-contact:phones-to-fulfillments" | "update-contact:name-to-invoices" | "update-contact:phones-to-invoices" | "update-contact:orgs-change" | "update-contact:name-to-user" | "merge-contact:record-to-survivor" | "merge-contact:removed-to-organizations" | "merge-contact:removed-to-orders" | "merge-contact:removed-to-fulfillments" | "merge-contact:removed-to-invoices" | "merge-contact:removed-to-credit-notes" | "merge-contact:removed-to-purchases" | "merge-contact:removed-to-purchase-receipts" | "merge-contact:removed-to-purchase-bills" | "merge-contact:removed-to-purchase-credits" | "merge-contact:removed-to-cards" | "merge-contact:removed-to-recurrences" | "merge-contact:removed-to-users" | "merge-contact:removed-to-invites" | "merge-contact:order-hash-to-files" | "merge-contact:invoice-hash-to-files" | "merge-contact:thread-comments-to-survivor" | "merge-contact:delete-removed" | "create-user:store-credentials" | "create-user:link-to-contact" | "update-user:name-to-contact" | "update-user:link-to-contact" | "delete-user:unlink-contact" | "delete-user:delete-credentials" | "delete-user:clear-org-roles" | "complete-registration:store-credentials" | "complete-registration:link-to-contact" | "claim-contact:link-to-contact" | "access:rows-to-users" | "create-invoice:invoice-to-orders" | "update-invoice:status-to-orders" | "update-invoice:rows-to-credit-notes" | "update-order:invoice-rows-to-credit-notes" | "update-order:items-to-invoices" | "update-order:status-to-invoices" | "create-settlement:settlement-to-invoice" | "reverse-settlement:reverser-to-invoice" | "reverse-settlement:release-to-credit-note" | "close-invoice:closure-to-invoice" | "sync-xero-settlement:xero-to-settlements" | "sync-xero-settlement:settlements-to-invoice" | "void-invoice:reap-settlements" | "void-invoice:append-void-settlement" | "void-invoice-from-xero:reap-settlements" | "void-invoice-from-xero:append-void-settlement" | "void-invoice-from-cancel:reap-settlements" | "void-invoice-from-cancel:append-void-settlement" | "void-invoice-from-edit:reap-settlements" | "void-invoice-from-edit:append-void-settlement" | "create-credit-note:number-from-counter" | "create-credit-note:posting-account" | "update-credit-note:note-to-orders" | "allocate-credit-note:note-to-settlements" | "allocate-credit-note:settlements-to-invoices" | "create-settlement:settlement-to-bill" | "reverse-settlement:reverser-to-bill" | "reverse-settlement:release-to-purchase-credit" | "close-invoice:closure-to-bill" | "sync-xero-settlement:xero-to-bill-settlements" | "sync-xero-settlement:settlements-to-bill" | "sync-xero-settlement:settlements-to-purchase-credit" | "sync-xero-settlement:settlements-to-credit-note" | "void-invoice:reap-bill-settlements" | "void-invoice:append-bill-void-settlement" | "void-invoice-from-xero:reap-bill-settlements" | "void-invoice-from-xero:append-bill-void-settlement" | "void-invoice-from-xero:settlements-to-purchase-credit" | "void-invoice-from-cancel:reap-bill-settlements" | "void-invoice-from-cancel:append-bill-void-settlement" | "void-invoice-from-edit:reap-bill-settlements" | "void-invoice-from-edit:append-bill-void-settlement" | "allocate-credit-note:purchase-credit-to-settlements" | "allocate-credit-note:settlements-to-bill" | "allocate-credit-note:settlements-to-purchase-credit" | "record-credit-note-refund:purchase-credit-refund-to-settlements" | "record-credit-note-refund:settlements-to-purchase-credit" | "sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-purchase-credit" | "reverse-credit-note-refund:purchase-credit-reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-purchase-credit" | "allocate-credit-note:remaining-credit" | "void-credit-note:status" | "void-credit-note-from-xero:void-to-settlements" | "void-credit-note-from-xero:settlements-to-invoices" | "void-credit-note-from-xero:settlements-to-credit-note" | "void-credit-note-from-xero:purchase-credit-void-to-settlements" | "void-credit-note-from-xero:settlements-to-bill" | "void-credit-note-from-xero:settlements-to-purchase-credit" | "record-credit-note-refund:refund-to-settlements" | "record-credit-note-refund:settlements-to-credit-note" | "sync-xero-credit-note-refunds:xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-credit-note" | "reverse-credit-note-refund:reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-credit-note" | "update-fulfillment-items:items-self" | "update-fulfillment-items:fulfillment-to-cards" | "update-fulfillment-items:fulfillment-to-bookings" | "update-fulfillment-destinations:pairs-self" | "update-fulfillment-destinations:fulfillment-to-cards" | "create-fulfillment-exchange:leg-self" | "create-fulfillment-exchange:fulfillment-to-cards" | "reset-fulfillment:rebuild-from-order" | "reset-fulfillment:fulfillment-to-cards" | "reconcile-fulfillment-cards:fulfillment-to-cards" | "reconcile-order-from-invoices:invoices-to-fulfillments" | "reconcile-order-from-invoices:fulfillments-to-bookings" | "create-tax-rate:recompute-live-orders" | "create-tax-rate:recompute-live-invoices" | "update-tax-class:name-to-products" | "update-tax-class:name-to-webshop-products" | "update-tax-class:codes-recompute-live-orders" | "update-tax-class:codes-recompute-live-invoices" | "update-product:tax-class-to-live-orders" | "update-product:tax-class-to-components" | "update-product:tax-class-to-webshop-components" | "update-tag:name-to-products" | "delete-tag:remove-from-products" | "update-tracking-category:name-to-products" | "update-location-type:capacities-to-locations" | "update-location:name-to-inventory-ledgers" | "update-location:placement-to-inventory-ledgers" | "update-location:name-to-bookings" | "update-location:name-to-out-of-service" | "update-location:name-to-transactions" | "update-location:default-name-to-store" | "holiday-definition:materialize-dates" | "holiday-dates:rematerialize-snapshot" | "holiday-change:recompute-draft-orders" | "holiday-change:recompute-draft-invoices" | "holiday-change:recompute-draft-purchases" | "holiday-change:recompute-draft-bills" | "create-store:unset-sibling-defaults" | "update-store:unset-sibling-defaults" | "update-store:deactivate-locations" | "create-location:default-location-to-store" | "update-location:set-default-to-store" | "set-location-product-default:clear-sibling-defaults" | "cowrite-thread:orders-to-thread" | "cowrite-thread:thread-to-orders" | "cowrite-thread:invoices-to-thread" | "cowrite-thread:thread-to-invoices" | "cowrite-thread:contacts-to-thread" | "cowrite-thread:thread-to-contacts" | "cowrite-thread:organizations-to-thread" | "cowrite-thread:thread-to-organizations" | "cowrite-thread:products-to-thread" | "cowrite-thread:thread-to-products" | "cowrite-thread:roles-to-thread" | "cowrite-thread:thread-to-roles" | "cowrite-thread:out-of-service-to-thread" | "cowrite-thread:thread-to-out-of-service" | "cowrite-thread:credit-notes-to-thread" | "cowrite-thread:thread-to-credit-notes" | "cowrite-thread:purchases-to-thread" | "cowrite-thread:thread-to-purchases" | "cowrite-thread:purchase-bills-to-thread" | "cowrite-thread:thread-to-purchase-bills" | "cowrite-thread:purchase-credits-to-thread" | "cowrite-thread:thread-to-purchase-credits" | "create-comment:thread-to-comment" | "create-comment:comment-to-thread" | "delete-comment:comment-to-thread" | "cowrite-thread:cards-to-thread" | "cowrite-thread:thread-to-cards" | "delete-card:cascade-thread" | "delete-card:cascade-comments" | "create-template:thread" | "create-template:thread-to-family" | "manage-draft:family-rollup" | "manage-draft:component-family-rollup" | "manage-draft:version-to-thread" | "manage-draft:thread-to-version" | "publish-template:seq" | "publish-template:version-flip" | "publish-template:family-rollup" | "publish-template:component-family-rollup" | "create-recurrence:fan-out-cards" | "materialize-horizon:fan-out-cards" | "update-recurrence:fan-out-prototype" | "update-recurrence:rematerialize-future" | "delete-recurrence:fan-out-cards" | "update-card-scope-following:cascade-future-siblings" | "update-card-scope-all:update-recurrence-prototype" | "update-card-scope-all:cascade-siblings" | "delete-card-scope-this:append-exception-date" | "delete-card-scope-following:cascade-future-siblings" | "delete-card-scope-following:truncate-recurrence" | "delete-card-scope-all:cascade-siblings" | "delete-card-scope-all:delete-recurrence" | "stock:ledger-to-stock" | "stock:bookings-to-stock" | "stock:oos-to-stock" | "stock:inbound-bookings-to-stock" | "stock:seed-ledger-to-stock" | "units:transactions-to-roster" | "units:transactions-to-units" | "units:product-to-roster" | "units:product-to-units" | "units:product-to-bookings" | "units:product-to-out-of-service" | "units:product-to-enroll-movement" | "create-units:product-to-units" | "files:root-to-scope" | "files:original-to-outputs" | "purge-file:delete-outputs";
 ```
 
 ### `TransactionDefinition`
@@ -22249,7 +22834,7 @@ Every `TransactionDefinition.id` in the catalog.
 now, not by the shape of the call that consumes them.
 
 ```ts
-type TransactionId = "create-order" | "update-order" | "update-booking" | "bulk-checkout-order" | "bulk-return-order" | "bulk-fulfillment-bookings" | "cross-order-bookings" | "finalize-order" | "extend-rental" | "undo-extend-rental" | "reopen-order" | "create-out-of-service-record" | "update-out-of-service-record" | "reclassify-out-of-service-record" | "create-transaction" | "reverse-transaction" | "reclass-stock" | "reverse-stock-reclass" | "create-purchase" | "update-purchase" | "extend-subrent" | "undo-extend-subrent" | "update-inbound-booking" | "create-receipt-exchange" | "update-receipt-items" | "update-receipt-destinations" | "reset-receipt" | "cross-receipt-bookings" | "reconcile-purchase-from-bills" | "finalize-purchase" | "create-purchase-bill" | "update-purchase-bill" | "resync-purchase-bill" | "create-purchase-credit" | "void-purchase-credit" | "create-store-transfer" | "create-units" | "update-unit" | "create-product" | "update-product" | "create-department-type" | "update-department-type" | "create-name-synonym" | "update-name-synonym" | "delete-name-synonym" | "create-supplier" | "update-supplier" | "reparent-destination" | "merge-destination" | "create-organization" | "update-organization" | "reparent-organization" | "organization-activity-stamp" | "merge-organization" | "create-contact" | "update-contact" | "merge-contact" | "create-user" | "update-user" | "delete-user" | "complete-registration" | "claim-contact" | "update-role" | "delete-role" | "assign-user-roles" | "create-invoice" | "update-invoice" | "create-settlement" | "reverse-settlement" | "close-invoice" | "sync-xero-settlement" | "void-invoice" | "void-invoice-from-xero" | "void-invoice-from-cancel" | "void-invoice-from-edit" | "create-credit-note" | "allocate-credit-note" | "void-credit-note" | "void-credit-note-from-xero" | "record-credit-note-refund" | "sync-xero-credit-note-refunds" | "reverse-credit-note-refund" | "update-fulfillment-items" | "update-fulfillment-destinations" | "create-fulfillment-exchange" | "reset-fulfillment" | "reconcile-fulfillment-cards" | "reconcile-order-from-invoices" | "create-tax-code" | "update-tax-code" | "create-tax-rate" | "update-tax-rate" | "create-tax-class" | "update-tax-class" | "create-price-formula" | "update-price-formula" | "update-chart-of-accounts" | "create-holiday-definition" | "update-holiday-definition" | "delete-holiday-definition" | "create-location" | "update-location" | "set-location-product-default" | "create-role" | "create-comment" | "delete-comment" | "create-card" | "delete-card" | "create-template" | "manage-draft" | "publish-template" | "create-recurrence" | "materialize-horizon" | "update-recurrence" | "delete-recurrence" | "update-card-scope-following" | "update-card-scope-all" | "delete-card-scope-this" | "delete-card-scope-following" | "delete-card-scope-all";
+type TransactionId = "create-order" | "update-order" | "update-booking" | "bulk-checkout-order" | "bulk-return-order" | "bulk-fulfillment-bookings" | "cross-order-bookings" | "finalize-order" | "extend-rental" | "undo-extend-rental" | "reopen-order" | "create-out-of-service-record" | "update-out-of-service-record" | "reclassify-out-of-service-record" | "create-transaction" | "reverse-transaction" | "reclass-stock" | "reverse-stock-reclass" | "create-purchase" | "update-purchase" | "extend-subrent" | "undo-extend-subrent" | "update-inbound-booking" | "create-receipt-exchange" | "update-receipt-items" | "update-receipt-destinations" | "reset-receipt" | "cross-receipt-bookings" | "reconcile-purchase-from-bills" | "finalize-purchase" | "create-purchase-bill" | "update-purchase-bill" | "resync-purchase-bill" | "create-purchase-credit" | "void-purchase-credit" | "create-store-transfer" | "create-units" | "update-unit" | "create-product" | "update-product" | "create-department-type" | "update-department-type" | "create-name-synonym" | "update-name-synonym" | "delete-name-synonym" | "create-supplier" | "update-supplier" | "reparent-destination" | "merge-destination" | "create-organization" | "update-organization" | "reparent-organization" | "organization-activity-stamp" | "merge-organization" | "create-contact" | "update-contact" | "merge-contact" | "create-user" | "update-user" | "delete-user" | "complete-registration" | "claim-contact" | "update-role" | "delete-role" | "assign-user-roles" | "create-invoice" | "update-invoice" | "create-settlement" | "reverse-settlement" | "close-invoice" | "sync-xero-settlement" | "void-invoice" | "void-invoice-from-xero" | "void-invoice-from-cancel" | "void-invoice-from-edit" | "create-credit-note" | "allocate-credit-note" | "void-credit-note" | "void-credit-note-from-xero" | "record-credit-note-refund" | "sync-xero-credit-note-refunds" | "reverse-credit-note-refund" | "update-fulfillment-items" | "update-fulfillment-destinations" | "create-fulfillment-exchange" | "reset-fulfillment" | "reconcile-fulfillment-cards" | "reconcile-order-from-invoices" | "create-tax-code" | "update-tax-code" | "create-tax-rate" | "update-tax-rate" | "create-tax-class" | "update-tax-class" | "create-price-formula" | "update-price-formula" | "update-chart-of-accounts" | "create-holiday-definition" | "update-holiday-definition" | "delete-holiday-definition" | "create-location" | "update-location" | "set-location-product-default" | "create-role" | "create-comment" | "delete-comment" | "create-card" | "delete-card" | "create-template" | "manage-draft" | "publish-template" | "create-recurrence" | "materialize-horizon" | "update-recurrence" | "delete-recurrence" | "update-card-scope-following" | "update-card-scope-all" | "delete-card-scope-this" | "delete-card-scope-following" | "delete-card-scope-all" | "create-file" | "share-file" | "unshare-file" | "move-file" | "delete-file" | "restore-file" | "purge-file";
 ```
 
 ### `aggregates`
@@ -23219,6 +23804,15 @@ agree with, and the assertion below are one thing to read.
 const FULFILLMENT_LINE_ITEM_TYPES: "rental" | "sale" | "service"[];
 ```
 
+### `FileId`
+
+`files.uid` — an auto-id, or {@link NumberedFileId} for the numbered kinds.
+`FileSchema` ties the numbered form to the file's own recipe and root.
+
+```ts
+const FileId: z.ZodType<string>;
+```
+
 ### `FirestoreFieldValue`
 
 Structural interface for Firestore FieldValue (write-time sentinel).
@@ -23575,6 +24169,15 @@ subject's id once was. See the "`BookingId`'s 3rd segment" section above.
 const MovementId: z.ZodType<string>;
 ```
 
+### `NUMBERED_FILE_KINDS`
+
+The kinds of generated file that are numbered per root: a saved quote of an
+order, a saved statement of an organization, a saved PDF of an invoice.
+
+```ts
+const NUMBERED_FILE_KINDS: readonly ["quote", "statement", "invoice"];
+```
+
 ### `NameField`
 
 Zod field for the denormalized `name` on stored documents (Contact, User,
@@ -23726,6 +24329,27 @@ interface NamePartsLike {
   last_name?: string | null;
   pronunciation?: string | null;
 }
+```
+
+### `NumberedFileId`
+
+`files.uid` of a numbered generated file — `{kind}-{root uid}-v{N}`.
+
+Creating the document at this id is what reserves the number, so two saves
+cannot take one. A number is never reissued and its file is never purged, so
+the id is never reused. Built and read back only through `numberedFileUid`
+and `parseNumberedFileUid` (`schemas/file.ts`).
+
+```ts
+const NumberedFileId: z.ZodType<string>;
+```
+
+### `NumberedFileKind`
+
+One of {@link NUMBERED_FILE_KINDS}.
+
+```ts
+type NumberedFileKind = indexedAccess;
 ```
 
 ### `OOSFlagReasonType`
@@ -23921,7 +24545,7 @@ above says to bend the derivation rather than the schema, and its reasoning is
 that widening {@link FirestoreId} would weaken a guard covering 41 document
 types for the sake of two. Nothing is widened here: `FirestoreId` is
 untouched, and ONE field gains a second named shape, exactly as `bookings`,
-`quotes` and `transactions` each carry their own. The alternative — 20 hex
+`files` and `transactions` each carry their own. The alternative — 20 hex
 chars of SHA-256 over the movement id, the `templates` family trick — would
 satisfy the existing validator and make the pairing **unreadable**, which is
 the property this module already regrets for template families. Owner ruling,
@@ -24170,17 +24794,6 @@ One {@link PURCHASE_CREDIT_STATUSES} member.
 type PurchaseCreditStatusType = indexedAccess;
 ```
 
-### `QuoteId`
-
-`quotes.uid` — deterministic composite `{uid_order}:v{N}`, one per saved
-version. Built in `api-cloudrun/src/services/quotes.ts`
-(`${uidOrder}:v${version}`). The `{uid_order}:draft` arm went with the draft
-PDF (api-cloudrun#1129).
-
-```ts
-const QuoteId: z.ZodType<string>;
-```
-
 ### `RATE_UNIT_META`
 
 The display annotation a **discriminated** rate column carries.
@@ -24370,18 +24983,6 @@ One settlement event's kind. @see {@link SETTLEMENT_CONTRACTS}
 
 ```ts
 type SettlementTypeType = indexedAccess;
-```
-
-### `StatementDocumentId`
-
-`statement-documents.uid` — `{uid_organization}:v{N}`. The same shape as
-{@link QuoteId}, and deliberately a separate declaration: a statement has no
-canonical document to be a version of, because the REQUEST decides its
-content, so nothing ties the two shapes together. Built in
-`api-cloudrun/src/services/reporting/statement.ts`.
-
-```ts
-const StatementDocumentId: z.ZodType<string>;
 ```
 
 ### `StockMethodEnum`
@@ -26504,7 +27105,6 @@ interface Card {
   sources: DocSourceType[];
   fulfillments?: CardFulfillmentsSourceType;
   purchases?: CardPurchasesSourceType;
-  attachments: CardAttachmentType[];
   uid_assignees: string[];
   locked: CardLockKey[];
   recurrence_parent_uid: string | null;
@@ -26544,67 +27144,6 @@ The value must be a work section of the source's ladder
 
 ```ts
 const CardActionSchema: z.ZodType<CardAction>;
-```
-
-### `CardAttachment`
-
-Zod schema for a card attachment.
-
-One node, seven consumers — `CardSchema`, `RecurrenceSchema`'s prototype, and
-the create/update inputs of both all reference this same instance, and
-`z.globalRegistry` is a WeakMap keyed on the instance. So the single
-meta on a field below reaches every one of them.
-
-⚠️ **This used to justify itself with "no `.extend()` / `.omit()` / `.pick()`
-anywhere in `src/schemas/`", and that was FALSE for five weeks** —
-`product.ts` gained one in `91ea625` (2026-07-29) and nothing noticed
-(core#82). The conclusion held the whole time, but by accident of *which*
-object was extended rather than by the global absence it claimed. A comment
-asserting an unchecked premise is worse than no comment: it reads as verified.
-
-⭐ **What holds it up now is a test, not a sentence.** Composition goes through
-`extendChecked` (`_extend.ts`), which captures the (base, derived) pair at
-construction, and `tests/meta-preservation.test.ts` both forbids a bare
-`.extend()`/`.merge()` in `src/` and diffs every re-declared field's
-annotations against its base. So the reachability argument above is only ever
-one part of the guarantee — the other part reddens.
-
-```ts
-const CardAttachment: z.ZodType<CardAttachmentType>;
-```
-
-### `CardAttachmentType`
-
-A single attachment on a card: the file and how to show it.
-
-```ts
-interface CardAttachmentType {
-  file_key: string;
-  type: CardAttachmentTypeEnum;
-  filename: string;
-  mime_type: string;
-  size_bytes: number;
-  locked: boolean;
-}
-```
-
-### `CardAttachmentTypeEnum`
-
-Semantic discriminator for a card attachment. Server-derived attachments
-(packing/quote/invoice) carry their domain meaning so the UI can render
-them as labelled chips without sniffing MIME or filename. User uploads
-default to `image` (when MIME starts with `image/`) or `file` otherwise.
-
-```ts
-type CardAttachmentTypeEnum = indexedAccess;
-```
-
-### `CardAttachmentTypeEnumSchema`
-
-Zod schema for CardAttachmentTypeEnum.
-
-```ts
-const CardAttachmentTypeEnumSchema: z.ZodType<CardAttachmentTypeEnum>;
 ```
 
 ### `CardCustodyActionEnum`
@@ -26868,7 +27407,6 @@ interface CreateCardInputType {
   destination?: DocDestinationEndpointType | null;
   organization?: CardOrganizationType | null;
   sources?: DocSourceType[];
-  attachments?: CardAttachmentType[];
   uid_assignees?: string[];
   locked?: CardLockKey[];
 }
@@ -26922,7 +27460,6 @@ interface UpdateCardInputType {
   destination?: DocDestinationEndpointType | null;
   organization?: CardOrganizationType | null;
   sources?: DocSourceType[];
-  attachments?: CardAttachmentType[];
   uid_assignees?: string[];
   version: number;
 }
@@ -27812,7 +28349,6 @@ interface Invoice {
   items: InvoiceDocItemType[];
   totals: InvoiceDocTotalsType;
   xero_id: string | null;
-  pdf_versions: Array<typeLiteral>;
   crms_id?: number | null;
   crms_opportunity_ids?: number[];
   voided_at?: FirestoreTimestampType;
@@ -34710,7 +35246,6 @@ interface RecurrencePrototypeType {
   status: CardStatus;
   destination: DocDestinationEndpointType | null;
   sources: DocSourceType[];
-  attachments: CardAttachmentType[];
   uid_assignees: string[];
   locked: CardLockKey[];
 }
@@ -39539,73 +40074,6 @@ const webshopProducts: TypesenseCollectionConfig;
 const cards: TypesenseCollectionConfig;
 ```
 
-## `@cfs/core/schemas/quote`
-
-### `Quote`
-
-A PDF quote document associated with an order.
-
-```ts
-interface Quote {
-  uid: string;
-  uid_order: string;
-  order_number: number;
-  version: number;
-  file_key: string;
-  params: Record<string, boolean>;
-  params_context: RenderParamsContext | null;
-  source_hash: string;
-  deleted_at: FirestoreTimestampType | null;
-  expires_at: FirestoreTimestampType | null;
-  created_at: FirestoreTimestampType;
-  updated_at: FirestoreTimestampType;
-}
-```
-
-### `QuoteSchema`
-
-Zod schema for Quote.
-
-```ts
-const QuoteSchema: z.ZodType<Quote>;
-```
-
-### `RestoreQuoteInput`
-
-Zod schema for RestoreQuoteInput.
-
-```ts
-const RestoreQuoteInput: z.ZodType<RestoreQuoteInputType>;
-```
-
-### `RestoreQuoteInputType`
-
-Input for restoring a soft-deleted quote.
-
-```ts
-interface RestoreQuoteInputType {
-  uid: string;
-}
-```
-
-### `SaveQuoteVersionInput`
-
-Zod schema for SaveQuoteVersionInput.
-
-```ts
-const SaveQuoteVersionInput: z.ZodType<SaveQuoteVersionInputType>;
-```
-
-### `SaveQuoteVersionInputType`
-
-Input for saving a new quote version.
-
-```ts
-interface SaveQuoteVersionInputType {
-  uid_order: string;
-}
-```
-
 ## `@cfs/core/schemas/movement-session`
 
 Movement session — the fold of one operator ACTION, and the first template
@@ -39894,7 +40362,7 @@ const TEMPLATE_SURFACES: "order" | "fulfillment" | "invoice" | "organization" | 
 
 Collections that templates can produce documents for.
 
-`packing_lists` and `receipts` have no schema and no stored rows — a template
+`quotes`, `packing_lists` and `receipts` have no schema — a template
 produces them, nothing computes over them, so {@link TEMPLATE_COLLECTION_SCHEMAS}
 omits both and the generated field reference is `Partial` to match.
 
@@ -40210,7 +40678,7 @@ that drifts.
 
 ## Absences are answers
 
-`packing_lists` and `receipts` are TARGETS with no schema, and templates
+`quotes`, `packing_lists` and `receipts` are TARGETS with no schema, and templates
 *produce* those rather than compute over them, so there is nothing to
 validate and nothing to walk. The generated field reference
 (`schemas/template-schema-fields.generated.ts`) is `Partial` for exactly this
@@ -40752,7 +41220,7 @@ const EmailSentLogRecordSchema: z.ZodType<EmailSentLogRecord>;
 Msg literals this archetype absorbs.
 
 ```ts
-const INTEGRATION_EVENT_MSGS: "uploadcare_file_not_found" | "uploadcare_orphan_batch_failed" | "uploadcare_orphan_cleanup_failed" | "uploadcare_orphan_sweep_completed" | "file_store_put_failed" | "file_store_delete_failed" | "file_not_found" | "file_link_minted" | "file_link_refused" | "file_deleted" | "dmarc_report_ingest_failed" | "dmarc_report_processor_run" | "eventarc_duplicate_event" | "eventarc_processed" | "activity_captured" | "activity_skipped" | "trello_locked" | "trello_newer_update_detected" | "trello_no_new_updates" | "trello_queue_error" | "mirror_deleted" | "mirror_failed" | "mirror_set" | "mirror_set_failed_terminal" | "mirror_set_queue_failed" | "mirror_skipped_stale" | "dns_record_check" | "dns_record_check_resolve_failed" | "location_integrity_check" | "location_integrity_check_failed" | "order_projection_check" | "order_projection_check_failed" | "organization_tree_check" | "organization_tree_check_failed" | "component_graph_check" | "component_graph_check_failed" | "access_copy_check" | "access_copy_check_failed" | "stock_summary_sweep" | "settlement_totals_sweep" | "booking_drift_sweep" | "il_tax_rate_check" | "tax_expiry_check" | "sync_collection_completed" | "sync_collection_skipped" | "sync_started" | "geocode_cache_write_failed" | "geocode_poi_fallback" | "geocoding_failed" | "user_name_cascade_batch" | "customer_linking_failed" | "alert_fetch_failed" | "alert_dismissed" | "alert_dismiss_undone"[];
+const INTEGRATION_EVENT_MSGS: "uploadcare_file_not_found" | "uploadcare_orphan_batch_failed" | "uploadcare_orphan_cleanup_failed" | "uploadcare_orphan_sweep_completed" | "file_store_put_failed" | "file_store_delete_failed" | "file_not_found" | "file_link_minted" | "file_link_refused" | "file_deleted" | "file_purge_failed" | "deleted_file_sweep" | "deleted_file_sweep_failed" | "dmarc_report_ingest_failed" | "dmarc_report_processor_run" | "eventarc_duplicate_event" | "eventarc_processed" | "activity_captured" | "activity_skipped" | "trello_locked" | "trello_newer_update_detected" | "trello_no_new_updates" | "trello_queue_error" | "mirror_deleted" | "mirror_failed" | "mirror_set" | "mirror_set_failed_terminal" | "mirror_set_queue_failed" | "mirror_skipped_stale" | "dns_record_check" | "dns_record_check_resolve_failed" | "location_integrity_check" | "location_integrity_check_failed" | "order_projection_check" | "order_projection_check_failed" | "organization_tree_check" | "organization_tree_check_failed" | "component_graph_check" | "component_graph_check_failed" | "access_copy_check" | "access_copy_check_failed" | "stock_summary_sweep" | "settlement_totals_sweep" | "booking_drift_sweep" | "il_tax_rate_check" | "tax_expiry_check" | "sync_collection_completed" | "sync_collection_skipped" | "sync_started" | "geocode_cache_write_failed" | "geocode_poi_fallback" | "geocoding_failed" | "user_name_cascade_batch" | "customer_linking_failed" | "alert_fetch_failed" | "alert_dismissed" | "alert_dismiss_undone"[];
 ```
 
 ### `IntegrationEventLogRecord`
@@ -40788,6 +41256,7 @@ interface IntegrationEventLogRecord {
   negative_buckets?: number;
   repaired?: number;
   failed?: number;
+  overdue?: number;
   record?: string;
   name?: string;
   kind?: string;
@@ -42016,63 +42485,556 @@ correlate; ensure the caller has skipped null/undefined.
 - `value` — Raw string to pseudonymize.
 - `key` — HMAC secret. Must be stable across instances for correlation.
 
+## `@cfs/core/schemas/file`
+
+### `CropRecipe`
+
+The normalised image, made from a cutout or straight from the original.
+
+```ts
+interface CropRecipe {
+  kind: "crop";
+  params: typeLiteral;
+}
+```
+
+### `DocumentRecipeCore`
+
+What every rendered document records about its render.
+
+```ts
+interface DocumentRecipeCore {
+  template_version: string | null;
+  params: Record<string, boolean>;
+  params_context: RenderParamsContext | null;
+}
+```
+
+### `FileCustomerScope`
+
+Who among customers may read this file, flat so a Firestore rule can test it
+with no lookup: whoever holds `permission` at `node`, and each of `contacts`
+as themselves. Produced only by `fileCustomerScope` (`utils/files.ts`).
+
+```ts
+interface FileCustomerScope {
+  permission: OrganizationPermission;
+  node: string | null;
+  contacts: string[];
+}
+```
+
+### `FileCustomerScopeSchema`
+
+Zod schema for {@link FileCustomerScope}.
+
+```ts
+const FileCustomerScopeSchema: z.ZodType<FileCustomerScope>;
+```
+
+### `FileDoc`
+
+One stored file.
+
+```ts
+interface FileDoc {
+  uid: string;
+  path: FilePathNodeType[];
+  query_by_path: string[];
+  via: FileViaType | null;
+  file: StoredFile | null;
+  filename: string;
+  recipe: FileRecipe | null;
+  image: FileImage | null;
+  failure: FileFailure | null;
+  shared_with_customer: boolean;
+  customer_scope: FileCustomerScope | null;
+  uid_copied_from: string | null;
+  version: number;
+  created_by: ActorRefType;
+  updated_by: ActorRefType;
+  deleted_at: FirestoreTimestampType | null;
+  deleted_by: ActorRefType | null;
+  created_at: FirestoreTimestampType;
+  updated_at: FirestoreTimestampType;
+}
+```
+
+### `FileFailure`
+
+Why a recipe produced nothing the last time it ran.
+
+```ts
+interface FileFailure {
+  at: FirestoreTimestampType;
+  error: string;
+}
+```
+
+### `FileImage`
+
+The image part of a file, on every image, outputs included.
+
+Only the ORIGINAL describes the photo. An output states its own size and
+placeholder, and every descriptive field is empty on it: a second copy could
+only disagree.
+
+```ts
+interface FileImage {
+  width: number;
+  height: number;
+  thumbhash: string | null;
+  alt: string;
+  credit: string | null;
+  source: ImageSource | null;
+  view: ImageView | null;
+  background: ImageBackground | null;
+  focal_point: ImageFocalPoint | null;
+  digital_source_type: ImageDigitalSourceType | null;
+  display_source: ImageDisplaySource | null;
+  requested: ImageRequest | null;
+}
+```
+
+### `FileImageSchema`
+
+Zod schema for {@link FileImage}.
+
+```ts
+const FileImageSchema: z.ZodType<FileImage>;
+```
+
+### `FileKindInput`
+
+What {@link fileKindOf} reads.
+
+```ts
+interface FileKindInput {
+  recipe: typeLiteral | null;
+  file: typeLiteral | null;
+}
+```
+
+### `FilePathNode`
+
+Zod schema for {@link FilePathNodeType}.
+
+```ts
+const FilePathNode: z.ZodType<FilePathNodeType>;
+```
+
+### `FilePathNodeType`
+
+One node of a file's `path`.
+
+```ts
+type FilePathNodeType = FileRootNode | FileSelfNode;
+```
+
+### `FileRecipe`
+
+How a generated file was made. Discriminated on `kind`.
+
+```ts
+type FileRecipe = QuoteRecipe | InvoiceRecipe | StatementRecipe | PackingListRecipe | RemoveBackgroundRecipe | CropRecipe;
+```
+
+### `FileRecipeKind`
+
+One recipe kind.
+
+```ts
+type FileRecipeKind = indexedAccess;
+```
+
+### `FileRecipeSchema`
+
+Zod schema for {@link FileRecipe}.
+
+```ts
+const FileRecipeSchema: z.ZodType<FileRecipe>;
+```
+
+### `FileRootNode`
+
+The business record a file hangs from.
+
+```ts
+interface FileRootNode {
+  collection: FileRootCollection;
+  uid: string;
+}
+```
+
+### `FileSchema`
+
+Zod schema for {@link FileDoc}.
+
+```ts
+const FileSchema: z.ZodType<FileDoc>;
+```
+
+### `FileSelfNode`
+
+A file, as a node of a path.
+
+```ts
+interface FileSelfNode {
+  collection: "files";
+  uid: string;
+}
+```
+
+### `FileVia`
+
+Zod schema for {@link FileViaType}.
+
+```ts
+const FileVia: z.ZodType<FileViaType>;
+```
+
+### `FileViaType`
+
+The record a Check In / Check Out press was made on.
+
+```ts
+interface FileViaType {
+  collection: FileViaCollection;
+  uid: string;
+}
+```
+
+### `IMAGE_BACKGROUNDS`
+
+The backdrop a cutout is shown on.
+
+```ts
+const IMAGE_BACKGROUNDS: "auto" | "light" | "dark"[];
+```
+
+### `IMAGE_DIGITAL_SOURCE_TYPES`
+
+How an image came to be, in the IPTC `DigitalSourceType` vocabulary's own
+spelling, which product feeds and image metadata read.
+
+```ts
+const IMAGE_DIGITAL_SOURCE_TYPES: "digitalCapture" | "digitalCreation" | "compositeWithTrainedAlgorithmicMedia" | "trainedAlgorithmicMedia"[];
+```
+
+### `IMAGE_DISPLAY_SOURCES`
+
+Which version of an image is shown.
+
+```ts
+const IMAGE_DISPLAY_SOURCES: "cutout" | "original"[];
+```
+
+### `IMAGE_SOURCES`
+
+Who took or supplied an image.
+
+```ts
+const IMAGE_SOURCES: "cfs" | "manufacturer" | "supplier"[];
+```
+
+### `IMAGE_VIEWS`
+
+What a product image shows.
+
+```ts
+const IMAGE_VIEWS: "main" | "detail" | "in_use" | "kit_contents"[];
+```
+
+### `ImageBackground`
+
+One of {@link IMAGE_BACKGROUNDS}.
+
+```ts
+type ImageBackground = indexedAccess;
+```
+
+### `ImageBackgroundEnum`
+
+Zod schema for {@link ImageBackground}.
+
+```ts
+const ImageBackgroundEnum: z.ZodType<ImageBackground>;
+```
+
+### `ImageDigitalSourceType`
+
+One of {@link IMAGE_DIGITAL_SOURCE_TYPES}.
+
+```ts
+type ImageDigitalSourceType = indexedAccess;
+```
+
+### `ImageDigitalSourceTypeEnum`
+
+Zod schema for {@link ImageDigitalSourceType}.
+
+```ts
+const ImageDigitalSourceTypeEnum: z.ZodType<ImageDigitalSourceType>;
+```
+
+### `ImageDisplaySource`
+
+One of {@link IMAGE_DISPLAY_SOURCES}.
+
+```ts
+type ImageDisplaySource = indexedAccess;
+```
+
+### `ImageDisplaySourceEnum`
+
+Zod schema for {@link ImageDisplaySource}.
+
+```ts
+const ImageDisplaySourceEnum: z.ZodType<ImageDisplaySource>;
+```
+
+### `ImageFocalPoint`
+
+Where the subject is, as fractions of width and height.
+
+```ts
+interface ImageFocalPoint {
+  x: number;
+  y: number;
+}
+```
+
+### `ImageRecipeCore`
+
+What both image outputs share.
+
+```ts
+interface ImageRecipeCore {
+  sequence: null;
+  template_version: null;
+  params_context: null;
+  source_hash: string;
+}
+```
+
+### `ImageRequest`
+
+The processing an operator asked for. Each `true` is one output that should exist.
+
+```ts
+interface ImageRequest {
+  remove_background: boolean;
+  trim: boolean;
+}
+```
+
+### `ImageSource`
+
+One of {@link IMAGE_SOURCES}.
+
+```ts
+type ImageSource = indexedAccess;
+```
+
+### `ImageSourceEnum`
+
+Zod schema for {@link ImageSource}.
+
+```ts
+const ImageSourceEnum: z.ZodType<ImageSource>;
+```
+
+### `ImageView`
+
+One of {@link IMAGE_VIEWS}.
+
+```ts
+type ImageView = indexedAccess;
+```
+
+### `ImageViewEnum`
+
+Zod schema for {@link ImageView}.
+
+```ts
+const ImageViewEnum: z.ZodType<ImageView>;
+```
+
+### `InvoiceRecipe`
+
+A saved version of an invoice's PDF.
+
+```ts
+interface InvoiceRecipe {
+  kind: "invoice";
+  sequence: number;
+  source_hash: string;
+}
+```
+
+### `NumberedFile`
+
+What a numbered file's uid says.
+
+```ts
+interface NumberedFile {
+  kind: NumberedFileKind;
+  uid_root: string;
+  sequence: number;
+}
+```
+
+### `PackingListRecipe`
+
+An order's packing list: a cache, rendered again on read when it is stale.
+
+```ts
+interface PackingListRecipe {
+  kind: "packing_list";
+  sequence: null;
+  source_hash: string;
+}
+```
+
+### `QuoteRecipe`
+
+A saved version of an order's quote.
+
+```ts
+interface QuoteRecipe {
+  kind: "quote";
+  sequence: number;
+  source_hash: string;
+}
+```
+
+### `RemoveBackgroundRecipe`
+
+A photo with its background removed, made from the original.
+
+```ts
+interface RemoveBackgroundRecipe {
+  kind: "remove_background";
+  params: typeLiteral;
+}
+```
+
+### `StatementRecipe`
+
+A saved organization statement.
+
+🔴 **It cannot be rendered again**: it folds a journal that has moved since, so
+this is the only record of what the customer was sent. That is why it carries
+what it said ({@link request}, {@link closing_balance_cents}) and why it has no
+`source_hash` to go stale against.
+
+```ts
+interface StatementRecipe {
+  kind: "statement";
+  sequence: number;
+  source_hash: null;
+  number: number;
+  request: StatementRequestSnapshot;
+  organization_path: OrgPathNodeType[];
+  closing_balance_cents: number;
+}
+```
+
+### `StoredFile`
+
+The object in R2 this record names. Other records may name it too.
+
+```ts
+interface StoredFile {
+  file_key: string;
+  content_type: string;
+  bytes: number;
+  sha256: string;
+}
+```
+
+### `StoredFileSchema`
+
+Zod schema for {@link StoredFile}.
+
+```ts
+const StoredFileSchema: z.ZodType<StoredFile>;
+```
+
+### `fileKindOf(input: FileKindInput): FileRecordKind`
+
+What a file is: its recipe's kind, or with no recipe the kind its key names. A
+quote's key with no recipe is a `crms_quote`.
+
+### `fileNodeKey(ref: typeLiteral): string`
+
+One node as `query_by_path` stores it: `collection:uid`. Firestore ids are
+unique only within a collection, so the mirror carries both.
+
+### `isFileOutputKind(kind: FileRecordKind): kind is FileOutputKind`
+
+Is this kind made from another file?
+
+### `isUploadedKind(kind: FileRecordKind): kind is `
+
+Is this kind the bytes a person uploaded? Every other original is a document CFS rendered.
+
+### `numberedFileUid(_: NumberedFile): string`
+
+The uid of a numbered file: `{kind}-{root uid}-v{N}`. Throws on parts that make no uid.
+
+### `parseNumberedFileUid(uid: string): NumberedFile | null`
+
+Read a numbered file's uid back, or `null` when it is any other uid.
+
 ## `@cfs/core/schemas/file-key`
 
-File keys — where a private file sits in the R2 bucket behind `files.`.
+File keys — where a stored file sits in R2.
 
-A key is the whole reference: a document stores it as `file_key`, the API
-signs a link to it, and the bucket is listed by it. So a key names its kind
-and, where one exists, its owning document.
+A key is the whole reference to the bytes: a record stores it as `file_key`,
+the API signs a link to it, and the bucket is listed by it. A key names its
+kind, and one of two things besides: the document that owns the file, or the
+hash of the file's own content.
 
-| Kind | Key |
-|---|---|
-| `quote` | `quotes/{order uid}/{uuid}.pdf` |
-| `invoice` | `invoices/{invoice uid}/{uuid}.pdf` |
-| `statement` | `statements/{uuid}.pdf` |
-| `packing_list` | `packing-lists/{order uid}/{uuid or sha256}.pdf` |
-| `card` | `cards/{uuid}.{pdf,png,jpg,webp}` |
-| `golden_diff` | `golden-diffs/{uuid}.png` |
+| Kind | Key | Audience |
+|---|---|---|
+| `quote` | `quotes/{order uid}/{uuid}.pdf` | private |
+| `invoice` | `invoices/{invoice uid}/{uuid}.pdf` | private |
+| `statement` | `statements/{uuid}.pdf` | private |
+| `packing_list` | `packing-lists/{order uid}/{uuid or sha256}.pdf` | private |
+| `golden_diff` | `golden-diffs/{uuid}.png` | private |
+| `upload` | `uploads/{sha256}.{pdf,jpg,png,webp,heic}` | private |
+| `image_original` | `image-originals/{sha256}.{jpg,png,webp,heic}` | private |
+| `image_cutout` | `image-cutouts/{sha256}.{png,webp}` | private |
+| `image_master` | `image-masters/{sha256}.webp` | private |
+| `image_public` | `images/{sha256}.webp` | public |
 
 - **Make a key with its builder, never by hand.** Each parses its own output.
+- **A content-addressed key names no owner.** Two records may name one object
+  (one PDF on two bills), so an object is deleted only when no record names
+  it. ⚠️ A packing list's sha256 is of what it was rendered FROM, not of its
+  bytes, so that kind is not content-addressed.
 - **A statement key carries no organization uid**, so a link to one does not
   reveal who it is for.
-- **Uuids are lowercase only.** R2 keys are case-sensitive and `z.uuid()` is
-  not, so one file could otherwise have two keys.
-- The `files.` Worker holds a copy of these shapes
+- **A public object is in another bucket**, behind `images.`; every private
+  one is behind `files.` and opens only through a signed link.
+- **Uuids and hashes are lowercase only.** R2 keys are case-sensitive and
+  `z.uuid()` is not, so one file could otherwise have two keys.
+- The `files.` Worker holds a copy of the private shapes
   (`api-cloudrun/infra/cloudflare-files/files-worker.js`), because Terraform
   uploads it without a build. An api-cloudrun test checks that they agree.
 
-### `AttachmentFileKey`
-
-What a card may attach: its own file, or another document's. Golden PNGs are
-review images, not documents, so they are left out.
-
-```ts
-const AttachmentFileKey: z.ZodType<string>;
-```
-
-### `CardFileKey`
-
-`cards/{uuid}.{ext}` — a file that belongs to a card and to no other document.
-
-```ts
-const CardFileKey: z.ZodType<string>;
-```
-
 ### `FILE_KINDS`
 
-What a stored file is. Decides its key prefix, its types and its size limit.
+What a stored object is. Decides its key prefix, its types, its size limit and its bucket.
 
 ```ts
-const FILE_KINDS: readonly ["quote", "invoice", "statement", "packing_list", "card", "golden_diff"];
+const FILE_KINDS: readonly ["quote", "invoice", "statement", "packing_list", "golden_diff", "upload", "image_original", "image_cutout", "image_master", "image_public"];
 ```
 
 ### `FILE_KIND_CONTRACTS`
 
-The contract for every {@link FileKind}.
-
-Limits sit well above the largest file stored on 2026-12-13: 184,147 bytes
-for a document and 532,422 for a golden PNG.
+The contract for every {@link FileKind}. A rendered PDF's limit sits well above the largest one stored.
 
 ```ts
 const FILE_KIND_CONTRACTS: Readonly<Record<FileKind, FileKindContract>>;
@@ -42103,7 +43065,19 @@ interface FileKindContract {
   prefix: string;
   types: readonly FileType[];
   max_bytes: number;
+  audience: "private" | "public";
+  content_addressed: boolean;
 }
+```
+
+### `FileRecordKey`
+
+What a `files` record may name. Not a golden PNG, which is a review image and
+belongs to its template version, and not a public copy, which is derived from
+a master and found by its hash.
+
+```ts
+const FileRecordKey: z.ZodType<string>;
 ```
 
 ### `FileType`
@@ -42125,20 +43099,36 @@ interface FileType {
 const GoldenDiffFileKey: z.ZodType<string>;
 ```
 
+### `ImageCutoutFileKey`
+
+`image-cutouts/{sha256}.{ext}` — a photo with its background removed.
+
+```ts
+const ImageCutoutFileKey: z.ZodType<string>;
+```
+
+### `ImageMasterFileKey`
+
+`image-masters/{sha256}.webp` — the normalised image every display size is made from.
+
+```ts
+const ImageMasterFileKey: z.ZodType<string>;
+```
+
+### `ImageOriginalFileKey`
+
+`image-originals/{sha256}.{ext}` — a photo uploaded to be processed and published.
+
+```ts
+const ImageOriginalFileKey: z.ZodType<string>;
+```
+
 ### `InvoiceFileKey`
 
 `invoices/{invoice uid}/{uuid}.pdf`
 
 ```ts
 const InvoiceFileKey: z.ZodType<string>;
-```
-
-### `OrderDocumentFileKey`
-
-What an order document points at: its packing list, or a CRMS-era quote.
-
-```ts
-const OrderDocumentFileKey: z.ZodType<string>;
 ```
 
 ### `PackingListFileKey`
@@ -42164,12 +43154,28 @@ interface ParsedFileKey {
 }
 ```
 
+### `PublicImageFileKey`
+
+`images/{sha256}.webp` — the PUBLIC copy of a product image, in the public bucket.
+
+```ts
+const PublicImageFileKey: z.ZodType<string>;
+```
+
 ### `QuoteFileKey`
 
 `quotes/{order uid}/{uuid}.pdf`
 
 ```ts
 const QuoteFileKey: z.ZodType<string>;
+```
+
+### `Sha256Hex`
+
+A sha256 digest in lowercase hex: 64 characters.
+
+```ts
+const Sha256Hex: z.ZodString;
 ```
 
 ### `StatementFileKey`
@@ -42180,13 +43186,29 @@ const QuoteFileKey: z.ZodType<string>;
 const StatementFileKey: z.ZodType<string>;
 ```
 
-### `cardFileKey(uuid: string, ext: string): string`
+### `UploadFileKey`
 
-The key of a file that belongs to a card.
+`uploads/{sha256}.{ext}` — a document or photo somebody uploaded.
+
+```ts
+const UploadFileKey: z.ZodType<string>;
+```
 
 ### `goldenDiffFileKey(uuid: string): string`
 
 The key of a golden visual-diff image.
+
+### `imageCutoutFileKey(sha256: string, ext: string): string`
+
+The key of a photo with its background removed.
+
+### `imageMasterFileKey(sha256: string): string`
+
+The key of a normalised image master.
+
+### `imageOriginalFileKey(sha256: string, ext: string): string`
+
+The key of an uploaded photo's original.
 
 ### `invoiceFileKey(uidInvoice: string, uuid: string): string`
 
@@ -42201,7 +43223,12 @@ The key of a packing list. `name` is a sha256 in hex, or a moved file's uuid.
 Read a key back into its parts, or `null` when it is not a {@link FileKey}.
 Safe on untrusted input.
 
-It cannot tell a saved quote from a CRMS-era one: both are `quote`.
+It cannot tell a saved quote from a CRMS-era one: both are `quote`. A file
+record can (`fileKindOf`, `schemas/file.ts`).
+
+### `publicImageFileKey(sha256: string): string`
+
+The key, in the PUBLIC bucket, of a product image's public copy.
 
 ### `quoteFileKey(uidOrder: string, uuid: string): string`
 
@@ -42210,6 +43237,10 @@ The key of a saved quote, or of a CRMS-era one.
 ### `statementFileKey(uuid: string): string`
 
 The key of a saved organization statement.
+
+### `uploadFileKey(sha256: string, ext: string): string`
+
+The key of an uploaded document or photo.
 
 ## `@cfs/core/schemas/role`
 
@@ -42352,7 +43383,7 @@ roles too, and a bot's stored role must hold these.
 (core#43). The two lists never overlap.
 
 ```ts
-const MACHINE_PERMISSIONS: readonly ["activities.create", "bookings.delete", "cacheGeocodes.update", "counters.allocate", "destinations.delete", "feedEntries.create", "ledgers.update", "orderDocuments.update", "settings.read", "stock.update", "templates.publish", "threads.delete", "trelloLookup.update", "typesenseSync.update", "webhooks.update", "webshopProducts.update", "xeroSync.update", "credentials.signIn", "credentials.use", "credentials.refresh", "calendar.push", "devReplica.push", "email.send", "files.update", "mail.process", "trello.push", "xero.push"];
+const MACHINE_PERMISSIONS: readonly ["activities.create", "bookings.delete", "cacheGeocodes.update", "counters.allocate", "destinations.delete", "feedEntries.create", "ledgers.update", "orderDocuments.update", "settings.read", "stock.update", "templates.publish", "threads.delete", "trelloLookup.update", "typesenseSync.update", "webhooks.update", "webshopProducts.update", "xeroSync.update", "credentials.signIn", "credentials.use", "credentials.refresh", "calendar.push", "devReplica.push", "email.send", "fileStorage.push", "mail.process", "trello.push", "xero.push"];
 ```
 
 ### `MachinePermission`
@@ -42409,7 +43440,7 @@ type OrganizationScopedPermission = ${OrganizationPermission}@organization;
 The full catalog of permissions. Adding a new route? Add its permission here first.
 
 ```ts
-const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.void" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "chartOfAccounts.update" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.void" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "roles.create" | "roles.read" | "roles.update" | "roles.delete" | "roleGrants.read" | "roleGrants.create" | "roleGrants.delete" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole" | "activities.create" | "bookings.delete" | "cacheGeocodes.update" | "counters.allocate" | "destinations.delete" | "feedEntries.create" | "ledgers.update" | "orderDocuments.update" | "settings.read" | "stock.update" | "templates.publish" | "threads.delete" | "trelloLookup.update" | "typesenseSync.update" | "webhooks.update" | "webshopProducts.update" | "xeroSync.update" | "credentials.signIn" | "credentials.use" | "credentials.refresh" | "calendar.push" | "devReplica.push" | "email.send" | "files.update" | "mail.process" | "trello.push" | "xero.push"[];
+const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.void" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "chartOfAccounts.update" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.void" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "roles.create" | "roles.read" | "roles.update" | "roles.delete" | "roleGrants.read" | "roleGrants.create" | "roleGrants.delete" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "files.create" | "files.read" | "files.update" | "files.delete" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole" | "activities.create" | "bookings.delete" | "cacheGeocodes.update" | "counters.allocate" | "destinations.delete" | "feedEntries.create" | "ledgers.update" | "orderDocuments.update" | "settings.read" | "stock.update" | "templates.publish" | "threads.delete" | "trelloLookup.update" | "typesenseSync.update" | "webhooks.update" | "webshopProducts.update" | "xeroSync.update" | "credentials.signIn" | "credentials.use" | "credentials.refresh" | "calendar.push" | "devReplica.push" | "email.send" | "fileStorage.push" | "mail.process" | "trello.push" | "xero.push"[];
 ```
 
 ### `PERMISSION_SCOPE_SEPARATOR`
@@ -42418,7 +43449,7 @@ The separator between a permission and where it applies — in a role's
 `permissions` (`orders.read@organization`) and in a Typesense `accessible_to`
 value (`orders.read@<node uid>`, `contact@<uid>`, `utils/access.ts`).
 
-`@` rather than core's usual `:` (`<collection>:<uid>`, `QuoteId`'s `:v`) on
+`@` rather than core's usual `:` (`<collection>:<uid>`) on
 purpose: ONE separator serves both the role string and the index value, so
 the two cannot be spelled differently.
 
@@ -46084,7 +47115,7 @@ const PICK_BUCKET_CUSTOMER_COLLECT: "customer-collect";
 The locks a subrent's return card carries — the `ORDER_CARD_LOCKED`
 analogue (`api-cloudrun/src/lib/eventCards.ts`), stated here because the
 card's whole shape is core's. `card` because the purchase owns the card's
-lifetime; `subject`, `sources` and `attachments` because the purchase writer
+lifetime; `subject` and `sources` because the purchase writer
 derives them; `status_auto` because status is computed from the purchase.
 `dates` stays editable: an operator may want the reminder earlier than the
 due-back date, and the writer carries an edited date forward.
@@ -46538,10 +47569,8 @@ being refused by {@link alternateNameIssues}.
 
 Top-level keys that never change what an invoice PDF renders.
 
-The first block is the PDF pipeline's own write-back — everything
-`saveInvoicePdfVersion` stamps on the invoice it just
-rendered. Hashing any of it would make a save change the very hash it
-records. The second block is bookkeeping no template reads.
+Bookkeeping no template reads. A saved PDF is a file of its own and is not
+stored on the invoice, so saving one cannot move the hash it records.
 
 ⚠️ `totals` is deliberately NOT excluded: the invoice template prints
 `amount_paid_cents` / `amount_credited_cents` / `amount_due_cents`, so a
@@ -54354,6 +55383,10 @@ that rather than omit the field (fail closed). An empty {@link ReaderScope}
 encodes to `[]` too, and a caller must then return nothing rather than send
 Typesense an empty `:=[]` filter.
 
+{@link accessibleToOf} is the one reading of a stored document's access facts.
+The search index stores it encoded, and a file stores it flat
+(`fileCustomerScope`, `utils/files.ts`), so the two cannot disagree.
+
 Plan: `api-cloudrun/.claude/plans/customer-access-scoping.md`, *Row-scoped search*.
 
 ### `ANY_NODE`
@@ -54392,6 +55425,22 @@ Nothing: matches no document, reads nothing.
 const EMPTY_ACCESS: AccessibleTo;
 ```
 
+### `OwnReaders`
+
+Who reads a row as THEMSELVES (Own): nobody, the initiator, or the endpoint contacts too.
+
+```ts
+type OwnReaders = "none" | "initiator" | "initiator-and-endpoints";
+```
+
+### `ROW_ACCESS`
+
+The contract of every {@link RowAccessKey}.
+
+```ts
+const ROW_ACCESS: Readonly<Record<RowAccessKey, RowAccessContract>>;
+```
+
 ### `ReaderScope`
 
 The CALLER side: what one reader holds.
@@ -54403,6 +55452,42 @@ interface ReaderScope {
   contact: string | null;
 }
 ```
+
+### `RowAccessContract`
+
+What reads one kind of row.
+
+```ts
+interface RowAccessContract {
+  permission: OrganizationPermission;
+  own: OwnReaders;
+}
+```
+
+### `RowAccessKey`
+
+A kind of row a customer may read. The first three are the row-scoped search
+indexes; a statement is not indexed, and exists only as a file.
+
+```ts
+type RowAccessKey = "orders" | "fulfillments" | "invoices" | "statements";
+```
+
+### `accessibleToOf(key: RowAccessKey, doc: object): AccessibleTo`
+
+Who may read this stored document, structured.
+
+- The node is the document's own `counterparty`; a statement's is its
+  `uid_organization`.
+- Who reads it as themselves is `ROW_ACCESS[key].own`.
+
+🔴 **Fails closed, on a document in any shape.** A node or contact that cannot
+be read is left out, never replaced by an ancestor, so it takes `object`
+rather than a document type: the caller holds stored data nobody parsed.
+
+### `accessibleToValue(collection: RowScopedAlias, doc: object): string[]`
+
+The `accessible_to` index value: sorted, de-duplicated strings.
 
 ### `canAccess(access: AccessibleTo, scope: ReaderScope): boolean`
 
@@ -54416,6 +55501,10 @@ The document's `accessible_to` values, sorted and de-duplicated. `[]` when nobod
 
 The values a reader's filter matches against `accessible_to`. `[]` means the
 reader can see nothing: return no results, never an empty filter.
+
+### `isRowScoped(collection: string): collection is RowScopedAlias`
+
+Is `collection` a row-scoped index? A statement is not: it is never indexed.
 
 ## `@cfs/core/utils/actors`
 
@@ -66048,6 +67137,207 @@ Walk the parsed JSON's STRING leaves, not the raw file text.
 numbers that look like phone numbers to a `\b\d{10}\b` regex: every Firestore
 `_seconds` epoch is exactly ten digits. Scanning values sidesteps the whole
 class instead of allowlisting each false positive one at a time.
+
+## `@cfs/core/utils/files`
+
+Stored files: where one hangs, who reaches it, what state it is in, and what
+happens to it after a delete. The schema and its one-document rules are
+`schemas/file.ts`; what needs the file's parent, root or outputs is here.
+
+### `FILE_RETENTION`
+
+The retention rule of every kind.
+
+```ts
+const FILE_RETENTION: Readonly<Record<FileRecordKind, FileRetention>>;
+```
+
+### `FILE_ROOTS`
+
+The contract of every root.
+
+```ts
+const FILE_ROOTS: Readonly<Record<FileRootCollection, FileRootContract>>;
+```
+
+### `FILE_ROOT_COLLECTIONS`
+
+Every collection a file may hang from. `movement-sessions` has no documents: its uid is a `uuid_session`.
+
+```ts
+const FILE_ROOT_COLLECTIONS: readonly ["orders", "fulfillments", "invoices", "organizations", "out-of-service", "purchases", "purchase-bills", "purchase-receipts", "cards", "recurrences", "products", "movement-sessions"];
+```
+
+### `FILE_VIAS`
+
+What a session file borrows from the record its press was made on.
+
+```ts
+const FILE_VIAS: Readonly<Record<FileViaCollection, FileAccessContract>>;
+```
+
+### `FileContext`
+
+Where a file belongs, before it exists: what an upload is asked for.
+
+```ts
+interface FileContext {
+  root: typeLiteral;
+  via: typeLiteral | null;
+}
+```
+
+### `FileRetention`
+
+What becomes of a deleted file.
+
+- `purge` — kept `days` so it can be restored, then its record goes, and its
+  object once no other record names it.
+- `keep` — never purged. It is the evidence of what a customer was sent, and
+  a numbered one's uid must never be free to take again.
+- `cache` — rendered again when stale, and never deleted while its record exists.
+- `with_original` — goes when the file it was made from goes.
+
+```ts
+type FileRetention = typeLiteral | typeLiteral | typeLiteral | typeLiteral;
+```
+
+### `FileScopeInput`
+
+What {@link fileCustomerScope} and {@link fileScopeSource} read off a file.
+
+```ts
+type FileScopeInput = Pick<FileDoc, "path" | "via" | "shared_with_customer" | "deleted_at" | "failure"> & FileKindInput;
+```
+
+### `FileStatus`
+
+The state of a file, in the order it is judged:
+
+- `failed` — it, or an output asked of it, carries a `failure`;
+- `processing` — a requested output does not exist yet;
+- `needs_alt` — it is a public image with no alt text;
+- `stale` — it, or an output, was made from something that has changed since;
+- `ready` — none of these.
+
+```ts
+type FileStatus = "failed" | "processing" | "needs_alt" | "stale" | "ready";
+```
+
+### `FileStatusFacts`
+
+What {@link fileStatus} needs beside the file.
+
+```ts
+interface FileStatusFacts {
+  outputs: readonly FileStatusInput[];
+  live_source_hash?: string;
+}
+```
+
+### `FileStatusInput`
+
+What {@link fileStatus} reads off a file.
+
+```ts
+type FileStatusInput = Pick<FileDoc, "uid" | "path" | "file" | "recipe" | "image" | "failure" | "deleted_at">;
+```
+
+### `computeFilePath(file: typeLiteral, parent: FileRootNode | Pick<FileDoc, "path">): typeLiteral`
+
+**The one author of a file's `path` and `query_by_path`.**
+
+`parent` is a business record for an original, and the stored original for an
+output. Built from the parent AS STORED, never from a chain a client sent, so
+a file cannot claim a root its parent does not have.
+
+### `fileContext(file: Pick<FileDoc, "path" | "via">): FileContext`
+
+Where a stored file belongs.
+
+### `fileCopySharedFields(): readonly SharedField[]`
+
+The fields a kit's copy of a photo follows its component's in, for
+`mergeSharedFields`: read off the `propagate` tags on `FileSchema`, so there is
+no list to drift. The bytes, dimensions and placeholder move as one group.
+
+The copy's OUTPUTS are not part of this: they are records of their own.
+
+### `fileCustomerScope(file: FileScopeInput, source: object | null): FileCustomerScope | null`
+
+**The one author of a file's `customer_scope`**: who among customers reads it,
+worked out whole from the document {@link fileScopeSource} names. Never patched.
+
+The rule is {@link accessibleToOf}'s, the one the search index stores, so a
+customer reads a file exactly where search shows them its record.
+
+- A rendered document follows its root. An upload, and an image made from one,
+  needs `shared_with_customer` too.
+- 🔴 **Fails closed**: `null` when `source` is missing, is another document, or
+  names nobody; and for a deleted or failed file.
+
+### `fileKindOf(input: FileKindInput): FileRecordKind`
+
+What a file is: its recipe's kind, or with no recipe the kind its key names. A
+quote's key with no recipe is a `crms_quote`.
+
+### `fileNodeKey(ref: typeLiteral): string`
+
+One node as `query_by_path` stores it: `collection:uid`. Firestore ids are
+unique only within a collection, so the mirror carries both.
+
+### `fileParent(file: Pick<FileDoc, "path">): FilePathNodeType`
+
+What a file hangs from: its record, or on an output the original.
+
+### `filePermissions(context: FileContext): Pick<FileAccessContract, "read" | "attach">`
+
+The permissions a file borrows from its record: `read` to open it, `attach`
+to add, edit, move or delete one. Always asked for BESIDE the matching
+`files.*` permission, never in its place.
+
+### `fileRoot(file: Pick<FileDoc, "path">): FileRootNode`
+
+The business record a file belongs to: `path[0]`.
+
+### `fileScopeSource(file: FileScopeInput): typeLiteral | null`
+
+The document {@link fileCustomerScope} must be handed: the `via` record for a
+session file, the root otherwise. `null` when this file reaches no customer
+whatever that document says, so there is nothing to read.
+
+### `fileShareContext(context: FileContext): FileShareContext | null`
+
+Which `settings/files` default an upload takes as it is created, or `null`
+where no customer ever reads one, which is never shared.
+
+### `fileStatus(file: FileStatusInput, _: FileStatusFacts): FileStatus`
+
+A file's state, computed from what the records hold. Nothing stores it.
+
+### `isFileOutputKind(kind: FileRecordKind): kind is FileOutputKind`
+
+Is this kind made from another file?
+
+### `isPublicFile(file: Pick<FileDoc, "path">): boolean`
+
+Are this file's images published?
+
+### `isUploadedKind(kind: FileRecordKind): kind is `
+
+Is this kind the bytes a person uploaded? Every other original is a document CFS rendered.
+
+### `numberedFileUid(_: NumberedFile): string`
+
+The uid of a numbered file: `{kind}-{root uid}-v{N}`. Throws on parts that make no uid.
+
+### `parseNumberedFileUid(uid: string): NumberedFile | null`
+
+Read a numbered file's uid back, or `null` when it is any other uid.
+
+### `rootAcceptsFile(collection: string, kind: FileRecordKind): boolean`
+
+May this kind hang from this collection? `false` for a collection that is no root.
 
 ## `@cfs/core/utils/fixture-pii`
 

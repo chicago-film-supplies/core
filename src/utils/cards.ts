@@ -299,12 +299,12 @@ export { isEventCard, isPurchaseCard };
  * The locks a subrent's return card carries — the `ORDER_CARD_LOCKED`
  * analogue (`api-cloudrun/src/lib/eventCards.ts`), stated here because the
  * card's whole shape is core's. `card` because the purchase owns the card's
- * lifetime; `subject`, `sources` and `attachments` because the purchase writer
+ * lifetime; `subject` and `sources` because the purchase writer
  * derives them; `status_auto` because status is computed from the purchase.
  * `dates` stays editable: an operator may want the reminder earlier than the
  * due-back date, and the writer carries an edited date forward.
  */
-export const PURCHASE_CARD_LOCKED: readonly CardLockKey[] = ["card", "subject", "sources", "attachments", "status_auto"];
+export const PURCHASE_CARD_LOCKED: readonly CardLockKey[] = ["card", "subject", "sources", "status_auto"];
 
 /**
  * What the return card reads off one of its purchase's inbound bookings

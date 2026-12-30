@@ -366,6 +366,12 @@ const MERGE_CONTACT_ENFORCEMENT: EnforcementRef[] = [
 const MERGE_CONTACT_INVARIANT =
   "A contact merge moves every reference from the REMOVED contact to the SURVIVOR an operator chose, then deletes the removed record. A document still in play also takes the survivor's current name and phones; a finished one changes the uid and its mirror only, so it still says who was on site. A merge that stops part-way is resumed by sending it again.";
 
+/** Who initiated a document, on the four that say so. The uid and the name move together, finished or not. */
+const INITIATOR_FIELDS: FieldMapping[] = [
+  { source: ["uid"], target: ["initiated_by", "uid"] },
+  { source: ["name"], target: ["initiated_by", "name"], transform: "with the uid, only where the removed contact initiated it" },
+];
+
 /**
  * The documents that name a contact on a destination pair. Each is written in one
  * transaction with the order or purchase its pair came from, so the next edit of
@@ -383,6 +389,7 @@ function destinationContactRule(
     | "purchase-bills"
     | "purchase-credits",
   finished: string,
+  initiated = false,
 ): CollectionRule {
   return {
     id,
@@ -400,6 +407,7 @@ function destinationContactRule(
       })),
       ...DESTINATION_CONTACT_NAME_FIELDS,
       ...DESTINATION_CONTACT_PHONE_FIELDS,
+      ...(initiated ? INITIATOR_FIELDS : []),
       { source: ["uid"], target: ["query_by_contacts"] },
     ],
   };
@@ -450,12 +458,12 @@ const mergeContactRules: CollectionRule[] = [
       { source: [], target: ["contacts", "roles"], transform: "union of both records' rows (combineOrganizationContacts)" },
     ],
   },
-  destinationContactRule("merge-contact:removed-to-orders", "orders", INITIATOR_FINISHED),
-  destinationContactRule("merge-contact:removed-to-fulfillments", "fulfillments", "its order is"),
+  destinationContactRule("merge-contact:removed-to-orders", "orders", INITIATOR_FINISHED, true),
+  destinationContactRule("merge-contact:removed-to-fulfillments", "fulfillments", "its order is", true),
   destinationContactRule("merge-contact:removed-to-invoices", "invoices", BILLING_FINISHED),
   destinationContactRule("merge-contact:removed-to-credit-notes", "credit-notes", CREDIT_FINISHED),
-  destinationContactRule("merge-contact:removed-to-purchases", "purchases", INITIATOR_FINISHED),
-  destinationContactRule("merge-contact:removed-to-purchase-receipts", "purchase-receipts", "its purchase is"),
+  destinationContactRule("merge-contact:removed-to-purchases", "purchases", INITIATOR_FINISHED, true),
+  destinationContactRule("merge-contact:removed-to-purchase-receipts", "purchase-receipts", "its purchase is", true),
   destinationContactRule("merge-contact:removed-to-purchase-bills", "purchase-bills", BILLING_FINISHED),
   destinationContactRule("merge-contact:removed-to-purchase-credits", "purchase-credits", CREDIT_FINISHED),
   {
@@ -516,12 +524,12 @@ const mergeContactRules: CollectionRule[] = [
     fields: [{ source: ["uid"], target: ["uid_contact"] }],
   },
   {
-    id: "merge-contact:saved-hash-to-quotes",
+    id: "merge-contact:order-hash-to-files",
     source: "orders",
-    target: "quotes",
+    target: "files",
     mode: "fan-out",
     invariant:
-      "A contact's uid is inside an order's `documentSourceHash` and prints nowhere, so moving it must not flag a saved quote as out of date. A quote that matched its order before the move takes the hash of the order with only the uid moved, in the order's own transaction. A quote that did not match is left alone, and one whose order also took a different name or phones stays out of date, correctly. An invoice's `pdf_versions[].source_hash` follows the same rule on the invoice itself.",
+      "A contact's uid is inside an order's `documentSourceHash` and prints nowhere, so moving it must not flag a saved quote as out of date. A quote that matched its order before the move takes the hash of the order with only the uid moved, in the order's own transaction. One that did not match is left alone, and one whose order also took a different name or phones stays out of date, correctly. A packing list is rendered again on read, so none is restamped.",
     enforced_by: [{
       kind: "test",
       ref: MERGE_CONTACT_TEST + "::a saved PDF that was current stays current",
@@ -532,8 +540,29 @@ const mergeContactRules: CollectionRule[] = [
     transaction: "merge-contact",
     fields: [{
       source: ["destinations"],
-      target: ["source_hash"],
-      transform: "documentSourceHash of the order with the contact uid moved",
+      target: ["recipe", "source_hash"],
+      transform: "documentSourceHash of the order with the contact uid moved; a `quote` recipe only",
+    }],
+  },
+  {
+    id: "merge-contact:invoice-hash-to-files",
+    source: "invoices",
+    target: "files",
+    mode: "fan-out",
+    invariant:
+      "The same rule for an invoice's saved PDFs: one that matched its invoice before the move takes the hash of the invoice with only the uid moved, in the transaction that moves it. One that did not match is left alone, and one whose invoice also took a different name or phones stays out of date, correctly.",
+    enforced_by: [{
+      kind: "test",
+      ref: MERGE_CONTACT_TEST + "::a saved PDF that was current stays current",
+      clause:
+        "a paid invoice's and a finished order's saved PDF still match their document after the merge, and a PDF that was already out of date still is.",
+      gates: true,
+    }],
+    transaction: "merge-contact",
+    fields: [{
+      source: ["destinations"],
+      target: ["recipe", "source_hash"],
+      transform: "documentSourceHash of the invoice with the contact uid moved; an `invoice` recipe only",
     }],
   },
   {
@@ -568,13 +597,17 @@ const mergeContactTransaction: TransactionDefinition = {
     "merge-contact:removed-to-recurrences",
     "merge-contact:removed-to-users",
     "merge-contact:removed-to-invites",
-    "merge-contact:saved-hash-to-quotes",
+    "merge-contact:order-hash-to-files",
+    "merge-contact:invoice-hash-to-files",
     "merge-contact:thread-comments-to-survivor",
     "merge-contact:delete-removed",
     // ⚠️ Conditional — in the organizations step, for the survivor and the
     // removed contact, and in the users step for the moved user. Declared once
     // in `./access.ts`.
     "access:rows-to-users",
+    // ⚠️ Conditional: only when some file's customer scope came out different.
+    // Declared once in `./files.ts`.
+    "files:root-to-scope",
   ],
 };
 

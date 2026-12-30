@@ -1,5 +1,5 @@
 /**
- * Every field of the four documents a customer may read, pinned to a reviewed
+ * Every field of the five documents a customer may read, pinned to a reviewed
  * list. A Firestore read grant covers the whole document and rules cannot hide a
  * field, so whatever is stored here is shown to the customer.
  *
@@ -9,7 +9,7 @@
  */
 import { assert, assertEquals } from "@std/assert";
 import type { z } from "zod";
-import { FulfillmentSchema, InvoiceSchema, OrderSchema, OrganizationSchema } from "../src/schemas/mod.ts";
+import { FileSchema, FulfillmentSchema, InvoiceSchema, OrderSchema, OrganizationSchema } from "../src/schemas/mod.ts";
 import { collectLeafPaths } from "../src/schemas/zod-walk.ts";
 
 const DOCUMENTS: Record<string, z.ZodType> = {
@@ -17,6 +17,7 @@ const DOCUMENTS: Record<string, z.ZodType> = {
   fulfillments: FulfillmentSchema,
   invoices: InvoiceSchema,
   organizations: OrganizationSchema,
+  files: FileSchema,
 };
 
 const REVIEWED: Record<string, string[]> = JSON.parse(
@@ -29,7 +30,7 @@ function fieldPaths(schema: z.ZodType): string[] {
   return [...new Set(leaves.map((l) => l.path))].sort();
 }
 
-Deno.test("the reviewed list covers exactly the four customer-readable documents", () => {
+Deno.test("the reviewed list covers exactly the five customer-readable documents", () => {
   assertEquals(Object.keys(REVIEWED).sort(), Object.keys(DOCUMENTS).sort());
 });
 

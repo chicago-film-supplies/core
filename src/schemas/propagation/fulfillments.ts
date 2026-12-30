@@ -384,8 +384,8 @@ const resetFulfillmentTransaction: TransactionDefinition = {
   id: "reset-fulfillment",
   description:
     "Discard every picker-authored value on a fulfillment and rebuild the document " +
-    "from its order. Optimistic concurrency via version; writes only the fulfillment " +
-    "doc itself — no cascade.",
+    "from its order. Optimistic concurrency via version; writes the fulfillment " +
+    "and its cards, and no booking.",
   steps: [
     "reset-fulfillment:rebuild-from-order",
     "reset-fulfillment:fulfillment-to-cards",
@@ -393,6 +393,9 @@ const resetFulfillmentTransaction: TransactionDefinition = {
     // transaction, exactly as the order writers do.
     "cowrite-thread:cards-to-thread",
     "cowrite-thread:thread-to-cards",
+    // ⚠️ Conditional: only when some file's customer scope came out different.
+    // Declared once in `./files.ts`.
+    "files:root-to-scope",
   ],
 };
 
@@ -502,6 +505,9 @@ const updateFulfillmentDestinationsTransaction: TransactionDefinition = {
     // transaction, exactly as the order writers do.
     "cowrite-thread:cards-to-thread",
     "cowrite-thread:thread-to-cards",
+    // ⚠️ Conditional: only when some file's customer scope came out different.
+    // Declared once in `./files.ts`.
+    "files:root-to-scope",
   ],
 };
 
@@ -617,6 +623,9 @@ const createFulfillmentExchangeTransaction: TransactionDefinition = {
     // A newly derivable trip card mints its thread in the same transaction.
     "cowrite-thread:cards-to-thread",
     "cowrite-thread:thread-to-cards",
+    // ⚠️ Conditional: only when some file's customer scope came out different.
+    // Declared once in `./files.ts`.
+    "files:root-to-scope",
   ],
 };
 

@@ -469,7 +469,7 @@ const LEAF_TYPES: ReadonlySet<string> = new Set([
 
 /** A scalar leaf reached by {@link collectLeafPaths}. */
 export interface LeafPath {
-  /** Dotted path with container markers: `pdf_versions[].file_key`,
+  /** Dotted path with container markers: `serial_history[].reason`,
    *  `images[]`, `golden_results[].image_keys.candidate`, `content.<key>`. */
   path: string;
   /** The leaf node, wrappers stripped. */

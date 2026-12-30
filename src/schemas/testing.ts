@@ -371,7 +371,7 @@ function build(node: z.ZodType, ctx: Ctx, depth: number): unknown {
 
     case "template_literal": {
       // Built structurally from its own parts, which is what makes the
-      // composite ids (`BookingId`, `MovementId`, `QuoteId`, `EventCardId`)
+      // composite ids (`BookingId`, `MovementId`, `NumberedFileId`, `EventCardId`)
       // reachable at all — no fixed candidate list can spell them.
       let s = "";
       for (const part of d.parts ?? []) {

@@ -223,12 +223,12 @@ const mergeDestinationRules: CollectionRule[] = [
     " The cards a recurrence already made are moved as cards.",
   ),
   {
-    id: "merge-destination:saved-hash-to-quotes",
+    id: "merge-destination:order-hash-to-files",
     source: "orders",
-    target: "quotes",
+    target: "files",
     mode: "fan-out",
     invariant:
-      "A destination's uid is inside an order's `documentSourceHash` and prints nowhere, so moving it must not flag a saved quote as out of date. A quote that matched its order before the move takes the hash of the order after it, in the order's own transaction; one that did not match is left alone. An invoice's `pdf_versions[].source_hash` follows the same rule on the invoice itself.",
+      "A destination's uid is inside an order's `documentSourceHash` and prints nowhere, so moving it must not flag a saved quote as out of date. A quote that matched its order before the move takes the hash of the order with only the uid moved, in the order's own transaction. One that did not match is left alone. A packing list is rendered again on read, so none is restamped.",
     enforced_by: [{
       kind: "test",
       ref: MERGE_DESTINATION_TEST + "::a saved PDF that was current stays current",
@@ -239,8 +239,29 @@ const mergeDestinationRules: CollectionRule[] = [
     transaction: "merge-destination",
     fields: [{
       source: ["destinations"],
-      target: ["source_hash"],
-      transform: "documentSourceHash of the order with the destination uid moved",
+      target: ["recipe", "source_hash"],
+      transform: "documentSourceHash of the order with the destination uid moved; a `quote` recipe only",
+    }],
+  },
+  {
+    id: "merge-destination:invoice-hash-to-files",
+    source: "invoices",
+    target: "files",
+    mode: "fan-out",
+    invariant:
+      "The same rule for an invoice's saved PDFs: one that matched its invoice before the move takes the hash of the invoice with only the uid moved, in the transaction that moves it. One that did not match is left alone.",
+    enforced_by: [{
+      kind: "test",
+      ref: MERGE_DESTINATION_TEST + "::a saved PDF that was current stays current",
+      clause:
+        "a saved quote and a saved invoice PDF still match their document after the merge, and one that was already out of date still is.",
+      gates: true,
+    }],
+    transaction: "merge-destination",
+    fields: [{
+      source: ["destinations"],
+      target: ["recipe", "source_hash"],
+      transform: "documentSourceHash of the invoice with the destination uid moved; an `invoice` recipe only",
     }],
   },
   {
@@ -276,7 +297,8 @@ const mergeDestinationTransaction: TransactionDefinition = {
     "merge-destination:removed-to-stores",
     "merge-destination:removed-to-cards",
     "merge-destination:removed-to-recurrences",
-    "merge-destination:saved-hash-to-quotes",
+    "merge-destination:order-hash-to-files",
+    "merge-destination:invoice-hash-to-files",
     "merge-destination:delete-removed",
   ],
 };

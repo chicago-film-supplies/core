@@ -588,9 +588,35 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // template rendering one, and offering it in the helper panel would invite a
   // second access check inside a render.
   access: [
+    "accessibleToOf",
+    "accessibleToValue",
     "canAccess",
     "encodeAccessibleTo",
     "encodeReaderScope",
+    "isRowScoped",
+  ],
+  // Where a stored file hangs, who reaches it and when it goes: the write path's
+  // and the file lists' questions. A template's own output IS a file, but the
+  // document it renders is the record the file hangs from.
+  files: [
+    "computeFilePath",
+    "fileContext",
+    "fileCopySharedFields",
+    "fileCustomerScope",
+    "fileKindOf",
+    "fileNodeKey",
+    "fileParent",
+    "filePermissions",
+    "fileRoot",
+    "fileScopeSource",
+    "fileShareContext",
+    "fileStatus",
+    "isFileOutputKind",
+    "isPublicFile",
+    "isUploadedKind",
+    "numberedFileUid",
+    "parseNumberedFileUid",
+    "rootAcceptsFile",
   ],
   // Who may read a feed entry is worked out when the API indexes it, for the
   // same reason as `access` above.

@@ -17,9 +17,6 @@ export type {
   BookingUpdated,
   BookingStatusChanged,
   StockRecalculated,
-  QuoteCreated,
-  QuoteRestored,
-  QuoteDeleted,
 } from "./orders.ts";
 
 // ── Product aggregate ───────────────────────────────────────────────

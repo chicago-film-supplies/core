@@ -31,6 +31,13 @@ export const INTEGRATION_EVENT_MSGS = [
   "file_link_minted",
   "file_link_refused",
   "file_deleted",
+  // A deleted file the purge task can never remove. The task answers 200, since a
+  // retry would meet the same record, so this line is what the alert reads.
+  "file_purge_failed",
+  // Deleted files the purge task lost. Emitted on EVERY run, clean ones included:
+  // the alert reads `overdue` as a state. The `_failed` twin is the sweep itself.
+  "deleted_file_sweep",
+  "deleted_file_sweep_failed",
   "dmarc_report_ingest_failed",
   "dmarc_report_processor_run",
   "eventarc_duplicate_event",
@@ -349,6 +356,8 @@ export interface IntegrationEventLogRecord {
    */
   repaired?: number;
   failed?: number;
+  /** `deleted_file_sweep` — files still stored past the day they were due to go. */
+  overdue?: number;
 
   // ── DNS drift watch (`dns_record_check{,_resolve_failed}`) ────────
   /** The watched record's key, name and RR type. */
@@ -464,6 +473,7 @@ export const IntegrationEventLogRecordSchema: z.ZodType<IntegrationEventLogRecor
   negative_buckets: z.int().optional(),
   repaired: z.int().optional(),
   failed: z.int().optional(),
+  overdue: z.int().optional(),
   record: z.string().optional(),
   name: z.string().optional(),
   kind: z.string().optional(),
