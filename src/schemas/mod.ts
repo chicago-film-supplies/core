@@ -331,6 +331,18 @@ export {
 } from "./xero-budget.ts";
 
 export {
+  XERO_ATTACHMENT_REFUSALS,
+  XERO_ATTACHMENT_STATUSES,
+  XeroAttachmentRefusalEnum,
+  XeroAttachmentSchema,
+  XeroAttachmentStatusEnum,
+  xeroAttachmentUid,
+  type XeroAttachment,
+  type XeroAttachmentRefusal,
+  type XeroAttachmentStatus,
+} from "./xero-attachment.ts";
+
+export {
   XeroSyncStateSchema,
   type XeroSyncState,
 } from "./xero-sync-state.ts";
@@ -674,6 +686,7 @@ export {
   // Identifier validators (defined in _uid.ts, re-exported via common.ts)
   FIRESTORE_TIMESTAMP_META,
   FileId,
+  XeroAttachmentId,
   NUMBERED_FILE_KINDS,
   NumberedFileId,
   type NumberedFileKind,
@@ -2199,6 +2212,7 @@ import type { UserCredentials } from "./user-credentials.ts";
 import type { Destination } from "./destination.ts";
 import type { WebhookEvent } from "./webhook-event.ts";
 import type { WebshopProduct } from "./webshop-product.ts";
+import type { XeroAttachment } from "./xero-attachment.ts";
 import type { XeroBudget } from "./xero-budget.ts";
 import type { XeroSyncState } from "./xero-sync-state.ts";
 import type { PreviewRecord } from "./template-preview.ts";
@@ -2311,6 +2325,7 @@ import { ActivitySchema } from "./activity.ts";
 import { FeedEntrySchema } from "./feed.ts";
 import { WebhookEventSchema as WebhookEventSchema_ } from "./webhook-event.ts";
 import { WebshopProductSchema } from "./webshop-product.ts";
+import { XeroAttachmentSchema as XeroAttachmentSchema_ } from "./xero-attachment.ts";
 import { XeroBudgetSchema as XeroBudgetSchema_ } from "./xero-budget.ts";
 import { XeroSyncStateSchema as XeroSyncStateSchema_ } from "./xero-sync-state.ts";
 import { PreviewRecordSchema as PreviewRecordSchema_ } from "./template-preview.ts";
@@ -2477,6 +2492,8 @@ export interface CollectionDocs {
   "webshop-products": WebshopProduct;
   "typesense-config": TypesenseConfig;
   typesense: TypesenseConfig;
+  // No singular alias: "xero-attachment" names nothing.
+  "xero-attachments": XeroAttachment;
   "xero-budget": XeroBudget;
   "xero-sync": XeroSyncState;
   template_previews: PreviewRecord;
@@ -2571,6 +2588,7 @@ const schemasTyped: { [C in CollectionName]: z.ZodType<CollectionDocs[C]> } = {
   "events": WebhookEventSchema_,
   "webshop-product": WebshopProductSchema, "webshop-products": WebshopProductSchema,
   "typesense-config": TypesenseConfigSchema, "typesense": TypesenseConfigSchema,
+  "xero-attachments": XeroAttachmentSchema_,
   // Singleton `xero-budget/current` — the persisted daily-quota snapshot the
   // Xero gate reads pre-flight. Deliberately NOT a `config/…` doc: `config` is
   // in api-cloudrun's UNVALIDATED_COLLECTIONS, which would exempt it from

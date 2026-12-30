@@ -430,7 +430,8 @@ export const PERMISSIONS = [
   "typesenseSync.update",
   "webhooks.update",
   "webshopProducts.update",
-  // What was last sent to Xero: the `xero-sync` record under each document.
+  // What was last sent to Xero: the `xero-sync` record under each document, and
+  // which files Xero holds on which bills (`xero-attachments`).
   "xeroSync.update",
   // Signing a person in; reading the Xero and Gmail tokens; replacing them.
   // After these, one per outside system, checked in that system's own client.

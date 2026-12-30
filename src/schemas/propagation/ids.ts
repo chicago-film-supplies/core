@@ -642,4 +642,5 @@ export type RuleId =
   // files.ts
   | "files:root-to-scope"
   | "files:original-to-outputs"
+  | "files:root-to-feed-permission"
   | "purge-file:delete-outputs";

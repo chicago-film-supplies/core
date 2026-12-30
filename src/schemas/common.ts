@@ -9,7 +9,7 @@ import { extendChecked } from "./_extend.ts";
 import { parsePhone, PHONE_ERROR_MESSAGES } from "../utils/phone.ts";
 
 // Re-export the id validators so consumers can import them from the package root.
-export { AnyUid, BookedProductUid, BookingId, CardId, EventCardId, FileId, FirestoreId, isCustomItemUid, isProductShapedUid, ItemUid, ListId, MovementId, NUMBERED_FILE_KINDS, NumberedFileId, type NumberedFileKind, OutOfServiceId, RoleId, ROLE_REF_META, SEEDED_ROLE_NAMES, type SeededRoleName, ThreadId, UnitId, XeroId } from "./_uid.ts";
+export { AnyUid, BookedProductUid, BookingId, CardId, EventCardId, FileId, FirestoreId, isCustomItemUid, isProductShapedUid, ItemUid, ListId, MovementId, NUMBERED_FILE_KINDS, NumberedFileId, type NumberedFileKind, OutOfServiceId, RoleId, ROLE_REF_META, SEEDED_ROLE_NAMES, type SeededRoleName, ThreadId, UnitId, XeroAttachmentId, XeroId } from "./_uid.ts";
 
 // Re-export the region canonicalizer so consumers reach one implementation.
 export { isIllinoisPostcode, toRegionCode, toUsStateCode, usState } from "./_usState.ts";

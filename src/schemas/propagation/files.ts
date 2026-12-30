@@ -4,7 +4,7 @@
  *
  * ## One rule, many transactions
  *
- * Both rules a file shares with others are declared ONCE, with no `transaction`,
+ * A rule several transactions fire is declared ONCE, with no `transaction`,
  * and listed in the `steps` of every transaction that fires them: the
  * `STOCK_STEPS` model (`./stock.ts`), and the shape of `access:rows-to-users`
  * (`./access.ts`).
@@ -58,6 +58,22 @@ const OUTPUT_PATH: EnforcementRef = {
   gates: true,
 };
 
+/** Lands on the API's branch before the pin bump that carries this rule. */
+const FEED_ROWS_FOLLOW: EnforcementRef = {
+  kind: "test",
+  ref: "api-cloudrun/tests/integration/files/move.test.ts::the feed's rows about it move under the new record's permission",
+  clause:
+    "after a move, the rows about the file and its cutout carry the new record's permission, a row about something else does not, and a row written late for the old record is brought over.",
+  gates: true,
+};
+
+const FEED_PERMISSION: EnforcementRef = {
+  kind: "test",
+  ref: "core/tests/activity.test.ts::a file's feed row is read under its root, and a session file's under its via",
+  clause: "the permission a row about a file is given. Does NOT cover that a stored row follows a move.",
+  gates: true,
+};
+
 const fileRules: CollectionRule[] = [
   {
     id: "files:root-to-scope",
@@ -107,6 +123,18 @@ const fileRules: CollectionRule[] = [
     ],
   },
   {
+    id: "files:root-to-feed-permission",
+    source: "files",
+    target: "activities",
+    mode: "fan-out",
+    invariant:
+      "A feed row about a file is read under the record the file hangs from NOW (`activityReadPermission`), so when a move changes that record every row about the file, and about each image made from it, takes the new record's permission. Otherwise the rows would stay readable to whoever may read the record it left. Only a move changes it, but the rows are settled again on every event of a file, because an event delivered late writes a row for the old record; each pass reads the file again after writing.",
+    enforced_by: [FEED_ROWS_FOLLOW, FEED_PERMISSION],
+    fields: [
+      { source: ["root_collection"], target: ["read_permission"], transform: "activityReadPermission: FILE_ROOTS[root].access.read" },
+    ],
+  },
+  {
     id: "purge-file:delete-outputs",
     source: "files",
     target: "files",
@@ -141,7 +169,7 @@ const moveFile: TransactionDefinition = {
   id: "move-file",
   description:
     "Hangs an upload from another record, with the images made from it. Needs the attach permission of both records. Moved to a record no customer reads, it loses `shared_with_customer`; moved off a session, it loses `via`. A session is never the destination: its photos are taken at its press.",
-  steps: ["files:root-to-scope", "files:original-to-outputs"],
+  steps: ["files:root-to-scope", "files:original-to-outputs", "files:root-to-feed-permission"],
 };
 
 const deleteFile: TransactionDefinition = {

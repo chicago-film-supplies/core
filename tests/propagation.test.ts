@@ -560,3 +560,8 @@ Deno.test("every projection of a whole custody document carries initiated_by, wh
     .map((r) => r.id);
   assertEquals(new Set<string>(carrying), new Set(projections));
 });
+
+Deno.test("a file's feed rows follow its root, and only a move changes the root", () => {
+  const listing = transactions.filter((t) => t.steps.includes("files:root-to-feed-permission")).map((t) => t.id);
+  assertEquals(listing, ["move-file"]);
+});

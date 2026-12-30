@@ -13,6 +13,7 @@
  * | `BookingId`      | `{id}:{itemUid}:{pairUid}` or `{id}:{itemUid}:{pairUid}:{hash}` | `bookings.uid` = `{uid_order}:{item uid}:{destination pair uid}`, +4th segment for a kit-component occurrence — see below |
  * | `ItemUid`        | `FirestoreId | uuid | custom-{uuid}`    | order/invoice/fulfillment `items[].uid` + `path[]` segments |
  * | `FileId`         | `FirestoreId \| {kind}-{id}-v{N}`       | `files.uid` — the numbered form for a saved quote, statement or invoice PDF |
+ * | `XeroAttachmentId` | `{id}-{id}`                           | `xero-attachments.uid` = `{file uid}-{purchase bill uid}` |
  * | `MovementId`     | `{uuid}|{type}|{BookedProductUid\|BookingId}` | `transactions.uid` for journal events (see below) |
  * | `OutOfServiceId` | `FirestoreId \| MovementId`              | `out-of-service.uid` — TWO populations, see below |
  * | `UnitId`         | `unit-{number}`                         | `units.uid`, and `MovementUnit.uid_unit` — derived from the unit number, see below |
@@ -379,6 +380,13 @@ export const NumberedFileId: z.ZodType<string> = z.templateLiteral([
  * `FileSchema` ties the numbered form to the file's own recipe and root.
  */
 export const FileId: z.ZodType<string> = z.union([firestoreId, NumberedFileId]);
+
+/**
+ * `xero-attachments.uid` — `{file uid}-{purchase bill uid}`, so one file on one
+ * bill has one record. Built only through `xeroAttachmentUid`
+ * (`schemas/xero-attachment.ts`), and `XeroAttachmentSchema` ties it to both.
+ */
+export const XeroAttachmentId: z.ZodType<string> = z.templateLiteral([firestoreId, "-", firestoreId]);
 
 /**
  * `cards` event-card composite id — `{uid_order}:{uid_pair}:start|end`, one per
