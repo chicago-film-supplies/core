@@ -3,8 +3,13 @@
  *
  * A stored file's root is `path[0]` ({@link ./file.ts}). This table is the one
  * place that says which kinds of file a root accepts, whether its images are
- * public, which permissions staff need, and which customers may read. Nothing it
- * says is stored on a file, so changing a root's rule needs no migration.
+ * public, which permissions staff need, and which customers may read. No
+ * permission is stored on a file, so changing a root's needs no migration.
+ *
+ * ⚠️ {@link FILE_RETENTION} is different: a deleted file stores its `purge_at`, and
+ * `FileSchema` checks it against the kind's rule. A new number of days applies to
+ * later deletes only, and moving a kind on or off `purge` needs the deleted files
+ * of that kind converted.
  *
  * A photo taken at a Check In or Check Out hangs from the record it is about: the
  * fulfillment, the purchase receipt, or the out-of-service record. A press is
