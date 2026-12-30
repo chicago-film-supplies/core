@@ -318,6 +318,7 @@ Deno.test("FileSchema: an image recipe names its pipeline, and a crop its cutout
   refused(with_(cutout, {}), "recipe.params.pipeline", "no pipeline");
   refused(with_(cutout, { pipeline: "p", uid_cutout: null }), "recipe.params", "a cutout names no cutout");
   refused(with_(crop, { pipeline: "p" }), "recipe.params.uid_cutout", "a crop must say what it was made from");
+  refused(with_(crop, { pipeline: "p", uid_cutout: crop.uid }), "recipe.params.uid_cutout", "a crop of itself");
   refused(with_(cutout, { hide_zero_priced_components: true, pipeline: "p" }), "recipe.params", "a template's param");
   refused({ ...cutout, recipe: { ...cutout.recipe, sequence: 1 } }, "recipe.sequence", "an output has no number");
   refused({ ...cutout, recipe: { ...cutout.recipe, source_hash: "1:abc" } }, "recipe.source_hash", "a sha256");
@@ -370,8 +371,15 @@ Deno.test("FileSchema: only an original image is a linked copy, and never of its
   const own = productPhoto();
   refused({ ...own, uid_copied_from: own.uid }, "uid_copied_from", "itself");
   refused(upload(RECORD, { uid_copied_from: fid("component") }), "uid_copied_from", "a PDF");
-  refused(cutoutOf(uploadedPhoto(RECORD), { uid_copied_from: fid("component") }), "uid_copied_from", "an output");
+  refused(uploadedPhoto(RECORD, { uid_copied_from: fid("component") }), "uid_copied_from", "an evidence photo");
+  refused(cutoutOf(productPhoto(), { uid_copied_from: fid("component") }), "uid_copied_from", "an output");
 });
+
+/** A statement over one organization, or over its whole subtree. */
+function statementOver(subtree: boolean, parts: Partial<FileDoc> = {}): FileDoc {
+  const recipe = numberedRecipe.statement(3);
+  return { ...numbered("statement"), recipe: { ...recipe, request: { ...recipe.request, subtree } }, ...parts };
+}
 
 // ── Sharing and customer access ─────────────────────────────────────
 
@@ -399,7 +407,7 @@ Deno.test("fileCustomerScope: each customer-readable root gives the scope search
   assertEquals(read(crmsQuote()), read(numbered("quote")), "and so does a CRMS quote");
   assertEquals(read(numbered("invoice")), { permission: "invoices.read", node: NODE, contacts: [] });
   // The statement's node is its own organization, never the record's customer.
-  assertEquals(read(numbered("statement")), { permission: "invoices.read", node: fid("organization"), contacts: [] });
+  assertEquals(read(statementOver(false)), { permission: "invoices.read", node: fid("organization"), contacts: [] });
 
   const people = [INITIATOR, DELIVERY, COLLECTION].sort();
   const photoOf = { permission: "fulfillment.read" as const, node: NODE, contacts: people };
@@ -418,11 +426,28 @@ Deno.test("fileCustomerScope: each customer-readable root gives the scope search
 });
 
 Deno.test("fileCustomerScope: what it returns is a scope the schema takes", () => {
-  for (const file of [numbered("quote"), numbered("invoice"), numbered("statement"), uploadedPhoto(FULFILLMENT, { shared_with_customer: true })]) {
+  for (const file of [numbered("quote"), numbered("invoice"), statementOver(false), uploadedPhoto(FULFILLMENT, { shared_with_customer: true })]) {
     const customer_scope = fileCustomerScope(file, record(fileScopeSource(file)?.uid ?? ""));
     assert(customer_scope !== null);
     legal({ ...file, customer_scope });
   }
+});
+
+Deno.test("a statement's scope comes from its own path, and one over a subtree has none", () => {
+  const own = { permission: "invoices.read" as const, node: fid("organization"), contacts: [] };
+  const single = statementOver(false);
+  assertEquals(fileScopeSource(single), null, "there is nothing to read");
+  // The organization may be deleted by a merge, or be read as another record.
+  for (const source of [null, record(fid("organization")), record(fid("survivor"))]) {
+    assertEquals(fileCustomerScope(single, source), own);
+  }
+  assertEquals(fileCustomerScope(statementOver(true), record(fid("organization"))), null, "it bills other projects");
+  assertEquals(fileCustomerScope({ ...single, deleted_at: mockTimestamp }, null), null, "deleted");
+
+  legal({ ...single, customer_scope: own });
+  refused({ ...single, customer_scope: { ...own, node: fid("survivor") } }, "customer_scope.node", "another organization");
+  refused(statementOver(true, { customer_scope: own }), "customer_scope", "over a subtree");
+  legal(statementOver(true), "a subtree statement with no scope");
 });
 
 Deno.test("fileCustomerScope: fails closed", () => {
@@ -626,11 +651,6 @@ Deno.test("fileStatus: a rendered document is stale when its record's hash moved
   assertEquals(fileStatus(numbered("quote"), { outputs: [], live_source_hash: "1:xyz" }), "stale");
   assertEquals(fileStatus(numbered("quote"), { outputs: [] }), "ready", "unknown is not stale");
   assertEquals(fileStatus(numbered("statement"), { outputs: [], live_source_hash: "1:xyz" }), "ready");
-});
-
-Deno.test("fileStatus: a draft public image with no alt text says so; a private one does not", () => {
-  assertEquals(fileStatus(productPhoto({ image: photo({ alt: " " }) }), { outputs: [] }), "needs_alt");
-  assertEquals(fileStatus(uploadedPhoto(RECORD, { image: photo({ alt: "" }) }), { outputs: [] }), "ready");
 });
 
 // ── A kit's linked copy ─────────────────────────────────────────────

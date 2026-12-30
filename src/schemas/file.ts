@@ -623,6 +623,10 @@ function checkFileKind(doc: FileDoc, root: FileRootNode, kind: FileRecordKind, i
     if (key.owner !== null && key.owner !== root.uid) issue(["file", "file_key"], "file_key must sit under this file's root");
   }
 
+  if (doc.recipe?.kind === "crop" && doc.recipe.params.uid_cutout === doc.uid) {
+    issue(["recipe", "params", "uid_cutout"], "a crop cannot be made from itself");
+  }
+
   const named = parseNumberedFileUid(doc.uid);
   const sequence = doc.recipe?.sequence ?? null;
   if (sequence === null) {
@@ -639,7 +643,9 @@ function checkFileImage(doc: FileDoc, root: FileRootNode, kind: FileRecordKind, 
     issue(["image"], "an image file has an image part, and nothing else does");
   }
   if (doc.uid_copied_from !== null) {
-    if (image === null || isFileOutputKind(kind)) issue(["uid_copied_from"], "only an original image is a linked copy");
+    if (root.collection !== "products" || isFileOutputKind(kind)) {
+      issue(["uid_copied_from"], "only a product's original photo is a linked copy");
+    }
     if (doc.uid_copied_from === doc.uid) issue(["uid_copied_from"], "a file cannot be a copy of itself");
   }
   if (image === null) return;
@@ -688,6 +694,12 @@ function checkFileSharing(doc: FileDoc, root: FileRootNode, kind: FileRecordKind
     issue(["customer_scope", "permission"], `this file is read under ${ROW_ACCESS[customer].permission}`);
   } else if (ROW_ACCESS[customer].own === "none" && scope.contacts.length > 0) {
     issue(["customer_scope", "contacts"], "nobody reads this file as themselves");
+  }
+  if (doc.recipe?.kind === "statement") {
+    if (doc.recipe.request.subtree) {
+      issue(["customer_scope"], "a statement over a subtree is staff-only: it bills projects its reader may not be granted");
+    }
+    if (scope.node !== root.uid) issue(["customer_scope", "node"], "a statement is read at the organization it hangs from");
   }
   if (!followsRoot && !doc.shared_with_customer) issue(["customer_scope"], "an unshared upload is staff-only");
   if (doc.deleted_at !== null) issue(["customer_scope"], "a deleted file is staff-only");

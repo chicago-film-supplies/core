@@ -364,7 +364,7 @@ const MERGE_CONTACT_ENFORCEMENT: EnforcementRef[] = [
 
 /** The one invariant every contact-merge rule shares; each rule appends only its own. */
 const MERGE_CONTACT_INVARIANT =
-  "A contact merge moves every reference from the REMOVED contact to the SURVIVOR an operator chose, then deletes the removed record. A document still in play also takes the survivor's current name and phones; a finished one changes the uid and its mirror only, so it still says who was on site. A merge that stops part-way is resumed by sending it again.";
+  "A contact merge moves every reference from the REMOVED contact to the SURVIVOR an operator chose, then deletes the removed record. A document still in play also takes the survivor's current name and phones; a finished one changes the uid and its mirror only, so it still says who was on site. The exception is `initiated_by`, on the four documents that carry it: its uid and name move together, finished or not. A merge that stops part-way is resumed by sending it again.";
 
 /** Who initiated a document, on the four that say so. The uid and the name move together, finished or not. */
 const INITIATOR_FIELDS: FieldMapping[] = [

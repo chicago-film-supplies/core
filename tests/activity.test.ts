@@ -127,6 +127,11 @@ Deno.test("the feed stamps 30 DISTINCT permissions, exactly Firestore's `in` cap
   assertEquals(ALL_COLLECTIONS.length, 31, "feed collections");
   assertEquals(new Set(Object.values(ACTIVITY_READ_PERMISSION_BY_COLLECTION)).size, 29);
   assertEquals(ACTIVITY_FEED_PERMISSIONS.length, 30, "distinct feed permissions");
+  assertEquals(
+    ACTIVITY_FEED_PERMISSIONS.length <= 30,
+    true,
+    "over Firestore's `in` cap of 30 — the feed is now broken for admins, who ask for every one",
+  );
 });
 
 Deno.test("a file's feed row is read under its root, and a session file's under its via", () => {

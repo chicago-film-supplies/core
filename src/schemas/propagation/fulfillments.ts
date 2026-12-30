@@ -328,7 +328,7 @@ const resetFulfillmentRules: CollectionRule[] = [
       "inventory-ledgers.",
     enforced_by: [RESET_REBUILDS],
     transaction: "reset-fulfillment",
-    // ⚠️ Thirteen mappings, against the borrowed rule's four. The list is
+    // ⚠️ More mappings than the borrowed rule's four. The list is
     // `buildFulfillment`'s projected literal plus the version bump — which is
     // why `query_by_*` are direct copies off the ORDER here rather than the
     // "recomputed from merged items" the picker-edit rule declares: only the
@@ -353,6 +353,7 @@ const resetFulfillmentRules: CollectionRule[] = [
       { source: ["subject"], target: ["subject"] },
       { source: ["reference"], target: ["reference"] },
       { source: ["query_by_items"], target: ["query_by_items"] },
+      { source: ["initiated_by"], target: ["initiated_by"], transform: "a copy, never overridden: it decides access" },
       { source: ["query_by_contacts"], target: ["query_by_contacts"] },
       {
         source: ["destinations"],

@@ -10,6 +10,7 @@ import {
   type FileRootNode,
   type NumberedFileKind,
   numberedFileUid,
+  type StatementRecipe,
 } from "../../src/schemas/mod.ts";
 import {
   imageCutoutFileKey,
@@ -160,7 +161,7 @@ const RENDER = {
 export const numberedRecipe = {
   quote: (sequence: number): FileRecipe => ({ kind: "quote", sequence, ...RENDER, source_hash: "1:abc" }),
   invoice: (sequence: number): FileRecipe => ({ kind: "invoice", sequence, ...RENDER, source_hash: "1:abc" }),
-  statement: (sequence: number): FileRecipe => ({
+  statement: (sequence: number): StatementRecipe => ({
     kind: "statement",
     sequence,
     ...RENDER,
@@ -177,7 +178,7 @@ export const numberedRecipe = {
     organization_path: [{ uid: fid("organization"), name: "Fixture Org", derived: false }],
     closing_balance_cents: 12_500,
   }),
-} satisfies Record<NumberedFileKind, (sequence: number) => FileRecipe>;
+};
 
 const NUMBERED: Record<NumberedFileKind, { root: FileRootNode; key: string }> = {
   quote: { root: { collection: "orders", uid: fid("order") }, key: quoteFileKey(fid("order"), FILE_UUID) },

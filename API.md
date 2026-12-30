@@ -64161,8 +64161,9 @@ The meta key that declares how a shared field propagates — `true` for an
 ordinary shared value, `false` for a homonym.
 
 🔴 **There is no third state.** An absent tag is neither, so the field is
-reported in `undeclared` and both callers throw (core#116). It read as `true`
-until 2026-09-18.
+reported in `undeclared` and {@link schemaPairFields} throws, for all five schema
+pairs (order → invoice, order → fulfillment, purchase → bill, purchase →
+receipt, file → linked copy).
 
 ```ts
 const PROPAGATE_META_KEY: "propagate";
@@ -67207,7 +67208,7 @@ type FileRetention = typeLiteral | typeLiteral | typeLiteral | typeLiteral;
 What {@link fileCustomerScope} and {@link fileScopeSource} read off a file.
 
 ```ts
-type FileScopeInput = Pick<FileDoc, "path" | "via" | "shared_with_customer" | "deleted_at" | "failure"> & FileKindInput;
+type FileScopeInput = Pick<FileDoc, "path" | "via" | "file" | "recipe" | "shared_with_customer" | "deleted_at" | "failure">;
 ```
 
 ### `FileStatus`
@@ -67216,12 +67217,11 @@ The state of a file, in the order it is judged:
 
 - `failed` — it, or an output asked of it, carries a `failure`;
 - `processing` — a requested output does not exist yet;
-- `needs_alt` — it is a public image with no alt text;
 - `stale` — it, or an output, was made from something that has changed since;
 - `ready` — none of these.
 
 ```ts
-type FileStatus = "failed" | "processing" | "needs_alt" | "stale" | "ready";
+type FileStatus = "failed" | "processing" | "stale" | "ready";
 ```
 
 ### `FileStatusFacts`
@@ -67273,8 +67273,11 @@ customer reads a file exactly where search shows them its record.
 
 - A rendered document follows its root. An upload, and an image made from one,
   needs `shared_with_customer` too.
-- 🔴 **Fails closed**: `null` when `source` is missing, is another document, or
-  names nobody; and for a deleted or failed file.
+- A statement is read at the organization it hangs from, whatever `source` is:
+  a merge may delete that organization, and what was sent does not change. One
+  over a subtree is staff-only.
+- 🔴 **Fails closed**: `null` when a `source` it needs is missing, is another
+  document, or names nobody; and for a deleted or failed file.
 
 ### `fileKindOf(input: FileKindInput): FileRecordKind`
 
@@ -67302,9 +67305,12 @@ The business record a file belongs to: `path[0]`.
 
 ### `fileScopeSource(file: FileScopeInput): typeLiteral | null`
 
-The document {@link fileCustomerScope} must be handed: the `via` record for a
-session file, the root otherwise. `null` when this file reaches no customer
-whatever that document says, so there is nothing to read.
+The document to read and hand to {@link fileCustomerScope}: the `via` record
+for a session file, the root otherwise.
+
+⚠️ `null` means there is nothing to READ, not that the scope is null: a
+statement's is worked out from its own path. Call {@link fileCustomerScope}
+with `null` either way.
 
 ### `fileShareContext(context: FileContext): FileShareContext | null`
 

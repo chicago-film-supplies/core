@@ -12,7 +12,6 @@ import {
   type FileCustomerScope,
   type FileDoc,
   fileKindOf,
-  type FileKindInput,
   fileNodeKey,
   type FileOutputKind,
   type FilePathNodeType,
@@ -26,6 +25,7 @@ import {
   isFileOutputKind,
   isUploadedKind,
   ROW_ACCESS,
+  type RowAccessKey,
 } from "../schemas/mod.ts";
 import { accessibleToOf } from "./access.ts";
 import { isSourceHashStale } from "./contentHash.ts";
@@ -138,22 +138,33 @@ export function fileShareContext(context: FileContext): FileShareContext | null 
 }
 
 /** What {@link fileCustomerScope} and {@link fileScopeSource} read off a file. */
-export type FileScopeInput =
-  & Pick<FileDoc, "path" | "via" | "shared_with_customer" | "deleted_at" | "failure">
-  & FileKindInput;
+export type FileScopeInput = Pick<
+  FileDoc,
+  "path" | "via" | "file" | "recipe" | "shared_with_customer" | "deleted_at" | "failure"
+>;
 
-/**
- * The document {@link fileCustomerScope} must be handed: the `via` record for a
- * session file, the root otherwise. `null` when this file reaches no customer
- * whatever that document says, so there is nothing to read.
- */
-export function fileScopeSource(file: FileScopeInput): { collection: string; uid: string } | null {
+/** The customer rule this file takes, or `null` when no document could make it reach one. */
+function customerRule(file: FileScopeInput): RowAccessKey | null {
   if (file.deleted_at !== null || file.failure !== null) return null;
   const kind = fileKindOf(file);
   if ((isUploadedKind(kind) || isFileOutputKind(kind)) && !file.shared_with_customer) return null;
-  const root = fileRoot(file);
-  if (accessOf({ root, via: file.via }).customer === null) return null;
-  return root.collection === "movement-sessions" ? file.via : root;
+  // It bills projects its reader may not have been granted.
+  if (file.recipe?.kind === "statement" && file.recipe.request.subtree) return null;
+  return accessOf(fileContext(file)).customer;
+}
+
+/**
+ * The document to read and hand to {@link fileCustomerScope}: the `via` record
+ * for a session file, the root otherwise.
+ *
+ * ⚠️ `null` means there is nothing to READ, not that the scope is null: a
+ * statement's is worked out from its own path. Call {@link fileCustomerScope}
+ * with `null` either way.
+ */
+export function fileScopeSource(file: FileScopeInput): { collection: string; uid: string } | null {
+  const rule = customerRule(file);
+  if (rule === null || rule === "statements") return null;
+  return file.via ?? fileRoot(file);
 }
 
 /**
@@ -165,18 +176,21 @@ export function fileScopeSource(file: FileScopeInput): { collection: string; uid
  *
  * - A rendered document follows its root. An upload, and an image made from one,
  *   needs `shared_with_customer` too.
- * - 🔴 **Fails closed**: `null` when `source` is missing, is another document, or
- *   names nobody; and for a deleted or failed file.
+ * - A statement is read at the organization it hangs from, whatever `source` is:
+ *   a merge may delete that organization, and what was sent does not change. One
+ *   over a subtree is staff-only.
+ * - 🔴 **Fails closed**: `null` when a `source` it needs is missing, is another
+ *   document, or names nobody; and for a deleted or failed file.
  */
 export function fileCustomerScope(file: FileScopeInput, source: object | null): FileCustomerScope | null {
+  const rule = customerRule(file);
+  if (rule === null) return null;
   const wanted = fileScopeSource(file);
-  if (wanted === null || source === null || Reflect.get(source, "uid") !== wanted.uid) return null;
-  const { customer } = accessOf({ root: fileRoot(file), via: file.via });
-  if (customer === null) return null;
+  const record = wanted === null ? { uid_organization: fileRoot(file).uid } : source;
+  if (record === null || (wanted !== null && Reflect.get(record, "uid") !== wanted.uid)) return null;
 
-  // A statement's node is the organization it hangs from, which is the document read.
-  const access = accessibleToOf(customer, customer === "statements" ? { uid_organization: wanted.uid } : source);
-  const { permission } = ROW_ACCESS[customer];
+  const access = accessibleToOf(rule, record);
+  const { permission } = ROW_ACCESS[rule];
   const node = access.nodes[permission]?.[0] ?? null;
   // Sorted, so recomputing an unchanged scope gives an equal value.
   const contacts = [...access.contacts].sort();
@@ -223,11 +237,10 @@ export const FILE_RETENTION: Readonly<Record<FileRecordKind, FileRetention>> = {
  *
  * - `failed` — it, or an output asked of it, carries a `failure`;
  * - `processing` — a requested output does not exist yet;
- * - `needs_alt` — it is a public image with no alt text;
  * - `stale` — it, or an output, was made from something that has changed since;
  * - `ready` — none of these.
  */
-export type FileStatus = "failed" | "processing" | "needs_alt" | "stale" | "ready";
+export type FileStatus = "failed" | "processing" | "stale" | "ready";
 
 /** What {@link fileStatus} reads off a file. */
 export type FileStatusInput = Pick<FileDoc, "uid" | "path" | "file" | "recipe" | "image" | "failure" | "deleted_at">;
@@ -267,7 +280,6 @@ export function fileStatus(file: FileStatusInput, { outputs, live_source_hash }:
 
   if (file.failure !== null || made.some((output) => output.failure !== null)) return "failed";
   if (made.length < wanted.length) return "processing";
-  if (requested !== null && isPublicFile(file) && file.image?.alt.trim() === "") return "needs_alt";
   if (live_source_hash !== undefined && isSourceHashStale(file.recipe?.source_hash, live_source_hash)) return "stale";
   return made.some((output) => outputIsStale(file, output, cutout)) ? "stale" : "ready";
 }

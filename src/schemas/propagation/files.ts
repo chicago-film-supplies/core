@@ -63,15 +63,16 @@ const fileRules: CollectionRule[] = [
     id: "files:root-to-scope",
     // One rule over four roots, and an endpoint names one collection. A
     // fulfillment is the root whose access reads every one of these fields; an
-    // order reads the first two, an invoice the first, a statement its own uid.
+    // order reads the first two, an invoice the first. A statement reads none: its
+    // node is the organization its own path names.
     source: "fulfillments",
     target: "files",
     mode: "fan-out",
     invariant:
-      "A file's `customer_scope` is a function of the document it hangs from (the order, fulfillment, invoice or organization; for a session's photo, the fulfillment its `via` names), recomputed whole by `fileCustomerScope` and never patched. It is null where no customer reads the root, on an upload nobody shared, on a deleted or failed file, and when the root cannot be read. A merge of two organizations recomputes each file from its root and never repoints one by node, so a statement keeps the organization it was sent to.",
+      "A file's `customer_scope` is a function of the document it hangs from (the order, fulfillment or invoice; for a session's photo, the fulfillment its `via` names), recomputed whole by `fileCustomerScope` and never patched. It is null where no customer reads the root, on an upload nobody shared, on a deleted or failed file, and when the root cannot be read. A statement's comes from its own path alone, never from the organization document, which a merge may delete: it is read at the organization it was sent to, for good, and a statement over a subtree is staff-only because it bills projects its reader may not be granted. A merge of two organizations recomputes each file and never repoints one by node.",
     enforced_by: [SCOPE_FOLLOWS_ROOT, SCOPE_REFUSED],
     fields: [
-      { source: ["counterparty", "uid"], target: ["customer_scope", "node"], transform: "a statement's is its organization's own uid" },
+      { source: ["counterparty", "uid"], target: ["customer_scope", "node"], transform: "a statement's is its own `path[0].uid`" },
       { source: ["initiated_by", "uid"], target: ["customer_scope", "contacts"], transform: "orders and fulfillments only" },
       {
         source: ["destinations", "delivery", "contact", "uid"],
@@ -110,7 +111,7 @@ const fileRules: CollectionRule[] = [
     target: "files",
     mode: "fan-out",
     invariant:
-      "A purge removes the outputs before the record they were made from, so a purge that stops part-way is found and finished by its original. An object in storage goes first, and only when no other record names its key.",
+      "A purge removes the outputs before the record they were made from, so a purge that stops part-way is found and finished by its original. An object in storage goes first, and only when no other record names its key. A kit's linked copy names the same object, so when the photo it follows is purged the copy keeps its `uid_copied_from` and its bytes, and stands alone from then on.",
     transaction: "purge-file",
     fields: [{ source: ["uid"], target: ["uid"], transform: "deleted with the original" }],
   },
@@ -119,7 +120,7 @@ const fileRules: CollectionRule[] = [
 const createFile: TransactionDefinition = {
   id: "create-file",
   description:
-    "Records a stored file: an upload once its bytes are in place, or a document CFS has just rendered. A numbered document (a saved quote, statement or invoice PDF) reserves its number by being created at the uid that contains it. An upload takes its `shared_with_customer` from `settings/files` here and never again.",
+    "Records an original: an upload once its bytes are in place, or a document CFS has just rendered. An output, made from an original by image processing, is not written here but by the transaction that processes it. A numbered document (a saved quote, statement or invoice PDF) reserves its number by being created at the uid that contains it. An upload takes its `shared_with_customer` from `settings/files` here and never again.",
   steps: ["files:root-to-scope"],
 };
 
@@ -138,7 +139,7 @@ const unshareFile: TransactionDefinition = {
 const moveFile: TransactionDefinition = {
   id: "move-file",
   description:
-    "Hangs an upload from another record, with the images made from it. Needs the attach permission of both records.",
+    "Hangs an upload from another record, with the images made from it. Needs the attach permission of both records. Moved to a record no customer reads, it loses `shared_with_customer`; moved off a session, it loses `via`. A session is never the destination: its photos are taken at its press.",
   steps: ["files:root-to-scope", "files:original-to-outputs"],
 };
 
@@ -158,7 +159,7 @@ const restoreFile: TransactionDefinition = {
 const purgeFile: TransactionDefinition = {
   id: "purge-file",
   description:
-    "Removes an upload for good once its days to restore it have passed: its unshared objects, then its outputs, then the record.",
+    "Removes an upload or an image original for good once its days to restore it have passed: the objects no other record names, then its outputs, then the record. A kit's linked copy of it is left as it is.",
   steps: ["purge-file:delete-outputs"],
 };
 

@@ -146,8 +146,9 @@ export const DERIVED_META_KEY = "derived";
  * ordinary shared value, `false` for a homonym.
  *
  * 🔴 **There is no third state.** An absent tag is neither, so the field is
- * reported in `undeclared` and both callers throw (core#116). It read as `true`
- * until 2026-09-18.
+ * reported in `undeclared` and {@link schemaPairFields} throws, for all five schema
+ * pairs (order → invoice, order → fulfillment, purchase → bill, purchase →
+ * receipt, file → linked copy).
  */
 export const PROPAGATE_META_KEY = "propagate";
 /**

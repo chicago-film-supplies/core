@@ -546,3 +546,17 @@ Deno.test("every payable-named transaction states why it has no receivable twin 
   const named = transactions.map((t) => t.id).filter((id) => /purchase/.test(id)).sort();
   assertEquals(named, Object.keys(PAYABLE_TRANSACTION_REASONS).sort());
 });
+
+Deno.test("every projection of a whole custody document carries initiated_by, which decides access", () => {
+  // Each of these writes the custody copy from its initiator's document.
+  const projections = [
+    "create-order:order-to-fulfillment",
+    "update-order:order-to-fulfillment",
+    "reset-fulfillment:rebuild-from-order",
+    "purchase-custody:purchase-to-receipt",
+  ];
+  const carrying = rules
+    .filter((r) => r.fields.some((f) => f.source.join() === "initiated_by" && f.target.join() === "initiated_by"))
+    .map((r) => r.id);
+  assertEquals(new Set<string>(carrying), new Set(projections));
+});

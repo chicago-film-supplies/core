@@ -32305,7 +32305,7 @@
           "kind": "variable",
           "name": "PROPAGATE_META_KEY",
           "declaration": "const PROPAGATE_META_KEY: \"propagate\";",
-          "doc": "The meta key that declares how a shared field propagates — `true` for an\nordinary shared value, `false` for a homonym.\n\n🔴 **There is no third state.** An absent tag is neither, so the field is\nreported in `undeclared` and both callers throw (core#116). It read as `true`\nuntil 2026-09-18."
+          "doc": "The meta key that declares how a shared field propagates — `true` for an\nordinary shared value, `false` for a homonym.\n\n🔴 **There is no third state.** An absent tag is neither, so the field is\nreported in `undeclared` and {@link schemaPairFields} throws, for all five schema\npairs (order → invoice, order → fulfillment, purchase → bill, purchase →\nreceipt, file → linked copy)."
         },
         {
           "kind": "interface",
@@ -33640,14 +33640,14 @@
         {
           "kind": "typeAlias",
           "name": "FileScopeInput",
-          "declaration": "type FileScopeInput = Pick<FileDoc, \"path\" | \"via\" | \"shared_with_customer\" | \"deleted_at\" | \"failure\"> & FileKindInput;",
+          "declaration": "type FileScopeInput = Pick<FileDoc, \"path\" | \"via\" | \"file\" | \"recipe\" | \"shared_with_customer\" | \"deleted_at\" | \"failure\">;",
           "doc": "What {@link fileCustomerScope} and {@link fileScopeSource} read off a file."
         },
         {
           "kind": "typeAlias",
           "name": "FileStatus",
-          "declaration": "type FileStatus = \"failed\" | \"processing\" | \"needs_alt\" | \"stale\" | \"ready\";",
-          "doc": "The state of a file, in the order it is judged:\n\n- `failed` — it, or an output asked of it, carries a `failure`;\n- `processing` — a requested output does not exist yet;\n- `needs_alt` — it is a public image with no alt text;\n- `stale` — it, or an output, was made from something that has changed since;\n- `ready` — none of these."
+          "declaration": "type FileStatus = \"failed\" | \"processing\" | \"stale\" | \"ready\";",
+          "doc": "The state of a file, in the order it is judged:\n\n- `failed` — it, or an output asked of it, carries a `failure`;\n- `processing` — a requested output does not exist yet;\n- `stale` — it, or an output, was made from something that has changed since;\n- `ready` — none of these."
         },
         {
           "kind": "interface",
@@ -33689,7 +33689,7 @@
           "kind": "function",
           "name": "fileCustomerScope",
           "signature": "fileCustomerScope(file: FileScopeInput, source: object | null): FileCustomerScope | null",
-          "doc": "**The one author of a file's `customer_scope`**: who among customers reads it,\nworked out whole from the document {@link fileScopeSource} names. Never patched.\n\nThe rule is {@link accessibleToOf}'s, the one the search index stores, so a\ncustomer reads a file exactly where search shows them its record.\n\n- A rendered document follows its root. An upload, and an image made from one,\n  needs `shared_with_customer` too.\n- 🔴 **Fails closed**: `null` when `source` is missing, is another document, or\n  names nobody; and for a deleted or failed file.",
+          "doc": "**The one author of a file's `customer_scope`**: who among customers reads it,\nworked out whole from the document {@link fileScopeSource} names. Never patched.\n\nThe rule is {@link accessibleToOf}'s, the one the search index stores, so a\ncustomer reads a file exactly where search shows them its record.\n\n- A rendered document follows its root. An upload, and an image made from one,\n  needs `shared_with_customer` too.\n- A statement is read at the organization it hangs from, whatever `source` is:\n  a merge may delete that organization, and what was sent does not change. One\n  over a subtree is staff-only.\n- 🔴 **Fails closed**: `null` when a `source` it needs is missing, is another\n  document, or names nobody; and for a deleted or failed file.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -33737,7 +33737,7 @@
           "kind": "function",
           "name": "fileScopeSource",
           "signature": "fileScopeSource(file: FileScopeInput): typeLiteral | null",
-          "doc": "The document {@link fileCustomerScope} must be handed: the `via` record for a\nsession file, the root otherwise. `null` when this file reaches no customer\nwhatever that document says, so there is nothing to read.",
+          "doc": "The document to read and hand to {@link fileCustomerScope}: the `via` record\nfor a session file, the root otherwise.\n\n⚠️ `null` means there is nothing to READ, not that the scope is null: a\nstatement's is worked out from its own path. Call {@link fileCustomerScope}\nwith `null` either way.",
           "paramTags": [],
           "returnsTag": null
         },

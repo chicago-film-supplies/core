@@ -720,7 +720,7 @@ const purchaseInitiatorRules: CollectionRule[] = [
     target: "purchases",
     mode: "embed",
     invariant:
-      "`initiated_by` is the CONTACT who asked for the purchase, `{ uid, name }`, resolved from the contact when it is stated and refused when it names none. The name is as it was then: a rename does not reach it. It decides who reads the document as themselves, so its custody document copies it and cannot override it, and a contact merge moves it. `null` when nobody recorded it, which matches nobody.",
+      "`initiated_by` is the CONTACT who asked for the purchase, `{ uid, name }`, resolved from the contact when it is stated and refused when it names none. The name is as it was then: a rename does not reach it. It opens nothing: no customer reads a purchase or its receipt. The receipt copies it and cannot override it, and a contact merge moves it. `null` when nobody recorded it, which matches nobody.",
     fields: [
       { source: ["uid"], target: ["initiated_by", "uid"] },
       { source: ["name"], target: ["initiated_by", "name"] },
@@ -862,6 +862,7 @@ const updatePurchaseTransaction: TransactionDefinition = {
   description:
     "Amends a purchase's supplier, date, subject, reference or items, matched by item uid. On a canceled purchase an items or destinations change is refused (400 `ACTION_REFUSED`, `INITIATOR_FIELD_FREEZE.items`), judged at the status the write leaves; a complete one takes it and reopens. A new supplier reaches the receipt, the return card and each bill that has not overridden it; an issued bill Xero holds keeps the one it was sent under, and a movement already journalled keeps the one it was made with. A line may fall below what is received or billed, or be removed (rulings 229, 323): a handled receipt row stays as it stands, flagged, and a purchase below its bills is surfaced. A line's total follows its quantity (ruling 342). On a BUY item the UNIT COST may not change once it has any receipt (ruling 289, `applyLineEdit`'s `unit_cost_locked`), because received units keep the cost they were journalled at; the update fires STOCK_STEPS, since a buy item's pair's delivery_start and its unreceived quantity are inbound supply. A `status` write cancels the purchase (custody ruling 340: there is no Close), refused by `cancelRefusal` once any unit holds live custody or has ended for good (ruling 347); its lines stay, every plan-only inbound booking goes, and its unsettled bills are stripped or voided (billing ruling 264) — fires on: such a bill existing. On a SUBRENT item a receipt carries no cost, so the amount and the hire end stay editable after receipt (a paid extension), and the update fires STOCK_STEPS and the return card, since the hire window is supply. An amend that adds a purchase's FIRST subrent item writes its return card in the same commit, with the card's own default thread, as a create does. Every pushed, unsettled bill named in `query_by_bills` is synced in the same commit (D5) — fires on: an item's shared field, the subject or the supplier changing while such a bill exists — and each bill it changes is re-pushed to Xero after the commit by the ACCPAY edit push.",
   steps: [
+    // ⚠️ Conditional on an update: only when the edit states an initiator that differs.
     "initiator:contact-to-purchases",
     ...STOCK_STEPS,
     ...PURCHASE_CUSTODY_STEPS,
