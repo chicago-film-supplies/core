@@ -573,6 +573,7 @@
     "image.width",
     "path[].collection",
     "path[].uid",
+    "purge_at",
     "query_by_path[]",
     "recipe.closing_balance_cents",
     "recipe.kind",
@@ -609,8 +610,6 @@
     "updated_by.client.client_id",
     "updated_by.client.name",
     "updated_by.uid",
-    "version",
-    "via.collection",
-    "via.uid"
+    "version"
   ]
 }

@@ -216,6 +216,7 @@ export type TransactionId =
   | "move-file"
   | "delete-file"
   | "restore-file"
+  | "request-file-purge"
   | "purge-file";
 
 /**

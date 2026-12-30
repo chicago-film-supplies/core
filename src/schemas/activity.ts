@@ -61,7 +61,7 @@ import {
   type FirestoreTimestampType,
 } from "./common.ts";
 import { chicagoInstant } from "./_datetime.ts";
-import { FILE_ROOTS, FILE_VIAS, fileAccessContract } from "./_file-roots.ts";
+import { FILE_ROOTS } from "./_file-roots.ts";
 import type { FileDoc } from "./file.ts";
 import { PERMISSIONS, type Permission } from "./permissions.ts";
 
@@ -217,40 +217,33 @@ export const ACTIVITY_READ_PERMISSION_BY_COLLECTION: Readonly<
 /** What {@link activityReadPermission} reads: the subject's collection and, for a file, the file. */
 export type ActivityPermissionSubject =
   | { collection: Exclude<ActivitySubjectCollection, "files"> }
-  | { collection: "files"; file: Pick<FileDoc, "path" | "via"> };
+  | { collection: "files"; file: Pick<FileDoc, "path"> };
 
 /**
  * The permission to stamp on a feed row. Every collection has one, except a
  * file, which is read under the record it hangs from ({@link FILE_ROOTS}): a
  * bill's PDF must not show in the feed of somebody who may not read the bill.
  *
- * @throws Error on a file with no root, or a session file with no `via`.
+ * @throws Error on a file with no root.
  */
 export function activityReadPermission(subject: ActivityPermissionSubject): Permission {
   if (subject.collection !== "files") return ACTIVITY_READ_PERMISSION_BY_COLLECTION[subject.collection];
-  const { path, via } = subject.file;
-  const root = path[0];
-  const access = root === undefined || root.collection === "files"
-    ? null
-    : fileAccessContract(root.collection, via?.collection ?? null);
-  if (access === null) throw new Error("a file with no readable root has no feed permission");
-  return access.read;
+  const root = subject.file.path[0];
+  if (root === undefined || root.collection === "files") throw new Error("a file with no root has no feed permission");
+  return FILE_ROOTS[root.collection].access.read;
 }
 
-/** Every permission a file can be read under, by its root or by its session's record. */
-const FILE_READ_PERMISSIONS: readonly Permission[] = [
-  ...Object.values(FILE_ROOTS).flatMap((root) => root.access === null ? [] : [root.access.read]),
-  ...Object.values(FILE_VIAS).map((via) => via.read),
-];
+/** Every permission a file can be read under, by its root. */
+const FILE_READ_PERMISSIONS: readonly Permission[] = Object.values(FILE_ROOTS).map((root) => root.access.read);
 
 /**
  * The DISTINCT permissions a feed row can carry — the universe a client
  * intersects against.
  *
- * 🔴 **30, which is Firestore's `in` cap, so there is none to spare.** The cap
- * binds on the ADMIN first, the only holder of them all. A new subject
- * collection, or a new file root, must share a permission already here, or the
- * feed must page. Derived rather than listed so it cannot disagree with the maps
+ * 🔴 **29, one under Firestore's `in` cap of 30.** The cap binds on the ADMIN
+ * first, the only holder of them all. Once that one is taken, a new subject
+ * collection or file root must share a permission already here, or the feed must
+ * page. Derived rather than listed so it cannot disagree with the maps
  * above; the COUNT is asserted in `tests/activity.test.ts`.
  */
 export const ACTIVITY_FEED_PERMISSIONS: readonly Permission[] = [

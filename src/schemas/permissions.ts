@@ -335,6 +335,9 @@ export const PERMISSIONS = [
   "files.read",
   "files.update",
   "files.delete",
+  // Removes a file already deleted, now instead of at the end of its days to be
+  // restored. Nothing brings it back, so it is its own verb.
+  "files.purge",
 
   "uploads.sign",
 

@@ -601,7 +601,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   files: [
     "computeFilePath",
     "customerMayReadFile",
-    "fileContext",
     "fileCopySharedFields",
     "fileCustomerScope",
     "fileKindOf",

@@ -310,7 +310,7 @@ const updateInboundBookingRules: CollectionRule[] = [
     target: "out-of-service",
     mode: "co-write",
     invariant:
-      "A unit received damaged (`staged_to_damaged`, ruling 80) opens one out-of-service record per step: its id and number are the step's `receive_flag` movement's, its reason `damaged`, its units flagged where the receipt put them (away on an uncounted product), its sources the purchase and the inbound booking, its supplier the purchase's, with its default thread. `damaged_to_staged` cancels the row's open records newest first, whole (or the one `uid_out_of_service` names), and re-opens what it did not undo on a new record under the remainder sub-session, inheriting the oldest consumed record's details and shelf, as the outbound loss undo does (api-cloudrun#1218); a record with resolved units, or one no receipt of this row opened, is a 400. " +
+      "A unit received damaged (`staged_to_damaged`, ruling 80) opens one out-of-service record per step: its id and number are the step's `receive_flag` movement's, its reason `damaged`, its units flagged where the receipt put them (away on an uncounted product), its sources the purchase and the inbound booking, its supplier the purchase's, with its default thread. `damaged_to_staged` cancels the row's open records newest first, whole (or the one `uid_out_of_service` names), and re-opens what it did not undo on a new record under the remainder sub-session, inheriting the oldest consumed record's details and shelf and naming it in `split_from`, as the outbound loss undo does (api-cloudrun#1218); a record with resolved units, or one no receipt of this row opened, is a 400. " +
       "A MARK on a Subrent unit on CFS's shelf (rulings 319, 322) opens its hire's record under the mark's id, beside the standalone movement that flags the unit or sends it away; its undo cancels that record as above. A mark on a BOUGHT line is no step of this lever: it is a standalone record naming the receipt in `found_during` (`ownedMarkOffers`). " +
       "A `damaged` exchange TAKE-BACK (C16, rulings 81-83) is the second writer: received on a `same_trip` exchange line, it first settles X's units received damaged on their own records (`damaged → damaged_settled`), then flags X's clean `held` units in place on a NEW record (a standalone `flag`, sourced to the record and X's hire, its inbound booking and purchase), marks them on the booking (`held → damaged`, `subrent_damaged`) and settles that record (`return_to_supplier`, `damaged → damaged_settled`) in the same commit, so no record is born terminal. Every take-back movement names the exchange line's inbound booking in sources[]; the record never does.",
     enforced_by: [RECEIVE_DAMAGED_RECORD, EXCHANGE_TAKE_BACK],
@@ -322,6 +322,11 @@ const updateInboundBookingRules: CollectionRule[] = [
         source: [],
         target: ["sources"],
         transform: "[{collection:'purchases', uid, label: 'PO-' + number}, {collection:'bookings', uid: booking.uid, label}]",
+      },
+      {
+        source: [],
+        target: ["split_from"],
+        transform: "a partial undo's remainder: [consumed.uid, ...consumed.split_from], of the record it inherits; [] on any other",
       },
     ],
   },

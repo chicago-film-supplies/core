@@ -1735,7 +1735,6 @@ export {
   FilePathNode,
   FileRecipeSchema,
   FileSchema,
-  FileVia,
   IMAGE_BACKGROUNDS,
   IMAGE_DIGITAL_SOURCE_TYPES,
   IMAGE_DISPLAY_SOURCES,
@@ -1764,7 +1763,6 @@ export {
   type FileRecipeKind,
   type FileRootNode,
   type FileSelfNode,
-  type FileViaType,
   type ImageBackground,
   type ImageDigitalSourceType,
   type ImageDisplaySource,
@@ -1783,18 +1781,16 @@ export {
 } from "./file.ts";
 
 export {
+  FILE_RETENTION,
   FILE_ROOT_COLLECTIONS,
   FILE_ROOTS,
-  FILE_VIA_COLLECTIONS,
-  FILE_VIAS,
-  fileAccessContract,
   type FileAccessContract,
   type FileOriginalKind,
   type FileOutputKind,
   type FileRecordKind,
+  type FileRetention,
   type FileRootCollection,
   type FileRootContract,
-  type FileViaCollection,
 } from "./_file-roots.ts";
 
 export {

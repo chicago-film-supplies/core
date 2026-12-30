@@ -491,6 +491,19 @@ export interface OutOfService {
   found_during: FoundDuringType | null;
   /** Flat query key for {@link found_during}: its `"<collection>:<uid>"`, or `null`. */
   query_by_found_during: string | null;
+  /**
+   * The record these units were split from, then the ones IT was split from;
+   * `[]` for a record that is no split. A split is one record's units going to a
+   * new one: a reason edit, a change of owner, or what a partial undo leaves out
+   * of service. Two records opened by one mark, one per owner, are not a split.
+   *
+   * It is what finds the units' files: a photo stays on the record it was added
+   * to, so a reader asks for `[uid, ...split_from]`, as `Organization.merged_from`
+   * is read. Nothing is copied or moved.
+   *
+   * Stated by the writer that opens the record, and never changed after.
+   */
+  split_from: string[];
   crms_id?: number | null;
   crms_stock_level_id?: number | null;
   stores: OOSStore[];
@@ -638,6 +651,7 @@ export const OutOfServiceSchema: z.ZodType<OutOfService> = z.strictObject({
   // Required-nullable: A11 stamps `null` on every stored record.
   found_during: FoundDuring.nullable(),
   query_by_found_during: z.string().nullable(),
+  split_from: z.array(OutOfServiceId),
   crms_id: z.int().nullable().optional(),
   crms_stock_level_id: z.int().nullable().optional(),
   stores: z.array(OOSStoreSchema).meta({ label: "Store" }),
@@ -671,6 +685,9 @@ export const OutOfServiceSchema: z.ZodType<OutOfService> = z.strictObject({
       path: ["uid_product"],
       message: "uid_product must mirror product.uid",
     });
+  }
+  if (doc.split_from.includes(doc.uid)) {
+    ctx.addIssue({ code: "custom", path: ["split_from"], message: `a record cannot be split from itself (${doc.uid})` });
   }
   const found = foundDuringKey(doc.found_during);
   if (doc.query_by_found_during !== found) {

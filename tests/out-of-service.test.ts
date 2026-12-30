@@ -42,6 +42,7 @@ const validOOS = {
   path_source_item: null,
   found_during: null,
   query_by_found_during: null,
+  split_from: [],
   stores: [],
   query_by_uid_store: [],
   query_by_uid_location: [],
@@ -379,6 +380,16 @@ const ORDER = "testorder10000000000";
 const PO101 = "testpurch10100000000";
 const PO102 = "testpurch10200000000";
 const hireOf = (purchase: string) => ({ uid_booking: `${purchase}:${PROD}:${LEG}`, path_source_item: [LEG, PROD] });
+
+Deno.test("OutOfServiceSchema: split_from is always stated, takes either form of record id, and never names the record itself", () => {
+  const { split_from: _s, ...absent } = validOOS;
+  assertEquals(issuePaths(absent), ["split_from"]);
+  // A mark's record is named by its movement, so a split of a split names both forms.
+  const marked = `8f14e45f-ceea-467f-a8c1-0123456789ab|mark_damaged|${validOOS.uid_product}`;
+  assertEquals(issuePaths({ ...validOOS, split_from: [marked, "splitOriginal0000001"] }), []);
+  assertEquals(issuePaths({ ...validOOS, split_from: ["not an id"] }), ["split_from.0"]);
+  assertEquals(issuePaths({ ...validOOS, split_from: [marked, validOOS.uid] }), ["split_from"]);
+});
 
 Deno.test("OutOfServiceSchema: found_during is required-nullable, mirrored, and never a document sources[] names", () => {
   const found = { source: { collection: "orders", uid: ORDER }, path_source_item: [LEG, PROD] };

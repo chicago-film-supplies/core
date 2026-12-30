@@ -127,6 +127,7 @@ const createOutOfServiceRules: CollectionRule[] = [
       { source: [], target: ["reason"] },
       { source: [], target: ["quantity"] },
       { source: [], target: ["dates", "start"] },
+      { source: [], target: ["split_from"], transform: "[]: a record somebody creates is no split" },
     ],
   },
   {
@@ -303,7 +304,7 @@ const updateOutOfServiceRules: CollectionRule[] = [
     target: "out-of-service",
     mode: "co-write",
     invariant:
-      "A `reason` edit on a record with 0 < flagged < quantity SPLITS it: only the units still flagged on a shelf take the new reason, and everything else stays on the ORIGINAL under the old reason as history. The original keeps its uid and its non-flagged units (its quantity falls by the flagged count and its flagged bucket empties); a SIBLING is minted for the flagged units, its uid and number those of the ONE flag movement that re-describes them, and that flag names [sibling, original] in sources[] — the first record receives and the rest give, so a shelf is attributed to the sibling and taken from the original. With flagged equal to quantity the edit stays in place on one record; with none flagged it is refused (no unit is on a shelf to re-describe). A splitting reason edit must come alone in its save.",
+      "A `reason` edit on a record with 0 < flagged < quantity SPLITS it: only the units still flagged on a shelf take the new reason, and everything else stays on the ORIGINAL under the old reason as history. The original keeps its uid and its non-flagged units (its quantity falls by the flagged count and its flagged bucket empties); a SIBLING is minted for the flagged units, its uid and number those of the ONE flag movement that re-describes them, and that flag names [sibling, original] in sources[] — the first record receives and the rest give, so a shelf is attributed to the sibling and taken from the original. With flagged equal to quantity the edit stays in place on one record; with none flagged it is refused (no unit is on a shelf to re-describe). A splitting reason edit must come alone in its save. A change of OWNER splits the same way (`hire-custody:owner-to-bookings`): the open units go to the sibling and the resolved ones stay. Either sibling names what it came from in `split_from`, which is how it still shows the original's photos.",
     enforced_by: [OOS_SPLIT_STANDALONE],
     transaction: "update-out-of-service-record",
     fields: [
@@ -327,6 +328,11 @@ const updateOutOfServiceRules: CollectionRule[] = [
         source: ["reason"],
         target: ["reason"],
         transform: "the sibling takes the new reason; the original keeps the old one",
+      },
+      {
+        source: ["uid"],
+        target: ["split_from"],
+        transform: "[original.uid, ...original.split_from] on the sibling, unchanged on the original",
       },
       {
         source: ["uid"],
@@ -486,6 +492,11 @@ const reclassifyOutOfServiceRules: CollectionRule[] = [
         source: ["reason"],
         target: ["reason"],
         transform: "the sibling takes the new reason; the original keeps the old one",
+      },
+      {
+        source: ["uid"],
+        target: ["split_from"],
+        transform: "[original.uid, ...original.split_from] on the sibling, unchanged on the original",
       },
       {
         source: ["uid"],

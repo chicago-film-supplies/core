@@ -17,15 +17,11 @@ import { ActorRef, type ActorRefType, type FirestoreTimestampType, TimestampFiel
 /**
  * Where an upload a customer may be shown can happen. Uploads anywhere else
  * never reach a customer, so they have no default to set.
- *
- * `fulfillment_sessions` is a photo taken at a Check In or Check Out press on a
- * fulfillment; the others hang from the document itself.
  */
-export const FILE_SHARE_CONTEXTS: readonly ["orders", "fulfillments", "invoices", "fulfillment_sessions"] = [
+export const FILE_SHARE_CONTEXTS: readonly ["orders", "fulfillments", "invoices"] = [
   "orders",
   "fulfillments",
   "invoices",
-  "fulfillment_sessions",
 ];
 /** One of {@link FILE_SHARE_CONTEXTS}. */
 export type FileShareContext = typeof FILE_SHARE_CONTEXTS[number];
@@ -33,12 +29,11 @@ export type FileShareContext = typeof FILE_SHARE_CONTEXTS[number];
 /** Per {@link FileShareContext}, whether an upload there starts out shared. */
 export type FileShareDefaults = Record<FileShareContext, boolean>;
 
-/** What applies until an operator saves the setting: delivery and collection photos are shared, nothing else is. */
+/** What applies until an operator saves the setting: nothing is shared until somebody shares it. */
 export const INITIAL_FILE_SHARE_DEFAULTS: Readonly<FileShareDefaults> = {
   orders: false,
   fulfillments: false,
   invoices: false,
-  fulfillment_sessions: true,
 };
 
 /** Zod schema for {@link FileShareDefaults}. The key set is closed: a missing context is refused. */
@@ -46,7 +41,6 @@ export const FileShareDefaultsSchema: z.ZodType<FileShareDefaults> = z.strictObj
   orders: z.boolean(),
   fulfillments: z.boolean(),
   invoices: z.boolean(),
-  fulfillment_sessions: z.boolean(),
 });
 
 /** The file settings singleton (`settings/files`). */

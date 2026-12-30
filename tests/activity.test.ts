@@ -19,13 +19,12 @@ import {
   activityReadPermission,
   ActivitySubjectCollectionEnum,
   FILE_ROOTS,
-  FILE_VIAS,
   type FileDoc,
   PERMISSIONS,
   type Permission,
   schemas,
 } from "../src/schemas/mod.ts";
-import { SESSION, upload } from "./helpers/file.ts";
+import { upload } from "./helpers/file.ts";
 import { fid } from "./helpers/ids.ts";
 
 /** The feed's own vocabulary, read off the enum rather than restated here. */
@@ -115,18 +114,17 @@ Deno.test("no booking collection is a feed subject: a booking names no actor (ru
   assertEquals(FEED_COLLECTIONS.some((c: string) => c === "bookings"), false);
 });
 
-Deno.test("the feed stamps 30 DISTINCT permissions, exactly Firestore's `in` cap", () => {
+Deno.test("the feed stamps 29 DISTINCT permissions, one under Firestore's `in` cap of 30", () => {
   // 🔴 The number is asserted, not commented, because it is what has to stay
   // within the cap — and the cap binds on the ADMIN first, so the feed breaks for
-  // the most privileged user. There is none to spare: the next collection or file
+  // the most privileged user. There is one to spare: past it, a collection or file
   // root on a NEW permission must share one, or the feed must page.
   //
   // 30 collections of their own give 29 (`templates` and `template-components`
-  // share `templates.read`). A file adds `bookings.read`, for a session photo
-  // whose press was made on a booking; its other roots share a permission here.
+  // share `templates.read`). A file adds none: every root's permission is here already.
   assertEquals(ALL_COLLECTIONS.length, 31, "feed collections");
   assertEquals(new Set(Object.values(ACTIVITY_READ_PERMISSION_BY_COLLECTION)).size, 29);
-  assertEquals(ACTIVITY_FEED_PERMISSIONS.length, 30, "distinct feed permissions");
+  assertEquals(ACTIVITY_FEED_PERMISSIONS.length, 29, "distinct feed permissions");
   assertEquals(
     ACTIVITY_FEED_PERMISSIONS.length <= 30,
     true,
@@ -134,21 +132,18 @@ Deno.test("the feed stamps 30 DISTINCT permissions, exactly Firestore's `in` cap
   );
 });
 
-Deno.test("a file's feed row is read under its root, and a session file's under its via", () => {
+Deno.test("a file's feed row is read under its root", () => {
   const stamp = (file: FileDoc) => activityReadPermission({ collection: "files", file });
   assertEquals(stamp(upload({ collection: "purchase-bills", uid: fid("bill") })), "bills.read");
-  const session = { collection: "movement-sessions", uid: SESSION } as const;
-  assertEquals(stamp(upload(session, { via: { collection: "purchase-receipts", uid: fid("r") } })), "receipts.read");
-  assertThrows(() => stamp(upload(session)), Error, "no readable root");
+  assertEquals(stamp(upload({ collection: "fulfillments", uid: fid("f") })), "fulfillment.read");
+  assertThrows(() => stamp({ ...upload({ collection: "orders", uid: fid("o") }), path: [] }), Error, "no root");
   assertEquals(activityReadPermission({ collection: "orders" }), "orders.read");
 });
 
 Deno.test("no file can stamp a permission the client never asks for", () => {
   const askable = new Set<Permission>(ACTIVITY_FEED_PERMISSIONS);
   for (const [root, { access }] of Object.entries(FILE_ROOTS)) {
-    for (const read of access === null ? Object.values(FILE_VIAS).map((via) => via.read) : [access.read]) {
-      assertEquals(askable.has(read), true, `${root}: ${read}`);
-    }
+    assertEquals(askable.has(access.read), true, `${root}: ${access.read}`);
   }
 });
 

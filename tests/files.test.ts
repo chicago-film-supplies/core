@@ -9,7 +9,6 @@ import {
   type FileRootNode,
   FILE_ROOT_COLLECTIONS,
   FILE_ROOTS,
-  FILE_VIA_COLLECTIONS,
   FileSchema,
   fileKindOf,
   NUMBERED_FILE_KINDS,
@@ -24,7 +23,6 @@ import {
   computeFilePath,
   customerMayReadFile,
   FILE_RETENTION,
-  fileContext,
   fileCopySharedFields,
   fileCustomerScope,
   fileParent,
@@ -55,13 +53,11 @@ import {
   uploadedPhoto,
 } from "./helpers/file.ts";
 import { fid, legUid } from "./helpers/ids.ts";
-import { mockTimestamp } from "./helpers/timestamp.ts";
+import { mockTimestamp, tsAt } from "./helpers/timestamp.ts";
 
 const ORDER: FileRootNode = { collection: "orders", uid: fid("order") };
 const FULFILLMENT: FileRootNode = { collection: "fulfillments", uid: fid("fulfil") };
 const RECORD: FileRootNode = { collection: "out-of-service", uid: fid("oos") };
-const SESSION_ROOT: FileRootNode = { collection: "movement-sessions", uid: SESSION };
-const VIA_FULFILLMENT = { collection: "fulfillments", uid: fid("fulfil") } as const;
 
 /** The paths a file is refused at, sorted; `[]` when it is legal. */
 function refusedAt(file: unknown): string[] {
@@ -179,31 +175,14 @@ Deno.test("FileSchema: a chain is a record, an original and at most one output",
 });
 
 Deno.test("FileSchema: each path node takes its own collection's id", () => {
-  legal(upload(SESSION_ROOT, { via: VIA_FULFILLMENT }), "a session is a uuid");
   const loss = `${SESSION}|mark_damaged|${fid("order")}:${fid("product")}:${legUid("leg")}`;
   legal(upload({ collection: "out-of-service", uid: loss }), "a loss record's movement id");
   legal(upload({ collection: "cards", uid: `${fid("order")}:${legUid("leg")}:start` }), "an event card's id");
 
-  refused(upload({ collection: "movement-sessions", uid: fid("s") }, { via: VIA_FULFILLMENT }), "path.0.uid", "an auto-id session");
+  const pressed = upload(FULFILLMENT);
+  assert(refusedAt({ ...pressed, path: [{ collection: "movement-sessions", uid: SESSION }, pressed.path[1]] }).includes("path.0.collection"), "a press is no record");
   refused(upload({ collection: "purchases", uid: SESSION }), "path.0.uid", "a uuid purchase");
   refused(upload({ collection: "purchases", uid: loss }), "path.0.uid", "a movement id on a purchase");
-});
-
-Deno.test("FileSchema: via is on session files, and required there", () => {
-  refused(upload(SESSION_ROOT), "via", "a session file with no via");
-  refused(upload(ORDER, { via: VIA_FULFILLMENT }), "via", "a via on an order's file");
-  for (const collection of FILE_VIA_COLLECTIONS) {
-    const uid = {
-      "fulfillments": fid("v"),
-      "purchase-receipts": fid("v"),
-      "bookings": `${fid("order")}:${fid("product")}:${legUid("leg")}`,
-      "out-of-service": fid("v"),
-      "transactions": `${SESSION}|check_out|${fid("product")}`,
-    }[collection];
-    legal(upload(SESSION_ROOT, { via: { collection, uid } }), collection);
-  }
-  refused({ ...upload(SESSION_ROOT), via: { collection: "bookings", uid: fid("v") } }, "via.uid", "a booking's id is composite");
-  refused({ ...upload(SESSION_ROOT), via: { collection: "orders", uid: fid("v") } }, "via.collection", "no press is made on an order");
 });
 
 // ── Numbered uids ───────────────────────────────────────────────────
@@ -270,10 +249,8 @@ Deno.test("FileSchema: a recipe's file is stored under its own kind of key", () 
 
 Deno.test("FileSchema: a root takes only the kinds its contract lists", () => {
   for (const collection of FILE_ROOT_COLLECTIONS) {
-    const root = collection === "movement-sessions" ? SESSION_ROOT : { collection, uid: fid("root") };
-    const via = collection === "movement-sessions" ? VIA_FULFILLMENT : null;
     const accepts = FILE_ROOTS[collection].kinds.includes("upload");
-    assertEquals(refusedAt(upload(root, { via })), accepts ? [] : ["path.0"], collection);
+    assertEquals(refusedAt(upload({ collection, uid: fid("root") })), accepts ? [] : ["path.0"], collection);
     assertEquals(rootAcceptsFile(collection, "upload"), accepts, collection);
   }
   assertEquals(rootAcceptsFile("orders", "remove_background"), false, "an output hangs from a file");
@@ -419,7 +396,19 @@ Deno.test("fileCustomerScope: each customer-readable root gives the scope search
   const people = [INITIATOR, DELIVERY, COLLECTION].sort();
   const photoOf = { permission: "fulfillment.read" as const, node: NODE, all_nodes: [], contacts: people };
   assertEquals(read(uploadedPhoto(FULFILLMENT, { shared_with_customer: true })), photoOf);
-  assertEquals(read(uploadedPhoto(SESSION_ROOT, { via: VIA_FULFILLMENT, shared_with_customer: true })), photoOf);
+
+  // Whoever may read the record may see its uploads, once shared and not before.
+  for (const collection of FILE_ROOT_COLLECTIONS) {
+    if (!FILE_ROOTS[collection].kinds.includes("upload")) continue;
+    const root = { collection, uid: fid("root") };
+    const readers: Partial<Record<typeof collection, FileDoc["customer_scope"]>> = {
+      orders: { permission: "orders.read", node: NODE, all_nodes: [], contacts: [INITIATOR] },
+      fulfillments: photoOf,
+      invoices: { permission: "invoices.read", node: NODE, all_nodes: [], contacts: [] },
+    };
+    assertEquals(read(upload(root, { shared_with_customer: true })), readers[collection] ?? null, `${collection}, shared`);
+    assertEquals(read(upload(root)), null, `${collection}, not shared`);
+  }
 
   // The same answer the index stores, bar the staff's global value.
   for (const key of ["orders", "fulfillments", "invoices"] as const) {
@@ -556,15 +545,11 @@ Deno.test("fileCustomerScope: fails closed", () => {
 Deno.test("fileCustomerScope: no customer reads a file under any other root, shared or not", () => {
   const customer = new Set(["orders", "fulfillments", "invoices", "organizations"]);
   for (const collection of FILE_ROOT_COLLECTIONS) {
-    if (customer.has(collection) || collection === "movement-sessions") continue;
+    if (customer.has(collection)) continue;
     const file = upload({ collection, uid: fid("root") }, { shared_with_customer: true });
     assertEquals(fileScopeSource(file), null, collection);
     assertEquals(fileCustomerScope(file, record(fid("root"))), null, collection);
     assert(refusedAt(file).includes("shared_with_customer"), `${collection} refuses the share itself`);
-  }
-  for (const collection of FILE_VIA_COLLECTIONS) {
-    const file = upload(SESSION_ROOT, { via: { collection, uid: fid("fulfil") }, shared_with_customer: true });
-    assertEquals(fileScopeSource(file), collection === "fulfillments" ? VIA_FULFILLMENT : null, collection);
   }
 });
 
@@ -632,39 +617,28 @@ Deno.test("accessibleToValue: a malformed document keeps only what can be read",
 
 // ── Permissions, share defaults, retention ──────────────────────────
 
-Deno.test("filePermissions: the root's, or the via record's on a session file", () => {
-  assertEquals(filePermissions(fileContext(upload(RECORD))), { read: "outOfService.read", attach: "outOfService.update" });
-  const via = (collection: typeof FILE_VIA_COLLECTIONS[number]) =>
-    filePermissions({ root: { collection: "movement-sessions" }, via: { collection } });
-  // An out-of-service press CREATES its record, so it attaches under create.
-  assertEquals(via("out-of-service"), { read: "outOfService.read", attach: "outOfService.create" });
-  assertEquals(via("bookings"), { read: "bookings.read", attach: "bookings.update" });
-  assertThrows(() => filePermissions({ root: { collection: "movement-sessions" }, via: null }), Error, "must name the record");
+Deno.test("filePermissions: the root's", () => {
+  assertEquals(filePermissions(fileRoot(upload(RECORD))), { read: "outOfService.read", attach: "outOfService.update" });
   // A saved statement shows a balance, so reading the organization is not enough.
-  assertEquals(filePermissions({ root: { collection: "organizations" }, via: null }).read, "invoices.read");
+  assertEquals(filePermissions({ collection: "organizations" }).read, "invoices.read");
 });
 
 Deno.test("the files permissions: the machine's push is not the collection's update", () => {
   const catalog: readonly string[] = PERMISSIONS;
-  for (const p of ["files.read", "files.create", "files.update", "files.delete", "fileStorage.push"]) {
+  for (const p of ["files.read", "files.create", "files.update", "files.delete", "files.purge", "fileStorage.push"]) {
     assert(catalog.includes(p), p);
   }
 });
 
 Deno.test("fileShareContext: a default exists exactly where a customer can be shown an upload", () => {
   for (const collection of FILE_ROOT_COLLECTIONS) {
-    if (collection === "movement-sessions") continue;
     const { kinds, access } = FILE_ROOTS[collection];
-    const shareable = kinds.includes("upload") && access?.customer != null;
-    assertEquals(fileShareContext({ root: { collection }, via: null }) !== null, shareable, collection);
-  }
-  for (const collection of FILE_VIA_COLLECTIONS) {
-    const context = fileShareContext({ root: { collection: "movement-sessions" }, via: { collection } });
-    assertEquals(context, collection === "fulfillments" ? "fulfillment_sessions" : null, collection);
+    const shareable = kinds.includes("upload") && access.customer !== null;
+    assertEquals(fileShareContext({ collection }) !== null, shareable, collection);
   }
 });
 
-Deno.test("settings/files: closed keys, and delivery photos are what starts out shared", () => {
+Deno.test("settings/files: closed keys, and nothing starts out shared", () => {
   const settings = {
     uid: "files",
     share_with_customer_by_default: { ...INITIAL_FILE_SHARE_DEFAULTS },
@@ -680,7 +654,8 @@ Deno.test("settings/files: closed keys, and delivery photos are what starts out 
   assertEquals(accepts({ share_with_customer_by_default: missing }), false, "a missing context");
   assertEquals(accepts({ share_with_customer_by_default: { ...INITIAL_FILE_SHARE_DEFAULTS, cards: true } }), false, "an extra one");
   assertEquals(accepts({ uid: "billing" }), false);
-  assertEquals(Object.entries(INITIAL_FILE_SHARE_DEFAULTS).filter(([, on]) => on).map(([k]) => k), ["fulfillment_sessions"]);
+  assertEquals(Object.entries(INITIAL_FILE_SHARE_DEFAULTS).filter(([, on]) => on).map(([k]) => k), []);
+  assertEquals(accepts({ share_with_customer_by_default: { ...INITIAL_FILE_SHARE_DEFAULTS, fulfillment_sessions: true } }), false, "a press is no place to share from");
   const { version: _version, ...unversioned } = settings;
   assertEquals(UpdateFileSettingsInputSchema.safeParse(unversioned).success, false, "an edit states its version");
 });
@@ -692,8 +667,41 @@ Deno.test("FILE_RETENTION: a numbered file is never purged, so its uid is never 
 
 Deno.test("FileSchema: deleted_by names who only when there was a delete", () => {
   refused(upload(RECORD, { deleted_by: ACTOR }), "deleted_by", "nobody deleted it");
-  legal(upload(RECORD, { deleted_by: ACTOR, deleted_at: mockTimestamp }));
-  legal(upload(RECORD, { deleted_at: mockTimestamp }), "deleted, and nobody recorded who");
+  const deleted = { deleted_at: mockTimestamp, purge_at: mockTimestamp };
+  legal(upload(RECORD, { ...deleted, deleted_by: ACTOR }));
+  legal(upload(RECORD, deleted), "deleted, and nobody recorded who");
+});
+
+Deno.test("FileSchema: purge_at is on a deleted file that is purged, and on no other", () => {
+  const deleted_at = mockTimestamp;
+  const purge_at = tsAt({ seconds: 1_800_000_000 });
+  const evidence = uploadedPhoto(RECORD);
+  // Written out by hand: a kind added to FILE_RETENTION must be decided here too.
+  const purged = [upload(RECORD), evidence, productPhoto()];
+  const never = [
+    numbered("quote"),
+    numbered("statement"),
+    numbered("invoice"),
+    crmsQuote(),
+    packingList(),
+    // An output goes with its original, whose date is the one to read.
+    cutoutOf(evidence),
+    cropOf(evidence, null),
+  ];
+  assertEquals(new Set([...purged, ...never].map(fileKindOf)), new Set(Object.keys(FILE_RETENTION)), "every kind is covered");
+  for (const file of purged) {
+    const kind = fileKindOf(file);
+    legal({ ...file, deleted_at, purge_at }, kind);
+    refused({ ...file, deleted_at }, "purge_at", `a deleted ${kind} that nothing would ever remove`);
+    refused({ ...file, purge_at }, "purge_at", `a ${kind} nobody deleted`);
+  }
+  for (const file of never) {
+    const kind = fileKindOf(file);
+    legal({ ...file, deleted_at }, kind);
+    refused({ ...file, deleted_at, purge_at }, "purge_at", `a ${kind} is never purged by itself`);
+  }
+  const { purge_at: _gone, ...unstated } = upload(RECORD);
+  refused(unstated, "purge_at", "missing");
 });
 
 // ── Status ──────────────────────────────────────────────────────────

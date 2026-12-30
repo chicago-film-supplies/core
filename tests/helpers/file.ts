@@ -84,7 +84,6 @@ function build(uid: string, parent: FileRootNode | FileDoc, parts: Parts & Pick<
   return {
     uid,
     ...computeFilePath({ uid }, parent),
-    via: null,
     filename: "file.pdf",
     recipe: null,
     image: null,
@@ -97,6 +96,7 @@ function build(uid: string, parent: FileRootNode | FileDoc, parts: Parts & Pick<
     updated_by: ACTOR,
     deleted_at: null,
     deleted_by: null,
+    purge_at: null,
     created_at: mockTimestamp,
     updated_at: mockTimestamp,
     ...parts,

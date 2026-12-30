@@ -69,7 +69,7 @@ const FEED_ROWS_FOLLOW: EnforcementRef = {
 
 const FEED_PERMISSION: EnforcementRef = {
   kind: "test",
-  ref: "core/tests/activity.test.ts::a file's feed row is read under its root, and a session file's under its via",
+  ref: "core/tests/activity.test.ts::a file's feed row is read under its root",
   clause: "the permission a row about a file is given. Does NOT cover that a stored row follows a move.",
   gates: true,
 };
@@ -85,7 +85,7 @@ const fileRules: CollectionRule[] = [
     target: "files",
     mode: "fan-out",
     invariant:
-      "A file's `customer_scope` is a function of the document it hangs from (the order, fulfillment or invoice; for a session's photo, the fulfillment its `via` names), recomputed whole by `fileCustomerScope` and never patched. It is null where no customer reads the root, on an upload nobody shared, on a deleted or failed file, and when the root cannot be read. A statement's comes from its own path alone, never from the organization document, which a merge may delete: it is read at the organization it was sent to, for good. Its recipe also lists every organization it counts (`uid_organizations`, frozen when it was rendered), and whoever may read invoices at ALL of them reads it too, having seen every invoice on it; `all_nodes` is that list, or empty when it grants nothing more. An empty `all_nodes` opens nothing. A merge of two organizations recomputes each file and never repoints one by node.",
+      "A file's `customer_scope` is a function of the document it hangs from (the order, fulfillment or invoice), recomputed whole by `fileCustomerScope` and never patched. It is null where no customer reads the root, on an upload nobody shared, on a deleted or failed file, and when the root cannot be read. A statement's comes from its own path alone, never from the organization document, which a merge may delete: it is read at the organization it was sent to, for good. Its recipe also lists every organization it counts (`uid_organizations`, frozen when it was rendered), and whoever may read invoices at ALL of them reads it too, having seen every invoice on it; `all_nodes` is that list, or empty when it grants nothing more. An empty `all_nodes` opens nothing. A merge of two organizations recomputes each file and never repoints one by node.",
     enforced_by: [SCOPE_FOLLOWS_ROOT, SCOPE_REFUSED],
     fields: [
       { source: ["counterparty", "uid"], target: ["customer_scope", "node"], transform: "a statement's is its own `path[0].uid`" },
@@ -110,13 +110,12 @@ const fileRules: CollectionRule[] = [
     target: "files",
     mode: "fan-out",
     invariant:
-      "A file made from another hangs from it, so whatever says where the original belongs and who sees it holds for its outputs too: its root, its `via`, whether it is shared, its scope and whether it is deleted. The outputs are found by one `array-contains` on `query_by_path`, outside the transaction.",
+      "A file made from another hangs from it, so whatever says where the original belongs and who sees it holds for its outputs too: its root, whether it is shared, its scope and whether it is deleted. `purge_at` does not follow: an output goes with its original, so the original's date is the only one. The outputs are found by one `array-contains` on `query_by_path`, outside the transaction.",
     enforced_by: [OUTPUT_PATH],
     fields: [
       { source: ["path"], target: ["path"], transform: "computeFilePath: the original's path, then the output" },
       { source: ["query_by_path"], target: ["query_by_path"], transform: "path, each node as collection:uid" },
       { source: ["root_collection"], target: ["root_collection"], transform: "`path[0].collection`" },
-      { source: ["via"], target: ["via"] },
       { source: ["shared_with_customer"], target: ["shared_with_customer"] },
       { source: ["customer_scope"], target: ["customer_scope"] },
       { source: ["deleted_at"], target: ["deleted_at"] },
@@ -169,32 +168,39 @@ const unshareFile: TransactionDefinition = {
 const moveFile: TransactionDefinition = {
   id: "move-file",
   description:
-    "Hangs an upload from another record, with the images made from it. Needs the attach permission of both records. Moved to a record no customer reads, it loses `shared_with_customer`; moved off a session, it loses `via`. A session is never the destination: its photos are taken at its press.",
+    "Hangs an upload from another record, with the images made from it. Needs the attach permission of both records. Moved to a record no customer reads, it loses `shared_with_customer`.",
   steps: ["files:root-to-scope", "files:original-to-outputs", "files:root-to-feed-permission"],
 };
 
 const deleteFile: TransactionDefinition = {
   id: "delete-file",
   description:
-    "Soft-deletes a file and the images made from it, which clears who among customers may read them. What happens next is its kind's retention rule (`FILE_RETENTION`).",
+    "Soft-deletes a file and the images made from it, which clears who among customers may read them. What happens next is its kind's retention rule (`FILE_RETENTION`): a file that is purged takes its `purge_at` here, at the end of its days to be restored.",
   steps: ["files:root-to-scope", "files:original-to-outputs"],
 };
 
 const restoreFile: TransactionDefinition = {
   id: "restore-file",
-  description: "Undoes a soft delete, working out who may read the file from its record as it is now.",
+  description: "Undoes a soft delete and clears `purge_at`, working out who may read the file from its record as it is now.",
   steps: ["files:root-to-scope", "files:original-to-outputs"],
+};
+
+const requestFilePurge: TransactionDefinition = {
+  id: "request-file-purge",
+  description:
+    "Moves a deleted file's `purge_at` to now, so it can no longer be restored and `purge-file` removes it next instead of at the end of its days. Only the file itself is written: its outputs were deleted with it, and go when it does.",
+  steps: [],
 };
 
 const purgeFile: TransactionDefinition = {
   id: "purge-file",
   description:
-    "Removes an upload or an image original for good once its days to restore it have passed: the objects no other record names, then its outputs, then the record. A kit's linked copy of it is left as it is.",
+    "Removes an upload or an image original for good once its `purge_at` has passed: the objects no other record names, then its outputs, then the record. A kit's linked copy of it is left as it is.",
   steps: ["purge-file:delete-outputs"],
 };
 
 /** Everything `propagation/files.ts` contributes to the catalog. */
 export const files: PropagationModule = {
   rules: fileRules,
-  transactions: [createFile, shareFile, unshareFile, moveFile, deleteFile, restoreFile, purgeFile],
+  transactions: [createFile, shareFile, unshareFile, moveFile, deleteFile, restoreFile, requestFilePurge, purgeFile],
 };

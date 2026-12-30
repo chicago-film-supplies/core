@@ -330,8 +330,8 @@ For the full Zod 4 API reference, read `.claude/zod-llms.txt` (auto-fetched from
   `src/schemas/_file-roots.ts` is the one table of what each root accepts and who reaches it;
   `src/utils/files.ts` holds the authors (`computeFilePath`, `fileCustomerScope`). ⚠️ Every field
   needs a `propagate` tag: a kit's linked copy merges `files` against `files`
-  (`fileCopySharedFields`), and an untagged field throws. ⚠️ A new root on a NEW read permission
-  breaks the activity feed, which stamps exactly Firestore's `in` cap of 30.
+  (`fileCopySharedFields`), and an untagged field throws. ⚠️ The activity feed stamps every root's
+  read permission, 29 of the 30 Firestore's `in` allows, so a second root on a NEW one breaks it.
 - `src/schemas/mod.ts` — the `@cfs/core/schemas` barrel. ⚠️ **It lists its exports
   EXPLICITLY**, so a new symbol in `schemas/common.ts` (or any other schema file) is NOT reachable as
   `@cfs/core/schemas` until you add it there by hand. This line used to read *"re-exports

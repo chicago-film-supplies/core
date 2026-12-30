@@ -39,11 +39,9 @@
  */
 import { z } from "zod";
 import {
-  BookingId,
   CardId,
   FileId,
   FirestoreId,
-  MovementId,
   NUMBERED_FILE_KINDS,
   type NumberedFileKind,
   OutOfServiceId,
@@ -58,14 +56,13 @@ import {
   TimestampFields,
 } from "./common.ts";
 import {
+  FILE_RETENTION,
   FILE_ROOT_COLLECTIONS,
   FILE_ROOTS,
-  fileAccessContract,
   type FileOriginalKind,
   type FileOutputKind,
   type FileRecordKind,
   type FileRootCollection,
-  type FileViaCollection,
 } from "./_file-roots.ts";
 import { FILE_KIND_CONTRACTS, type FileKind, FileRecordKey, parseFileKey, Sha256Hex } from "./file-key.ts";
 import type { OrganizationPermission } from "./permissions.ts";
@@ -105,23 +102,7 @@ export const FilePathNode: z.ZodType<FilePathNodeType> = z.discriminatedUnion("c
   node("cards", CardId),
   node("recurrences", FirestoreId),
   node("products", FirestoreId),
-  node("movement-sessions", z.uuid()),
   node("files", FileId),
-]);
-
-/** The record a Check In / Check Out press was made on. */
-export interface FileViaType {
-  collection: FileViaCollection;
-  uid: string;
-}
-
-/** Zod schema for {@link FileViaType}. */
-export const FileVia: z.ZodType<FileViaType> = z.discriminatedUnion("collection", [
-  node("fulfillments", FirestoreId),
-  node("purchase-receipts", FirestoreId),
-  node("bookings", BookingId),
-  node("out-of-service", OutOfServiceId),
-  node("transactions", MovementId),
 ]);
 
 /** Original and output: the most file nodes a path may hold, after its root. */
@@ -595,8 +576,6 @@ export interface FileDoc {
    * `FILE_ROOTS`'s, so a root's permission can change without touching a file.
    */
   root_collection: FileRootCollection;
-  /** The record a session's press was made on. Session files only, and required there. */
-  via: FileViaType | null;
   /** The bytes. `null` only on an output that failed, which has none. */
   file: StoredFile | null;
   filename: string;
@@ -620,6 +599,19 @@ export interface FileDoc {
   deleted_at: FirestoreTimestampType | null;
   /** `null` beside a `deleted_at` when nobody recorded who. */
   deleted_by: ActorRefType | null;
+  /**
+   * When a deleted file goes for good. A delete sets it to the end of its days to
+   * be restored ({@link FILE_RETENTION}), "Delete permanently" sets it to now, and
+   * a restore clears it. From then on no page lists the file, and it cannot be
+   * restored.
+   *
+   * Set exactly on a deleted file whose kind is purged. `null` otherwise, on an
+   * image output too: it goes with its original, whose date is the one to read.
+   *
+   * ⚠️ Not `expires_at`, the field Firestore's own TTL deletes by: that would drop
+   * the record and leave its stored object behind.
+   */
+  purge_at: FirestoreTimestampType | null;
   created_at: FirestoreTimestampType;
   updated_at: FirestoreTimestampType;
 }
@@ -721,10 +713,7 @@ function checkFileImage(doc: FileDoc, root: FileRootNode, kind: FileRecordKind, 
 
 /** Nothing reaches a customer that the root's rule, the share and the file's state do not all allow. */
 function checkFileSharing(doc: FileDoc, root: FileRootNode, kind: FileRecordKind, issue: Issue): void {
-  if ((root.collection === "movement-sessions") !== (doc.via !== null)) {
-    issue(["via"], "a session file names the record its press was made on, and no other file does");
-  }
-  const customer = fileAccessContract(root.collection, doc.via?.collection ?? null)?.customer ?? null;
+  const { customer } = FILE_ROOTS[root.collection].access;
   const followsRoot = !isUploadedKind(kind) && !isFileOutputKind(kind);
   if (doc.shared_with_customer && followsRoot) {
     issue(["shared_with_customer"], "a rendered document follows its root and is never shared by hand");
@@ -759,6 +748,15 @@ function checkFileSharing(doc: FileDoc, root: FileRootNode, kind: FileRecordKind
   if (doc.failure !== null) issue(["customer_scope"], "a failed file is staff-only");
 }
 
+/** A deleted file of a kind that is purged says when it goes, and no other file does. */
+function checkFilePurge(doc: FileDoc, kind: FileRecordKind, issue: Issue): void {
+  const purged = doc.deleted_at !== null && FILE_RETENTION[kind].after_delete === "purge";
+  if (purged && doc.purge_at === null) issue(["purge_at"], `a deleted ${kind} must say when it goes for good`);
+  if (!purged && doc.purge_at !== null) {
+    issue(["purge_at"], doc.deleted_at === null ? "a file nobody deleted is never purged" : `a ${kind} is never purged by itself`);
+  }
+}
+
 /**
  * Every rule that reads ONE file. What needs its parent, its root or its outputs
  * is the writer's (`computeFilePath`, `fileCustomerScope`, `utils/files.ts`).
@@ -779,6 +777,7 @@ function checkFile(doc: FileDoc, ctx: z.RefinementCtx): void {
   checkFileKind(doc, root, kind, issue);
   checkFileImage(doc, root, kind, issue);
   checkFileSharing(doc, root, kind, issue);
+  checkFilePurge(doc, kind, issue);
 }
 
 const OWN = { propagate: false };
@@ -789,7 +788,6 @@ export const FileSchema: z.ZodType<FileDoc> = z.strictObject({
   path: z.array(FilePathNode).min(2).max(MAX_FILE_DEPTH).meta(OWN),
   query_by_path: z.array(z.string()).meta(OWN),
   root_collection: z.enum(FILE_ROOT_COLLECTIONS).meta(OWN),
-  via: FileVia.nullable().meta(OWN),
   file: StoredFileSchema.nullable().meta({ ...SHOT, shared: "value" }),
   filename: z.string().min(1).max(260).meta({ ...OWN, pii: "mask", column: true, label: "Filename" }),
   recipe: FileRecipeSchema.nullable().meta(OWN),
@@ -803,6 +801,7 @@ export const FileSchema: z.ZodType<FileDoc> = z.strictObject({
   updated_by: ActorRef.meta({ ...OWN, column: true, label: "Updated By" }),
   deleted_at: FirestoreTimestamp.nullable().meta({ ...OWN, column: true, label: "Deleted" }),
   deleted_by: ActorRef.nullable().meta({ ...OWN, column: true, label: "Deleted By" }),
+  purge_at: FirestoreTimestamp.nullable().meta(OWN),
   created_at: TimestampFields.created_at.meta(OWN),
   updated_at: TimestampFields.updated_at.meta(OWN),
 }).superRefine(checkFile).meta({

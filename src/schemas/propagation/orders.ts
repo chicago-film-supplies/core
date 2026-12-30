@@ -190,7 +190,7 @@ const OOS_COWRITTEN_FROM_BOOKING: EnforcementRef = {
   ref:
     "api-cloudrun/tests/integration/bookings/bookings.test.ts::returns 1 + loses 1 + damages 1 → cowrites two OOS records and auto-completes order",
   clause:
-    "the CREATE branch — one PUT returning 1, losing 1 and damaging 1 cowrites TWO OOS records, one per reason. The GROW branch (an existing non-complete record for the same (booking, reason) having its quantity raised by the delta) is not exercised.",
+    "the CREATE branch — one PUT returning 1, losing 1 and damaging 1 cowrites TWO OOS records, one per mark. Does NOT cover the record a partial undo opens for its remainder.",
   gates: true,
 };
 
@@ -1168,7 +1168,7 @@ const updateBookingRules: CollectionRule[] = [
     target: "out-of-service",
     mode: "co-write",
     invariant:
-      "Non-zero increase in breakdown.lost or breakdown.damaged writes one OOS record per (booking, reason). If a non-complete OOS already exists for that pair (located via where('query_by_sources', 'array-contains', 'bookings:' + booking.uid) filtered by reason), its quantity is grown by the delta and a row appended to transactions[]. Otherwise a new OOS doc is cowritten with sources=[bookings, orders] and its default thread.",
+      "Each mark (lost, damaged, cleaning, maintenance) opens its OWN out-of-service record, whose uid and number are the mark movement's, with sources=[bookings, orders] and its default thread. An existing record for the same booking and reason is never grown: each is one event, with its own date, actor and undo. Undoing part of a mark cancels the record whole and opens a new one for the units still out, which inherits the consumed record's details and thread and names it in `split_from`.",
     enforced_by: [OOS_COWRITTEN_FROM_BOOKING],
     transaction: "update-booking",
     fields: [
@@ -1199,13 +1199,13 @@ const updateBookingRules: CollectionRule[] = [
       {
         source: [],
         target: ["reason"],
-        transform: "'lost' or 'damaged' depending on which delta fired",
+        transform: "the mark's",
       },
       {
         source: [],
         target: ["quantity"],
         transform:
-          "delta (or current quantity + delta when growing an existing record)",
+          "the mark movement's",
       },
       {
         source: ["stores"],
@@ -1217,6 +1217,11 @@ const updateBookingRules: CollectionRule[] = [
         source: [],
         target: ["dates", "start"],
         transform: "now (chicagoInstant)",
+      },
+      {
+        source: [],
+        target: ["split_from"],
+        transform: "a partial undo's remainder: [consumed.uid, ...consumed.split_from], of the record it inherits; [] on any other",
       },
     ],
   },

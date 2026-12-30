@@ -1,13 +1,12 @@
 /**
- * Stored files: where one hangs, who reaches it, what state it is in, and what
- * happens to it after a delete. The schema and its one-document rules are
- * `schemas/file.ts`; what needs the file's parent, root or outputs is here.
+ * Stored files: where one hangs, who reaches it and what state it is in. The
+ * schema and its one-document rules are `schemas/file.ts`; what needs the file's
+ * parent, root or outputs is here.
  *
  * @module
  */
 import {
   FILE_ROOT_COLLECTIONS,
-  fileAccessContract,
   type FileAccessContract,
   type FileCustomerScope,
   type FileDoc,
@@ -21,7 +20,6 @@ import {
   type FileRootNode,
   FileSchema,
   type FileShareContext,
-  type FileViaCollection,
   isFileOutputKind,
   isUploadedKind,
   ROW_ACCESS,
@@ -33,15 +31,16 @@ import { isSourceHashStale } from "./contentHash.ts";
 import { schemaPairFields, type SharedField } from "./shared-fields.ts";
 
 export {
+  FILE_RETENTION,
   FILE_ROOT_COLLECTIONS,
   FILE_ROOTS,
-  FILE_VIAS,
   fileKindOf,
   fileNodeKey,
   isFileOutputKind,
   isUploadedKind,
   numberedFileUid,
   parseNumberedFileUid,
+  type FileRetention,
 } from "../schemas/mod.ts";
 
 // ── The tree ────────────────────────────────────────────────────────
@@ -91,32 +90,16 @@ export function fileParent(file: Pick<FileDoc, "path">): FilePathNodeType {
 
 // ── Who reaches it ──────────────────────────────────────────────────
 
-/** Where a file belongs, before it exists: what an upload is asked for. */
-export interface FileContext {
-  root: { collection: FileRootCollection };
-  via: { collection: FileViaCollection } | null;
-}
-
-function accessOf({ root, via }: FileContext): FileAccessContract {
-  const access = fileAccessContract(root.collection, via?.collection ?? null);
-  if (access === null) throw new Error("a session file must name the record its press was made on");
-  return access;
-}
-
-/** Where a stored file belongs. */
-export function fileContext(file: Pick<FileDoc, "path" | "via">): FileContext {
-  return { root: fileRoot(file), via: file.via };
-}
+/** The record a file hangs from, or will: an upload is asked about before it exists. */
+export type FileRootRef = Pick<FileRootNode, "collection">;
 
 /**
  * The permissions a file borrows from its record: `read` to open it, `attach`
  * to add, edit, move or delete one. Always asked for BESIDE the matching
  * `files.*` permission, never in its place.
- *
- * @throws Error on a session with no `via`.
  */
-export function filePermissions(context: FileContext): Pick<FileAccessContract, "read" | "attach"> {
-  const { read, attach } = accessOf(context);
+export function filePermissions(root: FileRootRef): Pick<FileAccessContract, "read" | "attach"> {
+  const { read, attach } = FILE_ROOTS[root.collection].access;
   return { read, attach };
 }
 
@@ -135,14 +118,14 @@ export function isPublicFile(file: Pick<FileDoc, "path">): boolean {
  * Which `settings/files` default an upload takes as it is created, or `null`
  * where no customer ever reads one, which is never shared.
  */
-export function fileShareContext(context: FileContext): FileShareContext | null {
-  return accessOf(context).share;
+export function fileShareContext(root: FileRootRef): FileShareContext | null {
+  return FILE_ROOTS[root.collection].access.share;
 }
 
 /** What {@link fileCustomerScope} and {@link fileScopeSource} read off a file. */
 export type FileScopeInput = Pick<
   FileDoc,
-  "path" | "via" | "file" | "recipe" | "shared_with_customer" | "deleted_at" | "failure"
+  "path" | "file" | "recipe" | "shared_with_customer" | "deleted_at" | "failure"
 >;
 
 /** The customer rule this file takes, or `null` when no document could make it reach one. */
@@ -150,12 +133,11 @@ function customerRule(file: FileScopeInput): RowAccessKey | null {
   if (file.deleted_at !== null || file.failure !== null) return null;
   const kind = fileKindOf(file);
   if ((isUploadedKind(kind) || isFileOutputKind(kind)) && !file.shared_with_customer) return null;
-  return accessOf(fileContext(file)).customer;
+  return FILE_ROOTS[fileRoot(file).collection].access.customer;
 }
 
 /**
- * The document to read and hand to {@link fileCustomerScope}: the `via` record
- * for a session file, the root otherwise.
+ * The document to read and hand to {@link fileCustomerScope}: the root.
  *
  * ⚠️ `null` means there is nothing to READ, not that the scope is null: a
  * statement's is worked out from its own path and recipe. Call {@link fileCustomerScope}
@@ -164,7 +146,7 @@ function customerRule(file: FileScopeInput): RowAccessKey | null {
 export function fileScopeSource(file: FileScopeInput): { collection: string; uid: string } | null {
   const rule = customerRule(file);
   if (rule === null || rule === "statements") return null;
-  return file.via ?? fileRoot(file);
+  return fileRoot(file);
 }
 
 /**
@@ -220,39 +202,6 @@ export function customerMayReadFile(scope: FileCustomerScope | null, reader: Rea
   if (scope.all_nodes.length > 0 && scope.all_nodes.every((uid) => held.includes(uid))) return true;
   return reader.contact !== null && scope.contacts.includes(reader.contact);
 }
-
-// ── After a delete ──────────────────────────────────────────────────
-
-/**
- * What becomes of a deleted file.
- *
- * - `purge` — kept `days` so it can be restored, then its record goes, and its
- *   object once no other record names it.
- * - `keep` — never purged. It is the evidence of what a customer was sent, and
- *   a numbered one's uid must never be free to take again.
- * - `cache` — rendered again when stale, and never deleted while its record exists.
- * - `with_original` — goes when the file it was made from goes.
- */
-export type FileRetention =
-  | { after_delete: "purge"; days: number }
-  | { after_delete: "keep" }
-  | { after_delete: "cache" }
-  | { after_delete: "with_original" };
-
-const RESTORABLE: FileRetention = { after_delete: "purge", days: 30 };
-
-/** The retention rule of every kind. */
-export const FILE_RETENTION: Readonly<Record<FileRecordKind, FileRetention>> = {
-  upload: RESTORABLE,
-  image_original: RESTORABLE,
-  quote: { after_delete: "keep" },
-  statement: { after_delete: "keep" },
-  invoice: { after_delete: "keep" },
-  crms_quote: { after_delete: "keep" },
-  packing_list: { after_delete: "cache" },
-  remove_background: { after_delete: "with_original" },
-  crop: { after_delete: "with_original" },
-};
 
 // ── Status ──────────────────────────────────────────────────────────
 
