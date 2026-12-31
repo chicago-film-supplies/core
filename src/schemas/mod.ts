@@ -373,16 +373,16 @@ export {
 } from "./user-credentials.ts";
 
 export {
+  ClearFactorsResponseSchema,
   EncryptedSecretSchema,
   RECOVERY_CODE_COUNT,
-  ClearFactorsResponseSchema,
   RecoveryCodesResponseSchema,
   SECOND_FACTOR_MAX_FAILURES,
   TotpSetupResponseSchema,
   TotpStatusResponseSchema,
   UserFactorsSchema,
-  type EncryptedSecret,
   type ClearFactorsResponse,
+  type EncryptedSecret,
   type RecoveryCodesResponse,
   type StoredRecoveryCode,
   type TotpFactor,

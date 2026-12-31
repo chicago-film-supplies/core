@@ -249,7 +249,7 @@ const deleteUserTransaction: TransactionDefinition = {
 const clearFactorsTransaction: TransactionDefinition = {
   id: "clear-factors",
   description:
-    "Deletes every passkey, the authenticator app and any setup code of a user, for someone who lost their device (`POST /admin/users/{uid}/clear-factors`), with the feed entry beside it. The password stays. Propagates nothing.",
+    "Deletes every passkey, the authenticator app and any setup code of a user, for someone who lost their device (`POST /admin/users/{uid}/clear-factors`), with the feed entry beside it. Staff then get a new setup code. The password stays. Propagates nothing.",
   steps: [],
 };
 

@@ -72,6 +72,7 @@ const AUTH_REFUSED_REASONS = [
   "factor_locked",
   "factor_setup_required",
   "setup_code_wrong",
+  "setup_code_expired",
   "last_factor",
 ] as const;
 
