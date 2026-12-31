@@ -14,7 +14,10 @@ import { z } from "zod";
 import { chicagoInstant } from "./_datetime.ts";
 import { FirestoreId } from "./_uid.ts";
 import { FirestoreTimestamp, type FirestoreTimestampType, TimestampFields } from "./common.ts";
-import { Base64Url, Sha256Hex } from "./file-key.ts";
+import { Base64Url } from "./file-key.ts";
+
+/** The Argon2id PHC string of a code. Longer than any code, so one stored unhashed is refused. */
+export const CodeHash: z.ZodType<string> = z.string().min(32).meta({ pii: "redact" });
 
 /** Recovery codes a person holds at a time. */
 export const RECOVERY_CODE_COUNT = 10;
@@ -45,7 +48,10 @@ export const EncryptedSecretSchema: z.ZodType<EncryptedSecret> = z.strictObject(
 
 /** One recovery code. The person knows it by its place in the list, from 1. */
 export interface StoredRecoveryCode {
-  /** SHA-256 of the normalized code, never the code. Its 80 random bits need no slower hash. */
+  /**
+   * Argon2id PHC string of the normalized code, never the code. The codes of one
+   * set share a salt, so checking a try against all of them costs one hash.
+   */
   code_hash: string;
   /** Null until it is used, which is once. */
   used_at: FirestoreTimestampType | null;
@@ -81,15 +87,13 @@ export interface UserFactors {
    * null. It has the form of a recovery code, so it needs no count of tries.
    */
   setup_code: {
-    /** SHA-256 of the normalized code, never the code. */
+    /** Argon2id PHC string of the normalized code, never the code. */
     code_hash: string;
     expires_at: FirestoreTimestampType;
   } | null;
   created_at: FirestoreTimestampType;
   updated_at: FirestoreTimestampType;
 }
-
-const CodeHash = Sha256Hex.meta({ pii: "redact" });
 
 /** Zod schema for UserFactors. */
 export const UserFactorsSchema: z.ZodType<UserFactors> = z.strictObject({

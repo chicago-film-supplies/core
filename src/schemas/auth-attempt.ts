@@ -22,7 +22,7 @@ import {
 } from "./_auth-lists.ts";
 import { Email, FirestoreTimestamp, type FirestoreTimestampType } from "./common.ts";
 import { Base64Url, Sha256Hex } from "./file-key.ts";
-import { type EncryptedSecret, EncryptedSecretSchema } from "./user-factors.ts";
+import { CodeHash, type EncryptedSecret, EncryptedSecretSchema } from "./user-factors.ts";
 
 export {
   EMAIL_CODE_PURPOSES,
@@ -170,8 +170,7 @@ export const AuthAttemptSchema: z.ZodType<AuthAttempt> = z.discriminatedUnion("k
     kind: z.literal("email_code"),
     purpose: EmailCodePurposeEnum,
     email: Email,
-    // Longer than any code, so a code stored unhashed is refused.
-    code_hash: z.string().min(32).meta({ pii: "redact" }),
+    code_hash: CodeHash,
     wrong_tries: z.int().min(0).max(EMAIL_CODE_MAX_TRIES),
   }),
   z.strictObject({

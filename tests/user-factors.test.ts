@@ -12,7 +12,7 @@ import {
 import { getTestDoc } from "../src/schemas/testing.ts";
 import { mockTimestamp, STAMPS } from "./helpers/timestamp.ts";
 
-const HASH = "0123456789abcdef".repeat(4);
+const HASH = "$argon2id$v=19$m=16384,t=3,p=1$c2FsdHNhbHRzYWx0$dGFndGFndGFndGFndGFn";
 /** 160 bits in base32: what must never be stored. */
 const PLAIN_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 
@@ -51,7 +51,7 @@ Deno.test("UserFactorsSchema: an app, a setup code, both or neither", () => {
 Deno.test("UserFactorsSchema: a plain secret or a plain code is refused", () => {
   refusedAt({ ...factors, totp: { ...totp, secret: { ...totp.secret, ciphertext: PLAIN_SECRET } } }, "totp.secret.ciphertext");
   refusedAt({ ...factors, totp: { ...totp, secret: PLAIN_SECRET } }, "totp.secret");
-  const recovery_codes = totp.recovery_codes.with(0, { code_hash: "ABCDEFGHJKLMNPQR", used_at: null });
+  const recovery_codes = totp.recovery_codes.with(0, { code_hash: "ABCD-EFGH-JKLM-NPQR", used_at: null });
   refusedAt({ ...factors, totp: { ...totp, recovery_codes } }, "totp.recovery_codes.0.code_hash");
   refusedAt({ ...factors, setup_code: { code_hash: "ABCDEFGHJKLMNPQR", expires_at: mockTimestamp } }, "setup_code.code_hash");
 });

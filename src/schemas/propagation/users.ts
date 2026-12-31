@@ -1,5 +1,5 @@
 /**
- * User propagation rules — create, update, and delete transactions.
+ * User propagation rules — create, update, delete and clear-factors transactions.
  *
  * Traced from: api-cloudrun/src/services/users.ts
  */
@@ -238,11 +238,20 @@ const deleteUserTransaction: TransactionDefinition = {
   ],
 };
 
-// NOTE: there is deliberately no rule for `change-password`, `reset-password` or
-// `clear-factors`, though the first two may delete passkeys with the password and
-// the third deletes passkeys and the authenticator app. A rule says that a change
-// in one collection flows to another. Here nothing flows: one choice, the
-// person's or an admin's, causes each write, and no copy can fall out of step.
+// ── clear-factors ─────────────────────────────────────────────────
+
+// NOTE: there is deliberately no rule for `clear-factors`, `change-password` or
+// `reset-password`, though the first deletes passkeys and the authenticator app and
+// the other two may delete passkeys with the password. A rule says that a change in
+// one collection flows to another. Here nothing flows: one choice, an admin's or
+// the person's own, causes each write, and no copy can fall out of step. Only
+// `clear-factors` is declared, because the activity feed records it.
+const clearFactorsTransaction: TransactionDefinition = {
+  id: "clear-factors",
+  description:
+    "Deletes every passkey, the authenticator app and any setup code of a user, for someone who lost their device (`POST /admin/users/{uid}/clear-factors`), with the feed entry beside it. The password stays. Propagates nothing.",
+  steps: [],
+};
 
 // ── complete-registration ─────────────────────────────────────────
 
@@ -332,6 +341,7 @@ export const users: PropagationModule = {
     createUserTransaction,
     updateUserTransaction,
     deleteUserTransaction,
+    clearFactorsTransaction,
     completeRegistrationTransaction,
     claimContactTransaction,
   ],

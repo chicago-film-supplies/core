@@ -212,6 +212,7 @@ export const FEED_ACTION_IDS: readonly [
   "rename-role",
   "delete-role",
   "assign-user-roles",
+  "clear-factors",
   "create-order",
   "update-order",
   "reopen-order",
@@ -367,6 +368,7 @@ export const FEED_ACTION_IDS: readonly [
   "rename-role",
   "delete-role",
   "assign-user-roles",
+  "clear-factors",
   "create-order",
   "update-order",
   "reopen-order",
@@ -564,6 +566,7 @@ export const FEED_ACTIONS: Readonly<Record<FeedAction, FeedActionDefinition>> = 
   "rename-role": { wording: "renamed a role", subject: "roles" },
   "delete-role": { wording: "deleted a role", subject: "roles" },
   "assign-user-roles": { wording: "changed someone's roles", subject: "users" },
+  "clear-factors": { wording: "cleared someone's sign-in factors", subject: "users" },
   // Orders and fulfillments
   "create-order": { wording: "created an order", subject: "orders" },
   "update-order": { wording: "changed an order", subject: "orders" },

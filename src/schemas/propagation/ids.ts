@@ -135,6 +135,7 @@ export type TransactionId =
   | "delete-user"
   | "complete-registration"
   | "claim-contact"
+  | "clear-factors"
   // access.ts — the role writers the feed records under their own ids. Each is a
   // compare-and-set or guarded write rather than a Firestore transaction, on purpose.
   | "update-role"
