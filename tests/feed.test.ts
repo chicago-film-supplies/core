@@ -1,7 +1,7 @@
 /**
  * The feed entry, its action catalog, and who may read an entry.
  *
- * Plan: `api-cloudrun/.claude/plans/one-activity-feed.md`, *Core spec for Phase 1*.
+ * Plan: `api-cloudrun/.claude/plans/one-activity-feed.md`, *Design*.
  */
 import { assert, assertEquals } from "@std/assert";
 import {

@@ -42,8 +42,8 @@ export const INTEGRATION_EVENT_MSGS = [
   "dmarc_report_processor_run",
   "eventarc_duplicate_event",
   "eventarc_processed",
-  // The activity feed's capture branch (manager's `/activity`,
-  // `api-cloudrun/.claude/plans/activity-feed.md`). A PAIR, and both halves are needed for
+  // The activity feed's capture branch (manager's `/activity`).
+  // A PAIR, and both halves are needed for
   // the same reason the org-tree watch above emits two: the feed is silent when
   // it decides not to write, so "captured nothing today" and "the branch never
   // ran" are indistinguishable from `activity_captured` alone.
