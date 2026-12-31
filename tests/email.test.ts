@@ -77,7 +77,6 @@ Deno.test("no stored email converts: the writer saves the object it was given, n
       "users.email",
       "invites.email",
       "email-verifications.email",
-      "password-resets.email",
     ]
   ) assertEquals(found.has(path), true, `the walk never reached ${path}`);
   assertEquals([...found].filter(([, defect]) => defect !== null), []);

@@ -53,8 +53,7 @@ export const RegisterInput: z.ZodType<RegisterInputType> = z.object({
  *
  * Sets the FIRST password and verifies the email in one step, then links the
  * login to the one unlinked contact holding that email (transaction
- * `complete-registration`). Named apart from {@link ResetPasswordInputType}, as
- * `AcceptInviteInput` is: a different token and a different flow.
+ * `complete-registration`).
  */
 export interface CompleteRegistrationInputType {
   token: string;
@@ -83,21 +82,7 @@ export const ClaimContactInput: z.ZodType<ClaimContactInputType> = z.object({
 });
 
 /**
- * Input schema for POST /auth/reset-password.
- */
-export interface ResetPasswordInputType {
-  token: string;
-  password: string;
-}
-
-export const ResetPasswordInput: z.ZodType<ResetPasswordInputType> = z.object({
-  token: z.string().min(1, "Token is required").meta({ pii: "redact" }),
-  password: NewPassword,
-});
-
-/**
- * Input schema for POST /auth/codes/reset, POST /auth/forgot-password and
- * POST /auth/resend-verification.
+ * Input schema for POST /auth/codes/reset and POST /auth/resend-verification.
  */
 export interface EmailInputType {
   email: string;

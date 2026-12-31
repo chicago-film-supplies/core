@@ -32,7 +32,6 @@
     "./schemas/organization": "./src/schemas/organization.ts",
     "./schemas/out-of-service": "./src/schemas/out-of-service.ts",
     "./schemas/passkey": "./src/schemas/passkey.ts",
-    "./schemas/password-reset": "./src/schemas/password-reset.ts",
     "./schemas/price-formula": "./src/schemas/price-formula.ts",
     "./schemas/product": "./src/schemas/product.ts",
     "./schemas/purchase": "./src/schemas/purchase.ts",

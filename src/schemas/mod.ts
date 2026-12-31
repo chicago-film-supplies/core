@@ -360,11 +360,6 @@ export {
 } from "./user-credentials.ts";
 
 export {
-  PasswordResetSchema,
-  type PasswordReset,
-} from "./password-reset.ts";
-
-export {
   RateLimitSchema,
   type RateLimit,
 } from "./rate-limit.ts";
@@ -548,7 +543,6 @@ export {
 export {
   LoginInput,
   RegisterInput,
-  ResetPasswordInput,
   EmailInput,
   CompleteRegistrationInput,
   ClaimContactInput,
@@ -561,7 +555,6 @@ export {
   IdentityCheckInput,
   type LoginInputType,
   type RegisterInputType,
-  type ResetPasswordInputType,
   type EmailInputType,
   type CompleteRegistrationInputType,
   type ClaimContactInputType,
@@ -2240,7 +2233,6 @@ import type { PurchaseReceipt } from "./purchase-receipt.ts";
 import type { PurchaseBill, PurchaseCredit } from "./purchase-bill.ts";
 import type { CreditNote } from "./credit-note.ts";
 import type { Passkey } from "./passkey.ts";
-import type { PasswordReset } from "./password-reset.ts";
 import type { Product } from "./product.ts";
 import type { FileDoc } from "./file.ts";
 import type { Template } from "./template.ts";
@@ -2355,7 +2347,6 @@ import { PurchaseReceiptSchema } from "./purchase-receipt.ts";
 import { PurchaseBillSchema, PurchaseCreditSchema } from "./purchase-bill.ts";
 import { CreditNoteSchema } from "./credit-note.ts";
 import { PasskeySchema } from "./passkey.ts";
-import { PasswordResetSchema } from "./password-reset.ts";
 import { ProductSchema } from "./product.ts";
 import { FileSchema as FileSchema_ } from "./file.ts";
 import { TemplateSchema as TemplateSchema_ } from "./template.ts";
@@ -2490,8 +2481,6 @@ export interface CollectionDocs {
   organizations: Organization;
   "out-of-service": OutOfService;
   passkeys: Passkey;
-  "password-reset": PasswordReset;
-  "password-resets": PasswordReset;
   product: Product;
   products: Product;
   template: Template;
@@ -2613,7 +2602,6 @@ const schemasTyped: { [C in CollectionName]: z.ZodType<CollectionDocs[C]> } = {
   "organization": OrganizationSchema, "organizations": OrganizationSchema,
   "out-of-service": OutOfServiceSchema,
   "passkeys": PasskeySchema,
-  "password-reset": PasswordResetSchema, "password-resets": PasswordResetSchema,
   "product": ProductSchema, "products": ProductSchema,
   "template": TemplateSchema_, "templates": TemplateSchema_,
   "templates-versions": TemplateVersionSchema_,

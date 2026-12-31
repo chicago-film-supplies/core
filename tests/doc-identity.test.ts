@@ -43,7 +43,6 @@ const ID_LESS_COLLECTIONS: Record<string, string> = {
   // `sessions`, `invites`) do declare `uid` as the same kind of hash, so the
   // argument is "no reader needs it", NOT "this is a security boundary".
   "email-verifications": "doc id is sha256(verification token) — a credential",
-  "password-resets": "doc id is sha256(reset token) — a credential",
   "mcp-oauth-codes": "doc id is sha256(authorization code) — a credential",
   "mcp-oauth-tokens": "doc id is sha256(refresh token) — a credential",
 

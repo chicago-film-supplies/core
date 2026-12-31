@@ -2890,8 +2890,6 @@ interface CollectionDocs {
   organizations: Organization;
   out-of-service: OutOfService;
   passkeys: Passkey;
-  password-reset: PasswordReset;
-  password-resets: PasswordReset;
   product: Product;
   products: Product;
   template: Template;
@@ -3109,8 +3107,7 @@ Input schema for POST /auth/complete-registration — the emailed link's page.
 
 Sets the FIRST password and verifies the email in one step, then links the
 login to the one unlinked contact holding that email (transaction
-`complete-registration`). Named apart from {@link ResetPasswordInputType}, as
-`AcceptInviteInput` is: a different token and a different flow.
+`complete-registration`).
 
 ```ts
 interface CompleteRegistrationInputType {
@@ -5655,8 +5652,7 @@ const EmailInput: z.ZodType<EmailInputType>;
 
 ### `EmailInputType`
 
-Input schema for POST /auth/codes/reset, POST /auth/forgot-password and
-POST /auth/resend-verification.
+Input schema for POST /auth/codes/reset and POST /auth/resend-verification.
 
 ```ts
 interface EmailInputType {
@@ -12689,27 +12685,6 @@ Zod schema for {@link PasskeysResponse}.
 const PasskeysResponseSchema: z.ZodType<PasskeysResponse>;
 ```
 
-### `PasswordReset`
-
-Full Firestore document for a single-use password reset token.
-
-```ts
-interface PasswordReset {
-  user_id: string;
-  email: string;
-  expiresAt: FirestoreTimestampType;
-  created_at: number;
-}
-```
-
-### `PasswordResetSchema`
-
-Zod schema for PasswordReset.
-
-```ts
-const PasswordResetSchema: z.ZodType<PasswordReset>;
-```
-
 ### `PatchNameParts`
 
 All-optional variant of `NameParts` **with a clear verb** — use for a PUT
@@ -15763,23 +15738,6 @@ Zod schema for {@link RequestLogRecord}.
 
 ```ts
 const RequestLogRecordSchema: z.ZodType<RequestLogRecord>;
-```
-
-### `ResetPasswordInput`
-
-```ts
-const ResetPasswordInput: z.ZodType<ResetPasswordInputType>;
-```
-
-### `ResetPasswordInputType`
-
-Input schema for POST /auth/reset-password.
-
-```ts
-interface ResetPasswordInputType {
-  token: string;
-  password: string;
-}
 ```
 
 ### `RestageLineInputType`
@@ -32825,29 +32783,6 @@ Input to PATCH /auth/passkeys/{uid}.
 interface UpdatePasskeyInputType {
   name: string;
 }
-```
-
-## `@cfs/core/schemas/password-reset`
-
-### `PasswordReset`
-
-Full Firestore document for a single-use password reset token.
-
-```ts
-interface PasswordReset {
-  user_id: string;
-  email: string;
-  expiresAt: FirestoreTimestampType;
-  created_at: number;
-}
-```
-
-### `PasswordResetSchema`
-
-Zod schema for PasswordReset.
-
-```ts
-const PasswordResetSchema: z.ZodType<PasswordReset>;
 ```
 
 ## `@cfs/core/schemas/price-formula`

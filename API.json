@@ -1365,7 +1365,7 @@
         {
           "kind": "interface",
           "name": "CollectionDocs",
-          "declaration": "interface CollectionDocs {\n  activity: Activity;\n  activities: Activity;\n  feed-entry: FeedEntry;\n  feed-entries: FeedEntry;\n  auth-attempts: AuthAttempt;\n  booking: Booking;\n  bookings: Booking;\n  card: Card;\n  cards: Card;\n  counter: Counter;\n  counters: Counter;\n  cache-geocodes: CacheGeocodes;\n  chart-of-accounts: ChartOfAccounts;\n  comment: Comment;\n  comments: Comment;\n  contact: Contact;\n  contacts: Contact;\n  destination: Destination;\n  destinations: Destination;\n  email-verification: EmailVerification;\n  email-verifications: EmailVerification;\n  files: FileDoc;\n  holiday-dates: HolidayDates;\n  dates: HolidayDates;\n  holiday-definition: HolidayDefinition;\n  holiday-definitions: HolidayDefinition;\n  holiday-snapshot: HolidaySnapshot;\n  settings: SettingsDocument;\n  inventory-ledger: InventoryLedger;\n  inventory-ledgers: InventoryLedger;\n  invite: Invite;\n  invites: Invite;\n  invoice: Invoice;\n  invoices: Invoice;\n  list: List;\n  lists: List;\n  location: Location;\n  locations: Location;\n  location-type: LocationType;\n  location-types: LocationType;\n  department-type: DepartmentType;\n  department-types: DepartmentType;\n  name-synonym: NameSynonym;\n  name-synonyms: NameSynonym;\n  order: Order;\n  orders: Order;\n  fulfillment: Fulfillment;\n  fulfillments: Fulfillment;\n  organization: Organization;\n  organizations: Organization;\n  out-of-service: OutOfService;\n  passkeys: Passkey;\n  password-reset: PasswordReset;\n  password-resets: PasswordReset;\n  product: Product;\n  products: Product;\n  template: Template;\n  templates: Template;\n  templates-versions: TemplateVersion;\n  template-components: TemplateComponent;\n  rate-limit: RateLimit;\n  rate-limits: RateLimit;\n  recurrence: Recurrence;\n  recurrences: Recurrence;\n  role: Role;\n  roles: Role;\n  session: Session;\n  sessions: Session;\n  credit-note: CreditNote;\n  credit-notes: CreditNote;\n  settlement: Settlement;\n  settlements: Settlement;\n  supplier: Supplier;\n  suppliers: Supplier;\n  purchase: Purchase;\n  purchases: Purchase;\n  purchase-receipt: PurchaseReceipt;\n  purchase-receipts: PurchaseReceipt;\n  purchase-bill: PurchaseBill;\n  purchase-bills: PurchaseBill;\n  purchase-credit: PurchaseCredit;\n  purchase-credits: PurchaseCredit;\n  stock: Stock;\n  stock-lock: StockLock;\n  stock-locks: StockLock;\n  store: Store;\n  stores: Store;\n  tag: Tag;\n  tags: Tag;\n  taxes-codes: TaxCode;\n  taxes-rates: TaxRate;\n  taxes-classes: TaxClass;\n  price-formula: PriceFormula;\n  price-formulas: PriceFormula;\n  thread: Thread;\n  threads: Thread;\n  tracking-category: TrackingCategory;\n  tracking-categories: TrackingCategory;\n  transaction: Movement;\n  transactions: Movement;\n  unit: UnitType;\n  units: UnitType;\n  unit-roster: UnitRoster;\n  unit-rosters: UnitRoster;\n  user: User;\n  users: User;\n  user-credentials: UserCredentials;\n  webhook-event: WebhookEvent;\n  webhook-events: WebhookEvent;\n  events: WebhookEvent;\n  webshop-product: WebshopProduct;\n  webshop-products: WebshopProduct;\n  typesense-config: TypesenseConfig;\n  typesense: TypesenseConfig;\n  xero-attachments: XeroAttachment;\n  xero-budget: XeroBudget;\n  xero-sync: XeroSyncState;\n  template_previews: PreviewRecord;\n  mcp-oauth-clients: McpOAuthClient;\n  mcp-oauth-authorize-requests: McpOAuthAuthorizeRequest;\n  mcp-oauth-codes: McpOAuthCode;\n  mcp-oauth-tokens: McpOAuthToken;\n}",
+          "declaration": "interface CollectionDocs {\n  activity: Activity;\n  activities: Activity;\n  feed-entry: FeedEntry;\n  feed-entries: FeedEntry;\n  auth-attempts: AuthAttempt;\n  booking: Booking;\n  bookings: Booking;\n  card: Card;\n  cards: Card;\n  counter: Counter;\n  counters: Counter;\n  cache-geocodes: CacheGeocodes;\n  chart-of-accounts: ChartOfAccounts;\n  comment: Comment;\n  comments: Comment;\n  contact: Contact;\n  contacts: Contact;\n  destination: Destination;\n  destinations: Destination;\n  email-verification: EmailVerification;\n  email-verifications: EmailVerification;\n  files: FileDoc;\n  holiday-dates: HolidayDates;\n  dates: HolidayDates;\n  holiday-definition: HolidayDefinition;\n  holiday-definitions: HolidayDefinition;\n  holiday-snapshot: HolidaySnapshot;\n  settings: SettingsDocument;\n  inventory-ledger: InventoryLedger;\n  inventory-ledgers: InventoryLedger;\n  invite: Invite;\n  invites: Invite;\n  invoice: Invoice;\n  invoices: Invoice;\n  list: List;\n  lists: List;\n  location: Location;\n  locations: Location;\n  location-type: LocationType;\n  location-types: LocationType;\n  department-type: DepartmentType;\n  department-types: DepartmentType;\n  name-synonym: NameSynonym;\n  name-synonyms: NameSynonym;\n  order: Order;\n  orders: Order;\n  fulfillment: Fulfillment;\n  fulfillments: Fulfillment;\n  organization: Organization;\n  organizations: Organization;\n  out-of-service: OutOfService;\n  passkeys: Passkey;\n  product: Product;\n  products: Product;\n  template: Template;\n  templates: Template;\n  templates-versions: TemplateVersion;\n  template-components: TemplateComponent;\n  rate-limit: RateLimit;\n  rate-limits: RateLimit;\n  recurrence: Recurrence;\n  recurrences: Recurrence;\n  role: Role;\n  roles: Role;\n  session: Session;\n  sessions: Session;\n  credit-note: CreditNote;\n  credit-notes: CreditNote;\n  settlement: Settlement;\n  settlements: Settlement;\n  supplier: Supplier;\n  suppliers: Supplier;\n  purchase: Purchase;\n  purchases: Purchase;\n  purchase-receipt: PurchaseReceipt;\n  purchase-receipts: PurchaseReceipt;\n  purchase-bill: PurchaseBill;\n  purchase-bills: PurchaseBill;\n  purchase-credit: PurchaseCredit;\n  purchase-credits: PurchaseCredit;\n  stock: Stock;\n  stock-lock: StockLock;\n  stock-locks: StockLock;\n  store: Store;\n  stores: Store;\n  tag: Tag;\n  tags: Tag;\n  taxes-codes: TaxCode;\n  taxes-rates: TaxRate;\n  taxes-classes: TaxClass;\n  price-formula: PriceFormula;\n  price-formulas: PriceFormula;\n  thread: Thread;\n  threads: Thread;\n  tracking-category: TrackingCategory;\n  tracking-categories: TrackingCategory;\n  transaction: Movement;\n  transactions: Movement;\n  unit: UnitType;\n  units: UnitType;\n  unit-roster: UnitRoster;\n  unit-rosters: UnitRoster;\n  user: User;\n  users: User;\n  user-credentials: UserCredentials;\n  webhook-event: WebhookEvent;\n  webhook-events: WebhookEvent;\n  events: WebhookEvent;\n  webshop-product: WebshopProduct;\n  webshop-products: WebshopProduct;\n  typesense-config: TypesenseConfig;\n  typesense: TypesenseConfig;\n  xero-attachments: XeroAttachment;\n  xero-budget: XeroBudget;\n  xero-sync: XeroSyncState;\n  template_previews: PreviewRecord;\n  mcp-oauth-clients: McpOAuthClient;\n  mcp-oauth-authorize-requests: McpOAuthAuthorizeRequest;\n  mcp-oauth-codes: McpOAuthCode;\n  mcp-oauth-tokens: McpOAuthToken;\n}",
           "doc": "The ONE place a collection name is bound to its document type.\n\n`schemas` below is annotated by a mapped type over this interface, so the two\ncannot drift: a key here with no entry there is an error at the object\nliteral, and an entry there with no key here is an excess property. That is\nthe compiler enforcing the parity — not a test that can go stale, and not the\n\"parity assertion between two hand-maintained lists\" the workspace rules warn\nabout. It fails at `deno task check`.\n\n⚠️ **Both halves are written out explicitly, and that is deliberate.** JSR's\nnpm declaration emit is SYNTACTIC — it writes declarations without running\ninference — so a type it has to COMPUTE from an initializer can publish\nwrongly to npm consumers while Deno consumers, this suite, `deno task check`\nand `deno publish --dry-run` all agree with the source. That is core#43: nine\n`as const` members emitted as one, and 57 phantom type errors on manager's\nnext pin bump. An interface and a written mapped-type annotation are text the\nemitter copies verbatim, so neither needs expanding.\n\n⚠️ Measured 2026-08-14, because the obvious reasoning is wrong: the\ninference-requiring form (`= {…} satisfies Record<string, z.ZodType>` plus\n`keyof typeof`) **also passes** `deno publish --dry-run`'s slow-types check.\nPassing that check is NOT evidence the emit is right. The explicit form is\nchosen because it needs no expansion at all, which is a reasoned preference\nrather than a measured one.\n\n⚠️ The line above used to add *\"core#44 closed as 'no post-publish declaration\ngate', so nothing here can see a wrong published declaration.\"* **That is no\nlonger true**: core#44 reopened on a second divergence and\n`deno task check:declarations` now runs `isolatedDeclarations` over all of\n`src/`. It is still not a check of JSR's *emitter* — it is a conservative\nover-approximation of it — so \"passing does not prove the emit is right\"\nsurvives; what does not survive is \"nothing can see it\".\n\nSingular and plural both appear because the registry has always carried both.\n⚠️ The singular half may be vestigial — there are zero literal `schemas[\"order\"]`\n-style lookups across api-cloudrun, manager and templates, and every call site\nfound passes a plural or the literal `\"events\"`. Removing them would halve this\nfile's hand-written surface, but it is a breaking change to a published API and\nwants the dynamic callers' domain established first. Not folded in here."
         },
         {
@@ -1456,7 +1456,7 @@
           "kind": "interface",
           "name": "CompleteRegistrationInputType",
           "declaration": "interface CompleteRegistrationInputType {\n  token: string;\n  password: string;\n}",
-          "doc": "Input schema for POST /auth/complete-registration — the emailed link's page.\n\nSets the FIRST password and verifies the email in one step, then links the\nlogin to the one unlinked contact holding that email (transaction\n`complete-registration`). Named apart from {@link ResetPasswordInputType}, as\n`AcceptInviteInput` is: a different token and a different flow."
+          "doc": "Input schema for POST /auth/complete-registration — the emailed link's page.\n\nSets the FIRST password and verifies the email in one step, then links the\nlogin to the one unlinked contact holding that email (transaction\n`complete-registration`)."
         },
         {
           "kind": "variable",
@@ -2668,7 +2668,7 @@
           "kind": "interface",
           "name": "EmailInputType",
           "declaration": "interface EmailInputType {\n  email: string;\n}",
-          "doc": "Input schema for POST /auth/codes/reset, POST /auth/forgot-password and\nPOST /auth/resend-verification."
+          "doc": "Input schema for POST /auth/codes/reset and POST /auth/resend-verification."
         },
         {
           "kind": "interface",
@@ -5966,18 +5966,6 @@
         },
         {
           "kind": "interface",
-          "name": "PasswordReset",
-          "declaration": "interface PasswordReset {\n  user_id: string;\n  email: string;\n  expiresAt: FirestoreTimestampType;\n  created_at: number;\n}",
-          "doc": "Full Firestore document for a single-use password reset token."
-        },
-        {
-          "kind": "variable",
-          "name": "PasswordResetSchema",
-          "declaration": "const PasswordResetSchema: z.ZodType<PasswordReset>;",
-          "doc": "Zod schema for PasswordReset."
-        },
-        {
-          "kind": "interface",
           "name": "PatchNameParts",
           "declaration": "interface PatchNameParts {\n  first_name?: string;\n  middle_name?: string | null;\n  last_name?: string | null;\n  pronunciation?: string | null;\n}",
           "doc": "All-optional variant of `NameParts` **with a clear verb** — use for a PUT\nbody whose client can unset a name part.\n\n## Four contracts, four names\n\nA fourth near-identical block is only defensible if each one's reason is\nwritten down beside it, so:\n\n| block | shape | who spreads it, and why |\n|---|---|---|\n| {@link NameParts} / `NamePartsFields` | **STORED** — key required, `string \\| null` | every stored surface. Absence is the state that yields `undefined` and breaks unrelated writers (core#83) |\n| {@link NamePartsInput} / `NamePartsFieldsInput` | **CREATE INPUT** — `?: string \\| null` | `CreateContactInput`, `CreateUserInput`, `CreateInviteInput`, `NewContactInput`, `DestinationContact`, `RegisterInput`. A client with no middle name has no reason to send the key; the writer normalizes `?? null` |\n| {@link PartialNameParts} / `NamePartsFieldsPartial` | **PATCH, no clear verb** — `?: string` | `UpdateUserInput`, `AcceptInviteInput` |\n| **this** / `NamePartsFieldsPatch` | **PATCH with a clear verb** — `?: string \\| null` | `UpdateContactInput` |\n\n🔴 **`first_name` gets no null arm in any of the four.** It is `min(1)` and\nrequired on every document spreading `NamePartsFields`, so a `null` there\nwould type-check its way to a write that cannot validate.\n\n🔴 **Why this is a new block rather than a widening of\n{@link PartialNameParts}** — the widening was measured (core#70) and does\nclear three `TS2322`s, but `AcceptInviteInput` also spreads that block, and\n`api-cloudrun/src/routes/invites.ts` merges the accept body with\n`body.middle_name ?? invite.middle_name`. `null ?? x` yields `x`, so an\ninvitee who cleared their middle name would silently inherit **the\ninviter's** — and it type-checks. Accept-invite is create-shaped, not\npatch-shaped. A separate block means that hazard never opens, and\n`UpdateUserInput` — which has no client that clears a part — is not moved for\nnothing."
@@ -7391,18 +7379,6 @@
           "name": "RequestLogRecordSchema",
           "declaration": "const RequestLogRecordSchema: z.ZodType<RequestLogRecord>;",
           "doc": "Zod schema for {@link RequestLogRecord}."
-        },
-        {
-          "kind": "variable",
-          "name": "ResetPasswordInput",
-          "declaration": "const ResetPasswordInput: z.ZodType<ResetPasswordInputType>;",
-          "doc": ""
-        },
-        {
-          "kind": "interface",
-          "name": "ResetPasswordInputType",
-          "declaration": "interface ResetPasswordInputType {\n  token: string;\n  password: string;\n}",
-          "doc": "Input schema for POST /auth/reset-password."
         },
         {
           "kind": "interface",
@@ -16198,24 +16174,6 @@
           "name": "UpdatePasskeyInputType",
           "declaration": "interface UpdatePasskeyInputType {\n  name: string;\n}",
           "doc": "Input to PATCH /auth/passkeys/{uid}."
-        }
-      ]
-    },
-    {
-      "entrypoint": "@cfs/core/schemas/password-reset",
-      "moduleDoc": "",
-      "symbols": [
-        {
-          "kind": "interface",
-          "name": "PasswordReset",
-          "declaration": "interface PasswordReset {\n  user_id: string;\n  email: string;\n  expiresAt: FirestoreTimestampType;\n  created_at: number;\n}",
-          "doc": "Full Firestore document for a single-use password reset token."
-        },
-        {
-          "kind": "variable",
-          "name": "PasswordResetSchema",
-          "declaration": "const PasswordResetSchema: z.ZodType<PasswordReset>;",
-          "doc": "Zod schema for PasswordReset."
         }
       ]
     },

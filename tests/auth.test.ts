@@ -19,7 +19,6 @@ import {
   NewPassword,
   normalizeEmailCode,
   RegisterInput,
-  ResetPasswordInput,
 } from "../src/schemas/mod.ts";
 import { EmailCode } from "../src/schemas/auth.ts";
 import { fid } from "./helpers/ids.ts";
@@ -106,7 +105,6 @@ Deno.test("NewPassword: each refusal says the one thing to fix", () => {
 Deno.test("every input that sets a password applies the rule, and names its field", () => {
   const setters: [string, z.ZodType, Record<string, unknown>, string][] = [
     ["CompleteRegistrationInput", CompleteRegistrationInput, { token: "a-token" }, "password"],
-    ["ResetPasswordInput", ResetPasswordInput, { token: "a-token" }, "password"],
     ["AcceptInviteInput", AcceptInviteInput, { token: "a-token" }, "password"],
     ["CreateUserInput", CreateUserInput, { email: "jane@x.com", first_name: "Jane" }, "password"],
     ["FinishPasswordResetInput", FinishPasswordResetInput, { code: "ABCDEFGH" }, "password"],

@@ -457,7 +457,7 @@ closed. Four of the six keys added since are `supplier`/`suppliers` and the `Sup
 count is a census of a registry three repos write to, so **re-derive it, never adjust it** — the two
 halves moved by different amounts and no arithmetic on the old numbers reaches the new ones.
 
-- **The doc id is a credential** — `email-verifications`, `password-resets`,
+- **The doc id is a credential** — `email-verifications`,
   `mcp-oauth-codes`, `mcp-oauth-tokens`. The id is `sha256(token)`, never the bearer token, and a
   copy in the body buys nothing: no reader needs it.
   ⚠️ Some neighbours do declare `uid` as the same kind of hash: `template_previews`, `invites`, and
