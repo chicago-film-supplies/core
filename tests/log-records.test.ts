@@ -218,6 +218,8 @@ Deno.test("sign-in records: the verdict, reason and purpose are closed, and no f
     { ...base, msg: "auth_factor_changed", change: "factors_cleared", uid_user: "u1", user_id: "admin" },
     { ...base, msg: "auth_factor_changed", change: "passkeys_deleted", uid_user: "u1" },
     { ...base, msg: "auth_refused", reason: "second_factor_required", uid_user: "u1" },
+    { ...base, msg: "auth_refused", reason: "factor_setup_required", uid_user: "u1" },
+    { ...base, msg: "auth_staff_factor_missing", mode: "report", uid_user: "u1" },
     { ...base, msg: "auth_refused", reason: "code_wrong", factor: "totp", tries_left: 3, uid_user: "u1" },
     { ...base, msg: "auth_factor_changed", change: "recovery_codes_replaced", uid_user: "u1" },
     { ...base, msg: "passkey_counter_fell", uid_user: "u1" },

@@ -167,3 +167,19 @@ export interface RecoveryCodesResponse {
 export const RecoveryCodesResponseSchema: z.ZodType<RecoveryCodesResponse> = z.strictObject({
   recovery_codes: z.array(z.string().min(1).meta({ pii: "redact" })).length(RECOVERY_CODE_COUNT),
 }).meta({ title: "RecoveryCodesResponse" });
+
+/**
+ * The answer of POST /admin/users/{uid}/clear-factors. Staff get a setup code, for
+ * their first new factor: sent once, and null for a customer, who needs none.
+ */
+export interface ClearFactorsResponse {
+  success: boolean;
+  /** As it is written down (`formatRecoveryCode`). */
+  setup_code: string | null;
+}
+
+/** Zod schema for {@link ClearFactorsResponse}. */
+export const ClearFactorsResponseSchema: z.ZodType<ClearFactorsResponse> = z.strictObject({
+  success: z.boolean(),
+  setup_code: z.string().min(1).nullable().meta({ pii: "redact" }),
+}).meta({ title: "ClearFactorsResponse" });

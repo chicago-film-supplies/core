@@ -2624,6 +2624,26 @@ interface ClaimContactInputType {
 }
 ```
 
+### `ClearFactorsResponse`
+
+The answer of POST /admin/users/{uid}/clear-factors. Staff get a setup code, for
+their first new factor: sent once, and null for a customer, who needs none.
+
+```ts
+interface ClearFactorsResponse {
+  success: boolean;
+  setup_code: string | null;
+}
+```
+
+### `ClearFactorsResponseSchema`
+
+Zod schema for {@link ClearFactorsResponse}.
+
+```ts
+const ClearFactorsResponseSchema: z.ZodType<ClearFactorsResponse>;
+```
+
 ### `ClientAppType`
 
 Identifier for a client application that emits logs.
@@ -39545,6 +39565,26 @@ const UserCredentialsSchema: z.ZodType<UserCredentials>;
 
 ## `@cfs/core/schemas/user-factors`
 
+### `ClearFactorsResponse`
+
+The answer of POST /admin/users/{uid}/clear-factors. Staff get a setup code, for
+their first new factor: sent once, and null for a customer, who needs none.
+
+```ts
+interface ClearFactorsResponse {
+  success: boolean;
+  setup_code: string | null;
+}
+```
+
+### `ClearFactorsResponseSchema`
+
+Zod schema for {@link ClearFactorsResponse}.
+
+```ts
+const ClearFactorsResponseSchema: z.ZodType<ClearFactorsResponse>;
+```
+
 ### `CodeHash`
 
 The Argon2id PHC string of a code. Longer than any code, so one stored unhashed is refused.
@@ -42338,7 +42378,8 @@ type AccessControlEventMsg = indexedAccess;
 ### `AuthFactorChange`
 
 What `auth_factor_changed` changed. `passkeys_deleted` is all of them at once,
-by the person's own password change or reset.
+by the person's own password change or reset. `setup_code_issued` gives someone
+with no factor the code to set up a first one.
 
 ```ts
 type AuthFactorChange = indexedAccess;
@@ -42354,6 +42395,8 @@ Why `auth_refused` refused. Lower case of the error code the person got.
 - `shared_login`: a login several people use asked for a passkey.
 - `second_factor_required`: the first step was right, and there must be a second.
 - `factor_locked`: too many wrong codes in a row. An admin has to clear it.
+- `factor_setup_required`: staff with no second factor must set one up first.
+- `last_factor`: staff tried to remove the only second factor they have.
 
 ```ts
 type AuthRefusedReason = indexedAccess;
@@ -43522,7 +43565,7 @@ type TypesenseSyncOutcome = indexedAccess;
 Msg literals this archetype absorbs.
 
 ```ts
-const USER_SESSION_EVENT_MSGS: "auth_bot_check" | "auth_code_started" | "auth_factor_changed" | "auth_refused" | "invite_accepted" | "invite_created" | "invite_preview" | "passkey_counter_fell" | "password_breach_check_failed" | "session_replaced_on_invite_accept" | "session_user_preload" | "turnstile_verification_failed"[];
+const USER_SESSION_EVENT_MSGS: "auth_bot_check" | "auth_code_started" | "auth_factor_changed" | "auth_refused" | "auth_staff_factor_missing" | "invite_accepted" | "invite_created" | "invite_preview" | "passkey_counter_fell" | "password_breach_check_failed" | "session_replaced_on_invite_accept" | "session_user_preload" | "turnstile_verification_failed"[];
 ```
 
 ### `UserSessionEventLogRecord`

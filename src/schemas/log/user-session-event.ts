@@ -41,6 +41,9 @@ export const USER_SESSION_EVENT_MSGS = [
   // A sign-in, code, passkey, identity check or new password was refused
   // (`reason`). The route is in `path`.
   "auth_refused",
+  // Someone who works for us is signed in, or signing in, with a password alone
+  // (`mode`: `STAFF_FACTOR`). Only `enforce` stops them. `uid_user` is who.
+  "auth_staff_factor_missing",
   "invite_accepted",
   "invite_created",
   "invite_preview",
@@ -67,6 +70,9 @@ const AUTH_REFUSED_REASONS = [
   "shared_login",
   "second_factor_required",
   "factor_locked",
+  "factor_setup_required",
+  "setup_code_wrong",
+  "last_factor",
 ] as const;
 
 /**
@@ -78,6 +84,8 @@ const AUTH_REFUSED_REASONS = [
  * - `shared_login`: a login several people use asked for a passkey.
  * - `second_factor_required`: the first step was right, and there must be a second.
  * - `factor_locked`: too many wrong codes in a row. An admin has to clear it.
+ * - `factor_setup_required`: staff with no second factor must set one up first.
+ * - `last_factor`: staff tried to remove the only second factor they have.
  */
 export type AuthRefusedReason = (typeof AUTH_REFUSED_REASONS)[number];
 
@@ -90,11 +98,13 @@ const AUTH_FACTOR_CHANGES = [
   "totp_deleted",
   "recovery_codes_replaced",
   "recovery_code_used",
+  "setup_code_issued",
 ] as const;
 
 /**
  * What `auth_factor_changed` changed. `passkeys_deleted` is all of them at once,
- * by the person's own password change or reset.
+ * by the person's own password change or reset. `setup_code_issued` gives someone
+ * with no factor the code to set up a first one.
  */
 export type AuthFactorChange = (typeof AUTH_FACTOR_CHANGES)[number];
 
@@ -109,7 +119,7 @@ export interface UserSessionEventLogRecord {
   invite_uid?: string;
   /** `auth_bot_check`: `failed` is a header that did not verify. */
   verdict?: "passed" | "failed" | "missing";
-  /** `auth_bot_check`: `AUTH_BOT_CHECK`. Only `enforce` refuses the request. */
+  /** `auth_bot_check`: `AUTH_BOT_CHECK`. `auth_staff_factor_missing`: `STAFF_FACTOR`. Only `enforce` refuses. */
   mode?: "report" | "enforce";
   /** `auth_bot_check`, `passed`: the Firebase app the token was minted for. */
   app_id?: string;

@@ -1267,6 +1267,18 @@
           "doc": "Input schema for POST /auth/claim-contact — the pick, when several contacts\nhold the caller's verified email.\n\nThe server re-checks that the contact holds the caller's verified email and\nhas no login; naming a uid proves nothing by itself (transaction\n`claim-contact`)."
         },
         {
+          "kind": "interface",
+          "name": "ClearFactorsResponse",
+          "declaration": "interface ClearFactorsResponse {\n  success: boolean;\n  setup_code: string | null;\n}",
+          "doc": "The answer of POST /admin/users/{uid}/clear-factors. Staff get a setup code, for\ntheir first new factor: sent once, and null for a customer, who needs none."
+        },
+        {
+          "kind": "variable",
+          "name": "ClearFactorsResponseSchema",
+          "declaration": "const ClearFactorsResponseSchema: z.ZodType<ClearFactorsResponse>;",
+          "doc": "Zod schema for {@link ClearFactorsResponse}."
+        },
+        {
           "kind": "typeAlias",
           "name": "ClientAppType",
           "declaration": "type ClientAppType = indexedAccess;",
@@ -19447,6 +19459,18 @@
       "moduleDoc": "",
       "symbols": [
         {
+          "kind": "interface",
+          "name": "ClearFactorsResponse",
+          "declaration": "interface ClearFactorsResponse {\n  success: boolean;\n  setup_code: string | null;\n}",
+          "doc": "The answer of POST /admin/users/{uid}/clear-factors. Staff get a setup code, for\ntheir first new factor: sent once, and null for a customer, who needs none."
+        },
+        {
+          "kind": "variable",
+          "name": "ClearFactorsResponseSchema",
+          "declaration": "const ClearFactorsResponseSchema: z.ZodType<ClearFactorsResponse>;",
+          "doc": "Zod schema for {@link ClearFactorsResponse}."
+        },
+        {
           "kind": "variable",
           "name": "CodeHash",
           "declaration": "const CodeHash: z.ZodType<string>;",
@@ -20509,13 +20533,13 @@
           "kind": "typeAlias",
           "name": "AuthFactorChange",
           "declaration": "type AuthFactorChange = indexedAccess;",
-          "doc": "What `auth_factor_changed` changed. `passkeys_deleted` is all of them at once,\nby the person's own password change or reset."
+          "doc": "What `auth_factor_changed` changed. `passkeys_deleted` is all of them at once,\nby the person's own password change or reset. `setup_code_issued` gives someone\nwith no factor the code to set up a first one."
         },
         {
           "kind": "typeAlias",
           "name": "AuthRefusedReason",
           "declaration": "type AuthRefusedReason = indexedAccess;",
-          "doc": "Why `auth_refused` refused. Lower case of the error code the person got.\n\n- `passkey_unknown`: we hold no such passkey, or its person may not sign in.\n- `passkey_invalid`: its answer did not verify (origin, id, signature, person).\n- `challenge_expired`: the challenge is spent, too old, or for something else.\n- `shared_login`: a login several people use asked for a passkey.\n- `second_factor_required`: the first step was right, and there must be a second.\n- `factor_locked`: too many wrong codes in a row. An admin has to clear it."
+          "doc": "Why `auth_refused` refused. Lower case of the error code the person got.\n\n- `passkey_unknown`: we hold no such passkey, or its person may not sign in.\n- `passkey_invalid`: its answer did not verify (origin, id, signature, person).\n- `challenge_expired`: the challenge is spent, too old, or for something else.\n- `shared_login`: a login several people use asked for a passkey.\n- `second_factor_required`: the first step was right, and there must be a second.\n- `factor_locked`: too many wrong codes in a row. An admin has to clear it.\n- `factor_setup_required`: staff with no second factor must set one up first.\n- `last_factor`: staff tried to remove the only second factor they have."
         },
         {
           "kind": "interface",
@@ -20976,7 +21000,7 @@
         {
           "kind": "variable",
           "name": "USER_SESSION_EVENT_MSGS",
-          "declaration": "const USER_SESSION_EVENT_MSGS: \"auth_bot_check\" | \"auth_code_started\" | \"auth_factor_changed\" | \"auth_refused\" | \"invite_accepted\" | \"invite_created\" | \"invite_preview\" | \"passkey_counter_fell\" | \"password_breach_check_failed\" | \"session_replaced_on_invite_accept\" | \"session_user_preload\" | \"turnstile_verification_failed\"[];",
+          "declaration": "const USER_SESSION_EVENT_MSGS: \"auth_bot_check\" | \"auth_code_started\" | \"auth_factor_changed\" | \"auth_refused\" | \"auth_staff_factor_missing\" | \"invite_accepted\" | \"invite_created\" | \"invite_preview\" | \"passkey_counter_fell\" | \"password_breach_check_failed\" | \"session_replaced_on_invite_accept\" | \"session_user_preload\" | \"turnstile_verification_failed\"[];",
           "doc": "Msg literals this archetype absorbs."
         },
         {

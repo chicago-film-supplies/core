@@ -1,5 +1,6 @@
 import { assert, assertEquals } from "@std/assert";
 import {
+  ClearFactorsResponseSchema,
   formatRecoveryCode,
   RECOVERY_CODE_COUNT,
   RecoveryCodesResponseSchema,
@@ -88,4 +89,13 @@ Deno.test("RecoveryCodesResponseSchema: ten codes, as they are written down", ()
   const recovery_codes = Array.from({ length: 10 }, () => "ABCD-EFGH-JKLM-NPQR");
   assertEquals(RecoveryCodesResponseSchema.parse({ recovery_codes }), { recovery_codes });
   assert(!RecoveryCodesResponseSchema.safeParse({ recovery_codes: recovery_codes.slice(1) }).success);
+});
+
+Deno.test("ClearFactorsResponseSchema: a setup code for staff, null for a customer, and never left out", () => {
+  for (const setup_code of ["ABCD-EFGH-JKLM-NPQR", null]) {
+    assertEquals(ClearFactorsResponseSchema.parse({ success: true, setup_code }), { success: true, setup_code });
+  }
+  for (const bad of [{ success: true }, { success: true, setup_code: "" }, { success: true, setup_code: null, email: "x" }]) {
+    assert(!ClearFactorsResponseSchema.safeParse(bad).success);
+  }
 });
