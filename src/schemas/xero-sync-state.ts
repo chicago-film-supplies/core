@@ -27,11 +27,10 @@
  * order would re-fire `afterOrderWrite` on every push. Even a non-version-
  * bumping `ref.update()` costs an extra eventarc round-trip per push; and a
  * version-bumping write-back would be actively harmful — it re-mints the
- * `order-docs-` / `draft-quote-` / `calendar-` / `trello-{uid}-v{N+1}` task
- * names under *fresh* names whose supersede checks all **pass**, paying a CRMS
- * doc regen + a Gotenberg PDF + a Calendar write + a Trello write per Xero
- * push. The sidecar keeps the hot order doc clean and mirrors the existing
- * `orders/{uid}/task-leases` pattern.
+ * `order-docs-` / `draft-quote-` / `calendar-{uid}-v{N+1}` task names under
+ * *fresh* names whose supersede checks all **pass**, paying a CRMS doc regen +
+ * a Gotenberg PDF + a Calendar write per Xero push. The sidecar keeps the hot
+ * order doc clean and mirrors the existing `orders/{uid}/task-leases` pattern.
  */
 import { z } from "zod";
 import { FirestoreTimestamp, type FirestoreTimestampType } from "./common.ts";

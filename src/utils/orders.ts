@@ -593,7 +593,7 @@ function pickEnvelopeBound(
  * There is no persisted order-level `dates` anymore — every destination owns
  * its own range. This derives a bounding envelope on demand for the consumers
  * that still want one order-level range: the Typesense projection's sort key
- * and the quote / Xero / Calendar / Trello exporters.
+ * and the quote / Xero / Calendar exporters.
  *
  * `*_start` boundaries take the earliest value across destinations, `*_end`
  * boundaries take the latest; `days_active` takes the largest non-null value.

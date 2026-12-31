@@ -2990,7 +2990,7 @@ export interface Order {
    *
    * The original ruling was sound while it held: `orders` was the most
    * machine-written collection in the system (holiday recompute, the draft
-   * fan-out, calendar, Trello, the Xero and CRMS sweeps), corpus-wide
+   * fan-out, calendar, the Xero and CRMS sweeps), corpus-wide
    * **15,885 of 16,046 prod ActorRefs already named a bot**, and a second field
    * reading "Cloud Task Worker" on almost every order is worse than no field.
    * **CRMS being switched off expired that reasoning** — see `updated_by`'s own

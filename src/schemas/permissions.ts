@@ -407,7 +407,7 @@ export const PERMISSIONS = [
   // `projections.update`, `orders.reprice`, `syncState.update` and
   // `templates.syncComments` were retired for breaking that rule: a machine now
   // holds the document's own permission (`orders.update`, `comments.update`), or
-  // `xeroSync.update` / `trelloLookup.update` for the bookkeeping.
+  // `xeroSync.update` for the bookkeeping.
   "activities.create",
   // A booking whose line went away, on either ladder. Nobody deletes one by hand.
   "bookings.delete",
@@ -426,7 +426,6 @@ export const PERMISSIONS = [
   // The thread of a card or role that was deleted, or of a contact or
   // organization merged away.
   "threads.delete",
-  "trelloLookup.update",
   "typesenseSync.update",
   "webhooks.update",
   "webshopProducts.update",
@@ -444,7 +443,6 @@ export const PERMISSIONS = [
   "email.send",
   "fileStorage.push",
   "mail.process",
-  "trello.push",
   "xero.push",
 ] as const;
 
@@ -580,7 +578,6 @@ export const MACHINE_PERMISSIONS: readonly [
   "stock.update",
   "templates.publish",
   "threads.delete",
-  "trelloLookup.update",
   "typesenseSync.update",
   "webhooks.update",
   "webshopProducts.update",
@@ -593,7 +590,6 @@ export const MACHINE_PERMISSIONS: readonly [
   "email.send",
   "fileStorage.push",
   "mail.process",
-  "trello.push",
   "xero.push",
 ] = [
   "activities.create",
@@ -608,7 +604,6 @@ export const MACHINE_PERMISSIONS: readonly [
   "stock.update",
   "templates.publish",
   "threads.delete",
-  "trelloLookup.update",
   "typesenseSync.update",
   "webhooks.update",
   "webshopProducts.update",
@@ -621,7 +616,6 @@ export const MACHINE_PERMISSIONS: readonly [
   "email.send",
   "fileStorage.push",
   "mail.process",
-  "trello.push",
   "xero.push",
 ] as const satisfies readonly Permission[];
 
