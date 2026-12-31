@@ -418,7 +418,10 @@ export const PERMISSIONS = [
   "counters.allocate",
   // A merged destination nothing names any more.
   "destinations.delete",
+  // The save's half of an entry, on every route and job that writes.
   "feedEntries.create",
+  // The Feed bot's half: reading an entry back and filling in what changed.
+  "feedEntries.update",
   "ledgers.update",
   // An order's own `orders/task-leases` subcollection, which `orders.update` does
   // not open.
@@ -575,6 +578,7 @@ export const MACHINE_PERMISSIONS: readonly [
   "counters.allocate",
   "destinations.delete",
   "feedEntries.create",
+  "feedEntries.update",
   "ledgers.update",
   "orderDocuments.update",
   "settings.read",
@@ -601,6 +605,7 @@ export const MACHINE_PERMISSIONS: readonly [
   "counters.allocate",
   "destinations.delete",
   "feedEntries.create",
+  "feedEntries.update",
   "ledgers.update",
   "orderDocuments.update",
   "settings.read",

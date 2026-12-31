@@ -217,7 +217,36 @@ export type TransactionId =
   | "delete-file"
   | "restore-file"
   | "request-file-purge"
-  | "purge-file";
+  | "purge-file"
+  // recorded-actions.ts
+  | "create-list"
+  | "update-list"
+  | "delete-list"
+  | "update-card"
+  | "update-thread"
+  | "update-comment"
+  | "react-to-comment"
+  | "create-tag"
+  | "update-tag"
+  | "delete-tag"
+  | "create-tracking-category"
+  | "update-tracking-category"
+  | "create-location-type"
+  | "update-location-type"
+  | "create-store"
+  | "update-store"
+  | "create-destination"
+  | "update-billing-settings"
+  | "update-file-settings"
+  | "update-pricing-settings"
+  | "update-transaction"
+  | "resync-invoice"
+  | "resync-order-tax"
+  | "recompute-order-bookings"
+  | "regenerate-holiday-dates"
+  | "register-user"
+  | "import-credit-note-from-xero"
+  | "sync-chart-of-accounts";
 
 /**
  * Every `CollectionRule.id` in the catalog.

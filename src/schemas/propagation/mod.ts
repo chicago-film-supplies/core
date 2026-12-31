@@ -63,6 +63,7 @@ import { access } from "./access.ts";
 import { putAwayRider } from "./put-away-rider.ts";
 import { decreaseUnprep } from "./decrease-unprep.ts";
 import { files } from "./files.ts";
+import { recordedActionsModule } from "./recorded-actions.ts";
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -134,6 +135,7 @@ const MODULES: readonly PropagationModule[] = [
   putAwayRider,
   decreaseUnprep,
   files,
+  recordedActionsModule,
 ];
 
 /** Every transaction across every module. */

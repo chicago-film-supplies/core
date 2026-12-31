@@ -15,15 +15,15 @@
  * @module
  */
 import {
-  FEED_ACTIONS,
   FEED_READ_PERMISSION_BY_COLLECTION,
   type FeedEntry,
   type FeedPartType,
+  feedSubjectOf,
   isOrganizationPermission,
   type OrganizationPermission,
   type Permission,
 } from "../schemas/mod.ts";
-import type { AccessibleTo } from "./access.ts";
+import { type AccessibleTo, EMPTY_ACCESS } from "./access.ts";
 
 /**
  * One place a grant is recorded in an entry's `parts`: a change at a matching
@@ -83,13 +83,24 @@ function grantChangingParts(parts: readonly FeedPartType[]): FeedPartType[] {
  * fact about what was written. So a writer records a moved node by writing
  * that node's `organizations` part.
  *
+ * 🔴 **An entry whose changes are not recorded, or could not be, is for global
+ * holders of the main record's permission alone**, whatever `about` holds. The
+ * job adds who may read an entry when it records what changed, so until then
+ * `about` is not the answer. An entry about none of its action's records reaches
+ * nobody.
+ *
  * The permission is part of every value, so staff holding only `orders.read`
  * do not match an entry about an invoice. An entry whose permission cannot be
  * held at a node reaches node holders only through Own and, for an access
  * change, `roleGrants.read`.
  */
-export function entryAccessibleTo(entry: Pick<FeedEntry, "action" | "about" | "parts">): AccessibleTo {
-  const permission = FEED_READ_PERMISSION_BY_COLLECTION[FEED_ACTIONS[entry.action].subject];
+export function entryAccessibleTo(
+  entry: Pick<FeedEntry, "action" | "about" | "parts" | "recording">,
+): AccessibleTo {
+  const subject = feedSubjectOf(entry);
+  if (subject === null) return EMPTY_ACCESS;
+  const permission = FEED_READ_PERMISSION_BY_COLLECTION[subject];
+  if (entry.recording.status !== "recorded") return { global: [permission], nodes: {}, contacts: [] };
   const nodes = [...new Set(entry.about.filter((a) => a.collection === "organizations").map((a) => a.uid))];
   const contacts = [...new Set(entry.about.filter((a) => a.collection === "contacts").map((a) => a.uid))];
   const scoped: Partial<Record<OrganizationPermission, readonly string[]>> =

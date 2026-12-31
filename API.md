@@ -5949,12 +5949,23 @@ change has one name. A change made inside another transaction takes THAT
 transaction's id: role rows changed in an organization save are
 `update-organization` entries, never a separate action.
 
+`repair-records` is the one id with no transaction: it names every write a
+repair script makes ({@link FEED_REPAIR_ACTION}).
+
 `tests/feed.test.ts` asserts this tuple equals {@link FEED_ACTIONS}' keys in
-both directions, and that every id is a declared transaction. Written out
+both directions, and that every other id is a declared transaction. Written out
 rather than `as const`, which JSR's declaration emit gets wrong (core#43).
 
 ```ts
-const FEED_ACTION_IDS: readonly ["create-organization", "update-organization", "reparent-organization", "merge-organization", "create-contact", "update-contact", "merge-contact", "create-user", "update-user", "delete-user", "complete-registration", "claim-contact", "create-role", "update-role", "rename-role", "delete-role", "assign-user-roles"];
+const FEED_ACTION_IDS: readonly ["create-organization", "update-organization", "reparent-organization", "merge-organization", "create-contact", "update-contact", "merge-contact", "create-user", "register-user", "update-user", "delete-user", "complete-registration", "claim-contact", "create-role", "update-role", "rename-role", "delete-role", "assign-user-roles", "create-order", "update-order", "reopen-order", "extend-rental", "undo-extend-rental", "finalize-order", "resync-order-tax", "recompute-order-bookings", "reconcile-order-from-invoices", "update-booking", "bulk-fulfillment-bookings", "cross-order-bookings", "update-fulfillment-items", "update-fulfillment-destinations", "create-fulfillment-exchange", "reset-fulfillment", "reconcile-fulfillment-cards", "create-purchase", "update-purchase", "extend-subrent", "undo-extend-subrent", "finalize-purchase", "reconcile-purchase-from-bills", "update-inbound-booking", "cross-receipt-bookings", "update-receipt-items", "update-receipt-destinations", "create-receipt-exchange", "reset-receipt", "create-invoice", "update-invoice", "resync-invoice", "create-purchase-bill", "update-purchase-bill", "resync-purchase-bill", "void-invoice", "void-invoice-from-xero", "void-invoice-from-cancel", "void-invoice-from-edit", "create-settlement", "reverse-settlement", "close-invoice", "sync-xero-settlement", "create-credit-note", "import-credit-note-from-xero", "create-purchase-credit", "void-purchase-credit", "allocate-credit-note", "void-credit-note", "void-credit-note-from-xero", "record-credit-note-refund", "reverse-credit-note-refund", "sync-xero-credit-note-refunds", "create-product", "update-product", "create-units", "update-unit", "create-transaction", "update-transaction", "reverse-transaction", "reclass-stock", "reverse-stock-reclass", "create-store-transfer", "create-out-of-service-record", "update-out-of-service-record", "reclassify-out-of-service-record", "create-location", "update-location", "set-location-product-default", "create-location-type", "update-location-type", "create-store", "update-store", "create-destination", "reparent-destination", "merge-destination", "create-supplier", "update-supplier", "create-card", "update-card", "update-card-scope-following", "update-card-scope-all", "delete-card", "delete-card-scope-this", "delete-card-scope-following", "delete-card-scope-all", "create-recurrence", "update-recurrence", "delete-recurrence", "materialize-horizon", "create-list", "update-list", "delete-list", "update-thread", "create-comment", "update-comment", "delete-comment", "react-to-comment", "create-template", "manage-draft", "publish-template", "create-tax-code", "update-tax-code", "create-tax-rate", "update-tax-rate", "create-tax-class", "update-tax-class", "create-price-formula", "update-price-formula", "update-pricing-settings", "update-billing-settings", "update-file-settings", "create-holiday-definition", "update-holiday-definition", "delete-holiday-definition", "regenerate-holiday-dates", "create-department-type", "update-department-type", "create-tag", "update-tag", "delete-tag", "create-tracking-category", "update-tracking-category", "create-name-synonym", "update-name-synonym", "delete-name-synonym", "update-chart-of-accounts", "sync-chart-of-accounts", "create-file", "share-file", "unshare-file", "move-file", "delete-file", "restore-file", "request-file-purge", "repair-records"];
+```
+
+### `FEED_MAX_DOCUMENTS`
+
+The most documents an entry waiting to be recorded lists; the rest are counted in `documents_omitted`.
+
+```ts
+const FEED_MAX_DOCUMENTS: 500;
 ```
 
 ### `FEED_MAX_PARTS`
@@ -5972,18 +5983,19 @@ The permission that reads each subject collection's documents.
 `entryAccessibleTo` puts it into every value of an entry's `accessible_to`,
 so staff holding `orders.read` but not `invoices.read` do not match an entry
 about an invoice. Not derivable from the collection name (`./activity.ts`
-records the two it gets wrong), so it is a map, total by type.
+records the two it gets wrong), so it is a map, total by type. A file has no
+permission of its own: it is read under the record it hangs from.
 
 ```ts
-const FEED_READ_PERMISSION_BY_COLLECTION: Readonly<Record<FeedSubjectCollection, Permission>>;
+const FEED_READ_PERMISSION_BY_COLLECTION: Readonly<Record<Exclude<FeedSubjectCollection, "files">, Permission>>;
 ```
 
-### `FEED_RETENTION_DAYS`
+### `FEED_REPAIR_ACTION`
 
-Retention: an entry expires this many days after it is written.
+The action a repair script's writes are recorded under: it corrected a value somebody could see.
 
 ```ts
-const FEED_RETENTION_DAYS: 400;
+const FEED_REPAIR_ACTION: "repair-records";
 ```
 
 ### `FEED_SUBJECT_COLLECTIONS`
@@ -5993,11 +6005,12 @@ Collections an entry's `about` can name.
 ⚠️ **A closed list, and deliberately not `CollectionName`**, for the reasons
 `ACTIVITY_SUBJECT_COLLECTIONS` (`./activity.ts`) gives: the registry carries
 collections that can never be a subject, and a closed list is the only form
-that validates at runtime. It holds what Phase 1's actions are about; Phase 2
-widens it as each action joins.
+that validates at runtime. It is that list, plus the collections whose
+documents name nobody (`locations`, `stores`, `destinations`, `units`, `users`,
+`roles` …), where the feed is the only record of who changed them.
 
 ```ts
-const FEED_SUBJECT_COLLECTIONS: readonly ["contacts", "organizations", "roles", "users"];
+const FEED_SUBJECT_COLLECTIONS: readonly ["cards", "chart-of-accounts", "comments", "contacts", "credit-notes", "department-types", "destinations", "files", "fulfillments", "holiday-definitions", "invoices", "lists", "location-types", "locations", "name-synonyms", "orders", "organizations", "out-of-service", "price-formulas", "products", "purchase-bills", "purchase-credits", "purchase-receipts", "purchases", "recurrences", "roles", "settings", "settlements", "stores", "suppliers", "tags", "taxes-classes", "taxes-codes", "taxes-rates", "template-components", "templates", "templates-versions", "threads", "tracking-categories", "transactions", "units", "users"];
 ```
 
 ### `FILE_KINDS`
@@ -6139,7 +6152,7 @@ One row of {@link FEED_ACTIONS}.
 ```ts
 interface FeedActionDefinition {
   wording: string;
-  subject: FeedSubjectCollection;
+  subject: FeedSubjectCollection | readonly FeedSubjectCollection[] | null;
 }
 ```
 
@@ -6172,6 +6185,25 @@ interface FeedActorType {
 }
 ```
 
+### `FeedDocument`
+
+Zod schema for {@link FeedDocumentType}.
+
+```ts
+const FeedDocument: z.ZodType<FeedDocumentType>;
+```
+
+### `FeedDocumentType`
+
+One document the action wrote, by address. Its changes are not known yet.
+
+```ts
+interface FeedDocumentType {
+  collection: CollectionName;
+  uid: string;
+}
+```
+
 ### `FeedEntry`
 
 One action, as recorded.
@@ -6188,9 +6220,9 @@ interface FeedEntry {
   query_by_about: string[];
   parts: FeedPartType[];
   parts_omitted: number;
+  recording: FeedRecordingType;
   request_id: string | null;
   created_at: FirestoreTimestampType;
-  expires_at: FirestoreTimestampType;
 }
 ```
 
@@ -6200,6 +6232,27 @@ Zod schema for the full feed entry Firestore document.
 
 ```ts
 const FeedEntrySchema: z.ZodType<FeedEntry>;
+```
+
+### `FeedFailureReason`
+
+Why an entry's changes were not recorded. Never an error's text, which can
+hold customer data; the ids beside it find the logs.
+
+- `too_late`: the job ran after the hour Firestore keeps exact past times for.
+- `never_ran`: no job ran within it, and the sweep closed the entry.
+- `unreadable`: the past could be read, and what it held could not be recorded.
+
+```ts
+type FeedFailureReason = indexedAccess;
+```
+
+### `FeedFailureReasonEnum`
+
+Zod schema for {@link FeedFailureReason}.
+
+```ts
+const FeedFailureReasonEnum: z.ZodType<FeedFailureReason>;
 ```
 
 ### `FeedPart`
@@ -6239,6 +6292,27 @@ interface FeedPartType {
   operation: FeedPartOperation;
   changes: ActivityChangeType[];
 }
+```
+
+### `FeedRecording`
+
+Zod schema for {@link FeedRecordingType}.
+
+```ts
+const FeedRecording: z.ZodType<FeedRecordingType>;
+```
+
+### `FeedRecordingType`
+
+Whether the entry's changes have been recorded.
+
+The save writes who did what, and which documents it wrote (`pending`). A job
+then reads those documents as they were just before and at the commit, and
+writes `parts` (`recorded`). An entry whose changes cannot be recorded says so
+(`failed`) and never looks complete.
+
+```ts
+type FeedRecordingType = typeLiteral | typeLiteral | typeLiteral;
 ```
 
 ### `FeedSubjectCollection`
@@ -9345,7 +9419,7 @@ roles too, and a bot's stored role must hold these.
 (core#43). The two lists never overlap.
 
 ```ts
-const MACHINE_PERMISSIONS: readonly ["activities.create", "bookings.delete", "cacheGeocodes.update", "counters.allocate", "destinations.delete", "feedEntries.create", "ledgers.update", "orderDocuments.update", "settings.read", "stock.update", "templates.publish", "threads.delete", "typesenseSync.update", "webhooks.update", "webshopProducts.update", "xeroSync.update", "credentials.signIn", "credentials.use", "credentials.refresh", "calendar.push", "devReplica.push", "email.send", "fileStorage.push", "mail.process", "xero.push"];
+const MACHINE_PERMISSIONS: readonly ["activities.create", "bookings.delete", "cacheGeocodes.update", "counters.allocate", "destinations.delete", "feedEntries.create", "feedEntries.update", "ledgers.update", "orderDocuments.update", "settings.read", "stock.update", "templates.publish", "threads.delete", "typesenseSync.update", "webhooks.update", "webshopProducts.update", "xeroSync.update", "credentials.signIn", "credentials.use", "credentials.refresh", "calendar.push", "devReplica.push", "email.send", "fileStorage.push", "mail.process", "xero.push"];
 ```
 
 ### `MAX_ALTERNATE_NAMES`
@@ -11893,7 +11967,7 @@ interface OwnershipEdge {
 The full catalog of permissions. Adding a new route? Add its permission here first.
 
 ```ts
-const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.void" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "chartOfAccounts.update" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.void" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "roles.create" | "roles.read" | "roles.update" | "roles.delete" | "roleGrants.read" | "roleGrants.create" | "roleGrants.delete" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "files.create" | "files.read" | "files.update" | "files.delete" | "files.purge" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole" | "activities.create" | "bookings.delete" | "cacheGeocodes.update" | "counters.allocate" | "destinations.delete" | "feedEntries.create" | "ledgers.update" | "orderDocuments.update" | "settings.read" | "stock.update" | "templates.publish" | "threads.delete" | "typesenseSync.update" | "webhooks.update" | "webshopProducts.update" | "xeroSync.update" | "credentials.signIn" | "credentials.use" | "credentials.refresh" | "calendar.push" | "devReplica.push" | "email.send" | "fileStorage.push" | "mail.process" | "xero.push"[];
+const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.void" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "chartOfAccounts.update" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.void" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "roles.create" | "roles.read" | "roles.update" | "roles.delete" | "roleGrants.read" | "roleGrants.create" | "roleGrants.delete" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "files.create" | "files.read" | "files.update" | "files.delete" | "files.purge" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole" | "activities.create" | "bookings.delete" | "cacheGeocodes.update" | "counters.allocate" | "destinations.delete" | "feedEntries.create" | "feedEntries.update" | "ledgers.update" | "orderDocuments.update" | "settings.read" | "stock.update" | "templates.publish" | "threads.delete" | "typesenseSync.update" | "webhooks.update" | "webshopProducts.update" | "xeroSync.update" | "credentials.signIn" | "credentials.use" | "credentials.refresh" | "calendar.push" | "devReplica.push" | "email.send" | "fileStorage.push" | "mail.process" | "xero.push"[];
 ```
 
 ### `PERMISSION_SCOPE_SEPARATOR`
@@ -18137,7 +18211,7 @@ Every `TransactionDefinition.id` in the catalog.
 now, not by the shape of the call that consumes them.
 
 ```ts
-type TransactionId = "create-order" | "update-order" | "update-booking" | "bulk-checkout-order" | "bulk-return-order" | "bulk-fulfillment-bookings" | "cross-order-bookings" | "finalize-order" | "extend-rental" | "undo-extend-rental" | "reopen-order" | "create-out-of-service-record" | "update-out-of-service-record" | "reclassify-out-of-service-record" | "create-transaction" | "reverse-transaction" | "reclass-stock" | "reverse-stock-reclass" | "create-purchase" | "update-purchase" | "extend-subrent" | "undo-extend-subrent" | "update-inbound-booking" | "create-receipt-exchange" | "update-receipt-items" | "update-receipt-destinations" | "reset-receipt" | "cross-receipt-bookings" | "reconcile-purchase-from-bills" | "finalize-purchase" | "create-purchase-bill" | "update-purchase-bill" | "resync-purchase-bill" | "create-purchase-credit" | "void-purchase-credit" | "create-store-transfer" | "create-units" | "update-unit" | "create-product" | "update-product" | "create-department-type" | "update-department-type" | "create-name-synonym" | "update-name-synonym" | "delete-name-synonym" | "create-supplier" | "update-supplier" | "reparent-destination" | "merge-destination" | "create-organization" | "update-organization" | "reparent-organization" | "organization-activity-stamp" | "merge-organization" | "create-contact" | "update-contact" | "merge-contact" | "create-user" | "update-user" | "delete-user" | "complete-registration" | "claim-contact" | "update-role" | "rename-role" | "delete-role" | "assign-user-roles" | "create-invoice" | "update-invoice" | "create-settlement" | "reverse-settlement" | "close-invoice" | "sync-xero-settlement" | "void-invoice" | "void-invoice-from-xero" | "void-invoice-from-cancel" | "void-invoice-from-edit" | "create-credit-note" | "allocate-credit-note" | "void-credit-note" | "void-credit-note-from-xero" | "record-credit-note-refund" | "sync-xero-credit-note-refunds" | "reverse-credit-note-refund" | "update-fulfillment-items" | "update-fulfillment-destinations" | "create-fulfillment-exchange" | "reset-fulfillment" | "reconcile-fulfillment-cards" | "reconcile-order-from-invoices" | "create-tax-code" | "update-tax-code" | "create-tax-rate" | "update-tax-rate" | "create-tax-class" | "update-tax-class" | "create-price-formula" | "update-price-formula" | "update-chart-of-accounts" | "create-holiday-definition" | "update-holiday-definition" | "delete-holiday-definition" | "create-location" | "update-location" | "set-location-product-default" | "create-role" | "create-comment" | "delete-comment" | "create-card" | "delete-card" | "create-template" | "manage-draft" | "publish-template" | "create-recurrence" | "materialize-horizon" | "update-recurrence" | "delete-recurrence" | "update-card-scope-following" | "update-card-scope-all" | "delete-card-scope-this" | "delete-card-scope-following" | "delete-card-scope-all" | "create-file" | "share-file" | "unshare-file" | "move-file" | "delete-file" | "restore-file" | "request-file-purge" | "purge-file";
+type TransactionId = "create-order" | "update-order" | "update-booking" | "bulk-checkout-order" | "bulk-return-order" | "bulk-fulfillment-bookings" | "cross-order-bookings" | "finalize-order" | "extend-rental" | "undo-extend-rental" | "reopen-order" | "create-out-of-service-record" | "update-out-of-service-record" | "reclassify-out-of-service-record" | "create-transaction" | "reverse-transaction" | "reclass-stock" | "reverse-stock-reclass" | "create-purchase" | "update-purchase" | "extend-subrent" | "undo-extend-subrent" | "update-inbound-booking" | "create-receipt-exchange" | "update-receipt-items" | "update-receipt-destinations" | "reset-receipt" | "cross-receipt-bookings" | "reconcile-purchase-from-bills" | "finalize-purchase" | "create-purchase-bill" | "update-purchase-bill" | "resync-purchase-bill" | "create-purchase-credit" | "void-purchase-credit" | "create-store-transfer" | "create-units" | "update-unit" | "create-product" | "update-product" | "create-department-type" | "update-department-type" | "create-name-synonym" | "update-name-synonym" | "delete-name-synonym" | "create-supplier" | "update-supplier" | "reparent-destination" | "merge-destination" | "create-organization" | "update-organization" | "reparent-organization" | "organization-activity-stamp" | "merge-organization" | "create-contact" | "update-contact" | "merge-contact" | "create-user" | "update-user" | "delete-user" | "complete-registration" | "claim-contact" | "update-role" | "rename-role" | "delete-role" | "assign-user-roles" | "create-invoice" | "update-invoice" | "create-settlement" | "reverse-settlement" | "close-invoice" | "sync-xero-settlement" | "void-invoice" | "void-invoice-from-xero" | "void-invoice-from-cancel" | "void-invoice-from-edit" | "create-credit-note" | "allocate-credit-note" | "void-credit-note" | "void-credit-note-from-xero" | "record-credit-note-refund" | "sync-xero-credit-note-refunds" | "reverse-credit-note-refund" | "update-fulfillment-items" | "update-fulfillment-destinations" | "create-fulfillment-exchange" | "reset-fulfillment" | "reconcile-fulfillment-cards" | "reconcile-order-from-invoices" | "create-tax-code" | "update-tax-code" | "create-tax-rate" | "update-tax-rate" | "create-tax-class" | "update-tax-class" | "create-price-formula" | "update-price-formula" | "update-chart-of-accounts" | "create-holiday-definition" | "update-holiday-definition" | "delete-holiday-definition" | "create-location" | "update-location" | "set-location-product-default" | "create-role" | "create-comment" | "delete-comment" | "create-card" | "delete-card" | "create-template" | "manage-draft" | "publish-template" | "create-recurrence" | "materialize-horizon" | "update-recurrence" | "delete-recurrence" | "update-card-scope-following" | "update-card-scope-all" | "delete-card-scope-this" | "delete-card-scope-following" | "delete-card-scope-all" | "create-file" | "share-file" | "unshare-file" | "move-file" | "delete-file" | "restore-file" | "request-file-purge" | "purge-file" | "create-list" | "update-list" | "delete-list" | "update-card" | "update-thread" | "update-comment" | "react-to-comment" | "create-tag" | "update-tag" | "delete-tag" | "create-tracking-category" | "update-tracking-category" | "create-location-type" | "update-location-type" | "create-store" | "update-store" | "create-destination" | "update-billing-settings" | "update-file-settings" | "update-pricing-settings" | "update-transaction" | "resync-invoice" | "resync-order-tax" | "recompute-order-bookings" | "regenerate-holiday-dates" | "register-user" | "import-credit-note-from-xero" | "sync-chart-of-accounts";
 ```
 
 ### `TransactionLogRecord`
@@ -21275,6 +21349,11 @@ rules and why existence is deliberately not one of them.
 
 The `query_by_about` mirror: `<collection>:<uid>` of each `about` entry, in order.
 
+### `feedSubjectOf(entry: Pick<FeedEntry, "action" | "about">): Exclude<FeedSubjectCollection, "files"> | null`
+
+The collection of the entry's main record, or `null` when `about` names none
+its action can be about, which {@link FeedEntrySchema} refuses.
+
 ### `fileKindOf(input: FileKindInput): FileRecordKind`
 
 What a file is: its recipe's kind, or with no recipe the kind its key names. A
@@ -22908,7 +22987,7 @@ Every `TransactionDefinition.id` in the catalog.
 now, not by the shape of the call that consumes them.
 
 ```ts
-type TransactionId = "create-order" | "update-order" | "update-booking" | "bulk-checkout-order" | "bulk-return-order" | "bulk-fulfillment-bookings" | "cross-order-bookings" | "finalize-order" | "extend-rental" | "undo-extend-rental" | "reopen-order" | "create-out-of-service-record" | "update-out-of-service-record" | "reclassify-out-of-service-record" | "create-transaction" | "reverse-transaction" | "reclass-stock" | "reverse-stock-reclass" | "create-purchase" | "update-purchase" | "extend-subrent" | "undo-extend-subrent" | "update-inbound-booking" | "create-receipt-exchange" | "update-receipt-items" | "update-receipt-destinations" | "reset-receipt" | "cross-receipt-bookings" | "reconcile-purchase-from-bills" | "finalize-purchase" | "create-purchase-bill" | "update-purchase-bill" | "resync-purchase-bill" | "create-purchase-credit" | "void-purchase-credit" | "create-store-transfer" | "create-units" | "update-unit" | "create-product" | "update-product" | "create-department-type" | "update-department-type" | "create-name-synonym" | "update-name-synonym" | "delete-name-synonym" | "create-supplier" | "update-supplier" | "reparent-destination" | "merge-destination" | "create-organization" | "update-organization" | "reparent-organization" | "organization-activity-stamp" | "merge-organization" | "create-contact" | "update-contact" | "merge-contact" | "create-user" | "update-user" | "delete-user" | "complete-registration" | "claim-contact" | "update-role" | "rename-role" | "delete-role" | "assign-user-roles" | "create-invoice" | "update-invoice" | "create-settlement" | "reverse-settlement" | "close-invoice" | "sync-xero-settlement" | "void-invoice" | "void-invoice-from-xero" | "void-invoice-from-cancel" | "void-invoice-from-edit" | "create-credit-note" | "allocate-credit-note" | "void-credit-note" | "void-credit-note-from-xero" | "record-credit-note-refund" | "sync-xero-credit-note-refunds" | "reverse-credit-note-refund" | "update-fulfillment-items" | "update-fulfillment-destinations" | "create-fulfillment-exchange" | "reset-fulfillment" | "reconcile-fulfillment-cards" | "reconcile-order-from-invoices" | "create-tax-code" | "update-tax-code" | "create-tax-rate" | "update-tax-rate" | "create-tax-class" | "update-tax-class" | "create-price-formula" | "update-price-formula" | "update-chart-of-accounts" | "create-holiday-definition" | "update-holiday-definition" | "delete-holiday-definition" | "create-location" | "update-location" | "set-location-product-default" | "create-role" | "create-comment" | "delete-comment" | "create-card" | "delete-card" | "create-template" | "manage-draft" | "publish-template" | "create-recurrence" | "materialize-horizon" | "update-recurrence" | "delete-recurrence" | "update-card-scope-following" | "update-card-scope-all" | "delete-card-scope-this" | "delete-card-scope-following" | "delete-card-scope-all" | "create-file" | "share-file" | "unshare-file" | "move-file" | "delete-file" | "restore-file" | "request-file-purge" | "purge-file";
+type TransactionId = "create-order" | "update-order" | "update-booking" | "bulk-checkout-order" | "bulk-return-order" | "bulk-fulfillment-bookings" | "cross-order-bookings" | "finalize-order" | "extend-rental" | "undo-extend-rental" | "reopen-order" | "create-out-of-service-record" | "update-out-of-service-record" | "reclassify-out-of-service-record" | "create-transaction" | "reverse-transaction" | "reclass-stock" | "reverse-stock-reclass" | "create-purchase" | "update-purchase" | "extend-subrent" | "undo-extend-subrent" | "update-inbound-booking" | "create-receipt-exchange" | "update-receipt-items" | "update-receipt-destinations" | "reset-receipt" | "cross-receipt-bookings" | "reconcile-purchase-from-bills" | "finalize-purchase" | "create-purchase-bill" | "update-purchase-bill" | "resync-purchase-bill" | "create-purchase-credit" | "void-purchase-credit" | "create-store-transfer" | "create-units" | "update-unit" | "create-product" | "update-product" | "create-department-type" | "update-department-type" | "create-name-synonym" | "update-name-synonym" | "delete-name-synonym" | "create-supplier" | "update-supplier" | "reparent-destination" | "merge-destination" | "create-organization" | "update-organization" | "reparent-organization" | "organization-activity-stamp" | "merge-organization" | "create-contact" | "update-contact" | "merge-contact" | "create-user" | "update-user" | "delete-user" | "complete-registration" | "claim-contact" | "update-role" | "rename-role" | "delete-role" | "assign-user-roles" | "create-invoice" | "update-invoice" | "create-settlement" | "reverse-settlement" | "close-invoice" | "sync-xero-settlement" | "void-invoice" | "void-invoice-from-xero" | "void-invoice-from-cancel" | "void-invoice-from-edit" | "create-credit-note" | "allocate-credit-note" | "void-credit-note" | "void-credit-note-from-xero" | "record-credit-note-refund" | "sync-xero-credit-note-refunds" | "reverse-credit-note-refund" | "update-fulfillment-items" | "update-fulfillment-destinations" | "create-fulfillment-exchange" | "reset-fulfillment" | "reconcile-fulfillment-cards" | "reconcile-order-from-invoices" | "create-tax-code" | "update-tax-code" | "create-tax-rate" | "update-tax-rate" | "create-tax-class" | "update-tax-class" | "create-price-formula" | "update-price-formula" | "update-chart-of-accounts" | "create-holiday-definition" | "update-holiday-definition" | "delete-holiday-definition" | "create-location" | "update-location" | "set-location-product-default" | "create-role" | "create-comment" | "delete-comment" | "create-card" | "delete-card" | "create-template" | "manage-draft" | "publish-template" | "create-recurrence" | "materialize-horizon" | "update-recurrence" | "delete-recurrence" | "update-card-scope-following" | "update-card-scope-all" | "delete-card-scope-this" | "delete-card-scope-following" | "delete-card-scope-all" | "create-file" | "share-file" | "unshare-file" | "move-file" | "delete-file" | "restore-file" | "request-file-purge" | "purge-file" | "create-list" | "update-list" | "delete-list" | "update-card" | "update-thread" | "update-comment" | "react-to-comment" | "create-tag" | "update-tag" | "delete-tag" | "create-tracking-category" | "update-tracking-category" | "create-location-type" | "update-location-type" | "create-store" | "update-store" | "create-destination" | "update-billing-settings" | "update-file-settings" | "update-pricing-settings" | "update-transaction" | "resync-invoice" | "resync-order-tax" | "recompute-order-bookings" | "regenerate-holiday-dates" | "register-user" | "import-credit-note-from-xero" | "sync-chart-of-accounts";
 ```
 
 ### `aggregates`
@@ -41314,7 +41393,7 @@ const EmailSentLogRecordSchema: z.ZodType<EmailSentLogRecord>;
 Msg literals this archetype absorbs.
 
 ```ts
-const INTEGRATION_EVENT_MSGS: "uploadcare_file_not_found" | "uploadcare_orphan_batch_failed" | "uploadcare_orphan_cleanup_failed" | "uploadcare_orphan_sweep_completed" | "file_store_put_failed" | "file_store_delete_failed" | "file_not_found" | "file_link_minted" | "file_link_refused" | "file_deleted" | "file_purge_failed" | "deleted_file_sweep" | "deleted_file_sweep_failed" | "dmarc_report_ingest_failed" | "dmarc_report_processor_run" | "eventarc_duplicate_event" | "eventarc_processed" | "activity_captured" | "activity_skipped" | "trello_locked" | "trello_newer_update_detected" | "trello_no_new_updates" | "trello_queue_error" | "mirror_deleted" | "mirror_failed" | "mirror_set" | "mirror_set_failed_terminal" | "mirror_set_queue_failed" | "mirror_skipped_stale" | "dns_record_check" | "dns_record_check_resolve_failed" | "location_integrity_check" | "location_integrity_check_failed" | "order_projection_check" | "order_projection_check_failed" | "organization_tree_check" | "organization_tree_check_failed" | "component_graph_check" | "component_graph_check_failed" | "access_copy_check" | "access_copy_check_failed" | "stock_summary_sweep" | "settlement_totals_sweep" | "booking_drift_sweep" | "il_tax_rate_check" | "tax_expiry_check" | "sync_collection_completed" | "sync_collection_skipped" | "sync_started" | "geocode_cache_write_failed" | "geocode_poi_fallback" | "geocoding_failed" | "user_name_cascade_batch" | "customer_linking_failed" | "alert_fetch_failed" | "alert_dismissed" | "alert_dismiss_undone"[];
+const INTEGRATION_EVENT_MSGS: "uploadcare_file_not_found" | "uploadcare_orphan_batch_failed" | "uploadcare_orphan_cleanup_failed" | "uploadcare_orphan_sweep_completed" | "file_store_put_failed" | "file_store_delete_failed" | "file_not_found" | "file_link_minted" | "file_link_refused" | "file_deleted" | "file_purge_failed" | "deleted_file_sweep" | "deleted_file_sweep_failed" | "dmarc_report_ingest_failed" | "dmarc_report_processor_run" | "eventarc_duplicate_event" | "eventarc_processed" | "activity_captured" | "activity_skipped" | "feed_entry_not_written" | "feed_entry_failed" | "feed_entry_sweep" | "feed_entry_sweep_failed" | "trello_locked" | "trello_newer_update_detected" | "trello_no_new_updates" | "trello_queue_error" | "mirror_deleted" | "mirror_failed" | "mirror_set" | "mirror_set_failed_terminal" | "mirror_set_queue_failed" | "mirror_skipped_stale" | "dns_record_check" | "dns_record_check_resolve_failed" | "location_integrity_check" | "location_integrity_check_failed" | "order_projection_check" | "order_projection_check_failed" | "organization_tree_check" | "organization_tree_check_failed" | "component_graph_check" | "component_graph_check_failed" | "access_copy_check" | "access_copy_check_failed" | "stock_summary_sweep" | "settlement_totals_sweep" | "booking_drift_sweep" | "il_tax_rate_check" | "tax_expiry_check" | "sync_collection_completed" | "sync_collection_skipped" | "sync_started" | "geocode_cache_write_failed" | "geocode_poi_fallback" | "geocoding_failed" | "user_name_cascade_batch" | "customer_linking_failed" | "alert_fetch_failed" | "alert_dismissed" | "alert_dismiss_undone"[];
 ```
 
 ### `IntegrationEventLogRecord`
@@ -41373,6 +41452,9 @@ interface IntegrationEventLogRecord {
   collection?: string;
   reason?: string;
   activity_id?: string;
+  uid_feed_entry?: string;
+  feed_action?: string;
+  stuck?: number;
   message_id?: string;
   fingerprint?: string;
   alertname?: string;
@@ -43468,7 +43550,7 @@ roles too, and a bot's stored role must hold these.
 (core#43). The two lists never overlap.
 
 ```ts
-const MACHINE_PERMISSIONS: readonly ["activities.create", "bookings.delete", "cacheGeocodes.update", "counters.allocate", "destinations.delete", "feedEntries.create", "ledgers.update", "orderDocuments.update", "settings.read", "stock.update", "templates.publish", "threads.delete", "typesenseSync.update", "webhooks.update", "webshopProducts.update", "xeroSync.update", "credentials.signIn", "credentials.use", "credentials.refresh", "calendar.push", "devReplica.push", "email.send", "fileStorage.push", "mail.process", "xero.push"];
+const MACHINE_PERMISSIONS: readonly ["activities.create", "bookings.delete", "cacheGeocodes.update", "counters.allocate", "destinations.delete", "feedEntries.create", "feedEntries.update", "ledgers.update", "orderDocuments.update", "settings.read", "stock.update", "templates.publish", "threads.delete", "typesenseSync.update", "webhooks.update", "webshopProducts.update", "xeroSync.update", "credentials.signIn", "credentials.use", "credentials.refresh", "calendar.push", "devReplica.push", "email.send", "fileStorage.push", "mail.process", "xero.push"];
 ```
 
 ### `MachinePermission`
@@ -43525,7 +43607,7 @@ type OrganizationScopedPermission = ${OrganizationPermission}@organization;
 The full catalog of permissions. Adding a new route? Add its permission here first.
 
 ```ts
-const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.void" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "chartOfAccounts.update" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.void" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "roles.create" | "roles.read" | "roles.update" | "roles.delete" | "roleGrants.read" | "roleGrants.create" | "roleGrants.delete" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "files.create" | "files.read" | "files.update" | "files.delete" | "files.purge" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole" | "activities.create" | "bookings.delete" | "cacheGeocodes.update" | "counters.allocate" | "destinations.delete" | "feedEntries.create" | "ledgers.update" | "orderDocuments.update" | "settings.read" | "stock.update" | "templates.publish" | "threads.delete" | "typesenseSync.update" | "webhooks.update" | "webshopProducts.update" | "xeroSync.update" | "credentials.signIn" | "credentials.use" | "credentials.refresh" | "calendar.push" | "devReplica.push" | "email.send" | "fileStorage.push" | "mail.process" | "xero.push"[];
+const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.void" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "chartOfAccounts.update" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.void" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "roles.create" | "roles.read" | "roles.update" | "roles.delete" | "roleGrants.read" | "roleGrants.create" | "roleGrants.delete" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "files.create" | "files.read" | "files.update" | "files.delete" | "files.purge" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole" | "activities.create" | "bookings.delete" | "cacheGeocodes.update" | "counters.allocate" | "destinations.delete" | "feedEntries.create" | "feedEntries.update" | "ledgers.update" | "orderDocuments.update" | "settings.read" | "stock.update" | "templates.publish" | "threads.delete" | "typesenseSync.update" | "webhooks.update" | "webshopProducts.update" | "xeroSync.update" | "credentials.signIn" | "credentials.use" | "credentials.refresh" | "calendar.push" | "devReplica.push" | "email.send" | "fileStorage.push" | "mail.process" | "xero.push"[];
 ```
 
 ### `PERMISSION_SCOPE_SEPARATOR`
@@ -55660,7 +55742,7 @@ interface GrantChangeMatcher {
 }
 ```
 
-### `entryAccessibleTo(entry: Pick<FeedEntry, "action" | "about" | "parts">): AccessibleTo`
+### `entryAccessibleTo(entry: Pick<FeedEntry, "action" | "about" | "parts" | "recording">): AccessibleTo`
 
 The readers of one entry:
 
@@ -55677,6 +55759,12 @@ The moved nodes come from `parts`, not `about`: `about` is the entry's index
 (what it is about, a merge's two sides included), and a grant moving is a
 fact about what was written. So a writer records a moved node by writing
 that node's `organizations` part.
+
+🔴 **An entry whose changes are not recorded, or could not be, is for global
+holders of the main record's permission alone**, whatever `about` holds. The
+job adds who may read an entry when it records what changed, so until then
+`about` is not the answer. An entry about none of its action's records reaches
+nobody.
 
 The permission is part of every value, so staff holding only `orders.read`
 do not match an entry about an invoice. An entry whose permission cannot be

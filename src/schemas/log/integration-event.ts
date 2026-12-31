@@ -66,6 +66,17 @@ export const INTEGRATION_EVENT_MSGS = [
   // exactly the volume decision `eventarc_processed`'s threshold above made.
   "activity_captured",
   "activity_skipped",
+  // The new feed (`feed-entries`). `feed_entry_not_written` is a save that landed
+  // with no entry, at `error`: the save is never refused for it, so this line is
+  // the only sign. `feed_entry_failed` is an entry closed with its changes
+  // unrecorded. Both carry ids and a `reason`, never an error's text.
+  "feed_entry_not_written",
+  "feed_entry_failed",
+  // The entries still waiting past their hour (`stuck`) and those closed as failed
+  // in the last day (`failed`), and how many the run recovered (`repaired`).
+  // Emitted on EVERY run, zeros included: the alert reads it as a state.
+  "feed_entry_sweep",
+  "feed_entry_sweep_failed",
   "trello_locked",
   "trello_newer_update_detected",
   "trello_no_new_updates",
@@ -435,6 +446,12 @@ export interface IntegrationEventLogRecord {
    * redelivery is told from a second genuine edit.
    */
   activity_id?: string;
+  /** `feed_entry_failed` — the entry. */
+  uid_feed_entry?: string;
+  /** `feed_entry_not_written` — the action that was not recorded. */
+  feed_action?: string;
+  /** `feed_entry_sweep` — entries whose changes are still unrecorded an hour after the save. */
+  stuck?: number;
   /** `dmarc_report_ingest_failed` — the Gmail message the report arrived on. */
   message_id?: string;
 
@@ -496,6 +513,9 @@ export const IntegrationEventLogRecordSchema: z.ZodType<IntegrationEventLogRecor
   collection: z.string().optional(),
   reason: z.string().optional(),
   activity_id: z.string().optional(),
+  uid_feed_entry: z.string().optional(),
+  feed_action: z.string().optional(),
+  stuck: z.int().optional(),
   message_id: z.string().optional(),
   fingerprint: z.string().optional(),
   alertname: z.string().optional(),

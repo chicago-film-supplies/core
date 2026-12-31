@@ -464,6 +464,9 @@ Deno.test("enum-arm search — re-chooses exactly the listed arms across the cor
     // Both credits refuse `draft`, the shared vocabulary's first member: one
     // credit-role check since the W2 cutover (billing ruling 273).
     "credit-note.status",
+    // An entry must be about its action's main record, and the seed's `about` is a
+    // card (the first subject collection), so the first action about cards parses.
+    "feed-entry.action",
     "inventory-ledger.stock_method",
     "product.type",
     // `purchase-bill.status` left this list when a pushed bill became draftable
