@@ -458,11 +458,11 @@ count is a census of a registry three repos write to, so **re-derive it, never a
 halves moved by different amounts and no arithmetic on the old numbers reaches the new ones.
 
 - **The doc id is a credential** — `email-verifications`, `password-resets`,
-  `mcp-oauth-codes`, `mcp-oauth-tokens`. The id is the bearer token (or `sha256(token)`), so copying
-  it into the body widens what a log or export leak reveals and buys nothing: no reader needs it.
-  ⚠️ Two neighbours do declare `uid`: `template_previews.uid` is itself a bearer token, and
-  `sessions.uid` is `sha256(token)`, which readers use as the session's name. The argument is "no
-  reader needs it", not "this is a new security boundary".
+  `mcp-oauth-codes`, `mcp-oauth-tokens`. The id is `sha256(token)`, never the bearer token, and a
+  copy in the body buys nothing: no reader needs it.
+  ⚠️ Some neighbours do declare `uid` as the same kind of hash: `template_previews`, `invites`, and
+  `sessions`, whose readers use it as the session's name. The argument is "no reader needs it", not
+  "this is a security boundary".
 - **A natural key that is not in the body** — `counters`, `rate-limits`, `cache-geocodes`.
   Hot-path or TTL-swept plumbing with no readers of a body id.
   `cache-geocodes` would be worse than neutral: its id is `normalizeQuery(q)` while the body's

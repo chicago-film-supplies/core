@@ -132,8 +132,8 @@
  * are the separate concern `ItemUid` above already types.
  *
  * Measured 2026-08-23: of the registry's 56 distinct document types, **41
- * declare `uid` and 15 do not** — a credential class (the doc id is the bearer
- * token, so copying it into the body only widens a leak), a natural-key class
+ * declare `uid` and 15 do not** — a credential class (the doc id is the SHA-256
+ * of a bearer token, and no reader needs it in the body), a natural-key class
  * (hot-path plumbing with no reader of a body id), one genuine gap
  * (since closed), and a class whose id sits in the body under
  * another name. Of that last class exactly two are sanctioned:

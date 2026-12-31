@@ -1,9 +1,11 @@
 /**
  * Invite token schema — Firestore collection: invites
  *
- * Tokens are single-use with a 7-day expiry. The token itself is the document
- * id so validation reads /invites/{token}. Accepting an invite creates a new
- * user with roles taken from the invite and marks it used.
+ * Tokens are single-use with a 7-day expiry. The document id is the SHA-256 of
+ * the token, never the token itself, so validation hashes the token from the
+ * link and reads /invites/{hash}, and a read of the collection yields no usable
+ * link. Accepting an invite creates a new user with roles taken from the invite
+ * and marks it used.
  */
 import { z } from "zod";
 import { FirestoreId, RoleId } from "./_uid.ts";
@@ -44,7 +46,7 @@ export interface Invite extends NameParts {
 
 /** Zod schema for an Invite document. */
 export const InviteSchema: z.ZodType<Invite> = z.strictObject({
-  // The doc id IS the single-use invite token (64-char hex, `invites/{token}`),
+  // The doc id is the SHA-256 (64-char hex) of the single-use invite token,
   // not a Firestore auto-id — so this stays a permissive string, not FirestoreId.
   uid: z.string().min(1),
   email: Email.meta({ column: true, label: "Email" }),

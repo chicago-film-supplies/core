@@ -2,8 +2,10 @@
  * Access propagation: an organization's `contacts[].roles` rows are the
  * record of who holds which role where, and the linked user's
  * `organization_roles` / `role_history` / `query_by_roles` are a COPY of them.
+ * A role's NAME is also a stored value, so renaming a role fans out.
  *
- * Traced from: api-cloudrun/src/lib/accessWriter.ts (`stageAccessChange`).
+ * Traced from: api-cloudrun/src/lib/accessWriter.ts (`stageAccessChange`) and
+ * api-cloudrun/src/services/roleRename.ts (`cascadeRoleRename`).
  *
  * ## One rule, many transactions
  *
@@ -24,11 +26,13 @@
  *   writer's diff for some person is non-empty. A save that changed nobody's
  *   access logs no access step.
  *
- * Also here: the three role transactions the feed records under their own ids
- * (`update-role`, `delete-role`, `assign-user-roles`). Each runs as a guarded or
- * compare-and-set write rather than a Firestore transaction, deliberately
- * (`api-cloudrun/src/routes/roleAdmin.ts`), and propagates nothing a rule
- * describes, hence `steps: []`.
+ * Also here: the four role transactions the feed records under their own ids
+ * (`update-role`, `rename-role`, `delete-role`, `assign-user-roles`). Each runs
+ * as guarded, compare-and-set or batched writes rather than a Firestore
+ * transaction, deliberately (`api-cloudrun/src/routes/roleAdmin.ts`). Three
+ * propagate nothing a rule describes, hence `steps: []`. `rename-role` rewrites
+ * six collections, one rule each; its copy of the node roles is renamed in place
+ * and `token_version` always rises, so `access:rows-to-users` is not one of them.
  *
  * Plan: `api-cloudrun/.claude/plans/customer-access-scoping.md`, *Phase 2: the
  * access writer*.
@@ -101,6 +105,94 @@ const accessRules: CollectionRule[] = [
   },
 ];
 
+// ── Role rename ─────────────────────────────────────────────────────
+
+const RENAME_ROLE_INVARIANT =
+  "A role's name is its document id and is also stored as a value elsewhere, so a rename (`POST /admin/roles/{name}/rename`, a copy and a delete, since Firestore cannot rename) rewrites every carrier. The new role document is written first and the old one deleted last, so a run that stops part way leaves both names resolvable.";
+
+/** One carrier's rule: the shared invariant, plus what is particular to it. */
+function renameRoleRule(
+  id: CollectionRule["id"],
+  target: CollectionRule["target"],
+  detail: string,
+  clause: string,
+  fields: CollectionRule["fields"],
+): CollectionRule {
+  return {
+    id,
+    source: "roles",
+    target,
+    mode: "fan-out",
+    invariant: `${RENAME_ROLE_INVARIANT} ${detail}`,
+    enforced_by: [{
+      kind: "test",
+      ref: "api-cloudrun/tests/integration/roleAdmin/roleAdmin.test.ts::POST /admin/roles/{name}/rename rewrites every carrier",
+      clause,
+      gates: true,
+    }],
+    transaction: "rename-role",
+    fields,
+  };
+}
+
+const renameRoleRules: CollectionRule[] = [
+  renameRoleRule(
+    "rename-role:name-to-users",
+    "users",
+    "A current or past holder is found through `query_by_roles`. Every window keeps its dates, and `token_version` always rises, so the browser refreshes its claims.",
+    "a current and a past holder take the new name, and a holder's token_version rises",
+    [
+      { source: ["name"], target: ["roles"] },
+      { source: ["name"], target: ["role_history", "role"] },
+      { source: ["name"], target: ["organization_roles", "role"] },
+      { source: ["name"], target: ["query_by_roles"] },
+      { source: [], target: ["token_version"], transform: "raised on every rewritten user" },
+    ],
+  ),
+  renameRoleRule(
+    "rename-role:name-to-organizations",
+    "organizations",
+    "Every contact row holding the role at a node takes the new name, found through `query_by_roles`, and `version` rises as for any grant.",
+    "the contact row and query_by_roles take the new name and version rises",
+    [
+      { source: ["name"], target: ["contacts", "roles"] },
+      { source: ["name"], target: ["query_by_roles"] },
+      { source: [], target: ["version"], transform: "incremented" },
+    ],
+  ),
+  renameRoleRule(
+    "rename-role:name-to-invites",
+    "invites",
+    "Every invite naming the role is rewritten, used or not.",
+    "an invite naming the role takes the new name",
+    [{ source: ["name"], target: ["roles"] }],
+  ),
+  renameRoleRule(
+    "rename-role:name-to-sessions",
+    "sessions",
+    "A session previewing the role keeps its preview under the new name.",
+    "a session previewing the role takes the new name",
+    [{ source: ["name"], target: ["preview_role"] }],
+  ),
+  renameRoleRule(
+    "rename-role:name-to-threads",
+    "threads",
+    "A thread sourced on the role is re-pointed, not orphaned. It is found through the role's `uid_thread` and through an `array-contains` query on `sources`.",
+    "the role's thread names the new role and no longer the old",
+    [
+      { source: ["name"], target: ["sources", "uid"] },
+      { source: [], target: ["version"], transform: "incremented" },
+    ],
+  ),
+  renameRoleRule(
+    "rename-role:name-to-comments",
+    "comments",
+    "A comment carries a copy of its thread's `sources`, so the comments of those threads are re-pointed with them.",
+    "a comment in the role's thread names the new role",
+    [{ source: ["name"], target: ["sources", "uid"] }],
+  ),
+];
+
 // ── Role transactions the feed records ─────────────────────────────
 
 const updateRoleTransaction: TransactionDefinition = {
@@ -108,6 +200,20 @@ const updateRoleTransaction: TransactionDefinition = {
   description:
     "Edits a role's description or permissions, as one compare-and-set write with the feed entry beside it. Propagates nothing: a holder's permissions are resolved from the role at read time.",
   steps: [],
+};
+
+const renameRoleTransaction: TransactionDefinition = {
+  id: "rename-role",
+  description:
+    "Renames a role nothing in git declares: creates the new role document, rewrites every carrier of the old name in batched writes, each conditioned on what was read, then deletes the old document. Every step is conditional on something holding the name.",
+  steps: [
+    "rename-role:name-to-users",
+    "rename-role:name-to-organizations",
+    "rename-role:name-to-invites",
+    "rename-role:name-to-sessions",
+    "rename-role:name-to-threads",
+    "rename-role:name-to-comments",
+  ],
 };
 
 const deleteRoleTransaction: TransactionDefinition = {
@@ -127,6 +233,6 @@ const assignUserRolesTransaction: TransactionDefinition = {
 // ── Module ──────────────────────────────────────────────────────────
 /** Everything `propagation/access.ts` contributes to the propagation catalog. */
 export const access: PropagationModule = {
-  rules: accessRules,
-  transactions: [updateRoleTransaction, deleteRoleTransaction, assignUserRolesTransaction],
+  rules: [...accessRules, ...renameRoleRules],
+  transactions: [updateRoleTransaction, renameRoleTransaction, deleteRoleTransaction, assignUserRolesTransaction],
 };

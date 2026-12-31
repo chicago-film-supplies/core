@@ -32,7 +32,7 @@ Deno.test("DepartmentTypeSchema validates a complete document", () => {
 
 Deno.test("DepartmentTypeSchema requires `active` — a `.default()` never materializes on a write", () => {
   // `validateBeforeWrite` writes the RAW document and discards `result.data`, so
-  // `location-type.ts`'s `.default(true)` leaves the stored key simply absent.
+  // a `.default(true)` would leave the stored key simply absent.
   // `organization.ts` records the identical trap on `tax_exempt`.
   const { active: _omitted, ...withoutActive } = validDepartmentType();
   assertEquals(DepartmentTypeSchema.safeParse(withoutActive).success, false);
@@ -43,8 +43,6 @@ Deno.test("DepartmentTypeSchema rejects an empty name — the vocabulary's whole
 });
 
 Deno.test("DepartmentTypeSchema requires an ActorRef pair — not inlined, not omitted", () => {
-  // `location-types` is the only member of this family with no actor, and that
-  // is why it is not the template.
   const { created_by: _a, ...noCreatedBy } = validDepartmentType();
   assertEquals(DepartmentTypeSchema.safeParse(noCreatedBy).success, false);
   const { updated_by: _b, ...noUpdatedBy } = validDepartmentType();

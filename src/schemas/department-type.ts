@@ -27,11 +27,6 @@
  *   semantics: a deactivated record keeps its document and stops appearing in
  *   the picker, `DELETE` is documented as `active: false`, and reads return
  *   active plus soft-deleted.
- * - ⚠️ **NOT `location-type.ts`.** It predates the conventions — it is the only
- *   member of the family with no {@link ActorRefType} and it inlines its
- *   timestamps instead of spreading {@link TimestampFields}. Its 0 prod rows do
- *   not disqualify it (a zero measured on a surface nobody uses is a fact about
- *   the surface, not the domain), but its shape does.
  * - ⚠️ **NOT `chart-of-accounts`.** That is a mirror of the Xero tenant with no
  *   write API and no write permissions, referenced by numeric `code` rather than
  *   by uid — the wrong kind of thing entirely for something operator-maintained.
@@ -106,8 +101,7 @@ export interface DepartmentType {
    * `Transportation` and `Transpo` as one department spelled twice.
    *
    * ⚠️ **Required and materialized by the WRITER, never `.default(true)`.**
-   * `location-type.ts` uses `.default(true)` and a `.default()` never
-   * materializes under `validateBeforeWrite` — which writes the RAW document and
+   * A `.default()` never materializes under `validateBeforeWrite` — which writes the RAW document and
    * discards `result.data` — so the stored key would simply be absent.
    * `organization.ts` records the identical trap on `tax_exempt`.
    */

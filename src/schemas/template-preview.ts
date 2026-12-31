@@ -3,7 +3,8 @@
  *
  * Short-lived cache of a rendered template PDF (base64) so the browser can
  * iframe a server-served URL with a human-readable filename instead of a blob
- * URL. The 64-hex `uid` doubles as the bearer token; Firestore TTL on
+ * URL. The URL carries a bearer token, and the 64-hex `uid` (the document id)
+ * is the SHA-256 of that token, not the token; Firestore TTL on
  * `expires_at` auto-cleans the doc ~5 minutes after creation. Written by the
  * api-cloudrun `storePreview` helper (`POST /templates/render`).
  */
@@ -22,7 +23,7 @@ export interface PreviewRecord {
 
 /** Zod schema for PreviewRecord. */
 export const PreviewRecordSchema: z.ZodType<PreviewRecord> = z.strictObject({
-  // 64-hex capability token, not a Firestore auto-id — kept a plain string.
+  // SHA-256 (64-hex) of the capability token, not a Firestore auto-id — kept a plain string.
   uid: z.string(),
   // Internal Firestore uid, not customer data — same call as `log/base.ts`.
   user_id: z.string().meta({ pii: "none", column: true, label: "User" }),

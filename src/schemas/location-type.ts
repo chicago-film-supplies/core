@@ -3,7 +3,7 @@
  */
 import { z } from "zod";
 import { FirestoreId } from "./_uid.ts";
-import { FirestoreTimestamp, type FirestoreTimestampType } from "./common.ts";
+import { ActorRef, type ActorRefType, type FirestoreTimestampType, TimestampFields } from "./common.ts";
 
 /** Product capacity constraint for a location type. */
 export interface LocationTypeProductCapacity {
@@ -28,6 +28,8 @@ export interface LocationType {
   dimensions?: LocationTypeDimensions | null;
   version: number;
   active: boolean;
+  created_by: ActorRefType;
+  updated_by: ActorRefType;
   created_at: FirestoreTimestampType;
   updated_at: FirestoreTimestampType;
 }
@@ -49,8 +51,9 @@ export const LocationTypeSchema: z.ZodType<LocationType> = z.strictObject({
   }).nullable().optional(),
   version: z.int().min(0).default(0),
   active: z.boolean().meta({ initial: true }),
-  created_at: FirestoreTimestamp.meta({ column: true, label: "Created" }),
-  updated_at: FirestoreTimestamp.meta({ column: true, label: "Updated" }),
+  created_by: ActorRef.meta({ column: true, label: "Created By" }),
+  updated_by: ActorRef.meta({ column: true, label: "Updated By" }),
+  ...TimestampFields,
 }).meta({
   title: "Location Type",
   collection: "location-types",

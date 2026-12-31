@@ -38,13 +38,12 @@ import { schemas } from "../src/schemas/mod.ts";
  */
 const ID_LESS_COLLECTIONS: Record<string, string> = {
   // ── The doc id IS a credential ──────────────────────────────────────
-  // The id is the bearer token, or `sha256(token)` for the mcp-oauth pair.
-  // Copying it into the body widens what a log or export leak reveals and buys
-  // nothing: no reader needs it. ⚠️ The package is already inconsistent here —
-  // `template_previews.uid` is itself a bearer token — so the argument is "no
-  // reader needs it", NOT "this is a new security boundary".
-  "email-verifications": "doc id is the verification token — a credential",
-  "password-resets": "doc id is the reset token — a credential",
+  // The id is the SHA-256 of a bearer token, never the token. A copy in the body
+  // buys nothing: no reader needs it. ⚠️ Some neighbours (`template_previews`,
+  // `sessions`, `invites`) do declare `uid` as the same kind of hash, so the
+  // argument is "no reader needs it", NOT "this is a security boundary".
+  "email-verifications": "doc id is sha256(verification token) — a credential",
+  "password-resets": "doc id is sha256(reset token) — a credential",
   "mcp-oauth-codes": "doc id is sha256(authorization code) — a credential",
   "mcp-oauth-tokens": "doc id is sha256(refresh token) — a credential",
 

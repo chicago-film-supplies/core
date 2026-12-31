@@ -110,6 +110,7 @@ export const FEED_ACTION_IDS: readonly [
   "claim-contact",
   "create-role",
   "update-role",
+  "rename-role",
   "delete-role",
   "assign-user-roles",
 ] = [
@@ -127,6 +128,7 @@ export const FEED_ACTION_IDS: readonly [
   "claim-contact",
   "create-role",
   "update-role",
+  "rename-role",
   "delete-role",
   "assign-user-roles",
 ];
@@ -168,6 +170,7 @@ export const FEED_ACTIONS: Readonly<Record<FeedAction, FeedActionDefinition>> = 
   "claim-contact": { wording: "linked a login to a contact", subject: "users" },
   "create-role": { wording: "created a role", subject: "roles" },
   "update-role": { wording: "changed a role", subject: "roles" },
+  "rename-role": { wording: "renamed a role", subject: "roles" },
   "delete-role": { wording: "deleted a role", subject: "roles" },
   "assign-user-roles": { wording: "changed someone's roles", subject: "users" },
 };

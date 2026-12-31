@@ -105,7 +105,7 @@ export interface Supplier {
    * ⚠️ **Required, and materialized by the WRITER — never `.default(true)`.**
    * A `.default()` never materializes under `validateBeforeWrite`, which writes
    * the RAW document and discards `result.data`, so the stored key would simply
-   * be absent. `location-type.ts` has exactly that defect.
+   * be absent.
    */
   active: boolean;
   /**
