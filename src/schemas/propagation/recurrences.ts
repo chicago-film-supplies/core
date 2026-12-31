@@ -298,7 +298,7 @@ const updateRecurrenceRules: CollectionRule[] = [
 const updateRecurrenceTransaction: TransactionDefinition = {
   id: "update-recurrence",
   description:
-    "Applies prototype-field edits and/or rule changes to a recurrence, fanning the non-overridden updates out to instance cards. Rule changes re-materialize future instances; prototype changes patch them in place.",
+    "Applies prototype-field edits and/or rule changes to a recurrence, fanning the non-overridden updates out to instance cards. Rule changes re-materialize future instances, and the files of the cards they replace are deleted (the series' own files stay); prototype changes patch them in place.",
   steps: [
     "update-recurrence:fan-out-prototype",
     "update-recurrence:rematerialize-future",
@@ -312,6 +312,8 @@ const updateRecurrenceTransaction: TransactionDefinition = {
     // undeclared on every other caller of that helper.
     "delete-card:cascade-thread",
     "delete-card:cascade-comments",
+    // Declared in `propagation/files.ts`.
+    "files:deleted-with-record",
   ],
 };
 
@@ -342,7 +344,7 @@ const deleteRecurrenceRules: CollectionRule[] = [
 const deleteRecurrenceTransaction: TransactionDefinition = {
   id: "delete-recurrence",
   description:
-    "Deletes a recurrence and every instance card it produced, tearing down each card's thread + comments as part of the delete.",
+    "Deletes a recurrence and every instance card it produced, tearing down each card's thread + comments as part of the delete. The files of the series and of its cards are deleted too.",
   steps: [
     "delete-recurrence:fan-out-cards",
     // Shared steps, declared in `propagation/cards.ts`: this path routes through
@@ -351,6 +353,8 @@ const deleteRecurrenceTransaction: TransactionDefinition = {
     // undeclared on every other caller of that helper.
     "delete-card:cascade-thread",
     "delete-card:cascade-comments",
+    // Declared in `propagation/files.ts`.
+    "files:deleted-with-record",
   ],
 };
 
@@ -509,7 +513,7 @@ const deleteCardScopeFollowingRules: CollectionRule[] = [
 const deleteCardScopeFollowingTransaction: TransactionDefinition = {
   id: "delete-card-scope-following",
   description:
-    "Deletes an instance card and every later sibling in the series, then truncates the parent recurrence so no future materialization rebuilds the deleted tail.",
+    "Deletes an instance card and every later sibling in the series, then truncates the parent recurrence so no future materialization rebuilds the deleted tail. The deleted cards' files are deleted too.",
   steps: [
     "delete-card-scope-following:cascade-future-siblings",
     "delete-card-scope-following:truncate-recurrence",
@@ -519,6 +523,8 @@ const deleteCardScopeFollowingTransaction: TransactionDefinition = {
     // undeclared on every other caller of that helper.
     "delete-card:cascade-thread",
     "delete-card:cascade-comments",
+    // Declared in `propagation/files.ts`.
+    "files:deleted-with-record",
   ],
 };
 

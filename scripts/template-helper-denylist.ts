@@ -105,6 +105,9 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // `cardPickBucket` is the `cards:pick_bucket` INDEX-TIME producer. It returns
   // a destination uid or a facet sentinel — a roll-up key, never printed text.
   cards: [
+    // Which record a card's uploads go to and are listed from: a writer's and
+    // a client's question, and no template prints a card's files.
+    "cardFilesRecord",
     "cardPickBucket",
     // core#130 row 6: the PATCH gate's field locks and status options, as a
     // client asks them — edit affordances on a card, never printed text.

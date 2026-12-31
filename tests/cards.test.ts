@@ -1,5 +1,6 @@
 import { assertEquals } from "@std/assert";
 import {
+  cardFilesRecord,
   computeCardActionFromBookings,
   cardPickBucket,
   computeCardStatusFromBookings,
@@ -263,4 +264,34 @@ Deno.test("parseEventCardUid — null for anything that is not an event card id"
   assertEquals(parseEventCardUid(`ord1:${PAIR}:start:extra`), null);
   // A to-do card's auto-id.
   assertEquals(parseEventCardUid("Zq3kP0aLmN8rT2vW4xYz"), null);
+});
+
+// ── cardFilesRecord ────────────────────────────────────────────────
+
+Deno.test("cardFilesRecord: an event card's files are its fulfillment's, without the source's label", () => {
+  const card = {
+    uid: "card1",
+    sources: [{ collection: "orders" as const, uid: "ord1" }, { collection: "fulfillments" as const, uid: "ful1", label: "1001" }],
+  };
+  assertEquals(cardFilesRecord(card), { collection: "fulfillments", uid: "ful1" });
+});
+
+Deno.test("cardFilesRecord: a purchase card's files are its purchase's", () => {
+  const card = {
+    uid: "card1",
+    sources: [{ collection: "purchases" as const, uid: "po1", label: "PO-212" }],
+    purchases: { number: 212, supplier: { uid: "sup1", name: "Baycom" } },
+  };
+  assertEquals(cardFilesRecord(card), { collection: "purchases", uid: "po1" });
+});
+
+Deno.test("cardFilesRecord: any other card holds its own, a to-do linking a purchase included", () => {
+  const own = { collection: "cards", uid: "card1" };
+  assertEquals(cardFilesRecord({ uid: "card1", sources: [{ collection: "purchases", uid: "po1" }] }), own);
+  assertEquals(cardFilesRecord({ uid: "card1", sources: [{ collection: "orders", uid: "ord1" }] }), own);
+});
+
+Deno.test("cardFilesRecord: a hand-made locked card with no source holds its own", () => {
+  const card = { uid: "card1", sources: [], locked: ["card" as const, "sources" as const] };
+  assertEquals(cardFilesRecord(card), { collection: "cards", uid: "card1" });
 });

@@ -17,6 +17,7 @@ import {
   type CardLockKey,
   CARD_STATUSES,
   type CardStatus,
+  type FileRootNode,
   isEventCard,
   isPurchaseCard,
   ownsKey,
@@ -292,6 +293,21 @@ export function cardPickBucket(
 // ── Field locks and status options (core#130 row 6) ─────────────────
 
 export { isEventCard, isPurchaseCard };
+
+// ── Where a card's files live ───────────────────────────────────────
+
+/**
+ * The record a card's files hang from: an event card's fulfillment, a purchase
+ * card's purchase, else the card itself. Decided by what the card was made
+ * from, not by its lock. Built new, because a stored source may carry a
+ * `label`, which a file's path refuses.
+ */
+export function cardFilesRecord(card: Pick<Card, "uid" | "sources" | "purchases">): FileRootNode {
+  const collection = isEventCard(card) ? "fulfillments" : isPurchaseCard(card) ? "purchases" : null;
+  const source = card.sources.find((s) => s.collection === collection);
+  if (collection === null || source === undefined) return { collection: "cards", uid: card.uid };
+  return { collection, uid: source.uid };
+}
 
 // ── A subrent's return-to-supplier card ──────────────────────────────
 

@@ -177,10 +177,12 @@ const deleteCardRules: CollectionRule[] = [
 const deleteCardTransaction: TransactionDefinition = {
   id: "delete-card",
   description:
-    "Deletes a card and cascades its thread + comments. The card's presence is removed from every thread that referenced it; threads left without any sources are hard-deleted along with all their comments.",
+    "Deletes a card and cascades its thread + comments. The card's presence is removed from every thread that referenced it; threads left without any sources are hard-deleted along with all their comments. The card's own files are deleted too, and can be restored until their purge date.",
   steps: [
     "delete-card:cascade-thread",
     "delete-card:cascade-comments",
+    // Declared in `propagation/files.ts`.
+    "files:deleted-with-record",
   ],
 };
 // ── Module ──────────────────────────────────────────────────────────

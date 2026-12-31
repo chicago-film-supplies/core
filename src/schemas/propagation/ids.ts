@@ -680,4 +680,5 @@ export type RuleId =
   | "files:root-to-scope"
   | "files:original-to-outputs"
   | "files:root-to-feed-permission"
+  | "files:deleted-with-record"
   | "purge-file:delete-outputs";

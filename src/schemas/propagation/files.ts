@@ -74,6 +74,15 @@ const FEED_PERMISSION: EnforcementRef = {
   gates: true,
 };
 
+/** Lands on the API's branch before the pin bump that carries this rule. */
+const DELETED_WITH_RECORD: EnforcementRef = {
+  kind: "test",
+  ref: "api-cloudrun/tests/integration/cards/cards.test.ts::Cards DELETE deletes the card's files, and queues their purge",
+  clause:
+    "deleting a card deletes its files and queues their purge. Covers a card's delete only, NOT a series' delete or a schedule change.",
+  gates: true,
+};
+
 const fileRules: CollectionRule[] = [
   {
     id: "files:root-to-scope",
@@ -132,6 +141,22 @@ const fileRules: CollectionRule[] = [
     enforced_by: [FEED_ROWS_FOLLOW, FEED_PERMISSION],
     fields: [
       { source: ["root_collection"], target: ["read_permission"], transform: "activityReadPermission: FILE_ROOTS[root].access.read" },
+    ],
+  },
+  {
+    id: "files:deleted-with-record",
+    // Fired by a card's delete and by a series', which deletes its cards and its
+    // own files; an endpoint names one collection.
+    source: "cards",
+    target: "files",
+    mode: "fan-out",
+    invariant:
+      "Deleting a card or a series deletes every live file under it, image outputs included, as deleting a file does: `deleted_at` and `deleted_by`, and `purge_at` at the end of its days to be restored, except on an image output, which goes with its original. A card made from an order or purchase holds no files of its own (`cardFilesRecord`), so its source record's files stay.",
+    enforced_by: [DELETED_WITH_RECORD],
+    fields: [
+      { source: [], target: ["deleted_at"], transform: "the time of the delete" },
+      { source: [], target: ["deleted_by"], transform: "ActorRef of whoever deleted the card or series" },
+      { source: [], target: ["purge_at"], transform: "purgeAtFor; null on an image output" },
     ],
   },
   {
