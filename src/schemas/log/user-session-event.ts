@@ -1,6 +1,6 @@
 /**
  * User-session archetype — invite lifecycle, session preload / replacement,
- * sign-in (bot check, refusals, emailed codes, breached passwords), and
+ * sign-in (bot check, refusals, emailed codes, breached passwords, passkeys), and
  * Turnstile (Cloudflare CAPTCHA) verification. Closest archetype to
  * user identity events; reserved for adding PII tags in a follow-up if
  * obs surfaces issues.
@@ -11,12 +11,13 @@
  * additions can be tagged here without spreading PII concerns across the
  * generic catch-all.
  *
- * 🔴 **Never a token, code, cookie, password or email here**, hashed or not. A
- * refusal that names nobody (`reason: "no_account"`) says only that it happened.
+ * 🔴 **Never a token, code, cookie, password, challenge or email here**, hashed or
+ * not. `@simplewebauthn/server` puts the challenge in an error message, so log a
+ * reason and never that message. A refusal that names nobody (`reason: "no_account"`) says only that it happened.
  */
 
 import { z } from "zod";
-import type { EmailCodePurpose } from "../auth-attempt.ts";
+import type { EmailCodePurpose, IdentityCheckAction } from "../auth-attempt.ts";
 import { baseLogFields, type LogLevelType } from "./base.ts";
 
 /** Msg literals this archetype absorbs. */
@@ -26,11 +27,18 @@ export const USER_SESSION_EVENT_MSGS = [
   "auth_bot_check",
   // A reset or email-change code was made and its email handed over (`purpose`).
   "auth_code_started",
-  // A sign-in, code or new password was refused (`reason`). The route is in `path`.
+  // What proves who a person is changed (`change`): `uid_user` is whose, `user_id`
+  // is who did it.
+  "auth_factor_changed",
+  // A sign-in, code, passkey, identity check or new password was refused
+  // (`reason`). The route is in `path`.
   "auth_refused",
   "invite_accepted",
   "invite_created",
   "invite_preview",
+  // A passkey said it has been used fewer times than we last stored, so a copy of
+  // it may exist.
+  "passkey_counter_fell",
   // The breached-password lookup gave no answer, so the password was ALLOWED.
   "password_breach_check_failed",
   "session_replaced_on_invite_accept",
@@ -38,13 +46,28 @@ export const USER_SESSION_EVENT_MSGS = [
   "turnstile_verification_failed",
 ] as const;
 
-/** Why `auth_refused` refused. Lower case of the error code the person got. */
+/**
+ * Why `auth_refused` refused. Lower case of the error code the person got.
+ *
+ * - `passkey_unknown`: we hold no such passkey, or its person may not sign in.
+ * - `passkey_invalid`: its answer did not verify (origin, id, signature, person).
+ * - `challenge_expired`: the challenge is spent, too old, or for something else.
+ * - `shared_login`: a login several people use asked for a passkey.
+ */
 export type AuthRefusedReason =
   | "no_account"
   | "wrong_password"
   | "code_wrong"
   | "code_expired"
-  | "password_breached";
+  | "password_breached"
+  | "passkey_unknown"
+  | "passkey_invalid"
+  | "challenge_expired"
+  | "identity_check_required"
+  | "shared_login";
+
+/** What `auth_factor_changed` changed. */
+export type AuthFactorChange = "passkey_added" | "passkey_deleted" | "factors_cleared";
 
 /** Discriminated msg union for User-Session-archetype log records. */
 export type UserSessionEventMsg = (typeof USER_SESSION_EVENT_MSGS)[number];
@@ -65,6 +88,10 @@ export interface UserSessionEventLogRecord {
   reason?: AuthRefusedReason | "no_verdict";
   /** `auth_code_started`, and `auth_refused` for a code: what the code is for. */
   purpose?: EmailCodePurpose;
+  /** `auth_refused`, `identity_check_required`: what it was wanted for. */
+  action?: IdentityCheckAction;
+  /** `auth_factor_changed`: what changed. */
+  change?: AuthFactorChange;
   /** `auth_refused`, `code_wrong`: tries the code has left. */
   tries_left?: number;
   /** `auth_refused`, `wrong_password`: the browser was one this person had signed in from. */
@@ -93,10 +120,23 @@ export const UserSessionEventLogRecordSchema: z.ZodType<UserSessionEventLogRecor
   verdict: z.enum(["passed", "failed", "missing"]).optional(),
   mode: z.enum(["report", "enforce"]).optional(),
   app_id: z.string().optional(),
-  reason: z.enum(["no_account", "wrong_password", "code_wrong", "code_expired", "password_breached", "no_verdict"])
-    .optional(),
-  // Spelled out: a log schema may not reach `schemas/common.ts` (`tests/log-imports.test.ts`).
+  reason: z.enum([
+    "no_account",
+    "wrong_password",
+    "code_wrong",
+    "code_expired",
+    "password_breached",
+    "passkey_unknown",
+    "passkey_invalid",
+    "challenge_expired",
+    "identity_check_required",
+    "shared_login",
+    "no_verdict",
+  ]).optional(),
+  change: z.enum(["passkey_added", "passkey_deleted", "factors_cleared"]).optional(),
+  // `purpose` and `action` are spelled out: a log schema may not reach `schemas/common.ts` (`tests/log-imports.test.ts`).
   purpose: z.enum(["password_reset", "email_change"]).optional(),
+  action: z.enum(["add_passkey", "delete_passkey", "change_email", "clear_factors"]).optional(),
   tries_left: z.int().min(0).optional(),
   known_device: z.boolean().optional(),
   uid_user: z.string().optional().meta({ pii: "none" }),

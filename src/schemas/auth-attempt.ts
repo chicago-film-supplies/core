@@ -7,12 +7,13 @@
  * The document id is `sha256(token)`, 64 hex characters. The token itself is
  * only ever in the browser's cookie, and each kind has a cookie name of its own.
  *
- * Every kind carries the base fields, so ending a person's access finds them all
+ * Every kind carries the base fields, so ending a person's access finds theirs
  * by `user_id`, and the one TTL policy on `expiresAt` clears them all. TTL
  * deletion lags, so a reader checks `expiresAt` itself.
  */
 import { z } from "zod";
 import { Email, FirestoreTimestamp, type FirestoreTimestampType } from "./common.ts";
+import { Sha256Hex } from "./file-key.ts";
 
 /** Wrong codes allowed before an emailed code is spent. */
 export const EMAIL_CODE_MAX_TRIES = 5;
@@ -22,6 +23,33 @@ export type EmailCodePurpose = "password_reset" | "email_change";
 
 /** Zod enum for {@link EmailCodePurpose}. */
 export const EmailCodePurposeEnum: z.ZodType<EmailCodePurpose> = z.enum(["password_reset", "email_change"]);
+
+/** What a passkey challenge is for. An answer to one opens nothing else. */
+export type PasskeyChallengePurpose = "sign_in" | "register" | "identity_check";
+
+/** Zod enum for {@link PasskeyChallengePurpose}. */
+export const PasskeyChallengePurposeEnum: z.ZodType<PasskeyChallengePurpose> = z.enum([
+  "sign_in",
+  "register",
+  "identity_check",
+]);
+
+/**
+ * What a signed-in person must prove who they are to do. A session alone is not
+ * enough, because it may be stolen.
+ *
+ * - `change_email`: their OWN email. From a new address the password can be reset.
+ * - `clear_factors`: another person's passkeys, by an admin.
+ */
+export type IdentityCheckAction = "add_passkey" | "delete_passkey" | "change_email" | "clear_factors";
+
+/** Zod enum for {@link IdentityCheckAction}. */
+export const IdentityCheckActionEnum: z.ZodType<IdentityCheckAction> = z.enum([
+  "add_passkey",
+  "delete_passkey",
+  "change_email",
+  "clear_factors",
+]);
 
 /** What every kind of attempt holds. */
 interface AuthAttemptBase {
@@ -58,13 +86,34 @@ export interface KnownDeviceAttempt extends AuthAttemptBase {
   password_tries: { attempt_count: number; first_attempt_at: number } | null;
 }
 
+/** The challenge a passkey must sign, spent by the first answer to it, right or wrong. */
+export interface PasskeyChallengeAttempt extends Omit<AuthAttemptBase, "user_id"> {
+  kind: "passkey_challenge";
+  purpose: PasskeyChallengePurpose;
+  /** Who is signed in. Null for `sign_in` alone: the passkey says who it is. */
+  user_id: string | null;
+  /** Base64url, as the options sent it. */
+  challenge: string;
+  /** The relying-party id the options named. Only this one is accepted back. */
+  rp_id: string;
+  /** The origin that asked. Only this one is accepted back. */
+  origin: string;
+}
+
+/** Proof, a moment ago, of who the signed-in person is. Spent by the one action it names. */
+export interface IdentityCheckAttempt extends AuthAttemptBase {
+  kind: "identity_check";
+  action: IdentityCheckAction;
+}
+
 /** Full Firestore document for one attempt. */
-export type AuthAttempt = EmailCodeAttempt | KnownDeviceAttempt;
+export type AuthAttempt = EmailCodeAttempt | KnownDeviceAttempt | PasskeyChallengeAttempt | IdentityCheckAttempt;
 
 const baseFields = {
-  uid: z.string().length(64).regex(/^[0-9a-f]+$/, "Must be a SHA-256 in lower-case hex"),
+  uid: Sha256Hex,
   // Internal Firestore uid, not customer data — same call as `log/base.ts`.
-  // `.min(1)`: anonymous sessions carry `""`, and no attempt belongs to nobody.
+  // `.min(1)`: anonymous sessions carry `""`, and an attempt never does. One that
+  // is nobody's yet (a passkey sign-in) says null.
   user_id: z.string().min(1).meta({ pii: "none" }),
   expiresAt: FirestoreTimestamp,
   created_at: z.int().min(0),
@@ -88,5 +137,23 @@ export const AuthAttemptSchema: z.ZodType<AuthAttempt> = z.discriminatedUnion("k
       attempt_count: z.int().min(1),
       first_attempt_at: z.int().min(0),
     }).nullable(),
+  }),
+  z.strictObject({
+    ...baseFields,
+    kind: z.literal("passkey_challenge"),
+    purpose: PasskeyChallengePurposeEnum,
+    user_id: baseFields.user_id.nullable(),
+    challenge: z.string().regex(/^[A-Za-z0-9_-]+$/, "Must be base64url").meta({ pii: "redact" }),
+    rp_id: z.string().min(1),
+    origin: z.string().regex(/^https?:\/\/[^\s/?#]+$/, "Must be an origin, with no path"),
+  }).superRefine((attempt, ctx) => {
+    if ((attempt.purpose === "sign_in") !== (attempt.user_id === null)) {
+      ctx.addIssue({ code: "custom", path: ["user_id"], message: "null for `sign_in`, and only for it" });
+    }
+  }),
+  z.strictObject({
+    ...baseFields,
+    kind: z.literal("identity_check"),
+    action: IdentityCheckActionEnum,
   }),
 ]).meta({ title: "Auth Attempt", collection: "auth-attempts" });

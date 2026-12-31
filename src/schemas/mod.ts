@@ -317,11 +317,37 @@ export {
   AuthAttemptSchema,
   EMAIL_CODE_MAX_TRIES,
   EmailCodePurposeEnum,
+  IdentityCheckActionEnum,
+  PasskeyChallengePurposeEnum,
   type AuthAttempt,
   type EmailCodeAttempt,
   type EmailCodePurpose,
+  type IdentityCheckAction,
+  type IdentityCheckAttempt,
   type KnownDeviceAttempt,
+  type PasskeyChallengeAttempt,
+  type PasskeyChallengePurpose,
 } from "./auth-attempt.ts";
+
+export {
+  FinishPasskeyRegistrationInput,
+  FinishPasskeySignInInput,
+  MAX_PASSKEYS,
+  PasskeyAuthenticationResponseSchema,
+  PasskeyRegistrationResponseSchema,
+  PasskeyRowSchema,
+  PasskeySchema,
+  PasskeysResponseSchema,
+  UpdatePasskeyInput,
+  type FinishPasskeyRegistrationInputType,
+  type FinishPasskeySignInInputType,
+  type Passkey,
+  type PasskeyAuthenticationResponse,
+  type PasskeyRegistrationResponse,
+  type PasskeyRow,
+  type PasskeysResponse,
+  type UpdatePasskeyInputType,
+} from "./passkey.ts";
 
 export {
   EmailVerificationSchema,
@@ -532,6 +558,7 @@ export {
   FinishPasswordResetInput,
   FinishEmailChangeInput,
   ChangePasswordInput,
+  IdentityCheckInput,
   type LoginInputType,
   type RegisterInputType,
   type ResetPasswordInputType,
@@ -541,6 +568,7 @@ export {
   type FinishPasswordResetInputType,
   type FinishEmailChangeInputType,
   type ChangePasswordInputType,
+  type IdentityCheckInputType,
 } from "./auth.ts";
 
 export {
@@ -2211,6 +2239,7 @@ import type { Purchase } from "./purchase.ts";
 import type { PurchaseReceipt } from "./purchase-receipt.ts";
 import type { PurchaseBill, PurchaseCredit } from "./purchase-bill.ts";
 import type { CreditNote } from "./credit-note.ts";
+import type { Passkey } from "./passkey.ts";
 import type { PasswordReset } from "./password-reset.ts";
 import type { Product } from "./product.ts";
 import type { FileDoc } from "./file.ts";
@@ -2325,6 +2354,7 @@ import { PurchaseSchema } from "./purchase.ts";
 import { PurchaseReceiptSchema } from "./purchase-receipt.ts";
 import { PurchaseBillSchema, PurchaseCreditSchema } from "./purchase-bill.ts";
 import { CreditNoteSchema } from "./credit-note.ts";
+import { PasskeySchema } from "./passkey.ts";
 import { PasswordResetSchema } from "./password-reset.ts";
 import { ProductSchema } from "./product.ts";
 import { FileSchema as FileSchema_ } from "./file.ts";
@@ -2459,6 +2489,7 @@ export interface CollectionDocs {
   organization: Organization;
   organizations: Organization;
   "out-of-service": OutOfService;
+  passkeys: Passkey;
   "password-reset": PasswordReset;
   "password-resets": PasswordReset;
   product: Product;
@@ -2581,6 +2612,7 @@ const schemasTyped: { [C in CollectionName]: z.ZodType<CollectionDocs[C]> } = {
   "fulfillment": FulfillmentSchema, "fulfillments": FulfillmentSchema,
   "organization": OrganizationSchema, "organizations": OrganizationSchema,
   "out-of-service": OutOfServiceSchema,
+  "passkeys": PasskeySchema,
   "password-reset": PasswordResetSchema, "password-resets": PasswordResetSchema,
   "product": ProductSchema, "products": ProductSchema,
   "template": TemplateSchema_, "templates": TemplateSchema_,

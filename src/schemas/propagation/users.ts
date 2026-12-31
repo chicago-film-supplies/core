@@ -180,6 +180,17 @@ const deleteUserRules: CollectionRule[] = [
     ],
   },
   {
+    id: "delete-user:delete-passkeys",
+    source: "users",
+    target: "passkeys",
+    mode: "co-write",
+    invariant: "A deleted user keeps no passkey",
+    transaction: "delete-user",
+    fields: [
+      { source: ["uid"], target: ["user_id"], transform: "deleted" },
+    ],
+  },
+  {
     id: "delete-user:clear-org-roles",
     source: "users",
     target: "organizations",
@@ -203,10 +214,12 @@ const deleteUserRules: CollectionRule[] = [
 const deleteUserTransaction: TransactionDefinition = {
   id: "delete-user",
   description:
-    "Soft-deletes a user, deletes their password and clears the linked contact's uid_user back-reference.",
+    "Soft-deletes a user, deletes their password and passkeys, and clears the linked contact's uid_user back-reference.",
   steps: [
     "delete-user:unlink-contact",
     "delete-user:delete-credentials",
+    // ⚠️ Conditional — only when they had a passkey.
+    "delete-user:delete-passkeys",
     // ⚠️ Conditional — only when the linked contact held a role at some node.
     "delete-user:clear-org-roles",
   ],

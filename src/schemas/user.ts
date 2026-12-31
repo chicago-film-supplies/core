@@ -258,6 +258,17 @@ export interface User extends NameParts {
    * credited to them. Absent when they have none on record.
    */
   github_login?: string;
+  /**
+   * Who a passkey says it belongs to: random bytes, base64url, made with the
+   * person's first passkey and never changed. It is not the uid, because every
+   * passkey shows it to whoever holds the device. Server-set, in no input.
+   */
+  webauthn_user_id?: string;
+  /**
+   * True for a login several people use. It gets no passkey, because a passkey is
+   * one person's. Server-set, in no input.
+   */
+  shared?: boolean;
   uid_contact?: string | null;
   /** The CURRENT global roles — a mirror of the open global windows in {@link role_history}. */
   roles?: string[];
@@ -298,6 +309,10 @@ export const UserSchema: z.ZodType<User> = z.strictObject({
   email_verified: z.boolean(),
   kind: ActorKindEnum.meta({ pii: "none", column: true, label: "Kind" }),
   github_login: z.string().regex(GITHUB_LOGIN, "Must be a GitHub username").optional().meta({ pii: "mask" }),
+  // At most 64 bytes (WebAuthn), at least 16.
+  webauthn_user_id: z.string().regex(/^[A-Za-z0-9_-]+$/, "Must be base64url").min(22).max(86).optional()
+    .meta({ pii: "redact" }),
+  shared: z.boolean().optional(),
   uid_contact: FirestoreId.nullable().optional(),
   // Role IDS, not free strings — retyped in core#59 so a schema-identity walk
   // can find every carrier of a role name. That walk is what lets the rename

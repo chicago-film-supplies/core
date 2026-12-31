@@ -298,3 +298,15 @@ Deno.test("UpdateUserInput cannot name kind or github_login", () => {
   const parsed = UpdateUserInput.parse({ version: 1, kind: "script", github_login: "some-login" });
   assertEquals("kind" in parsed || "github_login" in parsed, false);
 });
+
+Deno.test("UserSchema: `webauthn_user_id` and `shared` may be missing, and no input sets them", () => {
+  const webauthn_user_id = "a".repeat(43);
+  assertEquals(UserSchema.safeParse({ ...base, webauthn_user_id, shared: true }).success, true);
+  for (const bad of ["short", "a".repeat(87), "a".repeat(42) + "=", null]) {
+    assertEquals(UserSchema.safeParse({ ...base, webauthn_user_id: bad }).success, false, String(bad));
+  }
+  const update = UpdateUserInput.parse({ version: 0, webauthn_user_id, shared: false });
+  assertEquals(update, { version: 0 });
+  const create = CreateUserInput.parse({ email: "a@b.co", first_name: "A", password: "Abc12345", webauthn_user_id, shared: true });
+  assertEquals(Object.keys(create).sort(), ["email", "first_name", "password"]);
+});

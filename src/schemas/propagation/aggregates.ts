@@ -107,6 +107,7 @@ export const aggregates: AggregateDefinition[] = [
     members: [
       "sessions",
       "auth-attempts",
+      "passkeys",
       "email-verifications",
       "password-resets",
       "user-credentials",

@@ -15,10 +15,10 @@ import { RoleId } from "./_uid.ts";
  * How a session was signed in to. Closed: a way to sign in is added here with the
  * code that writes it.
  */
-export type SessionMethod = "password";
+export type SessionMethod = "password" | "passkey";
 
 /** Zod enum for {@link SessionMethod}. */
-export const SessionMethodEnum: z.ZodType<SessionMethod> = z.enum(["password"]);
+export const SessionMethodEnum: z.ZodType<SessionMethod> = z.enum(["password", "passkey"]);
 
 /**
  * Full session document schema (Firestore document shape).

@@ -14,6 +14,7 @@ import {
   EMAIL_CODE_ALPHABET,
   FinishEmailChangeInput,
   FinishPasswordResetInput,
+  IdentityCheckInput,
   LoginInput,
   NewPassword,
   normalizeEmailCode,
@@ -175,4 +176,28 @@ Deno.test("the finish inputs normalize the code", () => {
     password: "Abc12345",
   });
   assertEquals(issuePaths(FinishEmailChangeInput.safeParse({})), ["code"]);
+});
+
+// ── Identity check ──────────────────────────────────────────────────
+
+Deno.test("IdentityCheckInput: exactly one proof, for a known action", () => {
+  const response = {
+    id: "AbC-_1",
+    rawId: "AbC-_1",
+    type: "public-key",
+    response: { clientDataJSON: "e30", authenticatorData: "AAAA", signature: "MEUC" },
+    clientExtensionResults: {},
+  };
+  const byPassword = { action: "add_passkey", password: "short" };
+  const byPasskey = { action: "change_email", response };
+  assertEquals<unknown>(IdentityCheckInput.parse(byPassword), byPassword);
+  assertEquals<unknown>(IdentityCheckInput.parse(byPasskey), byPasskey);
+  const refused: [string, unknown][] = [
+    ["password", { action: "add_passkey" }],
+    ["password", { ...byPasskey, password: "short" }],
+    ["password", { action: "add_passkey", password: "" }],
+    ["action", { action: "delete_user", password: "short" }],
+    ["response.response.signature", { ...byPasskey, response: { ...response, response: { ...response.response, signature: "a b" } } }],
+  ];
+  for (const [path, input] of refused) assertEquals(issuePaths(IdentityCheckInput.safeParse(input)), [path]);
 });

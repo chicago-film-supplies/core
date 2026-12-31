@@ -477,6 +477,7 @@ export type RuleId =
   | "update-user:link-to-contact"
   | "delete-user:unlink-contact"
   | "delete-user:delete-credentials"
+  | "delete-user:delete-passkeys"
   | "delete-user:clear-org-roles"
   | "complete-registration:store-credentials"
   | "complete-registration:link-to-contact"

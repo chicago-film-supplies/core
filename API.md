@@ -802,7 +802,7 @@ const AnyUid: z.ZodType<string>;
 Full Firestore document for one attempt.
 
 ```ts
-type AuthAttempt = EmailCodeAttempt | KnownDeviceAttempt;
+type AuthAttempt = EmailCodeAttempt | KnownDeviceAttempt | PasskeyChallengeAttempt | IdentityCheckAttempt;
 ```
 
 ### `AuthAttemptSchema`
@@ -2889,6 +2889,7 @@ interface CollectionDocs {
   organization: Organization;
   organizations: Organization;
   out-of-service: OutOfService;
+  passkeys: Passkey;
   password-reset: PasswordReset;
   password-resets: PasswordReset;
   product: Product;
@@ -6820,6 +6821,43 @@ interface FinishEmailChangeInputType {
 }
 ```
 
+### `FinishPasskeyRegistrationInput`
+
+Input schema for POST /auth/passkeys/registration/verify.
+
+```ts
+const FinishPasskeyRegistrationInput: z.ZodType<FinishPasskeyRegistrationInputType>;
+```
+
+### `FinishPasskeyRegistrationInputType`
+
+Input to POST /auth/passkeys/registration/verify. The challenge is found by a cookie.
+
+```ts
+interface FinishPasskeyRegistrationInputType {
+  name: string;
+  response: PasskeyRegistrationResponse;
+}
+```
+
+### `FinishPasskeySignInInput`
+
+Input schema for POST /auth/passkeys/sign-in/verify.
+
+```ts
+const FinishPasskeySignInInput: z.ZodType<FinishPasskeySignInInputType>;
+```
+
+### `FinishPasskeySignInInputType`
+
+Input to POST /auth/passkeys/sign-in/verify. The challenge is found by a cookie.
+
+```ts
+interface FinishPasskeySignInInputType {
+  response: PasskeyAuthenticationResponse;
+}
+```
+
 ### `FinishPasswordResetInput`
 
 Input schema for POST /auth/codes/reset/finish.
@@ -7840,6 +7878,58 @@ table total over `ITEM_TYPES`, so a new item type fails to compile here.
 
 ```ts
 const ITEM_CONTRACTS: Readonly<Record<ItemTypeType, ItemContract>>;
+```
+
+### `IdentityCheckAction`
+
+What a signed-in person must prove who they are to do. A session alone is not
+enough, because it may be stolen.
+
+- `change_email`: their OWN email. From a new address the password can be reset.
+- `clear_factors`: another person's passkeys, by an admin.
+
+```ts
+type IdentityCheckAction = "add_passkey" | "delete_passkey" | "change_email" | "clear_factors";
+```
+
+### `IdentityCheckActionEnum`
+
+Zod enum for {@link IdentityCheckAction}.
+
+```ts
+const IdentityCheckActionEnum: z.ZodType<IdentityCheckAction>;
+```
+
+### `IdentityCheckAttempt`
+
+Proof, a moment ago, of who the signed-in person is. Spent by the one action it names.
+
+```ts
+interface IdentityCheckAttempt {
+  kind: "identity_check";
+  action: IdentityCheckAction;
+}
+```
+
+### `IdentityCheckInput`
+
+Input schema for POST /auth/identity-check.
+
+```ts
+const IdentityCheckInput: z.ZodType<IdentityCheckInputType>;
+```
+
+### `IdentityCheckInputType`
+
+Input to POST /auth/identity-check: the action it is for, and exactly one proof.
+The answer sets a cookie that is good for that one action.
+
+```ts
+interface IdentityCheckInputType {
+  action: IdentityCheckAction;
+  password?: string;
+  response?: PasskeyAuthenticationResponse;
+}
 ```
 
 ### `ImageBackground`
@@ -9583,6 +9673,14 @@ Five node roles leave four for global roles.
 
 ```ts
 const MAX_ORGANIZATION_ROLES: 5;
+```
+
+### `MAX_PASSKEYS`
+
+Passkeys one person may have.
+
+```ts
+const MAX_PASSKEYS: 10;
 ```
 
 ### `MAX_UNITS_PER_CREATE`
@@ -12122,7 +12220,7 @@ interface OwnershipEdge {
 The full catalog of permissions. Adding a new route? Add its permission here first.
 
 ```ts
-const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.void" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "chartOfAccounts.update" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.void" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "roles.create" | "roles.read" | "roles.update" | "roles.delete" | "roleGrants.read" | "roleGrants.create" | "roleGrants.delete" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "files.create" | "files.read" | "files.update" | "files.delete" | "files.purge" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole" | "activities.create" | "bookings.delete" | "cacheGeocodes.update" | "counters.allocate" | "destinations.delete" | "feedEntries.create" | "feedEntries.update" | "ledgers.update" | "orderDocuments.update" | "settings.read" | "stock.update" | "templates.publish" | "threads.delete" | "typesenseSync.update" | "webhooks.update" | "webshopProducts.update" | "xeroSync.update" | "credentials.signIn" | "credentials.use" | "credentials.refresh" | "calendar.push" | "devReplica.push" | "email.send" | "fileStorage.push" | "mail.process" | "xero.push"[];
+const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.void" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "chartOfAccounts.update" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.void" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "users.clearFactors" | "roles.create" | "roles.read" | "roles.update" | "roles.delete" | "roleGrants.read" | "roleGrants.create" | "roleGrants.delete" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "files.create" | "files.read" | "files.update" | "files.delete" | "files.purge" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole" | "activities.create" | "bookings.delete" | "cacheGeocodes.update" | "counters.allocate" | "destinations.delete" | "feedEntries.create" | "feedEntries.update" | "ledgers.update" | "orderDocuments.update" | "settings.read" | "stock.update" | "templates.publish" | "threads.delete" | "typesenseSync.update" | "webhooks.update" | "webshopProducts.update" | "xeroSync.update" | "credentials.signIn" | "credentials.use" | "credentials.refresh" | "calendar.push" | "devReplica.push" | "email.send" | "fileStorage.push" | "mail.process" | "xero.push"[];
 ```
 
 ### `PERMISSION_SCOPE_SEPARATOR`
@@ -12445,6 +12543,150 @@ interface PartialNameParts {
   last_name?: string;
   pronunciation?: string;
 }
+```
+
+### `Passkey`
+
+Full Firestore document for one passkey.
+
+```ts
+interface Passkey {
+  uid: string;
+  user_id: string;
+  credential_id: string;
+  public_key: string;
+  counter: number;
+  transports: string[];
+  backed_up: boolean;
+  rp_id: string;
+  name: string;
+  last_used_at: FirestoreTimestampType | null;
+  created_at: FirestoreTimestampType;
+  updated_at: FirestoreTimestampType;
+}
+```
+
+### `PasskeyAuthenticationResponse`
+
+`AuthenticationResponseJSON`, as `startAuthentication()` returns it.
+
+```ts
+interface PasskeyAuthenticationResponse {
+  id: string;
+  rawId: string;
+  type: "public-key";
+  response: typeLiteral;
+  clientExtensionResults: typeLiteral;
+}
+```
+
+### `PasskeyAuthenticationResponseSchema`
+
+Zod schema for {@link PasskeyAuthenticationResponse}.
+
+```ts
+const PasskeyAuthenticationResponseSchema: z.ZodType<PasskeyAuthenticationResponse>;
+```
+
+### `PasskeyChallengeAttempt`
+
+The challenge a passkey must sign, spent by the first answer to it, right or wrong.
+
+```ts
+interface PasskeyChallengeAttempt {
+  kind: "passkey_challenge";
+  purpose: PasskeyChallengePurpose;
+  user_id: string | null;
+  challenge: string;
+  rp_id: string;
+  origin: string;
+}
+```
+
+### `PasskeyChallengePurpose`
+
+What a passkey challenge is for. An answer to one opens nothing else.
+
+```ts
+type PasskeyChallengePurpose = "sign_in" | "register" | "identity_check";
+```
+
+### `PasskeyChallengePurposeEnum`
+
+Zod enum for {@link PasskeyChallengePurpose}.
+
+```ts
+const PasskeyChallengePurposeEnum: z.ZodType<PasskeyChallengePurpose>;
+```
+
+### `PasskeyRegistrationResponse`
+
+`RegistrationResponseJSON`, as `startRegistration()` returns it.
+
+```ts
+interface PasskeyRegistrationResponse {
+  id: string;
+  rawId: string;
+  type: "public-key";
+  response: typeLiteral;
+  clientExtensionResults: typeLiteral;
+}
+```
+
+### `PasskeyRegistrationResponseSchema`
+
+Zod schema for {@link PasskeyRegistrationResponse}.
+
+```ts
+const PasskeyRegistrationResponseSchema: z.ZodType<PasskeyRegistrationResponse>;
+```
+
+### `PasskeyRow`
+
+One of a person's own passkeys, as the API lists it. The key itself is not sent.
+
+```ts
+interface PasskeyRow {
+  uid: string;
+  name: string;
+  backed_up: boolean;
+  created_at: string;
+  last_used_at: string | null;
+}
+```
+
+### `PasskeyRowSchema`
+
+Zod schema for {@link PasskeyRow}, which registering a passkey answers with.
+
+```ts
+const PasskeyRowSchema: z.ZodType<PasskeyRow>;
+```
+
+### `PasskeySchema`
+
+Zod schema for Passkey.
+
+```ts
+const PasskeySchema: z.ZodType<Passkey>;
+```
+
+### `PasskeysResponse`
+
+The answer of GET /auth/passkeys.
+
+```ts
+interface PasskeysResponse {
+  passkeys: PasskeyRow[];
+}
+```
+
+### `PasskeysResponseSchema`
+
+Zod schema for {@link PasskeysResponse}.
+
+```ts
+const PasskeysResponseSchema: z.ZodType<PasskeysResponse>;
 ```
 
 ### `PasswordReset`
@@ -15794,7 +16036,7 @@ deliberately shorter than the transaction name (`create-org:*` under
 `create-organization`). Read the prefix as a namespace, never as a join key.
 
 ```ts
-type RuleId = "initiator:contact-to-orders" | "create-order:org-to-order" | "create-order:products-to-order-items" | "create-order:order-self-derive" | "create-order:order-to-bookings" | "create-order:ledger-to-bookings" | "create-order:fulfillment-to-cards" | "create-order:order-to-fulfillment" | "update-order:org-to-order" | "update-order:order-self-derive" | "update-order:order-to-bookings" | "update-order:grain-carry-to-bookings" | "update-order:bookings-to-order" | "custody-transfer:bookings-to-transactions" | "update-order:grain-carry-to-transactions" | "update-order:order-to-row-moves" | "update-order:row-moves-to-out-of-service" | "update-order:row-moves-to-bookings" | "custody-transfer:bookings-to-out-of-service" | "update-order:ledger-to-bookings" | "update-order:fulfillment-to-cards" | "update-order:order-to-fulfillment" | "finalize-order:order-to-bookings" | "update-booking:booking-to-self" | "update-booking:booking-to-out-of-service" | "update-booking:booking-to-transactions" | "update-booking:transactions-to-ledger" | "update-booking:transactions-to-locations" | "update-booking:booking-to-order" | "update-booking:booking-to-cards" | "extend-rental:rebook-to-bookings" | "extend-rental:bookings-to-transactions" | "undo-extend-rental:rebook-to-bookings" | "undo-extend-rental:bookings-to-transactions" | "initiator:contact-to-purchases" | "extend-subrent:rebook-to-inbound-bookings" | "extend-subrent:inbound-bookings-to-transactions" | "undo-extend-subrent:rebook-to-inbound-bookings" | "undo-extend-subrent:inbound-bookings-to-transactions" | "update-purchase:purchase-to-bills" | "update-purchase:status-to-bills" | "update-purchase:purchase-to-row-moves" | "update-purchase:row-moves-to-out-of-service" | "update-purchase:row-moves-to-bookings" | "create-purchase-bill:bill-to-purchase" | "create-purchase-bill:bill-to-settlements" | "update-purchase-bill:status-to-purchases" | "update-purchase-bill:rows-to-purchase-credits" | "update-purchase:bill-rows-to-purchase-credits" | "resync-purchase-bill:rows-to-purchase-credits" | "update-purchase-credit:status-to-purchases" | "purchase-card:purchases-to-card" | "purchase-custody:purchase-to-receipt" | "purchase-custody:receipt-to-inbound-bookings" | "purchase-custody:inbound-bookings-to-purchase" | "update-inbound-booking:booking-to-transactions" | "update-inbound-booking:booking-to-out-of-service" | "create-receipt-exchange:leg-self" | "update-out-of-service-record:record-to-inbound-booking" | "buy-return:purchases-to-postings" | "update-receipt-items:items-self" | "update-receipt-destinations:pairs-self" | "reset-receipt:rebuild-from-purchase" | "reconcile-purchase-from-bills:bills-to-receipts" | "put-away-rider:bookings-to-bookings" | "put-away-rider:bookings-to-transactions" | "decrease-unprep:bookings-to-bookings" | "decrease-unprep:bookings-to-transactions" | "hire-custody:bookings-to-bookings" | "hire-custody:bookings-to-transactions" | "hire-custody:bookings-to-out-of-service" | "hire-custody:record-to-bookings" | "hire-custody:owner-to-bookings" | "create-out-of-service-record:sources-to-record" | "create-out-of-service-record:products-to-record" | "create-out-of-service-record:record-to-transactions" | "create-out-of-service-record:transactions-to-ledger" | "update-out-of-service-record:record-to-transactions" | "update-out-of-service-record:record-to-record" | "update-out-of-service-record:transactions-to-ledger" | "reclassify-out-of-service-record:record-to-booking" | "reclassify-out-of-service-record:record-to-record" | "create-transaction:transaction-to-ledger" | "create-transaction:transaction-to-locations" | "reverse-transaction:transaction-to-ledger" | "reverse-transaction:transaction-to-locations" | "reclass-stock:transaction-to-ledger" | "reclass-stock:transaction-to-locations" | "reverse-stock-reclass:transaction-to-ledger" | "reverse-stock-reclass:transaction-to-locations" | "create-store-transfer:transaction-to-ledger" | "create-store-transfer:transaction-to-locations" | "create-store-transfer:transaction-to-out-of-service" | "create-store-transfer:transaction-to-bookings" | "create-product:product-to-tags" | "create-product:product-to-tracking-categories" | "create-product:product-to-components" | "create-product:product-to-ledger" | "create-product:product-to-webshop" | "update-product:catalog-to-components" | "update-product:components-to-components" | "update-product:component-entry-to-parents" | "update-product:name-to-locations" | "update-product:name-to-tags" | "update-product:name-to-tracking-categories" | "update-product:name-to-out-of-service" | "update-product:to-webshop" | "update-product:to-linked-twin" | "update-product:linked-twin-to-webshop" | "update-product:linked-twin-to-tracking-categories" | "update-product:tags-to-tags" | "update-product:tracking-category-change" | "update-product:tracking-category-to-components" | "update-product:stock-method-change" | "update-product:stock-method-to-count-movement" | "update-product:type-change" | "update-product:price-to-components" | "update-product:price-to-webshop-components" | "update-product:product-to-draft-orders" | "create-org:org-to-contacts" | "create-org:node-to-tree" | "create-org:mint-derived-project" | "merge-org:loser-to-orders" | "merge-org:loser-to-invoices" | "merge-org:loser-to-credit-notes" | "merge-org:loser-to-settlements" | "merge-org:loser-to-bookings" | "merge-org:loser-to-fulfillments" | "merge-org:loser-to-cards" | "merge-org:loser-to-out-of-service" | "merge-org:loser-to-contacts" | "merge-org:contacts-to-survivor" | "merge-org:activity-to-survivor" | "merge-org:merged-from-to-survivor" | "merge-org:delete-loser" | "merge-org:tombstone-loser" | "merge-org:merged-to-to-tombstones" | "merge-org:tombstone-parent" | "merge-org:thread-comments-to-survivor" | "update-department-type:name-to-departments" | "update-org:name-to-orders" | "update-org:billing-to-orders" | "update-org:name-to-invoices" | "update-org:name-to-bookings" | "update-org:name-to-fulfillments" | "update-org:name-to-cards" | "update-org:billing-to-invoices" | "update-org:tax-axes-to-orders" | "update-org:contacts-change" | "update-org:name-to-descendants" | "reparent-destination:tree-to-node" | "reparent-destination:place-name-to-units" | "merge-destination:record-to-survivor" | "merge-destination:units-to-survivor" | "merge-destination:removed-to-orders" | "merge-destination:removed-to-fulfillments" | "merge-destination:removed-to-invoices" | "merge-destination:removed-to-credit-notes" | "merge-destination:removed-to-purchases" | "merge-destination:removed-to-purchase-receipts" | "merge-destination:removed-to-purchase-bills" | "merge-destination:removed-to-purchase-credits" | "merge-destination:removed-to-bookings" | "merge-destination:removed-to-out-of-service" | "merge-destination:removed-to-stores" | "merge-destination:removed-to-cards" | "merge-destination:removed-to-recurrences" | "merge-destination:order-hash-to-files" | "merge-destination:invoice-hash-to-files" | "merge-destination:delete-removed" | "reparent-org:tree-to-descendants" | "reparent-org:activity-to-new-ancestors" | "stamp-org-activity:orders-to-organizations" | "stamp-org-activity:invoices-to-organizations" | "create-contact:contact-to-orgs" | "update-contact:name-to-orgs" | "update-contact:name-to-orders" | "update-contact:phones-to-orders" | "update-contact:name-to-fulfillments" | "update-contact:phones-to-fulfillments" | "update-contact:name-to-invoices" | "update-contact:phones-to-invoices" | "update-contact:orgs-change" | "update-contact:name-to-user" | "merge-contact:record-to-survivor" | "merge-contact:removed-to-organizations" | "merge-contact:removed-to-orders" | "merge-contact:removed-to-fulfillments" | "merge-contact:removed-to-invoices" | "merge-contact:removed-to-credit-notes" | "merge-contact:removed-to-purchases" | "merge-contact:removed-to-purchase-receipts" | "merge-contact:removed-to-purchase-bills" | "merge-contact:removed-to-purchase-credits" | "merge-contact:removed-to-cards" | "merge-contact:removed-to-recurrences" | "merge-contact:removed-to-users" | "merge-contact:removed-to-invites" | "merge-contact:order-hash-to-files" | "merge-contact:invoice-hash-to-files" | "merge-contact:thread-comments-to-survivor" | "merge-contact:delete-removed" | "create-user:store-credentials" | "create-user:link-to-contact" | "update-user:name-to-contact" | "update-user:link-to-contact" | "delete-user:unlink-contact" | "delete-user:delete-credentials" | "delete-user:clear-org-roles" | "complete-registration:store-credentials" | "complete-registration:link-to-contact" | "claim-contact:link-to-contact" | "access:rows-to-users" | "rename-role:name-to-users" | "rename-role:name-to-organizations" | "rename-role:name-to-invites" | "rename-role:name-to-sessions" | "rename-role:name-to-threads" | "rename-role:name-to-comments" | "create-invoice:invoice-to-orders" | "update-invoice:status-to-orders" | "update-invoice:rows-to-credit-notes" | "update-order:invoice-rows-to-credit-notes" | "update-order:items-to-invoices" | "update-order:status-to-invoices" | "create-settlement:settlement-to-invoice" | "reverse-settlement:reverser-to-invoice" | "reverse-settlement:release-to-credit-note" | "close-invoice:closure-to-invoice" | "sync-xero-settlement:xero-to-settlements" | "sync-xero-settlement:settlements-to-invoice" | "void-invoice:reap-settlements" | "void-invoice:append-void-settlement" | "void-invoice-from-xero:reap-settlements" | "void-invoice-from-xero:append-void-settlement" | "void-invoice-from-cancel:reap-settlements" | "void-invoice-from-cancel:append-void-settlement" | "void-invoice-from-edit:reap-settlements" | "void-invoice-from-edit:append-void-settlement" | "create-credit-note:number-from-counter" | "create-credit-note:posting-account" | "update-credit-note:note-to-orders" | "allocate-credit-note:note-to-settlements" | "allocate-credit-note:settlements-to-invoices" | "create-settlement:settlement-to-bill" | "reverse-settlement:reverser-to-bill" | "reverse-settlement:release-to-purchase-credit" | "close-invoice:closure-to-bill" | "sync-xero-settlement:xero-to-bill-settlements" | "sync-xero-settlement:settlements-to-bill" | "sync-xero-settlement:settlements-to-purchase-credit" | "sync-xero-settlement:settlements-to-credit-note" | "void-invoice:reap-bill-settlements" | "void-invoice:append-bill-void-settlement" | "void-invoice-from-xero:reap-bill-settlements" | "void-invoice-from-xero:append-bill-void-settlement" | "void-invoice-from-xero:settlements-to-purchase-credit" | "void-invoice-from-cancel:reap-bill-settlements" | "void-invoice-from-cancel:append-bill-void-settlement" | "void-invoice-from-edit:reap-bill-settlements" | "void-invoice-from-edit:append-bill-void-settlement" | "allocate-credit-note:purchase-credit-to-settlements" | "allocate-credit-note:settlements-to-bill" | "allocate-credit-note:settlements-to-purchase-credit" | "record-credit-note-refund:purchase-credit-refund-to-settlements" | "record-credit-note-refund:settlements-to-purchase-credit" | "sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-purchase-credit" | "reverse-credit-note-refund:purchase-credit-reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-purchase-credit" | "allocate-credit-note:remaining-credit" | "void-credit-note:status" | "void-credit-note-from-xero:void-to-settlements" | "void-credit-note-from-xero:settlements-to-invoices" | "void-credit-note-from-xero:settlements-to-credit-note" | "void-credit-note-from-xero:purchase-credit-void-to-settlements" | "void-credit-note-from-xero:settlements-to-bill" | "void-credit-note-from-xero:settlements-to-purchase-credit" | "record-credit-note-refund:refund-to-settlements" | "record-credit-note-refund:settlements-to-credit-note" | "sync-xero-credit-note-refunds:xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-credit-note" | "reverse-credit-note-refund:reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-credit-note" | "update-fulfillment-items:items-self" | "update-fulfillment-items:fulfillment-to-cards" | "update-fulfillment-items:fulfillment-to-bookings" | "update-fulfillment-destinations:pairs-self" | "update-fulfillment-destinations:fulfillment-to-cards" | "create-fulfillment-exchange:leg-self" | "create-fulfillment-exchange:fulfillment-to-cards" | "reset-fulfillment:rebuild-from-order" | "reset-fulfillment:fulfillment-to-cards" | "reconcile-fulfillment-cards:fulfillment-to-cards" | "reconcile-order-from-invoices:invoices-to-fulfillments" | "reconcile-order-from-invoices:fulfillments-to-bookings" | "create-tax-rate:recompute-live-orders" | "create-tax-rate:recompute-live-invoices" | "update-tax-class:name-to-products" | "update-tax-class:name-to-webshop-products" | "update-tax-class:codes-recompute-live-orders" | "update-tax-class:codes-recompute-live-invoices" | "update-product:tax-class-to-live-orders" | "update-product:tax-class-to-components" | "update-product:tax-class-to-webshop-components" | "update-tag:name-to-products" | "delete-tag:remove-from-products" | "update-tracking-category:name-to-products" | "update-location-type:capacities-to-locations" | "update-location:name-to-inventory-ledgers" | "update-location:placement-to-inventory-ledgers" | "update-location:name-to-bookings" | "update-location:name-to-out-of-service" | "update-location:name-to-transactions" | "update-location:default-name-to-store" | "holiday-definition:materialize-dates" | "holiday-dates:rematerialize-snapshot" | "holiday-change:recompute-draft-orders" | "holiday-change:recompute-draft-invoices" | "holiday-change:recompute-draft-purchases" | "holiday-change:recompute-draft-bills" | "create-store:unset-sibling-defaults" | "update-store:unset-sibling-defaults" | "update-store:deactivate-locations" | "create-location:default-location-to-store" | "update-location:set-default-to-store" | "set-location-product-default:clear-sibling-defaults" | "cowrite-thread:orders-to-thread" | "cowrite-thread:thread-to-orders" | "cowrite-thread:invoices-to-thread" | "cowrite-thread:thread-to-invoices" | "cowrite-thread:contacts-to-thread" | "cowrite-thread:thread-to-contacts" | "cowrite-thread:organizations-to-thread" | "cowrite-thread:thread-to-organizations" | "cowrite-thread:products-to-thread" | "cowrite-thread:thread-to-products" | "cowrite-thread:roles-to-thread" | "cowrite-thread:thread-to-roles" | "cowrite-thread:out-of-service-to-thread" | "cowrite-thread:thread-to-out-of-service" | "cowrite-thread:credit-notes-to-thread" | "cowrite-thread:thread-to-credit-notes" | "cowrite-thread:purchases-to-thread" | "cowrite-thread:thread-to-purchases" | "cowrite-thread:purchase-bills-to-thread" | "cowrite-thread:thread-to-purchase-bills" | "cowrite-thread:purchase-credits-to-thread" | "cowrite-thread:thread-to-purchase-credits" | "create-comment:thread-to-comment" | "create-comment:comment-to-thread" | "delete-comment:comment-to-thread" | "cowrite-thread:cards-to-thread" | "cowrite-thread:thread-to-cards" | "delete-card:cascade-thread" | "delete-card:cascade-comments" | "create-template:thread" | "create-template:thread-to-family" | "manage-draft:family-rollup" | "manage-draft:component-family-rollup" | "manage-draft:version-to-thread" | "manage-draft:thread-to-version" | "publish-template:seq" | "publish-template:version-flip" | "publish-template:family-rollup" | "publish-template:component-family-rollup" | "create-recurrence:fan-out-cards" | "materialize-horizon:fan-out-cards" | "update-recurrence:fan-out-prototype" | "update-recurrence:rematerialize-future" | "delete-recurrence:fan-out-cards" | "update-card-scope-following:cascade-future-siblings" | "update-card-scope-all:update-recurrence-prototype" | "update-card-scope-all:cascade-siblings" | "delete-card-scope-this:append-exception-date" | "delete-card-scope-following:cascade-future-siblings" | "delete-card-scope-following:truncate-recurrence" | "delete-card-scope-all:cascade-siblings" | "delete-card-scope-all:delete-recurrence" | "stock:ledger-to-stock" | "stock:bookings-to-stock" | "stock:oos-to-stock" | "stock:inbound-bookings-to-stock" | "stock:seed-ledger-to-stock" | "units:transactions-to-roster" | "units:transactions-to-units" | "units:product-to-roster" | "units:product-to-units" | "units:product-to-bookings" | "units:product-to-out-of-service" | "units:product-to-enroll-movement" | "create-units:product-to-units" | "files:root-to-scope" | "files:original-to-outputs" | "files:root-to-feed-permission" | "files:deleted-with-record" | "purge-file:delete-outputs";
+type RuleId = "initiator:contact-to-orders" | "create-order:org-to-order" | "create-order:products-to-order-items" | "create-order:order-self-derive" | "create-order:order-to-bookings" | "create-order:ledger-to-bookings" | "create-order:fulfillment-to-cards" | "create-order:order-to-fulfillment" | "update-order:org-to-order" | "update-order:order-self-derive" | "update-order:order-to-bookings" | "update-order:grain-carry-to-bookings" | "update-order:bookings-to-order" | "custody-transfer:bookings-to-transactions" | "update-order:grain-carry-to-transactions" | "update-order:order-to-row-moves" | "update-order:row-moves-to-out-of-service" | "update-order:row-moves-to-bookings" | "custody-transfer:bookings-to-out-of-service" | "update-order:ledger-to-bookings" | "update-order:fulfillment-to-cards" | "update-order:order-to-fulfillment" | "finalize-order:order-to-bookings" | "update-booking:booking-to-self" | "update-booking:booking-to-out-of-service" | "update-booking:booking-to-transactions" | "update-booking:transactions-to-ledger" | "update-booking:transactions-to-locations" | "update-booking:booking-to-order" | "update-booking:booking-to-cards" | "extend-rental:rebook-to-bookings" | "extend-rental:bookings-to-transactions" | "undo-extend-rental:rebook-to-bookings" | "undo-extend-rental:bookings-to-transactions" | "initiator:contact-to-purchases" | "extend-subrent:rebook-to-inbound-bookings" | "extend-subrent:inbound-bookings-to-transactions" | "undo-extend-subrent:rebook-to-inbound-bookings" | "undo-extend-subrent:inbound-bookings-to-transactions" | "update-purchase:purchase-to-bills" | "update-purchase:status-to-bills" | "update-purchase:purchase-to-row-moves" | "update-purchase:row-moves-to-out-of-service" | "update-purchase:row-moves-to-bookings" | "create-purchase-bill:bill-to-purchase" | "create-purchase-bill:bill-to-settlements" | "update-purchase-bill:status-to-purchases" | "update-purchase-bill:rows-to-purchase-credits" | "update-purchase:bill-rows-to-purchase-credits" | "resync-purchase-bill:rows-to-purchase-credits" | "update-purchase-credit:status-to-purchases" | "purchase-card:purchases-to-card" | "purchase-custody:purchase-to-receipt" | "purchase-custody:receipt-to-inbound-bookings" | "purchase-custody:inbound-bookings-to-purchase" | "update-inbound-booking:booking-to-transactions" | "update-inbound-booking:booking-to-out-of-service" | "create-receipt-exchange:leg-self" | "update-out-of-service-record:record-to-inbound-booking" | "buy-return:purchases-to-postings" | "update-receipt-items:items-self" | "update-receipt-destinations:pairs-self" | "reset-receipt:rebuild-from-purchase" | "reconcile-purchase-from-bills:bills-to-receipts" | "put-away-rider:bookings-to-bookings" | "put-away-rider:bookings-to-transactions" | "decrease-unprep:bookings-to-bookings" | "decrease-unprep:bookings-to-transactions" | "hire-custody:bookings-to-bookings" | "hire-custody:bookings-to-transactions" | "hire-custody:bookings-to-out-of-service" | "hire-custody:record-to-bookings" | "hire-custody:owner-to-bookings" | "create-out-of-service-record:sources-to-record" | "create-out-of-service-record:products-to-record" | "create-out-of-service-record:record-to-transactions" | "create-out-of-service-record:transactions-to-ledger" | "update-out-of-service-record:record-to-transactions" | "update-out-of-service-record:record-to-record" | "update-out-of-service-record:transactions-to-ledger" | "reclassify-out-of-service-record:record-to-booking" | "reclassify-out-of-service-record:record-to-record" | "create-transaction:transaction-to-ledger" | "create-transaction:transaction-to-locations" | "reverse-transaction:transaction-to-ledger" | "reverse-transaction:transaction-to-locations" | "reclass-stock:transaction-to-ledger" | "reclass-stock:transaction-to-locations" | "reverse-stock-reclass:transaction-to-ledger" | "reverse-stock-reclass:transaction-to-locations" | "create-store-transfer:transaction-to-ledger" | "create-store-transfer:transaction-to-locations" | "create-store-transfer:transaction-to-out-of-service" | "create-store-transfer:transaction-to-bookings" | "create-product:product-to-tags" | "create-product:product-to-tracking-categories" | "create-product:product-to-components" | "create-product:product-to-ledger" | "create-product:product-to-webshop" | "update-product:catalog-to-components" | "update-product:components-to-components" | "update-product:component-entry-to-parents" | "update-product:name-to-locations" | "update-product:name-to-tags" | "update-product:name-to-tracking-categories" | "update-product:name-to-out-of-service" | "update-product:to-webshop" | "update-product:to-linked-twin" | "update-product:linked-twin-to-webshop" | "update-product:linked-twin-to-tracking-categories" | "update-product:tags-to-tags" | "update-product:tracking-category-change" | "update-product:tracking-category-to-components" | "update-product:stock-method-change" | "update-product:stock-method-to-count-movement" | "update-product:type-change" | "update-product:price-to-components" | "update-product:price-to-webshop-components" | "update-product:product-to-draft-orders" | "create-org:org-to-contacts" | "create-org:node-to-tree" | "create-org:mint-derived-project" | "merge-org:loser-to-orders" | "merge-org:loser-to-invoices" | "merge-org:loser-to-credit-notes" | "merge-org:loser-to-settlements" | "merge-org:loser-to-bookings" | "merge-org:loser-to-fulfillments" | "merge-org:loser-to-cards" | "merge-org:loser-to-out-of-service" | "merge-org:loser-to-contacts" | "merge-org:contacts-to-survivor" | "merge-org:activity-to-survivor" | "merge-org:merged-from-to-survivor" | "merge-org:delete-loser" | "merge-org:tombstone-loser" | "merge-org:merged-to-to-tombstones" | "merge-org:tombstone-parent" | "merge-org:thread-comments-to-survivor" | "update-department-type:name-to-departments" | "update-org:name-to-orders" | "update-org:billing-to-orders" | "update-org:name-to-invoices" | "update-org:name-to-bookings" | "update-org:name-to-fulfillments" | "update-org:name-to-cards" | "update-org:billing-to-invoices" | "update-org:tax-axes-to-orders" | "update-org:contacts-change" | "update-org:name-to-descendants" | "reparent-destination:tree-to-node" | "reparent-destination:place-name-to-units" | "merge-destination:record-to-survivor" | "merge-destination:units-to-survivor" | "merge-destination:removed-to-orders" | "merge-destination:removed-to-fulfillments" | "merge-destination:removed-to-invoices" | "merge-destination:removed-to-credit-notes" | "merge-destination:removed-to-purchases" | "merge-destination:removed-to-purchase-receipts" | "merge-destination:removed-to-purchase-bills" | "merge-destination:removed-to-purchase-credits" | "merge-destination:removed-to-bookings" | "merge-destination:removed-to-out-of-service" | "merge-destination:removed-to-stores" | "merge-destination:removed-to-cards" | "merge-destination:removed-to-recurrences" | "merge-destination:order-hash-to-files" | "merge-destination:invoice-hash-to-files" | "merge-destination:delete-removed" | "reparent-org:tree-to-descendants" | "reparent-org:activity-to-new-ancestors" | "stamp-org-activity:orders-to-organizations" | "stamp-org-activity:invoices-to-organizations" | "create-contact:contact-to-orgs" | "update-contact:name-to-orgs" | "update-contact:name-to-orders" | "update-contact:phones-to-orders" | "update-contact:name-to-fulfillments" | "update-contact:phones-to-fulfillments" | "update-contact:name-to-invoices" | "update-contact:phones-to-invoices" | "update-contact:orgs-change" | "update-contact:name-to-user" | "merge-contact:record-to-survivor" | "merge-contact:removed-to-organizations" | "merge-contact:removed-to-orders" | "merge-contact:removed-to-fulfillments" | "merge-contact:removed-to-invoices" | "merge-contact:removed-to-credit-notes" | "merge-contact:removed-to-purchases" | "merge-contact:removed-to-purchase-receipts" | "merge-contact:removed-to-purchase-bills" | "merge-contact:removed-to-purchase-credits" | "merge-contact:removed-to-cards" | "merge-contact:removed-to-recurrences" | "merge-contact:removed-to-users" | "merge-contact:removed-to-invites" | "merge-contact:order-hash-to-files" | "merge-contact:invoice-hash-to-files" | "merge-contact:thread-comments-to-survivor" | "merge-contact:delete-removed" | "create-user:store-credentials" | "create-user:link-to-contact" | "update-user:name-to-contact" | "update-user:link-to-contact" | "delete-user:unlink-contact" | "delete-user:delete-credentials" | "delete-user:delete-passkeys" | "delete-user:clear-org-roles" | "complete-registration:store-credentials" | "complete-registration:link-to-contact" | "claim-contact:link-to-contact" | "access:rows-to-users" | "rename-role:name-to-users" | "rename-role:name-to-organizations" | "rename-role:name-to-invites" | "rename-role:name-to-sessions" | "rename-role:name-to-threads" | "rename-role:name-to-comments" | "create-invoice:invoice-to-orders" | "update-invoice:status-to-orders" | "update-invoice:rows-to-credit-notes" | "update-order:invoice-rows-to-credit-notes" | "update-order:items-to-invoices" | "update-order:status-to-invoices" | "create-settlement:settlement-to-invoice" | "reverse-settlement:reverser-to-invoice" | "reverse-settlement:release-to-credit-note" | "close-invoice:closure-to-invoice" | "sync-xero-settlement:xero-to-settlements" | "sync-xero-settlement:settlements-to-invoice" | "void-invoice:reap-settlements" | "void-invoice:append-void-settlement" | "void-invoice-from-xero:reap-settlements" | "void-invoice-from-xero:append-void-settlement" | "void-invoice-from-cancel:reap-settlements" | "void-invoice-from-cancel:append-void-settlement" | "void-invoice-from-edit:reap-settlements" | "void-invoice-from-edit:append-void-settlement" | "create-credit-note:number-from-counter" | "create-credit-note:posting-account" | "update-credit-note:note-to-orders" | "allocate-credit-note:note-to-settlements" | "allocate-credit-note:settlements-to-invoices" | "create-settlement:settlement-to-bill" | "reverse-settlement:reverser-to-bill" | "reverse-settlement:release-to-purchase-credit" | "close-invoice:closure-to-bill" | "sync-xero-settlement:xero-to-bill-settlements" | "sync-xero-settlement:settlements-to-bill" | "sync-xero-settlement:settlements-to-purchase-credit" | "sync-xero-settlement:settlements-to-credit-note" | "void-invoice:reap-bill-settlements" | "void-invoice:append-bill-void-settlement" | "void-invoice-from-xero:reap-bill-settlements" | "void-invoice-from-xero:append-bill-void-settlement" | "void-invoice-from-xero:settlements-to-purchase-credit" | "void-invoice-from-cancel:reap-bill-settlements" | "void-invoice-from-cancel:append-bill-void-settlement" | "void-invoice-from-edit:reap-bill-settlements" | "void-invoice-from-edit:append-bill-void-settlement" | "allocate-credit-note:purchase-credit-to-settlements" | "allocate-credit-note:settlements-to-bill" | "allocate-credit-note:settlements-to-purchase-credit" | "record-credit-note-refund:purchase-credit-refund-to-settlements" | "record-credit-note-refund:settlements-to-purchase-credit" | "sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-purchase-credit" | "reverse-credit-note-refund:purchase-credit-reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-purchase-credit" | "allocate-credit-note:remaining-credit" | "void-credit-note:status" | "void-credit-note-from-xero:void-to-settlements" | "void-credit-note-from-xero:settlements-to-invoices" | "void-credit-note-from-xero:settlements-to-credit-note" | "void-credit-note-from-xero:purchase-credit-void-to-settlements" | "void-credit-note-from-xero:settlements-to-bill" | "void-credit-note-from-xero:settlements-to-purchase-credit" | "record-credit-note-refund:refund-to-settlements" | "record-credit-note-refund:settlements-to-credit-note" | "sync-xero-credit-note-refunds:xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-credit-note" | "reverse-credit-note-refund:reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-credit-note" | "update-fulfillment-items:items-self" | "update-fulfillment-items:fulfillment-to-cards" | "update-fulfillment-items:fulfillment-to-bookings" | "update-fulfillment-destinations:pairs-self" | "update-fulfillment-destinations:fulfillment-to-cards" | "create-fulfillment-exchange:leg-self" | "create-fulfillment-exchange:fulfillment-to-cards" | "reset-fulfillment:rebuild-from-order" | "reset-fulfillment:fulfillment-to-cards" | "reconcile-fulfillment-cards:fulfillment-to-cards" | "reconcile-order-from-invoices:invoices-to-fulfillments" | "reconcile-order-from-invoices:fulfillments-to-bookings" | "create-tax-rate:recompute-live-orders" | "create-tax-rate:recompute-live-invoices" | "update-tax-class:name-to-products" | "update-tax-class:name-to-webshop-products" | "update-tax-class:codes-recompute-live-orders" | "update-tax-class:codes-recompute-live-invoices" | "update-product:tax-class-to-live-orders" | "update-product:tax-class-to-components" | "update-product:tax-class-to-webshop-components" | "update-tag:name-to-products" | "delete-tag:remove-from-products" | "update-tracking-category:name-to-products" | "update-location-type:capacities-to-locations" | "update-location:name-to-inventory-ledgers" | "update-location:placement-to-inventory-ledgers" | "update-location:name-to-bookings" | "update-location:name-to-out-of-service" | "update-location:name-to-transactions" | "update-location:default-name-to-store" | "holiday-definition:materialize-dates" | "holiday-dates:rematerialize-snapshot" | "holiday-change:recompute-draft-orders" | "holiday-change:recompute-draft-invoices" | "holiday-change:recompute-draft-purchases" | "holiday-change:recompute-draft-bills" | "create-store:unset-sibling-defaults" | "update-store:unset-sibling-defaults" | "update-store:deactivate-locations" | "create-location:default-location-to-store" | "update-location:set-default-to-store" | "set-location-product-default:clear-sibling-defaults" | "cowrite-thread:orders-to-thread" | "cowrite-thread:thread-to-orders" | "cowrite-thread:invoices-to-thread" | "cowrite-thread:thread-to-invoices" | "cowrite-thread:contacts-to-thread" | "cowrite-thread:thread-to-contacts" | "cowrite-thread:organizations-to-thread" | "cowrite-thread:thread-to-organizations" | "cowrite-thread:products-to-thread" | "cowrite-thread:thread-to-products" | "cowrite-thread:roles-to-thread" | "cowrite-thread:thread-to-roles" | "cowrite-thread:out-of-service-to-thread" | "cowrite-thread:thread-to-out-of-service" | "cowrite-thread:credit-notes-to-thread" | "cowrite-thread:thread-to-credit-notes" | "cowrite-thread:purchases-to-thread" | "cowrite-thread:thread-to-purchases" | "cowrite-thread:purchase-bills-to-thread" | "cowrite-thread:thread-to-purchase-bills" | "cowrite-thread:purchase-credits-to-thread" | "cowrite-thread:thread-to-purchase-credits" | "create-comment:thread-to-comment" | "create-comment:comment-to-thread" | "delete-comment:comment-to-thread" | "cowrite-thread:cards-to-thread" | "cowrite-thread:thread-to-cards" | "delete-card:cascade-thread" | "delete-card:cascade-comments" | "create-template:thread" | "create-template:thread-to-family" | "manage-draft:family-rollup" | "manage-draft:component-family-rollup" | "manage-draft:version-to-thread" | "manage-draft:thread-to-version" | "publish-template:seq" | "publish-template:version-flip" | "publish-template:family-rollup" | "publish-template:component-family-rollup" | "create-recurrence:fan-out-cards" | "materialize-horizon:fan-out-cards" | "update-recurrence:fan-out-prototype" | "update-recurrence:rematerialize-future" | "delete-recurrence:fan-out-cards" | "update-card-scope-following:cascade-future-siblings" | "update-card-scope-all:update-recurrence-prototype" | "update-card-scope-all:cascade-siblings" | "delete-card-scope-this:append-exception-date" | "delete-card-scope-following:cascade-future-siblings" | "delete-card-scope-following:truncate-recurrence" | "delete-card-scope-all:cascade-siblings" | "delete-card-scope-all:delete-recurrence" | "stock:ledger-to-stock" | "stock:bookings-to-stock" | "stock:oos-to-stock" | "stock:inbound-bookings-to-stock" | "stock:seed-ledger-to-stock" | "units:transactions-to-roster" | "units:transactions-to-units" | "units:product-to-roster" | "units:product-to-units" | "units:product-to-bookings" | "units:product-to-out-of-service" | "units:product-to-enroll-movement" | "create-units:product-to-units" | "files:root-to-scope" | "files:original-to-outputs" | "files:root-to-feed-permission" | "files:deleted-with-record" | "purge-file:delete-outputs";
 ```
 
 ### `SEEDED_ROLE_NAMES`
@@ -16084,7 +16326,7 @@ How a session was signed in to. Closed: a way to sign in is added here with the
 code that writes it.
 
 ```ts
-type SessionMethod = "password";
+type SessionMethod = "password" | "passkey";
 ```
 
 ### `SessionMethodEnum`
@@ -19574,6 +19816,24 @@ interface UpdateOutOfServiceInputType {
 }
 ```
 
+### `UpdatePasskeyInput`
+
+Input schema for PATCH /auth/passkeys/{uid}.
+
+```ts
+const UpdatePasskeyInput: z.ZodType<UpdatePasskeyInputType>;
+```
+
+### `UpdatePasskeyInputType`
+
+Input to PATCH /auth/passkeys/{uid}.
+
+```ts
+interface UpdatePasskeyInputType {
+  name: string;
+}
+```
+
 ### `UpdatePriceFormulaInput`
 
 Zod schema for {@link UpdatePriceFormulaInputType}.
@@ -20155,6 +20415,8 @@ interface User {
   email_verified: boolean;
   kind: ActorKind;
   github_login?: string;
+  webauthn_user_id?: string;
+  shared?: boolean;
   uid_contact?: string | null;
   roles?: string[];
   role_history: RoleWindowType[];
@@ -23141,7 +23403,7 @@ deliberately shorter than the transaction name (`create-org:*` under
 `create-organization`). Read the prefix as a namespace, never as a join key.
 
 ```ts
-type RuleId = "initiator:contact-to-orders" | "create-order:org-to-order" | "create-order:products-to-order-items" | "create-order:order-self-derive" | "create-order:order-to-bookings" | "create-order:ledger-to-bookings" | "create-order:fulfillment-to-cards" | "create-order:order-to-fulfillment" | "update-order:org-to-order" | "update-order:order-self-derive" | "update-order:order-to-bookings" | "update-order:grain-carry-to-bookings" | "update-order:bookings-to-order" | "custody-transfer:bookings-to-transactions" | "update-order:grain-carry-to-transactions" | "update-order:order-to-row-moves" | "update-order:row-moves-to-out-of-service" | "update-order:row-moves-to-bookings" | "custody-transfer:bookings-to-out-of-service" | "update-order:ledger-to-bookings" | "update-order:fulfillment-to-cards" | "update-order:order-to-fulfillment" | "finalize-order:order-to-bookings" | "update-booking:booking-to-self" | "update-booking:booking-to-out-of-service" | "update-booking:booking-to-transactions" | "update-booking:transactions-to-ledger" | "update-booking:transactions-to-locations" | "update-booking:booking-to-order" | "update-booking:booking-to-cards" | "extend-rental:rebook-to-bookings" | "extend-rental:bookings-to-transactions" | "undo-extend-rental:rebook-to-bookings" | "undo-extend-rental:bookings-to-transactions" | "initiator:contact-to-purchases" | "extend-subrent:rebook-to-inbound-bookings" | "extend-subrent:inbound-bookings-to-transactions" | "undo-extend-subrent:rebook-to-inbound-bookings" | "undo-extend-subrent:inbound-bookings-to-transactions" | "update-purchase:purchase-to-bills" | "update-purchase:status-to-bills" | "update-purchase:purchase-to-row-moves" | "update-purchase:row-moves-to-out-of-service" | "update-purchase:row-moves-to-bookings" | "create-purchase-bill:bill-to-purchase" | "create-purchase-bill:bill-to-settlements" | "update-purchase-bill:status-to-purchases" | "update-purchase-bill:rows-to-purchase-credits" | "update-purchase:bill-rows-to-purchase-credits" | "resync-purchase-bill:rows-to-purchase-credits" | "update-purchase-credit:status-to-purchases" | "purchase-card:purchases-to-card" | "purchase-custody:purchase-to-receipt" | "purchase-custody:receipt-to-inbound-bookings" | "purchase-custody:inbound-bookings-to-purchase" | "update-inbound-booking:booking-to-transactions" | "update-inbound-booking:booking-to-out-of-service" | "create-receipt-exchange:leg-self" | "update-out-of-service-record:record-to-inbound-booking" | "buy-return:purchases-to-postings" | "update-receipt-items:items-self" | "update-receipt-destinations:pairs-self" | "reset-receipt:rebuild-from-purchase" | "reconcile-purchase-from-bills:bills-to-receipts" | "put-away-rider:bookings-to-bookings" | "put-away-rider:bookings-to-transactions" | "decrease-unprep:bookings-to-bookings" | "decrease-unprep:bookings-to-transactions" | "hire-custody:bookings-to-bookings" | "hire-custody:bookings-to-transactions" | "hire-custody:bookings-to-out-of-service" | "hire-custody:record-to-bookings" | "hire-custody:owner-to-bookings" | "create-out-of-service-record:sources-to-record" | "create-out-of-service-record:products-to-record" | "create-out-of-service-record:record-to-transactions" | "create-out-of-service-record:transactions-to-ledger" | "update-out-of-service-record:record-to-transactions" | "update-out-of-service-record:record-to-record" | "update-out-of-service-record:transactions-to-ledger" | "reclassify-out-of-service-record:record-to-booking" | "reclassify-out-of-service-record:record-to-record" | "create-transaction:transaction-to-ledger" | "create-transaction:transaction-to-locations" | "reverse-transaction:transaction-to-ledger" | "reverse-transaction:transaction-to-locations" | "reclass-stock:transaction-to-ledger" | "reclass-stock:transaction-to-locations" | "reverse-stock-reclass:transaction-to-ledger" | "reverse-stock-reclass:transaction-to-locations" | "create-store-transfer:transaction-to-ledger" | "create-store-transfer:transaction-to-locations" | "create-store-transfer:transaction-to-out-of-service" | "create-store-transfer:transaction-to-bookings" | "create-product:product-to-tags" | "create-product:product-to-tracking-categories" | "create-product:product-to-components" | "create-product:product-to-ledger" | "create-product:product-to-webshop" | "update-product:catalog-to-components" | "update-product:components-to-components" | "update-product:component-entry-to-parents" | "update-product:name-to-locations" | "update-product:name-to-tags" | "update-product:name-to-tracking-categories" | "update-product:name-to-out-of-service" | "update-product:to-webshop" | "update-product:to-linked-twin" | "update-product:linked-twin-to-webshop" | "update-product:linked-twin-to-tracking-categories" | "update-product:tags-to-tags" | "update-product:tracking-category-change" | "update-product:tracking-category-to-components" | "update-product:stock-method-change" | "update-product:stock-method-to-count-movement" | "update-product:type-change" | "update-product:price-to-components" | "update-product:price-to-webshop-components" | "update-product:product-to-draft-orders" | "create-org:org-to-contacts" | "create-org:node-to-tree" | "create-org:mint-derived-project" | "merge-org:loser-to-orders" | "merge-org:loser-to-invoices" | "merge-org:loser-to-credit-notes" | "merge-org:loser-to-settlements" | "merge-org:loser-to-bookings" | "merge-org:loser-to-fulfillments" | "merge-org:loser-to-cards" | "merge-org:loser-to-out-of-service" | "merge-org:loser-to-contacts" | "merge-org:contacts-to-survivor" | "merge-org:activity-to-survivor" | "merge-org:merged-from-to-survivor" | "merge-org:delete-loser" | "merge-org:tombstone-loser" | "merge-org:merged-to-to-tombstones" | "merge-org:tombstone-parent" | "merge-org:thread-comments-to-survivor" | "update-department-type:name-to-departments" | "update-org:name-to-orders" | "update-org:billing-to-orders" | "update-org:name-to-invoices" | "update-org:name-to-bookings" | "update-org:name-to-fulfillments" | "update-org:name-to-cards" | "update-org:billing-to-invoices" | "update-org:tax-axes-to-orders" | "update-org:contacts-change" | "update-org:name-to-descendants" | "reparent-destination:tree-to-node" | "reparent-destination:place-name-to-units" | "merge-destination:record-to-survivor" | "merge-destination:units-to-survivor" | "merge-destination:removed-to-orders" | "merge-destination:removed-to-fulfillments" | "merge-destination:removed-to-invoices" | "merge-destination:removed-to-credit-notes" | "merge-destination:removed-to-purchases" | "merge-destination:removed-to-purchase-receipts" | "merge-destination:removed-to-purchase-bills" | "merge-destination:removed-to-purchase-credits" | "merge-destination:removed-to-bookings" | "merge-destination:removed-to-out-of-service" | "merge-destination:removed-to-stores" | "merge-destination:removed-to-cards" | "merge-destination:removed-to-recurrences" | "merge-destination:order-hash-to-files" | "merge-destination:invoice-hash-to-files" | "merge-destination:delete-removed" | "reparent-org:tree-to-descendants" | "reparent-org:activity-to-new-ancestors" | "stamp-org-activity:orders-to-organizations" | "stamp-org-activity:invoices-to-organizations" | "create-contact:contact-to-orgs" | "update-contact:name-to-orgs" | "update-contact:name-to-orders" | "update-contact:phones-to-orders" | "update-contact:name-to-fulfillments" | "update-contact:phones-to-fulfillments" | "update-contact:name-to-invoices" | "update-contact:phones-to-invoices" | "update-contact:orgs-change" | "update-contact:name-to-user" | "merge-contact:record-to-survivor" | "merge-contact:removed-to-organizations" | "merge-contact:removed-to-orders" | "merge-contact:removed-to-fulfillments" | "merge-contact:removed-to-invoices" | "merge-contact:removed-to-credit-notes" | "merge-contact:removed-to-purchases" | "merge-contact:removed-to-purchase-receipts" | "merge-contact:removed-to-purchase-bills" | "merge-contact:removed-to-purchase-credits" | "merge-contact:removed-to-cards" | "merge-contact:removed-to-recurrences" | "merge-contact:removed-to-users" | "merge-contact:removed-to-invites" | "merge-contact:order-hash-to-files" | "merge-contact:invoice-hash-to-files" | "merge-contact:thread-comments-to-survivor" | "merge-contact:delete-removed" | "create-user:store-credentials" | "create-user:link-to-contact" | "update-user:name-to-contact" | "update-user:link-to-contact" | "delete-user:unlink-contact" | "delete-user:delete-credentials" | "delete-user:clear-org-roles" | "complete-registration:store-credentials" | "complete-registration:link-to-contact" | "claim-contact:link-to-contact" | "access:rows-to-users" | "rename-role:name-to-users" | "rename-role:name-to-organizations" | "rename-role:name-to-invites" | "rename-role:name-to-sessions" | "rename-role:name-to-threads" | "rename-role:name-to-comments" | "create-invoice:invoice-to-orders" | "update-invoice:status-to-orders" | "update-invoice:rows-to-credit-notes" | "update-order:invoice-rows-to-credit-notes" | "update-order:items-to-invoices" | "update-order:status-to-invoices" | "create-settlement:settlement-to-invoice" | "reverse-settlement:reverser-to-invoice" | "reverse-settlement:release-to-credit-note" | "close-invoice:closure-to-invoice" | "sync-xero-settlement:xero-to-settlements" | "sync-xero-settlement:settlements-to-invoice" | "void-invoice:reap-settlements" | "void-invoice:append-void-settlement" | "void-invoice-from-xero:reap-settlements" | "void-invoice-from-xero:append-void-settlement" | "void-invoice-from-cancel:reap-settlements" | "void-invoice-from-cancel:append-void-settlement" | "void-invoice-from-edit:reap-settlements" | "void-invoice-from-edit:append-void-settlement" | "create-credit-note:number-from-counter" | "create-credit-note:posting-account" | "update-credit-note:note-to-orders" | "allocate-credit-note:note-to-settlements" | "allocate-credit-note:settlements-to-invoices" | "create-settlement:settlement-to-bill" | "reverse-settlement:reverser-to-bill" | "reverse-settlement:release-to-purchase-credit" | "close-invoice:closure-to-bill" | "sync-xero-settlement:xero-to-bill-settlements" | "sync-xero-settlement:settlements-to-bill" | "sync-xero-settlement:settlements-to-purchase-credit" | "sync-xero-settlement:settlements-to-credit-note" | "void-invoice:reap-bill-settlements" | "void-invoice:append-bill-void-settlement" | "void-invoice-from-xero:reap-bill-settlements" | "void-invoice-from-xero:append-bill-void-settlement" | "void-invoice-from-xero:settlements-to-purchase-credit" | "void-invoice-from-cancel:reap-bill-settlements" | "void-invoice-from-cancel:append-bill-void-settlement" | "void-invoice-from-edit:reap-bill-settlements" | "void-invoice-from-edit:append-bill-void-settlement" | "allocate-credit-note:purchase-credit-to-settlements" | "allocate-credit-note:settlements-to-bill" | "allocate-credit-note:settlements-to-purchase-credit" | "record-credit-note-refund:purchase-credit-refund-to-settlements" | "record-credit-note-refund:settlements-to-purchase-credit" | "sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-purchase-credit" | "reverse-credit-note-refund:purchase-credit-reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-purchase-credit" | "allocate-credit-note:remaining-credit" | "void-credit-note:status" | "void-credit-note-from-xero:void-to-settlements" | "void-credit-note-from-xero:settlements-to-invoices" | "void-credit-note-from-xero:settlements-to-credit-note" | "void-credit-note-from-xero:purchase-credit-void-to-settlements" | "void-credit-note-from-xero:settlements-to-bill" | "void-credit-note-from-xero:settlements-to-purchase-credit" | "record-credit-note-refund:refund-to-settlements" | "record-credit-note-refund:settlements-to-credit-note" | "sync-xero-credit-note-refunds:xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-credit-note" | "reverse-credit-note-refund:reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-credit-note" | "update-fulfillment-items:items-self" | "update-fulfillment-items:fulfillment-to-cards" | "update-fulfillment-items:fulfillment-to-bookings" | "update-fulfillment-destinations:pairs-self" | "update-fulfillment-destinations:fulfillment-to-cards" | "create-fulfillment-exchange:leg-self" | "create-fulfillment-exchange:fulfillment-to-cards" | "reset-fulfillment:rebuild-from-order" | "reset-fulfillment:fulfillment-to-cards" | "reconcile-fulfillment-cards:fulfillment-to-cards" | "reconcile-order-from-invoices:invoices-to-fulfillments" | "reconcile-order-from-invoices:fulfillments-to-bookings" | "create-tax-rate:recompute-live-orders" | "create-tax-rate:recompute-live-invoices" | "update-tax-class:name-to-products" | "update-tax-class:name-to-webshop-products" | "update-tax-class:codes-recompute-live-orders" | "update-tax-class:codes-recompute-live-invoices" | "update-product:tax-class-to-live-orders" | "update-product:tax-class-to-components" | "update-product:tax-class-to-webshop-components" | "update-tag:name-to-products" | "delete-tag:remove-from-products" | "update-tracking-category:name-to-products" | "update-location-type:capacities-to-locations" | "update-location:name-to-inventory-ledgers" | "update-location:placement-to-inventory-ledgers" | "update-location:name-to-bookings" | "update-location:name-to-out-of-service" | "update-location:name-to-transactions" | "update-location:default-name-to-store" | "holiday-definition:materialize-dates" | "holiday-dates:rematerialize-snapshot" | "holiday-change:recompute-draft-orders" | "holiday-change:recompute-draft-invoices" | "holiday-change:recompute-draft-purchases" | "holiday-change:recompute-draft-bills" | "create-store:unset-sibling-defaults" | "update-store:unset-sibling-defaults" | "update-store:deactivate-locations" | "create-location:default-location-to-store" | "update-location:set-default-to-store" | "set-location-product-default:clear-sibling-defaults" | "cowrite-thread:orders-to-thread" | "cowrite-thread:thread-to-orders" | "cowrite-thread:invoices-to-thread" | "cowrite-thread:thread-to-invoices" | "cowrite-thread:contacts-to-thread" | "cowrite-thread:thread-to-contacts" | "cowrite-thread:organizations-to-thread" | "cowrite-thread:thread-to-organizations" | "cowrite-thread:products-to-thread" | "cowrite-thread:thread-to-products" | "cowrite-thread:roles-to-thread" | "cowrite-thread:thread-to-roles" | "cowrite-thread:out-of-service-to-thread" | "cowrite-thread:thread-to-out-of-service" | "cowrite-thread:credit-notes-to-thread" | "cowrite-thread:thread-to-credit-notes" | "cowrite-thread:purchases-to-thread" | "cowrite-thread:thread-to-purchases" | "cowrite-thread:purchase-bills-to-thread" | "cowrite-thread:thread-to-purchase-bills" | "cowrite-thread:purchase-credits-to-thread" | "cowrite-thread:thread-to-purchase-credits" | "create-comment:thread-to-comment" | "create-comment:comment-to-thread" | "delete-comment:comment-to-thread" | "cowrite-thread:cards-to-thread" | "cowrite-thread:thread-to-cards" | "delete-card:cascade-thread" | "delete-card:cascade-comments" | "create-template:thread" | "create-template:thread-to-family" | "manage-draft:family-rollup" | "manage-draft:component-family-rollup" | "manage-draft:version-to-thread" | "manage-draft:thread-to-version" | "publish-template:seq" | "publish-template:version-flip" | "publish-template:family-rollup" | "publish-template:component-family-rollup" | "create-recurrence:fan-out-cards" | "materialize-horizon:fan-out-cards" | "update-recurrence:fan-out-prototype" | "update-recurrence:rematerialize-future" | "delete-recurrence:fan-out-cards" | "update-card-scope-following:cascade-future-siblings" | "update-card-scope-all:update-recurrence-prototype" | "update-card-scope-all:cascade-siblings" | "delete-card-scope-this:append-exception-date" | "delete-card-scope-following:cascade-future-siblings" | "delete-card-scope-following:truncate-recurrence" | "delete-card-scope-all:cascade-siblings" | "delete-card-scope-all:delete-recurrence" | "stock:ledger-to-stock" | "stock:bookings-to-stock" | "stock:oos-to-stock" | "stock:inbound-bookings-to-stock" | "stock:seed-ledger-to-stock" | "units:transactions-to-roster" | "units:transactions-to-units" | "units:product-to-roster" | "units:product-to-units" | "units:product-to-bookings" | "units:product-to-out-of-service" | "units:product-to-enroll-movement" | "create-units:product-to-units" | "files:root-to-scope" | "files:original-to-outputs" | "files:root-to-feed-permission" | "files:deleted-with-record" | "purge-file:delete-outputs";
+type RuleId = "initiator:contact-to-orders" | "create-order:org-to-order" | "create-order:products-to-order-items" | "create-order:order-self-derive" | "create-order:order-to-bookings" | "create-order:ledger-to-bookings" | "create-order:fulfillment-to-cards" | "create-order:order-to-fulfillment" | "update-order:org-to-order" | "update-order:order-self-derive" | "update-order:order-to-bookings" | "update-order:grain-carry-to-bookings" | "update-order:bookings-to-order" | "custody-transfer:bookings-to-transactions" | "update-order:grain-carry-to-transactions" | "update-order:order-to-row-moves" | "update-order:row-moves-to-out-of-service" | "update-order:row-moves-to-bookings" | "custody-transfer:bookings-to-out-of-service" | "update-order:ledger-to-bookings" | "update-order:fulfillment-to-cards" | "update-order:order-to-fulfillment" | "finalize-order:order-to-bookings" | "update-booking:booking-to-self" | "update-booking:booking-to-out-of-service" | "update-booking:booking-to-transactions" | "update-booking:transactions-to-ledger" | "update-booking:transactions-to-locations" | "update-booking:booking-to-order" | "update-booking:booking-to-cards" | "extend-rental:rebook-to-bookings" | "extend-rental:bookings-to-transactions" | "undo-extend-rental:rebook-to-bookings" | "undo-extend-rental:bookings-to-transactions" | "initiator:contact-to-purchases" | "extend-subrent:rebook-to-inbound-bookings" | "extend-subrent:inbound-bookings-to-transactions" | "undo-extend-subrent:rebook-to-inbound-bookings" | "undo-extend-subrent:inbound-bookings-to-transactions" | "update-purchase:purchase-to-bills" | "update-purchase:status-to-bills" | "update-purchase:purchase-to-row-moves" | "update-purchase:row-moves-to-out-of-service" | "update-purchase:row-moves-to-bookings" | "create-purchase-bill:bill-to-purchase" | "create-purchase-bill:bill-to-settlements" | "update-purchase-bill:status-to-purchases" | "update-purchase-bill:rows-to-purchase-credits" | "update-purchase:bill-rows-to-purchase-credits" | "resync-purchase-bill:rows-to-purchase-credits" | "update-purchase-credit:status-to-purchases" | "purchase-card:purchases-to-card" | "purchase-custody:purchase-to-receipt" | "purchase-custody:receipt-to-inbound-bookings" | "purchase-custody:inbound-bookings-to-purchase" | "update-inbound-booking:booking-to-transactions" | "update-inbound-booking:booking-to-out-of-service" | "create-receipt-exchange:leg-self" | "update-out-of-service-record:record-to-inbound-booking" | "buy-return:purchases-to-postings" | "update-receipt-items:items-self" | "update-receipt-destinations:pairs-self" | "reset-receipt:rebuild-from-purchase" | "reconcile-purchase-from-bills:bills-to-receipts" | "put-away-rider:bookings-to-bookings" | "put-away-rider:bookings-to-transactions" | "decrease-unprep:bookings-to-bookings" | "decrease-unprep:bookings-to-transactions" | "hire-custody:bookings-to-bookings" | "hire-custody:bookings-to-transactions" | "hire-custody:bookings-to-out-of-service" | "hire-custody:record-to-bookings" | "hire-custody:owner-to-bookings" | "create-out-of-service-record:sources-to-record" | "create-out-of-service-record:products-to-record" | "create-out-of-service-record:record-to-transactions" | "create-out-of-service-record:transactions-to-ledger" | "update-out-of-service-record:record-to-transactions" | "update-out-of-service-record:record-to-record" | "update-out-of-service-record:transactions-to-ledger" | "reclassify-out-of-service-record:record-to-booking" | "reclassify-out-of-service-record:record-to-record" | "create-transaction:transaction-to-ledger" | "create-transaction:transaction-to-locations" | "reverse-transaction:transaction-to-ledger" | "reverse-transaction:transaction-to-locations" | "reclass-stock:transaction-to-ledger" | "reclass-stock:transaction-to-locations" | "reverse-stock-reclass:transaction-to-ledger" | "reverse-stock-reclass:transaction-to-locations" | "create-store-transfer:transaction-to-ledger" | "create-store-transfer:transaction-to-locations" | "create-store-transfer:transaction-to-out-of-service" | "create-store-transfer:transaction-to-bookings" | "create-product:product-to-tags" | "create-product:product-to-tracking-categories" | "create-product:product-to-components" | "create-product:product-to-ledger" | "create-product:product-to-webshop" | "update-product:catalog-to-components" | "update-product:components-to-components" | "update-product:component-entry-to-parents" | "update-product:name-to-locations" | "update-product:name-to-tags" | "update-product:name-to-tracking-categories" | "update-product:name-to-out-of-service" | "update-product:to-webshop" | "update-product:to-linked-twin" | "update-product:linked-twin-to-webshop" | "update-product:linked-twin-to-tracking-categories" | "update-product:tags-to-tags" | "update-product:tracking-category-change" | "update-product:tracking-category-to-components" | "update-product:stock-method-change" | "update-product:stock-method-to-count-movement" | "update-product:type-change" | "update-product:price-to-components" | "update-product:price-to-webshop-components" | "update-product:product-to-draft-orders" | "create-org:org-to-contacts" | "create-org:node-to-tree" | "create-org:mint-derived-project" | "merge-org:loser-to-orders" | "merge-org:loser-to-invoices" | "merge-org:loser-to-credit-notes" | "merge-org:loser-to-settlements" | "merge-org:loser-to-bookings" | "merge-org:loser-to-fulfillments" | "merge-org:loser-to-cards" | "merge-org:loser-to-out-of-service" | "merge-org:loser-to-contacts" | "merge-org:contacts-to-survivor" | "merge-org:activity-to-survivor" | "merge-org:merged-from-to-survivor" | "merge-org:delete-loser" | "merge-org:tombstone-loser" | "merge-org:merged-to-to-tombstones" | "merge-org:tombstone-parent" | "merge-org:thread-comments-to-survivor" | "update-department-type:name-to-departments" | "update-org:name-to-orders" | "update-org:billing-to-orders" | "update-org:name-to-invoices" | "update-org:name-to-bookings" | "update-org:name-to-fulfillments" | "update-org:name-to-cards" | "update-org:billing-to-invoices" | "update-org:tax-axes-to-orders" | "update-org:contacts-change" | "update-org:name-to-descendants" | "reparent-destination:tree-to-node" | "reparent-destination:place-name-to-units" | "merge-destination:record-to-survivor" | "merge-destination:units-to-survivor" | "merge-destination:removed-to-orders" | "merge-destination:removed-to-fulfillments" | "merge-destination:removed-to-invoices" | "merge-destination:removed-to-credit-notes" | "merge-destination:removed-to-purchases" | "merge-destination:removed-to-purchase-receipts" | "merge-destination:removed-to-purchase-bills" | "merge-destination:removed-to-purchase-credits" | "merge-destination:removed-to-bookings" | "merge-destination:removed-to-out-of-service" | "merge-destination:removed-to-stores" | "merge-destination:removed-to-cards" | "merge-destination:removed-to-recurrences" | "merge-destination:order-hash-to-files" | "merge-destination:invoice-hash-to-files" | "merge-destination:delete-removed" | "reparent-org:tree-to-descendants" | "reparent-org:activity-to-new-ancestors" | "stamp-org-activity:orders-to-organizations" | "stamp-org-activity:invoices-to-organizations" | "create-contact:contact-to-orgs" | "update-contact:name-to-orgs" | "update-contact:name-to-orders" | "update-contact:phones-to-orders" | "update-contact:name-to-fulfillments" | "update-contact:phones-to-fulfillments" | "update-contact:name-to-invoices" | "update-contact:phones-to-invoices" | "update-contact:orgs-change" | "update-contact:name-to-user" | "merge-contact:record-to-survivor" | "merge-contact:removed-to-organizations" | "merge-contact:removed-to-orders" | "merge-contact:removed-to-fulfillments" | "merge-contact:removed-to-invoices" | "merge-contact:removed-to-credit-notes" | "merge-contact:removed-to-purchases" | "merge-contact:removed-to-purchase-receipts" | "merge-contact:removed-to-purchase-bills" | "merge-contact:removed-to-purchase-credits" | "merge-contact:removed-to-cards" | "merge-contact:removed-to-recurrences" | "merge-contact:removed-to-users" | "merge-contact:removed-to-invites" | "merge-contact:order-hash-to-files" | "merge-contact:invoice-hash-to-files" | "merge-contact:thread-comments-to-survivor" | "merge-contact:delete-removed" | "create-user:store-credentials" | "create-user:link-to-contact" | "update-user:name-to-contact" | "update-user:link-to-contact" | "delete-user:unlink-contact" | "delete-user:delete-credentials" | "delete-user:delete-passkeys" | "delete-user:clear-org-roles" | "complete-registration:store-credentials" | "complete-registration:link-to-contact" | "claim-contact:link-to-contact" | "access:rows-to-users" | "rename-role:name-to-users" | "rename-role:name-to-organizations" | "rename-role:name-to-invites" | "rename-role:name-to-sessions" | "rename-role:name-to-threads" | "rename-role:name-to-comments" | "create-invoice:invoice-to-orders" | "update-invoice:status-to-orders" | "update-invoice:rows-to-credit-notes" | "update-order:invoice-rows-to-credit-notes" | "update-order:items-to-invoices" | "update-order:status-to-invoices" | "create-settlement:settlement-to-invoice" | "reverse-settlement:reverser-to-invoice" | "reverse-settlement:release-to-credit-note" | "close-invoice:closure-to-invoice" | "sync-xero-settlement:xero-to-settlements" | "sync-xero-settlement:settlements-to-invoice" | "void-invoice:reap-settlements" | "void-invoice:append-void-settlement" | "void-invoice-from-xero:reap-settlements" | "void-invoice-from-xero:append-void-settlement" | "void-invoice-from-cancel:reap-settlements" | "void-invoice-from-cancel:append-void-settlement" | "void-invoice-from-edit:reap-settlements" | "void-invoice-from-edit:append-void-settlement" | "create-credit-note:number-from-counter" | "create-credit-note:posting-account" | "update-credit-note:note-to-orders" | "allocate-credit-note:note-to-settlements" | "allocate-credit-note:settlements-to-invoices" | "create-settlement:settlement-to-bill" | "reverse-settlement:reverser-to-bill" | "reverse-settlement:release-to-purchase-credit" | "close-invoice:closure-to-bill" | "sync-xero-settlement:xero-to-bill-settlements" | "sync-xero-settlement:settlements-to-bill" | "sync-xero-settlement:settlements-to-purchase-credit" | "sync-xero-settlement:settlements-to-credit-note" | "void-invoice:reap-bill-settlements" | "void-invoice:append-bill-void-settlement" | "void-invoice-from-xero:reap-bill-settlements" | "void-invoice-from-xero:append-bill-void-settlement" | "void-invoice-from-xero:settlements-to-purchase-credit" | "void-invoice-from-cancel:reap-bill-settlements" | "void-invoice-from-cancel:append-bill-void-settlement" | "void-invoice-from-edit:reap-bill-settlements" | "void-invoice-from-edit:append-bill-void-settlement" | "allocate-credit-note:purchase-credit-to-settlements" | "allocate-credit-note:settlements-to-bill" | "allocate-credit-note:settlements-to-purchase-credit" | "record-credit-note-refund:purchase-credit-refund-to-settlements" | "record-credit-note-refund:settlements-to-purchase-credit" | "sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-purchase-credit" | "reverse-credit-note-refund:purchase-credit-reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-purchase-credit" | "allocate-credit-note:remaining-credit" | "void-credit-note:status" | "void-credit-note-from-xero:void-to-settlements" | "void-credit-note-from-xero:settlements-to-invoices" | "void-credit-note-from-xero:settlements-to-credit-note" | "void-credit-note-from-xero:purchase-credit-void-to-settlements" | "void-credit-note-from-xero:settlements-to-bill" | "void-credit-note-from-xero:settlements-to-purchase-credit" | "record-credit-note-refund:refund-to-settlements" | "record-credit-note-refund:settlements-to-credit-note" | "sync-xero-credit-note-refunds:xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-credit-note" | "reverse-credit-note-refund:reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-credit-note" | "update-fulfillment-items:items-self" | "update-fulfillment-items:fulfillment-to-cards" | "update-fulfillment-items:fulfillment-to-bookings" | "update-fulfillment-destinations:pairs-self" | "update-fulfillment-destinations:fulfillment-to-cards" | "create-fulfillment-exchange:leg-self" | "create-fulfillment-exchange:fulfillment-to-cards" | "reset-fulfillment:rebuild-from-order" | "reset-fulfillment:fulfillment-to-cards" | "reconcile-fulfillment-cards:fulfillment-to-cards" | "reconcile-order-from-invoices:invoices-to-fulfillments" | "reconcile-order-from-invoices:fulfillments-to-bookings" | "create-tax-rate:recompute-live-orders" | "create-tax-rate:recompute-live-invoices" | "update-tax-class:name-to-products" | "update-tax-class:name-to-webshop-products" | "update-tax-class:codes-recompute-live-orders" | "update-tax-class:codes-recompute-live-invoices" | "update-product:tax-class-to-live-orders" | "update-product:tax-class-to-components" | "update-product:tax-class-to-webshop-components" | "update-tag:name-to-products" | "delete-tag:remove-from-products" | "update-tracking-category:name-to-products" | "update-location-type:capacities-to-locations" | "update-location:name-to-inventory-ledgers" | "update-location:placement-to-inventory-ledgers" | "update-location:name-to-bookings" | "update-location:name-to-out-of-service" | "update-location:name-to-transactions" | "update-location:default-name-to-store" | "holiday-definition:materialize-dates" | "holiday-dates:rematerialize-snapshot" | "holiday-change:recompute-draft-orders" | "holiday-change:recompute-draft-invoices" | "holiday-change:recompute-draft-purchases" | "holiday-change:recompute-draft-bills" | "create-store:unset-sibling-defaults" | "update-store:unset-sibling-defaults" | "update-store:deactivate-locations" | "create-location:default-location-to-store" | "update-location:set-default-to-store" | "set-location-product-default:clear-sibling-defaults" | "cowrite-thread:orders-to-thread" | "cowrite-thread:thread-to-orders" | "cowrite-thread:invoices-to-thread" | "cowrite-thread:thread-to-invoices" | "cowrite-thread:contacts-to-thread" | "cowrite-thread:thread-to-contacts" | "cowrite-thread:organizations-to-thread" | "cowrite-thread:thread-to-organizations" | "cowrite-thread:products-to-thread" | "cowrite-thread:thread-to-products" | "cowrite-thread:roles-to-thread" | "cowrite-thread:thread-to-roles" | "cowrite-thread:out-of-service-to-thread" | "cowrite-thread:thread-to-out-of-service" | "cowrite-thread:credit-notes-to-thread" | "cowrite-thread:thread-to-credit-notes" | "cowrite-thread:purchases-to-thread" | "cowrite-thread:thread-to-purchases" | "cowrite-thread:purchase-bills-to-thread" | "cowrite-thread:thread-to-purchase-bills" | "cowrite-thread:purchase-credits-to-thread" | "cowrite-thread:thread-to-purchase-credits" | "create-comment:thread-to-comment" | "create-comment:comment-to-thread" | "delete-comment:comment-to-thread" | "cowrite-thread:cards-to-thread" | "cowrite-thread:thread-to-cards" | "delete-card:cascade-thread" | "delete-card:cascade-comments" | "create-template:thread" | "create-template:thread-to-family" | "manage-draft:family-rollup" | "manage-draft:component-family-rollup" | "manage-draft:version-to-thread" | "manage-draft:thread-to-version" | "publish-template:seq" | "publish-template:version-flip" | "publish-template:family-rollup" | "publish-template:component-family-rollup" | "create-recurrence:fan-out-cards" | "materialize-horizon:fan-out-cards" | "update-recurrence:fan-out-prototype" | "update-recurrence:rematerialize-future" | "delete-recurrence:fan-out-cards" | "update-card-scope-following:cascade-future-siblings" | "update-card-scope-all:update-recurrence-prototype" | "update-card-scope-all:cascade-siblings" | "delete-card-scope-this:append-exception-date" | "delete-card-scope-following:cascade-future-siblings" | "delete-card-scope-following:truncate-recurrence" | "delete-card-scope-all:cascade-siblings" | "delete-card-scope-all:delete-recurrence" | "stock:ledger-to-stock" | "stock:bookings-to-stock" | "stock:oos-to-stock" | "stock:inbound-bookings-to-stock" | "stock:seed-ledger-to-stock" | "units:transactions-to-roster" | "units:transactions-to-units" | "units:product-to-roster" | "units:product-to-units" | "units:product-to-bookings" | "units:product-to-out-of-service" | "units:product-to-enroll-movement" | "create-units:product-to-units" | "files:root-to-scope" | "files:original-to-outputs" | "files:root-to-feed-permission" | "files:deleted-with-record" | "purge-file:delete-outputs";
 ```
 
 ### `TransactionDefinition`
@@ -26190,7 +26452,7 @@ scoped to what it bills, so neither grain attaches {@link checkZeroQuantityCompo
 Full Firestore document for one attempt.
 
 ```ts
-type AuthAttempt = EmailCodeAttempt | KnownDeviceAttempt;
+type AuthAttempt = EmailCodeAttempt | KnownDeviceAttempt | PasskeyChallengeAttempt | IdentityCheckAttempt;
 ```
 
 ### `AuthAttemptSchema`
@@ -26239,6 +26501,37 @@ Zod enum for {@link EmailCodePurpose}.
 const EmailCodePurposeEnum: z.ZodType<EmailCodePurpose>;
 ```
 
+### `IdentityCheckAction`
+
+What a signed-in person must prove who they are to do. A session alone is not
+enough, because it may be stolen.
+
+- `change_email`: their OWN email. From a new address the password can be reset.
+- `clear_factors`: another person's passkeys, by an admin.
+
+```ts
+type IdentityCheckAction = "add_passkey" | "delete_passkey" | "change_email" | "clear_factors";
+```
+
+### `IdentityCheckActionEnum`
+
+Zod enum for {@link IdentityCheckAction}.
+
+```ts
+const IdentityCheckActionEnum: z.ZodType<IdentityCheckAction>;
+```
+
+### `IdentityCheckAttempt`
+
+Proof, a moment ago, of who the signed-in person is. Spent by the one action it names.
+
+```ts
+interface IdentityCheckAttempt {
+  kind: "identity_check";
+  action: IdentityCheckAction;
+}
+```
+
 ### `KnownDeviceAttempt`
 
 A browser this person has signed in from before. It counts its own password
@@ -26250,6 +26543,37 @@ interface KnownDeviceAttempt {
   kind: "known_device";
   password_tries: typeLiteral | null;
 }
+```
+
+### `PasskeyChallengeAttempt`
+
+The challenge a passkey must sign, spent by the first answer to it, right or wrong.
+
+```ts
+interface PasskeyChallengeAttempt {
+  kind: "passkey_challenge";
+  purpose: PasskeyChallengePurpose;
+  user_id: string | null;
+  challenge: string;
+  rp_id: string;
+  origin: string;
+}
+```
+
+### `PasskeyChallengePurpose`
+
+What a passkey challenge is for. An answer to one opens nothing else.
+
+```ts
+type PasskeyChallengePurpose = "sign_in" | "register" | "identity_check";
+```
+
+### `PasskeyChallengePurposeEnum`
+
+Zod enum for {@link PasskeyChallengePurpose}.
+
+```ts
+const PasskeyChallengePurposeEnum: z.ZodType<PasskeyChallengePurpose>;
 ```
 
 ## `@cfs/core/schemas/booking`
@@ -32325,6 +32649,184 @@ holds the booking, asks `type === "rental"` of it.
 
 Σ of `keys` (every bucket by default), each read through {@link oosBucketQuantity}.
 
+## `@cfs/core/schemas/passkey`
+
+### `FinishPasskeyRegistrationInput`
+
+Input schema for POST /auth/passkeys/registration/verify.
+
+```ts
+const FinishPasskeyRegistrationInput: z.ZodType<FinishPasskeyRegistrationInputType>;
+```
+
+### `FinishPasskeyRegistrationInputType`
+
+Input to POST /auth/passkeys/registration/verify. The challenge is found by a cookie.
+
+```ts
+interface FinishPasskeyRegistrationInputType {
+  name: string;
+  response: PasskeyRegistrationResponse;
+}
+```
+
+### `FinishPasskeySignInInput`
+
+Input schema for POST /auth/passkeys/sign-in/verify.
+
+```ts
+const FinishPasskeySignInInput: z.ZodType<FinishPasskeySignInInputType>;
+```
+
+### `FinishPasskeySignInInputType`
+
+Input to POST /auth/passkeys/sign-in/verify. The challenge is found by a cookie.
+
+```ts
+interface FinishPasskeySignInInputType {
+  response: PasskeyAuthenticationResponse;
+}
+```
+
+### `MAX_PASSKEYS`
+
+Passkeys one person may have.
+
+```ts
+const MAX_PASSKEYS: 10;
+```
+
+### `Passkey`
+
+Full Firestore document for one passkey.
+
+```ts
+interface Passkey {
+  uid: string;
+  user_id: string;
+  credential_id: string;
+  public_key: string;
+  counter: number;
+  transports: string[];
+  backed_up: boolean;
+  rp_id: string;
+  name: string;
+  last_used_at: FirestoreTimestampType | null;
+  created_at: FirestoreTimestampType;
+  updated_at: FirestoreTimestampType;
+}
+```
+
+### `PasskeyAuthenticationResponse`
+
+`AuthenticationResponseJSON`, as `startAuthentication()` returns it.
+
+```ts
+interface PasskeyAuthenticationResponse {
+  id: string;
+  rawId: string;
+  type: "public-key";
+  response: typeLiteral;
+  clientExtensionResults: typeLiteral;
+}
+```
+
+### `PasskeyAuthenticationResponseSchema`
+
+Zod schema for {@link PasskeyAuthenticationResponse}.
+
+```ts
+const PasskeyAuthenticationResponseSchema: z.ZodType<PasskeyAuthenticationResponse>;
+```
+
+### `PasskeyRegistrationResponse`
+
+`RegistrationResponseJSON`, as `startRegistration()` returns it.
+
+```ts
+interface PasskeyRegistrationResponse {
+  id: string;
+  rawId: string;
+  type: "public-key";
+  response: typeLiteral;
+  clientExtensionResults: typeLiteral;
+}
+```
+
+### `PasskeyRegistrationResponseSchema`
+
+Zod schema for {@link PasskeyRegistrationResponse}.
+
+```ts
+const PasskeyRegistrationResponseSchema: z.ZodType<PasskeyRegistrationResponse>;
+```
+
+### `PasskeyRow`
+
+One of a person's own passkeys, as the API lists it. The key itself is not sent.
+
+```ts
+interface PasskeyRow {
+  uid: string;
+  name: string;
+  backed_up: boolean;
+  created_at: string;
+  last_used_at: string | null;
+}
+```
+
+### `PasskeyRowSchema`
+
+Zod schema for {@link PasskeyRow}, which registering a passkey answers with.
+
+```ts
+const PasskeyRowSchema: z.ZodType<PasskeyRow>;
+```
+
+### `PasskeySchema`
+
+Zod schema for Passkey.
+
+```ts
+const PasskeySchema: z.ZodType<Passkey>;
+```
+
+### `PasskeysResponse`
+
+The answer of GET /auth/passkeys.
+
+```ts
+interface PasskeysResponse {
+  passkeys: PasskeyRow[];
+}
+```
+
+### `PasskeysResponseSchema`
+
+Zod schema for {@link PasskeysResponse}.
+
+```ts
+const PasskeysResponseSchema: z.ZodType<PasskeysResponse>;
+```
+
+### `UpdatePasskeyInput`
+
+Input schema for PATCH /auth/passkeys/{uid}.
+
+```ts
+const UpdatePasskeyInput: z.ZodType<UpdatePasskeyInputType>;
+```
+
+### `UpdatePasskeyInputType`
+
+Input to PATCH /auth/passkeys/{uid}.
+
+```ts
+interface UpdatePasskeyInputType {
+  name: string;
+}
+```
+
 ## `@cfs/core/schemas/password-reset`
 
 ### `PasswordReset`
@@ -36330,7 +36832,7 @@ How a session was signed in to. Closed: a way to sign in is added here with the
 code that writes it.
 
 ```ts
-type SessionMethod = "password";
+type SessionMethod = "password" | "passkey";
 ```
 
 ### `SessionMethodEnum`
@@ -38574,6 +39076,8 @@ interface User {
   email_verified: boolean;
   kind: ActorKind;
   github_login?: string;
+  webauthn_user_id?: string;
+  shared?: boolean;
   uid_contact?: string | null;
   roles?: string[];
   role_history: RoleWindowType[];
@@ -41280,12 +41784,25 @@ Discriminated msg union for Access-Control-archetype log records.
 type AccessControlEventMsg = indexedAccess;
 ```
 
+### `AuthFactorChange`
+
+What `auth_factor_changed` changed.
+
+```ts
+type AuthFactorChange = "passkey_added" | "passkey_deleted" | "factors_cleared";
+```
+
 ### `AuthRefusedReason`
 
 Why `auth_refused` refused. Lower case of the error code the person got.
 
+- `passkey_unknown`: we hold no such passkey, or its person may not sign in.
+- `passkey_invalid`: its answer did not verify (origin, id, signature, person).
+- `challenge_expired`: the challenge is spent, too old, or for something else.
+- `shared_login`: a login several people use asked for a passkey.
+
 ```ts
-type AuthRefusedReason = "no_account" | "wrong_password" | "code_wrong" | "code_expired" | "password_breached";
+type AuthRefusedReason = "no_account" | "wrong_password" | "code_wrong" | "code_expired" | "password_breached" | "passkey_unknown" | "passkey_invalid" | "challenge_expired" | "identity_check_required" | "shared_login";
 ```
 
 ### `BaseLogFields`
@@ -42451,7 +42968,7 @@ type TypesenseSyncOutcome = indexedAccess;
 Msg literals this archetype absorbs.
 
 ```ts
-const USER_SESSION_EVENT_MSGS: "auth_bot_check" | "auth_code_started" | "auth_refused" | "invite_accepted" | "invite_created" | "invite_preview" | "password_breach_check_failed" | "session_replaced_on_invite_accept" | "session_user_preload" | "turnstile_verification_failed"[];
+const USER_SESSION_EVENT_MSGS: "auth_bot_check" | "auth_code_started" | "auth_factor_changed" | "auth_refused" | "invite_accepted" | "invite_created" | "invite_preview" | "passkey_counter_fell" | "password_breach_check_failed" | "session_replaced_on_invite_accept" | "session_user_preload" | "turnstile_verification_failed"[];
 ```
 
 ### `UserSessionEventLogRecord`
@@ -42469,6 +42986,8 @@ interface UserSessionEventLogRecord {
   app_id?: string;
   reason?: AuthRefusedReason | "no_verdict";
   purpose?: EmailCodePurpose;
+  action?: IdentityCheckAction;
+  change?: AuthFactorChange;
   tries_left?: number;
   known_device?: boolean;
   uid_user?: string;
@@ -43908,7 +44427,7 @@ type OrganizationScopedPermission = ${OrganizationPermission}@organization;
 The full catalog of permissions. Adding a new route? Add its permission here first.
 
 ```ts
-const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.void" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "chartOfAccounts.update" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.void" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "roles.create" | "roles.read" | "roles.update" | "roles.delete" | "roleGrants.read" | "roleGrants.create" | "roleGrants.delete" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "files.create" | "files.read" | "files.update" | "files.delete" | "files.purge" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole" | "activities.create" | "bookings.delete" | "cacheGeocodes.update" | "counters.allocate" | "destinations.delete" | "feedEntries.create" | "feedEntries.update" | "ledgers.update" | "orderDocuments.update" | "settings.read" | "stock.update" | "templates.publish" | "threads.delete" | "typesenseSync.update" | "webhooks.update" | "webshopProducts.update" | "xeroSync.update" | "credentials.signIn" | "credentials.use" | "credentials.refresh" | "calendar.push" | "devReplica.push" | "email.send" | "fileStorage.push" | "mail.process" | "xero.push"[];
+const PERMISSIONS: "orders.create" | "orders.read" | "orders.update" | "orders.delete" | "orders.search" | "orders.checkout" | "orders.return" | "products.create" | "products.read" | "products.update" | "products.delete" | "products.search" | "webshopProducts.read" | "webshopProducts.search" | "contacts.create" | "contacts.read" | "contacts.update" | "contacts.delete" | "contacts.search" | "organizations.create" | "organizations.read" | "organizations.update" | "organizations.delete" | "organizations.search" | "transactions.create" | "transactions.read" | "transactions.update" | "transactions.delete" | "invoices.create" | "invoices.read" | "invoices.update" | "invoices.delete" | "invoices.void" | "invoices.search" | "settlements.create" | "settlements.read" | "settlements.reverse" | "creditNotes.create" | "creditNotes.read" | "creditNotes.update" | "creditNotes.void" | "creditNotes.search" | "quotes.create" | "quotes.read" | "quotes.update" | "quotes.delete" | "statements.create" | "statements.read" | "statements.update" | "statements.delete" | "locations.create" | "locations.read" | "locations.update" | "locations.delete" | "locations.search" | "locationTypes.create" | "locationTypes.read" | "locationTypes.update" | "locationTypes.delete" | "departmentTypes.create" | "departmentTypes.read" | "departmentTypes.update" | "departmentTypes.delete" | "nameSynonyms.create" | "nameSynonyms.read" | "nameSynonyms.update" | "nameSynonyms.delete" | "stores.create" | "stores.read" | "stores.update" | "stores.delete" | "stores.search" | "taxCodes.create" | "taxCodes.read" | "taxCodes.update" | "taxRates.create" | "taxRates.read" | "taxRates.update" | "taxClasses.create" | "taxClasses.read" | "taxClasses.update" | "priceFormulas.create" | "priceFormulas.read" | "priceFormulas.update" | "suppliers.create" | "suppliers.read" | "suppliers.update" | "suppliers.delete" | "suppliers.search" | "tags.create" | "tags.read" | "tags.update" | "tags.delete" | "tags.search" | "trackingCategories.create" | "trackingCategories.read" | "trackingCategories.update" | "trackingCategories.delete" | "trackingCategories.search" | "holidays.create" | "holidays.read" | "holidays.update" | "holidays.delete" | "billingSettings.update" | "templates.create" | "templates.read" | "templates.search" | "templates.propose" | "templates.release" | "templates.merge" | "templates.rollback" | "templates.blessGolden" | "templates.archive" | "lists.create" | "lists.read" | "lists.update" | "lists.delete" | "cards.create" | "cards.read" | "cards.update" | "cards.delete" | "cards.search" | "recurrences.create" | "recurrences.read" | "recurrences.update" | "recurrences.delete" | "bookings.read" | "bookings.search" | "bookings.update" | "chartOfAccounts.read" | "chartOfAccounts.search" | "chartOfAccounts.update" | "dateHelpers.read" | "destinations.read" | "destinations.search" | "destinations.update" | "ledgers.read" | "fulfillment.read" | "fulfillment.search" | "fulfillment.update" | "fulfillment.reset" | "outOfService.create" | "outOfService.read" | "outOfService.update" | "outOfService.delete" | "outOfService.search" | "purchases.create" | "purchases.read" | "purchases.search" | "purchases.update" | "purchases.delete" | "bills.create" | "bills.read" | "bills.update" | "bills.delete" | "bills.void" | "bills.search" | "supplierCredits.create" | "supplierCredits.read" | "supplierCredits.update" | "supplierCredits.void" | "supplierCredits.search" | "receipts.read" | "receipts.search" | "receipts.update" | "receipts.reset" | "stockSummaries.read" | "typesenseSync.read" | "units.create" | "units.read" | "units.update" | "units.activate" | "users.read" | "users.update" | "users.delete" | "users.invite" | "users.search" | "users.clearFactors" | "roles.create" | "roles.read" | "roles.update" | "roles.delete" | "roleGrants.read" | "roleGrants.create" | "roleGrants.delete" | "threads.create" | "threads.read" | "threads.update" | "threads.search" | "comments.create" | "comments.read" | "comments.update" | "comments.delete" | "comments.moderate" | "comments.search" | "comments.react" | "files.create" | "files.read" | "files.update" | "files.delete" | "files.purge" | "uploads.sign" | "activities.read" | "reports.read" | "reports.readFinancial" | "alerts.read" | "alerts.readSystem" | "alerts.update" | "xero.read" | "admin.reindex" | "admin.validate" | "admin.sync" | "admin.previewRole" | "activities.create" | "bookings.delete" | "cacheGeocodes.update" | "counters.allocate" | "destinations.delete" | "feedEntries.create" | "feedEntries.update" | "ledgers.update" | "orderDocuments.update" | "settings.read" | "stock.update" | "templates.publish" | "threads.delete" | "typesenseSync.update" | "webhooks.update" | "webshopProducts.update" | "xeroSync.update" | "credentials.signIn" | "credentials.use" | "credentials.refresh" | "calendar.push" | "devReplica.push" | "email.send" | "fileStorage.push" | "mail.process" | "xero.push"[];
 ```
 
 ### `PERMISSION_SCOPE_SEPARATOR`

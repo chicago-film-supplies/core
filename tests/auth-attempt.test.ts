@@ -1,5 +1,12 @@
 import { assert, assertEquals } from "@std/assert";
-import { type AuthAttempt, AuthAttemptSchema, EMAIL_CODE_MAX_TRIES, schemas } from "../src/schemas/mod.ts";
+import {
+  type AuthAttempt,
+  AuthAttemptSchema,
+  EMAIL_CODE_MAX_TRIES,
+  type EmailCodeAttempt,
+  type PasskeyChallengeAttempt,
+  schemas,
+} from "../src/schemas/mod.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
@@ -10,7 +17,7 @@ const base = {
   created_at: 1700000000000,
 };
 
-const emailCode: AuthAttempt = {
+const emailCode: EmailCodeAttempt = {
   ...base,
   kind: "email_code",
   purpose: "password_reset",
@@ -25,12 +32,13 @@ const knownDevice: AuthAttempt = { ...base, kind: "known_device", password_tries
 function refusedAt(input: unknown, path: string) {
   const result = AuthAttemptSchema.safeParse(input);
   assert(!result.success, `accepted, expected a refusal at ${path}`);
-  assertEquals(result.error.issues.map((i) => i.path.join(".")), [path]);
+  assertEquals([...new Set(result.error.issues.map((i) => i.path.join(".")))], [path]);
 }
 
 Deno.test("AuthAttemptSchema: both kinds parse, and an open window of password tries", () => {
   const counting: AuthAttempt = { ...knownDevice, password_tries: { attempt_count: 2, first_attempt_at: 1700000000000 } };
-  for (const doc of [emailCode, { ...emailCode, purpose: "email_change" }, knownDevice, counting]) {
+  const change: AuthAttempt = { ...emailCode, purpose: "email_change" };
+  for (const doc of [emailCode, change, knownDevice, counting]) {
     assertEquals(AuthAttemptSchema.parse(doc), doc);
   }
 });
@@ -39,6 +47,8 @@ Deno.test("AuthAttemptSchema: getTestDoc builds each kind", () => {
   const now = { now: mockTimestamp };
   assertEquals(getTestDoc(AuthAttemptSchema, { kind: "email_code" }, now).kind, "email_code");
   assertEquals(getTestDoc(AuthAttemptSchema, { kind: "known_device" }, now).kind, "known_device");
+  assertEquals(getTestDoc(AuthAttemptSchema, { kind: "passkey_challenge" }, now).user_id, null);
+  assertEquals(getTestDoc(AuthAttemptSchema, { kind: "identity_check" }, now).kind, "identity_check");
 });
 
 Deno.test("AuthAttemptSchema: the id is a SHA-256 in hex, never the cookie's token", () => {
@@ -69,6 +79,40 @@ Deno.test("AuthAttemptSchema: an unknown purpose or kind is refused", () => {
 Deno.test("AuthAttemptSchema: no kind carries another's fields, nor the code itself", () => {
   refusedAt({ ...emailCode, code: "ABCDEFGH" }, "");
   refusedAt({ ...knownDevice, code_hash: emailCode.code_hash }, "");
+});
+
+const challenge: PasskeyChallengeAttempt = {
+  ...base,
+  kind: "passkey_challenge",
+  purpose: "register",
+  challenge: "dGhpcy1pcy1hLWNoYWxsZW5nZQ",
+  rp_id: "localhost",
+  origin: "https://localhost:3443",
+};
+
+Deno.test("AuthAttemptSchema: a sign-in challenge is nobody's yet, and every other one is somebody's", () => {
+  const signIn: PasskeyChallengeAttempt = { ...challenge, purpose: "sign_in", user_id: null };
+  const check: PasskeyChallengeAttempt = { ...challenge, purpose: "identity_check" };
+  for (const doc of [challenge, signIn, check]) assertEquals(AuthAttemptSchema.parse(doc), doc);
+  refusedAt({ ...challenge, user_id: null }, "user_id");
+  refusedAt({ ...check, user_id: null }, "user_id");
+  refusedAt({ ...signIn, user_id: base.user_id }, "user_id");
+  refusedAt({ ...signIn, user_id: "" }, "user_id");
+});
+
+Deno.test("AuthAttemptSchema: a challenge holds an exact origin", () => {
+  for (const origin of ["https://localhost:3443/", "https://a.com/path", "a.com", "javascript:alert(1)", ""]) {
+    refusedAt({ ...challenge, origin }, "origin");
+  }
+  refusedAt({ ...challenge, challenge: "not base64url=" }, "challenge");
+});
+
+Deno.test("AuthAttemptSchema: an identity check names one known action", () => {
+  for (const action of ["add_passkey", "delete_passkey", "change_email", "clear_factors"]) {
+    assert(AuthAttemptSchema.safeParse({ ...base, kind: "identity_check", action }).success, action);
+  }
+  refusedAt({ ...base, kind: "identity_check", action: "delete_user" }, "action");
+  refusedAt({ ...base, kind: "identity_check" }, "action");
 });
 
 Deno.test("auth-attempts is registered, so a write to it is validated", () => {

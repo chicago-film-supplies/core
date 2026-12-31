@@ -10,6 +10,8 @@ import {
   NewPassword,
 } from "./common.ts";
 import { FirestoreId } from "./_uid.ts";
+import { type IdentityCheckAction, IdentityCheckActionEnum } from "./auth-attempt.ts";
+import { type PasskeyAuthenticationResponse, PasskeyAuthenticationResponseSchema } from "./passkey.ts";
 
 /**
  * Input schema for POST /auth/login.
@@ -174,4 +176,28 @@ export const ChangePasswordInput: z.ZodType<ChangePasswordInputType> = z.object(
   current_password: CurrentPassword,
   new_password: NewPassword,
   sign_out_everywhere: z.boolean(),
+});
+
+// ── Proving who you are, while signed in ────────────────────────────
+
+/**
+ * Input to POST /auth/identity-check: the action it is for, and exactly one proof.
+ * The answer sets a cookie that is good for that one action.
+ */
+export interface IdentityCheckInputType {
+  action: IdentityCheckAction;
+  password?: string;
+  /** A passkey's answer to a challenge made for an identity check. */
+  response?: PasskeyAuthenticationResponse;
+}
+
+/** Input schema for POST /auth/identity-check. */
+export const IdentityCheckInput: z.ZodType<IdentityCheckInputType> = z.object({
+  action: IdentityCheckActionEnum,
+  password: CurrentPassword.optional(),
+  response: PasskeyAuthenticationResponseSchema.optional(),
+}).superRefine((input, ctx) => {
+  if ((input.password === undefined) === (input.response === undefined)) {
+    ctx.addIssue({ code: "custom", path: ["password"], message: "Give a password or a passkey, and not both" });
+  }
 });

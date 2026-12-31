@@ -214,6 +214,9 @@ Deno.test("sign-in records: the verdict, reason and purpose are closed, and no f
     { ...base, msg: "auth_refused", reason: "code_wrong", purpose: "password_reset", tries_left: 4, uid_user: "u1" },
     { ...base, msg: "auth_code_started", purpose: "email_change", uid_user: "u1" },
     { ...base, msg: "password_breach_check_failed" },
+    { ...base, msg: "auth_refused", reason: "identity_check_required", action: "change_email", uid_user: "u1" },
+    { ...base, msg: "auth_factor_changed", change: "factors_cleared", uid_user: "u1", user_id: "admin" },
+    { ...base, msg: "passkey_counter_fell", uid_user: "u1" },
     // Emitted by the API before these fields were declared.
     { ...base, msg: "turnstile_verification_failed", reason: "no_verdict", attempt: 1 },
   ];
@@ -222,5 +225,5 @@ Deno.test("sign-in records: the verdict, reason and purpose are closed, and no f
   assert(!schema.safeParse({ ...records[1], reason: "NO_ACCOUNT" }).success);
   assert(!schema.safeParse({ ...records[2], purpose: "sign_in" }).success);
   const declared = Object.keys(getDef(unwrap(schema)).shape ?? {});
-  for (const name of ["email", "code", "token", "cookie", "password"]) assert(!declared.includes(name), name);
+  for (const name of ["email", "code", "token", "cookie", "password", "challenge", "credential_id"]) assert(!declared.includes(name), name);
 });
