@@ -1203,7 +1203,7 @@
         {
           "kind": "interface",
           "name": "ChangePasswordInputType",
-          "declaration": "interface ChangePasswordInputType {\n  current_password: string;\n  new_password: string;\n  sign_out_everywhere: boolean;\n}",
+          "declaration": "interface ChangePasswordInputType {\n  current_password: string;\n  new_password: string;\n  sign_out_everywhere: boolean;\n  delete_passkeys?: boolean;\n}",
           "doc": "Input to POST /auth/change-password, by a signed-in person."
         },
         {
@@ -3291,7 +3291,7 @@
         {
           "kind": "interface",
           "name": "FinishPasswordResetInputType",
-          "declaration": "interface FinishPasswordResetInputType {\n  code: string;\n  password: string;\n}",
+          "declaration": "interface FinishPasswordResetInputType {\n  code: string;\n  password: string;\n  delete_passkeys?: boolean;\n}",
           "doc": "Input to POST /auth/codes/reset/finish. The attempt itself is in a cookie."
         },
         {
@@ -20122,8 +20122,8 @@
         {
           "kind": "typeAlias",
           "name": "AuthFactorChange",
-          "declaration": "type AuthFactorChange = \"passkey_added\" | \"passkey_deleted\" | \"factors_cleared\";",
-          "doc": "What `auth_factor_changed` changed."
+          "declaration": "type AuthFactorChange = \"passkey_added\" | \"passkey_deleted\" | \"passkeys_deleted\" | \"factors_cleared\";",
+          "doc": "What `auth_factor_changed` changed. `passkeys_deleted` is all of them at once,\nby the person's own password change or reset."
         },
         {
           "kind": "typeAlias",

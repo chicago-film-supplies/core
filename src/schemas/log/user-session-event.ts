@@ -66,8 +66,11 @@ export type AuthRefusedReason =
   | "identity_check_required"
   | "shared_login";
 
-/** What `auth_factor_changed` changed. */
-export type AuthFactorChange = "passkey_added" | "passkey_deleted" | "factors_cleared";
+/**
+ * What `auth_factor_changed` changed. `passkeys_deleted` is all of them at once,
+ * by the person's own password change or reset.
+ */
+export type AuthFactorChange = "passkey_added" | "passkey_deleted" | "passkeys_deleted" | "factors_cleared";
 
 /** Discriminated msg union for User-Session-archetype log records. */
 export type UserSessionEventMsg = (typeof USER_SESSION_EVENT_MSGS)[number];
@@ -133,7 +136,7 @@ export const UserSessionEventLogRecordSchema: z.ZodType<UserSessionEventLogRecor
     "shared_login",
     "no_verdict",
   ]).optional(),
-  change: z.enum(["passkey_added", "passkey_deleted", "factors_cleared"]).optional(),
+  change: z.enum(["passkey_added", "passkey_deleted", "passkeys_deleted", "factors_cleared"]).optional(),
   // `purpose` and `action` are spelled out: a log schema may not reach `schemas/common.ts` (`tests/log-imports.test.ts`).
   purpose: z.enum(["password_reset", "email_change"]).optional(),
   action: z.enum(["add_passkey", "delete_passkey", "change_email", "clear_factors"]).optional(),

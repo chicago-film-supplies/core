@@ -216,6 +216,7 @@ Deno.test("sign-in records: the verdict, reason and purpose are closed, and no f
     { ...base, msg: "password_breach_check_failed" },
     { ...base, msg: "auth_refused", reason: "identity_check_required", action: "change_email", uid_user: "u1" },
     { ...base, msg: "auth_factor_changed", change: "factors_cleared", uid_user: "u1", user_id: "admin" },
+    { ...base, msg: "auth_factor_changed", change: "passkeys_deleted", uid_user: "u1" },
     { ...base, msg: "passkey_counter_fell", uid_user: "u1" },
     // Emitted by the API before these fields were declared.
     { ...base, msg: "turnstile_verification_failed", reason: "no_verdict", attempt: 1 },

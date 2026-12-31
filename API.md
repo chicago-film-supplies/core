@@ -2495,6 +2495,7 @@ interface ChangePasswordInputType {
   current_password: string;
   new_password: string;
   sign_out_everywhere: boolean;
+  delete_passkeys?: boolean;
 }
 ```
 
@@ -6870,6 +6871,7 @@ Input to POST /auth/codes/reset/finish. The attempt itself is in a cookie.
 interface FinishPasswordResetInputType {
   code: string;
   password: string;
+  delete_passkeys?: boolean;
 }
 ```
 
@@ -41721,10 +41723,11 @@ type AccessControlEventMsg = indexedAccess;
 
 ### `AuthFactorChange`
 
-What `auth_factor_changed` changed.
+What `auth_factor_changed` changed. `passkeys_deleted` is all of them at once,
+by the person's own password change or reset.
 
 ```ts
-type AuthFactorChange = "passkey_added" | "passkey_deleted" | "factors_cleared";
+type AuthFactorChange = "passkey_added" | "passkey_deleted" | "passkeys_deleted" | "factors_cleared";
 ```
 
 ### `AuthRefusedReason`

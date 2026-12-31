@@ -134,6 +134,20 @@ Deno.test("ChangePasswordInput: signing out everywhere is stated, not assumed", 
   assertEquals(issuePaths(result), ["sign_out_everywhere"]);
 });
 
+Deno.test("deleting every passkey with a new password is asked for, never assumed", () => {
+  const inputs: [z.ZodType, Record<string, unknown>][] = [
+    [ChangePasswordInput, { current_password: "old", new_password: "Abc12345", sign_out_everywhere: false }],
+    [FinishPasswordResetInput, { code: "ABCD2345", password: "Abc12345" }],
+  ];
+  for (const [schema, input] of inputs) {
+    assertEquals(schema.parse(input), input);
+    for (const delete_passkeys of [true, false]) {
+      assertEquals(schema.parse({ ...input, delete_passkeys }), { ...input, delete_passkeys });
+    }
+    assertEquals(issuePaths(schema.safeParse({ ...input, delete_passkeys: "yes" })), ["delete_passkeys"]);
+  }
+});
+
 // ── Emailed codes ───────────────────────────────────────────────────
 
 Deno.test("EMAIL_CODE_ALPHABET: 32 characters, none of them misread", () => {

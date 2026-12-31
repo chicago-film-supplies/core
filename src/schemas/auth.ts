@@ -130,12 +130,15 @@ export const EmailCode: z.ZodType<string> = z
 export interface FinishPasswordResetInputType {
   code: string;
   password: string;
+  /** Also delete every passkey the person has. Missing means false. */
+  delete_passkeys?: boolean;
 }
 
 /** Input schema for POST /auth/codes/reset/finish. */
 export const FinishPasswordResetInput: z.ZodType<FinishPasswordResetInputType> = z.object({
   code: EmailCode,
   password: NewPassword,
+  delete_passkeys: z.boolean().optional(),
 });
 
 /** Input to POST /auth/codes/email/finish. The attempt itself is in a cookie. */
@@ -154,6 +157,11 @@ export interface ChangePasswordInputType {
   new_password: string;
   /** Also end the person's other sessions and connected apps. */
   sign_out_everywhere: boolean;
+  /**
+   * Also delete every passkey the person has, which signs them out everywhere
+   * whatever `sign_out_everywhere` says. Missing means false.
+   */
+  delete_passkeys?: boolean;
 }
 
 /** Input schema for POST /auth/change-password. */
@@ -161,6 +169,7 @@ export const ChangePasswordInput: z.ZodType<ChangePasswordInputType> = z.object(
   current_password: CurrentPassword,
   new_password: NewPassword,
   sign_out_everywhere: z.boolean(),
+  delete_passkeys: z.boolean().optional(),
 });
 
 // ── Proving who you are, while signed in ────────────────────────────
