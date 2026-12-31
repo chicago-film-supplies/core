@@ -10,6 +10,7 @@ import {
   ChangePasswordInput,
   ClaimContactInput,
   CompleteRegistrationInput,
+  ConfirmTotpInput,
   CreateUserInput,
   EMAIL_CODE_ALPHABET,
   FinishEmailChangeInput,
@@ -19,6 +20,8 @@ import {
   NewPassword,
   normalizeEmailCode,
   RegisterInput,
+  SecondStepInput,
+  StartFactorInput,
 } from "../src/schemas/mod.ts";
 import { EmailCode } from "../src/schemas/auth.ts";
 import { fid } from "./helpers/ids.ts";
@@ -202,14 +205,63 @@ Deno.test("IdentityCheckInput: exactly one proof, for a known action", () => {
   };
   const byPassword = { action: "add_passkey", password: "short" };
   const byPasskey = { action: "change_email", response };
+  assertEquals<unknown>(IdentityCheckInput.parse({ action: "delete_totp", code: "123 456" }), { action: "delete_totp", code: "123456" });
+  assertEquals<unknown>(IdentityCheckInput.parse({ action: "add_totp", recovery_code: "abcd-efgh-jkmn-pqrs" }), {
+    action: "add_totp",
+    recovery_code: "ABCDEFGHJKMNPQRS",
+  });
   assertEquals<unknown>(IdentityCheckInput.parse(byPassword), byPassword);
   assertEquals<unknown>(IdentityCheckInput.parse(byPasskey), byPasskey);
   const refused: [string, unknown][] = [
     ["password", { action: "add_passkey" }],
     ["password", { ...byPasskey, password: "short" }],
     ["password", { action: "add_passkey", password: "" }],
+    ["password", { action: "delete_totp", password: "short", code: "123456" }],
+    ["code", { action: "delete_totp", code: "12345" }],
     ["action", { action: "delete_user", password: "short" }],
     ["response.response.signature", { ...byPasskey, response: { ...response, response: { ...response.response, signature: "a b" } } }],
   ];
   for (const [path, input] of refused) assertEquals(issuePaths(IdentityCheckInput.safeParse(input)), [path]);
+});
+
+// ── The second step ─────────────────────────────────────────────────
+
+Deno.test("SecondStepInput: each kind takes its own proof, however it was typed", () => {
+  for (const code of ["012345", " 012 345", "012-345"]) {
+    assertEquals(SecondStepInput.parse({ kind: "totp", code }), { kind: "totp", code: "012345" }, code);
+  }
+  for (const code of ["ABCDEFGHJKLMNPQR", "abcd-efgh-jklm-npqr", " abcd efgh jklm npqr "]) {
+    assertEquals(SecondStepInput.parse({ kind: "recovery_code", code }), { kind: "recovery_code", code: "ABCDEFGHJKLMNPQR" }, code);
+  }
+  const refused: [string, unknown][] = [
+    ["code", { kind: "totp", code: "12345" }],
+    ["code", { kind: "totp", code: "1234567" }],
+    ["code", { kind: "totp", code: "12345a" }],
+    ["code", { kind: "totp", code: "\u0661\u0662\u0663\u0664\u0665\u0666" }],
+    ["code", { kind: "recovery_code", code: "123456" }],
+    ["code", { kind: "recovery_code", code: "ABCD-EFGH-JKLM-NPQ0" }],
+    ["code", { kind: "totp" }],
+    ["response", { kind: "passkey", code: "123456" }],
+    ["kind", { kind: "password", code: "123456" }],
+  ];
+  for (const [path, input] of refused) {
+    assertEquals(issuePaths(SecondStepInput.safeParse(input)), [path], JSON.stringify(input));
+  }
+});
+
+Deno.test("a reset takes a second factor when it is asked for one", () => {
+  const input = { code: "ABCD2345", password: "Abc12345" };
+  assertEquals<unknown>(FinishPasswordResetInput.parse({ ...input, factor: { kind: "totp", code: "123 456" } }), {
+    ...input,
+    factor: { kind: "totp", code: "123456" },
+  });
+  assertEquals(issuePaths(FinishPasswordResetInput.safeParse({ ...input, factor: { kind: "totp", code: "1" } })), ["factor.code"]);
+});
+
+Deno.test("ConfirmTotpInput and StartFactorInput", () => {
+  assertEquals(ConfirmTotpInput.parse({ code: "123 456" }), { code: "123456" });
+  assertEquals(issuePaths(ConfirmTotpInput.safeParse({})), ["code"]);
+  assertEquals(StartFactorInput.parse({}), {});
+  assertEquals(StartFactorInput.parse({ setup_code: "abcd-efgh-jklm-npqr" }), { setup_code: "ABCDEFGHJKLMNPQR" });
+  assertEquals(issuePaths(StartFactorInput.safeParse({ setup_code: "ABCD2345" })), ["setup_code"]);
 });

@@ -40,6 +40,11 @@ export const RUNTIME_DENYLIST: ReadonlySet<string> = new Set([
   "current_password",
   "new_password",
   "code_hash",
+  "otpauth_uri",
+  "recovery_code",
+  // Not in the dictionary: stored, each is an object whose own fields are tagged.
+  "recovery_codes",
+  "setup_code",
   "token",
   "phones",
   // The search mirror of `phones`, and a contact's other names.

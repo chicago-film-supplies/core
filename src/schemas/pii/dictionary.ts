@@ -34,6 +34,8 @@ export const SENSITIVE_EXACT: ReadonlySet<string> = new Set([
   "current_password",
   "new_password",
   "code_hash",
+  "otpauth_uri",
+  "recovery_code",
   "token",
   "user_id",
   "phones",

@@ -293,7 +293,7 @@ export const PERMISSIONS = [
   "users.delete",
   "users.invite",
   "users.search",
-  // Removes another person's passkeys (and later their authenticator app) and ends
+  // Removes another person's passkeys and authenticator app, and ends
   // everything they are signed in with. Its own verb: `users.update` changes a
   // name, and this takes away what proves who somebody is.
   "users.clearFactors",

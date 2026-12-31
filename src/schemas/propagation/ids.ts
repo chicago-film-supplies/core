@@ -478,6 +478,7 @@ export type RuleId =
   | "delete-user:unlink-contact"
   | "delete-user:delete-credentials"
   | "delete-user:delete-passkeys"
+  | "delete-user:delete-factors"
   | "delete-user:clear-org-roles"
   | "complete-registration:store-credentials"
   | "complete-registration:link-to-contact"

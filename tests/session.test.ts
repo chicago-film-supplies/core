@@ -91,7 +91,9 @@ Deno.test("SessionSchema: `method` may be missing, and only a known way to sign 
   };
   assertEquals(SessionSchema.parse(stored), stored);
   assertEquals(SessionSchema.parse({ ...stored, method: "password" }).method, "password");
-  assertEquals(SessionSchema.parse({ ...stored, method: "passkey" }).method, "passkey");
+  for (const method of ["passkey", "totp", "recovery_code"]) {
+    assertEquals<unknown>(SessionSchema.parse({ ...stored, method }).method, method);
+  }
   for (const method of ["sms", "", null]) {
     assertEquals(SessionSchema.safeParse({ ...stored, method }).success, false, String(method));
   }

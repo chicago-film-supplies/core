@@ -95,8 +95,8 @@ export const EmailInput: z.ZodType<EmailInputType> = z.object({
 // ── Emailed codes ───────────────────────────────────────────────────
 
 /**
- * The characters of an emailed code: no I, O, 0 or 1, which are misread. There
- * are 32, so five random bits pick one evenly.
+ * The characters of an emailed code, a recovery code and a setup code: no I, O, 0
+ * or 1, which are misread. There are 32, so five random bits pick one evenly.
  */
 export const EMAIL_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -126,12 +126,88 @@ export const EmailCode: z.ZodType<string> = z
   .pipe(z.string().regex(new RegExp(`^[${EMAIL_CODE_ALPHABET}]{${EMAIL_CODE_LENGTH}}$`), CODE_MESSAGE))
   .meta({ pii: "redact" });
 
+// ── The second step ─────────────────────────────────────────────────
+
+/** Characters in a recovery code or a setup code: 80 bits. */
+export const RECOVERY_CODE_LENGTH = 16;
+
+/** A recovery or setup code as it is shown and written down: `ABCD-EFGH-JKLM-NPQR`. */
+export function formatRecoveryCode(code: string): string {
+  return code.match(/.{1,4}/g)?.join("-") ?? "";
+}
+
+const LONG_CODE_MESSAGE = `The code is ${RECOVERY_CODE_LENGTH} letters and numbers. It never has the letters I or O, or the numbers 0 or 1`;
+
+/** A recovery or setup code as a person types it, read as {@link normalizeEmailCode} gives it: the form that is hashed. */
+const LongCode: z.ZodType<string> = z
+  .string()
+  .min(RECOVERY_CODE_LENGTH, LONG_CODE_MESSAGE)
+  .meta({ pii: "redact", description: "Sixteen letters and numbers. Case, spaces and dashes do not matter." })
+  .transform(normalizeEmailCode)
+  .pipe(z.string().regex(new RegExp(`^[${EMAIL_CODE_ALPHABET}]{${RECOVERY_CODE_LENGTH}}$`), LONG_CODE_MESSAGE))
+  .meta({ pii: "redact" });
+
+const TOTP_MESSAGE = "The code is the 6 numbers your authenticator app shows now";
+
+/** A code from an authenticator app. Some apps show `123 456`, so spaces and dashes are taken out. */
+const TotpCode: z.ZodType<string> = z
+  .string()
+  .min(6, TOTP_MESSAGE)
+  .meta({ pii: "redact", description: "Six numbers from the authenticator app. Spaces and dashes do not matter." })
+  .transform(normalizeEmailCode)
+  .pipe(z.string().regex(/^[0-9]{6}$/, TOTP_MESSAGE))
+  .meta({ pii: "redact" });
+
+/**
+ * Input to POST /auth/second-step, and the `factor` of a password reset: one
+ * second factor. A passkey answers a challenge made for a second step.
+ */
+export type SecondStepInputType =
+  | { kind: "totp"; code: string }
+  | { kind: "recovery_code"; code: string }
+  | { kind: "passkey"; response: PasskeyAuthenticationResponse };
+
+/** Input schema for POST /auth/second-step. */
+export const SecondStepInput: z.ZodType<SecondStepInputType> = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("totp"), code: TotpCode }),
+  z.object({ kind: z.literal("recovery_code"), code: LongCode }),
+  z.object({ kind: z.literal("passkey"), response: PasskeyAuthenticationResponseSchema }),
+]);
+
+/** Input to POST /auth/totp/confirm: the first code from the new app. */
+export interface ConfirmTotpInputType {
+  code: string;
+}
+
+/** Input schema for POST /auth/totp/confirm. */
+export const ConfirmTotpInput: z.ZodType<ConfirmTotpInputType> = z.object({
+  code: TotpCode,
+});
+
+/**
+ * Input to starting a factor: POST /auth/totp/setup and
+ * POST /auth/passkeys/registration/options.
+ */
+export interface StartFactorInputType {
+  /** From an admin, for someone whose half-finished sign-in needs a first factor. */
+  setup_code?: string;
+}
+
+/** Input schema for starting a factor. */
+export const StartFactorInput: z.ZodType<StartFactorInputType> = z.object({
+  setup_code: LongCode.optional(),
+});
+
+// ── Resetting and changing a password, and an email ─────────────────
+
 /** Input to POST /auth/codes/reset/finish. The attempt itself is in a cookie. */
 export interface FinishPasswordResetInputType {
   code: string;
   password: string;
   /** Also delete every passkey the person has. Missing means false. */
   delete_passkeys?: boolean;
+  /** Asked for by `SECOND_FACTOR_REQUIRED`, once the code was right. */
+  factor?: SecondStepInputType;
 }
 
 /** Input schema for POST /auth/codes/reset/finish. */
@@ -139,6 +215,7 @@ export const FinishPasswordResetInput: z.ZodType<FinishPasswordResetInputType> =
   code: EmailCode,
   password: NewPassword,
   delete_passkeys: z.boolean().optional(),
+  factor: SecondStepInput.optional(),
 });
 
 /** Input to POST /auth/codes/email/finish. The attempt itself is in a cookie. */
@@ -183,6 +260,10 @@ export interface IdentityCheckInputType {
   password?: string;
   /** A passkey's answer to a challenge made for an identity check. */
   response?: PasskeyAuthenticationResponse;
+  /** From the person's authenticator app. */
+  code?: string;
+  /** Instead of the app, when it is lost. It is used up. */
+  recovery_code?: string;
 }
 
 /** Input schema for POST /auth/identity-check. */
@@ -190,8 +271,11 @@ export const IdentityCheckInput: z.ZodType<IdentityCheckInputType> = z.object({
   action: IdentityCheckActionEnum,
   password: CurrentPassword.optional(),
   response: PasskeyAuthenticationResponseSchema.optional(),
+  code: TotpCode.optional(),
+  recovery_code: LongCode.optional(),
 }).superRefine((input, ctx) => {
-  if ((input.password === undefined) === (input.response === undefined)) {
-    ctx.addIssue({ code: "custom", path: ["password"], message: "Give a password or a passkey, and not both" });
+  const proofs = [input.password, input.response, input.code, input.recovery_code].filter((p) => p !== undefined);
+  if (proofs.length !== 1) {
+    ctx.addIssue({ code: "custom", path: ["password"], message: "Give one proof: a password, a passkey or a code" });
   }
 });

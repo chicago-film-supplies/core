@@ -5,6 +5,8 @@ import {
   EMAIL_CODE_MAX_TRIES,
   type EmailCodeAttempt,
   type PasskeyChallengeAttempt,
+  type SignInAttempt,
+  type TotpSetupAttempt,
   schemas,
 } from "../src/schemas/mod.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
@@ -73,7 +75,7 @@ Deno.test("AuthAttemptSchema: a code takes five wrong tries and no sixth", () =>
 
 Deno.test("AuthAttemptSchema: an unknown purpose or kind is refused", () => {
   refusedAt({ ...emailCode, purpose: "sign_in" }, "purpose");
-  refusedAt({ ...knownDevice, kind: "sign_in" }, "kind");
+  refusedAt({ ...knownDevice, kind: "sms" }, "kind");
 });
 
 Deno.test("AuthAttemptSchema: no kind carries another's fields, nor the code itself", () => {
@@ -93,7 +95,9 @@ const challenge: PasskeyChallengeAttempt = {
 Deno.test("AuthAttemptSchema: a sign-in challenge is nobody's yet, and every other one is somebody's", () => {
   const signIn: PasskeyChallengeAttempt = { ...challenge, purpose: "sign_in", user_id: null };
   const check: PasskeyChallengeAttempt = { ...challenge, purpose: "identity_check" };
-  for (const doc of [challenge, signIn, check]) assertEquals(AuthAttemptSchema.parse(doc), doc);
+  const second: PasskeyChallengeAttempt = { ...challenge, purpose: "second_step" };
+  refusedAt({ ...second, user_id: null }, "user_id");
+  for (const doc of [challenge, signIn, check, second]) assertEquals(AuthAttemptSchema.parse(doc), doc);
   refusedAt({ ...challenge, user_id: null }, "user_id");
   refusedAt({ ...check, user_id: null }, "user_id");
   refusedAt({ ...signIn, user_id: base.user_id }, "user_id");
@@ -108,11 +112,31 @@ Deno.test("AuthAttemptSchema: a challenge holds an exact origin", () => {
 });
 
 Deno.test("AuthAttemptSchema: an identity check names one known action", () => {
-  for (const action of ["add_passkey", "delete_passkey", "change_email", "clear_factors"]) {
+  const actions = ["add_passkey", "delete_passkey", "change_email", "clear_factors", "add_totp", "delete_totp", "new_recovery_codes"];
+  for (const action of actions) {
     assert(AuthAttemptSchema.safeParse({ ...base, kind: "identity_check", action }).success, action);
   }
   refusedAt({ ...base, kind: "identity_check", action: "delete_user" }, "action");
   refusedAt({ ...base, kind: "identity_check" }, "action");
+});
+
+Deno.test("AuthAttemptSchema: a half-finished sign-in says who, how it began, and what may finish it", () => {
+  const signIn: SignInAttempt = { ...base, kind: "sign_in", first_step: "password", methods: ["totp", "recovery_code", "passkey"] };
+  const noFactor: SignInAttempt = { ...signIn, first_step: "invite", methods: [] };
+  for (const doc of [signIn, noFactor]) assertEquals(AuthAttemptSchema.parse(doc), doc);
+  refusedAt({ ...signIn, user_id: null }, "user_id");
+  refusedAt({ ...signIn, first_step: "passkey" }, "first_step");
+  refusedAt({ ...signIn, methods: ["totp", "totp"] }, "methods");
+  refusedAt({ ...signIn, methods: ["password"] }, "methods.0");
+  const { methods: _, ...unsaid } = signIn;
+  refusedAt(unsaid, "methods");
+});
+
+Deno.test("AuthAttemptSchema: an app being set up holds its secret encrypted", () => {
+  const secret = { ciphertext: "a".repeat(48), iv: "b".repeat(16), key_id: "k1" };
+  const setup: TotpSetupAttempt = { ...base, kind: "totp_setup", secret };
+  assertEquals(AuthAttemptSchema.parse(setup), setup);
+  refusedAt({ ...setup, secret: { ...secret, ciphertext: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ" } }, "secret.ciphertext");
 });
 
 Deno.test("auth-attempts is registered, so a write to it is validated", () => {

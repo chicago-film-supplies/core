@@ -319,6 +319,8 @@ export {
   EmailCodePurposeEnum,
   IdentityCheckActionEnum,
   PasskeyChallengePurposeEnum,
+  SecondFactorKindEnum,
+  SignInFirstStepEnum,
   type AuthAttempt,
   type EmailCodeAttempt,
   type EmailCodePurpose,
@@ -327,6 +329,10 @@ export {
   type KnownDeviceAttempt,
   type PasskeyChallengeAttempt,
   type PasskeyChallengePurpose,
+  type SecondFactorKind,
+  type SignInAttempt,
+  type SignInFirstStep,
+  type TotpSetupAttempt,
 } from "./auth-attempt.ts";
 
 export {
@@ -358,6 +364,23 @@ export {
   UserCredentialsSchema,
   type UserCredentials,
 } from "./user-credentials.ts";
+
+export {
+  EncryptedSecretSchema,
+  RECOVERY_CODE_COUNT,
+  RecoveryCodesResponseSchema,
+  SECOND_FACTOR_MAX_FAILURES,
+  TotpSetupResponseSchema,
+  TotpStatusResponseSchema,
+  UserFactorsSchema,
+  type EncryptedSecret,
+  type RecoveryCodesResponse,
+  type StoredRecoveryCode,
+  type TotpFactor,
+  type TotpSetupResponse,
+  type TotpStatusResponse,
+  type UserFactors,
+} from "./user-factors.ts";
 
 export {
   RateLimitSchema,
@@ -553,6 +576,11 @@ export {
   FinishEmailChangeInput,
   ChangePasswordInput,
   IdentityCheckInput,
+  RECOVERY_CODE_LENGTH,
+  formatRecoveryCode,
+  SecondStepInput,
+  ConfirmTotpInput,
+  StartFactorInput,
   type LoginInputType,
   type RegisterInputType,
   type EmailInputType,
@@ -562,6 +590,9 @@ export {
   type FinishEmailChangeInputType,
   type ChangePasswordInputType,
   type IdentityCheckInputType,
+  type SecondStepInputType,
+  type ConfirmTotpInputType,
+  type StartFactorInputType,
 } from "./auth.ts";
 
 export {
@@ -2258,6 +2289,7 @@ import type { Activity } from "./activity.ts";
 import type { FeedEntry } from "./feed.ts";
 import type { User } from "./user.ts";
 import type { UserCredentials } from "./user-credentials.ts";
+import type { UserFactors } from "./user-factors.ts";
 import type { Destination } from "./destination.ts";
 import type { WebhookEvent } from "./webhook-event.ts";
 import type { WebshopProduct } from "./webshop-product.ts";
@@ -2370,6 +2402,7 @@ import { TrackingCategorySchema } from "./tracking-category.ts";
 import { MovementSchema } from "./transaction.ts";
 import { UserSchema } from "./user.ts";
 import { UserCredentialsSchema } from "./user-credentials.ts";
+import { UserFactorsSchema } from "./user-factors.ts";
 import { TypesenseConfigSchema } from "./typesense-config.ts";
 import { ActivitySchema } from "./activity.ts";
 import { FeedEntrySchema } from "./feed.ts";
@@ -2535,6 +2568,7 @@ export interface CollectionDocs {
   user: User;
   users: User;
   "user-credentials": UserCredentials;
+  "user-factors": UserFactors;
   "webhook-event": WebhookEvent;
   "webhook-events": WebhookEvent;
   events: WebhookEvent;
@@ -2634,6 +2668,7 @@ const schemasTyped: { [C in CollectionName]: z.ZodType<CollectionDocs[C]> } = {
   "unit-roster": UnitRosterSchema, "unit-rosters": UnitRosterSchema,
   "user": UserSchema, "users": UserSchema,
   "user-credentials": UserCredentialsSchema,
+  "user-factors": UserFactorsSchema,
   "webhook-event": WebhookEventSchema_, "webhook-events": WebhookEventSchema_,
   // `events` is the inbound-webhook idempotency subcollection webhooks/{service}/events.
   "events": WebhookEventSchema_,
