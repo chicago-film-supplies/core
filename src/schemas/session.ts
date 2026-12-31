@@ -11,15 +11,18 @@ import { z } from "zod";
 import { FirestoreTimestamp, type FirestoreTimestampType } from "./common.ts";
 import { RoleId } from "./_uid.ts";
 
+/** Every {@link SessionMethod}. */
+export const SESSION_METHODS = ["password", "passkey", "totp", "recovery_code"] as const;
+
 /**
  * What finished the sign-in. `password` means a password ALONE: with a second step
  * it is that step's (`totp`, `recovery_code`, or `passkey`). Closed: a way to sign
  * in is added here with the code that writes it.
  */
-export type SessionMethod = "password" | "passkey" | "totp" | "recovery_code";
+export type SessionMethod = typeof SESSION_METHODS[number];
 
 /** Zod enum for {@link SessionMethod}. */
-export const SessionMethodEnum: z.ZodType<SessionMethod> = z.enum(["password", "passkey", "totp", "recovery_code"]);
+export const SessionMethodEnum: z.ZodType<SessionMethod> = z.enum(SESSION_METHODS);
 
 /**
  * Full session document schema (Firestore document shape).

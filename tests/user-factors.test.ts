@@ -22,7 +22,7 @@ const totp: NonNullable<UserFactors["totp"]> = {
   last_step: 58000000,
   recovery_codes: Array.from({ length: 10 }, () => ({ code_hash: HASH, used_at: null })),
   code_tries: null,
-  failures_in_a_row: 0,
+  failure_count: 0,
 };
 const factors: UserFactors = { uid: "testuser100000000000", totp, setup_code: null, ...STAMPS };
 
@@ -36,7 +36,7 @@ function refusedAt(input: unknown, path: string) {
 Deno.test("UserFactorsSchema: an app, a setup code, both or neither", () => {
   const setup_code = { code_hash: HASH, expires_at: mockTimestamp };
   const used = { ...totp, recovery_codes: totp.recovery_codes.with(3, { code_hash: HASH, used_at: mockTimestamp }) };
-  const tried = { ...totp, code_tries: { attempt_count: 2, first_attempt_at: 1700000000000 }, failures_in_a_row: 100 };
+  const tried = { ...totp, code_tries: { attempt_count: 2, first_attempt_at: 1700000000000 }, failure_count: 100 };
   const docs: UserFactors[] = [
     factors,
     { ...factors, totp: null },
@@ -62,7 +62,7 @@ Deno.test("UserFactorsSchema: ten recovery codes, one IV length, and a bounded c
   refusedAt({ ...factors, totp: { ...totp, secret: { ...totp.secret, iv: "short" } } }, "totp.secret.iv");
   refusedAt({ ...factors, totp: { ...totp, secret: { ...totp.secret, key_id: "k1:abc" } } }, "totp.secret.key_id");
   refusedAt({ ...factors, totp: { ...totp, last_step: -1 } }, "totp.last_step");
-  refusedAt({ ...factors, totp: { ...totp, failures_in_a_row: 101 } }, "totp.failures_in_a_row");
+  refusedAt({ ...factors, totp: { ...totp, failure_count: 101 } }, "totp.failure_count");
 });
 
 Deno.test("user-factors is registered, so a write to it is validated", () => {

@@ -16,16 +16,13 @@ import { z } from "zod";
 import { chicagoInstant } from "./_datetime.ts";
 import { FirestoreId } from "./_uid.ts";
 import { FirestoreTimestamp, type FirestoreTimestampType, TimestampFields } from "./common.ts";
-import { Sha256Hex } from "./file-key.ts";
+import { Base64Url, Sha256Hex } from "./file-key.ts";
 
 /** Passkeys one person may have. */
 export const MAX_PASSKEYS = 10;
 
 /** Characters in a passkey's name. */
 const NAME_MAX = 50;
-
-/** Base64url without padding, as every binary WebAuthn value is sent. */
-const Base64Url = z.string().regex(/^[A-Za-z0-9_-]+$/, "Must be base64url");
 
 /** WebAuthn allows a credential id of 1,023 bytes. */
 const CredentialId = Base64Url.max(1364).meta({ pii: "redact" });
@@ -49,7 +46,7 @@ export interface Passkey {
   backed_up: boolean;
   /** The relying-party id it was made for. It works nowhere else. */
   rp_id: string;
-  /** What the person calls it. */
+  /** What the person calls it, which may name them (`Jane's iPhone`). */
   name: string;
   /** Null until it has signed the person in or proved who they are. */
   last_used_at: FirestoreTimestampType | null;
@@ -68,7 +65,7 @@ export const PasskeySchema: z.ZodType<Passkey> = z.strictObject({
   transports: z.array(z.string().min(1)),
   backed_up: z.boolean(),
   rp_id: z.string().min(1),
-  name: z.string().min(1).max(NAME_MAX),
+  name: z.string().min(1).max(NAME_MAX).meta({ pii: "mask" }),
   last_used_at: FirestoreTimestamp.nullable(),
   ...TimestampFields,
 }).meta({ title: "Passkey", collection: "passkeys" });
@@ -87,7 +84,7 @@ export interface PasskeyRow {
 /** Zod schema for {@link PasskeyRow}, which registering a passkey answers with. */
 export const PasskeyRowSchema: z.ZodType<PasskeyRow> = z.strictObject({
   uid: Sha256Hex,
-  name: z.string(),
+  name: z.string().meta({ pii: "mask" }),
   backed_up: z.boolean(),
   created_at: chicagoInstant(),
   last_used_at: chicagoInstant().nullable(),
@@ -167,7 +164,8 @@ export const PasskeyAuthenticationResponseSchema: z.ZodType<PasskeyAuthenticatio
 
 const PasskeyName = z.string().trim()
   .min(1, "Give the passkey a name")
-  .max(NAME_MAX, `A passkey's name must be ${NAME_MAX} characters or fewer`);
+  .max(NAME_MAX, `A passkey's name must be ${NAME_MAX} characters or fewer`)
+  .meta({ pii: "mask" });
 
 /** Input to POST /auth/passkeys/registration/verify. The challenge is found by a cookie. */
 export interface FinishPasskeyRegistrationInputType {

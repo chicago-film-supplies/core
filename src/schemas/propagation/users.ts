@@ -238,6 +238,12 @@ const deleteUserTransaction: TransactionDefinition = {
   ],
 };
 
+// NOTE: there is deliberately no rule for `change-password`, `reset-password` or
+// `clear-factors`, though the first two may delete passkeys with the password and
+// the third deletes passkeys and the authenticator app. A rule says that a change
+// in one collection flows to another. Here nothing flows: one choice, the
+// person's or an admin's, causes each write, and no copy can fall out of step.
+
 // ── complete-registration ─────────────────────────────────────────
 
 const completeRegistrationRules: CollectionRule[] = [

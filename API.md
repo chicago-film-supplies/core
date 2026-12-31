@@ -5614,6 +5614,14 @@ Wrong codes allowed before an emailed code is spent.
 const EMAIL_CODE_MAX_TRIES: 5;
 ```
 
+### `EMAIL_CODE_PURPOSES`
+
+Every {@link EmailCodePurpose}.
+
+```ts
+const EMAIL_CODE_PURPOSES: "password_reset" | "email_change"[];
+```
+
 ### `EXCHANGE_DISPOSITIONS`
 
 What happens to the unit an exchange line is going out against.
@@ -5653,7 +5661,7 @@ interface EmailCodeAttempt {
 What an emailed code is for. A code opens only the thing it was sent for.
 
 ```ts
-type EmailCodePurpose = "password_reset" | "email_change";
+type EmailCodePurpose = indexedAccess;
 ```
 
 ### `EmailCodePurposeEnum`
@@ -7675,6 +7683,14 @@ interface HorizonMaterializedData {
 }
 ```
 
+### `IDENTITY_CHECK_ACTIONS`
+
+Every {@link IdentityCheckAction}.
+
+```ts
+const IDENTITY_CHECK_ACTIONS: "add_passkey" | "delete_passkey" | "change_email" | "clear_factors" | "add_totp" | "delete_totp" | "new_recovery_codes"[];
+```
+
 ### `IMAGE_BACKGROUNDS`
 
 The backdrop a cutout is shown on.
@@ -7931,7 +7947,7 @@ enough, because it may be stolen.
 - `new_recovery_codes`: replacing all of theirs, which ends the old ones.
 
 ```ts
-type IdentityCheckAction = "add_passkey" | "delete_passkey" | "change_email" | "clear_factors" | "add_totp" | "delete_totp" | "new_recovery_codes";
+type IdentityCheckAction = indexedAccess;
 ```
 
 ### `IdentityCheckActionEnum`
@@ -7965,6 +7981,9 @@ const IdentityCheckInput: z.ZodType<IdentityCheckInputType>;
 
 Input to POST /auth/identity-check: the action it is for, and exactly one proof.
 The answer sets a cookie that is good for that one action.
+
+Flat, where {@link SecondStepInputType} is a union on `kind`: the manager already
+sends `password` and `response` with no `kind`, so each proof has its own key.
 
 ```ts
 interface IdentityCheckInputType {
@@ -12259,6 +12278,14 @@ interface OwnershipEdge {
 }
 ```
 
+### `PASSKEY_CHALLENGE_PURPOSES`
+
+Every {@link PasskeyChallengePurpose}.
+
+```ts
+const PASSKEY_CHALLENGE_PURPOSES: "sign_in" | "register" | "identity_check" | "second_step"[];
+```
+
 ### `PERMISSIONS`
 
 The full catalog of permissions. Adding a new route? Add its permission here first.
@@ -12652,7 +12679,7 @@ interface PasskeyChallengeAttempt {
 What a passkey challenge is for. An answer to one opens nothing else.
 
 ```ts
-type PasskeyChallengePurpose = "sign_in" | "register" | "identity_check" | "second_step";
+type PasskeyChallengePurpose = indexedAccess;
 ```
 
 ### `PasskeyChallengePurposeEnum`
@@ -16080,6 +16107,14 @@ deliberately shorter than the transaction name (`create-org:*` under
 type RuleId = "initiator:contact-to-orders" | "create-order:org-to-order" | "create-order:products-to-order-items" | "create-order:order-self-derive" | "create-order:order-to-bookings" | "create-order:ledger-to-bookings" | "create-order:fulfillment-to-cards" | "create-order:order-to-fulfillment" | "update-order:org-to-order" | "update-order:order-self-derive" | "update-order:order-to-bookings" | "update-order:grain-carry-to-bookings" | "update-order:bookings-to-order" | "custody-transfer:bookings-to-transactions" | "update-order:grain-carry-to-transactions" | "update-order:order-to-row-moves" | "update-order:row-moves-to-out-of-service" | "update-order:row-moves-to-bookings" | "custody-transfer:bookings-to-out-of-service" | "update-order:ledger-to-bookings" | "update-order:fulfillment-to-cards" | "update-order:order-to-fulfillment" | "finalize-order:order-to-bookings" | "update-booking:booking-to-self" | "update-booking:booking-to-out-of-service" | "update-booking:booking-to-transactions" | "update-booking:transactions-to-ledger" | "update-booking:transactions-to-locations" | "update-booking:booking-to-order" | "update-booking:booking-to-cards" | "extend-rental:rebook-to-bookings" | "extend-rental:bookings-to-transactions" | "undo-extend-rental:rebook-to-bookings" | "undo-extend-rental:bookings-to-transactions" | "initiator:contact-to-purchases" | "extend-subrent:rebook-to-inbound-bookings" | "extend-subrent:inbound-bookings-to-transactions" | "undo-extend-subrent:rebook-to-inbound-bookings" | "undo-extend-subrent:inbound-bookings-to-transactions" | "update-purchase:purchase-to-bills" | "update-purchase:status-to-bills" | "update-purchase:purchase-to-row-moves" | "update-purchase:row-moves-to-out-of-service" | "update-purchase:row-moves-to-bookings" | "create-purchase-bill:bill-to-purchase" | "create-purchase-bill:bill-to-settlements" | "update-purchase-bill:status-to-purchases" | "update-purchase-bill:rows-to-purchase-credits" | "update-purchase:bill-rows-to-purchase-credits" | "resync-purchase-bill:rows-to-purchase-credits" | "update-purchase-credit:status-to-purchases" | "purchase-card:purchases-to-card" | "purchase-custody:purchase-to-receipt" | "purchase-custody:receipt-to-inbound-bookings" | "purchase-custody:inbound-bookings-to-purchase" | "update-inbound-booking:booking-to-transactions" | "update-inbound-booking:booking-to-out-of-service" | "create-receipt-exchange:leg-self" | "update-out-of-service-record:record-to-inbound-booking" | "buy-return:purchases-to-postings" | "update-receipt-items:items-self" | "update-receipt-destinations:pairs-self" | "reset-receipt:rebuild-from-purchase" | "reconcile-purchase-from-bills:bills-to-receipts" | "put-away-rider:bookings-to-bookings" | "put-away-rider:bookings-to-transactions" | "decrease-unprep:bookings-to-bookings" | "decrease-unprep:bookings-to-transactions" | "hire-custody:bookings-to-bookings" | "hire-custody:bookings-to-transactions" | "hire-custody:bookings-to-out-of-service" | "hire-custody:record-to-bookings" | "hire-custody:owner-to-bookings" | "create-out-of-service-record:sources-to-record" | "create-out-of-service-record:products-to-record" | "create-out-of-service-record:record-to-transactions" | "create-out-of-service-record:transactions-to-ledger" | "update-out-of-service-record:record-to-transactions" | "update-out-of-service-record:record-to-record" | "update-out-of-service-record:transactions-to-ledger" | "reclassify-out-of-service-record:record-to-booking" | "reclassify-out-of-service-record:record-to-record" | "create-transaction:transaction-to-ledger" | "create-transaction:transaction-to-locations" | "reverse-transaction:transaction-to-ledger" | "reverse-transaction:transaction-to-locations" | "reclass-stock:transaction-to-ledger" | "reclass-stock:transaction-to-locations" | "reverse-stock-reclass:transaction-to-ledger" | "reverse-stock-reclass:transaction-to-locations" | "create-store-transfer:transaction-to-ledger" | "create-store-transfer:transaction-to-locations" | "create-store-transfer:transaction-to-out-of-service" | "create-store-transfer:transaction-to-bookings" | "create-product:product-to-tags" | "create-product:product-to-tracking-categories" | "create-product:product-to-components" | "create-product:product-to-ledger" | "create-product:product-to-webshop" | "update-product:catalog-to-components" | "update-product:components-to-components" | "update-product:component-entry-to-parents" | "update-product:name-to-locations" | "update-product:name-to-tags" | "update-product:name-to-tracking-categories" | "update-product:name-to-out-of-service" | "update-product:to-webshop" | "update-product:to-linked-twin" | "update-product:linked-twin-to-webshop" | "update-product:linked-twin-to-tracking-categories" | "update-product:tags-to-tags" | "update-product:tracking-category-change" | "update-product:tracking-category-to-components" | "update-product:stock-method-change" | "update-product:stock-method-to-count-movement" | "update-product:type-change" | "update-product:price-to-components" | "update-product:price-to-webshop-components" | "update-product:product-to-draft-orders" | "create-org:org-to-contacts" | "create-org:node-to-tree" | "create-org:mint-derived-project" | "merge-org:loser-to-orders" | "merge-org:loser-to-invoices" | "merge-org:loser-to-credit-notes" | "merge-org:loser-to-settlements" | "merge-org:loser-to-bookings" | "merge-org:loser-to-fulfillments" | "merge-org:loser-to-cards" | "merge-org:loser-to-out-of-service" | "merge-org:loser-to-contacts" | "merge-org:contacts-to-survivor" | "merge-org:activity-to-survivor" | "merge-org:merged-from-to-survivor" | "merge-org:delete-loser" | "merge-org:tombstone-loser" | "merge-org:merged-to-to-tombstones" | "merge-org:tombstone-parent" | "merge-org:thread-comments-to-survivor" | "update-department-type:name-to-departments" | "update-org:name-to-orders" | "update-org:billing-to-orders" | "update-org:name-to-invoices" | "update-org:name-to-bookings" | "update-org:name-to-fulfillments" | "update-org:name-to-cards" | "update-org:billing-to-invoices" | "update-org:tax-axes-to-orders" | "update-org:contacts-change" | "update-org:name-to-descendants" | "reparent-destination:tree-to-node" | "reparent-destination:place-name-to-units" | "merge-destination:record-to-survivor" | "merge-destination:units-to-survivor" | "merge-destination:removed-to-orders" | "merge-destination:removed-to-fulfillments" | "merge-destination:removed-to-invoices" | "merge-destination:removed-to-credit-notes" | "merge-destination:removed-to-purchases" | "merge-destination:removed-to-purchase-receipts" | "merge-destination:removed-to-purchase-bills" | "merge-destination:removed-to-purchase-credits" | "merge-destination:removed-to-bookings" | "merge-destination:removed-to-out-of-service" | "merge-destination:removed-to-stores" | "merge-destination:removed-to-cards" | "merge-destination:removed-to-recurrences" | "merge-destination:order-hash-to-files" | "merge-destination:invoice-hash-to-files" | "merge-destination:delete-removed" | "reparent-org:tree-to-descendants" | "reparent-org:activity-to-new-ancestors" | "stamp-org-activity:orders-to-organizations" | "stamp-org-activity:invoices-to-organizations" | "create-contact:contact-to-orgs" | "update-contact:name-to-orgs" | "update-contact:name-to-orders" | "update-contact:phones-to-orders" | "update-contact:name-to-fulfillments" | "update-contact:phones-to-fulfillments" | "update-contact:name-to-invoices" | "update-contact:phones-to-invoices" | "update-contact:orgs-change" | "update-contact:name-to-user" | "merge-contact:record-to-survivor" | "merge-contact:removed-to-organizations" | "merge-contact:removed-to-orders" | "merge-contact:removed-to-fulfillments" | "merge-contact:removed-to-invoices" | "merge-contact:removed-to-credit-notes" | "merge-contact:removed-to-purchases" | "merge-contact:removed-to-purchase-receipts" | "merge-contact:removed-to-purchase-bills" | "merge-contact:removed-to-purchase-credits" | "merge-contact:removed-to-cards" | "merge-contact:removed-to-recurrences" | "merge-contact:removed-to-users" | "merge-contact:removed-to-invites" | "merge-contact:order-hash-to-files" | "merge-contact:invoice-hash-to-files" | "merge-contact:thread-comments-to-survivor" | "merge-contact:delete-removed" | "create-user:store-credentials" | "create-user:link-to-contact" | "update-user:name-to-contact" | "update-user:link-to-contact" | "delete-user:unlink-contact" | "delete-user:delete-credentials" | "delete-user:delete-passkeys" | "delete-user:delete-factors" | "delete-user:clear-org-roles" | "complete-registration:store-credentials" | "complete-registration:link-to-contact" | "claim-contact:link-to-contact" | "access:rows-to-users" | "rename-role:name-to-users" | "rename-role:name-to-organizations" | "rename-role:name-to-invites" | "rename-role:name-to-sessions" | "rename-role:name-to-threads" | "rename-role:name-to-comments" | "create-invoice:invoice-to-orders" | "update-invoice:status-to-orders" | "update-invoice:rows-to-credit-notes" | "update-order:invoice-rows-to-credit-notes" | "update-order:items-to-invoices" | "update-order:status-to-invoices" | "create-settlement:settlement-to-invoice" | "reverse-settlement:reverser-to-invoice" | "reverse-settlement:release-to-credit-note" | "close-invoice:closure-to-invoice" | "sync-xero-settlement:xero-to-settlements" | "sync-xero-settlement:settlements-to-invoice" | "void-invoice:reap-settlements" | "void-invoice:append-void-settlement" | "void-invoice-from-xero:reap-settlements" | "void-invoice-from-xero:append-void-settlement" | "void-invoice-from-cancel:reap-settlements" | "void-invoice-from-cancel:append-void-settlement" | "void-invoice-from-edit:reap-settlements" | "void-invoice-from-edit:append-void-settlement" | "create-credit-note:number-from-counter" | "create-credit-note:posting-account" | "update-credit-note:note-to-orders" | "allocate-credit-note:note-to-settlements" | "allocate-credit-note:settlements-to-invoices" | "create-settlement:settlement-to-bill" | "reverse-settlement:reverser-to-bill" | "reverse-settlement:release-to-purchase-credit" | "close-invoice:closure-to-bill" | "sync-xero-settlement:xero-to-bill-settlements" | "sync-xero-settlement:settlements-to-bill" | "sync-xero-settlement:settlements-to-purchase-credit" | "sync-xero-settlement:settlements-to-credit-note" | "void-invoice:reap-bill-settlements" | "void-invoice:append-bill-void-settlement" | "void-invoice-from-xero:reap-bill-settlements" | "void-invoice-from-xero:append-bill-void-settlement" | "void-invoice-from-xero:settlements-to-purchase-credit" | "void-invoice-from-cancel:reap-bill-settlements" | "void-invoice-from-cancel:append-bill-void-settlement" | "void-invoice-from-edit:reap-bill-settlements" | "void-invoice-from-edit:append-bill-void-settlement" | "allocate-credit-note:purchase-credit-to-settlements" | "allocate-credit-note:settlements-to-bill" | "allocate-credit-note:settlements-to-purchase-credit" | "record-credit-note-refund:purchase-credit-refund-to-settlements" | "record-credit-note-refund:settlements-to-purchase-credit" | "sync-xero-credit-note-refunds:purchase-credit-xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-purchase-credit" | "reverse-credit-note-refund:purchase-credit-reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-purchase-credit" | "allocate-credit-note:remaining-credit" | "void-credit-note:status" | "void-credit-note-from-xero:void-to-settlements" | "void-credit-note-from-xero:settlements-to-invoices" | "void-credit-note-from-xero:settlements-to-credit-note" | "void-credit-note-from-xero:purchase-credit-void-to-settlements" | "void-credit-note-from-xero:settlements-to-bill" | "void-credit-note-from-xero:settlements-to-purchase-credit" | "record-credit-note-refund:refund-to-settlements" | "record-credit-note-refund:settlements-to-credit-note" | "sync-xero-credit-note-refunds:xero-to-settlements" | "sync-xero-credit-note-refunds:settlements-to-credit-note" | "reverse-credit-note-refund:reverser-to-settlements" | "reverse-credit-note-refund:settlements-to-credit-note" | "update-fulfillment-items:items-self" | "update-fulfillment-items:fulfillment-to-cards" | "update-fulfillment-items:fulfillment-to-bookings" | "update-fulfillment-destinations:pairs-self" | "update-fulfillment-destinations:fulfillment-to-cards" | "create-fulfillment-exchange:leg-self" | "create-fulfillment-exchange:fulfillment-to-cards" | "reset-fulfillment:rebuild-from-order" | "reset-fulfillment:fulfillment-to-cards" | "reconcile-fulfillment-cards:fulfillment-to-cards" | "reconcile-order-from-invoices:invoices-to-fulfillments" | "reconcile-order-from-invoices:fulfillments-to-bookings" | "create-tax-rate:recompute-live-orders" | "create-tax-rate:recompute-live-invoices" | "update-tax-class:name-to-products" | "update-tax-class:name-to-webshop-products" | "update-tax-class:codes-recompute-live-orders" | "update-tax-class:codes-recompute-live-invoices" | "update-product:tax-class-to-live-orders" | "update-product:tax-class-to-components" | "update-product:tax-class-to-webshop-components" | "update-tag:name-to-products" | "delete-tag:remove-from-products" | "update-tracking-category:name-to-products" | "update-location-type:capacities-to-locations" | "update-location:name-to-inventory-ledgers" | "update-location:placement-to-inventory-ledgers" | "update-location:name-to-bookings" | "update-location:name-to-out-of-service" | "update-location:name-to-transactions" | "update-location:default-name-to-store" | "holiday-definition:materialize-dates" | "holiday-dates:rematerialize-snapshot" | "holiday-change:recompute-draft-orders" | "holiday-change:recompute-draft-invoices" | "holiday-change:recompute-draft-purchases" | "holiday-change:recompute-draft-bills" | "create-store:unset-sibling-defaults" | "update-store:unset-sibling-defaults" | "update-store:deactivate-locations" | "create-location:default-location-to-store" | "update-location:set-default-to-store" | "set-location-product-default:clear-sibling-defaults" | "cowrite-thread:orders-to-thread" | "cowrite-thread:thread-to-orders" | "cowrite-thread:invoices-to-thread" | "cowrite-thread:thread-to-invoices" | "cowrite-thread:contacts-to-thread" | "cowrite-thread:thread-to-contacts" | "cowrite-thread:organizations-to-thread" | "cowrite-thread:thread-to-organizations" | "cowrite-thread:products-to-thread" | "cowrite-thread:thread-to-products" | "cowrite-thread:roles-to-thread" | "cowrite-thread:thread-to-roles" | "cowrite-thread:out-of-service-to-thread" | "cowrite-thread:thread-to-out-of-service" | "cowrite-thread:credit-notes-to-thread" | "cowrite-thread:thread-to-credit-notes" | "cowrite-thread:purchases-to-thread" | "cowrite-thread:thread-to-purchases" | "cowrite-thread:purchase-bills-to-thread" | "cowrite-thread:thread-to-purchase-bills" | "cowrite-thread:purchase-credits-to-thread" | "cowrite-thread:thread-to-purchase-credits" | "create-comment:thread-to-comment" | "create-comment:comment-to-thread" | "delete-comment:comment-to-thread" | "cowrite-thread:cards-to-thread" | "cowrite-thread:thread-to-cards" | "delete-card:cascade-thread" | "delete-card:cascade-comments" | "create-template:thread" | "create-template:thread-to-family" | "manage-draft:family-rollup" | "manage-draft:component-family-rollup" | "manage-draft:version-to-thread" | "manage-draft:thread-to-version" | "publish-template:seq" | "publish-template:version-flip" | "publish-template:family-rollup" | "publish-template:component-family-rollup" | "create-recurrence:fan-out-cards" | "materialize-horizon:fan-out-cards" | "update-recurrence:fan-out-prototype" | "update-recurrence:rematerialize-future" | "delete-recurrence:fan-out-cards" | "update-card-scope-following:cascade-future-siblings" | "update-card-scope-all:update-recurrence-prototype" | "update-card-scope-all:cascade-siblings" | "delete-card-scope-this:append-exception-date" | "delete-card-scope-following:cascade-future-siblings" | "delete-card-scope-following:truncate-recurrence" | "delete-card-scope-all:cascade-siblings" | "delete-card-scope-all:delete-recurrence" | "stock:ledger-to-stock" | "stock:bookings-to-stock" | "stock:oos-to-stock" | "stock:inbound-bookings-to-stock" | "stock:seed-ledger-to-stock" | "units:transactions-to-roster" | "units:transactions-to-units" | "units:product-to-roster" | "units:product-to-units" | "units:product-to-bookings" | "units:product-to-out-of-service" | "units:product-to-enroll-movement" | "create-units:product-to-units" | "files:root-to-scope" | "files:original-to-outputs" | "files:root-to-feed-permission" | "files:deleted-with-record" | "purge-file:delete-outputs";
 ```
 
+### `SECOND_FACTOR_KINDS`
+
+Every {@link SecondFactorKind}.
+
+```ts
+const SECOND_FACTOR_KINDS: "totp" | "recovery_code" | "passkey"[];
+```
+
 ### `SECOND_FACTOR_MAX_FAILURES`
 
 Wrong app and recovery codes in a row before only an admin can help.
@@ -16120,6 +16155,14 @@ Adding a member widens a stored enum, so readers ship before any writer.
 
 ```ts
 const SERIAL_CHANGE_REASONS: "initial" | "replaced" | "corrected" | "subrented"[];
+```
+
+### `SESSION_METHODS`
+
+Every {@link SessionMethod}.
+
+```ts
+const SESSION_METHODS: "password" | "passkey" | "totp" | "recovery_code"[];
 ```
 
 ### `SETTLED_STATUSES`
@@ -16208,6 +16251,14 @@ two agree.
 
 ```ts
 const SIDE_OF_COLLECTION: Readonly<Record<SidedCollection, Side>>;
+```
+
+### `SIGN_IN_FIRST_STEPS`
+
+Every {@link SignInFirstStep}.
+
+```ts
+const SIGN_IN_FIRST_STEPS: "password" | "invite"[];
 ```
 
 ### `STATEMENT_FORMATS`
@@ -16324,7 +16375,7 @@ What can finish a sign-in or a password reset that a password, or an emailed
 code, only began. The `methods` of a `SECOND_FACTOR_REQUIRED` answer.
 
 ```ts
-type SecondFactorKind = "totp" | "recovery_code" | "passkey";
+type SecondFactorKind = indexedAccess;
 ```
 
 ### `SecondFactorKindEnum`
@@ -16410,7 +16461,7 @@ it is that step's (`totp`, `recovery_code`, or `passkey`). Closed: a way to sign
 in is added here with the code that writes it.
 
 ```ts
-type SessionMethod = "password" | "passkey" | "totp" | "recovery_code";
+type SessionMethod = indexedAccess;
 ```
 
 ### `SessionMethodEnum`
@@ -16901,7 +16952,7 @@ How a half-finished sign-in was begun. An `invite` just made the account, so
 its person may set up a first factor without a code from an admin.
 
 ```ts
-type SignInFirstStep = "password" | "invite";
+type SignInFirstStep = indexedAccess;
 ```
 
 ### `SignInFirstStepEnum`
@@ -18712,7 +18763,7 @@ interface TotpFactor {
   last_step: number;
   recovery_codes: StoredRecoveryCode[];
   code_tries: typeLiteral | null;
-  failures_in_a_row: number;
+  failure_count: number;
 }
 ```
 
@@ -26706,6 +26757,14 @@ Wrong codes allowed before an emailed code is spent.
 const EMAIL_CODE_MAX_TRIES: 5;
 ```
 
+### `EMAIL_CODE_PURPOSES`
+
+Every {@link EmailCodePurpose}.
+
+```ts
+const EMAIL_CODE_PURPOSES: "password_reset" | "email_change"[];
+```
+
 ### `EmailCodeAttempt`
 
 A code emailed to a person, waiting to be typed into the browser that asked for it.
@@ -26725,7 +26784,7 @@ interface EmailCodeAttempt {
 What an emailed code is for. A code opens only the thing it was sent for.
 
 ```ts
-type EmailCodePurpose = "password_reset" | "email_change";
+type EmailCodePurpose = indexedAccess;
 ```
 
 ### `EmailCodePurposeEnum`
@@ -26734,6 +26793,14 @@ Zod enum for {@link EmailCodePurpose}.
 
 ```ts
 const EmailCodePurposeEnum: z.ZodType<EmailCodePurpose>;
+```
+
+### `IDENTITY_CHECK_ACTIONS`
+
+Every {@link IdentityCheckAction}.
+
+```ts
+const IDENTITY_CHECK_ACTIONS: "add_passkey" | "delete_passkey" | "change_email" | "clear_factors" | "add_totp" | "delete_totp" | "new_recovery_codes"[];
 ```
 
 ### `IdentityCheckAction`
@@ -26747,7 +26814,7 @@ enough, because it may be stolen.
 - `new_recovery_codes`: replacing all of theirs, which ends the old ones.
 
 ```ts
-type IdentityCheckAction = "add_passkey" | "delete_passkey" | "change_email" | "clear_factors" | "add_totp" | "delete_totp" | "new_recovery_codes";
+type IdentityCheckAction = indexedAccess;
 ```
 
 ### `IdentityCheckActionEnum`
@@ -26782,6 +26849,14 @@ interface KnownDeviceAttempt {
 }
 ```
 
+### `PASSKEY_CHALLENGE_PURPOSES`
+
+Every {@link PasskeyChallengePurpose}.
+
+```ts
+const PASSKEY_CHALLENGE_PURPOSES: "sign_in" | "register" | "identity_check" | "second_step"[];
+```
+
 ### `PasskeyChallengeAttempt`
 
 The challenge a passkey must sign, spent by the first answer to it, right or wrong.
@@ -26802,7 +26877,7 @@ interface PasskeyChallengeAttempt {
 What a passkey challenge is for. An answer to one opens nothing else.
 
 ```ts
-type PasskeyChallengePurpose = "sign_in" | "register" | "identity_check" | "second_step";
+type PasskeyChallengePurpose = indexedAccess;
 ```
 
 ### `PasskeyChallengePurposeEnum`
@@ -26813,13 +26888,29 @@ Zod enum for {@link PasskeyChallengePurpose}.
 const PasskeyChallengePurposeEnum: z.ZodType<PasskeyChallengePurpose>;
 ```
 
+### `SECOND_FACTOR_KINDS`
+
+Every {@link SecondFactorKind}.
+
+```ts
+const SECOND_FACTOR_KINDS: "totp" | "recovery_code" | "passkey"[];
+```
+
+### `SIGN_IN_FIRST_STEPS`
+
+Every {@link SignInFirstStep}.
+
+```ts
+const SIGN_IN_FIRST_STEPS: "password" | "invite"[];
+```
+
 ### `SecondFactorKind`
 
 What can finish a sign-in or a password reset that a password, or an emailed
 code, only began. The `methods` of a `SECOND_FACTOR_REQUIRED` answer.
 
 ```ts
-type SecondFactorKind = "totp" | "recovery_code" | "passkey";
+type SecondFactorKind = indexedAccess;
 ```
 
 ### `SecondFactorKindEnum`
@@ -26849,7 +26940,7 @@ How a half-finished sign-in was begun. An `invite` just made the account, so
 its person may set up a first factor without a code from an admin.
 
 ```ts
-type SignInFirstStep = "password" | "invite";
+type SignInFirstStep = indexedAccess;
 ```
 
 ### `SignInFirstStepEnum`
@@ -37081,6 +37172,14 @@ Whether a credit-note row is a line (every row but the four dividers).
 
 ## `@cfs/core/schemas/session`
 
+### `SESSION_METHODS`
+
+Every {@link SessionMethod}.
+
+```ts
+const SESSION_METHODS: "password" | "passkey" | "totp" | "recovery_code"[];
+```
+
 ### `Session`
 
 Full session document schema (Firestore document shape).
@@ -37106,7 +37205,7 @@ it is that step's (`totp`, `recovery_code`, or `passkey`). Closed: a way to sign
 in is added here with the code that writes it.
 
 ```ts
-type SessionMethod = "password" | "passkey" | "totp" | "recovery_code";
+type SessionMethod = indexedAccess;
 ```
 
 ### `SessionMethodEnum`
@@ -39501,7 +39600,7 @@ interface TotpFactor {
   last_step: number;
   recovery_codes: StoredRecoveryCode[];
   code_tries: typeLiteral | null;
-  failures_in_a_row: number;
+  failure_count: number;
 }
 ```
 
@@ -42206,11 +42305,10 @@ type AccessControlEventMsg = indexedAccess;
 ### `AuthFactorChange`
 
 What `auth_factor_changed` changed. `passkeys_deleted` is all of them at once,
-by the person's own password change or reset. `setup_code_issued`: an admin gave
-them a code to set up their first factor.
+by the person's own password change or reset.
 
 ```ts
-type AuthFactorChange = "passkey_added" | "passkey_deleted" | "passkeys_deleted" | "factors_cleared" | "totp_added" | "totp_deleted" | "recovery_codes_replaced" | "recovery_code_used" | "setup_code_issued";
+type AuthFactorChange = indexedAccess;
 ```
 
 ### `AuthRefusedReason`
@@ -42222,12 +42320,10 @@ Why `auth_refused` refused. Lower case of the error code the person got.
 - `challenge_expired`: the challenge is spent, too old, or for something else.
 - `shared_login`: a login several people use asked for a passkey.
 - `second_factor_required`: the first step was right, and there must be a second.
-- `factor_setup_required`: staff with no second factor. With `mode: "report"` it
-  was let through, and is only counted.
 - `factor_locked`: too many wrong codes in a row. An admin has to clear it.
 
 ```ts
-type AuthRefusedReason = "no_account" | "wrong_password" | "code_wrong" | "code_expired" | "password_breached" | "passkey_unknown" | "passkey_invalid" | "challenge_expired" | "identity_check_required" | "shared_login" | "second_factor_required" | "factor_setup_required" | "factor_locked";
+type AuthRefusedReason = indexedAccess;
 ```
 
 ### `BaseLogFields`
@@ -44436,6 +44532,14 @@ hash of the file's own content.
 - The `files.` Worker holds a copy of the private shapes
   (`api-cloudrun/infra/cloudflare-files/files-worker.js`), because Terraform
   uploads it without a build. An api-cloudrun test checks that they agree.
+
+### `Base64Url`
+
+Base64url without padding, as binary values are sent and stored. Never empty.
+
+```ts
+const Base64Url: z.ZodString;
+```
 
 ### `FILE_KINDS`
 

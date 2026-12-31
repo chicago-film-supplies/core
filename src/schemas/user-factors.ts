@@ -14,7 +14,7 @@ import { z } from "zod";
 import { chicagoInstant } from "./_datetime.ts";
 import { FirestoreId } from "./_uid.ts";
 import { FirestoreTimestamp, type FirestoreTimestampType, TimestampFields } from "./common.ts";
-import { Sha256Hex } from "./file-key.ts";
+import { Base64Url, Sha256Hex } from "./file-key.ts";
 
 /** Recovery codes a person holds at a time. */
 export const RECOVERY_CODE_COUNT = 10;
@@ -36,13 +36,10 @@ export interface EncryptedSecret {
   key_id: string;
 }
 
-const base64Url = (length: number) =>
-  z.string().length(length).regex(/^[A-Za-z0-9_-]+$/, "Must be base64url").meta({ pii: "redact" });
-
 /** Zod schema for {@link EncryptedSecret}. */
 export const EncryptedSecretSchema: z.ZodType<EncryptedSecret> = z.strictObject({
-  ciphertext: base64Url(48),
-  iv: base64Url(16),
+  ciphertext: Base64Url.length(48).meta({ pii: "redact" }),
+  iv: Base64Url.length(16).meta({ pii: "redact" }),
   key_id: z.string().regex(/^[A-Za-z0-9_-]+$/, "Must be a key id"),
 });
 
@@ -71,7 +68,7 @@ export interface TotpFactor {
    */
   code_tries: { attempt_count: number; first_attempt_at: number } | null;
   /** Wrong codes since the last right one, up to {@link SECOND_FACTOR_MAX_FAILURES}. No window clears it. */
-  failures_in_a_row: number;
+  failure_count: number;
 }
 
 /** Full Firestore document for one person's factors. */
@@ -109,7 +106,7 @@ export const UserFactorsSchema: z.ZodType<UserFactors> = z.strictObject({
       attempt_count: z.int().min(1),
       first_attempt_at: z.int().min(0),
     }).nullable(),
-    failures_in_a_row: z.int().min(0).max(SECOND_FACTOR_MAX_FAILURES),
+    failure_count: z.int().min(0).max(SECOND_FACTOR_MAX_FAILURES),
   }).nullable(),
   setup_code: z.strictObject({
     code_hash: CodeHash,

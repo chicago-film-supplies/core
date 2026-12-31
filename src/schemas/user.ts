@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { FirestoreId, RoleId } from "./_uid.ts";
 import { chicagoInstant } from "./_datetime.ts";
+import { Base64Url } from "./file-key.ts";
 import { type ActorKind, ActorKindEnum } from "./activity.ts";
 import {
   Email,
@@ -310,8 +311,7 @@ export const UserSchema: z.ZodType<User> = z.strictObject({
   kind: ActorKindEnum.meta({ pii: "none", column: true, label: "Kind" }),
   github_login: z.string().regex(GITHUB_LOGIN, "Must be a GitHub username").optional().meta({ pii: "mask" }),
   // At most 64 bytes (WebAuthn), at least 16.
-  webauthn_user_id: z.string().regex(/^[A-Za-z0-9_-]+$/, "Must be base64url").min(22).max(86).optional()
-    .meta({ pii: "redact" }),
+  webauthn_user_id: Base64Url.min(22).max(86).optional().meta({ pii: "redact" }),
   shared: z.boolean().optional(),
   uid_contact: FirestoreId.nullable().optional(),
   // Role IDS, not free strings — retyped in core#59 so a schema-identity walk

@@ -12,76 +12,59 @@
  * deletion lags, so a reader checks `expiresAt` itself.
  */
 import { z } from "zod";
+import {
+  EMAIL_CODE_PURPOSES,
+  type EmailCodePurpose,
+  IDENTITY_CHECK_ACTIONS,
+  type IdentityCheckAction,
+  SECOND_FACTOR_KINDS,
+  type SecondFactorKind,
+} from "./_auth-lists.ts";
 import { Email, FirestoreTimestamp, type FirestoreTimestampType } from "./common.ts";
-import { Sha256Hex } from "./file-key.ts";
+import { Base64Url, Sha256Hex } from "./file-key.ts";
 import { type EncryptedSecret, EncryptedSecretSchema } from "./user-factors.ts";
+
+export {
+  EMAIL_CODE_PURPOSES,
+  type EmailCodePurpose,
+  IDENTITY_CHECK_ACTIONS,
+  type IdentityCheckAction,
+  SECOND_FACTOR_KINDS,
+  type SecondFactorKind,
+} from "./_auth-lists.ts";
 
 /** Wrong codes allowed before an emailed code is spent. */
 export const EMAIL_CODE_MAX_TRIES = 5;
 
-/** What an emailed code is for. A code opens only the thing it was sent for. */
-export type EmailCodePurpose = "password_reset" | "email_change";
-
 /** Zod enum for {@link EmailCodePurpose}. */
-export const EmailCodePurposeEnum: z.ZodType<EmailCodePurpose> = z.enum(["password_reset", "email_change"]);
+export const EmailCodePurposeEnum: z.ZodType<EmailCodePurpose> = z.enum(EMAIL_CODE_PURPOSES);
+
+/** Every {@link PasskeyChallengePurpose}. */
+export const PASSKEY_CHALLENGE_PURPOSES = ["sign_in", "register", "identity_check", "second_step"] as const;
 
 /** What a passkey challenge is for. An answer to one opens nothing else. */
-export type PasskeyChallengePurpose = "sign_in" | "register" | "identity_check" | "second_step";
+export type PasskeyChallengePurpose = typeof PASSKEY_CHALLENGE_PURPOSES[number];
 
 /** Zod enum for {@link PasskeyChallengePurpose}. */
-export const PasskeyChallengePurposeEnum: z.ZodType<PasskeyChallengePurpose> = z.enum([
-  "sign_in",
-  "register",
-  "identity_check",
-  "second_step",
-]);
-
-/**
- * What can finish a sign-in or a password reset that a password, or an emailed
- * code, only began. The `methods` of a `SECOND_FACTOR_REQUIRED` answer.
- */
-export type SecondFactorKind = "totp" | "recovery_code" | "passkey";
+export const PasskeyChallengePurposeEnum: z.ZodType<PasskeyChallengePurpose> = z.enum(PASSKEY_CHALLENGE_PURPOSES);
 
 /** Zod enum for {@link SecondFactorKind}. */
-export const SecondFactorKindEnum: z.ZodType<SecondFactorKind> = z.enum(["totp", "recovery_code", "passkey"]);
+export const SecondFactorKindEnum: z.ZodType<SecondFactorKind> = z.enum(SECOND_FACTOR_KINDS);
+
+/** Every {@link SignInFirstStep}. */
+export const SIGN_IN_FIRST_STEPS = ["password", "invite"] as const;
 
 /**
  * How a half-finished sign-in was begun. An `invite` just made the account, so
  * its person may set up a first factor without a code from an admin.
  */
-export type SignInFirstStep = "password" | "invite";
+export type SignInFirstStep = typeof SIGN_IN_FIRST_STEPS[number];
 
 /** Zod enum for {@link SignInFirstStep}. */
-export const SignInFirstStepEnum: z.ZodType<SignInFirstStep> = z.enum(["password", "invite"]);
-
-/**
- * What a signed-in person must prove who they are to do. A session alone is not
- * enough, because it may be stolen.
- *
- * - `change_email`: their OWN email. From a new address the password can be reset.
- * - `clear_factors`: another person's passkeys and authenticator app, by an admin.
- * - `add_totp`, `delete_totp`: turning their own authenticator app on and off.
- * - `new_recovery_codes`: replacing all of theirs, which ends the old ones.
- */
-export type IdentityCheckAction =
-  | "add_passkey"
-  | "delete_passkey"
-  | "change_email"
-  | "clear_factors"
-  | "add_totp"
-  | "delete_totp"
-  | "new_recovery_codes";
+export const SignInFirstStepEnum: z.ZodType<SignInFirstStep> = z.enum(SIGN_IN_FIRST_STEPS);
 
 /** Zod enum for {@link IdentityCheckAction}. */
-export const IdentityCheckActionEnum: z.ZodType<IdentityCheckAction> = z.enum([
-  "add_passkey",
-  "delete_passkey",
-  "change_email",
-  "clear_factors",
-  "add_totp",
-  "delete_totp",
-  "new_recovery_codes",
-]);
+export const IdentityCheckActionEnum: z.ZodType<IdentityCheckAction> = z.enum(IDENTITY_CHECK_ACTIONS);
 
 /** What every kind of attempt holds. */
 interface AuthAttemptBase {
@@ -204,7 +187,7 @@ export const AuthAttemptSchema: z.ZodType<AuthAttempt> = z.discriminatedUnion("k
     kind: z.literal("passkey_challenge"),
     purpose: PasskeyChallengePurposeEnum,
     user_id: baseFields.user_id.nullable(),
-    challenge: z.string().regex(/^[A-Za-z0-9_-]+$/, "Must be base64url").meta({ pii: "redact" }),
+    challenge: Base64Url.meta({ pii: "redact" }),
     rp_id: z.string().min(1),
     origin: z.string().regex(/^https?:\/\/[^\s/?#]+$/, "Must be an origin, with no path"),
   }).superRefine((attempt, ctx) => {

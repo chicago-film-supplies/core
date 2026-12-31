@@ -2642,6 +2642,12 @@
         },
         {
           "kind": "variable",
+          "name": "EMAIL_CODE_PURPOSES",
+          "declaration": "const EMAIL_CODE_PURPOSES: \"password_reset\" | \"email_change\"[];",
+          "doc": "Every {@link EmailCodePurpose}."
+        },
+        {
+          "kind": "variable",
           "name": "EXCHANGE_DISPOSITIONS",
           "declaration": "const EXCHANGE_DISPOSITIONS: \"same_trip\" | \"send_now\"[];",
           "doc": "What happens to the unit an exchange line is going out against."
@@ -2661,7 +2667,7 @@
         {
           "kind": "typeAlias",
           "name": "EmailCodePurpose",
-          "declaration": "type EmailCodePurpose = \"password_reset\" | \"email_change\";",
+          "declaration": "type EmailCodePurpose = indexedAccess;",
           "doc": "What an emailed code is for. A code opens only the thing it was sent for."
         },
         {
@@ -3680,6 +3686,12 @@
         },
         {
           "kind": "variable",
+          "name": "IDENTITY_CHECK_ACTIONS",
+          "declaration": "const IDENTITY_CHECK_ACTIONS: \"add_passkey\" | \"delete_passkey\" | \"change_email\" | \"clear_factors\" | \"add_totp\" | \"delete_totp\" | \"new_recovery_codes\"[];",
+          "doc": "Every {@link IdentityCheckAction}."
+        },
+        {
+          "kind": "variable",
           "name": "IMAGE_BACKGROUNDS",
           "declaration": "const IMAGE_BACKGROUNDS: \"auto\" | \"light\" | \"dark\"[];",
           "doc": "The backdrop a cutout is shown on."
@@ -3807,7 +3819,7 @@
         {
           "kind": "typeAlias",
           "name": "IdentityCheckAction",
-          "declaration": "type IdentityCheckAction = \"add_passkey\" | \"delete_passkey\" | \"change_email\" | \"clear_factors\" | \"add_totp\" | \"delete_totp\" | \"new_recovery_codes\";",
+          "declaration": "type IdentityCheckAction = indexedAccess;",
           "doc": "What a signed-in person must prove who they are to do. A session alone is not\nenough, because it may be stolen.\n\n- `change_email`: their OWN email. From a new address the password can be reset.\n- `clear_factors`: another person's passkeys and authenticator app, by an admin.\n- `add_totp`, `delete_totp`: turning their own authenticator app on and off.\n- `new_recovery_codes`: replacing all of theirs, which ends the old ones."
         },
         {
@@ -3832,7 +3844,7 @@
           "kind": "interface",
           "name": "IdentityCheckInputType",
           "declaration": "interface IdentityCheckInputType {\n  action: IdentityCheckAction;\n  password?: string;\n  response?: PasskeyAuthenticationResponse;\n  code?: string;\n  recovery_code?: string;\n}",
-          "doc": "Input to POST /auth/identity-check: the action it is for, and exactly one proof.\nThe answer sets a cookie that is good for that one action."
+          "doc": "Input to POST /auth/identity-check: the action it is for, and exactly one proof.\nThe answer sets a cookie that is good for that one action.\n\nFlat, where {@link SecondStepInputType} is a union on `kind`: the manager already\nsends `password` and `response` with no `kind`, so each proof has its own key."
         },
         {
           "kind": "typeAlias",
@@ -5780,6 +5792,12 @@
         },
         {
           "kind": "variable",
+          "name": "PASSKEY_CHALLENGE_PURPOSES",
+          "declaration": "const PASSKEY_CHALLENGE_PURPOSES: \"sign_in\" | \"register\" | \"identity_check\" | \"second_step\"[];",
+          "doc": "Every {@link PasskeyChallengePurpose}."
+        },
+        {
+          "kind": "variable",
           "name": "PERMISSIONS",
           "declaration": "const PERMISSIONS: \"orders.create\" | \"orders.read\" | \"orders.update\" | \"orders.delete\" | \"orders.search\" | \"orders.checkout\" | \"orders.return\" | \"products.create\" | \"products.read\" | \"products.update\" | \"products.delete\" | \"products.search\" | \"webshopProducts.read\" | \"webshopProducts.search\" | \"contacts.create\" | \"contacts.read\" | \"contacts.update\" | \"contacts.delete\" | \"contacts.search\" | \"organizations.create\" | \"organizations.read\" | \"organizations.update\" | \"organizations.delete\" | \"organizations.search\" | \"transactions.create\" | \"transactions.read\" | \"transactions.update\" | \"transactions.delete\" | \"invoices.create\" | \"invoices.read\" | \"invoices.update\" | \"invoices.delete\" | \"invoices.void\" | \"invoices.search\" | \"settlements.create\" | \"settlements.read\" | \"settlements.reverse\" | \"creditNotes.create\" | \"creditNotes.read\" | \"creditNotes.update\" | \"creditNotes.void\" | \"creditNotes.search\" | \"quotes.create\" | \"quotes.read\" | \"quotes.update\" | \"quotes.delete\" | \"statements.create\" | \"statements.read\" | \"statements.update\" | \"statements.delete\" | \"locations.create\" | \"locations.read\" | \"locations.update\" | \"locations.delete\" | \"locations.search\" | \"locationTypes.create\" | \"locationTypes.read\" | \"locationTypes.update\" | \"locationTypes.delete\" | \"departmentTypes.create\" | \"departmentTypes.read\" | \"departmentTypes.update\" | \"departmentTypes.delete\" | \"nameSynonyms.create\" | \"nameSynonyms.read\" | \"nameSynonyms.update\" | \"nameSynonyms.delete\" | \"stores.create\" | \"stores.read\" | \"stores.update\" | \"stores.delete\" | \"stores.search\" | \"taxCodes.create\" | \"taxCodes.read\" | \"taxCodes.update\" | \"taxRates.create\" | \"taxRates.read\" | \"taxRates.update\" | \"taxClasses.create\" | \"taxClasses.read\" | \"taxClasses.update\" | \"priceFormulas.create\" | \"priceFormulas.read\" | \"priceFormulas.update\" | \"suppliers.create\" | \"suppliers.read\" | \"suppliers.update\" | \"suppliers.delete\" | \"suppliers.search\" | \"tags.create\" | \"tags.read\" | \"tags.update\" | \"tags.delete\" | \"tags.search\" | \"trackingCategories.create\" | \"trackingCategories.read\" | \"trackingCategories.update\" | \"trackingCategories.delete\" | \"trackingCategories.search\" | \"holidays.create\" | \"holidays.read\" | \"holidays.update\" | \"holidays.delete\" | \"billingSettings.update\" | \"templates.create\" | \"templates.read\" | \"templates.search\" | \"templates.propose\" | \"templates.release\" | \"templates.merge\" | \"templates.rollback\" | \"templates.blessGolden\" | \"templates.archive\" | \"lists.create\" | \"lists.read\" | \"lists.update\" | \"lists.delete\" | \"cards.create\" | \"cards.read\" | \"cards.update\" | \"cards.delete\" | \"cards.search\" | \"recurrences.create\" | \"recurrences.read\" | \"recurrences.update\" | \"recurrences.delete\" | \"bookings.read\" | \"bookings.search\" | \"bookings.update\" | \"chartOfAccounts.read\" | \"chartOfAccounts.search\" | \"chartOfAccounts.update\" | \"dateHelpers.read\" | \"destinations.read\" | \"destinations.search\" | \"destinations.update\" | \"ledgers.read\" | \"fulfillment.read\" | \"fulfillment.search\" | \"fulfillment.update\" | \"fulfillment.reset\" | \"outOfService.create\" | \"outOfService.read\" | \"outOfService.update\" | \"outOfService.delete\" | \"outOfService.search\" | \"purchases.create\" | \"purchases.read\" | \"purchases.search\" | \"purchases.update\" | \"purchases.delete\" | \"bills.create\" | \"bills.read\" | \"bills.update\" | \"bills.delete\" | \"bills.void\" | \"bills.search\" | \"supplierCredits.create\" | \"supplierCredits.read\" | \"supplierCredits.update\" | \"supplierCredits.void\" | \"supplierCredits.search\" | \"receipts.read\" | \"receipts.search\" | \"receipts.update\" | \"receipts.reset\" | \"stockSummaries.read\" | \"typesenseSync.read\" | \"units.create\" | \"units.read\" | \"units.update\" | \"units.activate\" | \"users.read\" | \"users.update\" | \"users.delete\" | \"users.invite\" | \"users.search\" | \"users.clearFactors\" | \"roles.create\" | \"roles.read\" | \"roles.update\" | \"roles.delete\" | \"roleGrants.read\" | \"roleGrants.create\" | \"roleGrants.delete\" | \"threads.create\" | \"threads.read\" | \"threads.update\" | \"threads.search\" | \"comments.create\" | \"comments.read\" | \"comments.update\" | \"comments.delete\" | \"comments.moderate\" | \"comments.search\" | \"comments.react\" | \"files.create\" | \"files.read\" | \"files.update\" | \"files.delete\" | \"files.purge\" | \"uploads.sign\" | \"activities.read\" | \"reports.read\" | \"reports.readFinancial\" | \"alerts.read\" | \"alerts.readSystem\" | \"alerts.update\" | \"xero.read\" | \"admin.reindex\" | \"admin.validate\" | \"admin.sync\" | \"admin.previewRole\" | \"activities.create\" | \"bookings.delete\" | \"cacheGeocodes.update\" | \"counters.allocate\" | \"destinations.delete\" | \"feedEntries.create\" | \"feedEntries.update\" | \"ledgers.update\" | \"orderDocuments.update\" | \"settings.read\" | \"stock.update\" | \"templates.publish\" | \"threads.delete\" | \"typesenseSync.update\" | \"webhooks.update\" | \"webshopProducts.update\" | \"xeroSync.update\" | \"credentials.signIn\" | \"credentials.use\" | \"credentials.refresh\" | \"calendar.push\" | \"devReplica.push\" | \"email.send\" | \"fileStorage.push\" | \"mail.process\" | \"xero.push\"[];",
           "doc": "The full catalog of permissions. Adding a new route? Add its permission here first."
@@ -5937,7 +5955,7 @@
         {
           "kind": "typeAlias",
           "name": "PasskeyChallengePurpose",
-          "declaration": "type PasskeyChallengePurpose = \"sign_in\" | \"register\" | \"identity_check\" | \"second_step\";",
+          "declaration": "type PasskeyChallengePurpose = indexedAccess;",
           "doc": "What a passkey challenge is for. An answer to one opens nothing else."
         },
         {
@@ -7544,6 +7562,12 @@
         },
         {
           "kind": "variable",
+          "name": "SECOND_FACTOR_KINDS",
+          "declaration": "const SECOND_FACTOR_KINDS: \"totp\" | \"recovery_code\" | \"passkey\"[];",
+          "doc": "Every {@link SecondFactorKind}."
+        },
+        {
+          "kind": "variable",
           "name": "SECOND_FACTOR_MAX_FAILURES",
           "declaration": "const SECOND_FACTOR_MAX_FAILURES: 100;",
           "doc": "Wrong app and recovery codes in a row before only an admin can help."
@@ -7559,6 +7583,12 @@
           "name": "SERIAL_CHANGE_REASONS",
           "declaration": "const SERIAL_CHANGE_REASONS: \"initial\" | \"replaced\" | \"corrected\" | \"subrented\"[];",
           "doc": "Why a history entry (a spell) opened on a number.\n\n- `initial` — the first spell of a CFS-owned unit on the number (a create, a\n  conversion, an ownership movement, or a later bulk paste).\n- `replaced` — a different physical unit took over the number.\n- `corrected` — the previous entry was mis-typed; the unit did not change.\n- `subrented` — a `subrent_in` brought a supplier's unit in on the number:\n  every entry a subrent opens takes it, whether the number was fresh, vacant,\n  or is the same device coming back. Like `replaced` it starts a new PHYSICAL\n  unit (`serialAt`). It says why the spell opened, never whose the unit is —\n  that is the entry's `supplier`, which a `corrected` entry on a vendor unit\n  carries forward.\n\nAdding a member widens a stored enum, so readers ship before any writer."
+        },
+        {
+          "kind": "variable",
+          "name": "SESSION_METHODS",
+          "declaration": "const SESSION_METHODS: \"password\" | \"passkey\" | \"totp\" | \"recovery_code\"[];",
+          "doc": "Every {@link SessionMethod}."
         },
         {
           "kind": "variable",
@@ -7610,6 +7640,12 @@
         },
         {
           "kind": "variable",
+          "name": "SIGN_IN_FIRST_STEPS",
+          "declaration": "const SIGN_IN_FIRST_STEPS: \"password\" | \"invite\"[];",
+          "doc": "Every {@link SignInFirstStep}."
+        },
+        {
+          "kind": "variable",
           "name": "STATEMENT_FORMATS",
           "declaration": "const STATEMENT_FORMATS: \"open_item\" | \"balance_forward\"[];",
           "doc": "How a statement presents the account.\n\n🔴 **Storage is OPEN-ITEM; balance-forward is a RENDERING.** Both formats read\nthe same lines — the difference is whether the document leads with an opening\nbalance and a running column, or lists the outstanding items. A `param` on one\ntemplate family, never two families.\n\n⚠️ **The balance-forward presentation must not imply a posting policy.**\nHistorically it implies FIFO application — Oracle's wording is that payments\n*\"are not matched to bills… implicitly relieve a customer's oldest debt\"* — and\nCFS does not work that way: every settlement names its `uid_invoice`\nexplicitly. {@link StatementLine.balance_cents} is therefore arithmetic over\ndated events and nothing more. A template must not caption it as an\napplication order."
@@ -7647,7 +7683,7 @@
         {
           "kind": "typeAlias",
           "name": "SecondFactorKind",
-          "declaration": "type SecondFactorKind = \"totp\" | \"recovery_code\" | \"passkey\";",
+          "declaration": "type SecondFactorKind = indexedAccess;",
           "doc": "What can finish a sign-in or a password reset that a password, or an emailed\ncode, only began. The `methods` of a `SECOND_FACTOR_REQUIRED` answer."
         },
         {
@@ -7701,7 +7737,7 @@
         {
           "kind": "typeAlias",
           "name": "SessionMethod",
-          "declaration": "type SessionMethod = \"password\" | \"passkey\" | \"totp\" | \"recovery_code\";",
+          "declaration": "type SessionMethod = indexedAccess;",
           "doc": "What finished the sign-in. `password` means a password ALONE: with a second step\nit is that step's (`totp`, `recovery_code`, or `passkey`). Closed: a way to sign\nin is added here with the code that writes it."
         },
         {
@@ -7971,7 +8007,7 @@
         {
           "kind": "typeAlias",
           "name": "SignInFirstStep",
-          "declaration": "type SignInFirstStep = \"password\" | \"invite\";",
+          "declaration": "type SignInFirstStep = indexedAccess;",
           "doc": "How a half-finished sign-in was begun. An `invite` just made the account, so\nits person may set up a first factor without a code from an admin."
         },
         {
@@ -8751,7 +8787,7 @@
         {
           "kind": "interface",
           "name": "TotpFactor",
-          "declaration": "interface TotpFactor {\n  secret: EncryptedSecret;\n  added_at: FirestoreTimestampType;\n  last_step: number;\n  recovery_codes: StoredRecoveryCode[];\n  code_tries: typeLiteral | null;\n  failures_in_a_row: number;\n}",
+          "declaration": "interface TotpFactor {\n  secret: EncryptedSecret;\n  added_at: FirestoreTimestampType;\n  last_step: number;\n  recovery_codes: StoredRecoveryCode[];\n  code_tries: typeLiteral | null;\n  failure_count: number;\n}",
           "doc": "A working authenticator app."
         },
         {
@@ -13339,6 +13375,12 @@
           "doc": "Wrong codes allowed before an emailed code is spent."
         },
         {
+          "kind": "variable",
+          "name": "EMAIL_CODE_PURPOSES",
+          "declaration": "const EMAIL_CODE_PURPOSES: \"password_reset\" | \"email_change\"[];",
+          "doc": "Every {@link EmailCodePurpose}."
+        },
+        {
           "kind": "interface",
           "name": "EmailCodeAttempt",
           "declaration": "interface EmailCodeAttempt {\n  kind: \"email_code\";\n  purpose: EmailCodePurpose;\n  email: string;\n  code_hash: string;\n  wrong_tries: number;\n}",
@@ -13347,7 +13389,7 @@
         {
           "kind": "typeAlias",
           "name": "EmailCodePurpose",
-          "declaration": "type EmailCodePurpose = \"password_reset\" | \"email_change\";",
+          "declaration": "type EmailCodePurpose = indexedAccess;",
           "doc": "What an emailed code is for. A code opens only the thing it was sent for."
         },
         {
@@ -13357,9 +13399,15 @@
           "doc": "Zod enum for {@link EmailCodePurpose}."
         },
         {
+          "kind": "variable",
+          "name": "IDENTITY_CHECK_ACTIONS",
+          "declaration": "const IDENTITY_CHECK_ACTIONS: \"add_passkey\" | \"delete_passkey\" | \"change_email\" | \"clear_factors\" | \"add_totp\" | \"delete_totp\" | \"new_recovery_codes\"[];",
+          "doc": "Every {@link IdentityCheckAction}."
+        },
+        {
           "kind": "typeAlias",
           "name": "IdentityCheckAction",
-          "declaration": "type IdentityCheckAction = \"add_passkey\" | \"delete_passkey\" | \"change_email\" | \"clear_factors\" | \"add_totp\" | \"delete_totp\" | \"new_recovery_codes\";",
+          "declaration": "type IdentityCheckAction = indexedAccess;",
           "doc": "What a signed-in person must prove who they are to do. A session alone is not\nenough, because it may be stolen.\n\n- `change_email`: their OWN email. From a new address the password can be reset.\n- `clear_factors`: another person's passkeys and authenticator app, by an admin.\n- `add_totp`, `delete_totp`: turning their own authenticator app on and off.\n- `new_recovery_codes`: replacing all of theirs, which ends the old ones."
         },
         {
@@ -13381,6 +13429,12 @@
           "doc": "A browser this person has signed in from before. It counts its own password\ntries, so a stranger who uses up the account's tries does not block the owner.\nIt never replaces the password."
         },
         {
+          "kind": "variable",
+          "name": "PASSKEY_CHALLENGE_PURPOSES",
+          "declaration": "const PASSKEY_CHALLENGE_PURPOSES: \"sign_in\" | \"register\" | \"identity_check\" | \"second_step\"[];",
+          "doc": "Every {@link PasskeyChallengePurpose}."
+        },
+        {
           "kind": "interface",
           "name": "PasskeyChallengeAttempt",
           "declaration": "interface PasskeyChallengeAttempt {\n  kind: \"passkey_challenge\";\n  purpose: PasskeyChallengePurpose;\n  user_id: string | null;\n  challenge: string;\n  rp_id: string;\n  origin: string;\n}",
@@ -13389,7 +13443,7 @@
         {
           "kind": "typeAlias",
           "name": "PasskeyChallengePurpose",
-          "declaration": "type PasskeyChallengePurpose = \"sign_in\" | \"register\" | \"identity_check\" | \"second_step\";",
+          "declaration": "type PasskeyChallengePurpose = indexedAccess;",
           "doc": "What a passkey challenge is for. An answer to one opens nothing else."
         },
         {
@@ -13399,9 +13453,21 @@
           "doc": "Zod enum for {@link PasskeyChallengePurpose}."
         },
         {
+          "kind": "variable",
+          "name": "SECOND_FACTOR_KINDS",
+          "declaration": "const SECOND_FACTOR_KINDS: \"totp\" | \"recovery_code\" | \"passkey\"[];",
+          "doc": "Every {@link SecondFactorKind}."
+        },
+        {
+          "kind": "variable",
+          "name": "SIGN_IN_FIRST_STEPS",
+          "declaration": "const SIGN_IN_FIRST_STEPS: \"password\" | \"invite\"[];",
+          "doc": "Every {@link SignInFirstStep}."
+        },
+        {
           "kind": "typeAlias",
           "name": "SecondFactorKind",
-          "declaration": "type SecondFactorKind = \"totp\" | \"recovery_code\" | \"passkey\";",
+          "declaration": "type SecondFactorKind = indexedAccess;",
           "doc": "What can finish a sign-in or a password reset that a password, or an emailed\ncode, only began. The `methods` of a `SECOND_FACTOR_REQUIRED` answer."
         },
         {
@@ -13419,7 +13485,7 @@
         {
           "kind": "typeAlias",
           "name": "SignInFirstStep",
-          "declaration": "type SignInFirstStep = \"password\" | \"invite\";",
+          "declaration": "type SignInFirstStep = indexedAccess;",
           "doc": "How a half-finished sign-in was begun. An `invite` just made the account, so\nits person may set up a first factor without a code from an admin."
         },
         {
@@ -18257,6 +18323,12 @@
       "moduleDoc": "",
       "symbols": [
         {
+          "kind": "variable",
+          "name": "SESSION_METHODS",
+          "declaration": "const SESSION_METHODS: \"password\" | \"passkey\" | \"totp\" | \"recovery_code\"[];",
+          "doc": "Every {@link SessionMethod}."
+        },
+        {
           "kind": "interface",
           "name": "Session",
           "declaration": "interface Session {\n  uid: string;\n  user_id: string;\n  anonymous: boolean;\n  expiresAt: FirestoreTimestampType;\n  created_at: number;\n  user_agent: string;\n  method?: SessionMethod;\n  preview_role?: string;\n}",
@@ -18265,7 +18337,7 @@
         {
           "kind": "typeAlias",
           "name": "SessionMethod",
-          "declaration": "type SessionMethod = \"password\" | \"passkey\" | \"totp\" | \"recovery_code\";",
+          "declaration": "type SessionMethod = indexedAccess;",
           "doc": "What finished the sign-in. `password` means a password ALONE: with a second step\nit is that step's (`totp`, `recovery_code`, or `passkey`). Closed: a way to sign\nin is added here with the code that writes it."
         },
         {
@@ -19407,7 +19479,7 @@
         {
           "kind": "interface",
           "name": "TotpFactor",
-          "declaration": "interface TotpFactor {\n  secret: EncryptedSecret;\n  added_at: FirestoreTimestampType;\n  last_step: number;\n  recovery_codes: StoredRecoveryCode[];\n  code_tries: typeLiteral | null;\n  failures_in_a_row: number;\n}",
+          "declaration": "interface TotpFactor {\n  secret: EncryptedSecret;\n  added_at: FirestoreTimestampType;\n  last_step: number;\n  recovery_codes: StoredRecoveryCode[];\n  code_tries: typeLiteral | null;\n  failure_count: number;\n}",
           "doc": "A working authenticator app."
         },
         {
@@ -20418,14 +20490,14 @@
         {
           "kind": "typeAlias",
           "name": "AuthFactorChange",
-          "declaration": "type AuthFactorChange = \"passkey_added\" | \"passkey_deleted\" | \"passkeys_deleted\" | \"factors_cleared\" | \"totp_added\" | \"totp_deleted\" | \"recovery_codes_replaced\" | \"recovery_code_used\" | \"setup_code_issued\";",
-          "doc": "What `auth_factor_changed` changed. `passkeys_deleted` is all of them at once,\nby the person's own password change or reset. `setup_code_issued`: an admin gave\nthem a code to set up their first factor."
+          "declaration": "type AuthFactorChange = indexedAccess;",
+          "doc": "What `auth_factor_changed` changed. `passkeys_deleted` is all of them at once,\nby the person's own password change or reset."
         },
         {
           "kind": "typeAlias",
           "name": "AuthRefusedReason",
-          "declaration": "type AuthRefusedReason = \"no_account\" | \"wrong_password\" | \"code_wrong\" | \"code_expired\" | \"password_breached\" | \"passkey_unknown\" | \"passkey_invalid\" | \"challenge_expired\" | \"identity_check_required\" | \"shared_login\" | \"second_factor_required\" | \"factor_setup_required\" | \"factor_locked\";",
-          "doc": "Why `auth_refused` refused. Lower case of the error code the person got.\n\n- `passkey_unknown`: we hold no such passkey, or its person may not sign in.\n- `passkey_invalid`: its answer did not verify (origin, id, signature, person).\n- `challenge_expired`: the challenge is spent, too old, or for something else.\n- `shared_login`: a login several people use asked for a passkey.\n- `second_factor_required`: the first step was right, and there must be a second.\n- `factor_setup_required`: staff with no second factor. With `mode: \"report\"` it\n  was let through, and is only counted.\n- `factor_locked`: too many wrong codes in a row. An admin has to clear it."
+          "declaration": "type AuthRefusedReason = indexedAccess;",
+          "doc": "Why `auth_refused` refused. Lower case of the error code the person got.\n\n- `passkey_unknown`: we hold no such passkey, or its person may not sign in.\n- `passkey_invalid`: its answer did not verify (origin, id, signature, person).\n- `challenge_expired`: the challenge is spent, too old, or for something else.\n- `shared_login`: a login several people use asked for a passkey.\n- `second_factor_required`: the first step was right, and there must be a second.\n- `factor_locked`: too many wrong codes in a row. An admin has to clear it."
         },
         {
           "kind": "interface",
@@ -21403,6 +21475,12 @@
       "entrypoint": "@cfs/core/schemas/file-key",
       "moduleDoc": "File keys — where a stored file sits in R2.\n\nA key is the whole reference to the bytes: a record stores it as `file_key`,\nthe API signs a link to it, and the bucket is listed by it. A key names its\nkind, and one of two things besides: the document that owns the file, or the\nhash of the file's own content.\n\n| Kind | Key | Audience |\n|---|---|---|\n| `quote` | `quotes/{order uid}/{uuid}.pdf` | private |\n| `invoice` | `invoices/{invoice uid}/{uuid}.pdf` | private |\n| `statement` | `statements/{uuid}.pdf` | private |\n| `packing_list` | `packing-lists/{order uid}/{uuid or sha256}.pdf` | private |\n| `golden_diff` | `golden-diffs/{uuid}.png` | private |\n| `upload` | `uploads/{sha256}.{pdf,jpg,png,webp,heic}` | private |\n| `image_original` | `image-originals/{sha256}.{jpg,png,webp,heic}` | private |\n| `image_cutout` | `image-cutouts/{sha256}.{png,webp}` | private |\n| `image_master` | `image-masters/{sha256}.webp` | private |\n| `image_public` | `images/{sha256}.webp` | public |\n\n- **Make a key with its builder, never by hand.** Each parses its own output.\n- **A content-addressed key names no owner.** Two records may name one object\n  (one PDF on two bills), so an object is deleted only when no record names\n  it. ⚠️ A packing list's sha256 is of what it was rendered FROM, not of its\n  bytes, so that kind is not content-addressed.\n- **A statement key carries no organization uid**, so a link to one does not\n  reveal who it is for.\n- **A public object is in another bucket**, behind `images.`; every private\n  one is behind `files.` and opens only through a signed link.\n- **Uuids and hashes are lowercase only.** R2 keys are case-sensitive and\n  `z.uuid()` is not, so one file could otherwise have two keys.\n- The `files.` Worker holds a copy of the private shapes\n  (`api-cloudrun/infra/cloudflare-files/files-worker.js`), because Terraform\n  uploads it without a build. An api-cloudrun test checks that they agree.",
       "symbols": [
+        {
+          "kind": "variable",
+          "name": "Base64Url",
+          "declaration": "const Base64Url: z.ZodString;",
+          "doc": "Base64url without padding, as binary values are sent and stored. Never empty."
+        },
         {
           "kind": "variable",
           "name": "FILE_KINDS",

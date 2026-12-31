@@ -42,6 +42,10 @@ export const RUNTIME_DENYLIST: ReadonlySet<string> = new Set([
   "code_hash",
   "otpauth_uri",
   "recovery_code",
+  "ciphertext",
+  "challenge",
+  "credential_id",
+  "webauthn_user_id",
   // Not in the dictionary: stored, each is an object whose own fields are tagged.
   "recovery_codes",
   "setup_code",

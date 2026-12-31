@@ -307,6 +307,7 @@ export type {
 } from "./zod-walk.ts";
 
 export {
+  SESSION_METHODS,
   SessionMethodEnum,
   SessionSchema,
   type Session,
@@ -316,10 +317,15 @@ export {
 export {
   AuthAttemptSchema,
   EMAIL_CODE_MAX_TRIES,
+  EMAIL_CODE_PURPOSES,
   EmailCodePurposeEnum,
+  IDENTITY_CHECK_ACTIONS,
   IdentityCheckActionEnum,
+  PASSKEY_CHALLENGE_PURPOSES,
   PasskeyChallengePurposeEnum,
+  SECOND_FACTOR_KINDS,
   SecondFactorKindEnum,
+  SIGN_IN_FIRST_STEPS,
   SignInFirstStepEnum,
   type AuthAttempt,
   type EmailCodeAttempt,

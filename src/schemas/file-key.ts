@@ -125,6 +125,9 @@ const lowercaseUuid = z.string().regex(
 /** A sha256 digest in lowercase hex: 64 characters. */
 export const Sha256Hex: z.ZodString = z.string().length(64).regex(/^[0-9a-f]{64}$/, "Must be a sha256 in lowercase hex");
 
+/** Base64url without padding, as binary values are sent and stored. Never empty. */
+export const Base64Url: z.ZodString = z.string().regex(/^[A-Za-z0-9_-]+$/, "Must be base64url");
+
 /** The validator for one kind: `{prefix}/…{name}.{ext}`. */
 function keyOf(kind: FileKind, ...name: z.core.$ZodTemplateLiteralPart[]): z.ZodType<string> {
   const { prefix, types } = FILE_KIND_CONTRACTS[kind];

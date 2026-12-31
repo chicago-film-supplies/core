@@ -254,6 +254,9 @@ export const ChangePasswordInput: z.ZodType<ChangePasswordInputType> = z.object(
 /**
  * Input to POST /auth/identity-check: the action it is for, and exactly one proof.
  * The answer sets a cookie that is good for that one action.
+ *
+ * Flat, where {@link SecondStepInputType} is a union on `kind`: the manager already
+ * sends `password` and `response` with no `kind`, so each proof has its own key.
  */
 export interface IdentityCheckInputType {
   action: IdentityCheckAction;
