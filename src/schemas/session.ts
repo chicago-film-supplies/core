@@ -12,6 +12,15 @@ import { FirestoreTimestamp, type FirestoreTimestampType } from "./common.ts";
 import { RoleId } from "./_uid.ts";
 
 /**
+ * How a session was signed in to. Closed: a way to sign in is added here with the
+ * code that writes it.
+ */
+export type SessionMethod = "password";
+
+/** Zod enum for {@link SessionMethod}. */
+export const SessionMethodEnum: z.ZodType<SessionMethod> = z.enum(["password"]);
+
+/**
  * Full session document schema (Firestore document shape).
  * Note: expiresAt kept in camelCase for Firestore TTL policy.
  */
@@ -23,6 +32,11 @@ export interface Session {
   expiresAt: FirestoreTimestampType;
   created_at: number;
   user_agent: string;
+  /**
+   * How the person signed in. Missing on an anonymous session, which nobody
+   * signed in to, and on one made before this field, which was by password.
+   */
+  method?: SessionMethod;
   /**
    * Name of the role the caller is currently previewing the app as.
    * When set, /auth/me resolves permissions, custom-token claims, and
@@ -42,6 +56,7 @@ export const SessionSchema: z.ZodType<Session> = z.strictObject({
   expiresAt: FirestoreTimestamp,
   created_at: z.number(),
   user_agent: z.string(),
+  method: SessionMethodEnum.optional(),
   // Same shape as `roles.name`, and it must STAY the same: this is matched
   // against a role id to resolve preview permissions. It carried its own
   // regex until core#59.

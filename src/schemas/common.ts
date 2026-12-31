@@ -543,6 +543,27 @@ export const EmailAddressInput: z.ZodType<string> = z
   .pipe(z.email("Must be a valid email address").min(5).max(254))
   .meta({ pii: "mask" });
 
+/**
+ * A NEW password, in every input that sets one: 8 to 100 printable ASCII
+ * characters with no spaces, so it can be typed the same way on any keyboard.
+ *
+ * 🔴 Never on an input that CHECKS a password ({@link CurrentPassword}):
+ * someone whose password is older than this rule could not sign in.
+ */
+export const NewPassword: z.ZodType<string> = z
+  .string()
+  .min(8, "Password must be at least 8 characters")
+  .max(100, "Password must be 100 characters or fewer")
+  .regex(/^[^ ]*$/, "Password cannot contain spaces")
+  .regex(/^[\x20-\x7e]*$/, "Password can only use unaccented letters, numbers and common symbols")
+  .meta({ pii: "redact" });
+
+/** A password being checked against the stored one. It takes anything but nothing. */
+export const CurrentPassword: z.ZodType<string> = z
+  .string()
+  .min(1, "Password is required")
+  .meta({ pii: "redact" });
+
 /** A list of {@link EmailAddressInput}, refusing two entries that are one address. */
 export const EmailListInput: z.ZodType<string[]> = z.array(EmailAddressInput).superRefine((emails, ctx) => {
   emails.forEach((email, i) => {

@@ -20,6 +20,7 @@ import {
   NamePartsFieldsInput,
   type NamePartsInput,
   NamePartsFieldsPartial,
+  NewPassword,
   type PartialNameParts,
   TimestampFields,
 } from "./common.ts";
@@ -97,6 +98,6 @@ export interface AcceptInviteInputType extends PartialNameParts {
 /** Input schema for POST /auth/accept-invite. */
 export const AcceptInviteInput: z.ZodType<AcceptInviteInputType> = z.object({
   token: z.string().min(1).meta({ pii: "redact" }),
-  password: z.string().min(8).max(128).meta({ pii: "redact" }),
+  password: NewPassword,
   ...NamePartsFieldsPartial,
 });

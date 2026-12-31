@@ -205,3 +205,22 @@ Deno.test("MSG_SCHEMA_REGISTRY: contains every per-msg arm", () => {
     assertEquals(actual.has(key), true, `Missing per-msg arm "${key}"`);
   }
 });
+
+Deno.test("sign-in records: the verdict, reason and purpose are closed, and no field holds an email or a code", () => {
+  const schema = LogMod.UserSessionEventLogRecordSchema;
+  const base = { level: "info", ts: "2026-12-31T00:00:00.000Z" };
+  const records = [
+    { ...base, msg: "auth_bot_check", verdict: "missing", mode: "report" },
+    { ...base, msg: "auth_refused", reason: "code_wrong", purpose: "password_reset", tries_left: 4, uid_user: "u1" },
+    { ...base, msg: "auth_code_started", purpose: "email_change", uid_user: "u1" },
+    { ...base, msg: "password_breach_check_failed" },
+    // Emitted by the API before these fields were declared.
+    { ...base, msg: "turnstile_verification_failed", reason: "no_verdict", attempt: 1 },
+  ];
+  for (const record of records) assert(schema.safeParse(record).success, record.msg);
+  assert(!schema.safeParse({ ...records[0], verdict: "maybe" }).success);
+  assert(!schema.safeParse({ ...records[1], reason: "NO_ACCOUNT" }).success);
+  assert(!schema.safeParse({ ...records[2], purpose: "sign_in" }).success);
+  const declared = Object.keys(getDef(unwrap(schema)).shape ?? {});
+  for (const name of ["email", "code", "token", "cookie", "password"]) assert(!declared.includes(name), name);
+});

@@ -16,6 +16,7 @@ import {
   NamePartsFieldsInput,
   type NamePartsInput,
   NamePartsFieldsPartial,
+  NewPassword,
   type PartialNameParts,
   TimestampFields,
 } from "./common.ts";
@@ -335,7 +336,7 @@ export interface CreateUserInputType extends NamePartsInput {
 export const CreateUserInput: z.ZodType<CreateUserInputType> = z.object({
   email: EmailAddressInput,
   ...NamePartsFieldsInput,
-  password: z.string().min(8).max(128).meta({ pii: "redact" }),
+  password: NewPassword,
   roles: z.array(z.string()).optional(),
   uid_contact: FirestoreId.nullable().optional(),
 });

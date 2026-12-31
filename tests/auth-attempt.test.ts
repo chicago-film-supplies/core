@@ -1,0 +1,76 @@
+import { assert, assertEquals } from "@std/assert";
+import { type AuthAttempt, AuthAttemptSchema, EMAIL_CODE_MAX_TRIES, schemas } from "../src/schemas/mod.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
+import { mockTimestamp } from "./helpers/timestamp.ts";
+
+const base = {
+  uid: "0123456789abcdef".repeat(4),
+  user_id: "testuser100000000000",
+  expiresAt: mockTimestamp,
+  created_at: 1700000000000,
+};
+
+const emailCode: AuthAttempt = {
+  ...base,
+  kind: "email_code",
+  purpose: "password_reset",
+  email: "jane@example.com",
+  code_hash: "$argon2id$v=19$m=16384,t=3,p=1$c2FsdHNhbHRzYWx0$dGFndGFndGFndGFndGFn",
+  wrong_tries: 0,
+};
+
+const knownDevice: AuthAttempt = { ...base, kind: "known_device", password_tries: null };
+
+/** Refused, and at exactly this path. */
+function refusedAt(input: unknown, path: string) {
+  const result = AuthAttemptSchema.safeParse(input);
+  assert(!result.success, `accepted, expected a refusal at ${path}`);
+  assertEquals(result.error.issues.map((i) => i.path.join(".")), [path]);
+}
+
+Deno.test("AuthAttemptSchema: both kinds parse, and an open window of password tries", () => {
+  const counting: AuthAttempt = { ...knownDevice, password_tries: { attempt_count: 2, first_attempt_at: 1700000000000 } };
+  for (const doc of [emailCode, { ...emailCode, purpose: "email_change" }, knownDevice, counting]) {
+    assertEquals(AuthAttemptSchema.parse(doc), doc);
+  }
+});
+
+Deno.test("AuthAttemptSchema: getTestDoc builds each kind", () => {
+  const now = { now: mockTimestamp };
+  assertEquals(getTestDoc(AuthAttemptSchema, { kind: "email_code" }, now).kind, "email_code");
+  assertEquals(getTestDoc(AuthAttemptSchema, { kind: "known_device" }, now).kind, "known_device");
+});
+
+Deno.test("AuthAttemptSchema: the id is a SHA-256 in hex, never the cookie's token", () => {
+  refusedAt({ ...emailCode, uid: "a".repeat(40) }, "uid");
+  refusedAt({ ...emailCode, uid: "Z".repeat(64) }, "uid");
+});
+
+Deno.test("AuthAttemptSchema: an attempt belongs to somebody", () => {
+  refusedAt({ ...emailCode, user_id: "" }, "user_id");
+  refusedAt({ ...knownDevice, user_id: "" }, "user_id");
+});
+
+Deno.test("AuthAttemptSchema: a code stored unhashed is refused", () => {
+  refusedAt({ ...emailCode, code_hash: "ABCDEFGH" }, "code_hash");
+});
+
+Deno.test("AuthAttemptSchema: a code takes five wrong tries and no sixth", () => {
+  assertEquals(EMAIL_CODE_MAX_TRIES, 5);
+  assert(AuthAttemptSchema.safeParse({ ...emailCode, wrong_tries: 5 }).success);
+  refusedAt({ ...emailCode, wrong_tries: 6 }, "wrong_tries");
+});
+
+Deno.test("AuthAttemptSchema: an unknown purpose or kind is refused", () => {
+  refusedAt({ ...emailCode, purpose: "sign_in" }, "purpose");
+  refusedAt({ ...knownDevice, kind: "sign_in" }, "kind");
+});
+
+Deno.test("AuthAttemptSchema: no kind carries another's fields, nor the code itself", () => {
+  refusedAt({ ...emailCode, code: "ABCDEFGH" }, "");
+  refusedAt({ ...knownDevice, code_hash: emailCode.code_hash }, "");
+});
+
+Deno.test("auth-attempts is registered, so a write to it is validated", () => {
+  assertEquals(schemas["auth-attempts"], AuthAttemptSchema);
+});

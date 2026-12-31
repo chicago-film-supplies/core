@@ -8,6 +8,7 @@
     "./schemas/propagation": "./src/schemas/propagation/mod.ts",
     "./schemas/testing": "./src/schemas/testing.ts",
     "./schemas/common": "./src/schemas/common.ts",
+    "./schemas/auth-attempt": "./src/schemas/auth-attempt.ts",
     "./schemas/booking": "./src/schemas/booking.ts",
     "./schemas/booking-inbound": "./src/schemas/booking-inbound.ts",
     "./schemas/custody": "./src/schemas/custody.ts",

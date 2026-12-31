@@ -79,3 +79,19 @@ Deno.test("SessionSchema rejects non-number created_at", () => {
   });
   assertEquals(result.success, false);
 });
+
+Deno.test("SessionSchema: `method` may be missing, and only a known way to sign in is accepted", () => {
+  const stored = {
+    uid: "a".repeat(64),
+    user_id: "testuser100000000000",
+    anonymous: false,
+    expiresAt: mockTimestamp,
+    created_at: 1700000000000,
+    user_agent: "Mozilla/5.0",
+  };
+  assertEquals(SessionSchema.parse(stored), stored);
+  assertEquals(SessionSchema.parse({ ...stored, method: "password" }).method, "password");
+  for (const method of ["passkey", "", null]) {
+    assertEquals(SessionSchema.safeParse({ ...stored, method }).success, false, String(method));
+  }
+});

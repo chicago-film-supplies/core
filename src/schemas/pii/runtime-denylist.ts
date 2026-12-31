@@ -37,6 +37,9 @@ export const RUNTIME_DENYLIST: ReadonlySet<string> = new Set([
   "emails",
   "password",
   "password_hash",
+  "current_password",
+  "new_password",
+  "code_hash",
   "token",
   "phones",
   // The search mirror of `phones`, and a contact's other names.

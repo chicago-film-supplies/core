@@ -307,9 +307,21 @@ export type {
 } from "./zod-walk.ts";
 
 export {
+  SessionMethodEnum,
   SessionSchema,
   type Session,
+  type SessionMethod,
 } from "./session.ts";
+
+export {
+  AuthAttemptSchema,
+  EMAIL_CODE_MAX_TRIES,
+  EmailCodePurposeEnum,
+  type AuthAttempt,
+  type EmailCodeAttempt,
+  type EmailCodePurpose,
+  type KnownDeviceAttempt,
+} from "./auth-attempt.ts";
 
 export {
   EmailVerificationSchema,
@@ -514,12 +526,21 @@ export {
   EmailInput,
   CompleteRegistrationInput,
   ClaimContactInput,
+  EMAIL_CODE_ALPHABET,
+  EMAIL_CODE_LENGTH,
+  normalizeEmailCode,
+  FinishPasswordResetInput,
+  FinishEmailChangeInput,
+  ChangePasswordInput,
   type LoginInputType,
   type RegisterInputType,
   type ResetPasswordInputType,
   type EmailInputType,
   type CompleteRegistrationInputType,
   type ClaimContactInputType,
+  type FinishPasswordResetInputType,
+  type FinishEmailChangeInputType,
+  type ChangePasswordInputType,
 } from "./auth.ts";
 
 export {
@@ -528,6 +549,7 @@ export {
   DocSource,
   Email,
   normalizeEmail,
+  NewPassword,
   Phone,
   AlternateName,
   alternateNameIssues,
@@ -2157,6 +2179,7 @@ export type {
 
 // ── Union of all Firestore document types ───────────────────────────
 
+import type { AuthAttempt } from "./auth-attempt.ts";
 import type { Card } from "./card.ts";
 import type { Comment } from "./comment.ts";
 import type { Counter } from "./counter.ts";
@@ -2270,6 +2293,7 @@ export type SchemaDocType = CollectionDocs[CollectionName];
 
 import { z } from "zod";
 
+import { AuthAttemptSchema } from "./auth-attempt.ts";
 import { BookingSchema } from "./booking.ts";
 import { CardSchema } from "./card.ts";
 import { CommentSchema } from "./comment.ts";
@@ -2387,6 +2411,7 @@ export interface CollectionDocs {
   activities: Activity;
   "feed-entry": FeedEntry;
   "feed-entries": FeedEntry;
+  "auth-attempts": AuthAttempt;
   booking: Booking;
   bookings: Booking;
   card: Card;
@@ -2524,6 +2549,7 @@ export type DocFor<C extends CollectionName> = CollectionDocs[C];
 const schemasTyped: { [C in CollectionName]: z.ZodType<CollectionDocs[C]> } = {
   "activity": ActivitySchema, "activities": ActivitySchema,
   "feed-entry": FeedEntrySchema, "feed-entries": FeedEntrySchema,
+  "auth-attempts": AuthAttemptSchema,
   "booking": BookingSchema, "bookings": BookingSchema,
   "card": CardSchema, "cards": CardSchema,
   "counter": CounterSchema_, "counters": CounterSchema_,

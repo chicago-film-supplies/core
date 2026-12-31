@@ -797,6 +797,22 @@ references (`DocSource`, `UidNameRef`) that may point at any collection.
 const AnyUid: z.ZodType<string>;
 ```
 
+### `AuthAttempt`
+
+Full Firestore document for one attempt.
+
+```ts
+type AuthAttempt = EmailCodeAttempt | KnownDeviceAttempt;
+```
+
+### `AuthAttemptSchema`
+
+Zod schema for AuthAttempt.
+
+```ts
+const AuthAttemptSchema: z.ZodType<AuthAttempt>;
+```
+
 ### `AuthoredComponentSchema`
 
 Schema for an authored `components` entry — {@link ComponentSchema} with
@@ -2462,6 +2478,26 @@ One {@link LADDER_CHAIN} stage.
 type ChainStage = indexedAccess;
 ```
 
+### `ChangePasswordInput`
+
+Input schema for POST /auth/change-password.
+
+```ts
+const ChangePasswordInput: z.ZodType<ChangePasswordInputType>;
+```
+
+### `ChangePasswordInputType`
+
+Input to POST /auth/change-password, by a signed-in person.
+
+```ts
+interface ChangePasswordInputType {
+  current_password: string;
+  new_password: string;
+  sign_out_everywhere: boolean;
+}
+```
+
 ### `ChargeWindow`
 
 Zod schema for {@link ChargeWindowType}.
@@ -2806,6 +2842,7 @@ interface CollectionDocs {
   activities: Activity;
   feed-entry: FeedEntry;
   feed-entries: FeedEntry;
+  auth-attempts: AuthAttempt;
   booking: Booking;
   bookings: Booking;
   card: Card;
@@ -5534,6 +5571,31 @@ interface DueDateCarrier {
 }
 ```
 
+### `EMAIL_CODE_ALPHABET`
+
+The characters of an emailed code: no I, O, 0 or 1, which are misread. There
+are 32, so five random bits pick one evenly.
+
+```ts
+const EMAIL_CODE_ALPHABET: "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+```
+
+### `EMAIL_CODE_LENGTH`
+
+Characters in an emailed code.
+
+```ts
+const EMAIL_CODE_LENGTH: 8;
+```
+
+### `EMAIL_CODE_MAX_TRIES`
+
+Wrong codes allowed before an emailed code is spent.
+
+```ts
+const EMAIL_CODE_MAX_TRIES: 5;
+```
+
 ### `EXCHANGE_DISPOSITIONS`
 
 What happens to the unit an exchange line is going out against.
@@ -5554,6 +5616,36 @@ with no input schema (a script, an import) calls `normalizeEmail` itself.
 const Email: z.ZodType<string>;
 ```
 
+### `EmailCodeAttempt`
+
+A code emailed to a person, waiting to be typed into the browser that asked for it.
+
+```ts
+interface EmailCodeAttempt {
+  kind: "email_code";
+  purpose: EmailCodePurpose;
+  email: string;
+  code_hash: string;
+  wrong_tries: number;
+}
+```
+
+### `EmailCodePurpose`
+
+What an emailed code is for. A code opens only the thing it was sent for.
+
+```ts
+type EmailCodePurpose = "password_reset" | "email_change";
+```
+
+### `EmailCodePurposeEnum`
+
+Zod enum for {@link EmailCodePurpose}.
+
+```ts
+const EmailCodePurposeEnum: z.ZodType<EmailCodePurpose>;
+```
+
 ### `EmailInput`
 
 ```ts
@@ -5562,7 +5654,8 @@ const EmailInput: z.ZodType<EmailInputType>;
 
 ### `EmailInputType`
 
-Input schema for POST /auth/forgot-password and POST /auth/resend-verification.
+Input schema for POST /auth/codes/reset, POST /auth/forgot-password and
+POST /auth/resend-verification.
 
 ```ts
 interface EmailInputType {
@@ -6706,6 +6799,43 @@ A file extension and the one content type it stands for.
 interface FileType {
   ext: string;
   content_type: string;
+}
+```
+
+### `FinishEmailChangeInput`
+
+Input schema for POST /auth/codes/email/finish.
+
+```ts
+const FinishEmailChangeInput: z.ZodType<FinishEmailChangeInputType>;
+```
+
+### `FinishEmailChangeInputType`
+
+Input to POST /auth/codes/email/finish. The attempt itself is in a cookie.
+
+```ts
+interface FinishEmailChangeInputType {
+  code: string;
+}
+```
+
+### `FinishPasswordResetInput`
+
+Input schema for POST /auth/codes/reset/finish.
+
+```ts
+const FinishPasswordResetInput: z.ZodType<FinishPasswordResetInputType>;
+```
+
+### `FinishPasswordResetInputType`
+
+Input to POST /auth/codes/reset/finish. The attempt itself is in a cookie.
+
+```ts
+interface FinishPasswordResetInputType {
+  code: string;
+  password: string;
 }
 ```
 
@@ -8862,6 +8992,19 @@ One {@link KEPT_SEPARATE_IDS} member.
 type KeptSeparateId = indexedAccess;
 ```
 
+### `KnownDeviceAttempt`
+
+A browser this person has signed in from before. It counts its own password
+tries, so a stranger who uses up the account's tries does not block the owner.
+It never replaces the password.
+
+```ts
+interface KnownDeviceAttempt {
+  kind: "known_device";
+  password_tries: typeLiteral | null;
+}
+```
+
 ### `LADDER_CHAIN`
 
 The ladder chain, in order. A unit climbs it; `stageCloses` and `stageLive`
@@ -10451,6 +10594,18 @@ interface NewContactInputType {
   emails?: string[];
   phones?: string[];
 }
+```
+
+### `NewPassword`
+
+A NEW password, in every input that sets one: 8 to 100 printable ASCII
+characters with no spaces, so it can be typed the same way on any keyboard.
+
+🔴 Never on an input that CHECKS a password ({@link CurrentPassword}):
+someone whose password is older than this rule could not sign in.
+
+```ts
+const NewPassword: z.ZodType<string>;
 ```
 
 ### `NumberedFile`
@@ -15918,8 +16073,26 @@ interface Session {
   expiresAt: FirestoreTimestampType;
   created_at: number;
   user_agent: string;
+  method?: SessionMethod;
   preview_role?: string;
 }
+```
+
+### `SessionMethod`
+
+How a session was signed in to. Closed: a way to sign in is added here with the
+code that writes it.
+
+```ts
+type SessionMethod = "password";
+```
+
+### `SessionMethodEnum`
+
+Zod enum for {@link SessionMethod}.
+
+```ts
+const SessionMethodEnum: z.ZodType<SessionMethod>;
 ```
 
 ### `SessionSchema`
@@ -22116,6 +22289,11 @@ runtime's locale. Lower-casing the local part is lossy under RFC 5321 in
 principle; no provider CFS deals with treats it as case-sensitive, and linking
 an account to a contact matches the address exactly.
 
+### `normalizeEmailCode(text: string): string`
+
+The ONE form of an emailed code: upper case, with spaces and dashes removed,
+so `abcd-efgh` and `ABCD EFGH` are one code. It is the form that is hashed.
+
 ### `normalizeSynonymNames(names: readonly string[]): string[]`
 
 The one stored form of a group: folded by `foldPersonName`, without repeats, sorted.
@@ -23624,6 +23802,14 @@ interface CreditRoleCarrier {
 }
 ```
 
+### `CurrentPassword`
+
+A password being checked against the stored one. It takes anything but nothing.
+
+```ts
+const CurrentPassword: z.ZodType<string>;
+```
+
 ### `DEFAULT_REVENUE_ACCOUNTS`
 
 **The revenue account a type starts at when nothing else names one** (core#178):
@@ -24482,6 +24668,18 @@ interface NamePartsLike {
   last_name?: string | null;
   pronunciation?: string | null;
 }
+```
+
+### `NewPassword`
+
+A NEW password, in every input that sets one: 8 to 100 printable ASCII
+characters with no spaces, so it can be typed the same way on any keyboard.
+
+🔴 Never on an input that CHECKS a password ({@link CurrentPassword}):
+someone whose password is older than this rule could not sign in.
+
+```ts
+const NewPassword: z.ZodType<string>;
 ```
 
 ### `NumberedFileId`
@@ -25984,6 +26182,75 @@ is `validateItemParentage`'s finding rather than this one.
 ⚠️ **ORDER only.** A fulfillment carries kept kit ancestors at quantity 0 (the
 ancestor of a kept component can itself be a component), and an invoice is
 scoped to what it bills, so neither grain attaches {@link checkZeroQuantityComponents}.
+
+## `@cfs/core/schemas/auth-attempt`
+
+### `AuthAttempt`
+
+Full Firestore document for one attempt.
+
+```ts
+type AuthAttempt = EmailCodeAttempt | KnownDeviceAttempt;
+```
+
+### `AuthAttemptSchema`
+
+Zod schema for AuthAttempt.
+
+```ts
+const AuthAttemptSchema: z.ZodType<AuthAttempt>;
+```
+
+### `EMAIL_CODE_MAX_TRIES`
+
+Wrong codes allowed before an emailed code is spent.
+
+```ts
+const EMAIL_CODE_MAX_TRIES: 5;
+```
+
+### `EmailCodeAttempt`
+
+A code emailed to a person, waiting to be typed into the browser that asked for it.
+
+```ts
+interface EmailCodeAttempt {
+  kind: "email_code";
+  purpose: EmailCodePurpose;
+  email: string;
+  code_hash: string;
+  wrong_tries: number;
+}
+```
+
+### `EmailCodePurpose`
+
+What an emailed code is for. A code opens only the thing it was sent for.
+
+```ts
+type EmailCodePurpose = "password_reset" | "email_change";
+```
+
+### `EmailCodePurposeEnum`
+
+Zod enum for {@link EmailCodePurpose}.
+
+```ts
+const EmailCodePurposeEnum: z.ZodType<EmailCodePurpose>;
+```
+
+### `KnownDeviceAttempt`
+
+A browser this person has signed in from before. It counts its own password
+tries, so a stranger who uses up the account's tries does not block the owner.
+It never replaces the password.
+
+```ts
+interface KnownDeviceAttempt {
+  kind: "known_device";
+  password_tries: typeLiteral | null;
+}
+```
 
 ## `@cfs/core/schemas/booking`
 
@@ -36052,8 +36319,26 @@ interface Session {
   expiresAt: FirestoreTimestampType;
   created_at: number;
   user_agent: string;
+  method?: SessionMethod;
   preview_role?: string;
 }
+```
+
+### `SessionMethod`
+
+How a session was signed in to. Closed: a way to sign in is added here with the
+code that writes it.
+
+```ts
+type SessionMethod = "password";
+```
+
+### `SessionMethodEnum`
+
+Zod enum for {@link SessionMethod}.
+
+```ts
+const SessionMethodEnum: z.ZodType<SessionMethod>;
 ```
 
 ### `SessionSchema`
@@ -40995,6 +41280,14 @@ Discriminated msg union for Access-Control-archetype log records.
 type AccessControlEventMsg = indexedAccess;
 ```
 
+### `AuthRefusedReason`
+
+Why `auth_refused` refused. Lower case of the error code the person got.
+
+```ts
+type AuthRefusedReason = "no_account" | "wrong_password" | "code_wrong" | "code_expired" | "password_breached";
+```
+
 ### `BaseLogFields`
 
 TypeScript shape of {@link baseLogFields} — for use in archetype
@@ -42158,7 +42451,7 @@ type TypesenseSyncOutcome = indexedAccess;
 Msg literals this archetype absorbs.
 
 ```ts
-const USER_SESSION_EVENT_MSGS: "invite_accepted" | "invite_created" | "invite_preview" | "session_replaced_on_invite_accept" | "session_user_preload" | "turnstile_verification_failed"[];
+const USER_SESSION_EVENT_MSGS: "auth_bot_check" | "auth_code_started" | "auth_refused" | "invite_accepted" | "invite_created" | "invite_preview" | "password_breach_check_failed" | "session_replaced_on_invite_accept" | "session_user_preload" | "turnstile_verification_failed"[];
 ```
 
 ### `UserSessionEventLogRecord`
@@ -42171,6 +42464,14 @@ interface UserSessionEventLogRecord {
   msg: UserSessionEventMsg;
   ts: string;
   invite_uid?: string;
+  verdict?: "passed" | "failed" | "missing";
+  mode?: "report" | "enforce";
+  app_id?: string;
+  reason?: AuthRefusedReason | "no_verdict";
+  purpose?: EmailCodePurpose;
+  tries_left?: number;
+  known_device?: boolean;
+  uid_user?: string;
   session_uid?: string;
   request_id?: string;
   method?: string;

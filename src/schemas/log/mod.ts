@@ -152,6 +152,7 @@ export {
   type TypesenseSyncOutcome,
 } from "./typesense-event.ts";
 export {
+  type AuthRefusedReason,
   USER_SESSION_EVENT_MSGS,
   UserSessionEventLogRecordSchema,
   type UserSessionEventLogRecord,
