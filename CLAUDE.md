@@ -168,7 +168,7 @@ The single shared CFS package, published to JSR as `@cfs/core`. Two namespaces w
 > path.**
 
 ## Publish
-- git commit, git push to beta branch, gh action will trigger semantic release and publish
+- Commit in a worktree (`~/cfs/.claude/hooks/cfs-worktree core <name>`), then land with `~/cfs/.claude/hooks/cfs-land <sha>`, which queues, rebases and pushes to `beta`. The gh action then runs semantic release and publishes. No PR and no pushed branch. The pre-commit hook refuses a Claude session's commit of non-markdown files in the main checkout (`CFS_MAIN_COMMIT=1` allows one), and pre-push refuses a hand push to `beta` while a landing holds the lock. See the `cfs-worktrees` skill.
 - 🔴 **Workflows are locked.** After adding a workflow or editing a `uses:` line, run `gh actions-lock` (once: `gh extension install github/gh-actions-lock`) and commit `.github/workflows/actions.lock` with it. GitHub refuses a workflow the lockfile does not list. Full reference: § *GitHub Actions: lockfiles and pins* in api-cloudrun's `infra-releases` skill.
 
 ### Before you cut the first beta of a piece of work — two checks, not one
